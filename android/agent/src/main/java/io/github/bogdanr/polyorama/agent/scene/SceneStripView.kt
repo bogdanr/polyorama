@@ -1,0 +1,206 @@
+package io.github.bogdanr.polyorama.agent.scene
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.os.SystemClock
+import android.view.View
+import io.github.bogdanr.polyorama.agent.R
+import io.github.bogdanr.polyorama.agent.launcher.Design
+import io.github.bogdanr.polyorama.core.scene.SceneDef
+
+/** Localized texts of the scene catalogue (core holds only keys). */
+object SceneText {
+    fun title(ctx: Context, d: SceneDef): String = when (d.id) {
+        "ghosts" -> ctx.getString(R.string.scene_ghosts)
+        "cemetery" -> ctx.getString(R.string.scene_cemetery)
+        "sun" -> ctx.getString(R.string.scene_sun)
+        "moon" -> ctx.getString(R.string.scene_moon)
+        else -> d.id
+    }
+
+    fun setting(ctx: Context, d: SceneDef, key: String): String = when ("${d.id}.$key") {
+        "ghosts.style" -> ctx.getString(R.string.set_ghosts_style)
+        "ghosts.count" -> ctx.getString(R.string.set_ghosts_count)
+        "ghosts.boldness" -> ctx.getString(R.string.set_ghosts_boldness)
+        "ghosts.passes" -> ctx.getString(R.string.set_ghosts_passes)
+        "ghosts.brightness" -> ctx.getString(R.string.set_ghosts_brightness)
+        "cemetery.graves" -> ctx.getString(R.string.set_cemetery_graves)
+        "cemetery.fog" -> ctx.getString(R.string.set_cemetery_fog)
+        "cemetery.crows" -> ctx.getString(R.string.set_cemetery_crows)
+        "cemetery.lantern" -> ctx.getString(R.string.set_cemetery_lantern)
+        "cemetery.moon" -> ctx.getString(R.string.set_cemetery_moon)
+        "sun.style" -> ctx.getString(R.string.set_sun_style)
+        "sun.size" -> ctx.getString(R.string.set_sun_size)
+        "sun.activity" -> ctx.getString(R.string.set_sun_activity)
+        "sun.rotation" -> ctx.getString(R.string.set_sun_rotation)
+        "sun.eruptions" -> ctx.getString(R.string.set_sun_eruptions)
+        "moon.phase" -> ctx.getString(R.string.set_moon_phase)
+        "moon.size" -> ctx.getString(R.string.set_moon_size)
+        "moon.planets" -> ctx.getString(R.string.set_moon_planets)
+        "moon.stars" -> ctx.getString(R.string.set_moon_stars)
+        "moon.motion" -> ctx.getString(R.string.set_moon_motion)
+        "cemetery.wind" -> ctx.getString(R.string.set_cemetery_wind)
+        "cemetery.sound" -> ctx.getString(R.string.set_cemetery_sound)
+        else -> key
+    }
+
+    /** An option's label; [d] picks a scene's own wording where the shared one doesn't fit. */
+    fun option(ctx: Context, d: SceneDef, o: String): String = when ("${d.id}.$o") {
+        "cemetery.low" -> ctx.getString(R.string.opt_fog_low)
+        "cemetery.normal" -> ctx.getString(R.string.opt_graves_normal)
+        else -> option(ctx, o)
+    }
+
+    fun option(ctx: Context, o: String): String = when (o) {
+        "cute" -> ctx.getString(R.string.opt_cute)
+        "scary" -> ctx.getString(R.string.opt_scary)
+        "shy" -> ctx.getString(R.string.opt_shy)
+        "curious" -> ctx.getString(R.string.opt_curious)
+        "never" -> ctx.getString(R.string.opt_never)
+        "rare" -> ctx.getString(R.string.opt_rare)
+        "often" -> ctx.getString(R.string.opt_often)
+        "low" -> ctx.getString(R.string.opt_low)
+        "normal" -> ctx.getString(R.string.opt_normal)
+        "high" -> ctx.getString(R.string.opt_high)
+        "few" -> ctx.getString(R.string.opt_few)
+        "many" -> ctx.getString(R.string.opt_many)
+        "off" -> ctx.getString(R.string.opt_off)
+        "on" -> ctx.getString(R.string.opt_on)
+        "dense" -> ctx.getString(R.string.opt_dense)
+        "full" -> ctx.getString(R.string.opt_full)
+        "crescent" -> ctx.getString(R.string.opt_crescent)
+        "h_alpha" -> ctx.getString(R.string.opt_h_alpha)
+        "visible" -> ctx.getString(R.string.opt_visible)
+        "eclipse" -> ctx.getString(R.string.opt_eclipse)
+        "fill" -> ctx.getString(R.string.opt_fill)
+        "large" -> ctx.getString(R.string.opt_large)
+        "medium" -> ctx.getString(R.string.opt_medium)
+        "calm" -> ctx.getString(R.string.opt_calm)
+        "active" -> ctx.getString(R.string.opt_active)
+        "slow" -> ctx.getString(R.string.opt_slow)
+        "show" -> ctx.getString(R.string.opt_show)
+        "today" -> ctx.getString(R.string.opt_today)
+        "gibbous" -> ctx.getString(R.string.opt_gibbous)
+        "half" -> ctx.getString(R.string.opt_half)
+        "still" -> ctx.getString(R.string.opt_still)
+        "drift" -> ctx.getString(R.string.opt_drift)
+        "breeze" -> ctx.getString(R.string.opt_breeze)
+        "gusty" -> ctx.getString(R.string.opt_gusty)
+        "quiet" -> ctx.getString(R.string.opt_quiet)
+        "loud" -> ctx.getString(R.string.opt_loud)
+        else -> o
+    }
+}
+
+/**
+ * The last settings of every scene (art plan v3: "remembered"), kept on every unit. Stored by
+ * name (`style=scary,count=3`), so adding or reordering settings keeps the others; unknown keys
+ * and options fall back to the defaults.
+ */
+class ScenePrefs(ctx: Context) {
+    private val p = ctx.getSharedPreferences("scenes", Context.MODE_PRIVATE)
+
+    fun params(d: SceneDef): List<Int> {
+        val saved = p.getString("settings_${d.id}", "")!!.split(',').mapNotNull { kv ->
+            kv.split('=').takeIf { it.size == 2 }?.let { it[0] to it[1] }
+        }.toMap()
+        return d.settings.map { s -> s.options.indexOf(saved[s.key]).takeIf { it >= 0 } ?: s.default }
+    }
+
+    fun save(d: SceneDef, params: List<Int>) {
+        val n = d.normalize(params)
+        val s = d.settings.mapIndexed { i, st -> "${st.key}=${st.options[n[i]]}" }.joinToString(",")
+        if (p.getString("settings_${d.id}", null) != s) p.edit().putString("settings_${d.id}", s).remove("params_${d.id}").apply()
+    }
+
+    /** The scene the Scene card starts: the last one started (switching included). */
+    var last: String
+        get() = p.getString("last", "") ?: ""
+        set(v) = p.edit().putString("last", v).apply()
+}
+
+/**
+ * The settings strip (art plan v3, "where they are changed"): a dim band at the bottom of the
+ * active wall while a scene runs. Left/Right pick a setting, Up/Down change it, OK/Back close.
+ * Closed, it shows a short hint for a few seconds after a scene starts.
+ *
+ * It lives in a small panel window over the bottom [HEIGHT] design pixels of the wall (the scene
+ * surface covers the launcher window), present only while it draws something.
+ */
+class SceneStripView(ctx: Context) : View(ctx) {
+    var def: SceneDef? = null
+    var params: List<Int> = emptyList()
+    var selected = -1
+    var accent = Design.accent(0)
+    private var hintUntil = 0L
+
+    private fun paint(size: Float, color: Int, face: String = "sans-serif", align: Paint.Align = Paint.Align.LEFT) =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; this.color = color; textAlign = align; typeface = Typeface.create(face, Typeface.NORMAL) }
+
+    private val pBand = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(215, 0, 0, 0) }
+    private val pTitle = paint(30f, Design.TEXT, "sans-serif-medium")
+    private val pHint = paint(24f, Design.DIM, align = Paint.Align.RIGHT)
+    private val pHintC = paint(26f, Design.DIM, align = Paint.Align.CENTER)
+    private val pLabel = paint(24f, Design.DIM, align = Paint.Align.CENTER)
+    private val pValue = paint(36f, Design.TEXT, "sans-serif-light", Paint.Align.CENTER)
+    private val pMark = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val band = RectF()
+
+    fun hint(ms: Long = 5000) {
+        hintUntil = SystemClock.uptimeMillis() + ms
+        invalidate()
+        postInvalidateDelayed(ms + 50)
+    }
+
+    fun hinting() = SystemClock.uptimeMillis() < hintUntil
+
+    /** Something to draw: the open strip or the start hint. */
+    fun wanted() = (def?.settings?.indices?.contains(selected) ?: false) || hinting()
+
+    companion object {
+        /** Design pixels covered from the bottom: the band (540..696) and the hint line. */
+        const val HEIGHT = 200f
+    }
+
+    override fun onDraw(c: Canvas) {
+        val d = def ?: return
+        c.save()
+        // Design coordinates of the full wall; this window shows only its bottom.
+        val k = width / Design.W
+        c.translate(0f, height - Design.H * k)
+        c.scale(k, k)
+        if (selected !in d.settings.indices) {
+            if (hinting()) {
+                c.drawText("${SceneText.title(context, d)}  ·  ${context.getString(R.string.scene_start_hint)}", Design.W / 2, Design.H - 52f, pHintC)
+            }
+            c.restore()
+            return
+        }
+        band.set(Design.SAFE - 16f, 540f, Design.W - Design.SAFE + 16f, Design.H - 24f)
+        c.drawRoundRect(band, 22f, 22f, pBand)
+        pTitle.color = accent
+        c.drawText(SceneText.title(context, d), Design.SAFE + 8f, 584f, pTitle)
+        c.drawText(context.getString(R.string.scene_strip_hint), Design.W - Design.SAFE - 8f, 584f, pHint)
+        val n = d.settings.size
+        val colW = (Design.W - 2 * Design.SAFE) / n
+        val p = d.normalize(params)
+        d.settings.forEachIndexed { i, s ->
+            val x = Design.SAFE + colW * (i + 0.5f)
+            val sel = i == selected
+            pLabel.color = if (sel) Design.TEXT else Design.DIM
+            c.drawText(SceneText.setting(context, d, s.key), x, 628f, pLabel)
+            val v = s.options[p[i]]
+            pValue.color = if (sel) accent else Design.TEXT
+            c.drawText(if (s.numeric) v else SceneText.option(context, d, v), x, 674f, pValue)
+            if (sel) {
+                pMark.color = accent
+                c.drawRoundRect(x - 54f, 684f, x + 54f, 689f, 3f, 3f, pMark)
+            }
+        }
+        c.restore()
+    }
+}

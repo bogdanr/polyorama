@@ -1,0 +1,328 @@
+package io.github.bogdanr.polyorama.agent
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.os.IBinder
+import android.os.PowerManager
+import android.os.SystemClock
+import io.github.bogdanr.polyorama.agent.launcher.Cluster
+import io.github.bogdanr.polyorama.core.ClockSync
+import io.github.bogdanr.polyorama.core.NtpSchedule
+import io.github.bogdanr.polyorama.core.SntpClient
+import io.github.bogdanr.polyorama.core.api.PowerPolicy
+import io.github.bogdanr.polyorama.core.burst
+import io.github.bogdanr.polyorama.core.light.LightState
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+
+/**
+ * The agent's long-lived part (plan v3 1.3, 2.1): a foreground service that starts at boot (or
+ * from HOME, which comes ~25 s earlier) and runs the watchdog [Guard], the show clock and the
+ * HTTP API. Kept alive while asleep, which is when the guard matters most.
+ */
+class AgentService : Service() {
+    companion object {
+        const val PORT = 8400
+        private const val CHANNEL = "agent"
+        private const val PREFS = "agent"
+
+        @Volatile var instance: AgentService? = null
+            private set
+
+        /** ms since boot when the service started, and what started it. */
+        @Volatile var startedAtElapsed = -1L
+            private set
+        @Volatile var startedBy = "?"
+            private set
+
+        fun start(ctx: Context, by: String) {
+            ctx.startForegroundService(Intent(ctx, AgentService::class.java).putExtra("by", by))
+        }
+    }
+
+    lateinit var power: Power
+        private set
+    lateinit var guard: Guard
+        private set
+    val clock = ClockSync()
+    @Volatile var ntpHost = "?"
+        private set
+    /** Where [ntpHost] comes from: `setting` (cluster's Time server), `router` (default gateway) or `pool`. */
+    @Volatile var ntpSource = "?"
+        private set
+
+    /** The launcher's remote/cluster logic; lives here so it keeps running behind apps and asleep. */
+    lateinit var cluster: Cluster
+        private set
+
+    /** Last light published on the event stream, so HA hears about a change at once. */
+    @Volatile private var lastLight: LightState? = null
+
+    /** Sampled health, lifetime counters, temperature alarm and 24 h history (plan web-ui W1). */
+    lateinit var telemetry: Telemetry
+        private set
+
+    /** API credentials and pairing (plan web-ui W2.4). */
+    lateinit var security: Security
+        private set
+
+    /** Rate limits and guard rule for power requests over the API (plan web-ui W2.5). */
+    val powerPolicy = PowerPolicy()
+
+    /** The action catalogue's runner (plan web-ui W3.1). */
+    lateinit var actions: ActionRunner
+        private set
+
+    /** Named presets (plan web-ui W3.2), kept in the cluster document. */
+    lateinit var presets: PresetStore
+        private set
+
+    /** The cluster: identity, members, replicated settings (cluster plan v1 C2/C3). */
+    lateinit var store: ClusterStore
+        private set
+
+    /** Every setting of this wall by the registry (cluster plan v1 C4.1/C5). */
+    lateinit var settings: UnitSettings
+        private set
+
+    /** The other members' live state (cluster plan v1 C4.3). */
+    lateinit var memberView: MemberView
+        private set
+
+    /** Advertises and browses `_polyorama._tcp` (plan web-ui W6, cluster plan C2.3). */
+    var nsd: Discovery? = null
+        private set
+
+    /** elapsedRealtime of the last screen-on, -1 if unknown (the agent started while awake). */
+    @Volatile var awakeSinceElapsed = -1L
+        private set
+
+    @Volatile private var running = true
+    private val poke = LinkedBlockingQueue<Unit>()
+    private var server: ApiServer? = null
+
+    /**
+     * Why standby isn't safe on this unit right now, or null (standby plan v3 1.3). The guard has
+     * no modes: the agent alone owns the lamp. It needs the device admin to put the unit to sleep
+     * and a working property write to disarm the watchdog. The text names the fix.
+     */
+    fun standbyProblem(): String? = when {
+        !power.adminActive -> "device admin not active: adb shell dpm set-active-admin $packageName/.AdminReceiver"
+        guard.writeFailed -> "the last write of sys.shutdown_backlight failed (${guard.lastEvent})"
+        else -> null
+    }
+
+    /** Idle standby can't be applied (e.g. WRITE_SETTINGS not granted), set by [UnitSettings]; null = fine. */
+    @Volatile var idleProblem: String? = null
+
+    /** `ok` or the first problem: what status, telemetry, the launcher and the web UI show. */
+    fun guardState(): String = standbyProblem() ?: idleProblem ?: "ok"
+
+    fun guardJson(): Json.Obj = Json.obj(
+        "state" to guardState(), "last_event" to guard.lastEvent,
+        "rearms" to guard.rearms, "recoveries" to guard.recoveries,
+    )
+
+    /** Last guard state published on the event stream (a change is announced at once). */
+    @Volatile private var lastGuardState: String? = null
+
+    private fun publishGuardIfChanged() {
+        val s = guardState()
+        if (s == lastGuardState) return
+        lastGuardState = s
+        AgentLog.add("guard: $s")
+        Events.publish("guard", Json.write(guardJson()))
+    }
+
+    private fun prefs() = getSharedPreferences(PREFS, MODE_PRIVATE)
+
+    /** Screen on/off: run the guard now instead of at the next poll, under a short wake lock. */
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hy300agent:guard").acquire(15_000)
+            AgentLog.add(if (i.action == Intent.ACTION_SCREEN_OFF) "screen off" else "screen on")
+            awakeSinceElapsed = if (i.action == Intent.ACTION_SCREEN_ON) SystemClock.elapsedRealtime() else -1L
+            poke.offer(Unit)
+            telemetry.poke()
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        startedAtElapsed = SystemClock.elapsedRealtime()
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "HY300 agent", NotificationManager.IMPORTANCE_LOW))
+        startForeground(1, Notification.Builder(this, CHANNEL)
+            .setContentTitle("HY300 agent")
+            .setContentText("API on port $PORT")
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .build())
+
+        // Scene noise volume off the GL thread (3.5 s there on p2); cached after the first build.
+        io.github.bogdanr.polyorama.agent.scene.gfx.Gfx.warm(applicationContext)
+        power = Power(applicationContext)
+        guard = Guard(power)
+        // Guard modes are gone (standby plan v3 1.1): drop the old preference.
+        if (prefs().contains("guard_mode")) prefs().edit().remove("guard_mode").apply()
+        cluster = Cluster(applicationContext, ::showMs).also { it.start() }
+        store = ClusterStore(this, Security.loadUnitId(applicationContext))
+        Events.selfUnit = store.unitId
+        store.seed()
+        security = Security(applicationContext, store)
+        // Publish the light on the event stream whenever it changes (HA/web UI update at once,
+        // not only on the 60 s poll). The state is replicated, so a change from any wall or HA
+        // reaches every unit and is announced here.
+        cluster.addListener { state, _ ->
+            val l = state.light
+            if (l != lastLight) {
+                lastLight = l
+                Events.publish("light", Json.write(Json.obj(
+                    "on" to l.on, "brightness" to l.brightness, "rgb" to l.rgb,
+                    "color_temp_k" to l.colorTempK, "mask" to l.mask, "fade_ms" to l.fadeMs,
+                    "transition" to l.transition.name.lowercase(), "content" to l.content,
+                )))
+            }
+        }
+        telemetry = Telemetry(applicationContext, this).also { it.start() }
+        actions = ActionRunner(this)
+        presets = PresetStore(this, actions)
+        settings = UnitSettings(this).also { it.start() }
+        memberView = MemberView(this)
+        cluster.peerSource = { store.peerAddrs() }
+        cluster.reconfigure()
+        var clusterId = store.identity.clusterId
+        store.onChange { es ->
+            if (es.any { it.key.startsWith(io.github.bogdanr.polyorama.core.cluster.Keys.MEMBER) }) {
+                memberView.sync()
+                cluster.reconfigure()
+                Events.publish("members", Json.write(Json.obj("members" to store.membersJson())))
+            }
+            if (store.identity.clusterId != clusterId) { clusterId = store.identity.clusterId; readvertise() }
+        }
+        store.start()
+        memberView.sync()
+        instance = this
+        registerReceiver(screenReceiver, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON)
+        })
+        thread(name = "guard", isDaemon = true) { guardLoop() }
+        thread(name = "sntp", isDaemon = true) { sntpLoop() }
+        // Boot on power by default (owner rule); pref "power_on_mode" 0 standby / 1 direct / 2 memory.
+        thread(name = "power-on-mode", isDaemon = true) { TvSystem.ensurePowerMode(prefs().getInt("power_on_mode", 1)) }
+        server = ApiServer(this, PORT).also { it.start() }
+        nsd = Discovery(this).also { it.start() }
+    }
+
+    /** The launcher settings changed (API, action): tell the event stream. */
+    fun publishLauncher() { server?.publishLauncher() }
+
+    /** Name or wall changed: zeroconf carries them, advertise again (off the caller's thread). */
+    fun readvertise() { thread(name = "nsd") { nsd?.restart() } }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (startedBy == "?") {
+            startedBy = intent?.getStringExtra("by") ?: "restart"
+            AgentLog.add("service started by $startedBy at $startedAtElapsed ms since boot, guard ${guardState()}")
+        }
+        return START_STICKY
+    }
+
+    private fun guardLoop() {
+        while (running) {
+            try {
+                guard.tick()
+                publishGuardIfChanged()
+            } catch (e: Throwable) {
+                AgentLog.add("guard: ${e.javaClass.simpleName}: ${e.message}")
+            }
+            poke.poll(1, TimeUnit.SECONDS)
+            poke.clear()
+        }
+    }
+
+    /**
+     * The router rate-limits NTP per client (~2 answers, then ~1 per 8 s), so polling follows
+     * the shared [NtpSchedule]: the simulator runs the same policy against a model of that
+     * limiter (`:core:simulate`, `--legacy` replays the schedule that locked p1 out).
+     */
+    private fun sntpLoop() {
+        val schedule = NtpSchedule()
+        while (running) {
+            val set = prefs().getString("ntp_host", null)?.takeIf { it.isNotBlank() }
+            val gw = if (set == null) gateway() else null
+            ntpHost = set ?: gw ?: "pool.ntp.org"
+            ntpSource = if (set != null) "setting" else if (gw != null) "router" else "pool"
+            var answers = 0
+            try {
+                val samples = SntpClient(ntpHost).burst(schedule.burst, schedule.gapMs)
+                answers = samples.size
+                val ev = clock.addBurst(samples, System.nanoTime())
+                val empty = schedule.emptyRun
+                if (answers == 0) {
+                    if (empty == 0 || (empty + 1) % 10 == 0) AgentLog.add("clock $ntpHost: no answers (${empty + 1} empty bursts), backing off")
+                } else {
+                    if (empty > 0) AgentLog.add("clock $ntpHost: answers again after $empty empty bursts")
+                    if (!ev.startsWith("slew")) AgentLog.add("clock $ntpHost: $ev")
+                }
+            } catch (e: Throwable) {
+                AgentLog.add("clock: ${e.javaClass.simpleName}: ${e.message}")
+            }
+            // Quiet standby (plan parallel-lanes v2 A7): asleep, poll at the locked rate even
+            // while acquiring; the wake path doesn't need a converged clock within seconds.
+            val waitS = schedule.next(answers, clock.acquiring && power.interactive)
+            var waited = 0L
+            while (running && waited < waitS * 10) { Thread.sleep(100); waited++ }
+        }
+    }
+
+    /**
+     * Shared show time in ms (plan v3 4.1): what the walls compare key presses and animation
+     * starts against. Falls back to the system clock until the first NTP burst is accepted.
+     */
+    fun showMs(): Long = clock.showNs(System.nanoTime())?.div(1_000_000) ?: System.currentTimeMillis()
+
+    /** This unit's site-local IPv4 address (for Identify and the status page). */
+    fun ipv4(): String? = try {
+        NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList() }.firstOrNull { it is Inet4Address && it.isSiteLocalAddress }?.hostAddress
+    } catch (e: Exception) {
+        null
+    }
+
+    /** IPv4 default gateway: every node asks the same router (plan v3 4.1). */
+    private fun gateway(): String? = try {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        cm.getLinkProperties(cm.activeNetwork)?.routes
+            ?.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }
+            ?.gateway?.hostAddress
+    } catch (e: Exception) {
+        null
+    }
+
+    override fun onDestroy() {
+        running = false
+        instance = null
+        nsd?.stop()
+        memberView.stop()
+        store.stop()
+        presets.stop()
+        cluster.stop()
+        telemetry.stop()
+        unregisterReceiver(screenReceiver)
+        server?.close()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}

@@ -1,0 +1,43 @@
+# Whitelist: only what is published (GitHub, HACS, Play Store) is versioned:
+# the app (android/), the Home Assistant integration (custom_components/, hacs.json),
+# HA blueprints (blueprints/), CI (.github/), the public README.md and the LICENSE.
+# Everything else in this directory stays local and is never published:
+# OEM firmware (fw/, ota/), plans/, AGENTS.md, NOTES-hardware.md, host tools.
+# Keep in sync with the pre-commit hook (it is the real guard).
+/*
+!/.gitignore
+!/LICENSE
+!/README.md
+!/android/
+!/custom_components/
+!/hacs.json
+!/blueprints/
+!/.github/
+
+# Build state and outputs
+.gradle/
+build/
+.cxx/
+.externalNativeBuild/
+local.properties
+.idea/
+*.iml
+.DS_Store
+
+# Binaries and secrets that must never enter history
+*.apk
+*.aab
+*.apks
+*.jks
+*.keystore
+adbkey
+adbkey.pub
+*.mp4
+*.mkv
+*.zip
+*.img
+*.fex
+*.so
+*.jar
+# ...except the Gradle wrapper, which is needed to build
+!/android/gradle/wrapper/gradle-wrapper.jar

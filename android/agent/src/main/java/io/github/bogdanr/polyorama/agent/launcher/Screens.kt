@@ -1,0 +1,375 @@
+package io.github.bogdanr.polyorama.agent.launcher
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.View
+import io.github.bogdanr.polyorama.agent.AgentService
+import io.github.bogdanr.polyorama.agent.R
+import io.github.bogdanr.polyorama.agent.Sys
+import java.util.Locale
+
+private fun paint(size: Float, color: Int, face: String, align: Paint.Align = Paint.Align.LEFT) =
+    Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+        textSize = size; this.color = color; textAlign = align
+        typeface = Typeface.create(face, Typeface.NORMAL)
+    }
+
+/**
+ * Launcher settings (launcher plan L6), driven by the remote: Up/Down picks a row, Left/Right
+ * (or OK) changes it, Back saves and closes. Black, one accent: the selected row.
+ *
+ * Opened on the active wall only, so these keys are this unit's: the cluster doesn't see them.
+ * Remote mode, ambient level and the legacy peers list were retired (settings cleanup v1).
+ * Changing the language recreates the screen in it at once (the menu follows when it is back).
+ */
+class SettingsActivity : Activity() {
+    private lateinit var prefs: LauncherPrefs
+    private lateinit var view: ListView
+
+    private class Row(val label: String, val value: () -> String, val hint: String, val step: (Int) -> Unit)
+
+    override fun attachBaseContext(base: Context) = super.attachBaseContext(L10n.wrap(base))
+
+    private val rows by lazy {
+        val p = prefs
+        listOf(
+            Row(getString(R.string.set_display), { getString(when (p.display) {
+                LauncherPrefs.Display.SPOTLIGHT -> R.string.display_spotlight
+                LauncherPrefs.Display.PANORAMA -> R.string.display_panorama
+            }) }, getString(R.string.set_display_hint)) {
+                p.display = cycle(p.display, it)
+            },
+            Row(getString(R.string.set_wall), { "${p.wall + 1}  (${resources.getStringArray(R.array.wall_positions)[p.wall]})" },
+                getString(R.string.set_wall_hint)) { p.wall = Math.floorMod(p.wall + it, 5) },
+            // Apps (apps plan v2, Phase C): one row opens the picker, where ◀▶ moves between slots.
+            Row(getString(R.string.set_apps), { getString(R.string.set_apps_value, p.apps.count { it.packageName.isNotEmpty() }, Tiles.APPS_SLOTS) },
+                getString(R.string.set_apps_hint)) { d -> if (d > 0) startActivity(Intent(this, AppPickerActivity::class.java)) },
+            // The on-wall Light menu (plan light-fixtures v3): the lamp without Home Assistant.
+            Row(getString(R.string.set_light), { getString(R.string.set_light_value, getString(R.string.light_title)) },
+                getString(R.string.set_light_hint)) { d -> if (d > 0) startActivity(Intent(this, LightActivity::class.java)) },
+            Row(getString(R.string.set_idle), { getString(when (p.idle) {
+                LauncherPrefs.Idle.AMBIENT -> R.string.idle_ambient
+                LauncherPrefs.Idle.CLOCK -> R.string.idle_clock
+                LauncherPrefs.Idle.BLACK -> R.string.idle_black
+            }) }, getString(R.string.set_idle_hint)) { p.idle = cycle(p.idle, it) },
+            Row(getString(R.string.set_idle_min), { if (p.idleMin == 0) getString(R.string.idle_never) else getString(R.string.idle_minutes, p.idleMin) },
+                getString(R.string.set_idle_min_hint)) {
+                val s = LauncherPrefs.IDLE_STEPS
+                val i = s.indexOfFirst { v -> v >= p.idleMin }.coerceAtLeast(0)
+                p.idleMin = s[Math.floorMod(i + it, s.size)]
+            },
+            Row(getString(R.string.set_lang), { L10n.name(this, p.lang) }, getString(R.string.set_lang_hint)) {
+                p.lang = cycle(p.lang, it)
+                recreate() // labels are read once per instance: rebuild them in the new language
+            },
+        )
+    }
+
+    private inline fun <reified E : Enum<E>> cycle(e: E, d: Int): E = enumValues<E>().let { it[Math.floorMod(e.ordinal + d, it.size)] }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = AgentService.instance?.cluster?.prefs ?: LauncherPrefs(this)
+        view = ListView(this)
+        view.sel = savedInstanceState?.getInt("sel") ?: 0
+        setContentView(view)
+        view.refresh()
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        out.putInt("sel", view.sel) // stay on the Language row across recreate()
+    }
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (e.action != KeyEvent.ACTION_DOWN) return when (e.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> true
+            else -> super.dispatchKeyEvent(e)
+        }
+        when (e.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> view.move(-1)
+            KeyEvent.KEYCODE_DPAD_DOWN -> view.move(1)
+            KeyEvent.KEYCODE_DPAD_LEFT -> change(-1)
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> change(1)
+            else -> return super.dispatchKeyEvent(e)
+        }
+        return true
+    }
+
+    private fun change(d: Int) {
+        rows[view.sel].step(d)
+        view.refresh()
+    }
+
+    override fun onPause() {
+        AgentService.instance?.cluster?.reconfigure() // apply on leaving, once
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        view.refresh() // the Apps row's count may have changed in the picker
+    }
+
+    private inner class ListView(ctx: Context) : View(ctx) {
+        var sel = 0
+        private val accent get() = Design.accent(prefs.wall)
+        private val pTitle = paint(Design.TITLE, Design.TEXT, "sans-serif-light")
+        private val pLabel = paint(Design.LABEL, Design.DIM, "sans-serif-light")
+        private val pValue = paint(Design.LABEL, Design.DIM, "sans-serif", Paint.Align.RIGHT)
+        private val pHint = paint(Design.BODY, Design.DIM, "sans-serif-light")
+        private val pBar = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val r = RectF()
+
+        init { setBackgroundColor(Color.BLACK) }
+
+        fun move(d: Int) { sel = (sel + d).coerceIn(0, rows.size - 1); invalidate() }
+        fun refresh() = invalidate()
+
+        override fun onDraw(c: Canvas) {
+            c.scale(width / Design.W, height / Design.H)
+            c.drawText(context.getString(R.string.settings_title), Design.SAFE + 40f, 112f, pTitle)
+            pBar.color = accent
+            c.drawRect(Design.SAFE + 40f, 132f, Design.SAFE + 96f, 136f, pBar)
+            val left = Design.SAFE + 40f
+            val right = Design.W - Design.SAFE - 40f
+            rows.forEachIndexed { i, row ->
+                val y = 206f + i * 50f // 9 rows: the last one ends above the hint line
+                val on = i == sel
+                if (on) {
+                    r.set(left - 24f, y - 42f, right + 24f, y + 18f)
+                    pBar.color = Design.withAlpha(accent, 0.14f)
+                    c.drawRoundRect(r, 16f, 16f, pBar)
+                    pBar.color = accent
+                    c.drawRoundRect(RectF(left - 24f, y - 34f, left - 18f, y + 10f), 3f, 3f, pBar)
+                }
+                pLabel.color = if (on) Design.TEXT else Design.DIM
+                pValue.color = if (on) accent else Design.DIM
+                c.drawText(row.label, left, y, pLabel)
+                c.drawText((if (on && row.hint.isNotEmpty()) "‹  " else "") + row.value() + (if (on) "  ›" else ""), right, y, pValue)
+            }
+            c.drawText(rows[sel].hint, left, Design.H - Design.SAFE - 16f, pHint)
+        }
+    }
+}
+
+/**
+ * Picking an app for one slot (apps plan v2, Phase C), driven by the remote: Up/Down scrolls the
+ * unit's launchable apps, OK assigns one to the slot, Back cancels. The web UI is the primary
+ * chooser; this is the on-the-wall fallback for an empty "Add app" card.
+ */
+class AppPickerActivity : Activity() {
+    companion object { const val EXTRA_SLOT = "slot" }
+
+    private lateinit var prefs: LauncherPrefs
+    private lateinit var view: PickerView
+    private var slot = 0
+
+    override fun attachBaseContext(base: Context) = super.attachBaseContext(L10n.wrap(base))
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = AgentService.instance?.cluster?.prefs ?: LauncherPrefs(this)
+        slot = intent.getIntExtra(EXTRA_SLOT, 0).coerceIn(0, Tiles.APPS_SLOTS - 1)
+        view = PickerView(this)
+        setContentView(view)
+    }
+
+    /** Move to another slot (apps plan v2): the title and the "remove" row follow. */
+    private fun moveSlot(d: Int) {
+        slot = (slot + d).coerceIn(0, Tiles.APPS_SLOTS - 1)
+        view.onSlot()
+    }
+
+    private fun choose(pkg: String) {
+        val list = prefs.apps.toMutableList()
+        while (list.size < Tiles.APPS_SLOTS) list.add(LauncherPrefs.AppSlot("", ""))
+        list[slot] = if (pkg.isEmpty()) LauncherPrefs.AppSlot("", "")
+            else LauncherPrefs.AppSlot(pkg, Apps.label(packageManager, pkg) ?: pkg)
+        prefs.apps = list
+        finish()
+    }
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (e.action != KeyEvent.ACTION_DOWN) return when (e.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> true
+            else -> super.dispatchKeyEvent(e)
+        }
+        when (e.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> view.move(-1)
+            KeyEvent.KEYCODE_DPAD_DOWN -> view.move(1)
+            KeyEvent.KEYCODE_DPAD_LEFT -> moveSlot(-1)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> moveSlot(1)
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> view.choose()
+            else -> return super.dispatchKeyEvent(e)
+        }
+        return true
+    }
+
+    private inner class PickerView(ctx: Context) : View(ctx) {
+        var sel = 0
+        private val accent get() = Design.accent(prefs.wall)
+        private val apps: List<Apps.App> = Apps.installedApps(packageManager, packageName)
+        private val removable get() = prefs.apps.getOrNull(slot)?.packageName?.isNotEmpty() == true
+        private val count get() = apps.size + if (removable) 1 else 0
+        private val pTitle = paint(Design.TITLE, Design.TEXT, "sans-serif-light")
+        private val pSub = paint(Design.BODY, Design.DIM, "sans-serif-light")
+        private val pLabel = paint(Design.LABEL, Design.DIM, "sans-serif-light")
+        private val pPkg = paint(Design.BODY, Design.FAINT, "sans-serif")
+        private val pHint = paint(Design.BODY, Design.DIM, "sans-serif-light", Paint.Align.CENTER)
+        private val pBar = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val pIcon = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; strokeWidth = Design.STROKE
+        }
+        private val pBmp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val r = RectF()
+        private val box = RectF()
+
+        init { setBackgroundColor(Color.BLACK) }
+
+        fun move(d: Int) { sel = (sel + d).coerceIn(0, (count - 1).coerceAtLeast(0)); invalidate() }
+
+        /** Another slot was selected: reset the list cursor and redraw (the "remove" row may appear). */
+        fun onSlot() { sel = 0; invalidate() }
+
+        fun choose() {
+            if (count == 0) return
+            val pkg = if (removable) { if (sel == 0) "" else apps[sel - 1].packageName } else apps[sel].packageName
+            this@AppPickerActivity.choose(pkg)
+        }
+
+        override fun onDraw(c: Canvas) {
+            c.scale(width / Design.W, height / Design.H)
+            val left = Design.SAFE + 40f
+            c.drawText(context.getString(R.string.app_picker_title, slot + 1), left, 112f, pTitle)
+            pBar.color = accent
+            c.drawRect(left, 132f, left + 56f, 136f, pBar)
+            c.drawText(context.getString(R.string.app_picker_subtitle), left, 178f, pSub)
+
+            if (count == 0) {
+                c.drawText(context.getString(R.string.app_picker_empty), left, 260f, pLabel)
+                return
+            }
+            val visible = 9
+            val first = (sel - visible / 2).coerceIn(0, (count - visible).coerceAtLeast(0))
+            val last = (first + visible).coerceAtMost(count)
+            for (i in first until last) {
+                val y = 240f + (i - first) * 52f
+                val on = i == sel
+                if (on) {
+                    r.set(left - 20f, y - 36f, Design.W - Design.SAFE - 20f, y + 14f)
+                    pBar.color = Design.withAlpha(accent, 0.14f)
+                    c.drawRoundRect(r, 14f, 14f, pBar)
+                }
+                val remove = removable && i == 0
+                val app = if (removable) apps.getOrNull(i - 1) else apps.getOrNull(i)
+                box.set(left, y - 26f, left + 44f, y + 18f)
+                if (remove) {
+                    pIcon.color = if (on) Design.ALERT else Design.DIM
+                    Icon.APP.draw(c, box, pIcon)
+                } else if (app != null) {
+                    when (val a = Apps.art(packageManager, app.packageName)) {
+                        is Art.Line -> { pIcon.color = if (on) Design.TEXT else Design.DIM; a.icon.draw(c, box, pIcon) }
+                        is Art.Real -> { pBmp.alpha = if (on) 255 else 190; c.drawBitmap(a.bmp, null, box, pBmp) }
+                    }
+                }
+                val tx = left + 66f
+                pLabel.color = if (on) Design.TEXT else Design.DIM
+                val name = if (remove) context.getString(R.string.app_picker_remove) else app?.label ?: ""
+                c.drawText(name, tx, y, pLabel)
+                if (!remove && app != null && on) {
+                    pPkg.color = Design.FAINT
+                    c.drawText(app.packageName, Design.W - Design.SAFE - 40f - pPkg.measureText(app.packageName), y, pPkg)
+                }
+            }
+            c.drawText(context.getString(R.string.app_picker_hint), Design.W / 2, Design.H - Design.SAFE + 8f, pHint)
+        }
+    }
+}
+
+/**
+ * This unit's status in plain words (launcher plan L6), drawn by the launcher itself. Status is a
+ * cluster overlay (owner 2026-10-12): every wall shows its own page at once, so the three walls
+ * side by side compare guard, temperature and clock; Back / OK on the remote closes all of them.
+ * Refreshes every 2 s, only while shown.
+ */
+class StatusView(ctx: Context) : View(ctx) {
+        /** This wall holds the remote: marked in the title. */
+        var activeMe = false
+        private val pTitle = paint(Design.TITLE, Design.TEXT, "sans-serif-light")
+        private val pK = paint(Design.BODY, Design.DIM, "sans-serif-light")
+        private val pV = paint(Design.BODY, Design.TEXT, "sans-serif")
+        private val pWall = paint(Design.LABEL, Design.DIM, "sans-serif-light", Paint.Align.RIGHT)
+        private val pHint = paint(Design.BODY, Design.DIM, "sans-serif-light", Paint.Align.CENTER)
+        private val pBar = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val tick = object : Runnable {
+            override fun run() {
+                removeCallbacks(this)
+                if (!isShown) return
+                invalidate(); postDelayed(this, 2000)
+            }
+        }
+
+        init { setBackgroundColor(Color.BLACK) }
+
+        override fun onVisibilityChanged(changed: View, visibility: Int) {
+            super.onVisibilityChanged(changed, visibility)
+            if (isShown) post(tick) else removeCallbacks(tick)
+        }
+        override fun onDetachedFromWindow() { removeCallbacks(tick); super.onDetachedFromWindow() }
+
+        private fun lines(): List<Pair<String, String>> {
+            val ctx = context
+            val svc = AgentService.instance ?: return listOf(ctx.getString(R.string.st_agent) to ctx.getString(R.string.st_agent_starting))
+            val c = svc.cluster
+            val p = c.prefs
+            val view = c.view()
+            val cs = svc.clock.status(System.nanoTime())
+            val pkg = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+            return listOf(
+                ctx.getString(R.string.st_wall) to "${p.wall + 1} · ${p.name} · ${svc.ipv4() ?: ctx.getString(R.string.st_no_network)}",
+                ctx.getString(R.string.st_version) to (pkg.versionName ?: "?"),
+                ctx.getString(R.string.st_guard) to "${svc.guardState()} · ${svc.guard.lastEvent}",
+                ctx.getString(R.string.st_temp) to String.format(Locale.US, "CPU %.1f °C · GPU %.1f °C", Sys.milliC(Sys.T_CPU) / 1000.0, Sys.milliC(Sys.T_GPU) / 1000.0),
+                ctx.getString(R.string.st_clock) to if (cs.synced) ctx.getString(R.string.st_clock_synced, svc.ntpHost, String.format(Locale.US, "%.1f", cs.lastRttNs / 1e6))
+                    else ctx.getString(R.string.st_clock_syncing, svc.ntpHost),
+                ctx.getString(R.string.st_remote) to if (view.clustered) ctx.getString(R.string.st_remote_group, view.active + 1) else ctx.getString(R.string.st_remote_solo),
+                ctx.getString(R.string.st_live) to view.live.joinToString("  ") { "${it + 1}" }.ifEmpty { ctx.getString(R.string.st_live_only_me) },
+                ctx.getString(R.string.st_packets) to ctx.getString(R.string.st_packets_value, c.rx, c.tx),
+                ctx.getString(R.string.st_peers) to p.peers.ifEmpty { listOf("—") }.joinToString(", "),
+            )
+        }
+
+        override fun onDraw(c: Canvas) {
+            c.scale(width / Design.W, height / Design.H)
+            val x = Design.SAFE + 40f
+            val p = AgentService.instance?.cluster?.prefs
+            val accent = Design.accent(p?.wall ?: 0)
+            c.drawText(context.getString(R.string.status_title), x, 112f, pTitle)
+            pBar.color = accent
+            c.drawRect(x, 132f, x + 56f, 136f, pBar)
+            // Big wall number top right: which wall is which when all three show their status.
+            pWall.color = accent
+            pWall.textSize = 96f
+            c.drawText("${(p?.wall ?: 0) + 1}", Design.W - Design.SAFE - 40f, 128f, pWall)
+            pWall.textSize = Design.BODY
+            pWall.color = if (activeMe) Design.TEXT else Design.DIM
+            c.drawText(if (activeMe) context.getString(R.string.status_remote_here) else (p?.name ?: ""), Design.W - Design.SAFE - 40f, 166f, pWall)
+            lines().forEachIndexed { i, (k, v) ->
+                val y = 216f + i * 48f
+                c.drawText(k, x, y, pK)
+                c.drawText(v, x + 260f, y, pV)
+            }
+            c.drawText(context.getString(R.string.status_close_hint), Design.W / 2, Design.H - Design.SAFE + 8f, pHint)
+        }
+}

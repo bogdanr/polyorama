@@ -1,0 +1,238 @@
+package io.github.bogdanr.polyorama.core
+
+import io.github.bogdanr.polyorama.core.light.LightState
+import io.github.bogdanr.polyorama.core.light.MaskFit
+import io.github.bogdanr.polyorama.core.light.Masks
+import io.github.bogdanr.polyorama.core.light.Transition
+import io.github.bogdanr.polyorama.core.scene.Scenes
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class LightStateTest {
+    @Test
+    fun wireRoundTripsThroughTheCluster() {
+        val l = LightState(
+            on = true, brightness = 123, rgb = 0x3366FF, colorTempK = 0,
+            mask = "honeycomb", fadeMs = 2500, transition = Transition.WAVE, content = "moon",
+        )
+        assertEquals(l, LightState.parse(l.wire()))
+    }
+
+    @Test
+    fun retiredPlanetsContentBecomesTheMoon() {
+        val old = LightState(on = true, content = "planets")
+        assertEquals("moon", LightState.parse(old.wire())!!.content)
+        assertEquals("moon", Scenes.byId("planets")!!.id)
+    }
+
+    @Test
+    fun emptyContentAndMaskUseDashOnTheWire() {
+        val l = LightState(on = false, content = "", mask = Masks.DEFAULT)
+        assertTrue(l.wire().contains("-")) // both mask default and content are "-" placeholders
+        assertEquals("", LightState.parse(l.wire())!!.content)
+    }
+
+    @Test
+    fun parseRejectsGarbage() {
+        assertNull(LightState.parse(""))
+        assertNull(LightState.parse("1:2:3"))
+    }
+
+    @Test
+    fun normalizedClampsToTheRendererRanges() {
+        val l = LightState(brightness = 999, fadeMs = 99999, mask = "nope", colorTempK = 9000)
+        val n = l.normalized()
+        assertEquals(255, n.brightness)
+        assertEquals(Transition.MAX_FADE_MS, n.fadeMs)
+        assertEquals(Masks.DEFAULT, n.mask)
+        assertEquals(6500, n.colorTempK)
+    }
+
+    @Test
+    fun colorUsesRgbUnlessAWhitePointIsSet() {
+        assertEquals(0x112233, LightState(rgb = 0x112233, colorTempK = 0).color())
+        val warm = LightState(colorTempK = 2200).color()
+        val cool = LightState(colorTempK = 6500).color()
+        // Warm is red-heavy; raising the white point adds blue.
+        assertTrue(((warm shr 16) and 0xFF) > (warm and 0xFF))
+        assertTrue((cool and 0xFF) > (warm and 0xFF))
+    }
+
+    @Test
+    fun levelMapsBrightnessToZeroOne() {
+        assertEquals(0f, LightState.level(0))
+        assertEquals(1f, LightState.level(255))
+        assertEquals(1f, LightState.level(999)) // clamped
+    }
+}
+
+class TransitionTest {
+    @Test
+    fun clampKeepsFadeInTheUiRange() {
+        assertEquals(0, Transition.clamp(-5))
+        assertEquals(0, Transition.clamp(0))
+        assertEquals(Transition.MAX_FADE_MS, Transition.clamp(60_000))
+    }
+
+    @Test
+    fun byNameIsCaseInsensitive() {
+        assertEquals(Transition.FADE, Transition.byName("fade"))
+        assertEquals(Transition.SWEEP, Transition.byName("SWEEP"))
+        assertNull(Transition.byName("zoom"))
+    }
+}
+
+class MaskFitTest {
+    @Test
+    fun aWideImageIsPillarboxedAndNeverUpscaled() {
+        val f = MaskFit.fit(2560, 720) // 2x wider than the panel
+        assertEquals(1280, f.w)
+        assertEquals(360, f.h)
+        assertEquals(0, f.x)
+        assertEquals(180, f.y) // centred vertically, black above and below
+    }
+
+    @Test
+    fun aTallImageIsLetterboxed() {
+        val f = MaskFit.fit(720, 2560)
+        assertEquals(203, f.w)
+        assertEquals(720, f.h)
+        assertEquals((1280 - 203) / 2, f.x)
+        assertEquals(0, f.y)
+    }
+
+    @Test
+    fun aSmallImageIsCentredAtItsOwnSize() {
+        val f = MaskFit.fit(320, 180)
+        assertEquals(320, f.w)
+        assertEquals(180, f.h)
+        assertEquals((1280 - 320) / 2, f.x)
+        assertEquals((720 - 180) / 2, f.y)
+    }
+
+    @Test
+    fun sampleSizeHalvesUntilUnderTheCap() {
+        assertEquals(1, MaskFit.sampleSize(1280, 720))
+        assertEquals(2, MaskFit.sampleSize(4096, 2160))
+        assertEquals(4, MaskFit.sampleSize(8192, 4320))
+    }
+}
+
+class MasksTest {
+    @Test
+    fun byIdAndStepWrapAround() {
+        assertEquals(Masks.GLOW, Masks.byId("glow"))
+        assertNull(Masks.byId("nope"))
+        assertEquals(Masks.GLOW, Masks.step("honeycomb", 1)) // wraps past the end
+        assertEquals(Masks.HONEYCOMB, Masks.step("glow", -1))
+    }
+
+    @Test
+    fun imageMasksCarryAnAsset() {
+        assertTrue(Masks.HONEYCOMB.asset.isNotEmpty())
+        assertTrue(Masks.all.all { it.kind == io.github.bogdanr.polyorama.core.light.MaskDef.Kind.PROCEDURAL || it.asset.isNotEmpty() })
+    }
+}
+
+class SceneLightCapabilityTest {
+    @Test
+    fun sunAndMoonCanBeALightTheOthersCannot() {
+        assertTrue(Scenes.SUN.canBeLight)
+        assertTrue(Scenes.MOON.canBeLight)
+        assertFalse(Scenes.GHOSTS.canBeLight)
+        assertFalse(Scenes.CEMETERY.canBeLight)
+        assertEquals(listOf("sun", "moon"), Scenes.all.filter { it.canBeLight }.map { it.id })
+    }
+}
+
+/** Plan light-fixtures v7, 5.1/5.2: when the lamp fades, and when it must not. */
+class LampTimingTest {
+    private val nav = io.github.bogdanr.polyorama.core.remote.Nav
+    private val base = io.github.bogdanr.polyorama.core.remote.UiState()
+    private fun on(content: String = "", b: Int = 200, rgb: Int = 0xFFB54A) =
+        LightState(on = true, brightness = b, rgb = rgb, fadeMs = 2000, content = content)
+
+    @Test
+    fun switchingOnStartsTheFade() {
+        val s = nav.light(base, 0, on(), 10_000)
+        assertEquals(10_000L, s.lightT0)
+        assertEquals(io.github.bogdanr.polyorama.core.remote.Overlay.LIGHT, s.overlay)
+    }
+
+    @Test
+    fun colourOrBrightnessOnALitLampKeepsItsTimeline() {
+        val s1 = nav.light(base, 0, on("sun"), 10_000)
+        val s2 = nav.light(s1, 0, on("sun", b = 90, rgb = 0x3366FF), 50_000)
+        assertEquals(10_000L, s2.lightT0) // no flash through black, the Sun keeps turning
+    }
+
+    @Test
+    fun aNewContentStartsOver() {
+        val s1 = nav.light(base, 0, on("sun"), 10_000)
+        assertEquals(50_000L, nav.light(s1, 0, on("moon"), 50_000).lightT0)
+        // A retired id is the same content as its successor: no restart.
+        val m = nav.light(base, 0, on("moon"), 10_000)
+        assertEquals(10_000L, nav.light(m, 0, on("planets"), 50_000).lightT0)
+    }
+
+    @Test
+    fun switchingOffStartsTheFadeOut() {
+        val s1 = nav.light(base, 0, on(), 10_000)
+        val off = nav.light(s1, 0, on().copy(on = false), 60_000)
+        assertEquals(60_000L, off.lightT0)
+        assertEquals(io.github.bogdanr.polyorama.core.remote.Overlay.MENU, off.overlay)
+        assertTrue(Transition.fadingOut(false, 2000, off.lightT0, 61_000))
+        assertFalse(Transition.fadingOut(false, 2000, off.lightT0, 62_000))
+        // Off again while off: nothing to fade.
+        assertEquals(0L, nav.light(off, 0, on().copy(on = false), 70_000).lightT0)
+    }
+
+    @Test
+    fun envelopeRampsBothWaysAndAKeyPressIsInstant() {
+        assertEquals(0.0, Transition.envelope(true, 2000, 1, 0.0), 1e-9)
+        assertEquals(0.5, Transition.envelope(true, 2000, 1, 1.0), 1e-9)
+        assertEquals(1.0, Transition.envelope(true, 2000, 1, 5.0), 1e-9)
+        assertEquals(1.0, Transition.envelope(false, 2000, 1, 0.0), 1e-9)
+        assertEquals(0.0, Transition.envelope(false, 2000, 1, 2.0), 1e-9)
+        assertEquals(1.0, Transition.envelope(true, 0, 1, 0.0), 1e-9)
+        assertEquals(0.0, Transition.envelope(false, 2000, 0, 0.0), 1e-9) // lightT0 0: gone at once
+        assertFalse(Transition.fadingOut(false, 2000, 0, 5))
+    }
+}
+
+/** Owner 2026-10-12: the Sun/Moon as a lamp default to their brightest look; "tonight" is an option. */
+class LampLookTest {
+    private val reg = io.github.bogdanr.polyorama.core.cluster.SettingsRegistry
+    private fun defaults(k: String) = reg.byKey(k)?.default
+
+    @Test
+    fun brightestByDefault() {
+        val sun = Scenes.lampParams(Scenes.SUN, ::defaults)
+        assertEquals("visible", Scenes.SUN.option(sun, "style"))
+        val moon = Scenes.lampParams(Scenes.MOON, ::defaults)
+        assertEquals("full", Scenes.MOON.option(moon, "phase"))
+        // Everything else keeps the scene's own defaults.
+        assertEquals("fill", Scenes.MOON.option(moon, "size"))
+    }
+
+    @Test
+    fun everyLampSettingMatchesASceneOption() {
+        for (d in reg.all.filter { it.key.startsWith("lamp_") }) {
+            val (scene, key) = d.key.removePrefix("lamp_").split('_', limit = 2)
+            val def = Scenes.byId(scene)!!
+            assertEquals(def.settings[def.index(key)].options.toSet(), d.options.toSet(), d.key)
+            assertTrue(def.canBeLight)
+        }
+    }
+
+    @Test
+    fun chosenAndBadValues() {
+        val today = Scenes.lampParams(Scenes.MOON) { if (it == "lamp_moon_phase") "today" else null }
+        assertEquals("today", Scenes.MOON.option(today, "phase"))
+        val junk = Scenes.lampParams(Scenes.SUN) { "nonsense" }
+        assertEquals(Scenes.SUN.defaults(), junk)
+    }
+}

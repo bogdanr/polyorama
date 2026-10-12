@@ -1,0 +1,168 @@
+package io.github.bogdanr.polyorama.core.remote
+
+import io.github.bogdanr.polyorama.core.light.LightState
+
+/**
+ * One IR remote, N projectors that may each hear a press or not (launcher plan L5).
+ * Everything here is plain data shared by the agent and the host simulator.
+ */
+
+/** Remote keys the launcher handles. The agent maps Android keycodes onto these. */
+enum class Key { UP, DOWN, LEFT, RIGHT, OK, BACK, MENU, HOME, PLAY_PAUSE, NEXT_WALL }
+
+/**
+ * One key-down as heard by one unit. [origin] is the hearing unit's wall index, [seq] its own
+ * counter (the transport sends each message twice; (origin, seq) drops the copy), [repeat] the
+ * auto-repeat index while held (each unit counts the same IR repeat frames), [tMs] shared
+ * (NTP show) time in ms.
+ */
+data class Press(
+    val origin: Int,
+    val seq: Long,
+    val key: Key,
+    val repeat: Int,
+    val tMs: Long,
+    val long: Boolean = false,
+)
+
+/**
+ * What a wall currently shows on top of the black background. STATUS: every wall shows its own
+ * status at once (owner 2026-10-12), Back/OK/Home close it everywhere. SCENE: every wall renders
+ * its window of the running scene ([UiState.scene], art plan v3 1.6).
+ */
+enum class Overlay { MENU, AMBIENT, EXTERNAL, STATUS, SCENE, LIGHT }
+
+/**
+ * Replicated launcher state. Only the active wall writes it; newer = higher (rev, writer).
+ * [focus] remembers the focused card per page. [appliedMs] is the shared time of the last press
+ * applied: a wall that takes over replays the pooled presses after it.
+ *
+ * [target] is the wall the remote commands (-1 = not chosen yet: the centre wall). The owner picks
+ * it with the wall picker ([picker], candidate [pick]): Up on the menu, Left/Right, OK.
+ *
+ * Scene state (art plan v3 1.6): [scene] id from [io.github.bogdanr.polyorama.core.scene.Scenes] ("" = none),
+ * [seed], [sceneT0] (shared show ms it started at), [params] (option index per setting, in the
+ * scene's order) and [strip] (the settings strip on the active wall: selected setting, -1 = closed).
+ * Every wall renders f(seed, show time - sceneT0, params): no frames or positions are sent.
+ */
+data class UiState(
+    val rev: Long = 0,
+    val writer: Int = -1,
+    val page: Int = 1,
+    val focus: List<Int> = emptyList(),
+    val overlay: Overlay = Overlay.MENU,
+    val appliedMs: Long = 0,
+    val appliedKey: Key? = null,
+    val appliedRepeat: Int = 0,
+    val target: Int = -1,
+    val picker: Boolean = false,
+    val pick: Int = -1,
+    val scene: String = "",
+    val seed: Long = 0,
+    val sceneT0: Long = 0,
+    val params: List<Int> = emptyList(),
+    val strip: Int = -1,
+    /** The projector as a lamp (plan light-fixtures v3): rendered while [overlay] is LIGHT. */
+    val light: LightState = LightState(),
+    /** Shared show ms the light turned on at: the fade/sweep starts here on every wall. */
+    val lightT0: Long = 0,
+) {
+    fun focusOn(page: Int): Int = focus.getOrElse(page) { 0 }
+
+    /**
+     * [p] is already in this state: older than the last applied press (a copy that arrived after
+     * the state did), or that press's twin from another unit. Shared clocks agree to a few ms
+     * and real presses are >150 ms apart, so neither can hide a new press.
+     */
+    fun covers(p: Press, windowMs: Long): Boolean =
+        p.tMs <= appliedMs ||
+            (p.key == appliedKey && p.repeat == appliedRepeat && p.tMs - appliedMs <= windowMs)
+    fun newerThan(o: UiState): Boolean = rev > o.rev || (rev == o.rev && writer > o.writer)
+
+    /**
+     * Indexes forced into [layout]'s range (plan light-fixtures v5, phase P). A state from the
+     * network is not trusted: a page of 99 or -1 (bad datagram, or a peer on a build with more
+     * pages) used to reach `pages[page]` on every wall and crash-loop the launcher. Only the
+     * indexes change; rev/writer stay, so the state still orders the same against others.
+     */
+    fun sanitized(layout: Layout): UiState {
+        val p = page.coerceIn(0, layout.pages - 1)
+        val f = List(layout.pages) { focusOn(it).coerceIn(0, layout.cards[it] - 1) }
+        val t = target.coerceAtLeast(-1)
+        val k = pick.coerceAtLeast(-1)
+        val st = strip.coerceIn(-1, MAX_STRIP)
+        return if (p == page && f == focus && t == target && k == pick && st == strip) this
+        else copy(page = p, focus = f, target = t, pick = k, strip = st)
+    }
+
+    companion object {
+        /** No scene has this many settings; the renderer checks the real count. */
+        const val MAX_STRIP = 63
+    }
+}
+
+sealed class Msg {
+    abstract val from: Int
+
+    /** Sent every second by every agent: liveness plus the sender's copy of the state. */
+    data class Hello(override val from: Int, val awake: Boolean, val state: UiState) : Msg()
+    data class KeyMsg(override val from: Int, val press: Press) : Msg()
+    data class StateMsg(override val from: Int, val state: UiState) : Msg()
+}
+
+/**
+ * Line codec for UDP datagrams: `HY3 <type> <fields…>`, space separated, ASCII. Small, readable
+ * in tcpdump, no dependency. Unknown or malformed datagrams decode to null.
+ */
+object MsgCodec {
+    private const val MAGIC = "HY3"
+
+    fun encode(m: Msg): String = when (m) {
+        is Msg.Hello -> "$MAGIC H ${m.from} ${if (m.awake) 1 else 0} ${state(m.state)}"
+        is Msg.KeyMsg -> m.press.let { p -> "$MAGIC K ${m.from} ${p.origin} ${p.seq} ${p.key} ${p.repeat} ${p.tMs} ${if (p.long) 1 else 0}" }
+        is Msg.StateMsg -> "$MAGIC S ${m.from} ${state(m.state)}"
+    }
+
+    fun decode(s: String): Msg? = try {
+        val f = s.trim().split(' ')
+        if (f.size < 3 || f[0] != MAGIC) null else {
+            val from = f[2].toInt()
+            when (f[1]) {
+                "H" -> Msg.Hello(from, f[3] == "1", state(f, 4))
+                "K" -> Msg.KeyMsg(from, Press(f[3].toInt(), f[4].toLong(), Key.valueOf(f[5]), f[6].toInt(), f[7].toLong(), f[8] == "1"))
+                "S" -> Msg.StateMsg(from, state(f, 3))
+                else -> null
+            }
+        }
+    } catch (e: RuntimeException) {
+        null
+    }
+
+    private fun state(u: UiState) =
+        "${u.rev} ${u.writer} ${u.page} ${u.focus.joinToString(",").ifEmpty { "-" }} ${u.overlay} ${u.appliedMs} " +
+            "${u.appliedKey ?: "-"} ${u.appliedRepeat} ${u.target} ${if (u.picker) 1 else 0} ${u.pick} " +
+            "${u.scene.ifEmpty { "-" }} ${u.seed} ${u.sceneT0} ${u.params.joinToString(",").ifEmpty { "-" }} ${u.strip} " +
+            "${u.light.wire()} ${u.lightT0}"
+
+    // Scene fields are optional on the wire: a peer still on the previous build sends without them.
+    private fun state(f: List<String>, i: Int) = UiState(
+        rev = f[i].toLong(),
+        writer = f[i + 1].toInt(),
+        page = f[i + 2].toInt(),
+        focus = if (f[i + 3] == "-") emptyList() else f[i + 3].split(',').map { it.toInt() },
+        overlay = Overlay.valueOf(f[i + 4]),
+        appliedMs = f[i + 5].toLong(),
+        appliedKey = f[i + 6].let { if (it == "-") null else Key.valueOf(it) },
+        appliedRepeat = f[i + 7].toInt(),
+        target = f[i + 8].toInt(),
+        picker = f[i + 9] == "1",
+        pick = f[i + 10].toInt(),
+        scene = f.getOrNull(i + 11)?.let { if (it == "-") "" else it } ?: "",
+        seed = f.getOrNull(i + 12)?.toLong() ?: 0,
+        sceneT0 = f.getOrNull(i + 13)?.toLong() ?: 0,
+        params = f.getOrNull(i + 14)?.let { if (it == "-") emptyList() else it.split(',').map { v -> v.toInt() } } ?: emptyList(),
+        strip = f.getOrNull(i + 15)?.toInt() ?: -1,
+        light = f.getOrNull(i + 16)?.let(LightState::parse) ?: LightState(),
+        lightT0 = f.getOrNull(i + 17)?.toLong() ?: 0,
+    )
+}

@@ -1,0 +1,946 @@
+package io.github.bogdanr.polyorama.agent
+
+import android.os.Build
+import android.os.SystemClock
+import io.github.bogdanr.polyorama.agent.launcher.Apps
+import io.github.bogdanr.polyorama.agent.launcher.KeyLog
+import io.github.bogdanr.polyorama.agent.launcher.Lang
+import io.github.bogdanr.polyorama.agent.launcher.LauncherPrefs
+import io.github.bogdanr.polyorama.agent.launcher.Peers
+import io.github.bogdanr.polyorama.agent.launcher.Tiles
+import io.github.bogdanr.polyorama.core.actions.Actions
+import io.github.bogdanr.polyorama.core.actions.Presets
+import io.github.bogdanr.polyorama.agent.scene.ScenePrefs
+import io.github.bogdanr.polyorama.agent.scene.SceneStats
+import io.github.bogdanr.polyorama.core.light.LightState
+import io.github.bogdanr.polyorama.core.light.Masks
+import io.github.bogdanr.polyorama.core.light.Transition
+import io.github.bogdanr.polyorama.core.remote.Overlay
+import io.github.bogdanr.polyorama.core.scene.Scenes
+import io.github.bogdanr.polyorama.core.api.Credentials
+import io.github.bogdanr.polyorama.core.api.Pairing
+import java.io.IOException
+import java.io.OutputStream
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+
+/**
+ * HTTP API, port [AgentService.PORT] (the probe keeps 8300). API version [API_VERSION].
+ *
+ * Arguments come as a query string, a form body or a JSON object body (`{"state":"wake"}`), see
+ * [Request]. GETs are open; POSTs need a caller from [Security.caller] (open until a PIN is set).
+ *
+ *   GET  /api/info                            api_version, unit id, name, wall, model, version, auth state
+ *   GET  /api/status                          version, power, guard, clock, boot timing ("/" too while no web UI)
+ *   GET  /api/clock                           synced, mono_to_show_ns
+ *   GET  /api/events                          Server-Sent Events: status first, then telemetry/power/alarm/
+ *                                             guard/launcher/key/pairing (see [Events]); `?token=` accepted
+ *   POST /api/power?state=standby|wake        this wall, through [io.github.bogdanr.polyorama.core.api.PowerPolicy]
+ *   GET|POST /api/guard                       410 Gone (standby plan v3: the guard has no modes; state in /api/status)
+ *   POST /api/admin/remove                    deactivate the device admin (before uninstalling)
+ *   GET  /api/log  GET /api/keys              recent events / remote keys (text)
+ *   POST /api/identify                        big wall number + name on this wall (6 s)
+ *   GET  /api/launcher  POST /api/launcher?wall=&name=&peers=&display=&idle=&idle_min=&tz=&lang=&apps=
+ *   GET  /api/apps                            launchable apps on this unit + the Apps page slots
+ *                                             (apps plan v2, Phase B/C; POST apps=pkg,pkg,,pkg4)
+ *   GET  /api/apps/icon?package=<pkg>         an app's real icon (PNG, brightness-capped like the wall)
+ *   GET  /api/telemetry                       latest sample, temperature alarm, lifetime counters
+ *   GET  /api/history?minutes=1..1440         per-minute averages, oldest first; null = no sample
+ *   POST /api/alarm?warn=80&crit=85           temperature alarm thresholds in °C
+ *   GET  /api/scene                           running scene, settings, renderer stats (fps, ms per frame)
+ *   POST /api/scene?id=ghosts[&seed=][&<setting>=<option|index>...]   start on every wall
+ *   POST /api/scene?<setting>=<option|index>  change the running scene's settings (every wall)
+ *   POST /api/scene?stop=1                    back to the menu on every wall
+ *
+ * The projector as a lamp (plan light-fixtures v3), replicated like a scene so every wall renders
+ * the same light; Home Assistant, the web UI and the on-wall menu all write it through one surface:
+ *   GET  /api/light                           on, brightness, rgb/temp, mask, fade, transition, content
+ *                                             + the mask catalogue, transitions and light-capable scenes
+ *   POST /api/light?on=&brightness=&rgb=&temp=&mask=&fade=&transition=&content=   set the light
+ *
+ * Actions, presets, cluster (plan web-ui v1 W3, v2 W5'.5). A group call (`target=all`) reaches every
+ * wall and each unit runs it on itself; shared actions (scenes, overlays) run once:
+ *   GET  /api/actions                         catalogue: id, label/icon keys, params, availability here
+ *   POST /api/actions/run?id=&target=self|all[&<param>=]   run one action
+ *   GET  /api/presets                         {rev, writer, presets:[{id,name,steps:[...]}]}
+ *   POST /api/presets  {"presets":[...]}       replace the list (cluster-wide, last writer wins)
+ *   POST /api/presets/run?id=[&target=all|self]  run a preset (all walls by default)
+ *   GET  /api/presets/book  POST /api/presets/sync?book=   peer replication (text)
+ *   GET  /api/cluster                         cluster id and every wall (name, wall, online, power)
+ *   POST /api/cluster?action=wake|standby|identify|<action id>   = /api/actions/run?target=all
+ *
+ * Cluster (cluster plan v1 C2-C4). Any wall answers for all of them:
+ *   GET  /api/settings                        schema + effective value + source of every setting of this wall
+ *   POST /api/settings?<key>=<v>&override.<key>=<v>   cluster keys -> every wall, unit keys -> this wall
+ *   POST /api/keystone/correct               auto keystone: correct now from the tilt sensor (OEM broadcast;
+ *                                             never touches the sensor's zero point)
+ *   ANY  /api/u/<unit_id>/<api path>          the same call on another member (one hop, signed)
+ *   GET  /api/cluster/members                 members (+ NSD candidates not in the cluster)
+ *   GET  /api/cluster/state                   every member's status, telemetry, launcher, guard (cached live)
+ *   GET  /api/events?scope=cluster            every member's events as {"unit_id","data"}
+ *   POST /api/cluster/join?addr=[&code=|pin=] add the unit at addr (no code/pin: it shows one on its wall)
+ *   POST /api/cluster/remove?unit=            remove a member (then a new secret, if all others answer)
+ *   POST /api/cluster/rekey                   new cluster secret on every member
+ *   Peer-only: GET /api/cluster/digest, POST /api/cluster/sync[?full=1], GET /api/cluster/claim,
+ *              POST /api/cluster/accept, /api/cluster/leave, /api/cluster/rekey/apply
+ *
+ * Pairing and auth (plan web-ui v2 W12):
+ *   POST /api/pair/start?name=                the wall shows a 6-digit code for 60 s
+ *   POST /api/pair/finish?code=|pin=&name=    -> {"token":"pol_…"} (shown once; send as `Authorization: Bearer`)
+ *   POST /api/auth/login?pin=                 -> {"session":"ses_…"} for the web UI (12 h, memory only)
+ *   GET  /api/auth                            pin_set + tokens (id, name, created) — needs a caller
+ *   POST /api/auth/pin?pin=                   set (4–8 digits) or clear (empty) the PIN; drops web sessions
+ *   POST /api/auth/revoke?id=                 forget a token
+ *
+ * Any other GET outside /api/ is a static file from the APK's `assets/web/` (the web UI, W4).
+ */
+class ApiServer(private val svc: AgentService, private val port: Int) : Thread("agent-http") {
+    companion object {
+        /** 2: cluster (settings, proxy, members, signed peers). */
+        const val API_VERSION = 2
+        /** Answer to `/api/guard` and the old `guard` setting (standby plan v3 1.2). */
+        const val GUARD_GONE = "the guard is always on: the launcher (agent) alone owns the lamp; its state is in GET /api/status"
+        private const val PING_S = 15L
+        private const val PROXY_PREFIX = "/api/u/"
+    }
+
+    @Volatile private var server: ServerSocket? = null
+
+    private class Reply(
+        val status: String,
+        val body: ByteArray,
+        val type: String = "application/json",
+        val stream: (OutputStream.() -> Unit)? = null,
+        /** Extra headers; a Cache-Control here replaces the default `no-store`. */
+        val headers: List<Pair<String, String>> = emptyList(),
+    ) {
+        constructor(status: String, body: String, type: String = "application/json") : this(status, body.toByteArray(), type)
+    }
+
+    override fun run() {
+        val ss = try {
+            ServerSocket(port)
+        } catch (e: IOException) {
+            AgentLog.add("http: cannot bind :$port: ${e.message}")
+            return
+        }
+        server = ss
+        AgentLog.add("http: listening on :$port (api v$API_VERSION)")
+        while (!ss.isClosed) {
+            val client = try { ss.accept() } catch (e: IOException) { break }
+            thread(name = "agent-req", isDaemon = true) { handle(client) }
+        }
+    }
+
+    fun close() { server?.close() }
+
+    private fun handle(client: Socket): Unit = client.use { c ->
+        try {
+            c.soTimeout = 5000
+            val remote = c.inetAddress?.hostAddress ?: ""
+            val reply = try {
+                val r = Request.read(c.getInputStream(), remote) ?: return@use
+                route(r)
+            } catch (e: Request.Bad) {
+                Reply(e.status, Json.of("error" to e.message))
+            } catch (e: Throwable) {
+                Reply("500 Internal Server Error", Json.of("error" to "${e.javaClass.simpleName}: ${e.message}"))
+            }
+            val out = c.getOutputStream()
+            val binary = reply.type.startsWith("image/png") || reply.type.startsWith("image/x-icon") || reply.type == "application/octet-stream"
+            val head = StringBuilder("HTTP/1.1 ${reply.status}\r\nContent-Type: ${reply.type}${if (binary) "" else "; charset=utf-8"}\r\n")
+            if (reply.stream == null) head.append("Content-Length: ${reply.body.size}\r\n")
+            for ((k, v) in reply.headers) head.append(k).append(": ").append(v).append("\r\n")
+            if (reply.headers.none { it.first == "Cache-Control" }) head.append("Cache-Control: no-store\r\n")
+            head.append("Connection: close\r\n\r\n")
+            out.write(head.toString().toByteArray())
+            if (reply.stream != null) {
+                c.soTimeout = 0
+                reply.stream.invoke(out)
+            } else {
+                out.write(reply.body)
+            }
+            out.flush()
+        } catch (e: Exception) {
+            if (e !is java.net.SocketException) AgentLog.add("http: ${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
+
+    private fun ok(body: String) = Reply("200 OK", body)
+    private fun ok(vararg pairs: Pair<String, Any?>) = Reply("200 OK", Json.of(*pairs))
+    private fun bad(msg: String) = Reply("400 Bad Request", Json.of("error" to msg))
+    private fun err(status: String, msg: String) = Reply(status, Json.of("error" to msg))
+
+    private val openPosts = setOf("/api/pair/start", "/api/pair/finish", "/api/auth/login")
+
+    /** Only signed members may call these (and the legacy claim: an old `peers` IP). */
+    private val peerOnly = setOf("/api/cluster/sync", "/api/cluster/leave", "/api/cluster/rekey/apply", "/api/cluster/digest")
+
+    private fun route(r: Request): Reply {
+        val caller0 = svc.security.caller(r)
+        if (r.method == "POST" && r.path !in openPosts && caller0 == null) {
+            return err("401 Unauthorized", "pair (POST /api/pair/start) or log in with the PIN first")
+        }
+        // A call another wall relays for a user: log it as that user.
+        val hop = r.header(Security.HOP)
+        val caller = if (hop != null && caller0?.startsWith("peer:") == true) "$hop via ${caller0.removePrefix("peer:")}" else caller0
+        val p = r.path
+        if (p.startsWith(PROXY_PREFIX)) return proxy(r, caller0)
+        if (p in peerOnly && caller0?.startsWith("peer:") != true) return err("403 Forbidden", "cluster members only")
+        val q = r.args
+        val m = r.method
+        return when {
+            m == "GET" && p == "/api/info" -> ok(info())
+            m == "GET" && (p == "/api/status" || (p == "/" && !Assets.has(svc, "index.html"))) -> ok(status())
+            m == "GET" && p == "/api/clock" -> {
+                val mono = System.nanoTime()
+                val show = svc.clock.showNs(mono)
+                ok("synced" to svc.clock.status(mono).synced, "mono_to_show_ns" to (show?.minus(mono) ?: 0L), "has_time" to (show != null))
+            }
+            m == "GET" && p == "/api/events" -> events(q["scope"] == "cluster")
+            m == "GET" && p == "/api/settings" -> ok(Json.write(svc.settings.json()) + "\n")
+            m == "POST" && p == "/api/settings" -> {
+                val o = svc.settings.set(q, caller!!)
+                when {
+                    o.error == null -> ok(Json.write(svc.settings.json()) + "\n")
+                    o.gone -> Reply("410 Gone", Json.of("error" to o.error, "changed" to o.changed))
+                    o.conflict -> Reply("409 Conflict", Json.of("error" to o.error, "changed" to o.changed))
+                    else -> Reply("400 Bad Request", Json.of("error" to o.error, "changed" to o.changed))
+                }
+            }
+            m == "POST" && p == "/api/keystone/correct" -> {
+                val why = svc.settings.correctKeystone(caller!!)
+                if (why == null) ok(Json.write(svc.settings.json()) + "\n") else err("409 Conflict", why)
+            }
+            m == "GET" && p == "/api/cluster/members" -> ok(Json.write(membersObj()) + "\n")
+            m == "GET" && p == "/api/cluster/state" -> ok(Json.write(clusterState()) + "\n")
+            m == "GET" && p == "/api/cluster/digest" -> ok("cluster_id" to svc.store.identity.clusterId, "digest" to svc.store.doc.digest())
+            m == "POST" && p == "/api/cluster/sync" -> {
+                val entries = io.github.bogdanr.polyorama.core.cluster.ConfigDoc.decodeEntries(String(r.body, Charsets.UTF_8))
+                svc.store.merge(entries, caller0!!.removePrefix("peer:"))
+                if (q["full"] == "1") Reply("200 OK", svc.store.doc.encode(), "text/plain") else ok("ok" to true, "digest" to svc.store.doc.digest())
+            }
+            m == "GET" && p == "/api/cluster/claim" -> {
+                // Pre-cluster peers converging (C2.5): only to an IP this unit itself still lists.
+                if (!svc.store.legacyTrusted(r.remote) && caller0?.startsWith("peer:") != true) err("403 Forbidden", "not a listed peer")
+                else Reply("200 OK", svc.store.bundle(), "text/plain")
+            }
+            m == "POST" && p == "/api/cluster/accept" -> {
+                if (caller0 == "open" && svc.security.creds.pinSet) return err("401 Unauthorized", "pair first")
+                val (e, res) = svc.store.accept(String(r.body, Charsets.UTF_8), caller!!)
+                if (e != null) Reply("409 Conflict", Json.of("ok" to false, "error" to e))
+                else ok("ok" to true, "member" to svc.store.member(svc.store.unitId)?.encode(), "overwritten" to res!!.overwritten)
+            }
+            m == "POST" && p == "/api/cluster/join" -> joinUnit(q)
+            m == "POST" && p == "/api/cluster/remove" -> {
+                val u = q["unit"].orEmpty()
+                val o = svc.store.remove(u)
+                Reply(if (o["ok"] == true) "200 OK" else "404 Not Found", Json.write(o))
+            }
+            m == "POST" && p == "/api/cluster/leave" -> { svc.store.leave("asked by $caller"); ok("ok" to true, "cluster_id" to svc.store.identity.clusterId) }
+            m == "POST" && p == "/api/cluster/rekey" -> ok("result" to svc.store.rekey())
+            m == "POST" && p == "/api/cluster/rekey/apply" -> {
+                val s = String(r.body, Charsets.UTF_8).trim().removePrefix("secret ").trim()
+                if (svc.store.applyRekey(s, caller0!!)) ok("ok" to true) else bad("secret <64 hex>")
+            }
+            m == "POST" && p == "/api/power" -> power(r, q["state"])
+            // Standby plan v3 1.2: no guard modes. The guard always runs while the agent runs.
+            p == "/api/guard" -> err("410 Gone", GUARD_GONE)
+            m == "POST" && p == "/api/admin/remove" -> ok("result" to svc.power.removeAdmin())
+            m == "GET" && p == "/api/log" -> Reply("200 OK", AgentLog.dump(), "text/plain")
+            m == "GET" && p == "/api/keys" -> Reply("200 OK", KeyLog.dump(), "text/plain")
+            m == "POST" && p == "/api/identify" -> {
+                val h = HomeActivity.current
+                if (h == null) ok("result" to "launcher not in front")
+                else { h.runOnUiThread { h.identify() }; ok("result" to "ok") }
+            }
+            m == "GET" && p == "/api/actions" -> ok(Json.write(svc.actions.catalogue()) + "\n")
+            m == "POST" && p == "/api/actions/run" -> runAction(r, q["id"].orEmpty(), q["target"] ?: "self", caller!!)
+            m == "GET" && p == "/api/presets" -> ok(Json.write(svc.presets.json()) + "\n")
+            m == "GET" && p == "/api/presets/book" -> Reply("200 OK", Presets.encode(svc.presets.book), "text/plain")
+            m == "POST" && p == "/api/presets" -> setPresets(q["presets"])
+            m == "POST" && p == "/api/presets/sync" -> {
+                if (!svc.security.isPeer(r)) return err("403 Forbidden", "cluster members only")
+                val b = Presets.decode(q["book"].orEmpty()) ?: return bad("book=<presets text>")
+                ok("adopted" to svc.presets.offer(b, r.remote), "rev" to svc.presets.book.rev)
+            }
+            m == "POST" && p == "/api/presets/run" -> runPreset(r, q, caller!!)
+            m == "GET" && p == "/api/cluster" -> ok(Json.write(cluster()) + "\n")
+            m == "POST" && p == "/api/cluster" -> runAction(r, q["action"].orEmpty(), "all", caller!!)
+            m == "GET" && p == "/api/launcher" -> ok(launcher())
+            m == "POST" && p == "/api/launcher" -> setLauncher(q, caller!!)
+            m == "GET" && p == "/api/apps" -> ok(Json.write(appsJson()) + "\n")
+            m == "GET" && p == "/api/apps/icon" -> appIcon(q["package"].orEmpty())
+            m == "GET" && p == "/api/scene" -> ok(scene())
+            m == "POST" && p == "/api/scene" -> setScene(q)
+            m == "GET" && p == "/api/light" -> ok(light())
+            m == "POST" && p == "/api/light" -> setLight(q)
+            m == "GET" && p == "/api/telemetry" -> {
+                val s = svc.telemetry.snapshot ?: return err("503 Service Unavailable", "no sample yet")
+                ok(Json.write(Telemetry.json(s)) + "\n")
+            }
+            m == "GET" && p == "/api/history" -> history(q["minutes"]?.toIntOrNull() ?: 1440)
+            m == "POST" && p == "/api/alarm" -> {
+                val w = q["warn"]?.toIntOrNull()
+                val c = q["crit"]?.toIntOrNull()
+                if (w == null || c == null) return bad("warn=50..110&crit=50..110, warn < crit")
+                // Cluster-wide now (plan C3.2); a per-wall value is `override.alarm_*` in /api/settings.
+                val o = svc.settings.set(mapOf("alarm_warn_c" to w.toString(), "alarm_crit_c" to c.toString()), caller!!)
+                if (o.error != null) bad(o.error) else ok("warn_c" to w, "crit_c" to c)
+            }
+            m == "POST" && p == "/api/pair/start" -> pairStart(q["name"].orEmpty())
+            m == "POST" && p == "/api/pair/finish" -> pairFinish(q)
+            m == "POST" && p == "/api/auth/login" -> login(q["pin"].orEmpty())
+            m == "GET" && p == "/api/auth" -> {
+                if (caller == null) err("401 Unauthorized", "log in first") else ok(authState(caller))
+            }
+            m == "POST" && p == "/api/auth/pin" -> {
+                val pin = q["pin"].orEmpty()
+                if (!svc.security.creds.setPin(pin)) bad("pin = 4..8 digits, or empty to remove it")
+                else {
+                    svc.security.save(pinChanged = true)
+                    AgentLog.add("auth: PIN ${if (pin.isEmpty()) "removed" else "set"} by $caller")
+                    ok("pin_set" to svc.security.creds.pinSet)
+                }
+            }
+            m == "POST" && p == "/api/auth/revoke" -> {
+                val id = q["id"].orEmpty()
+                if (!svc.security.creds.revoke(id)) err("404 Not Found", "no token $id")
+                else { svc.security.save(); AgentLog.add("auth: token $id revoked by $caller"); ok("revoked" to id) }
+            }
+            m == "GET" && !p.startsWith("/api/") -> asset(r, if (p == "/") "index.html" else p.removePrefix("/"))
+            else -> err("404 Not Found", "unknown: $m $p")
+        }
+    }
+
+    // ---- Power ---------------------------------------------------------------------------------
+
+    private fun power(r: Request, state: String?): Reply {
+        val pw = svc.power
+        val exempt = svc.security.exempt(r)
+        val now = SystemClock.elapsedRealtime()
+        val d = when (state) {
+            "standby" -> svc.powerPolicy.standby(now, pw.interactive, svc.standbyProblem(),
+                svc.awakeSinceElapsed.let { if (it < 0) -1 else now - it }, exempt)
+            "wake" -> svc.powerPolicy.wake(now, pw.interactive, exempt)
+            else -> return bad("state=standby|wake")
+        }
+        if (!d.ok) {
+            AgentLog.add("api power $state from ${r.remote}: ${d.reason}")
+            return Reply("409 Conflict", Json.of("ok" to false, "result" to d.reason))
+        }
+        val result = if (!d.run) d.reason else if (state == "standby") pw.standby() else pw.wake()
+        return ok("ok" to true, "result" to result)
+    }
+
+    // ---- Actions and presets -------------------------------------------------------------------
+
+    /** Arguments that are transport, not action parameters. */
+    private val transport = setOf("id", "action", "target", "at", "ext", "token")
+
+    /** Exempt from the automation limits: a person at a wall, unless the peer relays an automation. */
+    private fun exempt(r: Request) = svc.security.exempt(r) && r.args["ext"] != "1"
+
+    private fun runAction(r: Request, id: String, target: String, caller: String): Reply {
+        if (target != "self" && target != "all") return bad("target=self|all")
+        // Retired actions (settings cleanup v1): old automations keep working, the call does nothing.
+        if (id in Actions.RETIRED) return ok("ok" to true, "result" to "'$id' was retired; nothing to do")
+        val def = Actions.byId(id) ?: return err("404 Not Found", "unknown action '$id'; see GET /api/actions")
+        val (res, e) = Actions.resolve(id, r.args, svc.actions.storedDefaults(def), transport)
+        if (res == null) return bad(e!!)
+        val ex = exempt(r)
+        val results = if (target == "all") svc.actions.runAll(res, ex, caller) else {
+            // `at` only from a wall of the cluster (the lead of a group call), never from outside.
+            val at = if (svc.security.exempt(r)) r.args["at"]?.toLongOrNull() else null
+            listOf("self" to svc.actions.runLocal(res, at, ex, caller))
+        }
+        return results(results)
+    }
+
+    private fun results(rs: List<Pair<String, ActionRunner.Result>>): Reply {
+        val okAll = rs.all { it.second.ok }
+        val body = Json.of("ok" to okAll, "result" to rs.first().second.result, "results" to rs.map { (who, x) -> x.json(who) })
+        // One wall refused (guard, rate limit, launcher not in front): 409 like /api/power.
+        val status = if (rs.size == 1 && rs[0].second.conflict) "409 Conflict" else "200 OK"
+        return Reply(status, body)
+    }
+
+    private fun setPresets(json: String?): Reply {
+        if (json.isNullOrEmpty()) return bad("{\"presets\":[{\"name\":..,\"steps\":[{\"action\":..}]}]}")
+        val list = try { svc.presets.parse(json) } catch (e: Exception) { return bad("presets: ${e.message}") }
+        svc.presets.replace(list)?.let { return bad(it) }
+        return ok(Json.write(svc.presets.json()) + "\n")
+    }
+
+    private fun runPreset(r: Request, q: Map<String, String>, caller: String): Reply {
+        val id = q["id"].orEmpty()
+        val target = q["target"] ?: "all"
+        // A lead hands us the preset itself; otherwise ours.
+        val sent = if (svc.security.exempt(r)) q["book"]?.let(Presets::decode)?.byId(id) else null
+        val preset = sent ?: svc.presets.book.byId(id)
+            ?: return err("404 Not Found", "no preset '$id'; presets: ${svc.presets.book.presets.joinToString(",") { it.id }}")
+        val ex = exempt(r)
+        return when (target) {
+            "all" -> results(svc.presets.runAll(preset, ex, caller))
+            "self" -> {
+                val start = q["start"]?.toLongOrNull()?.takeIf { svc.security.exempt(r) } ?: (svc.showMs() + 300)
+                results(listOf("self" to svc.presets.runLocal(preset, start, lead = sent == null, exempt = ex, who = caller)))
+            }
+            else -> bad("target=all|self")
+        }
+    }
+
+    /** Every member, from the document and the live member links (no fan-out per request). */
+    private fun cluster(): Json.Obj {
+        val v = svc.cluster.view()
+        val st = svc.store
+        val walls = st.members().sortedWith(compareBy({ it.unitId != st.unitId }, { it.wall }, { it.name })).map { mb ->
+            if (mb.unitId == st.unitId) Json.obj(
+                "unit" to "self", "online" to true, "unit_id" to mb.unitId, "name" to svc.cluster.prefs.name,
+                "wall" to svc.cluster.prefs.wall, "addr" to (svc.ipv4() ?: mb.addr), "interactive" to svc.power.interactive,
+                "guard" to svc.guardState(),
+                "version" to svc.packageManager.getPackageInfo(svc.packageName, 0).versionName,
+            ) else {
+                val live = svc.memberView.state(mb.unitId)
+                fun obj(k: String) = live[k]?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+                val status = obj("status")
+                // `status` comes once, at connect; `power` and `guard` events keep it current (0.3).
+                val power = obj("power") ?: status?.optJSONObject("power")
+                val guard = obj("guard") ?: status?.optJSONObject("guard")
+                val addr = st.addrOf(mb.unitId) ?: mb.addr
+                Json.obj(
+                    "unit" to addr, "online" to st.online(mb.unitId), "unit_id" to mb.unitId, "name" to mb.name,
+                    "wall" to mb.wall, "addr" to addr,
+                    "interactive" to power?.let { if (it.has("interactive")) it.optBoolean("interactive") else null },
+                    // Members older than standby plan v3 still report a mode.
+                    "guard" to (guard?.optString("state")?.ifEmpty { null } ?: guard?.optString("mode")?.ifEmpty { null }?.let { "mode $it" }),
+                    "version" to (status?.optString("version")?.ifEmpty { null } ?: mb.version),
+                )
+            }
+        }
+        return Json.obj(
+            "cluster_id" to st.identity.clusterId,
+            "live" to v.live, "active" to v.active, "clustered" to v.clustered,
+            "walls" to walls,
+        )
+    }
+
+    // ---- Cluster (C2.4, C4.2, C4.3) -------------------------------------------------------------
+
+    private fun membersObj(): Json.Obj {
+        val st = svc.store
+        val members = st.membersJson()
+        val known = st.members().map { it.unitId }.toSet()
+        val candidates = (svc.nsd?.candidates() ?: emptyList()).filter { it.unitId !in known }.map {
+            Json.obj("unit_id" to it.unitId, "addr" to it.addr, "name" to it.name, "wall" to it.wall,
+                "cluster_id" to it.cluster, "api_version" to it.api, "joinable" to (it.api >= API_VERSION))
+        }
+        return Json.obj(
+            "cluster_id" to st.identity.clusterId, "self" to st.unitId, "members" to members,
+            "candidates" to candidates, "legacy_peers" to svc.cluster.prefs.peers,
+        )
+    }
+
+    private fun selfState(): Json.Obj = Json.obj(
+        "connected" to true, "error" to null,
+        "status" to statusObj(),
+        "telemetry" to svc.telemetry.snapshot?.let(Telemetry::json),
+        "launcher" to launcherObj(),
+        "guard" to svc.guardJson(),
+        "alarm" to null, "power" to null,
+    )
+
+    private fun clusterState(): Json.Obj {
+        val st = svc.store
+        val m = st.membersJson().map { mj ->
+            val u = mj["unit_id"] as String
+            val live = if (u == st.unitId) selfState() else svc.memberView.json(u)
+            mj + live
+        }
+        return Json.obj("cluster_id" to st.identity.clusterId, "self" to st.unitId, "show_ms" to svc.showMs(), "members" to m)
+    }
+
+    /** Add a unit: no code/pin -> ask it to show one on its wall; then pair, hand over the bundle. */
+    private fun joinUnit(q: Map<String, String>): Reply {
+        val addr = q["addr"].orEmpty().trim()
+        if (!Regex("""\d{1,3}(\.\d{1,3}){3}(:\d+)?""").matches(addr)) return bad("addr=<ip of the unit to add>")
+        val code = q["code"]
+        val pin = q["pin"]
+        if (code.isNullOrEmpty() && pin.isNullOrEmpty()) {
+            val rs = Peers.request(addr, "POST", "/api/pair/start", 4000, "name=${java.net.URLEncoder.encode("cluster ${svc.cluster.prefs.name}", "UTF-8")}".toByteArray())
+            val o = runCatching { org.json.JSONObject(rs.text) }.getOrNull()
+            return if (rs.ok) ok("ok" to true, "step" to "code", "ttl_s" to o?.optInt("ttl_s"))
+            else Reply("409 Conflict", Json.of("ok" to false, "step" to "code", "error" to (o?.optString("error") ?: "no agent at $addr (${rs.code})"),
+                "pin_set" to o?.optBoolean("pin_set")))
+        }
+        val o = svc.store.join(addr, code, pin)
+        return Reply(if (o["ok"] == true) "200 OK" else "409 Conflict", Json.write(o))
+    }
+
+    /**
+     * `/api/u/<unit>/<path>`: the same call on member <unit>, signed by this wall; the user's
+     * authorization was checked here (route), the target trusts the signature. One hop only.
+     */
+    private fun proxy(r: Request, caller: String?): Reply {
+        val rest = r.target.removePrefix(PROXY_PREFIX)
+        val unit = rest.substringBefore('/').substringBefore('?')
+        val target = "/" + rest.substringAfter('/', "")
+        if (!target.startsWith("/api/") || target.startsWith(PROXY_PREFIX)) return bad("/api/u/<unit_id>/api/...")
+        if (unit == svc.store.unitId) {
+            val path = java.net.URLDecoder.decode(target.substringBefore('?'), "UTF-8").trimEnd('/')
+            return route(Request(r.method, path, r.headers, r.args, r.remote, target, r.body).also { it.auth = r.auth })
+        }
+        if (r.header(Security.HOP) != null) return err("508 Loop Detected", "already relayed once")
+        if (!svc.store.isMember(unit)) return err("404 Not Found", "no member $unit")
+        if (target.startsWith("/api/events")) return bad("events of every wall: GET /api/events?scope=cluster")
+        val addr = svc.store.addrOf(unit) ?: return err("503 Service Unavailable", "no address for $unit yet")
+        val hop = when {
+            caller == null -> "anon"
+            caller.startsWith("peer") -> "local" // a person at a wall
+            else -> caller
+        }
+        val body = if (r.method == "GET") null else r.body
+        val res = Peers.request(addr, r.method, target, 10_000, body,
+            r.header("content-type") ?: "application/x-www-form-urlencoded", mapOf(Security.HOP to hop))
+        if (res.code < 0) return err("502 Bad Gateway", "$unit at $addr: ${res.type}")
+        val type = res.type.substringBefore(';').trim()
+        return Reply("${res.code} ${reason(res.code)}", res.body, type, headers = listOf("X-Polyorama-Unit" to unit))
+    }
+
+    private fun reason(code: Int) = when (code) {
+        200 -> "OK"; 304 -> "Not Modified"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"
+        404 -> "Not Found"; 409 -> "Conflict"; 413 -> "Payload Too Large"; 429 -> "Too Many Requests"
+        503 -> "Service Unavailable"; else -> if (code < 400) "OK" else "Error"
+    }
+
+    // ---- Events (SSE) --------------------------------------------------------------------------
+
+    private fun events(cluster: Boolean): Reply {
+        val sub = Events.subscribe(cluster) ?: return err("503 Service Unavailable", "too many event clients (${Events.MAX_CLIENTS})")
+        return Reply("200 OK", ByteArray(0), "text/event-stream", stream = {
+            try {
+                write("retry: 5000\n".toByteArray())
+                fun first(unit: String, type: String, data: String) =
+                    write(Events.frame(type, if (cluster) Events.wrap(unit, data) else data).toByteArray())
+                val me = svc.store.unitId
+                first(me, "status", Json.write(statusObj()))
+                svc.telemetry.snapshot?.let { first(me, "telemetry", Json.write(Telemetry.json(it))) }
+                if (cluster) {
+                    first(me, "launcher", Json.write(launcherObj()))
+                    for (o in svc.store.others()) {
+                        first(o.unitId, "member", Json.write(Json.obj("unit_id" to o.unitId, "online" to svc.store.online(o.unitId))))
+                        for ((t, d) in svc.memberView.state(o.unitId)) first(o.unitId, t, d)
+                    }
+                }
+                flush()
+                while (!sub.dropped) {
+                    val f = sub.q.poll(PING_S, TimeUnit.SECONDS)
+                    write((f ?: ": ping\n\n").toByteArray())
+                    flush()
+                }
+            } finally {
+                Events.unsubscribe(sub)
+            }
+        })
+    }
+
+    // ---- Pairing and auth ----------------------------------------------------------------------
+
+    private fun pairStart(name: String): Reply {
+        val h = HomeActivity.current
+            ?: return Reply("409 Conflict", Json.of("error" to "the launcher is not in front, so the wall can't show a code; use the PIN",
+                "pin_set" to svc.security.creds.pinSet))
+        val code = svc.security.pairing.start(System.currentTimeMillis())
+        val who = Credentials.clean(name)
+        h.runOnUiThread { h.showCode(code, "Polyorama  ·  $who", svc.security.pairing.ttlMs) }
+        AgentLog.add("auth: pairing code shown for '$who'")
+        Events.publish("pairing", Json.write(Json.obj("state" to "shown", "name" to who)))
+        return ok("ok" to true, "ttl_s" to svc.security.pairing.ttlMs / 1000)
+    }
+
+    private fun pairFinish(q: Map<String, String>): Reply {
+        val sec = svc.security
+        val now = System.currentTimeMillis()
+        val code = q["code"]
+        val pin = q["pin"]
+        val okay = when {
+            !code.isNullOrEmpty() -> when (sec.pairing.check(now, code)) {
+                Pairing.Check.OK -> true
+                Pairing.Check.WRONG -> return err("403 Forbidden", "wrong code")
+                Pairing.Check.LOCKED -> return err("403 Forbidden", "too many wrong codes; start pairing again")
+                Pairing.Check.EXPIRED -> return err("403 Forbidden", "code expired; start pairing again")
+                Pairing.Check.NONE -> return err("403 Forbidden", "no pairing in progress")
+            }
+            !pin.isNullOrEmpty() -> {
+                if (!sec.creds.pinSet) return err("403 Forbidden", "no PIN set on this unit; pair with the code on the wall")
+                if (sec.pinFails.locked(now)) return err("429 Too Many Requests", "too many wrong PINs; wait a minute")
+                sec.creds.checkPin(pin).also { sec.pinFails.record(now, it) }.also { if (!it) return err("403 Forbidden", "wrong PIN") }
+            }
+            else -> return bad("code= (shown on the wall) or pin=")
+        }
+        check(okay)
+        val (secret, t) = sec.creds.issue(q["name"].orEmpty(), now)
+        sec.save()
+        AgentLog.add("auth: token ${t.id} issued to '${t.name}'")
+        Events.publish("pairing", Json.write(Json.obj("state" to "paired", "name" to t.name, "id" to t.id)))
+        HomeActivity.current?.let { h -> h.runOnUiThread { h.showCode("✓", t.name, 2500) } }
+        return ok("token" to secret, "id" to t.id, "name" to t.name, "unit_id" to sec.unitId)
+    }
+
+    private fun login(pin: String): Reply {
+        val sec = svc.security
+        val now = System.currentTimeMillis()
+        if (!sec.creds.pinSet) return ok("session" to null, "pin_set" to false)
+        if (sec.pinFails.locked(now)) return err("429 Too Many Requests", "too many wrong PINs; wait a minute")
+        val good = sec.creds.checkPin(pin)
+        sec.pinFails.record(now, good)
+        return if (good) ok("session" to sec.newSession(), "expires_s" to Security.SESSION_MS / 1000)
+        else err("403 Forbidden", "wrong PIN")
+    }
+
+    private fun authState(caller: String) = Json.of(
+        "pin_set" to svc.security.creds.pinSet,
+        "you" to caller,
+        "tokens" to svc.security.creds.list().map { Json.obj("id" to it.id, "name" to it.name, "created_ms" to it.createdMs) },
+    )
+
+    // ---- Bodies --------------------------------------------------------------------------------
+
+    private fun info(): String {
+        val pkg = svc.packageManager.getPackageInfo(svc.packageName, 0)
+        val prefs = svc.cluster.prefs
+        val st = svc.store
+        return Json.of(
+            "api_version" to API_VERSION,
+            "unit_id" to svc.security.unitId,
+            "cluster_id" to st.identity.clusterId,
+            "name" to prefs.name,
+            "wall" to prefs.wall,
+            "peers" to prefs.peers,
+            // Where else to reach this cluster (Home Assistant fails over along this list, C7.2).
+            "members" to st.members().map { mb ->
+                Json.obj("unit_id" to mb.unitId, "name" to mb.name, "wall" to mb.wall,
+                    "addr" to (if (mb.unitId == st.unitId) svc.ipv4() ?: mb.addr else st.addrOf(mb.unitId) ?: mb.addr),
+                    "online" to st.online(mb.unitId))
+            },
+            "interactive" to svc.power.interactive,
+            "guard" to svc.guardState(),
+            "actions_rev" to Actions.revision,
+            "presets_rev" to svc.presets.book.rev,
+            "model" to Build.MODEL,
+            "manufacturer" to Build.MANUFACTURER,
+            "app" to svc.packageName,
+            "version" to pkg.versionName,
+            "auth" to Json.obj("pin_set" to svc.security.creds.pinSet, "pairing" to (HomeActivity.current != null)),
+        )
+    }
+
+    private fun status(): String = Json.write(statusObj()) + "\n"
+
+    private fun statusObj(): Json.Obj {
+        val p = svc.power
+        val pkg = svc.packageManager.getPackageInfo(svc.packageName, 0)
+        val mono = System.nanoTime()
+        val cs = svc.clock.status(mono)
+        val show = svc.clock.showNs(mono)
+        return Json.obj(
+            "api_version" to API_VERSION,
+            "unit_id" to svc.security.unitId,
+            "app" to svc.packageName,
+            "version" to pkg.versionName,
+            "code" to pkg.longVersionCode,
+            "model" to Build.MODEL,
+            "uptime_s" to SystemClock.elapsedRealtime() / 1000,
+            "power" to Json.obj(
+                "interactive" to p.interactive,
+                "bl_power" to p.blPower(),
+                "shutdown_backlight" to p.guardProp(),
+                "cpu_mc" to Sys.milliC(Sys.T_CPU),
+                "gpu_mc" to Sys.milliC(Sys.T_GPU),
+                "device_admin" to p.adminActive,
+                "awake_s" to svc.awakeSinceElapsed.let { if (it < 0) -1 else (SystemClock.elapsedRealtime() - it) / 1000 },
+            ),
+            "guard" to svc.guardJson(),
+            "clock" to Json.obj(
+                "ntp_host" to svc.ntpHost,
+                "ntp_source" to svc.ntpSource,
+                "synced" to cs.synced,
+                "acquiring" to svc.clock.acquiring,
+                "show_time_ms" to (show?.div(1_000_000) ?: -1),
+                "system_minus_show_ms" to (show?.let { fmt1((System.currentTimeMillis() * 1e6 - it) / 1e6) } ?: 0.0),
+                "freq_ppm" to fmt2(cs.freqPpm),
+                "pending_ms" to fmt2(cs.pendingNs / 1e6),
+                "rtt_ms" to fmt2(cs.lastRttNs / 1e6),
+                "accepted" to cs.accepted,
+                "rejected_rtt" to cs.rejectedRtt,
+                "rejected_offset" to cs.rejectedOffset,
+                "steps" to cs.steps,
+                "last_event" to cs.lastEvent,
+            ),
+            "home" to p.defaultHome(),
+            "events_clients" to Events.clients,
+            "boot" to Json.obj(
+                "service_started_ms" to AgentService.startedAtElapsed,
+                "started_by" to AgentService.startedBy,
+                "home_created_ms" to HomeActivity.createdAtElapsed,
+            ),
+        )
+    }
+
+    private fun fmt1(v: Double) = String.format(Locale.US, "%.1f", v).toDouble()
+    private fun fmt2(v: Double) = String.format(Locale.US, "%.2f", v).toDouble()
+
+    private fun launcherObj(): Json.Obj {
+        val c = svc.cluster
+        val p = c.prefs
+        val v = c.view()
+        return Json.obj(
+            "wall" to p.wall, "name" to p.name, "peers" to p.peers.joinToString(","),
+            "display" to p.display.name.lowercase(),
+            "idle" to p.idle.name.lowercase(), "idle_min" to p.idleMin, "tz" to p.tz,
+            "lang" to p.lang.name.lowercase(),
+            "apps" to p.apps.map { Json.obj("package" to it.packageName, "label" to it.label) },
+            "cluster" to Json.obj(
+                "clustered" to v.clustered, "live" to v.live.joinToString(","), "active" to v.active,
+                "panorama_page" to v.panoramaPage, "page" to v.state.page,
+                "focus" to v.state.focus.joinToString(","), "overlay" to v.state.overlay.name.lowercase(),
+                "rev" to v.state.rev, "writer" to v.state.writer, "rx" to c.rx, "tx" to c.tx,
+            ),
+        )
+    }
+
+    private fun launcher(): String = Json.write(launcherObj()) + "\n"
+
+    /**
+     * The old launcher endpoint, now a facade over [UnitSettings]: shared keys (display, idle,
+     * idle_min, tz, lang) go to every wall, name/wall stay here (retired remote/ambient are ignored). `peers` is the
+     * pre-cluster IP list, kept only to bring old units into the cluster (C2.5).
+     */
+    private fun setLauncher(d: Map<String, String>, who: String): Reply {
+        d["peers"]?.let { s ->
+            val ips = s.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            if (ips.any { !Regex("""\d{1,3}(\.\d{1,3}){3}""").matches(it) }) return bad("peers=ip,ip")
+            svc.cluster.prefs.peers = ips
+            svc.cluster.reconfigure()
+            svc.store.syncSoon()
+        }
+        val keys = d.filterKeys { it in UnitSettings.LAUNCHER_KEYS }
+        if (keys.isNotEmpty()) {
+            val o = svc.settings.set(keys, who)
+            if (o.error != null) return bad(o.error)
+        }
+        // Apps page slots (apps plan v2, Phase C): per wall, comma-separated packages, empty = an empty slot.
+        d["apps"]?.let { s ->
+            val p = svc.cluster.prefs
+            val pkgs = s.split(',').map { it.trim() }
+            p.apps = (0 until Tiles.APPS_SLOTS).map { i ->
+                val pkg = pkgs.getOrNull(i).orEmpty()
+                if (pkg.isEmpty()) LauncherPrefs.AppSlot("", "") else LauncherPrefs.AppSlot(pkg, Apps.label(svc.packageManager, pkg) ?: pkg)
+            }
+            HomeActivity.current?.runOnUiThread { HomeActivity.current?.refreshPages() }
+        }
+        val body = launcherObj()
+        Events.publish("launcher", Json.write(body))
+        return ok(Json.write(body) + "\n")
+    }
+
+    fun publishLauncher() = Events.publish("launcher", Json.write(launcherObj()))
+
+    /** Launchable apps on this unit + the current Apps page slots (apps plan v2, Phase B/C). */
+    private fun appsJson(): Json.Obj {
+        val pm = svc.packageManager
+        val list = Apps.installedApps(pm, svc.packageName).map { a ->
+            Json.obj(
+                "package" to a.packageName, "label" to a.label, "system" to a.system, "leanback" to a.leanback,
+                "icon" to (Apps.knownIcon(a.packageName)?.name?.lowercase() ?: "real"),
+            )
+        }
+        val slots = svc.cluster.prefs.apps.map { Json.obj("package" to it.packageName, "label" to it.label) }
+        return Json.obj("apps" to list, "slots" to slots, "count" to Tiles.APPS_SLOTS)
+    }
+
+    /**
+     * An app's real icon as a PNG (apps plan v2, Phase C): the web UI's fallback for the apps we
+     * don't draw with one of our line icons. Cached for an hour; the icon can't change while installed.
+     */
+    private fun appIcon(pkg: String): Reply {
+        if (pkg.isEmpty()) return bad("package=<pkg>")
+        val png = Apps.iconPng(svc.packageManager, pkg) ?: return err("404 Not Found", "no icon for $pkg")
+        return Reply("200 OK", png, "image/png", headers = listOf("Cache-Control" to "max-age=3600"))
+    }
+
+    private fun history(minutes: Int): Reply {
+        val s = svc.telemetry.history.series(minutes)
+        val pairs = mutableListOf<Pair<String, Any?>>("start_ms" to s.startMs, "step_ms" to s.bucketMs)
+        Telemetry.CHANNELS.forEachIndexed { i, name -> pairs += name to s.values[i].map { Json.round1(it) } }
+        return ok(Json.write(Json.obj(pairs)) + "\n")
+    }
+
+    private fun scene(): String {
+        val s = svc.cluster.view().state
+        val d = Scenes.byId(s.scene)
+        return Json.of(
+            "running" to (s.overlay == Overlay.SCENE && d != null),
+            "scene" to s.scene,
+            "seed" to s.seed,
+            "t0_ms" to s.sceneT0,
+            "settings" to (d?.let { def -> Json.obj(def.settings.map { it.key to def.option(s.params, it.key) }) }),
+            "strip" to s.strip,
+            "scenes" to Scenes.all.joinToString(",") { it.id },
+            "render" to Json.obj(
+                "fps" to fmt1(SceneStats.fps),
+                "target_fps" to SceneStats.targetFps,
+                "draw_ms" to fmt2(SceneStats.drawMs),
+                "frames" to SceneStats.frames,
+                "objects" to SceneStats.drawn,
+                "surface" to SceneStats.surface,
+                "soc_c" to SceneStats.socC,
+                "gl" to SceneStats.gl,
+                "error" to SceneStats.error,
+            ),
+        )
+    }
+
+    /** Values by option key (`boldness=curious`, `count=3`) or index; unknown keys are refused. */
+    private fun setScene(q: Map<String, String>): Reply {
+        val c = svc.cluster
+        if (q["stop"] == "1") { c.stopScene(); return ok(scene()) }
+        val cur = c.view().state
+        val id = q["id"]
+        val d = Scenes.byId(id ?: cur.scene) ?: return bad("id=${Scenes.all.joinToString("|") { it.id }}")
+        val prefs = ScenePrefs(svc)
+        val params = (if (id == null) d.normalize(cur.params) else prefs.params(d)).toMutableList()
+        for ((k, v) in q) {
+            if (k == "id" || k == "seed" || k == "token") continue
+            val i = d.index(k)
+            if (i < 0) return bad("$k: settings are ${d.settings.joinToString(",") { it.key }}")
+            val opts = d.settings[i].options
+            params[i] = opts.indexOf(v).takeIf { it >= 0 } ?: v.toIntOrNull()?.takeIf { it in opts.indices }
+                ?: return bad("$k=${opts.joinToString("|")}")
+        }
+        if (id != null) {
+            val seed = q["seed"]?.let { it.toLongOrNull() ?: return bad("seed=number") } ?: (java.util.Random().nextLong() and 0xFFFF_FFFFL)
+            c.startScene(d, params, seed)
+        } else {
+            if (cur.scene != d.id) return bad("no scene: start one with id=")
+            c.setSceneParams(d, params)
+        }
+        return ok(scene())
+    }
+
+    // ---- The projector as a lamp (plan light-fixtures v3) ---------------------------------------
+
+    private fun light(): String {
+        val l = svc.cluster.view().state.light
+        return Json.of(
+            "on" to l.on,
+            "brightness" to l.brightness,
+            "rgb" to l.rgb,
+            "color_temp_k" to l.colorTempK,
+            "mask" to l.mask,
+            "fade_ms" to l.fadeMs,
+            "transition" to l.transition.name.lowercase(),
+            "content" to l.content,
+            "masks" to Masks.all.map { Json.obj("id" to it.id, "name" to it.name, "kind" to it.kind.name.lowercase()) },
+            "transitions" to Transition.values().map { it.name.lowercase() },
+            "max_fade_ms" to Transition.MAX_FADE_MS,
+            "scenes" to Scenes.all.filter { it.canBeLight }.map { it.id },
+        )
+    }
+
+    private fun setLight(q: Map<String, String>): Reply {
+        val cur = svc.cluster.view().state.light
+        val on = q["on"]?.let { it == "1" || it.equals("true", ignoreCase = true) } ?: cur.on
+        val brightness = q["brightness"]?.toIntOrNull() ?: cur.brightness
+        val rgb = q["rgb"]?.let { parseColor(it) ?: return bad("rgb=0xRRGGBB or decimal") } ?: cur.rgb
+        val temp = q["temp"]?.toIntOrNull() ?: q["color_temp_k"]?.toIntOrNull() ?: cur.colorTempK
+        val mask = q["mask"] ?: cur.mask
+        if (Masks.byId(mask) == null) return bad("mask=${Masks.all.joinToString("|") { it.id }}")
+        val fade = q["fade"]?.toIntOrNull() ?: q["fade_ms"]?.toIntOrNull() ?: cur.fadeMs
+        val transition = q["transition"]?.let {
+            Transition.byName(it) ?: return bad("transition=${Transition.values().joinToString("|") { t -> t.name.lowercase() }}")
+        } ?: cur.transition
+        val content = q["content"] ?: cur.content
+        if (content.isNotEmpty() && Scenes.byId(content)?.canBeLight != true) {
+            return bad("content= or a light-capable scene (${Scenes.all.filter { it.canBeLight }.joinToString("|") { it.id }})")
+        }
+        svc.cluster.setLight(LightState(on, brightness, rgb, temp, mask, fade, transition, content).normalized())
+        return ok(light())
+    }
+
+    /** `0xRRGGBB` / `#RRGGBB` (hex) or a decimal integer. */
+    private fun parseColor(s: String): Int? = when {
+        s.startsWith("#") || s.startsWith("0x", ignoreCase = true) ->
+            s.removePrefix("#").removePrefix("0x").removePrefix("0X").toIntOrNull(16)
+        else -> s.toIntOrNull()
+    }
+
+    // ---- Static files (W2.2) --------------------------------------------------------------------
+
+    /**
+     * A web UI file: the precompressed copy when the client takes gzip, an ETag per encoding,
+     * `304 Not Modified` on a match. `no-cache` = always revalidate (cheap: no body), so a new
+     * APK shows at once.
+     */
+    private fun asset(r: Request, name: String): Reply {
+        val gzip = r.header("accept-encoding")?.contains("gzip") == true
+        val a = Assets.get(svc, name, gzip) ?: return err("404 Not Found", "no such file: /$name")
+        val headers = mutableListOf("ETag" to a.etag, "Cache-Control" to "no-cache", "Vary" to "Accept-Encoding")
+        if (r.header("if-none-match")?.split(',')?.any { it.trim() == a.etag } == true) {
+            return Reply("304 Not Modified", ByteArray(0), a.type, headers = headers)
+        }
+        if (a.gzip) headers += "Content-Encoding" to "gzip"
+        return Reply("200 OK", a.bytes, a.type, headers = headers)
+    }
+
+    private inline fun <reified E : Enum<E>> enumArg(s: String): E? = enumValues<E>().firstOrNull { it.name.equals(s, ignoreCase = true) }
+}
+
+/**
+ * Static web UI files from `assets/web/` (plan web-ui v1 W2.2/W4). The build adds a gzip copy of
+ * each one under `assets/webgz/` (and `i18n.json` only there): served as-is to gzip clients,
+ * inflated for the rest.
+ * Assets can't change while the APK runs, so each file is read once and kept (~100 KB in all).
+ */
+object Assets {
+    class Asset(val type: String, val bytes: ByteArray, val gzip: Boolean, val etag: String)
+
+    private val types = mapOf(
+        "html" to "text/html", "js" to "text/javascript", "mjs" to "text/javascript", "css" to "text/css",
+        "svg" to "image/svg+xml", "json" to "application/json", "png" to "image/png", "ico" to "image/x-icon",
+        "webmanifest" to "application/manifest+json", "txt" to "text/plain",
+    )
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, Asset>()
+
+    fun has(ctx: android.content.Context, name: String) = get(ctx, name, false) != null
+
+    private fun read(ctx: android.content.Context, path: String): ByteArray? =
+        try { ctx.assets.open(path).use { it.readBytes() } } catch (e: IOException) { null }
+
+    fun get(ctx: android.content.Context, name: String, gzip: Boolean): Asset? {
+        if (name.isEmpty() || name.contains("..") || name.startsWith("/") || name.endsWith(".gz")) return null
+        val key = (if (gzip) "gz:" else "id:") + name
+        cache[key]?.let { return it }
+        val type = types[name.substringAfterLast('.', "").lowercase()] ?: "application/octet-stream"
+        val gz = read(ctx, "webgz/$name")
+        val a = when {
+            gzip && gz != null -> Asset(type, gz, true, etag(gz, "gz"))
+            else -> {
+                val raw = read(ctx, "web/$name")
+                    ?: gz?.let { java.util.zip.GZIPInputStream(it.inputStream()).use { s -> s.readBytes() } }
+                    ?: return null
+                Asset(type, raw, false, etag(raw, "id"))
+            }
+        }
+        cache[key] = a
+        return a
+    }
+
+    private fun etag(b: ByteArray, enc: String): String {
+        val d = java.security.MessageDigest.getInstance("SHA-256").digest(b)
+        return "\"" + d.take(8).joinToString("") { "%02x".format(it) } + "-$enc\""
+    }
+}

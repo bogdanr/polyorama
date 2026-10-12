@@ -1,0 +1,417 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher texts, English (default). Romanian: values-ro/strings.xml. Keep both in step.
+     Text is drawn on a 1280x720 canvas at >= 28 px: keep hints to one line. -->
+<resources>
+    <!-- Language names, each in its own language (Settings > Language). -->
+    <string name="lang_name_en" translatable="false">English</string>
+    <string name="lang_name_ro" translatable="false">Română</string>
+
+    <string name="wall_default_name">Wall %1$d</string>
+
+    <!-- Pages and cards. -->
+    <string name="page_projector">Projector</string>
+    <string name="page_show">Show</string>
+    <string name="page_apps">Apps</string>
+
+    <string name="card_standby_wall">Standby wall</string>
+    <string name="card_standby_wall_hint">Turns off this wall\'s lamp</string>
+    <string name="card_standby_all">Standby all</string>
+    <string name="card_standby_all_hint">Turns off the lamp on every wall</string>
+    <string name="card_wake_all">Wake all</string>
+    <string name="card_wake_all_hint">Lights every wall up from standby</string>
+    <string name="card_geometry">Geometry</string>
+    <string name="card_geometry_hint">Keystone, zoom and ceiling mount (projector settings)</string>
+    <string name="card_identify">Identify</string>
+    <string name="card_identify_hint">Every wall shows its number and colour</string>
+    <string name="card_video">Panoramic video</string>
+    <string name="card_video_hint">One film stretched across every wall — coming soon</string>
+    <string name="card_scenes">Generative scenes</string>
+    <string name="card_scenes_hint">Halloween: ghosts drifting from wall to wall</string>
+    <string name="card_ambient">Ambient</string>
+    <string name="card_ambient_hint">A quiet background, continuous from wall to wall</string>
+    <string name="card_settings">Settings</string>
+    <string name="card_settings_hint">Remote, display mode, this wall, language</string>
+    <string name="card_add_app">Add app</string>
+    <string name="card_add_app_hint">Pick an app for this slot</string>
+    <string name="card_app_hint">Opens on the active wall only</string>
+    <string name="card_status">Status</string>
+    <string name="card_status_hint">Guard, clock, temperature, connected walls</string>
+
+    <!-- Messages in the hint line. -->
+    <string name="flash_standby_all">Standby on every wall…</string>
+    <string name="flash_standby_skipped">Not in standby: %1$s</string>
+    <string name="flash_wake_all">Waking the walls…</string>
+    <string name="flash_video_soon">Panoramic video: coming soon (M1)</string>
+    <string name="flash_scenes_soon">Generative scenes: coming soon</string>
+    <string name="flash_standby_refused">Standby refused: %1$s</string>
+    <string name="flash_not_installed">%1$s is not installed</string>
+    <string name="flash_cannot_open">Can\'t open it</string>
+
+    <!-- Menu and wall picker. -->
+    <string name="menu_pick_wall">▲  pick the wall</string>
+    <string name="picker_here">OK = the menu comes here</string>
+    <string name="picker_hint">‹ ›  pick the wall    OK  moves the menu    Back  cancels</string>
+
+    <!-- Settings. -->
+    <string name="settings_title">Settings</string>
+    <string name="set_display">Display mode</string>
+    <string name="display_spotlight">Spotlight</string>
+    <string name="display_panorama">Panorama</string>
+    <string name="set_display_hint">Spotlight: the menu on the active wall only · Panorama: the other walls show the next pages, dimmed, and slide along</string>
+    <string name="set_wall">This wall</string>
+    <string-array name="wall_positions">
+        <item>left</item>
+        <item>centre</item>
+        <item>right</item>
+        <item>4</item>
+        <item>5</item>
+    </string-array>
+    <string name="set_wall_hint">Position from left to right; also sets the wall\'s colour</string>
+    <string name="set_apps">Apps</string>
+    <string name="set_apps_value">%1$d of %2$d set</string>
+    <string name="set_apps_hint">The apps on the Apps page, one per slot · ◀▶ slot, OK pick</string>
+    <string name="set_idle">Idle walls</string>
+    <string name="idle_ambient">Ambient</string>
+    <string name="idle_clock">Clock</string>
+    <string name="idle_black">Black</string>
+    <string name="set_idle_hint">What the walls without the menu show</string>
+    <string name="set_idle_min">Fade after</string>
+    <string name="idle_never">Never</string>
+    <string name="idle_minutes">%1$d min</string>
+    <string name="set_idle_min_hint">With no presses, the menu gives way to the ambient</string>
+    <string name="set_lang">Language</string>
+    <string name="lang_auto">System (%1$s)</string>
+    <string name="set_lang_hint">This wall only · every wall: POST :8400/api/launcher?lang=en|ro|auto</string>
+
+    <!-- App picker (apps plan v2, Phase C): the on-the-wall chooser for an empty slot. -->
+    <string name="app_picker_title">‹  App slot %1$d  ›</string>
+    <string name="app_picker_subtitle">Pick an app for this slot</string>
+    <string name="app_picker_empty">No launchable apps found on this wall</string>
+    <string name="app_picker_remove">Remove from this slot</string>
+    <string name="app_picker_hint">◀▶  slot    ▲▼  scroll    OK  choose    Back  cancel</string>
+
+    <!-- Status. -->
+    <string name="status_title">Status</string>
+    <string name="status_remote_here">the remote is here</string>
+    <string name="status_close_hint">Back or OK closes the status on every wall</string>
+    <string name="st_agent">Agent</string>
+    <string name="st_agent_starting">starting…</string>
+    <string name="st_wall">Wall</string>
+    <string name="st_no_network">no network</string>
+    <string name="st_version">Version</string>
+    <string name="st_guard">Guard</string>
+    <string name="st_temp">Temperature</string>
+    <string name="st_clock">Shared clock</string>
+    <string name="st_clock_synced">synced (%1$s, %2$s ms rtt)</string>
+    <string name="st_clock_syncing">syncing (%1$s)</string>
+    <string name="st_remote">Remote</string>
+    <string name="st_remote_group">group · active: wall %1$d</string>
+    <string name="st_remote_solo">this wall only</string>
+    <string name="st_live">Live walls</string>
+    <string name="st_live_only_me">this one only</string>
+    <string name="st_packets">Packets</string>
+    <string name="st_packets_value">received %1$d · sent %2$d</string>
+    <string name="st_peers">Peers</string>
+
+    <!-- Scenes (art plan v3). -->
+    <string name="scene_ghosts">Ghosts</string>
+    <string name="set_ghosts_style">Style</string>
+    <string name="set_ghosts_count">Ghosts per wall</string>
+    <string name="set_ghosts_boldness">Boldness</string>
+    <string name="set_ghosts_passes">Rushing through</string>
+    <string name="set_ghosts_brightness">Brightness</string>
+    <string name="opt_cute">Cute</string>
+    <string name="opt_scary">Scary</string>
+    <string name="opt_shy">Shy</string>
+    <string name="opt_curious">Curious</string>
+    <string name="opt_never">Never</string>
+    <string name="opt_rare">Rare</string>
+    <string name="opt_often">Often</string>
+    <string name="opt_low">Low</string>
+    <string name="opt_normal">Normal</string>
+    <string name="opt_high">High</string>
+    <string name="scene_cemetery">Cemetery</string>
+    <string name="set_cemetery_graves">Graves</string>
+    <string name="set_cemetery_fog">Fog</string>
+    <string name="set_cemetery_crows">Crows</string>
+    <string name="set_cemetery_lantern">Lantern</string>
+    <string name="set_cemetery_moon">Moon</string>
+    <string name="set_cemetery_wind">Wind</string>
+    <string name="set_cemetery_sound">Sound</string>
+    <string name="opt_breeze">Breeze</string>
+    <string name="opt_gusty">Gusty</string>
+    <string name="opt_quiet">Quiet</string>
+    <string name="opt_loud">Loud</string>
+    <string name="opt_few">Few</string>
+    <string name="opt_many">Many</string>
+    <string name="opt_off">Off</string>
+    <string name="opt_on">On</string>
+    <string name="opt_dense">Dense</string>
+    <string name="opt_full">Full</string>
+    <string name="opt_crescent">Crescent</string>
+    <string name="opt_fog_low">Low</string>
+    <string name="opt_graves_normal">Normal</string>
+    <string name="scene_strip_hint">▲▼ change  ·  ◀▶ choose  ·  OK close</string>
+    <string name="scene_start_hint">◀▶ scene  ·  OK: settings  ·  Back: menu</string>
+
+    <!-- Light Studio (plan light-fixtures v7): the 3D Sun and the Moon & sky. -->
+    <string name="scene_sun">Sun</string>
+    <string name="set_sun_style">Look</string>
+    <string name="set_sun_size">Size</string>
+    <string name="set_sun_activity">Activity</string>
+    <string name="set_sun_rotation">Rotation</string>
+    <string name="set_sun_eruptions">Eruptions</string>
+    <string name="opt_h_alpha">H-alpha</string>
+    <string name="opt_visible">Visible light</string>
+    <string name="opt_eclipse">Eclipse</string>
+    <string name="opt_fill">Fill</string>
+    <string name="opt_large">Large</string>
+    <string name="opt_medium">Medium</string>
+    <string name="opt_calm">Calm</string>
+    <string name="opt_active">Active</string>
+    <string name="opt_slow">Slow</string>
+    <string name="opt_show">Time-lapse</string>
+    <string name="scene_moon">Moon &amp; sky</string>
+    <string name="set_moon_phase">Phase</string>
+    <string name="set_moon_size">Size</string>
+    <string name="set_moon_planets">Planets</string>
+    <string name="set_moon_stars">Stars</string>
+    <string name="set_moon_motion">Motion</string>
+    <string name="opt_today">Tonight</string>
+    <string name="opt_gibbous">Gibbous</string>
+    <string name="opt_half">Quarter</string>
+    <string name="opt_still">Still</string>
+    <string name="opt_drift">Drift</string>
+    <string name="opt_orbit">Orbiter view (turning)</string>
+
+    <!-- The on-wall Light menu (plan light-fixtures v3): the lamp without Home Assistant. -->
+    <string name="light_title">Light</string>
+    <string name="set_light">Light</string>
+    <string name="set_light_value">%1$s</string>
+    <string name="set_light_hint">The wall as a lamp: colour, brightness, shape · also in Home Assistant</string>
+    <string name="light_on">On</string>
+    <string name="light_off">Off</string>
+    <string name="light_brightness">Brightness</string>
+    <string name="light_color">Colour</string>
+    <string name="light_mask">Shape</string>
+    <string name="light_fade">Fade in/out</string>
+    <string name="light_transition">Entrance</string>
+    <string name="light_content">Content</string>
+    <string name="light_plain">Plain light</string>
+    <string name="light_hint">▲▼ row  ·  ◀▶ change  ·  Back close</string>
+    <string name="light_fade_ms">%1$d ms</string>
+    <string name="light_fade_instant">Instant</string>
+    <string name="color_warm">Warm</string>
+    <string name="color_candle">Candle</string>
+    <string name="color_daylight">Daylight</string>
+    <string name="color_cool">Cool</string>
+    <string name="color_red">Red</string>
+    <string name="color_green">Green</string>
+    <string name="color_blue">Blue</string>
+    <string name="mask_glow">Glow</string>
+    <string name="mask_wash">Wash</string>
+    <string name="mask_beam">Beam</string>
+    <string name="mask_panel">Panel</string>
+    <string name="mask_honeycomb">Honeycomb</string>
+    <string name="trans_fade">Fade</string>
+    <string name="trans_sweep">Sweep</string>
+    <string name="trans_wave">Wave</string>
+
+    <!-- Actions and effects (plan web-ui W3). -->
+    <string name="act_wake">Wake</string>
+    <string name="act_standby">Standby</string>
+    <string name="act_menu">Back to the menu</string>
+    <string name="effect_sweep">Light sweep</string>
+    <string name="effect_comet">Comet</string>
+    <string name="effect_flash">Pulse</string>
+
+    <!-- Web UI (plan web-ui W4): also served as assets/web/i18n.json. -->
+    <string name="web_nav_walls">Projectors</string>
+    <string name="web_cluster">Cluster</string>
+    <string name="web_all_walls">All walls</string>
+    <string name="web_awake">On</string>
+    <string name="web_asleep">Standby</string>
+    <string name="web_offline">Offline</string>
+    <string name="web_presets">Presets</string>
+    <string name="web_run">Run</string>
+    <string name="web_effects">Effects</string>
+    <string name="web_display">Display</string>
+    <string name="web_temp_chart">Temperature, last 24 h</string>
+    <string name="web_fan">Fan</string>
+    <string name="web_lamp_hours">Lamp hours</string>
+    <string name="web_alarm">Temperature alarm</string>
+    <string name="web_warn">Warning</string>
+    <string name="web_crit">Critical</string>
+    <string name="web_login_title">Enter the PIN</string>
+    <string name="web_login">Log in</string>
+    <string name="web_logout">Log out</string>
+    <string name="web_wrong_pin">Wrong PIN</string>
+    <string name="web_pin">PIN</string>
+    <string name="web_pin_hint">Browsers and Home Assistant log in or pair.</string>
+    <string name="web_pin_off_hint">Off: anyone on the network can control the walls.</string>
+    <string name="web_pin_new">New PIN (4–8 digits)</string>
+    <string name="web_save">Save</string>
+    <string name="web_cancel">Cancel</string>
+    <string name="web_delete">Delete</string>
+    <string name="web_edit">Edit</string>
+    <string name="web_tokens">Paired clients</string>
+    <string name="web_revoke">Revoke</string>
+    <string name="web_live">Live</string>
+    <string name="web_reconnecting">Reconnecting…</string>
+    <string name="web_done">Done</string>
+    <string name="web_this_wall">This wall</string>
+    <string name="web_name">Name</string>
+    <string name="web_new_preset">New preset</string>
+    <string name="web_add_step">Add step</string>
+    <string name="web_after_s">after %1$s s</string>
+    <string name="web_every_wall">every wall</string>
+    <string name="web_uptime">Running for</string>
+    <string name="web_coming">coming soon</string>
+    <string name="web_alarm_saved">Alarm thresholds saved</string>
+    <string name="web_no_history">No samples yet</string>
+    <string name="web_security">Security</string>
+    <string name="web_language">Language</string>
+    <string name="web_guard_hint">Standby needs the guard \"ok\" on that wall (device admin active)</string>
+    <string name="web_apps">Apps</string>
+    <string name="web_apps_hint">Tap a slot to pick an app. These are the cards on this wall\'s Apps page.</string>
+    <string name="web_apps_error">Couldn\'t load the app list</string>
+    <string name="web_app_slot">Slot %1$d</string>
+    <string name="web_choose_app">Choose app</string>
+    <string name="web_app_none">Empty</string>
+    <string name="web_apps_saved">Apps saved</string>
+    <string name="web_no_apps">No launchable apps found on this wall</string>
+
+    <!-- Cluster (cluster plan v1 C6): web UI only. -->
+    <string name="web_nav_cluster">Cluster</string>
+    <string name="web_nav_members">Members</string>
+    <string name="web_unit">Projector</string>
+    <string name="web_configure">Configure</string>
+    <string name="web_viewing">Viewing</string>
+    <string name="web_every_wall_scope">Every projector</string>
+    <string name="web_this_unit_scope">Only this projector</string>
+    <string name="web_override">Override here</string>
+    <string name="web_use_cluster">Use the cluster value</string>
+    <string name="web_cluster_value">cluster: %1$s</string>
+    <string name="web_src_cluster">cluster</string>
+    <string name="web_src_override">override</string>
+    <string name="web_src_default">default</string>
+    <string name="web_src_unit">this projector</string>
+    <string name="web_keystone">Keystone</string>
+    <string name="web_keystone_ro">Corners are read only here; use the projector\'s menu (or auto keystone) to change them.</string>
+    <string name="web_keystone_auto_hint">Auto: the tilt sensor keeps the picture square. Manual: the corners set in the projector\'s menu.</string>
+    <string name="web_keystone_correct">Correct now</string>
+    <string name="web_keystone_corrected">Correcting from the tilt sensor</string>
+    <string name="web_members">Cluster members</string>
+    <string name="web_candidates">Found on the network</string>
+    <string name="web_add_unit">Add a projector</string>
+    <string name="web_add_ip">IP address</string>
+    <string name="web_add_show_code">Show a code on its wall</string>
+    <string name="web_add_code">Code shown on its wall</string>
+    <string name="web_add_pin">…or its PIN</string>
+    <string name="web_add">Add</string>
+    <string name="web_remove">Remove</string>
+    <string name="web_remove_confirm">Remove %1$s from the cluster?</string>
+    <string name="web_rekey">New cluster secret</string>
+    <string name="web_rekey_hint">Every member must be online</string>
+    <string name="web_last_seen">seen %1$s ago</string>
+    <string name="web_legacy">Old peer list (being migrated)</string>
+    <string name="web_joined">Added: %1$s</string>
+    <string name="web_overwritten">Replaced by the cluster\'s values: %1$s</string>
+    <string name="web_version_mismatch">different version</string>
+    <string name="web_no_candidates">No other Polyorama projector found</string>
+    <string name="cs_grp_cluster">Cluster</string>
+    <string name="cs_grp_clock">Clock</string>
+    <string name="cs_grp_launcher">Launcher</string>
+    <string name="cs_grp_alarm">Temperature alarm</string>
+    <string name="cs_grp_unit">Projector</string>
+    <string name="cs_grp_picture">Picture</string>
+    <string name="cs_grp_geometry">Geometry</string>
+    <string name="cs_grp_light">Lamp (Sun and Moon as a light)</string>
+    <string name="cs_lamp_sun_style">Sun as a lamp: style</string>
+    <string name="cs_lamp_moon_phase">Moon as a lamp: phase</string>
+    <string name="cs_opt_lamp_sun_style_visible">Visible light (brightest)</string>
+    <string name="cs_opt_lamp_sun_style_h_alpha">H-alpha</string>
+    <string name="cs_opt_lamp_sun_style_eclipse">Eclipse (dim)</string>
+    <string name="cs_opt_lamp_moon_phase_full">Full (brightest)</string>
+    <string name="cs_opt_lamp_moon_phase_gibbous">Gibbous</string>
+    <string name="cs_opt_lamp_moon_phase_half">Quarter</string>
+    <string name="cs_opt_lamp_moon_phase_crescent">Crescent</string>
+    <string name="cs_opt_lamp_moon_phase_today">Tonight (real phase, can be dark)</string>
+    <string name="cs_cluster_name">Cluster name</string>
+    <string name="cs_tz">Time zone</string>
+    <string name="cs_ntp_host">Time server (empty: the router)</string>
+    <string name="cs_lang">Language</string>
+    <string name="cs_display">Display mode</string>
+    <string name="cs_idle">Idle walls</string>
+    <string name="cs_idle_min">Idle after (min, 0 = never)</string>
+    <string name="cs_alarm_warn_c">Warning (°C)</string>
+    <string name="cs_alarm_crit_c">Critical (°C)</string>
+    <string name="cs_name">Name</string>
+    <string name="cs_wall">Wall position</string>
+    <string name="cs_standby_idle_min">Standby after (min idle, 0 = never)</string>
+    <string name="cs_power_on">On power</string>
+    <string name="cs_pic_mode">Picture mode</string>
+    <string name="cs_brightness">Brightness</string>
+    <string name="cs_contrast">Contrast</string>
+    <string name="cs_saturation">Saturation</string>
+    <string name="cs_hue">Hue</string>
+    <string name="cs_sharpness">Sharpness</string>
+    <string name="cs_color_temp">Colour temperature (0 cool – 2 warm)</string>
+    <string name="cs_mirror">Projection</string>
+    <string name="cs_auto_keystone">Auto keystone</string>
+    <string name="note_tz">The launcher clock follows at once; the system clock after the next restart of each app.</string>
+    <string name="note_ntp">Every projector asks the same server, so the walls stay in sync.</string>
+    <string name="note_standby_idle_min">Android\'s screen timeout, applied by the launcher. Keep it above \"Fade after\". Remote Power wakes the wall.</string>
+    <string name="note_mirror">Front, rear, ceiling: how the projector is mounted.</string>
+    <string name="note_auto_keystone">Corrects the picture from the tilt sensor.</string>
+    <!-- Settings redesign (web settings v2): one card per setting, auto-saved. -->
+    <string name="web_every_wall_hint">Shared by the whole cluster: a change reaches every wall at once.</string>
+    <string name="web_this_unit_hint">Only this projector: its lamp, lens and place</string>
+    <string name="web_saved_all">Saved · every wall</string>
+    <string name="web_saved_on">Saved · %1$s</string>
+    <string name="web_scope_hint">All walls use the cluster value; tap to give this wall its own</string>
+    <string name="web_only">%1$s only</string>
+    <string name="web_alerts">Alerts</string>
+    <string name="web_now">Now</string>
+    <string name="web_alarm_hint">Amber warns, red is critical; the marker is the current temperature</string>
+    <string name="web_alarm_own_hint">This wall has its own thresholds (the cluster uses %1$s / %2$s °C)</string>
+    <string name="web_require_pin">Require PIN</string>
+    <string name="web_change_pin">Change PIN</string>
+    <string name="web_pin_remove_confirm">Remove the PIN? Anyone on the network can then control the walls.</string>
+    <string name="web_security_hint">For every wall: one PIN, one list of paired clients.</string>
+    <string name="web_name_hint">Shown on the wall, in the cluster and in Home Assistant</string>
+    <string name="web_cluster_name_hint">The name of the whole installation, in Home Assistant and here</string>
+    <string name="web_power_on_hint">What the projector does when it gets mains power</string>
+    <string name="web_standby_idle">Standby after</string>
+    <string name="web_ntp">Time server</string>
+    <string name="web_ntp_placeholder">empty: the router</string>
+    <string name="web_ntp_synced">Synced</string>
+    <string name="web_ntp_syncing">Not synced yet</string>
+    <string name="web_ntp_offline">offline</string>
+    <string name="web_ntp_src_setting">this setting</string>
+    <string name="web_ntp_src_router">the router</string>
+    <string name="web_ntp_src_pool">pool.ntp.org (no router found)</string>
+    <string name="web_ntp_android_off">Android\'s own clock is %1$s s off (the walls still agree)</string>
+    <string name="web_adjust">Adjustments</string>
+    <string name="web_pic_custom_hint">Changing a value switches the picture mode to Custom, like the projector\'s menu.</string>
+    <string name="web_color_temp">Colour</string>
+    <string name="web_open_keystone">Open the keystone menu on the wall</string>
+    <string name="cs_opt_lang_auto">Auto</string>
+    <string name="cs_opt_lang_en">English</string>
+    <string name="cs_opt_lang_ro">Română</string>
+    <string name="cs_opt_power_on_standby">Standby</string>
+    <string name="cs_opt_power_on_direct">Turn on</string>
+    <string name="cs_opt_power_on_memory">As before</string>
+    <string name="cs_opt_pic_mode_standard">Standard</string>
+    <string name="cs_opt_pic_mode_cinema">Cinema</string>
+    <string name="cs_opt_pic_mode_vivid">Vivid</string>
+    <string name="cs_opt_pic_mode_custom">Custom</string>
+    <string name="cs_opt_mirror_front">Front</string>
+    <string name="cs_opt_mirror_rear">Rear</string>
+    <string name="cs_opt_mirror_ceiling">Ceiling</string>
+    <string name="cs_opt_mirror_rear_ceiling">Rear ceiling</string>
+    <string name="cs_opt_color_temp_0">Cool</string>
+    <string name="cs_opt_color_temp_1">Neutral</string>
+    <string name="cs_opt_color_temp_2">Warm</string>
+    <string name="web_light_hint">Same light as in Home Assistant: colour, brightness and shape apply to the running light. “Content” plays a scene instead of the plain shaped light.</string>
+</resources>

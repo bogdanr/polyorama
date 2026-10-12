@@ -1,0 +1,410 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher texts, Romanian. Same keys as values/strings.xml (English, default). -->
+<resources>
+    <string name="wall_default_name">Perete %1$d</string>
+
+    <!-- Pagini și carduri. -->
+    <string name="page_projector">Proiector</string>
+    <string name="page_show">Spectacol</string>
+    <string name="page_apps">Aplicații</string>
+
+    <string name="card_standby_wall">Standby perete</string>
+    <string name="card_standby_wall_hint">Stinge lampa acestui perete</string>
+    <string name="card_standby_all">Standby toți</string>
+    <string name="card_standby_all_hint">Stinge lampa pe toți pereții</string>
+    <string name="card_wake_all">Trezește toți</string>
+    <string name="card_wake_all_hint">Aprinde toți pereții din standby</string>
+    <string name="card_geometry">Geometrie</string>
+    <string name="card_geometry_hint">Keystone, zoom și montaj pe tavan (setările proiectorului)</string>
+    <string name="card_identify">Identifică</string>
+    <string name="card_identify_hint">Fiecare perete își arată numărul și culoarea</string>
+    <string name="card_video">Video panoramic</string>
+    <string name="card_video_hint">Un singur film, întins pe toți pereții — în curând</string>
+    <string name="card_scenes">Scene generative</string>
+    <string name="card_scenes_hint">Halloween: fantome care trec de pe un perete pe altul</string>
+    <string name="card_ambient">Ambient</string>
+    <string name="card_ambient_hint">Fundal discret, continuu de la un perete la altul</string>
+    <string name="card_settings">Setări</string>
+    <string name="card_settings_hint">Telecomandă, mod de afișare, peretele acesta, limbă</string>
+    <string name="card_add_app">Adaugă aplicație</string>
+    <string name="card_add_app_hint">Alege o aplicație pentru acest slot</string>
+    <string name="card_app_hint">Se deschide doar pe peretele activ</string>
+    <string name="card_status">Stare</string>
+    <string name="card_status_hint">Guard, ceas, temperatură, pereți conectați</string>
+
+    <!-- Mesaje pe linia de indicii. -->
+    <string name="flash_standby_all">Standby pe toți pereții…</string>
+    <string name="flash_standby_skipped">Nu au intrat în standby: %1$s</string>
+    <string name="flash_wake_all">Trezesc pereții…</string>
+    <string name="flash_video_soon">Video panoramic: în curând (M1)</string>
+    <string name="flash_scenes_soon">Scene generative: în curând</string>
+    <string name="flash_standby_refused">Standby refuzat: %1$s</string>
+    <string name="flash_not_installed">%1$s nu e instalat</string>
+    <string name="flash_cannot_open">Nu se poate deschide</string>
+
+    <!-- Meniu și alegerea peretelui. -->
+    <string name="menu_pick_wall">▲  alege peretele</string>
+    <string name="picker_here">OK = meniul vine aici</string>
+    <string name="picker_hint">‹ ›  alege peretele    OK  mută meniul    Back  renunță</string>
+
+    <!-- Setări. -->
+    <string name="settings_title">Setări</string>
+    <string name="set_display">Mod afișare</string>
+    <string name="display_spotlight">Spotlight</string>
+    <string name="display_panorama">Panoramă</string>
+    <string name="set_display_hint">Spotlight: meniul doar pe peretele activ · Panoramă: ceilalți pereți arată paginile vecine, estompate, și se mută odată cu meniul</string>
+    <string name="set_wall">Peretele acesta</string>
+    <string-array name="wall_positions">
+        <item>stânga</item>
+        <item>centru</item>
+        <item>dreapta</item>
+        <item>4</item>
+        <item>5</item>
+    </string-array>
+    <string name="set_wall_hint">Poziția de la stânga la dreapta; dă și culoarea peretelui</string>
+    <string name="set_apps">Aplicații</string>
+    <string name="set_apps_value">%1$d din %2$d setate</string>
+    <string name="set_apps_hint">Aplicațiile din pagina Aplicații, câte una pe slot · ◀▶ slot, OK alege</string>
+    <string name="set_idle">Pereți inactivi</string>
+    <string name="idle_ambient">Ambient</string>
+    <string name="idle_clock">Ceas</string>
+    <string name="idle_black">Negru</string>
+    <string name="set_idle_hint">Ce arată pereții care nu au meniul</string>
+    <string name="set_idle_min">Estompare după</string>
+    <string name="idle_never">Niciodată</string>
+    <string name="idle_minutes">%1$d min</string>
+    <string name="set_idle_min_hint">Fără apăsări, meniul lasă locul ambientului</string>
+    <string name="set_lang">Limbă</string>
+    <string name="lang_auto">Sistem (%1$s)</string>
+    <string name="set_lang_hint">Doar acest perete · pe toți: POST :8400/api/launcher?lang=en|ro|auto</string>
+
+    <!-- Alegerea aplicației (plan apps v2, faza C): selectorul de pe perete pentru un slot gol. -->
+    <string name="app_picker_title">‹  Slot aplicație %1$d  ›</string>
+    <string name="app_picker_subtitle">Alege o aplicație pentru acest slot</string>
+    <string name="app_picker_empty">Nu am găsit aplicații lansabile pe acest perete</string>
+    <string name="app_picker_remove">Scoate din acest slot</string>
+    <string name="app_picker_hint">◀▶  slot    ▲▼  derulează    OK  alege    Back  renunță</string>
+
+    <!-- Stare. -->
+    <string name="status_title">Stare</string>
+    <string name="status_remote_here">telecomanda e aici</string>
+    <string name="status_close_hint">Back sau OK închide starea pe toți pereții</string>
+    <string name="st_agent">Agent</string>
+    <string name="st_agent_starting">pornește…</string>
+    <string name="st_wall">Perete</string>
+    <string name="st_no_network">fără rețea</string>
+    <string name="st_version">Versiune</string>
+    <string name="st_guard">Guard</string>
+    <string name="st_temp">Temperatură</string>
+    <string name="st_clock">Ceas comun</string>
+    <string name="st_clock_synced">sincronizat (%1$s, %2$s ms rtt)</string>
+    <string name="st_clock_syncing">se sincronizează (%1$s)</string>
+    <string name="st_remote">Telecomandă</string>
+    <string name="st_remote_group">grup · activ: peretele %1$d</string>
+    <string name="st_remote_solo">doar acest perete</string>
+    <string name="st_live">Pereți vii</string>
+    <string name="st_live_only_me">doar acesta</string>
+    <string name="st_packets">Pachete</string>
+    <string name="st_packets_value">primite %1$d · trimise %2$d</string>
+    <string name="st_peers">Peers</string>
+
+    <!-- Scene (planul de artă v3). -->
+    <string name="scene_ghosts">Fantome</string>
+    <string name="set_ghosts_style">Stil</string>
+    <string name="set_ghosts_count">Fantome pe perete</string>
+    <string name="set_ghosts_boldness">Îndrăzneală</string>
+    <string name="set_ghosts_passes">Treceri în zbor</string>
+    <string name="set_ghosts_brightness">Luminozitate</string>
+    <string name="opt_cute">Drăguțe</string>
+    <string name="opt_scary">Înfricoșătoare</string>
+    <string name="opt_shy">Timide</string>
+    <string name="opt_curious">Curioase</string>
+    <string name="opt_never">Niciodată</string>
+    <string name="opt_rare">Rar</string>
+    <string name="opt_often">Des</string>
+    <string name="opt_low">Scăzută</string>
+    <string name="opt_normal">Normală</string>
+    <string name="opt_high">Ridicată</string>
+    <string name="scene_cemetery">Cimitir</string>
+    <string name="set_cemetery_graves">Morminte</string>
+    <string name="set_cemetery_fog">Ceață</string>
+    <string name="set_cemetery_crows">Ciori</string>
+    <string name="set_cemetery_lantern">Felinar</string>
+    <string name="set_cemetery_moon">Lună</string>
+    <string name="set_cemetery_wind">Vânt</string>
+    <string name="set_cemetery_sound">Sunet</string>
+    <string name="opt_breeze">Adiere</string>
+    <string name="opt_gusty">Rafale</string>
+    <string name="opt_quiet">Încet</string>
+    <string name="opt_loud">Tare</string>
+    <string name="opt_few">Puține</string>
+    <string name="opt_many">Multe</string>
+    <string name="opt_off">Oprit</string>
+    <string name="opt_on">Pornit</string>
+    <string name="opt_dense">Densă</string>
+    <string name="opt_full">Plină</string>
+    <string name="opt_crescent">Semilună</string>
+    <string name="opt_fog_low">Joasă</string>
+    <string name="opt_graves_normal">Normal</string>
+    <string name="scene_strip_hint">▲▼ schimbă  ·  ◀▶ alege  ·  OK închide</string>
+    <string name="scene_start_hint">◀▶ scenă  ·  OK: setări  ·  Back: meniu</string>
+
+    <!-- Light Studio (planul light-fixtures v7): Soarele 3D, Luna și cerul. -->
+    <string name="scene_sun">Soare</string>
+    <string name="set_sun_style">Aspect</string>
+    <string name="set_sun_size">Mărime</string>
+    <string name="set_sun_activity">Activitate</string>
+    <string name="set_sun_rotation">Rotație</string>
+    <string name="set_sun_eruptions">Erupții</string>
+    <string name="opt_h_alpha">H-alfa</string>
+    <string name="opt_visible">Lumină vizibilă</string>
+    <string name="opt_eclipse">Eclipsă</string>
+    <string name="opt_fill">Plin cadru</string>
+    <string name="opt_large">Mare</string>
+    <string name="opt_medium">Mediu</string>
+    <string name="opt_calm">Calm</string>
+    <string name="opt_active">Activ</string>
+    <string name="opt_slow">Lentă</string>
+    <string name="opt_show">Accelerată</string>
+    <string name="scene_moon">Luna și cerul</string>
+    <string name="set_moon_phase">Fază</string>
+    <string name="set_moon_size">Mărime</string>
+    <string name="set_moon_planets">Planete</string>
+    <string name="set_moon_stars">Stele</string>
+    <string name="set_moon_motion">Mișcare</string>
+    <string name="opt_today">În seara asta</string>
+    <string name="opt_gibbous">Gibbosă</string>
+    <string name="opt_half">Pătrar</string>
+    <string name="opt_still">Fixă</string>
+    <string name="opt_drift">Plutire</string>
+    <string name="opt_orbit">Văzută din orbită (se rotește)</string>
+
+    <!-- Meniul Lumină de pe perete (planul light-fixtures v3). -->
+    <string name="light_title">Lumină</string>
+    <string name="set_light">Lumină</string>
+    <string name="set_light_hint">Peretele ca lampă: culoare, luminozitate, formă · și în Home Assistant</string>
+    <string name="light_on">Pornită</string>
+    <string name="light_off">Oprită</string>
+    <string name="light_brightness">Luminozitate</string>
+    <string name="light_color">Culoare</string>
+    <string name="light_mask">Formă</string>
+    <string name="light_fade">Aprindere/stingere</string>
+    <string name="light_transition">Intrare</string>
+    <string name="light_content">Conținut</string>
+    <string name="light_plain">Lumină simplă</string>
+    <string name="light_hint">▲▼ rând  ·  ◀▶ schimbă  ·  Back închide</string>
+    <string name="light_fade_instant">Instantaneu</string>
+    <string name="color_warm">Caldă</string>
+    <string name="color_candle">Lumânare</string>
+    <string name="color_daylight">Lumina zilei</string>
+    <string name="color_cool">Rece</string>
+    <string name="color_red">Roșu</string>
+    <string name="color_green">Verde</string>
+    <string name="color_blue">Albastru</string>
+    <string name="mask_glow">Aură</string>
+    <string name="mask_wash">Spălare</string>
+    <string name="mask_beam">Rază</string>
+    <string name="mask_panel">Panou</string>
+    <string name="mask_honeycomb">Fagure</string>
+    <string name="trans_fade">Estompare</string>
+    <string name="trans_sweep">Baleiere</string>
+    <string name="trans_wave">Val</string>
+
+    <!-- Acțiuni și efecte (planul web-ui W3). -->
+    <string name="act_wake">Trezește</string>
+    <string name="act_standby">Standby</string>
+    <string name="act_menu">Înapoi la meniu</string>
+    <string name="effect_sweep">Val de lumină</string>
+    <string name="effect_comet">Cometă</string>
+    <string name="effect_flash">Puls</string>
+
+    <!-- Interfața web (planul web-ui W4): servită și ca assets/web/i18n.json. -->
+    <string name="web_nav_walls">Proiectoare</string>
+    <string name="web_cluster">Cluster</string>
+    <string name="web_all_walls">Toți pereții</string>
+    <string name="web_awake">Pornit</string>
+    <string name="web_asleep">Standby</string>
+    <string name="web_offline">Deconectat</string>
+    <string name="web_presets">Preseturi</string>
+    <string name="web_run">Rulează</string>
+    <string name="web_effects">Efecte</string>
+    <string name="web_display">Afișare</string>
+    <string name="web_temp_chart">Temperatură, ultimele 24 h</string>
+    <string name="web_fan">Ventilator</string>
+    <string name="web_lamp_hours">Ore lampă</string>
+    <string name="web_alarm">Alarmă de temperatură</string>
+    <string name="web_warn">Avertizare</string>
+    <string name="web_crit">Critic</string>
+    <string name="web_login_title">Introdu PIN-ul</string>
+    <string name="web_login">Intră</string>
+    <string name="web_logout">Ieși</string>
+    <string name="web_wrong_pin">PIN greșit</string>
+    <string name="web_pin">PIN</string>
+    <string name="web_pin_hint">Browserele și Home Assistant se autentifică sau se împerechează.</string>
+    <string name="web_pin_off_hint">Oprit: oricine din rețea poate controla pereții.</string>
+    <string name="web_pin_new">PIN nou (4–8 cifre)</string>
+    <string name="web_save">Salvează</string>
+    <string name="web_cancel">Anulează</string>
+    <string name="web_delete">Șterge</string>
+    <string name="web_edit">Editează</string>
+    <string name="web_tokens">Clienți împerecheați</string>
+    <string name="web_revoke">Revocă</string>
+    <string name="web_live">Live</string>
+    <string name="web_reconnecting">Se reconectează…</string>
+    <string name="web_done">Gata</string>
+    <string name="web_this_wall">Acest perete</string>
+    <string name="web_name">Nume</string>
+    <string name="web_new_preset">Preset nou</string>
+    <string name="web_add_step">Adaugă pas</string>
+    <string name="web_after_s">după %1$s s</string>
+    <string name="web_every_wall">toți pereții</string>
+    <string name="web_uptime">Pornit de</string>
+    <string name="web_coming">în curând</string>
+    <string name="web_alarm_saved">Pragurile alarmei au fost salvate</string>
+    <string name="web_no_history">Încă nu sunt măsurători</string>
+    <string name="web_security">Securitate</string>
+    <string name="web_language">Limbă</string>
+    <string name="web_guard_hint">Standby cere guard „ok” pe peretele respectiv (device admin activ)</string>
+    <string name="web_apps">Aplicații</string>
+    <string name="web_apps_hint">Atinge un slot ca să alegi o aplicație. Sunt cartonașele de pe pagina Aplicații a acestui perete.</string>
+    <string name="web_apps_error">Nu am putut încărca lista de aplicații</string>
+    <string name="web_app_slot">Slot %1$d</string>
+    <string name="web_choose_app">Alege aplicația</string>
+    <string name="web_app_none">Gol</string>
+    <string name="web_apps_saved">Aplicații salvate</string>
+    <string name="web_no_apps">Nu am găsit aplicații lansabile pe acest perete</string>
+
+    <!-- Cluster (cluster plan v1 C6): web UI only. -->
+    <string name="web_nav_cluster">Cluster</string>
+    <string name="web_nav_members">Membri</string>
+    <string name="web_unit">Proiector</string>
+    <string name="web_configure">Configurează</string>
+    <string name="web_viewing">Vezi</string>
+    <string name="web_every_wall_scope">Toate proiectoarele</string>
+    <string name="web_this_unit_scope">Doar acest proiector</string>
+    <string name="web_override">Altă valoare aici</string>
+    <string name="web_use_cluster">Folosește valoarea clusterului</string>
+    <string name="web_cluster_value">cluster: %1$s</string>
+    <string name="web_src_cluster">cluster</string>
+    <string name="web_src_override">suprascris</string>
+    <string name="web_src_default">implicit</string>
+    <string name="web_src_unit">acest proiector</string>
+    <string name="web_keystone">Keystone</string>
+    <string name="web_keystone_ro">Colțurile se pot doar citi aici; folosește meniul proiectorului (sau keystone automat).</string>
+    <string name="web_keystone_auto_hint">Automat: senzorul de înclinare ține imaginea dreaptă. Manual: colțurile setate în meniul proiectorului.</string>
+    <string name="web_keystone_correct">Corectează acum</string>
+    <string name="web_keystone_corrected">Se corectează după senzorul de înclinare</string>
+    <string name="web_members">Membrii clusterului</string>
+    <string name="web_candidates">Găsite în rețea</string>
+    <string name="web_add_unit">Adaugă un proiector</string>
+    <string name="web_add_ip">Adresa IP</string>
+    <string name="web_add_show_code">Afișează un cod pe peretele lui</string>
+    <string name="web_add_code">Codul afișat pe perete</string>
+    <string name="web_add_pin">…sau PIN-ul lui</string>
+    <string name="web_add">Adaugă</string>
+    <string name="web_remove">Scoate</string>
+    <string name="web_remove_confirm">Scoți %1$s din cluster?</string>
+    <string name="web_rekey">Secret nou pentru cluster</string>
+    <string name="web_rekey_hint">Toți membrii trebuie să fie online</string>
+    <string name="web_last_seen">văzut acum %1$s</string>
+    <string name="web_legacy">Lista veche de peer-i (în migrare)</string>
+    <string name="web_joined">Adăugat: %1$s</string>
+    <string name="web_overwritten">Înlocuite cu valorile clusterului: %1$s</string>
+    <string name="web_version_mismatch">altă versiune</string>
+    <string name="web_no_candidates">N-am găsit alt proiector Polyorama</string>
+    <string name="cs_grp_cluster">Cluster</string>
+    <string name="cs_grp_clock">Ceas</string>
+    <string name="cs_grp_launcher">Launcher</string>
+    <string name="cs_grp_alarm">Alarmă de temperatură</string>
+    <string name="cs_grp_unit">Proiector</string>
+    <string name="cs_grp_picture">Imagine</string>
+    <string name="cs_grp_geometry">Geometrie</string>
+    <string name="cs_grp_light">Lampă (Soarele și Luna ca lumină)</string>
+    <string name="cs_lamp_sun_style">Soarele ca lampă: stil</string>
+    <string name="cs_lamp_moon_phase">Luna ca lampă: fază</string>
+    <string name="cs_opt_lamp_sun_style_visible">Lumină vizibilă (cea mai luminoasă)</string>
+    <string name="cs_opt_lamp_sun_style_h_alpha">H-alfa</string>
+    <string name="cs_opt_lamp_sun_style_eclipse">Eclipsă (slabă)</string>
+    <string name="cs_opt_lamp_moon_phase_full">Plină (cea mai luminoasă)</string>
+    <string name="cs_opt_lamp_moon_phase_gibbous">Gibbosă</string>
+    <string name="cs_opt_lamp_moon_phase_half">Pătrar</string>
+    <string name="cs_opt_lamp_moon_phase_crescent">Semilună</string>
+    <string name="cs_opt_lamp_moon_phase_today">În seara asta (faza reală, poate fi întunecată)</string>
+    <string name="cs_cluster_name">Numele clusterului</string>
+    <string name="cs_tz">Fus orar</string>
+    <string name="cs_ntp_host">Server de timp (gol: routerul)</string>
+    <string name="cs_lang">Limbă</string>
+    <string name="cs_display">Mod de afișare</string>
+    <string name="cs_idle">Pereții inactivi</string>
+    <string name="cs_idle_min">Inactiv după (min, 0 = niciodată)</string>
+    <string name="cs_alarm_warn_c">Avertizare (°C)</string>
+    <string name="cs_alarm_crit_c">Critic (°C)</string>
+    <string name="cs_name">Nume</string>
+    <string name="cs_wall">Poziția peretelui</string>
+    <string name="cs_standby_idle_min">Standby după (min inactiv, 0 = niciodată)</string>
+    <string name="cs_power_on">La alimentare</string>
+    <string name="cs_pic_mode">Mod imagine</string>
+    <string name="cs_brightness">Luminozitate</string>
+    <string name="cs_contrast">Contrast</string>
+    <string name="cs_saturation">Saturație</string>
+    <string name="cs_hue">Nuanță</string>
+    <string name="cs_sharpness">Claritate</string>
+    <string name="cs_color_temp">Temperatura culorii (0 rece – 2 cald)</string>
+    <string name="cs_mirror">Proiecție</string>
+    <string name="cs_auto_keystone">Keystone automat</string>
+    <string name="note_tz">Ceasul launcher-ului se schimbă imediat; ceasul sistemului după următoarea repornire a fiecărei aplicații.</string>
+    <string name="note_ntp">Toate proiectoarele întreabă același server, ca pereții să rămână sincronizați.</string>
+    <string name="note_standby_idle_min">Timeout-ul de ecran al Android-ului, aplicat de launcher. Ține-l peste „Estompare după”. Butonul Power de pe telecomandă trezește peretele.</string>
+    <string name="note_mirror">Față, spate, tavan: cum e montat proiectorul.</string>
+    <string name="note_auto_keystone">Corectează imaginea după senzorul de înclinare.</string>
+
+    <!-- Settings redesign (web settings v2): one card per setting, auto-saved. -->
+    <string name="web_every_wall_hint">Comune pentru tot clusterul: o modificare ajunge deodată pe toți pereții.</string>
+    <string name="web_this_unit_hint">Doar acest proiector: lampa, obiectivul și locul lui</string>
+    <string name="web_saved_all">Salvat · toți pereții</string>
+    <string name="web_saved_on">Salvat · %1$s</string>
+    <string name="web_scope_hint">Toți pereții folosesc valoarea clusterului; atinge ca acest perete să aibă propria valoare</string>
+    <string name="web_only">Doar %1$s</string>
+    <string name="web_alerts">Alerte</string>
+    <string name="web_now">Acum</string>
+    <string name="web_alarm_hint">Chihlimbar = avertizare, roșu = critic; marcajul e temperatura curentă</string>
+    <string name="web_alarm_own_hint">Acest perete are propriile praguri (clusterul folosește %1$s / %2$s °C)</string>
+    <string name="web_require_pin">Cere PIN</string>
+    <string name="web_change_pin">Schimbă PIN-ul</string>
+    <string name="web_pin_remove_confirm">Ștergi PIN-ul? Oricine din rețea va putea controla pereții.</string>
+    <string name="web_security_hint">Pentru toți pereții: un PIN, o listă de clienți împerecheați.</string>
+    <string name="web_name_hint">Apare pe perete, în cluster și în Home Assistant</string>
+    <string name="web_cluster_name_hint">Numele întregii instalații, în Home Assistant și aici</string>
+    <string name="web_power_on_hint">Ce face proiectorul când primește curent</string>
+    <string name="web_standby_idle">Standby după</string>
+    <string name="web_ntp">Server de timp</string>
+    <string name="web_ntp_placeholder">gol: routerul</string>
+    <string name="web_ntp_synced">Sincronizat</string>
+    <string name="web_ntp_syncing">Încă nesincronizat</string>
+    <string name="web_ntp_offline">offline</string>
+    <string name="web_ntp_src_setting">această setare</string>
+    <string name="web_ntp_src_router">routerul</string>
+    <string name="web_ntp_src_pool">pool.ntp.org (niciun router găsit)</string>
+    <string name="web_ntp_android_off">Ceasul Android e decalat cu %1$s s (pereții tot sunt de acord)</string>
+    <string name="web_adjust">Reglaje</string>
+    <string name="web_pic_custom_hint">Orice modificare trece modul imagine pe Personalizat, ca în meniul proiectorului.</string>
+    <string name="web_color_temp">Culoare</string>
+    <string name="web_open_keystone">Deschide meniul de keystone pe perete</string>
+    <string name="cs_opt_lang_auto">Auto</string>
+    <string name="cs_opt_lang_en">English</string>
+    <string name="cs_opt_lang_ro">Română</string>
+    <string name="cs_opt_power_on_standby">Standby</string>
+    <string name="cs_opt_power_on_direct">Pornește</string>
+    <string name="cs_opt_power_on_memory">Ca înainte</string>
+    <string name="cs_opt_pic_mode_standard">Standard</string>
+    <string name="cs_opt_pic_mode_cinema">Cinema</string>
+    <string name="cs_opt_pic_mode_vivid">Vivid</string>
+    <string name="cs_opt_pic_mode_custom">Personalizat</string>
+    <string name="cs_opt_mirror_front">Față</string>
+    <string name="cs_opt_mirror_rear">Spate</string>
+    <string name="cs_opt_mirror_ceiling">Tavan</string>
+    <string name="cs_opt_mirror_rear_ceiling">Spate, tavan</string>
+    <string name="cs_opt_color_temp_0">Rece</string>
+    <string name="cs_opt_color_temp_1">Neutru</string>
+    <string name="cs_opt_color_temp_2">Cald</string>
+</resources>

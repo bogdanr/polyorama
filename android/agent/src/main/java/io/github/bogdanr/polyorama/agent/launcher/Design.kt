@@ -1,0 +1,241 @@
+package io.github.bogdanr.polyorama.agent.launcher
+
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
+import kotlin.random.Random
+
+/**
+ * Design tokens of the launcher (launcher plan L1, Phase 1). Everything is laid out on a
+ * 1280x720 px canvas (the panel, 240 dpi) and scaled by width/1280, so px here are panel px.
+ *
+ * Rules: the background is pure black (no light = the wall disappears); neutrals at rest; colour,
+ * texture and glow only on the focused card, the active-wall marker and alerts. No pure white
+ * areas. Strokes >= 3 px and text >= 28 px: keystone and ceiling correction resample the image.
+ */
+object Design {
+    const val W = 1280f
+    const val H = 720f
+    const val SAFE = 48f
+
+    const val BLACK = Color.BLACK
+    val TEXT = Color.rgb(0xD9, 0xD9, 0xD9)
+    val DIM = Color.rgb(0x6E, 0x6E, 0x6E)
+    val FAINT = Color.rgb(0x2E, 0x2E, 0x2E)
+    val ALERT = Color.rgb(0xFF, 0x5A, 0x4A)
+
+    /** One accent per wall, left → right; the same colour as "Identify" shows on that wall. */
+    private val ACCENTS = intArrayOf(
+        Color.rgb(0x3F, 0xD8, 0xE8), // cyan
+        Color.rgb(0xFF, 0xB5, 0x4A), // amber
+        Color.rgb(0xFF, 0x5C, 0xA8), // magenta
+        Color.rgb(0xA6, 0xE8, 0x6B), // lime
+        Color.rgb(0xA8, 0x8B, 0xFF), // violet
+    )
+
+    fun accent(wall: Int): Int = ACCENTS[Math.floorMod(wall, ACCENTS.size)]
+
+    // Type scale (px on the 1280x720 canvas).
+    const val CLOCK = 64f
+    const val CLOCK_IDLE = 168f
+    const val TITLE = 52f
+    const val LABEL = 36f
+    const val BODY = 28f
+
+    // Cards.
+    const val CARD = 176f
+    const val CARD_GAP = 40f
+    const val CARD_RADIUS = 30f
+    const val FOCUS_SCALE = 1.08f
+    const val STROKE = 4f
+
+    // Motion (ms).
+    const val FOCUS_MS = 220L
+    const val PAGE_MS = 380L
+    const val COMET_MS = 520L
+
+    fun mix(a: Int, b: Int, t: Float): Int {
+        val u = t.coerceIn(0f, 1f)
+        return Color.argb(
+            (Color.alpha(a) + (Color.alpha(b) - Color.alpha(a)) * u).toInt(),
+            (Color.red(a) + (Color.red(b) - Color.red(a)) * u).toInt(),
+            (Color.green(a) + (Color.green(b) - Color.green(a)) * u).toInt(),
+            (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * u).toInt(),
+        )
+    }
+
+    fun withAlpha(c: Int, a: Float): Int = Color.argb((255 * a.coerceIn(0f, 1f)).toInt(), Color.red(c), Color.green(c), Color.blue(c))
+
+    /** Darker, slightly hue-shifted partner of an accent for the card gradient. */
+    fun deep(c: Int): Int = Color.rgb((Color.red(c) * 0.42f).toInt(), (Color.green(c) * 0.36f).toInt(), (Color.blue(c) * 0.55f).toInt())
+
+    /**
+     * Film grain, generated once (128x128, ~16 KB as ALPHA_8) and tiled: gives the lit cards a
+     * printed, physical feel at zero runtime cost.
+     */
+    val grain: BitmapShader by lazy {
+        val n = 128
+        val rnd = Random(300)
+        val px = IntArray(n * n) { Color.argb(rnd.nextInt(0, 256), 255, 255, 255) }
+        val bmp = Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888).extractAlpha()
+        BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+    }
+}
+
+/**
+ * A card's artwork (apps plan v2, §3.5): one of our line icons when we have one for the app, or
+ * the app's real icon otherwise. Keeping the line-icon family for the apps we know keeps the
+ * launcher's visual language; the real-icon fallback keeps the Apps page universal.
+ */
+sealed class Art {
+    data class Line(val icon: Icon) : Art()
+    data class Real(val bmp: Bitmap) : Art()
+}
+
+/**
+ * Line icons drawn as paths on a 100x100 box with one stroke width: one family, crisp at any
+ * scale, no assets. [draw] fits the box into [r].
+ */
+enum class Icon {
+    POWER, POWER_ALL, SUN, KEYSTONE, IDENTIFY, FILM, SPARK, WAVES, GEAR, PLAY, PLEX, GLOBE, GRID, PULSE, APP,
+    TAG, MOON, THERMO, LOCK, CLOCK;
+
+    fun draw(c: Canvas, r: RectF, paint: Paint) {
+        val s = r.width() / 100f
+        c.save()
+        c.translate(r.left, r.top)
+        c.scale(s, s)
+        val p = Paint(paint).apply { strokeWidth = paint.strokeWidth / s }
+        val path = Path()
+        when (this) {
+            POWER -> {
+                c.drawArc(RectF(22f, 24f, 78f, 80f), -60f, 300f, false, p)
+                c.drawLine(50f, 14f, 50f, 50f, p)
+            }
+            POWER_ALL -> {
+                c.drawArc(RectF(30f, 30f, 70f, 70f), -60f, 300f, false, p)
+                c.drawLine(50f, 22f, 50f, 50f, p)
+                c.drawLine(12f, 36f, 12f, 64f, p)
+                c.drawLine(88f, 36f, 88f, 64f, p)
+            }
+            SUN -> {
+                c.drawCircle(50f, 50f, 15f, p)
+                for (i in 0 until 8) {
+                    val a = Math.toRadians(i * 45.0)
+                    val cx = Math.cos(a).toFloat(); val cy = Math.sin(a).toFloat()
+                    c.drawLine(50 + cx * 26, 50 + cy * 26, 50 + cx * 38, 50 + cy * 38, p)
+                }
+            }
+            KEYSTONE -> {
+                path.moveTo(26f, 24f); path.lineTo(74f, 24f); path.lineTo(88f, 76f); path.lineTo(12f, 76f); path.close()
+                c.drawPath(path, p)
+                c.drawLine(50f, 34f, 50f, 66f, p)
+                c.drawLine(38f, 50f, 62f, 50f, p)
+            }
+            IDENTIFY -> {
+                c.drawCircle(50f, 50f, 34f, p)
+                c.drawCircle(50f, 50f, 14f, p)
+                c.drawLine(50f, 6f, 50f, 22f, p); c.drawLine(50f, 78f, 50f, 94f, p)
+                c.drawLine(6f, 50f, 22f, 50f, p); c.drawLine(78f, 50f, 94f, 50f, p)
+            }
+            FILM -> {
+                c.drawRoundRect(RectF(10f, 26f, 90f, 74f), 8f, 8f, p)
+                c.drawLine(36f, 26f, 36f, 74f, p); c.drawLine(64f, 26f, 64f, 74f, p)
+                c.drawLine(10f, 50f, 36f, 50f, p); c.drawLine(64f, 50f, 90f, 50f, p)
+            }
+            SPARK -> {
+                fun star(cx: Float, cy: Float, r: Float) {
+                    val q = Path()
+                    q.moveTo(cx, cy - r); q.quadTo(cx, cy, cx + r, cy); q.quadTo(cx, cy, cx, cy + r)
+                    q.quadTo(cx, cy, cx - r, cy); q.quadTo(cx, cy, cx, cy - r)
+                    c.drawPath(q, p)
+                }
+                star(42f, 54f, 32f); star(76f, 22f, 13f)
+            }
+            WAVES -> for (k in 0 until 3) {
+                val y = 34f + k * 16f
+                val w = Path()
+                w.moveTo(12f, y); w.cubicTo(30f, y - 12, 40f, y + 12, 56f, y); w.cubicTo(70f, y - 12, 80f, y + 12, 90f, y)
+                c.drawPath(w, p)
+            }
+            GEAR -> {
+                c.drawCircle(50f, 50f, 13f, p)
+                c.drawCircle(50f, 50f, 30f, p)
+                for (i in 0 until 8) {
+                    val a = Math.toRadians(i * 45.0 + 22.5)
+                    val cx = Math.cos(a).toFloat(); val cy = Math.sin(a).toFloat()
+                    c.drawLine(50 + cx * 30, 50 + cy * 30, 50 + cx * 42, 50 + cy * 42, p)
+                }
+            }
+            PLAY -> {
+                c.drawRoundRect(RectF(10f, 22f, 90f, 78f), 18f, 18f, p)
+                path.moveTo(42f, 36f); path.lineTo(64f, 50f); path.lineTo(42f, 64f); path.close()
+                c.drawPath(path, p)
+            }
+            PLEX -> {
+                path.moveTo(34f, 16f); path.lineTo(70f, 50f); path.lineTo(34f, 84f)
+                c.drawPath(path, p)
+            }
+            GLOBE -> {
+                c.drawCircle(50f, 50f, 36f, p)
+                c.drawOval(RectF(32f, 14f, 68f, 86f), p)
+                c.drawLine(14f, 50f, 86f, 50f, p)
+            }
+            GRID -> for (i in 0 until 3) for (j in 0 until 3) {
+                c.drawRoundRect(RectF(14f + i * 26, 14f + j * 26, 34f + i * 26, 34f + j * 26), 4f, 4f, p)
+            }
+            PULSE -> {
+                path.moveTo(8f, 54f); path.lineTo(30f, 54f); path.lineTo(40f, 28f); path.lineTo(54f, 78f)
+                path.lineTo(64f, 46f); path.lineTo(72f, 54f); path.lineTo(92f, 54f)
+                c.drawPath(path, p)
+            }
+            // Empty app slot: a "＋" in a rounded square ("Add app", apps plan v2 §3.5).
+            APP -> {
+                c.drawRoundRect(RectF(16f, 16f, 84f, 84f), 16f, 16f, p)
+                c.drawLine(50f, 34f, 50f, 66f, p)
+                c.drawLine(34f, 50f, 66f, 50f, p)
+            }
+            // Settings (web settings redesign): a name tag, a moon (idle), a thermometer (temperature
+            // alarm), a padlock (security) and a clock (time). Same 100x100 box, one stroke width.
+            TAG -> {
+                path.moveTo(20f, 28f); path.lineTo(58f, 28f); path.lineTo(84f, 50f); path.lineTo(58f, 72f); path.lineTo(20f, 72f); path.close()
+                c.drawPath(path, p)
+                c.drawCircle(36f, 50f, 7f, p)
+            }
+            MOON -> {
+                // Crescent: outer circle (r 34) from (66,20) the long way to (66,80), inner circle
+                // (r 30) back. The two circles meet at (66,20) and (66,80).
+                path.moveTo(66f, 20f)
+                path.arcTo(RectF(16f, 16f, 84f, 84f), -61.93f, -236.14f, false)
+                path.arcTo(RectF(36f, 20f, 96f, 80f), 90f, 180f, false)
+                path.close()
+                c.drawPath(path, p)
+            }
+            THERMO -> {
+                c.drawRoundRect(RectF(42f, 14f, 58f, 60f), 8f, 8f, p)
+                c.drawCircle(50f, 72f, 16f, p)
+                c.drawLine(50f, 30f, 50f, 62f, p)
+                c.drawLine(58f, 26f, 68f, 26f, p)
+                c.drawLine(58f, 38f, 68f, 38f, p)
+            }
+            LOCK -> {
+                c.drawRoundRect(RectF(24f, 46f, 76f, 84f), 10f, 10f, p)
+                c.drawArc(RectF(34f, 20f, 66f, 52f), 180f, 180f, false, p)
+                c.drawLine(34f, 36f, 34f, 46f, p)
+                c.drawLine(66f, 36f, 66f, 46f, p)
+                c.drawCircle(50f, 64f, 5f, p)
+            }
+            CLOCK -> {
+                c.drawCircle(50f, 50f, 36f, p)
+                path.moveTo(50f, 28f); path.lineTo(50f, 50f); path.lineTo(64f, 60f)
+                c.drawPath(path, p)
+            }
+        }
+        c.restore()
+    }
+}

@@ -1,0 +1,47 @@
+// The launcher's 20 line icons (launcher/Design.kt, enum Icon) as SVG: the same 100x100 box and
+// the same geometry, so the web UI and the wall share one icon family. Stroke = currentColor.
+
+const ray = (n, r0, r1, off = 0) => Array.from({ length: n }, (_, i) => {
+  const a = (i * 360 / n + off) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a)
+  return `M${(50 + c * r0).toFixed(2)} ${(50 + s * r0).toFixed(2)}L${(50 + c * r1).toFixed(2)} ${(50 + s * r1).toFixed(2)}`
+}).join('')
+
+// Android drawArc(start -60°, sweep 300°) on a circle: from 300° clockwise to 240°.
+const arc = (cx, cy, r) => {
+  const p = d => [cx + r * Math.cos(d * Math.PI / 180), cy + r * Math.sin(d * Math.PI / 180)].map(v => v.toFixed(2)).join(' ')
+  return `M${p(-60)}A${r} ${r} 0 1 1 ${p(240)}`
+}
+
+const star = (cx, cy, r) => `M${cx} ${cy - r}Q${cx} ${cy} ${cx + r} ${cy}Q${cx} ${cy} ${cx} ${cy + r}Q${cx} ${cy} ${cx - r} ${cy}Q${cx} ${cy} ${cx} ${cy - r}`
+const wave = y => `M12 ${y}C30 ${y - 12} 40 ${y + 12} 56 ${y}C70 ${y - 12} 80 ${y + 12} 90 ${y}`
+const grid = () => [0, 1, 2].flatMap(i => [0, 1, 2].map(j => `<rect x="${14 + i * 26}" y="${14 + j * 26}" width="20" height="20" rx="4"/>`)).join('')
+
+export const ICONS = {
+  POWER: `<path d="${arc(50, 52, 28)}M50 14V50"/>`,
+  POWER_ALL: `<path d="${arc(50, 50, 20)}M50 22V50M12 36V64M88 36V64"/>`,
+  SUN: `<circle cx="50" cy="50" r="15"/><path d="${ray(8, 26, 38)}"/>`,
+  KEYSTONE: `<path d="M26 24H74L88 76H12ZM50 34V66M38 50H62"/>`,
+  IDENTIFY: `<circle cx="50" cy="50" r="34"/><circle cx="50" cy="50" r="14"/><path d="M50 6V22M50 78V94M6 50H22M78 50H94"/>`,
+  FILM: `<rect x="10" y="26" width="80" height="48" rx="8"/><path d="M36 26V74M64 26V74M10 50H36M64 50H90"/>`,
+  SPARK: `<path d="${star(42, 54, 32)}${star(76, 22, 13)}"/>`,
+  WAVES: `<path d="${wave(34)}${wave(50)}${wave(66)}"/>`,
+  GEAR: `<circle cx="50" cy="50" r="13"/><circle cx="50" cy="50" r="30"/><path d="${ray(8, 30, 42, 22.5)}"/>`,
+  PLAY: `<rect x="10" y="22" width="80" height="56" rx="18"/><path d="M42 36L64 50L42 64Z"/>`,
+  PLEX: `<path d="M34 16L70 50L34 84"/>`,
+  GLOBE: `<circle cx="50" cy="50" r="36"/><ellipse cx="50" cy="50" rx="18" ry="36"/><path d="M14 50H86"/>`,
+  GRID: grid(),
+  PULSE: `<path d="M8 54H30L40 28L54 78L64 46L72 54H92"/>`,
+  APP: `<rect x="16" y="16" width="68" height="68" rx="16"/><path d="M50 34V66M34 50H66"/>`,
+  TAG: `<path d="M20 28H58L84 50L58 72H20Z"/><circle cx="36" cy="50" r="7"/>`,
+  MOON: `<path d="M66 20A34 34 0 1 0 66 80A30 30 0 0 1 66 20Z"/>`,
+  THERMO: `<rect x="42" y="14" width="16" height="46" rx="8"/><circle cx="50" cy="72" r="16"/><path d="M50 30V62M58 26H68M58 38H68"/>`,
+  LOCK: `<rect x="24" y="46" width="52" height="38" rx="10"/><path d="M34 46V36A16 16 0 0 1 66 36V46"/><circle cx="50" cy="64" r="5"/>`,
+  CLOCK: `<circle cx="50" cy="50" r="36"/><path d="M50 28V50L64 60"/>`,
+}
+
+/** `<svg>` markup for an icon name (unknown names fall back to GRID). */
+export function iconSvg(name, size = 28, stroke = 6) {
+  const body = ICONS[name] || ICONS.GRID
+  return `<svg viewBox="0 0 100 100" width="${size}" height="${size}" fill="none" stroke="currentColor" ` +
+    `stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`
+}

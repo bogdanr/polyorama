@@ -1,0 +1,205 @@
+package io.github.bogdanr.polyorama.agent
+
+import android.os.SystemClock
+import io.github.bogdanr.polyorama.agent.launcher.LauncherPrefs
+import io.github.bogdanr.polyorama.agent.launcher.Peers
+import io.github.bogdanr.polyorama.agent.scene.ScenePrefs
+import io.github.bogdanr.polyorama.core.actions.ActionDef
+import io.github.bogdanr.polyorama.core.actions.Actions
+import io.github.bogdanr.polyorama.core.actions.Availability
+import io.github.bogdanr.polyorama.core.actions.Kind
+import io.github.bogdanr.polyorama.core.actions.Param
+import io.github.bogdanr.polyorama.core.actions.Resolved
+import io.github.bogdanr.polyorama.core.actions.Scope
+import io.github.bogdanr.polyorama.core.actions.UnitState
+import io.github.bogdanr.polyorama.core.remote.Overlay
+import io.github.bogdanr.polyorama.core.scene.Scenes
+import java.net.URLEncoder
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/**
+ * Runs catalogue actions ([Actions], plan web-ui v1 W3.1) on this unit, and group calls on the
+ * whole cluster: a group call reaches every wall and **each unit runs it on itself**
+ * ([Scope.WALL]); [Scope.SHARED] actions run once, here, and the cluster transport shows them
+ * everywhere. Power goes through the same [io.github.bogdanr.polyorama.core.api.PowerPolicy] as
+ * `POST /api/power`.
+ */
+class ActionRunner(private val svc: AgentService) {
+    /** What one unit did with a call. */
+    data class Result(val ok: Boolean, val result: String, val conflict: Boolean = false) {
+        fun json(who: String) = Json.obj("unit" to who, "ok" to ok, "result" to result)
+    }
+
+    private val pool = Executors.newCachedThreadPool { r -> Thread(r, "action-fanout").apply { isDaemon = true } }
+
+    fun unitState() = UnitState(
+        standbyProblem = svc.standbyProblem(),
+        interactive = svc.power.interactive,
+        launcherInFront = HomeActivity.current != null,
+    )
+
+    // ---- Catalogue (GET /api/actions) -----------------------------------------------------------
+
+    fun catalogue(): Json.Obj {
+        val u = unitState()
+        return Json.obj(
+            "revision" to Actions.revision,
+            "unit_id" to svc.store.unitId,
+            "actions" to Actions.all.map { def(it, Actions.availability(it, u)) },
+        )
+    }
+
+    private fun def(d: ActionDef, a: Availability) = Json.obj(
+        "id" to d.id, "label" to d.label, "icon" to d.icon,
+        "kind" to d.kind.name.lowercase(), "scope" to d.scope.name.lowercase(),
+        "duration_ms" to d.durationMs,
+        "params" to d.params.map(::param),
+        "available" to a.state.name.lowercase(), "reason" to a.reason,
+    )
+
+    private fun param(p: Param) = Json.obj(
+        "key" to p.key, "label" to p.label, "options" to p.options, "labels" to p.labels,
+        "default" to p.options[p.default], "required" to p.required,
+    )
+
+    // ---- Running -------------------------------------------------------------------------------
+
+    /** Parameters the unit remembers (scene settings), used when a call leaves them out. */
+    fun storedDefaults(def: ActionDef): Map<String, String> {
+        val scene = if (def.kind == Kind.SCENE) Scenes.byId(def.id.removePrefix(Actions.SCENE_PREFIX)) else null
+        if (scene != null) {
+            val p = ScenePrefs(svc).params(scene)
+            return scene.settings.mapIndexed { i, s -> s.key to s.options[p.getOrElse(i) { s.default }] }.toMap()
+        }
+        val prefs = svc.cluster.prefs
+        return when (def.id) {
+            Actions.DISPLAY -> mapOf("mode" to prefs.display.name.lowercase())
+            Actions.IDLE -> mapOf("mode" to prefs.idle.name.lowercase())
+            else -> emptyMap()
+        }
+    }
+
+    /**
+     * Runs [r] on this wall. [atShowMs]: shared show time to start effects at (a group call starts
+     * every wall together), null = now. [exempt]: a person at the remote (no automation limits).
+     */
+    fun runLocal(r: Resolved, atShowMs: Long?, exempt: Boolean, who: String): Result {
+        val d = r.def
+        val a = Actions.availability(d, unitState())
+        if (!a.ok) return Result(false, a.reason, conflict = true)
+        val res = try {
+            when (d.kind) {
+                Kind.POWER -> power(d.id, exempt)
+                Kind.LAUNCHER -> launcher(d, r.values)
+                Kind.OVERLAY -> overlay(d.id)
+                Kind.EFFECT -> effect(d, atShowMs)
+                Kind.SCENE -> scene(d, r.values)
+                Kind.VIDEO -> Result(false, "coming soon", conflict = true)
+            }
+        } catch (e: Exception) {
+            Result(false, "${e.javaClass.simpleName}: ${e.message}")
+        }
+        AgentLog.add("action ${d.id}${if (r.values.isEmpty()) "" else " " + r.values} by $who: ${res.result}")
+        Events.publish("action", Json.write(Json.obj("id" to d.id, "params" to Json.obj(r.values.toList()), "ok" to res.ok, "result" to res.result, "by" to who)))
+        return res
+    }
+
+    /**
+     * Runs [r] on every wall: here, then each peer runs it on itself (`target=self`). SHARED
+     * actions run once, here. Effects start together, [LEAD_MS] from now on the shared clock.
+     * A non-[exempt] caller (an automation) is relayed with `ext=1`: peers apply its power limits too.
+     */
+    fun runAll(r: Resolved, exempt: Boolean, who: String, self: Boolean = true): List<Pair<String, Result>> {
+        if (r.def.scope == Scope.SHARED) return listOf("self" to runLocal(r, null, exempt, who))
+        val at = svc.showMs() + LEAD_MS
+        val peers = svc.store.peerAddrs()
+        val form = buildString {
+            append("id=").append(enc(r.def.id)).append("&target=self&at=").append(at)
+            if (!exempt) append("&ext=1")
+            for ((k, v) in r.values) append('&').append(enc(k)).append('=').append(enc(v))
+        }
+        val remote = peers.map { ip -> ip to pool.submit(Callable { Peers.call(ip, "POST", "/api/actions/run", 6000, form) }) }
+        val mine = if (self) listOf("self" to runLocal(r, at, exempt, who)) else emptyList()
+        return mine + remote.map { (ip, f) -> (svc.store.unitAt(ip) ?: ip) to peerResult(runCatching { f.get(8, TimeUnit.SECONDS) }.getOrElse { "error: timeout" }) }
+    }
+
+    /** A peer's JSON reply (or a transport error) as a [Result]. */
+    fun peerResult(body: String): Result {
+        if (body.startsWith("error:")) return Result(false, "unreachable (${body.removePrefix("error:").trim()})")
+        return try {
+            val o = org.json.JSONObject(body)
+            val r = o.optJSONArray("results")?.optJSONObject(0) ?: o
+            Result(r.optBoolean("ok", false), r.optString("result", r.optString("error", body.take(120))))
+        } catch (e: Exception) {
+            Result(false, body.take(120))
+        }
+    }
+
+    private fun power(id: String, exempt: Boolean): Result {
+        val pw = svc.power
+        val now = SystemClock.elapsedRealtime()
+        val d = if (id == Actions.STANDBY) {
+            svc.powerPolicy.standby(now, pw.interactive, svc.standbyProblem(),
+                svc.awakeSinceElapsed.let { if (it < 0) -1 else now - it }, exempt)
+        } else {
+            svc.powerPolicy.wake(now, pw.interactive, exempt)
+        }
+        if (!d.ok) return Result(false, d.reason, conflict = true)
+        if (!d.run) return Result(true, d.reason)
+        return Result(true, if (id == Actions.STANDBY) pw.standby() else pw.wake())
+    }
+
+    private fun launcher(d: ActionDef, v: Map<String, String>): Result {
+        val p = svc.cluster.prefs
+        when (d.id) {
+            Actions.IDENTIFY -> {
+                val h = HomeActivity.current ?: return Result(false, "the launcher is not in front on this wall", conflict = true)
+                h.runOnUiThread { h.identify() }
+                return Result(true, "ok")
+            }
+            Actions.GEOMETRY -> {
+                val h = HomeActivity.current ?: return Result(false, "the launcher is not in front on this wall", conflict = true)
+                h.runOnUiThread { h.openGeometry() }
+                return Result(true, "ok")
+            }
+            Actions.DISPLAY -> p.display = LauncherPrefs.Display.valueOf(v.getValue("mode").uppercase())
+            Actions.IDLE -> p.idle = LauncherPrefs.Idle.valueOf(v.getValue("mode").uppercase())
+            else -> return Result(false, "not a launcher action")
+        }
+        svc.cluster.reconfigure()
+        svc.publishLauncher()
+        return Result(true, "ok")
+    }
+
+    private fun overlay(id: String): Result {
+        val c = svc.cluster
+        when (id) {
+            Actions.SHOW_AMBIENT -> c.setOverlay(Overlay.AMBIENT)
+            Actions.MENU -> if (c.view().state.overlay == Overlay.SCENE) c.stopScene() else c.setOverlay(Overlay.MENU)
+        }
+        return Result(true, "ok")
+    }
+
+    private fun effect(d: ActionDef, at: Long?): Result {
+        val h = HomeActivity.current ?: return Result(false, "the launcher is not in front on this wall", conflict = true)
+        val delay = ((at ?: svc.showMs()) - svc.showMs()).coerceIn(0, 10_000)
+        h.runOnUiThread { h.effect(d.id, delay) }
+        return Result(true, "ok")
+    }
+
+    private fun scene(d: ActionDef, v: Map<String, String>): Result {
+        val def = Scenes.byId(d.id.removePrefix(Actions.SCENE_PREFIX)) ?: return Result(false, "no scene ${d.id}")
+        val params = def.settings.map { s -> s.options.indexOf(v[s.key]).takeIf { it >= 0 } ?: s.default }
+        svc.cluster.startScene(def, params, java.util.Random().nextLong() and 0xFFFF_FFFFL)
+        return Result(true, "ok")
+    }
+
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    companion object {
+        /** Lead time of a group call: every wall gets it before the shared start. */
+        const val LEAD_MS = 1200L
+    }
+}

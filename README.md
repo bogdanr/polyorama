@@ -1,0 +1,263 @@
+<div align="center">
+
+<img src="custom_components/polyorama/brand/icon.png" alt="Polyorama" width="120">
+
+### Turn a few cheap projectors into one canvas.
+
+Polyorama makes a handful of Magcubic projectors behave like a single light instalation.<br>
+Each one runs the same app and renders its own window into one shared world, so scenes<br>
+flow from wall to wall. It keeps the remote, YouTube, Plex and casting one tap away,<br>
+and it is safe to leave running for weeks.
+
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-555049?style=flat-square&amp;labelColor=16140f" alt="License: GPL-3.0"></a>
+<a href="#home-assistant"><img src="https://img.shields.io/badge/Home%20Assistant-custom%20integration-3FD8E8?style=flat-square&amp;labelColor=16140f" alt="Home Assistant custom integration"></a>
+<img src="https://img.shields.io/badge/status-early%20preview-d9342f?style=flat-square&amp;labelColor=16140f" alt="Status: early preview">
+
+<a href="#install-on-a-projector">Install</a> ·
+<a href="#the-web-ui">Web UI</a> ·
+<a href="#cluster">Cluster</a> ·
+<a href="#light">Light</a> ·
+<a href="#home-assistant">Home Assistant</a> ·
+<a href="#api-for-other-systems">API</a> ·
+<a href="#firmware-facts-and-safety">Safety</a> ·
+<a href="#build-from-source">Build</a> ·
+<a href="#contributing">Contributing</a>
+
+</div>
+
+No PC on site, no microcontroller, no master node. Each projector is self-sufficient: it renders its own slice of the show, keeps a full copy of the cluster configuration, and can control every other wall. The projectors are named after the *Polyorama Panoptique* (Paris, 1849), an optical viewer whose scenes turned from day to night — Polyorama does the same on the walls of a room.
+
+## What it is
+
+Cheap Android projectors are sold as TVs. Polyorama treats them as pixels.
+
+- **One world, N windows.** The room is modelled as one continuous strip — the walls unrolled, measured in metres. Every projector runs the same app and renders only its own window into that strip. Something that leaves the right edge of one wall appears on the next wall, because there is only one world.
+- **Shared time, not streamed pixels.** No pixels are sent between devices. Each one knows the show time (from NTP), the scene and its seed. Scene state is a deterministic function of `(seed, time)`, so every node computes the same world on its own, and a projector that reboots or wakes catches up instantly.
+- **A peer cluster with no master.** Every node runs the same agent, keeps the full cluster configuration, and can serve the web UI and control the others.
+- **Kiosk-like, but not a cage.** Our launcher is HOME. Projector settings, YouTube, Plex and casting are still one tap away, and leaving the show for another app just releases that wall until you come back.
+
+## What it does today
+
+| Feature | Status |
+|---|---|
+| Custom launcher (HOME) | **Working** |
+| Safe standby / wake (fan-watchdog guard) | **Working** |
+| Web UI served by every wall | **Working** |
+| Cluster: any wall controls all | **Working** |
+| Home Assistant integration (HACS) | **Working** |
+| Generative scenes (Ghosts, Cemetery) | **Working** |
+| Projector as a Home Assistant light (colour, brightness, shape) | **Working** |
+| Synchronized panoramic video (M1) | Coming |
+| More ambient scenes | In progress |
+| Kinect body interaction | Planned |
+| One HA config entry per cluster, with failover | **Working** |
+
+## Concept
+
+- **Light on a dark wall.** The background is pure black — no light means the wall disappears. Colour, texture and glow appear only on the focused card, the active-wall marker and alerts. Content is dark-first and crisp-first: small bright accents next to true black, not big grey areas (the lamp is weak and LCD black is grey).
+- **Settings parity.** Everything on the remote is also in the web UI, the API and Home Assistant. The remote menus are never the only path.
+- **Robust by design.** The installation survives power cuts, long running hours and weeks without anyone touching it. The fan watchdog never causes a surprise shutdown.
+- **No hardcoded walls.** Nothing assumes three projectors. Wall order and count live in the cluster configuration, so a fourth or fifth wall is one more slice.
+
+## Supported devices
+
+| Model | Firmware (`ro.build.display.id`) | Status |
+|---|---|---|
+| Magcubic HY300 Pro | `UI_Veng.projector.20260417.190407` | Verified |
+| Other Magcubic / Allwinner H713 clones | — | Untested |
+
+At startup the app checks the model, the firmware build id, the fan file and the `sys.shutdown_backlight` behaviour. On unknown firmware it disables the guard and power features and shows a warning instead of risking a surprise shutdown. If you have another model, open an issue with the one-page compatibility report the app can produce.
+
+## Install on a projector
+
+Releases are not published yet — build the APK from source for now (see [Build from source](#build-from-source)). Then, on each projector:
+
+```sh
+# 1. Sideload the app (one APK runs on every wall, there is no master).
+adb install agent-debug.apk
+
+# 2. Make it a device admin (needed for the safe sleep path), let it set the idle standby
+#    timeout and keep it out of battery optimisations (it guards the lamp, so it must always run).
+adb shell dpm set-active-admin io.github.bogdanr.polyorama.agent/.AdminReceiver
+adb shell appops set io.github.bogdanr.polyorama.agent WRITE_SETTINGS allow
+adb shell appops set io.github.bogdanr.polyorama.agent RUN_IN_BACKGROUND allow
+adb shell dumpsys deviceidle whitelist +io.github.bogdanr.polyorama.agent
+
+# 3. Press Home on the remote and choose Polyorama, then "Always".
+# 4. Open the web UI from any phone on the same network.
+open http://<projector>:8400/
+```
+
+That's it. The agent starts at boot, becomes HOME, and begins guarding the lamp. To remove it later, first set `adb shell settings put system screen_off_timeout 2147483647` (without the agent nothing guards an idle sleep, which would become a cold shutdown), then deactivate the admin (`POST /api/admin/remove`) — the app refuses to uninstall while it is an active device admin.
+
+> The projector's own settings, YouTube, Plex and the stock launcher stay installed and reachable. Polyorama is a launcher, not a replacement firmware.
+
+## The web UI
+
+Every wall serves the same web UI on port `8400`, so any phone on the LAN can control the whole installation from one address — no app to install, no account, no cloud.
+
+- **Projectors** — every wall with its live state (on / standby / offline), name, wall position and guard state (`ok`, or what stops a safe standby and how to fix it).
+- **Show** — presets, scenes and effects; run one on a single wall or on all of them at once.
+- **Status** — live telemetry over Server-Sent Events, plus 24-hour temperature charts, fan, lamp hours and the temperature alarm.
+- **Settings** — the cluster-wide settings on top, then the settings of the projector picked in the switcher (name, wall position, picture, projection, auto keystone, overrides).
+- **Members** — the cluster's projectors, projectors found on the network, add / remove, new cluster secret.
+- **Security** — an optional 4–8 digit PIN gates the mutating calls; paired clients can be listed and revoked.
+
+The projector switcher is on every page: the wall serving the page relays the calls to the projector you picked, with the same login, so one address configures every wall.
+
+The interface is dark, matches the wall's design tokens, and speaks English and Romanian (the terms come straight from the launcher's own strings, so the phone and the wall never disagree).
+
+## Cluster
+
+The projectors form one cluster by themselves: they find each other over zeroconf (`_polyorama._tcp`), and a new one is added from the **Members** page of any wall, with the 6-digit code shown on its wall (or the cluster's PIN). There is no master and no vote: every member keeps a full copy of the cluster configuration, a change made anywhere is pushed to the others at once, and every minute the members compare a digest and fetch what they are missing. A projector that was off catches up within seconds of coming back. On a conflict, the newest change of each setting wins.
+
+Every setting has a scope:
+
+| Scope | Settings |
+|---|---|
+| **Cluster** (set once, every projector) | cluster name, time zone, time server, language, display mode, idle walls and delay, standby after idle, ambient level, presets, PIN and paired clients |
+| **Cluster, with a per-projector override** | temperature warning / critical thresholds |
+| **Per projector** | name, wall position, remote, behaviour on power, picture mode and picture values, projection (front / rear / ceiling), auto keystone |
+
+The time zone changes the launcher's clock at once and the system default for every app from its next start (Android doesn't let an app announce a time-zone change to the whole system). Keystone corners are shown read-only; change them with auto keystone or the projector's own menu, which any wall can open on any projector.
+
+Calls between projectors are signed with a cluster secret (HMAC, time-stamped, never replayed); being on the LAN or having a member's IP address is not enough. Removing a projector rotates the secret, and **Members → New cluster secret** does it on demand.
+
+## Light
+
+**Show** is content you play; **Light** is the projector behaving like a lamp. They never mix: a show lives on the Show screen, the lamp lives in Home Assistant (and a discreet Light menu on the wall). A scene can *optionally* be used as a light — that is the only bridge.
+
+A light has **on/off, colour, brightness, a shape and a transition**:
+
+- **Never a bare rectangle.** The light is rendered through a **shape** (a mask), so a warm glow, a feathered wash, a beam from the side, or a decorative pattern (stained glass, a window, a honeycomb) fills the wall instead of a flat panel. Simple shapes are generated on the GPU; decorative ones are small alpha images.
+- **A scene can be a light.** Sun, Planets and a warm wash are tagged *light-capable*, so `light.turn_on` can play them — the same object, two entry points.
+- **One scene spans every wall.** There are no per-wall roles: a scene renders one shared world across however many projectors there are, using each wall's index and the total count. Adding a projector extends the world.
+- **A fade of 0–5 s** wraps light on/off and scene changes, so entering a room can fade in from the side or arrive as a wave rather than a hard switch.
+- **Configurable from both sides.** Home Assistant is the primary control; the wall's own Light menu writes the *same* state through the *same* endpoint, so the two can never disagree.
+
+## Home Assistant
+
+Polyorama ships a custom integration, installed through HACS — no MQTT broker, no YAML, no add-on.
+
+1. **HACS → Integrations → ⋮ → Custom repositories**, add `https://github.com/bogdanr/polyorama` as an *Integration*.
+2. Download **Polyorama**, restart Home Assistant.
+3. The projectors are discovered by themselves over zeroconf (`_polyorama._tcp`). Confirm, then type the 6-digit code shown on that wall (or the PIN if the lamp is off).
+
+One config entry covers the whole cluster: adding any one projector adds all of them, and projectors that join later appear by themselves. Home Assistant talks to one projector and, if it stops answering, moves to the next one of the cluster; only the entities of a projector that is really off become unavailable. Address changes (DHCP) are followed automatically. Commands for a projector go through the one Home Assistant is talking to. Older setups with one entry per projector are merged into one entry on upgrade, keeping their entity ids and history.
+
+Each projector becomes a device with:
+
+- a **power** switch (wake / standby, through the agent's safety rules);
+- **lamp** and **overheating** binary sensors;
+- sensors for CPU/GPU temperature, CPU and memory usage, free storage, Wi-Fi signal, fan, last boot, temperature alarm, and lifetime counters (lamp hours, lamp starts, wake-ups, boots, highest CPU temperature);
+- **temperature warning / critical** thresholds as numbers;
+- a **remote key** event entity, so automations can trigger on a key press on a given wall;
+- an **Identify** button (shows the wall's number and colour);
+- a **light** entity (colour, brightness, shape and a scene-as-light content), so the projector is an ordinary light fixture in Home Assistant;
+- its **per-projector settings** as configuration entities (picture, projection, auto keystone, wall position, threshold overrides…), plus a **Keystone menu** button that opens the projector's keystone screen on its wall.
+
+The **cluster-wide settings** (time zone, language, display mode, idle behaviour…) are configuration entities of the cluster device. A **cluster device** also adds group buttons (Wake all, Standby all, Identify all), a preset select, a **light** entity for the whole cluster, a **Light content** select (which scene-as-light plays) and a **Light shape** select. Four ready-made blueprints are included under `blueprints/automation/polyorama/`: motion runs a preset, motion turns the light on (a shaped, faded light fixture), temperature alert, and offline alert.
+
+The light's defaults (colour, brightness, shape, fade, and what a bare `light.turn_on` does) live in the integration's **Configure** options, so an automation that only calls `light.turn_on` still looks good.
+
+## API for other systems
+
+The agent exposes a plain REST + Server-Sent Events API on port `8400`, so Node-RED, openHAB or a script can drive the installation without Home Assistant. The API is versioned (`api_version` in `GET /api/info` and in the zeroconf TXT record); a mismatch raises a clear error instead of failing silently.
+
+```sh
+GET  /api/info                 api_version, unit id, name, wall, model, version, auth state
+GET  /api/status               power, guard, clock, boot timing
+GET  /api/events               Server-Sent Events: status, then telemetry/power/alarm/guard/keys
+POST /api/power?state=standby|wake
+POST /api/actions/run?id=&target=self|all
+GET  /api/presets              POST /api/presets/run?id=&target=all|self
+GET  /api/cluster              every wall (name, wall, online, power)
+GET  /api/cluster/state        every member's status and telemetry, from any member
+GET  /api/cluster/members      members, online state, versions, candidates found on the LAN
+GET  /api/settings             settings schema + values (scope, source: cluster/override/unit)
+POST /api/settings             change settings (cluster-wide ones reach every member)
+ANY  /api/u/<unit_id>/api/...  the same call on another member, relayed by this one
+GET  /api/events?scope=cluster every member's events as {unit_id, data}
+POST /api/scene?id=ghosts[&seed=][&<setting>=<option>]   start on every wall
+GET  /api/light                the lamp: on, brightness, rgb/temp, mask, fade, transition, content
+POST /api/light?on=&brightness=&rgb=&mask=&fade=&transition=&content=   set the lamp
+POST /api/pair/start|finish    pairing code -> long-lived token
+POST /api/auth/login?pin=      web UI session
+```
+
+GETs are open on the LAN; mutating calls are open until you set a PIN, then they need a caller. The API is LAN-only and nothing is exposed to the internet.
+
+## Firmware facts and safety
+
+These facts come from one firmware (HY300 Pro `.20260417`) and are why the app does what it does. They are the public subset of the hardware notes; the code comments cite these headings.
+
+### power
+
+`PhoneWindowManager` in the framework runs a fan watchdog every ~1.8 s. If the fan tachometer reads below a threshold while the lamp is on, it increments a counter and, after four hits, calls `PowerManager.shutdown()`. In practice: when Android goes to sleep the firmware switches the light source off and the fan stops, and about 7 seconds later the watchdog powers the whole projector off — a cold shutdown, not a sleep. A cold boot then takes about a minute.
+
+Setting the property `sys.shutdown_backlight=1` disarms the watchdog. So the app's guard does exactly this, and only *after* Android is asleep, well inside the 7-second window. That is what makes standby a real, instant, recoverable state instead of a shutdown.
+
+The launcher owns the guard: on a projector where Polyorama is installed it is the only thing that writes that property, and the guard always runs while the app runs (there is no mode to switch). Standby, including the idle standby after the cluster's "standby after idle" delay, is refused only when it can't be guarded (no device admin, or the last property write failed), and the refusal says how to fix it.
+
+### bl_power
+
+`/sys/class/backlight/tv/bl_power` is the light source. It is world-writable, but **never write it**. Writing `0` to relight the lamp while Android is awake did not work on one firmware and rebooted the projector on `.20260417`. The only safe way to relight the lamp is a full sleep → disarm → wake cycle through Android, which is what `wake` does.
+
+Also never write `/sys/devices/platform/prj343x/sensor_offset`. Any write re-zeroes the tilt sensor to the current pose and breaks auto keystone; it can only be fixed from the OEM service menu.
+
+### invariants
+
+The guard's rules, whatever the implementation:
+
+- Only disarm the watchdog once Android is asleep.
+- Never write `bl_power`.
+- If the lamp stays off, recover with a sleep → disarm → wake cycle.
+- Re-arm only when the fan peak is at least 200 and `bl_power=0` on two consecutive readings.
+
+A few more things worth knowing:
+
+- **Standby is not a low-power state.** The kernel never suspends, adb keeps working, and the SoC stays warm; only the lamp and fan stop. That is also why waking is instant.
+- **No `adb reboot`** on a unit you are not standing in front of — on this firmware it can leave a projector off with no network and a dead power button. A framework restart (`setprop ctl.restart surfaceflinger`) is the soft alternative.
+- **Thermals.** The CPU already sits near its first throttle trip while running. The app steps content down when it gets hot and reports it in the status.
+
+## Build from source
+
+The Gradle project is in `android/`.
+
+- **JDK 17** and **Android SDK 34** (`build-tools;34.0.0`). The NDK is only needed for the probe's Kinect code.
+- Build the app: `./gradlew :agent:assembleDebug`
+- The probe (a developer tool that answers the privilege and rendering questions on a real unit): `./gradlew :probe:assembleDebug`
+- Unit tests for the shared logic: `./gradlew :core:test`
+- The Home Assistant integration is plain Python; test it against a Home Assistant checkout.
+
+The app targets Android 11 (SDK 30), `armeabi-v7a` only, and expects a Mali-G31-class GPU with no Vulkan.
+
+## Contributing
+
+Pull requests are welcome. Small commits, one topic each. If you are touching the power, lamp or guard code, read the safety section above first and keep the invariants intact. If you test on another Magcubic model, the compatibility report from the app is the most useful thing you can attach to an issue.
+
+### Writing a scene
+
+A scene is one file plus one manifest entry. It renders its slice of one shared world from a deterministic function of `(seed, time, wall, walls)`, so nothing is streamed between projectors. A scene can opt in to being usable as a light (`canBeLight`); it then appears in the Show grid, the web UI, the Home Assistant `Light content` select and the light entity at once, with no UI code changes.
+
+### Writing a mask (a light shape)
+
+A mask is an **alpha field, not a coloured image**: white means full light, black means none. The light's colour and brightness are applied at render time, so the same mask works for every colour.
+
+- **Any resolution is accepted.** The image is decoded, **downscaled to fit the 1280×720 panel**, centred, and **black margins** are added when the aspect ratio does not fit (letterbox/pillarbox). It is never upscaled; oversized inputs are capped to protect memory.
+- Supply at least 1280×720; anything larger is fine. A static PNG is preferred — soft feathered edges need real alpha (a GIF's 1-bit alpha ruins them). Gentle motion is better done by animating a static mask on the GPU than by baking frames.
+- A procedural shape (Glow, Wash, Beam, Panel) needs no file at all.
+
+Drop the file in the mask library and add a manifest entry; it then shows up in the Light menus, the web UI and Home Assistant automatically.
+
+## License
+
+GPL-3.0-only. See [LICENSE](LICENSE).
+
+Bundled third-party code keeps its own license files next to its sources: libusb (LGPL-2.1-or-later) and libfreenect (Apache-2.0 / GPL-2.0 dual, used here under Apache-2.0).
+
+The Moon maps in `android/agent/src/main/assets/sky/` are derived from the CGI Moon Kit (LRO LROC WAC colour mosaic, LRO LOLA elevation), public domain. Credit: NASA's Scientific Visualization Studio, https://svs.gsfc.nasa.gov/4720. `android/tools/make_sky_assets.py` rebuilds them from the originals.
+
+---
+
+Polyorama is not affiliated with, endorsed by, or sponsored by Magcubic. "Magcubic", "HY300" and other product names are trademarks of their respective owners and are used only to describe compatibility.

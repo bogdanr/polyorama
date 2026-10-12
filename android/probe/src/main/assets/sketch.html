@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<!--
+  Plan 0.3 benchmark sketch for the system WebView. Same algorithm and constants as
+  Sketch.kt / GlSketchRenderer.kt. Mode comes from the Probe bridge: "canvas" (Canvas2D) or
+  "webgl" (WebGL2, same shaders and passes as the native renderer).
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280, initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1280" height="720"></canvas>
+<script>
+'use strict';
+const cfg = window.Probe ? JSON.parse(Probe.config()) : { mode: 'canvas', n: 500, hz: 60 };
+const note = (m) => window.Probe ? Probe.note(String(m)) : console.log(m);
+window.onerror = (msg, src, line) => note('error: ' + msg + ' @' + line);
+
+const W = 1280, H = 720, ACC = 120, DAMP = 0.9, MAX_SPEED = 140, SPRITE = 48, FADE = 0.08;
+const HUES = [
+  [1.00, 0.35, 0.20], [1.00, 0.60, 0.15], [0.95, 0.85, 0.25], [0.55, 0.95, 0.30],
+  [0.25, 0.95, 0.55], [0.20, 0.90, 0.90], [0.25, 0.65, 1.00], [0.35, 0.40, 1.00],
+  [0.60, 0.35, 1.00], [0.90, 0.35, 1.00], [1.00, 0.35, 0.75], [1.00, 0.45, 0.45],
+].map(c => c.map(v => v * 0.35));
+
+// ---- simulation (identical to Sketch.kt) ----
+const n = cfg.n;
+const x = new Float32Array(n), y = new Float32Array(n);
+const vx = new Float32Array(n), vy = new Float32Array(n);
+const hue = new Int32Array(n);
+{
+  let s = 12345;
+  // Same LCG as Kotlin; BigInt-free: 1103515245 * s overflows doubles, so split the multiply.
+  const rnd = () => {
+    const hi = Math.floor(s / 65536), lo = s % 65536;
+    s = ((((hi * 1103515245) % 2147483648) * 65536 + lo * 1103515245 + 12345) % 2147483648);
+    return s / 2147483648;
+  };
+  for (let i = 0; i < n; i++) {
+    x[i] = rnd() * W; y[i] = rnd() * H;
+    hue[i] = Math.min(HUES.length - 1, Math.floor(rnd() * HUES.length));
+  }
+}
+
+function step(dt, t) {
+  const k = 1 - DAMP * dt;
+  for (let i = 0; i < n; i++) {
+    const px = x[i], py = y[i];
+    const a = (Math.sin(px * 0.0041 + t * 0.31) + Math.cos(py * 0.0053 - t * 0.23) +
+               Math.sin((px + py) * 0.0021 + t * 0.17)) * Math.PI;
+    let nvx = (vx[i] + Math.cos(a) * ACC * dt) * k;
+    let nvy = (vy[i] + Math.sin(a) * ACC * dt) * k;
+    const sp = Math.sqrt(nvx * nvx + nvy * nvy);
+    if (sp > MAX_SPEED) { nvx *= MAX_SPEED / sp; nvy *= MAX_SPEED / sp; }
+    vx[i] = nvx; vy[i] = nvy;
+    let nx = px + nvx * dt, ny = py + nvy * dt;
+    if (nx < 0) nx += W; else if (nx >= W) nx -= W;
+    if (ny < 0) ny += H; else if (ny >= H) ny -= H;
+    x[i] = nx; y[i] = ny;
+  }
+}
+
+// ---- renderers ----
+const canvas = document.getElementById('c');
+
+function canvasRenderer() {
+  const ctx = canvas.getContext('2d', { alpha: false });
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  // One pre-rendered glow per hue; radial stops approximate exp(-5 r^2) like the GL shader.
+  const sprites = HUES.map(c => {
+    const s = document.createElement('canvas');
+    s.width = s.height = SPRITE;
+    const g = s.getContext('2d');
+    const r = SPRITE / 2;
+    const grad = g.createRadialGradient(r, r, 0, r, r, r);
+    const rgb = (f) => 'rgba(' + c.map(v => Math.round(255 * v)).join(',') + ',' + f.toFixed(3) + ')';
+    [[0, 1], [0.25, 0.73], [0.5, 0.29], [0.75, 0.06], [1, 0]].forEach(([o, f]) => grad.addColorStop(o, rgb(f)));
+    g.fillStyle = grad; g.fillRect(0, 0, SPRITE, SPRITE);
+    return s;
+  });
+  const half = SPRITE / 2;
+  return () => {
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = 'rgba(0,0,0,' + FADE + ')';
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < n; i++) ctx.drawImage(sprites[hue[i]], x[i] - half, y[i] - half);
+  };
+}
+
+function webglRenderer() {
+  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, preserveDrawingBuffer: false });
+  if (!gl) { note('webgl2 not available'); return null; }
+  note('webgl: ' + gl.getParameter(gl.RENDERER) + ' / ' + gl.getParameter(gl.VERSION));
+  const sh = (type, src) => {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) note('shader error: ' + gl.getShaderInfoLog(s));
+    return s;
+  };
+  const prog = (vs, fs) => {
+    const p = gl.createProgram();
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) note('link error: ' + gl.getProgramInfoLog(p));
+    return p;
+  };
+  const FULL_VS = `#version 300 es
+out vec2 v_uv;
+void main() {
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  v_uv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+  const pSprite = prog(`#version 300 es
+layout(location = 0) in vec2 a_pos;
+layout(location = 1) in vec3 a_col;
+uniform vec2 u_res; uniform float u_size;
+out vec3 v_col;
+void main() {
+  vec2 p = a_pos / u_res * 2.0 - 1.0;
+  gl_Position = vec4(p.x, -p.y, 0.0, 1.0); gl_PointSize = u_size; v_col = a_col;
+}`, `#version 300 es
+precision mediump float;
+in vec3 v_col; out vec4 o;
+void main() {
+  vec2 d = gl_PointCoord * 2.0 - 1.0; float r2 = dot(d, d);
+  float a = exp(-r2 * 5.0) * (1.0 - smoothstep(0.7, 1.0, r2));
+  o = vec4(v_col * a, 1.0);
+}`);
+  const pFade = prog(FULL_VS, `#version 300 es
+precision mediump float; uniform float u_fade; out vec4 o;
+void main() { o = vec4(0.0, 0.0, 0.0, u_fade); }`);
+  const pBlit = prog(FULL_VS, `#version 300 es
+precision mediump float; in vec2 v_uv; uniform sampler2D u_tex; out vec4 o;
+void main() { o = vec4(texture(u_tex, v_uv).rgb, 1.0); }`);
+  const uRes = gl.getUniformLocation(pSprite, 'u_res'), uSize = gl.getUniformLocation(pSprite, 'u_size');
+  const uFade = gl.getUniformLocation(pFade, 'u_fade'), uTex = gl.getUniformLocation(pBlit, 'u_tex');
+
+  const verts = new Float32Array(n * 5);
+  const vao = gl.createVertexArray(), vbo = gl.createBuffer();
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, verts.byteLength, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 20, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 20, 8);
+  gl.bindVertexArray(null);
+
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  const fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+  return () => {
+    for (let i = 0, j = 0; i < n; i++, j += 5) {
+      const c = HUES[hue[i]];
+      verts[j] = x[i]; verts[j + 1] = y[i]; verts[j + 2] = c[0]; verts[j + 3] = c[1]; verts[j + 4] = c[2];
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.viewport(0, 0, W, H);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(pFade); gl.uniform1f(uFade, FADE);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.useProgram(pSprite); gl.uniform2f(uRes, W, H); gl.uniform1f(uSize, SPRITE);
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STREAM_DRAW); // orphan, as in GlSketchRenderer
+    gl.drawArrays(gl.POINTS, 0, n);
+    gl.bindVertexArray(null);
+
+    gl.disable(gl.BLEND);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.useProgram(pBlit);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(uTex, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  };
+}
+
+// ---- frame meter (same as FrameMeter in Sketch.kt) ----
+const vsyncMs = 1000 / cfg.hz;
+let last = 0, winStart = 0, frames = 0, jank = 0, maxMs = 0, workMs = 0;
+const t0 = performance.now();
+const draw = cfg.mode === 'webgl' ? webglRenderer() : canvasRenderer();
+note('mode=' + cfg.mode + ' n=' + n + ' dpr=' + window.devicePixelRatio + ' ' + navigator.userAgent);
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const start = performance.now();
+  let dt = 0;
+  if (last === 0) { last = now; winStart = now; } else {
+    const ms = now - last; last = now; frames++;
+    if (ms > maxMs) maxMs = ms;
+    if (ms > 1.5 * vsyncMs) jank++;
+    dt = Math.min(ms / 1000, 0.05);
+    const winMs = now - winStart;
+    if (winMs >= 10000) {
+      const dropped = Math.max(0, Math.round(winMs / vsyncMs) - frames);
+      if (window.Probe) Probe.window(frames, dropped, jank, maxMs, workMs / frames, winMs / 1000);
+      winStart = now; frames = 0; jank = 0; maxMs = 0; workMs = 0;
+    }
+  }
+  step(dt, (start - t0) / 1000);
+  draw();
+  workMs += performance.now() - start;
+}
+if (draw) requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -1,0 +1,213 @@
+package io.github.bogdanr.polyorama.agent.launcher
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import io.github.bogdanr.polyorama.agent.AgentLog
+import io.github.bogdanr.polyorama.core.light.LightState
+import io.github.bogdanr.polyorama.core.remote.Effect
+import io.github.bogdanr.polyorama.core.remote.Key
+import io.github.bogdanr.polyorama.core.remote.Msg
+import io.github.bogdanr.polyorama.core.remote.MsgCodec
+import io.github.bogdanr.polyorama.core.remote.Overlay
+import io.github.bogdanr.polyorama.core.remote.RemoteNode
+import io.github.bogdanr.polyorama.core.remote.UiState
+import io.github.bogdanr.polyorama.core.scene.SceneDef
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.SocketException
+import kotlin.concurrent.thread
+
+/**
+ * The launcher's share of the cluster (launcher plan L5, 4.3-4.4), hosted by the agent service so
+ * it keeps running while the launcher is in the background or the unit sleeps:
+ *
+ *  - one [RemoteNode] (core) fed with the keys this unit hears, the peers' datagrams and a 1 s tick;
+ *  - UDP datagrams on [PORT], unicast to every configured peer (each key twice, the second copy
+ *    ~15 ms later: Wi-Fi drops come in bursts);
+ *  - [Listener]s on the main thread get the replicated state and, on the active wall, the effects.
+ *
+ * Time is the agent's shared show time ([showMs]) so presses from different units compare.
+ */
+class Cluster(private val ctx: Context, private val showMs: () -> Long) {
+    companion object {
+        const val PORT = 8401
+    }
+
+    fun interface Listener {
+        fun onUpdate(state: UiState, effects: List<Effect>)
+    }
+
+    val prefs = LauncherPrefs(ctx)
+    private val main = Handler(Looper.getMainLooper())
+    private val pm = ctx.getSystemService(PowerManager::class.java)
+    private val lock = Any()
+    private val listeners = LinkedHashSet<Listener>()
+    @Volatile private var running = true
+    private var socket: DatagramSocket? = null
+    @Volatile private var peerAddrs: List<InetAddress> = emptyList()
+
+    /**
+     * Where the other walls are: the cluster members' addresses once the cluster store runs
+     * (cluster plan C2.3, they follow DHCP), the old hand-typed list before that.
+     */
+    @Volatile var peerSource: () -> List<String> = { prefs.peers }
+
+    var node: RemoteNode = build(false)
+        private set
+
+    /** Datagrams in and out, for the status page. */
+    @Volatile var rx = 0L
+        private set
+    @Volatile var tx = 0L
+        private set
+
+    private fun build(peers: Boolean) = RemoteNode(prefs.wall, Tiles.layout).also { n ->
+        n.cluster = peers
+        n.idleMs = prefs.idleMin * 60_000L
+    }
+
+    fun start() {
+        reconfigure()
+        thread(name = "cluster-rx", isDaemon = true) { rxLoop() }
+        thread(name = "cluster-tick", isDaemon = true) {
+            while (running) {
+                try {
+                    tick()
+                } catch (e: Throwable) {
+                    AgentLog.add("cluster tick: ${e.javaClass.simpleName}: ${e.message}")
+                }
+                Thread.sleep(1000)
+            }
+        }
+    }
+
+    fun stop() {
+        running = false
+        socket?.close()
+    }
+
+    /** Settings or members changed: rebuild the node (keeps the state if the wall stays the same). */
+    @Synchronized
+    fun reconfigure() {
+        val list = peerSource()
+        val addrs = list.mapNotNull { s -> runCatching { InetAddress.getByName(s) }.getOrNull() }
+        val same = synchronized(lock) {
+            val old = node
+            val same = old.wall == prefs.wall && old.cluster == addrs.isNotEmpty() &&
+                old.idleMs == prefs.idleMin * 60_000L && addrs == peerAddrs
+            if (!same) {
+                node = build(addrs.isNotEmpty())
+                if (old.wall == node.wall) node.adopt(old)
+                peerAddrs = addrs
+            }
+            same
+        }
+        // Display/idle/language changes don't rebuild the node, but the launcher redraws on them.
+        if (same) { publish(RemoteNode.Out(changed = true)); return }
+        AgentLog.add("launcher: wall ${prefs.wall}, " +
+            "display ${prefs.display.name.lowercase()}, peers ${list.ifEmpty { listOf("none") }.joinToString(",")}")
+        publish(RemoteNode.Out(changed = true))
+    }
+
+    fun addListener(l: Listener) {
+        synchronized(listeners) { listeners += l }
+        main.post { l.onUpdate(node.state, emptyList()) }
+    }
+
+    fun removeListener(l: Listener) = synchronized(listeners) { listeners -= l }
+
+    /** A key this unit's IR receiver delivered to the launcher. */
+    fun local(key: Key, repeat: Int, long: Boolean) = exec { node.local(key, repeat, long, showMs()) }
+
+    /** The active wall's launcher left the front for an app, or came back. */
+    fun setOverlay(o: Overlay) = exec { node.setOverlay(o, showMs()) }
+
+    /** Start a scene on every wall (tile on the active wall, or the API on any wall). */
+    fun startScene(def: SceneDef, params: List<Int>, seed: Long) = exec { node.startScene(def, params, seed, showMs()) }
+
+    fun setSceneParams(def: SceneDef, params: List<Int>) = exec { node.setSceneParams(def, params) }
+
+    fun stopScene() = exec { node.stopScene() }
+
+    /** The projector as a lamp (plan light-fixtures v3): from HA, the web UI or the on-wall menu. */
+    fun setLight(l: LightState) = exec { node.setLight(l, showMs()) }
+
+    /** [panoramaPage]: what this wall shows in panorama mode when it isn't active (null = idle). */
+    data class View(val state: UiState, val live: List<Int>, val active: Int, val panoramaPage: Int?, val clustered: Boolean)
+
+    fun view(): View = synchronized(lock) {
+        val now = showMs()
+        val live = node.live(now)
+        View(node.state, live, node.activeWall(now), node.panoramaPage(now), node.cluster && live.size > 1)
+    }
+
+    private fun exec(f: () -> RemoteNode.Out) {
+        val out = synchronized(lock) { f() }
+        send(out.send)
+        publish(out)
+    }
+
+    private fun tick() {
+        val out = synchronized(lock) {
+            node.awake = pm.isInteractive
+            node.tick(showMs())
+        }
+        send(out.send)
+        // Liveness changes move pages between walls without a state change: refresh anyway.
+        publish(RemoteNode.Out(effects = out.effects, changed = true))
+    }
+
+    private fun publish(out: RemoteNode.Out) {
+        if (!out.changed && out.effects.isEmpty()) return
+        val s = node.state
+        val ls = synchronized(listeners) { listeners.toList() }
+        main.post { ls.forEach { it.onUpdate(s, out.effects) } }
+    }
+
+    private fun send(msgs: List<Msg>) {
+        if (msgs.isEmpty()) return
+        val addrs = peerAddrs
+        if (addrs.isEmpty()) return
+        val sock = socket ?: return
+        // Off the caller's thread (often the main thread): network on main is forbidden.
+        thread(name = "cluster-tx", isDaemon = true) {
+            var lastKey: Msg? = null
+            for (m in msgs) {
+                if (m is Msg.KeyMsg && m == lastKey) Thread.sleep(15) // the second copy, a bit later
+                lastKey = m
+                val b = MsgCodec.encode(m).toByteArray()
+                for (a in addrs) try {
+                    sock.send(DatagramPacket(b, b.size, a, PORT)); tx++
+                } catch (e: Exception) {
+                    // Unreachable peer (asleep, offline): liveness handles it.
+                }
+            }
+        }
+    }
+
+    private fun rxLoop() {
+        val sock = try {
+            DatagramSocket(PORT).also { socket = it }
+        } catch (e: SocketException) {
+            AgentLog.add("cluster: cannot bind udp :$PORT: ${e.message}")
+            return
+        }
+        AgentLog.add("cluster: udp :$PORT")
+        val buf = ByteArray(1500)
+        while (running) {
+            val pkt = DatagramPacket(buf, buf.size)
+            try {
+                sock.receive(pkt)
+            } catch (e: Exception) {
+                if (!running) break else continue
+            }
+            if (peerAddrs.none { it == pkt.address }) continue // only configured peers
+            val msg = MsgCodec.decode(String(pkt.data, 0, pkt.length)) ?: continue
+            rx++
+            exec { node.receive(msg, showMs()) }
+        }
+    }
+}

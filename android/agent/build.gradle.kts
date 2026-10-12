@@ -1,0 +1,112 @@
+import java.io.ByteArrayOutputStream
+import java.util.zip.GZIPOutputStream
+import javax.xml.parsers.DocumentBuilderFactory
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+// The real app (plan v3 Parts 1-2): power + watchdog guard, autostart, HOME, HTTP API.
+// Same APK on every projector, no master.
+android {
+    namespace = "io.github.bogdanr.polyorama.agent"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "io.github.bogdanr.polyorama.agent"
+        minSdk = 30
+        targetSdk = 30 // the projector runs Android 11: target exactly its runtime behaviour
+        versionCode = (rootProject.extra["gitCommitCount"] as Int?) ?: 1
+        versionName = "0.1-agent" + ((rootProject.extra["gitDescribe"] as String?)?.let { "-$it" } ?: "")
+    }
+
+    buildTypes {
+        release { isMinifyEnabled = false }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+
+    lint { targetSdk = 30; abortOnError = false }
+
+    // The launcher picks its language itself (Settings, /api/launcher?lang=), not from the
+    // system locale: a Play Store bundle must keep every language in the install.
+    bundle { language { enableSplit = false } }
+}
+
+dependencies {
+    implementation(project(":core"))
+    testImplementation("org.jetbrains.kotlin:kotlin-test-junit:1.9.24")
+}
+
+/**
+ * Web UI assets (plan web-ui W4, W2.2), generated next to the hand-written `assets/web/`:
+ *  - `i18n.json`: the launcher's strings.xml (EN default + every values-xx), so the web UI
+ *    uses the same terms as the wall without a second copy;
+ *  - `webgz/<file>`: a gzip copy of every web file (plus i18n.json, stored only there); the agent
+ *    serves these with `Content-Encoding: gzip`. Not `web/<file>.gz`: AGP's asset merger takes
+ *    `x.gz` for asset `x` and rejects the pair as duplicates.
+ */
+abstract class WebAssets : DefaultTask() {
+    @get:InputDirectory abstract val web: DirectoryProperty
+    @get:InputDirectory abstract val res: DirectoryProperty
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun run() {
+        outputDir.get().asFile.deleteRecursively()
+        val out = outputDir.get().asFile.resolve("webgz")
+        out.mkdirs()
+
+        fun quote(s: String) = buildString {
+            append('"')
+            for (ch in s) when (ch) {
+                '"' -> append("\\\""); '\\' -> append("\\\\"); '\n' -> append("\\n")
+                else -> if (ch < ' ') append(String.format("\\u%04x", ch.code)) else append(ch)
+            }
+            append('"')
+        }
+        val langs = res.get().asFile.listFiles().orEmpty()
+            .filter { it.name == "values" || Regex("values-[a-z]{2}").matches(it.name) }
+            .filter { it.resolve("strings.xml").exists() }
+            .sortedBy { it.name }
+        val json = langs.joinToString(",\n", "{\n", "\n}\n") { dir ->
+            val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(dir.resolve("strings.xml"))
+            val nodes = doc.getElementsByTagName("string")
+            val entries = (0 until nodes.length).map { i ->
+                val e = nodes.item(i) as org.w3c.dom.Element
+                // Android escapes: \' \" \n; the rest is plain text.
+                val v = e.textContent.replace("\\'", "'").replace("\\\"", "\"").replace("\\n", "\n")
+                "${quote(e.getAttribute("name"))}:${quote(v)}"
+            }
+            val lang = if (dir.name == "values") "en" else dir.name.removePrefix("values-")
+            "${quote(lang)}:{" + entries.joinToString(",") + "}"
+        }
+        val src = web.get().asFile
+        val files = src.walkTopDown().filter { it.isFile && !it.name.endsWith(".gz") }.map { it.relativeTo(src).path to it.readBytes() } +
+            sequenceOf("i18n.json" to json.toByteArray())
+        for ((rel, bytes) in files) {
+            val gz = out.resolve(rel)
+            gz.parentFile.mkdirs()
+            // No timestamp in the header: same input, same bytes (reproducible APK, stable ETag).
+            val bo = ByteArrayOutputStream()
+            GZIPOutputStream(bo).use { it.write(bytes) }
+            val b = bo.toByteArray()
+            for (i in 4..7) b[i] = 0
+            gz.writeBytes(b)
+        }
+    }
+}
+
+val webAssets = tasks.register<WebAssets>("webAssets") {
+    web.set(layout.projectDirectory.dir("src/main/assets/web"))
+    res.set(layout.projectDirectory.dir("src/main/res"))
+}
+
+androidComponents {
+    onVariants { v -> v.sources.assets?.addGeneratedSourceDirectory(webAssets, WebAssets::outputDir) }
+}

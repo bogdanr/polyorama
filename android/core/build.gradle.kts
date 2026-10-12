@@ -1,0 +1,40 @@
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+
+// Shared logic of the installation (plan v3 Part 4): SNTP + clock filter, timeline maths, the
+// video sync controller and an N-projector simulator. Plain Kotlin/JVM, no Android classes, so
+// it is unit-tested on the host (`hy300-build :core:test`) and used as-is by the agent APK.
+plugins {
+    id("org.jetbrains.kotlin.jvm")
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+tasks.withType<KotlinCompile>().configureEach {
+    kotlinOptions.jvmTarget = "17"
+}
+
+dependencies {
+    testImplementation("org.jetbrains.kotlin:kotlin-test-junit:1.9.24")
+}
+
+tasks.test {
+    useJUnit()
+    testLogging {
+        events("failed")
+        showStandardStreams = true // the simulator test prints its summary
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
+
+// N-projector simulator on the host:
+//   hy300-build :core:simulate -PsimArgs="--nodes 3 --minutes 20 --slow 0.1"
+tasks.register<JavaExec>("simulate") {
+    group = "verification"
+    description = "Runs the N-node sync simulator (plan v3 4.1/4.3) and prints its summary."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("io.github.bogdanr.polyorama.core.sim.SimulatorKt")
+    args = (project.findProperty("simArgs") as String?)?.split(" ")?.filter { it.isNotBlank() } ?: emptyList()
+}

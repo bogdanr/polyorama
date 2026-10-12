@@ -1,0 +1,286 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Adaugă proiectoare Polyorama",
+        "description": "Adresa oricărui proiector cu aplicația Polyorama. Home Assistant adaugă toate proiectoarele clusterului și merge mai departe prin celelalte când acesta e oprit.",
+        "data": {
+          "host": "Adresă",
+          "port": "Port"
+        }
+      },
+      "pair": {
+        "title": "Împerechere cu {name}",
+        "description": "Un cod de 6 cifre apare acum pe peretele lui {name} timp de 60 de secunde. Scrie-l aici. O singură asociere e valabilă pentru tot clusterul.",
+        "data": {
+          "code": "Codul de pe perete"
+        }
+      },
+      "pin": {
+        "title": "PIN pentru {name}",
+        "description": "Peretele nu poate afișa un cod acum (lampa oprită sau altă aplicație în față). Introdu PIN-ul clusterului, setat în interfața web Polyorama.",
+        "data": {
+          "pin": "PIN"
+        }
+      },
+      "zeroconf_confirm": {
+        "title": "Polyorama găsit",
+        "description": "Adaugi {name} ({host}) cu toate proiectoarele clusterului său? Urmează un cod de asociere pe perete."
+      }
+    },
+    "error": {
+      "cannot_connect": "Proiectorul nu răspunde. Verifică adresa și că aplicația Polyorama rulează.",
+      "invalid_code": "Cod greșit sau expirat. Trimite din nou ca să apară un cod nou pe perete.",
+      "invalid_pin": "PIN greșit.",
+      "too_many_attempts": "Prea multe PIN-uri greșite; așteaptă un minut."
+    },
+    "abort": {
+      "already_configured": "Clusterul (sau proiectorul) e deja adăugat; Home Assistant îi urmărește singur membrii.",
+      "reauth_successful": "Împerecheat din nou.",
+      "cannot_connect": "Niciun proiector al clusterului nu răspunde.",
+      "unsupported_api": "Aplicația de pe proiector folosește API-ul versiunea {version}, pe care integrarea nu o cunoaște. Actualizează aplicația sau integrarea."
+    },
+    "flow_title": "{name}"
+  },
+  "entity": {
+    "binary_sensor": {
+      "lamp": {
+        "name": "Lampă"
+      },
+      "overheat": {
+        "name": "Supraîncălzire"
+      }
+    },
+    "button": {
+      "identify": {
+        "name": "Identifică"
+      },
+      "all_wake": {
+        "name": "Trezește toți"
+      },
+      "all_standby": {
+        "name": "Standby toți"
+      },
+      "all_identify": {
+        "name": "Identifică toți"
+      },
+      "preset": {
+        "name": "Preset {name}"
+      },
+      "keystone_menu": {
+        "name": "Meniu keystone pe perete"
+      }
+    },
+    "event": {
+      "remote_key": {
+        "name": "Tastă telecomandă",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "up": "Sus",
+              "down": "Jos",
+              "left": "Stânga",
+              "right": "Dreapta",
+              "ok": "OK",
+              "back": "Înapoi",
+              "menu": "Meniu",
+              "home": "Acasă",
+              "play_pause": "Play/Pauză",
+              "next_wall": "Peretele următor",
+              "other": "Altă tastă"
+            }
+          }
+        }
+      }
+    },
+    "number": {
+      "set_idle_min": {
+        "name": "Inactiv după (min)"
+      },
+      "set_standby_idle_min": {
+        "name": "Standby după inactivitate (min)"
+      },
+      "set_alarm_warn_c": {
+        "name": "Alarmă avertizare"
+      },
+      "set_alarm_crit_c": {
+        "name": "Alarmă critică"
+      },
+      "set_wall": {
+        "name": "Poziția peretelui"
+      },
+      "set_brightness": {
+        "name": "Luminozitate"
+      },
+      "set_contrast": {
+        "name": "Contrast"
+      },
+      "set_saturation": {
+        "name": "Saturație"
+      },
+      "set_hue": {
+        "name": "Nuanță"
+      },
+      "set_sharpness": {
+        "name": "Claritate"
+      },
+      "set_color_temp": {
+        "name": "Temperatura culorii"
+      }
+    },
+    "sensor": {
+      "cpu_temperature": {
+        "name": "Temperatură CPU"
+      },
+      "gpu_temperature": {
+        "name": "Temperatură GPU"
+      },
+      "cpu_usage": {
+        "name": "Utilizare CPU"
+      },
+      "memory_usage": {
+        "name": "Utilizare memorie"
+      },
+      "memory_available": {
+        "name": "Memorie disponibilă"
+      },
+      "storage_free": {
+        "name": "Spațiu liber"
+      },
+      "wifi_signal": {
+        "name": "Semnal Wi-Fi"
+      },
+      "fan": {
+        "name": "Ventilator"
+      },
+      "boot_time": {
+        "name": "Ultima pornire"
+      },
+      "temperature_alarm": {
+        "name": "Alarmă temperatură",
+        "state": {
+          "ok": "OK",
+          "warn": "Avertizare",
+          "critical": "Critic"
+        }
+      },
+      "lamp_hours": {
+        "name": "Ore lampă"
+      },
+      "lamp_starts": {
+        "name": "Aprinderi lampă"
+      },
+      "wakes": {
+        "name": "Treziri"
+      },
+      "boot_count": {
+        "name": "Porniri"
+      },
+      "max_cpu_temperature": {
+        "name": "Temperatură CPU maximă"
+      }
+    },
+    "switch": {
+      "power": {
+        "name": "Pornit"
+      },
+      "set_auto_keystone": {
+        "name": "Keystone automat"
+      }
+    },
+    "select": {
+      "preset": {
+        "name": "Preset"
+      },
+      "set_lang": {
+        "name": "Limbă"
+      },
+      "set_display": {
+        "name": "Mod de afișare"
+      },
+      "set_idle": {
+        "name": "Pereții inactivi"
+      },
+      "set_power_on": {
+        "name": "La alimentare"
+      },
+      "set_pic_mode": {
+        "name": "Mod imagine"
+      },
+      "set_mirror": {
+        "name": "Proiecție"
+      },
+      "set_lamp_sun_style": {
+        "name": "Soarele ca lampă: stil",
+        "state": {
+          "visible": "Lumină vizibilă (cea mai luminoasă)",
+          "h_alpha": "H-alfa",
+          "eclipse": "Eclipsă (slabă)"
+        }
+      },
+      "set_lamp_moon_phase": {
+        "name": "Luna ca lampă: fază",
+        "state": {
+          "full": "Plină (cea mai luminoasă)",
+          "gibbous": "Gibbosă",
+          "half": "Pătrar",
+          "crescent": "Semilună",
+          "today": "În seara asta (faza reală, poate fi întunecată)"
+        }
+      },
+      "light_content": {
+        "name": "Conținutul luminii"
+      },
+      "mask": {
+        "name": "Forma luminii"
+      }
+    },
+    "text": {
+      "set_cluster_name": {
+        "name": "Numele clusterului"
+      },
+      "set_tz": {
+        "name": "Fus orar"
+      },
+      "set_ntp_host": {
+        "name": "Server de timp"
+      },
+      "set_name": {
+        "name": "Nume"
+      }
+    },
+    "light": {
+      "light": {
+        "name": "Lumină"
+      },
+      "cluster_light": {
+        "name": "Lumină"
+      }
+    }
+  },
+  "issues": {
+    "entries_merged": {
+      "title": "Intrări Polyorama unite",
+      "description": "„{old}” era o intrare Polyorama separată; proiectorul ei face acum parte din intrarea clusterului „{new}”. Dispozitivele, entity id-urile și istoricul au rămas. Nu trebuie făcut nimic: poți închide mesajul."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Valorile implicite ale luminii",
+        "description": "Ce face un light.turn_on simplu, pe toate proiectoarele clusterului. Aplicația are deja valori bune; le poți schimba aici.",
+        "data": {
+          "light_brightness": "Luminozitate",
+          "light_rgb": "Culoare",
+          "light_temp_k": "Alb (K, 0 = folosește culoarea)",
+          "light_mask": "Formă",
+          "light_fade_ms": "Apariție/stingere (ms)",
+          "light_transition": "Intrare",
+          "light_on_behavior": "Pornit: lumină simplă sau conținut",
+          "light_content": "Conținut (scenă ca lumină)",
+          "light_off_behavior": "Oprit: perete negru sau standby"
+        }
+      }
+    }
+  }
+}

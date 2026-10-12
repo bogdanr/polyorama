@@ -1,0 +1,566 @@
+package io.github.bogdanr.polyorama.agent
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.text.format.DateFormat
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowManager
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.widget.FrameLayout
+import io.github.bogdanr.polyorama.agent.launcher.AppPickerActivity
+import io.github.bogdanr.polyorama.agent.launcher.Apps
+import io.github.bogdanr.polyorama.agent.launcher.CometView
+import io.github.bogdanr.polyorama.agent.launcher.Cluster
+import io.github.bogdanr.polyorama.agent.launcher.Design
+import io.github.bogdanr.polyorama.agent.launcher.IdleView
+import io.github.bogdanr.polyorama.agent.launcher.KeyLog
+import io.github.bogdanr.polyorama.agent.launcher.L10n
+import io.github.bogdanr.polyorama.agent.launcher.Lang
+import io.github.bogdanr.polyorama.agent.launcher.LauncherPrefs
+import io.github.bogdanr.polyorama.agent.launcher.MenuView
+import io.github.bogdanr.polyorama.agent.launcher.Peers
+import io.github.bogdanr.polyorama.agent.launcher.SettingsActivity
+import io.github.bogdanr.polyorama.agent.launcher.StatusView
+import io.github.bogdanr.polyorama.agent.launcher.Tiles
+import io.github.bogdanr.polyorama.agent.scene.ScenePrefs
+import io.github.bogdanr.polyorama.agent.scene.SceneStripView
+import io.github.bogdanr.polyorama.agent.scene.SceneView
+import io.github.bogdanr.polyorama.core.actions.Actions
+import io.github.bogdanr.polyorama.core.light.Transition
+import io.github.bogdanr.polyorama.core.remote.Effect
+import io.github.bogdanr.polyorama.core.remote.Key
+import io.github.bogdanr.polyorama.core.remote.Overlay
+import io.github.bogdanr.polyorama.core.remote.UiState
+import io.github.bogdanr.polyorama.core.scene.Scenes
+import io.github.bogdanr.polyorama.core.telemetry.TempAlarm
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.concurrent.thread
+
+/**
+ * The launcher (plan v3 2.5, launcher plan L1-L6): black wall, one row of light cards, one
+ * accent per wall. Being HOME is also the fast autostart path (~24 s after boot, v4 0.1).
+ *
+ * Keys go to the agent's [Cluster]: with peers configured, every unit pools what it hears and
+ * only the wall showing the current page acts on it; alone, the unit acts by itself.
+ */
+class HomeActivity : Activity(), Cluster.Listener {
+    companion object {
+        /** How long the start hint of a scene stays on the active wall. */
+        private const val HINT_MS = 5000L
+
+        /** ms since boot when HOME was first created in this process. */
+        @Volatile var createdAtElapsed = -1L
+            private set
+
+        /** The resumed launcher, for API calls that show something on this wall. */
+        @Volatile var current: HomeActivity? = null
+            private set
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private lateinit var idle: IdleView
+    private lateinit var menu: MenuView
+    private lateinit var comet: CometView
+    private lateinit var status: StatusView
+    private lateinit var scene: SceneView
+    private lateinit var strip: SceneStripView
+    private val scenePrefs by lazy { ScenePrefs(this) }
+    private var sceneShown = 0L // sceneT0 of the scene on screen, to hint once per start
+    /** The lamp last shown, kept so a switched-off lamp fades out on its own timeline (5.2). */
+    private var lampSnap: io.github.bogdanr.polyorama.agent.scene.SceneView.Snap? = null
+    private var cluster: Cluster? = null
+    private var lastActive = -2
+    private var launchedExternal = false
+    private var sweepPending = true
+    private val prefs by lazy { LauncherPrefs(this) }
+    /** The language this instance was created in; another one in the prefs = recreate. */
+    private lateinit var lang: Lang
+
+    override fun attachBaseContext(base: Context) {
+        lang = LauncherPrefs(base).lang
+        super.attachBaseContext(L10n.wrap(base, lang))
+    }
+
+    /** Settings or `POST /api/launcher?lang=` switched the language: redraw everything in it. */
+    private fun langChanged(): Boolean {
+        if (recreating) return true // cluster updates still queued for this instance
+        if (prefs.lang == lang) return false
+        recreating = true
+        recreate()
+        return true
+    }
+
+    private var recreating = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (createdAtElapsed < 0) createdAtElapsed = SystemClock.elapsedRealtime()
+        AgentService.start(this, "home")
+        window.decorView.setBackgroundColor(Color.BLACK)
+
+        idle = IdleView(this).apply { timeMs = ::showMs }
+        menu = MenuView(this)
+        comet = CometView(this)
+        status = StatusView(this).apply { visibility = View.GONE }
+        scene = SceneView(this)
+        strip = SceneStripView(this)
+        setContentView(FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(scene, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(idle, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(menu, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(status, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(comet, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        })
+        attach()
+    }
+
+    /** The service starts asynchronously: wait for its cluster. */
+    private fun attach() {
+        val c = AgentService.instance?.cluster
+        if (c == null) { handler.postDelayed(::attach, 100); return }
+        cluster = c
+        c.addListener(this)
+    }
+
+    override fun onDestroy() {
+        cluster?.removeListener(this)
+        handler.removeCallbacksAndMessages(null)
+        stripWindow(false)
+        super.onDestroy()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        sweepPending = true // back from screen off or from an app: run the wake sweep
+    }
+
+    override fun onResume() {
+        super.onResume()
+        current = this
+        scene.onResume()
+        launchedExternal = false
+        cluster?.let { c -> if (c.node.state.overlay == Overlay.EXTERNAL) c.setOverlay(Overlay.MENU) }
+        if (langChanged()) return
+        menu.pages = Tiles.pages(this, prefs) // app slots may have changed (picker, web UI)
+        handler.post(minute)
+        render()
+        if (sweepPending) { sweepPending = false; wakeSweep() }
+    }
+
+    override fun onPause() {
+        if (current === this) current = null
+        handler.removeCallbacks(minute)
+        scene.stop()
+        stripWindow(false)
+        scene.onPause()
+        if (launchedExternal) cluster?.setOverlay(Overlay.EXTERNAL)
+        super.onPause()
+    }
+
+    private fun showMs(): Long = AgentService.instance?.showMs() ?: System.currentTimeMillis()
+
+    // ---- Input -------------------------------------------------------------------------------
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val k = KeyLog.map(e.keyCode)
+        KeyLog.add(e, showMs(), k)
+        if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) {
+            // Device triggers in Home Assistant (plan web-ui v2 W11): every first press on this wall.
+            Events.publish("key", Json.write(Json.obj("key" to (k?.name?.lowercase() ?: KeyEvent.keyCodeToString(e.keyCode).removePrefix("KEYCODE_").lowercase()),
+                "code" to e.keyCode, "mapped" to (k != null))))
+        }
+        if (k == null) return super.dispatchKeyEvent(e) // volume, Power, PRJ_*: the system's
+        val c = cluster ?: return true
+        if (e.action == KeyEvent.ACTION_DOWN) c.local(k, e.repeatCount, e.isLongPress)
+        return true
+    }
+
+    /** Home pressed while we are HOME (or coming back to it): a press like any other. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+            KeyLog.note(showMs(), "HOME intent")
+            cluster?.local(Key.HOME, 0, false)
+        }
+    }
+
+    // HOME must never finish on Back (Back is consumed in dispatchKeyEvent anyway).
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {}
+
+    // ---- State -> screen -----------------------------------------------------------------------
+
+    override fun onUpdate(state: UiState, effects: List<Effect>) {
+        if (langChanged()) return
+        render()
+        for (e in effects) perform(e)
+    }
+
+    private fun render() {
+        val c = cluster ?: return
+        val v = c.view()
+        val s = v.state
+        val me = prefs.wall
+        val activeMe = v.active == me
+        val clustered = v.clustered
+
+        // Which page this wall shows, whether it holds the focus, and how bright.
+        var page: Int? = s.page
+        var focus = true
+        var dim = false
+        val picking = clustered && s.picker && s.overlay == Overlay.MENU
+        // Status: every wall shows its own, whatever the display mode.
+        val showStatus = s.overlay == Overlay.STATUS
+        val lightOn = s.overlay == Overlay.LIGHT
+        val sceneDef = if (s.overlay == Overlay.SCENE) Scenes.byId(s.scene) else null
+        status.activeMe = activeMe
+        val sv = if (showStatus) View.VISIBLE else View.GONE
+        if (status.visibility != sv) status.visibility = sv
+        when {
+            showStatus -> page = null
+            sceneDef != null -> page = null
+            lightOn -> page = null
+            picking -> page = null
+            s.overlay == Overlay.AMBIENT -> page = null
+            !clustered -> {}
+            s.overlay == Overlay.EXTERNAL && !activeMe -> page = null
+            prefs.display == LauncherPrefs.Display.SPOTLIGHT -> if (!activeMe) page = null
+            // Panorama: the inactive walls show the neighbours of the active page and slide with it.
+            !activeMe -> { page = v.panoramaPage; focus = false; dim = true }
+        }
+
+        menu.accent = Design.accent(me)
+        menu.wallName = prefs.name
+        // Members of the cluster (cluster plan C2), not the old hand-written peers list.
+        val peers = cluster?.peerSource?.invoke() ?: emptyList()
+        val walls = peers.size + 1
+        menu.dots = if (peers.isEmpty()) emptyList() else (0 until walls).map { w ->
+            when (w) { v.active -> Design.accent(w); in v.live -> Design.DIM; else -> 0 }
+        }
+        // Same alarm state as the API and Home Assistant (Telemetry, with hysteresis).
+        val snap = AgentService.instance?.telemetry?.snapshot
+        menu.alert = if (snap != null) {
+            if (snap.alarm == TempAlarm.Level.CRITICAL) "SoC ${maxOf(snap.cpuMc, snap.gpuMc) / 1000} °C" else null
+        } else {
+            val soc = maxOf(Sys.milliC(Sys.T_CPU), Sys.milliC(Sys.T_GPU)) / 1000
+            if (soc >= 85) "SoC $soc °C" else null
+        }
+        val hint = clustered && activeMe
+        if (hint != menu.wallHint) { menu.wallHint = hint; menu.invalidate() }
+
+        if (page != null) {
+            menu.visibility = View.VISIBLE
+            menu.show(page, s.focusOn(page), focus)
+            // While the wall shows its number, the menu stays out (render() runs every tick).
+            menu.fadeTo(if (SystemClock.uptimeMillis() < identifyUntil) 0f else if (dim) 0.30f else 1f)
+        } else {
+            menu.visibility = View.INVISIBLE
+        }
+
+        // Idle content where the menu isn't shown (or behind the "Ambient" tile).
+        idle.wall = me
+        idle.walls = walls
+        idle.wallName = prefs.name
+        idle.picker = picking
+        idle.pickWalls = v.live
+        idle.pick = s.pick
+        idle.pickFrom = v.active
+        // One rate for the hardware (settings cleanup v1): 20 fps, half that while the SoC is at
+        // the warn threshold or above (the same alarm, with hysteresis, as the API and HA).
+        val hot = snap != null && snap.alarm != TempAlarm.Level.OK
+        val ambientFps = if (hot) 10 else 20
+        idle.ambientAlpha = 0.16f
+        // The "Ambient" tile asks for the field even where idle walls are set to black.
+        val idleMode = if (s.overlay == Overlay.AMBIENT && prefs.idle == LauncherPrefs.Idle.BLACK) LauncherPrefs.Idle.AMBIENT else prefs.idle
+        val showIdle = page == null && !showStatus && sceneDef == null && !lightOn
+        idle.ambientFps = if (showIdle && idleMode == LauncherPrefs.Idle.AMBIENT) ambientFps else 0
+        idle.showClock = showIdle && !picking && idleMode == LauncherPrefs.Idle.CLOCK
+        idle.invalidate()
+        renderScene(s, sceneDef, activeMe || !clustered, walls)
+
+        // The focus left this wall, or arrived: a streak of light across the seam.
+        if (clustered && lastActive >= 0 && v.active >= 0 && v.active != lastActive) {
+            if (lastActive == me) {
+                val right = v.active > me
+                comet.fly(Design.W / 2, if (right) Design.W + 420f else -420f, 410f, Design.accent(v.active))
+            } else if (v.active == me) {
+                val fromRight = lastActive > me
+                comet.fly(if (fromRight) Design.W + 420f else -420f, Design.W / 2, 410f, Design.accent(me))
+            }
+        }
+        lastActive = v.active
+        updateClock()
+    }
+
+    /**
+     * The running scene on this wall's slice of the world (art plan v3), and the settings strip
+     * on the active wall. Settings are remembered on every unit for the next start.
+     */
+    private fun renderScene(s: UiState, def: io.github.bogdanr.polyorama.core.scene.SceneDef?, activeMe: Boolean, walls: Int) {
+        val me = prefs.wall
+        val wallsN = maxOf(walls, me + 1)
+        // The lamp (plan light-fixtures v3): a shaped light, or a light-capable scene as its content.
+        if (s.overlay == Overlay.LIGHT) {
+            val content = if (s.light.content.isNotEmpty()) Scenes.byId(s.light.content) else null
+            val snap = if (content == null) {
+                SceneView.Snap(null, 0L, s.lightT0, emptyList(), me, wallsN, light = s.light)
+            } else {
+                // The lamp's own look (cluster settings lamp_*: brightest by default), the same on
+                // every wall; the show's remembered settings stay untouched.
+                val svc = AgentService.instance
+                val params = Scenes.lampParams(content) { k -> svc?.settings?.effective(k) }
+                SceneView.Snap(content, s.lightT0, s.lightT0, params, me, wallsN, light = s.light)
+            }
+            lampSnap = snap
+            scene.play(snap)
+            stripWindow(false)
+            sceneShown = 0L
+            return
+        }
+        // Switched off (plan light-fixtures v7, 5.2): the same lamp, same timeline, fades out over
+        // fade_ms on every wall, then the menu shows. A key press switches off with lightT0 = 0: at once.
+        val last = lampSnap
+        val now = showMs()
+        if (s.overlay == Overlay.MENU && last != null &&
+            Transition.fadingOut(s.light.on, s.light.fadeMs, s.lightT0, now)) {
+            scene.play(SceneView.Snap(last.def, last.seed, last.t0Ms, last.params, me, wallsN, light = s.light, lampT0Ms = s.lightT0))
+            stripWindow(false)
+            sceneShown = 0L
+            handler.postDelayed(::render, s.lightT0 + s.light.fadeMs - now + 50)
+            return
+        }
+        lampSnap = null
+        if (def == null || recreating) {
+            scene.stop()
+            stripWindow(false)
+            sceneShown = 0L
+            return
+        }
+        val params = def.normalize(s.params)
+        scenePrefs.save(def, params)
+        scene.play(SceneView.Snap(def, s.seed, s.sceneT0, params, me, wallsN))
+        strip.def = def
+        strip.params = params
+        strip.selected = if (activeMe) s.strip else -1
+        strip.accent = Design.accent(me)
+        if (sceneShown != s.sceneT0) {
+            sceneShown = s.sceneT0
+            if (activeMe) {
+                strip.hint(HINT_MS)
+                handler.postDelayed(::render, HINT_MS + 100) // the hint ends: drop its window
+            }
+        }
+        stripWindow(activeMe && strip.wanted())
+        strip.invalidate()
+    }
+
+    private var stripShown = false
+
+    /**
+     * The settings strip as a small sub-panel window over the bottom of the wall, only while it
+     * draws something: an extra layer costs SurfaceFlinger a GPU blend on every scene frame.
+     */
+    private fun stripWindow(show: Boolean) {
+        if (show == stripShown) return
+        if (show) {
+            val token = window.decorView.windowToken ?: return
+            val h = (resources.displayMetrics.heightPixels * SceneStripView.HEIGHT / Design.H).toInt()
+            val lp = WindowManager.LayoutParams(
+                MATCH_PARENT, h, WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                gravity = Gravity.BOTTOM
+                this.token = token
+                title = "Polyorama scene settings"
+            }
+            windowManager.addView(strip, lp)
+        } else {
+            windowManager.removeViewImmediate(strip)
+        }
+        stripShown = show
+    }
+
+    private val minute = object : Runnable {
+        override fun run() {
+            updateClock()
+            handler.postDelayed(this, 15_000)
+        }
+    }
+
+    private fun updateClock() {
+        val now = Date(showMs())
+        val tz = java.util.TimeZone.getTimeZone(prefs.tz)
+        val hm = SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = tz }.format(now)
+        if (hm == menu.clock) return // redraw once a minute, not on every cluster tick
+        menu.clock = hm
+        val loc = L10n.locale(this) // "Monday, October 12" / "luni, 12 octombrie"
+        menu.date = SimpleDateFormat(DateFormat.getBestDateTimePattern(loc, "EEEEdMMMM"), loc).apply { timeZone = tz }.format(now)
+        idle.clock = hm
+        menu.invalidate()
+    }
+
+    /**
+     * Wake sweep: a line of light runs across the walls one after the other, from a shared time
+     * (next whole second + 0.4 s, then 0.35 s per wall), so the walls chain without talking.
+     */
+    private fun wakeSweep() {
+        val now = showMs()
+        val start = ((now + 400) / 1000 + 1) * 1000 + prefs.wall * 350L
+        comet.fly(-420f, Design.W + 420f, Design.H / 2, Design.accent(prefs.wall), delayMs = start - now, ms = 700)
+    }
+
+    /**
+     * A catalogue effect (plan web-ui W3.1) on this wall, [delayMs] from now. Group calls give
+     * every wall the same start; sweep and comet then chain from wall to wall like the wake sweep.
+     */
+    fun effect(id: String, delayMs: Long) {
+        val chain = delayMs + prefs.wall * 350L
+        val accent = Design.accent(prefs.wall)
+        when (id) {
+            io.github.bogdanr.polyorama.core.actions.Actions.SWEEP ->
+                comet.fly(-420f, Design.W + 420f, Design.H / 2, accent, delayMs = chain, ms = 700)
+            io.github.bogdanr.polyorama.core.actions.Actions.COMET ->
+                comet.fly(-420f, Design.W + 420f, Design.H * 0.28f, accent, delayMs = chain)
+            io.github.bogdanr.polyorama.core.actions.Actions.FLASH -> comet.pulse(accent, delayMs)
+        }
+    }
+
+    fun identify() {
+        val ip = AgentService.instance?.ipv4() ?: "?"
+        idle.identify("${prefs.wall + 1}", "${prefs.name}  ·  $ip")
+        // Through fadeTo: a bare animate() left its target at 1, so render() never faded the
+        // menu back in and the wall stayed black after Identify.
+        identifyUntil = SystemClock.uptimeMillis() + 6000
+        render()
+        handler.postDelayed({ render() }, 6100)
+    }
+
+    /** Pairing code for a new API client (plan web-ui v2 W12), big on the wall like Identify. */
+    fun showCode(code: String, label: String, ms: Long) {
+        idle.identify(code, label, ms)
+        identifyUntil = SystemClock.uptimeMillis() + ms
+        render()
+        handler.postDelayed({ render() }, ms + 100)
+    }
+
+    private var identifyUntil = 0L
+
+    // ---- Tiles ---------------------------------------------------------------------------------
+
+    private fun perform(e: Effect) {
+        when (e) {
+            is Effect.Settings -> external(Intent(this, SettingsActivity::class.java))
+            is Effect.Activate -> menu.pages.getOrNull(e.page)?.cards?.getOrNull(e.card)?.let { act(it) }
+            is Effect.SwitchScene -> startScene(Scenes.step(e.from, e.dir))
+        }
+    }
+
+    /** Start [d] on every wall with its remembered settings and a fresh seed. */
+    private fun startScene(d: io.github.bogdanr.polyorama.core.scene.SceneDef) {
+        scenePrefs.last = d.id
+        cluster?.startScene(d, scenePrefs.params(d), java.util.Random().nextLong() and 0xFFFF_FFFFL)
+    }
+
+    private fun act(card: Tiles.Card) {
+        when (card.action) {
+            Tiles.Action.STANDBY_WALL -> standbySelf()
+            // Group tiles (cluster plan C4.4): the same path as the web UI / HA group calls, i.e.
+            // ActionRunner.runAll -> signed calls to every member, shared start, PowerPolicy on each.
+            Tiles.Action.STANDBY_ALL -> {
+                menu.flash(getString(R.string.flash_standby_all))
+                thread(name = "standby-all") {
+                    // Peers first; this wall last (it goes dark).
+                    val skipped = groupRun(Actions.STANDBY, self = false).filter { !it.second.ok }.map { it.first }
+                    handler.post {
+                        if (skipped.isNotEmpty()) menu.flash(getString(R.string.flash_standby_skipped, skipped.joinToString(", ")), 6000)
+                        standbySelf()
+                    }
+                }
+            }
+            Tiles.Action.WAKE_ALL -> {
+                menu.flash(getString(R.string.flash_wake_all))
+                thread(name = "wake-all") { groupRun(Actions.WAKE, self = false) }
+            }
+            Tiles.Action.GEOMETRY -> openGeometry()
+            Tiles.Action.IDENTIFY -> thread(name = "identify") { groupRun(Actions.IDENTIFY, self = true) }
+            Tiles.Action.VIDEO -> menu.flash(getString(R.string.flash_video_soon))
+            Tiles.Action.SCENES -> startScene(Scenes.byId(scenePrefs.last) ?: Scenes.all.first())
+            Tiles.Action.AMBIENT -> cluster?.setOverlay(Overlay.AMBIENT)
+            Tiles.Action.SETTINGS -> external(Intent(this, SettingsActivity::class.java))
+            Tiles.Action.APP_SLOT -> openSlot(card.slot)
+            Tiles.Action.STATUS -> cluster?.setOverlay(Overlay.STATUS)
+        }
+    }
+
+    /** A catalogue action on every member, by the person at the remote (exempt from automation limits). */
+    private fun groupRun(id: String, self: Boolean): List<Pair<String, ActionRunner.Result>> {
+        val svc = AgentService.instance ?: return emptyList()
+        val (r, err) = Actions.resolve(id, emptyMap())
+        if (r == null) { AgentLog.add("launcher $id: $err"); return emptyList() }
+        val res = svc.actions.runAll(r, exempt = true, who = "remote", self = self)
+        for ((u, x) in res) if (!x.ok) AgentLog.add("launcher $id on ${svc.store.member(u)?.name ?: u}: ${x.result}")
+        return res.map { (u, x) -> (svc.store.member(u)?.name ?: u) to x }
+    }
+
+    /** The OEM keystone / projection screen (cluster plan C5.3; also the `geometry` action). */
+    fun openGeometry() = external(Intent("action.htcsettings.prjsettings"), Intent(Settings.ACTION_SETTINGS))
+
+    /** Standby only when the agent can guard it (standby plan v3 1.3): otherwise sleep = cold shutdown (README). */
+    private fun standbySelf() {
+        val svc = AgentService.instance ?: return
+        svc.standbyProblem()?.let {
+            menu.flash(getString(R.string.flash_standby_refused, it), 6000)
+            return
+        }
+        thread(name = "standby") { AgentLog.add("launcher standby: ${svc.power.standby()}") }
+    }
+
+    /**
+     * An app slot (apps plan v2, Phase C): open the configured app, or — when the slot is empty —
+     * open the picker so the owner can choose one on the wall.
+     */
+    private fun openSlot(slot: Int) {
+        val s = prefs.apps.getOrNull(slot)
+        if (s == null || s.packageName.isEmpty()) {
+            external(Intent(this, AppPickerActivity::class.java).putExtra(AppPickerActivity.EXTRA_SLOT, slot))
+            return
+        }
+        val i = Apps.launchIntent(packageManager, s.packageName)
+        if (i == null) menu.flash(getString(R.string.flash_not_installed, s.label.ifEmpty { s.packageName })) else external(i)
+    }
+
+    /** Rebuild the menu pages from the current app slots (after a picker or a web-UI change). */
+    fun refreshPages() {
+        menu.pages = Tiles.pages(this, prefs)
+        render()
+    }
+
+    /** Start something in front of the launcher: on this (active) wall only. */
+    private fun external(vararg intents: Intent) {
+        for (i in intents) {
+            try {
+                launchedExternal = true
+                startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return
+            } catch (e: Exception) {
+                launchedExternal = false
+            }
+        }
+        menu.flash(getString(R.string.flash_cannot_open))
+    }
+}

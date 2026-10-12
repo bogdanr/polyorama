@@ -1,0 +1,200 @@
+package io.github.bogdanr.polyorama.core.remote
+
+import io.github.bogdanr.polyorama.core.light.LightState
+import io.github.bogdanr.polyorama.core.scene.SceneDef
+
+/**
+ * One unit's share of the cluster remote (launcher plan L5), with no I/O: the agent feeds it the
+ * keys this unit hears, the datagrams it receives and a 1 s tick, and sends what comes back.
+ * The host simulator drives the same class.
+ *
+ *  - Every key this unit hears is pooled and sent to the peers (twice: UDP may drop one).
+ *  - Only the **active wall** (the chosen target wall, [Walls.active]) applies presses and
+ *    writes the [UiState]; the others render the state they receive.
+ *  - A unit that becomes active (picked, or the previous wall dropped out) replays
+ *    the pooled presses newer than the state's last applied press.
+ *  - With no live peer (or [cluster] off) the unit is simply alone: every page is its own.
+ */
+class RemoteNode(
+    val wall: Int,
+    val layout: Layout,
+    private val windowMs: Long = 120,
+    private val liveTimeoutMs: Long = 3_000,
+) {
+    class Out(val send: List<Msg> = emptyList(), val effects: List<Effect> = emptyList(), val changed: Boolean = false) {
+        operator fun plus(o: Out) = Out(send + o.send, effects + o.effects, changed || o.changed)
+    }
+
+    /** Off = no peers: no datagrams in or out, every page on this wall. */
+    var cluster = true
+    /** This unit's lamp/screen is on. A sleeping unit is not live and never active. */
+    var awake = true
+    /** 0 = never: otherwise the active wall dims to ambient after this long without a press. */
+    var idleMs = 0L
+
+    var state = UiState(rev = 0, writer = -1, page = layout.homePage, focus = List(layout.pages) { 0 })
+        private set
+    val pool = InputPool(windowMs)
+    var applied = 0
+        private set
+
+    private val peers = HashMap<Int, Long>()
+    private var seq = 0L
+    private var lastInputMs = Long.MIN_VALUE
+    private var wasActive = false
+
+    fun live(nowMs: Long): List<Int> {
+        val l = if (cluster) peers.filter { nowMs - it.value <= liveTimeoutMs }.keys.toMutableList() else mutableListOf()
+        if (awake) l += wall
+        return l.distinct().sorted()
+    }
+
+    /** The wall the remote commands now, or -1 if nothing is awake. */
+    fun activeWall(nowMs: Long): Int = Walls.active(state.target, layout, live(nowMs))
+
+    fun isActive(nowMs: Long) = activeWall(nowMs) == wall
+
+    /** Pages assigned to this wall by wall order, given who is live now. */
+    fun myPages(nowMs: Long): List<Int> = live(nowMs).let { if (it.isEmpty()) emptyList() else Walls.pagesOf(wall, layout.pages, it) }
+
+    /** The page this wall shows in panorama mode: a neighbour of the active wall's page, or null. */
+    fun panoramaPage(nowMs: Long): Int? {
+        val l = live(nowMs)
+        if (l.isEmpty()) return null
+        return Walls.panoramaPage(wall, Walls.active(state.target, layout, l), state.sanitized(layout).page, layout.pages, l)
+    }
+
+    /** A key heard by this unit's IR receiver. */
+    fun local(key: Key, repeat: Int, long: Boolean, nowMs: Long): Out {
+        val p = Press(wall, ++seq, key, repeat, nowMs, long)
+        val msg = Msg.KeyMsg(wall, p)
+        val send = if (cluster) Out(send = listOf(msg, msg)) else Out()
+        return send + handle(p, nowMs)
+    }
+
+    fun receive(m: Msg, nowMs: Long): Out {
+        if (!cluster || m.from == wall) return Out()
+        val out = when (m) {
+            is Msg.Hello -> {
+                if (m.awake) peers[m.from] = nowMs else peers.remove(m.from)
+                merge(m.state)
+            }
+            is Msg.KeyMsg -> { peers.putIfAbsent(m.from, nowMs); handle(m.press, nowMs) }
+            is Msg.StateMsg -> merge(m.state)
+        }
+        return out + settle(nowMs)
+    }
+
+    /** Call about once a second: liveness, idle dimming, takeover, and this unit's Hello. */
+    fun tick(nowMs: Long): Out {
+        peers.entries.removeIf { nowMs - it.value > 10 * liveTimeoutMs }
+        var out = settle(nowMs)
+        if (idleMs > 0 && state.overlay == Overlay.MENU && isActive(nowMs) && lastInputMs != Long.MIN_VALUE &&
+            nowMs - lastInputMs > idleMs) {
+            out += write(Nav.idle(mine(), wall))
+        }
+        if (cluster) out += Out(send = listOf(Msg.Hello(wall, awake, state)))
+        return out
+    }
+
+    /** The active wall's launcher left the front for an app (EXTERNAL) or came back (MENU). */
+    fun setOverlay(o: Overlay, nowMs: Long): Out =
+        if (isActive(nowMs) && state.overlay != o) write(Nav.overlay(mine(), wall, o)) else Out()
+
+    /**
+     * Start a scene on every wall (art plan v3 1.6). From the active wall (a tile) or from any
+     * wall (API, web UI): the state is newer either way, the active wall adopts it like any other.
+     */
+    fun startScene(def: SceneDef, params: List<Int>, seed: Long, nowMs: Long): Out =
+        write(Nav.startScene(if (isActive(nowMs)) mine() else state, wall, def, params, seed, nowMs))
+
+    /** Change the running scene's settings; no-op if [def] is not the scene in the state. */
+    fun setSceneParams(def: SceneDef, params: List<Int>): Out =
+        if (state.scene == def.id) write(Nav.sceneParams(state, wall, def, params)) else Out()
+
+    /** Back to the menu everywhere (the scene stays in the state, stopped). */
+    fun stopScene(): Out =
+        if (state.overlay == Overlay.SCENE) write(Nav.overlay(state, wall, Overlay.MENU).copy(strip = -1)) else Out()
+
+    /**
+     * The projector as a lamp (plan light-fixtures v3): from Home Assistant or the on-wall menu.
+     * Like a scene, the state is newer either way and the active wall adopts it.
+     */
+    fun setLight(l: LightState, nowMs: Long): Out =
+        write(Nav.light(if (isActive(nowMs)) mine() else state, wall, l, nowMs))
+
+    /** Carry the state over when the agent rebuilds the node after a settings change. */
+    fun adopt(s: UiState) {
+        if (s.newerThan(state)) state = s.sanitized(layout)
+    }
+
+    /**
+     * Carry state, peer liveness and the input pool over from the node this one replaces. Without
+     * the peers, a rebuilt node is alone for ~1 s, takes every page and writes over the active
+     * wall (seen on p2 2026-10-12: closing Settings rebuilt the node).
+     */
+    fun adopt(old: RemoteNode) {
+        adopt(old.state)
+        if (cluster && old.cluster) peers.putAll(old.peers)
+        old.pool.since(Long.MIN_VALUE).forEach { pool.offer(it) }
+        lastInputMs = old.lastInputMs
+        seq = old.seq
+    }
+
+    private fun handle(p: Press, nowMs: Long): Out {
+        if (!pool.offer(p)) return Out()
+        lastInputMs = maxOf(lastInputMs, nowMs)
+        // Not active: settle() only records that. Just became active without noticing (a state
+        // was merged in between): settle() replays the pool, p included.
+        if (!isActive(nowMs) || !wasActive) return settle(nowMs)
+        return apply(p, nowMs)
+    }
+
+    private fun apply(p: Press, nowMs: Long): Out {
+        if (state.covers(p, windowMs)) return Out()
+        val r = Nav.reduce(mine(), p, layout, wall, live(nowMs))
+        if (!r.changed) return Out()
+        applied++
+        return write(r.state) + Out(effects = listOfNotNull(r.effect))
+    }
+
+    /**
+     * The state as written by this (active) wall. Active without being the target = standing in
+     * for a sleeping target, or the default centre: the stand-in becomes the target, so the menu
+     * doesn't jump back when the old target wakes up.
+     */
+    private fun mine(): UiState = if (state.target == wall) state else state.copy(target = wall)
+
+    private fun write(s: UiState): Out {
+        state = s
+        return Out(send = if (cluster) listOf(Msg.StateMsg(wall, s)) else emptyList(), changed = true)
+    }
+
+    private fun merge(s: UiState): Out {
+        if (!s.newerThan(state)) return Out()
+        state = s.sanitized(layout) // from the network: never trust an index (phase P)
+        return Out(changed = true)
+    }
+
+    /**
+     * Became active (page moved here, or the active wall dropped out): replay what it missed.
+     * Only recent presses: a key ignored long ago must not act now, in a different state.
+     */
+    private fun settle(nowMs: Long): Out {
+        val active = isActive(nowMs)
+        var out = Out()
+        if (active && !wasActive) {
+            wasActive = true
+            for (p in pool.since(maxOf(state.appliedMs, nowMs - REPLAY_MS))) {
+                if (!isActive(nowMs)) break // a replayed press moved the menu away again
+                out += apply(p, nowMs)
+            }
+        }
+        wasActive = isActive(nowMs)
+        return out
+    }
+
+    companion object {
+        const val REPLAY_MS = 3_000L
+    }
+}

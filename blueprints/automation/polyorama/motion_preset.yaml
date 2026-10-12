@@ -1,0 +1,82 @@
+blueprint:
+  name: Polyorama – motion runs a preset
+  description: >-
+    When motion is detected, run a Polyorama preset on every wall (for example "Intrare").
+    Optionally run a second preset once there has been no motion for a while (for example
+    "Liniște"). Each wall applies the preset to itself; standby is refused only on a wall
+    whose guard reports a problem.
+  domain: automation
+  source_url: https://github.com/bogdanr/polyorama/blob/main/blueprints/automation/polyorama/motion_preset.yaml
+  input:
+    motion:
+      name: Motion sensor
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+              device_class: [motion, occupancy, presence]
+    preset_select:
+      name: Polyorama preset selector
+      description: The "Preset" entity of the Polyorama cluster device.
+      selector:
+        entity:
+          filter:
+            - integration: polyorama
+              domain: select
+    on_preset:
+      name: Preset on motion
+      selector:
+        text:
+    off_preset:
+      name: Preset after no motion (optional)
+      default: ""
+      selector:
+        text:
+    off_after:
+      name: No motion for
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 240
+          unit_of_measurement: min
+
+mode: restart
+
+trigger:
+  - platform: state
+    entity_id: !input motion
+    to: "on"
+    id: motion
+  - platform: state
+    entity_id: !input motion
+    to: "off"
+    for:
+      minutes: !input off_after
+    id: quiet
+
+variables:
+  off_preset: !input off_preset
+
+action:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: motion
+        sequence:
+          - action: select.select_option
+            target:
+              entity_id: !input preset_select
+            data:
+              option: !input on_preset
+      - conditions:
+          - condition: trigger
+            id: quiet
+          - condition: template
+            value_template: "{{ off_preset | length > 0 }}"
+        sequence:
+          - action: select.select_option
+            target:
+              entity_id: !input preset_select
+            data:
+              option: !input off_preset

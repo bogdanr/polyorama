@@ -1,0 +1,306 @@
+package io.github.bogdanr.polyorama.agent
+
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import io.github.bogdanr.polyorama.agent.launcher.LauncherPrefs
+import io.github.bogdanr.polyorama.core.cluster.Entry
+import io.github.bogdanr.polyorama.core.cluster.Keys
+import io.github.bogdanr.polyorama.core.cluster.SettingDef
+import io.github.bogdanr.polyorama.core.cluster.SettingScope
+import io.github.bogdanr.polyorama.core.cluster.SettingsRegistry
+import java.util.TimeZone
+
+/**
+ * Every setting of this wall, by the registry (cluster plan v1 C3.2, C4.1, C5):
+ *
+ *  - cluster keys live in the replicated document; a change from any wall (or this one) comes
+ *    through [applyCluster], the one path that applies them (launcher prefs, clock, NTP, alarm);
+ *  - inherit keys (alarm thresholds) use the cluster value unless this wall has an override
+ *    (agent prefs `ovr.<key>`);
+ *  - unit keys are read from and written to this unit only (launcher prefs, tvserver
+ *    picture/mirror/power-on, the auto keystone switch). Other walls reach them through the
+ *    proxy (`/api/u/<unit>/api/settings`).
+ *
+ * Time zone (C0.1): the agent's own clock (launcher, dates) follows at once; the system default
+ * (`persist.sys.timezone`) is written too, but running processes only see it after their next
+ * start (TIMEZONE_CHANGED is a protected broadcast).
+ */
+class UnitSettings(private val svc: AgentService) {
+    private val prefs get() = svc.cluster.prefs
+    private val agent get() = svc.getSharedPreferences("agent", Context.MODE_PRIVATE)
+
+    fun start() {
+        // Local launcher edits (remote, settings screen, launcher actions) of shared keys -> the document.
+        prefs.sink = { k, v -> SettingsRegistry.byKey(k)?.normalize(v)?.let { svc.store.put(Keys.set(k), it, "setting $k") } }
+        svc.store.onChange(::onDoc)
+        // Whatever the document says now (after a migration, an adopt or an offline edit elsewhere).
+        applyCluster(SettingsRegistry.all.filter { it.scope != SettingScope.UNIT }.map { it.key }, initial = true)
+    }
+
+    private fun onDoc(changed: List<Entry>) {
+        val keys = changed.filter { it.key.startsWith(Keys.SET) }.map { it.key.removePrefix(Keys.SET) }
+        if (keys.isNotEmpty()) applyCluster(keys, initial = false)
+    }
+
+    /** Applies the effective value of each cluster/inherit key in [keys] to this unit. */
+    private fun applyCluster(keys: List<String>, initial: Boolean) {
+        var launcher = false
+        var alarm = false
+        for (k in keys) {
+            val v = effective(k) ?: continue
+            when (k) {
+                "display", "idle", "lang", "idle_min" -> { prefs.applyShared(k, v); launcher = true }
+                "tz" -> { prefs.applyShared(k, v); applyTz(v, initial); launcher = true }
+                // A lit Sun/Moon lamp redraws with the new look (HomeActivity reads them on render).
+                "lamp_sun_style", "lamp_moon_phase" -> launcher = true
+                "ntp_host" -> {
+                    val cur = agent.getString("ntp_host", null).orEmpty()
+                    if (cur != v) agent.edit().apply { if (v.isEmpty()) remove("ntp_host") else putString("ntp_host", v) }.apply()
+                }
+                "alarm_warn_c", "alarm_crit_c" -> alarm = true
+                "standby_idle_min" -> applyIdleStandby(v.toIntOrNull() ?: 30, initial)
+            }
+        }
+        if (alarm) applyAlarm()
+        if (launcher) {
+            svc.cluster.reconfigure()
+            if (!initial) svc.publishLauncher()
+        }
+        if (!initial) Events.publish("settings", Json.write(Json.obj("keys" to keys, "scope" to "cluster")))
+    }
+
+    private fun applyTz(id: String, initial: Boolean) {
+        val tz = TimeZone.getTimeZone(id)
+        if (TimeZone.getDefault().id != id) TimeZone.setDefault(tz)
+        if (Sys.getprop("persist.sys.timezone") != id) {
+            val ok = Sys.setprop("persist.sys.timezone", id)
+            AgentLog.add("time zone -> $id (system default ${if (ok) "written, used by processes started from now" else "NOT written"})")
+        } else if (!initial) AgentLog.add("time zone -> $id")
+    }
+
+    private fun applyAlarm() {
+        val w = effective("alarm_warn_c")?.toIntOrNull() ?: 80
+        val c = effective("alarm_crit_c")?.toIntOrNull() ?: 85
+        if (!svc.telemetry.setThresholds(w, c)) AgentLog.add("alarm: ignored thresholds warn $w crit $c")
+    }
+
+    /**
+     * Idle auto-standby (standby plan v3 3.2): Android's `screen_off_timeout`. The guard turns the
+     * idle sleep into a guarded standby; the remote's Power key wakes the wall. Applied at every
+     * start too, so it also heals the "never" left by `hy300-install --remove` or by hand.
+     * Needs WRITE_SETTINGS (`appops set <pkg> WRITE_SETTINGS allow`, done by hy300-install).
+     */
+    private fun applyIdleStandby(min: Int, initial: Boolean) {
+        val ms = if (min <= 0) Int.MAX_VALUE else min * 60_000
+        val cr = svc.contentResolver
+        val cur = Settings.System.getInt(cr, Settings.System.SCREEN_OFF_TIMEOUT, -1)
+        if (cur == ms) { svc.idleProblem = null; return }
+        val ok = try {
+            Settings.System.canWrite(svc) && Settings.System.putInt(cr, Settings.System.SCREEN_OFF_TIMEOUT, ms)
+        } catch (e: SecurityException) {
+            false
+        }
+        svc.idleProblem = if (ok) null else
+            "idle standby not applied (no WRITE_SETTINGS): adb shell appops set ${svc.packageName} WRITE_SETTINGS allow"
+        val how = if (ok) "$ms ms" else "NOT written"
+        AgentLog.add("standby_idle_min $min: screen_off_timeout $cur -> $how" + if (initial) " (at start)" else "")
+    }
+
+    // ---- Values ---------------------------------------------------------------------------------
+
+    private fun ovr(k: String): String? = agent.getString("ovr.$k", null)
+
+    /** Effective value of [key] on this unit (null = the hardware can't tell). */
+    fun effective(key: String): String? {
+        val d = SettingsRegistry.byKey(key) ?: return null
+        return when (d.scope) {
+            SettingScope.CLUSTER -> svc.store.effectiveCluster(key)
+            SettingScope.INHERIT -> ovr(key) ?: svc.store.effectiveCluster(key)
+            SettingScope.UNIT -> unitValue(key)
+        }
+    }
+
+    private fun unitValue(key: String): String? = when (key) {
+        "name" -> prefs.name
+        "wall" -> prefs.wall.toString()
+        "power_on" -> runCatching { TvSystem.POWER_MODES[TvSystem.getPowerMode()] }.getOrNull()
+            ?: TvSystem.POWER_MODES[agent.getInt("power_on_mode", 1)]
+        "pic_mode" -> runCatching { TvSystem.getPictureMode() }.getOrNull()?.takeIf { it in TvSystem.PICTURE_MODES }
+        "mirror" -> runCatching { TvSystem.MIRRORS.getOrNull(TvSystem.getMirror()) }.getOrNull()
+        "auto_keystone" -> when (Sys.getprop("persist.sys.tpryauto")) { "1" -> "true"; "0" -> "false"; else -> null }
+        else -> SettingsRegistry.PICTURE_PQ[key]?.let { id -> runCatching { TvSystem.getPq(id).toString() }.getOrNull() }
+    }
+
+    /** Where the value comes from: cluster, override (this wall), unit, default. */
+    private fun source(d: SettingDef): String = when (d.scope) {
+        SettingScope.UNIT -> "unit"
+        SettingScope.INHERIT -> if (ovr(d.key) != null) "override" else if (svc.store.doc.get(Keys.set(d.key)) != null) "cluster" else "default"
+        SettingScope.CLUSTER -> if (svc.store.doc.get(Keys.set(d.key)) != null) "cluster" else "default"
+    }
+
+    /** Keystone as the unit has it now (read only, C0.4). */
+    fun keystone(): Json.Obj {
+        fun p(n: String) = Sys.getprop(n).toIntOrNull()
+        val corners = listOf("lt", "rt", "rb", "lb").associateWith { c -> listOf(p("persist.display.keystone_${c}x"), p("persist.display.keystone_${c}y")) }
+        return Json.obj(
+            "auto" to (Sys.getprop("persist.sys.tpryauto") == "1"),
+            "angle" to p("persist.sys.keystoneAngle"),
+            "corners" to Json.obj(corners.map { (k, v) -> k to v }),
+            "scale" to 0.001,
+        )
+    }
+
+    /** `GET /api/settings`: schema + effective value + source of every setting. */
+    fun json(): Json.Obj = Json.obj(
+        "unit_id" to svc.store.unitId,
+        "cluster_id" to svc.store.identity.clusterId,
+        "settings" to SettingsRegistry.all.map { d ->
+            Json.obj(
+                "key" to d.key, "scope" to d.scope.name.lowercase(), "type" to d.type.name.lowercase(),
+                "group" to d.group, "default" to d.default, "options" to d.options.ifEmpty { null },
+                "min" to (if (d.type == SettingDef.Type.INT || d.type == SettingDef.Type.TEXT) d.min else null),
+                "max" to (if (d.type == SettingDef.Type.INT || d.type == SettingDef.Type.TEXT) d.max else null),
+                "note" to d.note,
+                "value" to effective(d.key),
+                "cluster_value" to (if (d.scope == SettingScope.INHERIT) svc.store.effectiveCluster(d.key) else null),
+                "source" to source(d),
+            )
+        },
+        "keystone" to keystone(),
+    )
+
+    // ---- Changes --------------------------------------------------------------------------------
+
+    class Outcome(val error: String?, val conflict: Boolean = false, val changed: List<String> = emptyList(), val gone: Boolean = false)
+
+    /**
+     * `POST /api/settings`: `<key>=<value>` for any key (cluster keys go to the document, unit keys
+     * apply here), `override.<key>=<value>` / `override.<key>=` (empty: back to the cluster value)
+     * for inherit keys. All arguments are validated before anything changes.
+     */
+    fun set(args: Map<String, String>, who: String): Outcome {
+        val cluster = LinkedHashMap<String, String>()
+        val unit = LinkedHashMap<String, String>()
+        val overrides = LinkedHashMap<String, String?>()
+        val retired = mutableListOf<String>()
+        for ((raw, v) in args) {
+            if (raw.startsWith("_") || raw in IGNORED) continue
+            if (raw.removePrefix("override.") in SettingsRegistry.RETIRED) { retired += raw; continue }
+            val isOvr = raw.startsWith("override.")
+            val k = raw.removePrefix("override.")
+            if (k == "guard") return Outcome(ApiServer.GUARD_GONE, gone = true)
+            val d = SettingsRegistry.byKey(k) ?: return Outcome("unknown setting '$k'")
+            if (isOvr) {
+                if (d.scope != SettingScope.INHERIT) return Outcome("$k has no per-wall override")
+                overrides[k] = if (v.isEmpty()) null else d.normalize(v) ?: return Outcome(d.error())
+                continue
+            }
+            val n = d.normalize(v) ?: return Outcome(d.error())
+            if (d.scope == SettingScope.UNIT) unit[k] = n else cluster[k] = n
+        }
+        if (retired.isNotEmpty()) AgentLog.add("settings by $who: ignored retired ${retired.joinToString(",")}")
+        if (cluster.isEmpty() && unit.isEmpty() && overrides.isEmpty()) {
+            return if (retired.isNotEmpty()) Outcome(null) else Outcome("nothing to change; see GET /api/settings")
+        }
+        // Cross-field rules on the values as they will be.
+        val after = HashMap<String, String?>()
+        for (k in SettingsRegistry.CHECKED) {
+            after[k] = when {
+                overrides.containsKey(k) -> overrides[k] ?: cluster[k] ?: svc.store.effectiveCluster(k)
+                ovr(k) != null -> ovr(k)
+                else -> cluster[k] ?: svc.store.effectiveCluster(k)
+            }
+        }
+        SettingsRegistry.check(after)?.let { return Outcome(it) }
+
+        val changed = mutableListOf<String>()
+        for ((k, v) in unit) {
+            val why = applyUnit(k, v)
+            if (why != null) return Outcome("$k: $why", changed = changed)
+            changed += k
+        }
+        if (overrides.isNotEmpty()) {
+            agent.edit().apply { for ((k, v) in overrides) if (v == null) remove("ovr.$k") else putString("ovr.$k", v) }.apply()
+            changed += overrides.keys.map { "override.$it" }
+            applyAlarm()
+        }
+        if (cluster.isNotEmpty()) {
+            svc.store.put(cluster.mapKeys { Keys.set(it.key) }, "settings by $who")
+            changed += cluster.keys
+        }
+        AgentLog.add("settings by $who: ${changed.joinToString(",")}")
+        if (unit.isNotEmpty() || overrides.isNotEmpty()) {
+            Events.publish("settings", Json.write(Json.obj("keys" to (unit.keys + overrides.keys.map { "override.$it" }).toList(), "scope" to "unit")))
+        }
+        return Outcome(null, changed = changed)
+    }
+
+    /** One unit key; null = done, else why not. */
+    private fun applyUnit(k: String, v: String): String? {
+        return try {
+            when (k) {
+                "name" -> { prefs.name = v; afterIdentity() }
+                "wall" -> { prefs.wall = v.toInt(); afterIdentity() }
+                "power_on" -> {
+                    val mode = TvSystem.POWER_MODES.entries.first { it.value == v }.key
+                    agent.edit().putInt("power_on_mode", mode).apply()
+                    TvSystem.ensurePowerMode(mode)
+                    if (TvSystem.getPowerMode() != mode) return "tvserver did not take it"
+                }
+                "pic_mode" -> TvSystem.setPictureMode(v)
+                "mirror" -> {
+                    TvSystem.setMirror(TvSystem.MIRRORS.indexOf(v))
+                    // The OEM screen does this too: with auto keystone on, the corners follow the new orientation.
+                    if (Sys.getprop("persist.sys.tpryauto") == "1") Sys.exec("am", "broadcast", "-a", "android.intent.projective_mode")
+                }
+                "auto_keystone" -> if (!Sys.setprop("persist.sys.tpryauto", if (v == "true") "1" else "0")) return "setprop refused"
+                else -> {
+                    val id = SettingsRegistry.PICTURE_PQ[k] ?: return "not settable here"
+                    // The OEM menu only changes these values in mode "custom": do the same.
+                    if (TvSystem.getPictureMode() != "custom") TvSystem.setPictureMode("custom")
+                    TvSystem.setPq(id, v.toInt())
+                }
+            }
+            null
+        } catch (e: Exception) {
+            "${e.javaClass.simpleName}: ${e.message}"
+        }
+    }
+
+    /**
+     * "Correct now" on the Keystone card: the broadcast the OEM screen sends after a change of
+     * orientation, so the OEM service re-reads the tilt sensor and redraws the corners. Only with
+     * auto keystone on (as the OEM does). It never writes the sensor's zero point
+     * (`sensor_offset`, README "Firmware facts and safety"). Null = sent, else why not.
+     */
+    fun correctKeystone(who: String): String? {
+        if (Sys.getprop("persist.sys.tpryauto") != "1") return "auto keystone is off: turn it on first"
+        // system_server registers this receiver at runtime, so an app broadcast reaches it
+        // (`am broadcast` from the app's uid is refused: it asks for INTERACT_ACROSS_USERS).
+        try {
+            svc.sendBroadcast(Intent("android.intent.projective_mode").addFlags(Intent.FLAG_RECEIVER_FOREGROUND))
+        } catch (e: Exception) {
+            return "broadcast failed: $e"
+        }
+        AgentLog.add("keystone: corrected now by $who")
+        Events.publish("settings", Json.write(Json.obj("keys" to listOf("keystone"), "scope" to "unit")))
+        return null
+    }
+
+    /** Name or wall changed: member entry, zeroconf and the launcher follow. */
+    private fun afterIdentity() {
+        svc.cluster.reconfigure()
+        svc.publishLauncher()
+        svc.readvertise()
+        svc.store.touchSelf()
+    }
+
+    companion object {
+        /** Transport, and `confirm_guard` from callers older than standby plan v3 (no guard setting now). */
+        private val IGNORED = setOf("token", "confirm_guard")
+
+        /** Old `/api/launcher` arguments -> registry keys (the facade). `remote`/`ambient` are retired. */
+        val LAUNCHER_KEYS = listOf("wall", "name", "display", "idle", "idle_min", "tz", "lang")
+    }
+}

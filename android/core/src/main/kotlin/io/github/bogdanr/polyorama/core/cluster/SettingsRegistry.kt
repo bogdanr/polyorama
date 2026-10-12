@@ -1,0 +1,140 @@
+package io.github.bogdanr.polyorama.core.cluster
+
+import java.util.TimeZone
+
+/**
+ * Where a setting lives (cluster plan v1, C-D2):
+ *  - [CLUSTER]: one value for every wall, in the replicated document (`set.<key>`);
+ *  - [UNIT]: owned by one wall, stored on that unit only; other walls read and change it through
+ *    the proxy (`/api/u/<unit>/api/settings`);
+ *  - [INHERIT]: a cluster value that one wall may override for itself.
+ */
+enum class SettingScope { CLUSTER, UNIT, INHERIT }
+
+/**
+ * One setting: key, scope, type and limits. Validation lives here so the agent, the web UI form
+ * (`GET /api/settings` returns the schema) and Home Assistant agree. [group] orders the web UI.
+ * [default] is null for values read from the hardware (picture, keystone): there is no default,
+ * the unit reports what it has.
+ */
+class SettingDef(
+    val key: String,
+    val scope: SettingScope,
+    val type: Type,
+    val group: String,
+    val default: String? = null,
+    val options: List<String> = emptyList(),
+    val min: Int = 0,
+    val max: Int = 0,
+    /** Shown with the setting (e.g. "applies at the next start"); a strings.xml key, or null. */
+    val note: String? = null,
+    /** Old enum values still accepted, mapped to a current option (e.g. a retired mode). */
+    val aliases: Map<String, String> = emptyMap(),
+) {
+    enum class Type { ENUM, INT, TEXT, TZ, BOOL, HOST }
+
+    /** The canonical form of [raw], or null if invalid ([error] says why). */
+    fun normalize(raw: String): String? {
+        val v = raw.trim()
+        return when (type) {
+            Type.ENUM -> options.firstOrNull { it.equals(v, ignoreCase = true) } ?: aliases[v.lowercase()]
+            Type.INT -> v.toIntOrNull()?.takeIf { it in min..max }?.toString()
+            Type.TEXT -> v.takeIf { it.length in min..max && it.none { c -> c < ' ' } }
+            Type.TZ -> v.takeIf { it in zones }
+            Type.BOOL -> when (v.lowercase()) { "1", "true", "on", "yes" -> "true"; "0", "false", "off", "no" -> "false"; else -> null }
+            Type.HOST -> v.takeIf { it.isEmpty() || it.matches(HOST) }
+        }
+    }
+
+    fun error(): String = when (type) {
+        Type.ENUM -> "$key=${options.joinToString("|")}"
+        Type.INT -> "$key=$min..$max"
+        Type.TEXT -> "$key: $min..$max characters"
+        Type.TZ -> "$key: a time zone id like Europe/Bucharest"
+        Type.BOOL -> "$key=true|false"
+        Type.HOST -> "$key: a host name or IPv4 address, or empty"
+    }
+
+    companion object {
+        private val zones by lazy { TimeZone.getAvailableIDs().toHashSet() }
+        private val HOST = Regex("[A-Za-z0-9]([A-Za-z0-9.-]{0,252})")
+    }
+}
+
+/**
+ * Every setting of the cluster plan (C-D3). Picture, mirror, power-on and keystone are per wall:
+ * every unit has its own lamp, lens and position. Clock, language, idle behaviour and the display
+ * layout are shared. Alarm thresholds are shared with a per-wall override (a hot corner).
+ */
+object SettingsRegistry {
+    private val C = SettingScope.CLUSTER
+    private val U = SettingScope.UNIT
+    private val I = SettingScope.INHERIT
+    private val E = SettingDef.Type.ENUM
+    private val N = SettingDef.Type.INT
+
+    val all: List<SettingDef> = listOf(
+        // Cluster
+        SettingDef("cluster_name", C, SettingDef.Type.TEXT, "cluster", "Polyorama", min = 1, max = 40),
+        SettingDef("tz", C, SettingDef.Type.TZ, "clock", "Europe/Bucharest", note = "note_tz"),
+        SettingDef("ntp_host", C, SettingDef.Type.HOST, "clock", "", note = "note_ntp"),
+        SettingDef("lang", C, E, "launcher", "auto", listOf("auto", "en", "ro")),
+        // Mirror (every wall the same page) was retired in the settings cleanup v1: it reads as Panorama.
+        SettingDef("display", C, E, "launcher", "panorama", listOf("spotlight", "panorama"), aliases = mapOf("mirror" to "panorama")),
+        SettingDef("idle", C, E, "launcher", "ambient", listOf("ambient", "clock", "black")),
+        SettingDef("idle_min", C, N, "launcher", "5", min = 0, max = 120),
+        // Idle auto-standby (standby plan v3 3.2): Android's screen timeout, applied by every agent.
+        SettingDef("standby_idle_min", C, N, "launcher", "30", min = 0, max = 240, note = "note_standby_idle_min"),
+        // The Sun/Moon used as a lamp (light-fixtures v7, owner 2026-10-12): the brightest look by
+        // default, one value for every wall. Keys are `lamp_<scene>_<setting>` (Scenes.lampParams).
+        SettingDef("lamp_sun_style", C, E, "light", "visible", listOf("visible", "h_alpha", "eclipse")),
+        SettingDef("lamp_moon_phase", C, E, "light", "full", listOf("full", "gibbous", "half", "crescent", "today")),
+        // Shared, overridable per wall
+        SettingDef("alarm_warn_c", I, N, "alarm", "80", min = 50, max = 110),
+        SettingDef("alarm_crit_c", I, N, "alarm", "85", min = 50, max = 110),
+        // Per wall
+        SettingDef("name", U, SettingDef.Type.TEXT, "unit", min = 1, max = 40),
+        SettingDef("wall", U, N, "unit", "0", min = 0, max = 4),
+        SettingDef("power_on", U, E, "unit", "direct", listOf("standby", "direct", "memory")),
+        SettingDef("pic_mode", U, E, "picture", options = listOf("standard", "cinema", "vivid", "custom")),
+        SettingDef("brightness", U, N, "picture", min = 0, max = 100),
+        SettingDef("contrast", U, N, "picture", min = 0, max = 100),
+        SettingDef("saturation", U, N, "picture", min = 0, max = 100),
+        SettingDef("hue", U, N, "picture", min = 0, max = 100),
+        SettingDef("sharpness", U, N, "picture", min = 0, max = 100),
+        SettingDef("color_temp", U, N, "picture", min = 0, max = 2),
+        SettingDef("mirror", U, E, "geometry", options = listOf("front", "rear", "ceiling", "rear_ceiling"), note = "note_mirror"),
+        SettingDef("auto_keystone", U, SettingDef.Type.BOOL, "geometry", note = "note_auto_keystone"),
+    )
+
+    private val byKey = all.associateBy { it.key }
+
+    fun byKey(key: String): SettingDef? = byKey[key]
+
+    /**
+     * Settings removed in the settings cleanup v1: `ambient` (one rate for the hardware, lower
+     * when hot) and `remote` ("solo"; leave the cluster instead). Calls from older members, HA
+     * or scripts that still send them are accepted and ignored; old document entries are unused.
+     */
+    val RETIRED = setOf("ambient", "remote")
+
+    /** Picture values the OEM menu only lets you change in mode "custom" (C0.5). */
+    val PICTURE_PQ = mapOf("brightness" to 1, "contrast" to 2, "saturation" to 3, "hue" to 4, "sharpness" to 5, "color_temp" to 12)
+
+    /**
+     * Cross-field rules after a change: null if [values] (effective, after the change) are fine.
+     * The alarm pair (warn below crit), and idle standby above the launcher's idle fade (both on).
+     */
+    fun check(values: Map<String, String?>): String? {
+        val w = values["alarm_warn_c"]?.toIntOrNull()
+        val c = values["alarm_crit_c"]?.toIntOrNull()
+        if (w != null && c != null && w >= c) return "alarm_warn_c must be below alarm_crit_c"
+        val s = values["standby_idle_min"]?.toIntOrNull()
+        val i = values["idle_min"]?.toIntOrNull()
+        if (s != null && i != null && s > 0 && i > 0 && s <= i) return "standby_idle_min must be above idle_min ($i), or 0"
+        return null
+    }
+
+    /** Keys that [check] looks at together. */
+    val CHECKED = listOf("alarm_warn_c", "alarm_crit_c", "standby_idle_min", "idle_min")
+}

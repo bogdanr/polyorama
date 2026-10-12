@@ -1,0 +1,101 @@
+blueprint:
+  name: Polyorama – light fixture (motion)
+  description: >-
+    Use a Polyorama projector as a light fixture: when motion (or a person) is detected, turn
+    the lamp on with a chosen shape and a gentle fade-in — a warm glow, a honeycomb, a wash —
+    instead of a special scene. Turn it off again after the room has been quiet for a while.
+    The light is the projector behaving like a lamp (colour, brightness, shape), configured in
+    Home Assistant; the same lamp is also on the projector's own Light menu.
+  domain: automation
+  source_url: https://github.com/bogdanr/polyorama/blob/main/blueprints/automation/polyorama/light_fixture.yaml
+  input:
+    motion:
+      name: Motion / presence sensor
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+              device_class: [motion, occupancy, presence]
+    light:
+      name: Polyorama light
+      description: The "Light" entity of a projector (or the cluster light for every wall).
+      selector:
+        entity:
+          filter:
+            - integration: polyorama
+              domain: light
+    brightness:
+      name: Brightness
+      default: 200
+      selector:
+        number:
+          min: 0
+          max: 255
+          mode: slider
+    shape:
+      name: Shape (mask id, optional)
+      description: >-
+        Leave empty for the light's configured shape. Examples: glow, wash, beam, panel,
+        honeycomb. A contributed mask id works here too.
+      default: ""
+      selector:
+        text:
+    fade:
+      name: Fade in/out
+      default: 1.2
+      selector:
+        number:
+          min: 0
+          max: 5
+          step: 0.1
+          unit_of_measurement: s
+    off_after:
+      name: Turn off after no motion
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 240
+          unit_of_measurement: min
+
+mode: restart
+
+trigger:
+  - platform: state
+    entity_id: !input motion
+    to: "on"
+    id: motion
+  - platform: state
+    entity_id: !input motion
+    to: "off"
+    for:
+      minutes: !input off_after
+    id: quiet
+
+variables:
+  shape: !input shape
+  fade: !input fade
+
+action:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: motion
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: !input light
+            data:
+              brightness: !input brightness
+              transition: !input fade
+              fade_ms: "{{ (fade | float(0) * 1000) | int }}"
+              mask: "{{ shape if shape | length > 0 else omit }}"
+      - conditions:
+          - condition: trigger
+            id: quiet
+        sequence:
+          - action: light.turn_off
+            target:
+              entity_id: !input light
+            data:
+              transition: !input fade

@@ -1,0 +1,286 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add Polyorama projectors",
+        "description": "Address of any projector running the Polyorama app. Home Assistant adds every projector of its cluster and keeps working through the others when this one is off.",
+        "data": {
+          "host": "Host",
+          "port": "Port"
+        }
+      },
+      "pair": {
+        "title": "Pair with {name}",
+        "description": "A 6-digit code is now shown on the wall of {name} for 60 seconds. Type it here. One pairing covers every projector of the cluster.",
+        "data": {
+          "code": "Code on the wall"
+        }
+      },
+      "pin": {
+        "title": "PIN for {name}",
+        "description": "The wall can't show a code right now (lamp off or another app in front). Enter the cluster's PIN set in the Polyorama web UI.",
+        "data": {
+          "pin": "PIN"
+        }
+      },
+      "zeroconf_confirm": {
+        "title": "Polyorama found",
+        "description": "Add {name} ({host}) with every projector of its cluster? Next, a pairing code appears on its wall."
+      }
+    },
+    "error": {
+      "cannot_connect": "Can't reach the projector. Check the address and that the Polyorama app is running.",
+      "invalid_code": "Wrong or expired code. Submit again to get a new one on the wall.",
+      "invalid_pin": "Wrong PIN.",
+      "too_many_attempts": "Too many wrong PINs; wait a minute."
+    },
+    "abort": {
+      "already_configured": "This cluster (or projector) is already added; Home Assistant follows its members by itself.",
+      "reauth_successful": "Paired again.",
+      "cannot_connect": "Can't reach any projector of this cluster.",
+      "unsupported_api": "The projector app speaks API version {version}, which this integration doesn't support. Update the app or the integration."
+    },
+    "flow_title": "{name}"
+  },
+  "entity": {
+    "binary_sensor": {
+      "lamp": {
+        "name": "Lamp"
+      },
+      "overheat": {
+        "name": "Overheating"
+      }
+    },
+    "button": {
+      "identify": {
+        "name": "Identify"
+      },
+      "all_wake": {
+        "name": "Wake all"
+      },
+      "all_standby": {
+        "name": "Standby all"
+      },
+      "all_identify": {
+        "name": "Identify all"
+      },
+      "preset": {
+        "name": "Preset {name}"
+      },
+      "keystone_menu": {
+        "name": "Keystone menu on the wall"
+      }
+    },
+    "event": {
+      "remote_key": {
+        "name": "Remote key",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "up": "Up",
+              "down": "Down",
+              "left": "Left",
+              "right": "Right",
+              "ok": "OK",
+              "back": "Back",
+              "menu": "Menu",
+              "home": "Home",
+              "play_pause": "Play/Pause",
+              "next_wall": "Next wall",
+              "other": "Other key"
+            }
+          }
+        }
+      }
+    },
+    "number": {
+      "set_idle_min": {
+        "name": "Idle after (min)"
+      },
+      "set_standby_idle_min": {
+        "name": "Standby after idle (min)"
+      },
+      "set_alarm_warn_c": {
+        "name": "Alarm warning"
+      },
+      "set_alarm_crit_c": {
+        "name": "Alarm critical"
+      },
+      "set_wall": {
+        "name": "Wall position"
+      },
+      "set_brightness": {
+        "name": "Brightness"
+      },
+      "set_contrast": {
+        "name": "Contrast"
+      },
+      "set_saturation": {
+        "name": "Saturation"
+      },
+      "set_hue": {
+        "name": "Hue"
+      },
+      "set_sharpness": {
+        "name": "Sharpness"
+      },
+      "set_color_temp": {
+        "name": "Colour temperature"
+      }
+    },
+    "sensor": {
+      "cpu_temperature": {
+        "name": "CPU temperature"
+      },
+      "gpu_temperature": {
+        "name": "GPU temperature"
+      },
+      "cpu_usage": {
+        "name": "CPU usage"
+      },
+      "memory_usage": {
+        "name": "Memory usage"
+      },
+      "memory_available": {
+        "name": "Memory available"
+      },
+      "storage_free": {
+        "name": "Free storage"
+      },
+      "wifi_signal": {
+        "name": "Wi-Fi signal"
+      },
+      "fan": {
+        "name": "Fan"
+      },
+      "boot_time": {
+        "name": "Last boot"
+      },
+      "temperature_alarm": {
+        "name": "Temperature alarm",
+        "state": {
+          "ok": "OK",
+          "warn": "Warning",
+          "critical": "Critical"
+        }
+      },
+      "lamp_hours": {
+        "name": "Lamp hours"
+      },
+      "lamp_starts": {
+        "name": "Lamp starts"
+      },
+      "wakes": {
+        "name": "Wake-ups"
+      },
+      "boot_count": {
+        "name": "Boots"
+      },
+      "max_cpu_temperature": {
+        "name": "Highest CPU temperature"
+      }
+    },
+    "switch": {
+      "power": {
+        "name": "Power"
+      },
+      "set_auto_keystone": {
+        "name": "Auto keystone"
+      }
+    },
+    "select": {
+      "preset": {
+        "name": "Preset"
+      },
+      "set_lang": {
+        "name": "Language"
+      },
+      "set_display": {
+        "name": "Display mode"
+      },
+      "set_idle": {
+        "name": "Idle walls"
+      },
+      "set_power_on": {
+        "name": "On power"
+      },
+      "set_pic_mode": {
+        "name": "Picture mode"
+      },
+      "set_mirror": {
+        "name": "Projection"
+      },
+      "set_lamp_sun_style": {
+        "name": "Sun as a lamp: style",
+        "state": {
+          "visible": "Visible light (brightest)",
+          "h_alpha": "H-alpha",
+          "eclipse": "Eclipse (dim)"
+        }
+      },
+      "set_lamp_moon_phase": {
+        "name": "Moon as a lamp: phase",
+        "state": {
+          "full": "Full (brightest)",
+          "gibbous": "Gibbous",
+          "half": "Quarter",
+          "crescent": "Crescent",
+          "today": "Tonight (real phase, can be dark)"
+        }
+      },
+      "light_content": {
+        "name": "Light content"
+      },
+      "mask": {
+        "name": "Light shape"
+      }
+    },
+    "text": {
+      "set_cluster_name": {
+        "name": "Cluster name"
+      },
+      "set_tz": {
+        "name": "Time zone"
+      },
+      "set_ntp_host": {
+        "name": "Time server"
+      },
+      "set_name": {
+        "name": "Name"
+      }
+    },
+    "light": {
+      "light": {
+        "name": "Light"
+      },
+      "cluster_light": {
+        "name": "Light"
+      }
+    }
+  },
+  "issues": {
+    "entries_merged": {
+      "title": "Polyorama entries merged",
+      "description": "“{old}” was a separate Polyorama entry; its projector is now part of the cluster entry “{new}”. Its devices, entity ids and history were kept. Nothing to do: dismiss this notice."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Light defaults",
+        "description": "What a bare light.turn_on gives you, on every projector of the cluster. The projector app already ships good defaults; change them here.",
+        "data": {
+          "light_brightness": "Brightness",
+          "light_rgb": "Colour",
+          "light_temp_k": "White point (K, 0 = use colour)",
+          "light_mask": "Shape",
+          "light_fade_ms": "Fade in/out (ms)",
+          "light_transition": "Entrance",
+          "light_on_behavior": "On: plain light or content",
+          "light_content": "Content (scene as light)",
+          "light_off_behavior": "Off: dark wall or standby"
+        }
+      }
+    }
+  }
+}

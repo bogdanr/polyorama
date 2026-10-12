@@ -1,0 +1,74 @@
+blueprint:
+  name: Polyorama – projector offline
+  description: >-
+    Notify when a Polyorama projector stops answering (its entities become unavailable) for a
+    while, and again when it is back.
+  domain: automation
+  source_url: https://github.com/bogdanr/polyorama/blob/main/blueprints/automation/polyorama/offline_notify.yaml
+  input:
+    watched:
+      name: Projector entity
+      description: Any entity of the projector, for example its "Power" switch.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - integration: polyorama
+    duration:
+      name: Offline for at least
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 120
+          unit_of_measurement: min
+    notify_action:
+      name: Notify action (optional)
+      description: >-
+        For example notify.mobile_app_my_phone. Leave empty for a persistent notification only.
+      default: ""
+      selector:
+        text:
+
+mode: queued
+
+trigger:
+  - platform: state
+    entity_id: !input watched
+    to: unavailable
+    for:
+      minutes: !input duration
+    id: offline
+  - platform: state
+    entity_id: !input watched
+    from: unavailable
+    id: back
+
+variables:
+  notify_action: !input notify_action
+  name: "{{ device_attr(device_id(trigger.entity_id), 'name') or trigger.entity_id }}"
+  message: >-
+    {% if trigger.id == 'offline' %}{{ name }} is offline.{% else %}{{ name }} is back online.{% endif %}
+
+action:
+  - if:
+      - condition: trigger
+        id: offline
+    then:
+      - action: persistent_notification.create
+        data:
+          title: Polyorama
+          message: "{{ message }}"
+          notification_id: "polyorama_offline_{{ trigger.entity_id }}"
+    else:
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: "polyorama_offline_{{ trigger.entity_id }}"
+  - if:
+      - condition: template
+        value_template: "{{ notify_action | length > 0 }}"
+    then:
+      - action: "{{ notify_action }}"
+        data:
+          title: Polyorama
+          message: "{{ message }}"

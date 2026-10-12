@@ -1,0 +1,72 @@
+blueprint:
+  name: Polyorama – temperature above a threshold
+  description: >-
+    Notify when a Polyorama projector's temperature stays above a threshold. The agent has its
+    own alarm (warning 80 °C, critical 85 °C by default, see the "Temperature alarm" sensor);
+    this blueprint is for a custom threshold or extra notification channels.
+  domain: automation
+  source_url: https://github.com/bogdanr/polyorama/blob/main/blueprints/automation/polyorama/temperature_notify.yaml
+  input:
+    temperature:
+      name: Temperature sensor
+      description: For example the "CPU temperature" of a projector.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - integration: polyorama
+              domain: sensor
+              device_class: temperature
+    threshold:
+      name: Threshold
+      default: 80
+      selector:
+        number:
+          min: 40
+          max: 110
+          unit_of_measurement: °C
+    duration:
+      name: For at least
+      default: 2
+      selector:
+        number:
+          min: 0
+          max: 60
+          unit_of_measurement: min
+    notify_action:
+      name: Notify action (optional)
+      description: >-
+        For example notify.mobile_app_my_phone. Leave empty for a persistent notification only.
+      default: ""
+      selector:
+        text:
+
+mode: queued
+
+trigger:
+  - platform: numeric_state
+    entity_id: !input temperature
+    above: !input threshold
+    for:
+      minutes: !input duration
+
+variables:
+  notify_action: !input notify_action
+  message: >-
+    {{ state_attr(trigger.entity_id, 'friendly_name') or trigger.entity_id }}:
+    {{ trigger.to_state.state }} °C (threshold {{ trigger.above }} °C)
+
+action:
+  - action: persistent_notification.create
+    data:
+      title: Polyorama temperature
+      message: "{{ message }}"
+      notification_id: "polyorama_temp_{{ trigger.entity_id }}"
+  - if:
+      - condition: template
+        value_template: "{{ notify_action | length > 0 }}"
+    then:
+      - action: "{{ notify_action }}"
+        data:
+          title: Polyorama temperature
+          message: "{{ message }}"
