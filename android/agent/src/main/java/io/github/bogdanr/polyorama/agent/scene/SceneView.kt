@@ -9,6 +9,7 @@ import io.github.bogdanr.polyorama.agent.AgentService
 import io.github.bogdanr.polyorama.agent.Sys
 import io.github.bogdanr.polyorama.core.light.LightState
 import io.github.bogdanr.polyorama.core.scene.SceneDef
+import io.github.bogdanr.polyorama.core.sky.SkyLayout
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
@@ -40,7 +41,41 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
          * timeline (seed, rotation) and only the envelope runs down.
          */
         val lampT0Ms: Long = t0Ms,
-    )
+        /**
+         * Where this picture sits in the world strip, in wall widths (room plan v7, E4): it starts
+         * at [x0], is [span] wide, the strip is [total] wide. Defaults: today's equal slices.
+         */
+        val x0: Double = wall.toDouble(),
+        val span: Double = 1.0,
+        val total: Double = walls.toDouble(),
+        /** 90 / 270: a vertical projector; the frame is drawn upright and turned on the panel. */
+        val rotation: Int = 0,
+        /** Sky scenes: centre of the hero (Sun, Moon) and the width of the picture it sits on. */
+        val hero: Double = SkyLayout.heroWall(walls) + 0.5,
+        val heroSpan: Double = 1.0,
+        /** A shape on trial on this wall only (plan light-shapes v2, S2): drawn instead of the mask. */
+        val trial: ShapePreview.Trial? = null,
+        /**
+         * Advanced mode (room plan v8 D6): the warp mesh ([io.github.bogdanr.polyorama.core.room.Warp.mesh]);
+         * null = the picture goes to the panel as today.
+         */
+        val mesh: FloatArray? = null,
+        /** The alignment grid in this colour (ARGB) instead of content; 0 = none. */
+        val pattern: Int = 0,
+    ) {
+        /** World x (px) of this picture's left edge, for a world [wallW] px per wall. */
+        fun left(wallW: Double) = x0 * wallW
+        fun worldW(wallW: Double) = total * wallW
+        /** Hero radius factor: a narrow (vertical) hero picture gets a smaller disc that fits. */
+        val heroFit get() = minOf(1.0, heroSpan * SkyLayout.W / SkyLayout.H)
+
+        /** The same picture placed elsewhere in the room. */
+        fun at(p: Placement?) = if (p == null) this else Snap(def, seed, t0Ms, params, wall, walls, light, lampT0Ms,
+            p.x0, p.span, p.total, p.rotation, p.hero, p.heroSpan, trial, p.mesh, pattern)
+    }
+
+    /** Where this projector's picture is (from the room); null = today's equal slices. */
+    class Placement(val x0: Double, val span: Double, val total: Double, val rotation: Int, val hero: Double, val heroSpan: Double, val mesh: FloatArray? = null)
 
     @Volatile private var snap: Snap? = null
 
@@ -57,6 +92,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
 
     fun play(s: Snap) {
         snap = s
+        SceneAudio.play(s) // the Cimitir's sound; anything else silences it
         if (visibility != VISIBLE) visibility = VISIBLE
         // An ambient scene runs for hours: Android's screen timeout (5 min here) must not end it.
         // Standby (lockNow, the remote's power key) still overrides this.
@@ -65,6 +101,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
 
     fun stop() {
         snap = null
+        SceneAudio.stop()
         keepScreenOn = false
         if (visibility != GONE) visibility = GONE // releases the surface: no GPU work behind the menu
     }
@@ -90,24 +127,29 @@ object SceneStats {
     @Volatile var frames = 0L
     @Volatile var fps = 0.0
     @Volatile var drawMs = 0.0
+    /** Slowest frame of the last window (a shape's worst case, not just its mean). */
+    @Volatile var drawMaxMs = 0.0
     @Volatile var drawn = 0
     @Volatile var targetFps = SceneView.FPS
     @Volatile var socC = -1
     private var windowStart = 0L
     private var windowFrames = 0
     private var windowNs = 0L
+    private var windowMaxNs = 0L
 
     fun frame(startNs: Long, endNs: Long, objects: Int) {
         frames++
         drawn = objects
         windowFrames++
         windowNs += endNs - startNs
+        windowMaxNs = maxOf(windowMaxNs, endNs - startNs)
         if (windowStart == 0L) windowStart = startNs
         val span = endNs - windowStart
         if (span >= 2_000_000_000L) {
             fps = windowFrames * 1e9 / span
             drawMs = windowNs / 1e6 / windowFrames
-            windowStart = endNs; windowFrames = 0; windowNs = 0
+            drawMaxMs = windowMaxNs / 1e6
+            windowStart = endNs; windowFrames = 0; windowNs = 0; windowMaxNs = 0
         }
     }
 
@@ -148,6 +190,8 @@ private class SceneRenderer(private val ctx: Context, private val snap: () -> Sc
         glClearColor(0f, 0f, 0f, 1f)
         draws.values.forEach { it.created() }
         lightDraw.created()
+        rotation.created()
+        warp.created()
         SceneStats.gl = "${glGetString(GL_RENDERER)} / ${glGetString(GL_VERSION)}"
     }
 
@@ -177,8 +221,11 @@ private class SceneRenderer(private val ctx: Context, private val snap: () -> Sc
      */
     private fun fpsFor(id: String?): Int {
         val own = SceneView.SCENE_FPS[id] ?: SceneView.FPS
-        // A plain lamp that has settled only has to notice the next change (5.3).
-        val want = if (id == "light") (if (lamp.animating) 0 else Lamp.STILL_FPS) else draws[id]?.wantFps ?: 0
+        // A plain lamp that has settled only has to notice the next change (5.3); an animated
+        // shape keeps its own rate (plan light-shapes v2).
+        val want = if (id == "light") {
+            if (lamp.animating) 0 else if (lightDraw.shapeFps > 0) lightDraw.shapeFps else Lamp.STILL_FPS
+        } else draws[id]?.wantFps ?: 0
         val base = if (want > 0) minOf(own, want) else own
         val f = if (hot) (if (base >= 30) 20 else if (base >= 20) 15 else base) else base
         SceneStats.targetFps = f
@@ -205,16 +252,33 @@ private class SceneRenderer(private val ctx: Context, private val snap: () -> Sc
         fps = fpsFor(if (light) "light" else s?.def?.id)
         pace()
         val start = System.nanoTime()
+        // A vertical projector (room plan v7): draw the upright frame into a buffer at world
+        // scale (one world px per px: the scenes' own maths stays as it is), then turn it onto
+        // the panel. A warped one (Advanced, plan v8 D6) draws upright too, and the warp mesh
+        // (which already holds the turn) puts it on the panel.
+        val rot = s?.rotation ?: 0
+        val mesh = s?.mesh
+        val upright = (rot != 0 || mesh != null) && w > 0 && h > 0
+        if (upright) rotation.target(w, h, rot != 0) else Gl.target(0, w, h)
+        Gl.bindTarget()
         glClear(GL_COLOR_BUFFER_BIT)
         if (s == null) return
         val showNs = AgentService.instance?.clock?.showNs(start) ?: (System.currentTimeMillis() * 1_000_000L)
         val tS = (showNs - s.t0Ms * 1_000_000L) / 1e9
         s.light?.let { lamp.update(it, s.lampT0Ms, showNs, start) }
-        val n = if (light) lightDraw.draw(s, tS, w, h)
-            else s.def?.let { draws[it.id] }?.draw(s, tS, w, h) ?: 0
+        val n = if (s.pattern != 0) 1
+            else if (light) lightDraw.draw(s, tS, Gl.targetW, Gl.targetH)
+            else s.def?.let { draws[it.id] }?.draw(s, tS, Gl.targetW, Gl.targetH) ?: 0
+        when {
+            mesh != null && upright -> warp.present(rotation.texture, mesh, s.pattern, w, h)
+            rot != 0 && upright -> rotation.present(rot, w, h)
+        }
         blank = if (n == 0) blank + 1 else 0
         SceneStats.frame(start, System.nanoTime(), n)
     }
+
+    private val rotation = RotationPass()
+    private val warp = WarpPass()
 
     private companion object {
         /** Wake a little early: the swap then lands on the vsync of the slot. */
@@ -226,6 +290,24 @@ private class SceneRenderer(private val ctx: Context, private val snap: () -> Sc
 
 /** Small GL helpers shared by the scenes. */
 object Gl {
+    /**
+     * Where scenes draw: the screen (0) or the upright buffer of a vertical projector. A scene
+     * that draws into a buffer of its own comes back with [bindTarget], never framebuffer 0.
+     */
+    var target = 0
+        private set
+    var targetW = 0
+        private set
+    var targetH = 0
+        private set
+
+    fun target(fbo: Int, w: Int, h: Int) { target = fbo; targetW = w; targetH = h }
+
+    fun bindTarget() {
+        glBindFramebuffer(GL_FRAMEBUFFER, target)
+        glViewport(0, 0, targetW, targetH)
+    }
+
     private fun shader(type: Int, src: String): Int {
         val s = glCreateShader(type)
         glShaderSource(s, src)
@@ -243,5 +325,228 @@ object Gl {
         val ok = IntArray(1).also { glGetProgramiv(p, GL_LINK_STATUS, it, 0) }
         if (ok[0] == 0) SceneStats.err("link: ${glGetProgramInfoLog(p)}")
         return p
+    }
+}
+
+/**
+ * A vertical projector (room plan v7, E4): the scene draws its upright frame into a buffer one
+ * world px per px (h²/w x h: a 9:16 frame as tall as the world strip), and this pass turns it
+ * onto the landscape panel, filtered. Only vertical projectors pay for it (one textured quad).
+ *
+ * [present] rotation 90: the frame's top lands on the panel's right edge; 270: on its left. Which
+ * one a projector needs depends on the side it lies on (the user turns it if the sensor guessed
+ * wrong).
+ */
+class RotationPass {
+    private var fbo = 0
+    private var tex = 0
+    private var prog = 0
+    private var uTex = 0
+    private var uRot = 0
+    private var fw = 0
+    private var fh = 0
+
+    fun created() {
+        fbo = 0; tex = 0; fw = 0; fh = 0 // new context: the old names are gone
+        prog = Gl.program(VS, FS)
+        uTex = glGetUniformLocation(prog, "u_tex")
+        uRot = glGetUniformLocation(prog, "u_rot")
+    }
+
+    /** The upright buffer's texture (for [WarpPass]). */
+    val texture get() = tex
+
+    /**
+     * Makes the upright buffer for a [w] x [h] panel the draw target: turned ([rotated], a 9:16
+     * frame as tall as the world strip) or as the panel (a warped horizontal picture).
+     */
+    fun target(w: Int, h: Int, rotated: Boolean = true) {
+        val tw = if (rotated) (h.toLong() * h / w).toInt().coerceAtLeast(1) else w
+        val th = h
+        if (fbo == 0) {
+            val ids = IntArray(1)
+            glGenTextures(1, ids, 0); tex = ids[0]
+            glGenFramebuffers(1, ids, 0); fbo = ids[0]
+        }
+        if (tw != fw || th != fh) {
+            glBindTexture(GL_TEXTURE_2D, tex)
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, tw, th, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo)
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0)
+            if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) SceneStats.err("rotation: framebuffer incomplete")
+            fw = tw; fh = th
+        }
+        Gl.target(fbo, fw, fh)
+    }
+
+    /** Draws the upright buffer turned by [rot] onto the [w] x [h] panel. */
+    fun present(rot: Int, w: Int, h: Int) {
+        Gl.target(0, w, h)
+        Gl.bindTarget()
+        glDisable(GL_BLEND)
+        glUseProgram(prog)
+        glActiveTexture(GL_TEXTURE0)
+        glBindTexture(GL_TEXTURE_2D, tex)
+        glUniform1i(uTex, 0)
+        glUniform1i(uRot, rot)
+        glBindVertexArray(0)
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+    }
+
+    private companion object {
+        const val VS = """#version 300 es
+out vec2 v_p;
+void main() {
+    vec2 q = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
+    v_p = q;
+    gl_Position = vec4(q * 2.0 - 1.0, 0.0, 1.0);
+}"""
+        // Panel point p (x right, y up) -> upright frame coordinate.
+        const val FS = """#version 300 es
+precision mediump float;
+in vec2 v_p;
+uniform sampler2D u_tex;
+uniform int u_rot;
+out vec4 o;
+void main() {
+    vec2 c = u_rot == 90 ? vec2(1.0 - v_p.y, v_p.x) : vec2(v_p.y, 1.0 - v_p.x);
+    o = texture(u_tex, c);
+}"""
+    }
+}
+
+/**
+ * Advanced mode (room plan v8 D6, v9 D7): puts the upright picture on the panel through the
+ * projector's warp mesh ([io.github.bogdanr.polyorama.core.room.Warp.mesh]). Mirrors
+ * `Warp.shade` exactly: later triangles cover earlier ones, outside the mesh and outside the
+ * picture the light is exactly 0, Black faces are 0, Dim is a quarter, Outline is a thin line,
+ * all with hard edges (a soft edge would light a window frame). No blending, nothing added.
+ *
+ * [present] with a pattern colour draws the alignment grid instead of the picture: lines every
+ * 1/16 of the picture, its border, and every face outlined, in the projector's colour.
+ */
+class WarpPass {
+    private var prog = 0
+    private var vao = 0
+    private var vbo = 0
+    private var uTex = 0
+    private var uPattern = 0
+    private var uColor = 0
+    private var uploaded: FloatArray? = null
+    private var count = 0
+
+    fun created() {
+        prog = Gl.program(VS, FS)
+        uTex = glGetUniformLocation(prog, "u_tex")
+        uPattern = glGetUniformLocation(prog, "u_pattern")
+        uColor = glGetUniformLocation(prog, "u_color")
+        val ids = IntArray(1)
+        glGenVertexArrays(1, ids, 0); vao = ids[0]
+        glGenBuffers(1, ids, 0); vbo = ids[0]
+        uploaded = null
+    }
+
+    private fun upload(mesh: FloatArray) {
+        if (uploaded === mesh) return
+        val fb = java.nio.ByteBuffer.allocateDirect(mesh.size * 4).order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer()
+        fb.put(mesh).position(0)
+        glBindVertexArray(vao)
+        glBindBuffer(GL_ARRAY_BUFFER, vbo)
+        glBufferData(GL_ARRAY_BUFFER, mesh.size * 4, fb, GL_STATIC_DRAW)
+        val stride = STRIDE * 4
+        // a_pos (2), a_uv (2), a_role (1), a_ab (2), a_size (2)
+        val sizes = intArrayOf(2, 2, 1, 2, 2)
+        var off = 0
+        for (i in sizes.indices) {
+            glEnableVertexAttribArray(i)
+            glVertexAttribPointer(i, sizes[i], GL_FLOAT, false, stride, off * 4)
+            off += sizes[i]
+        }
+        glBindVertexArray(0)
+        count = mesh.size / STRIDE
+        uploaded = mesh
+    }
+
+    fun present(tex: Int, mesh: FloatArray, pattern: Int, w: Int, h: Int) {
+        upload(mesh)
+        Gl.target(0, w, h)
+        Gl.bindTarget()
+        glClear(GL_COLOR_BUFFER_BIT) // true zero wherever no triangle lands
+        glDisable(GL_BLEND)
+        glUseProgram(prog)
+        glActiveTexture(GL_TEXTURE0)
+        glBindTexture(GL_TEXTURE_2D, tex)
+        glUniform1i(uTex, 0)
+        glUniform1i(uPattern, if (pattern != 0) 1 else 0)
+        glUniform3f(uColor, ((pattern shr 16) and 255) / 255f, ((pattern shr 8) and 255) / 255f, (pattern and 255) / 255f)
+        glBindVertexArray(vao)
+        glDrawArrays(GL_TRIANGLES, 0, count)
+        glBindVertexArray(0)
+    }
+
+    private companion object {
+        val STRIDE = io.github.bogdanr.polyorama.core.room.Warp.STRIDE
+        const val VS = """#version 300 es
+layout(location = 0) in vec2 a_pos;
+layout(location = 1) in vec2 a_uv;
+layout(location = 2) in float a_role;
+layout(location = 3) in vec2 a_ab;
+layout(location = 4) in vec2 a_size;
+out vec2 v_uv;
+flat out int v_role;
+out vec2 v_ab;
+flat out vec2 v_size;
+void main() {
+    v_uv = a_uv; v_role = int(a_role + 0.5); v_ab = a_ab; v_size = a_size;
+    // Panel 0..1 with y down -> clip space.
+    gl_Position = vec4(a_pos.x * 2.0 - 1.0, 1.0 - a_pos.y * 2.0, 0.0, 1.0);
+}"""
+        // Must match Warp.shade (core) and its DIM / OUTLINE / OUTLINE_PX.
+        const val FS = """#version 300 es
+precision highp float;
+in vec2 v_uv;
+flat in int v_role;
+in vec2 v_ab;
+flat in vec2 v_size;
+uniform sampler2D u_tex;
+uniform int u_pattern;
+uniform vec3 u_color;
+out vec4 o;
+void main() {
+    // v_role = Warp.code: role (0 picture, 1 black, 2 dim, 3 outline) + 8 oval + 16 face.
+    bool face = v_role >= 16;
+    int rest = face ? v_role - 16 : v_role;
+    bool oval = rest >= 8;
+    int role = oval ? rest - 8 : rest;
+    float r = length(v_ab * 2.0 - 1.0);
+    if (oval && r > 1.0) discard; // only the ellipse: what's under it stays
+    bool inside = all(greaterThanEqual(v_uv, vec2(0.0))) && all(lessThanEqual(v_uv, vec2(1.0)));
+    float edgePx = oval ? (1.0 - r) * min(v_size.x, v_size.y) * 0.5
+        : min(min(v_ab.x, 1.0 - v_ab.x) * v_size.x, min(v_ab.y, 1.0 - v_ab.y) * v_size.y);
+    if (u_pattern == 1) {
+        // Alignment grid: picture lines every 1/16, its border thicker, faces outlined.
+        if (!inside) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+        vec2 g = v_uv * 16.0;
+        vec2 d = abs(g - floor(g + 0.5)) / max(fwidth(g), vec2(1e-6));
+        float grid = (d.x < 1.0 || d.y < 1.0) ? 0.55 : 0.0;
+        if (!face) {
+            vec2 b = min(v_uv, 1.0 - v_uv) / max(fwidth(v_uv), vec2(1e-6));
+            if (min(b.x, b.y) < 4.0) grid = 1.0;
+            o = vec4(u_color * grid, 1.0);
+        } else {
+            o = edgePx < 3.0 ? vec4(1.0) : vec4(u_color * grid * 0.4, 1.0);
+        }
+        return;
+    }
+    vec3 c = inside ? texture(u_tex, vec2(v_uv.x, 1.0 - v_uv.y)).rgb : vec3(0.0);
+    if (role == 1) c = vec3(0.0);
+    else if (role == 2) c *= 0.25;
+    else if (role == 3) c = edgePx < 2.5 ? vec3(0.85) : vec3(0.0);
+    o = vec4(c, 1.0);
+}"""
     }
 }

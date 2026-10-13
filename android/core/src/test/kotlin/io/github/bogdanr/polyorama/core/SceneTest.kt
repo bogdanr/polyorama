@@ -116,7 +116,7 @@ class SceneStateTest {
     fun startUsesDefaultsAndNormalizesStoredValues() {
         assertEquals(Overlay.SCENE, running.overlay)
         assertEquals(g.defaults(), running.params)
-        assertEquals(listOf(1, 1, 0, 1, 1), g.normalize(listOf(9, 1)))
+        assertEquals(listOf(1, 1, 0, 1, 1, 2), g.normalize(listOf(9, 1)))
         assertEquals("cute", g.option(running.params, "style"))
         assertEquals("2", g.option(running.params, "count"))
     }
@@ -165,11 +165,11 @@ class SceneStateTest {
         assertFalse(nodes[2].isActive(now))
         val out = nodes[2].startScene(g, listOf(1, 4), seed = 5, nowMs = now)
         for (m in out.send) for (b in nodes) b.receive(m, now)
-        for (n in nodes) assertEquals(Triple(Overlay.SCENE, "ghosts", listOf(1, 4, 0, 1, 1)), Triple(n.state.overlay, n.state.scene, n.state.params))
+        for (n in nodes) assertEquals(Triple(Overlay.SCENE, "ghosts", listOf(1, 4, 0, 1, 1, 2)), Triple(n.state.overlay, n.state.scene, n.state.params))
         now += 100
         val set = nodes[0].setSceneParams(g, listOf(0, 0, 1, 2, 2))
         for (m in set.send) for (b in nodes) b.receive(m, now)
-        assertTrue(nodes.all { it.state.params == listOf(0, 0, 1, 2, 2) })
+        assertTrue(nodes.all { it.state.params == listOf(0, 0, 1, 2, 2, 2) })
         val stop = nodes[1].stopScene()
         for (m in stop.send) for (b in nodes) b.receive(m, now)
         assertTrue(nodes.all { it.state.overlay == Overlay.MENU })

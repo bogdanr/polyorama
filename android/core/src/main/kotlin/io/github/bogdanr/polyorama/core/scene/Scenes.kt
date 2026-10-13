@@ -49,6 +49,8 @@ object Scenes {
         Setting("boldness", listOf("shy", "curious"), default = 0),
         Setting("passes", listOf("never", "rare", "often"), default = 1),
         Setting("brightness", listOf("low", "normal", "high"), default = 1),
+        // Appended: the big pass ghost's voice (cute or scary after the style); nothing else sounds.
+        Setting("sound", listOf("off", "quiet", "normal", "loud"), default = 2),
     ))
 
     /** Halloween H1 "Cimitir": moonlit graves and dead trees on every wall, fog, crows, a lantern. */

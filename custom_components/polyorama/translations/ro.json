@@ -107,7 +107,7 @@
         "name": "Alarmă critică"
       },
       "set_wall": {
-        "name": "Poziția peretelui"
+        "name": "Numărul proiectorului"
       },
       "set_brightness": {
         "name": "Luminozitate"
@@ -129,11 +129,8 @@
       }
     },
     "sensor": {
-      "cpu_temperature": {
-        "name": "Temperatură CPU"
-      },
-      "gpu_temperature": {
-        "name": "Temperatură GPU"
+      "temperature": {
+        "name": "Temperatură"
       },
       "cpu_usage": {
         "name": "Utilizare CPU"
@@ -176,8 +173,8 @@
       "boot_count": {
         "name": "Porniri"
       },
-      "max_cpu_temperature": {
-        "name": "Temperatură CPU maximă"
+      "max_temperature": {
+        "name": "Temperatură maximă"
       }
     },
     "switch": {
@@ -186,6 +183,9 @@
       },
       "set_auto_keystone": {
         "name": "Keystone automat"
+      },
+      "set_room_detect": {
+        "name": "Detectează poziția automat"
       }
     },
     "select": {

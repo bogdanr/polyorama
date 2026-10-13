@@ -43,6 +43,11 @@
   #if defined(_WIN32)
     #define PKTS_PER_XFER 32
     #define NUM_XFERS 8
+  #elif defined(__ANDROID__)
+    /* HY300 PATCH: the A133 EHCI + a busy 4x A53 lost iso packets with 16x16 (~32 ms of
+     * buffering): depth fell to ~15 fps. 24 transfers of 32 packets = ~96 ms in flight. */
+    #define PKTS_PER_XFER 32
+    #define NUM_XFERS 24
   #else
     #define PKTS_PER_XFER 16
     #define NUM_XFERS 16

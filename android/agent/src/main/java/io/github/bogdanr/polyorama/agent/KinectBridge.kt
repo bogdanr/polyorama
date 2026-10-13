@@ -1,0 +1,359 @@
+package io.github.bogdanr.polyorama.agent
+
+import android.content.Context
+import android.os.SystemClock
+import io.github.bogdanr.polyorama.core.kinect.KinectGeo
+import io.github.bogdanr.polyorama.core.kinect.KinectSpot
+import io.github.bogdanr.polyorama.core.kinect.RoomBox
+import io.github.bogdanr.polyorama.core.kinect.RoomPerson
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.concurrent.thread
+
+/**
+ * Kinect lab bridge (plan `2026-10-13-polyorama-kinect-lab-v1`, phase 2). The probe owns the Kinect
+ * (libfreenect, frames, experiments) and serves camera data on loopback only; this class is the
+ * authenticated front door:
+ *
+ * - polls `127.0.0.1:8300/kinect/state` (10 s, 1 s while the Kinect is busy) and publishes a compact
+ *   `kinect` event when it changes (people count, no images, no positions);
+ * - keeps the UNIT settings (`kinect_enabled`, `kinect_tilt`, `kinect_exp_*`) and pushes them to the
+ *   probe, which forgets them when it restarts;
+ * - forwards frame and people requests (callers must be authorized, see [ApiServer]);
+ * - E2 (5.2/5.3): keeps this Kinect's place in the room (cluster keys `kinect.<unit>`, `kinect.room`),
+ *   turns the probe's floor positions into room metres and wall distances, and publishes a
+ *   `kinect_zone` event (people within 1 m of each wall, counts only) when it changes.
+ */
+class KinectBridge(private val svc: AgentService) {
+    companion object {
+        private const val PROBE = "http://127.0.0.1:8300"
+        private const val PREFS = "kinect"
+        /** Experiment switches: setting key -> probe experiment id. */
+        val EXPERIMENTS = linkedMapOf("kinect_exp_people" to "people", "kinect_exp_posture" to "posture")
+        /** E2 runs here (agent side) on the people list; it needs `people` on the probe. */
+        const val WALLS = "kinect_exp_walls"
+        val KEYS = listOf("kinect_enabled", "kinect_tilt") + EXPERIMENTS.keys + WALLS
+        private const val HOT_MS = 20_000L
+    }
+
+    class Resp(val code: Int, val type: String, val body: ByteArray) {
+        val ok get() = code in 200..299
+        val text get() = String(body, Charsets.UTF_8)
+    }
+
+    private val prefs = svc.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    @Volatile private var running = true
+    @Volatile private var last: JSONObject? = null
+    @Volatile private var lastSummary = ""
+    @Volatile private var lastKey = ""
+    @Volatile private var publishedAt = 0L
+    @Volatile private var hotUntil = 0L
+    private val wake = Any()
+
+    val enabled get() = prefs.getBoolean("kinect_enabled", true)
+
+    /** The probe's last `/kinect/state` (null = probe not reachable); for the on-wall screen. */
+    val state: JSONObject? get() = last
+
+    /** Status for the Settings row and the on-wall screen, as in [summary]. */
+    val status: String get() = last.let { s ->
+        when {
+            s == null -> "no_probe"
+            !enabled && s.optBoolean("present") -> "disabled"
+            else -> s.optString("status", "none")
+        }
+    }
+
+    fun start() { thread(name = "kinect-bridge", isDaemon = true) { loop() } }
+
+    fun stop() { running = false; poke() }
+
+    @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
+    private fun poke() = synchronized(wake) { (wake as java.lang.Object).notifyAll() }
+
+    /** Someone looks at the Kinect (frames, the lab tab): poll fast for a while. */
+    fun touch() { hotUntil = SystemClock.elapsedRealtime() + HOT_MS; poke() }
+
+    // ---- probe calls ------------------------------------------------------------------------
+
+    fun call(method: String, path: String, timeoutMs: Int = 3000): Resp = try {
+        val c = URL(PROBE + path).openConnection() as HttpURLConnection
+        c.requestMethod = method
+        c.connectTimeout = 1000
+        c.readTimeout = timeoutMs
+        c.useCaches = false
+        val code = c.responseCode
+        val bytes = (if (code < 400) c.inputStream else c.errorStream)?.use { it.readBytes() } ?: ByteArray(0)
+        val type = c.contentType ?: "text/plain"
+        c.disconnect()
+        Resp(code, type, bytes)
+    } catch (e: Exception) {
+        Resp(-1, "text/plain", "probe not reachable on :8300 (${e.javaClass.simpleName})".toByteArray())
+    }
+
+    private fun form(vararg kv: Pair<String, Any?>) =
+        kv.filter { it.second != null }.joinToString("&") { (k, v) -> "$k=" + java.net.URLEncoder.encode(v.toString(), "UTF-8") }
+
+    // ---- settings ---------------------------------------------------------------------------
+
+    fun value(key: String): String? = when (key) {
+        "kinect_enabled" -> enabled.toString()
+        "kinect_tilt" -> prefs.getInt("kinect_tilt", 0).toString()
+        in EXPERIMENTS, WALLS -> prefs.getBoolean(key, false).toString()
+        else -> null
+    }
+
+    /** One UNIT setting; null = done, else why not. */
+    fun apply(key: String, v: String): String? {
+        when (key) {
+            "kinect_enabled" -> prefs.edit().putBoolean(key, v == "true").apply()
+            "kinect_tilt" -> {
+                val deg = v.toInt()
+                prefs.edit().putInt(key, deg).apply()
+                if (enabled) {
+                    val r = call("POST", "/kinect/tilt?deg=$deg", 8000)
+                    if (!r.ok || r.text.contains("error", ignoreCase = true)) return "saved; the Kinect did not take it: ${r.text.trim().take(120)}"
+                }
+            }
+            in EXPERIMENTS, WALLS -> prefs.edit().putBoolean(key, v == "true").apply()
+            else -> return "not a Kinect setting"
+        }
+        touch()
+        return null
+    }
+
+    private val wallsOn get() = enabled && prefs.getBoolean(WALLS, false)
+
+    private fun wantedExperiments(): List<String> =
+        if (!enabled) emptyList()
+        else (EXPERIMENTS.filter { prefs.getBoolean(it.key, false) }.values + if (wallsOn) listOf("people") else emptyList()).distinct()
+
+    /** The probe forgets its lab settings on restart: put ours back when they differ. */
+    private fun reconcile(s: JSONObject) {
+        val want = wantedExperiments()
+        // posture implies people on the probe side
+        val wantEff = (want + if ("posture" in want) listOf("people") else emptyList()).toSortedSet()
+        val have = s.optJSONArray("experiments")?.let { a -> (0 until a.length()).map { a.getString(it) } }?.toSortedSet() ?: sortedSetOf()
+        val mount = prefs.getFloat("mount_h_m", 0f).toDouble()
+        val probeMount = s.optJSONObject("people")?.optDouble("mount_h_m", 0.0) ?: 0.0
+        val args = mutableListOf<Pair<String, Any?>>()
+        if (wantEff != have) args += "experiments" to want.joinToString(",")
+        if (mount > 0.5 && kotlin.math.abs(mount - probeMount) > 0.01) args += "mount_h" to mount
+        if (args.isNotEmpty()) {
+            val r = call("POST", "/kinect/lab?" + form(*args.toTypedArray()))
+            if (!r.ok) AgentLog.add("kinect: lab settings refused: ${r.code} ${r.text.take(100)}")
+        }
+    }
+
+    // ---- state ------------------------------------------------------------------------------
+
+    private fun loop() {
+        while (running) {
+            var busy = false
+            try {
+                val r = call("GET", "/kinect/state", 3000)
+                val s = if (r.ok) runCatching { JSONObject(r.text) }.getOrNull() else null
+                last = s
+                if (s != null && s.optBoolean("present")) reconcile(s)
+                busy = s != null && (s.optBoolean("open") || s.optInt("viewer_s") > 0)
+                zones(s)
+                publishIfChanged()
+            } catch (e: Throwable) {
+                AgentLog.add("kinect: ${e.javaClass.simpleName}: ${e.message}")
+            }
+            val fast = busy || SystemClock.elapsedRealtime() < hotUntil
+            @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
+            synchronized(wake) { (wake as java.lang.Object).wait(if (fast) 1000L else 10_000L) }
+        }
+    }
+
+    private fun publishIfChanged() {
+        val o = summary()
+        val sum = Json.write(o)
+        // Significant fields at once; fps/CPU/mount drift at most every 5 s.
+        val key = Json.write(Json.obj(listOf("present", "status", "enabled", "model", "usb_role", "error", "video",
+            "experiments", "people", "settings", "spot", "room", "near").map { it to o[it] }))
+        val now = SystemClock.elapsedRealtime()
+        if (key != lastKey || (sum != lastSummary && now - publishedAt > 5000)) {
+            lastSummary = sum
+            lastKey = key
+            publishedAt = now
+            Events.publish("kinect", sum)
+        }
+    }
+
+    /**
+     * What the cluster sees of this unit's Kinect (event `kinect`, `/api/cluster/state`): state,
+     * health, mount, settings and the people count. No images and no positions.
+     */
+    fun summary(): Json.Obj {
+        val s = last
+        if (s == null) return Json.obj("present" to false, "status" to "no_probe", "enabled" to enabled, "settings" to settingsObj())
+        fun opt(k: String): Any? = if (!s.has(k) || s.isNull(k)) null else when (val v = s.get(k)) {
+            is Number -> v.toDouble()
+            is Boolean -> v
+            is JSONObject -> Json.Raw(v.toString())
+            is org.json.JSONArray -> Json.Raw(v.toString())
+            else -> v.toString()
+        }
+        val people = s.optJSONObject("people")
+        return Json.obj(
+            "present" to s.optBoolean("present"),
+            "status" to (if (!enabled && s.optBoolean("present")) "disabled" else s.optString("status")),
+            "enabled" to enabled,
+            "model" to opt("model"), "audio_fw" to opt("audio_fw"), "usb_role" to opt("usb_role"), "fix" to opt("fix"),
+            "error" to opt("error"), "manual" to opt("manual"),
+            "depth_fps" to opt("depth_fps"), "video" to opt("video"), "video_fps" to opt("video_fps"),
+            "usb_errors" to opt("usb_errors"), "reopens" to opt("reopens"), "viewer_s" to opt("viewer_s"),
+            "cpu_pct" to opt("cpu_pct"), "cpu_c" to opt("cpu_c"),
+            "experiments" to opt("experiments"),
+            "mount" to opt("mount"), "coverage" to opt("coverage"),
+            "people" to people?.let {
+                Json.obj("count" to it.optInt("count"), "background" to it.optString("background"),
+                    "mount_h_m" to it.optDouble("mount_h_m", 0.0))
+            },
+            "settings" to settingsObj(),
+            "spot" to spotObj(),
+            "room" to roomBox().let { Json.obj("w" to it.w, "d" to it.d) },
+            "near" to if (wallsOn && spot() != null) Json.obj(lastNear.map { (w, n) -> w to n }) else null,
+        )
+    }
+
+    // ---- placement and E2 (plan 5.2/5.3) -----------------------------------------------------
+
+    fun spot(): KinectSpot? = KinectSpot.decode(svc.store.unitId, svc.store.doc.get(KinectSpot.key(svc.store.unitId)))
+
+    fun roomBox(): RoomBox = RoomBox.decode(svc.store.doc.get(RoomBox.KEY))
+
+    private fun spotObj(): Json.Obj? = spot()?.let {
+        Json.obj("wall" to it.wall.id, "pos" to it.pos, "yaw" to it.yawDeg, "mirror" to it.mirror)
+    }
+
+    /**
+     * `POST /api/kinect/place?wall=&pos=&yaw=&mirror=0|1&room_w=&room_d=` (any subset; `clear=1` forgets
+     * this unit's spot). Null = saved, else why not.
+     */
+    fun place(a: Map<String, String>, who: String): String? {
+        val pos = a["pos"]?.let { it.toDoubleOrNull() ?: return "pos=0..1" }
+        val yaw = a["yaw"]?.let { it.toDoubleOrNull() ?: return "yaw=-90..90" }
+        KinectSpot.check(a["wall"], pos, yaw)?.let { return it }
+        val rw = a["room_w"]?.let { it.toDoubleOrNull()?.takeIf { v -> v in RoomBox.RANGE } ?: return "room_w=1..20 (m)" }
+        val rd = a["room_d"]?.let { it.toDoubleOrNull()?.takeIf { v -> v in RoomBox.RANGE } ?: return "room_d=1..20 (m)" }
+        val changes = linkedMapOf<String, String?>()
+        if (rw != null || rd != null) {
+            val r = roomBox()
+            changes[RoomBox.KEY] = RoomBox(rw ?: r.w, rd ?: r.d).encode()
+        }
+        val me = svc.store.unitId
+        if (a["clear"] == "1") changes[KinectSpot.key(me)] = null
+        else if (listOf("wall", "pos", "yaw", "mirror").any { it in a }) {
+            val cur = spot() ?: KinectSpot(me)
+            val next = cur.copy(
+                wall = a["wall"]?.let { io.github.bogdanr.polyorama.core.room.Surface.byId(it) } ?: cur.wall,
+                pos = pos ?: cur.pos, yawDeg = yaw ?: cur.yawDeg,
+                mirror = a["mirror"]?.let { it == "1" || it == "true" } ?: cur.mirror)
+            changes[KinectSpot.key(me)] = next.encode()
+        }
+        if (changes.isEmpty()) return "nothing to change: wall, pos, yaw, mirror, room_w, room_d or clear=1"
+        svc.store.put(changes, "kinect place ($who)")
+        touch()
+        return null
+    }
+
+    @Volatile private var lastNear: Map<String, Int> = emptyMap()
+
+    /** People in room metres with their wall distances (null = not placed or no data). */
+    private fun roomPeople(p: JSONObject?): List<Pair<RoomPerson, JSONObject>>? {
+        val k = spot() ?: return null
+        val list = p?.optJSONArray("list") ?: return null
+        val room = roomBox()
+        return (0 until list.length()).map { i ->
+            val o = list.getJSONObject(i)
+            KinectGeo.person(room, k, o.optInt("id"), o.optDouble("x"), o.optDouble("z")) to o
+        }
+    }
+
+    /** E2 zone events: counts of people within 1 m of each wall, published when they change. */
+    private fun zones(s: JSONObject?) {
+        val on = s != null && wallsOn && s.optBoolean("open")
+        val near: Map<String, Int> = if (!on) emptyMap() else {
+            val r = call("GET", "/kinect/people", 2000)
+            val ps = if (r.ok) roomPeople(runCatching { JSONObject(r.text) }.getOrNull()) else null
+            ps?.let { l -> KinectGeo.nearCounts(l.map { it.first }).mapKeys { it.key.id } } ?: emptyMap()
+        }
+        if (near != lastNear) {
+            lastNear = near
+            if (wallsOn) Events.publish("kinect_zone", Json.write(Json.obj("unit" to svc.store.unitId,
+                "near" to Json.obj(near.map { (w, n) -> w to n }))))
+        }
+    }
+
+    /**
+     * `GET /api/kinect/room` (authorized): the room box, this Kinect's spot and mount, and every person in
+     * room metres with the distance to each wall (E2). Feeds the merged view.
+     */
+    fun roomJson(): Json.Obj {
+        touch()
+        val r = call("GET", "/kinect/people", 2000)
+        val p = if (r.ok) runCatching { JSONObject(r.text) }.getOrNull() else null
+        val room = roomBox()
+        val people = roomPeople(p)?.map { (rp, o) ->
+            Json.obj("id" to rp.id, "x" to r2(rp.at.x), "y" to r2(rp.at.y),
+                "walls" to Json.obj(rp.walls.map { (w, d) -> w.id to r2(d) }),
+                "nearest" to rp.nearest.id, "nearest_m" to r2(rp.nearestM),
+                "head_h" to (if (o.has("head_h")) o.optDouble("head_h") else null),
+                "posture" to (if (o.has("posture")) o.optString("posture") else null))
+        }
+        return Json.obj(
+            "unit" to svc.store.unitId,
+            "room" to Json.obj("w" to room.w, "d" to room.d),
+            "spot" to spotObj(),
+            "mount_h_m" to (p?.optDouble("mount_h_m", 0.0) ?: 0.0),
+            "people_on" to (p?.optBoolean("enabled") ?: false),
+            "walls_on" to wallsOn,
+            "age_ms" to p?.optLong("age_ms", -1),
+            "people" to people,
+        )
+    }
+
+    private fun r2(v: Double) = Math.round(v * 100) / 100.0
+
+    private fun settingsObj() = Json.obj(KEYS.map { k -> k to value(k)?.let { v -> v.toIntOrNull() ?: (v == "true") } })
+
+    // ---- actions ----------------------------------------------------------------------------
+
+    /** `GET /api/kinect/frame.jpg`: a JPEG from the probe (loopback), or the probe's error. */
+    fun frame(kind: String, w: Int, q: Int, overlay: Boolean): Resp {
+        if (!enabled) return Resp(409, "text/plain", "Kinect disabled in the settings (kinect_enabled)".toByteArray())
+        touch()
+        val k = if (kind == "ir") "ir" else "depth"
+        return call("GET", "/kinect/frame.jpg?" + form("kind" to k, "w" to w.coerceIn(160, 640), "q" to q.coerceIn(30, 90),
+            "overlay" to if (overlay) 1 else 0), 9000)
+    }
+
+    fun people(): Resp = call("GET", "/kinect/people")
+
+    fun learn(): Resp { touch(); return call("POST", "/kinect/learn") }
+
+    fun forget(): Resp = call("POST", "/kinect/forget")
+
+    /** Measures the mount height from the floor and keeps it (pushed to the probe after restarts). */
+    fun floor(): Resp {
+        touch()
+        val r = call("POST", "/kinect/floor", 8000)
+        val h = runCatching { JSONObject(r.text) }.getOrNull()?.takeIf { it.optBoolean("ok") }?.optDouble("mount_h_m")
+        if (h != null && h > 0.5) prefs.edit().putFloat("mount_h_m", h.toFloat()).apply()
+        return r
+    }
+
+    fun setMount(h: Double): String? {
+        if (h != 0.0 && h !in 0.5..5.0) return "mount_h=0.5..5 (m), or 0 to forget"
+        prefs.edit().putFloat("mount_h_m", h.toFloat()).apply()
+        call("POST", "/kinect/lab?mount_h=$h")
+        return null
+    }
+
+    /** Hands the Kinect back to the supervisor (ends a hand-driven `kinect_test.sh` session). */
+    fun release(): Resp = call("POST", "/kinect/close", 5000)
+}

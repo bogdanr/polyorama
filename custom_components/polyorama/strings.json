@@ -107,7 +107,7 @@
         "name": "Alarm critical"
       },
       "set_wall": {
-        "name": "Wall position"
+        "name": "Projector number"
       },
       "set_brightness": {
         "name": "Brightness"
@@ -129,11 +129,8 @@
       }
     },
     "sensor": {
-      "cpu_temperature": {
-        "name": "CPU temperature"
-      },
-      "gpu_temperature": {
-        "name": "GPU temperature"
+      "temperature": {
+        "name": "Temperature"
       },
       "cpu_usage": {
         "name": "CPU usage"
@@ -176,8 +173,8 @@
       "boot_count": {
         "name": "Boots"
       },
-      "max_cpu_temperature": {
-        "name": "Highest CPU temperature"
+      "max_temperature": {
+        "name": "Highest temperature"
       }
     },
     "switch": {
@@ -186,6 +183,9 @@
       },
       "set_auto_keystone": {
         "name": "Auto keystone"
+      },
+      "set_room_detect": {
+        "name": "Detect position automatically"
       }
     },
     "select": {

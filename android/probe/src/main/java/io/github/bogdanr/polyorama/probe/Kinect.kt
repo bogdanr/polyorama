@@ -37,7 +37,7 @@ object Kinect {
     }
 
     @JvmStatic private external fun nativeUsbList(): String
-    @JvmStatic private external fun nativeOpen(camFd: Int, motorFd: Int, audioFd: Int, motor: Boolean): String
+    @JvmStatic private external fun nativeOpen(camFd: Int, motorFd: Int, audioFd: Int, motor: Boolean, camera: Boolean): String
     @JvmStatic private external fun nativeStart(depth: Boolean, video: Int): String
     @JvmStatic private external fun nativeClose(): String
     @JvmStatic private external fun nativeStats(): String
@@ -48,9 +48,18 @@ object Kinect {
     @JvmStatic private external fun nativeLed(led: Int): String
     @JvmStatic private external fun nativeTiltState(): String
     @JvmStatic private external fun nativeLog(): String
+    @JvmStatic private external fun nativeNumbers(): DoubleArray
+    @JvmStatic private external fun nativeAccel(): DoubleArray
 
     private val connections = mutableListOf<UsbDeviceConnection>()
-    @Volatile private var isOpen = false
+    @Volatile var isOpen = false
+        private set
+
+    /** Native counters: see kinect_jni.c nativeNumbers for the order. */
+    fun numbers(): DoubleArray = nativeNumbers()
+
+    /** [ok, tiltDeg, motorStatus, ax, ay, az]; ok = 0 when not open or the read failed. */
+    fun accel(): DoubleArray = nativeAccel()
 
     private fun usb(ctx: Context) = ctx.getSystemService(UsbManager::class.java)
 
@@ -107,15 +116,18 @@ object Kinect {
         return "asking on screen for ${missing.size} subdevice(s): ${missing.joinToString { "${role(it)} ${it.deviceName}" }}\n"
     }
 
+    /** [camera] false opens only the motor (tilt, LED, accelerometer): a check that works without the camera. */
     @Synchronized
-    fun open(ctx: Context, mode: String, motor: Boolean): String {
+    fun open(ctx: Context, mode: String, motor: Boolean, camera: Boolean = true): String {
         if (isOpen) return "already open\n"
+        if (!camera && !motor) return "ERROR nothing to open (camera=0 and motor=0)\n"
         val out = StringBuilder()
-        if (mode == "direct" || mode == "auto") {
-            val r = nativeOpen(-1, -1, -1, motor)
+        if (mode == "direct" || mode == "auto" || !camera) {
+            // Motor-only always goes direct: fd mode needs the camera fd to anchor the device.
+            val r = nativeOpen(-1, -1, -1, motor, camera)
             out.append("direct: ").append(r)
             if (!r.startsWith("ERROR")) return out.toString().also { isOpen = true }
-            if (mode == "direct") return out.toString()
+            if (mode == "direct" || !camera) return out.toString()
         }
         val um = usb(ctx)
         val devs = kinectDevices(ctx)
@@ -134,7 +146,7 @@ object Kinect {
             closeConnections()
             return out.append("fd: no usable Kinect camera subdevice\n").toString()
         }
-        val r = nativeOpen(cam, fdOf { it.productId == MOTOR }, fdOf { it.productId in AUDIO }, motor)
+        val r = nativeOpen(cam, fdOf { it.productId == MOTOR }, fdOf { it.productId in AUDIO }, motor, true)
         out.append("fd: ").append(r)
         if (r.startsWith("ERROR")) closeConnections() else isOpen = true
         return out.toString()
@@ -184,11 +196,25 @@ object Kinect {
         depthSummary()?.let { append(it) }
     }
 
-    private fun depthFrame(): Triple<ShortArray, Int, Int>? {
+    fun depthFrame(): Triple<ShortArray, Int, Int>? {
         val dims = nativeDims()
         if (dims[0] == 0) return null
         val buf = ShortArray(dims[0] * dims[1])
         return if (nativeDepth(buf) > 0) Triple(buf, dims[0], dims[1]) else null
+    }
+
+    /** Latest depth frame into [buf] (reused by callers that poll); returns the frame count or 0. */
+    fun depthInto(buf: ShortArray): Long = nativeDepth(buf)
+
+    /** Depth size, or null when depth is off. */
+    fun depthDims(): Pair<Int, Int>? = nativeDims().let { if (it[0] == 0) null else it[0] to it[1] }
+
+    /** Latest 8-bit IR frame (w, h, bytes), or null when IR is off. */
+    fun irFrame(): Triple<ByteArray, Int, Int>? {
+        val dims = nativeDims()
+        if (dims[2] == 0 || dims[5] != 2) return null
+        val buf = ByteArray(dims[2] * dims[3])
+        return if (nativeVideo(buf) > 0) Triple(buf, dims[2], dims[3]) else null
     }
 
     /** Coverage and a coarse distance histogram: enough to see people in a room. */

@@ -90,6 +90,18 @@
             android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
+        <!-- Room setup with the remote (room plan v7): where every projector points. -->
+        <activity
+            android:name=".launcher.RoomActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
+        <!-- Settings → Kinect (plan kinect-lab v1, phase 4): depth view and tilt with the remote. -->
+        <activity
+            android:name=".launcher.KinectActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
         <service
             android:name=".AgentService"
             android:exported="false" />

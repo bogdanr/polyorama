@@ -248,7 +248,21 @@ class IdleView(ctx: Context) : View(ctx) {
     var wallName = ""
     var wall = 0
     var walls = 3
+    /** Where this picture sits in the room's wall strip (room plan v7), in wall widths; < 0 = by [wall]. */
+    var stripX0 = -1.0
+    var stripSpan = 1.0
+    var stripTotal = 0.0
     var timeMs: () -> Long = { System.currentTimeMillis() }
+
+    /**
+     * Room setup is open (room plan v7, S4/S5): every projector shows its big number and where it
+     * points; the one being moved glows and pulses. [setupRotation] 90/270 turns the tag so it
+     * reads upright on a vertical projector.
+     */
+    class SetupTag(val number: Int, val label: String, val moving: Boolean, val hint: String?)
+    var setup: SetupTag? = null
+    var setupRotation = 0
+    private val pTagRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
     private var identifyUntil = 0L
     private var identifyText = ""
@@ -304,10 +318,13 @@ class IdleView(ctx: Context) : View(ctx) {
         if (ambientFps > 0) {
             shaders()
             val t = timeMs() / 1000.0
-            val worldW = Design.W * max(3, walls)
+            val inRoom = stripX0 >= 0 && stripTotal > 0
+            val worldW = if (inRoom) Design.W * max(1.0, stripTotal) else (Design.W * max(3, walls)).toDouble()
+            val left = if (inRoom) stripX0 * Design.W else (wall * Design.W).toDouble()
+            val sx = if (inRoom) (1.0 / stripSpan) else 1.0
             blobs.forEachIndexed { i, b ->
                 val wx = worldW * (0.5 + 0.47 * sin(2 * PI * t / b.periodX + b.phase))
-                val x = (wx - wall * Design.W).toFloat()
+                val x = ((wx - left) * sx).toFloat()
                 val y = (Design.H / 2 + 230 * sin(2 * PI * t / b.periodY + b.phase * 1.7)).toFloat()
                 if (x < -b.radius || x > Design.W + b.radius) return@forEachIndexed
                 m.setTranslate(x, y)
@@ -315,7 +332,10 @@ class IdleView(ctx: Context) : View(ctx) {
                 c.drawCircle(x, y, b.radius, blobPaints[i])
             }
         }
-        if (picker) {
+        val tag = setup
+        if (tag != null) {
+            drawSetup(c, tag)
+        } else if (picker) {
             drawPicker(c)
         } else if (identifying) {
             pBig.color = Design.accent(wall)
@@ -326,6 +346,32 @@ class IdleView(ctx: Context) : View(ctx) {
             c.drawText(wallName, Design.W / 2, Design.H / 2 + 120f, pSub)
         }
         if (ambientFps > 0 && isShown) postInvalidateDelayed(1000L / ambientFps)
+        else if (tag?.moving == true && isShown) postInvalidateDelayed(50)
+    }
+
+    /** The setup tag: a ring and the number in this projector's colour, its spot under it. */
+    private fun drawSetup(c: Canvas, tag: SetupTag) {
+        val accent = Design.accent(tag.number - 1)
+        c.save()
+        if (setupRotation == 90 || setupRotation == 270) {
+            // Upright on a vertical projector: turned, and shrunk so the 1280-wide layout fits
+            // the panel's 720-px side. Same sense as RotationPass: 90 = the top on the right edge.
+            c.rotate(if (setupRotation == 90) 90f else -90f, Design.W / 2, Design.H / 2)
+            c.scale(Design.H / Design.W, Design.H / Design.W, Design.W / 2, Design.H / 2)
+        }
+        // The one being moved pulses gently; the others sit still and dimmer.
+        val pulse = if (tag.moving) (0.5f + 0.5f * sin(2 * PI * (SystemClock.uptimeMillis() % 1200) / 1200.0).toFloat()) else 0f
+        val alpha = if (tag.moving) 1f else 0.55f
+        pTagRing.color = Design.withAlpha(accent, alpha * (0.6f + 0.4f * pulse))
+        pTagRing.strokeWidth = if (tag.moving) 14f + 8f * pulse else 8f
+        c.drawCircle(Design.W / 2, 300f, 210f, pTagRing)
+        pBig.color = Design.withAlpha(accent, alpha)
+        c.drawText("${tag.number}", Design.W / 2, 300f + 112f, pBig)
+        pIdSub.color = Design.withAlpha(Design.TEXT, alpha)
+        c.drawText(tag.label, Design.W / 2, 590f, pIdSub)
+        pIdSub.color = Design.TEXT
+        tag.hint?.let { c.drawText(it, Design.W / 2, 660f, pPickHint) }
+        c.restore()
     }
 
     private fun drawPicker(c: Canvas) {

@@ -55,6 +55,9 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
      */
     @Volatile var peerSource: () -> List<String> = { prefs.peers }
 
+    /** The room's reading order and its ceiling/floor projectors (room plan v7, S6), by number. */
+    @Volatile private var roomOrder: Pair<List<Int>, Set<Int>> = emptyList<Int>() to emptySet()
+
     var node: RemoteNode = build(false)
         private set
 
@@ -67,6 +70,15 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
     private fun build(peers: Boolean) = RemoteNode(prefs.wall, Tiles.layout).also { n ->
         n.cluster = peers
         n.idleMs = prefs.idleMin * 60_000L
+        n.order = roomOrder.first
+        n.aside = roomOrder.second
+    }
+
+    /** The room changed: the remote's wall order follows it (no rebuild, the state stays). */
+    fun setRoom(order: List<Int>, aside: Set<Int>) {
+        if (roomOrder == (order to aside)) return
+        roomOrder = order to aside
+        exec { node.order = order; node.aside = aside; RemoteNode.Out(changed = true) }
     }
 
     fun start() {

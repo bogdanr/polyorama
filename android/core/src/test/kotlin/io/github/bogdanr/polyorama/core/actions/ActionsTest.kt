@@ -15,7 +15,7 @@ class ActionsTest {
         assertEquals(ids.size, ids.toSet().size)
         val ghosts = assertNotNull(Actions.byId("scene.ghosts"))
         assertEquals(Scope.SHARED, ghosts.scope)
-        assertEquals(listOf("style", "count", "boldness", "passes", "brightness"), ghosts.params.map { it.key })
+        assertEquals(listOf("style", "count", "boldness", "passes", "brightness", "sound"), ghosts.params.map { it.key })
         // Labels follow the launcher's string keys; numeric settings have none.
         assertEquals("set_ghosts_style", ghosts.param("style")!!.label)
         assertEquals(listOf("opt_cute", "opt_scary"), ghosts.param("style")!!.labels)

@@ -29,13 +29,14 @@ object Design {
     val FAINT = Color.rgb(0x2E, 0x2E, 0x2E)
     val ALERT = Color.rgb(0xFF, 0x5A, 0x4A)
 
-    /** One accent per wall, left → right; the same colour as "Identify" shows on that wall. */
+    /** One accent per projector number (0-based), the same colour as "Identify" shows on it. */
     private val ACCENTS = intArrayOf(
         Color.rgb(0x3F, 0xD8, 0xE8), // cyan
         Color.rgb(0xFF, 0xB5, 0x4A), // amber
         Color.rgb(0xFF, 0x5C, 0xA8), // magenta
         Color.rgb(0xA6, 0xE8, 0x6B), // lime
         Color.rgb(0xA8, 0x8B, 0xFF), // violet
+        Color.rgb(0x5A, 0x9B, 0xFF), // blue
     )
 
     fun accent(wall: Int): Int = ACCENTS[Math.floorMod(wall, ACCENTS.size)]
@@ -103,7 +104,7 @@ sealed class Art {
  */
 enum class Icon {
     POWER, POWER_ALL, SUN, KEYSTONE, IDENTIFY, FILM, SPARK, WAVES, GEAR, PLAY, PLEX, GLOBE, GRID, PULSE, APP,
-    TAG, MOON, THERMO, LOCK, CLOCK;
+    TAG, MOON, THERMO, LOCK, CLOCK, ROOM;
 
     fun draw(c: Canvas, r: RectF, paint: Paint) {
         val s = r.width() / 100f
@@ -206,6 +207,15 @@ enum class Icon {
                 path.moveTo(20f, 28f); path.lineTo(58f, 28f); path.lineTo(84f, 50f); path.lineTo(58f, 72f); path.lineTo(20f, 72f); path.close()
                 c.drawPath(path, p)
                 c.drawCircle(36f, 50f, 7f, p)
+            }
+            // The room unfolded (room plan v7): a wall in the middle, the walls beside it, the
+            // ceiling above and the floor below.
+            ROOM -> {
+                path.moveTo(36f, 8f); path.lineTo(64f, 8f); path.lineTo(64f, 36f); path.lineTo(92f, 36f)
+                path.lineTo(92f, 64f); path.lineTo(64f, 64f); path.lineTo(64f, 92f); path.lineTo(36f, 92f)
+                path.lineTo(36f, 64f); path.lineTo(8f, 64f); path.lineTo(8f, 36f); path.lineTo(36f, 36f); path.close()
+                c.drawPath(path, p)
+                c.drawRect(36f, 36f, 64f, 64f, p)
             }
             MOON -> {
                 // Crescent: outer circle (r 34) from (66,20) the long way to (66,80), inner circle

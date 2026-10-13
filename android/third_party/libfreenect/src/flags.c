@@ -217,15 +217,17 @@ FN_INTERNAL int send_cmd(freenect_device *dev, uint16_t cmd, void *cmdbuf, unsig
 		return res;
 	}
 
+	// HY300 PATCH: bounded poll (upstream loops forever while the camera answers 0 bytes).
+	int polls = 0;
 	do {
 		actual_len = fnusb_control(&dev->usb_cam, 0xc0, 0, 0, 0, ibuf, 0x200);
 		FN_FLOOD("send_cmd: actual length = %d\n", actual_len);
-		usleep(1);
-	} while ((actual_len == 0) || (actual_len == 0x200));
+		usleep(1000);
+	} while (((actual_len == 0) || (actual_len == 0x200)) && ++polls < 2000);
 	FN_SPEW("Control reply: %d\n", res);
 	if (actual_len < (int)sizeof(*rhdr)) {
-		FN_ERROR("send_cmd: Input control transfer failed (%d)\n", res);
-		return res;
+		FN_ERROR("send_cmd: Input control transfer failed (%d, %d polls)\n", actual_len, polls);
+		return actual_len < 0 ? actual_len : -1;
 	}
 	actual_len -= sizeof(*rhdr);
 

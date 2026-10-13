@@ -3,6 +3,7 @@ package io.github.bogdanr.polyorama.core
 import io.github.bogdanr.polyorama.core.light.LightState
 import io.github.bogdanr.polyorama.core.light.MaskFit
 import io.github.bogdanr.polyorama.core.light.Masks
+import io.github.bogdanr.polyorama.core.light.ShapeLint
 import io.github.bogdanr.polyorama.core.light.Transition
 import io.github.bogdanr.polyorama.core.scene.Scenes
 import kotlin.test.Test
@@ -126,14 +127,67 @@ class MasksTest {
     fun byIdAndStepWrapAround() {
         assertEquals(Masks.GLOW, Masks.byId("glow"))
         assertNull(Masks.byId("nope"))
-        assertEquals(Masks.GLOW, Masks.step("honeycomb", 1)) // wraps past the end
-        assertEquals(Masks.HONEYCOMB, Masks.step("glow", -1))
+        assertEquals(Masks.GLOW, Masks.step(Masks.all.last().id, 1)) // wraps past the end
+        assertEquals(Masks.all.last(), Masks.step("glow", -1))
     }
 
     @Test
     fun imageMasksCarryAnAsset() {
         assertTrue(Masks.HONEYCOMB.asset.isNotEmpty())
         assertTrue(Masks.all.all { it.kind == io.github.bogdanr.polyorama.core.light.MaskDef.Kind.PROCEDURAL || it.asset.isNotEmpty() })
+    }
+
+    @Test
+    fun idsAreUniqueAndShapesAnimate() {
+        assertEquals(Masks.all.size, Masks.all.map { it.id }.toSet().size)
+        assertTrue(Masks.SHAPES.all { it.animated && it.fps in 1..30 && it.asset == "shapes/${it.id}.glsl" })
+        assertFalse(Masks.GLOW.animated)
+    }
+}
+
+class ShapeLintTest {
+    private val ok = "vec3 shape(vec2 uv, vec2 p, vec2 w, float t) { return vec3(uv.x); }"
+
+    @Test
+    fun aMinimalShapePasses() = assertEquals(emptyList<String>(), ShapeLint.check(ok))
+
+    @Test
+    fun everyShippedShapeFollowsTheContract() {
+        val dir = java.io.File("../agent/src/main/assets/shapes")
+        assertTrue(dir.isDirectory, "run from android/core")
+        for (def in Masks.SHAPES) {
+            val f = java.io.File(dir, "${def.id}.glsl")
+            assertTrue(f.isFile, "missing ${f.path}")
+            assertEquals(emptyList<String>(), ShapeLint.check(f.readText()), def.id)
+        }
+        assertEquals(Masks.SHAPES.map { "${it.id}.glsl" }.toSet(), dir.list()!!.toSet())
+    }
+
+    @Test
+    fun refusesTheDangerousBits() {
+        fun bad(src: String) = assertTrue(ShapeLint.check(src).isNotEmpty(), src)
+        bad("float f() { return 1.0; }") // no entry point
+        bad("$ok\n$ok") // two
+        bad("#define X 1\n$ok")
+        bad("uniform float u_x;\n$ok")
+        bad("vec3 shape(vec2 uv, vec2 p, vec2 w, float t) { float a = 0.0; while (a < 1.0) a += 0.1; return vec3(a); }")
+        bad("vec3 shape(vec2 uv, vec2 p, vec2 w, float t) { float a = 0.0; for (int i = 0; i < 1000; i++) a += 0.1; return vec3(a); }")
+        bad("vec3 shape(vec2 uv, vec2 p, vec2 w, float t) { float a = 0.0; for (float i = 0.0; i < 9.0; i += 1.0) a += 0.1; return vec3(a); }")
+        bad("vec3 shape(vec2 uv, vec2 p, vec2 w, float t) { float a = 0.0; for (int i = 0; i < 9; i++) { i = 0; } return vec3(a); }".replace("i++", "j++"))
+        bad("vec3 shape(vec2 uv, vec2 p, vec2 w, float t) { float a = 0.0;" +
+            " for (int i = 0; i < 32; i++) { for (int j = 0; j < 32; j++) { a += 0.1; } } return vec3(a); }")
+        bad("vec3 shape(vec2 uv, vec2 p, vec2 w, float t) { discard; return vec3(0.0); }")
+        bad("vec3 shape(vec2 uv, vec2 p, vec2 w, float t) { return vec3(1.0); ") // unbalanced
+        bad(ok + "// \u00e9") // non-ASCII
+        bad(ok + "\n" + "//".padEnd(ShapeLint.MAX_BYTES, 'x'))
+    }
+
+    @Test
+    fun commentsDontCount() {
+        assertEquals(emptyList<String>(), ShapeLint.check("// while uniform #define\n/* discard\n main */\n$ok"))
+        assertEquals(emptyList<String>(), ShapeLint.check(
+            "vec3 shape(vec2 uv, vec2 p, vec2 w, float t) { float a = 0.0;" +
+                " for (int j = -1; j <= 1; j++) { for (int i = -1; i <= 1; i++) { a += 0.1; } } return vec3(a); }"))
     }
 }
 

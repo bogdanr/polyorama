@@ -98,10 +98,23 @@ object Ghosts {
     fun poses(seed: Long, perWall: Int, t: Double, worldW: Double, bold: Double, passes: Int): List<GhostPose> =
         (0 until population(perWall, worldW)).map { ghost(seed, it, t, worldW, bold) } + listOfNotNull(pass(seed, passes, t, worldW))
 
-    /** Rare event: a big wailing ghost sweeps across every wall in [PASS_S] (~3 s per wall). */
-    fun pass(seed: Long, passes: Int, t: Double, worldW: Double): GhostPose? {
+    /** Which of the [GhostSynth.VARIANTS] voices pass [e] sings (every wall picks the same). */
+    fun passVariant(seed: Long, e: SceneEvent): Int =
+        (Rnd.unit(seed, KIND_PASS + 50L, e.slot) * GhostSynth.VARIANTS).toInt().coerceIn(0, GhostSynth.VARIANTS - 1)
+
+    /** The pass crossing now, if any. */
+    fun passEvent(seed: Long, passes: Int, t: Double): SceneEvent? {
         val every = PASS_EVERY_S.getOrElse(passes) { 0.0 }
-        val e = Events.active(seed, KIND_PASS, every, PASS_S, t) ?: return null
+        return Events.active(seed, KIND_PASS, every, PASS_S, t)
+    }
+
+    /**
+     * Rare event: a big wailing ghost sweeps across every wall in [PASS_S] (~3 s per wall).
+     * With a [style] (0 cute, 1 scary) its mouth follows its voice ([GhostSynth.mouth]);
+     * without one it gapes the whole way.
+     */
+    fun pass(seed: Long, passes: Int, t: Double, worldW: Double, style: Int = -1): GhostPose? {
+        val e = passEvent(seed, passes, t) ?: return null
         val f = (t - e.startS) / PASS_S
         val dir = if (e.r1 < 0.5) 1.0 else -1.0
         val m = 1.5 * MARGIN
@@ -114,7 +127,7 @@ object Ghosts {
             tilt = -dir * 0.28,
             phase = t * 2.2,
             flip = dir,
-            mouth = 1.0,
+            mouth = if (style < 0) 1.0 else GhostSynth.mouth(style, passVariant(seed, e), t - e.startS),
         )
     }
 

@@ -26,23 +26,33 @@ data class Layout(val cards: List<Int>, val homePage: Int) {
  * [pagesOf] spreads the pages over the live walls in wall order (one wall → every page on it;
  * 3 pages on 3 walls → one page each; 2 walls → 0,1 | 2). Panorama draws with [panoramaPage]:
  * the inactive walls show the neighbours of the active wall's page and move with it.
+ *
+ * "Wall order" is [order] when given: the projector numbers in the room's reading order (room
+ * plan v7, S6; every unit derives it from the same replicated room). Empty = number order, as
+ * before rooms existed. Numbers missing from [order] come after it, by number.
  */
 object Walls {
-    fun active(target: Int, layout: Layout, live: List<Int>): Int {
+    fun rank(wall: Int, order: List<Int>): Int = order.indexOf(wall).let { if (it >= 0) it else order.size + wall }
+
+    fun sort(live: List<Int>, order: List<Int> = emptyList()): List<Int> =
+        if (order.isEmpty()) live.sorted() else live.sortedBy { rank(it, order) }
+
+    fun active(target: Int, layout: Layout, live: List<Int>, order: List<Int> = emptyList()): Int {
         if (live.isEmpty()) return -1
         if (target in live) return target
-        if (target < 0) return wallFor(layout.homePage, layout.pages, live)
-        return live.sorted().minByOrNull { kotlin.math.abs(it - target) * 2 + if (it > target) 1 else 0 }!!
+        if (target < 0) return wallFor(layout.homePage, layout.pages, live, order)
+        val t = rank(target, order)
+        return sort(live, order).minByOrNull { val r = rank(it, order); kotlin.math.abs(r - t) * 2 + if (r > t) 1 else 0 }!!
     }
 
-    fun wallFor(page: Int, pages: Int, live: List<Int>): Int {
+    fun wallFor(page: Int, pages: Int, live: List<Int>, order: List<Int> = emptyList()): Int {
         require(live.isNotEmpty())
-        val sorted = live.sorted()
+        val sorted = sort(live, order)
         return sorted[(page.coerceIn(0, pages - 1) * sorted.size) / pages]
     }
 
-    fun pagesOf(wall: Int, pages: Int, live: List<Int>): List<Int> =
-        (0 until pages).filter { wallFor(it, pages, live) == wall }
+    fun pagesOf(wall: Int, pages: Int, live: List<Int>, order: List<Int> = emptyList()): List<Int> =
+        (0 until pages).filter { wallFor(it, pages, live, order) == wall }
 
     /**
      * Panorama: the page row is one strip across the room, centred on the active wall. A wall
@@ -50,8 +60,8 @@ object Walls {
      * one, so every wall slides along when the remote moves to another page. Null = no page
      * falls on this wall (past either end of the row, or the wall is not live).
      */
-    fun panoramaPage(wall: Int, active: Int, page: Int, pages: Int, live: List<Int>): Int? {
-        val sorted = live.sorted()
+    fun panoramaPage(wall: Int, active: Int, page: Int, pages: Int, live: List<Int>, order: List<Int> = emptyList()): Int? {
+        val sorted = sort(live, order)
         val me = sorted.indexOf(wall)
         val a = sorted.indexOf(active)
         if (me < 0 || a < 0) return null
@@ -78,7 +88,7 @@ sealed class Effect {
 object Nav {
     data class Result(val state: UiState, val effect: Effect? = null, val changed: Boolean = true)
 
-    fun reduce(s: UiState, p: Press, layout: Layout, writer: Int, live: List<Int> = listOf(writer)): Result {
+    fun reduce(s: UiState, p: Press, layout: Layout, writer: Int, live: List<Int> = listOf(writer), order: List<Int> = emptyList()): Result {
         val clean = s.sanitized(layout)
         val focus = clean.focus
         val page = clean.page
@@ -98,7 +108,7 @@ object Nav {
             strip = -1,
         )
         val none = Result(s, changed = false)
-        val walls = live.sorted()
+        val walls = Walls.sort(live, order)
 
         if (p.key == Key.HOME) return Result(next(layout.homePage, focus[layout.homePage]))
         when (s.overlay) {

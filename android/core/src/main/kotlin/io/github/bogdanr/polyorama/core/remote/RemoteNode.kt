@@ -31,6 +31,13 @@ class RemoteNode(
     var awake = true
     /** 0 = never: otherwise the active wall dims to ambient after this long without a press. */
     var idleMs = 0L
+    /** Projector numbers in the room's reading order ([Walls]); empty = number order. */
+    var order: List<Int> = emptyList()
+    /**
+     * Projectors on the ceiling or the floor (room plan v7): they don't take menu pages while a
+     * wall projector is live; alone, they do. Every unit has the same room, so all agree.
+     */
+    var aside: Set<Int> = emptySet()
 
     var state = UiState(rev = 0, writer = -1, page = layout.homePage, focus = List(layout.pages) { 0 })
         private set
@@ -46,22 +53,24 @@ class RemoteNode(
     fun live(nowMs: Long): List<Int> {
         val l = if (cluster) peers.filter { nowMs - it.value <= liveTimeoutMs }.keys.toMutableList() else mutableListOf()
         if (awake) l += wall
-        return l.distinct().sorted()
+        val all = l.distinct()
+        val menu = all.filter { it !in aside }.ifEmpty { all }
+        return Walls.sort(menu, order)
     }
 
     /** The wall the remote commands now, or -1 if nothing is awake. */
-    fun activeWall(nowMs: Long): Int = Walls.active(state.target, layout, live(nowMs))
+    fun activeWall(nowMs: Long): Int = Walls.active(state.target, layout, live(nowMs), order)
 
     fun isActive(nowMs: Long) = activeWall(nowMs) == wall
 
     /** Pages assigned to this wall by wall order, given who is live now. */
-    fun myPages(nowMs: Long): List<Int> = live(nowMs).let { if (it.isEmpty()) emptyList() else Walls.pagesOf(wall, layout.pages, it) }
+    fun myPages(nowMs: Long): List<Int> = live(nowMs).let { if (it.isEmpty()) emptyList() else Walls.pagesOf(wall, layout.pages, it, order) }
 
     /** The page this wall shows in panorama mode: a neighbour of the active wall's page, or null. */
     fun panoramaPage(nowMs: Long): Int? {
         val l = live(nowMs)
         if (l.isEmpty()) return null
-        return Walls.panoramaPage(wall, Walls.active(state.target, layout, l), state.sanitized(layout).page, layout.pages, l)
+        return Walls.panoramaPage(wall, Walls.active(state.target, layout, l, order), state.sanitized(layout).page, layout.pages, l, order)
     }
 
     /** A key heard by this unit's IR receiver. */
@@ -139,6 +148,8 @@ class RemoteNode(
         old.pool.since(Long.MIN_VALUE).forEach { pool.offer(it) }
         lastInputMs = old.lastInputMs
         seq = old.seq
+        order = old.order
+        aside = old.aside
     }
 
     private fun handle(p: Press, nowMs: Long): Out {
@@ -152,7 +163,7 @@ class RemoteNode(
 
     private fun apply(p: Press, nowMs: Long): Out {
         if (state.covers(p, windowMs)) return Out()
-        val r = Nav.reduce(mine(), p, layout, wall, live(nowMs))
+        val r = Nav.reduce(mine(), p, layout, wall, live(nowMs), order)
         if (!r.changed) return Out()
         applied++
         return write(r.state) + Out(effects = listOfNotNull(r.effect))

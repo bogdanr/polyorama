@@ -100,7 +100,8 @@ class LightActivity : Activity() {
         "beam" -> getString(R.string.mask_beam)
         "panel" -> getString(R.string.mask_panel)
         "honeycomb" -> getString(R.string.mask_honeycomb)
-        else -> getString(R.string.mask_glow)
+        Masks.DEFAULT -> getString(R.string.mask_glow)
+        else -> Masks.byId(id)?.name ?: getString(R.string.mask_glow) // animated shapes: catalogue name
     }
 
     private fun transName(t: Transition): String = when (t) {

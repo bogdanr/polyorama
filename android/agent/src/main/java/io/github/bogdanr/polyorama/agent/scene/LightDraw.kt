@@ -29,8 +29,14 @@ class LightDraw(private val ctx: Context) : SceneDraw {
     private var uMask = 0
     private var tex = 0
     private var texFor = ""
+    val shapes = ShapeDraw(ctx)
+
+    /** Frame rate the last drawn light needs while settled: an animated shape's own, else 0. */
+    var shapeFps = 0
+        private set
 
     override fun created() {
+        shapes.created()
         prog = Gl.program(VS, FS)
         uRes = glGetUniformLocation(prog, "u_res")
         uColor = glGetUniformLocation(prog, "u_color")
@@ -57,11 +63,22 @@ class LightDraw(private val ctx: Context) : SceneDraw {
         val wipe = if (wiped) fade else 1.0
         val trans = if (!wiped) 0 else if (l.transition == Transition.SWEEP) 1 else 2
 
+        // An animated shape (plan light-shapes v2): a trial pushed to this wall, or a catalogue
+        // shape. One that doesn't compile falls through to the plain glow below.
+        val trial = s.trial
+        val key = if (trial != null) shapes.forTrial(trial)
+            else if (def.kind == MaskDef.Kind.SHADER) shapes.forMask(def) else null
+        if (key != null) {
+            shapeFps = trial?.fps ?: def.fps
+            return shapes.draw(key, s, tS, w, h, lamp, alpha.toFloat(), trans, wipe.toFloat(), finish = trial != null)
+        }
+        shapeFps = 0
+
         val kind = when (def.id) {
             "wash" -> 1
             "beam" -> 2
             "panel" -> 3
-            else -> if (def.kind == MaskDef.Kind.IMAGE) 4 else 0
+            else -> if (def.kind == MaskDef.Kind.IMAGE) 4 else 0 // a broken shape: the glow
         }
         if (kind == 4) uploadMask(def, w, h)
 

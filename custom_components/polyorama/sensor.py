@@ -1,4 +1,4 @@
-"""Sensors: temperatures, load, memory, storage, Wi-Fi, lifetime counters."""
+"""Sensors: temperature, load, memory, storage, Wi-Fi, lifetime counters."""
 
 from __future__ import annotations
 
@@ -63,6 +63,24 @@ def _lamp_hours(t: dict[str, Any]) -> float | None:
     return None if s is None else round(s / 3600, 2)
 
 
+def _temperature(t: dict[str, Any]) -> float | None:
+    """The projector's temperature: the agent's `temp.c` (the hotter of CPU and GPU, which track
+    closely); older agents only send both, so take the higher one."""
+    c = _positive(_get(t, "temp", "c"))
+    if c is not None:
+        return c
+    both = [v for v in (_positive(_get(t, "temp", k)) for k in ("cpu_c", "gpu_c")) if v is not None]
+    return max(both) if both else None
+
+
+def _max_temperature(t: dict[str, Any]) -> float | None:
+    c = _positive(_get(t, "counters", "max_c"))
+    if c is not None:
+        return c
+    both = [v for v in (_positive(_get(t, "counters", k)) for k in ("max_cpu_c", "max_gpu_c")) if v is not None]
+    return max(both) if both else None
+
+
 @dataclass(frozen=True, kw_only=True)
 class PolyoramaSensorDescription(SensorEntityDescription):
     value: Callable[[dict[str, Any]], Any]
@@ -70,22 +88,13 @@ class PolyoramaSensorDescription(SensorEntityDescription):
 
 SENSORS: tuple[PolyoramaSensorDescription, ...] = (
     PolyoramaSensorDescription(
-        key="cpu_temperature",
-        translation_key="cpu_temperature",
+        key="temperature",
+        translation_key="temperature",
         device_class=SensorDeviceClass.TEMPERATURE,
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         suggested_display_precision=1,
-        value=lambda t: _positive(_get(t, "temp", "cpu_c")),
-    ),
-    PolyoramaSensorDescription(
-        key="gpu_temperature",
-        translation_key="gpu_temperature",
-        device_class=SensorDeviceClass.TEMPERATURE,
-        state_class=SensorStateClass.MEASUREMENT,
-        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
-        suggested_display_precision=1,
-        value=lambda t: _positive(_get(t, "temp", "gpu_c")),
+        value=_temperature,
     ),
     PolyoramaSensorDescription(
         key="cpu_usage",
@@ -185,13 +194,13 @@ SENSORS: tuple[PolyoramaSensorDescription, ...] = (
         value=lambda t: _positive(_get(t, "counters", "boot_count")),
     ),
     PolyoramaSensorDescription(
-        key="max_cpu_temperature",
-        translation_key="max_cpu_temperature",
+        key="max_temperature",
+        translation_key="max_temperature",
         device_class=SensorDeviceClass.TEMPERATURE,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         suggested_display_precision=1,
         entity_category=EntityCategory.DIAGNOSTIC,
-        value=lambda t: _positive(_get(t, "counters", "max_cpu_c")),
+        value=_max_temperature,
     ),
 )
 

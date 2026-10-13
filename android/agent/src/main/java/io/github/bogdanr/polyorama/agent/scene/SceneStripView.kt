@@ -44,7 +44,7 @@ object SceneText {
         "moon.stars" -> ctx.getString(R.string.set_moon_stars)
         "moon.motion" -> ctx.getString(R.string.set_moon_motion)
         "cemetery.wind" -> ctx.getString(R.string.set_cemetery_wind)
-        "cemetery.sound" -> ctx.getString(R.string.set_cemetery_sound)
+        "cemetery.sound", "ghosts.sound" -> ctx.getString(R.string.set_cemetery_sound)
         else -> key
     }
 

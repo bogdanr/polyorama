@@ -47,14 +47,23 @@ class SettingsActivity : Activity() {
             }) }, getString(R.string.set_display_hint)) {
                 p.display = cycle(p.display, it)
             },
-            Row(getString(R.string.set_wall), { "${p.wall + 1}  (${resources.getStringArray(R.array.wall_positions)[p.wall]})" },
-                getString(R.string.set_wall_hint)) { p.wall = Math.floorMod(p.wall + it, 5) },
+            // The projector's number is its name tag and colour (room plan v7); where it points is Room.
+            Row(getString(R.string.set_wall), { "${p.wall + 1}" },
+                getString(R.string.set_wall_hint)) { p.wall = Math.floorMod(p.wall + it, io.github.bogdanr.polyorama.core.room.Room.MAX) },
+            Row(getString(R.string.room_title), { getString(R.string.set_light_value, getString(R.string.room_title)) },
+                getString(R.string.room_hint)) { d -> if (d > 0) startActivity(Intent(this, RoomActivity::class.java)) },
             // Apps (apps plan v2, Phase C): one row opens the picker, where ◀▶ moves between slots.
             Row(getString(R.string.set_apps), { getString(R.string.set_apps_value, p.apps.count { it.packageName.isNotEmpty() }, Tiles.APPS_SLOTS) },
                 getString(R.string.set_apps_hint)) { d -> if (d > 0) startActivity(Intent(this, AppPickerActivity::class.java)) },
             // The on-wall Light menu (plan light-fixtures v3): the lamp without Home Assistant.
             Row(getString(R.string.set_light), { getString(R.string.set_light_value, getString(R.string.light_title)) },
                 getString(R.string.set_light_hint)) { d -> if (d > 0) startActivity(Intent(this, LightActivity::class.java)) },
+            // Kinect lab (plan kinect-lab v1, phase 4): this unit's depth view, tilt with the remote.
+            Row(getString(R.string.kinect_title), { getString(when (AgentService.instance?.let { s -> runCatching { s.kinect.status }.getOrNull() }) {
+                null, "none", "no_probe" -> R.string.kinect_row_none
+                "blocked" -> R.string.kinect_row_blocked
+                else -> R.string.kinect_row_ok
+            }) }, getString(R.string.set_kinect_hint)) { d -> if (d > 0) startActivity(Intent(this, KinectActivity::class.java)) },
             Row(getString(R.string.set_idle), { getString(when (p.idle) {
                 LauncherPrefs.Idle.AMBIENT -> R.string.idle_ambient
                 LauncherPrefs.Idle.CLOCK -> R.string.idle_clock

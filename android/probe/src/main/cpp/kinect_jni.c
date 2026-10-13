@@ -21,6 +21,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/resource.h>
 #include <libusb.h>
 #include <libfreenect.h>
 
@@ -41,6 +42,7 @@ static volatile int ev_running;
 static int ev_started;
 static const char *open_mode = "closed";
 static long ev_errors;
+static int cam_open; /* 0 when opened motor-only (camera=0) */
 
 static int depth_on, video_kind; /* video_kind: 0 none, 1 RGB, 2 IR */
 
@@ -120,7 +122,10 @@ static void video_cb(freenect_device *d, void *data, uint32_t ts) { (void)d; str
 
 static void *ev_loop(void *arg) {
     (void)arg;
-    logf_("event thread up");
+    /* Iso completions must be reaped quickly or packets are lost (urgent-audio priority,
+     * allowed for an app's own threads). */
+    int pr = setpriority(PRIO_PROCESS, (id_t)gettid(), -16);
+    logf_("event thread up (nice -16: %s)", pr == 0 ? "ok" : "refused");
     while (ev_running) {
         struct timeval tv = { 0, 100000 };
         int r = freenect_process_events_timeout(fctx, &tv);
@@ -160,6 +165,7 @@ static void close_locked(void) {
     if (usb) { libusb_exit(usb); usb = NULL; }
     freenect_android_set_usb_fds(-1, -1, -1);
     open_mode = "closed";
+    cam_open = 0;
 }
 
 /* ---- JNI ---- */
@@ -193,10 +199,11 @@ Java_io_github_bogdanr_polyorama_probe_Kinect_nativeUsbList(JNIEnv *env, jclass 
     return (*env)->NewStringUTF(env, out);
 }
 
-/* camFd < 0: direct mode. Otherwise fd mode with UsbManager descriptors (-1 = absent). */
+/* camFd < 0: direct mode. Otherwise fd mode with UsbManager descriptors (-1 = absent).
+ * camera=false (direct only): open just the motor, i.e. tilt, LED and accelerometer. */
 JNIEXPORT jstring JNICALL
 Java_io_github_bogdanr_polyorama_probe_Kinect_nativeOpen(JNIEnv *env, jclass cls, jint camFd, jint motorFd, jint audioFd,
-                                       jboolean motor) {
+                                       jboolean motor, jboolean camera) {
     (void)cls;
     pthread_mutex_lock(&ctl);
     if (fctx) {
@@ -220,7 +227,8 @@ Java_io_github_bogdanr_polyorama_probe_Kinect_nativeOpen(JNIEnv *env, jclass cls
     }
     freenect_set_log_level(fctx, FREENECT_LOG_NOTICE);
     freenect_set_log_callback(fctx, fn_log);
-    freenect_select_subdevices(fctx, (freenect_device_flags)(FREENECT_DEVICE_CAMERA |
+    if (fdmode) camera = JNI_TRUE;
+    freenect_select_subdevices(fctx, (freenect_device_flags)((camera ? FREENECT_DEVICE_CAMERA : 0) |
                                                             (motor ? FREENECT_DEVICE_MOTOR : 0)));
     if (!fdmode) {
         int n = freenect_num_devices(fctx);
@@ -238,7 +246,8 @@ Java_io_github_bogdanr_polyorama_probe_Kinect_nativeOpen(JNIEnv *env, jclass cls
         pthread_mutex_unlock(&ctl);
         return js(env, "ERROR freenect_open_device: %d (see /kinect/log)\n", r);
     }
-    open_mode = fdmode ? "fd" : "direct";
+    open_mode = fdmode ? "fd" : camera ? "direct" : "direct (motor only)";
+    cam_open = camera ? 1 : 0;
     ev_errors = 0;
     ev_running = 1;
     ev_started = pthread_create(&ev_thread, NULL, ev_loop, NULL) == 0;
@@ -253,6 +262,7 @@ Java_io_github_bogdanr_polyorama_probe_Kinect_nativeStart(JNIEnv *env, jclass cl
     (void)cls;
     pthread_mutex_lock(&ctl);
     if (!fdev) { pthread_mutex_unlock(&ctl); return js(env, "ERROR not open\n"); }
+    if (!cam_open) { pthread_mutex_unlock(&ctl); return js(env, "ERROR opened motor-only (camera=0)\n"); }
     if (depth_on) { freenect_stop_depth(fdev); depth_on = 0; }
     if (video_kind) { freenect_stop_video(fdev); video_kind = 0; }
     char msg[512];
@@ -314,6 +324,47 @@ Java_io_github_bogdanr_polyorama_probe_Kinect_nativeStats(JNIEnv *env, jclass cl
     if (video_kind) stream_line(v, sizeof v, video_kind == 1 ? "video RGB" : "video IR", &video_s, t);
     pthread_mutex_unlock(&frames);
     return js(env, "mode: %s\nevent errors: %ld\n%s%s", open_mode, ev_errors, d, v);
+}
+
+static double stream_fps(stream_t *s) {
+    double span = s->t_last - s->t_first;
+    return s->count > 1 && span > 0 ? (s->count - 1) * 1000.0 / span : 0.0;
+}
+
+/* [open, camOpen, depthOn, depthCount, depthFps, depthAgeMs, videoKind, videoCount, videoFps, videoAgeMs,
+ *  eventErrors] for the JSON state (no text parsing on the Kotlin side). */
+JNIEXPORT jdoubleArray JNICALL
+Java_io_github_bogdanr_polyorama_probe_Kinect_nativeNumbers(JNIEnv *env, jclass cls) {
+    (void)cls;
+    double t = now_ms();
+    pthread_mutex_lock(&frames);
+    jdouble v[11] = { fctx != NULL, cam_open, depth_on, (double)depth_s.count, depth_on ? stream_fps(&depth_s) : 0,
+                      depth_on && depth_s.count ? t - depth_s.t_last : -1, video_kind, (double)video_s.count,
+                      video_kind ? stream_fps(&video_s) : 0, video_kind && video_s.count ? t - video_s.t_last : -1,
+                      (double)ev_errors };
+    pthread_mutex_unlock(&frames);
+    jdoubleArray a = (*env)->NewDoubleArray(env, 11);
+    (*env)->SetDoubleArrayRegion(env, a, 0, 11, v);
+    return a;
+}
+
+/* [ok, tiltDeg, motorStatus, ax, ay, az] (m/s^2), or ok=0 when not open / the read failed. */
+JNIEXPORT jdoubleArray JNICALL
+Java_io_github_bogdanr_polyorama_probe_Kinect_nativeAccel(JNIEnv *env, jclass cls) {
+    (void)cls;
+    jdouble v[6] = { 0 };
+    pthread_mutex_lock(&ctl);
+    if (fdev && freenect_update_tilt_state(fdev) >= 0) { /* returns the bytes read (10) */
+        freenect_raw_tilt_state *st = freenect_get_tilt_state(fdev);
+        double x = 0, y = 0, z = 0;
+        freenect_get_mks_accel(st, &x, &y, &z);
+        v[0] = 1; v[1] = freenect_get_tilt_degs(st); v[2] = (int)freenect_get_tilt_status(st);
+        v[3] = x; v[4] = y; v[5] = z;
+    }
+    pthread_mutex_unlock(&ctl);
+    jdoubleArray a = (*env)->NewDoubleArray(env, 6);
+    (*env)->SetDoubleArrayRegion(env, a, 0, 6, v);
+    return a;
 }
 
 /* [depthW, depthH, videoW, videoH, videoBytesPerPixel, videoKind] */

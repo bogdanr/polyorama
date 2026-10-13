@@ -998,14 +998,21 @@ FN_INTERNAL int fnusb_stop_iso(fnusb_dev *dev, fnusb_isoc_stream *strm)
 	return 0;
 }
 
+/*
+ * HY300 PATCH: finite timeouts. Upstream waits forever (timeout 0), so a Kinect
+ * that stops answering (no 12 V, brown-out, hub hiccup) hung freenect_open_device()
+ * and every caller holding the probe's Kinect lock. Fail with LIBUSB_ERROR_TIMEOUT.
+ */
+#define FN_HY300_USB_TIMEOUT_MS 2000
+
 FN_INTERNAL int fnusb_control(fnusb_dev *dev, uint8_t bmRequestType, uint8_t bRequest, uint16_t wValue, uint16_t wIndex, uint8_t *data, uint16_t wLength)
 {
-	return libusb_control_transfer(dev->dev, bmRequestType, bRequest, wValue, wIndex, data, wLength, 0);
+	return libusb_control_transfer(dev->dev, bmRequestType, bRequest, wValue, wIndex, data, wLength, FN_HY300_USB_TIMEOUT_MS);
 }
 
 FN_INTERNAL int fnusb_bulk(fnusb_dev *dev, uint8_t endpoint, uint8_t *data, int len, int *transferred) {
 	*transferred = 0;
-	return libusb_bulk_transfer(dev->dev, endpoint, data, len, transferred, 0);
+	return libusb_bulk_transfer(dev->dev, endpoint, data, len, transferred, FN_HY300_USB_TIMEOUT_MS);
 }
 
 FN_INTERNAL int fnusb_num_interfaces(fnusb_dev *dev) {

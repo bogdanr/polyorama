@@ -72,6 +72,63 @@ class TelemetryTest {
         assertEquals(listOf(Double.NaN, Double.NaN, Double.NaN, 2.0), r.series().values[0].toList())
     }
 
+    @Test fun ringMaxChannelKeepsAShortEvent() {
+        // Channel 1 is a state (alarm level): one warning sample in the minute must survive.
+        val r = HistoryRing(channels = 2, capacity = 4, bucketMs = 1000, maxChannels = setOf(1))
+        r.add(0, doubleArrayOf(60.0, 0.0))
+        r.add(250, doubleArrayOf(70.0, 1.0))
+        r.add(500, doubleArrayOf(80.0, 0.0))
+        val s = r.series()
+        assertEquals(70.0, s.values[0].last(), 1e-9)
+        assertEquals(1.0, s.values[1].last(), 1e-9)
+        r.add(1_000, doubleArrayOf(Double.NaN, 0.0))
+        assertEquals(listOf(1.0, 0.0), r.series(2).values[1].toList())
+    }
+
+    @Test fun ringTrimDropsLeadingEmptyBuckets() {
+        val r = HistoryRing(channels = 1, capacity = 10, bucketMs = 1000)
+        r.add(5_000, doubleArrayOf(1.0))
+        r.add(7_000, doubleArrayOf(3.0))
+        val s = r.series(trim = true)
+        assertEquals(5_000, s.startMs)
+        assertEquals(listOf(1.0, Double.NaN, 3.0), s.values[0].toList())
+        assertEquals(10, r.series().values[0].size) // untrimmed: the whole window
+        assertEquals(listOf(3.0), r.series(1, trim = true).values[0].toList())
+    }
+
+    @Test fun ringRoundTripsThroughTextByChannelName() {
+        val a = HistoryRing(channels = 2, capacity = 5, bucketMs = 1000, maxChannels = setOf(1))
+        for (t in 0L until 8_000L step 500) a.add(t, doubleArrayOf(t / 1000.0 + 0.04, if (t == 6_500L) 2.0 else 0.0))
+        val text = a.encode(listOf("temp_c", "alarm"))
+        // Five newest buckets only (3..7), averages rounded to 0.1.
+        assertEquals(6, text.lines().count { it.isNotEmpty() })
+        val b = HistoryRing(channels = 2, capacity = 5, bucketMs = 1000, maxChannels = setOf(1))
+        assertEquals(5, b.load(text, listOf("temp_c", "alarm")))
+        val s = b.series()
+        assertEquals(3_000, s.startMs)
+        assertEquals(listOf(3.3, 4.3, 5.3, 6.3, 7.3), s.values[0].toList())
+        assertEquals(listOf(0.0, 0.0, 0.0, 2.0, 0.0), s.values[1].toList())
+
+        // A new channel list: known names map, unknown ones are dropped, new ones stay empty.
+        val c = HistoryRing(channels = 2, capacity = 5, bucketMs = 1000)
+        assertEquals(5, c.load(text, listOf("alarm", "wifi_dbm")))
+        assertEquals(listOf(0.0, 0.0, 0.0, 2.0, 0.0), c.series().values[0].toList())
+        assertTrue(c.series().values[1].all { it.isNaN() })
+    }
+
+    @Test fun ringLoadToleratesGarbage() {
+        val r = HistoryRing(channels = 1, capacity = 5, bucketMs = 1000)
+        assertEquals(0, r.load("", listOf("x")))
+        assertEquals(0, r.load("not a history\n1 2\n", listOf("x")))
+        assertEquals(0, r.load("history v1 bucket_ms=60000 channels=x\n1 2\n", listOf("x"))) // other bucket size
+        assertEquals(2, r.load("history v1 bucket_ms=1000 channels=x\n3 1.5\nbad line\n4 x,y\nzz 1\n4 2\n", listOf("x")))
+        assertEquals(listOf(1.5, 2.0), r.series(2).values[0].toList())
+        // Way older than the file's newest bucket: outside the window, not loaded.
+        val far = HistoryRing(channels = 1, capacity = 5, bucketMs = 1000)
+        assertEquals(1, far.load("history v1 bucket_ms=1000 channels=x\n1 9\n100 1\n", listOf("x")))
+        assertEquals(100_000, far.series(trim = true).startMs)
+    }
+
     // --- Counters / UsageMeter -------------------------------------------------------------
 
     private fun runShow(m: UsageMeter, fromMs: Long, toMs: Long, stepMs: Long, lamp: Boolean, saves: MutableList<String>? = null) {

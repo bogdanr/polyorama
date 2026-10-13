@@ -1,0 +1,489 @@
+package io.github.bogdanr.polyorama.agent
+
+import android.content.Context
+import io.github.bogdanr.polyorama.agent.scene.SceneView.Placement
+import io.github.bogdanr.polyorama.core.cluster.Keys
+import io.github.bogdanr.polyorama.core.room.Advanced
+import io.github.bogdanr.polyorama.core.room.Arrange
+import io.github.bogdanr.polyorama.core.room.Face
+import io.github.bogdanr.polyorama.core.room.Shape
+import io.github.bogdanr.polyorama.core.room.Pt
+import io.github.bogdanr.polyorama.core.room.Role
+import io.github.bogdanr.polyorama.core.room.Warp
+import io.github.bogdanr.polyorama.core.room.Dir
+import io.github.bogdanr.polyorama.core.room.Geometry
+import io.github.bogdanr.polyorama.core.room.Kind
+import io.github.bogdanr.polyorama.core.room.Pose
+import io.github.bogdanr.polyorama.core.room.PoseFilter
+import io.github.bogdanr.polyorama.core.room.PoseSensor
+import io.github.bogdanr.polyorama.core.room.Room
+import io.github.bogdanr.polyorama.core.room.Surface
+import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
+
+/**
+ * The room on this unit (room plan v7): where every projector points, shared through the
+ * cluster document, plus this unit's tilt sensor.
+ *
+ *  - `room`: what people chose ([Room.encode]); `pose.<unit>`: what each unit's sensor says
+ *    ("off" = detection switched off on that unit). Every unit resolves the same room from them.
+ *  - `room.setup`: a setup screen is open somewhere; every wall then shows its number tag.
+ *
+ * The sensor: only [PoseSensor.PATH], read only. Nothing here writes to the sensor or to
+ * `sensor_offset` (README "Firmware facts and safety").
+ */
+class RoomService(private val svc: AgentService) {
+    private val prefs = svc.getSharedPreferences("agent", Context.MODE_PRIVATE)
+    private val listeners = CopyOnWriteArrayList<() -> Unit>()
+    @Volatile private var running = true
+    private val filter = PoseFilter()
+    val history = RoomHistory(File(svc.filesDir, "room_history.txt"))
+
+    /** Last raw reading (x, y, z counts), for the API. */
+    @Volatile var raw: DoubleArray? = null
+        private set
+    @Volatile var sensorError: String? = null
+        private set
+
+    /** This unit's stable pose (null until it has held for a few seconds, or no sensor). */
+    val pose: Pose? get() = filter.pose
+
+    var detect: Boolean
+        get() = prefs.getBoolean(PREF_DETECT, true)
+        set(v) {
+            val e = prefs.edit().putBoolean(PREF_DETECT, v)
+            if (v && !detect) e.putBoolean(PREF_MIRROR_PIN, false) // back to automatic: the mirror too
+            e.apply()
+            publishPose()
+        }
+
+    /** The user chose the projection mode (front/rear/ceiling) himself: the sensor leaves it alone. */
+    fun pinMirror() = prefs.edit().putBoolean(PREF_MIRROR_PIN, true).apply()
+
+    val mirrorPinned get() = prefs.getBoolean(PREF_MIRROR_PIN, false)
+
+    fun onChange(l: () -> Unit) { listeners += l }
+    fun offChange(l: () -> Unit) { listeners -= l }
+
+    fun start() {
+        svc.store.onChange { es ->
+            if (es.any { it.key == Keys.ROOM }) history.record(svc.store.doc.get(Keys.ROOM))
+            if (es.any { it.key == Keys.ROOM || it.key == Keys.ROOM_SETUP || it.key.startsWith(Keys.POSE) || it.key.startsWith(Keys.MEMBER) || it.key.startsWith(Keys.ROOM_KEYSTONE) }) changed()
+        }
+        publishPose()
+        thread(name = "room-pose", isDaemon = true) { loop() }
+        thread(name = "room-keystone", isDaemon = true) {
+            while (running) { try { publishKeystone() } catch (_: Exception) {}; Thread.sleep(10_000) }
+        }
+    }
+
+    fun stop() { running = false }
+
+    private fun loop() {
+        val f = File(PoseSensor.PATH)
+        var logged = false
+        while (running) {
+            try {
+                val v = PoseFilter.parse(f.readText())
+                if (v != null) {
+                    raw = v
+                    sensorError = null
+                    val before = filter.pose
+                    if (filter.feed(v[0], v[1], v[2], android.os.SystemClock.elapsedRealtime())) {
+                        AgentLog.add("room: pose ${filter.pose?.encode()} (xyz ${v.joinToString(",") { it.toInt().toString() }})")
+                        publishPose()
+                        followFlip(before, filter.pose)
+                        if (before != null) bumped()
+                    }
+                }
+            } catch (e: Exception) {
+                sensorError = "${e.javaClass.simpleName}: ${e.message}"
+                if (!logged) { AgentLog.add("room: sensor: $sensorError"); logged = true }
+            }
+            Thread.sleep(if (svc.power.interactive) PoseSensor.AWAKE_MS else PoseSensor.SLEEP_MS)
+        }
+    }
+
+    /**
+     * Hung upside down / put back upright while running: the picture follows (front <-> ceiling,
+     * rear <-> rear ceiling), unless detection is off or the user pinned the mode. Only on a
+     * change seen here, never on the first pose after start: an install or a reboot never flips a
+     * unit that is already set up.
+     */
+    private fun followFlip(before: Pose?, now: Pose?) {
+        if (before == null || now == null || before.upsideDown == now.upsideDown) return
+        if (!detect || mirrorPinned) return
+        try {
+            val cur = TvSystem.MIRRORS.getOrNull(TvSystem.getMirror()) ?: return
+            val rear = cur.startsWith("rear")
+            val want = if (now.upsideDown) (if (rear) "rear_ceiling" else "ceiling") else (if (rear) "rear" else "front")
+            if (want == cur) return
+            TvSystem.setMirror(TvSystem.MIRRORS.indexOf(want))
+            if (Sys.getprop("persist.sys.tpryauto") == "1") Sys.exec("am", "broadcast", "-a", "android.intent.projective_mode")
+            AgentLog.add("room: mirror $cur -> $want (upside down: ${now.upsideDown})")
+        } catch (e: Exception) {
+            AgentLog.add("room: mirror: ${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
+
+    /**
+     * The projector moved on its own (sensor): its fine-tuning gets "check alignment" (plan v8
+     * D5.6). Nothing is corrected automatically.
+     */
+    private fun bumped() {
+        val me = svc.store.unitId
+        val cur = geometry().room
+        val next = Advanced.bump(cur, me)
+        if (next == cur) return
+        synchronized(this) { save(next, cur, "bump", "sensor") }
+        AgentLog.add("room: moved while fine-tuned: check alignment")
+    }
+
+    // ---- OEM keystone (read only) --------------------------------------------------------------
+
+    @Volatile private var ks: Pair<Long, String>? = null
+
+    /**
+     * A short digest of the OEM keystone corners (`persist.sys.keystone.*`, getprop only). A
+     * fine-tuning made on another keystone is stale: someone changed it in the OEM menu.
+     */
+    fun keystone(): String {
+        val now = android.os.SystemClock.elapsedRealtime()
+        ks?.let { (t, v) -> if (now - t < 3_000) return v }
+        val v = try {
+            val s = KEYSTONE_PROPS.joinToString(";") { Sys.getprop(it).orEmpty() }
+            if (s.replace(";", "").isBlank()) "" else Integer.toHexString(s.hashCode())
+        } catch (e: Exception) { "" }
+        ks = now to v
+        return v
+    }
+
+    /** The keystone digest of [unit] as it last published it (others' come through the doc). */
+    private fun keystoneOf(unit: String): String? =
+        if (unit == svc.store.unitId) keystone().ifEmpty { null } else svc.store.doc.get(Keys.ROOM_KEYSTONE + unit)
+
+    private fun publishKeystone() {
+        val v = keystone().ifEmpty { return }
+        val k = Keys.ROOM_KEYSTONE + svc.store.unitId
+        if (svc.store.doc.get(k) != v) svc.store.put(k, v, "keystone digest")
+    }
+
+    /** This unit's warp mesh for the panel, null = none needed (zero cost). Cached per input. */
+    fun mesh(): FloatArray? {
+        val g = geometry()
+        val align = aligning()
+        if (g.room.mapping.empty && !align) return null
+        val ksNow = keystone().ifEmpty { null }
+        val key = svc.store.doc.get(Keys.ROOM).orEmpty() + "|" + units() + "|" + poses() + "|" + ksNow + "|" + align
+        meshCache?.let { (k, m) -> if (k == key) return m }
+        val m = Warp.mesh(g, g.room.mapping, svc.store.unitId, PANEL_W, PANEL_H, ksNow, force = align)
+        meshCache = key to m
+        return m
+    }
+
+    @Volatile private var meshCache: Pair<String, FloatArray?>? = null
+
+    /** Our `pose.<unit>` entry: the pose, "off", or nothing while unknown. */
+    private fun publishPose() {
+        val v = if (!detect) OFF else pose?.encode() ?: return
+        if (svc.store.doc.get(Keys.pose(svc.store.unitId)) != v) svc.store.put(Keys.pose(svc.store.unitId), v, "room pose")
+    }
+
+    // ---- The room ----------------------------------------------------------------------------
+
+    /** Members in projector-number order. */
+    fun units(): List<String> = svc.store.members().sortedWith(compareBy({ it.wall }, { it.unitId })).map { it.unitId }
+
+    fun numbers(): Map<String, Int> = svc.store.members().associate { it.unitId to it.wall }
+
+    fun poses(): Map<String, Pose> = units().mapNotNull { u -> Pose.decode(svc.store.doc.get(Keys.pose(u)))?.let { u to it } }.toMap()
+
+    fun detectOn(unit: String) = svc.store.doc.get(Keys.pose(unit)) != OFF
+
+    fun stored(): Room = Room.decode(svc.store.doc.get(Keys.ROOM))
+
+    @Volatile private var cache: Pair<String, Geometry>? = null
+
+    /** The resolved room's geometry, recomputed only when its inputs change. */
+    fun geometry(): Geometry {
+        val key = svc.store.doc.get(Keys.ROOM).orEmpty() + "|" + units().joinToString(",") + "|" + poses()
+        cache?.let { (k, g) -> if (k == key) return g }
+        val g = Geometry(Arrange.resolve(stored(), units(), poses()))
+        cache = key to g
+        return g
+    }
+
+    /** Has anyone ever set a room? Without one the room is today's row on the front wall. */
+    fun configured() = svc.store.doc.get(Keys.ROOM) != null
+
+    fun slice(): Geometry.Slice? = geometry().slice(svc.store.unitId)
+
+    fun mySpot() = geometry().room.spot(svc.store.unitId)
+
+    /**
+     * Where this unit's picture sits in a scene's world (room plan v7, E4), null = not in the
+     * room yet (today's slices). Walls share one strip; the ceiling and the floor are worlds of
+     * their own. The hero (Sun, Moon) goes to the ceiling when there is one ("sky on the
+     * ceiling"), else to the middle wall picture; never on the floor.
+     */
+    fun placement(): Placement? {
+        val g = geometry()
+        val me = svc.store.unitId
+        val sl = g.slice(me) ?: return null
+        val hasCeiling = g.tiles.any { it.spot.surface.kind == Kind.CEILING }
+        val off = -100.0 // a hero far outside this world: not drawn
+        val mesh = try { mesh() } catch (e: Exception) { AgentLog.add("room: mesh: ${e.message}"); null }
+        return when (sl.kind) {
+            Kind.CEILING -> {
+                // Its own world, as wide as its picture; the hero in the middle.
+                val span = g.room.spot(me)?.let { Geometry.span(it) } ?: 1.0
+                Placement(0.0, span, span, sl.rotation, span / 2, span, mesh)
+            }
+            Kind.FLOOR -> {
+                val span = g.room.spot(me)?.let { Geometry.span(it) } ?: 1.0
+                Placement(0.0, span, span, sl.rotation, off, span, mesh)
+            }
+            Kind.WALL -> {
+                // The middle wall picture holds the hero (unless the ceiling does); its centre in the strip.
+                val walls = g.tiles.mapNotNull { t -> g.slice(t.spot.unitId)?.takeIf { it.kind == Kind.WALL } }.sortedBy { it.index }
+                val mid = walls.getOrNull((walls.size - 1).coerceAtLeast(0) / 2)
+                val hero = if (hasCeiling || mid == null) off else mid.x0 + mid.span / 2
+                Placement(sl.x0, sl.span, sl.total, sl.rotation, hero, mid?.span ?: 1.0, mesh)
+            }
+        }
+    }
+
+    // ---- Edits -------------------------------------------------------------------------------
+
+    class Edit(val room: Room?, val error: String?, val conflict: Boolean = false)
+
+    /**
+     * One edit from the web UI or the remote's room screen, on the resolved room. [rev]: the
+     * revision the editor saw (null = don't check, the remote: it always edits what it shows).
+     */
+    @Synchronized
+    fun edit(op: String, a: Map<String, String>, rev: Long?, who: String): Edit {
+        val cur = geometry().room
+        if (rev != null && rev != cur.rev) return Edit(cur, "the room changed meanwhile (rev ${cur.rev})", conflict = true)
+        val poses = poses()
+        fun unit(k: String = "unit"): String? = a[k]?.takeIf { it in units() }
+        val u = unit()
+        fun num(k: String): Double? = a[k]?.toDoubleOrNull()?.takeIf { it.isFinite() }
+        fun pt(): Pt? { return Pt(num("x") ?: return null, num("y") ?: return null) }
+        val g = geometry()
+        val next: Room = try { when (op) {
+            "place" -> {
+                u ?: return Edit(null, "unit: a member's unit id")
+                val s = Surface.byId(a["surface"]) ?: return Edit(null, "surface: left|front|right|back|ceiling|floor")
+                val row = a["row"]?.toIntOrNull()?.coerceIn(0, Room.MAX) ?: 0
+                val col = a["col"]?.toIntOrNull()?.coerceIn(0, Room.MAX) ?: Room.MAX
+                Arrange.place(cur, u, s, row, col, a["new_row"] == "1", poses[u])
+            }
+            "move" -> {
+                u ?: return Edit(null, "unit: a member's unit id")
+                val d = runCatching { Dir.valueOf(a["dir"].orEmpty().uppercase()) }.getOrNull() ?: return Edit(null, "dir: left|right|up|down")
+                Arrange.move(cur, u, d, poses[u])
+            }
+            "rotate" -> {
+                u ?: return Edit(null, "unit: a member's unit id")
+                val r = a["rotation"]?.toIntOrNull() ?: Arrange.nextRotation(cur.spot(u)?.rotation ?: 0)
+                if (r !in Room.ROTATIONS) return Edit(null, "rotation: 0|90|270")
+                Arrange.rotate(cur, u, r, poses[u])
+            }
+            "unpin" -> {
+                u ?: return Edit(null, "unit: a member's unit id")
+                Arrange.unpin(cur, u)
+            }
+            "swap" -> {
+                val o = unit("other") ?: return Edit(null, "other: a member's unit id")
+                u ?: return Edit(null, "unit: a member's unit id")
+                Arrange.swap(cur, u, o, poses)
+            }
+            // Back to the start: today's row on the front wall, the sensors decide the rest.
+            // Advanced edits are kept (plan v8 D5.3: Easy never deletes Advanced work).
+            "reset" -> cur.copy(spots = emptyList())
+            // ---- Advanced (plan v8 A3.1) ----
+            "feature_add" -> {
+                val s = Shape.byId(a["shape"]) ?: return Edit(null, "shape: " + Shape.values().joinToString("|") { it.id })
+                u ?: return Edit(null, "unit: the projector it is on")
+                Advanced.addFeature(cur, g, s, u, pt()).first
+            }
+            "feature_place" -> Advanced.placeFeature(cur, a["id"].orEmpty(), num("x") ?: return Edit(null, "x"), num("y") ?: return Edit(null, "y"), num("w"), num("h"))
+            "feature_remove" -> Advanced.removeFeature(cur, a["id"].orEmpty())
+            "feature_edge" -> Advanced.moveEdge(cur, a["id"].orEmpty(), a["a"]?.toIntOrNull() ?: -1, a["b"]?.toIntOrNull() ?: -1,
+                Pt(num("ax") ?: return Edit(null, "ax, ay, bx, by"), num("ay") ?: return Edit(null, "ax, ay, bx, by")),
+                Pt(num("bx") ?: return Edit(null, "ax, ay, bx, by"), num("by") ?: return Edit(null, "ax, ay, bx, by")))
+            "feature_point" -> Advanced.movePoint(cur, a["id"].orEmpty(), a["index"]?.toIntOrNull() ?: -1, pt() ?: return Edit(null, "x, y"))
+            "feature_oval" -> Advanced.setOval(cur, a["id"].orEmpty(), a["on"] != "0")
+            "feature_label" -> Advanced.setLabel(cur, a["id"].orEmpty(), a["label"])
+            "face_role" -> Advanced.setRole(cur, a["id"].orEmpty(), a["face"].orEmpty(), Role.byId(a["role"]) ?: return Edit(null, "role: continue|black|dim|outline"))
+            "face_grid" -> Advanced.faceGrid(cur, a["id"].orEmpty(), a["face"].orEmpty(), a["n"]?.toIntOrNull() ?: -1)
+            "grid_point" -> Advanced.moveGridPoint(cur, a["id"].orEmpty(), a["face"].orEmpty(), a["index"]?.toIntOrNull() ?: -1, pt() ?: return Edit(null, "x, y"))
+            "face_flatten" -> Advanced.flatten(cur, a["id"].orEmpty(), a["face"].orEmpty())
+            "tune" -> Advanced.tune(cur, g, u ?: return Edit(null, "unit"), a["on"] != "0", keystoneOf(u).orEmpty())
+            "accept" -> Advanced.accept(cur, g, u ?: return Edit(null, "unit"), keystoneOf(u).orEmpty())
+            "corner" -> Advanced.moveCorner(cur, g, u ?: return Edit(null, "unit"), a["index"]?.toIntOrNull() ?: -1, pt() ?: return Edit(null, "x, y"), keystoneOf(u).orEmpty())
+            "corners_reset" -> Advanced.resetCorners(cur, u ?: return Edit(null, "unit"))
+            "advanced_clear" -> { history.keep(cur.encode(), "before start over"); Advanced.clear(cur) }
+            "history" -> {
+                val text = history.get(a["id"].orEmpty()) ?: return Edit(null, "id: a history entry")
+                Room.decode(text).takeIf { it.spots.isNotEmpty() } ?: return Edit(null, "history: unreadable entry")
+            }
+            // Undo on the web screen: a room it saw before (its own [Room.encode] text).
+            "restore" -> {
+                val r = Room.decode(a["room"])
+                if (r.spots.isEmpty() || r.spots.any { !Room.validUnit(it.unitId) }) return Edit(null, "room: an encoded room")
+                r
+            }
+            else -> return Edit(null, "op: place|move|rotate|unpin|swap|reset|restore|history|feature_add|feature_place|feature_remove|feature_point|feature_oval|feature_label|face_role|face_grid|grid_point|face_flatten|tune|accept|corner|corners_reset|advanced_clear")
+        } } catch (e: Advanced.Refused) { return Edit(null, e.message) }
+        if (!save(next, cur, op, who)) return Edit(cur, "the room is too big (fewer features or coarser grids)")
+        return Edit(geometry().room, null)
+    }
+
+    private fun save(next: Room, cur: Room, op: String, who: String): Boolean {
+        val saved = Arrange.resolve(next.copy(rev = cur.rev + 1), units(), poses())
+        val text = saved.encode()
+        if (text.length > MAX_ROOM_CHARS) return false
+        svc.store.put(Keys.ROOM, text, "room $op by $who")
+        return true
+    }
+
+    // ---- Setup session -------------------------------------------------------------------------
+
+    /**
+     * Opens (or keeps open) the setup tags on every wall for [ms]; [unit]: the one being moved;
+     * [align]: every projector shows the alignment grid instead (Advanced, plan v8 A5.2).
+     */
+    fun setup(on: Boolean, unit: String?, ms: Long = SETUP_MS, align: Boolean = false) {
+        val v = if (on) "${svc.showMs() + ms} ${unit?.takeIf { it in units() } ?: "-"}${if (align) " align" else ""}" else null
+        svc.store.put(Keys.ROOM_SETUP, v, "room setup")
+    }
+
+    /** The open setup session shows the alignment grid. */
+    fun aligning(): Boolean = setupFocus() != null && svc.store.doc.get(Keys.ROOM_SETUP)?.split(' ')?.getOrNull(2) == "align"
+
+    /** The open setup session: the unit being moved ("" = none), or null when closed. */
+    fun setupFocus(): String? {
+        val f = svc.store.doc.get(Keys.ROOM_SETUP)?.split(' ') ?: return null
+        val until = f.getOrNull(0)?.toLongOrNull() ?: return null
+        if (svc.showMs() > until) return null
+        return f.getOrNull(1)?.takeIf { it != "-" }.orEmpty()
+    }
+
+    private fun changed() {
+        Events.publish("room", Json.write(Json.obj("rev" to stored().rev, "setup" to setupFocus(), "align" to aligning())))
+        for (l in listeners) try { l() } catch (e: Throwable) { AgentLog.add("room listener: ${e.javaClass.simpleName}: ${e.message}") }
+    }
+
+    // ---- JSON ----------------------------------------------------------------------------------
+
+    fun json(): Json.Obj {
+        val g = geometry()
+        val nums = numbers()
+        val members = svc.store.members().associateBy { it.unitId }
+        fun rect(r: Geometry.Rect) = Json.obj("x" to r.x, "y" to r.y, "w" to r.w, "h" to r.h)
+        return Json.obj(
+            "rev" to g.room.rev,
+            "encoded" to g.room.encode(),
+            "configured" to configured(),
+            "self" to svc.store.unitId,
+            "setup" to setupFocus(),
+            "order" to g.order,
+            "advanced" to advancedJson(g),
+            "surfaces" to Json.obj(g.surfaces.map { (s, r) -> s.id to rect(r) }),
+            "projectors" to g.tiles.map { t ->
+                val u = t.spot.unitId
+                val p = Pose.decode(svc.store.doc.get(Keys.pose(u)))
+                val sl = g.slice(u)
+                Json.obj(
+                    "unit_id" to u, "number" to (nums[u]?.plus(1)), "name" to members[u]?.name,
+                    "online" to svc.store.online(u),
+                    "surface" to t.spot.surface.id, "row" to t.spot.row, "col" to t.spot.col,
+                    "rotation" to t.spot.rotation, "pin_kind" to t.spot.pinKind, "pin_rotation" to t.spot.pinRotation,
+                    "detect" to detectOn(u),
+                    "detected" to p?.let { Json.obj("kind" to it.kind.id, "rotation" to it.rotation, "upside_down" to it.upsideDown) },
+                    "net" to rect(t.net),
+                    "slice" to sl?.let { Json.obj("x0" to it.x0, "span" to it.span, "total" to it.total) },
+                    "picture" to rect(t.onSurface),
+                    "alignment" to g.room.mapping.alignment(g, u, keystoneOf(u)).id,
+                )
+            },
+        )
+    }
+
+    private fun advancedJson(g: Geometry): Json.Obj {
+        val m = g.room.mapping
+        fun pt(p: Pt) = listOf(p.x, p.y)
+        return Json.obj(
+            "summary" to m.summary(g, numbers().mapValues { it.value + 1 }),
+            // Points in the anchor picture's units. A face's grid points include its 4 corners
+            // (row by row from the top-left); moving one of those moves the shape's point.
+            "features" to m.features.map { f ->
+                Json.obj("id" to f.id, "shape" to f.shape.id, "anchor" to f.anchor, "oval" to f.oval, "label" to f.label,
+                    "pts" to f.pts.map(::pt),
+                    "edges" to f.shape.edges.map { listOf(it.first, it.second) },
+                    "faces" to f.shape.faces.map { (n, idx) ->
+                        val x = f.face(n)!!
+                        Json.obj("name" to n, "role" to x.role.id, "idx" to idx.toList(), "n" to x.grid.cols,
+                            "grid" to x.grid.offs.indices.map { i -> pt(x.grid.point(x.quad, i)) },
+                            "outline" to outline(x).map(::pt))
+                    })
+            },
+            "calibs" to m.calibs.map { c ->
+                Json.obj("unit_id" to c.unitId, "tuned" to c.tuned, "bumped" to c.bumped,
+                    "alignment" to m.alignment(g, c.unitId, keystoneOf(c.unitId)).id,
+                    "pins" to c.pins.map { p -> Json.obj("face" to p.face, "cols" to p.cols, "rows" to p.rows, "pts" to p.pts.map(::pt)) })
+            },
+            // Where every face lands on each projector (0..1, upright), for the editor's overlay.
+            "faces_on" to Json.obj(g.tiles.map { t ->
+                t.spot.unitId to Warp.facesOn(g, m, t.spot.unitId).map { (k, fv) -> Json.obj("face" to k, "role" to fv.role.id, "oval" to fv.oval, "uv" to outline(fv).map(::pt)) }
+            }),
+        )
+    }
+
+    /** A face's edge as drawn (bends and ovals included), for outlines in the editor. */
+    private fun outline(x: Face): List<Pt> {
+        val n = 24
+        if (x.oval) return (0 until n * 2).map { i -> val t = 2 * Math.PI * i / (n * 2); x.map(0.5 + 0.5 * Math.cos(t), 0.5 + 0.5 * Math.sin(t)) }
+        if (x.grid.flat) return x.quad
+        val k = n / 4
+        return (0 until k).map { x.map(it.toDouble() / k, 0.0) } + (0 until k).map { x.map(1.0, it.toDouble() / k) } +
+            (0 until k).map { x.map(1 - it.toDouble() / k, 1.0) } + (0 until k).map { x.map(0.0, 1 - it.toDouble() / k) }
+    }
+
+    fun historyJson(): Json.Obj {
+        val nums = numbers().mapValues { it.value + 1 }
+        return Json.obj("entries" to history.list().map { e ->
+            val r = Arrange.resolve(e.room, units(), poses())
+            val g = Geometry(r)
+            Json.obj("id" to e.id, "time" to e.time, "label" to e.label, "rev" to r.rev,
+                "projectors" to r.spots.size, "summary" to r.mapping.summary(g, nums))
+        })
+    }
+
+    /** This unit's sensor, for `GET /api/room/sensor` (read only). */
+    fun sensorJson(): Json.Obj = Json.obj(
+        "path" to PoseSensor.PATH,
+        "xyz" to raw?.map { it.toInt() },
+        "pose" to pose?.let { Json.obj("kind" to it.kind.id, "rotation" to it.rotation, "upside_down" to it.upsideDown) },
+        "detect" to detect,
+        "mirror_pinned" to mirrorPinned,
+        "error" to sensorError,
+    )
+
+    companion object {
+        const val OFF = "off"
+        private const val PREF_DETECT = "room_detect"
+        private const val PREF_MIRROR_PIN = "room_mirror_pinned"
+        /** A setup session lasts this long without a sign of life from its screen. */
+        const val SETUP_MS = 45_000L
+        /** The room text stays well inside one cluster-doc value. */
+        const val MAX_ROOM_CHARS = 48_000
+        /** The DLP panel (outline widths are in its pixels). */
+        const val PANEL_W = 1280
+        const val PANEL_H = 720
+        private val KEYSTONE_PROPS = listOf("persist.sys.keystone.lt", "persist.sys.keystone.rt", "persist.sys.keystone.lb", "persist.sys.keystone.rb")
+    }
+}

@@ -91,12 +91,22 @@ class AgentService : Service() {
     lateinit var store: ClusterStore
         private set
 
+    /** Where the projectors point (room plan v7): the shared room and this unit's tilt sensor. */
+    lateinit var room: RoomService
+        private set
+    /** [room] once the service has started it (the launcher may render before). */
+    val roomOrNull: RoomService? get() = if (::room.isInitialized) room else null
+
     /** Every setting of this wall by the registry (cluster plan v1 C4.1/C5). */
     lateinit var settings: UnitSettings
         private set
 
     /** The other members' live state (cluster plan v1 C4.3). */
     lateinit var memberView: MemberView
+        private set
+
+    /** Front door to the probe's Kinect (plan kinect-lab v1, phase 2). */
+    lateinit var kinect: KinectBridge
         private set
 
     /** Advertises and browses `_polyorama._tcp` (plan web-ui W6, cluster plan C2.3). */
@@ -197,6 +207,7 @@ class AgentService : Service() {
         telemetry = Telemetry(applicationContext, this).also { it.start() }
         actions = ActionRunner(this)
         presets = PresetStore(this, actions)
+        kinect = KinectBridge(this)
         settings = UnitSettings(this).also { it.start() }
         memberView = MemberView(this)
         cluster.peerSource = { store.peerAddrs() }
@@ -211,6 +222,11 @@ class AgentService : Service() {
             if (store.identity.clusterId != clusterId) { clusterId = store.identity.clusterId; readvertise() }
         }
         store.start()
+        room = RoomService(this).also { it.start() }
+        // The remote's wall order and the menu's walls follow the room (room plan v7, S6).
+        val roomToRemote = { val (o, a) = room.geometry().menuOrder(room.numbers()); cluster.setRoom(o, a) }
+        room.onChange(roomToRemote)
+        roomToRemote()
         memberView.sync()
         instance = this
         registerReceiver(screenReceiver, IntentFilter().apply {
@@ -222,6 +238,7 @@ class AgentService : Service() {
         thread(name = "power-on-mode", isDaemon = true) { TvSystem.ensurePowerMode(prefs().getInt("power_on_mode", 1)) }
         server = ApiServer(this, PORT).also { it.start() }
         nsd = Discovery(this).also { it.start() }
+        kinect.start()
     }
 
     /** The launcher settings changed (API, action): tell the event stream. */
@@ -315,6 +332,8 @@ class AgentService : Service() {
         instance = null
         nsd?.stop()
         memberView.stop()
+        kinect.stop()
+        room.stop()
         store.stop()
         presets.stop()
         cluster.stop()

@@ -9,17 +9,31 @@ package io.github.bogdanr.polyorama.core.light
  *  - [Kind.IMAGE]: a PNG/WebP under the APK's `assets/`; the alpha channel is the mask (the
  *    luminance is used when the image is opaque). Any resolution: the loader downscales to the
  *    panel and letterboxes with black.
+ *  - [Kind.SHADER]: an animated light shape (plan light-shapes v2), a small GLSL file under
+ *    `assets/shapes/` that follows the [ShapeLint] contract. [fps] is the rate it animates at.
  *
  * Masks are contributable like scenes: one file + one manifest entry, discovered by every surface
  * (launcher, web UI, Home Assistant) with no UI code change.
  */
-data class MaskDef(val id: String, val name: String, val kind: Kind, val asset: String = "") {
-    enum class Kind { PROCEDURAL, IMAGE }
+data class MaskDef(
+    val id: String,
+    val name: String,
+    val kind: Kind,
+    val asset: String = "",
+    /** Frames per second a [Kind.SHADER] shape animates at (static masks redraw only on change). */
+    val fps: Int = 0,
+    /** Who wrote it (a person, or the model that generated it): shown in the catalogue. */
+    val author: String = "",
+) {
+    enum class Kind { PROCEDURAL, IMAGE, SHADER }
 
     init {
         require(id.isNotEmpty() && ' ' !in id && ',' !in id) { "mask id '$id'" }
-        require(kind == Kind.PROCEDURAL || asset.isNotEmpty()) { "image mask $id needs an asset" }
+        require(kind == Kind.PROCEDURAL || asset.isNotEmpty()) { "${kind.name.lowercase()} mask $id needs an asset" }
+        require(kind != Kind.SHADER || fps in 1..30) { "shader mask $id needs fps 1..30" }
     }
+
+    val animated: Boolean get() = kind == Kind.SHADER
 }
 
 object Masks {
@@ -33,7 +47,31 @@ object Masks {
     /** Decorative: a honeycomb lattice, shipped as an alpha PNG (any resolution). */
     val HONEYCOMB = MaskDef("honeycomb", "Honeycomb", MaskDef.Kind.IMAGE, "masks/honeycomb.png")
 
-    val all = listOf(GLOW, WASH, BEAM, PANEL, HONEYCOMB)
+    private fun shape(id: String, name: String, fps: Int, author: String = "polyorama") =
+        MaskDef(id, name, MaskDef.Kind.SHADER, "shapes/$id.glsl", fps, author)
+
+    /** Animated shapes (plan light-shapes v2): calm ones first, then the spectacular ones. */
+    val SHAPES = listOf(
+        shape("breathe", "Breathe", 15),
+        shape("drift", "Drift", 15),
+        shape("candle", "Candle", 20),
+        shape("caustics", "Caustics", 20),
+        shape("aurora", "Aurora", 20),
+        shape("rays", "Rays", 20),
+        shape("leaves", "Leaves", 20),
+        shape("fire", "Fire", 30),
+        shape("lava", "Lava lamp", 20),
+        shape("nebula", "Nebula", 15),
+        shape("disco", "Disco", 20),
+        shape("kaleido", "Kaleidoscope", 20),
+        shape("glass", "Stained glass", 10),
+        shape("fireflies", "Fireflies", 20),
+        shape("warp", "Warp", 30),
+        shape("laser", "Laser scan", 30),
+        shape("crt", "CRT", 20),
+    )
+
+    val all = listOf(GLOW, WASH, BEAM, PANEL, HONEYCOMB) + SHAPES
 
     fun byId(id: String): MaskDef? = all.firstOrNull { it.id == id }
 

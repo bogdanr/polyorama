@@ -61,8 +61,12 @@ while [ $SECONDS -lt $end ]; do
 done
 
 step "snapshots"
-curl -s -m 20 -o "$OUT/depth.png" "$H/kinect/depth.png"
-[ "$VIDEO" != none ] && curl -s -m 20 -o "$OUT/video-$VIDEO.png" "$H/kinect/video.png"
+# Frames answer only on loopback (kinect lab D1): fetch them through an adb port forward.
+FWD=$(adb -s "$UNIT_ADDR" forward tcp:0 tcp:8300 | tr -d '\r')
+L=http://127.0.0.1:$FWD
+curl -s -m 20 -o "$OUT/depth.png" "$L/kinect/depth.png"
+[ "$VIDEO" != none ] && curl -s -m 20 -o "$OUT/video-$VIDEO.png" "$L/kinect/video.png"
+adb -s "$UNIT_ADDR" forward --remove tcp:"$FWD" >/dev/null 2>&1
 file "$OUT"/*.png | tee -a "$OUT/log.txt"
 
 step "close"

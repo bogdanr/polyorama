@@ -94,7 +94,7 @@ object SettingsRegistry {
         SettingDef("alarm_crit_c", I, N, "alarm", "85", min = 50, max = 110),
         // Per wall
         SettingDef("name", U, SettingDef.Type.TEXT, "unit", min = 1, max = 40),
-        SettingDef("wall", U, N, "unit", "0", min = 0, max = 4),
+        SettingDef("wall", U, N, "unit", "0", min = 0, max = 5),
         SettingDef("power_on", U, E, "unit", "direct", listOf("standby", "direct", "memory")),
         SettingDef("pic_mode", U, E, "picture", options = listOf("standard", "cinema", "vivid", "custom")),
         SettingDef("brightness", U, N, "picture", min = 0, max = 100),
@@ -105,6 +105,15 @@ object SettingsRegistry {
         SettingDef("color_temp", U, N, "picture", min = 0, max = 2),
         SettingDef("mirror", U, E, "geometry", options = listOf("front", "rear", "ceiling", "rear_ceiling"), note = "note_mirror"),
         SettingDef("auto_keystone", U, SettingDef.Type.BOOL, "geometry", note = "note_auto_keystone"),
+        // Room plan v7 (T5): the tilt sensor places this projector in the room (wall/ceiling/floor,
+        // horizontal/vertical). Off = only what the user chose counts.
+        SettingDef("room_detect", U, SettingDef.Type.BOOL, "geometry", "true", note = "note_room_detect"),
+        // Kinect lab (plan kinect-lab v1, 2.3): shown on the Kinect page, not in Settings.
+        SettingDef("kinect_enabled", U, SettingDef.Type.BOOL, "kinect", "true", note = "note_kinect_enabled"),
+        SettingDef("kinect_tilt", U, N, "kinect", "0", min = -27, max = 27, note = "note_kinect_tilt"),
+        SettingDef("kinect_exp_people", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_exp_people"),
+        SettingDef("kinect_exp_posture", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_exp_posture"),
+        SettingDef("kinect_exp_walls", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_exp_walls"),
     )
 
     private val byKey = all.associateBy { it.key }

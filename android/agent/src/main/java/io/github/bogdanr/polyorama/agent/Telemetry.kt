@@ -32,9 +32,22 @@ class Telemetry(private val ctx: Context, private val svc: AgentService) {
         const val ASLEEP_MS = 60_000L
         const val FAN_EVERY_MS = 60_000L
         private const val FILE = "counters.txt"
+        private const val HISTORY_FILE = "history.txt"
+        /** How often the history ring goes to flash (a power cut loses at most this much). */
+        // An update kills the process without stop(): this is how much history an install can lose.
+        const val HISTORY_SAVE_MS = 5 * 60_000L
 
-        /** History channels, in [HistoryRing] order (names are the JSON keys of /api/history). */
-        val CHANNELS = listOf("cpu_c", "gpu_c", "cpu_pct", "mem_avail_mb", "fan", "lamp")
+        /**
+         * History channels, in [HistoryRing] order (names are the JSON keys of /api/history and the
+         * columns of `history.txt`). `temp_c` is the hotter of CPU and GPU (they track closely; the
+         * alarm uses the same value); `lamp` is 0/1 and `alarm` 0 ok, 1 warn, 2 critical, both the
+         * highest of the minute.
+         */
+        val CHANNELS = listOf("temp_c", "cpu_pct", "mem_avail_mb", "fan", "wifi_dbm", "lamp", "alarm")
+        private val MAX_CHANNELS = setOf(CHANNELS.indexOf("lamp"), CHANNELS.indexOf("alarm"))
+
+        /** The unit's temperature in m°C: the hotter of CPU and GPU, -1 if neither could be read. */
+        fun tempMc(s: Snapshot): Int = maxOf(s.cpuMc, s.gpuMc)
 
         /** The `/api/telemetry` body and the `telemetry` event (same shape, API v1). */
         fun json(s: Snapshot): Json.Obj {
@@ -43,7 +56,8 @@ class Telemetry(private val ctx: Context, private val svc: AgentService) {
                 "t_ms" to s.wallMs,
                 "uptime_s" to s.uptimeS,
                 "power" to Json.obj("interactive" to s.interactive, "lamp_on" to s.lampOn, "bl_power" to s.blPower),
-                "temp" to Json.obj("cpu_c" to s.cpuMc / 1000.0, "gpu_c" to s.gpuMc / 1000.0),
+                // `c` is the unit's temperature (what the alarm, the web UI and Home Assistant show).
+                "temp" to Json.obj("c" to tempMc(s) / 1000.0, "cpu_c" to s.cpuMc / 1000.0, "gpu_c" to s.gpuMc / 1000.0),
                 "alarm" to Json.obj("level" to s.alarm.name.lowercase(), "warn_c" to s.warnC, "crit_c" to s.critC),
                 "cpu" to Json.obj("usage_pct" to Json.round1(s.cpuPct), "load" to s.load),
                 "memory" to Json.obj("total_mb" to s.memTotal / 1048576, "available_mb" to s.memAvail / 1048576, "low" to s.lowMemory),
@@ -66,6 +80,8 @@ class Telemetry(private val ctx: Context, private val svc: AgentService) {
                     "lamp_session_s" to s.sessionLampMs / 1000,
                     "guard_rearms" to c.guardRearms,
                     "guard_recoveries" to c.guardRecoveries,
+                    "max_c" to maxOf(c.maxCpuMc, c.maxGpuMc) / 1000.0,
+                    "max_at_ms" to if (c.maxGpuMc > c.maxCpuMc) c.maxGpuAtMs else c.maxCpuAtMs,
                     "max_cpu_c" to c.maxCpuMc / 1000.0, "max_cpu_at_ms" to c.maxCpuAtMs,
                     "max_gpu_c" to c.maxGpuMc / 1000.0, "max_gpu_at_ms" to c.maxGpuAtMs,
                 ),
@@ -106,8 +122,10 @@ class Telemetry(private val ctx: Context, private val svc: AgentService) {
     )
 
     val alarm = TempAlarm()
-    val history = HistoryRing(CHANNELS.size)
+    val history = HistoryRing(CHANNELS.size, maxChannels = MAX_CHANNELS)
     private val file = File(ctx.filesDir, FILE)
+    private val historyFile = File(ctx.filesDir, HISTORY_FILE)
+    private var historySavedAt = 0L
     private val meter = UsageMeter(load())
     private val poke = LinkedBlockingQueue<Unit>()
     @Volatile private var running = true
@@ -123,13 +141,18 @@ class Telemetry(private val ctx: Context, private val svc: AgentService) {
     fun start() {
         alarm.configure(prefs.getInt("alarm_warn_c", 80), prefs.getInt("alarm_crit_c", 85))
         meter.start(System.currentTimeMillis(), bootCount())
-        thread(name = "telemetry", isDaemon = true) { loop() }
+        thread(name = "telemetry", isDaemon = true) {
+            loadHistory()
+            historySavedAt = SystemClock.elapsedRealtime()
+            loop()
+        }
     }
 
     fun stop() {
         running = false
         poke.offer(Unit)
         synchronized(meter) { save() }
+        saveHistory()
     }
 
     /** Sample now (screen on/off), instead of at the next tick. */
@@ -221,19 +244,61 @@ class Telemetry(private val ctx: Context, private val svc: AgentService) {
             Events.publish("power", Json.write(Json.obj("interactive" to interactive, "lamp_on" to lampOn, "bl_power" to bl)))
         }
         if (level != prevLevel) {
-            Events.publish("alarm", Json.write(Json.obj("level" to level.name.lowercase(), "cpu_c" to cpuMc / 1000.0, "gpu_c" to gpuMc / 1000.0,
-                "warn_c" to snap.warnC, "crit_c" to snap.critC)))
+            Events.publish("alarm", Json.write(Json.obj("level" to level.name.lowercase(), "c" to tempMc(snap) / 1000.0,
+                "cpu_c" to cpuMc / 1000.0, "gpu_c" to gpuMc / 1000.0, "warn_c" to snap.warnC, "crit_c" to snap.critC)))
         }
         Events.publish("telemetry", Json.write(json(snap)))
-        history.add(wall, doubleArrayOf(
-            if (cpuMc > 0) cpuMc / 1000.0 else Double.NaN,
-            if (gpuMc > 0) gpuMc / 1000.0 else Double.NaN,
+        val temp = tempMc(snap)
+        // No RTC: until NTP sets it, Android's clock sits at the firmware build time, which would
+        // file these minutes months back (and persist them there). The agent's own NTP clock is
+        // preferred; Android's only once it is clearly past the build time.
+        val histMs = svc.clock.showNs(System.nanoTime())?.div(1_000_000)
+            ?: wall.takeIf { it > android.os.Build.TIME + 86_400_000L }
+        if (histMs != null) history.add(histMs, doubleArrayOf(
+            if (temp > 0) temp / 1000.0 else Double.NaN,
             cpuPct,
             mi.availMem / 1048576.0,
             if (fan >= 0 && interactive) fan.toDouble() else Double.NaN,
+            wifi?.rssi?.takeIf { it in -126..-1 }?.toDouble() ?: Double.NaN,
             if (lampOn) 1.0 else 0.0,
+            level.ordinal.toDouble(),
         ))
+        if (mono - historySavedAt >= HISTORY_SAVE_MS) { historySavedAt = mono; saveHistory() }
         return interactive
+    }
+
+    @Volatile private var historyLoaded = false
+
+    /** The history saved by the previous run (agent restart, update, reboot). */
+    private fun loadHistory() {
+        try {
+            if (historyFile.exists()) {
+                val n = history.load(historyFile.readText(), CHANNELS)
+                AgentLog.add("history: $n minutes restored")
+            }
+        } catch (e: Exception) {
+            AgentLog.add("history: cannot read ${historyFile.name}: ${e.message}; starting empty")
+        }
+        historyLoaded = true
+    }
+
+    /** Same atomic write as [save]; skipped until [loadHistory] ran, so it never overwrites it with nothing. */
+    private fun saveHistory() {
+        if (!historyLoaded) return
+        synchronized(historyFile) { writeHistory() }
+    }
+
+    private fun writeHistory() {
+        try {
+            val tmp = File(historyFile.path + ".tmp")
+            java.io.FileOutputStream(tmp).use { out ->
+                out.write(history.encode(CHANNELS).toByteArray())
+                out.fd.sync()
+            }
+            if (!tmp.renameTo(historyFile)) AgentLog.add("history: rename failed")
+        } catch (e: Exception) {
+            AgentLog.add("history: save failed: ${e.message}")
+        }
     }
 
     private fun bootCount(): Long = try {

@@ -238,7 +238,11 @@ class CemeteryDraw : SceneDraw {
         // Stars: only above the crest (the hill hides the rest).
         inst.clear()
         var n = 0
-        for ((x, y, b) in Cemetery.stars(s.seed, s.wall, worldW)) {
+        // Every wall's stars this picture overlaps (a vertical picture can straddle two).
+        val first = kotlin.math.floor(s.x0 + 1e-9).toInt()
+        val last = kotlin.math.ceil(s.x0 + s.span - 1e-9).toInt() - 1
+        val skyStars = (first..maxOf(first, last)).flatMap { Cemetery.stars(s.seed, it, worldW) }
+        for ((x, y, b) in skyStars) {
             if (y > Cemetery.crest(s.seed, x) - 14 || n >= MAX_INST) continue
             inst.put(v.x(x)).put(v.y(y)).put((b * (1.15 - 0.5 * moonLight)).toFloat()).put((1.2 + 1.3 * b).toFloat() * v.sx.toFloat())
             inst.put(0f).put(0f).put(0f).put(0f)
@@ -249,7 +253,7 @@ class CemeteryDraw : SceneDraw {
         instances(n)
 
         glDisable(GL_BLEND)
-        glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        Gl.bindTarget()
         glViewport(0, 0, v.w, v.h)
     }
 
@@ -267,15 +271,16 @@ class CemeteryDraw : SceneDraw {
         val crescent = def.option(p, "moon") == "crescent"
         val moonLight = if (crescent) 0.6f else 1f
 
-        val worldW = s.walls * Cemetery.W
-        val v = View(s.wall * Cemetery.W, w / Cemetery.W, h / Cemetery.H, w, h)
+        // The room's world strip (room plan v7): this picture's left edge, its width, the strip.
+        val worldW = s.worldW(Cemetery.W)
+        val v = View(s.left(Cemetery.W), w / (s.span * Cemetery.W), h / Cemetery.H, w, h)
 
-        val gk = "${s.seed}/$gravesN/${s.walls}"
+        val gk = "${s.seed}/$gravesN/${s.total}"
         if (gk != gravesKey) {
             graves = Cemetery.graves(s.seed, gravesN, worldW)
             gravesKey = gk
         }
-        val sk = "$gk/${s.wall}/$crescent/$w/$h"
+        val sk = "$gk/${s.x0}/${s.span}/$crescent/$w/$h"
         if (sk != staticKey || tex == 0) {
             drawStatic(s, v, worldW, crescent, moonLight)
             staticKey = sk

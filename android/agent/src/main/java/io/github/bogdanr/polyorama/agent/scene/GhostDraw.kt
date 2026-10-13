@@ -2,6 +2,7 @@ package io.github.bogdanr.polyorama.agent.scene
 
 import android.opengl.GLES30.*
 import io.github.bogdanr.polyorama.core.scene.GhostPose
+import io.github.bogdanr.polyorama.core.scene.GhostSynth
 import io.github.bogdanr.polyorama.core.scene.Ghosts
 import io.github.bogdanr.polyorama.core.scene.Scenes
 import java.nio.ByteBuffer
@@ -68,9 +69,12 @@ class GhostDraw : SceneDraw {
         val brightT = when (def.option(p, "brightness")) { "low" -> 0.55; "high" -> 1.0; else -> 0.8 }
         val passes = def.settings[def.index("passes")].options.indexOf(def.option(p, "passes"))
         val scaryT = if (def.option(p, "style") == "scary") 1.0 else 0.0
+        val style = if (scaryT > 0.5) GhostSynth.SCARY else GhostSynth.CUTE
 
-        val worldW = s.walls * Ghosts.WALL_W
-        val left = s.wall * Ghosts.WALL_W
+        // The room's world strip (room plan v7): this picture's left edge and the strip's width.
+        val worldW = s.worldW(Ghosts.WALL_W)
+        val left = s.left(Ghosts.WALL_W)
+        val sliceW = s.span * Ghosts.WALL_W
         // "count" is per wall: the room holds enough ghosts for that many on each wall.
         val population = Ghosts.population(count, worldW)
 
@@ -89,12 +93,13 @@ class GhostDraw : SceneDraw {
             val g = Ghosts.ghost(s.seed, i, tS, worldW, bold)
             poses += g.copy(alpha = g.alpha * presence[i])
         }
-        Ghosts.pass(s.seed, passes, tS, worldW)?.let { poses += it }
+        // The pass ghost's mouth follows its voice (same timeline as SceneAudio, even when muted).
+        Ghosts.pass(s.seed, passes, tS, worldW, style)?.let { poses += it }
         // This wall's slice only; far (small) ghosts first so near ones cover them.
-        val mine = poses.filter { it.alpha > 0.002 && it.x > left - SLACK && it.x < left + Ghosts.WALL_W + SLACK }.sortedBy { it.size }
+        val mine = poses.filter { it.alpha > 0.002 && it.x > left - SLACK && it.x < left + sliceW + SLACK }.sortedBy { it.size }
         if (mine.isEmpty()) return 0
 
-        val sx = w / Ghosts.WALL_W.toFloat()
+        val sx = (w / sliceW).toFloat()
         val sy = h / Ghosts.WALL_H.toFloat()
         inst.clear()
         for (g in mine) {

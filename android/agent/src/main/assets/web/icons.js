@@ -37,6 +37,8 @@ export const ICONS = {
   THERMO: `<rect x="42" y="14" width="16" height="46" rx="8"/><circle cx="50" cy="72" r="16"/><path d="M50 30V62M58 26H68M58 38H68"/>`,
   LOCK: `<rect x="24" y="46" width="52" height="38" rx="10"/><path d="M34 46V36A16 16 0 0 1 66 36V46"/><circle cx="50" cy="64" r="5"/>`,
   CLOCK: `<circle cx="50" cy="50" r="36"/><path d="M50 28V50L64 60"/>`,
+  ROOM: `<path d="M36 8H64V36H92V64H64V92H36V64H8V36H36ZM36 36H64V64H36Z"/>`,
+  KINECT: `<rect x="8" y="26" width="84" height="30" rx="12"/><circle cx="30" cy="41" r="6"/><circle cx="70" cy="41" r="6"/><path d="M50 56V74M30 78H70"/>`,
 }
 
 /** `<svg>` markup for an icon name (unknown names fall back to GRID). */

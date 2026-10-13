@@ -20,9 +20,20 @@ object Keys {
     const val EPOCH = "auth.epoch"
     /** First install time (ms) of the founding unit: the oldest cluster wins a legacy merge ([Claim]). */
     const val FOUNDED = "meta.founded"
+    /** Where every projector points ([io.github.bogdanr.polyorama.core.room.Room.encode], room plan v7). */
+    const val ROOM = "room"
+    /** `pose.<unit id>`: what that unit's tilt sensor says (written by that unit; absent = unknown/off). */
+    const val POSE = "pose."
+    /** Room setup open somewhere: `<until show ms> <unit id being moved | ->`; every wall shows its tag. */
+    const val ROOM_SETUP = "room.setup"
+    /** `keystone.<unit id>`: digest of that unit's OEM keystone corners (a fine-tuning made on another one is stale). */
+    const val ROOM_KEYSTONE = "keystone."
+    /** `kinect.<unit id>` / `kinect.room`: Kinect placement ([io.github.bogdanr.polyorama.core.kinect.KinectSpot]). */
+    const val KINECT = "kinect."
 
     fun set(key: String) = SET + key
     fun member(unitId: String) = MEMBER + unitId
+    fun pose(unitId: String) = POSE + unitId
 }
 
 /** One wall of the cluster, as it describes itself (each unit writes its own entry). */

@@ -98,9 +98,9 @@ class SunDraw : SceneDraw {
         val every = Sun.everyS(def.option(p, "eruptions"))
         // The eclipse is about its corona: a smaller disc lets the whole corona fit inside the
         // wall (at 0.86 it ran into the top and bottom edges on p2, 23:40).
-        val rPx = SkyLayout.heroRadius(def.option(p, "size"), if (style == 2) 0.52 else 0.86)
-        val left = s.wall * SkyLayout.W
-        val cx = (SkyLayout.heroX(s.walls) - left).toFloat()
+        val rPx = SkyLayout.heroRadius(def.option(p, "size"), if (style == 2) 0.52 else 0.86) * s.heroFit
+        val left = s.left(SkyLayout.W)
+        val cx = (s.hero * SkyLayout.W - left).toFloat()
         val cy = SkyLayout.HERO_Y.toFloat()
 
         // As a lamp: eased brightness x the replicated fade in/out (plan light-fixtures v7, 5.1/5.2).
@@ -151,7 +151,7 @@ class SunDraw : SceneDraw {
             glUniform1f(up["u_t"]!!, t)
             bindNoise(up["u_noise"]!!)
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
-            glBindFramebuffer(GL_FRAMEBUFFER, 0)
+            Gl.bindTarget()
             glViewport(0, 0, w, h)
             stars.draw(left.toFloat(), 0.35f, 0f, 0f, cx, cy, rPx.toFloat() * 1.6f, ZERO, 0.8f)
         }

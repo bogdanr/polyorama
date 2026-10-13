@@ -59,20 +59,20 @@ class MoonDraw(private val ctx: Context) : SceneDraw {
         val waxing = if (fixed != null) true else real.waxing
         val L = Moon.sunDir(angle, waxing)
         val lib = Moon.libration(now)
-        val rPx = SkyLayout.heroRadius(def.option(p, "size"), 0.89) // clear of the frame fade
+        val rPx = SkyLayout.heroRadius(def.option(p, "size"), 0.89) * s.heroFit // clear of the frame fade
         val motion = def.option(p, "motion")
         val drift = motion != "still"
         // Orbiter view (plan v8, 8.4, the default): the Moon turns under a fixed Sun, so craters
         // move through the terminator. "Tonight" keeps the real pose.
         val orbit = if (motion == "orbit" && fixed != null) 360.0 * (tS % ORBIT_S) / ORBIT_S else 0.0
         val density = when (def.option(p, "stars")) { "off" -> 0f; "many" -> 1f; else -> 0.45f }
-        val left = s.wall * SkyLayout.W
+        val left = s.left(SkyLayout.W)
 
         // As a lamp: eased brightness x the replicated fade in/out (plan light-fixtures v7, 5.1/5.2).
         val gain = if (s.light != null) Lamp.current.level.toDouble() else 1.0
 
         val (mx, my) = if (drift) SkyLayout.drift(tS, 1.0) else Pair(0.0, 0.0)
-        val cx = (SkyLayout.heroX(s.walls) - left + mx).toFloat()
+        val cx = (s.hero * SkyLayout.W - left + mx).toFloat()
         val cy = (SkyLayout.HERO_Y + my).toFloat()
 
         // Stars, with the Moon's small glow (scaled by how much of it is lit).
@@ -83,10 +83,10 @@ class MoonDraw(private val ctx: Context) : SceneDraw {
 
         if (def.option(p, "planets") == "on") {
             val (px, py) = if (drift) SkyLayout.drift(tS, 0.35) else Pair(0.0, 0.0)
-            for (pl in SkyLayout.planets(s.walls)) {
+            for (pl in SkyLayout.planets(kotlin.math.ceil(s.total - 1e-9).toInt())) {
                 val x = pl.x - left + px
                 val reach = pl.r * 2.4
-                if (x + reach < 0 || x - reach > SkyLayout.W) continue
+                if (x + reach < 0 || x - reach > s.span * SkyLayout.W) continue
                 val pL = SkyLayout.planetLight(pl.kind, L[0].toDouble())
                 val lf = floatArrayOf(pL[0].toFloat(), pL[1].toFloat(), pL[2].toFloat())
                 planets.draw(pl, x.toFloat(), (pl.y + py).toFloat(), tS, lf, noise, gain.toFloat() * 0.9f)

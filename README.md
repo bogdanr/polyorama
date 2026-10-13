@@ -98,7 +98,7 @@ Every wall serves the same web UI on port `8400`, so any phone on the LAN can co
 
 - **Projectors** — every wall with its live state (on / standby / offline), name, wall position and guard state (`ok`, or what stops a safe standby and how to fix it).
 - **Show** — presets, scenes and effects; run one on a single wall or on all of them at once.
-- **Status** — live telemetry over Server-Sent Events, plus 24-hour temperature charts, fan, lamp hours and the temperature alarm.
+- **Status** — every projector on one page: live telemetry over Server-Sent Events, graphs of temperature, CPU, fan, free RAM and Wi-Fi, and timelines of the temperature alarm and the lamp. The time span grows with the recorded history (10 minutes up to 24 hours); the history survives restarts.
 - **Settings** — the cluster-wide settings on top, then the settings of the projector picked in the switcher (name, wall position, picture, projection, auto keystone, overrides).
 - **Members** — the cluster's projectors, projectors found on the network, add / remove, new cluster secret.
 - **Security** — an optional 4–8 digit PIN gates the mutating calls; paired clients can be listed and revoked.
@@ -149,7 +149,7 @@ Each projector becomes a device with:
 
 - a **power** switch (wake / standby, through the agent's safety rules);
 - **lamp** and **overheating** binary sensors;
-- sensors for CPU/GPU temperature, CPU and memory usage, free storage, Wi-Fi signal, fan, last boot, temperature alarm, and lifetime counters (lamp hours, lamp starts, wake-ups, boots, highest CPU temperature);
+- sensors for temperature (the hotter of CPU and GPU), CPU and memory usage, free storage, Wi-Fi signal, fan, last boot, temperature alarm, and lifetime counters (lamp hours, lamp starts, wake-ups, boots, highest temperature);
 - **temperature warning / critical** thresholds as numbers;
 - a **remote key** event entity, so automations can trigger on a key press on a given wall;
 - an **Identify** button (shows the wall's number and colour);
@@ -219,6 +219,7 @@ A few more things worth knowing:
 - **Standby is not a low-power state.** The kernel never suspends, adb keeps working, and the SoC stays warm; only the lamp and fan stop. That is also why waking is instant.
 - **No `adb reboot`** on a unit you are not standing in front of — on this firmware it can leave a projector off with no network and a dead power button. A framework restart (`setprop ctl.restart surfaceflinger`) is the soft alternative.
 - **Thermals.** The CPU already sits near its first throttle trip while running. The app steps content down when it gets hot and reports it in the status.
+- **The USB-A port is an OTG port in device mode by default.** It starts as a host at boot, then about 15 s later the firmware switches it to device mode (`persist.sys.usb0device=1`). Anything plugged in still looks connected but stops answering; a Kinect goes dark (LED off). For a Kinect or any other USB sensor, set `adb shell setprop persist.sys.usb0device 0` once and reboot with the device plugged in. The cost: that port can no longer act as a USB device (no adb or flashing over a USB A-A cable); adb over the network is unaffected. The web UI's Kinect tab shows the port mode and this fix.
 
 ## Build from source
 

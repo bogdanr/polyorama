@@ -129,6 +129,8 @@ class UnitSettings(private val svc: AgentService) {
         "pic_mode" -> runCatching { TvSystem.getPictureMode() }.getOrNull()?.takeIf { it in TvSystem.PICTURE_MODES }
         "mirror" -> runCatching { TvSystem.MIRRORS.getOrNull(TvSystem.getMirror()) }.getOrNull()
         "auto_keystone" -> when (Sys.getprop("persist.sys.tpryauto")) { "1" -> "true"; "0" -> "false"; else -> null }
+        "room_detect" -> svc.room.detect.toString()
+        in KinectBridge.KEYS -> svc.kinect.value(key)
         else -> SettingsRegistry.PICTURE_PQ[key]?.let { id -> runCatching { TvSystem.getPq(id).toString() }.getOrNull() }
     }
 
@@ -251,10 +253,13 @@ class UnitSettings(private val svc: AgentService) {
                 "pic_mode" -> TvSystem.setPictureMode(v)
                 "mirror" -> {
                     TvSystem.setMirror(TvSystem.MIRRORS.indexOf(v))
+                    svc.room.pinMirror() // chosen by the user: the tilt sensor leaves it alone (room plan v7)
                     // The OEM screen does this too: with auto keystone on, the corners follow the new orientation.
                     if (Sys.getprop("persist.sys.tpryauto") == "1") Sys.exec("am", "broadcast", "-a", "android.intent.projective_mode")
                 }
                 "auto_keystone" -> if (!Sys.setprop("persist.sys.tpryauto", if (v == "true") "1" else "0")) return "setprop refused"
+                "room_detect" -> svc.room.detect = v == "true"
+                in KinectBridge.KEYS -> svc.kinect.apply(k, v)?.let { return it }
                 else -> {
                     val id = SettingsRegistry.PICTURE_PQ[k] ?: return "not settable here"
                     // The OEM menu only changes these values in mode "custom": do the same.

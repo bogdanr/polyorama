@@ -20,7 +20,8 @@ add_library(usb1 STATIC
 target_include_directories(usb1
     PRIVATE ${TP}/libusb/android ${TP}/libusb/libusb/os
     PUBLIC ${TP}/libusb/libusb)
-target_compile_options(usb1 PRIVATE -fvisibility=hidden -pthread -Wno-everything)
+# -O2 also in debug builds: at -O0 the depth unpacking alone took ~70 % of a core at 30 fps.
+target_compile_options(usb1 PRIVATE -fvisibility=hidden -pthread -Wno-everything -O2)
 target_link_libraries(usb1 PUBLIC log)
 
 add_library(freenect STATIC
@@ -33,7 +34,7 @@ add_library(freenect STATIC
     ${TP}/libfreenect/src/loader.c
     ${TP}/libfreenect/src/audio.c)
 target_include_directories(freenect PUBLIC ${TP}/libfreenect/include PRIVATE ${TP}/libfreenect/src)
-target_compile_options(freenect PRIVATE -Wno-everything)
+target_compile_options(freenect PRIVATE -Wno-everything -O2)
 target_link_libraries(freenect PUBLIC usb1 m)
 
 add_library(hy300kinect SHARED kinect_jni.c)

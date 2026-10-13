@@ -30,6 +30,7 @@ from .const import (
     DEFAULT_PORT,
     DOMAIN,
     MANUFACTURER,
+    SENSORS_RETIRED,
     SETTINGS_RETIRED,
 )
 from .coordinator import (
@@ -118,13 +119,14 @@ async def _adopt_cluster(hass: HomeAssistant, entry: PolyoramaConfigEntry) -> bo
 
 @callback
 def _drop_retired_settings(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Remove the entities of retired settings (`..._set_ambient`, `..._set_remote`): the agent no
-    longer has them, so they would stay 'unavailable' forever."""
+    """Remove the entities of retired settings (`..._set_ambient`, `..._set_remote`) and sensors
+    (CPU/GPU temperatures, now one `temperature`): the agent no longer has them, so they would
+    stay 'unavailable' forever."""
     ent_reg = er.async_get(hass)
-    suffixes = tuple(f"_set_{k}" for k in SETTINGS_RETIRED)
+    suffixes = tuple(f"_set_{k}" for k in SETTINGS_RETIRED) + tuple(f"_{k}" for k in SENSORS_RETIRED)
     for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
         if e.unique_id.endswith(suffixes):
-            _LOGGER.info("%s: removing retired setting entity %s", entry.title, e.entity_id)
+            _LOGGER.info("%s: removing retired entity %s", entry.title, e.entity_id)
             ent_reg.async_remove(e.entity_id)
 
 

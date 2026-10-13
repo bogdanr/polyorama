@@ -10,10 +10,15 @@ import io.github.bogdanr.polyorama.agent.launcher.Peers
 import io.github.bogdanr.polyorama.agent.launcher.Tiles
 import io.github.bogdanr.polyorama.core.actions.Actions
 import io.github.bogdanr.polyorama.core.actions.Presets
+import io.github.bogdanr.polyorama.agent.scene.SceneAudio
 import io.github.bogdanr.polyorama.agent.scene.ScenePrefs
 import io.github.bogdanr.polyorama.agent.scene.SceneStats
+import io.github.bogdanr.polyorama.agent.scene.ShapeDraw
+import io.github.bogdanr.polyorama.agent.scene.ShapePreview
 import io.github.bogdanr.polyorama.core.light.LightState
+import io.github.bogdanr.polyorama.core.light.MaskDef
 import io.github.bogdanr.polyorama.core.light.Masks
+import io.github.bogdanr.polyorama.core.light.ShapeLint
 import io.github.bogdanr.polyorama.core.light.Transition
 import io.github.bogdanr.polyorama.core.remote.Overlay
 import io.github.bogdanr.polyorama.core.scene.Scenes
@@ -48,7 +53,9 @@ import kotlin.concurrent.thread
  *                                             (apps plan v2, Phase B/C; POST apps=pkg,pkg,,pkg4)
  *   GET  /api/apps/icon?package=<pkg>         an app's real icon (PNG, brightness-capped like the wall)
  *   GET  /api/telemetry                       latest sample, temperature alarm, lifetime counters
- *   GET  /api/history?minutes=1..1440         per-minute averages, oldest first; null = no sample
+ *   GET  /api/history?minutes=1..1440         per-minute values from the first sample on (leading empty minutes
+ *                                             left out), oldest first; null = no sample. temp_c, cpu_pct,
+ *                                             mem_avail_mb, fan, wifi_dbm (averages), lamp 0/1, alarm 0-2 (max)
  *   POST /api/alarm?warn=80&crit=85           temperature alarm thresholds in °C
  *   GET  /api/scene                           running scene, settings, renderer stats (fps, ms per frame)
  *   POST /api/scene?id=ghosts[&seed=][&<setting>=<option|index>...]   start on every wall
@@ -60,6 +67,10 @@ import kotlin.concurrent.thread
  *   GET  /api/light                           on, brightness, rgb/temp, mask, fade, transition, content
  *                                             + the mask catalogue, transitions and light-capable scenes
  *   POST /api/light?on=&brightness=&rgb=&temp=&mask=&fade=&transition=&content=   set the light
+ *   GET  /api/light/shape                     a shape on trial on this wall: compile result, frame cost
+ *   POST /api/light/shape  (GLSL text/plain body | mask=<shape>)[&fps=&brightness=&rgb=&temp=&ttl=&name=&scale=]
+ *                                             try a light shape on this wall only (plan light-shapes v2)
+ *   POST /api/light/shape?stop=1              end the trial
  *
  * Actions, presets, cluster (plan web-ui v1 W3, v2 W5'.5). A group call (`target=all`) reaches every
  * wall and each unit runs it on itself; shared actions (scenes, overlays) run once:
@@ -77,7 +88,30 @@ import kotlin.concurrent.thread
  *   POST /api/settings?<key>=<v>&override.<key>=<v>   cluster keys -> every wall, unit keys -> this wall
  *   POST /api/keystone/correct               auto keystone: correct now from the tilt sensor (OEM broadcast;
  *                                             never touches the sensor's zero point)
+ *   GET  /api/room                            where every projector points (room plan v7), resolved
+ *   POST /api/room?op=place|move|rotate|unpin|swap|reset|restore&unit=&rev=[&surface=&row=&col=&new_row=1|dir=|rotation=|other=|room=]
+ *                                             one edit (409 + the current room if rev is stale)
+ *        Advanced (room plan v8): op=feature_add&kind=&unit=[&x=&y=] | feature_place&id=&x=&y=[&w=&h=] |
+ *        feature_remove&id= | face_role&id=&face=&role= | face_corner&id=&face=&index=&x=&y= |
+ *        tune&unit=&on=1|0 | accept&unit= | point&unit=[&face=]&index=&x=&y= | grid&unit=[&face=]&cols=&rows= |
+ *        pin_reset&unit=[&face=] | advanced_clear | history&id=
+ *   GET  /api/room/history                    the last 20 rooms (id, time, label, summary)
+ *   POST /api/room/setup?on=1|0[&unit=][&align=1]  every wall shows its tag (align: the alignment grid) while a
+ *                                             setup screen is open (45 s, renew)
+ *   GET  /api/room/sensor                     this unit's tilt sensor (read only)
  *   ANY  /api/u/<unit_id>/<api path>          the same call on another member (one hop, signed)
+ *
+ * Kinect lab (plan kinect-lab v1, D1): the probe owns the device; camera data only through here.
+ *   GET  /api/kinect                          state, health, mount, settings, people count (no images)
+ *   GET  /api/kinect/frame.jpg?kind=depth|ir&w=160..640&q=&overlay=1   one JPEG (needs a caller)
+ *   GET  /api/kinect/people                   E1/E3 people: positions, posture (needs a caller)
+ *   GET  /api/kinect/room                     E2: people in room metres, wall distances (needs a caller)
+ *   POST /api/kinect/place?wall=&pos=&yaw=&mirror=&room_w=&room_d=&clear=1   where this Kinect is
+ *   POST /api/kinect/learn | forget           learn / forget the empty room (E1 background)
+ *   POST /api/kinect/floor                    measure the mount height from the floor
+ *   POST /api/kinect/mount?h=                 set it by hand (m, 0 = forget)
+ *   POST /api/kinect/release                  end a hand-driven probe session (kinect_test.sh)
+ *   Tilt, on/off and experiments are UNIT settings: kinect_tilt, kinect_enabled, kinect_exp_*
  *   GET  /api/cluster/members                 members (+ NSD candidates not in the cluster)
  *   GET  /api/cluster/state                   every member's status, telemetry, launcher, guard (cached live)
  *   GET  /api/events?scope=cluster            every member's events as {"unit_id","data"}
@@ -150,7 +184,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 Reply("500 Internal Server Error", Json.of("error" to "${e.javaClass.simpleName}: ${e.message}"))
             }
             val out = c.getOutputStream()
-            val binary = reply.type.startsWith("image/png") || reply.type.startsWith("image/x-icon") || reply.type == "application/octet-stream"
+            val binary = reply.type.startsWith("image/png") || reply.type.startsWith("image/jpeg") || reply.type.startsWith("image/x-icon") || reply.type == "application/octet-stream"
             val head = StringBuilder("HTTP/1.1 ${reply.status}\r\nContent-Type: ${reply.type}${if (binary) "" else "; charset=utf-8"}\r\n")
             if (reply.stream == null) head.append("Content-Length: ${reply.body.size}\r\n")
             for ((k, v) in reply.headers) head.append(k).append(": ").append(v).append("\r\n")
@@ -215,6 +249,22 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 val why = svc.settings.correctKeystone(caller!!)
                 if (why == null) ok(Json.write(svc.settings.json()) + "\n") else err("409 Conflict", why)
             }
+            m == "GET" && p == "/api/room" -> ok(Json.write(svc.room.json()) + "\n")
+            m == "GET" && p == "/api/room/sensor" -> ok(Json.write(svc.room.sensorJson()) + "\n")
+            m == "GET" && p == "/api/room/history" -> ok(Json.write(svc.room.historyJson()) + "\n")
+            m == "POST" && p == "/api/room" -> {
+                val e = svc.room.edit(q["op"].orEmpty(), q, q["rev"]?.toLongOrNull(), caller!!)
+                when {
+                    e.error == null -> ok(Json.write(svc.room.json()) + "\n")
+                    e.conflict -> Reply("409 Conflict", Json.write(Json.obj("error" to e.error) + svc.room.json()) + "\n")
+                    else -> bad(e.error)
+                }
+            }
+            m == "POST" && p == "/api/room/setup" -> {
+                svc.room.setup(q["on"] != "0", q["unit"], align = q["align"] == "1")
+                ok("setup" to svc.room.setupFocus())
+            }
+            p.startsWith("/api/kinect") -> kinect(m, p, q, caller)
             m == "GET" && p == "/api/cluster/members" -> ok(Json.write(membersObj()) + "\n")
             m == "GET" && p == "/api/cluster/state" -> ok(Json.write(clusterState()) + "\n")
             m == "GET" && p == "/api/cluster/digest" -> ok("cluster_id" to svc.store.identity.clusterId, "digest" to svc.store.doc.digest())
@@ -278,6 +328,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "POST" && p == "/api/scene" -> setScene(q)
             m == "GET" && p == "/api/light" -> ok(light())
             m == "POST" && p == "/api/light" -> setLight(q)
+            m == "GET" && p == "/api/light/shape" -> ok(shapeTrial())
+            m == "POST" && p == "/api/light/shape" -> setShapeTrial(r, q)
             m == "GET" && p == "/api/telemetry" -> {
                 val s = svc.telemetry.snapshot ?: return err("503 Service Unavailable", "no sample yet")
                 ok(Json.write(Telemetry.json(s)) + "\n")
@@ -312,6 +364,40 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 else { svc.security.save(); AgentLog.add("auth: token $id revoked by $caller"); ok("revoked" to id) }
             }
             m == "GET" && !p.startsWith("/api/") -> asset(r, if (p == "/") "index.html" else p.removePrefix("/"))
+            else -> err("404 Not Found", "unknown: $m $p")
+        }
+    }
+
+    // ---- Kinect lab ----------------------------------------------------------------------------
+
+    private fun kinect(m: String, p: String, q: Map<String, String>, caller: String?): Reply {
+        val k = svc.kinect
+        fun pass(r: KinectBridge.Resp): Reply = if (r.code < 0) err("503 Service Unavailable", r.text)
+            else Reply("${r.code} ${reason(r.code)}", r.body, r.type.substringBefore(';').trim())
+        // Room images and people positions: an authorized caller only (open = no PIN set).
+        val camera = p == "/api/kinect/frame.jpg" || p == "/api/kinect/people" || p == "/api/kinect/room"
+        if (camera && caller == null) return err("401 Unauthorized", "log in with the PIN first")
+        return when {
+            m == "GET" && p == "/api/kinect" -> ok(Json.write(k.summary()) + "\n")
+            m == "GET" && p == "/api/kinect/frame.jpg" -> {
+                val r = k.frame(q["kind"] ?: "depth", q["w"]?.toIntOrNull() ?: 320, q["q"]?.toIntOrNull() ?: 70, q["overlay"] == "1")
+                if (r.ok && r.type.startsWith("image/")) Reply("200 OK", r.body, "image/jpeg")
+                else err(if (r.code == 409) "409 Conflict" else "503 Service Unavailable", r.text.trim())
+            }
+            m == "GET" && p == "/api/kinect/people" -> pass(k.people())
+            m == "GET" && p == "/api/kinect/room" -> ok(Json.write(k.roomJson()) + "\n")
+            m == "POST" && p == "/api/kinect/place" -> {
+                val why = k.place(q, caller ?: "open")
+                if (why == null) ok(Json.write(k.summary()) + "\n") else bad(why)
+            }
+            m == "POST" && p == "/api/kinect/learn" -> pass(k.learn())
+            m == "POST" && p == "/api/kinect/forget" -> pass(k.forget())
+            m == "POST" && p == "/api/kinect/floor" -> pass(k.floor())
+            m == "POST" && p == "/api/kinect/mount" -> {
+                val why = k.setMount(q["h"]?.toDoubleOrNull() ?: -1.0)
+                if (why == null) ok(Json.write(k.summary()) + "\n") else bad(why)
+            }
+            m == "POST" && p == "/api/kinect/release" -> pass(k.release())
             else -> err("404 Not Found", "unknown: $m $p")
         }
     }
@@ -451,6 +537,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         "launcher" to launcherObj(),
         "guard" to svc.guardJson(),
         "alarm" to null, "power" to null,
+        "kinect" to svc.kinect.summary(),
     )
 
     private fun clusterState(): Json.Obj {
@@ -489,6 +576,11 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val unit = rest.substringBefore('/').substringBefore('?')
         val target = "/" + rest.substringAfter('/', "")
         if (!target.startsWith("/api/") || target.startsWith(PROXY_PREFIX)) return bad("/api/u/<unit_id>/api/...")
+        // The member trusts this wall's signature: camera data needs an authorized user here.
+        if (caller == null && (target.startsWith("/api/kinect/frame") || target.startsWith("/api/kinect/people") ||
+                target.startsWith("/api/kinect/room"))) {
+            return err("401 Unauthorized", "log in with the PIN first")
+        }
         if (unit == svc.store.unitId) {
             val path = java.net.URLDecoder.decode(target.substringBefore('?'), "UTF-8").trimEnd('/')
             return route(Request(r.method, path, r.headers, r.args, r.remote, target, r.body).also { it.auth = r.auth })
@@ -528,6 +620,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 val me = svc.store.unitId
                 first(me, "status", Json.write(statusObj()))
                 svc.telemetry.snapshot?.let { first(me, "telemetry", Json.write(Telemetry.json(it))) }
+                first(me, "kinect", Json.write(svc.kinect.summary()))
                 if (cluster) {
                     first(me, "launcher", Json.write(launcherObj()))
                     for (o in svc.store.others()) {
@@ -773,8 +866,10 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
     }
 
     private fun history(minutes: Int): Reply {
-        val s = svc.telemetry.history.series(minutes)
-        val pairs = mutableListOf<Pair<String, Any?>>("start_ms" to s.startMs, "step_ms" to s.bucketMs)
+        val s = svc.telemetry.history.series(minutes, trim = true)
+        // now_ms on the history's own clock (the agent's NTP clock), so a browser with a wrong clock can line units up.
+        val now = svc.clock.showNs(System.nanoTime())?.div(1_000_000) ?: System.currentTimeMillis()
+        val pairs = mutableListOf<Pair<String, Any?>>("start_ms" to s.startMs, "step_ms" to s.bucketMs, "now_ms" to now)
         Telemetry.CHANNELS.forEachIndexed { i, name -> pairs += name to s.values[i].map { Json.round1(it) } }
         return ok(Json.write(Json.obj(pairs)) + "\n")
     }
@@ -801,6 +896,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 "gl" to SceneStats.gl,
                 "error" to SceneStats.error,
             ),
+            "audio" to Json.obj(SceneAudio.stats()),
         )
     }
 
@@ -844,7 +940,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "fade_ms" to l.fadeMs,
             "transition" to l.transition.name.lowercase(),
             "content" to l.content,
-            "masks" to Masks.all.map { Json.obj("id" to it.id, "name" to it.name, "kind" to it.kind.name.lowercase()) },
+            "masks" to Masks.all.map {
+                Json.obj("id" to it.id, "name" to it.name, "kind" to it.kind.name.lowercase(), "animated" to it.animated)
+            },
             "transitions" to Transition.values().map { it.name.lowercase() },
             "max_fade_ms" to Transition.MAX_FADE_MS,
             "scenes" to Scenes.all.filter { it.canBeLight }.map { it.id },
@@ -869,6 +967,75 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         }
         svc.cluster.setLight(LightState(on, brightness, rgb, temp, mask, fade, transition, content).normalized())
         return ok(light())
+    }
+
+    // ---- Light shapes on trial (plan light-shapes v2, S2): this wall only, never replicated ----
+
+    /** The trial, its compile result and the frame cost measured while it runs. */
+    private fun shapeTrial(): String {
+        val t = ShapePreview.active(svc.showMs())
+        val compiled = t != null && ShapePreview.compiledGen == t.gen
+        return Json.of(
+            "active" to (t != null),
+            "gen" to t?.gen,
+            "name" to t?.name,
+            "fps" to t?.fps,
+            "scale" to t?.scale,
+            "compiled" to (compiled && ShapePreview.error.isEmpty()),
+            "pending" to (t != null && !compiled),
+            "error" to ShapePreview.error,
+            "remaining_s" to t?.let { ((it.untilMs - svc.showMs()) / 1000).coerceAtLeast(0) },
+            "draw_ms" to fmt2(SceneStats.drawMs),
+            "draw_max_ms" to fmt2(SceneStats.drawMaxMs),
+            "frame_fps" to fmt1(SceneStats.fps),
+            "target_fps" to SceneStats.targetFps,
+            "surface" to SceneStats.surface,
+            "soc_c" to SceneStats.socC,
+            "lint" to Json.obj("max_bytes" to ShapeLint.MAX_BYTES, "max_loop" to ShapeLint.MAX_LOOP, "max_nested" to ShapeLint.MAX_NESTED),
+        )
+    }
+
+    /**
+     * `POST /api/light/shape` with the GLSL as a `text/plain` body (or `mask=<catalogue id>`):
+     * lint, then show it on this wall over whatever runs, for `ttl` seconds (default 600, max
+     * 3600). `stop=1` ends it. Options: `name`, `fps` (1..30), `brightness`, `rgb`, `temp`.
+     * The compile result arrives with the next frame: poll `GET /api/light/shape`.
+     */
+    private fun setShapeTrial(r: Request, q: Map<String, String>): Reply {
+        if (q["stop"] == "1") {
+            ShapePreview.stop()
+            HomeActivity.current?.shapeTrialChanged()
+            return ok(shapeTrial())
+        }
+        val home = HomeActivity.current ?: return err("409 Conflict", "launcher not in front")
+        val maskId = q["mask"]
+        val def = maskId?.let { Masks.byId(it) ?: return bad("mask=${Masks.SHAPES.joinToString("|") { s -> s.id }}") }
+        if (def != null && def.kind != MaskDef.Kind.SHADER) return bad("mask $maskId is not a shader shape")
+        val src = if (def != null) {
+            try { svc.assets.open(def.asset).use { String(it.readBytes(), Charsets.UTF_8) } }
+            catch (e: Exception) { return err("500 Internal Server Error", "asset ${def.asset}: ${e.message}") }
+        } else String(r.body, Charsets.UTF_8)
+        if (src.isBlank()) return bad("POST the GLSL as a text/plain body, or mask=<shape id>")
+        val lint = ShapeLint.check(src)
+        if (lint.isNotEmpty()) return Reply("422 Unprocessable Entity", Json.of("error" to "lint", "problems" to lint))
+        // A file named like a catalogue shape (a new version of it) keeps that shape's rate.
+        val known = def ?: q["name"]?.let { Masks.byId(it) }?.takeIf { it.kind == MaskDef.Kind.SHADER }
+        val fps = (q["fps"]?.toIntOrNull() ?: known?.fps ?: 20).coerceIn(1, 30)
+        val rgb = q["rgb"]?.let { parseColor(it) ?: return bad("rgb=0xRRGGBB or decimal") } ?: 0xFFFFFF
+        val light = LightState(
+            on = true,
+            brightness = q["brightness"]?.toIntOrNull() ?: 200,
+            rgb = rgb,
+            colorTempK = q["temp"]?.toIntOrNull() ?: 0,
+            fadeMs = 400,
+        ).normalized()
+        val ttl = (q["ttl"]?.toLongOrNull() ?: 600L).coerceIn(5L, 3600L)
+        val name = q["name"] ?: def?.id ?: "trial"
+        val scale = (q["scale"]?.toFloatOrNull() ?: ShapeDraw.SCALE).coerceIn(0.25f, 1f)
+        ShapePreview.start(name, src, fps, light, svc.showMs(), ttl * 1000, scale)
+        home.shapeTrialChanged()
+        AgentLog.add("shape trial '$name' (${src.length} B, $fps fps, ${ttl}s)")
+        return ok(shapeTrial())
     }
 
     /** `0xRRGGBB` / `#RRGGBB` (hex) or a decimal integer. */

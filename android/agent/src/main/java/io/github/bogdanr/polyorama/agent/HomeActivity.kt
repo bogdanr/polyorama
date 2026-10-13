@@ -35,6 +35,7 @@ import io.github.bogdanr.polyorama.agent.launcher.Tiles
 import io.github.bogdanr.polyorama.agent.scene.ScenePrefs
 import io.github.bogdanr.polyorama.agent.scene.SceneStripView
 import io.github.bogdanr.polyorama.agent.scene.SceneView
+import io.github.bogdanr.polyorama.agent.scene.ShapePreview
 import io.github.bogdanr.polyorama.core.actions.Actions
 import io.github.bogdanr.polyorama.core.light.Transition
 import io.github.bogdanr.polyorama.core.remote.Effect
@@ -130,13 +131,23 @@ class HomeActivity : Activity(), Cluster.Listener {
     /** The service starts asynchronously: wait for its cluster. */
     private fun attach() {
         val c = AgentService.instance?.cluster
-        if (c == null) { handler.postDelayed(::attach, 100); return }
+        if (c == null || AgentService.instance?.roomOrNull == null) { handler.postDelayed(::attach, 100); return }
         cluster = c
         c.addListener(this)
+        AgentService.instance?.roomOrNull?.onChange(roomChanged)
+    }
+
+    /** The room or its setup session changed (any unit, any editor): redraw on the main thread. */
+    private val roomChanged: () -> Unit = { handler.post { if (!isFinishing) render() } }
+
+    /** While setup is open, look once a second: the session ends by itself when its screen goes. */
+    private val setupTick = object : Runnable {
+        override fun run() { render(); if (setupOn) handler.postDelayed(this, 1000) }
     }
 
     override fun onDestroy() {
         cluster?.removeListener(this)
+        AgentService.instance?.roomOrNull?.offChange(roomChanged)
         handler.removeCallbacksAndMessages(null)
         stripWindow(false)
         super.onDestroy()
@@ -171,6 +182,13 @@ class HomeActivity : Activity(), Cluster.Listener {
     }
 
     private fun showMs(): Long = AgentService.instance?.showMs() ?: System.currentTimeMillis()
+
+    /** A shape trial started or ended on this wall (plan light-shapes v2, S2): redraw now, and at its end. */
+    fun shapeTrialChanged() {
+        handler.post(::render)
+        val t = ShapePreview.trial ?: return
+        handler.postDelayed(::render, (t.untilMs - showMs()).coerceAtLeast(0) + 100)
+    }
 
     // ---- Input -------------------------------------------------------------------------------
 
@@ -216,6 +234,13 @@ class HomeActivity : Activity(), Cluster.Listener {
         val me = prefs.wall
         val activeMe = v.active == me
         val clustered = v.clustered
+        // Room setup open somewhere (room plan v7): every projector shows its tag, nothing else.
+        val room = AgentService.instance?.roomOrNull
+        val setupFocus = try { room?.setupFocus() } catch (e: Exception) { null }
+        val placement = try { room?.placement() } catch (e: Exception) { null }
+        val wasSetup = setupOn
+        setupOn = setupFocus != null
+        if (setupOn && !wasSetup) handler.postDelayed(setupTick, 1000)
 
         // Which page this wall shows, whether it holds the focus, and how bright.
         var page: Int? = s.page
@@ -230,6 +255,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         val sv = if (showStatus) View.VISIBLE else View.GONE
         if (status.visibility != sv) status.visibility = sv
         when {
+            setupOn -> page = null
             showStatus -> page = null
             sceneDef != null -> page = null
             lightOn -> page = null
@@ -273,6 +299,17 @@ class HomeActivity : Activity(), Cluster.Listener {
         // Idle content where the menu isn't shown (or behind the "Ambient" tile).
         idle.wall = me
         idle.walls = walls
+        idle.stripX0 = placement?.x0 ?: -1.0
+        idle.stripSpan = placement?.span ?: 1.0
+        idle.stripTotal = placement?.total ?: 0.0
+        idle.setupRotation = placement?.rotation ?: 0
+        idle.setup = if (setupFocus == null) null else {
+            val spot = room?.mySpot()
+            val where = spot?.let { getString(surfaceName(it.surface)) } ?: ""
+            val shape = getString(if (spot?.vertical == true) R.string.room_vertical else R.string.room_horizontal)
+            IdleView.SetupTag(me + 1, getString(R.string.room_tag, where, shape),
+                moving = setupFocus == AgentService.instance?.store?.unitId, hint = null)
+        }
         idle.wallName = prefs.name
         idle.picker = picking
         idle.pickWalls = v.live
@@ -282,12 +319,12 @@ class HomeActivity : Activity(), Cluster.Listener {
         // the warn threshold or above (the same alarm, with hysteresis, as the API and HA).
         val hot = snap != null && snap.alarm != TempAlarm.Level.OK
         val ambientFps = if (hot) 10 else 20
-        idle.ambientAlpha = 0.16f
         // The "Ambient" tile asks for the field even where idle walls are set to black.
-        val idleMode = if (s.overlay == Overlay.AMBIENT && prefs.idle == LauncherPrefs.Idle.BLACK) LauncherPrefs.Idle.AMBIENT else prefs.idle
-        val showIdle = page == null && !showStatus && sceneDef == null && !lightOn
-        idle.ambientFps = if (showIdle && idleMode == LauncherPrefs.Idle.AMBIENT) ambientFps else 0
-        idle.showClock = showIdle && !picking && idleMode == LauncherPrefs.Idle.CLOCK
+        val idleMode = if ((s.overlay == Overlay.AMBIENT || setupOn) && prefs.idle == LauncherPrefs.Idle.BLACK) LauncherPrefs.Idle.AMBIENT else prefs.idle
+        val showIdle = page == null && !showStatus && ((sceneDef == null && !lightOn) || setupOn)
+        idle.ambientFps = if (showIdle && (idleMode == LauncherPrefs.Idle.AMBIENT || setupOn)) ambientFps else 0
+        idle.ambientAlpha = if (setupOn) 0.45f else 0.16f
+        idle.showClock = showIdle && !picking && !setupOn && idleMode == LauncherPrefs.Idle.CLOCK
         idle.invalidate()
         renderScene(s, sceneDef, activeMe || !clustered, walls)
 
@@ -305,6 +342,22 @@ class HomeActivity : Activity(), Cluster.Listener {
         updateClock()
     }
 
+    /** The snap where this projector's picture really is in the room (room plan v7, E4). */
+    private fun placed(s: SceneView.Snap): SceneView.Snap =
+        s.at(try { AgentService.instance?.roomOrNull?.placement() } catch (e: Exception) { null })
+
+    /** Room setup is open: the walls show their tags over the ambient field, no scene. */
+    private var setupOn = false
+
+    private fun surfaceName(s: io.github.bogdanr.polyorama.core.room.Surface) = when (s) {
+        io.github.bogdanr.polyorama.core.room.Surface.LEFT -> R.string.room_s_left
+        io.github.bogdanr.polyorama.core.room.Surface.FRONT -> R.string.room_s_front
+        io.github.bogdanr.polyorama.core.room.Surface.RIGHT -> R.string.room_s_right
+        io.github.bogdanr.polyorama.core.room.Surface.BACK -> R.string.room_s_back
+        io.github.bogdanr.polyorama.core.room.Surface.CEILING -> R.string.room_s_ceiling
+        io.github.bogdanr.polyorama.core.room.Surface.FLOOR -> R.string.room_s_floor
+    }
+
     /**
      * The running scene on this wall's slice of the world (art plan v3), and the settings strip
      * on the active wall. Settings are remembered on every unit for the next start.
@@ -312,6 +365,30 @@ class HomeActivity : Activity(), Cluster.Listener {
     private fun renderScene(s: UiState, def: io.github.bogdanr.polyorama.core.scene.SceneDef?, activeMe: Boolean, walls: Int) {
         val me = prefs.wall
         val wallsN = maxOf(walls, me + 1)
+        if (setupOn) {
+            // Advanced alignment (room plan v8 A5.2): every projector shows the grid through its
+            // own warp, so a drag on the phone moves lines on the real wall.
+            val aligning = try { AgentService.instance?.roomOrNull?.aligning() == true } catch (e: Exception) { false }
+            if (aligning) {
+                scene.play(placed(SceneView.Snap(null, 0L, 0L, emptyList(), me, wallsN, pattern = Design.accent(me) or 0xFF000000.toInt())))
+                stripWindow(false)
+                sceneShown = 0L
+                return
+            }
+            // Setup tags need the wall: the scene steps aside and comes back when setup closes.
+            scene.stop()
+            stripWindow(false)
+            sceneShown = 0L
+            return
+        }
+        // A shape on trial (plan light-shapes v2, S2): this wall only, over whatever runs, until it ends.
+        ShapePreview.active(showMs())?.let { t ->
+            scene.play(placed(SceneView.Snap(null, 0L, t.t0Ms, emptyList(), me, wallsN, light = t.light, trial = t)))
+            stripWindow(false)
+            sceneShown = 0L
+            lampSnap = null
+            return
+        }
         // The lamp (plan light-fixtures v3): a shaped light, or a light-capable scene as its content.
         if (s.overlay == Overlay.LIGHT) {
             val content = if (s.light.content.isNotEmpty()) Scenes.byId(s.light.content) else null
@@ -325,7 +402,7 @@ class HomeActivity : Activity(), Cluster.Listener {
                 SceneView.Snap(content, s.lightT0, s.lightT0, params, me, wallsN, light = s.light)
             }
             lampSnap = snap
-            scene.play(snap)
+            scene.play(placed(snap))
             stripWindow(false)
             sceneShown = 0L
             return
@@ -336,7 +413,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         val now = showMs()
         if (s.overlay == Overlay.MENU && last != null &&
             Transition.fadingOut(s.light.on, s.light.fadeMs, s.lightT0, now)) {
-            scene.play(SceneView.Snap(last.def, last.seed, last.t0Ms, last.params, me, wallsN, light = s.light, lampT0Ms = s.lightT0))
+            scene.play(placed(SceneView.Snap(last.def, last.seed, last.t0Ms, last.params, me, wallsN, light = s.light, lampT0Ms = s.lightT0)))
             stripWindow(false)
             sceneShown = 0L
             handler.postDelayed(::render, s.lightT0 + s.light.fadeMs - now + 50)
@@ -351,7 +428,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         }
         val params = def.normalize(s.params)
         scenePrefs.save(def, params)
-        scene.play(SceneView.Snap(def, s.seed, s.sceneT0, params, me, wallsN))
+        scene.play(placed(SceneView.Snap(def, s.seed, s.sceneT0, params, me, wallsN)))
         strip.def = def
         strip.params = params
         strip.selected = if (activeMe) s.strip else -1
