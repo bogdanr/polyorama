@@ -23,4 +23,5 @@ include(":probe")
 // exists, so main and every lane worktree configure whatever they actually contain.
 //   :core   shared pure-Kotlin logic (SNTP, timeline, sync), unit-tested on the host (lane H)
 //   :agent  the real app, io.github.bogdanr.polyorama.agent (lane A)
-listOf("core", "agent").filter { file(it).isDirectory }.forEach { include(":$it") }
+//   :kinect native Kinect v1 library (libusb + libfreenect + body pipeline), used by :agent
+listOf("core", "kinect", "agent").filter { file(it).isDirectory }.forEach { include(":$it") }

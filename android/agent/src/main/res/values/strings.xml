@@ -297,6 +297,8 @@
     <!-- Cluster (cluster plan v1 C6): web UI only. -->
     <string name="web_nav_cluster">Cluster</string>
     <string name="web_nav_members">Members</string>
+    <string name="web_planner">Planner</string>
+    <string name="web_planner_hint">Plan the room: place projectors and Kinects, see coverage and brightness</string>
     <string name="web_unit">Projector</string>
     <string name="web_configure">Configure</string>
     <string name="web_viewing">Viewing</string>
@@ -516,6 +518,7 @@
     <string name="kinect_view">View</string>
     <string name="kinect_view_depth">Depth</string>
     <string name="kinect_view_ir">Infrared</string>
+    <string name="kinect_view_rgb">Color</string>
     <string name="kinect_view_off">Off</string>
     <string name="kinect_overlay">Mark people</string>
     <string name="kinect_fps">Frames per second</string>
@@ -538,7 +541,7 @@
     <string name="kinect_health">Health</string>
     <string name="kinect_distance">distance</string>
     <string name="kinect_height">height</string>
-    <string name="kinect_remote_hint">Up/Down: tilt · Left/Right: depth / infrared · OK: learn empty room · Back: close</string>
+    <string name="kinect_remote_hint">Up/Down: tilt · Left/Right: depth / infrared / colour · OK: learn empty room · Back: close</string>
     <string name="kinect_row_none">none</string>
     <string name="kinect_row_ok">ok</string>
     <string name="kinect_row_blocked">blocked (USB port)</string>
@@ -574,5 +577,29 @@
     <string name="wall_right">right</string>
     <string name="wall_back">back</string>
     <string name="kinect_mic">Microphone (E4)</string>
-    <string name="kinect_mic_hint">The Kinect\'s 4 microphones need the audio firmware first (microphone plan K1/K2). Not available yet.</string>
+    <string name="kinect_mic_nofw">Needs the audio firmware (audios.bin, from the Xbox 360 system update) in the agent\'s files/kinect/. It is not shipped with Polyorama.</string>
+    <string name="kinect_mic_dir">direction</string>
+    <string name="kinect_mic_hint">The Kinect\'s 4 microphones: level of each mic and the direction of loud sounds. Only levels leave the Kinect process, no audio is recorded or sent.</string>
+    <!-- Kinect interactive (plan kinect-interactive v1) -->
+    <string name="kinect_fx">Interactive</string>
+    <string name="cs_kinect_interactive">Effect on the wall</string>
+    <string name="note_kinect_interactive">Drawn over the current scene from the Kinect\'s view, like a mirror. Needs the unit awake.</string>
+    <string name="kinect_interactive_off">Off</string>
+    <string name="kinect_interactive_debug">Skeleton (debug)</string>
+    <string name="kinect_interactive_costumes">Costumes</string>
+    <string name="kinect_interactive_mirror">Magic mirror</string>
+    <string name="kinect_interactive_pong">Pong</string>
+    <string name="cs_kinect_costume_all">Costumes for adults too</string>
+    <string name="note_kinect_costume_all">Off: only children (head below ~1.4 m) get wings or horns. Step left for an angel, right for a devil.</string>
+    <string name="cs_kinect_gestures">Gestures</string>
+    <string name="note_kinect_gestures">Raise a hand for 1 s to take control, then swipe left/right for the previous/next scene. Lower both hands to let go.</string>
+    <string name="cs_kinect_presence">Presence</string>
+    <string name="note_kinect_presence">Someone in front of the Kinect; also sent to Home Assistant. Keeps depth on at 5 Hz while the lamp is off.</string>
+    <string name="cs_kinect_presence_wake">Wake when someone comes in</string>
+    <string name="note_kinect_presence_wake">Only from light standby. Deep standby needs the Power key.</string>
+    <string name="cs_kinect_presence_off_min">Standby when empty (min)</string>
+    <string name="note_kinect_presence_off_min">0 = never. Light standby after the room has been empty this long.</string>
+    <string name="kinect_present">present</string>
+    <string name="kinect_absent">nobody</string>
+    <string name="kinect_latency">Latency</string>
 </resources>

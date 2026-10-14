@@ -400,6 +400,12 @@ class PolyoramaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         elif event == "preset":
             self.last_preset = str(data.get("name") or data.get("id") or "")
             self.async_set_updated_data(self.data)
+        elif event == "kinect_presence" and m:
+            # Kinect presence (plan kinect-interactive 7.3): kept next to the member's Kinect summary.
+            kin = dict(m.get("kinect") or {})
+            kin["presence"] = {"present": bool(data.get("present")), "count": int(data.get("count") or 0)}
+            m["kinect"] = kin
+            put(unit, m)
         elif event == "key":
             for listener in list(self._key_listeners):
                 listener(unit, str(data.get("key", "")), data)

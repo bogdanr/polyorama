@@ -114,6 +114,14 @@ object SettingsRegistry {
         SettingDef("kinect_exp_people", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_exp_people"),
         SettingDef("kinect_exp_posture", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_exp_posture"),
         SettingDef("kinect_exp_walls", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_exp_walls"),
+        // Kinect interactive (plan kinect-interactive v1, phases 3-8), all off by default.
+        SettingDef("kinect_interactive", U, E, "kinect", "off",
+            options = io.github.bogdanr.polyorama.core.kinect.InteractiveMode.ids, note = "note_kinect_interactive"),
+        SettingDef("kinect_costume_all", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_costume_all"),
+        SettingDef("kinect_gestures", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_gestures"),
+        SettingDef("kinect_presence", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_presence"),
+        SettingDef("kinect_presence_wake", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_presence_wake"),
+        SettingDef("kinect_presence_off_min", U, N, "kinect", "0", min = 0, max = 240, note = "note_kinect_presence_off_min"),
     )
 
     private val byKey = all.associateBy { it.key }

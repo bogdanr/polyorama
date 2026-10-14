@@ -32,7 +32,7 @@ private fun paint(size: Float, color: Int, face: String, align: Paint.Align = Pa
  * [KinectBridge] on loopback (4.2), at most [FPS] per second, only while the screen is open.
  *
  *  - ▲ ▼: tilt the Kinect's motor by [TILT_STEP]° (the same UNIT setting as the web UI).
- *  - ◀ ▶: depth / infrared.
+ *  - ◀ ▶: depth / infrared / colour.
  *  - OK: learn the empty room (the view must be empty for ~5 s).
  *  - Back: close (the probe closes the Kinect ~15 s later unless an experiment keeps it on).
  */
@@ -134,7 +134,8 @@ class KinectActivity : Activity() {
             KeyEvent.KEYCODE_DPAD_UP -> tilt(1)
             KeyEvent.KEYCODE_DPAD_DOWN -> tilt(-1)
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                kind = if (kind == "depth") "ir" else "depth"
+                val order = listOf("depth", "ir", "rgb")
+                kind = order[Math.floorMod(order.indexOf(kind) + if (k == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1, order.size)]
                 board.invalidate()
             }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (e.repeatCount == 0) learn()
@@ -176,7 +177,7 @@ class KinectActivity : Activity() {
             val b = bridge
             val st = b?.state
             val status = b?.status ?: "no_probe"
-            c.drawText("${statusText(status)}  ·  ${getString(if (kind == "ir") R.string.kinect_view_ir else R.string.kinect_view_depth)}",
+            c.drawText("${statusText(status)}  ·  ${getString(when (kind) { "ir" -> R.string.kinect_view_ir; "rgb" -> R.string.kinect_view_rgb; else -> R.string.kinect_view_depth })}",
                 right, 112f, pInfo)
 
             // The view: 4:3, left part of the board.

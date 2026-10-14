@@ -135,6 +135,51 @@ class HomeActivity : Activity(), Cluster.Listener {
         cluster = c
         c.addListener(this)
         AgentService.instance?.roomOrNull?.onChange(roomChanged)
+        AgentService.instance?.kinectFx?.let { fx ->
+            body = io.github.bogdanr.polyorama.agent.scene.BodyOverlayView(this, fx) { prefs.wall }
+            fx.onUpdate = bodyUpdate
+            bodySync()
+        }
+    }
+
+    // ---- Kinect body layer (plan kinect-interactive 3.1) ------------------------------------------
+
+    private var body: io.github.bogdanr.polyorama.agent.scene.BodyOverlayView? = null
+    private var bodyShown = false
+    private var resumed = false
+
+    /** Feed thread: redraw, and open/close the window when the wish changes. */
+    private val bodyUpdate: () -> Unit = {
+        val fx = AgentService.instance?.kinectFx
+        if (bodyShown) body?.postInvalidate()
+        if (fx != null && (fx.overlayWanted() && resumed) != bodyShown) handler.post(::bodySync)
+    }
+
+    private fun bodySync() {
+        val fx = AgentService.instance?.kinectFx ?: return
+        bodyWindow(resumed && !isFinishing && fx.overlayWanted())
+    }
+
+    /** Full-screen, transparent, never focusable: the remote keeps going to this activity. */
+    private fun bodyWindow(show: Boolean) {
+        val v = body ?: return
+        if (show == bodyShown) return
+        if (show) {
+            val token = window.decorView.windowToken ?: return
+            val lp = WindowManager.LayoutParams(
+                MATCH_PARENT, MATCH_PARENT, WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                this.token = token
+                title = "Polyorama body layer"
+            }
+            windowManager.addView(v, lp)
+        } else {
+            windowManager.removeViewImmediate(v)
+        }
+        bodyShown = show
     }
 
     /** The room or its setup session changed (any unit, any editor): redraw on the main thread. */
@@ -150,6 +195,8 @@ class HomeActivity : Activity(), Cluster.Listener {
         AgentService.instance?.roomOrNull?.offChange(roomChanged)
         handler.removeCallbacksAndMessages(null)
         stripWindow(false)
+        bodyWindow(false)
+        AgentService.instance?.kinectFx?.let { if (it.onUpdate === bodyUpdate) it.onUpdate = null }
         super.onDestroy()
     }
 
@@ -169,6 +216,8 @@ class HomeActivity : Activity(), Cluster.Listener {
         handler.post(minute)
         render()
         if (sweepPending) { sweepPending = false; wakeSweep() }
+        resumed = true
+        handler.post(::bodySync)
     }
 
     override fun onPause() {
@@ -176,6 +225,8 @@ class HomeActivity : Activity(), Cluster.Listener {
         handler.removeCallbacks(minute)
         scene.stop()
         stripWindow(false)
+        resumed = false
+        bodyWindow(false)
         scene.onPause()
         if (launchedExternal) cluster?.setOverlay(Overlay.EXTERNAL)
         super.onPause()

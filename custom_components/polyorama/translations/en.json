@@ -49,6 +49,9 @@
       },
       "overheat": {
         "name": "Overheating"
+      },
+      "kinect_presence": {
+        "name": "Presence (Kinect)"
       }
     },
     "button": {

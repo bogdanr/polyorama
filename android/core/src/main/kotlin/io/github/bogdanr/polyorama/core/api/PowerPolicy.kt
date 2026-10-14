@@ -12,7 +12,7 @@ package io.github.bogdanr.polyorama.core.api
  *   are exempt: those are a person pressing a key on the remote.
  * - Asking for the state the unit is already in is a no-op that always succeeds.
  */
-class PowerPolicy(val minOnMs: Long = 120_000, val minWakeGapMs: Long = 60_000) {
+class PowerPolicy(val minOnMs: Long = 30_000, val minWakeGapMs: Long = 30_000) {
     data class Decision(val run: Boolean, val ok: Boolean, val reason: String)
 
     private var lastWakeMs = Long.MIN_VALUE

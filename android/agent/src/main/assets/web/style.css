@@ -139,6 +139,8 @@ h2 { font-size: 13px; font-weight: 600; margin: 30px 0 12px; color: var(--dim); 
   border: 1px solid var(--faint); background: #0B0B0B; color: var(--text); white-space: nowrap;
 }
 .btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+a.btn { text-decoration: none; }
+.plannerlink { display: block; margin-bottom: 12px; text-decoration: none; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #000; }
 .btn.primary:hover:not(:disabled) { filter: brightness(1.1); color: #000; }
 .btn.danger:hover:not(:disabled) { border-color: var(--alert); color: var(--alert); }
@@ -496,6 +498,10 @@ h2 .seg { font-size: 14px; font-weight: 400; }
 .kstats .v { font-size: 20px; font-variant-numeric: tabular-nums; }
 .kstats .v small { font-size: 12px; color: var(--dim); margin-left: 2px; }
 .kexp { display: flex; gap: 10px; align-items: flex-start; }
+.kmic { display: grid; gap: 4px; margin: 4px 0 8px; }
+.kmicrow { display: grid; grid-template-columns: 1.2em 1fr 4.5em; gap: 8px; align-items: center; }
+.kmicbar { height: 8px; border-radius: 4px; background: rgba(127,127,127,.2); overflow: hidden; }
+.kmicbar i { display: block; height: 100%; background: var(--accent, #6cf); transition: width .3s; }
 .kpeople { display: grid; gap: 8px; }
 .kbig { font-size: 34px; font-variant-numeric: tabular-nums; }
 .kbig small { font-size: 13px; color: var(--dim); margin-left: 6px; }

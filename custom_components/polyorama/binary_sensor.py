@@ -16,7 +16,7 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     add_dynamic(entry, async_add_entities, per_member(
-        lambda c, uid: [LampSensor(c, uid, "lamp"), OverheatSensor(c, uid, "overheat")]
+        lambda c, uid: [LampSensor(c, uid, "lamp"), OverheatSensor(c, uid, "overheat"), KinectPresenceSensor(c, uid, "kinect_presence")]
     ))
 
 
@@ -44,3 +44,28 @@ class OverheatSensor(PolyoramaEntity, BinarySensorEntity):
     def extra_state_attributes(self) -> dict[str, object]:
         alarm = self.telemetry.get("alarm") or {}
         return {k: alarm.get(k) for k in ("level", "warn_c", "crit_c")}
+
+
+class KinectPresenceSensor(PolyoramaEntity, BinarySensorEntity):
+    """Someone in front of this unit's Kinect (setting `kinect_presence` on the Kinect page)."""
+
+    _attr_translation_key = "kinect_presence"
+    _attr_device_class = BinarySensorDeviceClass.OCCUPANCY
+
+    @property
+    def _presence(self) -> dict | None:
+        return (self.member.get("kinect") or {}).get("presence")
+
+    @property
+    def available(self) -> bool:
+        return super().available and self._presence is not None
+
+    @property
+    def is_on(self) -> bool | None:
+        p = self._presence
+        return None if p is None else bool(p.get("present"))
+
+    @property
+    def extra_state_attributes(self) -> dict | None:
+        p = self._presence
+        return None if p is None else {"count": int(p.get("count") or 0)}

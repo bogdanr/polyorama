@@ -15,7 +15,6 @@
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
     <!-- Same package-visibility block as the agent (apps plan v2, Phase A): targetSdk = 30 hides
          user-installed apps without it. -->
@@ -51,14 +50,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
-            <!-- Kinect v1 plugged in: Android offers this app, and "always" makes the USB
-                 permission stick (fd mode without dialogs on later boots). -->
-            <intent-filter>
-                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
-            </intent-filter>
-            <meta-data
-                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
-                android:resource="@xml/kinect_devices" />
         </activity>
 
         <!-- Plan 0.1: HOME candidate. An alias, so it can be switched off with

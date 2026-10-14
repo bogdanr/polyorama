@@ -28,6 +28,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <time.h>
 
 #include "freenect_internal.h"
 #include "registration.h"
@@ -374,6 +375,14 @@ static void convert_packed11_to_16bit(uint8_t *raw, uint16_t *frame, int n)
 	}
 }
 
+/* HY300 PATCH: per-frame conversion time (ms, last frame), read by the Kinect stage timers. */
+volatile double hy300_depth_convert_ms, hy300_video_convert_ms;
+static double hy300_ms(void) {
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return t.tv_sec * 1000.0 + t.tv_nsec / 1e6;
+}
+
 static void depth_process(freenect_device *dev, uint8_t *pkt, int len)
 {
 	freenect_context *ctx = dev->parent;
@@ -391,6 +400,8 @@ static void depth_process(freenect_device *dev, uint8_t *pkt, int len)
 
 	FN_SPEW("Got depth frame of size %d/%d, %d/%d packets arrived, TS %08x\n", got_frame_size,
 	        dev->depth.frame_size, dev->depth.valid_pkts, dev->depth.pkts_per_frame, dev->depth.timestamp);
+
+	double hy300_t0 = hy300_ms(); /* HY300 PATCH */
 
 	switch (dev->depth_format) {
 		case FREENECT_DEPTH_11BIT:
@@ -412,6 +423,7 @@ static void depth_process(freenect_device *dev, uint8_t *pkt, int len)
 			FN_ERROR("depth_process() was called, but an invalid depth_format is set\n");
 			break;
 	}
+	hy300_depth_convert_ms = hy300_ms() - hy300_t0; /* HY300 PATCH */
 	if (dev->depth_cb)
 		dev->depth_cb(dev, dev->depth.proc_buf, dev->depth.timestamp);
 }
@@ -633,6 +645,7 @@ static void video_process(freenect_device *dev, uint8_t *pkt, int len)
 	        dev->video.frame_size, dev->video.valid_pkts, dev->video.pkts_per_frame, dev->video.timestamp);
 
 	freenect_frame_mode frame_mode = freenect_get_current_video_mode(dev);
+	double hy300_t0 = hy300_ms(); /* HY300 PATCH */
 	switch (dev->video_format) {
 		case FREENECT_VIDEO_RGB:
 			convert_bayer_to_rgb(dev->video.raw_buf, (uint8_t*)dev->video.proc_buf, frame_mode);
@@ -656,6 +669,8 @@ static void video_process(freenect_device *dev, uint8_t *pkt, int len)
 			FN_ERROR("video_process() was called, but an invalid video_format is set\n");
 			break;
 	}
+
+	hy300_video_convert_ms = hy300_ms() - hy300_t0; /* HY300 PATCH */
 
 	if (dev->video_cb)
 		dev->video_cb(dev, dev->video.proc_buf, dev->video.timestamp);

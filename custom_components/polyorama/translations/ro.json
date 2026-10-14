@@ -49,6 +49,9 @@
       },
       "overheat": {
         "name": "Supraîncălzire"
+      },
+      "kinect_presence": {
+        "name": "Prezență (Kinect)"
       }
     },
     "button": {

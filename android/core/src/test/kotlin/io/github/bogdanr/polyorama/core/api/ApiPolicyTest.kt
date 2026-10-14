@@ -22,20 +22,20 @@ class ApiPolicyTest {
     }
 
     @Test fun standbyMinimumOnTimeForExternalCallers() {
-        val p = PowerPolicy(minOnMs = 120_000)
-        assertFalse(p.standby(0, true, null, 30_000, exempt = false).ok)
-        assertTrue(p.standby(0, true, null, 30_000, exempt = true).run) // remote key via a peer
-        assertTrue(p.standby(0, true, null, 120_000, exempt = false).run)
+        val p = PowerPolicy() // default: 30 s
+        assertFalse(p.standby(0, true, null, 10_000, exempt = false).ok)
+        assertTrue(p.standby(0, true, null, 10_000, exempt = true).run) // remote key via a peer
+        assertTrue(p.standby(0, true, null, 30_000, exempt = false).run)
         assertTrue(p.standby(0, true, null, -1, exempt = false).run) // wake time unknown
     }
 
     @Test fun chatteringPirCannotCycleTheLamp() {
-        val p = PowerPolicy(minWakeGapMs = 60_000)
+        val p = PowerPolicy() // default: 30 s
         assertTrue(p.wake(0, interactive = false, exempt = false).run)
         assertTrue(p.wake(5_000, interactive = true, exempt = false).ok) // awake: no-op
-        assertFalse(p.wake(30_000, interactive = false, exempt = false).ok)
-        assertTrue(p.wake(30_000, interactive = false, exempt = true).run)
-        assertTrue(p.wake(91_000, interactive = false, exempt = false).run)
+        assertFalse(p.wake(20_000, interactive = false, exempt = false).ok)
+        assertTrue(p.wake(20_000, interactive = false, exempt = true).run)
+        assertTrue(p.wake(51_000, interactive = false, exempt = false).run)
     }
 
     // --- Credentials -----------------------------------------------------------------------

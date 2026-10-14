@@ -25,6 +25,8 @@ local.properties
 .DS_Store
 
 # Binaries and secrets that must never enter history
+__pycache__/
+*.pyc
 *.apk
 *.aab
 *.apks

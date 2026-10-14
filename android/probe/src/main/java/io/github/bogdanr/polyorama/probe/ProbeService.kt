@@ -42,7 +42,6 @@ class ProbeService : Service() {
         Probes.log("service started at $startedAtElapsed ms since boot")
         server = HttpServer(applicationContext, PORT).also { it.start() }
         watchdog = AgentWatchdog(applicationContext).also { it.start() }
-        KinectLab.start(applicationContext)
     }
 
     private var watchdog: AgentWatchdog? = null

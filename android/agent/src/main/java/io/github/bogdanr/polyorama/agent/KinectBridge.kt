@@ -7,16 +7,15 @@ import io.github.bogdanr.polyorama.core.kinect.KinectSpot
 import io.github.bogdanr.polyorama.core.kinect.RoomBox
 import io.github.bogdanr.polyorama.core.kinect.RoomPerson
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
+import io.github.bogdanr.polyorama.agent.kinect.KinectLink
 import kotlin.concurrent.thread
 
 /**
- * Kinect lab bridge (plan `2026-10-13-polyorama-kinect-lab-v1`, phase 2). The probe owns the Kinect
- * (libfreenect, frames, experiments) and serves camera data on loopback only; this class is the
- * authenticated front door:
+ * Kinect bridge (plans `2026-10-13-polyorama-kinect-lab-v1` phase 2, `2026-10-14-polyorama-kinect-interactive-v1`
+ * 2.4). The agent's own `:kinect` process owns the Kinect (libfreenect, frames, body pipeline) and talks
+ * only over a local socket ([KinectLink]); this class is the authenticated front door:
  *
- * - polls `127.0.0.1:8300/kinect/state` (10 s, 1 s while the Kinect is busy) and publishes a compact
+ * - polls the Kinect process' state (10 s, 1 s while the Kinect is busy) and publishes a compact
  *   `kinect` event when it changes (people count, no images, no positions);
  * - keeps the UNIT settings (`kinect_enabled`, `kinect_tilt`, `kinect_exp_*`) and pushes them to the
  *   probe, which forgets them when it restarts;
@@ -27,15 +26,20 @@ import kotlin.concurrent.thread
  */
 class KinectBridge(private val svc: AgentService) {
     companion object {
-        private const val PROBE = "http://127.0.0.1:8300"
         private const val PREFS = "kinect"
         /** Experiment switches: setting key -> probe experiment id. */
         val EXPERIMENTS = linkedMapOf("kinect_exp_people" to "people", "kinect_exp_posture" to "posture")
         /** E2 runs here (agent side) on the people list; it needs `people` on the probe. */
         const val WALLS = "kinect_exp_walls"
-        val KEYS = listOf("kinect_enabled", "kinect_tilt") + EXPERIMENTS.keys + WALLS
+        /** Interactive settings (plan kinect-interactive): key -> default; read by [KinectFx]. */
+        val FX = linkedMapOf("kinect_interactive" to "off", "kinect_costume_all" to "false", "kinect_gestures" to "false",
+            "kinect_presence" to "false", "kinect_presence_wake" to "false", "kinect_presence_off_min" to "0")
+        val KEYS = listOf("kinect_enabled", "kinect_tilt") + EXPERIMENTS.keys + WALLS + FX.keys
         private const val HOT_MS = 20_000L
     }
+
+    /** The `:kinect` process (plan kinect-interactive 2.2-2.4); also the live body feed for effects. */
+    val link = KinectLink(svc)
 
     class Resp(val code: Int, val type: String, val body: ByteArray) {
         val ok get() = code in 200..299
@@ -59,15 +63,15 @@ class KinectBridge(private val svc: AgentService) {
     /** Status for the Settings row and the on-wall screen, as in [summary]. */
     val status: String get() = last.let { s ->
         when {
-            s == null -> "no_probe"
+            s == null -> "no_service"
             !enabled && s.optBoolean("present") -> "disabled"
             else -> s.optString("status", "none")
         }
     }
 
-    fun start() { thread(name = "kinect-bridge", isDaemon = true) { loop() } }
+    fun start() { link.bind(); thread(name = "kinect-bridge", isDaemon = true) { loop() } }
 
-    fun stop() { running = false; poke() }
+    fun stop() { running = false; link.unbind(); poke() }
 
     @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
     private fun poke() = synchronized(wake) { (wake as java.lang.Object).notifyAll() }
@@ -77,20 +81,9 @@ class KinectBridge(private val svc: AgentService) {
 
     // ---- probe calls ------------------------------------------------------------------------
 
-    fun call(method: String, path: String, timeoutMs: Int = 3000): Resp = try {
-        val c = URL(PROBE + path).openConnection() as HttpURLConnection
-        c.requestMethod = method
-        c.connectTimeout = 1000
-        c.readTimeout = timeoutMs
-        c.useCaches = false
-        val code = c.responseCode
-        val bytes = (if (code < 400) c.inputStream else c.errorStream)?.use { it.readBytes() } ?: ByteArray(0)
-        val type = c.contentType ?: "text/plain"
-        c.disconnect()
-        Resp(code, type, bytes)
-    } catch (e: Exception) {
-        Resp(-1, "text/plain", "probe not reachable on :8300 (${e.javaClass.simpleName})".toByteArray())
-    }
+    /** One request to the `:kinect` process (local socket, see KinectService). */
+    fun call(method: String, path: String, timeoutMs: Int = 3000): Resp =
+        link.call(method, path, timeoutMs).let { Resp(it.code, it.type, it.body) }
 
     private fun form(vararg kv: Pair<String, Any?>) =
         kv.filter { it.second != null }.joinToString("&") { (k, v) -> "$k=" + java.net.URLEncoder.encode(v.toString(), "UTF-8") }
@@ -101,8 +94,12 @@ class KinectBridge(private val svc: AgentService) {
         "kinect_enabled" -> enabled.toString()
         "kinect_tilt" -> prefs.getInt("kinect_tilt", 0).toString()
         in EXPERIMENTS, WALLS -> prefs.getBoolean(key, false).toString()
+        in FX -> prefs.getString(key, FX[key])
         else -> null
     }
+
+    /** An interactive setting's current value (already normalized by the registry). */
+    fun fx(key: String): String = prefs.getString(key, FX[key]) ?: FX[key]!!
 
     /** One UNIT setting; null = done, else why not. */
     fun apply(key: String, v: String): String? {
@@ -112,11 +109,12 @@ class KinectBridge(private val svc: AgentService) {
                 val deg = v.toInt()
                 prefs.edit().putInt(key, deg).apply()
                 if (enabled) {
-                    val r = call("POST", "/kinect/tilt?deg=$deg", 8000)
+                    val r = call("POST", "/tilt?deg=$deg", 8000)
                     if (!r.ok || r.text.contains("error", ignoreCase = true)) return "saved; the Kinect did not take it: ${r.text.trim().take(120)}"
                 }
             }
             in EXPERIMENTS, WALLS -> prefs.edit().putBoolean(key, v == "true").apply()
+            in FX -> { prefs.edit().putString(key, v).apply(); svc.kinectFx.settingsChanged() }
             else -> return "not a Kinect setting"
         }
         touch()
@@ -140,8 +138,10 @@ class KinectBridge(private val svc: AgentService) {
         val args = mutableListOf<Pair<String, Any?>>()
         if (wantEff != have) args += "experiments" to want.joinToString(",")
         if (mount > 0.5 && kotlin.math.abs(mount - probeMount) > 0.01) args += "mount_h" to mount
+        val presence = enabled && fx("kinect_presence") == "true"
+        if (s.optBoolean("presence") != presence) args += "presence" to (if (presence) 1 else 0)
         if (args.isNotEmpty()) {
-            val r = call("POST", "/kinect/lab?" + form(*args.toTypedArray()))
+            val r = call("POST", "/lab?" + form(*args.toTypedArray()))
             if (!r.ok) AgentLog.add("kinect: lab settings refused: ${r.code} ${r.text.take(100)}")
         }
     }
@@ -152,7 +152,7 @@ class KinectBridge(private val svc: AgentService) {
         while (running) {
             var busy = false
             try {
-                val r = call("GET", "/kinect/state", 3000)
+                val r = call("GET", "/state", 3000)
                 val s = if (r.ok) runCatching { JSONObject(r.text) }.getOrNull() else null
                 last = s
                 if (s != null && s.optBoolean("present")) reconcile(s)
@@ -168,12 +168,13 @@ class KinectBridge(private val svc: AgentService) {
         }
     }
 
+    @Synchronized
     private fun publishIfChanged() {
         val o = summary()
         val sum = Json.write(o)
         // Significant fields at once; fps/CPU/mount drift at most every 5 s.
         val key = Json.write(Json.obj(listOf("present", "status", "enabled", "model", "usb_role", "error", "video",
-            "experiments", "people", "settings", "spot", "room", "near").map { it to o[it] }))
+            "experiments", "people", "settings", "spot", "room", "near", "presence").map { it to o[it] }))
         val now = SystemClock.elapsedRealtime()
         if (key != lastKey || (sum != lastSummary && now - publishedAt > 5000)) {
             lastSummary = sum
@@ -189,7 +190,7 @@ class KinectBridge(private val svc: AgentService) {
      */
     fun summary(): Json.Obj {
         val s = last
-        if (s == null) return Json.obj("present" to false, "status" to "no_probe", "enabled" to enabled, "settings" to settingsObj())
+        if (s == null) return Json.obj("present" to false, "status" to "no_service", "enabled" to enabled, "settings" to settingsObj())
         fun opt(k: String): Any? = if (!s.has(k) || s.isNull(k)) null else when (val v = s.get(k)) {
             is Number -> v.toDouble()
             is Boolean -> v
@@ -217,8 +218,12 @@ class KinectBridge(private val svc: AgentService) {
             "spot" to spotObj(),
             "room" to roomBox().let { Json.obj("w" to it.w, "d" to it.d) },
             "near" to if (wallsOn && spot() != null) Json.obj(lastNear.map { (w, n) -> w to n }) else null,
+            "presence" to svc.kinectFx.presenceJson(),
         )
     }
+
+    /** Presence flipped or the count changed (KinectFx): publish the summary now. */
+    fun presenceChanged() = publishIfChanged()
 
     // ---- placement and E2 (plan 5.2/5.3) -----------------------------------------------------
 
@@ -278,7 +283,7 @@ class KinectBridge(private val svc: AgentService) {
     private fun zones(s: JSONObject?) {
         val on = s != null && wallsOn && s.optBoolean("open")
         val near: Map<String, Int> = if (!on) emptyMap() else {
-            val r = call("GET", "/kinect/people", 2000)
+            val r = call("GET", "/people", 2000)
             val ps = if (r.ok) roomPeople(runCatching { JSONObject(r.text) }.getOrNull()) else null
             ps?.let { l -> KinectGeo.nearCounts(l.map { it.first }).mapKeys { it.key.id } } ?: emptyMap()
         }
@@ -295,7 +300,7 @@ class KinectBridge(private val svc: AgentService) {
      */
     fun roomJson(): Json.Obj {
         touch()
-        val r = call("GET", "/kinect/people", 2000)
+        val r = call("GET", "/people", 2000)
         val p = if (r.ok) runCatching { JSONObject(r.text) }.getOrNull() else null
         val room = roomBox()
         val people = roomPeople(p)?.map { (rp, o) ->
@@ -319,7 +324,8 @@ class KinectBridge(private val svc: AgentService) {
 
     private fun r2(v: Double) = Math.round(v * 100) / 100.0
 
-    private fun settingsObj() = Json.obj(KEYS.map { k -> k to value(k)?.let { v -> v.toIntOrNull() ?: (v == "true") } })
+    private fun settingsObj() = Json.obj(KEYS.map { k -> k to value(k)?.let { v ->
+        v.toIntOrNull() ?: when (v) { "true" -> true; "false" -> false; else -> v } } })
 
     // ---- actions ----------------------------------------------------------------------------
 
@@ -327,21 +333,26 @@ class KinectBridge(private val svc: AgentService) {
     fun frame(kind: String, w: Int, q: Int, overlay: Boolean): Resp {
         if (!enabled) return Resp(409, "text/plain", "Kinect disabled in the settings (kinect_enabled)".toByteArray())
         touch()
-        val k = if (kind == "ir") "ir" else "depth"
-        return call("GET", "/kinect/frame.jpg?" + form("kind" to k, "w" to w.coerceIn(160, 640), "q" to q.coerceIn(30, 90),
-            "overlay" to if (overlay) 1 else 0), 9000)
+        val k = kind.takeIf { it == "ir" || it == "rgb" } ?: "depth"
+        return call("GET", "/frame.jpg?" + form("kind" to k, "w" to w.coerceIn(160, 640), "q" to q.coerceIn(30, 90),
+            "overlay" to if (overlay) 1 else 0), 15000)
     }
 
-    fun people(): Resp = call("GET", "/kinect/people")
+    fun people(): Resp = call("GET", "/people")
 
-    fun learn(): Resp { touch(); return call("POST", "/kinect/learn") }
+    /** Microphones (plan kinect-microphone): levels and direction only, no audio leaves the unit. */
+    fun audio(): Resp = call("GET", "/audio")
+    fun audioOpen(): Resp = call("POST", "/audio/open", 30000)
+    fun audioClose(): Resp = call("POST", "/audio/close", 8000)
 
-    fun forget(): Resp = call("POST", "/kinect/forget")
+    fun learn(): Resp { touch(); return call("POST", "/learn") }
+
+    fun forget(): Resp = call("POST", "/forget")
 
     /** Measures the mount height from the floor and keeps it (pushed to the probe after restarts). */
     fun floor(): Resp {
         touch()
-        val r = call("POST", "/kinect/floor", 8000)
+        val r = call("POST", "/floor", 8000)
         val h = runCatching { JSONObject(r.text) }.getOrNull()?.takeIf { it.optBoolean("ok") }?.optDouble("mount_h_m")
         if (h != null && h > 0.5) prefs.edit().putFloat("mount_h_m", h.toFloat()).apply()
         return r
@@ -350,10 +361,52 @@ class KinectBridge(private val svc: AgentService) {
     fun setMount(h: Double): String? {
         if (h != 0.0 && h !in 0.5..5.0) return "mount_h=0.5..5 (m), or 0 to forget"
         prefs.edit().putFloat("mount_h_m", h.toFloat()).apply()
-        call("POST", "/kinect/lab?mount_h=$h")
+        call("POST", "/lab?mount_h=$h")
         return null
     }
 
     /** Hands the Kinect back to the supervisor (ends a hand-driven `kinect_test.sh` session). */
-    fun release(): Resp = call("POST", "/kinect/close", 5000)
+    fun release(): Resp = call("POST", "/close", 5000)
+
+    /** Test switch: keep the Kinect (and the body pipeline) running while the unit sleeps. */
+    fun standbyTest(on: Boolean): Resp = call("POST", "/lab?standby=${if (on) 1 else 0}")
+
+    /**
+     * `GET /api/kinect/body?s=N`: listens to the live body feed for N s (1..10) and reports its rate,
+     * the pipeline step time and the last frame's people (heads, hands). A check of plan 2.3/3.4.
+     */
+    fun bodyProbe(seconds: Int): JSONObject {
+        val s = seconds.coerceIn(1, 10)
+        var n = 0
+        var first = 0L
+        var last = 0L
+        var maxGap = 0L
+        val l: (io.github.bogdanr.polyorama.core.kinect.BodyFrame) -> Unit = {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (n == 0) first = now else maxGap = maxOf(maxGap, now - last)
+            last = now; n++
+        }
+        link.listen(l)
+        try { Thread.sleep(s * 1000L) } finally { link.unlisten(l) }
+        val f = link.body
+        return JSONObject().apply {
+            put("frames", n)
+            put("hz", if (n > 1 && last > first) Math.round((n - 1) * 10000.0 / (last - first)) / 10.0 else 0.0)
+            put("max_gap_ms", maxGap)
+            if (f != null) {
+                put("step_ms", Math.round(f.stepMs * 100) / 100.0)
+                put("background", f.hasBackground)
+                put("mask", "${f.maskW}x${f.maskH}")
+                put("people", org.json.JSONArray().apply {
+                    for (p in f.people) put(JSONObject().apply {
+                        put("id", p.id); put("posture", p.postureName); put("child", p.child ?: JSONObject.NULL)
+                        put("dist", Math.round(p.dist * 100) / 100.0); put("height", Math.round(p.height * 100) / 100.0)
+                        put("energy", Math.round(p.energy * 1000) / 1000.0)
+                        put("head", p.hasHead)
+                        put("hands", (0..1).count { p.hasHand(it) })
+                    })
+                })
+            }
+        }
+    }
 }

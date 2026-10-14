@@ -1,0 +1,250 @@
+package io.github.bogdanr.polyorama.agent.kinect
+
+import android.app.Service
+import android.content.Intent
+import android.net.LocalServerSocket
+import android.net.LocalSocket
+import android.os.Binder
+import android.os.IBinder
+import android.os.Process
+import android.util.Log
+import org.json.JSONObject
+import java.io.BufferedOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.URLDecoder
+import kotlin.concurrent.thread
+
+/**
+ * The agent's `:kinect` process (plan kinect-interactive 2.2/2.3): owns the Kinect through [KinectHost]
+ * and answers the main process over an abstract local socket, never over TCP.
+ *
+ * The main process binds this service (BIND_AUTO_CREATE), so Android restarts it after a crash. Only
+ * peers with this app's uid are served. Protocol, one request per connection:
+ *
+ *     -> "GET /state\n"                      <- "200 application/json 1234\n" + body
+ *     -> "STREAM /body\n"                    <- [u32 LE length][record] ... until either side closes
+ *
+ * Routes mirror the old probe endpoints (`/kinect/...` without the prefix), see [route].
+ */
+class KinectService : Service() {
+    companion object {
+        private const val TAG = "polyorama-kinect"
+        /** Abstract socket name; the uid check keeps other apps out. */
+        fun socketName(uid: Int) = "polyorama.kinect.$uid"
+    }
+
+    private var server: LocalServerSocket? = null
+    @Volatile private var running = true
+
+    override fun onCreate() {
+        super.onCreate()
+        KinectHost.start(this)
+        val s = LocalServerSocket(socketName(Process.myUid()))
+        server = s
+        thread(name = "kinect-sock", isDaemon = true) {
+            while (running) {
+                val c = try { s.accept() } catch (e: Exception) { if (running) Log.w(TAG, "accept: $e"); continue }
+                thread(name = "kinect-conn", isDaemon = true) { serve(c) }
+            }
+        }
+        Log.i(TAG, "kinect process up (pid ${Process.myPid()})")
+    }
+
+    override fun onBind(intent: Intent?): IBinder = Binder()
+
+    override fun onDestroy() {
+        running = false
+        runCatching { server?.close() }
+        super.onDestroy()
+    }
+
+    class Reply(val code: Int, val type: String, val body: ByteArray) {
+        constructor(code: Int, text: String) : this(code, "text/plain; charset=utf-8", text.toByteArray())
+    }
+
+    private fun json(o: JSONObject) = Reply(200, "application/json", o.toString().toByteArray())
+    private fun ok(text: String) = Reply(if (text.startsWith("ERROR") || text.startsWith("error")) 500 else 200, text)
+
+    private fun readLine(i: InputStream): String? {
+        val sb = StringBuilder()
+        while (sb.length < 4096) {
+            val b = i.read()
+            if (b < 0) return if (sb.isEmpty()) null else sb.toString()
+            if (b == '\n'.code) return sb.toString()
+            sb.append(b.toChar())
+        }
+        return null
+    }
+
+    private fun serve(c: LocalSocket) {
+        try {
+            c.use {
+                if (c.peerCredentials.uid != Process.myUid()) {
+                    Log.w(TAG, "refused uid ${c.peerCredentials.uid}")
+                    return
+                }
+                val line = readLine(c.inputStream) ?: return
+                val method = line.substringBefore(' ')
+                val target = line.substringAfter(' ', "")
+                val path = target.substringBefore('?')
+                val q = target.substringAfter('?', "").split('&').filter { it.isNotEmpty() }.associate {
+                    URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('=', ""), "UTF-8")
+                }
+                val out = BufferedOutputStream(c.outputStream, 16384)
+                if (method == "STREAM" && path == "/body") return stream(out)
+                val r = try { route(method, path, q) } catch (e: Throwable) {
+                    Reply(500, "kinect: ${e.javaClass.simpleName}: ${e.message}\n")
+                }
+                out.write("${r.code} ${r.type.replace(' ', '_')} ${r.body.size}\n".toByteArray())
+                out.write(r.body)
+                out.flush()
+            }
+        } catch (e: Exception) {
+            Log.d(TAG, "connection: $e")
+        }
+    }
+
+    /** Live body feed: every new record, as long as the reader keeps up and stays connected. */
+    private fun stream(out: OutputStream) {
+        val lock = Object()
+        var open = true
+        val hdr = ByteArray(4)
+        val sub: (ByteArray, Int) -> Boolean = { rec, n ->
+            try {
+                hdr[0] = n.toByte(); hdr[1] = (n shr 8).toByte(); hdr[2] = (n shr 16).toByte(); hdr[3] = (n shr 24).toByte()
+                out.write(hdr); out.write(rec, 0, n); out.flush()
+                true
+            } catch (e: Exception) {
+                synchronized(lock) { open = false; lock.notifyAll() }
+                false
+            }
+        }
+        KinectHost.subscribe(sub)
+        try {
+            synchronized(lock) { while (open) lock.wait(1000) }
+        } finally {
+            KinectHost.unsubscribe(sub)
+        }
+    }
+
+    @Volatile private var audioSeen = 0L
+    @Volatile private var audioWatch: Thread? = null
+
+    /** Microphones close by themselves 30 s after the last level read (web card closed, page hidden). */
+    private fun startAudioWatch() {
+        if (audioWatch?.isAlive == true) return
+        audioWatch = Thread({
+            while (true) {
+                try { Thread.sleep(5000) } catch (_: InterruptedException) { return@Thread }
+                val streaming = io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioStats()[0] == 1.0
+                if (!streaming) return@Thread
+                if (android.os.SystemClock.elapsedRealtime() - audioSeen > 30_000) {
+                    android.util.Log.i("polyorama-kinect", "audio: no reader for 30 s, closing: " +
+                        io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioClose().trim())
+                    return@Thread
+                }
+            }
+        }, "kinect-audio-watch").apply { isDaemon = true; start() }
+    }
+
+    private fun audioJson(): JSONObject {
+        val s = io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioStats()
+        fun r1(v: Double) = Math.round(v * 10) / 10.0
+        return JSONObject().apply {
+            put("streaming", s[0] == 1.0)
+            put("rate_hz", Math.round(s[1]))
+            put("mics_dbfs", org.json.JSONArray((2..5).map { r1(s[it]) }))
+            put("beam_dbfs", r1(s[6]))
+            put("peak_dbfs", r1(s[7]))
+            if (!s[8].isNaN()) put("direction_deg", r1(s[8]))
+            put("direction_conf", r1(s[9]))
+            put("blocks", s[10].toLong())
+            put("history_dbfs", org.json.JSONArray((0 until s[11].toInt()).map { r1(s[13 + it]) }))
+            put("firmware_file", java.io.File(filesDir, "kinect/audios.bin").isFile)
+        }
+    }
+
+    private fun route(method: String, path: String, q: Map<String, String>): Reply {
+        val H = KinectHost
+        return when {
+            method == "GET" && path == "/state" -> json(H.state())
+            method == "GET" && path == "/people" -> json(H.peopleJson())
+            method == "GET" && path == "/frame.jpg" -> {
+                val kind = q["kind"]?.takeIf { it == "ir" || it == "rgb" } ?: "depth"
+                val jpg = H.frameJpeg(kind, q["w"]?.toIntOrNull() ?: 320, q["q"]?.toIntOrNull() ?: 70, q["overlay"] == "1")
+                if (jpg == null) Reply(503, "kinect: no $kind frame (${H.state().optString("status")})\n")
+                else Reply(200, "image/jpeg", jpg)
+            }
+            method == "POST" && path == "/lab" -> {
+                q["experiments"]?.let { H.setExperiments(it.split(',').map(String::trim).filter(String::isNotEmpty)) }
+                q["standby"]?.let { H.standbyOk = it == "1" || it == "true" }
+                q["presence"]?.let { H.presence = it == "1" || it == "true" }
+                q["mount_h"]?.toDoubleOrNull()?.let { H.mountH = if (it in 0.5..5.0) it else 0.0 }
+                H.poke()
+                json(H.state())
+            }
+            method == "POST" && path == "/learn" -> ok(H.learnEmpty())
+            method == "POST" && path == "/forget" -> ok(H.forgetBackground())
+            method == "POST" && path == "/floor" -> {
+                H.touchView("depth")
+                var h: Double? = null
+                val until = android.os.SystemClock.elapsedRealtime() + 6000
+                while (h == null && android.os.SystemClock.elapsedRealtime() < until) {
+                    h = H.measureFloor()
+                    if (h == null) Thread.sleep(300)
+                }
+                json(JSONObject().apply {
+                    put("ok", h != null)
+                    if (h != null) { put("mount_h_m", Math.round(h * 100) / 100.0); H.mountH = h }
+                    else put("error", "no clear floor in view")
+                    put("pitch_deg", Math.round(H.pitchDeg() * 10) / 10.0)
+                })
+            }
+            method == "POST" && path == "/tilt" ->
+                ok(H.withDevice { io.github.bogdanr.polyorama.kinect.KinectNative.nativeTilt(q["deg"]?.toDoubleOrNull()?.coerceIn(-27.0, 27.0) ?: 0.0) })
+            method == "POST" && path == "/led" ->
+                ok(H.withDevice { io.github.bogdanr.polyorama.kinect.KinectNative.nativeLed(q["n"]?.toIntOrNull() ?: 1) })
+            method == "GET" && path == "/log" -> ok(io.github.bogdanr.polyorama.kinect.KinectNative.nativeLog())
+            method == "GET" && path == "/usb" -> ok(io.github.bogdanr.polyorama.kinect.KinectNative.nativeUsbList())
+            // dev recorder (plan 1.5): newest 160x120 mm grid, "KGR1" record, see kinect/src/test/native/kreplay.c
+            method == "GET" && path == "/grid" -> {
+                H.touchView("depth")
+                val g = ShortArray(160 * 120)
+                var seq = 0
+                val until = android.os.SystemClock.elapsedRealtime() + 8000
+                while (android.os.SystemClock.elapsedRealtime() < until) {
+                    seq = io.github.bogdanr.polyorama.kinect.KinectNative.nativeGrid(g)
+                    if (seq != 0) break
+                    Thread.sleep(100)
+                }
+                if (seq == 0) Reply(503, "kinect: no depth grid (${H.state().optString("status")})\n")
+                else {
+                    val b = java.nio.ByteBuffer.allocate(24 + g.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    b.putInt(0x3152474b).putInt(seq).putLong(android.os.SystemClock.elapsedRealtime())
+                        .putFloat(H.pitchDeg().toFloat()).putFloat(H.mountH.toFloat())
+                    for (v in g) b.putShort(v)
+                    Reply(200, "application/octet-stream", b.array())
+                }
+            }
+            // microphones (plan kinect-microphone K1/K2); firmware = the user's own audios.bin
+            method == "GET" && path == "/audio" -> { audioSeen = android.os.SystemClock.elapsedRealtime(); json(audioJson()) }
+            method == "POST" && path == "/audio/open" -> {
+                val fw = java.io.File(filesDir, "kinect/audios.bin").takeIf { it.isFile }?.readBytes()
+                audioSeen = android.os.SystemClock.elapsedRealtime()
+                val r = io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioOpen(fw)
+                startAudioWatch()
+                json(audioJson().put("result", r.trim()).put("firmware_file", fw != null))
+            }
+            method == "POST" && path == "/audio/close" -> {
+                val r = io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioClose().trim()
+                json(audioJson().put("result", r))
+            }
+            // hand-driven sessions (kinect_test.sh)
+            method == "POST" && path == "/open" -> ok(H.manualOpen(q["motor"] != "0", q["camera"] != "0"))
+            method == "POST" && path == "/start" -> ok(H.manualStart(q["depth"] != "0", q["video"] ?: "none"))
+            method == "POST" && path == "/close" -> ok(H.manualClose())
+            else -> Reply(404, "kinect: no route $method $path\n")
+        }
+    }
+}

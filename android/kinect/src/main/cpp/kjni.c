@@ -1,0 +1,878 @@
+/*
+ * Kinect v1 JNI for io.github.bogdanr.polyorama.kinect.KinectNative (plan kinect-interactive D1/D2/D3).
+ *
+ * Device access as in the lab (probe): "direct" (libusb enumerates /dev/bus/usb, 0666 on this firmware)
+ * or "fd" (UsbManager descriptors, HY300 PATCH in usb_libusb10.c).
+ *
+ * CPU (D2): depth arrives as raw 11-bit packed frames. The depth callback samples only the 160x120
+ * grid the body pipeline needs (libfreenect's raw->mm table, kbody.c) and copies the raw frame only
+ * while a viewer asks for images. Colour is raw Bayer, IR raw 10-bit packed; both are converted at
+ * viewer size on request. The body pipeline runs on its own thread at the requested rate on the
+ * newest grid and publishes one binary record per step (kb_record), which Kotlin waits for.
+ */
+#include <jni.h>
+#include <android/log.h>
+#include <pthread.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include <errno.h>
+#include <sys/resource.h>
+#include <libusb.h>
+#include <libfreenect.h>
+#include <libfreenect_registration.h>
+
+#include "kbody.h"
+
+#define TAG "polyorama-kinect"
+#define FN(name) Java_io_github_bogdanr_polyorama_kinect_KinectNative_##name
+
+/* Added to libfreenect by the HY300 patch. */
+void freenect_android_set_usb_fds(int camera_fd, int motor_fd, int audio_fd);
+extern volatile double hy300_depth_convert_ms, hy300_video_convert_ms; /* HY300 PATCH, cameras.c */
+
+static pthread_mutex_t ctl = PTHREAD_MUTEX_INITIALIZER;    /* open/close/start/stop, motor */
+static pthread_mutex_t frames = PTHREAD_MUTEX_INITIALIZER; /* view buffers + counters */
+static pthread_mutex_t logmu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t gridmu = PTHREAD_MUTEX_INITIALIZER; /* newest grid */
+static pthread_cond_t gridcv = PTHREAD_COND_INITIALIZER;
+static pthread_mutex_t kbmu = PTHREAD_MUTEX_INITIALIZER;   /* kbody state */
+static pthread_mutex_t recmu = PTHREAD_MUTEX_INITIALIZER;  /* newest record */
+static pthread_cond_t reccv = PTHREAD_COND_INITIALIZER;
+
+static libusb_context *usb;
+static freenect_context *fctx;
+static freenect_device *fdev;
+static pthread_t ev_thread, body_thread;
+static volatile int ev_running, body_running;
+static int ev_started, body_started;
+static const char *open_mode = "closed";
+static long ev_errors;
+static int cam_open;
+static int depth_on, video_kind; /* video_kind: 0 none, 1 colour (Bayer), 2 IR (10-bit packed) */
+
+static volatile int viewer;      /* copy raw frames for viewers */
+static volatile int body_hz;     /* 0 = body pipeline off */
+
+typedef struct {
+    uint8_t *buf;
+    int w, h, bytes, valid;
+    long count;
+    double t_first, t_last;
+} stream_t;
+static stream_t depth_s, video_s;
+
+/* newest sampled grid (always, cheap) */
+static uint16_t grid_new[KB_N], grid_work[KB_N];
+static uint32_t grid_seq, grid_used;
+static int64_t grid_t;
+
+/* newest body record */
+static uint8_t rec_buf[KB_REC_MAX];
+static int rec_len;
+static uint32_t rec_seq;
+
+/* ---- stage timers: exponential moving averages ---- */
+static volatile double t_depth_cb, t_video_cb, t_body, ev_cpu_pct, body_cpu_pct, t_frame;
+#define EMA(var, x) ((var) = (var) == 0 ? (x) : (var) * 0.9 + (x) * 0.1)
+
+static double now_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000.0 + t.tv_nsec / 1e6;
+}
+
+static int64_t boot_ms(void) { /* = SystemClock.elapsedRealtime() */
+    struct timespec t;
+    clock_gettime(CLOCK_BOOTTIME, &t);
+    return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+static double thread_cpu_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+    return t.tv_sec * 1000.0 + t.tv_nsec / 1e6;
+}
+
+/* ---- log ring ---- */
+static char logbuf[16384];
+static size_t loglen;
+
+static void logf_(const char *fmt, ...) {
+    char line[512];
+    int n = snprintf(line, sizeof line, "[%.0f] ", now_ms());
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line + n, sizeof line - n, fmt, ap);
+    va_end(ap);
+    size_t len = strlen(line);
+    if (len && line[len - 1] != '\n' && len < sizeof line - 1) { line[len++] = '\n'; line[len] = 0; }
+    __android_log_write(ANDROID_LOG_INFO, TAG, line);
+    pthread_mutex_lock(&logmu);
+    if (loglen + len >= sizeof logbuf) {
+        size_t keep = loglen / 2;
+        memmove(logbuf, logbuf + loglen - keep, keep);
+        loglen = keep;
+    }
+    memcpy(logbuf + loglen, line, len);
+    loglen += len;
+    logbuf[loglen] = 0;
+    pthread_mutex_unlock(&logmu);
+}
+
+static void fn_log(freenect_context *c, freenect_loglevel level, const char *msg) {
+    (void)c;
+    logf_("freenect[%d] %s", (int)level, msg);
+}
+
+/* ---- streams ---- */
+static void stream_alloc(stream_t *s, int w, int h, int bytes) {
+    pthread_mutex_lock(&frames);
+    free(s->buf);
+    memset(s, 0, sizeof *s);
+    s->buf = calloc(1, bytes + KB_PAD);
+    s->w = w; s->h = h; s->bytes = bytes;
+    pthread_mutex_unlock(&frames);
+}
+
+static void stream_count(stream_t *s, double t) {
+    if (s->count == 0) s->t_first = t;
+    s->t_last = t;
+    s->count++;
+}
+
+static void depth_cb(freenect_device *d, void *data, uint32_t ts) {
+    (void)d; (void)ts;
+    double t0 = now_ms();
+    pthread_mutex_lock(&gridmu);
+    kb_sample_depth(data, KB_STEP, grid_new);
+    grid_seq++;
+    grid_t = boot_ms();
+    pthread_cond_broadcast(&gridcv);
+    pthread_mutex_unlock(&gridmu);
+    pthread_mutex_lock(&frames);
+    if (viewer && depth_s.buf) { memcpy(depth_s.buf, data, depth_s.bytes); depth_s.valid = 1; }
+    stream_count(&depth_s, t0);
+    pthread_mutex_unlock(&frames);
+    EMA(t_depth_cb, now_ms() - t0);
+}
+
+static void video_cb(freenect_device *d, void *data, uint32_t ts) {
+    (void)d; (void)ts;
+    double t0 = now_ms();
+    pthread_mutex_lock(&frames);
+    if (viewer && video_s.buf) { memcpy(video_s.buf, data, video_s.bytes); video_s.valid = 1; }
+    stream_count(&video_s, t0);
+    pthread_mutex_unlock(&frames);
+    EMA(t_video_cb, now_ms() - t0);
+}
+
+static void *ev_loop(void *arg) {
+    (void)arg;
+    /* Iso completions must be reaped quickly or packets are lost (13.1: nice -16). */
+    int pr = setpriority(PRIO_PROCESS, (id_t)gettid(), -16);
+    logf_("event thread up (nice -16: %s)", pr == 0 ? "ok" : "refused");
+    double w0 = now_ms(), c0 = thread_cpu_ms();
+    while (ev_running) {
+        double w = now_ms();
+        if (w - w0 >= 2000) {
+            double c = thread_cpu_ms();
+            ev_cpu_pct = (c - c0) * 100.0 / (w - w0);
+            w0 = w; c0 = c;
+        }
+        struct timeval tv = { 0, 100000 };
+        int r = freenect_process_events_timeout(fctx, &tv);
+        if (r < 0 && r != LIBUSB_ERROR_INTERRUPTED) {
+            if (ev_errors++ < 20) logf_("process_events: %s", libusb_error_name(r));
+            usleep(50000);
+        }
+    }
+    logf_("event thread down");
+    return NULL;
+}
+
+/* Body pipeline: newest grid at body_hz, one record per step. */
+static void *body_loop(void *arg) {
+    (void)arg;
+    double w0 = now_ms(), c0 = thread_cpu_ms(), last = 0;
+    kb_result *res = calloc(1, sizeof *res);
+    uint8_t *rec = malloc(KB_REC_MAX);
+    while (body_running) {
+        double w = now_ms();
+        if (w - w0 >= 2000) {
+            double c = thread_cpu_ms();
+            body_cpu_pct = (c - c0) * 100.0 / (w - w0);
+            w0 = w; c0 = c;
+        }
+        int hz = body_hz;
+        if (hz <= 0) { usleep(100000); continue; }
+        double gap = 1000.0 / hz - 2; /* a little early: frames come every 33 ms */
+        if (w - last < gap) { usleep((useconds_t)((gap - (w - last)) * 1000)); continue; }
+        pthread_mutex_lock(&gridmu);
+        if (grid_seq == grid_used) {
+            struct timespec until;
+            clock_gettime(CLOCK_REALTIME, &until);
+            until.tv_nsec += 200 * 1000000L;
+            if (until.tv_nsec >= 1000000000L) { until.tv_sec++; until.tv_nsec -= 1000000000L; }
+            pthread_cond_timedwait(&gridcv, &gridmu, &until);
+        }
+        int fresh = grid_seq != grid_used;
+        if (fresh) { memcpy(grid_work, grid_new, sizeof grid_work); grid_used = grid_seq; }
+        int64_t t = grid_t;
+        pthread_mutex_unlock(&gridmu);
+        if (!fresh || !body_running) continue;
+        last = now_ms();
+        pthread_mutex_lock(&kbmu);
+        int ok = kb_step(grid_work, t, res);
+        pthread_mutex_unlock(&kbmu);
+        double ms = now_ms() - last;
+        EMA(t_body, ms);
+        if (!ok) { /* learning: publish an empty record with the learning flag */
+            memset(res, 0, sizeof *res);
+            res->t_ms = t;
+            res->learning = 1;
+        }
+        res->step_ms = (float)t_body;
+        int n = kb_record(res, 1, rec, KB_REC_MAX);
+        if (n > 0) {
+            pthread_mutex_lock(&recmu);
+            memcpy(rec_buf, rec, n);
+            rec_len = n;
+            rec_seq++;
+            pthread_cond_broadcast(&reccv);
+            pthread_mutex_unlock(&recmu);
+        }
+    }
+    free(res);
+    free(rec);
+    return NULL;
+}
+
+static jstring js(JNIEnv *env, const char *fmt, ...) {
+    char out[2048];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(out, sizeof out, fmt, ap);
+    va_end(ap);
+    return (*env)->NewStringUTF(env, out);
+}
+
+static void stop_streams_locked(void) {
+    if (fdev) {
+        if (depth_on) freenect_stop_depth(fdev);
+        if (video_kind) freenect_stop_video(fdev);
+    }
+    depth_on = 0;
+    video_kind = 0;
+}
+
+/* Tears everything down; caller holds ctl. */
+static void close_locked(void) {
+    stop_streams_locked();
+    if (body_started) {
+        body_running = 0;
+        pthread_mutex_lock(&gridmu);
+        pthread_cond_broadcast(&gridcv);
+        pthread_mutex_unlock(&gridmu);
+        pthread_join(body_thread, NULL);
+        body_started = 0;
+    }
+    if (ev_started) {
+        ev_running = 0;
+        pthread_join(ev_thread, NULL);
+        ev_started = 0;
+    }
+    if (fdev) { freenect_close_device(fdev); fdev = NULL; }
+    if (fctx) { freenect_shutdown(fctx); fctx = NULL; }
+    if (usb) { libusb_exit(usb); usb = NULL; }
+    freenect_android_set_usb_fds(-1, -1, -1);
+    open_mode = "closed";
+    cam_open = 0;
+    pthread_mutex_lock(&kbmu);
+    kb_reset();
+    pthread_mutex_unlock(&kbmu);
+}
+
+/* ---- JNI: device ---- */
+
+JNIEXPORT jstring JNICALL FN(nativeUsbList)(JNIEnv *env, jclass cls) {
+    (void)cls;
+    char out[4096];
+    size_t n = 0;
+    libusb_context *c = NULL;
+    int r = libusb_init_context(&c, NULL, 0);
+    if (r < 0) return js(env, "libusb_init (direct): %s\n", libusb_error_name(r));
+    libusb_device **list;
+    ssize_t cnt = libusb_get_device_list(c, &list);
+    n += snprintf(out + n, sizeof out - n, "libusb %s, direct enumeration: %zd devices\n",
+                  libusb_get_version()->describe, cnt);
+    for (ssize_t i = 0; i < cnt && n < sizeof out - 200; i++) {
+        struct libusb_device_descriptor d;
+        libusb_get_device_descriptor(list[i], &d);
+        n += snprintf(out + n, sizeof out - n, "  bus %03d dev %03d  %04x:%04x  speed=%d\n",
+                      libusb_get_bus_number(list[i]), libusb_get_device_address(list[i]),
+                      d.idVendor, d.idProduct, libusb_get_device_speed(list[i]));
+    }
+    if (cnt >= 0) libusb_free_device_list(list, 1);
+    libusb_exit(c);
+    return (*env)->NewStringUTF(env, out);
+}
+
+/* camFd < 0: direct mode, else fd mode (-1 = absent). camera=false (direct): motor only. */
+JNIEXPORT jstring JNICALL FN(nativeOpen)(JNIEnv *env, jclass cls, jint camFd, jint motorFd, jint audioFd,
+                                         jboolean motor, jboolean camera) {
+    (void)cls;
+    pthread_mutex_lock(&ctl);
+    if (fctx) { pthread_mutex_unlock(&ctl); return js(env, "already open (%s)\n", open_mode); }
+    int fdmode = camFd >= 0;
+    struct libusb_init_option opt = { .option = LIBUSB_OPTION_NO_DEVICE_DISCOVERY };
+    int r = libusb_init_context(&usb, fdmode ? &opt : NULL, fdmode ? 1 : 0);
+    if (r < 0) {
+        usb = NULL;
+        pthread_mutex_unlock(&ctl);
+        return js(env, "ERROR libusb_init: %s\n", libusb_error_name(r));
+    }
+    freenect_android_set_usb_fds(fdmode ? camFd : -1, motorFd, audioFd);
+    if (freenect_init(&fctx, usb) < 0) {
+        fctx = NULL;
+        close_locked();
+        pthread_mutex_unlock(&ctl);
+        return js(env, "ERROR freenect_init\n");
+    }
+    freenect_set_log_level(fctx, FREENECT_LOG_NOTICE);
+    freenect_set_log_callback(fctx, fn_log);
+    if (fdmode) camera = JNI_TRUE;
+    freenect_select_subdevices(fctx, (freenect_device_flags)((camera ? FREENECT_DEVICE_CAMERA : 0) |
+                                                            (motor ? FREENECT_DEVICE_MOTOR : 0)));
+    if (!fdmode) {
+        int n = freenect_num_devices(fctx);
+        logf_("direct mode: %d Kinect camera(s) on the bus", n);
+        if (n <= 0) {
+            close_locked();
+            pthread_mutex_unlock(&ctl);
+            return js(env, "ERROR no Kinect camera found (direct enumeration: %d)\n", n);
+        }
+    }
+    r = freenect_open_device(fctx, &fdev, 0);
+    if (r < 0) {
+        fdev = NULL;
+        close_locked();
+        pthread_mutex_unlock(&ctl);
+        return js(env, "ERROR freenect_open_device: %d (see the Kinect log)\n", r);
+    }
+    if (camera && !kb_has_lut()) {
+        /* The factory raw->mm table of this device (registration data read at open). */
+        freenect_registration reg = freenect_copy_registration(fdev);
+        if (reg.raw_to_mm_shift) kb_set_lut(reg.raw_to_mm_shift, 2048);
+        freenect_destroy_registration(&reg);
+        logf_("raw->mm table: %s", kb_has_lut() ? "loaded" : "MISSING");
+    }
+    open_mode = fdmode ? "fd" : camera ? "direct" : "direct (motor only)";
+    cam_open = camera ? 1 : 0;
+    ev_errors = 0;
+    ev_running = 1;
+    ev_started = pthread_create(&ev_thread, NULL, ev_loop, NULL) == 0;
+    if (cam_open) {
+        body_running = 1;
+        body_started = pthread_create(&body_thread, NULL, body_loop, NULL) == 0;
+    }
+    logf_("opened in %s mode, motor=%d", open_mode, (int)motor);
+    pthread_mutex_unlock(&ctl);
+    return js(env, "opened (%s mode)\n", open_mode);
+}
+
+/* video: 0 none, 1 colour (raw Bayer), 2 IR (raw 10-bit). The sensor gives one of them at a time. */
+JNIEXPORT jstring JNICALL FN(nativeStart)(JNIEnv *env, jclass cls, jboolean depth, jint video) {
+    (void)cls;
+    pthread_mutex_lock(&ctl);
+    if (!fdev) { pthread_mutex_unlock(&ctl); return js(env, "ERROR not open\n"); }
+    if (!cam_open) { pthread_mutex_unlock(&ctl); return js(env, "ERROR opened motor-only\n"); }
+    stop_streams_locked();
+    char msg[512];
+    size_t n = 0;
+    if (depth) {
+        freenect_frame_mode m = freenect_find_depth_mode(FREENECT_RESOLUTION_MEDIUM, FREENECT_DEPTH_11BIT_PACKED);
+        int r = m.is_valid ? freenect_set_depth_mode(fdev, m) : -1;
+        if (r == 0) {
+            stream_alloc(&depth_s, m.width, m.height, m.bytes);
+            freenect_set_depth_callback(fdev, depth_cb);
+            r = freenect_start_depth(fdev);
+        }
+        depth_on = r == 0;
+        n += snprintf(msg + n, sizeof msg - n, "depth %dx%d raw: %s\n", m.width, m.height, r == 0 ? "started" : "FAILED");
+    }
+    if (video == 1 || video == 2) {
+        freenect_frame_mode m = freenect_find_video_mode(FREENECT_RESOLUTION_MEDIUM,
+                                                         video == 1 ? FREENECT_VIDEO_BAYER : FREENECT_VIDEO_IR_10BIT_PACKED);
+        int r = m.is_valid ? freenect_set_video_mode(fdev, m) : -1;
+        if (r == 0) {
+            stream_alloc(&video_s, m.width, m.height, m.bytes);
+            freenect_set_video_callback(fdev, video_cb);
+            r = freenect_start_video(fdev);
+        }
+        video_kind = r == 0 ? video : 0;
+        n += snprintf(msg + n, sizeof msg - n, "video %s %dx%d: %s\n", video == 1 ? "colour" : "IR",
+                      m.width, m.height, r == 0 ? "started" : "FAILED");
+    }
+    if (n == 0) snprintf(msg, sizeof msg, "streams stopped\n");
+    logf_("%s", msg);
+    pthread_mutex_unlock(&ctl);
+    return (*env)->NewStringUTF(env, msg);
+}
+
+JNIEXPORT jstring JNICALL FN(nativeClose)(JNIEnv *env, jclass cls) {
+    (void)cls;
+    pthread_mutex_lock(&ctl);
+    int was = fctx != NULL;
+    close_locked();
+    pthread_mutex_unlock(&ctl);
+    return js(env, was ? "closed\n" : "was not open\n");
+}
+
+static double stream_fps(stream_t *s) {
+    double span = s->t_last - s->t_first;
+    return s->count > 1 && span > 0 ? (s->count - 1) * 1000.0 / span : 0.0;
+}
+
+/* [open, camOpen, depthOn, depthCount, depthFps, depthAgeMs, videoKind, videoCount, videoFps, videoAgeMs,
+ *  eventErrors] */
+JNIEXPORT jdoubleArray JNICALL FN(nativeNumbers)(JNIEnv *env, jclass cls) {
+    (void)cls;
+    double t = now_ms();
+    pthread_mutex_lock(&frames);
+    jdouble v[11] = { fctx != NULL, cam_open, depth_on, (double)depth_s.count, depth_on ? stream_fps(&depth_s) : 0,
+                      depth_on && depth_s.count ? t - depth_s.t_last : -1, video_kind, (double)video_s.count,
+                      video_kind ? stream_fps(&video_s) : 0, video_kind && video_s.count ? t - video_s.t_last : -1,
+                      (double)ev_errors };
+    pthread_mutex_unlock(&frames);
+    jdoubleArray a = (*env)->NewDoubleArray(env, 11);
+    (*env)->SetDoubleArrayRegion(env, a, 0, 11, v);
+    return a;
+}
+
+/* [eventThreadCpuPct, depthCallbackMs, videoCallbackMs, bodyStepMs, bodyThreadCpuPct, frameConvertMs] */
+JNIEXPORT jdoubleArray JNICALL FN(nativeStages)(JNIEnv *env, jclass cls) {
+    (void)cls;
+    jdouble v[6] = { ev_started ? ev_cpu_pct : 0, t_depth_cb, t_video_cb, t_body,
+                     body_started && body_hz > 0 ? body_cpu_pct : 0, t_frame };
+    jdoubleArray a = (*env)->NewDoubleArray(env, 6);
+    (*env)->SetDoubleArrayRegion(env, a, 0, 6, v);
+    return a;
+}
+
+/* [ok, tiltDeg, motorStatus, ax, ay, az] (m/s^2) */
+JNIEXPORT jdoubleArray JNICALL FN(nativeAccel)(JNIEnv *env, jclass cls) {
+    (void)cls;
+    jdouble v[6] = { 0 };
+    pthread_mutex_lock(&ctl);
+    if (fdev && freenect_update_tilt_state(fdev) >= 0) {
+        freenect_raw_tilt_state *st = freenect_get_tilt_state(fdev);
+        double x = 0, y = 0, z = 0;
+        freenect_get_mks_accel(st, &x, &y, &z);
+        v[0] = 1; v[1] = freenect_get_tilt_degs(st); v[2] = (int)freenect_get_tilt_status(st);
+        v[3] = x; v[4] = y; v[5] = z;
+    }
+    pthread_mutex_unlock(&ctl);
+    jdoubleArray a = (*env)->NewDoubleArray(env, 6);
+    (*env)->SetDoubleArrayRegion(env, a, 0, 6, v);
+    return a;
+}
+
+JNIEXPORT jstring JNICALL FN(nativeTilt)(JNIEnv *env, jclass cls, jdouble degs) {
+    (void)cls;
+    pthread_mutex_lock(&ctl);
+    int r = fdev ? freenect_set_tilt_degs(fdev, degs) : -99;
+    pthread_mutex_unlock(&ctl);
+    return js(env, r == 0 ? "tilt -> %.0f deg\n" : "ERROR tilt %.0f: %d\n", degs, r);
+}
+
+JNIEXPORT jstring JNICALL FN(nativeLed)(JNIEnv *env, jclass cls, jint led) {
+    (void)cls;
+    pthread_mutex_lock(&ctl);
+    int r = fdev ? freenect_set_led(fdev, (freenect_led_options)led) : -99;
+    pthread_mutex_unlock(&ctl);
+    return js(env, r == 0 ? "led -> %d\n" : "ERROR led %d: %d\n", led, r);
+}
+
+JNIEXPORT jstring JNICALL FN(nativeLog)(JNIEnv *env, jclass cls) {
+    (void)cls;
+    pthread_mutex_lock(&logmu);
+    jstring s = (*env)->NewStringUTF(env, loglen ? logbuf : "(empty)\n");
+    pthread_mutex_unlock(&logmu);
+    return s;
+}
+
+/* ---- JNI: viewers ---- */
+
+JNIEXPORT void JNICALL FN(nativeSetViewer)(JNIEnv *env, jclass cls, jboolean on) {
+    (void)env; (void)cls;
+    viewer = on ? 1 : 0;
+    if (!on) {
+        pthread_mutex_lock(&frames);
+        depth_s.valid = video_s.valid = 0;
+        pthread_mutex_unlock(&frames);
+    }
+}
+
+/* kind 0 depth, 1 colour, 2 IR; step 1/2/4. ARGB into [out]; returns [w, h] packed as w<<16|h, 0 = none. */
+JNIEXPORT jint JNICALL FN(nativeFrame)(JNIEnv *env, jclass cls, jint kind, jint step, jintArray out) {
+    (void)cls;
+    if (step != 1 && step != 2 && step != 4) step = 2;
+    if (kind == 1 && step < 2) step = 2;
+    jint res = 0;
+    double t0 = now_ms();
+    pthread_mutex_lock(&frames);
+    stream_t *s = kind == 0 ? &depth_s : &video_s;
+    int ok = s->buf && s->valid && (kind == 0 ? depth_on : video_kind == kind);
+    int w = kind == 2 ? KB_IR_W / step : KB_DEPTH_W / step, h = kind == 2 ? KB_IR_H / step : KB_DEPTH_H / step;
+    if (ok && (*env)->GetArrayLength(env, out) >= w * h) {
+        jint *px = (*env)->GetPrimitiveArrayCritical(env, out, NULL);
+        if (px) {
+            if (kind == 0) kb_depth_argb(s->buf, step, (uint32_t *)px);
+            else if (kind == 1) kb_bayer_argb(s->buf, step, (uint32_t *)px);
+            else kb_ir_argb(s->buf, step, (uint32_t *)px);
+            (*env)->ReleasePrimitiveArrayCritical(env, out, px, 0);
+            res = (w << 16) | h;
+        }
+    }
+    pthread_mutex_unlock(&frames);
+    if (res) EMA(t_frame, now_ms() - t0);
+    return res;
+}
+
+/* ---- JNI: body pipeline ---- */
+
+JNIEXPORT void JNICALL FN(nativeBodyRate)(JNIEnv *env, jclass cls, jint hz) {
+    (void)env; (void)cls;
+    body_hz = hz < 0 ? 0 : hz > 30 ? 30 : hz;
+}
+
+JNIEXPORT void JNICALL FN(nativeSetMount)(JNIEnv *env, jclass cls, jfloat pitch, jfloat mount) {
+    (void)env; (void)cls;
+    kb_set_mount(pitch, mount);
+}
+
+JNIEXPORT void JNICALL FN(nativeLearn)(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    pthread_mutex_lock(&kbmu);
+    kb_learn_start();
+    pthread_mutex_unlock(&kbmu);
+}
+
+JNIEXPORT void JNICALL FN(nativeForget)(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    pthread_mutex_lock(&kbmu);
+    kb_forget();
+    pthread_mutex_unlock(&kbmu);
+}
+
+/* [learning, hasBackground] */
+JNIEXPORT jint JNICALL FN(nativeBgState)(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    static uint16_t tmp[KB_N];
+    pthread_mutex_lock(&kbmu);
+    int s = (kb_learning() ? 1 : 0) | (kb_get_background(tmp) ? 2 : 0);
+    pthread_mutex_unlock(&kbmu);
+    return s;
+}
+
+JNIEXPORT jboolean JNICALL FN(nativeGetBackground)(JNIEnv *env, jclass cls, jshortArray out) {
+    (void)cls;
+    static uint16_t tmp[KB_N];
+    pthread_mutex_lock(&kbmu);
+    int ok = kb_get_background(tmp);
+    pthread_mutex_unlock(&kbmu);
+    if (ok) (*env)->SetShortArrayRegion(env, out, 0, KB_N, (const jshort *)tmp);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL FN(nativeSetBackground)(JNIEnv *env, jclass cls, jshortArray in) {
+    (void)cls;
+    static uint16_t tmp[KB_N];
+    if (in && (*env)->GetArrayLength(env, in) >= KB_N) (*env)->GetShortArrayRegion(env, in, 0, KB_N, (jshort *)tmp);
+    pthread_mutex_lock(&kbmu);
+    kb_set_background(in ? tmp : NULL);
+    pthread_mutex_unlock(&kbmu);
+}
+
+/* Waits up to [timeoutMs] for a record newer than [afterSeq]; copies it into [out].
+ * Returns the record length (0 = timeout); the record's own seq is in its header. */
+JNIEXPORT jint JNICALL FN(nativeWaitBody)(JNIEnv *env, jclass cls, jbyteArray out, jint afterSeq, jint timeoutMs) {
+    (void)cls;
+    static uint8_t tmp[KB_REC_MAX];
+    struct timespec until;
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec += timeoutMs / 1000;
+    until.tv_nsec += (long)(timeoutMs % 1000) * 1000000L;
+    if (until.tv_nsec >= 1000000000L) { until.tv_sec++; until.tv_nsec -= 1000000000L; }
+    pthread_mutex_lock(&recmu);
+    while (rec_seq == (uint32_t)afterSeq || rec_len == 0) {
+        if (pthread_cond_timedwait(&reccv, &recmu, &until) == ETIMEDOUT) break;
+    }
+    int n = (rec_seq != (uint32_t)afterSeq && rec_len > 0) ? rec_len : 0;
+    if (n) memcpy(tmp, rec_buf, n);
+    pthread_mutex_unlock(&recmu);
+    if (n && (*env)->GetArrayLength(env, out) >= n) (*env)->SetByteArrayRegion(env, out, 0, n, (const jbyte *)tmp);
+    else n = 0;
+    return n;
+}
+
+/* Seq of the newest record (the feed's own counter, not the kbody frame counter). */
+JNIEXPORT jint JNICALL FN(nativeBodySeq)(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    pthread_mutex_lock(&recmu);
+    jint s = (jint)rec_seq;
+    pthread_mutex_unlock(&recmu);
+    return s;
+}
+
+/* [validPct, <1, 1-2, 2-3, 3-4, >=4 m] from the newest grid; null without depth. */
+JNIEXPORT jintArray JNICALL FN(nativeCoverage)(JNIEnv *env, jclass cls) {
+    (void)cls;
+    static uint16_t g[KB_N];
+    pthread_mutex_lock(&gridmu);
+    int have = grid_seq != 0 && depth_on;
+    if (have) memcpy(g, grid_new, sizeof g);
+    pthread_mutex_unlock(&gridmu);
+    if (!have) return NULL;
+    jint v[6];
+    int valid, bins[5];
+    kb_coverage(g, &valid, bins);
+    v[0] = valid;
+    for (int k = 0; k < 5; k++) v[k + 1] = bins[k];
+    jintArray a = (*env)->NewIntArray(env, 6);
+    (*env)->SetIntArrayRegion(env, a, 0, 6, v);
+    return a;
+}
+
+/* Mount height from the floor plane (m), < 0 without a clear floor or without depth. */
+JNIEXPORT jfloat JNICALL FN(nativeFloor)(JNIEnv *env, jclass cls, jfloat pitch) {
+    (void)env; (void)cls;
+    static uint16_t g[KB_N];
+    pthread_mutex_lock(&gridmu);
+    int have = grid_seq != 0 && depth_on;
+    if (have) memcpy(g, grid_new, sizeof g);
+    pthread_mutex_unlock(&gridmu);
+    return have ? kb_measure_floor(g, pitch) : -1;
+}
+
+/* Copies the newest 160x120 mm grid (dev recorder, plan 1.5). Returns the grid seq, 0 = none. */
+JNIEXPORT jint JNICALL FN(nativeGrid)(JNIEnv *env, jclass cls, jshortArray out) {
+    (void)cls;
+    static uint16_t g[KB_N];
+    pthread_mutex_lock(&gridmu);
+    jint seq = depth_on ? (jint)grid_seq : 0;
+    if (seq) memcpy(g, grid_new, sizeof g);
+    pthread_mutex_unlock(&gridmu);
+    if (seq) (*env)->SetShortArrayRegion(env, out, 0, KB_N, (const jshort *)g);
+    return seq;
+}
+
+/* ==== Microphones (plan kinect-microphone K1/K2) ====
+ * A second libfreenect context that opens only the audio subdevice, so it never disturbs the camera
+ * and motor session above. On a 1414 the audio part boots into its bootloader (045e:02ad); opening it
+ * uploads audios.bin (the user's own copy, handed in from Kotlin; never shipped) and waits for the
+ * device to come back with the audio firmware (two interfaces). Then 4 mics at 16 kHz, 32-bit, plus a
+ * 16-bit beam-formed/echo-cancelled channel. Only levels and a coarse direction leave this file. */
+#include <math.h>
+#include <libfreenect_audio.h>
+
+static pthread_mutex_t amu = PTHREAD_MUTEX_INITIALIZER;   /* audio open/close */
+static pthread_mutex_t astat = PTHREAD_MUTEX_INITIALIZER; /* audio stats */
+static libusb_context *ausb;
+static freenect_context *actx;
+static freenect_device *adev;
+static pthread_t a_thread;
+static volatile int a_running;
+static int a_started, a_streaming;
+static unsigned char *a_fw;
+
+/* Mic x positions (m), leftmost..rightmost, as seen from the Kinect's front. */
+static const double MIC_X[4] = { -0.113, 0.036, 0.076, 0.113 };
+#define A_RATE 16000.0
+#define A_MAXLAG 12   /* outer pair 0.226 m = 10.5 samples at 16 kHz */
+#define A_WIN 4000    /* samples per stats window (0.25 s) */
+
+static double a_sq[5], a_peak;           /* running window: mic1..4, cancelled */
+static long a_n;                          /* samples in window */
+static double a_xc[2 * A_MAXLAG + 1];     /* mic1 x mic4 cross-correlation in window */
+static double a_db[5], a_peak_db = -120, a_dir = NAN, a_dir_conf;
+static long a_total, a_blocks;
+static double a_t0, a_rate;
+static double a_hist[64];                 /* last 16 s of overall level, 4 per second */
+static int a_hist_n;
+
+static double dbfs(double ms) { return ms > 1e-14 ? 10 * log10(ms) : -120; }
+
+static void audio_in(freenect_device *d, int n, int32_t *m1, int32_t *m2, int32_t *m3, int32_t *m4,
+                     int16_t *canc, void *unk) {
+    (void)d; (void)unk;
+    int32_t *m[4] = { m1, m2, m3, m4 };
+    const double s32 = 1.0 / 2147483648.0;
+    pthread_mutex_lock(&astat);
+    for (int i = 0; i < n; i++) {
+        for (int c = 0; c < 4; c++) {
+            double v = m[c][i] * s32;
+            a_sq[c] += v * v;
+            double av = fabs(v);
+            if (av > a_peak) a_peak = av;
+        }
+        double cv = canc[i] / 32768.0;
+        a_sq[4] += cv * cv;
+    }
+    /* cross-correlation mic1 x mic4 inside this block (lags that stay inside it) */
+    for (int l = -A_MAXLAG; l <= A_MAXLAG; l++) {
+        double s = 0;
+        for (int i = A_MAXLAG; i < n - A_MAXLAG; i++) s += (double)m1[i] * s32 * ((double)m4[i + l] * s32);
+        a_xc[l + A_MAXLAG] += s;
+    }
+    a_n += n;
+    a_total += n;
+    a_blocks++;
+    if (a_n >= A_WIN) {
+        for (int c = 0; c < 5; c++) { a_db[c] = dbfs(a_sq[c] / a_n); a_sq[c] = 0; }
+        a_peak_db = a_peak > 0 ? 20 * log10(a_peak) : -120;
+        a_peak = 0;
+        /* direction only when there is something to hear */
+        double mean = (a_db[0] + a_db[1] + a_db[2] + a_db[3]) / 4;
+        int best = 0;
+        double bv = -1e300, sum = 0;
+        for (int k = 0; k <= 2 * A_MAXLAG; k++) {
+            sum += fabs(a_xc[k]);
+            if (a_xc[k] > bv) { bv = a_xc[k]; best = k; }
+        }
+        double conf = sum > 0 ? bv / (sum / (2 * A_MAXLAG + 1)) : 0;
+        if (mean > -60 && conf > 1.5 && best > 0 && best < 2 * A_MAXLAG) {
+            /* parabolic refinement of the peak lag */
+            double y0 = a_xc[best - 1], y1 = a_xc[best], y2 = a_xc[best + 1];
+            double den = y0 - 2 * y1 + y2;
+            double lag = best - A_MAXLAG + (den != 0 ? 0.5 * (y0 - y2) / den : 0);
+            double s = lag / A_RATE * 343.0 / (MIC_X[3] - MIC_X[0]);
+            if (s > 1) s = 1;
+            if (s < -1) s = -1;
+            /* m4[i + lag] matches m1[i]: lag > 0 means the sound reached mic1 (left) first */
+            a_dir = -asin(s) * 180 / M_PI;
+            a_dir_conf = conf;
+        } else {
+            a_dir = NAN;
+            a_dir_conf = conf;
+        }
+        memset(a_xc, 0, sizeof a_xc);
+        a_n = 0;
+        if (a_hist_n < 64) a_hist[a_hist_n++] = mean;
+        else { memmove(a_hist, a_hist + 1, 63 * sizeof(double)); a_hist[63] = mean; }
+        double t = now_ms();
+        if (a_t0 > 0 && t > a_t0) a_rate = a_total * 1000.0 / (t - a_t0);
+    }
+    pthread_mutex_unlock(&astat);
+}
+
+static void *a_loop(void *arg) {
+    (void)arg;
+    setpriority(PRIO_PROCESS, (id_t)gettid(), -10);
+    logf_("audio event thread up");
+    while (a_running) {
+        struct timeval tv = { 0, 100000 };
+        int r = freenect_process_events_timeout(actx, &tv);
+        if (r < 0 && r != LIBUSB_ERROR_INTERRUPTED) usleep(50000);
+    }
+    logf_("audio event thread down");
+    return NULL;
+}
+
+static void audio_close_locked(void) {
+    if (adev && a_streaming) freenect_stop_audio(adev);
+    a_streaming = 0;
+    if (a_started) { a_running = 0; pthread_join(a_thread, NULL); a_started = 0; }
+    if (adev) { freenect_close_device(adev); adev = NULL; }
+    if (actx) { freenect_shutdown(actx); actx = NULL; }
+    if (ausb) { libusb_exit(ausb); ausb = NULL; }
+    free(a_fw);
+    a_fw = NULL;
+}
+
+/* fw: audios.bin bytes or null (then only an already-booted audio part opens). */
+JNIEXPORT jstring JNICALL FN(nativeAudioOpen)(JNIEnv *env, jclass cls, jbyteArray fw) {
+    (void)cls;
+    pthread_mutex_lock(&amu);
+    if (actx) { pthread_mutex_unlock(&amu); return js(env, "audio already open\n"); }
+    double t0 = now_ms();
+    int r = -1, attempt;
+    /* Attempt 0 may upload the firmware; the audio part then re-enumerates, which a libusb context
+     * on Android never notices (no netlink), so later attempts use a fresh context (rescan). */
+    for (attempt = 0; attempt < 6; attempt++) {
+        if (attempt) usleep(1500000);
+        r = libusb_init_context(&ausb, NULL, 0);
+        if (r < 0) { ausb = NULL; continue; }
+        if (freenect_init(&actx, ausb) < 0) { actx = NULL; audio_close_locked(); r = -1; continue; }
+        freenect_set_log_level(actx, attempt ? FREENECT_LOG_NOTICE : FREENECT_LOG_INFO);
+        freenect_set_log_callback(actx, fn_log);
+        freenect_select_subdevices(actx, FREENECT_DEVICE_AUDIO);
+        if (fw) {
+            jsize n = (*env)->GetArrayLength(env, fw);
+            a_fw = malloc(n);
+            (*env)->GetByteArrayRegion(env, fw, 0, n, (jbyte *)a_fw);
+            freenect_set_fw_address_nui(actx, a_fw, (unsigned)n);
+        }
+        r = freenect_open_device(actx, &adev, 0);
+        if (r >= 0) break;
+        adev = NULL;
+        audio_close_locked();
+        logf_("audio: open attempt %d: %d", attempt, r);
+        if (!fw && attempt == 0) break; /* bootloader without firmware: nothing will change */
+    }
+    if (r < 0) {
+        pthread_mutex_unlock(&amu);
+        return js(env, "ERROR audio open: %d after %.0f ms, %d attempts (see the Kinect log)\n", r, now_ms() - t0, attempt);
+    }
+    logf_("audio: open after %d attempt(s), %.0f ms", attempt + 1, now_ms() - t0);
+    pthread_mutex_lock(&astat);
+    memset(a_sq, 0, sizeof a_sq); memset(a_xc, 0, sizeof a_xc);
+    a_n = a_total = a_blocks = 0; a_peak = 0; a_rate = 0; a_hist_n = 0; a_dir = NAN;
+    for (int c = 0; c < 5; c++) a_db[c] = -120;
+    a_t0 = now_ms();
+    pthread_mutex_unlock(&astat);
+    freenect_set_audio_in_callback(adev, audio_in);
+    r = freenect_start_audio(adev);
+    a_streaming = r == 0;
+    a_running = 1;
+    a_started = pthread_create(&a_thread, NULL, a_loop, NULL) == 0;
+    pthread_mutex_unlock(&amu);
+    return js(env, "audio open in %.0f ms, start_audio=%d\n", now_ms() - t0, r);
+}
+
+JNIEXPORT jstring JNICALL FN(nativeAudioClose)(JNIEnv *env, jclass cls) {
+    (void)cls;
+    pthread_mutex_lock(&amu);
+    int was = actx != NULL;
+    audio_close_locked();
+    pthread_mutex_unlock(&amu);
+    return js(env, was ? "audio closed\n" : "audio not open\n");
+}
+
+/* [streaming, samples/s, mic1..4 dBFS, cancelled dBFS, peak dBFS, direction deg (NaN = none),
+ *  direction confidence, blocks, history count, history...] */
+JNIEXPORT jdoubleArray JNICALL FN(nativeAudioStats)(JNIEnv *env, jclass cls) {
+    (void)cls;
+    double v[13 + 64];
+    pthread_mutex_lock(&astat);
+    v[0] = a_streaming && actx ? 1 : 0;
+    v[1] = a_rate;
+    for (int c = 0; c < 5; c++) v[2 + c] = a_db[c];
+    v[7] = a_peak_db;
+    v[8] = a_dir;
+    v[9] = a_dir_conf;
+    v[10] = (double)a_blocks;
+    v[11] = a_hist_n;
+    v[12] = 0;
+    for (int i = 0; i < a_hist_n; i++) v[13 + i] = a_hist[i];
+    pthread_mutex_unlock(&astat);
+    int n = 13 + a_hist_n;
+    jdoubleArray a = (*env)->NewDoubleArray(env, n);
+    (*env)->SetDoubleArrayRegion(env, a, 0, n, v);
+    return a;
+}

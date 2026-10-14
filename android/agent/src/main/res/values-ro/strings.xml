@@ -290,6 +290,8 @@
     <!-- Cluster (cluster plan v1 C6): web UI only. -->
     <string name="web_nav_cluster">Cluster</string>
     <string name="web_nav_members">Membri</string>
+    <string name="web_planner">Planner</string>
+    <string name="web_planner_hint">Planifică încăperea: așază proiectoare și Kinecturi, vezi acoperirea și luminozitatea</string>
     <string name="web_unit">Proiector</string>
     <string name="web_configure">Configurează</string>
     <string name="web_viewing">Vezi</string>
@@ -509,6 +511,7 @@
     <string name="kinect_view">Imagine</string>
     <string name="kinect_view_depth">Adâncime</string>
     <string name="kinect_view_ir">Infraroșu</string>
+    <string name="kinect_view_rgb">Color</string>
     <string name="kinect_view_off">Oprită</string>
     <string name="kinect_overlay">Marchează persoanele</string>
     <string name="kinect_fps">Cadre pe secundă</string>
@@ -531,7 +534,7 @@
     <string name="kinect_health">Stare</string>
     <string name="kinect_distance">distanță</string>
     <string name="kinect_height">înălțime</string>
-    <string name="kinect_remote_hint">Sus/Jos: înclinare · Stânga/Dreapta: adâncime / infraroșu · OK: învață camera goală · Înapoi: închide</string>
+    <string name="kinect_remote_hint">Sus/Jos: înclinare · Stânga/Dreapta: adâncime / infraroșu / color · OK: învață camera goală · Înapoi: închide</string>
     <string name="kinect_row_none">nu e</string>
     <string name="kinect_row_ok">ok</string>
     <string name="kinect_row_blocked">blocat (port USB)</string>
@@ -567,5 +570,29 @@
     <string name="wall_right">dreapta</string>
     <string name="wall_back">spate</string>
     <string name="kinect_mic">Microfon (E4)</string>
-    <string name="kinect_mic_hint">Cele 4 microfoane ale Kinect-ului au nevoie întâi de firmware-ul audio (planul microfonului, K1/K2). Încă nu sunt disponibile.</string>
+    <string name="kinect_mic_nofw">Are nevoie de firmware-ul audio (audios.bin, din actualizarea de sistem Xbox 360) în files/kinect/ al agentului. Nu vine cu Polyorama.</string>
+    <string name="kinect_mic_dir">direcție</string>
+    <string name="kinect_mic_hint">Cele 4 microfoane ale Kinect-ului: nivelul fiecărui microfon și direcția sunetelor puternice. Din procesul Kinect ies doar niveluri; sunetul nu e înregistrat și nu e trimis.</string>
+    <!-- Kinect interactive (plan kinect-interactive v1) -->
+    <string name="kinect_fx">Interactiv</string>
+    <string name="cs_kinect_interactive">Efect pe perete</string>
+    <string name="note_kinect_interactive">Desenat peste scena curentă, din ce vede Kinect-ul, ca într-o oglindă. Cere unitatea pornită.</string>
+    <string name="kinect_interactive_off">Oprit</string>
+    <string name="kinect_interactive_debug">Schelet (depanare)</string>
+    <string name="kinect_interactive_costumes">Costume</string>
+    <string name="kinect_interactive_mirror">Oglinda magică</string>
+    <string name="kinect_interactive_pong">Pong</string>
+    <string name="cs_kinect_costume_all">Costume și pentru adulți</string>
+    <string name="note_kinect_costume_all">Oprit: doar copiii (capul sub ~1,4 m) primesc aripi sau coarne. Pas la stânga înger, la dreapta drăcușor.</string>
+    <string name="cs_kinect_gestures">Gesturi</string>
+    <string name="note_kinect_gestures">Ține o mână sus 1 s ca să preiei controlul, apoi glisează stânga/dreapta pentru scena anterioară/următoare. Coboară ambele mâini ca să renunți.</string>
+    <string name="cs_kinect_presence">Prezență</string>
+    <string name="note_kinect_presence">E cineva în fața Kinect-ului; trimis și în Home Assistant. Ține adâncimea pornită la 5 Hz cât lampa e stinsă.</string>
+    <string name="cs_kinect_presence_wake">Pornește când intră cineva</string>
+    <string name="note_kinect_presence_wake">Doar din standby-ul ușor. Din standby-ul adânc trebuie tasta Power.</string>
+    <string name="cs_kinect_presence_off_min">Standby când e gol (min)</string>
+    <string name="note_kinect_presence_off_min">0 = niciodată. Standby ușor după ce camera a fost goală atât timp.</string>
+    <string name="kinect_present">e cineva</string>
+    <string name="kinect_absent">nimeni</string>
+    <string name="kinect_latency">Întârziere</string>
 </resources>

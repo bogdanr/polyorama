@@ -40,6 +40,8 @@ SETTINGS_RETIRED = {"ambient", "remote"}
 # Kinect lab settings live on the web UI's Kinect page; no HA entities until plan kinect-lab 6.3.
 SETTINGS_SKIPPED: set[str] = set(SETTINGS_RETIRED) | {
     "kinect_enabled", "kinect_tilt", "kinect_exp_people", "kinect_exp_posture", "kinect_exp_walls",
+    "kinect_interactive", "kinect_costume_all", "kinect_gestures", "kinect_presence",
+    "kinect_presence_wake", "kinect_presence_off_min",
 }
 # Retired sensors (status page v1): CPU and GPU track within a degree, so one `temperature` (the
 # hotter of the two) and one `max_temperature` replace them; setup removes the old entities.

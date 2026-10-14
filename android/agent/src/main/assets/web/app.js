@@ -1353,6 +1353,7 @@ function Room({ toast }) {
   return html`<div class="roompage">
     <${Sec} icon="ROOM" title=${t('room_title')} sub=${t('room_hint')} right=${html`<div class="row">
       ${modeSeg}
+      <a class="btn small" href="planner/index.html" title=${t('web_planner_hint')}>${t('web_planner')}</a>
       <button class="btn small" disabled=${!undo.length || busy} onClick=${doUndo}>${t('room_undo')}</button>
       <button class="btn small danger" disabled=${busy} onClick=${() => confirm(t('room_reset') + '?') && edit({ op: 'reset' })}>${t('room_reset')}</button></div>`} />
     ${summary && html`<button class="advsum" onClick=${() => pickMode('adv')}>${t('adv_summary', summary)}</button>`}
@@ -1767,6 +1768,33 @@ function KinectPeople({ unit, posture, walls }) {
   </div>`
 }
 
+/** Microphones (plan kinect-microphone K1/K2): 4 mic levels, beam level, direction. Levels only, no audio. */
+function KinectMic({ unit, run, toast }) {
+  const [open, setOpen] = useState(false)
+  const a = usePoll(on(unit, '/api/kinect/audio'), 500)
+  const live = !!a?.streaming
+  useEffect(() => { if (a) setOpen(live) }, [live])
+  const toggle = v => run(async () => {
+    try {
+      const r = await post(on(unit, v ? '/api/kinect/audio/open' : '/api/kinect/audio/close'))
+      if (r?.error) throw new Error(r.error)
+      if (v && !r?.streaming) throw new Error(r?.result || 'audio')
+      setOpen(v)
+    } catch (e) { toast(e.message, true); throw e }
+  })
+  const bar = db => Math.max(0, Math.min(100, (db + 90) * 100 / 90))
+  const dir = a?.direction_deg
+  return html`
+    <div class="kexp"><${Switch} on=${open} label=${t('kinect_mic')} onChange=${toggle} />
+      <div><div>${t('kinect_mic')}</div><div class="muted small">${a && !a.firmware_file && !live ? t('kinect_mic_nofw') : t('kinect_mic_hint')}</div></div></div>
+    ${live && html`<div class="kmic">
+      ${a.mics_dbfs.map((db, i) => html`<div class="kmicrow"><span class="muted small">${i + 1}</span>
+        <div class="kmicbar"><i style=${`width:${bar(db)}%`} /></div><span class="small">${fmt(db)} dB</span></div>`)}
+      <div class="muted small">${a.rate_hz} Hz · peak ${fmt(a.peak_dbfs)} dBFS · ${t('kinect_mic_dir')}
+        ${dir != null ? `${dir < 0 ? '◀' : '▶'} ${fmt(Math.abs(dir))}°` : '–'}</div>
+    </div>`}`
+}
+
 /** D4 placement: wall, position along it, yaw, mirror (cluster keys kinect.<unit>). */
 function KinectPlace({ unit, k, run, toast }) {
   const sp = k.spot
@@ -1798,7 +1826,7 @@ function KinectCard({ unit, k, wall, toast }) {
   const s = k.settings || {}
   const people = !!s.kinect_exp_people || !!s.kinect_exp_posture
   const blocked = k.status === 'blocked'
-  const usable = !blocked && k.enabled && k.status !== 'no_probe'
+  const usable = !blocked && k.enabled && k.status !== 'no_service' && k.status !== 'no_probe'
   const set = args => run(async () => {
     const r = await api(on(unit, '/api/settings'), { method: 'POST', body: args })
     if (r?.error) { toast(r.error, true); throw new Error(r.error) }
@@ -1831,7 +1859,7 @@ function KinectCard({ unit, k, wall, toast }) {
     ${usable && html`<div class="kbody">
       <div class="kleft">
         <div class="row">
-          <${Seg} small value=${kind} onChange=${setKind} options=${[['depth', t('kinect_view_depth')], ['ir', t('kinect_view_ir')], ['off', t('kinect_view_off')]]} />
+          <${Seg} small value=${kind} onChange=${setKind} options=${[['depth', t('kinect_view_depth')], ['ir', t('kinect_view_ir')], ['rgb', t('kinect_view_rgb')], ['off', t('kinect_view_off')]]} />
           <${Seg} small value=${fps} onChange=${setFps} options=${[[1, '1'], [2, '2'], [5, '5']]} />
           <span class="muted small">fps</span>
           ${people && html`<label class="row small"><${Switch} on=${overlay} label=${t('kinect_overlay')} onChange=${setOverlay} />${t('kinect_overlay')}</label>`}
@@ -1844,7 +1872,7 @@ function KinectCard({ unit, k, wall, toast }) {
         <div class="ksec">${t('kinect_health')}</div>
         <div class="kstats">
           <div><span class="k">depth</span><span class="v">${fmt(k.depth_fps, 1)}<small>fps</small></span></div>
-          ${k.video && k.video !== 'none' ? html`<div><span class="k">${k.video === 'ir' ? t('kinect_view_ir') : k.video}</span><span class="v">${fmt(k.video_fps, 1)}<small>fps</small></span></div>`
+          ${k.video && k.video !== 'none' ? html`<div><span class="k">${k.video === 'ir' ? t('kinect_view_ir') : k.video === 'rgb' ? t('kinect_view_rgb') : k.video}</span><span class="v">${fmt(k.video_fps, 1)}<small>fps</small></span></div>`
             : html`<div><span class="k">${t('kinect_people')}</span><span class="v">${k.people ? fmt(k.people.count) : '–'}</span></div>`}
           <div><span class="k">CPU</span><span class="v">${fmt(k.cpu_pct)}<small>%</small></span></div>
           <div><span class="k">°C</span><span class="v">${fmt(k.cpu_c)}</span></div>
@@ -1856,7 +1884,12 @@ function KinectCard({ unit, k, wall, toast }) {
           <${Slider} value=${s.kinect_tilt ?? 0} min=${-27} max=${27} onSave=${v => set({ kinect_tilt: v })} /></label>
         <div class="muted small">${t('kinect_pitch')} ${m ? fmt(m.pitch_deg, 1) + '°' : '–'} · ${t('kinect_roll')} ${m ? fmt(m.roll_deg, 1) + '°' : '–'}
           · ${t('kinect_mount_h')} ${k.people?.mount_h_m > 0.5 ? fmt(k.people.mount_h_m, 2) + ' m' : '–'}</div>
-        <div class="row"><button class="btn small" onClick=${() => act('/api/kinect/floor')}>${t('kinect_floor')}</button></div>
+        <div class="muted small">${t('kinect_bg_' + (k.people?.background || 'none'))} · ${t('kinect_learn_hint')}</div>
+        <div class="row">
+          <button class="btn small" title=${t('kinect_learn_hint')} onClick=${() => act('/api/kinect/learn', t('kinect_learn_hint'))}>${t('kinect_learn')}</button>
+          <button class="btn small" onClick=${() => act('/api/kinect/forget')}>${t('kinect_forget')}</button>
+          <button class="btn small" onClick=${() => act('/api/kinect/floor')}>${t('kinect_floor')}</button>
+        </div>
 
         <div class="ksec">${t('kinect_lab')}</div>
         ${[['kinect_exp_people', 'note_kinect_exp_people'], ['kinect_exp_posture', 'note_kinect_exp_posture'],
@@ -1864,16 +1897,22 @@ function KinectCard({ unit, k, wall, toast }) {
           <div class="kexp"><${Switch} on=${!!s[key]} label=${t('cs_' + key)} onChange=${v => set({ [key]: v ? 'true' : 'false' })} />
             <div><div>${t('cs_' + key)}</div><div class="muted small">${t(note)}</div></div></div>`)}
         ${people && html`
-          <div class="muted small">${t('kinect_bg_' + (k.people?.background || 'none'))}</div>
-          <div class="row">
-            <button class="btn small" title=${t('kinect_learn_hint')} onClick=${() => act('/api/kinect/learn', t('kinect_learn_hint'))}>${t('kinect_learn')}</button>
-            <button class="btn small" onClick=${() => act('/api/kinect/forget')}>${t('kinect_forget')}</button>
-          </div>
           <${KinectPeople} unit=${unit} posture=${!!s.kinect_exp_posture} walls=${!!s.kinect_exp_walls} />`}
         ${s.kinect_exp_walls && k.near && Object.keys(k.near).length > 0 && html`<div class="muted small">${t('kinect_near')}:
           ${Object.entries(k.near).map(([w, n]) => `${wallName(w)} ${n}`).join(' · ')}</div>`}
-        <div class="kexp"><${Switch} on=${false} disabled label=${t('kinect_mic')} onChange=${() => {}} />
-          <div><div>${t('kinect_mic')}</div><div class="muted small">${t('kinect_mic_hint')}</div></div></div>
+        <div class="ksec">${t('kinect_fx')}</div>
+        <label class="pqrow"><span>${t('cs_kinect_interactive')}</span>
+          <${Seg} small value=${s.kinect_interactive || 'off'} options=${['off', 'costumes', 'mirror', 'pong', 'debug'].map(o => [o, t('kinect_interactive_' + o)])}
+            onChange=${v => set({ kinect_interactive: v })} /></label>
+        <div class="muted small">${t('note_kinect_interactive')}</div>
+        ${[['kinect_costume_all', 'note_kinect_costume_all'], ['kinect_gestures', 'note_kinect_gestures'],
+          ['kinect_presence', 'note_kinect_presence'], ['kinect_presence_wake', 'note_kinect_presence_wake']].map(([key, note]) => html`
+          <div class="kexp"><${Switch} on=${s[key] === true || s[key] === 'true'} label=${t('cs_' + key)} onChange=${v => set({ [key]: v ? 'true' : 'false' })} />
+            <div><div>${t('cs_' + key)}</div><div class="muted small">${t(note)}</div></div></div>`)}
+        <label class="pqrow"><span>${t('cs_kinect_presence_off_min')}</span>
+          <${Slider} value=${Number(s.kinect_presence_off_min ?? 0)} min=${0} max=${240} onSave=${v => set({ kinect_presence_off_min: v })} /></label>
+        ${k.presence && html`<div class="muted small">${t('cs_kinect_presence')}: ${k.presence.present ? t('kinect_present') + ' (' + fmt(k.presence.count) + ')' : t('kinect_absent')}</div>`}
+        <${KinectMic} unit=${unit} run=${run} toast=${toast} />
 
         <${KinectPlace} unit=${unit} k=${k} run=${run} toast=${toast} />
       </div>
@@ -2155,6 +2194,7 @@ function App() {
       ${tabs.map(([id, icon, label]) => html`<button class=${'tab' + (tab === id ? ' on' : '')} onClick=${() => { location.hash = id }}>
         <${Icon} name=${icon} size=${26} /><span>${t(label)}</span></button>`)}
       <div class="foot">
+        <a class="plannerlink" href="planner/index.html" title=${t('web_planner_hint')}>${t('web_planner')} ›</a>
         <label class="unitpick">${t('web_unit')}
           <select value=${cur} onChange=${e => pick(e.target.value)}>
             ${(cluster?.walls || []).slice().sort((a, b) => (a.wall ?? 99) - (b.wall ?? 99)).map(w => html`<option value=${w.unit_id} disabled=${!w.online}>

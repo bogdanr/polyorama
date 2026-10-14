@@ -103,7 +103,7 @@ import kotlin.concurrent.thread
  *
  * Kinect lab (plan kinect-lab v1, D1): the probe owns the device; camera data only through here.
  *   GET  /api/kinect                          state, health, mount, settings, people count (no images)
- *   GET  /api/kinect/frame.jpg?kind=depth|ir&w=160..640&q=&overlay=1   one JPEG (needs a caller)
+ *   GET  /api/kinect/frame.jpg?kind=depth|ir|rgb&w=160..640&q=&overlay=1   one JPEG (needs a caller)
  *   GET  /api/kinect/people                   E1/E3 people: positions, posture (needs a caller)
  *   GET  /api/kinect/room                     E2: people in room metres, wall distances (needs a caller)
  *   POST /api/kinect/place?wall=&pos=&yaw=&mirror=&room_w=&room_d=&clear=1   where this Kinect is
@@ -111,7 +111,10 @@ import kotlin.concurrent.thread
  *   POST /api/kinect/floor                    measure the mount height from the floor
  *   POST /api/kinect/mount?h=                 set it by hand (m, 0 = forget)
  *   POST /api/kinect/release                  end a hand-driven probe session (kinect_test.sh)
- *   Tilt, on/off and experiments are UNIT settings: kinect_tilt, kinect_enabled, kinect_exp_*
+ *   GET  /api/kinect/fx                       interactive effects: mode, presence, gestures, pong, feed/draw lag
+ *   POST /api/kinect/pong?s=                  pong state from the unit with the Kinect (signed peers only)
+ *   Tilt, on/off and experiments are UNIT settings: kinect_tilt, kinect_enabled, kinect_exp_*;
+ *   effects: kinect_interactive (off|costumes|mirror|pong), kinect_gestures, kinect_presence*
  *   GET  /api/cluster/members                 members (+ NSD candidates not in the cluster)
  *   GET  /api/cluster/state                   every member's status, telemetry, launcher, guard (cached live)
  *   GET  /api/events?scope=cluster            every member's events as {"unit_id","data"}
@@ -264,7 +267,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 svc.room.setup(q["on"] != "0", q["unit"], align = q["align"] == "1")
                 ok("setup" to svc.room.setupFocus())
             }
-            p.startsWith("/api/kinect") -> kinect(m, p, q, caller)
+            p.startsWith("/api/kinect") -> kinect(r, m, p, q, caller)
             m == "GET" && p == "/api/cluster/members" -> ok(Json.write(membersObj()) + "\n")
             m == "GET" && p == "/api/cluster/state" -> ok(Json.write(clusterState()) + "\n")
             m == "GET" && p == "/api/cluster/digest" -> ok("cluster_id" to svc.store.identity.clusterId, "digest" to svc.store.doc.digest())
@@ -370,12 +373,13 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
 
     // ---- Kinect lab ----------------------------------------------------------------------------
 
-    private fun kinect(m: String, p: String, q: Map<String, String>, caller: String?): Reply {
+    private fun kinect(r0: Request, m: String, p: String, q: Map<String, String>, caller: String?): Reply {
         val k = svc.kinect
         fun pass(r: KinectBridge.Resp): Reply = if (r.code < 0) err("503 Service Unavailable", r.text)
             else Reply("${r.code} ${reason(r.code)}", r.body, r.type.substringBefore(';').trim())
         // Room images and people positions: an authorized caller only (open = no PIN set).
-        val camera = p == "/api/kinect/frame.jpg" || p == "/api/kinect/people" || p == "/api/kinect/room"
+        val camera = p == "/api/kinect/frame.jpg" || p == "/api/kinect/people" || p == "/api/kinect/room" ||
+            p.startsWith("/api/kinect/audio")
         if (camera && caller == null) return err("401 Unauthorized", "log in with the PIN first")
         return when {
             m == "GET" && p == "/api/kinect" -> ok(Json.write(k.summary()) + "\n")
@@ -385,6 +389,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 else err(if (r.code == 409) "409 Conflict" else "503 Service Unavailable", r.text.trim())
             }
             m == "GET" && p == "/api/kinect/people" -> pass(k.people())
+            m == "GET" && p == "/api/kinect/audio" -> pass(k.audio())
+            m == "POST" && p == "/api/kinect/audio/open" -> pass(k.audioOpen())
+            m == "POST" && p == "/api/kinect/audio/close" -> pass(k.audioClose())
             m == "GET" && p == "/api/kinect/room" -> ok(Json.write(k.roomJson()) + "\n")
             m == "POST" && p == "/api/kinect/place" -> {
                 val why = k.place(q, caller ?: "open")
@@ -398,6 +405,24 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 if (why == null) ok(Json.write(k.summary()) + "\n") else bad(why)
             }
             m == "POST" && p == "/api/kinect/release" -> pass(k.release())
+            m == "GET" && p == "/api/kinect/body" -> {
+                if (caller == null) err("401 Unauthorized", "log in with the PIN first")
+                else ok(k.bodyProbe(q["s"]?.toIntOrNull() ?: 3).toString() + "\n")
+            }
+            m == "GET" && p == "/api/kinect/grid" -> {
+                if (caller == null) err("401 Unauthorized", "log in with the PIN first")
+                else pass(k.call("GET", "/grid", 10000))
+            }
+            m == "POST" && p == "/api/kinect/standby-test" -> {
+                if (caller == null) err("401 Unauthorized", "log in with the PIN first")
+                else pass(k.standbyTest(q["on"] == "1"))
+            }
+            // Interactive effects (plan kinect-interactive 3-8): state, latency, presence, pong.
+            m == "GET" && p == "/api/kinect/fx" -> ok(Json.write(svc.kinectFx.json()) + "\n")
+            m == "POST" && p == "/api/kinect/pong" -> {
+                if (!svc.security.isPeer(r0)) err("403 Forbidden", "cluster members only")
+                else ok("ok" to svc.kinectFx.remotePong(q["s"].orEmpty()))
+            }
             else -> err("404 Not Found", "unknown: $m $p")
         }
     }
@@ -578,7 +603,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         if (!target.startsWith("/api/") || target.startsWith(PROXY_PREFIX)) return bad("/api/u/<unit_id>/api/...")
         // The member trusts this wall's signature: camera data needs an authorized user here.
         if (caller == null && (target.startsWith("/api/kinect/frame") || target.startsWith("/api/kinect/people") ||
-                target.startsWith("/api/kinect/room"))) {
+                target.startsWith("/api/kinect/room") || target.startsWith("/api/kinect/body") ||
+                target.startsWith("/api/kinect/grid") || target.startsWith("/api/kinect/standby-test") ||
+                target.startsWith("/api/kinect/audio"))) {
             return err("401 Unauthorized", "log in with the PIN first")
         }
         if (unit == svc.store.unitId) {

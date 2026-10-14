@@ -107,6 +107,19 @@ The projector switcher is on every page: the wall serving the page relays the ca
 
 The interface is dark, matches the wall's design tokens, and speaks English and Romanian (the terms come straight from the launcher's own strings, so the phone and the wall never disagree).
 
+### Planner
+
+`http://<projector>:8400/planner/` (linked from the Room page) is a 3D room planner for deciding where projectors and Kinects go *before* you mount anything. It runs entirely in the browser (three.js, no build step) and also works from any static web server, no projector needed.
+
+- **Room**: start from a template (rectangle, L, U) or draw corner by corner; set the height and the 3D room appears. Walls can be slanted or curved; add doors, windows, passages, no-projection zones, pillars, beams, furniture and a movable person (everything solid casts shadows).
+- **Devices**: 1–10 projectors and 1–10 Kinects, added from model cards. Each stands at any point on the floor plus a height: *Tripod* or *Hung from the ceiling* (hanging flips the device upside down and puts it just below the ceiling; Kinects can hang upside down too). Move it by dragging (plan or 3D arrows; the height badge or the blue arrow for up/down), turn it with the compass dial or the 3D rings, or tap "Aim at…" and then a wall. Keys: arrows, PgUp/PgDn, Q/E, W/S.
+- **Models**: HY300, HY450 Max and "Define your own projector…" (resolution, throw ratio, lens offset, lumens, uniformity, with a live preview); Kinect v1 (supported) and Kinect v2 (simulation only, it needs USB 3.0). Results shows what the same layout would give with Kinect v2 and can switch all Kinects in one step.
+- **Results**: a *Realistic* view (the room in the dark, each projector painting its own colour, overlaps adding up) and an *Analyse* view with lux, cd/m², px/cm, overlap, shadow and Kinect coverage maps (one scale per walls / floor / ceiling); per-projector image size and a gain that matches its neighbours; warnings in plain words that select the device they name.
+- Examples (File menu): the 360° rig, an L-room, a large basement room with a column and beams.
+- Saved in the browser; export / import JSON and share the whole scene as a link.
+
+The HY300 / HY450 Max numbers are estimates until measured. Kernel tests: `python3 android/agent/src/test/planner/run.py` (headless Chromium).
+
 ## Cluster
 
 The projectors form one cluster by themselves: they find each other over zeroconf (`_polyorama._tcp`), and a new one is added from the **Members** page of any wall, with the 6-digit code shown on its wall (or the cluster's PIN). There is no master and no vote: every member keeps a full copy of the cluster configuration, a change made anywhere is pushed to the others at once, and every minute the members compare a digest and fetch what they are missing. A projector that was off catches up within seconds of coming back. On a conflict, the newest change of each setting wins.

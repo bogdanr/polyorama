@@ -1,8 +1,7 @@
-# Kinect v1 support for the probe: libusb + libfreenect (vendored in android/third_party),
-# built from source for armeabi-v7a. libfreenect carries one local change, marked
-# "HY300 PATCH" in src/usb_libusb10.c: opening the device from UsbManager file descriptors.
+# Kinect v1 for Polyorama (plan kinect-interactive D1/D2): libusb + libfreenect (vendored in
+# android/third_party, local changes marked "HY300 PATCH"), the body pipeline (kbody.c) and the JNI.
 cmake_minimum_required(VERSION 3.22)
-project(hy300kinect C)
+project(polykinect C)
 
 set(TP ${CMAKE_CURRENT_LIST_DIR}/../../../../third_party)
 
@@ -37,6 +36,6 @@ target_include_directories(freenect PUBLIC ${TP}/libfreenect/include PRIVATE ${T
 target_compile_options(freenect PRIVATE -Wno-everything -O2)
 target_link_libraries(freenect PUBLIC usb1 m)
 
-add_library(hy300kinect SHARED kinect_jni.c)
-target_compile_options(hy300kinect PRIVATE -Wall -O2)
-target_link_libraries(hy300kinect freenect usb1 log)
+add_library(polykinect SHARED kjni.c kbody.c)
+target_compile_options(polykinect PRIVATE -Wall -O2 -D_GNU_SOURCE)
+target_link_libraries(polykinect freenect usb1 log m)

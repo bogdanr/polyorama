@@ -1,0 +1,570 @@
+package io.github.bogdanr.polyorama.agent.kinect
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.os.PowerManager
+import android.os.SystemClock
+import android.util.Log
+import io.github.bogdanr.polyorama.core.kinect.BodyFrame
+import io.github.bogdanr.polyorama.kinect.KinectNative as N
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.atan2
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/**
+ * The Kinect owner, running in the agent's `:kinect` process (plan kinect-interactive 2.2; ported from
+ * the probe's KinectLab). A crash in libusb/libfreenect takes down only this process; the agent
+ * re-binds [KinectService] and the supervisor opens the Kinect again.
+ *
+ * - Viewers renew a 15 s lease with every frame request (also in standby: an explicit request).
+ * - Experiments (people, posture) and body-feed subscribers keep depth on while the unit is awake.
+ * - Nothing needed: streams stop, the device closes after 2 min; screen off: closed.
+ * - A stalled depth stream (the A133 EHCI resets the camera) is closed and reopened.
+ * - Hand-driven sessions (`open`/`start` routes, `kinect_test.sh`) set [manual] until `close`.
+ *
+ * The Kinect LED is the "camera active" light: green while streams run.
+ */
+object KinectHost {
+    private const val TAG = "polyorama-kinect"
+    private const val VIEW_LEASE_MS = 15_000L
+    private const val IDLE_CLOSE_MS = 120_000L
+    private const val RETRY_MS = 30_000L
+    private const val STALL_MS = 3_000L
+    private const val STALL_RETRY_MS = 3_000L
+    private const val OTG_ROLE = "/sys/devices/platform/soc@2900000/soc@2900000:usbc0@0/otg_role"
+    private const val T_CPU = "/sys/class/thermal/thermal_zone0/temp"
+    /** Body pipeline rate: experiments only / with live subscribers (effects). */
+    private const val LAB_HZ = 10
+    private const val LIVE_HZ = 30
+    /** Presence while the screen is off (plan kinect-interactive D6): depth only, low rate. */
+    private const val PRESENCE_HZ = 5
+
+    val KNOWN_EXPERIMENTS = setOf("people", "posture")
+
+    @Volatile var manual = false
+    @Volatile var standbyOk = false
+    /** Presence is on: a feed subscriber keeps depth at [PRESENCE_HZ] also with the screen off. */
+    @Volatile var presence = false
+    @Volatile private var viewUntil = 0L
+    @Volatile private var videoUntil = 0L
+    @Volatile private var videoKind = "ir"
+    val experiments: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    @Volatile private var lastError = ""
+    @Volatile private var errorAt = -RETRY_MS
+    @Volatile private var retryMs = RETRY_MS
+    @Volatile private var depthStartAt = 0L
+    @Volatile var reopens = 0; private set
+    @Volatile private var idleSince = 0L
+    @Volatile private var accel = DoubleArray(6)
+    @Volatile private var accelAt = 0L
+    @Volatile private var cpuPct = -1.0
+    @Volatile var mountH = 0.0
+    private var cpuTicks = -1L
+    private var cpuWall = 0L
+    private val wake = Any()
+    private var thread: Thread? = null
+    private lateinit var app: Context
+    private lateinit var bgFile: File
+
+    // body feed
+    @Volatile private var body: BodyFrame? = null
+    @Volatile private var bodyAt = 0L
+    @Volatile private var bodyRec = ByteArray(0)
+    private var bgWasLearning = false
+    /** Live subscribers of the binary feed (KinectService streams). */
+    val feeds = CopyOnWriteArrayList<(ByteArray, Int) -> Boolean>()
+    @Volatile private var jpegMs = 0.0
+
+    @Volatile var isOpen = false; private set
+
+    fun start(ctx: Context) {
+        if (thread != null) return
+        app = ctx.applicationContext
+        bgFile = File(app.filesDir, "kinect_bg.bin")
+        loadBackground()
+        thread = Thread({ loop() }, "kinect-host").apply { isDaemon = true; start() }
+        Thread({ bodyLoop() }, "kinect-body").apply { isDaemon = true; start() }
+    }
+
+    private fun log(s: String) = Log.i(TAG, s)
+
+    @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
+    fun poke() = synchronized(wake) { (wake as java.lang.Object).notifyAll() }
+
+    // ---------------------------------------------------------------- discovery
+
+    data class Parts(val camera: String?, val motor: String?, val audio: String?) {
+        val present get() = camera != null
+        val model get() = when {
+            camera == "02bf" -> "K4W (1517)"
+            camera != null && motor == "02b0" -> "1414"
+            camera != null -> "1473"
+            else -> null
+        }
+    }
+
+    /** Kinect subdevices from sysfs (no permission needed). Stale while the port is in device mode. */
+    fun parts(): Parts {
+        var cam: String? = null
+        var mot: String? = null
+        var aud: String? = null
+        File("/sys/bus/usb/devices").listFiles()?.forEach { d ->
+            val vid = runCatching { File(d, "idVendor").readText().trim() }.getOrNull() ?: return@forEach
+            if (vid != "045e") return@forEach
+            when (val pid = runCatching { File(d, "idProduct").readText().trim() }.getOrDefault("")) {
+                "02ae", "02bf" -> cam = pid
+                "02b0", "02c2" -> mot = pid
+                "02ad", "02be", "02bb", "02c3" -> aud = pid
+            }
+        }
+        return Parts(cam, mot, aud)
+    }
+
+    private fun read(path: String): String? = runCatching { File(path).readText().trim() }.getOrNull()
+
+    fun otgRole(): String = read(OTG_ROLE) ?: "unknown"
+
+    private fun interactive(): Boolean = app.getSystemService(PowerManager::class.java)?.isInteractive ?: true
+
+    // ---------------------------------------------------------------- leases and supervisor
+
+    fun touchView(kind: String) {
+        val now = SystemClock.elapsedRealtime()
+        viewUntil = now + VIEW_LEASE_MS
+        if (kind == "ir" || kind == "rgb") {
+            videoUntil = now + VIEW_LEASE_MS
+            videoKind = kind
+        }
+        poke()
+    }
+
+    fun setExperiments(on: Collection<String>) {
+        experiments.retainAll(on.toSet())
+        experiments.addAll(on.filter { it in KNOWN_EXPERIMENTS })
+        if ("posture" in experiments) experiments.add("people")
+        poke()
+    }
+
+    private val learning get() = N.nativeBgState() and 1 != 0
+
+    private fun loop() {
+        while (true) {
+            try {
+                tick()
+            } catch (e: Throwable) {
+                lastError = "${e.javaClass.simpleName}: ${e.message}"
+                log("supervisor: $lastError")
+            }
+            synchronized(wake) { (wake as java.lang.Object).wait(if (isOpen) 250L else 1000L) }
+        }
+    }
+
+    private fun tick() {
+        val now = SystemClock.elapsedRealtime()
+        sampleCpu(now)
+        isOpen = N.nativeNumbers()[0] == 1.0
+        if (manual) return
+        val on = interactive() || standbyOk
+        val viewing = now < viewUntil
+        val live = on && feeds.isNotEmpty()
+        val dark = !on && presence && feeds.isNotEmpty()
+        // Experiments and empty-room learning also run while someone watches the live view in
+        // standby (the web card is usually opened with the lamp off); effects need the unit awake.
+        val wantPeople = dark || live || (on || viewing) && (experiments.contains("people") || learning)
+        val wantDepth = viewing || wantPeople
+        val wantVideo = if (now < videoUntil) videoKind else "none"
+        val videoCode = when (wantVideo) { "rgb" -> 1.0; "ir" -> 2.0; else -> 0.0 }
+        N.nativeSetViewer(viewing)
+        if (wantDepth) {
+            idleSince = 0
+            if (!isOpen) {
+                if (now - errorAt < retryMs) return
+                val p = parts()
+                if (otgRole() == "usb_device") return fail(now, "USB port in device mode (persist.sys.usb0device=1)")
+                if (!p.present) return fail(now, "no Kinect camera on the bus")
+                val r = N.nativeOpen(-1, -1, -1, true, true)
+                isOpen = N.nativeNumbers()[0] == 1.0
+                if (!isOpen) return fail(now, r.trim().lines().lastOrNull() ?: "open failed")
+                lastError = ""
+                retryMs = RETRY_MS
+                N.nativeLed(1)
+            }
+            val n = N.nativeNumbers()
+            if (n[2] != 1.0 || n[6] != videoCode) {
+                N.nativeStart(true, videoCode.toInt())
+                depthStartAt = now
+            } else if (now - depthStartAt > STALL_MS + 2000 && (n[5] > STALL_MS || n[3] == 0.0)) {
+                log("depth stalled (last frame ${n[5].toLong()} ms ago, ${n[3].toLong()} frames), reopening")
+                closeDevice()
+                reopens++
+                retryMs = STALL_RETRY_MS
+                return fail(now, "depth stalled; reopening")
+            }
+            if (now - accelAt > 2000) {
+                N.nativeAccel().let { if (it[0] == 1.0) accel = it }
+                accelAt = now
+            }
+            N.nativeSetMount(pitchDeg().toFloat(), mountH.toFloat())
+            N.nativeBodyRate(if (!wantPeople) 0 else if (live) LIVE_HZ else if (dark) PRESENCE_HZ else LAB_HZ)
+        } else if (isOpen) {
+            N.nativeBodyRate(0)
+            body = null
+            val n = N.nativeNumbers()
+            if (n[2] == 1.0 || n[6] != 0.0) {
+                N.nativeStart(false, 0)
+                N.nativeLed(0)
+            }
+            if (idleSince == 0L) idleSince = now
+            if ((!on && !viewing) || now - idleSince > IDLE_CLOSE_MS) {
+                closeDevice()
+                idleSince = 0
+            }
+        }
+        saveBackgroundWhenLearned()
+    }
+
+    private fun closeDevice() {
+        N.nativeBodyRate(0)
+        N.nativeClose()
+        isOpen = false
+        body = null
+    }
+
+    private fun fail(now: Long, why: String) {
+        if (why != lastError) log(why)
+        lastError = why
+        errorAt = now
+    }
+
+    private fun sampleCpu(now: Long) {
+        if (cpuWall != 0L && now - cpuWall < 5000) return
+        val f = (read("/proc/self/stat") ?: return).substringAfterLast(')').trim().split(' ')
+        val ticks = (f.getOrNull(11)?.toLongOrNull() ?: return) + (f.getOrNull(12)?.toLongOrNull() ?: 0)
+        if (cpuTicks >= 0) cpuPct = (ticks - cpuTicks) * 1000.0 / (now - cpuWall).coerceAtLeast(1)
+        cpuTicks = ticks
+        cpuWall = now
+    }
+
+    /** Camera pitch from the accelerometer (positive = looking up), 0 when unknown. */
+    fun pitchDeg(): Double {
+        val a = accel
+        if (a[0] != 1.0) return 0.0
+        return Math.toDegrees(atan2(a[5], sqrt(a[3] * a[3] + a[4] * a[4])))
+    }
+
+    fun rollDeg(): Double {
+        val a = accel
+        if (a[0] != 1.0) return 0.0
+        return Math.toDegrees(atan2(a[3], a[4]))
+    }
+
+    // ---------------------------------------------------------------- background model
+
+    private fun loadBackground() {
+        runCatching {
+            if (bgFile.length() == (N.GRID_N * 2).toLong()) {
+                val s = ShortArray(N.GRID_N)
+                ByteBuffer.wrap(bgFile.readBytes()).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(s)
+                N.nativeSetBackground(s)
+            }
+        }
+    }
+
+    private fun saveBackgroundWhenLearned() {
+        val st = N.nativeBgState()
+        val nowLearning = st and 1 != 0
+        if (bgWasLearning && !nowLearning && st and 2 != 0) {
+            val s = ShortArray(N.GRID_N)
+            if (N.nativeGetBackground(s)) runCatching {
+                val bb = ByteBuffer.allocate(N.GRID_N * 2).order(ByteOrder.LITTLE_ENDIAN)
+                bb.asShortBuffer().put(s)
+                bgFile.writeBytes(bb.array())
+                log("empty room learned")
+            }
+        }
+        bgWasLearning = nowLearning
+    }
+
+    fun learnEmpty(): String {
+        touchView("depth")
+        N.nativeLearn()
+        bgWasLearning = true
+        poke()
+        return "learning the empty room: keep the view clear for ~5 s\n"
+    }
+
+    fun forgetBackground(): String {
+        N.nativeForget()
+        bgFile.delete()
+        return "background forgotten\n"
+    }
+
+    fun measureFloor(): Double? {
+        val h = N.nativeFloor(pitchDeg().toFloat()).toDouble()
+        return if (h > 0) h else null
+    }
+
+    // ---------------------------------------------------------------- body feed
+
+    private fun bodyLoop() {
+        val buf = ByteArray(N.REC_MAX)
+        var seq = 0
+        while (true) {
+            try {
+                val n = N.nativeWaitBody(buf, seq, 500)
+                if (n <= 0) continue
+                val f = BodyFrame.decode(buf, n) ?: continue
+                seq = N.nativeBodySeq()
+                body = f
+                bodyAt = SystemClock.elapsedRealtime()
+                val rec = buf.copyOf(n)
+                bodyRec = rec
+                for (s in feeds) if (!s(rec, n)) feeds.remove(s)
+            } catch (e: Throwable) {
+                log("body feed: ${e.javaClass.simpleName}: ${e.message}")
+                Thread.sleep(500)
+            }
+        }
+    }
+
+    /** Subscribes a live consumer (30 Hz while subscribed and awake); returning false unsubscribes. */
+    fun subscribe(s: (ByteArray, Int) -> Boolean) { feeds.add(s); poke() }
+
+    fun unsubscribe(s: (ByteArray, Int) -> Boolean) { feeds.remove(s); poke() }
+
+    // ---------------------------------------------------------------- state
+
+    /** Runs a motor/LED call on an open device; a viewer lease opens it first (up to 6 s). */
+    fun withDevice(block: () -> String): String {
+        if (!isOpen && !manual) {
+            touchView("depth")
+            val deadline = SystemClock.elapsedRealtime() + 6000
+            while (!isOpen && SystemClock.elapsedRealtime() < deadline) Thread.sleep(100)
+            if (!isOpen) return "error: Kinect not open (${state().optString("status")}${lastError.let { if (it.isEmpty()) "" else ": $it" }})\n"
+        }
+        return block()
+    }
+
+    fun state(): JSONObject {
+        val p = parts()
+        val role = otgRole()
+        val n = N.nativeNumbers()
+        val open = n[0] == 1.0
+        val inter = interactive()
+        val now = SystemClock.elapsedRealtime()
+        val status = when {
+            !p.present -> "none"
+            role == "usb_device" -> "blocked"
+            open && n[2] == 1.0 -> "streaming"
+            open -> "open"
+            !inter && !standbyOk && now < viewUntil && lastError.isNotEmpty() -> "error"
+            !inter && !standbyOk -> "standby"
+            lastError.isNotEmpty() -> "error"
+            else -> "idle"
+        }
+        return JSONObject().apply {
+            put("present", p.present)
+            put("status", status)
+            p.model?.let { put("model", it) }
+            put("parts", JSONObject().apply {
+                p.camera?.let { put("camera", it) }
+                p.motor?.let { put("motor", it) }
+                p.audio?.let { put("audio", it) }
+            })
+            if (p.audio != null) put("audio_fw", if (p.audio == "02ad") "bootloader" else "loaded")
+            put("usb_role", role)
+            if (role == "usb_device" && p.present) put("fix", "adb shell setprop persist.sys.usb0device 0, then reboot the unit")
+            put("open", open)
+            put("manual", manual)
+            put("depth_on", n[2] == 1.0)
+            put("depth_fps", round1(n[4]))
+            put("video", when (n[6].toInt()) { 1 -> "rgb"; 2 -> "ir"; else -> "none" })
+            put("video_fps", round1(n[8]))
+            put("usb_errors", n[10].toLong())
+            put("reopens", reopens)
+            put("stages", stagesJson())
+            put("viewer_s", ((viewUntil - now).coerceAtLeast(0) / 1000))
+            put("feeds", feeds.size)
+            put("cpu_pct", round1(cpuPct))
+            read(T_CPU)?.toIntOrNull()?.let { put("cpu_c", round1(it / 1000.0)) }
+            put("interactive", inter)
+            put("standby_ok", standbyOk)
+            put("presence", presence)
+            put("experiments", JSONArray(experiments.sorted()))
+            if (lastError.isNotEmpty()) put("error", lastError)
+            if (open && accel[0] == 1.0) put("mount", JSONObject().apply {
+                put("tilt_motor_deg", round1(accel[1]))
+                put("pitch_deg", round1(pitchDeg()))
+                put("roll_deg", round1(rollDeg()))
+                put("accel", JSONArray(listOf(round2(accel[3]), round2(accel[4]), round2(accel[5]))))
+            })
+            if (n[2] == 1.0) N.nativeCoverage()?.let { c ->
+                put("coverage", JSONObject().apply {
+                    put("valid_pct", c[0])
+                    put("bins_pct", JSONArray((1..5).map { c[it] })) // <1, 1-2, 2-3, 3-4, >=4 m
+                })
+            }
+            put("people", peopleJson())
+        }
+    }
+
+    /** Per-stage cost (plan kinect-interactive 0.1/1.6): ms are moving averages per frame/call. */
+    private fun stagesJson(): JSONObject {
+        val s = N.nativeStages()
+        return JSONObject().apply {
+            put("event_thread_cpu_pct", round1(s[0]))
+            put("depth_cb_ms", round2(s[1]))
+            put("video_cb_ms", round2(s[2]))
+            put("body_step_ms", round2(s[3]))
+            put("body_thread_cpu_pct", round1(s[4]))
+            put("frame_convert_ms", round2(s[5]))
+            put("jpeg_ms", round1(jpegMs))
+        }
+    }
+
+    /** E1/E3 plus head/hands/energy/child (D3) from the newest body record. */
+    fun peopleJson(): JSONObject = JSONObject().apply {
+        val f = body
+        val st = N.nativeBgState()
+        val list = f?.people ?: emptyList()
+        val posture = experiments.contains("posture")
+        put("enabled", experiments.contains("people"))
+        put("background", if (st and 1 != 0) "learning" else if (st and 2 != 0) "learned" else "none")
+        put("mount_h_m", mountH)
+        put("count", list.size)
+        put("age_ms", if (f == null) -1 else SystemClock.elapsedRealtime() - bodyAt)
+        put("step_ms", round1((f?.stepMs ?: 0f).toDouble()))
+        put("list", JSONArray(list.map { p ->
+            JSONObject().apply {
+                put("id", p.id)
+                put("x", r2(p.x)); put("z", r2(p.z)); put("dist", r2(p.dist))
+                put("top", r2(p.top)); put("bottom", r2(p.bottom))
+                if (p.height > 0) put("head_h", r2(p.height))
+                put("width", r2(p.width)); put("area", r2(p.area))
+                put("energy", r2(p.energy))
+                p.child?.let { put("child", it) }
+                if (posture) {
+                    put("posture", p.postureName); put("posture_by", if (p.postureByHeight) "height" else "shape")
+                }
+                if (p.hasHead) put("head", pt(p.head))
+                put("hands", JSONArray(p.hands.mapIndexed { i, h -> if (p.hasHand(i)) pt(h) else JSONObject.NULL }))
+                put("box", JSONArray(listOf(p.u0, p.v0, p.u1, p.v1)))
+            }
+        }))
+    }
+
+    private fun pt(p: BodyFrame.Point) = JSONObject().apply {
+        put("u", r3(p.u)); put("v", r3(p.v)); put("d", r2(p.d)); put("y", r2(p.y))
+        if (p.conf < 1f) put("conf", r2(p.conf))
+    }
+
+    private fun round1(v: Double) = (v * 10).roundToInt() / 10.0
+    private fun round2(v: Double) = (v * 100).roundToInt() / 100.0
+    private fun r2(v: Float) = (v * 100).roundToInt() / 100.0
+    private fun r3(v: Float) = (v * 1000).roundToInt() / 1000.0
+
+    // ---------------------------------------------------------------- frames
+
+    private var px = IntArray(640 * 488)
+
+    /** Waits up to [waitMs] for the stream a viewer asked for, then renders it as JPEG. */
+    fun frameJpeg(kind: String, w: Int, q: Int, overlay: Boolean, waitMs: Long = 12000): ByteArray? {
+        touchView(kind)
+        val step = when {
+            w >= 640 -> if (kind == "rgb") 2 else 1
+            w >= 320 -> 2
+            else -> 4
+        }
+        val code = when (kind) { "rgb" -> 1; "ir" -> 2; else -> 0 }
+        val deadline = SystemClock.elapsedRealtime() + waitMs
+        while (true) {
+            val t0 = SystemClock.elapsedRealtimeNanos()
+            val bmp = synchronized(this) {
+                val wh = N.nativeFrame(code, step, px)
+                if (wh == 0) null else {
+                    val bw = wh ushr 16
+                    val bh = wh and 0xffff
+                    Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).apply { setPixels(px, 0, bw, 0, 0, bw, bh) }
+                }
+            }
+            if (bmp != null) {
+                if (overlay) drawPeople(Canvas(bmp), bmp.width.toFloat(), bmp.height.toFloat())
+                return ByteArrayOutputStream().also {
+                    bmp.compress(Bitmap.CompressFormat.JPEG, q.coerceIn(30, 95), it)
+                    bmp.recycle()
+                }.toByteArray().also {
+                    val ms = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
+                    jpegMs = if (jpegMs == 0.0) ms else jpegMs * 0.9 + ms * 0.1
+                }
+            }
+            if (SystemClock.elapsedRealtime() > deadline) return null
+            Thread.sleep(100)
+        }
+    }
+
+    private val colors = intArrayOf(Color.WHITE, Color.CYAN, Color.YELLOW, Color.MAGENTA, Color.GREEN)
+
+    /** Boxes, ids, head and hand dots on a frame of [w] x [h] px (the 160x120 grid scaled). */
+    private fun drawPeople(c: Canvas, w: Float, h: Float) {
+        val f = body ?: return
+        val s = w / N.GRID_W
+        val box = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 1.5f * s.coerceAtLeast(1f) }
+        val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+        val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; textSize = 9f * s; setShadowLayer(2f, 0f, 0f, Color.BLACK)
+        }
+        val posture = experiments.contains("posture")
+        for (p in f.people) {
+            val col = colors[p.id % colors.size]
+            box.color = col
+            c.drawRect(p.u0 * s, p.v0 * s, (p.u1 + 1) * s, (p.v1 + 1) * s, box)
+            val tag = buildString {
+                append('#').append(p.id).append(' ').append("%.1f m".format(p.dist))
+                if (posture) append(' ').append(p.postureName)
+                if (p.child == true) append(" child")
+            }
+            c.drawText(tag, p.u0 * s + 2, (p.v0 * s - 3).coerceAtLeast(txt.textSize), txt)
+            val r = 2.5f * s.coerceAtLeast(1f)
+            if (p.hasHead) { dot.color = Color.WHITE; c.drawCircle(p.head.u * w, p.head.v * h, r * 1.4f, dot) }
+            for (i in 0..1) if (p.hasHand(i)) {
+                dot.color = if (i == 0) Color.rgb(255, 120, 0) else Color.rgb(0, 200, 255)
+                c.drawCircle(p.hands[i].u * w, p.hands[i].v * h, r, dot)
+            }
+        }
+        if (f.learning) c.drawText("learning empty room...", 4f, txt.textSize + 2, txt)
+    }
+
+    // ---------------------------------------------------------------- hand-driven (kinect_test.sh)
+
+    fun manualOpen(motor: Boolean, camera: Boolean): String {
+        manual = true
+        val r = N.nativeOpen(-1, -1, -1, motor, camera)
+        isOpen = N.nativeNumbers()[0] == 1.0
+        return r
+    }
+
+    fun manualStart(depth: Boolean, video: String): String {
+        manual = true
+        N.nativeSetViewer(true)
+        val r = N.nativeStart(depth, when (video) { "rgb" -> 1; "ir" -> 2; else -> 0 })
+        if (depth) N.nativeBodyRate(LAB_HZ)
+        return r
+    }
+
+    fun manualClose(): String {
+        closeDevice()
+        manual = false
+        return "closed; supervisor in charge\n"
+    }
+}

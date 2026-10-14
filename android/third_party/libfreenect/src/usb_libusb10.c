@@ -702,8 +702,11 @@ FN_INTERNAL int fnusb_open_subdevices(freenect_device *dev, int index)
 			dev->usb_audio.dev = NULL;
 
 			// Wait for the device to reappear.
+			// HY300 PATCH: on Android the app cannot open a netlink socket, so this context's device
+			// list never learns about the re-enumerated device. Return at once; the caller opens a
+			// fresh context (rescan), where the audio part already has two interfaces.
 			int loops = 0;
-			for (loops = 0; loops < 10; loops++)
+			for (loops = 0; loops < 1; loops++)
 			{
 				FN_SPEW("Try %d: Looking for new audio device matching serial %s\n", loops, audio_serial);
 				libusb_device **new_dev_list;
@@ -798,6 +801,10 @@ FN_INTERNAL int fnusb_open_subdevices(freenect_device *dev, int index)
 
 failure:
 	fnusb_close_subdevices(dev);
+	// HY300 PATCH: a subdevice that never showed up (audio re-enumeration missed) is a failure, not
+	// success with a NULL handle (freenect_start_audio then asserts in libusb_submit_transfer).
+	if (res >= 0)
+		res = -1;
 
 finally:
 	libusb_free_device_list(devs, 1); // free the list, unref the devices in it

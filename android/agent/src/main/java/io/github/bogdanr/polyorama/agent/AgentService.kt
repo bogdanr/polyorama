@@ -109,6 +109,10 @@ class AgentService : Service() {
     lateinit var kinect: KinectBridge
         private set
 
+    /** Interactive Kinect effects: body layer input, presence, gestures, pong (plan kinect-interactive 3-8). */
+    lateinit var kinectFx: io.github.bogdanr.polyorama.agent.kinect.KinectFx
+        private set
+
     /** Advertises and browses `_polyorama._tcp` (plan web-ui W6, cluster plan C2.3). */
     var nsd: Discovery? = null
         private set
@@ -208,6 +212,7 @@ class AgentService : Service() {
         actions = ActionRunner(this)
         presets = PresetStore(this, actions)
         kinect = KinectBridge(this)
+        kinectFx = io.github.bogdanr.polyorama.agent.kinect.KinectFx(this)
         settings = UnitSettings(this).also { it.start() }
         memberView = MemberView(this)
         cluster.peerSource = { store.peerAddrs() }
@@ -239,6 +244,7 @@ class AgentService : Service() {
         server = ApiServer(this, PORT).also { it.start() }
         nsd = Discovery(this).also { it.start() }
         kinect.start()
+        kinectFx.start()
     }
 
     /** The launcher settings changed (API, action): tell the event stream. */
