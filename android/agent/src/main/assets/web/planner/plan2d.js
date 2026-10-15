@@ -3,13 +3,21 @@
 // wall / curve handles, the palette (openings snap to walls, obstacles go on the floor), devices
 // (drag to move, knob to turn) and the viewer point with its coverage ring.
 //
+// Projector images (plan image-drag phase 3): a wall image is a coloured bar just inside its wall,
+// a floor / ceiling image its rectangle. Drag one to move the projector (it keeps its angles), drag
+// the ends / corners of the selected image to resize it. Snapping and room limits are the kernel's
+// (kernel/place.js), shared with the 3D view.
+//
 // Callbacks: live(doc) during a drag (no history), commit(doc, before) at the end, select(sel),
 // aimAt(point) when the Aim tool is on, tool(name) to drop back to Select.
 
-import { walls, outlinePolygon, pointAlong, segDist, dist, obstaclePolygon, obstacleContains, rad, deg, sub, dot, len } from './kernel/geom.js'
+import { walls, outlinePolygon, pointAlong, segDist, dist, obstaclePolygon, obstacleContains, pointInPolygon, rad, deg, sub, dot, len } from './kernel/geom.js'
 import { splitWall, withRoom, newId } from './kernel/doc.js'
 import { projectorOutline, sensorOutline } from './kernel/outline.js'
 import { heatCanvas, lightCanvas, DEVICE_COLORS, SENSOR_COLOR } from './heat.js'
+import { imageRect, dragContext, dragStep, solvePose, surfacePoint, SNAP_CM } from './kernel/place.js'
+import { t } from './i18n.js'
+import { fmt } from './ui.js'
 
 const devColor = (dv, type, i) => (type === 'projector' ? dv.color || DEVICE_COLORS[i % DEVICE_COLORS.length] : SENSOR_COLOR)
 const CLUSTER_PX = 12
@@ -58,6 +66,10 @@ export class Plan2D {
         for (let i = 0; i < s.count.length; i++) if (s.count[i]) lit[i % s.cols] = 1
         return [s.wall, { lit, du: s.du }]
       })) : null
+    }
+    if (this.ws && st.doc.room.corners.length >= 3 && st.doc !== this._rdoc) {
+      this._rdoc = st.doc; this.rects = new Map()
+      for (const p of st.doc.projectors) { try { const r = imageRect(st.doc, this.ws, p); if (r) this.rects.set(p.id, r) } catch (e) { /* degenerate */ } }
     }
     if (st.tool !== 'draw' && this.draft) this.draft = null
     if (!this.fitted && this.st.doc.room.corners.length >= 3) this.fit()
@@ -127,6 +139,14 @@ export class Plan2D {
       return { ...(cur || stack[0]), stack, wasSel: !!cur }
     }
     if (d.settings.viewer && near(d.settings.viewer, tol + 2)) return { type: 'viewer' }
+    const img = this.hitImage(sx, sy, P, tol)
+    if (img && img.type === 'imgzoom') return img
+    // A bar sits just inside its wall, next to the wall's corner / curve handles: the closer wins.
+    if (img && img.bar && this.ws) {
+      const w = this.ws[+this.rects.get(img.id).surface.slice(1)]
+      const dw = Math.min(...w.facets.map(f => segDist(P, f.a, f.b).d)) * this.k
+      if (img.d < dw) return img
+    }
     if (this.ws) {
       const ci = d.room.corners.findIndex(c => near(c))
       if (ci >= 0) return { type: 'corner', i: ci }
@@ -138,9 +158,178 @@ export class Plan2D {
         if (segDist(P, a, b).d * this.k <= tol) return { type: 'opening', id: o.id }
       }
     }
+    if (img && img.bar) return img
     for (let i = d.obstacles.length - 1; i >= 0; i--) if (obstacleContains(d.obstacles[i], P)) return { type: 'obstacle', id: d.obstacles[i].id }
+    if (img) return img
     if (this.ws) for (const w of this.ws) for (const f of w.facets) if (segDist(P, f.a, f.b).d * this.k <= tol) return { type: 'wall', i: w.i, s: f.s0 + segDist(P, f.a, f.b).t * f.length }
     return null
+  }
+
+  /** Screen points of a wall image bar (just inside the wall): [start, end] for u0..u1. */
+  barPts(r) {
+    const w = this.ws[+r.surface.slice(1)]
+    if (!w) return null
+    const off = 13 / this.k, at = u => {
+      const s = Math.max(0, Math.min(w.length, u)), p = pointAlong(w, s)
+      const f = w.facets.find(x => s <= x.s1 + 1e-9) || w.facets[w.facets.length - 1]
+      return this.S({ x: p.x + f.nin.x * off, y: p.y + f.nin.y * off })
+    }
+    return { w, at }
+  }
+
+  /** Image under the pointer: resize handles of the selected one first, then bars / rectangles. */
+  hitImage(sx, sy, P, tol) {
+    if (!this.rects || this.st.tool !== 'select') return null
+    const sel = this.st.sel, ids = [...this.rects.keys()].reverse()
+    if (sel?.type === 'projector') ids.sort((a, b) => (b === sel.id) - (a === sel.id))
+    if (sel?.type === 'projector' && this.rects.has(sel.id)) {
+      const r = this.rects.get(sel.id)
+      if (r.kind === 'wall') {
+        const b = this.barPts(r)
+        if (b) for (const [k, u] of [[0, r.u0], [1, r.u1]]) { const q = b.at(u); if (Math.hypot(q.x - sx, q.y - sy) <= tol + 2) return { type: 'imgzoom', id: sel.id, corner: k } }
+      } else for (let k = 0; k < 4; k++) {
+        const q = this.S({ x: r.cornersUV[k].u, y: r.cornersUV[k].v })
+        if (Math.hypot(q.x - sx, q.y - sy) <= tol + 2) return { type: 'imgzoom', id: sel.id, corner: k }
+      }
+    }
+    for (const id of ids) {
+      const r = this.rects.get(id)
+      if (r.kind !== 'wall') continue
+      const b = this.barPts(r)
+      if (!b) continue
+      for (let k = 0; k < 12; k++) {
+        const a = b.at(r.u0 + (r.u1 - r.u0) * k / 12), c = b.at(r.u0 + (r.u1 - r.u0) * (k + 1) / 12)
+        const dd = segDist({ x: sx, y: sy }, a, c).d
+        if (dd <= Math.max(6, tol - 2)) return { type: 'img', id, bar: true, d: dd }
+      }
+    }
+    for (const id of ids) {
+      const r = this.rects.get(id)
+      if (r.kind === 'wall') continue
+      if (pointInPolygon(P, r.cornersUV.map(c => ({ x: c.u, y: c.v })))) return { type: 'img', id }
+    }
+    return null
+  }
+
+  /** Arc position of plan point P along wall w (nearest facet). */
+  along(w, P) {
+    let best = null
+    for (const f of w.facets) { const sd = segDist(P, f.a, f.b); if (!best || sd.d < best.d) best = { d: sd.d, s: f.s0 + sd.t * f.length, f } }
+    // Past the ends: extend along the end facets so a drag can leave the wall.
+    const f0 = w.facets[0], f1 = w.facets[w.facets.length - 1]
+    if (best.s <= 1e-6) return dot(sub(P, f0.a), f0.dir)
+    if (best.s >= w.length - 1e-6) return w.length + dot(sub(P, f1.b), f1.dir)
+    return best.s
+  }
+
+  /** Starts / restarts an image drag at plan point P (current pose from dr.cur). */
+  imgStart(dr, P) {
+    const before = dr.before, p = (dr.cur || before).projectors.find(x => x.id === dr.h.id)
+    const rect = imageRect(before, this.ws, p)
+    if (!rect) return false
+    const mode = dr.h.type === 'imgzoom' ? 'zoom' : 'move'
+    let anchor = null
+    if (mode === 'zoom') anchor = rect.kind === 'wall' ? { u: dr.h.corner ? rect.u0 : rect.u1, v: rect.cv } : { ...rect.cornersUV[(dr.h.corner + 2) % 4] }
+    const ctx = dragContext(before, this.ws, p, { rect, mode, anchor, threshold: Math.max(SNAP_CM, 10 / this.k) })
+    if (!ctx) return false
+    dr.img = { ctx, rect, p, P0: P, s0: rect.kind === 'wall' ? this.along(this.ws[+rect.surface.slice(1)], P) : 0 }
+    return true
+  }
+
+  imgMove(dr, P, e) {
+    if (!dr.img && !this.imgStart(dr, dr.P)) return
+    const { ctx, rect } = dr.img
+    ctx.snap = this.st.snap && !e.altKey
+    let want
+    if (dr.h.type === 'imgzoom') {
+      if (rect.kind === 'wall') {
+        const s = this.along(this.ws[+rect.surface.slice(1)], P)
+        want = { width: Math.max(10, Math.abs(s - ctx.anchor.u)) }
+      } else {
+        const a = ctx.anchor, c = rect.cornersUV[dr.h.corner], dx = c.u - a.u, dy = c.v - a.v
+        const k = ((P.x - a.u) * dx + (P.y - a.v) * dy) / (dx * dx + dy * dy || 1)
+        want = { width: Math.max(10, rect.w * k) }
+      }
+    } else if (rect.kind === 'wall') {
+      const w = this.ws[+rect.surface.slice(1)], du = this.along(w, P) - dr.img.s0, cu = rect.cu + du
+      if (cu < -10 || cu > w.length + 10) {
+        // Past a wall end: continue on the neighbouring wall, then restart from here.
+        const n = this.ws.length, i = w.i, j = cu > w.length ? (i + 1) % n : (i - 1 + n) % n
+        const u = cu > w.length ? cu - w.length : this.ws[j].length + cu
+        const res = solvePose(dr.before, this.ws, dr.img.p, { surface: 'w' + j, u, v: rect.cv, width: rect.w })
+        if (res.patch && !res.clamped) { dr.cur = dr.base = this.patched(dr.base || dr.before, dr.h.id, res.patch); this.imgStart(dr, P); this.cb.live(dr.cur) }
+        this.fb = { res, sx: this.S(P).x, sy: this.S(P).y }
+        return
+      }
+      want = { du, dv: 0 }
+    } else want = { du: P.x - dr.img.P0.x, dv: P.y - dr.img.P0.y }
+    const res = dragStep(ctx, want)
+    if (res.patch) { dr.cur = this.patched(dr.base || dr.before, dr.h.id, res.patch); this.cb.live(dr.cur) }
+    const q = this.S(P)
+    this.fb = { res, sx: q.x, sy: q.y, rect: res.rect || rect }
+    this.draw()
+  }
+
+  patched(doc, id, patch) { const d = clone(doc); Object.assign(d.projectors.find(x => x.id === id), patch); return d }
+
+  /** Snap guides, the red limit outline and the readout of the image being dragged. */
+  drawFeedback() {
+    const fb = this.fb, d = this.st.doc
+    if (!fb || !this.ws) return
+    const g = this.g, r = fb.res.rect || fb.rect
+    g.save()
+    if (r) for (const gd of fb.res.guides || []) {
+      g.strokeStyle = gd.kind === 'edge' ? '#9adfe8' : '#ffffff'; g.lineWidth = 1; g.setLineDash([5, 4]); g.beginPath()
+      if (r.kind === 'wall') {
+        if (gd.axis !== 'u') continue
+        const p = surfacePoint(this.ws, d.room.height, r.surface, gd.at, 0), w = this.ws[+r.surface.slice(1)]
+        const f = w.facets.find(x => gd.at <= x.s1 + 1e-9) || w.facets[w.facets.length - 1]
+        const a = this.S({ x: p.x - f.nin.x * 8 / this.k, y: p.y - f.nin.y * 8 / this.k }), b = this.S({ x: p.x + f.nin.x * 30 / this.k, y: p.y + f.nin.y * 30 / this.k })
+        g.moveTo(a.x, a.y); g.lineTo(b.x, b.y)
+      } else {
+        const a = gd.axis === 'u' ? this.S({ x: gd.at, y: gd.from }) : this.S({ x: gd.from, y: gd.at })
+        const b = gd.axis === 'u' ? this.S({ x: gd.at, y: gd.to }) : this.S({ x: gd.to, y: gd.at })
+        g.moveTo(a.x, a.y); g.lineTo(b.x, b.y)
+      }
+      g.stroke()
+    }
+    g.setLineDash([])
+    if (fb.res.clamped && r && r.kind !== 'wall') {
+      g.strokeStyle = '#ff4d4d'; g.lineWidth = 2; g.beginPath()
+      r.cornersUV.forEach((c, k) => { const q = this.S({ x: c.u, y: c.v }); k ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y) }); g.closePath(); g.stroke()
+    }
+    const lines = []
+    if (r) lines.push(t('img_readout', { w: fmt(r.w / 100, 2), h: fmt(r.h / 100, 2), d: fmt(r.distance / 100, 2) }))
+    if (fb.res.label) lines.push(t('snap_' + fb.res.label, { pct: d.settings.blend || 0 }))
+    const pj = d.projectors.find(x => x.id === this.drag?.h?.id)
+    if (fb.res.clamped) lines.push('⚠ ' + t('clamp_' + fb.res.clamped + (fb.res.clamped === 'floor' && pj?.mount !== 'hang' ? '_stand' : '')))
+    g.font = '12px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'
+    const wmax = Math.max(...lines.map(l => g.measureText(l).width)) + 14
+    const x = Math.min(this.w - wmax - 4, fb.sx + 16), y = Math.max(4, fb.sy - 18 * lines.length - 16)
+    g.fillStyle = 'rgba(10,10,12,.9)'; g.fillRect(x, y, wmax, 18 * lines.length + 6)
+    lines.forEach((l, i) => { g.fillStyle = fb.res.clamped && i === lines.length - 1 ? '#ff8a80' : '#ddd'; g.fillText(l, x + 7, y + 4 + 18 * i) })
+    g.restore()
+  }
+
+  /** Wall images as coloured bars just inside their wall; handles on the selected image. */
+  drawImages() {
+    if (!this.rects) return
+    const g = this.g, d = this.st.doc, sel = this.st.sel
+    d.projectors.forEach((p, i) => {
+      const r = this.rects.get(p.id)
+      if (!r) return
+      const col = devColor(p, 'projector', i), isSel = sel?.type === 'projector' && sel.id === p.id
+      if (r.kind === 'wall') {
+        const b = this.barPts(r)
+        if (!b) return
+        g.strokeStyle = col + (isSel ? 'ff' : 'aa'); g.lineWidth = isSel ? 6 : 4; g.lineCap = 'butt'; g.beginPath()
+        for (let k = 0; k <= 16; k++) { const q = b.at(r.u0 + (r.u1 - r.u0) * k / 16); k ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y) }
+        g.stroke()
+        if (isSel) for (const u of [r.u0, r.u1]) { const q = b.at(u); g.fillStyle = '#fff'; g.fillRect(q.x - 4, q.y - 4, 8, 8) }
+      } else if (isSel) {
+        for (const c of r.cornersUV) { const q = this.S({ x: c.u, y: c.v }); g.fillStyle = '#fff'; g.fillRect(q.x - 4, q.y - 4, 8, 8) }
+      }
+    })
   }
 
   nearestWall(P) {
@@ -171,11 +360,12 @@ export class Plan2D {
     }
     const h = this.hit(p.sx, p.sy, e)
     this.drag = { ...start, type: h ? h.type : 'pan', h, ox: this.ox, oy: this.oy, work: clone(doc) }
-    if (h && h.type !== 'mid' && h.type !== 'knob' && h.type !== 'height') this.cb.select(this.selOf(h))
+    if (h && h.type !== 'mid' && h.type !== 'knob' && h.type !== 'height' && h.type !== 'imgzoom') this.cb.select(this.selOf(h))
     if (!h) this.cb.select(null)
   }
 
   selOf(h) {
+    if (h.type === 'img' || h.type === 'imgzoom') return { type: 'projector', id: h.id }
     if (h.type === 'corner') return { type: 'corner', i: h.i }
     if (h.type === 'wall' || h.type === 'mid') return { type: 'wall', i: h.i }
     if (h.type === 'knob' || h.type === 'height') return { type: h.dtype, id: h.id }
@@ -191,7 +381,7 @@ export class Plan2D {
       if (this.st.tool === 'draw' && this.draft) { this.draftHover = this.draftSnap(this.toPlan(p.sx, p.sy)); this.draw() }
       else if (e.pointerType === 'mouse') {
         const h = this.st.tool === 'select' ? this.hit(p.sx, p.sy, e) : null
-        const cur = h ? (h.type === 'wall' ? 'move' : h.type === 'mid' ? 'ns-resize' : 'grab') : (this.st.tool === 'select' ? 'default' : 'crosshair')
+        const cur = h ? (h.type === 'wall' ? 'move' : h.type === 'mid' ? 'ns-resize' : h.type === 'imgzoom' ? 'nwse-resize' : 'grab') : (this.st.tool === 'select' ? 'default' : 'crosshair')
         this.c.style.cursor = cur
         if (this.st.tool === 'draw') { this.draftHover = this.draftSnap(this.toPlan(p.sx, p.sy)); this.draw() }
       }
@@ -212,6 +402,7 @@ export class Plan2D {
       this.ox = dr.ox + (p.sx - dr.sx); this.oy = dr.oy + (p.sy - dr.sy); this.draw(); return
     }
     if (dr.type === 'tool') { if (this.st.tool === 'draw') { this.draftHover = this.draftSnap(P); this.draw() } return }
+    if (dr.h.type === 'img' || dr.h.type === 'imgzoom') return this.imgMove(dr, P, e)
     const d = clone(dr.work), base = dr.work
     const h = dr.h
     if (h.type === 'corner') {
@@ -271,6 +462,7 @@ export class Plan2D {
     if (!dr) return
     if (dr.type === 'pinch') { if (this.ptrs.size === 0) this.drag = null; return }
     this.drag = null
+    if (this.fb) { this.fb = null; this.draw() }
     if (cancel) { if (dr.cur) this.cb.live(dr.before); return }
     if (dr.moved) { if (dr.cur) this.cb.commit(dr.cur, dr.before); return }
     // A tap.
@@ -382,6 +574,7 @@ export class Plan2D {
       for (const o of d.obstacles) this.drawObstacle(o)
       this.drawWalls()
       for (const o of d.openings) this.drawOpening(o)
+      this.drawImages()
       this.drawLabels()
     }
     this.drawViewer()
@@ -405,6 +598,7 @@ export class Plan2D {
     }
     this.drawDraft()
     this.drawScale()
+    this.drawFeedback()
   }
 
   drawGrid() {

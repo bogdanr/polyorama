@@ -189,6 +189,8 @@ def main():
             print(l)
         print(f"{rep['passed']} passed, {rep['failed']} failed")
         failed = rep['failed'] > 0 or bool(errs)
+        ui_ok = ui_tests(c, base)
+        failed = failed or not ui_ok
         if shots:
             os.makedirs(shots, exist_ok=True)
             for name, w, h, mobile, hash_ in SHOTS:
@@ -210,6 +212,87 @@ def main():
             proc.kill()
         srv.shutdown()
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def drag(c, x0, y0, x1, y1, steps=12, mods=0):
+    """Mouse drag through CDP (real pointer events in the page)."""
+    c.call('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': x0, 'y': y0, 'modifiers': mods})
+    c.call('Input.dispatchMouseEvent', {'type': 'mousePressed', 'x': x0, 'y': y0, 'button': 'left', 'clickCount': 1, 'modifiers': mods})
+    for k in range(1, steps + 1):
+        c.call('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': x0 + (x1 - x0) * k / steps, 'y': y0 + (y1 - y0) * k / steps, 'button': 'left', 'buttons': 1, 'modifiers': mods})
+        c.pump(0.02)
+    c.call('Input.dispatchMouseEvent', {'type': 'mouseReleased', 'x': x1, 'y': y1, 'button': 'left', 'clickCount': 1, 'modifiers': mods})
+    c.pump(0.4)
+
+
+def ui_tests(c, base):
+    """Image drag in the real UI: 2D bar drag, 3D image drag, 3D wheel zoom (plan image-drag 6)."""
+    ok_all = True
+    def check(name, cond, info=''):
+        nonlocal ok_all
+        print(('ok   ' if cond else 'FAIL ') + 'ui: ' + name + ('' if cond else f'  [{info}]'))
+        ok_all = ok_all and bool(cond)
+    pose = "(() => { const p = __planner.doc().projectors.find(x => x.name === 'N'), r = __planner.plan.rects && __planner.plan.rects.get(p.id); return [p.x, p.y, p.height, p.yaw, p.pitch, r && r.surface, r && Math.round(r.w)] })()"
+    c.log = []
+    c.open(base + PLANNER + '#example=rig&sel=N&view=split', 1280, 860)
+    if not c.wait_for('window.__plannerReady === true && window.__plannerIdle === true', 60):
+        check('planner ready', False); return False
+    c.pump(1.0)
+    # 2D: grab the middle of N's wall bar and drag it 1 m along the wall.
+    g = c.eval("""(() => { const P = __planner.plan, d = __planner.doc(), p = d.projectors.find(x => x.name === 'N'), r = P.rects.get(p.id), b = P.barPts(r),
+      q = b.at(r.cu), q2 = b.at(r.cu - 100), cr = P.c.getBoundingClientRect(); return { x: cr.left + q.x, y: cr.top + q.y, x2: cr.left + q2.x, y2: cr.top + q2.y, k: P.k } })()""")
+    p0, u0 = c.eval(pose), c.eval('__planner.undoDepth()')
+    drag(c, g['x'], g['y'], g['x2'], g['y2'])
+    p1 = c.eval(pose)
+    moved = ((p1[0] - p0[0]) ** 2 + (p1[1] - p0[1]) ** 2) ** 0.5
+    check('2D bar drag moves the projector ~1 m', abs(moved - 100) < 12, f'{p0} -> {p1}')
+    check('2D bar drag keeps height and angles', abs(p1[2] - p0[2]) < 0.5 and p1[3] == p0[3] and p1[4] == p0[4], f'{p0} -> {p1}')
+    check('2D drag = one undo step', c.eval('__planner.undoDepth()') == u0 + 1)
+    # 3D: deselect (the selected device's gizmo has priority and may sit in front of the image),
+    # then drag N's image centre 120 px to the side; the drag selects N.
+    for t_ in ('keyDown', 'keyUp'):
+        c.call('Input.dispatchKeyEvent', {'type': t_, 'key': 'Escape', 'code': 'Escape', 'windowsVirtualKeyCode': 27})
+    c.pump(0.3)
+    g3 = c.eval("""(() => { const S = __planner.scene, d = __planner.doc(), p = d.projectors.find(x => x.name === 'N'), r = S.rects.get(p.id)
+      if (!r) return null
+      const cam = S.camera, v = { x: r.centre.x, y: r.centre.y, z: r.centre.z }, cr = S.renderer.domElement.getBoundingClientRect()
+      const q = new cam.position.constructor(v.x, v.y, v.z).project(cam)
+      return { x: cr.left + (q.x + 1) / 2 * cr.width, y: cr.top + (1 - q.y) / 2 * cr.height, w: cr.width } })()""")
+    check('3D image visible', g3 is not None)
+    if g3:
+        p0 = c.eval(pose)
+        drag(c, g3['x'], g3['y'], g3['x'] + 40, g3['y'])
+        p1 = c.eval(pose)
+        check('3D image drag moves the projector', abs(p1[0] - p0[0]) + abs(p1[1] - p0[1]) > 20, f'{p0} -> {p1}')
+        check('3D image drag keeps angles', p1[3] == p0[3] and p1[4] == p0[4], f'{p0} -> {p1}')
+        check('3D image drag keeps the size', abs(p1[6] - p0[6]) <= 2, f'{p0} -> {p1}')
+        # Keep dragging past the east end: the image goes round the corner, the projector turns 90°.
+        # (Deselect first so the gizmo of the selected projector doesn't take the press.)
+        for t_ in ('keyDown', 'keyUp'):
+            c.call('Input.dispatchKeyEvent', {'type': t_, 'key': 'Escape', 'code': 'Escape', 'windowsVirtualKeyCode': 27})
+        c.pump(0.3)
+        drag(c, g3['x'] + 40, g3['y'], g3['x'] + 400, g3['y'], steps=30)
+        p2 = c.eval(pose)
+        check('3D drag round the corner turns the projector', p2[5] != p1[5] and abs(abs(p2[3] - p1[3]) - 90) < 1 and abs(p2[6] - p1[6]) <= 3, f'{p1} -> {p2}')
+        c.call('Input.dispatchKeyEvent', {'type': 'keyDown', 'key': 'z', 'code': 'KeyZ', 'windowsVirtualKeyCode': 90, 'modifiers': 2})
+        c.call('Input.dispatchKeyEvent', {'type': 'keyUp', 'key': 'z', 'code': 'KeyZ', 'windowsVirtualKeyCode': 90, 'modifiers': 2})
+        c.pump(0.6)
+        check('undo restores the pose before the drag', c.eval(pose)[:5] == p1[:5], f'{c.eval(pose)} vs {p1}')
+        check('3D image drag selects the projector', c.eval("(() => { const n = __planner.doc().projectors.find(x => x.name === 'N'); return __planner.scene.st.sel && __planner.scene.st.sel.id === n.id })()"))
+        # Wheel over the selected image: zoom out (bigger image → projector farther from the wall).
+        g3 = c.eval("""(() => { const S = __planner.scene, d = __planner.doc(), p = d.projectors.find(x => x.name === 'N'), r = S.rects.get(p.id), cam = S.camera, cr = S.renderer.domElement.getBoundingClientRect()
+          const q = new cam.position.constructor(r.centre.x, r.centre.y, r.centre.z).project(cam); return { x: cr.left + (q.x + 1) / 2 * cr.width, y: cr.top + (1 - q.y) / 2 * cr.height, w: r.w } })()""")
+        for _ in range(4):
+            c.call('Input.dispatchMouseEvent', {'type': 'mouseWheel', 'x': g3['x'], 'y': g3['y'], 'deltaX': 0, 'deltaY': -120})
+            c.pump(0.05)
+        c.pump(0.8)
+        w1 = c.eval("(() => { const S = __planner.scene, p = __planner.doc().projectors.find(x => x.name === 'N'); return S.rects.get(p.id).w })()")
+        check('3D wheel enlarges the image', w1 > g3['w'] * 1.3, f"{g3['w']:.0f} -> {w1:.0f}")
+    # Every projector is still inside the room after all the drags.
+    check('all projectors inside the room', c.eval("(() => { const d = __planner.doc(); return d.projectors.every(p => __planner.plan.rects.get(p.id)) })()"))
+    bad = [l for l in c.log if l.startswith('EXCEPTION') or l.startswith('console.error')]
+    check('no page errors during drags', not bad, ' | '.join(bad)[:400])
+    return ok_all
 
 
 # name, width, height, mobile, location hash (#example=..., #view=..., #heat=...)

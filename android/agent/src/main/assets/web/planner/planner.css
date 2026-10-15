@@ -232,3 +232,8 @@ tbody tr { cursor: pointer; } tbody tr:hover { background: #151719; }
 }
 /* Desktop: plan tools carry words (U9). */
 @media (min-width: 761px) { .tools:not(.t3) .btn.tb span { display: inline; } .tools:not(.t3) .btn.tb { width: 100%; } .tools .tg { align-items: stretch; } }
+.warns.info li { color: #b9d9de; }
+.row { display: flex; align-items: center; gap: 8px; } .row input[type=range] { flex: 1; }
+/* Image drag readout (3D) */
+.readout3 { position: absolute; z-index: 7; pointer-events: none; background: rgba(10,10,12,.88); border: 1px solid var(--faint); border-radius: 8px; padding: 4px 8px; font-size: 12px; color: #ddd; max-width: 260px; }
+.readout3 .bad { color: #ff8a80; }

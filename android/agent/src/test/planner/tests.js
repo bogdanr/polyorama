@@ -4,6 +4,7 @@ const geom = await import(K + 'geom.js')
 const D = await import(K + 'doc.js')
 const C = await import(K + 'catalog.js')
 const S = await import(K + 'sim.js')
+const PL = await import(K + 'place.js')
 
 const lines = []
 let passed = 0, failed = 0
@@ -127,6 +128,145 @@ await test('owner rig (option C)', () => {
   S.clearCache()
   const t1 = performance.now(); S.simulate(D.normalize(big)); const bigMs = performance.now() - t1
   ok('10 + 10 devices + 5 obstacles full run', bigMs < 1500, `${bigMs.toFixed(0)} ms on the host (software)`)
+})
+
+// ---- image drag (plan image-drag 1.9) ----
+await test('image drag', () => {
+  const d = D.example('rig'), ws = geom.walls(d.room), N = d.projectors.find(p => p.name === 'N')
+  const r0 = PL.imageRect(d, ws, N)
+  ok('N image lands on the north wall (w2)', r0 && r0.surface === 'w2', r0 && r0.surface)
+  near('N distance 200 cm', r0.distance, 200)
+  near('N image width 200/1.2', r0.w, 200 / 1.2)
+  // Move 1 m along the wall: projector moves 1 m, distance unchanged.
+  const m = PL.solvePose(d, ws, N, PL.moved(r0, 100, 0))
+  ok('move: no clamp', !m.clamped, m.clamped)
+  near('move: projector moved 100 cm', Math.hypot(m.patch.x - N.x, m.patch.y - N.y), 100, 0.02)
+  near('move: distance kept', m.rect.distance, 200, 0.01)
+  near('move: centre at target', m.rect.cu, r0.cu + 100, 0.01)
+  // Zoom to 2.0 m: projector 2.40 m from the wall (HY300 1.2:1).
+  const z = PL.solvePose(d, ws, N, PL.resized(r0, 200))
+  near('zoom 2.0 m → 240 cm from the wall', z.rect.distance, 240, 0.01)
+  near('zoom keeps the centre', z.rect.cu, r0.cu, 0.005)
+  // Perpendicular HY300, width 250 → 300 cm.
+  const b = box(600, 500, 260), P = { id: 'p', name: 'P', model: 'hy300', x: 300, y: 300, height: 100, yaw: 90, pitch: 0 }
+  const bd = D.normalize({ ...b, projectors: [P] }), bws = geom.walls(bd.room), br = PL.imageRect(bd, bws, bd.projectors[0])
+  const s250 = PL.solvePose(bd, bws, bd.projectors[0], PL.moved({ ...br, w: 250 }, 0, 0))
+  near('width 250 → 300 cm', s250.rect.distance, 300, 0.004)
+  // Too large for the room: clamped, lens ≥ 10 cm from the opposite wall.
+  const hi = D.normalize({ ...b, projectors: [{ ...P, height: 180 }] }), hr = PL.imageRect(hi, bws, hi.projectors[0])
+  const big = PL.solvePose(hi, bws, hi.projectors[0], PL.resized(hr, 450))
+  ok('too wide → clamped max_size', big.clamped === 'max_size', big.clamped)
+  near('max size: lens 10 cm from the south wall', big.patch.y, 10, 0.05)
+  // Floor image from a hung HY450 Max: height = width × throw.
+  const fl = d.projectors.find(p => p.name === 'Floor'), fr = PL.imageRect(d, ws, fl)
+  ok('floor image on the floor', fr && fr.surface === 'floor')
+  const f2 = PL.solvePose(d, ws, fl, PL.resized(fr, 200))
+  near('floor 200 wide → lens 200 cm high', f2.patch.height, 200, 0.01)
+  const f3 = PL.solvePose(d, ws, fl, PL.resized(fr, 400))
+  ok('floor too wide → capped below the ceiling', f3.clamped === 'ceiling' && f3.patch.height <= 250 + 1e-6, `${f3.clamped} ${f3.patch && f3.patch.height}`)
+  // A tilted projector keeps its angles.
+  const tilt = { ...P, pitch: 15, yaw: 80 }, td = D.normalize({ ...b, projectors: [tilt] }), tr = PL.imageRect(td, bws, td.projectors[0])
+  const ts = PL.solvePose(td, bws, td.projectors[0], PL.moved(tr, -50, 20))
+  ok('tilted: yaw/pitch kept', ts.patch && ts.patch.yaw === undefined && ts.patch.pitch === undefined)
+  near('tilted: centre moved along u', ts.rect.cu, tr.cu - 50, 0.01)
+  // Square to the wall removes the keystone, keeps the centre.
+  const sq = PL.squarePose(td, bws, td.projectors[0])
+  ok('square: yaw 90, pitch 0', sq.patch.yaw === 90 && sq.patch.pitch === 0, JSON.stringify(sq.patch))
+  near('square: centre kept', sq.rect.cu, tr.cu, 0.01)
+  // Curved wall: centre preserved along the arc.
+  const cv = D.normalize({ room: { height: 260, corners: [{ x: 0, y: 0 }, { x: 600, y: 0 }, { x: 600, y: 500, bulge: 80 }, { x: 0, y: 500 }] }, projectors: [{ ...P, x: 300, y: 250 }] })
+  const cws = geom.walls(cv.room), cr = PL.imageRect(cv, cws, cv.projectors[0])
+  const cm = PL.solvePose(cv, cws, cv.projectors[0], PL.moved(cr, 60, 0))
+  const cr2 = PL.imageRect(cv, cws, { ...cv.projectors[0], ...cm.patch })
+  ok('curved: same wall', cr.surface === 'w2' && cr2.surface === 'w2', cr.surface + ' ' + cr2.surface)
+  near('curved: centre moved 60 cm along the arc', cr2.cu - cr.cu, 60, 0.08)
+  // Crossing a corner onto the next wall turns the projector with the wall.
+  const x = PL.solvePose(d, ws, N, { surface: 'w1', u: 300, v: r0.cv, width: r0.w })
+  ok('wall → wall: turned 90°', x.patch && Math.abs(x.patch.yaw - 0) < 0.2, JSON.stringify(x.patch))
+  // Digital zoom: half the width at the same position, same lux.
+  const dz = PL.solvePose(d, ws, N, PL.resized(r0, r0.w / 2), { mode: 'zoom' })
+  near('digital zoom 0.5', dz.patch.zoom, 0.5)
+  near('digital zoom halves the width', dz.rect.w, r0.w / 2, 0.01)
+  S.clearCache()
+  const a = S.simulate(d).projectors.find(p => p.name === 'N')
+  const zd = D.normalize({ ...d, projectors: d.projectors.map(p => (p.name === 'N' ? { ...p, zoom: 0.5 } : p)) })
+  const bz = S.simulate(zd).projectors.find(p => p.name === 'N')
+  near('digital zoom keeps lux', bz.luxAvg, a.luxAvg, 0.06)
+  near('digital zoom quarter area', bz.area, a.area / 4, 0.12)
+})
+
+await test('snapping', () => {
+  const o = { u0: 100, u1: 300, v0: 100, v1: 212, cu: 200, cv: 156, w: 200, h: 112 }
+  const lines = { U: [], V: [] }
+  const mk = (u0, v0) => ({ u0, u1: u0 + 200, v0, v1: v0 + 112, cu: u0 + 100, cv: v0 + 56, w: 200, h: 112 })
+  const a = PL.snap(mk(315, 100), [o], lines)
+  ok('15 cm gap → abut (gap 0)', a.du === -15 && a.label === 'abut', JSON.stringify(a))
+  const b = PL.snap(mk(320, 140), [o], lines)
+  ok('20 cm gap → no u snap', b.du === 0, JSON.stringify(b))
+  const c = PL.snap(mk(290, 100), [o], lines, { blend: 0.1 })
+  ok('blend 10 % → overlap 20 cm', Math.abs(290 + c.du - 280) < 1e-9 && c.label === 'blend', JSON.stringify(c))
+  const st = PL.snap(mk(108, 106), [o], lines)
+  ok('near-equal → stacked', st.du === -8 && st.dv === -6 && st.label === 'stack', JSON.stringify(st))
+  const e = PL.snap(mk(8, 400), [], { U: [0, 600], V: [0, 260] })
+  ok('wall end snaps', e.du === -8 && e.label === 'edge', JSON.stringify(e))
+  const z = PL.snap({ ...mk(310, 100), u1: 503, w: 193, cu: 406.5, h: 108.08, v1: 208.08, cv: 154.04 }, [o], lines, { mode: 'zoom', anchor: { u: 310, v: 100 } })
+  ok('zoom snaps to equal size', Math.abs(z.width - 200) < 1e-9, JSON.stringify(z))
+  // Two images on the rig's north wall, 40 cm apart; dragged to 15 cm and released → touching.
+  const rg = D.example('rig'), N0 = rg.projectors.find(p => p.name === 'N')
+  const d = D.normalize({ ...rg, projectors: [...rg.projectors, { ...N0, id: 'n2', name: 'N2', color: '#FF5CA8', x: N0.x - (200 / 1.2 + 40) }] })
+  const ws = geom.walls(d.room), p1 = d.projectors.find(p => p.name === 'N'), p2 = d.projectors.find(p => p.name === 'N2')
+  const ctx = PL.dragContext(d, ws, p2)
+  const r1 = PL.imageRect(d, ws, p1)
+  ok('N and N2 on the same wall', r1.surface === ctx.rect0.surface, r1.surface + ' ' + ctx.rect0.surface)
+  const right = ctx.rect0.cu > r1.cu, gapOf = r => (right ? r.u0 - r1.u1 : r1.u0 - r.u1)
+  const gap = gapOf(ctx.rect0), want = right ? -(gap - 15) : gap - 15
+  const st2 = PL.dragStep(ctx, { du: want, dv: 0 })
+  const r2 = PL.imageRect(d, ws, { ...p2, ...st2.patch }, ctx.rect0.surface)
+  ok('drag-released 15 cm apart → touching', Math.abs(gapOf(r2)) < 1, `gap ${gapOf(r2).toFixed(2)} (was ${gap.toFixed(1)}, ${st2.label})`)
+  ctx.snap = false
+  const st3 = PL.dragStep(ctx, { du: want, dv: 0 })
+  ok('snap off → no snap', st3.label === null)
+})
+
+await test('room limits (randomised)', () => {
+  let rnd = 12345
+  const R = () => ((rnd = (rnd * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
+  let bad = 0, n = 0, solved = 0
+  for (const ex of ['rig', 'lroom', 'basement']) {
+    const d = D.example(ex), ws = geom.walls(d.room), poly = geom.outlinePolygon(ws)
+    for (let i = 0; i < 340; i++) {
+      const p = d.projectors[i % d.projectors.length], r = PL.imageRect(d, ws, p)
+      if (!r) continue
+      const tgt = { surface: r.surface, u: r.cu + (R() - 0.5) * 600, v: r.cv + (R() - 0.5) * 400, width: 30 + R() * 600 }
+      const res = PL.solvePose(d, ws, p, tgt)
+      n++
+      if (!res.patch) continue
+      solved++
+      const O = { x: res.patch.x, y: res.patch.y, z: res.patch.height }
+      if (PL.infeasible(d, ws, poly, O)) bad++
+    }
+  }
+  ok('1,000+ random targets never leave the room', bad === 0 && n >= 1000, `${bad} bad of ${solved} solved / ${n}`)
+  const d = D.example('basement'), ws = geom.walls(d.room), p = d.projectors[0]
+  const ctx = PL.dragContext(d, ws, p)
+  const t0 = performance.now()
+  let last
+  for (let i = 0; i < 50; i++) last = PL.dragStep(ctx, { du: i * 2, dv: 0 })
+  const ms = (performance.now() - t0) / 50
+  ok('basement drag step solves', last && last.patch && !last.clamped, JSON.stringify(last && [last.patch, last.clamped]))
+  ok('drag step < 8 ms', ms < 8, `${ms.toFixed(2)} ms`)
+})
+
+await test('overlaps are info', () => {
+  const d = D.example('rig')
+  const st = D.normalize({ ...d, projectors: [...d.projectors, { ...d.projectors[0], id: 'dup', name: 'N2', color: '#FF5CA8' }] })
+  S.clearCache()
+  const r = S.simulate(st)
+  ok('no overlap warning', !r.warnings.some(w => w.key === 'w_overlap'))
+  const o = (r.overlaps || []).find(x => [x.a, x.b].includes('N2'))
+  ok('stacked pair listed', o && o.stacked, JSON.stringify(o))
+  near('stacked → ~2× brighter', o.ratio, 2, 0.05)
+  ok('no mismatch for a stack', !r.warnings.some(w => w.key === 'w_mismatch' && [w.a, w.b].includes('N2')))
 })
 
 // helpers

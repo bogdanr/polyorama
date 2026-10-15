@@ -8,15 +8,22 @@
 //    overlaps blend. Fixed exposure: 48 cd/m² (cinema white) ≈ white. Faint light beams.
 //  - analyse (any other heat mode): neutral lighting and the heat-map on every surface.
 // Dollhouse is always on: walls between the camera and the room fade instead of hiding the room.
+//
+// Image drag (plan image-drag phase 2): a lit image is a handle. Press and move it to move the
+// projector (it keeps its angles); drag a corner of the selected image, use the wheel over it or
+// pinch to resize it. Priority: gizmo handle → selected image corners → any image → orbit.
 
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/OrbitControls.js'
 import { TransformControls } from 'three/addons/TransformControls.js'
-import { walls, outlinePolygon, obstaclePolygon, deg, rad } from './kernel/geom.js'
+import { walls, outlinePolygon, obstaclePolygon, pointInPolygon, deg, rad } from './kernel/geom.js'
 import { geometryKey } from './kernel/sim.js'
 import { projectorFrame, sensorFrame } from './kernel/sim.js'
 import { projectorOutline, sensorOutline } from './kernel/outline.js'
 import { heatCanvas, lightCanvas, DEVICE_COLORS } from './heat.js'
+import { imageRect, dragContext, dragStep, fromSurface, solvePose, surfacePoint, surfaceKind, SNAP_CM, infeasible } from './kernel/place.js'
+import { t } from './i18n.js'
+import { fmt } from './ui.js'
 
 const PX_PER_CM = 0.5
 const V = p => new THREE.Vector3(p.x, p.y, p.z)
@@ -93,13 +100,23 @@ export class Scene3D {
     this.roots = new Map()          // device id → root group (kept across updates)
     this.st = {}; this.view = 'orbit'; this.gkey = null
     this.ray = new THREE.Raycaster()
+    // Image drag listeners run in the capture phase, before OrbitControls / TransformControls.
+    this.ptrs = new Map(); this.rects = new Map()
+    this.guideG = new THREE.Group(); sc.add(this.guideG)
+    r.domElement.addEventListener('pointerdown', e => this.imgDown(e), true)
+    r.domElement.addEventListener('pointermove', e => this.imgMove(e), true)
+    r.domElement.addEventListener('pointerup', e => this.imgUp(e), true)
+    r.domElement.addEventListener('pointercancel', e => this.imgUp(e, true), true)
+    r.domElement.addEventListener('wheel', e => this.imgWheel(e), { capture: true, passive: false })
     r.domElement.addEventListener('pointerdown', e => { this.downAt = { x: e.clientX, y: e.clientY, t: Date.now() } })
     r.domElement.addEventListener('pointerup', e => this.click(e))
+    this.readout = document.createElement('div'); this.readout.className = 'readout3'; this.readout.hidden = true
+    el.appendChild(this.readout)
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(el)
     this.resize()
   }
 
-  destroy() { this.ro.disconnect(); this.renderer.dispose(); this.renderer.domElement.remove() }
+  destroy() { this.ro.disconnect(); this.renderer.dispose(); this.renderer.domElement.remove(); this.readout.remove() }
 
   req() { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.fade(); this.renderer.render(this.scene, this.camera) }) }
 
@@ -332,6 +349,8 @@ export class Scene3D {
   buildDevices(d, sel) {
     for (const g of [this.lineG, this.beamG, this.mountG]) for (const o of [...g.children]) { g.remove(o); o.traverse(x => { x.geometry?.dispose(); x.material?.dispose() }) }
     const keep = new Set()
+    this.rects.clear()
+    if (this.ws) for (const p of d.projectors) { const r = imageRect(d, this.ws, p); if (r) this.rects.set(p.id, r) }
     const all = [...d.projectors.map((p, i) => ['projector', p, i]), ...d.sensors.map((s, i) => ['sensor', s, i])]
     for (const [type, dv, i] of all) {
       keep.add(dv.id)
@@ -408,6 +427,7 @@ export class Scene3D {
     const real = this.realistic
     // Outline: always for the selected one; in the realistic look the light itself shows the rest.
     if (o.loop.length > 2 && (isSel || !real)) this.line(o.loop, col, isSel ? 1 : 0.8, true)
+    if (isSel) this.drawHandles(d, p)
     if (!real) { for (const c of o.corners) if (c) this.line([o.O, c], col, isSel ? 0.8 : 0.3); return }
     // Light beam (R3): a fan from the lens to the image outline, additive and faint.
     if (o.loop.length < 3) return
@@ -475,12 +495,293 @@ export class Scene3D {
       dv.pitch = Math.round(Math.max(-90, Math.min(90, -deg(o.rotation.y))) * 10) / 10
       o.rotation.set(0, -rad(dv.pitch), rad(dv.yaw))   // drop any roll the ring may add
     } else {
-      const H = d.room.height
-      o.position.z = Math.max(5, Math.min(H - 5, o.position.z))
-      dv.x = Math.round(o.position.x); dv.y = Math.round(o.position.y); dv.height = Math.round(o.position.z)
+      // Never outside the room: at a wall / pillar the device stops at its last allowed spot.
+      const O = { x: Math.round(o.position.x), y: Math.round(o.position.y), z: Math.round(o.position.z) }
+      if (this.ws && infeasible(d, this.ws, dr.poly || (dr.poly = outlinePolygon(this.ws)), O)) {
+        const L = dr.last || { x: dv.x, y: dv.y, z: dv.height }
+        o.position.set(L.x, L.y, L.z)
+        if (!dr.cur) return
+        O.x = L.x; O.y = L.y; O.z = L.z
+      }
+      dr.last = O
+      dv.x = O.x; dv.y = O.y; dv.height = O.z
     }
     dr.cur = d
     this.cb.live(d)
+  }
+
+  // ---- image drag ----
+  ndc(e) {
+    const r = this.renderer.domElement.getBoundingClientRect()
+    return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
+  }
+
+  /** First room-surface hit under the pointer: {surface, u, v, point} (null on an obstacle). */
+  surfHit(e) {
+    if (!this.wallMeshes) return null
+    this.ray.setFromCamera(this.ndc(e), this.camera)
+    const hits = this.ray.intersectObjects(this.roomG.children, true)
+      .filter(h => h.object.visible && !h.object.userData.faded && this.alphaOk(h)
+        && !(h.object.material?.side === THREE.FrontSide && h.face && h.face.normal.clone().transformDirection(h.object.matrixWorld).dot(this.ray.ray.direction) > 0))
+    const h = hits[0]
+    if (!h || h.object.userData.obstacle) return null
+    let o = h.object
+    while (o && !o.userData.surface) o = o.parent
+    if (!o) return null
+    const sid = o.userData.surface, P = h.point
+    if (sid[0] === 'w') return { surface: sid, u: h.uv.x * o.userData.wall.length, v: P.z, point: P, dist: h.distance }
+    return { surface: sid, u: P.x, v: P.y, point: P, dist: h.distance }
+  }
+
+  /** Projector whose image contains the surface point; the selected one wins, then the last. */
+  imageAt(sh) {
+    if (!sh) return null
+    const sel = this.st.sel, ids = [...this.rects.keys()].reverse()
+    if (sel?.type === 'projector') ids.sort((a, b) => (b === sel.id) - (a === sel.id))
+    for (const id of ids) {
+      const r = this.rects.get(id)
+      if (r.surface === sh.surface && pointInPolygon({ x: sh.u, y: sh.v }, r.cornersUV.map(c => ({ x: c.u, y: c.v })))) return id
+    }
+    return null
+  }
+
+  /** Corner (0..3) of the selected image under the pointer (14 px), else -1. */
+  cornerAt(e) {
+    const sel = this.st.sel
+    if (sel?.type !== 'projector') return -1
+    const r = this.rects.get(sel.id)
+    if (!r) return -1
+    const b = this.renderer.domElement.getBoundingClientRect()
+    const scr = P => { const q = V(P).project(this.camera); return q.z > 1 ? null : { x: b.left + (q.x + 1) / 2 * b.width, y: b.top + (1 - q.y) / 2 * b.height } }
+    const c = scr(r.centre), dc = c ? Math.hypot(c.x - e.clientX, c.y - e.clientY) : Infinity
+    for (let k = 0; k < 4; k++) {
+      const q = scr(r.corners[k])
+      if (!q) continue
+      // A small image on screen: the middle stays a move handle, only the very corner resizes.
+      const dk = Math.hypot(q.x - e.clientX, q.y - e.clientY)
+      if (dk < 14 && dk < dc * 0.6) return k
+    }
+    return -1
+  }
+
+  /** Tangent plane of the drag (from the image rect) and the pointer's (u, v) on it. */
+  dragPlane(rect) {
+    const d = this.st.doc, pl = fromSurface(this.ws, d.room.height, rect.surface, rect.cu, rect.cv)
+    return { ...pl, surface: rect.surface, u0: surfaceKind(rect.surface) === 'wall' ? (pl.u ?? rect.cu) : 0, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(V(pl.n), V(pl.P)) }
+  }
+
+  planeUV(dp, e) {
+    this.ray.setFromCamera(this.ndc(e), this.camera)
+    const Q = this.ray.ray.intersectPlane(dp.plane, new THREE.Vector3())
+    if (!Q) return null
+    if (surfaceKind(dp.surface) !== 'wall') return { u: Q.x, v: Q.y, Q }
+    return { u: dp.u0 + (Q.x - dp.P.x) * dp.tu.x + (Q.y - dp.P.y) * dp.tu.y, v: Q.z, Q }
+  }
+
+  /** Snap threshold: 15 cm or 12 screen pixels at the image, whichever is larger. */
+  threshold(rect) {
+    const dist = this.camera.position.distanceTo(V(rect.centre))
+    const cmPerPx = 2 * dist * Math.tan(rad(this.camera.fov) / 2) / (this.renderer.domElement.clientHeight || 1)
+    return Math.max(SNAP_CM, 12 * cmPerPx)
+  }
+
+  imgDown(e) {
+    this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (this.st.aim || !this.ws || (e.pointerType === 'mouse' && e.button !== 0)) return
+    const dr = this.img
+    // Second finger on the selected image: pinch-zoom it.
+    if (dr && this.ptrs.size === 2 && dr.id === this.st.sel?.id) {
+      const [a, b] = [...this.ptrs.values()]
+      this.startImg(dr, 'pinch', { d0: Math.hypot(a.x - b.x, a.y - b.y) || 1 })
+      e.stopImmediatePropagation(); return
+    }
+    if (this.ptrs.size > 1 || (this.tc.object && this.tc.axis)) return
+    const k = this.cornerAt(e)
+    let pend = null
+    if (k >= 0) pend = { id: this.st.sel.id, mode: 'zoom', corner: k }
+    else { const id = this.imageAt(this.surfHit(e)); if (id) pend = { id, mode: 'move' } }
+    if (!pend) return
+    e.stopImmediatePropagation()
+    this.renderer.domElement.setPointerCapture?.(e.pointerId)
+    this.img = { ...pend, x: e.clientX, y: e.clientY, started: false, e0: e }
+  }
+
+  /** Starts (or restarts, for pinch / wall crossing) an image drag from the current pose. */
+  startImg(dr, mode, extra = {}) {
+    const d = dr.before || this.st.doc, p = (dr.cur || d).projectors.find(x => x.id === dr.id)
+    const rect = imageRect(d, this.ws, p)
+    if (!rect) { this.img = null; return }
+    let anchor = null
+    if (mode === 'zoom') { const a = rect.cornersUV[(dr.corner + 2) % 4]; anchor = { u: a.u, v: a.v } }
+    const ctx = dragContext(d, this.ws, p, { rect, mode: mode === 'move' ? 'move' : 'zoom', anchor, threshold: this.threshold(rect) })
+    if (!ctx) { this.img = null; return }
+    const dp = this.dragPlane(rect)
+    Object.assign(dr, extra, { mode, started: true, before: d, p, rect, ctx, dp, start: dr.e0 ? this.planeUV(dp, dr.e0) : null })
+    if (this.st.sel?.id !== dr.id) this.cb.select({ type: 'projector', id: dr.id })
+    this.controls.enabled = false
+  }
+
+  imgMove(e) {
+    if (this.ptrs.has(e.pointerId)) this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const dr = this.img
+    if (!dr) { this.hover(e); return }
+    e.stopImmediatePropagation()
+    if (!dr.started) {
+      if (Math.hypot(e.clientX - dr.x, e.clientY - dr.y) < 6) return
+      this.startImg(dr, dr.mode)
+      if (!this.img) return
+    }
+    const { ctx, rect } = dr
+    ctx.snap = this.st.doc.settings.snap !== false && !e.altKey
+    let want
+    if (dr.mode === 'pinch') {
+      const [a, b] = [...this.ptrs.values()]
+      if (!b) return
+      want = { width: rect.w * Math.hypot(a.x - b.x, a.y - b.y) / dr.d0 }
+    } else {
+      const q = this.planeUV(dr.dp, e)
+      if (!q || !dr.start) return
+      if (dr.mode === 'zoom') {
+        // Project the pointer onto the corner's diagonal through the anchor.
+        const a = ctx.anchor, c = rect.cornersUV[dr.corner], dx = c.u - a.u, dy = c.v - a.v
+        const k = ((q.u - a.u) * dx + (q.v - a.v) * dy) / (dx * dx + dy * dy || 1)
+        want = { width: Math.max(10, rect.w * k) }
+      } else {
+        want = { du: q.u - dr.start.u, dv: q.v - dr.start.v }
+        if (rect.kind === 'wall' && this.crossWall(dr, want, e)) return
+      }
+    }
+    const res = dragStep(ctx, want)
+    this.applyImg(dr, res, e)
+  }
+
+  /** Centre dragged past a wall end (10 cm hysteresis): continue on the neighbouring wall. */
+  crossWall(dr, want, e) {
+    const { rect } = dr, len = rect.length, cu = rect.cu + want.du
+    if (cu >= -10 && cu <= len + 10) return false
+    const n = this.ws.length, i = +rect.surface.slice(1)
+    const j = cu > len ? (i + 1) % n : (i - 1 + n) % n
+    const u = cu > len ? cu - len : this.ws[j].length + cu
+    const res = solvePose(dr.before, this.ws, dr.p, { surface: 'w' + j, u, v: rect.cv + want.dv, width: rect.w })
+    // Only cross when the image fits on the next wall at its current size; else stop at the end.
+    if (!res.patch || res.clamped) { this.applyImg(dr, dragStep(dr.ctx, { du: (cu > len ? len + 10 : -10) - rect.cu, dv: want.dv }), e); return true }
+    const cur = this.withPatch(dr.base || dr.before, dr.id, res.patch)
+    dr.cur = cur; dr.base = cur   // later steps patch on top of the turned pose
+    // Restart on the new wall from here (startImg measures the image of the current pose).
+    dr.e0 = e
+    this.startImg(dr, 'move')
+    this.cb.live(cur)
+    return true
+  }
+
+  withPatch(doc, id, patch) {
+    const d = JSON.parse(JSON.stringify(doc)), p = d.projectors.find(x => x.id === id)
+    Object.assign(p, patch)
+    return d
+  }
+
+  applyImg(dr, res, e) {
+    if (res.patch) { dr.cur = this.withPatch(dr.base || dr.before, dr.id, res.patch); this.cb.live(dr.cur) }
+    dr.res = res
+    this.drawGuides(dr, res)
+    this.showReadout(dr, res, e)
+  }
+
+  imgUp(e, cancel) {
+    this.ptrs.delete(e.pointerId)
+    const dr = this.img
+    if (!dr) return
+    if (dr.mode === 'pinch' && this.ptrs.size === 1) return   // one finger lifted: keep the pinch until both are up
+    e.stopImmediatePropagation()
+    this.img = null
+    this.controls.enabled = true
+    this.clearGuides(); this.readout.hidden = true
+    if (!dr.started) { if (!cancel) this.cb.select({ type: 'projector', id: dr.id }); return }
+    if (dr.cur && !cancel) this.cb.commit(dr.cur, dr.before)
+    else if (cancel) this.cb.live(dr.before)
+  }
+
+  /** Wheel over the selected image resizes it (one undo step per wheel burst). */
+  imgWheel(e) {
+    const sel = this.st.sel
+    if (this.st.aim || sel?.type !== 'projector' || !this.ws) return
+    if (!this.wheel && this.imageAt(this.surfHit(e)) !== sel.id) return
+    e.preventDefault(); e.stopImmediatePropagation()
+    if (!this.wheel) {
+      const d = this.st.doc, p = d.projectors.find(x => x.id === sel.id), rect = imageRect(d, this.ws, p)
+      if (!rect) return
+      this.wheel = { id: sel.id, before: d, p, rect, w: rect.w, ctx: dragContext(d, this.ws, p, { rect, mode: 'zoom', threshold: this.threshold(rect) }) }
+    }
+    const wh = this.wheel
+    wh.w = Math.max(10, wh.w * Math.exp(-e.deltaY * 0.0015))
+    wh.ctx.snap = this.st.doc.settings.snap !== false && !e.altKey
+    const res = dragStep(wh.ctx, { width: wh.w })
+    this.applyImg(wh, res, e)
+    clearTimeout(wh.timer)
+    wh.timer = setTimeout(() => {
+      this.wheel = null; this.clearGuides(); this.readout.hidden = true
+      if (wh.cur) this.cb.commit(wh.cur, wh.before)
+    }, 450)
+  }
+
+  hover(e) {
+    if (e.buttons || this.st.aim || !this.ws || e.pointerType !== 'mouse') return
+    const c = this.renderer.domElement
+    const k = this.cornerAt(e)
+    const cur = k >= 0 ? (k % 2 ? 'nesw-resize' : 'nwse-resize') : (this.tc.axis ? '' : this.imageAt(this.surfHit(e)) ? 'grab' : '')
+    if (c.style.cursor !== cur) c.style.cursor = cur
+  }
+
+  clearGuides() { for (const o of [...this.guideG.children]) { this.guideG.remove(o); o.geometry.dispose(); o.material.dispose() } this.req() }
+
+  /** Dashed snap guides on the surface, plus a red outline when the image hit a limit. */
+  drawGuides(dr, res) {
+    this.clearGuides()
+    const d = this.st.doc, H = d.room.height, surface = dr.rect.surface, n = fromSurface(this.ws, H, surface, dr.rect.cu, dr.rect.cv).n
+    const off = q => ({ x: q.x + n.x * 1.5, y: q.y + n.y * 1.5, z: q.z + n.z * 1.5 })
+    const add = (pts, color, dashed) => {
+      const g = new THREE.BufferGeometry().setFromPoints(pts.map(q => V(off(q))))
+      const m = dashed ? new THREE.LineDashedMaterial({ color, dashSize: 10, gapSize: 7, depthTest: false }) : new THREE.LineBasicMaterial({ color, depthTest: false })
+      const l = new THREE.Line(g, m); if (dashed) l.computeLineDistances(); l.renderOrder = 10
+      this.guideG.add(l)
+    }
+    for (const gd of res.guides || []) {
+      const pts = []
+      for (let k = 0; k <= 16; k++) {
+        const a = gd.from + (gd.to - gd.from) * k / 16
+        pts.push(gd.axis === 'u' ? surfacePoint(this.ws, H, surface, gd.at, a) : surfacePoint(this.ws, H, surface, a, gd.at))
+      }
+      add(pts, gd.kind === 'edge' ? '#9adfe8' : '#ffffff', true)
+    }
+    if (res.clamped && res.rect) add([...res.rect.corners, res.rect.corners[0]], '#ff4d4d', false)
+    this.req()
+  }
+
+  showReadout(dr, res, e) {
+    const r = res.rect || dr.rect, el = this.readout
+    const lines = [t('img_readout', { w: fmt(r.w / 100, 2), h: fmt(r.h / 100, 2), d: fmt(r.distance / 100, 2) })]
+    if (res.label) lines.push(t('snap_' + res.label, { pct: this.st.doc.settings.blend || 0 }))
+    const p = this.st.doc.projectors.find(x => x.id === dr.id)
+    if (res.clamped) lines.push('⚠ ' + t('clamp_' + res.clamped + (res.clamped === 'floor' && p?.mount !== 'hang' ? '_stand' : '')))
+    el.innerHTML = ''
+    lines.forEach((s, i) => { const div = document.createElement('div'); div.textContent = s; if (i && res.clamped && i === lines.length - 1) div.className = 'bad'; el.appendChild(div) })
+    const b = this.el.getBoundingClientRect()
+    el.style.left = Math.min(b.width - 220, Math.max(4, e.clientX - b.left + 16)) + 'px'
+    el.style.top = Math.max(4, e.clientY - b.top - 54) + 'px'
+    el.hidden = false
+  }
+
+  /** Corner handles of the selected projector's image (resize). */
+  drawHandles(d, p) {
+    const r = this.rects.get(p.id)
+    if (!r) return
+    const n = fromSurface(this.ws, d.room.height, r.surface, r.cu, r.cv).n
+    for (const c of r.corners) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), new THREE.MeshBasicMaterial({ color: '#ffffff', depthTest: false, transparent: true, opacity: 0.9 }))
+      m.position.set(c.x + n.x * 2, c.y + n.y * 2, c.z + n.z * 2); m.lookAt(c.x + n.x * 10, c.y + n.y * 10, c.z + n.z * 10)
+      m.renderOrder = 11
+      this.lineG.add(m)
+    }
   }
 
   // ---- picking ----

@@ -1,0 +1,350 @@
+/* Polyorama synth engine: queue, render, clock and analysis tap around AMY. See pse.h. */
+#include "pse.h"
+#include "amy.h"
+#include "amy_midi.h"
+
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#define QBYTES (64 * 1024)          /* pending wire/MIDI bytes */
+#define Q_WIRE 0
+#define Q_MIDI 1
+#define Q_WIRE_AT 2                 /* [u64 LE ms][wire NUL] */
+
+static pthread_mutex_t qmu = PTHREAD_MUTEX_INITIALIZER;
+static uint8_t qbuf[QBYTES];        /* entries: [kind u8][len u16 LE][bytes] */
+static int qlen;
+static uint8_t qscratch[QBYTES];    /* render-thread copy, so the lock is held for one memcpy */
+
+static pthread_mutex_t ctlmu = PTHREAD_MUTEX_INITIALIZER; /* start/stop */
+static int running, out_kind;
+static char last_error[160];
+
+/* Render state: render thread only. */
+static int16_t left_block[AMY_BLOCK_SIZE * AMY_NCHANS];
+static int left_pos = AMY_BLOCK_SIZE;  /* frames of left_block already consumed */
+
+/* Tap: mono mix, written by the render thread, read by anyone. Static, so a reader racing
+ * pse_stop() never touches freed memory. */
+#define TAP_MAX (1 << 16)
+static float tap_buf[TAP_MAX];
+static float *tap;
+static int tap_mask;
+static _Atomic int64_t tap_frames_written;
+
+/* Stats. */
+static _Atomic uint64_t st_blocks, st_frames;
+static _Atomic uint32_t st_drops, st_deferred;
+static double load_avg, load_max;      /* render thread writes, readers tolerate tearing */
+static pthread_mutex_t outmu = PTHREAD_MUTEX_INITIALIZER;
+static int32_t o_burst, o_buffer, o_capacity, o_xruns, o_perf, o_share;
+static double o_latency_ms;
+
+/* Presentation timestamp (seqlock). */
+static _Atomic uint32_t ts_seq;
+static int64_t ts_frame = -1, ts_ns;
+
+static int64_t mono_ns(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000000000LL + t.tv_nsec;
+}
+
+pse_config pse_default_config(void) {
+    pse_config c;
+    memset(&c, 0, sizeof c);
+    c.output = PSE_OUT_AAUDIO;
+    c.max_oscs = 512;
+    c.max_voices = 64;
+    c.reverb = 1;
+    c.chorus = 1;
+    c.echo = 1;
+    c.default_synths = 1;
+    c.tap_frames = 8192;
+    c.low_latency = 1;
+    c.buffer_bursts = 2;
+    return c;
+}
+
+const char *pse_last_error(void) { return last_error; }
+
+static int q_push(int kind, const void *data, int len) {
+    if (len <= 0 || len > 0xffff) return -1;
+    pthread_mutex_lock(&qmu);
+    if (qlen + 3 + len > QBYTES) {
+        pthread_mutex_unlock(&qmu);
+        atomic_fetch_add(&st_drops, 1);
+        return -1;
+    }
+    qbuf[qlen] = (uint8_t)kind;
+    qbuf[qlen + 1] = (uint8_t)(len & 0xff);
+    qbuf[qlen + 2] = (uint8_t)(len >> 8);
+    memcpy(qbuf + qlen + 3, data, (size_t)len);
+    qlen += 3 + len;
+    pthread_mutex_unlock(&qmu);
+    return 0;
+}
+
+int pse_send(const char *wire) {
+    if (!wire) return -1;
+    return q_push(Q_WIRE, wire, (int)strlen(wire) + 1); /* keep the NUL: AMY parses in place */
+}
+
+int pse_send_at(uint64_t at_ms, const char *wire) {
+    if (!wire) return -1;
+    size_t n = strlen(wire) + 1;
+    if (n + 8 > 0xffff) return -1;
+    uint8_t tmp[8 + 1024];
+    uint8_t *b = n + 8 <= sizeof tmp ? tmp : malloc(n + 8);
+    if (!b) return -1;
+    for (int i = 0; i < 8; i++) b[i] = (uint8_t)(at_ms >> (8 * i));
+    memcpy(b + 8, wire, n);
+    int r = q_push(Q_WIRE_AT, b, (int)(n + 8));
+    if (b != tmp) free(b);
+    return r;
+}
+
+int pse_midi_in(const uint8_t *bytes, int len) { return q_push(Q_MIDI, bytes, len); }
+
+/* AMY's wire format has no time command any more ('t' was dropped upstream): parse the
+ * message ourselves and stamp each event, as amy_play_message() would without the stamp. */
+static void play_wire_at(char *msg, uint64_t at_ms) {
+    amy_event e;
+    size_t pos = 0;
+    do {
+        amy_clear_event(&e);
+        pos = yield_event_from_message(msg, &e, pos);
+        if (pos > 0) {
+            e.time = (uint32_t)at_ms;
+            if (AMY_IS_UNSET(e.time)) e.time++;
+            amy_add_event(&e);
+        }
+    } while (pos > 0);
+}
+
+/* Render thread: hand queued input to AMY. Never blocks on producers. */
+static void q_drain(void) {
+    if (pthread_mutex_trylock(&qmu) != 0) {
+        atomic_fetch_add(&st_deferred, 1);
+        return;
+    }
+    int n = qlen;
+    if (n) memcpy(qscratch, qbuf, (size_t)n);
+    qlen = 0;
+    pthread_mutex_unlock(&qmu);
+    for (int p = 0; p + 3 <= n;) {
+        int kind = qscratch[p];
+        int len = qscratch[p + 1] | (qscratch[p + 2] << 8);
+        uint8_t *d = qscratch + p + 3;
+        if (kind == Q_WIRE) {
+            amy_add_message((char *)d);
+        } else if (kind == Q_WIRE_AT && len > 8) {
+            uint64_t at = 0;
+            for (int i = 0; i < 8; i++) at |= (uint64_t)d[i] << (8 * i);
+            play_wire_at((char *)d + 8, at);
+        } else if (kind == Q_MIDI) {
+            convert_midi_bytes_to_messages(d, (size_t)len, 0);
+        }
+        p += 3 + len;
+    }
+}
+
+static void render_block(void) {
+    q_drain();
+    int64_t t0 = mono_ns();
+    int16_t *b = amy_simple_fill_buffer();
+    double dt = (double)(mono_ns() - t0);
+    double block_ns = 1e9 * AMY_BLOCK_SIZE / AMY_SAMPLE_RATE;
+    double load = dt / block_ns;
+    load_avg = load_avg * 0.98 + load * 0.02;
+    if (load > load_max) load_max = load;
+    memcpy(left_block, b, sizeof left_block);
+    left_pos = 0;
+    atomic_fetch_add(&st_blocks, 1);
+    if (tap) {
+        int64_t w = atomic_load_explicit(&tap_frames_written, memory_order_relaxed);
+        for (int i = 0; i < AMY_BLOCK_SIZE; i++) {
+            float m = 0.f;
+            for (int c = 0; c < AMY_NCHANS; c++) m += left_block[i * AMY_NCHANS + c];
+            tap[(w + i) & tap_mask] = m * (1.0f / (32768.0f * AMY_NCHANS));
+        }
+        atomic_store_explicit(&tap_frames_written, w + AMY_BLOCK_SIZE, memory_order_release);
+    }
+}
+
+int pse_render(int16_t *out, int frames) {
+    if (!running) {
+        memset(out, 0, sizeof(int16_t) * 2 * (size_t)frames);
+        return frames;
+    }
+    int done = 0;
+    while (done < frames) {
+        if (left_pos >= AMY_BLOCK_SIZE) render_block();
+        int n = AMY_BLOCK_SIZE - left_pos;
+        if (n > frames - done) n = frames - done;
+        for (int i = 0; i < n; i++) { /* AMY_NCHANS is 2: same layout as the output */
+            out[(done + i) * 2] = left_block[(left_pos + i) * AMY_NCHANS];
+            out[(done + i) * 2 + 1] = left_block[(left_pos + i) * AMY_NCHANS + 1];
+        }
+        left_pos += n;
+        done += n;
+    }
+    atomic_fetch_add(&st_frames, (uint64_t)frames);
+    return frames;
+}
+
+uint64_t pse_clock_ms(void) { return running ? amy_sysclock64() : 0; }
+
+void pse_note_presentation(int64_t frame_pos, int64_t ns) {
+    atomic_fetch_add_explicit(&ts_seq, 1, memory_order_acq_rel);
+    ts_frame = frame_pos;
+    ts_ns = ns;
+    atomic_fetch_add_explicit(&ts_seq, 1, memory_order_acq_rel);
+}
+
+int64_t pse_ms_for_monotonic_ns(int64_t ns) {
+    int64_t f, t;
+    uint32_t s0, s1;
+    do {
+        s0 = atomic_load_explicit(&ts_seq, memory_order_acquire);
+        f = ts_frame;
+        t = ts_ns;
+        s1 = atomic_load_explicit(&ts_seq, memory_order_acquire);
+    } while (s0 != s1 || (s0 & 1));
+    if (f < 0) {
+        if (out_kind != PSE_OUT_NONE) return -1;
+        /* Offline: AMY time runs with whatever the caller renders; "now" is the next block. */
+        return (int64_t)pse_clock_ms();
+    }
+    double frame = (double)f + (double)(ns - t) * AMY_SAMPLE_RATE / 1e9;
+    return (int64_t)(frame * 1000.0 / AMY_SAMPLE_RATE);
+}
+
+int pse_tap_read(float *dst, int frames, int64_t *end_frame) {
+    if (!tap || frames <= 0) {
+        if (end_frame) *end_frame = 0;
+        return 0;
+    }
+    if (frames > tap_mask + 1) frames = tap_mask + 1;
+    int64_t w = atomic_load_explicit(&tap_frames_written, memory_order_acquire);
+    if (frames > w) frames = (int)w;
+    int64_t start = w - frames;
+    for (int i = 0; i < frames; i++) dst[i] = tap[(start + i) & tap_mask];
+    if (end_frame) *end_frame = w;
+    return frames;
+}
+
+void pse_note_output(int32_t burst, int32_t buffer, int32_t capacity, int32_t xruns,
+                     int32_t perf_mode, int32_t sharing_mode, double latency_ms) {
+    pthread_mutex_lock(&outmu);
+    o_burst = burst;
+    o_buffer = buffer;
+    o_capacity = capacity;
+    o_xruns = xruns;
+    o_perf = perf_mode;
+    o_share = sharing_mode;
+    o_latency_ms = latency_ms;
+    pthread_mutex_unlock(&outmu);
+}
+
+void pse_stats(pse_stats_t *s) {
+    memset(s, 0, sizeof *s);
+    s->running = running;
+    s->output = out_kind;
+    s->sample_rate = AMY_SAMPLE_RATE;
+    s->block_frames = AMY_BLOCK_SIZE;
+    s->channels = 2;
+    s->render_load_avg = load_avg;
+    s->render_load_max = load_max;
+    s->blocks = atomic_load(&st_blocks);
+    s->frames_out = atomic_load(&st_frames);
+    s->queue_drops = atomic_load(&st_drops);
+    s->queue_deferred = atomic_load(&st_deferred);
+    pthread_mutex_lock(&outmu);
+    s->burst_frames = o_burst;
+    s->buffer_frames = o_buffer;
+    s->buffer_capacity = o_capacity;
+    s->xruns = o_xruns;
+    s->perf_mode = o_perf;
+    s->sharing_mode = o_share;
+    s->latency_ms = o_latency_ms;
+    pthread_mutex_unlock(&outmu);
+    s->amy_oom = running ? amy_get_oom_count() : 0;
+}
+
+void pse_stats_reset(void) { load_max = 0; }
+
+int pse_start(const pse_config *cfg) {
+    pthread_mutex_lock(&ctlmu);
+    if (running) {
+        pthread_mutex_unlock(&ctlmu);
+        return 0;
+    }
+    last_error[0] = 0;
+    int tf = 1;
+    while (tf < cfg->tap_frames && tf < TAP_MAX) tf <<= 1;
+    memset(tap_buf, 0, sizeof tap_buf);
+    tap_mask = tf - 1;
+    tap = cfg->tap_frames > 0 ? tap_buf : NULL;
+    atomic_store(&tap_frames_written, 0);
+    atomic_store(&st_blocks, 0);
+    atomic_store(&st_frames, 0);
+    load_avg = load_max = 0;
+    ts_frame = -1;
+    left_pos = AMY_BLOCK_SIZE;
+    pthread_mutex_lock(&qmu);
+    qlen = 0;
+    pthread_mutex_unlock(&qmu);
+
+    amy_config_t c = amy_default_config();
+    c.audio = AMY_AUDIO_IS_NONE;
+    c.midi = AMY_MIDI_IS_NONE;
+    c.features.reverb = cfg->reverb ? 1 : 0;
+    c.features.chorus = cfg->chorus ? 1 : 0;
+    c.features.echo = cfg->echo ? 1 : 0;
+    c.features.default_synths = cfg->default_synths ? 1 : 0;
+    c.features.startup_bleep = 0;
+    c.platform.multicore = 0;
+    c.platform.multithread = 0;
+    if (cfg->max_oscs > 0) c.max_oscs = (uint16_t)cfg->max_oscs;
+    if (cfg->max_voices > 0) c.max_voices = (uint32_t)cfg->max_voices;
+    /* Never reset + bleep on overload: we report the load and the caller sheds voices. */
+    c.overload_threshold = 0.f;
+    amy_start(c);
+    running = 1;
+    out_kind = cfg->output;
+
+    if (cfg->output == PSE_OUT_AAUDIO) {
+        int r = pse_output_open(cfg, AMY_SAMPLE_RATE);
+        if (r < 0) {
+            running = 0;
+            amy_stop();
+            tap = NULL;
+            if (!last_error[0]) snprintf(last_error, sizeof last_error, "output open failed (%d)", r);
+            pthread_mutex_unlock(&ctlmu);
+            return r;
+        }
+    }
+    pthread_mutex_unlock(&ctlmu);
+    return 0;
+}
+
+void pse_stop(void) {
+    pthread_mutex_lock(&ctlmu);
+    if (!running) {
+        pthread_mutex_unlock(&ctlmu);
+        return;
+    }
+    if (out_kind == PSE_OUT_AAUDIO) pse_output_close();
+    running = 0;
+    amy_stop();
+    tap = NULL;
+    pthread_mutex_unlock(&ctlmu);
+}
+
+/* For pse_aaudio.c error reporting. */
+void pse_set_error(const char *msg) { snprintf(last_error, sizeof last_error, "%s", msg); }

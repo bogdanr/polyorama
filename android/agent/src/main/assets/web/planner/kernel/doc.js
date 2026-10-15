@@ -89,6 +89,10 @@ export function normalize(input) {
       x: num(p.x, 0), y: num(p.y, 0), height: num(p.height, 120), mount: p.mount === 'hang' ? 'hang' : 'stand',
       yaw: num(p.yaw, 0), pitch: num(p.pitch, 0), roll: num(p.roll, 0), flip: !!p.flip, portrait: !!p.portrait,
       gain: Math.max(0, Math.min(1, num(p.gain, 1))),
+      // Image drag (plan image-drag 1.6): how a resize is made, digital zoom, optical throw.
+      ...(p.resize === 'zoom' ? { resize: 'zoom' } : {}),
+      ...(num(p.zoom, 1) < 1 ? { zoom: Math.max(0.25, num(p.zoom, 1)) } : {}),
+      ...(num(p.throw, 0) > 0 ? { throw: num(p.throw, 0) } : {}),
     }
   })
   d.sensors = (d.sensors || []).slice(0, MAX_SENSORS).map((s, i) => ({
@@ -102,6 +106,8 @@ export function normalize(input) {
   st.ambient_lux = Math.max(0, num(st.ambient_lux, 0))
   st.viewer = st.viewer && isFinite(st.viewer.x) ? { x: +st.viewer.x, y: +st.viewer.y, z: num(st.viewer.z, 160) } : null
   delete st.sensor_model
+  st.snap = st.snap !== false
+  st.blend = Math.max(0, Math.min(30, num(st.blend, 0)))
   if (r.corners.length >= 3 && signedArea(r.corners) < 0) reverseOutline(d)
   return d
 }
@@ -125,6 +131,8 @@ export function cleanModel(m) {
     throw_ratio: Math.max(0.1, num(m.throw_ratio, 1.2)), offset: Math.max(-100, Math.min(200, num(m.offset, 100))),
     lumens: { claimed: Math.max(0, num(m.lumens?.claimed, 300)), estimate: Math.max(0, num(m.lumens?.estimate ?? m.lumens?.claimed, 300)), measured: m.lumens?.measured ?? null },
     uniformity: Math.max(0.3, Math.min(1, num(m.uniformity, 0.8))),
+    ...(Array.isArray(m.throw_range) && num(m.throw_range[0], 0) > 0 && num(m.throw_range[1], 0) > num(m.throw_range[0], 0)
+      ? { throw_range: [num(m.throw_range[0], 0), num(m.throw_range[1], 0)], throw_ratio: Math.max(num(m.throw_range[0], 0), Math.min(num(m.throw_range[1], 0), Math.max(0.1, num(m.throw_ratio, 1.2)))) } : {}),
   }
 }
 

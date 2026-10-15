@@ -10,6 +10,8 @@
 //   lumens      = {claimed, estimate, measured}; the document setting picks which one is used
 //                 (measured falls back to estimate when missing).
 //   uniformity  = corner / centre brightness (ANSI-style; the mean stays at `lumens`).
+//   digital_zoom = smallest digital zoom factor (image shrinks, flux with it); throw_range =
+//                 optical zoom [min, max] throw ratio (custom models only).
 
 export const PROJECTORS = [
   {
@@ -17,12 +19,14 @@ export const PROJECTORS = [
     lumens: { claimed: 200, estimate: 150, measured: null }, uniformity: 0.7,
     src: { throw_ratio: 'estimate', offset: 'estimate', lumens: 'estimate (claimed 200 "ANSI")' },
     supports_kinect: 'v1',
+    digital_zoom: 0.5, // unverified: the OEM menu's "zoom" range is on the measurement list
   },
   {
     id: 'hy450max', kind: 'projector', name: 'HY450 Max', res: [1920, 1080], throw_ratio: 1.0, offset: 100,
     lumens: { claimed: 900, estimate: 600, measured: null }, uniformity: 0.75,
     src: { throw_ratio: 'claimed', offset: 'estimate', lumens: 'estimate (claimed 800–1100)' },
     supports_kinect: 'unknown',
+    digital_zoom: 0.5, // unverified
   },
 ]
 

@@ -1,0 +1,178 @@
+/* Host test of the synth engine (pse.c + AMY), offline mode.
+ *   run.sh            correctness: piano and drums make sound, scheduling is sample-accurate
+ *   run.sh bench      how many piano voices one core sustains (also built for the unit by bench.sh)
+ *   (unit) live [s]   AAudio output: burst, buffer, latency, xruns while a quiet arpeggio plays
+ */
+#include "pse.h"
+#include "amy.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+static int fails;
+#define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL: " __VA_ARGS__); printf("\n"); } } while (0)
+
+static double now_s(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec + t.tv_nsec * 1e-9;
+}
+
+static double rms(const int16_t *b, int frames) {
+    double s = 0;
+    for (int i = 0; i < frames * 2; i++) s += (double)b[i] * b[i];
+    return sqrt(s / (frames * 2)) / 32768.0;
+}
+
+static int16_t buf[48000 * 2 * 4];
+
+static void start(int oscs, int voices, int defaults) {
+    pse_config c = pse_default_config();
+    c.output = PSE_OUT_NONE;
+    c.max_oscs = oscs;
+    c.max_voices = voices;
+    c.default_synths = defaults;
+    if (pse_start(&c) != 0) { printf("start failed: %s\n", pse_last_error()); exit(2); }
+}
+
+static int test(void) {
+    start(512, 64, 1);
+    /* Silence first. */
+    pse_render(buf, 4800);
+    CHECK(rms(buf, 4800) < 1e-4, "not silent at start (%g)", rms(buf, 4800));
+
+    /* Timing: a note scheduled at t+500 ms must start within one block of that. */
+    pse_send("i1iv8K256Z");
+    pse_render(buf, 4800);
+    uint64_t t = pse_clock_ms();
+    pse_send_at(t + 500, "i1n72l1Z");
+    pse_render(buf, 48000);
+    int onset = -1;
+    for (int i = 0; i < 48000; i++)
+        if (abs(buf[i * 2]) > 200) { onset = i; break; }
+    double onset_ms = onset * 1000.0 / AMY_SAMPLE_RATE;
+    printf("scheduled onset at %.2f ms (want 500, block %d frames = %.2f ms)\n", onset_ms,
+           AMY_BLOCK_SIZE, AMY_BLOCK_SIZE * 1000.0 / AMY_SAMPLE_RATE);
+    CHECK(onset >= 0 && fabs(onset_ms - 500) < 2.0 * AMY_BLOCK_SIZE * 1000.0 / AMY_SAMPLE_RATE,
+          "onset %.2f ms off", onset_ms);
+    pse_send("i1n72l0Z");
+    pse_render(buf, 48000);
+
+    /* Piano chord, 1 s. */
+    t = pse_clock_ms();
+    pse_send_at(t + 100, "i1n60l0.8Z");
+    pse_send("i1n64l0.8Z");
+    pse_send("i1n67l0.8Z");
+    pse_render(buf, 48000);
+    double r = rms(buf, 48000);
+    printf("piano chord rms %.4f\n", r);
+    CHECK(r > 0.005, "piano is silent");
+    pse_send("i1n60l0Z");
+    pse_send("i1n64l0Z");
+    pse_send("i1n67l0Z");
+
+    /* Drums over MIDI channel 10 (default synths): note-on 36 kick. */
+    uint8_t on[3] = {0x99, 36, 120}, off[3] = {0x89, 36, 0};
+    pse_midi_in(on, 3);
+    pse_render(buf, 9600);
+    pse_midi_in(off, 3);
+    r = rms(buf, 9600);
+    printf("midi drum rms %.4f\n", r);
+    CHECK(r > 0.005, "MIDI drum is silent");
+
+    /* Tap returns the newest mono samples. */
+    static float tapv[4096];
+    int64_t end;
+    int n = pse_tap_read(tapv, 4096, &end);
+    CHECK(n == 4096 && end > 0, "tap read %d end %lld", n, (long long)end);
+
+    pse_stats_t s;
+    pse_stats(&s);
+    printf("rate %d block %d load avg %.3f max %.3f blocks %llu drops %u\n", s.sample_rate,
+           s.block_frames, s.render_load_avg, s.render_load_max, (unsigned long long)s.blocks,
+           s.queue_drops);
+    pse_stop();
+    printf(fails ? "%d FAILED\n" : "all ok\n", fails);
+    return fails ? 1 : 0;
+}
+
+/* Sustained polyphony: N piano notes held, measure render time per second of audio. */
+static int bench(void) {
+    int counts[] = {1, 4, 8, 12, 16, 24};
+    printf("voices  realtime_x  load_%%  (piano, patch 256, %d Hz, block %d)\n", AMY_SAMPLE_RATE, AMY_BLOCK_SIZE);
+    for (unsigned k = 0; k < sizeof counts / sizeof counts[0]; k++) {
+        int v = counts[k];
+        start(v * 25 + 16, v + 2, 0);
+        char m[64];
+        snprintf(m, sizeof m, "i1iv%dK256Z", v);
+        pse_send(m);
+        pse_render(buf, 4800);
+        for (int i = 0; i < v; i++) {
+            snprintf(m, sizeof m, "i1n%dl0.7Z", 36 + i * 3);
+            pse_send(m);
+        }
+        pse_render(buf, 4800);
+        double t0 = now_s();
+        int secs = 4;
+        for (int s = 0; s < secs; s++) pse_render(buf, 48000);
+        double dt = now_s() - t0;
+        printf("%6d  %10.1f  %6.1f\n", v, secs / dt, 100.0 * dt / secs);
+        pse_stop();
+    }
+    /* Juno pad (patch 0) for comparison. */
+    start(128, 16, 0);
+    pse_send("i2iv8K0Z");
+    pse_render(buf, 4800);
+    for (int i = 0; i < 8; i++) {
+        char m[32];
+        snprintf(m, sizeof m, "i2n%dl0.7Z", 48 + i * 2);
+        pse_send(m);
+    }
+    double t0 = now_s();
+    for (int s = 0; s < 4; s++) pse_render(buf, 48000);
+    double dt = now_s() - t0;
+    printf("juno x8 %10.1f  %6.1f\n", 4 / dt, 100.0 * dt / 4);
+    pse_stop();
+    return 0;
+}
+
+#ifdef __ANDROID__
+#include <unistd.h>
+/* Live AAudio: a quiet piano arpeggio for `secs`, then the stream numbers (unit only). */
+static int live(int secs) {
+    pse_config c = pse_default_config();
+    c.output = PSE_OUT_AAUDIO;
+    if (pse_start(&c) != 0) { printf("aaudio start failed: %s\n", pse_last_error()); return 2; }
+    pse_send("i1iv8K256Z");
+    usleep(300 * 1000);
+    int notes[] = {60, 64, 67, 72};
+    for (int i = 0; i < secs * 4; i++) {
+        char m[48];
+        snprintf(m, sizeof m, "i1n%dl0.25Z", notes[i % 4]);
+        pse_send(m);
+        usleep(250 * 1000);
+        snprintf(m, sizeof m, "i1n%dl0Z", notes[i % 4]);
+        pse_send(m);
+    }
+    usleep(500 * 1000);
+    pse_stats_t s;
+    pse_stats(&s);
+    printf("live: burst %d buffer %d cap %d perf %d (12=low-latency) share %d (0=exclusive)\n",
+           s.burst_frames, s.buffer_frames, s.buffer_capacity, s.perf_mode, s.sharing_mode);
+    printf("live: latency %.1f ms xruns %d load avg %.3f max %.3f blocks %llu deferred %u drops %u\n",
+           s.latency_ms, s.xruns, s.render_load_avg, s.render_load_max,
+           (unsigned long long)s.blocks, s.queue_deferred, s.queue_drops);
+    pse_stop();
+    return 0;
+}
+#endif
+
+int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "bench")) return bench();
+#ifdef __ANDROID__
+    if (argc > 1 && !strcmp(argv[1], "live")) return live(argc > 2 ? atoi(argv[2]) : 5);
+#endif
+    return test();
+}

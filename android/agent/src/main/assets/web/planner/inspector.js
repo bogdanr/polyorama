@@ -5,7 +5,9 @@ import { html, useState, useRef } from '../vendor/preact-htm.js'
 import * as D from './kernel/doc.js'
 import { projectorModels, projectorModel, SENSORS, CUSTOM_TEMPLATE } from './kernel/catalog.js'
 import { t } from './i18n.js'
-import { Num, Text, Check, Slider, Card, Btn, fmt } from './ui.js'
+import { Num, Text, Check, Slider, Card, Btn, Seg, fmt } from './ui.js'
+import { walls } from './kernel/geom.js'
+import { imageRect, solvePose, squarePose, resized, canZoomInPlace } from './kernel/place.js'
 
 /** Clone → edit → normalise: every edit is a fresh document (undo keeps the old one). */
 const edit = (doc, fn) => { const d = JSON.parse(JSON.stringify(doc)); fn(d); return D.normalize(d) }
@@ -140,6 +142,59 @@ function Dial({ value, onLive, onCommit, color }) {
   </svg>`
 }
 
+// ---- image section (plan image-drag phase 4) -----------------------------------------------------
+
+const surfName = id => (id === 'floor' ? t('floor') : id === 'ceiling' ? t('ceiling') : t('wall_n', { n: +id.slice(1) + 1 }))
+
+/**
+ * Applies an image target (surface coords + width) to projector `id`; returns {doc, clamped}.
+ * Used by the inspector fields and the +/− keys (planner.js).
+ */
+export function applyImage(doc, id, fn) {
+  const ws = walls(doc.room), p = doc.projectors.find(x => x.id === id), r = p && imageRect(doc, ws, p)
+  if (!r) return { doc: null, clamped: 'angle' }
+  const tgt = fn(r, p)
+  const res = tgt === 'square' ? squarePose(doc, ws, p) : solvePose(doc, ws, p, tgt.target, { mode: tgt.mode, rect: r })
+  if (!res.patch) return { doc: null, clamped: res.clamped }
+  return { doc: edit(doc, d => { Object.assign(d.projectors.find(x => x.id === id), res.patch) }), clamped: res.clamped }
+}
+
+/** Zoom step: width × k, by moving the projector or, if chosen, by zooming in place. */
+export function zoomImage(doc, id, k) {
+  return applyImage(doc, id, (r, p) => ({ target: resized(r, r.w * k), mode: p.resize === 'zoom' ? 'zoom' : 'move' }))
+}
+
+function ImageSection({ doc, dv, commit, m }) {
+  const [note, setNote] = useState(null)
+  const ws = walls(doc.room), r = imageRect(doc, ws, dv)
+  if (!r) return html`<h4>${t('sec_image')}</h4><p class="dim small">${t('no_hit')}</p>`
+  const go = fn => { const o = applyImage(doc, dv.id, fn); if (o.doc) commit(o.doc); setNote(o.clamped || null) }
+  const mode = dv.resize === 'zoom' ? 'zoom' : 'move'
+  const setW = w => go(() => ({ target: resized(r, w), mode }))
+  const wall = r.kind === 'wall'
+  const p = doc.projectors.find(x => x.id === dv.id)
+  return html`<h4>${t('sec_image')}</h4>
+    <p class="small">${t('img_where', { s: surfName(r.surface), w: fmt(r.w / 100, 2), h: fmt(r.h / 100, 2), d: fmt(r.distance / 100, 2) })}${dv.zoom ? ' · ' + t('img_zoomed', { z: Math.round(dv.zoom * 100) }) : ''}</p>
+    <div class="row">
+      <${Btn} kind="sm" title="−" onClick=${() => setW(r.w / 1.1)}>−<//>
+      <${Num} label=${t('img_width')} value=${Math.round(r.w)} unit="cm" min=${10} onChange=${v => setW(v)} />
+      <${Btn} kind="sm" title="+" onClick=${() => setW(r.w * 1.1)}>+<//>
+    </div>
+    <div class="row2">
+      <${Num} label=${wall ? t('img_along') : 'x'} value=${Math.round(r.cu)} unit="cm" onChange=${v => go(() => ({ target: { surface: r.surface, u: v, v: r.cv, width: r.w }, mode: 'move' }))} />
+      <${Num} label=${wall ? t('img_height') : 'y'} value=${Math.round(r.cv)} unit="cm" onChange=${v => go(() => ({ target: { surface: r.surface, u: r.cu, v, width: r.w }, mode: 'move' }))} />
+    </div>
+    ${canZoomInPlace(m) && html`<div class="fh"><${Seg} small value=${mode} onChange=${v => commit(edit(doc, d => { const x = d.projectors.find(y => y.id === dv.id); if (v === 'zoom') x.resize = 'zoom'; else delete x.resize }))}
+      options=${[['move', t('resize_move')], ['zoom', m.throw_range ? t('resize_optical') : t('resize_digital')]]} />
+      <p class="help">${mode === 'zoom' ? (m.throw_range ? t('resize_optical_tip') : t('resize_digital_tip')) : t('resize_move_tip')}</p></div>`}
+    <div class="btns">
+      <${Btn} kind="sm" onClick=${() => go(() => 'square')}>${t('square')}<//>
+      ${dv.zoom && html`<${Btn} kind="sm" onClick=${() => commit(edit(doc, d => { delete d.projectors.find(y => y.id === dv.id).zoom }))}>${t('zoom_reset')}<//>`}
+    </div>
+    ${note && html`<p class="warn small">⚠ ${t('clamp_' + note + (note === 'floor' && p?.mount !== 'hang' ? '_stand' : ''))}</p>`}
+    <p class="dim small">${t('img_tip')}</p>`
+}
+
 // ---- inspector --------------------------------------------------------------------------------
 
 export function DeviceEditor({ doc, sel, setSel, commit, live, aim, setAim, res, openModels, close }) {
@@ -174,6 +229,8 @@ export function DeviceEditor({ doc, sel, setSel, commit, live, aim, setAim, res,
     <${Slider} label=${t('height_lens')} value=${dv.height} min=${0} max=${H} unit="cm"
       onLive=${v => liveSet(x => { x.height = v })} onCommit=${(v, b) => commitField('height', v, b)} />
     <div class="marks"><span>${t('floor')} 0</span><span>${dv.mount === 'hang' ? t('below_ceiling', { d: Math.round(below) }) : ''}</span><span>${t('ceiling')} ${H}</span></div>
+
+    ${isP && html`<${ImageSection} doc=${doc} dv=${dv} commit=${commit} m=${m} />`}
 
     <h4>${t('sec_dir')}</h4>
     <div class="dir">

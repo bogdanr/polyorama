@@ -24,4 +24,9 @@ include(":probe")
 //   :core   shared pure-Kotlin logic (SNTP, timeline, sync), unit-tested on the host (lane H)
 //   :agent  the real app, io.github.bogdanr.polyorama.agent (lane A)
 //   :kinect native Kinect v1 library (libusb + libfreenect + body pipeline), used by :agent
-listOf("core", "kinect", "agent").filter { file(it).isDirectory }.forEach { include(":$it") }
+// Reusable media modules (plan 2026-10-15-polyorama-kinect-instruments-v5): each stands alone.
+//   :synth          AMY synth engine + AAudio output (instruments, Synth Lab, ambient, player)
+//   :musicviz       projectM visualizer on a GL surface (music player, instruments, parties)
+//   :audiofeatures  aubio onset/tempo/pitch on any audio buffer (mics, taps, other apps)
+listOf("core", "kinect", "synth", "musicviz", "audiofeatures", "agent")
+    .filter { file(it).isDirectory }.forEach { include(":$it") }

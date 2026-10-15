@@ -1,0 +1,145 @@
+package io.github.bogdanr.polyorama.synth
+
+import java.util.Locale
+
+/**
+ * The process-wide synth engine (AMY + AAudio). Several users (an ambient scene, a Kinect
+ * instrument, the Synth Lab, the music player) share one engine: each [acquire]s it and
+ * [release]s it; the engine stops when the last user leaves. The first user's [Config] wins.
+ *
+ * Messages are AMY wire strings (https://github.com/shorepine/amy, docs/api.md), e.g.
+ * `i1iv8K256Z` (synth 1 = 8-voice piano) and `i1n60l0.8Z` (note 60, velocity 0.8).
+ * Scheduling: [nowMs] is the engine clock (rendered samples); [msAtNanoTime] maps a
+ * System.nanoTime() moment (e.g. a Kinect impact time) to the engine time heard then.
+ */
+object Synth {
+    data class Config(
+        val output: Int = SynthNative.OUT_AAUDIO,
+        val maxOscs: Int = 512,
+        val maxVoices: Int = 64,
+        val reverb: Boolean = true,
+        val chorus: Boolean = true,
+        val echo: Boolean = true,
+        /** AMY's MIDI-ready synths: Juno ch 1, DX7 ch 2, drums ch 10, ... */
+        val defaultSynths: Boolean = true,
+        val tapFrames: Int = 8192,
+        val lowLatency: Boolean = true,
+        val bufferBursts: Int = 2,
+    ) {
+        internal fun toArray() = intArrayOf(
+            output, maxOscs, maxVoices, b(reverb), b(chorus), b(echo), b(defaultSynths),
+            tapFrames, b(lowLatency), bufferBursts,
+        )
+
+        private fun b(v: Boolean) = if (v) 1 else 0
+    }
+
+    data class Stats(
+        val running: Boolean,
+        val sampleRate: Int,
+        val blockFrames: Int,
+        val loadAvg: Double,
+        val loadMax: Double,
+        val blocks: Long,
+        val queueDrops: Long,
+        val queueDeferred: Long,
+        val xruns: Int,
+        val burstFrames: Int,
+        val bufferFrames: Int,
+        val bufferCapacity: Int,
+        val lowLatency: Boolean,
+        val exclusive: Boolean,
+        val latencyMs: Double,
+        val amyOom: Long,
+    )
+
+    /** AMY's piano (additive, University of Iowa analysis) and other built-in patch numbers. */
+    const val PATCH_JUNO_FIRST = 0
+    const val PATCH_DX7_FIRST = 128
+    const val PATCH_PIANO = 256
+
+    private val lock = Any()
+    private var users = 0
+
+    /** Starts the engine if needed. Throws if the output can't be opened. */
+    fun acquire(config: Config = Config()) {
+        synchronized(lock) {
+            if (users == 0) {
+                val r = SynthNative.start(config.toArray())
+                if (r != 0) throw IllegalStateException("synth start failed ($r): ${SynthNative.lastError()}")
+            }
+            users++
+        }
+    }
+
+    fun release() {
+        synchronized(lock) {
+            if (users == 0) return
+            if (--users == 0) SynthNative.stop()
+        }
+    }
+
+    val running: Boolean get() = synchronized(lock) { users > 0 }
+
+    /** Plays the wire message as soon as possible (next block, ~2.7 ms). False if the queue is full. */
+    fun send(wire: String): Boolean = SynthNative.send(wire) == 0
+
+    /** Plays the wire message at engine time [atMs] (past times play at once). */
+    fun sendAt(atMs: Long, wire: String): Boolean = SynthNative.sendAt(atMs, wire) == 0
+
+    fun midiIn(bytes: ByteArray, off: Int = 0, len: Int = bytes.size): Boolean =
+        SynthNative.midiIn(bytes, off, len) == 0
+
+    fun nowMs(): Long = SynthNative.clockMs()
+
+    /** Engine time heard at System.nanoTime() [ns], or -1 before the output reported timing. */
+    fun msAtNanoTime(ns: Long): Long = SynthNative.msForMonotonicNs(ns)
+
+    // --- convenience wrappers around common wire messages ---------------------------------------
+
+    fun loadPatch(synth: Int, patch: Int, voices: Int) = send("i${synth}iv${voices}K${patch}Z")
+
+    fun noteOn(synth: Int, note: Int, velocity: Float, atMs: Long = -1) =
+        wire(atMs, "i${synth}n${note}l${f(velocity.coerceIn(0.001f, 1f))}Z")
+
+    fun noteOff(synth: Int, note: Int, atMs: Long = -1) = wire(atMs, "i${synth}n${note}l0Z")
+
+    /** Drops pending events and releases every sounding note (AMY RESET_EVENTS | RESET_ALL_NOTES). */
+    fun panic() = send("S${65536 or 131072}Z")
+
+    private fun wire(atMs: Long, m: String) = if (atMs < 0) send(m) else sendAt(atMs, m)
+
+    private fun f(v: Float) = String.format(Locale.ROOT, "%.3f", v)
+
+    // --- analysis and health --------------------------------------------------------------------
+
+    /**
+     * Newest [frames] samples of the mono mix (oldest first) into [dst]; returns the count.
+     * [endFrame], if given, receives the output frame index just after the last sample.
+     */
+    fun tap(dst: FloatArray, frames: Int = dst.size, endFrame: LongArray? = null): Int =
+        SynthNative.tapRead(dst, frames, endFrame)
+
+    fun stats(reset: Boolean = false): Stats {
+        val v = DoubleArray(SynthNative.ST_N)
+        SynthNative.stats(v, reset)
+        return Stats(
+            running = v[SynthNative.ST_RUNNING] != 0.0,
+            sampleRate = v[SynthNative.ST_RATE].toInt(),
+            blockFrames = v[SynthNative.ST_BLOCK].toInt(),
+            loadAvg = v[SynthNative.ST_LOAD_AVG],
+            loadMax = v[SynthNative.ST_LOAD_MAX],
+            blocks = v[SynthNative.ST_BLOCKS].toLong(),
+            queueDrops = v[SynthNative.ST_QUEUE_DROPS].toLong(),
+            queueDeferred = v[SynthNative.ST_QUEUE_DEFERRED].toLong(),
+            xruns = v[SynthNative.ST_XRUNS].toInt(),
+            burstFrames = v[SynthNative.ST_BURST].toInt(),
+            bufferFrames = v[SynthNative.ST_BUFFER].toInt(),
+            bufferCapacity = v[SynthNative.ST_CAPACITY].toInt(),
+            lowLatency = v[SynthNative.ST_PERF_MODE].toInt() == 12, // AAUDIO_PERFORMANCE_MODE_LOW_LATENCY
+            exclusive = v[SynthNative.ST_SHARING_MODE].toInt() == 0, // AAUDIO_SHARING_MODE_EXCLUSIVE
+            latencyMs = v[SynthNative.ST_LATENCY_MS],
+            amyOom = v[SynthNative.ST_AMY_OOM].toLong(),
+        )
+    }
+}

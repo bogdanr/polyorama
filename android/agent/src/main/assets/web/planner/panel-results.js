@@ -83,6 +83,14 @@ export function ResultsPanel({ doc, res, busy, validation, heat, setHeat, scale,
         <div><b>${fmt(r.shadow, 2)} m²</b><span>${t('r_shadow')}</span></div>
       </div>
     <//>
+    ${doc.projectors.length > 1 && html`<${Card} title=${t('r_overlaps') + (res.overlaps?.length ? ` · ${res.overlaps.length}` : '')}>
+      <p class="dim small">${t('overlaps_tip')}</p>
+      ${res.overlaps?.length ? html`<ul class="warns info">${res.overlaps.map(o => html`<li class="click" title=${t('warn_click')} onClick=${() => { const s = find(o.a); if (s) setSel(s) }}>${o.stacked ? t('ov_stacked', { a: o.a, b: o.b, ratio: fmt(o.ratio, 1) }) : t('ov_pair', { a: o.a, b: o.b, area: fmt(o.area, 2), ratio: fmt(o.ratio, 1), where: surfaceName(o.surface) })}</li>`)}</ul>` : html`<p class="dim">${t('ov_none')}</p>`}
+      <div class="row"><label class="dim small">${t('blend')}</label>
+        <input type="range" min="0" max="30" step="1" value=${doc.settings.blend || 0} onChange=${e => commit(edit(doc, x => { x.settings.blend = +e.target.value }))} />
+        <span class="small">${doc.settings.blend || 0} %</span></div>
+      <p class="dim small">${t('blend_tip')}</p>
+    <//>`}
     <${Card} title=${t('r_projectors')}>
       <div class="tbl"><table>
         <thead><tr><th></th><th>${t('c_image')}</th><th>${t('c_lux')}</th><th>cd/m²</th><th>px/cm</th><th>${t('c_lost')}</th><th>${t('c_gain')}</th></tr></thead>

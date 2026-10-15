@@ -10,7 +10,7 @@ import { t, getLang, setLang } from './i18n.js'
 import { Btn, Seg, download, pickFile } from './ui.js'
 import { RoomPanel, SelectionPanel } from './panel-room.js'
 import { DevicesPanel, newDevice } from './panel-devices.js'
-import { ModelPicker, CustomModelDialog, storeModel } from './inspector.js'
+import { ModelPicker, CustomModelDialog, storeModel, zoomImage, applyImage } from './inspector.js'
 import { ResultsPanel, groupWarnings } from './panel-results.js'
 
 const SAVE_KEY = 'polyorama.planner.doc', HINT_KEY = 'polyorama.planner.hints'
@@ -141,7 +141,7 @@ function App({ init }) {
     import('./scene3d.js').then(m => {
       if (dead) return
       if (!m.webgl2Available()) { setNo3d(true); window.__planner3d = 'none'; return }
-      scene.current = new m.Scene3D(sceneEl.current, { select: s => setSel(s), aimAt: p => aimRef.current(p), live, commit })
+      scene.current = new m.Scene3D(sceneEl.current, { select: s => setSel(s), aimAt: p => aimRef.current(p), live, commit: (d, b) => commit(D.normalize(d), b) })
       force(x => x + 1)
     }).catch(e => { console.warn('3D view', e); setNo3d(true) })
     return () => { dead = true; scene.current?.destroy() }
@@ -152,6 +152,7 @@ function App({ init }) {
 
   // Ready/idle flags for the headless screenshots.
   useEffect(() => {
+    window.__planner = { plan: plan.current, scene: scene.current, doc: () => docRef.current, undoDepth: () => hist.current.past.length }   // headless UI tests
     window.__plannerReady = !!(scene.current || no3d)
     window.__plannerIdle = !busy && (validation.errors.length > 0 || doc.room.corners.length < 3 || !!res)
   })
@@ -185,6 +186,17 @@ function App({ init }) {
       PageUp: x => { x.height = Math.min(docRef.current.room.height, x.height + step / 2) }, PageDown: x => { x.height = Math.max(0, x.height - step / 2) },
       q: x => { x.yaw = ((x.yaw + a + 540) % 360) - 180 }, e: x => { x.yaw = ((x.yaw - a + 540) % 360) - 180 },
       w: x => { x.pitch = Math.min(90, x.pitch + a) }, s: x => { x.pitch = Math.max(-90, x.pitch - a) },
+    }
+    // Projector image: +/− zoom 10 % (Shift 2 %), Alt+arrows move the image 10 cm (Shift 1).
+    if (sel.type === 'projector') {
+      const zk = { '+': 1, '=': 1, '-': -1, '_': -1 }[e.key]
+      const ad = e.altKey && { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key]
+      if (zk || ad) {
+        const o = zk ? zoomImage(docRef.current, sel.id, Math.pow(e.shiftKey ? 1.02 : 1.1, zk))
+          : applyImage(docRef.current, sel.id, r => ({ target: { surface: r.surface, u: r.cu + ad[0] * step, v: r.cv + ad[1] * step, width: r.w }, mode: 'move' }))
+        if (o.doc) commit(o.doc)
+        return true
+      }
     }
     const fn = fns[e.key.length === 1 ? e.key.toLowerCase() : e.key]
     if (!fn) return false

@@ -117,17 +117,21 @@ export function projectorFrame(doc, p) {
   let R = B.r, U = B.u
   if (p.flip) { R = neg(R); U = neg(U) }
   if (p.portrait) { const t = R; R = U; U = neg(t) }
-  const tw = 1 / m.throw_ratio, th = tw * m.res[1] / m.res[0]
+  // Optical zoom (custom models with a throw range) changes the throw; digital zoom shrinks the
+  // image and the flux with it (zoom², see evalProjector), so lux and px/cm stay the same.
+  const tr = m.throw_range && p.throw ? Math.max(m.throw_range[0], Math.min(m.throw_range[1], p.throw)) : m.throw_ratio
+  const zoom = m.throw_range ? 1 : Math.max(m.digital_zoom || 1, Math.min(1, p.zoom || 1))
+  const tw = zoom / tr, th = tw * m.res[1] / m.res[0]
   const vlo = th * (m.offset / 200 - 0.5)
-  return { model: m, O: { x: p.x, y: p.y, z: p.height }, F: B.f, R, U, tw, th, vlo }
+  return { model: m, O: { x: p.x, y: p.y, z: p.height }, F: B.f, R, U, tw, th, vlo, zoom }
 }
 
 function evalProjector(ctx, doc, p) {
   const fr = projectorFrame(doc, p), m = fr.model
   const { O, F, R, U, tw, th, vlo } = fr
-  const flux = lumensOf(m, doc.settings.lumens) * p.gain
+  const flux = lumensOf(m, doc.settings.lumens) * p.gain * fr.zoom * fr.zoom
   const k = flux * 1e4 / (tw * th)                    // lux at depth 1 cm on the perpendicular plane
-  const kpx = m.res[0] * m.res[1] / (tw * th)         // pixels per cm² at depth 1 cm
+  const kpx = m.res[0] * m.res[1] * fr.zoom * fr.zoom / (tw * th)         // pixels per cm² at depth 1 cm
   const U1 = 1 - m.uniformity, norm = 1 / (1 - U1 / 3)
   const per = {}
   const st = { hit: 0, lost: 0, zone: 0, area: 0, min: Infinity, max: 0, pxSum: 0, cosSum: 0, bySurf: {}, depthSum: 0 }
@@ -283,10 +287,12 @@ export function simulate(doc, opt = {}) {
   const sens = combineSensors(ctx, S)
   const compare = {}
   if (doc.sensors.length) for (const v of ['kinect_v1', 'kinect_v2']) compare[v] = override === v ? sens.summary : combineSensors(ctx, runSensors(v)).summary
+  const overlaps = fields.__overlaps
+  delete fields.__overlaps
   const room = roomMetrics(ctx, doc, fields, P)
   const res = {
     step: ctx.step, ms: 0, cached: hits,
-    room, projectors: P.map(r => r.stats), sensors: S.map(r => r.stats), sensorSummary: sens.summary, compare,
+    room, overlaps, projectors: P.map(r => r.stats), sensors: S.map(r => r.stats), sensorSummary: sens.summary, compare,
     surfaces: ctx.surfaces.map(s => ({
       id: s.id, kind: s.kind, wall: s.wall, cols: s.cols, rows: s.rows, du: s.du, dv: s.dv, bb: s.bb, length: s.length,
       height: s.height, rho: s.rho, mask: s.mask, ...fields[s.id], sensor: s.kind === 'floor' ? sens.floor : null,
@@ -310,7 +316,7 @@ export function linearRGB(hex) {
  * already per projector, overlaps add (cyan + amber → whitish): the realistic 3D view paints it.
  */
 function combineLight(ctx, doc, P) {
-  const out = {}
+  const out = {}, pairs = {}
   const cols = P.map((r, j) => {
     const c = linearRGB(doc.projectors[j]?.color), Y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
     return Y > 0 ? c.map(x => x / Y) : [1, 1, 1]
@@ -334,7 +340,28 @@ function combineLight(ctx, doc, P) {
     })
     for (let i = 0; i < n; i++) { lum[i] = k * lux[i]; if (count[i]) shadow[i] = 0 }
     out[s.id] = { lux, lum, px, count, shadow, rgb }
+    // Pairwise overlaps (plan image-drag 5.1): area and how much brighter the overlap is than the
+    // brighter of the two alone.
+    const L = P.map(r => r.per[s.id]?.lux || null)
+    for (let i = 0; i < n; i++) {
+      if (count[i] < 2 || !isSurf(s.mask[i])) continue
+      for (let a = 0; a < L.length; a++) {
+        const ea = L[a] ? L[a][i] : 0
+        if (!(ea > 0)) continue
+        for (let b = a + 1; b < L.length; b++) {
+          const eb = L[b] ? L[b][i] : 0
+          if (!(eb > 0)) continue
+          const key = a + ',' + b, o = pairs[key] || (pairs[key] = { a, b, area: 0, ratio: 0, surf: {} })
+          o.area += s.cellArea; o.ratio += (ea + eb) / Math.max(ea, eb) * s.cellArea; o.surf[s.id] = (o.surf[s.id] || 0) + s.cellArea
+        }
+      }
+    }
   }
+  out.__overlaps = Object.values(pairs).map(o => {
+    const A = P[o.a].stats, B = P[o.b].stats, area = o.area / 1e4
+    return { a: A.name, b: B.name, area, ratio: o.ratio / o.area, surface: Object.entries(o.surf).sort((x, y) => y[1] - x[1])[0][0],
+      stacked: area > 0.9 * Math.min(A.area || Infinity, B.area || Infinity) }
+  }).filter(o => o.area > 0.005).sort((x, y) => y.area - x.area)
   return out
 }
 
@@ -476,7 +503,8 @@ function warnings(ctx, doc, res) {
     const g = P.filter(p => p.mainKind === kind && p.lum > 0)
     if (g.length < 2) continue
     const lo = g.reduce((a, b) => (b.lum < a.lum ? b : a)), hi = g.reduce((a, b) => (b.lum > a.lum ? b : a))
-    if (hi.lum / lo.lum > 1.3) W.push({ key: 'w_mismatch', a: hi.name, b: lo.name, ratio: hi.lum / lo.lum, kind })
+    const stacked = (res.overlaps || []).some(o => o.stacked && [o.a, o.b].includes(hi.name) && [o.a, o.b].includes(lo.name))
+    if (hi.lum / lo.lum > 1.3 && !stacked) W.push({ key: 'w_mismatch', a: hi.name, b: lo.name, ratio: hi.lum / lo.lum, kind })
   }
   for (const p of P) {
     const g = P.filter(q => q.mainKind === p.mainKind && q.lum > 0)
@@ -484,7 +512,6 @@ function warnings(ctx, doc, res) {
     const dp = doc.projectors.find(x => x.id === p.id)
     p.suggestedGain = p.lum > 0 && lo > 0 ? Math.round(dp.gain * lo / p.lum * 100) / 100 : dp.gain
   }
-  if (res.room.overlap > 0.01) W.push({ key: 'w_overlap', area: res.room.overlap })
   for (const s of doc.sensors) if (!pointInPolygon(s, ctx.poly) || s.height <= 0 || s.height >= ctx.height) W.push({ key: 'w_sensor_outside', name: s.name })
   if (S.some(s => !s.supported)) W.push({ key: 'w_v2_unsupported' })
   for (const s of S) {

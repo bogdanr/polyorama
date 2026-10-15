@@ -1,0 +1,120 @@
+/* JNI for io.github.bogdanr.polyorama.synth.SynthNative: a thin mirror of pse.h. */
+#include <jni.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "pse.h"
+
+#define FN(name) Java_io_github_bogdanr_polyorama_synth_SynthNative_##name
+
+/* cfg: output, maxOscs, maxVoices, reverb, chorus, echo, defaultSynths, tapFrames, lowLatency,
+ * bufferBursts (SynthNative.CFG_*). */
+JNIEXPORT jint JNICALL FN(start)(JNIEnv *env, jclass cls, jintArray cfg) {
+    (void)cls;
+    pse_config c = pse_default_config();
+    jint v[10];
+    if ((*env)->GetArrayLength(env, cfg) < 10) return -100;
+    (*env)->GetIntArrayRegion(env, cfg, 0, 10, v);
+    c.output = v[0];
+    c.max_oscs = v[1];
+    c.max_voices = v[2];
+    c.reverb = v[3];
+    c.chorus = v[4];
+    c.echo = v[5];
+    c.default_synths = v[6];
+    c.tap_frames = v[7];
+    c.low_latency = v[8];
+    c.buffer_bursts = v[9];
+    return pse_start(&c);
+}
+
+JNIEXPORT void JNICALL FN(stop)(JNIEnv *env, jclass cls) {
+    (void)env;
+    (void)cls;
+    pse_stop();
+}
+
+JNIEXPORT jstring JNICALL FN(lastError)(JNIEnv *env, jclass cls) {
+    (void)cls;
+    return (*env)->NewStringUTF(env, pse_last_error());
+}
+
+JNIEXPORT jint JNICALL FN(send)(JNIEnv *env, jclass cls, jstring wire) {
+    (void)cls;
+    const char *s = (*env)->GetStringUTFChars(env, wire, NULL);
+    if (!s) return -1;
+    int r = pse_send(s);
+    (*env)->ReleaseStringUTFChars(env, wire, s);
+    return r;
+}
+
+JNIEXPORT jint JNICALL FN(sendAt)(JNIEnv *env, jclass cls, jlong atMs, jstring wire) {
+    (void)cls;
+    const char *s = (*env)->GetStringUTFChars(env, wire, NULL);
+    if (!s) return -1;
+    int r = pse_send_at((uint64_t)atMs, s);
+    (*env)->ReleaseStringUTFChars(env, wire, s);
+    return r;
+}
+
+JNIEXPORT jint JNICALL FN(midiIn)(JNIEnv *env, jclass cls, jbyteArray b, jint off, jint len) {
+    (void)cls;
+    if (len <= 0 || len > 4096) return -1;
+    uint8_t tmp[4096];
+    (*env)->GetByteArrayRegion(env, b, off, len, (jbyte *)tmp);
+    if ((*env)->ExceptionCheck(env)) return -1;
+    return pse_midi_in(tmp, len);
+}
+
+JNIEXPORT jint JNICALL FN(render)(JNIEnv *env, jclass cls, jshortArray out, jint frames) {
+    (void)cls;
+    if (frames <= 0 || (*env)->GetArrayLength(env, out) < frames * 2) return -1;
+    jshort *p = (*env)->GetShortArrayElements(env, out, NULL);
+    int r = pse_render((int16_t *)p, frames);
+    (*env)->ReleaseShortArrayElements(env, out, p, 0);
+    return r;
+}
+
+JNIEXPORT jlong JNICALL FN(clockMs)(JNIEnv *env, jclass cls) {
+    (void)env;
+    (void)cls;
+    return (jlong)pse_clock_ms();
+}
+
+JNIEXPORT jlong JNICALL FN(msForMonotonicNs)(JNIEnv *env, jclass cls, jlong ns) {
+    (void)env;
+    (void)cls;
+    return (jlong)pse_ms_for_monotonic_ns((int64_t)ns);
+}
+
+/* Returns frames copied; endFrame[0] = output frame just after the last sample. */
+JNIEXPORT jint JNICALL FN(tapRead)(JNIEnv *env, jclass cls, jfloatArray dst, jint frames,
+                                   jlongArray endFrame) {
+    (void)cls;
+    int cap = (*env)->GetArrayLength(env, dst);
+    if (frames > cap) frames = cap;
+    if (frames <= 0) return 0;
+    jfloat *p = (*env)->GetPrimitiveArrayCritical(env, dst, NULL);
+    int64_t end = 0;
+    int n = pse_tap_read(p, frames, &end);
+    (*env)->ReleasePrimitiveArrayCritical(env, dst, p, 0);
+    if (endFrame && (*env)->GetArrayLength(env, endFrame) > 0) {
+        jlong e = end;
+        (*env)->SetLongArrayRegion(env, endFrame, 0, 1, &e);
+    }
+    return n;
+}
+
+/* Layout: SynthNative.ST_* (doubles; counters fit exactly below 2^53). */
+JNIEXPORT void JNICALL FN(stats)(JNIEnv *env, jclass cls, jdoubleArray out, jboolean reset) {
+    (void)cls;
+    pse_stats_t s;
+    pse_stats(&s);
+    if (reset) pse_stats_reset();
+    jdouble v[19] = {s.running, s.output, s.sample_rate, s.block_frames, s.channels,
+                     s.render_load_avg, s.render_load_max, (double)s.blocks, (double)s.frames_out,
+                     s.queue_drops, s.queue_deferred, s.xruns, s.burst_frames, s.buffer_frames,
+                     s.buffer_capacity, s.perf_mode, s.sharing_mode, s.latency_ms, s.amy_oom};
+    int n = (*env)->GetArrayLength(env, out);
+    (*env)->SetDoubleArrayRegion(env, out, 0, n < 19 ? n : 19, v);
+}
