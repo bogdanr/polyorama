@@ -303,6 +303,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             // Standby plan v3 1.2: no guard modes. The guard always runs while the agent runs.
             p == "/api/guard" -> err("410 Gone", GUARD_GONE)
             m == "POST" && p == "/api/admin/remove" -> ok("result" to svc.power.removeAdmin())
+            m == "GET" && p == "/api/crashes" -> ok(Json.write(CrashLog.json(svc)) + "\n")
             m == "GET" && p == "/api/log" -> Reply("200 OK", AgentLog.dump(), "text/plain")
             m == "GET" && p == "/api/keys" -> Reply("200 OK", KeyLog.dump(), "text/plain")
             m == "POST" && p == "/api/identify" -> {
@@ -392,6 +393,14 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "GET" && p == "/api/kinect/audio" -> pass(k.audio())
             m == "POST" && p == "/api/kinect/audio/open" -> pass(k.audioOpen())
             m == "POST" && p == "/api/kinect/audio/close" -> pass(k.audioClose())
+            m == "GET" && p == "/api/kinect/audio/events" ->
+                pass(k.call("GET", "/audio/events?since=" + (q["since"]?.toLongOrNull() ?: 0L), 4000))
+            // Dev recorder (plan kinect-sound 0.4): raw mic audio, loopback only (adb forward), never relayed.
+            p == "/api/kinect/audio/rec" -> when {
+                !svc.security.isLocal(r0) -> err("403 Forbidden", "raw audio: loopback only (adb forward)")
+                m == "POST" -> pass(k.call("POST", "/audio/rec?s=" + (q["s"]?.toIntOrNull() ?: 10), 4000))
+                else -> pass(k.call("GET", "/audio/rec" + if (q["take"] == "1") "?take=1" else "", 15000))
+            }
             m == "GET" && p == "/api/kinect/room" -> ok(Json.write(k.roomJson()) + "\n")
             m == "POST" && p == "/api/kinect/place" -> {
                 val why = k.place(q, caller ?: "open")
@@ -784,6 +793,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 "awake_s" to svc.awakeSinceElapsed.let { if (it < 0) -1 else (SystemClock.elapsedRealtime() - it) / 1000 },
             ),
             "guard" to svc.guardJson(),
+            "crashes" to CrashLog.summary(svc),
             "clock" to Json.obj(
                 "ntp_host" to svc.ntpHost,
                 "ntp_source" to svc.ntpSource,
@@ -819,13 +829,13 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val v = c.view()
         return Json.obj(
             "wall" to p.wall, "name" to p.name, "peers" to p.peers.joinToString(","),
-            "display" to p.display.name.lowercase(),
+            "display" to p.display.name.lowercase(), "menu_bar" to p.menuBar.id,
             "idle" to p.idle.name.lowercase(), "idle_min" to p.idleMin, "tz" to p.tz,
             "lang" to p.lang.name.lowercase(),
             "apps" to p.apps.map { Json.obj("package" to it.packageName, "label" to it.label) },
             "cluster" to Json.obj(
                 "clustered" to v.clustered, "live" to v.live.joinToString(","), "active" to v.active,
-                "panorama_page" to v.panoramaPage, "page" to v.state.page,
+                "bar" to v.layout.bar.id, "on_bar" to v.state.bar, "page" to v.state.page,
                 "focus" to v.state.focus.joinToString(","), "overlay" to v.state.overlay.name.lowercase(),
                 "rev" to v.state.rev, "writer" to v.state.writer, "rx" to c.rx, "tx" to c.tx,
             ),
@@ -852,14 +862,12 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             val o = svc.settings.set(keys, who)
             if (o.error != null) return bad(o.error)
         }
-        // Apps page slots (apps plan v2, Phase C): per wall, comma-separated packages, empty = an empty slot.
+        // The Apps row (apps plan v2, Phase C; menu plan v8): per wall, comma-separated packages in order; empty entries are dropped.
         d["apps"]?.let { s ->
             val p = svc.cluster.prefs
             val pkgs = s.split(',').map { it.trim() }
-            p.apps = (0 until Tiles.APPS_SLOTS).map { i ->
-                val pkg = pkgs.getOrNull(i).orEmpty()
-                if (pkg.isEmpty()) LauncherPrefs.AppSlot("", "") else LauncherPrefs.AppSlot(pkg, Apps.label(svc.packageManager, pkg) ?: pkg)
-            }
+            p.apps = pkgs.filter { it.isNotEmpty() }.take(Tiles.APPS_MAX)
+                .map { pkg -> LauncherPrefs.AppSlot(pkg, Apps.label(svc.packageManager, pkg) ?: pkg) }
             HomeActivity.current?.runOnUiThread { HomeActivity.current?.refreshPages() }
         }
         val body = launcherObj()
@@ -879,7 +887,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             )
         }
         val slots = svc.cluster.prefs.apps.map { Json.obj("package" to it.packageName, "label" to it.label) }
-        return Json.obj("apps" to list, "slots" to slots, "count" to Tiles.APPS_SLOTS)
+        return Json.obj("apps" to list, "slots" to slots, "count" to Tiles.APPS_MAX)
     }
 
     /**

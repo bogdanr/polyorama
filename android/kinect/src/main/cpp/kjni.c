@@ -680,6 +680,7 @@ JNIEXPORT jint JNICALL FN(nativeGrid)(JNIEnv *env, jclass cls, jshortArray out) 
  * 16-bit beam-formed/echo-cancelled channel. Only levels and a coarse direction leave this file. */
 #include <math.h>
 #include <libfreenect_audio.h>
+#include "kaudio.h"
 
 static pthread_mutex_t amu = PTHREAD_MUTEX_INITIALIZER;   /* audio open/close */
 static pthread_mutex_t astat = PTHREAD_MUTEX_INITIALIZER; /* audio stats */
@@ -708,6 +709,15 @@ static int a_hist_n;
 
 static double dbfs(double ms) { return ms > 1e-14 ? 10 * log10(ms) : -120; }
 
+/* kaudio front end (plan kinect-sound D1): fed under astat by audio_in, onsets come back from the
+ * Kotlin aubio thread (ka_onset), events go out through nativeAudioEvents. */
+static ka_t *aka;
+
+/* Dev recorder (plan kinect-sound 0.4): raw 4-mic capture, int16 (top 16 bits of the int32 mics),
+ * interleaved, for host replay. Only through the dev route; never stored on the unit. */
+static int16_t *arec_buf;
+static long arec_cap, arec_n;
+
 static void audio_in(freenect_device *d, int n, int32_t *m1, int32_t *m2, int32_t *m3, int32_t *m4,
                      int16_t *canc, void *unk) {
     (void)d; (void)unk;
@@ -723,6 +733,11 @@ static void audio_in(freenect_device *d, int n, int32_t *m1, int32_t *m2, int32_
         }
         double cv = canc[i] / 32768.0;
         a_sq[4] += cv * cv;
+    }
+    if (aka) ka_push_i32(aka, (const int32_t *const *)m, n);
+    if (arec_buf) {
+        for (int i = 0; i < n && arec_n < arec_cap; i++, arec_n++)
+            for (int c = 0; c < 4; c++) arec_buf[arec_n * 4 + c] = (int16_t)(m[c][i] >> 16);
     }
     /* cross-correlation mic1 x mic4 inside this block (lags that stay inside it) */
     for (int l = -A_MAXLAG; l <= A_MAXLAG; l++) {
@@ -793,6 +808,10 @@ static void audio_close_locked(void) {
     if (ausb) { libusb_exit(ausb); ausb = NULL; }
     free(a_fw);
     a_fw = NULL;
+    pthread_mutex_lock(&astat);
+    if (aka) { ka_free(aka); aka = NULL; }
+    free(arec_buf); arec_buf = NULL; arec_cap = arec_n = 0;
+    pthread_mutex_unlock(&astat);
 }
 
 /* fw: audios.bin bytes or null (then only an already-booted audio part opens). */
@@ -835,6 +854,8 @@ JNIEXPORT jstring JNICALL FN(nativeAudioOpen)(JNIEnv *env, jclass cls, jbyteArra
     a_n = a_total = a_blocks = 0; a_peak = 0; a_rate = 0; a_hist_n = 0; a_dir = NAN;
     for (int c = 0; c < 5; c++) a_db[c] = -120;
     a_t0 = now_ms();
+    if (!aka) aka = ka_new((int)A_RATE, MIC_X);
+    else ka_reset(aka);
     pthread_mutex_unlock(&astat);
     freenect_set_audio_in_callback(adev, audio_in);
     r = freenect_start_audio(adev);
@@ -874,5 +895,124 @@ JNIEXPORT jdoubleArray JNICALL FN(nativeAudioStats)(JNIEnv *env, jclass cls) {
     int n = 13 + a_hist_n;
     jdoubleArray a = (*env)->NewDoubleArray(env, n);
     (*env)->SetDoubleArrayRegion(env, a, 0, n, v);
+    return a;
+}
+
+/* Mono mix for the aubio onset thread. out: float[]; start[0] = stream position of out[0].
+ * Returns the count (0 when nothing new or audio closed). */
+JNIEXPORT jint JNICALL FN(nativeAudioPull)(JNIEnv *env, jclass cls, jfloatArray out, jlongArray start) {
+    (void)cls;
+    static float buf[KA_RING];
+    jsize max = (*env)->GetArrayLength(env, out);
+    if (max > KA_RING) max = KA_RING;
+    int64_t st = 0;
+    int n = 0;
+    pthread_mutex_lock(&astat);
+    if (aka) n = ka_pull_mono(aka, buf, max, &st);
+    pthread_mutex_unlock(&astat);
+    if (n > 0) {
+        (*env)->SetFloatArrayRegion(env, out, 0, n, buf);
+        jlong s = st;
+        (*env)->SetLongArrayRegion(env, start, 0, 1, &s);
+    }
+    return n;
+}
+
+JNIEXPORT void JNICALL FN(nativeAudioOnset)(JNIEnv *env, jclass cls, jlong pos, jfloat strength) {
+    (void)env; (void)cls;
+    pthread_mutex_lock(&astat);
+    if (aka) ka_onset(aka, (int64_t)pos, strength);
+    pthread_mutex_unlock(&astat);
+}
+
+#define KA_EV_FIELDS 12
+/* Pending events, KA_EV_FIELDS doubles each: kind, pos, level, peak, above floor, az (NaN),
+ * coherence, score, attack ms, decay ms, flatness, flags. Returns the count. */
+JNIEXPORT jint JNICALL FN(nativeAudioEvents)(JNIEnv *env, jclass cls, jdoubleArray out) {
+    (void)cls;
+    ka_event ev[KA_MAXEV];
+    int max = (*env)->GetArrayLength(env, out) / KA_EV_FIELDS;
+    if (max > KA_MAXEV) max = KA_MAXEV;
+    int n = 0;
+    pthread_mutex_lock(&astat);
+    if (aka) n = ka_events(aka, ev, max);
+    pthread_mutex_unlock(&astat);
+    double v[KA_MAXEV * KA_EV_FIELDS];
+    for (int i = 0; i < n; i++) {
+        double *o = v + i * KA_EV_FIELDS;
+        o[0] = ev[i].kind; o[1] = (double)ev[i].pos; o[2] = ev[i].level_db; o[3] = ev[i].peak_dbfs;
+        o[4] = ev[i].above_floor_db; o[5] = ev[i].az_deg; o[6] = ev[i].coherence; o[7] = ev[i].score;
+        o[8] = ev[i].attack_ms; o[9] = ev[i].decay_ms; o[10] = ev[i].flatness; o[11] = ev[i].flags;
+    }
+    if (n) (*env)->SetDoubleArrayRegion(env, out, 0, n * KA_EV_FIELDS, v);
+    return n;
+}
+
+/* [open, level dB, floor dB, band dB, flatness, voice, pos, onsets in, rejected, dropped, busy ms] */
+JNIEXPORT jdoubleArray JNICALL FN(nativeAudioFrontState)(JNIEnv *env, jclass cls) {
+    (void)cls;
+    double v[11] = { 0 };
+    pthread_mutex_lock(&astat);
+    if (aka) {
+        ka_state s;
+        ka_get_state(aka, &s);
+        v[0] = 1; v[1] = s.level_db; v[2] = s.floor_db; v[3] = s.band_db; v[4] = s.flatness;
+        v[5] = s.voice; v[6] = (double)s.pos; v[7] = s.onsets_in; v[8] = s.onsets_rejected;
+        v[9] = s.dropped; v[10] = s.busy_ms;
+    }
+    pthread_mutex_unlock(&astat);
+    jdoubleArray a = (*env)->NewDoubleArray(env, 11);
+    (*env)->SetDoubleArrayRegion(env, a, 0, 11, v);
+    return a;
+}
+
+/* Dev recorder: start capturing up to seconds (<= 60) of the 4 raw mics. */
+JNIEXPORT jstring JNICALL FN(nativeAudioRecStart)(JNIEnv *env, jclass cls, jint seconds) {
+    (void)cls;
+    if (seconds < 1) seconds = 1;
+    if (seconds > 60) seconds = 60;
+    pthread_mutex_lock(&astat);
+    if (!aka) { pthread_mutex_unlock(&astat); return js(env, "ERROR audio not open\n"); }
+    free(arec_buf);
+    arec_cap = (long)seconds * (long)A_RATE;
+    arec_n = 0;
+    arec_buf = malloc((size_t)arec_cap * 4 * sizeof(int16_t));
+    if (!arec_buf) arec_cap = 0;
+    pthread_mutex_unlock(&astat);
+    return js(env, arec_buf ? "recording %d s\n" : "ERROR no memory\n", seconds);
+}
+
+/* [recorded samples per mic, capacity]. */
+JNIEXPORT jlongArray JNICALL FN(nativeAudioRecState)(JNIEnv *env, jclass cls) {
+    (void)cls;
+    jlong v[2];
+    pthread_mutex_lock(&astat);
+    v[0] = arec_buf ? arec_n : 0; v[1] = arec_buf ? arec_cap : 0;
+    pthread_mutex_unlock(&astat);
+    jlongArray a = (*env)->NewLongArray(env, 2);
+    (*env)->SetLongArrayRegion(env, a, 0, 2, v);
+    return a;
+}
+
+/* Takes the capture as "KAR1" + rate(u32) + channels(u32) + samples(u32) + int16 LE interleaved and
+ * frees it; null when nothing was recorded. */
+JNIEXPORT jbyteArray JNICALL FN(nativeAudioRecTake)(JNIEnv *env, jclass cls) {
+    (void)cls;
+    pthread_mutex_lock(&astat);
+    int16_t *b = arec_buf;
+    long n = arec_n;
+    arec_buf = NULL; arec_cap = arec_n = 0;
+    pthread_mutex_unlock(&astat);
+    if (!b || n == 0) { free(b); return NULL; }
+    size_t body = (size_t)n * 4 * sizeof(int16_t);
+    jbyteArray a = (*env)->NewByteArray(env, (jsize)(16 + body));
+    if (a) {
+        uint8_t h[16] = { 'K', 'A', 'R', '1' };
+        uint32_t f[3] = { (uint32_t)A_RATE, 4, (uint32_t)n };
+        memcpy(h + 4, f, 12); /* armv7 is little-endian */
+        (*env)->SetByteArrayRegion(env, a, 0, 16, (jbyte *)h);
+        (*env)->SetByteArrayRegion(env, a, 16, (jsize)body, (jbyte *)b);
+    }
+    free(b);
     return a;
 }

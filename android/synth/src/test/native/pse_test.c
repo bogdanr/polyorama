@@ -1,7 +1,7 @@
 /* Host test of the synth engine (pse.c + AMY), offline mode.
  *   run.sh            correctness: piano and drums make sound, scheduling is sample-accurate
  *   run.sh bench      how many piano voices one core sustains (also built for the unit by bench.sh)
- *   (unit) live [s]   AAudio output: burst, buffer, latency, xruns while a quiet arpeggio plays
+ *   (unit) live [s] [vel 0.05-1, default 0.25]   AAudio output: burst, buffer, latency, xruns while a quiet arpeggio plays
  */
 #include "pse.h"
 #include "amy.h"
@@ -141,7 +141,7 @@ static int bench(void) {
 #ifdef __ANDROID__
 #include <unistd.h>
 /* Live AAudio: a quiet piano arpeggio for `secs`, then the stream numbers (unit only). */
-static int live(int secs) {
+static int live(int secs, float vel) {
     pse_config c = pse_default_config();
     c.output = PSE_OUT_AAUDIO;
     if (pse_start(&c) != 0) { printf("aaudio start failed: %s\n", pse_last_error()); return 2; }
@@ -150,7 +150,7 @@ static int live(int secs) {
     int notes[] = {60, 64, 67, 72};
     for (int i = 0; i < secs * 4; i++) {
         char m[48];
-        snprintf(m, sizeof m, "i1n%dl0.25Z", notes[i % 4]);
+        snprintf(m, sizeof m, "i1n%dl%.2fZ", notes[i % 4], vel);
         pse_send(m);
         usleep(250 * 1000);
         snprintf(m, sizeof m, "i1n%dl0Z", notes[i % 4]);
@@ -172,7 +172,12 @@ static int live(int secs) {
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "bench")) return bench();
 #ifdef __ANDROID__
-    if (argc > 1 && !strcmp(argv[1], "live")) return live(argc > 2 ? atoi(argv[2]) : 5);
+    if (argc > 1 && !strcmp(argv[1], "live")) {
+        float vel = argc > 3 ? (float)atof(argv[3]) : 0.25f;
+        if (vel < 0.05f) vel = 0.05f;
+        if (vel > 1.0f) vel = 1.0f;
+        return live(argc > 2 ? atoi(argv[2]) : 5, vel);
+    }
 #endif
     return test();
 }

@@ -1,16 +1,41 @@
 #!/bin/sh
-# Host test of the Kinect body pipeline (kbody.c). Build output goes to $TMPDIR (DATA partition on the dev host).
-#   run.sh                    synthetic-scene unit test
-#   run.sh replay <file> [--quiet]   replay a krec.sh recording through the pipeline
+# Host tests of the Kinect native code. Build output goes to $TMPDIR (DATA partition on the dev host).
+#   run.sh                    body pipeline (kbody.c) + microphone front end (kaudio.c) unit tests
+#   run.sh replay <file> [--quiet]   replay a krec.sh recording through the body pipeline
+#   run.sh audio              only the kaudio tests (synthetic room, onsets from truth and from aubio)
+#   run.sh audio-replay <file.kar> [--quiet]   replay a kaudrec.sh mic recording through kaudio + aubio
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
+cpp=$here/../../main/cpp
 cflags="-std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Wno-unused-parameter"
 if [ "$1" = replay ]; then
     shift
     out=${TMPDIR:-/tmp}/kreplay
-    cc $cflags -o "$out" "$here/kreplay.c" "$here/../../main/cpp/kbody.c" -lm
+    cc $cflags -o "$out" "$here/kreplay.c" "$cpp/kbody.c" -lm
+    exec "$out" "$@"
+fi
+audio() {
+    # Onsets as on the unit: aubio through :audiofeatures' afx.c (test-only link; the modules stay independent).
+    afx=$here/../../../../audiofeatures/src/main/cpp
+    aub=$here/../../../../third_party/aubio/src
+    out=${TMPDIR:-/tmp}/kaudio_test
+    srcs=$(find "$aub" -name '*.c' ! -path '*/synth/sampler.c' | sort)
+    cc -std=gnu11 -O2 -w -DWITH_AFX $(cat "$afx/aubio_defs.txt") -I"$cpp" -I"$afx" -I"$aub" -o "$out" \
+        "$here/kaudio_test.c" "$cpp/kaudio.c" "$afx/afx.c" $srcs -lm
+    "$out"
+}
+if [ "$1" = audio ]; then audio; exit; fi
+if [ "$1" = audio-replay ]; then
+    shift
+    afx=$here/../../../../audiofeatures/src/main/cpp
+    aub=$here/../../../../third_party/aubio/src
+    out=${TMPDIR:-/tmp}/kaudreplay
+    srcs=$(find "$aub" -name '*.c' ! -path '*/synth/sampler.c' | sort)
+    cc -std=gnu11 -O2 -w $(cat "$afx/aubio_defs.txt") -I"$cpp" -I"$afx" -I"$aub" -o "$out" \
+        "$here/kaudreplay.c" "$cpp/kaudio.c" "$afx/afx.c" $srcs -lm
     exec "$out" "$@"
 fi
 out=${TMPDIR:-/tmp}/kbody_test
-cc $cflags -o "$out" "$here/kbody_test.c" "$here/../../main/cpp/kbody.c" -lm
+cc $cflags -o "$out" "$here/kbody_test.c" "$cpp/kbody.c" -lm
 "$out"
+audio

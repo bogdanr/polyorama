@@ -35,6 +35,8 @@ class AgentService : Service() {
         const val PORT = 8400
         private const val CHANNEL = "agent"
         private const val PREFS = "agent"
+        /** Kinect statuses that mean "no camera here" (KinectBridge.status, Settings row). */
+        private val NO_CAMERA = setOf(null, "none", "no_probe", "no_service", "blocked", "disabled")
 
         @Volatile var instance: AgentService? = null
             private set
@@ -174,6 +176,7 @@ class AgentService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashLog.install(this)
         startedAtElapsed = SystemClock.elapsedRealtime()
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "HY300 agent", NotificationManager.IMPORTANCE_LOW))
@@ -229,7 +232,14 @@ class AgentService : Service() {
         store.start()
         room = RoomService(this).also { it.start() }
         // The remote's wall order and the menu's walls follow the room (room plan v7, S6).
-        val roomToRemote = { val (o, a) = room.geometry().menuOrder(room.numbers()); cluster.setRoom(o, a) }
+        // A floor projector makes the floor items appear in the menu (menu plan v6), no setting.
+        val roomToRemote = {
+            val g = room.geometry()
+            val (o, a) = g.menuOrder(room.numbers())
+            cluster.setRoom(o, a, g.room.spots.any { it.surface == io.github.bogdanr.polyorama.core.room.Surface.FLOOR })
+        }
+        // A camera that answers lights up the camera items (menu plan v8): never a setting.
+        cluster.kinectSource = { runCatching { kinect.status }.getOrNull() !in NO_CAMERA }
         room.onChange(roomToRemote)
         roomToRemote()
         memberView.sync()

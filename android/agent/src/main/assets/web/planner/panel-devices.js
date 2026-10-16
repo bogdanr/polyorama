@@ -6,10 +6,11 @@ import * as D from './kernel/doc.js'
 import { walls, outlinePolygon, segDist, pointInPolygon, deg } from './kernel/geom.js'
 import { SENSORS, projectorModel } from './kernel/catalog.js'
 import { t } from './i18n.js'
-import { Num, Sel, Card, Btn, download, pickFile } from './ui.js'
+import { Num, Sel, Card, Btn, download, pickFile, fmt } from './ui.js'
 import { edit } from './panel-room.js'
 import { SENSOR_COLOR } from './heat.js'
 import { loadLibrary, saveLibrary } from './inspector.js'
+import { spreadSensors } from './kernel/overlap.js'
 
 export { loadLibrary }
 
@@ -28,7 +29,22 @@ export function newDevice(doc, type, model) {
   return { ...base, name: 'K' + (n + 1), model, pitch: -10 }
 }
 
-export function DevicesPanel({ doc, commit, sel, setSel, openModels }) {
+/** Eye toggle (D3): hides a device's lines, light and IR dots in both views (viewing preference). */
+function Eye({ id, show, setShow }) {
+  if (!show) return ''
+  const off = show.hidden.includes(id)
+  return html`<button type="button" class=${'eye' + (off ? ' off' : '')} title=${off ? t('eye_show') : t('eye_hide')}
+    onClick=${e => { e.stopPropagation(); setShow({ ...show, hidden: off ? show.hidden.filter(x => x !== id) : [...show.hidden, id] }) }}>${off ? '◌' : '👁'}</button>`
+}
+
+/** "overlaps K-E · 0.4 m²" under a device row (V3); click selects the partner. */
+function OvNote({ dv, type, live, setSel }) {
+  const list = live?.byDevice[dv.id]
+  if (!list?.length) return ''
+  return html`<span class=${'ovnote ' + (type === 'sensor' ? 'k' : 'i')}>${list.map(o => html`<a onClick=${e => { e.stopPropagation(); setSel({ type, id: o.id }) }}>${t('ov_with', { n: o.name, a: fmt(o.area, 1) })}</a>`)}</span>`
+}
+
+export function DevicesPanel({ doc, commit, sel, setSel, openModels, show, setShow, live }) {
   const has = doc.room.corners.length >= 3
   const setS = fn => commit(edit(doc, d => fn(d.settings)))
   const fullP = doc.projectors.length >= D.MAX_PROJECTORS, fullS = doc.sensors.length >= D.MAX_SENSORS
@@ -39,14 +55,19 @@ export function DevicesPanel({ doc, commit, sel, setSel, openModels }) {
       <ul class="list devs">${doc.projectors.map(p => html`
         <li class=${sel?.id === p.id ? 'on' : ''} onClick=${() => setSel({ type: 'projector', id: p.id })}>
           <i class="dot" style=${'background:' + p.color}></i><span>${p.name}</span>
-          <span class="dim">${projectorModel(doc, p.model).name} · ${mountTag(p)} ${p.height} cm</span></li>`)}</ul>
+          <span class="dim">${projectorModel(doc, p.model).name} · ${mountTag(p)} ${p.height} cm</span>
+          <${Eye} id=${p.id} show=${show} setShow=${setShow} />
+          <${OvNote} dv=${p} type="projector" live=${live} setSel=${setSel} /></li>`)}</ul>
     <//>
     <${Card} title=${t('sensors') + ` (${doc.sensors.length}/${D.MAX_SENSORS})`}>
       <${Btn} kind="pri wide" disabled=${!has || fullS} title=${!has ? t('need_room') : fullS ? t('max_reached', { n: D.MAX_SENSORS }) : ''} onClick=${() => openModels('sensor', 'new')}>＋ ${t('add_sensor')}<//>
       <ul class="list devs">${doc.sensors.map(s => html`
         <li class=${sel?.id === s.id ? 'on' : ''} onClick=${() => setSel({ type: 'sensor', id: s.id })}>
           <i class="dot" style=${'background:' + SENSOR_COLOR}></i><span>${s.name}</span>
-          <span class="dim">${SENSORS.find(m => m.id === s.model)?.name} · ${mountTag(s)} ${s.height} cm · ${s.pitch}°</span></li>`)}</ul>
+          <span class="dim">${SENSORS.find(m => m.id === s.model)?.name} · ${mountTag(s)} ${s.height} cm · ${s.pitch}°</span>
+          <${Eye} id=${s.id} show=${show} setShow=${setShow} />
+          <${OvNote} dv=${s} type="sensor" live=${live} setSel=${setSel} /></li>`)}</ul>
+      ${live?.kinect.length > 0 && html`<div class="btns"><${Btn} kind="sm" title=${t('spread_tip')} onClick=${() => { const d = spreadSensors(doc); if (d) commit(D.normalize(d)); else alert(t('spread_none')) }}>${t('spread')}<//></div>`}
     <//>
     <${Card} title=${t('settings')}>
       <${Sel} label=${t('lumens_mode')} value=${doc.settings.lumens} options=${[['estimate', t('lm_estimate')], ['claimed', t('lm_claimed')], ['measured', t('lm_measured')]]} onChange=${v => setS(s => { s.lumens = v })} />

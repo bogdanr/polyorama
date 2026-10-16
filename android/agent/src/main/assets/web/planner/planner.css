@@ -237,3 +237,18 @@ tbody tr { cursor: pointer; } tbody tr:hover { background: #151719; }
 /* Image drag readout (3D) */
 .readout3 { position: absolute; z-index: 7; pointer-events: none; background: rgba(10,10,12,.88); border: 1px solid var(--faint); border-radius: 8px; padding: 4px 8px; font-size: 12px; color: #ddd; max-width: 260px; }
 .readout3 .bad { color: #ff8a80; }
+/* Show menu, overlap pill, device eye / overlap notes (overlaps-objects D1-V3) */
+.vswitch { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.showm .menu-list { left: 0; right: auto; }
+.menu-list .chk { display: flex; gap: 8px; align-items: center; padding: 5px 10px; cursor: pointer; font-size: 13px; }
+.menu-list .seg { margin: 2px 6px; }
+.ovpill { background: rgba(12,12,14,.88); border: 1px solid var(--faint); border-radius: 12px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+.ovpill b { font-weight: 600; } .ovpill .k { color: #ff6b6b; } .ovpill .i { color: #ffb54a; }
+.list.devs li { flex-wrap: wrap; }
+.eye { margin-left: auto; background: none; border: 0; cursor: pointer; font-size: 14px; padding: 0 4px; opacity: .8; }
+.eye.off { opacity: .45; }
+.ovnote { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px; padding-left: 18px; }
+.ovnote a { cursor: pointer; text-decoration: underline dotted; }
+.ovnote.k a { color: #ff7b7b; } .ovnote.i a { color: #ffb54a; }
+.list.devs li > .dim { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list.devs li .eye { margin-left: 4px; flex: none; }

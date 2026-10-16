@@ -4,7 +4,7 @@ import * as D from './kernel/doc.js'
 import { walls } from './kernel/geom.js'
 import { DeviceEditor } from './inspector.js'
 import { t } from './i18n.js'
-import { Num, Text, Sel, Card, Btn, fmt } from './ui.js'
+import { Num, Text, Sel, Card, Btn, Seg, fmt } from './ui.js'
 
 /** Clone → edit → normalise: every edit is a fresh document (undo keeps the old one). */
 export const edit = (doc, fn) => { const d = JSON.parse(JSON.stringify(doc)); fn(d); return D.normalize(d) }
@@ -134,6 +134,9 @@ export function SelectionPanel({ doc, sel, setSel, commit, live, aim, setAim, re
         <${Num} label=${o.kind === 'person' ? t('person_height') : t('zmax')} value=${o.zmax} unit="cm" min=${0} max=${doc.room.height} onChange=${v => up(x => { x.zmax = v })} />
         ${o.kind === 'person' && html`<${Num} label=${t('facing')} title=${t('facing_tip')} value=${o.facing || 0} unit="°" step=${15} onChange=${v => up(x => { x.facing = ((v + 540) % 360) - 180 })} />`}
       </div>
+      ${o.kind !== 'person' && html`<div class="fh"><label class="dim small">${t('role')}</label>
+        <${Seg} small value=${o.role || 'continue'} onChange=${v => up(x => { if (v === 'continue') delete x.role; else x.role = v })} options=${D.ROLES.map(r => [r, t('role_' + r)])} />
+        <p class="help">${t('role_tip_' + (o.role || 'continue'))}</p></div>`}
       ${o.kind === 'person' && html`<div class="btns">${[[90, '↑'], [0, '→'], [-90, '↓'], [180, '←']].map(([a, l]) => html`<${Btn} kind="sm" on=${(o.facing || 0) === a} title=${t('facing')} onClick=${() => up(x => { x.facing = a })}>${l}<//>`)}</div>`}
       <div class="btns">
         <${Btn} onClick=${() => { const id = D.newId('b'); set(d => { d.obstacles.push({ ...o, id, x: o.x + 40, y: o.y + 40 }) }); setSel({ type: 'obstacle', id }) }}>${t('duplicate')}<//>

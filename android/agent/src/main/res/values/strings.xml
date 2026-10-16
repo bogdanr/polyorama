@@ -45,6 +45,7 @@
     <string name="flash_scenes_soon">Generative scenes: coming soon</string>
     <string name="flash_standby_refused">Standby refused: %1$s</string>
     <string name="flash_not_installed">%1$s is not installed</string>
+    <string name="flash_safe_mode">Safe mode: something kept crashing, the scene was stopped</string>
     <string name="flash_cannot_open">Can\'t open it</string>
 
     <!-- Menu and wall picker. -->
@@ -53,11 +54,11 @@
     <string name="picker_hint">‹ ›  pick the wall    OK  moves the menu    Back  cancels</string>
 
     <!-- Settings. -->
-    <string name="settings_title">Settings</string>
+    <string name="settings_title">System</string>
     <string name="set_display">Display mode</string>
     <string name="display_spotlight">Spotlight</string>
     <string name="display_panorama">Panorama</string>
-    <string name="set_display_hint">Spotlight: the menu on the active wall only · Panorama: the other walls show the next pages, dimmed, and slide along</string>
+    <string name="set_display_hint">Spotlight: the other walls keep what runs · Panorama: they preview the item you rest on</string>
     <string name="set_wall">This wall</string>
     <string-array name="wall_positions">
         <item>left</item>
@@ -152,7 +153,7 @@
     <string name="opt_fog_low">Low</string>
     <string name="opt_graves_normal">Normal</string>
     <string name="scene_strip_hint">▲▼ change  ·  ◀▶ choose  ·  OK close</string>
-    <string name="scene_start_hint">◀▶ scene  ·  OK: settings  ·  Back: menu</string>
+    <string name="scene_start_hint">◀▶ next  ·  ▲▼ mood  ·  OK: settings  ·  Back: menu</string>
 
     <!-- Light Studio (plan light-fixtures v7): the 3D Sun and the Moon & sky. -->
     <string name="scene_sun">Sun</string>
@@ -602,4 +603,31 @@
     <string name="kinect_present">present</string>
     <string name="kinect_absent">nobody</string>
     <string name="kinect_latency">Latency</string>
+    <!-- Menu plan v8: moods, catalogue items, Apps position, menu bar. -->
+    <string name="mood_calm">Calm</string>
+    <string name="mood_discover">Discover</string>
+    <string name="mood_create">Create</string>
+    <string name="mood_play">Play</string>
+    <string name="mood_party">Party</string>
+    <string name="mood_apps">Apps</string>
+    <string name="item_ambient">Aurora</string>
+    <string name="item_ambient_hint">A quiet glow drifting from wall to wall</string>
+    <string name="item_ghosts_hint">Friendly ghosts drifting through the room</string>
+    <string name="item_cemetery_hint">Moonlit graves, fog and crows</string>
+    <string name="item_sun_hint">The real Sun, turning and erupting</string>
+    <string name="item_moon_hint">The Moon in its phases, among the stars</string>
+    <string name="card_light">Light</string>
+    <string name="card_light_hint">The projector as a lamp</string>
+    <string name="card_video_soon">Coming soon</string>
+    <string name="card_system">System</string>
+    <string name="card_system_hint">Settings, standby, geometry, status</string>
+    <string name="card_needs_camera">Needs a camera (Kinect)</string>
+    <string name="set_menu_bar">Menu bar</string>
+    <string name="set_menu_bar_hint">Where the moods sit. Left or right: ▲▼ change the mood in one press</string>
+    <string name="menu_bar_bottom">Bottom</string>
+    <string name="menu_bar_top">Top</string>
+    <string name="menu_bar_left">Left</string>
+    <string name="menu_bar_right">Right</string>
+    <string name="set_do">OK</string>
+    <string name="menu_back_hint">Back: close the menu</string>
 </resources>

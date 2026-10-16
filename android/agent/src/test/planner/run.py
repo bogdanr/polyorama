@@ -288,6 +288,13 @@ def ui_tests(c, base):
         c.pump(0.8)
         w1 = c.eval("(() => { const S = __planner.scene, p = __planner.doc().projectors.find(x => x.name === 'N'); return S.rects.get(p.id).w })()")
         check('3D wheel enlarges the image', w1 > g3['w'] * 1.3, f"{g3['w']:.0f} -> {w1:.0f}")
+    # B1-B2: a pillar in front of N's image is lit, in the simulation and on its 3D faces.
+    c.eval("""(() => { const d = JSON.parse(JSON.stringify(__planner.doc())), p = d.projectors.find(x => x.name === 'N'), r = __planner.plan.rects.get(p.id)
+      d.obstacles.push({ id: 'testpil', kind: 'pillar', shape: 'rect', x: r.centre.x, y: (r.centre.y + p.y) / 2, w: 30, d: 30, zmin: 0, zmax: d.room.height }); __planner.commit(d); return 1 })()""")
+    c.wait_for('window.__plannerIdle === true', 30); c.pump(1.5)
+    lit = c.eval("""(() => { let n = 0; __planner.scene.obsG.traverse(m => { const u = m.userData; if (u.objSurf === 'ob:testpil:side' && u.canvas) {
+      const g = u.canvas.getContext('2d'), px = g.getImageData(0, 0, u.canvas.width, u.canvas.height).data; for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] > 200) n++ } }); return n })()""")
+    check('pillar in front of an image shows its light in 3D', lit > 20, lit)
     # Every projector is still inside the room after all the drags.
     check('all projectors inside the room', c.eval("(() => { const d = __planner.doc(); return d.projectors.every(p => __planner.plan.rects.get(p.id)) })()"))
     bad = [l for l in c.log if l.startswith('EXCEPTION') or l.startswith('console.error')]
@@ -310,6 +317,8 @@ SHOTS = [
     ('desk-rig-kinect', 1280, 860, False, '#example=rig&sel=K-N'),
     ('desk-picker', 1280, 860, False, '#example=rig&pick=projector'),
     ('phone-rig-device', 390, 844, True, '#example=rig&sel=N'),
+    ('desk-rig-dots', 1280, 860, False, '#example=rig&dots=1&lines=none'),
+    ('desk-rig-lines-all', 1280, 860, False, '#example=rig&lines=all'),
 ]
 
 if __name__ == '__main__':

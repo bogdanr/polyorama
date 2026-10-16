@@ -953,6 +953,7 @@ function KeystoneCard({ k, auto, accent, unit, toast, setUnit, refresh }) {
 const UI = {
   cluster_name: { icon: 'TAG', hint: 'web_cluster_name_hint' },
   display: { icon: 'GRID', title: 'set_display', hint: 'set_display_hint' },
+  menu_bar: { icon: 'GRID', title: 'set_menu_bar', hint: 'set_menu_bar_hint' },
   idle: { icon: 'MOON', title: 'set_idle', hint: 'set_idle_hint' },
   idle_min: { icon: 'WAVES', title: 'set_idle_min', hint: 'set_idle_min_hint', minutes: true },
   standby_idle_min: { icon: 'POWER', title: 'web_standby_idle', minutes: true },
@@ -968,7 +969,7 @@ const UI = {
   lamp_moon_phase: { icon: 'MOON' },
 }
 // Order of the cards; keys a newer registry adds go after these, keys an old member still reports are hidden.
-const CLUSTER_ORDER = ['display', 'idle', 'idle_min', 'standby_idle_min', 'lang', 'tz', 'ntp_host', 'cluster_name']
+const CLUSTER_ORDER = ['menu_bar', 'display', 'idle', 'idle_min', 'standby_idle_min', 'lang', 'tz', 'ntp_host', 'cluster_name']
 const UNIT_ORDER = ['name', 'wall', 'power_on']
 const PICTURE = ['brightness', 'contrast', 'saturation', 'hue', 'sharpness']
 // Retired settings an older member may still report (settings cleanup v1: ambient, remote).

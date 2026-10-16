@@ -50,7 +50,7 @@ class UnitSettings(private val svc: AgentService) {
         for (k in keys) {
             val v = effective(k) ?: continue
             when (k) {
-                "display", "idle", "lang", "idle_min" -> { prefs.applyShared(k, v); launcher = true }
+                "display", "menu_bar", "idle", "lang", "idle_min" -> { prefs.applyShared(k, v); launcher = true }
                 "tz" -> { prefs.applyShared(k, v); applyTz(v, initial); launcher = true }
                 // A lit Sun/Moon lamp redraws with the new look (HomeActivity reads them on render).
                 "lamp_sun_style", "lamp_moon_phase" -> launcher = true
@@ -306,6 +306,6 @@ class UnitSettings(private val svc: AgentService) {
         private val IGNORED = setOf("token", "confirm_guard")
 
         /** Old `/api/launcher` arguments -> registry keys (the facade). `remote`/`ambient` are retired. */
-        val LAUNCHER_KEYS = listOf("wall", "name", "display", "idle", "idle_min", "tz", "lang")
+        val LAUNCHER_KEYS = listOf("wall", "name", "display", "menu_bar", "idle", "idle_min", "tz", "lang")
     }
 }

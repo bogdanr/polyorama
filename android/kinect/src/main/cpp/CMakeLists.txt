@@ -36,6 +36,6 @@ target_include_directories(freenect PUBLIC ${TP}/libfreenect/include PRIVATE ${T
 target_compile_options(freenect PRIVATE -Wno-everything -O2)
 target_link_libraries(freenect PUBLIC usb1 m)
 
-add_library(polykinect SHARED kjni.c kbody.c)
+add_library(polykinect SHARED kjni.c kbody.c kaudio.c)
 target_compile_options(polykinect PRIVATE -Wall -O2 -D_GNU_SOURCE)
 target_link_libraries(polykinect freenect usb1 log m)

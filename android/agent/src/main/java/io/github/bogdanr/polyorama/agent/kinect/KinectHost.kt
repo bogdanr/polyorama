@@ -174,6 +174,7 @@ object KinectHost {
         val now = SystemClock.elapsedRealtime()
         sampleCpu(now)
         isOpen = N.nativeNumbers()[0] == 1.0
+        holdAwake(isOpen || N.nativeAudioStats()[0] == 1.0)
         if (manual) return
         val on = interactive() || standbyOk
         val viewing = now < viewUntil
@@ -239,6 +240,27 @@ object KinectHost {
         N.nativeClose()
         isOpen = false
         body = null
+        holdAwake(N.nativeAudioStats()[0] == 1.0)
+    }
+
+    private var awakeLock: PowerManager.WakeLock? = null
+
+    /**
+     * The kernel must never suspend while a Kinect USB stream runs: on 2026-10-16 p1 hung twice for
+     * good (no network, Power dead, only a power cycle helped) when it tried to suspend with the audio
+     * stream (23:01) and then the depth stream (23:21) active (blackbox incidents). The Kinect keeps
+     * streaming in standby (presence, live view), so instead of closing it we hold a partial wake
+     * lock while the device or the mics are open. The screen and lamp still go off; the existing
+     * idle close (2 min) and mic reader timeout (30 s) release it.
+     */
+    @Synchronized
+    fun holdAwake(on: Boolean) {
+        val l = awakeLock ?: app.getSystemService(PowerManager::class.java)
+            ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "polyorama:kinect-stream")
+            ?.apply { setReferenceCounted(false) }
+            ?.also { awakeLock = it } ?: return
+        if (on && !l.isHeld) { l.acquire(); log("wake lock on (Kinect stream open)") }
+        else if (!on && l.isHeld) { l.release(); log("wake lock off") }
     }
 
     private fun fail(now: Long, why: String) {

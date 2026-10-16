@@ -42,6 +42,7 @@ export const MATERIALS = {
 
 export const OPENING_KINDS = ['door', 'window', 'passage', 'zone']
 export const OBSTACLE_KINDS = ['pillar', 'beam', 'furniture', 'person']
+export const ROLES = ['continue', 'black', 'dim', 'outline']
 
 let seq = 0
 export const newId = p => `${p}${Date.now().toString(36)}${(seq++).toString(36)}`
@@ -78,6 +79,10 @@ export function normalize(input) {
     x: num(o.x, 0), y: num(o.y, 0), w: num(o.w, 40), d: num(o.d, 40), r: num(o.r, 20), rot: num(o.rot, 0),
     zmin: num(o.zmin, 0), zmax: num(o.zmax, 100), ...(o.pts ? { pts: o.pts.map(p => ({ x: num(p.x, 0), y: num(p.y, 0) })) } : {}),
     ...(o.kind === 'person' ? { facing: num(o.facing, 0) } : {}),
+    ...(o.mat ? { mat: String(o.mat) } : {}),
+    // Projection role of the object's faces (plan overlaps-objects B4): continue the picture across
+    // it, black it out, dim it, or outline it (projection mapping).
+    ...(o.kind !== 'person' && ROLES.includes(o.role) && o.role !== 'continue' ? { role: o.role } : {}),
   }))
   const ps = (d.projectors || []).slice(0, MAX_PROJECTORS)
   const used = []
@@ -89,6 +94,8 @@ export function normalize(input) {
       x: num(p.x, 0), y: num(p.y, 0), height: num(p.height, 120), mount: p.mount === 'hang' ? 'hang' : 'stand',
       yaw: num(p.yaw, 0), pitch: num(p.pitch, 0), roll: num(p.roll, 0), flip: !!p.flip, portrait: !!p.portrait,
       gain: Math.max(0, Math.min(1, num(p.gain, 1))),
+      // Unit this projector stands for in the real cluster (Apply to my room, L1).
+      ...(typeof p.unit === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(p.unit) ? { unit: p.unit } : {}),
       // Image drag (plan image-drag 1.6): how a resize is made, digital zoom, optical throw.
       ...(p.resize === 'zoom' ? { resize: 'zoom' } : {}),
       ...(num(p.zoom, 1) < 1 ? { zoom: Math.max(0.25, num(p.zoom, 1)) } : {}),
@@ -108,6 +115,8 @@ export function normalize(input) {
   delete st.sensor_model
   st.snap = st.snap !== false
   st.blend = Math.max(0, Math.min(30, num(st.blend, 0)))
+  // Wall that is "front" for the Easy layout (index; null = the wall with most images).
+  st.front = Number.isInteger(st.front) && st.front >= 0 ? st.front : null
   if (r.corners.length >= 3 && signedArea(r.corners) < 0) reverseOutline(d)
   return d
 }

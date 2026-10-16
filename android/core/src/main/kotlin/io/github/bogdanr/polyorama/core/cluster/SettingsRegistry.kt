@@ -81,6 +81,8 @@ object SettingsRegistry {
         SettingDef("lang", C, E, "launcher", "auto", listOf("auto", "en", "ro")),
         // Mirror (every wall the same page) was retired in the settings cleanup v1: it reads as Panorama.
         SettingDef("display", C, E, "launcher", "panorama", listOf("spotlight", "panorama"), aliases = mapOf("mirror" to "panorama")),
+        // Where the menu's mood bar sits (menu plan v8): left/right change the mood in one press.
+        SettingDef("menu_bar", C, E, "launcher", "bottom", listOf("bottom", "top", "left", "right")),
         SettingDef("idle", C, E, "launcher", "ambient", listOf("ambient", "clock", "black")),
         SettingDef("idle_min", C, N, "launcher", "5", min = 0, max = 120),
         // Idle auto-standby (standby plan v3 3.2): Android's screen timeout, applied by every agent.

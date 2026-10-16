@@ -18,6 +18,8 @@ import { heatCanvas, lightCanvas, DEVICE_COLORS, SENSOR_COLOR } from './heat.js'
 import { imageRect, dragContext, dragStep, solvePose, surfacePoint, SNAP_CM } from './kernel/place.js'
 import { t } from './i18n.js'
 import { fmt } from './ui.js'
+import { lineOn, DEFAULT_SHOW } from './show.js'
+import { F_KINECT, F_IMAGE } from './kernel/overlap.js'
 
 const devColor = (dv, type, i) => (type === 'projector' ? dv.color || DEVICE_COLORS[i % DEVICE_COLORS.length] : SENSOR_COLOR)
 const CLUSTER_PX = 12
@@ -123,6 +125,7 @@ export class Plan2D {
   hit(sx, sy, e) {
     const d = this.st.doc, tol = this.tol(e), P = this.toPlan(sx, sy), sel = this.st.sel
     const near = (p, r = tol) => { const s = this.S(p); return Math.hypot(s.x - sx, s.y - sy) <= r }
+    for (const c of this.chips || []) if (sx >= c.box[0] && sx <= c.box[2] && sy >= c.box[1] && sy <= c.box[3]) return { type: 'chip', dtype: c.type, id: c.id }
     const selDv = sel && (sel.type === 'projector' || sel.type === 'sensor') ? (sel.type === 'projector' ? d.projectors : d.sensors).find(x => x.id === sel.id) : null
     if (selDv) {
       const s = this.S(selDv), a = rad(selDv.yaw)
@@ -359,6 +362,7 @@ export class Plan2D {
       return
     }
     const h = this.hit(p.sx, p.sy, e)
+    if (h && h.type === 'chip') { this.cb.select({ type: h.dtype, id: h.id }); this.drag = null; return }
     this.drag = { ...start, type: h ? h.type : 'pan', h, ox: this.ox, oy: this.oy, work: clone(doc) }
     if (h && h.type !== 'mid' && h.type !== 'knob' && h.type !== 'height' && h.type !== 'imgzoom') this.cb.select(this.selOf(h))
     if (!h) this.cb.select(null)
@@ -575,6 +579,7 @@ export class Plan2D {
       this.drawWalls()
       for (const o of d.openings) this.drawOpening(o)
       this.drawImages()
+      this.drawOverlaps()
       this.drawLabels()
     }
     this.drawViewer()
@@ -596,9 +601,78 @@ export class Plan2D {
       const list = sl.type === 'projector' ? d.projectors : d.sensors, i = list.findIndex(x => x.id === sl.id)
       if (i >= 0) this.drawIcon(list[i], sl.type, i)
     }
+    this.drawChips(clusters)
     this.drawDraft()
     this.drawScale()
     this.drawFeedback()
+  }
+
+  /**
+   * Live overlaps (V2): hatched cells on the floor, thick marks just inside the walls; red = Kinect
+   * IR patterns, amber = projector images, grey = Kinect v2 (milder interference).
+   */
+  drawOverlaps() {
+    const lv = this.st.live, show = this.st.show || DEFAULT_SHOW
+    if (!lv || !show.overlaps) return
+    const g = this.g, half = lv.step / 2
+    const colOf = f => (f & F_KINECT ? '#ff4d4d' : f & F_IMAGE ? '#ffb54a' : '#9aa0a8')
+    g.save()
+    lv.surfs.forEach((sf, si) => {
+      const base = lv.offs[si]
+      for (let i = 0; i < sf.mask.length; i++) {
+        const f = lv.flags[base + i]
+        if (!f || sf.kind === 'ceiling') continue
+        const x = sf.pos[i * 3], y = sf.pos[i * 3 + 1], col = colOf(f)
+        if (sf.kind === 'floor') {
+          const a = this.S({ x: x - half, y: y + half }), w = lv.step * this.k
+          g.fillStyle = col + '30'; g.fillRect(a.x, a.y, w, w)
+          g.strokeStyle = col + 'cc'; g.lineWidth = 1; g.beginPath(); g.moveTo(a.x, a.y + w); g.lineTo(a.x + w, a.y); g.stroke()
+        } else {
+          const n = { x: sf.nrm[i * 3], y: sf.nrm[i * 3 + 1] }, t = { x: -n.y, y: n.x }, off = 4 / this.k
+          const a = this.S({ x: x + n.x * off - t.x * half, y: y + n.y * off - t.y * half }), b = this.S({ x: x + n.x * off + t.x * half, y: y + n.y * off + t.y * half })
+          g.strokeStyle = col; g.lineWidth = 3; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke()
+        }
+      }
+    })
+    g.restore()
+  }
+
+  /** "overlaps K-E · 0.4 m²" chips next to each overlapping device (or stack); tap one to select the partner. */
+  drawChips(clusters) {
+    this.chips = []
+    const lv = this.st.live, show = this.st.show || DEFAULT_SHOW, d = this.st.doc
+    if (!lv || !show.overlaps) return
+    const g = this.g
+    g.font = '11px system-ui, sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'left'
+    for (const c of clusters) {
+      let row = 0
+      // A stack of devices gets one summary chip (the list has the details); tap selects the first.
+      const hits = c.items.filter(([, dv]) => lv.byDevice[dv.id]?.length)
+      if (hits.length > 1) {
+        const pairs = new Set()
+        for (const [, dv] of hits) for (const o of lv.byDevice[dv.id]) pairs.add([dv.id, o.id].sort().join())
+        const kin = hits.some(([ty]) => ty === 'sensor'), txt = t('ov_chip_stack', { n: pairs.size })
+        const w = g.measureText(txt).width + 12, x = c.s.x + 16, y = c.s.y + 14, col = kin ? '#ff4d4d' : '#ffb54a'
+        g.fillStyle = 'rgba(10,10,12,.88)'; g.strokeStyle = col; g.lineWidth = 1
+        g.beginPath(); g.roundRect ? g.roundRect(x, y - 8, w, 16, 8) : g.rect(x, y - 8, w, 16); g.fill(); g.stroke()
+        g.fillStyle = col; g.fillText(txt, x + 6, y + 0.5)
+        this.chips.push({ box: [x, y - 8, x + w, y + 8], type: hits[0][0], id: hits[0][1].id })
+        continue
+      }
+      for (const [type, dv] of c.items) {
+        const list = lv.byDevice[dv.id]
+        if (!list || !list.length) continue
+        const top = [...list].sort((a, b) => b.area - a.area)[0]
+        const txt = `${dv.name} ⟷ ${top.name} · ${fmt(top.area, 1)} m²${list.length > 1 ? ` +${list.length - 1}` : ''}`
+        const w = g.measureText(txt).width + 12, x = c.s.x + 16, y = c.s.y + 14 + row * 18
+        const col = type === 'sensor' ? (top.v2 ? '#9aa0a8' : '#ff4d4d') : '#ffb54a'
+        g.fillStyle = 'rgba(10,10,12,.88)'; g.strokeStyle = col; g.lineWidth = 1
+        g.beginPath(); g.roundRect ? g.roundRect(x, y - 8, w, 16, 8) : g.rect(x, y - 8, w, 16); g.fill(); g.stroke()
+        g.fillStyle = col; g.fillText(txt, x + 6, y + 0.5)
+        this.chips.push({ box: [x, y - 8, x + w, y + 8], type, id: top.id })
+        if (++row >= 4) break
+      }
+    }
   }
 
   drawGrid() {
@@ -716,9 +790,12 @@ export class Plan2D {
   drawFootprint(dv, type, i) {
     const g = this.g, d = this.st.doc, s = this.S(dv), sel = this.st.sel, isSel = sel && sel.type === type && sel.id === dv.id
     if (!this.ws || d.room.corners.length < 3) return
-    const col = devColor(dv, type, i), real = this.st.heat === 'none'
+    const col = devColor(dv, type, i), real = this.st.heat === 'none', show = this.st.show || DEFAULT_SHOW
+    if (show.hidden.includes(dv.id)) return
+    const on = lineOn(show, d, isSel, dv.id)
     try {
       if (type === 'projector') {
+        if (!show.outlines || !on) return
         const o = projectorOutline(d, this.ws, dv, 48)
         if (o.loop.length > 2) {
           g.beginPath(); o.loop.forEach((p, k) => { const q = this.S(p); k ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y) }); g.closePath()
@@ -730,7 +807,7 @@ export class Plan2D {
             g.stroke()
           }
         }
-      } else if (isSel || this.st.heat === 'sensors') {
+      } else if (show.cones && (on || this.st.heat === 'sensors')) {
         const o = sensorOutline(d, this.ws, dv, '')
         g.strokeStyle = isSel ? '#c9d2dc' : '#6c7580'; g.lineWidth = 1; g.setLineDash([3, 3]); g.beginPath()
         for (const p of o.ends) { const q = this.S(p); g.moveTo(s.x, s.y); g.lineTo(q.x, q.y) }
@@ -768,7 +845,7 @@ export class Plan2D {
       g.fillStyle = '#fff'; g.font = '11px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'
       g.fillText(`↕ ${Math.round(dv.height)} cm`, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2 + 0.5)
     }
-    this.label(dv.name, s, a, isSel ? '#fff' : col, isSel)
+    if (isSel || (this.st.show || DEFAULT_SHOW).labels) this.label(dv.name, s, a, isSel ? '#fff' : col, isSel)
   }
 
   /** One icon for a stack of devices: a disc with the count, colour ticks for the projectors. */
@@ -787,7 +864,7 @@ export class Plan2D {
     let txt = names.join(', ')
     this.g.font = '11px system-ui, sans-serif'
     if (g.measureText(txt).width > 130) txt = `${nP} P + ${n - nP} K`
-    this.label(txt, s, -Math.PI / 2, '#ccc', false, 26)
+    if ((this.st.show || DEFAULT_SHOW).labels) this.label(txt, s, -Math.PI / 2, '#ccc', false, 26)
   }
 
   clusterBadge(c, dim) {

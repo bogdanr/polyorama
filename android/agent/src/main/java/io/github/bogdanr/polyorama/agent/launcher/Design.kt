@@ -104,7 +104,9 @@ sealed class Art {
  */
 enum class Icon {
     POWER, POWER_ALL, SUN, KEYSTONE, IDENTIFY, FILM, SPARK, WAVES, GEAR, PLAY, PLEX, GLOBE, GRID, PULSE, APP,
-    TAG, MOON, THERMO, LOCK, CLOCK, ROOM;
+    TAG, MOON, THERMO, LOCK, CLOCK, ROOM,
+    // Menu plan v8: catalogue items and the camera mark.
+    GHOST, GRAVE, LAMP, CAMERA;
 
     fun draw(c: Canvas, r: RectF, paint: Paint) {
         val s = r.width() / 100f
@@ -244,6 +246,38 @@ enum class Icon {
                 c.drawCircle(50f, 50f, 36f, p)
                 path.moveTo(50f, 28f); path.lineTo(50f, 50f); path.lineTo(64f, 60f)
                 c.drawPath(path, p)
+            }
+            // A ghost: a dome with a wavy hem and two eyes.
+            GHOST -> {
+                path.moveTo(24f, 84f); path.lineTo(24f, 44f)
+                path.arcTo(RectF(24f, 14f, 76f, 66f), 180f, 180f, false)
+                path.lineTo(76f, 84f)
+                path.quadTo(68f, 74f, 59f, 84f); path.quadTo(50f, 74f, 41f, 84f); path.quadTo(32f, 74f, 24f, 84f)
+                c.drawPath(path, p)
+                c.drawCircle(41f, 42f, 3.5f, p); c.drawCircle(59f, 42f, 3.5f, p)
+            }
+            // A gravestone on the ground.
+            GRAVE -> {
+                path.moveTo(30f, 82f); path.lineTo(30f, 40f)
+                path.arcTo(RectF(30f, 20f, 70f, 60f), 180f, 180f, false)
+                path.lineTo(70f, 82f)
+                c.drawPath(path, p)
+                c.drawLine(12f, 82f, 88f, 82f, p)
+                c.drawLine(50f, 36f, 50f, 60f, p); c.drawLine(41f, 44f, 59f, 44f, p)
+            }
+            // A table lamp: shade, stem, foot.
+            LAMP -> {
+                path.moveTo(34f, 18f); path.lineTo(66f, 18f); path.lineTo(80f, 50f); path.lineTo(20f, 50f); path.close()
+                c.drawPath(path, p)
+                c.drawLine(50f, 50f, 50f, 80f, p)
+                c.drawLine(32f, 82f, 68f, 82f, p)
+            }
+            // A depth camera (the Kinect): a bar with two lenses on a foot.
+            CAMERA -> {
+                c.drawRoundRect(RectF(10f, 34f, 90f, 60f), 12f, 12f, p)
+                c.drawCircle(32f, 47f, 6f, p); c.drawCircle(68f, 47f, 6f, p)
+                c.drawLine(50f, 60f, 50f, 76f, p)
+                c.drawLine(36f, 78f, 64f, 78f, p)
             }
         }
         c.restore()

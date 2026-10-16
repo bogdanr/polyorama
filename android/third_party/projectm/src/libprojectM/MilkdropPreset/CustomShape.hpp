@@ -99,6 +99,23 @@ private:
     GLuint m_vboIdUntextured{0}; //!< Vertex buffer object ID for an untextured shape.
     GLuint m_vaoIdUntextured{0}; //!< Vertex array object ID for an untextured shape.
 
+    // HY300 PATCH: batched drawing. Upstream uploads and draws every instance separately
+    // (glBufferSubData + up to 5 draw calls per instance, into one small buffer), which makes
+    // tiled mobile drivers (Mali) copy the buffer on every update: 85 % of a 353-instance
+    // preset's frame went to driver/kernel/memcpy on the HY300. Now all instances of a shape
+    // are built first, uploaded once, and consecutive pieces with the same state are drawn
+    // with one call each, in the original order (fans -> triangles, line loops -> lines).
+    enum class BatchKind : int { FillTextured, FillUntextured, Outline };
+    struct BatchCommand {
+        BatchKind kind;
+        bool additive;
+        GLint first;
+        GLsizei count;
+    };
+    void AddBatch(BatchKind kind, bool additive, GLint first, GLsizei count);
+    std::vector<TexturedPoint> m_batchVertices;
+    std::vector<BatchCommand> m_batchCommands;
+
     friend class ShapePerFrameContext;
 };
 

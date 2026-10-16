@@ -4,9 +4,16 @@
  * With no presets it measures projectM's built-in idle preset. Audio is synthetic (kick on the
  * beat at 120 BPM + bass + hiss) so beat-reactive presets do their thing.
  *
- * Per preset it prints: load ms, mean/p95/max frame ms (glFinish'ed, so GPU time counts), the
+ * Per preset it prints: load ms, mean/p95/max frame ms (glFinish'ed, so GPU time counts), cpu_ms
+ * (mean time until projectm_opengl_render_frame returns: equations + driver submission; a real
+ * app overlaps it with the GPU, so the fps limit is about max(cpu, gpu), not their sum), the
  * mean luminance (0 = black preset) and flashes/s (frames where the mean luminance jumps by
  * more than 0.2: the "max 3 full-screen flashes per second" rule from the plan).
+ *
+ * PMV_PIPELINE=1: no glFinish per frame; up to 2 frames in flight (fences), like a real
+ *   swap-chain, so CPU equations of frame N+1 overlap the GPU work of frame N. mean/p95/max are
+ *   then the frame-to-frame period (what the screen gets); luma/flash are not measured.
+ * PMV_DUMP=<dir>: writes frame 60 of every preset as <dir>/<preset>.ppm (visual A/B of patches).
  */
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
@@ -91,19 +98,50 @@ int main(int argc, char **argv) {
     std::vector<float> pcm;
     std::vector<uint8_t> px(16 * 16 * 4);
     long at = 0;
-    printf("%-48s %8s %8s %8s %8s %6s %8s\n", "preset", "load_ms", "mean_ms", "p95_ms", "max_ms", "luma", "flash/s");
+    const bool pipeline = getenv("PMV_PIPELINE") && atoi(getenv("PMV_PIPELINE")) != 0;
+    const char *dump = getenv("PMV_DUMP");
+    printf("mode: %s\n", pipeline ? "pipelined (2 frames in flight)" : "glFinish per frame");
+    printf("%-48s %8s %8s %8s %8s %8s %6s %8s\n", "preset", "load_ms", "mean_ms", "p95_ms", "max_ms", "cpu_ms", "luma", "flash/s");
     for (auto &p : presets) {
         auto tl = Clock::now();
         projectm_load_preset_file(pm, p.c_str(), false);
         double load = ms_since(tl);
         std::vector<double> ft;
+        double cpu_sum = 0;
         double luma_sum = 0, prev = -1;
         int flashes = 0;
+        GLsync fences[2] = {nullptr, nullptr};
+        auto prev_start = Clock::now();
         for (int f = 0; f < frames; f++) {
             audio(pcm, 1600, at); // 1/30 s
             projectm_pcm_add_float(pm, pcm.data(), 1600, PROJECTM_STEREO);
+            if (pipeline && fences[f % 2]) { // wait for frame f-2 before queueing frame f
+                glClientWaitSync(fences[f % 2], GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000ull);
+                glDeleteSync(fences[f % 2]);
+                fences[f % 2] = nullptr;
+            }
             auto tf = Clock::now();
+            if (pipeline && f > 0) ft.push_back(std::chrono::duration<double, std::milli>(tf - prev_start).count());
+            prev_start = tf;
             projectm_opengl_render_frame(pm);
+            cpu_sum += ms_since(tf);
+            if (dump && f == 60) {
+                std::vector<uint8_t> img((size_t)w * h * 4);
+                glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, img.data());
+                std::string base = p.substr(p.find_last_of('/') == std::string::npos ? 0 : p.find_last_of('/') + 1);
+                FILE *o = fopen((std::string(dump) + "/" + base + ".ppm").c_str(), "wb");
+                if (o) {
+                    fprintf(o, "P6 %d %d 255\n", w, h);
+                    for (int y = h - 1; y >= 0; y--)
+                        for (int x = 0; x < w; x++) fwrite(&img[((size_t)y * w + x) * 4], 1, 3, o);
+                    fclose(o);
+                }
+            }
+            if (pipeline) {
+                fences[f % 2] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+                glFlush();
+                continue;
+            }
             glFinish();
             ft.push_back(ms_since(tf));
             if (f % 2 == 0) { // sample a 16x16 block grid of the frame (cheap readback)
@@ -121,6 +159,8 @@ int main(int argc, char **argv) {
                 prev = l;
             }
         }
+        for (auto &fe : fences)
+            if (fe) { glClientWaitSync(fe, GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000ull); glDeleteSync(fe); }
         std::vector<double> s = ft;
         std::sort(s.begin(), s.end());
         double mean = 0;
@@ -129,8 +169,8 @@ int main(int argc, char **argv) {
         std::string name = p.substr(p.find_last_of('/') == std::string::npos ? 0 : p.find_last_of('/') + 1);
         if (name.size() > 48) name = name.substr(0, 45) + "...";
         double secs = frames / 30.0;
-        printf("%-48s %8.1f %8.2f %8.2f %8.2f %6.3f %8.2f\n", name.c_str(), load, mean,
-               s[(size_t)(s.size() * 0.95)], s.back(), luma_sum / ((frames + 1) / 2), flashes / secs);
+        printf("%-48s %8.1f %8.2f %8.2f %8.2f %8.2f %6.3f %8.2f\n", name.c_str(), load, mean,
+               s[(size_t)(s.size() * 0.95)], s.back(), cpu_sum / frames, luma_sum / ((frames + 1) / 2), flashes / secs);
         fflush(stdout);
     }
     projectm_destroy(pm);

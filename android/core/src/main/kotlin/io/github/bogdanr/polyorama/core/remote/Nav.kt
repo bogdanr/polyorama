@@ -1,31 +1,76 @@
 package io.github.bogdanr.polyorama.core.remote
 
+import io.github.bogdanr.polyorama.core.catalog.Catalog
+import io.github.bogdanr.polyorama.core.catalog.Mood
 import io.github.bogdanr.polyorama.core.light.LightState
 import io.github.bogdanr.polyorama.core.scene.SceneDef
 import io.github.bogdanr.polyorama.core.scene.Scenes
 
-/**
- * Pages left → right with their number of cards, and the page Home/Back return to.
- * The same layout is compiled into every unit's APK.
- */
-data class Layout(val cards: List<Int>, val homePage: Int) {
-    val pages: Int get() = cards.size
-    init {
-        require(cards.isNotEmpty() && cards.all { it > 0 }) { "every page needs a card" }
-        require(homePage in cards.indices)
+/** Where the mood bar sits (menu plan v8, cluster setting `menu_bar`). */
+enum class Bar {
+    BOTTOM, TOP, LEFT, RIGHT;
+
+    /** Left/right: Up/Down change the mood directly and the bar never takes the focus. */
+    val vertical: Boolean get() = this == LEFT || this == RIGHT
+    val id: String get() = name.lowercase()
+
+    companion object {
+        fun parse(s: String?): Bar = values().firstOrNull { it.id.equals(s, ignoreCase = true) } ?: BOTTOM
     }
 }
 
 /**
- * Which wall the remote commands, and which page each wall shows in panorama mode.
+ * The menu as the active wall sees it (menu plan v6-v8): one row of item ids per [Mood] position,
+ * indexed by [Mood.ordinal] (an empty mood is not shown in the bar), where the bar sits, and the
+ * ids that can't run on this setup ([off]: they need a camera; dimmed, skipped while running).
  *
- * The active wall is the chosen [UiState.target]. Until one is chosen it is the wall of the home
- * page (the centre). If the target is not live (asleep, off the network) the nearest live wall
- * stands in, the same on every unit since all apply the same rule to the same inputs.
+ * Built by the agent from the catalogue, the room and the unit's apps; it may differ between units
+ * (each has its own apps), which is fine: only the active wall reduces and draws the menu, and a
+ * state from another wall is clamped by [UiState.sanitized].
+ */
+data class Layout(
+    val rows: List<List<String>>,
+    val bar: Bar = Bar.BOTTOM,
+    val off: Set<String> = emptySet(),
+) {
+    init {
+        require(rows.size == Mood.values().size) { "one row per mood position" }
+        require(rows[Mood.APPS.ordinal].isNotEmpty()) { "Apps always holds System" }
+    }
+
+    val pages: Int get() = rows.size
+    val cards: List<Int> get() = rows.map { it.size }
+    /** Positions in the bar, in order: the moods that have items, then Apps. */
+    val shown: List<Int> = rows.indices.filter { rows[it].isNotEmpty() }
+    /** Where a fresh state starts: the first mood with items (Calm). */
+    val homePage: Int get() = shown.first()
+
+    fun item(page: Int, card: Int): String? = rows.getOrNull(page)?.getOrNull(card)
+
+    /** (position, index) of [id] in a mood row (never in Apps), or null. */
+    fun find(id: String): Pair<Int, Int>? {
+        for (m in rows.indices) {
+            if (m == Mood.APPS.ordinal) continue
+            val i = rows[m].indexOf(id)
+            if (i >= 0) return m to i
+        }
+        return null
+    }
+
+    companion object {
+        /** The bare minimum: the catalogue on one wall, no floor, no apps (tests, simulator). */
+        fun of(bar: Bar = Bar.BOTTOM, apps: List<String> = listOf("system")) = Layout(Catalog.rows(floor = false, apps = apps), bar)
+    }
+}
+
+/**
+ * Which wall the remote commands.
  *
- * [pagesOf] spreads the pages over the live walls in wall order (one wall → every page on it;
- * 3 pages on 3 walls → one page each; 2 walls → 0,1 | 2). Panorama draws with [panoramaPage]:
- * the inactive walls show the neighbours of the active wall's page and move with it.
+ * The active wall is the chosen [UiState.target]. Until one is chosen it is the centre wall (the
+ * middle of the live walls in wall order). If the target is not live (asleep, off the network) the
+ * nearest live wall stands in, the same on every unit since all apply the same rule to the same
+ * inputs. The menu is drawn on the active wall only (menu plan v6); the other walls keep showing
+ * what runs, or preview the focused item.
  *
  * "Wall order" is [order] when given: the projector numbers in the room's reading order (room
  * plan v7, S6; every unit derives it from the same replicated room). Empty = number order, as
@@ -37,182 +82,305 @@ object Walls {
     fun sort(live: List<Int>, order: List<Int> = emptyList()): List<Int> =
         if (order.isEmpty()) live.sorted() else live.sortedBy { rank(it, order) }
 
-    fun active(target: Int, layout: Layout, live: List<Int>, order: List<Int> = emptyList()): Int {
+    fun active(target: Int, live: List<Int>, order: List<Int> = emptyList()): Int {
         if (live.isEmpty()) return -1
         if (target in live) return target
-        if (target < 0) return wallFor(layout.homePage, layout.pages, live, order)
+        if (target < 0) return centre(live, order)
         val t = rank(target, order)
         return sort(live, order).minByOrNull { val r = rank(it, order); kotlin.math.abs(r - t) * 2 + if (r > t) 1 else 0 }!!
     }
 
-    fun wallFor(page: Int, pages: Int, live: List<Int>, order: List<Int> = emptyList()): Int {
+    /**
+     * The default wall: the one at a third of the live walls in wall order (the middle of three,
+     * the first of two). Same rule as before the menu plan (the wall of the middle page of three),
+     * so units on mixed builds still agree on the active wall.
+     */
+    fun centre(live: List<Int>, order: List<Int> = emptyList()): Int {
         require(live.isNotEmpty())
         val sorted = sort(live, order)
-        return sorted[(page.coerceIn(0, pages - 1) * sorted.size) / pages]
-    }
-
-    fun pagesOf(wall: Int, pages: Int, live: List<Int>, order: List<Int> = emptyList()): List<Int> =
-        (0 until pages).filter { wallFor(it, pages, live, order) == wall }
-
-    /**
-     * Panorama: the page row is one strip across the room, centred on the active wall. A wall
-     * [n] places (in live order) right of the active one shows the page [n] after the current
-     * one, so every wall slides along when the remote moves to another page. Null = no page
-     * falls on this wall (past either end of the row, or the wall is not live).
-     */
-    fun panoramaPage(wall: Int, active: Int, page: Int, pages: Int, live: List<Int>, order: List<Int> = emptyList()): Int? {
-        val sorted = sort(live, order)
-        val me = sorted.indexOf(wall)
-        val a = sorted.indexOf(active)
-        if (me < 0 || a < 0) return null
-        return (page + me - a).takeIf { it in 0 until pages }
+        return sorted[sorted.size / 3]
     }
 }
 
-/** Something the active wall's agent must do after a press (launch a tile, open settings). */
+/** Something the active wall's agent must do after a press (launch an item, open settings). */
 sealed class Effect {
+    /** OK on the item at ([page] = mood position, [card]) of the active wall's layout. */
     data class Activate(val page: Int, val card: Int, val long: Boolean) : Effect()
     object Settings : Effect()
     /**
-     * Left/Right while a scene runs with its strip closed: start the previous (-1) or next (+1)
-     * scene of the catalogue. The agent does it, with that scene's remembered settings.
+     * A key while something runs (no menu): start catalogue item [id] (a scene id or
+     * [Catalog.AMBIENT]), with its remembered settings. The agent does it.
      */
-    data class SwitchScene(val from: String, val dir: Int) : Effect()
+    data class Start(val id: String) : Effect()
 }
 
 /**
- * The launcher's navigation as a pure reducer, run only by the active wall ([writer]).
- * Pages scroll on the active wall; the wall itself changes only on purpose: the wall picker
- * (Up, Left/Right, OK) or the NEXT_WALL key. [live] = walls that can take the menu.
+ * The launcher's navigation as a pure reducer, run only by the active wall ([writer]); menu plan
+ * v6-v8. The room keeps running behind the menu; the menu is a mood bar plus the focused mood's
+ * item row, and the same keys work while something runs without the menu:
+ *
+ *  - menu, bar at the bottom/top: Up/Down move between the bar and the items, Left/Right move
+ *    inside the focused row (on the bar: change mood, the items follow at once);
+ *  - menu, bar left/right: Up/Down change the mood, Left/Right the item; the bar never has focus;
+ *  - OK starts the focused item; Back closes the menu at once, whatever runs keeps running;
+ *  - running, no menu: Left/Right = previous/next item of the same mood, Up/Down = more/less
+ *    energy (the same world first, never Apps), OK = the scene's settings strip, Back/Menu/Home =
+ *    the menu, focused on what runs.
+ *
+ * The wall changes only on purpose: the wall picker (Up past the top of the menu, Left/Right, OK)
+ * or the NEXT_WALL key. [live] = walls that can take the menu.
  */
 object Nav {
     data class Result(val state: UiState, val effect: Effect? = null, val changed: Boolean = true)
 
+    private val APPS = Mood.APPS.ordinal
+
+    /** The catalogue item running in [s] (scene or ambient field), or null. */
+    fun runningId(s: UiState): String? = when (s.overlay) {
+        Overlay.SCENE -> Scenes.byId(s.scene)?.id
+        Overlay.AMBIENT -> Catalog.AMBIENT
+        else -> null
+    }
+
     fun reduce(s: UiState, p: Press, layout: Layout, writer: Int, live: List<Int> = listOf(writer), order: List<Int> = emptyList()): Result {
         val clean = s.sanitized(layout)
-        val focus = clean.focus
-        val page = clean.page
-        val f = focus[page]
-        // The last scene (id, seed, settings) stays in the state behind the menu.
-        fun next(to: Int, focusAt: Int) = s.copy(
-            rev = s.rev + 1,
-            writer = writer,
-            page = to,
-            focus = focus.toMutableList().also { it[to] = focusAt.coerceIn(0, layout.cards[to] - 1) },
-            overlay = Overlay.MENU,
-            appliedMs = maxOf(s.appliedMs, p.tMs),
-            appliedKey = p.key,
-            appliedRepeat = p.repeat,
-            picker = false,
-            pick = -1,
-            strip = -1,
-        )
         val none = Result(s, changed = false)
         val walls = Walls.sort(live, order)
 
-        if (p.key == Key.HOME) return Result(next(layout.homePage, focus[layout.homePage]))
+        /** Written by this press (rev + 1, the press recorded). */
+        fun w(n: UiState) = n.copy(rev = s.rev + 1, writer = writer, appliedMs = maxOf(s.appliedMs, p.tMs),
+            appliedKey = p.key, appliedRepeat = p.repeat)
+
+        /** The menu at ([page], [card]); [bar] = the bar holds the focus (never with a vertical bar). */
+        fun at(base: UiState, page: Int, card: Int, bar: Boolean = false) = w(base.copy(
+            page = page,
+            focus = base.focus.toMutableList().also { it[page] = card.coerceIn(0, maxOf(0, layout.cards[page] - 1)) },
+            bar = bar && !layout.bar.vertical,
+            menu = true, picker = false, pick = -1, strip = -1,
+        ))
+
+        /** Open the menu on what runs (its mood, its card), else where it was left. */
+        fun open(base: UiState = clean): UiState {
+            val here = runningId(base)?.let { layout.find(it) }
+            return if (here != null) at(base, here.first, here.second) else at(base, base.page, base.focusOn(base.page))
+        }
+
         when (s.overlay) {
-            // An app is in front on the active wall: only Home brings the launcher back.
-            Overlay.EXTERNAL -> return none
-            // The first press only wakes the menu, it never acts.
-            Overlay.AMBIENT -> return if (p.repeat == 0) Result(next(page, f)) else none
-            // Status on every wall: Back / OK / Menu close it everywhere, other keys do nothing.
-            Overlay.STATUS -> return if (p.repeat == 0 && (p.key == Key.BACK || p.key == Key.OK || p.key == Key.MENU)) {
-                Result(next(page, f))
+            // An app is in front on the active wall: only Home brings the launcher back, menu open.
+            Overlay.EXTERNAL -> return if (p.key == Key.HOME) Result(open(clean.copy(overlay = Overlay.MENU))) else none
+            // Status on every wall: Back / OK / Menu / Home close it everywhere, other keys do nothing.
+            Overlay.STATUS -> return if (p.repeat == 0 && p.key in setOf(Key.BACK, Key.OK, Key.MENU, Key.HOME)) {
+                Result(open(clean.copy(overlay = Overlay.MENU)))
             } else none
-            Overlay.SCENE -> return scene(s, p, writer) ?: Result(next(page, f))
             // The wall is a lamp: any press brings the menu back and turns the light off.
             // lightT0 = 0: the lamp goes at once (no fade-out), the user asked for the menu.
-            Overlay.LIGHT -> return if (p.repeat == 0) Result(next(page, f).copy(light = s.light.copy(on = false), lightT0 = 0)) else none
+            Overlay.LIGHT -> return if (p.repeat == 0) {
+                Result(open(clean.copy(overlay = Overlay.MENU, light = s.light.copy(on = false), lightT0 = 0)))
+            } else none
+            Overlay.SCENE, Overlay.AMBIENT -> {
+                // A scene this build doesn't know (a newer peer's): the menu over an empty room.
+                if (s.overlay == Overlay.SCENE && Scenes.byId(s.scene) == null) {
+                    return if (p.repeat == 0) Result(open(clean.copy(overlay = Overlay.MENU))) else none
+                }
+                if (!s.menu) return running(clean, p, layout, ::w) { Result(open()) }
+            }
             Overlay.MENU -> {}
         }
+        return menu(clean, p, layout, walls, writer, ::w, ::at, ::open)
+    }
+
+    private fun menu(
+        clean: UiState, p: Press, layout: Layout, walls: List<Int>, writer: Int,
+        w: (UiState) -> UiState,
+        at: (UiState, Int, Int, Boolean) -> UiState,
+        open: (UiState) -> UiState,
+    ): Result {
+        val none = Result(clean, changed = false)
+        val page = clean.page
+        val f = clean.focusOn(page)
+        val onBar = clean.bar && !layout.bar.vertical
+        val shown = layout.shown
+        val pos = shown.indexOf(page)
+        val n = layout.cards[page]
+        fun here(bar: Boolean = onBar) = at(clean, page, f, bar)
+        /** Another mood position, on its remembered item; Up/Down from a vertical bar, Left/Right on a bar. */
+        fun mood(d: Int): Result = shown.getOrNull(pos + d)?.let { Result(at(clean, it, clean.focusOn(it), onBar)) } ?: none
+        /**
+         * Another item; past the end of the row, the next mood's first item (past the start, the
+         * previous mood's last), Apps included. The ends of the bar stop.
+         */
+        fun item(d: Int): Result {
+            if (onBar) return none
+            if (f + d in 0 until n) return Result(at(clean, page, f + d, false))
+            val next = shown.getOrNull(pos + d) ?: return none
+            return Result(at(clean, next, if (d > 0) 0 else layout.cards[next] - 1, false))
+        }
+        val picker = { if (p.repeat == 0 && walls.size > 1) Result(here().copy(picker = true, pick = writer)) else none }
 
         // Wall picker: every wall shows its number, Left/Right moves the candidate, OK moves the
         // menu there. Held keys never move it (one press = one wall).
-        if (s.picker) {
-            val i = walls.indexOf(s.pick).let { if (it < 0) walls.indexOf(writer).coerceAtLeast(0) else it }
-            fun pickAt(j: Int) = next(page, f).copy(picker = true, pick = walls[j])
+        if (clean.picker) {
+            val i = walls.indexOf(clean.pick).let { if (it < 0) walls.indexOf(writer).coerceAtLeast(0) else it }
+            fun pickAt(j: Int) = here().copy(picker = true, pick = walls[j])
             return when (p.key) {
                 Key.LEFT -> if (i > 0 && p.repeat == 0) Result(pickAt(i - 1)) else none
                 Key.RIGHT -> if (i < walls.size - 1 && p.repeat == 0) Result(pickAt(i + 1)) else none
                 Key.NEXT_WALL -> if (p.repeat == 0) Result(pickAt((i + 1) % walls.size)) else none
-                Key.OK, Key.DOWN -> if (p.repeat == 0) Result(next(page, f).copy(target = walls[i])) else none
-                Key.BACK, Key.UP -> if (p.repeat == 0) Result(next(page, f)) else none
+                Key.OK, Key.DOWN -> if (p.repeat == 0) Result(here().copy(target = walls[i])) else none
+                Key.BACK, Key.UP -> if (p.repeat == 0) Result(here()) else none
                 Key.MENU, Key.PLAY_PAUSE, Key.HOME -> none
             }
         }
 
-        return when (p.key) {
-            Key.LEFT -> when {
-                f > 0 -> Result(next(page, f - 1))
-                // Holding the key stops at the edge of the page.
-                page > 0 && p.repeat == 0 -> Result(next(page - 1, layout.cards[page - 1] - 1))
-                else -> none
-            }
-            Key.RIGHT -> when {
-                f < layout.cards[page] - 1 -> Result(next(page, f + 1))
-                page < layout.pages - 1 && p.repeat == 0 -> Result(next(page + 1, 0))
-                else -> none
-            }
-            Key.UP -> if (p.repeat == 0 && walls.size > 1) Result(next(page, f).copy(picker = true, pick = writer)) else none
-            Key.NEXT_WALL -> if (p.repeat == 0 && walls.size > 1) {
+        when (p.key) {
+            // Back closes the menu at once (menu plan v8); with nothing behind it, the room comes
+            // alive with the ambient field rather than staying on an empty menu.
+            Key.BACK -> return if (p.repeat != 0) none else Result(w(clean.copy(
+                overlay = if (clean.overlay == Overlay.MENU) Overlay.AMBIENT else clean.overlay,
+                menu = false, bar = false, picker = false, pick = -1,
+            )))
+            Key.HOME -> return Result(open(clean))
+            Key.MENU -> return if (p.repeat == 0) Result(here(), Effect.Settings) else none
+            Key.NEXT_WALL -> return if (p.repeat == 0 && walls.size > 1) {
                 val i = walls.indexOf(writer)
-                Result(next(page, f).copy(target = walls[(i + 1) % walls.size]))
+                Result(here().copy(target = walls[(i + 1) % walls.size]))
             } else none
-            Key.BACK -> if (page != layout.homePage) Result(next(layout.homePage, focus[layout.homePage])) else none
-            Key.OK -> if (p.repeat == 0) Result(next(page, f), Effect.Activate(page, f, p.long)) else none
-            Key.MENU -> if (p.repeat == 0) Result(next(page, f), Effect.Settings) else none
-            Key.DOWN, Key.PLAY_PAUSE, Key.HOME -> none
+            Key.OK -> return when {
+                p.repeat != 0 -> none
+                onBar -> Result(here(false))
+                else -> Result(here(), Effect.Activate(page, f, p.long))
+            }
+            Key.PLAY_PAUSE -> return none
+            else -> {}
+        }
+
+        if (layout.bar.vertical) return when (p.key) {
+            // The bar reads top → bottom (Calm … Party, Apps): Up = the position above.
+            Key.UP -> if (pos == 0) picker() else mood(-1)
+            Key.DOWN -> mood(+1)
+            Key.LEFT -> item(-1)
+            Key.RIGHT -> item(+1)
+            else -> none
+        }
+        // Horizontal bar: the items sit above a bottom bar, below a top bar.
+        val toBar = if (layout.bar == Bar.BOTTOM) Key.DOWN else Key.UP
+        return when {
+            p.key == Key.LEFT -> if (onBar) mood(-1) else item(-1)
+            p.key == Key.RIGHT -> if (onBar) mood(+1) else item(+1)
+            p.key == toBar -> if (onBar) {
+                // Past the top of the menu (a top bar): the wall picker.
+                if (layout.bar == Bar.TOP) picker() else none
+            } else if (p.repeat == 0) Result(here(true)) else none
+            // Away from the bar: into the items, or past the top of the menu (bottom bar).
+            else -> if (onBar) Result(here(false)) else if (layout.bar == Bar.BOTTOM) picker() else none
         }
     }
 
     /**
-     * Keys while a scene runs (art plan v3, "scene settings"). Strip closed: OK/Menu open it, Back
-     * returns to the menu, Left/Right switch to the previous/next scene. Strip open: Left/Right
-     * pick a setting, Up/Down change it, OK/Menu/Back close it. Null = unknown scene: back to the
-     * menu.
+     * Keys while something runs with the menu closed. A scene's settings strip (art plan v3) keeps
+     * its keys while open: Left/Right pick a setting, Up/Down change it, OK/Menu/Back close it.
+     * Closed: Left/Right = next item at this mood, Up/Down = energy, OK = the strip (or the menu
+     * when there is none), Back/Menu/Home = the menu. A held key never runs through items.
      */
-    private fun scene(s: UiState, p: Press, writer: Int): Result? {
-        val def = Scenes.byId(s.scene) ?: return null
+    private fun running(s: UiState, p: Press, layout: Layout, w: (UiState) -> UiState, menu: () -> Result): Result {
         val none = Result(s, changed = false)
-        if (p.repeat != 0) return none // one press = one step; a held key never runs through options
-        fun w(n: UiState) = Result(n.copy(rev = s.rev + 1, writer = writer, appliedMs = maxOf(s.appliedMs, p.tMs),
-            appliedKey = p.key, appliedRepeat = p.repeat))
-        val n = def.settings.size
-        if (s.strip !in 0 until n) return when (p.key) {
-            Key.OK, Key.MENU -> if (n > 0) w(s.copy(strip = 0)) else none
-            Key.BACK -> w(s.copy(overlay = Overlay.MENU, strip = -1))
-            // The state is written (rev + 1) only so the effect reaches the agent.
-            Key.LEFT, Key.RIGHT -> if (Scenes.all.size > 1) w(s).copy(effect = Effect.SwitchScene(def.id, if (p.key == Key.LEFT) -1 else 1)) else none
-            else -> none
-        }
-        val params = def.normalize(s.params)
-        fun change(d: Int): Result {
-            val v = (params[s.strip] + d).coerceIn(0, def.settings[s.strip].options.size - 1)
-            return if (v == params[s.strip]) none else w(s.copy(params = params.toMutableList().also { it[s.strip] = v }))
+        val def = if (s.overlay == Overlay.SCENE) Scenes.byId(s.scene) else null
+        if (s.overlay == Overlay.SCENE && def == null) return menu() // unknown scene: the menu
+        if (p.key == Key.HOME) return menu()
+        if (p.repeat != 0) return none
+        val n = def?.settings?.size ?: 0
+        if (def != null && s.strip in 0 until n) {
+            val params = def.normalize(s.params)
+            fun change(d: Int): Result {
+                val v = (params[s.strip] + d).coerceIn(0, def.settings[s.strip].options.size - 1)
+                return if (v == params[s.strip]) none else Result(w(s.copy(params = params.toMutableList().also { it[s.strip] = v })))
+            }
+            return when (p.key) {
+                Key.LEFT -> if (s.strip > 0) Result(w(s.copy(strip = s.strip - 1))) else none
+                Key.RIGHT -> if (s.strip < n - 1) Result(w(s.copy(strip = s.strip + 1))) else none
+                Key.UP -> change(+1)
+                Key.DOWN -> change(-1)
+                Key.OK, Key.MENU, Key.BACK -> Result(w(s.copy(strip = -1)))
+                Key.PLAY_PAUSE, Key.NEXT_WALL, Key.HOME -> none
+            }
         }
         return when (p.key) {
-            Key.LEFT -> if (s.strip > 0) w(s.copy(strip = s.strip - 1)) else none
-            Key.RIGHT -> if (s.strip < n - 1) w(s.copy(strip = s.strip + 1)) else none
-            Key.UP -> change(+1)
-            Key.DOWN -> change(-1)
-            Key.OK, Key.MENU, Key.BACK -> w(s.copy(strip = -1))
+            Key.OK -> if (n > 0) Result(w(s.copy(strip = 0))) else menu()
+            Key.BACK, Key.MENU -> menu()
+            Key.LEFT -> step(s, layout, -1, w)
+            Key.RIGHT -> step(s, layout, +1, w)
+            Key.UP -> energy(s, layout, +1, w)
+            Key.DOWN -> energy(s, layout, -1, w)
             Key.PLAY_PAUSE, Key.NEXT_WALL, Key.HOME -> none
         }
     }
 
-    /** Start [def] on every wall, from shared show time [t0Ms]. */
+    /** The usable items of mood row [page]: (index in the row, id), camera items left out without one. */
+    private fun usable(layout: Layout, page: Int) =
+        layout.rows[page].withIndex().filter { it.value !in layout.off }.map { it.index to it.value }
+
+    /** Start [id] at ([page], [card]); the menu remembers it as that mood's item. */
+    private fun start(s: UiState, page: Int, card: Int, id: String, w: (UiState) -> UiState) = Result(
+        w(s.copy(page = page, focus = s.focus.toMutableList().also { it[page] = card }, bar = false)),
+        Effect.Start(id),
+    )
+
+    /**
+     * Left/Right while running: the previous/next item; past the end of a mood, the next mood's
+     * first item (past the start, the previous mood's last). Never Apps; round the whole
+     * catalogue, so Left/Right is an endless carousel.
+     */
+    private fun step(s: UiState, layout: Layout, d: Int, w: (UiState) -> UiState): Result {
+        val none = Result(s, changed = false)
+        val id = runningId(s) ?: return none
+        val all = (0 until APPS).flatMap { m -> usable(layout, m).map { (card, item) -> Triple(m, card, item) } }
+        if (all.size < 2) return none
+        val i = all.indexOfFirst { it.third == id }.takeIf { it >= 0 } ?: return none
+        val (page, card, next) = all[Math.floorMod(i + d, all.size)]
+        return start(s, page, card, next, w)
+    }
+
+    /**
+     * Up/Down while running: the next mood with something to run in direction [d] (+1 = more
+     * energy), never Apps: the same world's face there first, else that mood's remembered item.
+     */
+    private fun energy(s: UiState, layout: Layout, d: Int, w: (UiState) -> UiState): Result {
+        val none = Result(s, changed = false)
+        val id = runningId(s) ?: return none
+        val (page, _) = layout.find(id) ?: return none
+        val world = Catalog.face(id)?.world
+        var m = page + d
+        while (m in 0 until APPS) {
+            val row = usable(layout, m)
+            if (row.isNotEmpty()) {
+                val pick = row.firstOrNull { world != null && Catalog.face(it.second)?.world == world }
+                    ?: row.firstOrNull { it.first == s.focusOn(m) }
+                    ?: row.first()
+                return start(s, m, pick.first, pick.second, w)
+            }
+            m += d
+        }
+        return none
+    }
+
+    /** Start [def] on every wall, from shared show time [t0Ms]; the menu closes. */
     fun startScene(s: UiState, writer: Int, def: SceneDef, params: List<Int>, seed: Long, t0Ms: Long) = s.copy(
         rev = s.rev + 1, writer = writer, overlay = Overlay.SCENE, scene = def.id, seed = seed, sceneT0 = t0Ms,
-        params = def.normalize(params), strip = -1, picker = false,
+        params = def.normalize(params), strip = -1, picker = false, menu = false, bar = false,
     )
 
     /** New settings for the running scene (web UI / API). */
     fun sceneParams(s: UiState, writer: Int, def: SceneDef, params: List<Int>) =
         s.copy(rev = s.rev + 1, writer = writer, params = def.normalize(params))
 
-    /** No input for a while: the active wall dims to ambient (plan L4 #6). */
-    fun idle(s: UiState, writer: Int) = s.copy(rev = s.rev + 1, writer = writer, overlay = Overlay.AMBIENT, picker = false)
+    /**
+     * No input for a while (plan L4 #6): an open menu closes over what runs; an empty menu dims to
+     * the ambient field.
+     */
+    fun idle(s: UiState, writer: Int) = s.copy(
+        rev = s.rev + 1, writer = writer, picker = false, pick = -1, menu = false, bar = false,
+        overlay = if (s.overlay == Overlay.MENU) Overlay.AMBIENT else s.overlay,
+    )
 
     /**
      * The projector as a lamp (plan light-fixtures v3). On = the wall shows the shaped light
@@ -235,10 +403,14 @@ object Nav {
         return s.copy(
             rev = s.rev + 1, writer = writer,
             overlay = if (n.on) Overlay.LIGHT else Overlay.MENU,
-            light = n, lightT0 = t0, picker = false, pick = -1, strip = -1,
+            light = n, lightT0 = t0, picker = false, pick = -1, strip = -1, menu = !n.on, bar = false,
         )
     }
 
-    /** The active wall launched an app (EXTERNAL) or came back to the front (MENU). */
-    fun overlay(s: UiState, writer: Int, o: Overlay) = s.copy(rev = s.rev + 1, writer = writer, overlay = o)
+    /**
+     * The active wall launched an app (EXTERNAL), came back to the front (MENU), or something else
+     * took the room (AMBIENT, STATUS): the menu closes, except over an empty room.
+     */
+    fun overlay(s: UiState, writer: Int, o: Overlay) =
+        s.copy(rev = s.rev + 1, writer = writer, overlay = o, menu = o == Overlay.MENU, bar = false, picker = false)
 }

@@ -70,6 +70,13 @@ rm -rf "$tp/projectm"; mkdir -p "$tp/projectm"
   while read -r f; do mkdir -p "$tp/projectm/$(dirname "$f")"; cp "$work/projectm/$f" "$tp/projectm/$f"; done
 # The SDL UI and tests are switched off on Android; keep only their CMake stubs.
 find "$tp/projectm/src/sdl-test-ui" -type f ! -name CMakeLists.txt -delete
+# HY300 PATCH files (tools/patches/projectm-*.patch, -p1 from the projectM root), e.g. 0001:
+# batched custom-shape draws + orphaned buffer uploads (5-10x less CPU on shape-heavy presets
+# on Mali; upstream sends one tiny glBufferSubData + draw per shape instance).
+for p in "$here"/tools/patches/projectm-*.patch; do
+  [ -e "$p" ] || continue
+  patch -s -p1 -d "$tp/projectm" < "$p" || { echo "patch failed: $p (rebase it on the new pin)"; exit 1; }
+done
 
 # --- aubio ------------------------------------------------------------------------------------
 fetch aubio https://github.com/aubio/aubio "$AUBIO_PIN"

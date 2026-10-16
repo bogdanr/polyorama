@@ -1,5 +1,9 @@
 package io.github.bogdanr.polyorama.core
 
+import io.github.bogdanr.polyorama.core.catalog.Catalog
+import io.github.bogdanr.polyorama.core.catalog.Mood
+import io.github.bogdanr.polyorama.core.catalog.Need
+import io.github.bogdanr.polyorama.core.remote.Bar
 import io.github.bogdanr.polyorama.core.remote.Effect
 import io.github.bogdanr.polyorama.core.remote.InputPool
 import io.github.bogdanr.polyorama.core.remote.Key
@@ -12,6 +16,7 @@ import io.github.bogdanr.polyorama.core.remote.Press
 import io.github.bogdanr.polyorama.core.remote.RemoteNode
 import io.github.bogdanr.polyorama.core.remote.UiState
 import io.github.bogdanr.polyorama.core.remote.Walls
+import io.github.bogdanr.polyorama.core.scene.Scenes
 import io.github.bogdanr.polyorama.core.sim.RemoteSim
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -54,34 +59,164 @@ class InputPoolTest {
     }
 }
 
+/**
+ * Menu plan v6-v8 on the real catalogue: Calm = ambient, ghosts, cemetery; Discover = sun, moon;
+ * Create/Play/Party empty (not in the bar); Apps = youtube, system.
+ */
 class NavTest {
-    private val layout = Layout(listOf(3, 2, 3), homePage = 1)
+    private fun layout(bar: Bar = Bar.BOTTOM, off: Set<String> = emptySet()) =
+        Layout.of(bar, apps = listOf("youtube", "system")).copy(off = off)
+    private val layout = layout()
     private var t = 0L
-    private fun press(s: UiState, key: Key, repeat: Int = 0, writer: Int = 0, live: List<Int> = listOf(0)) =
-        Nav.reduce(s, Press(0, 0, key, repeat, ++t), layout, writer, live)
-    private val home = UiState(page = 1, focus = listOf(0, 0, 0))
+    private fun press(s: UiState, key: Key, repeat: Int = 0, writer: Int = 0, live: List<Int> = listOf(0), l: Layout = layout) =
+        Nav.reduce(s, Press(0, 0, key, repeat, ++t), l, writer, live)
+    private val home = UiState().sanitized(layout)
+    private val calm = Mood.CALM.ordinal
+    private val discover = Mood.DISCOVER.ordinal
+    private val apps = Mood.APPS.ordinal
 
     @Test
-    fun thePickerMovesTheMenuToTheChosenWallAndPagesNeverDo() {
+    fun theBarShowsOnlyMoodsWithItemsThenApps() {
+        assertEquals(listOf(calm, discover, apps), layout.shown)
+        assertEquals(listOf("ambient", "ghosts", "cemetery"), layout.rows[calm])
+        assertEquals("system", layout.rows[apps].last())
+        assertEquals(calm to 0, home.page to home.focusOn(calm))
+        assertTrue(home.menu); assertFalse(home.bar)
+    }
+
+    @Test
+    fun bottomBarDownToTheMoodsLeftRightThereUpBackToTheItems() {
+        var s = press(home, Key.RIGHT).state
+        assertEquals(1, s.focusOn(calm))
+        s = press(s, Key.DOWN).state
+        assertTrue(s.bar)
+        assertFalse(press(s, Key.DOWN).changed) // nothing below the bar
+        s = press(s, Key.RIGHT).state
+        assertEquals(discover to true, s.page to s.bar) // the items follow at once
+        assertEquals(apps, press(s, Key.RIGHT).state.page) // empty moods are skipped
+        assertNull(press(s, Key.OK).effect) // OK on the bar goes to the items, never starts
+        s = press(s, Key.UP).state
+        assertFalse(s.bar)
+        s = press(s, Key.RIGHT).state
+        assertEquals(Effect.Activate(discover, 1, false), press(s, Key.OK).effect)
+        // Each mood remembers its item.
+        s = press(press(press(s, Key.DOWN).state, Key.LEFT).state, Key.UP).state
+        assertEquals(calm to 1, s.page to s.focusOn(calm))
+    }
+
+    @Test
+    fun leftRightPastTheEndOfARowGoOnToTheNextMood() {
+        val lastCalm = press(press(home, Key.RIGHT).state, Key.RIGHT).state
+        assertEquals(2, lastCalm.focusOn(calm))
+        val s = press(lastCalm, Key.RIGHT).state
+        assertEquals(Triple(discover, 0, false), Triple(s.page, s.focusOn(discover), s.bar))
+        val back = press(s, Key.LEFT).state
+        assertEquals(calm to 2, back.page to back.focusOn(calm))
+        assertFalse(press(home, Key.LEFT).changed) // the very first item: nothing before it
+        // Discover's last item goes on into Apps; Apps' last item (System) stops.
+        val lastDiscover = UiState(page = discover, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[discover] = 1 }, menu = true).sanitized(layout)
+        assertEquals(apps to 0, press(lastDiscover, Key.RIGHT).state.let { it.page to it.focusOn(apps) })
+        val system = UiState(page = apps, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[apps] = layout.cards[apps] - 1 }, menu = true).sanitized(layout)
+        assertFalse(press(system, Key.RIGHT).changed)
+        // A side bar: the same, and the bar follows.
+        val l = layout(Bar.LEFT)
+        val side = press(press(press(UiState().sanitized(l), Key.RIGHT, l = l).state, Key.RIGHT, l = l).state, Key.RIGHT, l = l).state
+        assertEquals(discover, side.page)
+    }
+
+    @Test
+    fun aSideBarChangesTheMoodInOnePressAndNeverTakesTheFocus() {
+        val l = layout(Bar.LEFT)
+        var s = press(home, Key.DOWN, l = l).state
+        assertEquals(discover to false, s.page to s.bar)
+        s = press(s, Key.RIGHT, l = l).state
+        assertEquals(1, s.focusOn(discover))
+        assertEquals(apps, press(s, Key.DOWN, l = l).state.page)
+        assertEquals(calm, press(s, Key.UP, l = l).state.page)
+        assertFalse(press(home, Key.UP, l = l).changed) // top of the bar, one wall: nothing
+        assertEquals(true, press(home, Key.UP, l = l, live = listOf(0, 1)).state.picker)
+    }
+
+    @Test
+    fun aTopBarIsTheBottomBarUpsideDown() {
+        val l = layout(Bar.TOP)
+        var s = press(home, Key.UP, l = l).state
+        assertTrue(s.bar)
+        assertTrue(press(s, Key.UP, l = l, live = listOf(0, 1)).state.picker) // past the top: the picker
+        s = press(s, Key.DOWN, l = l).state
+        assertFalse(s.bar)
+        assertFalse(press(s, Key.DOWN, l = l).changed)
+    }
+
+    @Test
+    fun backClosesTheMenuAtOnceAndWhatRunsKeepsRunning() {
+        val onBar = press(home, Key.DOWN).state
+        val closed = press(onBar, Key.BACK).state
+        assertEquals(Overlay.AMBIENT to false, closed.overlay to closed.menu) // empty room: it comes alive
+        val scene = UiState(overlay = Overlay.SCENE, scene = "moon", menu = true).sanitized(layout)
+        val back = press(scene, Key.BACK).state
+        assertEquals(Overlay.SCENE to "moon", back.overlay to back.scene)
+        assertFalse(back.menu)
+        assertFalse(press(back.copy(menu = true), Key.BACK, repeat = 1).changed)
+    }
+
+    @Test
+    fun theMenuOpensOnWhatRuns() {
+        val moon = UiState(overlay = Overlay.SCENE, scene = "moon", menu = false).sanitized(layout)
+        val open = press(moon, Key.HOME).state
+        assertEquals(Triple(true, discover, 1), Triple(open.menu, open.page, open.focusOn(discover)))
+        assertEquals(open.page, press(moon, Key.BACK).state.page)
+    }
+
+    @Test
+    fun whileRunningLeftRightStepTheMoodAndUpDownChangeTheEnergy() {
+        val amb = Nav.idle(home, 0)
+        assertEquals(Overlay.AMBIENT to false, amb.overlay to amb.menu)
+        val right = press(amb, Key.RIGHT)
+        assertEquals(Effect.Start("ghosts"), right.effect)
+        assertEquals(1, right.state.focusOn(calm))
+        assertEquals(Effect.Start("moon"), press(amb, Key.LEFT).effect) // round the whole catalogue, never Apps
+        // Past the end of a mood: the next mood's first item.
+        val cem = UiState(overlay = Overlay.SCENE, scene = "cemetery", menu = false).sanitized(layout)
+        val next = press(cem, Key.RIGHT)
+        assertEquals(Effect.Start("sun"), next.effect)
+        assertEquals(discover to 0, next.state.page to next.state.focusOn(discover))
+        val sun = UiState(overlay = Overlay.SCENE, scene = "sun", menu = false).sanitized(layout)
+        assertEquals(Effect.Start("cemetery"), press(sun, Key.LEFT).effect)
+        assertNull(press(amb, Key.RIGHT, repeat = 1).effect) // held: never runs through items
+        val up = press(amb, Key.UP)
+        assertEquals(Effect.Start("sun"), up.effect)
+        assertEquals(discover, up.state.page)
+        // More energy past Discover: only Apps is left, and Apps is never an energy step.
+        val moon = UiState(overlay = Overlay.SCENE, scene = "moon", menu = false).sanitized(layout)
+        assertFalse(press(moon, Key.UP).changed)
+        assertEquals(Effect.Start("ambient"), press(moon, Key.DOWN).effect)
+    }
+
+    @Test
+    fun itemsThatCantRunAreSkippedWhileRunning() {
+        val l = layout(off = setOf("ghosts"))
+        val amb = Nav.idle(UiState().sanitized(l), 0)
+        assertEquals(Effect.Start("cemetery"), press(amb, Key.RIGHT, l = l).effect)
+    }
+
+    @Test
+    fun thePickerMovesTheMenuToTheChosenWall() {
         val all = listOf(0, 1, 2)
         var s = home.copy(target = 1)
-        // Paging to the right never changes the wall any more.
         s = press(s, Key.RIGHT, writer = 1, live = all).state
-        s = press(s, Key.RIGHT, writer = 1, live = all).state
-        assertEquals(2 to 1, s.page to s.target)
-        // Up opens the picker on the current wall; Left twice stops at the left wall.
+        assertEquals(1 to 1, s.focusOn(calm) to s.target)
+        // Up past the top of the menu opens the picker; Left twice stops at the left wall.
         s = press(s, Key.UP, writer = 1, live = all).state
         assertTrue(s.picker); assertEquals(1, s.pick)
         s = press(s, Key.LEFT, writer = 1, live = all).state
         assertFalse(press(s, Key.LEFT, writer = 1, live = all).changed)
         assertFalse(press(s, Key.RIGHT, repeat = 1, writer = 1, live = all).changed) // held
         val ok = press(s, Key.OK, writer = 1, live = all)
-        assertNull(ok.effect) // OK in the picker never activates a tile
-        assertEquals(Triple(0, false, 2), Triple(ok.state.target, ok.state.picker, ok.state.page))
-        // Back closes the picker where it was; alone, Up does nothing.
+        assertNull(ok.effect) // OK in the picker never starts an item
+        assertEquals(0 to false, ok.state.target to ok.state.picker)
         assertEquals(1, press(press(s, Key.BACK, writer = 1, live = all).state, Key.OK, writer = 1, live = all).state.target)
         assertFalse(press(home, Key.UP).changed)
-        // NEXT_WALL cycles the live walls.
         assertEquals(0, press(home.copy(target = 2), Key.NEXT_WALL, writer = 2, live = all).state.target)
         assertEquals(2, press(home.copy(target = 0), Key.NEXT_WALL, writer = 0, live = listOf(0, 2)).state.target)
     }
@@ -90,88 +225,42 @@ class NavTest {
     fun statusShowsOnEveryWallAndBackClosesIt() {
         val st = Nav.overlay(home, 0, Overlay.STATUS)
         assertFalse(press(st, Key.RIGHT).changed)
-        assertFalse(press(st, Key.UP).changed) // no wall picker over the status
+        assertFalse(press(st, Key.UP).changed)
         val back = press(st, Key.BACK)
-        assertEquals(Overlay.MENU to 1, back.state.overlay to back.state.page)
-        assertNull(press(st, Key.OK).effect) // OK closes, never activates the tile behind
+        assertEquals(Overlay.MENU to true, back.state.overlay to back.state.menu)
+        assertNull(press(st, Key.OK).effect)
         assertEquals(Overlay.MENU, press(st, Key.HOME).state.overlay)
     }
 
     @Test
-    fun activeWallIsTheTargetOrTheNearestLiveStandIn() {
-        assertEquals(1, Walls.active(-1, layout, listOf(0, 1, 2))) // default: the centre
-        assertEquals(0, Walls.active(0, layout, listOf(0, 1, 2)))
-        assertEquals(1, Walls.active(2, layout, listOf(0, 1)))
-        assertEquals(0, Walls.active(1, layout, listOf(0, 2)))     // tie: the lower wall
-        assertEquals(-1, Walls.active(1, layout, emptyList()))
-    }
-
-    @Test
-    fun edgesMoveToTheNeighbourPageButHeldKeysDoNot() {
-        var s = press(home, Key.RIGHT).state
-        assertEquals(1 to 1, s.page to s.focusOn(1))
-        s = press(s, Key.RIGHT).state
-        assertEquals(2 to 0, s.page to s.focusOn(2))
-        s = press(s, Key.LEFT).state
-        assertEquals(1 to 1, s.page to s.focusOn(1)) // enters from the right edge
-        s = press(s, Key.LEFT).state
-        assertFalse(press(s, Key.LEFT, repeat = 2).changed) // held: stops at the edge
-        s = press(s, Key.LEFT).state
-        assertEquals(0 to 2, s.page to s.focusOn(0))
-        assertFalse(press(s, Key.RIGHT, repeat = 1).let { it.state.page != 0 })
-    }
-
-    @Test
-    fun backAndHomeReturnToTheHomePageAndOkActivates() {
-        var s = press(home, Key.LEFT).state // home focus 0 -> left page, last card
-        assertEquals(0, s.page)
-        val ok = press(s, Key.OK)
-        assertEquals(Effect.Activate(0, 2, false), ok.effect)
-        assertNull(press(s, Key.OK, repeat = 1).effect)
-        s = press(s, Key.BACK).state
-        assertEquals(1, s.page)
-        assertFalse(press(s, Key.BACK).changed) // Back never leaves the launcher
-    }
-
-    @Test
-    fun ambientWakesOnFirstPressAndExternalOnlyListensToHome() {
-        val amb = Nav.idle(home, 0)
-        val woke = press(amb, Key.RIGHT)
-        assertEquals(Overlay.MENU, woke.state.overlay)
-        assertEquals(0, woke.state.focusOn(1)) // the waking press did not move the focus
+    fun anExternalAppOnlyListensToHome() {
         val ext = Nav.overlay(home, 0, Overlay.EXTERNAL)
         assertFalse(press(ext, Key.OK).changed)
-        assertEquals(Overlay.MENU, press(ext, Key.HOME).state.overlay)
+        val h = press(ext, Key.HOME).state
+        assertEquals(Overlay.MENU to true, h.overlay to h.menu)
     }
 
     @Test
-    fun pagesSpreadOverTheLiveWalls() {
-        assertEquals(listOf(0, 1, 2), (0..2).map { Walls.wallFor(it, 3, listOf(0, 1, 2)) })
-        assertEquals(listOf(0, 0, 2), (0..2).map { Walls.wallFor(it, 3, listOf(2, 0)) })
-        assertEquals(listOf(1, 1, 1), (0..2).map { Walls.wallFor(it, 3, listOf(1)) })
-        assertEquals(listOf(0, 1, 2), Walls.pagesOf(1, 3, listOf(1)))
+    fun activeWallIsTheTargetOrTheNearestLiveStandIn() {
+        assertEquals(1, Walls.active(-1, listOf(0, 1, 2))) // default: the centre
+        assertEquals(0, Walls.active(-1, listOf(0, 1)))
+        assertEquals(0, Walls.active(0, listOf(0, 1, 2)))
+        assertEquals(1, Walls.active(2, listOf(0, 1)))
+        assertEquals(0, Walls.active(1, listOf(0, 2)))     // tie: the lower wall
+        assertEquals(-1, Walls.active(1, emptyList()))
     }
 
-    /** Panorama: the inactive walls show the neighbours of the active page and slide with it. */
     @Test
-    fun panoramaPagesFollowTheActivePage() {
-        val live = listOf(0, 1, 2)
-        // Home: centre active on the centre page -> left 0, right 2 (the old fixed spread).
-        assertEquals(listOf(0, 1, 2), live.map { Walls.panoramaPage(it, active = 1, page = 1, pages = 3, live = live) })
-        // The menu moves right: every wall slides along; the right wall runs past the end.
-        assertEquals(listOf(1, 2, null), live.map { Walls.panoramaPage(it, active = 1, page = 2, pages = 3, live = live) })
-        assertEquals(listOf(null, 0, 1), live.map { Walls.panoramaPage(it, active = 1, page = 0, pages = 3, live = live) })
-        // The left wall active on page 0: the others show 1 and 2.
-        assertEquals(listOf(0, 1, 2), live.map { Walls.panoramaPage(it, active = 0, page = 0, pages = 3, live = live) })
-        // Gaps in the wall numbers count by live order; a wall that isn't live shows nothing.
-        assertEquals(1, Walls.panoramaPage(2, active = 0, page = 0, pages = 3, live = listOf(0, 2)))
-        assertNull(Walls.panoramaPage(1, active = 0, page = 0, pages = 3, live = listOf(0, 2)))
+    fun barSettingParses() {
+        assertEquals(Bar.LEFT, Bar.parse("left"))
+        assertEquals(Bar.BOTTOM, Bar.parse("nonsense"))
+        assertEquals(Bar.BOTTOM, Bar.parse(null))
     }
 
     @Test
     fun codecRoundTrips() {
         val s = UiState(rev = 9, writer = 2, page = 0, focus = listOf(2, 1, 0), overlay = Overlay.AMBIENT, appliedMs = 1_760_000_000_123,
-            target = 2, picker = true, pick = 0)
+            target = 2, picker = true, pick = 0, menu = true, bar = true)
         val msgs = listOf(
             Msg.Hello(1, true, s),
             Msg.StateMsg(2, UiState()),
@@ -181,10 +270,40 @@ class NavTest {
         assertNull(MsgCodec.decode("HY3 K 1 nope"))
         assertNull(MsgCodec.decode("GET / HTTP/1.1"))
     }
+
+    @Test
+    fun aStateFromAnOlderBuildHasAMenuOnlyOverAnEmptyRoom() {
+        fun old(o: Overlay): UiState {
+            val line = MsgCodec.encode(Msg.StateMsg(1, UiState(overlay = o, menu = false)))
+            return (MsgCodec.decode(line.substringBeforeLast(' ').substringBeforeLast(' ')) as Msg.StateMsg).state
+        }
+        assertTrue(old(Overlay.MENU).menu)
+        assertFalse(old(Overlay.SCENE).menu)
+    }
+}
+
+class CatalogTest {
+    @Test
+    fun everyFaceIsAKnownSceneOrTheAmbientField() {
+        for (f in Catalog.faces) assertTrue(f.id == Catalog.AMBIENT || Scenes.byId(f.id) != null, f.id)
+        assertEquals(Catalog.faces.size, Catalog.faces.map { it.id }.distinct().size)
+    }
+
+    @Test
+    fun cameraItemsComeLastAndFloorItemsNeedAFloor() {
+        val rows = Catalog.rows(floor = false, apps = listOf("system"))
+        for (m in Mood.values()) if (m.isMood) {
+            val k = rows[m.ordinal].map { Catalog.face(it)!!.kinect == Need.REQUIRED }
+            assertEquals(k.sortedBy { if (it) 1 else 0 }, k, "camera items last in $m")
+            assertTrue(rows[m.ordinal].none { Catalog.face(it)!!.floor == Need.REQUIRED }, "floor items in $m")
+        }
+        assertEquals(listOf("system"), rows[Mood.APPS.ordinal])
+        assertTrue(Catalog.off(kinect = true).isEmpty())
+    }
 }
 
 class RemoteNodeTest {
-    private val layout = Layout(listOf(3, 2, 3), homePage = 1)
+    private val layout = Layout.of(apps = listOf("youtube", "system"))
 
     /** Lossless instant bus between nodes. */
     private class Bus(val nodes: List<RemoteNode>) {
@@ -208,8 +327,8 @@ class RemoteNodeTest {
         assertEquals(1, nodes[0].activeWall(0)) // nothing chosen yet: the centre wall
         bus.hear(1000, Key.RIGHT, 0)           // only the left unit saw it
         bus.hear(2000, Key.RIGHT, 0, 1, 2)     // everyone saw it: still one press
-        nodes.forEach { assertEquals(2, it.state.page) }
-        assertEquals(1, nodes[0].activeWall(2000)) // the page moved, the wall did not
+        nodes.forEach { assertEquals(2, it.state.focusOn(0)) }
+        assertEquals(1, nodes[0].activeWall(2000))
         bus.hear(3000, Key.UP, 2); bus.hear(3500, Key.RIGHT, 0); bus.hear(4000, Key.OK, 2)
         nodes.forEach { assertEquals(2, it.activeWall(4000)) }
         bus.hear(5000, Key.OK, 1)              // the right wall applies it, heard by the centre
@@ -228,13 +347,13 @@ class RemoteNodeTest {
         bus.tick(2000)
         assertEquals(1, nodes[0].activeWall(2000)) // nearest live wall stands in
         bus.hear(2500, Key.RIGHT, 0)
-        assertEquals(1, nodes[1].state.focusOn(1))
+        assertEquals(1, nodes[1].state.focusOn(0))
         nodes[2].awake = true
         bus.tick(3000)
         nodes.forEach { assertEquals(1, it.activeWall(3000)) } // the stand-in stays the target
     }
 
-    /** p2, 2026-10-12: closing Settings rebuilt the node, which forgot its peers and grabbed every page. */
+    /** p2, 2026-10-12: closing Settings rebuilt the node, which forgot its peers and grabbed the menu. */
     @Test
     fun aRebuiltNodeKeepsItsPeersAndDoesNotTakeOver() {
         val nodes = List(3) { RemoteNode(it, layout) }
@@ -249,17 +368,11 @@ class RemoteNodeTest {
     }
 
     @Test
-    fun panoramaPageMovesWithTheRemote() {
-        val nodes = List(3) { RemoteNode(it, layout) }
-        val bus = Bus(nodes)
-        bus.tick(0)
-        assertEquals(listOf(0, 1, 2), nodes.map { it.panoramaPage(0) })
-        bus.hear(1000, Key.RIGHT, 1) // to the next page on the centre wall
-        bus.hear(1500, Key.RIGHT, 1)
-        bus.hear(2000, Key.RIGHT, 1)
-        bus.hear(2500, Key.RIGHT, 1)
-        nodes.forEach { assertEquals(2, it.state.page) }
-        assertEquals(listOf(1, 2, null), nodes.map { it.panoramaPage(2500) })
+    fun anIdleMenuClosesOverWhatRuns() {
+        val n = RemoteNode(0, layout).apply { cluster = false; idleMs = 1_000 }
+        n.local(Key.RIGHT, 0, false, 100)
+        n.tick(2_000)
+        assertEquals(Overlay.AMBIENT to false, n.state.overlay to n.state.menu)
     }
 
     @Test
@@ -267,8 +380,7 @@ class RemoteNodeTest {
         val n = RemoteNode(0, layout).apply { cluster = false }
         val out = n.local(Key.RIGHT, 0, false, 100)
         assertTrue(out.send.isEmpty())
-        assertEquals(1, n.state.focusOn(1))
-        assertEquals(listOf(0, 1, 2), n.myPages(100))
+        assertEquals(1, n.state.focusOn(0))
     }
 }
 
@@ -295,22 +407,25 @@ class RemoteSimTest {
     fun weakReceptionAndHeavyLossStillConverge() {
         // Each unit hears only 35 % of the presses, 10 % of datagrams lost, 60 ms IR spread.
         // A press heard by one unit whose two copies are both lost (~1 %) is gone; that is the
-        // price of no retransmission. What must never happen: walls disagreeing, or a tile
-        // activated twice.
+        // price of no retransmission. What must never happen: walls disagreeing, or a press
+        // applied twice. (After a lost press the menu state differs from the reference, so what
+        // OK does differs too: activations are only compared in total, loosely.)
         val runs = (1L..20L).map {
             RemoteSim.run(RemoteSim.Config(seed = it, hearProb = 0.35, lossProb = 0.10, irSpreadMs = 60.0))
         }
-        println("weak reception: ${runs.count { it.ok }}/${runs.size} runs exact, activations " +
+        println("weak reception: ${runs.count { it.ok }}/${runs.size} runs exact, applied " +
+            "${runs.sumOf { it.applied }}/${runs.sumOf { it.referenceApplied }}, activations " +
             "${runs.sumOf { it.activations }}/${runs.sumOf { it.referenceActivations }}")
         assertTrue(runs.all { it.agree }, "walls must always agree")
-        assertTrue(runs.all { it.activations <= it.referenceActivations }, "a press applied twice")
-        assertTrue(runs.sumOf { it.activations } >= 0.97 * runs.sumOf { it.referenceActivations })
+        assertTrue(runs.all { it.applied <= it.pressesHeard }, "a press applied twice")
+        assertTrue(runs.sumOf { it.applied } >= 0.95 * runs.sumOf { it.referenceApplied })
+        assertTrue(runs.sumOf { it.activations } >= 0.9 * runs.sumOf { it.referenceActivations })
     }
 }
 
 /** Plan light-fixtures v5, phase P: a bad datagram must never put an out-of-range index in the state. */
 class UntrustedStateTest {
-    private val layout = Layout(listOf(3, 2, 3), homePage = 1)
+    private val layout = Layout.of(apps = listOf("youtube", "system"))
 
     private fun received(page: Int, focus: List<Int> = listOf(0, 0, 0), extra: (UiState) -> UiState = { it }): UiState {
         val node = RemoteNode(wall = 0, layout = layout)
@@ -322,29 +437,28 @@ class UntrustedStateTest {
     }
 
     @Test
-    fun pageOutOfRangeIsClamped() {
-        for (p in listOf(-1, 3, 99, Int.MAX_VALUE, Int.MIN_VALUE)) {
+    fun pageOutOfRangeOrOnAnEmptyMoodGoesToTheFirstShown() {
+        for (p in listOf(-1, Mood.CREATE.ordinal, 6, 99, Int.MAX_VALUE, Int.MIN_VALUE)) {
             val s = received(p)
-            assertTrue(s.page in 0 until layout.pages, "page $p -> ${s.page}")
+            assertEquals(layout.homePage, s.page, "page $p")
             assertEquals(5, s.rev) // still adopted: the state orders the same
         }
+        assertEquals(Mood.APPS.ordinal, received(Mood.APPS.ordinal).page)
     }
 
     @Test
     fun focusIsResizedAndClamped() {
         val s = received(1, focus = listOf(-4, 99))
         assertEquals(layout.pages, s.focus.size)
-        s.focus.forEachIndexed { i, f -> assertTrue(f in 0 until layout.cards[i]) }
+        s.focus.forEachIndexed { i, f -> assertTrue(f in 0..maxOf(0, layout.cards[i] - 1)) }
     }
 
     @Test
     fun stateFromABuildWithMorePagesIsUsable() {
-        val s = received(5, focus = listOf(0, 1, 2, 3, 4, 5))
-        assertEquals(2, s.page)
-        assertEquals(listOf(0, 1, 2), s.focus)
-        // And the reducer keeps working on it.
+        val s = received(9, focus = List(10) { it })
+        assertEquals(layout.pages, s.focus.size)
         val r = Nav.reduce(s, Press(0, 1, Key.LEFT, 0, 2_000), layout, writer = 0)
-        assertTrue(r.state.page in 0 until layout.pages)
+        assertTrue(r.state.page in layout.shown)
     }
 
     @Test
@@ -357,9 +471,15 @@ class UntrustedStateTest {
     }
 
     @Test
+    fun aBarFocusWithoutAMenuIsDropped() {
+        val s = received(0) { it.copy(overlay = Overlay.SCENE, scene = "moon", menu = false, bar = true) }
+        assertFalse(s.bar)
+    }
+
+    @Test
     fun adoptedStateIsClampedToo() {
         val node = RemoteNode(wall = 0, layout = layout)
         node.adopt(UiState(rev = 9, writer = 1, page = 42))
-        assertEquals(2, node.state.page)
+        assertEquals(layout.homePage, node.state.page)
     }
 }

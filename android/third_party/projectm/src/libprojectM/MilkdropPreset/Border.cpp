@@ -63,7 +63,7 @@ void Border::Draw(const PerFrameContext& presetPerFrameContext)
 
             for (int rot = 0; rot < 4; rot++)
             {
-                glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(Point) * 4, vertices.data());
+                glBufferData(GL_ARRAY_BUFFER, sizeof(Point) * 4, vertices.data(), GL_STREAM_DRAW); // HY300 PATCH: orphan, no driver copy
                 glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
 
                 // Rotate 90 degrees

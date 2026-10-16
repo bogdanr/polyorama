@@ -61,4 +61,19 @@ object KinectNative {
     @JvmStatic external fun nativeAudioClose(): String
     /** [streaming, samples/s, mic1..4 dBFS, cancelled dBFS, peak dBFS, direction deg (NaN), conf, blocks, n, 0, history...] */
     @JvmStatic external fun nativeAudioStats(): DoubleArray
+
+    // kaudio front end (plan kinect-sound D1): mono mix out for aubio, onsets in, events out.
+    /** Mono mix not yet pulled into [out]; start[0] = stream position of out[0]. */
+    @JvmStatic external fun nativeAudioPull(out: FloatArray, start: LongArray): Int
+    @JvmStatic external fun nativeAudioOnset(pos: Long, strength: Float)
+    /** Pending events, [AUDIO_EV_FIELDS] doubles each (see kjni.c). Returns the count. */
+    @JvmStatic external fun nativeAudioEvents(out: DoubleArray): Int
+    /** [open, level, floor, band, flatness, voice, pos, onsets in, rejected, dropped, busy ms] */
+    @JvmStatic external fun nativeAudioFrontState(): DoubleArray
+    // dev recorder (plan kinect-sound 0.4)
+    @JvmStatic external fun nativeAudioRecStart(seconds: Int): String
+    @JvmStatic external fun nativeAudioRecState(): LongArray
+    @JvmStatic external fun nativeAudioRecTake(): ByteArray?
+
+    const val AUDIO_EV_FIELDS = 12
 }

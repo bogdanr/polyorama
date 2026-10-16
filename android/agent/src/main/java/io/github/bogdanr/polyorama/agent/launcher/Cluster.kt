@@ -8,6 +8,7 @@ import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.core.light.LightState
 import io.github.bogdanr.polyorama.core.remote.Effect
 import io.github.bogdanr.polyorama.core.remote.Key
+import io.github.bogdanr.polyorama.core.remote.Layout
 import io.github.bogdanr.polyorama.core.remote.Msg
 import io.github.bogdanr.polyorama.core.remote.MsgCodec
 import io.github.bogdanr.polyorama.core.remote.Overlay
@@ -58,6 +59,16 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
     /** The room's reading order and its ceiling/floor projectors (room plan v7, S6), by number. */
     @Volatile private var roomOrder: Pair<List<Int>, Set<Int>> = emptyList<Int>() to emptySet()
 
+    /** A projector points at the floor (room plan v7): floor-only items appear (menu plan v6). */
+    @Volatile var floor = false
+        private set
+
+    /** A camera (Kinect) is there now: camera-only items are not dimmed. Set by the agent. */
+    @Volatile var kinectSource: () -> Boolean = { false }
+
+    /** This unit's menu for the room as it is now (menu plan v8). */
+    fun layout(): Layout = Tiles.layout(prefs, floor, kinectSource())
+
     var node: RemoteNode = build(false)
         private set
 
@@ -67,19 +78,26 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
     @Volatile var tx = 0L
         private set
 
-    private fun build(peers: Boolean) = RemoteNode(prefs.wall, Tiles.layout).also { n ->
+    private fun build(peers: Boolean) = RemoteNode(prefs.wall, layout()).also { n ->
         n.cluster = peers
         n.idleMs = prefs.idleMin * 60_000L
         n.order = roomOrder.first
         n.aside = roomOrder.second
     }
 
-    /** The room changed: the remote's wall order follows it (no rebuild, the state stays). */
-    fun setRoom(order: List<Int>, aside: Set<Int>) {
-        if (roomOrder == (order to aside)) return
+    /**
+     * The room changed: the remote's wall order follows it, and the menu gains or loses the
+     * floor items (no rebuild, the state stays).
+     */
+    fun setRoom(order: List<Int>, aside: Set<Int>, floor: Boolean) {
+        if (roomOrder == (order to aside) && this.floor == floor) return
         roomOrder = order to aside
-        exec { node.order = order; node.aside = aside; RemoteNode.Out(changed = true) }
+        this.floor = floor
+        exec { node.order = order; node.aside = aside; node.relayout(layout()); RemoteNode.Out(changed = true) }
     }
+
+    /** Apps were added or removed, or the bar moved: the menu re-lays out at once. */
+    fun relayout() = exec { node.relayout(layout()) }
 
     fun start() {
         reconfigure()
@@ -117,8 +135,8 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
             }
             same
         }
-        // Display/idle/language changes don't rebuild the node, but the launcher redraws on them.
-        if (same) { publish(RemoteNode.Out(changed = true)); return }
+        // Display/idle/language/bar changes don't rebuild the node, but the launcher redraws on them.
+        if (same) { synchronized(lock) { node.relayout(layout()) }; publish(RemoteNode.Out(changed = true)); return }
         AgentLog.add("launcher: wall ${prefs.wall}, " +
             "display ${prefs.display.name.lowercase()}, peers ${list.ifEmpty { listOf("none") }.joinToString(",")}")
         publish(RemoteNode.Out(changed = true))
@@ -147,13 +165,13 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
     /** The projector as a lamp (plan light-fixtures v3): from HA, the web UI or the on-wall menu. */
     fun setLight(l: LightState) = exec { node.setLight(l, showMs()) }
 
-    /** [panoramaPage]: what this wall shows in panorama mode when it isn't active (null = idle). */
-    data class View(val state: UiState, val live: List<Int>, val active: Int, val panoramaPage: Int?, val clustered: Boolean)
+    /** [layout]: this unit's menu, the one [state] indexes. */
+    data class View(val state: UiState, val live: List<Int>, val active: Int, val clustered: Boolean, val layout: Layout)
 
     fun view(): View = synchronized(lock) {
         val now = showMs()
         val live = node.live(now)
-        View(node.state, live, node.activeWall(now), node.panoramaPage(now), node.cluster && live.size > 1)
+        View(node.state, live, node.activeWall(now), node.cluster && live.size > 1, node.layout)
     }
 
     private fun exec(f: () -> RemoteNode.Out) {
@@ -165,7 +183,8 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
     private fun tick() {
         val out = synchronized(lock) {
             node.awake = pm.isInteractive
-            node.tick(showMs())
+            // A camera plugged in or out: its items light up or dim (cheap: a cached status).
+            node.relayout(layout()) + node.tick(showMs())
         }
         send(out.send)
         // Liveness changes move pages between walls without a state change: refresh anyway.

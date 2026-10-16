@@ -266,7 +266,7 @@ class RoomTest {
         val (order, aside) = Geometry(r).menuOrder(mapOf(u1 to 0, u2 to 1, u3 to 2))
         assertEquals(listOf(2, 0, 1), order)
         assertEquals(setOf(1), aside)
-        val n = io.github.bogdanr.polyorama.core.remote.RemoteNode(0, io.github.bogdanr.polyorama.core.remote.Layout(listOf(3, 2, 3), 1))
+        val n = io.github.bogdanr.polyorama.core.remote.RemoteNode(0, io.github.bogdanr.polyorama.core.remote.Layout.of())
         n.order = order
         n.aside = aside
         n.receive(io.github.bogdanr.polyorama.core.remote.Msg.Hello(1, true, n.state), 0L)

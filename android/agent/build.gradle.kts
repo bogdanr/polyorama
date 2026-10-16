@@ -42,6 +42,8 @@ dependencies {
     implementation(project(":core"))
     // Kinect v1 native library, loaded only in the ":kinect" process (KinectService).
     implementation(project(":kinect"))
+    // aubio onsets for the Kinect mics (plan kinect-sound D1), also in the ":kinect" process.
+    implementation(project(":audiofeatures"))
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit:1.9.24")
 }
 

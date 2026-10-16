@@ -242,7 +242,7 @@ void CustomWaveform::Draw(const PerFrameContext& presetPerFrameContext)
                 break;
         }
 
-        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(ColoredPoint) * smoothedVertexCount, pointsSmoothed.data());
+        glBufferData(GL_ARRAY_BUFFER, sizeof(ColoredPoint) * smoothedVertexCount, pointsSmoothed.data(), GL_STREAM_DRAW); // HY300 PATCH: orphan, no driver copy
         glDrawArrays(drawType, 0, smoothedVertexCount);
     }
 

@@ -1,0 +1,103 @@
+package io.github.bogdanr.polyorama.core.catalog
+
+/**
+ * The positions of the launcher's mood bar (menu plan v6-v8): five moods by how much the room asks
+ * of you, calmest first, then [APPS], which is not a mood (Android apps, video, light, System).
+ */
+enum class Mood {
+    CALM, DISCOVER, CREATE, PLAY, PARTY, APPS;
+
+    val isMood: Boolean get() = this != APPS
+    val id: String get() = name.lowercase()
+
+    companion object {
+        fun byId(id: String): Mood? = values().firstOrNull { it.id.equals(id, ignoreCase = true) }
+    }
+}
+
+/** How much a face needs a peripheral or a surface (menu plan v6): never, it helps, or it can't run without. */
+enum class Need { NONE, BETTER, REQUIRED }
+
+/**
+ * One face of a world (menu plan v6): the same world can be a background at Calm, something to
+ * learn at Discover and a game at Play. [id] is what the launcher starts: a scene id from
+ * [io.github.bogdanr.polyorama.core.scene.Scenes], or [Catalog.AMBIENT].
+ */
+data class Face(
+    val id: String,
+    val world: String,
+    val mood: Mood,
+    val kinect: Need = Need.NONE,
+    val floor: Need = Need.NONE,
+) {
+    init { require(mood.isMood) { "a face sits on a mood, not on Apps" } }
+}
+
+/**
+ * Every face the launcher can start, in row order inside each mood. Only what exists today: a row
+ * (a mood) with no face is not shown in the bar, so new content makes its mood appear by itself.
+ */
+object Catalog {
+    /** The ambient field (the idle aurora), started as a Calm item. */
+    const val AMBIENT = "ambient"
+
+    val faces: List<Face> = listOf(
+        Face(AMBIENT, "aurora", Mood.CALM),
+        // Halloween H2: the ghosts notice people when a Kinect sees them ("curious").
+        Face("ghosts", "halloween", Mood.CALM, kinect = Need.BETTER),
+        Face("cemetery", "halloween", Mood.CALM),
+        // Light studio: the real Sun (visible, H-alpha, eclipse) and the Moon's phases.
+        Face("sun", "sky", Mood.DISCOVER),
+        Face("moon", "sky", Mood.DISCOVER),
+    )
+
+    private val byId = faces.associateBy { it.id }
+
+    fun face(id: String): Face? = byId[id]
+
+    /**
+     * The mood rows for this setup, indexed by [Mood.ordinal], with [apps] as the Apps row.
+     * Faces that need a floor projector are left out without one. Faces that need a camera stay,
+     * always at the end of their row (the menu dims them when no camera is there), so the order
+     * never depends on what is plugged in.
+     */
+    fun rows(floor: Boolean, apps: List<String>): List<List<String>> = Mood.values().map { m ->
+        if (m == Mood.APPS) apps
+        else faces.filter { it.mood == m && (floor || it.floor != Need.REQUIRED) }
+            .sortedBy { if (it.kinect == Need.REQUIRED) 1 else 0 }
+            .map { it.id }
+    }
+
+    /** Ids of [rows] items that can't run now: they need a camera and there is none. */
+    fun off(kinect: Boolean): Set<String> =
+        if (kinect) emptySet() else faces.filter { it.kinect == Need.REQUIRED }.map { it.id }.toSet()
+
+    /** Parts of the day for the power-on choice (menu plan v6): night 22-6, morning 6-12, day 12-18, evening 18-22. */
+    fun partOfDay(hour: Int): Int = when (Math.floorMod(hour, 24)) {
+        in 6..11 -> 1
+        in 12..17 -> 2
+        in 18..21 -> 3
+        else -> 0
+    }
+
+    /**
+     * What the room shows at power-on (menu plan v6): the room is alive, the menu optional.
+     * - The last item comes back if it was Calm or Discover and from the same part of the day.
+     * - A Create, Play or Party item never starts by itself: its world's Calm face comes back
+     *   instead (same part of the day), so no game starts in an empty room.
+     * - Otherwise a Calm item for the time of day: the darkest at night, the aurora by day.
+     * Items this setup can't run (no floor, no camera) are never chosen.
+     */
+    fun bootItem(last: String?, lastHour: Int, nowHour: Int, floor: Boolean, kinect: Boolean): String {
+        fun ok(f: Face) = (floor || f.floor != Need.REQUIRED) && (kinect || f.kinect != Need.REQUIRED)
+        val f = last?.let { face(it) }?.takeIf { ok(it) }
+        if (f != null && partOfDay(lastHour) == partOfDay(nowHour)) {
+            if (f.mood == Mood.CALM || f.mood == Mood.DISCOVER) return f.id
+            faces.firstOrNull { it.world == f.world && it.mood == Mood.CALM && ok(it) }?.let { return it.id }
+        }
+        val calm = faces.filter { it.mood == Mood.CALM && ok(it) }
+        // Night: the darkest calm scene we have (the moonlit cemetery), else the aurora.
+        val night = calm.firstOrNull { it.id == "cemetery" }
+        return if (partOfDay(nowHour) == 0 && night != null) night.id else calm.firstOrNull()?.id ?: AMBIENT
+    }
+}

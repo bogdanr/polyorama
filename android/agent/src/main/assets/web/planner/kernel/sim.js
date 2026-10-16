@@ -9,7 +9,7 @@
 // (θ = incidence on the surface, α = angle off the axis), i.e. D4's Φ·cos θ / (w·h·d²·cos³ α).
 // Luminance of a matte surface: L = ρ·E/π.
 
-import { walls, outlinePolygon, pointInPolygon, occluders, castRay, obstacleContains, signedArea, pointAlong, perimeter, dist, deg } from './geom.js'
+import { walls, outlinePolygon, pointInPolygon, occluders, castRay, obstacleContains, obstaclePolygon, signedArea, pointAlong, perimeter, dist, deg } from './geom.js'
 import { basis } from './doc.js'
 import { projectorModel, sensorModel, lumensOf } from './catalog.js'
 
@@ -18,6 +18,10 @@ export const M_NONE = 0, M_SURF = 1, M_DOOR = 2, M_WINDOW = 3, M_PASSAGE = 4, M_
 const OPEN_MASK = { door: M_DOOR, window: M_WINDOW, passage: M_PASSAGE, zone: M_ZONE }
 const isSurf = m => m === M_SURF || m === M_DOOR || m === M_ZONE
 const isLost = m => m === M_WINDOW || m === M_PASSAGE
+// How much of the picture a projector sends onto an object face, by its role (B4): black masks it
+// out (the light is simply not emitted), dim keeps 30 %, outline only a faint fill (the 3D view
+// draws the edges).
+export const ROLE_GAIN = { continue: 1, black: 0, dim: 0.3, outline: 0.1 }
 
 export const BODY_SLICES = [30, 100, 170]
 export const TARGET_SAMPLES = 20000
@@ -91,6 +95,9 @@ export function prepare(doc, opt = {}) {
       rho: rho(kind === 'floor' ? room.floor_mat : room.ceiling_mat) })
   }
 
+  // Object faces (plan overlaps-objects B1): pillars, beams and furniture receive light too.
+  for (const o of doc.obstacles) if (o.kind !== 'person') surfaces.push(...objectSurfaces(o, step, H, poly, rho(o.mat || (o.kind === 'furniture' ? 'beige' : 'light_grey'))))
+
   // Body slices for the sensors: floor-plan grid at 30 / 100 / 170 cm, outside obstacles.
   const sstep = Math.max(10, step)
   const scols = Math.max(1, Math.ceil((bb[2] - bb[0]) / sstep)), srows = Math.max(1, Math.ceil((bb[3] - bb[1]) / sstep))
@@ -106,6 +113,69 @@ export function prepare(doc, opt = {}) {
   })
 
   return { key: geometryKey(doc), step, ws, poly, per, floorArea, height: H, occ, surfaces, slices, bb }
+}
+
+/** Unwrapped footprint outline of an obstacle: segments with outward normals and arc offsets. */
+export function obstacleOutline(o) {
+  if (o.shape === 'circle') return { circle: true, length: 2 * Math.PI * o.r }
+  let pts = obstaclePolygon(o)
+  if (signedArea(pts) < 0) pts = [...pts].reverse()
+  const segs = []
+  let s0 = 0
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length], L = Math.hypot(b.x - a.x, b.y - a.y)
+    if (L < 1e-6) continue
+    const d = { x: (b.x - a.x) / L, y: (b.y - a.y) / L }
+    segs.push({ a, b, d, n: { x: d.y, y: -d.x }, s0, s1: s0 + L }); s0 += L
+  }
+  return { segs, length: s0 }
+}
+
+/** Point and outward normal at arc position s along an obstacle outline. */
+export function outlineAt(o, ol, s) {
+  if (ol.circle) { const a = s / o.r; return { p: { x: o.x + o.r * Math.cos(a), y: o.y + o.r * Math.sin(a) }, n: { x: Math.cos(a), y: Math.sin(a) } } }
+  const g = ol.segs.find(x => s <= x.s1 + 1e-9) || ol.segs[ol.segs.length - 1]
+  return { p: { x: g.a.x + g.d.x * (s - g.s0), y: g.a.y + g.d.y * (s - g.s0) }, n: g.n }
+}
+
+/** Faces of one obstacle: its sides (unwrapped like a wall), its underside if raised, its top if below the ceiling. */
+function objectSurfaces(o, step, H, poly, rho) {
+  const out = [], z0 = Math.max(0, o.zmin), z1 = Math.min(H, o.zmax), h = z1 - z0
+  if (h <= 0) return out
+  const ol = obstacleOutline(o), base = { kind: 'object', obstacle: o.id, rho, role: o.role || 'continue' }
+  {
+    const cols = Math.max(4, Math.round(ol.length / step)), rows = Math.max(1, Math.round(h / step))
+    const ds = ol.length / cols, dz = h / rows, n = cols * rows
+    const pos = new Float32Array(n * 3), nrm = new Float32Array(n * 3), mask = new Uint8Array(n)
+    for (let c = 0; c < cols; c++) {
+      const { p, n: nn } = outlineAt(o, ol, (c + 0.5) * ds)
+      const q = { x: p.x + nn.x * WALL_INSET, y: p.y + nn.y * WALL_INSET }
+      const inside = pointInPolygon(q, poly)
+      for (let r = 0; r < rows; r++) {
+        const i = r * cols + c
+        pos[i * 3] = q.x; pos[i * 3 + 1] = q.y; pos[i * 3 + 2] = z0 + (r + 0.5) * dz
+        nrm[i * 3] = nn.x; nrm[i * 3 + 1] = nn.y
+        mask[i] = inside ? M_SURF : M_NONE
+      }
+    }
+    out.push({ ...base, id: 'ob:' + o.id + ':side', part: 'side', cols, rows, du: ds, dv: dz, length: ol.length, height: h, z0, cellArea: ds * dz, pos, nrm, mask })
+  }
+  const fp = o.shape === 'circle' ? null : obstaclePolygon(o)
+  const xs = fp ? fp.map(p => p.x) : [o.x - o.r, o.x + o.r], ys = fp ? fp.map(p => p.y) : [o.y - o.r, o.y + o.r]
+  const bb = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]
+  const cstep = Math.max(2, Math.min(step, (bb[2] - bb[0]) / 2, (bb[3] - bb[1]) / 2))
+  for (const [part, z, nz, show] of [['bottom', z0 - WALL_INSET, -1, z0 > 1], ['top', z1 + WALL_INSET, 1, z1 < H - 1]]) {
+    if (!show) continue
+    const cols = Math.max(1, Math.ceil((bb[2] - bb[0]) / cstep)), rows = Math.max(1, Math.ceil((bb[3] - bb[1]) / cstep)), n = cols * rows
+    const pos = new Float32Array(n * 3), nrm = new Float32Array(n * 3), mask = new Uint8Array(n)
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const i = r * cols + c, p = { x: bb[0] + (c + 0.5) * cstep, y: bb[1] + (r + 0.5) * cstep }
+      pos[i * 3] = p.x; pos[i * 3 + 1] = p.y; pos[i * 3 + 2] = z; nrm[i * 3 + 2] = nz
+      mask[i] = obstacleContains(o, p) && pointInPolygon(p, poly) ? M_SURF : M_NONE
+    }
+    out.push({ ...base, id: 'ob:' + o.id + ':' + part, part, cols, rows, du: cstep, dv: cstep, bb, cellArea: cstep * cstep, pos, nrm, mask })
+  }
+  return out
 }
 
 // ---- Projectors -----------------------------------------------------------------------------------
@@ -134,10 +204,11 @@ function evalProjector(ctx, doc, p) {
   const kpx = m.res[0] * m.res[1] * fr.zoom * fr.zoom / (tw * th)         // pixels per cm² at depth 1 cm
   const U1 = 1 - m.uniformity, norm = 1 / (1 - U1 / 3)
   const per = {}
-  const st = { hit: 0, lost: 0, zone: 0, area: 0, min: Infinity, max: 0, pxSum: 0, cosSum: 0, bySurf: {}, depthSum: 0 }
+  const st = { obj: 0, objArea: 0, hit: 0, lost: 0, zone: 0, area: 0, min: Infinity, max: 0, pxSum: 0, cosSum: 0, bySurf: {}, depthSum: 0 }
   for (const s of ctx.surfaces) {
     const n = s.mask.length
     let lux = null, px = null, shadow = null, fluxS = 0, areaS = 0
+    const gk = s.kind === 'object' ? ROLE_GAIN[s.role] ?? 1 : 1
     for (let i = 0; i < n; i++) {
       const m0 = s.mask[i]
       if (!m0) continue
@@ -159,11 +230,12 @@ function evalProjector(ctx, doc, p) {
       const cosA = z / d
       const a = ux / tw, b = (vy - vlo) / th - 0.5
       const prof = (1 - U1 * (a * a + b * b) * 2) * norm
-      const E = k * prof / (z * z) * cosT / cosA
+      const E0 = k * prof / (z * z) * cosT / cosA, E = E0 * gk
       const cellM2 = s.cellArea / 1e4
       if (isLost(m0)) { st.lost += E * cellM2; continue }
       lux = lux || new Float32Array(n); px = px || new Float32Array(n)
       lux[i] = E; px[i] = Math.sqrt(kpx / (z * z) * cosT / cosA)
+      if (s.kind === 'object') { st.obj += E0 * cellM2; st.objArea += s.cellArea; continue }
       if (m0 === M_ZONE) st.zone += s.cellArea
       fluxS += E * cellM2; areaS += s.cellArea
       st.min = Math.min(st.min, E); st.max = Math.max(st.max, E)
@@ -176,7 +248,8 @@ function evalProjector(ctx, doc, p) {
   const out = {
     id: p.id, name: p.name, model: m.id, modelName: m.name, known: m.known, flux,
     hitFrac: flux ? st.hit / flux : 0, lostFrac: flux ? st.lost / flux : 0,
-    blockedFrac: flux ? Math.max(0, 1 - (st.hit + st.lost) / flux) : 0,
+    objectFrac: flux ? st.obj / flux : 0, objectArea: st.objArea / 1e4,
+    blockedFrac: flux ? Math.max(0, 1 - (st.hit + st.lost + st.obj) / flux) : 0,
     area: st.area / 1e4, zoneArea: st.zone / 1e4,
     luxMin: st.area ? st.min : 0, luxAvg: st.area ? st.hit / (st.area / 1e4) : 0, luxMax: st.max,
     pxcm: st.area ? st.pxSum / st.area : 0, cosAvg: st.area ? st.cosSum / st.area : 0,
@@ -295,7 +368,7 @@ export function simulate(doc, opt = {}) {
     room, overlaps, projectors: P.map(r => r.stats), sensors: S.map(r => r.stats), sensorSummary: sens.summary, compare,
     surfaces: ctx.surfaces.map(s => ({
       id: s.id, kind: s.kind, wall: s.wall, cols: s.cols, rows: s.rows, du: s.du, dv: s.dv, bb: s.bb, length: s.length,
-      height: s.height, rho: s.rho, mask: s.mask, ...fields[s.id], sensor: s.kind === 'floor' ? sens.floor : null,
+      height: s.height, rho: s.rho, mask: s.mask, obstacle: s.obstacle, part: s.part, z0: s.z0, ...fields[s.id], sensor: s.kind === 'floor' ? sens.floor : null,
     })),
     slices: ctx.slices.map((sl, j) => ({ z: sl.z, pts: sl.pts, count: sens.slices[j], ir: sens.ir[j] })),
   }
@@ -411,7 +484,7 @@ function combineSensors(ctx, S) {
 }
 
 function roomMetrics(ctx, doc, fields, P) {
-  let wallArea = 0, wallLit = 0, perLit = 0, floorArea = 0, floorLit = 0, ceilLit = 0, overlap = 0, shadow = 0
+  let wallArea = 0, wallLit = 0, perLit = 0, floorArea = 0, floorLit = 0, ceilLit = 0, overlap = 0, shadow = 0, objLit = 0
   let lostWindowFlux = 0
   for (const r of P) lostWindowFlux += r.stats.lostFrac * r.stats.flux
   const colLit = {}
@@ -425,6 +498,9 @@ function roomMetrics(ctx, doc, fields, P) {
         if (f.count[i]) { wallLit += s.cellArea; lit[i % s.cols] = 1 }
       }
       for (let c = 0; c < s.cols; c++) if (lit[c]) perLit += s.du
+    } else if (s.kind === 'object') {
+      for (let i = 0; i < s.mask.length; i++) if (f.count[i]) objLit += s.cellArea
+      continue
     } else {
       for (let i = 0; i < s.mask.length; i++) {
         if (!isSurf(s.mask[i])) continue
@@ -460,7 +536,7 @@ function roomMetrics(ctx, doc, fields, P) {
     perimeterPct: ctx.per ? perLit / ctx.per : 0, wallPct: wallArea ? wallLit / wallArea : 0,
     floorPct: floorArea ? floorLit / floorArea : 0, wallLit: wallLit / 1e4, floorLit: floorLit / 1e4, ceilingLit: ceilLit / 1e4,
     overlap: overlap / 1e4, shadow: shadow / 1e4, angle: covered * 360 / steps, arcs, viewer: v,
-    lostWindow: lostWindowFlux,
+    lostWindow: lostWindowFlux, objectLit: objLit / 1e4,
   }
 }
 

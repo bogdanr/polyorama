@@ -44,11 +44,15 @@ enum class Overlay { MENU, AMBIENT, EXTERNAL, STATUS, SCENE, LIGHT }
  * [seed], [sceneT0] (shared show ms it started at), [params] (option index per setting, in the
  * scene's order) and [strip] (the settings strip on the active wall: selected setting, -1 = closed).
  * Every wall renders f(seed, show time - sceneT0, params): no frames or positions are sent.
+ *
+ * Menu (menu plan v6-v8): [page] is the focused mood position ([io.github.bogdanr.polyorama.core.catalog.Mood]
+ * ordinal), [menu] = the menu is open on the active wall over whatever runs (always true over an
+ * empty room, overlay MENU), [bar] = the mood bar holds the focus (horizontal bars only).
  */
 data class UiState(
     val rev: Long = 0,
     val writer: Int = -1,
-    val page: Int = 1,
+    val page: Int = 0,
     val focus: List<Int> = emptyList(),
     val overlay: Overlay = Overlay.MENU,
     val appliedMs: Long = 0,
@@ -66,6 +70,8 @@ data class UiState(
     val light: LightState = LightState(),
     /** Shared show ms the light turned on at: the fade/sweep starts here on every wall. */
     val lightT0: Long = 0,
+    val menu: Boolean = true,
+    val bar: Boolean = false,
 ) {
     fun focusOn(page: Int): Int = focus.getOrElse(page) { 0 }
 
@@ -86,13 +92,16 @@ data class UiState(
      * indexes change; rev/writer stay, so the state still orders the same against others.
      */
     fun sanitized(layout: Layout): UiState {
-        val p = page.coerceIn(0, layout.pages - 1)
-        val f = List(layout.pages) { focusOn(it).coerceIn(0, layout.cards[it] - 1) }
+        // An empty mood is not in the bar: a page there (or out of range) goes to the first shown.
+        val p = if (page in layout.shown) page else layout.homePage
+        val f = List(layout.pages) { focusOn(it).coerceIn(0, maxOf(0, layout.cards[it] - 1)) }
         val t = target.coerceAtLeast(-1)
         val k = pick.coerceAtLeast(-1)
         val st = strip.coerceIn(-1, MAX_STRIP)
-        return if (p == page && f == focus && t == target && k == pick && st == strip) this
-        else copy(page = p, focus = f, target = t, pick = k, strip = st)
+        val m = menu || overlay == Overlay.MENU
+        val b = bar && m && !layout.bar.vertical
+        return if (p == page && f == focus && t == target && k == pick && st == strip && m == menu && b == bar) this
+        else copy(page = p, focus = f, target = t, pick = k, strip = st, menu = m, bar = b)
     }
 
     companion object {
@@ -142,7 +151,7 @@ object MsgCodec {
         "${u.rev} ${u.writer} ${u.page} ${u.focus.joinToString(",").ifEmpty { "-" }} ${u.overlay} ${u.appliedMs} " +
             "${u.appliedKey ?: "-"} ${u.appliedRepeat} ${u.target} ${if (u.picker) 1 else 0} ${u.pick} " +
             "${u.scene.ifEmpty { "-" }} ${u.seed} ${u.sceneT0} ${u.params.joinToString(",").ifEmpty { "-" }} ${u.strip} " +
-            "${u.light.wire()} ${u.lightT0}"
+            "${u.light.wire()} ${u.lightT0} ${if (u.menu) 1 else 0} ${if (u.bar) 1 else 0}"
 
     // Scene fields are optional on the wire: a peer still on the previous build sends without them.
     private fun state(f: List<String>, i: Int) = UiState(
@@ -164,5 +173,8 @@ object MsgCodec {
         strip = f.getOrNull(i + 15)?.toInt() ?: -1,
         light = f.getOrNull(i + 16)?.let(LightState::parse) ?: LightState(),
         lightT0 = f.getOrNull(i + 17)?.toLong() ?: 0,
+        // Menu fields (menu plan v8): a peer on an older build has a menu only over an empty room.
+        menu = f.getOrNull(i + 18)?.let { it == "1" } ?: (f[i + 4] == Overlay.MENU.name),
+        bar = f.getOrNull(i + 19) == "1",
     )
 }

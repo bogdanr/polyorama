@@ -80,6 +80,7 @@ export function ResultsPanel({ doc, res, busy, validation, heat, setHeat, scale,
         <div><b>${pct(r.floorPct)}</b><span>${t('r_floor')} · ${fmt(r.floorLit, 2)} m²</span></div>
         ${r.ceilingLit > 0.01 && html`<div><b>${fmt(r.ceilingLit, 2)} m²</b><span>${t('r_ceiling')}</span></div>`}
         <div><b>${fmt(r.overlap, 2)} m²</b><span>${t('r_overlap')}</span></div>
+        ${r.objectLit > 0.005 && html`<div><b>${fmt(r.objectLit, 2)} m²</b><span>${t('r_objects')}</span></div>`}
         <div><b>${fmt(r.shadow, 2)} m²</b><span>${t('r_shadow')}</span></div>
       </div>
     <//>

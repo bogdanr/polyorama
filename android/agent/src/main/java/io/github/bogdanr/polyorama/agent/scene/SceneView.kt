@@ -99,6 +99,19 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
         keepScreenOn = true
     }
 
+    /**
+     * The scene keeps running but the menu is open on this wall. This surface sits above the
+     * launcher window (opaque, on top), so it must go or the menu is never seen (Back and Menu
+     * looked dead over a scene). The sound goes on; the surface is released (no GPU work) and
+     * comes back on the same timeline with the next [play].
+     */
+    fun cover(s: Snap) {
+        snap = s
+        SceneAudio.play(s)
+        keepScreenOn = true
+        if (visibility != GONE) visibility = GONE
+    }
+
     fun stop() {
         snap = null
         SceneAudio.stop()

@@ -198,6 +198,9 @@
       "set_lang": {
         "name": "Language"
       },
+      "set_menu_bar": {
+        "name": "Menu bar"
+      },
       "set_display": {
         "name": "Display mode"
       },

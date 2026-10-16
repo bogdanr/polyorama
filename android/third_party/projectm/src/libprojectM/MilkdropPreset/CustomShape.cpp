@@ -119,6 +119,22 @@ void CustomShape::CompileCodeAndRunInitExpressions()
     m_perFrameContext.CompilePerFrameCode(m_presetState.customShapePerFrameCode[m_index], *this);
 }
 
+// HY300 PATCH: batched Draw(), see CustomShape.hpp. Same geometry, colours, blend and order as
+// upstream; only the upload and the number of draw calls change.
+void CustomShape::AddBatch(BatchKind kind, bool additive, GLint first, GLsizei count)
+{
+    if (!m_batchCommands.empty())
+    {
+        auto& last = m_batchCommands.back();
+        if (last.kind == kind && last.additive == additive && last.first + last.count == first)
+        {
+            last.count += count;
+            return;
+        }
+    }
+    m_batchCommands.push_back({kind, additive, first, count});
+}
+
 void CustomShape::Draw()
 {
     static constexpr float pi = 3.141592653589793f;
@@ -128,7 +144,22 @@ void CustomShape::Draw()
         return;
     }
 
-    glEnable(GL_BLEND);
+    m_batchVertices.clear();
+    m_batchCommands.clear();
+
+    TexturedPoint ring[101];
+    ShapeVertex points[100];
+
+    // Texture choice is per shape (the "image" key), not per instance.
+    auto textureAspectY = m_presetState.renderContext.aspectY;
+    if (!m_image.empty() && !m_presetState.renderContext.textureManager->GetTexture(m_image).Empty())
+    {
+        textureAspectY = 1.0f;
+    }
+
+    // Need to use +/- 1.0 here instead of 2.0 used in Milkdrop to achieve the same rendering result.
+    const auto incrementX = 1.0f / static_cast<float>(m_presetState.renderContext.viewportSizeX);
+    const auto incrementY = 1.0f / static_cast<float>(m_presetState.renderContext.viewportSizeY);
 
     for (int instance = 0; instance < m_instances; instance++)
     {
@@ -145,189 +176,196 @@ void CustomShape::Draw()
             sides = 100;
         }
 
-        // Additive Drawing or Overwrite
-        glBlendFunc(GL_SRC_ALPHA, static_cast<int>(*m_perFrameContext.additive) != 0 ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+        const bool additive = static_cast<int>(*m_perFrameContext.additive) != 0;
+        const bool textured = static_cast<int>(*m_perFrameContext.textured) != 0;
 
-        std::vector<TexturedPoint> vertexData(sides + 2);
+        TexturedPoint center;
+        center.x = static_cast<float>(*m_perFrameContext.x * 2.0 - 1.0);
+        center.y = static_cast<float>(*m_perFrameContext.y * -2.0 + 1.0);
+        center.u = 0.5f;
+        center.v = 0.5f;
+        center.r = Renderer::color_modulo(*m_perFrameContext.r);
+        center.g = Renderer::color_modulo(*m_perFrameContext.g);
+        center.b = Renderer::color_modulo(*m_perFrameContext.b);
+        center.a = Renderer::color_modulo(*m_perFrameContext.a);
 
-        vertexData[0].x = static_cast<float>(*m_perFrameContext.x * 2.0 - 1.0);
-        vertexData[0].y = static_cast<float>(*m_perFrameContext.y * -2.0 + 1.0);
+        const float r2 = Renderer::color_modulo(*m_perFrameContext.r2);
+        const float g2 = Renderer::color_modulo(*m_perFrameContext.g2);
+        const float b2 = Renderer::color_modulo(*m_perFrameContext.b2);
+        const float a2 = Renderer::color_modulo(*m_perFrameContext.a2);
+        const float rad = static_cast<float>(*m_perFrameContext.rad);
+        const float ang = static_cast<float>(*m_perFrameContext.ang);
+        const float texAng = static_cast<float>(*m_perFrameContext.tex_ang);
+        const float texZoom = static_cast<float>(*m_perFrameContext.tex_zoom);
 
-        vertexData[0].u = 0.5f;
-        vertexData[0].v = 0.5f;
-
-        // x = f*255.0 & 0xFF = (f*255.0) % 256
-        // f' = x/255.0 = f % (256/255)
-        // 1.0 -> 255 (0xFF)
-        // 2.0 -> 254 (0xFE)
-        // -1.0 -> 0x01
-
-        vertexData[0].r = Renderer::color_modulo(*m_perFrameContext.r);
-        vertexData[0].g = Renderer::color_modulo(*m_perFrameContext.g);
-        vertexData[0].b = Renderer::color_modulo(*m_perFrameContext.b);
-        vertexData[0].a = Renderer::color_modulo(*m_perFrameContext.a);
-
-        vertexData[1].r = Renderer::color_modulo(*m_perFrameContext.r2);
-        vertexData[1].g = Renderer::color_modulo(*m_perFrameContext.g2);
-        vertexData[1].b = Renderer::color_modulo(*m_perFrameContext.b2);
-        vertexData[1].a = Renderer::color_modulo(*m_perFrameContext.a2);
-
-        for (int i = 1; i < sides + 1; i++)
+        for (int i = 0; i < sides; i++)
         {
-            const float cornerProgress = static_cast<float>(i - 1) / static_cast<float>(sides);
-            const float angle = cornerProgress * pi * 2.0f + static_cast<float>(*m_perFrameContext.ang) + pi * 0.25f;
+            const float cornerProgress = static_cast<float>(i) / static_cast<float>(sides);
+            const float angle = cornerProgress * pi * 2.0f + ang + pi * 0.25f;
 
-            // Todo: There's still some issue with aspect ratio here, as everything gets squashed horizontally if Y > x.
-            vertexData[i].x = vertexData[0].x + static_cast<float>(*m_perFrameContext.rad) * cosf(angle) * m_presetState.renderContext.aspectY;
-            vertexData[i].y = vertexData[0].y + static_cast<float>(*m_perFrameContext.rad) * sinf(angle);
-
-            vertexData[i].r = vertexData[1].r;
-            vertexData[i].g = vertexData[1].g;
-            vertexData[i].b = vertexData[1].b;
-            vertexData[i].a = vertexData[1].a;
-        }
-
-        // Duplicate last vertex.
-        vertexData[sides + 1] = vertexData[1];
-
-        if (static_cast<int>(*m_perFrameContext.textured) != 0)
-        {
-            m_presetState.texturedShader.Bind();
-            m_presetState.texturedShader.SetUniformMat4x4("vertex_transformation", PresetState::orthogonalProjection);
-            m_presetState.texturedShader.SetUniformInt("texture_sampler", 0);
-
-            // Textured shape, either main texture or texture from "image" key
-            auto textureAspectY = m_presetState.renderContext.aspectY;
-            if (m_image.empty())
+            // Todo (upstream): aspect ratio issue, everything gets squashed horizontally if Y > x.
+            ring[i].x = center.x + rad * cosf(angle) * m_presetState.renderContext.aspectY;
+            ring[i].y = center.y + rad * sinf(angle);
+            ring[i].r = r2;
+            ring[i].g = g2;
+            ring[i].b = b2;
+            ring[i].a = a2;
+            if (textured)
             {
-                assert(!m_presetState.mainTexture.expired());
-                m_presetState.mainTexture.lock()->Bind(0);
+                const float texAngle = cornerProgress * pi * 2.0f + texAng + pi * 0.25f;
+                ring[i].u = 0.5f + 0.5f * cosf(texAngle) / texZoom * textureAspectY;
+                ring[i].v = 1.0f - (0.5f - 0.5f * sinf(texAngle) / texZoom); // Vertical flip required!
             }
             else
             {
-                auto desc = m_presetState.renderContext.textureManager->GetTexture(m_image);
-                if (!desc.Empty())
-                {
-                    desc.Bind(0, m_presetState.texturedShader);
-                    textureAspectY = 1.0f;
-                }
-                else
-                {
-                    // No texture found, fall back to main texture.
-                    assert(!m_presetState.mainTexture.expired());
-                    m_presetState.mainTexture.lock()->Bind(0);
-                }
+                ring[i].u = 0.0f;
+                ring[i].v = 0.0f;
             }
-
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-
-            for (int i = 1; i < sides + 1; i++)
-            {
-                const float cornerProgress = static_cast<float>(i - 1) / static_cast<float>(sides);
-                const float angle = cornerProgress * pi * 2.0f + static_cast<float>(*m_perFrameContext.tex_ang) + pi * 0.25f;
-
-                vertexData[i].u = 0.5f + 0.5f * cosf(angle) / static_cast<float>(*m_perFrameContext.tex_zoom) * textureAspectY;
-                vertexData[i].v = 1.0f - (0.5f - 0.5f * sinf(angle) / static_cast<float>(*m_perFrameContext.tex_zoom)); // Vertical flip required!
-            }
-
-            vertexData[sides + 1] = vertexData[1];
-
-            glBindBuffer(GL_ARRAY_BUFFER, m_vboIdTextured);
-
-            glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(TexturedPoint) * (sides + 2), vertexData.data());
-
-            glBindVertexArray(m_vaoIdTextured);
-            glDrawArrays(GL_TRIANGLE_FAN, 0, sides + 2);
-            glBindVertexArray(0);
-
-            glBindTexture(GL_TEXTURE_2D, 0);
-            Renderer::Sampler::Unbind(0);
         }
-        else
+
+        // The fan (center, 1..sides, 1) as a triangle list, so instances can share one draw call.
+        const auto fillFirst = static_cast<GLint>(m_batchVertices.size());
+        for (int i = 0; i < sides; i++)
         {
-            // Untextured (creates a color gradient: center=r/g/b/a to border=r2/b2/g2/a2)
-            glBindBuffer(GL_ARRAY_BUFFER, m_vboIdUntextured);
-
-            glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(TexturedPoint) * (sides + 2), vertexData.data());
-
-            m_presetState.untexturedShader.Bind();
-            m_presetState.untexturedShader.SetUniformMat4x4("vertex_transformation", PresetState::orthogonalProjection);
-            m_presetState.untexturedShader.SetUniformFloat("vertex_point_size", 1.0f);
-
-            glBindVertexArray(m_vaoIdUntextured);
-            glDrawArrays(GL_TRIANGLE_FAN, 0, sides + 2);
-            glBindVertexArray(0);
+            m_batchVertices.push_back(center);
+            m_batchVertices.push_back(ring[i]);
+            m_batchVertices.push_back(ring[(i + 1) % sides]);
         }
+        AddBatch(textured ? BatchKind::FillTextured : BatchKind::FillUntextured, additive,
+                 fillFirst, static_cast<GLsizei>(sides * 3));
 
         if (*m_perFrameContext.border_a > 0.0001f)
         {
-            std::vector<ShapeVertex> points(sides);
+            TexturedPoint border;
+            border.r = static_cast<float>(*m_perFrameContext.border_r);
+            border.g = static_cast<float>(*m_perFrameContext.border_g);
+            border.b = static_cast<float>(*m_perFrameContext.border_b);
+            border.a = static_cast<float>(*m_perFrameContext.border_a);
 
             for (int i = 0; i < sides; i++)
             {
-                points[i].x = vertexData[i + 1].x;
-                points[i].y = vertexData[i + 1].y;
+                points[i].x = ring[i].x;
+                points[i].y = ring[i].y;
             }
 
-            m_presetState.untexturedShader.Bind();
-            m_presetState.untexturedShader.SetUniformMat4x4("vertex_transformation", PresetState::orthogonalProjection);
-            m_presetState.untexturedShader.SetUniformFloat("vertex_point_size", 1.0f);
-
-            glVertexAttrib4f(1,
-                             static_cast<float>(*m_perFrameContext.border_r),
-                             static_cast<float>(*m_perFrameContext.border_g),
-                             static_cast<float>(*m_perFrameContext.border_b),
-                             static_cast<float>(*m_perFrameContext.border_a));
-            glLineWidth(1);
-#ifndef USE_GLES
-            glEnable(GL_LINE_SMOOTH);
-#endif
-
-            glBindVertexArray(m_vaoID);
-            glBindBuffer(GL_ARRAY_BUFFER, m_vboID);
-
+            // Thick outline: drawn four times with slight offsets (top left, top right,
+            // bottom right, bottom left), cumulative like upstream.
             const auto iterations = m_thickOutline ? 4 : 1;
-
-            // Need to use +/- 1.0 here instead of 2.0 used in Milkdrop to achieve the same rendering result.
-            const auto incrementX = 1.0f / static_cast<float>(m_presetState.renderContext.viewportSizeX);
-            const auto incrementY = 1.0f / static_cast<float>(m_presetState.renderContext.viewportSizeY);
-
-            // If thick outline is used, draw the shape four times with slight offsets
-            // (top left, top right, bottom right, bottom left).
+            const auto lineFirst = static_cast<GLint>(m_batchVertices.size());
             for (auto iteration = 0; iteration < iterations; iteration++)
             {
-                switch (iteration)
+                for (auto j = 0; j < sides; j++)
                 {
-                    case 0:
-                        break;
-
-                    case 1:
-                        for (auto j = 0; j < sides; j++)
-                        {
-                            points[j].x += incrementX;
-                        }
-                        break;
-
-                    case 2:
-                        for (auto j = 0; j < sides; j++)
-                        {
-                            points[j].y += incrementY;
-                        }
-                        break;
-
-                    case 3:
-                        for (auto j = 0; j < sides; j++)
-                        {
-                            points[j].x -= incrementX;
-                        }
-                        break;
+                    if (iteration == 1)
+                    {
+                        points[j].x += incrementX;
+                    }
+                    else if (iteration == 2)
+                    {
+                        points[j].y += incrementY;
+                    }
+                    else if (iteration == 3)
+                    {
+                        points[j].x -= incrementX;
+                    }
                 }
-
-                glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizei>(sizeof(Point) * sides), points.data());
-                glDrawArrays(GL_LINE_LOOP, 0, sides);
+                for (auto j = 0; j < sides; j++)
+                {
+                    const auto& p0 = points[j];
+                    const auto& p1 = points[(j + 1) % sides];
+                    border.x = p0.x;
+                    border.y = p0.y;
+                    m_batchVertices.push_back(border);
+                    border.x = p1.x;
+                    border.y = p1.y;
+                    m_batchVertices.push_back(border);
+                }
             }
+            AddBatch(BatchKind::Outline, additive, lineFirst, static_cast<GLsizei>(iterations * sides * 2));
         }
+    }
+
+    if (m_batchCommands.empty())
+    {
+        return;
+    }
+
+    glEnable(GL_BLEND);
+
+    // One upload per shape and frame. glBufferData orphans the old storage instead of making the
+    // driver copy a buffer that earlier draws still read.
+    glBindVertexArray(m_vaoIdTextured);
+    glBindBuffer(GL_ARRAY_BUFFER, m_vboIdTextured);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(sizeof(TexturedPoint) * m_batchVertices.size()),
+                 m_batchVertices.data(), GL_STREAM_DRAW);
+
+    bool textureBound = false;
+    int boundShader = -1;
+    int boundBlend = -1;
+    glLineWidth(1);
+#ifndef USE_GLES
+    glEnable(GL_LINE_SMOOTH);
+#endif
+
+    for (const auto& cmd : m_batchCommands)
+    {
+        const int blend = cmd.additive ? 1 : 0;
+        if (blend != boundBlend)
+        {
+            glBlendFunc(GL_SRC_ALPHA, cmd.additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+            boundBlend = blend;
+        }
+
+        if (cmd.kind == BatchKind::FillTextured)
+        {
+            if (boundShader != 1)
+            {
+                m_presetState.texturedShader.Bind();
+                m_presetState.texturedShader.SetUniformMat4x4("vertex_transformation", PresetState::orthogonalProjection);
+                m_presetState.texturedShader.SetUniformInt("texture_sampler", 0);
+                boundShader = 1;
+            }
+            if (!textureBound)
+            {
+                // Textured shape, either main texture or texture from "image" key
+                bool haveImage = false;
+                if (!m_image.empty())
+                {
+                    auto desc = m_presetState.renderContext.textureManager->GetTexture(m_image);
+                    if (!desc.Empty())
+                    {
+                        desc.Bind(0, m_presetState.texturedShader);
+                        haveImage = true;
+                    }
+                }
+                if (!haveImage)
+                {
+                    assert(!m_presetState.mainTexture.expired());
+                    m_presetState.mainTexture.lock()->Bind(0);
+                }
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+                textureBound = true;
+            }
+            glDrawArrays(GL_TRIANGLES, cmd.first, cmd.count);
+        }
+        else
+        {
+            if (boundShader != 0)
+            {
+                m_presetState.untexturedShader.Bind();
+                m_presetState.untexturedShader.SetUniformMat4x4("vertex_transformation", PresetState::orthogonalProjection);
+                m_presetState.untexturedShader.SetUniformFloat("vertex_point_size", 1.0f);
+                boundShader = 0;
+            }
+            glDrawArrays(cmd.kind == BatchKind::Outline ? GL_LINES : GL_TRIANGLES, cmd.first, cmd.count);
+        }
+    }
+
+    if (textureBound)
+    {
+        glBindTexture(GL_TEXTURE_2D, 0);
+        Renderer::Sampler::Unbind(0);
     }
 
     glBindBuffer(GL_ARRAY_BUFFER, 0);

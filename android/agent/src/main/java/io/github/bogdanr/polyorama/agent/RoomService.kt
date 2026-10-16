@@ -17,6 +17,7 @@ import io.github.bogdanr.polyorama.core.room.Pose
 import io.github.bogdanr.polyorama.core.room.PoseFilter
 import io.github.bogdanr.polyorama.core.room.PoseSensor
 import io.github.bogdanr.polyorama.core.room.Room
+import io.github.bogdanr.polyorama.core.room.PlannerImport
 import io.github.bogdanr.polyorama.core.room.Surface
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -326,6 +327,14 @@ class RoomService(private val svc: AgentService) {
             "corner" -> Advanced.moveCorner(cur, g, u ?: return Edit(null, "unit"), a["index"]?.toIntOrNull() ?: -1, pt() ?: return Edit(null, "x, y"), keystoneOf(u).orEmpty())
             "corners_reset" -> Advanced.resetCorners(cur, u ?: return Edit(null, "unit"))
             "advanced_clear" -> { history.keep(cur.encode(), "before start over"); Advanced.clear(cur) }
+            // "Apply to my room" from the Planner (overlaps-objects L3): Easy spots + Advanced seeds
+            // in one edit; the room before it goes to the history, so it can be undone.
+            "planner" -> {
+                if (a["spots"].isNullOrBlank() && a["features"] == null) return Edit(null, "spots and/or features")
+                val r = try { PlannerImport.apply(cur, units(), a["spots"], a["features"]) } catch (e: PlannerImport.Bad) { return Edit(null, e.message) }
+                history.keep(cur.encode(), "before Planner import")
+                r
+            }
             "history" -> {
                 val text = history.get(a["id"].orEmpty()) ?: return Edit(null, "id: a history entry")
                 Room.decode(text).takeIf { it.spots.isNotEmpty() } ?: return Edit(null, "history: unreadable entry")
@@ -336,7 +345,7 @@ class RoomService(private val svc: AgentService) {
                 if (r.spots.isEmpty() || r.spots.any { !Room.validUnit(it.unitId) }) return Edit(null, "room: an encoded room")
                 r
             }
-            else -> return Edit(null, "op: place|move|rotate|unpin|swap|reset|restore|history|feature_add|feature_place|feature_remove|feature_point|feature_oval|feature_label|face_role|face_grid|grid_point|face_flatten|tune|accept|corner|corners_reset|advanced_clear")
+            else -> return Edit(null, "op: place|move|rotate|unpin|swap|reset|restore|history|feature_add|feature_place|feature_remove|feature_point|feature_oval|feature_label|face_role|face_grid|grid_point|face_flatten|tune|accept|corner|corners_reset|advanced_clear|planner")
         } } catch (e: Advanced.Refused) { return Edit(null, e.message) }
         if (!save(next, cur, op, who)) return Edit(cur, "the room is too big (fewer features or coarser grids)")
         return Edit(geometry().room, null)

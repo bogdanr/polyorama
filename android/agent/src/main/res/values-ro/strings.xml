@@ -40,6 +40,7 @@
     <string name="flash_scenes_soon">Scene generative: în curând</string>
     <string name="flash_standby_refused">Standby refuzat: %1$s</string>
     <string name="flash_not_installed">%1$s nu e instalat</string>
+    <string name="flash_safe_mode">Mod sigur: ceva se bloca mereu, scena a fost oprită</string>
     <string name="flash_cannot_open">Nu se poate deschide</string>
 
     <!-- Meniu și alegerea peretelui. -->
@@ -48,11 +49,11 @@
     <string name="picker_hint">‹ ›  alege peretele    OK  mută meniul    Back  renunță</string>
 
     <!-- Setări. -->
-    <string name="settings_title">Setări</string>
+    <string name="settings_title">Sistem</string>
     <string name="set_display">Mod afișare</string>
     <string name="display_spotlight">Spotlight</string>
     <string name="display_panorama">Panoramă</string>
-    <string name="set_display_hint">Spotlight: meniul doar pe peretele activ · Panoramă: ceilalți pereți arată paginile vecine, estompate, și se mută odată cu meniul</string>
+    <string name="set_display_hint">Spotlight: ceilalți pereți păstrează ce rulează · Panoramă: arată elementul pe care te oprești</string>
     <string name="set_wall">Peretele acesta</string>
     <string-array name="wall_positions">
         <item>stânga</item>
@@ -147,7 +148,7 @@
     <string name="opt_fog_low">Joasă</string>
     <string name="opt_graves_normal">Normal</string>
     <string name="scene_strip_hint">▲▼ schimbă  ·  ◀▶ alege  ·  OK închide</string>
-    <string name="scene_start_hint">◀▶ scenă  ·  OK: setări  ·  Back: meniu</string>
+    <string name="scene_start_hint">◀▶ următorul  ·  ▲▼ stare  ·  OK: setări  ·  Back: meniu</string>
 
     <!-- Light Studio (planul light-fixtures v7): Soarele 3D, Luna și cerul. -->
     <string name="scene_sun">Soare</string>
@@ -595,4 +596,31 @@
     <string name="kinect_present">e cineva</string>
     <string name="kinect_absent">nimeni</string>
     <string name="kinect_latency">Întârziere</string>
+    <!-- Menu plan v8: moods, catalogue items, Apps position, menu bar. -->
+    <string name="mood_calm">Liniște</string>
+    <string name="mood_discover">Descoperă</string>
+    <string name="mood_create">Creează</string>
+    <string name="mood_play">Joacă</string>
+    <string name="mood_party">Petrecere</string>
+    <string name="mood_apps">Aplicații</string>
+    <string name="item_ambient">Auroră</string>
+    <string name="item_ambient_hint">O lumină liniștită care trece de pe un perete pe altul</string>
+    <string name="item_ghosts_hint">Fantome prietenoase care plutesc prin cameră</string>
+    <string name="item_cemetery_hint">Morminte în lumina lunii, ceață și ciori</string>
+    <string name="item_sun_hint">Soarele adevărat, care se rotește și erupe</string>
+    <string name="item_moon_hint">Luna în fazele ei, printre stele</string>
+    <string name="card_light">Lumină</string>
+    <string name="card_light_hint">Proiectorul ca lampă</string>
+    <string name="card_video_soon">În curând</string>
+    <string name="card_system">Sistem</string>
+    <string name="card_system_hint">Setări, standby, geometrie, stare</string>
+    <string name="card_needs_camera">Are nevoie de o cameră (Kinect)</string>
+    <string name="set_menu_bar">Bara meniului</string>
+    <string name="set_menu_bar_hint">Unde stau stările. Stânga sau dreapta: ▲▼ schimbă starea dintr-o apăsare</string>
+    <string name="menu_bar_bottom">Jos</string>
+    <string name="menu_bar_top">Sus</string>
+    <string name="menu_bar_left">Stânga</string>
+    <string name="menu_bar_right">Dreapta</string>
+    <string name="set_do">OK</string>
+    <string name="menu_back_hint">Back: închide meniul</string>
 </resources>

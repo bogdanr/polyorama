@@ -47,7 +47,7 @@ SETTINGS_SKIPPED: set[str] = set(SETTINGS_RETIRED) | {
 # hotter of the two) and one `max_temperature` replace them; setup removes the old entities.
 SENSORS_RETIRED = {"cpu_temperature", "gpu_temperature", "max_cpu_temperature"}
 SETTINGS_TRANSLATED = {
-    "cluster_name", "tz", "ntp_host", "lang", "display", "idle", "idle_min", "standby_idle_min",
+    "cluster_name", "tz", "ntp_host", "lang", "display", "menu_bar", "idle", "idle_min", "standby_idle_min",
     "alarm_warn_c", "alarm_crit_c", "name", "wall", "power_on", "pic_mode",
     "brightness", "contrast", "saturation", "hue", "sharpness", "color_temp", "mirror",
     "auto_keystone", "room_detect", "lamp_sun_style", "lamp_moon_phase",

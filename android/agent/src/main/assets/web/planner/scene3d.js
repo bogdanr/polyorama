@@ -15,7 +15,6 @@
 
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/OrbitControls.js'
-import { TransformControls } from 'three/addons/TransformControls.js'
 import { walls, outlinePolygon, obstaclePolygon, pointInPolygon, deg, rad } from './kernel/geom.js'
 import { geometryKey } from './kernel/sim.js'
 import { projectorFrame, sensorFrame } from './kernel/sim.js'
@@ -23,6 +22,9 @@ import { projectorOutline, sensorOutline } from './kernel/outline.js'
 import { heatCanvas, lightCanvas, DEVICE_COLORS } from './heat.js'
 import { imageRect, dragContext, dragStep, fromSurface, solvePose, surfacePoint, surfaceKind, SNAP_CM, infeasible } from './kernel/place.js'
 import { t } from './i18n.js'
+import { obstacleOutline, outlineAt } from './kernel/sim.js'
+import { irDots, F_KINECT, F_IMAGE } from './kernel/overlap.js'
+import { lineOn, DEFAULT_SHOW } from './show.js'
 import { fmt } from './ui.js'
 
 const PX_PER_CM = 0.5
@@ -87,16 +89,12 @@ export class Scene3D {
     this.amb = new THREE.AmbientLight(0xffffff, 1.6); sc.add(this.amb)
     this.dl = new THREE.DirectionalLight(0xffffff, 1.2); this.dl.position.set(0.4, -0.8, 1.5); sc.add(this.dl)
     this.roomG = new THREE.Group(); this.devG = new THREE.Group(); this.lineG = new THREE.Group(); this.sliceG = new THREE.Group()
-    this.beamG = new THREE.Group(); this.mountG = new THREE.Group()
-    sc.add(this.roomG, this.devG, this.lineG, this.sliceG, this.beamG, this.mountG)
+    this.beamG = new THREE.Group(); this.mountG = new THREE.Group(); this.ovG = new THREE.Group(); this.dotG = new THREE.Group()
+    sc.add(this.roomG, this.devG, this.lineG, this.sliceG, this.beamG, this.mountG, this.ovG, this.dotG)
     this.controls = new OrbitControls(this.camera, r.domElement)
     this.controls.addEventListener('change', () => this.req())
-    this.tc = new TransformControls(this.camera, r.domElement)
-    this.tc.setSize(0.8)
-    sc.add(this.tc.getHelper())
-    this.tc.addEventListener('change', () => this.req())
-    this.tc.addEventListener('dragging-changed', e => this.dragChanged(e.value))
-    this.tc.addEventListener('objectChange', () => this.dragMove())
+    // The transform gizmo loads on first selection (keeps the initial page under budget).
+    this.tc = { object: null, axis: null, stub: true }
     this.roots = new Map()          // device id → root group (kept across updates)
     this.st = {}; this.view = 'orbit'; this.gkey = null
     this.ray = new THREE.Raycaster()
@@ -138,12 +136,82 @@ export class Scene3D {
     const gk = geometryKey(d)
     const geomChanged = gk !== this.gkey
     if (geomChanged) { this.gkey = gk; this.buildRoom(d); if (!this.framed) this.setView(this.view) }
-    if (geomChanged || st.res !== prev.res || st.heat !== prev.heat || st.scale !== prev.scale) this.paint()
     const ok = JSON.stringify(d.obstacles) + JSON.stringify(st.sel || null)
-    if (geomChanged || ok !== this.obsKey) { this.obsKey = ok; this.buildObstacles(d, st.sel) }
+    const obsChanged = geomChanged || ok !== this.obsKey
+    if (obsChanged) { this.obsKey = ok; this.buildObstacles(d, st.sel) }
+    if (geomChanged || st.res !== prev.res || st.heat !== prev.heat || st.scale !== prev.scale) this.paint()
+    else if (obsChanged) this.paint(true)
     this.buildDevices(d, st.sel)
     this.buildSlices()
+    if (st.live !== prev.live || st.show !== prev.show) this.buildOverlaps()
+    this.buildDots()
     this.req()
+  }
+
+  loadGizmo() {
+    if (this.tcLoading) return
+    this.tcLoading = import('three/addons/TransformControls.js').then(({ TransformControls }) => {
+      const tc = new TransformControls(this.camera, this.renderer.domElement)
+      tc.setSize(0.8)
+      this.scene.add(tc.getHelper())
+      tc.addEventListener('change', () => this.req())
+      tc.addEventListener('dragging-changed', e => this.dragChanged(e.value))
+      tc.addEventListener('objectChange', () => this.dragMove())
+      this.tc = tc
+      if (this.st.doc) this.buildDevices(this.st.doc, this.st.sel)
+      this.req()
+    })
+  }
+
+  /** Live overlap cells as small coloured quads just in front of their surface (V2). */
+  buildOverlaps() {
+    for (const o of [...this.ovG.children]) { this.ovG.remove(o); o.geometry.dispose(); o.material.dispose() }
+    const lv = this.st.live, show = this.st.show || DEFAULT_SHOW
+    if (!lv || !show.overlaps) return
+    const pos = [], col = [], h = lv.step / 2 - 1, C = new THREE.Color()
+    lv.surfs.forEach((sf, si) => {
+      const base = lv.offs[si]
+      for (let i = 0; i < sf.mask.length; i++) {
+        const f = lv.flags[base + i]
+        if (!f) continue
+        C.set(f & F_KINECT ? '#ff4d4d' : f & F_IMAGE ? '#ffb54a' : '#9aa0a8')
+        const P = new THREE.Vector3(sf.pos[i * 3], sf.pos[i * 3 + 1], sf.pos[i * 3 + 2]), N = new THREE.Vector3(sf.nrm[i * 3], sf.nrm[i * 3 + 1], sf.nrm[i * 3 + 2])
+        P.addScaledVector(N, 2)
+        const T = Math.abs(N.z) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(-N.y, N.x, 0).normalize(), B = N.clone().cross(T)
+        // Hatch: one diagonal stripe per cell (two thin triangles) plus a faint fill.
+        const q = (a, b) => P.clone().addScaledVector(T, a * h).addScaledVector(B, b * h)
+        const quad = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]
+        for (const [a, b] of quad) { const v = q(a, b); pos.push(v.x, v.y, v.z); col.push(C.r * 0.35, C.g * 0.35, C.b * 0.35) }
+        for (const [a, b] of [[-1, -0.7], [0.7, 1], [1, 1], [-1, -0.7], [1, 1], [-1, -1]]) { const v = q(a, b); pos.push(v.x, v.y, v.z + 0.01); col.push(C.r, C.g, C.b) }
+      }
+    })
+    if (!pos.length) return
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+    const m = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })
+    const mesh = new THREE.Mesh(g, m); mesh.renderOrder = 5; mesh.raycast = () => {}
+    this.ovG.add(mesh)
+  }
+
+  /** Kinect IR dots (I1-I2): recomputed when nothing is being dragged; v2 shows a soft glow. */
+  buildDots() {
+    const d = this.st.doc, show = this.st.show || DEFAULT_SHOW
+    const busy = this.dragging || this.img
+    const key = show.dots && this.ws ? JSON.stringify([this.gkey, d.sensors, show.hidden, d.obstacles]) : ''
+    if (busy || key === this.dotKey) return
+    this.dotKey = key
+    for (const o of [...this.dotG.children]) { this.dotG.remove(o); o.geometry.dispose(); o.material.dispose() }
+    if (!key) return
+    const cols = ['#ff3355', '#33ff88', '#3399ff', '#ffdd33', '#ff66ff', '#33ffff', '#ff8833', '#aa77ff', '#ffffff', '#88ff33']
+    d.sensors.forEach((s, i) => {
+      if (show.hidden.includes(s.id)) return
+      const r = irDots(d, this.ws, s)
+      if (!r.pts.length) return
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(r.pts, 3))
+      const m = new THREE.PointsMaterial({ color: cols[i % cols.length], size: r.glow ? 14 : 2.2, sizeAttenuation: true, transparent: true, opacity: r.glow ? 0.12 : 0.9, depthWrite: false, blending: THREE.AdditiveBlending })
+      const pts = new THREE.Points(g, m); pts.raycast = () => {}
+      this.dotG.add(pts)
+    })
   }
 
   // ---- room ----
@@ -199,18 +267,78 @@ export class Scene3D {
       if (o.kind === 'person') {
         mesh = personFigure(hgt, isSel)
         mesh.position.set(o.x, o.y, o.zmin); mesh.rotation.z = rad(o.facing || 0)
-      } else {
-        const pts = o.shape === 'circle' ? null : obstaclePolygon(o)
-        const shape = pts ? new THREE.Shape(pts.map(p => new THREE.Vector2(p.x, p.y))) : new THREE.Shape().absarc(o.x, o.y, o.r, 0, Math.PI * 2)
-        const col = o.kind === 'furniture' ? '#6b5d4c' : o.kind === 'beam' ? '#8a8a8e' : '#9a9aa0'
-        mesh = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: hgt, bevelEnabled: false, curveSegments: 24 }),
-          lambert(col, { emissive: isSel ? '#333' : '#000' }))
-        mesh.position.z = o.zmin
-      }
+      } else mesh = this.objectMesh(d, o, isSel)
       mesh.traverse(x => { x.userData.obstacle = o.id })
       G.add(mesh)
     }
     this.roomG.add(G)
+  }
+
+  /**
+   * A pillar / beam / furniture as UV-mapped parts (sides unwrapped like a wall, underside, top), so
+   * the simulation's light on its faces (sim.js objectSurfaces) can be painted on them (B2).
+   */
+  objectMesh(d, o, isSel) {
+    const G = new THREE.Group(), H = d.room.height, z0 = Math.max(0, o.zmin), z1 = Math.min(H, o.zmax)
+    const ol = obstacleOutline(o), mat = () => lambert('#ffffff', { emissive: isSel ? '#333' : '#000' })
+    // Sides: one quad per segment (flat normals), 48 for a circle.
+    const cuts = ol.circle ? Array.from({ length: 49 }, (_, k) => ol.length * k / 48) : [0, ...ol.segs.map(g => g.s1)]
+    const pos = [], nrm = [], uv = []
+    for (let k = 0; k < cuts.length - 1; k++) {
+      const a = outlineAt(o, ol, cuts[k] + 1e-6), b = outlineAt(o, ol, cuts[k + 1] - 1e-6)
+      const pa = ol.circle ? a.p : ol.segs[k].a, pb = ol.circle ? b.p : ol.segs[k].b
+      const na = ol.circle ? a.n : ol.segs[k].n, nb = ol.circle ? b.n : ol.segs[k].n
+      const ua = cuts[k] / ol.length, ub = cuts[k + 1] / ol.length
+      for (const [P, N, u, z] of [[pa, na, ua, z0], [pb, nb, ub, z0], [pb, nb, ub, z1], [pa, na, ua, z0], [pb, nb, ub, z1], [pa, na, ua, z1]]) {
+        pos.push(P.x, P.y, z); nrm.push(N.x, N.y, 0); uv.push(u, (z - z0) / (z1 - z0 || 1))
+      }
+    }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3))
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+    const side = new THREE.Mesh(g, mat())
+    side.userData = { objSurf: 'ob:' + o.id + ':side', part: 'side', len: ol.length, h: z1 - z0, o }
+    G.add(side)
+    // Caps (always drawn; only lit when the simulation has a sample grid for them).
+    const fp = o.shape === 'circle' ? null : obstaclePolygon(o)
+    const shape = fp ? new THREE.Shape(fp.map(p => new THREE.Vector2(p.x, p.y))) : new THREE.Shape().absarc(o.x, o.y, o.r, 0, Math.PI * 2)
+    const xs = fp ? fp.map(p => p.x) : [o.x - o.r, o.x + o.r], ys = fp ? fp.map(p => p.y) : [o.y - o.r, o.y + o.r]
+    const bb = { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }
+    for (const [part, z] of [['bottom', z0], ['top', z1]]) {
+      const cg = new THREE.ShapeGeometry(shape, 24), at = cg.attributes.position, u = cg.attributes.uv
+      for (let i = 0; i < at.count; i++) { u.setXY(i, (at.getX(i) - bb.x0) / (bb.x1 - bb.x0 || 1), (at.getY(i) - bb.y0) / (bb.y1 - bb.y0 || 1)); at.setZ(i, z) }
+      const m = mat(); m.side = THREE.DoubleSide
+      const cap = new THREE.Mesh(cg, m)
+      cap.userData = { objSurf: 'ob:' + o.id + ':' + part, part, bb, o }
+      G.add(cap)
+    }
+    return G
+  }
+
+  /** Paints the object parts: base colour by kind, then light / heat; role outline edges (B4). */
+  paintObjects(surf, overlay, real, base) {
+    if (!this.obsG) return
+    this.obsG.traverse(m => {
+      const u = m.userData
+      if (!u.objSurf) return
+      const o = u.o, c = u.canvas || (u.canvas = document.createElement('canvas'))
+      const W = u.part === 'side' ? u.len : u.bb.x1 - u.bb.x0, Hh = u.part === 'side' ? u.h : u.bb.y1 - u.bb.y0
+      c.width = Math.max(8, Math.min(512, Math.round(W))); c.height = Math.max(8, Math.min(512, Math.round(Hh)))
+      const g = c.getContext('2d'), rho = o.kind === 'furniture' ? 0.55 : 0.6
+      g.fillStyle = real ? base(rho) : o.kind === 'furniture' ? '#6b5d4c' : o.kind === 'beam' ? '#8a8a8e' : '#9a9aa0'
+      g.fillRect(0, 0, c.width, c.height)
+      const s = surf(u.objSurf)
+      if (s) {
+        if (u.part === 'side') overlay(g, s, 0, 0, c.width, c.height)
+        else { const k = c.width / W, kk = c.height / Hh; overlay(g, s, 0, c.height - s.rows * s.dv * kk, s.cols * s.du * k, s.rows * s.dv * kk) }
+      }
+      if (o.role === 'outline' && s?.count?.some(v => v > 0)) {
+        g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2; g.strokeRect(1, 1, c.width - 2, c.height - 2)
+        if (u.part === 'side') { const ol = obstacleOutline(o); if (!ol.circle) for (const sg of ol.segs) { const x = sg.s1 / ol.length * c.width; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, c.height); g.stroke() } }
+      }
+      this.setTex(m, c, real)
+    })
   }
 
   wallCanvas(w, H) {
@@ -220,7 +348,7 @@ export class Scene3D {
   }
 
   /** Repaints every surface texture: base colour, openings, then light (realistic) or heat (analyse). */
-  paint() {
+  paint(objectsOnly) {
     const d = this.st.doc, res = this.st.res, heat = this.st.heat || 'none', real = this.realistic
     if (!this.wallMeshes) return
     this.amb.intensity = real ? 0.55 : 1.6; this.dl.intensity = real ? 0.35 : 1.2
@@ -237,6 +365,7 @@ export class Scene3D {
       if (real) { if (!s.rgb) return; g.globalCompositeOperation = 'lighter'; g.drawImage(lightCanvas(s, true), x, y, w, h); g.globalCompositeOperation = 'source-over' }
       else g.drawImage(heatCanvas(s, heat, this.st.scale, true), x, y, w, h)
     }
+    if (objectsOnly) { this.paintObjects(surf, overlay, real, base); this.req(); return }
     for (const m of this.wallMeshes) {
       const w = m.userData.wall, c = m.userData.canvas, g = c.getContext('2d'), kx = c.width / w.length, kz = c.height / H
       g.clearRect(0, 0, c.width, c.height)
@@ -276,6 +405,7 @@ export class Scene3D {
       }
       this.setTex(m, c, real)
     }
+    this.paintObjects(surf, overlay, real, base)
     this.req()
   }
 
@@ -371,14 +501,19 @@ export class Scene3D {
       const body = type === 'projector' ? this.projectorBody(dv.model, col, isSel) : this.kinectBody(fr.model.id, isSel)
       body.matrix.copy(rootRot.invert().multiply(world)); body.matrixAutoUpdate = false
       root.add(body)
-      if (type === 'projector') this.drawProjector(d, dv, col, isSel)
-      else this.drawSensor(d, dv, isSel)
+      const show = this.st.show || DEFAULT_SHOW
+      root.visible = !show.hidden.includes(dv.id)
+      if (root.visible && lineOn(show, d, isSel, dv.id)) {
+        if (type === 'projector') this.drawProjector(d, dv, col, isSel, show)
+        else if (show.cones) this.drawSensor(d, dv, isSel)
+      } else if (root.visible && isSel && type === 'projector') this.drawHandles(d, dv)
       this.drawMount(d, dv, isSel)
       root.traverse(x => { x.userData.device = { type, id: dv.id } })
     }
     for (const [id, root] of this.roots) if (!keep.has(id)) { this.devG.remove(root); this.roots.delete(id) }
     // Transform gizmo on the selected device: move = x/y + height, turn = yaw + tilt.
     const target = sel && (sel.type === 'projector' || sel.type === 'sensor') ? this.roots.get(sel.id) : null
+    if (target && this.tc.stub) { this.loadGizmo(); return }
     if (target && !this.st.aim) {
       if (this.tc.object !== target) this.tc.attach(target)
       const rot = this.st.tmode === 'rotate'
@@ -421,13 +556,14 @@ export class Scene3D {
     this.lineG.add(l)
   }
 
-  drawProjector(d, p, col, isSel) {
+  drawProjector(d, p, col, isSel, show = DEFAULT_SHOW) {
     if (!this.ws) return
     const o = projectorOutline(d, this.ws, p, 96)
     const real = this.realistic
     // Outline: always for the selected one; in the realistic look the light itself shows the rest.
-    if (o.loop.length > 2 && (isSel || !real)) this.line(o.loop, col, isSel ? 1 : 0.8, true)
+    if (show.outlines && o.loop.length > 2 && (isSel || !real)) this.line(o.loop, col, isSel ? 1 : 0.8, true)
     if (isSel) this.drawHandles(d, p)
+    if (!show.beams) return
     if (!real) { for (const c of o.corners) if (c) this.line([o.O, c], col, isSel ? 0.8 : 0.3); return }
     // Light beam (R3): a fan from the lens to the image outline, additive and faint.
     if (o.loop.length < 3) return
@@ -444,7 +580,8 @@ export class Scene3D {
   drawSensor(d, s, isSel) {
     if (!this.ws) return
     const real = this.realistic, analyse = this.st.heat === 'sensors'
-    if (real && !isSel) return   // realistic look: only the selected Kinect shows its field of view
+    const sh = this.st.show || DEFAULT_SHOW
+    if (real && !isSel && sh.lines !== 'all') return   // realistic look: by default only the selected Kinect shows its field of view
     const o = sensorOutline(d, this.ws, s, '')
     const col = isSel ? '#c9d2dc' : '#7d8794', a = isSel ? 0.8 : analyse ? 0.5 : 0.3
     for (const e of o.ends) this.line([o.O, e], col, a, false, true)

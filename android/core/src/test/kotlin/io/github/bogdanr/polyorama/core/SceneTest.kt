@@ -106,11 +106,11 @@ class GhostsTest {
 }
 
 class SceneStateTest {
-    private val layout = Layout(listOf(3, 2, 3), homePage = 1)
+    private val layout = Layout.of(apps = listOf("system"))
     private val g = Scenes.GHOSTS
     private var t = 1000L
     private fun press(s: UiState, key: Key, repeat: Int = 0) = Nav.reduce(s, Press(0, 0, key, repeat, ++t), layout, 0, listOf(0))
-    private val running = Nav.startScene(UiState(page = 1, focus = listOf(0, 0, 0)), 0, g, emptyList(), seed = 77, t0Ms = 500)
+    private val running = Nav.startScene(UiState().sanitized(layout), 0, g, emptyList(), seed = 77, t0Ms = 500)
 
     @Test
     fun startUsesDefaultsAndNormalizesStoredValues() {
@@ -123,9 +123,9 @@ class SceneStateTest {
 
     @Test
     fun theStripChangesSettingsOneStepPerPress() {
-        var s = press(running, Key.UP).state
-        assertEquals(running, s) // strip closed: arrows do nothing
-        s = press(s, Key.OK).state
+        // Strip closed: Up/Down change the energy (menu plan v6), Calm ghosts -> Discover.
+        assertEquals(Effect.Start("sun"), press(running, Key.UP).effect)
+        var s = press(running, Key.OK).state
         assertEquals(0, s.strip)
         s = press(s, Key.UP).state
         assertEquals("scary", g.option(s.params, "style"))
@@ -140,9 +140,9 @@ class SceneStateTest {
         s = press(s, Key.BACK).state
         assertEquals(-1 to Overlay.SCENE, s.strip to s.overlay) // Back closes the strip first
         s = press(s, Key.BACK).state
-        assertEquals(Overlay.MENU, s.overlay)
-        assertEquals("ghosts" to 77L, s.scene to s.seed) // the scene stays behind the menu
-        assertEquals(Overlay.MENU, press(running, Key.HOME).state.overlay)
+        assertEquals(Overlay.SCENE to true, s.overlay to s.menu) // the menu opens over the running scene
+        assertEquals("ghosts" to 77L, s.scene to s.seed)
+        assertTrue(press(running, Key.HOME).state.menu)
         assertEquals(Overlay.MENU, press(running.copy(scene = "gone"), Key.OK).state.overlay)
     }
 
@@ -178,7 +178,7 @@ class SceneStateTest {
     @Test
     fun leftRightWithTheStripClosedSwitchScenes() {
         val r = press(running, Key.RIGHT)
-        assertEquals(Effect.SwitchScene("ghosts", 1), r.effect)
+        assertEquals(Effect.Start("cemetery"), r.effect) // the next item at the same mood
         assertTrue(r.changed) // the effect only reaches the agent with a written state
         assertEquals(Scenes.CEMETERY, Scenes.step("ghosts", 1))
         assertEquals(Scenes.MOON, Scenes.step("ghosts", -1)) // wraps past the end

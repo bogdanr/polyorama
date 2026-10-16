@@ -52,7 +52,10 @@ object SceneAudio {
 
     private fun wanted(s: SceneView.Snap): Boolean {
         val def = s.def ?: return false
-        if (s.light != null || def.option(s.params, "sound") == "off") return false
+        if (s.light != null) return false
+        // Only scenes with a "sound" setting make sound. The Sun and the Moon have none: asking
+        // them threw, and crashed every unit once the menu could start them as scenes.
+        if (def.index("sound") < 0 || def.option(s.params, "sound") == "off") return false
         return when (def.id) {
             "cemetery" -> true
             "ghosts" -> def.option(s.params, "passes") != "never"

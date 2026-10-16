@@ -2,62 +2,84 @@ package io.github.bogdanr.polyorama.agent.launcher
 
 import android.content.Context
 import io.github.bogdanr.polyorama.agent.R
+import io.github.bogdanr.polyorama.core.catalog.Catalog
+import io.github.bogdanr.polyorama.core.catalog.Mood
+import io.github.bogdanr.polyorama.core.remote.Bar
 import io.github.bogdanr.polyorama.core.remote.Layout
 
 /**
- * The launcher's pages and cards (launcher plan L2). Same on every unit: the layout is shared.
- * Texts are string resources, resolved in the wall's language when drawn.
+ * The launcher's cards (menu plan v6-v8): one row per mood position, the catalogue's faces in the
+ * moods and this unit's apps, Light, Video, "Add app" and System in Apps. Texts are string
+ * resources, resolved in the wall's language when drawn.
  */
 object Tiles {
-    enum class Action {
-        STANDBY_WALL, STANDBY_ALL, WAKE_ALL, GEOMETRY, IDENTIFY,
-        VIDEO, SCENES, AMBIENT, SETTINGS,
-        APP_SLOT, STATUS,
-    }
+    enum class Action { ITEM, APP_SLOT, ADD_APP, LIGHT, VIDEO, SYSTEM }
 
     /**
-     * [art]: a line icon or the app's real icon; [label]/[hint]: texts in the wall's language;
-     * [slot]: 0..[APPS_SLOTS]-1 for [Action.APP_SLOT], else -1.
+     * [id]: the layout id ([Catalog] face id, or one of the Apps ids below); [art]: a line icon or
+     * the app's real icon; [label]/[hint]: texts in the wall's language; [slot]: the app index for
+     * [Action.APP_SLOT]; [off]: can't run on this setup (needs a camera), drawn dimmed.
      */
-    class Card(val art: Art, val label: String, val hint: String, val action: Action, val slot: Int = -1)
-    class Page(val title: String, val cards: List<Card>)
+    class Card(val id: String, val art: Art, val label: String, val hint: String, val action: Action, val slot: Int = -1, val off: Boolean = false)
 
-    const val HOME_PAGE = 1
-    /** Configurable app slots on the Apps page (apps plan v2, §3.5): 4 slots + the Status card. */
-    const val APPS_SLOTS = 4
+    const val LIGHT = "light"
+    const val VIDEO = "video"
+    const val ADD_APP = "add_app"
+    const val SYSTEM = "system"
+    private const val APP = "app:"
+    /** A sane upper bound for the Apps row (menu plan v8: no more 4-slot cap). */
+    const val APPS_MAX = 24
 
-    /** The same on every unit: the layout is compiled in and replicated (Cluster.kt:60, Nav.kt:66). */
-    val layout = Layout(listOf(5, 4, APPS_SLOTS + 1), HOME_PAGE)
+    /** The Apps row ids: this unit's apps, Light, Video, "Add app", and System always last. */
+    fun appIds(prefs: LauncherPrefs): List<String> =
+        prefs.apps.indices.map { "$APP$it" } + listOf(LIGHT, VIDEO) +
+            (if (prefs.apps.size < APPS_MAX) listOf(ADD_APP) else emptyList()) + SYSTEM
 
-    /** The pages for this unit: the first two are static, the Apps page comes from [prefs]. */
-    fun pages(ctx: Context, prefs: LauncherPrefs): List<Page> = listOf(
-        Page(ctx.getString(R.string.page_projector), listOf(
-            Card(Art.Line(Icon.POWER), ctx.getString(R.string.card_standby_wall), ctx.getString(R.string.card_standby_wall_hint), Action.STANDBY_WALL),
-            Card(Art.Line(Icon.POWER_ALL), ctx.getString(R.string.card_standby_all), ctx.getString(R.string.card_standby_all_hint), Action.STANDBY_ALL),
-            Card(Art.Line(Icon.SUN), ctx.getString(R.string.card_wake_all), ctx.getString(R.string.card_wake_all_hint), Action.WAKE_ALL),
-            Card(Art.Line(Icon.KEYSTONE), ctx.getString(R.string.card_geometry), ctx.getString(R.string.card_geometry_hint), Action.GEOMETRY),
-            Card(Art.Line(Icon.IDENTIFY), ctx.getString(R.string.card_identify), ctx.getString(R.string.card_identify_hint), Action.IDENTIFY),
-        )),
-        Page(ctx.getString(R.string.page_show), listOf(
-            Card(Art.Line(Icon.FILM), ctx.getString(R.string.card_video), ctx.getString(R.string.card_video_hint), Action.VIDEO),
-            Card(Art.Line(Icon.SPARK), ctx.getString(R.string.card_scenes), ctx.getString(R.string.card_scenes_hint), Action.SCENES),
-            Card(Art.Line(Icon.WAVES), ctx.getString(R.string.card_ambient), ctx.getString(R.string.card_ambient_hint), Action.AMBIENT),
-            Card(Art.Line(Icon.GEAR), ctx.getString(R.string.card_settings), ctx.getString(R.string.card_settings_hint), Action.SETTINGS),
-        )),
-        Page(ctx.getString(R.string.page_apps), appCards(ctx, prefs)),
-    )
+    /** This unit's menu: the catalogue for this room ([floor]), its apps, the bar, camera items dimmed. */
+    fun layout(prefs: LauncherPrefs, floor: Boolean, kinect: Boolean) =
+        Layout(Catalog.rows(floor, appIds(prefs)), prefs.menuBar, Catalog.off(kinect))
 
-    /** The Apps page: one card per configured slot, then the fixed Status card. */
-    private fun appCards(ctx: Context, prefs: LauncherPrefs): List<Card> {
-        val pm = ctx.packageManager
-        val slots = (0 until APPS_SLOTS).map { i ->
-            val s = prefs.apps.getOrNull(i)
-            if (s == null || s.packageName.isEmpty())
-                Card(Art.Line(Icon.APP), ctx.getString(R.string.card_add_app), ctx.getString(R.string.card_add_app_hint), Action.APP_SLOT, i)
-            else
-                Card(Apps.art(pm, s.packageName), s.label.ifEmpty { s.packageName }, ctx.getString(R.string.card_app_hint), Action.APP_SLOT, i)
+    fun moodName(ctx: Context, m: Mood): String = ctx.getString(when (m) {
+        Mood.CALM -> R.string.mood_calm
+        Mood.DISCOVER -> R.string.mood_discover
+        Mood.CREATE -> R.string.mood_create
+        Mood.PLAY -> R.string.mood_play
+        Mood.PARTY -> R.string.mood_party
+        Mood.APPS -> R.string.mood_apps
+    })
+
+    /** The cards of every position of [layout], in its order. */
+    fun rows(ctx: Context, prefs: LauncherPrefs, layout: Layout): List<List<Card>> {
+        val apps = prefs.apps
+        return layout.rows.map { row -> row.map { id -> card(ctx, apps, id, id in layout.off) } }
+    }
+
+    private fun card(ctx: Context, apps: List<LauncherPrefs.AppSlot>, id: String, off: Boolean): Card {
+        fun s(r: Int) = ctx.getString(r)
+        if (id.startsWith(APP)) {
+            val i = id.removePrefix(APP).toIntOrNull() ?: -1
+            val a = apps.getOrNull(i)
+            return if (a == null) Card(id, Art.Line(Icon.APP), s(R.string.card_add_app), s(R.string.card_add_app_hint), Action.ADD_APP)
+            else Card(id, Apps.art(ctx.packageManager, a.packageName), a.label.ifEmpty { a.packageName }, s(R.string.card_app_hint), Action.APP_SLOT, i)
         }
-        return slots + Card(Art.Line(Icon.PULSE), ctx.getString(R.string.card_status), ctx.getString(R.string.card_status_hint), Action.STATUS)
+        val hint = if (off) s(R.string.card_needs_camera) else null
+        return when (id) {
+            LIGHT -> Card(id, Art.Line(Icon.LAMP), s(R.string.card_light), s(R.string.card_light_hint), Action.LIGHT)
+            VIDEO -> Card(id, Art.Line(Icon.FILM), s(R.string.card_video), s(R.string.card_video_hint), Action.VIDEO)
+            ADD_APP -> Card(id, Art.Line(Icon.APP), s(R.string.card_add_app), s(R.string.card_add_app_hint), Action.ADD_APP)
+            SYSTEM -> Card(id, Art.Line(Icon.GEAR), s(R.string.card_system), s(R.string.card_system_hint), Action.SYSTEM)
+            Catalog.AMBIENT -> Card(id, Art.Line(Icon.WAVES), s(R.string.item_ambient), hint ?: s(R.string.item_ambient_hint), Action.ITEM, off = off)
+            else -> {
+                val (icon, name, h) = when (id) {
+                    "ghosts" -> Triple(Icon.GHOST, R.string.scene_ghosts, R.string.item_ghosts_hint)
+                    "cemetery" -> Triple(Icon.GRAVE, R.string.scene_cemetery, R.string.item_cemetery_hint)
+                    "sun" -> Triple(Icon.SUN, R.string.scene_sun, R.string.item_sun_hint)
+                    "moon" -> Triple(Icon.MOON, R.string.scene_moon, R.string.item_moon_hint)
+                    else -> Triple(Icon.SPARK, 0, 0)
+                }
+                Card(id, Art.Line(icon), if (name != 0) s(name) else id, hint ?: if (h != 0) s(h) else "", Action.ITEM, off = off)
+            }
+        }
     }
 }
 
@@ -90,6 +112,7 @@ class LauncherPrefs(ctx: Context) {
         val e = p.edit()
         when (key) {
             "display" -> e.putString("display", v.uppercase())
+            "menu_bar" -> e.putString("menu_bar", v.lowercase())
             "idle" -> e.putString("idle", v.uppercase())
             "lang" -> e.putString("lang", v.uppercase())
             "tz" -> e.putString("tz", v)
@@ -102,6 +125,7 @@ class LauncherPrefs(ctx: Context) {
     /** Values of the shared keys as the registry spells them (seeding the cluster document). */
     fun sharedValues(): Map<String, String> = buildMap {
         p.getString("display", null)?.let { d -> enumOr(d, Display.PANORAMA).let { put("display", it.name.lowercase()) } }
+        p.getString("menu_bar", null)?.let { put("menu_bar", Bar.parse(it).id) }
         p.getString("idle", null)?.let { put("idle", it.lowercase()) }
         p.getString("lang", null)?.let { put("lang", it.lowercase()) }
         p.getString("tz", null)?.let { put("tz", it) }
@@ -123,12 +147,13 @@ class LauncherPrefs(ctx: Context) {
         get() = (p.getString("peers", "") ?: "").split(',').map { it.trim() }.filter { it.isNotEmpty() }
         set(v) = p.edit().putString("peers", v.joinToString(",")).apply()
 
-    /** One configurable app slot (apps plan v2, Phase C). Empty [packageName] = the "Add app" card. */
+    /** One app in the Apps row (apps plan v2; menu plan v8: as many as the owner wants). */
     class AppSlot(val packageName: String, val label: String)
 
     /**
-     * The Apps page slots (apps plan v2, Phase C), fixed length [Tiles.APPS_SLOTS], per unit.
-     * First access seeds them from the known apps this unit actually has (Phase D).
+     * The apps in the Apps row, in order, per unit (never empty entries). First access seeds them
+     * from the known apps this unit actually has (apps plan v2, Phase D). Older 4-slot lists with
+     * empty slots read back without the gaps.
      */
     var apps: List<AppSlot>
         get() {
@@ -142,8 +167,7 @@ class LauncherPrefs(ctx: Context) {
 
     private fun encodeApps(v: List<AppSlot>): String {
         val a = org.json.JSONArray()
-        for (i in 0 until Tiles.APPS_SLOTS) {
-            val s = v.getOrNull(i) ?: AppSlot("", "")
+        for (s in v.filter { it.packageName.isNotEmpty() }.take(Tiles.APPS_MAX)) {
             a.put(org.json.JSONObject().put("package", s.packageName).put("label", s.label))
         }
         return a.toString()
@@ -151,29 +175,33 @@ class LauncherPrefs(ctx: Context) {
 
     private fun decodeApps(raw: String): List<AppSlot> {
         val a = org.json.JSONArray(raw)
-        return (0 until Tiles.APPS_SLOTS).map { i ->
-            val o = a.optJSONObject(i)
-            if (o == null) AppSlot("", "") else AppSlot(o.optString("package"), o.optString("label"))
-        }
+        return (0 until a.length()).mapNotNull { i -> a.optJSONObject(i) }
+            .map { AppSlot(it.optString("package"), it.optString("label")) }
+            .filter { it.packageName.isNotEmpty() }
+            .take(Tiles.APPS_MAX)
     }
 
-    /** First-run defaults: the known apps this unit has, else empty (apps plan v2, Phase D). */
+    /** First-run defaults: the known apps this unit has (apps plan v2, Phase D). */
     private fun defaultApps(): List<AppSlot> {
         val pm = app.packageManager
         val have = Apps.installedApps(pm, app.packageName).associateBy { it.packageName }
         fun first(vararg pkgs: String) = pkgs.firstOrNull { have.containsKey(it) }
         val home = Apps.homeApps(pm, app.packageName).firstOrNull()?.packageName
-        val seed = listOf(
+        val seed = listOfNotNull(
             first("com.google.android.youtube.tv", "app.revanced.android.youtube"),
             first("com.plexapp.android"),
             first("com.tv.browser.open", "com.android.chrome", "org.mozilla.firefox", "com.opera.browser"),
             home,
         )
-        return seed.map { pkg -> if (pkg == null) AppSlot("", "") else AppSlot(pkg, Apps.label(pm, pkg) ?: pkg) }
+        return seed.map { pkg -> AppSlot(pkg, Apps.label(pm, pkg) ?: pkg) }
     }
     var display: Display
         get() = enumOr(p.getString("display", null), Display.PANORAMA)
         set(v) = shared("display", "display", v.name)
+    /** Where the menu's mood bar sits (menu plan v8), the same on every wall. */
+    var menuBar: Bar
+        get() = Bar.parse(p.getString("menu_bar", null))
+        set(v) = shared("menu_bar", "menu_bar", v.id)
     var idle: Idle
         get() = enumOr(p.getString("idle", null), Idle.AMBIENT)
         set(v) = shared("idle", "idle", v.name)

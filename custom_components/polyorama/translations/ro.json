@@ -198,6 +198,9 @@
       "set_lang": {
         "name": "Limbă"
       },
+      "set_menu_bar": {
+        "name": "Bara meniului"
+      },
       "set_display": {
         "name": "Mod de afișare"
       },

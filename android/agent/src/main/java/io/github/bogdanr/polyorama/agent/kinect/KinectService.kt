@@ -39,8 +39,19 @@ class KinectService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        io.github.bogdanr.polyorama.agent.CrashLog.install(this)
         KinectHost.start(this)
-        val s = LocalServerSocket(socketName(Process.myUid()))
+        // After a crash the old process can still hold the socket name for a moment: retry for
+        // ~5 s instead of crashing again with "Address already in use" (2026-10-16).
+        var bound: LocalServerSocket? = null
+        for (i in 0 until 25) {
+            bound = try { LocalServerSocket(socketName(Process.myUid())) } catch (e: java.io.IOException) {
+                if (i == 24) throw e
+                Thread.sleep(200); null
+            }
+            if (bound != null) break
+        }
+        val s = bound!!
         server = s
         thread(name = "kinect-sock", isDaemon = true) {
             while (running) {
@@ -140,6 +151,7 @@ class KinectService : Service() {
                 val streaming = io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioStats()[0] == 1.0
                 if (!streaming) return@Thread
                 if (android.os.SystemClock.elapsedRealtime() - audioSeen > 30_000) {
+                    KinectAudio.stop()
                     android.util.Log.i("polyorama-kinect", "audio: no reader for 30 s, closing: " +
                         io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioClose().trim())
                     return@Thread
@@ -233,10 +245,32 @@ class KinectService : Service() {
                 val fw = java.io.File(filesDir, "kinect/audios.bin").takeIf { it.isFile }?.readBytes()
                 audioSeen = android.os.SystemClock.elapsedRealtime()
                 val r = io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioOpen(fw)
+                KinectHost.holdAwake(true) // no suspend with a live audio stream (see KinectHost.holdAwake)
                 startAudioWatch()
+                KinectAudio.start()
                 json(audioJson().put("result", r.trim()).put("firmware_file", fw != null))
             }
+            // kaudio events (plan kinect-sound 1.4): claps, onsets, voice with direction; no audio
+            method == "GET" && path == "/audio/events" -> {
+                audioSeen = android.os.SystemClock.elapsedRealtime()
+                json(KinectAudio.eventsJson(q["since"]?.toLongOrNull() ?: 0L))
+            }
+            // dev recorder (plan kinect-sound 0.4): raw 4-mic capture, handed out once, never stored here
+            method == "POST" && path == "/audio/rec" -> {
+                audioSeen = android.os.SystemClock.elapsedRealtime()
+                ok(io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioRecStart(q["s"]?.toIntOrNull() ?: 10))
+            }
+            method == "GET" && path == "/audio/rec" -> {
+                audioSeen = android.os.SystemClock.elapsedRealtime()
+                val st = io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioRecState()
+                if (q["take"] != "1") json(JSONObject().put("samples", st[0]).put("capacity", st[1]).put("done", st[1] > 0 && st[0] >= st[1]))
+                else {
+                    val b = io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioRecTake()
+                    if (b == null) Reply(404, "kinect: nothing recorded\n") else Reply(200, "application/octet-stream", b)
+                }
+            }
             method == "POST" && path == "/audio/close" -> {
+                KinectAudio.stop()
                 val r = io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioClose().trim()
                 json(audioJson().put("result", r))
             }

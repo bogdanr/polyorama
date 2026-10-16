@@ -42,7 +42,7 @@ object RemoteSim {
         /** Wall that sleeps for [sleepForMs] at a third of the run (-1 = none). */
         val sleepWall: Int = -1,
         val sleepForMs: Long = 20_000,
-        val layout: Layout = Layout(listOf(5, 4, 5), homePage = 1),
+        val layout: Layout = Layout.of(apps = listOf("youtube", "plex", "system")),
     )
 
     data class Result(
@@ -54,6 +54,9 @@ object RemoteSim {
         val activations: Int,
         val referenceActivations: Int,
         val duplicatesMerged: Int,
+        /** Presses applied by the cluster (all walls together) and by the reference. */
+        val applied: Int,
+        val referenceApplied: Int,
         val walls: List<UiState>,
         val reference: UiState,
     ) {
@@ -64,11 +67,11 @@ object RemoteSim {
             appendLine(String.format(Locale.US,
                 "remote: nodes=%d presses=%d hear=%.0f%% spread=%.0fms loss=%.0f%% sleepWall=%d seed=%d",
                 c.nodes, c.presses, c.hearProb * 100, c.irSpreadMs, c.lossProb * 100, c.sleepWall, c.seed))
-            appendLine("  heard=$pressesHeard none=$heardByNone merged=$duplicatesMerged activations=$activations/ref $referenceActivations")
+            appendLine("  heard=$pressesHeard none=$heardByNone merged=$duplicatesMerged activations=$activations/ref $referenceActivations applied=$applied/ref $referenceApplied")
             appendLine("  walls agree=$agree  match reference=$matchesReference  -> ${if (ok) "OK" else "FAIL"}")
             if (!ok) {
-                walls.forEachIndexed { i, s -> appendLine("  wall $i: page=${s.page} focus=${s.focus} ${s.overlay} picker=${s.picker} target=${s.target} rev=${s.rev}") }
-                appendLine("  ref   : page=${reference.page} focus=${reference.focus} ${reference.overlay} picker=${reference.picker}")
+                walls.forEachIndexed { i, s -> appendLine("  wall $i: page=${s.page} focus=${s.focus} ${s.overlay} menu=${s.menu} bar=${s.bar} picker=${s.picker} target=${s.target} rev=${s.rev}") }
+                appendLine("  ref   : page=${reference.page} focus=${reference.focus} ${reference.overlay} menu=${reference.menu} bar=${reference.bar} picker=${reference.picker}")
             }
         }
     }
@@ -87,7 +90,7 @@ object RemoteSim {
         var activations = 0
 
         fun deliver(from: Int, out: RemoteNode.Out, t: Double) {
-            activations += out.effects.count { it is Effect.Activate }
+            activations += out.effects.count { it is Effect.Activate || it is Effect.Start }
             for (m in out.send) {
                 val wire = MsgCodec.encode(m) // through the real codec
                 for (to in nodes.indices) {
@@ -109,8 +112,9 @@ object RemoteSim {
         }
 
         // Presses, and the reference launcher that hears every press anyone heard.
-        var ref = UiState(page = c.layout.homePage, focus = List(c.layout.pages) { 0 })
+        var ref = UiState().sanitized(c.layout)
         var refActivations = 0
+        var refApplied = 0
         var heard = 0
         var none = 0
         val keys = listOf(Key.LEFT, Key.RIGHT, Key.RIGHT, Key.LEFT, Key.OK, Key.BACK, Key.HOME, Key.NEXT_WALL, Key.UP, Key.DOWN)
@@ -133,10 +137,10 @@ object RemoteSim {
                 // The reference is one launcher with every wall live; picks may land on another
                 // wall than in the cluster (a sleeping wall), pages and focus may not differ.
                 val all = nodes.indices.toList()
-                val w = Walls.active(ref.target, c.layout, all)
+                val w = Walls.active(ref.target, all)
                 val refOut = Nav.reduce(ref.copy(target = w), Press(-1, 0, key, r, tp.toLong()), c.layout, w, all)
-                if (refOut.changed) ref = refOut.state
-                if (refOut.effect is Effect.Activate) refActivations++
+                if (refOut.changed) { ref = refOut.state; refApplied++ }
+                if (refOut.effect is Effect.Activate || refOut.effect is Effect.Start) refActivations++
                 for (i in hearers) {
                     val ti = tp + rnd.nextDouble(0.0, c.irSpreadMs)
                     at(ti) { deliver(i, nodes[i].local(key, r, false, now(i, ti)), ti) }
@@ -148,6 +152,7 @@ object RemoteSim {
 
         val finals = nodes.map { it.state }
         fun same(a: UiState, b: UiState) = a.page == b.page && a.overlay == b.overlay && a.picker == b.picker &&
+            a.menu == b.menu && a.bar == b.bar &&
             (0 until c.layout.pages).all { a.focusOn(it) == b.focusOn(it) }
         return Result(
             config = c,
@@ -158,6 +163,8 @@ object RemoteSim {
             activations = activations,
             referenceActivations = refActivations,
             duplicatesMerged = nodes.sumOf { it.pool.duplicates },
+            applied = nodes.sumOf { it.applied },
+            referenceApplied = refApplied,
             walls = finals,
             reference = ref,
         )

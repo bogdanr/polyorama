@@ -41,6 +41,13 @@ class SettingsActivity : Activity() {
     private val rows by lazy {
         val p = prefs
         listOf(
+            // Menu plan v8: where the mood bar sits, the same on every wall (a cluster setting).
+            Row(getString(R.string.set_menu_bar), { getString(when (p.menuBar) {
+                io.github.bogdanr.polyorama.core.remote.Bar.BOTTOM -> R.string.menu_bar_bottom
+                io.github.bogdanr.polyorama.core.remote.Bar.TOP -> R.string.menu_bar_top
+                io.github.bogdanr.polyorama.core.remote.Bar.LEFT -> R.string.menu_bar_left
+                io.github.bogdanr.polyorama.core.remote.Bar.RIGHT -> R.string.menu_bar_right
+            }) }, getString(R.string.set_menu_bar_hint)) { p.menuBar = cycle(p.menuBar, it) },
             Row(getString(R.string.set_display), { getString(when (p.display) {
                 LauncherPrefs.Display.SPOTLIGHT -> R.string.display_spotlight
                 LauncherPrefs.Display.PANORAMA -> R.string.display_panorama
@@ -53,7 +60,7 @@ class SettingsActivity : Activity() {
             Row(getString(R.string.room_title), { getString(R.string.set_light_value, getString(R.string.room_title)) },
                 getString(R.string.room_hint)) { d -> if (d > 0) startActivity(Intent(this, RoomActivity::class.java)) },
             // Apps (apps plan v2, Phase C): one row opens the picker, where ◀▶ moves between slots.
-            Row(getString(R.string.set_apps), { getString(R.string.set_apps_value, p.apps.count { it.packageName.isNotEmpty() }, Tiles.APPS_SLOTS) },
+            Row(getString(R.string.set_apps), { getString(R.string.set_apps_value, p.apps.size, Tiles.APPS_MAX) },
                 getString(R.string.set_apps_hint)) { d -> if (d > 0) startActivity(Intent(this, AppPickerActivity::class.java)) },
             // The on-wall Light menu (plan light-fixtures v3): the lamp without Home Assistant.
             Row(getString(R.string.set_light), { getString(R.string.set_light_value, getString(R.string.light_title)) },
@@ -79,8 +86,22 @@ class SettingsActivity : Activity() {
                 p.lang = cycle(p.lang, it)
                 recreate() // labels are read once per instance: rebuild them in the new language
             },
+        ) + listOf(
+            // The old "Projector" page (menu plan v8: System holds what is rarely used). OK runs
+            // the action on the launcher, which comes back in front for it.
+            action(R.string.card_standby_wall, R.string.card_standby_wall_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_STANDBY_WALL),
+            action(R.string.card_standby_all, R.string.card_standby_all_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_STANDBY_ALL),
+            action(R.string.card_wake_all, R.string.card_wake_all_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_WAKE_ALL),
+            action(R.string.card_identify, R.string.card_identify_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_IDENTIFY),
+            action(R.string.card_geometry, R.string.card_geometry_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_GEOMETRY),
+            action(R.string.card_status, R.string.card_status_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_STATUS),
         )
     }
+
+    private fun action(label: Int, hint: Int, id: String) =
+        Row(getString(label), { getString(R.string.set_do) }, getString(hint)) { d ->
+            if (d > 0) { io.github.bogdanr.polyorama.agent.HomeActivity.pendingSystem = id; finish() }
+        }
 
     private inline fun <reified E : Enum<E>> cycle(e: E, d: Int): E = enumValues<E>().let { it[Math.floorMod(e.ordinal + d, it.size)] }
 
@@ -141,6 +162,9 @@ class SettingsActivity : Activity() {
 
         init { setBackgroundColor(Color.BLACK) }
 
+        /** The first row in view: the list scrolls when it is longer than [ROWS_IN_VIEW] rows. */
+        private var top = 0
+
         fun move(d: Int) { sel = (sel + d).coerceIn(0, rows.size - 1); invalidate() }
         fun refresh() = invalidate()
 
@@ -151,8 +175,14 @@ class SettingsActivity : Activity() {
             c.drawRect(Design.SAFE + 40f, 132f, Design.SAFE + 96f, 136f, pBar)
             val left = Design.SAFE + 40f
             val right = Design.W - Design.SAFE - 40f
+            if (sel < top) top = sel
+            if (sel >= top + ROWS_IN_VIEW) top = sel - ROWS_IN_VIEW + 1
+            top = top.coerceIn(0, maxOf(0, rows.size - ROWS_IN_VIEW))
+            if (top > 0) c.drawText("˄", right, 150f, pHint)
+            if (top + ROWS_IN_VIEW < rows.size) c.drawText("˅", right, 206f + ROWS_IN_VIEW * 50f - 24f, pHint)
             rows.forEachIndexed { i, row ->
-                val y = 206f + i * 50f // 9 rows: the last one ends above the hint line
+                if (i < top || i >= top + ROWS_IN_VIEW) return@forEachIndexed
+                val y = 206f + (i - top) * 50f // 9 rows in view: the last one ends above the hint line
                 val on = i == sel
                 if (on) {
                     r.set(left - 24f, y - 42f, right + 24f, y + 18f)
@@ -169,6 +199,9 @@ class SettingsActivity : Activity() {
             c.drawText(rows[sel].hint, left, Design.H - Design.SAFE - 16f, pHint)
         }
     }
+
+    // Not "VISIBLE": inside the View subclass that name resolves to View.VISIBLE (0) and no row is drawn.
+    private companion object { const val ROWS_IN_VIEW = 9 }
 }
 
 /**
@@ -188,22 +221,28 @@ class AppPickerActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = AgentService.instance?.cluster?.prefs ?: LauncherPrefs(this)
-        slot = intent.getIntExtra(EXTRA_SLOT, 0).coerceIn(0, Tiles.APPS_SLOTS - 1)
+        slot = intent.getIntExtra(EXTRA_SLOT, 0).coerceIn(0, lastSlot())
         view = PickerView(this)
         setContentView(view)
     }
 
     /** Move to another slot (apps plan v2): the title and the "remove" row follow. */
     private fun moveSlot(d: Int) {
-        slot = (slot + d).coerceIn(0, Tiles.APPS_SLOTS - 1)
+        slot = (slot + d).coerceIn(0, lastSlot())
         view.onSlot()
     }
 
+    /** The apps in order, plus one free place at the end to add to (menu plan v8: no fixed slots). */
+    private fun lastSlot() = minOf(prefs.apps.size, Tiles.APPS_MAX - 1)
+
     private fun choose(pkg: String) {
         val list = prefs.apps.toMutableList()
-        while (list.size < Tiles.APPS_SLOTS) list.add(LauncherPrefs.AppSlot("", ""))
-        list[slot] = if (pkg.isEmpty()) LauncherPrefs.AppSlot("", "")
-            else LauncherPrefs.AppSlot(pkg, Apps.label(packageManager, pkg) ?: pkg)
+        val chosen = LauncherPrefs.AppSlot(pkg, Apps.label(packageManager, pkg) ?: pkg)
+        when {
+            pkg.isEmpty() -> if (slot < list.size) list.removeAt(slot) // "remove": the row closes up
+            slot < list.size -> list[slot] = chosen
+            else -> list.add(chosen)
+        }
         prefs.apps = list
         finish()
     }

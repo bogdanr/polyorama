@@ -16,6 +16,9 @@ import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import io.github.bogdanr.polyorama.agent.R
+import io.github.bogdanr.polyorama.core.catalog.Mood
+import io.github.bogdanr.polyorama.core.remote.Bar
+import io.github.bogdanr.polyorama.core.remote.Layout
 import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.sin
@@ -30,17 +33,24 @@ private fun textPaint(size: Float, color: Int, face: String, align: Paint.Align 
 private fun Canvas.design(v: View) = scale(v.width / Design.W, v.height / Design.H)
 
 /**
- * The menu (launcher plan L2): dim top line, page title with the active-wall marker, one row of
- * light cards, label and hint of the focused card, neighbour pages at the edges. One View, one
- * display list; the focus animation re-records it for ~220 ms per press, nothing runs at rest.
+ * The menu (menu plan v6-v8): a mood bar (Calm … Party, then Apps after a thin divider) and the
+ * focused mood's items as one row of large line icons, with the focused item's name and hint.
+ * The bar sits at the bottom (default), top, left or right ([Layout.bar], cluster setting
+ * `menu_bar`). Camera-only items come last, after a thin divider, dimmed when no camera is there.
+ *
+ * One View, one display list; the focus animation re-records it for ~220 ms per press, nothing
+ * runs at rest. Drawn on the active wall only; its black background covers what runs behind it
+ * (the sound goes on), Back closes it.
  */
 class MenuView(ctx: Context) : View(ctx) {
     var accent = Design.accent(0)
-    /** The pages to draw (apps plan v2): rebuilt by the activity when the app slots change. */
-    var pages: List<Tiles.Page> = Tiles.pages(ctx, LauncherPrefs(ctx))
-    var pageIndex = Tiles.HOME_PAGE
+    /** The cards of every mood position (rebuilt by the activity when the layout changes). */
+    var rows: List<List<Tiles.Card>> = emptyList()
+    var layout: Layout? = null
+    var pageIndex = 0
         private set
     private var focus = 0
+    private var onBar = false
     private var showFocus = true
     private var shown = false
     private var targetAlpha = -1f
@@ -59,15 +69,16 @@ class MenuView(ctx: Context) : View(ctx) {
     /** One dot per wall: colour, or 0 for an empty ring (offline). */
     var dots: List<Int> = emptyList()
     var alert: String? = null
-    /** Several walls: remind that Up opens the wall picker. */
+    /** Several walls: remind that Up past the menu opens the wall picker. */
     var wallHint = false
 
     private var flash: String? = null
     private var flashUntil = 0L
 
-    private val prog = FloatArray(8)
-    private val from = FloatArray(8)
-    private val to = FloatArray(8)
+    /** Focus progress of the cards in view (index = position in the row); 1 = focused. */
+    private val prog = FloatArray(64)
+    private val from = FloatArray(64)
+    private val to = FloatArray(64)
     private val anim = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = Design.FOCUS_MS
         interpolator = DecelerateInterpolator(1.6f)
@@ -81,11 +92,12 @@ class MenuView(ctx: Context) : View(ctx) {
     private val pClock = textPaint(Design.CLOCK, Design.TEXT, "sans-serif-thin")
     private val pDate = textPaint(Design.BODY, Design.DIM, "sans-serif-light")
     private val pWall = textPaint(Design.BODY, Design.DIM, "sans-serif-light", Paint.Align.RIGHT)
-    private val pTitle = textPaint(Design.TITLE, Design.TEXT, "sans-serif-light", Paint.Align.CENTER)
-    private val pLabel = textPaint(Design.LABEL, Design.TEXT, "sans-serif", Paint.Align.CENTER)
+    private val pMood = textPaint(Design.LABEL, Design.DIM, "sans-serif-light", Paint.Align.CENTER)
+    // Name and hint of the focused item: centred under the row, the name a step above LABEL.
+    private val pLabel = textPaint(NAME, Design.TEXT, "sans-serif", Paint.Align.CENTER)
     private val pHint = textPaint(Design.BODY, Design.DIM, "sans-serif-light", Paint.Align.CENTER)
-    private val pEdgeL = textPaint(Design.BODY, Color.rgb(0x50, 0x50, 0x50), "sans-serif-light")
-    private val pEdgeR = textPaint(Design.BODY, Color.rgb(0x50, 0x50, 0x50), "sans-serif-light", Paint.Align.RIGHT)
+    private val pEdge = textPaint(Design.BODY, Color.rgb(0x50, 0x50, 0x50), "sans-serif-light", Paint.Align.RIGHT)
+    private val pMore = textPaint(Design.TITLE, Design.FAINT, "sans-serif-thin", Paint.Align.CENTER)
     private val pFill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pGrain = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = Design.grain }
     private val pHalo = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -97,34 +109,36 @@ class MenuView(ctx: Context) : View(ctx) {
     private val pBmp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val pDot = Paint(Paint.ANTI_ALIAS_FLAG)
     private val r = RectF()
+    private val box = RectF()
 
-    /** Show [page] with [focus]; [showFocus] = this wall holds the remote's focus. */
-    fun show(pageIn: Int, focus: Int, showFocus: Boolean) {
-        // The page count can change locally (apps added/removed) after the core clamped the
-        // state: clamp again here, never index out of range (plan light-fixtures v5, P.2).
-        if (pages.isEmpty()) return
-        val page = pageIn.coerceIn(0, pages.size - 1)
+    init { setBackgroundColor(Color.BLACK) }
+
+    /** Show mood position [pageIn] with item [focus]; [onBar] = the bar holds the focus. */
+    fun show(pageIn: Int, focus: Int, onBar: Boolean, showFocus: Boolean = true) {
+        // The rows can change locally (apps added/removed) after the core clamped the state:
+        // clamp again here, never index out of range (plan light-fixtures v5, P.2).
+        if (rows.isEmpty()) return
+        val page = pageIn.coerceIn(0, rows.size - 1)
+        val n = rows[page].size
+        val f = focus.coerceIn(0, maxOf(0, n - 1))
         // render() runs on every cluster tick: nothing changed = no animation, no redraw.
-        if (shown && page == pageIndex && focus == this.focus && showFocus == this.showFocus) return
+        if (shown && page == pageIndex && f == this.focus && onBar == this.onBar && showFocus == this.showFocus) return
+        val pageChanged = !shown || page != pageIndex
         shown = true
-        val pageChanged = page != pageIndex
-        if (pageChanged) {
-            // Slide in from the side the focus came from; RenderThread-only animation.
-            val dir = if (page > pageIndex) 1 else -1
-            translationX = 70f * dir * width / Design.W
-            animate().translationX(0f).setDuration(Design.PAGE_MS).setInterpolator(DecelerateInterpolator(2f)).start()
-        }
         pageIndex = page
-        this.focus = focus
+        this.focus = f
+        this.onBar = onBar
         this.showFocus = showFocus
-        val n = pages[page].cards.size
         for (i in prog.indices) {
             from[i] = if (pageChanged) 0f else prog[i]
-            to[i] = if (showFocus && i == focus && i < n) 1f else 0f
+            to[i] = if (showFocus && !onBar && i == f && i < n) 1f else 0f
         }
         if (pageChanged) for (i in prog.indices) prog[i] = 0f
         anim.cancel(); anim.start()
     }
+
+    /** Rows or bar changed under the same state: draw again from scratch. */
+    fun reset() { shown = false; invalidate() }
 
     /** A one-line message in the hint area (no Android toasts: they are white boxes). */
     fun flash(msg: String, ms: Long = 3500) {
@@ -136,9 +150,23 @@ class MenuView(ctx: Context) : View(ctx) {
 
     override fun onDraw(c: Canvas) {
         c.design(this)
-        val page = pages.getOrNull(pageIndex) ?: pages.firstOrNull() ?: return
+        val lay = layout ?: return
+        val row = rows.getOrNull(pageIndex) ?: return
+        drawTopLine(c)
 
-        // Top line: clock + date left, wall name + cluster dots right.
+        // Where things go, by bar position (1280x720 canvas, SAFE margins).
+        val vertical = lay.bar.vertical
+        val barW = 250f
+        val left = when (lay.bar) { Bar.LEFT -> Design.SAFE + barW; else -> Design.SAFE + 32f }
+        val right = when (lay.bar) { Bar.RIGHT -> Design.W - Design.SAFE - barW; else -> Design.W - Design.SAFE - 32f }
+        val cy = when (lay.bar) { Bar.BOTTOM -> 330f; Bar.TOP -> 400f; else -> 360f }
+
+        drawBar(c, lay, vertical)
+        drawRow(c, row, left, right, cy)
+        drawText(c, row, (left + right) / 2, cy + BIG / 2 + 82f)
+    }
+
+    private fun drawTopLine(c: Canvas) {
         c.drawText(clock, Design.SAFE, Design.SAFE + 54f, pClock)
         c.drawText(date, Design.SAFE + 4f, Design.SAFE + 96f, pDate)
         c.drawText(wallName, Design.W - Design.SAFE, Design.SAFE + 36f, pWall)
@@ -157,59 +185,132 @@ class MenuView(ctx: Context) : View(ctx) {
             c.drawText(it, Design.W - Design.SAFE, Design.SAFE + 112f, pWall)
             pWall.color = Design.DIM
         } ?: run {
-            if (wallHint) c.drawText(context.getString(R.string.menu_pick_wall), Design.W - Design.SAFE, Design.SAFE + 112f, pEdgeR)
-        }
-
-        // Title and the active-wall marker.
-        c.drawText(page.title, Design.W / 2, 244f, pTitle)
-        pLine.strokeWidth = 4f
-        pLine.color = if (showFocus) accent else Design.FAINT
-        c.drawLine(Design.W / 2 - 28f, 272f, Design.W / 2 + 28f, 272f, pLine)
-
-        // Neighbour pages, on the title line: a 5-card row spans 1040 px and leaves no room at the
-        // sides (on another wall in a cluster, scrolled to here when alone).
-        pages.getOrNull(pageIndex - 1)?.let { c.drawText("‹  " + it.title, Design.SAFE, 236f, pEdgeL) }
-        pages.getOrNull(pageIndex + 1)?.let { c.drawText(it.title + "  ›", Design.W - Design.SAFE, 236f, pEdgeR) }
-
-        // Cards.
-        val n = page.cards.size
-        val total = n * Design.CARD + (n - 1) * Design.CARD_GAP
-        val cy = 410f
-        for (i in 0 until n) {
-            val cx = Design.W / 2 - total / 2 + Design.CARD / 2 + i * (Design.CARD + Design.CARD_GAP)
-            drawCard(c, page.cards[i], cx, cy, prog[i])
-        }
-
-        // Label + hint of the focused card, or a flash message.
-        val now = SystemClock.uptimeMillis()
-        val f = if (showFocus) prog[focus.coerceIn(0, n - 1)] else 0f
-        if (flash != null && now < flashUntil) {
-            pHint.color = Design.TEXT
-            c.drawText(flash!!, Design.W / 2, 600f, pHint)
-            pHint.color = Design.DIM
-        } else if (showFocus) {
-            val card = page.cards[focus.coerceIn(0, n - 1)]
-            pLabel.alpha = (255 * f).toInt()
-            pHint.alpha = (255 * f).toInt()
-            c.drawText(card.label, Design.W / 2, 582f + (1 - f) * 10f, pLabel)
-            c.drawText(card.hint, Design.W / 2, 628f + (1 - f) * 10f, pHint)
-            pLabel.alpha = 255; pHint.alpha = 255
+            if (wallHint) c.drawText(context.getString(R.string.menu_pick_wall), Design.W - Design.SAFE, Design.SAFE + 112f, pEdge)
         }
     }
 
+    /** The bar: the moods that have items, a thin divider, Apps. The current one lit. */
+    private fun drawBar(c: Canvas, lay: Layout, vertical: Boolean) {
+        val shown = lay.shown
+        val names = shown.map { Tiles.moodName(context, Mood.values()[it]) }
+        val apps = Mood.APPS.ordinal
+        if (vertical) {
+            val x = if (lay.bar == Bar.LEFT) Design.SAFE + 24f else Design.W - Design.SAFE - 24f
+            pMood.textAlign = if (lay.bar == Bar.LEFT) Paint.Align.LEFT else Paint.Align.RIGHT
+            var y = 230f
+            shown.forEachIndexed { i, m ->
+                if (m == apps) {
+                    pLine.strokeWidth = 2f; pLine.color = Design.FAINT
+                    val x2 = if (lay.bar == Bar.LEFT) x + 120f else x - 120f
+                    c.drawLine(x, y - 34f, x2, y - 34f, pLine)
+                    y += 22f
+                }
+                drawMood(c, names[i], x, y, m == pageIndex, if (lay.bar == Bar.LEFT) 1 else -1)
+                y += 62f
+            }
+            pMood.textAlign = Paint.Align.CENTER
+            return
+        }
+        val y = if (lay.bar == Bar.BOTTOM) Design.H - Design.SAFE - 22f else 188f
+        val gap = 56f
+        val widths = names.map { pMood.measureText(it) }
+        val divider = if (shown.lastOrNull() == apps && shown.size > 1) gap else 0f
+        val total = widths.sum() + gap * (names.size - 1) + divider
+        var x = Design.W / 2 - total / 2
+        shown.forEachIndexed { i, m ->
+            if (m == apps && i > 0) {
+                pLine.strokeWidth = 2f; pLine.color = Design.FAINT
+                // Halfway between the previous label's end (x - gap) and Apps' start (x + divider).
+                val lx = x + (divider - gap) / 2
+                c.drawLine(lx, y - 34f, lx, y + 6f, pLine)
+                x += divider
+            }
+            drawMood(c, names[i], x + widths[i] / 2, y, m == pageIndex, 0)
+            x += widths[i] + gap
+        }
+    }
+
+    /** One mood label; [side] = 0 centred, 1 left-aligned, -1 right-aligned (for the underline). */
+    private fun drawMood(c: Canvas, name: String, x: Float, y: Float, current: Boolean, side: Int) {
+        val w = pMood.measureText(name)
+        val cx = when (side) { 1 -> x + w / 2; -1 -> x - w / 2; else -> x }
+        if (current && onBar && showFocus) {
+            // The bar holds the focus: a soft pill of light behind the current mood.
+            r.set(cx - w / 2 - 22f, y - 42f, cx + w / 2 + 22f, y + 14f)
+            pFill.shader = null
+            pFill.color = Design.withAlpha(accent, 0.22f)
+            c.drawRoundRect(r, 28f, 28f, pFill)
+        }
+        pMood.color = if (current) Design.TEXT else Design.DIM
+        c.drawText(name, x, y, pMood)
+        if (current) {
+            pLine.strokeWidth = 4f
+            pLine.color = if (showFocus) accent else Design.FAINT
+            c.drawLine(cx - 22f, y + 16f, cx + 22f, y + 16f, pLine)
+        }
+    }
+
+    /** The items, left to right, scrolled so the focused one is in view; camera items after a divider. */
+    private fun drawRow(c: Canvas, row: List<Tiles.Card>, left: Float, right: Float, cy: Float) {
+        val n = row.size
+        if (n == 0) return
+        val visible = maxOf(1, ((right - left - BIG) / PITCH).toInt() + 1)
+        val first = (focus - visible / 2).coerceIn(0, maxOf(0, n - visible))
+        val last = minOf(n, first + visible)
+        // A row that fits is centred, so it sits above the centred name; a longer one scrolls from the left.
+        val x0 = if (n <= visible) (left + right) / 2 - (n - 1) * PITCH / 2 else left + BIG / 2
+        for (i in first until last) {
+            val cx = x0 + (i - first) * PITCH
+            // The thin divider before the first camera item (menu plan v6: camera items last).
+            if (i > 0 && camera(row[i]) && !camera(row[i - 1])) {
+                pLine.strokeWidth = 2f; pLine.color = Design.FAINT
+                pLine.pathEffect = DASH
+                c.drawLine(cx - PITCH / 2, cy - SMALL / 2, cx - PITCH / 2, cy + SMALL / 2, pLine)
+                pLine.pathEffect = null
+            }
+            drawCard(c, row[i], cx, cy, prog.getOrElse(i) { 0f })
+        }
+        // More items beyond the edges.
+        if (first > 0) c.drawText("‹", left - 18f, cy + 16f, pMore)
+        if (last < n) c.drawText("›", x0 + (last - first) * PITCH - PITCH / 2 + 8f, cy + 16f, pMore)
+    }
+
+    private fun camera(card: Tiles.Card) =
+        io.github.bogdanr.polyorama.core.catalog.Catalog.face(card.id)?.kinect == io.github.bogdanr.polyorama.core.catalog.Need.REQUIRED
+
+    /** Name and hint of the focused item, or a flash message. */
+    private fun drawText(c: Canvas, row: List<Tiles.Card>, x: Float, y: Float) {
+        val now = SystemClock.uptimeMillis()
+        if (flash != null && now < flashUntil) {
+            pHint.color = Design.TEXT
+            c.drawText(flash!!, x, y, pHint)
+            pHint.color = Design.DIM
+            return
+        }
+        if (!showFocus || onBar || row.isEmpty()) return
+        val card = row[focus.coerceIn(0, row.size - 1)]
+        val f = prog.getOrElse(focus) { 1f }
+        pLabel.alpha = (255 * f).toInt()
+        pHint.alpha = (255 * f).toInt()
+        c.drawText(card.label, x, y + (1 - f) * 10f, pLabel)
+        c.drawText(card.hint, x, y + 52f + (1 - f) * 10f, pHint)
+        pLabel.alpha = 255; pHint.alpha = 255
+    }
+
     private fun drawCard(c: Canvas, card: Tiles.Card, cx: Float, cy: Float, p: Float) {
-        val half = Design.CARD / 2 * (1 + (Design.FOCUS_SCALE - 1) * p)
+        val half = (SMALL + (BIG - SMALL) * p) / 2
         r.set(cx - half, cy - half, cx + half, cy + half)
         if (p > 0.01f) {
             // Halo: light spilling on the wall around the card.
-            pHalo.shader = RadialGradient(cx, cy + 6f, Design.CARD * 1.05f,
+            pHalo.shader = RadialGradient(cx, cy + 6f, half * 2.1f,
                 intArrayOf(Design.withAlpha(accent, 0.42f * p), Design.withAlpha(accent, 0.10f * p), Color.TRANSPARENT),
                 floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
-            c.drawCircle(cx, cy + 6f, Design.CARD * 1.05f, pHalo)
+            c.drawCircle(cx, cy + 6f, half * 2.1f, pHalo)
             // Fill: accent → deep accent, diagonal.
             pFill.shader = LinearGradient(r.left, r.top, r.right, r.bottom, accent, Design.deep(accent), Shader.TileMode.CLAMP)
-            pFill.alpha = (255 * p).toInt()
+            pFill.alpha = (255 * p * if (card.off) 0.45f else 1f).toInt()
             c.drawRoundRect(r, Design.CARD_RADIUS, Design.CARD_RADIUS, pFill)
+            pFill.shader = null
             // Grain: printed, physical texture.
             pGrain.color = Color.BLACK
             pGrain.alpha = (46 * p).toInt()
@@ -218,12 +319,18 @@ class MenuView(ctx: Context) : View(ctx) {
             pLine.strokeWidth = 2.5f
             pLine.color = Design.withAlpha(Color.WHITE, 0.45f * p)
             c.drawLine(r.left + Design.CARD_RADIUS, r.top + 2f, r.right - Design.CARD_RADIUS, r.top + 2f, pLine)
+        } else {
+            // At rest: a faint outline, so the large icons read as a row of things to pick.
+            pLine.strokeWidth = 2f
+            pLine.color = Design.FAINT
+            c.drawRoundRect(r, Design.CARD_RADIUS, Design.CARD_RADIUS, pLine)
         }
-        val ic = 0.40f * r.width()
-        val box = RectF(cx - ic / 2, cy - ic / 2, cx + ic / 2, cy + ic / 2)
+        val ic = 0.46f * r.width()
+        box.set(cx - ic / 2, cy - ic / 2, cx + ic / 2, cy + ic / 2)
         when (val a = card.art) {
             is Art.Line -> {
                 pIcon.color = Design.mix(Design.DIM, Color.rgb(0x0C, 0x0C, 0x0C), p)
+                if (card.off) pIcon.color = Design.withAlpha(pIcon.color, 0.45f)
                 a.icon.draw(c, box, pIcon)
             }
             is Art.Real -> {
@@ -231,6 +338,23 @@ class MenuView(ctx: Context) : View(ctx) {
                 c.drawBitmap(a.bmp, null, box, pBmp)
             }
         }
+        if (card.off) {
+            // The camera mark: this item needs a Kinect that isn't here.
+            val s = 0.22f * r.width()
+            box.set(r.right - s - 10f, r.top + 10f, r.right - 10f, r.top + 10f + s)
+            pIcon.color = Design.DIM
+            Icon.CAMERA.draw(c, box, pIcon)
+        }
+    }
+
+    companion object {
+        /** Focused and resting icon sizes, and the distance between items (menu plan v6). */
+        const val BIG = 200f
+        /** Focused item's name (px): bigger than LABEL (36), smaller than TITLE (52). */
+        const val NAME = 44f
+        const val SMALL = 140f
+        const val PITCH = 196f
+        private val DASH = android.graphics.DashPathEffect(floatArrayOf(6f, 8f), 0f)
     }
 }
 

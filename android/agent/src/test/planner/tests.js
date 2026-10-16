@@ -5,6 +5,7 @@ const D = await import(K + 'doc.js')
 const C = await import(K + 'catalog.js')
 const S = await import(K + 'sim.js')
 const PL = await import(K + 'place.js')
+const OV = await import(K + 'overlap.js')
 
 const lines = []
 let passed = 0, failed = 0
@@ -267,6 +268,110 @@ await test('overlaps are info', () => {
   ok('stacked pair listed', o && o.stacked, JSON.stringify(o))
   near('stacked → ~2× brighter', o.ratio, 2, 0.05)
   ok('no mismatch for a stack', !r.warnings.some(w => w.key === 'w_mismatch' && [w.a, w.b].includes('N2')))
+})
+
+await test('light on objects', () => {
+  const b = box(600, 500, 260)
+  const P = { id: 'p', name: 'P', model: 'hy300', x: 300, y: 150, height: 80, yaw: 90, pitch: 0 }
+  const pil = { id: 'pil', kind: 'pillar', shape: 'rect', x: 300, y: 350, w: 30, d: 30, zmin: 0, zmax: 260 }
+  S.clearCache()
+  const r0 = S.simulate(D.normalize({ ...b, projectors: [P] }))
+  const d1 = D.normalize({ ...b, projectors: [P], obstacles: [pil] })
+  S.clearCache()
+  const r1 = S.simulate(d1)
+  const side = r1.surfaces.find(s => s.id === 'ob:pil:side')
+  ok('pillar has a side surface', side && side.kind === 'object')
+  const lit = side ? Array.from(side.lux).filter(v => v > 0).length : 0
+  ok('pillar face is lit', lit > 3, lit)
+  ok('room metrics: on objects > 0', r1.room.objectLit > 0.02, r1.room.objectLit)
+  const p1 = r1.projectors[0]
+  ok('light on the pillar is not counted as blocked', p1.blockedFrac < 0.06 && p1.objectFrac > 0.1, `${p1.blockedFrac} ${p1.objectFrac}`)
+  ok('wall area excludes the pillar', p1.area < r0.projectors[0].area, `${p1.area} vs ${r0.projectors[0].area}`)
+  // Front face lux ≈ wall lux scaled by (distance)² ratio: pillar front at 335 − 150 = 185 cm vs wall 350 cm.
+  const wl = r0.projectors[0].luxMax, front = Math.max(...Array.from(side.lux))
+  near('pillar front ≈ (350/185)² × wall lux (maxima)', front / wl, (350 / 185) ** 2, 0.1)
+  // Roles: black emits nothing there, dim 30 %.
+  S.clearCache()
+  const rb = S.simulate(D.normalize({ ...d1, obstacles: [{ ...pil, role: 'black' }] }))
+  ok('black role: pillar dark', Math.max(...Array.from(rb.surfaces.find(s => s.id === 'ob:pil:side').lux)) === 0)
+  S.clearCache()
+  const rd = S.simulate(D.normalize({ ...d1, obstacles: [{ ...pil, role: 'dim' }] }))
+  near('dim role: 30 %', Math.max(...Array.from(rd.surfaces.find(s => s.id === 'ob:pil:side').lux)) / front, 0.3, 0.02)
+  // A beam's underside gets light from a projector aimed up.
+  const beam = { id: 'bm', kind: 'beam', shape: 'rect', x: 300, y: 250, w: 600, d: 120, zmin: 230, zmax: 260 }
+  S.clearCache()
+  const ru = S.simulate(D.normalize({ ...b, projectors: [{ ...P, y: 250, height: 100, pitch: 90 }], obstacles: [beam] }))
+  const und = ru.surfaces.find(s => s.id === 'ob:bm:bottom')
+  ok('beam underside lit', und && Array.from(und.lux).some(v => v > 0))
+  ok('person has no faces', !S.simulate(D.normalize({ ...b, obstacles: [{ kind: 'person', shape: 'circle', x: 100, y: 100, r: 25, zmin: 0, zmax: 175 }] })).surfaces.some(s => s.kind === 'object'))
+})
+
+await test('live overlaps', () => {
+  const b = box(600, 500, 260)
+  const k = (id, x, yaw, extra = {}) => ({ id, name: id, model: 'kinect_v1', x, y: 250, height: 120, yaw, pitch: -10, ...extra })
+  // Two Kinects side by side looking the same way: their patterns overlap on the north wall + floor.
+  const d = D.normalize({ ...b, sensors: [k('A', 250, 90), k('B', 350, 90)] })
+  const t0 = performance.now(), ov = OV.liveOverlaps(d), ms = performance.now() - t0
+  ok('same direction → Kinect overlap', ov.kinect.length === 1 && ov.kinect[0].area > 1, JSON.stringify(ov.kinect))
+  ok('byDevice lists the partner', ov.byDevice.A?.[0]?.name === 'B')
+  // Back to back: no overlap.
+  const d2 = D.normalize({ ...b, sensors: [k('A', 300, 90), k('B', 300, -90)] })
+  ok('back to back → none', OV.liveOverlaps(d2).kinect.length === 0)
+  // Hidden devices are ignored.
+  ok('hidden ignored', OV.liveOverlaps(d, ['B']).kinect.length === 0)
+  // Rig: drag cost after the first call (only one device changes) stays small.
+  const rig = D.example('rig')
+  OV.liveOverlaps(rig)
+  const moved = D.normalize({ ...rig, sensors: rig.sensors.map((s, i) => (i ? s : { ...s, yaw: s.yaw + 3 })) })
+  const t1 = performance.now(); OV.liveOverlaps(moved); const ms2 = performance.now() - t1
+  ok('live update after one move < 40 ms', ms2 < 40, `${ms2.toFixed(1)} ms (first ${ms.toFixed(1)})`)
+  // Projector images: two stacked HY300 → image overlap.
+  const P = { id: 'p1', name: 'P1', model: 'hy300', x: 300, y: 150, height: 100, yaw: 90, pitch: 0 }
+  const dp = D.normalize({ ...b, projectors: [P, { ...P, id: 'p2', name: 'P2', x: 320 }] })
+  ok('overlapping images listed', OV.liveOverlaps(dp).image.length === 1)
+  // Separate: a small turn brings them to just touching, keeping most of the floor.
+  const dc = D.normalize({ ...b, sensors: [k('A', 300, 70), k('B', 300, 20)] })
+  ok('50° apart (57° FOV) → overlap', OV.liveOverlaps(dc).kinect.length === 1)
+  const sep = OV.separateSensor(dc, 'B')
+  ok('separate finds a small turn', sep && Math.abs(sep.yaw - 20) <= 12, JSON.stringify(sep))
+  if (sep) {
+    const d3 = D.normalize({ ...dc, sensors: dc.sensors.map(x => (x.name === 'B' ? { ...x, yaw: sep.yaw, pitch: sep.pitch } : x)) })
+    ok('after separate: no Kinect overlap', OV.liveOverlaps(d3).kinect.length === 0, JSON.stringify(OV.liveOverlaps(d3).kinect))
+  }
+  ok('impossible case → null (no wild turns)', OV.separateSensor(d, 'B') === null)
+  const sp = OV.spreadSensors(dc)
+  ok('spread returns a changed doc', sp && OV.liveOverlaps(D.normalize(sp)).kinect.length === 0)
+  // IR dots land inside the room, v2 gives a glow grid.
+  const ws = geom.walls(d.room), dots = OV.irDots(d, ws, d.sensors[0])
+  ok('IR dots cast', dots.pts.length / 3 > 1500 && !dots.glow, dots.pts.length / 3)
+  let inside = true
+  for (let i = 0; i < dots.pts.length; i += 3) if (dots.pts[i] < -1 || dots.pts[i] > 601 || dots.pts[i + 1] < -1 || dots.pts[i + 1] > 501 || dots.pts[i + 2] < -1 || dots.pts[i + 2] > 261) inside = false
+  ok('IR dots inside the room', inside)
+  ok('Kinect v2 → glow', OV.irDots(d, ws, { ...d.sensors[0], model: 'kinect_v2' }).glow)
+})
+
+await test('room link', async () => {
+  const RL = await import(K + '../roomlink.js')
+  const d = D.example('rig'), { spots } = RL.easyLayout(d)
+  const by = Object.fromEntries(spots.map(x => [x.name, x]))
+  ok('rig: 5 spots', spots.length === 5, JSON.stringify(spots))
+  ok('rig: Floor → floor', by.Floor && by.Floor.surface === 'floor', JSON.stringify(by.Floor))
+  ok('rig: 4 different walls', new Set(['N', 'E', 'S', 'W'].map(n => by[n]?.surface)).size === 4, JSON.stringify(spots.map(x => x.name + ':' + x.surface)))
+  ok('rig: E and W are left/right', ['left', 'right'].includes(by.E?.surface) && ['left', 'right'].includes(by.W?.surface))
+  const unitOf = Object.fromEntries(d.projectors.map((p, i) => [p.id, 'u' + i]))
+  const body = RL.applyBody(d, unitOf, 3)
+  ok('apply body: op + 5 spot lines', body.op === 'planner' && body.spots.split('\n').length === 5 && body.rev === '3', JSON.stringify(body))
+  // A pillar in front of N's picture becomes an Advanced seed of N.
+  const N = d.projectors.find(p => p.name === 'N'), ws = geom.walls(d.room), r = PL.imageRect(d, ws, N)
+  const dp = D.normalize({ ...d, obstacles: [{ id: 'pl', kind: 'pillar', shape: 'rect', x: r.centre.x, y: r.centre.y - 40, w: 30, d: 30, zmin: 0, zmax: 250, role: 'black' }] })
+  const seeds = RL.advancedSeeds(dp, ws).filter(x => x.id === N.id)
+  ok('pillar → black seed in N', seeds.length === 1 && seeds[0].role === 'black' && seeds[0].x > 0.3 && seeds[0].x + seeds[0].w < 0.7, JSON.stringify(seeds))
+  // Reverse: an Easy room with 2 front + 1 floor → 3 projectors whose images land there.
+  const back = RL.docFromRoom({ projectors: [{ unit_id: 'a', name: 'A', surface: 'front', row: 0, col: 0, rotation: 0 }, { unit_id: 'b', name: 'B', surface: 'front', row: 0, col: 1, rotation: 0 }, { unit_id: 'c', name: 'C', surface: 'floor', row: 0, col: 0, rotation: 0 }] })
+  const round = RL.easyLayout(back).spots
+  const rb = Object.fromEntries(round.map(x => [x.unit, x]))
+  ok('reverse → same surfaces', rb.a?.surface === 'front' && rb.b?.surface === 'front' && rb.c?.surface === 'floor', JSON.stringify(round))
+  ok('reverse → same order', rb.a?.col === 0 && rb.b?.col === 1, JSON.stringify(round))
 })
 
 // helpers

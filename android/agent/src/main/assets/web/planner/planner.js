@@ -12,6 +12,8 @@ import { RoomPanel, SelectionPanel } from './panel-room.js'
 import { DevicesPanel, newDevice } from './panel-devices.js'
 import { ModelPicker, CustomModelDialog, storeModel, zoomImage, applyImage } from './inspector.js'
 import { ResultsPanel, groupWarnings } from './panel-results.js'
+import { ShowMenu, loadShow, saveShow } from './show.js'
+import { liveOverlaps } from './kernel/overlap.js'
 
 const SAVE_KEY = 'polyorama.planner.doc', HINT_KEY = 'polyorama.planner.hints'
 const store = { get: k => { try { return localStorage.getItem(k) } catch (e) { return null } }, set: (k, v) => { try { localStorage.setItem(k, v) } catch (e) { /* private mode */ } } }
@@ -54,6 +56,15 @@ function App({ init }) {
   const [snap, setSnap] = useState(true)
   const [tab, setTab] = useState(params.get('tab') || (init.room.corners.length < 3 ? 'room' : 'devices'))
   const [heat, setHeat] = useState(params.get('heat') || 'none')
+  // What the views draw (D1-D3); #dots=1 / #lines=all|selected|none for headless shots.
+  const [show, setShowS] = useState(() => {
+    const s = loadShow()
+    if (params.get('dots')) s.dots = params.get('dots') === '1'
+    if (['all', 'selected', 'none', 'auto'].includes(params.get('lines'))) s.lines = params.get('lines')
+    return s
+  })
+  const setShow = v => { setShowS(v); saveShow(v) }
+  const [showOpen, setShowOpen] = useState(false)
   const [res, setRes] = useState(null)
   const [busy, setBusy] = useState(false)
   const [view, setView] = useState(params.get('view') || (innerWidth < 760 ? '3d' : 'split'))
@@ -63,6 +74,15 @@ function App({ init }) {
   const [no3d, setNo3d] = useState(false)
   const [models, setModels] = useState(null)       // {kind: projector|sensor|custom|edit, target: 'new'|id}
   const [fileOpen, setFileOpen] = useState(false)
+  // Room link (L1-L5), loaded on first use: Apply dialog + "Open my room" from the unit.
+  const [link, setLink] = useState(null)       // { mod, open: bool }
+  const [onUnitOk, setOnUnitOk] = useState(false)
+  useEffect(() => { import('./roomlink.js').then(m => m.onUnit()).then(v => setOnUnitOk(!!v)).catch(() => {}) }, [])
+  const openApply = async () => { const mod = await import('./roomlink.js'); setLink({ mod, open: true }) }
+  const openMyRoom = async () => {
+    try { const mod = await import('./roomlink.js'); const r = await mod.fetchRoom(); loadDoc(D.normalize(mod.docFromRoom(r))); setTab('devices') }
+    catch (e) { alert(t('not_on_unit') + '\n' + (e.message || e)) }
+  }
   const [draftN, setDraftN] = useState(0)
   const [hints, setHints] = useState(() => store.get(HINT_KEY) !== 'off')
   const liveRef = useRef(false)
@@ -133,7 +153,9 @@ function App({ init }) {
     return () => plan.current.destroy()
   }, [])
   const aimRef = useRef(aimAt); aimRef.current = aimAt
-  useEffect(() => { plan.current.update({ doc, sel, res, tool: aim ? 'aim' : tool, snap, heat, scale }) }, [doc, sel, res, tool, aim, snap, heat, scale])
+  // Live overlaps (V1): recomputed on every doc change, drags included (cached per device pose).
+  const liveOv = useMemo(() => { try { return liveOverlaps(doc, show.hidden) } catch (e) { console.warn(e); return null } }, [doc, show.hidden])
+  useEffect(() => { plan.current.update({ doc, sel, res, tool: aim ? 'aim' : tool, snap, heat, scale, show, live: liveOv }) }, [doc, sel, res, tool, aim, snap, heat, scale, show, liveOv])
 
   // 3D view (lazy: three.js loads only here; no WebGL 2 → plan only).
   useEffect(() => {
@@ -146,13 +168,13 @@ function App({ init }) {
     }).catch(e => { console.warn('3D view', e); setNo3d(true) })
     return () => { dead = true; scene.current?.destroy() }
   }, [])
-  useEffect(() => { scene.current?.update({ doc, sel, res, heat, scale, aim, tmode }) })
+  useEffect(() => { scene.current?.update({ doc, sel, res, heat, scale, aim, tmode, show, live: liveOv }) })
   useEffect(() => { scene.current?.setView(cam) }, [cam, scene.current])
   useEffect(() => { requestAnimationFrame(() => { plan.current?.resize(); scene.current?.resize() }) }, [view])
 
   // Ready/idle flags for the headless screenshots.
   useEffect(() => {
-    window.__planner = { plan: plan.current, scene: scene.current, doc: () => docRef.current, undoDepth: () => hist.current.past.length }   // headless UI tests
+    window.__planner = { plan: plan.current, scene: scene.current, doc: () => docRef.current, commit: d => commit(D.normalize(d)), undoDepth: () => hist.current.past.length }   // headless UI tests
     window.__plannerReady = !!(scene.current || no3d)
     window.__plannerIdle = !busy && (validation.errors.length > 0 || doc.room.corners.length < 3 || !!res)
   })
@@ -259,7 +281,7 @@ function App({ init }) {
     const url = location.origin + location.pathname + '#' + await D.encodeShare(doc)
     try { await navigator.clipboard.writeText(url); alert(t('share_copied')) } catch (e) { prompt(t('share_copy'), url) }
   }
-  const toggleLang = () => { const l = lang === 'ro' ? 'en' : 'ro'; setLang(l); setL(l) }
+  const toggleLang = async () => { const l = lang === 'ro' ? 'en' : 'ro'; await setLang(l); setL(l) }
 
   const hasRoom = doc.room.corners.length >= 3
   const devSel = sel && (sel.type === 'projector' || sel.type === 'sensor')
@@ -299,13 +321,21 @@ function App({ init }) {
             ${fileItem('🔗 ' + t('share'), onShare)}
             ${fileItem('⤓ ' + t('export'), onExport)}
             ${fileItem('⤒ ' + t('import'), onImport)}
+            <hr/><span class="mh">${t('my_room')}</span>
+            ${onUnitOk ? html`${fileItem(t('open_my_room'), openMyRoom)}${fileItem(t('apply_menu'), openApply)}` : html`<span class="mh" style="text-transform:none;letter-spacing:0">${t('not_on_unit')}</span>`}
           </div>`}
         </div>
         <${Btn} kind="ic" title="EN / RO" onClick=${toggleLang}>${t('lang')}<//>
       </div>
     </header>
     <div class="views">
-      <div class="vswitch"><${Seg} small value=${view} onChange=${setView} options=${[['plan', t('view_plan')], ['3d', t('view_3d')], ['split', t('view_split')]]} /></div>
+      <div class="vswitch"><${Seg} small value=${view} onChange=${setView} options=${[['plan', t('view_plan')], ['3d', t('view_3d')], ['split', t('view_split')]]} />
+        ${hasRoom && html`<${ShowMenu} show=${show} setShow=${setShow} open=${showOpen} setOpen=${setShowOpen} doc=${doc} />`}
+        ${hasRoom && show.overlaps && liveOv && (liveOv.kinect.length + liveOv.image.length > 0) && html`<button type="button" class="ovpill" title=${t('ov_pill_tip')}
+          onClick=${() => { const o = liveOv.kinect[0] || liveOv.image[0]; const typ = liveOv.kinect[0] ? 'sensor' : 'projector'; setSel({ type: typ, id: o.ids[0] }) }}>
+          ${liveOv.kinect.length ? html`<b class="k">${t('ov_pill_k', { n: liveOv.kinect.length })}</b>` : ''}${liveOv.kinect.length && liveOv.image.length ? ' · ' : ''}${liveOv.image.length ? html`<b class="i">${t('ov_pill_i', { n: liveOv.image.length })}</b>` : ''}
+        </button>`}
+      </div>
       <section class="pane plan">
         <canvas ref=${planEl}></canvas>
         ${hasRoom || tool === 'draw' ? html`<div class="tools">
@@ -343,13 +373,14 @@ function App({ init }) {
       <div class="scroll">
         <${SelectionPanel} doc=${doc} sel=${sel} setSel=${setSel} commit=${commit} live=${live} aim=${aim} setAim=${setAim} res=${res} openModels=${openModels} />
         ${tab === 'room' && html`<${RoomPanel} doc=${doc} commit=${commit} tool=${tool} setTool=${setTool} plan=${plan.current} />`}
-        ${tab === 'devices' && html`<${DevicesPanel} doc=${doc} commit=${commit} sel=${sel} setSel=${setSel} openModels=${openModels} />`}
+        ${tab === 'devices' && html`<${DevicesPanel} doc=${doc} commit=${commit} sel=${sel} setSel=${setSel} openModels=${openModels} show=${show} setShow=${setShow} live=${liveOv} />`}
         ${tab === 'results' && html`<${ResultsPanel} doc=${doc} res=${res} busy=${busy} validation=${validation} heat=${heat} setHeat=${setHeat} scale=${scale} setSel=${setSel} commit=${commit} />`}
       </div>
     </aside>
     ${models && (models.kind === 'projector' || models.kind === 'sensor') && html`<${ModelPicker} kind=${models.kind} doc=${doc} current=${curModel}
       title=${models.target === 'new' ? null : t('change_model')}
       onPick=${pickModel} onCustom=${() => setModels({ ...models, kind: 'custom', forProjector: models.target })} onClose=${() => setModels(null)} />`}
+    ${link?.open && html`<${link.mod.ApplyDialog} doc=${doc} commit=${commit} onClose=${() => setLink(null)} />`}
     ${models && (models.kind === 'custom' || models.kind === 'edit') && html`<${CustomModelDialog} model=${editModel}
       onSave=${saveCustom} onClose=${() => setModels(null)} />`}
   </div>`

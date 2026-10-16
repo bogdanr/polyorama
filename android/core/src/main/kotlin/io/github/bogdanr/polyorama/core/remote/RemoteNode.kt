@@ -13,11 +13,11 @@ import io.github.bogdanr.polyorama.core.scene.SceneDef
  *    writes the [UiState]; the others render the state they receive.
  *  - A unit that becomes active (picked, or the previous wall dropped out) replays
  *    the pooled presses newer than the state's last applied press.
- *  - With no live peer (or [cluster] off) the unit is simply alone: every page is its own.
+ *  - With no live peer (or [cluster] off) the unit is simply alone: it is the active wall.
  */
 class RemoteNode(
     val wall: Int,
-    val layout: Layout,
+    layout: Layout,
     private val windowMs: Long = 120,
     private val liveTimeoutMs: Long = 3_000,
 ) {
@@ -39,7 +39,15 @@ class RemoteNode(
      */
     var aside: Set<Int> = emptySet()
 
+    /**
+     * The menu this unit draws and reduces with (menu plan v8). It changes without a rebuild when
+     * the bar moves, apps are added, a floor projector or a camera comes or goes: [relayout].
+     */
+    var layout: Layout = layout
+        private set
+
     var state = UiState(rev = 0, writer = -1, page = layout.homePage, focus = List(layout.pages) { 0 })
+        .sanitized(layout)
         private set
     val pool = InputPool(windowMs)
     var applied = 0
@@ -59,19 +67,9 @@ class RemoteNode(
     }
 
     /** The wall the remote commands now, or -1 if nothing is awake. */
-    fun activeWall(nowMs: Long): Int = Walls.active(state.target, layout, live(nowMs), order)
+    fun activeWall(nowMs: Long): Int = Walls.active(state.target, live(nowMs), order)
 
     fun isActive(nowMs: Long) = activeWall(nowMs) == wall
-
-    /** Pages assigned to this wall by wall order, given who is live now. */
-    fun myPages(nowMs: Long): List<Int> = live(nowMs).let { if (it.isEmpty()) emptyList() else Walls.pagesOf(wall, layout.pages, it, order) }
-
-    /** The page this wall shows in panorama mode: a neighbour of the active wall's page, or null. */
-    fun panoramaPage(nowMs: Long): Int? {
-        val l = live(nowMs)
-        if (l.isEmpty()) return null
-        return Walls.panoramaPage(wall, Walls.active(state.target, layout, l, order), state.sanitized(layout).page, layout.pages, l, order)
-    }
 
     /** A key heard by this unit's IR receiver. */
     fun local(key: Key, repeat: Int, long: Boolean, nowMs: Long): Out {
@@ -98,7 +96,7 @@ class RemoteNode(
     fun tick(nowMs: Long): Out {
         peers.entries.removeIf { nowMs - it.value > 10 * liveTimeoutMs }
         var out = settle(nowMs)
-        if (idleMs > 0 && state.overlay == Overlay.MENU && isActive(nowMs) && lastInputMs != Long.MIN_VALUE &&
+        if (idleMs > 0 && state.menu && isActive(nowMs) && lastInputMs != Long.MIN_VALUE &&
             nowMs - lastInputMs > idleMs) {
             out += write(Nav.idle(mine(), wall))
         }
@@ -131,6 +129,14 @@ class RemoteNode(
      */
     fun setLight(l: LightState, nowMs: Long): Out =
         write(Nav.light(if (isActive(nowMs)) mine() else state, wall, l, nowMs))
+
+    /** A new menu layout (bar position, apps, floor, camera): the state is clamped to it. */
+    fun relayout(l: Layout): Out {
+        if (l == layout) return Out()
+        layout = l
+        state = state.sanitized(l)
+        return Out(changed = true)
+    }
 
     /** Carry the state over when the agent rebuilds the node after a settings change. */
     fun adopt(s: UiState) {

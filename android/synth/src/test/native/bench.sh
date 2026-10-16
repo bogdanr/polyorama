@@ -1,7 +1,9 @@
 #!/bin/sh
 # Builds pse_test for the unit (NDK, armeabi-v7a) and runs it there over adb:
 #   HY300_UNIT=p2 bench.sh            correctness test + polyphony bench (silent, offline)
-#   HY300_UNIT=p2 bench.sh live 5     also plays a quiet piano arpeggio through AAudio
+#   HY300_UNIT=p2 bench.sh live 5 [vel]   also plays a piano arpeggio through AAudio
+#                                     (vel 0.05-1, default 0.25 = quiet)
+#   HY300_UNIT=p2 bench.sh only-live 5 [vel]   the same, without the offline test and bench
 # Needs a lease on the unit for "live" (it makes sound). Binary goes to /data/local/tmp only.
 set -e
 : "${ANDROID_HOME:?source /mnt/nvme0n1p6/hy300/env.sh first}"
@@ -27,6 +29,10 @@ case "${HY300_UNIT:-}" in
 esac
 adb push -q "$out" /data/local/tmp/pse_test >/dev/null
 adb shell chmod 755 /data/local/tmp/pse_test
-timeout 60 adb shell /data/local/tmp/pse_test
-timeout 120 adb shell /data/local/tmp/pse_test bench
-if [ "${1:-}" = live ]; then timeout 60 adb shell /data/local/tmp/pse_test live "${2:-5}"; fi
+if [ "${1:-}" != only-live ]; then
+  timeout 60 adb shell /data/local/tmp/pse_test
+  timeout 120 adb shell /data/local/tmp/pse_test bench
+fi
+case "${1:-}" in
+  live|only-live) timeout 60 adb shell /data/local/tmp/pse_test live "${2:-5}" "${3:-0.25}" ;;
+esac
