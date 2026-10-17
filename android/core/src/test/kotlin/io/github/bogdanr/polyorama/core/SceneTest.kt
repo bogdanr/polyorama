@@ -181,7 +181,7 @@ class SceneStateTest {
         assertEquals(Effect.Start("cemetery"), r.effect) // the next item at the same mood
         assertTrue(r.changed) // the effect only reaches the agent with a written state
         assertEquals(Scenes.CEMETERY, Scenes.step("ghosts", 1))
-        assertEquals(Scenes.MOON, Scenes.step("ghosts", -1)) // wraps past the end
+        assertEquals(Scenes.all.last(), Scenes.step("ghosts", -1)) // wraps past the end
         assertEquals(Scenes.GHOSTS, Scenes.step("gone", 1))
         val open = press(running, Key.OK).state
         assertNull(press(open, Key.RIGHT).effect) // strip open: arrows pick a setting

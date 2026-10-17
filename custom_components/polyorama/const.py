@@ -31,6 +31,11 @@ CONF_HOSTS = "hosts"
 CONF_MERGE_INTO = "merge_into"
 CLIENT_NAME = "Home Assistant"
 
+# Fired on the HA bus when a wall loses / gets back its connection (plan connection-diagnostics 4.3):
+# data unit_id, name, wall, kind, state (open|closed), cause, duration_s, reported_by, rssi_dbm,
+# router_rtt_ms, router_loss_pct. Each wall that saw the drop reports it (`reported_by`).
+EVENT_CONNECTION = "polyorama_connection"
+
 # Settings from the agent's registry (GET /api/settings) that HA shows as config entities.
 # Names come from translations (`set_<key>`); other keys get their key as name.
 # Retired settings (settings cleanup v1): `ambient` (fixed frame rate, thermal step-down) and
@@ -51,6 +56,7 @@ SETTINGS_TRANSLATED = {
     "alarm_warn_c", "alarm_crit_c", "name", "wall", "power_on", "pic_mode",
     "brightness", "contrast", "saturation", "hue", "sharpness", "color_temp", "mirror",
     "auto_keystone", "room_detect", "lamp_sun_style", "lamp_moon_phase",
+    "net_diag", "net_diag_corner", "wifi_keepalive",
 }
 
 KEY_EVENT_TYPES = [

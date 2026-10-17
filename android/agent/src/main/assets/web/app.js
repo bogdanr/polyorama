@@ -200,7 +200,14 @@ function Show({ actions, presets, reload, toast, info }) {
     </div>`
 }
 
-const optLabel = (p, o) => { const i = p.options.indexOf(o); const l = p.labels[i]; return l ? t(l) : o }
+const optLabel = (p, o) => {
+  // The gallery's collection slots carry the names given on the Photos page.
+  if (/^c[1-8]$/.test(o) && p.key === 'collection') return COLLS[o] || t('opt_gallery_slot', +o.slice(1))
+  if (o === 'all' && p.key === 'collection') return t('opt_gallery_all')
+  const i = p.options.indexOf(o); const l = p.labels[i]
+  if (l && !has(l) && has('opt_frame_' + o)) return t('opt_frame_' + o)
+  return l ? t(l) : o
+}
 function stepText(s, byId) {
   const a = byId[s.action]
   let txt = a ? t(a.label) : s.action
@@ -275,7 +282,7 @@ const MIN_MS = 60_000
 const SPAN_MIN = 10 * MIN_MS, SPAN_MAX = 24 * 60 * MIN_MS
 /** Empty minutes a line or band bridges (a 60 s standby sample misses a minute now and then). */
 const BRIDGE = 2
-const HIST_KEYS = ['temp_c', 'cpu_pct', 'mem_avail_mb', 'fan', 'wifi_dbm', 'lamp', 'alarm']
+const HIST_KEYS = ['temp_c', 'cpu_pct', 'mem_avail_mb', 'fan', 'wifi_dbm', 'lamp', 'alarm', 'gw_ms', 'peer_loss']
 
 /** The projector's temperature: the agent's `temp.c` (hotter of CPU and GPU); older agents send only both. */
 const tempOf = tl => {
@@ -435,7 +442,7 @@ function TimeChart({ m, rows, win, hover, setHover, thresholds = [] }) {
           ${rows.map(r => { const v = valueAt(r.h, m.k, hover); return v != null && html`<circle cx=${x(hover)} cy=${y(Math.min(Math.max(v, lo), hi))} r="4" style=${'fill:' + r.color} />` })}`}
       </svg>`)}</div>
     <div class="legend">${rows.map(r => html`<span><i style=${'background:' + r.color} />${m.label ? m.label(r) : r.name}
-      <b class="val">${show(hover != null ? valueAt(r.h, m.k, hover) : (r.online ? m.live(r.tele) : null))}</b></span>`)}
+      <b class="val">${show(hover != null ? valueAt(r.h, m.k, hover) : (r.online ? m.live(r.tele, r) : null))}</b></span>`)}
       ${thresholds.filter(([v]) => v != null).map(([v, c, label]) => html`<span><i class="dash" style=${'border-color:' + c} />${label} ${v}°</span>`)}</div>
   </div>`
 }
@@ -505,7 +512,121 @@ const METRICS = [
   { k: 'fan', title: () => t('web_fan'), unit: ' rpm', minPad: 50, floor: 0, live: tl => tl?.power?.interactive && tl?.fan?.tach >= 0 ? tl.fan.tach : null },
   { k: 'mem_avail_mb', title: () => t('web_ram_chart'), unit: ' MB', minPad: 10, floor: 0, live: tl => tl?.memory?.available_mb },
   { k: 'wifi_dbm', title: () => t('web_wifi_chart'), unit: ' dBm', minPad: 3, live: tl => { const v = tl?.wifi?.rssi_dbm; return v < 0 && v > -127 ? v : null } },
+  // Connection diagnostics (plan connection-diagnostics v1, 4.1): router round trip, worst wall-to-wall loss.
+  { k: 'gw_ms', title: () => t('web_gw_chart'), unit: ' ms', minPad: 5, floor: 0, live: (tl, r) => r.net?.router?.rtt_ms ?? null },
+  { k: 'peer_loss', title: () => t('web_loss_chart'), unit: ' %', fixed: [0, 100], live: (tl, r) => {
+    const ps = r.net?.peers || []; if (!ps.length) return null
+    return Math.max(...ps.map(p => p.state === 'silent' || p.state === 'lost' ? 100 : (p.loss_pct ?? 0)))
+  } },
 ]
+
+// ---- Connection (plan connection-diagnostics v1, 4.1) -------------------------------------------
+
+/** 0:42, 12:05, 1:02:03 (as on the walls). */
+const clock = s => {
+  s = Math.max(0, Math.floor(s || 0))
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = String(s % 60).padStart(2, '0')
+  return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
+}
+const NET_SELF = { no_wifi: 'net_no_wifi', no_ip: 'net_no_ip', no_router: 'net_no_router', isolated: 'net_isolated', slow: 'net_slow' }
+const NET_PEER = { ok: 'net_st_ok', asleep: 'net_st_asleep', slow: 'net_st_slow', frozen: 'net_st_frozen', silent: 'net_st_silent', lost: 'net_st_lost', unknown: 'net_st_unknown' }
+const NET_CAUSE = { network: 'net_cause_network', reboot: 'net_cause_reboot', app_restart: 'net_cause_app_restart' }
+
+/** The diagnosis line, as the wall draws it: [wall it is about or null, rest]. */
+function netHeadline(p) {
+  if (!p) return [null, t('web_net_ok')]
+  if (NET_SELF[p.kind]) return [null, t(NET_SELF[p.kind])]
+  const w = t('net_wall', p.wall + 1)
+  const rest = {
+    peer_lost: () => t('net_peer_lost', clock(p.for_s)), peer_silent: () => t('net_peer_silent', clock(p.for_s)),
+    peer_frozen: () => t('net_peer_frozen'), peer_slow: () => t('net_peer_slow'),
+    peer_back: () => t('net_back', clock(p.for_s)) + (NET_CAUSE[p.cause] ? ' · ' + t(NET_CAUSE[p.cause]) : ''),
+  }[p.kind]
+  return [w, ' · ' + (rest ? rest() : p.kind)]
+}
+
+/** The numbers line: `-67 dBm · 5 GHz · router 240 ms 15 % · walls 1/2`. */
+function netNumbers(n) {
+  const l = n.link || {}
+  const wifi = !l.connected || n.self === 'no_wifi' ? t('net_n_no_wifi') : [l.rssi_dbm != null && `${l.rssi_dbm} dBm`, l.band].filter(Boolean).join(' · ') || t('net_k_wifi')
+  const r = n.router || {}
+  const router = r.rtt_ms == null || n.self === 'no_router' || r.loss_pct === 100 ? t('net_n_router_none')
+    : t('net_n_router', `${r.rtt_ms} ms` + (r.loss_pct > 0 ? ` ${r.loss_pct} %` : ''))
+  const parts = [wifi, router]
+  if (n.walls_other) parts.push(t('net_n_walls', n.walls_reached, n.walls_other))
+  return parts.join(' · ')
+}
+
+const incKind = i => NET_SELF[i.kind] ? t(NET_SELF[i.kind]) : NET_PEER[i.kind] ? t(NET_PEER[i.kind]) : i.kind
+
+function Connection({ rows, nets, toast }) {
+  const [incs, setIncs] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [, tick] = useState(0)
+  const ids = rows.map(r => r.id).join(',')
+  const load = useCallback(async () => {
+    const all = await Promise.all(rows.filter(r => r.online || r.id === SELF).map(r =>
+      api(on(r.id, '/api/net/incidents?limit=30')).then(d => [...(d.open || []), ...(d.incidents || [])].map(i => ({ ...i, from: r.id }))).catch(() => [])))
+    // Both points of view of one drop: keep the dropped wall's own record, else one per wall + start.
+    const seen = new Set()
+    const list = all.flat().sort((a, b) => b.start_ms - a.start_ms).filter(i => {
+      const k = `${i.self ? i.from : i.wall}:${Math.round(i.start_ms / 30_000)}:${i.end_ms ? 1 : 0}`
+      if (seen.has(k)) return false
+      seen.add(k); return true
+    })
+    setIncs(list.slice(0, 30))
+  }, [ids])
+  useEffect(() => { load() }, [load])
+  useEffect(() => {
+    let p = 0
+    const f = () => { clearTimeout(p); p = setTimeout(load, 800) }
+    addEventListener('polyorama-net-incident', f)
+    const i = setInterval(() => tick(n => n + 1), 1000)
+    return () => { removeEventListener('polyorama-net-incident', f); clearTimeout(p); clearInterval(i) }
+  }, [load])
+  const tryIt = async () => {
+    setBusy(true)
+    try { const r = await post('/api/net/simulate?' + q({ kind: 'preview', seconds: 20 })); if (r?.error) throw new Error(r.error); toast(t('web_net_tried')) }
+    catch (e) { toast(e.message, true) } finally { setBusy(false) }
+  }
+  const byWall = Object.fromEntries(rows.map(r => [r.wall, r]))
+  const when = ms => new Date(ms).toLocaleString(LANG, { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })
+  return html`
+    <${Sec} icon="PULSE" title=${t('web_net_title')} sub=${t('web_net_hint')}
+      right=${html`<button class="btn small" disabled=${busy} onClick=${tryIt}>${t('web_net_try')}</button>`} />
+    <div class="ustrip">${rows.map(r => {
+      const n = nets[r.id]
+      const p = n?.problem
+      const [who, rest] = netHeadline(p)
+      const bad = p && !['slow', 'peer_slow', 'peer_back'].includes(p.kind)
+      return html`<div class=${'card ucard' + (r.online ? '' : ' off')} style=${'--accent:' + r.color}>
+        <div class="num">${(r.wall ?? 0) + 1}</div>
+        <div style="min-width:0"><div class="title">${!n ? html`<span class="muted">${r.online ? '…' : t('web_net_unreachable')}</span>`
+          : html`<span class=${'pill ' + (bad ? 'alert' : p ? 'warn' : 'on')}>${who && html`<b style=${'color:' + accentVar(p.wall)}>${who}</b>`}${rest}</span>`}</div>
+          ${n && html`<div class="meta"><span>${netNumbers(n)}</span>
+            <span>${t('net_counts', (n.counters?.link_drops || 0) + (n.counters?.peer_drops || 0), n.counters?.blips || 0, n.counters?.cmd_fail || 0)}</span>
+            ${n.wifi_lock && html`<span>${t('cs_wifi_keepalive')}</span>`}</div>`}</div>
+      </div>`
+    })}</div>
+    <div class="card chartcard">
+      <div class="muted" style="margin-bottom:6px;font-size:13px">${t('net_full_recent')}</div>
+      ${incs == null ? html`<p class="muted">…</p>` : incs.length === 0 ? html`<p class="muted">${t('net_full_none')}</p>` : html`
+        <table class="inctab"><tbody>${incs.map(i => {
+          const fromRow = rows.find(r => r.id === i.from)
+          const wall = i.self ? fromRow?.wall ?? i.wall : i.wall
+          const name = (byWall[wall]?.name) || i.name || t('net_wall', wall + 1)
+          const len = i.end_ms ? i.duration_s : (Date.now() - i.start_ms) / 1000
+          const bits = [i.rssi_dbm != null && `${i.rssi_dbm} dBm`, i.router_rtt_ms != null && t('net_n_router', `${i.router_rtt_ms} ms` + (i.router_loss_pct > 0 ? ` ${i.router_loss_pct} %` : ''))].filter(Boolean).join(' · ')
+          return html`<tr class=${i.end_ms ? '' : 'open'}>
+            <td class="muted">${when(i.start_ms)}</td>
+            <td><span class="dot" style=${'background:' + accentVar(wall)} />${name}</td>
+            <td>${incKind(i)}${i.self ? html` <span class="muted small">(${t('net_full_this').toLowerCase()})</span>` : ''}</td>
+            <td class="num">${i.end_ms ? clock(len) : html`<span class="pill alert">${t('web_net_open')} ${clock(len)}</span>`}</td>
+            <td class="muted">${NET_CAUSE[i.cause] ? t(NET_CAUSE[i.cause]) : ''}</td>
+            <td class="muted small">${bits}${i.simulated ? ' · ' + t('net_full_preview') : ''}</td></tr>`
+        })}</tbody></table>`}
+    </div>`
+}
 
 /** What has no graph: uptime, lamp hours, guard (one small card per projector). */
 function UnitStrip({ rows }) {
@@ -519,13 +640,13 @@ function UnitStrip({ rows }) {
   </div>`)}</div>`
 }
 
-function Status({ cluster, teles, hists, live }) {
+function Status({ cluster, teles, hists, live, nets, toast }) {
   const [hover, setHover] = useState(null)
   const [, tick] = useState(0)
   useEffect(() => { const i = setInterval(() => tick(n => n + 1), 30_000); return () => clearInterval(i) }, [])
   const rows = (cluster?.walls || []).slice().sort((a, b) => (a.wall ?? 99) - (b.wall ?? 99)).map(w => ({
     id: w.unit_id, name: w.name || w.addr || w.unit_id, wall: w.wall, color: accentVar(w.wall ?? 0),
-    online: w.online, tele: teles[w.unit_id], h: hists[w.unit_id],
+    online: w.online, tele: teles[w.unit_id], h: hists[w.unit_id], net: nets?.[w.unit_id],
   }))
   // The window follows the data: from the oldest sample of any projector to now, 10 min to 24 h.
   const now = Date.now()
@@ -540,7 +661,8 @@ function Status({ cluster, teles, hists, live }) {
       <p class="sub">${t('web_span', dur(span / 1000))} · ${t('web_status_hint')}</p></div>
       <span class=${'live' + (live ? ' on' : '')}><i />${live ? t('web_live') : t('web_reconnecting')}</span></div>
     <${UnitStrip} rows=${rows} />
-    <div class="charts">
+    <${Connection} rows=${rows} nets=${nets || {}} toast=${toast} />
+    <div class="charts" style="margin-top:var(--gap)">
       ${METRICS.map(m => html`<${TimeChart} m=${m} ...${hv} thresholds=${m.k === 'temp_c' ? thresholds : []} />`)}
       <${Timeline} title=${t('web_alarm')} state=${ALARM} ...${hv} />
       <${Timeline} title=${t('web_lamp')} state=${LAMP} ...${hv} />
@@ -602,6 +724,67 @@ function Light({ toast }) {
     <p class="muted" style="font-size:13px">${t('web_light_hint')}</p>`
 }
 
+
+// ---- Music visuals (plan kinect-instruments-v5 M1.3): the same picker as on the wall --------------
+// GET /api/music lists this unit's visuals (every wall has the same set), POST /api/music/play shows
+// one on every wall, /api/music/fav toggles the shared favourites. Thumbnails: /api/music/thumb.
+
+const MUSIC_GROUPS = { all: 'music_group_all', favs: 'music_group_favs', calm: 'music_group_calm', flow: 'music_group_flow', energetic: 'music_group_energetic' }
+const MUSIC_MOOD_BG = { calm: 'var(--a4)', flow: 'var(--a2)', energetic: 'var(--a0)' }
+
+function Music({ toast }) {
+  const [m, setM] = useState(null)
+  const [group, setGroup] = useState(null)
+  const [find, setFind] = useState('')
+  const [busy, setBusy] = useState('')
+  const load = () => api('/api/music').then(r => { setM(r); setGroup(g => g ?? r.group) }).catch(e => toast(e.message, true))
+  useEffect(() => { load(); const id = setInterval(load, 5000); return () => clearInterval(id) }, [])
+  if (!m) return html`<div class="top"><h1>${t('scene_music')}</h1></div><p class="muted">…</p>`
+  const g = group || 'all'
+  const needle = find.trim().toLowerCase()
+  const list = m.visuals
+    .filter(v => g === 'all' || (g === 'favs' ? v.fav : v.mood === g))
+    .filter(v => !needle || v.title.toLowerCase().includes(needle))
+    .sort((a, b) => a.title.localeCompare(b.title))
+  const play = async (file, extra = {}) => {
+    setBusy(file || 'x')
+    try { await post('/api/music/play?' + q({ file, group: g, ...extra })); await load() }
+    catch (e) { toast(e.message, true) } finally { setBusy('') }
+  }
+  const fav = async (v, e) => {
+    e.stopPropagation()
+    try { await post('/api/music/fav?' + q({ file: v.file, on: v.fav ? 0 : 1 })); await load() }
+    catch (err) { toast(err.message, true) }
+  }
+  const stop = async () => { try { await post('/api/scene?stop=1'); await load() } catch (e) { toast(e.message, true) } }
+  const cur = m.visuals.find(v => v.file === m.current)
+  return html`
+    <div class="top"><h1>${t('scene_music')}</h1>
+      <span class=${'live' + (m.running ? ' on' : '')}><i />${m.running ? (cur ? cur.title : t('music_now')) : t('light_off')}</span></div>
+    <p class="sub">${t('web_music_hint')}</p>
+    <div class="card"><div class="form">
+      <label class="f">${t('set_music_group')}
+        <${Seg} value=${g} onChange=${setGroup} options=${m.groups.map(x => [x, t(MUSIC_GROUPS[x] || x)])} /></label>
+      <label class="f">${t('set_music_change')}
+        <${Seg} value=${m.change} onChange=${v => play(m.running ? m.current : undefined, { change: v })}
+          options=${m.changes.map(x => [x, t('opt_' + x)])} /></label>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <input type="search" placeholder=${t('web_music_find')} value=${find} onInput=${e => setFind(e.target.value)} style="flex:1;min-width:160px" />
+        <button class="btn" disabled=${!list.length} onClick=${() => play(list[Math.floor(Math.random() * list.length)].file)}>${t('web_music_random')}</button>
+        ${m.running && html`<button class="btn" onClick=${stop}>${t('web_music_stop')}</button>`}
+      </div>
+    </div></div>
+    ${!m.visuals.length ? html`<p class="muted">${t('web_music_none')}</p>`
+      : !list.length ? html`<p class="muted">${g === 'favs' ? t('music_no_favs') : '–'}</p>`
+      : html`<div class="mviz">${list.map(v => html`
+        <button class=${'mv' + (v.file === m.current ? ' on' : '') + (busy === v.file ? ' busy' : '')} onClick=${() => play(v.file)} title=${v.file}>
+          ${v.thumb ? html`<img loading="lazy" src=${'/api/music/thumb?' + q({ file: v.file })} alt="" />`
+            : html`<span class="ph" style=${`background:${MUSIC_MOOD_BG[v.mood] || 'var(--faint)'}`} />`}
+          <span class="nm">${v.title}</span>
+          <span class="md">${t(MUSIC_GROUPS[v.mood] || v.mood)}</span>
+          <span class=${'st' + (v.fav ? ' on' : '')} onClick=${e => fav(v, e)} title=${t('music_group_favs')}>★</span>
+        </button>`)}</div>`}`
+}
 
 // ---- Settings: one card per setting, built from GET /api/settings (schema + value + source) -------
 // Every card: a leading line icon, a title, the control and a hint. Every change saves at once
@@ -833,6 +1016,27 @@ function AlarmCard({ sel, unit, wallName, now, setAt }) {
 }
 
 /**
+ * One inherit setting (cluster value + per-wall override), e.g. Connection alerts (plan
+ * connection-diagnostics 2.3): the same scope chip as the alarm card.
+ */
+function InheritCard({ d, unit, wallName, setAt, icon }) {
+  const own = d.source === 'override'
+  const [scope, setScope] = useState(own ? 'wall' : 'all')
+  const [st, run] = useSave()
+  useEffect(() => setScope(own ? 'wall' : 'all'), [own, unit])
+  const save = v => run(() => scope === 'all' ? setAt('', { [d.key]: v }) : setAt(unit, { ['override.' + d.key]: v }))
+  const toggle = () => {
+    if (scope === 'all') { setScope('wall'); run(() => setAt(unit, { ['override.' + d.key]: d.value ?? d.default })) }
+    else { setScope('all'); run(() => setAt(unit, { ['override.' + d.key]: '' })) }
+  }
+  const chip = html`<button class=${'scope' + (scope === 'all' ? ' on' : ' own')} title=${t('web_scope_hint')} onClick=${toggle}>
+    <${Icon} name=${scope === 'all' ? 'POWER_ALL' : 'POWER'} size=${14} />
+    <span>${scope === 'all' ? t('web_all_walls') : t('web_only', wallName)}</span></button>`
+  const [ctl] = control(d, d.value, save)
+  return html`<${SettingCard} icon=${icon} title=${label(d)} state=${st} chip=${chip} hint=${uiHint(d)}>${ctl}</${SettingCard}>`
+}
+
+/**
  * Security (cluster-wide): a normal card with the "Require PIN" switch. The PIN field only shows
  * while a PIN is being set or changed; paired clients fold into a closed list.
  */
@@ -985,10 +1189,10 @@ const uiHint = d => { const k = UI[d.key]?.hint; return k && has(k) ? t(k) : d.n
 
 /** The control for one registry setting, chosen from its type. Returns [control, inline]. */
 function control(d, value, save, disabled) {
-  const off = disabled || (value == null && d.type !== 'text' && d.type !== 'host')
+  const off = disabled || (value == null && d.type !== 'text' && d.type !== 'host' && d.type !== 'urls')
   switch (d.type) {
     case 'bool': return [html`<${Switch} on=${value === 'true'} disabled=${off} label=${label(d)} onChange=${v => save(v ? 'true' : 'false')} />`, true]
-    case 'text': case 'host': return [html`<${TextField} value=${value} max=${d.max} disabled=${disabled}
+    case 'text': case 'host': case 'urls': return [html`<${TextField} value=${value} max=${d.max} disabled=${disabled}
       placeholder=${UI[d.key]?.placeholder ? t(UI[d.key].placeholder) : ''} onSave=${save} />`, true]
     case 'enum': return [d.options.length <= 4
       ? html`<${Seg} value=${value} disabled=${off} options=${d.options.map(o => [o, optText(d, o)])} onChange=${save} />`
@@ -1071,7 +1275,9 @@ function Settings({ info, cluster, unit, pick, toast, tele, logout, reload }) {
   // Auto keystone lives in the Keystone card (its switch), not in a card of its own.
   const autoKs = mine.find(d => d.key === 'auto_keystone')
   const geometry = mine.filter(d => d.group === 'geometry' && !(d.key === 'auto_keystone' && sel?.keystone))
-  const other = mine.filter(d => !['unit', 'picture', 'geometry', 'kinect'].includes(d.group))
+  const other = mine.filter(d => !['unit', 'picture', 'geometry', 'kinect', 'network'].includes(d.group))
+  // Connection diagnostics: alerts and Wi-Fi keep-awake (inherit), the alert corner (this wall).
+  const netDefs = ['net_diag', 'net_diag_corner', 'wifi_keepalive'].map(k => (sel?.settings || []).find(d => d.key === k)).filter(Boolean)
   const accent = accentVar(wallNum)
   const soc = tempOf(tele)
   const card = (d, onSet) => html`<${DefCard} d=${d} value=${d.value} onSet=${v => onSet(d, v)} />`
@@ -1107,6 +1313,13 @@ function Settings({ info, cluster, unit, pick, toast, tele, logout, reload }) {
 
       <${Sec} icon="THERMO" title=${t('web_alerts')} />
       <div class="grid setgrid"><${AlarmCard} sel=${sel} unit=${unit} wallName=${wallName} now=${soc} setAt=${setAt} /></div>
+
+      ${netDefs.length > 0 && html`<${Sec} icon="PULSE" title=${t('cs_grp_network')} />
+      <div class="grid setgrid">
+        ${netDefs.map(d => d.scope === 'inherit'
+          ? html`<${InheritCard} d=${d} unit=${unit} wallName=${wallName} setAt=${setAt} icon="PULSE" />`
+          : card(d, setUnit))}
+      </div>`}
 
       ${picture.length > 0 && html`<${Sec} icon="SUN" title=${t('cs_grp_picture')} />
       <div class="grid setgrid">
@@ -1793,7 +2006,115 @@ function KinectMic({ unit, run, toast }) {
         <div class="kmicbar"><i style=${`width:${bar(db)}%`} /></div><span class="small">${fmt(db)} dB</span></div>`)}
       <div class="muted small">${a.rate_hz} Hz · peak ${fmt(a.peak_dbfs)} dBFS · ${t('kinect_mic_dir')}
         ${dir != null ? `${dir < 0 ? '◀' : '▶'} ${fmt(Math.abs(dir))}°` : '–'}</div>
-    </div>`}`
+    </div>`}
+    ${live && html`<${KinectHear} unit=${unit} />`}`
+}
+
+/**
+ * What the mics hear (plan kinect-sound 1.4): claps, voices and (optionally) other sounds with their
+ * direction, from /api/kinect/audio/events. A fan seen from above with the Kinect at the bottom: the
+ * last few seconds as fading dots, plus a short list (a voice = one row from start to end). Grey =
+ * flagged `source` (a busy direction: probably a TV/music speaker). Only events, never audio.
+ */
+const HEAR_FADE_MS = 6000
+const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[s.length >> 1] }
+const azText = az => az == null ? '–' : `${az < 0 ? '◀' : '▶'} ${fmt(Math.abs(az))}°`
+
+function KinectHear({ unit }) {
+  const [view, setView] = useState({ items: [], dots: [], front: null })
+  const [others, setOthers] = useState(false)
+  useEffect(() => {
+    let stop = false, since = 0, cur = null
+    let items = [], dots = []
+    ;(async () => {
+      while (!stop) {
+        if (!document.hidden) {
+          const r = await api(on(unit, '/api/kinect/audio/events') + '?since=' + since).catch(() => null)
+          if (stop) break
+          if (r && Array.isArray(r.events)) {
+            if (r.last_seq != null && r.last_seq < since) { since = 0; cur = null; continue } // agent restarted
+            const now = Date.now()
+            for (const e of r.events) {
+              const ev = { ...e, at: now - (e.age_ms || 0) }
+              const az = e.no_dir ? null : e.az_deg ?? null
+              if (e.kind === 'voice_start' || (e.kind === 'voice' && !cur)) {
+                cur = { kind: 'voice', at: ev.at, az: [], n: 0, src: 0, live: true }
+                items = [cur, ...items]
+              }
+              if (e.kind === 'voice') {
+                cur.n++
+                if (e.source) cur.src++
+                if (az != null) cur.az.push(az)
+                dots.push({ ...ev, az })
+              } else if (e.kind === 'voice_end') {
+                if (cur) { cur.live = false; cur.end = ev.at; cur = null }
+              } else if (e.kind === 'clap' || e.kind === 'onset') {
+                items = [{ ...ev, az }, ...items]
+                dots.push({ ...ev, az })
+              }
+            }
+            since = r.seq ?? since
+            items = items.slice(0, 40)
+            dots = dots.filter(d => now - d.at < HEAR_FADE_MS)
+            setView({ items: [...items], dots: [...dots], front: r.front || null, now })
+          }
+        }
+        await sleep(400)
+      }
+    })()
+    return () => { stop = true }
+  }, [unit])
+
+  const { items, dots, front, now = Date.now() } = view
+  const shown = items.filter(i => others || i.kind !== 'onset').slice(0, 12)
+  // fan: Kinect at (0,0), az 0 straight ahead (up), negative az to the left like the arrow above
+  const P = (az, r) => [r * Math.sin(az * Math.PI / 180), -r * Math.cos(az * Math.PI / 180)]
+  const R = { clap: 88, voice: 62, onset: 38 }
+  const c = front?.counts || {}
+  return html`
+    <div class="ksec">${t('kinect_hear')}</div>
+    <div class="muted small">${t('kinect_hear_hint')}</div>
+    <div class="khear">
+      <svg class="khearfan" viewBox="-108 -104 216 112" aria-hidden="true">
+        <path class="kfan" d="M0 0 L-100 0 A100 100 0 0 1 100 0 Z" />
+        ${[-45, 0, 45].map(a => { const [x, y] = P(a, 100); return html`<line class="kfanline" x1="0" y1="0" x2=${x} y2=${y} />` })}
+        ${[-45, 45].map(a => { const [x, y] = P(a, 104); return html`<text class="kfantxt" x=${x} y=${y} text-anchor="middle">${azText(a)}</text>` })}
+        ${dots.filter(d => d.az != null && (others || d.kind !== 'onset')).map(d => {
+          const [x, y] = P(d.az, R[d.kind] || 50)
+          const op = Math.max(0, 1 - (now - d.at) / HEAR_FADE_MS)
+          return html`<circle class=${'kdot k' + d.kind + (d.source ? ' ksrc' : '')} cx=${x} cy=${y}
+            r=${d.kind === 'clap' ? 7 : d.kind === 'voice' ? 4 : 3} style=${`opacity:${op.toFixed(2)}`} />`
+        })}
+        <rect class="kbox" x="-14" y="-5" width="28" height="9" rx="3" />
+      </svg>
+      <div class="khearside">
+        <div class=${'pill' + (front?.voice ? ' on' : '')}>${front?.voice ? t('kinect_hear_speaking') : t('kinect_hear_quiet')}</div>
+        ${front?.level_db != null && front?.floor_db != null && html`<div class="muted small">
+          ${t('kinect_hear_level', fmt(front.level_db - front.floor_db))}</div>`}
+        <div class="muted small">${t('kinect_hear_counts', c.clap ?? 0, c.voice_start ?? 0)}</div>
+        <div class="kexp"><${Switch} on=${others} label=${t('kinect_hear_others')} onChange=${setOthers} />
+          <div class="small">${t('kinect_hear_others')}</div></div>
+      </div>
+    </div>
+    <div class="kheartab">
+      ${shown.length === 0 && html`<div class="muted small">${t('kinect_hear_none')}</div>`}
+      ${shown.map(i => {
+        const ago = Math.max(0, Math.round((now - i.at) / 1000))
+        if (i.kind === 'voice') {
+          const src = i.n > 0 && i.src * 2 > i.n
+          const dur = ((i.live ? now : i.end) - i.at) / 1000
+          return html`<div class=${'kheardrow' + (src ? ' ksrc' : '')}>
+            <span class="kvoice">${t('kinect_hear_voice')}</span><span>${azText(median(i.az))}</span>
+            <span class="muted small">${i.live ? t('kinect_hear_now') : fmt(dur, 1) + ' s'}${src ? ' · ' + t('kinect_hear_speaker') : ''}</span>
+            <span class="muted small">${t('kinect_hear_ago', ago)}</span></div>`
+        }
+        return html`<div class=${'kheardrow' + (i.source ? ' ksrc' : '')}>
+          <span class=${i.kind === 'clap' ? 'kclap' : 'muted'}>${t(i.kind === 'clap' ? 'kinect_hear_clap' : 'kinect_hear_onset')}</span>
+          <span>${azText(i.az)}</span>
+          <span class="muted small">${fmt(i.peak_dbfs)} dBFS · ${fmt(i.score, 2)}${i.source ? ' · ' + t('kinect_hear_speaker') : ''}</span>
+          <span class="muted small">${t('kinect_hear_ago', ago)}</span></div>`
+      })}
+    </div>`
 }
 
 /** D4 placement: wall, position along it, yaw, mirror (cluster keys kinect.<unit>). */
@@ -2018,12 +2339,199 @@ function Kinect({ cluster, kinects, toast }) {
           wall=${walls.find(w => w.unit_id === u)} toast=${toast} />`)}</div>`}`
 }
 
+// ---- Photos (photo gallery plan v1 phase 3): Immich server, key, collections ----------------------
+// The key is write-only here: the unit answers with a hint (…ab12), never the key. People names
+// come live from Immich; the cluster stores only their ids and the collection's own name.
+
+/** Collection names by slot, for the gallery's scene option labels (loaded by App and Photos). */
+let COLLS = {}
+const loadColls = () => api('/api/immich/collections').then(r => {
+  COLLS = Object.fromEntries((r?.collections || []).map(c => [c.slot, c.name])); return r
+})
+const faceUrl = id => '/api/immich/person.jpg?' + q({ id, token: session })
+
+function Face({ p, on: isOn, onClick, small }) {
+  return html`<button class=${'face' + (isOn ? ' on' : '') + (small ? ' small' : '')} onClick=${onClick} title=${p.name} aria-pressed=${!!isOn}>
+    <img src=${faceUrl(p.id)} loading="lazy" alt="" /><span>${p.name}</span></button>`
+}
+
+function ImmichServerCard({ st, urlDef, reload, toast }) {
+  const [urlSt, saveUrl] = useSave()
+  const [keySt, saveKey] = useSave()
+  const [key, setKey] = useState('')
+  const [all, setAll] = useState(true)
+  const [tests, setTests] = useState(null)
+  const [testing, setTesting] = useState(false)
+  const setUrl = v => saveUrl(async () => {
+    try { const r = await post('/api/settings', { immich_url: v }); if (r?.error) throw new Error(r.error); reload() }
+    catch (e) { toast(e.message, true); throw e }
+  })
+  const storeKey = clear => saveKey(async () => {
+    try {
+      const r = await post('/api/immich/key', clear ? { clear: '1', target: all ? 'all' : 'self' } : { key: key.trim(), target: all ? 'all' : 'self' })
+      setKey('')
+      const bad = Object.entries(r?.units || {}).filter(([, v]) => v !== 'set' && v !== 'cleared')
+      toast(bad.length ? bad.map(([u, v]) => `${u}: ${v}`).join(' · ') : t('web_done'), bad.length > 0)
+      reload()
+    } catch (e) { toast(e.message, true); throw e }
+  })
+  const test = async () => {
+    setTesting(true)
+    try { setTests((await post('/api/immich/test'))?.results || []) } catch (e) { toast(e.message, true) } finally { setTesting(false) }
+  }
+  return html`<${SettingCard} icon="GLOBE" title=${t('photos_server')} hint=${t('photos_url_hint')} state=${urlSt || keySt} wide=${true}>
+    <div class="form" style="grid-template-columns:1fr">
+      <label class="f">${t('cs_immich_url')}
+        <${TextField} value=${urlDef?.value || ''} max=${urlDef?.max || 400} placeholder="http://… https://…" onSave=${setUrl} /></label>
+      <label class="f">${t('photos_key')} · ${st?.key_set ? t('photos_key_set', st.key_hint || '') : t('photos_key_none')}
+        <div class="row">
+          <input class="txt" type="password" autocomplete="off" spellcheck="false" style="flex:1;min-width:200px" value=${key}
+            placeholder=${t('photos_key_placeholder')} onInput=${e => setKey(e.target.value)} />
+          <button class="btn small primary" disabled=${key.trim().length < 20} onClick=${() => storeKey(false)}>${t('photos_key_save')}</button>
+          ${st?.key_set && html`<button class="btn small danger" onClick=${() => storeKey(true)}>${t('photos_key_clear')}</button>`}
+        </div></label>
+      <div class="row muted" style="font-size:13px">
+        <${Switch} on=${all} onChange=${setAll} label=${t('photos_key_all')} />${t('photos_key_all')}</div>
+      <div class="muted" style="font-size:12px">${t('photos_key_hint')}</div>
+      <div class="row">
+        <button class="btn small" disabled=${testing} onClick=${test}>${t('photos_test')}</button>
+        ${tests && tests.map(r => html`<span class=${'pill ' + (r.ok && r.key_ok ? 'on' : 'alert')}>${r.url}: ${
+          r.ok && r.key_ok ? t('photos_test_ok', r.version || '?', r.ms ?? 0) : r.ok ? t('photos_test_nokey') : (r.error || '?')}</span>`)}
+      </div>
+    </div>
+  </${SettingCard}>`
+}
+
+function CollectionEditor({ c, people, onCancel, onSave }) {
+  const [name, setName] = useState(c.name || '')
+  const [mode, setMode] = useState(c.mode || 'any')
+  const [sel, setSel] = useState(c.people || [])
+  const [fav, setFav] = useState(!!c.fav)
+  const [otd, setOtd] = useState(!!c.otd)
+  const [from, setFrom] = useState(c.from ?? '')
+  const [to, setTo] = useState(c.to ?? '')
+  const [find, setFind] = useState('')
+  const [busy, setBusy] = useState(false)
+  const toggle = id => setSel(s => s.includes(id) ? s.filter(x => x !== id) : s.length >= 10 ? s : [...s, id])
+  const shown = (people || []).filter(p => !find || p.name.toLowerCase().includes(find.toLowerCase()))
+  const ok = name.trim() && sel.length > 0
+  const save = async () => {
+    setBusy(true)
+    try {
+      await onSave({ slot: c.slot, name: name.trim(), mode, people: sel.join(','), fav: fav ? '1' : '0', otd: otd ? '1' : '0',
+        from: String(from || ''), to: String(to || '') })
+    } finally { setBusy(false) }
+  }
+  return html`<div class="card wide coll-edit">
+    <div class="form">
+      <label class="f">${t('photos_name')}<input class="txt" maxlength="40" value=${name} onInput=${e => setName(e.target.value)} /></label>
+      <label class="f">${t('photos_people')}
+        <${Seg} value=${mode} onChange=${setMode} options=${[['any', t('photos_mode_any')], ['all', t('photos_mode_all')]]} /></label>
+      <label class="f">${t('photos_from')}<input class="txt" type="number" min="1900" max="2100" value=${from} onInput=${e => setFrom(e.target.value)} /></label>
+      <label class="f">${t('photos_to')}<input class="txt" type="number" min="1900" max="2100" value=${to} onInput=${e => setTo(e.target.value)} /></label>
+    </div>
+    <div class="row" style="margin:12px 0">
+      <${Switch} on=${fav} onChange=${setFav} label=${t('photos_fav')} /><span>${t('photos_fav')}</span>
+      <span style="width:16px" />
+      <${Switch} on=${otd} onChange=${setOtd} label=${t('photos_otd')} /><span>${t('photos_otd')}</span>
+    </div>
+    <div class="muted" style="font-size:13px">${t('photos_people_hint')} (${sel.length}/10)</div>
+    ${sel.length > 0 && html`<div class="faces" style="margin:8px 0">${sel.map(id => (people || []).find(p => p.id === id) || { id, name: '?' })
+      .map(p => html`<${Face} key=${p.id} p=${p} on=${true} small=${true} onClick=${() => toggle(p.id)} />`)}</div>`}
+    <input class="txt" placeholder=${t('photos_search')} value=${find} onInput=${e => setFind(e.target.value)} style="margin:8px 0;max-width:320px" />
+    <div class="faces">${shown.map(p => html`<${Face} key=${p.id} p=${p} on=${sel.includes(p.id)} onClick=${() => toggle(p.id)} />`)}</div>
+    <div class="row end" style="margin-top:14px">
+      <button class="btn small" onClick=${onCancel}>${t('web_cancel')}</button>
+      <button class="btn small primary" disabled=${!ok || busy} onClick=${save}>${t('web_save')}</button></div>
+  </div>`
+}
+
+function CollectionCard({ c, people, onEdit, onDelete, onShow }) {
+  const [n, setN] = useState(null)
+  useEffect(() => { api('/api/immich/collection?' + q({ slot: c.slot })).then(r => setN(r?.photos ?? null)).catch(() => setN(null)) }, [c])
+  const who = c.people.map(id => (people || []).find(p => p.id === id) || { id, name: '?' })
+  return html`<div class="card coll">
+    <div class="row" style="justify-content:space-between">
+      <div><div class="title" style="font-size:18px">${c.name}</div>
+        <div class="muted" style="font-size:13px">${[c.people.length > 1 ? t(c.mode === 'all' ? 'photos_mode_all' : 'photos_mode_any') : null,
+          c.fav ? t('photos_fav') : null, c.otd ? t('photos_otd') : null, c.from || c.to ? `${c.from || '…'}–${c.to || '…'}` : null,
+          n != null ? t('photos_count', n) : null].filter(Boolean).join(' · ')}</div></div>
+      <${Icon} name="FRAME" size=${30} /></div>
+    <div class="faces" style="margin:10px 0">${who.map(p => html`<${Face} key=${p.id} p=${p} small=${true} onClick=${onEdit} />`)}</div>
+    <div class="row"><button class="btn small primary" onClick=${onShow}>${t('photos_show')}</button>
+      <button class="btn small" onClick=${onEdit}>${t('web_edit')}</button>
+      <button class="btn small danger" onClick=${onDelete}>${t('web_delete')}</button></div>
+  </div>`
+}
+
+function Photos({ toast }) {
+  const [st, setSt] = useState(null)
+  const [urlDef, setUrlDef] = useState(null)
+  const [people, setPeople] = useState(null)
+  const [book, setBook] = useState(null)
+  const [editing, setEditing] = useState(null)
+  const [exSt, saveEx] = useSave()
+  const load = useCallback(async () => {
+    const [s, defs] = await Promise.all([api('/api/immich').catch(() => null), api('/api/settings').catch(() => null)])
+    setSt(s); setUrlDef((defs?.settings || []).find(d => d.key === 'immich_url') || null)
+    loadColls().then(setBook).catch(() => {})
+    if (s?.configured && s?.key_set) {
+      api('/api/immich/people').then(r => setPeople((r?.people || []).filter(p => p.name).sort((a, b) => a.name.localeCompare(b.name))))
+        .catch(e => { setPeople(null); toast(e.message, true) })
+    }
+  }, [])
+  useEffect(() => { load() }, [])
+  const ready = st?.configured && st?.key_set
+  const colls = book?.collections || []
+  const freeSlot = (book?.slots || ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8']).find(s => !colls.some(c => c.slot === s))
+  const saveColl = async body => {
+    try { const r = await post('/api/immich/collections', body); COLLS = Object.fromEntries((r?.collections || []).map(c => [c.slot, c.name])); setBook(r); setEditing(null); toast(t('web_done')) }
+    catch (e) { toast(e.message, true) }
+  }
+  const del = async c => {
+    if (!confirm(t('photos_delete_confirm', c.name))) return
+    await saveColl({ slot: c.slot, delete: '1' })
+  }
+  const show = async c => {
+    const r = await post('/api/actions/run?' + q({ id: 'scene.gallery', target: 'all', collection: c.slot })).catch(e => ({ ok: false, error: e.message }))
+    toast(`${c.name}: ${summarize(r)}`, !r?.ok)
+  }
+  const ex = book?.exclude_people || []
+  const toggleEx = id => saveEx(async () => {
+    const next = ex.includes(id) ? ex.filter(x => x !== id) : [...ex, id]
+    try { const r = await post('/api/immich/collections', { exclude_people: next.join(',') }); setBook(r) } catch (e) { toast(e.message, true); throw e }
+  })
+  return html`
+    <div class="top"><h1>${t('photos_title')}</h1></div>
+    <p class="muted">${t('photos_hint')}</p>
+    <div class="grid setgrid"><${ImmichServerCard} st=${st} urlDef=${urlDef} reload=${load} toast=${toast} /></div>
+
+    <${Sec} icon="FRAME" title=${t('photos_collections')} sub=${t('photos_collections_hint')} />
+    ${!ready ? html`<p class="muted">${t('photos_not_ready')}</p>` : html`
+      <div class="grid setgrid">
+        ${editing && html`<${CollectionEditor} key=${editing.slot} c=${editing} people=${people} onCancel=${() => setEditing(null)} onSave=${saveColl} />`}
+        ${colls.filter(c => c.slot !== editing?.slot).map(c => html`<${CollectionCard} key=${c.slot} c=${c} people=${people}
+          onEdit=${() => setEditing(c)} onDelete=${() => del(c)} onShow=${() => show(c)} />`)}
+        ${!editing && (freeSlot
+          ? html`<button class="tile" onClick=${() => setEditing({ slot: freeSlot, name: '', mode: 'any', people: [] })}>
+              <span class="muted" style="font-size:34px;line-height:34px">+</span><div class="lbl">${t('photos_new')}</div></button>`
+          : html`<p class="muted">${t('photos_full')}</p>`)}
+      </div>
+      <details class="card" style="margin-top:var(--gap)">
+        <summary>${t('photos_exclude')} (${ex.length}) <${SaveMark} state=${exSt} /></summary>
+        <div class="muted" style="font-size:13px;margin:8px 0">${t('photos_exclude_hint')}</div>
+        <div class="faces">${(people || []).map(p => html`<${Face} key=${p.id} p=${p} on=${ex.includes(p.id)} small=${true} onClick=${() => toggleEx(p.id)} />`)}</div>
+      </details>`}`
+}
+
 // ---- App ---------------------------------------------------------------------------------------------
 
 const TABS = [
   ['walls', 'POWER_ALL', 'web_nav_walls'],
   ['show', 'SPARK', 'page_show'],
+  ['photos', 'FRAME', 'photos_title'],
   ['light', 'SUN', 'light_title'],
+  ['music', 'WAVES', 'scene_music'],
   ['room', 'ROOM', 'room_title'],
   ['status', 'PULSE', 'status_title'],
   ['kinect', 'KINECT', 'kinect_title'],
@@ -2045,6 +2553,7 @@ function App() {
   // Status page v1: every member's latest telemetry and normalised history, by unit id.
   const [teles, setTeles] = useState({})
   const [hists, setHists] = useState({})
+  const [nets, setNets] = useState({})
   const [live, setLive] = useState(false)
   // Kinect lab: every member's `kinect` summary, by unit id (cluster state, then events).
   const [kinects, setKinects] = useState({})
@@ -2070,6 +2579,7 @@ function App() {
     const safe = p => p.catch(e => { console.warn(e); return null })
     const [i, c, a, p] = await Promise.all([api('/api/info'), safe(api('/api/cluster')), safe(api('/api/actions')), safe(api('/api/presets'))])
     setInfo(i); if (c) setCluster(c); if (a) setActions(a); if (p) setPresets(p)
+    loadColls().catch(() => {}) // collection names for the gallery's scene options
     SELF = i?.unit_id || ''
     // A stored choice that left the cluster: back to this unit.
     if (c && unitRef.current && !c.walls.some(w => w.unit_id === unitRef.current)) pick('')
@@ -2102,6 +2612,9 @@ function App() {
       } catch (e) { return [x.unit_id, undefined] }
     }))
     setHists(m => { const o = { ...m }; for (const [u, h] of got) if (h !== undefined) o[u] = h; return o })
+    // Connection state of every wall (plan connection-diagnostics 4.1); live updates come as `net` events.
+    const ns = await Promise.all(ms.filter(x => x.online).map(x => api(on(x.unit_id, '/api/net')).then(n => [x.unit_id, n]).catch(() => [x.unit_id, undefined])))
+    setNets(m => { const o = { ...m }; for (const [u, n] of ns) if (n) o[u] = n; return o })
   }, [])
 
   const pick = useCallback((u, goTo) => {
@@ -2146,6 +2659,8 @@ function App() {
     ev('settings', () => { dispatchEvent(new Event('polyorama-settings')); soon() })
     ev('room', () => dispatchEvent(new Event('polyorama-room')))
     ev('kinect', (d, u) => setKinects(m => ({ ...m, [u]: d })))
+    ev('net', (d, u) => setNets(m => ({ ...m, [u]: d })))
+    ev('net_incident', () => dispatchEvent(new Event('polyorama-net-incident')))
     for (const n of ['power', 'guard', 'action', 'status', 'member', 'members']) ev(n, soon)
     ev('alarm', (a, u) => {
       const w = (clusterRef.current?.walls || []).find(x => x.unit_id === u)
@@ -2177,9 +2692,11 @@ function App() {
   const page = {
     walls: html`<${Walls} cluster=${cluster} reload=${reload} toast=${toast} unit=${cur} pick=${pick} />`,
     show: html`<${Show} actions=${actions} presets=${presets} reload=${reload} toast=${toast} info=${info} />`,
+    photos: html`<${Photos} toast=${toast} />`,
     light: html`<${Light} toast=${toast} />`,
+    music: html`<${Music} toast=${toast} />`,
     room: html`<${Room} toast=${toast} />`,
-    status: html`<${Status} cluster=${cluster} teles=${teles} hists=${hists} live=${live} />`,
+    status: html`<${Status} cluster=${cluster} teles=${teles} hists=${hists} live=${live} nets=${nets} toast=${toast} />`,
     settings: html`<${Settings} info=${info} cluster=${cluster} unit=${cur} pick=${pick} toast=${toast} tele=${tele}
       logout=${logout} reload=${reload} />`,
     members: html`<${Members} toast=${toast} reload=${reload} />`,

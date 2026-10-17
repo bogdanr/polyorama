@@ -106,7 +106,9 @@ enum class Icon {
     POWER, POWER_ALL, SUN, KEYSTONE, IDENTIFY, FILM, SPARK, WAVES, GEAR, PLAY, PLEX, GLOBE, GRID, PULSE, APP,
     TAG, MOON, THERMO, LOCK, CLOCK, ROOM,
     // Menu plan v8: catalogue items and the camera mark.
-    GHOST, GRAVE, LAMP, CAMERA;
+    GHOST, GRAVE, LAMP, CAMERA,
+    // Photo gallery: a picture frame.
+    FRAME;
 
     fun draw(c: Canvas, r: RectF, paint: Paint) {
         val s = r.width() / 100f
@@ -278,6 +280,14 @@ enum class Icon {
                 c.drawCircle(32f, 47f, 6f, p); c.drawCircle(68f, 47f, 6f, p)
                 c.drawLine(50f, 60f, 50f, 76f, p)
                 c.drawLine(36f, 78f, 64f, 78f, p)
+            }
+            // A framed picture: frame, mat, a hill and the sun.
+            FRAME -> {
+                c.drawRect(RectF(14f, 20f, 86f, 80f), p)
+                c.drawRect(RectF(24f, 30f, 76f, 70f), p)
+                path.moveTo(24f, 70f); path.lineTo(42f, 50f); path.lineTo(54f, 62f); path.lineTo(62f, 54f); path.lineTo(76f, 70f)
+                c.drawPath(path, p)
+                c.drawCircle(64f, 40f, 4f, p)
             }
         }
         c.restore()

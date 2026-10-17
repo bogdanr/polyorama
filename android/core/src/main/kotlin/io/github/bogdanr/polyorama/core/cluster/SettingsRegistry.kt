@@ -31,7 +31,7 @@ class SettingDef(
     /** Old enum values still accepted, mapped to a current option (e.g. a retired mode). */
     val aliases: Map<String, String> = emptyMap(),
 ) {
-    enum class Type { ENUM, INT, TEXT, TZ, BOOL, HOST }
+    enum class Type { ENUM, INT, TEXT, TZ, BOOL, HOST, URLS }
 
     /** The canonical form of [raw], or null if invalid ([error] says why). */
     fun normalize(raw: String): String? {
@@ -43,6 +43,7 @@ class SettingDef(
             Type.TZ -> v.takeIf { it in zones }
             Type.BOOL -> when (v.lowercase()) { "1", "true", "on", "yes" -> "true"; "0", "false", "off", "no" -> "false"; else -> null }
             Type.HOST -> v.takeIf { it.isEmpty() || it.matches(HOST) }
+            Type.URLS -> io.github.bogdanr.polyorama.core.photos.ServerUrls.normalize(v)
         }
     }
 
@@ -53,6 +54,8 @@ class SettingDef(
         Type.TZ -> "$key: a time zone id like Europe/Bucharest"
         Type.BOOL -> "$key=true|false"
         Type.HOST -> "$key: a host name or IPv4 address, or empty"
+        Type.URLS -> "$key: up to ${io.github.bogdanr.polyorama.core.photos.ServerUrls.MAX_URLS} http(s):// addresses, " +
+            "separated by spaces, in the order to try them; http:// only for a home network address, or empty"
     }
 
     companion object {
@@ -91,13 +94,27 @@ object SettingsRegistry {
         // default, one value for every wall. Keys are `lamp_<scene>_<setting>` (Scenes.lampParams).
         SettingDef("lamp_sun_style", C, E, "light", "visible", listOf("visible", "h_alpha", "eclipse")),
         SettingDef("lamp_moon_phase", C, E, "light", "full", listOf("full", "gibbous", "half", "crescent", "today")),
+        // Photo server (photo gallery plan v3 C1): Immich addresses, home network first. Empty by
+        // default: no address is ever built in. The API key is NOT a setting (per-unit secret file).
+        SettingDef("immich_url", C, SettingDef.Type.URLS, "photos", "", note = "note_immich_url"),
+        // Music visuals (plan kinect-instruments-v5 M1.3): the favourite visuals, one list for every
+        // wall (preset file names joined by '|', MusicSync.favsValue). Set by the picker, not a form.
+        SettingDef("music_favs", C, SettingDef.Type.TEXT, "music", "", min = 0, max = 4000),
         // Shared, overridable per wall
         SettingDef("alarm_warn_c", I, N, "alarm", "80", min = 50, max = 110),
         SettingDef("alarm_crit_c", I, N, "alarm", "85", min = 50, max = 110),
+        // Connection diagnostics (plan connection-diagnostics v1, phase 2): what a wall shows when a
+        // wall drops. Off by default (mood first); incidents are recorded in every mode.
+        SettingDef("net_diag", I, E, "network", "off", listOf("off", "corner", "full"), note = "note_net_diag"),
+        // Phase 5: hold Wi-Fi out of power save (auto = while the lamp is on). Never by default, so
+        // the drop counters give a baseline before it is tried.
+        SettingDef("wifi_keepalive", I, E, "network", "never", listOf("never", "auto", "always"), note = "note_wifi_keepalive"),
         // Per wall
         SettingDef("name", U, SettingDef.Type.TEXT, "unit", min = 1, max = 40),
         SettingDef("wall", U, N, "unit", "0", min = 0, max = 5),
         SettingDef("power_on", U, E, "unit", "direct", listOf("standby", "direct", "memory")),
+        // Which corner the connection hint uses on this wall (keystone crop, busy content).
+        SettingDef("net_diag_corner", U, E, "network", "tr", listOf("tl", "tr", "bl", "br")),
         SettingDef("pic_mode", U, E, "picture", options = listOf("standard", "cinema", "vivid", "custom")),
         SettingDef("brightness", U, N, "picture", min = 0, max = 100),
         SettingDef("contrast", U, N, "picture", min = 0, max = 100),

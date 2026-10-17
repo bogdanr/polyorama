@@ -44,6 +44,8 @@ dependencies {
     implementation(project(":kinect"))
     // aubio onsets for the Kinect mics (plan kinect-sound D1), also in the ":kinect" process.
     implementation(project(":audiofeatures"))
+    // projectM music visuals (plan kinect-instruments-v5 M1.1), main process (MusicActivity).
+    implementation(project(":musicviz"))
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit:1.9.24")
 }
 

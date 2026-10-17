@@ -171,6 +171,13 @@ void projectm_opengl_render_frame(projectm_handle instance)
     projectMInstance->RenderFrame();
 }
 
+// HY300 PATCH: see render_opengl.h.
+void projectm_hy300_set_output(projectm_handle instance, unsigned int framebuffer, size_t width, size_t height)
+{
+    auto projectMInstance = handle_to_instance(instance);
+    projectMInstance->SetOutput(framebuffer, static_cast<uint32_t>(width), static_cast<uint32_t>(height));
+}
+
 void projectm_set_beat_sensitivity(projectm_handle instance, float sensitivity)
 {
     auto projectMInstance = handle_to_instance(instance);

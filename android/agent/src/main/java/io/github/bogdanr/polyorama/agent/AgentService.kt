@@ -119,6 +119,20 @@ class AgentService : Service() {
     var nsd: Discovery? = null
         private set
 
+    /** Immich: key, client, photo collections (photo gallery plan v1 phase 1, v3). */
+    lateinit var immich: io.github.bogdanr.polyorama.agent.photos.ImmichService
+        private set
+
+    /** "Constelatia": stories, the song on the middle wall, the clock for the walls (life journey plan v4). */
+    lateinit var journey: io.github.bogdanr.polyorama.agent.journey.JourneyService
+        private set
+
+    /** Connection diagnostics (plan connection-diagnostics v1): drops, router probe, incidents. */
+    lateinit var net: NetMonitor
+        private set
+    /** [net] once started (settings apply before it exists). */
+    val netOrNull: NetMonitor? get() = if (::net.isInitialized) net else null
+
     /** elapsedRealtime of the last screen-on, -1 if unknown (the agent started while awake). */
     @Volatile var awakeSinceElapsed = -1L
         private set
@@ -217,6 +231,7 @@ class AgentService : Service() {
         kinect = KinectBridge(this)
         kinectFx = io.github.bogdanr.polyorama.agent.kinect.KinectFx(this)
         settings = UnitSettings(this).also { it.start() }
+        immich = io.github.bogdanr.polyorama.agent.photos.ImmichService(this)
         memberView = MemberView(this)
         cluster.peerSource = { store.peerAddrs() }
         cluster.reconfigure()
@@ -225,6 +240,7 @@ class AgentService : Service() {
             if (es.any { it.key.startsWith(io.github.bogdanr.polyorama.core.cluster.Keys.MEMBER) }) {
                 memberView.sync()
                 cluster.reconfigure()
+                netOrNull?.refreshMembers()
                 Events.publish("members", Json.write(Json.obj("members" to store.membersJson())))
             }
             if (store.identity.clusterId != clusterId) { clusterId = store.identity.clusterId; readvertise() }
@@ -243,6 +259,8 @@ class AgentService : Service() {
         room.onChange(roomToRemote)
         roomToRemote()
         memberView.sync()
+        net = NetMonitor(this).also { it.start() }
+        journey = io.github.bogdanr.polyorama.agent.journey.JourneyService(this).also { it.start() }
         instance = this
         registerReceiver(screenReceiver, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON)
@@ -347,6 +365,7 @@ class AgentService : Service() {
         running = false
         instance = null
         nsd?.stop()
+        netOrNull?.stop()
         memberView.stop()
         kinect.stop()
         room.stop()

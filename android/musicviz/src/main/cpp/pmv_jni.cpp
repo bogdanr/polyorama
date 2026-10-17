@@ -155,6 +155,14 @@ JNIEXPORT void JNICALL FN(destroy)(JNIEnv *env, jclass, jlong h) {
 
 JNIEXPORT void JNICALL FN(setSize)(JNIEnv *, jclass, jlong h, jint w, jint hh) {
     projectm_set_window_size(V(h)->pm, (size_t)w, (size_t)hh);
+    projectm_hy300_set_output(V(h)->pm, 0, 0, 0);
+}
+
+/* Presets render at rw x rh; the final copy upscales into the bound surface's ow x oh
+ * (HY300 PATCH 0002, bilinear, no extra pass). */
+JNIEXPORT void JNICALL FN(setRenderSize)(JNIEnv *, jclass, jlong h, jint rw, jint rh, jint ow, jint oh) {
+    projectm_set_window_size(V(h)->pm, (size_t)rw, (size_t)rh);
+    projectm_hy300_set_output(V(h)->pm, 0, (size_t)ow, (size_t)oh);
 }
 
 JNIEXPORT void JNICALL FN(render)(JNIEnv *, jclass, jlong h) {
@@ -196,6 +204,10 @@ JNIEXPORT void JNICALL FN(setParams)(JNIEnv *, jclass, jlong h, jfloat beatSensi
     projectm_set_hard_cut_duration(pm, hardCutSeconds);
     projectm_set_hard_cut_sensitivity(pm, hardCutSensitivity);
     projectm_set_fps(pm, fps);
+}
+
+JNIEXPORT void JNICALL FN(setFps)(JNIEnv *, jclass, jlong h, jint fps) {
+    projectm_set_fps(V(h)->pm, fps);
 }
 
 JNIEXPORT void JNICALL FN(setMesh)(JNIEnv *, jclass, jlong h, jint x, jint y) {

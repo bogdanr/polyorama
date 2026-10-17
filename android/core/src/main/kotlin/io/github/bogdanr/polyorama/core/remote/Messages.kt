@@ -110,11 +110,25 @@ data class UiState(
     }
 }
 
+/**
+ * Link facts riding on the Hello (connection diagnostics plan v1, 1.3), no extra packets:
+ * [t] the sender's monotonic ms at send, [upS] its uptime and [ageS] its agent's age (a smaller
+ * value after a gap = reboot / app restart), [self] its own link diagnosis
+ * ([io.github.bogdanr.polyorama.core.net.SelfState] id), and one [Echo] per peer it hears: that
+ * peer's last [t] and how long it was held here. The peer gets its round trip from its own clock.
+ */
+data class HelloNet(val t: Long, val upS: Long, val ageS: Long, val self: String = "ok", val echoes: List<Echo> = emptyList()) {
+    data class Echo(val wall: Int, val t: Long, val heldMs: Long)
+}
+
 sealed class Msg {
     abstract val from: Int
 
-    /** Sent every second by every agent: liveness plus the sender's copy of the state. */
-    data class Hello(override val from: Int, val awake: Boolean, val state: UiState) : Msg()
+    /**
+     * Sent every second by every agent: liveness plus the sender's copy of the state. [net] is
+     * optional on the wire (a peer on an older build sends none and ignores ours).
+     */
+    data class Hello(override val from: Int, val awake: Boolean, val state: UiState, val net: HelloNet? = null) : Msg()
     data class KeyMsg(override val from: Int, val press: Press) : Msg()
     data class StateMsg(override val from: Int, val state: UiState) : Msg()
 }
@@ -127,7 +141,7 @@ object MsgCodec {
     private const val MAGIC = "HY3"
 
     fun encode(m: Msg): String = when (m) {
-        is Msg.Hello -> "$MAGIC H ${m.from} ${if (m.awake) 1 else 0} ${state(m.state)}"
+        is Msg.Hello -> "$MAGIC H ${m.from} ${if (m.awake) 1 else 0} ${state(m.state)}" + (m.net?.let { " " + net(it) } ?: "")
         is Msg.KeyMsg -> m.press.let { p -> "$MAGIC K ${m.from} ${p.origin} ${p.seq} ${p.key} ${p.repeat} ${p.tMs} ${if (p.long) 1 else 0}" }
         is Msg.StateMsg -> "$MAGIC S ${m.from} ${state(m.state)}"
     }
@@ -137,12 +151,32 @@ object MsgCodec {
         if (f.size < 3 || f[0] != MAGIC) null else {
             val from = f[2].toInt()
             when (f[1]) {
-                "H" -> Msg.Hello(from, f[3] == "1", state(f, 4))
+                "H" -> Msg.Hello(from, f[3] == "1", state(f, 4), f.getOrNull(4 + STATE_FIELDS)?.let(::net))
                 "K" -> Msg.KeyMsg(from, Press(f[3].toInt(), f[4].toLong(), Key.valueOf(f[5]), f[6].toInt(), f[7].toLong(), f[8] == "1"))
                 "S" -> Msg.StateMsg(from, state(f, 3))
                 else -> null
             }
         }
+    } catch (e: RuntimeException) {
+        null
+    }
+
+    /** Fields of a current [UiState] on the wire; what follows a Hello's state is its [HelloNet]. */
+    private const val STATE_FIELDS = 20
+
+    /** `n:<t>:<upS>:<ageS>:<self>:<wall>.<t>.<held>,…` (`-` = no echoes). */
+    private fun net(n: HelloNet) = "n:${n.t}:${n.upS}:${n.ageS}:${n.self.ifEmpty { "ok" }}:" +
+        n.echoes.joinToString(",") { "${it.wall}.${it.t}.${it.heldMs}" }.ifEmpty { "-" }
+
+    /** Null when absent or malformed: the Hello itself stays valid. */
+    private fun net(s: String): HelloNet? = try {
+        val p = s.split(':')
+        if (p.size < 6 || p[0] != "n") null else HelloNet(
+            t = p[1].toLong(), upS = p[2].toLong(), ageS = p[3].toLong(), self = p[4],
+            echoes = if (p[5] == "-") emptyList() else p[5].split(',').map { e ->
+                val q = e.split('.'); HelloNet.Echo(q[0].toInt(), q[1].toLong(), q[2].toLong())
+            },
+        )
     } catch (e: RuntimeException) {
         null
     }

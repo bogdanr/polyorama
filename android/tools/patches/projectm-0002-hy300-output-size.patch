@@ -1,0 +1,151 @@
+--- a/src/api/include/projectM-4/render_opengl.h
++++ b/src/api/include/projectM-4/render_opengl.h
+@@ -41,6 +41,17 @@
+  */
+ PROJECTM_EXPORT void projectm_opengl_render_frame(projectm_handle instance);
+ 
++/**
++ * @brief HY300 PATCH: sets where projectm_opengl_render_frame() puts the finished frame.
++ *
++ * Presets render at the window size (projectm_set_window_size); the final copy draws into
++ * @a framebuffer (0 = the default framebuffer) at @a width x @a height, with bilinear filtering
++ * when that differs from the window size. So a small window size + the real output size renders
++ * cheaply and upscales in the pass that already exists. 0 x 0 restores upstream behaviour.
++ */
++PROJECTM_EXPORT void projectm_hy300_set_output(projectm_handle instance, unsigned int framebuffer,
++                                               size_t width, size_t height);
++
+ #ifdef __cplusplus
+ } // extern "C"
+ #endif
+--- a/src/libprojectM/ProjectM.hpp
++++ b/src/libprojectM/ProjectM.hpp
+@@ -90,6 +90,13 @@
+     void SetWindowSize(uint32_t width, uint32_t height);
+ 
+     /**
++     * HY300 PATCH: where the final frame goes. Presets render at the window size; the last copy
++     * (or transition blend) draws into @a framebuffer (0 = default) at @a width x @a height,
++     * bilinear when that differs from the window size. 0 x 0 = window size (upstream behaviour).
++     */
++    void SetOutput(uint32_t framebuffer, uint32_t width, uint32_t height);
++
++    /**
+      * @brief Sets the texture paths used to find images for presets.
+      *
+      * Setting new texture paths will clear the texture manager cache and reload textures.
+@@ -189,6 +196,9 @@
+     uint32_t m_targetFps{35};          //!< Target frames per second.
+     uint32_t m_windowWidth{0};            //!< EvaluateFrameData window width. If 0, nothing is rendered.
+     uint32_t m_windowHeight{0};           //!< EvaluateFrameData window height. If 0, nothing is rendered.
++    uint32_t m_outputFramebuffer{0};      //!< HY300 PATCH: target of the final copy.
++    uint32_t m_outputWidth{0};            //!< HY300 PATCH: output size, 0 = window size.
++    uint32_t m_outputHeight{0};           //!< HY300 PATCH: output size, 0 = window size.
+     double m_presetDuration{30.0};   //!< Preset duration in seconds.
+     double m_softCutDuration{3.0};   //!< Soft cut transition time.
+     double m_hardCutDuration{20.0};  //!< Time after which a hard cut can happen at the earliest.
+--- a/src/libprojectM/ProjectM.cpp
++++ b/src/libprojectM/ProjectM.cpp
+@@ -167,14 +167,20 @@
+     m_activePreset->RenderFrame(audioData, renderContext);
+ 
+     // ToDo: Allow external apps to provide a custom target framebuffer.
+-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+-    glViewport(0, 0, renderContext.viewportSizeX, renderContext.viewportSizeY);
++    // HY300 PATCH: they can (SetOutput): the final copy goes to m_outputFramebuffer at the output
++    // size, so presets render at the (smaller) window size and are upscaled in this same pass.
++    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_outputFramebuffer);
++    const bool hy300Scaled = m_outputWidth > 0 && m_outputHeight > 0;
++    glViewport(0, 0, hy300Scaled ? m_outputWidth : renderContext.viewportSizeX,
++               hy300Scaled ? m_outputHeight : renderContext.viewportSizeY);
++    m_textureCopier->SetLinearFiltering(hy300Scaled &&
++                                        (m_outputWidth != m_windowWidth || m_outputHeight != m_windowHeight));
+ 
+ #ifdef USE_GLES
+     // On WebGL2 / Chrome ANGLE, the default framebuffer's draw buffer must
+     // be explicitly set to GL_BACK after preset rendering, which may leave
+     // per-FBO draw buffer state that leaks into FBO 0 on some drivers.
+-    GLenum backBuf = GL_BACK;
++    GLenum backBuf = m_outputFramebuffer == 0 ? GL_BACK : GL_COLOR_ATTACHMENT0; // HY300 PATCH
+     glDrawBuffers(1, &backBuf);
+ #endif
+ 
+@@ -232,6 +238,14 @@
+     m_windowHeight = height;
+ }
+ 
++// HY300 PATCH: see ProjectM.hpp.
++void ProjectM::SetOutput(uint32_t framebuffer, uint32_t width, uint32_t height)
++{
++    m_outputFramebuffer = framebuffer;
++    m_outputWidth = width;
++    m_outputHeight = height;
++}
++
+ void ProjectM::StartPresetTransition(std::unique_ptr<Preset>&& preset, bool hardCut)
+ {
+     m_presetChangeNotified = m_presetLocked;
+--- a/src/libprojectM/ProjectMCWrapper.cpp
++++ b/src/libprojectM/ProjectMCWrapper.cpp
+@@ -171,6 +171,13 @@
+     projectMInstance->RenderFrame();
+ }
+ 
++// HY300 PATCH: see render_opengl.h.
++void projectm_hy300_set_output(projectm_handle instance, unsigned int framebuffer, size_t width, size_t height)
++{
++    auto projectMInstance = handle_to_instance(instance);
++    projectMInstance->SetOutput(framebuffer, static_cast<uint32_t>(width), static_cast<uint32_t>(height));
++}
++
+ void projectm_set_beat_sensitivity(projectm_handle instance, float sensitivity)
+ {
+     auto projectMInstance = handle_to_instance(instance);
+--- a/src/libprojectM/Renderer/CopyTexture.hpp
++++ b/src/libprojectM/Renderer/CopyTexture.hpp
+@@ -60,6 +60,12 @@
+      */
+     auto Texture() -> std::shared_ptr<class Texture>;
+ 
++    /**
++     * HY300 PATCH: bilinear instead of nearest sampling, for a copy that scales (projectM
++     * rendered at a smaller internal size and upscaled in the final copy to the output).
++     */
++    void SetLinearFiltering(bool linear);
++
+ private:
+     /**
+      * Updates the mesh
+@@ -71,6 +77,8 @@
+     Shader m_shader;                                 //!< Simple textured shader
+     Framebuffer m_framebuffer{1};                    //!< Framebuffer for drawing the flipped texture
+     Sampler m_sampler{GL_CLAMP_TO_EDGE, GL_NEAREST}; //!< Texture sampler settings
++    Sampler m_linearSampler{GL_CLAMP_TO_EDGE, GL_LINEAR}; //!< HY300 PATCH: for scaling copies
++    bool m_linear{false};                            //!< HY300 PATCH: use m_linearSampler
+ 
+     int m_width{};  //!< Last known framebuffer/texture width
+     int m_height{}; //!< Last known framebuffer/texture height
+--- a/src/libprojectM/Renderer/CopyTexture.cpp
++++ b/src/libprojectM/Renderer/CopyTexture.cpp
+@@ -197,6 +197,12 @@
+     return m_framebuffer.GetColorAttachmentTexture(0, 0);
+ }
+ 
++// HY300 PATCH: see CopyTexture.hpp.
++void CopyTexture::SetLinearFiltering(bool linear)
++{
++    m_linear = linear;
++}
++
+ void CopyTexture::UpdateTextureSize(int width, int height)
+ {
+     if (m_width == width &&
+@@ -217,7 +223,7 @@
+     m_shader.SetUniformInt("texture_sampler", 0);
+     m_shader.SetUniformInt2("flip", {flipHorizontal ? 1 : 0, flipVertical ? 1 : 0});
+ 
+-    m_sampler.Bind(0);
++    (m_linear ? m_linearSampler : m_sampler).Bind(0); // HY300 PATCH: see SetLinearFiltering()
+ 
+     glBindVertexArray(m_vaoID);
+     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);

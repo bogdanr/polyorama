@@ -72,7 +72,9 @@ rm -rf "$tp/projectm"; mkdir -p "$tp/projectm"
 find "$tp/projectm/src/sdl-test-ui" -type f ! -name CMakeLists.txt -delete
 # HY300 PATCH files (tools/patches/projectm-*.patch, -p1 from the projectM root), e.g. 0001:
 # batched custom-shape draws + orphaned buffer uploads (5-10x less CPU on shape-heavy presets
-# on Mali; upstream sends one tiny glBufferSubData + draw per shape instance).
+# on Mali; upstream sends one tiny glBufferSubData + draw per shape instance). 0002: output target
+# and size (projectm_hy300_set_output): presets render at a small window size and the final copy
+# upscales (bilinear) into the real surface, no extra pass.
 for p in "$here"/tools/patches/projectm-*.patch; do
   [ -e "$p" ] || continue
   patch -s -p1 -d "$tp/projectm" < "$p" || { echo "patch failed: $p (rebase it on the new pin)"; exit 1; }

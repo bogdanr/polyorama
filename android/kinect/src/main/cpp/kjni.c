@@ -690,6 +690,8 @@ static freenect_device *adev;
 static pthread_t a_thread;
 static volatile int a_running;
 static int a_started, a_streaming;
+static volatile int a_dead;              /* stream stopped delivering (device gone / re-enumerated) */
+#define A_STALL_MS 2000                  /* no block for this long = dead stream */
 static unsigned char *a_fw;
 
 /* Mic x positions (m), leftmost..rightmost, as seen from the Kinect's front. */
@@ -790,10 +792,25 @@ static void *a_loop(void *arg) {
     (void)arg;
     setpriority(PRIO_PROCESS, (id_t)gettid(), -10);
     logf_("audio event thread up");
+    long seen = -1;
+    double since = now_ms();
     while (a_running) {
         struct timeval tv = { 0, 100000 };
         int r = freenect_process_events_timeout(actx, &tv);
         if (r < 0 && r != LIBUSB_ERROR_INTERRUPTED) usleep(50000);
+        /* A stream that stops delivering is dead for good: on 2026-10-17 (cold start) the audio part
+         * re-enumerated a second time right after a successful open, libfreenect then logged "USB
+         * audio marked dead" every 150 ms forever and the stats still said streaming. Stop here. */
+        pthread_mutex_lock(&astat);
+        long b = a_blocks;
+        pthread_mutex_unlock(&astat);
+        double t = now_ms();
+        if (b != seen) { seen = b; since = t; }
+        else if (t - since > A_STALL_MS) {
+            logf_("audio: no data for %.0f ms (%ld blocks; device gone or re-enumerated), stream dead", t - since, b);
+            a_dead = 1;
+            break;
+        }
     }
     logf_("audio event thread down");
     return NULL;
@@ -818,52 +835,77 @@ static void audio_close_locked(void) {
 JNIEXPORT jstring JNICALL FN(nativeAudioOpen)(JNIEnv *env, jclass cls, jbyteArray fw) {
     (void)cls;
     pthread_mutex_lock(&amu);
-    if (actx) { pthread_mutex_unlock(&amu); return js(env, "audio already open\n"); }
+    if (actx && !a_dead) { pthread_mutex_unlock(&amu); return js(env, "audio already open\n"); }
+    if (actx) { logf_("audio: reopening a dead stream"); audio_close_locked(); }
     double t0 = now_ms();
-    int r = -1, attempt;
-    /* Attempt 0 may upload the firmware; the audio part then re-enumerates, which a libusb context
-     * on Android never notices (no netlink), so later attempts use a fresh context (rescan). */
-    for (attempt = 0; attempt < 6; attempt++) {
-        if (attempt) usleep(1500000);
-        r = libusb_init_context(&ausb, NULL, 0);
-        if (r < 0) { ausb = NULL; continue; }
-        if (freenect_init(&actx, ausb) < 0) { actx = NULL; audio_close_locked(); r = -1; continue; }
-        freenect_set_log_level(actx, attempt ? FREENECT_LOG_NOTICE : FREENECT_LOG_INFO);
-        freenect_set_log_callback(actx, fn_log);
-        freenect_select_subdevices(actx, FREENECT_DEVICE_AUDIO);
-        if (fw) {
-            jsize n = (*env)->GetArrayLength(env, fw);
-            a_fw = malloc(n);
-            (*env)->GetByteArrayRegion(env, fw, 0, n, (jbyte *)a_fw);
-            freenect_set_fw_address_nui(actx, a_fw, (unsigned)n);
+    int r = -1, attempt = 0, pass;
+    /* A pass opens and starts the stream, then waits for the first samples. After a firmware upload
+     * the audio part may re-enumerate once more right after the open (seen on a cold start,
+     * 2026-10-17): no data arrives, so the pass closes everything and tries again. */
+    for (pass = 0; pass < 3; pass++) {
+        if (pass) { logf_("audio: stream died right after the open, reopening (pass %d)", pass + 1); usleep(1500000); }
+        /* Attempt 0 may upload the firmware; the audio part then re-enumerates, which a libusb context
+         * on Android never notices (no netlink), so later attempts use a fresh context (rescan). */
+        for (attempt = 0; attempt < 6; attempt++) {
+            if (attempt) usleep(1500000);
+            r = libusb_init_context(&ausb, NULL, 0);
+            if (r < 0) { ausb = NULL; continue; }
+            if (freenect_init(&actx, ausb) < 0) { actx = NULL; audio_close_locked(); r = -1; continue; }
+            freenect_set_log_level(actx, attempt ? FREENECT_LOG_NOTICE : FREENECT_LOG_INFO);
+            freenect_set_log_callback(actx, fn_log);
+            freenect_select_subdevices(actx, FREENECT_DEVICE_AUDIO);
+            if (fw) {
+                jsize n = (*env)->GetArrayLength(env, fw);
+                a_fw = malloc(n);
+                (*env)->GetByteArrayRegion(env, fw, 0, n, (jbyte *)a_fw);
+                freenect_set_fw_address_nui(actx, a_fw, (unsigned)n);
+            }
+            r = freenect_open_device(actx, &adev, 0);
+            if (r >= 0) break;
+            adev = NULL;
+            audio_close_locked();
+            logf_("audio: open attempt %d: %d", attempt, r);
+            if (!fw && attempt == 0) break; /* bootloader without firmware: nothing will change */
         }
-        r = freenect_open_device(actx, &adev, 0);
-        if (r >= 0) break;
-        adev = NULL;
+        if (r < 0) {
+            pthread_mutex_unlock(&amu);
+            return js(env, "ERROR audio open: %d after %.0f ms, %d attempts (see the Kinect log)\n", r, now_ms() - t0, attempt);
+        }
+        logf_("audio: open after %d attempt(s), %.0f ms", attempt + 1, now_ms() - t0);
+        pthread_mutex_lock(&astat);
+        memset(a_sq, 0, sizeof a_sq); memset(a_xc, 0, sizeof a_xc);
+        a_n = a_total = a_blocks = 0; a_peak = 0; a_rate = 0; a_hist_n = 0; a_dir = NAN;
+        for (int c = 0; c < 5; c++) a_db[c] = -120;
+        a_t0 = now_ms();
+        if (!aka) aka = ka_new((int)A_RATE, MIC_X);
+        else ka_reset(aka);
+        pthread_mutex_unlock(&astat);
+        freenect_set_audio_in_callback(adev, audio_in);
+        r = freenect_start_audio(adev);
+        a_streaming = r == 0;
+        a_dead = 0;
+        a_running = 1;
+        a_started = pthread_create(&a_thread, NULL, a_loop, NULL) == 0;
+        if (!a_streaming || !a_started) break;
+        /* Healthy = samples still arriving 1.0-1.5 s after the start (the extra re-enumeration came
+         * ~0.7 s after the open, after a few good transfers). Up to 3 s. */
+        long prev = -1;
+        int healthy = 0;
+        for (int i = 0; i < 6 && !a_dead && !healthy; i++) {
+            usleep(500000);
+            pthread_mutex_lock(&astat);
+            long b = a_blocks;
+            pthread_mutex_unlock(&astat);
+            healthy = i >= 2 && b > 0 && b > prev;
+            prev = b;
+        }
+        if (healthy && !a_dead) break;
         audio_close_locked();
-        logf_("audio: open attempt %d: %d", attempt, r);
-        if (!fw && attempt == 0) break; /* bootloader without firmware: nothing will change */
+        r = -2;
     }
-    if (r < 0) {
-        pthread_mutex_unlock(&amu);
-        return js(env, "ERROR audio open: %d after %.0f ms, %d attempts (see the Kinect log)\n", r, now_ms() - t0, attempt);
-    }
-    logf_("audio: open after %d attempt(s), %.0f ms", attempt + 1, now_ms() - t0);
-    pthread_mutex_lock(&astat);
-    memset(a_sq, 0, sizeof a_sq); memset(a_xc, 0, sizeof a_xc);
-    a_n = a_total = a_blocks = 0; a_peak = 0; a_rate = 0; a_hist_n = 0; a_dir = NAN;
-    for (int c = 0; c < 5; c++) a_db[c] = -120;
-    a_t0 = now_ms();
-    if (!aka) aka = ka_new((int)A_RATE, MIC_X);
-    else ka_reset(aka);
-    pthread_mutex_unlock(&astat);
-    freenect_set_audio_in_callback(adev, audio_in);
-    r = freenect_start_audio(adev);
-    a_streaming = r == 0;
-    a_running = 1;
-    a_started = pthread_create(&a_thread, NULL, a_loop, NULL) == 0;
     pthread_mutex_unlock(&amu);
-    return js(env, "audio open in %.0f ms, start_audio=%d\n", now_ms() - t0, r);
+    if (r == -2) return js(env, "ERROR audio open: no data after %d passes, %.0f ms (see the Kinect log)\n", pass, now_ms() - t0);
+    return js(env, "audio open in %.0f ms (pass %d), start_audio=%d\n", now_ms() - t0, pass + 1, r);
 }
 
 JNIEXPORT jstring JNICALL FN(nativeAudioClose)(JNIEnv *env, jclass cls) {
@@ -881,7 +923,7 @@ JNIEXPORT jdoubleArray JNICALL FN(nativeAudioStats)(JNIEnv *env, jclass cls) {
     (void)cls;
     double v[13 + 64];
     pthread_mutex_lock(&astat);
-    v[0] = a_streaming && actx ? 1 : 0;
+    v[0] = a_streaming && actx && !a_dead ? 1 : 0;
     v[1] = a_rate;
     for (int c = 0; c < 5; c++) v[2 + c] = a_db[c];
     v[7] = a_peak_db;

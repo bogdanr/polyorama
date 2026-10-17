@@ -52,6 +52,9 @@
       },
       "kinect_presence": {
         "name": "Prezență (Kinect)"
+      },
+      "connected": {
+        "name": "Conectat"
       }
     },
     "button": {
@@ -239,6 +242,15 @@
       },
       "mask": {
         "name": "Forma luminii"
+      },
+      "set_net_diag": {
+        "name": "Alerte de conexiune"
+      },
+      "set_net_diag_corner": {
+        "name": "Colțul alertei de conexiune"
+      },
+      "set_wifi_keepalive": {
+        "name": "Wi-Fi mereu treaz"
       }
     },
     "text": {

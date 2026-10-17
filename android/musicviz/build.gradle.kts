@@ -34,3 +34,8 @@ android {
 
     lint { abortOnError = false }
 }
+
+dependencies {
+    // ThermalPolicy / FramePacer (pure Kotlin): hy300-build :musicviz:testDebugUnitTest
+    testImplementation("org.jetbrains.kotlin:kotlin-test-junit:1.9.24")
+}

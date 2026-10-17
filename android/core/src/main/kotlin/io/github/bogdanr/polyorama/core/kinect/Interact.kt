@@ -9,8 +9,10 @@ import kotlin.math.min
  * phases 3-8): pure functions and small state machines over [BodyFrame] people, unit-tested in core.
  * Nothing here draws or talks to the network.
  *
- * Image convention (as in [BodyFrame]): u,v 0..1 of the depth image as the camera sees it, v down.
- * The wall shows a mirror: image u = 1 is the wall's left edge.
+ * Image convention (as in [BodyFrame]): u,v 0..1 of the depth image as libfreenect delivers it, v down.
+ * The wall shows a mirror. The Kinect's depth image is already a mirror image (owner test
+ * 2026-10-16: walking left to right moved the costume right to left while we flipped it again), so
+ * image u = 0 is the wall's left edge. Every image-to-wall side decision goes through [Mirror.wallU].
  */
 
 /** Interactive effect chosen per unit (setting `kinect_interactive`). */
@@ -24,11 +26,22 @@ enum class InteractiveMode(val id: String) {
 }
 
 /**
- * Mirror mapping (plan D4, no calibration): the depth image on this wall, left/right mirrored,
- * standing on the bottom edge, [SCALE] of the wall height, centred. GL coordinates (y up), px.
+ * Mirror mapping (plan D4, no calibration): the depth image on this wall as a mirror, standing on
+ * the bottom edge, [SCALE] of the wall height, centred. GL coordinates (y up), px.
  */
 object Mirror {
     const val SCALE = 0.9f
+    /**
+     * The depth image is already mirrored (the Kinect sends it that way): it goes on the wall
+     * without a flip. The one switch for every left/right decision in this file and the agent.
+     */
+    const val IMAGE_MIRRORED = true
+
+    /** Wall u (0 = the wall's left edge) of image u. */
+    fun wallU(u: Float) = if (IMAGE_MIRRORED) u else 1f - u
+
+    /** +1 when growing image u (and [xMetres]) moves right on the wall, else -1. */
+    val wallSign get() = if (IMAGE_MIRRORED) 1f else -1f
     /** Depth image aspect (640x480). */
     const val ASPECT = 4f / 3f
 
@@ -42,7 +55,7 @@ object Mirror {
     /** Wall px (GL, y up) of image point ([u], [v]). */
     fun toWall(u: Float, v: Float, w: Int, h: Int): FloatArray {
         val f = frame(w, h)
-        return floatArrayOf(f[0] + (1f - u) * f[2], f[1] + (1f - v) * f[3])
+        return floatArrayOf(f[0] + wallU(u) * f[2], f[1] + (1f - v) * f[3])
     }
 
     /** Horizontal camera metres of an image point at depth [d] (57° horizontal field of view). */
@@ -105,12 +118,12 @@ class Costumes(private val holdMs: Long = 1000, private val toggleMs: Long = 700
             var t = tracks[p.id]
             if (t == null) {
                 val heir = lost.minByOrNull { dist2(it.x, it.z, p.x, p.z) }?.takeIf { dist2(it.x, it.z, p.x, p.z) < 0.6f * 0.6f }
-                t = if (heir != null) { lost.remove(heir); heir } else Track(cu > 0.5f, false, p.x, p.z, tMs)
+                t = if (heir != null) { lost.remove(heir); heir } else Track(cu < 0.5f, false, p.x, p.z, tMs)
                 tracks[p.id] = t
             }
             t.x = p.x; t.z = p.z; t.seen = tMs
-            if (t.leftHalf && cu < 0.45f) t.leftHalf = false
-            else if (!t.leftHalf && cu > 0.55f) t.leftHalf = true
+            if (t.leftHalf && cu > 0.55f) t.leftHalf = false
+            else if (!t.leftHalf && cu < 0.45f) t.leftHalf = true
             if (handsOnHead(p)) {
                 if (t.handsOnHeadSince < 0) t.handsOnHeadSince = tMs
                 if (!t.toggled && tMs - t.handsOnHeadSince >= toggleMs) { t.flip = !t.flip; t.toggled = true }
@@ -122,8 +135,8 @@ class Costumes(private val holdMs: Long = 1000, private val toggleMs: Long = 700
     }
 
     companion object {
-        /** Centre of the bounding box (160x120 grid) as image u. */
-        fun centreU(p: BodyFrame.Person) = (p.u0 + p.u1) / 2f / 160f
+        /** Centre of the bounding box (160x120 grid) as wall u (0 = the wall's left edge). */
+        fun centreU(p: BodyFrame.Person) = Mirror.wallU((p.u0 + p.u1) / 2f / 160f)
 
         fun handsOnHead(p: BodyFrame.Person): Boolean {
             if (!p.hasHead || !p.hasHand(0) || !p.hasHand(1)) return false
@@ -200,8 +213,8 @@ class Gestures(private val engageMs: Long = 1000, private val idleMs: Long = 500
         val a = hist.first(); val b = hist.last()
         val dx = b[1] - a[1]
         val dd = b[2] - a[2]
-        // camera x right = the person's left: on the mirrored wall a move to their right is wall-right
-        val dxWall = -dx
+        // on the mirror wall a move to the person's own right is wall-right
+        val dxWall = dx * Mirror.wallSign
         return when {
             abs(dxWall) > SWIPE_M && abs(dd) < 0.2f -> fire(if (dxWall > 0) G.SWIPE_RIGHT else G.SWIPE_LEFT, tMs, 700)
             dd < -PUSH_M && abs(dx) < 0.15f -> fire(G.PUSH, tMs, 900)

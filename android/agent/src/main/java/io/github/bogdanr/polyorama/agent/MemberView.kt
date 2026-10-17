@@ -24,7 +24,7 @@ class MemberView(private val svc: AgentService) {
         private const val RETRY_MS = 5_000L
         /** The member pings every 15 s: a silent stream is dead after this. */
         private const val READ_MS = 40_000
-        private val KEPT = setOf("status", "telemetry", "launcher", "guard", "alarm", "power", "settings", "kinect")
+        private val KEPT = setOf("status", "telemetry", "launcher", "guard", "alarm", "power", "settings", "kinect", "net")
     }
 
     private class Link(val unit: String) {
@@ -133,6 +133,9 @@ class MemberView(private val svc: AgentService) {
             "connected" to connected(unit), "error" to error(unit),
             "status" to raw("status"), "telemetry" to raw("telemetry"), "launcher" to raw("launcher"),
             "guard" to raw("guard"), "alarm" to raw("alarm"), "power" to raw("power"), "kinect" to raw("kinect"),
+            // How this unit last described its connection (plan connection-diagnostics 4.2): kept
+            // while it is unreachable, so Home Assistant can still say what it saw before.
+            "net" to raw("net"),
         )
     }
 }

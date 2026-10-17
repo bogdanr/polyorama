@@ -1,0 +1,20 @@
+--- a/src/libprojectM/ProjectM.cpp
++++ b/src/libprojectM/ProjectM.cpp
+@@ -186,7 +186,16 @@
+ 
+     if (m_transition != nullptr && m_transitioningPreset != nullptr)
+     {
+-        m_transition->Draw(*m_activePreset, *m_transitioningPreset, renderContext, audioData);
++        // HY300 PATCH: the transition shader maps gl_FragCoord with iResolution (the context's
++        // viewport size); it draws into the output, so give it the output size, otherwise a
++        // scaled output shows the blend in one corner and smears the rest.
++        auto transitionContext = renderContext;
++        if (hy300Scaled)
++        {
++            transitionContext.viewportSizeX = static_cast<int>(m_outputWidth);
++            transitionContext.viewportSizeY = static_cast<int>(m_outputHeight);
++        }
++        m_transition->Draw(*m_activePreset, *m_transitioningPreset, transitionContext, audioData);
+     }
+     else
+     {

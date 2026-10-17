@@ -86,7 +86,7 @@ class SettingsActivity : Activity() {
                 p.lang = cycle(p.lang, it)
                 recreate() // labels are read once per instance: rebuild them in the new language
             },
-        ) + listOf(
+        ) + netRows() + listOf(
             // The old "Projector" page (menu plan v8: System holds what is rarely used). OK runs
             // the action on the launcher, which comes back in front for it.
             action(R.string.card_standby_wall, R.string.card_standby_wall_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_STANDBY_WALL),
@@ -95,6 +95,36 @@ class SettingsActivity : Activity() {
             action(R.string.card_identify, R.string.card_identify_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_IDENTIFY),
             action(R.string.card_geometry, R.string.card_geometry_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_GEOMETRY),
             action(R.string.card_status, R.string.card_status_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_STATUS),
+        )
+    }
+
+    /**
+     * Connection diagnostics (plan connection-diagnostics v1, 2.3): on the wall too, since the web
+     * UI may be out of reach exactly while debugging a drop. Alerts are a cluster value; a wall
+     * with its own override changes that override here (and says so).
+     */
+    private fun netRows(): List<Row> {
+        fun setting(key: String, opts: List<String>, d: Int, here: Boolean) {
+            val svc = AgentService.instance ?: return
+            val cur = svc.settings.effective(key) ?: opts[0]
+            val next = opts[Math.floorMod(opts.indexOf(cur).coerceAtLeast(0) + d, opts.size)]
+            val k = if (here && svc.settings.overridden(key)) "override.$key" else key
+            svc.settings.set(mapOf(k to next), "remote").error?.let { io.github.bogdanr.polyorama.agent.AgentLog.add("settings by remote: $it") }
+        }
+        fun value(key: String, def: String) = AgentService.instance?.settings?.effective(key) ?: def
+        fun text(key: String, v: String) = resources.getIdentifier("${key}_$v", "string", packageName).takeIf { it != 0 }?.let { getString(it) } ?: v
+        return listOf(
+            Row(getString(R.string.cs_net_diag), {
+                val t = text("net_diag", value("net_diag", "off"))
+                if (AgentService.instance?.settings?.overridden("net_diag") == true) getString(R.string.set_net_diag_here, t) else t
+            }, getString(R.string.set_net_diag_hint)) { setting("net_diag", listOf("off", "corner", "full"), it, here = true) },
+            Row(getString(R.string.cs_net_diag_corner), { text("net_diag_corner", value("net_diag_corner", "tr")) },
+                getString(R.string.set_net_corner_hint)) { setting("net_diag_corner", listOf("tl", "tr", "br", "bl"), it, here = false) },
+            Row(getString(R.string.cs_wifi_keepalive), { text("wifi_keepalive", value("wifi_keepalive", "never")) },
+                getString(R.string.set_wifi_keepalive_hint)) { setting("wifi_keepalive", listOf("never", "auto", "always"), it, here = true) },
+            Row(getString(R.string.set_net_try), { getString(R.string.set_do) }, getString(R.string.set_net_try_hint)) { d ->
+                if (d > 0) { AgentService.instance?.netOrNull?.preview(20); finish() }
+            },
         )
     }
 
@@ -394,8 +424,17 @@ class StatusView(ctx: Context) : View(ctx) {
                 ctx.getString(R.string.st_remote) to if (view.clustered) ctx.getString(R.string.st_remote_group, view.active + 1) else ctx.getString(R.string.st_remote_solo),
                 ctx.getString(R.string.st_live) to view.live.joinToString("  ") { "${it + 1}" }.ifEmpty { ctx.getString(R.string.st_live_only_me) },
                 ctx.getString(R.string.st_packets) to ctx.getString(R.string.st_packets_value, c.rx, c.tx),
-                ctx.getString(R.string.st_peers) to p.peers.ifEmpty { listOf("—") }.joinToString(", "),
-            )
+            ) + (svc.netOrNull?.let { n ->
+                // Connection diagnostics (plan 3.4): this wall's link and how it hears the others.
+                // Replaces the legacy peers line (empty since the cluster migration).
+                val s = n.health.snapshot(android.os.SystemClock.elapsedRealtime())
+                val head = s.problem?.let { NetText.headlineText(ctx, it) + " · " } ?: ""
+                listOf(
+                    ctx.getString(R.string.st_net) to head + NetText.link(ctx, s) + " · " + NetText.router(ctx, s),
+                    ctx.getString(R.string.st_net_walls) to NetText.links(ctx, s) + " · " +
+                        ctx.getString(R.string.net_counts, s.counters.linkDrops + s.counters.peerDrops, s.counters.blips, s.counters.cmdFail),
+                )
+            } ?: listOf(ctx.getString(R.string.st_peers) to p.peers.ifEmpty { listOf("—") }.joinToString(", ")))
         }
 
         override fun onDraw(c: Canvas) {

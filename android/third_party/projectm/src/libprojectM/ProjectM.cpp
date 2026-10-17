@@ -167,20 +167,35 @@ void ProjectM::RenderFrame()
     m_activePreset->RenderFrame(audioData, renderContext);
 
     // ToDo: Allow external apps to provide a custom target framebuffer.
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-    glViewport(0, 0, renderContext.viewportSizeX, renderContext.viewportSizeY);
+    // HY300 PATCH: they can (SetOutput): the final copy goes to m_outputFramebuffer at the output
+    // size, so presets render at the (smaller) window size and are upscaled in this same pass.
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_outputFramebuffer);
+    const bool hy300Scaled = m_outputWidth > 0 && m_outputHeight > 0;
+    glViewport(0, 0, hy300Scaled ? m_outputWidth : renderContext.viewportSizeX,
+               hy300Scaled ? m_outputHeight : renderContext.viewportSizeY);
+    m_textureCopier->SetLinearFiltering(hy300Scaled &&
+                                        (m_outputWidth != m_windowWidth || m_outputHeight != m_windowHeight));
 
 #ifdef USE_GLES
     // On WebGL2 / Chrome ANGLE, the default framebuffer's draw buffer must
     // be explicitly set to GL_BACK after preset rendering, which may leave
     // per-FBO draw buffer state that leaks into FBO 0 on some drivers.
-    GLenum backBuf = GL_BACK;
+    GLenum backBuf = m_outputFramebuffer == 0 ? GL_BACK : GL_COLOR_ATTACHMENT0; // HY300 PATCH
     glDrawBuffers(1, &backBuf);
 #endif
 
     if (m_transition != nullptr && m_transitioningPreset != nullptr)
     {
-        m_transition->Draw(*m_activePreset, *m_transitioningPreset, renderContext, audioData);
+        // HY300 PATCH: the transition shader maps gl_FragCoord with iResolution (the context's
+        // viewport size); it draws into the output, so give it the output size, otherwise a
+        // scaled output shows the blend in one corner and smears the rest.
+        auto transitionContext = renderContext;
+        if (hy300Scaled)
+        {
+            transitionContext.viewportSizeX = static_cast<int>(m_outputWidth);
+            transitionContext.viewportSizeY = static_cast<int>(m_outputHeight);
+        }
+        m_transition->Draw(*m_activePreset, *m_transitioningPreset, transitionContext, audioData);
     }
     else
     {
@@ -230,6 +245,14 @@ void ProjectM::SetWindowSize(uint32_t width, uint32_t height)
     /** Stash the new dimensions */
     m_windowWidth = width;
     m_windowHeight = height;
+}
+
+// HY300 PATCH: see ProjectM.hpp.
+void ProjectM::SetOutput(uint32_t framebuffer, uint32_t width, uint32_t height)
+{
+    m_outputFramebuffer = framebuffer;
+    m_outputWidth = width;
+    m_outputHeight = height;
 }
 
 void ProjectM::StartPresetTransition(std::unique_ptr<Preset>&& preset, bool hardCut)

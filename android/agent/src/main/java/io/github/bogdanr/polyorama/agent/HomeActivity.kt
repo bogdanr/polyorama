@@ -28,6 +28,9 @@ import io.github.bogdanr.polyorama.agent.launcher.L10n
 import io.github.bogdanr.polyorama.agent.launcher.Lang
 import io.github.bogdanr.polyorama.agent.launcher.LauncherPrefs
 import io.github.bogdanr.polyorama.agent.launcher.MenuView
+import io.github.bogdanr.polyorama.agent.launcher.NetDiagView
+import io.github.bogdanr.polyorama.agent.launcher.NetText
+import io.github.bogdanr.polyorama.core.net.NetHealth
 import io.github.bogdanr.polyorama.agent.launcher.Peers
 import io.github.bogdanr.polyorama.agent.launcher.SettingsActivity
 import io.github.bogdanr.polyorama.agent.launcher.StatusView
@@ -239,6 +242,102 @@ class HomeActivity : Activity(), Cluster.Listener {
         bodyShown = show
     }
 
+    // ---- Connection hint (plan connection-diagnostics v1, phase 3) ------------------------------
+
+    private var netView: NetDiagView? = null
+    /** The window attached now: null, "full" or "corner:<tl|tr|bl|br>". */
+    private var netWin: String? = null
+    private val netTick = object : Runnable {
+        override fun run() { netRender(); handler.postDelayed(this, 1000) }
+    }
+
+    /**
+     * Once a second while the launcher is in front: what the connection hint shows here. Nothing
+     * with alerts off, in setup, on the Status page (it has the numbers) or with the lamp off. The
+     * full card falls back to the corner for passing states (slow, back), during play scenes and
+     * the Kinect body layer, and once OK hid it. With the menu open, the menu's top line takes
+     * the top-right hint over (same dots, same two lines).
+     */
+    private fun netRender() {
+        val svc = AgentService.instance
+        val n = svc?.netOrNull
+        val v = try { n?.view() } catch (e: Exception) { null }
+        val st = cluster?.node?.state
+        val p = v?.snap?.problem
+        var want: String? = null
+        if (v != null && p != null && v.mode != "off" && resumed && !isFinishing && !setupOn &&
+            st?.overlay != Overlay.STATUS && svc?.power?.interactive != false) {
+            val play = st?.overlay == Overlay.SCENE && Scenes.byId(st.scene)?.section == io.github.bogdanr.polyorama.core.scene.Section.PLAY
+            val passing = p.kind == NetHealth.Kind.SLOW || p.kind == NetHealth.Kind.PEER_SLOW || p.kind == NetHealth.Kind.PEER_BACK
+            want = if (v.mode == "full" && !v.fullDismissed && !play && !bodyShown && !passing) "full" else "corner:${v.corner}"
+        }
+        // The menu's top line is the top-right corner: hand the hint to it.
+        val menuTakes = want == "corner:tr" && menu.visibility == View.VISIBLE
+        val (who, rest) = if (menuTakes && p != null) NetText.headline(this, p) else (null to null)
+        val nums = if (menuTakes && v != null) NetText.numbers(this, v.snap, p) else null
+        if (menu.netRest != rest || menu.netNumbers != nums || menu.netWho != who) {
+            menu.netWho = who; menu.netRest = rest; menu.netNumbers = nums
+            menu.netWallColor = if (p != null) Design.accent(p.wall) else 0
+            menu.invalidate()
+        }
+        if (menuTakes) want = null
+        if (want != netWin && netWin != null && want != null) netWindow(null, immediate = true)
+        if (want == null) { netView?.set(null); return }
+        if (netWin == null) netWindow(want)
+        netView?.set(NetDiagView.Model(v!!, want == "full", Design.accent(prefs.wall), showMs()))
+    }
+
+    /** Attach the hint's window for [kind] (fades in), or drop it ([immediate]: no fade). */
+    private fun netWindow(kind: String?, immediate: Boolean = false) {
+        if (kind == null) {
+            val old = netView ?: return
+            if (immediate || netWin == null) {
+                try { if (old.isAttachedToWindow) windowManager.removeViewImmediate(old) } catch (e: Exception) { /* gone */ }
+                netView = null
+                netWin = null
+            } else old.set(null)
+            return
+        }
+        val token = window.decorView.windowToken ?: return
+        val dw = window.decorView.width.takeIf { it > 0 } ?: 1920
+        val dh = window.decorView.height.takeIf { it > 0 } ?: 1080
+        val full = kind == "full"
+        val corner = kind.substringAfter(':', "tr")
+        val lp = WindowManager.LayoutParams(
+            if (full) MATCH_PARENT else (dw * NetDiagView.CW / Design.W).toInt(),
+            if (full) MATCH_PARENT else (dh * NetDiagView.CH / Design.H).toInt(),
+            WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            this.token = token
+            title = "Polyorama connection hint"
+            gravity = (if (corner.startsWith("b")) Gravity.BOTTOM else Gravity.TOP) or
+                (if (corner.endsWith("l")) Gravity.LEFT else Gravity.RIGHT)
+        }
+        val v = NetDiagView(this)
+        v.onHidden = { handler.post { if (netView === v) netWindow(null, immediate = true) } }
+        try {
+            windowManager.addView(v, lp)
+            netView = v
+            netWin = kind
+        } catch (e: Exception) {
+            AgentLog.add("net: hint window: ${e.message}")
+        }
+    }
+
+    /** OK / Back while the full card shows: hide it on every wall until the next drop (plan 3.5). */
+    private fun netDismissKey(e: KeyEvent): Boolean {
+        if (netWin != "full" || netView == null) return false
+        if (e.keyCode !in setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BACK)) return false
+        if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) {
+            thread(name = "net-dismiss") { AgentService.instance?.netOrNull?.dismiss(fanout = true) }
+            handler.postDelayed(::netRender, 150)
+        }
+        return true
+    }
+
     /** The room or its setup session changed (any unit, any editor): redraw on the main thread. */
     private val roomChanged: () -> Unit = { handler.post { if (!isFinishing) render() } }
 
@@ -253,6 +352,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         handler.removeCallbacksAndMessages(null)
         stripWindow(false)
         bodyWindow(false)
+        netWindow(null, immediate = true)
         AgentService.instance?.kinectFx?.let { if (it.onUpdate === bodyUpdate) it.onUpdate = null }
         super.onDestroy()
     }
@@ -277,6 +377,8 @@ class HomeActivity : Activity(), Cluster.Listener {
         if (sweepPending) { sweepPending = false; wakeSweep() }
         resumed = true
         handler.post(::bodySync)
+        handler.removeCallbacks(netTick)
+        handler.post(netTick)
         bootOnce()
     }
 
@@ -287,6 +389,8 @@ class HomeActivity : Activity(), Cluster.Listener {
         stripWindow(false)
         resumed = false
         bodyWindow(false)
+        handler.removeCallbacks(netTick)
+        netWindow(null, immediate = true)
         scene.onPause()
         if (launchedExternal) cluster?.setOverlay(Overlay.EXTERNAL)
         super.onPause()
@@ -301,6 +405,13 @@ class HomeActivity : Activity(), Cluster.Listener {
         handler.postDelayed(::render, (t.untilMs - showMs()).coerceAtLeast(0) + 100)
     }
 
+    /** A scene trial started or ended on this wall (`POST /api/scene/trial`): redraw now, and at its end. */
+    fun sceneTrialChanged() {
+        handler.post(::render)
+        val t = io.github.bogdanr.polyorama.agent.scene.ScenePreview.trial ?: return
+        handler.postDelayed(::render, (t.untilMs - showMs()).coerceAtLeast(0) + 100)
+    }
+
     // ---- Input -------------------------------------------------------------------------------
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
@@ -311,6 +422,7 @@ class HomeActivity : Activity(), Cluster.Listener {
             Events.publish("key", Json.write(Json.obj("key" to (k?.name?.lowercase() ?: KeyEvent.keyCodeToString(e.keyCode).removePrefix("KEYCODE_").lowercase()),
                 "code" to e.keyCode, "mapped" to (k != null))))
         }
+        if (netDismissKey(e)) return true
         if (k == null) return super.dispatchKeyEvent(e) // volume, Power, PRJ_*: the system's
         val c = cluster ?: return true
         if (e.action == KeyEvent.ACTION_DOWN) c.local(k, e.repeatCount, e.isLongPress)
@@ -369,7 +481,9 @@ class HomeActivity : Activity(), Cluster.Listener {
         status.activeMe = activeMe
         val sv = if (showStatus) View.VISIBLE else View.GONE
         if (status.visibility != sv) status.visibility = sv
-        val menuHere = !setupOn && !showStatus && !lightOn && !picking && menuOpen && (activeMe || !clustered)
+        // A scene on trial here (POST /api/scene/trial) covers this wall alone, menu included.
+        val sceneTrial = io.github.bogdanr.polyorama.agent.scene.ScenePreview.active(showMs())
+        val menuHere = sceneTrial == null && !setupOn && !showStatus && !lightOn && !picking && menuOpen && (activeMe || !clustered)
         // Panorama: once the focus rests on an item, the other walls show it (no preview while
         // moving across the moods, so they don't flicker).
         val layout = v.layout
@@ -415,6 +529,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         } else {
             menu.visibility = View.INVISIBLE
         }
+        netRender() // the menu may take the corner hint over (or give it back)
 
         // Idle content where the menu isn't shown (or behind the "Ambient" tile).
         idle.wall = me
@@ -441,7 +556,8 @@ class HomeActivity : Activity(), Cluster.Listener {
         val ambientFps = if (hot) 10 else 20
         // The previewed or running item decides what the other walls show (menu plan v6).
         val ambientAsked = (preview == null && s.overlay == Overlay.AMBIENT) || preview == io.github.bogdanr.polyorama.core.catalog.Catalog.AMBIENT
-        val shownDef = if (preview != null) Scenes.byId(preview) else sceneDef
+        // A scene on trial here (POST /api/scene/trial) wins over the shared state on this wall.
+        val shownDef = sceneTrial?.def ?: if (preview != null) Scenes.byId(preview) else sceneDef
         // The aurora item (running or previewed) is the field, whatever idle walls are set to:
         // with "Clock" it used to show the clock instead. The setting only decides what the
         // other walls show while the menu is open over an empty room.
@@ -458,6 +574,11 @@ class HomeActivity : Activity(), Cluster.Listener {
             // The menu (active wall) or the picker's numbers (every wall) are in the launcher
             // window, under the scene surface: the scene steps aside while they show.
             renderScene(s, shownDef, activeMe || !clustered, walls, preview != null, covered = menuHere || picking)
+            // Music visuals (M1.2): their own screen, on every wall where nothing else covers it.
+            // The other walls keep it while the menu is open on the active wall, also while the
+            // focus rests on its own tile (a "preview" of what already runs).
+            musicScreen(sceneDef == Scenes.MUSIC && sceneTrial == null && (preview == null || preview == io.github.bogdanr.polyorama.core.catalog.Catalog.MUSIC) && !menuHere &&
+                !picking && !setupOn && !showStatus && !lightOn && !recreating && ShapePreview.active(showMs()) == null)
         } catch (e: Exception) {
             CrashLog.caught("scene ${shownDef?.id}", e)
             runCatching { scene.stop() }
@@ -478,6 +599,31 @@ class HomeActivity : Activity(), Cluster.Listener {
         }
         lastActive = v.active
         updateClock()
+    }
+
+    private var musicLaunchedAt = 0L
+
+    /**
+     * Open or close the music visuals screen on this wall (plan kinect-instruments-v5 M1.2). It
+     * follows the shared state like a scene: not through [external], so the overlay stays SCENE
+     * and the other walls keep playing. Back on that screen opens the menu, which closes it here.
+     */
+    private fun musicScreen(want: Boolean) {
+        val open = io.github.bogdanr.polyorama.agent.launcher.MusicActivity.current
+        if (!want) {
+            if (open != null && !open.isFinishing) open.finish()
+            musicLaunchedAt = 0L
+            return
+        }
+        if (open != null && !open.isFinishing) return
+        val now = SystemClock.uptimeMillis()
+        if (musicLaunchedAt != 0L && now - musicLaunchedAt < 3000) return // starting already
+        musicLaunchedAt = now
+        try {
+            startActivity(Intent(this, io.github.bogdanr.polyorama.agent.launcher.MusicActivity::class.java))
+        } catch (e: Exception) {
+            CrashLog.caught("music screen", e)
+        }
     }
 
     /** The snap where this projector's picture really is in the room (room plan v7, E4). */
@@ -530,8 +676,26 @@ class HomeActivity : Activity(), Cluster.Listener {
             lampSnap = null
             return
         }
+        // A scene on trial (POST /api/scene/trial): this wall only, no strip, nothing shared.
+        io.github.bogdanr.polyorama.agent.scene.ScenePreview.active(showMs())?.let { t ->
+            scene.play(placed(SceneView.Snap(t.def, t.seed, t.t0Ms, t.params, me, wallsN)))
+            stripWindow(false)
+            sceneShown = 0L
+            lampSnap = null
+            return
+        }
         // A preview (menu plan v6): the focused item with its remembered settings, on this wall's
         // slice of the room, from the moment the focus came to rest; no strip, nothing saved.
+        // Music visuals have no SceneView picture: the music screen covers the wall ([musicScreen]),
+        // a preview of the tile shows the idle field.
+        if (def == Scenes.MUSIC) {
+            scene.stop()
+            stripWindow(false)
+            sceneShown = 0L
+            lampSnap = null
+            if (!preview) scenePrefs.save(def, def.normalize(s.params))
+            return
+        }
         if (preview && def != null) {
             scene.play(placed(SceneView.Snap(def, 0L, s.appliedMs, scenePrefs.params(def), me, wallsN)))
             stripWindow(false)
@@ -717,7 +881,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         cluster?.startScene(d, scenePrefs.params(d), java.util.Random().nextLong() and 0xFFFF_FFFFL)
     }
 
-    /** A catalogue item (menu plan v6): a scene, or the aurora field; the menu closes. */
+    /** A catalogue item (menu plan v6): a scene, the aurora field or the music visuals; the menu closes. */
     private fun startItem(id: String) {
         CrashLog.safeMode = false // someone chose something: back to normal
         if (id == io.github.bogdanr.polyorama.core.catalog.Catalog.AMBIENT) { cluster?.setOverlay(Overlay.AMBIENT); return }

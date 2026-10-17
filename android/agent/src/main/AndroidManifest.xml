@@ -15,6 +15,11 @@
          users when the temperature alarm changes level (CpuReport). Optional. -->
     <uses-permission android:name="android.permission.DUMP" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+    <!-- "Constelația" (life journey plan v4, S4/S8): the loudness of the output mix only
+         (Visualizer on session 0, peak/RMS: a level, never audio data). Runtime permission:
+         asked on first use, or `pm grant <pkg> android.permission.RECORD_AUDIO`. Optional: without
+         it the fixed rhythm runs. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- Standby plan v3 4.1: only same-signature apps (the probe's watchdog) may restart us through
          KickReceiver. Declared in both apps so install order doesn't matter. -->
@@ -42,6 +47,11 @@
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
+        </intent>
+        <!-- Constelația: which music app opens a pasted song link (never a browser). -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
         </intent>
     </queries>
 
@@ -102,9 +112,29 @@
             android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
+        <!-- Music visuals (plan kinect-instruments-v5 M1.1): projectM fed by the Kinect mics. -->
+        <activity
+            android:name=".launcher.MusicActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
         <service
             android:name=".AgentService"
             android:exported="false" />
+
+        <!-- Constelația (life journey plan v4, S0): "media control" access. It reads no
+             notification; Android only lets an app follow and pause another app's media session
+             while the user has enabled one of its notification listeners. -->
+        <service
+            android:name=".journey.MediaListener"
+            android:exported="true"
+            android:label="Polyorama media control"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
         <!-- Kinect in its own process (plan kinect-interactive D1): a hang or crash in libusb /
              libfreenect never takes the launcher or the lamp guard down; Android restarts it

@@ -39,6 +39,8 @@ export const ICONS = {
   CLOCK: `<circle cx="50" cy="50" r="36"/><path d="M50 28V50L64 60"/>`,
   ROOM: `<path d="M36 8H64V36H92V64H64V92H36V64H8V36H36ZM36 36H64V64H36Z"/>`,
   KINECT: `<rect x="8" y="26" width="84" height="30" rx="12"/><circle cx="30" cy="41" r="6"/><circle cx="70" cy="41" r="6"/><path d="M50 56V74M30 78H70"/>`,
+  // A framed picture (same as the launcher's FRAME): frame, mat, a hill and the sun.
+  FRAME: `<rect x="14" y="20" width="72" height="60"/><rect x="24" y="30" width="52" height="40"/><path d="M24 70L42 50L54 62L62 54L76 70"/><circle cx="64" cy="40" r="4"/>`,
 }
 
 /** `<svg>` markup for an icon name (unknown names fall back to GRID). */

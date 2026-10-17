@@ -15,6 +15,9 @@ object ProjectMNative {
     @JvmStatic external fun create(w: Int, h: Int, meshX: Int, meshY: Int, fps: Int, textureDirs: Array<String>?, listener: Listener?): Long
     @JvmStatic external fun destroy(h: Long)
     @JvmStatic external fun setSize(h: Long, w: Int, hh: Int)
+    /** Presets render at [rw]x[rh], the final copy upscales into the surface's [ow]x[oh]. */
+    @JvmStatic external fun setRenderSize(h: Long, rw: Int, rh: Int, ow: Int, oh: Int)
+    @JvmStatic external fun setFps(h: Long, fps: Int)
     @JvmStatic external fun render(h: Long)
     /** Any thread. [interleaved] holds frames*channels samples in -1..1; channels 1 or 2. */
     @JvmStatic external fun pushPcm(h: Long, interleaved: FloatArray, frames: Int, channels: Int)

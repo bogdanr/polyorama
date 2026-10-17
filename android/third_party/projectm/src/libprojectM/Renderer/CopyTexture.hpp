@@ -60,6 +60,12 @@ public:
      */
     auto Texture() -> std::shared_ptr<class Texture>;
 
+    /**
+     * HY300 PATCH: bilinear instead of nearest sampling, for a copy that scales (projectM
+     * rendered at a smaller internal size and upscaled in the final copy to the output).
+     */
+    void SetLinearFiltering(bool linear);
+
 private:
     /**
      * Updates the mesh
@@ -71,6 +77,8 @@ private:
     Shader m_shader;                                 //!< Simple textured shader
     Framebuffer m_framebuffer{1};                    //!< Framebuffer for drawing the flipped texture
     Sampler m_sampler{GL_CLAMP_TO_EDGE, GL_NEAREST}; //!< Texture sampler settings
+    Sampler m_linearSampler{GL_CLAMP_TO_EDGE, GL_LINEAR}; //!< HY300 PATCH: for scaling copies
+    bool m_linear{false};                            //!< HY300 PATCH: use m_linearSampler
 
     int m_width{};  //!< Last known framebuffer/texture width
     int m_height{}; //!< Last known framebuffer/texture height

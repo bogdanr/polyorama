@@ -43,8 +43,8 @@ class Telemetry(private val ctx: Context, private val svc: AgentService) {
          * alarm uses the same value); `lamp` is 0/1 and `alarm` 0 ok, 1 warn, 2 critical, both the
          * highest of the minute.
          */
-        val CHANNELS = listOf("temp_c", "cpu_pct", "mem_avail_mb", "fan", "wifi_dbm", "lamp", "alarm")
-        private val MAX_CHANNELS = setOf(CHANNELS.indexOf("lamp"), CHANNELS.indexOf("alarm"))
+        val CHANNELS = listOf("temp_c", "cpu_pct", "mem_avail_mb", "fan", "wifi_dbm", "lamp", "alarm", "gw_ms", "peer_loss")
+        private val MAX_CHANNELS = setOf(CHANNELS.indexOf("lamp"), CHANNELS.indexOf("alarm"), CHANNELS.indexOf("peer_loss"))
 
         /** The unit's temperature in m°C: the hotter of CPU and GPU, -1 if neither could be read. */
         fun tempMc(s: Snapshot): Int = maxOf(s.cpuMc, s.gpuMc)
@@ -254,6 +254,7 @@ class Telemetry(private val ctx: Context, private val svc: AgentService) {
         // preferred; Android's only once it is clearly past the build time.
         val histMs = svc.clock.showNs(System.nanoTime())?.div(1_000_000)
             ?: wall.takeIf { it > android.os.Build.TIME + 86_400_000L }
+        val (gwMs, peerLoss) = svc.netOrNull?.historySample() ?: (Double.NaN to Double.NaN)
         if (histMs != null) history.add(histMs, doubleArrayOf(
             if (temp > 0) temp / 1000.0 else Double.NaN,
             cpuPct,
@@ -262,6 +263,8 @@ class Telemetry(private val ctx: Context, private val svc: AgentService) {
             wifi?.rssi?.takeIf { it in -126..-1 }?.toDouble() ?: Double.NaN,
             if (lampOn) 1.0 else 0.0,
             level.ordinal.toDouble(),
+            gwMs,
+            peerLoss,
         ))
         if (mono - historySavedAt >= HISTORY_SAVE_MS) { historySavedAt = mono; saveHistory() }
         return interactive

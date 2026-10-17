@@ -197,6 +197,12 @@ auto CopyTexture::Texture() -> std::shared_ptr<class Texture>
     return m_framebuffer.GetColorAttachmentTexture(0, 0);
 }
 
+// HY300 PATCH: see CopyTexture.hpp.
+void CopyTexture::SetLinearFiltering(bool linear)
+{
+    m_linear = linear;
+}
+
 void CopyTexture::UpdateTextureSize(int width, int height)
 {
     if (m_width == width &&
@@ -217,7 +223,7 @@ void CopyTexture::Copy(bool flipVertical, bool flipHorizontal) const
     m_shader.SetUniformInt("texture_sampler", 0);
     m_shader.SetUniformInt2("flip", {flipHorizontal ? 1 : 0, flipVertical ? 1 : 0});
 
-    m_sampler.Bind(0);
+    (m_linear ? m_linearSampler : m_sampler).Bind(0); // HY300 PATCH: see SetLinearFiltering()
 
     glBindVertexArray(m_vaoID);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);

@@ -4,6 +4,9 @@
 #   HY300_UNIT=p2 bench.sh [presets_dir_on_host]
 # Presets (.milk) are pushed to /data/local/tmp/pmv_presets; without a dir only "idle://" runs.
 # Resolutions: 1280x720, 960x540, 640x360; meshes 48x32 and 32x24. Output also saved to $TMPDIR.
+# PMV_SCALES="1 0.75 0.5 0.375": instead, output 1280x720 (the screen) with presets rendered at
+# each scale and upscaled in the final copy (HY300 PATCH 0002), mesh ${PMV_MESH:-32 24}.
+# PMV_PIPELINE / PMV_DUMP are passed through to pmv_bench.
 set -e
 : "${ANDROID_HOME:?source /mnt/nvme0n1p6/hy300/env.sh first}"
 here=$(cd "$(dirname "$0")" && pwd)
@@ -35,10 +38,21 @@ if [ -n "${1:-}" ]; then
   done
 fi
 log=$TMPDIR/pmv_bench-${HY300_UNIT:-unit}-$(date +%Y%m%d-%H%M).txt
+pass=""
+[ -n "${PMV_PIPELINE:-}" ] && pass="$pass PMV_PIPELINE=$PMV_PIPELINE"
+[ -n "${PMV_DUMP:-}" ] && pass="$pass PMV_DUMP=$PMV_DUMP"
+if [ -n "${PMV_SCALES:-}" ]; then
+  for s in $PMV_SCALES; do
+    echo "== 1280 720 scale $s mesh ${PMV_MESH:-32 24}" | tee -a "$log"
+    timeout 600 adb shell "$pass PMV_SCALE=$s /data/local/tmp/pmv_bench 1280 720 150 ${PMV_MESH:-32 24} $list" 2>&1 | tee -a "$log"
+  done
+  echo "saved $log"
+  exit 0
+fi
 for res in "1280 720" "960 540" "640 360"; do
   for mesh in "48 32" "32 24"; do
     echo "== $res mesh $mesh" | tee -a "$log"
-    timeout 600 adb shell "/data/local/tmp/pmv_bench $res 150 $mesh $list" 2>&1 | tee -a "$log"
+    timeout 600 adb shell "$pass /data/local/tmp/pmv_bench $res 150 $mesh $list" 2>&1 | tee -a "$log"
   done
 done
 echo "saved $log"

@@ -44,7 +44,7 @@ enum { KB_BY_SHAPE = 0, KB_BY_HEIGHT = 1 };
 #define KB_P_POSTURE_BY_HEIGHT 32
 
 typedef struct {
-    float u, v;              /* image position, 0..1 (not mirrored) */
+    float u, v;              /* image position, 0..1, as the Kinect sends it (already a mirror image) */
     float d;                 /* distance from the camera, m */
     float y;                 /* height relative to the camera, gravity-aligned, m (up = +) */
     float conf;              /* hands: 0..1; head: 1 */

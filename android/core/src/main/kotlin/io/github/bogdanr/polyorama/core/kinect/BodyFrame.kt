@@ -12,8 +12,9 @@ import java.nio.ByteOrder
  * mask w, mask h, step ms. Then [count] people of 100 B and, with flag 1, an 80x60 silhouette bit mask
  * (row-major, MSB first).
  *
- * Coordinates: image u,v are 0..1 of the depth image as the camera sees it (not mirrored); metres are
- * gravity-aligned with the camera at the origin: x right, y up, z forward.
+ * Coordinates: image u,v are 0..1 of the depth image as the Kinect sends it, which is already a
+ * mirror image (see [Mirror.IMAGE_MIRRORED]); metres are gravity-aligned with the camera at the
+ * origin: x along growing u, y up, z forward.
  */
 class BodyFrame(
     val seq: Int,

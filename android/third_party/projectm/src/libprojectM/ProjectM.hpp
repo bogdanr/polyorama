@@ -90,6 +90,13 @@ public:
     void SetWindowSize(uint32_t width, uint32_t height);
 
     /**
+     * HY300 PATCH: where the final frame goes. Presets render at the window size; the last copy
+     * (or transition blend) draws into @a framebuffer (0 = default) at @a width x @a height,
+     * bilinear when that differs from the window size. 0 x 0 = window size (upstream behaviour).
+     */
+    void SetOutput(uint32_t framebuffer, uint32_t width, uint32_t height);
+
+    /**
      * @brief Sets the texture paths used to find images for presets.
      *
      * Setting new texture paths will clear the texture manager cache and reload textures.
@@ -189,6 +196,9 @@ private:
     uint32_t m_targetFps{35};          //!< Target frames per second.
     uint32_t m_windowWidth{0};            //!< EvaluateFrameData window width. If 0, nothing is rendered.
     uint32_t m_windowHeight{0};           //!< EvaluateFrameData window height. If 0, nothing is rendered.
+    uint32_t m_outputFramebuffer{0};      //!< HY300 PATCH: target of the final copy.
+    uint32_t m_outputWidth{0};            //!< HY300 PATCH: output size, 0 = window size.
+    uint32_t m_outputHeight{0};           //!< HY300 PATCH: output size, 0 = window size.
     double m_presetDuration{30.0};   //!< Preset duration in seconds.
     double m_softCutDuration{3.0};   //!< Soft cut transition time.
     double m_hardCutDuration{20.0};  //!< Time after which a hard cut can happen at the earliest.

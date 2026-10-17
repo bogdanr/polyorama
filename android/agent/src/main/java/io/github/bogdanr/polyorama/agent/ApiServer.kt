@@ -6,6 +6,7 @@ import io.github.bogdanr.polyorama.agent.launcher.Apps
 import io.github.bogdanr.polyorama.agent.launcher.KeyLog
 import io.github.bogdanr.polyorama.agent.launcher.Lang
 import io.github.bogdanr.polyorama.agent.launcher.LauncherPrefs
+import io.github.bogdanr.polyorama.agent.launcher.MusicLibrary
 import io.github.bogdanr.polyorama.agent.launcher.Peers
 import io.github.bogdanr.polyorama.agent.launcher.Tiles
 import io.github.bogdanr.polyorama.core.actions.Actions
@@ -21,6 +22,7 @@ import io.github.bogdanr.polyorama.core.light.Masks
 import io.github.bogdanr.polyorama.core.light.ShapeLint
 import io.github.bogdanr.polyorama.core.light.Transition
 import io.github.bogdanr.polyorama.core.remote.Overlay
+import io.github.bogdanr.polyorama.core.scene.MusicSync
 import io.github.bogdanr.polyorama.core.scene.Scenes
 import io.github.bogdanr.polyorama.core.api.Credentials
 import io.github.bogdanr.polyorama.core.api.Pairing
@@ -124,6 +126,15 @@ import kotlin.concurrent.thread
  *   Peer-only: GET /api/cluster/digest, POST /api/cluster/sync[?full=1], GET /api/cluster/claim,
  *              POST /api/cluster/accept, /api/cluster/leave, /api/cluster/rekey/apply
  *
+ * Photos (photo gallery plan v1 phase 1, v3): Immich addresses are the cluster setting `immich_url`;
+ * the API key is a per-unit secret, never returned. Everything but the status needs a caller.
+ *   GET  /api/immich                          configured, key_set, key_hint, url_in_use, server_version, last_error
+ *   POST /api/immich/key?key=|clear=1[&target=self|all]   set/forget the key (all: every member, signed)
+ *   POST /api/immich/test                     every address: reachable, ms, version, key accepted
+ *   GET  /api/immich/people | person.jpg?id= | asset.jpg?id=   pickers for the web UI (through the agent)
+ *   GET|POST /api/immich/collections          shared subject collections c1..c8 + exclusions
+ *   GET  /api/immich/collection?slot=         photos in a collection now; POST /api/immich/selftest?slot=&n=
+ *
  * Pairing and auth (plan web-ui v2 W12):
  *   POST /api/pair/start?name=                the wall shows a 6-digit code for 60 s
  *   POST /api/pair/finish?code=|pin=&name=    -> {"token":"pol_…"} (shown once; send as `Authorization: Bearer`)
@@ -214,7 +225,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
     private val openPosts = setOf("/api/pair/start", "/api/pair/finish", "/api/auth/login")
 
     /** Only signed members may call these (and the legacy claim: an old `peers` IP). */
-    private val peerOnly = setOf("/api/cluster/sync", "/api/cluster/leave", "/api/cluster/rekey/apply", "/api/cluster/digest")
+    private val peerOnly = setOf("/api/cluster/sync", "/api/cluster/leave", "/api/cluster/rekey/apply", "/api/cluster/digest", "/api/journey/sync")
 
     private fun route(r: Request): Reply {
         val caller0 = svc.security.caller(r)
@@ -268,6 +279,13 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 ok("setup" to svc.room.setupFocus())
             }
             p.startsWith("/api/kinect") -> kinect(r, m, p, q, caller)
+            p == "/api/music" || p.startsWith("/api/music/") -> music(m, p, q, caller)
+            p == "/api/immich" || p.startsWith("/api/immich/") -> svc.immich.handle(m, p, q, caller)!!.let { o ->
+                Reply("${o.code} ${reason(o.code)}", o.body, o.type)
+            }
+            p == "/api/journey" || p.startsWith("/api/journey/") -> svc.journey.handle(m, p, q, caller, r.body)!!.let { o ->
+                Reply("${o.code} ${reason(o.code)}", o.body, o.type)
+            }
             m == "GET" && p == "/api/cluster/members" -> ok(Json.write(membersObj()) + "\n")
             m == "GET" && p == "/api/cluster/state" -> ok(Json.write(clusterState()) + "\n")
             m == "GET" && p == "/api/cluster/digest" -> ok("cluster_id" to svc.store.identity.clusterId, "digest" to svc.store.doc.digest())
@@ -330,6 +348,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "GET" && p == "/api/apps/icon" -> appIcon(q["package"].orEmpty())
             m == "GET" && p == "/api/scene" -> ok(scene())
             m == "POST" && p == "/api/scene" -> setScene(q)
+            m == "GET" && p == "/api/scene/trial" -> ok(sceneTrial())
+            m == "POST" && p == "/api/scene/trial" -> setSceneTrial(q)
             m == "GET" && p == "/api/light" -> ok(light())
             m == "POST" && p == "/api/light" -> setLight(q)
             m == "GET" && p == "/api/light/shape" -> ok(shapeTrial())
@@ -339,6 +359,23 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 ok(Json.write(Telemetry.json(s)) + "\n")
             }
             m == "GET" && p == "/api/history" -> history(q["minutes"]?.toIntOrNull() ?: 1440)
+            // Connection diagnostics (plan connection-diagnostics v1, 1.8, 3.6). Never fanned out.
+            m == "GET" && p == "/api/net" -> ok(Json.write(svc.net.json()) + "\n")
+            m == "GET" && p == "/api/net/incidents" -> ok(Json.write(svc.net.incidentsJson(q["limit"]?.toIntOrNull()?.coerceIn(1, 200) ?: 50)) + "\n")
+            m == "POST" && p == "/api/net/simulate" -> {
+                val kind = q["kind"].orEmpty()
+                val why = svc.net.simulate(kind, q["wall"]?.toIntOrNull(), q["seconds"]?.toIntOrNull() ?: 30)
+                if (why != null) bad(why) else {
+                    AgentLog.add("net: simulation $kind by $caller")
+                    ok("ok" to true, "kind" to kind)
+                }
+            }
+            // Hide the full card until the next incident (OK on the remote does this too); `local=1`
+            // = this wall only, else every wall.
+            m == "POST" && p == "/api/net/dismiss" -> {
+                svc.net.dismiss(fanout = q["local"] != "1")
+                ok("ok" to true)
+            }
             m == "POST" && p == "/api/alarm" -> {
                 val w = q["warn"]?.toIntOrNull()
                 val c = q["crit"]?.toIntOrNull()
@@ -372,6 +409,54 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         }
     }
 
+    /**
+     * Music visuals picker (plan kinect-instruments-v5 M1.3), shared with the wall's picker:
+     * `GET /api/music` (visuals, moods, favourites, what plays), `GET /api/music/thumb?file=`,
+     * `POST /api/music/play?file=&group=&change=` (every wall), `POST /api/music/fav?file=&on=0|1`.
+     */
+    private fun music(m: String, p: String, q: Map<String, String>, caller: String?): Reply {
+        val lib = MusicLibrary.load(svc)
+        val favs = MusicLibrary.favs(svc)
+        return when {
+            m == "GET" && p == "/api/music" -> {
+                val st = svc.cluster.view().state
+                val running = st.overlay == Overlay.SCENE && Scenes.byId(st.scene) == Scenes.MUSIC
+                val params = if (running) Scenes.MUSIC.normalize(st.params) else ScenePrefs(svc).params(Scenes.MUSIC)
+                ok(
+                    "running" to running,
+                    "current" to lib.current(st, favs, svc.showMs()),
+                    "group" to Scenes.MUSIC.option(params, "group"),
+                    "change" to Scenes.MUSIC.option(params, "change"),
+                    "groups" to MusicSync.GROUPS,
+                    "changes" to Scenes.MUSIC.settings[Scenes.MUSIC.index("change")].options,
+                    "visuals" to lib.visuals.map { v ->
+                        Json.obj("file" to v.file, "title" to v.title, "mood" to v.mood, "fav" to (v.file in favs), "thumb" to (lib.thumb(v.file) != null))
+                    },
+                )
+            }
+            m == "GET" && p == "/api/music/thumb" -> {
+                val f = lib.thumb(q["file"].orEmpty()) ?: return err("404 Not Found", "no thumbnail")
+                Reply("200 OK", f.readBytes(), "image/jpeg", headers = listOf("Cache-Control" to "max-age=3600"))
+            }
+            m == "POST" && p == "/api/music/play" -> {
+                val st = svc.cluster.view().state
+                val group = q["group"] ?: MusicSync.ALL
+                val file = q["file"] ?: lib.current(st, favs, svc.showMs()) ?: lib.groupFiles(group, favs).firstOrNull()
+                    ?: return bad("no visuals on this unit")
+                val e = MusicLibrary.play(svc, lib, file, group, q["change"])
+                AgentLog.add("music: play $file ($group) by $caller${e?.let { ": $it" } ?: ""}")
+                if (e == null) ok("ok" to true, "file" to file) else bad(e)
+            }
+            m == "POST" && p == "/api/music/fav" -> {
+                val file = q["file"].orEmpty()
+                if (lib.visual(file) == null) return bad("no such visual: $file")
+                val e = MusicLibrary.setFav(svc, file, q["on"] != "0", caller ?: "api")
+                if (e == null) ok("ok" to true, "favs" to MusicLibrary.favs(svc).toList()) else bad(e)
+            }
+            else -> err("404 Not Found", "no such music endpoint: $m $p")
+        }
+    }
+
     // ---- Kinect lab ----------------------------------------------------------------------------
 
     private fun kinect(r0: Request, m: String, p: String, q: Map<String, String>, caller: String?): Reply {
@@ -393,6 +478,10 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "GET" && p == "/api/kinect/audio" -> pass(k.audio())
             m == "POST" && p == "/api/kinect/audio/open" -> pass(k.audioOpen())
             m == "POST" && p == "/api/kinect/audio/close" -> pass(k.audioClose())
+            // The mono mix for the music visuals on the other walls (M1.2): signed members only,
+            // never relayed (a relayed call carries a hop, so its caller isn't "peer:…").
+            m == "GET" && p == "/api/kinect/audio/stream" ->
+                if (caller?.startsWith("peer:") != true) err("403 Forbidden", "cluster members only") else audioStream(caller)
             m == "GET" && p == "/api/kinect/audio/events" ->
                 pass(k.call("GET", "/audio/events?since=" + (q["since"]?.toLongOrNull() ?: 0L), 4000))
             // Dev recorder (plan kinect-sound 0.4): raw mic audio, loopback only (adb forward), never relayed.
@@ -572,6 +661,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         "guard" to svc.guardJson(),
         "alarm" to null, "power" to null,
         "kinect" to svc.kinect.summary(),
+        "net" to svc.net.json(),
     )
 
     private fun clusterState(): Json.Obj {
@@ -614,7 +704,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         if (caller == null && (target.startsWith("/api/kinect/frame") || target.startsWith("/api/kinect/people") ||
                 target.startsWith("/api/kinect/room") || target.startsWith("/api/kinect/body") ||
                 target.startsWith("/api/kinect/grid") || target.startsWith("/api/kinect/standby-test") ||
-                target.startsWith("/api/kinect/audio"))) {
+                target.startsWith("/api/kinect/audio") || target.startsWith("/api/immich/"))) {
             return err("401 Unauthorized", "log in with the PIN first")
         }
         if (unit == svc.store.unitId) {
@@ -641,7 +731,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
     private fun reason(code: Int) = when (code) {
         200 -> "OK"; 304 -> "Not Modified"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"
         404 -> "Not Found"; 409 -> "Conflict"; 413 -> "Payload Too Large"; 429 -> "Too Many Requests"
-        503 -> "Service Unavailable"; else -> if (code < 400) "OK" else "Error"
+        503 -> "Service Unavailable"; 500 -> "Internal Server Error"; 502 -> "Bad Gateway"; else -> if (code < 400) "OK" else "Error"
     }
 
     // ---- Events (SSE) --------------------------------------------------------------------------
@@ -672,6 +762,43 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 }
             } finally {
                 Events.unsubscribe(sub)
+            }
+        })
+    }
+
+    // ---- Kinect sound for the other walls (M1.2) ------------------------------------------------
+
+    private val audioStreams = java.util.concurrent.atomic.AtomicInteger()
+
+    /**
+     * The Kinect's mono mix (16 kHz s16) to another member's music visuals, in the `:kinect`
+     * socket's framing: `[u32 LE n][n x s16 LE]`, n = 0 = keep-alive (once a second without sound).
+     * Live only: a slow reader loses chunks, never builds up delay. Nothing is stored.
+     */
+    private fun audioStream(caller: String): Reply {
+        if (audioStreams.incrementAndGet() > 4) {
+            audioStreams.decrementAndGet()
+            return err("503 Service Unavailable", "too many sound streams")
+        }
+        return Reply("200 OK", ByteArray(0), "application/octet-stream", stream = {
+            val q = java.util.concurrent.ArrayBlockingQueue<ByteArray>(32)
+            val feed = svc.kinect.link.streamAudio({ pcm, n ->
+                val b = ByteArray(4 + 2 * n)
+                b[0] = n.toByte(); b[1] = (n shr 8).toByte(); b[2] = (n shr 16).toByte(); b[3] = (n shr 24).toByte()
+                for (i in 0 until n) { val v = pcm[i].toInt(); b[4 + 2 * i] = v.toByte(); b[5 + 2 * i] = (v shr 8).toByte() }
+                if (!q.offer(b)) { q.poll(); q.offer(b) } // drop the oldest: stay live
+            })
+            AgentLog.add("kinect: sound stream to ${caller.removePrefix("peer:")}")
+            val keepAlive = ByteArray(4)
+            try {
+                while (true) {
+                    write(q.poll(1, TimeUnit.SECONDS) ?: keepAlive)
+                    flush()
+                }
+            } finally {
+                feed.close()
+                audioStreams.decrementAndGet()
+                AgentLog.add("kinect: sound stream to ${caller.removePrefix("peer:")} ended")
             }
         })
     }
@@ -932,6 +1059,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 "error" to SceneStats.error,
             ),
             "audio" to Json.obj(SceneAudio.stats()),
+            "gallery" to (if (s.scene == "gallery" || io.github.bogdanr.polyorama.agent.scene.ScenePreview.active(svc.showMs())?.def?.id == "gallery") Json.obj(io.github.bogdanr.polyorama.agent.scene.GalleryStats.json()) else null),
         )
     }
 
@@ -960,6 +1088,49 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             c.setSceneParams(d, params)
         }
         return ok(scene())
+    }
+
+    private fun sceneTrial(): String {
+        val t = io.github.bogdanr.polyorama.agent.scene.ScenePreview.active(svc.showMs())
+        return Json.of(
+            "active" to (t != null),
+            "scene" to t?.def?.id,
+            "left_s" to t?.let { (it.untilMs - svc.showMs()) / 1000 },
+            "settings" to t?.let { tr -> Json.obj(*tr.def.settings.mapIndexed { i, s -> s.key to s.options[tr.params[i]] }.toTypedArray()) },
+        )
+    }
+
+    /**
+     * `POST /api/scene/trial?id=<scene>&<setting>=<value>&ttl=<s>`: show a scene on this wall
+     * only, over whatever runs, for `ttl` seconds (default 600, max 14400), without changing the
+     * cluster state (the other units keep what they show). `stop=1` ends it. For tests on one unit.
+     */
+    private fun setSceneTrial(q: Map<String, String>): Reply {
+        val preview = io.github.bogdanr.polyorama.agent.scene.ScenePreview
+        if (q["stop"] == "1") {
+            preview.stop()
+            HomeActivity.current?.sceneTrialChanged()
+            return ok(sceneTrial())
+        }
+        val home = HomeActivity.current ?: return err("409 Conflict", "launcher not in front")
+        val d = Scenes.byId(q["id"].orEmpty()) ?: return bad("id=${Scenes.all.joinToString("|") { it.id }}")
+        // Music visuals have their own screen (M1.2), not a SceneView picture to try out.
+        if (d == Scenes.MUSIC) return bad("music has no trial: start it with POST /api/scene")
+        val params = ScenePrefs(svc).params(d).toMutableList()
+        for ((k, v) in q) {
+            if (k in setOf("id", "seed", "token", "ttl")) continue
+            val i = d.index(k)
+            if (i < 0) return bad("$k: settings are ${d.settings.joinToString(",") { it.key }}")
+            val opts = d.settings[i].options
+            params[i] = opts.indexOf(v).takeIf { it >= 0 } ?: v.toIntOrNull()?.takeIf { it in opts.indices }
+                ?: return bad("$k=${opts.joinToString("|")}")
+        }
+        val seed = q["seed"]?.let { it.toLongOrNull() ?: return bad("seed=number") } ?: (java.util.Random().nextLong() and 0xFFFF_FFFFL)
+        val ttl = (q["ttl"]?.toLongOrNull() ?: 600L).coerceIn(5L, 14_400L)
+        preview.start(d, params, seed, svc.showMs(), ttl * 1000)
+        home.sceneTrialChanged()
+        AgentLog.add("scene trial '${d.id}' on this wall (${ttl}s)")
+        return ok(sceneTrial())
     }
 
     // ---- The projector as a lamp (plan light-fixtures v3) ---------------------------------------

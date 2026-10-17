@@ -47,6 +47,7 @@ class UnitSettings(private val svc: AgentService) {
     private fun applyCluster(keys: List<String>, initial: Boolean) {
         var launcher = false
         var alarm = false
+        var net = false
         for (k in keys) {
             val v = effective(k) ?: continue
             when (k) {
@@ -60,9 +61,11 @@ class UnitSettings(private val svc: AgentService) {
                 }
                 "alarm_warn_c", "alarm_crit_c" -> alarm = true
                 "standby_idle_min" -> applyIdleStandby(v.toIntOrNull() ?: 30, initial)
+                "net_diag", "wifi_keepalive" -> net = true
             }
         }
         if (alarm) applyAlarm()
+        if (net) svc.netOrNull?.settingsChanged()
         if (launcher) {
             svc.cluster.reconfigure()
             if (!initial) svc.publishLauncher()
@@ -111,6 +114,9 @@ class UnitSettings(private val svc: AgentService) {
 
     private fun ovr(k: String): String? = agent.getString("ovr.$k", null)
 
+    /** This wall overrides the cluster value of the inherit setting [key]. */
+    fun overridden(key: String): Boolean = ovr(key) != null
+
     /** Effective value of [key] on this unit (null = the hardware can't tell). */
     fun effective(key: String): String? {
         val d = SettingsRegistry.byKey(key) ?: return null
@@ -130,6 +136,7 @@ class UnitSettings(private val svc: AgentService) {
         "mirror" -> runCatching { TvSystem.MIRRORS.getOrNull(TvSystem.getMirror()) }.getOrNull()
         "auto_keystone" -> when (Sys.getprop("persist.sys.tpryauto")) { "1" -> "true"; "0" -> "false"; else -> null }
         "room_detect" -> svc.room.detect.toString()
+        "net_diag_corner" -> agent.getString("net_diag_corner", null) ?: "tr"
         in KinectBridge.KEYS -> svc.kinect.value(key)
         else -> SettingsRegistry.PICTURE_PQ[key]?.let { id -> runCatching { TvSystem.getPq(id).toString() }.getOrNull() }
     }
@@ -226,6 +233,7 @@ class UnitSettings(private val svc: AgentService) {
             agent.edit().apply { for ((k, v) in overrides) if (v == null) remove("ovr.$k") else putString("ovr.$k", v) }.apply()
             changed += overrides.keys.map { "override.$it" }
             applyAlarm()
+            svc.netOrNull?.settingsChanged()
         }
         if (cluster.isNotEmpty()) {
             svc.store.put(cluster.mapKeys { Keys.set(it.key) }, "settings by $who")
@@ -259,6 +267,7 @@ class UnitSettings(private val svc: AgentService) {
                 }
                 "auto_keystone" -> if (!Sys.setprop("persist.sys.tpryauto", if (v == "true") "1" else "0")) return "setprop refused"
                 "room_detect" -> svc.room.detect = v == "true"
+                "net_diag_corner" -> { agent.edit().putString("net_diag_corner", v).apply(); svc.netOrNull?.settingsChanged() }
                 in KinectBridge.KEYS -> svc.kinect.apply(k, v)?.let { return it }
                 else -> {
                     val id = SettingsRegistry.PICTURE_PQ[k] ?: return "not settable here"

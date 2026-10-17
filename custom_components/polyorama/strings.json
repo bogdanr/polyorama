@@ -52,6 +52,9 @@
       },
       "kinect_presence": {
         "name": "Presence (Kinect)"
+      },
+      "connected": {
+        "name": "Connected"
       }
     },
     "button": {
@@ -239,6 +242,15 @@
       },
       "mask": {
         "name": "Light shape"
+      },
+      "set_net_diag": {
+        "name": "Connection alerts"
+      },
+      "set_net_diag_corner": {
+        "name": "Connection alert corner"
+      },
+      "set_wifi_keepalive": {
+        "name": "Keep Wi-Fi awake"
       }
     },
     "text": {

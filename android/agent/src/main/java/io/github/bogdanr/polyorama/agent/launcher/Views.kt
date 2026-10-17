@@ -69,6 +69,14 @@ class MenuView(ctx: Context) : View(ctx) {
     /** One dot per wall: colour, or 0 for an empty ring (offline). */
     var dots: List<Int> = emptyList()
     var alert: String? = null
+    /**
+     * Connection hint taken over from the corner (plan connection-diagnostics 3.2): the wall it is
+     * about (in [netWallColor]), the rest of the diagnosis, then the numbers. Null = all fine.
+     */
+    var netWho: String? = null
+    var netWallColor = 0
+    var netRest: String? = null
+    var netNumbers: String? = null
     /** Several walls: remind that Up past the menu opens the wall picker. */
     var wallHint = false
 
@@ -180,11 +188,23 @@ class MenuView(ctx: Context) : View(ctx) {
             c.drawCircle(x, Design.SAFE + 66f, 8f, pDot)
             x -= 28f
         }
+        val rest = netRest
         alert?.let {
             pWall.color = Design.ALERT
             c.drawText(it, Design.W - Design.SAFE, Design.SAFE + 112f, pWall)
             pWall.color = Design.DIM
-        } ?: run {
+        } ?: if (rest != null) {
+            // The corner hint's two lines, same place and type: nothing doubles when the menu opens.
+            val head = Design.mix(Design.DIM, Design.TEXT, 0.4f)
+            pWall.color = head
+            c.drawText(rest, Design.W - Design.SAFE, Design.SAFE + 112f, pWall)
+            netWho?.let { w ->
+                pWall.color = netWallColor
+                c.drawText(w, Design.W - Design.SAFE - pWall.measureText(rest), Design.SAFE + 112f, pWall)
+            }
+            pWall.color = Design.DIM
+            netNumbers?.let { c.drawText(it, Design.W - Design.SAFE, Design.SAFE + 150f, pWall) }
+        } else run {
             if (wallHint) c.drawText(context.getString(R.string.menu_pick_wall), Design.W - Design.SAFE, Design.SAFE + 112f, pEdge)
         }
     }

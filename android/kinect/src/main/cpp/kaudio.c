@@ -11,6 +11,30 @@
 #define NPAIR 6
 #define GRID 181                /* -90..+90 deg, 1 deg */
 #define MAXPEND 16
+/* Voice detector (tuned on the p1 2026-10-16/17 recordings, plan kinect-sound 0.4: speech at 1.5 m
+ * is only 5-10 dB over the floor; 9/8 dB/400 ms caught 0.6 of ~8 s) */
+#ifndef VAD_OVER
+#define VAD_OVER 6.0f           /* voiced hop: speech band this far over its floor ... */
+#endif
+#ifndef VAD_FLAT
+#define VAD_FLAT 0.3f           /* ... and spectral flatness below this */
+#endif
+#ifndef VAD_DIP
+#define VAD_DIP 6.0f            /* syllable dip: fall and rise of this many dB */
+#endif
+#ifndef VAD_HANG
+#define VAD_HANG 600            /* ms without a voiced hop that end the voice */
+#endif
+#define NSRC 64                 /* recent onsets kept for the loudspeaker memory */
+#define SRC_S 15                /* ... over the last 15 s */
+#define SRC_DEG 4.0f            /* same direction: within +-4 deg */
+#define SRC_N 6                 /* a direction with >= 6 of them is a busy source (loudspeaker) */
+#ifndef VSRC_DEG
+#define VSRC_DEG 6.0f           /* VOICE from a busy source: within +-6 deg (voice directions spread more) */
+#endif
+#ifndef VSRC_N
+#define VSRC_N 8                /* ... with >= 8 onsets there in the last SRC_S seconds */
+#endif
 
 /* Clap window: the direct sound, 2 ms before to 22 ms after the aligned attack. */
 #define CW_PRE 32
@@ -42,12 +66,17 @@ struct ka {
     uint32_t voiced_bits;       /* last 32 hops, bit 0 = newest */
     int voice;
     int64_t voice_last, voice_emit;
+    /* last hop's VAD inputs (ka_state, for tuning) */
+    float d_sd;
+    int d_voiced, d_recent, d_dips, d_ldips;
     double vacc_re[NPAIR][CB], vacc_im[NPAIR][CB]; /* bins of a 256-point FFT used */
     int vacc_n, vacc_hops;
     /* onsets */
     pend_t pend[MAXPEND];
     int npend;
     int64_t last_onset;
+    struct { int64_t pos; float az; } src[NSRC];
+    int src_n, src_head;
     /* events */
     ka_event ev[KA_MAXEV];
     int ev_head, ev_n;
@@ -202,14 +231,16 @@ static int count_dips(const float *h, int n, float fl) {
         float m = (a + b + c) / 3;
         if (!falling) {
             if (m > hi) hi = m;
-            if (hi - m >= 8) { falling = 1; lo = m; }
+            if (hi - m >= VAD_DIP) { falling = 1; lo = m; }
         } else {
             if (m < lo) lo = m;
-            if (m - lo >= 8) { dips++; falling = 0; hi = m; }
+            if (m - lo >= VAD_DIP) { dips++; falling = 0; hi = m; }
         }
     }
     return dips;
 }
+
+static int src_count(const ka_t *k, const ka_event *e, float deg);
 
 static void hop(ka_t *k) {
     static float re[KA_HOP], im[KA_HOP];
@@ -245,7 +276,7 @@ static void hop(ka_t *k) {
     if (k->floor_db < -130) k->floor_db = -130;
     if (k->floor_band_db < -130) k->floor_band_db = -130;
 
-    int voiced = k->band_db > k->floor_band_db + 9 && k->flat < 0.3f;
+    int voiced = k->band_db > k->floor_band_db + VAD_OVER && k->flat < VAD_FLAT;
     k->voiced_bits = (k->voiced_bits << 1) | (uint32_t)voiced;
     if (k->hist_n < 32) { k->level_hist[k->hist_n] = k->level_db; k->band_hist[k->hist_n++] = k->band_db; }
     else {
@@ -273,6 +304,7 @@ static void hop(ka_t *k) {
     int ldips = count_dips(k->level_hist, k->hist_n, k->floor_db);
 
     int recent = __builtin_popcount(k->voiced_bits & 0xff);
+    k->d_sd = (float)sd; k->d_voiced = voiced; k->d_recent = recent; k->d_dips = dips; k->d_ldips = ldips;
     ka_event ev;
     memset(&ev, 0, sizeof ev);
     ev.pos = k->pos;
@@ -293,7 +325,7 @@ static void hop(ka_t *k) {
     if (k->voice) {
         k->vacc_hops++;
         if (voiced) { k->voice_last = k->pos; voice_frame_dir(k, f); }
-        if (k->pos - k->voice_last > k->rate * 2 / 5) {
+        if (k->pos - k->voice_last > (int64_t)k->rate * VAD_HANG / 1000) {
             k->voice = 0;
             ev.kind = KA_EV_VOICE_END;
             emit(k, &ev);
@@ -304,6 +336,10 @@ static void hop(ka_t *k) {
                      &ev.az_deg, &ev.coherence) || ev.coherence < 0.15f) {
                 ev.flags |= KA_F_NO_DIR;
             }
+            /* Instrumental music and TV speech pass the VAD (p1 2026-10-17: 10-16 s of "voice" in 25 s)
+             * but come from a direction that also fires many onsets. Still a VOICE (a person can talk
+             * next to the TV), flagged so consumers can ignore it. */
+            if (src_count(k, &ev, VSRC_DEG) >= VSRC_N) ev.flags |= KA_F_SOURCE;
             emit(k, &ev);
             k->voice_emit = k->pos;
             memset(k->vacc_re, 0, sizeof k->vacc_re); memset(k->vacc_im, 0, sizeof k->vacc_im);
@@ -356,6 +392,13 @@ static int onset_stage0(ka_t *k, pend_t *o) {
     ev->attack_ms = (float)(pkp - a) / ms + 1;
     ev->above_floor_db = db10(pk) - k->floor_db;
     o->pk = (int)(pkp - a);
+    {
+        double bg = 0;
+        int nb = 0;
+        for (int64_t p = a - 70 * ms; p < a - 10 * ms; p += ENV_MS) if (in_ring(k, p)) { bg += env_block(k, p); nb++; }
+        bg = nb ? bg / nb : 0;
+        ev->rise_db = db10(pk) - db10(bg > 1e-14 ? bg : 1e-14);
+    }
     if (a - k->last_onset < 50 * ms) return 0;   /* the same sound twice */
     if (ev->above_floor_db < 12) return 0;
 
@@ -405,12 +448,33 @@ static int onset_stage0(ka_t *k, pend_t *o) {
     if (!srp(k, ar, ai, b0, b1, CW_FFT, 1, &ev->az_deg, &ev->coherence) || ev->coherence < 0.2f) {
         ev->flags |= KA_F_NO_DIR;
     }
+    /* Level over the floor and rise over the 60 ms before the attack. Loudspeaker drum hits and
+     * plosives (music, TV, 2026-10-17 p1 recordings) reach 12-21 dB over the floor but rise < 15 dB
+     * out of their own sound; claps at 1.5 m: 21-46 dB over the floor, isolated ones rise 16-45. */
     float sa = clampf((15 - ev->attack_ms) / 10), sf = clampf((ev->flatness - 0.1f) / 0.3f),
-          sj = clampf((ev->above_floor_db - 10) / 10), sh = clampf((hf - 0.3f) / 0.3f);
-    ev->score = powf(sa * sf * sj * sh, 0.25f);
+          sj = clampf((ev->above_floor_db - 16) / 8), sh = clampf((hf - 0.3f) / 0.3f),
+          sr = clampf((ev->rise_db - 8) / 10);
+    ev->score = powf(sa * sf * sj * sh * sr, 0.2f);
     k->last_onset = a;
     emit(k, ev);
     return 1;
+}
+
+static void src_add(ka_t *k, const ka_event *e) {
+    if (e->flags & KA_F_NO_DIR || isnan(e->az_deg)) return;
+    k->src[k->src_head].pos = e->pos;
+    k->src[k->src_head].az = e->az_deg;
+    k->src_head = (k->src_head + 1) % NSRC;
+    if (k->src_n < NSRC) k->src_n++;
+}
+
+/* Onsets (claps included) from about the same direction in the last SRC_S seconds. */
+static int src_count(const ka_t *k, const ka_event *e, float deg) {
+    if (e->flags & KA_F_NO_DIR || isnan(e->az_deg)) return 0;
+    int n = 0;
+    for (int i = 0; i < k->src_n; i++)
+        if (e->pos - k->src[i].pos < (int64_t)SRC_S * k->rate && fabsf(k->src[i].az - e->az_deg) <= deg) n++;
+    return n;
 }
 
 /* Stage 1: needs attack + 160 ms. Decay = from the peak until the 8 ms envelope falls 6 dB. A clap's
@@ -428,14 +492,23 @@ static void onset_stage1(ka_t *k, pend_t *o) {
     }
     ev->decay_ms = decay;
     float sd = clampf((150 - decay) / 75);
-    float s = powf(ev->score, 4) * sd;
-    ev->score = s > 0 ? powf(s, 0.2f) : 0;
+    float s = powf(ev->score, 5) * sd;
+    ev->score = s > 0 ? powf(s, 1 / 6.f) : 0;
+    /* Loudspeaker memory: drum hits and plosives from a TV or music speaker look like claps one by
+     * one, but come with many other onsets from the same direction (p1 2026-10-17: 30-50 per 15 s
+     * from +5 and +17 deg). There a clap must stand out clearly. A clap command is 1-3 claps; a
+     * person clapping on and on from one spot is treated like a speaker too (bursts stay ONSETs). */
+    if (ev->score >= 0.5f && src_count(k, ev, SRC_DEG) >= SRC_N && ev->above_floor_db < 28 && ev->rise_db < 25) {
+        ev->flags |= KA_F_SOURCE;
+        ev->score = 0.49f;
+    }
     if (ev->score >= 0.5f) {
         ev->kind = KA_EV_CLAP;
         emit(k, ev);
     } else {
         k->onsets_rejected++;
     }
+    src_add(k, ev);
 }
 
 static void run_pending(ka_t *k) {
@@ -482,6 +555,7 @@ void ka_reset(ka_t *k) {
     k->voice = 0;
     k->npend = 0;
     k->last_onset = -1000000;
+    k->src_n = k->src_head = 0;
     k->ev_head = k->ev_n = 0;
     k->onsets_in = k->onsets_rejected = k->dropped = 0;
     k->busy_ms = 0;
@@ -567,4 +641,7 @@ void ka_get_state(const ka_t *k, ka_state *s) {
     s->onsets_rejected = k->onsets_rejected;
     s->dropped = k->dropped;
     s->busy_ms = k->busy_ms;
+    s->floor_band_db = k->floor_band_db;
+    s->vad_sd = k->d_sd;
+    s->vad_voiced = k->d_voiced; s->vad_recent = k->d_recent; s->vad_dips = k->d_dips; s->vad_ldips = k->d_ldips;
 }

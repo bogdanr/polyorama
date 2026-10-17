@@ -41,6 +41,17 @@ extern "C" {
  */
 PROJECTM_EXPORT void projectm_opengl_render_frame(projectm_handle instance);
 
+/**
+ * @brief HY300 PATCH: sets where projectm_opengl_render_frame() puts the finished frame.
+ *
+ * Presets render at the window size (projectm_set_window_size); the final copy draws into
+ * @a framebuffer (0 = the default framebuffer) at @a width x @a height, with bilinear filtering
+ * when that differs from the window size. So a small window size + the real output size renders
+ * cheaply and upscales in the pass that already exists. 0 x 0 restores upstream behaviour.
+ */
+PROJECTM_EXPORT void projectm_hy300_set_output(projectm_handle instance, unsigned int framebuffer,
+                                               size_t width, size_t height);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

@@ -29,6 +29,7 @@ from .const import (
     CONF_TOKEN,
     DEFAULT_PORT,
     DOMAIN,
+    EVENT_CONNECTION,
     POLL_INTERVAL,
     TELEMETRY_MIN_INTERVAL,
 )
@@ -290,6 +291,21 @@ class PolyoramaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         m = self.member(unit)
         return bool(m) and (bool(m.get("online")) or unit == (self.data or {}).get("self"))
 
+    def net(self, unit: str) -> dict[str, Any]:
+        """How [unit] last described its own connection (`net`, plan connection-diagnostics 4.2).
+        Kept by the node HA talks to while the unit is unreachable."""
+        return self.member(unit).get("net") or {}
+
+    def seen_by_others(self, unit: str) -> dict[str, Any] | None:
+        """How the walls that still answer see [unit]: the first other member's `net.peers` entry."""
+        for uid, m in self.members().items():
+            if uid == unit:
+                continue
+            for p in (m.get("net") or {}).get("peers") or []:
+                if p.get("unit_id") == unit:
+                    return {"by": str(m.get("name") or uid), **p}
+        return None
+
     def settings(self, unit: str) -> list[dict[str, Any]]:
         return (((self.data or {}).get("settings") or {}).get(unit) or {}).get("settings") or []
 
@@ -406,9 +422,45 @@ class PolyoramaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             kin["presence"] = {"present": bool(data.get("present")), "count": int(data.get("count") or 0)}
             m["kinect"] = kin
             put(unit, m)
+        elif event == "net" and m:
+            # Connection state (plan connection-diagnostics 4.2): written only when the diagnosis
+            # changes, the 5 s refreshes during a problem just update the data.
+            old = m.get("net") or {}
+            m["net"] = data
+
+            def sig(n: dict[str, Any]) -> Any:
+                return (n.get("self"), (n.get("problem") or {}).get("kind"),
+                        tuple((p.get("unit_id"), p.get("state")) for p in n.get("peers") or []))
+
+            put(unit, m, sig(old) != sig(data))
+        elif event == "net_incident":
+            # One drop opened or closed: an HA event to build notifications on.
+            if not data.get("simulated"):
+                self.hass.bus.async_fire(
+                    EVENT_CONNECTION,
+                    {
+                        "reported_by": unit,
+                        "unit_id": unit if data.get("self") else self._unit_of_wall(data.get("wall")),
+                        "name": data.get("name"),
+                        "wall": data.get("wall"),
+                        "kind": data.get("kind"),
+                        "state": "closed" if data.get("end_ms") else "open",
+                        "cause": data.get("cause"),
+                        "duration_s": data.get("duration_s"),
+                        "rssi_dbm": data.get("rssi_dbm"),
+                        "router_rtt_ms": data.get("router_rtt_ms"),
+                        "router_loss_pct": data.get("router_loss_pct"),
+                    },
+                )
         elif event == "key":
             for listener in list(self._key_listeners):
                 listener(unit, str(data.get("key", "")), data)
+
+    def _unit_of_wall(self, wall: Any) -> str | None:
+        for uid, m in self.members().items():
+            if m.get("wall") == wall:
+                return uid
+        return None
 
     @callback
     def add_key_listener(

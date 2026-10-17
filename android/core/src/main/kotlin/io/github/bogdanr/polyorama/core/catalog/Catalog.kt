@@ -21,7 +21,7 @@ enum class Need { NONE, BETTER, REQUIRED }
 /**
  * One face of a world (menu plan v6): the same world can be a background at Calm, something to
  * learn at Discover and a game at Play. [id] is what the launcher starts: a scene id from
- * [io.github.bogdanr.polyorama.core.scene.Scenes], or [Catalog.AMBIENT].
+ * [io.github.bogdanr.polyorama.core.scene.Scenes], [Catalog.AMBIENT] or [Catalog.MUSIC].
  */
 data class Face(
     val id: String,
@@ -40,15 +40,22 @@ data class Face(
 object Catalog {
     /** The ambient field (the idle aurora), started as a Calm item. */
     const val AMBIENT = "ambient"
+    /** Music visuals (plan kinect-instruments-v5 M1.2): the scene [Scenes.MUSIC] on every wall. */
+    const val MUSIC = "music"
 
     val faces: List<Face> = listOf(
         Face(AMBIENT, "aurora", Mood.CALM),
         // Halloween H2: the ghosts notice people when a Kinect sees them ("curious").
         Face("ghosts", "halloween", Mood.CALM, kinect = Need.BETTER),
         Face("cemetery", "halloween", Mood.CALM),
+        // Photo gallery (plan photo-gallery v3): framed Immich photos on every wall.
+        Face("gallery", "photos", Mood.CALM),
         // Light studio: the real Sun (visible, H-alpha, eclipse) and the Moon's phases.
         Face("sun", "sky", Mood.DISCOVER),
         Face("moon", "sky", Mood.DISCOVER),
+        // Music visuals: every wall, listening to this unit's Kinect or a neighbour's (owner
+        // 2026-10-17). Not REQUIRED: the camera that counts may be on another member.
+        Face(MUSIC, "music", Mood.PARTY, kinect = Need.BETTER),
     )
 
     private val byId = faces.associateBy { it.id }

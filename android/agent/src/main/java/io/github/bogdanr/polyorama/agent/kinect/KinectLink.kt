@@ -146,4 +146,54 @@ class KinectLink(private val ctx: Context) {
         body = null
         feedHz = 0.0
     }
+
+    // ---- live microphone mix (music visuals, plan kinect-instruments-v5 M1.1) ------------------
+
+    /** What [streamAudio] is doing, for the screen that shows it. */
+    enum class AudioState { CONNECTING, LIVE, SILENT, DOWN }
+
+    /**
+     * Streams the Kinect's mono mix (16 kHz) to [onPcm] on its own thread until the returned handle
+     * is closed; reconnects by itself (process restart, mics re-enumerated). [onState] reports
+     * progress: LIVE once samples arrive, SILENT while the stream only sends keep-alives.
+     */
+    fun streamAudio(onPcm: (ShortArray, Int) -> Unit, onState: (AudioState) -> Unit = {}): AutoCloseable {
+        val on = java.util.concurrent.atomic.AtomicBoolean(true)
+        val sock = java.util.concurrent.atomic.AtomicReference<LocalSocket?>(null)
+        thread(name = "kinect-audio-feed", isDaemon = true) {
+            var pcm = ShortArray(4096)
+            var raw = ByteArray(8192)
+            while (on.get()) {
+                onState(AudioState.CONNECTING)
+                try {
+                    // the first chunk can take a while: opening the mics may upload their firmware
+                    open(30_000).use { s ->
+                        sock.set(s)
+                        s.outputStream.write("STREAM /audio\n".toByteArray())
+                        s.outputStream.flush()
+                        val i = DataInputStream(s.inputStream)
+                        var silent = 0
+                        var live = false
+                        while (on.get()) {
+                            val n = i.readUnsignedByte() or (i.readUnsignedByte() shl 8) or (i.readUnsignedByte() shl 16) or (i.readUnsignedByte() shl 24)
+                            if (n < 0 || n > 65536) throw EOFException("bad chunk length $n")
+                            if (n == 0) { if (++silent == 3) onState(AudioState.SILENT); continue }
+                            if (raw.size < n * 2) raw = ByteArray(n * 2)
+                            if (pcm.size < n) pcm = ShortArray(n)
+                            i.readFully(raw, 0, n * 2)
+                            for (k in 0 until n) pcm[k] = ((raw[2 * k].toInt() and 0xff) or (raw[2 * k + 1].toInt() shl 8)).toShort()
+                            if (silent >= 3 || !live) { onState(AudioState.LIVE); live = true }
+                            silent = 0
+                            onPcm(pcm, n)
+                        }
+                    }
+                } catch (e: Exception) {
+                    if (on.get()) { Log.d(TAG, "audio feed: $e"); onState(AudioState.DOWN); SystemClock.sleep(2000) }
+                } finally {
+                    sock.set(null)
+                }
+            }
+        }
+        return AutoCloseable { on.set(false); sock.get()?.let { s -> runCatching { s.shutdownInput() }; runCatching { s.close() } } }
+    }
 }

@@ -75,6 +75,8 @@ object Tiles {
                     "cemetery" -> Triple(Icon.GRAVE, R.string.scene_cemetery, R.string.item_cemetery_hint)
                     "sun" -> Triple(Icon.SUN, R.string.scene_sun, R.string.item_sun_hint)
                     "moon" -> Triple(Icon.MOON, R.string.scene_moon, R.string.item_moon_hint)
+                    "gallery" -> Triple(Icon.FRAME, R.string.scene_gallery, R.string.item_gallery_hint)
+                    Catalog.MUSIC -> Triple(Icon.PULSE, R.string.item_music, R.string.item_music_hint)
                     else -> Triple(Icon.SPARK, 0, 0)
                 }
                 Card(id, Art.Line(icon), if (name != 0) s(name) else id, hint ?: if (h != 0) s(h) else "", Action.ITEM, off = off)

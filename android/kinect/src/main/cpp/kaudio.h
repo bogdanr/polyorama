@@ -37,6 +37,8 @@ extern "C" {
 
 #define KA_F_CLIPPED 1         /* a mic hit full scale in the event window */
 #define KA_F_NO_DIR 2          /* direction not reliable (coherence too low) */
+#define KA_F_SOURCE 4          /* from a busy direction (loudspeaker memory): a clap-like ONSET that is not a
+                                * CLAP, or a VOICE that is probably the TV/music */
 
 typedef struct {
     int32_t kind;
@@ -49,6 +51,7 @@ typedef struct {
     float score;               /* clap likeness 0..1 (ONSET/CLAP); voiced share (VOICE) */
     float attack_ms, decay_ms, flatness;
     int32_t flags;
+    float rise_db;             /* ONSET/CLAP: 1 ms peak over the 60 ms just before the attack */
 } ka_event;
 
 typedef struct {
@@ -57,6 +60,10 @@ typedef struct {
     int64_t pos;
     uint32_t onsets_in, onsets_rejected, dropped;
     double busy_ms;            /* time spent inside ka_push / analysis, cumulative */
+    /* last hop's voice detector inputs (tuning): speech-band floor, median band step between
+     * voiced hops, voiced flag, voiced hops of the last 8, syllable dips (speech band, full band) */
+    float floor_band_db, vad_sd;
+    int vad_voiced, vad_recent, vad_dips, vad_ldips;
 } ka_state;
 
 typedef struct ka ka_t;

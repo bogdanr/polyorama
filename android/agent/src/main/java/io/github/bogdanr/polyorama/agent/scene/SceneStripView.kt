@@ -19,6 +19,8 @@ object SceneText {
         "cemetery" -> ctx.getString(R.string.scene_cemetery)
         "sun" -> ctx.getString(R.string.scene_sun)
         "moon" -> ctx.getString(R.string.scene_moon)
+        "gallery" -> ctx.getString(R.string.scene_gallery)
+        "constellation" -> ctx.getString(R.string.scene_constellation)
         else -> d.id
     }
 
@@ -45,6 +47,16 @@ object SceneText {
         "moon.motion" -> ctx.getString(R.string.set_moon_motion)
         "cemetery.wind" -> ctx.getString(R.string.set_cemetery_wind)
         "cemetery.sound", "ghosts.sound" -> ctx.getString(R.string.set_cemetery_sound)
+        "gallery.collection" -> ctx.getString(R.string.set_gallery_collection)
+        "gallery.frame" -> ctx.getString(R.string.set_gallery_frame)
+        "gallery.pace" -> ctx.getString(R.string.set_gallery_pace)
+        "gallery.frames" -> ctx.getString(R.string.set_gallery_frames)
+        "gallery.brightness" -> ctx.getString(R.string.set_ghosts_brightness)
+        "music.change" -> ctx.getString(R.string.set_music_change)
+        "music.group" -> ctx.getString(R.string.set_music_group)
+        "constellation.story" -> ctx.getString(R.string.set_constellation_story)
+        "constellation.sides" -> ctx.getString(R.string.set_constellation_sides)
+        "constellation.brightness" -> ctx.getString(R.string.set_ghosts_brightness)
         else -> key
     }
 
@@ -52,7 +64,38 @@ object SceneText {
     fun option(ctx: Context, d: SceneDef, o: String): String = when ("${d.id}.$o") {
         "cemetery.low" -> ctx.getString(R.string.opt_fog_low)
         "cemetery.normal" -> ctx.getString(R.string.opt_graves_normal)
-        else -> option(ctx, o)
+        "gallery.all" -> ctx.getString(R.string.opt_gallery_all)
+        "gallery.black" -> ctx.getString(R.string.opt_frame_black)
+        "gallery.oak" -> ctx.getString(R.string.opt_frame_oak)
+        "gallery.white" -> ctx.getString(R.string.opt_frame_white)
+        "gallery.gold" -> ctx.getString(R.string.opt_frame_gold)
+        "music.all" -> ctx.getString(R.string.music_group_all)
+        "music.favs" -> ctx.getString(R.string.music_group_favs)
+        "music.calm" -> ctx.getString(R.string.music_group_calm)
+        "music.flow" -> ctx.getString(R.string.music_group_flow)
+        "music.energetic" -> ctx.getString(R.string.music_group_energetic)
+        else -> when {
+            d.id == "gallery" && o.matches(Regex("c[1-8]")) -> collectionLabel(ctx, o)
+            d.id == "constellation" && o.matches(Regex("s[1-8]")) -> storyLabel(ctx, o)
+            else -> option(ctx, o)
+        }
+    }
+
+    /** A story slot by its people and song title, or "Story 3" while it is empty. */
+    private fun storyLabel(ctx: Context, slot: String): String {
+        val n = slot.drop(1).toInt()
+        val title = try {
+            io.github.bogdanr.polyorama.agent.AgentService.instance?.journey?.book()?.stories?.getOrNull(n - 1)?.title
+        } catch (e: Exception) { null }
+        return title?.takeIf { it.isNotBlank() }?.take(40) ?: ctx.getString(R.string.opt_story_slot, n)
+    }
+
+    /** A collection slot by its saved name ("Copiii"), or "Collection 3" while it is empty. */
+    private fun collectionLabel(ctx: Context, slot: String): String {
+        val name = try {
+            io.github.bogdanr.polyorama.agent.AgentService.instance?.immich?.book()?.slot(slot)?.name
+        } catch (e: Exception) { null }
+        return name?.takeIf { it.isNotBlank() } ?: ctx.getString(R.string.opt_gallery_slot, slot.drop(1).toInt())
     }
 
     fun option(ctx: Context, o: String): String = when (o) {

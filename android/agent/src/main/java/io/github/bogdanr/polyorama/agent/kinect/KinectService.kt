@@ -24,6 +24,7 @@ import kotlin.concurrent.thread
  *
  *     -> "GET /state\n"                      <- "200 application/json 1234\n" + body
  *     -> "STREAM /body\n"                    <- [u32 LE length][record] ... until either side closes
+ *     -> "STREAM /audio\n"                   <- [u32 LE n][n x s16 LE mono, 16 kHz] ... (music visuals)
  *
  * Routes mirror the old probe endpoints (`/kinect/...` without the prefix), see [route].
  */
@@ -104,6 +105,7 @@ class KinectService : Service() {
                 }
                 val out = BufferedOutputStream(c.outputStream, 16384)
                 if (method == "STREAM" && path == "/body") return stream(out)
+                if (method == "STREAM" && path == "/audio") return streamAudio(out)
                 val r = try { route(method, path, q) } catch (e: Throwable) {
                     Reply(500, "kinect: ${e.javaClass.simpleName}: ${e.message}\n")
                 }
@@ -139,6 +141,57 @@ class KinectService : Service() {
         }
     }
 
+    /**
+     * Live mono mix for the app's music visuals (plan kinect-instruments-v5 M1.1): opens the mics
+     * if needed, then sends every chunk the front end pulls, as s16, while the reader keeps up. A
+     * slow reader loses chunks (bounded queue), never stalls the front end. Keeps the mics open
+     * (audioSeen) for as long as it runs; the 30 s watch closes them after the reader goes.
+     */
+    private fun streamAudio(out: OutputStream) {
+        if (io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioStats()[0] != 1.0) {
+            val r = openAudio()
+            Log.i(TAG, "audio stream: open: $r")
+        }
+        val q = java.util.concurrent.ArrayBlockingQueue<ShortArray>(32)
+        val tap = KinectAudio.Tap { mono, n ->
+            val s = ShortArray(n)
+            for (i in 0 until n) s[i] = (mono[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+            q.offer(s)
+        }
+        KinectAudio.tap(tap)
+        Log.i(TAG, "audio stream: reader in")
+        try {
+            var buf = ByteArray(0)
+            while (running) {
+                audioSeen = android.os.SystemClock.elapsedRealtime()
+                val s = q.poll(1000, java.util.concurrent.TimeUnit.MILLISECONDS)
+                // keep-alive: an empty chunk once a second, so a closed reader is noticed
+                val n = s?.size ?: 0
+                if (buf.size < 4 + n * 2) buf = ByteArray(4 + n * 2)
+                buf[0] = n.toByte(); buf[1] = (n shr 8).toByte(); buf[2] = (n shr 16).toByte(); buf[3] = (n shr 24).toByte()
+                for (i in 0 until n) { val v = s!![i].toInt(); buf[4 + 2 * i] = v.toByte(); buf[5 + 2 * i] = (v shr 8).toByte() }
+                out.write(buf, 0, 4 + n * 2)
+                out.flush()
+            }
+        } catch (e: Exception) {
+            Log.d(TAG, "audio stream: $e")
+        } finally {
+            KinectAudio.untap(tap)
+            Log.i(TAG, "audio stream: reader out")
+        }
+    }
+
+    /** Opens the mics and the front end (POST /audio/open, STREAM /audio). */
+    private fun openAudio(): String {
+        val fw = java.io.File(filesDir, "kinect/audios.bin").takeIf { it.isFile }?.readBytes()
+        audioSeen = android.os.SystemClock.elapsedRealtime()
+        val r = io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioOpen(fw)
+        KinectHost.holdAwake(true) // no suspend with a live audio stream (see KinectHost.holdAwake)
+        startAudioWatch()
+        KinectAudio.start()
+        return r.trim()
+    }
+
     @Volatile private var audioSeen = 0L
     @Volatile private var audioWatch: Thread? = null
 
@@ -149,7 +202,14 @@ class KinectService : Service() {
             while (true) {
                 try { Thread.sleep(5000) } catch (_: InterruptedException) { return@Thread }
                 val streaming = io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioStats()[0] == 1.0
-                if (!streaming) return@Thread
+                if (!streaming) {
+                    // Closed on purpose, or the stream died (device gone / re-enumerated): free it all so
+                    // the next open starts clean and the wake lock goes.
+                    KinectAudio.stop()
+                    val r = io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioClose().trim()
+                    if (r != "audio not open") android.util.Log.i("polyorama-kinect", "audio: stream ended, $r")
+                    return@Thread
+                }
                 if (android.os.SystemClock.elapsedRealtime() - audioSeen > 30_000) {
                     KinectAudio.stop()
                     android.util.Log.i("polyorama-kinect", "audio: no reader for 30 s, closing: " +
@@ -242,13 +302,8 @@ class KinectService : Service() {
             // microphones (plan kinect-microphone K1/K2); firmware = the user's own audios.bin
             method == "GET" && path == "/audio" -> { audioSeen = android.os.SystemClock.elapsedRealtime(); json(audioJson()) }
             method == "POST" && path == "/audio/open" -> {
-                val fw = java.io.File(filesDir, "kinect/audios.bin").takeIf { it.isFile }?.readBytes()
-                audioSeen = android.os.SystemClock.elapsedRealtime()
-                val r = io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioOpen(fw)
-                KinectHost.holdAwake(true) // no suspend with a live audio stream (see KinectHost.holdAwake)
-                startAudioWatch()
-                KinectAudio.start()
-                json(audioJson().put("result", r.trim()).put("firmware_file", fw != null))
+                val r = openAudio()
+                json(audioJson().put("result", r))
             }
             // kaudio events (plan kinect-sound 1.4): claps, onsets, voice with direction; no audio
             method == "GET" && path == "/audio/events" -> {

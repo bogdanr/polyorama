@@ -216,15 +216,15 @@ class KinectFx(private val svc: AgentService) {
         }
     }
 
-    /** Paddle targets from the players: image right half = wall-left player (mirror). */
+    /** Paddle targets from the players: the wall-left half of the mirror image plays the left paddle. */
     private fun paddles(f: BodyFrame) {
         fun target(p: BodyFrame.Person): Double? {
             val hands = (0..1).filter { p.hasHand(it) }.map { p.hands[it] }
             val pt = hands.maxByOrNull { it.y } ?: if (p.hasHead) p.head else return null
             return Pong.paddleFromV(pt.v)
         }
-        val left = f.people.filter { Costumes.centreU(it) >= 0.5f }.minByOrNull { it.dist }?.let(::target)
-        val right = f.people.filter { Costumes.centreU(it) < 0.5f }.minByOrNull { it.dist }?.let(::target)
+        val left = f.people.filter { Costumes.centreU(it) < 0.5f }.minByOrNull { it.dist }?.let(::target)
+        val right = f.people.filter { Costumes.centreU(it) >= 0.5f }.minByOrNull { it.dist }?.let(::target)
         synchronized(pongLock) {
             if (left != null) pong.padL = Pong.clampPad(pong.padL * 0.4 + left * 0.6)
             if (right != null) pong.padR = Pong.clampPad(pong.padR * 0.4 + right * 0.6)

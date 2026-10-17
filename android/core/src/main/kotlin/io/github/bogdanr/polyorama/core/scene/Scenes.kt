@@ -93,7 +93,47 @@ object Scenes {
         Setting("motion", listOf("still", "drift", "orbit"), default = 2),
     ), canBeLight = true)
 
-    val all = listOf(GHOSTS, CEMETERY, SUN, MOON)
+    /**
+     * "Galerie" (photo gallery plan v1 phase 2): framed photos from Immich hung on every wall,
+     * one frame changing at a time in the whole room. `collection` picks a shared collection slot
+     * (its content lives in the cluster document, [io.github.bogdanr.polyorama.core.photos.PhotoBook])
+     * or the whole library (`all`, random per wall).
+     */
+    val GALLERY = SceneDef("gallery", Section.AMBIENT, listOf(
+        Setting("collection", listOf(io.github.bogdanr.polyorama.core.photos.Gallery.ALL) +
+            io.github.bogdanr.polyorama.core.photos.PhotoBook.SLOTS, default = 1),
+        Setting("frame", listOf("black", "oak", "white", "gold"), default = 0),
+        Setting("pace", listOf("rare", "normal", "often"), default = 1),
+        Setting("frames", listOf("few", "normal", "many"), default = 1),
+        Setting("brightness", listOf("low", "normal", "high"), default = 1),
+    ))
+
+    /**
+     * "Music visuals" (plan kinect-instruments-v5 M1.2, owner 2026-10-17): projectM on every wall,
+     * the same visual everywhere ([MusicSync]), listening to the nearest Kinect's microphones. The
+     * agent shows it with its own screen (not [SceneView]); `change` = how often the visual changes.
+     * `group` (M1.3 picker) = which visuals take turns: all, the cluster's favourites, or one mood
+     * ([MusicSync.MOODS]); the picker sets it together with the chosen visual.
+     */
+    val MUSIC = SceneDef("music", Section.SHOWS, listOf(
+        Setting("change", listOf("never", "rare", "normal", "often"), default = 2),
+        Setting("group", MusicSync.GROUPS, default = 0),
+    ))
+
+    /**
+     * "Constelația" (life journey plan v4): the people you love, a flight through space through
+     * the years you share, on their song (played by the music app on the hero unit). `story` picks
+     * one of the remembered stories ([io.github.bogdanr.polyorama.core.journey.StoryBook], `s1` =
+     * the most recent); Play on the phone names it by the seed instead. `sides` = how much the
+     * side walls show (S5).
+     */
+    val CONSTELLATION = SceneDef("constellation", Section.SHOWS, listOf(
+        Setting("story", io.github.bogdanr.polyorama.core.journey.StoryBook.SLOTS, default = 0),
+        Setting("sides", listOf("off", "calm", "full"), default = 1),
+        Setting("brightness", listOf("low", "normal", "high"), default = 1),
+    ))
+
+    val all = listOf(GHOSTS, CEMETERY, SUN, MOON, GALLERY, MUSIC, CONSTELLATION)
 
     /** Retired ids still found in old states, presets and HA automations. */
     private val aliases = mapOf("planets" to "moon")

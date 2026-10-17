@@ -78,6 +78,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
     class Placement(val x0: Double, val span: Double, val total: Double, val rotation: Int, val hero: Double, val heroSpan: Double, val mesh: FloatArray? = null)
 
     @Volatile private var snap: Snap? = null
+    private val renderer = SceneRenderer(ctx) { snap }
 
     init {
         setEGLContextClientVersion(3)
@@ -85,7 +86,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
         holder.setFormat(PixelFormat.OPAQUE)
         setZOrderOnTop(true) // must be set before the surface exists
         preserveEGLContextOnPause = true
-        setRenderer(SceneRenderer(ctx) { snap })
+        setRenderer(renderer)
         renderMode = RENDERMODE_CONTINUOUSLY // paced in onDrawFrame; no surface (GONE) = no frames
         visibility = GONE
     }
@@ -116,6 +117,9 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
         snap = null
         SceneAudio.stop()
         keepScreenOn = false
+        // Before the surface goes: the GL thread runs queued events ahead of losing it, so the
+        // scene still has its context to free textures (the gallery's photos) with.
+        if (visibility == VISIBLE) queueEvent { renderer.stopAll() }
         if (visibility != GONE) visibility = GONE // releases the surface: no GPU work behind the menu
     }
 
@@ -126,7 +130,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
          * The Sun asks for 15 and 20 only while an eruption runs ([SceneDraw.wantFps]); the Moon
          * barely moves: 10 (6 vsyncs).
          */
-        val SCENE_FPS = mapOf("ghosts" to 20, "cemetery" to 20, "sun" to 20, "moon" to 10)
+        val SCENE_FPS = mapOf("ghosts" to 20, "cemetery" to 20, "sun" to 20, "moon" to 10, "gallery" to 15, "constellation" to 30)
         const val HOT_C = 82
         const val THERMAL_EVERY_NS = 5_000_000_000L
     }
@@ -182,13 +186,27 @@ interface SceneDraw {
      * moving parts are elsewhere asks for less. Never above the scene's rate.
      */
     val wantFps: Int get() = 0
+    /**
+     * The scene stopped or another one replaced it (GL thread): free what only it uses (threads,
+     * big textures). The context may not be current any more: check before deleting.
+     */
+    fun stopped() {}
 }
 
-private class SceneRenderer(private val ctx: Context, private val snap: () -> SceneView.Snap?) : GLSurfaceView.Renderer {
+internal class SceneRenderer(private val ctx: Context, private val snap: () -> SceneView.Snap?) : GLSurfaceView.Renderer {
     private val draws: Map<String, SceneDraw> = mapOf(
         "ghosts" to GhostDraw(), "cemetery" to CemeteryDraw(),
-        "sun" to SunDraw(), "moon" to MoonDraw(ctx),
+        "sun" to SunDraw(), "moon" to MoonDraw(ctx), "gallery" to GalleryDraw(ctx),
+        "constellation" to ConstellationDraw(ctx),
     )
+    /** The scene drawn last, told when it is replaced or stopped ([SceneDraw.stopped]). */
+    private var lastId: String? = null
+
+    fun stopAll() {
+        if (lastId == "gallery") AgentLog.add("scene: gallery stopped (view stopped)")
+        lastId?.let { draws[it]?.stopped() }
+        lastId = null
+    }
     private val lightDraw = LightDraw(ctx)
     private val lamp = Lamp.current
     private var w = 0
@@ -262,7 +280,12 @@ private class SceneRenderer(private val ctx: Context, private val snap: () -> Sc
         thermal(System.nanoTime())
         val s = snap()
         val light = s?.light != null && s.def == null
-        fps = fpsFor(if (light) "light" else s?.def?.id)
+        val id = if (light) "light" else s?.def?.id
+        if (id != lastId) {
+            if (lastId == "gallery" || id == "gallery") AgentLog.add("scene: draw $lastId -> $id")
+            lastId?.let { draws[it]?.stopped() }; lastId = id
+        }
+        fps = fpsFor(id)
         pace()
         val start = System.nanoTime()
         // A vertical projector (room plan v7): draw the upright frame into a buffer at world

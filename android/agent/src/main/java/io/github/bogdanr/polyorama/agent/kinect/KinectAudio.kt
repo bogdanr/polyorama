@@ -12,7 +12,8 @@ import org.json.JSONObject
  * kaudio.c (native) keeps the noise floor, voice activity, clap shape and direction; aubio
  * (`:audiofeatures`, AGENTS.md "Media engines") finds the onsets on the mono mix. This thread pulls the
  * mix, runs aubio, hands each onset back to kaudio and collects the resulting events in a short log.
- * Only events and levels leave here, never audio.
+ * Only events and levels leave the app. The one exception is [tap]: the mono mix for the app's own
+ * music visuals (`STREAM /audio`, uid-checked local socket, never stored, never on the network).
  */
 object KinectAudio {
     private const val TAG = "polyorama-kinect"
@@ -27,6 +28,12 @@ object KinectAudio {
     @Volatile var loopMs = 0.0; private set
     @Volatile var aubioMs = 0.0; private set
     @Volatile var counts = IntArray(6); private set
+
+    /** Live consumers of the mono mix ([RATE] Hz), called on the front-end thread: must not block. */
+    fun interface Tap { fun pcm(mono: FloatArray, n: Int) }
+    private val taps = java.util.concurrent.CopyOnWriteArrayList<Tap>()
+    fun tap(t: Tap) { taps.add(t) }
+    fun untap(t: Tap) { taps.remove(t) }
 
     fun start() {
         if (thread?.isAlive == true) return
@@ -74,6 +81,7 @@ object KinectAudio {
                     afx.process(mono, 0, n)
                     val am = (SystemClock.elapsedRealtimeNanos() - a0) / 1e6
                     aubioMs = aubioMs * 0.95 + am * 0.05
+                    for (t in taps) t.pcm(mono, n)
                     expect = start[0] + n
                 }
                 val ne = KinectNative.nativeAudioEvents(evs)
@@ -110,7 +118,9 @@ object KinectAudio {
     fun eventsJson(since: Long): JSONObject {
         val out = JSONArray()
         var last = since
+        val newest: Long
         synchronized(log) {
+            newest = seq
             for (e in log) if (e.seq > since) {
                 val v = e.v
                 out.put(JSONObject().apply {
@@ -123,11 +133,13 @@ object KinectAudio {
                     val f = v[11].toInt()
                     if (f and 1 != 0) put("clipped", true)
                     if (f and 2 != 0) put("no_dir", true)
+                    if (f and 4 != 0) put("source", true) // busy direction: probably a TV/music speaker
                 })
                 last = e.seq
             }
         }
-        return JSONObject().put("seq", last).put("events", out).put("front", frontJson())
+        // last_seq lets a client notice a restart (its `since` is then ahead of every event)
+        return JSONObject().put("seq", last).put("last_seq", newest).put("events", out).put("front", frontJson())
     }
 
     fun frontJson(): JSONObject {

@@ -25,12 +25,13 @@ class InteractTest {
             BodyFrame.Point(u, 0.2f, 2f, headY, 1f), listOf(p(handL), p(handR)), cu - 10, 20, cu + 10, 110)
     }
 
-    @Test fun mirrorMapsImageRightToWallLeft() {
-        val a = Mirror.toWall(1f, 1f, 1920, 1080)
+    @Test fun mirroredImageGoesOnTheWallUnflipped() {
+        // The Kinect image is already a mirror: image left = wall left (owner test 2026-10-16).
+        val a = Mirror.toWall(0f, 1f, 1920, 1080)
         val f = Mirror.frame(1920, 1080)
         assertEquals(f[0], a[0], 0.01f)
         assertEquals(0f, a[1], 0.01f)
-        val b = Mirror.toWall(0f, 0f, 1920, 1080)
+        val b = Mirror.toWall(1f, 0f, 1920, 1080)
         assertEquals(f[0] + f[2], b[0], 0.01f)
         assertEquals(1080 * Mirror.SCALE, b[1], 0.5f)
     }
@@ -49,23 +50,23 @@ class InteractTest {
 
     @Test fun costumeBySideWithHysteresisAndChildFilter() {
         val c = Costumes()
-        // image u 0.8 = wall left -> angel
-        assertEquals(Costume.ANGEL, c.update(listOf(person(1, 0.8f)), 0, false)[1])
+        // image u 0.2 = wall left -> angel
+        assertEquals(Costume.ANGEL, c.update(listOf(person(1, 0.2f)), 0, false)[1])
         // wobble around the middle keeps it
-        assertEquals(Costume.ANGEL, c.update(listOf(person(1, 0.48f)), 33, false)[1])
-        assertEquals(Costume.DEVIL, c.update(listOf(person(1, 0.3f)), 66, false)[1])
+        assertEquals(Costume.ANGEL, c.update(listOf(person(1, 0.52f)), 33, false)[1])
+        assertEquals(Costume.DEVIL, c.update(listOf(person(1, 0.7f)), 66, false)[1])
         // adults get nothing unless "everyone"
-        assertNull(c.update(listOf(person(2, 0.8f, child = false)), 100, false)[2])
-        assertEquals(Costume.ANGEL, c.update(listOf(person(2, 0.8f, child = false)), 133, true)[2])
+        assertNull(c.update(listOf(person(2, 0.2f, child = false)), 100, false)[2])
+        assertEquals(Costume.ANGEL, c.update(listOf(person(2, 0.2f, child = false)), 133, true)[2])
         // unknown height counts as eligible
-        assertEquals(Costume.ANGEL, c.update(listOf(person(3, 0.8f, child = null)), 166, false)[3])
+        assertEquals(Costume.ANGEL, c.update(listOf(person(3, 0.2f, child = null)), 166, false)[3])
     }
 
     @Test fun handsOnHeadSwapsCostume() {
         val c = Costumes(toggleMs = 700)
-        val head = floatArrayOf(0.8f, 0.2f, 2f, 0.32f)
-        val p = person(1, 0.8f, handL = floatArrayOf(0.83f, 0.2f, 2f, 0.3f), handR = floatArrayOf(0.77f, 0.2f, 2f, 0.35f))
-        assertTrue(Costumes.handsOnHead(p)); assertEquals(0.8f, head[0])
+        val head = floatArrayOf(0.2f, 0.2f, 2f, 0.32f)
+        val p = person(1, 0.2f, handL = floatArrayOf(0.17f, 0.2f, 2f, 0.3f), handR = floatArrayOf(0.23f, 0.2f, 2f, 0.35f))
+        assertTrue(Costumes.handsOnHead(p)); assertEquals(0.2f, head[0])
         assertEquals(Costume.ANGEL, c.update(listOf(p), 0, false)[1])
         assertEquals(Costume.ANGEL, c.update(listOf(p), 500, false)[1])
         assertEquals(Costume.DEVIL, c.update(listOf(p), 800, false)[1])
@@ -75,10 +76,10 @@ class InteractTest {
 
     @Test fun lostTrackHandsCostumeToNewId() {
         val c = Costumes(holdMs = 1000)
-        c.update(listOf(person(1, 0.3f)), 0, false) // devil
+        c.update(listOf(person(1, 0.7f)), 0, false) // devil
         c.update(emptyList(), 100, false)
         // new id appears in the same place but on the angel side of the hysteresis band would not flip it
-        assertEquals(Costume.DEVIL, c.update(listOf(person(7, 0.32f)), 400, false)[7])
+        assertEquals(Costume.DEVIL, c.update(listOf(person(7, 0.68f)), 400, false)[7])
     }
 
     @Test fun gestureEngageThenSwipe() {
@@ -88,11 +89,11 @@ class InteractTest {
         assertNull(g.update(listOf(person(1, 0.5f, handR = up)), t))
         t = 1000
         assertEquals(Gestures.G.ENGAGE, g.update(listOf(person(1, 0.5f, handR = up)), t))
-        // after the cooldown, the hand moves from image u 0.6 to 0.3 (camera left = the person's right = wall right)
+        // after the cooldown, the hand moves from image u 0.4 to 0.7 (mirror image: the person's right = wall right)
         t = 2000
         var got: Gestures.G? = null
         for (i in 0..10) {
-            val u = 0.6f - i * 0.03f
+            val u = 0.4f + i * 0.03f
             got = got ?: g.update(listOf(person(1, 0.5f, handR = floatArrayOf(u, 0.4f, 1.8f, 0f))), t + i * 33L)
         }
         assertEquals(Gestures.G.SWIPE_RIGHT, got)

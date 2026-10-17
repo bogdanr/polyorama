@@ -13,7 +13,14 @@
  * PMV_PIPELINE=1: no glFinish per frame; up to 2 frames in flight (fences), like a real
  *   swap-chain, so CPU equations of frame N+1 overlap the GPU work of frame N. mean/p95/max are
  *   then the frame-to-frame period (what the screen gets); luma/flash are not measured.
- * PMV_DUMP=<dir>: writes frame 60 of every preset as <dir>/<preset>.ppm (visual A/B of patches).
+ * PMV_DUMP=<dir>: writes frame 60 (PMV_DUMP_AT=<n>) of every preset as <dir>/<preset>.ppm.
+ * PMV_SCALE=<0.1..1>: presets render at w*scale x h*scale and the final copy upscales into the
+ *   w x h surface (HY300 PATCH 0002, what Visualizer does), so w h stay the screen size.
+ * PMV_RESIZE_AT=<frame>: each preset starts at the full w x h window size and switches to the
+ *   PMV_SCALE size at that frame (what Visualizer does when its quality changes at run time).
+ * PMV_SCALE2=<s>: with PMV_RESIZE_AT, start at PMV_SCALE and switch to this scale instead (a
+ *   quality step between two reduced sizes, e.g. 0.5 -> 0.375).
+ * PMV_SMOOTH=1: presets after the first are loaded with a soft transition (as the app's playlist).
  */
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
@@ -85,7 +92,18 @@ int main(int argc, char **argv) {
         return 1;
     }
     printf("create %.1f ms\n", ms_since(t0));
-    projectm_set_window_size(pm, w, h);
+    const double scale = getenv("PMV_SCALE") ? atof(getenv("PMV_SCALE")) : 1.0;
+    const int iw = std::max(16, (int)lround(w * std::min(1.0, std::max(0.1, scale))));
+    const int ih = std::max(16, (int)lround(h * std::min(1.0, std::max(0.1, scale))));
+    const int resizeAt = getenv("PMV_RESIZE_AT") ? atoi(getenv("PMV_RESIZE_AT")) : -1;
+    const double s2 = getenv("PMV_SCALE2") ? atof(getenv("PMV_SCALE2")) : 0;
+    // start size (sw x sh) and size after the resize (iw2 x ih2)
+    const int sw = s2 > 0 ? iw : w, sh = s2 > 0 ? ih : h;
+    const int iw2 = s2 > 0 ? std::max(16, (int)lround(w * s2)) : iw;
+    const int ih2 = s2 > 0 ? std::max(16, (int)lround(h * s2)) : ih;
+    projectm_set_window_size(pm, resizeAt >= 0 ? sw : iw, resizeAt >= 0 ? sh : ih);
+    projectm_hy300_set_output(pm, 0, w, h);
+    printf("render %dx%d -> output %dx%d\n", iw, ih, w, h);
     projectm_set_mesh_size(pm, mx, my);
     projectm_set_fps(pm, 30);
     projectm_set_preset_locked(pm, true);
@@ -100,11 +118,14 @@ int main(int argc, char **argv) {
     long at = 0;
     const bool pipeline = getenv("PMV_PIPELINE") && atoi(getenv("PMV_PIPELINE")) != 0;
     const char *dump = getenv("PMV_DUMP");
+    const int dumpAt = getenv("PMV_DUMP_AT") ? atoi(getenv("PMV_DUMP_AT")) : 60;
     printf("mode: %s\n", pipeline ? "pipelined (2 frames in flight)" : "glFinish per frame");
     printf("%-48s %8s %8s %8s %8s %8s %6s %8s\n", "preset", "load_ms", "mean_ms", "p95_ms", "max_ms", "cpu_ms", "luma", "flash/s");
     for (auto &p : presets) {
+        if (resizeAt >= 0) projectm_set_window_size(pm, sw, sh);
+        const bool smooth = getenv("PMV_SMOOTH") && &p != &presets.front();
         auto tl = Clock::now();
-        projectm_load_preset_file(pm, p.c_str(), false);
+        projectm_load_preset_file(pm, p.c_str(), smooth);
         double load = ms_since(tl);
         std::vector<double> ft;
         double cpu_sum = 0;
@@ -120,12 +141,15 @@ int main(int argc, char **argv) {
                 glDeleteSync(fences[f % 2]);
                 fences[f % 2] = nullptr;
             }
+            if (f == resizeAt) projectm_set_window_size(pm, iw2, ih2);
             auto tf = Clock::now();
             if (pipeline && f > 0) ft.push_back(std::chrono::duration<double, std::milli>(tf - prev_start).count());
             prev_start = tf;
             projectm_opengl_render_frame(pm);
             cpu_sum += ms_since(tf);
-            if (dump && f == 60) {
+            // projectM leaves its own FBO bound for reading; read what the screen gets.
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+            if (dump && f == dumpAt) {
                 std::vector<uint8_t> img((size_t)w * h * 4);
                 glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, img.data());
                 std::string base = p.substr(p.find_last_of('/') == std::string::npos ? 0 : p.find_last_of('/') + 1);

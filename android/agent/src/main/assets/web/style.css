@@ -345,6 +345,15 @@ h2 .seg { font-size: 14px; font-weight: 400; }
 .ucard .meta { display: flex; flex-wrap: wrap; gap: 2px 14px; color: var(--dim); font-size: 12px; margin-top: 2px; }
 .ucard .meta b { color: var(--text); font-weight: 500; }
 .ucard .meta b.bad { color: var(--alert); }
+/* Connection (plan connection-diagnostics v1, 4.1): the drops of every wall, newest first. */
+.inctab { width: 100%; border-collapse: collapse; font-size: 13px; }
+.inctab td { padding: 5px 10px 5px 0; border-top: 1px solid var(--faint); vertical-align: baseline; white-space: nowrap; }
+.inctab td:last-child { white-space: normal; }
+.inctab tr:first-child td { border-top: 0; }
+.inctab td.num { font-variant-numeric: tabular-nums; }
+.inctab .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; }
+.inctab .small { font-size: 12px; }
+@media (max-width: 640px) { .inctab td:nth-child(5), .inctab td:nth-child(6) { display: none; } }
 .charts { display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
 .charts .wide { grid-column: 1 / -1; }
 .chartcard { padding: 14px 16px 12px; min-width: 0; }
@@ -502,6 +511,25 @@ h2 .seg { font-size: 14px; font-weight: 400; }
 .kmicrow { display: grid; grid-template-columns: 1.2em 1fr 4.5em; gap: 8px; align-items: center; }
 .kmicbar { height: 8px; border-radius: 4px; background: rgba(127,127,127,.2); overflow: hidden; }
 .kmicbar i { display: block; height: 100%; background: var(--accent, #6cf); transition: width .3s; }
+/* What the mics hear (KinectHear): fan from above + event list */
+.khear { display: grid; gap: 8px; margin: 6px 0; }
+.khearfan { width: 100%; max-width: 360px; height: auto; display: block; margin: 0 auto; }
+.khearfan .kfan { fill: rgba(127,127,127,.08); stroke: var(--faint); stroke-width: 1; }
+.khearfan .kfanline { stroke: var(--faint); stroke-width: .8; stroke-dasharray: 3 3; }
+.khearfan .kfantxt { fill: var(--dim); font-size: 8px; }
+.khearfan .kbox { fill: var(--dim); }
+.khearfan .kdot { transition: opacity .4s; }
+.khearfan .kclap { fill: var(--a1); }
+.khearfan .kvoice { fill: var(--a0); }
+.khearfan .konset { fill: var(--dim); }
+.khearfan .ksrc { fill: var(--faint); stroke: var(--dim); stroke-width: .8; }
+.khearside { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+.khearside .kexp { align-items: center; }
+.kheartab { display: grid; gap: 2px; margin-bottom: 8px; }
+.kheardrow { display: grid; grid-template-columns: 5.5em 4.5em 1fr auto; gap: 8px; align-items: baseline; font-size: 13px; }
+.kheardrow.ksrc { opacity: .45; }
+.kheardrow .kclap { color: var(--a1); }
+.kheardrow .kvoice { color: var(--a0); }
 .kpeople { display: grid; gap: 8px; }
 .kbig { font-size: 34px; font-variant-numeric: tabular-nums; }
 .kbig small { font-size: 13px; color: var(--dim); margin-left: 6px; }
@@ -520,3 +548,31 @@ h2 .seg { font-size: 14px; font-weight: 400; }
 .kmap .pp.both { stroke-dasharray: 6 4; }
 .kmap .dl { stroke: var(--c); stroke-width: 2; stroke-dasharray: 8 6; }
 .kmap .dt { fill: #fff; font-size: 16px; }
+
+/* Photos page: Immich faces to pick for a collection. */
+.faces { display: flex; flex-wrap: wrap; gap: 10px; }
+.face { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 78px; padding: 4px; background: none;
+  border: 1px solid transparent; border-radius: 12px; cursor: pointer; color: var(--dim); font-size: 12px; }
+.face img { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; background: var(--faint); opacity: .75; }
+.face span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.face:hover img { opacity: 1; }
+.face.on { border-color: var(--accent); color: var(--text); }
+.face.on img { opacity: 1; box-shadow: 0 0 0 3px var(--accent); }
+.face.small { width: 56px; }
+.face.small img { width: 44px; height: 44px; }
+.card.wide { grid-column: 1 / -1; }
+details.card summary { cursor: pointer; }
+
+/* Music visuals picker (plan kinect-instruments-v5 M1.3) */
+.mviz { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); margin-top: var(--gap); }
+.mv { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 6px 6px 10px; border: 1px solid var(--faint);
+  border-radius: 14px; background: transparent; cursor: pointer; text-align: left; overflow: hidden; }
+.mv img, .mv .ph { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 9px; background: #000; display: block; opacity: .9; }
+.mv .nm { font-size: 14px; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv .md { font-size: 12px; color: var(--dim); padding: 0 4px; }
+.mv .st { position: absolute; top: 10px; right: 12px; font-size: 20px; color: rgba(255,255,255,.35); text-shadow: 0 0 4px #000; }
+.mv .st.on { color: var(--a1); }
+.mv:hover, .mv:focus-visible { border-color: var(--accent); }
+.mv.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.mv.on img { opacity: 1; }
+.mv.busy { animation: pulse 1s ease-in-out infinite; }

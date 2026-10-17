@@ -31,7 +31,8 @@ if [ "$1" = audio-replay ]; then
     aub=$here/../../../../third_party/aubio/src
     out=${TMPDIR:-/tmp}/kaudreplay
     srcs=$(find "$aub" -name '*.c' ! -path '*/synth/sampler.c' | sort)
-    cc -std=gnu11 -O2 -w $(cat "$afx/aubio_defs.txt") -I"$cpp" -I"$afx" -I"$aub" -o "$out" \
+    # KA_CFLAGS: tuning experiments, e.g. KA_CFLAGS="-DVAD_OVER=6.0f" (kaudio.c #ifndef constants)
+    cc -std=gnu11 -O2 -w $KA_CFLAGS $(cat "$afx/aubio_defs.txt") -I"$cpp" -I"$afx" -I"$aub" -o "$out" \
         "$here/kaudreplay.c" "$cpp/kaudio.c" "$afx/afx.c" $srcs -lm
     exec "$out" "$@"
 fi

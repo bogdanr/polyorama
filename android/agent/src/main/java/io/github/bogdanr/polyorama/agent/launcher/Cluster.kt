@@ -66,6 +66,13 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
     /** A camera (Kinect) is there now: camera-only items are not dimmed. Set by the agent. */
     @Volatile var kinectSource: () -> Boolean = { false }
 
+    /**
+     * Connection diagnostics (plan connection-diagnostics v1, 1.3): every Hello heard, on the rx
+     * thread, and the link facts to put on this unit's next Hello. Set by the agent.
+     */
+    @Volatile var onHello: ((Msg.Hello) -> Unit)? = null
+    @Volatile var helloNet: (() -> io.github.bogdanr.polyorama.core.remote.HelloNet?)? = null
+
     /** This unit's menu for the room as it is now (menu plan v8). */
     fun layout(): Layout = Tiles.layout(prefs, floor, kinectSource())
 
@@ -209,7 +216,8 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
             for (m in msgs) {
                 if (m is Msg.KeyMsg && m == lastKey) Thread.sleep(15) // the second copy, a bit later
                 lastKey = m
-                val b = MsgCodec.encode(m).toByteArray()
+                val out = if (m is Msg.Hello) helloNet?.let { f -> runCatching { f() }.getOrNull() }?.let { m.copy(net = it) } ?: m else m
+                val b = MsgCodec.encode(out).toByteArray()
                 for (a in addrs) try {
                     sock.send(DatagramPacket(b, b.size, a, PORT)); tx++
                 } catch (e: Exception) {
@@ -238,6 +246,7 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
             if (peerAddrs.none { it == pkt.address }) continue // only configured peers
             val msg = MsgCodec.decode(String(pkt.data, 0, pkt.length)) ?: continue
             rx++
+            if (msg is Msg.Hello) onHello?.let { f -> try { f(msg) } catch (e: Exception) { /* diagnostics only */ } }
             exec { node.receive(msg, showMs()) }
         }
     }
