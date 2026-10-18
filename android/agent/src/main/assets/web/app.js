@@ -729,8 +729,8 @@ function Light({ toast }) {
 // GET /api/music lists this unit's visuals (every wall has the same set), POST /api/music/play shows
 // one on every wall, /api/music/fav toggles the shared favourites. Thumbnails: /api/music/thumb.
 
-const MUSIC_GROUPS = { all: 'music_group_all', favs: 'music_group_favs', calm: 'music_group_calm', flow: 'music_group_flow', energetic: 'music_group_energetic' }
-const MUSIC_MOOD_BG = { calm: 'var(--a4)', flow: 'var(--a2)', energetic: 'var(--a0)' }
+const MUSIC_GROUPS = { all: 'music_group_all', favs: 'music_group_favs', calm: 'music_group_calm', flow: 'music_group_flow', energetic: 'music_group_energetic', dark: 'music_group_dark', strobe: 'music_group_strobe' }
+const MUSIC_MOOD_BG = { calm: 'var(--a4)', flow: 'var(--a2)', energetic: 'var(--a0)', dark: '#111', strobe: 'var(--a1)' }
 
 function Music({ toast }) {
   const [m, setM] = useState(null)
@@ -1161,6 +1161,7 @@ const UI = {
   idle: { icon: 'MOON', title: 'set_idle', hint: 'set_idle_hint' },
   idle_min: { icon: 'WAVES', title: 'set_idle_min', hint: 'set_idle_min_hint', minutes: true },
   standby_idle_min: { icon: 'POWER', title: 'web_standby_idle', minutes: true },
+  presence_on: { icon: 'SUN' },
   lang: { icon: 'GLOBE', title: 'web_language' },
   tz: { icon: 'CLOCK' },
   ntp_host: { icon: 'CLOCK', title: 'web_ntp', placeholder: 'web_ntp_placeholder' },
@@ -1171,9 +1172,13 @@ const UI = {
   mirror: { icon: 'KEYSTONE' },
   lamp_sun_style: { icon: 'SUN' },
   lamp_moon_phase: { icon: 'MOON' },
+  pong_difficulty: { icon: 'PONG' },
+  pong_points: { icon: 'TAG' },
+  pong_colors: { icon: 'SPARK' },
+  pong_bot: { icon: 'GRID' },
 }
 // Order of the cards; keys a newer registry adds go after these, keys an old member still reports are hidden.
-const CLUSTER_ORDER = ['menu_bar', 'display', 'idle', 'idle_min', 'standby_idle_min', 'lang', 'tz', 'ntp_host', 'cluster_name']
+const CLUSTER_ORDER = ['menu_bar', 'display', 'idle', 'idle_min', 'standby_idle_min', 'presence_on', 'lang', 'tz', 'ntp_host', 'cluster_name']
 const UNIT_ORDER = ['name', 'wall', 'power_on']
 const PICTURE = ['brightness', 'contrast', 'saturation', 'hue', 'sharpness']
 // Retired settings an older member may still report (settings cleanup v1: ambient, remote).
@@ -1268,7 +1273,8 @@ function Settings({ info, cluster, unit, pick, toast, tele, logout, reload }) {
   const setShared = (d, v) => setAt('', { [d.key]: v })
   const setUnit = (d, v) => setAt(unit, { [d.key]: v })
 
-  const shared = ordered((own?.settings || []).filter(d => d.scope === 'cluster' && !GONE.includes(d.key)), CLUSTER_ORDER)
+  // Game settings live on the Games page.
+  const shared = ordered((own?.settings || []).filter(d => d.scope === 'cluster' && !GONE.includes(d.key) && d.group !== 'games'), CLUSTER_ORDER)
   const mine = (sel?.settings || []).filter(d => d.scope === 'unit' && !GONE.includes(d.key))
   const identity = ordered(mine.filter(d => d.group === 'unit'), UNIT_ORDER)
   const picture = mine.filter(d => d.group === 'picture')
@@ -2117,6 +2123,35 @@ function KinectHear({ unit }) {
     </div>`
 }
 
+/** Kinect -> projector calibration: automatic (projected stripes), or dots + a hand on each (fallback). */
+function KinectCalib({ unit, run, toast }) {
+  const c = usePoll(on(unit, '/api/kinect/calibrate'), 1000)
+  const ses = c?.session
+  const active = ses && ses.phase !== 'done' && ses.phase !== 'failed'
+  const call = (arg, okMsg) => run(async () => {
+    try { const r = await post(on(unit, '/api/kinect/calibrate') + arg); if (r?.error) throw new Error(r.error); if (okMsg) toast(okMsg) }
+    catch (e) { toast(e.message, true); throw e }
+  })
+  const mdl = c?.model
+  return html`
+    <div class="ksec">${t('kinect_calib')}</div>
+    <div class="muted small">${t('kinect_calib_hint')}</div>
+    <div class="muted small">${mdl ? t('kinect_calib_ok', fmt(mdl.error_pct, 1), fmt(mdl.points))
+      + (mdl.projector_m ? ` · ${t('kinect_calib_proj')} ${fmt(mdl.projector_m, 2)} m` : mdl.kind === 'kinect_beside_projector' ? ` · ${t('kinect_calib_beside')}` : '')
+      : t('kinect_calib_none')}</div>
+    ${mdl && html`<div class=${c.stale ? 'kerr' : 'muted small'}>${t(c.stale ? 'kinect_calib_row_stale' : 'kinect_calib_row_ok')}${c.check?.verdict
+      ? ` · ${t('kinect_calib_last_check')}: ${c.check.verdict}${c.check.median_pct != null ? ` (${fmt(c.check.median_pct, 1)} %, ${c.check.spots})` : ''}` : ''}</div>`}
+    ${active && html`<div class="small">${t('kinect_calib_phase_' + ses.phase)}${ses.progress ? ` · ${Math.round(ses.progress * 100)} %` : ''}${ses.signal != null ? ` · ${t('kinect_calib_signal')} ${fmt(ses.signal, 0)}` : ''}</div>`}
+    ${ses?.phase === 'failed' && ses.error && html`<div class="kerr">${ses.error}</div>`}
+    ${ses?.phase === 'done' && ses.error_cm != null && html`<div class="muted small">${t('kinect_calib_auto_ok', fmt(ses.error_cm, 1))}</div>`}
+    ${ses?.phase === 'done' && ses.note && html`<div class="muted small">${ses.note}</div>`}
+    <div class="row">
+      ${active ? html`<button class="btn small" onClick=${() => call('?cancel=1')}>${t('kinect_calib_cancel')}</button>`
+        : html`<button class="btn small" onClick=${() => call('', t('kinect_calib_started'))}>${t('kinect_calib_start')}</button>`}
+      ${mdl && !active && html`<button class="btn small" onClick=${() => call('?clear=1')}>${t('kinect_calib_clear')}</button>`}
+    </div>`
+}
+
 /** D4 placement: wall, position along it, yaw, mirror (cluster keys kinect.<unit>). */
 function KinectPlace({ unit, k, run, toast }) {
   const sp = k.spot
@@ -2224,15 +2259,14 @@ function KinectCard({ unit, k, wall, toast }) {
           ${Object.entries(k.near).map(([w, n]) => `${wallName(w)} ${n}`).join(' · ')}</div>`}
         <div class="ksec">${t('kinect_fx')}</div>
         <label class="pqrow"><span>${t('cs_kinect_interactive')}</span>
-          <${Seg} small value=${s.kinect_interactive || 'off'} options=${['off', 'costumes', 'mirror', 'pong', 'debug'].map(o => [o, t('kinect_interactive_' + o)])}
+          <${Seg} small value=${s.kinect_interactive || 'off'} options=${['off', 'costumes', 'mirror', 'fire', 'snow', 'jump', 'area', 'debug'].map(o => [o, t('kinect_interactive_' + o)])}
             onChange=${v => set({ kinect_interactive: v })} /></label>
         <div class="muted small">${t('note_kinect_interactive')}</div>
+        <${KinectCalib} unit=${unit} run=${run} toast=${toast} />
         ${[['kinect_costume_all', 'note_kinect_costume_all'], ['kinect_gestures', 'note_kinect_gestures'],
-          ['kinect_presence', 'note_kinect_presence'], ['kinect_presence_wake', 'note_kinect_presence_wake']].map(([key, note]) => html`
+          ['kinect_presence', 'note_kinect_presence'], ['kinect_calib_check', 'note_kinect_calib_check']].map(([key, note]) => html`
           <div class="kexp"><${Switch} on=${s[key] === true || s[key] === 'true'} label=${t('cs_' + key)} onChange=${v => set({ [key]: v ? 'true' : 'false' })} />
             <div><div>${t('cs_' + key)}</div><div class="muted small">${t(note)}</div></div></div>`)}
-        <label class="pqrow"><span>${t('cs_kinect_presence_off_min')}</span>
-          <${Slider} value=${Number(s.kinect_presence_off_min ?? 0)} min=${0} max=${240} onSave=${v => set({ kinect_presence_off_min: v })} /></label>
         ${k.presence && html`<div class="muted small">${t('cs_kinect_presence')}: ${k.presence.present ? t('kinect_present') + ' (' + fmt(k.presence.count) + ')' : t('kinect_absent')}</div>`}
         <${KinectMic} unit=${unit} run=${run} toast=${toast} />
 
@@ -2524,12 +2558,247 @@ function Photos({ toast }) {
       </details>`}`
 }
 
+// ---- Constellation (plan life-journey v4, 3.1) --------------------------------------------------------
+
+const JR_NEEDS = ['listener', 'app', 'immich']
+const mmss = ms => ms == null ? '-' : `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`
+
+/** What the middle wall still needs (2.3): one line each, with a Fix button where Android has a screen. */
+function JourneyReady({ r, hero, toast }) {
+  if (!r) return null
+  const fix = async what => {
+    try { await post(on(hero, '/api/journey/fix?' + q({ what }))); toast(t('jr_fix_opened')) } catch (e) { toast(e.message, true) }
+  }
+  const rows = [
+    !r.silent && !r.listener && ['listener', t('jr_need_listener'), true],
+    !r.silent && r.link_ok !== false && !r.app && ['app', t('jr_need_app'), false],
+    !r.immich && ['immich', t('jr_need_immich'), false],
+    !r.silent && !r.loudness && ['loudness', t('jr_opt_loudness'), true],
+  ].filter(Boolean)
+  if (!rows.length) return html`<div class="row"><span class="pill on">${t('jr_ready_ok')}</span>
+    ${r.player && html`<span class="muted" style="font-size:13px">${t('jr_player', r.player)}</span>`}</div>`
+  return html`<div class="card wide" style="border-color:var(--warn,#c90)">
+    <div class="title" style="font-size:16px">${t('jr_ready_title')}</div>
+    ${rows.map(([k, text, canFix]) => html`<div class="row" style="justify-content:space-between;margin-top:8px">
+      <span class=${JR_NEEDS.includes(k) ? '' : 'muted'}>${text}</span>
+      ${canFix && html`<button class="btn small" onClick=${() => fix(k)}>${t('jr_fix')}</button>`}</div>`)}
+    <div class="muted" style="font-size:12px;margin-top:8px">${t('jr_fix_hint')}</div>
+  </div>`
+}
+
+function Journey({ toast }) {
+  const [ov, setOv] = useState(null)
+  const [people, setPeople] = useState(null)
+  const [sel, setSel] = useState([])
+  const [link, setLink] = useState('')
+  // Minutes of a silent story, used when no link is given (no link = no song).
+  const [mins, setMins] = useState(3)
+  const [find, setFind] = useState('')
+  const [ready, setReady] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const hero = ov?.hero_unit || ''
+  const load = useCallback(async () => {
+    const o = await api('/api/journey').catch(e => { toast(e.message, true); return null })
+    setOv(o)
+    return o
+  }, [])
+  useEffect(() => {
+    load()
+    api('/api/immich/people').then(r => setPeople((r?.people || []).filter(p => p.name).sort((a, b) => a.name.localeCompare(b.name)))).catch(() => setPeople([]))
+    const i = setInterval(() => { if (!document.hidden) load() }, 3000)
+    return () => clearInterval(i)
+  }, [])
+  // The middle wall answers for the song (its music app, its media access).
+  const quiet = link.trim() ? 0 : mins
+  useEffect(() => {
+    if (!ov) return
+    const song = quiet ? 'quiet:' + quiet * 60 : link.trim()
+    const h = setTimeout(() => api(on(hero, '/api/journey/ready?' + q({ song }))).then(setReady).catch(() => setReady(ov.ready)), 400)
+    return () => clearTimeout(h)
+  }, [hero, link, quiet, !!ov])
+  const toggle = id => setSel(s => s.includes(id) ? s.filter(x => x !== id) : s.length >= 10 ? s : [...s, id])
+  const shown = (people || []).filter(p => !find || p.name.toLowerCase().includes(find.toLowerCase()))
+  const byId = id => (people || []).find(p => p.id === id) || { id, name: '?' }
+  const run = ov?.run
+  const okToPlay = ready ? ready.ok : true
+  const play = async body => {
+    setBusy(true)
+    try {
+      const r = await post('/api/journey/play', body)
+      if (r?.error) throw new Error(r.error)
+      toast(t('jr_starting')); setSel([]); setLink(''); load()
+    } catch (e) { toast(e.message, true) } finally { setBusy(false) }
+  }
+  const forget = async s => {
+    if (!confirm(t('jr_forget_confirm'))) return
+    try { setOv(await post('/api/journey/forget', { id: s.id })) } catch (e) { toast(e.message, true) }
+  }
+  const pause = async () => { try { await post('/api/journey/pause'); load() } catch (e) { toast(e.message, true) } }
+  const stop = async () => {
+    const r = await post('/api/actions/run?' + q({ id: 'show_ambient', target: 'all' })).catch(e => ({ ok: false, error: e.message }))
+    toast(summarize(r), !r?.ok); load()
+  }
+  const linkBad = !quiet && !!link.trim() && ready?.link_ok === false
+  return html`
+    <div class="top"><h1>${t('scene_constellation')}</h1></div>
+    <p class="muted">${t('jr_hint')}</p>
+
+    ${run && html`<div class="card wide">
+      <div class="row" style="justify-content:space-between">
+        <div><div class="title" style="font-size:18px">${run.title || t('jr_now')}</div>
+          <div class="muted" style="font-size:13px">${[
+            run.problem ? null : `${mmss(run.pos_ms)} / ${mmss(run.song_ms)}`,
+            run.photos != null ? t('jr_photos', run.photos) : null,
+            run.paused ? t('journey_msg_paused') : null, run.ended ? t('jr_ended') : null,
+          ].filter(Boolean).join(' · ')}</div>
+          ${run.problem && html`<div class="pill alert" style="margin-top:6px;white-space:pre-line">${has('journey_msg_' + run.problem) ? t('journey_msg_' + run.problem) : run.problem}</div>`}
+        </div>
+        <div class="row">
+          ${!run.problem && !run.ended && html`<button class="btn small" onClick=${pause}>${run.paused ? t('jr_resume') : t('jr_pause')}</button>`}
+          <button class="btn small danger" onClick=${stop}>${t('jr_stop')}</button></div>
+      </div></div>`}
+
+    <${Sec} icon="SPARK" title=${t('jr_new')} sub=${t('jr_new_hint')} />
+    <div class="grid setgrid">
+      <${JourneyReady} r=${ready} hero=${hero} toast=${toast} />
+      <div class="card wide">
+        <label class="f">${t('jr_song')}
+          <input class="txt" type="url" inputmode="url" autocomplete="off" spellcheck="false" maxlength="500" value=${link}
+            placeholder="https://music.youtube.com/watch?v=..." onInput=${e => setLink(e.target.value)} /></label>
+        <div class="muted" style="font-size:12px;margin-top:6px">${t('jr_song_hint')}</div>
+        ${quiet ? html`<label class="f" style="margin-top:10px">${t('jr_length')}
+          <select class="txt" value=${mins} onChange=${e => setMins(+e.target.value)}>
+            ${[1, 2, 3, 4, 5, 7, 10].map(m => html`<option value=${m}>${t('jr_minutes', m)}</option>`)}</select></label>
+          <div class="muted" style="font-size:12px;margin-top:6px">${t('jr_no_song_hint')}</div>` : ''}
+        ${linkBad && html`<div class="pill alert" style="margin-top:6px">${t('jr_bad_link')}</div>`}
+        <div class="muted" style="font-size:13px;margin-top:14px">${t('jr_people_hint')} (${sel.length}/10)</div>
+        ${sel.length > 0 && html`<div class="faces" style="margin:8px 0">${sel.map(byId).map(p => html`<${Face} key=${p.id} p=${p} on=${true} small=${true} onClick=${() => toggle(p.id)} />`)}</div>`}
+        ${people == null ? html`<p class="muted">...</p>` : people.length === 0 ? html`<p class="muted">${t('photos_not_ready')}</p>` : html`
+          <input class="txt" placeholder=${t('photos_search')} value=${find} onInput=${e => setFind(e.target.value)} style="margin:8px 0;max-width:320px" />
+          <div class="faces">${shown.map(p => html`<${Face} key=${p.id} p=${p} on=${sel.includes(p.id)} onClick=${() => toggle(p.id)} />`)}</div>`}
+        <div class="row end" style="margin-top:14px">
+          <span class="muted" style="font-size:12px;flex:1">${quiet ? '' : t('jr_premium')}</span>
+          <button class="btn primary" disabled=${busy || !sel.length || linkBad || !okToPlay}
+            onClick=${() => play(quiet ? { people: sel.join(','), quiet: quiet * 60 } : { people: sel.join(','), song: link.trim() })}>${t('jr_play')}</button></div>
+      </div>
+    </div>
+
+    <${Sec} icon="FRAME" title=${t('jr_stories')} sub=${t('jr_stories_hint')} />
+    ${!(ov?.stories || []).length ? html`<p class="muted">${t('jr_stories_none')}</p>` : html`<div class="grid setgrid">
+      ${ov.stories.map(s => html`<div class="card coll" key=${s.id}>
+        <div class="title" style="font-size:16px">${s.title || (s.song.startsWith('quiet:') ? t('jr_no_song') : s.song)}</div>
+        <div class="muted" style="font-size:13px">${[s.song_ms ? mmss(s.song_ms) : null, s.loudness ? t('jr_learned') : null,
+          s.played_ms ? new Date(s.played_ms).toLocaleDateString(LANG) : null].filter(Boolean).join(' · ')}</div>
+        <div class="faces" style="margin:10px 0">${s.people.map(byId).map(p => html`<${Face} key=${p.id} p=${p} small=${true} />`)}</div>
+        <div class="row"><button class="btn small primary" disabled=${busy || (ready && !((ready.listener || s.song.startsWith('quiet:')) && ready.immich))} onClick=${() => play({ id: s.id })}>${t('jr_replay')}</button>
+          <button class="btn small" onClick=${() => {
+            const qs = s.song.startsWith('quiet:') ? Math.round(+s.song.slice(6) / 60) || 3 : 0
+            setSel(s.people); if (qs) setMins(qs); setLink(qs ? '' : (s.link || '')); scrollTo(0, 0) }}>${t('web_edit')}</button>
+          <button class="btn small danger" onClick=${() => forget(s)}>${t('jr_forget')}</button></div>
+      </div>`)}</div>`}`
+}
+
+// ---- Games (plan kinect-pong-game v4, 5.3) ------------------------------------------------------------
+
+const PONG_PHASE = { join: 'web_pong_join', countdown: 'web_pong_countdown', play: 'web_pong_play', point: 'web_pong_play', won: 'web_pong_won' }
+
+/**
+ * Pong runs only on the wall with the Kinect: this page finds that wall, shows the live score and
+ * the reach bands, opens/closes the game and starts a new one. Settings are cluster settings.
+ */
+function Games({ cluster, toast }) {
+  const [host, setHost] = useState(undefined) // unit id of the Kinect wall ('' = this one), null = none
+  const [g, setG] = useState(null)
+  const [defs, setDefs] = useState([])
+  const walls = cluster?.walls || []
+  const find = async () => {
+    try {
+      const mine = await api('/api/games/pong')
+      if (mine?.here) { setHost(''); setG(mine); return }
+      for (const w of walls.filter(w => w.unit !== 'self' && w.online)) {
+        const r = await api(on(w.unit_id, '/api/games/pong')).catch(() => null)
+        if (r?.here) { setHost(w.unit_id); setG(r); return }
+      }
+      setHost(null)
+    } catch (e) { setHost(null) }
+  }
+  const loadDefs = () => api('/api/settings').then(r => setDefs((r?.settings || []).filter(d => d.group === 'games'))).catch(() => {})
+  useEffect(() => { find(); loadDefs() }, [walls.length])
+  // Live: the Kinect wall publishes a `pong` event on every phase change and point.
+  useEffect(() => {
+    const f = e => { const d = e.detail; if (host !== undefined && host !== null && (d.unit === host || (host === '' && d.unit === SELF))) setG(o => ({ ...(o || {}), ...d.data })) }
+    addEventListener('polyorama-pong', f)
+    const i = setInterval(() => { if (host !== undefined && host !== null) api(on(host, '/api/games/pong')).then(setG).catch(() => {}) }, 3000)
+    return () => { removeEventListener('polyorama-pong', f); clearInterval(i) }
+  }, [host])
+  useEffect(() => { const f = () => loadDefs(); addEventListener('polyorama-settings', f); return () => removeEventListener('polyorama-settings', f) }, [])
+  const act = async a => {
+    try {
+      const r = await post(on(host ?? '', '/api/games/pong?' + q({ action: a })))
+      if (r?.error) throw new Error(r.error)
+      if (a === 'open' && r?.wall) toast(t('web_pong_opened', r.wall))
+      setTimeout(() => api(on(host ?? '', '/api/games/pong')).then(setG).catch(() => {}), 800)
+    } catch (e) { toast(e.message, true) }
+  }
+  const setShared = async (d, v) => {
+    const r = await api('/api/settings', { method: 'POST', body: { [d.key]: v } })
+    if (r?.error) { toast(r.error, true); throw new Error(r.error) }
+    toast(t('web_saved_all')); loadDefs()
+  }
+  const hostWall = host === null || host === undefined ? null : walls.find(w => host === '' ? w.unit === 'self' : w.unit_id === host)
+  // "Adult · 170–180 cm" (seats plan v3), "≈ Kid" without a floor, "measuring…" until steady.
+  const heightLabel = s => {
+    if (!s?.class) return s?.seat === 'human' ? t('pong_measuring') : ''
+    if (!s.steady) return t('pong_measuring')
+    const cls = t(s.class === 'kid' ? 'pong_class_kid' : 'pong_class_adult')
+    return s.height_cm ? t('pong_height_label', cls, s.height_cm[0], s.height_cm[1]) : t('pong_height_approx', cls)
+  }
+  const side = (i, name) => {
+    const s = g?.sides?.[i]
+    const hl = heightLabel(s)
+    const st = g?.stats
+    return html`<div class="card" style=${s?.color ? `border-top:4px solid ${s.color}` : ''}>
+      <div class="row" style="justify-content:space-between"><b>${name}</b>
+        <span style=${`font-size:32px;font-weight:700;color:${s?.color || 'inherit'}`}>${g?.score?.[i] ?? 0}</span></div>
+      <div class="muted small">${s?.player ? t('web_pong_player') : s?.bot ? t('pong_bot') : t('pong_step_in')}
+        ${hl ? ` · ${hl}` : ''}
+        ${s?.range_m ? ` · ${t('pong_range', s.range_m[0].toFixed(2), s.range_m[1].toFixed(2))}` : ''}
+        ${s?.waiting ? ` · ${t(s.bot ? 'pong_bot_next' : 'pong_next_game')}` : ''}</div>
+      ${st && html`<div class="muted small">${t('pong_board_hits', st.hits?.[i] ?? 0)}
+        · ${t('pong_board_best', (st.best_speed?.[i] ?? 0).toFixed(2))}</div>`}
+    </div>`
+  }
+  return html`
+    <div class="top"><h1>${t('web_games_title')}</h1>
+      ${g && html`<span class=${'live' + (g.open ? ' on' : '')}><i />${g.open ? t(PONG_PHASE[g.phase] || 'web_pong_play') : t('web_pong_closed')}</span>`}</div>
+    <${Sec} icon="PONG" title=${t('item_pong')} sub=${t('item_pong_hint')} />
+    ${host === undefined ? html`<p class="muted">…</p>` : host === null ? html`<p class="muted">${t('web_pong_no_kinect')}</p>` : html`
+      <p class="sub">${t('web_pong_on_wall', (hostWall?.wall ?? 0) + 1, hostWall?.name || '')}</p>
+      <p class="muted small">${t('pong_how')}: ${t('pong_how_detail')}</p>
+      <div class="row" style="gap:8px;margin:8px 0 16px">
+        ${!g?.open ? html`<button class="btn primary" onClick=${() => act('open')}><${Icon} name="PLAY" size=${18} />${t('web_pong_open')}</button>`
+          : html`<button class="btn primary" onClick=${() => act('new')}>${t('web_pong_new')}</button>
+            <button class="btn" onClick=${() => act('close')}>${t('web_pong_close')}</button>`}
+      </div>
+      ${g?.open && html`<div class="grid">${side(0, t('pong_left'))}${side(1, t('pong_right'))}</div>
+        <div class="muted small" style="margin-top:8px">${t('web_pong_speed', (g.speed ?? 1).toFixed(2), (g.boost ?? 1).toFixed(1))}
+          ${g.winner ? ` · ${t('pong_wins', t(g.winner === 'left' ? 'pong_left' : 'pong_right'))}` : ''}
+          ${g.next_game_in_ms != null ? ` · ${t('pong_next_game_in', Math.max(1, Math.ceil(g.next_game_in_ms / 1000)))}` : ''}</div>
+        ${g.stats && html`<div class="muted small">${t('pong_board_rally', g.stats.rally ?? 0, g.stats.longest_rally ?? 0)}
+          · ${t('pong_board_top', (g.stats.top_speed ?? 0).toFixed(2))}
+          ${g.stats.games_won ? ` · ${t('pong_board_session', g.stats.games_won[0] ?? 0, g.stats.games_won[1] ?? 0)}` : ''}</div>`}`}`}
+    <${Sec} icon="GEAR" title=${t('web_pong_settings')} sub=${t('web_pong_settings_hint')} />
+    <div class="grid setgrid">${defs.map(d => html`<${DefCard} d=${d} value=${d.value} onSet=${v => setShared(d, v)} />`)}</div>`
+}
+
 // ---- App ---------------------------------------------------------------------------------------------
 
 const TABS = [
   ['walls', 'POWER_ALL', 'web_nav_walls'],
   ['show', 'SPARK', 'page_show'],
+  ['games', 'PONG', 'web_games_title'],
   ['photos', 'FRAME', 'photos_title'],
+  ['journey', 'SPARK', 'scene_constellation'],
   ['light', 'SUN', 'light_title'],
   ['music', 'WAVES', 'scene_music'],
   ['room', 'ROOM', 'room_title'],
@@ -2659,6 +2928,7 @@ function App() {
     ev('settings', () => { dispatchEvent(new Event('polyorama-settings')); soon() })
     ev('room', () => dispatchEvent(new Event('polyorama-room')))
     ev('kinect', (d, u) => setKinects(m => ({ ...m, [u]: d })))
+    ev('pong', (d, u) => dispatchEvent(new CustomEvent('polyorama-pong', { detail: { data: d, unit: u } })))
     ev('net', (d, u) => setNets(m => ({ ...m, [u]: d })))
     ev('net_incident', () => dispatchEvent(new Event('polyorama-net-incident')))
     for (const n of ['power', 'guard', 'action', 'status', 'member', 'members']) ev(n, soon)
@@ -2693,6 +2963,7 @@ function App() {
     walls: html`<${Walls} cluster=${cluster} reload=${reload} toast=${toast} unit=${cur} pick=${pick} />`,
     show: html`<${Show} actions=${actions} presets=${presets} reload=${reload} toast=${toast} info=${info} />`,
     photos: html`<${Photos} toast=${toast} />`,
+    journey: html`<${Journey} toast=${toast} />`,
     light: html`<${Light} toast=${toast} />`,
     music: html`<${Music} toast=${toast} />`,
     room: html`<${Room} toast=${toast} />`,
@@ -2701,10 +2972,11 @@ function App() {
       logout=${logout} reload=${reload} />`,
     members: html`<${Members} toast=${toast} reload=${reload} />`,
     kinect: html`<${Kinect} cluster=${cluster} kinects=${kinects} toast=${toast} />`,
+    games: html`<${Games} cluster=${cluster} toast=${toast} />`,
   }[tab] || null
   // The Kinect tab only when a member has one (or while it is open).
   const anyKinect = Object.values(kinects).some(kinectShown)
-  const tabs = TABS.filter(([id]) => id !== 'kinect' || anyKinect || tab === 'kinect')
+  const tabs = TABS.filter(([id]) => (id !== 'kinect' && id !== 'games') || anyKinect || tab === id)
 
   return html`<div class="shell">
     <nav class="nav">

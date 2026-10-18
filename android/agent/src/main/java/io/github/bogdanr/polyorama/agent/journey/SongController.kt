@@ -65,6 +65,7 @@ class SongController(private val ctx: Context) {
         SongLink.Kind.SPOTIFY -> if (installed(SongLink.SPOTIFY)) SongLink.SPOTIFY to link.appUrl() else null
         SongLink.Kind.WEB -> ctx.packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse(link.appUrl())), 0)
             .map { it.activityInfo.packageName }.firstOrNull { it !in BROWSERS }?.let { it to link.appUrl() }
+        SongLink.Kind.QUIET -> null // no song: the hero's own silent clock
     }
 
     /** Opens the song in [pkg]. True if an activity took it. */

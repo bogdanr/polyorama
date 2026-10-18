@@ -24,7 +24,7 @@ class MemberView(private val svc: AgentService) {
         private const val RETRY_MS = 5_000L
         /** The member pings every 15 s: a silent stream is dead after this. */
         private const val READ_MS = 40_000
-        private val KEPT = setOf("status", "telemetry", "launcher", "guard", "alarm", "power", "settings", "kinect", "net")
+        private val KEPT = setOf("status", "telemetry", "launcher", "guard", "alarm", "power", "settings", "kinect", "net", "lamp")
     }
 
     private class Link(val unit: String) {
@@ -114,6 +114,7 @@ class MemberView(private val svc: AgentService) {
                         if (data.isNotEmpty()) {
                             val d = data.toString()
                             if (type in KEPT) l.last[type] = d
+                            if (type == "kinect_presence") presence(l.unit, d)
                             Events.publishCluster(l.unit, type, d)
                         }
                         type = "message"; data.setLength(0)
@@ -123,6 +124,14 @@ class MemberView(private val svc: AgentService) {
                 }
             }
         }
+    }
+
+    /** A member's Kinect saw the room (lamp plan 2026-10-18): every wall's lamp uses every Kinect. */
+    private fun presence(unit: String, d: String) {
+        try {
+            val o = org.json.JSONObject(d)
+            svc.lamp.report(unit, o.optBoolean("present"), o.optInt("count"))
+        } catch (e: Exception) {}
     }
 
     /** `GET /api/cluster/state` part for one member. */

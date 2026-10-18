@@ -1,6 +1,5 @@
 package io.github.bogdanr.polyorama.core.kinect
 
-import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -112,43 +111,45 @@ class InteractTest {
         assertEquals(-1, g.engaged)
     }
 
-    @Test fun pongFoldStaysInside() {
-        for (y in listOf(-3.0, -0.2, 0.0, 0.5, 1.0, 1.7, 9.3)) {
-            val f = Pong.fold(y)
-            assertTrue(f >= Pong.R - 1e-9 && f <= 1 - Pong.R + 1e-9, "fold($y)=$f")
-        }
-        assertEquals(0.5, Pong.fold(0.5), 1e-9)
+    // ---- body-tracking v2 1.3: sides follow the Kinect's mount -----------------------------------
+
+    private val behind = RoomFrame.resolve(null, 2.3f, wallAhead = true)
+
+    @Test fun defaultRoomKeepsTodaysSides() {
+        val p = person(1, 0.2f)
+        assertEquals(Costumes.centreU(p), Costumes.centreU(p, RoomFrame.DEFAULT))
+        assertTrue(Costumes.centreU(p, RoomFrame.DEFAULT) < 0.5f)
     }
 
-    @Test fun pongPaddleReturnsAndMissScores() {
-        val p = Pong(3.0)
-        p.serve(0, toRight = false)
-        p.padL = 0.5
-        // ball goes left, straight-ish; paddle centred on its path at contact
-        val x0 = p.seg.x0; val vx = p.seg.vx
-        val tc = ((p.xL + Pong.R - x0) / vx * 1000).toLong()
-        p.padL = p.ballAt(tc)[1]
-        assertTrue(p.step(tc + 1))
-        assertTrue(p.seg.vx > 0, "bounced")
-        assertEquals(0, p.scoreR)
-        // now on the right side the paddle is far away: point for the left
-        val tc2 = p.seg.t0 + ((p.xR - Pong.R - p.seg.x0) / p.seg.vx * 1000).toLong()
-        val y = p.ballAt(tc2)[1]
-        p.padR = if (y > 0.5) Pong.HALF else 1 - Pong.HALF
-        if (abs(y - p.padR) > Pong.HALF + Pong.R) {
-            assertTrue(p.step(tc2 + 1))
-            assertEquals(1, p.scoreL)
-        }
+    @Test fun kinectBehindThePlayersSwapsCostumeSides() {
+        // Seen from behind, image left is the wall's right: the same image point is a devil.
+        assertTrue(Costumes.centreU(person(1, 0.2f), behind) > 0.5f)
+        val c = Costumes()
+        c.room = behind
+        assertEquals(Costume.DEVIL, c.update(listOf(person(1, 0.2f)), 0, false)[1])
+        assertEquals(Costume.ANGEL, c.update(listOf(person(2, 0.8f)), 0, false)[2])
     }
 
-    @Test fun pongEncodeDecode() {
-        val a = Pong(3.0); a.serve(1234, true); a.padL = 0.3
-        val b = Pong(1.0)
-        assertTrue(b.decode(a.encode()))
-        assertEquals(3.0, b.worldW)
-        assertEquals(a.seg.vx, b.seg.vx, 1e-9)
-        assertEquals(1234L, b.seg.t0)
-        assertEquals(0.3, b.padL, 1e-3)
-        assertFalse(b.decode("junk"))
+    @Test fun kinectBehindThePlayersSwipesAndPushesTheRoomWay() {
+        val up = floatArrayOf(0.5f, 0.05f, 1.8f, 0.6f)
+        // swipe: image u grows = the wall's left for a Kinect behind the people
+        val g = Gestures(engageMs = 1000)
+        g.room = behind
+        g.update(listOf(person(1, 0.5f, handR = up)), 0)
+        assertEquals(Gestures.G.ENGAGE, g.update(listOf(person(1, 0.5f, handR = up)), 1000))
+        var got: Gestures.G? = null
+        for (i in 0..10) got = got ?: g.update(listOf(person(1, 0.5f, handR = floatArrayOf(0.4f + i * 0.03f, 0.4f, 1.8f, 0f))), 2000 + i * 33L)
+        assertEquals(Gestures.G.SWIPE_LEFT, got)
+        // push: towards the wall = away from a Kinect behind the people (depth grows)
+        val p = Gestures(engageMs = 1000)
+        p.room = behind
+        p.update(listOf(person(1, 0.5f, handR = up)), 0)
+        assertEquals(Gestures.G.ENGAGE, p.update(listOf(person(1, 0.5f, handR = up)), 1000))
+        got = null
+        for (i in 0..10) got = got ?: p.update(listOf(person(1, 0.5f, handR = floatArrayOf(0.5f, 0.4f, 1.8f - i * 0.04f, 0f))), 2000 + i * 33L)
+        assertNull(got)
+        got = null
+        for (i in 0..10) got = got ?: p.update(listOf(person(1, 0.5f, handR = floatArrayOf(0.5f, 0.4f, 1.4f + i * 0.04f, 0f))), 3000 + i * 33L)
+        assertEquals(Gestures.G.PUSH, got)
     }
 }

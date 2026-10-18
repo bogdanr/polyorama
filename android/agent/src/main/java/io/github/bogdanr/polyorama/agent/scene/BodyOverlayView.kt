@@ -9,13 +9,18 @@ import android.graphics.RectF
 import android.os.SystemClock
 import android.view.View
 import io.github.bogdanr.polyorama.agent.AgentService
+import io.github.bogdanr.polyorama.agent.kinect.AutoCal
 import io.github.bogdanr.polyorama.agent.kinect.KinectFx
+import io.github.bogdanr.polyorama.agent.kinect.QuickCheck
+import io.github.bogdanr.polyorama.agent.R
 import io.github.bogdanr.polyorama.agent.launcher.Design
+import io.github.bogdanr.polyorama.core.kinect.AutoCalFit
 import io.github.bogdanr.polyorama.core.kinect.BodyFrame
 import io.github.bogdanr.polyorama.core.kinect.Costume
 import io.github.bogdanr.polyorama.core.kinect.InteractiveMode
+import io.github.bogdanr.polyorama.core.kinect.KinectCam
 import io.github.bogdanr.polyorama.core.kinect.Mirror
-import io.github.bogdanr.polyorama.core.kinect.Pong
+import io.github.bogdanr.polyorama.core.kinect.ProjCal
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -25,13 +30,16 @@ import kotlin.random.Random
 
 /**
  * The body layer (plan kinect-interactive 3.1, 4-6): a transparent sub-panel window over the wall,
- * drawn with Canvas from [KinectFx] only while an interactive mode (or a peer's pong, or an engaged
+ * drawn with Canvas from [KinectFx] only while an interactive mode (or an engaged
  * gesture) wants it. Everything is code-drawn (plan D7: no licensed images) and mirrored ([Mirror]).
  *
- * - debug: silhouette cells, head and hands, track ids;
+ * - debug: moved to the body lab ([BodyLayer], body tracking v2), drawn on its own render thread;
  * - costumes: angel (halo + wings that open with the arms) or devil (horns + tail), per person;
  * - mirror: the silhouette sheds sparks, more with motion energy;
- * - pong: paddles, ball and score on this wall's slice of the shared court.
+ * - calibration: the screens and stripes of the automatic Kinect -> projector calibration ([AutoCal]).
+ *
+ * Body points go through this unit's [ProjCal] when it has one (metres through the projector, so the
+ * drawing lands on the body anywhere in the picture); without one, the plain [Mirror] picture.
  */
 class BodyOverlayView(ctx: Context, private val fx: KinectFx, private val wall: () -> Int) : View(ctx) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -46,7 +54,7 @@ class BodyOverlayView(ctx: Context, private val fx: KinectFx, private val wall: 
     private var nSparks = 0
     private var lastDraw = 0L
 
-    /** Animation while something moves (sparks, pong ball): ~30 fps; else redraw only on feed frames. */
+    /** Animation while something moves (sparks): ~30 fps; else redraw only on feed frames. */
     private val tick = object : Runnable {
         override fun run() { invalidate() }
     }
@@ -62,56 +70,287 @@ class BodyOverlayView(ctx: Context, private val fx: KinectFx, private val wall: 
             fx.drawLagMs = if (fx.drawLagMs == 0.0) lag else fx.drawLagMs * 0.9 + lag * 0.1
         }
         var animate = false
-        val pong = fx.pongView()
+        cal = fx.cal
+        pitch = f?.pitchDeg ?: 0f
+        flip = fx.room.wallU(0f) != Mirror.wallU(0f)
+        val auto = fx.auto
+        val quick = fx.quick?.takeIf { it.show != QuickCheck.Show.NONE && it.show != QuickCheck.Show.PRIME }
         when {
-            pong != null -> { drawPong(c, pong, w, h); f?.let { silhouette(c, it, w, h, 0x30FFFFFF) }; animate = true }
-            fx.mode == InteractiveMode.DEBUG -> f?.let { debug(c, it, w, h) }
+            quick != null -> { drawQuick(c, quick, w, h); return }
+            auto != null && (!auto.finished || now < fx.calibShownUntil) -> { drawAuto(c, auto, f, w, h, now); animate = !auto.scanning }
+            // DEBUG (the body lab) and the v2 demos are drawn by [BodyLayer] on its render thread.
             fx.mode == InteractiveMode.COSTUMES -> f?.let { costumes(c, it, w, h) }
             fx.mode == InteractiveMode.MIRROR -> { f?.let { emit(it, w, h, dt) }; animate = drawSparks(c, dt) || f != null }
         }
         if (fx.engaged >= 0) { engagedMark(c, w, h, now); animate = true }
+        if (now < fx.noticeUntil && !fx.calibrating) { staleNotice(c, w, h, now); animate = true }
+        fx.quick?.takeIf { it.show == QuickCheck.Show.PRIME }?.let { primeQuick(c, it, w) }
         removeCallbacks(tick)
         if (animate) postDelayed(tick, 33)
     }
 
     // ---- shared --------------------------------------------------------------------------------
 
-    private fun wx(u: Float, w: Int, h: Int) = Mirror.toWall(u, 0f, w, h)[0]
-    private fun wy(v: Float, w: Int, h: Int) = h - Mirror.toWall(0f, v, w, h)[1]
+    /** This frame's calibration (null = plain mirror) and Kinect pitch. */
+    private var cal: ProjCal? = null
+    private var pitch = 0f
+    private var flip = false
+    private val pt = FloatArray(2)
+    /** Kinect metres (level frame) of the last [place]d point, for the scale at that point. */
+    private var pm: FloatArray? = null
+
+    /**
+     * Screen px of image point ([u], [v], 0..1) at depth [d] (m) into [pt]; false = not drawable
+     * (behind the projector). Calibrated: Kinect metres through the projector; else the [Mirror] picture.
+     */
+    private fun place(u: Float, v: Float, d: Float, w: Int, h: Int): Boolean {
+        val k = cal
+        if (k != null && d > 0f) {
+            val m = KinectCam.metres(u, v, d, pitch)
+            val q = k.toPicture(m[0], m[1], m[2]) ?: return false
+            pt[0] = q[0] * w; pt[1] = q[1] * h
+            pm = m
+        } else {
+            pm = null
+            val g = Mirror.toWall(u, v, w, h)
+            // Kinect behind the players looking at the wall: its image is not a mirror (1.3).
+            pt[0] = if (flip) w - g[0] else g[0]; pt[1] = h - g[1]
+        }
+        return true
+    }
+
+    private fun place(p: BodyFrame.Point, w: Int, h: Int) = place(p.u, p.v, p.d, w, h)
+
+    /** Depth (m) of mask cell ([u], [v]): the person whose box holds it, else the nearest one; 0 = none. */
+    private fun cellDepth(f: BodyFrame, u: Float, v: Float): Float {
+        val gu = u * 160f; val gv = v * 120f
+        var best = 0f
+        for (p in f.people) {
+            if (gu >= p.u0 && gu <= p.u1 + 1 && gv >= p.v0 && gv <= p.v1 + 1) return p.dist
+            if (best == 0f || p.dist < best) best = p.dist
+        }
+        return best
+    }
 
     /** Silhouette cells (80x60 mask) as soft squares. */
     private fun silhouette(c: Canvas, f: BodyFrame, w: Int, h: Int, color: Int) {
         if (f.mask == null) return
         val fr = Mirror.frame(w, h)
-        val cw = fr[2] / f.maskW; val ch = fr[3] / f.maskH
         fill.color = color
         for (y in 0 until f.maskH) for (x in 0 until f.maskW) {
             if (!f.maskAt(x, y)) continue
             val u = (x + 0.5f) / f.maskW; val v = (y + 0.5f) / f.maskH
-            val px = wx(u, w, h); val py = wy(v, w, h)
-            c.drawRect(px - cw / 2, py - ch / 2, px + cw / 2, py + ch / 2, fill)
+            val d = cellDepth(f, u, v)
+            if (!place(u, v, d, w, h)) continue
+            // Cell size: the cell's metres (d * 1.0858 / maskW) at that depth, or the plain picture's cell.
+            val cw: Float; val ch: Float
+            if (pm != null) { cw = scale(d, w, h) * d * 1.0858f / f.maskW; ch = cw }
+            else { cw = fr[2] / f.maskW; ch = fr[3] / f.maskH }
+            c.drawRect(pt[0] - cw / 2, pt[1] - ch / 2, pt[0] + cw / 2, pt[1] + ch / 2, fill)
         }
     }
 
-    /** Wall px per metre at depth d (the mirrored image: 57° wide over the frame width). */
-    private fun pxPerM(d: Float, w: Int, h: Int) = Mirror.frame(w, h)[2] / (max(d, 0.5f) * 1.0858f)
+    /**
+     * Wall px per body metre at the last [place]d point (calibrated: through the projector at its level
+     * metres); else at depth [d] in the plain picture (57° over the frame).
+     */
+    private fun scale(d: Float, w: Int, h: Int): Float {
+        val k = cal; val m = pm
+        return if (k != null && m != null) k.pxPerM(m[0], m[1], m[2], w, h)
+        else Mirror.frame(w, h)[2] / (max(d, 0.5f) * 1.0858f)
+    }
 
-    // ---- debug (3.1) ---------------------------------------------------------------------------
+    // ---- quick alignment check (QuickCheck) and its notice ---------------------------------------
 
-    private fun debug(c: Canvas, f: BodyFrame, w: Int, h: Int) {
-        silhouette(c, f, w, h, 0x5533AAFF)
-        text.textSize = 28f
-        for (p in f.people) {
-            if (p.hasHead) { fill.color = Color.YELLOW; c.drawCircle(wx(p.head.u, w, h), wy(p.head.v, w, h), 18f, fill) }
-            for (i in 0..1) if (p.hasHand(i)) {
-                fill.color = if (i == 0) Color.GREEN else Color.MAGENTA
-                c.drawCircle(wx(p.hands[i].u, w, h), wy(p.hands[i].v, w, h), 14f, fill)
-            }
-            val tx = wx((p.u0 + p.u1) / 320f, w, h); val ty = wy(p.v0 / 120f, w, h) - 30f
-            c.drawText("#${p.id} ${p.postureName} ${"%.1f".format(p.dist)} m${if (p.child == true) " child" else ""}", tx, ty, text)
+    /**
+     * The ~0.5 s the quick check is visible: the dots on black, then black alone (the camera
+     * subtracts the two). Nothing else: any glow would be found as a dot. [QuickCheck.patches] =
+     * black only behind the dots.
+     */
+    private fun drawQuick(c: Canvas, q: QuickCheck, w: Int, h: Int) {
+        val id = q.showId
+        val dots = q.show == QuickCheck.Show.DOTS
+        val k = QuickCheck
+        val r = k.DOT_R * w
+        fill.color = Color.BLACK
+        if (!q.patches) c.drawColor(Color.BLACK)
+        else for (d in AutoCalFit.QUICK_DOTS) {
+            val s = k.PATCH * h / 2
+            c.drawRect(d[0].toFloat() * w - s, d[1].toFloat() * h - s, d[0].toFloat() * w + s, d[1].toFloat() * h + s, fill)
         }
-        text.textSize = 22f
-        c.drawText("feed ${"%.0f".format(fx.feedLagMs)} ms · draw ${"%.0f".format(fx.drawLagMs)} ms · ${f.people.size} people", w / 2f, 40f, text)
+        if (dots) {
+            fill.color = Color.rgb(k.DOT_GREY, k.DOT_GREY, k.DOT_GREY)
+            for (d in AutoCalFit.QUICK_DOTS) c.drawCircle(d[0].toFloat() * w, d[1].toFloat() * h, r, fill)
+        }
+        q.onDrawn(id)
+    }
+
+    /**
+     * Over the normal picture, invisible (alpha 1/255): the dots once, so the GPU has the circle
+     * shader before the check (the first one, compiled mid-check, delayed the dots past the camera's
+     * frames: after every start round 1 saw only the launcher).
+     */
+    private fun primeQuick(c: Canvas, q: QuickCheck, w: Int) {
+        val id = q.showId
+        fill.color = Color.argb(1, 255, 255, 255)
+        for (d in AutoCalFit.QUICK_DOTS) c.drawCircle(d[0].toFloat() * w, d[1].toFloat() * height, QuickCheck.DOT_R * w, fill)
+        q.onDrawn(id)
+    }
+
+    /** The calibration is off (quick check): a calm banner at the bottom while an effect starts. */
+    private fun staleNotice(c: Canvas, w: Int, h: Int, now: Long) {
+        val left = (fx.noticeUntil - now) / 1000f
+        val a = min(1f, min(left, (KinectFx.NOTICE_MS / 1000f - left)) / 0.6f).coerceIn(0f, 1f)
+        val title = context.getString(R.string.kinect_calib_stale_notice)
+        val hint = context.getString(R.string.kinect_calib_stale_hint)
+        val bw = min(w * 0.8f, 1100f); val bh = 112f
+        val y0 = h - bh - 48f
+        rect.set((w - bw) / 2, y0, (w + bw) / 2, y0 + bh)
+        fill.color = withAlpha(0xFF101418.toInt(), (215 * a).toInt())
+        c.drawRoundRect(rect, 22f, 22f, fill)
+        stroke.color = withAlpha(Design.accent(wall()), (255 * a).toInt()); stroke.strokeWidth = 4f
+        c.drawRoundRect(rect, 22f, 22f, stroke)
+        text.color = Color.WHITE; text.alpha = (255 * a).toInt()
+        text.textSize = 34f; c.drawText(title, w / 2f, y0 + 46f, text)
+        text.textSize = 24f; text.alpha = (200 * a).toInt(); c.drawText(hint, w / 2f, y0 + 86f, text)
+        text.alpha = 255
+    }
+
+    // ---- automatic calibration (structured light) ----------------------------------------------
+
+    private fun drawAuto(c: Canvas, a: AutoCal, f: BodyFrame?, w: Int, h: Int, now: Long) {
+        a.drawnAt = now
+        val pat = a.pattern
+        if (a.scanning && pat != null) {
+            // Nothing but the pattern: any text or glow would be decoded as stripes.
+            drawPattern(c, pat, w, h)
+            a.onDrawn(pat.id)
+            return
+        }
+        val acc = Design.accent(wall())
+        val age = (now - a.phaseAt) / 1000f
+        c.drawColor(Color.BLACK)
+        text.color = Color.WHITE
+        when (a.phase) {
+            AutoCal.Phase.INTRO -> {
+                // A slowly breathing ring of light that "opens" the wall, with the title fading in.
+                val k = min(1f, age / 1.2f)
+                val r = min(w, h) * (0.18f + 0.04f * sin(now / 600.0).toFloat())
+                for (i in 0 until 48) {
+                    val ang = i / 48.0 * 2 * PI + now / 2500.0
+                    val rr = r * (1f + 0.08f * sin(now / 400.0 + i).toFloat())
+                    fill.color = withAlpha(acc, (90 + 120 * k).toInt())
+                    c.drawCircle(w / 2f + (cos(ang) * rr).toFloat(), h / 2f + (sin(ang) * rr).toFloat(), 4f + 3f * k, fill)
+                }
+                text.alpha = (255 * k).toInt()
+                text.textSize = 54f; c.drawText("Aligning with the room", w / 2f, h / 2f - 8f, text)
+                text.textSize = 26f; c.drawText("Step out of the picture for a few seconds", w / 2f, h / 2f + 36f, text)
+                text.alpha = 255
+            }
+            AutoCal.Phase.PLACE, AutoCal.Phase.HOLD -> {
+                // A soft figure outline in the middle: "stand here".
+                val cx = w / 2f; val top = h * 0.18f; val bot = h * 0.92f
+                val hold = a.phase == AutoCal.Phase.HOLD
+                val glow = if (hold) 1f else 0.55f + 0.25f * sin(now / 500.0).toFloat()
+                stroke.color = withAlpha(acc, (255 * glow).toInt()); stroke.strokeWidth = 6f
+                val headR = (bot - top) * 0.085f
+                c.drawCircle(cx, top + headR, headR, stroke)
+                path.reset()
+                val sh = top + headR * 2.4f; val sw = (bot - top) * 0.16f
+                path.moveTo(cx - sw, sh + headR); path.quadTo(cx - sw, sh, cx, sh); path.quadTo(cx + sw, sh, cx + sw, sh + headR)
+                path.lineTo(cx + sw * 0.8f, bot); path.lineTo(cx - sw * 0.8f, bot); path.close()
+                c.drawPath(path, stroke)
+                // the person, live (where the Kinect sees them, through the old mapping: just a hint)
+                f?.let { silhouette(c, it, w, h, 0x40FFFFFF) }
+                text.textSize = 40f
+                if (hold) {
+                    val left = ((a.holdUntil - now).coerceAtLeast(0) / 1000f)
+                    c.drawText("Perfect. Keep still…", cx, h * 0.1f, text)
+                    stroke.color = Color.WHITE; stroke.strokeWidth = 10f
+                    val rr = min(w, h) * 0.07f
+                    rect.set(cx - rr, h / 2f - rr, cx + rr, h / 2f + rr)
+                    c.drawArc(rect, -90f, 360f * (1f - left / (AutoCal.HOLD_MS / 1000f)), false, stroke)
+                    text.textSize = 44f; c.drawText("%.0f".format(kotlin.math.ceil(left.toDouble())), cx, h / 2f + 16f, text)
+                } else {
+                    c.drawText("Now stand here, about a metre from the wall", cx, h * 0.1f, text)
+                    text.textSize = 26f
+                    val d = a.personM
+                    val wall = a.wallM
+                    val hint = when {
+                        d < 0 -> "Facing the wall, arms by your sides"
+                        wall > 0 && wall - d < 0.6f -> "A little farther from the wall"
+                        else -> "Good · %.1f m from the wall · keep still".format(wall - d)
+                    }
+                    c.drawText(hint, cx, h * 0.1f + 40f, text)
+                }
+            }
+            AutoCal.Phase.SCAN_WALL, AutoCal.Phase.SCAN_NEAR -> { // between patterns: plain black
+                c.drawColor(Color.BLACK)
+            }
+            AutoCal.Phase.SOLVING -> {
+                text.textSize = 36f; c.drawText("Solving…", w / 2f, h / 2f + 12f, text)
+                stroke.color = acc; stroke.strokeWidth = 8f
+                val rr = 70f
+                rect.set(w / 2f - rr, h / 2f - rr, w / 2f + rr, h / 2f + rr)
+                c.drawArc(rect, (now / 3 % 360).toFloat(), 90f, false, stroke)
+            }
+            AutoCal.Phase.DONE -> {
+                // The points the fit used, appearing as a constellation (near ones warm, wall ones cool).
+                val pts = a.shown
+                if (pts != null) {
+                    val n = pts.size / 3
+                    val vis = min(n, (n * min(1f, age / 1.5f)).toInt())
+                    for (i in 0 until vis) {
+                        val d = pts[3 * i + 2]
+                        fill.color = blend(0xFF4FC3F7.toInt(), 0xFFFFB74D.toInt(), d)
+                        c.drawCircle(pts[3 * i] * w, pts[3 * i + 1] * h, 3.5f, fill)
+                    }
+                }
+                text.textSize = 56f
+                val (title, sub) = when (a.outcome) {
+                    AutoCal.Outcome.STILL_ALIGNED -> "Still aligned" to "about %.1f cm · %d points on the wall".format(a.errorM * 100, a.wallPoints)
+                    AutoCal.Outcome.REFRESHED -> "Re-aligned from the wall" to
+                        "about %.1f cm on the wall · calibrate from the menu for the best fit".format(a.errorM * 100)
+                    else -> "Aligned" to "about %.1f cm · %d points on the wall, %d on you".format(a.errorM * 100, a.wallPoints, a.nearPoints)
+                }
+                c.drawText(title, w / 2f, h / 2f - 10f, text)
+                text.textSize = 28f
+                c.drawText(sub, w / 2f, h / 2f + 36f, text)
+            }
+            AutoCal.Phase.FAILED -> {
+                text.textSize = 48f; c.drawText("Couldn't align", w / 2f, h / 2f - 10f, text)
+                text.textSize = 26f; c.drawText(a.error.orEmpty().take(110), w / 2f, h / 2f + 34f, text)
+            }
+        }
+    }
+
+    /** Full-picture Gray-code stripes (or solid white / black) of [AutoCal]; the grid matches `kcal.c`. */
+    private fun drawPattern(c: Canvas, p: AutoCal.Pattern, w: Int, h: Int) {
+        if (p.axis < 0) { c.drawColor(if (p.inverse) Color.BLACK else Color.WHITE); return }
+        c.drawColor(Color.BLACK)
+        fill.color = Color.WHITE
+        val n = if (p.axis == 0) AutoCal.NX else AutoCal.NY
+        val size = if (p.axis == 0) w else h
+        var i = 0
+        while (i < n) {
+            val lit = ((i xor (i shr 1)) shr p.bit and 1 == 1) != p.inverse
+            var j = i
+            while (j + 1 < n && (((j + 1) xor ((j + 1) shr 1)) shr p.bit and 1 == 1) != p.inverse == lit) j++
+            if (lit) {
+                // exact integer edges, so neighbouring cells meet without seams
+                val a0 = (i.toLong() * size / n).toFloat(); val a1 = ((j + 1).toLong() * size / n).toFloat()
+                if (p.axis == 0) c.drawRect(a0, 0f, a1, h.toFloat(), fill) else c.drawRect(0f, a0, w.toFloat(), a1, fill)
+            }
+            i = j + 1
+        }
+    }
+
+    private fun withAlpha(c: Int, a: Int) = (c and 0x00FFFFFF) or (a.coerceIn(0, 255) shl 24)
+
+    private fun blend(a: Int, b: Int, t: Float): Int {
+        val k = t.coerceIn(0f, 1f)
+        fun ch(s: Int) = (((a shr s) and 255) * (1 - k) + ((b shr s) and 255) * k).toInt() shl s
+        return (0xFF shl 24) or ch(16) or ch(8) or ch(0)
     }
 
     // ---- costumes (4.1-4.4) --------------------------------------------------------------------
@@ -121,9 +360,9 @@ class BodyOverlayView(ctx: Context, private val fx: KinectFx, private val wall: 
         val t = SystemClock.elapsedRealtime() / 1000.0
         for (p in f.people) {
             val k = map[p.id] ?: continue
-            if (!p.hasHead) continue
-            val hx = wx(p.head.u, w, h); val hy = wy(p.head.v, w, h)
-            val m = pxPerM(p.head.d, w, h)
+            if (!p.hasHead || !place(p.head, w, h)) continue
+            val hx = pt[0]; val hy = pt[1]
+            val m = scale(p.head.d, w, h)
             val headR = 0.11f * m
             // Shoulders ~0.25 m below the head top, wings open with the higher hand.
             val sy = hy + 0.28f * m
@@ -194,8 +433,9 @@ class BodyOverlayView(ctx: Context, private val fx: KinectFx, private val wall: 
 
     private fun tail(c: Canvas, p: BodyFrame.Person, w: Int, h: Int, m: Float, t: Double) {
         // From the hips (~45 % down the box), swinging out to the side away from the wall centre.
-        val cx = wx((p.u0 + p.u1) / 320f, w, h)
-        val hy = wy((p.v0 + (p.v1 - p.v0) * 0.55f) / 120f, w, h)
+        if (!place((p.u0 + p.u1) / 320f, (p.v0 + (p.v1 - p.v0) * 0.55f) / 120f, p.dist, w, h)) return
+        val cx = pt[0]
+        val hy = pt[1]
         val side = if (cx < w / 2f) -1 else 1
         val sw = sin(t * 2.2).toFloat()
         val ex = cx + side * (0.55f + 0.1f * sw) * m; val ey = hy + (0.25f - 0.15f * sw) * m
@@ -225,8 +465,10 @@ class BodyOverlayView(ctx: Context, private val fx: KinectFx, private val wall: 
             val x = rnd.nextInt(1, f.maskW - 1); val y = rnd.nextInt(1, f.maskH - 1)
             if (!f.maskAt(x, y)) continue
             if (f.maskAt(x - 1, y) && f.maskAt(x + 1, y) && f.maskAt(x, y - 1) && f.maskAt(x, y + 1)) continue
+            val u = (x + 0.5f) / f.maskW; val v = (y + 0.5f) / f.maskH
+            if (!place(u, v, cellDepth(f, u, v), w, h)) continue
             val i = nSparks++ * 6
-            sparks[i] = wx((x + 0.5f) / f.maskW, w, h); sparks[i + 1] = wy((y + 0.5f) / f.maskH, w, h)
+            sparks[i] = pt[0]; sparks[i + 1] = pt[1]
             sparks[i + 2] = (rnd.nextFloat() - 0.5f) * 80f; sparks[i + 3] = -40f - rnd.nextFloat() * 120f * (1 + energy * 4)
             sparks[i + 4] = 1.2f + rnd.nextFloat(); sparks[i + 5] = rnd.nextFloat()
             budget--
@@ -251,44 +493,6 @@ class BodyOverlayView(ctx: Context, private val fx: KinectFx, private val wall: 
         }
         nSparks = j
         return nSparks > 0
-    }
-
-    // ---- pong (6.1-6.3) -------------------------------------------------------------------------
-
-    private fun drawPong(c: Canvas, p: Pong, w: Int, h: Int) {
-        val svc = AgentService.instance ?: return
-        val now = svc.showMs()
-        val me = wall()
-        val x0 = me * 16.0 / 9.0
-        val scale = h.toFloat() // 1 world unit = wall height
-        fun sx(x: Double) = ((x - x0) * scale).toFloat()
-        fun sy(y: Double) = (h - y * scale).toFloat()
-        // court edges and the centre line (if on this wall)
-        stroke.color = 0x55FFFFFF; stroke.strokeWidth = 4f
-        c.drawLine(0f, sy(1.0) + 2, w.toFloat(), sy(1.0) + 2, stroke)
-        c.drawLine(0f, sy(0.0) - 2, w.toFloat(), sy(0.0) - 2, stroke)
-        val mid = sx(p.worldW / 2)
-        if (mid in 0f..w.toFloat()) {
-            stroke.pathEffect = android.graphics.DashPathEffect(floatArrayOf(18f, 18f), 0f)
-            c.drawLine(mid, 0f, mid, h.toFloat(), stroke)
-            stroke.pathEffect = null
-            text.textSize = 96f; text.color = 0x99FFFFFF.toInt()
-            c.drawText("${p.scoreL}", mid - 120f, 130f, text)
-            c.drawText("${p.scoreR}", mid + 120f, 130f, text)
-            text.color = Color.WHITE
-        }
-        fill.color = Design.accent(0)
-        for ((x, pad) in listOf(p.xL to p.padL, p.xR to p.padR)) {
-            val px = sx(x)
-            if (px < -40 || px > w + 40) continue
-            c.drawRoundRect(px - 10f, sy(pad + Pong.HALF), px + 10f, sy(pad - Pong.HALF), 10f, 10f, fill)
-        }
-        val b = fx.ballAt(now)
-        val bx = sx(b[0])
-        if (bx > -50 && bx < w + 50) {
-            fill.color = Color.WHITE
-            c.drawCircle(bx, sy(b[1]), (Pong.R * scale).toFloat(), fill)
-        }
     }
 
     // ---- gestures (8.2) --------------------------------------------------------------------------

@@ -48,7 +48,7 @@ object Rhythm {
     /** Two holds closer than this are "equal" for the phrasing rule. */
     const val EQUAL_MS = 250L
     const val MAX_EQUAL_RUN = 3
-    const val LONG_HOLD_MS = 7_000L
+    const val LONG_HOLD_MS = 11_000L
     /** After a long hold, at least this much flight. */
     const val FLIGHT_AFTER_LONG_MS = 1_800L
     const val FLIGHT_MIN_MS = 300L
@@ -61,11 +61,12 @@ object Rhythm {
     private const val DAY = 86_400_000L
 
     fun range(k: Kind): LongRange = when (k) {
-        Kind.BURST -> 3_000L..4_000L
-        Kind.ORDINARY -> 5_000L..6_000L
-        Kind.SLOW -> 7_000L..9_000L
-        Kind.FIRST -> 8_000L..10_000L
-        Kind.BIG -> 10_000L..14_000L
+        // Owner, 2026-10-18: the first wall test felt far too quick; everything ~1.6x longer.
+        Kind.BURST -> 5_500L..6_500L
+        Kind.ORDINARY -> 8_000L..10_000L
+        Kind.SLOW -> 11_000L..13_000L
+        Kind.FIRST -> 12_000L..15_000L
+        Kind.BIG -> 16_000L..20_000L
     }
 
     /** The flight before a photo, from the time since the previous one (S3: months short, years long). */

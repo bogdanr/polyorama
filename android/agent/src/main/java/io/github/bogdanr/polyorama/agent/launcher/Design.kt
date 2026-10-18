@@ -108,7 +108,9 @@ enum class Icon {
     // Menu plan v8: catalogue items and the camera mark.
     GHOST, GRAVE, LAMP, CAMERA,
     // Photo gallery: a picture frame.
-    FRAME;
+    FRAME,
+    // Games (plan kinect-pong-game v4): two paddles and a ball.
+    PONG;
 
     fun draw(c: Canvas, r: RectF, paint: Paint) {
         val s = r.width() / 100f
@@ -288,6 +290,13 @@ enum class Icon {
                 path.moveTo(24f, 70f); path.lineTo(42f, 50f); path.lineTo(54f, 62f); path.lineTo(62f, 54f); path.lineTo(76f, 70f)
                 c.drawPath(path, p)
                 c.drawCircle(64f, 40f, 4f, p)
+            }
+            PONG -> {
+                c.drawLine(16f, 30f, 16f, 56f, p)
+                c.drawLine(84f, 46f, 84f, 72f, p)
+                c.drawCircle(52f, 44f, 6f, p)
+                path.moveTo(26f, 58f); path.lineTo(40f, 50f)
+                c.drawPath(path, p)
             }
         }
         c.restore()

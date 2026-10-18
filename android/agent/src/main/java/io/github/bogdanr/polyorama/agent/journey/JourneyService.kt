@@ -204,7 +204,8 @@ class JourneyService(private val svc: AgentService) {
             var playing = false
             try {
                 val (st, f, player) = ready() ?: return
-                pkg = player.first
+                st.song.quietMs?.let { ms -> problem = null; quiet(st, f, ms); return }
+                pkg = player!!.first
                 problem = null
                 if (!song.open(player.first, player.second)) {
                     while (alive) { publish(JourneySync(t0, st.id, problem = JourneySync.NO_APP)); sleep(2000) }
@@ -221,16 +222,17 @@ class JourneyService(private val svc: AgentService) {
         }
 
         /** Waits for the story, the media access, a music app, Immich and the photos. */
-        private fun ready(): Triple<Story, JourneyFeed, Pair<String, String>>? {
+        private fun ready(): Triple<Story, JourneyFeed, Pair<String, String>?>? {
             val since = SystemClock.elapsedRealtime()
             while (alive) {
                 val st = book().pick(seed, slot)
-                val player = st?.let { song.player(it.song) }
+                val silent = st?.song?.quietMs != null
+                val player = st?.takeIf { !silent }?.let { song.player(it.song) }
                 val f = if (st != null) feed(t0, seed, slot) else null
                 val why = when {
                     st == null -> JourneySync.NO_STORY
-                    !song.listenerEnabled() -> JourneySync.NO_LISTENER
-                    player == null -> JourneySync.NO_APP
+                    !silent && !song.listenerEnabled() -> JourneySync.NO_LISTENER
+                    !silent && player == null -> JourneySync.NO_APP
                     !svc.immich.client.configured -> JourneySync.NO_IMMICH
                     f == null -> ""
                     f.status == JourneyFeed.Status.READY -> null
@@ -239,7 +241,7 @@ class JourneyService(private val svc: AgentService) {
                     f.status == JourneyFeed.Status.OFFLINE && SystemClock.elapsedRealtime() - since > 20_000 -> JourneySync.NO_IMMICH
                     else -> "" // still loading
                 }
-                if (why == null) return Triple(st!!, f!!, player!!)
+                if (why == null) return Triple(st!!, f!!, player)
                 problem = why.ifEmpty { null }
                 publish(JourneySync(t0, st?.id ?: "", songMs = st?.songMs ?: 0, problem = problem, title = st?.title))
                 sleep(if (why.isEmpty()) 500 else 2000)
@@ -332,6 +334,52 @@ class JourneyService(private val svc: AgentService) {
             while (alive) { sleep(2000); publish(end) }
         }
 
+        /**
+         * A story without a song: our own silent clock of [lenMs] drives the walls, with the same
+         * pause/resume and the same pull-back at the end. It starts once the plan is built, so
+         * every wall opens the first photo on time.
+         */
+        private fun quiet(st: Story, f: JourneyFeed, lenMs: Long) {
+            f.song(lenMs)
+            var live: LiveJourney? = null
+            var songT0: Long? = null
+            var pausedAt = 0L
+            var lastSent = 0L
+            fun pos(): Long = if (paused) pausedAt else songT0?.let { svc.showMs() - it } ?: 0L
+            fun sync() = JourneySync(t0, st.id, songMs = lenMs, songT0 = songT0, paused = paused, pausedAtMs = pausedAt,
+                slots = live?.slots, title = st.title)
+            AgentLog.add("journey: silent story ${lenMs / 1000} s")
+            while (alive) {
+                var changed = false
+                if (live == null) {
+                    val b = f.built
+                    if (b != null && b.songMs == lenMs) {
+                        live = LiveJourney(b.plan, b.fixedBig)
+                        // A short lead so the walls get the clock before the first photo opens.
+                        songT0 = svc.showMs() + QUIET_LEAD_MS
+                        changed = true
+                    }
+                } else {
+                    want?.let { w ->
+                        want = null
+                        if (w && !paused) { pausedAt = pos(); paused = true; changed = true }
+                        if (!w && paused) { songT0 = svc.showMs() - pausedAt; paused = false; changed = true }
+                    }
+                    val p = pos()
+                    if (!paused && p >= 0 && live.step(p).isNotEmpty()) changed = true
+                    if (p >= lenMs) break
+                }
+                val now = SystemClock.elapsedRealtime()
+                if (changed || now - lastSent >= 1000) { publish(sync()); lastSent = now }
+                sleep(100)
+            }
+            if (!alive) return
+            val end = sync().copy(ended = true)
+            publish(end)
+            AgentLog.add("journey: silent story over")
+            while (alive) { sleep(2000); publish(end) }
+        }
+
         /** Length, title and (after a full listen) loudness go into the story book (cluster doc). */
         private fun learn(st: Story, lenMs: Long, curve: io.github.bogdanr.polyorama.core.journey.LoudnessCurve?) {
             try {
@@ -356,6 +404,10 @@ class JourneyService(private val svc: AgentService) {
         const val SETTLE_MS = 1_500L
         /** Stop the music app this close to the end (it would run on into the next song). */
         const val END_MARGIN_MS = 300L
+        /** A silent story starts this long after its plan is ready (the clock reaches every wall). */
+        const val QUIET_LEAD_MS = 1_500L
+        /** Length of a story played without a link, when the phone doesn't say. */
+        const val QUIET_DEFAULT_S = 180L
         /** A loudness curve is only kept if this much of the song was heard. */
         const val CURVE_COVERAGE = 0.8f
     }
@@ -368,7 +420,7 @@ class JourneyService(private val svc: AgentService) {
         return try {
             when {
                 method == "GET" && path == "/api/journey" -> ok(overview())
-                method == "GET" && path == "/api/journey/ready" -> ok(readyJson(SongLink.parse(q["song"])))
+                method == "GET" && path == "/api/journey/ready" -> ok(readyJson(SongLink.parse(q["song"]), q["song"]))
                 method == "POST" && path == "/api/journey/sync" -> {
                     val s = JourneySync.decode(String(body, Charsets.UTF_8)) ?: return err(400, "body: a JourneySync")
                     received(s)
@@ -437,15 +489,19 @@ class JourneyService(private val svc: AgentService) {
      * What this unit needs to tell a story (2.3). Only the hero's answer matters for the song (the
      * phone asks the hero through `/api/u/<hero>/api/journey/ready`); every wall needs Immich.
      */
-    fun readyJson(link: SongLink?): Json.Obj {
-        val l = link ?: book().stories.firstOrNull()?.song
-        val player = l?.let { song.player(it) }
+    fun readyJson(link: SongLink?, raw: String? = null): Json.Obj {
+        val asked = !raw.isNullOrBlank()
+        val l = link ?: if (asked) null else book().stories.firstOrNull()?.song
+        val silent = l?.quietMs != null
+        val player = l?.takeIf { !silent }?.let { song.player(it) }
         val listener = song.listenerEnabled()
         val anyApp = song.installed(SongLink.YT_MUSIC) || SongController.YT_APPS.any { song.installed(it) } || song.installed(SongLink.SPOTIFY)
         val immich = svc.immich.client.configured
         val app = if (l != null) player != null else anyApp
         return Json.obj(
-            "ok" to (listener && app && immich),
+            // A silent story needs only Immich.
+            "ok" to (immich && (silent || (listener && app && (!asked || link != null)))),
+            "silent" to silent,
             "listener" to listener,
             "app" to app,
             "player" to player?.first,
@@ -455,6 +511,8 @@ class JourneyService(private val svc: AgentService) {
             "loudness" to song.recordGranted(),
             "front" to song.overlayGranted(),
             "hero" to isHero(),
+            // a link was typed but isn't a YouTube / YouTube Music / Spotify song
+            "link_ok" to (!asked || link != null),
         )
     }
 
@@ -468,8 +526,13 @@ class JourneyService(private val svc: AgentService) {
             if (b.byId(id) == null) return err(404, "no story $id")
             nb = b.played(id, now); sid = id
         } else {
-            val link = SongLink.parse(q["song"]) ?: return err(400, "song=<a YouTube, YouTube Music or Spotify link>")
-            val s = Story(PhotoBook.ids(q["people"]), link, lastPlayedMs = now)
+            // No link = no song (owner 2026-10-18): a silent clock of quiet=<seconds> (default 3 min).
+            val raw = q["song"]?.trim().orEmpty()
+            val link = if (raw.isEmpty()) {
+                val sec = q["quiet"]?.toLongOrNull() ?: QUIET_DEFAULT_S
+                SongLink.quiet(sec * 1000) ?: return err(400, "quiet=30..1200 (seconds)")
+            } else SongLink.parse(raw) ?: return err(400, "song=<a YouTube, YouTube Music or Spotify link>, or no song")
+            val s = Story(PhotoBook.ids(q["people"]), link, songMs = link.quietMs, lastPlayedMs = now)
             StoryBook.check(s)?.let { return err(400, it) }
             nb = b.remember(s); sid = s.id
         }

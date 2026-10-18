@@ -14,6 +14,7 @@ import io.github.bogdanr.polyorama.core.actions.Presets
 import io.github.bogdanr.polyorama.agent.scene.SceneAudio
 import io.github.bogdanr.polyorama.agent.scene.ScenePrefs
 import io.github.bogdanr.polyorama.agent.scene.SceneStats
+import io.github.bogdanr.polyorama.synth.Synth
 import io.github.bogdanr.polyorama.agent.scene.ShapeDraw
 import io.github.bogdanr.polyorama.agent.scene.ShapePreview
 import io.github.bogdanr.polyorama.core.light.LightState
@@ -113,10 +114,13 @@ import kotlin.concurrent.thread
  *   POST /api/kinect/floor                    measure the mount height from the floor
  *   POST /api/kinect/mount?h=                 set it by hand (m, 0 = forget)
  *   POST /api/kinect/release                  end a hand-driven probe session (kinect_test.sh)
- *   GET  /api/kinect/fx                       interactive effects: mode, presence, gestures, pong, feed/draw lag
- *   POST /api/kinect/pong?s=                  pong state from the unit with the Kinect (signed peers only)
+ *   GET  /api/kinect/fx                       interactive effects: mode, presence, gestures, feed/draw lag
+ *   POST /api/kinect/pong                     retired (old multi-wall pong); answers ok=false
  *   Tilt, on/off and experiments are UNIT settings: kinect_tilt, kinect_enabled, kinect_exp_*;
- *   effects: kinect_interactive (off|costumes|mirror|pong), kinect_gestures, kinect_presence*
+ *   effects: kinect_interactive (off|costumes|mirror), kinect_gestures, kinect_presence*
+ *   GET  /api/games/pong                      Pong state (here, phase, score, sides, bands, boost, stats)
+ *   POST /api/games/pong?action=open|close|new|sound  open on the Kinect's wall, leave, new game, sound check; settings pong_*
+ *   POST /api/games/pong/board?action=open|close&from=&role=   peer only: show/close a scoreboard here
  *   GET  /api/cluster/members                 members (+ NSD candidates not in the cluster)
  *   GET  /api/cluster/state                   every member's status, telemetry, launcher, guard (cached live)
  *   GET  /api/events?scope=cluster            every member's events as {"unit_id","data"}
@@ -225,7 +229,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
     private val openPosts = setOf("/api/pair/start", "/api/pair/finish", "/api/auth/login")
 
     /** Only signed members may call these (and the legacy claim: an old `peers` IP). */
-    private val peerOnly = setOf("/api/cluster/sync", "/api/cluster/leave", "/api/cluster/rekey/apply", "/api/cluster/digest", "/api/journey/sync")
+    private val peerOnly = setOf("/api/cluster/sync", "/api/cluster/leave", "/api/cluster/rekey/apply", "/api/cluster/digest", "/api/journey/sync", "/api/games/pong/board")
 
     private fun route(r: Request): Reply {
         val caller0 = svc.security.caller(r)
@@ -240,8 +244,17 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         if (p in peerOnly && caller0?.startsWith("peer:") != true) return err("403 Forbidden", "cluster members only")
         val q = r.args
         val m = r.method
+        // A command from a person or HA (not a member's sync) holds the lamp's auto-off (lamp plan 2026-10-18).
+        if (m == "POST" && caller0?.startsWith("peer:") != true) svc.lamp.touch("api $p")
         return when {
             m == "GET" && p == "/api/info" -> ok(info())
+            m == "GET" && p == "/api/audio" -> ok("route" to AudioRoute.current(), "forced_speaker" to AudioRoute.forcedSpeaker,
+                "synth" to synthJson())
+            m == "POST" && p == "/api/audio" -> {
+                val now = AudioRoute.route(q["route"].orEmpty())
+                if (now == null) bad("route must be speaker or headphone")
+                else ok("route" to now)
+            }
             m == "GET" && (p == "/api/status" || (p == "/" && !Assets.has(svc, "index.html"))) -> ok(status())
             m == "GET" && p == "/api/clock" -> {
                 val mono = System.nanoTime()
@@ -280,6 +293,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             }
             p.startsWith("/api/kinect") -> kinect(r, m, p, q, caller)
             p == "/api/music" || p.startsWith("/api/music/") -> music(m, p, q, caller)
+            p == "/api/games/pong" -> pong(m, q)
+            p == "/api/games/pong/board" -> pongBoard(m, q)
             p == "/api/immich" || p.startsWith("/api/immich/") -> svc.immich.handle(m, p, q, caller)!!.let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body, o.type)
             }
@@ -318,6 +333,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 if (svc.store.applyRekey(s, caller0!!)) ok("ok" to true) else bad("secret <64 hex>")
             }
             m == "POST" && p == "/api/power" -> power(r, q["state"])
+            m == "GET" && p == "/api/lamp" -> ok(Json.write(svc.lamp.json()))
             // Standby plan v3 1.2: no guard modes. The guard always runs while the agent runs.
             p == "/api/guard" -> err("410 Gone", GUARD_GONE)
             m == "POST" && p == "/api/admin/remove" -> ok("result" to svc.power.removeAdmin())
@@ -507,6 +523,12 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 if (caller == null) err("401 Unauthorized", "log in with the PIN first")
                 else ok(k.bodyProbe(q["s"]?.toIntOrNull() ?: 3).toString() + "\n")
             }
+            // Body tracking v2 (plan body-tracking-v2 5.1): people, six points, events. Polling keeps it active 10 s.
+            m == "GET" && p == "/api/kinect/body2" -> {
+                if (caller == null) err("401 Unauthorized", "log in with the PIN first")
+                else { k.body.lease(10_000); ok(k.body.json().toString() + "\n") }
+            }
+            m == "GET" && p == "/api/kinect/latency" -> { k.body.lease(10_000); ok(k.body.latencyJson().toString() + "\n") }
             m == "GET" && p == "/api/kinect/grid" -> {
                 if (caller == null) err("401 Unauthorized", "log in with the PIN first")
                 else pass(k.call("GET", "/grid", 10000))
@@ -515,33 +537,149 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 if (caller == null) err("401 Unauthorized", "log in with the PIN first")
                 else pass(k.standbyTest(q["on"] == "1"))
             }
-            // Interactive effects (plan kinect-interactive 3-8): state, latency, presence, pong.
+            // Interactive effects (plan kinect-interactive 3-8): state, latency, presence.
             m == "GET" && p == "/api/kinect/fx" -> ok(Json.write(svc.kinectFx.json()) + "\n")
+            // Kinect -> projector calibration: projected stripes (automatic); ?mode=check = the ~1 s dot check
+            // against the saved calibration (an effect must be on, launcher in front; &patches=1 = black only behind the dots).
+            m == "GET" && p == "/api/kinect/calibrate" -> ok(Json.write(svc.kinectFx.calibJson()) + "\n")
+            m == "POST" && p == "/api/kinect/calibrate" -> {
+                val fx = svc.kinectFx
+                val why = when {
+                    q["cancel"] == "1" -> { fx.cancelCalibration(); null }
+                    q["clear"] == "1" -> { fx.clearCalibration(); null }
+                    q["mode"] == "check" -> fx.startQuickCheck(patches = q["patches"] == "1",
+                        knobs = listOf("ae_ms", "settle_ms", "frames").mapNotNull { k -> q[k]?.toIntOrNull()?.let { k to it } }.toMap())
+                    else -> fx.startCalibration()
+                }
+                if (why == null) ok(Json.write(fx.calibJson()) + "\n") else err("409 Conflict", why)
+            }
+            // Old multi-wall Pong (kinect-pong-game v4 2.2): units on the old version still send
+            // their court here during the rollout; nothing draws it any more.
             m == "POST" && p == "/api/kinect/pong" -> {
                 if (!svc.security.isPeer(r0)) err("403 Forbidden", "cluster members only")
-                else ok("ok" to svc.kinectFx.remotePong(q["s"].orEmpty()))
+                else ok("ok" to false, "why" to "pong is a game on the main wall now")
             }
             else -> err("404 Not Found", "unknown: $m $p")
         }
     }
 
+    // ---- Games (plan kinect-pong-game v4, 5.2) --------------------------------------------------
+
+    /**
+     * `GET /api/games/pong`: the game state (`here` = this unit has the camera).
+     * `POST /api/games/pong?action=open|close|new|sound`: open the game screen (on the Kinect's wall,
+     * from any wall), leave it, start a new game, or play the three sounds for a check at the wall.
+     * Settings go through `/api/settings` (`pong_*`).
+     */
+    private fun pong(m: String, q: Map<String, String>): Reply {
+        val g = svc.pong
+        if (m == "GET") return ok(Json.write(g.json()) + "\n")
+        if (m != "POST") return err("405 Method Not Allowed", "GET or POST")
+        return when (q["action"]) {
+            "open" -> {
+                if (!g.hasCamera()) {
+                    val wall = g.openElsewhere() ?: return err("409 Conflict", "no wall with a Kinect could open the game")
+                    return ok("ok" to true, "wall" to wall + 1)
+                }
+                if (io.github.bogdanr.polyorama.agent.launcher.PongActivity.current != null) return ok("ok" to true, "wall" to svc.cluster.prefs.wall + 1)
+                // The launcher's music screen is a separate activity, so the launcher isn't "current"
+                // while it is in front: the instance is enough, and openPong() closes the music screen.
+                val h = HomeActivity.current ?: HomeActivity.instance
+                    ?: return err("409 Conflict", "the launcher is not in front on this wall")
+                h.runOnUiThread { h.openPong() }
+                ok("ok" to true, "wall" to svc.cluster.prefs.wall + 1)
+            }
+            "close" -> {
+                val a = io.github.bogdanr.polyorama.agent.launcher.PongActivity.current
+                a?.runOnUiThread { a.finish() }
+                ok("ok" to (a != null))
+            }
+            "new" -> {
+                if (!g.open) err("409 Conflict", "the game is not open") else { g.newGame(); ok(Json.write(g.json()) + "\n") }
+            }
+            "sound" -> {
+                if (!g.open) err("409 Conflict", "the game is not open") else { g.soundCheck(); ok("ok" to true) }
+            }
+            else -> bad("action=open|close|new|sound")
+        }
+    }
+
+    /**
+     * `POST /api/games/pong/board?action=open|close&from=<unit>&role=shared|left|right` (plan v4
+     * Phase 7.3): the Kinect wall asks another wall to show its scoreboard while the game runs.
+     * Signed members only. The receiving wall decides if it is free: awake, its own launcher or the
+     * music visuals screen in front, no game of its own. Anything else (standby, an app, video, the
+     * light screen) answers `busy` and shows nothing: a board never wakes a unit and never takes the
+     * lamp.
+     *
+     * The check is per wall on purpose: the shared overlay says EXTERNAL while *any* wall runs an
+     * app (the game wall itself does, for Pong), so it can't decide for this one.
+     */
+    private fun pongBoard(m: String, q: Map<String, String>): Reply {
+        if (m != "POST") return err("405 Method Not Allowed", "POST")
+        val launcher = io.github.bogdanr.polyorama.agent.launcher.PongBoardActivity
+        when (q["action"]) {
+            "close" -> {
+                // A flag the board's poll picks up (never lost if [current] is stale), plus a direct
+                // finish for the common case.
+                launcher.closeAsked = true
+                launcher.current?.let { a -> a.runOnUiThread { a.finish() } }
+                return ok("ok" to true)
+            }
+            "open" -> {}
+            else -> return bad("action=open|close")
+        }
+        val from = q["from"] ?: return bad("from=<unit>")
+        val role = q["role"]?.takeIf { it in setOf("shared", "left", "right") } ?: "shared"
+        // Already showing a board: just retarget it (the game wall may have changed its role).
+        launcher.closeAsked = false
+        launcher.current?.let { a ->
+            a.runOnUiThread { a.update(from, role) }
+            return ok("ok" to true, "role" to role)
+        }
+        if (!svc.power.interactive || svc.lamp.off) return busy("standby")
+        if (io.github.bogdanr.polyorama.agent.launcher.PongActivity.current != null) return busy("a game is open here")
+        // Free = this wall shows its launcher or the music visuals screen (a scene since M1.2).
+        // With music in front the launcher is paused, so the board is started from the service.
+        if (HomeActivity.current == null && io.github.bogdanr.polyorama.agent.launcher.MusicActivity.current == null) {
+            return busy("an app is in front")
+        }
+        return try {
+            // `launcher` is the companion object, so its ::class is Companion, not the activity.
+            val i = android.content.Intent(svc, io.github.bogdanr.polyorama.agent.launcher.PongBoardActivity::class.java)
+                .putExtra(launcher.EXTRA_FROM, from)
+                .putExtra(launcher.EXTRA_ROLE, role)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            svc.startActivity(i)
+            AgentLog.add("pong board: $role from ${from.take(8)}")
+            ok("ok" to true, "role" to role)
+        } catch (e: Exception) {
+            busy(e.javaClass.simpleName)
+        }
+    }
+
+    private fun busy(why: String): Reply {
+        AgentLog.add("pong board: busy ($why)")
+        return ok("ok" to false, "result" to "busy: $why")
+    }
+
     // ---- Power ---------------------------------------------------------------------------------
 
+    /** `standby` = lamp off, `wake` = lamp on (lamp plan 2026-10-18): Android stays awake. */
     private fun power(r: Request, state: String?): Reply {
-        val pw = svc.power
+        val lamp = svc.lamp
         val exempt = svc.security.exempt(r)
         val now = SystemClock.elapsedRealtime()
         val d = when (state) {
-            "standby" -> svc.powerPolicy.standby(now, pw.interactive, svc.standbyProblem(),
-                svc.awakeSinceElapsed.let { if (it < 0) -1 else now - it }, exempt)
-            "wake" -> svc.powerPolicy.wake(now, pw.interactive, exempt)
+            "standby" -> svc.powerPolicy.standby(now, lamp.lit, svc.lampProblem(), now - lamp.litSinceMs, exempt)
+            "wake" -> svc.powerPolicy.wake(now, lamp.lit, exempt)
             else -> return bad("state=standby|wake")
         }
         if (!d.ok) {
             AgentLog.add("api power $state from ${r.remote}: ${d.reason}")
             return Reply("409 Conflict", Json.of("ok" to false, "result" to d.reason))
         }
-        val result = if (!d.run) d.reason else if (state == "standby") pw.standby() else pw.wake()
+        val result = if (!d.run) d.reason else if (state == "standby") lamp.off("api ${r.remote}", manual = true) else lamp.on("api ${r.remote}")
         return ok("ok" to true, "result" to result)
     }
 
@@ -896,6 +1034,44 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
 
     private fun status(): String = Json.write(statusObj()) + "\n"
 
+    /**
+     * The shared synth engine's output state (plan kinect-instruments-v5). `latency_ms` is AAudio's
+     * own estimate of how far ahead of the DAC the HAL's frame position is, so a large value here
+     * means the app-side buffer, and a small one means the delay is below the HAL (owner 2026-10-18:
+     * the Pong hit sounds about half a second late).
+     */
+    private fun synthJson(): Json.Obj {
+        val st = try { Synth.stats() } catch (e: Throwable) { null }
+        if (st == null) return Json.obj("running" to false)
+        return Json.obj(
+            "running" to st.running,
+            "rate" to st.sampleRate,
+            "block_frames" to st.blockFrames,
+            "blocks" to st.blocks,
+            "burst_frames" to st.burstFrames,
+            "buffer_frames" to st.bufferFrames,
+            "buffer_capacity" to st.bufferCapacity,
+            "low_latency" to st.lowLatency,
+            "exclusive" to st.exclusive,
+            "latency_ms" to st.latencyMs,
+            "xruns" to st.xruns,
+            "load_avg" to st.loadAvg,
+            // How far ahead of what is being heard the next block to render is: the real
+            // write-to-speaker lag of the whole path (AAudio + AudioFlinger + the OEM HAL).
+            "heard_lag_ms" to heardLagMs(),
+        )
+    }
+
+    /** Engine time still to be rendered minus the engine time heard now, in ms (-1 unknown). */
+    private fun heardLagMs(): Double {
+        return try {
+            val heard = Synth.msAtNanoTime(System.nanoTime())
+            if (heard < 0) -1.0 else (Synth.nowMs() - heard).toDouble()
+        } catch (e: Throwable) {
+            -1.0
+        }
+    }
+
     private fun statusObj(): Json.Obj {
         val p = svc.power
         val pkg = svc.packageManager.getPackageInfo(svc.packageName, 0)
@@ -920,6 +1096,11 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 "awake_s" to svc.awakeSinceElapsed.let { if (it < 0) -1 else (SystemClock.elapsedRealtime() - it) / 1000 },
             ),
             "guard" to svc.guardJson(),
+            "audio" to Json.obj(
+                "route" to AudioRoute.current(),
+                "forced_speaker" to AudioRoute.forcedSpeaker,
+            ),
+            "lamp" to svc.lamp.json(),
             "crashes" to CrashLog.summary(svc),
             "clock" to Json.obj(
                 "ntp_host" to svc.ntpHost,
@@ -1172,6 +1353,14 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             return bad("content= or a light-capable scene (${Scenes.all.filter { it.canBeLight }.joinToString("|") { it.id }})")
         }
         svc.cluster.setLight(LightState(on, brightness, rgb, temp, mask, fade, transition, content).normalized())
+        // The light is the lamps (lamp plan 2026-10-18): on lights every wall, off turns every lamp
+        // off (a black wall would burn the lamp for nothing). Only on a change, not on every dim.
+        val lampAction = when {
+            on && (!cur.on || !svc.lamp.lit) -> Actions.WAKE
+            !on && cur.on -> Actions.STANDBY
+            else -> null
+        }
+        if (lampAction != null) svc.actions.runAll(Actions.resolve(lampAction, emptyMap()).first!!, exempt = true, who = "light")
         return ok(light())
     }
 

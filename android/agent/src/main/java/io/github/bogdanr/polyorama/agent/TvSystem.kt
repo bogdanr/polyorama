@@ -78,6 +78,17 @@ object TvSystem {
         return transactInt(97, id, v)
     }
 
+    // ---- Light source enable (lamp plan 2026-10-18, 2.1) -------------------------------------------
+    // PQ 19 = AwTvSystemManager.setBacklightEnable. Only `1` is ever written by the agent: it relights
+    // a lamp that `sys.shutdown_backlight=1` switched off while Android stays awake (~250 ms, no
+    // flash, bl_power reads 6 afterwards and looks the same as 0; owner-confirmed on p2/p3,
+    // spike settings-20261012-p2). Lamp OFF is the guard property, never PQ 19 = 0: with the
+    // watchdog armed a stopped fan would count strikes.
+    private const val PQ_LIGHT = 19
+
+    fun getLight(): Int = transactInt(98, PQ_LIGHT)
+    fun lightOn(): Int = transactInt(97, PQ_LIGHT, 1)
+
     fun getPictureMode(): String = transact(100, emptyList()) { call(it, "readString") as String }.lowercase()
     fun setPictureMode(name: String): Int {
         require(name in PICTURE_MODES) { "mode must be ${PICTURE_MODES.joinToString("|")}" }

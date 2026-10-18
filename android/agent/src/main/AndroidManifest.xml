@@ -20,6 +20,9 @@
          asked on first use, or `pm grant <pkg> android.permission.RECORD_AUDIO`. Optional: without
          it the fixed rhythm runs. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Lamp plan 2026-10-18: the black lamp-off screen is started from the service over any app
+         (background activity start). Granted over adb: `appops set <pkg> SYSTEM_ALERT_WINDOW allow`. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <!-- Standby plan v3 4.1: only same-signature apps (the probe's watchdog) may restart us through
          KickReceiver. Declared in both apps so install order doesn't matter. -->
@@ -83,6 +86,17 @@
             </intent-filter>
         </activity>
 
+        <!-- The black screen while the lamp is off (lamp plan 2026-10-18): its own task, so closing
+             it shows the app that was in front again; any key turns the lamp on. -->
+        <activity
+            android:name=".LampOffActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:noHistory="true"
+            android:taskAffinity="io.github.bogdanr.polyorama.agent.lampoff"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
         <!-- Launcher sub-screens: opened on the active wall only, never exported. -->
         <activity
             android:name=".launcher.SettingsActivity"
@@ -115,6 +129,19 @@
         <!-- Music visuals (plan kinect-instruments-v5 M1.1): projectM fed by the Kinect mics. -->
         <activity
             android:name=".launcher.MusicActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
+        <!-- Pong, the first game (plan kinect-pong-game-v4): main wall only. -->
+        <activity
+            android:name=".launcher.PongActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
+        <!-- Pong scoreboards on the other walls (plan v4 Phase 7.4): opened by the game wall. -->
+        <activity
+            android:name=".launcher.PongBoardActivity"
             android:exported="false"
             android:launchMode="singleTop"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />

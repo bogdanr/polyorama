@@ -65,6 +65,8 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
 
     /** A camera (Kinect) is there now: camera-only items are not dimmed. Set by the agent. */
     @Volatile var kinectSource: () -> Boolean = { false }
+    /** Another wall has the camera (Pong opens there, plan kinect-pong-game v4 4.4). Set by the agent. */
+    @Volatile var pongElsewhere: () -> Boolean = { false }
 
     /**
      * Connection diagnostics (plan connection-diagnostics v1, 1.3): every Hello heard, on the rx
@@ -74,7 +76,7 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
     @Volatile var helloNet: (() -> io.github.bogdanr.polyorama.core.remote.HelloNet?)? = null
 
     /** This unit's menu for the room as it is now (menu plan v8). */
-    fun layout(): Layout = Tiles.layout(prefs, floor, kinectSource())
+    fun layout(): Layout = Tiles.layout(prefs, floor, kinectSource(), pongElsewhere())
 
     var node: RemoteNode = build(false)
         private set

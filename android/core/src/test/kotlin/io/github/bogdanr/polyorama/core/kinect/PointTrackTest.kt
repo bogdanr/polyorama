@@ -1,0 +1,78 @@
+package io.github.bogdanr.polyorama.core.kinect
+
+import kotlin.math.abs
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class PointTrackTest {
+    /** Depth-step noise: about +-1.2 cm per sample at 3 m (steps of 2-3 cm). */
+    private fun noise(r: Random) = (r.nextFloat() - 0.5f) * 0.025f
+
+    @Test fun stillPointReadsNearZero() {
+        val r = Random(7)
+        val p = PointTrack()
+        val speeds = ArrayList<Float>()
+        for (i in 0 until 90) {
+            p.update(1000L + i * 33, 0.3f + noise(r), 1.2f + noise(r), 2.5f + noise(r), 0.5f, 0.5f, 1f)
+            if (i > 15) speeds.add(kotlin.math.sqrt(p.smoothVel[0] * p.smoothVel[0] + p.smoothVel[1] * p.smoothVel[1] + p.smoothVel[2] * p.smoothVel[2]))
+        }
+        speeds.sort()
+        val median = speeds[speeds.size / 2]
+        assertTrue(median < 0.15f, "still: smoothed speed median $median m/s")
+        // the drawn point stays put: within 1.5 cm of the truth
+        assertTrue(abs(p.smooth[0] - 0.3f) < 0.015f && abs(p.smooth[2] - 2.5f) < 0.015f, "still: smooth at ${p.smooth.toList()}")
+    }
+
+    @Test fun steadyOneMetrePerSecond() {
+        val p = PointTrack()
+        var t = 0L
+        for (i in 0 until 30) {
+            t = 1000L + i * 33
+            p.update(t, i * 0.033f, 1f, 2.5f, 0.5f, 0.5f, 1f)
+            if (i >= 2) assertEquals(1f, p.vel[0], 0.05f, "raw velocity at sample $i")
+        }
+        assertEquals(1f, p.smoothVel[0], 0.05f, "smoothed velocity")
+        // prediction 100 ms ahead lands within 3 cm of where the point will be
+        val q = p.predict(100f)
+        assertEquals(29 * 0.033f + 0.1f, q[0], 0.03f, "predicted x")
+        assertEquals(1f, q[1], 0.01f)
+    }
+
+    @Test fun reversalNeverOvershootsPastTheClamp() {
+        val p = PointTrack()
+        var x = 0f
+        var t = 1000L
+        repeat(20) { t += 33; x += 0.066f; p.update(t, x, 1f, 2.5f, 0.5f, 0.5f, 1f) } // 2 m/s
+        val stop = x
+        var worst = 0f
+        repeat(20) {
+            t += 33
+            p.update(t, stop, 1f, 2.5f, 0.5f, 0.5f, 1f)
+            worst = maxOf(worst, p.predict(120f)[0] - stop)
+        }
+        assertTrue(worst <= PointTrack.MAX_LEAD_M + 1e-4f, "overshoot $worst m")
+        assertTrue(p.predict(120f)[0] - stop < 0.01f, "settled overshoot ${p.predict(120f)[0] - stop}")
+    }
+
+    @Test fun hiddenThenGone() {
+        val p = PointTrack()
+        p.update(1000, 0f, 1f, 2f, 0.5f, 0.5f, 1f)
+        p.miss(1100, false)
+        assertEquals(Visibility.HIDDEN, p.visibility)
+        p.miss(1200, false)
+        assertEquals(Visibility.OUT, p.visibility)
+        p.update(1300, 0f, 1f, 2f, 0.5f, 0.5f, 1f)
+        p.miss(1333, true)
+        assertEquals(Visibility.OUT, p.visibility)
+    }
+
+    @Test fun gapRestartsVelocity() {
+        val p = PointTrack()
+        p.update(1000, 0f, 1f, 2f, 0.5f, 0.5f, 1f)
+        p.update(1033, 0.03f, 1f, 2f, 0.5f, 0.5f, 1f)
+        p.update(1600, 2f, 1f, 2f, 0.5f, 0.5f, 1f) // reappears far away after 0.5 s
+        assertEquals(0f, p.vel[0], 1e-6f, "no velocity across a gap")
+    }
+}

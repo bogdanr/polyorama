@@ -36,7 +36,7 @@ class AgentService : Service() {
         private const val CHANNEL = "agent"
         private const val PREFS = "agent"
         /** Kinect statuses that mean "no camera here" (KinectBridge.status, Settings row). */
-        private val NO_CAMERA = setOf(null, "none", "no_probe", "no_service", "blocked", "disabled")
+        val NO_CAMERA = setOf(null, "none", "no_probe", "no_service", "blocked", "disabled")
 
         @Volatile var instance: AgentService? = null
             private set
@@ -81,6 +81,10 @@ class AgentService : Service() {
     /** Rate limits and guard rule for power requests over the API (plan web-ui W2.5). */
     val powerPolicy = PowerPolicy()
 
+    /** The one lamp switch (lamp plan 2026-10-18): fast off/on, auto-off, presence, any key. */
+    lateinit var lamp: Lamp
+        private set
+
     /** The action catalogue's runner (plan web-ui W3.1). */
     lateinit var actions: ActionRunner
         private set
@@ -111,8 +115,12 @@ class AgentService : Service() {
     lateinit var kinect: KinectBridge
         private set
 
-    /** Interactive Kinect effects: body layer input, presence, gestures, pong (plan kinect-interactive 3-8). */
+    /** Interactive Kinect effects: body layer input, presence, gestures (plan kinect-interactive 3-8). */
     lateinit var kinectFx: io.github.bogdanr.polyorama.agent.kinect.KinectFx
+        private set
+
+    /** Pong, the first game: runs here while its screen is in front (plan kinect-pong-game v4). */
+    lateinit var pong: io.github.bogdanr.polyorama.agent.kinect.PongGame
         private set
 
     /** Advertises and browses `_polyorama._tcp` (plan web-ui W6, cluster plan C2.3). */
@@ -152,6 +160,16 @@ class AgentService : Service() {
         else -> null
     }
 
+    /**
+     * Why a lamp-off isn't safe right now, or null: it needs a working watchdog write only (no
+     * device admin: Android stays awake).
+     */
+    fun lampProblem(): String? =
+        if (guard.writeFailed) "the last write of sys.shutdown_backlight failed (${guard.lastEvent})" else null
+
+    /** Run the guard now (after a lamp change) instead of at the next poll. */
+    fun pokeGuard() { poke.offer(Unit) }
+
     /** Idle standby can't be applied (e.g. WRITE_SETTINGS not granted), set by [UnitSettings]; null = fine. */
     @Volatile var idleProblem: String? = null
 
@@ -183,6 +201,7 @@ class AgentService : Service() {
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hy300agent:guard").acquire(15_000)
             AgentLog.add(if (i.action == Intent.ACTION_SCREEN_OFF) "screen off" else "screen on")
             awakeSinceElapsed = if (i.action == Intent.ACTION_SCREEN_ON) SystemClock.elapsedRealtime() else -1L
+            if (i.action == Intent.ACTION_SCREEN_OFF && ::lamp.isInitialized) lamp.screenOff()
             poke.offer(Unit)
             telemetry.poke()
         }
@@ -200,10 +219,14 @@ class AgentService : Service() {
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .build())
 
+        // The jack detect reads "plugged" on an empty jack, which mutes the speaker (owner
+        // 2026-10-18): put the speaker back on before anything tries to make a sound.
+        AudioRoute.fix()
         // Scene noise volume off the GL thread (3.5 s there on p2); cached after the first build.
         io.github.bogdanr.polyorama.agent.scene.gfx.Gfx.warm(applicationContext)
         power = Power(applicationContext)
         guard = Guard(power)
+        lamp = Lamp(this)
         // Guard modes are gone (standby plan v3 1.1): drop the old preference.
         if (prefs().contains("guard_mode")) prefs().edit().remove("guard_mode").apply()
         cluster = Cluster(applicationContext, ::showMs).also { it.start() }
@@ -230,6 +253,7 @@ class AgentService : Service() {
         presets = PresetStore(this, actions)
         kinect = KinectBridge(this)
         kinectFx = io.github.bogdanr.polyorama.agent.kinect.KinectFx(this)
+        pong = io.github.bogdanr.polyorama.agent.kinect.PongGame(this)
         settings = UnitSettings(this).also { it.start() }
         immich = io.github.bogdanr.polyorama.agent.photos.ImmichService(this)
         memberView = MemberView(this)
@@ -256,6 +280,7 @@ class AgentService : Service() {
         }
         // A camera that answers lights up the camera items (menu plan v8): never a setting.
         cluster.kinectSource = { runCatching { kinect.status }.getOrNull() !in NO_CAMERA }
+        cluster.pongElsewhere = { pong.elsewhere }
         room.onChange(roomToRemote)
         roomToRemote()
         memberView.sync()
@@ -265,7 +290,9 @@ class AgentService : Service() {
         registerReceiver(screenReceiver, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON)
         })
+        lamp.adopt()
         thread(name = "guard", isDaemon = true) { guardLoop() }
+        lamp.start()
         thread(name = "sntp", isDaemon = true) { sntpLoop() }
         // Boot on power by default (owner rule); pref "power_on_mode" 0 standby / 1 direct / 2 memory.
         thread(name = "power-on-mode", isDaemon = true) { TvSystem.ensurePowerMode(prefs().getInt("power_on_mode", 1)) }
@@ -364,6 +391,7 @@ class AgentService : Service() {
     override fun onDestroy() {
         running = false
         instance = null
+        lamp.stop()
         nsd?.stop()
         netOrNull?.stop()
         memberView.stop()

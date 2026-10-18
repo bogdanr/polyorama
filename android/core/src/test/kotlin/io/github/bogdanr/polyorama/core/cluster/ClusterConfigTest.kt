@@ -122,7 +122,15 @@ class ClusterConfigTest {
         // Settings cleanup v1: ambient and remote retired; Mirror reads as Panorama.
         assertNull(SettingsRegistry.byKey("ambient"))
         assertNull(SettingsRegistry.byKey("remote"))
-        assertEquals(setOf("ambient", "remote"), SettingsRegistry.RETIRED)
+        // Lamp plan 2026-10-18: the Kinect's own wake/off timer became the cluster's lamp rule.
+        assertEquals(setOf("ambient", "remote", "kinect_presence_wake", "kinect_presence_off_min"), SettingsRegistry.RETIRED)
+        assertNull(SettingsRegistry.byKey("kinect_presence_off_min"))
+        assertEquals("10", SettingsRegistry.byKey("standby_idle_min")!!.default)
+        val arrival = SettingsRegistry.byKey("presence_on")!!
+        assertEquals(SettingScope.CLUSTER, arrival.scope)
+        assertEquals("resume", arrival.default)
+        assertEquals("light", arrival.normalize("LIGHT"))
+        assertNull(arrival.normalize("wake"))
         val display = SettingsRegistry.byKey("display")!!
         assertEquals(listOf("spotlight", "panorama"), display.options)
         assertEquals("panorama", display.normalize("mirror"))

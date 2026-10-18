@@ -15,6 +15,13 @@ import java.nio.ByteOrder
  * Coordinates: image u,v are 0..1 of the depth image as the Kinect sends it, which is already a
  * mirror image (see [Mirror.IMAGE_MIRRORED]); metres are gravity-aligned with the camera at the
  * origin: x along growing u, y up, z forward.
+ *
+ * Body tracking v2 (plan 2026-10-18-polyorama-kinect-body-tracking-v2): `kb_record2()` appends a
+ * "KBX2" extension right after the record: header 28 B (magic, version u16, person size u16, roll,
+ * wait ms, step ms, fine ms, count u8, dropped u8, 2 B pad), then per person id u16, xflags u16,
+ * axis deg, axis q, [Staples.POINTS] x (x, y, z, u, v, conf) f32, outline n u16 + n x (u8 u, u8 v,
+ * u16 mm). Those points are raw (never smoothed) and use pitch + roll. Old records simply have no
+ * extension ([ext] null, [Person.staples] null).
  */
 class BodyFrame(
     val seq: Int,
@@ -29,7 +36,52 @@ class BodyFrame(
     val maskH: Int,
     /** 1 bit per cell, null when the record has no mask. */
     val mask: ByteArray?,
+    /** The KBX2 header, null for a plain KBF1 record. */
+    val ext: Ext? = null,
 ) {
+    /** Pipeline timing of this step (stage timestamps, plan 2.1). */
+    class Ext(
+        val rollDeg: Float,
+        /** Depth frame arrival -> step start, ms. */
+        val waitMs: Float,
+        /** This step alone (the header's [stepMs] is an average), ms. */
+        val thisStepMs: Float,
+        /** Full-resolution windows in this step, ms. */
+        val fineMs: Float,
+        /** Budget drops: 1 = feet windows skipped, 2 = head too. */
+        val dropped: Int,
+    )
+
+    /** A raw point of the staples (gravity-aligned camera frame, m; image u, v 0..1). */
+    class XPoint(val x: Float, val y: Float, val z: Float, val u: Float, val v: Float, val conf: Float) {
+        val ok get() = conf > 0f
+    }
+
+    /** The v2 staples of one person: six raw points, shoulder axis, outline. */
+    class Staples(
+        val xflags: Int,
+        /** Shoulder line yaw in the horizontal plane, deg from +x towards +z, -90..90. */
+        val axisDeg: Float,
+        /** 0..1: how clearly the torso is elongated (0 = no axis). */
+        val axisQ: Float,
+        /** [HEAD], [HAND0], [HAND1], [PELVIS], [FOOT0], [FOOT1]. */
+        val points: List<XPoint>,
+        /** Outline cells on the 160x120 grid, in order, and their depth in mm. */
+        val outlineU: IntArray,
+        val outlineV: IntArray,
+        val outlineMm: IntArray,
+    ) {
+        fun has(flag: Int) = xflags and flag != 0
+        val cutTop get() = has(X_CUT_TOP)
+        val cutBottom get() = has(X_CUT_BOTTOM)
+
+        companion object {
+            const val HEAD = 0; const val HAND0 = 1; const val HAND1 = 2
+            const val PELVIS = 3; const val FOOT0 = 4; const val FOOT1 = 5
+            const val POINTS = 6
+        }
+    }
+
     class Point(val u: Float, val v: Float, val d: Float, val y: Float, val conf: Float) {
         val ok get() = conf > 0f
     }
@@ -56,6 +108,9 @@ class BodyFrame(
         val child: Boolean? get() = if (flags and F_CHILD_KNOWN != 0) flags and F_CHILD != 0 else null
         val postureByHeight get() = flags and F_BY_HEIGHT != 0
         val postureName get() = POSTURES.getOrElse(posture) { "unknown" }
+        /** v2 staples, null when the record has no KBX2 extension. */
+        var staples: Staples? = null
+            internal set
     }
 
     fun maskAt(x: Int, y: Int): Boolean {
@@ -75,6 +130,21 @@ class BodyFrame(
         const val F_CHILD_KNOWN = 8
         const val F_CHILD = 16
         const val F_BY_HEIGHT = 32
+        const val EXT_MAGIC = 0x3258424b
+        const val EXT_HEAD = 28
+        const val X_HEAD = 0x0001
+        const val X_HAND0 = 0x0002
+        const val X_HAND1 = 0x0004
+        const val X_PELVIS = 0x0008
+        const val X_FOOT0 = 0x0010
+        const val X_FOOT1 = 0x0020
+        const val X_CUT_TOP = 0x0040
+        const val X_CUT_BOTTOM = 0x0080
+        const val X_CUT_SIDE = 0x0100
+        const val X_FINE_HANDS = 0x0200
+        const val X_FINE_HEAD = 0x0400
+        const val X_FINE_FEET = 0x0800
+        const val X_ONE_FOOT = 0x1000
         val POSTURES = listOf("unknown", "standing", "sitting", "lying")
 
         /** Decodes [len] bytes; null when the record is malformed. */
@@ -110,8 +180,43 @@ class BodyFrame(
                 Person(id, posture, pf, x, z, dist, top, bottom, width, area, height, energy, head, hands, u0, v0, u1, v1)
             }
             val mask = if (maskBytes > 0) ByteArray(maskBytes).also { bb.get(it) } else null
+            val ext = decodeExt(bb, people)
             return BodyFrame(seq, (tHi shl 32) or tLo, pitch, mount, flags and 4 != 0, flags and 2 != 0, step,
-                people, mw, mh, mask)
+                people, mw, mh, mask, ext)
+        }
+
+        /** KBX2 after the record, if any; a malformed one is ignored (the KBF1 part still counts). */
+        private fun decodeExt(bb: ByteBuffer, people: List<Person>): Ext? {
+            if (bb.remaining() < EXT_HEAD) return null
+            val start = bb.position()
+            if (bb.int != EXT_MAGIC) return null
+            bb.short // version
+            val personSize = bb.short.toInt() and 0xffff
+            val roll = bb.float; val wait = bb.float; val stepMs = bb.float; val fine = bb.float
+            val count = bb.get().toInt() and 0xff
+            val dropped = bb.get().toInt() and 0xff
+            bb.short
+            if (count != people.size || personSize < 2 + 2 + 8 + Staples.POINTS * 24 + 2) { bb.position(start); return null }
+            val out = ArrayList<Staples>(count)
+            for (k in 0 until count) {
+                if (bb.remaining() < personSize) { bb.position(start); return null }
+                val p0 = bb.position()
+                bb.short // id (same order as KBF1)
+                val xf = bb.short.toInt() and 0xffff
+                val axis = bb.float; val q = bb.float
+                val pts = List(Staples.POINTS) { XPoint(bb.float, bb.float, bb.float, bb.float, bb.float, bb.float) }
+                bb.position(p0 + personSize - 2)
+                val n = bb.short.toInt() and 0xffff
+                if (bb.remaining() < n * 4) { bb.position(start); return null }
+                val ou = IntArray(n); val ov = IntArray(n); val od = IntArray(n)
+                for (j in 0 until n) {
+                    ou[j] = bb.get().toInt() and 0xff; ov[j] = bb.get().toInt() and 0xff
+                    od[j] = bb.short.toInt() and 0xffff
+                }
+                out.add(Staples(xf, axis, q, pts, ou, ov, od))
+            }
+            for (k in 0 until count) people[k].staples = out[k]
+            return Ext(roll, wait, stepMs, fine, dropped)
         }
     }
 }

@@ -11,20 +11,25 @@ import java.net.URLEncoder
  * unit and follows the song's media session.
  */
 data class SongLink(val kind: Kind, val id: String) {
-    enum class Kind { YOUTUBE, SPOTIFY, WEB }
+    /** [QUIET]: no song at all, a silent clock of [quietMs] (tests, or a story told in silence). */
+    enum class Kind { YOUTUBE, SPOTIFY, WEB, QUIET }
+
+    /** Length of a [Kind.QUIET] story (its id is the length in seconds); null for real songs. */
+    val quietMs: Long? get() = if (kind == Kind.QUIET) id.toLongOrNull()?.times(1000) else null
 
     /** The link handed to Android: a YouTube id goes to YouTube Music (Premium: no ads, background play). */
     fun appUrl(): String = when (kind) {
         Kind.YOUTUBE -> "https://music.youtube.com/watch?v=$id"
         Kind.SPOTIFY -> "https://open.spotify.com/track/$id"
         Kind.WEB -> id
+        Kind.QUIET -> ""
     }
 
     /** The package expected to answer [appUrl] (null: any app may). */
     fun appPackage(): String? = when (kind) {
         Kind.YOUTUBE -> YT_MUSIC
         Kind.SPOTIFY -> SPOTIFY
-        Kind.WEB -> null
+        Kind.WEB, Kind.QUIET -> null
     }
 
     /** Stable key for remembering this song's length and loudness. */
@@ -32,6 +37,7 @@ data class SongLink(val kind: Kind, val id: String) {
         Kind.YOUTUBE -> "yt:$id"
         Kind.SPOTIFY -> "sp:$id"
         Kind.WEB -> "web:$id"
+        Kind.QUIET -> "quiet:$id"
     }
 
     companion object {
@@ -50,6 +56,7 @@ data class SongLink(val kind: Kind, val id: String) {
             if (s.isEmpty() || s.length > 500 || s.any { it <= ' ' }) return null
             if (s.startsWith("yt:")) return s.substring(3).takeIf { YT_ID.matches(it) }?.let { SongLink(Kind.YOUTUBE, it) }
             if (s.startsWith("sp:")) return s.substring(3).takeIf { SP_ID.matches(it) }?.let { SongLink(Kind.SPOTIFY, it) }
+            if (s.startsWith("quiet:")) return quiet(s.substring(6).toLongOrNull()?.times(1000))
             if (s.startsWith("web:")) return parse(s.substring(4))?.takeIf { it.kind == Kind.WEB }
             if (s.startsWith("spotify:track:")) return s.removePrefix("spotify:track:").takeIf { SP_ID.matches(it) }?.let { SongLink(Kind.SPOTIFY, it) }
             if (YT_ID.matches(s)) return SongLink(Kind.YOUTUBE, s)
@@ -78,6 +85,12 @@ data class SongLink(val kind: Kind, val id: String) {
                 }
             }
             return SongLink(Kind.WEB, u.toString())
+        }
+
+        /** A silent story of [ms] (rounded to seconds, 30 s .. 20 min); null if out of range. */
+        fun quiet(ms: Long?): SongLink? {
+            val sec = (ms ?: return null) / 1000
+            return if (sec in 30..1200) SongLink(Kind.QUIET, sec.toString()) else null
         }
 
         private fun query(raw: String?): Map<String, String> = raw.orEmpty().split('&').filter { it.contains('=') }.associate {

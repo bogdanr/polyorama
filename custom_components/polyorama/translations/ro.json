@@ -104,7 +104,7 @@
         "name": "Inactiv după (min)"
       },
       "set_standby_idle_min": {
-        "name": "Standby după inactivitate (min)"
+        "name": "Lampa se stinge după (min)"
       },
       "set_alarm_warn_c": {
         "name": "Alarmă avertizare"
@@ -209,6 +209,9 @@
       },
       "set_idle": {
         "name": "Pereții inactivi"
+      },
+      "set_presence_on": {
+        "name": "Când intră cineva"
       },
       "set_power_on": {
         "name": "La alimentare"

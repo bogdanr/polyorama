@@ -18,6 +18,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -183,8 +184,10 @@ object KinectHost {
         // Experiments and empty-room learning also run while someone watches the live view in
         // standby (the web card is usually opened with the lamp off); effects need the unit awake.
         val wantPeople = dark || live || (on || viewing) && (experiments.contains("people") || learning)
-        val wantDepth = viewing || wantPeople
-        val wantVideo = if (now < videoUntil) videoKind else "none"
+        // A projector calibration capture (KinectCal) needs colour + depth, whatever else runs.
+        val calOn = on && KinectCal.active
+        val wantDepth = viewing || wantPeople || calOn
+        val wantVideo = if (calOn) "rgb" else if (now < videoUntil) videoKind else "none"
         val videoCode = when (wantVideo) { "rgb" -> 1.0; "ir" -> 2.0; else -> 0.0 }
         N.nativeSetViewer(viewing)
         if (wantDepth) {
@@ -212,11 +215,12 @@ object KinectHost {
                 retryMs = STALL_RETRY_MS
                 return fail(now, "depth stalled; reopening")
             }
-            if (now - accelAt > 2000) {
-                N.nativeAccel().let { if (it[0] == 1.0) accel = it }
+            if (now - accelAt >= 200) {
+                N.nativeAccel().let { if (it[0] == 1.0) accel = smoothAccel(it) }
                 accelAt = now
             }
             N.nativeSetMount(pitchDeg().toFloat(), mountH.toFloat())
+            N.nativeSetRoll(nativeRoll().toFloat())
             N.nativeBodyRate(if (!wantPeople) 0 else if (live) LIVE_HZ else if (dark) PRESENCE_HZ else LAB_HZ)
         } else if (isOpen) {
             N.nativeBodyRate(0)
@@ -278,7 +282,35 @@ object KinectHost {
         cpuWall = now
     }
 
-    /** Camera pitch from the accelerometer (positive = looking up), 0 when unknown. */
+    /**
+     * The accelerometer reads in steps of ~0.1 m/s², so one sample's pitch jumps by +-0.7 degrees (p1,
+     * 2026-10-18: 1.8..3.2 degrees standing still). That moved every body point by up to 4 cm at 3.5 m
+     * from one reading to the next, and made the calibration check disagree with itself. The gravity
+     * vector is averaged (~8 s at 5 Hz); a change of more than 3 degrees (tilt motor, a bump) is taken
+     * at once.
+     *
+     * The first samples after the process starts are a plain running mean (the 8 s average would
+     * stay on the first noisy sample for many seconds): on 2026-10-18 16:27 p1's power-on dot check ran
+     * just after an agent restart, before the pitch had settled (or was even known), and called an
+     * untouched unit 4.5 % off. [pitchSamples] says how many readings the pitch rests on.
+     */
+    private fun smoothAccel(r: DoubleArray): DoubleArray {
+        val a = accel
+        if (a[0] != 1.0) { accelN = 1; return r }
+        fun pitch(v: DoubleArray) = Math.toDegrees(atan2(v[5], sqrt(v[3] * v[3] + v[4] * v[4])))
+        fun roll(v: DoubleArray) = Math.toDegrees(atan2(v[3], v[4]))
+        if (abs(pitch(r) - pitch(a)) > 3 || abs(roll(r) - roll(a)) > 3) { accelN = 1; return r }
+        accelN++
+        val k = maxOf(0.025, 1.0 / accelN)
+        return r.copyOf().also { for (i in 3..5) it[i] = a[i] + (r[i] - a[i]) * k }
+    }
+
+    @Volatile private var accelN = 0
+
+    /** Accelerometer readings (5 Hz) behind [pitchDeg]; 0 = pitch unknown. */
+    fun pitchSamples(): Int = if (accel[0] == 1.0) accelN else 0
+
+    /** Camera pitch from the accelerometer (positive = looking up, averaged), 0 when unknown. */
     fun pitchDeg(): Double {
         val a = accel
         if (a[0] != 1.0) return 0.0
@@ -290,6 +322,14 @@ object KinectHost {
         if (a[0] != 1.0) return 0.0
         return Math.toDegrees(atan2(a[3], a[4]))
     }
+
+    /**
+     * Roll handed to the body pipeline (body tracking v2, 1.1). Only a clearly rolled mount (sideways
+     * or upside down, > 20 degrees) is applied: the sign of the accelerometer's x axis against the
+     * image u axis is not verified on a unit yet, and a level mount's +-1 degree of noise would only
+     * move points. Below that the maths stays bit-exact with KBF1.
+     */
+    fun nativeRoll(): Double = rollDeg().let { if (abs(it) > 20) it else 0.0 }
 
     // ---------------------------------------------------------------- background model
 
@@ -333,14 +373,14 @@ object KinectHost {
     }
 
     fun measureFloor(): Double? {
-        val h = N.nativeFloor(pitchDeg().toFloat()).toDouble()
+        val h = N.nativeFloor2(pitchDeg().toFloat(), nativeRoll().toFloat()).toDouble()
         return if (h > 0) h else null
     }
 
     // ---------------------------------------------------------------- body feed
 
     private fun bodyLoop() {
-        val buf = ByteArray(N.REC_MAX)
+        val buf = ByteArray(N.REC2_MAX)
         var seq = 0
         while (true) {
             try {

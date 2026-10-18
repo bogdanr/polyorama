@@ -88,8 +88,14 @@ object SettingsRegistry {
         SettingDef("menu_bar", C, E, "launcher", "bottom", listOf("bottom", "top", "left", "right")),
         SettingDef("idle", C, E, "launcher", "ambient", listOf("ambient", "clock", "black")),
         SettingDef("idle_min", C, N, "launcher", "5", min = 0, max = 120),
-        // Idle auto-standby (standby plan v3 3.2): Android's screen timeout, applied by every agent.
-        SettingDef("standby_idle_min", C, N, "launcher", "30", min = 0, max = 240, note = "note_standby_idle_min"),
+        // Lamp auto-off (lamp plan 2026-10-18): minutes with no key, command, presence or playback
+        // before the lamp turns off (Android stays awake; any key turns it back on). The key keeps its
+        // old name so HA entities and automations keep working.
+        SettingDef("standby_idle_min", C, N, "launcher", "10", min = 0, max = 240, note = "note_standby_idle_min"),
+        // What someone entering an empty room does (any Kinect of the cluster): nothing (HA decides),
+        // the lamp back on with what was there, or the walls on as lights.
+        SettingDef("presence_on", C, E, "launcher", "resume",
+            io.github.bogdanr.polyorama.core.lamp.LampPolicy.OnArrival.ids, note = "note_presence_on"),
         // The Sun/Moon used as a lamp (light-fixtures v7, owner 2026-10-12): the brightest look by
         // default, one value for every wall. Keys are `lamp_<scene>_<setting>` (Scenes.lampParams).
         SettingDef("lamp_sun_style", C, E, "light", "visible", listOf("visible", "h_alpha", "eclipse")),
@@ -100,6 +106,13 @@ object SettingsRegistry {
         // Music visuals (plan kinect-instruments-v5 M1.3): the favourite visuals, one list for every
         // wall (preset file names joined by '|', MusicSync.favsValue). Set by the picker, not a form.
         SettingDef("music_favs", C, SettingDef.Type.TEXT, "music", "", min = 0, max = 4000),
+        // Pong, the first game (plan kinect-pong-game v4, 5.1): one value for the room. Difficulty
+        // sets the reach band (easy/normal) and the ball speed (hard); catch-up is always on.
+        SettingDef("pong_difficulty", C, E, "games", "normal",
+            io.github.bogdanr.polyorama.core.game.PongLevel.ids, note = "note_pong_difficulty"),
+        SettingDef("pong_points", C, E, "games", "7", listOf("5", "7", "11")),
+        SettingDef("pong_colors", C, E, "games", "walls", listOf("walls", "classic", "neon", "warm")),
+        SettingDef("pong_bot", C, SettingDef.Type.BOOL, "games", "true", note = "note_pong_bot"),
         // Shared, overridable per wall
         SettingDef("alarm_warn_c", I, N, "alarm", "80", min = 50, max = 110),
         SettingDef("alarm_crit_c", I, N, "alarm", "85", min = 50, max = 110),
@@ -135,12 +148,13 @@ object SettingsRegistry {
         SettingDef("kinect_exp_walls", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_exp_walls"),
         // Kinect interactive (plan kinect-interactive v1, phases 3-8), all off by default.
         SettingDef("kinect_interactive", U, E, "kinect", "off",
-            options = io.github.bogdanr.polyorama.core.kinect.InteractiveMode.ids, note = "note_kinect_interactive"),
+            options = io.github.bogdanr.polyorama.core.kinect.InteractiveMode.ids, note = "note_kinect_interactive",
+            // Pong is a game in the Play row now (plan kinect-pong-game v4 4.3): a saved `pong` reads as off.
+            aliases = mapOf("pong" to "off")),
         SettingDef("kinect_costume_all", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_costume_all"),
         SettingDef("kinect_gestures", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_gestures"),
-        SettingDef("kinect_presence", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_presence"),
-        SettingDef("kinect_presence_wake", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_presence_wake"),
-        SettingDef("kinect_presence_off_min", U, N, "kinect", "0", min = 0, max = 240, note = "note_kinect_presence_off_min"),
+        SettingDef("kinect_presence", U, SettingDef.Type.BOOL, "kinect", "true", note = "note_kinect_presence"),
+        SettingDef("kinect_calib_check", U, SettingDef.Type.BOOL, "kinect", "true", note = "note_kinect_calib_check"),
     )
 
     private val byKey = all.associateBy { it.key }
@@ -151,8 +165,10 @@ object SettingsRegistry {
      * Settings removed in the settings cleanup v1: `ambient` (one rate for the hardware, lower
      * when hot) and `remote` ("solo"; leave the cluster instead). Calls from older members, HA
      * or scripts that still send them are accepted and ignored; old document entries are unused.
+     * Lamp plan 2026-10-18: `kinect_presence_wake` and `kinect_presence_off_min` became the
+     * cluster's `presence_on` and `standby_idle_min` (one timer, every Kinect).
      */
-    val RETIRED = setOf("ambient", "remote")
+    val RETIRED = setOf("ambient", "remote", "kinect_presence_wake", "kinect_presence_off_min")
 
     /** Picture values the OEM menu only lets you change in mode "custom" (C0.5). */
     val PICTURE_PQ = mapOf("brightness" to 1, "contrast" to 2, "saturation" to 3, "hue" to 4, "sharpness" to 5, "color_temp" to 12)

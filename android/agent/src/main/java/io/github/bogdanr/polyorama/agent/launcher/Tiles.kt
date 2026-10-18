@@ -35,9 +35,13 @@ object Tiles {
         prefs.apps.indices.map { "$APP$it" } + listOf(LIGHT, VIDEO) +
             (if (prefs.apps.size < APPS_MAX) listOf(ADD_APP) else emptyList()) + SYSTEM
 
-    /** This unit's menu: the catalogue for this room ([floor]), its apps, the bar, camera items dimmed. */
-    fun layout(prefs: LauncherPrefs, floor: Boolean, kinect: Boolean) =
-        Layout(Catalog.rows(floor, appIds(prefs)), prefs.menuBar, Catalog.off(kinect))
+    /**
+     * This unit's menu: the catalogue for this room ([floor]), its apps, the bar, camera items dimmed.
+     * Pong stays lit when [pongElsewhere]: it opens on the wall with the camera.
+     */
+    fun layout(prefs: LauncherPrefs, floor: Boolean, kinect: Boolean, pongElsewhere: Boolean = false) =
+        Layout(Catalog.rows(floor, appIds(prefs)), prefs.menuBar,
+            Catalog.off(kinect).let { if (pongElsewhere) it - Catalog.PONG else it })
 
     fun moodName(ctx: Context, m: Mood): String = ctx.getString(when (m) {
         Mood.CALM -> R.string.mood_calm
@@ -77,6 +81,8 @@ object Tiles {
                     "moon" -> Triple(Icon.MOON, R.string.scene_moon, R.string.item_moon_hint)
                     "gallery" -> Triple(Icon.FRAME, R.string.scene_gallery, R.string.item_gallery_hint)
                     Catalog.MUSIC -> Triple(Icon.PULSE, R.string.item_music, R.string.item_music_hint)
+                    Catalog.CONSTELLATION -> Triple(Icon.SPARK, R.string.scene_constellation, R.string.item_constellation_hint)
+                    Catalog.PONG -> Triple(Icon.PONG, R.string.item_pong, R.string.item_pong_hint)
                     else -> Triple(Icon.SPARK, 0, 0)
                 }
                 Card(id, Art.Line(icon), if (name != 0) s(name) else id, hint ?: if (h != 0) s(h) else "", Action.ITEM, off = off)

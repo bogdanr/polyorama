@@ -42,6 +42,7 @@ Cheap Android projectors are sold as TVs. Polyorama treats them as pixels.
 |---|---|
 | Custom launcher (HOME) | **Working** |
 | Safe standby / wake (fan-watchdog guard) | **Working** |
+| Lamp off when nobody uses a wall, instant relight (key, Kinect, Home Assistant) | **Working** |
 | Web UI served by every wall | **Working** |
 | Cluster: any wall controls all | **Working** |
 | Home Assistant integration (HACS) | **Working** |
@@ -76,11 +77,15 @@ Releases are not published yet — build the APK from source for now (see [Build
 # 1. Sideload the app (one APK runs on every wall, there is no master).
 adb install agent-debug.apk
 
-# 2. Make it a device admin (needed for the safe sleep path), let it set the idle standby
-#    timeout and keep it out of battery optimisations (it guards the lamp, so it must always run).
+# 2. Make it a device admin (needed for the safe sleep path), let it switch Android's own idle
+#    sleep off, show the black lamp-off screen over other apps, see what is playing (so a film
+#    keeps the lamp on), and keep it out of battery optimisations (it guards the lamp, so it
+#    must always run).
 adb shell dpm set-active-admin io.github.bogdanr.polyorama.agent/.AdminReceiver
 adb shell appops set io.github.bogdanr.polyorama.agent WRITE_SETTINGS allow
 adb shell appops set io.github.bogdanr.polyorama.agent RUN_IN_BACKGROUND allow
+adb shell appops set io.github.bogdanr.polyorama.agent SYSTEM_ALERT_WINDOW allow
+adb shell cmd notification allow_listener io.github.bogdanr.polyorama.agent/io.github.bogdanr.polyorama.agent.journey.MediaListener
 adb shell dumpsys deviceidle whitelist +io.github.bogdanr.polyorama.agent
 
 # 3. Press Home on the remote and choose Polyorama, then "Always".
@@ -132,13 +137,24 @@ Every setting has a scope:
 
 | Scope | Settings |
 |---|---|
-| **Cluster** (set once, every projector) | cluster name, time zone, time server, language, display mode, idle walls and delay, standby after idle, ambient level, presets, PIN and paired clients |
+| **Cluster** (set once, every projector) | cluster name, time zone, time server, language, display mode, idle walls and delay, lamp off after idle, what someone entering the room does, ambient level, presets, PIN and paired clients |
 | **Cluster, with a per-projector override** | temperature warning / critical thresholds |
 | **Per projector** | name, wall position, remote, behaviour on power, picture mode and picture values, projection (front / rear / ceiling), auto keystone |
 
 The time zone changes the launcher's clock at once and the system default for every app from its next start (Android doesn't let an app announce a time-zone change to the whole system). Keystone corners are shown read-only; change them with auto keystone or the projector's own menu, which any wall can open on any projector.
 
 Calls between projectors are signed with a cluster secret (HMAC, time-stamped, never replayed); being on the LAN or having a member's IP address is not enough. Removing a projector rotates the secret, and **Members → New cluster secret** does it on demand.
+
+## Lamp off when nobody is there
+
+The light source wears with every hour it burns, so a wall turns its lamp off when nobody uses it and back on the moment someone does. Android keeps running while the lamp is off, so whatever was on the wall (Plex paused, a scene, the launcher) is still there when the lamp comes back, about a quarter of a second later.
+
+- **Off.** After *lamp off after idle* minutes (cluster setting, default 10, 0 = never) with no remote key, no command (web UI, Home Assistant, API), nobody seen by any Kinect and nothing playing. A film in Plex or YouTube keeps the lamp on until it stops. **Standby** in the menu, the web UI and Home Assistant is the same lamp-off.
+- **On.** Any key on the remote, a command, or someone entering the room. *When someone enters* (cluster setting) is `resume` by default (the lamp comes back with what was there), `light` (the walls turn on as lights) or `off` (Home Assistant decides, from the room presence sensor or its own sensors). Right after someone turns the lamp off by hand, presence leaves it off for two minutes.
+- **Kinects.** Works with none, one or several: the room counts as occupied when any Kinect of the cluster saw someone in the last 10 seconds. A Kinect that stops answering neither keeps the lamp on nor turns it off.
+- **Heat.** The fan stops with the lamp. If the chip reaches 80 °C while the lamp is off, the lamp (and the fan) come back on.
+
+`GET /api/lamp` (and the `lamp` part of `/api/status`) says whether the lamp is on, why, and how long until it turns off by itself.
 
 ## Light
 
@@ -164,7 +180,7 @@ One config entry covers the whole cluster: adding any one projector adds all of 
 
 Each projector becomes a device with:
 
-- a **power** switch (wake / standby, through the agent's safety rules);
+- a **power** switch (lamp on / lamp off, through the agent's safety rules);
 - **lamp** and **overheating** binary sensors;
 - sensors for temperature (the hotter of CPU and GPU), CPU and memory usage, free storage, Wi-Fi signal, fan, last boot, temperature alarm, and lifetime counters (lamp hours, lamp starts, wake-ups, boots, highest temperature);
 - **temperature warning / critical** thresholds as numbers;
@@ -185,7 +201,8 @@ The agent exposes a plain REST + Server-Sent Events API on port `8400`, so Node-
 GET  /api/info                 api_version, unit id, name, wall, model, version, auth state
 GET  /api/status               power, guard, clock, boot timing
 GET  /api/events               Server-Sent Events: status, then telemetry/power/alarm/guard/keys
-POST /api/power?state=standby|wake
+POST /api/power?state=standby|wake   lamp off / on (Android stays awake)
+GET  /api/lamp                 lamp on/off, why, seconds until auto-off, room presence, playing
 POST /api/actions/run?id=&target=self|all
 GET  /api/presets              POST /api/presets/run?id=&target=all|self
 GET  /api/cluster              every wall (name, wall, online, power)
@@ -197,7 +214,7 @@ ANY  /api/u/<unit_id>/api/...  the same call on another member, relayed by this 
 GET  /api/events?scope=cluster every member's events as {unit_id, data}
 POST /api/scene?id=ghosts[&seed=][&<setting>=<option>]   start on every wall
 GET  /api/light                the lamp: on, brightness, rgb/temp, mask, fade, transition, content
-POST /api/light?on=&brightness=&rgb=&mask=&fade=&transition=&content=   set the lamp
+POST /api/light?on=&brightness=&rgb=&mask=&fade=&transition=&content=   set the lamp (on=1 lights the lamps, on=0 turns them off)
 POST /api/pair/start|finish    pairing code -> long-lived token
 POST /api/auth/login?pin=      web UI session
 ```
@@ -212,13 +229,15 @@ These facts come from one firmware (HY300 Pro `.20260417`) and are why the app d
 
 `PhoneWindowManager` in the framework runs a fan watchdog every ~1.8 s. If the fan tachometer reads below a threshold while the lamp is on, it increments a counter and, after four hits, calls `PowerManager.shutdown()`. In practice: when Android goes to sleep the firmware switches the light source off and the fan stops, and about 7 seconds later the watchdog powers the whole projector off — a cold shutdown, not a sleep. A cold boot then takes about a minute.
 
-Setting the property `sys.shutdown_backlight=1` disarms the watchdog. So the app's guard does exactly this, and only *after* Android is asleep, well inside the 7-second window. That is what makes standby a real, instant, recoverable state instead of a shutdown.
+Setting the property `sys.shutdown_backlight=1` disarms the watchdog, and on this firmware it also makes init switch the light source off (`bl_power=5`) and the fan stop, even while Android stays awake. The app's guard uses it in two places: right *after* Android falls asleep (well inside the 7-second window), and as the lamp-off itself, with Android awake. Either way the lamp is off with the watchdog disarmed: a real, instant, recoverable state instead of a shutdown.
 
-The launcher owns the guard: on a projector where Polyorama is installed it is the only thing that writes that property, and the guard always runs while the app runs (there is no mode to switch). Standby, including the idle standby after the cluster's "standby after idle" delay, is refused only when it can't be guarded (no device admin, or the last property write failed), and the refusal says how to fix it.
+The lamp comes back on with tvserver PQ 19 (`setBacklightEnable(1)`, about 0.1–0.25 s); after it, `bl_power` reads `6`, which looks the same as `0` on the wall. The guard re-arms the watchdog only once the fan is back.
+
+The launcher owns the guard and the lamp: on a projector where Polyorama is installed it is the only thing that writes that property, and the guard always runs while the app runs (there is no mode to switch). Android's own idle sleep is switched off; the app's lamp-off replaces it. Lamp-off is refused only when it can't be guarded (the last property write failed), and the refusal says how to fix it.
 
 ### bl_power
 
-`/sys/class/backlight/tv/bl_power` is the light source. It is world-writable, but **never write it**. Writing `0` to relight the lamp while Android is awake did not work on one firmware and rebooted the projector on `.20260417`. The only safe way to relight the lamp is a full sleep → disarm → wake cycle through Android, which is what `wake` does.
+`/sys/class/backlight/tv/bl_power` is the light source. It is world-writable, but **never write it**. Writing `0` to relight the lamp while Android is awake did not work on one firmware and rebooted the projector on `.20260417`. The safe ways to relight the lamp are tvserver PQ 19 with Android awake, and a full sleep → disarm → wake cycle through Android (the guard's recovery when PQ 19 doesn't bring it back).
 
 Also never write `/sys/devices/platform/prj343x/sensor_offset`. Any write re-zeroes the tilt sensor to the current pose and breaks auto keystone; it can only be fixed from the OEM service menu.
 
@@ -226,14 +245,15 @@ Also never write `/sys/devices/platform/prj343x/sensor_offset`. Any write re-zer
 
 The guard's rules, whatever the implementation:
 
-- Only disarm the watchdog once Android is asleep.
+- Only disarm the watchdog once Android is asleep, or as an intended lamp-off (the disarm *is* the lamp-off).
 - Never write `bl_power`.
+- Never re-arm while a lamp-off is wanted.
 - If the lamp stays off, recover with a sleep → disarm → wake cycle.
-- Re-arm only when the fan peak is at least 200 and `bl_power=0` on two consecutive readings.
+- Re-arm only when the fan peak is at least 200 and the lamp is lit (`bl_power=0`, or `6` after a PQ 19 relight) on two consecutive readings.
 
 A few more things worth knowing:
 
-- **Standby is not a low-power state.** The kernel never suspends, adb keeps working, and the SoC stays warm; only the lamp and fan stop. That is also why waking is instant.
+- **Standby is not a low-power state.** The kernel never suspends, adb keeps working, and the SoC stays warm; only the lamp and fan stop. That is also why waking is instant. With the lamp off and Android awake the chip settles around 77 °C with the fan stopped, so the app relights at 80 °C.
 - **No `adb reboot`** on a unit you are not standing in front of — on this firmware it can leave a projector off with no network and a dead power button. A framework restart (`setprop ctl.restart surfaceflinger`) is the soft alternative.
 - **Thermals.** The CPU already sits near its first throttle trip while running. The app steps content down when it gets hot and reports it in the status.
 - **The USB-A port is an OTG port in device mode by default.** It starts as a host at boot, then about 15 s later the firmware switches it to device mode (`persist.sys.usb0device=1`). Anything plugged in still looks connected but stops answering; a Kinect goes dark (LED off). For a Kinect or any other USB sensor, set `adb shell setprop persist.sys.usb0device 0` once and reboot with the device plugged in. The cost: that port can no longer act as a USB device (no adb or flashing over a USB A-A cable); adb over the network is unaffected. The web UI's Kinect tab shows the port mode and this fix.

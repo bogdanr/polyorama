@@ -90,6 +90,13 @@ class HomeActivity : Activity(), Cluster.Listener {
         /** The resumed launcher, for API calls that show something on this wall. */
         @Volatile var current: HomeActivity? = null
             private set
+
+        /**
+         * The launcher instance, also while another of its screens is in front (the music screen is a
+         * separate activity, so [current] is null then). API calls that open a screen use this.
+         */
+        @Volatile var instance: HomeActivity? = null
+            private set
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -156,6 +163,7 @@ class HomeActivity : Activity(), Cluster.Listener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        instance = this
         CrashLog.install(this)
         if (createdAtElapsed < 0) createdAtElapsed = SystemClock.elapsedRealtime()
         AgentService.start(this, "home")
@@ -197,6 +205,14 @@ class HomeActivity : Activity(), Cluster.Listener {
         AgentService.instance?.roomOrNull?.onChange(roomChanged)
         AgentService.instance?.kinectFx?.let { fx ->
             body = io.github.bogdanr.polyorama.agent.scene.BodyOverlayView(this, fx) { prefs.wall }
+            // Body tracking v2: the body lab and demos on their own render thread, over the overlay.
+            AgentService.instance?.kinect?.body?.let { hub ->
+                bodyLayer = io.github.bogdanr.polyorama.agent.scene.BodyLayer(this, fx, hub) { prefs.wall }
+            }
+            bodyRoot = android.widget.FrameLayout(this).apply {
+                addView(body, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+                bodyLayer?.let { addView(it, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)) }
+            }
             fx.onUpdate = bodyUpdate
             bodySync()
         }
@@ -205,13 +221,16 @@ class HomeActivity : Activity(), Cluster.Listener {
     // ---- Kinect body layer (plan kinect-interactive 3.1) ------------------------------------------
 
     private var body: io.github.bogdanr.polyorama.agent.scene.BodyOverlayView? = null
+    private var bodyLayer: io.github.bogdanr.polyorama.agent.scene.BodyLayer? = null
+    /** The body window's content: [body] with [bodyLayer] over it. */
+    private var bodyRoot: android.widget.FrameLayout? = null
     private var bodyShown = false
     private var resumed = false
 
     /** Feed thread: redraw, and open/close the window when the wish changes. */
     private val bodyUpdate: () -> Unit = {
         val fx = AgentService.instance?.kinectFx
-        if (bodyShown) body?.postInvalidate()
+        if (bodyShown) { body?.postInvalidate(); bodyLayer?.wake() }
         if (fx != null && (fx.overlayWanted() && resumed) != bodyShown) handler.post(::bodySync)
     }
 
@@ -222,7 +241,7 @@ class HomeActivity : Activity(), Cluster.Listener {
 
     /** Full-screen, transparent, never focusable: the remote keeps going to this activity. */
     private fun bodyWindow(show: Boolean) {
-        val v = body ?: return
+        val v = bodyRoot ?: return
         if (show == bodyShown) return
         if (show) {
             val token = window.decorView.windowToken ?: return
@@ -347,11 +366,13 @@ class HomeActivity : Activity(), Cluster.Listener {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         cluster?.removeListener(this)
         AgentService.instance?.roomOrNull?.offChange(roomChanged)
         handler.removeCallbacksAndMessages(null)
         stripWindow(false)
         bodyWindow(false)
+        bodyLayer?.release()
         netWindow(null, immediate = true)
         AgentService.instance?.kinectFx?.let { if (it.onUpdate === bodyUpdate) it.onUpdate = null }
         super.onDestroy()
@@ -417,12 +438,20 @@ class HomeActivity : Activity(), Cluster.Listener {
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val k = KeyLog.map(e.keyCode)
         KeyLog.add(e, showMs(), k)
+        if (e.action == KeyEvent.ACTION_DOWN) AgentService.instance?.lamp?.touch("key") // lamp auto-off
         if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) {
             // Device triggers in Home Assistant (plan web-ui v2 W11): every first press on this wall.
             Events.publish("key", Json.write(Json.obj("key" to (k?.name?.lowercase() ?: KeyEvent.keyCodeToString(e.keyCode).removePrefix("KEYCODE_").lowercase()),
                 "code" to e.keyCode, "mapped" to (k != null))))
         }
         if (netDismissKey(e)) return true
+        // Back stops a running Kinect calibration (the boot check says so on the wall).
+        AgentService.instance?.kinectFx?.let { fx ->
+            if (fx.calibrating && e.keyCode == KeyEvent.KEYCODE_BACK) {
+                if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) fx.cancelCalibration()
+                return true
+            }
+        }
         if (k == null) return super.dispatchKeyEvent(e) // volume, Power, PRJ_*: the system's
         val c = cluster ?: return true
         if (e.action == KeyEvent.ACTION_DOWN) c.local(k, e.repeatCount, e.isLongPress)
@@ -578,7 +607,8 @@ class HomeActivity : Activity(), Cluster.Listener {
             // The other walls keep it while the menu is open on the active wall, also while the
             // focus rests on its own tile (a "preview" of what already runs).
             musicScreen(sceneDef == Scenes.MUSIC && sceneTrial == null && (preview == null || preview == io.github.bogdanr.polyorama.core.catalog.Catalog.MUSIC) && !menuHere &&
-                !picking && !setupOn && !showStatus && !lightOn && !recreating && ShapePreview.active(showMs()) == null)
+                !picking && !setupOn && !showStatus && !lightOn && !recreating && ShapePreview.active(showMs()) == null &&
+                io.github.bogdanr.polyorama.agent.launcher.PongActivity.current == null)
         } catch (e: Exception) {
             CrashLog.caught("scene ${shownDef?.id}", e)
             runCatching { scene.stop() }
@@ -608,7 +638,9 @@ class HomeActivity : Activity(), Cluster.Listener {
      * follows the shared state like a scene: not through [external], so the overlay stays SCENE
      * and the other walls keep playing. Back on that screen opens the menu, which closes it here.
      */
-    private fun musicScreen(want: Boolean) {
+    private fun musicScreen(wanted: Boolean) {
+        // A Kinect calibration draws on this activity's body layer: the music screen would hide it.
+        val want = wanted && AgentService.instance?.kinectFx?.calibrating != true
         val open = io.github.bogdanr.polyorama.agent.launcher.MusicActivity.current
         if (!want) {
             if (open != null && !open.isFinishing) open.finish()
@@ -885,12 +917,40 @@ class HomeActivity : Activity(), Cluster.Listener {
     private fun startItem(id: String) {
         CrashLog.safeMode = false // someone chose something: back to normal
         if (id == io.github.bogdanr.polyorama.core.catalog.Catalog.AMBIENT) { cluster?.setOverlay(Overlay.AMBIENT); return }
+        if (id == io.github.bogdanr.polyorama.core.catalog.Catalog.PONG) { startPong(); return }
         Scenes.byId(id)?.let { startScene(it) } ?: menu.flash(getString(R.string.flash_cannot_open))
+    }
+
+    /**
+     * Pong (plan kinect-pong-game v4 Phase 4): only on the wall that has the Kinect. Here when this
+     * unit has the camera; otherwise the wall that has one opens it ("Pong on wall N").
+     */
+    private fun startPong() {
+        val svc = AgentService.instance ?: return
+        if (svc.pong.hasCamera()) { openPong(); return }
+        thread(name = "pong-elsewhere") {
+            val wall = svc.pong.openElsewhere()
+            handler.post {
+                menu.flash(if (wall != null) getString(R.string.pong_on_wall, wall + 1) else getString(R.string.card_needs_camera))
+            }
+        }
+    }
+
+    /** The game screen in front of the launcher, on this wall (also `POST /api/games/pong?action=open`). */
+    fun openPong() {
+        // The launcher's own music screen may be the screen in front: the game takes the wall.
+        io.github.bogdanr.polyorama.agent.launcher.MusicActivity.current?.let { if (!it.isFinishing) it.finish() }
+        external(Intent(this, io.github.bogdanr.polyorama.agent.launcher.PongActivity::class.java))
     }
 
     private fun act(card: Tiles.Card) {
         when (card.action) {
-            Tiles.Action.ITEM -> if (card.off) menu.flash(getString(R.string.card_needs_camera)) else startItem(card.id)
+            Tiles.Action.ITEM -> when {
+                // Pong also starts from a wall without the camera: on the wall that has it (plan v4 4.2).
+                card.id == io.github.bogdanr.polyorama.core.catalog.Catalog.PONG -> startItem(card.id)
+                card.off -> menu.flash(getString(R.string.card_needs_camera))
+                else -> startItem(card.id)
+            }
             Tiles.Action.APP_SLOT -> openSlot(card.slot)
             Tiles.Action.ADD_APP -> external(Intent(this, AppPickerActivity::class.java).putExtra(AppPickerActivity.EXTRA_SLOT, prefs.apps.size))
             Tiles.Action.LIGHT -> external(Intent(this, io.github.bogdanr.polyorama.agent.launcher.LightActivity::class.java))

@@ -111,7 +111,7 @@ class MusicActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         lib = MusicLibrary.load(this)
         // No automatic switching and no shuffle in projectM: the shared schedule picks every visual.
-        viz = Visualizer(Visualizer.Config(textureDirs = listOf(lib.dir.path), shuffle = false))
+        viz = Visualizer(Visualizer.Config(textureDirs = listOf(lib.dir.path), shuffle = false, softCutSeconds = 5.0))
         vizIndex = lib.visuals.mapIndexed { i, v -> viz.addPreset(File(lib.dir, v.file).path); v.file to i }.toMap()
         viz.lock(true)
         view = VisualizerView(this)
@@ -233,6 +233,8 @@ class MusicActivity : Activity() {
     private fun moodLabel(m: String): String = getString(when (m) {
         MusicSync.CALM -> R.string.music_group_calm
         MusicSync.ENERGETIC -> R.string.music_group_energetic
+        MusicSync.DARK -> R.string.music_group_dark
+        MusicSync.STROBE -> R.string.music_group_strobe
         MusicSync.FAVS -> R.string.music_group_favs
         MusicSync.ALL -> R.string.music_group_all
         else -> R.string.music_group_flow
@@ -332,7 +334,8 @@ class MusicActivity : Activity() {
         if (ok) {
             if (down && e.repeatCount == 0) { okDown = e.downTime; okLongDone = false }
             val held = okDown >= 0 && (e.eventTime - okDown) >= LONG_MS
-            if (down && e.repeatCount > 0 && held && !okLongDone) { okLongDone = true; longOk() }
+            // Android's own long-press flag counts too (some remotes/adb repeat sooner than LONG_MS).
+            if (down && e.repeatCount > 0 && (held || e.isLongPress) && !okLongDone) { okLongDone = true; longOk() }
             if (!down) {
                 if (okDown >= 0 && !okLongDone) { if (held) longOk() else shortOk() }
                 okDown = -1
@@ -432,6 +435,7 @@ class MusicActivity : Activity() {
             group = group(s)
             load(shownFile)
             root.visibility = View.VISIBLE
+            status.visibility = View.INVISIBLE // the picker shows its own sound line
             render()
             touch()
             ui.removeCallbacks(levels); ui.post(levels)
@@ -439,6 +443,7 @@ class MusicActivity : Activity() {
 
         fun hide() {
             root.visibility = View.GONE
+            status.visibility = View.VISIBLE
             ui.removeCallbacks(idle); ui.removeCallbacks(levels)
             thumbs.evictAll()
         }

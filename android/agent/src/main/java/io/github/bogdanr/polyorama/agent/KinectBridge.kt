@@ -4,9 +4,11 @@ import android.content.Context
 import android.os.SystemClock
 import io.github.bogdanr.polyorama.core.kinect.KinectGeo
 import io.github.bogdanr.polyorama.core.kinect.KinectSpot
+import io.github.bogdanr.polyorama.core.kinect.ProjCal
 import io.github.bogdanr.polyorama.core.kinect.RoomBox
 import io.github.bogdanr.polyorama.core.kinect.RoomPerson
 import org.json.JSONObject
+import io.github.bogdanr.polyorama.agent.kinect.BodyHub
 import io.github.bogdanr.polyorama.agent.kinect.KinectLink
 import kotlin.concurrent.thread
 
@@ -33,13 +35,17 @@ class KinectBridge(private val svc: AgentService) {
         const val WALLS = "kinect_exp_walls"
         /** Interactive settings (plan kinect-interactive): key -> default; read by [KinectFx]. */
         val FX = linkedMapOf("kinect_interactive" to "off", "kinect_costume_all" to "false", "kinect_gestures" to "false",
-            "kinect_presence" to "false", "kinect_presence_wake" to "false", "kinect_presence_off_min" to "0")
+            // Presence on by default (lamp plan 2026-10-18): a Kinect is a room sensor for every wall's lamp.
+            "kinect_presence" to "true", "kinect_calib_check" to "true")
         val KEYS = listOf("kinect_enabled", "kinect_tilt") + EXPERIMENTS.keys + WALLS + FX.keys
         private const val HOT_MS = 20_000L
     }
 
     /** The `:kinect` process (plan kinect-interactive 2.2-2.4); also the live body feed for effects. */
     val link = KinectLink(svc)
+
+    /** Body tracking v2 (room frame, six points, events, prediction) on [link]; active only while used. */
+    val body = BodyHub(link) { projCal() }
 
     class Resp(val code: Int, val type: String, val body: ByteArray) {
         val ok get() = code in 200..299
@@ -367,6 +373,35 @@ class KinectBridge(private val svc: AgentService) {
 
     /** Hands the Kinect back to the supervisor (ends a hand-driven `kinect_test.sh` session). */
     fun release(): Resp = call("POST", "/close", 5000)
+
+    /**
+     * Kinect -> projector calibration of this unit ([ProjCal], made by `POST /api/kinect/calibrate`):
+     * kept here like the mount height, since it belongs to this unit's Kinect and projector. A flat
+     * (one-distance) calibration from the first build is ignored: it drifts off the body.
+     */
+    fun projCal(): ProjCal? = ProjCal.decode(prefs.getString("proj_cal", null))?.takeIf { it.s != 0 }
+
+    fun saveProjCal(c: ProjCal?) {
+        prefs.edit().apply { if (c == null) remove("proj_cal") else putString("proj_cal", c.encode()) }
+            .remove("proj_cal_stale").apply()
+    }
+
+    /** The quick check found the saved calibration off (cleared by any new calibration). */
+    fun projCalStale(): Boolean = prefs.getBoolean("proj_cal_stale", false)
+
+    fun setProjCalStale(v: Boolean) {
+        prefs.edit().apply { if (v) putBoolean("proj_cal_stale", true) else remove("proj_cal_stale") }.apply()
+    }
+
+    /** Android's boot counter (-1 = unknown): the quick check runs once per boot, never after a wake or an app restart. */
+    fun bootCount(): Int = runCatching {
+        android.provider.Settings.Global.getInt(svc.contentResolver, android.provider.Settings.Global.BOOT_COUNT)
+    }.getOrDefault(-1)
+
+    /** The boot the last quick check ran (or was given up) for. */
+    fun quickCheckedBoot(): Int = prefs.getInt("proj_cal_checked_boot", -2)
+
+    fun setQuickCheckedBoot(b: Int) { prefs.edit().putInt("proj_cal_checked_boot", b).apply() }
 
     /** Test switch: keep the Kinect (and the body pipeline) running while the unit sleeps. */
     fun standbyTest(on: Boolean): Resp = call("POST", "/lab?standby=${if (on) 1 else 0}")

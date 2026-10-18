@@ -7,10 +7,13 @@ package io.github.bogdanr.polyorama.agent
  * Firmware facts it relies on (README "power"): PhoneWindowManager shuts the projector down after
  * ~7 s of stopped fan unless `sys.shutdown_backlight=1`; setting that property makes init switch
  * the lamp off, even under a running Android. Invariants:
- *  - disarm (`1`) only while Android is asleep;
+ *  - disarm (`1`) only while Android is asleep, or for an intended lamp-off ([lampOff], lamp plan
+ *    2026-10-18): then the disarm *is* the lamp-off (init writes `bl_power=5`, the fan stops);
  *  - never write `bl_power` ([Hw] has no way to);
- *  - re-arm (`0`) only after a fan peak ≥ [FAN_OK] and `bl_power=0` on two consecutive *full*
- *    tach windows;
+ *  - re-arm (`0`) only after a fan peak ≥ [FAN_OK] and a lit lamp on two consecutive *full*
+ *    tach windows (`bl_power=0`; after a PQ 19 relight also `6`, which that path leaves and
+ *    which looks the same on the wall);
+ *  - never re-arm while a lamp-off is wanted (checked under the same lock as the disarm);
  *  - a lamp that stays off is recovered with sleep → disarm → wake, at most [MAX_RECOVER] times,
  *    then the unit goes back to standby.
  *
@@ -34,7 +37,7 @@ class Guard(private val hw: Hw) {
         fun log(msg: String)
     }
 
-    enum class Rearm { REARMED, FAILED, WENT_ASLEEP }
+    enum class Rearm { REARMED, FAILED, WENT_ASLEEP, TURNED_OFF }
 
     companion object {
         const val FAN_OK = 200
@@ -61,14 +64,47 @@ class Guard(private val hw: Hw) {
     var writeFailed = false
         private set
 
+    /** An intended lamp-off while Android stays awake: the watchdog stays disarmed. */
+    @Volatile
+    var lampOff = false
+        private set
+
+    /** The lamp was relit with PQ 19: `bl_power=6` counts as lit for the next re-arm. */
+    @Volatile
+    private var relit = false
+
+    /** Disarm and re-arm decisions against [lampOff] are atomic. */
+    private val lock = Any()
+
+    /**
+     * Lamp off with Android awake: disarming makes init switch the lamp off. False if the write
+     * failed (the lamp then stays on and armed).
+     */
+    fun turnLampOff(why: String): Boolean = synchronized(lock) {
+        lampOff = true
+        if (hw.guardProp() == DISARMED) { event("lamp off ($why): watchdog already disarmed"); return true }
+        val ok = write(DISARMED, "lamp off: $why")
+        if (!ok) lampOff = false
+        ok
+    }
+
+    /**
+     * The lamp-off is over. [relitWithPq]: the caller relit it with PQ 19 (Android awake), so the
+     * re-arm also accepts `bl_power=6`. The next [tick] re-arms after the fan check.
+     */
+    fun lampOffEnded(relitWithPq: Boolean) = synchronized(lock) {
+        if (relitWithPq) relit = true
+        lampOff = false
+    }
+
     private fun event(msg: String) {
         lastEvent = msg
         hw.log(msg)
     }
 
-    /** Writes the property; refuses to disarm an awake unit. */
+    /** Writes the property; refuses to disarm an awake unit unless a lamp-off is wanted. */
     private fun write(value: String, why: String): Boolean {
-        if (value == DISARMED && hw.asleep() != true) {
+        if (value == DISARMED && !lampOff && hw.asleep() != true) {
             event("refused to disarm while awake ($why)")
             return false
         }
@@ -84,6 +120,8 @@ class Guard(private val hw: Hw) {
         val prop = hw.guardProp()
         if (asleep) {
             if (prop != DISARMED) write(DISARMED, "standby: asleep, watchdog disarmed")
+        } else if (lampOff) {
+            if (prop != DISARMED) synchronized(lock) { if (lampOff) write(DISARMED, "lamp off while awake") }
         } else if (prop == DISARMED) {
             handleWake()
         }
@@ -95,9 +133,10 @@ class Guard(private val hw: Hw) {
         var r = 0
         while (true) {
             when (rearm()) {
-                Rearm.REARMED, Rearm.WENT_ASLEEP -> return
+                Rearm.REARMED, Rearm.WENT_ASLEEP, Rearm.TURNED_OFF -> return
                 Rearm.FAILED -> {}
             }
+            if (lampOff) return
             if (r >= MAX_RECOVER) {
                 event("ERROR: lamp still off after $r recovery cycles; back to standby")
                 hw.goToSleep()
@@ -116,8 +155,9 @@ class Guard(private val hw: Hw) {
         var t = 0
         while (t < SPINUP_TRIES) {
             if (hw.asleep() != false) return Rearm.WENT_ASLEEP
+            if (lampOff) return Rearm.TURNED_OFF
             peak = hw.fanPeak()
-            if (peak >= FAN_OK && hw.blPower() == "0") {
+            if (peak >= FAN_OK && lit(hw.blPower())) {
                 ok++
                 if (ok >= 2) break
             } else {
@@ -127,13 +167,19 @@ class Guard(private val hw: Hw) {
         }
         if (hw.asleep() != false) return Rearm.WENT_ASLEEP
         if (ok >= 2) {
-            write(ARMED, "awake: fan peak=$peak, watchdog re-armed")
+            synchronized(lock) {
+                if (lampOff) return Rearm.TURNED_OFF
+                write(ARMED, "awake: fan peak=$peak, watchdog re-armed")
+                relit = false
+            }
             rearms++
             return Rearm.REARMED
         }
         event("lamp did not relight (bl_power=${hw.blPower()} fan peak=$peak)")
         return Rearm.FAILED
     }
+
+    private fun lit(bl: String) = bl == "0" || (relit && bl == "6")
 
     /** Sleep → disarm → wake: the only known way to relight a lamp that stayed off. */
     fun recoverCycle() {

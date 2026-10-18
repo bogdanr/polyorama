@@ -123,6 +123,8 @@ object SceneText {
         "large" -> ctx.getString(R.string.opt_large)
         "medium" -> ctx.getString(R.string.opt_medium)
         "calm" -> ctx.getString(R.string.opt_calm)
+        "dark" -> ctx.getString(R.string.opt_dark)
+        "strobe" -> ctx.getString(R.string.opt_strobe)
         "active" -> ctx.getString(R.string.opt_active)
         "slow" -> ctx.getString(R.string.opt_slow)
         "show" -> ctx.getString(R.string.opt_show)

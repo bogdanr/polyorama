@@ -104,7 +104,7 @@
         "name": "Idle after (min)"
       },
       "set_standby_idle_min": {
-        "name": "Standby after idle (min)"
+        "name": "Lamp off after idle (min)"
       },
       "set_alarm_warn_c": {
         "name": "Alarm warning"
@@ -209,6 +209,9 @@
       },
       "set_idle": {
         "name": "Idle walls"
+      },
+      "set_presence_on": {
+        "name": "When someone comes in"
       },
       "set_power_on": {
         "name": "On power"

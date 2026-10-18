@@ -82,4 +82,15 @@ class MusicSyncTest {
         assertNull(MusicSync.seedFor(calm, "v9.milk"))
         assertEquals("all", Scenes.MUSIC.option(listOf(2), "group")) // states from M1.2 pad with the default
     }
+
+    @Test
+    fun strobesOnlyPlayInTheirOwnGroup() {
+        val cat = MusicSync.parseCatalog("a.milk\tdark\tA\nb.milk\tstrobe\tB\nc.milk\tcalm\tC\n")
+        val all = MusicSync.visuals(listOf("a.milk", "b.milk", "c.milk"), cat)
+        assertEquals(setOf("a.milk", "c.milk"), MusicSync.groupFiles(all, "all", emptySet()).toSet())
+        assertEquals(listOf("b.milk"), MusicSync.groupFiles(all, "strobe", emptySet()))
+        assertEquals(listOf("a.milk"), MusicSync.groupFiles(all, "dark", emptySet()))
+        assertEquals(setOf("a.milk", "c.milk"), MusicSync.groupFiles(all, "favs", emptySet()).toSet())
+        assertEquals(listOf("b.milk"), MusicSync.groupFiles(all, "favs", setOf("b.milk")))
+    }
 }

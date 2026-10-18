@@ -38,6 +38,13 @@ class JourneyTest {
         val web = SongLink.parse("https://example.com/song.mp3")!!
         assertEquals(SongLink.Kind.WEB, web.kind)
         assertEquals(web, SongLink.parse(web.key()))
+        // A silent story: only a length, 30 s .. 20 min, round-trips through its key.
+        val quiet = SongLink.quiet(180_000)!!
+        assertEquals(180_000L, quiet.quietMs)
+        assertEquals(quiet, SongLink.parse(quiet.key()))
+        assertNull(SongLink.quiet(10_000))
+        assertNull(SongLink.parse("quiet:5000"))
+        assertNull(SongLink.parse("yt:dQw4w9WgXcQ")!!.quietMs)
     }
 
     @Test fun storyBookRemembersEightAndReplays() {
@@ -115,7 +122,8 @@ class JourneyTest {
     @Test fun choiceKeepsFirstsTogetherAndSpreadsOverYears() {
         val lib = library()
         val people = listOf(a, b, c)
-        val j = Choice.choose(lib, people, Choice.fit(240_000))
+        // 6 min: enough photos (~30) for every one of the 16 years at the slower pace.
+        val j = Choice.choose(lib, people, Choice.fit(360_000))
         val ids = j.moments.map { it.photo.id }.toSet()
         val sorted = lib.sortedWith(compareBy({ it.timeMs }, { it.id }))
         assertTrue(sorted.first().id in ids && sorted.last().id in ids, "oldest and newest")
@@ -145,7 +153,7 @@ class JourneyTest {
         for ((y, l) in j.sides) for (id in l) assertEquals(y, Choice.year(lib.first { it.id == id }.timeMs))
         assertTrue(j.bloom.isNotEmpty())
         // Same input = same choice.
-        assertEquals(j, Choice.choose(lib.shuffled(java.util.Random(3)), people, Choice.fit(240_000)))
+        assertEquals(j, Choice.choose(lib.shuffled(java.util.Random(3)), people, Choice.fit(360_000)))
     }
 
     @Test fun choiceSmallLibraries() {
@@ -183,7 +191,7 @@ class JourneyTest {
         println("plan 4 min: " + p.slots.joinToString(" ") { "${it.kind.name[0]}${it.holdMs / 100 / 10.0}/${it.flightMs / 100 / 10.0}" })
         checkPlan(p, song)
         val holds = p.slots.map { it.holdMs }
-        assertTrue(holds.min() <= 4_000 && holds.max() >= 10_000, "span ${holds.min()}..${holds.max()}")
+        assertTrue(holds.min() <= Rhythm.range(Kind.BURST).last && holds.max() >= Rhythm.range(Kind.SLOW).first, "span ${holds.min()}..${holds.max()}")
         assertTrue(p.slots.any { it.kind == Kind.BURST })
         // Big moment opens at 70 %.
         assertEquals((song * Rhythm.BIG_AT).toLong(), p.slots[p.big].openMs)

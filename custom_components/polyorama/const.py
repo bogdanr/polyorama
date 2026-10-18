@@ -41,18 +41,19 @@ EVENT_CONNECTION = "polyorama_connection"
 # Retired settings (settings cleanup v1): `ambient` (fixed frame rate, thermal step-down) and
 # `remote` (always shared). Older agents still list them during a rollout: skip them, and setup
 # removes the entities HA created for them before.
-SETTINGS_RETIRED = {"ambient", "remote"}
+# Lamp plan 2026-10-18: `kinect_presence_wake` / `kinect_presence_off_min` became the cluster's
+# `presence_on` and `standby_idle_min` (the lamp auto-off).
+SETTINGS_RETIRED = {"ambient", "remote", "kinect_presence_wake", "kinect_presence_off_min"}
 # Kinect lab settings live on the web UI's Kinect page; no HA entities until plan kinect-lab 6.3.
 SETTINGS_SKIPPED: set[str] = set(SETTINGS_RETIRED) | {
     "kinect_enabled", "kinect_tilt", "kinect_exp_people", "kinect_exp_posture", "kinect_exp_walls",
     "kinect_interactive", "kinect_costume_all", "kinect_gestures", "kinect_presence",
-    "kinect_presence_wake", "kinect_presence_off_min",
 }
 # Retired sensors (status page v1): CPU and GPU track within a degree, so one `temperature` (the
 # hotter of the two) and one `max_temperature` replace them; setup removes the old entities.
 SENSORS_RETIRED = {"cpu_temperature", "gpu_temperature", "max_cpu_temperature"}
 SETTINGS_TRANSLATED = {
-    "cluster_name", "tz", "ntp_host", "lang", "display", "menu_bar", "idle", "idle_min", "standby_idle_min",
+    "cluster_name", "tz", "ntp_host", "lang", "display", "menu_bar", "idle", "idle_min", "standby_idle_min", "presence_on",
     "alarm_warn_c", "alarm_crit_c", "name", "wall", "power_on", "pic_mode",
     "brightness", "contrast", "saturation", "hue", "sharpness", "color_temp", "mirror",
     "auto_keystone", "room_detect", "lamp_sun_style", "lamp_moon_phase",

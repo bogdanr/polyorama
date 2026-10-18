@@ -1,8 +1,6 @@
 package io.github.bogdanr.polyorama.core.kinect
 
 import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
 
 /**
  * Interactive Kinect logic shared by the agent (plan `2026-10-14-polyorama-kinect-interactive-v1`,
@@ -15,9 +13,19 @@ import kotlin.math.min
  * image u = 0 is the wall's left edge. Every image-to-wall side decision goes through [Mirror.wallU].
  */
 
-/** Interactive effect chosen per unit (setting `kinect_interactive`). */
+/**
+ * Interactive effect chosen per unit (setting `kinect_interactive`). Pong left this list: it is a
+ * game in the Play row now (`core/game/Pong.kt`), and an old stored "pong" reads as [OFF].
+ */
 enum class InteractiveMode(val id: String) {
-    OFF("off"), DEBUG("debug"), COSTUMES("costumes"), MIRROR("mirror"), PONG("pong");
+    OFF("off"), DEBUG("debug"), COSTUMES("costumes"), MIRROR("mirror"),
+    // Body tracking v2 demos (plan body-tracking-v2 5.3): drawn on the render thread from the body hub.
+    FIRE("fire"), SNOW("snow"), JUMP("jump"),
+    // Play-area check (plan body-tracking-v2 1.4): where to stand so head and feet are in view.
+    AREA("area");
+
+    /** Drawn by the body render layer (body hub, prediction, render thread); [DEBUG] is the body lab. */
+    val fast get() = this == DEBUG || this == FIRE || this == SNOW || this == JUMP || this == AREA
 
     companion object {
         val ids = values().map { it.id }
@@ -95,6 +103,9 @@ enum class Costume { ANGEL, DEVIL }
  * track lost for up to [holdMs] hands its choice to a new track that appears near it.
  */
 class Costumes(private val holdMs: Long = 1000, private val toggleMs: Long = 700) {
+    /** Where the Kinect is (plan body-tracking-v2 1.3): decides which image side is the wall's left. */
+    @Volatile var room: RoomFrame = RoomFrame.DEFAULT
+
     private class Track(var leftHalf: Boolean, var flip: Boolean, var x: Float, var z: Float, var seen: Long) {
         var handsOnHeadSince = -1L
         var toggled = false
@@ -114,7 +125,7 @@ class Costumes(private val holdMs: Long = 1000, private val toggleMs: Long = 700
         for (id in gone) tracks.remove(id)?.let { it.seen = tMs; lost += it }
         lost.removeAll { tMs - it.seen > holdMs }
         for (p in people) {
-            val cu = centreU(p)
+            val cu = centreU(p, room)
             var t = tracks[p.id]
             if (t == null) {
                 val heir = lost.minByOrNull { dist2(it.x, it.z, p.x, p.z) }?.takeIf { dist2(it.x, it.z, p.x, p.z) < 0.6f * 0.6f }
@@ -135,8 +146,11 @@ class Costumes(private val holdMs: Long = 1000, private val toggleMs: Long = 700
     }
 
     companion object {
-        /** Centre of the bounding box (160x120 grid) as wall u (0 = the wall's left edge). */
-        fun centreU(p: BodyFrame.Person) = Mirror.wallU((p.u0 + p.u1) / 2f / 160f)
+        /**
+         * Centre of the bounding box (160x120 grid) as wall u (0 = the wall's left edge), for a Kinect
+         * mounted as [room] says (default: on the wall facing the people).
+         */
+        fun centreU(p: BodyFrame.Person, room: RoomFrame = RoomFrame.DEFAULT) = room.wallU((p.u0 + p.u1) / 2f / 160f)
 
         fun handsOnHead(p: BodyFrame.Person): Boolean {
             if (!p.hasHead || !p.hasHand(0) || !p.hasHand(1)) return false
@@ -157,6 +171,9 @@ class Costumes(private val holdMs: Long = 1000, private val toggleMs: Long = 700
  */
 class Gestures(private val engageMs: Long = 1000, private val idleMs: Long = 5000) {
     enum class G { ENGAGE, DISENGAGE, SWIPE_LEFT, SWIPE_RIGHT, PUSH, BOTH_UP }
+
+    /** Where the Kinect is (plan body-tracking-v2 1.3): swipe sides and the push direction follow it. */
+    @Volatile var room: RoomFrame = RoomFrame.DEFAULT
 
     var engaged = -1
         private set
@@ -213,11 +230,14 @@ class Gestures(private val engageMs: Long = 1000, private val idleMs: Long = 500
         val a = hist.first(); val b = hist.last()
         val dx = b[1] - a[1]
         val dd = b[2] - a[2]
-        // on the mirror wall a move to the person's own right is wall-right
-        val dxWall = dx * Mirror.wallSign
+        // room x: + = the wall's right (for a Kinect facing the people, the person's own right)
+        val r = room
+        val dxWall = dx * r.sx
+        // a push goes towards the wall: towards a Kinect on the wall, away from one behind the people
+        val ddWall = dd * r.sz
         return when {
             abs(dxWall) > SWIPE_M && abs(dd) < 0.2f -> fire(if (dxWall > 0) G.SWIPE_RIGHT else G.SWIPE_LEFT, tMs, 700)
-            dd < -PUSH_M && abs(dx) < 0.15f -> fire(G.PUSH, tMs, 900)
+            ddWall > PUSH_M && abs(dx) < 0.15f -> fire(G.PUSH, tMs, 900)
             else -> null
         }
     }
@@ -233,113 +253,5 @@ class Gestures(private val engageMs: Long = 1000, private val idleMs: Long = 500
         const val WINDOW_MS = 450
         const val SWIPE_M = 0.30f
         const val PUSH_M = 0.25f
-    }
-}
-
-/**
- * Pong (plan phase 6) in height units: the world is [worldW] wall heights wide (all walls side by
- * side), 1 high. The ball moves on straight segments from a start time (show clock, ms); peers
- * extrapolate the same segment (D5), so only bounces, serves and paddle moves are sent.
- */
-class Pong(var worldW: Double) {
-    class Seg(val x0: Double, val y0: Double, val vx: Double, val vy: Double, val t0: Long)
-
-    var seg = Seg(worldW / 2, 0.5, 0.0, 0.0, 0)
-        private set
-    var scoreL = 0
-        private set
-    var scoreR = 0
-        private set
-    /** Paddle centres, 0..1 (up = 1). */
-    var padL = 0.5
-    var padR = 0.5
-    /** Bumped on every bounce/serve/score: peers redraw from the new segment. */
-    var rev = 0
-        private set
-
-    val xL get() = PAD_X
-    val xR get() = worldW - PAD_X
-    private val base get() = max(worldW / 3.2, 0.8)
-
-    fun serve(tMs: Long, toRight: Boolean) {
-        val n = scoreL + scoreR
-        val vy = (if (n % 2 == 0) 1 else -1) * (0.15 + 0.1 * (n % 3))
-        seg = Seg(worldW / 2, 0.5, if (toRight) base else -base, vy, tMs)
-        rev++
-    }
-
-    /** Ball centre at [tMs]: before the segment starts it waits at its start. */
-    fun ballAt(tMs: Long): DoubleArray {
-        val dt = max(0L, tMs - seg.t0) / 1000.0
-        return doubleArrayOf(seg.x0 + seg.vx * dt, fold(seg.y0 + seg.vy * dt))
-    }
-
-    /**
-     * Authority step: bounces on the paddles, scores, serves. Returns true when the segment or
-     * the score changed (send it to the peers).
-     */
-    fun step(tMs: Long): Boolean {
-        val s = seg
-        if (s.vx == 0.0) { serve(tMs + 1000, true); return true }
-        val xHit = if (s.vx < 0) xL + R else xR - R
-        val tc = s.t0 + ((xHit - s.x0) / s.vx * 1000).toLong()
-        if (tMs < tc) return false
-        val y = fold(s.y0 + s.vy * (tc - s.t0) / 1000.0)
-        val pad = if (s.vx < 0) padL else padR
-        if (abs(y - pad) <= HALF + R) {
-            val off = (y - pad) / HALF
-            val vx = -s.vx * 1.06
-            val vxc = if (abs(vx) > base * 2.5) Math.copySign(base * 2.5, vx) else vx
-            val vy = (vyAt(s, tc) + off * 0.45).coerceIn(-1.2, 1.2)
-            seg = Seg(xHit, y, vxc, vy, tc)
-        } else {
-            if (s.vx < 0) scoreR++ else scoreL++
-            val toRight = s.vx < 0 // serve towards the side that just lost the point... from the middle
-            if (max(scoreL, scoreR) >= WIN) { scoreL = 0; scoreR = 0; serve(tc + 3000, toRight) }
-            else serve(tc + 1000, toRight)
-            return true
-        }
-        rev++
-        return true
-    }
-
-    /** Vertical speed at [tMs] after the wall bounces (sign flips on each). */
-    private fun vyAt(s: Seg, tMs: Long): Double {
-        val lo = R; val l = 1 - 2 * R
-        val raw = s.y0 - lo + s.vy * (tMs - s.t0) / 1000.0
-        val k = Math.floor(raw / l).toLong()
-        return if (Math.floorMod(k, 2L) == 0L) s.vy else -s.vy
-    }
-
-    fun encode() = "P1 ${seg.x0} ${seg.y0} ${seg.vx} ${seg.vy} ${seg.t0} $scoreL $scoreR ${"%.3f".format(java.util.Locale.US, padL)} ${"%.3f".format(java.util.Locale.US, padR)} $worldW $rev"
-
-    /** Applies a peer's [encode]; false when malformed. */
-    fun decode(s: String): Boolean = try {
-        val f = s.trim().split(' ')
-        require(f[0] == "P1" && f.size >= 12)
-        seg = Seg(f[1].toDouble(), f[2].toDouble(), f[3].toDouble(), f[4].toDouble(), f[5].toLong())
-        scoreL = f[6].toInt(); scoreR = f[7].toInt()
-        padL = f[8].toDouble(); padR = f[9].toDouble()
-        worldW = f[10].toDouble(); rev = f[11].toInt()
-        true
-    } catch (e: RuntimeException) { false }
-
-    companion object {
-        const val R = 0.025
-        const val HALF = 0.12
-        const val PAD_X = 0.06
-        const val WIN = 7
-
-        /** y folded between the walls (ball radius from top and bottom). */
-        fun fold(y: Double): Double {
-            val lo = R; val l = 1 - 2 * R
-            val m = ((y - lo) % (2 * l) + 2 * l) % (2 * l)
-            return lo + if (m <= l) m else 2 * l - m
-        }
-
-        /** Paddle centre from a hand's image v (0 top): chest height ≈ middle. */
-        fun paddleFromV(v: Float) = (1.0 - (v - 0.05) / 0.7).coerceIn(HALF, 1 - HALF)
-
-        fun clampPad(p: Double) = min(1 - HALF, max(HALF, p))
     }
 }

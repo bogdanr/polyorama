@@ -73,12 +73,13 @@ class NavTest {
     private val home = UiState().sanitized(layout)
     private val calm = Mood.CALM.ordinal
     private val discover = Mood.DISCOVER.ordinal
+    private val play = Mood.PLAY.ordinal
     private val party = Mood.PARTY.ordinal
     private val apps = Mood.APPS.ordinal
 
     @Test
     fun theBarShowsOnlyMoodsWithItemsThenApps() {
-        assertEquals(listOf(calm, discover, party, apps), layout.shown)
+        assertEquals(listOf(calm, discover, play, party, apps), layout.shown)
         assertEquals(listOf("ambient", "ghosts", "cemetery", "gallery"), layout.rows[calm])
         assertEquals("system", layout.rows[apps].last())
         assertEquals(calm to 0, home.page to home.focusOn(calm))
@@ -94,7 +95,7 @@ class NavTest {
         assertFalse(press(s, Key.DOWN).changed) // nothing below the bar
         s = press(s, Key.RIGHT).state
         assertEquals(discover to true, s.page to s.bar) // the items follow at once
-        assertEquals(party, press(s, Key.RIGHT).state.page) // empty moods (Create, Play) are skipped
+        assertEquals(play, press(s, Key.RIGHT).state.page) // empty moods (Create) are skipped
         assertNull(press(s, Key.OK).effect) // OK on the bar goes to the items, never starts
         s = press(s, Key.UP).state
         assertFalse(s.bar)
@@ -114,11 +115,15 @@ class NavTest {
         val back = press(s, Key.LEFT).state
         assertEquals(calm to 3, back.page to back.focusOn(calm))
         assertFalse(press(home, Key.LEFT).changed) // the very first item: nothing before it
-        // Discover's last item goes on into Party, Party's into Apps; Apps' last item (System) stops.
+        // Discover's last item goes on into Play (Pong), Play's into Party, Party's into Apps; Apps' last item (System) stops.
         val lastDiscover = UiState(page = discover, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[discover] = 1 }, menu = true).sanitized(layout)
-        assertEquals(party to 0, press(lastDiscover, Key.RIGHT).state.let { it.page to it.focusOn(party) })
+        assertEquals(play to 0, press(lastDiscover, Key.RIGHT).state.let { it.page to it.focusOn(play) })
+        val pong = UiState(page = play, focus = List(Mood.values().size) { 0 }.toMutableList(), menu = true).sanitized(layout)
+        assertEquals(party to 0, press(pong, Key.RIGHT).state.let { it.page to it.focusOn(party) })
         val music = UiState(page = party, focus = List(Mood.values().size) { 0 }.toMutableList(), menu = true).sanitized(layout)
-        assertEquals(apps to 0, press(music, Key.RIGHT).state.let { it.page to it.focusOn(apps) })
+        assertEquals(party to 1, press(music, Key.RIGHT).state.let { it.page to it.focusOn(party) }) // Constellation
+        val lastParty = UiState(page = party, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[party] = 1 }, menu = true).sanitized(layout)
+        assertEquals(apps to 0, press(lastParty, Key.RIGHT).state.let { it.page to it.focusOn(apps) })
         val system = UiState(page = apps, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[apps] = layout.cards[apps] - 1 }, menu = true).sanitized(layout)
         assertFalse(press(system, Key.RIGHT).changed)
         // A side bar: the same, and the bar follows.
@@ -134,7 +139,7 @@ class NavTest {
         assertEquals(discover to false, s.page to s.bar)
         s = press(s, Key.RIGHT, l = l).state
         assertEquals(1, s.focusOn(discover))
-        assertEquals(party, press(s, Key.DOWN, l = l).state.page)
+        assertEquals(play, press(s, Key.DOWN, l = l).state.page)
         assertEquals(calm, press(s, Key.UP, l = l).state.page)
         assertFalse(press(home, Key.UP, l = l).changed) // top of the bar, one wall: nothing
         assertEquals(true, press(home, Key.UP, l = l, live = listOf(0, 1)).state.picker)
@@ -178,7 +183,7 @@ class NavTest {
         val right = press(amb, Key.RIGHT)
         assertEquals(Effect.Start("ghosts"), right.effect)
         assertEquals(1, right.state.focusOn(calm))
-        assertEquals(Effect.Start("music"), press(amb, Key.LEFT).effect) // round the whole catalogue, never Apps
+        assertEquals(Effect.Start("constellation"), press(amb, Key.LEFT).effect) // round the whole catalogue, never Apps
         // Past the end of a mood: the next mood's first item.
         val cem = UiState(overlay = Overlay.SCENE, scene = "cemetery", menu = false).sanitized(layout)
         assertEquals(Effect.Start("gallery"), press(cem, Key.RIGHT).effect)
@@ -192,10 +197,11 @@ class NavTest {
         val up = press(amb, Key.UP)
         assertEquals(Effect.Start("sun"), up.effect)
         assertEquals(discover, up.state.page)
-        // More energy past Discover: Party (the music visuals); Apps is never an energy step.
+        // More energy past Discover: Play (Pong), then Party; Apps is never an energy step.
         val moon = UiState(overlay = Overlay.SCENE, scene = "moon", menu = false).sanitized(layout)
-        assertEquals(Effect.Start("music"), press(moon, Key.UP).effect)
-        assertFalse(press(moon, Key.UP, l = layout(off = setOf("music"))).changed) // no Kinect: nothing above
+        assertEquals(Effect.Start("pong"), press(moon, Key.UP).effect)
+        // no Kinect: Pong and music are skipped, Constellation (no camera needed) is above
+        assertEquals(Effect.Start("constellation"), press(moon, Key.UP, l = layout(off = setOf("pong", "music"))).effect)
         assertEquals(Effect.Start("ambient"), press(moon, Key.DOWN).effect)
     }
 
@@ -291,19 +297,28 @@ class NavTest {
 class CatalogTest {
     @Test
     fun everyFaceIsAKnownSceneOrTheAmbientField() {
-        for (f in Catalog.faces) assertTrue(f.id == Catalog.AMBIENT || f.id == Catalog.MUSIC || Scenes.byId(f.id) != null, f.id)
+        for (f in Catalog.faces) assertTrue(f.id == Catalog.AMBIENT || f.id == Catalog.MUSIC || f.id == Catalog.PONG || Scenes.byId(f.id) != null, f.id)
         assertEquals(Catalog.faces.size, Catalog.faces.map { it.id }.distinct().size)
     }
 
     @Test
     fun musicVisualsArePartyOnEveryWall() {
-        assertEquals(listOf(Catalog.MUSIC), Catalog.rows(floor = false, apps = emptyList())[Mood.PARTY.ordinal])
+        assertEquals(listOf(Catalog.MUSIC, Catalog.CONSTELLATION), Catalog.rows(floor = false, apps = emptyList())[Mood.PARTY.ordinal])
         // M1.2: a neighbour's Kinect will do, so the tile isn't greyed out on a unit without one
         assertTrue(Catalog.MUSIC !in Catalog.off(kinect = false))
         // and it runs as a shared scene, like the gallery
         assertEquals(Catalog.MUSIC, io.github.bogdanr.polyorama.core.scene.Scenes.byId(Catalog.MUSIC)?.id)
+        // Pong plays only where the camera is: greyed out when no member has one
+        assertEquals(setOf(Catalog.PONG), Catalog.off(kinect = false))
         // a Party item never starts by itself at power-on
         assertTrue(Catalog.bootItem(Catalog.MUSIC, 20, 20, floor = false, kinect = true) != Catalog.MUSIC)
+    }
+
+    @Test
+    fun pongIsTheFirstGameAndNeverStartsByItself() {
+        assertEquals(listOf(Catalog.PONG), Catalog.rows(floor = false, apps = emptyList())[Mood.PLAY.ordinal])
+        assertEquals(Need.REQUIRED, Catalog.face(Catalog.PONG)!!.kinect)
+        assertTrue(Catalog.bootItem(Catalog.PONG, 20, 20, floor = false, kinect = true) != Catalog.PONG)
     }
 
     @Test

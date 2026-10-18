@@ -46,6 +46,8 @@ dependencies {
     implementation(project(":audiofeatures"))
     // projectM music visuals (plan kinect-instruments-v5 M1.1), main process (MusicActivity).
     implementation(project(":musicviz"))
+    // AMY synth: Pong's hit / miss / end-of-game sounds (plan kinect-pong-game-v4 Phase 8).
+    implementation(project(":synth"))
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit:1.9.24")
 }
 
@@ -85,8 +87,9 @@ abstract class WebAssets : DefaultTask() {
             val nodes = doc.getElementsByTagName("string")
             val entries = (0 until nodes.length).map { i ->
                 val e = nodes.item(i) as org.w3c.dom.Element
-                // Android escapes: \' \" \n; the rest is plain text.
+                // Android escapes: \' \" \n \uXXXX; the rest is plain text.
                 val v = e.textContent.replace("\\'", "'").replace("\\\"", "\"").replace("\\n", "\n")
+                    .replace(Regex("\\\\u([0-9a-fA-F]{4})")) { it.groupValues[1].toInt(16).toChar().toString() }
                 "${quote(e.getAttribute("name"))}:${quote(v)}"
             }
             val lang = if (dir.name == "values") "en" else dir.name.removePrefix("values-")

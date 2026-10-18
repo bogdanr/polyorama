@@ -27,6 +27,7 @@
 #include <libfreenect_registration.h>
 
 #include "kbody.h"
+#include "kcal.h"
 
 #define TAG "polyorama-kinect"
 #define FN(name) Java_io_github_bogdanr_polyorama_kinect_KinectNative_##name
@@ -56,6 +57,9 @@ static int cam_open;
 static int depth_on, video_kind; /* video_kind: 0 none, 1 colour (Bayer), 2 IR (10-bit packed) */
 
 static volatile int viewer;      /* copy raw frames for viewers */
+static volatile int cal_on;      /* projector calibration capture (kcal.c) */
+static freenect_registration kreg; /* factory depth->colour registration of the open device */
+static int kreg_ok;
 static volatile int body_hz;     /* 0 = body pipeline off */
 
 typedef struct {
@@ -70,9 +74,12 @@ static stream_t depth_s, video_s;
 static uint16_t grid_new[KB_N], grid_work[KB_N];
 static uint32_t grid_seq, grid_used;
 static int64_t grid_t;
+/* body tracking v2: the packed 640x480 frame of that grid, for the full-resolution windows */
+static uint8_t packed_new[KB_DEPTH_PACKED_BYTES + KB_PAD], packed_work[KB_DEPTH_PACKED_BYTES + KB_PAD];
+static double grid_mono; /* now_ms() at arrival, for the wait stage */
 
-/* newest body record */
-static uint8_t rec_buf[KB_REC_MAX];
+/* newest body record (KBF1 + KBX2) */
+static uint8_t rec_buf[KB_REC2_MAX];
 static int rec_len;
 static uint32_t rec_seq;
 
@@ -150,7 +157,10 @@ static void depth_cb(freenect_device *d, void *data, uint32_t ts) {
     double t0 = now_ms();
     pthread_mutex_lock(&gridmu);
     kb_sample_depth(data, KB_STEP, grid_new);
+    if (body_hz > 0) memcpy(packed_new, data, KB_DEPTH_PACKED_BYTES);
     grid_seq++;
+    grid_mono = t0;
+    if (cal_on) kc_depth(data, kb_lut());
     grid_t = boot_ms();
     pthread_cond_broadcast(&gridcv);
     pthread_mutex_unlock(&gridmu);
@@ -166,6 +176,7 @@ static void video_cb(freenect_device *d, void *data, uint32_t ts) {
     double t0 = now_ms();
     pthread_mutex_lock(&frames);
     if (viewer && video_s.buf) { memcpy(video_s.buf, data, video_s.bytes); video_s.valid = 1; }
+    if (cal_on && video_kind == 1) kc_video(data);
     stream_count(&video_s, t0);
     pthread_mutex_unlock(&frames);
     EMA(t_video_cb, now_ms() - t0);
@@ -200,7 +211,7 @@ static void *body_loop(void *arg) {
     (void)arg;
     double w0 = now_ms(), c0 = thread_cpu_ms(), last = 0;
     kb_result *res = calloc(1, sizeof *res);
-    uint8_t *rec = malloc(KB_REC_MAX);
+    uint8_t *rec = malloc(KB_REC2_MAX);
     while (body_running) {
         double w = now_ms();
         if (w - w0 >= 2000) {
@@ -221,13 +232,18 @@ static void *body_loop(void *arg) {
             pthread_cond_timedwait(&gridcv, &gridmu, &until);
         }
         int fresh = grid_seq != grid_used;
-        if (fresh) { memcpy(grid_work, grid_new, sizeof grid_work); grid_used = grid_seq; }
+        if (fresh) {
+            memcpy(grid_work, grid_new, sizeof grid_work);
+            memcpy(packed_work, packed_new, KB_DEPTH_PACKED_BYTES);
+            grid_used = grid_seq;
+        }
         int64_t t = grid_t;
+        double arrived = grid_mono;
         pthread_mutex_unlock(&gridmu);
         if (!fresh || !body_running) continue;
         last = now_ms();
         pthread_mutex_lock(&kbmu);
-        int ok = kb_step(grid_work, t, res);
+        int ok = kb_step_full(grid_work, packed_work, t, res);
         pthread_mutex_unlock(&kbmu);
         double ms = now_ms() - last;
         EMA(t_body, ms);
@@ -237,7 +253,8 @@ static void *body_loop(void *arg) {
             res->learning = 1;
         }
         res->step_ms = (float)t_body;
-        int n = kb_record(res, 1, rec, KB_REC_MAX);
+        res->wait_ms = (float)(last - arrived);
+        int n = kb_record2(res, 1, rec, KB_REC2_MAX);
         if (n > 0) {
             pthread_mutex_lock(&recmu);
             memcpy(rec_buf, rec, n);
@@ -364,12 +381,13 @@ JNIEXPORT jstring JNICALL FN(nativeOpen)(JNIEnv *env, jclass cls, jint camFd, ji
         pthread_mutex_unlock(&ctl);
         return js(env, "ERROR freenect_open_device: %d (see the Kinect log)\n", r);
     }
-    if (camera && !kb_has_lut()) {
-        /* The factory raw->mm table of this device (registration data read at open). */
-        freenect_registration reg = freenect_copy_registration(fdev);
-        if (reg.raw_to_mm_shift) kb_set_lut(reg.raw_to_mm_shift, 2048);
-        freenect_destroy_registration(&reg);
-        logf_("raw->mm table: %s", kb_has_lut() ? "loaded" : "MISSING");
+    if (camera) {
+        /* The factory raw->mm table and depth->colour registration of this device (read at open). */
+        if (kreg_ok) { freenect_destroy_registration(&kreg); kreg_ok = 0; }
+        kreg = freenect_copy_registration(fdev);
+        kreg_ok = kreg.raw_to_mm_shift && kreg.registration_table && kreg.depth_to_rgb_shift;
+        if (!kb_has_lut() && kreg.raw_to_mm_shift) kb_set_lut(kreg.raw_to_mm_shift, 2048);
+        logf_("raw->mm table: %s, registration: %s", kb_has_lut() ? "loaded" : "MISSING", kreg_ok ? "loaded" : "MISSING");
     }
     open_mode = fdmode ? "fd" : camera ? "direct" : "direct (motor only)";
     cam_open = camera ? 1 : 0;
@@ -544,6 +562,110 @@ JNIEXPORT jint JNICALL FN(nativeFrame)(JNIEnv *env, jclass cls, jint kind, jint 
     return res;
 }
 
+/* ---- JNI: projector calibration capture (kcal.c) ---- */
+
+JNIEXPORT jint JNICALL FN(nativeCalStart)(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    cal_on = 0;
+    if (kc_reset() != 0) return -1;
+    cal_on = 1;
+    return kreg_ok ? 0 : -2;
+}
+
+JNIEXPORT void JNICALL FN(nativeCalStop)(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    cal_on = 0;
+    kc_free();
+}
+
+JNIEXPORT void JNICALL FN(nativeCalDepth)(JNIEnv *env, jclass cls, jboolean on) {
+    (void)env; (void)cls;
+    kc_depth_on(on ? 1 : 0);
+}
+
+JNIEXPORT jint JNICALL FN(nativeCalDepthFrames)(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    return kc_depth_frames();
+}
+
+JNIEXPORT void JNICALL FN(nativeCalArm)(JNIEnv *env, jclass cls, jint slot, jint frames, jint skip) {
+    (void)env; (void)cls;
+    kc_arm(slot, frames, skip);
+}
+
+JNIEXPORT jint JNICALL FN(nativeCalGot)(JNIEnv *env, jclass cls, jint slot) {
+    (void)env; (void)cls;
+    return kc_got(slot);
+}
+
+JNIEXPORT jfloat JNICALL FN(nativeCalBit)(JNIEnv *env, jclass cls, jint axis, jint bit) {
+    (void)env; (void)cls;
+    return kc_bit(axis, bit);
+}
+
+/* Colour camera auto exposure + white balance on/off (locked while the patterns run). 0 = ok. */
+JNIEXPORT jint JNICALL FN(nativeCalAutoExposure)(JNIEnv *env, jclass cls, jboolean on) {
+    (void)env; (void)cls;
+    pthread_mutex_lock(&ctl);
+    int r = -99;
+    if (fdev) {
+        freenect_flag_value v = on ? FREENECT_ON : FREENECT_OFF;
+        r = freenect_set_flag(fdev, FREENECT_AUTO_EXPOSURE, v);
+        int r2 = freenect_set_flag(fdev, FREENECT_AUTO_WHITE_BALANCE, v);
+        if (r == 0) r = r2;
+    }
+    pthread_mutex_unlock(&ctl);
+    logf_("calibration: colour auto exposure %s: %d", on ? "on" : "off", r);
+    return r;
+}
+
+/* Correspondences (KC_CELL_FIELDS floats each) into [out]; [stats] = depth valid, mapped, contrast, decoded. */
+JNIEXPORT jint JNICALL FN(nativeCalCells)(JNIEnv *env, jclass cls, jint nx, jint ny, jfloat minCon, jint minPx,
+                                          jint maxMoveMm, jfloatArray out, jintArray stats) {
+    (void)cls;
+    if (!kreg_ok) return -2;
+    int max = (*env)->GetArrayLength(env, out) / KC_CELL_FIELDS;
+    float *buf = malloc((size_t)max * KC_CELL_FIELDS * sizeof(float) + 1);
+    if (!buf) return -1;
+    int st[4];
+    kc_reg reg = { (const int32_t (*)[2])kreg.registration_table, kreg.depth_to_rgb_shift, 10000,
+                   kreg.reg_pad_info.start_lines };
+    int n = kc_cells(&reg, nx, ny, minCon, minPx, maxMoveMm, 80, buf, max, st);
+    (*env)->SetFloatArrayRegion(env, out, 0, n * KC_CELL_FIELDS, buf);
+    if ((*env)->GetArrayLength(env, stats) >= 4) (*env)->SetIntArrayRegion(env, stats, 0, 4, st);
+    free(buf);
+    return n;
+}
+
+/* Quick check spots (kc_spots) into [out], KC_SPOT_FIELDS floats each. */
+JNIEXPORT jint JNICALL FN(nativeCalSpots)(JNIEnv *env, jclass cls, jfloat minCon, jint minPx, jint maxPx, jfloatArray out) {
+    (void)cls;
+    int max = (*env)->GetArrayLength(env, out) / KC_SPOT_FIELDS;
+    float *buf = malloc((size_t)max * KC_SPOT_FIELDS * sizeof(float) + 1);
+    if (!buf) return -1;
+    int n = kc_spots(minCon, minPx, maxPx, buf, max);
+    if (n > 0) (*env)->SetFloatArrayRegion(env, out, 0, n * KC_SPOT_FIELDS, buf);
+    free(buf);
+    return n;
+}
+
+/* Quick check: spots (KC_SPOT_FIELDS floats each, from nativeCalSpots) -> depth (4 floats each) into [out]. */
+JNIEXPORT jint JNICALL FN(nativeCalSpotDepth)(JNIEnv *env, jclass cls, jfloatArray spots, jint n, jfloat radius,
+                                              jint maxMoveMm, jfloatArray out) {
+    (void)cls;
+    if (!kreg_ok) return -2;
+    if (n <= 0 || (*env)->GetArrayLength(env, spots) < n * KC_SPOT_FIELDS || (*env)->GetArrayLength(env, out) < n * 4) return 0;
+    float *sp = malloc((size_t)n * KC_SPOT_FIELDS * sizeof(float)), *o = malloc((size_t)n * 4 * sizeof(float));
+    if (!sp || !o) { free(sp); free(o); return -1; }
+    (*env)->GetFloatArrayRegion(env, spots, 0, n * KC_SPOT_FIELDS, sp);
+    kc_reg reg = { (const int32_t (*)[2])kreg.registration_table, kreg.depth_to_rgb_shift, 10000,
+                   kreg.reg_pad_info.start_lines };
+    int r = kc_spot_depth(&reg, sp, n, radius, maxMoveMm, o);
+    (*env)->SetFloatArrayRegion(env, out, 0, n * 4, o);
+    free(sp); free(o);
+    return r;
+}
+
 /* ---- JNI: body pipeline ---- */
 
 JNIEXPORT void JNICALL FN(nativeBodyRate)(JNIEnv *env, jclass cls, jint hz) {
@@ -554,6 +676,33 @@ JNIEXPORT void JNICALL FN(nativeBodyRate)(JNIEnv *env, jclass cls, jint hz) {
 JNIEXPORT void JNICALL FN(nativeSetMount)(JNIEnv *env, jclass cls, jfloat pitch, jfloat mount) {
     (void)env; (void)cls;
     kb_set_mount(pitch, mount);
+}
+
+/* Body tracking v2 (plan 2026-10-18-polyorama-kinect-body-tracking-v2, 1.1 / 3.x). */
+JNIEXPORT void JNICALL FN(nativeSetRoll)(JNIEnv *env, jclass cls, jfloat roll) {
+    (void)env; (void)cls;
+    kb_set_roll(roll);
+}
+
+JNIEXPORT void JNICALL FN(nativeFineBudget)(JNIEnv *env, jclass cls, jfloat ms) {
+    (void)env; (void)cls;
+    kb_set_fine_budget(ms);
+}
+
+JNIEXPORT void JNICALL FN(nativeFgMode)(JNIEnv *env, jclass cls, jint mode) {
+    (void)env; (void)cls;
+    kb_set_fg_mode(mode);
+}
+
+/* Mount height from the floor plane with pitch and roll (m), < 0 without a clear floor. */
+JNIEXPORT jfloat JNICALL FN(nativeFloor2)(JNIEnv *env, jclass cls, jfloat pitch, jfloat roll) {
+    (void)env; (void)cls;
+    static uint16_t g[KB_N];
+    pthread_mutex_lock(&gridmu);
+    int have = grid_seq != 0 && depth_on;
+    if (have) memcpy(g, grid_new, sizeof g);
+    pthread_mutex_unlock(&gridmu);
+    return have ? kb_measure_floor2(g, pitch, roll) : -1;
 }
 
 JNIEXPORT void JNICALL FN(nativeLearn)(JNIEnv *env, jclass cls) {
@@ -603,7 +752,7 @@ JNIEXPORT void JNICALL FN(nativeSetBackground)(JNIEnv *env, jclass cls, jshortAr
  * Returns the record length (0 = timeout); the record's own seq is in its header. */
 JNIEXPORT jint JNICALL FN(nativeWaitBody)(JNIEnv *env, jclass cls, jbyteArray out, jint afterSeq, jint timeoutMs) {
     (void)cls;
-    static uint8_t tmp[KB_REC_MAX];
+    static uint8_t tmp[KB_REC2_MAX];
     struct timespec until;
     clock_gettime(CLOCK_REALTIME, &until);
     until.tv_sec += timeoutMs / 1000;

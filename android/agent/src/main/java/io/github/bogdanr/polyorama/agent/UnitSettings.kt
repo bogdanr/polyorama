@@ -60,7 +60,7 @@ class UnitSettings(private val svc: AgentService) {
                     if (cur != v) agent.edit().apply { if (v.isEmpty()) remove("ntp_host") else putString("ntp_host", v) }.apply()
                 }
                 "alarm_warn_c", "alarm_crit_c" -> alarm = true
-                "standby_idle_min" -> applyIdleStandby(v.toIntOrNull() ?: 30, initial)
+                "standby_idle_min" -> applyIdleStandby(initial)
                 "net_diag", "wifi_keepalive" -> net = true
             }
         }
@@ -89,13 +89,14 @@ class UnitSettings(private val svc: AgentService) {
     }
 
     /**
-     * Idle auto-standby (standby plan v3 3.2): Android's `screen_off_timeout`. The guard turns the
-     * idle sleep into a guarded standby; the remote's Power key wakes the wall. Applied at every
-     * start too, so it also heals the "never" left by `hy300-install --remove` or by hand.
-     * Needs WRITE_SETTINGS (`appops set <pkg> WRITE_SETTINGS allow`, done by hy300-install).
+     * Android's own idle sleep is off (`screen_off_timeout` = never, lamp plan 2026-10-18): the
+     * agent's [Lamp] turns the lamp off after `standby_idle_min` with Android still awake, so any key,
+     * a Kinect or HA turns it back on. A deep sleep behind its back would need the Power key.
+     * Applied at every start too. Needs WRITE_SETTINGS (`appops set <pkg> WRITE_SETTINGS allow`,
+     * done by hy300-install).
      */
-    private fun applyIdleStandby(min: Int, initial: Boolean) {
-        val ms = if (min <= 0) Int.MAX_VALUE else min * 60_000
+    private fun applyIdleStandby(initial: Boolean) {
+        val ms = Int.MAX_VALUE
         val cr = svc.contentResolver
         val cur = Settings.System.getInt(cr, Settings.System.SCREEN_OFF_TIMEOUT, -1)
         if (cur == ms) { svc.idleProblem = null; return }
@@ -105,9 +106,9 @@ class UnitSettings(private val svc: AgentService) {
             false
         }
         svc.idleProblem = if (ok) null else
-            "idle standby not applied (no WRITE_SETTINGS): adb shell appops set ${svc.packageName} WRITE_SETTINGS allow"
-        val how = if (ok) "$ms ms" else "NOT written"
-        AgentLog.add("standby_idle_min $min: screen_off_timeout $cur -> $how" + if (initial) " (at start)" else "")
+            "Android idle sleep not turned off (no WRITE_SETTINGS): adb shell appops set ${svc.packageName} WRITE_SETTINGS allow"
+        val how = if (ok) "never" else "NOT written"
+        AgentLog.add("screen_off_timeout $cur -> $how (the lamp's auto-off replaces it)" + if (initial) " (at start)" else "")
     }
 
     // ---- Values ---------------------------------------------------------------------------------

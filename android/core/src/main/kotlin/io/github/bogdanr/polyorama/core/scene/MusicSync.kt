@@ -19,7 +19,16 @@ object MusicSync {
     const val CALM = "calm"
     const val FLOW = "flow"
     const val ENERGETIC = "energetic"
-    val MOODS = listOf(CALM, FLOW, ENERGETIC)
+    /** Mostly-black visuals (owner 2026-10-18: "VERY interesting for our projectors"). */
+    const val DARK = "dark"
+    /**
+     * Visuals that flash more than 3 times a second (photosensitive-epilepsy threshold). Owner
+     * 2026-10-18: kept, but only in a group of their own: they never take turns in [ALL] or another
+     * mood, only when this group (or a favourite) is chosen on purpose.
+     */
+    const val STROBE = "strobe"
+    // New moods go at the end: the scene's `group` setting is stored as an index into GROUPS.
+    val MOODS = listOf(CALM, FLOW, ENERGETIC, DARK, STROBE)
 
     /** The `group` setting of [Scenes.MUSIC]: which visuals take turns. */
     const val ALL = "all"
@@ -65,9 +74,10 @@ object MusicSync {
         val pick = when (group) {
             FAVS -> all.filter { it.file in favs }
             in MOODS -> all.filter { it.mood == group }
-            else -> all
+            else -> all.filter { it.mood != STROBE }
         }
-        return order((pick.ifEmpty { all }).map { it.file })
+        val safe = all.filter { it.mood != STROBE }.ifEmpty { all }
+        return order((pick.ifEmpty { safe }).map { it.file })
     }
 
     /**

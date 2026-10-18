@@ -118,25 +118,53 @@ class KinectService : Service() {
         }
     }
 
-    /** Live body feed: every new record, as long as the reader keeps up and stays connected. */
+    /**
+     * Live body feed: the newest record, as long as the reader stays connected.
+     *
+     * Newest wins (body tracking v2, 2.2): the body loop only drops the record into this reader's
+     * slot (a copy into a reused buffer) and wakes it; this connection's own thread writes it. A slow
+     * reader skips records instead of holding up the body loop and every other reader, and it never
+     * gets an old record queued behind a new one.
+     */
     private fun stream(out: OutputStream) {
         val lock = Object()
         var open = true
+        var slot = ByteArray(8192)
+        var slotN = 0
+        var send = ByteArray(8192)
         val hdr = ByteArray(4)
         val sub: (ByteArray, Int) -> Boolean = { rec, n ->
-            try {
-                hdr[0] = n.toByte(); hdr[1] = (n shr 8).toByte(); hdr[2] = (n shr 16).toByte(); hdr[3] = (n shr 24).toByte()
-                out.write(hdr); out.write(rec, 0, n); out.flush()
-                true
-            } catch (e: Exception) {
-                synchronized(lock) { open = false; lock.notifyAll() }
-                false
+            synchronized(lock) {
+                if (open) {
+                    if (slot.size < n) slot = ByteArray(n)
+                    System.arraycopy(rec, 0, slot, 0, n)
+                    slotN = n
+                    lock.notifyAll()
+                }
+                open
             }
         }
         KinectHost.subscribe(sub)
         try {
-            synchronized(lock) { while (open) lock.wait(1000) }
+            while (true) {
+                val n: Int
+                synchronized(lock) {
+                    while (open && slotN == 0) lock.wait(1000)
+                    if (!open) return
+                    n = slotN
+                    val t = send; send = slot; slot = t
+                    slotN = 0
+                }
+                try {
+                    hdr[0] = n.toByte(); hdr[1] = (n shr 8).toByte(); hdr[2] = (n shr 16).toByte(); hdr[3] = (n shr 24).toByte()
+                    out.write(hdr); out.write(send, 0, n); out.flush()
+                } catch (e: Exception) {
+                    synchronized(lock) { open = false }
+                    return
+                }
+            }
         } finally {
+            synchronized(lock) { open = false }
             KinectHost.unsubscribe(sub)
         }
     }
@@ -241,6 +269,22 @@ class KinectService : Service() {
         val H = KinectHost
         return when {
             method == "GET" && path == "/state" -> json(H.state())
+            // automatic projector calibration capture (KinectCal / kcal.c), driven by AutoCal
+            method == "POST" && path == "/cal/start" -> json(KinectCal.start())
+            method == "POST" && path == "/cal/stop" -> { KinectCal.stop(); ok("stopped\n") }
+            method == "POST" && path == "/cal/ae" -> json(JSONObject().put("r", KinectCal.autoExposure(q["on"] == "1")))
+            method == "POST" && path == "/cal/depth" -> json(JSONObject().put("frames", KinectCal.depth(q["on"] == "1")))
+            method == "POST" && path == "/cal/grab" -> json(JSONObject().put("got", KinectCal.grab(
+                q["slot"]?.toIntOrNull() ?: 0, q["frames"]?.toIntOrNull()?.coerceIn(1, 30) ?: 3,
+                q["skip"]?.toIntOrNull()?.coerceIn(0, 30) ?: 2, q["timeout_ms"]?.toLongOrNull()?.coerceIn(100, 5000) ?: 2000)))
+            method == "POST" && path == "/cal/bit" -> json(JSONObject().put("contrast",
+                KinectCal.bit(q["axis"]?.toIntOrNull() ?: 0, q["bit"]?.toIntOrNull() ?: 0).toDouble()))
+            method == "GET" && path == "/cal/cells" -> json(KinectCal.cells(
+                q["nx"]?.toIntOrNull()?.coerceIn(2, 256) ?: 64, q["ny"]?.toIntOrNull()?.coerceIn(2, 256) ?: 32,
+                q["min_con"]?.toFloatOrNull() ?: 6f, q["min_px"]?.toIntOrNull() ?: 6, q["max_move"]?.toIntOrNull() ?: 60))
+            method == "GET" && path == "/cal/spots" -> json(KinectCal.spots(
+                q["min_con"]?.toFloatOrNull() ?: 8f, q["min_px"]?.toIntOrNull() ?: 3, q["max_px"]?.toIntOrNull() ?: 400,
+                q["radius"]?.toFloatOrNull() ?: 3f, q["max_move"]?.toIntOrNull() ?: 60))
             method == "GET" && path == "/people" -> json(H.peopleJson())
             method == "GET" && path == "/frame.jpg" -> {
                 val kind = q["kind"]?.takeIf { it == "ir" || it == "rgb" } ?: "depth"

@@ -37,6 +37,164 @@ static void person(float x, float d, int arm_right_out, int arm_left_up) {
 static float u_of(float x, float d) { return (x * FOC / d + KB_W / 2.0f) / KB_W; }
 static float v_of(float y, float d) { return (-y * FOC / d + KB_H / 2.0f) / KB_H; }
 
+/* ---------------------------------------------------------------- v2 (body tracking plan) */
+
+static const kb_xpoint *xpt(const kb_person *p, int k) { return &p->pt[k]; }
+
+/* Full-resolution scene: raw = mm / 3 (the test LUT is raw * 3), same projection as the grid
+ * (cell u = pixel 4u + 2). */
+static uint16_t fullmm[KB_DEPTH_W * KB_DEPTH_H];
+static uint8_t fpacked[KB_DEPTH_PACKED_BYTES + KB_PAD];
+
+static void fwall(int mm) { for (int i = 0; i < KB_DEPTH_W * KB_DEPTH_H; i++) fullmm[i] = mm; }
+
+static void fbox(float x0, float x1, float y0, float y1, float d) {
+    for (int py = 0; py < KB_DEPTH_H; py++) for (int px = 0; px < KB_DEPTH_W; px++) {
+        float x = (px - 322) * d / 580.0f, y = -(py - 242) * d / 580.0f;
+        if (x >= x0 && x <= x1 && y >= y0 && y <= y1) fullmm[py * KB_DEPTH_W + px] = (uint16_t)(d * 1000);
+    }
+}
+
+static unsigned rnd_state = 12345;
+static int rnd(int n) { rnd_state = rnd_state * 1103515245u + 12345u; return (int)((rnd_state >> 16) % (unsigned)n); }
+
+/* Packs fullmm (with +-[noise] mm of uniform noise in 3 mm steps, like the sensor's steps) and samples the grid. */
+static void fpack(int noise) {
+    memset(fpacked, 0, sizeof fpacked);
+    for (uint32_t p = 0; p < KB_DEPTH_W * KB_DEPTH_H; p++) {
+        int mm = fullmm[p];
+        if (noise) mm += (rnd(2 * noise / 3 + 1) - noise / 3) * 3;
+        unsigned raw = mm <= 0 ? 2047 : (unsigned)(mm / 3);
+        if (raw > 2046) raw = 2047;
+        uint32_t off = p * 11;
+        for (int b = 0; b < 11; b++) if (raw & (1u << (10 - b))) fpacked[(off + b) >> 3] |= 0x80 >> ((off + b) & 7);
+    }
+    kb_sample_depth(fpacked, 4, grid);
+}
+
+static void fperson(float x, float d) {
+    fbox(x - 0.10f, x + 0.10f, 0.45f, 0.70f, d);
+    fbox(x - 0.20f, x + 0.20f, -0.20f, 0.45f, d);
+    fbox(x - 0.30f, x - 0.08f, -1.00f, -0.20f, d);   /* legs apart */
+    fbox(x + 0.08f, x + 0.30f, -1.00f, -0.20f, d);
+}
+
+static void v2_tests(int64_t *tp) {
+    int64_t t = *tp;
+    kb_result r;
+    uint16_t lut3[2048];
+    for (int i = 0; i < 2048; i++) lut3[i] = (uint16_t)(i * 3);
+    kb_set_lut(lut3, 2048);
+    kb_set_mount(0, 1.0f);
+    kb_set_roll(0);
+    kb_forget();
+    fwall(3600);
+    fpack(0);
+    for (int k = 0; k <= KB_LEARN_FRAMES; k++) kb_step(grid, t += 33, &r);
+    CHECK(!kb_learning(), "v2: learned");
+
+    /* 1. staples on a standing person, both arms reaching the same way (boxing in profile) */
+    fwall(3600);
+    fperson(0, 3.0f);
+    fbox(0.20f, 0.85f, 0.33f, 0.43f, 2.95f);   /* high punch */
+    fbox(0.20f, 0.80f, 0.02f, 0.12f, 2.95f);   /* low punch, same side */
+    fpack(0);
+    CHECK(kb_step_full(grid, fpacked, t += 33, &r) == 1 && r.count == 1, "v2: one person (%d)", r.count);
+    kb_person p = r.p[0];
+    printf("v2 xflags=%x axis=%.0f q=%.2f head y=%.2f pelvis y=%.2f feet %.2f/%.2f hands %.2f,%.2f / %.2f,%.2f ol=%d fine=%.2f ms\n",
+           p.xflags, p.axis_deg, p.axis_q, xpt(&p, KB_PT_HEAD)->y, xpt(&p, KB_PT_PELVIS)->y, xpt(&p, KB_PT_FOOT0)->x,
+           xpt(&p, KB_PT_FOOT1)->x, xpt(&p, KB_PT_HAND0)->x, xpt(&p, KB_PT_HAND0)->y, xpt(&p, KB_PT_HAND1)->x,
+           xpt(&p, KB_PT_HAND1)->y, p.ol_n, r.fine_ms);
+    CHECK(!((p.flags & KB_P_HAND_L) && (p.flags & KB_P_HAND_R)), "KBF1 keeps its one-hand-per-side rule");
+    CHECK((p.xflags & (KB_X_HAND0 | KB_X_HAND1)) == (KB_X_HAND0 | KB_X_HAND1), "v2: both fists on one side found (%x)", p.xflags);
+    float hy0 = xpt(&p, KB_PT_HAND0)->y, hy1 = xpt(&p, KB_PT_HAND1)->y;
+    float hi = hy0 > hy1 ? hy0 : hy1, lo = hy0 > hy1 ? hy1 : hy0;
+    CHECK(fabsf(hi - 0.38f) < 0.06f && fabsf(lo - 0.07f) < 0.06f, "v2: fist heights %.2f %.2f", hi, lo);
+    CHECK(xpt(&p, KB_PT_HAND0)->x > 0.6f && xpt(&p, KB_PT_HAND1)->x > 0.6f, "v2: fists out at +x");
+    CHECK(p.xflags & KB_X_FINE_HANDS, "v2: hands refined at full resolution");
+    CHECK((p.xflags & KB_X_HEAD) && fabsf(xpt(&p, KB_PT_HEAD)->y - 0.62f) < 0.06f, "v2: head y %.2f", xpt(&p, KB_PT_HEAD)->y);
+    CHECK((p.xflags & KB_X_PELVIS) && fabsf(xpt(&p, KB_PT_PELVIS)->y + 0.12f) < 0.08f, "v2: pelvis y %.2f",
+          xpt(&p, KB_PT_PELVIS)->y);
+    CHECK((p.xflags & (KB_X_FOOT0 | KB_X_FOOT1)) == (KB_X_FOOT0 | KB_X_FOOT1) && !(p.xflags & KB_X_ONE_FOOT), "v2: two feet");
+    CHECK(xpt(&p, KB_PT_FOOT0)->x < -0.1f && xpt(&p, KB_PT_FOOT1)->x > 0.1f, "v2: feet apart %.2f %.2f",
+          xpt(&p, KB_PT_FOOT0)->x, xpt(&p, KB_PT_FOOT1)->x);
+    CHECK(fabsf(xpt(&p, KB_PT_FOOT0)->y + 0.95f) < 0.06f, "v2: foot y %.2f", xpt(&p, KB_PT_FOOT0)->y);
+    CHECK(p.ol_n >= 40, "v2: outline %d points", p.ol_n);
+    int ol_bad = 0;
+    for (int k = 0; k < p.ol_n; k++)
+        if (p.ol_u[k] < p.u0 || p.ol_u[k] > p.u1 || p.ol_v[k] < p.v0 || p.ol_v[k] > p.v1 || !p.ol_d[k]) ol_bad++;
+    CHECK(ol_bad == 0, "v2: outline inside the box: %d bad", ol_bad);
+    CHECK(!(p.xflags & (KB_X_CUT_TOP | KB_X_CUT_BOTTOM)), "v2: whole person in view (%x)", p.xflags);
+
+    /* 2. record: KBF1 unchanged, KBX2 after it */
+    static uint8_t rec[KB_REC2_MAX];
+    int n1 = kb_record(&r, 1, rec, sizeof rec);
+    int n2 = kb_record2(&r, 1, rec, sizeof rec);
+    CHECK(n2 == n1 + KB_EXT_HEAD + r.count * KB_EXT_PERSON + p.ol_n * 4, "v2: record sizes %d %d", n1, n2);
+    CHECK(rec[n1] == 'K' && rec[n1 + 1] == 'B' && rec[n1 + 2] == 'X' && rec[n1 + 3] == '2', "v2: ext magic");
+
+    /* 3. jitter of a still hand with depth noise: full resolution beats the grid */
+    float sum[2] = { 0, 0 }, sq[2] = { 0, 0 };
+    int got[2] = { 0, 0 };
+    for (int mode = 0; mode < 2; mode++) {
+        kb_set_fine_budget(mode ? 2.0f : 0);
+        for (int f = 0; f < 40; f++) {
+            fwall(3600);
+            fperson(0, 3.0f);
+            fbox(0.20f, 0.85f, 0.33f, 0.43f, 2.95f);
+            fpack(30);
+            kb_step_full(grid, fpacked, t += 33, &r);
+            if (r.count < 1) continue;
+            const kb_person *q = &r.p[0];
+            int s = (q->xflags & KB_X_HAND1) ? KB_PT_HAND1 : KB_PT_HAND0;
+            if (!(q->xflags & (KB_X_HAND0 | KB_X_HAND1))) continue;
+            float x = q->pt[s].x;
+            sum[mode] += x; sq[mode] += x * x; got[mode]++;
+        }
+    }
+    kb_set_fine_budget(2.0f);
+    float sd[2];
+    for (int m = 0; m < 2; m++) sd[m] = got[m] > 1 ? sqrtf(fmaxf(0, sq[m] / got[m] - (sum[m] / got[m]) * (sum[m] / got[m]))) : 1;
+    printf("v2 still-hand jitter (x sd): grid %.1f mm, full res %.1f mm (%d/%d frames)\n", sd[0] * 1000, sd[1] * 1000, got[0], got[1]);
+    CHECK(got[0] >= 35 && got[1] >= 35, "v2: hand seen in the noise (%d %d)", got[0], got[1]);
+    CHECK(sd[1] < sd[0] && sd[1] < 0.005f, "v2: full-res jitter %.1f mm < grid %.1f mm and <= 5 mm", sd[1] * 1000, sd[0] * 1000);
+
+    /* 4. roll: the same scene upside down with roll 180 gives the same heights */
+    fwall(3600);
+    fperson(0, 3.0f);
+    fpack(0);
+    kb_step_full(grid, fpacked, t += 33, &r);
+    float head_level = r.count ? r.p[0].pt[KB_PT_HEAD].y : -9;
+    static uint16_t flip[KB_N];
+    for (int i = 0; i < KB_N; i++) flip[KB_N - 1 - i] = grid[i];
+    kb_set_roll(180);
+    kb_reset();
+    kb_step_full(flip, NULL, t += 33, &r);
+    kb_set_roll(0);
+    CHECK(r.count == 1 && fabsf(r.p[0].pt[KB_PT_HEAD].y - head_level) < 0.05f, "v2: roll 180 head y %.2f vs %.2f",
+          r.count ? r.p[0].pt[KB_PT_HEAD].y : -9, head_level);
+    float fl0 = kb_measure_floor2(grid, 0, 0), fl1 = kb_measure_floor2(flip, 0, 180);
+    CHECK(fabsf(fl0 - fl1) < 0.03f || (fl0 < 0 && fl1 < 0), "v2: floor with roll %.2f vs %.2f", fl1, fl0);
+
+    /* 5. depth-dependent threshold: a hand 8 cm in front of a near wall is only seen in mode 1 */
+    fwall(1500);
+    fpack(0);
+    kb_forget();
+    for (int k = 0; k <= KB_LEARN_FRAMES; k++) kb_step(grid, t += 33, &r);
+    fwall(1500);
+    fbox(-0.3f, 0.3f, -0.3f, 0.3f, 1.42f);
+    fpack(0);
+    kb_set_fg_mode(0);
+    kb_step(grid, t += 33, &r);
+    int seen0 = r.count;
+    kb_set_fg_mode(1);
+    kb_step(grid, t += 33, &r);
+    int seen1 = r.count;
+    kb_set_fg_mode(0);
+    CHECK(seen0 == 0 && seen1 == 1, "v2: 8 cm in front of a 1.5 m wall: fixed %d, depth-dependent %d", seen0, seen1);
+    *tp = t;
+}
+
 int main(void) {
     uint16_t lutt[2048];
     for (int i = 0; i < 2048; i++) lutt[i] = i; /* identity: not used by kb_step */
@@ -114,6 +272,33 @@ int main(void) {
     for (int k = 0; k < r.count; k++) if (r.p[k].id == adult) back = 1;
     CHECK(back, "adult keeps id %d after 0.5 s occlusion", adult);
 
+    /* 5b. projector calibration poses, Kinect behind the person (plan kinect calibration):
+     * right arm held out low (hand ~0.7 m above the floor, below the hips) */
+    wall(3500);
+    person(0.0f, 2.5f, 0, 0);
+    box(0.20f, 0.28f, -0.32f, 0.40f, 2.47f); /* upper arm down the side */
+    box(0.20f, 0.85f, -0.32f, -0.22f, 2.45f); /* forearm out */
+    kb_step(grid, t += 33, &r);
+    CHECK(r.count >= 1 && (r.p[0].flags & KB_P_HAND_R), "low sideways hand found");
+    if (r.count >= 1) CHECK(fabsf(r.p[0].hand[1].u - u_of(0.80f, 2.45f)) < 0.04f, "low hand u %.3f vs %.3f",
+                            r.p[0].hand[1].u, u_of(0.80f, 2.45f));
+    /* left arm reaching towards the wall, just beside the torso (depth rising step by step) */
+    wall(3500);
+    person(0.0f, 2.5f, 0, 0);
+    for (int k = 0; k < 6; k++) box(-0.24f - 0.04f * k, -0.20f - 0.04f * k, 0.25f, 0.35f, 2.55f + 0.1f * k);
+    kb_step(grid, t += 33, &r);
+    CHECK(r.count >= 1 && (r.p[0].flags & KB_P_HAND_L), "hand reaching towards the wall found");
+    if (r.count >= 1) CHECK(r.p[0].hand[0].d > 2.85f, "wall-reaching hand far: d %.2f", r.p[0].hand[0].d);
+    /* arms down, legs apart: still no hands */
+    wall(3500);
+    box(-0.10f, 0.10f, 0.45f, 0.70f, 2.5f);
+    box(-0.20f, 0.20f, -0.20f, 0.45f, 2.5f);
+    box(-0.35f, -0.10f, -1.00f, -0.20f, 2.5f);
+    box(0.10f, 0.35f, -1.00f, -0.20f, 2.5f);
+    kb_step(grid, t += 33, &r);
+    CHECK(r.count >= 1 && !(r.p[0].flags & (KB_P_HAND_L | KB_P_HAND_R)), "legs apart: no hands (flags %x)",
+          r.count ? r.p[0].flags : 0);
+
     /* 6. record and mask */
     uint8_t rec[KB_REC_MAX];
     int n = kb_record(&r, 1, rec, sizeof rec);
@@ -139,6 +324,8 @@ int main(void) {
         if (mm[v * KB_W + u] != (raw == 2047 ? 0 : raw)) bad++;
     }
     CHECK(bad == 0, "packed sampling: %d wrong", bad);
+
+    v2_tests(&t);
 
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;

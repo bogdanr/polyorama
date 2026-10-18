@@ -134,4 +134,124 @@ class GuardTest {
         assertEquals(listOf("1"), hw.writes)
         assertTrue(hw.log.none { it.startsWith("[") })
     }
+
+    // ---- Lamp off while awake (lamp plan 2026-10-18, 2.5) ----------------------------------------
+
+    @Test fun intendedLampOffDisarmsWhileAwake() {
+        val hw = LampHw()
+        val g = guard(hw)
+        assertTrue(g.turnLampOff("test"))
+        assertEquals(listOf("1"), hw.writes)
+        assertEquals("5", hw.blPower())
+        repeat(3) { g.tick() }
+        assertEquals(listOf("1"), hw.writes, "stays disarmed, no re-arm, no recovery")
+        assertEquals(0, hw.wakes + hw.sleeps)
+    }
+
+    @Test fun relightWithPqReArmsAfterTheFanEvenAt6() {
+        val hw = LampHw()
+        val g = guard(hw)
+        g.turnLampOff("test")
+        hw.pq19()
+        g.lampOffEnded(relitWithPq = true)
+        g.tick()
+        assertEquals(listOf("1", "0"), hw.writes)
+        assertEquals(1, g.rearms)
+        assertEquals(0, g.recoveries)
+    }
+
+    @Test fun aWakeStillNeedsBlPower0() {
+        // Not a PQ 19 relight: 6 with a spinning fan is the faint-lamp failure, recover it.
+        val hw = LampHw()
+        hw.wakeBl = "6"
+        hw.asleepState = true; hw.prop = "1"
+        val g = guard(hw)
+        hw.wakeUp()
+        hw.wakeBl = "0"
+        g.tick()
+        assertEquals(1, g.recoveries)
+        assertEquals("0", hw.prop)
+    }
+
+    @Test fun relightThatFailsRecoversWithSleepWake() {
+        val hw = LampHw()
+        hw.pqWorks = false
+        val g = guard(hw)
+        g.turnLampOff("test")
+        hw.pq19()
+        g.lampOffEnded(relitWithPq = true)
+        g.tick()
+        assertEquals(1, g.recoveries)
+        assertEquals(listOf("1", "1", "0"), hw.writes) // off, recovery disarm while asleep, re-arm
+        assertFalse(hw.asleepState)
+        assertTrue(hw.lampOn)
+    }
+
+    @Test fun lampOffDuringReArmNeverArms() {
+        val hw = LampHw()
+        val g = guard(hw)
+        g.turnLampOff("test")
+        hw.pq19()
+        g.lampOffEnded(relitWithPq = true)
+        hw.spinupWindows = 5
+        hw.onWindow = { n -> if (n == 2) g.turnLampOff("again") }
+        g.tick()
+        assertFalse(hw.writes.contains("0"))
+        assertEquals("1", hw.prop)
+        assertTrue(g.lampOff)
+    }
+
+    @Test fun restartWhileLampOffKeepsItOff() {
+        val hw = LampHw()
+        hw.prop = "1"; hw.bl = "5"; hw.lampOn = false
+        val g = guard(hw)
+        assertTrue(g.turnLampOff("restore"))
+        g.tick()
+        assertTrue(hw.writes.isEmpty())
+        assertEquals(0, hw.wakes + hw.sleeps)
+    }
+
+    @Test fun powerKeySleepWhileLampOffThenWake() {
+        val hw = LampHw()
+        val g = guard(hw)
+        g.turnLampOff("test")
+        hw.goToSleep()
+        g.tick()
+        assertEquals(listOf("1"), hw.writes)
+        hw.wakeUp()
+        g.lampOffEnded(relitWithPq = false)
+        g.tick()
+        assertEquals(listOf("1", "0"), hw.writes)
+    }
+
+    @Test fun failedLampOffWriteLeavesItArmed() {
+        val hw = object : LampHw() {
+            override fun setGuardProp(value: String): Boolean = false
+        }
+        val g = guard(hw)
+        assertFalse(g.turnLampOff("test"))
+        assertFalse(g.lampOff)
+        assertTrue(g.writeFailed)
+        assertEquals("0", hw.prop)
+    }
+}
+
+/** Awake projector whose lamp the property and PQ 19 switch (what the firmware does). */
+private open class LampHw : FakeHw(asleepState = false, prop = "0") {
+    var bl = "0"
+    var pqWorks = true
+    /** bl_power after a wake from sleep. */
+    var wakeBl = "0"
+    var onWindow: (Int) -> Unit = {}
+    private var windows = 0
+
+    override fun blPower(): String = if (asleepState) "5" else bl
+    override fun setGuardProp(value: String): Boolean {
+        val ok = super.setGuardProp(value)
+        if (ok && value == "1" && !asleepState) { lampOn = false; bl = "5" } // init: bl_power 5
+        return ok
+    }
+    override fun fanPeak(): Int { windows++; onWindow(windows); return super.fanPeak() }
+    fun pq19() { if (pqWorks && !asleepState) { lampOn = true; bl = "6"; windowsSinceWake = 0 } }
+    override fun wakeUp() { super.wakeUp(); bl = if (lampOn) wakeBl else "5" }
 }

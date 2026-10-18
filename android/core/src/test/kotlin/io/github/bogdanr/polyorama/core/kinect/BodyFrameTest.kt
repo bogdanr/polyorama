@@ -65,4 +65,50 @@ class BodyFrameTest {
         val short = record(1, true)
         assertNull(BodyFrame.decode(short, short.size - 1))
     }
+
+    /** KBX2 after the record, exactly like kb_record_ext() in kbody.c. */
+    private fun ext(people: Int, outline: Int): ByteArray {
+        val person = 2 + 2 + 8 + 6 * 24 + 2
+        val bb = ByteBuffer.allocate(BodyFrame.EXT_HEAD + people * (person + outline * 4)).order(ByteOrder.LITTLE_ENDIAN)
+        bb.putInt(BodyFrame.EXT_MAGIC).putShort(1).putShort(person.toShort())
+        bb.putFloat(180f).putFloat(3.5f).putFloat(1.5f).putFloat(0.4f)
+        bb.put(people.toByte()).put(1).put(0).put(0)
+        repeat(people) { k ->
+            bb.putShort((7 + k).toShort()).putShort((BodyFrame.X_HEAD or BodyFrame.X_PELVIS or BodyFrame.X_CUT_BOTTOM).toShort())
+            bb.putFloat(30f).putFloat(0.8f)
+            for (j in 0 until 6) for (v in floatArrayOf(j.toFloat(), -0.5f, 3f, 0.5f, 0.4f, if (j == 0 || j == 3) 1f else 0f)) bb.putFloat(v)
+            bb.putShort(outline.toShort())
+            repeat(outline) { bb.put(10).put((20 + it).toByte()).putShort(3000) }
+        }
+        return bb.array()
+    }
+
+    @Test fun decodesStaplesExtension() {
+        val rec = record(2, true) + ext(2, 3)
+        val f = assertNotNull(BodyFrame.decode(rec))
+        val e = assertNotNull(f.ext)
+        assertEquals(180f, e.rollDeg)
+        assertEquals(3.5f, e.waitMs)
+        assertEquals(1, e.dropped)
+        val s = assertNotNull(f.people[1].staples)
+        assertTrue(s.has(BodyFrame.X_PELVIS))
+        assertTrue(s.cutBottom)
+        assertEquals(30f, s.axisDeg)
+        assertEquals(3f, s.points[BodyFrame.Staples.PELVIS].x)
+        assertTrue(s.points[BodyFrame.Staples.HEAD].ok)
+        assertFalse(s.points[BodyFrame.Staples.HAND0].ok)
+        assertEquals(3, s.outlineU.size)
+        assertEquals(22, s.outlineV[2])
+        assertEquals(3000, s.outlineMm[0])
+        assertTrue(f.maskAt(79, 59)) // KBF1 part unchanged
+    }
+
+    @Test fun brokenExtensionKeepsTheRecord() {
+        val good = ext(2, 3)
+        val rec = record(2, true) + good.copyOf(good.size - 5)
+        val f = assertNotNull(BodyFrame.decode(rec))
+        assertNull(f.ext)
+        assertNull(f.people[0].staples)
+        assertEquals(2, f.people.size)
+    }
 }

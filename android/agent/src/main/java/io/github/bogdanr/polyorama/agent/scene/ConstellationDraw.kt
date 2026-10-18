@@ -399,20 +399,23 @@ class ConstellationDraw(private val ctx: Context) : SceneDraw {
         val p = pl.get(m.photo.id)
         if (p == null || p.tex == 0) { if (pos >= sl.openMs - appr) pl.urgent(m.photo.id); return }
         if (open <= 0f) return
-        val box = if (big) BIG_FRAME else FRAME
-        var fw = resW * box
-        var fh = fw / p.aspect
-        if (fh > resH * box) { fh = resH * box; fw = fh * p.aspect }
+        // Owner 2026-10-18: the open photo fills the largest circle that fits the wall, cropped
+        // square around the faces (the star it came from, grown to the whole wall).
+        val fw = minOf(resW, resH)
+        val fh = fw
         val sc = 0.04f + 0.96f * open
         val holdT = ((pos - sl.openMs).toDouble() / sl.holdMs.coerceAtLeast(1L)).coerceIn(0.0, 1.0)
         val k = 1f + PUSH * (holdT * (2 - holdT)).toFloat() // fast at first, settling
-        val win = 1f / k
+        // A square window of the image (in uv), shrinking with the push-in.
+        val a = p.aspect.coerceAtLeast(0.01f)
+        val ww = (if (a >= 1f) 1f / a else 1f) / k
+        val wh = (if (a >= 1f) 1f else a) / k
         val (fx, fy) = faceCentre(p.faces)
-        val u0 = (fx - win / 2).coerceIn(0f, 1f - win)
-        val v0 = (fy - win / 2).coerceIn(0f, 1f - win)
-        if (big) glow(cx, cy, maxOf(fw, fh) * 0.8f * sc, 0.22f * open * gain, GOLD)
+        val u0 = (fx - ww / 2).coerceIn(0f, 1f - ww)
+        val v0 = (fy - wh / 2).coerceIn(0f, 1f - wh)
+        if (big) glow(cx, cy, fw * 0.75f * sc, 0.22f * open * gain, GOLD)
         val tint = if (big) floatArrayOf(gain * 1.03f, gain, gain * 0.95f) else floatArrayOf(gain, gain, gain)
-        quad(0, cx - fw * sc / 2, cy - fh * sc / 2, fw * sc, fh * sc, open, p.tex, tint, Salon.Crop(u0, v0, u0 + win, v0 + win))
+        quad(4, cx - fw * sc / 2, cy - fh * sc / 2, fw * sc, fh * sc, open, p.tex, tint, Salon.Crop(u0, v0, u0 + ww, v0 + wh))
 
         // Someone new: their name under their first photo.
         if (m.newPeople.isNotEmpty()) {
@@ -420,7 +423,8 @@ class ConstellationDraw(private val ctx: Context) : SceneDraw {
             if (names.isNotEmpty()) {
                 val na = open * smooth((pos - sl.openMs - openLen - 300).toDouble() / 600)
                 val l = label(names.joinToString(", "), resH * 0.05f, maxW = (resW * 0.8f).toInt())
-                text(l, cx, (cy - fh * sc / 2 - l.h * 0.7f).coerceAtLeast(l.h * 0.6f), na * 0.9f * gain)
+                // Over the bottom of the circle (it fills the wall's height: no room above it).
+                text(l, cx, cy - fh * sc * 0.38f, na * 0.9f * gain)
             }
         }
     }
@@ -576,7 +580,11 @@ class ConstellationDraw(private val ctx: Context) : SceneDraw {
                 JourneySync.NO_SONG -> R.string.journey_msg_song
                 else -> R.string.journey_msg_wait
             }
-            pos == null && tS > 4 -> R.string.journey_msg_wait
+            // Before the clock starts: a silent story (or one whose plan isn't built yet) is
+            // gathering its photos; only a song story waits for the song (owner 2026-10-18).
+            pos == null && tS > 4 ->
+                if (f?.built == null || f.story.song.quietMs != null) R.string.journey_msg_prepare
+                else R.string.journey_msg_wait
             sync?.paused == true -> R.string.journey_msg_paused
             else -> return
         }
@@ -591,9 +599,6 @@ class ConstellationDraw(private val ctx: Context) : SceneDraw {
         const val APPROACH_MS = 900L
         const val OPEN_MS = 700L
         const val CLOSE_MS = 500L
-        /** Share of the wall a photo may take (the big moment a little more). */
-        const val FRAME = 0.80f
-        const val BIG_FRAME = 0.90f
         /** Push-in over a hold: up to 9 % closer, towards the faces. */
         const val PUSH = 0.09f
         /** Photos loaded ahead on the middle wall. */
@@ -667,7 +672,8 @@ void main() {
     gl_Position = vec4((u_quad.xy + q * u_quad.zw) / u_res * 2.0 - 1.0, 0.0, 1.0);
 }"""
 
-        // Modes: 0 photo (soft edges), 1 face disc with a ring, 2 glow star (additive), 3 text.
+        // Modes: 0 photo (soft edges), 1 face disc with a ring, 2 glow star (additive), 3 text,
+        // 4 photo in a circle (soft rim).
         // u_uv = (u0, v0, u1, v1) in image coordinates, v down. Output premultiplied.
         const val FS_QUAD = """#version 300 es
 precision mediump float;
@@ -697,6 +703,10 @@ void main() {
         float g = exp(-r * r * 14.0) + 0.22 * exp(-r * r * 3.5);
         g *= 1.0 - smoothstep(0.85, 1.0, r);
         o = vec4(u_tint * g * u_alpha, 0.0);
+    } else if (u_mode == 4) {
+        float r = length(v_uv * 2.0 - 1.0);
+        float a = u_alpha * (1.0 - smoothstep(0.975, 1.0, r));
+        o = vec4(texture(u_tex, t).rgb * u_tint * a, a);
     } else {
         float a = texture(u_tex, t).a * u_alpha;
         o = vec4(u_tint * a, a);

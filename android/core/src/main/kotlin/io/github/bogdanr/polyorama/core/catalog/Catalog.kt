@@ -21,7 +21,7 @@ enum class Need { NONE, BETTER, REQUIRED }
 /**
  * One face of a world (menu plan v6): the same world can be a background at Calm, something to
  * learn at Discover and a game at Play. [id] is what the launcher starts: a scene id from
- * [io.github.bogdanr.polyorama.core.scene.Scenes], [Catalog.AMBIENT] or [Catalog.MUSIC].
+ * [io.github.bogdanr.polyorama.core.scene.Scenes], [Catalog.AMBIENT], [Catalog.MUSIC] or [Catalog.PONG].
  */
 data class Face(
     val id: String,
@@ -42,6 +42,10 @@ object Catalog {
     const val AMBIENT = "ambient"
     /** Music visuals (plan kinect-instruments-v5 M1.2): the scene [Scenes.MUSIC] on every wall. */
     const val MUSIC = "music"
+    /** Constellation (plan life-journey v4): the scene [Scenes.CONSTELLATION]. */
+    const val CONSTELLATION = "constellation"
+    /** Pong, the first game (plan kinect-pong-game v4): on the Kinect's wall only, two players. */
+    const val PONG = "pong"
 
     val faces: List<Face> = listOf(
         Face(AMBIENT, "aurora", Mood.CALM),
@@ -56,6 +60,11 @@ object Catalog {
         // Music visuals: every wall, listening to this unit's Kinect or a neighbour's (owner
         // 2026-10-17). Not REQUIRED: the camera that counts may be on another member.
         Face(MUSIC, "music", Mood.PARTY, kinect = Need.BETTER),
+        // Constellation (plan life-journey v4): a story of people's lives to one song, every
+        // wall. From the menu it replays the last story; new stories start from the phone.
+        Face(CONSTELLATION, "photos", Mood.PARTY),
+        // Pong (owner 2026-10-17): the first game, so the Play row appears.
+        Face(PONG, "pong", Mood.PLAY, kinect = Need.REQUIRED),
     )
 
     private val byId = faces.associateBy { it.id }

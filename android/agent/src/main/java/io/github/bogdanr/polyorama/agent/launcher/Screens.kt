@@ -71,6 +71,19 @@ class SettingsActivity : Activity() {
                 "blocked" -> R.string.kinect_row_blocked
                 else -> R.string.kinect_row_ok
             }) }, getString(R.string.set_kinect_hint)) { d -> if (d > 0) startActivity(Intent(this, KinectActivity::class.java)) },
+            // Kinect -> projector alignment (automatic, projected stripes): OK starts it on the wall.
+            Row(getString(R.string.set_kinect_calib), { val fx = AgentService.instance?.kinectFx; getString(when {
+                fx?.cal == null -> R.string.kinect_calib_row_none
+                fx.stale -> R.string.kinect_calib_row_stale
+                else -> R.string.kinect_calib_row_ok
+            }) },
+                getString(R.string.set_kinect_calib_hint)) { d ->
+                if (d > 0) {
+                    val err = AgentService.instance?.kinectFx?.startCalibration()
+                    if (err == null) finish()
+                    else android.widget.Toast.makeText(this, err, android.widget.Toast.LENGTH_LONG).show()
+                }
+            },
             Row(getString(R.string.set_idle), { getString(when (p.idle) {
                 LauncherPrefs.Idle.AMBIENT -> R.string.idle_ambient
                 LauncherPrefs.Idle.CLOCK -> R.string.idle_clock

@@ -10,6 +10,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define FOC (580.0f / KB_STEP)  /* depth focal length in px at 160x120 */
 #define CXg (KB_W / 2.0f)
@@ -57,6 +58,8 @@ void kb_set_lut(const uint16_t *t, int n) {
 }
 
 int kb_has_lut(void) { return has_lut; }
+
+const uint16_t *kb_lut(void) { return lut; }
 
 /* MSB-first packed samples, as the Kinect sends them (libfreenect convert_packed_*). */
 static inline unsigned packed_at(const uint8_t *b, uint32_t p, int bits) {
@@ -120,7 +123,11 @@ static int has_bg;
 static uint16_t *learn_buf;
 static int learn_n;
 static volatile int learning;
-static volatile float cfg_pitch, cfg_mount;
+static volatile float cfg_pitch, cfg_mount, cfg_roll;
+static volatile float cfg_fine_ms = 2.0f;
+static volatile int cfg_fg_mode;
+/* rotation of the current step: roll (about the optical axis), then pitch */
+static float rot_cr = 1, rot_sr = 0, rot_cp = 1, rot_sp = 0;
 
 static uint8_t fg[KB_N], prev_fg[KB_N], keep[KB_N];
 static int32_t label[KB_N], queue[KB_N];
@@ -150,6 +157,43 @@ void kb_reset(void) {
 void kb_set_mount(float pitch_deg, float mount_h) {
     cfg_pitch = pitch_deg;
     cfg_mount = mount_h;
+}
+
+void kb_set_roll(float roll_deg) { cfg_roll = roll_deg; }
+
+void kb_set_fine_budget(float ms) { cfg_fine_ms = ms; }
+
+void kb_set_fg_mode(int mode) { cfg_fg_mode = mode; }
+
+static void set_rotation(float pitch_deg, float roll_deg) {
+    float p = pitch_deg * (float)M_PI / 180.0f;
+    rot_cp = cosf(p); rot_sp = sinf(p);
+    if (roll_deg == 0) { rot_cr = 1; rot_sr = 0; }
+    else { float r = roll_deg * (float)M_PI / 180.0f; rot_cr = cosf(r); rot_sr = sinf(r); }
+}
+
+/* Grid cell (u, v) (fractional allowed) at depth d (m) -> gravity-aligned metres. With roll 0 this is
+ * exactly the KBF1 maths (x = xc, y = yc cp + d sp, z = -yc sp + d cp). */
+static inline void cell_to_world(float u, float v, float d, float *x, float *y, float *z) {
+    float xc = (u - CXg) * d / FOC, yc = -(v - CYg) * d / FOC;
+    if (rot_sr != 0) { float xr = xc * rot_cr - yc * rot_sr; yc = xc * rot_sr + yc * rot_cr; xc = xr; }
+    *x = xc;
+    *y = yc * rot_cp + d * rot_sp;
+    *z = -yc * rot_sp + d * rot_cp;
+}
+
+void kb_cell_metres(float u, float v, float d, float *x, float *y, float *z) {
+    set_rotation(cfg_pitch, cfg_roll);
+    cell_to_world(u, v, d, x, y, z);
+}
+
+/* Foreground margin in front of the background, mm. Mode 1 follows the sensor's depth steps (about
+ * 9 mm x d^2): finer near the camera, never coarser than the fixed 120 mm. */
+static inline int fg_margin(int d_mm, int mode) {
+    if (mode != 1) return FG_MM;
+    float dm = d_mm / 1000.0f;
+    int t = 40 + (int)(9.0f * dm * dm + 0.5f);
+    return t < 60 ? 60 : t > FG_MM ? FG_MM : t;
 }
 
 void kb_learn_start(void) {
@@ -274,16 +318,21 @@ static void parts_of(const blob_t *b, kb_person *p) {
         shoulder_y = b->top - 0.30f;
     }
 
-    /* hands: per side, the upper-body cell farthest from the shoulder (raised, sideways or pushed) */
-    float hip_y = b->bottom + 0.5f * h;
+    /* hands: per side, the upper-body cell farthest from the shoulder (raised, sideways or pushed).
+     * Below the hips only when clearly out sideways (a hand held out low, e.g. the projector
+     * calibration's bottom dots, ~0.9 m up); "pushed" is either way along z: towards the Kinect, or
+     * towards the wall when the Kinect is behind the person. */
+    float hip_y = b->bottom + 0.5f * h, low_y = b->bottom + 0.35f * h;
     float best[2] = { 0, 0 };
     int bi[2] = { -1, -1 };
     for (int k = b->qs; k < b->qe; k++) {
         int i = queue[k];
-        if (wy[i] <= hip_y) continue;
+        if (wy[i] <= low_y) continue;
         float dx = wx[i] - cx;
+        int side = fabsf(dx) > tw + 0.10f;
+        if (wy[i] <= hip_y && !side) continue;
         if (fabsf(dx) < 0.15f && wy[i] > shoulder_y) continue; /* head and neck */
-        int out = fabsf(dx) > tw + 0.10f || wy[i] > shoulder_y + 0.15f || cz - wz[i] > 0.25f;
+        int out = side || wy[i] > shoulder_y + 0.15f || fabsf(cz - wz[i]) > 0.25f;
         if (!out) continue; /* torso and arms hanging down */
         int s = dx < 0 ? 0 : 1;
         float ex = wx[i] - (cx + (s ? 0.18f : -0.18f)), ey = wy[i] - shoulder_y, ez = wz[i] - cz;
@@ -311,6 +360,320 @@ static void parts_of(const blob_t *b, kb_person *p) {
     }
 }
 
+/* ------------------------------------------------------------------ v2 staples (raw) */
+
+#define HAND_MIN_M 0.50f        /* hand: this far from the shoulder centre */
+#define HAND_SEP_M 0.25f        /* the second hand: this far from the first */
+#define FOOT_BAND_M 0.12f       /* feet: the lowest cells, this high */
+#define FOOT_SPLIT_M 0.15f      /* foot cells spread wider than this: two feet */
+
+static void xpoint_set(kb_xpoint *o, double x, double y, double z, double u, double v, float conf) {
+    o->x = (float)x; o->y = (float)y; o->z = (float)z;
+    o->u = (float)((u + 0.5) / KB_W); o->v = (float)((v + 0.5) / KB_H);
+    o->conf = conf;
+}
+
+/* Centroid of the blob's cells within [r] m of cell [e] -> [o]. */
+static int xpoint_around(const blob_t *b, int e, float r, float conf, kb_xpoint *o) {
+    double sx = 0, sy = 0, sz = 0, su = 0, sv = 0;
+    int n = 0;
+    float r2 = r * r;
+    for (int k = b->qs; k < b->qe; k++) {
+        int i = queue[k];
+        float ex = wx[i] - wx[e], ey = wy[i] - wy[e], ez = wz[i] - wz[e];
+        if (ex * ex + ey * ey + ez * ez < r2) { sx += wx[i]; sy += wy[i]; sz += wz[i]; su += i % KB_W; sv += i / KB_W; n++; }
+    }
+    if (!n) return 0;
+    xpoint_set(o, sx / n, sy / n, sz / n, su / n, sv / n, conf);
+    return 1;
+}
+
+/* Orders two points so that [0] is the "negative" one along the line between them (x first, z when
+ * they are mostly one behind the other): stable for the common poses; the core re-associates by
+ * continuity anyway. */
+static void order_pair(kb_xpoint *a, kb_xpoint *b) {
+    float dx = b->x - a->x, dz = b->z - a->z;
+    int swap = fabsf(dx) >= fabsf(dz) ? dx < 0 : dz < 0;
+    if (swap) { kb_xpoint t = *a; *a = *b; *b = t; }
+}
+
+/* Head, both hands (found as two separate extremities, whatever the person's facing), pelvis, feet
+ * and the shoulder-line yaw, all from this frame's cells only (never smoothed). [mount] > 0.5: the
+ * floor is known (bands by height above it, so cut-off feet don't move the pelvis). */
+static void parts2_of(const blob_t *b, kb_person *p, float mount) {
+    p->xflags = 0;
+    memset(p->pt, 0, sizeof p->pt);
+    p->axis_deg = 0; p->axis_q = 0;
+    if (b->v0 <= 1) p->xflags |= KB_X_CUT_TOP;
+    if (b->v1 >= KB_H - 2) p->xflags |= KB_X_CUT_BOTTOM;
+    if (b->u0 <= 1 || b->u1 >= KB_W - 2) p->xflags |= KB_X_CUT_SIDE;
+    float floor_y = mount > 0.5f ? -mount : b->bottom;
+    float h = b->top - floor_y;
+    if (h < 0.2f) h = b->top - b->bottom;
+
+    /* torso centre: the middle band */
+    float lo = floor_y + 0.35f * h, hi = floor_y + 0.75f * h;
+    double cx = 0, cz = 0;
+    int n = 0;
+    for (int k = b->qs; k < b->qe; k++) {
+        int i = queue[k];
+        if (wy[i] >= lo && wy[i] <= hi) { cx += wx[i]; cz += wz[i]; n++; }
+    }
+    if (n) { cx /= n; cz /= n; } else { int c = b->qe - b->qs; cx = b->sx / c; cz = b->sz / c; }
+
+    /* head: highest cells near the torso axis (horizontal distance, any facing) */
+    float htop = -1e9f;
+    int hi_cell = -1;
+    for (int k = b->qs; k < b->qe; k++) {
+        int i = queue[k];
+        float dx = wx[i] - (float)cx, dz = wz[i] - (float)cz;
+        if (dx * dx + dz * dz < 0.20f * 0.20f && wy[i] > htop) { htop = wy[i]; hi_cell = i; }
+    }
+    float shoulder_y = b->top - 0.30f;
+    if (hi_cell >= 0) {
+        double sx = 0, sy = 0, sz = 0, su = 0, sv = 0;
+        n = 0;
+        for (int k = b->qs; k < b->qe; k++) {
+            int i = queue[k];
+            float dx = wx[i] - (float)cx, dz = wz[i] - (float)cz;
+            if (dx * dx + dz * dz < 0.20f * 0.20f && wy[i] > htop - 0.15f) {
+                sx += wx[i]; sy += wy[i]; sz += wz[i]; su += i % KB_W; sv += i / KB_W; n++;
+            }
+        }
+        if (n >= 3 && !((p->xflags & KB_X_CUT_TOP) && n < 6)) {
+            xpoint_set(&p->pt[KB_PT_HEAD], sx / n, sy / n, sz / n, su / n, sv / n, 1);
+            p->xflags |= KB_X_HEAD;
+        }
+        shoulder_y = htop - 0.30f;
+    }
+
+    /* shoulder line: principal axis of the shoulder band seen from above (the ceiling view shows the
+     * shoulder tops); q says how clear it is */
+    {
+        double sx = 0, sz = 0, sxx = 0, szz = 0, sxz = 0;
+        n = 0;
+        for (int k = b->qs; k < b->qe; k++) {
+            int i = queue[k];
+            if (wy[i] < shoulder_y - 0.15f || wy[i] > shoulder_y + 0.10f) continue;
+            float dx = wx[i] - (float)cx, dz = wz[i] - (float)cz;
+            if (dx * dx + dz * dz > 0.35f * 0.35f) continue;
+            sx += dx; sz += dz; sxx += dx * dx; szz += dz * dz; sxz += dx * dz; n++;
+        }
+        if (n >= 8) {
+            double mx = sx / n, mz = sz / n;
+            double vxx = sxx / n - mx * mx, vzz = szz / n - mz * mz, vxz = sxz / n - mx * mz;
+            double tr = vxx + vzz, det = vxx * vzz - vxz * vxz;
+            double disc = sqrt(fmax(0, tr * tr / 4 - det));
+            double l1 = tr / 2 + disc, l2 = tr / 2 - disc;
+            p->axis_deg = (float)(0.5 * atan2(2 * vxz, vxx - vzz) * 180 / M_PI);
+            p->axis_q = l1 > 1e-9 ? (float)((l1 - l2) / (l1 + l2)) : 0;
+        }
+    }
+
+    /* hands: the cell "out" from the body farthest from the shoulder centre, then the farthest one at
+     * least HAND_SEP_M away from it. Out = raised above the shoulders, beyond the torso sideways in any
+     * horizontal direction, or pushed (horizontally away from the torso axis by > 0.30 m). */
+    float hip_y = floor_y + 0.5f * h, low_y = floor_y + 0.35f * h;
+    float best = 0, best2 = 0;
+    int e1 = -1, e2 = -1;
+    for (int pass = 0; pass < 2; pass++) {
+        for (int k = b->qs; k < b->qe; k++) {
+            int i = queue[k];
+            if (wy[i] <= low_y) continue;
+            float dx = wx[i] - (float)cx, dz = wz[i] - (float)cz;
+            float hd = sqrtf(dx * dx + dz * dz);
+            int side = hd > 0.30f;
+            if (wy[i] <= hip_y && hd < 0.45f) continue;
+            if (hd < 0.18f && wy[i] > shoulder_y) continue; /* head and neck */
+            if (!side && wy[i] <= shoulder_y + 0.15f) continue; /* torso, arms hanging down */
+            float ey = wy[i] - shoulder_y;
+            float dist = sqrtf(hd * hd + ey * ey);
+            if (pass == 0) { if (dist > best) { best = dist; e1 = i; } }
+            else {
+                float fx = wx[i] - wx[e1], fy = wy[i] - wy[e1], fz = wz[i] - wz[e1];
+                if (fx * fx + fy * fy + fz * fz < HAND_SEP_M * HAND_SEP_M) continue;
+                if (dist > best2) { best2 = dist; e2 = i; }
+            }
+        }
+        if (e1 < 0 || best <= HAND_MIN_M) { e1 = -1; break; }
+    }
+    int nh = 0;
+    kb_xpoint hands[2];
+    memset(hands, 0, sizeof hands);
+    if (e1 >= 0) {
+        float c = (best - 0.45f) / 0.25f;
+        if (xpoint_around(b, e1, 0.10f, c > 1 ? 1 : c, &hands[nh])) nh++;
+    }
+    if (e2 >= 0 && best2 > HAND_MIN_M) {
+        float c = (best2 - 0.45f) / 0.25f;
+        if (xpoint_around(b, e2, 0.10f, c > 1 ? 1 : c, &hands[nh])) nh++;
+    }
+    if (nh == 2) {
+        order_pair(&hands[0], &hands[1]);
+        p->pt[KB_PT_HAND0] = hands[0]; p->pt[KB_PT_HAND1] = hands[1];
+        p->xflags |= KB_X_HAND0 | KB_X_HAND1;
+    } else if (nh == 1) {
+        /* one hand: its side of the torso decides the slot (x, or z when in line with the torso) */
+        float dx = hands[0].x - (float)cx, dz = hands[0].z - (float)cz;
+        int s = fabsf(dx) >= fabsf(dz) ? dx >= 0 : dz >= 0;
+        p->pt[s ? KB_PT_HAND1 : KB_PT_HAND0] = hands[0];
+        p->xflags |= s ? KB_X_HAND1 : KB_X_HAND0;
+    }
+
+    /* pelvis: the hip band near the torso axis */
+    {
+        float plo = floor_y + 0.45f * h, phi = floor_y + 0.58f * h;
+        double sx = 0, sy = 0, sz = 0, su = 0, sv = 0;
+        n = 0;
+        for (int k = b->qs; k < b->qe; k++) {
+            int i = queue[k];
+            if (wy[i] < plo || wy[i] > phi) continue;
+            float dx = wx[i] - (float)cx, dz = wz[i] - (float)cz;
+            if (dx * dx + dz * dz > 0.25f * 0.25f) continue;
+            sx += wx[i]; sy += wy[i]; sz += wz[i]; su += i % KB_W; sv += i / KB_W; n++;
+        }
+        if (n >= 4) {
+            xpoint_set(&p->pt[KB_PT_PELVIS], sx / n, sy / n, sz / n, su / n, sv / n, n >= 12 ? 1 : n / 12.0f);
+            p->xflags |= KB_X_PELVIS;
+        }
+    }
+
+    /* feet: the lowest cells; two clusters along their widest horizontal spread */
+    if (!(p->xflags & KB_X_CUT_BOTTOM)) {
+        float fy = b->bottom + FOOT_BAND_M;
+        float minx = 1e9f, maxx = -1e9f, minz = 1e9f, maxz = -1e9f;
+        n = 0;
+        for (int k = b->qs; k < b->qe; k++) {
+            int i = queue[k];
+            if (wy[i] > fy) continue;
+            if (wx[i] < minx) minx = wx[i];
+            if (wx[i] > maxx) maxx = wx[i];
+            if (wz[i] < minz) minz = wz[i];
+            if (wz[i] > maxz) maxz = wz[i];
+            n++;
+        }
+        if (n >= 3) {
+            int alongx = maxx - minx >= maxz - minz;
+            float spread = alongx ? maxx - minx : maxz - minz;
+            float mid = alongx ? (minx + maxx) / 2 : (minz + maxz) / 2;
+            double s[2][5] = { { 0 } };
+            int c[2] = { 0, 0 };
+            for (int k = b->qs; k < b->qe; k++) {
+                int i = queue[k];
+                if (wy[i] > fy) continue;
+                int side = spread > FOOT_SPLIT_M ? ((alongx ? wx[i] : wz[i]) >= mid) : 0;
+                s[side][0] += wx[i]; s[side][1] += wy[i]; s[side][2] += wz[i];
+                s[side][3] += i % KB_W; s[side][4] += i / KB_W; c[side]++;
+            }
+            kb_xpoint f[2];
+            memset(f, 0, sizeof f);
+            for (int q = 0; q < 2; q++)
+                if (c[q]) xpoint_set(&f[q], s[q][0] / c[q], s[q][1] / c[q], s[q][2] / c[q], s[q][3] / c[q], s[q][4] / c[q], 1);
+            if (c[1] == 0) { f[1] = f[0]; f[0].conf = f[1].conf = 0.5f; p->xflags |= KB_X_ONE_FOOT; }
+            else order_pair(&f[0], &f[1]);
+            p->pt[KB_PT_FOOT0] = f[0]; p->pt[KB_PT_FOOT1] = f[1];
+            p->xflags |= KB_X_FOOT0 | KB_X_FOOT1;
+        }
+    }
+}
+
+/* 8-connected boundary of blob [lab] from its first raster cell [start] (Gonzalez & Woods boundary
+ * following), decimated to KB_OL_MAX cells. */
+static void outline_of(int lab, int start, const uint16_t *grid, kb_person *p) {
+    static const int DU[8] = { 1, 1, 0, -1, -1, -1, 0, 1 };  /* E NE N NW W SW S SE (v down) */
+    static const int DV[8] = { 0, -1, -1, -1, 0, 1, 1, 1 };
+    static int path[4096];
+    int n = 0, su = start % KB_W, sv = start / KB_W, cu = su, cv = sv, dir = 7;
+    for (int steps = 0; steps < 4096; steps++) {
+        path[n++] = cv * KB_W + cu;
+        int found = 0;
+        int d0 = (dir & 1) ? (dir + 6) & 7 : (dir + 7) & 7;
+        for (int k = 0; k < 8; k++) {
+            int d = (d0 + k) & 7, u = cu + DU[d], v = cv + DV[d];
+            if (u < 0 || v < 0 || u >= KB_W || v >= KB_H || label[v * KB_W + u] != lab) continue;
+            cu = u; cv = v; dir = d; found = 1;
+            break;
+        }
+        if (!found || (cu == su && cv == sv)) break;
+        if (n >= 4096) break;
+    }
+    int m = n > KB_OL_MAX ? KB_OL_MAX : n;
+    for (int k = 0; k < m; k++) {
+        int i = path[(int)((long)k * n / m)];
+        p->ol_u[k] = (uint8_t)(i % KB_W);
+        p->ol_v[k] = (uint8_t)(i / KB_W);
+        p->ol_d[k] = grid[i];
+    }
+    p->ol_n = (uint8_t)m;
+}
+
+/* Full-resolution window: the point becomes the centroid of the 640x480 pixels of the person within
+ * [r] m of it (up to 16x the cells of the grid, so much less jitter). 1 when refined. */
+static int refine_point(const uint8_t *packed, kb_xpoint *pt, float r) {
+    if (pt->conf <= 0) return 0;
+    float d = pt->y * rot_sp + pt->z * rot_cp; /* back to the camera's depth axis */
+    if (d < 0.4f) return 0;
+    /* pixel of the point: invert the grid mapping (cell centre = pixel 4u+2) */
+    float uc = pt->u * KB_W - 0.5f, vc = pt->v * KB_H - 0.5f;
+    int px0 = (int)(uc * KB_STEP + 2), py0 = (int)(vc * KB_STEP + 2);
+    int R = (int)(r * 580.0f / d);
+    if (R < 4) R = 4;
+    if (R > 48) R = 48;
+    double sx = 0, sy = 0, sz = 0, su = 0, sv = 0;
+    int n = 0;
+    float r2 = r * r;
+    for (int py = py0 - R; py <= py0 + R; py++) {
+        if (py < 0 || py >= KB_DEPTH_H) continue;
+        for (int px = px0 - R; px <= px0 + R; px++) {
+            if (px < 0 || px >= KB_DEPTH_W) continue;
+            int mm = lut[packed_at(packed, (uint32_t)py * KB_DEPTH_W + (uint32_t)px, 11)];
+            if (mm < 400) continue;
+            int bgv = bg[(py / KB_STEP) * KB_W + px / KB_STEP];
+            if (bgv && mm >= bgv - fg_margin(mm, cfg_fg_mode)) continue;
+            float dm = mm / 1000.0f;
+            if (fabsf(dm - d) > r) continue;
+            float uf = (px - 2) / (float)KB_STEP, vf = (py - 2) / (float)KB_STEP, x, y, z;
+            cell_to_world(uf, vf, dm, &x, &y, &z);
+            float ex = x - pt->x, ey = y - pt->y, ez = z - pt->z;
+            if (ex * ex + ey * ey + ez * ez >= r2) continue;
+            sx += x; sy += y; sz += z; su += uf; sv += vf; n++;
+        }
+    }
+    if (n < 6) return 0;
+    xpoint_set(pt, sx / n, sy / n, sz / n, su / n, sv / n, pt->conf);
+    return 1;
+}
+
+static double mono_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000.0 + t.tv_nsec / 1e6;
+}
+
+/* Hands of everyone first, then heads, then feet, within the time budget. */
+static void refine_all(const uint8_t *packed, kb_person *found, int nb, kb_result *res) {
+    double t0 = mono_ms(), budget = cfg_fine_ms;
+    res->dropped = 0;
+    if (!packed || budget <= 0) { res->fine_ms = 0; return; }
+    for (int k = 0; k < nb; k++) {
+        int a = refine_point(packed, &found[k].pt[KB_PT_HAND0], 0.10f);
+        int b = refine_point(packed, &found[k].pt[KB_PT_HAND1], 0.10f);
+        if (a || b) found[k].xflags |= KB_X_FINE_HANDS;
+    }
+    if (mono_ms() - t0 > budget * 0.5) res->dropped = 2;
+    else for (int k = 0; k < nb; k++)
+        if (refine_point(packed, &found[k].pt[KB_PT_HEAD], 0.12f)) found[k].xflags |= KB_X_FINE_HEAD;
+    if (res->dropped == 0 && mono_ms() - t0 > budget * 0.75) res->dropped = 1;
+    else if (res->dropped == 0) for (int k = 0; k < nb; k++) {
+        kb_person *p = &found[k];
+        int a = refine_point(packed, &p->pt[KB_PT_FOOT0], 0.10f);
+        int b = (p->xflags & KB_X_ONE_FOOT) ? 0 : refine_point(packed, &p->pt[KB_PT_FOOT1], 0.10f);
+        if (p->xflags & KB_X_ONE_FOOT) { float c = p->pt[KB_PT_FOOT1].conf; p->pt[KB_PT_FOOT1] = p->pt[KB_PT_FOOT0]; p->pt[KB_PT_FOOT1].conf = c; }
+        if (a || b) p->xflags |= KB_X_FINE_FEET;
+    }
+    res->fine_ms = (float)(mono_ms() - t0);
+}
+
 static int cmp_area(const void *a, const void *b) {
     float x = ((const blob_t *)a)->area, y = ((const blob_t *)b)->area;
     return x < y ? 1 : x > y ? -1 : 0;
@@ -324,7 +687,10 @@ static void smooth_point(kb_point *o, const kb_point *n, float t) {
     o->conf = n->conf;
 }
 
-int kb_step(const uint16_t *grid, int64_t t_ms, kb_result *res) {
+int kb_step(const uint16_t *grid, int64_t t_ms, kb_result *res) { return kb_step_full(grid, NULL, t_ms, res); }
+
+int kb_step_full(const uint16_t *grid, const uint8_t *packed, int64_t t_ms, kb_result *res) {
+    double t_start = mono_ms();
     if (learning) {
         if (!learn_buf) learn_buf = malloc(sizeof(uint16_t) * KB_N * KB_LEARN_FRAMES);
         if (!learn_buf) { learning = 0; return 0; }
@@ -336,12 +702,13 @@ int kb_step(const uint16_t *grid, int64_t t_ms, kb_result *res) {
         kb_learn_start();
         return 0;
     }
-    float pitch = cfg_pitch * (float)M_PI / 180.0f, mount = cfg_mount;
-    float cp = cosf(pitch), sp = sinf(pitch);
+    float mount = cfg_mount, roll = cfg_roll, pitch_deg = cfg_pitch;
+    int fg_mode = cfg_fg_mode;
+    set_rotation(pitch_deg, roll);
 
     for (int i = 0; i < KB_N; i++) {
         int d = grid[i], b = bg[i];
-        fg[i] = d >= 400 && d <= 6000 && (b == 0 || d < b - FG_MM);
+        fg[i] = d >= 400 && d <= 6000 && (b == 0 || d < b - fg_margin(d, fg_mode));
         label[i] = 0;
         keep[i] = 0;
     }
@@ -363,9 +730,8 @@ int kb_step(const uint16_t *grid, int64_t t_ms, kb_result *res) {
         while (head < tail) {
             int i = queue[head++];
             int u = i % KB_W, v = i / KB_W;
-            float d = grid[i] / 1000.0f;
-            float xc = (u - CXg) * d / FOC, yc = -(v - CYg) * d / FOC;
-            float y = yc * cp + d * sp, z = -yc * sp + d * cp;
+            float d = grid[i] / 1000.0f, xc, y, z;
+            cell_to_world((float)u, (float)v, d, &xc, &y, &z);
             wx[i] = xc; wy[i] = y; wz[i] = z; wd[i] = d;
             b.sx += xc; b.sz += z; b.sd += d;
             if (y > b.top) b.top = y;
@@ -418,8 +784,11 @@ int kb_step(const uint16_t *grid, int64_t t_ms, kb_result *res) {
             p->flags |= KB_P_CHILD_KNOWN;
             if (p->posture == KB_POSTURE_STANDING && p->height < CHILD_H) p->flags |= KB_P_CHILD;
         }
+        parts2_of(b, p, mount);
+        outline_of(label[queue[b->qs]], queue[b->qs], grid, p);
     }
     memcpy(prev_fg, fg, sizeof fg);
+    refine_all(packed, found, nb, res);
 
     /* tracking: greedy nearest pairs; a track lost for <= 1 s can be picked up again */
     int match[KB_MAX];
@@ -488,10 +857,12 @@ int kb_step(const uint16_t *grid, int64_t t_ms, kb_result *res) {
     }
     res->seq = ++seq;
     res->t_ms = t_ms;
-    res->pitch_deg = cfg_pitch;
+    res->pitch_deg = pitch_deg;
+    res->roll_deg = roll;
     res->mount_h = mount;
     res->learning = learning;
     res->has_bg = has_bg;
+    res->this_step_ms = (float)(mono_ms() - t_start);
     return 1;
 }
 
@@ -509,13 +880,17 @@ void kb_coverage(const uint16_t *grid, int *valid_pct, int bins_pct[5]) {
     for (int k = 0; k < 5; k++) bins_pct[k] = (bins[k] * 100 + KB_N / 2) / KB_N;
 }
 
-float kb_measure_floor(const uint16_t *grid, float pitch_deg) {
+float kb_measure_floor(const uint16_t *grid, float pitch_deg) { return kb_measure_floor2(grid, pitch_deg, 0); }
+
+float kb_measure_floor2(const uint16_t *grid, float pitch_deg, float roll_deg) {
     float p = pitch_deg * (float)M_PI / 180.0f, cp = cosf(p), sp = sinf(p);
+    float r = roll_deg * (float)M_PI / 180.0f, cr = roll_deg == 0 ? 1 : cosf(r), sr = roll_deg == 0 ? 0 : sinf(r);
     int hist[200] = { 0 }; /* 2 cm bins from 0.3 to 4.3 m below the camera */
     for (int v = 0; v < KB_H; v++) for (int u = 0; u < KB_W; u++) {
         float d = grid[v * KB_W + u] / 1000.0f;
         if (d == 0) continue;
         float yc = -(v - CYg) * d / FOC;
+        if (sr != 0) yc = (u - CXg) * d / FOC * sr + yc * cr;
         float below = -(yc * cp + d * sp);
         if (below < 0.3f || below >= 4.3f) continue;
         hist[(int)((below - 0.3f) / 0.02f)]++;
@@ -570,4 +945,43 @@ int kb_record(const kb_result *r, int with_mask, uint8_t *out, int cap) {
     }
     if (with_mask) { memcpy(o, r->mask, KB_MASK_BYTES); o += KB_MASK_BYTES; }
     return (int)(o - out);
+}
+
+int kb_record_ext(const kb_result *r, uint8_t *out, int cap) {
+    int need = KB_EXT_HEAD;
+    for (int k = 0; k < r->count; k++) need += KB_EXT_PERSON + r->p[k].ol_n * 4;
+    if (cap < need) return -1;
+    uint8_t *o = out;
+    o = put_u32(o, KB_EXT_MAGIC);
+    o = put_u16(o, 1);
+    o = put_u16(o, KB_EXT_PERSON);
+    o = put_f32(o, r->roll_deg);
+    o = put_f32(o, r->wait_ms);
+    o = put_f32(o, r->this_step_ms);
+    o = put_f32(o, r->fine_ms);
+    *o++ = (uint8_t)r->count;
+    *o++ = r->dropped;
+    *o++ = 0; *o++ = 0;
+    for (int k = 0; k < r->count; k++) {
+        const kb_person *p = &r->p[k];
+        o = put_u16(o, p->id);
+        o = put_u16(o, p->xflags);
+        o = put_f32(o, p->axis_deg);
+        o = put_f32(o, p->axis_q);
+        for (int j = 0; j < KB_PTS; j++) {
+            const kb_xpoint *q = &p->pt[j];
+            o = put_f32(o, q->x); o = put_f32(o, q->y); o = put_f32(o, q->z);
+            o = put_f32(o, q->u); o = put_f32(o, q->v); o = put_f32(o, q->conf);
+        }
+        o = put_u16(o, p->ol_n);
+        for (int j = 0; j < p->ol_n; j++) { *o++ = p->ol_u[j]; *o++ = p->ol_v[j]; o = put_u16(o, p->ol_d[j]); }
+    }
+    return (int)(o - out);
+}
+
+int kb_record2(const kb_result *r, int with_mask, uint8_t *out, int cap) {
+    int n = kb_record(r, with_mask, out, cap);
+    if (n < 0) return n;
+    int m = kb_record_ext(r, out + n, cap - n);
+    return m < 0 ? n : n + m;
 }

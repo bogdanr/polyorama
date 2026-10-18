@@ -111,7 +111,9 @@ class KinectLink(private val ctx: Context) {
     }
 
     private fun feed() {
-        val buf = ByteArray(4096)
+        // KBF1 + KBX2 is up to ~5.8 KB (KinectNative.REC2_MAX; not referenced here: that would load
+        // the native library into this process).
+        val buf = ByteArray(8192)
         while (feedRunning) {
             try {
                 open(1500).use { s ->

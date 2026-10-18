@@ -51,8 +51,11 @@ object Choice {
     /** A gap this long before a photo makes it a slow moment (S3). */
     const val LONG_GAP_MS = 300L * DAY_MS
 
-    /** How many photos fit in a song of [songMs] (S2): one per ~7.5 s (hold + flight), at least 3. */
-    fun fit(songMs: Long): Int = ((songMs - Rhythm.INTRO_MS - Rhythm.ENDING_MS) / 7_500L).toInt().coerceIn(3, 400)
+    /** How many photos fit in a song of [songMs] (S2): one per ~11.5 s (hold + flight), at least 3. */
+    fun fit(songMs: Long): Int = ((songMs - Rhythm.INTRO_MS - Rhythm.ENDING_MS) / PER_PHOTO_MS).toInt().coerceIn(3, 400)
+
+    /** Average hold + flight per photo (owner 2026-10-18: slower; was 7.5 s). */
+    const val PER_PHOTO_MS = 11_500L
 
     /** Immich `localDateTime` (`YYYY-MM-DDTHH:MM:SS…`) as UTC epoch ms of the same wall time; null if unreadable. */
     fun localMs(s: String?): Long? {

@@ -13,6 +13,8 @@ object KinectNative {
     const val GRID_N = GRID_W * GRID_H
     /** Biggest body record (header + 8 people + 80x60 mask). */
     const val REC_MAX = 32 + 8 * 100 + 80 * 60 / 8
+    /** KBF1 + the "KBX2" staples extension (kbody.h KB_REC2_MAX): what [nativeWaitBody] can return. */
+    const val REC2_MAX = REC_MAX + 28 + 8 * ((2 + 2 + 8 + 6 * 24 + 2) + 96 * 4)
 
     const val VIDEO_NONE = 0
     const val VIDEO_RGB = 1
@@ -41,6 +43,13 @@ object KinectNative {
 
     @JvmStatic external fun nativeBodyRate(hz: Int)
     @JvmStatic external fun nativeSetMount(pitchDeg: Float, mountH: Float)
+    /** Camera roll, deg (0 = level, 180 = upside down); body tracking v2 1.1. */
+    @JvmStatic external fun nativeSetRoll(rollDeg: Float)
+    /** Full-resolution windows budget per step, ms (<= 0 off; default 2). */
+    @JvmStatic external fun nativeFineBudget(ms: Float)
+    /** Foreground margin: 0 fixed 120 mm, 1 depth dependent. */
+    @JvmStatic external fun nativeFgMode(mode: Int)
+    @JvmStatic external fun nativeFloor2(pitchDeg: Float, rollDeg: Float): Float
     @JvmStatic external fun nativeLearn()
     @JvmStatic external fun nativeForget()
     /** bit 0 learning, bit 1 has a background. */
@@ -54,6 +63,29 @@ object KinectNative {
     @JvmStatic external fun nativeCoverage(): IntArray?
     @JvmStatic external fun nativeFloor(pitchDeg: Float): Float
     @JvmStatic external fun nativeGrid(out: ShortArray): Int
+
+    // Projector calibration capture (kcal.c): Gray-code stripes seen by the colour camera + averaged depth.
+    /** Clears and arms the capture; 0 ok, -1 no memory, -2 no factory registration (capture runs, cells fail). */
+    @JvmStatic external fun nativeCalStart(): Int
+    @JvmStatic external fun nativeCalStop()
+    @JvmStatic external fun nativeCalDepth(on: Boolean)
+    @JvmStatic external fun nativeCalDepthFrames(): Int
+    /** Slot 0 = pattern, 1 = inverse: the next [frames] colour frames after [skip]. */
+    @JvmStatic external fun nativeCalArm(slot: Int, frames: Int, skip: Int)
+    @JvmStatic external fun nativeCalGot(slot: Int): Int
+    /** Slots -> code bit ([axis] -1: contrast only); returns the pair's 90th percentile contrast (levels). */
+    @JvmStatic external fun nativeCalBit(axis: Int, bit: Int): Float
+    /** Colour auto exposure + white balance; 0 = ok. */
+    @JvmStatic external fun nativeCalAutoExposure(on: Boolean): Int
+    /** [CAL_FIELDS] floats per projector cell (px, py, u, v, d m, pixels); returns the count (< 0 error). */
+    @JvmStatic external fun nativeCalCells(nx: Int, ny: Int, minCon: Float, minPx: Int, maxMoveMm: Int, out: FloatArray, stats: IntArray): Int
+    /** Quick check: bright spots of slot 0 minus slot 1 (CAL_SPOT_FIELDS floats each: x, y colour cells, peak, area). */
+    @JvmStatic external fun nativeCalSpots(minCon: Float, minPx: Int, maxPx: Int, out: FloatArray): Int
+    /** Depth of [n] spots: 4 floats each (u, v, d m, pixels; zeros = none); returns how many got one. */
+    @JvmStatic external fun nativeCalSpotDepth(spots: FloatArray, n: Int, radius: Float, maxMoveMm: Int, out: FloatArray): Int
+    const val CAL_SPOT_FIELDS = 4
+
+    const val CAL_FIELDS = 6
 
     // Microphones (plan kinect-microphone K1/K2): own libfreenect context, audio subdevice only.
     /** Opens the audio part; [fw] = audios.bin (uploaded when the part is still in its bootloader). */

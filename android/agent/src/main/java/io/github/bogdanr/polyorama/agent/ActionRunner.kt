@@ -35,7 +35,7 @@ class ActionRunner(private val svc: AgentService) {
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "action-fanout").apply { isDaemon = true } }
 
     fun unitState() = UnitState(
-        standbyProblem = svc.standbyProblem(),
+        standbyProblem = svc.lampProblem(),
         interactive = svc.power.interactive,
         launcherInFront = HomeActivity.current != null,
     )
@@ -87,11 +87,16 @@ class ActionRunner(private val svc: AgentService) {
      */
     fun runLocal(r: Resolved, atShowMs: Long?, exempt: Boolean, who: String): Result {
         val d = r.def
+        // Any other action is someone using the wall (lamp plan 2026-10-18): the lamp comes on first.
+        if (d.kind != Kind.POWER && (svc.lamp.off || !svc.power.interactive)) {
+            svc.lamp.on("action ${d.id} by $who")
+            Thread.sleep(400) // the black lamp-off screen closes: the launcher is back in front
+        } else svc.lamp.touch("action ${d.id}")
         val a = Actions.availability(d, unitState())
         if (!a.ok) return Result(false, a.reason, conflict = true)
         val res = try {
             when (d.kind) {
-                Kind.POWER -> power(d.id, exempt)
+                Kind.POWER -> power(d.id, exempt, who)
                 Kind.LAUNCHER -> launcher(d, r.values)
                 Kind.OVERLAY -> overlay(d.id)
                 Kind.EFFECT -> effect(d, atShowMs)
@@ -137,18 +142,21 @@ class ActionRunner(private val svc: AgentService) {
         }
     }
 
-    private fun power(id: String, exempt: Boolean): Result {
-        val pw = svc.power
+    /**
+     * `standby` = lamp off, `wake` = lamp on (lamp plan 2026-10-18): the fast path, Android stays
+     * awake. The same [io.github.bogdanr.polyorama.core.api.PowerPolicy] limits for automations.
+     */
+    private fun power(id: String, exempt: Boolean, who: String): Result {
+        val lamp = svc.lamp
         val now = SystemClock.elapsedRealtime()
         val d = if (id == Actions.STANDBY) {
-            svc.powerPolicy.standby(now, pw.interactive, svc.standbyProblem(),
-                svc.awakeSinceElapsed.let { if (it < 0) -1 else now - it }, exempt)
+            svc.powerPolicy.standby(now, lamp.lit, svc.lampProblem(), now - lamp.litSinceMs, exempt)
         } else {
-            svc.powerPolicy.wake(now, pw.interactive, exempt)
+            svc.powerPolicy.wake(now, lamp.lit, exempt)
         }
         if (!d.ok) return Result(false, d.reason, conflict = true)
         if (!d.run) return Result(true, d.reason)
-        return Result(true, if (id == Actions.STANDBY) pw.standby() else pw.wake())
+        return Result(true, if (id == Actions.STANDBY) lamp.off("by $who", manual = true) else lamp.on("by $who"))
     }
 
     private fun launcher(d: ActionDef, v: Map<String, String>): Result {

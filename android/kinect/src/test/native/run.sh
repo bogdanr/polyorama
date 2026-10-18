@@ -1,6 +1,7 @@
 #!/bin/sh
 # Host tests of the Kinect native code. Build output goes to $TMPDIR (DATA partition on the dev host).
-#   run.sh                    body pipeline (kbody.c) + microphone front end (kaudio.c) unit tests
+#   run.sh                    body pipeline (kbody.c), projector calibration capture (kcal.c) and
+#                             microphone front end (kaudio.c) unit tests
 #   run.sh replay <file> [--quiet]   replay a krec.sh recording through the body pipeline
 #   run.sh audio              only the kaudio tests (synthetic room, onsets from truth and from aubio)
 #   run.sh audio-replay <file.kar> [--quiet]   replay a kaudrec.sh mic recording through kaudio + aubio
@@ -39,4 +40,7 @@ fi
 out=${TMPDIR:-/tmp}/kbody_test
 cc $cflags -o "$out" "$here/kbody_test.c" "$cpp/kbody.c" -lm
 "$out"
+kc=${TMPDIR:-/tmp}/kcal_test
+cc $cflags -pthread -o "$kc" "$here/kcal_test.c" "$cpp/kcal.c" -lm
+"$kc"
 audio
