@@ -44,6 +44,15 @@ SETTINGS_DEBOUNCE_S = 1.5
 type PolyoramaConfigEntry = ConfigEntry[PolyoramaCoordinator]
 
 
+def adult_sig(a: dict[str, Any]) -> tuple[Any, ...]:
+    """What of the adult state is worth an HA state write."""
+    s = a.get("state") or {}
+    return (
+        a.get("unlocked"), a.get("running"), a.get("ha_unlock"), s.get("phase"), s.get("touch"),
+        s.get("people"), s.get("kid_blackout"), int(s.get("level_pct") or 0) // 5,
+    )
+
+
 def split_address(addr: str) -> tuple[str, int]:
     host, _, port = addr.strip().rpartition(":")
     if not host or not port.isdigit():
@@ -163,6 +172,7 @@ class PolyoramaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             data = await (self._fetch_cluster() if self.clustered else self._fetch_single())
             data["presets"] = await self._presets()
             data["light"] = await self._light()
+            data["adult"] = await self._adult()
             data["settings"] = await self._fetch_settings(data)
         except PolyoramaAuthError as err:
             raise UpdateFailed(f"auth: {err}") from err
@@ -211,6 +221,24 @@ class PolyoramaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             raise
         except PolyoramaError:
             return (self.data or {}).get("light") or {}
+
+    async def _adult(self) -> dict[str, Any]:
+        """The adult section (adult plan v2): lock, running scene, Crescendo reading. Shared by
+        the cluster (one lock, one running scene). Agents without it: empty."""
+        try:
+            return await self.call("GET", "/api/adult")
+        except PolyoramaAuthError:
+            raise
+        except PolyoramaError:
+            return (self.data or {}).get("adult") or {}
+
+    async def adult_call(self, payload: dict[str, Any], path: str = "/api/adult") -> None:
+        """POST to the adult API on the active node; an answer with the adult state is shown."""
+        body = await self.call("POST", path, payload)
+        if self.data is not None and isinstance(body, dict) and "unlocked" in body:
+            self.async_set_updated_data({**self.data, "adult": body})
+        else:
+            self.hass.async_create_task(self.async_request_refresh())
 
     async def set_light(self, fields: dict[str, Any]) -> None:
         """POST /api/light on the active node (the state is replicated to every wall). Only the
@@ -413,6 +441,13 @@ class PolyoramaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             light = {**(self.data.get("light") or {}), **data}
             if light != self.data.get("light"):
                 self.async_set_updated_data({**self.data, "light": light})
+        elif event == "adult":
+            # Every wall announces the shared adult state; write only real changes (the level in
+            # 5 % steps) so the recorder stays small during a long Crescendo.
+            if adult_sig(self.data.get("adult") or {}) != adult_sig(data):
+                self.async_set_updated_data({**self.data, "adult": data})
+            else:
+                self.data = {**self.data, "adult": data}
         elif event == "preset":
             self.last_preset = str(data.get("name") or data.get("id") or "")
             self.async_set_updated_data(self.data)

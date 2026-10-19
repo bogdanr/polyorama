@@ -10,6 +10,7 @@ import io.github.bogdanr.polyorama.agent.launcher.MusicLibrary
 import io.github.bogdanr.polyorama.agent.launcher.Peers
 import io.github.bogdanr.polyorama.agent.launcher.Tiles
 import io.github.bogdanr.polyorama.core.actions.Actions
+import io.github.bogdanr.polyorama.core.adult.AdultGate
 import io.github.bogdanr.polyorama.core.actions.Presets
 import io.github.bogdanr.polyorama.agent.scene.SceneAudio
 import io.github.bogdanr.polyorama.agent.scene.ScenePrefs
@@ -292,6 +293,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 ok("setup" to svc.room.setupFocus())
             }
             p.startsWith("/api/kinect") -> kinect(r, m, p, q, caller)
+            p == "/api/adult" || p.startsWith("/api/adult/") -> adult(r, m, p, q, caller0)
             p == "/api/music" || p.startsWith("/api/music/") -> music(m, p, q, caller)
             p == "/api/games/pong" -> pong(m, q)
             p == "/api/games/pong/board" -> pongBoard(m, q)
@@ -347,6 +349,13 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             }
             m == "GET" && p == "/api/actions" -> ok(Json.write(svc.actions.catalogue()) + "\n")
             m == "POST" && p == "/api/actions/run" -> runAction(r, q["id"].orEmpty(), q["target"] ?: "self", caller!!)
+            // Bring-up helpers for a wall with no adb (HY450, 2026-10-19). See Dev.kt.
+            m == "GET" && p == "/api/dev/props" -> ok(Dev.props(q["keys"].orEmpty()))
+            m == "POST" && p == "/api/dev/launch" -> ok(Dev.launch(svc, q["component"], q["action"], q["data"]))
+            m == "POST" && p == "/api/dev/shell" -> ok(Dev.shell(q["cmd"].orEmpty(), q["timeout_s"]?.toLongOrNull() ?: 10))
+            m == "GET" && p == "/api/dev/grants" -> ok(Dev.grants(svc))
+            m == "POST" && p == "/api/dev/grant" -> ok(Dev.grant(svc, q["what"].orEmpty()))
+            m == "POST" && p == "/api/dev/install" -> ok(Dev.install(svc, q["url"].orEmpty(), q["timeout_s"]?.toLongOrNull() ?: 60))
             m == "GET" && p == "/api/presets" -> ok(Json.write(svc.presets.json()) + "\n")
             m == "GET" && p == "/api/presets/book" -> Reply("200 OK", Presets.encode(svc.presets.book), "text/plain")
             m == "POST" && p == "/api/presets" -> setPresets(q["presets"])
@@ -483,6 +492,11 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val camera = p == "/api/kinect/frame.jpg" || p == "/api/kinect/people" || p == "/api/kinect/room" ||
             p.startsWith("/api/kinect/audio")
         if (camera && caller == null) return err("401 Unauthorized", "log in with the PIN first")
+        // Adult plan v2 (partner protection, not a setting): while an adult scene runs on this wall,
+        // nothing that shows or records the room leaves the agent: camera images, people/body
+        // readings, the room snapshot and the microphones. The scenes read the feed in-process.
+        val sensing = camera || p.startsWith("/api/kinect/body") || p.contains("record")
+        if (sensing && svc.adultOrNull?.active() != null) return err("403 Forbidden", "adult_scene_running: camera, body and audio endpoints are off while an adult scene runs")
         return when {
             m == "GET" && p == "/api/kinect" -> ok(Json.write(k.summary()) + "\n")
             m == "GET" && p == "/api/kinect/frame.jpg" -> {
@@ -529,6 +543,13 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 else { k.body.lease(10_000); ok(k.body.json().toString() + "\n") }
             }
             m == "GET" && p == "/api/kinect/latency" -> { k.body.lease(10_000); ok(k.body.latencyJson().toString() + "\n") }
+            // Tune the drawing lead on the wall (owner: shadow 20 cm behind a walker): ?lead_ms=0..250, saved.
+            m == "POST" && p == "/api/kinect/latency" -> {
+                val v = q["lead_ms"]?.toLongOrNull()
+                if (caller == null) err("401 Unauthorized", "log in with the PIN first")
+                else if (v == null) err("400 Bad Request", "lead_ms=0..250")
+                else { k.setBodyLead(v); ok(k.body.latencyJson().toString() + "\n") }
+            }
             m == "GET" && p == "/api/kinect/grid" -> {
                 if (caller == null) err("401 Unauthorized", "log in with the PIN first")
                 else pass(k.call("GET", "/grid", 10000))
@@ -683,6 +704,51 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         return ok("ok" to true, "result" to result)
     }
 
+    // ---- Adult section (adult plan v2) ------------------------------------------------------------
+
+    /**
+     * `GET /api/adult` (lock, running scene, reading), `POST /api/adult?action=unlock|lock`,
+     * `GET /api/adult/state`, `POST /api/adult/state` (members only: a wall's reading),
+     * `GET|POST /api/adult/sim` (the simulated partner). Unlock: from a person (web UI, PIN, the
+     * unit itself) or a member relaying one; a token caller (Home Assistant) only with
+     * `adult_ha_unlock` on. Lock: anyone signed in.
+     */
+    private fun adult(r: Request, m: String, p: String, q: Map<String, String>, caller: String?): Reply {
+        val hub = svc.adult
+        val peer = caller?.startsWith("peer") == true
+        return when {
+            m == "GET" && p == "/api/adult" -> ok(Json.write(hub.json()) + "\n")
+            m == "POST" && p == "/api/adult" -> when (q["action"]) {
+                "unlock" -> {
+                    // A Home Assistant token, here or relayed by a member for it (`/api/u/<unit>/…`).
+                    val token = caller?.startsWith("token:") == true || r.header(Security.HOP)?.startsWith("token") == true
+                    if (token && svc.settings.effective("adult_ha_unlock") != "true" && !hub.unlocked) {
+                        err("403 Forbidden", "unlock from Home Assistant needs adult_ha_unlock (set it from the web UI while unlocked)")
+                    } else if (!hub.setUnlocked(true, caller ?: "?", fromPeer = peer)) {
+                        err("500 Internal Server Error", "boot id unreadable; stays locked")
+                    } else ok(Json.write(hub.json()) + "\n")
+                }
+                "lock" -> { hub.setUnlocked(false, caller ?: "?", fromPeer = peer); ok(Json.write(hub.json()) + "\n") }
+                else -> bad("action=unlock|lock")
+            }
+            m == "GET" && p == "/api/adult/state" ->
+                if (!hub.unlocked) err("403 Forbidden", AdultGate.LOCKED) else ok(Json.write(hub.stateJson()) + "\n")
+            m == "POST" && p == "/api/adult/state" -> when {
+                !peer -> err("403 Forbidden", "cluster members only")
+                !hub.unlocked -> err("403 Forbidden", AdultGate.LOCKED)
+                hub.offer(String(r.body, Charsets.UTF_8), caller!!.removePrefix("peer:")) -> ok("ok" to true)
+                else -> bad("state: k=v&...")
+            }
+            p == "/api/adult/sim" -> when {
+                !hub.unlocked -> err("403 Forbidden", AdultGate.LOCKED)
+                m == "GET" -> ok(Json.write(hub.simJson()) + "\n")
+                m == "POST" -> hub.setSim(q)?.let { bad(it) } ?: ok(Json.write(hub.simJson()) + "\n")
+                else -> err("405 Method Not Allowed", "GET or POST")
+            }
+            else -> err("404 Not Found", "see GET /api/adult")
+        }
+    }
+
     // ---- Actions and presets -------------------------------------------------------------------
 
     /** Arguments that are transport, not action parameters. */
@@ -695,8 +761,10 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         if (target != "self" && target != "all") return bad("target=self|all")
         // Retired actions (settings cleanup v1): old automations keep working, the call does nothing.
         if (id in Actions.RETIRED) return ok("ok" to true, "result" to "'$id' was retired; nothing to do")
-        val def = Actions.byId(id) ?: return err("404 Not Found", "unknown action '$id'; see GET /api/actions")
-        val (res, e) = Actions.resolve(id, r.args, svc.actions.storedDefaults(def), transport)
+        val adultOpen = svc.adult.unlocked
+        if (Actions.isAdult(id) && !adultOpen) return err("403 Forbidden", AdultGate.LOCKED)
+        val def = Actions.byId(id, adultOpen) ?: return err("404 Not Found", "unknown action '$id'; see GET /api/actions")
+        val (res, e) = Actions.resolve(id, r.args, svc.actions.storedDefaults(def), transport, withAdult = adultOpen)
         if (res == null) return bad(e!!)
         val ex = exempt(r)
         val results = if (target == "all") svc.actions.runAll(res, ex, caller) else {
@@ -1251,6 +1319,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val cur = c.view().state
         val id = q["id"]
         val d = Scenes.byId(id ?: cur.scene) ?: return bad("id=${Scenes.all.joinToString("|") { it.id }}")
+        if (d.adult && !svc.adult.unlocked) return err("403 Forbidden", AdultGate.LOCKED)
         val prefs = ScenePrefs(svc)
         val params = (if (id == null) d.normalize(cur.params) else prefs.params(d)).toMutableList()
         for ((k, v) in q) {
@@ -1263,7 +1332,10 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         }
         if (id != null) {
             val seed = q["seed"]?.let { it.toLongOrNull() ?: return bad("seed=number") } ?: (java.util.Random().nextLong() and 0xFFFF_FFFFL)
-            c.startScene(d, params, seed)
+            if (!c.startScene(d, params, seed)) return err("403 Forbidden", AdultGate.LOCKED)
+            // A trial on this wall covers the shared scene: a deliberate start (web UI, HA) ends it,
+            // otherwise the wall keeps showing the trial and the switch looks ignored (owner 2026-10-19).
+            io.github.bogdanr.polyorama.agent.scene.ScenePreview.stop()
         } else {
             if (cur.scene != d.id) return bad("no scene: start one with id=")
             c.setSceneParams(d, params)
@@ -1295,6 +1367,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         }
         val home = HomeActivity.current ?: return err("409 Conflict", "launcher not in front")
         val d = Scenes.byId(q["id"].orEmpty()) ?: return bad("id=${Scenes.all.joinToString("|") { it.id }}")
+        if (d.adult && !svc.adult.unlocked) return err("403 Forbidden", AdultGate.LOCKED)
         // Music visuals have their own screen (M1.2), not a SceneView picture to try out.
         if (d == Scenes.MUSIC) return bad("music has no trial: start it with POST /api/scene")
         val params = ScenePrefs(svc).params(d).toMutableList()

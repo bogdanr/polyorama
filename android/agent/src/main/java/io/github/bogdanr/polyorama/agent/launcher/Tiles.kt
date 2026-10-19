@@ -39,8 +39,8 @@ object Tiles {
      * This unit's menu: the catalogue for this room ([floor]), its apps, the bar, camera items dimmed.
      * Pong stays lit when [pongElsewhere]: it opens on the wall with the camera.
      */
-    fun layout(prefs: LauncherPrefs, floor: Boolean, kinect: Boolean, pongElsewhere: Boolean = false) =
-        Layout(Catalog.rows(floor, appIds(prefs)), prefs.menuBar,
+    fun layout(prefs: LauncherPrefs, floor: Boolean, kinect: Boolean, pongElsewhere: Boolean = false, adult: Boolean = false) =
+        Layout(Catalog.rows(floor, appIds(prefs), adult), prefs.menuBar,
             Catalog.off(kinect).let { if (pongElsewhere) it - Catalog.PONG else it })
 
     fun moodName(ctx: Context, m: Mood): String = ctx.getString(when (m) {
@@ -49,6 +49,7 @@ object Tiles {
         Mood.CREATE -> R.string.mood_create
         Mood.PLAY -> R.string.mood_play
         Mood.PARTY -> R.string.mood_party
+        Mood.ADULT -> R.string.mood_adult
         Mood.APPS -> R.string.mood_apps
     })
 
@@ -83,6 +84,9 @@ object Tiles {
                     Catalog.MUSIC -> Triple(Icon.PULSE, R.string.item_music, R.string.item_music_hint)
                     Catalog.CONSTELLATION -> Triple(Icon.SPARK, R.string.scene_constellation, R.string.item_constellation_hint)
                     Catalog.PONG -> Triple(Icon.PONG, R.string.item_pong, R.string.item_pong_hint)
+                    "embers" -> Triple(Icon.SPARK, R.string.scene_embers, R.string.item_embers_hint)
+                    "skin" -> Triple(Icon.LAMP, R.string.scene_skin, R.string.item_skin_hint)
+                    "crescendo" -> Triple(Icon.PULSE, R.string.scene_crescendo, R.string.item_crescendo_hint)
                     else -> Triple(Icon.SPARK, 0, 0)
                 }
                 Card(id, Art.Line(icon), if (name != 0) s(name) else id, hint ?: if (h != 0) s(h) else "", Action.ITEM, off = off)

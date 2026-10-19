@@ -130,7 +130,8 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
          * The Sun asks for 15 and 20 only while an eruption runs ([SceneDraw.wantFps]); the Moon
          * barely moves: 10 (6 vsyncs).
          */
-        val SCENE_FPS = mapOf("ghosts" to 20, "cemetery" to 20, "sun" to 20, "moon" to 10, "gallery" to 15, "constellation" to 30)
+        val SCENE_FPS = mapOf("ghosts" to 20, "cemetery" to 20, "sun" to 20, "moon" to 10, "gallery" to 15, "constellation" to 30,
+            "embers" to 20, "skin" to 20, "crescendo" to 20)
         const val HOT_C = 82
         const val THERMAL_EVERY_NS = 5_000_000_000L
     }
@@ -198,7 +199,7 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         "ghosts" to GhostDraw(), "cemetery" to CemeteryDraw(),
         "sun" to SunDraw(), "moon" to MoonDraw(ctx), "gallery" to GalleryDraw(ctx),
         "constellation" to ConstellationDraw(ctx),
-    )
+    ) + io.github.bogdanr.polyorama.agent.adult.AdultDraw().let { a -> mapOf("embers" to a, "skin" to a, "crescendo" to a) }
     /** The scene drawn last, told when it is replaced or stopped ([SceneDraw.stopped]). */
     private var lastId: String? = null
 

@@ -21,6 +21,9 @@ object SceneText {
         "moon" -> ctx.getString(R.string.scene_moon)
         "gallery" -> ctx.getString(R.string.scene_gallery)
         "constellation" -> ctx.getString(R.string.scene_constellation)
+        "embers" -> ctx.getString(R.string.scene_embers)
+        "skin" -> ctx.getString(R.string.scene_skin)
+        "crescendo" -> ctx.getString(R.string.scene_crescendo)
         else -> d.id
     }
 
@@ -57,7 +60,43 @@ object SceneText {
         "constellation.story" -> ctx.getString(R.string.set_constellation_story)
         "constellation.sides" -> ctx.getString(R.string.set_constellation_sides)
         "constellation.brightness" -> ctx.getString(R.string.set_ghosts_brightness)
+        else -> if (d.adult) adultSetting(ctx, key) else key
+    }
+
+    /** The adult scenes share their setting names (adult plan v2). */
+    private fun adultSetting(ctx: Context, key: String): String = when (key) {
+        "palette" -> ctx.getString(R.string.set_adult_palette)
+        "intensity" -> ctx.getString(R.string.set_adult_intensity)
+        "brightness" -> ctx.getString(R.string.set_ghosts_brightness)
+        "thread" -> ctx.getString(R.string.set_adult_thread)
+        "marks" -> ctx.getString(R.string.set_adult_marks)
+        "crescendo" -> ctx.getString(R.string.scene_crescendo)
+        "sound" -> ctx.getString(R.string.set_cemetery_sound)
+        "lace" -> ctx.getString(R.string.set_adult_lace)
+        "sheen" -> ctx.getString(R.string.set_adult_sheen)
+        "arc" -> ctx.getString(R.string.set_adult_arc)
         else -> key
+    }
+
+    private fun adultOption(ctx: Context, o: String): String? = when (o) {
+        "ember" -> ctx.getString(R.string.opt_adult_ember)
+        "rose" -> ctx.getString(R.string.opt_adult_rose)
+        "violet" -> ctx.getString(R.string.opt_adult_violet)
+        "gold" -> ctx.getString(R.string.opt_frame_gold)
+        "candle" -> ctx.getString(R.string.opt_adult_candle)
+        "gentle" -> ctx.getString(R.string.opt_adult_gentle)
+        "hot" -> ctx.getString(R.string.opt_adult_hot)
+        "wild" -> ctx.getString(R.string.opt_adult_wild)
+        "short" -> ctx.getString(R.string.opt_adult_short)
+        "night" -> ctx.getString(R.string.opt_adult_night)
+        "lace" -> ctx.getString(R.string.set_adult_lace)
+        "net" -> ctx.getString(R.string.opt_adult_net)
+        "soft" -> ctx.getString(R.string.opt_adult_soft)
+        "wet" -> ctx.getString(R.string.opt_adult_wet)
+        "room" -> ctx.getString(R.string.opt_adult_room)
+        "20", "40", "60" -> ctx.getString(R.string.opt_adult_minutes, o.toInt())
+        "music" -> ctx.getString(R.string.item_music)
+        else -> null
     }
 
     /** An option's label; [d] picks a scene's own wording where the shared one doesn't fit. */
@@ -77,6 +116,7 @@ object SceneText {
         else -> when {
             d.id == "gallery" && o.matches(Regex("c[1-8]")) -> collectionLabel(ctx, o)
             d.id == "constellation" && o.matches(Regex("s[1-8]")) -> storyLabel(ctx, o)
+            d.adult -> adultOption(ctx, o) ?: option(ctx, o)
             else -> option(ctx, o)
         }
     }

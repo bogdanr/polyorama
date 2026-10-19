@@ -19,7 +19,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import PolyoramaConfigEntry, PolyoramaCoordinator
-from .entity import ClusterEntity, add_dynamic
+from .entity import AdultEntity, ClusterEntity, add_dynamic
 from .setting import SettingMixin, setting_entities
 
 PLAIN_LIGHT = "Plain light"
@@ -32,7 +32,7 @@ async def async_setup_entry(
 ) -> None:
     c = entry.runtime_data
     if c.cluster_id:
-        async_add_entities([PresetSelect(c), LightContentSelect(c), MaskSelect(c)])
+        async_add_entities([PresetSelect(c), LightContentSelect(c), MaskSelect(c), AdultSceneSelect(c, "adult_scene")])
     add_dynamic(entry, async_add_entities, setting_entities({"enum"}, SettingSelect))
 
 
@@ -58,6 +58,36 @@ class PresetSelect(ClusterEntity, SelectEntity):
         await self.cluster_call("POST", "/api/presets/run", {"id": str(preset["id"])})
         self.coordinator.last_preset = option
         self.async_write_ha_state()
+
+
+ADULT_OFF = "off"
+
+
+class AdultSceneSelect(AdultEntity, SelectEntity):
+    """The running adult scene (`embers`, `skin`, `crescendo`) or `off`; available while the
+    section is unlocked. Choosing one starts it on every wall with its remembered settings;
+    `off` stops it (the walls go back to the menu)."""
+
+    _attr_translation_key = "adult_scene"
+    _attr_icon = "mdi:fire"
+
+    @property
+    def options(self) -> list[str]:
+        return [ADULT_OFF, *[str(s) for s in self.adult.get("scenes") or []]]
+
+    @property
+    def current_option(self) -> str | None:
+        return str(self.adult.get("running") or ADULT_OFF)
+
+    async def async_select_option(self, option: str) -> None:
+        if option == ADULT_OFF:
+            if self.adult.get("running"):
+                await self.cluster_call("POST", "/api/scene", {"stop": "1"})
+        elif option in self.options:
+            await self.cluster_call("POST", "/api/scene", {"id": option})
+        else:
+            raise HomeAssistantError(f"no adult scene '{option}'")
+        await self.coordinator.async_request_refresh()
 
 
 class SettingSelect(SettingMixin, SelectEntity):

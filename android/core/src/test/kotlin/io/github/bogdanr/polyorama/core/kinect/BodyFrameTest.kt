@@ -69,7 +69,7 @@ class BodyFrameTest {
     /** KBX2 after the record, exactly like kb_record_ext() in kbody.c. */
     private fun ext(people: Int, outline: Int): ByteArray {
         val person = 2 + 2 + 8 + 6 * 24 + 2
-        val bb = ByteBuffer.allocate(BodyFrame.EXT_HEAD + people * (person + outline * 4)).order(ByteOrder.LITTLE_ENDIAN)
+        val bb = ByteBuffer.allocate(BodyFrame.EXT_HEAD + people * (person + outline * 6)).order(ByteOrder.LITTLE_ENDIAN)
         bb.putInt(BodyFrame.EXT_MAGIC).putShort(1).putShort(person.toShort())
         bb.putFloat(180f).putFloat(3.5f).putFloat(1.5f).putFloat(0.4f)
         bb.put(people.toByte()).put(1).put(0).put(0)
@@ -78,7 +78,7 @@ class BodyFrameTest {
             bb.putFloat(30f).putFloat(0.8f)
             for (j in 0 until 6) for (v in floatArrayOf(j.toFloat(), -0.5f, 3f, 0.5f, 0.4f, if (j == 0 || j == 3) 1f else 0f)) bb.putFloat(v)
             bb.putShort(outline.toShort())
-            repeat(outline) { bb.put(10).put((20 + it).toByte()).putShort(3000) }
+            repeat(outline) { bb.putShort(10).putShort((20 + it).toShort()).putShort(3000) }
         }
         return bb.array()
     }

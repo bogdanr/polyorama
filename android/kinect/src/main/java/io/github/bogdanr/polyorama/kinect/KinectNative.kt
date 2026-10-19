@@ -14,7 +14,7 @@ object KinectNative {
     /** Biggest body record (header + 8 people + 80x60 mask). */
     const val REC_MAX = 32 + 8 * 100 + 80 * 60 / 8
     /** KBF1 + the "KBX2" staples extension (kbody.h KB_REC2_MAX): what [nativeWaitBody] can return. */
-    const val REC2_MAX = REC_MAX + 28 + 8 * ((2 + 2 + 8 + 6 * 24 + 2) + 96 * 4)
+    const val REC2_MAX = REC_MAX + 28 + 8 * ((2 + 2 + 8 + 6 * 24 + 2) + 192 * 6)
 
     const val VIDEO_NONE = 0
     const val VIDEO_RGB = 1

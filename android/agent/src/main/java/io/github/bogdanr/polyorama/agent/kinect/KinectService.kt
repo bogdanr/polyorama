@@ -129,9 +129,9 @@ class KinectService : Service() {
     private fun stream(out: OutputStream) {
         val lock = Object()
         var open = true
-        var slot = ByteArray(8192)
+        var slot = ByteArray(32768)
         var slotN = 0
-        var send = ByteArray(8192)
+        var send = ByteArray(32768)
         val hdr = ByteArray(4)
         val sub: (ByteArray, Int) -> Boolean = { rec, n ->
             synchronized(lock) {

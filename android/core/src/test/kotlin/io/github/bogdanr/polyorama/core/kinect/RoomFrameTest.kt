@@ -30,6 +30,29 @@ class RoomFrameTest {
         assertEquals(1f - Mirror.wallU(0.2f), r.pictureOfImage(0.2f, 0.4f)[0], 1e-6f)
     }
 
+    @Test fun wanderingPitchDoesNotMoveThePicture() {
+        // p1 2026-10-19: the accelerometer pitch wanders 2.1..3.1 deg; the calibration was made at one value
+        val p0 = 2.0f; val p1 = 2.9f
+        val cal = ProjCal(s = -1, d = 0.1, fx = 1.0, fy = -1.7, ax = 0.17, ay = 0.02, cx = 0.98, cy = 0.58, pitch = p0.toDouble())
+        val r = RoomFrame.resolve(cal, 0.87f)
+        val u = 0.55f; val v = 0.3f; val d = 2.6f // a hand at 2.6 m
+        val truth = assertNotNull(cal.toPicture(KinectCam.metres(u, v, d, p0).let { it[0] }, KinectCam.metres(u, v, d, p0)[1], KinectCam.metres(u, v, d, p0)[2]))
+        val m1 = KinectCam.metres(u, v, d, p1) // what the body code levels with today's reading
+        val room = r.toRoom(m1[0], m1[1], m1[2])
+        val q = FloatArray(3)
+        assertTrue(r.toWallPx(room[0], room[1], room[2], p1, 1000, 1000, q))
+        assertEquals(truth[0] * 1000, q[0], 0.5f); assertEquals(truth[1] * 1000, q[1], 0.5f)
+        assertTrue(r.imageToWallPx(u, v, d, p1, 1000, 1000, q))
+        assertEquals(truth[1] * 1000, q[1], 0.5f)
+        // without the recorded pitch the same reading lands elsewhere (what the owner saw)
+        val old = RoomFrame.resolve(cal.copy(pitch = Double.NaN), 0.87f)
+        assertTrue(old.toWallPx(room[0], room[1], room[2], p1, 1000, 1000, q))
+        assertTrue(kotlin.math.abs(q[1] - truth[1] * 1000) > 3f, "old path off by ${q[1] - truth[1] * 1000} px")
+        // the calibration round-trips its pitch
+        assertEquals(p0.toDouble(), assertNotNull(ProjCal.decode(cal.encode())).pitch, 1e-3)
+        assertTrue(assertNotNull(ProjCal.decode(cal.copy(pitch = Double.NaN).encode())).pitch.isNaN())
+    }
+
     @Test fun calibrationWins() {
         val cal = ProjCal(s = -1, d = 3.0, fx = -0.6, fy = -0.6, ax = 0.0, ay = 0.0, cx = 0.5, cy = 0.5)
         val r = RoomFrame.resolve(cal, 2.3f, wallAhead = false, plannerFacesWall = false)

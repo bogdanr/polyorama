@@ -40,6 +40,36 @@ class PointTrackTest {
         assertEquals(1f, q[1], 0.01f)
     }
 
+    /** p1 2026-10-19: a walker at ~1.3 m/s with a 150 ms lead; depth noise must not eat the lead. */
+    @Test fun walkerWithDepthNoiseKeepsMostOfTheLead() {
+        val r = Random(3)
+        val p = PointTrack()
+        val leads = ArrayList<Float>()
+        for (i in 0 until 60) {
+            val x = i * 0.033f * 1.3f
+            p.update(1000L + i * 33, x + noise(r), 1f + noise(r), 2.5f + noise(r), 0.5f, 0.5f, 1f)
+            if (i > 15) leads.add(p.predict(150f)[0] - x)
+        }
+        val mean = leads.average().toFloat()
+        assertTrue(mean > 0.8f * 0.195f, "walker: mean lead $mean m (want ~0.195)")
+    }
+
+    /** p1 2026-10-19: \"jumpy when I stop\" at a 150 ms lead: the drawn point must not run past a stop. */
+    @Test fun suddenStopBarelyOvershoots() {
+        val p = PointTrack()
+        var x = 0f
+        var t = 1000L
+        repeat(30) { t += 33; x += 0.033f * 1.3f; p.update(t, x, 1f, 2.5f, 0.5f, 0.5f, 1f) }
+        val stop = x
+        var worst = 0f
+        repeat(15) { k ->
+            t += 33
+            p.update(t, stop, 1f, 2.5f, 0.5f, 0.5f, 1f)
+            if (k >= 1) worst = maxOf(worst, p.predict(150f)[0] - stop)
+        }
+        assertTrue(worst < 0.05f, "stop: drawn point $worst m past the stop")
+    }
+
     @Test fun reversalNeverOvershootsPastTheClamp() {
         val p = PointTrack()
         var x = 0f

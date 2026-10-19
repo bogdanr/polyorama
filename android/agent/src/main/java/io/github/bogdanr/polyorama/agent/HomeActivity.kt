@@ -83,6 +83,8 @@ class HomeActivity : Activity(), Cluster.Listener {
         const val SYS_GEOMETRY = "geometry"
         const val SYS_IDENTIFY = "identify"
         const val SYS_STATUS = "status"
+        /** Unlock the adult section for this boot, or lock it (adult plan v2, 1.4). */
+        const val SYS_ADULT = "adult"
 
         /** How long the focus rests on an item before the other walls preview it (menu plan v6). */
         private const val PREVIEW_MS = 1000L
@@ -209,9 +211,10 @@ class HomeActivity : Activity(), Cluster.Listener {
             AgentService.instance?.kinect?.body?.let { hub ->
                 bodyLayer = io.github.bogdanr.polyorama.agent.scene.BodyLayer(this, fx, hub) { prefs.wall }
             }
+            // The layer joins the window only while it draws ([layerSync]): the window's graphics
+            // pool is 24 MB and a calibration needs all of it (p1 2026-10-19: EGL_BAD_ALLOC).
             bodyRoot = android.widget.FrameLayout(this).apply {
                 addView(body, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-                bodyLayer?.let { addView(it, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)) }
             }
             fx.onUpdate = bodyUpdate
             bodySync()
@@ -230,13 +233,38 @@ class HomeActivity : Activity(), Cluster.Listener {
     /** Feed thread: redraw, and open/close the window when the wish changes. */
     private val bodyUpdate: () -> Unit = {
         val fx = AgentService.instance?.kinectFx
-        if (bodyShown) { body?.postInvalidate(); bodyLayer?.wake() }
-        if (fx != null && (fx.overlayWanted() && resumed) != bodyShown) handler.post(::bodySync)
+        if (bodyShown) { body?.postInvalidate(); if (layerOn) bodyLayer?.wake() }
+        if (fx != null && (overlayWanted(fx) && resumed) != bodyShown) handler.post(::bodySync)
+        if (fx != null && layerWanted(fx) != layerOn) handler.post(::layerSync)
+    }
+
+    /** Main thread: the body layer is a child of [bodyRoot]. */
+    private var layerOn = false
+
+    // An adult scene draws the bodies itself; a calibration still wins (it needs the window).
+    // The body lab (DEBUG) may sit on top of an adult scene: it is the reference the adult light
+    // must match (owner 2026-10-19). The other demos (fire, snow, ...) stay off.
+    private fun layerWanted(fx: io.github.bogdanr.polyorama.agent.kinect.KinectFx) = fx.mode.fast && !fx.calibrating &&
+        (!adultShown || fx.mode == io.github.bogdanr.polyorama.core.kinect.InteractiveMode.DEBUG)
+
+    private fun overlayWanted(fx: io.github.bogdanr.polyorama.agent.kinect.KinectFx) =
+        fx.calibrating || (fx.overlayWanted() && !adultShown)
+
+    private fun layerSync() {
+        val fx = AgentService.instance?.kinectFx ?: return
+        val root = bodyRoot ?: return
+        val l = bodyLayer ?: return
+        val want = layerWanted(fx)
+        if (want == layerOn) return
+        if (want) root.addView(l, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)) else root.removeView(l)
+        layerOn = want
+        if (want) l.wake()
     }
 
     private fun bodySync() {
         val fx = AgentService.instance?.kinectFx ?: return
-        bodyWindow(resumed && !isFinishing && fx.overlayWanted())
+        layerSync() // before the window opens: a calibration must not find the layer in it
+        bodyWindow(resumed && !isFinishing && overlayWanted(fx))
     }
 
     /** Full-screen, transparent, never focusable: the remote keeps going to this activity. */
@@ -480,6 +508,23 @@ class HomeActivity : Activity(), Cluster.Listener {
     }
 
     private fun render() {
+        adultFrame = false
+        renderInner()
+        adultWall(adultFrame)
+    }
+
+    /** Set by [renderInner] when this pass put an adult scene on the wall. */
+    private var adultFrame = false
+    /** An adult scene is on this wall: the Kinect overlays (body lab, demos, debug skeleton) stay off. */
+    @Volatile private var adultShown = false
+
+    private fun adultWall(on: Boolean) {
+        if (on == adultShown) return
+        adultShown = on
+        bodySync()
+    }
+
+    private fun renderInner() {
         val c = cluster ?: return
         val v = c.view()
         val s = v.state
@@ -708,6 +753,43 @@ class HomeActivity : Activity(), Cluster.Listener {
             lampSnap = null
             return
         }
+        // The adult scenes (adult plan v2): drawn on the GPU in the scene surface ([AdultDraw]). On a
+        // unit that is locked (rebooted) while another runs one, the draw shows black.
+        val trial = io.github.bogdanr.polyorama.agent.scene.ScenePreview.active(showMs())
+        val adultDef = trial?.def?.takeIf { it.adult } ?: if (trial == null) def?.takeIf { it.adult } else null
+        if (adultDef != null && !recreating) {
+            adultFrame = true
+            val hub = AgentService.instance?.adultOrNull
+            val params = when {
+                trial != null -> trial.params
+                preview -> scenePrefs.params(adultDef)
+                else -> adultDef.normalize(s.params)
+            }
+            if (trial == null && !preview && hub?.unlocked == true) scenePrefs.save(adultDef, params)
+            lampSnap = null
+            val snap = placed(when {
+                trial != null -> SceneView.Snap(adultDef, trial.seed, trial.t0Ms, params, me, wallsN)
+                preview -> SceneView.Snap(adultDef, 0L, s.appliedMs, params, me, wallsN)
+                else -> SceneView.Snap(adultDef, s.seed, s.sceneT0, params, me, wallsN)
+            })
+            if (covered) scene.cover(snap) else scene.play(snap)
+            if (trial != null || preview || covered || hub?.unlocked != true) {
+                stripWindow(false)
+                sceneShown = 0L
+                return
+            }
+            strip.def = adultDef
+            strip.params = params
+            strip.selected = if (activeMe) s.strip else -1
+            strip.accent = Design.accent(me)
+            if (sceneShown != s.sceneT0) {
+                sceneShown = s.sceneT0
+                if (activeMe) { strip.hint(HINT_MS); handler.postDelayed(::render, HINT_MS + 100) }
+            }
+            stripWindow(activeMe && !s.menu && strip.wanted())
+            strip.invalidate()
+            return
+        }
         // A scene on trial (POST /api/scene/trial): this wall only, no strip, nothing shared.
         io.github.bogdanr.polyorama.agent.scene.ScenePreview.active(showMs())?.let { t ->
             scene.play(placed(SceneView.Snap(t.def, t.seed, t.t0Ms, t.params, me, wallsN)))
@@ -909,6 +991,7 @@ class HomeActivity : Activity(), Cluster.Listener {
 
     /** Start [d] on every wall with its remembered settings and a fresh seed. */
     private fun startScene(d: io.github.bogdanr.polyorama.core.scene.SceneDef) {
+        if (d.adult && AgentService.instance?.adultOrNull?.unlocked != true) { menu.flash(getString(R.string.flash_adult_locked)); return }
         scenePrefs.last = d.id
         cluster?.startScene(d, scenePrefs.params(d), java.util.Random().nextLong() and 0xFFFF_FFFFL)
     }
@@ -983,6 +1066,16 @@ class HomeActivity : Activity(), Cluster.Listener {
             SYS_GEOMETRY -> openGeometry()
             SYS_IDENTIFY -> thread(name = "identify") { groupRun(Actions.IDENTIFY, self = true) }
             SYS_STATUS -> cluster?.setOverlay(Overlay.STATUS)
+            SYS_ADULT -> {
+                val hub = AgentService.instance?.adultOrNull ?: return
+                val open = !hub.unlocked
+                thread(name = "adult-gate") {
+                    val ok = hub.setUnlocked(open, "remote", fromPeer = false)
+                    handler.post {
+                        menu.flash(getString(if (!ok) R.string.flash_adult_locked else if (open) R.string.adult_unlock_hint else R.string.flash_adult_locked))
+                    }
+                }
+            }
         }
     }
 

@@ -40,6 +40,10 @@ data class ProjCal(
     val n: Int = 0,
     val e: Double = 0.0, val g: Double = 0.0,
     val hx: Double = 0.0, val hy: Double = 0.0,
+    /** The accelerometer pitch (deg) the calibration's points were levelled with; NaN = not recorded
+     *  (older calibrations). Mapping with this pitch instead of the live one keeps the picture still
+     *  while the reading wanders (p1: 2.1..3.1 deg = a few cm at 2.5 m, markers low). */
+    val pitch: Double = Double.NaN,
 ) {
     /** Distance from the projector along its axis; <= [MIN_DEN] = behind or at the lens. */
     fun den(x: Float, y: Float, z: Float): Double = if (s == 0) d else d - s * z + e * x + g * y
@@ -65,7 +69,9 @@ data class ProjCal(
         listOf("d" to d, "fx" to fx, "fy" to fy, "ax" to ax, "ay" to ay, "cx" to cx, "cy" to cy, "rms" to rms,
             "e" to e, "g" to g, "hx" to hx, "hy" to hy)
             .map { (k, v) -> k to String.format(Locale.US, "%.6f", v) },
-    ).plus("n" to n.toString()).joinToString("&") { (k, v) -> "$k=$v" }
+    ).plus("n" to n.toString())
+        .plus(if (pitch.isFinite()) listOf("p" to String.format(Locale.US, "%.3f", pitch)) else emptyList())
+        .joinToString("&") { (k, v) -> "$k=$v" }
 
     companion object {
         const val MIN_DEN = 0.2
@@ -82,6 +88,7 @@ data class ProjCal(
                 num("ax") ?: return null, num("ay") ?: return null, num("cx") ?: return null, num("cy") ?: return null,
                 num("rms") ?: 0.0, m["n"]?.toIntOrNull() ?: 0,
                 num("e") ?: 0.0, num("g") ?: 0.0, num("hx") ?: 0.0, num("hy") ?: 0.0,
+                num("p") ?: Double.NaN,
             )
         }
     }
@@ -126,6 +133,22 @@ object KinectCam {
         out[2] = d
         return true
     }
+
+    /**
+     * The inverse of [metres]: image (u, v, 0..1) and depth d (m along the optical axis) of the
+     * gravity-aligned point ([x], [y], [z]); null behind the camera (d <= 5 cm).
+     */
+    fun toImage(x: Float, y: Float, z: Float, pitchDeg: Float): FloatArray? {
+        val p = Math.toRadians(pitchDeg.toDouble())
+        val cp = cos(p).toFloat(); val sp = sin(p).toFloat()
+        val yc = y * cp - z * sp
+        val d = y * sp + z * cp
+        if (d <= 0.05f) return null
+        return floatArrayOf(0.5f + x * FOC / (W * d), 0.5f - yc * FOC / (H * d), d)
+    }
+
+    /** Focal length in cells of a [cellsW]-wide grid over the same image (72.5 at 80x60). */
+    fun focalCells(cellsW: Int): Float = FOC * cellsW / W
 }
 
 object ProjCalFit {

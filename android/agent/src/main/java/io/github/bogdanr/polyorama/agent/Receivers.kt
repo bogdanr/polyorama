@@ -4,6 +4,7 @@ import android.app.admin.DeviceAdminReceiver
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 
 /**
  * Autostart path 2 (plan v3 1.3): BOOT_COMPLETED arrives ~48 s after boot on this firmware
@@ -32,6 +33,15 @@ class KickReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_KICK = "io.github.bogdanr.polyorama.action.KICK_AGENT"
         const val KICK_PERMISSION = "io.github.bogdanr.polyorama.permission.KICK_AGENT"
+    }
+}
+
+/** Result of a self-update started by `POST /api/dev/install` (Dev.install). Log only. */
+class InstallResult : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, Int.MIN_VALUE)
+        val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
+        AgentLog.add("install: status=$status $msg")
     }
 }
 

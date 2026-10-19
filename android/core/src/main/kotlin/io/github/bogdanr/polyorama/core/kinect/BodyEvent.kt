@@ -52,28 +52,52 @@ class BodyEvent(
 
 /** All event thresholds in one place (plan 4.1); tuned on the recordings (plan 0.4, 4.2). */
 object EventTuning {
-    /** Hand speed relative to the pelvis that counts as a flick, m/s. */
-    var flickSpeed = 1.8f
+    /** Hand speed relative to the pelvis that counts as a flick, m/s. p1 2026-10-19: casual hand moves
+     *  reached 1.7-2.3 (a flick at every move, owner), real punches 3.4-5.7. */
+    var flickSpeed = 2.8f
     /** A hand must slow below this before it can flick again, m/s. */
-    var flickRearm = 0.8f
+    var flickRearm = 1.0f
     /** Faster than this the hand point jumped (to the other arm, the body): no event, m/s (p1: 12-16). */
     var handMaxSpeed = 9f
     /** A flick moves away from the body: cosine between the velocity and the pelvis-to-hand line (0 = sideways ok). */
     var flickOutward = -0.2f
     /** A hand that appears this far (horizontally) from the pelvis, already out, is a flick. */
-    var appearReach = 0.45f
+    var appearReach = 0.55f
+    /** ...and at least this high above the pelvis: a relaxed hand by the hip flickering into view is
+     *  not a punch (p1 2026-10-19); a body punch is higher, for kids too (own pelvis). */
+    var appearAbovePelvis = 0.25f
+    /** The hand must have been out of view this many frames before "it appeared far out" counts: a hand
+     *  point that flickers at the edge of what the Kinect sees is not a punch (p1 2026-10-19: a
+     *  "flick 0.0 m/s" at every small hand move). */
+    var appearGoneFrames = 3
+    /** ...and this long since that hand's last flick. */
+    var appearMinMs = 600L
+    /** ...and it must have moved this far from where it was last seen: an outstretched hand that
+     *  flickers out and back in lands where it was, a punch lands somewhere new. */
+    var appearMoveM = 0.15f
+    /** One arm, one punch: a flick within this time and distance of the person's last flick is the same
+     *  arm seen twice (fist + elbow, p1 2026-10-19). Distance-based, so it holds facing the wall, the
+     *  Kinect or the other player. */
+    var sameArmMs = 400L
+    var sameArmM = 0.32f
     /** A flick becomes a throw when the hand slows to this share of its peak (or vanishes) within [throwWindowMs]. */
     var throwRelease = 0.5f
     var throwWindowMs = 300L
     /** The throw's peak velocity must point forward / up at least this much, m/s. */
     var throwForward = 1.2f
-    var kickSpeed = 2.0f
-    var kickRearm = 0.8f
+    /** p1 2026-10-19: walking feet swing at 2-4 m/s (a kick at every step); a real kick is faster. */
+    var kickSpeed = 4.5f
+    var kickRearm = 1.0f
+    /** Faster than this the foot point jumped (foot <-> knee, the other foot): no kick, m/s (p1: 9.5). */
+    var footMaxSpeed = 9f
     /** A kicking foot is at least this high above the floor, m (mount height known). */
     var kickLift = 0.10f
-    /** Pelvis rise over its standing level and upward speed for a take-off. */
-    var jumpRise = 0.06f
-    var jumpUpSpeed = 0.6f
+    /**
+     * Pelvis rise over its standing level and upward speed for a take-off. p1 2026-10-19: 6 cm / 0.6 m/s
+     * fired while standing still (depth jitter on the pelvis); a real jump rises 20 cm or more.
+     */
+    var jumpRise = 0.12f
+    var jumpUpSpeed = 0.9f
     /** Landing: pelvis back within this of its level. */
     var jumpLand = 0.03f
     var jumpMaxMs = 1500L
@@ -91,8 +115,12 @@ object EventTuning {
     var clapNear = 0.15f
     var clapFar = 0.35f
     var clapWindowMs = 400L
-    /** A person missing this long has left. */
-    var leaveMs = 500L
+    /**
+     * A person missing this long has left. Short dropouts (a blob lost for a few frames) stay invisible;
+     * the native tracker remembers a hidden person 10 s, so someone back later gets LEFT then JOINED
+     * with the same id.
+     */
+    var leaveMs = 1500L
     /** Hand above this share of the stature = high (head height) flick. */
     var highFrac = 0.75f
 }

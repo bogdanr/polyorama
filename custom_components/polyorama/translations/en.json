@@ -181,6 +181,21 @@
       },
       "max_temperature": {
         "name": "Highest temperature"
+      },
+      "adult_level": {
+        "name": "Crescendo level"
+      },
+      "adult_phase": {
+        "name": "Crescendo phase",
+        "state": {
+          "rest": "Rest",
+          "build": "Build",
+          "peak": "Peak",
+          "afterglow": "Afterglow"
+        }
+      },
+      "adult_people": {
+        "name": "People in the scene"
       }
     },
     "switch": {
@@ -192,6 +207,9 @@
       },
       "set_room_detect": {
         "name": "Detect position automatically"
+      },
+      "adult": {
+        "name": "Adult section"
       }
     },
     "select": {
@@ -254,6 +272,15 @@
       },
       "set_wifi_keepalive": {
         "name": "Keep Wi-Fi awake"
+      },
+      "adult_scene": {
+        "name": "Adult scene",
+        "state": {
+          "off": "Off",
+          "embers": "Embers of touch",
+          "skin": "Skin light",
+          "crescendo": "Crescendo"
+        }
       }
     },
     "text": {

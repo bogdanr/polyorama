@@ -37,8 +37,9 @@
 
     <application
         android:allowBackup="false"
-        android:icon="@android:drawable/sym_def_app_icon"
-        android:label="HY300 probe">
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="Polyorama probe">
 
         <!-- singleTask: pressing Home while we are HOME must not stack new instances. -->
         <activity
@@ -106,7 +107,7 @@
         <receiver
             android:name=".AdminReceiver"
             android:exported="true"
-            android:label="HY300 probe"
+            android:label="Polyorama probe"
             android:permission="android.permission.BIND_DEVICE_ADMIN">
             <meta-data
                 android:name="android.app.device_admin"

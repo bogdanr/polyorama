@@ -60,7 +60,6 @@ class KinectLink(private val ctx: Context) {
         val sb = StringBuilder()
         while (true) {
             val b = i.read()
-            if (b < 0) throw EOFException("closed")
             if (b == '\n'.code) return sb.toString()
             sb.append(b.toChar())
             if (sb.length > 512) throw EOFException("bad header")
@@ -111,9 +110,9 @@ class KinectLink(private val ctx: Context) {
     }
 
     private fun feed() {
-        // KBF1 + KBX2 is up to ~5.8 KB (KinectNative.REC2_MAX; not referenced here: that would load
-        // the native library into this process).
-        val buf = ByteArray(8192)
+        // KBF1 + KBX2 is up to ~8 KB (KinectNative.REC2_MAX; not referenced here: that would load
+        // the native library). 12 KB leaves room for a fuller outline.
+        val buf = ByteArray(32768)
         while (feedRunning) {
             try {
                 open(1500).use { s ->
@@ -164,7 +163,7 @@ class KinectLink(private val ctx: Context) {
         val sock = java.util.concurrent.atomic.AtomicReference<LocalSocket?>(null)
         thread(name = "kinect-audio-feed", isDaemon = true) {
             var pcm = ShortArray(4096)
-            var raw = ByteArray(8192)
+            var raw = ByteArray(32768)
             while (on.get()) {
                 onState(AudioState.CONNECTING)
                 try {

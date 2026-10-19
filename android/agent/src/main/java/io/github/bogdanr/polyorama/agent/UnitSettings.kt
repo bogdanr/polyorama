@@ -161,11 +161,11 @@ class UnitSettings(private val svc: AgentService) {
         )
     }
 
-    /** `GET /api/settings`: schema + effective value + source of every setting. */
+    /** `GET /api/settings`: schema + effective value + source of every setting (adult ones only while unlocked). */
     fun json(): Json.Obj = Json.obj(
         "unit_id" to svc.store.unitId,
         "cluster_id" to svc.store.identity.clusterId,
-        "settings" to SettingsRegistry.all.map { d ->
+        "settings" to SettingsRegistry.all.filter { it.group != SettingsRegistry.ADULT_GROUP || adultOpen() }.map { d ->
             Json.obj(
                 "key" to d.key, "scope" to d.scope.name.lowercase(), "type" to d.type.name.lowercase(),
                 "group" to d.group, "default" to d.default, "options" to d.options.ifEmpty { null },
@@ -181,6 +181,8 @@ class UnitSettings(private val svc: AgentService) {
     )
 
     // ---- Changes --------------------------------------------------------------------------------
+
+    private fun adultOpen(): Boolean = svc.adultOrNull?.unlocked == true
 
     class Outcome(val error: String?, val conflict: Boolean = false, val changed: List<String> = emptyList(), val gone: Boolean = false)
 
@@ -201,6 +203,8 @@ class UnitSettings(private val svc: AgentService) {
             val k = raw.removePrefix("override.")
             if (k == "guard") return Outcome(ApiServer.GUARD_GONE, gone = true)
             val d = SettingsRegistry.byKey(k) ?: return Outcome("unknown setting '$k'")
+            // Adult plan v2, 1.6: the section's settings don't exist while it is locked.
+            if (d.group == SettingsRegistry.ADULT_GROUP && !adultOpen()) return Outcome(io.github.bogdanr.polyorama.core.adult.AdultGate.LOCKED)
             if (isOvr) {
                 if (d.scope != SettingScope.INHERIT) return Outcome("$k has no per-wall override")
                 overrides[k] = if (v.isEmpty()) null else d.normalize(v) ?: return Outcome(d.error())

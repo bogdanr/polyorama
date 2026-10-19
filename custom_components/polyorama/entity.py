@@ -105,6 +105,28 @@ class ClusterEntity(PolyoramaBase):
         return self._call(self.coordinator.call(method, path, payload))
 
 
+class AdultEntity(ClusterEntity):
+    """The adult section (adult plan v2), on the cluster device: one lock and one running scene
+    for every wall. Unlocking from HA works only with the agent's `adult_ha_unlock` setting on;
+    everything else is available only while the section is unlocked."""
+
+    @property
+    def adult(self) -> dict[str, Any]:
+        return (self.coordinator.data or {}).get("adult") or {}
+
+    @property
+    def adult_state(self) -> dict[str, Any]:
+        return self.adult.get("state") or {}
+
+    @property
+    def available(self) -> bool:
+        return super().available and "unlocked" in self.adult and (
+            self._always_available or bool(self.adult.get("unlocked"))
+        )
+
+    _always_available = False
+
+
 def add_dynamic(
     entry: PolyoramaConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,

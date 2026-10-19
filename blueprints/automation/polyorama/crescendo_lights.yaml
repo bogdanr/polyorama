@@ -1,0 +1,121 @@
+blueprint:
+  name: Polyorama – room lights follow Crescendo
+  description: >-
+    While an adult scene runs on the walls, the room's own lights follow it: a low warm glow at
+    rest, brighter and redder as the Crescendo level rises, a warm surge at the peak and a slow
+    fade in the afterglow. When the scene stops, the lights go back to a dim warm level (or off).
+    Needs the "Crescendo level" and "Crescendo phase" sensors of the Polyorama cluster device;
+    they have values only while the adult section is unlocked and a scene runs.
+  domain: automation
+  source_url: https://github.com/bogdanr/polyorama/blob/main/blueprints/automation/polyorama/crescendo_lights.yaml
+  input:
+    level:
+      name: Crescendo level sensor
+      selector:
+        entity:
+          filter:
+            - integration: polyorama
+              domain: sensor
+    phase:
+      name: Crescendo phase sensor
+      selector:
+        entity:
+          filter:
+            - integration: polyorama
+              domain: sensor
+    lights:
+      name: Room lights
+      description: Colour lights work best; dimmable white lights only follow the brightness.
+      selector:
+        target:
+          entity:
+            domain: light
+    max_brightness:
+      name: Brightest (at the peak)
+      default: 40
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+          mode: slider
+    min_brightness:
+      name: Dimmest (at rest)
+      default: 3
+      selector:
+        number:
+          min: 1
+          max: 50
+          unit_of_measurement: "%"
+          mode: slider
+    after:
+      name: When the scene stops
+      default: dim
+      selector:
+        select:
+          options:
+            - label: Stay dim and warm
+              value: dim
+            - label: Turn off
+              value: "off"
+            - label: Leave as they are
+              value: leave
+
+mode: restart
+max_exceeded: silent
+
+trigger:
+  - platform: state
+    entity_id: !input level
+  - platform: state
+    entity_id: !input phase
+
+variables:
+  level_entity: !input level
+  phase_entity: !input phase
+  max_b: !input max_brightness
+  min_b: !input min_brightness
+  after: !input after
+  lvl: "{{ states(level_entity) | float(-1) }}"
+  phase: "{{ states(phase_entity) }}"
+  running: "{{ lvl >= 0 and phase in ['rest', 'build', 'peak', 'afterglow'] }}"
+  # 0..1, the peak counts as full and the afterglow as at most half.
+  x: >-
+    {% set v = [lvl, 100] | min / 100 %}
+    {% if phase == 'peak' %}1{% elif phase == 'afterglow' %}{{ [v, 0.5] | min }}{% else %}{{ v }}{% endif %}
+  brightness: "{{ (min_b + (max_b - min_b) * x) | round(0) | int }}"
+  # Amber at rest -> deep red -> magenta-red at the top.
+  hue: "{{ (30 - 32 * x) % 360 }}"
+  sat: "{{ (70 + 30 * x) | round(0) }}"
+
+condition:
+  # Running, or a real stop (the sensor had a value before), not an HA restart or a locked section.
+  - condition: template
+    value_template: >-
+      {{ running or (after != 'leave' and trigger.from_state is not none
+         and trigger.from_state.state not in ['unknown', 'unavailable']) }}
+
+action:
+  - choose:
+      - conditions: "{{ running }}"
+        sequence:
+          - service: light.turn_on
+            target: !input lights
+            data:
+              brightness_pct: "{{ brightness }}"
+              hs_color: ["{{ hue }}", "{{ sat }}"]
+              transition: "{{ 2 if phase == 'peak' else 6 }}"
+      - conditions: "{{ after == 'dim' }}"
+        sequence:
+          - service: light.turn_on
+            target: !input lights
+            data:
+              brightness_pct: "{{ min_b }}"
+              hs_color: [28, 75]
+              transition: 20
+      - conditions: "{{ after == 'off' }}"
+        sequence:
+          - service: light.turn_off
+            target: !input lights
+            data:
+              transition: 20

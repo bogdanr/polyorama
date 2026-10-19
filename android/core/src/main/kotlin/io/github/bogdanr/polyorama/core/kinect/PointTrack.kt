@@ -86,6 +86,13 @@ class PointTrack {
     private var lastSeenMs = 0L
     private val sp = DoubleArray(3)
     private val stp = DoubleArray(3)
+    /**
+     * Prediction brake 0..1: drops at once when the raw velocity falls behind the smoothed one
+     * (a stop), recovers over a few frames. The smoothed velocity needs ~100 ms to fall, which threw
+     * the drawn point past a walker who stopped (p1, 150 ms lead: "jumpy when I stop").
+     */
+    var brake = 1f
+        private set
 
     val speed get() = sqrt(vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2])
     val seen get() = visibility == Visibility.SEEN
@@ -97,6 +104,7 @@ class PointTrack {
         for (f in fp) f.reset()
         for (f in fv) f.reset()
         vel.fill(0f); smoothVel.fill(0f)
+        brake = 1f
     }
 
     /** A raw sample at [t] ms in room metres. */
@@ -115,6 +123,12 @@ class PointTrack {
             smoothVel[k] = fv[k].filter(vel[k], dt)
             smooth[k] = fp[k].filter(pos[k], dt, vel[k])
         }
+        val s2 = smoothVel[0] * smoothVel[0] + smoothVel[1] * smoothVel[1] + smoothVel[2] * smoothVel[2]
+        val target = if (s2 < BRAKE_MIN_SPEED * BRAKE_MIN_SPEED) 1f else {
+            val along = (vel[0] * smoothVel[0] + vel[1] * smoothVel[1] + vel[2] * smoothVel[2]) / s2
+            ((along - BRAKE_FROM) / (BRAKE_FULL - BRAKE_FROM)).coerceIn(0f, 1f)
+        }
+        brake = if (target < brake) target else brake + BRAKE_RECOVER * (target - brake)
         tMs = t
         lastSeenMs = t
         visibility = Visibility.SEEN
@@ -132,7 +146,7 @@ class PointTrack {
      * [out]. Hidden points coast on their velocity, clamped the same way.
      */
     fun predict(leadMs: Float, out: FloatArray = FloatArray(3)): FloatArray {
-        val lead = leadMs.coerceIn(0f, MAX_LEAD_MS) / 1000f
+        val lead = leadMs.coerceIn(0f, MAX_LEAD_MS) / 1000f * brake
         var dx = smoothVel[0] * lead; var dy = smoothVel[1] * lead; var dz = smoothVel[2] * lead
         val d = sqrt(dx * dx + dy * dy + dz * dz)
         if (d > MAX_LEAD_M) { val k = MAX_LEAD_M / d; dx *= k; dy *= k; dz *= k }
@@ -168,9 +182,16 @@ class PointTrack {
         /** A gap longer than this restarts the filters (no velocity across the gap). */
         const val GAP_RESET_MS = 250L
         /** Prediction never looks further ahead than this... */
-        const val MAX_LEAD_MS = 150f
-        /** ...nor moves the point further than this. */
-        const val MAX_LEAD_M = 0.15f
+        const val MAX_LEAD_MS = 300f
+        /** ...nor moves the point further than this (a walker at 1.5 m/s x 200 ms = 0.30 m). */
+        const val MAX_LEAD_M = 0.35f
+        /** Brake: raw speed along the smoothed velocity, as a share of it: <= FROM = no lead, >= FULL = full lead. */
+        const val BRAKE_FROM = 0.25f
+        const val BRAKE_FULL = 0.7f
+        /** Below this smoothed speed, m/s, the brake is off (the lead is tiny anyway). */
+        const val BRAKE_MIN_SPEED = 0.15f
+        /** Share of the gap the brake recovers per frame (~4 frames to full again). */
+        const val BRAKE_RECOVER = 0.35f
         const val POS_MIN_CUTOFF = 1.2f
         /** High: at 1 m/s the cutoff opens to ~11 Hz (lag ~1.4 cm); at rest the derivative is filtered, so it stays steady. */
         const val POS_BETA = 10f

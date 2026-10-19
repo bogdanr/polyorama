@@ -2,6 +2,9 @@
 <!-- Launcher texts, English (default). Romanian: values-ro/strings.xml. Keep both in step.
      Text is drawn on a 1280x720 canvas at >= 28 px: keep hints to one line. -->
 <resources>
+    <!-- App name shown by the launcher and in Android settings. -->
+    <string name="app_name" translatable="false">Polyorama</string>
+
     <!-- Language names, each in its own language (Settings > Language). -->
     <string name="lang_name_en" translatable="false">English</string>
     <string name="lang_name_ro" translatable="false">Română</string>
@@ -716,6 +719,7 @@
     <string name="kinect_interactive_costumes">Costumes</string>
     <string name="kinect_interactive_mirror">Magic mirror</string>
     <string name="kinect_interactive_pong">Pong</string>
+    <string name="kinect_lab_legend">What the body lab draws: a hollow ring is where the point is drawn (predicted, so it keeps up with you); the solid coloured dot is the smoothed point; the white dot is the raw reading. The gap between the white dot and the ring is the prediction. The outline is the body silhouette on the wall.</string>
     <string name="cs_kinect_costume_all">Costumes for adults too</string>
     <string name="note_kinect_costume_all">Off: only children (head below ~1.4 m) get wings or horns. Step left for an angel, right for a devil.</string>
     <string name="cs_kinect_gestures">Gestures</string>
@@ -985,4 +989,94 @@
     <string name="web_conn_unreachable">Not answering. The other walls\' view of it is below.</string>
     <string name="web_conn_lock">Wi-Fi kept awake</string>
     <string name="web_conn_counts">Drops %1$d · blips %2$d · router misses %3$d · failed commands %4$d · down %5$s</string>
+    <!-- Adult section (adult plan v2) -->
+    <string name="mood_adult">Adult</string>
+    <string name="scene_embers">Embers of touch</string>
+    <string name="item_embers_hint">Your bodies glow with heat; every touch burns</string>
+    <string name="scene_skin">Skin light</string>
+    <string name="item_skin_hint">Light only on your skin, lace that slowly melts away</string>
+    <string name="scene_crescendo">Crescendo</string>
+    <string name="item_crescendo_hint">The room builds with you to the peak, then afterglow</string>
+    <string name="set_adult_palette">Heat</string>
+    <string name="set_adult_intensity">Intensity</string>
+    <string name="set_adult_thread">Thread of light</string>
+    <string name="set_adult_marks">Heat marks</string>
+    <string name="set_adult_lace">Lace</string>
+    <string name="set_adult_sheen">Sheen</string>
+    <string name="web_adult_colour">Colour</string>
+    <string name="set_adult_brightness">Brightness</string>
+    <string name="set_adult_sound">Sound</string>
+    <string name="set_adult_crescendo">Crescendo</string>
+    <string name="opt_adult_lace">Lace</string>
+    <string name="opt_adult_music">My music</string>
+    <string name="set_adult_arc">Arc</string>
+    <string name="opt_adult_ember">Ember</string>
+    <string name="opt_adult_rose">Rose</string>
+    <string name="opt_adult_candle">Candle</string>
+    <string name="opt_adult_violet">Violet</string>
+    <string name="opt_adult_gentle">Gentle</string>
+    <string name="opt_adult_hot">Hot</string>
+    <string name="opt_adult_wild">Wild</string>
+    <string name="opt_adult_short">Minutes</string>
+    <string name="opt_adult_night">All night</string>
+    <string name="opt_adult_net">Net</string>
+    <string name="opt_adult_soft">Soft</string>
+    <string name="opt_adult_wet">Wet</string>
+    <string name="opt_adult_room">Follow us</string>
+    <string name="opt_adult_minutes">%1$d min</string>
+    <string name="adult_unlock">Unlock adult section</string>
+    <string name="adult_unlock_hint">Until the next reboot, on every projector</string>
+    <string name="adult_lock">Lock adult section</string>
+    <string name="adult_lock_hint">Hides it and stops a running scene</string>
+    <string name="flash_adult_locked">Adult section is locked</string>
+    <!-- Adult section: settings and web UI -->
+    <string name="cs_adult_presence">Adult: start on presence</string>
+    <string name="cs_opt_adult_presence_off">Off</string>
+    <string name="cs_opt_adult_presence_embers">Embers of touch</string>
+    <string name="cs_opt_adult_presence_skin">Skin light</string>
+    <string name="cs_opt_adult_presence_crescendo">Crescendo</string>
+    <string name="note_adult_presence">While unlocked, the Kinect starts this scene when enough adults stay in view for a few seconds, only from the menu or the ambient field. Never while a child is in view.</string>
+    <string name="cs_adult_presence_min_people">Adult: people needed to start</string>
+    <string name="cs_adult_presence_window">Adult: presence start hours</string>
+    <string name="cs_opt_adult_presence_window_any">Any time</string>
+    <string name="cs_opt_adult_presence_window_18_6">18:00 – 06:00</string>
+    <string name="cs_opt_adult_presence_window_20_6">20:00 – 06:00</string>
+    <string name="cs_opt_adult_presence_window_22_6">22:00 – 06:00</string>
+    <string name="cs_opt_adult_presence_window_0_6">00:00 – 06:00</string>
+    <string name="cs_adult_ha_unlock">Adult: Home Assistant may unlock</string>
+    <string name="note_adult_ha_unlock">Off: Home Assistant can start and stop adult scenes only after someone unlocked the section here or on the wall.</string>
+    <string name="web_adult_unlocked">Unlocked</string>
+    <string name="web_adult_locked">Locked</string>
+    <string name="web_adult_scenes">Scenes</string>
+    <string name="web_adult_stop">Stop</string>
+    <string name="web_adult_reading">Phase %1$s · %2$s people · gap %3$s m · tension %4$s · energy %5$s · %6$s bpm</string>
+    <string name="web_adult_touch">touching</string>
+    <string name="web_adult_kid">child in view: black</string>
+    <string name="web_adult_sim">Simulated partner</string>
+    <string name="web_adult_sim_hint">Runs on wall %1$s %2$s; the other walls follow its reading.</string>
+    <string name="web_adult_sim_off">Off</string>
+    <string name="web_adult_sim_partner">You + partner</string>
+    <string name="web_adult_sim_two">Two, no Kinect</string>
+    <string name="web_adult_sim_script">Script</string>
+    <string name="web_adult_script_still">Still</string>
+    <string name="web_adult_script_approach">Approach</string>
+    <string name="web_adult_script_tease">Tease</string>
+    <string name="web_adult_script_follow">Follow</string>
+    <string name="web_adult_script_embrace">Embrace</string>
+    <string name="web_adult_script_hands">Hands</string>
+    <string name="web_adult_script_lie">Lie down</string>
+    <string name="web_adult_script_energy">Build-up</string>
+    <string name="web_adult_script_kid">Child walks in</string>
+    <string name="web_adult_gap">Closest gap: %1$s m</string>
+    <string name="web_adult_energy">Energy: %1$s</string>
+    <string name="web_adult_speed">Speed: %1$s ×</string>
+    <string name="web_adult_auto">script</string>
+    <string name="web_adult_posture_auto">Auto</string>
+    <string name="web_adult_posture_standing">Standing</string>
+    <string name="web_adult_posture_sitting">Sitting</string>
+    <string name="web_adult_posture_lying">Lying</string>
+    <string name="web_adult_restart">Restart script</string>
+    <string name="web_adult_place_auto">Place: auto</string>
+    <string name="web_adult_map_hint">The room from above, Kinect at the bottom. Click to put the partner there.</string>
+    <string name="web_adult_settings">Settings</string>
 </resources>

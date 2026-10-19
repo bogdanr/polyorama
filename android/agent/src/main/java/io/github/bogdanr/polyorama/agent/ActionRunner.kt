@@ -47,7 +47,10 @@ class ActionRunner(private val svc: AgentService) {
         return Json.obj(
             "revision" to Actions.revision,
             "unit_id" to svc.store.unitId,
-            "actions" to Actions.all.map { def(it, Actions.availability(it, u)) },
+            // The adult scenes only while the section is unlocked (adult plan v2); they stay out of
+            // `revision`, so HA's catalogue doesn't churn on every lock/unlock.
+            "actions" to (Actions.all + (if (svc.adultOrNull?.unlocked == true) Actions.adult else emptyList()))
+                .map { def(it, Actions.availability(it, u)) },
         )
     }
 
@@ -200,7 +203,9 @@ class ActionRunner(private val svc: AgentService) {
     private fun scene(d: ActionDef, v: Map<String, String>): Result {
         val def = Scenes.byId(d.id.removePrefix(Actions.SCENE_PREFIX)) ?: return Result(false, "no scene ${d.id}")
         val params = def.settings.map { s -> s.options.indexOf(v[s.key]).takeIf { it >= 0 } ?: s.default }
-        svc.cluster.startScene(def, params, java.util.Random().nextLong() and 0xFFFF_FFFFL)
+        if (!svc.cluster.startScene(def, params, java.util.Random().nextLong() and 0xFFFF_FFFFL)) {
+            return Result(false, io.github.bogdanr.polyorama.core.adult.AdultGate.LOCKED)
+        }
         return Result(true, "ok")
     }
 

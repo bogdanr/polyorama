@@ -108,6 +108,10 @@ class SettingsActivity : Activity() {
             action(R.string.card_identify, R.string.card_identify_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_IDENTIFY),
             action(R.string.card_geometry, R.string.card_geometry_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_GEOMETRY),
             action(R.string.card_status, R.string.card_status_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_STATUS),
+            // Adult plan v2, 1.4: unlock by hand for this boot (every unit), or lock again now.
+            if (AgentService.instance?.adultOrNull?.unlocked == true)
+                action(R.string.adult_lock, R.string.adult_lock_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_ADULT)
+            else action(R.string.adult_unlock, R.string.adult_unlock_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_ADULT),
         )
     }
 

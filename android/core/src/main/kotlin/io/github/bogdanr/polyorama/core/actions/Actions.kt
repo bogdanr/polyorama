@@ -153,7 +153,18 @@ object Actions {
     /** Every action, scenes included: new scenes show up here (and in HA) by themselves. */
     val all: List<ActionDef> = fixed + Scenes.all.map(::sceneAction)
 
-    fun byId(id: String): ActionDef? = all.firstOrNull { it.id == id }
+    /**
+     * The adult scenes as actions (adult plan v2): never in [all] (so never in HA's catalogue
+     * revision or a preset check while locked); the agent lists and resolves them only while the
+     * adult section is unlocked.
+     */
+    val adult: List<ActionDef> = Scenes.adult.map(::sceneAction)
+
+    fun byId(id: String, withAdult: Boolean = false): ActionDef? =
+        all.firstOrNull { it.id == id } ?: if (withAdult) adult.firstOrNull { it.id == id } else null
+
+    /** [id] names an adult scene action (refused with `adult_locked` while locked). */
+    fun isAdult(id: String): Boolean = adult.any { it.id == id }
 
     /** A short fingerprint of the catalogue (ids + options): HA rebuilds its entities when it changes. */
     val revision: String by lazy {
@@ -180,8 +191,10 @@ object Actions {
         args: Map<String, String>,
         defaults: Map<String, String> = emptyMap(),
         ignore: Set<String> = emptySet(),
+        withAdult: Boolean = false,
     ): Pair<Resolved?, String?> {
-        val def = byId(id) ?: return null to "unknown action '$id'; see GET /api/actions"
+        if (!withAdult && isAdult(id)) return null to io.github.bogdanr.polyorama.core.adult.AdultGate.LOCKED
+        val def = byId(id, withAdult) ?: return null to "unknown action '$id'; see GET /api/actions"
         for (k in args.keys) {
             if (k in ignore) continue
             if (def.param(k) == null) {

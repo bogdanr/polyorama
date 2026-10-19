@@ -470,7 +470,8 @@ class UntrustedStateTest {
 
     @Test
     fun pageOutOfRangeOrOnAnEmptyMoodGoesToTheFirstShown() {
-        for (p in listOf(-1, Mood.CREATE.ordinal, 6, 99, Int.MAX_VALUE, Int.MIN_VALUE)) {
+        // ADULT is empty while locked; APPS.ordinal + 1 is past the last page.
+        for (p in listOf(-1, Mood.CREATE.ordinal, Mood.ADULT.ordinal, Mood.APPS.ordinal + 1, 99, Int.MAX_VALUE, Int.MIN_VALUE)) {
             val s = received(p)
             assertEquals(layout.homePage, s.page, "page $p")
             assertEquals(5, s.rev) // still adopted: the state orders the same

@@ -231,7 +231,8 @@ class KinectFx(private val svc: AgentService) {
         }
         calibShownUntil = SystemClock.elapsedRealtime() + show
         AgentLog.add("kinect calibration (automatic): ${a.outcome?.name?.lowercase()} " +
-            (if (r != null) "saved ${r.encode()} (%.1f cm, ${a.note})".format(a.errorM * 100) else a.error.orEmpty()))
+            // Only the number goes through format(): the note can hold '%' (p1 2026-10-19: crash after a good calibration).
+            (if (r != null) "saved ${r.encode()} (${String.format(java.util.Locale.US, "%.1f", a.errorM * 100)} cm, ${a.note})" else a.error.orEmpty()))
         Events.publish("kinect_calibration", Json.write(calibJson()))
         settingsChanged()
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ onUpdate?.invoke() }, show + 100)

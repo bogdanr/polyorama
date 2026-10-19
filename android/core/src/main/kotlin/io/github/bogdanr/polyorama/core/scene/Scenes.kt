@@ -25,6 +25,9 @@ data class SceneDef(
 
     fun defaults(): List<Int> = settings.map { it.default }
 
+    /** In the adult section: hidden and refused while it is locked. */
+    val adult: Boolean get() = section == Section.ADULT
+
     /** [p] padded with defaults and clamped: a state from an older build, or a stored value. */
     fun normalize(p: List<Int>): List<Int> = settings.mapIndexed { i, s -> p.getOrNull(i)?.coerceIn(0, s.options.size - 1) ?: s.default }
 
@@ -39,7 +42,11 @@ data class SceneDef(
 }
 
 /** Launcher sections by kind of interaction (art plan v3, section map). */
-enum class Section { AMBIENT, SHOWS, EXPLORE, LIGHT_STUDIO, PLAY }
+/**
+ * Launcher sections by kind of interaction (art plan v3, section map). [ADULT] (adult plan v2) is
+ * hidden and refused until the adult section is unlocked for this boot ([io.github.bogdanr.polyorama.core.adult.AdultGate]).
+ */
+enum class Section { AMBIENT, SHOWS, EXPLORE, LIGHT_STUDIO, PLAY, ADULT }
 
 object Scenes {
     /** Halloween H2 "Fantome": translucent ghosts drifting through the room, wall to wall. */
@@ -133,6 +140,54 @@ object Scenes {
         Setting("brightness", listOf("low", "normal", "high"), default = 1),
     ))
 
+    // ---- Adult section (adult plan v2): abstract light, colour and outlines only. ----------------
+    // Shared settings of the three: brightness (low by default: the room stays dark), heat palette,
+    // intensity (how fast the night builds), sound, and whether the Crescendo level drives them.
+    // `candle` (owner 2026-10-19: colour choice on the body light) = warm white, closest to real
+    // skin tones; appended so stored indices keep their meaning.
+    private val heat = Setting("palette", listOf("ember", "rose", "violet", "gold", "candle"), default = 0)
+    private val intensity = Setting("intensity", listOf("gentle", "hot", "wild"), default = 1)
+    private val dim = Setting("brightness", listOf("low", "normal", "high"), default = 0)
+
+    /**
+     * "Embers of touch": each body glows like a heat image in its own hue, a taut thread of light
+     * joins two people as they close in, a touch blooms and leaves a heat mark that lingers.
+     */
+    val EMBERS = SceneDef("embers", Section.ADULT, listOf(
+        heat, intensity, dim,
+        Setting("thread", listOf("off", "on"), default = 1),
+        Setting("marks", listOf("off", "short", "night"), default = 2),
+        Setting("crescendo", listOf("off", "on"), default = 1),
+        Setting("sound", listOf("off", "quiet", "normal"), default = 0),
+    ))
+
+    /**
+     * "Skin light": light only on the bodies (through the Kinect-projector calibration), slow
+     * caressing bands, an oily sheen, a lace pattern that dissolves as the level rises, warm
+     * spots where the bodies touch. Walls stay black.
+     */
+    val SKIN = SceneDef("skin", Section.ADULT, listOf(
+        heat, intensity, dim,
+        Setting("lace", listOf("off", "lace", "net"), default = 1),
+        Setting("sheen", listOf("off", "soft", "wet"), default = 1),
+        Setting("crescendo", listOf("off", "on"), default = 1),
+        Setting("sound", listOf("off", "quiet", "normal"), default = 0),
+    ))
+
+    /**
+     * "Crescendo": the room follows the night, build, peak (a warm surge, never a strobe),
+     * afterglow, with a sultry pad and a heartbeat on the hero wall. `arc` = follow the room
+     * (Kinect) or a timed arc without a camera.
+     */
+    val CRESCENDO = SceneDef("crescendo", Section.ADULT, listOf(
+        heat, intensity, dim,
+        Setting("arc", listOf("room", "20", "40", "60"), default = 0),
+        Setting("sound", listOf("off", "quiet", "normal", "music"), default = 1),
+    ))
+
+    /** The adult scenes: not in [all] (no step, no action list, no light content), only by [byId]. */
+    val adult = listOf(EMBERS, SKIN, CRESCENDO)
+
     val all = listOf(GHOSTS, CEMETERY, SUN, MOON, GALLERY, MUSIC, CONSTELLATION)
 
     /** Retired ids still found in old states, presets and HA automations. */
@@ -141,7 +196,14 @@ object Scenes {
     /** [id] with retired ids mapped to their successor. */
     fun canonical(id: String): String = aliases[id] ?: id
 
-    fun byId(id: String): SceneDef? = canonical(id).let { c -> all.firstOrNull { it.id == c } }
+    /**
+     * Any scene, adult ones included (the replicated state must render). Every entry point that
+     * *starts* a scene checks [SceneDef.adult] against the gate; [Cluster.startScene] refuses too.
+     */
+    fun byId(id: String): SceneDef? = canonical(id).let { c -> all.firstOrNull { it.id == c } ?: adult.firstOrNull { it.id == c } }
+
+    /** [byId] without the adult scenes (for callers that list or start ordinary content). */
+    fun publicById(id: String): SceneDef? = byId(id)?.takeIf { !it.adult }
 
     /** The cluster setting that sets [key] of [def] when it runs as a lamp ([lampParams]). */
     fun lampKey(def: SceneDef, key: String): String = "lamp_${def.id}_$key"

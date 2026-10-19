@@ -5,7 +5,10 @@ package io.github.bogdanr.polyorama.core.catalog
  * of you, calmest first, then [APPS], which is not a mood (Android apps, video, light, System).
  */
 enum class Mood {
-    CALM, DISCOVER, CREATE, PLAY, PARTY, APPS;
+    CALM, DISCOVER, CREATE, PLAY, PARTY,
+    /** Adult plan v2: shown only while the adult section is unlocked for this boot. */
+    ADULT,
+    APPS;
 
     val isMood: Boolean get() = this != APPS
     val id: String get() = name.lowercase()
@@ -65,6 +68,11 @@ object Catalog {
         Face(CONSTELLATION, "photos", Mood.PARTY),
         // Pong (owner 2026-10-17): the first game, so the Play row appears.
         Face(PONG, "pong", Mood.PLAY, kinect = Need.REQUIRED),
+        // Adult section (adult plan v2): only in [rows] while unlocked. Crescendo also runs on a
+        // timed arc without a camera; the other two follow bodies.
+        Face("embers", "adult", Mood.ADULT, kinect = Need.REQUIRED),
+        Face("skin", "adult", Mood.ADULT, kinect = Need.REQUIRED),
+        Face("crescendo", "adult", Mood.ADULT, kinect = Need.BETTER),
     )
 
     private val byId = faces.associateBy { it.id }
@@ -77,16 +85,20 @@ object Catalog {
      * always at the end of their row (the menu dims them when no camera is there), so the order
      * never depends on what is plugged in.
      */
-    fun rows(floor: Boolean, apps: List<String>): List<List<String>> = Mood.values().map { m ->
+    fun rows(floor: Boolean, apps: List<String>, adult: Boolean = false): List<List<String>> = Mood.values().map { m ->
         if (m == Mood.APPS) apps
+        else if (m == Mood.ADULT && !adult) emptyList()
         else faces.filter { it.mood == m && (floor || it.floor != Need.REQUIRED) }
             .sortedBy { if (it.kinect == Need.REQUIRED) 1 else 0 }
             .map { it.id }
     }
 
-    /** Ids of [rows] items that can't run now: they need a camera and there is none. */
+    /**
+     * Ids of [rows] items that can't run now: they need a camera and there is none. Adult items
+     * are never dimmed: they take the room from a member's Kinect or the simulated couple.
+     */
     fun off(kinect: Boolean): Set<String> =
-        if (kinect) emptySet() else faces.filter { it.kinect == Need.REQUIRED }.map { it.id }.toSet()
+        if (kinect) emptySet() else faces.filter { it.kinect == Need.REQUIRED && it.mood != Mood.ADULT }.map { it.id }.toSet()
 
     /** Parts of the day for the power-on choice (menu plan v6): night 22-6, morning 6-12, day 12-18, evening 18-22. */
     fun partOfDay(hour: Int): Int = when (Math.floorMod(hour, 24)) {
@@ -105,7 +117,8 @@ object Catalog {
      * Items this setup can't run (no floor, no camera) are never chosen.
      */
     fun bootItem(last: String?, lastHour: Int, nowHour: Int, floor: Boolean, kinect: Boolean): String {
-        fun ok(f: Face) = (floor || f.floor != Need.REQUIRED) && (kinect || f.kinect != Need.REQUIRED)
+        // Never an adult face (adult plan v2: they never resume at boot).
+        fun ok(f: Face) = f.mood != Mood.ADULT && (floor || f.floor != Need.REQUIRED) && (kinect || f.kinect != Need.REQUIRED)
         val f = last?.let { face(it) }?.takeIf { ok(it) }
         if (f != null && partOfDay(lastHour) == partOfDay(nowHour)) {
             if (f.mood == Mood.CALM || f.mood == Mood.DISCOVER) return f.id

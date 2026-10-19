@@ -90,7 +90,7 @@ class BodyTrackerTest {
         // own left hand = room -x when facing the wall
         assertTrue(p.points[p.leftHand].pos[0] < 0f)
         var left = emptyList<BodyEvent>()
-        repeat(20) { left = left + tr.update(frame()) }
+        repeat((EventTuning.leaveMs / 33 + 3).toInt()) { left = left + tr.update(frame()) }
         assertEquals(1, left.of(Kind.LEFT).size)
     }
 
@@ -138,6 +138,39 @@ class BodyTrackerTest {
         assertEquals(before, s.raw[o])
     }
 
+    @Test fun fistAndElbowOfOnePunchAreOneFlickFacingTheWall() {
+        // p1 2026-10-19: both hand slots sat on the punching arm, fist + elbow 25 cm apart
+        val (tr, b) = settled()
+        b.hands[1][0] = 0.3f; b.hands[1][1] = 1.5f; b.hands[1][2] = 2.6f // fist
+        b.hands[0][0] = 0.3f; b.hands[0][1] = 1.4f; b.hands[0][2] = 2.37f // elbow, 25 cm behind
+        tr.run(b, 15)
+        val ev = tr.run(b, 6) { b.hands[1][2] += 0.1f; b.hands[0][2] += 0.1f }
+        assertEquals(1, ev.of(Kind.FLICK).size, "one flick per punch: $ev")
+    }
+
+    @Test fun fistAndElbowOfOnePunchAreOneFlickFacingTheOtherPlayer() {
+        // facing the opponent: the punch goes sideways along the wall
+        val (tr, b) = settled()
+        b.hands[1][0] = 0.3f; b.hands[1][1] = 1.5f; b.hands[1][2] = 2.5f
+        b.hands[0][0] = 0.06f; b.hands[0][1] = 1.4f; b.hands[0][2] = 2.5f
+        tr.run(b, 15)
+        val ev = tr.run(b, 6) { b.hands[1][0] += 0.1f; b.hands[0][0] += 0.1f }
+        assertEquals(1, ev.of(Kind.FLICK).size, "one flick per punch: $ev")
+    }
+
+    @Test fun oneTwoIsTwoFlicks() {
+        val (tr, b) = settled()
+        b.hands[0][0] = -0.2f; b.hands[0][1] = 1.5f
+        b.hands[1][0] = 0.2f; b.hands[1][1] = 1.5f
+        tr.run(b, 5)
+        val ev = tr.run(b, 10) {
+            if (it < 6) b.hands[0][2] += 0.1f
+            if (it >= 4) b.hands[1][2] += 0.1f
+        }
+        val f = ev.of(Kind.FLICK)
+        assertEquals(listOf(Staples.HAND0, Staples.HAND1), f.map { it.point }, "jab then cross: $ev")
+    }
+
     @Test fun lowPunchIsNotHigh() {
         val (tr, b) = settled()
         val ev = tr.run(b, 6) { b.hands[0][2] += 0.1f }
@@ -150,10 +183,47 @@ class BodyTrackerTest {
         b.handSeen[0] = false
         tr.run(b, 5)
         b.handSeen[0] = true
-        b.hands[0][0] = -0.1f; b.hands[0][2] = 3.1f // 0.6 m in front of the pelvis
+        b.hands[0][0] = -0.1f; b.hands[0][1] = 1.3f; b.hands[0][2] = 3.1f // 0.6 m in front of the pelvis, body height
         val ev = tr.update(frame(b)).toList()
         val f = ev.of(Kind.FLICK).single()
         assertTrue(f.appeared)
+    }
+
+    @Test fun relaxedHandByTheHipAppearingIsNoFlick() {
+        val (tr, b) = settled()
+        b.handSeen[0] = false
+        tr.run(b, 5)
+        b.handSeen[0] = true
+        b.hands[0][0] = -0.5f; b.hands[0][1] = 1.02f; b.hands[0][2] = 2.7f // beside the hip, out of reach test's way
+        val ev = tr.update(frame(b)).toList()
+        assertTrue(ev.of(Kind.FLICK).isEmpty(), "$ev")
+    }
+
+    @Test fun handFlickeringInAndOutIsNoFlick() {
+        // p1 2026-10-19: a hand resting out to the side flickered in and out of the Kinect's view and
+        // fired "flick 0.0 m/s" again and again. It comes back where it was, so it is no punch.
+        val (tr, b) = settled()
+        b.hands[0][0] = -0.7f; b.hands[0][1] = 1.4f
+        val ev = ArrayList<BodyEvent>()
+        repeat(30) { i ->
+            b.handSeen[0] = i % 2 == 0            // seen one frame, gone the next, same place
+            ev.addAll(tr.update(frame(b)))
+        }
+        assertTrue(ev.of(Kind.FLICK).isEmpty(), "$ev")
+    }
+
+    @Test fun punchAfterTheHandWasHiddenIsOneFlick() {
+        // The arm is only reported once it is stretched out, so a punch is "the hand appears far out".
+        // That still works when the hand really was out of view for a few frames and lands elsewhere.
+        val (tr, b) = settled()
+        b.handSeen[0] = false
+        tr.run(b, 5)
+        b.handSeen[0] = true
+        b.hands[0][0] = -0.1f; b.hands[0][1] = 1.3f; b.hands[0][2] = 3.1f
+        val ev = tr.run(b, 20) { if (it < 3) b.hands[0][2] += 0.05f }
+        val f = ev.of(Kind.FLICK)
+        assertEquals(1, f.size, "$ev")
+        assertTrue(f[0].appeared)
     }
 
     @Test fun throwKeepsTheReleaseDirection() {
@@ -228,9 +298,50 @@ class BodyTrackerTest {
 
     @Test fun kickNeedsALiftedFastFoot() {
         val (tr, b) = settled()
-        val ev = tr.run(b, 6) { i -> if (i < 4) { b.feet[1][2] += 0.1f; b.feet[1][1] += 0.06f } }
+        val ev = tr.run(b, 6) { i -> if (i < 4) { b.feet[1][2] += 0.18f; b.feet[1][1] += 0.06f } } // ~5.7 m/s
         val k = ev.of(Kind.KICK).single()
         assertEquals(Staples.FOOT1, k.point)
         assertTrue(abs(assertNotNull(k.vec)[2]) > 0.7f)
+    }
+
+    /** p1 2026-10-19 (owner: "flick at pretty much every movement"): moving a hand at 2 m/s is no flick. */
+    @Test fun casualHandMoveIsNoFlick() {
+        val (tr, b) = settled()
+        b.hands[1][1] = 1.4f
+        tr.run(b, 5)
+        val ev = tr.run(b, 10) { i -> if (i < 6) b.hands[1][2] += 0.066f } // 2 m/s
+        assertTrue(ev.of(Kind.FLICK).isEmpty(), "$ev")
+    }
+
+    /** p1 2026-10-19: a walking foot swings at 2-4 m/s: no kick. */
+    @Test fun walkingFootSwingIsNoKick() {
+        val (tr, b) = settled()
+        val ev = tr.run(b, 8) { i -> if (i < 4) { b.feet[1][2] += 0.1f; b.feet[1][1] += 0.04f } } // ~3.2 m/s
+        assertTrue(ev.of(Kind.KICK).isEmpty(), "$ev")
+    }
+
+    /**
+     * p1 2026-10-19 (owner: a ring 0.4 m above the hand): the Kinect's two hand slots swap when an
+     * arm crosses the body, so each track jumps ~0.5 m in one frame and the prediction flies off.
+     * The slots must stay on the same physical hand.
+     */
+    @Test fun handSlotsSwapDoesNotThrowThePrediction() {
+        val (tr, b) = settled()
+        // the Kinect now reports the two hands in the opposite slots for a few frames
+        val ev = tr.run(b, 6) { b.hands = arrayOf(floatArrayOf(0.25f, 1.0f, 2.5f), floatArrayOf(-0.25f, 1.0f, 2.5f)) }
+        val p = assertNotNull(tr.person(1))
+        val h0 = p.points[Staples.HAND0].pos
+        // HAND0 stays on the physical hand that was at x = -0.25, not the one at +0.25
+        assertTrue(h0[0] < 0f, "HAND0 followed the swap: x=${h0[0]}")
+        assertTrue(ev.of(Kind.FLICK).isEmpty(), "a slot swap is no punch: $ev")
+    }
+
+    /** p1 2026-10-19: depth jitter on the pelvis (a few cm) fired "takeoff #1" while standing. */
+    @Test fun pelvisJitterWhileStandingIsNoTakeoff() {
+        noiseM = 0.02f
+        val (tr, b) = settled()
+        val ev = tr.run(b, 30) { i -> b.pelvis[1] = 1.0f + if (i % 2 == 0) 0.05f else -0.03f }
+        assertTrue(ev.of(Kind.TAKEOFF).isEmpty(), "$ev")
+        assertTrue(!assertNotNull(tr.person(1)).inAir)
     }
 }

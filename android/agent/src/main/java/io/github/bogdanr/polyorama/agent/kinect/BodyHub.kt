@@ -280,7 +280,10 @@ class BodyHub(private val link: KinectLink, private val cal: () -> ProjCal?) {
     companion object {
         val POINTS = listOf("head", "hand0", "hand1", "pelvis", "foot0", "foot1")
         /** Feed lag is in the frame time already; this covers the drawing and the projector (to be measured, plan 0.3). */
-        const val DEFAULT_DISPLAY_LEAD_MS = 50L
+        // p1 (wall mount, 2026-10-19): a walker's outline was ~20 cm (~150 ms) behind with 50 ms;
+        // the Kinect's own delay and the projector's picture path are the rest. Tunable: POST /api/kinect/latency.
+        const val DEFAULT_DISPLAY_LEAD_MS = 110L
+        const val MAX_DISPLAY_LEAD_MS = 250L
         private const val RECENT = 20
         private fun r2(v: Float) = Math.round(v * 100) / 100.0
         private fun arr(v: FloatArray) = JSONArray().apply { for (x in v) put(r2(x)) }

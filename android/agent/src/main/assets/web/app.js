@@ -2262,6 +2262,7 @@ function KinectCard({ unit, k, wall, toast }) {
           <${Seg} small value=${s.kinect_interactive || 'off'} options=${['off', 'costumes', 'mirror', 'fire', 'snow', 'jump', 'area', 'debug'].map(o => [o, t('kinect_interactive_' + o)])}
             onChange=${v => set({ kinect_interactive: v })} /></label>
         <div class="muted small">${t('note_kinect_interactive')}</div>
+        ${(s.kinect_interactive === 'debug' || s.kinect_interactive === 'area') && html`<div class="muted small">${t('kinect_lab_legend')}</div>`}
         <${KinectCalib} unit=${unit} run=${run} toast=${toast} />
         ${[['kinect_costume_all', 'note_kinect_costume_all'], ['kinect_gestures', 'note_kinect_gestures'],
           ['kinect_presence', 'note_kinect_presence'], ['kinect_calib_check', 'note_kinect_calib_check']].map(([key, note]) => html`
@@ -2791,6 +2792,140 @@ function Games({ cluster, toast }) {
     <div class="grid setgrid">${defs.map(d => html`<${DefCard} d=${d} value=${d.value} onSet=${v => setShared(d, v)} />`)}</div>`
 }
 
+// ---- Adult (adult plan v2, 6.x/8.x) -------------------------------------------------------------------
+// The lock (per boot, every wall), the three scenes, the live reading and the simulated partner. The
+// simulator runs on the wall with the Kinect (else this one): its reading reaches the other walls.
+
+const ADULT_SCENES = [['embers', 'scene_embers', 'item_embers_hint'], ['skin', 'scene_skin', 'item_skin_hint'], ['crescendo', 'scene_crescendo', 'item_crescendo_hint']]
+const SIM_SCRIPTS = ['still', 'approach', 'tease', 'follow', 'embrace', 'hands', 'lie', 'energy', 'kid']
+// Running-scene controls (owner 2026-10-19: colour + brightness on the body light): colour and
+// brightness first, the scene's own settings after; labels fall back adult → generic → frame → raw.
+const ADULT_FIRST = ['palette', 'brightness']
+const ADULT_SWATCH = { ember: '#ff5a1f', rose: '#e0457b', violet: '#b026c9', gold: '#d47a12', candle: '#ffc99a' }
+const adultKey = k => [k === 'palette' ? 'web_adult_colour' : '', 'set_adult_' + k, 'set_' + k].find(x => x && has(x))
+const adultOpt = o => { const k = ['opt_adult_' + o, 'opt_' + o, 'opt_frame_' + o].find(has); return k ? t(k) : (/^\d+$/.test(o) ? t('opt_adult_minutes', +o) : o) }
+
+/** Top-down room map: the Kinect at the bottom centre, x -3..3 m, z 0.6..6 m. Click = put the partner there. */
+function SimMap({ sim, onPick }) {
+  const W = 300, H = 270, sx = x => (x + 3) / 6 * W, sz = z => H - (z / 6) * H
+  const click = e => {
+    const r = e.currentTarget.getBoundingClientRect()
+    const x = ((e.clientX - r.left) / r.width) * 6 - 3, z = (1 - (e.clientY - r.top) / r.height) * 6
+    onPick(Math.max(-3, Math.min(3, x)).toFixed(2), Math.max(0.6, Math.min(6, z)).toFixed(2))
+  }
+  return html`<svg viewBox=${`0 0 ${W} ${H}`} style="width:100%;max-width:420px;background:#0b0507;border-radius:12px;cursor:crosshair" onClick=${click}>
+    <path d=${`M${W / 2} ${H} L${sx(-3)} ${sz(5.2)} M${W / 2} ${H} L${sx(3)} ${sz(5.2)}`} stroke="#4a2030" stroke-dasharray="4 4" />
+    ${[1, 2, 3, 4, 5].map(m => html`<text x="4" y=${sz(m) + 4} fill="#5a3a44" font-size="10">${m} m</text>`)}
+    <rect x=${W / 2 - 8} y=${H - 6} width="16" height="6" fill="#888" />
+    ${(sim?.people || []).map(p => html`<g>
+      <circle cx=${sx(p.x)} cy=${sz(p.z)} r=${p.posture === 'lying' ? 14 : 10} fill=${p.sim ? '#d0306a' : '#ff9a3c'} opacity=${0.35 + 0.6 * (p.energy || 0)} />
+      <text x=${sx(p.x) + 13} y=${sz(p.z) + 4} fill="#e8c8d0" font-size="10">${p.sim ? 'sim' : 'you'} · ${p.height} m</text></g>`)}
+  </svg>`
+}
+
+function Adult({ cluster, kinects, toast }) {
+  const [a, setA] = useState(null)
+  const [sim, setSim] = useState(null)
+  const [defs, setDefs] = useState([])
+  const walls = cluster?.walls || []
+  // The simulator's unit: the Kinect wall when there is one, else the unit serving this page.
+  const kin = Object.keys(kinects || {}).find(u => kinectShown(kinects[u]))
+  const host = kin && kin !== SELF ? kin : ''
+  const load = () => api('/api/adult').then(setA).catch(e => toast(e.message, true))
+  const loadSim = () => api(on(host, '/api/adult/sim')).then(setSim).catch(() => setSim(null))
+  const loadDefs = () => api('/api/settings').then(r => setDefs((r?.settings || []).filter(d => d.group === 'adult'))).catch(() => {})
+  useEffect(() => { load() }, [])
+  useEffect(() => { if (a?.unlocked) { loadSim(); loadDefs() } }, [a?.unlocked, host])
+  useEffect(() => {
+    const f = e => setA(e.detail)
+    addEventListener('polyorama-adult', f)
+    const i = setInterval(() => { if (a?.unlocked && !document.hidden) loadSim() }, 1000)
+    return () => { removeEventListener('polyorama-adult', f); clearInterval(i) }
+  }, [a?.unlocked, host])
+  const lock = async on_ => {
+    try { const r = await post('/api/adult?' + q({ action: on_ ? 'unlock' : 'lock' })); setA(r) }
+    catch (e) { toast(e.message, true) }
+  }
+  const scene = async id => {
+    try {
+      const r = await post('/api/scene?' + q(id ? { id } : { stop: '1' }))
+      if (r?.error) throw new Error(r.error)
+      setTimeout(load, 500)
+    } catch (e) { toast(e.message, true) }
+  }
+  const setS = async o => {
+    try { setSim(await post(on(host, '/api/adult/sim?' + q(o)))) } catch (e) { toast(e.message, true) }
+  }
+  // Change one setting of the running scene (no id = keep the scene, change its params).
+  const tune = async (k, v) => {
+    try {
+      const r = await post('/api/scene?' + q({ [k]: v }))
+      if (r?.error) throw new Error(r.error)
+      setA(x => x && ({ ...x, settings: { ...(x.settings || {}), [k]: v } }))
+      setTimeout(load, 400)
+    } catch (e) { toast(e.message, true) }
+  }
+  const setShared = async (d, v) => {
+    const r = await api('/api/settings', { method: 'POST', body: { [d.key]: v } })
+    if (r?.error) { toast(r.error, true); throw new Error(r.error) }
+    toast(t('web_saved_all')); loadDefs()
+  }
+  const st = a?.state
+  const hostWall = walls.find(w => host ? w.unit_id === host : w.unit === 'self')
+  if (!a) return html`<p class="muted">…</p>`
+  return html`
+    <div class="top"><h1>${t('mood_adult')}</h1>
+      <span class=${'live' + (a.unlocked ? ' on' : '')}><i />${a.unlocked ? t('web_adult_unlocked') : t('web_adult_locked')}</span></div>
+    <p class="muted">${t('adult_unlock_hint')}</p>
+    <div class="row" style="gap:8px;margin:8px 0 16px">
+      ${a.unlocked ? html`<button class="btn" onClick=${() => lock(false)}><${Icon} name="LOCK" size=${18} />${t('adult_lock')}</button>`
+        : html`<button class="btn primary" onClick=${() => lock(true)}><${Icon} name="LOCK" size=${18} />${t('adult_unlock')}</button>`}
+    </div>
+    ${a.unlocked && html`
+      <${Sec} icon="SPARK" title=${t('web_adult_scenes')} />
+      <div class="grid">${ADULT_SCENES.map(([id, l, h]) => html`<${Tile} icon=${a.running === id ? 'PLAY' : 'SPARK'} label=${t(l)} hint=${t(h)}
+        accent=${a.running === id ? '#d0306a' : ''} onClick=${() => scene(a.running === id ? null : id)} />`)}</div>
+      ${a.running && html`<div class="card" style="margin-top:12px;border-top:4px solid #d0306a">
+        <div class="row" style="justify-content:space-between"><b>${t('scene_' + a.running)}</b>
+          <span style="font-size:28px;font-weight:700;color:#ff6a3c">${st?.level_pct ?? 0} %</span></div>
+        <div style="height:8px;border-radius:4px;background:#2a1018;margin:8px 0"><div style=${`height:8px;border-radius:4px;width:${st?.level_pct ?? 0}%;background:linear-gradient(90deg,#5a0010,#d0306a,#ffb060)`} /></div>
+        <div class="muted small">${t('web_adult_reading', st?.phase ?? '–', st?.people ?? 0, fmt(st?.distance_m, 2), fmt(st?.tension, 2), fmt(st?.energy, 2), st?.bpm ?? '–')}
+          ${st?.touch ? ' · ' + t('web_adult_touch') : ''}${st?.kid_blackout ? ' · ' + t('web_adult_kid') : ''} · ${a.source}</div>
+        ${a.options && html`<div style="margin-top:10px">${[...ADULT_FIRST.filter(k => a.options[k]), ...Object.keys(a.options).filter(k => !ADULT_FIRST.includes(k))].map(k => html`
+          <div class="row" style="gap:8px;margin:6px 0;flex-wrap:wrap;align-items:center">
+            <span class="muted small" style="min-width:110px">${adultKey(k) ? t(adultKey(k)) : k}</span>
+            ${k === 'palette' ? a.options[k].map(o => html`<button class=${'btn' + (a.settings?.[k] === o ? ' primary' : '')} onClick=${() => tune(k, o)}>
+                <span style=${`display:inline-block;width:12px;height:12px;border-radius:6px;margin-right:6px;background:${ADULT_SWATCH[o] || '#888'}`} />${adultOpt(o)}</button>`)
+              : html`<${Seg} small value=${a.settings?.[k]} options=${a.options[k].map(o => [o, adultOpt(o)])} onChange=${v => tune(k, v)} />`}
+          </div>`)}</div>`}
+        <button class="btn" style="margin-top:8px" onClick=${() => scene(null)}>${t('web_adult_stop')}</button></div>`}
+
+      <${Sec} icon="KINECT" title=${t('web_adult_sim')} sub=${t('web_adult_sim_hint', (hostWall?.wall ?? 0) + 1, hostWall?.name || '')} />
+      ${sim ? html`<div class="grid setgrid">
+        <div class="card">
+          <${Seg} value=${sim.mode} options=${[['off', t('web_adult_sim_off')], ['partner', t('web_adult_sim_partner')], ['two', t('web_adult_sim_two')]]} onChange=${v => setS({ mode: v })} />
+          <div class="muted small" style="margin:10px 0 4px">${t('web_adult_sim_script')}</div>
+          <div class="row" style="flex-wrap:wrap;gap:6px">${SIM_SCRIPTS.map(s => html`<button class=${'btn' + (sim.script === s ? ' primary' : '')} onClick=${() => setS({ script: s })}>${t('web_adult_script_' + s)}</button>`)}</div>
+          <label class="f" style="margin-top:10px">${t('web_adult_gap', fmt(sim.gap, 2))}
+            <input type="range" min="-0.2" max="2" step="0.05" value=${sim.gap} onChange=${e => setS({ gap: e.target.value })} /></label>
+          <label class="f">${t('web_adult_energy', sim.energy < 0 ? t('web_adult_auto') : fmt(sim.energy, 2))}
+            <input type="range" min="-0.05" max="1" step="0.05" value=${sim.energy} onChange=${e => setS({ energy: +e.target.value < 0 ? -1 : e.target.value })} /></label>
+          <label class="f">${t('web_adult_speed', fmt(sim.speed, 2))}
+            <input type="range" min="0.25" max="4" step="0.25" value=${sim.speed} onChange=${e => setS({ speed: e.target.value })} /></label>
+          <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">
+            <${Seg} small value=${sim.posture} options=${['auto', 'standing', 'sitting', 'lying'].map(p => [p, t('web_adult_posture_' + p)])} onChange=${v => setS({ posture: v })} />
+            <${Seg} small value=${sim.side} options=${[['left', t('pong_left')], ['right', t('pong_right')]]} onChange=${v => setS({ side: v })} />
+            <button class="btn" onClick=${() => setS({ restart: '1' })}>${t('web_adult_restart')}</button>
+            <button class="btn" onClick=${() => setS({ x: 'auto' })}>${t('web_adult_place_auto')}</button></div>
+        </div>
+        <div class="card"><${SimMap} sim=${sim} onPick=${(x, z) => setS({ x, z })} />
+          <div class="muted small">${t('web_adult_map_hint')}</div></div>
+      </div>` : html`<p class="muted">…</p>`}
+
+      <${Sec} icon="GEAR" title=${t('web_adult_settings')} />
+      <div class="grid setgrid">${defs.map(d => html`<${DefCard} d=${d} value=${d.value} onSet=${v => setShared(d, v)} />`)}</div>`}`
+}
+
 // ---- App ---------------------------------------------------------------------------------------------
 
 const TABS = [
@@ -2804,6 +2939,7 @@ const TABS = [
   ['room', 'ROOM', 'room_title'],
   ['status', 'PULSE', 'status_title'],
   ['kinect', 'KINECT', 'kinect_title'],
+  ['adult', 'LOCK', 'mood_adult'],
   ['settings', 'GEAR', 'settings_title'],
   ['members', 'IDENTIFY', 'web_nav_members'],
 ]
@@ -2929,6 +3065,7 @@ function App() {
     ev('room', () => dispatchEvent(new Event('polyorama-room')))
     ev('kinect', (d, u) => setKinects(m => ({ ...m, [u]: d })))
     ev('pong', (d, u) => dispatchEvent(new CustomEvent('polyorama-pong', { detail: { data: d, unit: u } })))
+    ev('adult', d => dispatchEvent(new CustomEvent('polyorama-adult', { detail: d })))
     ev('net', (d, u) => setNets(m => ({ ...m, [u]: d })))
     ev('net_incident', () => dispatchEvent(new Event('polyorama-net-incident')))
     for (const n of ['power', 'guard', 'action', 'status', 'member', 'members']) ev(n, soon)
@@ -2973,6 +3110,7 @@ function App() {
     members: html`<${Members} toast=${toast} reload=${reload} />`,
     kinect: html`<${Kinect} cluster=${cluster} kinects=${kinects} toast=${toast} />`,
     games: html`<${Games} cluster=${cluster} toast=${toast} />`,
+    adult: html`<${Adult} cluster=${cluster} kinects=${kinects} toast=${toast} />`,
   }[tab] || null
   // The Kinect tab only when a member has one (or while it is open).
   const anyKinect = Object.values(kinects).some(kinectShown)

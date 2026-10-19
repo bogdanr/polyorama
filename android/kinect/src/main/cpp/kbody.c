@@ -20,8 +20,15 @@
 #define MIN_AREA 0.06f          /* m^2: a person seen from any side */
 #define MIN_CELLS 12
 #define TRACK_M 0.7f            /* match radius frame to frame */
-#define LOST_M 1.0f             /* match radius for a track lost <= LOST_MS ago */
-#define LOST_MS 1000
+#define LOST_M 0.7f             /* match radius for a lost track, plus LOST_GROW per second lost */
+#define LOST_GROW 1.0f          /* m/s: how far a hidden person may have walked */
+#define LOST_CAP 2.5f
+#define LOST_MS 10000           /* a person who vanishes is remembered this long (same id back) */
+#define FLICKER_MS 500          /* a track that lived less than this is junk: forgotten after 1 s */
+#define FRAG_M 0.6f             /* a small blob this close to a bigger one is a part of it... */
+#define FRAG_AREA 0.25f         /* ...if smaller than this share of it... */
+#define FRAG_FLOOR 0.35f        /* ...and not reaching this close to the floor (a toddler does) */
+#define SIG_TOL 0.12f           /* standing height difference tolerated when re-identifying, m */
 #define CHILD_H 1.40f
 #define MAX_BLOBS 64
 #define MAX_TRACKS 16
@@ -142,6 +149,9 @@ typedef struct {
 typedef struct {
     int used;
     int64_t seen;
+    int64_t born;
+    float vx, vz;            /* floor velocity, m/s (prediction while hidden) */
+    float stature;           /* standing head height, m (0 = unknown): re-identification */
     kb_person p;
 } track_t;
 
@@ -364,6 +374,9 @@ static void parts_of(const blob_t *b, kb_person *p) {
 
 #define HAND_MIN_M 0.50f        /* hand: this far from the shoulder centre */
 #define HAND_SEP_M 0.25f        /* the second hand: this far from the first */
+#define ARM_LINE_M 0.15f        /* ...and this far from the line shoulders -> first hand (its own arm) */
+#define ARM_NEAR_M 0.45f        /* a candidate this close to the first hand... */
+#define ARM_INWARD_M 0.12f      /* ...and this much nearer the shoulders is its elbow/forearm */
 #define FOOT_BAND_M 0.12f       /* feet: the lowest cells, this high */
 #define FOOT_SPLIT_M 0.15f      /* foot cells spread wider than this: two feet */
 
@@ -492,6 +505,19 @@ static void parts2_of(const blob_t *b, kb_person *p, float mount) {
             else {
                 float fx = wx[i] - wx[e1], fy = wy[i] - wy[e1], fz = wz[i] - wz[e1];
                 if (fx * fx + fy * fy + fz * fz < HAND_SEP_M * HAND_SEP_M) continue;
+                /* not on the first hand's own arm: the forearm/elbow lies close to the line from the
+                 * shoulders to that fist (p1 2026-10-19: one punch gave two "hands" 25 cm apart) */
+                float ax = wx[e1] - (float)cx, ay = wy[e1] - shoulder_y, az = wz[e1] - (float)cz;
+                float px = wx[i] - (float)cx, py = wy[i] - shoulder_y, pz = wz[i] - (float)cz;
+                float aa = ax * ax + ay * ay + az * az, tt = aa > 1e-6f ? (px * ax + py * ay + pz * az) / aa : 0;
+                if (tt > 0 && tt < 1) {
+                    float qx = px - tt * ax, qy = py - tt * ay, qz = pz - tt * az;
+                    if (qx * qx + qy * qy + qz * qz < ARM_LINE_M * ARM_LINE_M) continue;
+                }
+                /* a bent arm's elbow is off that line: near the fist but clearly less far out. Works
+                 * whichever way the player faces (wall, Kinect, or the other player); a second fist
+                 * thrown beside the first reaches about as far and is kept. */
+                if (fx * fx + fy * fy + fz * fz < ARM_NEAR_M * ARM_NEAR_M && dist < best - ARM_INWARD_M) continue;
                 if (dist > best2) { best2 = dist; e2 = i; }
             }
         }
@@ -577,39 +603,142 @@ static void parts2_of(const blob_t *b, kb_person *p, float mount) {
     }
 }
 
-/* 8-connected boundary of blob [lab] from its first raster cell [start] (Gonzalez & Woods boundary
- * following), decimated to KB_OL_MAX cells. */
-static void outline_of(int lab, int start, const uint16_t *grid, kb_person *p) {
-    static const int DU[8] = { 1, 1, 0, -1, -1, -1, 0, 1 };  /* E NE N NW W SW S SE (v down) */
-    static const int DV[8] = { 0, -1, -1, -1, 0, 1, 1, 1 };
-    static int path[4096];
-    int n = 0, su = start % KB_W, sv = start / KB_W, cu = su, cv = sv, dir = 7;
-    for (int steps = 0; steps < 4096; steps++) {
-        path[n++] = cv * KB_W + cu;
-        int found = 0;
-        int d0 = (dir & 1) ? (dir + 6) & 7 : (dir + 7) & 7;
-        for (int k = 0; k < 8; k++) {
-            int d = (d0 + k) & 7, u = cu + DU[d], v = cv + DV[d];
-            if (u < 0 || v < 0 || u >= KB_W || v >= KB_H || label[v * KB_W + u] != lab) continue;
-            cu = u; cv = v; dir = d; found = 1;
-            break;
+/* ---- outline (silhouette on the wall) ----------------------------------------------------
+ * Traced on the FULL-RESOLUTION 640x480 mask (cell label == [lab] and in front of the room), not on
+ * the 160x120 grid: on the grid every contour point sat on a 2 cm cell centre and jumped cell to
+ * cell as the person moved, which made the drawn outline vibrate (owner 2026-10-19). At full
+ * resolution the same points sit on a 5 mm edge, so the outline is 4x steadier with no added delay.
+ * Cost: ~8 mask tests per boundary pixel, ~0.3 ms per person. */
+
+/* Is pixel (px,py) part of blob [lab]? Same foreground rule as refine_dir.
+ * The cell label is decided from ONE sample pixel per 4x4 block, so testing the label of the pixel's
+ * own cell made the contour follow block edges: flat runs and 4-pixel stair-steps (owner 2026-10-19:
+ * "sharp lines"). A pixel is accepted when its own depth passes the foreground rule and any of the
+ * 3x3 cells around it belongs to the blob, so the depth edge itself decides the contour. */
+/* The person's depth span, set by outline_of from the blob's own cells. A pixel is on the person if
+ * its depth lies in it: the chest sits deeper than the arms when they are held forward, so a tight
+ * per-cell test punched a hole in the chest and the contour ran across it (p1 2026-10-19). */
+static int ol_dmin, ol_dmax;
+
+static int ol_fg(const uint8_t *packed, const int32_t *label, int lab, int px, int py) {
+    if (px < 0 || py < 0 || px >= KB_DEPTH_W || py >= KB_DEPTH_H) return 0;
+    int cu = px / KB_STEP, cv = py / KB_STEP;
+    int mine = 0;
+    for (int dv = -1; dv <= 1 && !mine; dv++) {
+        int v = cv + dv;
+        if (v < 0 || v >= KB_H) continue;
+        for (int du = -1; du <= 1; du++) {
+            int u = cu + du;
+            if (u < 0 || u >= KB_W) continue;
+            if (label[v * KB_W + u] == lab) { mine = 1; break; }
         }
-        if (!found || (cu == su && cv == sv)) break;
-        if (n >= 4096) break;
     }
+    if (!mine) return 0;
+    int mm = lut[packed_at(packed, (uint32_t)py * KB_DEPTH_W + (uint32_t)px, 11)];
+    if (mm < 400) return 0;
+    /* Per-pixel edge. The cell label alone is a 4x4-pixel staircase: when one cell flips in or out
+     * the edge jumps a whole cell and the outline vibrates (owner 2026-10-19). */
+    if (mm < ol_dmin || mm > ol_dmax) return 0;
+    int bgv = bg[cv * KB_W + cu];
+    if (bgv && mm >= bgv - fg_margin(mm, cfg_fg_mode)) return 0;
+    return 1;
+}
+
+/* Depth of a contour pixel: median of the 3x3 around it, keeping only samples within 0.3 m of the
+ * centre (the far side of the silhouette edge is the wall behind). */
+static uint16_t pixel_depth(const uint8_t *packed, int px, int py) {
+    int c = lut[packed_at(packed, (uint32_t)py * KB_DEPTH_W + (uint32_t)px, 11)];
+    if (c < 400) return (uint16_t)c;
+    uint16_t s[9];
+    int n = 0;
+    for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+        int x = px + dx, y = py + dy;
+        if (x < 0 || y < 0 || x >= KB_DEPTH_W || y >= KB_DEPTH_H) continue;
+        int mm = lut[packed_at(packed, (uint32_t)y * KB_DEPTH_W + (uint32_t)x, 11)];
+        if (mm < 400 || abs(mm - c) > 300) continue;
+        s[n++] = (uint16_t)mm;
+    }
+    if (n < 3) return (uint16_t)c;
+    for (int i = 1; i < n; i++) { uint16_t t = s[i]; int j = i - 1; while (j >= 0 && s[j] > t) { s[j + 1] = s[j]; j--; } s[j + 1] = t; }
+    return s[n / 2];
+}
+
+/* Moore-neighbour tracing (Gonzalez & Woods) on the full-resolution mask, starting at the topmost
+ * leftmost pixel of the blob. Returns the number of boundary pixels in [path] (pixel indices). */
+static int ol_trace(const uint8_t *packed, const int32_t *label, int lab, int *path, int max,
+                    int u0, int v0, int u1, int v1) {
+    static const int DX[8] = { 1, 1, 0, -1, -1, -1, 0, 1 };  /* E SE S SW W NW N NE (clockwise, y down) */
+    static const int DY[8] = { 0, 1, 1, 1, 0, -1, -1, -1 };
+    int sx = -1, sy = -1;
+    /* Scan only the blob's own box (a cell each way): scanning all 640x480 pixels made the step
+     * 12.6 ms instead of 1.6 (p1 2026-10-19). */
+    int px0 = (u0 - 1) * KB_STEP, py0 = (v0 - 1) * KB_STEP;
+    int px1 = (u1 + 2) * KB_STEP, py1 = (v1 + 2) * KB_STEP;
+    if (px0 < 0) px0 = 0;
+    if (py0 < 0) py0 = 0;
+    if (px1 > KB_DEPTH_W) px1 = KB_DEPTH_W;
+    if (py1 > KB_DEPTH_H) py1 = KB_DEPTH_H;
+    for (int py = py0; py < py1 && sx < 0; py++)
+        for (int px = px0; px < px1; px++)
+            if (ol_fg(packed, label, lab, px, py)) { sx = px; sy = py; break; }
+    if (sx < 0) return 0;
+    int n = 0, cx = sx, cy = sy, b = 4, firstDir = -1;   /* b = the neighbour we came from (west) */
+    do {
+        path[n++] = cy * KB_DEPTH_W + cx;
+        if (n >= max) break;
+        int found = -1;
+        for (int k = 1; k <= 8; k++) {
+            int d = (b + k) & 7;
+            if (ol_fg(packed, label, lab, cx + DX[d], cy + DY[d])) { found = d; break; }
+        }
+        if (found < 0) break;                        /* isolated pixel */
+        if (firstDir < 0) firstDir = found;
+        else if (cx == sx && cy == sy && found == firstDir) break;   /* closed */
+        b = (found + 4) & 7;                         /* the pixel we came from (backtrack) */
+        cx += DX[found]; cy += DY[found];
+    } while (n < max);
+    return n;
+}
+
+/* Contour of blob [lab] as KB_OL_MAX points evenly spaced along its boundary, in pixels. */
+static void outline_of(int lab, const uint8_t *packed, kb_person *p) {
+    static int path[8192];
+    int n = 0;
+    if (packed) {
+        /* The blob's own depth span, with room for a held-forward arm and the chest behind it. */
+        int dmin = 1 << 30, dmax = 0;
+        for (int v = p->v0; v <= p->v1 && v < KB_H; v++)
+            for (int u = p->u0; u <= p->u1 && u < KB_W; u++) {
+                if (label[v * KB_W + u] != lab) continue;
+                int mm = lut[packed_at(packed, (uint32_t)(v * KB_STEP + 2) * KB_DEPTH_W +
+                                       (uint32_t)(u * KB_STEP + 2), 11)];
+                if (mm < 400) continue;
+                if (mm < dmin) dmin = mm;
+                if (mm > dmax) dmax = mm;
+            }
+        if (dmax > 0) { ol_dmin = dmin - 150; ol_dmax = dmax + 150; }
+        else { ol_dmin = 0; ol_dmax = 1 << 30; }
+        n = ol_trace(packed, label, lab, path, 8192, p->u0, p->v0, p->u1, p->v1);
+    }
+    if (n < 8) { p->ol_n = 0; return; }               /* no full-resolution frame (kb_step): no outline */
     int m = n > KB_OL_MAX ? KB_OL_MAX : n;
     for (int k = 0; k < m; k++) {
         int i = path[(int)((long)k * n / m)];
-        p->ol_u[k] = (uint8_t)(i % KB_W);
-        p->ol_v[k] = (uint8_t)(i / KB_W);
-        p->ol_d[k] = grid[i];
+        int px = i % KB_DEPTH_W, py = i / KB_DEPTH_W;
+        p->ol_u[k] = (uint16_t)px;
+        p->ol_v[k] = (uint16_t)py;
+        p->ol_d[k] = pixel_depth(packed, px, py);
     }
-    p->ol_n = (uint8_t)m;
+    p->ol_n = (uint16_t)m;
 }
 
 /* Full-resolution window: the point becomes the centroid of the 640x480 pixels of the person within
  * [r] m of it (up to 16x the cells of the grid, so much less jitter). 1 when refined. */
-static int refine_point(const uint8_t *packed, kb_xpoint *pt, float r) {
+/* Full-resolution centroid of the cells within [r] of [pt]. With a direction (ux, uy, uz, unit, or 0),
+ * cells more than [back] m behind the point along it are left out: a fist's window would otherwise
+ * take in the forearm and a head's the neck, pulling the marker back / down (p1 2026-10-19: hand
+ * marker a few cm below the hand, head marker on the neck). */
+static int refine_dir(const uint8_t *packed, kb_xpoint *pt, float r, float ux, float uy, float uz, float back) {
     if (pt->conf <= 0) return 0;
     float d = pt->y * rot_sp + pt->z * rot_cp; /* back to the camera's depth axis */
     if (d < 0.4f) return 0;
@@ -636,12 +765,31 @@ static int refine_point(const uint8_t *packed, kb_xpoint *pt, float r) {
             cell_to_world(uf, vf, dm, &x, &y, &z);
             float ex = x - pt->x, ey = y - pt->y, ez = z - pt->z;
             if (ex * ex + ey * ey + ez * ez >= r2) continue;
+            if (ex * ux + ey * uy + ez * uz < -back) continue;
             sx += x; sy += y; sz += z; su += uf; sv += vf; n++;
         }
     }
     if (n < 6) return 0;
     xpoint_set(pt, sx / n, sy / n, sz / n, su / n, sv / n, pt->conf);
     return 1;
+}
+
+static int refine_point(const uint8_t *packed, kb_xpoint *pt, float r) {
+    return refine_dir(packed, pt, r, 0, 0, 0, 0);
+}
+
+/* A hand: refined on the fist, the cells no more than 3 cm back along shoulder -> hand. */
+static int refine_hand(const uint8_t *packed, kb_person *p, int k) {
+    kb_xpoint *h = &p->pt[k], *pel = &p->pt[KB_PT_PELVIS], *hd = &p->pt[KB_PT_HEAD];
+    if (h->conf <= 0) return 0;
+    float ux = 0, uy = 0, uz = 0;
+    if (pel->conf > 0) {
+        float sy = hd->conf > 0 ? hd->y - 0.25f : pel->y + 0.45f; /* shoulder height */
+        ux = h->x - pel->x; uy = h->y - sy; uz = h->z - pel->z;
+        float n = sqrtf(ux * ux + uy * uy + uz * uz);
+        if (n > 0.15f) { ux /= n; uy /= n; uz /= n; } else ux = uy = uz = 0;
+    }
+    return refine_dir(packed, h, 0.10f, ux, uy, uz, 0.03f);
 }
 
 static double mono_ms(void) {
@@ -656,13 +804,13 @@ static void refine_all(const uint8_t *packed, kb_person *found, int nb, kb_resul
     res->dropped = 0;
     if (!packed || budget <= 0) { res->fine_ms = 0; return; }
     for (int k = 0; k < nb; k++) {
-        int a = refine_point(packed, &found[k].pt[KB_PT_HAND0], 0.10f);
-        int b = refine_point(packed, &found[k].pt[KB_PT_HAND1], 0.10f);
+        int a = refine_hand(packed, &found[k], KB_PT_HAND0);
+        int b = refine_hand(packed, &found[k], KB_PT_HAND1);
         if (a || b) found[k].xflags |= KB_X_FINE_HANDS;
     }
     if (mono_ms() - t0 > budget * 0.5) res->dropped = 2;
     else for (int k = 0; k < nb; k++)
-        if (refine_point(packed, &found[k].pt[KB_PT_HEAD], 0.12f)) found[k].xflags |= KB_X_FINE_HEAD;
+        if (refine_dir(packed, &found[k].pt[KB_PT_HEAD], 0.12f, 0, 1, 0, 0.05f)) found[k].xflags |= KB_X_FINE_HEAD;
     if (res->dropped == 0 && mono_ms() - t0 > budget * 0.75) res->dropped = 1;
     else if (res->dropped == 0) for (int k = 0; k < nb; k++) {
         kb_person *p = &found[k];
@@ -757,6 +905,25 @@ int kb_step_full(const uint16_t *grid, const uint8_t *packed, int64_t t_ms, kb_r
         if (b.area >= MIN_AREA && b.qe - b.qs >= MIN_CELLS && nb < MAX_BLOBS) blobs[nb++] = b;
     }
     qsort(blobs, nb, sizeof blobs[0], cmp_area);
+    /* fragments: an arm or a hand split off by depth, next to a bigger blob, never a new person */
+    {
+        int out = 0;
+        for (int k = 0; k < nb; k++) {
+            blob_t *b = &blobs[k];
+            int n = b->qe - b->qs, frag = 0;
+            float bx = b->sx / n, bz = b->sz / n;
+            int on_floor = mount > 0.5f && mount + b->bottom < FRAG_FLOOR;
+            for (int j = 0; j < out && !frag && !on_floor; j++) {
+                blob_t *a = &blobs[j];
+                int na = a->qe - a->qs;
+                float dx = a->sx / na - bx, dz = a->sz / na - bz;
+                if (b->area < FRAG_AREA * a->area && dx * dx + dz * dz <= FRAG_M * FRAG_M) frag = 1;
+            }
+            if (frag) { for (int q = b->qs; q < b->qe; q++) keep[queue[q]] = 1; continue; }
+            blobs[out++] = *b;
+        }
+        nb = out;
+    }
     if (nb > KB_MAX) nb = KB_MAX;
 
     /* measure each kept blob */
@@ -785,15 +952,22 @@ int kb_step_full(const uint16_t *grid, const uint8_t *packed, int64_t t_ms, kb_r
             if (p->posture == KB_POSTURE_STANDING && p->height < CHILD_H) p->flags |= KB_P_CHILD;
         }
         parts2_of(b, p, mount);
-        outline_of(label[queue[b->qs]], queue[b->qs], grid, p);
+        outline_of(label[queue[b->qs]], packed, p);
     }
     memcpy(prev_fg, fg, sizeof fg);
     refine_all(packed, found, nb, res);
 
-    /* tracking: greedy nearest pairs; a track lost for <= 1 s can be picked up again */
+    /* tracking: greedy cheapest pairs. Cost = distance to the predicted floor position + 0.15 m per
+     * second hidden + a height mismatch penalty; a hidden person is remembered for LOST_MS with a
+     * search radius growing LOST_GROW m/s (the same id comes back after a dropout or a walk out of view) */
     int match[KB_MAX];
     int taken[MAX_TRACKS] = { 0 };
     for (int k = 0; k < nb; k++) match[k] = -1;
+    for (int t = 0; t < MAX_TRACKS; t++) {
+        if (!tracks[t].used) continue;
+        int64_t mem = tracks[t].seen - tracks[t].born < FLICKER_MS ? 1000 : LOST_MS;
+        if (t_ms - tracks[t].seen > mem) tracks[t].used = 0;
+    }
     for (;;) {
         float bd = 1e9f;
         int bk = -1, bt = -1;
@@ -801,19 +975,44 @@ int kb_step_full(const uint16_t *grid, const uint8_t *packed, int64_t t_ms, kb_r
             if (match[k] >= 0) continue;
             for (int t = 0; t < MAX_TRACKS; t++) {
                 if (!tracks[t].used || taken[t]) continue;
-                int64_t age = t_ms - tracks[t].seen;
-                float lim = age <= 250 ? TRACK_M : age <= LOST_MS ? LOST_M : -1;
-                float dx = tracks[t].p.x - found[k].x, dz = tracks[t].p.z - found[k].z;
+                float age = (float)(t_ms - tracks[t].seen) / 1000.0f;
+                /* a hidden person comes back upright: a low "lying" blob (legs close to the Kinect,
+                 * a bag, a pet) may continue a track but never revive one (p1 2026-10-19) */
+                if (age > 0.25f && found[k].posture == KB_POSTURE_LYING) continue;
+                float lead = age < 0.5f ? age : 0.5f;
+                float lim = age <= 0.25f ? TRACK_M : LOST_M + LOST_GROW * age;
+                if (lim > LOST_CAP) lim = LOST_CAP;
+                float dx = tracks[t].p.x + tracks[t].vx * lead - found[k].x;
+                float dz = tracks[t].p.z + tracks[t].vz * lead - found[k].z;
                 float dd = sqrtf(dx * dx + dz * dz);
-                if (dd <= lim && dd < bd) { bd = dd; bk = k; bt = t; }
+                if (dd > lim) continue;
+                float cost = dd + 0.15f * age;
+                if (tracks[t].stature > 0 && found[k].posture == KB_POSTURE_STANDING && found[k].height > 0) {
+                    float dh = fabsf(found[k].height - tracks[t].stature);
+                    if (dh > SIG_TOL) cost += (dh - SIG_TOL) * 4.0f;
+                }
+                if (cost < bd) { bd = cost; bk = k; bt = t; }
             }
         }
         if (bk < 0) break;
         match[bk] = bt;
         taken[bt] = 1;
     }
-    for (int t = 0; t < MAX_TRACKS; t++)
-        if (tracks[t].used && t_ms - tracks[t].seen > LOST_MS) tracks[t].used = 0;
+    /* one new blob and exactly one hidden person: it is them, wherever they came back */
+    {
+        int nk = -1, cnt_k = 0, nt = -1, cnt_t = 0;
+        for (int k = 0; k < nb; k++) if (match[k] < 0 && found[k].posture != KB_POSTURE_LYING) { nk = k; cnt_k++; }
+        for (int t = 0; t < MAX_TRACKS; t++)
+            if (tracks[t].used && !taken[t] && t_ms - tracks[t].seen > 250 &&
+                tracks[t].seen - tracks[t].born >= FLICKER_MS) { nt = t; cnt_t++; }
+        if (cnt_k == 1 && cnt_t == 1) {
+            int ok = 1;
+            if (tracks[nt].stature > 0 && found[nk].posture == KB_POSTURE_STANDING && found[nk].height > 0 &&
+                !(found[nk].xflags & KB_X_CUT_TOP))
+                ok = fabsf(found[nk].height - tracks[nt].stature) <= 2 * SIG_TOL;
+            if (ok) { match[nk] = nt; taken[nt] = 1; }
+        }
+    }
 
     res->count = 0;
     for (int k = 0; k < nb; k++) {
@@ -823,24 +1022,45 @@ int kb_step_full(const uint16_t *grid, const uint8_t *packed, int64_t t_ms, kb_r
             for (t = 0; t < MAX_TRACKS && tracks[t].used; t++) {}
             if (t == MAX_TRACKS) continue;
             tracks[t].used = 1;
+            tracks[t].born = t_ms;
             tracks[t].p = *n;
+            tracks[t].vx = tracks[t].vz = 0;
+            tracks[t].stature = 0;
             tracks[t].p.id = next_id++;
             if (next_id == 0) next_id = 1;
         } else {
             kb_person *o = &tracks[t].p;
             uint16_t id = o->id;
             kb_person old = *o;
+            float gap = (float)(t_ms - tracks[t].seen) / 1000.0f;
             *o = *n;
             o->id = id;
-            /* light smoothing: position, head and hands follow over ~3 frames */
-            o->x = lerp(old.x, n->x, 0.6f);
-            o->z = lerp(old.z, n->z, 0.6f);
+            if (gap > 0.25f) {
+                /* back after a dropout: take the new position as is, forget the old speed */
+                tracks[t].vx = tracks[t].vz = 0;
+            } else {
+                /* light smoothing: position, head and hands follow over ~3 frames */
+                o->x = lerp(old.x, n->x, 0.6f);
+                o->z = lerp(old.z, n->z, 0.6f);
+                if (gap > 0.001f) {
+                    float ivx = (o->x - old.x) / gap, ivz = (o->z - old.z) / gap;
+                    tracks[t].vx = lerp(tracks[t].vx, ivx, 0.3f);
+                    tracks[t].vz = lerp(tracks[t].vz, ivz, 0.3f);
+                    float sp = sqrtf(tracks[t].vx * tracks[t].vx + tracks[t].vz * tracks[t].vz);
+                    if (sp > 3.0f) { tracks[t].vx *= 3.0f / sp; tracks[t].vz *= 3.0f / sp; }
+                }
+            }
             o->energy = lerp(old.energy, n->energy, 0.3f);
+            if (gap > 0.25f) old.flags = 0; /* nothing to smooth against after a dropout */
             if ((n->flags & KB_P_HEAD) && (old.flags & KB_P_HEAD)) { o->head = old.head; smooth_point(&o->head, &n->head, 0.5f); }
             for (int s = 0; s < 2; s++) {
                 int bit = s ? KB_P_HAND_R : KB_P_HAND_L;
                 if ((n->flags & bit) && (old.flags & bit)) { o->hand[s] = old.hand[s]; smooth_point(&o->hand[s], &n->hand[s], 0.5f); }
             }
+        }
+        if (n->posture == KB_POSTURE_STANDING && n->height > 0.5f) {
+            float s = tracks[t].stature;
+            tracks[t].stature = s <= 0 ? n->height : lerp(s, n->height, n->height > s ? 0.3f : 0.05f);
         }
         tracks[t].seen = t_ms;
         res->p[res->count++] = tracks[t].p;
@@ -949,7 +1169,7 @@ int kb_record(const kb_result *r, int with_mask, uint8_t *out, int cap) {
 
 int kb_record_ext(const kb_result *r, uint8_t *out, int cap) {
     int need = KB_EXT_HEAD;
-    for (int k = 0; k < r->count; k++) need += KB_EXT_PERSON + r->p[k].ol_n * 4;
+    for (int k = 0; k < r->count; k++) need += KB_EXT_PERSON + r->p[k].ol_n * 6;
     if (cap < need) return -1;
     uint8_t *o = out;
     o = put_u32(o, KB_EXT_MAGIC);
@@ -974,7 +1194,7 @@ int kb_record_ext(const kb_result *r, uint8_t *out, int cap) {
             o = put_f32(o, q->u); o = put_f32(o, q->v); o = put_f32(o, q->conf);
         }
         o = put_u16(o, p->ol_n);
-        for (int j = 0; j < p->ol_n; j++) { *o++ = p->ol_u[j]; *o++ = p->ol_v[j]; o = put_u16(o, p->ol_d[j]); }
+        for (int j = 0; j < p->ol_n; j++) { o = put_u16(o, p->ol_u[j]); o = put_u16(o, p->ol_v[j]); o = put_u16(o, p->ol_d[j]); }
     }
     return (int)(o - out);
 }

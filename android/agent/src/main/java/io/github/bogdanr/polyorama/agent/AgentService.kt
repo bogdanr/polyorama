@@ -123,6 +123,11 @@ class AgentService : Service() {
     lateinit var pong: io.github.bogdanr.polyorama.agent.kinect.PongGame
         private set
 
+    /** The adult section: per-boot lock, simulated partner, the couple's reading (adult plan v2). */
+    lateinit var adult: io.github.bogdanr.polyorama.agent.adult.AdultHub
+        private set
+    val adultOrNull get() = if (::adult.isInitialized) adult else null
+
     /** Advertises and browses `_polyorama._tcp` (plan web-ui W6, cluster plan C2.3). */
     var nsd: Discovery? = null
         private set
@@ -255,6 +260,7 @@ class AgentService : Service() {
         kinectFx = io.github.bogdanr.polyorama.agent.kinect.KinectFx(this)
         pong = io.github.bogdanr.polyorama.agent.kinect.PongGame(this)
         settings = UnitSettings(this).also { it.start() }
+        adult = io.github.bogdanr.polyorama.agent.adult.AdultHub(this)
         immich = io.github.bogdanr.polyorama.agent.photos.ImmichService(this)
         memberView = MemberView(this)
         cluster.peerSource = { store.peerAddrs() }
@@ -281,6 +287,7 @@ class AgentService : Service() {
         // A camera that answers lights up the camera items (menu plan v8): never a setting.
         cluster.kinectSource = { runCatching { kinect.status }.getOrNull() !in NO_CAMERA }
         cluster.pongElsewhere = { pong.elsewhere }
+        cluster.adultOpen = { adult.unlocked }
         room.onChange(roomToRemote)
         roomToRemote()
         memberView.sync()
@@ -300,6 +307,7 @@ class AgentService : Service() {
         nsd = Discovery(this).also { it.start() }
         kinect.start()
         kinectFx.start()
+        adult.start()
     }
 
     /** The launcher settings changed (API, action): tell the event stream. */
@@ -392,6 +400,7 @@ class AgentService : Service() {
         running = false
         instance = null
         lamp.stop()
+        adultOrNull?.stop()
         nsd?.stop()
         netOrNull?.stop()
         memberView.stop()

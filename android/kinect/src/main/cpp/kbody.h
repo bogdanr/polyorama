@@ -69,7 +69,9 @@ typedef struct {
 #define KB_X_ONE_FOOT 0x1000    /* legs together: both feet are the same cluster */
 
 enum { KB_PT_HEAD = 0, KB_PT_HAND0, KB_PT_HAND1, KB_PT_PELVIS, KB_PT_FOOT0, KB_PT_FOOT1, KB_PTS };
-#define KB_OL_MAX 96            /* outline points per person */
+#define KB_OL_MAX 384           /* outline points per person (owner 2026-10-19: 96 made the head pointy
+                                 * and the neck thick; 192 still drew the edge as straight segments,
+                                 * because a body's contour is ~1500 px, so 192 was one point every 8 px) */
 
 typedef struct {
     float x, y, z;           /* gravity-aligned camera frame, m (x along growing u, y up, z forward) */
@@ -93,8 +95,9 @@ typedef struct {
     float axis_deg;          /* shoulder line yaw in the horizontal plane, deg from +x towards +z, -90..90 */
     float axis_q;            /* 0..1: how clearly the torso is elongated (0 = round, no axis) */
     kb_xpoint pt[KB_PTS];
-    uint8_t ol_n;            /* outline: up to KB_OL_MAX boundary cells of the 160x120 grid, in order */
-    uint8_t ol_u[KB_OL_MAX], ol_v[KB_OL_MAX];
+    uint16_t ol_n;           /* outline: up to KB_OL_MAX boundary points of the 640x480 mask, in order */
+    uint16_t ol_u[KB_OL_MAX], ol_v[KB_OL_MAX];   /* pixels (not cells: the contour is traced at full
+                                                  * resolution, and cell indices made it vibrate) */
     uint16_t ol_d[KB_OL_MAX]; /* mm */
 } kb_person;
 
@@ -168,7 +171,7 @@ int kb_record(const kb_result *r, int with_mask, uint8_t *out, int cap);
 #define KB_EXT_MAGIC 0x3258424bu /* "KBX2" */
 #define KB_EXT_HEAD 28
 #define KB_EXT_PERSON (2 + 2 + 8 + KB_PTS * 24 + 2)
-#define KB_EXT_MAX (KB_EXT_HEAD + KB_MAX * (KB_EXT_PERSON + KB_OL_MAX * 4))
+#define KB_EXT_MAX (KB_EXT_HEAD + KB_MAX * (KB_EXT_PERSON + KB_OL_MAX * 6))
 int kb_record_ext(const kb_result *r, uint8_t *out, int cap);
 #define KB_REC2_MAX (KB_REC_MAX + KB_EXT_MAX)
 /* kb_record() + kb_record_ext() in one buffer. */

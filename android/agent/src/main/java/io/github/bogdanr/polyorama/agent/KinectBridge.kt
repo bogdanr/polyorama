@@ -61,6 +61,16 @@ class KinectBridge(private val svc: AgentService) {
     @Volatile private var hotUntil = 0L
     private val wake = Any()
 
+    init { body.displayLeadMs = prefs.getLong("body_lead_ms", BodyHub.DEFAULT_DISPLAY_LEAD_MS) }
+
+    /** Display lead (ms past now) for drawn points/outlines, tuned on the wall; saved. */
+    fun setBodyLead(ms: Long): Long {
+        val v = ms.coerceIn(0L, BodyHub.MAX_DISPLAY_LEAD_MS)
+        body.displayLeadMs = v
+        prefs.edit().putLong("body_lead_ms", v).apply()
+        return v
+    }
+
     val enabled get() = prefs.getBoolean("kinect_enabled", true)
 
     /** The probe's last `/kinect/state` (null = probe not reachable); for the on-wall screen. */

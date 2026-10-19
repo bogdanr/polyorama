@@ -76,6 +76,9 @@ object SettingsRegistry {
     private val E = SettingDef.Type.ENUM
     private val N = SettingDef.Type.INT
 
+    /** Settings of this group are hidden and refused while the adult section is locked. */
+    const val ADULT_GROUP = "adult"
+
     val all: List<SettingDef> = listOf(
         // Cluster
         SettingDef("cluster_name", C, SettingDef.Type.TEXT, "cluster", "Polyorama", min = 1, max = 40),
@@ -113,6 +116,14 @@ object SettingsRegistry {
         SettingDef("pong_points", C, E, "games", "7", listOf("5", "7", "11")),
         SettingDef("pong_colors", C, E, "games", "walls", listOf("walls", "classic", "neon", "warm")),
         SettingDef("pong_bot", C, SettingDef.Type.BOOL, "games", "true", note = "note_pong_bot"),
+        // Adult section (adult plan v2, 1.6): listed and writable only while it is unlocked
+        // (group [ADULT_GROUP]). Presence start is off by default and needs the section unlocked.
+        SettingDef("adult_presence", C, E, ADULT_GROUP, "off", listOf("off", "embers", "skin", "crescendo"), note = "note_adult_presence"),
+        SettingDef("adult_presence_min_people", C, N, ADULT_GROUP, "2", min = 1, max = 4),
+        // Hours (local) when presence may start a scene: "22_6" style (from_to; ids are Android resource names), or "any".
+        SettingDef("adult_presence_window", C, E, ADULT_GROUP, "any", listOf("any", "18_6", "20_6", "22_6", "0_6")),
+        // Home Assistant (a token caller) may unlock the section only with this on.
+        SettingDef("adult_ha_unlock", C, SettingDef.Type.BOOL, ADULT_GROUP, "false", note = "note_adult_ha_unlock"),
         // Shared, overridable per wall
         SettingDef("alarm_warn_c", I, N, "alarm", "80", min = 50, max = 110),
         SettingDef("alarm_crit_c", I, N, "alarm", "85", min = 50, max = 110),

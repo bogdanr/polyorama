@@ -58,6 +58,8 @@ class AutoCal(
     @Volatile var errorM = -1.0; private set
     /** Picture points (x, y, 0..1, then depth from the wall 0..1) used by the fit, for the result screen. */
     @Volatile var shown: FloatArray? = null; private set
+    /** Accelerometer pitch of the scans so far (deg), saved with the calibration ([ProjCal.pitch]). */
+    private var scanPitch = Double.NaN
     @Volatile var wallPoints = 0; private set
     @Volatile var nearPoints = 0; private set
     @Volatile var outcome: Outcome? = null; private set
@@ -221,7 +223,7 @@ class AutoCal(
             }
         }
         if (errorM > MAX_ERROR_M) throw Stop("the points don't agree well enough (%.1f cm); try again with less light on the wall".format(errorM * 100))
-        result = c
+        result = c.copy(pitch = scanPitch)
         outcome = Outcome.ALIGNED
         AgentLog.add("kinect auto calibration samples: " + used.take(400).joinToString(";") {
             String.format(java.util.Locale.US, "%.3f,%.3f,%.3f,%.3f,%.3f", it.nx, it.ny, it.x, it.y, it.z)
@@ -235,7 +237,9 @@ class AutoCal(
      */
     private fun finishWith(o: Outcome, c: ProjCal, wall: List<CalSample>) {
         outcome = o
-        if (o == Outcome.REFRESHED) result = c
+        if (o == Outcome.REFRESHED) result = c.copy(pitch = scanPitch)
+        // an older calibration confirmed by this scan: pin it to the pitch it was just confirmed at
+        if (o == Outcome.STILL_ALIGNED && c.pitch.isNaN() && scanPitch.isFinite()) result = c.copy(pitch = scanPitch)
         note = when (o) {
             Outcome.REFRESHED -> "refreshed from the wall (check was %.1f %% off)".format(checkPct * 100)
             Outcome.STILL_ALIGNED -> "check %.1f %%".format(checkPct * 100)
@@ -322,7 +326,10 @@ class AutoCal(
         val a = FloatArray(maxOf(n, 0) * f) { arr?.optDouble(it, 0.0)?.toFloat() ?: 0f }
         AgentLog.add("kinect auto calibration ${p.name.lowercase()}: signal %.0f, frames $frames, pair contrast [%s], %d cells, stats %s, depth frames %d"
             .format(ref, cons.joinToString(" "), n, cells.optJSONArray("stats")?.toString() ?: "-", cells.optInt("depth_frames")))
-        return AutoCalFit.samples(a, n, f, cells.optDouble("pitch_deg", 0.0).toFloat())
+        val pd = cells.optDouble("pitch_deg", 0.0)
+        // the calibration remembers the pitch its points were levelled with (mean of the scans)
+        scanPitch = if (scanPitch.isNaN()) pd else (scanPitch + pd) / 2
+        return AutoCalFit.samples(a, n, f, pd.toFloat())
     }
 
     /** Pattern [a] then its inverse [b] into slots 0 / 1, then the bit; the pair's contrast. */

@@ -22,6 +22,10 @@ import io.github.bogdanr.polyorama.agent.AgentLog
  * - Runs only while [active]; when it turns false the layer is cleared once and the thread sleeps
  *   until [wake] (called on feed frames and setting changes; cheap when already running).
  * - Hardware canvas ([SurfaceHolder.lockHardwareCanvas]): the GPU draws, the thread only records.
+ * - Graphics memory (p1 2026-10-19: a full-size idle layer + auto calibration = EGL_BAD_ALLOC, HWUI
+ *   aborted the agent): the buffer is [BUFFER_SCALE] of the view (the compositor scales it up;
+ *   [render] still gets view pixels), and while idle the view goes INVISIBLE so the surface and its
+ *   buffers are freed. [wake] shows it again when [active] turns true.
  */
 abstract class BodyRenderView(ctx: Context, name: String) : SurfaceView(ctx), SurfaceHolder.Callback, Choreographer.FrameCallback {
     private val thread = HandlerThread(name, Process.THREAD_PRIORITY_DISPLAY).also { it.start() }
@@ -34,6 +38,8 @@ abstract class BodyRenderView(ctx: Context, name: String) : SurfaceView(ctx), Su
     private var lastFrameNs = 0L
     @Volatile private var sw = 0
     @Volatile private var sh = 0
+    /** Render thread: a VISIBLE request is pending or done (surface wanted). */
+    private var showing = false
     private var choreo: Choreographer? = null
 
     /** Frames drawn per second (EMA), for the body lab. */
@@ -43,6 +49,9 @@ abstract class BodyRenderView(ctx: Context, name: String) : SurfaceView(ctx), Su
         holder.setFormat(PixelFormat.TRANSLUCENT)
         setZOrderOnTop(true)
         holder.addCallback(this)
+        // Starts without a surface: the body window + launcher already use ~21.6 of the 24 MB
+        // graphics pool (p1 CMA), so the layer allocates only once something is drawn ([wake]).
+        visibility = INVISIBLE
     }
 
     /** Whether anything should be drawn (called on the render thread every frame). */
@@ -55,7 +64,20 @@ abstract class BodyRenderView(ctx: Context, name: String) : SurfaceView(ctx), Su
     protected abstract fun render(c: Canvas, w: Int, h: Int, nowMs: Long, dt: Float)
 
     /** Starts the frame loop if it sleeps (any thread). */
-    fun wake() { if (!running && surfaceOk) handler.post(::start) }
+    fun wake() { if (!running) handler.post(::wakeOnThread) }
+
+    private fun wakeOnThread() {
+        if (running) return
+        if (surfaceOk) { start(); return }
+        if (showing) return
+        val act = try { active() } catch (e: Exception) { false }
+        if (act) { showing = true; post { visibility = VISIBLE } } // surfaceCreated -> wake -> start
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w > 0 && h > 0) holder.setFixedSize(maxOf(1, (w * BUFFER_SCALE).toInt()), maxOf(1, (h * BUFFER_SCALE).toInt()))
+    }
 
     /** Stops the thread for good (the owner is going away); [onRelease] runs on the render thread first. */
     fun release() { handler.post { running = false; runCatching { onRelease() }; thread.quitSafely() } }
@@ -72,7 +94,12 @@ abstract class BodyRenderView(ctx: Context, name: String) : SurfaceView(ctx), Su
 
     override fun doFrame(frameTimeNanos: Long) {
         val act = try { active() } catch (e: Exception) { false }
-        if (!act && cleared) { running = false; return }
+        if (!act && cleared) {
+            running = false
+            // Idle: give the surface (and its graphics buffers) back until something is drawn again.
+            if (showing) { showing = false; post { if (!running && !showing) visibility = INVISIBLE } }
+            return
+        }
         val ok = synchronized(surfaceLock) {
             if (!surfaceOk) return@synchronized false
             val c = try { holder.lockHardwareCanvas() } catch (e: Exception) { null } ?: return@synchronized false
@@ -81,7 +108,12 @@ abstract class BodyRenderView(ctx: Context, name: String) : SurfaceView(ctx), Su
                 if (act) {
                     val dt = if (lastFrameNs == 0L) 1f / 60 else ((frameTimeNanos - lastFrameNs) / 1e9f).coerceIn(0.001f, 0.1f)
                     fps = if (fps == 0f) 1f / dt else fps * 0.95f + (1f / dt) * 0.05f
-                    render(c, sw, sh, SystemClock.elapsedRealtime(), dt)
+                    val vw = width; val vh = height
+                    if (vw > 0 && vh > 0 && sw > 0 && sh > 0) {
+                        c.save()
+                        c.scale(sw / vw.toFloat(), sh / vh.toFloat())
+                        try { render(c, vw, vh, SystemClock.elapsedRealtime(), dt) } finally { c.restore() }
+                    }
                 }
             } catch (e: Exception) {
                 AgentLog.add("body render: ${e.javaClass.simpleName}: ${e.message}")
@@ -107,5 +139,10 @@ abstract class BodyRenderView(ctx: Context, name: String) : SurfaceView(ctx), Su
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         // Waits for a frame being drawn: the surface must not be used after this returns.
         synchronized(surfaceLock) { surfaceOk = false }
+    }
+
+    companion object {
+        /** Buffer size against the view: 0.5 = a quarter of the memory of a 1080p layer. */
+        const val BUFFER_SCALE = 0.5f
     }
 }

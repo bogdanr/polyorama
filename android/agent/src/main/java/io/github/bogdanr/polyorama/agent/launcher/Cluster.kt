@@ -67,6 +67,8 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
     @Volatile var kinectSource: () -> Boolean = { false }
     /** Another wall has the camera (Pong opens there, plan kinect-pong-game v4 4.4). Set by the agent. */
     @Volatile var pongElsewhere: () -> Boolean = { false }
+    /** The adult section is unlocked for this boot (adult plan v2): its row shows. Set by the agent. */
+    @Volatile var adultOpen: () -> Boolean = { false }
 
     /**
      * Connection diagnostics (plan connection-diagnostics v1, 1.3): every Hello heard, on the rx
@@ -76,7 +78,7 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
     @Volatile var helloNet: (() -> io.github.bogdanr.polyorama.core.remote.HelloNet?)? = null
 
     /** This unit's menu for the room as it is now (menu plan v8). */
-    fun layout(): Layout = Tiles.layout(prefs, floor, kinectSource(), pongElsewhere())
+    fun layout(): Layout = Tiles.layout(prefs, floor, kinectSource(), pongElsewhere(), adultOpen())
 
     var node: RemoteNode = build(false)
         private set
@@ -164,8 +166,18 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
     /** The active wall's launcher left the front for an app, or came back. */
     fun setOverlay(o: Overlay) = exec { node.setOverlay(o, showMs()) }
 
-    /** Start a scene on every wall (tile on the active wall, or the API on any wall). */
-    fun startScene(def: SceneDef, params: List<Int>, seed: Long) = exec { node.startScene(def, params, seed, showMs()) }
+    /**
+     * Start a scene on every wall (tile on the active wall, or the API on any wall). An adult scene
+     * is refused while the adult section is locked (adult plan v2, 1.3): false, nothing changes.
+     */
+    fun startScene(def: SceneDef, params: List<Int>, seed: Long): Boolean {
+        if (def.adult && !adultOpen()) {
+            AgentLog.add("launcher: '${def.id}' refused, adult section locked")
+            return false
+        }
+        exec { node.startScene(def, params, seed, showMs()) }
+        return true
+    }
 
     fun setSceneParams(def: SceneDef, params: List<Int>) = exec { node.setSceneParams(def, params) }
 

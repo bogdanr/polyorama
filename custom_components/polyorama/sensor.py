@@ -25,7 +25,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import PolyoramaConfigEntry
-from .entity import PolyoramaEntity, add_dynamic, per_member
+from .entity import AdultEntity, PolyoramaEntity, add_dynamic, per_member
 
 
 def _get(d: dict[str, Any], *path: str) -> Any:
@@ -213,6 +213,58 @@ async def async_setup_entry(
     add_dynamic(entry, async_add_entities, per_member(
         lambda c, uid: (PolyoramaSensor(c, uid, d) for d in SENSORS)
     ))
+    if entry.runtime_data.cluster_id:
+        async_add_entities(AdultSensor(entry.runtime_data, d) for d in ADULT_SENSORS)
+
+
+# The adult section's reading (adult plan v2), from `/api/adult` `state`: None while no adult
+# scene runs. A blueprint can make the room's lights follow the level and the phase.
+ADULT_PHASES = ["rest", "build", "peak", "afterglow"]
+
+ADULT_SENSORS: tuple[PolyoramaSensorDescription, ...] = (
+    PolyoramaSensorDescription(
+        key="adult_level",
+        translation_key="adult_level",
+        icon="mdi:fire",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=PERCENTAGE,
+        value=lambda s: s.get("level_pct"),
+    ),
+    PolyoramaSensorDescription(
+        key="adult_phase",
+        translation_key="adult_phase",
+        icon="mdi:heart-pulse",
+        device_class=SensorDeviceClass.ENUM,
+        options=ADULT_PHASES,
+        value=lambda s: s.get("phase") if s.get("phase") in ADULT_PHASES else None,
+    ),
+    PolyoramaSensorDescription(
+        key="adult_people",
+        translation_key="adult_people",
+        icon="mdi:account-multiple",
+        state_class=SensorStateClass.MEASUREMENT,
+        value=lambda s: s.get("people"),
+    ),
+)
+
+
+class AdultSensor(AdultEntity, SensorEntity):
+    entity_description: PolyoramaSensorDescription
+
+    def __init__(self, coordinator, description: PolyoramaSensorDescription) -> None:
+        super().__init__(coordinator, description.key)
+        self.entity_description = description
+
+    @property
+    def native_value(self) -> Any:
+        return self.entity_description.value(self.adult_state) if self.adult_state else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        if self.entity_description.key != "adult_level" or not self.adult_state:
+            return None
+        s = self.adult_state
+        return {k: s.get(k) for k in ("tension", "touch", "energy", "bpm", "simulated", "kid_blackout")}
 
 
 class PolyoramaSensor(PolyoramaEntity, SensorEntity):

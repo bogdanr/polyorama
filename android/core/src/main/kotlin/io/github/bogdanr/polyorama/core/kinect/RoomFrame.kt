@@ -1,5 +1,9 @@
 package io.github.bogdanr.polyorama.core.kinect
 
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+
 /**
  * Room coordinates for every Kinect game and effect (plan 2026-10-18-polyorama-kinect-body-tracking-v2,
  * 1.2), wherever the Kinect is mounted: on the play wall facing the people (the first installs), or
@@ -90,6 +94,29 @@ class RoomFrame private constructor(
     private val imgTmp = FloatArray(3)
 
     /**
+     * The pitch to level points with for the calibration [c]: the one it was made with, unless the live
+     * reading [pitchDeg] is more than [RELEVEL_MAX_DEG] away (the Kinect was moved: the calibration is
+     * stale anyway, and the live pitch is the better guess).
+     */
+    fun calPitch(pitchDeg: Float, c: ProjCal): Float {
+        val live = if (pitchDeg.isFinite()) pitchDeg else 0f
+        val p = c.pitch.toFloat()
+        return if (p.isFinite() && abs(p - live) <= RELEVEL_MAX_DEG) p else live
+    }
+
+    /** Camera metres levelled with the live [pitchDeg] -> levelled with the calibration's pitch, in place. */
+    private fun relevel(cam: FloatArray, pitchDeg: Float, c: ProjCal) {
+        val live = if (pitchDeg.isFinite()) pitchDeg else 0f
+        val dd = calPitch(pitchDeg, c) - live
+        if (dd == 0f) return
+        val r = Math.toRadians(dd.toDouble())
+        val cs = cos(r).toFloat(); val sn = sin(r).toFloat()
+        val y = cam[1]; val z = cam[2]
+        cam[1] = y * cs + z * sn
+        cam[2] = -y * sn + z * cs
+    }
+
+    /**
      * Picture px (y down) of room metres on a [w] x [h] picture into [out] (x, y, wall px per metre at
      * that point): through the calibration when there is one, else the [Mirror] picture of the image
      * point (flipped when the camera looks at the wall). False = not drawable. Not thread-safe (one
@@ -99,6 +126,7 @@ class RoomFrame private constructor(
         val cam = toCamera(x, y, z, camTmp)
         val c = cal
         if (c != null) {
+            relevel(cam, pitchDeg, c)
             val q = c.toPicture(cam[0], cam[1], cam[2]) ?: return false
             out[0] = q[0] * w; out[1] = q[1] * h
             out[2] = c.pxPerM(cam[0], cam[1], cam[2], w, h)
@@ -118,7 +146,7 @@ class RoomFrame private constructor(
         val c = cal
         if (c != null) {
             if (d <= 0f) return false
-            val m = KinectCam.metres(u, v, d, if (pitchDeg.isFinite()) pitchDeg else 0f)
+            val m = KinectCam.metres(u, v, d, calPitch(pitchDeg, c))
             val q = c.toPicture(m[0], m[1], m[2]) ?: return false
             out[0] = q[0] * w; out[1] = q[1] * h
             out[2] = c.pxPerM(m[0], m[1], m[2], w, h)
@@ -137,6 +165,8 @@ class RoomFrame private constructor(
     override fun toString() = "RoomFrame(sx=$sx, sz=$sz, mountH=$mountH, source=${source.id})"
 
     companion object {
+        /** Live pitch this far (deg) from the calibration's: the Kinect moved, map with the live one. */
+        const val RELEVEL_MAX_DEG = 2.5f
         /**
          * The frame from what the unit knows. [wallAhead]: the empty-room scan sees the wall ahead of
          * the camera (true), behind it / not at all (false), or wasn't run (null). [plannerFacesWall]

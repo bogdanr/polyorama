@@ -207,10 +207,10 @@ class BodyFrame(
                 val pts = List(Staples.POINTS) { XPoint(bb.float, bb.float, bb.float, bb.float, bb.float, bb.float) }
                 bb.position(p0 + personSize - 2)
                 val n = bb.short.toInt() and 0xffff
-                if (bb.remaining() < n * 4) { bb.position(start); return null }
+                if (bb.remaining() < n * 6) { bb.position(start); return null }
                 val ou = IntArray(n); val ov = IntArray(n); val od = IntArray(n)
                 for (j in 0 until n) {
-                    ou[j] = bb.get().toInt() and 0xff; ov[j] = bb.get().toInt() and 0xff
+                    ou[j] = bb.short.toInt() and 0xffff; ov[j] = bb.short.toInt() and 0xffff
                     od[j] = bb.short.toInt() and 0xffff
                 }
                 out.add(Staples(xf, axis, q, pts, ou, ov, od))

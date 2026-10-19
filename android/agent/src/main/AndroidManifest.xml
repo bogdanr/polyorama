@@ -23,6 +23,12 @@
     <!-- Lamp plan 2026-10-18: the black lamp-off screen is started from the service over any app
          (background activity start). Granted over adb: `appops set <pkg> SYSTEM_ALERT_WINDOW allow`. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Lets /api/dev/grant open the one-tap "ignore battery optimisations" dialog on a wall with
+         no adb (HY450). Without it that intent throws and only the list page is reachable. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Self-update on a wall with no adb: POST /api/dev/install downloads an APK and hands it to
+         the system installer. The person at the wall still confirms. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Standby plan v3 4.1: only same-signature apps (the probe's watchdog) may restart us through
          KickReceiver. Declared in both apps so install order doesn't matter. -->
@@ -60,9 +66,10 @@
 
     <application
         android:allowBackup="false"
-        android:banner="@android:drawable/sym_def_app_icon"
-        android:icon="@android:drawable/sym_def_app_icon"
-        android:label="HY300"
+        android:banner="@drawable/tv_banner"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
         android:usesCleartextTraffic="true">
         <!-- Cleartext: the units call each other's agent API (http://<lan ip>:8400) for Identify,
              Standby/Wake all. Off by default since API 28: every peer call failed silently. -->
@@ -189,10 +196,16 @@
             </intent-filter>
         </receiver>
 
+        <!-- Result of the self-update session started by POST /api/dev/install (Dev.install):
+             explicit broadcast to ourselves, so not exported. Log only. -->
+        <receiver
+            android:name=".InstallResult"
+            android:exported="false" />
+
         <receiver
             android:name=".AdminReceiver"
             android:exported="true"
-            android:label="HY300"
+            android:label="@string/app_name"
             android:permission="android.permission.BIND_DEVICE_ADMIN">
             <meta-data
                 android:name="android.app.device_admin"

@@ -88,8 +88,17 @@ class BodyPerson internal constructor(val id: Int, val firstMs: Long) {
     internal val flickPeakPos = Array(2) { FloatArray(3) }
     internal val flickPeakVel = Array(2) { FloatArray(3) }
     internal val flickHigh = BooleanArray(2)
+    /** The person's last flick (either hand), for the one-arm-one-punch rule. */
+    internal var lastFlickAt = Long.MIN_VALUE / 2
+    internal val lastFlickPos = FloatArray(3)
+    internal var lastFlickHand = -1
     internal val throwOpen = BooleanArray(2)
     internal val handKnown = BooleanArray(2)
+    /** Frames in a row the hand was not seen (a punch's hand is only reported once the arm is out). */
+    internal val handGone = IntArray(2)
+    /** Where the hand was last seen, and whether it has been seen at all (for the appeared rule). */
+    internal val handLastPos = Array(2) { FloatArray(3) }
+    internal val handLastOk = BooleanArray(2)
     internal val kickArmed = BooleanArray(2) { true }
     internal var pelvisBase = Float.NaN
     internal var jumpAt = 0L
@@ -172,13 +181,33 @@ class BodyTracker(var room: RoomFrame = RoomFrame.DEFAULT) {
         p.x = tmp[0]; p.z = tmp[2]
         val s = rp.staples
         if (s != null) {
+            // The Kinect splits the two hands by the camera's left/right. The slots swap when an arm
+            // crosses the body or a hand flickers out, and each track then jumps ~0.3 m in one frame:
+            // the velocity (and the prediction drawn on the wall) flies off (p1: a ring 0.4 m above
+            // the hand). Keep each slot on the same physical hand: take the assignment closer to the
+            // last frame, but only when it is clearly better.
+            var swapHands = false
+            val h0 = s.points[Staples.HAND0]; val h1 = s.points[Staples.HAND1]
+            val a0 = p.points[Staples.HAND0]; val a1 = p.points[Staples.HAND1]
+            if (h0.ok && h1.ok && a0.known && a1.known) {
+                r.toRoom(h0.x, h0.y, h0.z, tmp)
+                val d00 = sq(tmp[0] - a0.pos[0], tmp[1] - a0.pos[1], tmp[2] - a0.pos[2])
+                val d01 = sq(tmp[0] - a1.pos[0], tmp[1] - a1.pos[1], tmp[2] - a1.pos[2])
+                r.toRoom(h1.x, h1.y, h1.z, tmp)
+                val d10 = sq(tmp[0] - a0.pos[0], tmp[1] - a0.pos[1], tmp[2] - a0.pos[2])
+                val d11 = sq(tmp[0] - a1.pos[0], tmp[1] - a1.pos[1], tmp[2] - a1.pos[2])
+                swapHands = d01 + d10 + HAND_SWAP_MARGIN * HAND_SWAP_MARGIN < d00 + d11
+            }
             for (k in 0 until Staples.POINTS) {
-                val q = s.points[k]
+                val kk = if (swapHands && (k == Staples.HAND0 || k == Staples.HAND1)) {
+                    if (k == Staples.HAND0) Staples.HAND1 else Staples.HAND0
+                } else k
+                val q = s.points[kk]
                 if (q.ok) {
                     r.toRoom(q.x, q.y, q.z, tmp)
                     p.points[k].update(t, tmp[0], tmp[1], tmp[2], q.u, q.v, q.conf)
                 } else {
-                    val out = when (k) {
+                    val out = when (kk) {
                         Staples.HEAD -> s.cutTop
                         Staples.FOOT0, Staples.FOOT1 -> s.cutBottom
                         else -> false
@@ -289,6 +318,18 @@ class BodyTracker(var room: RoomFrame = RoomFrame.DEFAULT) {
         handsUpAndClap(p, t)
     }
 
+    /** True when hand slot [i] at [pos], [t] is the same arm as the person's last flick on the *other*
+     *  slot (fist + elbow); otherwise records it as the last. The same slot has its own re-arm rule. */
+    private fun sameArm(p: BodyPerson, i: Int, t: Long, pos: FloatArray): Boolean {
+        val dx = pos[0] - p.lastFlickPos[0]; val dy = pos[1] - p.lastFlickPos[1]; val dz = pos[2] - p.lastFlickPos[2]
+        if (i != p.lastFlickHand && t - p.lastFlickAt < EventTuning.sameArmMs &&
+            dx * dx + dy * dy + dz * dz < EventTuning.sameArmM * EventTuning.sameArmM) return true
+        p.lastFlickAt = t
+        p.lastFlickHand = i
+        pos.copyInto(p.lastFlickPos)
+        return false
+    }
+
     private fun hands(p: BodyPerson, t: Long, pvx: Float, pvy: Float, pvz: Float, stat: Float) {
         for (i in 0..1) {
             val h = p.hand(i)
@@ -296,9 +337,20 @@ class BodyTracker(var room: RoomFrame = RoomFrame.DEFAULT) {
             val wasKnown = p.handKnown[i]
             p.handKnown[i] = h.seen
             if (!h.seen) {
+                if (p.handGone[i] < 1000) p.handGone[i]++
                 if (p.throwOpen[i]) closeThrow(p, i, idx, t)
                 continue
             }
+            val gone = p.handGone[i]
+            p.handGone[i] = 0
+            // a hand that comes back where it was is the same outstretched hand seen again, not a punch
+            var moved = true
+            if (p.handLastOk[i]) {
+                val ax = h.pos[0] - p.handLastPos[i][0]; val ay = h.pos[1] - p.handLastPos[i][1]
+                val az = h.pos[2] - p.handLastPos[i][2]
+                moved = ax * ax + ay * ay + az * az > EventTuning.appearMoveM * EventTuning.appearMoveM
+            }
+            h.pos.copyInto(p.handLastPos[i]); p.handLastOk[i] = true
             val rx = h.vel[0] - pvx; val ry = h.vel[1] - pvy; val rz = h.vel[2] - pvz
             val sp = sqrt(rx * rx + ry * ry + rz * rz)
             // the hand point jumped to another part of the body (p1: 12-15 m/s): no event, start over
@@ -308,10 +360,16 @@ class BodyTracker(var room: RoomFrame = RoomFrame.DEFAULT) {
             }
             val high = if (stat > 0f && room.mountH > 0f) h.pos[1] > stat * EventTuning.highFrac
                 else p.head.seen && h.pos[1] > p.head.pos[1] - 0.15f
-            if (!wasKnown && p.pelvis.seen) {
+            // A hand that appears already far out is a punch thrown between two frames. It must be a
+            // real reappearance, not the hand point flickering at the edge of what the Kinect sees
+            // (p1 2026-10-19: "flick 0.0 m/s" at every small hand move): the hand has to have been
+            // out of view for a few frames, be well out from the body, and not have just flicked.
+            if (!wasKnown && moved && p.pelvis.seen && gone >= EventTuning.appearGoneFrames &&
+                t - p.flickAt[i] >= EventTuning.appearMinMs) {
                 val dx = h.pos[0] - p.pelvis.pos[0]; val dz = h.pos[2] - p.pelvis.pos[2]
                 val reach = hypot(dx, dz)
-                if (reach > EventTuning.appearReach) {
+                if (reach > EventTuning.appearReach && h.pos[1] > p.pelvis.pos[1] + EventTuning.appearAbovePelvis) {
+                    if (sameArm(p, i, t, h.pos)) { p.flickArmed[i] = false; continue }
                     events.add(BodyEvent(Kind.FLICK, p.id, t, 0.6f, idx, h.pos.copyOf(),
                         floatArrayOf(dx / reach, 0f, dz / reach), 0f, 0f, high, appeared = true))
                     p.flickArmed[i] = false
@@ -339,7 +397,9 @@ class BodyTracker(var room: RoomFrame = RoomFrame.DEFAULT) {
                 p.flickArmed[i] = false
                 continue
             }
-            if (confirmed) {
+            if (confirmed && sameArm(p, i, t, h.pos)) {
+                p.flickArmed[i] = false
+            } else if (confirmed) {
                 p.flickArmed[i] = false
                 p.flickAt[i] = t
                 p.flickPeak[i] = sp
@@ -387,6 +447,7 @@ class BodyTracker(var room: RoomFrame = RoomFrame.DEFAULT) {
             val sp = sqrt(rx * rx + ry * ry + rz * rz)
             val base = if (p.footBase.isNaN()) 0f else p.footBase
             val lifted = room.mountH <= 0f || f.pos[1] > base + EventTuning.kickLift
+            if (sp > EventTuning.footMaxSpeed) continue
             if (p.kickArmed[i] && sp > EventTuning.kickSpeed && lifted) {
                 p.kickArmed[i] = false
                 events.add(BodyEvent(Kind.KICK, p.id, t, ((sp - EventTuning.kickSpeed) / EventTuning.kickSpeed + 0.5f).coerceIn(0.5f, 1f),
@@ -405,7 +466,10 @@ class BodyTracker(var room: RoomFrame = RoomFrame.DEFAULT) {
             val still = abs(vy) < 0.3f && p.feetDown != false && !p.crouching && p.posture == 1
             if (p.pelvisBase.isNaN()) p.pelvisBase = y
             else if (still) p.pelvisBase += (y - p.pelvisBase) * 0.1f
-            if (y > p.pelvisBase + EventTuning.jumpRise && vy > EventTuning.jumpUpSpeed) {
+            // Feet clearly on the floor while the pelvis rises: most likely a lean or depth jitter,
+            // so demand a much larger rise (p1: takeoff #1 while standing still).
+            val rise = if (p.feetDown == true) EventTuning.jumpRise * 2f else EventTuning.jumpRise
+            if (y > p.pelvisBase + rise && vy > EventTuning.jumpUpSpeed) {
                 p.inAir = true
                 p.jumpAt = t
                 p.jumpPeak = y
@@ -496,5 +560,14 @@ class BodyTracker(var room: RoomFrame = RoomFrame.DEFAULT) {
     companion object {
         /** A foot lower than this above its resting height ([BodyPerson.footBase]) is down, m. */
         const val FOOT_DOWN = 0.06f
+
+        /**
+         * How much closer the swapped hand assignment must be before the slots are swapped, m.
+         * Without a margin the two hands would flip back and forth while they pass each other.
+         */
+        const val HAND_SWAP_MARGIN = 0.05f
     }
+
+    /** Squared distance between two 3-D points. */
+    private fun sq(dx: Float, dy: Float, dz: Float) = dx * dx + dy * dy + dz * dz
 }

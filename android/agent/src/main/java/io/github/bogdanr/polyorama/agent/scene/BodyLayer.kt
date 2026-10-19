@@ -11,6 +11,7 @@ import io.github.bogdanr.polyorama.agent.launcher.Design
 import io.github.bogdanr.polyorama.core.kinect.BodyEvent
 import io.github.bogdanr.polyorama.core.kinect.BodyFrame.Staples
 import io.github.bogdanr.polyorama.core.kinect.BodySnap
+import io.github.bogdanr.polyorama.core.kinect.RoomFrame
 import io.github.bogdanr.polyorama.core.kinect.InteractiveMode
 import io.github.bogdanr.polyorama.core.kinect.PlayArea
 import io.github.bogdanr.polyorama.core.kinect.Visibility
@@ -26,7 +27,7 @@ import kotlin.random.Random
  * the wall ([BodyHub.displayLeadMs]).
  *
  * - **Body lab** ([InteractiveMode.DEBUG], replaces the old debug skeleton): raw (grey dot), smoothed
- *   (colour) and predicted (ring + lead line) points, a stick figure, the outline, per-person labels,
+ *   (colour) and predicted (ring + lead line) points, a bright outline, per-person labels,
  *   event labels where they happen, live latency.
  * - **Fire in the hand** ([InteractiveMode.FIRE]): flames on each predicted hand.
  * - **Snowballs** ([InteractiveMode.SNOW]): a snowball in each hand; a throw flies it from the release
@@ -47,6 +48,10 @@ class BodyLayer(ctx: Context, private val fx: KinectFx, private val hub: BodyHub
     private val px = Array(BodySnap.MAX) { FloatArray(Staples.POINTS * 3) }
     private val pxOk = Array(BodySnap.MAX) { BooleanArray(Staples.POINTS) }
     private val rawPx = FloatArray(Staples.POINTS * 3)
+    /** The person's outline on the wall, shared with the adult Skin light ([WallOutline]). */
+    private val outline = WallOutline()
+    /** Lowest picture y of the last drawn outline, px (the picture can cut the legs while the sensor still sees the feet). */
+    private var outlineBottom = 0f
 
     private val evBuf = ArrayList<BodyEvent>()
     private var lastEvMs = 0L
@@ -62,7 +67,8 @@ class BodyLayer(ctx: Context, private val fx: KinectFx, private val hub: BodyHub
 
     override fun active(): Boolean {
         mode = fx.mode
-        val want = mode.fast
+        // A calibration draws its patterns on the body window: no layer then (graphics memory).
+        val want = mode.fast && !fx.calibrating
         if (want != listening) {
             if (want) hub.listen(keep) else hub.unlisten(keep)
             listening = want
@@ -114,45 +120,41 @@ class BodyLayer(ctx: Context, private val fx: KinectFx, private val hub: BodyHub
 
     private fun lab(c: Canvas, w: Int, h: Int, now: Long, have: Boolean) {
         val r = snap.room
+        outlineBottom = 0f
         if (have) for (i in 0 until snap.n) {
             val p = snap.people[i]
             val col = PERSON_COLORS[p.id % PERSON_COLORS.size]
-            // outline (160x120 cells, depth mm)
-            val ou = p.outlineU; val ov = p.outlineV; val om = p.outlineMm
-            if (ou.size > 2) {
-                path.reset()
-                var started = false
-                for (j in ou.indices) {
-                    if (!r.imageToWallPx((ou[j] + 0.5f) / 160f, (ov[j] + 0.5f) / 120f, om[j] / 1000f, snap.pitchDeg, w, h, q)) continue
-                    if (!started) { path.moveTo(q[0], q[1]); started = true } else path.lineTo(q[0], q[1])
-                }
-                path.close()
-                stroke.color = withAlpha(col, 110); stroke.strokeWidth = 3f
+            // outline (160x120 cells, depth mm), moved with the body's prediction ([WallOutline])
+            if (outline.build(p, r, snap.pitchDeg, w, h)) {
+                outlineBottom = max(outlineBottom, outline.bottom)
+                outline.path(path)
+                // Bright and thick so it shows in a lit room (owner 2026-10-19): opaque person colour
+                // with a white core. The stick figure is gone: the outline already shows the body.
+                stroke.color = col; stroke.strokeWidth = 10f
+                c.drawPath(path, stroke)
+                stroke.color = Color.WHITE; stroke.strokeWidth = 3f
                 c.drawPath(path, stroke)
             }
-            // stick figure on the predicted points
-            stroke.color = withAlpha(col, 200); stroke.strokeWidth = 6f
-            bone(c, i, Staples.HEAD, Staples.PELVIS)
-            bone(c, i, Staples.HEAD, Staples.HAND0); bone(c, i, Staples.HEAD, Staples.HAND1)
-            bone(c, i, Staples.PELVIS, Staples.FOOT0); bone(c, i, Staples.PELVIS, Staples.FOOT1)
             // raw / smoothed / predicted per point
             for (k in 0 until Staples.POINTS) {
                 if (!p.known(k)) continue
                 val o = k * 3
                 val dim = p.vis[k] == Visibility.HIDDEN
+                // Predicted point (where effects draw) = big hollow ring, so the raw (white) and
+                // smoothed (colour) dots stay visible inside it (owner 2026-10-19).
                 if (p.seen(k) && r.toWallPx(p.raw[o], p.raw[o + 1], p.raw[o + 2], snap.pitchDeg, w, h, q)) {
-                    fill.color = 0x99BBBBBB.toInt(); c.drawCircle(q[0], q[1], 6f, fill)
+                    fill.color = Color.WHITE; c.drawCircle(q[0], q[1], 7f, fill)
                 }
-                val sOk = r.toWallPx(p.smooth[o], p.smooth[o + 1], p.smooth[o + 2], snap.pitchDeg, w, h, q)
-                val sx = q[0]; val sy = q[1]
-                if (sOk) {
-                    fill.color = if (dim) withAlpha(POINT_COLORS[k], 90) else POINT_COLORS[k]
-                    c.drawCircle(sx, sy, if (k == Staples.HEAD) 16f else 11f, fill)
+                if (r.toWallPx(p.smooth[o], p.smooth[o + 1], p.smooth[o + 2], snap.pitchDeg, w, h, q)) {
+                    fill.color = if (dim) withAlpha(POINT_COLORS[k], 120) else POINT_COLORS[k]
+                    c.drawCircle(q[0], q[1], 10f, fill)
                 }
                 if (pxOk[i][k]) {
-                    stroke.color = Color.WHITE; stroke.strokeWidth = 3f
-                    if (sOk) c.drawLine(sx, sy, px[i][o], px[i][o + 1], stroke)
-                    c.drawCircle(px[i][o], px[i][o + 1], 18f, stroke)
+                    val rad = if (k == Staples.HEAD) 30f else 24f
+                    stroke.color = Color.BLACK; stroke.strokeWidth = 9f
+                    c.drawCircle(px[i][o], px[i][o + 1], rad, stroke)
+                    stroke.color = if (dim) withAlpha(POINT_COLORS[k], 120) else POINT_COLORS[k]; stroke.strokeWidth = 5f
+                    c.drawCircle(px[i][o], px[i][o + 1], rad, stroke)
                 }
             }
             // label over the head (or the pelvis)
@@ -179,10 +181,13 @@ class BodyLayer(ctx: Context, private val fx: KinectFx, private val hub: BodyHub
             val ok = pos != null && r.toWallPx(pos[0], pos[1], pos[2], snap.pitchDeg, w, h, q)
             val x = if (ok) q[0] else w / 2f; val y = if (ok) q[1] else h * 0.2f
             labels.add(Label(x, y, now, e.toString().substringBefore(" conf").let { s ->
+                // The library's names are internal: "flick" is a fast hand (a punch, a swipe, a bat
+                // swing), "kick" a fast foot. Say what it is, so the lab needs no glossary.
                 when (e.kind) {
                     BodyEvent.Kind.JUMP -> String.format(Locale.US, "jump %.0f cm", e.value * 100)
-                    BodyEvent.Kind.FLICK, BodyEvent.Kind.THROW, BodyEvent.Kind.KICK ->
-                        String.format(Locale.US, "%s %.1f m/s%s", e.kind.id, e.speed, if (e.high) " high" else "")
+                    BodyEvent.Kind.FLICK -> String.format(Locale.US, "hand fast %.1f m/s%s", e.speed, if (e.high) " high" else "")
+                    BodyEvent.Kind.KICK -> String.format(Locale.US, "foot fast %.1f m/s", e.speed)
+                    BodyEvent.Kind.THROW -> String.format(Locale.US, "throw %.1f m/s", e.speed)
                     else -> s
                 }
             }, EVENT_COLORS[e.kind.ordinal % EVENT_COLORS.size]))
@@ -203,12 +208,25 @@ class BodyLayer(ctx: Context, private val fx: KinectFx, private val hub: BodyHub
             feed, step, fx.drawLagMs, hub.displayLeadMs, fps, if (have) snap.n else 0, r.source.id,
             if (r.facesWall) " (facing the wall)" else ""), w / 2f, 36f, text)
         text.textSize = 18f; text.color = 0xAAFFFFFF.toInt()
-        c.drawText("grey = raw · colour = smoothed · ring = predicted for the wall", w / 2f, 62f, text)
-    }
-
-    private fun bone(c: Canvas, i: Int, a: Int, b: Int) {
-        if (!pxOk[i][a] || !pxOk[i][b]) return
-        c.drawLine(px[i][a * 3], px[i][a * 3 + 1], px[i][b * 3], px[i][b * 3 + 1], stroke)
+        c.drawText("ring = predicted for the wall · colour dot = smoothed · white dot = raw", w / 2f, 62f, text)
+        // play area: the Kinect only sees what is in its picture, so say what to do about it
+        if (have) {
+            var cutTop = false; var cutBottom = false
+            for (i in 0 until snap.n) { if (snap.people[i].cutTop) cutTop = true; if (snap.people[i].cutBottom) cutBottom = true }
+            // The projected picture is smaller than the sensor view: the legs can leave the picture
+            // while the Kinect still sees the feet, so the sensor's cut flag stays false (p1 2026-10-19).
+            if (outlineBottom >= h - 6f) cutBottom = true
+            val hint = when {
+                cutBottom && cutTop -> "head and feet cut off — step back"
+                cutBottom -> "feet cut off — step back"
+                cutTop -> "head cut off — step closer"
+                else -> null
+            }
+            if (hint != null) {
+                text.textSize = 30f; text.color = 0xFFFFCC55.toInt()
+                c.drawText(hint, w / 2f, h - 34f, text)
+            }
+        }
     }
 
     // ------------------------------------------------------------------ fire in the hand (5.3)

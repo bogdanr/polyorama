@@ -181,6 +181,21 @@
       },
       "max_temperature": {
         "name": "Temperatură maximă"
+      },
+      "adult_level": {
+        "name": "Nivel Crescendo"
+      },
+      "adult_phase": {
+        "name": "Fază Crescendo",
+        "state": {
+          "rest": "Repaus",
+          "build": "Creștere",
+          "peak": "Apogeu",
+          "afterglow": "Strălucire"
+        }
+      },
+      "adult_people": {
+        "name": "Persoane în scenă"
       }
     },
     "switch": {
@@ -192,6 +207,9 @@
       },
       "set_room_detect": {
         "name": "Detectează poziția automat"
+      },
+      "adult": {
+        "name": "Secțiunea pentru adulți"
       }
     },
     "select": {
@@ -254,6 +272,15 @@
       },
       "set_wifi_keepalive": {
         "name": "Wi-Fi mereu treaz"
+      },
+      "adult_scene": {
+        "name": "Scenă pentru adulți",
+        "state": {
+          "off": "Oprită",
+          "embers": "Jar de atingeri",
+          "skin": "Lumină pe piele",
+          "crescendo": "Crescendo"
+        }
       }
     },
     "text": {

@@ -112,6 +112,12 @@ static void v2_tests(int64_t *tp) {
     CHECK(fabsf(hi - 0.38f) < 0.06f && fabsf(lo - 0.07f) < 0.06f, "v2: fist heights %.2f %.2f", hi, lo);
     CHECK(xpt(&p, KB_PT_HAND0)->x > 0.6f && xpt(&p, KB_PT_HAND1)->x > 0.6f, "v2: fists out at +x");
     CHECK(p.xflags & KB_X_FINE_HANDS, "v2: hands refined at full resolution");
+    /* the refined fist is the fist, not fist + forearm (p1: marker below the hand). High fist ends at 0.85 */
+    {
+        float fx = hy0 > hy1 ? xpt(&p, KB_PT_HAND0)->x : xpt(&p, KB_PT_HAND1)->x;
+        CHECK(fx > 0.79f, "v2: fist point on the fist (x %.2f, tip 0.85)", fx);
+        CHECK(xpt(&p, KB_PT_HEAD)->y > 0.615f, "v2: head point not pulled to the neck (%.2f)", xpt(&p, KB_PT_HEAD)->y);
+    }
     CHECK((p.xflags & KB_X_HEAD) && fabsf(xpt(&p, KB_PT_HEAD)->y - 0.62f) < 0.06f, "v2: head y %.2f", xpt(&p, KB_PT_HEAD)->y);
     CHECK((p.xflags & KB_X_PELVIS) && fabsf(xpt(&p, KB_PT_PELVIS)->y + 0.12f) < 0.08f, "v2: pelvis y %.2f",
           xpt(&p, KB_PT_PELVIS)->y);
@@ -121,16 +127,35 @@ static void v2_tests(int64_t *tp) {
     CHECK(fabsf(xpt(&p, KB_PT_FOOT0)->y + 0.95f) < 0.06f, "v2: foot y %.2f", xpt(&p, KB_PT_FOOT0)->y);
     CHECK(p.ol_n >= 40, "v2: outline %d points", p.ol_n);
     int ol_bad = 0;
+    /* the contour is decided per pixel and may sit up to one cell outside the blob's box (the box is
+     * built from the 4x4 cells' sample pixels), so allow KB_STEP of margin */
     for (int k = 0; k < p.ol_n; k++)
-        if (p.ol_u[k] < p.u0 || p.ol_u[k] > p.u1 || p.ol_v[k] < p.v0 || p.ol_v[k] > p.v1 || !p.ol_d[k]) ol_bad++;
+        if (p.ol_u[k] / KB_STEP + 1 < p.u0 || p.ol_u[k] / KB_STEP > p.u1 + 1 || p.ol_v[k] / KB_STEP + 1 < p.v0 ||
+            p.ol_v[k] / KB_STEP > p.v1 + 1 || !p.ol_d[k]) ol_bad++;
     CHECK(ol_bad == 0, "v2: outline inside the box: %d bad", ol_bad);
+    /* the trace must go AROUND the body, not down its middle (p1 2026-10-19: a wrong backtrack made
+     * the outline a thin scribble that jumped up and down one column) */
+    int ou0 = 9999, ou1 = -1, ov0 = 9999, ov1 = -1, jump = 0;
+    for (int k = 0; k < p.ol_n; k++) {
+        if (p.ol_u[k] < ou0) ou0 = p.ol_u[k];
+        if (p.ol_u[k] > ou1) ou1 = p.ol_u[k];
+        if (p.ol_v[k] < ov0) ov0 = p.ol_v[k];
+        if (p.ol_v[k] > ov1) ov1 = p.ol_v[k];
+        if (k) {
+            int du = abs((int)p.ol_u[k] - (int)p.ol_u[k - 1]), dv = abs((int)p.ol_v[k] - (int)p.ol_v[k - 1]);
+            if (du + dv > jump) jump = du + dv;
+        }
+    }
+    CHECK(ou1 - ou0 > 60, "v2: outline spans the body, not one column (%d px wide)", ou1 - ou0);
+    CHECK(ov1 - ov0 > 250, "v2: outline spans the body height (%d px tall)", ov1 - ov0);
+    CHECK(jump < 40, "v2: outline is a contour walk, no jumps (%d px between points)", jump);
     CHECK(!(p.xflags & (KB_X_CUT_TOP | KB_X_CUT_BOTTOM)), "v2: whole person in view (%x)", p.xflags);
 
     /* 2. record: KBF1 unchanged, KBX2 after it */
     static uint8_t rec[KB_REC2_MAX];
     int n1 = kb_record(&r, 1, rec, sizeof rec);
     int n2 = kb_record2(&r, 1, rec, sizeof rec);
-    CHECK(n2 == n1 + KB_EXT_HEAD + r.count * KB_EXT_PERSON + p.ol_n * 4, "v2: record sizes %d %d", n1, n2);
+    CHECK(n2 == n1 + KB_EXT_HEAD + r.count * KB_EXT_PERSON + p.ol_n * 6, "v2: record sizes %d %d", n1, n2);
     CHECK(rec[n1] == 'K' && rec[n1 + 1] == 'B' && rec[n1 + 2] == 'X' && rec[n1 + 3] == '2', "v2: ext magic");
 
     /* 3. jitter of a still hand with depth noise: full resolution beats the grid */
@@ -192,6 +217,94 @@ static void v2_tests(int64_t *tp) {
     int seen1 = r.count;
     kb_set_fg_mode(0);
     CHECK(seen0 == 0 && seen1 == 1, "v2: 8 cm in front of a 1.5 m wall: fixed %d, depth-dependent %d", seen0, seen1);
+    *tp = t;
+}
+
+/* ---------------------------------------------------------------- stable ids (owner 2026-10-19) */
+
+static void kid(float x, float d) {
+    box(x - 0.08f, x + 0.08f, -0.05f, 0.10f, d);   /* head */
+    box(x - 0.15f, x + 0.15f, -0.55f, -0.05f, d);  /* body */
+    box(x - 0.12f, x + 0.12f, -1.0f, -0.55f, d);   /* legs */
+}
+
+static int id_at(const kb_result *r, float x) {
+    for (int k = 0; k < r->count; k++) if (fabsf(r->p[k].x - x) < 0.3f) return r->p[k].id;
+    return -1;
+}
+
+static void id_tests(int64_t *tp) {
+    int64_t t = *tp;
+    kb_result r;
+    kb_set_mount(0, 1.0f);
+    kb_set_fg_mode(0);
+    kb_forget();
+    kb_reset();
+    wall(3500);
+    for (int k = 0; k <= KB_LEARN_FRAMES; k++) kb_step(grid, t += 33, &r);
+
+    /* a. an arm split off by depth (40 cm in front of the body) is not a second person */
+    for (int k = 0; k < 20; k++) {
+        wall(3500);
+        person(0.0f, 3.0f, 0, 0);
+        box(0.22f, 0.60f, 0.20f, 0.45f, 2.6f); /* forearm + hand, ~0.09 m^2 */
+        kb_step(grid, t += 33, &r);
+    }
+    CHECK(r.count == 1, "ids: arm fragment is not a person (%d)", r.count);
+    int id = r.count ? r.p[0].id : -1;
+    int bits = 0;
+    for (int i = 0; i < KB_MASK_BYTES; i++) bits += __builtin_popcount(r.mask[i]);
+
+    /* b. a 2 s dropout, back 0.8 m further: same id */
+    for (int k = 0; k < 60; k++) { wall(3500); kb_step(grid, t += 33, &r); }
+    CHECK(r.count == 0, "ids: gone");
+    wall(3500);
+    person(0.8f, 3.0f, 0, 0);
+    kb_step(grid, t += 33, &r);
+    CHECK(r.count == 1 && r.p[0].id == id, "ids: same id after 2 s (%d vs %d)", r.count ? r.p[0].id : -1, id);
+
+    /* c. walked out of view for 5 s ("count to three", p1 2026-10-19), back 1.8 m away (the only
+     * hidden person): same id */
+    for (int k = 0; k < 20; k++) { wall(3500); person(0.8f, 3.0f, 0, 0); kb_step(grid, t += 33, &r); }
+    for (int k = 0; k < 150; k++) { wall(3500); kb_step(grid, t += 33, &r); }
+    wall(3500);
+    person(-1.0f, 3.0f, 0, 0);
+    kb_step(grid, t += 33, &r);
+    CHECK(r.count == 1 && r.p[0].id == id, "ids: same id after 5 s out of view (%d vs %d)", r.count ? r.p[0].id : -1, id);
+
+    /* d. adult and child both hidden 1.5 s, back on swapped sides: heights keep the ids right */
+    for (int k = 0; k < 20; k++) { wall(3500); person(-0.8f, 3.0f, 0, 0); kid(0.8f, 3.0f); kb_step(grid, t += 33, &r); }
+    int ida = id_at(&r, -0.8f), idk = id_at(&r, 0.8f);
+    CHECK(r.count == 2 && ida == id && idk > 0 && idk != ida, "ids: adult %d kid %d", ida, idk);
+    for (int k = 0; k < 45; k++) { wall(3500); kb_step(grid, t += 33, &r); }
+    wall(3500);
+    person(0.6f, 3.0f, 0, 0);
+    kid(-0.6f, 3.0f);
+    kb_step(grid, t += 33, &r);
+    CHECK(id_at(&r, 0.6f) == ida && id_at(&r, -0.6f) == idk, "ids: swapped sides adult %d (want %d) kid %d (want %d)",
+          id_at(&r, 0.6f), ida, id_at(&r, -0.6f), idk);
+
+    /* e. gone longer than the memory (10 s): a new id */
+    for (int k = 0; k < 20; k++) { wall(3500); person(0.6f, 3.0f, 0, 0); kid(-0.6f, 3.0f); kb_step(grid, t += 33, &r); }
+    for (int k = 0; k < 320; k++) { wall(3500); kb_step(grid, t += 33, &r); }
+    wall(3500);
+    person(0.0f, 3.0f, 0, 0);
+    kb_step(grid, t += 33, &r);
+    CHECK(r.count == 1 && r.p[0].id != ida && r.p[0].id != idk, "ids: new id after 10.6 s");
+    CHECK(bits > 100, "ids: fragment cells stay in the mask (%d)", bits);
+    for (int k = 0; k < 20; k++) { wall(3500); person(0.0f, 3.0f, 0, 0); kb_step(grid, t += 33, &r); }
+
+    /* f. walking in close to the Kinect: a low lying blob shows up alone first, then the person.
+     * The blob must not steal the hidden person's id (p1 2026-10-19). */
+    int idp = r.p[0].id;
+    for (int k = 0; k < 20; k++) { wall(3500); kb_step(grid, t += 33, &r); }
+    for (int k = 0; k < 2; k++) { wall(3500); box(-0.4f, 0.4f, -1.0f, -0.7f, 3.3f); kb_step(grid, t += 33, &r); }
+    CHECK(r.count == 1 && r.p[0].posture == KB_POSTURE_LYING && r.p[0].id != idp, "ids: low blob gets its own id");
+    wall(3500);
+    person(-0.3f, 2.4f, 0, 0);
+    kb_step(grid, t += 33, &r);
+    CHECK(id_at(&r, -0.3f) == idp, "ids: person back after the low blob keeps id %d (got %d)", idp, id_at(&r, -0.3f));
+
     *tp = t;
 }
 
@@ -326,6 +439,7 @@ int main(void) {
     CHECK(bad == 0, "packed sampling: %d wrong", bad);
 
     v2_tests(&t);
+    id_tests(&t);
 
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
