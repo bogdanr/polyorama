@@ -9,6 +9,12 @@ import io.github.bogdanr.polyorama.agent.launcher.LauncherPrefs
 import io.github.bogdanr.polyorama.agent.launcher.MusicLibrary
 import io.github.bogdanr.polyorama.agent.launcher.Peers
 import io.github.bogdanr.polyorama.agent.launcher.Tiles
+import io.github.bogdanr.polyorama.agent.video.VideoLibrary
+import io.github.bogdanr.polyorama.core.video.Crop
+import io.github.bogdanr.polyorama.core.video.LoopMode
+import io.github.bogdanr.polyorama.core.video.Placement
+import io.github.bogdanr.polyorama.core.video.VideoClip
+import io.github.bogdanr.polyorama.core.video.VideoPresets
 import io.github.bogdanr.polyorama.core.actions.Actions
 import io.github.bogdanr.polyorama.core.adult.AdultGate
 import io.github.bogdanr.polyorama.core.actions.Presets
@@ -295,6 +301,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             p.startsWith("/api/kinect") -> kinect(r, m, p, q, caller)
             p == "/api/adult" || p.startsWith("/api/adult/") -> adult(r, m, p, q, caller0)
             p == "/api/music" || p.startsWith("/api/music/") -> music(m, p, q, caller)
+            p == "/api/video" || p.startsWith("/api/video/") -> video(m, p, q, caller)
             p == "/api/games/pong" -> pong(m, q)
             p == "/api/games/pong/board" -> pongBoard(m, q)
             p == "/api/immich" || p.startsWith("/api/immich/") -> svc.immich.handle(m, p, q, caller)!!.let { o ->
@@ -480,6 +487,204 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             }
             else -> err("404 Not Found", "no such music endpoint: $m $p")
         }
+    }
+
+    // ---- Ambient video player (plan curtain-shadows v1, Part B0) --------------------------------
+
+    /**
+     * The `video` scene's library and playlist (the same player serves curtain shadows and any
+     * ambient clip). `GET /api/video` (files, playlist, what plays), `GET /api/video/poster?name=&at=`
+     * (a JPEG poster frame), `POST /api/video?action=play|stop|select|add|remove|move|edit`,
+     * `POST /api/video/clip?index=|file=&crop/start/end/loop/look/placement...`.
+     */
+    private fun video(m: String, p: String, q: Map<String, String>, caller: String?): Reply {
+        return when {
+            m == "GET" && p == "/api/video" -> ok(videoJson())
+            m == "GET" && p == "/api/video/poster" -> {
+                val name = q["name"].orEmpty()
+                val at = q["at"]?.toDoubleOrNull() ?: 0.0
+                val f = VideoLibrary.thumb(svc, name, at) ?: return err("404 Not Found", "no poster for $name")
+                Reply("200 OK", f.readBytes(), "image/jpeg", headers = listOf("Cache-Control" to "max-age=3600"))
+            }
+            m == "POST" && p == "/api/video" -> videoPost(q, caller)
+            m == "POST" && p == "/api/video/clip" -> videoClip(q, caller)
+            else -> err("404 Not Found", "no such video endpoint: $m $p")
+        }
+    }
+
+    private fun videoJson(): String {
+        val st = svc.cluster.view().state
+        val running = st.overlay == Overlay.SCENE && Scenes.byId(st.scene) == Scenes.VIDEO
+        val book = VideoLibrary.readBook(svc)
+        val durs = VideoLibrary.durations(svc)
+        val cur = book.current()
+        return Json.of(
+            "running" to running,
+            "index" to book.index,
+            "shuffle" to book.shuffle,
+            "gap" to book.gapS,
+            "current" to (cur?.let { videoClipJson(it, durs[it.file] ?: 0.0) }),
+            "clips" to book.clips.map { videoClipJson(it, durs[it.file] ?: 0.0) },
+            "files" to VideoLibrary.files(svc).map { f ->
+                val d = VideoLibrary.describe(svc, f)
+                Json.obj(
+                    "file" to f,
+                    "duration" to (d["duration"] as? Double ?: 0.0),
+                    "width" to (d["width"] as? Int ?: 0),
+                    "height" to (d["height"] as? Int ?: 0),
+                    "bytes" to (d["bytes"] as? Long ?: 0L),
+                    "thumb" to (d["thumb"] as? Boolean ?: false),
+                )
+            },
+        )
+    }
+
+    private fun videoClipJson(c: VideoClip, durS: Double): Json.Obj {
+        val (w, h) = VideoLibrary.size(svc, c.file)
+        return Json.obj(
+            "file" to c.file,
+            "title" to c.title,
+            "name" to c.name,
+            "duration" to durS,
+            "width" to w,
+            "height" to h,
+            "start" to c.startS,
+            "end" to c.endS,
+            "loop" to c.loop.name.lowercase(),
+            "audio" to c.audio,
+            "thumb" to (VideoLibrary.thumb(svc, c.file, c.startS) != null),
+            "crop" to Json.obj("x0" to c.crop.x0, "y0" to c.crop.y0, "x1" to c.crop.x1, "y1" to c.crop.y1),
+            "placement" to Json.obj(
+                "scale" to c.placement.scale, "x" to c.placement.x,
+                "y" to c.placement.y, "mirror" to c.placement.mirror,
+            ),
+            "look" to Json.obj(
+                "desaturate" to c.look.desaturate, "contrast" to c.look.contrast,
+                "brightness" to c.look.brightness, "gamma" to c.look.gamma,
+                "tint" to c.look.tint, "threshold" to c.look.threshold,
+                "invert" to c.look.invert, "vignette" to c.look.vignette, "fade" to c.look.fadeS,
+            ),
+        )
+    }
+
+    private fun videoPost(q: Map<String, String>, caller: String?): Reply {
+        val book0 = VideoLibrary.readBook(svc)
+        val action = q["action"] ?: when {
+            q["index"] != null -> "select"
+            q["shuffle"] != null || q["gap"] != null -> "edit"
+            else -> ""
+        }
+        return when (action) {
+            "play", "start" -> {
+                val params = ScenePrefs(svc).params(Scenes.VIDEO)
+                val seed = q["seed"]?.toLongOrNull() ?: (java.util.Random().nextLong() and 0xFFFF_FFFFL)
+                if (!svc.cluster.startScene(Scenes.VIDEO, params, seed)) return err("403 Forbidden", AdultGate.LOCKED)
+                io.github.bogdanr.polyorama.agent.scene.ScenePreview.stop()
+                AgentLog.add("video: play by $caller")
+                ok(videoJson())
+            }
+            "stop" -> { svc.cluster.stopScene(); ok(videoJson()) }
+            "select" -> {
+                val i = q["index"]?.toIntOrNull() ?: return bad("index=number")
+                VideoLibrary.writeBook(svc, book0.select(i))
+                ok(videoJson())
+            }
+            "add" -> {
+                val file = q["file"].orEmpty()
+                if (VideoLibrary.file(svc, file) == null) return bad("no such clip: $file")
+                val clip = VideoClip(file = file, title = q["title"].orEmpty()).clamped(VideoLibrary.duration(svc, file))
+                VideoLibrary.writeBook(svc, book0.with(clip))
+                ok(videoJson())
+            }
+            "remove" -> {
+                VideoLibrary.writeBook(svc, book0.without(q["file"].orEmpty()))
+                ok(videoJson())
+            }
+            "move" -> {
+                val from = q["from"]?.toIntOrNull() ?: return bad("from=number")
+                val to = q["to"]?.toIntOrNull() ?: return bad("to=number")
+                VideoLibrary.writeBook(svc, book0.moved(from, to))
+                ok(videoJson())
+            }
+            "edit" -> {
+                var b = book0
+                q["shuffle"]?.let { b = b.copy(shuffle = it == "1" || it == "true") }
+                q["gap"]?.toDoubleOrNull()?.let { b = b.copy(gapS = it.coerceIn(0.0, 30.0)) }
+                VideoLibrary.writeBook(svc, b)
+                ok(videoJson())
+            }
+            else -> bad("action=play|stop|select|add|remove|move|edit")
+        }
+    }
+
+    private fun videoClip(q: Map<String, String>, caller: String?): Reply {
+        val book = VideoLibrary.readBook(svc)
+        if (book.clips.isEmpty()) return bad("no clips in the playlist")
+        val idx = q["index"]?.toIntOrNull()
+        val file = q["file"]
+        val i = when {
+            idx != null -> Math.floorMod(idx, book.size)
+            file != null -> book.clips.indexOfFirst { it.file == file }
+            else -> book.index
+        }
+        if (i !in book.clips.indices) return bad("no such clip")
+        val old = book.clips[i]
+        val dur = VideoLibrary.duration(svc, old.file)
+        var c = old
+
+        // Crop (source-normalised). reset_crop returns to the full frame.
+        if (q["reset_crop"] == "1") {
+            c = c.copy(crop = Crop.FULL)
+        } else if (listOf("x0", "y0", "x1", "y1").any { q[it] != null }) {
+            c = c.copy(crop = Crop(
+                q["x0"]?.toDoubleOrNull() ?: old.crop.x0,
+                q["y0"]?.toDoubleOrNull() ?: old.crop.y0,
+                q["x1"]?.toDoubleOrNull() ?: old.crop.x1,
+                q["y1"]?.toDoubleOrNull() ?: old.crop.y1,
+            ))
+        }
+
+        // In/out and loop.
+        q["start"]?.toDoubleOrNull()?.let { c = c.copy(startS = it) }
+        q["end"]?.toDoubleOrNull()?.let { c = c.copy(endS = it) }
+        q["loop"]?.let { v -> LoopMode.values().firstOrNull { it.name.equals(v, true) }?.let { c = c.copy(loop = it) } }
+        q["audio"]?.let { c = c.copy(audio = it == "1" || it == "true") }
+        q["title"]?.let { c = c.copy(title = it) }
+
+        // Placement on the wall.
+        if (listOf("scale", "px", "py", "mirror").any { q[it] != null }) {
+            c = c.copy(placement = Placement(
+                q["scale"]?.toDoubleOrNull() ?: old.placement.scale,
+                q["px"]?.toDoubleOrNull() ?: old.placement.x,
+                q["py"]?.toDoubleOrNull() ?: old.placement.y,
+                q["mirror"]?.let { it == "1" || it == "true" } ?: old.placement.mirror,
+            ))
+        }
+
+        // Look: a named preset first, then individual uniforms override it.
+        q["preset"]?.let { name -> VideoPresets.byName(name)?.let { c = c.copy(look = it) } }
+        if (listOf("desaturate", "contrast", "brightness", "gamma", "tint", "threshold", "invert", "vignette", "fade")
+                .any { q[it] != null }) {
+            val l = c.look
+            c = c.copy(look = l.copy(
+                desaturate = q["desaturate"]?.toDoubleOrNull() ?: l.desaturate,
+                contrast = q["contrast"]?.toDoubleOrNull() ?: l.contrast,
+                brightness = q["brightness"]?.toDoubleOrNull() ?: l.brightness,
+                gamma = q["gamma"]?.toDoubleOrNull() ?: l.gamma,
+                tint = q["tint"]?.toDoubleOrNull() ?: l.tint,
+                threshold = q["threshold"]?.toDoubleOrNull() ?: l.threshold,
+                invert = q["invert"]?.let { it == "1" || it == "true" } ?: l.invert,
+                vignette = q["vignette"]?.toDoubleOrNull() ?: l.vignette,
+                fadeS = q["fade"]?.toDoubleOrNull() ?: l.fadeS,
+            ))
+        }
+
+        c = c.clamped(dur)
+        val clips = book.clips.toMutableList()
+        clips[i] = c
+        VideoLibrary.writeBook(svc, book.copy(clips = clips))
+        AgentLog.add("video: clip ${c.file} edited by $caller")
+        return ok(videoJson())
     }
 
     // ---- Kinect lab ----------------------------------------------------------------------------

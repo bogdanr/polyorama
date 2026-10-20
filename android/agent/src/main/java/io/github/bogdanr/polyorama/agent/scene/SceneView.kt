@@ -199,7 +199,8 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         "ghosts" to GhostDraw(), "cemetery" to CemeteryDraw(),
         "sun" to SunDraw(), "moon" to MoonDraw(ctx), "gallery" to GalleryDraw(ctx),
         "constellation" to ConstellationDraw(ctx),
-    ) + io.github.bogdanr.polyorama.agent.adult.AdultDraw().let { a -> mapOf("embers" to a, "skin" to a, "crescendo" to a) }
+    ) + io.github.bogdanr.polyorama.agent.adult.AdultDraw().let { a -> mapOf("embers" to a, "skin" to a, "crescendo" to a) } +
+        io.github.bogdanr.polyorama.agent.video.VideoDraw(ctx).let { v -> mapOf("video" to v) }
     /** The scene drawn last, told when it is replaced or stopped ([SceneDraw.stopped]). */
     private var lastId: String? = null
 

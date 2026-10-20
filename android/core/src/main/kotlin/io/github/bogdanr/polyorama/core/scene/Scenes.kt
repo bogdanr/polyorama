@@ -188,7 +188,22 @@ object Scenes {
     /** The adult scenes: not in [all] (no step, no action list, no light content), only by [byId]. */
     val adult = listOf(EMBERS, SKIN, CRESCENDO)
 
-    val all = listOf(GHOSTS, CEMETERY, SUN, MOON, GALLERY, MUSIC, CONSTELLATION)
+    /**
+     * "Video" (plan curtain-shadows v1, Part B0): the ambient video player. Plays the unit's own
+     * playlist (`files/video_book.txt`, edited in the web UI) on the wall, with crop, in/out,
+     * placement, look (desaturate, contrast, brightness, gamma, tint, live matte, vignette) and a
+     * slow reveal fade. `look` picks a bundle: colour as-is, the grey curtain shadow, or a dim
+     * ambient wash. Generic on purpose: the same player serves any ambient clip.
+     */
+    val VIDEO = SceneDef("video", Section.AMBIENT, listOf(
+        Setting("look", listOf("colour", "curtain", "ambient"), default = 0),
+        Setting("brightness", listOf("low", "normal", "high"), default = 1),
+        Setting("vignette", listOf("off", "soft", "strong"), default = 1),
+        Setting("fade", listOf("cut", "slow", "very_slow"), default = 1),
+        Setting("sound", listOf("off", "quiet", "normal"), default = 0),
+    ))
+
+    val all = listOf(GHOSTS, CEMETERY, SUN, MOON, GALLERY, VIDEO, MUSIC, CONSTELLATION)
 
     /** Retired ids still found in old states, presets and HA automations. */
     private val aliases = mapOf("planets" to "moon")
