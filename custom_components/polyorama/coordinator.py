@@ -103,6 +103,7 @@ class PolyoramaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._last_stream_telemetry = 0.0
         self._last_pushed: dict[str, float] = {}
         self._key_listeners: list[Callable[[str, str, dict[str, Any]], None]] = []
+        self._kinect_listeners: list[Callable[[str, str, dict[str, Any]], None]] = []
         self._settings_timer: asyncio.TimerHandle | None = None
 
     # ---- addresses and failover -------------------------------------------------------------
@@ -137,6 +138,19 @@ class PolyoramaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 _LOGGER.info("%s: now talking to %s", self.config_entry.title, self.apis[i].address)
                 self.active = i
             return body
+        raise last or PolyoramaConnectionError("no address")
+
+    async def call_bytes(self, path: str, unit: str | None = None) -> bytes:
+        """[path] as bytes (the camera's JPEG still), relayed like [call]."""
+        if unit and self.clustered:
+            path = f"/api/u/{unit}{path}"
+        last: PolyoramaError | None = None
+        for i in self._order():
+            try:
+                return await self.apis[i].request_bytes(path)
+            except PolyoramaConnectionError as err:
+                last = err
+                continue
         raise last or PolyoramaConnectionError("no address")
 
     @callback
@@ -487,6 +501,21 @@ class PolyoramaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         "router_loss_pct": data.get("router_loss_pct"),
                     },
                 )
+        elif event in ("kinect_motion", "kinect_person", "kinect_fall"):
+            # Detection is the unit's (plan kinect-nvr-camera 3.3), so these arrive whether or not
+            # an NVR is configured. Kept next to the member's Kinect summary for the entities.
+            if m:
+                kin = dict(m.get("kinect") or {})
+                if event == "kinect_motion":
+                    kin["motion"] = {**(kin.get("motion") or {}), "on": bool(data.get("on"))}
+                elif event == "kinect_person":
+                    kin["person"] = {"on": bool(data.get("on")), "count": int(data.get("count") or 0)}
+                else:
+                    kin["fall"] = {"on": bool(data.get("on")), "person": data.get("person")}
+                m["kinect"] = kin
+                put(unit, m)
+            for listener in list(self._kinect_listeners):
+                listener(unit, event, data)
         elif event == "key":
             for listener in list(self._key_listeners):
                 listener(unit, str(data.get("key", "")), data)
@@ -505,5 +534,17 @@ class PolyoramaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         def remove() -> None:
             self._key_listeners.remove(listener)
+
+        return remove
+
+    @callback
+    def add_kinect_listener(
+        self, listener: Callable[[str, str, dict[str, Any]], None]
+    ) -> Callable[[], None]:
+        """Kinect detection transitions (`kinect_motion`, `kinect_person`, `kinect_fall`)."""
+        self._kinect_listeners.append(listener)
+
+        def remove() -> None:
+            self._kinect_listeners.remove(listener)
 
         return remove

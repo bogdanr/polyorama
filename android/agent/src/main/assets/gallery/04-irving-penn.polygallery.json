@@ -1,0 +1,540 @@
+{
+ "format": "polyorama.gallery",
+ "version": 1,
+ "id": "irving-penn",
+ "name": {
+  "en": "Irving Penn",
+  "ro": "Irving Penn"
+ },
+ "description": {
+  "en": "Seven decades of Irving Penn: corner portraits, Vogue fashion, small trades, distant peoples and still lifes of flowers, food and cigarette butts. Images shown by link from the Irving Penn Foundation.",
+  "ro": "Șapte decenii de Irving Penn: portrete în colț, modă pentru Vogue, mici meserii, popoare îndepărtate și naturi statice cu flori, mâncare și mucuri de țigară. Imagini afișate prin link de la Irving Penn Foundation."
+ },
+ "curator": "Polyorama",
+ "look": {
+  "frame": {
+   "style": "black",
+   "color": "#111111",
+   "width": 0.025
+  },
+  "mat": {
+   "color": "#f3f1ec",
+   "width": 0.2
+  },
+  "label": {
+   "show": true,
+   "size": 1.0
+  },
+  "perWall": 1,
+  "order": "shuffle",
+  "paceS": 180,
+  "brightness": 1.0,
+  "medium": "photograph"
+ },
+ "items": [
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490988524770-CLH9AZKMYNSAYCXCBT4N/salvador_dal%C3%AD_new_1_of_3_new_york_1947.jpg?format=1500w",
+   "title": "Salvador Dalí, New York",
+   "artist": "Irving Penn",
+   "year": "1947",
+   "description": {
+    "en": "Penn wedged his sitters into a tight corner of two stage flats. Dalí perches there, knees wide, moustache waxed, entirely at ease with the game.",
+    "ro": "Penn își înghesuia modelele într-un colț strâmt, format din două panouri de decor. Dalí stă acolo cu genunchii depărtați și mustața dată cu ceară, perfect împăcat cu jocul."
+   },
+   "credit": "The Irving Penn Foundation · © The Irving Penn Foundation",
+   "page": "https://irvingpenn.org/portraits",
+   "size": [
+    19.7,
+    23.6
+   ]
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490988335644-3VQ5TJYXDP8MDGZNBBV2/edith_piaf_1_of_3_new_york_1948.jpg?format=1500w",
+   "title": "Édith Piaf, New York",
+   "artist": "Irving Penn",
+   "year": "1948",
+   "description": {
+    "en": "The tiny singer sits on a heap of old carpet in the corner, dressed in black, wary and fragile.",
+    "ro": "Mărunta cântăreață stă pe o grămadă de covoare vechi în colț, îmbrăcată în negru, prudentă și fragilă."
+   },
+   "credit": "The Irving Penn Foundation · © The Irving Penn Foundation",
+   "page": "https://irvingpenn.org/portraits"
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490988448155-MNGZ6MQNG1S8N1UNM2NH/miro_and_his_daughter_dolores_tarragona_spain_1.jpg?format=1500w",
+   "title": "Miró and His Daughter, Dolores, Tarragona",
+   "artist": "Irving Penn",
+   "year": "1948",
+   "description": {
+    "en": "The painter and his teenage daughter side by side, he calm in a work shirt, she in a patterned dress, both meeting the camera head-on.",
+    "ro": "Pictorul și fiica lui adolescentă, unul lângă altul: el calm, în cămașă de lucru, ea într-o rochie cu model, amândoi privind direct în aparat."
+   },
+   "credit": "The Irving Penn Foundation · © The Irving Penn Foundation",
+   "page": "https://irvingpenn.org/portraits",
+   "size": [
+    26.7,
+    27.1
+   ]
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490988257701-ZY2YVXKIFX9MSQK8WR2O/alberto_giacometti_paris_1950.jpg?format=1500w",
+   "title": "Alberto Giacometti, Paris",
+   "artist": "Irving Penn",
+   "year": "1950",
+   "description": {
+    "en": "The sculptor, arms folded on a table, with a face as lined and weathered as one of his own figures.",
+    "ro": "Sculptorul, cu brațele încrucișate pe masă și un chip la fel de brăzdat și ros de vreme ca una dintre propriile sale figuri."
+   },
+   "credit": "The Irving Penn Foundation · © Condé Nast",
+   "page": "https://irvingpenn.org/portraits",
+   "size": [
+    35.2,
+    37.4
+   ]
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490988548463-TGGURRX6GSFB2OQGUGSJ/tennessee_williams_new_york_1951.jpg?format=1500w",
+   "title": "Tennessee Williams, New York",
+   "artist": "Irving Penn",
+   "year": "1951",
+   "description": {
+    "en": "The playwright in a bow tie, cigarette in hand, leaning toward the lens with a half-amused, half-guarded look.",
+    "ro": "Dramaturgul cu papion și țigara în mână, aplecat spre obiectiv, cu o privire pe jumătate amuzată, pe jumătate rezervată."
+   },
+   "credit": "The Irving Penn Foundation · © Condé Nast",
+   "page": "https://irvingpenn.org/portraits",
+   "size": [
+    38.4,
+    38.4
+   ]
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490988304885-U8WMJHDNXE41V65F3JMT/colette_1_of_2_paris_1954_platinum.jpg?format=1500w",
+   "title": "Colette, Paris",
+   "artist": "Irving Penn",
+   "year": "1951",
+   "description": {
+    "en": "The old novelist reclines among patterned shawls and cushions, her famous frizzy hair lit like a halo.",
+    "ro": "Bătrâna romancieră stă întinsă printre șaluri și perne cu model, cu celebrul păr creț luminat ca un nimb."
+   },
+   "credit": "The Irving Penn Foundation · © Condé Nast",
+   "page": "https://irvingpenn.org/portraits",
+   "size": [
+    49.3,
+    49.3
+   ]
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490988324921-987LVAXJH31YTRSXHSAI/duke_ellington_and_louis_armstrong_2_of_3_new_y.jpg?format=1500w",
+   "title": "Duke Ellington and Louis Armstrong, New York",
+   "artist": "Irving Penn",
+   "year": "1955",
+   "description": {
+    "en": "Armstrong blows his trumpet while Ellington sits at the piano behind him: two giants of jazz on a bare white set.",
+    "ro": "Armstrong suflă în trompetă, iar Ellington stă la pian în spatele lui: doi giganți ai jazzului pe un platou alb, gol."
+   },
+   "credit": "The Irving Penn Foundation · © The Irving Penn Foundation",
+   "page": "https://irvingpenn.org/portraits"
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490988476186-UZBVMHRTC8QAD6DHHZGE/picasso_1_of_6_cannes_frances_1957_platinum.jpg?format=1500w",
+   "title": "Pablo Picasso at La Californie, Cannes",
+   "artist": "Irving Penn",
+   "year": "1957",
+   "description": {
+    "en": "Only one dark eye, a hat brim and the collar of a cloak. Penn crops Picasso down to the intensity of his gaze.",
+    "ro": "Doar un ochi negru, o bordură de pălărie și gulerul unei pelerine. Penn îl decupează pe Picasso până la intensitatea privirii."
+   },
+   "credit": "The Irving Penn Foundation · © The Irving Penn Foundation",
+   "page": "https://irvingpenn.org/portraits",
+   "size": [
+    47.3,
+    47.3
+   ]
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490988574550-F4MO4EJVTT04U3TO0DEH/yves_st_laurent_paris_1957.jpg?format=1500w",
+   "title": "Yves Saint Laurent, Paris",
+   "artist": "Irving Penn",
+   "year": "1957",
+   "description": {
+    "en": "The 21-year-old designer, just named head of the house of Dior, looks out shyly from behind heavy glasses.",
+    "ro": "Designerul de 21 de ani, tocmai numit la conducerea casei Dior, privește timid din spatele ochelarilor groși."
+   },
+   "credit": "The Irving Penn Foundation · © The Irving Penn Foundation",
+   "page": "https://irvingpenn.org/portraits",
+   "size": [
+    26.7,
+    27.3
+   ]
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490988340928-TD0NYTPIATCQ1JX9NZQ6/francis_bacon_1_of_2_england_1962_platinum.jpg?format=1500w",
+   "title": "Francis Bacon, London",
+   "artist": "Irving Penn",
+   "year": "1962",
+   "description": {
+    "en": "The painter looks up and away in his studio, a battered painting pinned to the wall behind him.",
+    "ro": "Pictorul privește în sus și în lateral, în atelierul său, cu un tablou ponosit prins pe peretele din spate."
+   },
+   "credit": "The Irving Penn Foundation · © Condé Nast",
+   "page": "https://irvingpenn.org/portraits",
+   "size": [
+    32.4,
+    32.2
+   ]
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490988572970-2BNC9XAZ89K1FOUOJBN5/truman_capote_1979_1_of_3_new_york_1979.jpg?format=1500w",
+   "title": "Truman Capote, New York",
+   "artist": "Irving Penn",
+   "year": "1979",
+   "description": {
+    "en": "The writer in a hat and overcoat, hand to his chin, his pale eyes searching, a late portrait full of fatigue and wit.",
+    "ro": "Scriitorul cu pălărie și palton, cu mâna la bărbie și ochii palizi iscoditori, într-un portret târziu plin de oboseală și spirit."
+   },
+   "credit": "The Irving Penn Foundation · © Condé Nast",
+   "page": "https://irvingpenn.org/portraits"
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490988416950-0OASMS2GGB87CPTZPO46/jessye_norman_new_york_1983_platinum.jpg?format=1500w",
+   "title": "Jessye Norman, New York",
+   "artist": "Irving Penn",
+   "year": "1983",
+   "description": {
+    "en": "The great soprano mid-phrase, one hand raised in a gesture as expressive as her voice.",
+    "ro": "Marea soprană în mijlocul unei fraze muzicale, cu o mână ridicată într-un gest la fel de expresiv ca vocea ei."
+   },
+   "credit": "The Irving Penn Foundation · © Condé Nast",
+   "page": "https://irvingpenn.org/portraits"
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490988561861-EHXKHOYPG4NYB3Z2TONX/the_hand_of_miles_davis_new_york_1986.jpg?format=1500w",
+   "title": "The Hand of Miles Davis, New York",
+   "artist": "Irving Penn",
+   "year": "1986",
+   "description": {
+    "en": "Not the face but the trumpeter's hand, long fingers spread against grey. A portrait of music itself.",
+    "ro": "Nu chipul, ci mâna trompetistului, cu degetele lungi răsfirate pe fond gri. Un portret al muzicii înseși."
+   },
+   "credit": "The Irving Penn Foundation · © The Irving Penn Foundation",
+   "page": "https://irvingpenn.org/portraits",
+   "size": [
+    49.8,
+    50.2
+   ]
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1492020901786-O1MIXJQ2QTX1NNTR1LRS/The-Twelve-Most-Photographed-Mode.jpg?format=1500w",
+   "title": "The Twelve Most Photographed Models, New York",
+   "artist": "Irving Penn",
+   "year": "1947",
+   "description": {
+    "en": "Vogue's top models of 1947 arranged like a classical group portrait, Lisa Fonssagrives, Penn's future wife, among them.",
+    "ro": "Cele mai fotografiate modele ale Vogue din 1947, așezate ca într-un portret de grup clasic, printre ele Lisa Fonssagrives, viitoarea soție a lui Penn."
+   },
+   "credit": "The Irving Penn Foundation · © Condé Nast",
+   "page": "https://irvingpenn.org/fashion",
+   "size": [
+    43.0,
+    34.0
+   ]
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490992831159-SWTDPU8L3SNT4PN2ZC8M/black_%26_white_vogue_cover_jean_patchett_new_yor.jpg?format=1500w",
+   "title": "Black and White Vogue Cover (Jean Patchett)",
+   "artist": "Irving Penn",
+   "year": "1950",
+   "description": {
+    "en": "A wide hat, a veil, white gloves and a single dark eye: a Vogue cover reduced to pure graphic black and white.",
+    "ro": "O pălărie largă, un voal, mănuși albe și un singur ochi întunecat: o copertă Vogue redusă la grafică pură în alb și negru."
+   },
+   "credit": "The Irving Penn Foundation · © Condé Nast",
+   "page": "https://irvingpenn.org/fashion"
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490992851427-F3E557TU2G77ML1FPB1H/harlequin_dress_lisa_fonssagrives-penn_new_york.jpg?format=1500w",
+   "title": "Harlequin Dress (Lisa Fonssagrives-Penn)",
+   "artist": "Irving Penn",
+   "year": "1950",
+   "description": {
+    "en": "Lisa Fonssagrives in a black-and-white harlequin gown and wide hat, the pattern spreading across the frame like a chessboard.",
+    "ro": "Lisa Fonssagrives într-o rochie arlechin alb-negru și pălărie largă, cu modelul întins peste cadru ca o tablă de șah."
+   },
+   "credit": "The Irving Penn Foundation · © Condé Nast",
+   "page": "https://irvingpenn.org/fashion",
+   "size": [
+    47.8,
+    50.4
+   ]
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490992936670-42Q1K4X0UWJ583KU1GQU/woman_in_moroccan_palace_lisa_fonssagrives-penn.jpg?format=1500w",
+   "title": "Woman in Moroccan Palace (Lisa Fonssagrives-Penn)",
+   "artist": "Irving Penn",
+   "year": "1951",
+   "description": {
+    "en": "Draped in a hooded cloak, the model reclines on a tiled floor in Marrakech, a teapot beside her.",
+    "ro": "Înfășurată într-o pelerină cu glugă, modelul stă întins pe o pardoseală cu dale în Marrakech, cu un ceainic alături."
+   },
+   "credit": "The Irving Penn Foundation · © Condé Nast",
+   "page": "https://irvingpenn.org/fashion",
+   "size": [
+    49.5,
+    49.9
+   ]
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1491938355463-RDPRDUETLF9OYHA23SCW/Issey+Miyake+Seaweed+Dress%2C+New+York%2C+1987+%28Platin%E2%80%A6.jpg?format=1500w",
+   "title": "Issey Miyake Seaweed Dress, New York",
+   "artist": "Irving Penn",
+   "year": "1987",
+   "description": {
+    "en": "A dancer-like figure in a ruffled black Miyake dress, caught mid-leap against white. One of Penn's late collaborations with the designer.",
+    "ro": "O siluetă ca de dansatoare, într-o rochie neagră cu volane de Miyake, surprinsă în salt pe fond alb. Una dintre colaborările târzii cu designerul."
+   },
+   "credit": "The Irving Penn Foundation · © The Irving Penn Foundation",
+   "page": "https://irvingpenn.org/fashion"
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1491231764290-FCU2D4ZAVXYS2YFZMOSU/after_dinner_games_new_york_1947.jpg?format=1500w",
+   "title": "After-Dinner Games, New York",
+   "artist": "Irving Penn",
+   "year": "1947",
+   "description": {
+    "en": "Playing cards, dice, poker chips, a liqueur glass and a chess knight, balanced with perfect casualness.",
+    "ro": "Cărți de joc, zaruri, jetoane de poker, un pahar de lichior și un cal de șah, așezate cu o dezinvoltură perfectă."
+   },
+   "credit": "The Irving Penn Foundation · © Condé Nast",
+   "page": "https://irvingpenn.org/still-life",
+   "size": [
+    45.8,
+    56.4
+   ]
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490993850796-4GV22W98YOEQ29PI6DEM/faucet_dripping_diamonds_new_york_1963_1.jpg?format=1500w",
+   "title": "Salad Ingredients, New York",
+   "artist": "Irving Penn",
+   "year": "1947",
+   "description": {
+    "en": "Lettuce, an egg yolk, a spoon of oil and a scattering of spices float on white, a recipe turned into abstraction.",
+    "ro": "Salată, un gălbenuș, o lingură de ulei și câteva condimente plutesc pe alb: o rețetă transformată în abstracție."
+   },
+   "credit": "The Irving Penn Foundation · © Condé Nast",
+   "page": "https://irvingpenn.org/still-life",
+   "size": [
+    38.6,
+    49.4
+   ]
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1491244786962-LK207GGSHBTUHUZNSBTW/theatre_accident_new_york_1947.jpg?format=1500w",
+   "title": "Theatre Accident, New York",
+   "artist": "Irving Penn",
+   "year": "1947",
+   "description": {
+    "en": "Gloves, opera glasses, coins and a broken pearl necklace scattered on the floor tell a little story with no people in it.",
+    "ro": "Mănuși, un binoclu de teatru, monede și un colier de perle rupt, împrăștiate pe jos, spun o mică poveste fără oameni."
+   },
+   "credit": "The Irving Penn Foundation · © Condé Nast",
+   "page": "https://irvingpenn.org/still-life",
+   "size": [
+    38.7,
+    49.5
+   ]
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490993805815-QJIM3FCNC53EDHPVIUSN/cottage_tulip-_sorbet_new_york_1967_platinum.jpg?format=1500w",
+   "title": "Cottage Tulip 'Sorbet', New York",
+   "artist": "Irving Penn",
+   "year": "1967",
+   "description": {
+    "en": "A tulip past its prime, petals curling open. Penn photographed flowers when they were no longer perfect.",
+    "ro": "O lalea trecută de apogeu, cu petalele răsucite. Penn fotografia florile când nu mai erau perfecte."
+   },
+   "credit": "The Irving Penn Foundation · © Condé Nast",
+   "page": "https://irvingpenn.org/still-life"
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1491246977206-4XJ18A6AVY6B4TFD6QNE/rose-blue-moon-london-1970.jpg?format=1500w",
+   "title": "Rose 'Blue Moon', London",
+   "artist": "Irving Penn",
+   "year": "1970",
+   "description": {
+    "en": "A fading rose, translucent and veined, its petals just starting to wither.",
+    "ro": "Un trandafir care se ofilește, translucid și cu nervuri, cu petalele abia începând să se veștejească."
+   },
+   "credit": "The Irving Penn Foundation · © The Irving Penn Foundation",
+   "page": "https://irvingpenn.org/still-life"
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490993790346-FOBSD38NVV07B1BNY38V/cigarette_no._17_new_york_1972_platinum.jpg?format=1500w",
+   "title": "Cigarette No. 17, New York",
+   "artist": "Irving Penn",
+   "year": "1972",
+   "description": {
+    "en": "Two crushed cigarette butts from the gutter, enlarged and printed in platinum like precious relics.",
+    "ro": "Două mucuri de țigară strivite, culese de pe stradă, mărite și tipărite în platină ca niște relicve prețioase."
+   },
+   "credit": "The Irving Penn Foundation · © The Irving Penn Foundation",
+   "page": "https://irvingpenn.org/still-life",
+   "size": [
+    47.0,
+    59.6
+   ]
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490994220436-CE777PPRP4YWO1G635F8/frozen_foods_with_string_beans_new_york_1977.jpg?format=1500w",
+   "title": "Frozen Foods with String Beans, New York",
+   "artist": "Irving Penn",
+   "year": "1977",
+   "description": {
+    "en": "Blocks of frozen vegetables and berries stacked like a tiny colourful building.",
+    "ro": "Blocuri de legume și fructe de pădure congelate, stivuite ca o mică clădire colorată."
+   },
+   "credit": "The Irving Penn Foundation · © Condé Nast",
+   "page": "https://irvingpenn.org/still-life"
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1491247792409-X0KQLYT7ATVE6RCMZSN5/iceland_poppy_-_papaver_nudicaule_a_new_york_2008.jpg?format=1500w",
+   "title": "Iceland Poppy (A), New York",
+   "artist": "Irving Penn",
+   "year": "2006",
+   "description": {
+    "en": "A single poppy with crinkled coral petals, photographed late in Penn's life with the precision of a botanical plate.",
+    "ro": "Un singur mac cu petale corai încrețite, fotografiat târziu în viața lui Penn, cu precizia unei planșe botanice."
+   },
+   "credit": "The Irving Penn Foundation · © The Irving Penn Foundation",
+   "page": "https://irvingpenn.org/still-life"
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490993333886-97RXGOA1K2650J63T8M8/charwomen_london_1950.jpg?format=1500w",
+   "title": "Charwomen, London",
+   "artist": "Irving Penn",
+   "year": "1950",
+   "description": {
+    "en": "Two cleaning women with their buckets, posed against Penn's neutral backdrop with the dignity of a formal portrait. From the Small Trades series.",
+    "ro": "Două femei de serviciu cu gălețile lor, pozând pe fundalul neutru al lui Penn cu demnitatea unui portret oficial. Din seria Mici meserii."
+   },
+   "credit": "The Irving Penn Foundation · © Condé Nast (Br.)",
+   "page": "https://irvingpenn.org/small-trades",
+   "size": [
+    38.5,
+    41.8
+   ]
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490993357544-8H24S75BLK8IKL6W1GUO/chef_new_york_a_new_york_1951_platinum_1.jpg?format=1500w",
+   "title": "Pâtissiers, Paris",
+   "artist": "Irving Penn",
+   "year": "1950",
+   "description": {
+    "en": "Two Parisian pastry chefs in white caps and aprons, one holding a rolling pin.",
+    "ro": "Doi patiseri parizieni cu bonete și șorțuri albe, unul ținând un făcăleț."
+   },
+   "credit": "The Irving Penn Foundation · © Condé Nast (Fr.)",
+   "page": "https://irvingpenn.org/small-trades",
+   "size": [
+    36.8,
+    49.8
+   ]
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1492020330788-4YWLQY4TQ07C0D8DI38V/les_gar%C3%A7ons_bouchers_paris_1950_%5Bbutchers%5D_plat.jpg?format=1500w",
+   "title": "Les Garçons Bouchers, Paris",
+   "artist": "Irving Penn",
+   "year": "1950",
+   "description": {
+    "en": "Two butchers' boys in stained aprons and headscarves stand shoulder to shoulder, proud of their trade.",
+    "ro": "Doi ucenici măcelari în șorțuri pătate și cu basmale pe cap stau umăr lângă umăr, mândri de meseria lor."
+   },
+   "credit": "The Irving Penn Foundation · © Condé Nast (Fr.)",
+   "page": "https://irvingpenn.org/small-trades"
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1491235584981-ZGEC64ANVUI2Y4UEXI5L/Deep-Sea+Diver+%28A%29%2C+New+York%2C+1951.jpg?format=1500w",
+   "title": "Deep-Sea Diver (A), New York",
+   "artist": "Irving Penn",
+   "year": "1951",
+   "description": {
+    "en": "A diver in full suit and brass helmet, standing stiffly as if waiting for the sea.",
+    "ro": "Un scafandru în costum complet și cu cască de alamă, stând țeapăn, ca și cum ar aștepta marea."
+   },
+   "credit": "The Irving Penn Foundation · © The Irving Penn Foundation",
+   "page": "https://irvingpenn.org/small-trades"
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1491245023210-MHMV5O2U72EJT9J0A48G/cuzco-father-and-son-with-eggs.jpg?format=1500w",
+   "title": "Father and Son with Eggs, Cuzco",
+   "artist": "Irving Penn",
+   "year": "1948",
+   "description": {
+    "en": "In a borrowed studio in Peru, a father in a poncho stands beside his small son who sits on the floor with a basket of eggs.",
+    "ro": "Într-un atelier împrumutat din Peru, un tată în poncho stă lângă fiul său mic, așezat pe jos cu un coș de ouă."
+   },
+   "credit": "The Irving Penn Foundation · © The Irving Penn Foundation",
+   "page": "https://irvingpenn.org/travel",
+   "size": [
+    28.7,
+    29.8
+   ]
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490994617831-1RCC1OAFWPKH8DKNPRHI/tambul_warrior_new_guinea_1970_platinum.jpg?format=1500w",
+   "title": "Tambul Warrior, New Guinea",
+   "artist": "Irving Penn",
+   "year": "1970",
+   "description": {
+    "en": "A warrior in feathers, paint and shell ornaments, photographed in Penn's portable tent studio.",
+    "ro": "Un războinic cu pene, vopsea și ornamente din scoici, fotografiat în cortul-atelier portabil al lui Penn."
+   },
+   "credit": "The Irving Penn Foundation · © The Irving Penn Foundation",
+   "page": "https://irvingpenn.org/travel",
+   "size": [
+    49.6,
+    49.9
+   ]
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490994507301-V92YOZG2346CI02Y9BCV/four_guedras_two_standing_morocco_1971.jpg?format=1500w",
+   "title": "Four Guedras, Two Standing, Morocco",
+   "artist": "Irving Penn",
+   "year": "1971",
+   "description": {
+    "en": "Four dancers in dark robes and veils, sculptural and anonymous, against the soft grey of the tent wall.",
+    "ro": "Patru dansatoare în robe și văluri întunecate, sculpturale și anonime, pe griul moale al peretelui de cort."
+   },
+   "credit": "The Irving Penn Foundation · © The Irving Penn Foundation",
+   "page": "https://irvingpenn.org/travel"
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1490992146021-U3QB4URLZZBIGW6T442Z/bee_on_lips_new_york_1995.jpg?format=1500w",
+   "title": "Bee on Lips, New York",
+   "artist": "Irving Penn",
+   "year": "1995",
+   "description": {
+    "en": "A bee resting on red lips. Made for a beauty story, it is both seductive and unsettling.",
+    "ro": "O albină așezată pe niște buze roșii. Făcută pentru un articol de frumusețe, imaginea e deopotrivă seducătoare și neliniștitoare."
+   },
+   "credit": "The Irving Penn Foundation · © Condé Nast",
+   "page": "https://irvingpenn.org/beauty"
+  },
+  {
+   "url": "https://images.squarespace-cdn.com/content/v1/58cfe9e91b10e37dbd7bc584/1536342514593-XAJ12TUJDJH1KHPOZK8B/Rochas-Mermaid-Dress-%28Lisa-Fonssagrives-Penn%29.jpg?format=1500w",
+   "title": "Rochas Mermaid Dress (Lisa Fonssagrives-Penn), Paris",
+   "artist": "Irving Penn",
+   "year": "1950",
+   "description": {
+    "en": "Lisa Fonssagrives-Penn stands in Marcel Rochas's black mermaid gown, tulle trailing from her gloved arms, before a scuffed studio backdrop. Penn shot it in Paris in 1950 and reprinted it in platinum around 1980.",
+    "ro": "Lisa Fonssagrives-Penn poartă rochia-sirenă neagră a lui Marcel Rochas, cu tulul curgându-i de pe brațele înmănușate, în fața unui fundal de studio tocit. Penn a făcut fotografia la Paris în 1950 și a retipărit-o în platină pe la 1980."
+   },
+   "credit": "The Irving Penn Foundation · © Condé Nast",
+   "page": "https://irvingpenn.org/paintings",
+   "size": [
+    50.0,
+    50.5
+   ]
+  }
+ ]
+}

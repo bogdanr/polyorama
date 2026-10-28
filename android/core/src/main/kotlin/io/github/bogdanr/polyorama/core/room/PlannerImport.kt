@@ -24,7 +24,7 @@ object PlannerImport {
             val u = f[0].takeIf { it in units } ?: throw Bad("spots: ${f[0]} is not a member")
             val s = Surface.byId(f[1]) ?: throw Bad("spots: surface left|front|right|back|ceiling|floor")
             val rot = f[4].toIntOrNull()?.takeIf { it in Room.ROTATIONS } ?: throw Bad("spots: rotation 0|90|270")
-            out = out.with(Spot(u, s, f[2].toIntOrNull()?.coerceIn(0, Room.MAX) ?: 0, f[3].toIntOrNull()?.coerceIn(0, Room.MAX) ?: 0, rot, pinKind = true, pinRotation = true))
+            out = out.with(Spot(u, s, f[2].toIntOrNull()?.coerceIn(0, Room.MAX) ?: 0, f[3].toIntOrNull()?.coerceIn(0, Room.MAX) ?: 0, rot, pinKind = true, pinRotation = true, widthCm = out.spot(u)?.widthCm ?: 0, bottomCm = out.spot(u)?.bottomCm ?: 0))
         }
         out = Arrange.normalize(out)
         if (features == null) return out

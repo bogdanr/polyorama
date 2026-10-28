@@ -1,0 +1,579 @@
+{
+  "format": "polyorama.gallery",
+  "version": 1,
+  "id": "night-terrors",
+  "name": {
+    "en": "Night Terrors",
+    "ro": "Terori nocturne"
+  },
+  "description": {
+    "en": "A Halloween collection: five centuries of the most frightening paintings by the greatest masters. Bosch's hells, Bruegel's armies of the dead, Goya's Black Paintings, Fuseli's nightmare, and the dark dreams of Munch, Tanning, Dalí and Bacon.",
+    "ro": "O colecție de Halloween: cinci secole din cele mai înfricoșătoare tablouri ale marilor maeștri. Iadurile lui Bosch, armatele de morți ale lui Bruegel, Picturile Negre ale lui Goya, coșmarul lui Füssli și visele întunecate ale lui Munch, Tanning, Dalí și Bacon."
+  },
+  "curator": "Polyorama",
+  "look": {
+    "frame": {
+      "style": "baroque",
+      "color": "#3a2a14",
+      "width": 0.07
+    },
+    "mat": {
+      "color": "#3b3a38",
+      "width": 0.08
+    },
+    "label": {
+      "show": true,
+      "size": 1.0
+    },
+    "perWall": 1,
+    "order": "shuffle",
+    "paceS": 180,
+    "brightness": 0.9
+  },
+  "items": [
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Hell_panel,_Garden_of_Earthly_Delights.jpg?width=1280",
+      "title": "Hell (The Garden of Earthly Delights, right wing)",
+      "artist": "Hieronymus Bosch",
+      "year": "c. 1490–1500",
+      "description": {
+        "en": "The night side of Bosch's great triptych: a burning city, a man-tree with a tavern in his hollow body, sinners strung on harp strings and swallowed by a bird-headed prince on a privy. Five centuries on, nobody has painted hell more inventively.",
+        "ro": "Partea de noapte a marelui triptic al lui Bosch: un oraș în flăcări, un om-copac cu o cârciumă în trupul gol, păcătoși întinși pe corzi de harpă și înghițiți de un prinț cu cap de pasăre, așezat pe o latrină. După cinci secole, nimeni nu a pictat iadul cu mai multă imaginație."
+      },
+      "credit": "Museo del Prado, Madrid · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:Hell_panel,_Garden_of_Earthly_Delights.jpg",
+      "size": [
+        97,
+        220
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Hieronymus_Bosch_-_The_Last_Judgement.jpg?width=1280",
+      "title": "The Last Judgment",
+      "artist": "Hieronymus Bosch",
+      "year": "c. 1482",
+      "description": {
+        "en": "Christ sits in judgment in a thin strip of sky, while below him the whole earth has become a torture works run by demons with knives, kettles and cartwheels. Paradise is a sliver on the left wing; everything else belongs to hell.",
+        "ro": "Hristos judecă dintr-o fâșie îngustă de cer, iar dedesubt tot pământul a devenit un atelier de tortură condus de demoni cu cuțite, cazane și roți de car. Paradisul e doar o fâșie pe aripa stângă; tot restul aparține iadului."
+      },
+      "credit": "Akademie der bildenden Künste, Vienna · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:Hieronymus_Bosch_-_The_Last_Judgement.jpg",
+      "size": [
+        247,
+        164
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Temptation_of_Saint_Anthony.jpg?width=1280",
+      "title": "The Temptation of Saint Anthony",
+      "artist": "Hieronymus Bosch",
+      "year": "c. 1501",
+      "description": {
+        "en": "The hermit kneels in a ruined chapel while a black mass of fish-ships, walking jugs and bird-riders swarms around him and the sky burns. Only a small Christ in the shadows points the way out.",
+        "ro": "Pustnicul îngenunchează într-o capelă în ruină, în timp ce o liturghie neagră de corăbii-pește, ulcioare care merg și călăreți pe păsări roiește în jurul lui, iar cerul arde. Doar un Hristos mic, în umbră, arată calea de ieșire."
+      },
+      "credit": "Museu Nacional de Arte Antiga, Lisbon · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:Temptation_of_Saint_Anthony.jpg",
+      "size": [
+        225,
+        131.5
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Bosch_-_Haywain_Triptych_right_panel_('Hell').jpg?width=1280",
+      "title": "Hell (The Haywain Triptych, right wing)",
+      "artist": "Hieronymus Bosch",
+      "year": "c. 1510–1516",
+      "description": {
+        "en": "Where the greedy crowd chasing the hay cart ends up: demons are building a tower for the newly damned, and a man is eaten by a dog on a bridge in the dark. The fire in the sky never goes out.",
+        "ro": "Aici ajunge mulțimea lacomă care aleargă după carul cu fân: demonii înalță un turn pentru noii osândiți, iar un om e sfâșiat de un câine pe un pod, în întuneric. Focul de pe cer nu se stinge niciodată."
+      },
+      "credit": "Museo del Prado, Madrid · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:Bosch_-_Haywain_Triptych_right_panel_('Hell').jpg",
+      "size": [
+        45,
+        135
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Accademia_-_Visioni_dell'Aldil%C3%A0_-_L'inferno_-_Bosch.jpg?width=1280",
+      "title": "Visions of the Hereafter: Hell",
+      "artist": "Hieronymus Bosch",
+      "year": "c. 1505–1515",
+      "description": {
+        "en": "A black crag spits fire over a river where a demon drags a sinner down into the dark. One of four panels in which Bosch imagined the soul's last journey: two toward heaven, two the other way.",
+        "ro": "O stâncă neagră scuipă foc deasupra unui râu, unde un demon trage un păcătos în adânc. Unul dintre cele patru panouri în care Bosch a imaginat ultima călătorie a sufletului: două spre rai, două în cealaltă direcție."
+      },
+      "credit": "Gallerie dell'Accademia, Venice · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:Accademia_-_Visioni_dell'Aldil%C3%A0_-_L'inferno_-_Bosch.jpg",
+      "size": [
+        39.9,
+        88.8
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Hans_Baldung_025.jpg?width=1280",
+      "title": "Death and the Maiden",
+      "artist": "Hans Baldung Grien",
+      "year": "1517",
+      "description": {
+        "en": "Death, a rotting corpse, grabs a young woman by the hair and bites her cheek, pointing to the grave. She weeps; she already knows.",
+        "ro": "Moartea, un cadavru în descompunere, o apucă de păr pe o tânără și o mușcă de obraz, arătând spre mormânt. Ea plânge: știe deja."
+      },
+      "credit": "Kunstmuseum Basel · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:Hans_Baldung_025.jpg",
+      "size": [
+        14.5,
+        30
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Temptation_of_Saint_Anthony_(Gr%C3%BCnewald).jpg?width=1280",
+      "title": "The Temptation of Saint Anthony (Isenheim Altarpiece)",
+      "artist": "Matthias Grünewald",
+      "year": "1512–1516",
+      "description": {
+        "en": "Beaked, clawed and rotting demons drag the saint by the hair and beat him with sticks. In the corner a man covered in sores, sick with the 'Saint Anthony's fire' that the monks of Isenheim nursed, cries out for help.",
+        "ro": "Demoni cu cioc, gheare și carnea putrezită îl trag pe sfânt de păr și îl lovesc cu bâte. Într-un colț, un om acoperit de răni, bolnav de „focul Sfântului Anton” pe care îl îngrijeau călugării din Isenheim, strigă după ajutor."
+      },
+      "credit": "Musée Unterlinden, Colmar · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:Temptation_of_Saint_Anthony_(Gr%C3%BCnewald).jpg",
+      "size": [
+        141,
+        265
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Matthias_Gr%C3%BCnewald_-_The_Crucifixion_-_WGA10723.jpg?width=1280",
+      "title": "The Crucifixion (Isenheim Altarpiece)",
+      "artist": "Matthias Grünewald",
+      "year": "1512–1516",
+      "description": {
+        "en": "The most harrowing Christ in Western art: a body green with death, covered in thorns, the hands clawing at the dark. It was painted for a hospital, so that the dying could see that God had suffered as they did.",
+        "ro": "Cel mai cutremurător Hristos din arta occidentală: un trup verde de moarte, acoperit de spini, cu mâinile încleștate în întuneric. A fost pictat pentru un spital, ca muribunzii să vadă că Dumnezeu a suferit ca ei."
+      },
+      "credit": "Musée Unterlinden, Colmar · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:Matthias_Gr%C3%BCnewald_-_The_Crucifixion_-_WGA10723.jpg",
+      "size": [
+        307,
+        269
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Pieter_Bruegel_the_Elder_-_The_Fall_of_the_Rebel_Angels_-_Google_Art_Project.jpg?width=1280",
+      "title": "The Fall of the Rebel Angels",
+      "artist": "Pieter Bruegel the Elder",
+      "year": "1562",
+      "description": {
+        "en": "Saint Michael and his angels drive Lucifer's followers out of heaven, and as they fall they turn into fish, frogs, insects and armoured things with no names. Bruegel's homage to Bosch, and his equal.",
+        "ro": "Sfântul Mihail și îngerii săi îi alungă din cer pe adepții lui Lucifer, care, în cădere, se prefac în pești, broaște, insecte și făpturi în carapace, fără nume. Un omagiu al lui Bruegel pentru Bosch, la aceeași înălțime."
+      },
+      "credit": "Royal Museums of Fine Arts of Belgium, Brussels · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:Pieter_Bruegel_the_Elder_-_The_Fall_of_the_Rebel_Angels_-_Google_Art_Project.jpg",
+      "size": [
+        162,
+        117
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Dulle_Griet,_by_Pieter_Brueghel_(I).jpg?width=1280",
+      "title": "Dulle Griet (Mad Meg)",
+      "artist": "Pieter Bruegel the Elder",
+      "year": "1563",
+      "description": {
+        "en": "A woman in armour, sword in hand and loot under her arm, strides into the mouth of hell ahead of an army of housewives. Behind her the sky is red and the monsters are everywhere.",
+        "ro": "O femeie în armură, cu sabia în mână și prada sub braț, pășește spre gura iadului în fruntea unei armate de gospodine. În spatele ei cerul e roșu, iar monștrii sunt peste tot."
+      },
+      "credit": "Museum Mayer van den Bergh, Antwerp · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:Dulle_Griet,_by_Pieter_Brueghel_(I).jpg",
+      "size": [
+        162,
+        117.4
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/The_Triumph_of_Death_by_Pieter_Bruegel_the_Elder.jpg?width=1280",
+      "title": "The Triumph of Death",
+      "artist": "Pieter Bruegel the Elder",
+      "year": "c. 1562",
+      "description": {
+        "en": "An army of skeletons sweeps across a scorched land, herding the living into a giant coffin. Kings, lovers, pilgrims and a dog are all caught, and no one escapes.",
+        "ro": "O armată de schelete mătură un ținut pârjolit și mână oamenii vii într-un sicriu uriaș. Regi, îndrăgostiți, pelerini și un câine: toți sunt prinși, nimeni nu scapă."
+      },
+      "credit": "Museo del Prado, Madrid · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:The_Triumph_of_Death_by_Pieter_Bruegel_the_Elder.jpg",
+      "size": [
+        162,
+        117
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Caravaggio_-_Medusa_Uffizi_-_High_quality.jpg?width=1280",
+      "title": "Medusa",
+      "artist": "Caravaggio",
+      "year": "c. 1597–1598",
+      "description": {
+        "en": "Painted on a convex parade shield, the Gorgon's head screams in the instant after Perseus has cut it off, blood still spurting and the snakes still alive. Caravaggio is said to have used his own face.",
+        "ro": "Pictat pe un scut convex de paradă, capul Gorgonei urlă în clipa de după ce Perseu l-a retezat, cu sângele încă țâșnind și șerpii încă vii. Se spune că Caravaggio și-a folosit propriul chip."
+      },
+      "credit": "Uffizi Gallery, Florence · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:Caravaggio_-_Medusa_Uffizi_-_High_quality.jpg",
+      "size": [
+        55,
+        60
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Judith_Beheading_Holofernes_-_Caravaggio.jpg?width=1280",
+      "title": "Judith Beheading Holofernes",
+      "artist": "Caravaggio",
+      "year": "c. 1599",
+      "description": {
+        "en": "Judith saws through the general's neck with a look of disgust, while her old servant waits with the sack. Caravaggio caught the exact moment the scream stops.",
+        "ro": "Judith îi taie gâtul generalului cu o privire dezgustată, iar bătrâna ei servitoare așteaptă cu sacul. Caravaggio a prins exact clipa în care strigătul se oprește."
+      },
+      "credit": "Galleria Nazionale d'Arte Antica, Palazzo Barberini, Rome · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:Judith_Beheading_Holofernes_-_Caravaggio.jpg",
+      "size": [
+        195,
+        145
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Rubens_saturn.jpg?width=1280",
+      "title": "Saturn Devouring His Son",
+      "artist": "Peter Paul Rubens",
+      "year": "1636–1638",
+      "description": {
+        "en": "Warned that a son would overthrow him, the old Titan eats his children one by one: here he bites into an infant's chest. Rubens painted it for Philip IV's hunting lodge; two centuries later it haunted Goya.",
+        "ro": "Avertizat că un fiu îl va detrona, bătrânul titan își mănâncă copiii unul câte unul: aici mușcă din pieptul unui prunc. Rubens l-a pictat pentru pavilionul de vânătoare al lui Filip al IV-lea; două secole mai târziu, imaginea l-a bântuit pe Goya."
+      },
+      "credit": "Museo del Prado, Madrid · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:Rubens_saturn.jpg",
+      "size": [
+        87,
+        180
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/John_Henry_Fuseli_-_The_NightmareFXD.jpg?width=1280",
+      "title": "The Nightmare",
+      "artist": "Henry Fuseli",
+      "year": "1781",
+      "description": {
+        "en": "A sleeping woman lies flung across her bed, an incubus squatting on her chest and a blind-eyed horse pushing through the curtains. A sensation in London in 1782, and the source of a thousand horror films.",
+        "ro": "O femeie adormită zace răsturnată pe pat, cu un incub ghemuit pe piept și un cal cu ochi orbi ivindu-se dintre draperii. Senzația Londrei în 1782 și sursa a o mie de filme de groază."
+      },
+      "credit": "Detroit Institute of Arts · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:John_Henry_Fuseli_-_The_NightmareFXD.jpg",
+      "size": [
+        127,
+        101.6
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Francisco_de_Goya_-_Vuelo_de_brujas_(1798).jpg?width=1280",
+      "title": "Witches' Flight",
+      "artist": "Francisco de Goya",
+      "year": "1797–1798",
+      "description": {
+        "en": "Three witches in pointed hats carry a naked man up into the night and suck at his body. Below, one peasant hides under a sheet while another lies flat in terror.",
+        "ro": "Trei vrăjitoare cu tichii ascuțite poartă un bărbat gol spre cerul nopții și îi sug trupul. Dedesubt, un țăran se ascunde sub un cearșaf, iar altul zace la pământ, îngrozit."
+      },
+      "credit": "Museo del Prado, Madrid · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:Francisco_de_Goya_-_Vuelo_de_brujas_(1798).jpg",
+      "size": [
+        30.5,
+        43.5
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/William_Blake_-_The_Great_Red_Dragon_and_the_Woman_Clothed_with_the_Sun_-_Google_Art_Project.jpg?width=1280",
+      "title": "The Great Red Dragon and the Woman Clothed with the Sun",
+      "artist": "William Blake",
+      "year": "c. 1803–1805",
+      "description": {
+        "en": "The seven-headed dragon of the Apocalypse spreads its wings over a woman in labour, waiting to devour her child. Blake's watercolour of the Book of Revelation.",
+        "ro": "Balaurul cu șapte capete din Apocalipsă își desface aripile deasupra unei femei care naște, așteptând să-i devoreze pruncul. Acuarela lui Blake după Cartea Apocalipsei."
+      },
+      "credit": "Brooklyn Museum, New York · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:William_Blake_-_The_Great_Red_Dragon_and_the_Woman_Clothed_with_the_Sun_-_Google_Art_Project.jpg",
+      "size": [
+        34.8,
+        43.7
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Francisco_de_Goya,_Saturno_devorando_a_su_hijo_(1819-1823).jpg?width=1280",
+      "title": "Saturn Devouring His Son",
+      "artist": "Francisco de Goya",
+      "year": "1819–1823",
+      "description": {
+        "en": "The most terrifying image in the Prado: a wild-eyed giant tearing at a headless body in the dark. Goya painted it on the dining-room wall of his own house and never meant anyone else to see it.",
+        "ro": "Cea mai înfricoșătoare imagine din Prado: un uriaș cu ochii holbați sfâșiind un trup fără cap, în întuneric. Goya l-a pictat pe peretele sufrageriei din propria casă și nu a vrut niciodată ca altcineva să-l vadă."
+      },
+      "credit": "Museo del Prado, Madrid · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:Francisco_de_Goya,_Saturno_devorando_a_su_hijo_(1819-1823).jpg",
+      "size": [
+        81.4,
+        143.5
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Francisco_de_Goya_y_Lucientes_-_Witches'_Sabbath_(The_Great_He-Goat).jpg?width=1280",
+      "title": "Witches' Sabbath (The Great He-Goat)",
+      "artist": "Francisco de Goya",
+      "year": "1819–1823",
+      "description": {
+        "en": "A huddle of hags and peasants, faces like masks, gathers around the Devil as a goat preaching in the dark. One of the Black Paintings from Goya's house outside Madrid, the Quinta del Sordo.",
+        "ro": "O adunare de vrăjitoare și țărani, cu fețe ca niște măști, se strânge în jurul Diavolului, un țap care predică în întuneric. Una dintre Picturile Negre din casa lui Goya de lângă Madrid, Quinta del Sordo."
+      },
+      "credit": "Museo del Prado, Madrid · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:Francisco_de_Goya_y_Lucientes_-_Witches'_Sabbath_(The_Great_He-Goat).jpg",
+      "size": [
+        435.7,
+        140.5
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Goya_Dog.jpg?width=1280",
+      "title": "The Dog",
+      "artist": "Francisco de Goya",
+      "year": "1819–1823",
+      "description": {
+        "en": "Only a dog's head shows above a slope of mud or sand, looking up into a vast, empty space. The quietest of the Black Paintings, and maybe the loneliest picture ever painted.",
+        "ro": "Doar capul unui câine se vede deasupra unei pante de noroi sau nisip, privind în sus spre un gol imens. Cea mai tăcută dintre Picturile Negre și poate cea mai singuratică imagine pictată vreodată."
+      },
+      "credit": "Museo del Prado, Madrid · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:Goya_Dog.jpg",
+      "size": [
+        79.3,
+        131.5
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Atropos_o_Las_Parcas.jpg?width=1280",
+      "title": "Atropos (The Fates)",
+      "artist": "Francisco de Goya",
+      "year": "1819–1823",
+      "description": {
+        "en": "The three Fates float over a dead landscape holding the thread of a man's life, and one of them has the scissors ready. Their prisoner hangs beside them with his hands tied.",
+        "ro": "Cele trei Ursitoare plutesc deasupra unui ținut mort ținând firul vieții unui om, iar una dintre ele are foarfeca pregătită. Prizonierul lor atârnă alături, cu mâinile legate."
+      },
+      "credit": "Museo del Prado, Madrid · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:Atropos_o_Las_Parcas.jpg",
+      "size": [
+        266,
+        123
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/The_Severed_Heads,_1810s,_by_Th%C3%A9odore_G%C3%A9ricault._Nationalmuseum,_Stockholm,_Sweden.jpg?width=1280",
+      "title": "Heads of the Executed",
+      "artist": "Théodore Géricault",
+      "year": "1818",
+      "description": {
+        "en": "Two heads, a man's and a woman's, on a white cloth: Géricault borrowed them from the hospital morgue to study death for The Raft of the Medusa. The calm of the light makes it worse.",
+        "ro": "Două capete, al unui bărbat și al unei femei, pe o pânză albă: Géricault le-a împrumutat de la morga unui spital ca să studieze moartea pentru Pluta Medusei. Lumina liniștită face totul și mai cumplit."
+      },
+      "credit": "Nationalmuseum, Stockholm · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:The_Severed_Heads,_1810s,_by_Th%C3%A9odore_G%C3%A9ricault._Nationalmuseum,_Stockholm,_Sweden.jpg",
+      "size": [
+        61,
+        50
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Arnold_Boecklin-fiedelnder_Tod.jpg?width=1280",
+      "title": "Self-Portrait with Death Playing the Fiddle",
+      "artist": "Arnold Böcklin",
+      "year": "1872",
+      "description": {
+        "en": "The painter stops, brush raised, and listens: behind his shoulder a grinning skeleton plays on the fiddle's single string. Death sets the tune, and the artist keeps working.",
+        "ro": "Pictorul se oprește cu pensula ridicată și ascultă: în spatele umărului său, un schelet rânjit cântă la singura coardă a viorii. Moartea dă tonul, iar artistul lucrează mai departe."
+      },
+      "credit": "Alte Nationalgalerie, Berlin · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:Arnold_Boecklin-fiedelnder_Tod.jpg",
+      "size": [
+        61,
+        75
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/B%C3%B6cklin_-_Die_Toteninsel_(Erste_Fassung),_GKS588,_Kunstmuseum_Basel.jpg?width=1280",
+      "title": "Isle of the Dead",
+      "artist": "Arnold Böcklin",
+      "year": "1880",
+      "description": {
+        "en": "A boat rows a white-shrouded figure and a coffin toward a rocky island of cypresses and tombs. Rachmaninoff wrote a symphonic poem about it, and Freud and Nabokov both owned prints.",
+        "ro": "O barcă vâslește spre o insulă stâncoasă cu chiparoși și morminte, ducând o siluetă înfășurată în alb și un sicriu. Rahmaninov a scris un poem simfonic după ea, iar Freud și Nabokov aveau reproduceri."
+      },
+      "credit": "Kunstmuseum Basel · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:B%C3%B6cklin_-_Die_Toteninsel_(Erste_Fassung),_GKS588,_Kunstmuseum_Basel.jpg",
+      "size": [
+        155,
+        111
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Redon_smiling-spider.jpg?width=1280",
+      "title": "The Smiling Spider",
+      "artist": "Odilon Redon",
+      "year": "1881",
+      "description": {
+        "en": "A hairy black spider with a human face and a little smile dances on ten legs. One of Redon's charcoal 'noirs', the darkest and strangest drawings of French Symbolism.",
+        "ro": "Un păianjen negru și păros, cu chip omenesc și un zâmbet mic, dansează pe zece picioare. Unul dintre „negrii” lui Redon, cele mai întunecate și ciudate desene în cărbune ale simbolismului francez."
+      },
+      "credit": "Musée d'Orsay, Paris · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:Redon_smiling-spider.jpg",
+      "size": [
+        39,
+        49.5
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Masks_Confronting_Death_(1888),_James_Ensor.jpg?width=1280",
+      "title": "Masks Confronting Death",
+      "artist": "James Ensor",
+      "year": "1888",
+      "description": {
+        "en": "Carnival masks crowd around a figure of Death in a white hood, grinning and leering. In Ensor's Ostend, behind every mask there is another one, and behind the last one a skull.",
+        "ro": "Măști de carnaval se îmbulzesc în jurul Morții, înfășurată într-o glugă albă, rânjind și privind pieziș. În Ostendul lui Ensor, după fiecare mască mai e una, iar după ultima, un craniu."
+      },
+      "credit": "Museum of Modern Art, New York · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:Masks_Confronting_Death_(1888),_James_Ensor.jpg",
+      "size": [
+        100.3,
+        81.3
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/James_Ensor,_Skeletons_Fighting_Over_a_Pickled_Herring_-_Mus%C3%A9es_royaux_des_Beaux-Arts_de_Belgique,_Brussels.jpg?width=1280",
+      "title": "Skeletons Fighting over a Pickled Herring",
+      "artist": "James Ensor",
+      "year": "1891",
+      "description": {
+        "en": "Two skeleton heads tug at a smoked herring with their teeth. A grim joke on himself: in French 'hareng saur', smoked herring, sounds like 'Art Ensor', and the critics were tearing him apart.",
+        "ro": "Două capete de schelet trag cu dinții de o scrumbie afumată. O glumă macabră pe seama lui însuși: în franceză, „hareng saur”, scrumbia afumată, sună ca „Art Ensor”, iar criticii îl făceau bucăți."
+      },
+      "credit": "Royal Museums of Fine Arts of Belgium, Brussels · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:James_Ensor,_Skeletons_Fighting_Over_a_Pickled_Herring_-_Mus%C3%A9es_royaux_des_Beaux-Arts_de_Belgique,_Brussels.jpg",
+      "size": [
+        21.5,
+        16
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Edvard_Munch_-_The_Scream_-_NG.M.00939_-_National_Museum_of_Art,_Architecture_and_Design.jpg?width=1280",
+      "title": "The Scream",
+      "artist": "Edvard Munch",
+      "year": "1893",
+      "description": {
+        "en": "A figure on a bridge clutches its face under a blood-red sky above the Oslo fjord. Munch wrote that he 'felt a great, infinite scream pass through nature'.",
+        "ro": "O siluetă pe un pod își strânge fața în mâini sub un cer roșu ca sângele, deasupra fiordului de la Oslo. Munch scria că a „simțit un strigăt mare, nesfârșit, trecând prin natură”."
+      },
+      "credit": "National Museum, Oslo · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:Edvard_Munch_-_The_Scream_-_NG.M.00939_-_National_Museum_of_Art,_Architecture_and_Design.jpg",
+      "size": [
+        73.5,
+        91
+      ]
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Edvard_Munch_-_Vampire_(1895)_-_Google_Art_Project.jpg?width=1280",
+      "title": "Vampire",
+      "artist": "Edvard Munch",
+      "year": "1895",
+      "description": {
+        "en": "A red-haired woman bends over a man's neck in an embrace that might be a kiss or a bite. Munch called it 'Love and Pain'; a critic named it Vampire, and the name stuck.",
+        "ro": "O femeie cu părul roșu se apleacă peste gâtul unui bărbat, într-o îmbrățișare care poate fi sărut sau mușcătură. Munch i-a spus „Iubire și durere”; un critic a numit-o Vampir, iar numele a rămas."
+      },
+      "credit": "Munch Museum, Oslo · Wikimedia Commons, public domain",
+      "page": "https://commons.wikimedia.org/wiki/File:Edvard_Munch_-_Vampire_(1895)_-_Google_Art_Project.jpg",
+      "size": [
+        109,
+        91
+      ]
+    },
+    {
+      "url": "https://iiif.micr.io/zFTZJ/full/1280,/0/default.jpg",
+      "title": "Soft Construction with Boiled Beans (Premonition of Civil War)",
+      "artist": "Salvador Dalí",
+      "year": "1936",
+      "description": {
+        "en": "A monstrous body tears itself apart under a stormy sky, a hand gripping a breast, a face grimacing in pain, boiled beans scattered at its feet. Dalí finished it six months before the Spanish Civil War began.",
+        "ro": "Un trup monstruos se sfâșie singur sub un cer de furtună: o mână strânge un sân, o față se strâmbă de durere, iar la picioare sunt împrăștiate boabe fierte. Dalí l-a terminat cu șase luni înainte de izbucnirea Războiului Civil din Spania."
+      },
+      "credit": "Philadelphia Museum of Art · © Fundació Gala-Salvador Dalí",
+      "page": "https://philamuseum.org/collection/object/51315",
+      "size": [
+        100,
+        99.9
+      ]
+    },
+    {
+      "url": "https://iiif.micr.io/tHcJd/full/1280,/0/default.jpg",
+      "title": "Birthday",
+      "artist": "Dorothea Tanning",
+      "year": "1942",
+      "description": {
+        "en": "The painter stands bare-breasted in a skirt of roots and seaweed, before an endless series of open doors, a winged lizard creature at her feet. Max Ernst saw it in her studio and fell in love with her.",
+        "ro": "Pictorița stă cu pieptul gol, într-o fustă din rădăcini și alge, în fața unui șir nesfârșit de uși deschise, cu o făptură înaripată la picioare. Max Ernst a văzut tabloul în atelierul ei și s-a îndrăgostit de ea."
+      },
+      "credit": "Philadelphia Museum of Art · © ARS, New York",
+      "page": "https://philamuseum.org/collection/object/93232",
+      "size": [
+        64.8,
+        102.2
+      ]
+    },
+    {
+      "url": "https://www.dorotheatanning.org/images/originals/42.1.03_Childrens_Games_NEW_PHOTO_Coupralux_Dallas_THUMB.jpg",
+      "title": "Children's Games",
+      "artist": "Dorothea Tanning",
+      "year": "1942",
+      "description": {
+        "en": "Two girls tear the wallpaper off a corridor wall and find living flesh behind it; a third lies on the floor, her hair caught in the paper. Tanning's girls are never as innocent as they look.",
+        "ro": "Două fete smulg tapetul de pe peretele unui hol și găsesc carne vie dedesubt; o a treia zace pe jos, cu părul prins în hârtie. Fetițele lui Tanning nu sunt niciodată atât de nevinovate pe cât par."
+      },
+      "credit": "The Dorothea Tanning Foundation · © ARS, New York",
+      "page": "https://www.dorotheatanning.org/life-and-work/view/389",
+      "size": [
+        18,
+        28
+      ]
+    },
+    {
+      "url": "https://media.tate.org.uk/art/images/work/T/T07/T07346_10.jpg",
+      "title": "Eine Kleine Nachtmusik",
+      "artist": "Dorothea Tanning",
+      "year": "1943",
+      "description": {
+        "en": "In a hotel corridor two girls face a giant sunflower that has crept up the stairs, its petals scattered and one girl's dress torn open. Tanning said it is about 'confrontation', the private battles of childhood.",
+        "ro": "Pe holul unui hotel, două fete stau față în față cu o floarea-soarelui uriașă care a urcat scările, cu petalele risipite și rochia uneia dintre fete sfâșiată. Tanning spunea că tabloul vorbește despre „confruntare”, despre bătăliile ascunse ale copilăriei."
+      },
+      "credit": "Tate, London · © DACS",
+      "page": "https://www.tate.org.uk/art/artworks/tanning-eine-kleine-nachtmusik-t07346",
+      "size": [
+        61,
+        40.7
+      ]
+    },
+    {
+      "url": "https://media.tate.org.uk/art/images/work/N/N06/N06171_10.jpg",
+      "title": "Three Studies for Figures at the Base of a Crucifixion",
+      "artist": "Francis Bacon",
+      "year": "c. 1944",
+      "description": {
+        "en": "Three eyeless creatures with long necks and bared teeth twist against a burning orange ground: the Furies at the foot of the cross. Shown in London in April 1945, as news of the camps came in, it shocked the city.",
+        "ro": "Trei făpturi fără ochi, cu gâturi lungi și dinți dezveliți, se zvârcolesc pe un fond portocaliu aprins: Eriniile de la poalele crucii. Expus la Londra în aprilie 1945, când veneau știrile din lagăre, tabloul a șocat orașul."
+      },
+      "credit": "Tate, London · © The Estate of Francis Bacon",
+      "page": "https://www.tate.org.uk/art/artworks/bacon-three-studies-for-figures-at-the-base-of-a-crucifixion-n06171",
+      "size": [
+        222,
+        94
+      ]
+    }
+  ]
+}

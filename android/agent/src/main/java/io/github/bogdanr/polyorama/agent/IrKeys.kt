@@ -1,0 +1,83 @@
+package io.github.bogdanr.polyorama.agent
+
+import android.os.SystemClock
+import java.io.File
+import java.io.FileInputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.concurrent.thread
+
+/**
+ * The remote, read from the kernel's IR decoder (`/dev/input/eventN` named [DEVICE]). The decoder
+ * emits an event only for a whole, checksummed remote frame, so stray infrared never counts as a
+ * key: a Kinect's projector fires the receiver ~3 times a second (p1, 43 interrupts in 15 s) and the
+ * decoder stays silent (2026-10-28). This sees every key, also over apps the black screen can't
+ * cover and while the lamp is on.
+ *
+ * Blocking reads: no polling, no work while nobody presses anything. No decoder (HY450): [readable]
+ * stays false and the black screen ([LampOffActivity]) still turns the lamp on.
+ */
+class IrKeys(private val onKey: () -> Unit) {
+    companion object {
+        private const val DEVICE = "sunxi-ir"
+        /** `struct input_event` on armeabi-v7a: timeval (2 × 32 bit), type u16, code u16, value s32. */
+        private const val EVENT_BYTES = 16
+        private const val EV_KEY = 1
+        private const val EV_MSC = 4
+        private const val MSC_SCAN = 4
+        /** One press: its scan + key events and the NEC repeat frames of a held key. */
+        private const val DEBOUNCE_MS = 400L
+        private const val RETRY_MS = 5000L
+    }
+
+    @Volatile var readable: Boolean? = null; private set
+    private var lastKeyAt = 0L
+
+    fun start() { thread(name = "ir-keys", isDaemon = true) { loop() } }
+
+    private fun node(): File? = File("/sys/class/input").listFiles { f -> f.name.startsWith("event") }
+        ?.firstOrNull { runCatching { File(it, "device/name").readText().trim() }.getOrNull() == DEVICE }
+        ?.let { File("/dev/input/${it.name}") }
+
+    private fun loop() {
+        while (true) {
+            val dev = node()
+            if (dev == null) {
+                if (readable == null) AgentLog.add("lamp: no IR decoder ($DEVICE), remote keys only via the black screen")
+                readable = false
+                return
+            }
+            try {
+                FileInputStream(dev).use { input ->
+                    if (readable != true) AgentLog.add("lamp: reading remote keys from ${dev.path} ($DEVICE)")
+                    readable = true
+                    val buf = ByteArray(EVENT_BYTES)
+                    val ev = ByteBuffer.wrap(buf).order(ByteOrder.LITTLE_ENDIAN)
+                    while (true) {
+                        var n = 0
+                        while (n < EVENT_BYTES) {
+                            val r = input.read(buf, n, EVENT_BYTES - n)
+                            if (r < 0) throw java.io.EOFException("closed")
+                            n += r
+                        }
+                        val type = ev.getShort(8).toInt() and 0xffff
+                        val code = ev.getShort(10).toInt() and 0xffff
+                        val value = ev.getInt(12)
+                        if ((type == EV_MSC && code == MSC_SCAN) || (type == EV_KEY && value == 1)) key()
+                    }
+                }
+            } catch (e: Exception) {
+                if (readable != false) AgentLog.add("lamp: IR decoder not readable (${e.javaClass.simpleName}: ${e.message})")
+                readable = false
+            }
+            Thread.sleep(RETRY_MS)
+        }
+    }
+
+    private fun key() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastKeyAt < DEBOUNCE_MS) { lastKeyAt = now; return }
+        lastKeyAt = now
+        try { onKey() } catch (e: Throwable) { AgentLog.add("lamp: IR key: ${e.javaClass.simpleName}: ${e.message}") }
+    }
+}

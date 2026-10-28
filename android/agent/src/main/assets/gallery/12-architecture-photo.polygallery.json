@@ -1,0 +1,500 @@
+{
+ "format": "polyorama.gallery",
+ "version": 1,
+ "id": "architecture-photo",
+ "name": {
+  "en": "Architecture in Photographs",
+  "ro": "Arhitectura în fotografie"
+ },
+ "description": {
+  "en": "Buildings seen by the camera, from the paper negatives of the Mission Héliographique to the skyscrapers of New York: Le Secq, Le Gray, Baldus, Frith, Atget, Evans, Stieglitz, Abbott and the colour photochroms.",
+  "ro": "Clădiri văzute prin obiectiv, de la negativele pe hârtie ale Misiunii Heliografice la zgârie-norii New Yorkului: Le Secq, Le Gray, Baldus, Frith, Atget, Evans, Stieglitz, Abbott și fotocromiile în culori."
+ },
+ "curator": "Polyorama",
+ "look": {
+  "frame": {
+   "style": "shadowbox",
+   "color": "#111111",
+   "width": 0.06
+  },
+  "mat": {
+   "color": "#f3f1ec",
+   "width": 0.2
+  },
+  "label": {
+   "show": true,
+   "size": 1.0
+  },
+  "perWall": 1,
+  "order": "shuffle",
+  "paceS": 180,
+  "brightness": 1.0,
+  "medium": "photograph"
+ },
+ "items": [
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Notre_Dame,_Paris,_France,_ca._1890-1900.jpg?width=1280",
+   "title": "Notre-Dame, Paris",
+   "artist": "Photochrom, Detroit Publishing Co.",
+   "year": "c. 1890–1900",
+   "description": {
+    "en": "The western façade of Notre-Dame with its twin towers and rose window, in the soft colours of a photochrom print.",
+    "ro": "Fațada de vest a catedralei Notre-Dame, cu turnurile gemene și rozasa, în culorile blânde ale unei fotocromii."
+   },
+   "credit": "Library of Congress, Photochrom Print Collection · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Notre_Dame,_Paris,_France,_ca._1890-1900.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/France-Mont-Saint-Michel-1900_bordercropped.jpg?width=1280",
+   "title": "Mont Saint-Michel at High Tide",
+   "artist": "Photochrom, Detroit Publishing Co.",
+   "year": "c. 1890–1900",
+   "description": {
+    "en": "The abbey rises in tiers above the village on its island, surrounded by the sea at high tide. A thousand years of building on a single rock.",
+    "ro": "Abația se înalță în trepte deasupra satului de pe insulă, înconjurată de mare la flux. O mie de ani de construcție pe o singură stâncă."
+   },
+   "credit": "Library of Congress, Photochrom Print Collection · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:France-Mont-Saint-Michel-1900_bordercropped.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/The_cathedral,_side,_Cologne,_the_Rhine,_Germany-LCCN2002714084.jpg?width=1280",
+   "title": "Cologne Cathedral",
+   "artist": "Photochrom, Detroit Publishing Co.",
+   "year": "c. 1890–1900",
+   "description": {
+    "en": "Begun in 1248 and finished only in 1880, the cathedral's forest of pinnacles was the tallest building in the world for a few years.",
+    "ro": "Începută în 1248 și terminată abia în 1880, catedrala cu pădurea ei de pinacluri a fost pentru câțiva ani cea mai înaltă clădire din lume."
+   },
+   "credit": "Library of Congress, Photochrom Print Collection · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:The_cathedral,_side,_Cologne,_the_Rhine,_Germany-LCCN2002714084.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Agra,_Taj_Mahal_LCCN95505064.jpg?width=1280",
+   "title": "Taj Mahal, Agra",
+   "artist": "Photochrom",
+   "year": "c. 1890",
+   "description": {
+    "en": "Shah Jahan's white marble mausoleum for his wife Mumtaz Mahal, mirrored in its long garden pool.",
+    "ro": "Mausoleul de marmură albă ridicat de Shah Jahan pentru soția sa Mumtaz Mahal, oglindit în bazinul lung al grădinii."
+   },
+   "credit": "Library of Congress · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Agra,_Taj_Mahal_LCCN95505064.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Granada._Alhambra._Patio_de_los_Leones_LCCN2017660759.jpg?width=1280",
+   "title": "Alhambra, Court of the Lions",
+   "artist": "Photoglob Co.",
+   "year": "c. 1890",
+   "description": {
+    "en": "Slender columns and lace-like stucco arches surround the famous lion fountain of the Nasrid palace in Granada.",
+    "ro": "Coloane subțiri și arcade de stuc ca dantela înconjoară celebra fântână cu lei a palatului nasrid din Granada."
+   },
+   "credit": "Library of Congress · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Granada._Alhambra._Patio_de_los_Leones_LCCN2017660759.jpg",
+   "size": [
+    17.0,
+    23.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Mosque_of_St._Sophia,_Constantinople,_Turkey_LCCN2003653107.tif?width=1280",
+   "title": "Hagia Sophia, Constantinople",
+   "artist": "Photochrom",
+   "year": "c. 1890",
+   "description": {
+    "en": "Justinian's great church of 537, later a mosque, with its vast dome and minarets above the old city.",
+    "ro": "Marea biserică a lui Justinian din 537, devenită apoi moschee, cu cupola uriașă și minaretele deasupra orașului vechi."
+   },
+   "credit": "Library of Congress · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Mosque_of_St._Sophia,_Constantinople,_Turkey_LCCN2003653107.tif"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/S%C3%A9bah_and_Joaillier_-_Interior_of_Ayasofya_Mosque.jpg?width=1280",
+   "title": "Interior of Hagia Sophia",
+   "artist": "Sébah & Joaillier",
+   "year": "c. 1900–1910",
+   "description": {
+    "en": "Light pours from the windows at the base of the dome into the immense interior, hung with great calligraphic roundels.",
+    "ro": "Lumina se revarsă prin ferestrele de la baza cupolei în interiorul imens, cu marile medalioane caligrafice."
+   },
+   "credit": "Library of Congress · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:S%C3%A9bah_and_Joaillier_-_Interior_of_Ayasofya_Mosque.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Interior_of_St._Mark's,_Venice,_Italy-LCCN2001701006.tif?width=1280",
+   "title": "Interior of St Mark's, Venice",
+   "artist": "Photochrom, Detroit Publishing Co.",
+   "year": "c. 1890–1900",
+   "description": {
+    "en": "The golden mosaic vaults and marble floors of the basilica of San Marco, Venice's Byzantine jewel.",
+    "ro": "Bolțile cu mozaicuri aurite și pardoselile de marmură ale bazilicii San Marco, bijuteria bizantină a Veneției."
+   },
+   "credit": "Library of Congress, Photochrom Print Collection · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Interior_of_St._Mark's,_Venice,_Italy-LCCN2001701006.tif"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Westminster_Abbey._West_Front_LCCN2017659719.jpg?width=1280",
+   "title": "Westminster Abbey, West Front",
+   "artist": "Photochrom",
+   "year": "c. 1890",
+   "description": {
+    "en": "The twin western towers of the abbey where English monarchs have been crowned since 1066.",
+    "ro": "Turnurile gemene de vest ale abației în care sunt încoronați monarhii englezi din 1066."
+   },
+   "credit": "Library of Congress · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Westminster_Abbey._West_Front_LCCN2017659719.jpg",
+   "size": [
+    23.0,
+    17.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Throne_room,_Neuschwanstein_Castle,_Upper_Bavaria,_Germany-LCCN2002696256.jpg?width=1280",
+   "title": "Throne Room, Neuschwanstein",
+   "artist": "Photochrom, Detroit Publishing Co.",
+   "year": "c. 1890–1900",
+   "description": {
+    "en": "King Ludwig II's Byzantine-style throne hall, built for a throne that was never installed. A fairy-tale castle's stage set.",
+    "ro": "Sala tronului în stil bizantin a regelui Ludwig al II-lea, construită pentru un tron care n-a mai fost instalat. Decorul unui castel de basm."
+   },
+   "credit": "Library of Congress, Photochrom Print Collection · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Throne_room,_Neuschwanstein_Castle,_Upper_Bavaria,_Germany-LCCN2002696256.jpg",
+   "size": [
+    22.6,
+    16.6
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Louis-Emile_Durandelle,_The_Eiffel_Tower_-_State_of_the_Construction,_1888.jpg?width=1280",
+   "title": "The Eiffel Tower under Construction",
+   "artist": "Louis-Émile Durandelle",
+   "year": "1888",
+   "description": {
+    "en": "The tower rises through its first and second levels in November 1888, iron lattice against an empty sky.",
+    "ro": "Turnul se ridică prin primul și al doilea nivel în noiembrie 1888, o dantelă de fier pe un cer gol."
+   },
+   "credit": "J. Paul Getty Museum · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Louis-Emile_Durandelle,_The_Eiffel_Tower_-_State_of_the_Construction,_1888.jpg",
+   "size": [
+    34.6,
+    43.2
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Eiffel_Tower,_full-view_looking_toward_the_Trocadero,_Exposition_Universal,_1900,_Paris,_France.jpg?width=1280",
+   "title": "The Eiffel Tower",
+   "artist": "Photochrom, Detroit Publishing Co.",
+   "year": "c. 1890–1900",
+   "description": {
+    "en": "Once mocked as a 'useless monstrosity', the tower soon became the symbol of Paris and of modern engineering.",
+    "ro": "Batjocorit cândva drept o „monstruozitate inutilă”, turnul a devenit curând simbolul Parisului și al ingineriei moderne."
+   },
+   "credit": "Library of Congress, Photochrom Print Collection · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Eiffel_Tower,_full-view_looking_toward_the_Trocadero,_Exposition_Universal,_1900,_Paris,_France.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/%C3%89douard_Baldus,_Pont_Royal_and_Louvre_-_NYPL_Digital_Collections.jpg?width=1280",
+   "title": "Pont Royal and the Louvre",
+   "artist": "Édouard Baldus",
+   "year": "c. 1852–1857",
+   "description": {
+    "en": "The Pont Royal and the long façade of the Louvre in a crisp early albumen print. Baldus documented the monuments of France for the state.",
+    "ro": "Pont Royal și lunga fațadă a Luvrului într-o fotografie timpurie, clară. Baldus a documentat monumentele Franței pentru stat."
+   },
+   "credit": "New York Public Library · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:%C3%89douard_Baldus,_Pont_Royal_and_Louvre_-_NYPL_Digital_Collections.jpg",
+   "size": [
+    44.0,
+    33.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Charles_Marville,_Rue_Tirechape,_de_la_rue_de_Rivoli,_ca._1853%E2%80%9370,_edited.jpg?width=1280",
+   "title": "Rue Tirechape",
+   "artist": "Charles Marville",
+   "year": "c. 1853–1870",
+   "description": {
+    "en": "A narrow medieval street of old Paris, photographed just before Haussmann's renovation swept much of it away.",
+    "ro": "O stradă medievală îngustă a Parisului vechi, fotografiată chiar înainte ca renovarea lui Haussmann să șteargă o mare parte din ea."
+   },
+   "credit": "State Library Victoria · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Charles_Marville,_Rue_Tirechape,_de_la_rue_de_Rivoli,_ca._1853%E2%80%9370,_edited.jpg",
+   "size": [
+    27.0,
+    30.7
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/The_Flatiron_MET_DP233039.jpg?width=960",
+   "title": "The Flatiron",
+   "artist": "Alfred Stieglitz",
+   "year": "1903",
+   "description": {
+    "en": "The new Flatiron Building seen through the bare branches of a snowy tree. Stieglitz saw it as 'a picture of a new America'.",
+    "ro": "Noua clădire Flatiron văzută printre crengile desfrunzite ale unui copac înzăpezit. Stieglitz vedea în ea imaginea unei Americi noi."
+   },
+   "credit": "The Metropolitan Museum of Art · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:The_Flatiron_MET_DP233039.jpg",
+   "size": [
+    16.7,
+    32.8
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Steichen_flatiron.jpg?width=1280",
+   "title": "The Flatiron",
+   "artist": "Edward Steichen",
+   "year": "1904",
+   "description": {
+    "en": "The Flatiron at dusk, blue-green and dissolving in mist behind a silhouetted tree and a passing carriage. Pictorialism at its peak.",
+    "ro": "Clădirea Flatiron în amurg, albastru-verzuie și topită în ceață, în spatele unui copac și al unei trăsuri. Pictorialismul la apogeu."
+   },
+   "credit": "Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Steichen_flatiron.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Brooklyn_Bridge_New_York_det.4a18745u.jpg?width=1280",
+   "title": "Brooklyn Bridge, New York",
+   "artist": "Detroit Publishing Co.",
+   "year": "c. 1905–1920",
+   "description": {
+    "en": "Strollers on the elevated promenade of the Brooklyn Bridge, steel cables fanning overhead. The longest suspension bridge in the world when it opened in 1883.",
+    "ro": "Trecători pe promenada suspendată a podului Brooklyn, cu cablurile de oțel desfăcute în evantai deasupra. Cel mai lung pod suspendat din lume în 1883."
+   },
+   "credit": "Library of Congress · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Brooklyn_Bridge_New_York_det.4a18745u.jpg",
+   "size": [
+    25.4,
+    20.3
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Sea_of_Steps,_Wells_Cathedral,_by_F._H._Evans.jpg?width=1280",
+   "title": "A Sea of Steps, Wells Cathedral",
+   "artist": "Frederick H. Evans",
+   "year": "1903",
+   "description": {
+    "en": "Worn stone stairs flow like a wave up to the chapter house of Wells Cathedral. One of the most celebrated architectural photographs ever made.",
+    "ro": "Trepte de piatră tocite curg ca un val spre sala capitulară a catedralei din Wells. Una dintre cele mai celebre fotografii de arhitectură."
+   },
+   "credit": "Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Sea_of_Steps,_Wells_Cathedral,_by_F._H._Evans.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/View_of_Woolworth_Building_fixed_crop.jpg?width=1280",
+   "title": "Woolworth Building",
+   "artist": "The Pictorial News Co.",
+   "year": "c. 1913",
+   "description": {
+    "en": "Cass Gilbert's 'Cathedral of Commerce', the world's tallest building from 1913 to 1930, with Gothic detail climbing all the way up.",
+    "ro": "„Catedrala Comerțului” a lui Cass Gilbert, cea mai înaltă clădire din lume între 1913 și 1930, cu detalii gotice până în vârf."
+   },
+   "credit": "Library of Congress · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:View_of_Woolworth_Building_fixed_crop.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Chrysler_Building_Midtown_Manhattan_New_York_City_1932.jpg?width=1280",
+   "title": "View toward the Chrysler Building",
+   "artist": "Samuel H. Gottscho",
+   "year": "1932",
+   "description": {
+    "en": "Midtown Manhattan seen from the Empire State Building, the Art Deco spire of the Chrysler Building rising above the rooftops.",
+    "ro": "Midtown Manhattan văzut de pe Empire State Building, cu turla Art Deco a clădirii Chrysler ridicându-se deasupra acoperișurilor."
+   },
+   "credit": "Library of Congress · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Chrysler_Building_Midtown_Manhattan_New_York_City_1932.jpg",
+   "size": [
+    17.8,
+    12.7
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Henri_Le_Secq_(French_-_Tower_of_Kings_at_Rheims_-_Google_Art_Project.jpg?width=1280",
+   "title": "Tower of Kings at Rheims",
+   "artist": "Henri Le Secq",
+   "year": "1851",
+   "description": {
+    "en": "Stone kings stand in their Gothic niches high on Reims Cathedral, with builders' scaffolding clinging to the tower beside them. Le Secq climbed the roofs to record the sculpture for the Mission Héliographique.",
+    "ro": "Regi de piatră stau în nișele lor gotice, sus pe catedrala din Reims, iar schelele constructorilor se agață de turnul de alături. Le Secq a urcat pe acoperișuri ca să fotografieze sculpturile pentru Misiunea Heliografică."
+   },
+   "credit": "J. Paul Getty Museum, Los Angeles · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Henri_Le_Secq_(French_-_Tower_of_Kings_at_Rheims_-_Google_Art_Project.jpg",
+   "size": [
+    25.9,
+    35.1
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/The_Ramparts_of_Carcassonne_MET_DP150967.jpg?width=1280",
+   "title": "The Ramparts of Carcassonne",
+   "artist": "Gustave Le Gray and Auguste Mestral",
+   "year": "1851",
+   "description": {
+    "en": "Round towers and crumbling walls of the medieval city of Carcassonne rise above a ditch of weeds. The picture was made for the Mission Héliographique, a few years before Viollet-le-Duc restored the ramparts.",
+    "ro": "Turnuri rotunde și ziduri surpate ale cetății medievale Carcassonne se înalță deasupra unui șanț năpădit de buruieni. Fotografia a fost făcută pentru Misiunea Heliografică, cu câțiva ani înainte ca Viollet-le-Duc să restaureze zidurile."
+   },
+   "credit": "The Metropolitan Museum of Art, New York · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:The_Ramparts_of_Carcassonne_MET_DP150967.jpg",
+   "size": [
+    33.2,
+    23.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Louis-Auguste_Bisson_-_Ypres,_Belgium_-_1986.37_-_Cleveland_Museum_of_Art.tif?width=1920",
+   "title": "Ypres, Belgium",
+   "artist": "Bisson Frères (Louis-Auguste and Auguste-Rosalie Bisson)",
+   "year": "c. 1855–1862",
+   "description": {
+    "en": "The Cloth Hall of Ypres stretches along an empty square under its great belfry, every arch sharp in a large glass-plate print. Artillery reduced the building to rubble in the First World War.",
+    "ro": "Hala Postăvarilor din Ypres se întinde de-a lungul unei piețe goale, sub marea ei clopotniță, cu fiecare arcadă clară într-o fotografie mare pe placă de sticlă. Artileria a prefăcut clădirea în ruină în Primul Război Mondial."
+   },
+   "credit": "Cleveland Museum of Art · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:Louis-Auguste_Bisson_-_Ypres,_Belgium_-_1986.37_-_Cleveland_Museum_of_Art.tif",
+   "size": [
+    43.0,
+    32.4
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Charles_Clifford_-_Courtyard,_Alhambra_-_1999.113_-_Cleveland_Museum_of_Art.tif?width=1280",
+   "title": "Courtyard, Alhambra",
+   "artist": "Charles Clifford",
+   "year": "1857–58",
+   "description": {
+    "en": "A pavilion of the Court of the Lions, its slender columns and lace-like stucco arches seen close up, with a man resting on the paving. Clifford was court photographer to Queen Isabella II of Spain.",
+    "ro": "Un pavilion al Curții Leilor, cu coloanele subțiri și arcadele de stuc ca o dantelă văzute de aproape, și un bărbat care se odihnește pe dale. Clifford a fost fotograful de curte al reginei Isabela a II-a a Spaniei."
+   },
+   "credit": "Cleveland Museum of Art · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:Charles_Clifford_-_Courtyard,_Alhambra_-_1999.113_-_Cleveland_Museum_of_Art.tif",
+   "size": [
+    40.7,
+    29.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/The_Hypaethral_Temple,_Philae_MET_DP-19598-019.jpg?width=1280",
+   "title": "The Hypaethral Temple, Philae",
+   "artist": "Francis Frith",
+   "year": "1858",
+   "description": {
+    "en": "The roofless Kiosk of Trajan stands above the Nile on the island of Philae, with palms and moored boats below. Frith hauled glass plates and a darkroom tent up the river to make prints this size.",
+    "ro": "Chioșcul lui Traian, fără acoperiș, se înalță deasupra Nilului pe insula Philae, cu palmieri și bărci ancorate dedesubt. Frith a cărat plăci de sticlă și un cort-laborator pe râu în sus ca să obțină fotografii atât de mari."
+   },
+   "credit": "The Metropolitan Museum of Art, New York · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:The_Hypaethral_Temple,_Philae_MET_DP-19598-019.jpg",
+   "size": [
+    47.6,
+    38.1
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Westernmost_Colossus_of_the_Temple_of_Re,_Abu_Simbel_MET_DP136319.jpg?width=1280",
+   "title": "Westernmost Colossus of the Temple of Re, Abu Simbel",
+   "artist": "Maxime Du Camp",
+   "year": "1850",
+   "description": {
+    "en": "One of Ramesses II's seated giants, half buried in sand, with a man perched on its crown to give the scale. Du Camp travelled up the Nile with Gustave Flaubert to make these pictures.",
+    "ro": "Unul dintre uriașii așezați ai lui Ramses al II-lea, pe jumătate îngropat în nisip, cu un om cocoțat pe coroană ca să arate scara. Du Camp a urcat pe Nil împreună cu Gustave Flaubert ca să facă aceste fotografii."
+   },
+   "credit": "The Metropolitan Museum of Art, New York · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:Westernmost_Colossus_of_the_Temple_of_Re,_Abu_Simbel_MET_DP136319.jpg",
+   "size": [
+    16.5,
+    22.8
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Felice_Beato_(British),_born_Italy_-_Thibetan_Monument_in_the_Lama_Temple_Near_Pekin,_August_1860_-_Google_Art_Project.jpg?width=1280",
+   "title": "Thibetan Monument in the Lama Temple Near Pekin",
+   "artist": "Felice Beato",
+   "year": "1860",
+   "description": {
+    "en": "A white marble stupa crowned with gilded tiers stands at the end of a paved court of the Yellow Temple outside Beijing. Beato photographed it while following the Anglo-French army in the Second Opium War.",
+    "ro": "O stupă de marmură albă, încoronată cu etaje aurite, se înalță la capătul unei curți pavate a Templului Galben de lângă Beijing. Beato a fotografiat-o în timp ce însoțea armata anglo-franceză în al Doilea Război al Opiului."
+   },
+   "credit": "J. Paul Getty Museum, Los Angeles · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Felice_Beato_(British),_born_Italy_-_Thibetan_Monument_in_the_Lama_Temple_Near_Pekin,_August_1860_-_Google_Art_Project.jpg",
+   "size": [
+    26.5,
+    35.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Agra,_Interior_of_the_Motee_Musjid,_showing_the_marble_Saracenic_arches_and_pillars,_21816101.jpg?width=1280",
+   "title": "Agra: Interior of the Motee Musjid",
+   "artist": "Samuel Bourne",
+   "year": "1865–67",
+   "description": {
+    "en": "Rows of scalloped marble arches recede through the prayer hall of the Pearl Mosque in Agra Fort, sunlight falling across the floor. Bourne spent seven years in India and made more than two thousand negatives.",
+    "ro": "Șiruri de arcade de marmură festonate se pierd în adâncul sălii de rugăciune a Moscheii Perlei din Fortul Agra, cu lumina soarelui căzând pe pardoseală. Bourne a petrecut șapte ani în India și a lăsat peste două mii de negative."
+   },
+   "credit": "J. Paul Getty Museum, Los Angeles · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Agra,_Interior_of_the_Motee_Musjid,_showing_the_marble_Saracenic_arches_and_pillars,_21816101.jpg",
+   "size": [
+    29.0,
+    23.9
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Eug%C3%A8ne_Atget_-_Rue_de_la_Montagne-Sainte-Genevi%C3%A8ve_-_1985.115_-_Cleveland_Museum_of_Art.tif?width=1280",
+   "title": "Rue de la Montagne-Sainte-Geneviève",
+   "artist": "Eugène Atget",
+   "year": "1898",
+   "description": {
+    "en": "A cobbled lane in the Latin Quarter climbs between shop signs toward the bell tower of Saint-Étienne-du-Mont. Atget spent thirty years recording old Paris for artists and archives.",
+    "ro": "O ulicioară pavată din Cartierul Latin urcă printre firme de prăvălii spre clopotnița bisericii Saint-Étienne-du-Mont. Atget a fotografiat timp de treizeci de ani Parisul vechi pentru artiști și arhive."
+   },
+   "credit": "Cleveland Museum of Art · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Eug%C3%A8ne_Atget_-_Rue_de_la_Montagne-Sainte-Genevi%C3%A8ve_-_1985.115_-_Cleveland_Museum_of_Art.tif",
+   "size": [
+    17.4,
+    22.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Kelmscott_Manor-_in_the_attics_LCCN2004674439.jpg?width=1280",
+   "title": "Kelmscott Manor: In the Attics",
+   "artist": "Frederick H. Evans",
+   "year": "1897",
+   "description": {
+    "en": "Great timber trusses frame the empty attic of William Morris's country house, lit softly from a gable window. Evans photographed the house soon after Morris died in 1896.",
+    "ro": "Grinzi masive de lemn încadrează podul gol al casei de la țară a lui William Morris, luminat blând printr-o fereastră din fronton. Evans a fotografiat casa la scurt timp după moartea lui Morris, în 1896."
+   },
+   "credit": "Library of Congress · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Kelmscott_Manor-_in_the_attics_LCCN2004674439.jpg",
+   "size": [
+    20.4,
+    15.7
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Empire_State_Building_MET_DP106404.jpg?width=1280",
+   "title": "Empire State Building",
+   "artist": "Lewis Hine",
+   "year": "c. 1930–31",
+   "description": {
+    "en": "A steelworker sits on a girder high on the unfinished Empire State Building, the spire of the Chrysler Building rising behind him. Hine followed the crews up the frame as it climbed.",
+    "ro": "Un muncitor stă pe o grindă sus pe Empire State Building încă neterminat, iar în spatele lui se ridică turla clădirii Chrysler. Hine i-a urmat pe muncitori pe structură pe măsură ce aceasta urca."
+   },
+   "credit": "The Metropolitan Museum of Art, New York · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:Empire_State_Building_MET_DP106404.jpg",
+   "size": [
+    12.2,
+    10.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Seventh_Avenue_looking_south_from_35th_Street,_Manhattan_(NYPL_b13668355-482802).jpg?width=1280",
+   "title": "Seventh Avenue Looking South from 35th Street, Manhattan",
+   "artist": "Berenice Abbott",
+   "year": "1935",
+   "description": {
+    "en": "Low winter sun pours down Seventh Avenue between dark office towers, turning the street and the distant harbour silver. Part of Changing New York, Abbott's survey of the city for the Federal Art Project.",
+    "ro": "Soarele jos de iarnă se revarsă pe Seventh Avenue printre turnuri de birouri întunecate, făcând strada și portul îndepărtat argintii. Face parte din „Changing New York”, inventarul orașului făcut de Abbott pentru Federal Art Project."
+   },
+   "credit": "New York Public Library · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Seventh_Avenue_looking_south_from_35th_Street,_Manhattan_(NYPL_b13668355-482802).jpg"
+  }
+ ]
+}

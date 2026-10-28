@@ -40,6 +40,12 @@ object KinectNative {
     @JvmStatic external fun nativeSetViewer(on: Boolean)
     /** kind 0 depth, 1 colour, 2 IR; step 1/2/4. Returns w shl 16 or h, 0 = no frame. */
     @JvmStatic external fun nativeFrame(kind: Int, step: Int, out: IntArray): Int
+    /**
+     * The same frame as NV12 (Y plane then interleaved U,V, `w*h*3/2` bytes) for the hardware
+     * H.264 encoder. No ARGB round trip: one colour pixel per 2x2 Bayer block.
+     * Returns `w shl 16 or h`, 0 = no frame.
+     */
+    @JvmStatic external fun nativeFrameNv12(kind: Int, step: Int, out: ByteArray): Int
 
     @JvmStatic external fun nativeBodyRate(hz: Int)
     @JvmStatic external fun nativeSetMount(pitchDeg: Float, mountH: Float)

@@ -7,7 +7,6 @@ import android.media.session.PlaybackState
 import android.os.SystemClock
 import io.github.bogdanr.polyorama.agent.journey.MediaListener
 import io.github.bogdanr.polyorama.core.lamp.LampPolicy
-import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -24,17 +23,17 @@ import kotlin.concurrent.thread
  * these paths, so any remote key, any Kinect of the cluster and Home Assistant can turn the lamp on.
  *
  * While off, a black screen ([LampOffActivity]) sits in front: it stops the launcher's rendering (the
- * fan is off) and swallows the key that turns the lamp back on. The remote's IR interrupt counter is
- * watched too, so a key turns the lamp on even over an app the black screen could not cover.
+ * fan is off) and swallows the key that turns the lamp back on. The remote is also read from the
+ * kernel's IR decoder ([IrKeys]), so a key turns the lamp on even over an app the black screen could
+ * not cover. Only decoded frames count: stray infrared (a Kinect's projector) never wakes a wall.
  *
  * Deep standby stays only as the guard's recovery and for a Power press (Android sleeps by itself;
  * the next Power press wakes it with the lamp).
  */
 class Lamp(private val svc: AgentService) {
     companion object {
-        /** Poll while off: a key must turn the lamp on at once. */
-        private const val OFF_POLL_MS = 120L
-        private const val ON_POLL_MS = 1000L
+        /** Keys act at once ([IrKeys], [LampOffActivity]) and presence pokes the loop ([report]). */
+        private const val POLL_MS = 1000L
         /** Kinect units send their presence at least this often (freshness is [LampPolicy.FRESH_MS]). */
         const val PRESENCE_EVERY_MS = 3000L
         /**
@@ -43,8 +42,6 @@ class Lamp(private val svc: AgentService) {
          */
         private const val HOT_MC = 80_000
         private const val PLAYBACK_EVERY_MS = 2000L
-        private const val IR_KEY_EDGES = 4L
-        private const val IR_WINDOW_MS = 1500L
     }
 
     /** The lamp is off by our own lamp-off (Android awake). */
@@ -53,7 +50,12 @@ class Lamp(private val svc: AgentService) {
     /** Lit: Android awake and no lamp-off. */
     val lit: Boolean get() = svc.power.interactive && !off
 
-    @Volatile var litSinceMs = SystemClock.elapsedRealtime(); private set
+    /**
+     * When the lamp came on. An agent restart doesn't relight anything, so assume the lamp has been
+     * on for a while: otherwise the 30 s "just woke" rule refuses the first manual off after every
+     * install (and the phone reads it as "turn off doesn't work").
+     */
+    @Volatile var litSinceMs = SystemClock.elapsedRealtime() - 60_000; private set
     @Volatile var offSinceMs = -1L; private set
     @Volatile var lastActivityMs = SystemClock.elapsedRealtime(); private set
     @Volatile var lastActivity = "start"; private set
@@ -70,17 +72,16 @@ class Lamp(private val svc: AgentService) {
     private val reports = ConcurrentHashMap<String, LampPolicy.Report>()
     private val arrival = LampPolicy.Arrival()
 
-    private var irCount = -1L
-    private val irEdges = ArrayDeque<Pair<Long, Long>>()
-    /** The lamp switching makes the receiver count too: no key reading until then. */
-    @Volatile private var irQuietUntil = 0L
-    @Volatile var irReadable: Boolean? = null; private set
+    private val irKeys = IrKeys(::remoteKey)
 
     private val poke = LinkedBlockingQueue<Unit>()
     @Volatile private var running = true
     private var lastPublished: String? = null
 
-    fun start() { thread(name = "lamp", isDaemon = true) { loop() } }
+    fun start() {
+        thread(name = "lamp", isDaemon = true) { loop() }
+        irKeys.start()
+    }
 
     /**
      * At agent start, before the guard's first tick: a unit found awake, disarmed and dark is a
@@ -99,11 +100,23 @@ class Lamp(private val svc: AgentService) {
 
     // ---- the switch -------------------------------------------------------------------------------
 
+    /**
+     * Why a lamp-off is unsafe right now, or null. The fan runs with the lamp, so a SoC already at
+     * [HOT_MC] would be relit by the guard within milliseconds: refuse up front and say why,
+     * instead of flickering the picture and leaving the caller thinking nothing happened.
+     */
+    fun tooHotToTurnOff(): String? {
+        val mc = Sys.milliC(Sys.T_CPU)
+        if (mc < HOT_MC) return null
+        return "refused: SoC ${mc / 1000} °C — the fan runs with the lamp, too hot to turn off"
+    }
+
     /** Lamp off, Android stays awake. [manual]: a person asked (presence can't undo it for 2 min). */
     @Synchronized
     fun off(why: String, manual: Boolean): String {
         if (!svc.power.interactive) return "already off (standby)"
         if (off) { if (manual) manualUntilMs = SystemClock.elapsedRealtime() + LampPolicy.MANUAL_HOLD_MS; return "already off" }
+        if (manual) tooHotToTurnOff()?.let { return note(it) }
         val t0 = SystemClock.elapsedRealtime()
         if (!svc.guard.turnLampOff(why)) return "refused: ${svc.guard.lastEvent}"
         var bl = Sys.read(Sys.BL)
@@ -115,7 +128,6 @@ class Lamp(private val svc: AgentService) {
             return note("lamp did not switch off (bl_power=$bl): watchdog given back")
         }
         offSinceMs = SystemClock.elapsedRealtime()
-        irQuietUntil = offSinceMs + IR_WINDOW_MS
         if (manual) manualUntilMs = offSinceMs + LampPolicy.MANUAL_HOLD_MS
         reason = "off: $why"
         LampOffActivity.show(svc)
@@ -147,7 +159,11 @@ class Lamp(private val svc: AgentService) {
             { "lamp on ($why): pq19 failed (${it.message}); the guard recovers it" }))
     }
 
-    /** A key turned this wall on: the person wants the room, so the other walls come on too. */
+    /**
+     * A key turned this wall on: the person wants the room, so the other walls come on too. One press
+     * reaches both the black screen and [IrKeys]: synchronized, so only the first one fans out.
+     */
+    @Synchronized
     fun keyOn(source: String) {
         if (lit) { touch(source); return }
         on(source)
@@ -156,6 +172,9 @@ class Lamp(private val svc: AgentService) {
             if (r != null) svc.actions.runAll(r, exempt = true, who = "key", self = false)
         }
     }
+
+    /** A decoded remote key ([IrKeys]): lamp on if it is off, otherwise it holds the lamp. */
+    fun remoteKey() { if (off) keyOn("remote key") else touch("remote key") }
 
     /** A sign of a person (key, command): the auto-off counts from now. */
     fun touch(why: String) {
@@ -199,13 +218,12 @@ class Lamp(private val svc: AgentService) {
     private fun loop() {
         while (running) {
             try { step() } catch (e: Throwable) { AgentLog.add("lamp: ${e.javaClass.simpleName}: ${e.message}") }
-            poke.poll(if (off) OFF_POLL_MS else ON_POLL_MS, TimeUnit.MILLISECONDS)
+            poke.poll(POLL_MS, TimeUnit.MILLISECONDS)
         }
     }
 
     private fun step() {
         val now = SystemClock.elapsedRealtime()
-        if (ir(now)) { if (off) keyOn("remote key") else touch("remote key") }
         if (now - playbackAt >= PLAYBACK_EVERY_MS) { playbackAt = now; readPlayback() }
         val room = room(now)
         val onArrival = LampPolicy.OnArrival.of(svc.settings.effective("presence_on"))
@@ -230,29 +248,6 @@ class Lamp(private val svc: AgentService) {
 
     /** Presence or playback holds the lamp; it isn't a "key" (no fan-out), only the clock. */
     private fun touchQuiet(why: String) { lastActivityMs = SystemClock.elapsedRealtime(); lastActivity = why }
-
-    /**
-     * A remote key: the IR interrupt count rose by [IR_KEY_EDGES] or more within [IR_WINDOW_MS]. The
-     * receiver also counts stray light (1–2 now and then, and when the lamp changes); a key press is
-     * ~8 at once (bench p2 2026-10-18).
-     */
-    private fun ir(now: Long): Boolean {
-        val n = try {
-            File("/proc/interrupts").useLines { lines ->
-                lines.firstOrNull { it.contains("RemoteIR") }?.trim()?.split(Regex("\\s+"))?.drop(1)
-                    ?.takeWhile { it.all(Char::isDigit) }?.sumOf { it.toLong() }
-            }
-        } catch (e: Exception) { null }
-        if (n == null) { if (irReadable != false) { irReadable = false; AgentLog.add("lamp: IR counter not readable") }; return false }
-        irReadable = true
-        if (irCount >= 0 && n > irCount) irEdges.addLast(now to (n - irCount))
-        irCount = n
-        while (irEdges.isNotEmpty() && now - irEdges.first().first > IR_WINDOW_MS) irEdges.removeFirst()
-        if (now < irQuietUntil) { irEdges.clear(); return false }
-        if (irEdges.sumOf { it.second } < IR_KEY_EDGES) return false
-        irEdges.clear()
-        return true
-    }
 
     private fun readPlayback() {
         val sessions = try {
@@ -284,7 +279,7 @@ class Lamp(private val svc: AgentService) {
             "playing" to playingWhat,
             "last_activity" to lastActivity, "last_activity_s" to (now - lastActivityMs) / 1000,
             "manual_hold_s" to ((manualUntilMs - now) / 1000).coerceAtLeast(0),
-            "ir" to irReadable,
+            "ir" to irKeys.readable,
         )
     }
 

@@ -1,0 +1,161 @@
+{
+  "format": "polyorama.gallery",
+  "version": 1,
+  "id": "helmut-newton-big-nudes",
+  "name": {
+    "en": "Helmut Newton (Big Nudes)",
+    "ro": "Helmut Newton (seria Big Nudes)"
+  },
+  "description": {
+    "en": "Helmut Newton's life-size nudes, begun in a Paris studio in 1980 and resumed in Nice in 1993: women standing alone, in heels, facing the camera as directly as a police photograph.",
+    "ro": "Nudurile în mărime naturală ale lui Helmut Newton, începute într-un studio din Paris în 1980 și reluate la Nisa în 1993: femei singure, în pantofi cu toc, privind aparatul direct, ca într-o fotografie de poliție."
+  },
+  "curator": "Polyorama",
+  "look": {
+    "frame": {
+      "style": "black",
+      "color": "#111111",
+      "width": 0.05
+    },
+    "mat": {
+      "color": "#f3f1ec",
+      "width": 0
+    },
+    "label": {
+      "show": true,
+      "size": 1.0
+    },
+    "perWall": 1,
+    "order": "sequence",
+    "paceS": 240,
+    "brightness": 1.0,
+    "height": 0.96,
+    "medium": "photograph"
+  },
+  "items": [
+    {
+      "url": "https://dist.phillips.com/auction-assets/UK040124/201554_001.jpg",
+      "title": "Big Nude II, Paris",
+      "artist": "Helmut Newton",
+      "year": "1980",
+      "description": {
+        "en": "One of the first five Big Nudes, shot in Paris in 1980: a woman in heels, arms folded, facing the camera head-on, her shadow thrown hard against the studio wall.",
+        "ro": "Unul dintre primele cinci Big Nudes, fotografiat la Paris în 1980: o femeie în pantofi cu toc, cu brațele încrucișate, privind frontal, cu umbra aruncată dur pe peretele studioului."
+      },
+      "credit": "© Helmut Newton Foundation · image: Phillips",
+      "page": "https://www.phillips.com/detail/helmut-newton/201554",
+      "size": [
+        102.0,
+        198.0
+      ]
+    },
+    {
+      "url": "https://a.1stdibscdn.com/helmut-newton-photography-helmut-newton-big-nude-iii-henrietta-signed-original-silver-gelatin-print-for-sale/a_13131/a_61394421588890268576/Big_Nude_1_200_master.jpg",
+      "title": "Big Nude III: Henrietta, Paris",
+      "artist": "Helmut Newton",
+      "year": "1980",
+      "description": {
+        "en": "The best-known image of the series. Newton took the frontal pose of police identity photographs and enlarged it to life size, turning the mugshot into a monument.",
+        "ro": "Cea mai cunoscută imagine a seriei. Newton a preluat poza frontală a fotografiilor de identificare ale poliției și a mărit-o la scară naturală, transformând-o într-un monument."
+      },
+      "credit": "© Helmut Newton Foundation · image: 1stDibs",
+      "page": "https://www.1stdibs.com/art/photography/black-white-photography/helmut-newton-helmut-newton-big-nude-iii-henrietta-signed-original-silver-gelatin-print/id-a_6139442/",
+      "size": [
+        102.0,
+        198.0
+      ]
+    },
+    {
+      "url": "https://dist.phillips.com/auction-assets/NY040326/239086_001.jpg",
+      "title": "Sie Kommen, Paris (Dressed and Naked)",
+      "artist": "Helmut Newton",
+      "year": "1981",
+      "description": {
+        "en": "Four models stride toward the camera twice: first in fashion of the season, then in nothing but heels. First published as a two-page spread in French Vogue.",
+        "ro": "Patru modele pășesc spre aparat de două ori: întâi în hainele sezonului, apoi doar în pantofi cu toc. Publicată prima dată ca dublă pagină în Vogue Franța."
+      },
+      "credit": "© Helmut Newton Foundation · image: Phillips",
+      "page": "https://www.phillips.com/detail/helmut-newton/239086"
+    },
+    {
+      "url": "https://sothebys-com.brightspotcdn.com/dims4/default/fff089f/2147483647/strip/true/crop/1602x2000+0+0/resize/2880x3598!/quality/90/?url=http%3A%2F%2Fsothebys-brightspot-migration.s3.amazonaws.com%2Fc0%2F6b%2F18%2F0304be41164d56d03db0645e6c13d85a99162fe44933fc570be7c8aa57%2F204pf1520-8pjwz-1.jpg",
+      "title": "Big Nude, Camilla, Nice",
+      "artist": "Helmut Newton",
+      "year": "1993",
+      "description": {
+        "en": "From the 1993 return to the series in Nice. The same bare studio and hard light, but the pose is looser and more theatrical than in the Paris pictures.",
+        "ro": "Din revenirea la serie de la Nisa, în 1993. Același studio gol și aceeași lumină dură, dar poza e mai liberă și mai teatrală decât în imaginile de la Paris."
+      },
+      "credit": "© Helmut Newton Foundation · image: Sotheby's",
+      "page": "https://www.sothebys.com/en/auctions/ecatalogue/2015/photographies-pf1520/lot.8.html"
+    },
+    {
+      "url": "https://dist.phillips.com/auction-assets/UK040214/87_001.jpg",
+      "title": "Big Nude XI: Verina, Nice",
+      "artist": "Helmut Newton",
+      "year": "1993",
+      "description": {
+        "en": "Verina stands with hands on hips, her shadow doubling her on the wall. In 1994 the large version was shown in Paris among Newton's \"last nudes\".",
+        "ro": "Verina stă cu mâinile în șold, iar umbra o dublează pe perete. În 1994 varianta mare a fost expusă la Paris printre „ultimele nuduri” ale lui Newton."
+      },
+      "credit": "© Helmut Newton Foundation · image: Phillips",
+      "page": "https://www.phillips.com/detail/helmut-newton/84712",
+      "size": [
+        120.0,
+        200.0
+      ]
+    },
+    {
+      "url": "https://dist.phillips.com/auction-assets/NY040322/169800_001.jpg",
+      "title": "Big Nude XIV, Nice",
+      "artist": "Helmut Newton",
+      "year": "1993",
+      "description": {
+        "en": "A blonde model in classic heels and a 1940s wave, unsmiling and square to the lens. Hard side light carves the figure out of a soft grey ground.",
+        "ro": "O modelă blondă, cu pantofi clasici și coafură în stil anii ’40, serioasă și dreaptă în fața obiectivului. Lumina laterală dură sculptează silueta pe un fond gri."
+      },
+      "credit": "© Helmut Newton Foundation · image: Phillips",
+      "page": "https://www.phillips.com/detail/helmut-newton/169800"
+    },
+    {
+      "url": "https://dist.phillips.com/auction-assets/NY040117/287_001.jpg",
+      "title": "Big Nude, Una, Nice",
+      "artist": "Helmut Newton",
+      "year": "1993",
+      "description": {
+        "en": "A variant of Big Nude XIV taken in the same session: the same stance, but Una smiles, and the whole mood of the picture changes with it.",
+        "ro": "O variantă a lui Big Nude XIV, din aceeași ședință: aceeași poziție, dar Una zâmbește, iar întreaga atmosferă a imaginii se schimbă odată cu ea."
+      },
+      "credit": "© Helmut Newton Foundation · image: Phillips",
+      "page": "https://www.phillips.com/detail/helmut-newton/105991"
+    },
+    {
+      "url": "https://dist.phillips.com/auction-assets/NY040314/118_001.jpg",
+      "title": "Big Nude XV: Raquel, Nice",
+      "artist": "Helmut Newton",
+      "year": "1993",
+      "description": {
+        "en": "Raquel raises both hands into her curls, and the rigid stance of the series loosens into gesture. A dark shadow rises behind her like a second figure.",
+        "ro": "Raquel își ridică mâinile în păr, iar poziția rigidă a seriei se destinde într-un gest. O umbră întunecată se înalță în spatele ei ca o a doua siluetă."
+      },
+      "credit": "© Helmut Newton Foundation · image: Phillips",
+      "page": "https://www.phillips.com/detail/helmut-newton/82361"
+    },
+    {
+      "url": "https://dist.phillips.com/auction-assets/UK040324/206633_001.jpg",
+      "title": "My Feet and Big Nude, Monte Carlo",
+      "artist": "Helmut Newton",
+      "year": "1994",
+      "description": {
+        "en": "A late coda to the series: Newton photographs a model from his own vantage point, his feet in the frame. The photographer steps into the picture he made famous.",
+        "ro": "O codă târzie a seriei: Newton fotografiază modelul din propriul unghi, cu picioarele sale în cadru. Fotograful intră în imaginea care l-a făcut celebru."
+      },
+      "credit": "© Helmut Newton Foundation · image: Phillips",
+      "page": "https://www.phillips.com/detail/helmut-newton/206633",
+      "size": [
+        108.3,
+        158.5
+      ]
+    }
+  ]
+}

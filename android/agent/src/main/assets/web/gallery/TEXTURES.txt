@@ -1,0 +1,7 @@
+Frame materials for the art gallery (art gallery plan).
+
+wood-oak.jpg     ambientCG "Wood 095" (https://ambientcg.com/a/Wood095), colour map, resized to 512 px
+wood-walnut.jpg  ambientCG "Wood 066" (https://ambientcg.com/a/Wood066), colour map, resized to 512 px
+
+Both are CC0 1.0 Universal (public domain dedication): https://docs.ambientcg.com/license/
+Gold leaf, lacquer and brushed silver are procedural (frame.frag).

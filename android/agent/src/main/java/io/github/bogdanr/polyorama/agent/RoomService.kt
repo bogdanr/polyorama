@@ -3,6 +3,7 @@ package io.github.bogdanr.polyorama.agent
 import android.content.Context
 import io.github.bogdanr.polyorama.agent.scene.SceneView.Placement
 import io.github.bogdanr.polyorama.core.cluster.Keys
+import io.github.bogdanr.polyorama.core.cluster.Rooms
 import io.github.bogdanr.polyorama.core.room.Advanced
 import io.github.bogdanr.polyorama.core.room.Arrange
 import io.github.bogdanr.polyorama.core.room.Face
@@ -18,18 +19,23 @@ import io.github.bogdanr.polyorama.core.room.PoseFilter
 import io.github.bogdanr.polyorama.core.room.PoseSensor
 import io.github.bogdanr.polyorama.core.room.Room
 import io.github.bogdanr.polyorama.core.room.PlannerImport
+import io.github.bogdanr.polyorama.core.room.RoomPlan
 import io.github.bogdanr.polyorama.core.room.Surface
+import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 
 /**
- * The room on this unit (room plan v7): where every projector points, shared through the
- * cluster document, plus this unit's tilt sensor.
+ * The room on this unit (room plan v7; home + rooms v3): where every projector points, shared
+ * through the cluster document, plus this unit's tilt sensor.
  *
- *  - `room`: what people chose ([Room.encode]); `pose.<unit>`: what each unit's sensor says
- *    ("off" = detection switched off on that unit). Every unit resolves the same room from them.
- *  - `room.setup`: a setup screen is open somewhere; every wall then shows its number tag.
+ *  - `room.<id>`: what people chose for one room ([Room.encode]); `pose.<unit>`: what each unit's
+ *    sensor says ("off" = detection switched off on that unit). Every unit resolves the same
+ *    room from them. A home has 1..N rooms; each unit works on the room it belongs to.
+ *  - `rooms`: the ordered room ids of the home.
+ *  - `room.setup.<id>`: a setup screen is open somewhere; every wall of that room then shows its
+ *    number tag.
  *
  * The sensor: only [PoseSensor.PATH], read only. Nothing here writes to the sensor or to
  * `sensor_offset` (README "Firmware facts and safety").
@@ -69,8 +75,9 @@ class RoomService(private val svc: AgentService) {
 
     fun start() {
         svc.store.onChange { es ->
-            if (es.any { it.key == Keys.ROOM }) history.record(svc.store.doc.get(Keys.ROOM))
-            if (es.any { it.key == Keys.ROOM || it.key == Keys.ROOM_SETUP || it.key.startsWith(Keys.POSE) || it.key.startsWith(Keys.MEMBER) || it.key.startsWith(Keys.ROOM_KEYSTONE) }) changed()
+            val my = myRoom()
+            if (es.any { it.key == Keys.room(my) }) history.record(svc.store.doc.get(Keys.room(my)))
+            if (es.any { it.key.startsWith(Keys.ROOM) || it.key.startsWith(Keys.POSE) || it.key.startsWith(Keys.MEMBER) || it.key.startsWith(Keys.ROOM_KEYSTONE) || it.key == Keys.ROOMS }) changed()
         }
         publishPose()
         thread(name = "room-pose", isDaemon = true) { loop() }
@@ -134,10 +141,11 @@ class RoomService(private val svc: AgentService) {
      */
     private fun bumped() {
         val me = svc.store.unitId
-        val cur = geometry().room
+        val room = myRoom()
+        val cur = geometry(room).room
         val next = Advanced.bump(cur, me)
         if (next == cur) return
-        synchronized(this) { save(next, cur, "bump", "sensor") }
+        synchronized(this) { save(next, cur, room, "bump", "sensor") }
         AgentLog.add("room: moved while fine-tuned: check alignment")
     }
 
@@ -172,11 +180,12 @@ class RoomService(private val svc: AgentService) {
 
     /** This unit's warp mesh for the panel, null = none needed (zero cost). Cached per input. */
     fun mesh(): FloatArray? {
-        val g = geometry()
-        val align = aligning()
+        val room = myRoom()
+        val g = geometry(room)
+        val align = aligning(room)
         if (g.room.mapping.empty && !align) return null
         val ksNow = keystone().ifEmpty { null }
-        val key = svc.store.doc.get(Keys.ROOM).orEmpty() + "|" + units() + "|" + poses() + "|" + ksNow + "|" + align
+        val key = svc.store.doc.get(Keys.room(room)).orEmpty() + "|" + units(room) + "|" + poses(room) + "|" + ksNow + "|" + align
         meshCache?.let { (k, m) -> if (k == key) return m }
         val m = Warp.mesh(g, g.room.mapping, svc.store.unitId, PANEL_W, PANEL_H, ksNow, force = align)
         meshCache = key to m
@@ -193,34 +202,41 @@ class RoomService(private val svc: AgentService) {
 
     // ---- The room ----------------------------------------------------------------------------
 
-    /** Members in projector-number order. */
-    fun units(): List<String> = svc.store.members().sortedWith(compareBy({ it.wall }, { it.unitId })).map { it.unitId }
+    /** The room this unit belongs to (`main` until someone assigns another one). */
+    fun myRoom(): String = svc.store.member(svc.store.unitId)?.room?.takeIf { Rooms.valid(it) } ?: Keys.DEFAULT_ROOM
 
-    fun numbers(): Map<String, Int> = svc.store.members().associate { it.unitId to it.wall }
+    /** Members of [room] in projector-number order (numbers are per room). */
+    fun units(room: String = myRoom()): List<String> =
+        svc.store.members().filter { it.room == room }.sortedWith(compareBy({ it.wall }, { it.unitId })).map { it.unitId }
 
-    fun poses(): Map<String, Pose> = units().mapNotNull { u -> Pose.decode(svc.store.doc.get(Keys.pose(u)))?.let { u to it } }.toMap()
+    fun numbers(room: String = myRoom()): Map<String, Int> =
+        svc.store.members().filter { it.room == room }.associate { it.unitId to it.wall }
+
+    fun poses(room: String = myRoom()): Map<String, Pose> =
+        units(room).mapNotNull { u -> Pose.decode(svc.store.doc.get(Keys.pose(u)))?.let { u to it } }.toMap()
 
     fun detectOn(unit: String) = svc.store.doc.get(Keys.pose(unit)) != OFF
 
-    fun stored(): Room = Room.decode(svc.store.doc.get(Keys.ROOM))
+    fun stored(room: String = myRoom()): Room =
+        Room.decode(svc.store.doc.get(Keys.room(room))).let { if (it.id == room) it else it.copy(id = room) }
 
     @Volatile private var cache: Pair<String, Geometry>? = null
 
     /** The resolved room's geometry, recomputed only when its inputs change. */
-    fun geometry(): Geometry {
-        val key = svc.store.doc.get(Keys.ROOM).orEmpty() + "|" + units().joinToString(",") + "|" + poses()
+    fun geometry(room: String = myRoom()): Geometry {
+        val key = svc.store.doc.get(Keys.room(room)).orEmpty() + "|" + units(room).joinToString(",") + "|" + poses(room)
         cache?.let { (k, g) -> if (k == key) return g }
-        val g = Geometry(Arrange.resolve(stored(), units(), poses()))
+        val g = Geometry(Arrange.resolve(stored(room), units(room), poses(room)))
         cache = key to g
         return g
     }
 
-    /** Has anyone ever set a room? Without one the room is today's row on the front wall. */
-    fun configured() = svc.store.doc.get(Keys.ROOM) != null
+    /** Has anyone ever set this room? Without one the room is today's row on the front wall. */
+    fun configured(room: String = myRoom()) = svc.store.doc.get(Keys.room(room)) != null
 
-    fun slice(): Geometry.Slice? = geometry().slice(svc.store.unitId)
+    fun slice(room: String = myRoom()): Geometry.Slice? = geometry(room).slice(svc.store.unitId)
 
-    fun mySpot() = geometry().room.spot(svc.store.unitId)
+    fun mySpot(room: String = myRoom()) = geometry(room).room.spot(svc.store.unitId)
 
     /**
      * Where this unit's picture sits in a scene's world (room plan v7, E4), null = not in the
@@ -229,7 +245,8 @@ class RoomService(private val svc: AgentService) {
      * ceiling"), else to the middle wall picture; never on the floor.
      */
     fun placement(): Placement? {
-        val g = geometry()
+        val room = myRoom()
+        val g = geometry(room)
         val me = svc.store.unitId
         val sl = g.slice(me) ?: return null
         val hasCeiling = g.tiles.any { it.spot.surface.kind == Kind.CEILING }
@@ -264,15 +281,15 @@ class RoomService(private val svc: AgentService) {
      * revision the editor saw (null = don't check, the remote: it always edits what it shows).
      */
     @Synchronized
-    fun edit(op: String, a: Map<String, String>, rev: Long?, who: String): Edit {
-        val cur = geometry().room
+    fun edit(op: String, a: Map<String, String>, rev: Long?, who: String, room: String = myRoom()): Edit {
+        val cur = geometry(room).room
         if (rev != null && rev != cur.rev) return Edit(cur, "the room changed meanwhile (rev ${cur.rev})", conflict = true)
-        val poses = poses()
-        fun unit(k: String = "unit"): String? = a[k]?.takeIf { it in units() }
+        val poses = poses(room)
+        fun unit(k: String = "unit"): String? = a[k]?.takeIf { it in units(room) }
         val u = unit()
         fun num(k: String): Double? = a[k]?.toDoubleOrNull()?.takeIf { it.isFinite() }
         fun pt(): Pt? { return Pt(num("x") ?: return null, num("y") ?: return null) }
-        val g = geometry()
+        val g = geometry(room)
         val next: Room = try { when (op) {
             "place" -> {
                 u ?: return Edit(null, "unit: a member's unit id")
@@ -295,6 +312,14 @@ class RoomService(private val svc: AgentService) {
             "unpin" -> {
                 u ?: return Edit(null, "unit: a member's unit id")
                 Arrange.unpin(cur, u)
+            }
+            // The measured width of a projector's picture (real-size art, art gallery plan).
+            "width" -> {
+                u ?: return Edit(null, "unit: a member's unit id")
+                val cm = a["width_cm"]?.toIntOrNull()?.takeIf { it in 0..Room.MAX_WIDTH_CM }
+                    ?: cur.spot(u)?.widthCm ?: return Edit(null, "width_cm: 0..${Room.MAX_WIDTH_CM} (0 = not measured)")
+                val bottom = a["bottom_cm"]?.let { b -> b.toIntOrNull()?.takeIf { it in 0..Room.MAX_WIDTH_CM } ?: return Edit(null, "bottom_cm: 0..${Room.MAX_WIDTH_CM}") }
+                Arrange.width(cur, u, cm, bottom)
             }
             "swap" -> {
                 val o = unit("other") ?: return Edit(null, "other: a member's unit id")
@@ -331,7 +356,7 @@ class RoomService(private val svc: AgentService) {
             // in one edit; the room before it goes to the history, so it can be undone.
             "planner" -> {
                 if (a["spots"].isNullOrBlank() && a["features"] == null) return Edit(null, "spots and/or features")
-                val r = try { PlannerImport.apply(cur, units(), a["spots"], a["features"]) } catch (e: PlannerImport.Bad) { return Edit(null, e.message) }
+                val r = try { PlannerImport.apply(cur, units(room), a["spots"], a["features"]) } catch (e: PlannerImport.Bad) { return Edit(null, e.message) }
                 history.keep(cur.encode(), "before Planner import")
                 r
             }
@@ -347,16 +372,107 @@ class RoomService(private val svc: AgentService) {
             }
             else -> return Edit(null, "op: place|move|rotate|unpin|swap|reset|restore|history|feature_add|feature_place|feature_remove|feature_point|feature_oval|feature_label|face_role|face_grid|grid_point|face_flatten|tune|accept|corner|corners_reset|advanced_clear|planner")
         } } catch (e: Advanced.Refused) { return Edit(null, e.message) }
-        if (!save(next, cur, op, who)) return Edit(cur, "the room is too big (fewer features or coarser grids)")
-        return Edit(geometry().room, null)
+        if (!save(next, cur, room, op, who)) return Edit(cur, "the room is too big (fewer features or coarser grids)")
+        return Edit(geometry(room).room, null)
     }
 
-    private fun save(next: Room, cur: Room, op: String, who: String): Boolean {
-        val saved = Arrange.resolve(next.copy(rev = cur.rev + 1), units(), poses())
+    private fun save(next: Room, cur: Room, room: String, op: String, who: String): Boolean {
+        val saved = Arrange.resolve(next.copy(rev = cur.rev + 1, id = room, name = next.name.ifEmpty { roomName(room) }), units(room), poses(room))
         val text = saved.encode()
         if (text.length > MAX_ROOM_CHARS) return false
-        svc.store.put(Keys.ROOM, text, "room $op by $who")
+        svc.store.put(Keys.room(room), text, "room $op by $who")
         return true
+    }
+
+    // ---- The 3D plan (one-app plan P2) ---------------------------------------------------------
+
+    /** The room's stored Planner document, or null when nobody saved one yet. */
+    fun plan(room: String = myRoom()): RoomPlan.Stored? = RoomPlan.decode(svc.store.doc.get(Keys.plan(room)))
+
+    fun planJson(p: RoomPlan.Stored, room: String): Json.Obj =
+        Json.obj("room" to room, "rev" to p.rev, "saved_ms" to p.ms, "by" to p.by, "doc" to Json.Raw(p.json))
+
+    /**
+     * Saves the Planner document [text] for [room]. [baseRev]: the plan revision the editor
+     * started from (0 = none; null = overwrite). The document must be a Planner room
+     * (`format: polyorama.room3d`); it is stored compact.
+     */
+    @Synchronized
+    fun savePlan(text: String?, baseRev: Long?, who: String, room: String = myRoom()): RoomPlan.Save {
+        if (!Rooms.valid(room) || room !in rooms()) return RoomPlan.Save.Bad("room: an id")
+        val json = try {
+            val o = JSONObject(text.orEmpty())
+            if (o.optString("format") != RoomPlan.FORMAT) return RoomPlan.Save.Bad("doc: format ${RoomPlan.FORMAT}")
+            o.toString()
+        } catch (e: Exception) { return RoomPlan.Save.Bad("doc: a Planner room (${e.message})") }
+        val r = RoomPlan.save(plan(room), json, baseRev, who, System.currentTimeMillis())
+        if (r is RoomPlan.Save.Ok && r.next.rev != plan(room)?.rev) {
+            svc.store.put(Keys.plan(room), RoomPlan.encode(r.next), "plan by $who")
+            AgentLog.add("room plan: rev ${r.next.rev} by $who ($room)")
+        }
+        return r
+    }
+
+    // ---- Rooms of the home (home + rooms v3) -------------------------------------------------
+
+    /** The home's rooms in display order; a home that never made one has its default room. */
+    fun rooms(): List<String> = Rooms.ids(svc.store.doc).ifEmpty { listOf(myRoom()) }
+
+    /** What a room is called on screen. */
+    fun roomName(id: String): String = stored(id).name.ifEmpty { if (id == Keys.DEFAULT_ROOM) "Room" else id }
+
+    /**
+     * Makes a room and returns its id (null when the name is empty). [id] is for tests and for a
+     * room the caller already named; otherwise it comes from the name.
+     */
+    @Synchronized
+    fun createRoom(name: String, id: String? = null): String? {
+        val clean = name.trim().take(40)
+        if (clean.isEmpty()) return null
+        val taken = rooms().toMutableSet()
+        var rid = id?.takeIf { Rooms.valid(it) && it !in taken } ?: Rooms.slug(clean)
+        var n = 2
+        while (rid in taken) rid = (Rooms.slug(clean).take(20) + "-$n").also { n++ }
+        val room = Room(id = rid, name = clean)
+        svc.store.put(mapOf(Keys.room(rid) to room.encode(), Keys.ROOMS to Rooms.encode(rooms() + rid)), "room created: $clean")
+        AgentLog.add("rooms: created '$clean' ($rid)")
+        return rid
+    }
+
+    /** Renames a room; the id never changes. */
+    @Synchronized
+    fun renameRoom(id: String, name: String): String? {
+        if (!Rooms.valid(id)) return "room: an id"
+        val clean = name.trim().take(40)
+        if (clean.isEmpty()) return "name: a room name"
+        val cur = stored(id)
+        svc.store.put(Keys.room(id), cur.copy(name = clean).encode(), "room renamed: $clean")
+        return null
+    }
+
+    /** Removes an empty room. Returns an error when projectors are still in it. */
+    @Synchronized
+    fun deleteRoom(id: String): String? {
+        if (!Rooms.valid(id)) return "room: an id"
+        if (units(id).isNotEmpty()) return "room: still has projectors"
+        if (rooms().size <= 1) return "room: the last one"
+        svc.store.put(mapOf(Keys.room(id) to null, Keys.plan(id) to null, Keys.ROOMS to Rooms.encode(rooms() - id)), "room deleted: $id")
+        return null
+    }
+
+    /**
+     * Puts a projector in a room (or in a new one when [room] is not a known id). Its number
+     * stays the unit's own; ordering within the room falls back to the join time on a clash.
+     * Returns an error, or null on success.
+     */
+    @Synchronized
+    fun assign(unit: String, room: String): String? {
+        val m = svc.store.member(unit) ?: return "unit: a member's unit id"
+        val rid = if (Rooms.valid(room) && room in rooms()) room else return "room: a room id"
+        if (m.room == rid) return null
+        svc.store.put(Keys.member(unit), m.copy(room = rid).encode(), "room assignment: $unit -> $rid")
+        AgentLog.add("rooms: ${m.name.ifEmpty { unit }} -> $rid (wall ${m.wall + 1})")
+        return null
     }
 
     // ---- Setup session -------------------------------------------------------------------------
@@ -365,40 +481,45 @@ class RoomService(private val svc: AgentService) {
      * Opens (or keeps open) the setup tags on every wall for [ms]; [unit]: the one being moved;
      * [align]: every projector shows the alignment grid instead (Advanced, plan v8 A5.2).
      */
-    fun setup(on: Boolean, unit: String?, ms: Long = SETUP_MS, align: Boolean = false) {
-        val v = if (on) "${svc.showMs() + ms} ${unit?.takeIf { it in units() } ?: "-"}${if (align) " align" else ""}" else null
-        svc.store.put(Keys.ROOM_SETUP, v, "room setup")
+    fun setup(on: Boolean, unit: String?, ms: Long = SETUP_MS, align: Boolean = false, room: String = myRoom()) {
+        val v = if (on) "${svc.showMs() + ms} ${unit?.takeIf { it in units(room) } ?: "-"}${if (align) " align" else ""}" else null
+        svc.store.put(Keys.roomSetup(room), v, "room setup")
     }
 
     /** The open setup session shows the alignment grid. */
-    fun aligning(): Boolean = setupFocus() != null && svc.store.doc.get(Keys.ROOM_SETUP)?.split(' ')?.getOrNull(2) == "align"
+    fun aligning(room: String = myRoom()): Boolean = setupFocus(room) != null && svc.store.doc.get(Keys.roomSetup(room))?.split(' ')?.getOrNull(2) == "align"
 
     /** The open setup session: the unit being moved ("" = none), or null when closed. */
-    fun setupFocus(): String? {
-        val f = svc.store.doc.get(Keys.ROOM_SETUP)?.split(' ') ?: return null
+    fun setupFocus(room: String = myRoom()): String? {
+        val f = svc.store.doc.get(Keys.roomSetup(room))?.split(' ') ?: return null
         val until = f.getOrNull(0)?.toLongOrNull() ?: return null
         if (svc.showMs() > until) return null
         return f.getOrNull(1)?.takeIf { it != "-" }.orEmpty()
     }
 
     private fun changed() {
-        Events.publish("room", Json.write(Json.obj("rev" to stored().rev, "setup" to setupFocus(), "align" to aligning())))
+        val room = myRoom()
+        Events.publish("room", Json.write(Json.obj("rev" to stored(room).rev, "room" to room, "setup" to setupFocus(room), "align" to aligning(room))))
         for (l in listeners) try { l() } catch (e: Throwable) { AgentLog.add("room listener: ${e.javaClass.simpleName}: ${e.message}") }
     }
 
     // ---- JSON ----------------------------------------------------------------------------------
 
     fun json(): Json.Obj {
-        val g = geometry()
-        val nums = numbers()
+        val room = myRoom()
+        val g = geometry(room)
+        val nums = numbers(room)
         val members = svc.store.members().associateBy { it.unitId }
         fun rect(r: Geometry.Rect) = Json.obj("x" to r.x, "y" to r.y, "w" to r.w, "h" to r.h)
         return Json.obj(
             "rev" to g.room.rev,
             "encoded" to g.room.encode(),
-            "configured" to configured(),
+            "configured" to configured(room),
+            "room_id" to room,
+            "room_name" to roomName(room),
+            "rooms" to rooms().map { id -> Json.obj("id" to id, "name" to roomName(id), "projectors" to units(id).size) },
             "self" to svc.store.unitId,
-            "setup" to setupFocus(),
+            "setup" to setupFocus(room),
             "order" to g.order,
             "advanced" to advancedJson(g),
             "surfaces" to Json.obj(g.surfaces.map { (s, r) -> s.id to rect(r) }),
@@ -410,7 +531,7 @@ class RoomService(private val svc: AgentService) {
                     "unit_id" to u, "number" to (nums[u]?.plus(1)), "name" to members[u]?.name,
                     "online" to svc.store.online(u),
                     "surface" to t.spot.surface.id, "row" to t.spot.row, "col" to t.spot.col,
-                    "rotation" to t.spot.rotation, "pin_kind" to t.spot.pinKind, "pin_rotation" to t.spot.pinRotation,
+                    "rotation" to t.spot.rotation, "pin_kind" to t.spot.pinKind, "pin_rotation" to t.spot.pinRotation, "width_cm" to t.spot.widthCm, "bottom_cm" to t.spot.bottomCm,
                     "detect" to detectOn(u),
                     "detected" to p?.let { Json.obj("kind" to it.kind.id, "rotation" to it.rotation, "upside_down" to it.upsideDown) },
                     "net" to rect(t.net),
@@ -426,7 +547,7 @@ class RoomService(private val svc: AgentService) {
         val m = g.room.mapping
         fun pt(p: Pt) = listOf(p.x, p.y)
         return Json.obj(
-            "summary" to m.summary(g, numbers().mapValues { it.value + 1 }),
+            "summary" to m.summary(g, numbers(g.room.id).mapValues { it.value + 1 }),
             // Points in the anchor picture's units. A face's grid points include its 4 corners
             // (row by row from the top-left); moving one of those moves the shape's point.
             "features" to m.features.map { f ->
@@ -463,9 +584,10 @@ class RoomService(private val svc: AgentService) {
     }
 
     fun historyJson(): Json.Obj {
-        val nums = numbers().mapValues { it.value + 1 }
+        val room = myRoom()
+        val nums = numbers(room).mapValues { it.value + 1 }
         return Json.obj("entries" to history.list().map { e ->
-            val r = Arrange.resolve(e.room, units(), poses())
+            val r = Arrange.resolve(e.room, units(room), poses(room))
             val g = Geometry(r)
             Json.obj("id" to e.id, "time" to e.time, "label" to e.label, "rev" to r.rev,
                 "projectors" to r.spots.size, "summary" to r.mapping.summary(g, nums))

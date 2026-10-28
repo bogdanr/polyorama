@@ -52,6 +52,17 @@ data class Spot(
     val rotation: Int = 0,
     val pinKind: Boolean = false,
     val pinRotation: Boolean = false,
+    /**
+     * The measured width of this projector's picture on its surface, in cm (0 = not measured).
+     * It belongs to the projector, not the cell, so it follows the unit when it moves; scenes
+     * that show things at their real size (the art gallery) read it.
+     */
+    val widthCm: Int = 0,
+    /**
+     * How high the picture's lower edge is above the floor, in cm (0 = not measured). With
+     * [widthCm] it places things at a real height: the art gallery centres works at 145 cm.
+     */
+    val bottomCm: Int = 0,
 ) {
     val vertical get() = rotation == 90 || rotation == 270
 }
@@ -65,15 +76,30 @@ data class Spot(
  * [rev] counts saves: an editor sends back the rev it loaded, and a stale save is refused.
  * [mapping]: the Advanced layers (features, fine-tuning; room plan v8/v9). Easy edits carry it
  * along untouched: switching modes never loses anything.
+ *
+ * [id] / [name] (home + rooms v3): which room of the home this is and what it is called. The
+ * geometry lives under `room.<id>`; the id is stable, the name is what the user sees.
  */
-data class Room(val spots: List<Spot> = emptyList(), val rev: Long = 0, val mapping: Mapping = Mapping()) {
+data class Room(
+    val spots: List<Spot> = emptyList(),
+    val rev: Long = 0,
+    val mapping: Mapping = Mapping(),
+    val id: String = "main",
+    val name: String = "",
+) {
     fun spot(unitId: String) = spots.firstOrNull { it.unitId == unitId }
 
     fun encode(): String = buildString {
+        append("id $id\n")
+        if (name.isNotEmpty()) append("name ${name.replace('\n', ' ')}\n")
         append("rev $rev\n")
         for (s in spots) {
             val pins = (if (s.pinKind) "k" else "") + (if (s.pinRotation) "r" else "")
-            append("spot ${s.unitId} ${s.surface.id} ${s.row} ${s.col} ${s.rotation} ${pins.ifEmpty { "-" }}\n")
+            append("spot ${s.unitId} ${s.surface.id} ${s.row} ${s.col} ${s.rotation} ${pins.ifEmpty { "-" }}")
+            // Optional fields: older builds read six.
+            if (s.widthCm > 0 || s.bottomCm > 0) append(" ${s.widthCm}")
+            if (s.bottomCm > 0) append(" ${s.bottomCm}")
+            append('\n')
         }
         mapping.encodeTo(this)
     }
@@ -83,29 +109,40 @@ data class Room(val spots: List<Spot> = emptyList(), val rev: Long = 0, val mapp
 
     companion object {
         const val MAX = 6
+        /** Largest picture width accepted, in cm (a 10 m wall). */
+        const val MAX_WIDTH_CM = 1000
         val ROTATIONS = setOf(0, 90, 270)
 
         fun decode(text: String?): Room {
             if (text.isNullOrBlank()) return Room()
             var rev = 0L
+            var id = "main"
+            var name = ""
             val spots = mutableListOf<Spot>()
             val mb = Mapping.Companion.Builder()
             for (l in text.lines()) {
                 val f = l.trim().split(' ').filter { it.isNotEmpty() }
                 when (f.firstOrNull()) {
+                    "id" -> id = f.getOrNull(1)?.takeIf { validId(it) } ?: "main"
+                    "name" -> name = l.trim().removePrefix("name").trim()
                     "rev" -> rev = f.getOrNull(1)?.toLongOrNull() ?: 0L
                     "spot" -> {
                         if (f.size < 6) continue
                         val surface = Surface.byId(f[2]) ?: continue
                         val pins = f.getOrElse(6) { "-" }
                         spots += Spot(f[1], surface, f[3].toIntOrNull() ?: 0, f[4].toIntOrNull() ?: 0,
-                            f[5].toIntOrNull()?.takeIf { it in ROTATIONS } ?: 0, 'k' in pins, 'r' in pins)
+                            f[5].toIntOrNull()?.takeIf { it in ROTATIONS } ?: 0, 'k' in pins, 'r' in pins,
+                            f.getOrNull(7)?.toIntOrNull()?.takeIf { it in 1..MAX_WIDTH_CM } ?: 0,
+                            f.getOrNull(8)?.toIntOrNull()?.takeIf { it in 1..MAX_WIDTH_CM } ?: 0)
                     }
                     else -> Mapping.decodeLine(f, mb)
                 }
             }
-            return Room(spots.distinctBy { it.unitId }, rev, mb.build())
+            return Room(spots.distinctBy { it.unitId }, rev, mb.build(), id, name)
         }
+
+        /** A room id as stored (`main`, `living-room`, …); anything else is refused by the API. */
+        fun validId(id: String) = id.matches(Regex("[a-z0-9][a-z0-9-]{0,23}"))
 
         /** A unit id as stored (16 hex chars); anything else is refused by the API. */
         fun validUnit(id: String) = id.matches(Regex("[0-9a-f]{16}"))
@@ -191,6 +228,14 @@ object Arrange {
 
     /** The rotate button: horizontal → vertical → vertical the other way → horizontal. */
     fun nextRotation(r: Int) = when (r) { 0 -> 90; 90 -> 270; else -> 0 }
+
+    /** The measured width of [unitId]'s picture in cm (0 = forget it); [bottomCm] its height above the floor (null = keep). */
+    fun width(room: Room, unitId: String, cm: Int, bottomCm: Int? = null): Room {
+        require(cm in 0..Room.MAX_WIDTH_CM) { "width_cm: 0..${Room.MAX_WIDTH_CM}" }
+        require(bottomCm == null || bottomCm in 0..Room.MAX_WIDTH_CM) { "bottom_cm: 0..${Room.MAX_WIDTH_CM}" }
+        val me = room.spot(unitId) ?: return room
+        return room.with(me.copy(widthCm = cm, bottomCm = bottomCm ?: me.bottomCm))
+    }
 
     /** Back to automatic: the sensor decides the kind of surface and the orientation again. */
     fun unpin(room: Room, unitId: String): Room {

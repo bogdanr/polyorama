@@ -43,11 +43,18 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
 
     /** Scene-local time at which the current clip started. */
     private var t0 = -1.0
+    /**
+     * The scene's own start (`Snap.t0Ms`). [tS] is measured from it, so a scene restart (a new
+     * `sceneT0`, which the launcher sets whenever the scene is started again) resets the clock:
+     * without this the clip's elapsed time goes negative and the wall stays on frame 0.
+     */
+    private var snapT0 = Long.MIN_VALUE
     private var lastT = 0.0
     private var lastLoop = -1
     private var freeze = 0f
     private var audio: MediaPlayer? = null
     private var audioFile: String? = null
+    private var diag = 0
 
     override fun created() {
         gl.created()
@@ -69,7 +76,15 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
 
         val dt = if (lastT <= 0.0) 0.0 else (tS - lastT).coerceIn(0.0, 0.5)
         lastT = tS
-        if (t0 < 0.0) t0 = tS
+        if (s.t0Ms != snapT0) {
+            snapT0 = s.t0Ms
+            t0 = -1.0
+            lastLoop = -1
+        }
+        // The show clock can jump backwards (a ClockSync re-sync, a scene restarted under a new
+        // t0Ms that arrived in the same frame). A t0 ahead of tS pins elapsed at 0 forever, which
+        // freezes the clip on frame 0 behind a zero reveal alpha: restart the clip clock instead.
+        if (t0 < 0.0 || tS < t0 - 0.5) t0 = tS
         val elapsed = (tS - t0).coerceAtLeast(0.0)
         val len = c.windowS(durS)
 
@@ -95,6 +110,8 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
         val look = effectiveLook(c, s)
         val alpha = (VideoTiming.revealAlpha(elapsed, c, durS) * (1.0 - freeze)).toFloat()
         val quad = VideoFit.quad(c.crop.aspect(srcW, srcH), w.toDouble() / h.toDouble(), c.placement)
+        if (diag++ == 0) AgentLog.add(
+            "video: play ${c.file} ${srcW}x${srcH} dur=%.1f loop=${c.loop}".format(durS))
         gl.draw(
             cx = quad.cx.toFloat(), cy = quad.cy.toFloat(),
             hw = quad.halfW.toFloat(), hh = quad.halfH.toFloat(),
@@ -116,7 +133,17 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
         if (loadedGen == VideoLibrary.generation) return
         loadedGen = VideoLibrary.generation
         book = VideoLibrary.readBook(ctx)
-        if (clip == null || book.current()?.file != clip?.file) pick(null, null)
+        val cur = book.current()
+        // An edit from the web UI (crop, in/out, look, placement) rewrites the book but keeps the
+        // same file: take the new clip object without restarting the clock, or the wall would keep
+        // playing the stale look until the scene was restarted.
+        if (cur == null) {
+            if (clip != null) pick(null, null)
+        } else if (clip == null || cur.file != clip?.file) {
+            pick(null, null)
+        } else {
+            clip = cur
+        }
     }
 
     /** Load [c] (or the book's current clip) and start its clock. */

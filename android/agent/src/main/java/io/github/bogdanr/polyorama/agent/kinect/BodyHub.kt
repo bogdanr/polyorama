@@ -211,6 +211,9 @@ class BodyHub(private val link: KinectLink, private val cal: () -> ProjCal?) {
                         put("pos", arr(tr.pos)); put("vel", arr(tr.vel))
                         put("smooth", arr(tr.smooth)); put("pred", arr(tr.predictAt(at, pred)))
                         put("speed", r2(tr.speed))
+                        put("conf", r2(tr.conf))
+                        // mirrored from the other side of the pair (the joint itself is hidden)
+                        if (tr.seen && tr.conf <= BodyFrame.Staples.CONF_MIRRORED + 0.01f) put("inferred", true)
                     }
                 })
             }
@@ -278,7 +281,9 @@ class BodyHub(private val link: KinectLink, private val cal: () -> ProjCal?) {
     }
 
     companion object {
-        val POINTS = listOf("head", "hand0", "hand1", "pelvis", "foot0", "foot1")
+        /** JSON names, in [BodyFrame.Staples] slot order. */
+        val POINTS = listOf("head", "hand0", "hand1", "pelvis", "foot0", "foot1",
+            "shoulder0", "shoulder1", "knee0", "knee1")
         /** Feed lag is in the frame time already; this covers the drawing and the projector (to be measured, plan 0.3). */
         // p1 (wall mount, 2026-10-19): a walker's outline was ~20 cm (~150 ms) behind with 50 ms;
         // the Kinect's own delay and the projector's picture path are the rest. Tunable: POST /api/kinect/latency.

@@ -14,10 +14,15 @@ import { ModelPicker, CustomModelDialog, storeModel, zoomImage, applyImage } fro
 import { ResultsPanel, groupWarnings } from './panel-results.js'
 import { ShowMenu, loadShow, saveShow } from './show.js'
 import { liveOverlaps } from './kernel/overlap.js'
+import { PlanSync } from './sync.js'
 
 const SAVE_KEY = 'polyorama.planner.doc', HINT_KEY = 'polyorama.planner.hints'
 const store = { get: k => { try { return localStorage.getItem(k) } catch (e) { return null } }, set: (k, v) => { try { localStorage.setItem(k, v) } catch (e) { /* private mode */ } } }
 const params = new URLSearchParams(location.hash.slice(1))
+// Inside the web UI (Room › Plan / Projectors / Check): the shell has the navigation, the title and
+// the language; the Planner shows the panel the shell asks for (postMessage) and no header links.
+const EMBED = new URLSearchParams(location.search).get('embed') === '1'
+const sync = new PlanSync()
 
 async function initialDoc() {
   const h = location.hash.slice(1)
@@ -26,9 +31,12 @@ async function initialDoc() {
   } catch (e) { console.warn('share link', e) }
   if (params.has('reset')) return D.emptyDoc()
   if (params.get('example')) return D.example(params.get('example'))
+  let local = null
   const saved = store.get(SAVE_KEY)
-  if (saved) try { return D.normalize(JSON.parse(saved)) } catch (e) { /* ignore a broken autosave */ }
-  return D.emptyDoc()
+  if (saved) try { local = D.normalize(JSON.parse(saved)) } catch (e) { /* ignore a broken autosave */ }
+  // The room's plan as the projectors keep it (or this copy, as a draft, while none answers).
+  try { const b = await sync.boot(local); if (b.doc) return b.doc } catch (e) { console.warn('plan sync', e) }
+  return local || D.emptyDoc()
 }
 
 /** Simulation in a module worker; falls back to the main thread when workers can't load modules. */
@@ -55,6 +63,16 @@ function App({ init }) {
   const [aim, setAim] = useState(false)
   const [snap, setSnap] = useState(true)
   const [tab, setTab] = useState(params.get('tab') || (init.room.corners.length < 3 ? 'room' : 'devices'))
+  // Embedded: the shell can open a panel (#/room/plan?tab=results).
+  useEffect(() => {
+    if (!EMBED) return
+    const f = e => { if (e.origin === location.origin && e.data?.polyorama === 'planner' && e.data.tab) setTab(e.data.tab) }
+    addEventListener('message', f)
+    return () => removeEventListener('message', f)
+  }, [])
+  // The room's plan on the projectors (sync.js): saved / saving / draft / conflict.
+  const [, syncTick] = useState(0)
+  useEffect(() => { const f = () => syncTick(x => x + 1); sync.addEventListener('change', f); return () => sync.removeEventListener('change', f) }, [])
   const [heat, setHeat] = useState(params.get('heat') || 'none')
   // What the views draw (D1-D3); #dots=1 / #lines=all|selected|none for headless shots.
   const [show, setShowS] = useState(() => {
@@ -74,10 +92,31 @@ function App({ init }) {
   const [no3d, setNo3d] = useState(false)
   const [models, setModels] = useState(null)       // {kind: projector|sensor|custom|edit, target: 'new'|id}
   const [fileOpen, setFileOpen] = useState(false)
+  // The side panel folds away for a bigger plan / 3D view (wide screens; remembered).
+  const [panelOff, setPanelOff] = useState(() => store.get('polyorama.planner.panel') === 'off')
+  const togglePanel = () => { const v = !panelOff; setPanelOff(v); store.set('polyorama.planner.panel', v ? 'off' : 'on'); requestAnimationFrame(() => { plan.current?.resize(); scene.current?.resize() }) }
   // Room link (L1-L5), loaded on first use: Apply dialog + "Open my room" from the unit.
   const [link, setLink] = useState(null)       // { mod, open: bool }
   const [onUnitOk, setOnUnitOk] = useState(false)
   useEffect(() => { import('./roomlink.js').then(m => m.onUnit()).then(v => setOnUnitOk(!!v)).catch(() => {}) }, [])
+  // Quick layout (or a sensor) moved projectors on the walls after this plan: offer to follow.
+  const [differ, setDiffer] = useState(null)   // { room, diff }
+  const checkWalls = useCallback(async () => {
+    if (!onUnitOk || sync.state === 'conflict') return
+    try {
+      const mod = await import('./roomlink.js'), room = await mod.fetchRoom(), d = docRef.current
+      if (!d.projectors.some(p => p.unit)) { setDiffer(null); return }
+      const diff = mod.wallsDiffer(d, room).filter(x => !x.missing)
+      setDiffer(diff.length ? { room, diff, mod } : null)
+    } catch (e) { setDiffer(null) }
+  }, [onUnitOk])
+  useEffect(() => { checkWalls() }, [onUnitOk])
+  useEffect(() => {
+    const f = e => { if (e.origin === location.origin && e.data?.polyorama === 'planner') checkWalls() }
+    const v = () => { if (!document.hidden) checkWalls() }
+    addEventListener('message', f); document.addEventListener('visibilitychange', v)
+    return () => { removeEventListener('message', f); document.removeEventListener('visibilitychange', v) }
+  }, [checkWalls])
   const openApply = async () => { const mod = await import('./roomlink.js'); setLink({ mod, open: true }) }
   const openMyRoom = async () => {
     try { const mod = await import('./roomlink.js'); const r = await mod.fetchRoom(); loadDoc(D.normalize(mod.docFromRoom(r))); setTab('devices') }
@@ -125,7 +164,13 @@ function App({ init }) {
   }, [doc, validation])
 
   // Autosave.
-  useEffect(() => { const h = setTimeout(() => store.set(SAVE_KEY, JSON.stringify(D.strip(doc))), 400); return () => clearTimeout(h) }, [doc])
+  const firstDoc = useRef(true)
+  useEffect(() => {
+    const h = setTimeout(() => store.set(SAVE_KEY, JSON.stringify(D.strip(doc))), 400)
+    if (firstDoc.current) firstDoc.current = false
+    else if (!liveRef.current) sync.queue(doc)
+    return () => clearTimeout(h)
+  }, [doc])
 
   // Aim: turn the selected device to a point (projectors aim the image centre, not the lens axis).
   const aimAt = useCallback(pt => {
@@ -304,11 +349,14 @@ function App({ init }) {
     ? doc[models.kind === 'projector' ? 'projectors' : 'sensors'].find(x => x.id === models.target)?.model : null
   const fileItem = (label, fn) => html`<button type="button" onClick=${() => { setFileOpen(false); fn() }}>${label}</button>`
 
-  return html`<div class=${'app view-' + view}>
+  return html`<div class=${'app view-' + view + (panelOff ? ' nopanel' : '')}>
     <header class="top">
-      <a class="back" href="../index.html" title="Polyorama">‹ ${t('back')}</a>
-      <h1>${t('title')}${doc.name ? html` <span class="dim">· ${doc.name}</span>` : ''}</h1>
+      ${!EMBED && html`<a class="back" href="../index.html#/room/plan" title="Polyorama">‹ ${t('back')}</a>
+      <h1>${t('title')}${doc.name ? html` <span class="dim">· ${doc.name}</span>` : ''}</h1>`}
+      ${EMBED && doc.name && html`<span class="docname">${doc.name}</span>`}
+      <${SyncChip} />
       <div class="acts">
+        ${onUnitOk && hasRoom && html`<${Btn} kind="pri sm" title=${t('apply_tip_short')} onClick=${openApply}>${t('apply_walls_btn')}<//>`}
         <${Btn} kind="ic" title=${t('undo') + ' (Ctrl+Z)'} disabled=${!hist.current.past.length} onClick=${undo}>↶<//>
         <${Btn} kind="ic" title=${t('redo') + ' (Ctrl+Y)'} disabled=${!hist.current.future.length} onClick=${redo}>↷<//>
         <div class="menu">
@@ -325,7 +373,8 @@ function App({ init }) {
             ${onUnitOk ? html`${fileItem(t('open_my_room'), openMyRoom)}${fileItem(t('apply_menu'), openApply)}` : html`<span class="mh" style="text-transform:none;letter-spacing:0">${t('not_on_unit')}</span>`}
           </div>`}
         </div>
-        <${Btn} kind="ic" title="EN / RO" onClick=${toggleLang}>${t('lang')}<//>
+        ${!EMBED && html`<${Btn} kind="ic" title="EN / RO" onClick=${toggleLang}>${t('lang')}<//>`}
+        <${Btn} kind="sm paneltoggle" on=${!panelOff} title=${t(panelOff ? 'panel_show' : 'panel_hide')} onClick=${togglePanel}>${panelOff ? '⇤ ' + t('panel') : t('panel') + ' ⇥'}<//>
       </div>
     </header>
     <div class="views">
@@ -370,6 +419,13 @@ function App({ init }) {
     </div>
     <aside class="panel">
       <nav class="tabs"><${Seg} value=${tab} onChange=${setTab} options=${[['room', t('tab_room')], ['devices', t('tab_devices')], ['results', html`${t('tab_results')}${nWarn ? html` <b class="wcount">${nWarn} ⚠</b>` : ''}`]]} /></nav>
+      ${differ && html`<div class="conflict differ"><b>${t('walls_differ', { n: differ.diff.length })}</b>
+        <span class="dim small">${t('walls_differ_tip', { names: differ.diff.map(x => x.name || x.unit) })}</span>
+        <div class="btns"><${Btn} kind="sm" onClick=${() => setDiffer(null)}>${t('walls_keep_plan')}<//>
+        <${Btn} kind="pri sm" onClick=${() => { commit(differ.mod.followWalls(docRef.current, differ.room, differ.diff)); setDiffer(null) }}>${t('walls_follow')}<//></div></div>`}
+      ${sync.state === 'conflict' && html`<div class="conflict"><b>${t('sync_conflict')}</b><span class="dim small">${t('sync_conflict_tip')}</span>
+        <div class="btns"><${Btn} kind="sm" onClick=${() => sync.keepMine(docRef.current)}>${t('sync_keep_mine')}<//>
+        <${Btn} kind="pri sm" onClick=${() => loadDoc(sync.takeTheirs(), false)}>${t('sync_take_theirs')}<//></div></div>`}
       <div class="scroll">
         <${SelectionPanel} doc=${doc} sel=${sel} setSel=${setSel} commit=${commit} live=${live} aim=${aim} setAim=${setAim} res=${res} openModels=${openModels} />
         ${tab === 'room' && html`<${RoomPanel} doc=${doc} commit=${commit} tool=${tool} setTool=${setTool} plan=${plan.current} />`}
@@ -380,13 +436,25 @@ function App({ init }) {
     ${models && (models.kind === 'projector' || models.kind === 'sensor') && html`<${ModelPicker} kind=${models.kind} doc=${doc} current=${curModel}
       title=${models.target === 'new' ? null : t('change_model')}
       onPick=${pickModel} onCustom=${() => setModels({ ...models, kind: 'custom', forProjector: models.target })} onClose=${() => setModels(null)} />`}
-    ${link?.open && html`<${link.mod.ApplyDialog} doc=${doc} commit=${commit} onClose=${() => setLink(null)} />`}
+    ${link?.open && html`<${link.mod.ApplyDialog} doc=${doc} commit=${commit} sync=${sync} onClose=${() => setLink(null)} />`}
     ${models && (models.kind === 'custom' || models.kind === 'edit') && html`<${CustomModelDialog} model=${editModel}
       onSave=${saveCustom} onClose=${() => setModels(null)} />`}
   </div>`
 }
 
+/** Where the plan stands with the projectors (sync.js), next to the title. */
+function SyncChip() {
+  const s = sync.state
+  if (s === 'local') return null
+  const label = { saved: t('sync_saved'), saving: t('sync_saving'), draft: t('sync_draft'), offline: t('sync_offline'), conflict: t('sync_conflict'), signin: t('sync_signin'), error: t('sync_error') }[s]
+  const tip = { draft: t('sync_draft_tip'), offline: t('sync_offline_tip'), error: sync.error, signin: t('sync_signin_tip') }[s] || ''
+  return html`<span class=${'syncchip ' + s} title=${tip} role="status"><i></i>${label}</span>`
+}
+
 const init = await initialDoc()
 if (location.hash.startsWith('#d=') || location.hash.startsWith('#j=') || params.has('example') || params.has('reset')) history.replaceState(null, '', location.pathname)
+const urlLang = new URLSearchParams(location.search).get('lang')
+if (EMBED && (urlLang === 'en' || urlLang === 'ro') && urlLang !== getLang()) await setLang(urlLang)
+if (EMBED) document.documentElement.classList.add('embed')
 document.documentElement.lang = getLang()
 render(html`<${App} init=${init} />`, document.getElementById('app'))

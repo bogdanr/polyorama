@@ -13,9 +13,12 @@ enum class SettingScope { CLUSTER, UNIT, INHERIT }
 
 /**
  * One setting: key, scope, type and limits. Validation lives here so the agent, the web UI form
- * (`GET /api/settings` returns the schema) and Home Assistant agree. [group] orders the web UI.
- * [default] is null for values read from the hardware (picture, keystone): there is no default,
- * the unit reports what it has.
+ * (`GET /api/settings` returns the schema) and Home Assistant agree.
+ *
+ * [group] is the pre-IA bucket (kept so older clients and HA keep working). The information
+ * architecture (settings-ia plan v1) adds [category] and [section] — what the phone, the web UI and
+ * the wall's own Settings render — plus [order] inside a section. [default] is null for values read
+ * from the hardware (picture, keystone): there is no default, the unit reports what it has.
  */
 class SettingDef(
     val key: String,
@@ -30,6 +33,14 @@ class SettingDef(
     val note: String? = null,
     /** Old enum values still accepted, mapped to a current option (e.g. a retired mode). */
     val aliases: Map<String, String> = emptyMap(),
+    /** The IA category ([SettingsRegistry.Category]) this row belongs to. */
+    val category: String = group,
+    /** The IA section ([SettingsRegistry.Section]) inside [category]. */
+    val section: String = group,
+    /** Order inside [section] (gaps of 10 leave room for inserts). */
+    val order: Int = 0,
+    /** Internal value set by a picker, not a form: kept in the registry, not shown in Settings. */
+    val hidden: Boolean = false,
 ) {
     enum class Type { ENUM, INT, TEXT, TZ, BOOL, HOST, URLS }
 
@@ -65,9 +76,34 @@ class SettingDef(
 }
 
 /**
+ * A row that does something now rather than holding a value (settings-ia plan v1): identify,
+ * correct keystone, open the live cameras, run the network test, show the logs, manage the PIN.
+ *
+ * [action] is either an API path the client POSTs/GETs (`/api/identify`) or a client screen id
+ * (`screen:logs`). [unit] marks a row that acts on the selected wall (the phone's sticky `[1][2][3]`
+ * selector); false means the room.
+ */
+class ToolDef(
+    val id: String,
+    val category: String,
+    val section: String,
+    val order: Int,
+    val action: String,
+    val unit: Boolean = false,
+    /** The row's title as shown by every client. */
+    val title: String = "tool_$id",
+)
+
+/**
  * Every setting of the cluster plan (C-D3). Picture, mirror, power-on and keystone are per wall:
  * every unit has its own lamp, lens and position. Clock, language, idle behaviour and the display
  * layout are shared. Alarm thresholds are shared with a per-wall override (a hot corner).
+ *
+ * The information architecture (settings-ia plan v1) is five categories chosen by intent — Room,
+ * Projectors, Cameras, Connection, System — each split into sections. A category must cover at
+ * least three distinct user goals; that rule is why there is no `Clock` or `Light` category (time
+ * lives in Connection, the lamp look in Room) and why "this projector" and "picture" are one
+ * category (both are one box of hardware, picked with the sticky wall selector).
  */
 object SettingsRegistry {
     private val C = SettingScope.CLUSTER
@@ -79,102 +115,341 @@ object SettingsRegistry {
     /** Settings of this group are hidden and refused while the adult section is locked. */
     const val ADULT_GROUP = "adult"
 
+    /** The five IA categories, in display order. */
+    object Category {
+        const val ROOM = "room"
+        const val PROJECTORS = "projectors"
+        const val CAMERAS = "cameras"
+        const val CONNECTION = "connection"
+        const val SYSTEM = "system"
+        val all = listOf(ROOM, PROJECTORS, CAMERAS, CONNECTION, SYSTEM)
+
+        /** Display names (settings-ia plan v1). One source for the phone, the web UI and the wall. */
+        val label = mapOf(
+            ROOM to "Room", PROJECTORS to "Projectors", CAMERAS to "Cameras",
+            CONNECTION to "Connection", SYSTEM to "System",
+        )
+    }
+
+    /** The sections inside each category, in display order. */
+    object Section {
+        // Room
+        const val IDENTITY = "identity"
+        const val WALLS = "walls"
+        const val IDLE = "idle"
+        const val LAMP = "lamp"
+        const val GAMES = "games"
+        const val MUSIC = "music"
+        const val ADULT = "adult"
+        // Projectors
+        const val PICTURE = "picture"
+        const val POSITION = "position"
+        const val APPS = "apps"
+        const val SAFETY = "safety"
+        // Cameras
+        const val PRESENCE = "presence"
+        const val INTERACTION = "interaction"
+        const val ALIGNMENT = "alignment"
+        // Connection
+        const val WIFI = "wifi"
+        const val DROPS = "drops"
+        const val TIME = "time"
+        const val SERVERS = "servers"
+        const val DIAGNOSTICS = "diagnostics"
+        // System
+        const val ACCESS = "access"
+        const val MEMBERS = "members"
+        const val MAINTENANCE = "maintenance"
+        const val ABOUT = "about"
+
+        val order: Map<String, List<String>> = mapOf(
+            Category.ROOM to listOf(IDENTITY, WALLS, IDLE, LAMP, GAMES, MUSIC, ADULT),
+            Category.PROJECTORS to listOf(IDENTITY, PICTURE, POSITION, APPS, SAFETY),
+            Category.CAMERAS to listOf(PRESENCE, INTERACTION, ALIGNMENT),
+            Category.CONNECTION to listOf(WIFI, DROPS, TIME, SERVERS, DIAGNOSTICS),
+            Category.SYSTEM to listOf(ACCESS, MEMBERS, MAINTENANCE, ABOUT),
+        )
+
+        /** Section headings, in the same one source (settings-ia plan v1). */
+        val label: Map<String, String> = mapOf(
+            IDENTITY to "Name & language", WALLS to "Walls & layout", IDLE to "When idle",
+            LAMP to "Sun & Moon", GAMES to "Pong", MUSIC to "Music", ADULT to "Adult",
+            PICTURE to "Picture", POSITION to "Position", APPS to "Apps", SAFETY to "Heat limits",
+            PRESENCE to "Presence", INTERACTION to "Interaction", ALIGNMENT to "Alignment",
+            WIFI to "Wi-Fi", DROPS to "When a wall drops", TIME to "Time", SERVERS to "Servers",
+            DIAGNOSTICS to "Diagnostics",
+            ACCESS to "Access", MEMBERS to "Walls in this room", MAINTENANCE to "Maintenance",
+            ABOUT to "About",
+        )
+    }
+
+    private val R = Category.ROOM
+    private val P = Category.PROJECTORS
+    private val K = Category.CAMERAS
+    private val X = Category.CONNECTION
+    private val S = Category.SYSTEM
+
     val all: List<SettingDef> = listOf(
-        // Cluster
-        SettingDef("cluster_name", C, SettingDef.Type.TEXT, "cluster", "Polyorama", min = 1, max = 40),
-        SettingDef("tz", C, SettingDef.Type.TZ, "clock", "Europe/Bucharest", note = "note_tz"),
-        SettingDef("ntp_host", C, SettingDef.Type.HOST, "clock", "", note = "note_ntp"),
-        SettingDef("lang", C, E, "launcher", "auto", listOf("auto", "en", "ro")),
+        // ---- Room ------------------------------------------------------------------------------
+        SettingDef("cluster_name", C, SettingDef.Type.TEXT, "cluster", "Polyorama", min = 1, max = 40,
+            category = R, section = Section.IDENTITY, order = 10),
+        SettingDef("lang", C, E, "launcher", "auto", listOf("auto", "en", "ro"),
+            category = R, section = Section.IDENTITY, order = 20),
         // Mirror (every wall the same page) was retired in the settings cleanup v1: it reads as Panorama.
-        SettingDef("display", C, E, "launcher", "panorama", listOf("spotlight", "panorama"), aliases = mapOf("mirror" to "panorama")),
+        SettingDef("display", C, E, "launcher", "panorama", listOf("spotlight", "panorama"), aliases = mapOf("mirror" to "panorama"),
+            category = R, section = Section.WALLS, order = 10),
         // Where the menu's mood bar sits (menu plan v8): left/right change the mood in one press.
-        SettingDef("menu_bar", C, E, "launcher", "bottom", listOf("bottom", "top", "left", "right")),
-        SettingDef("idle", C, E, "launcher", "ambient", listOf("ambient", "clock", "black")),
-        SettingDef("idle_min", C, N, "launcher", "5", min = 0, max = 120),
+        SettingDef("menu_bar", C, E, "launcher", "bottom", listOf("bottom", "top", "left", "right"),
+            category = R, section = Section.WALLS, order = 20),
+        SettingDef("idle", C, E, "launcher", "ambient", listOf("ambient", "clock", "black"),
+            category = R, section = Section.IDLE, order = 10),
+        SettingDef("idle_min", C, N, "launcher", "5", min = 0, max = 120,
+            category = R, section = Section.IDLE, order = 20),
         // Lamp auto-off (lamp plan 2026-10-18): minutes with no key, command, presence or playback
         // before the lamp turns off (Android stays awake; any key turns it back on). The key keeps its
         // old name so HA entities and automations keep working.
-        SettingDef("standby_idle_min", C, N, "launcher", "10", min = 0, max = 240, note = "note_standby_idle_min"),
+        SettingDef("standby_idle_min", C, N, "launcher", "10", min = 0, max = 240, note = "note_standby_idle_min",
+            category = R, section = Section.IDLE, order = 30),
         // What someone entering an empty room does (any Kinect of the cluster): nothing (HA decides),
         // the lamp back on with what was there, or the walls on as lights.
         SettingDef("presence_on", C, E, "launcher", "resume",
-            io.github.bogdanr.polyorama.core.lamp.LampPolicy.OnArrival.ids, note = "note_presence_on"),
+            io.github.bogdanr.polyorama.core.lamp.LampPolicy.OnArrival.ids, note = "note_presence_on",
+            category = R, section = Section.IDLE, order = 40),
         // The Sun/Moon used as a lamp (light-fixtures v7, owner 2026-10-12): the brightest look by
         // default, one value for every wall. Keys are `lamp_<scene>_<setting>` (Scenes.lampParams).
-        SettingDef("lamp_sun_style", C, E, "light", "visible", listOf("visible", "h_alpha", "eclipse")),
-        SettingDef("lamp_moon_phase", C, E, "light", "full", listOf("full", "gibbous", "half", "crescent", "today")),
-        // Photo server (photo gallery plan v3 C1): Immich addresses, home network first. Empty by
-        // default: no address is ever built in. The API key is NOT a setting (per-unit secret file).
-        SettingDef("immich_url", C, SettingDef.Type.URLS, "photos", "", note = "note_immich_url"),
-        // Music visuals (plan kinect-instruments-v5 M1.3): the favourite visuals, one list for every
-        // wall (preset file names joined by '|', MusicSync.favsValue). Set by the picker, not a form.
-        SettingDef("music_favs", C, SettingDef.Type.TEXT, "music", "", min = 0, max = 4000),
+        SettingDef("lamp_sun_style", C, E, "light", "visible", listOf("visible", "h_alpha", "eclipse"),
+            category = R, section = Section.LAMP, order = 10),
+        SettingDef("lamp_moon_phase", C, E, "light", "full", listOf("full", "gibbous", "half", "crescent", "today"),
+            category = R, section = Section.LAMP, order = 20),
+        // Jungle (plan flora-jungle-night v1, 4.2): the plants of `mix=custom`, per wall, as
+        // `species:count,...` (Palette.parse: unknown ids ignored, counts clamped). One room value.
+        SettingDef("flora_jungle_mix", C, SettingDef.Type.TEXT, "scenes",
+            "monstera:2,alocasia:2,banana:1,philodendron:1,calathea:1,palm_tall:1", min = 0, max = 600,
+            note = "note_flora_jungle_mix", category = R, section = Section.MUSIC, order = 20),
         // Pong, the first game (plan kinect-pong-game v4, 5.1): one value for the room. Difficulty
         // sets the reach band (easy/normal) and the ball speed (hard); catch-up is always on.
         SettingDef("pong_difficulty", C, E, "games", "normal",
-            io.github.bogdanr.polyorama.core.game.PongLevel.ids, note = "note_pong_difficulty"),
-        SettingDef("pong_points", C, E, "games", "7", listOf("5", "7", "11")),
-        SettingDef("pong_colors", C, E, "games", "walls", listOf("walls", "classic", "neon", "warm")),
-        SettingDef("pong_bot", C, SettingDef.Type.BOOL, "games", "true", note = "note_pong_bot"),
+            io.github.bogdanr.polyorama.core.game.PongLevel.ids, note = "note_pong_difficulty",
+            category = R, section = Section.GAMES, order = 10),
+        SettingDef("pong_points", C, E, "games", "7", listOf("5", "7", "11"),
+            category = R, section = Section.GAMES, order = 20),
+        SettingDef("pong_colors", C, E, "games", "walls", listOf("walls", "classic", "neon", "warm"),
+            category = R, section = Section.GAMES, order = 30),
+        SettingDef("pong_bot", C, SettingDef.Type.BOOL, "games", "true", note = "note_pong_bot",
+            category = R, section = Section.GAMES, order = 40),
+        // Music visuals (plan kinect-instruments-v5 M1.3): the favourite visuals, one list for every
+        // wall (preset file names joined by '|', MusicSync.favsValue). Set by the picker, not a form.
+        SettingDef("music_favs", C, SettingDef.Type.TEXT, "music", "", min = 0, max = 4000,
+            category = R, section = Section.MUSIC, order = 10, hidden = true),
+
+        // ---- Room: Adult ------------------------------------------------------------------------
         // Adult section (adult plan v2, 1.6): listed and writable only while it is unlocked
         // (group [ADULT_GROUP]). Presence start is off by default and needs the section unlocked.
-        SettingDef("adult_presence", C, E, ADULT_GROUP, "off", listOf("off", "embers", "skin", "crescendo"), note = "note_adult_presence"),
-        SettingDef("adult_presence_min_people", C, N, ADULT_GROUP, "2", min = 1, max = 4),
+        SettingDef("adult_presence", C, E, ADULT_GROUP, "off", listOf("off", "embers", "skin", "crescendo"), note = "note_adult_presence",
+            category = R, section = Section.ADULT, order = 10),
+        SettingDef("adult_presence_min_people", C, N, ADULT_GROUP, "2", min = 1, max = 4,
+            category = R, section = Section.ADULT, order = 20),
         // Hours (local) when presence may start a scene: "22_6" style (from_to; ids are Android resource names), or "any".
-        SettingDef("adult_presence_window", C, E, ADULT_GROUP, "any", listOf("any", "18_6", "20_6", "22_6", "0_6")),
+        SettingDef("adult_presence_window", C, E, ADULT_GROUP, "any", listOf("any", "18_6", "20_6", "22_6", "0_6"),
+            category = R, section = Section.ADULT, order = 30),
         // Home Assistant (a token caller) may unlock the section only with this on.
-        SettingDef("adult_ha_unlock", C, SettingDef.Type.BOOL, ADULT_GROUP, "false", note = "note_adult_ha_unlock"),
-        // Shared, overridable per wall
-        SettingDef("alarm_warn_c", I, N, "alarm", "80", min = 50, max = 110),
-        SettingDef("alarm_crit_c", I, N, "alarm", "85", min = 50, max = 110),
-        // Connection diagnostics (plan connection-diagnostics v1, phase 2): what a wall shows when a
-        // wall drops. Off by default (mood first); incidents are recorded in every mode.
-        SettingDef("net_diag", I, E, "network", "off", listOf("off", "corner", "full"), note = "note_net_diag"),
-        // Phase 5: hold Wi-Fi out of power save (auto = while the lamp is on). Never by default, so
-        // the drop counters give a baseline before it is tried.
-        SettingDef("wifi_keepalive", I, E, "network", "never", listOf("never", "auto", "always"), note = "note_wifi_keepalive"),
-        // Per wall
-        SettingDef("name", U, SettingDef.Type.TEXT, "unit", min = 1, max = 40),
-        SettingDef("wall", U, N, "unit", "0", min = 0, max = 5),
-        SettingDef("power_on", U, E, "unit", "direct", listOf("standby", "direct", "memory")),
-        // Which corner the connection hint uses on this wall (keystone crop, busy content).
-        SettingDef("net_diag_corner", U, E, "network", "tr", listOf("tl", "tr", "bl", "br")),
-        SettingDef("pic_mode", U, E, "picture", options = listOf("standard", "cinema", "vivid", "custom")),
-        SettingDef("brightness", U, N, "picture", min = 0, max = 100),
-        SettingDef("contrast", U, N, "picture", min = 0, max = 100),
-        SettingDef("saturation", U, N, "picture", min = 0, max = 100),
-        SettingDef("hue", U, N, "picture", min = 0, max = 100),
-        SettingDef("sharpness", U, N, "picture", min = 0, max = 100),
-        SettingDef("color_temp", U, N, "picture", min = 0, max = 2),
-        SettingDef("mirror", U, E, "geometry", options = listOf("front", "rear", "ceiling", "rear_ceiling"), note = "note_mirror"),
-        SettingDef("auto_keystone", U, SettingDef.Type.BOOL, "geometry", note = "note_auto_keystone"),
+        SettingDef("adult_ha_unlock", C, SettingDef.Type.BOOL, ADULT_GROUP, "false", note = "note_adult_ha_unlock",
+            category = R, section = Section.ADULT, order = 40),
+
+        // ---- Projectors (one wall at a time, chosen with the sticky selector) -------------------
+        SettingDef("name", U, SettingDef.Type.TEXT, "unit", min = 1, max = 40,
+            category = P, section = Section.IDENTITY, order = 10),
+        SettingDef("wall", U, N, "unit", "0", min = 0, max = 5,
+            category = P, section = Section.IDENTITY, order = 20),
+        SettingDef("power_on", U, E, "unit", "direct", listOf("standby", "direct", "memory"),
+            category = P, section = Section.IDENTITY, order = 30),
+        SettingDef("pic_mode", U, E, "picture", options = listOf("standard", "cinema", "vivid", "custom"),
+            category = P, section = Section.PICTURE, order = 10),
+        SettingDef("brightness", U, N, "picture", min = 0, max = 100,
+            category = P, section = Section.PICTURE, order = 20),
+        SettingDef("contrast", U, N, "picture", min = 0, max = 100,
+            category = P, section = Section.PICTURE, order = 30),
+        SettingDef("saturation", U, N, "picture", min = 0, max = 100,
+            category = P, section = Section.PICTURE, order = 40),
+        SettingDef("hue", U, N, "picture", min = 0, max = 100,
+            category = P, section = Section.PICTURE, order = 50),
+        SettingDef("sharpness", U, N, "picture", min = 0, max = 100,
+            category = P, section = Section.PICTURE, order = 60),
+        SettingDef("color_temp", U, N, "picture", min = 0, max = 2,
+            category = P, section = Section.PICTURE, order = 70),
+        SettingDef("mirror", U, E, "geometry", options = listOf("front", "rear", "ceiling", "rear_ceiling"), note = "note_mirror",
+            category = P, section = Section.POSITION, order = 10),
+        SettingDef("auto_keystone", U, SettingDef.Type.BOOL, "geometry", note = "note_auto_keystone",
+            category = P, section = Section.POSITION, order = 20),
         // Room plan v7 (T5): the tilt sensor places this projector in the room (wall/ceiling/floor,
         // horizontal/vertical). Off = only what the user chose counts.
-        SettingDef("room_detect", U, SettingDef.Type.BOOL, "geometry", "true", note = "note_room_detect"),
-        // Kinect lab (plan kinect-lab v1, 2.3): shown on the Kinect page, not in Settings.
-        SettingDef("kinect_enabled", U, SettingDef.Type.BOOL, "kinect", "true", note = "note_kinect_enabled"),
-        SettingDef("kinect_tilt", U, N, "kinect", "0", min = -27, max = 27, note = "note_kinect_tilt"),
-        SettingDef("kinect_exp_people", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_exp_people"),
-        SettingDef("kinect_exp_posture", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_exp_posture"),
-        SettingDef("kinect_exp_walls", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_exp_walls"),
+        SettingDef("room_detect", U, SettingDef.Type.BOOL, "geometry", "true", note = "note_room_detect",
+            category = P, section = Section.POSITION, order = 30),
+        // Shared, overridable per wall (a hot corner)
+        SettingDef("alarm_warn_c", I, N, "alarm", "80", min = 50, max = 110,
+            category = P, section = Section.SAFETY, order = 10),
+        SettingDef("alarm_crit_c", I, N, "alarm", "85", min = 50, max = 110,
+            category = P, section = Section.SAFETY, order = 20),
+
+        // ---- Cameras ---------------------------------------------------------------------------
+        // Kinect lab (plan kinect-lab v1, 2.3).
+        SettingDef("kinect_enabled", U, SettingDef.Type.BOOL, "kinect", "true", note = "note_kinect_enabled",
+            category = K, section = Section.PRESENCE, order = 10),
+        SettingDef("kinect_presence", U, SettingDef.Type.BOOL, "kinect", "true", note = "note_kinect_presence",
+            category = K, section = Section.PRESENCE, order = 20),
         // Kinect interactive (plan kinect-interactive v1, phases 3-8), all off by default.
         SettingDef("kinect_interactive", U, E, "kinect", "off",
             options = io.github.bogdanr.polyorama.core.kinect.InteractiveMode.ids, note = "note_kinect_interactive",
             // Pong is a game in the Play row now (plan kinect-pong-game v4 4.3): a saved `pong` reads as off.
-            aliases = mapOf("pong" to "off")),
-        SettingDef("kinect_costume_all", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_costume_all"),
-        SettingDef("kinect_gestures", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_gestures"),
-        SettingDef("kinect_presence", U, SettingDef.Type.BOOL, "kinect", "true", note = "note_kinect_presence"),
-        SettingDef("kinect_calib_check", U, SettingDef.Type.BOOL, "kinect", "true", note = "note_kinect_calib_check"),
+            aliases = mapOf("pong" to "off"),
+            category = K, section = Section.INTERACTION, order = 10),
+        SettingDef("kinect_costume_all", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_costume_all",
+            category = K, section = Section.INTERACTION, order = 20),
+        SettingDef("kinect_gestures", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_gestures",
+            category = K, section = Section.INTERACTION, order = 30),
+        SettingDef("kinect_exp_people", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_exp_people",
+            category = K, section = Section.INTERACTION, order = 40),
+        SettingDef("kinect_exp_posture", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_exp_posture",
+            category = K, section = Section.INTERACTION, order = 50),
+        SettingDef("kinect_exp_walls", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_exp_walls",
+            category = K, section = Section.INTERACTION, order = 60),
+        // Kinect as an NVR camera (plan kinect-nvr-camera v4, rule 1): off by default, one switch.
+        // On = the stream and the event bridge run like an ordinary camera; off = 403, nothing runs.
+        SettingDef("kinect_camera", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_camera",
+            category = K, section = Section.PRESENCE, order = 30),
+        SettingDef("kinect_tilt", U, N, "kinect", "0", min = -27, max = 27, note = "note_kinect_tilt",
+            category = K, section = Section.ALIGNMENT, order = 10),
+        SettingDef("kinect_calib_check", U, SettingDef.Type.BOOL, "kinect", "true", note = "note_kinect_calib_check",
+            category = K, section = Section.ALIGNMENT, order = 20),
+
+        // ---- Connection ------------------------------------------------------------------------
+        // Phase 5: hold Wi-Fi out of power save (auto = while the lamp is on). Never by default, so
+        // the drop counters give a baseline before it is tried.
+        SettingDef("wifi_keepalive", I, E, "network", "never", listOf("never", "auto", "always"), note = "note_wifi_keepalive",
+            category = X, section = Section.WIFI, order = 10),
+        // Connection diagnostics (plan connection-diagnostics v1, phase 2): what a wall shows when a
+        // wall drops. Off by default (mood first); incidents are recorded in every mode.
+        SettingDef("net_diag", I, E, "network", "off", listOf("off", "corner", "full"), note = "note_net_diag",
+            category = X, section = Section.DROPS, order = 10),
+        // Which corner the connection hint uses on this wall (keystone crop, busy content).
+        SettingDef("net_diag_corner", U, E, "network", "tr", listOf("tl", "tr", "bl", "br"),
+            category = X, section = Section.DROPS, order = 20),
+        SettingDef("tz", C, SettingDef.Type.TZ, "clock", "Europe/Bucharest", note = "note_tz",
+            category = X, section = Section.TIME, order = 10),
+        SettingDef("ntp_host", C, SettingDef.Type.HOST, "clock", "", note = "note_ntp",
+            category = X, section = Section.TIME, order = 20),
+        // Photo server (photo gallery plan v3 C1): Immich addresses, home network first. Empty by
+        // default: no address is ever built in. The API key is NOT a setting (per-unit secret file).
+        SettingDef("immich_url", C, SettingDef.Type.URLS, "photos", "", note = "note_immich_url",
+            category = X, section = Section.SERVERS, order = 10),
+        // Art collections (art gallery plan): how much storage each wall gives the small offline
+        // copies of the works (~300 KB each), so a show starts at once and runs without internet.
+        SettingDef("art_cache_mb", C, SettingDef.Type.INT, "photos", "300", min = 50, max = 4000, note = "note_art_cache_mb",
+            category = X, section = Section.SERVERS, order = 20),
+        // NVR (plan kinect-nvr-camera v4, 3.5): where Frigate is, and the camera name this wall uses
+        // there. Empty address = no events are sent (the stream still works). The API key is NOT a
+        // setting (per-unit secret file, like the Immich key).
+        SettingDef("frigate_url", C, SettingDef.Type.URLS, "nvr", "", note = "note_frigate_url",
+            category = X, section = Section.SERVERS, order = 30),
+        // A camera name in Frigate (`kinect_p1`), not an address: TEXT, not HOST.
+        SettingDef("frigate_camera", U, SettingDef.Type.TEXT, "nvr", "", note = "note_frigate_camera",
+            category = X, section = Section.SERVERS, order = 40, min = 0, max = 64),
+
+        // ---- System ----------------------------------------------------------------------------
+        // Home + rooms v3: a projector that is still a home of one (no PIN, nothing configured)
+        // joins the home it finds on the LAN without a code. Off = the code on the wall is required.
+        SettingDef("cluster_auto_join", C, SettingDef.Type.BOOL, "cluster", "true", note = "note_cluster_auto_join",
+            category = S, section = Section.ACCESS, order = 30),
+    )
+
+    /**
+     * Action rows (settings-ia plan v1). [ToolDef.action] is an API path or a `screen:` id the
+     * client opens; [ToolDef.unit] rows act on the wall chosen in the sticky selector.
+     */
+    val tools: List<ToolDef> = listOf(
+        ToolDef("identify", P, Section.IDENTITY, 40, "/api/identify", unit = true, title = "Identify"),
+        ToolDef("apps", P, Section.APPS, 10, "screen:apps", unit = true, title = "Choose apps"),
+        ToolDef("keystone", P, Section.POSITION, 40, "/api/keystone/correct", unit = true, title = "Correct keystone"),
+        ToolDef("kinect_view", K, Section.ALIGNMENT, 30, "screen:camera", unit = true, title = "Live camera"),
+        ToolDef("calibrate", K, Section.ALIGNMENT, 40, "screen:calibrate", unit = true, title = "Calibrate"),
+        ToolDef("net_test", X, Section.DIAGNOSTICS, 10, "screen:nettest", title = "Network test"),
+        ToolDef("status", X, Section.DIAGNOSTICS, 20, "screen:status", title = "Status & telemetry"),
+        ToolDef("logs", X, Section.DIAGNOSTICS, 30, "screen:logs", title = "Logs"),
+        ToolDef("pin", S, Section.ACCESS, 10, "screen:pin", title = "PIN"),
+        ToolDef("tokens", S, Section.ACCESS, 20, "screen:tokens", title = "Phones & tokens"),
+        ToolDef("members", S, Section.MEMBERS, 10, "screen:members", title = "Walls"),
+        ToolDef("maintenance", S, Section.MAINTENANCE, 10, "screen:maintenance", title = "Restart & clean up"),
+        ToolDef("about", S, Section.ABOUT, 10, "screen:about", title = "Version"),
     )
 
     private val byKey = all.associateBy { it.key }
 
+    /**
+     * Row titles (settings-ia plan v1). The tree carries them so the phone, the web UI and the wall
+     * show the same words; a key missing here falls back to the key itself, so a new setting is
+     * never invisible, only untranslated.
+     */
+    val title: Map<String, String> = mapOf(
+        // Room
+        "cluster_name" to "Room name", "lang" to "Language", "display" to "Display layout",
+        "menu_bar" to "Menu bar", "idle" to "When idle", "idle_min" to "Fade after",
+        "standby_idle_min" to "Lamp off after", "presence_on" to "On arrival",
+        "lamp_sun_style" to "Sun look", "lamp_moon_phase" to "Moon phase",
+        "pong_difficulty" to "Difficulty", "pong_points" to "Points to win",
+        "pong_colors" to "Colours", "pong_bot" to "Auto-play", "music_favs" to "Favourites",
+        // Projectors
+        "name" to "Name", "wall" to "Wall number", "power_on" to "Power on",
+        "pic_mode" to "Picture mode", "brightness" to "Brightness", "contrast" to "Contrast",
+        "saturation" to "Saturation", "hue" to "Hue", "sharpness" to "Sharpness",
+        "color_temp" to "Colour temperature", "mirror" to "Orientation",
+        "auto_keystone" to "Auto keystone", "room_detect" to "Place from sensor",
+        "alarm_warn_c" to "Warn above", "alarm_crit_c" to "Critical above",
+        // Cameras
+        "kinect_enabled" to "Kinect", "kinect_presence" to "Presence",
+        "kinect_interactive" to "Interactive", "kinect_costume_all" to "Costume every wall",
+        "kinect_gestures" to "Gestures", "kinect_exp_people" to "People",
+        "kinect_exp_posture" to "Posture", "kinect_exp_walls" to "Walls",
+        "kinect_tilt" to "Tilt", "kinect_calib_check" to "Check alignment",
+        // Connection
+        "wifi_keepalive" to "Wi-Fi keepalive", "net_diag" to "Show drop hint",
+        "net_diag_corner" to "Hint corner", "tz" to "Time zone", "ntp_host" to "Time server",
+        "immich_url" to "Photo server",
+        // System
+        "cluster_auto_join" to "Join automatically",
+    )
+
     fun byKey(key: String): SettingDef? = byKey[key]
+
+    /** Rows of one section, in display order: settings (not hidden) then tools. */
+    fun rows(category: String, section: String): List<Any> =
+        all.filter { it.category == category && it.section == section && !it.hidden }.sortedBy { it.order } +
+            tools.filter { it.category == category && it.section == section }.sortedBy { it.order }
+
+    /** Sections of [category] that actually have a row (no empty sections are ever shown). */
+    fun sections(category: String): List<String> =
+        (Section.order[category] ?: emptyList()).filter { rows(category, it).isNotEmpty() }
+
+    /** Categories that actually have a row. */
+    fun categories(): List<String> = Category.all.filter { sections(it).isNotEmpty() }
+
+    /** One section of the rendered tree; [rows] are [SettingDef] or [ToolDef], in display order. */
+    data class LayoutSection(val id: String, val rows: List<Any>)
+
+    /** One category of the rendered tree. */
+    data class LayoutCategory(val id: String, val sections: List<LayoutSection>)
+
+    /**
+     * The whole settings screen as a tree (settings-ia plan v1). This is the one ordering the phone,
+     * the web UI and the wall's own Settings render; `GET /api/settings` serialises it, so a change
+     * here reaches every screen at once and cannot drift.
+     */
+    fun layout(): List<LayoutCategory> = categories().map { c ->
+        LayoutCategory(c, sections(c).map { s -> LayoutSection(s, rows(c, s)) })
+    }
 
     /**
      * Settings removed in the settings cleanup v1: `ambient` (one rate for the hardware, lower
-     * when hot) and `remote` ("solo"; leave the cluster instead). Calls from older members, HA
+     * when hot) and `remote` ("solo"; leave the cluster). Calls from older members, HA
      * or scripts that still send them are accepted and ignored; old document entries are unused.
      * Lamp plan 2026-10-18: `kinect_presence_wake` and `kinect_presence_off_min` became the
      * cluster's `presence_on` and `standby_idle_min` (one timer, every Kinect).

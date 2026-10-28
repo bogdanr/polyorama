@@ -151,6 +151,23 @@ static void v2_tests(int64_t *tp) {
     CHECK(jump < 40, "v2: outline is a contour walk, no jumps (%d px between points)", jump);
     CHECK(!(p.xflags & (KB_X_CUT_TOP | KB_X_CUT_BOTTOM)), "v2: whole person in view (%x)", p.xflags);
 
+    /* shoulders and knees (owner 2026-10-28: only reliable points). Torso -0.20..0.20, head top 0.70
+     * -> shoulder line 0.40; legs apart at +-0.19 */
+    {
+        const kb_xpoint *s0 = xpt(&p, KB_PT_SHOULDER0), *s1 = xpt(&p, KB_PT_SHOULDER1);
+        const kb_xpoint *k0 = xpt(&p, KB_PT_KNEE0), *k1 = xpt(&p, KB_PT_KNEE1);
+        printf("v2 shoulders %.2f,%.2f c%.2f / %.2f,%.2f c%.2f knees %.2f,%.2f c%.2f / %.2f,%.2f c%.2f\n",
+               s0->x, s0->y, s0->conf, s1->x, s1->y, s1->conf, k0->x, k0->y, k0->conf, k1->x, k1->y, k1->conf);
+        CHECK(s0->conf >= 0.9f && s1->conf >= 0.9f, "v2: both shoulders seen (%.2f %.2f)", s0->conf, s1->conf);
+        CHECK(s0->x < -0.08f && s0->x > -0.24f && s1->x > 0.08f && s1->x < 0.26f, "v2: shoulders at the torso's sides (%.2f %.2f)",
+              s0->x, s1->x);
+        CHECK(fabsf(s0->y - 0.41f) < 0.06f && fabsf(s1->y - 0.41f) < 0.06f, "v2: shoulder height %.2f %.2f", s0->y, s1->y);
+        CHECK(k0->conf >= 0.9f && k1->conf >= 0.9f, "v2: both knees seen (%.2f %.2f)", k0->conf, k1->conf);
+        CHECK(k0->x < -0.1f && k1->x > 0.1f, "v2: knees on their legs (%.2f %.2f)", k0->x, k1->x);
+        CHECK(fabsf(k0->y + 0.54f) < 0.06f && fabsf(k1->y + 0.54f) < 0.06f, "v2: knee height %.2f %.2f", k0->y, k1->y);
+        CHECK(!(p.xflags & KB_X_LEG_UP), "v2: standing person has no lifted leg");
+    }
+
     /* 2. record: KBF1 unchanged, KBX2 after it */
     static uint8_t rec[KB_REC2_MAX];
     int n1 = kb_record(&r, 1, rec, sizeof rec);
@@ -200,6 +217,33 @@ static void v2_tests(int64_t *tp) {
           r.count ? r.p[0].pt[KB_PT_HEAD].y : -9, head_level);
     float fl0 = kb_measure_floor2(grid, 0, 0), fl1 = kb_measure_floor2(flip, 0, 180);
     CHECK(fabsf(fl0 - fl1) < 0.03f || (fl0 < 0 && fl1 < 0), "v2: floor with roll %.2f vs %.2f", fl1, fl0);
+
+    /* 4b. a lifted leg is a leg, not a hand (p1 2026-10-19: "hand fast" when lifting a leg). Right
+     * thigh slopes forward from the hip to a knee 0.4 m in front, shin hangs from it, foot off the floor */
+    kb_reset();
+    for (int f = 0; f < 3; f++) {
+        fwall(3600);
+        fbox(-0.10f, 0.10f, 0.45f, 0.70f, 3.0f);
+        fbox(-0.20f, 0.20f, -0.20f, 0.45f, 3.0f);
+        fbox(-0.30f, -0.08f, -1.00f, -0.20f, 3.0f);                 /* standing leg */
+        for (int k = 0; k <= 16; k++)                                /* thigh, far to near */
+            fbox(0.08f, 0.30f, -0.30f, -0.10f - 0.004f * k, 2.98f - 0.025f * k);
+        fbox(0.08f, 0.30f, -0.62f, -0.18f, 2.58f);                   /* shin */
+        fpack(0);
+        kb_step_full(grid, fpacked, t += 33, &r);
+    }
+    CHECK(r.count == 1, "v2 leg: one person (%d)", r.count);
+    if (r.count == 1) {
+        const kb_person *q = &r.p[0];
+        const kb_xpoint *k0 = xpt(q, KB_PT_KNEE0), *k1 = xpt(q, KB_PT_KNEE1), *pe = xpt(q, KB_PT_PELVIS);
+        const kb_xpoint *lk = fabsf(k0->z - pe->z) > fabsf(k1->z - pe->z) ? k0 : k1;
+        printf("v2 leg xflags=%x knees %.2f,%.2f,%.2f / %.2f,%.2f,%.2f pelvis z %.2f feet y %.2f %.2f\n", q->xflags,
+               k0->x, k0->y, k0->z, k1->x, k1->y, k1->z, pe->z, xpt(q, KB_PT_FOOT0)->y, xpt(q, KB_PT_FOOT1)->y);
+        CHECK(q->xflags & KB_X_LEG_UP, "v2 leg: lifted leg found (%x)", q->xflags);
+        CHECK(!(q->xflags & (KB_X_HAND0 | KB_X_HAND1)), "v2 leg: no hand on the lifted leg (%x)", q->xflags);
+        CHECK(fabsf(lk->z - pe->z) > 0.25f && lk->x > 0.05f && lk->y > -0.40f, "v2 leg: lifted knee forward and up (%.2f,%.2f,%.2f)",
+              lk->x, lk->y, lk->z);
+    }
 
     /* 5. depth-dependent threshold: a hand 8 cm in front of a near wall is only seen in mode 1 */
     fwall(1500);

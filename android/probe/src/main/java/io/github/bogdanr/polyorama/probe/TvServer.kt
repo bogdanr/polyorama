@@ -1,5 +1,7 @@
 package io.github.bogdanr.polyorama.probe
 
+import android.content.Context
+
 /**
  * Plan B4: direct client for the Allwinner tvserver HIDL service
  * (vendor.aw.homlet.tvsystem.tvserver@1.0::ITvServer/default), the backend the OEM settings app
@@ -85,12 +87,76 @@ object TvServer {
     }
 
     /** AC power-on behaviour (AwTvSystemTypes.EnumPowerMode): 0 standby, 1 direct (boot on power), 2 memory
-     *  (last state). factoryGetPowerMode 136 / factorySetPowerMode 135. Setter is owner-gated in HttpServer. */
+     *  (last state). Setter is owner-gated in HttpServer.
+     *
+     *  The HIDL transaction codes are per firmware: the HY450 (H726, Android 14) interface inserts
+     *  extra methods before factorySet/GetPowerMode, shifting every later code. Verified by
+     *  disassembling BpHwTvServer::_hidl_factorySetPowerMode in each vendor lib:
+     *    HY300 (SDK 30): set 135 / get 136      HY450 (SDK 34): set 152 / get 153 */
     val POWER_MODES = mapOf(0 to "standby", 1 to "direct", 2 to "memory")
-    fun getPowerMode(): Int = int(136)
+    private val RAW_PAIRS = listOf(135 to 136, 152 to 153)
+    @Volatile private var rawPair: Pair<Int, Int>? = null
+
+    private fun pair(): Pair<Int, Int> {
+        rawPair?.let { return it }
+        val guess = if (android.os.Build.VERSION.SDK_INT >= 34) RAW_PAIRS[1] else RAW_PAIRS[0]
+        for (p in listOf(guess) + RAW_PAIRS) {
+            val v = runCatching { int(p.second) }.getOrNull()
+            if (v != null && v in POWER_MODES) { rawPair = p; return p }
+        }
+        return guess
+    }
+
+    fun getPowerMode(): Int = int(pair().second)
     fun setPowerMode(v: Int): Int {
         require(v in POWER_MODES) { "power mode must be 0..2" }
-        return int(135, v)
+        return int(pair().first, v)
+    }
+
+    // ---- Vendor framework path, same calls the agent uses (agent TvSystem.kt) --------------------
+    // com.softwinner.tv.AwTvSystemManager is a public class on the boot classpath of both firmwares
+    // (verified in /system/framework/com.softwinner.tv.jar on HY300 SDK 30 and HY450 SDK 34: same
+    // getInstance(Context) / getPowerOnMode() / setPowerOnMode(EnumPowerMode) / getEnv / setEnv
+    // signatures, EnumPowerMode STANDBY=0 DIRECT=1 MEMORY=2). It resolves the HIDL code itself, so
+    // it is the firmware-independent path; the raw pair above is the fallback.
+    private const val FW_CLASS = "com.softwinner.tv.AwTvSystemManager"
+    private const val FW_ENUM = "com.softwinner.tv.common.AwTvSystemTypes\$EnumPowerMode"
+    private val FW_FIELDS = mapOf(0 to "E_AW_POWER_MODE_STANDBY", 1 to "E_AW_POWER_MODE_DIRECT", 2 to "E_AW_POWER_MODE_MEMORY")
+
+    /**
+     * Why the framework path failed, for `/tv` on a unit with no adb. The vendor class lives in a
+     * boot-classpath jar that is not part of the platform API, so on Android 11+ the hidden-API
+     * policy can refuse it even though the class loads. The message is the only way to tell that
+     * apart from "the firmware does not have it".
+     */
+    @Volatile var fwError: String? = null
+        private set
+
+    private fun fwManager(ctx: Context): Any? = runCatching {
+        Class.forName(FW_CLASS).getMethod("getInstance", Context::class.java).invoke(null, ctx.applicationContext)
+    }.onFailure { fwError = "getInstance: ${it.javaClass.simpleName}: ${it.message}" }.getOrNull()
+
+    fun fwGetPowerMode(ctx: Context): Int? {
+        val m = fwManager(ctx) ?: return null
+        return runCatching {
+            val e = Class.forName(FW_CLASS).getMethod("getPowerOnMode").invoke(m) ?: return null
+            e.javaClass.getMethod("getValue").invoke(e) as Int
+        }.onFailure { fwError = "getPowerOnMode: ${it.javaClass.simpleName}: ${it.message}" }.getOrNull()
+    }
+
+    fun fwSetPowerMode(ctx: Context, v: Int): Int? {
+        val m = fwManager(ctx) ?: return null
+        val field = FW_FIELDS[v] ?: return null
+        val e = runCatching { Class.forName(FW_ENUM).getField(field).get(null) }.getOrNull() ?: return null
+        return runCatching {
+            Class.forName(FW_CLASS).getMethod("setPowerOnMode", e.javaClass).invoke(m, e) as Int
+        }.getOrNull()
+    }
+
+    /** The u-boot variable tvserver writes the mode into (see CSystemCtrl::setPowerMode). */
+    fun fwEnvGet(ctx: Context, key: String): String? {
+        val m = fwManager(ctx) ?: return null
+        return runCatching { Class.forName(FW_CLASS).getMethod("getEnv", String::class.java).invoke(m, key) as String? }.getOrNull()
     }
 
     // ---- PQ 19: light source enable (AwTvSystemManager.setBacklightEnable -> setPQValue(19, 0|1)).
@@ -186,19 +252,40 @@ object TvServer {
     private fun guarded(what: String, f: () -> String): String = try {
         f()
     } catch (e: Throwable) {
-        val c = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
-        "error $what: ${c.javaClass.name}: ${c.message}\n"
+        "error $what: ${short(e)}\n"
     }
 
-    fun report(): String = guarded("report") {
-        buildString {
-            appendLine("# tvserver ($IFACE)")
-            appendLine("picture_mode=${getMode()}")
-            for ((id, n) in PQ_NAMES) appendLine("pq.$id.$n=${getPq(id)}")
-            appendLine("panel.mirror=${getMirror()}")
-            appendLine("power_mode=${runCatching { getPowerMode() }.getOrElse { "error ${it.javaClass.simpleName}" }}")
-            appendLine("persist.sys.panelvalue=${Sys.getprop("persist.sys.panelvalue")}")
+    /** Compact one-line cause, unwrapping reflection wrappers. */
+    private fun short(e: Throwable): String {
+        val c = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
+        return "${c.javaClass.simpleName}: ${c.message}"
+    }
+
+    /**
+     * The raw HIDL half is guarded per call, not as one block: on the HY450 (p4) the tvserver
+     * binder answers -61 to every call from the probe uid, and a single failure used to abort the
+     * whole report -- losing the framework fields, which are the only ones that work there and the
+     * only way to check BOOTMODE on a unit with no adb.
+     */
+    fun report(ctx: Context? = null): String = buildString {
+        appendLine("# tvserver ($IFACE)")
+        val mode = runCatching { getMode() }
+        mode.fold(
+            onSuccess = { appendLine("picture_mode=$it") },
+            onFailure = { appendLine("hidl=unavailable (${short(it)})") }
+        )
+        if (mode.isSuccess) {
+            for ((id, n) in PQ_NAMES) appendLine("pq.$id.$n=${runCatching { getPq(id) }.getOrElse { "error ${short(it)}" }}")
+            appendLine("panel.mirror=${runCatching { getMirror() }.getOrElse { "error ${short(it)}" }}")
+            appendLine("power_mode=${runCatching { getPowerMode() }.getOrElse { "error ${short(it)}" }}")
         }
+        if (ctx != null) {
+            val fw = fwGetPowerMode(ctx)
+            appendLine("power_mode_fw=${fw ?: "unavailable"}")
+            if (fw == null) appendLine("power_mode_fw_error=${fwError ?: "unknown"}")
+            appendLine("BOOTMODE=${fwEnvGet(ctx, "BOOTMODE") ?: "unavailable"}")
+        }
+        appendLine("persist.sys.panelvalue=${Sys.getprop("persist.sys.panelvalue")}")
     }
 
     fun httpSetPq(id: Int?, v: Int?) = guarded("pq") {
@@ -209,10 +296,14 @@ object TvServer {
         if (name.isNullOrEmpty()) return@guarded "need ?name=<mode>\n"
         val r = setMode(name); "set mode=$name rc=$r now=${getMode()}\n"
     }
-    fun httpSetPowerMode(v: Int?) = guarded("power") {
+    fun httpSetPowerMode(ctx: Context?, v: Int?) = guarded("power") {
         if (v == null) return@guarded "need ?mode=0..2 (0 standby, 1 direct, 2 memory)\n"
-        val r = setPowerMode(v); val now = getPowerMode()
-        "set power_mode=$v rc=$r now=$now (${POWER_MODES[now]})\n"
+        // Framework first (firmware independent), raw HIDL pair as the fallback.
+        val fw = ctx?.let { fwSetPowerMode(it, v) }
+        val rc = fw ?: setPowerMode(v)
+        val now = ctx?.let { fwGetPowerMode(it) } ?: getPowerMode()
+        "set power_mode=$v rc=$rc via=${if (fw != null) "framework" else "hidl"} now=$now (${POWER_MODES[now]})\n" +
+            "BOOTMODE=${ctx?.let { fwEnvGet(it, "BOOTMODE") } ?: "n/a"}\n"
     }
     fun httpSetMirror(v: Int?) = guarded("mirror") {
         if (v == null) return@guarded "need ?v=0..3\n"
@@ -230,6 +321,20 @@ object TvServer {
             "pq" -> httpSetPq(args.getOrNull(1)?.toIntOrNull(), args.getOrNull(2)?.toIntOrNull())
             "mode" -> httpSetMode(args.getOrNull(1))
             "mirror" -> httpSetMirror(args.getOrNull(1)?.toIntOrNull())
+            // Framework-path probe, for comparing app uid (hidden-API policy applies) with shell
+            // (app_process, no policy): `app_process / io.github...probe.TvServer fw`
+            "fw" -> {
+                val ctx = try {
+                    val at = Class.forName("android.app.ActivityThread")
+                    val cur = at.getMethod("currentApplication").invoke(null)
+                    cur?.javaClass?.getMethod("getApplicationContext")?.invoke(cur) as? Context
+                } catch (e: Throwable) { null }
+                val v = ctx?.let { fwGetPowerMode(it) }
+                "has_framework=${runCatching { Class.forName(FW_CLASS); true }.getOrElse { false }}\n" +
+                    "fw_get=${v ?: "null"}\n" +
+                    "fw_error=${fwError ?: "none"}\n" +
+                    "bootmode=${ctx?.let { fwEnvGet(it, "BOOTMODE") } ?: "no ctx"}\n"
+            }
             else -> guarded("report") {
                 buildString {
                     appendLine("picture_mode=${getMode()}")

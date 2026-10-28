@@ -1,0 +1,15 @@
+{
+  "id": "deep-sea",
+  "engine": 1,
+  "version": "1",
+  "name": {"en": "Deep sea", "ro": "Adâncuri"},
+  "hint": {"en": "Light from above, glowing jellyfish rising through the dark"},
+  "row": "discover",
+  "fps": 20,
+  "settings": [
+    {"key": "depth", "label": {"en": "Depth", "ro": "Adâncime"}, "options": ["shallow", "deep", "abyss"], "values": [0.0, 0.5, 1.0], "default": "deep"},
+    {"key": "jellies", "label": {"en": "Jellyfish", "ro": "Meduze"}, "options": ["2", "8", "20"], "default": "8"}
+  ],
+  "look": {"grade": "abyss", "bloom": 0.8, "exposure": "dim"},
+  "sprites": {"count": 140, "blend": "add"}
+}

@@ -11,7 +11,7 @@ class GalleryTest {
     fun sceneDefaultsToTheFirstCollection() {
         val d = Scenes.GALLERY
         assertEquals("c1", d.option(d.defaults(), "collection"))
-        assertEquals(listOf(Gallery.ALL) + PhotoBook.SLOTS, d.settings[d.index("collection")].options)
+        assertEquals(listOf(Gallery.ALL) + PhotoBook.SLOTS + io.github.bogdanr.polyorama.core.gallery.ArtShelf.SLOTS, d.settings[d.index("collection")].options)
         assertEquals(25_000L, Gallery.intervalMs(d.option(d.defaults(), "pace")))
         assertEquals(5, Gallery.frameCount(d.option(d.defaults(), "frames")))
     }

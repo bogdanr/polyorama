@@ -6,12 +6,11 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
+import android.opengl.GLES30
 import android.view.Surface
 import io.github.bogdanr.polyorama.agent.AgentLog
+import io.github.bogdanr.polyorama.agent.scene.gfx.Gfx
 import io.github.bogdanr.polyorama.core.video.VideoClip
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.nio.FloatBuffer
 
 /**
  * MediaCodec -> SurfaceTexture -> GLES for the ambient video player (plan curtain-shadows v1, B0).
@@ -26,28 +25,44 @@ import java.nio.FloatBuffer
 internal class VideoGl {
 
     // --- shader ---------------------------------------------------------------------------
+    //
+    // Attribute-less geometry (gl_VertexID), the same pattern as FrameFade and the other scenes.
+    // Client-side vertex arrays (glVertexAttribPointer with a Buffer) do not rasterise on this
+    // Mali driver inside an ES 3.0 context: glDrawArrays returned GL_NO_ERROR and the wall stayed
+    // black, even with a solid-colour fragment shader.
 
     private val vs = """
-        attribute vec2 a_pos;
-        attribute vec2 a_uv;
+        #version 300 es
+        uniform vec4 u_rect;   // cx, cy, halfW, halfH in NDC
+        uniform vec4 u_crop;   // u0, v0, u1, v1 (v0 = top of the source)
         uniform mat4 u_st;
-        varying vec2 v_uv;
+        out vec2 v_uv;
+        const vec2 C[4] = vec2[4](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(1.0, 1.0));
         void main() {
-            gl_Position = vec4(a_pos, 0.0, 1.0);
-            v_uv = (u_st * vec4(a_uv, 0.0, 1.0)).xy;
+            vec2 c = C[gl_VertexID];
+            gl_Position = vec4(u_rect.xy + (c * 2.0 - 1.0) * u_rect.zw, 0.0, 1.0);
+            // Source coordinate, y down from the top of the crop.
+            float sy = mix(u_crop.y, u_crop.w, 1.0 - c.y);
+            // The decoder's texture is stored bottom-up (v = 0 is the bottom row) and
+            // getTransformMatrix() returns the identity on this SoC (checked on p2: all 16
+            // values 1/0), so the flip has to happen here. Without it the picture is upside down.
+            vec2 uv = vec2(mix(u_crop.x, u_crop.z, c.x), 1.0 - sy);
+            v_uv = (u_st * vec4(uv, 0.0, 1.0)).xy;
         }
     """.trimIndent()
 
     private val fs = """
-        #extension GL_OES_EGL_image_external : require
+        #version 300 es
+        #extension GL_OES_EGL_image_external_essl3 : require
         precision mediump float;
-        varying vec2 v_uv;
+        in vec2 v_uv;
         uniform samplerExternalOES u_tex;
         uniform float u_desat, u_contrast, u_bright, u_gamma, u_tint;
         uniform float u_thresh, u_invert, u_vig, u_alpha;
+        out vec4 o;
 
         void main() {
-            vec4 src = texture2D(u_tex, v_uv);
+            vec4 src = texture(u_tex, v_uv);
             vec3 c = src.rgb;
             float l = dot(c, vec3(0.299, 0.587, 0.114));
             c = mix(c, vec3(l), u_desat);
@@ -68,13 +83,14 @@ internal class VideoGl {
                 float e = length(d) / 0.30;
                 c *= 1.0 - u_vig * smoothstep(0.0, 1.0, e);
             }
-            gl_FragColor = vec4(c * u_alpha, 1.0);
+            o = vec4(c, u_alpha);
         }
     """.trimIndent()
 
     private var prog = 0
-    private var aPos = 0
-    private var aUv = 0
+    private var vao = 0
+    private var uRect = 0
+    private var uCrop = 0
     private var uSt = 0
     private var uTex = 0
     private var uDesat = 0
@@ -94,12 +110,8 @@ internal class VideoGl {
     private var freezeW = 0
     private var freezeH = 0
     private var freezeProg = 0
-    private var fPos = 0
-    private var fUv = 0
+    private var freezeVao = 0
     private var fAlpha = 0
-
-    private val quadVerts: FloatBuffer = floats(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
-    private val quadUv: FloatBuffer = floats(floatArrayOf(0f, 1f, 1f, 1f, 0f, 0f, 1f, 0f))
 
     // --- decoder --------------------------------------------------------------------------
 
@@ -120,15 +132,39 @@ internal class VideoGl {
     @Volatile var failed: Boolean = false
         private set
 
-    private val stMatrix = FloatArray(16)
+    /** Diagnostics for `/api/video`: frames pulled into the texture, and the last GL error. */
+    @Volatile var frames: Long = 0L
+        private set
+    /** Frames the decoder actually handed to the surface (output buffers released for display). */
+    @Volatile var decoded: Long = 0L
+        private set
+    /** `updateTexImage` calls that brought a *new* image (the SurfaceTexture timestamp moved). */
+    @Volatile var newFrames: Long = 0L
+        private set
+    /** Last SurfaceTexture timestamp in ns (0 = the surface never received a frame). */
+    @Volatile var lastTs: Long = 0L
+        private set
+    @Volatile var lastError: String = ""
+        private set
+
+    init {
+        VideoLibrary.glFrames = 0L
+        VideoLibrary.glDecoded = 0L
+        VideoLibrary.glNew = 0L
+        VideoLibrary.glError = ""
+    }
+
+    private val stMatrix = FloatArray(16).also { android.opengl.Matrix.setIdentityM(it, 0) }
+    private var stLogged = false
 
     // --- lifecycle (GL thread) ------------------------------------------------------------
 
     fun created() {
         if (prog != 0) return
         prog = build(vs, fs)
-        aPos = GLES20.glGetAttribLocation(prog, "a_pos")
-        aUv = GLES20.glGetAttribLocation(prog, "a_uv")
+        vao = Gfx.vao()
+        uRect = GLES20.glGetUniformLocation(prog, "u_rect")
+        uCrop = GLES20.glGetUniformLocation(prog, "u_crop")
         uSt = GLES20.glGetUniformLocation(prog, "u_st")
         uTex = GLES20.glGetUniformLocation(prog, "u_tex")
         uDesat = GLES20.glGetUniformLocation(prog, "u_desat")
@@ -152,7 +188,9 @@ internal class VideoGl {
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, 0)
 
         val st = SurfaceTexture(texId)
-        st.setOnFrameAvailableListener { frameReady = true }
+        // The GL thread has no Looper, so a listener with no Handler would never fire. Post it on
+        // the main looper (the flag is only an optimisation; update() pulls every frame anyway).
+        st.setOnFrameAvailableListener({ frameReady = true }, android.os.Handler(android.os.Looper.getMainLooper()))
         surfaceTexture = st
         surface = Surface(st)
     }
@@ -176,9 +214,17 @@ internal class VideoGl {
             GLES20.glDeleteProgram(freezeProg)
             freezeProg = 0
         }
+        if (freezeVao != 0) {
+            GLES30.glDeleteVertexArrays(1, intArrayOf(freezeVao), 0)
+            freezeVao = 0
+        }
         if (prog != 0) {
             GLES20.glDeleteProgram(prog)
             prog = 0
+        }
+        if (vao != 0) {
+            GLES30.glDeleteVertexArrays(1, intArrayOf(vao), 0)
+            vao = 0
         }
     }
 
@@ -246,6 +292,11 @@ internal class VideoGl {
             codec = c
 
             var sawEos = false
+            // Presentation clock: the pts of the first frame shown in this pass, and the wall
+            // time it was due. Without it the decoder runs flat out (measured on p2: ~230 fps
+            // for a 12 fps clip, ~19x) and the wall shows a blur of dropped frames.
+            var baseUs = -1L
+            var baseNs = 0L
             while (running) {
                 if (!sawEos) {
                     val iIdx = c.dequeueInputBuffer(10_000)
@@ -265,14 +316,35 @@ internal class VideoGl {
                 if (oIdx >= 0) {
                     val pts = info.presentationTimeUs
                     // drop the frames before the in-point that a keyframe seek lands on
-                    val show = pts >= startUs - 1000 && (endUs <= 0L || pts < endUs)
+                    var show = pts >= startUs - 1000 && (endUs <= 0L || pts < endUs)
+                    if (show) {
+                        // Hold the frame until its pts is due. The decoder otherwise releases
+                        // buffers as fast as it can (measured ~19x real time on p2), so the wall
+                        // shows a fast-forward blur instead of the clip.
+                        if (baseUs < 0L) { baseUs = pts; baseNs = System.nanoTime() }
+                        val dueNs = baseNs + (pts - baseUs) * 1000L
+                        val waitMs = (dueNs - System.nanoTime()) / 1_000_000L
+                        if (waitMs > 0L) {
+                            try { Thread.sleep(minOf(waitMs, 250L)) } catch (_: InterruptedException) {}
+                        } else if (waitMs < -500L) {
+                            // more than half a second behind (a slow first frame, a GC pause):
+                            // re-base the clock instead of racing to catch up.
+                            baseUs = pts; baseNs = System.nanoTime()
+                        }
+                        show = running
+                    }
                     c.releaseOutputBuffer(oIdx, show)
+                    if (show) {
+                        decoded++
+                        VideoLibrary.glDecoded = decoded
+                    }
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
                         if (!loop || !running) break
                         // restart at the in-point: flush, seek, decode again
                         try { c.flush() } catch (_: Exception) {}
                         ex.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
                         sawEos = false
+                        baseUs = -1L
                     }
                 } else if (oIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     // nothing to do: the SurfaceTexture is already sized by the decoder
@@ -293,13 +365,26 @@ internal class VideoGl {
     /** Pull the newest decoded frame into the texture. Returns true when a frame was taken. */
     fun update(): Boolean {
         val st = surfaceTexture ?: return false
-        if (!frameReady) return false
-        frameReady = false
+        // Do not gate on the listener: on this SoC the GL thread has no Looper and the callback
+        // can be missed. updateTexImage() is a cheap no-op when no new frame is pending.
         try {
             st.updateTexImage()
             st.getTransformMatrix(stMatrix)
+            if (!stLogged) {
+                stLogged = true
+                AgentLog.add("video: st=" + stMatrix.joinToString(",") { "%.3f".format(it) })
+            }
+            val ts = st.timestamp
+            if (ts != lastTs) { lastTs = ts; newFrames++; VideoLibrary.glNew = newFrames }
+            frameReady = false
+            frames++
+            VideoLibrary.glFrames = frames
             return true
         } catch (e: Exception) {
+            if (lastError.isEmpty()) {
+                lastError = e.message ?: e.javaClass.simpleName
+                VideoLibrary.glError = lastError
+            }
             return false
         }
     }
@@ -312,15 +397,19 @@ internal class VideoGl {
              u0: Float, v0: Float, u1: Float, v1: Float,
              look: io.github.bogdanr.polyorama.core.video.VideoLook, alpha: Float) {
         if (prog == 0 || texId == 0) return
-        // quad vertices in NDC, then the crop applied to the texture coordinates
-        val v = floatArrayOf(
-            cx - hw, cy - hh, cx + hw, cy - hh, cx - hw, cy + hh, cx + hw, cy + hh,
-        )
-        val t = floatArrayOf(u0, v1, u1, v1, u0, v0, u1, v0)
-        val vb = floats(v)
-        val tb = floats(t)
+        // Own the GL state: the scene drawn before this one may have left blending, scissor,
+        // depth test or a colour mask behind, and a multiply blend (GL_ZERO, GL_SRC_COLOR, used
+        // by FrameFade and the adult scenes) turns this quad black on a black wall.
+        GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
+        GLES20.glColorMask(true, true, true, true)
+        while (GLES20.glGetError() != GLES20.GL_NO_ERROR) { /* drop stale errors */ }
 
         GLES20.glUseProgram(prog)
+        GLES20.glUniform4f(uRect, cx, cy, hw, hh)
+        GLES20.glUniform4f(uCrop, u0, v0, u1, v1)
         GLES20.glUniformMatrix4fv(uSt, 1, false, stMatrix, 0)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId)
@@ -335,13 +424,11 @@ internal class VideoGl {
         GLES20.glUniform1f(uVig, look.vignette.toFloat())
         GLES20.glUniform1f(uAlpha, alpha.coerceIn(0f, 1f))
 
-        GLES20.glEnableVertexAttribArray(aPos)
-        GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 0, vb)
-        GLES20.glEnableVertexAttribArray(aUv)
-        GLES20.glVertexAttribPointer(aUv, 2, GLES20.GL_FLOAT, false, 0, tb)
+        // No attributes: the vertex shader builds the quad from gl_VertexID, so the empty VAO is
+        // all the draw needs (the same pattern as FrameFade).
+        GLES30.glBindVertexArray(vao)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-        GLES20.glDisableVertexAttribArray(aPos)
-        GLES20.glDisableVertexAttribArray(aUv)
+        GLES30.glBindVertexArray(0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, 0)
     }
 
@@ -379,28 +466,20 @@ internal class VideoGl {
     fun drawFreeze(alpha: Float) {
         if (freezeTex == 0 || freezeW == 0) return
         if (freezeProg == 0) {
-            freezeProg = build(
-                "attribute vec2 a_pos; attribute vec2 a_uv; varying vec2 v_uv;" +
-                    "void main(){ gl_Position = vec4(a_pos, 0.0, 1.0); v_uv = a_uv; }",
-                "precision mediump float; varying vec2 v_uv; uniform sampler2D u_tex; uniform float u_alpha;" +
-                    "void main(){ vec4 c = texture2D(u_tex, v_uv); gl_FragColor = vec4(c.rgb * u_alpha, 1.0); }",
-            )
-            fPos = GLES20.glGetAttribLocation(freezeProg, "a_pos")
-            fUv = GLES20.glGetAttribLocation(freezeProg, "a_uv")
+            freezeProg = build(FREEZE_VS, FREEZE_FS)
             fAlpha = GLES20.glGetUniformLocation(freezeProg, "u_alpha")
+            freezeVao = Gfx.vao()
         }
+        GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
         GLES20.glUseProgram(freezeProg)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, freezeTex)
         GLES20.glUniform1i(GLES20.glGetUniformLocation(freezeProg, "u_tex"), 0)
         GLES20.glUniform1f(fAlpha, alpha.coerceIn(0f, 1f))
-        GLES20.glEnableVertexAttribArray(fPos)
-        GLES20.glVertexAttribPointer(fPos, 2, GLES20.GL_FLOAT, false, 0, quadVerts)
-        GLES20.glEnableVertexAttribArray(fUv)
-        GLES20.glVertexAttribPointer(fUv, 2, GLES20.GL_FLOAT, false, 0, quadUv)
+        GLES30.glBindVertexArray(freezeVao)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-        GLES20.glDisableVertexAttribArray(fPos)
-        GLES20.glDisableVertexAttribArray(fUv)
+        GLES30.glBindVertexArray(0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
     }
 
@@ -431,8 +510,23 @@ internal class VideoGl {
         return s
     }
 
-    private fun floats(a: FloatArray): FloatBuffer =
-        ByteBuffer.allocateDirect(a.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
-            put(a); position(0)
-        }
+    private companion object {
+        // Attribute-less, like the main quad: client-side vertex arrays do not rasterise on this
+        // Mali driver inside an ES 3.0 context (see the note at the top of the class).
+        const val FREEZE_VS = """#version 300 es
+            out vec2 v_uv;
+            const vec2 C[4] = vec2[4](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(1.0, 1.0));
+            void main() {
+                vec2 c = C[gl_VertexID];
+                gl_Position = vec4(c * 2.0 - 1.0, 0.0, 1.0);
+                v_uv = c;
+            }"""
+        const val FREEZE_FS = """#version 300 es
+            precision mediump float;
+            in vec2 v_uv;
+            uniform sampler2D u_tex;
+            uniform float u_alpha;
+            out vec4 o;
+            void main() { o = vec4(texture(u_tex, v_uv).rgb * u_alpha, 1.0); }"""
+    }
 }

@@ -21,8 +21,20 @@ class Request(
     val target: String = path,
     /** Raw body bytes (signature, proxy). */
     val body: ByteArray = ByteArray(0),
+    /** Set when the body was streamed to a file instead of memory (clip upload). */
+    val upload: java.io.File? = null,
 ) {
     class Bad(msg: String, val status: String = "400 Bad Request") : Exception(msg)
+
+    /**
+     * A streamed-body sink: called once the request line and headers are known, before the body
+     * is read. Return a file to have the body written straight to it (never through memory, so
+     * a 200 MB clip costs 200 MB of disk and nothing of the 495 MB of RAM), or null to read the
+     * body the normal way. [headers] and [args] are available so the caller can authorise first.
+     */
+    fun interface Sink {
+        fun open(path: String, len: Long, headers: Map<String, String>, args: Map<String, String>): java.io.File?
+    }
 
     fun header(name: String): String? = headers[name.lowercase()]
 
@@ -42,8 +54,19 @@ class Request(
         const val MAX_BODY = 16 * 1024
         /** Signed peer calls (cluster document sync, proxied writes) may carry more (cluster plan C3.1). */
         const val MAX_PEER_BODY = 512 * 1024
+        /** A streamed upload (a clip for the video player): 512 MB, the unit's free space is the real limit. */
+        const val MAX_UPLOAD = 512L * 1024 * 1024
+        /** `/api/moods/…` and `/mcp`: a whole mood pack ([io.github.bogdanr.polyorama.core.mood.MoodPack.MAX_BYTES] plus JSON overhead). */
+        const val MAX_MOOD_BODY = 34 * 1024 * 1024
+        /** `/api/room/plan`: one Planner document ([io.github.bogdanr.polyorama.core.room.RoomPlan.MAX_CHARS] plus the apply lines). */
+        const val MAX_PLAN_BODY = 256 * 1024
+        /** `/api/music/file`: one preset, the catalogue or a thumbnail (`poly music-push`). */
+        const val MAX_MUSIC_FILE = 4 * 1024 * 1024
 
-        fun read(input: InputStream, remote: String): Request? {
+        /**
+         * A streamed-body sink: see [Request.Sink].
+         */
+        fun read(input: InputStream, remote: String, sink: Sink? = null): Request? {
             val inp = if (input is BufferedInputStream) input else BufferedInputStream(input)
             val requestLine = line(inp) ?: return null
             val headers = mutableMapOf<String, String>()
@@ -62,22 +85,64 @@ class Request(
             val args = linkedMapOf<String, String>()
             parseForm(target.substringAfter('?', ""), args)
 
-            val len = headers["content-length"]?.toIntOrNull() ?: 0
-            val max = if (headers.containsKey("x-polyorama-peer")) MAX_PEER_BODY else MAX_BODY
+            val path = decode(target.substringBefore('?')).trimEnd('/').ifEmpty { "/" }
+            val len = headers["content-length"]?.toLongOrNull() ?: 0L
+
+            // A streamed upload: the body goes straight to disk, so a big clip never has to fit in
+            // memory (and the 16 KB cap below does not apply). The sink decides whether to take it.
+            if (len > 0 && sink != null) {
+                val dest = sink.open(path, len, headers, args)
+                if (dest != null) {
+                    if (len > MAX_UPLOAD) {
+                        dest.delete()
+                        throw Bad("upload larger than ${MAX_UPLOAD / (1024 * 1024)} MB", "413 Payload Too Large")
+                    }
+                    var got = 0L
+                    try {
+                        java.io.BufferedOutputStream(java.io.FileOutputStream(dest), 64 * 1024).use { out ->
+                            val buf = ByteArray(64 * 1024)
+                            while (got < len) {
+                                val n = inp.read(buf, 0, minOf(buf.size.toLong(), len - got).toInt())
+                                if (n < 0) throw Bad("body shorter than Content-Length")
+                                out.write(buf, 0, n)
+                                got += n
+                            }
+                        }
+                    } catch (e: Exception) {
+                        dest.delete()
+                        throw if (e is Bad) e else Bad("upload failed: ${e.message}")
+                    }
+                    return Request(method, path, headers, args, remote, target, ByteArray(0), dest)
+                }
+            }
+
+            // Mood packs and the Studio's relay carry images and sound (content packs v5); an art
+            // collection file is up to 1 MB (art gallery plan).
+            val bigPath = target.startsWith("/api/moods") || target.startsWith("/mcp") || target.startsWith("/api/art")
+            val max = when {
+                bigPath -> MAX_MOOD_BODY.toLong()
+                target.startsWith("/api/room/plan") -> MAX_PLAN_BODY.toLong()
+                target.startsWith("/api/music/file") -> MAX_MUSIC_FILE.toLong()
+                headers.containsKey("x-polyorama-peer") -> MAX_PEER_BODY.toLong()
+                else -> MAX_BODY.toLong()
+            }
             if (len > max) throw Bad("body larger than $max bytes", "413 Payload Too Large")
             var raw = ByteArray(0)
             if (len > 0) {
-                val buf = ByteArray(len)
+                val buf = ByteArray(len.toInt())
                 var off = 0
-                while (off < len) {
-                    val n = inp.read(buf, off, len - off)
+                while (off < buf.size) {
+                    val n = inp.read(buf, off, buf.size - off)
                     if (n < 0) throw Bad("body shorter than Content-Length")
                     off += n
                 }
                 raw = buf
-                val body = String(buf, Charsets.UTF_8)
                 val type = headers["content-type"].orEmpty()
+                // A pack (zip) or a big JSON body is read from [body] by its route, not merged into args.
+                val opaque = type.startsWith("application/zip") || type.startsWith("application/octet-stream") || (bigPath && len > MAX_BODY)
+                val body = if (opaque) "" else String(buf, Charsets.UTF_8)
                 when {
+                    opaque -> {}
                     type.startsWith("text/plain") -> {} // raw payload (cluster document), read from [body]
                     type.startsWith("application/json") || body.trimStart().startsWith("{") -> try {
                         val o = JSONObject(body)
@@ -88,7 +153,6 @@ class Request(
                     else -> parseForm(body, args)
                 }
             }
-            val path = decode(target.substringBefore('?')).trimEnd('/').ifEmpty { "/" }
             return Request(method, path, headers, args, remote, target, raw)
         }
 

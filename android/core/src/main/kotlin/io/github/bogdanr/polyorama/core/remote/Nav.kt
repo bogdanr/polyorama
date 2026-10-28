@@ -292,7 +292,10 @@ object Nav {
         if (def != null && s.strip in 0 until n) {
             val params = def.normalize(s.params)
             fun change(d: Int): Result {
-                val v = (params[s.strip] + d).coerceIn(0, def.settings[s.strip].options.size - 1)
+                val st = def.settings[s.strip]
+                var v = params[s.strip]
+                do v += d while (v in st.options.indices && Scenes.skipOption(def, st.key, st.options[v]))
+                if (v !in st.options.indices) return none
                 return if (v == params[s.strip]) none else Result(w(s.copy(params = params.toMutableList().also { it[s.strip] = v })))
             }
             return when (p.key) {
@@ -326,17 +329,21 @@ object Nav {
     )
 
     /**
-     * Left/Right while running: the previous/next item; past the end of a mood, the next mood's
-     * first item (past the start, the previous mood's last). Never Apps; round the whole
-     * catalogue, so Left/Right is an endless carousel.
+     * The previous/next item of the running carousel, as (page, card, id): past the end of a mood,
+     * the next mood's first item (past the start, the previous mood's last). Never Apps; round the
+     * whole catalogue, so Left/Right is an endless carousel.
      */
-    private fun step(s: UiState, layout: Layout, d: Int, w: (UiState) -> UiState): Result {
-        val none = Result(s, changed = false)
-        val id = runningId(s) ?: return none
+    private fun next(s: UiState, layout: Layout, d: Int): Triple<Int, Int, String>? {
+        val id = runningId(s) ?: return null
         val all = (0 until APPS).flatMap { m -> usable(layout, m).map { (card, item) -> Triple(m, card, item) } }
-        if (all.size < 2) return none
-        val i = all.indexOfFirst { it.third == id }.takeIf { it >= 0 } ?: return none
-        val (page, card, next) = all[Math.floorMod(i + d, all.size)]
+        if (all.size < 2) return null
+        val i = all.indexOfFirst { it.third == id }.takeIf { it >= 0 } ?: return null
+        return all[Math.floorMod(i + d, all.size)]
+    }
+
+    /** Left/Right while running: the previous/next item ([next]). */
+    private fun step(s: UiState, layout: Layout, d: Int, w: (UiState) -> UiState): Result {
+        val (page, card, next) = next(s, layout, d) ?: return Result(s, changed = false)
         return start(s, page, card, next, w)
     }
 
@@ -372,6 +379,46 @@ object Nav {
     /** New settings for the running scene (web UI / API). */
     fun sceneParams(s: UiState, writer: Int, def: SceneDef, params: List<Int>) =
         s.copy(rev = s.rev + 1, writer = writer, params = def.normalize(params))
+
+    // ---- Silent commands (phone-remote plan v2, S1.2) -------------------------------------------
+    //
+    // The phone and the web UI change what runs without opening the menu: the walls crossfade, the
+    // menu stays where it was (open or closed), the target wall doesn't move. The menu's remembered
+    // item follows what runs, so a later IR press opens on it (Nav.open).
+
+    /**
+     * Remember [id] as the focused item of its mood. [page], [focus] and [bar] move; [menu],
+     * [target] and the picker stay as they are. An id the layout doesn't hold (an app, or an item
+     * this build doesn't know) leaves the state alone.
+     */
+    fun quiet(s: UiState, layout: Layout, id: String): UiState {
+        val here = layout.find(id) ?: return s
+        val f = List(layout.pages) { s.focusOn(it) }.toMutableList()
+        f[here.first] = here.second
+        return s.copy(page = here.first, focus = f, bar = false)
+    }
+
+    /**
+     * [def] starts on every wall without opening the menu, focused on it. A menu already open on a
+     * wall stays open (it shows the new item); the picker closes, the choice is made.
+     */
+    fun quietStart(s: UiState, writer: Int, layout: Layout, def: SceneDef, params: List<Int>, seed: Long, t0Ms: Long) =
+        quiet(startScene(s, writer, def, params, seed, t0Ms).copy(menu = s.menu), layout, def.id)
+
+    /** The ambient field on every wall, no menu opens; one already open stays as it is. */
+    fun quietAmbient(s: UiState, writer: Int, layout: Layout) = quiet(
+        s.copy(
+            rev = s.rev + 1, writer = writer, overlay = Overlay.AMBIENT, bar = false,
+            strip = -1, picker = false, pick = -1,
+        ),
+        layout, Catalog.AMBIENT,
+    )
+
+    /** The next/previous item of the running carousel ([next]) as an id, for the caller to start. */
+    fun quietStep(s: UiState, layout: Layout, d: Int): String? = next(s, layout, d)?.third
+
+    /** The wall the remote commands, without touching the menu (the phone's projector rail). */
+    fun quietTarget(s: UiState, writer: Int, wall: Int) = s.copy(rev = s.rev + 1, writer = writer, target = wall)
 
     /**
      * No input for a while (plan L4 #6): an open menu closes over what runs; an empty menu dims to

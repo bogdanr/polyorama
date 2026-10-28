@@ -148,6 +148,88 @@ class KinectLink(private val ctx: Context) {
         feedHz = 0.0
     }
 
+    // ---- camera export (plan kinect-nvr-camera v4 1.2) ---------------------------------------
+
+    /**
+     * The `:kinect` process' camera stream (`STREAM /av`): JPEG frames ([onFrame], payload is one
+     * JPEG) and, when [audio], s16 LE mono 16 kHz chunks ([onPcm]). Runs until the returned handle
+     * is closed or the process drops the connection (the caller reconnects). The connection itself
+     * keeps the Kinect open, also with the lamp off.
+     */
+    fun streamAv(kind: String, w: Int, q: Int, fps: Int, audio: Boolean,
+                 onFrame: (ByteArray, Int) -> Unit, onPcm: (ByteArray, Int) -> Unit,
+                 onEnd: () -> Unit = {}): AutoCloseable {
+        val on = java.util.concurrent.atomic.AtomicBoolean(true)
+        val sock = java.util.concurrent.atomic.AtomicReference<LocalSocket?>(null)
+        thread(name = "kinect-av-feed", isDaemon = true) {
+            try {
+                open(30_000).use { s ->
+                    sock.set(s)
+                    s.outputStream.write("STREAM /av?kind=$kind&w=$w&q=$q&fps=$fps&audio=${if (audio) 1 else 0}\n".toByteArray())
+                    s.outputStream.flush()
+                    val i = DataInputStream(s.inputStream)
+                    var buf = ByteArray(256 * 1024)
+                    while (on.get()) {
+                        val type = i.readUnsignedByte()
+                        val n = i.readUnsignedByte() or (i.readUnsignedByte() shl 8) or
+                            (i.readUnsignedByte() shl 16) or (i.readUnsignedByte() shl 24)
+                        if (n < 0 || n > 4 * 1024 * 1024) throw EOFException("bad packet length $n")
+                        if (buf.size < n) buf = ByteArray(n)
+                        i.readFully(buf, 0, n)
+                        when (type) {
+                            1 -> onFrame(buf, n)
+                            2 -> onPcm(buf, n)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                if (on.get()) Log.d(TAG, "camera feed: $e")
+            } finally {
+                sock.set(null)
+                onEnd()
+            }
+        }
+        return AutoCloseable { on.set(false); sock.get()?.let { s -> runCatching { s.shutdownInput() }; runCatching { s.close() } } }
+    }
+
+    /**
+     * The `:kinect` process' H.264 stream (`STREAM /h264`, plan kinect-nvr-camera v4 2.2): one
+     * Annex-B access unit per callback, from the shared hardware encoder. Runs until the returned
+     * handle is closed or the process drops the connection. The connection is a camera claim, so the
+     * Kinect stays open (also with the lamp off) while the RTSP server holds it.
+     */
+    fun streamH264(kind: String, w: Int, fps: Int, kbps: Int,
+                   onUnit: (ByteArray) -> Unit, onEnd: () -> Unit = {}): AutoCloseable {
+        val on = java.util.concurrent.atomic.AtomicBoolean(true)
+        val sock = java.util.concurrent.atomic.AtomicReference<LocalSocket?>(null)
+        thread(name = "kinect-h264-feed", isDaemon = true) {
+            try {
+                open(30_000).use { s ->
+                    sock.set(s)
+                    s.outputStream.write("STREAM /h264?kind=$kind&w=$w&fps=$fps&kbps=$kbps\n".toByteArray())
+                    s.outputStream.flush()
+                    val i = DataInputStream(s.inputStream)
+                    var buf = ByteArray(256 * 1024)
+                    while (on.get()) {
+                        val type = i.readUnsignedByte()
+                        val n = i.readUnsignedByte() or (i.readUnsignedByte() shl 8) or
+                            (i.readUnsignedByte() shl 16) or (i.readUnsignedByte() shl 24)
+                        if (n < 0 || n > 4 * 1024 * 1024) throw EOFException("bad packet length $n")
+                        if (buf.size < n) buf = ByteArray(n)
+                        i.readFully(buf, 0, n)
+                        if (type == 1) onUnit(buf.copyOf(n))
+                    }
+                }
+            } catch (e: Exception) {
+                if (on.get()) Log.d(TAG, "h264 feed: $e")
+            } finally {
+                sock.set(null)
+                onEnd()
+            }
+        }
+        return AutoCloseable { on.set(false); sock.get()?.let { s -> runCatching { s.shutdownInput() }; runCatching { s.close() } } }
+    }
+
     // ---- live microphone mix (music visuals, plan kinect-instruments-v5 M1.1) ------------------
 
     /** What [streamAudio] is doing, for the screen that shows it. */

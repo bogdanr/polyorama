@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frames</title>
+<style>
+  html, body { margin: 0; background: #000; color: #888; font: 13px system-ui, sans-serif; }
+  .wall { position: relative; }
+  canvas { position: absolute; left: 0; top: 0; }
+  p { margin: 8px 12px; }
+</style>
+</head>
+<body>
+<!-- Every frame of the art gallery side by side, drawn by the walls' own shader (gallery/frame.frag).
+     A dev page: http://<projector>:8400/gallery/frames.html[?img=<url>&scale=1] -->
+<p>Art gallery frames · the walls' shader · <span id="st">…</span></p>
+<div class="wall" id="wall"><canvas id="art"></canvas><canvas id="gl"></canvas></div>
+<script type="module">
+import { FrameGL, FRAME_STYLES } from '../app/library/frame-gl.js'
+const q = new URLSearchParams(location.search)
+const src = q.get('img') || 'https://commons.wikimedia.org/wiki/Special:FilePath/1665_Girl_with_a_Pearl_Earring.jpg?width=960'
+const scale = +(q.get('scale') || 1)
+const styles = FRAME_STYLES.filter(s => s !== 'none')
+// Paintings hang with a slip, photographs with a passepartout (art gallery v2).
+const slipOf = { gold: 'linen', baroque: 'gilt', cassetta: 'linen', ebony: 'gilt', whitegold: 'linen', walnut: 'linen', oak: 'linen' }
+const cols = 4, cw = 330 * scale, ch = 420 * scale
+const W = cols * cw, H = Math.ceil(styles.length / cols) * ch
+for (const id of ['art', 'gl']) { const c = document.getElementById(id); c.width = W; c.height = H; c.style.width = W + 'px'; c.style.height = H + 'px' }
+document.getElementById('wall').style.height = H + 'px'
+const img = new Image()
+img.onload = async () => {
+  const g = document.getElementById('art').getContext('2d')
+  g.fillStyle = '#000'; g.fillRect(0, 0, W, H)
+  const fgl = new FrameGL(document.getElementById('gl'))
+  const frames = []
+  styles.forEach((style, i) => {
+    const a = img.naturalWidth / img.naturalHeight
+    const short = 210 * scale
+    const W = { shadowbox: 0.07, baroque: 0.2, gold: 0.13, ebony: 0.14, cassetta: 0.15, whitegold: 0.1 }
+    const vignette = style === 'vignette' // bare: the work's edges fade to black instead
+    const mould = vignette ? 0 : (W[style] || 0.08) * short
+    const slipStyle = slipOf[style] || 'none', slip = slipStyle === 'none' ? 0 : 0.025 * short
+    const mat = (slipStyle !== 'none' || vignette ? 0 : 0.12) * short
+    const pw = short, ph = short / a
+    const ow = pw + 2 * (mould + mat + slip), oh = ph + 2 * (mould + mat + slip)
+    const x = (i % cols) * cw + (cw - ow) / 2, y = Math.floor(i / cols) * ch + (ch - oh) / 2 - 8 * scale
+    g.drawImage(img, x + mould + mat + slip, y + mould + mat + slip, pw, ph)
+    g.fillStyle = '#777'; g.font = `${12 * scale}px system-ui`; g.fillText(style, x, y + oh + 18 * scale)
+    frames.push({ outer: { x, y, w: ow, h: oh }, mould, mat, slip, slipStyle, style, frameColor: '#2c3e50', matColor: '#f3f1ec',
+      fade: vignette ? 0.08 * Math.min(pw, ph) : 0 })
+  })
+  try { await fgl.ready; fgl.draw(frames); document.getElementById('st').textContent = 'ok'; window.__framesReady = true }
+  catch (e) { document.getElementById('st').textContent = String(e); window.__framesReady = 'error: ' + e }
+}
+img.onerror = () => { document.getElementById('st').textContent = 'image failed'; window.__framesReady = 'error: image' }
+img.src = src
+</script>
+</body>
+</html>

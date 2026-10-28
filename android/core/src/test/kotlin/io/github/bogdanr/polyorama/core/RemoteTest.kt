@@ -80,7 +80,7 @@ class NavTest {
     @Test
     fun theBarShowsOnlyMoodsWithItemsThenApps() {
         assertEquals(listOf(calm, discover, play, party, apps), layout.shown)
-        assertEquals(listOf("ambient", "ghosts", "cemetery", "gallery"), layout.rows[calm])
+        assertEquals(listOf("ambient", "ghosts", "cemetery", "gallery", "jungle", "varmints"), layout.rows[calm])
         assertEquals("system", layout.rows[apps].last())
         assertEquals(calm to 0, home.page to home.focusOn(calm))
         assertTrue(home.menu); assertFalse(home.bar)
@@ -108,12 +108,12 @@ class NavTest {
 
     @Test
     fun leftRightPastTheEndOfARowGoOnToTheNextMood() {
-        val lastCalm = press(press(press(home, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state
-        assertEquals(3, lastCalm.focusOn(calm))
+        val lastCalm = press(press(press(press(press(home, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state
+        assertEquals(5, lastCalm.focusOn(calm))
         val s = press(lastCalm, Key.RIGHT).state
         assertEquals(Triple(discover, 0, false), Triple(s.page, s.focusOn(discover), s.bar))
         val back = press(s, Key.LEFT).state
-        assertEquals(calm to 3, back.page to back.focusOn(calm))
+        assertEquals(calm to 5, back.page to back.focusOn(calm))
         assertFalse(press(home, Key.LEFT).changed) // the very first item: nothing before it
         // Discover's last item goes on into Play (Pong), Play's into Party, Party's into Apps; Apps' last item (System) stops.
         val lastDiscover = UiState(page = discover, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[discover] = 1 }, menu = true).sanitized(layout)
@@ -128,7 +128,7 @@ class NavTest {
         assertFalse(press(system, Key.RIGHT).changed)
         // A side bar: the same, and the bar follows.
         val l = layout(Bar.LEFT)
-        val side = press(press(press(press(UiState().sanitized(l), Key.RIGHT, l = l).state, Key.RIGHT, l = l).state, Key.RIGHT, l = l).state, Key.RIGHT, l = l).state
+        val side = press(press(press(press(press(press(UiState().sanitized(l), Key.RIGHT, l = l).state, Key.RIGHT, l = l).state, Key.RIGHT, l = l).state, Key.RIGHT, l = l).state, Key.RIGHT, l = l).state, Key.RIGHT, l = l).state
         assertEquals(discover, side.page)
     }
 
@@ -188,11 +188,15 @@ class NavTest {
         val cem = UiState(overlay = Overlay.SCENE, scene = "cemetery", menu = false).sanitized(layout)
         assertEquals(Effect.Start("gallery"), press(cem, Key.RIGHT).effect)
         val gal = UiState(overlay = Overlay.SCENE, scene = "gallery", menu = false).sanitized(layout)
-        val next = press(gal, Key.RIGHT)
+        assertEquals(Effect.Start("jungle"), press(gal, Key.RIGHT).effect)
+        val jun = UiState(overlay = Overlay.SCENE, scene = "jungle", menu = false).sanitized(layout)
+        assertEquals(Effect.Start("varmints"), press(jun, Key.RIGHT).effect)
+        val varmints = UiState(overlay = Overlay.SCENE, scene = "varmints", menu = false).sanitized(layout)
+        val next = press(varmints, Key.RIGHT)
         assertEquals(Effect.Start("sun"), next.effect)
         assertEquals(discover to 0, next.state.page to next.state.focusOn(discover))
         val sun = UiState(overlay = Overlay.SCENE, scene = "sun", menu = false).sanitized(layout)
-        assertEquals(Effect.Start("gallery"), press(sun, Key.LEFT).effect)
+        assertEquals(Effect.Start("varmints"), press(sun, Key.LEFT).effect)
         assertNull(press(amb, Key.RIGHT, repeat = 1).effect) // held: never runs through items
         val up = press(amb, Key.UP)
         assertEquals(Effect.Start("sun"), up.effect)
@@ -413,6 +417,113 @@ class RemoteNodeTest {
         val out = n.local(Key.RIGHT, 0, false, 100)
         assertTrue(out.send.isEmpty())
         assertEquals(1, n.state.focusOn(0))
+    }
+
+    /** Phone-remote plan v2: an app on a non-active wall leaves the room content running. */
+    @Test
+    fun anAppOnANonActiveWallLeavesTheRoomAlone() {
+        val nodes = List(3) { RemoteNode(it, layout) }
+        val bus = Bus(nodes)
+        bus.tick(0)
+        bus.hear(1000, Key.NEXT_WALL, 1) // the menu moves to the right wall
+        assertEquals(2, nodes[0].activeWall(1000))
+        val moon = Scenes.byId("moon")!!
+        nodes[0].startScene(moon, moon.defaults(), 5, 1500)
+        bus.tick(1600)
+        nodes.forEach { assertEquals(Overlay.SCENE to "moon", it.state.overlay to it.state.scene) }
+        // An app opens on the left wall (not the active one): nothing in the room changes.
+        assertFalse(nodes[0].setOverlay(Overlay.EXTERNAL, 2000).changed)
+        bus.tick(2100)
+        nodes.forEach { assertEquals(Overlay.SCENE to "moon", it.state.overlay to it.state.scene) }
+        // On the active wall it takes the wall, as before.
+        assertTrue(nodes[2].setOverlay(Overlay.EXTERNAL, 2200).changed)
+        assertEquals(Overlay.EXTERNAL, nodes[2].state.overlay)
+    }
+
+    @Test
+    fun aQuietStartFromAnyWallReachesEveryWallWithoutTheMenu() {
+        val nodes = List(3) { RemoteNode(it, layout) }
+        val bus = Bus(nodes)
+        bus.tick(0)
+        // The room runs with the menu closed (the usual state): Back on the active wall closes it.
+        bus.run(1, nodes[1].local(Key.BACK, 0, false, 100), 100)
+        bus.tick(200)
+        nodes.forEach { assertFalse(it.state.menu) }
+        val moon = Scenes.byId("moon")!!
+        nodes[0].quietStart(moon, moon.defaults(), 5, 1000) // from the left wall, not the active one
+        bus.tick(1100)
+        nodes.forEach {
+            assertEquals(Overlay.SCENE to "moon", it.state.overlay to it.state.scene)
+            assertFalse(it.state.menu) // and it doesn't open it
+        }
+        assertEquals(1, nodes[0].activeWall(1100)) // the target wall didn't move
+    }
+}
+
+/**
+ * Phone-remote plan v2, S1.2: a quiet command changes what runs without opening the menu, and the
+ * menu remembers it for the next IR press.
+ */
+class QuietStartTest {
+    private val layout = Layout.of(apps = listOf("youtube", "system"))
+    private val calm = Mood.CALM.ordinal
+    private val discover = Mood.DISCOVER.ordinal
+    private val moon = Scenes.byId("moon")!!
+
+    @Test
+    fun aQuietStartChangesTheRoomAndLeavesTheMenuClosed() {
+        val s = UiState(rev = 4, writer = 1, target = 2, overlay = Overlay.SCENE, scene = "sun", menu = false)
+            .sanitized(layout)
+        val q = Nav.quietStart(s, writer = 1, layout, moon, moon.defaults(), seed = 7, t0Ms = 1000)
+        assertEquals(Overlay.SCENE to "moon", q.overlay to q.scene)
+        assertFalse(q.menu)
+        assertEquals(2, q.target) // the target wall doesn't move
+        assertEquals(discover to 1, q.page to q.focusOn(discover)) // the menu remembers it
+        assertEquals(5, q.rev)
+        assertFalse(q.picker)
+    }
+
+    @Test
+    fun theIrRemoteAfterwardsOpensOnWhatRuns() {
+        val s = Nav.quietStart(UiState().sanitized(layout), 0, layout, moon, moon.defaults(), 7, 1000)
+        val open = Nav.reduce(s, Press(0, 1, Key.HOME, 0, 2000), layout, writer = 0)
+        assertTrue(open.state.menu)
+        assertEquals(discover to 1, open.state.page to open.state.focusOn(discover))
+    }
+
+    @Test
+    fun aQuietStartKeepsAnOpenMenuOpenAndThePickerAlone() {
+        val s = UiState(page = calm, menu = true, bar = true, picker = true, pick = 1, target = 1).sanitized(layout)
+        val q = Nav.quietStart(s, 0, layout, moon, moon.defaults(), 7, 1000)
+        assertTrue(q.menu)
+        assertFalse(q.bar) // the focus moved off the bar
+        // A new scene closes the picker (startScene): it is a choice already made.
+        assertFalse(q.picker)
+        assertEquals(1, q.target)
+    }
+
+    @Test
+    fun stopGoesBackToTheAmbientFieldWithoutTheMenu() {
+        val s = UiState(overlay = Overlay.SCENE, scene = "moon", menu = false).sanitized(layout)
+        val q = Nav.quietAmbient(s, 0, layout)
+        assertEquals(Overlay.AMBIENT to false, q.overlay to q.menu)
+        assertEquals(calm to 0, q.page to q.focusOn(calm))
+    }
+
+    @Test
+    fun quietStepWalksTheSameCarouselAsTheIrRemote() {
+        val s = UiState(overlay = Overlay.SCENE, scene = "moon", menu = false).sanitized(layout)
+        assertEquals("pong", Nav.quietStep(s, layout, +1))
+        assertEquals("sun", Nav.quietStep(s, layout, -1))
+        assertNull(Nav.quietStep(UiState(overlay = Overlay.MENU).sanitized(layout), layout, +1))
+    }
+
+    @Test
+    fun quietTargetMovesTheRemoteWithoutTheMenu() {
+        val s = UiState(target = 0, overlay = Overlay.SCENE, scene = "sun", menu = false).sanitized(layout)
+        val q = Nav.quietTarget(s, 1, 2)
+        assertEquals(2 to false, q.target to q.menu)
+        assertEquals(1, q.rev)
     }
 }
 

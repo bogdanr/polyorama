@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Polyorama Provisioner</string>
+    <string name="idle">Ready. Press Survey to inspect this projector, or Prepare to root and debloat it.</string>
+    <string name="surveying">Surveying…</string>
+    <string name="survey_done">Survey complete. See the details below.</string>
+    <string name="running">Working… do not power off.</string>
+    <string name="done_power_cycle">Done. Power-cycle the projector to finish.</string>
+    <string name="failed">Failed. See the log below.</string>
+    <string name="survey">Survey</string>
+    <string name="prepare">Prepare</string>
+    <string name="confirm_running_slot_title">Patch the running boot slot?</string>
+    <string name="confirm_running_slot_body">This projector has no bootable second slot, so the boot image it is running from will be patched in place.\n\nIf the patch is bad, the unit stops at the logo and only a USB recovery stick brings it back. Keep the projector powered and do not unplug it until it has rebooted.</string>
+    <string name="confirm_running_slot_ok">Patch and reboot later</string>
+</resources>

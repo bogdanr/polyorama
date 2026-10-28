@@ -64,7 +64,8 @@ class BodyFrame(
         val axisDeg: Float,
         /** 0..1: how clearly the torso is elongated (0 = no axis). */
         val axisQ: Float,
-        /** [HEAD], [HAND0], [HAND1], [PELVIS], [FOOT0], [FOOT1]. */
+        /** [HEAD], [HAND0], [HAND1], [PELVIS], [FOOT0], [FOOT1], [SHOULDER0], [SHOULDER1], [KNEE0],
+         *  [KNEE1] (always [POINTS] long; a point missing from an older record has conf 0). */
         val points: List<XPoint>,
         /** Outline cells on the 160x120 grid, in order, and their depth in mm. */
         val outlineU: IntArray,
@@ -74,11 +75,18 @@ class BodyFrame(
         fun has(flag: Int) = xflags and flag != 0
         val cutTop get() = has(X_CUT_TOP)
         val cutBottom get() = has(X_CUT_BOTTOM)
+        /** One leg lifted: its knee and foot are in the KNEE/FOOT slots and none of its cells is a hand. */
+        val legUp get() = has(X_LEG_UP)
 
         companion object {
             const val HEAD = 0; const val HAND0 = 1; const val HAND1 = 2
             const val PELVIS = 3; const val FOOT0 = 4; const val FOOT1 = 5
-            const val POINTS = 6
+            const val SHOULDER0 = 6; const val SHOULDER1 = 7; const val KNEE0 = 8; const val KNEE1 = 9
+            const val POINTS = 10
+            /** Points in the first KBX2 version (before shoulders and knees, 2026-10-28). */
+            const val POINTS_V1 = 6
+            /** conf of a joint mirrored from the other side of the body ("inferred"). */
+            const val CONF_MIRRORED = 0.25f
         }
     }
 
@@ -145,7 +153,9 @@ class BodyFrame(
         const val X_FINE_HEAD = 0x0400
         const val X_FINE_FEET = 0x0800
         const val X_ONE_FOOT = 0x1000
+        const val X_LEG_UP = 0x2000
         val POSTURES = listOf("unknown", "standing", "sitting", "lying")
+        private val NONE = XPoint(0f, 0f, 0f, 0f, 0f, 0f)
 
         /** Decodes [len] bytes; null when the record is malformed. */
         fun decode(b: ByteArray, len: Int = b.size): BodyFrame? {
@@ -196,7 +206,8 @@ class BodyFrame(
             val count = bb.get().toInt() and 0xff
             val dropped = bb.get().toInt() and 0xff
             bb.short
-            if (count != people.size || personSize < 2 + 2 + 8 + Staples.POINTS * 24 + 2) { bb.position(start); return null }
+            if (count != people.size || personSize < 2 + 2 + 8 + Staples.POINTS_V1 * 24 + 2) { bb.position(start); return null }
+            val inRecord = minOf(Staples.POINTS, (personSize - 14) / 24)
             val out = ArrayList<Staples>(count)
             for (k in 0 until count) {
                 if (bb.remaining() < personSize) { bb.position(start); return null }
@@ -204,7 +215,9 @@ class BodyFrame(
                 bb.short // id (same order as KBF1)
                 val xf = bb.short.toInt() and 0xffff
                 val axis = bb.float; val q = bb.float
-                val pts = List(Staples.POINTS) { XPoint(bb.float, bb.float, bb.float, bb.float, bb.float, bb.float) }
+                val pts = List(Staples.POINTS) {
+                    if (it < inRecord) XPoint(bb.float, bb.float, bb.float, bb.float, bb.float, bb.float) else NONE
+                }
                 bb.position(p0 + personSize - 2)
                 val n = bb.short.toInt() and 0xffff
                 if (bb.remaining() < n * 6) { bb.position(start); return null }

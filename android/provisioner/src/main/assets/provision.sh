@@ -1,0 +1,522 @@
+#!/system/bin/sh
+# Polyorama Provisioner - root + debloat + Polyorama install for Magcubic projectors.
+#
+# Runs as the app UID (untrusted_app_30). On these firmwares SELinux is
+# permissive and /dev/block/mmcblk0 is readable *and* writable by that UID,
+# which is what makes an unrooted APK able to patch its own boot slot.
+#
+# Usage:
+#   provision.sh --assets <dir> --mode survey|apply --out <dir> [--confirm-running-slot]
+#
+# <dir> is the app's files dir with bin/, magisk/, profiles/ copied in.
+# Exit codes: 0 ok, 1 usage, 2 unsupported device, 3 precondition, 4 step failed,
+#             5 the profile patches the running slot and --confirm-running-slot is missing.
+
+set -u
+
+ASSETS=""
+MODE=""
+OUT=""
+CONFIRM_RUNNING=no
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --assets) ASSETS="$2"; shift 2 ;;
+    --mode)   MODE="$2";   shift 2 ;;
+    --out)    OUT="$2";    shift 2 ;;
+    --confirm-running-slot) CONFIRM_RUNNING=yes; shift ;;
+    *) echo "unknown argument: $1" >&2; exit 1 ;;
+  esac
+done
+[ -n "$ASSETS" ] && [ -n "$MODE" ] && [ -n "$OUT" ] || { echo "usage: provision.sh --assets DIR --mode survey|apply --out DIR [--confirm-running-slot]" >&2; exit 1; }
+[ -d "$ASSETS" ] || { echo "assets dir missing: $ASSETS" >&2; exit 1; }
+mkdir -p "$OUT" || exit 1
+
+BIN="$ASSETS/bin"
+MAGISK="$ASSETS/magisk"
+PROFILES="$ASSETS/profiles"
+BB="$BIN/busybox"
+MB="$BIN/magiskboot"
+BCAB="$BIN/bcab"
+RAWIO="$BIN/rawio"
+LOG="$OUT/provision.log"
+
+say()  { echo "$*" | tee -a "$LOG"; }
+fail() { say "FAIL: $*"; exit 4; }
+# A precondition we refuse to work around: nothing was written yet.
+refuse() { say "REFUSED: $*"; exit 3; }
+step() { say ""; say "== $*"; }
+
+: > "$LOG"
+say "Polyorama Provisioner"
+say "mode=$MODE assets=$ASSETS out=$OUT"
+
+# ---------------------------------------------------------------- helpers
+prop() { getprop "$1" 2>/dev/null; }
+
+# busybox gives us xz -d, sha256sum, awk, dd, grep, sed, od on every unit.
+bb() { "$BB" "$@"; }
+
+# Partition node (mmcblk0pN) and start/size in 512-byte sectors, from sysfs
+# (by-name nodes are blocked for the app UID on HY450, sysfs is not).
+part_node() {
+  local b
+  b=$(bb readlink -f "/dev/block/by-name/$1" 2>/dev/null) || return 1
+  [ -n "$b" ] || return 1
+  echo "${b##*/}"
+}
+part_start() {
+  local b
+  b=$(part_node "$1") || return 1
+  cat "/sys/class/block/$b/start" 2>/dev/null
+}
+part_size() {
+  local b
+  b=$(part_node "$1") || return 1
+  cat "/sys/class/block/$b/size" 2>/dev/null
+}
+
+# dd from the raw device: by-name is blocked on HY450, mmcblk0 is not.
+# rawio does 64-bit seeks; busybox dd overflows above 2 GiB (misc sits at 2.45 GiB).
+raw_read() { # start_sectors count_sectors outfile
+  "$RAWIO" read /dev/block/mmcblk0 "$1" "$2" "$3"
+}
+raw_write() { # infile start_sectors count_sectors
+  "$RAWIO" write /dev/block/mmcblk0 "$2" "$3" "$1"
+}
+
+sha() { bb sha256sum "$1" 2>/dev/null | bb cut -d' ' -f1; }
+
+# ---------------------------------------------------------------- detect
+step "detect"
+HW=$(prop ro.hardware)
+SDK=$(prop ro.build.version.sdk)
+COMPAT=$(cat /proc/device-tree/compatible 2>/dev/null | tr '\0' ' ')
+SLOT=$(prop ro.boot.slot_suffix)
+VBS=$(prop ro.boot.verifiedbootstate)
+LOCKED=$(prop ro.boot.flash.locked)
+SELINUX=$(getenforce 2>/dev/null)
+say "ro.hardware=$HW"
+say "ro.build.version.sdk=$SDK"
+say "device-tree compatible=$COMPAT"
+say "slot=$SLOT verifiedbootstate=${VBS:-<unset>} flash.locked=${LOCKED:-<unset>}"
+say "selinux=$SELINUX"
+say "model=$(prop ro.product.model) build=$(prop ro.build.display.id)"
+
+# ---------------------------------------------------------------- profile
+step "profile"
+PROFILE=""
+for p in "$PROFILES"/*.json; do
+  [ -f "$p" ] || continue
+  # match on ro.hardware and sdk, both must appear in the profile's match block
+  if grep -q "\"$HW\"" "$p" 2>/dev/null && grep -q "\"$SDK\"" "$p" 2>/dev/null; then
+    PROFILE="$p"
+    break
+  fi
+done
+if [ -z "$PROFILE" ]; then
+  say "no profile matches this device"
+  say "supported:"
+  for p in "$PROFILES"/*.json; do
+    [ -f "$p" ] || continue
+    say "  $(basename "$p" .json): $(grep -o '"ro\.hardware":[^]]*]' "$p" 2>/dev/null | head -1)"
+  done
+  exit 2
+fi
+PROFILE_ID=$(basename "$PROFILE" .json)
+say "profile=$PROFILE_ID ($PROFILE)"
+
+# How this firmware picks the boot slot. HY300 u-boot reads slot_suffix from the
+# u-boot env and ignores misc; HY450 uses the standard misc BCAB block.
+SLOT_SWITCH=$(grep -o '"slot_switch"[[:space:]]*:[[:space:]]*"[^"]*"' "$PROFILE" 2>/dev/null | sed 's/.*"\([^"]*\)"$/\1/')
+[ -n "$SLOT_SWITCH" ] || fail "profile $PROFILE_ID has no slot_switch"
+case "$SLOT_SWITCH" in
+  env|misc|none) ;;
+  *) fail "unknown slot_switch '$SLOT_SWITCH' in $PROFILE_ID" ;;
+esac
+say "slot_switch=$SLOT_SWITCH"
+
+# Some firmwares ship an A/B layout whose second slot was never populated, so
+# the only way to root them is to patch the slot they are running from. Those
+# profiles set patch_running_slot=true and slot_switch=none.
+json_bool() { # key -> true|false|empty
+  grep -oE "\"$1\"[[:space:]]*:[[:space:]]*(true|false)" "$PROFILE" 2>/dev/null \
+    | sed 's/.*:[[:space:]]*//'
+}
+PATCH_RUNNING=$(json_bool patch_running_slot)
+[ -n "$PATCH_RUNNING" ] || PATCH_RUNNING=false
+say "patch_running_slot=$PATCH_RUNNING"
+if [ "$PATCH_RUNNING" = true ] && [ "$SLOT_SWITCH" != none ]; then
+  fail "profile $PROFILE_ID sets patch_running_slot=true but slot_switch=$SLOT_SWITCH (must be none)"
+fi
+
+# The `post` object of the profile (flat: no nested braces), read best-effort.
+post_block() { sed -n '/"post"[[:space:]]*:/,/^[[:space:]]*}/p' "$PROFILE" 2>/dev/null; }
+post_disable() {
+  post_block | grep -o '"disable"[[:space:]]*:[[:space:]]*\[[^]]*\]' \
+    | sed 's/^[^[]*\[//; s/\].*$//' | tr ',' '\n' | tr -d ' "' | grep -v '^$'
+}
+post_standby_idle_min() {
+  post_block | grep -o '"standby_idle_min"[[:space:]]*:[[:space:]]*[0-9]*' | grep -o '[0-9]*$'
+}
+
+# ---------------------------------------------------------------- preconditions
+step "preconditions"
+[ "$SELINUX" = "Permissive" ] || fail "SELinux is $SELINUX, not Permissive; raw eMMC access will be denied"
+[ -n "$SLOT" ] || fail "no ro.boot.slot_suffix: this firmware is not A/B"
+[ -e /dev/block/mmcblk0 ] || fail "/dev/block/mmcblk0 missing"
+# write-open probe (0 bytes, no data written)
+if ! bb dd if=/dev/zero of=/dev/block/mmcblk0 bs=1 count=0 2>/dev/null; then
+  fail "cannot open /dev/block/mmcblk0 for write as this UID"
+fi
+say "raw eMMC read+write: ok"
+
+case "$SLOT" in
+  _a) OTHER=_b; RUNNING=_a ;;
+  _b) OTHER=_a; RUNNING=_b ;;
+  *) fail "unexpected slot suffix: $SLOT" ;;
+esac
+if [ "$PATCH_RUNNING" = true ]; then
+  TARGET="$RUNNING"
+  say "running slot=$RUNNING, patching it IN PLACE (this firmware has no bootable second slot)"
+else
+  TARGET="$OTHER"
+  say "running slot=$RUNNING target (inactive) slot=$TARGET"
+fi
+
+# Android 13+ keeps the generic ramdisk in init_boot; Android 11 has it in boot.
+if [ -e /dev/block/by-name/init_boot$TARGET ]; then
+  PATCH_PART="init_boot$TARGET"
+  LAYOUT="init_boot"
+else
+  [ -e "/dev/block/by-name/boot$TARGET" ] || fail "neither init_boot$TARGET nor boot$TARGET exists"
+  PATCH_PART="boot$TARGET"
+  LAYOUT="boot"
+fi
+say "layout=$LAYOUT patch_partition=$PATCH_PART"
+
+# A slot whose super metadata has no `system<slot>` logical partition can never
+# boot: first-stage init finds nothing to mount and the unit hangs at the logo,
+# with no retry counter and no way back except a u-boot auto_update USB stick.
+#
+# This is a NECESSARY condition, not a sufficient one, and it must not be
+# treated as an authorisation. Measured 2026-10-28: p1's super carries a fully
+# populated slot-B table (system_b 1003 MiB, vendor_b, product_b in metadata
+# slot 1) and p3 still hung at the logo when switched to _b with a stock
+# boot_b. So a passing check proves nothing about whether the slot boots; it can
+# only ever veto a switch. That is why the A/B units use patch_running_slot.
+#
+# rawio lpslot parses the LP geometry and the per-slot metadata tables properly
+# (a plain string search of the region matches system_b even when asked about
+# _a, because both tables live in the same 4 MiB head).
+SUPER_READ_SECTORS=1024   # 512 KiB: geometry + all 3 metadata slots (ends at 208896)
+check_slot_in_super() { # suffix, e.g. _b; 0 = slot has a bootable system
+  local sstart
+  [ -e /dev/block/by-name/super ] || { say "super: no dynamic partitions, nothing to check"; return 0; }
+  sstart=$(part_start super) || { say "super: cannot resolve start, not checked"; return 0; }
+  [ -n "$sstart" ] || { say "super: empty start, not checked"; return 0; }
+  "$RAWIO" lpslot /dev/block/mmcblk0 "$sstart" "$SUPER_READ_SECTORS" "$1"
+}
+
+if [ "$TARGET" != "$RUNNING" ]; then
+  if check_slot_in_super "$TARGET"; then
+    say "super: metadata slot for $TARGET has system$TARGET"
+    say "note: that only means the slot is populated, NOT that it boots"
+  else
+    refuse "super metadata slot for $TARGET has no system$TARGET: it can never boot."
+  fi
+fi
+
+PSTART=$(part_start "$PATCH_PART") || fail "cannot resolve $PATCH_PART start"
+PSIZE=$(part_size "$PATCH_PART") || fail "cannot resolve $PATCH_PART size"
+[ -n "$PSTART" ] && [ -n "$PSIZE" ] || fail "empty start/size for $PATCH_PART"
+say "$PATCH_PART start=$PSTART sectors size=$PSIZE sectors ($((PSIZE/2048)) MB)"
+
+MSTART=""
+if [ "$SLOT_SWITCH" = misc ]; then
+  MSTART=$(part_start misc) || fail "cannot resolve misc start"
+  say "misc start=$MSTART sectors"
+else
+  say "misc is not used for the slot switch on $PROFILE_ID"
+fi
+
+if [ "$MODE" = "survey" ]; then
+  step "survey complete"
+  say "device is supported and provisionable"
+  if [ "$PATCH_RUNNING" = true ]; then
+    say "apply will patch the RUNNING slot $RUNNING ($PATCH_PART) in place"
+    say "there is no fallback slot: a bad patch needs a u-boot auto_update stick"
+  else
+    say "apply will patch $PATCH_PART and switch the active slot to $TARGET"
+  fi
+  say "nothing was written"
+  exit 0
+fi
+
+[ "$MODE" = "apply" ] || fail "unknown mode: $MODE"
+
+# Patching the running slot has no fallback, so it needs a deliberate second
+# confirmation (the UI asks for it and re-runs with the flag).
+if [ "$PATCH_RUNNING" = true ] && [ "$CONFIRM_RUNNING" != yes ]; then
+  say "this profile patches the RUNNING slot $RUNNING ($PATCH_PART) in place."
+  say "this firmware has no second bootable slot, so a bad patch leaves the unit"
+  say "hanging at the logo; only a u-boot auto_update USB stick recovers it."
+  say "re-run with --confirm-running-slot to proceed."
+  exit 5
+fi
+
+# ---------------------------------------------------------------- dump
+step "dump $PATCH_PART"
+ORIG="$OUT/$PATCH_PART.orig.img"
+raw_read "$PSTART" "$PSIZE" "$ORIG" || fail "dump failed"
+OSZ=$(bb stat -c %s "$ORIG" 2>/dev/null)
+[ "$OSZ" = "$((PSIZE*512))" ] || fail "dump size $OSZ != $((PSIZE*512))"
+OSHA=$(sha "$ORIG")
+say "dumped $OSZ bytes sha256=$OSHA"
+
+# Patching the running slot has no fallback image on the unit, so keep the stock
+# dump somewhere that survives the app's data being cleared and that adb can pull
+# without root.
+if [ "$PATCH_RUNNING" = true ]; then
+  step "keep a stock backup of $PATCH_PART"
+  cp -f "$ORIG" "$OUT/$PATCH_PART.stock.img" || fail "cannot keep a backup copy"
+  say "backup: $OUT/$PATCH_PART.stock.img"
+  if cp -f "$ORIG" "/data/local/tmp/provisioner-$PATCH_PART.stock.img" 2>/dev/null; then
+    say "backup: /data/local/tmp/provisioner-$PATCH_PART.stock.img (adb pull-able)"
+  else
+    say "no adb-pull-able copy (needs a writable /data/local/tmp); the one above is enough"
+  fi
+  say "do not delete it until this unit has booted rooted at least once"
+fi
+
+# ---------------------------------------------------------------- patch
+step "patch ramdisk"
+WORK="$OUT/work"
+rm -rf "$WORK"; mkdir -p "$WORK" || fail "cannot create $WORK"
+cp "$ORIG" "$WORK/image.img" || fail "copy failed"
+cd "$WORK" || fail "cd failed"
+
+"$MB" unpack image.img > unpack.log 2>&1 || { cat unpack.log | tee -a "$LOG"; fail "magiskboot unpack failed"; }
+[ -f ramdisk.cpio ] || fail "magiskboot produced no ramdisk.cpio"
+say "ramdisk.cpio $(bb stat -c %s ramdisk.cpio) bytes"
+
+# Refuse to stack a second magiskinit on an already-patched image: patching twice
+# nests .backup and leaves no clean stock copy to restore. `exists` returns 0 only
+# when the entry is present.
+if "$MB" cpio ramdisk.cpio "exists .backup/init" > /dev/null 2>&1; then
+  fail "this boot image is already Magisk-patched (.backup/init present); refusing to patch it twice"
+fi
+
+# The original ramdisk must be saved *before* init is replaced, otherwise
+# magiskinit has nothing to hand off to (this was the bug in the first attempt).
+cp -f ramdisk.cpio ramdisk.cpio.orig || fail "cannot save original ramdisk"
+
+SHA1=$(bb sha1sum "$ORIG" 2>/dev/null | bb cut -d' ' -f1)
+printf 'KEEPVERITY=false\nKEEPFORCEENCRYPT=false\nRECOVERYMODE=false\nVENDORBOOT=false\nSHA1=%s\n' "$SHA1" > config
+
+"$MB" cpio ramdisk.cpio \
+  "add 0750 init $BIN/magiskinit" \
+  "mkdir 0750 overlay.d" \
+  "mkdir 0750 overlay.d/sbin" \
+  "add 0644 overlay.d/sbin/magisk.xz $MAGISK/magisk.xz" \
+  "add 0644 overlay.d/sbin/stub.xz $MAGISK/stub.xz" \
+  "add 0644 overlay.d/sbin/init-ld.xz $MAGISK/init-ld.xz" \
+  "patch" \
+  "backup ramdisk.cpio.orig" \
+  "mkdir 000 .backup" \
+  "add 000 .backup/.magisk config" > cpio.log 2>&1 || { cat cpio.log | tee -a "$LOG"; fail "magiskboot cpio failed"; }
+
+# Verify the patch is canonical: init replaced, original init backed up.
+# Do NOT use `cpio extract` here: `.backup` is stored with mode 0000, so a
+# non-root extractor cannot create files inside it (works on the host as root,
+# fails as the app uid). Check individual entries instead.
+"$MB" cpio ramdisk.cpio "exists init" > /dev/null 2>&1 || fail "patched ramdisk has no init"
+# On HY300 (Android 11) `init` in the stock ramdisk is a *symlink* to
+# /system/bin/init. magiskboot backup does not back up a symlink, and it does
+# not need to: magiskinit falls back to /system/bin/init when .backup/init is
+# missing. So accept a symlink original as "nothing to back up".
+ORIG_INIT_IS_LINK=no
+"$MB" cpio ramdisk.cpio.orig ls 2>/dev/null | grep -qE '^l.*[[:space:]]init$' && ORIG_INIT_IS_LINK=yes
+if ! "$MB" cpio ramdisk.cpio "exists .backup/init.xz" > /dev/null 2>&1 &&
+   ! "$MB" cpio ramdisk.cpio "exists .backup/init" > /dev/null 2>&1; then
+  [ "$ORIG_INIT_IS_LINK" = yes ] ||
+    fail "patched ramdisk has no .backup/init (magiskinit would have nothing to hand off to)"
+  say "note: stock init is a symlink, magiskinit will hand off to /system/bin/init"
+fi
+"$MB" cpio ramdisk.cpio "exists overlay.d/sbin/magisk.xz" > /dev/null 2>&1 || fail "patched ramdisk has no overlay.d/sbin/magisk.xz"
+say "patch verified: init replaced, original backed up, overlay.d present"
+
+"$MB" repack image.img "$OUT/$PATCH_PART.magisk.img" > repack.log 2>&1 || { cat repack.log | tee -a "$LOG"; fail "magiskboot repack failed"; }
+NEW="$OUT/$PATCH_PART.magisk.img"
+NSZ=$(bb stat -c %s "$NEW" 2>/dev/null)
+[ "$NSZ" = "$((PSIZE*512))" ] || fail "patched image size $NSZ != partition $((PSIZE*512))"
+NSHA=$(sha "$NEW")
+say "patched image $NSZ bytes sha256=$NSHA"
+
+# ---------------------------------------------------------------- flash
+step "flash $PATCH_PART"
+raw_write "$NEW" "$PSTART" "$PSIZE" || fail "write failed"
+bb sync
+BACK=$(raw_read "$PSTART" "$PSIZE" "$OUT/$PATCH_PART.readback.img" && sha "$OUT/$PATCH_PART.readback.img")
+[ "$BACK" = "$NSHA" ] || fail "read-back mismatch: wrote $NSHA read $BACK"
+say "read-back matches"
+
+# ---------------------------------------------------------------- slot switch
+step "switch active slot to $TARGET ($SLOT_SWITCH)"
+
+# HY300: u-boot takes the slot from its own env (slot_suffix + mmc_root) and
+# never looks at misc (misc is not even in ab_partition_list). Both env copies
+# are written; u-boot falls back to env_b when env_a's CRC is bad.
+switch_slot_env() {
+  local e estart esize efile tboot mmc_root
+  tboot=$(part_node "boot$TARGET") || fail "cannot resolve boot$TARGET"
+  # mmc_root is a kernel root= device path, so /dev/mmcblk0pN, not /dev/block/...
+  mmc_root="/dev/$tboot"
+  say "target boot partition=$tboot mmc_root=$mmc_root"
+  [ "$tboot" != "$(part_node "boot$RUNNING")" ] || fail "boot$TARGET resolves to the running slot"
+
+  for e in env_a env_b; do
+    [ "$(part_node "$e")" != "$tboot" ] || fail "$e resolves to $tboot, refusing to write"
+    estart=$(part_start "$e") || fail "cannot resolve $e start"
+    esize=$(part_size "$e") || fail "cannot resolve $e size"
+    [ -n "$estart" ] && [ -n "$esize" ] || fail "empty start/size for $e"
+    efile="$OUT/$e.img"
+    say "$e start=$estart sectors size=$esize sectors"
+
+    raw_read "$estart" "$esize" "$efile" || fail "$e dump failed"
+    "$RAWIO" envset "$efile" 0 slot_suffix "$TARGET" || fail "$e envset slot_suffix failed"
+    "$RAWIO" envset "$efile" 0 mmc_root "$mmc_root" || fail "$e envset mmc_root failed"
+
+    raw_write "$efile" "$estart" "$esize" || fail "$e write failed"
+    bb sync
+    raw_read "$estart" "$esize" "$OUT/$e.readback.img" || fail "$e read-back failed"
+    cmp -s "$efile" "$OUT/$e.readback.img" || fail "$e read-back mismatch"
+
+    # CRC check without a file CRC tool: envset recomputes the CRC from the body,
+    # so re-running it on the read-back must not change a single byte. If it does,
+    # the stored CRC32 is not crc32(body) and u-boot would fall back to env_b.
+    cp -f "$OUT/$e.readback.img" "$OUT/$e.check.img" || fail "$e check copy failed"
+    "$RAWIO" envset "$OUT/$e.check.img" 0 slot_suffix "$TARGET" || fail "$e crc check failed"
+    "$RAWIO" envset "$OUT/$e.check.img" 0 mmc_root "$mmc_root" || fail "$e crc check failed"
+    cmp -s "$OUT/$e.readback.img" "$OUT/$e.check.img" || fail "$e CRC mismatch (stored CRC32 != crc32(body))"
+
+    bb tr '\000' '\n' < "$OUT/$e.readback.img" | grep -qx "slot_suffix=$TARGET" \
+      || fail "$e read-back has no slot_suffix=$TARGET"
+    bb tr '\000' '\n' < "$OUT/$e.readback.img" | grep -qx "mmc_root=$mmc_root" \
+      || fail "$e read-back has no mmc_root=$mmc_root"
+    say "$e: slot_suffix=$TARGET mmc_root=$mmc_root written, read-back ok, CRC ok"
+  done
+}
+
+# HY450: standard A/B metadata in the misc BCAB block.
+switch_slot_misc() {
+  local msec
+  msec=$((MSTART + 4))   # BCAB struct lives at misc offset 0x800 = sector 4
+  raw_read "$msec" 1 "$OUT/misc.sector.img" || fail "misc read failed"
+  "$BCAB" "$OUT/misc.sector.img" show | tee -a "$LOG"
+  "$BCAB" "$OUT/misc.sector.img" set-active "${TARGET#_}" || fail "bcab set-active failed"
+  "$BCAB" "$OUT/misc.sector.img" show | tee -a "$LOG"
+  raw_write "$OUT/misc.sector.img" "$msec" 1 || fail "misc write failed"
+  bb sync
+  raw_read "$msec" 1 "$OUT/misc.readback.img" || fail "misc read-back failed"
+  cmp -s "$OUT/misc.sector.img" "$OUT/misc.readback.img" || fail "misc read-back mismatch"
+  say "slot metadata written and verified"
+}
+
+case "$SLOT_SWITCH" in
+  env)  switch_slot_env ;;
+  misc) switch_slot_misc ;;
+  none) say "no slot switch: $PATCH_PART was patched in place" ;;
+esac
+
+# ---------------------------------------------------------------- adb keys
+step "install adb key"
+if [ -f "$ASSETS/adb_keys" ]; then
+  mkdir -p /data/misc/adb 2>/dev/null
+  cp "$ASSETS/adb_keys" /data/misc/adb/adb_keys 2>/dev/null \
+    && say "adb key installed" \
+    || say "adb key not installed (needs root; will be done after first boot)"
+else
+  say "no adb_keys asset, skipping"
+fi
+
+# ---------------------------------------------------------------- debloat
+step "debloat ($PROFILE_ID)"
+DISABLED=0
+for pkg in $(grep -o '"package"[[:space:]]*:[[:space:]]*"[^"]*"' "$PROFILE" | sed 's/.*"\([^"]*\)"$/\1/'); do
+  case " $(grep -o '"never_disable"[^]]*]' "$PROFILE" | tr -d '[]" ' | tr ',' ' ') " in
+    *" $pkg "*) say "keep $pkg (never_disable)"; continue ;;
+  esac
+  if pm list packages 2>/dev/null | grep -qx "package:$pkg"; then
+    if pm disable-user --user 0 "$pkg" > /dev/null 2>&1; then
+      DISABLED=$((DISABLED + 1))
+      say "disabled $pkg"
+    else
+      say "could not disable $pkg"
+    fi
+  fi
+done
+say "disabled $DISABLED packages"
+
+# ---------------------------------------------------------------- post
+# Fixes a fresh unit needs on top of root + debloat (p4, 2026-10-20). Best
+# effort: every failure is logged and the run still succeeds, because the boot
+# slot is already written and the reboot is the point of no return.
+step "post ($PROFILE_ID)"
+
+# 1. Polyorama as the preferred HOME, otherwise the OEM launcher comes back on
+#    top after a boot. `cmd package` needs a privileged caller, so as the app uid
+#    this normally fails; the log then says to redo it after the first rooted boot.
+HOME_COMPONENT="io.github.bogdanr.polyorama.agent/.HomeActivity"
+if cmd package set-home-activity "$HOME_COMPONENT" > /dev/null 2>&1; then
+  say "home activity set to $HOME_COMPONENT"
+else
+  say "home activity not set (needs root/shell); after the first rooted boot run:"
+  say "  cmd package set-home-activity $HOME_COMPONENT"
+fi
+
+# 2. post.disable: packages that break Polyorama or the boot experience.
+POST_DISABLED=0
+for pkg in $(post_disable); do
+  case " $(grep -o '"never_disable"[^]]*]' "$PROFILE" | tr -d '[]" ' | tr ',' ' ') " in
+    *" $pkg "*) say "post: keep $pkg (never_disable)"; continue ;;
+  esac
+  if ! pm list packages 2>/dev/null | grep -qx "package:$pkg"; then
+    say "post: $pkg not installed"
+  elif pm disable-user --user 0 "$pkg" > /dev/null 2>&1; then
+    POST_DISABLED=$((POST_DISABLED + 1))
+    say "post: disabled $pkg"
+  else
+    say "post: could not disable $pkg"
+  fi
+done
+say "post: disabled $POST_DISABLED packages"
+
+# 3. The agent's own auto-off (standby_idle_min, a cluster key: on a fresh unit
+#    the cluster is this unit only). Needs the agent up on :8400.
+IDLE_MIN=$(post_standby_idle_min)
+if [ -n "$IDLE_MIN" ]; then
+  if bb wget -q -T 5 -O "$OUT/settings.json" \
+       --post-data='_' "http://127.0.0.1:8400/api/settings?standby_idle_min=$IDLE_MIN" 2>/dev/null; then
+    say "post: standby_idle_min=$IDLE_MIN set"
+  else
+    say "post: agent not reachable on :8400, standby_idle_min not set"
+  fi
+fi
+
+# ---------------------------------------------------------------- done
+step "done"
+if [ "$PATCH_RUNNING" = true ]; then
+  say "RUNNING slot $RUNNING patched in place; reboot to boot it"
+  say "there is no fallback slot and no retry counter on this route"
+  say "if it does not boot, the stock image is $OUT/$PATCH_PART.stock.img"
+  say "guaranteed recovery is a u-boot auto_update USB stick (see the resume plan)"
+elif [ "$SLOT_SWITCH" = env ]; then
+  say "slot $TARGET patched and active; reboot to boot it"
+  say "the u-boot env now says slot_suffix=$TARGET; there is no retry counter on this route"
+  say "if it does not boot, the stock image is $OUT/$PATCH_PART.orig.img"
+else
+  say "slot $TARGET patched and active; reboot to boot it"
+  say "the bootloader falls back to $RUNNING after 7 failed attempts"
+fi
+say "log: $LOG"
+exit 0

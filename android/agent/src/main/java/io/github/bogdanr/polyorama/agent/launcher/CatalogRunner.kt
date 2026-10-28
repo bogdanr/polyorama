@@ -1,0 +1,138 @@
+package io.github.bogdanr.polyorama.agent.launcher
+
+import android.content.Intent
+import io.github.bogdanr.polyorama.agent.AgentLog
+import io.github.bogdanr.polyorama.agent.AgentService
+import io.github.bogdanr.polyorama.agent.HomeActivity
+import io.github.bogdanr.polyorama.agent.scene.ScenePrefs
+import io.github.bogdanr.polyorama.core.catalog.Catalog
+import io.github.bogdanr.polyorama.core.remote.Overlay
+import io.github.bogdanr.polyorama.core.scene.Scenes
+import java.util.Random
+
+/**
+ * One way to start anything the catalogue holds (phone-remote plan v2, S1.1): the wall's tiles,
+ * the phone, the web UI and Home Assistant all come here. A start is a **quiet command**
+ * ([Cluster.quietStart]): the walls crossfade to the new content, the menu never opens and the
+ * target wall doesn't move.
+ *
+ * Apps are the exception: they are projector content, so [launchApp] opens one on this unit only
+ * and the room content keeps running on the other walls ([Overlay.EXTERNAL] is written only by
+ * the active wall, see [io.github.bogdanr.polyorama.core.remote.RemoteNode.setOverlay]).
+ */
+class CatalogRunner(private val svc: AgentService) {
+    /** [started] is the catalogue id; [wall] the projector an item ran on elsewhere (Pong). */
+    class Result(val ok: Boolean, val error: String? = null, val started: String? = null, val wall: Int? = null)
+
+    companion object {
+        /**
+         * The app opened in front of this wall's launcher, or empty. The room rail reports it per
+         * wall so the phone can say "Plex on projector 2" instead of only "not the launcher".
+         * It is the app the launcher opened, not whatever the user started from the OEM home.
+         */
+        @Volatile var lastApp: String = ""
+        @Volatile var lastAppLabel: String = ""
+
+        fun clearApp() { lastApp = ""; lastAppLabel = "" }
+    }
+
+    /**
+     * A catalogue id ([Catalog.AMBIENT], [Catalog.PONG] or a scene id, which includes the music
+     * visuals and Constellation). [settings] overrides the remembered settings by option key.
+     *
+     * [quiet] is the phone's way in: the room changes, the menu stays as it is. A press on the wall
+     * itself ([quiet] false) closes the menu, as it always did.
+     */
+    fun start(id: String, settings: Map<String, String> = emptyMap(), who: String = "api", quiet: Boolean = true): Result = when (id) {
+        Catalog.AMBIENT -> {
+            if (quiet) svc.cluster.quietAmbient() else svc.cluster.setOverlay(Overlay.AMBIENT)
+            AgentLog.add("catalog: ambient by $who")
+            Result(true, started = id)
+        }
+        Catalog.PONG -> pong(who)
+        else -> scene(id, settings, who, quiet)
+    }
+
+    /** The next/previous item of the running carousel, started quietly. */
+    fun step(d: Int, who: String = "api"): Result {
+        val id = svc.cluster.quietStep(d) ?: return Result(false, "nothing is running")
+        return start(id, emptyMap(), who)
+    }
+
+    /** The ambient field on every wall (the phone's "Stop"). */
+    fun stop(who: String = "api") {
+        svc.cluster.quietAmbient()
+        AgentLog.add("catalog: stop by $who")
+    }
+
+    private fun scene(id: String, settings: Map<String, String>, who: String, quiet: Boolean): Result {
+        val d = Scenes.byId(id) ?: return Result(false, "no such item: $id")
+        // Adult plan v2, 1.4: the section is locked per boot; every way in respects it.
+        if (d.adult && svc.adultOrNull?.unlocked != true) return Result(false, "adult locked")
+        val prefs = ScenePrefs(svc)
+        val params = prefs.params(d).toMutableList()
+        for ((k, v) in settings) {
+            val i = d.index(k)
+            if (i < 0) return Result(false, "$k: settings are ${d.settings.joinToString(",") { it.key }}")
+            val opts = d.settings[i].options
+            params[i] = opts.indexOf(v).takeIf { it >= 0 } ?: v.toIntOrNull()?.takeIf { it in opts.indices }
+                ?: return Result(false, "$k=${opts.joinToString("|")}")
+        }
+        prefs.save(d, params)
+        prefs.last = d.id
+        clearApp()
+        val seed = Random().nextLong() and 0xFFFF_FFFFL
+        if (quiet) svc.cluster.quietStart(d, params, seed) else svc.cluster.startScene(d, params, seed)
+        AgentLog.add("catalog: $id by $who")
+        return Result(true, started = id)
+    }
+
+    /** Pong opens on the wall that has the camera: here, or a peer's (plan kinect-pong-game v4). */
+    private fun pong(who: String): Result {
+        if (svc.pong.hasCamera()) {
+            openPong()
+            AgentLog.add("catalog: pong here by $who")
+            return Result(true, started = Catalog.PONG)
+        }
+        val wall = svc.pong.openElsewhere()
+        if (wall == null) return Result(false, "no camera in the room")
+        AgentLog.add("catalog: pong on wall ${wall + 1} by $who")
+        return Result(true, started = Catalog.PONG, wall = wall)
+    }
+
+    /** The game screen in front of the launcher, on this wall (also `POST /api/games/pong?action=open`). */
+    fun openPong() {
+        MusicActivity.current?.let { if (!it.isFinishing) it.finish() }
+        launch(Intent(svc, PongActivity::class.java))
+    }
+
+    /** Open [pkg] in front of this wall's launcher; the other walls keep the room content. */
+    fun launchApp(pkg: String, who: String = "api"): Result {
+        val i = Apps.launchIntent(svc.packageManager, pkg) ?: return Result(false, "not installed: $pkg")
+        if (!launch(i)) return Result(false, "cannot open $pkg")
+        lastApp = pkg
+        lastAppLabel = Apps.label(svc.packageManager, pkg) ?: pkg
+        // Only the active wall writes the state; on the others this is a no-op (the room runs on).
+        svc.cluster.setOverlay(Overlay.EXTERNAL)
+        AgentLog.add("catalog: app $pkg by $who")
+        return Result(true, started = "app:$pkg")
+    }
+
+    /** Bring this wall's launcher back in front: the room content again. */
+    fun closeApp(who: String = "api"): Result {
+        val i = Intent(svc, HomeActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (!launch(i)) return Result(false, "cannot bring the launcher back")
+        clearApp()
+        AgentLog.add("catalog: close app by $who")
+        return Result(true)
+    }
+
+    private fun launch(i: Intent): Boolean = try {
+        svc.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    } catch (e: Exception) {
+        AgentLog.add("catalog: ${e.javaClass.simpleName}: ${e.message}")
+        false
+    }
+}

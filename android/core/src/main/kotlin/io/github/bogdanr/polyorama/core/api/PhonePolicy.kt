@@ -1,0 +1,83 @@
+package io.github.bogdanr.polyorama.core.api
+
+/**
+ * What a phone token may do (phone-remote plan v2, S1.6; settings-ia plan v1, P1).
+ *
+ * A phone is a remote, not an administrator: it drives the walls (content, apps, media, the lamp,
+ * the remote keys) and reads what it needs to draw its screens. A phone paired with
+ * [Credentials.SCOPE_MANAGE] may also change settings and run the narrow group actions, but no
+ * phone may change the room's membership, issue or revoke tokens, re-key the cluster or uninstall
+ * the agent — a lost phone must never be able to take the room over.
+ *
+ * An allow-list, not a deny-list: a new endpoint is closed to phones until it is listed here.
+ * The same list is used by the projector app (which enforces it) and by the phone app and the web
+ * UI (which hide what they may not call), so the three cannot drift apart.
+ */
+object PhonePolicy {
+    /** Reads a phone needs: the catalogue, the room rail, the launcher state, media, the lamp. */
+    val READS: Set<String> = setOf(
+        "/api/status", "/api/info", "/api/clock", "/api/events", "/api/audio",
+        "/api/launcher", "/api/apps", "/api/apps/icon", "/api/media", "/api/catalog",
+        "/api/remote/room", "/api/room", "/api/room/sensor",
+        "/api/scene", "/api/light", "/api/light/shape", "/api/lamp",
+        "/api/music", "/api/music/thumb", "/api/games/pong", "/api/presets",
+    )
+
+    /** Writes a phone may make: content, apps, media, the lamp, the remote. Never the room. */
+    val WRITES: Set<String> = setOf(
+        "/api/remote/key", "/api/remote/target",
+        "/api/catalog/start", "/api/catalog/stop", "/api/catalog/step",
+        "/api/apps/launch", "/api/apps/close", "/api/media",
+        "/api/scene", "/api/scene/trial", "/api/light", "/api/light/shape",
+        "/api/power", "/api/identify", "/api/audio",
+        "/api/music/play", "/api/music/fav", "/api/games/pong", "/api/presets/run",
+    )
+
+    /**
+     * Extra reads for [Credentials.SCOPE_MANAGE]: the Settings screen and the diagnostics it links
+     * to (network state, incidents, logs, crash reports, the action catalogue).
+     */
+    val MANAGE_READS: Set<String> = READS + setOf(
+        "/api/settings", "/api/net", "/api/net/incidents",
+        "/api/log", "/api/crashes", "/api/actions",
+    )
+
+    /**
+     * Extra writes for [Credentials.SCOPE_MANAGE]. Group actions are narrowed further by
+     * [MANAGE_ACTIONS]: a phone may switch the walls on or off, identify them, open the menu or
+     * start a scene — not run an arbitrary action from the catalogue.
+     */
+    val MANAGE_WRITES: Set<String> = WRITES + setOf(
+        "/api/settings", "/api/keystone/correct", "/api/actions/run",
+    )
+
+    /** The only action ids a phone may run through `POST /api/actions/run`. */
+    val MANAGE_ACTIONS: Set<String> = setOf(
+        "wake", "standby", "identify", "menu", "show_ambient", "stop",
+    )
+
+    /** The token's scope is [Credentials.SCOPE_REMOTE]: is this call one a phone may make? */
+    fun may(method: String, path: String): Boolean = when (method) {
+        "GET" -> path in READS
+        "POST" -> path in WRITES
+        else -> false
+    }
+
+    /** The same question for a token of any scope (only a phone token is limited). */
+    fun may(scope: String?, method: String, path: String): Boolean = when (scope) {
+        Credentials.SCOPE_REMOTE -> may(method, path)
+        Credentials.SCOPE_MANAGE -> when (method) {
+            "GET" -> path in MANAGE_READS
+            "POST" -> path in MANAGE_WRITES
+            else -> false
+        }
+        else -> true
+    }
+
+    /** Is [action] one a [Credentials.SCOPE_MANAGE] phone may run? */
+    fun mayRun(scope: String?, action: String): Boolean = when (scope) {
+        Credentials.SCOPE_REMOTE -> false
+        Credentials.SCOPE_MANAGE -> action in MANAGE_ACTIONS || action.startsWith("scene.")
+        else -> true
+    }
+}

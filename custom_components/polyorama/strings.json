@@ -55,6 +55,12 @@
       },
       "connected": {
         "name": "Connected"
+      },
+      "kinect_motion": {
+        "name": "Motion (Kinect)"
+      },
+      "kinect_nvr": {
+        "name": "NVR connected (Kinect)"
       }
     },
     "button": {
@@ -94,6 +100,16 @@
               "play_pause": "Play/Pause",
               "next_wall": "Next wall",
               "other": "Other key"
+            }
+          }
+        }
+      },
+      "kinect_fall": {
+        "name": "Fall (Kinect)",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "fall": "Fall"
             }
           }
         }
@@ -196,6 +212,9 @@
       },
       "adult_people": {
         "name": "People in the scene"
+      },
+      "kinect_people": {
+        "name": "People (Kinect)"
       }
     },
     "switch": {
@@ -303,6 +322,11 @@
       },
       "cluster_light": {
         "name": "Light"
+      }
+    },
+    "camera": {
+      "kinect_camera": {
+        "name": "Camera (Kinect)"
       }
     }
   },

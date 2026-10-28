@@ -21,6 +21,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.bogdanr.polyorama.agent.AgentService
+import io.github.bogdanr.polyorama.agent.KeyBus
 import io.github.bogdanr.polyorama.agent.R
 import io.github.bogdanr.polyorama.agent.kinect.KinectLink
 import io.github.bogdanr.polyorama.agent.kinect.RoomSound
@@ -158,6 +159,7 @@ class MusicActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        KeyBus.attach(this) // the phone's D-pad drives this screen while it is in front
         view.onResume()
         svc?.cluster?.addListener(listener)
         sync()
@@ -166,6 +168,7 @@ class MusicActivity : Activity() {
     }
 
     override fun onPause() {
+        KeyBus.detach(this)
         svc?.cluster?.removeListener(listener)
         ui.removeCallbacks(tick)
         ui.removeCallbacks(favPoll)
@@ -202,7 +205,14 @@ class MusicActivity : Activity() {
     private fun sync() {
         ui.removeCallbacks(tick)
         if (favsRaw == null) { favsRaw = svc?.settings?.effective("music_favs"); favs = MusicSync.parseFavs(favsRaw) }
-        val s = musicState() ?: return // the launcher closes this screen
+        val s = musicState()
+        if (s == null) {
+            // The room moved on (another scene, the menu on this wall, a stop). The launcher would
+            // close this screen, but it is paused behind us and can't: close it from here, or the
+            // wall stays black over whatever runs now.
+            if (svc?.cluster?.view() != null && !isFinishing) finish()
+            return
+        }
         val params = Scenes.MUSIC.normalize(s.params)
         val period = MusicSync.periodMs(params)
         val now = showMs()
@@ -474,7 +484,8 @@ class MusicActivity : Activity() {
         fun choose() {
             val f = selected() ?: return
             val s = svc ?: return
-            MusicLibrary.play(s, lib, f, group)?.let { Log.w(TAG, "pick: $it") }
+            // The wall's own pick closes the menu behind this screen (the phone's is quiet).
+            MusicLibrary.play(s, lib, f, group, quiet = false)?.let { Log.w(TAG, "pick: $it") }
             hide()
         }
 

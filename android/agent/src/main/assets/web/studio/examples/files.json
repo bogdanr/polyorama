@@ -1,0 +1,8 @@
+{
+  "firefly-meadow": ["mood.json", "bg.glsl", "sprites.glsl"],
+  "northern-lights": ["mood.json", "bg.glsl", "sprites.glsl"],
+  "deep-sea": ["mood.json", "bg.glsl", "sprites.glsl"],
+  "starfield": ["mood.json", "bg.glsl", "sprites.glsl"],
+  "rainy-window": ["mood.json", "bg.glsl", "sprites.glsl"],
+  "ink-garden": ["mood.json", "raw.glsl"]
+}

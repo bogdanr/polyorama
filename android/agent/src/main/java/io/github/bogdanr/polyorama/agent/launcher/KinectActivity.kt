@@ -16,6 +16,7 @@ import android.view.KeyEvent
 import android.view.View
 import io.github.bogdanr.polyorama.agent.AgentService
 import io.github.bogdanr.polyorama.agent.KinectBridge
+import io.github.bogdanr.polyorama.agent.KeyBus
 import io.github.bogdanr.polyorama.agent.R
 import java.util.Locale
 import kotlin.concurrent.thread
@@ -65,11 +66,13 @@ class KinectActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        KeyBus.attach(this) // the phone's D-pad drives this screen while it is in front
         running = true
         worker = thread(name = "kinect-view", isDaemon = true) { pump() }
     }
 
     override fun onPause() {
+        KeyBus.detach(this)
         running = false
         worker?.interrupt()
         worker = null

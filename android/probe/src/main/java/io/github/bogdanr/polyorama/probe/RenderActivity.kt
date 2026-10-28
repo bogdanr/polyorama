@@ -43,6 +43,31 @@ class RenderActivity : Activity() {
         if (engine == "idle") {
             // Baseline and cool-down: lamp on, screen kept on, nothing drawn.
             setContentView(View(this).apply { setBackgroundColor(0xff000000.toInt()) })
+        } else if (engine == "page") {
+            // Full-screen page display (wall look tests: creature sprites, scene mock-ups).
+            // Unlike com.android.htmlviewer there is no title bar, so a 1280x720 page maps
+            // 1:1 onto the wall:
+            //   am start -n io.github.bogdanr.polyorama.probe/.RenderActivity \
+            //       --es engine page --es url file:///sdcard/varmints/rat-real.html
+            val url = intent.getStringExtra("url") ?: "about:blank"
+            webView = WebView(this).apply {
+                setBackgroundColor(0xff000000.toInt())
+                settings.javaScriptEnabled = true
+                settings.useWideViewPort = true
+                settings.loadWithOverviewMode = false
+                settings.setSupportZoom(false)
+                settings.builtInZoomControls = false
+                settings.displayZoomControls = false
+                webChromeClient = object : WebChromeClient() {
+                    override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                        RenderStats.note("js ${m.messageLevel()}: ${m.message()} (${m.sourceId()}:${m.lineNumber()})")
+                        return true
+                    }
+                }
+                loadUrl(url)
+            }
+            RenderStats.note("page $url")
+            setContentView(webView)
         } else if (engine == "gl") {
             glView = GLSurfaceView(this).apply {
                 setEGLContextClientVersion(3)

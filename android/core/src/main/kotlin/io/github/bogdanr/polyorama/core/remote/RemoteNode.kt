@@ -119,6 +119,24 @@ class RemoteNode(
     fun setSceneParams(def: SceneDef, params: List<Int>): Out =
         if (state.scene == def.id) write(Nav.sceneParams(state, wall, def, params)) else Out()
 
+    // ---- Silent commands (phone-remote plan v2, S1.2) -------------------------------------------
+    // From the phone or the web UI on any wall: the content changes, the menu and the target don't.
+
+    /** [def] starts on every wall without opening the menu. */
+    fun quietStart(def: SceneDef, params: List<Int>, seed: Long, nowMs: Long): Out =
+        write(Nav.quietStart(if (isActive(nowMs)) mine() else state, wall, layout, def, params, seed, nowMs))
+
+    /** The ambient field on every wall, no menu (the phone's "Stop"). */
+    fun quietAmbient(nowMs: Long): Out =
+        write(Nav.quietAmbient(if (isActive(nowMs)) mine() else state, wall, layout))
+
+    /** The next/previous item of the running carousel, for the caller to start quietly. */
+    fun quietStep(d: Int, nowMs: Long): String? =
+        Nav.quietStep(if (isActive(nowMs)) mine() else state, layout, d)
+
+    /** The wall the remote commands (the phone's projector rail); the menu stays as it is. */
+    fun quietTarget(target: Int): Out = write(Nav.quietTarget(state, wall, target))
+
     /** Back to the menu everywhere (the scene stays in the state, stopped). */
     fun stopScene(): Out =
         if (state.overlay == Overlay.SCENE) write(Nav.overlay(state, wall, Overlay.MENU).copy(strip = -1)) else Out()

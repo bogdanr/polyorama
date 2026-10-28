@@ -20,6 +20,14 @@ data class SceneDef(
      * it as the light's content ("scene as light"). One object, two entry points (Show and Light).
      */
     val canBeLight: Boolean = false,
+    /**
+     * Settings removed from [settings], key to the index they had. A state stored before the
+     * removal is one entry longer, and without this the values after the hole would shift one
+     * place (Jungle's `touch` sat before `solo`, so a wall that had rustle on would have come up
+     * showing a single species). One generation only: the indices refer to the layout just before
+     * the removal.
+     */
+    val retired: Map<String, Int> = emptyMap(),
 ) {
     init { require(id.isNotEmpty() && ' ' !in id && ',' !in id) }
 
@@ -29,7 +37,13 @@ data class SceneDef(
     val adult: Boolean get() = section == Section.ADULT
 
     /** [p] padded with defaults and clamped: a state from an older build, or a stored value. */
-    fun normalize(p: List<Int>): List<Int> = settings.mapIndexed { i, s -> p.getOrNull(i)?.coerceIn(0, s.options.size - 1) ?: s.default }
+    fun normalize(p: List<Int>): List<Int> {
+        val q = if (p.size > settings.size && retired.isNotEmpty()) {
+            val drop = retired.values.toSet()
+            p.filterIndexed { i, _ -> i !in drop }
+        } else p
+        return settings.mapIndexed { i, s -> q.getOrNull(i)?.coerceIn(0, s.options.size - 1) ?: s.default }
+    }
 
     fun index(key: String): Int = settings.indexOfFirst { it.key == key }
 
@@ -105,15 +119,29 @@ object Scenes {
      * one frame changing at a time in the whole room. `collection` picks a shared collection slot
      * (its content lives in the cluster document, [io.github.bogdanr.polyorama.core.photos.PhotoBook])
      * or the whole library (`all`, random per wall).
+     *
+     * Art collections (art gallery plan) are the slots `a1..a32` appended after `c1..c8`
+     * ([io.github.bogdanr.polyorama.core.gallery.ArtShelf]): their frame, works per wall and labels
+     * come from the collection, so `frame` and `frames` apply to Immich only. `size` (appended)
+     * hangs works at their real size where the room knows the picture's width.
      */
     val GALLERY = SceneDef("gallery", Section.AMBIENT, listOf(
         Setting("collection", listOf(io.github.bogdanr.polyorama.core.photos.Gallery.ALL) +
-            io.github.bogdanr.polyorama.core.photos.PhotoBook.SLOTS, default = 1),
+            io.github.bogdanr.polyorama.core.photos.PhotoBook.SLOTS + io.github.bogdanr.polyorama.core.gallery.ArtShelf.SLOTS, default = 1),
         Setting("frame", listOf("black", "oak", "white", "gold"), default = 0),
         Setting("pace", listOf("rare", "normal", "often"), default = 1),
         Setting("frames", listOf("few", "normal", "many"), default = 1),
         Setting("brightness", listOf("low", "normal", "high"), default = 1),
+        Setting("size", listOf("fit", "real"), default = 0),
     ))
+
+    /**
+     * Options the menu steps over: art collection slots nobody holds (32 slots, most of them
+     * empty, would make the remote walk through blanks).
+     */
+    fun skipOption(def: SceneDef, key: String, option: String): Boolean =
+        def.id == GALLERY.id && key == "collection" && io.github.bogdanr.polyorama.core.gallery.ArtShelf.isSlot(option) &&
+            option !in io.github.bogdanr.polyorama.core.gallery.ArtShelf.filled
 
     /**
      * "Music visuals" (plan kinect-instruments-v5 M1.2, owner 2026-10-17): projectM on every wall,
@@ -203,7 +231,47 @@ object Scenes {
         Setting("sound", listOf("off", "quiet", "normal"), default = 0),
     ))
 
-    val all = listOf(GHOSTS, CEMETERY, SUN, MOON, GALLERY, VIDEO, MUSIC, CONSTELLATION)
+    /**
+     * "Jungla" (plan flora-jungle-night v3): photographic plants on pure black, lit from below,
+     * moving in the shared wind; the Kinect's wall lets people rustle the leaves.
+     *
+     * - `mix` picks the species ([io.github.bogdanr.polyorama.core.flora.FloraMix]; `custom` = the
+     *   cluster setting `flora_jungle_mix`).
+     * - `density` is how many hero plants one wall shows, and it sets their size (fewer = bigger).
+     * - `glow` is the colour of the light rising from the ground (baked into the sprites; this
+     *   only tints the live glow band).
+     * - `solo` shows one species alone (the tuning screen, owner at the wall).
+     *
+     * There is no Kinect setting: when a Kinect is present its wall always rustles the leaves
+     * (owner, 2026-10-19).
+     */
+    val JUNGLE = SceneDef("jungle", Section.AMBIENT, listOf(
+        Setting("mix", io.github.bogdanr.polyorama.core.flora.FloraMix.OPTIONS, default = 0),
+        Setting("density", listOf("solo", "few", "three", "more", "lush"), default = 2),
+        Setting("wind", listOf("calm", "breeze", "gusty"), default = 1),
+        Setting("glow", listOf("warm", "cool", "green"), default = 0),
+        Setting("solo", listOf("off") + io.github.bogdanr.polyorama.core.flora.FloraMix.SHIPPED, default = 0),
+    ), retired = mapOf("touch" to 4))
+
+    /**
+     * "Varmints" (city varmints plan v2): photorealistic creatures — lit photographic sprites
+     * rendered once in Blender from real 3D scans — on the walls over black. `density` sets how
+     * often one appears, `creep` caps how scary they get, `spiders` removes the octopods,
+     * `size` scales every creature (life/large/giant), `brightness` the lit level.
+     */
+    val VARMINTS = SceneDef("varmints", Section.AMBIENT, listOf(
+        Setting("density", listOf("rare", "normal", "busy"), default = 1),
+        Setting("creep", listOf("mild", "creepy", "nightmare"), default = 1),
+        Setting("spiders", listOf("off", "on"), default = 1),
+        Setting("size", listOf("life", "large", "giant"), default = 0),
+        Setting("brightness", listOf("low", "normal", "high"), default = 1),
+    ))
+
+    /** The scenes compiled into this APK. */
+    val builtIn = listOf(GHOSTS, CEMETERY, SUN, MOON, GALLERY, VIDEO, MUSIC, CONSTELLATION, JUNGLE, VARMINTS)
+
+    /** Built-in scenes, then the installed moods (content packs v5): new ones appear everywhere by themselves. */
+    val all: List<SceneDef> get() = builtIn + io.github.bogdanr.polyorama.core.mood.MoodRegistry.scenes()
 
     /** Retired ids still found in old states, presets and HA automations. */
     private val aliases = mapOf("planets" to "moon")
@@ -238,8 +306,9 @@ object Scenes {
     /** The scene [dir] steps after [id] in the catalogue, wrapping around (unknown id: the first). */
     fun step(id: String, dir: Int): SceneDef {
         val c = canonical(id)
-        val i = all.indexOfFirst { it.id == c }
-        if (i < 0) return all.first()
-        return all[Math.floorMod(i + dir, all.size)]
+        val list = all
+        val i = list.indexOfFirst { it.id == c }
+        if (i < 0) return list.first()
+        return list[Math.floorMod(i + dir, list.size)]
     }
 }

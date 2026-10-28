@@ -35,6 +35,26 @@ hy300BuildDir?.let { dir ->
     }
 }
 
+// Release signing (CI, .github/workflows/release.yml): when POLYORAMA_KEYSTORE points at a
+// keystore, every app's release build is signed with it. Without it release APKs stay unsigned,
+// as before; debug builds are untouched.
+System.getenv("POLYORAMA_KEYSTORE")?.takeIf { it.isNotBlank() }?.let { keystore ->
+    subprojects {
+        plugins.withId("com.android.application") {
+            extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
+                val release = signingConfigs.create("polyoramaRelease") {
+                    storeFile = file(keystore)
+                    storePassword = System.getenv("POLYORAMA_KEYSTORE_PASSWORD")
+                    keyAlias = System.getenv("POLYORAMA_KEY_ALIAS")
+                    keyPassword = System.getenv("POLYORAMA_KEY_PASSWORD")
+                        ?: System.getenv("POLYORAMA_KEYSTORE_PASSWORD")
+                }
+                buildTypes.matching { it.name == "release" }.configureEach { signingConfig = release }
+            }
+        }
+    }
+}
+
 // Version stamped from git, so every installed APK says which commit it was built from:
 // versionName = "<base>-<git describe --always --dirty>", versionCode = commit count.
 // Outside a git checkout (e.g. a source tarball) both fall back to the module's defaults.

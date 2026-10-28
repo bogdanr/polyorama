@@ -71,7 +71,26 @@ class Security(ctx: Context, private val store: ClusterStore) {
 
     fun isLocal(r: Request) = r.remote == "127.0.0.1" || r.remote == "::1" || r.remote == "0:0:0:0:0:0:0:1"
 
-    private class Auth(val caller: String?)
+    /**
+     * The camera export's own login (plan kinect-nvr-camera v4 1.4): NVR software (go2rtc, ffmpeg)
+     * can't always send a bearer header, so the stream and snapshot routes also take a paired token
+     * as the password of HTTP Basic (the user name is ignored) or as `?token=`. A token paired as
+     * `camera` can be revoked without touching Home Assistant's.
+     */
+    fun cameraCaller(r: Request): String? {
+        val t = r.bearer ?: basicPassword(r.header("authorization")) ?: return null
+        return creds.verify(t)?.let { "token:${it.name}" }
+    }
+
+    private fun basicPassword(h: String?): String? {
+        if (h == null || !h.startsWith("Basic ", ignoreCase = true)) return null
+        return try {
+            val s = String(android.util.Base64.decode(h.substring(6).trim(), android.util.Base64.DEFAULT), Charsets.UTF_8)
+            s.substringAfter(':', "").trim().ifEmpty { null }
+        } catch (e: Exception) { null }
+    }
+
+    private class Auth(val caller: String?, val scope: String?)
 
     /**
      * Who the caller is, or null if a mutating call must be refused. Computed once per request:
@@ -79,23 +98,32 @@ class Security(ctx: Context, private val store: ClusterStore) {
      */
     fun caller(r: Request): String? {
         (r.auth as? Auth)?.let { return it.caller }
-        val c = resolve(r)
-        r.auth = Auth(c)
-        return c
+        val a = resolve(r)
+        r.auth = a
+        return a.caller
     }
 
-    private fun resolve(r: Request): String? {
-        store.verify(r)?.let { return "peer:$it" }
+    /**
+     * The scope of a paired token ([Credentials.SCOPE_FULL] / [Credentials.SCOPE_REMOTE]), or null
+     * for a web session, a peer wall, loopback or an open unit. Only a phone token is limited.
+     */
+    fun tokenScope(r: Request): String? {
+        caller(r)
+        return (r.auth as? Auth)?.scope
+    }
+
+    private fun resolve(r: Request): Auth {
+        store.verify(r)?.let { return Auth("peer:$it", null) }
         val b = r.bearer
         if (b != null) {
-            creds.verify(b)?.let { return "token:${it.name}" }
+            creds.verify(b)?.let { return Auth("token:${it.name}", it.scope) }
             val now = store.now()
-            if (Sessions.valid(store.identity.secrets(now), b, epoch, now)) return "web"
+            if (Sessions.valid(store.identity.secrets(now), b, epoch, now)) return Auth("web", null)
         }
-        if (isLocal(r)) return "local"
-        if (store.legacyTrusted(r.remote)) return "peer"
-        if (!creds.pinSet) return "open"
-        return null
+        if (isLocal(r)) return Auth("local", null)
+        if (store.legacyTrusted(r.remote)) return Auth("peer", null)
+        if (!creds.pinSet) return Auth("open", null)
+        return Auth(null, null)
     }
 
     /** A wall of the cluster (signed, or a legacy peer) or this unit: a person at a remote. */

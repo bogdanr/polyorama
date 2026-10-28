@@ -14,6 +14,7 @@ import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
 import io.github.bogdanr.polyorama.agent.AgentService
+import io.github.bogdanr.polyorama.agent.KeyBus
 import io.github.bogdanr.polyorama.agent.R
 import io.github.bogdanr.polyorama.agent.RoomService
 import io.github.bogdanr.polyorama.core.room.Geometry
@@ -69,6 +70,7 @@ class RoomActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        KeyBus.attach(this) // the phone's D-pad drives this screen while it is in front
         room?.onChange(refresh)
         if (sel == null) sel = AgentService.instance?.store?.unitId
         ui.post(keepAlive)
@@ -76,6 +78,7 @@ class RoomActivity : Activity() {
     }
 
     override fun onPause() {
+        KeyBus.detach(this)
         ui.removeCallbacks(keepAlive)
         room?.offChange(refresh)
         bg { it.setup(false, null) }

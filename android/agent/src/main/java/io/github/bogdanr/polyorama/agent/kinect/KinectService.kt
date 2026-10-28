@@ -106,6 +106,8 @@ class KinectService : Service() {
                 val out = BufferedOutputStream(c.outputStream, 16384)
                 if (method == "STREAM" && path == "/body") return stream(out)
                 if (method == "STREAM" && path == "/audio") return streamAudio(out)
+                if (method == "STREAM" && path == "/av") return streamAv(out, q)
+                if (method == "STREAM" && path == "/h264") return streamH264(out, q)
                 val r = try { route(method, path, q) } catch (e: Throwable) {
                     Reply(500, "kinect: ${e.javaClass.simpleName}: ${e.message}\n")
                 }
@@ -209,6 +211,136 @@ class KinectService : Service() {
         }
     }
 
+    /**
+     * Camera export (plan kinect-nvr-camera v4 1.2): JPEG frames and, unless `audio=0`, the mono mic
+     * mix, multiplexed on one connection: `[u8 type][u32 LE length][payload]`, 1 = JPEG, 2 = s16 LE
+     * mono 16 kHz. The connection is a camera claim ([KinectHost.streamOpen]): the Kinect stays open
+     * for as long as it lives, also with the lamp off, and the mics stay open with it.
+     *
+     * A slow reader loses frames and audio chunks, never builds up delay. `kind` is `rgb` (day) or
+     * `ir` (night, the Kinect's own invisible light); `w` 160..640, `q` 30..90, `fps` 1..30.
+     */
+    private fun streamAv(out: OutputStream, q: Map<String, String>) {
+        val kind = q["kind"]?.takeIf { it == "ir" || it == "rgb" } ?: "rgb"
+        val w = (q["w"]?.toIntOrNull() ?: 640).coerceIn(160, 640)
+        val quality = (q["q"]?.toIntOrNull() ?: 70).coerceIn(30, 90)
+        val fps = (q["fps"]?.toIntOrNull() ?: 10).coerceIn(1, 30)
+        val wantAudio = q["audio"] != "0"
+
+        val open = java.util.concurrent.atomic.AtomicBoolean(true)
+        val packets = java.util.concurrent.ArrayBlockingQueue<ByteArray>(64)
+
+        fun packet(type: Int, b: ByteArray, n: Int): ByteArray {
+            val p = ByteArray(5 + n)
+            p[0] = type.toByte()
+            p[1] = n.toByte(); p[2] = (n shr 8).toByte(); p[3] = (n shr 16).toByte(); p[4] = (n shr 24).toByte()
+            System.arraycopy(b, 0, p, 5, n)
+            return p
+        }
+
+        KinectHost.streamOpen(kind)
+        Log.i(TAG, "camera stream: in ($kind ${w}px ${fps} fps, audio=$wantAudio)")
+        val writer = thread(name = "kinect-av-writer", isDaemon = true) {
+            try {
+                while (open.get()) {
+                    val p = packets.poll(1000, java.util.concurrent.TimeUnit.MILLISECONDS) ?: continue
+                    out.write(p)
+                    out.flush()
+                }
+            } catch (e: Exception) {
+                Log.d(TAG, "camera stream: writer out: $e")
+            } finally {
+                open.set(false)
+            }
+        }
+
+        var tap: KinectAudio.Tap? = null
+        try {
+            if (wantAudio) {
+                if (io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioStats()[0] != 1.0) {
+                    Log.i(TAG, "camera stream: audio open: ${openAudio()}")
+                }
+                val t = KinectAudio.Tap { mono, n ->
+                    audioSeen = android.os.SystemClock.elapsedRealtime()
+                    if (!open.get() || n <= 0) return@Tap
+                    val raw = ByteArray(n * 2)
+                    for (i in 0 until n) {
+                        val v = (mono[i].coerceIn(-1f, 1f) * 32767f).toInt()
+                        raw[2 * i] = v.toByte(); raw[2 * i + 1] = (v shr 8).toByte()
+                    }
+                    packets.offer(packet(2, raw, raw.size))
+                }
+                tap = t
+                KinectAudio.tap(t)
+            }
+            val frameMs = 1000L / fps
+            var next = android.os.SystemClock.elapsedRealtime()
+            while (open.get()) {
+                val jpg = KinectHost.frameJpeg(kind, w, quality, false, 5000)
+                if (jpg == null) {
+                    if (!open.get()) break
+                    android.os.SystemClock.sleep(200)
+                    next = android.os.SystemClock.elapsedRealtime()
+                    continue
+                }
+                KinectHost.noteStreamFrame()
+                packets.offer(packet(1, jpg, jpg.size)) // full: drop this frame, stay live
+                next += frameMs
+                val wait = next - android.os.SystemClock.elapsedRealtime()
+                if (wait > 0) android.os.SystemClock.sleep(wait) else next = android.os.SystemClock.elapsedRealtime()
+            }
+        } catch (e: Exception) {
+            Log.d(TAG, "camera stream: $e")
+        } finally {
+            open.set(false)
+            tap?.let { KinectAudio.untap(it) }
+            KinectHost.streamClose()
+            writer.interrupt()
+            Log.i(TAG, "camera stream: out")
+        }
+    }
+
+    /**
+     * H.264 for the RTSP server (plan kinect-nvr-camera v4 2.2/2.3): the shared hardware encoder's
+     * access units, `[u8 type][u32 LE length][payload]`, 1 = one Annex-B access unit. A second
+     * reader with the same `kind`/`w`/`fps`/`kbps` attaches to the same encoder instead of starting
+     * another. The connection is a camera claim, like [streamAv].
+     */
+    private fun streamH264(out: OutputStream, q: Map<String, String>) {
+        val kind = q["kind"]?.takeIf { it == "ir" || it == "rgb" } ?: "rgb"
+        val w = (q["w"]?.toIntOrNull() ?: 640).coerceIn(160, 640)
+        val fps = (q["fps"]?.toIntOrNull() ?: 15).coerceIn(1, 30)
+        val kbps = (q["kbps"]?.toIntOrNull() ?: 1200).coerceIn(100, 8000)
+        val open = java.util.concurrent.atomic.AtomicBoolean(true)
+        KinectHost.streamOpen(kind)
+        val id = CameraStream.subscribe(kind, w, fps, kbps) { au ->
+            if (!open.get()) return@subscribe false
+            try {
+                val hdr = ByteArray(5)
+                hdr[0] = 1
+                hdr[1] = au.size.toByte(); hdr[2] = (au.size shr 8).toByte()
+                hdr[3] = (au.size shr 16).toByte(); hdr[4] = (au.size shr 24).toByte()
+                synchronized(out) { out.write(hdr); out.write(au); out.flush() }
+                true
+            } catch (e: Exception) {
+                false
+            }
+        }
+        Log.i(TAG, "h264 stream: in ($kind ${w}px $fps fps $kbps kbps)")
+        try {
+            // Keep the connection alive until the reader goes: the sink above notices a write error.
+            while (open.get()) {
+                android.os.SystemClock.sleep(500)
+                if ((CameraStream.state()["readers"] as? Int ?: 0) == 0) break
+            }
+        } finally {
+            open.set(false)
+            CameraStream.unsubscribe(id)
+            KinectHost.streamClose()
+            Log.i(TAG, "h264 stream: out")
+        }
+    }
+
     /** Opens the mics and the front end (POST /audio/open, STREAM /audio). */
     private fun openAudio(): String {
         val fw = java.io.File(filesDir, "kinect/audios.bin").takeIf { it.isFile }?.readBytes()
@@ -269,6 +401,9 @@ class KinectService : Service() {
         val H = KinectHost
         return when {
             method == "GET" && path == "/state" -> json(H.state())
+            // The shared H.264 encoder lives in this process, so its counters are only readable
+            // here; the agent's /api/kinect asks for them over this socket (plan 2.3).
+            method == "GET" && path == "/h264" -> json(JSONObject(CameraStream.state()))
             // automatic projector calibration capture (KinectCal / kcal.c), driven by AutoCal
             method == "POST" && path == "/cal/start" -> json(KinectCal.start())
             method == "POST" && path == "/cal/stop" -> { KinectCal.stop(); ok("stopped\n") }
@@ -296,6 +431,7 @@ class KinectService : Service() {
                 q["experiments"]?.let { H.setExperiments(it.split(',').map(String::trim).filter(String::isNotEmpty)) }
                 q["standby"]?.let { H.standbyOk = it == "1" || it == "true" }
                 q["presence"]?.let { H.presence = it == "1" || it == "true" }
+                q["camera"]?.let { H.camera = it == "1" || it == "true" }
                 q["mount_h"]?.toDoubleOrNull()?.let { H.mountH = if (it in 0.5..5.0) it else 0.0 }
                 H.poke()
                 json(H.state())

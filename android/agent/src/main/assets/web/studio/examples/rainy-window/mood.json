@@ -1,0 +1,14 @@
+{
+  "id": "rainy-window",
+  "engine": 1,
+  "version": "1",
+  "name": {"en": "Rainy evening", "ro": "Seară ploioasă"},
+  "hint": {"en": "City lights blur behind a window; drops run down the glass"},
+  "row": "calm",
+  "fps": 20,
+  "settings": [
+    {"key": "rain", "label": {"en": "Rain", "ro": "Ploaie"}, "options": ["drizzle", "rain", "downpour"], "values": [60, 200, 500], "default": "rain"}
+  ],
+  "look": {"grade": "moonlight", "bloom": 0.9, "exposure": "dim"},
+  "sprites": {"count": 500, "blend": "add"}
+}

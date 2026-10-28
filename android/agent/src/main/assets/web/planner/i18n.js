@@ -2,6 +2,15 @@
 // t('key', {name}) replaces {name}; missing Romanian falls back to English, missing keys show as is.
 
 const EN = {
+  panel: 'Panel', panel_hide: 'Fold the side panel away for a bigger view', panel_show: 'Show the side panel',
+  walls_differ: 'The walls are arranged differently', walls_differ_tip: '{names}: moved on the walls (Quick layout or a sensor) since this plan was applied.',
+  walls_keep_plan: 'Keep the plan', walls_follow: 'Update the plan',
+  apply_walls_btn: 'Apply to walls', apply_tip_short: 'Set the walls to this plan: where each projector points, and the objects inside each picture.',
+  sync_saved: 'Saved on the projectors', sync_saving: 'Saving…', sync_draft: 'Draft · not on the projectors yet', sync_offline: 'Projectors off · working here',
+  sync_draft_tip: 'No projector answers. Your changes are kept in this browser and go to the projectors as soon as one answers.',
+  sync_offline_tip: 'No projector answers. Changes are kept in this browser until one does.',
+  sync_conflict: 'Changed elsewhere', sync_conflict_tip: 'Someone saved this room from another phone or browser while you edited it here.',
+  sync_keep_mine: 'Keep mine', sync_take_theirs: 'Take theirs', sync_signin: 'Sign in to save', sync_signin_tip: 'Sign in on the Polyorama page to save the plan on the projectors.', sync_error: 'Not saved',
   title: 'Planner', back: 'Polyorama', undo: 'Undo', redo: 'Redo', examples: 'Examples', ex_empty: 'Empty room',
   export: 'Export', import: 'Import', share: 'Share link', share_copied: 'Link copied.', share_copy: 'Copy this link:', import_bad: 'Not a Planner file.',
   confirm_replace: 'Replace the current room?', lang: 'RO',
@@ -135,13 +144,13 @@ const EN = {
   ov_with: 'overlaps {n} · {a} m²', ov_chip_stack: '{n} overlaps here · see Devices', ov_pill_k: '{n} Kinect overlap(s)', ov_pill_i: '{n} image overlap(s)', ov_pill_tip: 'Red = Kinect IR patterns overlap (interference), amber = projector images overlap. Click to select.',
   spread: 'Spread Kinects', spread_tip: 'Turns / tilts Kinects a little so their IR patterns no longer overlap, keeping most of the floor they see.', spread_none: 'No small turn removes these overlaps: move a Kinect instead.',
   // room link (L1-L5)
-  my_room: 'My room', apply_title: 'Apply to my room', apply_tip: 'Each projector in the Planner can stand for a real unit. Applying sets the Easy layout (surface, order, rotation) and adds the objects inside each picture as starting shapes in Advanced. It is one step you can undo on the Room screen.',
+  my_room: 'My room', apply_title: 'Apply to walls', apply_tip: 'Each projector in the Planner can stand for a real unit. Applying sets the Easy layout (surface, order, rotation) and adds the objects inside each picture as starting shapes in Advanced. It is one step you can undo on the Room screen.',
   apply_unit: 'Unit', apply_spot: 'Easy layout', apply_skip: '— not linked —', apply_rowcol: 'position {r}.{c}',
   apply_none: 'No projector image lands on a wall, the floor or the ceiling.', apply_seeds: '{n} object(s) become starting shapes in Advanced.',
   apply_walls: 'This room has {n} walls; Easy knows 4 (front, left, back, right). Walls are mapped by direction from the front wall.',
-  apply_dup: 'Two projectors are linked to the same unit.', apply_go: 'Apply', apply_done: 'Applied. Undo is on the Room screen.', apply_open_room: 'Open the Room screen',
+  apply_dup: 'Two projectors are linked to the same unit.', apply_go: 'Apply', apply_done: 'Applied. The walls follow the plan; Undo is under Room › Projectors.', apply_open_room: 'Room › Projectors',
   surf_front: 'front', surf_left: 'left', surf_right: 'right', surf_back: 'back', surf_ceiling: 'ceiling', surf_floor: 'floor',
-  open_my_room: 'Open my room (from this unit)', apply_menu: 'Apply to my room…', not_on_unit: 'Open the Planner from a unit (http://<unit>:8400/planner/) to use this.',
+  open_my_room: 'Open my room (from this unit)', apply_menu: 'Apply to walls…', not_on_unit: 'Open the Planner from a unit (http://<unit>:8400/planner/) to use this.',
 }
 
 

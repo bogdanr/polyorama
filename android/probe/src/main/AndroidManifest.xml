@@ -41,6 +41,12 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="Polyorama probe">
 
+        <!-- Vendor tvserver framework API (com.softwinner.tv.AwTvSystemManager). The jar is declared
+             as a shared library in /system/etc/permissions/com.softwinner.tv.xml, so it only reaches
+             our classloader when the app asks for it; without this the class is a
+             ClassNotFoundException. required=false keeps the app installable on firmware that lacks it. -->
+        <uses-library android:name="com.softwinner.tv" android:required="false" />
+
         <!-- singleTask: pressing Home while we are HOME must not stack new instances. -->
         <activity
             android:name=".ProbeActivity"

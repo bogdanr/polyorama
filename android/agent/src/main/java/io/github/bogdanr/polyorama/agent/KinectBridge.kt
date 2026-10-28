@@ -9,7 +9,9 @@ import io.github.bogdanr.polyorama.core.kinect.RoomBox
 import io.github.bogdanr.polyorama.core.kinect.RoomPerson
 import org.json.JSONObject
 import io.github.bogdanr.polyorama.agent.kinect.BodyHub
+import io.github.bogdanr.polyorama.agent.kinect.FrigateBridge
 import io.github.bogdanr.polyorama.agent.kinect.KinectLink
+import io.github.bogdanr.polyorama.agent.kinect.RtspServer
 import kotlin.concurrent.thread
 
 /**
@@ -37,15 +39,34 @@ class KinectBridge(private val svc: AgentService) {
         val FX = linkedMapOf("kinect_interactive" to "off", "kinect_costume_all" to "false", "kinect_gestures" to "false",
             // Presence on by default (lamp plan 2026-10-18): a Kinect is a room sensor for every wall's lamp.
             "kinect_presence" to "true", "kinect_calib_check" to "true")
-        val KEYS = listOf("kinect_enabled", "kinect_tilt") + EXPERIMENTS.keys + WALLS + FX.keys
+        /** Kinect as an NVR camera (plan kinect-nvr-camera v4, rule 1): the one switch. */
+        const val CAMERA = "kinect_camera"
+        val KEYS = listOf("kinect_enabled", "kinect_tilt", CAMERA, "frigate_camera") + EXPERIMENTS.keys + WALLS + FX.keys
         private const val HOT_MS = 20_000L
     }
 
     /** The `:kinect` process (plan kinect-interactive 2.2-2.4); also the live body feed for effects. */
     val link = KinectLink(svc)
 
+    /**
+     * RTSP for NVRs (plan kinect-nvr-camera v4 2.2): `rtsp://<unit>:8554/kinect`, H.264 + the
+     * Kinect mics. Always listening; it refuses everything while [cameraOn] is false, exactly like
+     * the HTTP camera routes.
+     */
+    val rtsp = RtspServer(
+        link,
+        verify = { pass: String -> svc.security.creds.verify(pass) != null || !svc.security.creds.pinSet },
+        enabled = { cameraOn },
+    )
+
     /** Body tracking v2 (room frame, six points, events, prediction) on [link]; active only while used. */
     val body = BodyHub(link) { projCal() }
+
+    /**
+     * Frigate event bridge (plan kinect-nvr-camera v4, 3.5): motion, person and fall from depth go
+     * to the NVR as manual events, so Frigate records the window without doing its own detection.
+     */
+    val frigate = FrigateBridge(svc, this)
 
     class Resp(val code: Int, val type: String, val body: ByteArray) {
         val ok get() = code in 200..299
@@ -73,6 +94,9 @@ class KinectBridge(private val svc: AgentService) {
 
     val enabled get() = prefs.getBoolean("kinect_enabled", true)
 
+    /** The camera export is on: the stream routes answer, and a connected client keeps the Kinect open. */
+    val cameraOn get() = enabled && prefs.getBoolean(CAMERA, false)
+
     /** The probe's last `/kinect/state` (null = probe not reachable); for the on-wall screen. */
     val state: JSONObject? get() = last
 
@@ -85,9 +109,12 @@ class KinectBridge(private val svc: AgentService) {
         }
     }
 
-    fun start() { link.bind(); thread(name = "kinect-bridge", isDaemon = true) { loop() } }
+    fun start() {
+        link.bind(); rtsp.start(); frigate.start()
+        thread(name = "kinect-bridge", isDaemon = true) { loop() }
+    }
 
-    fun stop() { running = false; link.unbind(); poke() }
+    fun stop() { running = false; frigate.stop(); rtsp.shutdown(); link.unbind(); poke() }
 
     @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
     private fun poke() = synchronized(wake) { (wake as java.lang.Object).notifyAll() }
@@ -109,6 +136,8 @@ class KinectBridge(private val svc: AgentService) {
     fun value(key: String): String? = when (key) {
         "kinect_enabled" -> enabled.toString()
         "kinect_tilt" -> prefs.getInt("kinect_tilt", 0).toString()
+        CAMERA -> prefs.getBoolean(CAMERA, false).toString()
+        "frigate_camera" -> prefs.getString("frigate_camera", "")
         in EXPERIMENTS, WALLS -> prefs.getBoolean(key, false).toString()
         in FX -> prefs.getString(key, FX[key])
         else -> null
@@ -129,6 +158,9 @@ class KinectBridge(private val svc: AgentService) {
                     if (!r.ok || r.text.contains("error", ignoreCase = true)) return "saved; the Kinect did not take it: ${r.text.trim().take(120)}"
                 }
             }
+            CAMERA -> prefs.edit().putBoolean(key, v == "true").apply()
+            // Per-unit NVR camera name (plan kinect-nvr-camera v4, 3.5): `kinect_p1`.
+            "frigate_camera" -> prefs.edit().putString(key, v).apply()
             in EXPERIMENTS, WALLS -> prefs.edit().putBoolean(key, v == "true").apply()
             in FX -> { prefs.edit().putString(key, v).apply(); svc.kinectFx.settingsChanged() }
             else -> return "not a Kinect setting"
@@ -156,6 +188,8 @@ class KinectBridge(private val svc: AgentService) {
         if (mount > 0.5 && kotlin.math.abs(mount - probeMount) > 0.01) args += "mount_h" to mount
         val presence = enabled && fx("kinect_presence") == "true"
         if (s.optBoolean("presence") != presence) args += "presence" to (if (presence) 1 else 0)
+        // The camera claim lives in the :kinect process and is forgotten on its restart: put it back.
+        if (s.optBoolean("camera") != cameraOn) args += "camera" to (if (cameraOn) 1 else 0)
         if (args.isNotEmpty()) {
             val r = call("POST", "/lab?" + form(*args.toTypedArray()))
             if (!r.ok) AgentLog.add("kinect: lab settings refused: ${r.code} ${r.text.take(100)}")
@@ -190,7 +224,10 @@ class KinectBridge(private val svc: AgentService) {
         val sum = Json.write(o)
         // Significant fields at once; fps/CPU/mount drift at most every 5 s.
         val key = Json.write(Json.obj(listOf("present", "status", "enabled", "model", "usb_role", "error", "video",
-            "experiments", "people", "settings", "spot", "room", "near", "presence").map { it to o[it] }))
+            "experiments", "people", "settings", "spot", "room", "near", "presence",
+            // Camera export (plan kinect-nvr-camera v4 3.3): a motion edge or the NVR dropping must
+            // reach Home Assistant at once, not up to 5 s later.
+            "motion", "camera", "stream_clients").map { it to o[it] }))
         val now = SystemClock.elapsedRealtime()
         if (key != lastKey || (sum != lastSummary && now - publishedAt > 5000)) {
             lastSummary = sum
@@ -221,11 +258,39 @@ class KinectBridge(private val svc: AgentService) {
             "enabled" to enabled,
             "model" to opt("model"), "audio_fw" to opt("audio_fw"), "usb_role" to opt("usb_role"), "fix" to opt("fix"),
             "error" to opt("error"), "manual" to opt("manual"),
+            // How the device was opened: "direct" (libusb enumerates /dev/bus/usb, Android 11) or
+            // "fd" (UsbManager permission + libusb_wrap_sys_device, Android 14). Without this the
+            // fallback is invisible and a unit that silently switched modes looks identical.
+            "open" to opt("open"), "open_mode" to opt("open_mode"),
             "depth_fps" to opt("depth_fps"), "video" to opt("video"), "video_fps" to opt("video_fps"),
             "usb_errors" to opt("usb_errors"), "reopens" to opt("reopens"), "viewer_s" to opt("viewer_s"),
+            // Camera export health (plan kinect-nvr-camera v4 1.1): is an NVR connected, and when
+            // did it last get a frame? A dropped stream during an event is lost footage.
+            "camera" to cameraOn,
+            "stream_clients" to opt("stream_clients"), "stream_fps" to opt("stream_fps"),
+            "stream_age_ms" to opt("stream_age_ms"),
+            // RTSP (plan kinect-nvr-camera v4 2.2): who is connected and whether video/audio flow.
+            "rtsp" to Json.obj(rtsp.state().map { (k: String, v: Any) -> k to v }),
+            // The shared encoder (plan 2.3): one H.264 encoder feeds every reader, so a second
+            // client costs no extra CPU. `readers` 0 means the encoder is idle and the camera free.
+            // It lives in the :kinect process, so ask over the socket; an empty object means the
+            // process is down, which `status` already reports.
+            "h264" to runCatching {
+                Json.Raw(link.call("GET", "/h264", 800).text.trim())
+            }.getOrNull(),
+            // The Frigate event bridge (plan 3.5): whether it is configured, and what is open now.
+            // `configured` false with `camera` true is the one silent way events stop, so it is
+            // always visible here and on the web card.
+            "frigate" to frigate.state(),
             "cpu_pct" to opt("cpu_pct"), "cpu_c" to opt("cpu_c"),
             "experiments" to opt("experiments"),
             "mount" to opt("mount"), "coverage" to opt("coverage"),
+            // Depth motion (plan kinect-nvr-camera v4 3.1): the empty-room background comparison,
+            // so projector light and darkness change nothing. `on` is what opens a Frigate event.
+            "motion" to s.optJSONObject("motion")?.let {
+                Json.obj("on" to it.optBoolean("on"), "cells" to it.optInt("cells"),
+                    "background" to it.optString("background"))
+            },
             "people" to people?.let {
                 Json.obj("count" to it.optInt("count"), "background" to it.optString("background"),
                     "mount_h_m" to it.optDouble("mount_h_m", 0.0))

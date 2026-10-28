@@ -1,0 +1,8 @@
+{
+  "firefly-meadow": "bg + hundreds of add-blended glow sprites, settings with values",
+  "northern-lights": "layered fbm curtains in world coords, stars as sprites",
+  "deep-sea": "god rays, drifting particles, jellyfish drawn by look()",
+  "starfield": "parallax star sprites, slow nebula",
+  "rainy-window": "alpha-blended drops, bokeh city lights",
+  "ink-garden": "raw.glsl with prev() feedback"
+}

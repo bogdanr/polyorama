@@ -38,12 +38,83 @@ class MusicLibrary private constructor(val dir: File, val visuals: List<MusicSyn
     }
 
     companion object {
+        /** The starter set's version (assets/musicviz/VERSION): a new one is copied in once more. */
+        private const val STARTER_MARK = ".starter"
+
+        /**
+         * The starter set shipped in the APK (`assets/musicviz`: presets, `catalog.tsv`, `thumbs/`),
+         * so a new projector has music visuals: copied into [dir] once per starter version. Files
+         * already there are kept (someone's own pack, or an edit), and the starter's catalogue lines
+         * are added only for visuals the unit's catalogue doesn't list yet.
+         */
+        fun installStarter(ctx: Context, dir: File) {
+            val am = ctx.assets
+            val version = runCatching { am.open("musicviz/VERSION").bufferedReader().use { it.readText().trim() } }.getOrNull() ?: return
+            val mark = File(dir, STARTER_MARK)
+            if (mark.isFile && mark.readText().trim() == version) return
+            fun copy(asset: String, rel: String) {
+                val kids = am.list(asset).orEmpty()
+                if (kids.isNotEmpty()) { kids.forEach { copy("$asset/$it", if (rel.isEmpty()) it else "$rel/$it") }; return }
+                if (rel == "VERSION" || rel == "catalog.tsv" || rel.endsWith(".md")) return
+                val out = File(dir, rel)
+                if (out.isFile) return
+                out.parentFile?.mkdirs()
+                am.open(asset).use { i -> out.outputStream().use { i.copyTo(it) } }
+            }
+            runCatching {
+                copy("musicviz", "")
+                val starter = am.open("musicviz/catalog.tsv").bufferedReader().use { it.readText() }
+                val cat = File(dir, "catalog.tsv")
+                val have = cat.takeIf { it.isFile }?.readText().orEmpty()
+                val known = MusicSync.parseCatalog(have).keys
+                val add = starter.lines().filter { l -> l.isNotBlank() && !l.startsWith("#") && l.split('\t')[0].trim() !in known }
+                if (add.isNotEmpty()) cat.writeText(have.trimEnd('\n').let { if (it.isEmpty()) "" else it + "\n" } + add.joinToString("\n") + "\n")
+                mark.writeText(version)
+            }.onFailure { io.github.bogdanr.polyorama.agent.AgentLog.add("music: starter set not installed: ${it.message}") }
+        }
+
+        /** Every file of the preset folder (presets, catalogue, thumbnails), relative paths. */
+        fun files(dir: File): List<Pair<String, File>> = dir.walkTopDown().filter { it.isFile && !it.name.startsWith(".") }
+            .map { it.relativeTo(dir).path to it }.sortedBy { it.first }.toList()
+
+        /** A file of the preset folder by its relative path, or null when the path isn't one we serve or take. */
+        fun fileAt(dir: File, path: String?): File? {
+            val rel = path?.trim()?.trimStart('/') ?: return null
+            if (rel.isEmpty() || rel.length > 240 || rel.split('/').any { it.isEmpty() || it == ".." || it.startsWith(".") }) return null
+            if (!(rel.endsWith(".milk", true) || rel == "catalog.tsv" || (rel.startsWith("thumbs/") && rel.endsWith(".jpg", true)))) return null
+            val f = File(dir, rel)
+            return f.takeIf { it.canonicalPath.startsWith(dir.canonicalPath + File.separator) }
+        }
+
         fun load(ctx: Context): MusicLibrary {
             val dir = MusicActivity.presetDir(ctx).apply { mkdirs() }
+            installStarter(ctx, dir)
             val files = dir.walkTopDown().filter { it.isFile && it.name.endsWith(".milk", ignoreCase = true) }
                 .map { it.relativeTo(dir).path }.toList()
             val cat = File(dir, "catalog.tsv").takeIf { it.isFile }?.let { runCatching { MusicSync.parseCatalog(it.readText()) }.getOrNull() }
             return MusicLibrary(dir, MusicSync.visuals(files, cat.orEmpty()))
+        }
+
+        /**
+         * Puts [file] in [mood] in this unit's catalogue and, with [everywhere], in every other wall's
+         * (signed peer calls: the walls must agree, [MusicSync] shows the same visual by index).
+         * The error, or null; [Moved.walls]: peer address -> HTTP code (-1: unreachable).
+         */
+        class Moved(val error: String?, val walls: Map<String, Int> = emptyMap())
+        fun setMood(svc: AgentService, file: String, mood: String, everywhere: Boolean): Moved {
+            val lib = load(svc)
+            if (lib.visual(file) == null) return Moved("file: one of this unit's visuals")
+            val cat = File(lib.dir, "catalog.tsv")
+            val text = try { MusicSync.withMood(cat.takeIf { it.isFile }?.readText(), file, mood) }
+                catch (e: IllegalArgumentException) { return Moved(e.message ?: "mood") }
+            cat.writeText(text)
+            if (!everywhere) return Moved(null)
+            val q = "/api/music/mood?file=" + java.net.URLEncoder.encode(file, "UTF-8") + "&mood=" + mood
+            val out = java.util.concurrent.ConcurrentHashMap<String, Int>()
+            svc.store.peerAddrs().map { a ->
+                Thread { out[a] = Peers.request(a, "POST", q, 10_000, ByteArray(0), "application/x-www-form-urlencoded").code }.apply { isDaemon = true; start() }
+            }.forEach { it.join(12_000) }
+            return Moved(null, out)
         }
 
         fun favs(svc: AgentService): Set<String> = MusicSync.parseFavs(svc.settings.effective("music_favs"))
@@ -59,8 +130,13 @@ class MusicLibrary private constructor(val dir: File, val visuals: List<MusicSyn
          * Shows [file] on every wall, with [group] taking turns after it: (re)starts the shared scene
          * with the seed that puts [file] first ([MusicSync.seedFor]). `change` stays as it is (or the
          * remembered value if music isn't running). Null or the error.
+         *
+         * [quiet] (the phone and the web UI, phone-remote plan v2 S1.12): the walls crossfade and the
+         * menu stays as it is. The wall's own music screen passes `false`, so its pick still closes
+         * the menu behind it.
          */
-        fun play(svc: AgentService, lib: MusicLibrary, file: String, group: String, change: String? = null): String? {
+        fun play(svc: AgentService, lib: MusicLibrary, file: String, group: String, change: String? = null,
+                 quiet: Boolean = true): String? {
             if (lib.visual(file) == null) return "no such visual: $file"
             val g = group.takeIf { it in MusicSync.GROUPS } ?: return "group=${MusicSync.GROUPS.joinToString("|")}"
             val favs = favs(svc)
@@ -79,7 +155,26 @@ class MusicLibrary private constructor(val dir: File, val visuals: List<MusicSyn
                 p[ci] = o
             }
             ScenePrefs(svc).save(Scenes.MUSIC, p)
-            svc.cluster.startScene(Scenes.MUSIC, p, seed)
+            if (quiet) svc.cluster.quietStart(Scenes.MUSIC, p, seed) else svc.cluster.startScene(Scenes.MUSIC, p, seed)
+            return null
+        }
+
+        /**
+         * The visual [dir] steps from the one showing now (the phone's Music tab: previous/next).
+         * Restarts the shared scene on the seed that lands on the neighbour ([MusicSync.step]), so
+         * every wall switches together and the carousel keeps turning from there. Null or the error.
+         */
+        fun step(svc: AgentService, lib: MusicLibrary, dir: Int): String? {
+            val st = svc.cluster.view().state
+            val running = st.overlay == Overlay.SCENE && Scenes.byId(st.scene) == Scenes.MUSIC
+            val favs = favs(svc)
+            val p = (if (running) Scenes.MUSIC.normalize(st.params) else ScenePrefs(svc).params(Scenes.MUSIC)).toMutableList()
+            val list = lib.groupFiles(Scenes.MUSIC.option(p, "group"), favs)
+            if (list.isEmpty()) return "no visuals on this unit"
+            val seed = if (running) MusicSync.step(st.seed, st.sceneT0, svc.showMs(), MusicSync.periodMs(p), dir)
+                else (if (dir >= 0) 0L else list.size - 1L)
+            ScenePrefs(svc).save(Scenes.MUSIC, p)
+            svc.cluster.quietStart(Scenes.MUSIC, p, seed)
             return null
         }
     }

@@ -24,6 +24,10 @@ local.properties
 *.iml
 .DS_Store
 
+# Your own music visuals pack (poly music-pull): MilkDrop presets carry no licence, only the
+# starter set in android/agent/src/main/assets/musicviz is published.
+/android/musicviz/presets.local/
+
 # Binaries and secrets that must never enter history
 __pycache__/
 *.pyc

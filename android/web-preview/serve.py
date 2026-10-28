@@ -4,7 +4,8 @@
   ./serve.py [--presets DIR] [--port 8480] [--bind 127.0.0.1] [--site DIR]
 
 /presets/index.json lists every .milk under DIR (relative paths), /presets/<path> serves one.
-Presets never go into git (licences); point DIR at a copy on the DATA partition.
+Presets stay out of git (MilkDrop presets carry no licence), except the credited starter set in
+agent/src/main/assets/musicviz (see its CREDITS.md); point DIR at a copy on the DATA partition.
 The microphone needs a secure context: use http://localhost:<port>/ (or an SSH tunnel), not a
 LAN address.
 """

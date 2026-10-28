@@ -14,8 +14,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
@@ -50,6 +48,20 @@ object KinectHost {
     private const val LIVE_HZ = 30
     /** Presence while the screen is off (plan kinect-interactive D6): depth only, low rate. */
     private const val PRESENCE_HZ = 5
+    /** Depth motion sampling (plan kinect-nvr-camera v4 3.1): 5 Hz is plenty for room motion. */
+    private const val MOTION_MS = 200L
+    /** A cell counts as changed when depth moved by more than this, in mm (noise is ~10-20 mm). */
+    private const val MOTION_MM = 80
+    /**
+     * Changed cells needed before the room counts as "moving". 1.3 % of the 160x120 grid: an empty
+     * room on p1 (flat wall, projector on) idles at 30-70 cells from sensor noise, so a lower
+     * threshold fires on nothing and Frigate stores an event every minute.
+     */
+    private const val MOTION_MIN_CELLS = 250
+    /** Motion must persist this many consecutive samples (200 ms each) before it counts. */
+    private const val MOTION_STREAK = 2
+    /** Motion stays "on" this long after the last change, so a still person does not flicker off. */
+    private const val MOTION_HOLD_MS = 8_000L
 
     val KNOWN_EXPERIMENTS = setOf("people", "posture")
 
@@ -57,6 +69,18 @@ object KinectHost {
     @Volatile var standbyOk = false
     /** Presence is on: a feed subscriber keeps depth at [PRESENCE_HZ] also with the screen off. */
     @Volatile var presence = false
+    /**
+     * The NVR camera export is on (`kinect_camera`, plan kinect-nvr-camera v4 1.1). A stream client
+     * then keeps the device open 24/7, also with the lamp off, exactly like the presence feed.
+     */
+    @Volatile var camera = false
+    @Volatile private var streamClients = 0
+    @Volatile private var streamKind = "rgb"
+    @Volatile private var streamAt = 0L
+    @Volatile var streamFrames = 0L; private set
+    @Volatile private var streamFps = 0.0
+    private var streamCount = 0L
+    private var streamT0 = 0L
     @Volatile private var viewUntil = 0L
     @Volatile private var videoUntil = 0L
     @Volatile private var videoKind = "ir"
@@ -76,24 +100,37 @@ object KinectHost {
     private val wake = Any()
     private var thread: Thread? = null
     private lateinit var app: Context
-    private lateinit var bgFile: File
 
     // body feed
     @Volatile private var body: BodyFrame? = null
     @Volatile private var bodyAt = 0L
     @Volatile private var bodyRec = ByteArray(0)
-    private var bgWasLearning = false
     /** Live subscribers of the binary feed (KinectService streams). */
     val feeds = CopyOnWriteArrayList<(ByteArray, Int) -> Boolean>()
     @Volatile private var jpegMs = 0.0
 
+    // depth motion (plan kinect-nvr-camera v4 3.1)
+    private val motionBuf = ShortArray(N.GRID_N)
+    private val motionPrev = ShortArray(N.GRID_N)
+    private var motionSeq = 0
+    private var motionAt = 0L
+    private var motionCells = 0
+    private var motionStreak = 0
+    private var motionBox = IntArray(4)
+    private var motionOn = false
+    private var motionSince = 0L
+    private var motionLast = 0L
+    private var motionEvents = 0L
+
     @Volatile var isOpen = false; private set
+    /** How the device was opened: "direct" (libusb enumerates) or "fd" (UsbManager, Android 14). */
+    @Volatile private var openMode = ""
+    /** The UsbManager connections whose fds the native side uses; closed with the device. */
+    @Volatile private var usbHandle: KinectUsb.Handle? = null
 
     fun start(ctx: Context) {
         if (thread != null) return
         app = ctx.applicationContext
-        bgFile = File(app.filesDir, "kinect_bg.bin")
-        loadBackground()
         thread = Thread({ loop() }, "kinect-host").apply { isDaemon = true; start() }
         Thread({ bodyLoop() }, "kinect-body").apply { isDaemon = true; start() }
     }
@@ -150,6 +187,38 @@ object KinectHost {
         poke()
     }
 
+    // ---------------------------------------------------------------- camera stream claim
+
+    /**
+     * A camera client connected (counted, not timed): the device stays open while one is there, also
+     * with the lamp off. Returns the number of clients. [kind] is the video kind it asked for.
+     */
+    fun streamOpen(kind: String): Int {
+        streamKind = if (kind == "ir" || kind == "rgb") kind else "depth"
+        streamClients++
+        poke()
+        return streamClients
+    }
+
+    fun streamClose() {
+        streamClients = (streamClients - 1).coerceAtLeast(0)
+        poke()
+    }
+
+    /** One JPEG handed to a camera client (for `/api/kinect` and the soak). */
+    fun noteStreamFrame() {
+        streamFrames++
+        val now = SystemClock.elapsedRealtime()
+        streamAt = now
+        if (streamT0 == 0L) streamT0 = now
+        streamCount++
+        if (now - streamT0 >= 5000) {
+            streamFps = streamCount * 1000.0 / (now - streamT0)
+            streamCount = 0
+            streamT0 = now
+        }
+    }
+
     fun setExperiments(on: Collection<String>) {
         experiments.retainAll(on.toSet())
         experiments.addAll(on.filter { it in KNOWN_EXPERIMENTS })
@@ -178,16 +247,18 @@ object KinectHost {
         holdAwake(isOpen || N.nativeAudioStats()[0] == 1.0)
         if (manual) return
         val on = interactive() || standbyOk
-        val viewing = now < viewUntil
+        // A camera client is a viewer that does not expire: it keeps depth and video on 24/7.
+        val streaming = camera && streamClients > 0
+        val viewing = now < viewUntil || streaming
         val live = on && feeds.isNotEmpty()
         val dark = !on && presence && feeds.isNotEmpty()
         // Experiments and empty-room learning also run while someone watches the live view in
         // standby (the web card is usually opened with the lamp off); effects need the unit awake.
-        val wantPeople = dark || live || (on || viewing) && (experiments.contains("people") || learning)
+        val wantPeople = dark || live || streaming || (on || viewing) && (experiments.contains("people") || learning)
         // A projector calibration capture (KinectCal) needs colour + depth, whatever else runs.
         val calOn = on && KinectCal.active
         val wantDepth = viewing || wantPeople || calOn
-        val wantVideo = if (calOn) "rgb" else if (now < videoUntil) videoKind else "none"
+        val wantVideo = if (calOn) "rgb" else if (streaming) streamKind else if (now < videoUntil) videoKind else "none"
         val videoCode = when (wantVideo) { "rgb" -> 1.0; "ir" -> 2.0; else -> 0.0 }
         N.nativeSetViewer(viewing)
         if (wantDepth) {
@@ -197,7 +268,7 @@ object KinectHost {
                 val p = parts()
                 if (otgRole() == "usb_device") return fail(now, "USB port in device mode (persist.sys.usb0device=1)")
                 if (!p.present) return fail(now, "no Kinect camera on the bus")
-                val r = N.nativeOpen(-1, -1, -1, true, true)
+                val r = openNative()
                 isOpen = N.nativeNumbers()[0] == 1.0
                 if (!isOpen) return fail(now, r.trim().lines().lastOrNull() ?: "open failed")
                 lastError = ""
@@ -219,9 +290,10 @@ object KinectHost {
                 N.nativeAccel().let { if (it[0] == 1.0) accel = smoothAccel(it) }
                 accelAt = now
             }
+            if (now - motionAt >= MOTION_MS) motionSample(now)
             N.nativeSetMount(pitchDeg().toFloat(), mountH.toFloat())
             N.nativeSetRoll(nativeRoll().toFloat())
-            N.nativeBodyRate(if (!wantPeople) 0 else if (live) LIVE_HZ else if (dark) PRESENCE_HZ else LAB_HZ)
+            N.nativeBodyRate(if (!wantPeople) 0 else if (live) LIVE_HZ else if (dark || (streaming && !on)) PRESENCE_HZ else LAB_HZ)
         } else if (isOpen) {
             N.nativeBodyRate(0)
             body = null
@@ -236,12 +308,31 @@ object KinectHost {
                 idleSince = 0
             }
         }
-        saveBackgroundWhenLearned()
+    }
+
+    /**
+     * Direct libusb first (p1–p3, Android 11: unchanged). Android 14 denies `/dev/bus/usb` to apps
+     * (`freenect_open_device: -3` ACCESS, `-6` BUSY), so on exactly that error the device is opened
+     * through `UsbManager` and its fd handed to libusb (plan kinect-nvr-camera v4, C2.0).
+     */
+    private fun openNative(): String {
+        val direct = N.nativeOpen(-1, -1, -1, true, true)
+        if (N.nativeNumbers()[0] == 1.0) { openMode = "direct"; return direct }
+        if (!Regex("freenect_open_device: -(3|6)\\b").containsMatchIn(direct)) return direct
+        val h = KinectUsb.open(app)
+            ?: return "$direct\nUSB: allow the permission dialog for the Kinect (once per plug)"
+        val r = N.nativeOpen(h.camFd, h.motorFd, h.audioFd, true, true)
+        if (N.nativeNumbers()[0] == 1.0) { usbHandle = h; openMode = "fd"; return r }
+        h.close()
+        return r
     }
 
     private fun closeDevice() {
         N.nativeBodyRate(0)
         N.nativeClose()
+        usbHandle?.close()
+        usbHandle = null
+        openMode = ""
         isOpen = false
         body = null
         holdAwake(N.nativeAudioStats()[0] == 1.0)
@@ -332,43 +423,22 @@ object KinectHost {
     fun nativeRoll(): Double = rollDeg().let { if (abs(it) > 20) it else 0.0 }
 
     // ---------------------------------------------------------------- background model
-
-    private fun loadBackground() {
-        runCatching {
-            if (bgFile.length() == (N.GRID_N * 2).toLong()) {
-                val s = ShortArray(N.GRID_N)
-                ByteBuffer.wrap(bgFile.readBytes()).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(s)
-                N.nativeSetBackground(s)
-            }
-        }
-    }
-
-    private fun saveBackgroundWhenLearned() {
-        val st = N.nativeBgState()
-        val nowLearning = st and 1 != 0
-        if (bgWasLearning && !nowLearning && st and 2 != 0) {
-            val s = ShortArray(N.GRID_N)
-            if (N.nativeGetBackground(s)) runCatching {
-                val bb = ByteBuffer.allocate(N.GRID_N * 2).order(ByteOrder.LITTLE_ENDIAN)
-                bb.asShortBuffer().put(s)
-                bgFile.writeBytes(bb.array())
-                log("empty room learned")
-            }
-        }
-        bgWasLearning = nowLearning
-    }
+    //
+    // The empty-room model is learned in place at every start and never persisted. It used to be
+    // written to files/kinect_bg.bin and reloaded, which silently kept a model learned from a
+    // different camera pose after the unit or the Kinect moved: two walls then read as ~2 m-wide
+    // "people" forever, keeping a Frigate person event open. Relearning costs KB_LEARN_FRAMES 25
+    // at 30 fps (~0.8 s), so persistence bought nothing.
 
     fun learnEmpty(): String {
         touchView("depth")
         N.nativeLearn()
-        bgWasLearning = true
         poke()
         return "learning the empty room: keep the view clear for ~5 s\n"
     }
 
     fun forgetBackground(): String {
         N.nativeForget()
-        bgFile.delete()
         return "background forgotten\n"
     }
 
@@ -418,6 +488,86 @@ object KinectHost {
         return block()
     }
 
+    /**
+     * Why a present Kinect won't open, as one line for the web card and the report.
+     *
+     * A unit without the Allwinner OTG node (the HY450/RK3566) can't report the port mode at all,
+     * so the open error is the only clue there. -3 is libusb's LIBUSB_ERROR_ACCESS: the app has no
+     * permission for the Kinect's USB device. That is a different problem from device mode (where
+     * the camera would not enumerate at all) and from a weak port (where it would not enumerate
+     * either), so it must not be reported as either.
+     */
+    private fun usbFix(present: Boolean, role: String, err: String): String? {
+        if (!present) return null
+        if (role == "usb_device") return "adb shell setprop persist.sys.usb0device 0, then reboot the unit"
+        if (err.isEmpty()) return null
+        if (err.contains("allow the permission dialog")) {
+            return "USB access denied: allow the system permission dialog for the Kinect (it appears once per plug, only on units where direct access is denied)"
+        }
+        val code = Regex("freenect_open_device: (-?\\d+)").find(err)?.groupValues?.get(1)?.toIntOrNull()
+        return when (code) {
+            -3 -> "USB access denied (libusb LIBUSB_ERROR_ACCESS): the app has no permission for the Kinect's USB device. Not the port mode and not power."
+            -6 -> "USB device busy (libusb LIBUSB_ERROR_BUSY): another process holds the Kinect."
+            -4 -> "USB device went away while opening (libusb LIBUSB_ERROR_NO_DEVICE)."
+            else -> null
+        }
+    }
+
+    // ---------------------------------------------------------------- depth motion
+
+    /**
+     * Room motion from depth (plan kinect-nvr-camera v4 3.1).
+     *
+     * Frame-to-frame on the 160x120 depth grid: a cell counts as changed when its depth moved by
+     * more than [MOTION_MM] between two samples and both samples were valid. Depth ignores light
+     * and darkness, so projector scenes, lamp off and night do not matter — and a still person
+     * does not keep it on, which is what an NVR event wants. No background model, so nothing can
+     * go stale when furniture moves.
+     */
+    private fun motionSample(now: Long) {
+        motionAt = now
+        if (!isOpen) return
+        val seq = N.nativeGrid(motionBuf)
+        if (seq == 0 || seq == motionSeq) return
+        motionSeq = seq
+        var cells = 0
+        var x0 = N.GRID_W; var x1 = -1; var y0 = N.GRID_H; var y1 = -1
+        for (i in 0 until N.GRID_N) {
+            val a = motionPrev[i].toInt() and 0xffff
+            val b = motionBuf[i].toInt() and 0xffff
+            // 0 = no return; ignore the far end where the Kinect is just noisy.
+            if (a == 0 || b == 0 || a >= 8000 || b >= 8000) continue
+            if (abs(b - a) <= MOTION_MM) continue
+            cells++
+            val x = i % N.GRID_W; val y = i / N.GRID_W
+            if (x < x0) x0 = x; if (x > x1) x1 = x
+            if (y < y0) y0 = y; if (y > y1) y1 = y
+        }
+        System.arraycopy(motionBuf, 0, motionPrev, 0, N.GRID_N)
+        motionCells = cells
+        // Two consecutive samples above the threshold: a person keeps moving, sensor noise does not.
+        if (cells >= MOTION_MIN_CELLS) {
+            motionStreak++
+            if (motionStreak < MOTION_STREAK) return
+            motionLast = now
+            if (!motionOn) { motionOn = true; motionSince = now; motionEvents++ }
+            motionBox = intArrayOf(x0, y0, x1, y1)
+        } else {
+            motionStreak = 0
+            if (motionOn && now - motionLast > MOTION_HOLD_MS) motionOn = false
+        }
+    }
+
+    /** Motion state for `/api/kinect` and the event bridge. */
+    fun motionJson(): JSONObject = JSONObject().apply {
+        val now = SystemClock.elapsedRealtime()
+        put("on", motionOn)
+        put("cells", motionCells)
+        put("events", motionEvents)
+        put("age_ms", if (motionLast == 0L) -1 else now - motionLast)
+        if (motionOn && motionBox[2] >= 0) put("box", JSONArray(listOf(motionBox[0], motionBox[1], motionBox[2], motionBox[3])))
+    }
+
     fun state(): JSONObject {
         val p = parts()
         val role = otgRole()
@@ -446,8 +596,9 @@ object KinectHost {
             })
             if (p.audio != null) put("audio_fw", if (p.audio == "02ad") "bootloader" else "loaded")
             put("usb_role", role)
-            if (role == "usb_device" && p.present) put("fix", "adb shell setprop persist.sys.usb0device 0, then reboot the unit")
+            usbFix(p.present, role, lastError)?.let { put("fix", it) }
             put("open", open)
+            if (open) put("open_mode", openMode)
             put("manual", manual)
             put("depth_on", n[2] == 1.0)
             put("depth_fps", round1(n[4]))
@@ -458,6 +609,12 @@ object KinectHost {
             put("stages", stagesJson())
             put("viewer_s", ((viewUntil - now).coerceAtLeast(0) / 1000))
             put("feeds", feeds.size)
+            put("camera", camera)
+            put("stream_clients", streamClients)
+            put("stream_kind", if (streamClients > 0) streamKind else "none")
+            put("stream_fps", round1(streamFps))
+            put("stream_frames", streamFrames)
+            put("stream_age_ms", if (streamAt == 0L) -1 else now - streamAt)
             put("cpu_pct", round1(cpuPct))
             read(T_CPU)?.toIntOrNull()?.let { put("cpu_c", round1(it / 1000.0)) }
             put("interactive", inter)
@@ -478,6 +635,7 @@ object KinectHost {
                 })
             }
             put("people", peopleJson())
+            put("motion", motionJson())
         }
     }
 
@@ -543,8 +701,9 @@ object KinectHost {
     /** Waits up to [waitMs] for the stream a viewer asked for, then renders it as JPEG. */
     fun frameJpeg(kind: String, w: Int, q: Int, overlay: Boolean, waitMs: Long = 12000): ByteArray? {
         touchView(kind)
+        // Full 640 px only when asked for it (the camera export); the lab view asks for 320.
         val step = when {
-            w >= 640 -> if (kind == "rgb") 2 else 1
+            w >= 640 -> 1
             w >= 320 -> 2
             else -> 4
         }
@@ -575,8 +734,29 @@ object KinectHost {
         }
     }
 
-    private val colors = intArrayOf(Color.WHITE, Color.CYAN, Color.YELLOW, Color.MAGENTA, Color.GREEN)
+    /**
+     * The same frame as NV12 for the hardware H.264 encoder (plan kinect-nvr-camera v4 2.1).
+     * [w] picks the step like [frameJpeg]; [buf] is reused and grown as needed. Returns
+     * `w shl 16 or h` of the frame written, 0 = none yet.
+     */
+    fun frameNv12(kind: String, w: Int, buf: ByteArray, waitMs: Long = 5000): Int {
+        touchView(kind)
+        val step = when {
+            w >= 640 -> 1
+            w >= 320 -> 2
+            else -> 4
+        }
+        val code = when (kind) { "rgb" -> 1; "ir" -> 2; else -> 0 }
+        val deadline = SystemClock.elapsedRealtime() + waitMs
+        while (true) {
+            val wh = synchronized(this) { N.nativeFrameNv12(code, step, buf) }
+            if (wh != 0) return wh
+            if (SystemClock.elapsedRealtime() > deadline) return 0
+            Thread.sleep(50)
+        }
+    }
 
+    private val colors = intArrayOf(Color.WHITE, Color.CYAN, Color.YELLOW, Color.MAGENTA, Color.GREEN)
     /** Boxes, ids, head and hand dots on a frame of [w] x [h] px (the 160x120 grid scaled). */
     private fun drawPeople(c: Canvas, w: Float, h: Float) {
         val f = body ?: return

@@ -18,6 +18,8 @@ async def async_setup_entry(
 ) -> None:
     add_dynamic(entry, async_add_entities, per_member(
         lambda c, uid: [LampSensor(c, uid, "lamp"), OverheatSensor(c, uid, "overheat"), KinectPresenceSensor(c, uid, "kinect_presence"),
+                         KinectMotionSensor(c, uid, "kinect_motion"),
+                         KinectNvrSensor(c, uid, "kinect_nvr"),
                          ConnectedSensor(c, uid, "connected")]
     ))
 
@@ -121,3 +123,74 @@ class KinectPresenceSensor(PolyoramaEntity, BinarySensorEntity):
     def extra_state_attributes(self) -> dict | None:
         p = self._presence
         return None if p is None else {"count": int(p.get("count") or 0)}
+
+
+class KinectMotionSensor(PolyoramaEntity, BinarySensorEntity):
+    """Depth motion in front of this unit's Kinect (plan kinect-nvr-camera 3.1).
+
+    Measured from the depth grid, so projector light and darkness change nothing. This is the
+    same signal the agent forwards to an NVR, and it works whether or not one is configured.
+    """
+
+    _attr_translation_key = "kinect_motion"
+    _attr_device_class = BinarySensorDeviceClass.MOTION
+
+    @property
+    def _motion(self) -> dict | None:
+        return (self.member.get("kinect") or {}).get("motion")
+
+    @property
+    def available(self) -> bool:
+        return super().available and self._motion is not None
+
+    @property
+    def is_on(self) -> bool | None:
+        m = self._motion
+        return None if m is None else bool(m.get("on"))
+
+    @property
+    def extra_state_attributes(self) -> dict | None:
+        m = self._motion
+        return None if m is None else {"cells": m.get("cells")}
+
+
+class KinectNvrSensor(PolyoramaEntity, BinarySensorEntity):
+    """The NVR (Frigate) is reachable and events are getting through (plan kinect-nvr-camera 3.4).
+
+    Nothing is recorded continuously, so a bridge that silently stops sending means lost
+    footage with no way to recover it. On = the last event POST succeeded within 2 minutes.
+    Unavailable while no `frigate_url` is set, so an unused camera does not look broken.
+    """
+
+    _attr_translation_key = "kinect_nvr"
+    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+
+    @property
+    def _nvr(self) -> dict | None:
+        return (self.member.get("kinect") or {}).get("frigate")
+
+    @property
+    def available(self) -> bool:
+        n = self._nvr
+        return super().available and bool(n and n.get("configured"))
+
+    @property
+    def is_on(self) -> bool | None:
+        n = self._nvr
+        if not n or not n.get("configured"):
+            return None
+        age = n.get("last_ok_ms")
+        return bool(n.get("ok")) and isinstance(age, (int, float)) and 0 <= age < 120_000
+
+    @property
+    def extra_state_attributes(self) -> dict | None:
+        n = self._nvr
+        if not n:
+            return None
+        return {
+            "camera": n.get("camera"),
+            "sent": n.get("sent"),
+            "failed": n.get("failed"),
+            "last_ok_ms": n.get("last_ok_ms"),
+            "last_error": n.get("last_error"),
+        }

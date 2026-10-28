@@ -1,0 +1,595 @@
+{
+ "format": "polyorama.gallery",
+ "version": 1,
+ "id": "early-modern",
+ "name": {
+  "en": "Early Modern and Abstract",
+  "ro": "Modernism timpuriu și abstracție"
+ },
+ "description": {
+  "en": "From Munch and Klimt to Malevich and Mondrian: forty years in which painting let go of the visible world, through Fauve colour, Expressionist nerves, Futurist speed and the first pure abstractions.",
+  "ro": "De la Munch și Klimt la Malevici și Mondrian: patruzeci de ani în care pictura a lăsat în urmă lumea vizibilă, prin culoarea fovă, nervii expresioniști, viteza futuristă și primele abstracții pure."
+ },
+ "curator": "Polyorama",
+ "look": {
+  "frame": {
+   "color": "#111111",
+   "style": "period"
+  },
+  "mat": {
+   "color": "#f3f1ec",
+   "width": 0.12
+  },
+  "label": {
+   "show": true,
+   "size": 1.0
+  },
+  "perWall": 1,
+  "order": "sequence",
+  "paceS": 180,
+  "brightness": 1.0,
+  "medium": "painting"
+ },
+ "items": [
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Edvard_Munch_-_Madonna_-_NG.M.00841_-_National_Museum_of_Art,_Architecture_and_Design.jpg?width=1280",
+   "title": "Madonna",
+   "artist": "Edvard Munch",
+   "year": "1894",
+   "description": {
+    "en": "A woman with closed eyes and loose black hair leans back inside a red halo, her body lit against swirling dark colour. Munch returned to the image many times, in paint and in print; this is one of the earliest versions.",
+    "ro": "O femeie cu ochii închiși și părul negru despletit se lasă pe spate într-un nimb roșu, cu trupul luminat pe un fond de culori întunecate, în vârtej. Munch a revenit de multe ori la această imagine, în pictură și în gravură; aceasta este una dintre primele versiuni."
+   },
+   "credit": "Nasjonalmuseet, Oslo · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Edvard_Munch_-_Madonna_-_NG.M.00841_-_National_Museum_of_Art,_Architecture_and_Design.jpg",
+   "size": [
+    70.5,
+    90.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/La_Boh%C3%A9mienne_endormie.jpg?width=1920",
+   "title": "The Sleeping Gypsy",
+   "artist": "Henri Rousseau",
+   "year": "1897",
+   "description": {
+    "en": "Under a full moon, a lion sniffs at a woman asleep in the desert in a striped robe, a mandolin and a water jug beside her. Rousseau, a self-taught former toll clerk, offered it to his home town of Laval, which turned it down.",
+    "ro": "Sub luna plină, un leu adulmecă o femeie adormită în deșert, într-un veșmânt în dungi, cu o mandolină și un ulcior alături. Rousseau, fost vameș și pictor autodidact, l-a oferit orașului său natal, Laval, care l-a refuzat."
+   },
+   "credit": "The Museum of Modern Art, New York · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:La_Boh%C3%A9mienne_endormie.jpg",
+   "size": [
+    200.7,
+    129.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Edvard_Munch_-_The_Dance_of_Life_-_NG.M.00941_-_National_Museum_of_Art,_Architecture_and_Design.jpg?width=1280",
+   "title": "The Dance of Life",
+   "artist": "Edvard Munch",
+   "year": "1899–1900",
+   "description": {
+    "en": "On a summer night by the shore, couples dance under a moon whose reflection makes a pillar on the sea, watched by a woman in white and another in black. It belongs to Munch's Frieze of Life, his cycle about love, anxiety and death.",
+    "ro": "Într-o noapte de vară, pe țărm, perechi dansează sub o lună al cărei reflex face o coloană pe mare, privite de o femeie în alb și de alta în negru. Tabloul face parte din Friza vieții, ciclul lui Munch despre iubire, neliniște și moarte."
+   },
+   "credit": "Nasjonalmuseet, Oslo · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Edvard_Munch_-_The_Dance_of_Life_-_NG.M.00941_-_National_Museum_of_Art,_Architecture_and_Design.jpg",
+   "size": [
+    191.0,
+    125.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Edvard_Munch_-_The_Girls_on_the_Bridge_-_NG.M.00844_-_National_Museum_of_Art,_Architecture_and_Design.jpg?width=1280",
+   "title": "The Girls on the Bridge",
+   "artist": "Edvard Munch",
+   "year": "1901",
+   "description": {
+    "en": "Three girls lean on a bridge railing in Åsgårdstrand, with a pale Nordic summer night behind them and a dark tree mirrored in the water. Munch painted the motif more than a dozen times over almost thirty years.",
+    "ro": "Trei fete se sprijină de balustrada unui pod din Åsgårdstrand, cu o noapte nordică de vară, palidă, în spate și un copac întunecat oglindit în apă. Munch a pictat motivul de peste douăsprezece ori, în aproape treizeci de ani."
+   },
+   "credit": "Nasjonalmuseet, Oslo · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Edvard_Munch_-_The_Girls_on_the_Bridge_-_NG.M.00844_-_National_Museum_of_Art,_Architecture_and_Design.jpg",
+   "size": [
+    125.0,
+    136.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Gustav_Klimt_039.jpg?width=1280",
+   "title": "Judith I",
+   "artist": "Gustav Klimt",
+   "year": "1901",
+   "description": {
+    "en": "Judith, eyes half closed and lips parted, holds the severed head of Holofernes at the very edge of the picture. Klimt used real gold leaf, and the metal frame bearing the title was made by his brother Georg.",
+    "ro": "Judita, cu ochii pe jumătate închiși și buzele întredeschise, ține capul retezat al lui Holofern chiar la marginea tabloului. Klimt a folosit foiță de aur adevărată, iar rama de metal cu titlul a fost lucrată de fratele său, Georg."
+   },
+   "credit": "Österreichische Galerie Belvedere, Vienna · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Gustav_Klimt_039.jpg",
+   "size": [
+    42.0,
+    84.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Matisse-Woman-with-a-Hat.jpg?width=1280",
+   "title": "Woman with a Hat",
+   "artist": "Henri Matisse",
+   "year": "1905",
+   "description": {
+    "en": "Matisse paints his wife Amélie under an enormous hat, her face streaked with green and violet. Shown at the 1905 Salon d'Automne, it helped earn his circle the nickname Fauves, 'wild beasts'.",
+    "ro": "Matisse își pictează soția, pe Amélie, sub o pălărie uriașă, cu fața brăzdată de verde și violet. Expus la Salonul de Toamnă din 1905, tabloul a contribuit la porecla grupului său: Fauves, „fiarele sălbatice”."
+   },
+   "credit": "San Francisco Museum of Modern Art · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Matisse-Woman-with-a-Hat.jpg",
+   "size": [
+    59.7,
+    80.8
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Montagnes_%C3%A0_Collioure,_par_Andr%C3%A9_Derain.jpg?width=1280",
+   "title": "Mountains at Collioure",
+   "artist": "André Derain",
+   "year": "1905",
+   "description": {
+    "en": "Hills in pink, orange and blue, with trees set down in long separate strokes over patches of bare canvas. Derain painted it in the summer he worked beside Matisse in the small Mediterranean port, the season Fauvism was born.",
+    "ro": "Dealuri în roz, portocaliu și albastru, cu copaci așternuți în tușe lungi și separate, printre petice de pânză goală. Derain l-a pictat în vara în care a lucrat alături de Matisse în micul port mediteranean, anotimpul în care s-a născut fovismul."
+   },
+   "credit": "National Gallery of Art, Washington · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Montagnes_%C3%A0_Collioure,_par_Andr%C3%A9_Derain.jpg",
+   "size": [
+    100.3,
+    81.3
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Hilma_af_Klint_-_The_Ten_Largest_No._7_-_Adulthood_-_1907.jpg?width=1920",
+   "title": "The Ten Largest, No. 7, Adulthood",
+   "artist": "Hilma af Klint",
+   "year": "1907",
+   "description": {
+    "en": "Spirals, petals and looping script float on a lilac ground, one of ten giant panels on the stages of human life. Af Klint painted the series in 1907, years before the first abstractions of Kandinsky, and kept it out of public view.",
+    "ro": "Spirale, petale și scriere în bucle plutesc pe un fond liliachiu, într-unul din zece panouri uriașe despre vârstele vieții. Af Klint a pictat seria în 1907, cu ani înaintea primelor abstracții ale lui Kandinsky, și a ținut-o departe de public."
+   },
+   "credit": "Hilma af Klint Foundation, Stockholm · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Hilma_af_Klint_-_The_Ten_Largest_No._7_-_Adulthood_-_1907.jpg",
+   "size": [
+    235.0,
+    315.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Gustav_Klimt_-_Der_Kuss_(Liebespaar)_-_912_-_%C3%96sterreichische_Galerie_Belvedere.jpg?width=1280",
+   "title": "The Kiss (Lovers)",
+   "artist": "Gustav Klimt",
+   "year": "1908–1909",
+   "description": {
+    "en": "A couple embraces on a flowering meadow at the edge of a drop, wrapped in one gold robe: black and white rectangles for him, round flowers for her. The Austrian state bought it at the 1908 Kunstschau, where it was first shown.",
+    "ro": "Un cuplu se îmbrățișează pe o pajiște înflorită, la marginea unei prăpăstii, învăluit într-o singură mantie de aur: dreptunghiuri albe și negre pentru el, flori rotunde pentru ea. Statul austriac l-a cumpărat la Kunstschau din 1908, unde a fost expus prima oară."
+   },
+   "credit": "Österreichische Galerie Belvedere, Vienna · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Gustav_Klimt_-_Der_Kuss_(Liebespaar)_-_912_-_%C3%96sterreichische_Galerie_Belvedere.jpg",
+   "size": [
+    180.0,
+    180.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/La_Desserte_rouge,_par_Henri_Matisse.jpg?width=1920",
+   "title": "The Dessert: Harmony in Red (The Red Room)",
+   "artist": "Henri Matisse",
+   "year": "1908",
+   "description": {
+    "en": "A maid arranges fruit on a table, and the same blue arabesques run over the tablecloth and the wall, so the room flattens into one red surface. Matisse first painted it blue-green, then repainted it red before it went to the Moscow collector Sergei Shchukin.",
+    "ro": "O servitoare așază fructe pe masă, iar aceleași arabescuri albastre trec de pe față de masă pe perete, încât camera devine o singură suprafață roșie. Matisse l-a pictat întâi verde-albăstrui, apoi l-a refăcut în roșu, înainte să plece la colecționarul moscovit Serghei Șciukin."
+   },
+   "credit": "State Hermitage Museum, St Petersburg · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:La_Desserte_rouge,_par_Henri_Matisse.jpg",
+   "size": [
+    221.0,
+    180.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Piet_Mondrian,_1908-10,_Evening;_Red_Tree_(Avond;_De_rode_boom),_oil_on_canvas,_70_x_99_cm,_Gemeentemuseum_Den_Haag.jpg?width=1280",
+   "title": "Evening; Red Tree",
+   "artist": "Piet Mondrian",
+   "year": "1908–1910",
+   "description": {
+    "en": "A bare tree spreads its branches in red against a deep blue sky. Mondrian painted it as he was leaving the Dutch landscape tradition behind; within a few years the branches would straighten into the grid of his abstract work.",
+    "ro": "Un copac desfrunzit își întinde ramurile roșii pe un cer albastru-închis. Mondrian l-a pictat când se desprindea de tradiția peisajului olandez; în câțiva ani, ramurile aveau să se îndrepte în grila picturii sale abstracte."
+   },
+   "credit": "Kunstmuseum Den Haag, The Hague · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Piet_Mondrian,_1908-10,_Evening;_Red_Tree_(Avond;_De_rode_boom),_oil_on_canvas,_70_x_99_cm,_Gemeentemuseum_Den_Haag.jpg",
+   "size": [
+    99.0,
+    70.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/La_Danse_II,_par_Henri_Matisse.jpg?width=1920",
+   "title": "Dance",
+   "artist": "Henri Matisse",
+   "year": "1910",
+   "description": {
+    "en": "Five red figures dance in a ring on a green hill under a blue sky, painted with little more than three colours. Shchukin commissioned it for the staircase of his Moscow mansion, together with a second panel, Music.",
+    "ro": "Cinci siluete roșii dansează în cerc pe o colină verde, sub un cer albastru, pictate cu puțin mai mult de trei culori. Șciukin l-a comandat pentru scara palatului său din Moscova, împreună cu un al doilea panou, Muzica."
+   },
+   "credit": "State Hermitage Museum, St Petersburg · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:La_Danse_II,_par_Henri_Matisse.jpg",
+   "size": [
+    391.0,
+    260.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Henri_Rousseau_-_Le_R%C3%AAve_-_Google_Art_Project.jpg?width=1920",
+   "title": "The Dream",
+   "artist": "Henri Rousseau",
+   "year": "1910",
+   "description": {
+    "en": "A nude woman reclines on a sofa in a dense jungle, among lions, birds, a snake charmer and giant leaves. Rousseau, who never left France, explained that she is dreaming she has been carried there; he died a few months after showing it.",
+    "ro": "O femeie goală stă întinsă pe o canapea, în mijlocul unei jungle dese, printre lei, păsări, un îmblânzitor de șerpi și frunze uriașe. Rousseau, care n-a părăsit niciodată Franța, spunea că ea visează că a fost purtată acolo; a murit la câteva luni după ce l-a expus."
+   },
+   "credit": "The Museum of Modern Art, New York · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Henri_Rousseau_-_Le_R%C3%AAve_-_Google_Art_Project.jpg",
+   "size": [
+    298.5,
+    204.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/The_City_Rises_by_Umberto_Boccioni_1910.jpg?width=1920",
+   "title": "The City Rises",
+   "artist": "Umberto Boccioni",
+   "year": "1910",
+   "description": {
+    "en": "A huge red horse surges forward as workers strain to hold it, the whole scene breaking into blurred, radiating strokes. Boccioni meant it as a hymn to labour and to the new city going up on the outskirts of Milan.",
+    "ro": "Un cal roșu, uriaș, se avântă înainte, iar muncitorii se încordează să-l țină, totul destrămat în tușe încețoșate, radiale. Boccioni l-a gândit ca pe un imn adus muncii și orașului nou care se ridica la marginea Milanului."
+   },
+   "credit": "The Museum of Modern Art, New York · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:The_City_Rises_by_Umberto_Boccioni_1910.jpg",
+   "size": [
+    301.0,
+    199.3
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Marc,_Franz_-_Blue_Horse_I_-_Google_Art_Project.jpg?width=1280",
+   "title": "Blue Horse I",
+   "artist": "Franz Marc",
+   "year": "1911",
+   "description": {
+    "en": "A young blue horse stands with its head lowered against red, yellow and green hills. For Marc, blue stood for the spiritual; that same year he and Kandinsky founded the Blue Rider group in Munich.",
+    "ro": "Un cal tânăr, albastru, stă cu capul plecat în fața unor dealuri roșii, galbene și verzi. Pentru Marc, albastrul însemna spiritualul; în același an, el și Kandinsky au întemeiat la München grupul Der Blaue Reiter (Călărețul albastru)."
+   },
+   "credit": "Städtische Galerie im Lenbachhaus, Munich · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Marc,_Franz_-_Blue_Horse_I_-_Google_Art_Project.jpg",
+   "size": [
+    84.5,
+    112.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Egon_Schiele_-_Self-Portrait_with_Physalis_-_Google_Art_Project.jpg?width=1280",
+   "title": "Self-Portrait with Chinese Lantern Plant",
+   "artist": "Egon Schiele",
+   "year": "1912",
+   "description": {
+    "en": "Schiele turns his head sharply over his shoulder, framed by the orange fruit of a lantern plant. He painted it at 22 as a pendant to his portrait of his companion Wally Neuzil.",
+    "ro": "Schiele își întoarce brusc capul peste umăr, încadrat de fructele portocalii ale unei păpălăi. L-a pictat la 22 de ani, ca pereche pentru portretul tovarășei sale, Wally Neuzil."
+   },
+   "credit": "Leopold Museum, Vienna · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Egon_Schiele_-_Self-Portrait_with_Physalis_-_Google_Art_Project.jpg",
+   "size": [
+    39.8,
+    32.2
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Composition_VII_-_Wassily_Kandinsky,_GAC.jpg?width=1920",
+   "title": "Composition VII",
+   "artist": "Wassily Kandinsky",
+   "year": "1913",
+   "description": {
+    "en": "Colours and lines collide across a three-metre canvas with no recognisable subject left. Kandinsky made more than thirty studies for it, then painted the final version in a few days.",
+    "ro": "Culori și linii se ciocnesc pe o pânză de trei metri, fără niciun subiect recognoscibil. Kandinsky a făcut peste treizeci de studii pregătitoare, apoi a pictat versiunea finală în doar câteva zile."
+   },
+   "credit": "State Tretyakov Gallery, Moscow · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Composition_VII_-_Wassily_Kandinsky,_GAC.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Ernst_Ludwig_Kirchner,_1913,_Street,_Berlin,_oil_on_canvas,_120.6_x_91.1_cm,_MoMA.jpg?width=1280",
+   "title": "Street, Berlin",
+   "artist": "Ernst Ludwig Kirchner",
+   "year": "1913",
+   "description": {
+    "en": "Two women in feathered hats glide along the pavement among men in dark coats, all drawn in sharp, nervous angles. Kirchner painted his Berlin street scenes on the eve of the First World War.",
+    "ro": "Două femei cu pălării cu pene alunecă pe trotuar printre bărbați în paltoane închise, toți desenați în unghiuri ascuțite, nervoase. Kirchner și-a pictat scenele de stradă berlineze în ajunul Primului Război Mondial."
+   },
+   "credit": "The Museum of Modern Art, New York · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Ernst_Ludwig_Kirchner,_1913,_Street,_Berlin,_oil_on_canvas,_120.6_x_91.1_cm,_MoMA.jpg",
+   "size": [
+    91.1,
+    120.6
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Dame_in_gr%C3%BCner_Jacke_-_August_Macke_-_Museum_Ludwig-7004_(cropped).jpg?width=1280",
+   "title": "Lady in a Green Jacket",
+   "artist": "August Macke",
+   "year": "1913",
+   "description": {
+    "en": "A woman in a green jacket stands among strollers by a lake, framed by trees in bright patches of colour. Macke painted it by Lake Thun in Switzerland; a year later he was killed in the first weeks of the war, aged 27.",
+    "ro": "O femeie într-o jachetă verde stă printre plimbăreți, lângă un lac, încadrată de copaci în pete vii de culoare. Macke l-a pictat pe malul lacului Thun, în Elveția; un an mai târziu a murit în primele săptămâni ale războiului, la 27 de ani."
+   },
+   "credit": "Museum Ludwig, Cologne · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Dame_in_gr%C3%BCner_Jacke_-_August_Macke_-_Museum_Ludwig-7004_(cropped).jpg",
+   "size": [
+    43.5,
+    44.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Marc_-_Tierschicksale_(Die_B%C3%A4ume_zeigten_ihre_Ringe,_die_Tiere_ihre_Adern),_1913,_Inv._1739.jpg?width=1920",
+   "title": "The Fate of the Animals",
+   "artist": "Franz Marc",
+   "year": "1913",
+   "description": {
+    "en": "Red, green and blue diagonals shatter a forest where a blue deer raises its head and other animals flee. Damaged by fire in 1917, after Marc's death at Verdun, its right side was restored by his friend Paul Klee.",
+    "ro": "Diagonale roșii, verzi și albastre sfărâmă o pădure în care o căprioară albastră își ridică fruntea, iar alte animale fug. Avariat într-un incendiu în 1917, după moartea lui Marc la Verdun, tabloul a fost restaurat în partea dreaptă de prietenul său Paul Klee."
+   },
+   "credit": "Kunstmuseum Basel · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Marc_-_Tierschicksale_(Die_B%C3%A4ume_zeigten_ihre_Ringe,_die_Tiere_ihre_Adern),_1913,_Inv._1739.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Robert_Delaunay,_Hommage_%C3%A0_Bl%C3%A9riot,_1914.jpg?width=1920",
+   "title": "Homage to Blériot",
+   "artist": "Robert Delaunay",
+   "year": "1914",
+   "description": {
+    "en": "Spinning discs of colour fill the canvas, with a monoplane, a propeller and the Eiffel Tower among them. Delaunay dedicated it to Louis Blériot, who in 1909 became the first to fly across the English Channel.",
+    "ro": "Discuri de culoare care se rotesc umplu pânza, iar printre ele apar un monoplan, o elice și Turnul Eiffel. Delaunay i l-a dedicat lui Louis Blériot, primul care a traversat în zbor Canalul Mânecii, în 1909."
+   },
+   "credit": "Kunstmuseum Basel · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Robert_Delaunay,_Hommage_%C3%A0_Bl%C3%A9riot,_1914.jpg",
+   "size": [
+    251.0,
+    250.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Gustav_Klimt_-_Death_and_Life_-_Google_Art_Project.jpg?width=1920",
+   "title": "Death and Life",
+   "artist": "Gustav Klimt",
+   "year": "1910–1915",
+   "description": {
+    "en": "On the left, Death in a robe of crosses watches a sleeping tangle of mothers, children and lovers. Klimt reworked the painting for years and in 1915 replaced its original gold background with the present blue-grey.",
+    "ro": "În stânga, Moartea, într-o mantie cu cruci, privește un ghem adormit de mame, copii și îndrăgostiți. Klimt a reluat tabloul ani la rând, iar în 1915 a înlocuit fondul inițial de aur cu griul-albăstrui de acum."
+   },
+   "credit": "Leopold Museum, Vienna · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Gustav_Klimt_-_Death_and_Life_-_Google_Art_Project.jpg",
+   "size": [
+    200.6,
+    180.8
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Kazimir_Malevich,_1915,_Black_Suprematic_Square,_oil_on_linen_canvas,_79.5_x_79.5_cm,_Tretyakov_Gallery,_Moscow.jpg?width=1280",
+   "title": "Black Square",
+   "artist": "Kazimir Malevich",
+   "year": "1915",
+   "description": {
+    "en": "A black square on a white ground, its surface now cracked to show colours beneath. At its first showing in 1915 Malevich hung it high across a corner of the room, where Russian homes placed an icon.",
+    "ro": "Un pătrat negru pe fond alb, cu suprafața crăpată acum, încât se văd culori dedesubt. La prima expunere, în 1915, Malevici l-a agățat sus, în colțul camerei, acolo unde casele rusești țineau icoana."
+   },
+   "credit": "State Tretyakov Gallery, Moscow · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Kazimir_Malevich,_1915,_Black_Suprematic_Square,_oil_on_linen_canvas,_79.5_x_79.5_cm,_Tretyakov_Gallery,_Moscow.jpg",
+   "size": [
+    79.5,
+    79.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Suprematist_Composition_-_Airplane_Flying_(Malevich,_1915).jpg?width=1280",
+   "title": "Suprematist Composition: Airplane Flying",
+   "artist": "Kazimir Malevich",
+   "year": "1915",
+   "description": {
+    "en": "Yellow and black rectangles drift diagonally across white, held together by a single thin line. Malevich was after the feeling of flight, not a picture of a plane; he called the new style Suprematism.",
+    "ro": "Dreptunghiuri galbene și negre plutesc în diagonală pe alb, ținute laolaltă de o singură linie subțire. Malevici căuta senzația zborului, nu imaginea unui avion; noul stil l-a numit suprematism."
+   },
+   "credit": "The Museum of Modern Art, New York · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Suprematist_Composition_-_Airplane_Flying_(Malevich,_1915).jpg",
+   "size": [
+    48.3,
+    58.1
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Egon_Schiele_-_Tod_und_M%C3%A4dchen_-_3171_-_%C3%96sterreichische_Galerie_Belvedere.jpg?width=1280",
+   "title": "Death and the Maiden",
+   "artist": "Egon Schiele",
+   "year": "1915",
+   "description": {
+    "en": "A man in a monk's habit and a young woman cling to each other on a crumpled white sheet in a barren landscape. Schiele painted it as he parted from his lover Wally Neuzil, shortly before marrying Edith Harms.",
+    "ro": "Un bărbat în rasă de călugăr și o tânără se agață unul de altul pe un cearșaf alb, mototolit, într-un peisaj sterp. Schiele l-a pictat când se despărțea de iubita sa, Wally Neuzil, cu puțin înainte de a se căsători cu Edith Harms."
+   },
+   "credit": "Österreichische Galerie Belvedere, Vienna · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Egon_Schiele_-_Tod_und_M%C3%A4dchen_-_3171_-_%C3%96sterreichische_Galerie_Belvedere.jpg",
+   "size": [
+    180.0,
+    150.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Amedeo_Modigliani_Reclining_Nude_The_Metropolitan_Museum_of_Art.jpg?width=1280",
+   "title": "Reclining Nude",
+   "artist": "Amedeo Modigliani",
+   "year": "1917",
+   "description": {
+    "en": "A nude stretches the full width of the canvas, her body cut by its edges, against a dark red ground. Modigliani's 1917 show of nudes in Paris was closed by the police on its opening day.",
+    "ro": "Un nud se întinde pe toată lățimea pânzei, tăiat de margini, pe un fond roșu-închis. Expoziția de nuduri a lui Modigliani de la Paris, din 1917, a fost închisă de poliție chiar în ziua vernisajului."
+   },
+   "credit": "The Metropolitan Museum of Art, New York · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Amedeo_Modigliani_Reclining_Nude_The_Metropolitan_Museum_of_Art.jpg",
+   "size": [
+    92.7,
+    60.6
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Egon_Schiele_-_Die_Umarmung_-_4438_-_%C3%96sterreichische_Galerie_Belvedere.jpg?width=1280",
+   "title": "The Embrace (Lovers II)",
+   "artist": "Egon Schiele",
+   "year": "1917",
+   "description": {
+    "en": "A naked couple holds on tightly on a rumpled white sheet, painted in loose, restless strokes. A year later Schiele and his pregnant wife Edith died of the Spanish flu, three days apart.",
+    "ro": "Un cuplu gol se ține strâns îmbrățișat pe un cearșaf alb, răvășit, pictat în tușe libere, neliniștite. Un an mai târziu, Schiele și soția lui, Edith, însărcinată, au murit de gripă spaniolă, la trei zile unul după altul."
+   },
+   "credit": "Österreichische Galerie Belvedere, Vienna · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Egon_Schiele_-_Die_Umarmung_-_4438_-_%C3%96sterreichische_Galerie_Belvedere.jpg",
+   "size": [
+    170.0,
+    100.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Kazimir_Malevich_-_'Suprematist_Composition-_White_on_White',_oil_on_canvas,_1918,_Museum_of_Modern_Art.jpg?width=1280",
+   "title": "Suprematist Composition: White on White",
+   "artist": "Kazimir Malevich",
+   "year": "1918",
+   "description": {
+    "en": "A tilted white square floats on a slightly warmer white ground, the two told apart only by the brushwork. For Malevich it was the far edge of Suprematism, a step towards pure feeling.",
+    "ro": "Un pătrat alb, înclinat, plutește pe un fond alb ceva mai cald, cele două deosebindu-se doar prin tușă. Pentru Malevici era limita extremă a suprematismului, un pas spre sentimentul pur."
+   },
+   "credit": "The Museum of Modern Art, New York · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Kazimir_Malevich_-_'Suprematist_Composition-_White_on_White',_oil_on_canvas,_1918,_Museum_of_Modern_Art.jpg",
+   "size": [
+    79.4,
+    79.4
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Lyubov_Popova_-_Painterly_Architectonics_-_1982.10_-_Dallas_Museum_of_Art.jpg?width=1280",
+   "title": "Painterly Architectonics",
+   "artist": "Lyubov Popova",
+   "year": "1918",
+   "description": {
+    "en": "Overlapping planes of red, black, green and cream tilt against one another like walls caught in motion. Popova, one of the leading women of the Russian avant-garde, died of scarlet fever in 1924, aged 35.",
+    "ro": "Planuri suprapuse, roșii, negre, verzi și crem, se sprijină unele de altele ca niște ziduri surprinse în mișcare. Popova, una dintre marile artiste ale avangardei ruse, a murit de scarlatină în 1924, la 35 de ani."
+   },
+   "credit": "Dallas Museum of Art · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Lyubov_Popova_-_Painterly_Architectonics_-_1982.10_-_Dallas_Museum_of_Art.jpg",
+   "size": [
+    39.7,
+    60.3
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Paul_Klee,_1922,_Senecio,_oil_on_gauze,_40.3_%C3%97_37.4_cm,_Kunstmuseum_Basel.jpg?width=1280",
+   "title": "Senecio (Baldgreis)",
+   "artist": "Paul Klee",
+   "year": "1922",
+   "description": {
+    "en": "A round face of pink, orange and white squares looks out with red dot eyes, one brow raised. The German title Baldgreis, 'soon an old man', plays on senecio, the groundsel plant whose seed heads turn white like hair.",
+    "ro": "Un chip rotund, din pătrate roz, portocalii și albe, privește cu ochi ca niște puncte roșii, cu o sprânceană ridicată. Titlul german, Baldgreis („curând bătrân”), se joacă cu senecio, planta cârcel-de-cal al cărei puf alb seamănă cu părul cărunt."
+   },
+   "credit": "Kunstmuseum Basel · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Paul_Klee,_1922,_Senecio,_oil_on_gauze,_40.3_%C3%97_37.4_cm,_Kunstmuseum_Basel.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/37.262_ph_web-1.jpg?width=1280",
+   "title": "Composition 8",
+   "artist": "Wassily Kandinsky",
+   "year": "1923",
+   "description": {
+    "en": "Circles, triangles and crisp lines are scattered over a cream ground and arranged like a musical score. Kandinsky painted it while teaching at the Bauhaus; Solomon Guggenheim bought it in 1929 on a visit to his studio in Dessau.",
+    "ro": "Cercuri, triunghiuri și linii precise sunt risipite pe un fond crem și orânduite ca o partitură. Kandinsky l-a pictat pe când preda la Bauhaus; Solomon Guggenheim l-a cumpărat în 1929, într-o vizită în atelierul său din Dessau."
+   },
+   "credit": "Solomon R. Guggenheim Museum, New York · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:37.262_ph_web-1.jpg",
+   "size": [
+    201.0,
+    140.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Gelb-Rot-Blau,_by_Wassily_Kandinsky.jpg?width=1920",
+   "title": "Yellow-Red-Blue",
+   "artist": "Wassily Kandinsky",
+   "year": "1925",
+   "description": {
+    "en": "A yellow rectangle on the left, a red cross in the middle and a deep blue circle on the right, crossed by black lines and a chequerboard. Kandinsky tied each colour to a form and a mood: yellow sharp and loud, blue deep and calm.",
+    "ro": "Un dreptunghi galben în stânga, o cruce roșie la mijloc și un cerc albastru-închis în dreapta, traversate de linii negre și de o tablă de șah. Kandinsky lega fiecare culoare de o formă și o stare: galbenul ascuțit și strident, albastrul adânc și calm."
+   },
+   "credit": "Centre Pompidou, Musée national d'art moderne, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Gelb-Rot-Blau,_by_Wassily_Kandinsky.jpg",
+   "size": [
+    201.5,
+    128.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Vassily_Kandinsky,_1926_-_Several_Circles,_Gugg_0910_25.jpg?width=1280",
+   "title": "Several Circles",
+   "artist": "Wassily Kandinsky",
+   "year": "1926",
+   "description": {
+    "en": "Translucent circles of many colours float and overlap in a dark, cloudy space around one large black disc. Kandinsky called the circle 'the synthesis of the greatest oppositions'.",
+    "ro": "Cercuri translucide, în multe culori, plutesc și se suprapun într-un spațiu întunecat, înnorat, în jurul unui disc negru mare. Kandinsky numea cercul „sinteza celor mai mari opoziții”."
+   },
+   "credit": "Solomon R. Guggenheim Museum, New York · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Vassily_Kandinsky,_1926_-_Several_Circles,_Gugg_0910_25.jpg",
+   "size": [
+    140.3,
+    140.7
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Piet_Mondriaan,_1930_-_Mondrian_Composition_II_in_Red,_Blue,_and_Yellow.jpg?width=1280",
+   "title": "Composition with Red, Blue and Yellow",
+   "artist": "Piet Mondrian",
+   "year": "1930",
+   "description": {
+    "en": "A large red square fills the upper right, balanced by a small blue square below and a yellow bar in the corner, all held by thick black lines. Mondrian reduced painting to straight lines and the three primaries, which he believed expressed a universal harmony.",
+    "ro": "Un pătrat roșu mare ocupă colțul din dreapta sus, echilibrat de un pătrat albastru mic jos și de o bară galbenă în colț, toate ținute de linii negre groase. Mondrian a redus pictura la linii drepte și la cele trei culori primare, în care vedea expresia unei armonii universale."
+   },
+   "credit": "Kunsthaus Zürich · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Piet_Mondriaan,_1930_-_Mondrian_Composition_II_in_Red,_Blue,_and_Yellow.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Ad_Parnassum,_Paul_Klee_(1932,_274).jpg?width=1280",
+   "title": "Ad Parnassum",
+   "artist": "Paul Klee",
+   "year": "1932",
+   "description": {
+    "en": "Thousands of small stamped dots and squares of colour build a glowing pyramid above a dark gateway. Klee painted it a few years after a journey to Egypt and named it after Parnassus, the mountain of Apollo and the Muses.",
+    "ro": "Mii de puncte și pătrățele de culoare, aplicate ca niște ștampile, alcătuiesc o piramidă luminoasă deasupra unei porți întunecate. Klee l-a pictat la câțiva ani după o călătorie în Egipt și l-a numit după Parnas, muntele lui Apollo și al muzelor."
+   },
+   "credit": "Kunstmuseum Bern · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Ad_Parnassum,_Paul_Klee_(1932,_274).jpg",
+   "size": [
+    126.0,
+    100.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Piet_Mondrian,_1942_-_Broadway_Boogie_Woogie.jpg?width=1280",
+   "title": "Broadway Boogie Woogie",
+   "artist": "Piet Mondrian",
+   "year": "1942–1943",
+   "description": {
+    "en": "Little blocks of yellow, red, blue and grey pulse along the lines like traffic in a Manhattan street grid. Mondrian painted it in New York, where he had moved in 1940, and named it after the boogie-woogie he loved to dance to.",
+    "ro": "Blocuri mici de galben, roșu, albastru și gri pulsează de-a lungul liniilor, ca traficul în grila străzilor din Manhattan. Mondrian l-a pictat la New York, unde se mutase în 1940, și l-a numit după boogie-woogie, muzica pe care îi plăcea să danseze."
+   },
+   "credit": "The Museum of Modern Art, New York · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Piet_Mondrian,_1942_-_Broadway_Boogie_Woogie.jpg",
+   "size": [
+    127.0,
+    127.0
+   ]
+  }
+ ]
+}

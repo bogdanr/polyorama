@@ -562,6 +562,35 @@ JNIEXPORT jint JNICALL FN(nativeFrame)(JNIEnv *env, jclass cls, jint kind, jint 
     return res;
 }
 
+/* kind 0 depth, 1 colour, 2 IR; step 1/2/4. NV12 into [out] (Y then interleaved U,V, ow*oh*3/2
+ * bytes); returns [w, h] packed as w<<16|h, 0 = none. For the hardware H.264 encoder (plan
+ * kinect-nvr-camera v4 2.1): no ARGB round trip, one colour pixel per 2x2 Bayer block. */
+JNIEXPORT jint JNICALL FN(nativeFrameNv12)(JNIEnv *env, jclass cls, jint kind, jint step, jbyteArray out) {
+    (void)cls;
+    if (step != 1 && step != 2 && step != 4) step = 2;
+    if (kind == 1 && step < 2) step = 2;
+    jint res = 0;
+    double t0 = now_ms();
+    pthread_mutex_lock(&frames);
+    stream_t *s = kind == 0 ? &depth_s : &video_s;
+    int ok = s->buf && s->valid && (kind == 0 ? depth_on : video_kind == kind);
+    int w = kind == 2 ? KB_IR_W / step : KB_DEPTH_W / step, h = kind == 2 ? KB_IR_H / step : KB_DEPTH_H / step;
+    int need = w * h * 3 / 2;
+    if (ok && (*env)->GetArrayLength(env, out) >= need) {
+        jbyte *px = (*env)->GetByteArrayElements(env, out, NULL);
+        if (px) {
+            if (kind == 0) kb_depth_nv12(s->buf, step, (uint8_t *)px);
+            else if (kind == 1) kb_bayer_nv12(s->buf, step, (uint8_t *)px);
+            else kb_ir_nv12(s->buf, step, (uint8_t *)px);
+            (*env)->ReleaseByteArrayElements(env, out, px, 0);
+            res = (w << 16) | h;
+        }
+    }
+    pthread_mutex_unlock(&frames);
+    if (res) EMA(t_frame, now_ms() - t0);
+    return res;
+}
+
 /* ---- JNI: projector calibration capture (kcal.c) ---- */
 
 JNIEXPORT jint JNICALL FN(nativeCalStart)(JNIEnv *env, jclass cls) {

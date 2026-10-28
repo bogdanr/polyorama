@@ -28,5 +28,7 @@ include(":probe")
 //   :synth          AMY synth engine + AAudio output (instruments, Synth Lab, ambient, player)
 //   :musicviz       projectM visualizer on a GL surface (music player, instruments, parties)
 //   :audiofeatures  aubio onset/tempo/pitch on any audio buffer (mics, taps, other apps)
-listOf("core", "kinect", "synth", "musicviz", "audiofeatures", "agent")
+//   :provisioner    one-tap root + debloat for Magcubic projectors (plan
+//                   2026-10-20-magcubic-root-debloat-app-v1), separate product
+listOf("core", "kinect", "synth", "musicviz", "audiofeatures", "agent", "remote", "provisioner")
     .filter { file(it).isDirectory }.forEach { include(":$it") }

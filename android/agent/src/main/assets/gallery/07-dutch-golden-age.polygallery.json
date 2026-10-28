@@ -1,0 +1,692 @@
+{
+ "format": "polyorama.gallery",
+ "version": 1,
+ "id": "dutch-golden-age",
+ "name": {
+  "en": "Dutch Golden Age",
+  "ro": "Secolul de Aur olandez"
+ },
+ "description": {
+  "en": "Seventeenth-century Holland in light and oil: Vermeer's quiet rooms, Rembrandt's drama, Hals's laughter, wide skies and gleaming still lifes.",
+  "ro": "Olanda secolului al XVII-lea în lumină și ulei: camerele liniștite ale lui Vermeer, dramatismul lui Rembrandt, râsul lui Hals, ceruri largi și naturi statice strălucitoare."
+ },
+ "curator": "Polyorama",
+ "look": {
+  "frame": {
+   "color": "#5a3c22",
+   "style": "period"
+  },
+  "mat": {
+   "color": "#ebe3d0",
+   "width": 0
+  },
+  "label": {
+   "show": true,
+   "size": 1.0
+  },
+  "perWall": 1,
+  "order": "shuffle",
+  "paceS": 180,
+  "brightness": 1.0,
+  "medium": "painting",
+  "school": "dutch"
+ },
+ "items": [
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Johannes_Vermeer_-_Het_melkmeisje_-_Google_Art_Project.jpg?width=1280",
+   "title": "The Milkmaid",
+   "artist": "Johannes Vermeer",
+   "year": "c. 1660",
+   "description": {
+    "en": "A kitchen maid pours milk in a thin, steady stream. Light from the window turns bread crusts, brass and a plain wall into something sacred.",
+    "ro": "O servitoare toarnă lapte într-un fir subțire și constant. Lumina ferestrei transformă cojile de pâine, alama și un perete simplu în ceva aproape sacru."
+   },
+   "credit": "Rijksmuseum, Amsterdam · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Johannes_Vermeer_-_Het_melkmeisje_-_Google_Art_Project.jpg",
+   "size": [
+    41.0,
+    45.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Johannes_Vermeer_-_View_of_Delft_-_92_-_Mauritshuis.jpg?width=1280",
+   "title": "View of Delft",
+   "artist": "Johannes Vermeer",
+   "year": "c. 1660–1661",
+   "description": {
+    "en": "Delft seen across the river under a moving sky, roofs glinting in sun after rain. Proust called it the most beautiful painting in the world.",
+    "ro": "Delft văzut de peste râu, sub un cer în mișcare, cu acoperișuri sclipind în soare după ploaie. Proust îl numea cel mai frumos tablou din lume."
+   },
+   "credit": "Mauritshuis, The Hague · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Johannes_Vermeer_-_View_of_Delft_-_92_-_Mauritshuis.jpg",
+   "size": [
+    115.7,
+    96.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Jan_Vermeer_-_The_Art_of_Painting_-_Google_Art_Project.jpg?width=1280",
+   "title": "The Art of Painting",
+   "artist": "Johannes Vermeer",
+   "year": "c. 1666–1668",
+   "description": {
+    "en": "A painter, seen from behind, works on a model dressed as Clio, muse of history. A heavy curtain draws us into Vermeer's own allegory of his art.",
+    "ro": "Un pictor, văzut din spate, lucrează după un model costumat în Clio, muza istoriei. O draperie grea ne trage în alegoria lui Vermeer despre propria artă."
+   },
+   "credit": "Kunsthistorisches Museum, Vienna · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Jan_Vermeer_-_The_Art_of_Painting_-_Google_Art_Project.jpg",
+   "size": [
+    100.0,
+    120.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Johannes_Vermeer_-_Gezicht_op_huizen_in_Delft,_bekend_als_'Het_straatje'_-_Google_Art_Project.jpg?width=1280",
+   "title": "The Little Street",
+   "artist": "Johannes Vermeer",
+   "year": "c. 1658",
+   "description": {
+    "en": "Two brick houses in Delft, a woman sewing in a doorway, another bent over a barrel in the alley. Ordinary life, held perfectly still.",
+    "ro": "Două case de cărămidă din Delft, o femeie cosând în prag, alta aplecată peste un butoi pe alee. Viață obișnuită, oprită perfect în loc."
+   },
+   "credit": "Rijksmuseum, Amsterdam · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Johannes_Vermeer_-_Gezicht_op_huizen_in_Delft,_bekend_als_'Het_straatje'_-_Google_Art_Project.jpg",
+   "size": [
+    44.0,
+    54.3
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Vermeer,_Johannes_-_Woman_reading_a_letter_-_ca._1662-1663.jpg?width=1280",
+   "title": "Woman in Blue Reading a Letter",
+   "artist": "Johannes Vermeer",
+   "year": "c. 1663",
+   "description": {
+    "en": "Absorbed in a letter, a woman in a blue jacket stands before a map. We never learn what it says, only that it holds her completely.",
+    "ro": "Cufundată într-o scrisoare, o femeie în jachetă albastră stă în fața unei hărți. Nu aflăm ce scrie, doar că o absoarbe cu totul."
+   },
+   "credit": "Rijksmuseum, Amsterdam · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Vermeer,_Johannes_-_Woman_reading_a_letter_-_ca._1662-1663.jpg",
+   "size": [
+    39.0,
+    46.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Jan_Vermeer_van_Delft_-_Brieflezend_meisje_bij_het_venster_(ca._1657-59).jpg?width=1280",
+   "title": "Girl Reading a Letter at an Open Window",
+   "artist": "Johannes Vermeer",
+   "year": "c. 1657–1659",
+   "description": {
+    "en": "Her face reflected in the window glass, a girl reads by daylight. A restoration in 2021 revealed a painted Cupid on the wall behind her.",
+    "ro": "Cu chipul reflectat în geamul ferestrei, o fată citește la lumina zilei. O restaurare din 2021 a scos la iveală un Cupidon pictat pe peretele din spate."
+   },
+   "credit": "Gemäldegalerie Alte Meister, Dresden · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Jan_Vermeer_van_Delft_-_Brieflezend_meisje_bij_het_venster_(ca._1657-59).jpg",
+   "size": [
+    64.5,
+    83.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Johannes_Vermeer_-_The_Astronomer_-_1668.jpg?width=1280",
+   "title": "The Astronomer",
+   "artist": "Johannes Vermeer",
+   "year": "1668",
+   "description": {
+    "en": "A scholar reaches toward a celestial globe, a book open beside him. Window light falls on the heavens he is trying to understand.",
+    "ro": "Un savant întinde mâna spre un glob ceresc, cu o carte deschisă alături. Lumina ferestrei cade peste cerurile pe care încearcă să le înțeleagă."
+   },
+   "credit": "Musée du Louvre · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Johannes_Vermeer_-_The_Astronomer_-_1668.jpg",
+   "size": [
+    45.0,
+    51.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/La_ronda_de_noche,_por_Rembrandt_van_Rijn.jpg?width=1280",
+   "title": "The Night Watch",
+   "artist": "Rembrandt",
+   "year": "1642",
+   "description": {
+    "en": "Captain Banninck Cocq's militia company bursts into motion. Rembrandt turned a static group portrait into theatre of light and gesture.",
+    "ro": "Compania de miliție a căpitanului Banninck Cocq pornește în marș. Rembrandt a transformat un portret de grup static într-un teatru al luminii și gestului."
+   },
+   "credit": "Rijksmuseum, Amsterdam · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:La_ronda_de_noche,_por_Rembrandt_van_Rijn.jpg",
+   "size": [
+    453.5,
+    379.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Rembrandt_-_The_Anatomy_Lesson_of_Dr_Nicolaes_Tulp.jpg?width=1280",
+   "title": "The Anatomy Lesson of Dr Nicolaes Tulp",
+   "artist": "Rembrandt",
+   "year": "1632",
+   "description": {
+    "en": "Surgeons crowd around a corpse as Dr Tulp demonstrates the muscles of the forearm. Rembrandt was 26, and this made his name in Amsterdam.",
+    "ro": "Chirurgii se înghesuie în jurul unui cadavru, în timp ce doctorul Tulp arată mușchii antebrațului. Rembrandt avea 26 de ani; tabloul l-a consacrat."
+   },
+   "credit": "Mauritshuis, The Hague · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Rembrandt_-_The_Anatomy_Lesson_of_Dr_Nicolaes_Tulp.jpg",
+   "size": [
+    216.5,
+    169.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Rembrandt_Harmensz._van_Rijn_-_Portret_van_een_paar_als_oudtestamentische_figuren,_genaamd_'Het_Joodse_bruidje'_-_Google_Art_Project.jpg?width=1280",
+   "title": "The Jewish Bride",
+   "artist": "Rembrandt",
+   "year": "c. 1665–1669",
+   "description": {
+    "en": "A couple in an embrace of great tenderness, his hand on her heart. The sleeve is built up in thick, almost sculpted gold paint.",
+    "ro": "Un cuplu într-o îmbrățișare de mare tandrețe, cu mâna lui pe inima ei. Mâneca este construită din pastă aurie groasă, aproape sculptată."
+   },
+   "credit": "Rijksmuseum, Amsterdam · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Rembrandt_Harmensz._van_Rijn_-_Portret_van_een_paar_als_oudtestamentische_figuren,_genaamd_'Het_Joodse_bruidje'_-_Google_Art_Project.jpg",
+   "size": [
+    166.5,
+    121.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Rembrandt_-_De_Staalmeesters-_het_college_van_staalmeesters_(waardijns)_van_het_Amsterdamse_lakenbereidersgilde_-_Google_Art_Project.jpg?width=1280",
+   "title": "Syndics of the Drapers' Guild",
+   "artist": "Rembrandt",
+   "year": "1662",
+   "description": {
+    "en": "Six cloth inspectors look up as if we just walked in. One of the most natural group portraits ever painted, once the Dutch Masters cigar logo.",
+    "ro": "Șase inspectori de postav ridică privirea, ca și cum tocmai am intrat. Unul dintre cele mai firești portrete de grup pictate vreodată."
+   },
+   "credit": "Rijksmuseum, Amsterdam · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Rembrandt_-_De_Staalmeesters-_het_college_van_staalmeesters_(waardijns)_van_het_Amsterdamse_lakenbereidersgilde_-_Google_Art_Project.jpg",
+   "size": [
+    279.0,
+    191.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Rembrandt_Christ_in_the_Storm_on_the_Lake_of_Galilee.jpg?width=1280",
+   "title": "The Storm on the Sea of Galilee",
+   "artist": "Rembrandt",
+   "year": "1633",
+   "description": {
+    "en": "Rembrandt's only seascape: the disciples fight a towering wave while Christ sleeps. Stolen from the Gardner Museum in 1990, still missing.",
+    "ro": "Singura marină a lui Rembrandt: ucenicii se luptă cu un val uriaș în timp ce Hristos doarme. Furat de la muzeul Gardner în 1990, încă dispărut."
+   },
+   "credit": "Isabella Stewart Gardner Museum, Boston (stolen 1990) · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Rembrandt_Christ_in_the_Storm_on_the_Lake_of_Galilee.jpg",
+   "size": [
+    128.0,
+    160.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Rembrandt_-_Aristotle_with_a_Bust_of_Homer_-_WGA19232.jpg?width=1280",
+   "title": "Aristotle with a Bust of Homer",
+   "artist": "Rembrandt",
+   "year": "1653",
+   "description": {
+    "en": "The philosopher rests his hand on Homer's head, a gold chain from Alexander across his chest. Fame, wisdom and doubt in one gesture.",
+    "ro": "Filosoful își sprijină mâna pe capul lui Homer, cu lanțul de aur primit de la Alexandru pe piept. Faimă, înțelepciune și îndoială într-un singur gest."
+   },
+   "credit": "The Metropolitan Museum of Art · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Rembrandt_-_Aristotle_with_a_Bust_of_Homer_-_WGA19232.jpg",
+   "size": [
+    136.5,
+    143.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Frans_Hals_%E2%80%93_The_Laughing_Cavalier.jpg?width=1280",
+   "title": "The Laughing Cavalier",
+   "artist": "Frans Hals",
+   "year": "1624",
+   "description": {
+    "en": "He does not really laugh; he smirks. Hals's flickering brush makes the embroidered sleeve and upturned moustache almost move.",
+    "ro": "De fapt nu râde, ci zâmbește ironic. Pensula vibrantă a lui Hals face ca mâneca brodată și mustața răsucită aproape să se miște."
+   },
+   "credit": "The Wallace Collection, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Frans_Hals_%E2%80%93_The_Laughing_Cavalier.jpg",
+   "size": [
+    67.3,
+    83.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Frans_Hals_002.jpg?width=1280",
+   "title": "The Merry Drinker",
+   "artist": "Frans Hals",
+   "year": "c. 1628–1630",
+   "description": {
+    "en": "A militiaman raises his glass and gestures toward us, mid-sentence. Painted fast and loose, like a snapshot three centuries before cameras.",
+    "ro": "Un milițian ridică paharul și gesticulează spre noi, în mijlocul unei fraze. Pictat repede și liber, ca un instantaneu cu trei secole înaintea fotografiei."
+   },
+   "credit": "Rijksmuseum, Amsterdam · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Frans_Hals_002.jpg",
+   "size": [
+    66.5,
+    81.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Frans_Hals_-_Portret_van_een_stel_in_een_landschap_-_Google_Art_Project.jpg?width=1280",
+   "title": "Portrait of a Couple (Isaac Massa and Beatrix van der Laen)",
+   "artist": "Frans Hals",
+   "year": "c. 1622",
+   "description": {
+    "en": "A newly married couple relax under a tree, her hand resting on his shoulder. Rare informality for a marriage portrait of the time.",
+    "ro": "Un cuplu proaspăt căsătorit se relaxează sub un copac, cu mâna ei pe umărul lui. O lejeritate rară pentru un portret de nuntă al epocii."
+   },
+   "credit": "Rijksmuseum, Amsterdam · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Frans_Hals_-_Portret_van_een_stel_in_een_landschap_-_Google_Art_Project.jpg",
+   "size": [
+    166.5,
+    140.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Self-portrait_by_Judith_Leyster.jpg?width=1280",
+   "title": "Self-Portrait",
+   "artist": "Judith Leyster",
+   "year": "c. 1630",
+   "description": {
+    "en": "Leyster turns from her easel with an easy smile, brush in hand. One of the few women admitted to the Haarlem painters' guild.",
+    "ro": "Leyster se întoarce de la șevalet cu un zâmbet relaxat, cu pensula în mână. Una dintre puținele femei primite în breasla pictorilor din Haarlem."
+   },
+   "credit": "National Gallery of Art, Washington · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Self-portrait_by_Judith_Leyster.jpg",
+   "size": [
+    65.1,
+    74.6
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Carel_Fabritius_-_The_Goldfinch_-_605_-_Mauritshuis.jpg?width=960",
+   "title": "The Goldfinch",
+   "artist": "Carel Fabritius",
+   "year": "1654",
+   "description": {
+    "en": "A pet finch chained to its feeder, painted on a small panel in the year Fabritius died in the Delft gunpowder explosion.",
+    "ro": "Un sticlete legat cu un lănțișor de hrănitoarea sa, pictat pe un panou mic în anul în care Fabritius a murit în explozia de la Delft."
+   },
+   "credit": "Mauritshuis, The Hague · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Carel_Fabritius_-_The_Goldfinch_-_605_-_Mauritshuis.jpg",
+   "size": [
+    22.8,
+    33.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/De_molen_bij_Wijk_bij_Duurstede_Rijksmuseum_SK-C-211.jpeg?width=1280",
+   "title": "The Windmill at Wijk bij Duurstede",
+   "artist": "Jacob van Ruisdael",
+   "year": "c. 1668–1670",
+   "description": {
+    "en": "A mill rises dark against a heaped, luminous sky. Seen from low down, it becomes a monument to the Dutch struggle with wind and water.",
+    "ro": "O moară se înalță întunecată pe un cer încărcat și luminos. Privită de jos, devine un monument al luptei olandezilor cu vântul și apa."
+   },
+   "credit": "Rijksmuseum, Amsterdam · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:De_molen_bij_Wijk_bij_Duurstede_Rijksmuseum_SK-C-211.jpeg",
+   "size": [
+    101.0,
+    83.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Jacob_Isaackszoon_van_Ruisdael_-_The_Jewish_Cemetery_(1654_or_1655).jpg?width=1280",
+   "title": "The Jewish Cemetery",
+   "artist": "Jacob van Ruisdael",
+   "year": "c. 1655",
+   "description": {
+    "en": "Tombs, a ruined church, a dead tree and a rainbow over a rushing stream. A landscape meditating on time, death and hope.",
+    "ro": "Morminte, o biserică ruinată, un copac uscat și un curcubeu peste un pârâu repede. Un peisaj care meditează asupra timpului, morții și speranței."
+   },
+   "credit": "Detroit Institute of Arts · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Jacob_Isaackszoon_van_Ruisdael_-_The_Jewish_Cemetery_(1654_or_1655).jpg",
+   "size": [
+    189.2,
+    142.2
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Meindert_Hobbema_001.jpg?width=1280",
+   "title": "The Avenue at Middelharnis",
+   "artist": "Meindert Hobbema",
+   "year": "1689",
+   "description": {
+    "en": "A road lined with tall, thin poplars runs straight toward the village. A lesson in perspective that later inspired generations of painters.",
+    "ro": "Un drum mărginit de plopi înalți și subțiri duce drept spre sat. O lecție de perspectivă care a inspirat generații de pictori."
+   },
+   "credit": "The National Gallery, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Meindert_Hobbema_001.jpg",
+   "size": [
+    141.0,
+    103.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Aelbert_Cuyp_-_The_Maas_at_Dordrecht_-_Google_Art_Project.jpg?width=1280",
+   "title": "The Maas at Dordrecht",
+   "artist": "Aelbert Cuyp",
+   "year": "c. 1650",
+   "description": {
+    "en": "A fleet gathers on the river in golden, hazy light. Cuyp brought the warm glow of Italian landscapes to the flat waters of Holland.",
+    "ro": "O flotă se adună pe râu într-o lumină aurie, difuză. Cuyp a adus strălucirea caldă a peisajelor italiene peste apele plate ale Olandei."
+   },
+   "credit": "National Gallery of Art, Washington · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Aelbert_Cuyp_-_The_Maas_at_Dordrecht_-_Google_Art_Project.jpg",
+   "size": [
+    170.2,
+    114.9
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Hendrick_Avercamp_-_Winterlandschap_met_ijsvermaak.jpg?width=1280",
+   "title": "Winter Landscape with Skaters",
+   "artist": "Hendrick Avercamp",
+   "year": "c. 1608",
+   "description": {
+    "en": "A frozen river full of skaters, sledges, lovers, gossips and a few unlucky ones on the ice. Endless small stories in Little Ice Age light.",
+    "ro": "Un râu înghețat plin de patinatori, sănii, îndrăgostiți, gură-cască și câțiva ghinioniști căzuți. Nenumărate povești în lumina Micii Glaciațiuni."
+   },
+   "credit": "Rijksmuseum, Amsterdam · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Hendrick_Avercamp_-_Winterlandschap_met_ijsvermaak.jpg",
+   "size": [
+    131.9,
+    77.3
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Pieter_de_Hooch_-_The_Courtyard_of_a_House_in_Delft.jpg?width=1280",
+   "title": "The Courtyard of a House in Delft",
+   "artist": "Pieter de Hooch",
+   "year": "1658",
+   "description": {
+    "en": "A brick courtyard, a passage to the street, a woman and a child. De Hooch makes clean, ordered domestic space feel like a moral virtue.",
+    "ro": "O curte pavată cu cărămidă, un gang spre stradă, o femeie și un copil. De Hooch face din spațiul casnic curat și ordonat o adevărată virtute."
+   },
+   "credit": "The National Gallery, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Pieter_de_Hooch_-_The_Courtyard_of_a_House_in_Delft.jpg",
+   "size": [
+    60.0,
+    73.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Pieter_de_Hooch_007.jpg?width=1280",
+   "title": "Woman with a Child in a Pantry",
+   "artist": "Pieter de Hooch",
+   "year": "c. 1656–1660",
+   "description": {
+    "en": "A mother hands a jug to her small daughter, while sunlit rooms open one after another beyond them. A house as a sequence of light.",
+    "ro": "O mamă îi dă fetiței o cană, iar dincolo de ele se deschid camere însorite una după alta. Casa ca o succesiune de lumini."
+   },
+   "credit": "Rijksmuseum, Amsterdam · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Pieter_de_Hooch_007.jpg",
+   "size": [
+    60.5,
+    65.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Jan_Havicksz._Steen_%E2%80%93_Het_Sint-Nicolaasfeest_%E2%80%93_Google_Art_Project.jpg?width=1280",
+   "title": "The Feast of Saint Nicholas",
+   "artist": "Jan Steen",
+   "year": "1665–1668",
+   "description": {
+    "en": "Morning of 6 December: a girl hugs her new doll, her brother cries over a shoe full of switches. Steen at his warmest and funniest.",
+    "ro": "Dimineața de 6 decembrie: o fetiță își strânge în brațe păpușa nouă, iar fratele ei plânge peste un pantof cu nuiele. Steen la cel mai cald și amuzant."
+   },
+   "credit": "Rijksmuseum, Amsterdam · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Jan_Havicksz._Steen_%E2%80%93_Het_Sint-Nicolaasfeest_%E2%80%93_Google_Art_Project.jpg",
+   "size": [
+    70.5,
+    82.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Jan_Steen_008.jpg?width=1280",
+   "title": "Girl Eating Oysters",
+   "artist": "Jan Steen",
+   "year": "c. 1658–1660",
+   "description": {
+    "en": "A tiny panel with a big wink: a girl salts an oyster and looks straight at us. In Steen's time, oysters meant only one thing.",
+    "ro": "Un panou minuscul cu o aluzie mare: o fată sărează o stridie și ne privește direct. Pe vremea lui Steen, stridiile aveau un singur înțeles."
+   },
+   "credit": "Mauritshuis, The Hague · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Jan_Steen_008.jpg",
+   "size": [
+    15.1,
+    20.4
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Gerard_ter_Borch_-_Interieur_met_drie_figuren_die_met_elkaar_in_gesprek_zijn%3B_bekend_als_'De_vaderlijke_vermaning'_-_Google_Art_Project.jpg?width=1280",
+   "title": "Gallant Conversation",
+   "artist": "Gerard ter Borch",
+   "year": "c. 1654–1655",
+   "description": {
+    "en": "A young woman in a shimmering satin gown, seen from behind. Ter Borch's painted satin was famous; what is being said here remains ambiguous.",
+    "ro": "O tânără într-o rochie de satin strălucitor, văzută din spate. Satinul pictat de ter Borch era celebru; ce se discută aici rămâne ambiguu."
+   },
+   "credit": "Rijksmuseum, Amsterdam · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Gerard_ter_Borch_-_Interieur_met_drie_figuren_die_met_elkaar_in_gesprek_zijn%3B_bekend_als_'De_vaderlijke_vermaning'_-_Google_Art_Project.jpg",
+   "size": [
+    72.5,
+    70.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Stilleven_met_vergulde_bokaal_Rijksmuseum_SK-A-4830.jpeg?width=1280",
+   "title": "Still Life with a Gilt Cup",
+   "artist": "Willem Claesz. Heda",
+   "year": "1635",
+   "description": {
+    "en": "An interrupted meal: a tipped silver tazza, a half-peeled lemon, oysters and a tall glass. Nearly monochrome, every reflection exact.",
+    "ro": "O masă întreruptă: o cupă de argint răsturnată, o lămâie pe jumătate curățată, stridii și un pahar înalt. Aproape monocrom, cu fiecare reflex exact."
+   },
+   "credit": "Rijksmuseum, Amsterdam · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Stilleven_met_vergulde_bokaal_Rijksmuseum_SK-A-4830.jpeg",
+   "size": [
+    112.6,
+    87.8
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Pieter_Claesz._-_Stilleven_met_kalkoenpastei_(1627).jpg?width=1280",
+   "title": "Still Life with a Turkey Pie",
+   "artist": "Pieter Claesz",
+   "year": "1627",
+   "description": {
+    "en": "A grand pie crowned with a turkey's own feathers, surrounded by oysters, olives, glass and silver. Display, appetite and a hint of excess.",
+    "ro": "O plăcintă impunătoare, încununată cu chiar penele curcanului, printre stridii, măsline, sticlă și argint. Fast, poftă și o umbră de exces."
+   },
+   "credit": "Rijksmuseum, Amsterdam · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Pieter_Claesz._-_Stilleven_met_kalkoenpastei_(1627).jpg",
+   "size": [
+    135.0,
+    76.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Ambrosius_Bosschaert_de_Oude_-_Vase_of_Flowers_in_a_Window_-_679_-_Mauritshuis.jpg?width=1280",
+   "title": "Vase of Flowers in a Window",
+   "artist": "Ambrosius Bosschaert the Elder",
+   "year": "c. 1618",
+   "description": {
+    "en": "Tulips, roses and irises that never bloomed together, arranged in a window niche above a distant landscape. A bouquet of impossible perfection.",
+    "ro": "Lalele, trandafiri și irși care n-au înflorit niciodată în același timp, așezați într-o nișă de fereastră. Un buchet de o perfecțiune imposibilă."
+   },
+   "credit": "Mauritshuis, The Hague · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Ambrosius_Bosschaert_de_Oude_-_Vase_of_Flowers_in_a_Window_-_679_-_Mauritshuis.jpg",
+   "size": [
+    46.0,
+    64.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Rachel_Ruysch_-_Still_life_with_flowers_on_a_marble_tabletop.jpg?width=1280",
+   "title": "Still Life with Flowers on a Marble Slab",
+   "artist": "Rachel Ruysch",
+   "year": "1716",
+   "description": {
+    "en": "Flowers, fruit and insects spill across a marble ledge. Ruysch was among the best-paid painters of her day, man or woman.",
+    "ro": "Flori, fructe și insecte se revarsă peste o lespede de marmură. Ruysch a fost printre cei mai bine plătiți pictori ai vremii sale, bărbați sau femei."
+   },
+   "credit": "Rijksmuseum, Amsterdam · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Rachel_Ruysch_-_Still_life_with_flowers_on_a_marble_tabletop.jpg",
+   "size": [
+    39.5,
+    48.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Adriaen_Coorte_-_Still_Life_with_Wild_Strawberries_-_1106_-_Mauritshuis.jpg?width=1280",
+   "title": "Still Life with Strawberries",
+   "artist": "Adriaen Coorte",
+   "year": "1705",
+   "description": {
+    "en": "A bowl of wild strawberries on a stone ledge, lit from the side against darkness. Coorte made tiny, silent pictures of almost nothing.",
+    "ro": "Un bol cu fragi pe o lespede de piatră, luminat lateral pe fundal întunecat. Coorte picta tablouri mici și tăcute despre aproape nimic."
+   },
+   "credit": "Mauritshuis, The Hague · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Adriaen_Coorte_-_Still_Life_with_Wild_Strawberries_-_1106_-_Mauritshuis.jpg",
+   "size": [
+    14.0,
+    16.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Interieur_van_de_Sint-Bavokerk_in_Haarlem_Rijksmuseum_SK-A-359.jpeg?width=960",
+   "title": "Interior of the Sint-Bavokerk, Haarlem",
+   "artist": "Pieter Jansz. Saenredam",
+   "year": "1636",
+   "description": {
+    "en": "Whitewashed vaults and columns in pale, even light. Saenredam measured his churches like an architect, then painted them like a poet.",
+    "ro": "Bolți și coloane văruite, într-o lumină palidă și uniformă. Saenredam își măsura bisericile ca un arhitect și le picta apoi ca un poet."
+   },
+   "credit": "Rijksmuseum, Amsterdam · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Interieur_van_de_Sint-Bavokerk_in_Haarlem_Rijksmuseum_SK-A-359.jpeg",
+   "size": [
+    55.2,
+    93.7
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Het_kanonschot_Rijksmuseum_SK-C-244.jpeg?width=1280",
+   "title": "The Cannon Shot",
+   "artist": "Willem van de Velde the Younger",
+   "year": "c. 1680",
+   "description": {
+    "en": "A warship fires a salute; smoke billows into the calm air and sails hang still. The great Dutch marine painter at his most majestic.",
+    "ro": "O navă de război trage o salvă de salut; fumul se ridică în aerul nemișcat, iar pânzele atârnă liniștite. Marele pictor de marine în momentul lui de glorie."
+   },
+   "credit": "Rijksmuseum, Amsterdam · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Het_kanonschot_Rijksmuseum_SK-C-244.jpeg",
+   "size": [
+    67.0,
+    78.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Paulus_Potter_-_The_Bull_-_136_-_Mauritshuis.jpg?width=1920",
+   "title": "The Bull",
+   "artist": "Paulus Potter",
+   "year": "1647",
+   "description": {
+    "en": "A young bull stands nearly life-size beside a resting cow, sheep and a farmer leaning on a tree, down to a frog in the dirt. Potter was about 22 when he gave a farm animal the scale of a history painting.",
+    "ro": "Un taur tânăr, aproape în mărime naturală, stă lângă o vacă culcată, câteva oi și un țăran sprijinit de un copac; nici broasca din țărână nu lipsește. Potter avea cam 22 de ani când a dat unui animal de fermă dimensiunile unei picturi istorice."
+   },
+   "credit": "Mauritshuis, The Hague · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Paulus_Potter_-_The_Bull_-_136_-_Mauritshuis.jpg",
+   "size": [
+    339.0,
+    235.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Johannes_Vermeer_-_The_lacemaker_(c.1669-1671).jpg?width=1280",
+   "title": "The Lacemaker",
+   "artist": "Johannes Vermeer",
+   "year": "c. 1669–1670",
+   "description": {
+    "en": "A young woman bends over her bobbins, absorbed, while red and white threads spill from a sewing cushion in a soft blur. One of Vermeer's smallest pictures, barely 24 cm high.",
+    "ro": "O tânără se apleacă peste mosorașe, cu totul absorbită, iar firele roșii și albe se revarsă dintr-o pernuță de cusut într-o ceață moale. E unul dintre cele mai mici tablouri ale lui Vermeer, înalt de abia 24 cm."
+   },
+   "credit": "Musée du Louvre, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Johannes_Vermeer_-_The_lacemaker_(c.1669-1671).jpg",
+   "size": [
+    21.0,
+    24.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Johannes_Vermeer,_Woman_Holding_a_Balance,_c._1664,_NGA_1236.jpg?width=1280",
+   "title": "Woman Holding a Balance",
+   "artist": "Johannes Vermeer",
+   "year": "c. 1664",
+   "description": {
+    "en": "A woman in a fur-trimmed jacket holds an empty balance at a table strewn with pearls and gold. Behind her hangs a painting of the Last Judgment, where souls are weighed.",
+    "ro": "O femeie într-o haină tivită cu blană ține o balanță goală deasupra unei mese cu perle și aur. În spatele ei atârnă un tablou cu Judecata de Apoi, unde sunt cântărite sufletele."
+   },
+   "credit": "National Gallery of Art, Washington · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:Johannes_Vermeer,_Woman_Holding_a_Balance,_c._1664,_NGA_1236.jpg",
+   "size": [
+    35.5,
+    39.7
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Bethsab%C3%A9e_au_bain_tenant_la_lettre_du_roi_David_-_Rembrandt_-_Mus%C3%A9e_du_Louvre_Peintures_MI_957.jpg?width=1280",
+   "title": "Bathsheba at Her Bath",
+   "artist": "Rembrandt",
+   "year": "1654",
+   "description": {
+    "en": "Bathsheba sits nude, King David's letter in her hand, while an old servant dries her feet. Rembrandt gives her a face of quiet dread instead of the usual coy beauty.",
+    "ro": "Batșeba stă goală, cu scrisoarea regelui David în mână, în timp ce o servitoare bătrână îi șterge picioarele. Rembrandt îi dă un chip de neliniște tăcută, nu frumusețea cochetă obișnuită."
+   },
+   "credit": "Musée du Louvre, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Bethsab%C3%A9e_au_bain_tenant_la_lettre_du_roi_David_-_Rembrandt_-_Mus%C3%A9e_du_Louvre_Peintures_MI_957.jpg",
+   "size": [
+    142.0,
+    142.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Jan_van_Goyen,_View_of_Dordrecht_from_the_Dordtse_Kil,_1644,_NGA_56597.jpg?width=1280",
+   "title": "View of Dordrecht from the Dordtse Kil",
+   "artist": "Jan van Goyen",
+   "year": "1644",
+   "description": {
+    "en": "Sailing boats and crowded ferries cross a broad, still river under a towering sky, with Dordrecht's church tower low on the horizon. Van Goyen painted it in a few muted tones of brown and grey-green.",
+    "ro": "Bărci cu pânze și bacuri pline de oameni traversează un râu lat și liniștit, sub un cer uriaș, iar turnul bisericii din Dordrecht se vede jos, la orizont. Van Goyen l-a pictat în doar câteva tonuri stinse de brun și verde-cenușiu."
+   },
+   "credit": "National Gallery of Art, Washington · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:Jan_van_Goyen,_View_of_Dordrecht_from_the_Dordtse_Kil,_1644,_NGA_56597.jpg",
+   "size": [
+    95.9,
+    64.7
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Gerrit_Dou_-_'The_Young_Mother'_-_32_-_Mauritshuis.jpg?width=1280",
+   "title": "The Young Mother",
+   "artist": "Gerrit Dou",
+   "year": "1658",
+   "description": {
+    "en": "A mother sews by the window while a girl tends the cradle, in a lofty room full of a chandelier, a birdcage, a cabbage and a hanging hare. Rembrandt's first pupil painted every object with a fine brush, almost under a magnifying glass.",
+    "ro": "O mamă coase la fereastră, iar o fetiță veghează leagănul, într-o încăpere înaltă cu un candelabru, o colivie, o varză și un iepure atârnat. Primul elev al lui Rembrandt a pictat fiecare obiect cu o pensulă fină, aproape ca sub lupă."
+   },
+   "credit": "Mauritshuis, The Hague · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Gerrit_Dou_-_'The_Young_Mother'_-_32_-_Mauritshuis.jpg",
+   "size": [
+    55.5,
+    73.7
+   ]
+  }
+ ]
+}

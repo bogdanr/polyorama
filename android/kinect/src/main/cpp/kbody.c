@@ -123,6 +123,83 @@ int kb_bayer_argb(const uint8_t *b, int step, uint32_t *out) {
     return ow * oh;
 }
 
+/* ---- NV12 for the hardware H.264 encoder (plan kinect-nvr-camera v4 2.1) ----
+ *
+ * One output pixel per 2x2 Bayer block (step is always even), so the colour pixel and the chroma
+ * sample are the same data: no extra loss, and no ARGB round trip. NV12 = Y plane (ow*oh) then
+ * interleaved U,V (ow*oh/2). BT.601 limited range, the default MediaCodec colour space.
+ */
+static inline void nv12_yuv(uint32_t r, uint32_t g, uint32_t b, uint8_t *y, uint8_t *u, uint8_t *v) {
+    int yy = (77 * (int)r + 150 * (int)g + 29 * (int)b) >> 8;
+    int uu = ((-43 * (int)r - 84 * (int)g + 128 * (int)b) >> 8) + 128;
+    int vv = ((128 * (int)r - 107 * (int)g - 21 * (int)b) >> 8) + 128;
+    *y = (uint8_t)(yy < 16 ? 16 : yy > 235 ? 235 : yy);
+    *u = (uint8_t)(uu < 16 ? 16 : uu > 240 ? 240 : uu);
+    *v = (uint8_t)(vv < 16 ? 16 : vv > 240 ? 240 : vv);
+}
+
+int kb_bayer_nv12(const uint8_t *b, int step, uint8_t *out) {
+    if (step < 2) step = 2;
+    int ow = KB_DEPTH_W / step, oh = KB_DEPTH_H / step;
+    uint8_t *yp = out, *uvp = out + ow * oh;
+    for (int v = 0; v < oh; v++) {
+        int by = (v * step) & ~1;
+        const uint8_t *r0 = b + by * KB_DEPTH_W, *r1 = r0 + KB_DEPTH_W;
+        for (int u = 0; u < ow; u++) {
+            int bx = (u * step) & ~1;
+            uint32_t g = ((uint32_t)r0[bx] + r1[bx + 1]) >> 1, r = r0[bx + 1], bl = r1[bx];
+            uint8_t yy, uu, vv;
+            nv12_yuv(r, g, bl, &yy, &uu, &vv);
+            yp[v * ow + u] = yy;
+            /* one chroma sample per 2x2 output block, taken from its top-left pixel */
+            if ((v & 1) == 0 && (u & 1) == 0) {
+                int i = (v / 2) * ow + (u & ~1);
+                uvp[i] = uu; uvp[i + 1] = vv;
+            }
+        }
+    }
+    return ow * oh;
+}
+
+int kb_ir_nv12(const uint8_t *packed10, int step, uint8_t *out) {
+    int ow = KB_IR_W / step, oh = KB_IR_H / step;
+    uint8_t *yp = out, *uvp = out + ow * oh;
+    for (int v = 0; v < oh; v++) {
+        uint32_t row = (uint32_t)(v * step) * KB_IR_W;
+        for (int u = 0; u < ow; u++) {
+            unsigned x = packed_at(packed10, row + (uint32_t)(u * step), 10) >> 1;
+            if (x > 235) x = 235;
+            if (x < 16) x = 16;
+            yp[v * ow + u] = (uint8_t)x;
+            if ((v & 1) == 0 && (u & 1) == 0) {
+                int i = (v / 2) * ow + (u & ~1);
+                uvp[i] = 128; uvp[i + 1] = 128;
+            }
+        }
+    }
+    return ow * oh;
+}
+
+int kb_depth_nv12(const uint8_t *packed, int step, uint8_t *out) {
+    int ow = KB_DEPTH_W / step, oh = KB_DEPTH_H / step, c = step / 2;
+    uint8_t *yp = out, *uvp = out + ow * oh;
+    for (int v = 0; v < oh; v++) {
+        uint32_t row = (uint32_t)(v * step + c) * KB_DEPTH_W + c;
+        for (int u = 0; u < ow; u++) {
+            uint32_t argb = argb_lut[packed_at(packed, row + (uint32_t)(u * step), 11)];
+            uint32_t r = (argb >> 16) & 0xff, g = (argb >> 8) & 0xff, b = argb & 0xff;
+            uint8_t yy, uu, vv;
+            nv12_yuv(r, g, b, &yy, &uu, &vv);
+            yp[v * ow + u] = yy;
+            if ((v & 1) == 0 && (u & 1) == 0) {
+                int i = (v / 2) * ow + (u & ~1);
+                uvp[i] = uu; uvp[i + 1] = vv;
+            }
+        }
+    }
+    return ow * oh;
+}
+
 /* ------------------------------------------------------------------ state */
 
 static uint16_t bg[KB_N];
@@ -410,9 +487,36 @@ static void order_pair(kb_xpoint *a, kb_xpoint *b) {
     if (swap) { kb_xpoint t = *a; *a = *b; *b = t; }
 }
 
-/* Head, both hands (found as two separate extremities, whatever the person's facing), pelvis, feet
- * and the shoulder-line yaw, all from this frame's cells only (never smoothed). [mount] > 0.5: the
- * floor is known (bands by height above it, so cut-off feet don't move the pelvis). */
+/* Squared distance from (x,y,z) to the segment a -> b. */
+static float seg_d2(float x, float y, float z, const kb_xpoint *a, const kb_xpoint *b) {
+    float ax = b->x - a->x, ay = b->y - a->y, az = b->z - a->z;
+    float px = x - a->x, py = y - a->y, pz = z - a->z;
+    float aa = ax * ax + ay * ay + az * az;
+    float t = aa > 1e-6f ? (px * ax + py * ay + pz * az) / aa : 0;
+    if (t < 0) t = 0; else if (t > 1) t = 1;
+    float qx = px - t * ax, qy = py - t * ay, qz = pz - t * az;
+    return qx * qx + qy * qy + qz * qz;
+}
+
+/* The hidden one of a pair, mirrored horizontally through (cx, cz) (u through [cu]). */
+static void mirror_point(const kb_xpoint *seen, double cx, double cz, double cu, kb_xpoint *o) {
+    o->x = (float)(2 * cx - seen->x); o->y = seen->y; o->z = (float)(2 * cz - seen->z);
+    o->u = (float)(2 * cu - seen->u); o->v = seen->v;
+    o->conf = KB_CONF_MIRRORED;
+}
+
+#define SH_BAND_LO 0.08f        /* shoulder joints: this far below the shoulder line... */
+#define SH_BAND_HI 0.10f        /* ...to this far above it */
+#define SH_IN_M 0.08f           /* a shoulder: band cells this far out along the shoulder axis */
+#define SH_OUT_M 0.24f          /* ...and no farther (arms held out sideways stay out of it) */
+#define LEG_OUT_M 0.25f         /* lifted leg: lower-body cells this far in front of/behind the body */
+#define LEG_MIN_CELLS 10
+#define LEG_R_M 0.18f           /* lifted leg capsule radius (a thigh is ~15 cm wide) */
+
+/* Head, shoulders, both hands (found as two separate extremities, whatever the person's facing),
+ * pelvis, knees, feet and the shoulder-line yaw, all from this frame's cells only (never smoothed).
+ * [mount] > 0.5: the floor is known (bands by height above it, so cut-off feet don't move the pelvis).
+ * Cost: a few passes over the blob's cells (~2000 per person), well under 0.1 ms. */
 static void parts2_of(const blob_t *b, kb_person *p, float mount) {
     p->xflags = 0;
     memset(p->pt, 0, sizeof p->pt);
@@ -460,16 +564,21 @@ static void parts2_of(const blob_t *b, kb_person *p, float mount) {
         shoulder_y = htop - 0.30f;
     }
 
+    /* the shoulders' centre is under the head: the torso centroid shifts towards an arm held out */
+    float scx = (float)cx, scz = (float)cz;
+    if (p->xflags & KB_X_HEAD) { scx = p->pt[KB_PT_HEAD].x; scz = p->pt[KB_PT_HEAD].z; }
+
     /* shoulder line: principal axis of the shoulder band seen from above (the ceiling view shows the
      * shoulder tops); q says how clear it is */
+    float ax_x = 1, ax_z = 0;    /* unit vector along the shoulder line (horizontal) */
     {
         double sx = 0, sz = 0, sxx = 0, szz = 0, sxz = 0;
         n = 0;
         for (int k = b->qs; k < b->qe; k++) {
             int i = queue[k];
             if (wy[i] < shoulder_y - 0.15f || wy[i] > shoulder_y + 0.10f) continue;
-            float dx = wx[i] - (float)cx, dz = wz[i] - (float)cz;
-            if (dx * dx + dz * dz > 0.35f * 0.35f) continue;
+            float dx = wx[i] - scx, dz = wz[i] - scz;
+            if (dx * dx + dz * dz > 0.30f * 0.30f) continue;
             sx += dx; sz += dz; sxx += dx * dx; szz += dz * dz; sxz += dx * dz; n++;
         }
         if (n >= 8) {
@@ -478,14 +587,223 @@ static void parts2_of(const blob_t *b, kb_person *p, float mount) {
             double tr = vxx + vzz, det = vxx * vzz - vxz * vxz;
             double disc = sqrt(fmax(0, tr * tr / 4 - det));
             double l1 = tr / 2 + disc, l2 = tr / 2 - disc;
-            p->axis_deg = (float)(0.5 * atan2(2 * vxz, vxx - vzz) * 180 / M_PI);
+            double th = 0.5 * atan2(2 * vxz, vxx - vzz);
+            p->axis_deg = (float)(th * 180 / M_PI);
             p->axis_q = l1 > 1e-9 ? (float)((l1 - l2) / (l1 + l2)) : 0;
+            ax_x = (float)cos(th); ax_z = (float)sin(th);
         }
+    }
+
+    /* shoulders: the shoulder-band cells on each side of the torso along the shoulder line, between
+     * SH_IN_M and SH_OUT_M out (the joint, not the neck and not an arm held out). One side hidden
+     * (seen from the side): mirrored from the other through the band's centre, at KB_CONF_MIRRORED. */
+    {
+        double s[2][5] = { { 0 } }, c5[5] = { 0 };
+        int c[2] = { 0, 0 }, call = 0;
+        for (int k = b->qs; k < b->qe; k++) {
+            int i = queue[k];
+            if (wy[i] < shoulder_y - SH_BAND_LO || wy[i] > shoulder_y + SH_BAND_HI) continue;
+            float dx = wx[i] - scx, dz = wz[i] - scz;
+            float t = dx * ax_x + dz * ax_z, perp = -dx * ax_z + dz * ax_x;
+            if (fabsf(perp) > 0.25f || fabsf(t) > SH_OUT_M) continue;
+            c5[0] += wx[i]; c5[1] += wz[i]; c5[2] += i % KB_W; c5[3] += i / KB_W; call++;
+            if (fabsf(t) < SH_IN_M) continue;
+            int q = t >= 0;
+            s[q][0] += wx[i]; s[q][1] += wy[i]; s[q][2] += wz[i]; s[q][3] += i % KB_W; s[q][4] += i / KB_W; c[q]++;
+        }
+        float qf = p->axis_q >= 0.2f ? 1.0f : 0.5f;   /* no clear shoulder line: the split is weaker */
+        kb_xpoint sh[2];
+        memset(sh, 0, sizeof sh);
+        for (int q = 0; q < 2; q++)
+            if (c[q] >= 4) {
+                float cf = c[q] >= 10 ? 1.0f : c[q] / 10.0f;
+                xpoint_set(&sh[q], s[q][0] / c[q], s[q][1] / c[q], s[q][2] / c[q], s[q][3] / c[q], s[q][4] / c[q], cf * qf);
+            }
+        if (call >= 8 && (sh[0].conf > 0) != (sh[1].conf > 0)) {
+            int seen = sh[0].conf > 0 ? 0 : 1;
+            mirror_point(&sh[seen], c5[0] / call, c5[1] / call, (c5[2] / call + 0.5) / KB_W, &sh[1 - seen]);
+        }
+        if (sh[0].conf > 0 || sh[1].conf > 0) {
+            order_pair(&sh[0], &sh[1]);
+            p->pt[KB_PT_SHOULDER0] = sh[0]; p->pt[KB_PT_SHOULDER1] = sh[1];
+        }
+    }
+
+    /* pelvis: the hip band near the torso axis */
+    {
+        float plo = floor_y + 0.45f * h, phi = floor_y + 0.58f * h;
+        double sx = 0, sy = 0, sz = 0, su = 0, sv = 0;
+        n = 0;
+        for (int k = b->qs; k < b->qe; k++) {
+            int i = queue[k];
+            if (wy[i] < plo || wy[i] > phi) continue;
+            float dx = wx[i] - (float)cx, dz = wz[i] - (float)cz;
+            if (dx * dx + dz * dz > 0.25f * 0.25f) continue;
+            sx += wx[i]; sy += wy[i]; sz += wz[i]; su += i % KB_W; sv += i / KB_W; n++;
+        }
+        if (n >= 4) {
+            xpoint_set(&p->pt[KB_PT_PELVIS], sx / n, sy / n, sz / n, su / n, sv / n, n >= 12 ? 1 : n / 12.0f);
+            p->xflags |= KB_X_PELVIS;
+        }
+    }
+
+    /* feet: the lowest cells; two clusters along their widest horizontal spread */
+    kb_xpoint f[2];
+    memset(f, 0, sizeof f);
+    int feet = 0;
+    if (!(p->xflags & KB_X_CUT_BOTTOM)) {
+        float fy = b->bottom + FOOT_BAND_M;
+        float minx = 1e9f, maxx = -1e9f, minz = 1e9f, maxz = -1e9f;
+        n = 0;
+        for (int k = b->qs; k < b->qe; k++) {
+            int i = queue[k];
+            if (wy[i] > fy) continue;
+            if (wx[i] < minx) minx = wx[i];
+            if (wx[i] > maxx) maxx = wx[i];
+            if (wz[i] < minz) minz = wz[i];
+            if (wz[i] > maxz) maxz = wz[i];
+            n++;
+        }
+        if (n >= 3) {
+            int alongx = maxx - minx >= maxz - minz;
+            float spread = alongx ? maxx - minx : maxz - minz;
+            float mid = alongx ? (minx + maxx) / 2 : (minz + maxz) / 2;
+            double s[2][5] = { { 0 } };
+            int c[2] = { 0, 0 };
+            for (int k = b->qs; k < b->qe; k++) {
+                int i = queue[k];
+                if (wy[i] > fy) continue;
+                int side = spread > FOOT_SPLIT_M ? ((alongx ? wx[i] : wz[i]) >= mid) : 0;
+                s[side][0] += wx[i]; s[side][1] += wy[i]; s[side][2] += wz[i];
+                s[side][3] += i % KB_W; s[side][4] += i / KB_W; c[side]++;
+            }
+            for (int q = 0; q < 2; q++)
+                if (c[q]) xpoint_set(&f[q], s[q][0] / c[q], s[q][1] / c[q], s[q][2] / c[q], s[q][3] / c[q], s[q][4] / c[q], 1);
+            if (c[1] == 0) { f[1] = f[0]; f[0].conf = f[1].conf = 0.5f; p->xflags |= KB_X_ONE_FOOT; }
+            else order_pair(&f[0], &f[1]);
+            feet = 1;
+        }
+    }
+
+    /* a lifted leg: lower-body cells (knee height to just under the hips) clearly in front of or
+     * behind the body, i.e. off the shoulder line (sideways is where the arms hang). Only when
+     * standing (sitting has both thighs forward). Its knee is the highest of those cells, its foot
+     * the one farthest from the knee. */
+    kb_xpoint up_knee, up_foot;
+    memset(&up_knee, 0, sizeof up_knee);
+    memset(&up_foot, 0, sizeof up_foot);
+    int leg_up = 0;
+    int has_axis = p->axis_q >= 0.25f;
+    float llo = floor_y + 0.18f * h, lhi = floor_y + 0.56f * h;
+    if ((p->posture == KB_POSTURE_STANDING || p->posture == KB_POSTURE_UNKNOWN) && h > 0.8f) {
+        int top_i = -1, cnt = 0;
+        float top_y = -1e9f;
+        for (int k = b->qs; k < b->qe; k++) {
+            int i = queue[k];
+            if (wy[i] < llo || wy[i] > lhi) continue;
+            float dx = wx[i] - (float)cx, dz = wz[i] - (float)cz;
+            float out = has_axis ? fabsf(-dx * ax_z + dz * ax_x) : sqrtf(dx * dx + dz * dz) - 0.05f;
+            if (out < LEG_OUT_M) continue;
+            cnt++;
+            if (wy[i] > top_y) { top_y = wy[i]; top_i = i; }
+        }
+        if (cnt >= LEG_MIN_CELLS && top_i >= 0 && xpoint_around(b, top_i, 0.10f, 0.8f, &up_knee)) {
+            leg_up = 1;
+            p->xflags |= KB_X_LEG_UP;
+            float far = 0;
+            int far_i = -1;
+            for (int k = b->qs; k < b->qe; k++) {
+                int i = queue[k];
+                if (wy[i] < llo - 0.10f || wy[i] > lhi) continue;
+                float dx = wx[i] - (float)cx, dz = wz[i] - (float)cz;
+                float out = has_axis ? fabsf(-dx * ax_z + dz * ax_x) : sqrtf(dx * dx + dz * dz) - 0.05f;
+                if (out < LEG_OUT_M - 0.05f) continue;
+                float ex = wx[i] - up_knee.x, ey = wy[i] - up_knee.y, ez = wz[i] - up_knee.z;
+                float d = ex * ex + ey * ey + ez * ez;
+                if (d > far) { far = d; far_i = i; }
+            }
+            if (far_i >= 0 && far > 0.25f * 0.25f) xpoint_around(b, far_i, 0.08f, 0.7f, &up_foot);
+        }
+    }
+
+    /* knees: the knee band of each leg (the feet's split), from cells only. Lifted leg: its knee is
+     * the one found above, and the band only holds the standing leg. */
+    {
+        float klo = floor_y + 0.22f * h, khi = floor_y + 0.32f * h;
+        int band_ok = !(p->xflags & KB_X_CUT_BOTTOM) || klo > b->bottom + 0.03f;
+        kb_xpoint kn[2];
+        memset(kn, 0, sizeof kn);
+        if (band_ok && h > 0.8f) {
+            double s[2][5] = { { 0 } };
+            int c[2] = { 0, 0 };
+            int two = feet && !(p->xflags & KB_X_ONE_FOOT) && !leg_up;
+            for (int k = b->qs; k < b->qe; k++) {
+                int i = queue[k];
+                if (wy[i] < klo || wy[i] > khi) continue;
+                float dx = wx[i] - (float)cx, dz = wz[i] - (float)cz;
+                if (dx * dx + dz * dz > 0.35f * 0.35f) continue;
+                if (leg_up) {
+                    float out = has_axis ? fabsf(-dx * ax_z + dz * ax_x) : sqrtf(dx * dx + dz * dz) - 0.05f;
+                    if (out >= LEG_OUT_M - 0.05f) continue;
+                }
+                int q = 0;
+                if (two) {   /* nearer foot, horizontally */
+                    float a0 = (wx[i] - f[0].x) * (wx[i] - f[0].x) + (wz[i] - f[0].z) * (wz[i] - f[0].z);
+                    float a1 = (wx[i] - f[1].x) * (wx[i] - f[1].x) + (wz[i] - f[1].z) * (wz[i] - f[1].z);
+                    q = a1 < a0;
+                }
+                s[q][0] += wx[i]; s[q][1] += wy[i]; s[q][2] += wz[i]; s[q][3] += i % KB_W; s[q][4] += i / KB_W; c[q]++;
+            }
+            for (int q = 0; q < 2; q++)
+                if (c[q] >= 4) {
+                    float cf = c[q] >= 10 ? 1.0f : c[q] / 10.0f;
+                    xpoint_set(&kn[q], s[q][0] / c[q], s[q][1] / c[q], s[q][2] / c[q], s[q][3] / c[q], s[q][4] / c[q], cf);
+                }
+            if (!two && kn[0].conf > 0) {   /* legs together (or one standing leg): one cluster */
+                kn[1] = kn[0];
+                if (!leg_up) kn[0].conf = kn[1].conf = 0.5f * kn[0].conf;
+            }
+            if (two && (kn[0].conf > 0) != (kn[1].conf > 0)) {   /* one knee hidden behind the other */
+                int seen = kn[0].conf > 0 ? 0 : 1;
+                kn[1 - seen] = kn[seen];
+                kn[1 - seen].x += f[1 - seen].x - f[seen].x;
+                kn[1 - seen].z += f[1 - seen].z - f[seen].z;
+                kn[1 - seen].u += f[1 - seen].u - f[seen].u;
+                kn[1 - seen].conf = KB_CONF_MIRRORED;
+            }
+        }
+        if (leg_up) {
+            /* slot 0 = standing leg, slot 1 = lifted, then ordered as a pair (knee and foot together) */
+            kb_xpoint sf = feet ? f[0] : (kb_xpoint){ 0 };
+            if (feet) sf.conf = 1;
+            kn[1] = up_knee;
+            f[0] = sf; f[1] = up_foot;
+            feet = feet || up_foot.conf > 0;
+            float dx = kn[1].x - kn[0].x, dz = kn[1].z - kn[0].z;
+            int swap = kn[0].conf > 0 && (fabsf(dx) >= fabsf(dz) ? dx < 0 : dz < 0);
+            if (swap) { kb_xpoint t = kn[0]; kn[0] = kn[1]; kn[1] = t; t = f[0]; f[0] = f[1]; f[1] = t; }
+            p->xflags &= ~KB_X_ONE_FOOT;
+        }
+        p->pt[KB_PT_KNEE0] = kn[0]; p->pt[KB_PT_KNEE1] = kn[1];
+    }
+    if (feet) {
+        p->pt[KB_PT_FOOT0] = f[0]; p->pt[KB_PT_FOOT1] = f[1];
+        if (f[0].conf > 0) p->xflags |= KB_X_FOOT0;
+        if (f[1].conf > 0) p->xflags |= KB_X_FOOT1;
     }
 
     /* hands: the cell "out" from the body farthest from the shoulder centre, then the farthest one at
      * least HAND_SEP_M away from it. Out = raised above the shoulders, beyond the torso sideways in any
-     * horizontal direction, or pushed (horizontally away from the torso axis by > 0.30 m). */
+     * horizontal direction, or pushed (horizontally away from the torso axis by > 0.30 m). A lifted
+     * leg's cells (hip -> knee -> foot) are never a hand (p1 2026-10-19: a lifted leg said "hand fast"). */
+    const kb_xpoint *hip = &p->pt[KB_PT_PELVIS];
+    kb_xpoint hip_up = *hip;
+    if (leg_up && hip->conf <= 0) { hip_up = up_knee; hip_up.y = floor_y + 0.52f * h; hip_up.x = (float)cx; hip_up.z = (float)cz; }
+    if (leg_up) {   /* the leg's own hip joint: the pelvis moved sideways (along the shoulder line) under the knee */
+        float tk = (up_knee.x - hip_up.x) * ax_x + (up_knee.z - hip_up.z) * ax_z;
+        if (tk > 0.15f) tk = 0.15f; else if (tk < -0.15f) tk = -0.15f;
+        hip_up.x += tk * ax_x; hip_up.z += tk * ax_z;
+    }
     float hip_y = floor_y + 0.5f * h, low_y = floor_y + 0.35f * h;
     float best = 0, best2 = 0;
     int e1 = -1, e2 = -1;
@@ -499,6 +817,12 @@ static void parts2_of(const blob_t *b, kb_person *p, float mount) {
             if (wy[i] <= hip_y && hd < 0.45f) continue;
             if (hd < 0.18f && wy[i] > shoulder_y) continue; /* head and neck */
             if (!side && wy[i] <= shoulder_y + 0.15f) continue; /* torso, arms hanging down */
+            if (leg_up) {
+                /* the lifted leg's own cells (as found above), then a thigh-wide capsule hip -> knee -> foot */
+                if (wy[i] <= lhi && (has_axis ? fabsf(-dx * ax_z + dz * ax_x) : hd - 0.05f) >= LEG_OUT_M - 0.05f) continue;
+                if (seg_d2(wx[i], wy[i], wz[i], &hip_up, &up_knee) < LEG_R_M * LEG_R_M) continue;
+                if (up_foot.conf > 0 && seg_d2(wx[i], wy[i], wz[i], &up_knee, &up_foot) < LEG_R_M * LEG_R_M) continue;
+            }
             float ey = wy[i] - shoulder_y;
             float dist = sqrtf(hd * hd + ey * ey);
             if (pass == 0) { if (dist > best) { best = dist; e1 = i; } }
@@ -544,62 +868,6 @@ static void parts2_of(const blob_t *b, kb_person *p, float mount) {
         int s = fabsf(dx) >= fabsf(dz) ? dx >= 0 : dz >= 0;
         p->pt[s ? KB_PT_HAND1 : KB_PT_HAND0] = hands[0];
         p->xflags |= s ? KB_X_HAND1 : KB_X_HAND0;
-    }
-
-    /* pelvis: the hip band near the torso axis */
-    {
-        float plo = floor_y + 0.45f * h, phi = floor_y + 0.58f * h;
-        double sx = 0, sy = 0, sz = 0, su = 0, sv = 0;
-        n = 0;
-        for (int k = b->qs; k < b->qe; k++) {
-            int i = queue[k];
-            if (wy[i] < plo || wy[i] > phi) continue;
-            float dx = wx[i] - (float)cx, dz = wz[i] - (float)cz;
-            if (dx * dx + dz * dz > 0.25f * 0.25f) continue;
-            sx += wx[i]; sy += wy[i]; sz += wz[i]; su += i % KB_W; sv += i / KB_W; n++;
-        }
-        if (n >= 4) {
-            xpoint_set(&p->pt[KB_PT_PELVIS], sx / n, sy / n, sz / n, su / n, sv / n, n >= 12 ? 1 : n / 12.0f);
-            p->xflags |= KB_X_PELVIS;
-        }
-    }
-
-    /* feet: the lowest cells; two clusters along their widest horizontal spread */
-    if (!(p->xflags & KB_X_CUT_BOTTOM)) {
-        float fy = b->bottom + FOOT_BAND_M;
-        float minx = 1e9f, maxx = -1e9f, minz = 1e9f, maxz = -1e9f;
-        n = 0;
-        for (int k = b->qs; k < b->qe; k++) {
-            int i = queue[k];
-            if (wy[i] > fy) continue;
-            if (wx[i] < minx) minx = wx[i];
-            if (wx[i] > maxx) maxx = wx[i];
-            if (wz[i] < minz) minz = wz[i];
-            if (wz[i] > maxz) maxz = wz[i];
-            n++;
-        }
-        if (n >= 3) {
-            int alongx = maxx - minx >= maxz - minz;
-            float spread = alongx ? maxx - minx : maxz - minz;
-            float mid = alongx ? (minx + maxx) / 2 : (minz + maxz) / 2;
-            double s[2][5] = { { 0 } };
-            int c[2] = { 0, 0 };
-            for (int k = b->qs; k < b->qe; k++) {
-                int i = queue[k];
-                if (wy[i] > fy) continue;
-                int side = spread > FOOT_SPLIT_M ? ((alongx ? wx[i] : wz[i]) >= mid) : 0;
-                s[side][0] += wx[i]; s[side][1] += wy[i]; s[side][2] += wz[i];
-                s[side][3] += i % KB_W; s[side][4] += i / KB_W; c[side]++;
-            }
-            kb_xpoint f[2];
-            memset(f, 0, sizeof f);
-            for (int q = 0; q < 2; q++)
-                if (c[q]) xpoint_set(&f[q], s[q][0] / c[q], s[q][1] / c[q], s[q][2] / c[q], s[q][3] / c[q], s[q][4] / c[q], 1);
-            if (c[1] == 0) { f[1] = f[0]; f[0].conf = f[1].conf = 0.5f; p->xflags |= KB_X_ONE_FOOT; }
-            else order_pair(&f[0], &f[1]);
-            p->pt[KB_PT_FOOT0] = f[0]; p->pt[KB_PT_FOOT1] = f[1];
-            p->xflags |= KB_X_FOOT0 | KB_X_FOOT1;
-        }
     }
 }
 

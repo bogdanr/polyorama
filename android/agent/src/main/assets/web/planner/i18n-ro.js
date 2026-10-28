@@ -1,5 +1,14 @@
 // Romanian strings, loaded only when the Planner runs in Romanian (keeps the English page small).
 export const RO = {
+  panel: 'Panou', panel_hide: 'Strânge panoul lateral pentru o vedere mai mare', panel_show: 'Arată panoul lateral',
+  walls_differ: 'Pereții sunt aranjați altfel', walls_differ_tip: '{names}: mutate pe pereți (Aranjare rapidă sau un senzor) de când a fost aplicat planul.',
+  walls_keep_plan: 'Păstrează planul', walls_follow: 'Actualizează planul',
+  apply_walls_btn: 'Aplică pe pereți', apply_tip_short: 'Pune pereții după acest plan: unde bate fiecare proiector și obiectele din fiecare imagine.',
+  sync_saved: 'Salvat pe proiectoare', sync_saving: 'Se salvează…', sync_draft: 'Ciornă · încă nu e pe proiectoare', sync_offline: 'Proiectoare oprite · lucrezi aici',
+  sync_draft_tip: 'Niciun proiector nu răspunde. Modificările rămân în acest browser și ajung pe proiectoare imediat ce unul răspunde.',
+  sync_offline_tip: 'Niciun proiector nu răspunde. Modificările rămân în acest browser până răspunde unul.',
+  sync_conflict: 'Modificat în altă parte', sync_conflict_tip: 'Cineva a salvat camera de pe alt telefon sau browser cât timp o editai aici.',
+  sync_keep_mine: 'Păstrează-le pe ale mele', sync_take_theirs: 'Ia-le pe ale lor', sync_signin: 'Autentifică-te ca să salvezi', sync_signin_tip: 'Autentifică-te în pagina Polyorama ca să salvezi planul pe proiectoare.', sync_error: 'Nesalvat',
   title: 'Planificator', undo: 'Anulează', redo: 'Refă', examples: 'Exemple', ex_empty: 'Cameră goală',
   export: 'Exportă', import: 'Importă', share: 'Link de partajare', share_copied: 'Link copiat.', share_copy: 'Copiază linkul:', import_bad: 'Nu e un fișier al planificatorului.',
   confirm_replace: 'Înlocuiești camera actuală?', lang: 'EN',
@@ -133,11 +142,11 @@ export const RO = {
   ov_with: 'se suprapune cu {n} · {a} m²', ov_chip_stack: '{n} suprapuneri aici · vezi Dispozitive', ov_pill_k: '{n} suprapuneri Kinect', ov_pill_i: '{n} suprapuneri de imagini', ov_pill_tip: 'Roșu = tiparele IR ale Kinecturilor se suprapun (interferență), portocaliu = imaginile proiectoarelor se suprapun. Click pentru selecție.',
   spread: 'Depărtează Kinecturile', spread_tip: 'Rotește / înclină puțin Kinecturile ca tiparele IR să nu se mai suprapună, păstrând cea mai mare parte din podeaua văzută.', spread_none: 'Nicio rotire mică nu elimină suprapunerile: mută un Kinect.',
   // room link (L1-L5)
-  my_room: 'Camera mea', apply_title: 'Aplică în camera mea', apply_tip: 'Fiecare proiector din Planner poate reprezenta o unitate reală. Aplicarea setează aranjamentul Simplu (suprafață, ordine, rotire) și adaugă obiectele din fiecare imagine ca forme de pornire în Avansat. E un singur pas, pe care îl poți anula din ecranul Cameră.',
+  my_room: 'Camera mea', apply_title: 'Aplică pe pereți', apply_tip: 'Fiecare proiector din Planner poate reprezenta o unitate reală. Aplicarea setează aranjamentul Simplu (suprafață, ordine, rotire) și adaugă obiectele din fiecare imagine ca forme de pornire în Avansat. E un singur pas, pe care îl poți anula din ecranul Cameră.',
   apply_unit: 'Unitate', apply_spot: 'Aranjament simplu', apply_skip: '— nelegat —', apply_rowcol: 'poziția {r}.{c}',
   apply_none: 'Nicio imagine nu ajunge pe un perete, pe podea sau pe tavan.', apply_seeds: '{n} obiect(e) devin forme de pornire în Avansat.',
   apply_walls: 'Camera are {n} pereți; Simplu știe 4 (față, stânga, spate, dreapta). Pereții se aleg după direcție față de peretele din față.',
-  apply_dup: 'Două proiectoare sunt legate de aceeași unitate.', apply_go: 'Aplică', apply_done: 'Aplicat. Anularea e în ecranul Cameră.', apply_open_room: 'Deschide ecranul Cameră',
+  apply_dup: 'Două proiectoare sunt legate de aceeași unitate.', apply_go: 'Aplică', apply_done: 'Aplicat. Pereții urmează planul; Anularea e la Camera › Proiectoare.', apply_open_room: 'Camera › Proiectoare',
   surf_front: 'față', surf_left: 'stânga', surf_right: 'dreapta', surf_back: 'spate', surf_ceiling: 'tavan', surf_floor: 'podea',
-  open_my_room: 'Deschide camera mea (de pe această unitate)', apply_menu: 'Aplică în camera mea…', not_on_unit: 'Deschide Planner-ul de pe o unitate (http://<unitate>:8400/planner/) ca să folosești asta.',
+  open_my_room: 'Deschide camera mea (de pe această unitate)', apply_menu: 'Aplică pe pereți…', not_on_unit: 'Deschide Planner-ul de pe o unitate (http://<unitate>:8400/planner/) ca să folosești asta.',
 }

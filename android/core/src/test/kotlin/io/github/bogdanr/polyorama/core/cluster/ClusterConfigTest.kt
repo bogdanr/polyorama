@@ -259,4 +259,35 @@ class ClusterConfigTest {
         assertEquals(t.id, back.verify(secretTok)?.id)
         assertEquals("Home Assistant", back.list().single().name)
     }
+
+    @Test
+    fun membersCarryTheirRoomAndOlderEntriesDefaultToIt() {
+        val d = ConfigDoc()
+        val h = Hlc { 5 }
+        val a = Member("aaaa", "Left", 0, "10.0.0.1", 9, "v1", "living-room")
+        val b = Member("bbbb", "Right", 0, "10.0.0.2", 8, "v1", "bedroom")
+        d.merge(Entry(Keys.member("aaaa"), a.encode(), h.next("x")))
+        d.merge(Entry(Keys.member("bbbb"), b.encode(), h.next("x")))
+        assertEquals(listOf(a), Member.inRoom(d, "living-room"))
+        assertEquals(listOf(b), Member.inRoom(d, "bedroom"))
+        // A pre-v3 entry (no `room`) belongs to the default room.
+        val old = Member.decode("cccc", "name=Cee&wall=1&addr=10.0.0.3&joined=7")!!
+        assertEquals(Keys.DEFAULT_ROOM, old.room)
+        // Two rooms may both have a "wall 1": numbering is per room.
+        assertEquals(0, a.wall)
+        assertEquals(0, b.wall)
+    }
+
+    @Test
+    fun roomsAreAnOrderedListOfValidIds() {
+        val d = ConfigDoc()
+        val h = Hlc { 5 }
+        d.merge(Entry(Keys.ROOMS, Rooms.encode(listOf("living-room", "bedroom", "living-room", "Bad Id!")), h.next("x")))
+        assertEquals(listOf("living-room", "bedroom"), Rooms.ids(d))
+        assertEquals("living-room", Rooms.slug("Living Room"))
+        assertEquals("room", Rooms.slug("  "))
+        assertTrue(Rooms.valid("main"))
+        assertFalse(Rooms.valid("Main"))
+        assertFalse(Rooms.valid(""))
+    }
 }

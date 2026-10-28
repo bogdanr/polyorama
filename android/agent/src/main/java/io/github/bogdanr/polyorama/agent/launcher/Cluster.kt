@@ -183,6 +183,21 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
 
     fun stopScene() = exec { node.stopScene() }
 
+    // ---- Silent commands (phone-remote plan v2, S1.2) -------------------------------------------
+    // The phone and the web UI change the room without opening the menu on any wall.
+
+    /** [def] starts on every wall; the menu and the target wall stay as they are. */
+    fun quietStart(def: SceneDef, params: List<Int>, seed: Long) = exec { node.quietStart(def, params, seed, showMs()) }
+
+    /** The ambient field on every wall, no menu. */
+    fun quietAmbient() = exec { node.quietAmbient(showMs()) }
+
+    /** The next/previous item of the running carousel (an id for [CatalogRunner.start]). */
+    fun quietStep(d: Int): String? = synchronized(lock) { node.quietStep(d, showMs()) }
+
+    /** The wall the remote commands (the phone's projector rail); the menu stays as it is. */
+    fun quietTarget(wall: Int) = exec { node.quietTarget(wall) }
+
     /** The projector as a lamp (plan light-fixtures v3): from HA, the web UI or the on-wall menu. */
     fun setLight(l: LightState) = exec { node.setLight(l, showMs()) }
 

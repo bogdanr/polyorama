@@ -1,0 +1,220 @@
+package io.github.bogdanr.polyorama.remote
+
+import android.os.Handler
+import android.os.Looper
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+
+/**
+ * The one place that talks to a wall (plan phone-remote v2, S3.2).
+ *
+ * The phone keeps a `remote`-scope token (S1.6): it may read the room and send controls, and the
+ * wall refuses cluster/settings/admin calls. Everything goes through [relay] so a call can target
+ * another projector through the unit the phone is paired with.
+ *
+ * **Failover.** The phone remembers every wall it has seen ([base] plus [alts]). A call tries them
+ * in order and only fails over when the wall genuinely cannot serve it: no answer, `404` (an older
+ * build without the phone API) or `5xx`. A `403` is a real answer (the token lacks the scope), so
+ * it is never retried elsewhere. The wall that answered becomes the new [base], so a single stale
+ * projector can no longer blank the whole remote.
+ */
+object Net {
+    /** e.g. `http://192.168.0.22:8400`, no trailing slash. The wall that last answered. */
+    @Volatile var base: String = ""
+
+    /** Other walls to try when [base] cannot serve a call. */
+    @Volatile var alts: List<String> = emptyList()
+
+    /** Called (on the IO thread) when a different wall answers, so the caller can persist it. */
+    @Volatile var onPromote: ((String) -> Unit)? = null
+
+    /** The `pol_…` phone token, or empty while unpaired (a fresh wall has no PIN). */
+    @Volatile var token: String = ""
+
+    private val io = Executors.newFixedThreadPool(4)
+    private val main = Handler(Looper.getMainLooper())
+
+    /** A path for [unit] (`""` = the paired wall) through the paired wall's relay. */
+    fun relay(unit: String?, path: String): String =
+        if (unit.isNullOrEmpty()) path else "/api/u/$unit$path"
+
+    /** Remember the walls this phone knows. [primary] is tried first. */
+    fun setBases(primary: String, others: Collection<String>) {
+        val p = primary.trimEnd('/')
+        if (p.isNotEmpty()) base = p
+        alts = others.map { it.trimEnd('/') }.filter { it.isNotEmpty() && it != p }.distinct()
+    }
+
+    /** Every wall to try, in order, without duplicates. */
+    fun bases(): List<String> {
+        val b = base.trimEnd('/')
+        val out = ArrayList<String>(alts.size + 1)
+        if (b.isNotEmpty()) out.add(b)
+        for (a in alts) if (a.isNotEmpty() && a != b && !out.contains(a)) out.add(a)
+        return out
+    }
+
+    /**
+     * Learn the other walls from the LAN (S3 fix). `/api/remote/room` lists the walls but carries no
+     * addresses, so the phone probes the /24 around [base] for anything answering `/api/status`.
+     * Returns true when it found at least one wall that was not already known.
+     *
+     * The paired wall stays first: discovery only ever adds alternatives, so the normal path is
+     * unchanged and a single stale projector can no longer blank the whole remote.
+     */
+    @Volatile private var lastScanMs = 0L
+    private val scanLock = Any()
+
+    fun discover(): Boolean = synchronized(scanLock) {
+        val now = System.currentTimeMillis()
+        if (now - lastScanMs < 5000) return false   // one scan per 5 s at most
+        lastScanMs = now
+        val at = base.trimEnd('/')
+        if (at.isEmpty()) return false
+        val m = Regex("^(https?://)(\\d+\\.\\d+\\.\\d+)\\.(\\d+)(:\\d+)?$").find(at) ?: return false
+        val scheme = m.groupValues[1]
+        val prefix = m.groupValues[2]
+        val port = m.groupValues[4]
+
+        val found = java.util.Collections.synchronizedList(ArrayList<String>())
+        val pool = Executors.newFixedThreadPool(32)
+        val latch = java.util.concurrent.CountDownLatch(254)
+        for (i in 1..254) {
+            val cand = "$scheme$prefix.$i$port"
+            if (cand == at) { latch.countDown(); continue }
+            pool.execute {
+                try {
+                    val c = URL("$cand/api/status").openConnection() as HttpURLConnection
+                    c.requestMethod = "GET"
+                    c.connectTimeout = 350
+                    c.readTimeout = 600
+                    if (c.responseCode in 200..299) {
+                        val text = c.inputStream.bufferedReader().use { it.readText() }
+                        if (text.contains("\"version\"")) found.add(cand)
+                    }
+                    c.disconnect()
+                } catch (e: Exception) {
+                    // not a wall
+                } finally {
+                    latch.countDown()
+                }
+            }
+        }
+        latch.await(3, java.util.concurrent.TimeUnit.SECONDS)
+        pool.shutdownNow()
+
+        val known = bases()
+        val fresh = found.filter { it != at && !known.contains(it) }
+        if (found.isNotEmpty()) {
+            alts = (alts + found).map { it.trimEnd('/') }.filter { it.isNotEmpty() && it != at }.distinct()
+        }
+        fresh.isNotEmpty()
+    }
+
+    fun get(path: String, cb: (JSONObject?) -> Unit) = call("GET", path, cb)
+    fun post(path: String, cb: (JSONObject?) -> Unit = {}) = call("POST", path, cb)
+
+    /** Like [get], but the callback also gets the HTTP status (0 = no answer). A 403 is not a
+     *  network failure: it means this phone's token lacks the scope (see `PhonePolicy`). */
+    fun getCode(path: String, cb: (Int, JSONObject?) -> Unit) {
+        io.execute {
+            val (code, out) = try { execCode("GET", path) } catch (e: Exception) { 0 to null }
+            main.post { cb(code, out) }
+        }
+    }
+
+    private fun call(method: String, path: String, cb: (JSONObject?) -> Unit) {
+        io.execute {
+            val out = try { exec(method, path) } catch (e: Exception) { null }
+            main.post { cb(out) }
+        }
+    }
+
+    /** Blocking call; returns the parsed body or null on any error. A 4xx/5xx body is parsed too:
+     *  the wall puts the reason in `result` (e.g. "refused: SoC 82 °C …"), and the phone shows it. */
+    fun exec(method: String, path: String): JSONObject? = execCode(method, path).second
+
+    /** Blocking call that also reports the HTTP status (0 = no answer). Fails over across walls. */
+    fun execCode(method: String, path: String): Pair<Int, JSONObject?> {
+        val candidates = bases()
+        if (candidates.isEmpty()) return 0 to null
+        var last: Pair<Int, JSONObject?> = 0 to null
+        for (at in candidates) {
+            val (code, body) = execAt(at, method, path)
+            if (!shouldFailOver(code)) {
+                promote(at)
+                return code to body
+            }
+            last = code to body
+        }
+        return last
+    }
+
+    /** Raw bytes (app icons, thumbnails). Fails over like [exec]. */
+    fun bytes(path: String): ByteArray? {
+        for (at in bases()) {
+            val c = open(at, "GET", path) ?: continue
+            try {
+                val code = c.responseCode
+                if (code in 200..299) {
+                    promote(at)
+                    return c.inputStream.use { it.readBytes() }
+                }
+                if (!shouldFailOver(code)) return null
+            } catch (e: Exception) {
+                // try the next wall
+            } finally {
+                c.disconnect()
+            }
+        }
+        return null
+    }
+
+    private fun execAt(at: String, method: String, path: String): Pair<Int, JSONObject?> {
+        val c = open(at, method, path) ?: return 0 to null
+        return try {
+            val code = c.responseCode
+            val stream = if (code in 200..299) c.inputStream else c.errorStream
+            val text = stream?.bufferedReader()?.use(BufferedReader::readText) ?: ""
+            code to (if (text.isBlank()) JSONObject() else JSONObject(text))
+        } catch (e: Exception) {
+            0 to null
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** No answer, an endpoint this build does not have, or a server error: try another wall. */
+    private fun shouldFailOver(code: Int): Boolean = code == 0 || code == 404 || code >= 500
+
+    private fun promote(at: String) {
+        if (at.isEmpty() || at == base) return
+        base = at
+        onPromote?.invoke(at)
+    }
+
+    private fun open(at: String, method: String, path: String): HttpURLConnection? {
+        if (at.isEmpty()) return null
+        return try {
+            val c = URL(at + path).openConnection() as HttpURLConnection
+            c.requestMethod = method
+            c.connectTimeout = 4000
+            c.readTimeout = 8000
+            if (token.isNotEmpty()) c.setRequestProperty("Authorization", "Bearer $token")
+            if (method == "POST") {
+                c.doOutput = true
+                c.setFixedLengthStreamingMode(0)
+            }
+            c
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** True when any known wall answers (used by the connection banner). */
+    fun ping(cb: (Boolean) -> Unit) = get("/api/status") { cb(it != null) }
+}

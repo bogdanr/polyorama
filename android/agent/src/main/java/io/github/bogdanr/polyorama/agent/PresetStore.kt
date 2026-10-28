@@ -61,15 +61,16 @@ class PresetStore(private val svc: AgentService, private val runner: ActionRunne
      * Runs [p] with this unit as the lead: every peer gets the preset and the start time and runs
      * its own steps. Returns per-unit results of the hand-off (steps run later, on time).
      */
-    fun runAll(p: Preset, exempt: Boolean, who: String): List<Pair<String, ActionRunner.Result>> {
+    fun runAll(p: Preset, exempt: Boolean, who: String, self: Boolean = true, only: Set<String>? = null): List<Pair<String, ActionRunner.Result>> {
         val start = svc.showMs() + Presets.LEAD_MS
         val one = Presets.encode(PresetBook(book.rev, book.writer, listOf(p)))
         val form = "id=${enc(p.id)}&target=self&start=$start&book=${enc(one)}" + if (exempt) "" else "&ext=1"
-        val futures = svc.store.peerAddrs().map { ip ->
+        val futures = svc.store.peerAddrs().filter { only == null || svc.store.unitAt(it)?.let { u -> u in only } == true }.map { ip ->
             ip to java.util.concurrent.CompletableFuture.supplyAsync { Peers.call(ip, "POST", "/api/presets/run", 4000, form) }
         }
-        val mine = "self" to runLocal(p, start, lead = true, exempt = exempt, who = who)
-        return listOf(mine) + futures.map { (ip, f) ->
+        val mine = if (self && (only == null || svc.store.unitId in only))
+            listOf("self" to runLocal(p, start, lead = true, exempt = exempt, who = who)) else emptyList()
+        return mine + futures.map { (ip, f) ->
             (svc.store.unitAt(ip) ?: ip) to runner.peerResult(runCatching { f.get(6, TimeUnit.SECONDS) }.getOrElse { "error: timeout" })
         }
     }

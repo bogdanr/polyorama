@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
+import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
@@ -128,6 +129,14 @@ class AgentService : Service() {
         private set
     val adultOrNull get() = if (::adult.isInitialized) adult else null
 
+    /** One way to start catalogue items (phone-remote plan v2, S1.1): tiles, phone, web UI, HA. */
+    lateinit var catalog: io.github.bogdanr.polyorama.agent.launcher.CatalogRunner
+        private set
+
+    /** What plays on this projector, and its transport buttons (phone-remote plan v2, S1.8). */
+    lateinit var media: Media
+        private set
+
     /** Advertises and browses `_polyorama._tcp` (plan web-ui W6, cluster plan C2.3). */
     var nsd: Discovery? = null
         private set
@@ -143,6 +152,14 @@ class AgentService : Service() {
     /** Connection diagnostics (plan connection-diagnostics v1): drops, router probe, incidents. */
     lateinit var net: NetMonitor
         private set
+
+    /** Installed mood packs (content packs v5): registry, install, cluster replication. */
+    lateinit var moods: io.github.bogdanr.polyorama.agent.mood.MoodStore
+    /** Art collections and their offline copies (art gallery plan). */
+    lateinit var art: io.github.bogdanr.polyorama.agent.gallery.ArtStore
+        private set
+    /** The room speakers (room sound plan). */
+    val roomAudio by lazy { io.github.bogdanr.polyorama.agent.audio.RoomAudio(this) }
     /** [net] once started (settings apply before it exists). */
     val netOrNull: NetMonitor? get() = if (::net.isInitialized) net else null
 
@@ -224,6 +241,15 @@ class AgentService : Service() {
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .build())
 
+        // Not a projector (phone-remote plan v2, S1.7): do nothing at all. No HTTP server, no device
+        // admin, no lamp, no cluster — half an agent on a phone is worse than none. The phone has its
+        // own app (`:remote`). Checked before anything else touches the device.
+        if (!Projector.isProjector(this)) {
+            AgentLog.add("agent: not a projector (${Build.MODEL}, ${Build.MANUFACTURER}); stopping")
+            stopSelf()
+            return
+        }
+
         // The jack detect reads "plugged" on an empty jack, which mutes the speaker (owner
         // 2026-10-18): put the speaker back on before anything tries to make a sound.
         AudioRoute.fix()
@@ -238,6 +264,7 @@ class AgentService : Service() {
         store = ClusterStore(this, Security.loadUnitId(applicationContext))
         Events.selfUnit = store.unitId
         store.seed()
+        store.migrateRooms()
         security = Security(applicationContext, store)
         // Publish the light on the event stream whenever it changes (HA/web UI update at once,
         // not only on the 60 s poll). The state is replicated, so a change from any wall or HA
@@ -259,6 +286,8 @@ class AgentService : Service() {
         kinect = KinectBridge(this)
         kinectFx = io.github.bogdanr.polyorama.agent.kinect.KinectFx(this)
         pong = io.github.bogdanr.polyorama.agent.kinect.PongGame(this)
+        catalog = io.github.bogdanr.polyorama.agent.launcher.CatalogRunner(this)
+        media = Media(this)
         settings = UnitSettings(this).also { it.start() }
         adult = io.github.bogdanr.polyorama.agent.adult.AdultHub(this)
         immich = io.github.bogdanr.polyorama.agent.photos.ImmichService(this)
@@ -276,6 +305,11 @@ class AgentService : Service() {
             if (store.identity.clusterId != clusterId) { clusterId = store.identity.clusterId; readvertise() }
         }
         store.start()
+        // Mood packs: the registry first (scene lists, state, actions see installed moods), the
+        // GL lab only on first use (its EGL context is made lazily).
+        io.github.bogdanr.polyorama.agent.mood.MoodLab.start(applicationContext)
+        moods = io.github.bogdanr.polyorama.agent.mood.MoodStore(this).also { it.start() }
+        art = io.github.bogdanr.polyorama.agent.gallery.ArtStore(this).also { it.start() }
         room = RoomService(this).also { it.start() }
         // The remote's wall order and the menu's walls follow the room (room plan v7, S6).
         // A floor projector makes the floor items appear in the menu (menu plan v6), no setting.
@@ -302,7 +336,7 @@ class AgentService : Service() {
         lamp.start()
         thread(name = "sntp", isDaemon = true) { sntpLoop() }
         // Boot on power by default (owner rule); pref "power_on_mode" 0 standby / 1 direct / 2 memory.
-        thread(name = "power-on-mode", isDaemon = true) { TvSystem.ensurePowerMode(prefs().getInt("power_on_mode", 1)) }
+        thread(name = "power-on-mode", isDaemon = true) { TvSystem.ensurePowerMode(this, prefs().getInt("power_on_mode", 1)) }
         server = ApiServer(this, PORT).also { it.start() }
         nsd = Discovery(this).also { it.start() }
         kinect.start()

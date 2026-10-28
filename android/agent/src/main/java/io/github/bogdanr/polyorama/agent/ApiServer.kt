@@ -3,6 +3,8 @@ package io.github.bogdanr.polyorama.agent
 import android.os.Build
 import android.os.SystemClock
 import io.github.bogdanr.polyorama.agent.launcher.Apps
+import io.github.bogdanr.polyorama.agent.launcher.CatalogRunner
+import io.github.bogdanr.polyorama.agent.launcher.Design
 import io.github.bogdanr.polyorama.agent.launcher.KeyLog
 import io.github.bogdanr.polyorama.agent.launcher.Lang
 import io.github.bogdanr.polyorama.agent.launcher.LauncherPrefs
@@ -18,6 +20,8 @@ import io.github.bogdanr.polyorama.core.video.VideoPresets
 import io.github.bogdanr.polyorama.core.actions.Actions
 import io.github.bogdanr.polyorama.core.adult.AdultGate
 import io.github.bogdanr.polyorama.core.actions.Presets
+import io.github.bogdanr.polyorama.core.catalog.Catalog
+import io.github.bogdanr.polyorama.core.catalog.Mood
 import io.github.bogdanr.polyorama.agent.scene.SceneAudio
 import io.github.bogdanr.polyorama.agent.scene.ScenePrefs
 import io.github.bogdanr.polyorama.agent.scene.SceneStats
@@ -29,11 +33,16 @@ import io.github.bogdanr.polyorama.core.light.MaskDef
 import io.github.bogdanr.polyorama.core.light.Masks
 import io.github.bogdanr.polyorama.core.light.ShapeLint
 import io.github.bogdanr.polyorama.core.light.Transition
+import io.github.bogdanr.polyorama.core.remote.Key
+import io.github.bogdanr.polyorama.core.room.RoomPlan
+import io.github.bogdanr.polyorama.core.remote.Nav
 import io.github.bogdanr.polyorama.core.remote.Overlay
 import io.github.bogdanr.polyorama.core.scene.MusicSync
+import io.github.bogdanr.polyorama.core.scene.SceneDef
 import io.github.bogdanr.polyorama.core.scene.Scenes
 import io.github.bogdanr.polyorama.core.api.Credentials
 import io.github.bogdanr.polyorama.core.api.Pairing
+import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.net.ServerSocket
@@ -62,6 +71,24 @@ import kotlin.concurrent.thread
  *   GET  /api/apps                            launchable apps on this unit + the Apps page slots
  *                                             (apps plan v2, Phase B/C; POST apps=pkg,pkg,,pkg4)
  *   GET  /api/apps/icon?package=<pkg>         an app's real icon (PNG, brightness-capped like the wall)
+ *
+ * The phone remote (plan phone-remote v2, S1): quiet commands that change the room without opening
+ * the menu on any wall, plus the models its four tabs read:
+ *   GET  /api/catalog                         moods, items (label, icon, kind, placement, off, settings,
+ *                                             running), this unit's app slots
+ *   POST /api/catalog/start?id=[&<setting>=][&unit=]   start a catalogue item (`app:<pkg>` too)
+ *   POST /api/catalog/stop                    back to the ambient field, no menu
+ *   POST /api/catalog/step?dir=next|prev      the running carousel's next/previous item
+ *   POST /api/apps/launch?package=[&unit=]    open an app on one projector, in front of its launcher
+ *   POST /api/apps/close[?unit=]              bring that projector's launcher back
+ *   GET  /api/media[?unit=]                   what plays on this projector (or on `unit`): package,
+ *                                             app, title, artist, playing, position, next/prev
+ *   POST /api/media?action=play|pause|toggle|next|prev|stop[&package=][&unit=]
+ *                                             one transport button on that projector's session
+ *   GET  /api/remote/room                     the projector rail: units, accent, online, lamp, target
+ *   POST /api/remote/key?key=&repeat=&long=   one remote key, as if the IR receiver heard it
+ *   POST /api/remote/target?wall=             move the remote to a wall, no menu
+ *
  *   GET  /api/telemetry                       latest sample, temperature alarm, lifetime counters
  *   GET  /api/history?minutes=1..1440         per-minute values from the first sample on (leading empty minutes
  *                                             left out), oldest first; null = no sample. temp_c, cpu_pct,
@@ -99,7 +126,7 @@ import kotlin.concurrent.thread
  *   POST /api/keystone/correct               auto keystone: correct now from the tilt sensor (OEM broadcast;
  *                                             never touches the sensor's zero point)
  *   GET  /api/room                            where every projector points (room plan v7), resolved
- *   POST /api/room?op=place|move|rotate|unpin|swap|reset|restore&unit=&rev=[&surface=&row=&col=&new_row=1|dir=|rotation=|other=|room=]
+ *   POST /api/room?op=place|move|rotate|unpin|swap|width|reset|restore&unit=&rev=[&surface=&row=&col=&new_row=1|dir=|rotation=|other=|width_cm=|bottom_cm=|room=]
  *                                             one edit (409 + the current room if rev is stale)
  *        Advanced (room plan v8): op=feature_add&kind=&unit=[&x=&y=] | feature_place&id=&x=&y=[&w=&h=] |
  *        feature_remove&id= | face_role&id=&face=&role= | face_corner&id=&face=&index=&x=&y= |
@@ -121,6 +148,7 @@ import kotlin.concurrent.thread
  *   POST /api/kinect/floor                    measure the mount height from the floor
  *   POST /api/kinect/mount?h=                 set it by hand (m, 0 = forget)
  *   POST /api/kinect/release                  end a hand-driven probe session (kinect_test.sh)
+ *   POST /api/kinect/frigate?key=&clear_key=1  Frigate API token for the event bridge (never returned)
  *   GET  /api/kinect/fx                       interactive effects: mode, presence, gestures, feed/draw lag
  *   POST /api/kinect/pong                     retired (old multi-wall pong); answers ok=false
  *   Tilt, on/off and experiments are UNIT settings: kinect_tilt, kinect_enabled, kinect_exp_*;
@@ -146,11 +174,18 @@ import kotlin.concurrent.thread
  *   GET|POST /api/immich/collections          shared subject collections c1..c8 + exclusions
  *   GET  /api/immich/collection?slot=         photos in a collection now; POST /api/immich/selftest?slot=&n=
  *
+ * Art collections (art gallery plan; details in [io.github.bogdanr.polyorama.agent.gallery.ArtHttp]):
+ *   GET  /api/art | /api/art/<id>             collections + offline cache | one collection file (export)
+ *   POST /api/art/check | install[?url=]      validate | save (every wall), from the body or a shared link
+ *   POST /api/art/<id>/delete | offline       remove everywhere | fetch every work for offline use
+ *   GET  /api/art/img/<key> | search?source=met|commons&q= | resolve?url=
+ *
  * Pairing and auth (plan web-ui v2 W12):
  *   POST /api/pair/start?name=                the wall shows a 6-digit code for 60 s
- *   POST /api/pair/finish?code=|pin=&name=    -> {"token":"pol_…"} (shown once; send as `Authorization: Bearer`)
+ *   POST /api/pair/finish?code=|pin=&name=[&scope=remote]   -> {"token":"pol_…"} (shown once; send as `Authorization: Bearer`)
+ *                                             scope=remote: a phone (controls only, no cluster/settings/admin)
  *   POST /api/auth/login?pin=                 -> {"session":"ses_…"} for the web UI (12 h, memory only)
- *   GET  /api/auth                            pin_set + tokens (id, name, created) — needs a caller
+ *   GET  /api/auth                            pin_set + tokens (id, name, created, scope) — needs a caller
  *   POST /api/auth/pin?pin=                   set (4–8 digits) or clear (empty) the PIN; drops web sessions
  *   POST /api/auth/revoke?id=                 forget a token
  *
@@ -167,6 +202,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
     }
 
     @Volatile private var server: ServerSocket? = null
+    private val moodHttp by lazy { io.github.bogdanr.polyorama.agent.mood.MoodHttp(svc) }
+    private val artHttp by lazy { io.github.bogdanr.polyorama.agent.gallery.ArtHttp(svc) }
+    private val mcp by lazy { io.github.bogdanr.polyorama.agent.mood.McpServer(svc) }
 
     private class Reply(
         val status: String,
@@ -201,7 +239,10 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             c.soTimeout = 5000
             val remote = c.inetAddress?.hostAddress ?: ""
             val reply = try {
-                val r = Request.read(c.getInputStream(), remote) ?: return@use
+                // A clip upload streams to disk instead of into memory (Http.Request.Sink).
+                val r = Request.read(c.getInputStream(), remote, Request.Sink { path, _, headers, args ->
+                    uploadTarget(remote, path, headers, args)
+                }) ?: return@use
                 route(r)
             } catch (e: Request.Bad) {
                 Reply(e.status, Json.of("error" to e.message))
@@ -209,7 +250,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 Reply("500 Internal Server Error", Json.of("error" to "${e.javaClass.simpleName}: ${e.message}"))
             }
             val out = c.getOutputStream()
-            val binary = reply.type.startsWith("image/png") || reply.type.startsWith("image/jpeg") || reply.type.startsWith("image/x-icon") || reply.type == "application/octet-stream"
+            val binary = reply.type.startsWith("image/") || reply.type.startsWith("application/octet-stream") || reply.type.startsWith("application/zip") ||
+                reply.type.startsWith("multipart/") || reply.type.startsWith("audio/") || reply.type.startsWith("video/") || reply.type.contains("charset")
             val head = StringBuilder("HTTP/1.1 ${reply.status}\r\nContent-Type: ${reply.type}${if (binary) "" else "; charset=utf-8"}\r\n")
             if (reply.stream == null) head.append("Content-Length: ${reply.body.size}\r\n")
             for ((k, v) in reply.headers) head.append(k).append(": ").append(v).append("\r\n")
@@ -233,15 +275,55 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
     private fun bad(msg: String) = Reply("400 Bad Request", Json.of("error" to msg))
     private fun err(status: String, msg: String) = Reply(status, Json.of("error" to msg))
 
+    /**
+     * Where a streamed request body should go, decided before a single byte is read: only the clip
+     * upload takes one, and only from a caller who could POST at all (a token, a session, local or
+     * an open unit). Returning null leaves the body to the normal 16 KB in-memory path, which then
+     * answers 401/413 as usual.
+     */
+    private fun uploadTarget(remote: String, path: String, headers: Map<String, String>,
+                             args: Map<String, String>): java.io.File? {
+        if (path != "/api/video/upload") return null
+        val caller = try {
+            svc.security.caller(Request("POST", path, headers, args, remote))
+        } catch (e: Exception) {
+            null
+        }
+        return if (caller == null) null else VideoLibrary.newUpload(svc)
+    }
+
     private val openPosts = setOf("/api/pair/start", "/api/pair/finish", "/api/auth/login")
 
     /** Only signed members may call these (and the legacy claim: an old `peers` IP). */
-    private val peerOnly = setOf("/api/cluster/sync", "/api/cluster/leave", "/api/cluster/rekey/apply", "/api/cluster/digest", "/api/journey/sync", "/api/games/pong/board")
+    private val peerOnly = setOf("/api/cluster/sync", "/api/cluster/leave", "/api/cluster/rekey/apply", "/api/cluster/digest", "/api/journey/sync", "/api/games/pong/board", "/api/audio/play")
+
+    /**
+     * What a phone token may read and change (phone-remote plan v2, S1.6; settings-ia plan v1, P1).
+     * The lists live in the shared core ([io.github.bogdanr.polyorama.core.api.PhonePolicy]) so the
+     * phone app and the web UI hide exactly what this refuses.
+     */
+    private fun phoneMay(scope: String?, method: String, path: String) =
+        io.github.bogdanr.polyorama.core.api.PhonePolicy.may(scope, method, path)
 
     private fun route(r: Request): Reply {
         val caller0 = svc.security.caller(r)
         if (r.method == "POST" && r.path !in openPosts && caller0 == null) {
             return err("401 Unauthorized", "pair (POST /api/pair/start) or log in with the PIN first")
+        }
+        // A phone token drives the walls; it may not change the room, the cluster or the admin
+        // surface (S1.6). A `manage` phone also changes settings and runs the narrow group actions
+        // (settings-ia plan v1, P1) — still never the cluster, tokens, pairing or the admin surface.
+        val scope = svc.security.tokenScope(r)
+        if (!phoneMay(scope, r.method, r.path)) {
+            return err("403 Forbidden", "this token is a phone remote; ${r.path} is not a phone control")
+        }
+        // The group actions are narrowed further: a phone may switch the walls on or off, identify
+        // them, open the menu or start a scene — not run an arbitrary action from the catalogue.
+        if (r.path == "/api/actions/run" &&
+            !io.github.bogdanr.polyorama.core.api.PhonePolicy.mayRun(scope, r.args["id"].orEmpty())
+        ) {
+            return err("403 Forbidden", "this phone may not run '${r.args["id"].orEmpty()}'; " +
+                "allowed: ${io.github.bogdanr.polyorama.core.api.PhonePolicy.MANAGE_ACTIONS.sorted().joinToString(", ")}")
         }
         // A call another wall relays for a user: log it as that user.
         val hop = r.header(Security.HOP)
@@ -257,6 +339,10 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "GET" && p == "/api/info" -> ok(info())
             m == "GET" && p == "/api/audio" -> ok("route" to AudioRoute.current(), "forced_speaker" to AudioRoute.forcedSpeaker,
                 "synth" to synthJson())
+            // The room speakers (room sound plan): setup, speaker tests, effects.
+            p.startsWith("/api/audio/") -> svc.roomAudio.handle(m, p, q, caller ?: "anon").let { o ->
+                Reply("${o.code} ${reason(o.code)}", o.body + if (o.body.endsWith("\n")) "" else "\n")
+            }
             m == "POST" && p == "/api/audio" -> {
                 val now = AudioRoute.route(q["route"].orEmpty())
                 if (now == null) bad("route must be speaker or headphone")
@@ -287,21 +373,48 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "GET" && p == "/api/room/sensor" -> ok(Json.write(svc.room.sensorJson()) + "\n")
             m == "GET" && p == "/api/room/history" -> ok(Json.write(svc.room.historyJson()) + "\n")
             m == "POST" && p == "/api/room" -> {
-                val e = svc.room.edit(q["op"].orEmpty(), q, q["rev"]?.toLongOrNull(), caller!!)
+                val e = svc.room.edit(q["op"].orEmpty(), q, q["rev"]?.toLongOrNull(), caller!!, q["room"] ?: svc.room.myRoom())
                 when {
                     e.error == null -> ok(Json.write(svc.room.json()) + "\n")
                     e.conflict -> Reply("409 Conflict", Json.write(Json.obj("error" to e.error) + svc.room.json()) + "\n")
                     else -> bad(e.error)
                 }
             }
-            m == "POST" && p == "/api/room/setup" -> {
-                svc.room.setup(q["on"] != "0", q["unit"], align = q["align"] == "1")
-                ok("setup" to svc.room.setupFocus())
+            // The 3D plan (one-app plan P2): the Planner's document, shared by every editor.
+            m == "GET" && p == "/api/room/plan" -> {
+                val room = q["room"] ?: svc.room.myRoom()
+                val plan = svc.room.plan(room)
+                if (plan == null) err("404 Not Found", "no plan for this room yet")
+                else ok(Json.write(svc.room.planJson(plan, room)) + "\n")
             }
+            // Saves it (rev = the plan revision the editor started from, absent = overwrite) and,
+            // with apply=1, also applies it to the walls in the same call: Easy spots + Advanced
+            // seeds from spots/features, checked against room_rev, undoable from the room history.
+            m == "POST" && p == "/api/room/plan" -> {
+                val room = q["room"] ?: svc.room.myRoom()
+                when (val r = svc.room.savePlan(q["doc"], q["rev"]?.toLongOrNull(), caller!!, room)) {
+                    is RoomPlan.Save.Bad -> bad(r.error)
+                    is RoomPlan.Save.Conflict -> Reply("409 Conflict", Json.write(Json.obj("error" to "the plan changed meanwhile (rev ${r.current.rev})") + svc.room.planJson(r.current, room)) + "\n")
+                    is RoomPlan.Save.Ok -> {
+                        val applied = if (q["apply"] == "1" || q["apply"] == "true") {
+                            val e = svc.room.edit("planner", q, q["room_rev"]?.toLongOrNull(), caller, room)
+                            if (e.error != null) return Reply(if (e.conflict) "409 Conflict" else "400 Bad Request",
+                                Json.write(Json.obj("error" to e.error, "saved" to true, "rev" to r.next.rev)) + "\n")
+                            true
+                        } else false
+                        ok(Json.write(Json.obj("ok" to true, "rev" to r.next.rev, "applied" to applied, "room" to svc.room.json())) + "\n")
+                    }
+                }
+            }
+            m == "POST" && p == "/api/room/setup" -> {
+                svc.room.setup(q["on"] != "0", q["unit"], align = q["align"] == "1", room = q["room"] ?: svc.room.myRoom())
+                ok("setup" to svc.room.setupFocus(q["room"] ?: svc.room.myRoom()))
+            }
+            p == "/api/rooms" -> rooms(m, q, caller)
             p.startsWith("/api/kinect") -> kinect(r, m, p, q, caller)
             p == "/api/adult" || p.startsWith("/api/adult/") -> adult(r, m, p, q, caller0)
-            p == "/api/music" || p.startsWith("/api/music/") -> music(m, p, q, caller)
-            p == "/api/video" || p.startsWith("/api/video/") -> video(m, p, q, caller)
+            p == "/api/music" || p.startsWith("/api/music/") -> music(m, p, q, caller, r)
+            p == "/api/video" || p.startsWith("/api/video/") -> video(r, m, p, q, caller)
             p == "/api/games/pong" -> pong(m, q)
             p == "/api/games/pong/board" -> pongBoard(m, q)
             p == "/api/immich" || p.startsWith("/api/immich/") -> svc.immich.handle(m, p, q, caller)!!.let { o ->
@@ -309,6 +422,17 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             }
             p == "/api/journey" || p.startsWith("/api/journey/") -> svc.journey.handle(m, p, q, caller, r.body)!!.let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body, o.type)
+            }
+            // Art collections (art gallery plan).
+            p == "/api/art" || p.startsWith("/api/art/") -> artHttp.handle(m, p, q, r.body).let { o ->
+                Reply("${o.code} ${reason(o.code)}", o.body, o.type)
+            }
+            // Mood packs, the Studio and agents (content packs v5).
+            p == "/api/moods" || p.startsWith("/api/moods/") -> moodHttp.handle(m, p, q, r.body, r.header("content-type")).let { o ->
+                Reply("${o.code} ${reason(o.code)}", o.body, o.type, o.stream)
+            }
+            p == "/mcp" -> mcp.handle(m, r.body, r.header("accept")).let { o ->
+                Reply("${o.code} ${reason(o.code)}", o.body, o.type, o.stream)
             }
             m == "GET" && p == "/api/cluster/members" -> ok(Json.write(membersObj()) + "\n")
             m == "GET" && p == "/api/cluster/state" -> ok(Json.write(clusterState()) + "\n")
@@ -335,7 +459,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 val o = svc.store.remove(u)
                 Reply(if (o["ok"] == true) "200 OK" else "404 Not Found", Json.write(o))
             }
-            m == "POST" && p == "/api/cluster/leave" -> { svc.store.leave("asked by $caller"); ok("ok" to true, "cluster_id" to svc.store.identity.clusterId) }
+            m == "POST" && p == "/api/cluster/leave" -> { svc.store.leave("asked by $caller", block = true); ok("ok" to true, "cluster_id" to svc.store.identity.clusterId) }
             m == "POST" && p == "/api/cluster/rekey" -> ok("result" to svc.store.rekey())
             m == "POST" && p == "/api/cluster/rekey/apply" -> {
                 val s = String(r.body, Charsets.UTF_8).trim().removePrefix("secret ").trim()
@@ -378,6 +502,20 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "POST" && p == "/api/launcher" -> setLauncher(q, caller!!)
             m == "GET" && p == "/api/apps" -> ok(Json.write(appsJson()) + "\n")
             m == "GET" && p == "/api/apps/icon" -> appIcon(q["package"].orEmpty())
+            m == "POST" && p == "/api/apps/launch" -> appsLaunch(q, caller ?: "api")
+            m == "POST" && p == "/api/apps/close" -> appsClose(q, caller ?: "api")
+            m == "GET" && p == "/api/media" -> mediaJson(q)
+            m == "POST" && p == "/api/media" -> mediaAction(q, caller ?: "api")
+            m == "GET" && p == "/api/catalog" -> ok(Json.write(catalogJson()) + "\n")
+            m == "POST" && p == "/api/catalog/start" -> catalogStart(q, caller ?: "api")
+            m == "POST" && p == "/api/catalog/stop" -> {
+                svc.catalog.stop(caller ?: "api")
+                ok("ok" to true, "running" to Catalog.AMBIENT)
+            }
+            m == "POST" && p == "/api/catalog/step" -> catalogStep(q, caller ?: "api")
+            m == "GET" && p == "/api/remote/room" -> ok(Json.write(roomJson()) + "\n")
+            m == "POST" && p == "/api/remote/key" -> remoteKey(q)
+            m == "POST" && p == "/api/remote/target" -> remoteTarget(q)
             m == "GET" && p == "/api/scene" -> ok(scene())
             m == "POST" && p == "/api/scene" -> setScene(q)
             m == "GET" && p == "/api/scene/trial" -> ok(sceneTrial())
@@ -431,14 +569,71 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                     ok("pin_set" to svc.security.creds.pinSet)
                 }
             }
+            // A token for the camera export (plan kinect-nvr-camera v4 1.4): an NVR can't always send
+            // a bearer header, so it uses this as the HTTP Basic password or `?token=`. Revoking it
+            // leaves Home Assistant's token alone. The secret is returned once, like pairing.
+            m == "POST" && p == "/api/auth/token" -> {
+                val name = q["name"]?.trim()?.takeIf { it.isNotEmpty() } ?: "camera"
+                val (secret, t) = svc.security.creds.issue(name, System.currentTimeMillis())
+                svc.security.save()
+                AgentLog.add("auth: token ${t.id} issued to '${t.name}' by $caller")
+                ok("token" to secret, "id" to t.id, "name" to t.name)
+            }
             m == "POST" && p == "/api/auth/revoke" -> {
                 val id = q["id"].orEmpty()
                 if (!svc.security.creds.revoke(id)) err("404 Not Found", "no token $id")
                 else { svc.security.save(); AgentLog.add("auth: token $id revoked by $caller"); ok("revoked" to id) }
             }
-            m == "GET" && !p.startsWith("/api/") -> asset(r, if (p == "/") "index.html" else p.removePrefix("/"))
+            // The light shapes' GLSL (APK `assets/shapes/`), for the Studio's library: each opens as a mood.
+            m == "GET" && p.startsWith("/shapes/") && p.endsWith(".glsl") -> {
+                val id = p.removePrefix("/shapes/").removeSuffix(".glsl")
+                val def = Masks.byId(id)?.takeIf { it.kind == MaskDef.Kind.SHADER } ?: return err("404 Not Found", "no light shape $id")
+                try { Reply("200 OK", svc.assets.open(def.asset).use { it.readBytes() }, "text/plain; charset=utf-8", headers = listOf("Cache-Control" to "no-cache")) }
+                catch (e: IOException) { err("404 Not Found", "no light shape $id") }
+            }
+            // The lamp's image masks, for the Light page's preview (the same file the wall draws).
+            m == "GET" && p.startsWith("/masks/") && p.endsWith(".png") -> {
+                val id = p.removePrefix("/masks/").removeSuffix(".png")
+                val def = Masks.byId(id)?.takeIf { it.kind == MaskDef.Kind.IMAGE } ?: return err("404 Not Found", "no image mask $id")
+                try { Reply("200 OK", svc.assets.open(def.asset).use { it.readBytes() }, "image/png", headers = listOf("Cache-Control" to "max-age=3600")) }
+                catch (e: IOException) { err("404 Not Found", "no image mask $id") }
+            }
+            // The Planner and the Studio are pages of the web UI (one-app plan): old links land there.
+            m == "GET" && (p == "/studio" || p == "/planner") ->
+                Reply("302 Found", ByteArray(0), "text/plain", headers = listOf("Location" to if (p == "/planner") "/#/room/plan" else "/#/library/moods"))
+            m == "GET" && !p.startsWith("/api/") -> asset(r, if (p.endsWith("/")) p.removePrefix("/") + "index.html" else p.removePrefix("/"))
             else -> err("404 Not Found", "unknown: $m $p")
         }
+    }
+
+    /**
+     * Rooms of the home (home + rooms v3): `GET /api/rooms` (id, name, projectors, online),
+     * `POST /api/rooms?op=create|rename|delete|assign&name=&id=&unit=&room=`.
+     */
+    private fun rooms(m: String, q: Map<String, String>, caller: String?): Reply {
+        if (m == "GET") {
+            return ok("rooms" to svc.room.rooms().map { id ->
+                val units = svc.room.units(id)
+                Json.obj("id" to id, "name" to svc.room.roomName(id), "projectors" to units.size,
+                    "online" to units.count { svc.store.online(it) }, "units" to units)
+            }, "self_room" to svc.room.myRoom())
+        }
+        if (m != "POST") return err("405 Method Not Allowed", "GET or POST")
+        val op = q["op"].orEmpty()
+        val error = when (op) {
+            "create" -> {
+                val id = svc.room.createRoom(q["name"].orEmpty(), q["id"])
+                if (id == null) "name: a room name" else {
+                    AgentLog.add("rooms: created by $caller")
+                    return ok("id" to id, "name" to svc.room.roomName(id))
+                }
+            }
+            "rename" -> svc.room.renameRoom(q["id"].orEmpty(), q["name"].orEmpty())
+            "delete" -> svc.room.deleteRoom(q["id"].orEmpty())
+            "assign" -> svc.room.assign(q["unit"].orEmpty(), q["room"].orEmpty())
+            else -> "op: create|rename|delete|assign"
+        }
+        return if (error == null) ok(Json.write(svc.room.json()) + "\n") else bad(error)
     }
 
     /**
@@ -446,7 +641,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
      * `GET /api/music` (visuals, moods, favourites, what plays), `GET /api/music/thumb?file=`,
      * `POST /api/music/play?file=&group=&change=` (every wall), `POST /api/music/fav?file=&on=0|1`.
      */
-    private fun music(m: String, p: String, q: Map<String, String>, caller: String?): Reply {
+    private fun music(m: String, p: String, q: Map<String, String>, caller: String?, r: Request): Reply {
         val lib = MusicLibrary.load(svc)
         val favs = MusicLibrary.favs(svc)
         return when {
@@ -470,6 +665,31 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 val f = lib.thumb(q["file"].orEmpty()) ?: return err("404 Not Found", "no thumbnail")
                 Reply("200 OK", f.readBytes(), "image/jpeg", headers = listOf("Cache-Control" to "max-age=3600"))
             }
+            // The preset folder as files (presets, catalog.tsv, thumbs/): `poly music-pull` / `music-push`
+            // copy a pack between a computer and every wall; the same set must be on each one.
+            m == "GET" && p == "/api/music/files" -> ok("files" to MusicLibrary.files(lib.dir).map { (rel, f) ->
+                Json.obj("path" to rel, "size" to f.length(), "sha256" to java.security.MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }) })
+            m == "GET" && p == "/api/music/file" -> {
+                val f = MusicLibrary.fileAt(lib.dir, q["path"])?.takeIf { it.isFile } ?: return err("404 Not Found", "no such file")
+                Reply("200 OK", f.readBytes(), if (f.name.endsWith(".jpg")) "image/jpeg" else "text/plain; charset=utf-8")
+            }
+            m == "POST" && p == "/api/music/file" -> {
+                val f = MusicLibrary.fileAt(lib.dir, q["path"]) ?: return bad("path: <name>.milk, catalog.tsv or thumbs/<name>.jpg")
+                if (q["delete"] == "1") { f.delete(); AgentLog.add("music: ${q["path"]} removed by $caller"); return ok("ok" to true) }
+                if (r.body.isEmpty()) return bad("send the file as the body (application/octet-stream)")
+                f.parentFile?.mkdirs()
+                val tmp = File(f.parentFile, ".${f.name}.part")
+                tmp.writeBytes(r.body)
+                if (!tmp.renameTo(f)) { tmp.delete(); return err("500 Internal Server Error", "could not write ${q["path"]}") }
+                AgentLog.add("music: ${q["path"]} (${r.body.size} B) by $caller")
+                ok("ok" to true, "size" to r.body.size)
+            }
+            // A visual's mood (its group): this unit's catalogue, and every wall's with all=1.
+            m == "POST" && p == "/api/music/mood" -> {
+                val r2 = MusicLibrary.setMood(svc, q["file"].orEmpty(), q["mood"].orEmpty(), everywhere = q["all"] == "1")
+                if (r2.error != null) bad(r2.error)
+                else ok("ok" to true, "file" to q["file"], "mood" to q["mood"], "walls" to r2.walls)
+            }
             m == "POST" && p == "/api/music/play" -> {
                 val st = svc.cluster.view().state
                 val group = q["group"] ?: MusicSync.ALL
@@ -478,6 +698,18 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 val e = MusicLibrary.play(svc, lib, file, group, q["change"])
                 AgentLog.add("music: play $file ($group) by $caller${e?.let { ": $it" } ?: ""}")
                 if (e == null) ok("ok" to true, "file" to file) else bad(e)
+            }
+            // The phone's Music tab: previous/next visual, on every wall, without the menu (S1.12).
+            m == "POST" && p == "/api/music/step" -> {
+                val d = when (q["dir"]) {
+                    "next" -> 1
+                    "prev", "previous" -> -1
+                    else -> return bad("dir=next|prev")
+                }
+                val e = MusicLibrary.step(svc, lib, d)
+                AgentLog.add("music: step $d by $caller${e?.let { ": $it" } ?: ""}")
+                if (e == null) ok("ok" to true, "current" to lib.current(svc.cluster.view().state, favs, svc.showMs()))
+                else bad(e)
             }
             m == "POST" && p == "/api/music/fav" -> {
                 val file = q["file"].orEmpty()
@@ -494,10 +726,11 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
     /**
      * The `video` scene's library and playlist (the same player serves curtain shadows and any
      * ambient clip). `GET /api/video` (files, playlist, what plays), `GET /api/video/poster?name=&at=`
-     * (a JPEG poster frame), `POST /api/video?action=play|stop|select|add|remove|move|edit`,
-     * `POST /api/video/clip?index=|file=&crop/start/end/loop/look/placement...`.
+     * (a JPEG poster frame), `POST /api/video?action=play|stop|select|add|remove|move|edit|delete`,
+     * `POST /api/video/clip?index=|file=&crop/start/end/loop/look/placement...`,
+     * `POST /api/video/upload?name=<file>.mp4` (the body is the clip, streamed to disk).
      */
-    private fun video(m: String, p: String, q: Map<String, String>, caller: String?): Reply {
+    private fun video(r: Request, m: String, p: String, q: Map<String, String>, caller: String?): Reply {
         return when {
             m == "GET" && p == "/api/video" -> ok(videoJson())
             m == "GET" && p == "/api/video/poster" -> {
@@ -505,6 +738,11 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 val at = q["at"]?.toDoubleOrNull() ?: 0.0
                 val f = VideoLibrary.thumb(svc, name, at) ?: return err("404 Not Found", "no poster for $name")
                 Reply("200 OK", f.readBytes(), "image/jpeg", headers = listOf("Cache-Control" to "max-age=3600"))
+            }
+            m == "POST" && p == "/api/video/upload" -> {
+                val tmp = r.upload ?: return bad("send the clip as the request body (Content-Length required)")
+                val why = VideoLibrary.acceptUpload(svc, tmp, q["name"].orEmpty())
+                if (why != null) bad(why) else ok(videoJson())
             }
             m == "POST" && p == "/api/video" -> videoPost(q, caller)
             m == "POST" && p == "/api/video/clip" -> videoClip(q, caller)
@@ -523,6 +761,12 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "index" to book.index,
             "shuffle" to book.shuffle,
             "gap" to book.gapS,
+            "gl" to Json.obj(
+                "frames" to VideoLibrary.glFrames,
+                "decoded" to VideoLibrary.glDecoded,
+                "new" to VideoLibrary.glNew,
+                "error" to VideoLibrary.glError,
+            ),
             "current" to (cur?.let { videoClipJson(it, durs[it.file] ?: 0.0) }),
             "clips" to book.clips.map { videoClipJson(it, durs[it.file] ?: 0.0) },
             "files" to VideoLibrary.files(svc).map { f ->
@@ -600,6 +844,11 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 VideoLibrary.writeBook(svc, book0.without(q["file"].orEmpty()))
                 ok(videoJson())
             }
+            "delete" -> {
+                // Off the unit, not just out of the playlist: the file, its posters and its entry.
+                val why = VideoLibrary.delete(svc, q["file"].orEmpty())
+                if (why != null) bad(why) else ok(videoJson())
+            }
             "move" -> {
                 val from = q["from"]?.toIntOrNull() ?: return bad("from=number")
                 val to = q["to"]?.toIntOrNull() ?: return bad("to=number")
@@ -613,7 +862,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 VideoLibrary.writeBook(svc, b)
                 ok(videoJson())
             }
-            else -> bad("action=play|stop|select|add|remove|move|edit")
+            else -> bad("action=play|stop|select|add|remove|delete|move|edit")
         }
     }
 
@@ -693,10 +942,15 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val k = svc.kinect
         fun pass(r: KinectBridge.Resp): Reply = if (r.code < 0) err("503 Service Unavailable", r.text)
             else Reply("${r.code} ${reason(r.code)}", r.body, r.type.substringBefore(';').trim())
+        // The camera export (plan kinect-nvr-camera v4 1.3/1.4): one switch, and its own token so an
+        // NVR can connect without Home Assistant's (HTTP Basic password, or ?token=).
+        val camRoute = p == "/api/kinect/stream.mjpeg" || p == "/api/kinect/snapshot.jpg" || p == "/api/kinect/audio.pcm"
+        if (camRoute && !k.cameraOn) return err("403 Forbidden", "camera export is off (setting kinect_camera)")
+        val who = caller ?: if (camRoute) svc.security.cameraCaller(r0) else null
         // Room images and people positions: an authorized caller only (open = no PIN set).
-        val camera = p == "/api/kinect/frame.jpg" || p == "/api/kinect/people" || p == "/api/kinect/room" ||
+        val camera = camRoute || p == "/api/kinect/frame.jpg" || p == "/api/kinect/people" || p == "/api/kinect/room" ||
             p.startsWith("/api/kinect/audio")
-        if (camera && caller == null) return err("401 Unauthorized", "log in with the PIN first")
+        if (camera && who == null) return err("401 Unauthorized", "log in with the PIN first")
         // Adult plan v2 (partner protection, not a setting): while an adult scene runs on this wall,
         // nothing that shows or records the room leaves the agent: camera images, people/body
         // readings, the room snapshot and the microphones. The scenes read the feed in-process.
@@ -704,6 +958,13 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         if (sensing && svc.adultOrNull?.active() != null) return err("403 Forbidden", "adult_scene_running: camera, body and audio endpoints are off while an adult scene runs")
         return when {
             m == "GET" && p == "/api/kinect" -> ok(Json.write(k.summary()) + "\n")
+            m == "GET" && p == "/api/kinect/stream.mjpeg" -> cameraStream(q, who!!)
+            m == "GET" && p == "/api/kinect/snapshot.jpg" -> {
+                val r = k.frame(q["kind"] ?: "rgb", q["w"]?.toIntOrNull() ?: 640, q["q"]?.toIntOrNull() ?: 70, q["overlay"] == "1")
+                if (r.ok && r.type.startsWith("image/")) Reply("200 OK", r.body, "image/jpeg")
+                else err(if (r.code == 409) "409 Conflict" else "503 Service Unavailable", r.text.trim())
+            }
+            m == "GET" && p == "/api/kinect/audio.pcm" -> cameraAudio(who!!)
             m == "GET" && p == "/api/kinect/frame.jpg" -> {
                 val r = k.frame(q["kind"] ?: "depth", q["w"]?.toIntOrNull() ?: 320, q["q"]?.toIntOrNull() ?: 70, q["overlay"] == "1")
                 if (r.ok && r.type.startsWith("image/")) Reply("200 OK", r.body, "image/jpeg")
@@ -738,6 +999,18 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 if (why == null) ok(Json.write(k.summary()) + "\n") else bad(why)
             }
             m == "POST" && p == "/api/kinect/release" -> pass(k.release())
+            // Frigate event bridge token (plan kinect-nvr-camera v4, 3.5). The URL and camera name
+            // are ordinary settings (frigate_url, frigate_camera); the token is a secret, so it has
+            // its own route and is never echoed back (only `key_hint` in /api/kinect).
+            m == "POST" && p == "/api/kinect/frigate" -> {
+                if (caller == null) err("401 Unauthorized", "log in with the PIN first")
+                else when {
+                    q["clear_key"] == "1" -> { k.frigate.clearKey(); ok("ok" to true, "key_set" to false) }
+                    q["key"] != null -> if (k.frigate.setKey(q["key"]!!)) ok("ok" to true, "key_set" to true)
+                        else err("400 Bad Request", "key too short or has control characters")
+                    else -> ok(Json.write(k.frigate.state()) + "\n")
+                }
+            }
             m == "GET" && p == "/api/kinect/body" -> {
                 if (caller == null) err("401 Unauthorized", "log in with the PIN first")
                 else ok(k.bodyProbe(q["s"]?.toIntOrNull() ?: 3).toString() + "\n")
@@ -896,6 +1169,12 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val lamp = svc.lamp
         val exempt = svc.security.exempt(r)
         val now = SystemClock.elapsedRealtime()
+        // A manual lamp-off on a hot SoC would be undone by the thermal guard within milliseconds
+        // (the fan runs with the lamp): say why instead of flickering the picture.
+        if (state == "standby" && lamp.lit) lamp.tooHotToTurnOff()?.let {
+            AgentLog.add("api power standby from ${r.remote}: $it")
+            return Reply("409 Conflict", Json.of("ok" to false, "result" to it))
+        }
         val d = when (state) {
             "standby" -> svc.powerPolicy.standby(now, lamp.lit, svc.lampProblem(), now - lamp.litSinceMs, exempt)
             "wake" -> svc.powerPolicy.wake(now, lamp.lit, exempt)
@@ -963,7 +1242,16 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
     private fun exempt(r: Request) = svc.security.exempt(r) && r.args["ext"] != "1"
 
     private fun runAction(r: Request, id: String, target: String, caller: String): Reply {
-        if (target != "self" && target != "all") return bad("target=self|all")
+        val (only, self) = when {
+            target == "self" || target == "all" -> null to true
+            target.startsWith("room:") -> {
+                val id = target.removePrefix("room:")
+                if (id !in svc.room.rooms()) return bad("target=room:<id>: unknown room '$id'")
+                svc.room.units(id).toSet() to true
+            }
+            target.startsWith("unit:") -> setOf(target.removePrefix("unit:")) to true
+            else -> return bad("target=self|all|room:<id>|unit:<id>")
+        }
         // Retired actions (settings cleanup v1): old automations keep working, the call does nothing.
         if (id in Actions.RETIRED) return ok("ok" to true, "result" to "'$id' was retired; nothing to do")
         val adultOpen = svc.adult.unlocked
@@ -972,15 +1260,20 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val (res, e) = Actions.resolve(id, r.args, svc.actions.storedDefaults(def), transport, withAdult = adultOpen)
         if (res == null) return bad(e!!)
         val ex = exempt(r)
-        val results = if (target == "all") svc.actions.runAll(res, ex, caller) else {
-            // `at` only from a wall of the cluster (the lead of a group call), never from outside.
-            val at = if (svc.security.exempt(r)) r.args["at"]?.toLongOrNull() else null
-            listOf("self" to svc.actions.runLocal(res, at, ex, caller))
+        val results = when {
+            target == "all" -> svc.actions.runAll(res, ex, caller)
+            only == null -> {
+                // `at` only from a wall of the cluster (the lead of a group call), never from outside.
+                val at = if (svc.security.exempt(r)) r.args["at"]?.toLongOrNull() else null
+                listOf("self" to svc.actions.runLocal(res, at, ex, caller))
+            }
+            else -> svc.actions.runAll(res, ex, caller, self, only)
         }
         return results(results)
     }
 
     private fun results(rs: List<Pair<String, ActionRunner.Result>>): Reply {
+        if (rs.isEmpty()) return ok("ok" to true, "result" to "nothing to do", "results" to emptyList<Any>())
         val okAll = rs.all { it.second.ok }
         val body = Json.of("ok" to okAll, "result" to rs.first().second.result, "results" to rs.map { (who, x) -> x.json(who) })
         // One wall refused (guard, rate limit, launcher not in front): 409 like /api/power.
@@ -1009,7 +1302,18 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 val start = q["start"]?.toLongOrNull()?.takeIf { svc.security.exempt(r) } ?: (svc.showMs() + 300)
                 results(listOf("self" to svc.presets.runLocal(preset, start, lead = sent == null, exempt = ex, who = caller)))
             }
-            else -> bad("target=all|self")
+            else -> {
+                val only = when {
+                    target.startsWith("room:") -> {
+                        val id = target.removePrefix("room:")
+                        if (id !in svc.room.rooms()) return bad("target=room:<id>: unknown room '$id'")
+                        svc.room.units(id).toSet()
+                    }
+                    target.startsWith("unit:") -> setOf(target.removePrefix("unit:"))
+                    else -> return bad("target=all|self|room:<id>|unit:<id>")
+                }
+                results(svc.presets.runAll(preset, ex, caller, true, only))
+            }
         }
     }
 
@@ -1061,6 +1365,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         return Json.obj(
             "cluster_id" to st.identity.clusterId, "self" to st.unitId, "members" to members,
             "candidates" to candidates, "legacy_peers" to svc.cluster.prefs.peers,
+            "rooms" to svc.room.rooms().map { id -> Json.obj("id" to id, "name" to svc.room.roomName(id)) },
         )
     }
 
@@ -1115,7 +1420,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         if (caller == null && (target.startsWith("/api/kinect/frame") || target.startsWith("/api/kinect/people") ||
                 target.startsWith("/api/kinect/room") || target.startsWith("/api/kinect/body") ||
                 target.startsWith("/api/kinect/grid") || target.startsWith("/api/kinect/standby-test") ||
-                target.startsWith("/api/kinect/audio") || target.startsWith("/api/immich/"))) {
+                target.startsWith("/api/kinect/audio") || target.startsWith("/api/kinect/stream") ||
+                target.startsWith("/api/kinect/snapshot") || target.startsWith("/api/immich/"))) {
             return err("401 Unauthorized", "log in with the PIN first")
         }
         if (unit == svc.store.unitId) {
@@ -1123,6 +1429,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             return route(Request(r.method, path, r.headers, r.args, r.remote, target, r.body).also { it.auth = r.auth })
         }
         if (r.header(Security.HOP) != null) return err("508 Loop Detected", "already relayed once")
+        // A camera stream is endless: relaying it would buffer forever. NVRs connect to the unit.
+        if (target.startsWith("/api/kinect/stream") || target.startsWith("/api/kinect/audio.pcm"))
+            return bad("a camera stream connects to the unit directly, not through /api/u/")
         if (!svc.store.isMember(unit)) return err("404 Not Found", "no member $unit")
         if (target.startsWith("/api/events")) return bad("events of every wall: GET /api/events?scope=cluster")
         val addr = svc.store.addrOf(unit) ?: return err("503 Service Unavailable", "no address for $unit yet")
@@ -1173,6 +1482,83 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 }
             } finally {
                 Events.unsubscribe(sub)
+            }
+        })
+    }
+
+    // ---- Camera export for an NVR (plan kinect-nvr-camera v4 1.3) --------------------------------
+
+    private val cameraStreams = java.util.concurrent.atomic.AtomicInteger()
+
+    /**
+     * `GET /api/kinect/stream.mjpeg?kind=rgb|ir&w=160..640&q=30..90&fps=1..30`: the Kinect as an
+     * MJPEG camera (multipart/x-mixed-replace), for go2rtc/ffmpeg/Frigate and the web UI. The
+     * connection is a camera claim: the Kinect stays open, also with the lamp off, until it ends.
+     * A slow client loses frames, never builds up delay.
+     */
+    private fun cameraStream(q: Map<String, String>, who: String): Reply {
+        if (cameraStreams.incrementAndGet() > 4) {
+            cameraStreams.decrementAndGet()
+            return err("503 Service Unavailable", "too many camera streams")
+        }
+        val kind = q["kind"]?.takeIf { it == "ir" || it == "rgb" } ?: "rgb"
+        val w = (q["w"]?.toIntOrNull() ?: 640).coerceIn(160, 640)
+        val quality = (q["q"]?.toIntOrNull() ?: 70).coerceIn(30, 90)
+        val fps = (q["fps"]?.toIntOrNull() ?: 10).coerceIn(1, 30)
+        return Reply("200 OK", ByteArray(0), "multipart/x-mixed-replace; boundary=polybnd", stream = {
+            val done = java.util.concurrent.CountDownLatch(1)
+            val feed = svc.kinect.link.streamAv(kind, w, quality, fps, false,
+                onFrame = { b, n ->
+                    try {
+                        write("--polybnd\r\nContent-Type: image/jpeg\r\nContent-Length: $n\r\n\r\n".toByteArray())
+                        write(b, 0, n)
+                        write("\r\n".toByteArray())
+                        flush()
+                    } catch (e: Exception) {
+                        done.countDown()
+                    }
+                },
+                onPcm = { _, _ -> },
+                onEnd = { done.countDown() })
+            AgentLog.add("camera: stream to ${who.removePrefix("token:")} ($kind ${w}px ${fps} fps)")
+            try {
+                done.await()
+            } finally {
+                feed.close()
+                cameraStreams.decrementAndGet()
+                AgentLog.add("camera: stream to ${who.removePrefix("token:")} ended")
+            }
+        })
+    }
+
+    /**
+     * `GET /api/kinect/audio.pcm`: the Kinect's mono mix as raw s16 LE, 16 kHz, for the MJPEG soak
+     * (the RTSP stream carries video and audio together). Keeps the mics open while connected.
+     */
+    private fun cameraAudio(who: String): Reply {
+        if (cameraStreams.incrementAndGet() > 4) {
+            cameraStreams.decrementAndGet()
+            return err("503 Service Unavailable", "too many camera streams")
+        }
+        return Reply("200 OK", ByteArray(0), "audio/L16; rate=16000; channels=1", stream = {
+            val done = java.util.concurrent.CountDownLatch(1)
+            val feed = svc.kinect.link.streamAudio({ pcm, n ->
+                val b = ByteArray(2 * n)
+                for (i in 0 until n) { val v = pcm[i].toInt(); b[2 * i] = v.toByte(); b[2 * i + 1] = (v shr 8).toByte() }
+                try {
+                    write(b)
+                    flush()
+                } catch (e: Exception) {
+                    done.countDown()
+                }
+            })
+            AgentLog.add("camera: audio to ${who.removePrefix("token:")}")
+            try {
+                done.await()
+            } finally {
+                feed.close()
+                cameraStreams.decrementAndGet()
+                AgentLog.add("camera: audio to ${who.removePrefix("token:")} ended")
             }
         })
     }
@@ -1233,7 +1619,19 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val now = System.currentTimeMillis()
         val code = q["code"]
         val pin = q["pin"]
+        val auto = q["auto"] == "1"
         val okay = when {
+            auto -> {
+                // Automatic join (home + rooms v3): a projector joining without a code. Only the
+                // cluster-join token may use this path (never a phone), and only a home with no PIN
+                // that is either inside its open window or has `cluster_auto_join` on.
+                if (q["name"] != ClusterStore.JOIN_TOKEN_NAME) return err("403 Forbidden", "auto= is only for a projector joining a home")
+                if (sec.creds.pinSet) return err("403 Forbidden", "this home has a PIN; pair with the code on the wall")
+                if (!svc.store.openForJoin() && !svc.store.autoJoinAllowed()) {
+                    return err("403 Forbidden", "this home is not open for automatic joining; pair with the code on the wall")
+                }
+                true
+            }
             !code.isNullOrEmpty() -> when (sec.pairing.check(now, code)) {
                 Pairing.Check.OK -> true
                 Pairing.Check.WRONG -> return err("403 Forbidden", "wrong code")
@@ -1249,12 +1647,13 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             else -> return bad("code= (shown on the wall) or pin=")
         }
         check(okay)
-        val (secret, t) = sec.creds.issue(q["name"].orEmpty(), now)
+        val scope = io.github.bogdanr.polyorama.core.api.Credentials.cleanScope(q["scope"])
+        val (secret, t) = sec.creds.issue(q["name"].orEmpty(), now, scope)
         sec.save()
-        AgentLog.add("auth: token ${t.id} issued to '${t.name}'")
-        Events.publish("pairing", Json.write(Json.obj("state" to "paired", "name" to t.name, "id" to t.id)))
+        AgentLog.add("auth: token ${t.id} issued to '${t.name}' ($scope)")
+        Events.publish("pairing", Json.write(Json.obj("state" to "paired", "name" to t.name, "id" to t.id, "scope" to scope)))
         HomeActivity.current?.let { h -> h.runOnUiThread { h.showCode("✓", t.name, 2500) } }
-        return ok("token" to secret, "id" to t.id, "name" to t.name, "unit_id" to sec.unitId)
+        return ok("token" to secret, "id" to t.id, "name" to t.name, "scope" to scope, "unit_id" to sec.unitId)
     }
 
     private fun login(pin: String): Reply {
@@ -1271,7 +1670,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
     private fun authState(caller: String) = Json.of(
         "pin_set" to svc.security.creds.pinSet,
         "you" to caller,
-        "tokens" to svc.security.creds.list().map { Json.obj("id" to it.id, "name" to it.name, "created_ms" to it.createdMs) },
+        "tokens" to svc.security.creds.list().map { Json.obj("id" to it.id, "name" to it.name, "created_ms" to it.createdMs, "scope" to it.scope) },
     )
 
     // ---- Bodies --------------------------------------------------------------------------------
@@ -1286,10 +1685,19 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "cluster_id" to st.identity.clusterId,
             "name" to prefs.name,
             "wall" to prefs.wall,
+            // Home + rooms v3: enough for a phone to group units into one home before pairing.
+            "room" to svc.room.myRoom(),
+            "room_name" to svc.room.roomName(svc.room.myRoom()),
+            "rooms" to svc.room.rooms().map { id -> Json.obj("id" to id, "name" to svc.room.roomName(id)) },
+            "state" to if (st.others().isEmpty() && st.doc.get(io.github.bogdanr.polyorama.core.cluster.Keys.ROOMS) == null) "solo" else "home",
+            "open" to st.openForJoin(),
+            // Whether a PIN exists, so a member can tell a home of one it may adopt (no PIN) from
+            // one somebody configured. Never the PIN itself.
+            "pin_set" to svc.security.creds.pinSet,
             "peers" to prefs.peers,
             // Where else to reach this cluster (Home Assistant fails over along this list, C7.2).
             "members" to st.members().map { mb ->
-                Json.obj("unit_id" to mb.unitId, "name" to mb.name, "wall" to mb.wall,
+                Json.obj("unit_id" to mb.unitId, "name" to mb.name, "wall" to mb.wall, "room" to mb.room,
                     "addr" to (if (mb.unitId == st.unitId) svc.ipv4() ?: mb.addr else st.addrOf(mb.unitId) ?: mb.addr),
                     "online" to st.online(mb.unitId))
             },
@@ -1411,13 +1819,18 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         return Json.obj(
             "wall" to p.wall, "name" to p.name, "peers" to p.peers.joinToString(","),
             "display" to p.display.name.lowercase(), "menu_bar" to p.menuBar.id,
+            // This unit's launcher is the screen in front (peers read it from the launcher event).
+            "front" to (HomeActivity.current != null),
+            // The app the launcher opened on this wall, if any (empty when the launcher is in front).
+            "app" to CatalogRunner.lastApp, "app_label" to CatalogRunner.lastAppLabel,
             "idle" to p.idle.name.lowercase(), "idle_min" to p.idleMin, "tz" to p.tz,
             "lang" to p.lang.name.lowercase(),
             "apps" to p.apps.map { Json.obj("package" to it.packageName, "label" to it.label) },
             "cluster" to Json.obj(
                 "clustered" to v.clustered, "live" to v.live.joinToString(","), "active" to v.active,
                 "bar" to v.layout.bar.id, "on_bar" to v.state.bar, "page" to v.state.page,
-                "focus" to v.state.focus.joinToString(","), "overlay" to v.state.overlay.name.lowercase(),
+                "menu" to v.state.menu, "focus" to v.state.focus.joinToString(","),
+                "overlay" to v.state.overlay.name.lowercase(),
                 "rev" to v.state.rev, "writer" to v.state.writer, "rx" to c.rx, "tx" to c.tx,
             ),
         )
@@ -1479,6 +1892,246 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         if (pkg.isEmpty()) return bad("package=<pkg>")
         val png = Apps.iconPng(svc.packageManager, pkg) ?: return err("404 Not Found", "no icon for $pkg")
         return Reply("200 OK", png, "image/png", headers = listOf("Cache-Control" to "max-age=3600"))
+    }
+
+    // ---- Phone remote (plan phone-remote v2, S1) -------------------------------------------------
+    //
+    // The phone's four tabs and the web UI's Remote tab talk to these. A start is a quiet command
+    // ([CatalogRunner]): the walls crossfade, the menu never opens and the target wall doesn't move.
+
+    /**
+     * Everything that can be started, in the wall's own order: the moods, the items of each with
+     * their remembered settings, what runs now, and this unit's app slots.
+     */
+    private fun catalogJson(): Json.Obj {
+        val v = svc.cluster.view()
+        val prefs = svc.cluster.prefs
+        val rows = Tiles.rows(svc, prefs, v.layout)
+        val running = Nav.runningId(v.state)
+        val scenePrefs = ScenePrefs(svc)
+        val moods = Mood.values().map { m ->
+            Json.obj("id" to m.id, "label" to Tiles.moodName(svc, m), "items" to rows.getOrNull(m.ordinal).orEmpty().map { it.id })
+        }
+        val items = rows.flatMapIndexed { mood, row ->
+            row.mapIndexed { i, card ->
+                val def = Scenes.byId(card.id)
+                val params = when {
+                    def == null -> emptyList()
+                    v.state.scene == def.id -> def.normalize(v.state.params)
+                    else -> scenePrefs.params(def)
+                }
+                itemJson(card, Mood.values()[mood].id, i, def, params, running)
+            }
+        }
+        return Json.obj(
+            "unit" to svc.store.unitId, "wall" to prefs.wall,
+            "moods" to moods, "items" to items,
+            "running" to running, "target" to v.state.target, "overlay" to v.state.overlay.name.lowercase(),
+            "menu" to v.state.menu,
+            "apps" to prefs.apps.mapIndexed { i, a -> Json.obj("slot" to i, "package" to a.packageName, "label" to a.label) },
+        )
+    }
+
+    private fun itemJson(card: Tiles.Card, mood: String, index: Int, def: SceneDef?, params: List<Int>, running: String?): Json.Obj {
+        val kind = when {
+            card.action == Tiles.Action.APP_SLOT || card.action == Tiles.Action.ADD_APP -> "app"
+            card.action == Tiles.Action.LIGHT -> "light"
+            card.action == Tiles.Action.VIDEO -> "video"
+            card.action == Tiles.Action.SYSTEM -> "system"
+            card.id == Catalog.AMBIENT -> "ambient"
+            card.id == Catalog.PONG -> "game"
+            else -> "scene"
+        }
+        // Where a start lands: the whole room, one projector, the camera's wall, or only on the wall.
+        val placement = when {
+            card.action == Tiles.Action.SYSTEM -> "wall"
+            card.action == Tiles.Action.APP_SLOT || card.action == Tiles.Action.ADD_APP || card.action == Tiles.Action.VIDEO -> "projector"
+            card.id == Catalog.PONG -> "camera"
+            else -> "room"
+        }
+        return Json.obj(
+            "id" to card.id, "mood" to mood, "index" to index,
+            "label" to card.label, "hint" to card.hint, "kind" to kind, "placement" to placement,
+            "icon" to ((card.art as? io.github.bogdanr.polyorama.agent.launcher.Art.Line)?.icon?.name?.lowercase() ?: "real"),
+            "off" to card.off, "reason" to if (card.off) card.hint else null,
+            "running" to (card.id == running),
+            "slot" to (if (card.slot >= 0) card.slot else null),
+            "settings" to def?.settings?.mapIndexed { i, s ->
+                Json.obj("key" to s.key, "options" to s.options, "value" to s.options[params.getOrElse(i) { s.default }], "numeric" to s.numeric)
+            },
+        )
+    }
+
+    /** Start a catalogue item (or `app:<pkg>`) on the room; option keys override the remembered settings. */
+    private fun catalogStart(q: Map<String, String>, who: String): Reply {
+        val id = q["id"]?.takeIf { it.isNotEmpty() } ?: return bad("id=<catalogue id>")
+        if (id.startsWith("app:")) return appsLaunch(q + ("package" to id.removePrefix("app:")), who)
+        val settings = q.filterKeys { it !in setOf("id", "unit", "token") }
+        val r = svc.catalog.start(id, settings, who)
+        return if (r.ok) ok("ok" to true, "started" to r.started, "wall" to r.wall)
+        else bad(r.error ?: "cannot start $id")
+    }
+
+    /** Next/previous item of the running carousel, started quietly. */
+    private fun catalogStep(q: Map<String, String>, who: String): Reply {
+        val d = when (q["dir"] ?: "next") {
+            "next", "1" -> 1
+            "prev", "previous", "-1" -> -1
+            else -> return bad("dir=next|prev")
+        }
+        val r = svc.catalog.step(d, who)
+        return if (r.ok) ok("ok" to true, "started" to r.started) else bad(r.error ?: "cannot step")
+    }
+
+    /** Open an app on one projector (`unit=`), in front of its launcher; the room keeps running. */
+    private fun appsLaunch(q: Map<String, String>, who: String): Reply {
+        val pkg = q["package"].orEmpty()
+        if (pkg.isEmpty()) return bad("package=<pkg>")
+        val unit = q["unit"] ?: svc.store.unitId
+        if (unit == svc.store.unitId) {
+            val r = svc.catalog.launchApp(pkg, who)
+            return if (r.ok) ok("ok" to true, "unit" to unit, "started" to r.started) else bad(r.error ?: "cannot open $pkg")
+        }
+        return onUnit(unit, "/api/apps/launch?package=${java.net.URLEncoder.encode(pkg, "UTF-8")}")
+    }
+
+    /** Bring a projector's launcher back in front (the room content again). */
+    private fun appsClose(q: Map<String, String>, who: String): Reply {
+        val unit = q["unit"] ?: svc.store.unitId
+        if (unit == svc.store.unitId) {
+            val r = svc.catalog.closeApp(who)
+            return if (r.ok) ok("ok" to true, "unit" to unit) else bad(r.error ?: "cannot close")
+        }
+        return onUnit(unit, "/api/apps/close")
+    }
+
+    /** A signed POST to another wall, answered as that wall answered. */
+    private fun onUnit(unit: String, target: String): Reply {
+        val addr = svc.store.addrOf(unit) ?: return err("404 Not Found", "no such unit: $unit")
+        val r = Peers.request(addr, "POST", target, timeoutMs = 4000)
+        return if (r.ok) Reply("200 OK", r.text, "application/json") else err("502 Bad Gateway", "unit $unit: ${r.text}")
+    }
+
+    /** A signed GET to another wall, answered as that wall answered. */
+    private fun fromUnit(unit: String, target: String): Reply {
+        val addr = svc.store.addrOf(unit) ?: return err("404 Not Found", "no such unit: $unit")
+        val r = Peers.request(addr, "GET", target, timeoutMs = 4000)
+        return if (r.ok) Reply("200 OK", r.text, "application/json") else err("502 Bad Gateway", "unit $unit: ${r.text}")
+    }
+
+    /**
+     * What plays on this projector, for the phone's Now tab and the web UI (S1.8). `unit=` asks
+     * another wall. `access: false` means the media-control (notification listener) access is off:
+     * the phone hides the buttons instead of showing dead ones.
+     */
+    private fun mediaJson(q: Map<String, String>): Reply {
+        q["unit"]?.takeIf { it != svc.store.unitId }?.let { return fromUnit(it, "/api/media") }
+        val m = svc.media
+        val sessions = m.list().map { s ->
+            Json.obj(
+                "package" to s.pkg, "app" to s.app, "title" to s.title, "artist" to s.artist,
+                "playing" to s.playing, "pos_ms" to s.posNow(), "dur_ms" to s.durationMs,
+                "can_next" to s.canNext, "can_prev" to s.canPrev,
+            )
+        }
+        return ok(Json.write(Json.obj(
+            "unit" to svc.store.unitId, "wall" to svc.cluster.prefs.wall,
+            "access" to m.access(), "sessions" to sessions,
+        )) + "\n")
+    }
+
+    /** One transport button on this projector's session (`unit=` sends it to another wall). */
+    private fun mediaAction(q: Map<String, String>, who: String): Reply {
+        val action = q["action"]?.lowercase() ?: return bad("action=${Media.ACTIONS.joinToString("|")}")
+        if (action !in Media.ACTIONS) return bad("action=${Media.ACTIONS.joinToString("|")}")
+        val pkg = q["package"]
+        q["unit"]?.takeIf { it != svc.store.unitId }?.let { unit ->
+            val target = "/api/media?action=$action" + (pkg?.let { "&package=${java.net.URLEncoder.encode(it, "UTF-8")}" } ?: "")
+            return onUnit(unit, target)
+        }
+        if (!svc.media.access()) return err("409 Conflict", "no media control access on this unit")
+        val sent = svc.media.send(action, pkg)
+        return if (sent) ok("ok" to true, "action" to action) else err("404 Not Found", "nothing is playing")
+    }
+
+    /** The room as the phone's projector rail needs it: one row per wall, its colour, lamp and apps. */
+    private fun roomJson(): Json.Obj {
+        val c = svc.cluster
+        val v = c.view()
+        val me = svc.store.unitId
+        val members = (listOfNotNull(svc.store.member(me)) + svc.store.others()).sortedBy { it.wall }
+        val units = members.map { m ->
+            val here = m.unitId == me
+            val lamp = if (here) Json.write(svc.lamp.json()) else svc.memberView.state(m.unitId)["lamp"]
+            Json.obj(
+                "unit" to m.unitId, "name" to m.name, "wall" to m.wall,
+                "accent" to String.format(Locale.ROOT, "#%06x", 0xFFFFFF and Design.accent(m.wall)),
+                "online" to (here || m.wall in v.live),
+                "active" to (m.wall == v.active), "target" to (m.wall == v.state.target),
+                "lamp" to lamp?.let { Json.Raw(it) },
+                "apps" to (if (here) c.prefs.apps.size else null),
+                // The launcher is in front (not an app, Pong or the music screen): per wall, because an
+                // app opens on one projector while the room content keeps running on the others.
+                "front" to (if (here) HomeActivity.current != null else frontOf(svc.memberView.state(m.unitId)["launcher"])),
+                // The app in front of that wall's launcher ("Plex on projector 2"), or empty.
+                "app" to (if (here) CatalogRunner.lastApp else appOf(svc.memberView.state(m.unitId)["launcher"])),
+                "app_label" to (if (here) CatalogRunner.lastAppLabel else appLabelOf(svc.memberView.state(m.unitId)["launcher"])),
+            )
+        }
+        return Json.obj(
+            "unit" to me, "wall" to c.prefs.wall,
+            "clustered" to v.clustered, "active" to v.active, "target" to v.state.target,
+            "running" to Nav.runningId(v.state), "overlay" to v.state.overlay.name.lowercase(),
+            "menu" to v.state.menu,
+            "units" to units,
+        )
+    }
+
+    /**
+     * Whether a peer's launcher is in front, from its cached `/api/launcher` event (null = unknown,
+     * a peer on an older build or one that never answered). Our own writer's format, so a plain match.
+     */
+    private fun frontOf(launcher: String?): Boolean? =
+        launcher?.let { Regex("\"front\":(true|false)").find(it)?.groupValues?.get(1)?.toBoolean() }
+
+    /** The app a peer's launcher has in front, from its cached `/api/launcher` event ("" = none). */
+    private fun appOf(launcher: String?): String =
+        launcher?.let { Regex("\"app\":\"([^\"]*)\"").find(it)?.groupValues?.get(1) } ?: ""
+
+    private fun appLabelOf(launcher: String?): String =
+        launcher?.let { Regex("\"app_label\":\"([^\"]*)\"").find(it)?.groupValues?.get(1) } ?: ""
+
+    /**
+     * One remote key, as if the target wall's IR receiver heard it (the phone's Remote tab).
+     * Only the active wall applies a press, so when the remote points at another wall the key is
+     * relayed there (signed, one hop) instead of being dropped here.
+     */
+    private fun remoteKey(q: Map<String, String>): Reply {
+        val k = Key.values().firstOrNull { it.name.equals(q["key"], ignoreCase = true) }
+            ?: return bad("key=${Key.values().joinToString("|") { it.name.lowercase() }}")
+        val repeat = q["repeat"]?.toIntOrNull()?.coerceIn(0, 20) ?: 0
+        val long = q["long"] == "1" || q["long"] == "true"
+        val target = svc.cluster.view().state.target
+        val here = svc.cluster.prefs.wall
+        if (target >= 0 && target != here) {
+            val unit = svc.store.members().firstOrNull { it.wall == target }?.unitId
+            if (unit != null && unit != svc.store.unitId) {
+                val r = onUnit(unit, "/api/remote/key?key=${k.name.lowercase()}&repeat=$repeat&long=${if (long) 1 else 0}")
+                return if (r.status.startsWith("200")) ok("ok" to true, "key" to k.name.lowercase(), "wall" to target) else r
+            }
+        }
+        // A wall screen other than the launcher is in front (Settings, Room, Kinect, Light,
+        // Music, app picker): it gets the key, not the launcher's reducer behind it.
+        if (KeyBus.press(k)) return ok("ok" to true, "key" to k.name.lowercase(), "wall" to here, "screen" to "wall")
+        svc.cluster.local(k, repeat, long)
+        return ok("ok" to true, "key" to k.name.lowercase(), "wall" to here)
+    }
+
+    /** Move the remote to a wall without opening the menu there (the phone's projector rail). */
+    private fun remoteTarget(q: Map<String, String>): Reply {
+        val w = q["wall"]?.toIntOrNull() ?: return bad("wall=<projector number, 0-based>")
+        svc.cluster.quietTarget(w)
+        return ok("ok" to true, "target" to w)
     }
 
     private fun history(minutes: Int): Reply {
@@ -1752,10 +2405,15 @@ object Assets {
         "html" to "text/html", "js" to "text/javascript", "mjs" to "text/javascript", "css" to "text/css",
         "svg" to "image/svg+xml", "json" to "application/json", "png" to "image/png", "ico" to "image/x-icon",
         "webmanifest" to "application/manifest+json", "txt" to "text/plain",
+        "glsl" to "text/plain", "md" to "text/markdown", "webp" to "image/webp", "jpg" to "image/jpeg", "ogg" to "audio/ogg",
+        "mp3" to "audio/mpeg", "wav" to "audio/wav", "ttf" to "font/ttf",
     )
     private val cache = java.util.concurrent.ConcurrentHashMap<String, Asset>()
 
     fun has(ctx: android.content.Context, name: String) = get(ctx, name, false) != null
+
+    /** A web asset as text (`engine/CONTRACT.md` for MCP), or null. */
+    fun text(ctx: android.content.Context, name: String): String? = get(ctx, name, false)?.bytes?.toString(Charsets.UTF_8)
 
     private fun read(ctx: android.content.Context, path: String): ByteArray? =
         try { ctx.assets.open(path).use { it.readBytes() } } catch (e: IOException) { null }

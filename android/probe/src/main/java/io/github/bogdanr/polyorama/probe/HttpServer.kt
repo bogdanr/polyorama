@@ -133,11 +133,11 @@ class HttpServer(private val ctx: Context, private val port: Int) : Thread("prob
         method == "POST" && path == "/lamp/fast-on" -> ok(Probes.fastOn())
         method == "GET" && path == "/lamp" -> ok("${Sys.PROP_GUARD}=${Sys.getprop(Sys.PROP_GUARD)} bl_power=${Sys.read(Sys.BL)} fan=${Sys.read("/sys/devices/platform/fan_ctrl/debug_fantrl")} pq19=${runCatching { TvServer.getBacklight() }.getOrDefault(-1)}\n")
 
-        method == "GET" && path == "/tv" -> ok(TvServer.report())
+        method == "GET" && path == "/tv" -> ok(TvServer.report(ctx))
         method == "POST" && path == "/tv/pq" -> ok(TvServer.httpSetPq(q["id"]?.toIntOrNull(), q["v"]?.toIntOrNull()))
         method == "POST" && path == "/tv/mode" -> ok(TvServer.httpSetMode(q["name"]))
         method == "POST" && path == "/tv/mirror" -> ok(TvServer.httpSetMirror(q["v"]?.toIntOrNull()))
-        method == "POST" && path == "/tv/power" -> ok(TvServer.httpSetPowerMode(q["mode"]?.toIntOrNull()))
+        method == "POST" && path == "/tv/power" -> ok(TvServer.httpSetPowerMode(ctx, q["mode"]?.toIntOrNull()))
         method == "GET" && path == "/tv/backlight" -> ok("pq19=${runCatching { TvServer.getBacklight() }.getOrElse { "error ${it.message}" }}\n")
         method == "POST" && path == "/tv/backlight" -> ok(TvServer.httpBacklightPulse(q["off_ms"]?.toIntOrNull()))
         method == "POST" && path == "/tv/strobe" ->

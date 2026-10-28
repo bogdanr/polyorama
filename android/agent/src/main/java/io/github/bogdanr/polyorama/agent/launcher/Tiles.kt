@@ -74,15 +74,21 @@ object Tiles {
             ADD_APP -> Card(id, Art.Line(Icon.APP), s(R.string.card_add_app), s(R.string.card_add_app_hint), Action.ADD_APP)
             SYSTEM -> Card(id, Art.Line(Icon.GEAR), s(R.string.card_system), s(R.string.card_system_hint), Action.SYSTEM)
             Catalog.AMBIENT -> Card(id, Art.Line(Icon.WAVES), s(R.string.item_ambient), hint ?: s(R.string.item_ambient_hint), Action.ITEM, off = off)
-            else -> {
+            else -> io.github.bogdanr.polyorama.core.mood.MoodRegistry.get(id)?.manifest?.let { m ->
+                // An installed mood (content packs v5): its own name and hint, in the wall's language.
+                val lang = io.github.bogdanr.polyorama.agent.scene.SceneText.lang(ctx)
+                Card(id, Art.Line(Icon.SPARK), m.title(lang), hint ?: m.hintText(lang), Action.ITEM, off = off)
+            } ?: run {
                 val (icon, name, h) = when (id) {
                     "ghosts" -> Triple(Icon.GHOST, R.string.scene_ghosts, R.string.item_ghosts_hint)
                     "cemetery" -> Triple(Icon.GRAVE, R.string.scene_cemetery, R.string.item_cemetery_hint)
                     "sun" -> Triple(Icon.SUN, R.string.scene_sun, R.string.item_sun_hint)
                     "moon" -> Triple(Icon.MOON, R.string.scene_moon, R.string.item_moon_hint)
                     "gallery" -> Triple(Icon.FRAME, R.string.scene_gallery, R.string.item_gallery_hint)
+                    "jungle" -> Triple(Icon.WAVES, R.string.scene_jungle, R.string.item_jungle_hint)
                     Catalog.MUSIC -> Triple(Icon.PULSE, R.string.item_music, R.string.item_music_hint)
                     Catalog.CONSTELLATION -> Triple(Icon.SPARK, R.string.scene_constellation, R.string.item_constellation_hint)
+                    Catalog.VARMINTS -> Triple(Icon.BUG, R.string.scene_varmints, R.string.item_varmints_hint)
                     Catalog.PONG -> Triple(Icon.PONG, R.string.item_pong, R.string.item_pong_hint)
                     "embers" -> Triple(Icon.SPARK, R.string.scene_embers, R.string.item_embers_hint)
                     "skin" -> Triple(Icon.LAMP, R.string.scene_skin, R.string.item_skin_hint)

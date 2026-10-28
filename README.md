@@ -47,6 +47,7 @@ Cheap Android projectors are sold as TVs. Polyorama treats them as pixels.
 | Cluster: any wall controls all | **Working** |
 | Home Assistant integration (HACS) | **Working** |
 | Generative scenes (Ghosts, Cemetery) | **Working** |
+| Photo gallery (Immich) and curated art collections | **Working** |
 | Projector as a Home Assistant light (colour, brightness, shape) | **Working** |
 | Synchronized panoramic video (M1) | Coming |
 | More ambient scenes | In progress |
@@ -99,35 +100,120 @@ That's it. The agent starts at boot, becomes HOME, and begins guarding the lamp.
 
 ## The web UI
 
-Every wall serves the same web UI on port `8400`, so any phone on the LAN can control the whole installation from one address — no app to install, no account, no cloud.
+Every wall serves the same app on port `8400`, so any phone on the LAN can control the whole installation from one address: no app to install, no account, no cloud. It has five sections. On a phone they sit in a bottom bar, with the open section's pages as chips at the top. On a computer they are a side bar that lists the pages of the open section.
 
-- **Projectors** — every wall with its live state (on / standby / offline), name, wall position and guard state (`ok`, or what stops a safe standby and how to fix it).
-- **Show** — presets, scenes and effects; run one on a single wall or on all of them at once.
-- **Status** — every projector on one page: live telemetry over Server-Sent Events, graphs of temperature, CPU, fan, free RAM and Wi-Fi, and timelines of the temperature alarm and the lamp. The time span grows with the recorded history (10 minutes up to 24 hours); the history survives restarts.
-- **Settings** — the cluster-wide settings on top, then the settings of the projector picked in the switcher (name, wall position, picture, projection, auto keystone, overrides).
-- **Members** — the cluster's projectors, projectors found on the network, add / remove, new cluster secret.
-- **Security** — an optional 4–8 digit PIN gates the mutating calls; paired clients can be listed and revoked.
+- **Now**: the **Remote** (point the keys at a wall, D-pad, what is playing) and **Projectors** (every wall's live state, wake / standby / identify, and its guard state: `ok`, or what stops a safe standby and how to fix it).
+- **Play**: **Scenes & presets** (run one on a single wall or on all of them), **Music** visuals, **Light** (the projector as a lamp), **Constellation** (life journey) and **Games** (when a Kinect is present).
+- **Library**: **Moods**, **Art** collections for the gallery (see [Art gallery](#art-gallery)) and **Photos** (Immich).
+  - Moods is the Studio. Its first screen lists what is installed (try it on the walls, download, remove), live AI sessions, light shapes, built-in scenes and examples. Opening a mood gives the workspace: chat, stage, knobs, code, install.
+- **Room**: the room, from one plan (see [Room and Planner](#room-and-planner)).
+  - **3D plan**: the Planner, with its own Room, Devices and Results panels (walls, openings, furniture; projectors and Kinects; brightness, sharpness, overlaps, Kinect coverage). **Focus** hides the navigation and goes full screen; **Panel ⇥** folds the side panel away.
+  - **Easy**: the unfolded room; drag a tile to where it points.
+  - **Advanced**: per picture objects, corners and grids, with the alignment grid on the walls.
+  - **Sensors**: each Kinect's live view, calibration and placement.
+- **System**: everything about the installation itself.
+  - **Status**: live telemetry over Server-Sent Events; graphs of temperature, CPU, fan, free RAM and Wi-Fi; timelines of the alarm and the lamp; connection incidents; each projector's log and crash reports.
+  - **Projectors & rooms**: members, rooms (create, rename, delete, assign), adding a projector, new cluster secret.
+  - **Settings**: the cluster-wide settings, then those of the projector picked in its switcher.
+  - **Security**: PIN, paired phones and tokens.
+  - **Developer**: versions, the MCP line for your own AI tool, the `poly` tool.
 
-The projector switcher is on every page: the wall serving the page relays the calls to the projector you picked, with the same login, so one address configures every wall.
+Pages that act on one projector have their own switcher. The wall serving the page relays the calls to the projector you picked, with the same login, so one address configures every wall. Old links still work: `/planner/` opens Room › Plan, `/studio/` opens Library › Moods, and the one-page hashes (`#room`, `#settings`, …) land on their new pages.
 
-The interface is dark, matches the wall's design tokens, and speaks English and Romanian (the terms come straight from the launcher's own strings, so the phone and the wall never disagree).
+The interface is dark and matches the wall's design tokens. It speaks English and Romanian: the terms come straight from the launcher's own strings, so the phone and the wall never disagree.
 
-### Planner
+### Music visuals
 
-`http://<projector>:8400/planner/` (linked from the Room page) is a 3D room planner for deciding where projectors and Kinects go *before* you mount anything. It runs entirely in the browser (three.js, no build step) and also works from any static web server, no projector needed.
+Play › Music shows projectM visuals that listen to the room. Every projector starts with a **starter set** of ten, in `android/agent/src/main/assets/musicviz` (see its `CREDITS.md`).
+- **How they were picked:** projectM's 9,795-preset "Cream of the Crop" pack was rendered and measured with our own projectM build. The ten were picked for cost on the HY300, no strobing, how they look on a wall, and range (energetic, flowing, calm, dark).
+- **Sort:** moves a visual to another mood group on every wall.
+- **A bigger pack of your own** stays out of git, since MilkDrop presets carry no licence:
+
+```
+android/tools/poly music-pull            # a projector's presets -> android/musicviz/presets.local ($POLY_PRESETS)
+android/tools/poly music-push [--delete] # that folder -> every projector (only what differs)
+```
+
+Play › Light has a live **preview** of one wall, drawn with the projector's own lamp and shape shaders, so a light can be designed with the projectors off.
+
+### Working with the projectors off
+
+The app keeps what the projectors last said in the browser. You can open it while they are off (or from a computer with `android/tools/poly serve`), see the last known state, and keep designing:
+
+- **Room plan**: kept as a draft.
+- **Moods**: the Studio previews in the browser.
+- **Light**: the preview shows the lamp; the Sun and Moon looks are kept as drafts.
+- **Music**: the starter set and your own pack can be browsed and sorted; favourites and moods are kept as drafts.
+- **Presets**, **art collections** and shared settings: kept as drafts.
+
+Live pages (the remote, power, music visuals, light, Kinect views) say that they need a projector, above whatever the projectors said last. With no projector, `poly serve` still lists the built-in art collections. When one answers again, a **Pending changes** bar lists the drafts, and *Apply all* sends them. If the room plan was changed elsewhere meanwhile, the Planner asks which one to keep.
+
+```
+android/tools/poly serve                        # finds a projector ($POLY_HOST, else _polyorama._tcp on the LAN), keeps looking; offline meanwhile
+android/tools/poly serve --proxy http://p1:8400 # always this one
+android/tools/poly serve --offline               # no projector at all
+```
+
+Web UI tests (every page on a desktop and a phone, plan sync, offline drafts): `python3 android/agent/src/test/web/run.py`.
+
+### Room and Planner
+
+Room › 3D plan is the Planner: one room document per room, kept by the projectors (`GET/POST /api/room/plan`, cluster key `plan.<room>`), so every phone and browser opens the same plan. Use it to decide where projectors and Kinects go *before* you mount anything, and to keep the walls in step with the room afterwards.
+
+- **Saving**: every change is saved on the projectors after a short pause. The chip next to the room name says *Saved*, *Draft* (no projector answers) or *Changed elsewhere* (keep mine / take theirs).
+- **Apply to walls**: turns the plan into the walls' layout, as one step that can be undone from the room history.
+  - Projectors: surface, order and rotation (the Easy layout).
+  - Objects inside each picture: starting shapes in Advanced.
+  - Kinects: their wall, position, turn and the room's size.
+- **Easy changes**: when you move projectors there (or a sensor does), the plan offers to follow the walls.
+
+It runs entirely in the browser (three.js, no build step), and also works from any static web server with no projector.
 
 - **Room**: start from a template (rectangle, L, U) or draw corner by corner; set the height and the 3D room appears. Walls can be slanted or curved; add doors, windows, passages, no-projection zones, pillars, beams, furniture and a movable person (everything solid casts shadows).
 - **Devices**: 1–10 projectors and 1–10 Kinects, added from model cards. Each stands at any point on the floor plus a height: *Tripod* or *Hung from the ceiling* (hanging flips the device upside down and puts it just below the ceiling; Kinects can hang upside down too). Move it by dragging (plan or 3D arrows; the height badge or the blue arrow for up/down), turn it with the compass dial or the 3D rings, or tap "Aim at…" and then a wall. Keys: arrows, PgUp/PgDn, Q/E, W/S.
 - **Place by the picture**: drag a projector's lit image (on a wall bar or floor rectangle in the plan, or directly in 3D) and the projector follows, keeping its angles and never leaving the room; it can follow the image round a corner. Drag the image's corners, use the wheel, pinch or +/− to resize it (the projector moves back or forward; digital zoom is optional). Images close to each other snap edge to edge (or with a chosen blend overlap), align, or stack; Alt turns snapping off. Overlaps are allowed (projection mapping, stacking) and listed with how much brighter they are.
 - **Overlaps and clutter**: overlapping Kinect IR patterns (red) and projector images (amber) are hatched live while you move or turn devices, listed under each device and summed up in a pill; *Spread Kinects* turns them apart a little. A *Show* menu picks which lines are drawn (all, selected only, none; image outlines, light beams, Kinect cones, labels) and can cast each Kinect's IR dot pattern into the room (v2: a soft glow). The eye in the Devices list hides single devices.
-- **Apply to my room**: opened from a unit (`http://<unit>:8400/planner/`), the File menu links each Planner projector to a real unit and sends its Easy layout (surface, order, rotation) plus the objects inside each picture as Advanced starting shapes, as one step that can be undone on the Room screen. *Open my room* goes the other way and builds projectors from the current Easy layout.
+- **Apply to walls** links each Planner projector (and Kinect) to a real unit; *Open my room* (File menu) goes the other way and builds projectors from the current Easy layout.
 - **Objects**: pillars, beams and furniture receive light (counted separately as "On objects"); per object the picture can continue, be blacked out, dimmed or outlined (projection mapping).
 - **Models**: HY300, HY450 Max and "Define your own projector…" (resolution, throw ratio, lens offset, lumens, uniformity, with a live preview); Kinect v1 (supported) and Kinect v2 (simulation only, it needs USB 3.0). Results shows what the same layout would give with Kinect v2 and can switch all Kinects in one step.
 - **Results**: a *Realistic* view (the room in the dark, each projector painting its own colour, overlaps adding up) and an *Analyse* view with lux, cd/m², px/cm, overlap, shadow and Kinect coverage maps (one scale per walls / floor / ceiling); per-projector image size and a gain that matches its neighbours; warnings in plain words that select the device they name.
 - Examples (File menu): the 360° rig, an L-room, a large basement room with a column and beams.
-- Saved in the browser; export / import JSON and share the whole scene as a link.
+- Saved on the projectors (and in the browser); export / import JSON and share the whole scene as a link.
 
 The HY300 / HY450 Max numbers are estimates until measured. Kernel tests: `python3 android/agent/src/test/planner/run.py` (headless Chromium).
+
+## Art gallery
+
+The *Galerie* scene shows your Immich photos, and it also hangs **art collections**: paintings and photographs from museums and from any image link, in a frame chosen for each collection, with a small museum label beside each work.
+
+- **Collections are small files.** One `.polygallery.json` holds the collection's name, its look and its works: an image URL, the title, artist, year, a short description (EN/RO), the credit, a link to the work's page and, optionally, the real size in cm. No images are stored or shipped: every projector fetches the works itself.
+- **Built in:** Famous Portraits, Historic Photographs, Architecture in Painting, Irving Penn, Impressionists, Japanese Prints, Dutch Golden Age, Romanian Painters, Helmut Newton (Big Nudes), Monumental Paintings, Night Terrors (Halloween), Architecture in Photographs, Post-Impressionists, Romantic Landscapes, Early Modern and Abstract, and The Universe from NASA and ESA. Each holds one medium (paintings, photographs or prints) and, where a museum record gives it, the work's real size. They are links only. Edit one and your version replaces it on every wall; *Reset* brings the original back.
+- **The look of each collection:** frame (black satin, white lacquer, natural oak, dark walnut, carved gold leaf, baroque gilt (wide, carved, with corner and middle cartouches, for monumental paintings), Italian cassetta, Dutch ebony ripple, white and gold, brushed silver, a shadow box, a flat colour you pick, or none: the bare work, without a passepartout either), frame width, passepartout width (5 % steps up to 80 % of the work's short side, 10 % by default) and colour (six tones chosen for a projected wall), works per wall (1–4), how much of the wall's height they may take (up to the full projection), shuffled or in your order, how long each work stays, brightness, and the label on/off with its size. A single work can override the frame.
+- **The label** is plain white text on the wall, no panel: the title in an italic serif (Cormorant Garamond), artist and year, the description and the credit in a geometric sans (Jost; both fonts are OFL and bundled). It sits beside the work, or under it when the column is narrow, and is only as large as it needs to be readable.
+- **Hung like a museum.**
+  - **Period frames:** with the frame set to *Period*, each work gets the frame of its time and school: an Italian *cassetta* before 1600, Dutch ebony ripple for 17th-century Dutch and Flemish painting, Baroque gilding for the 17th–18th century, carved gold for the 19th, white and gold for the Impressionists, thin black for photographs and natural wood for prints. Any work can override it.
+  - **Passepartouts only for works on paper:** a collection says what its works are (paintings, photographs, prints, drawings). Paintings hang in their frame, which brings its own liner as real frames do (a gilt fillet on Baroque and Dutch frames, linen on 19th-century ones); photographs, prints and drawings get a passepartout, kept just below the work's white so it never outshines it on a projector.
+  - **Labels in museum order:** ARTIST, *Title, date*, then the text.
+  - **Room text:** a collection opens with its title and introduction on the main wall.
+  - **Projector-aware tone:** a gentle exposure toward a common level (±0.5 EV) and lifted deep shadows, so dark Old Masters keep their detail above the projector's grey black (per collection: museum, as scanned, vivid).
+  - **Museum height:** with the picture's width and its height above the floor measured on the Room page, works are centred at 145 cm, as in a museum.
+- **Never cropped.** A work keeps its proportions: the frame is built around it.
+- **Realistic frames.** Each frame is a real moulding profile (coves, beads, bevels, carving) lit by a picture light from above, with real wood (CC0 scans from ambientCG), gold leaf and brushed metal; it casts its shadow onto the passepartout and the work. One shader (`assets/web/gallery/frame.frag`) draws them on the walls and in the web editor's preview, so the preview is what the walls show. `http://<projector>:8400/gallery/frames.html` shows every frame side by side.
+- **Real size.** Measure the width of each projector's picture and enter it on the Room page. With the gallery's `size` set to *Real size*, works with a known size hang at their real size, shrunk only when they don't fit.
+- **Curating:** on the **Art** page, search The Met and Wikimedia Commons and add works with one click, paste an image address or a Met or Commons page, edit the label texts, reorder, and preview the look with the walls' fonts.
+- **Offline and fast start.** Every projector keeps a small copy of each work it showed (~1600 px, ~300 KB; cluster setting `art_cache_mb`, 300 MB by default). It asks its peers first, so a cluster downloads each work once and the walls cover each other when the internet is down. *Keep offline* fetches a whole collection ahead of time. A link that has gone is skipped and reported as broken.
+- **Sharing:** *Export* saves the collection file; *Import a file* or *Import from a link* adds one to every wall. Collections replicate across the cluster like mood packs.
+
+```sh
+GET  /api/art                          collections (slot, works, offline and broken counts) + cache
+GET  /api/art/<id>                     the collection file (export)
+POST /api/art/install[?url=]           save a collection (body or a shared link) on every wall
+POST /api/art/<id>/delete | offline    remove everywhere | fetch every work now
+GET  /api/art/search?source=met|commons&q=   open-access works, ready to add
+POST /api/scene?id=gallery&collection=a1      show a collection (a1..a20 built in, a21..a32 yours)
+```
+
+From a checkout: `tools/poly art-check <file>` validates a collection and checks that every link still answers (no projector needed); `poly art-install`, `poly art-export` and `poly art-list` talk to the cluster.
 
 ## Cluster
 
@@ -215,11 +301,35 @@ GET  /api/events?scope=cluster every member's events as {unit_id, data}
 POST /api/scene?id=ghosts[&seed=][&<setting>=<option>]   start on every wall
 GET  /api/light                the lamp: on, brightness, rgb/temp, mask, fade, transition, content
 POST /api/light?on=&brightness=&rgb=&mask=&fade=&transition=&content=   set the lamp (on=1 lights the lamps, on=0 turns them off)
+GET  /api/room                 the walls' layout: each projector's surface, row, column, rotation, picture
+GET  /api/room/plan[?room=]    the room's 3D plan {rev, doc} (Planner document, format polyorama.room3d); 404 = none yet
+POST /api/room/plan            {doc, rev} save it (rev = what you read, 0 = none; 409 + theirs on a conflict);
+                               + apply=1, spots=, features=, room_rev= also sets the walls (what Apply to walls sends)
+GET  /api/music                music visuals: file, title, mood, fav, thumb; what plays; groups
+POST /api/music/play?file=&group=   show a visual on every wall (group: all|favs|calm|flow|energetic|dark|strobe)
+POST /api/music/fav?file=&on=0|1    favourites (shared by every wall)
+POST /api/music/mood?file=&mood=[&all=1]   move a visual to a mood group (all=1: every wall)
+GET  /api/music/files          the preset folder: path, size, sha256 (*.milk, catalog.tsv, thumbs/*.jpg)
+GET  /api/music/file?path=     one file;  POST it (octet-stream body) to add/replace, &delete=1 to remove (this wall only)
+GET  /shapes/<id>.glsl, /masks/<id>.png   the lamp's shapes and image masks (the Light page's preview draws them)
 POST /api/pair/start|finish    pairing code -> long-lived token
 POST /api/auth/login?pin=      web UI session
 ```
 
 GETs are open on the LAN; mutating calls are open until you set a PIN, then they need a caller. The API is LAN-only and nothing is exposed to the internet.
+
+**AI agents (MCP).** Every projector is also an MCP server at `http://<projector>:8400/mcp`. Make a token under System › Security, then:
+
+```
+claude mcp add --transport http polyorama http://<projector>:8400/mcp --header "Authorization: Bearer <token>"
+```
+
+- **Tools** (defined in `android/agent/src/main/assets/web/engine/tools.json`, with what each does and when to use it):
+  - mood making: `contract`, `open_session`, `write_file`, `render_mood`, `try_mood`, `install_mood` and the others;
+  - the room: `room_plan`, `save_room_plan`;
+  - music visuals: `music_visuals`, `play_music_visual`, `set_music_mood`.
+- **What agents can't do:** saving a plan never moves the walls, because Apply to walls stays the user's step. Strobe visuals only play when asked.
+- **Without MCP:** a script or agent with shell access can use this REST API, or `android/tools/poly`. Run `poly -h` for the commands: moods, art collections, `music-pull` / `music-push`, and `serve`.
 
 ## Firmware facts and safety
 

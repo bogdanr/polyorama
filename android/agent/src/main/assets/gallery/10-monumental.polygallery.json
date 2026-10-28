@@ -1,0 +1,565 @@
+{
+ "format": "polyorama.gallery",
+ "version": 1,
+ "id": "monumental",
+ "name": {
+  "en": "Monumental Paintings",
+  "ro": "Picturi monumentale"
+ },
+ "description": {
+  "en": "Canvases big enough to fill a whole wall, each over six square metres: coronations, shipwrecks, battles and dreams, painted at life size or larger.",
+  "ro": "Pânze cât un perete întreg, fiecare de peste șase metri pătrați: încoronări, naufragii, bătălii și vise, pictate în mărime naturală sau mai mari."
+ },
+ "curator": "Polyorama",
+ "look": {
+  "frame": {
+   "color": "#111111",
+   "style": "baroque",
+   "width": 0.11
+  },
+  "mat": {
+   "color": "#f3f1ec",
+   "width": 0
+  },
+  "label": {
+   "show": true,
+   "size": 1.0
+  },
+  "perWall": 1,
+  "order": "sequence",
+  "paceS": 300,
+  "brightness": 1.0,
+  "height": 0.98,
+  "medium": "painting"
+ },
+ "items": [
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/The_Garden_of_Earthly_Delights_by_Bosch_High_Resolution_2.jpg?width=1920",
+   "title": "The Garden of Earthly Delights",
+   "artist": "Hieronymus Bosch",
+   "year": "1490–1500",
+   "description": {
+    "en": "Opened out, Bosch's triptych runs over 3 m: Eden on the left, a crowded garden of strange pleasures in the middle, and a burning, nightmarish hell on the right.",
+    "ro": "Deschis, tripticul lui Bosch are peste 3 m: Edenul în stânga, o grădină plină de plăceri ciudate în mijloc și un iad în flăcări, ca un coșmar, în dreapta."
+   },
+   "credit": "Museo del Prado, Madrid · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:The_Garden_of_Earthly_Delights_by_Bosch_High_Resolution_2.jpg",
+   "size": [
+    325.5,
+    185.8
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Les_Noces_de_Cana_-_Paolo_Veronese_-_Mus%C3%A9e_du_Louvre_Peintures_INV_142_%3B_MR_384.jpg?width=1920",
+   "title": "The Wedding at Cana",
+   "artist": "Paolo Veronese",
+   "year": "1562–1563",
+   "description": {
+    "en": "The largest painting in the Louvre, almost 10 m wide: a Venetian banquet with more than a hundred guests, musicians in front and Christ quietly at the centre.",
+    "ro": "Cel mai mare tablou din Luvru, lat de aproape 10 m: un ospăț venețian cu peste o sută de oaspeți, muzicanți în prim-plan și Hristos, discret, în centru."
+   },
+   "credit": "Musée du Louvre, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Les_Noces_de_Cana_-_Paolo_Veronese_-_Mus%C3%A9e_du_Louvre_Peintures_INV_142_%3B_MR_384.jpg",
+   "size": [
+    994.0,
+    677.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Jacopo_Tintoretto_021.jpg?width=1920",
+   "title": "Crucifixion",
+   "artist": "Jacopo Tintoretto",
+   "year": "1565",
+   "description": {
+    "en": "Calvary as a crowded working site: men haul ropes, dig and raise the thieves' crosses while Christ hangs above in a pale halo. More than 12 m wide, it fills a whole wall of the Sala dell'Albergo.",
+    "ro": "Golgota ca un șantier aglomerat: oamenii trag de frânghii, sapă și ridică crucile tâlharilor, iar Hristos atârnă deasupra, într-un nimb palid. Lată de peste 12 m, pânza acoperă un perete întreg al Sălii Albergo."
+   },
+   "credit": "Scuola Grande di San Rocco, Venice · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Jacopo_Tintoretto_021.jpg",
+   "size": [
+    1224.0,
+    536.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/The_Feast_in_the_House_of_Levi_(edited).jpg?width=1920",
+   "title": "The Feast in the House of Levi",
+   "artist": "Paolo Veronese",
+   "year": "1573",
+   "description": {
+    "en": "Christ dines under three great arches among soldiers, jesters, servants and dogs, more than 13 m of Venetian pageant. The Inquisition objected, so Veronese simply renamed his Last Supper.",
+    "ro": "Hristos cinează sub trei arcade uriașe, printre soldați, bufoni, servitori și câini: peste 13 m de fast venețian. Inchiziția a protestat, așa că Veronese și-a redenumit pur și simplu Cina cea de Taină."
+   },
+   "credit": "Gallerie dell'Accademia, Venice · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:The_Feast_in_the_House_of_Levi_(edited).jpg",
+   "size": [
+    1309.0,
+    560.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Peter_Paul_Rubens_-_Raising_of_the_Cross_(Cathedral_of_Antwerp).jpg?width=1920",
+   "title": "The Elevation of the Cross",
+   "artist": "Peter Paul Rubens",
+   "year": "1610–1611",
+   "description": {
+    "en": "Straining men heave the cross upright, the diagonal running across the whole centre panel, while mourners and Roman horsemen fill the wings. Open, the triptych is over 6 m wide and 4.6 m tall.",
+    "ro": "Bărbați încordați ridică crucea, iar diagonala ei străbate tot panoul central; aripile sunt pline de femei îndurerate și călăreți romani. Deschis, tripticul are peste 6 m lățime și 4,6 m înălțime."
+   },
+   "credit": "Cathedral of Our Lady, Antwerp · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Peter_Paul_Rubens_-_Raising_of_the_Cross_(Cathedral_of_Antwerp).jpg",
+   "size": [
+    639.0,
+    462.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/La_ronda_de_noche,_por_Rembrandt_van_Rijn.jpg?width=1920",
+   "title": "The Night Watch",
+   "artist": "Rembrandt van Rijn",
+   "year": "1642",
+   "description": {
+    "en": "A militia company bursts into motion instead of posing. At about 4.5 by 3.8 m, Rembrandt's shafts of light pick out the captain, his lieutenant and a glowing girl.",
+    "ro": "O companie de gardă civilă pornește la drum în loc să pozeze. Pe cei 4,5 pe 3,8 m, lumina lui Rembrandt scoate în față căpitanul, locotenentul și o fetiță luminoasă."
+   },
+   "credit": "Rijksmuseum, Amsterdam · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:La_ronda_de_noche,_por_Rembrandt_van_Rijn.jpg",
+   "size": [
+    453.5,
+    379.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Las_Meninas,_by_Diego_Vel%C3%A1zquez,_from_Prado_in_Google_Earth.jpg?width=1920",
+   "title": "Las Meninas",
+   "artist": "Diego Velázquez",
+   "year": "1656",
+   "description": {
+    "en": "The little infanta, her maids, a dwarf, a dog and the painter himself, at his 3 m tall canvas. The king and queen appear only as a reflection in the mirror.",
+    "ro": "Mica infantă, domnișoarele ei, o pitică, un câine și pictorul însuși, la pânza lui înaltă de 3 m. Regele și regina apar doar ca reflex în oglinda din fund."
+   },
+   "credit": "Museo del Prado, Madrid · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Las_Meninas,_by_Diego_Vel%C3%A1zquez,_from_Prado_in_Google_Earth.jpg",
+   "size": [
+    281.5,
+    320.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Le_Serment_des_Horaces_-_Jacques-Louis_David_-_Mus%C3%A9e_du_Louvre_Peintures_INV_3692_%3B_MR_1432.jpg?width=1920",
+   "title": "Oath of the Horatii",
+   "artist": "Jacques-Louis David",
+   "year": "1784",
+   "description": {
+    "en": "Three brothers swear to fight for Rome while the women collapse in grief. Over 4 m wide, the scene is staged like a frieze, all hard lines and clear light.",
+    "ro": "Trei frați jură să lupte pentru Roma, iar femeile se prăbușesc de durere. Lată de peste 4 m, scena e construită ca o friză, din linii ferme și lumină clară."
+   },
+   "credit": "Musée du Louvre, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Le_Serment_des_Horaces_-_Jacques-Louis_David_-_Mus%C3%A9e_du_Louvre_Peintures_INV_3692_%3B_MR_1432.jpg",
+   "size": [
+    425.0,
+    330.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/The_Intervention_of_the_Sabine_Women_-_David_(Louvre_INV_3691).jpg?width=1920",
+   "title": "The Intervention of the Sabine Women",
+   "artist": "Jacques-Louis David",
+   "year": "1799",
+   "description": {
+    "en": "Hersilia throws her arms wide between her Roman husband and her Sabine father, babies at their feet, to stop the battle. About 5.2 m wide, it was David's plea for reconciliation after the Terror, begun once he left prison.",
+    "ro": "Hersilia își deschide brațele între soțul ei roman și tatăl ei sabin, cu prunci la picioarele lor, ca să oprească lupta. Lată de circa 5,2 m, pânza e îndemnul lui David la împăcare după Teroare, început după ieșirea din închisoare."
+   },
+   "credit": "Musée du Louvre, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:The_Intervention_of_the_Sabine_Women_-_David_(Louvre_INV_3691).jpg",
+   "size": [
+    522.0,
+    385.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Antoine-Jean_Gros_-_Bonaparte_Visiting_the_Plague_Victims_of_Jaffa.jpeg?width=1920",
+   "title": "Bonaparte Visiting the Plague Victims of Jaffa",
+   "artist": "Antoine-Jean Gros",
+   "year": "1804",
+   "description": {
+    "en": "Napoleon touches a plague sore in a Jaffa mosque turned hospital, like a king healing by hand. Propaganda on a 7 m canvas, painted with real feeling for the sick.",
+    "ro": "Napoleon atinge rana unui ciumat într-o moschee din Jaffa transformată în spital, ca un rege vindecător. Propagandă pe o pânză de 7 m, dar pictată cu milă."
+   },
+   "credit": "Musée du Louvre, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Antoine-Jean_Gros_-_Bonaparte_Visiting_the_Plague_Victims_of_Jaffa.jpeg",
+   "size": [
+    715.0,
+    523.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Le_Sacre_de_Napol%C3%A9on_-_Jacques-Louis_David_-_Mus%C3%A9e_du_Louvre_Peintures_INV_3699_%3B_MR_1437.jpg?width=1920",
+   "title": "The Coronation of Napoleon",
+   "artist": "Jacques-Louis David",
+   "year": "1805–1807",
+   "description": {
+    "en": "Nearly 10 by 6 m of Notre-Dame pageantry: Napoleon, already crowned, lifts a crown for Joséphine while the Pope and the whole court look on.",
+    "ro": "Aproape 10 pe 6 m de fast în Notre-Dame: Napoleon, deja încoronat, ridică o coroană pentru Joséphine, sub privirile papei și ale întregii curți."
+   },
+   "credit": "Musée du Louvre, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Le_Sacre_de_Napol%C3%A9on_-_Jacques-Louis_David_-_Mus%C3%A9e_du_Louvre_Peintures_INV_3699_%3B_MR_1437.jpg",
+   "size": [
+    979.0,
+    621.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/JEAN_LOUIS_TH%C3%89ODORE_G%C3%89RICAULT_-_La_Balsa_de_la_Medusa_(Museo_del_Louvre,_1818-19).jpg?width=1920",
+   "title": "The Raft of the Medusa",
+   "artist": "Théodore Géricault",
+   "year": "1818–1819",
+   "description": {
+    "en": "Survivors of a real shipwreck pile up toward a far-off sail. Géricault gave a scandal 7 m of canvas and life-size bodies, as if it were an ancient tragedy.",
+    "ro": "Supraviețuitorii unui naufragiu real se adună spre o pânză zărită în depărtare. Géricault a dat unui scandal 7 m de pânză și trupuri în mărime naturală."
+   },
+   "credit": "Musée du Louvre, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:JEAN_LOUIS_TH%C3%89ODORE_G%C3%89RICAULT_-_La_Balsa_de_la_Medusa_(Museo_del_Louvre,_1818-19).jpg",
+   "size": [
+    716.0,
+    491.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Sc%C3%A8ne_des_massacres_de_Scio,_Eug%C3%A8ne_Delacroix_-_Mus%C3%A9e_du_Louvre_Peintures_INV_3823_%3B_C3.jpg?width=1920",
+   "title": "Scenes from the Massacres at Chios",
+   "artist": "Eugène Delacroix",
+   "year": "1824",
+   "description": {
+    "en": "Exhausted Greek families sprawl in the foreground while a Turkish horseman drags off a woman and smoke rises over the island. Over 4 m tall, it shocked the Salon of 1824 with its raw colour and despair.",
+    "ro": "Familii grecești istovite zac în prim-plan, un călăreț turc târăște o femeie, iar deasupra insulei se ridică fum. Înaltă de peste 4 m, pânza a șocat Salonul din 1824 prin culoarea crudă și disperare."
+   },
+   "credit": "Musée du Louvre, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Sc%C3%A8ne_des_massacres_de_Scio,_Eug%C3%A8ne_Delacroix_-_Mus%C3%A9e_du_Louvre_Peintures_INV_3823_%3B_C3.jpg",
+   "size": [
+    354.0,
+    419.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/La_Mort_de_Sardanapale_-_Eug%C3%A8ne_Delacroix_-_Mus%C3%A9e_du_Louvre_Peintures_RF_2346.jpg?width=1920",
+   "title": "The Death of Sardanapalus",
+   "artist": "Eugène Delacroix",
+   "year": "1827",
+   "description": {
+    "en": "The besieged Assyrian king watches calmly from his bed as his women, horses and treasures are destroyed. A 5 m whirl of red and gold that shocked the Salon.",
+    "ro": "Regele asirian asediat privește calm, din pat, cum îi sunt nimicite femeile, caii și comorile. Un vârtej de roșu și auriu, lat de 5 m, care a șocat Salonul."
+   },
+   "credit": "Musée du Louvre, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:La_Mort_de_Sardanapale_-_Eug%C3%A8ne_Delacroix_-_Mus%C3%A9e_du_Louvre_Peintures_RF_2346.jpg",
+   "size": [
+    496.0,
+    392.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/La_Libert%C3%A9_guidant_le_peuple_-_Eug%C3%A8ne_Delacroix_-_Mus%C3%A9e_du_Louvre_Peintures_RF_129_-_apr%C3%A8s_restauration_2024.jpg?width=1920",
+   "title": "Liberty Leading the People",
+   "artist": "Eugène Delacroix",
+   "year": "1830",
+   "description": {
+    "en": "Liberty, flag raised, steps over the barricade with Parisians of every class behind her. Cleaned in 2024, the 3.25 m canvas shows its blues and reds again.",
+    "ro": "Libertatea, cu steagul ridicat, trece peste baricadă, urmată de parizieni de toate felurile. Curățată în 2024, pânza de 3,25 m își arată iar albastrul și roșul."
+   },
+   "credit": "Musée du Louvre, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:La_Libert%C3%A9_guidant_le_peuple_-_Eug%C3%A8ne_Delacroix_-_Mus%C3%A9e_du_Louvre_Peintures_RF_129_-_apr%C3%A8s_restauration_2024.jpg",
+   "size": [
+    325.0,
+    260.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Karl_Brullov_-_The_Last_Day_of_Pompeii_-_Google_Art_Project.jpg?width=1920",
+   "title": "The Last Day of Pompeii",
+   "artist": "Karl Bryullov",
+   "year": "1830–1833",
+   "description": {
+    "en": "Vesuvius erupts and statues topple as families flee through red light. About 6.5 by 4.5 m, it made Bryullov famous across Europe; he painted himself in the crowd.",
+    "ro": "Vezuviul erupe, statuile se prăbușesc, iar familiile fug prin lumina roșie. Cam 6,5 pe 4,5 m, tabloul l-a făcut celebru pe Briullov; el însuși apare în mulțime."
+   },
+   "credit": "State Russian Museum, Saint Petersburg · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Karl_Brullov_-_The_Last_Day_of_Pompeii_-_Google_Art_Project.jpg",
+   "size": [
+    651.0,
+    456.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/%D0%90%D0%BB%D0%B5%D0%BA%D1%81%D0%B0%D0%BD%D0%B4%D1%80_%D0%90%D0%BD%D0%B4%D1%80%D0%B5%D0%B5%D0%B2%D0%B8%D1%87_%D0%98%D0%B2%D0%B0%D0%BD%D0%BE%D0%B2_-_%D0%AF%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5_%D0%A5%D1%80%D0%B8%D1%81%D1%82%D0%B0_%D0%BD%D0%B0%D1%80%D0%BE%D0%B4%D1%83_(%D0%AF%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5_%D0%9C%D0%B5%D1%81%D1%81%D0%B8%D0%B8)_-_Google_Art_Project.jpg?width=1920",
+   "title": "The Appearance of Christ to the People",
+   "artist": "Alexander Ivanov",
+   "year": "1837–1857",
+   "description": {
+    "en": "John the Baptist points to a small, distant Christ while the crowd at the Jordan reacts. Ivanov worked on these 7.5 m for twenty years in Rome.",
+    "ro": "Ioan Botezătorul arată spre un Hristos mic, departe, iar mulțimea de la Iordan reacționează. Ivanov a lucrat douăzeci de ani la Roma la acești 7,5 m."
+   },
+   "credit": "State Tretyakov Gallery, Moscow · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:%D0%90%D0%BB%D0%B5%D0%BA%D1%81%D0%B0%D0%BD%D0%B4%D1%80_%D0%90%D0%BD%D0%B4%D1%80%D0%B5%D0%B5%D0%B2%D0%B8%D1%87_%D0%98%D0%B2%D0%B0%D0%BD%D0%BE%D0%B2_-_%D0%AF%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5_%D0%A5%D1%80%D0%B8%D1%81%D1%82%D0%B0_%D0%BD%D0%B0%D1%80%D0%BE%D0%B4%D1%83_(%D0%AF%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5_%D0%9C%D0%B5%D1%81%D1%81%D0%B8%D0%B8)_-_Google_Art_Project.jpg",
+   "size": [
+    750.0,
+    540.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Thomas_Couture_-_Les_Romains_de_la_d%C3%A9cadence_-_Mus%C3%A9e_d'Orsay.jpg?width=1920",
+   "title": "Romans of the Decadence",
+   "artist": "Thomas Couture",
+   "year": "1847",
+   "description": {
+    "en": "An exhausted orgy sprawls beneath the statues of stern ancestors. Nearly 8 m wide, Couture's moral tale was read as a jab at the France of his own day.",
+    "ro": "O orgie obosită se întinde sub statuile strămoșilor severi. Lată de aproape 8 m, pilda morală a lui Couture a fost citită ca o critică a Franței vremii sale."
+   },
+   "credit": "Musée d'Orsay, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Thomas_Couture_-_Les_Romains_de_la_d%C3%A9cadence_-_Mus%C3%A9e_d'Orsay.jpg",
+   "size": [
+    772.0,
+    472.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Gustave_Courbet_-_A_Burial_at_Ornans_-_Google_Art_Project.jpg?width=1920",
+   "title": "A Burial at Ornans",
+   "artist": "Gustave Courbet",
+   "year": "1849–1850",
+   "description": {
+    "en": "A village funeral, painted life-size on more than 6.5 m of canvas, a scale once kept for kings and saints. Courbet's neighbours stand in a long dark line.",
+    "ro": "O înmormântare la țară, pictată în mărime naturală pe peste 6,5 m de pânză, o scară rezervată odinioară regilor și sfinților. Vecinii lui Courbet stau în șir."
+   },
+   "credit": "Musée d'Orsay, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Gustave_Courbet_-_A_Burial_at_Ornans_-_Google_Art_Project.jpg",
+   "size": [
+    668.0,
+    315.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Hovhannes_Aivazovsky_-_The_Ninth_Wave_-_Google_Art_Project.jpg?width=1920",
+   "title": "The Ninth Wave",
+   "artist": "Ivan Aivazovsky",
+   "year": "1850",
+   "description": {
+    "en": "After a night storm, a few sailors cling to a broken mast as the sunrise turns the sea gold. More than 3 m of glowing water and the next wave about to break.",
+    "ro": "După o furtună de noapte, câțiva marinari se agață de un catarg rupt, iar răsăritul aurește marea. Peste 3 m de apă luminoasă și valul care stă să cadă."
+   },
+   "credit": "State Russian Museum, Saint Petersburg · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Hovhannes_Aivazovsky_-_The_Ninth_Wave_-_Google_Art_Project.jpg",
+   "size": [
+    332.0,
+    221.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Washington_Crossing_the_Delaware_by_Emanuel_Leutze,_MMA-NYC,_1851.jpg?width=1920",
+   "title": "Washington Crossing the Delaware",
+   "artist": "Emanuel Leutze",
+   "year": "1851",
+   "description": {
+    "en": "Washington stands in a small boat pushing through the ice of the Delaware. Painted in Düsseldorf, the 6.5 m canvas became an American icon.",
+    "ro": "Washington stă în picioare într-o barcă ce își face loc printre sloiurile râului Delaware. Pictată la Düsseldorf, pânza de 6,5 m a devenit o icoană americană."
+   },
+   "credit": "The Metropolitan Museum of Art, New York · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Washington_Crossing_the_Delaware_by_Emanuel_Leutze,_MMA-NYC,_1851.jpg",
+   "size": [
+    647.7,
+    378.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Courbet_LAtelier_du_peintre.jpg?width=1920",
+   "title": "The Painter's Studio",
+   "artist": "Gustave Courbet",
+   "year": "1854–1855",
+   "description": {
+    "en": "Courbet paints a landscape at the centre of a 6 m canvas, a nude model and a boy beside him, with his friends on the right and the rest of society on the left.",
+    "ro": "Courbet pictează un peisaj în centrul unei pânze de 6 m, lângă un model nud și un băiat; în dreapta îi sunt prietenii, în stânga restul societății."
+   },
+   "credit": "Musée d'Orsay, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Courbet_LAtelier_du_peintre.jpg",
+   "size": [
+    598.0,
+    361.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/%C3%89douard_Manet_-_L%E2%80%98ex%C3%A9cution_de_l%E2%80%98empereur_Maximilien_(1868).jpg?width=1920",
+   "title": "The Execution of Emperor Maximilian",
+   "artist": "Édouard Manet",
+   "year": "1868–1869",
+   "description": {
+    "en": "Manet's coolest, largest version of the shooting of Mexico's emperor: about 3 m wide, the soldiers in French-looking uniforms, onlookers peering over the wall.",
+    "ro": "Cea mai mare și mai rece versiune a lui Manet despre execuția împăratului Mexicului: lată de circa 3 m, cu soldați în uniforme ca franceze și privitori peste zid."
+   },
+   "credit": "Kunsthalle Mannheim · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:%C3%89douard_Manet_-_L%E2%80%98ex%C3%A9cution_de_l%E2%80%98empereur_Maximilien_(1868).jpg",
+   "size": [
+    305.0,
+    252.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Siemiradski_Fackeln.jpg?width=1920",
+   "title": "Nero's Torches",
+   "artist": "Henryk Siemiradzki",
+   "year": "1876",
+   "description": {
+    "en": "Nero's court arrives on a golden litter to watch Christians, tied to tarred poles, about to be lit as living torches. Siemiradzki gave the 7 m canvas to Kraków, and it became the first work in the new National Museum.",
+    "ro": "Curtea lui Nero sosește într-o lectică aurită ca să privească niște creștini legați de stâlpi unși cu smoală, gata să fie aprinși ca torțe vii. Siemiradzki a dăruit pânza de 7 m Cracoviei, iar ea a devenit prima lucrare a noului Muzeu Național."
+   },
+   "credit": "National Museum in Kraków · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Siemiradski_Fackeln.jpg",
+   "size": [
+    704.0,
+    385.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Jan_Matejko,_Bitwa_pod_Grunwaldem.jpg?width=1920",
+   "title": "Battle of Grunwald",
+   "artist": "Jan Matejko",
+   "year": "1878",
+   "description": {
+    "en": "Almost 10 m of clashing armour as Poland and Lithuania defeat the Teutonic Knights in 1410. Matejko packs the whole battle into one tangled instant.",
+    "ro": "Aproape 10 m de armuri ciocnindu-se: Polonia și Lituania înving Ordinul Teutonic în 1410. Matejko strânge toată bătălia într-o singură clipă încâlcită."
+   },
+   "credit": "National Museum in Warsaw · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Jan_Matejko,_Bitwa_pod_Grunwaldem.jpg",
+   "size": [
+    987.0,
+    426.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/William-Adolphe_Bouguereau_(1825-1905)_-_The_Birth_of_Venus_(1879).jpg?width=1920",
+   "title": "The Birth of Venus",
+   "artist": "William-Adolphe Bouguereau",
+   "year": "1879",
+   "description": {
+    "en": "Venus rides a shell amid tritons, nymphs and a swirl of cupids. Three metres tall, it is the Salon's ideal of polished, porcelain-smooth beauty.",
+    "ro": "Venus plutește pe o scoică printre tritoni, nimfe și un vârtej de amoreți. Înalt de trei metri, tabloul e idealul de frumusețe lustruită al Salonului."
+   },
+   "credit": "Musée d'Orsay, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:William-Adolphe_Bouguereau_(1825-1905)_-_The_Birth_of_Venus_(1879).jpg",
+   "size": [
+    218.0,
+    300.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Ca%C3%AFn_Fernand_Cormon.jpg?width=1920",
+   "title": "Cain",
+   "artist": "Fernand Cormon",
+   "year": "1880",
+   "description": {
+    "en": "Cain and his clan trudge across a bare plain, carrying their dead, after Victor Hugo's poem. A 7 m prehistoric procession, more weary than grand.",
+    "ro": "Cain și neamul lui străbat o câmpie goală, cărându-și morții, după un poem de Victor Hugo. O procesiune preistorică de 7 m, mai mult obosită decât măreață."
+   },
+   "credit": "Musée d'Orsay, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Ca%C3%AFn_Fernand_Cormon.jpg",
+   "size": [
+    700.0,
+    400.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Ilja_Jefimowitsch_Repin_-_Reply_of_the_Zaporozhian_Cossacks_-_Yorck.jpg?width=1920",
+   "title": "Reply of the Zaporozhian Cossacks",
+   "artist": "Ilya Repin",
+   "year": "1880–1891",
+   "description": {
+    "en": "Cossacks roar with laughter as they dictate an insulting letter to the Ottoman sultan. On 3.5 m, Repin gives each face its own kind of joke.",
+    "ro": "Cazacii râd în hohote în timp ce dictează o scrisoare insultătoare către sultanul otoman. Pe 3,5 m, Repin dă fiecărui chip propriul fel de a glumi."
+   },
+   "credit": "State Russian Museum, Saint Petersburg · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Ilja_Jefimowitsch_Repin_-_Reply_of_the_Zaporozhian_Cossacks_-_Yorck.jpg",
+   "size": [
+    358.0,
+    203.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/A_Sunday_on_La_Grande_Jatte,_Georges_Seurat,_1884.jpg?width=1920",
+   "title": "A Sunday on La Grande Jatte",
+   "artist": "Georges Seurat",
+   "year": "1884–1886",
+   "description": {
+    "en": "Parisians rest on an island in the Seine, built from countless small dots of colour. Seurat spent two years on this 3 m canvas and its painted border.",
+    "ro": "Parizieni la odihnă pe o insulă de pe Sena, construiți din nenumărate puncte mici de culoare. Seurat a lucrat doi ani la pânza de 3 m și la chenarul ei pictat."
+   },
+   "credit": "The Art Institute of Chicago · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:A_Sunday_on_La_Grande_Jatte,_Georges_Seurat,_1884.jpg",
+   "size": [
+    308.1,
+    207.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Nicolae_Grigorescu_-_Atacul_de_la_Smardan_-_Muzeul_National_de_Arta_al_Romaniei.jpg?width=1920",
+   "title": "The Attack at Smârdan",
+   "artist": "Nicolae Grigorescu",
+   "year": "1885",
+   "description": {
+    "en": "Romanian infantry charge through snow and gunsmoke in the War of Independence. Grigorescu saw the front himself; over 3 m wide, grey and urgent.",
+    "ro": "Infanteria română atacă prin zăpadă și fum în Războiul de Independență. Grigorescu a fost el însuși pe front; o pânză de peste 3 m, cenușie și grăbită."
+   },
+   "credit": "National Museum of Romanian History, Bucharest · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Nicolae_Grigorescu_-_Atacul_de_la_Smardan_-_Muzeul_National_de_Arta_al_Romaniei.jpg",
+   "size": [
+    330.0,
+    253.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Vasily_Surikov_-_%D0%91%D0%BE%D1%8F%D1%80%D1%8B%D0%BD%D1%8F_%D0%9C%D0%BE%D1%80%D0%BE%D0%B7%D0%BE%D0%B2%D0%B0_-_Google_Art_Project.jpg?width=1920",
+   "title": "Boyarynya Morozova",
+   "artist": "Vasily Surikov",
+   "year": "1887",
+   "description": {
+    "en": "A noblewoman of the Old Believers is hauled off on a sledge, two fingers raised in defiance. Almost 6 m of snowy Moscow street and divided crowds.",
+    "ro": "O boieroaică de rit vechi e dusă pe o sanie, cu două degete ridicate în semn de sfidare. Aproape 6 m de stradă moscovită înzăpezită și o mulțime împărțită."
+   },
+   "credit": "State Tretyakov Gallery, Moscow · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Vasily_Surikov_-_%D0%91%D0%BE%D1%8F%D1%80%D1%8B%D0%BD%D1%8F_%D0%9C%D0%BE%D1%80%D0%BE%D0%B7%D0%BE%D0%B2%D0%B0_-_Google_Art_Project.jpg",
+   "size": [
+    587.5,
+    304.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Le_Chevalier_aux_Fleurs_1894_Georges_Rochegrosse_1859_1938.jpg?width=1920",
+   "title": "Le Chevalier aux fleurs",
+   "artist": "Georges-Antoine Rochegrosse",
+   "year": "1894",
+   "description": {
+    "en": "A knight in silver armour walks through a meadow where flower-maidens try to hold him back, from Wagner's Parsifal. A 3.7 m field of poppies and pale bodies.",
+    "ro": "Un cavaler în armură argintie străbate o pajiște unde fetele-flori încearcă să-l oprească, după Parsifal de Wagner. O câmpie de maci și trupuri pale, de 3,7 m."
+   },
+   "credit": "Musée d'Orsay, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Le_Chevalier_aux_Fleurs_1894_Georges_Rochegrosse_1859_1938.jpg",
+   "size": [
+    374.0,
+    235.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Slovane_v_pravlasti_81x61m.jpg?width=1920",
+   "title": "The Slavs in Their Original Homeland",
+   "artist": "Alphonse Mucha",
+   "year": "1912",
+   "description": {
+    "en": "The first panel of Mucha's Slav Epic: under a starry sky a frightened couple hides as raiders burn their village. Over 8 by 6 m of blue-violet night.",
+    "ro": "Primul panou din Epopeea slavă a lui Mucha: sub cerul înstelat, un cuplu speriat se ascunde, iar năvălitorii le ard satul. Peste 8 pe 6 m de noapte albăstruie."
+   },
+   "credit": "City of Prague · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Slovane_v_pravlasti_81x61m.jpg",
+   "size": [
+    810.0,
+    610.0
+   ]
+  }
+ ]
+}

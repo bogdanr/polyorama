@@ -53,6 +53,22 @@ object MusicSync {
             file to (mood to (f.getOrNull(2)?.trim()?.takeIf { it.isNotEmpty() } ?: titleOf(file)))
         }.toMap()
 
+    /**
+     * [text] (a `catalog.tsv`) with [file] in [mood]: its line rewritten (title kept), or added at the
+     * end. Comments and other lines stay as they are, so the curation's notes survive an edit.
+     */
+    fun withMood(text: String?, file: String, mood: String): String {
+        require(mood in MOODS) { "mood: ${MOODS.joinToString("|")}" }
+        require(file.isNotBlank() && '\t' !in file && '\n' !in file) { "file: a visual's file name" }
+        val lines = text.orEmpty().lines().dropLastWhile { it.isEmpty() }.toMutableList()
+        val i = lines.indexOfFirst { !it.startsWith("#") && it.split('\t').firstOrNull()?.trim() == file }
+        if (i >= 0) {
+            val f = lines[i].trimEnd('\r').split('\t')
+            lines[i] = listOf(file, mood, f.getOrNull(2)?.trim()?.takeIf { it.isNotEmpty() } ?: titleOf(file)).joinToString("\t")
+        } else lines += listOf(file, mood, titleOf(file)).joinToString("\t")
+        return lines.joinToString("\n") + "\n"
+    }
+
     /** A readable title from a file name: `03_Fractal_tunnel.milk` -> "Fractal tunnel". */
     fun titleOf(file: String): String {
         val base = file.substringAfterLast('/').substringBeforeLast('.')

@@ -17,7 +17,8 @@ enum class Facing(val id: String) { WALL("wall"), AWAY("away"), LEFT("left"), RI
  * stature and kid flag, facing, posture, and the six [PointTrack]s in room metres.
  */
 class BodyPerson internal constructor(val id: Int, val firstMs: Long) {
-    /** [Staples.HEAD], [Staples.HAND0], [Staples.HAND1], [Staples.PELVIS], [Staples.FOOT0], [Staples.FOOT1]. */
+    /** [Staples.HEAD], [Staples.HAND0], [Staples.HAND1], [Staples.PELVIS], [Staples.FOOT0], [Staples.FOOT1],
+     *  [Staples.SHOULDER0], [Staples.SHOULDER1], [Staples.KNEE0], [Staples.KNEE1]. */
     val points = Array(Staples.POINTS) { PointTrack() }
     var lastMs = firstMs
         internal set
@@ -77,6 +78,8 @@ class BodyPerson internal constructor(val id: Int, val firstMs: Long) {
     val pelvis get() = points[Staples.PELVIS]
     fun hand(i: Int) = points[if (i == 0) Staples.HAND0 else Staples.HAND1]
     fun foot(i: Int) = points[if (i == 0) Staples.FOOT0 else Staples.FOOT1]
+    fun shoulder(i: Int) = points[if (i == 0) Staples.SHOULDER0 else Staples.SHOULDER1]
+    fun knee(i: Int) = points[if (i == 0) Staples.KNEE0 else Staples.KNEE1]
 
     // ---- event state (BodyTracker) ----
     internal val flickArmed = BooleanArray(2) { true }
@@ -100,6 +103,8 @@ class BodyPerson internal constructor(val id: Int, val firstMs: Long) {
     internal val handLastPos = Array(2) { FloatArray(3) }
     internal val handLastOk = BooleanArray(2)
     internal val kickArmed = BooleanArray(2) { true }
+    /** Last kick (either foot): a held-up foot's point jitters and the two foot slots can swap, which re-fired kicks. */
+    internal var kickAt = Long.MIN_VALUE / 2
     internal var pelvisBase = Float.NaN
     internal var jumpAt = 0L
     internal var jumpPeak = 0f
@@ -202,14 +207,14 @@ class BodyTracker(var room: RoomFrame = RoomFrame.DEFAULT) {
                 val kk = if (swapHands && (k == Staples.HAND0 || k == Staples.HAND1)) {
                     if (k == Staples.HAND0) Staples.HAND1 else Staples.HAND0
                 } else k
-                val q = s.points[kk]
-                if (q.ok) {
+                val q = s.points.getOrNull(kk)   // records from older builds carry 6 points
+                if (q != null && q.ok) {
                     r.toRoom(q.x, q.y, q.z, tmp)
                     p.points[k].update(t, tmp[0], tmp[1], tmp[2], q.u, q.v, q.conf)
                 } else {
                     val out = when (kk) {
                         Staples.HEAD -> s.cutTop
-                        Staples.FOOT0, Staples.FOOT1 -> s.cutBottom
+                        Staples.FOOT0, Staples.FOOT1, Staples.KNEE0, Staples.KNEE1 -> s.cutBottom
                         else -> false
                     }
                     p.points[k].miss(t, out)
@@ -223,7 +228,8 @@ class BodyTracker(var room: RoomFrame = RoomFrame.DEFAULT) {
             legacyPoint(p.points[Staples.HEAD], rp.head, rp.hasHead, f, t)
             legacyPoint(p.points[Staples.HAND0], rp.hands[0], rp.hasHand(0), f, t)
             legacyPoint(p.points[Staples.HAND1], rp.hands[1], rp.hasHand(1), f, t)
-            for (k in intArrayOf(Staples.PELVIS, Staples.FOOT0, Staples.FOOT1)) p.points[k].miss(t, true)
+            for (k in 0 until Staples.POINTS)
+                if (k != Staples.HEAD && k != Staples.HAND0 && k != Staples.HAND1) p.points[k].miss(t, true)
         }
         // stature: head above the floor while standing (KBF1 height, else the head point)
         val h0 = if (rp.height > 0f) rp.height else if (r.mountH > 0f && p.head.seen) p.head.pos[1] else 0f
@@ -330,6 +336,16 @@ class BodyTracker(var room: RoomFrame = RoomFrame.DEFAULT) {
         return false
     }
 
+    private fun onLeg(p: BodyPerson, pos: FloatArray): Boolean {
+        for (k in intArrayOf(Staples.KNEE0, Staples.KNEE1)) {
+            val kn = p.points[k]
+            if (!kn.seen) continue
+            val dx = pos[0] - kn.pos[0]; val dy = pos[1] - kn.pos[1]; val dz = pos[2] - kn.pos[2]
+            if (dx * dx + dy * dy + dz * dz < LEG_HAND_M * LEG_HAND_M) return true
+        }
+        return p.pelvis.seen && pos[1] < p.pelvis.pos[1] - LEG_BELOW_PELVIS_M
+    }
+
     private fun hands(p: BodyPerson, t: Long, pvx: Float, pvy: Float, pvz: Float, stat: Float) {
         for (i in 0..1) {
             val h = p.hand(i)
@@ -355,6 +371,12 @@ class BodyTracker(var room: RoomFrame = RoomFrame.DEFAULT) {
             val sp = sqrt(rx * rx + ry * ry + rz * rz)
             // the hand point jumped to another part of the body (p1: 12-15 m/s): no event, start over
             if (sp > EventTuning.handMaxSpeed) {
+                p.flickPending[i] = false; p.throwOpen[i] = false; p.flickArmed[i] = false
+                continue
+            }
+            // a lifted leg is not a hand (p1 2026-10-19: lifting a leg said "hand fast"): a hand point on a
+            // seen knee, or clearly below the hips, gives no flick and no throw
+            if (onLeg(p, h.pos)) {
                 p.flickPending[i] = false; p.throwOpen[i] = false; p.flickArmed[i] = false
                 continue
             }
@@ -448,8 +470,9 @@ class BodyTracker(var room: RoomFrame = RoomFrame.DEFAULT) {
             val base = if (p.footBase.isNaN()) 0f else p.footBase
             val lifted = room.mountH <= 0f || f.pos[1] > base + EventTuning.kickLift
             if (sp > EventTuning.footMaxSpeed) continue
-            if (p.kickArmed[i] && sp > EventTuning.kickSpeed && lifted) {
+            if (p.kickArmed[i] && sp > EventTuning.kickSpeed && lifted && t - p.kickAt >= EventTuning.kickGapMs) {
                 p.kickArmed[i] = false
+                p.kickAt = t
                 events.add(BodyEvent(Kind.KICK, p.id, t, ((sp - EventTuning.kickSpeed) / EventTuning.kickSpeed + 0.5f).coerceIn(0.5f, 1f),
                     if (i == 0) Staples.FOOT0 else Staples.FOOT1, f.pos.copyOf(), floatArrayOf(rx / sp, ry / sp, rz / sp), sp))
             } else if (!p.kickArmed[i] && sp < EventTuning.kickRearm) p.kickArmed[i] = true
@@ -566,6 +589,10 @@ class BodyTracker(var room: RoomFrame = RoomFrame.DEFAULT) {
          * Without a margin the two hands would flip back and forth while they pass each other.
          */
         const val HAND_SWAP_MARGIN = 0.05f
+        /** A hand point this close to a seen knee is the leg. */
+        const val LEG_HAND_M = 0.18f
+        /** A hand point this far below the pelvis is the leg (low punches land above the hips). */
+        const val LEG_BELOW_PELVIS_M = 0.15f
     }
 
     /** Squared distance between two 3-D points. */

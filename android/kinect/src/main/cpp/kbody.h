@@ -67,8 +67,16 @@ typedef struct {
 #define KB_X_FINE_HEAD 0x0400
 #define KB_X_FINE_FEET 0x0800
 #define KB_X_ONE_FOOT 0x1000    /* legs together: both feet are the same cluster */
+#define KB_X_LEG_UP 0x2000      /* one leg lifted (knee forward/back of the body); its cells are never a hand */
 
-enum { KB_PT_HEAD = 0, KB_PT_HAND0, KB_PT_HAND1, KB_PT_PELVIS, KB_PT_FOOT0, KB_PT_FOOT1, KB_PTS };
+/* Points. Shoulders and knees (2026-10-28) are appended so older readers, which read the first 6
+ * and skip to the record's per-person size, keep working. A point is seen when conf > 0. Shoulders
+ * and knees are measured from cells only; a hidden one is mirrored from the other side at conf
+ * KB_CONF_MIRRORED ("inferred"), never guessed from nothing. No elbows yet (owner: only reliable
+ * points; an elbow merges with the torso unless the arm is bent out). */
+enum { KB_PT_HEAD = 0, KB_PT_HAND0, KB_PT_HAND1, KB_PT_PELVIS, KB_PT_FOOT0, KB_PT_FOOT1,
+       KB_PT_SHOULDER0, KB_PT_SHOULDER1, KB_PT_KNEE0, KB_PT_KNEE1, KB_PTS };
+#define KB_CONF_MIRRORED 0.25f
 #define KB_OL_MAX 384           /* outline points per person (owner 2026-10-19: 96 made the head pointy
                                  * and the neck thick; 192 still drew the edge as straight segments,
                                  * because a body's contour is ~1500 px, so 192 was one point every 8 px) */
@@ -128,6 +136,11 @@ void kb_sample_depth(const uint8_t *packed, int step, uint16_t *out_mm);
 int kb_depth_argb(const uint8_t *packed, int step, uint32_t *out);
 int kb_ir_argb(const uint8_t *packed10, int step, uint32_t *out);           /* 640x488 source */
 int kb_bayer_argb(const uint8_t *bayer, int step, uint32_t *out);           /* step >= 2 */
+/* Same frames as NV12 for the hardware H.264 encoder: Y plane then interleaved U,V.
+ * Writes ow*oh*3/2 bytes; returns ow*oh (pixels), 0 = nothing. */
+int kb_bayer_nv12(const uint8_t *bayer, int step, uint8_t *out);
+int kb_ir_nv12(const uint8_t *packed10, int step, uint8_t *out);            /* 640x488 source */
+int kb_depth_nv12(const uint8_t *packed, int step, uint8_t *out);
 
 /* ---- pipeline ---- */
 void kb_reset(void);                                  /* forget tracks (not the background) */
@@ -167,7 +180,8 @@ int kb_record(const kb_result *r, int with_mask, uint8_t *out, int cap);
 /* "KBX2" extension, written right after a kb_record() (see core/kinect/BodyFrame.kt):
  * header 28 B: magic, version u16, person fixed size u16, roll, wait ms, step ms, fine ms (f32),
  * count u8, dropped u8, 2 B pad; per person: id u16, xflags u16, axis deg, axis q (f32),
- * KB_PTS x (x, y, z, u, v, conf) f32, outline n u16, n x (u8 u, u8 v, u16 mm). */
+ * KB_PTS x (x, y, z, u, v, conf) f32, outline n u16, n x (u16 u, u16 v, u16 mm) pixels.
+ * Readers take the point count from the person size ((size - 14) / 24), so points can be appended. */
 #define KB_EXT_MAGIC 0x3258424bu /* "KBX2" */
 #define KB_EXT_HEAD 28
 #define KB_EXT_PERSON (2 + 2 + 8 + KB_PTS * 24 + 2)

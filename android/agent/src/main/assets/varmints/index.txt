@@ -1,0 +1,4 @@
+# polyorama varmint sprite index v1
+# id species view w h aspect width_m height_m anchorX anchorY file licence [frames cycle [facing]]
+moth_a moth front 624 461 1.3536 0.172 0.127 0.5000 0.9941 moth_a.webp CC0 1 1.000
+rat_a rat side 624 150 4.1600 0.266 0.064 0.5000 0.9746 rat_a.webp CC0 1 1.000 left

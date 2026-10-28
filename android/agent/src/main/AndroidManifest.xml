@@ -38,6 +38,9 @@
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <!-- The Kinect is a USB host device. On Android 14 (HY450) the app cannot open /dev/bus/usb
+         directly, so KinectUsb opens it through UsbManager and hands the fd to libusb. -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
     <!-- Android 11 package visibility (apps plan v2, Phase A). targetSdk = 30: without this block
          the agent only sees system apps, so getLeanbackLaunchIntentForPackage returns null for
@@ -73,6 +76,14 @@
         android:usesCleartextTraffic="true">
         <!-- Cleartext: the units call each other's agent API (http://<lan ip>:8400) for Identify,
              Standby/Wake all. Off by default since API 28: every peer call failed silently. -->
+
+        <!-- Vendor tvserver framework API (com.softwinner.tv.AwTvSystemManager), used by TvSystem for
+             the AC power-on mode and the u-boot env. The jar is a shared library declared in
+             /system/etc/permissions/com.softwinner.tv.xml, so it only reaches our classloader when
+             the app asks for it; without this the class is a ClassNotFoundException and the
+             power-on fix silently falls back to the per-firmware HIDL codes.
+             required=false keeps the app installable on firmware that lacks it. -->
+        <uses-library android:name="com.softwinner.tv" android:required="false" />
 
         <!-- HOME (plan v3 2.5) and the fast autostart path. singleTask: pressing Home while we
              are HOME must not stack new instances. -->

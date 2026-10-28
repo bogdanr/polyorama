@@ -55,6 +55,12 @@
       },
       "connected": {
         "name": "Conectat"
+      },
+      "kinect_motion": {
+        "name": "Mișcare (Kinect)"
+      },
+      "kinect_nvr": {
+        "name": "NVR conectat (Kinect)"
       }
     },
     "button": {
@@ -94,6 +100,16 @@
               "play_pause": "Play/Pauză",
               "next_wall": "Peretele următor",
               "other": "Altă tastă"
+            }
+          }
+        }
+      },
+      "kinect_fall": {
+        "name": "Căzătură (Kinect)",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "fall": "Căzătură"
             }
           }
         }
@@ -196,6 +212,9 @@
       },
       "adult_people": {
         "name": "Persoane în scenă"
+      },
+      "kinect_people": {
+        "name": "Persoane (Kinect)"
       }
     },
     "switch": {
@@ -303,6 +322,11 @@
       },
       "cluster_light": {
         "name": "Lumină"
+      }
+    },
+    "camera": {
+      "kinect_camera": {
+        "name": "Cameră (Kinect)"
       }
     }
   },

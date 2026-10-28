@@ -1,0 +1,68 @@
+{
+  "id": "hy450",
+  "name": "HY450 / HY450 Max (Allwinner H726, sun50iw15p1, Android 14)",
+  "status": "provisional",
+  "measured_on": "p4, 2026-10-20 — package list only from the vendor app drawer, not yet verified against pm list",
+  "match": {
+    "ro.hardware": ["sun50iw15p1"],
+    "ro.build.version.sdk": ["34"],
+    "device_tree_compatible_contains": ["allwinner,h726"]
+  },
+  "slot_switch": "misc",
+  "patch_running_slot": false,
+  "notes": [
+    "PROVISIONAL. The tool refuses to apply this profile without --force until",
+    "it has been verified against a live pm list packages on p4.",
+    "ro.product.* on this unit claim rk3566_rgo/rockchip; those are copied",
+    "build.prop strings. ro.hardware and /proc/device-tree/compatible are the",
+    "truth (sun50iw15p1 / allwinner,h726).",
+    "com.softwinner.tv.factorymenu is the panel/picture calibration menu.",
+    "Never disable it: a wrong write there needs the OEM to fix."
+  ],
+  "never_disable": [
+    "android",
+    "android.ext.services",
+    "android.ext.shared",
+    "com.android.bluetooth",
+    "com.android.certinstaller",
+    "com.android.externalstorage",
+    "com.android.inputdevices",
+    "com.android.keychain",
+    "com.android.location.fused",
+    "com.android.managedprovisioning",
+    "com.android.networkstack",
+    "com.android.networkstack.tethering",
+    "com.android.packageinstaller",
+    "com.android.permissioncontroller",
+    "com.android.providers.downloads",
+    "com.android.providers.media",
+    "com.android.providers.settings",
+    "com.android.se",
+    "com.android.settings",
+    "com.android.shell",
+    "com.android.systemui",
+    "com.android.vpndialogs",
+    "com.android.webview",
+    "com.google.android.gms",
+    "com.google.android.gsf",
+    "com.hisilicon.explorer",
+    "com.softwinner.tv.factorymenu",
+    "io.github.bogdanr.polyorama.agent",
+    "io.github.bogdanr.polyorama.probe"
+  ],
+  "disable": [
+    {"package": "com.hy.storeos", "reason": "vendor app store"},
+    {"package": "com.hy.hyotaupdate", "reason": "vendor OTA (we update through the agent)"},
+    {"package": "com.android.vending", "reason": "Play Store (re-enable if a unit needs it)"}
+  ],
+  "post": {
+    "disable": ["com.htc.magcubicos"],
+    "standby_idle_min": 0,
+    "notes": [
+      "com.htc.magcubicos leaves a stale WifiActivity on top of the stack, which",
+      "keeps Polyorama from coming back after a boot.",
+      "standby_idle_min=0 is the agent's own auto-off set to never (p4, 2026-10-20)."
+    ]
+  },
+  "uninstall": []
+}

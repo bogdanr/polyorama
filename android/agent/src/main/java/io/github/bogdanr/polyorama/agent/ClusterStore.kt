@@ -15,9 +15,11 @@ import io.github.bogdanr.polyorama.core.cluster.Keys
 import io.github.bogdanr.polyorama.core.cluster.Member
 import io.github.bogdanr.polyorama.core.cluster.NonceCache
 import io.github.bogdanr.polyorama.core.cluster.PeerAuth
+import io.github.bogdanr.polyorama.core.cluster.Rooms
 import io.github.bogdanr.polyorama.core.cluster.SettingScope
 import io.github.bogdanr.polyorama.core.cluster.SettingsRegistry
 import io.github.bogdanr.polyorama.core.cluster.seedVersion
+import io.github.bogdanr.polyorama.core.room.Room
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -136,10 +138,29 @@ class ClusterStore(private val svc: AgentService, val unitId: String) {
         }
         val installed = runCatching { svc.packageManager.getPackageInfo(svc.packageName, 0).firstInstallTime }.getOrDefault(System.currentTimeMillis())
         put(Keys.FOUNDED, installed.toString())
+        put(Keys.OPENED, System.currentTimeMillis().toString())
         put(Keys.member(unitId), selfMember(installed).encode())
         doc.mergeAll(out)
         saveDoc()
         AgentLog.add("cluster: migrated, id ${identity.clusterId}, ${out.size} entries seeded, legacy peers ${svc.cluster.prefs.peers.ifEmpty { listOf("none") }.joinToString(",")}")
+    }
+
+    /**
+     * Home + rooms v3: the pre-v3 single `room` becomes the default room (`room.main`) and the
+     * home gets a room list. Runs once; a fresh install makes its first room when someone names
+     * one (until then every unit is in the default room).
+     */
+    @Synchronized
+    fun migrateRooms() {
+        if (doc.get(Keys.ROOMS) != null) return
+        val legacy = doc.get(Keys.LEGACY_ROOM) ?: return
+        val room = Room.decode(legacy).copy(id = Keys.DEFAULT_ROOM, name = "Room")
+        put(mapOf(
+            Keys.room(Keys.DEFAULT_ROOM) to room.encode(),
+            Keys.ROOMS to Keys.DEFAULT_ROOM,
+            Keys.LEGACY_ROOM to null,
+        ), "rooms migration")
+        AgentLog.add("cluster: rooms migrated (1 room, legacy geometry kept)")
     }
 
     // ---- Document -------------------------------------------------------------------------------
@@ -224,8 +245,11 @@ class ClusterStore(private val svc: AgentService, val unitId: String) {
         val prefs = svc.cluster.prefs
         val old = member(unitId)
         val version = runCatching { svc.packageManager.getPackageInfo(svc.packageName, 0).versionName }.getOrDefault("")
+        // `room` is assigned by the home (POST /api/rooms?op=assign), not by this unit's prefs:
+        // keep it, or the next touchSelf() would move the projector back to the default room.
         return Member(unitId, prefs.name, prefs.wall, svc.ipv4() ?: old?.addr.orEmpty(),
-            joined ?: old?.joinedMs ?: System.currentTimeMillis(), version)
+            joined ?: old?.joinedMs ?: System.currentTimeMillis(), version,
+            old?.room?.takeIf { Rooms.valid(it) } ?: Keys.DEFAULT_ROOM)
     }
 
     /** Name, wall, address or version changed: rewrite our member entry (only if it differs). */
@@ -276,8 +300,54 @@ class ClusterStore(private val svc: AgentService, val unitId: String) {
         saveDoc()
         AgentLog.add("cluster: joined ${id.clusterId} ($why), ${members().size} member(s)")
         for (l in res.overwritten) AgentLog.add("cluster: replaced by the cluster's value: $l")
+        // A join refreshes the open window: the next projector of the same install just works.
+        put(Keys.OPENED, System.currentTimeMillis().toString(), "opened")
         thread(name = "cluster-adopt") { fire(doc.entries()); svc.cluster.reconfigure(); wake.offer(Unit) }
         return res
+    }
+
+    // ---- Automatic joining (home + rooms v3) -------------------------------------------------
+
+    /** A home accepts new projectors without a code for this long after the last one was added. */
+    private val openMs get() = 30 * 60_000L
+
+    /** True while this home is open to new projectors (no PIN, recently set up or extended). */
+    fun openForJoin(): Boolean {
+        if (doc.get(Keys.PIN) != null) return false
+        val opened = doc.get(Keys.OPENED)?.toLongOrNull() ?: return false
+        return System.currentTimeMillis() - opened in 0..openMs
+    }
+
+    /**
+     * A fresh unit that has never been given a room, has no PIN and no other members may join a
+     * home by itself. Anything a person configured (a room, a PIN, a member) turns this off.
+     */
+    fun autoJoinWanted(): Boolean =
+        others().isEmpty() && doc.get(Keys.PIN) == null && doc.get(Keys.ROOMS) == null &&
+            doc.get(Keys.LEGACY_ROOM) == null && !blocked(identity.clusterId)
+
+    /**
+     * The `cluster_auto_join` setting (home + rooms v3): a projector joins a home it finds without
+     * a code. On by default — the owner asked for it; off makes the wall code the only way in.
+     */
+    fun autoJoinAllowed(): Boolean = svc.settings.effective("cluster_auto_join") != "false"
+
+    /** True when this unit is a home of one: no other members, nothing configured, no PIN. */
+    fun isSolo(): Boolean =
+        others().isEmpty() && doc.get(Keys.PIN) == null && doc.get(Keys.ROOMS) == null &&
+            doc.get(Keys.LEGACY_ROOM) == null
+
+    private val blockFile get() = File(svc.filesDir, "blocked_clusters.txt")
+
+    /** Cluster ids this unit was removed from: it never joins them by itself again. */
+    fun blocked(clusterId: String): Boolean = runCatching {
+        blockFile.takeIf { it.exists() }?.readLines()?.any { it.trim() == clusterId } ?: false
+    }.getOrDefault(false)
+
+    fun block(clusterId: String) {
+        if (!Identity.valid(clusterId) || blocked(clusterId)) return
+        runCatching { blockFile.appendText(clusterId + "\n") }
+        AgentLog.add("cluster: $clusterId blocked (removed from it)")
     }
 
     /** Newcomer side of a join: refuse if we already share a cluster with others. */
@@ -296,7 +366,7 @@ class ClusterStore(private val svc: AgentService, val unitId: String) {
      * Member side of a join: pair with the newcomer at [addr] (code on its wall or its PIN),
      * hand it the bundle, then write its member entry ourselves (also re-adds a removed unit).
      */
-    fun join(addr: String, code: String?, pin: String?): Json.Obj {
+    fun join(addr: String, code: String?, pin: String?, auto: Boolean = false): Json.Obj {
         val info = runCatching { JSONObject(Peers.call(addr, "GET", "/api/info", 3000)) }.getOrNull()
             ?: return Json.obj("ok" to false, "error" to "no Polyorama agent answers at $addr")
         val unit = info.optString("unit_id")
@@ -304,7 +374,8 @@ class ClusterStore(private val svc: AgentService, val unitId: String) {
         if (info.optInt("api_version") < ApiServer.API_VERSION) return Json.obj("ok" to false, "error" to "the agent at $addr is too old (api ${info.optInt("api_version")}); update it first")
         val form = buildString {
             append("name=").append(JOIN_TOKEN_NAME)
-            if (!code.isNullOrEmpty()) append("&code=").append(enc(code)) else if (!pin.isNullOrEmpty()) append("&pin=").append(enc(pin))
+            if (auto) append("&auto=1")
+            else if (!code.isNullOrEmpty()) append("&code=").append(enc(code)) else if (!pin.isNullOrEmpty()) append("&pin=").append(enc(pin))
         }
         val pair = Peers.request(addr, "POST", "/api/pair/finish", 4000, form.toByteArray())
         val token = runCatching { JSONObject(pair.text).optString("token") }.getOrNull()
@@ -317,7 +388,10 @@ class ClusterStore(private val svc: AgentService, val unitId: String) {
         if (!r.ok || o == null || !o.optBoolean("ok")) return Json.obj("ok" to false, "error" to (o?.optString("error") ?: "accept failed (${r.code})"))
         val m = Member.decode(unit, o.optString("member")) ?: Member(unit, info.optString("name"), info.optInt("wall"), addr, System.currentTimeMillis())
         seen[unit] = addr
-        put(Keys.member(unit), m.copy(addr = addr).encode(), "joined $unit")
+        // A newcomer lands in the room of the wall that approved it (home + rooms v3); the phone
+        // or web can move it with one tap afterwards. The unit keeps its own projector number.
+        val room = svc.room.myRoom()
+        put(Keys.member(unit), m.copy(addr = addr, room = room).encode(), "joined $unit")
         svc.cluster.reconfigure()
         wake.offer(Unit)
         val lost = o.optJSONArray("overwritten")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
@@ -363,7 +437,8 @@ class ClusterStore(private val svc: AgentService, val unitId: String) {
 
     /** This unit becomes a cluster of one: new id and secret, its settings kept. */
     @Synchronized
-    fun leave(why: String): Identity {
+    fun leave(why: String, block: Boolean = false): Identity {
+        val left = identity.clusterId
         val keep = doc.entries().filter { !it.deleted && !it.key.startsWith(Keys.MEMBER) && it.key != Keys.FOUNDED }
         identity = Identity.create(rnd)
         saveIdentity()
@@ -376,6 +451,7 @@ class ClusterStore(private val svc: AgentService, val unitId: String) {
         seen.clear()
         svc.cluster.prefs.peers = emptyList()
         AgentLog.add("cluster: left ($why), now alone in ${identity.clusterId}")
+        if (block) block(left)
         thread(name = "cluster-leave") { fire(doc.entries()); svc.cluster.reconfigure() }
         return identity
     }
@@ -472,7 +548,7 @@ class ClusterStore(private val svc: AgentService, val unitId: String) {
     }
 
     fun membersJson(): List<Json.Obj> = members().map { m ->
-        Json.obj("unit_id" to m.unitId, "name" to m.name, "wall" to m.wall, "addr" to (addrOf(m.unitId) ?: m.addr),
+        Json.obj("unit_id" to m.unitId, "name" to m.name, "wall" to m.wall, "room" to m.room, "addr" to (addrOf(m.unitId) ?: m.addr),
             "self" to (m.unitId == unitId), "online" to online(m.unitId), "version" to m.version, "joined_ms" to m.joinedMs,
             "last_seen_ms" to (if (m.unitId == unitId) svc.showMs() else lastSeen[m.unitId] ?: svc.memberView.lastSeen(m.unitId)))
     }

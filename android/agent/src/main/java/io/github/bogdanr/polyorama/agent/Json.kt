@@ -27,6 +27,7 @@ object Json {
         is Float -> write(v.toDouble())
         is Boolean, is Int, is Long -> v.toString()
         is List<*> -> v.joinToString(",", "[", "]") { write(it) }
+        is Map<*, *> -> v.entries.joinToString(",", "{", "}") { (k, x) -> "${quote(k.toString())}:${write(x)}" }
         else -> quote(v.toString())
     }
 

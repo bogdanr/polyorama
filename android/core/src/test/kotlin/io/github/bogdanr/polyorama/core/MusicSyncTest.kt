@@ -93,4 +93,17 @@ class MusicSyncTest {
         assertEquals(setOf("a.milk", "c.milk"), MusicSync.groupFiles(all, "favs", emptySet()).toSet())
         assertEquals(listOf("b.milk"), MusicSync.groupFiles(all, "favs", setOf("b.milk")))
     }
+
+    @Test
+    fun moodEditsKeepTitlesAndComments() {
+        val cat = "# curated 2026-10-18\na.milk\tcalm\tSlow tide\nb.milk\tflow\tB\n"
+        val out = MusicSync.withMood(cat, "a.milk", "dark")
+        assertEquals("# curated 2026-10-18\na.milk\tdark\tSlow tide\nb.milk\tflow\tB\n", out)
+        assertEquals("dark" to "Slow tide", MusicSync.parseCatalog(out)["a.milk"])
+        // A visual the catalogue doesn't know yet is added with its readable title.
+        val added = MusicSync.withMood(cat, "sub/03_Fractal_tunnel.milk", "energetic")
+        assertEquals("energetic" to "Fractal tunnel", MusicSync.parseCatalog(added)["sub/03_Fractal_tunnel.milk"])
+        assertEquals("x.milk\tstrobe\tx\n", MusicSync.withMood(null, "x.milk", "strobe"))
+        kotlin.test.assertFailsWith<IllegalArgumentException> { MusicSync.withMood(cat, "a.milk", "loud") }
+    }
 }

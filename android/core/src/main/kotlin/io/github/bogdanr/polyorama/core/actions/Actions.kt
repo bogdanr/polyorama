@@ -135,7 +135,7 @@ object Actions {
         ActionDef(SWEEP, "effect_sweep", "SUN", Kind.EFFECT, Scope.WALL, needsLauncher = true, durationMs = 2500),
         ActionDef(COMET, "effect_comet", "SPARK", Kind.EFFECT, Scope.WALL, needsLauncher = true, durationMs = 800),
         ActionDef(FLASH, "effect_flash", "PULSE", Kind.EFFECT, Scope.WALL, needsLauncher = true, durationMs = 1200),
-        ActionDef(VIDEO, "card_video", "FILM", Kind.VIDEO, Scope.SHARED, coming = true),
+        ActionDef(VIDEO, "card_video", "FILM", Kind.VIDEO, Scope.SHARED),
     )
 
     /**
@@ -150,8 +150,8 @@ object Actions {
         },
     )
 
-    /** Every action, scenes included: new scenes show up here (and in HA) by themselves. */
-    val all: List<ActionDef> = fixed + Scenes.all.map(::sceneAction)
+    /** Every action, scenes and installed moods included: new ones show up here (and in HA) by themselves. */
+    val all: List<ActionDef> get() = fixed + Scenes.all.map(::sceneAction)
 
     /**
      * The adult scenes as actions (adult plan v2): never in [all] (so never in HA's catalogue
@@ -166,10 +166,10 @@ object Actions {
     /** [id] names an adult scene action (refused with `adult_locked` while locked). */
     fun isAdult(id: String): Boolean = adult.any { it.id == id }
 
-    /** A short fingerprint of the catalogue (ids + options): HA rebuilds its entities when it changes. */
-    val revision: String by lazy {
+    /** A short fingerprint of the catalogue (ids + options): HA rebuilds its entities when it changes (a mood installed). */
+    val revision: String get() {
         val s = all.joinToString(";") { a -> a.id + (if (a.coming) "~" else "") + a.params.joinToString("") { "|" + it.key + "=" + it.options.joinToString(",") } }
-        "%08x".format(s.hashCode())
+        return "%08x".format(s.hashCode())
     }
 
     fun availability(def: ActionDef, u: UnitState): Availability = when {

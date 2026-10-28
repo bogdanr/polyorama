@@ -41,7 +41,7 @@ class ActionsTest {
         assertTrue(Actions.availability(sweep, awake).ok)
         assertTrue(Actions.availability(sweep, awake.copy(interactive = false)).reason.contains("standby"))
         assertTrue(Actions.availability(sweep, awake.copy(launcherInFront = false)).reason.contains("launcher"))
-        assertEquals(Availability.State.COMING, Actions.availability(Actions.byId(Actions.VIDEO)!!, awake).state)
+        assertTrue(Actions.availability(Actions.byId(Actions.VIDEO)!!, awake).ok)
     }
 
     @Test fun resolveChecksParameters() {
@@ -92,7 +92,7 @@ class PresetsTest {
         assertNotNull(Presets.validate(ok.copy(name = " ")))
         assertNotNull(Presets.validate(ok.copy(steps = emptyList())))
         assertNotNull(Presets.validate(ok.copy(steps = listOf(Step("nope")))))
-        assertNotNull(Presets.validate(ok.copy(steps = listOf(Step(Actions.VIDEO))))) // coming soon
+        assertNull(Presets.validate(ok.copy(steps = listOf(Step(Actions.VIDEO))))) // starts the video scene
         assertNotNull(Presets.validate(ok.copy(steps = listOf(Step(Actions.DISPLAY))))) // mode required
         assertNotNull(Presets.validate(ok.copy(steps = listOf(Step(Actions.WAKE, delayMs = -1)))))
         assertNotNull(Presets.validate(ok.copy(steps = listOf(Step(Actions.WAKE, walls = listOf(7))))))

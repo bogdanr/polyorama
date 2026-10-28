@@ -1,19 +1,120 @@
 package io.github.bogdanr.polyorama.agent
 
+import android.content.Context
+
 /**
  * Minimal client for the Allwinner tvserver HIDL service
  * (vendor.aw.homlet.tvsystem.tvserver@1.0::ITvServer/default), the backend of the OEM settings.
  * Found and verified in plan B4 (probe TvServer.kt); here only what the agent needs today.
  *
- * Power-on mode (AwTvSystemTypes.EnumPowerMode, factoryGetPowerMode 136 / factorySetPowerMode 135):
- * 0 standby (factory default: waits for the button), 1 direct (boots when power comes back),
- * 2 memory (last state). Stored by tvserver itself, survives power cuts (owner test on p2).
+ * Power-on mode (AwTvSystemTypes.EnumPowerMode): 0 standby (factory default: waits for the
+ * button), 1 direct (boots when power comes back), 2 memory (last state). tvserver stores it in
+ * the u-boot env partition as `BOOTMODE=standby|direct|memory`; u-boot's `box_start_os` reads
+ * that at power-on and only falls back to the device-tree `start_type` when the flag is absent.
+ * So this one value is the whole "does it start by itself when power comes back" switch.
+ *
+ * Two ways to reach it, and the order matters:
+ *  - [fw*] use the vendor framework class `com.softwinner.tv.AwTvSystemManager`
+ *    (/system/framework/com.softwinner.tv.jar, public API). It resolves the HIDL transaction code
+ *    itself, so it survives a firmware change. **The jar is only a shared library declared in
+ *    /system/etc/permissions/com.softwinner.tv.xml**, so the app must ask for it with
+ *    `<uses-library android:name="com.softwinner.tv" android:required="false"/>` in its manifest;
+ *    without that line the class is a ClassNotFoundException and this whole path is dead
+ *    (verified on p3 2026-10-28: before the manifest entry `power_mode_fw=unavailable`, after it
+ *    `power_mode_fw=1` and `BOOTMODE=direct`).
+ *  - [getPowerMode]/[setPowerMode] use raw HIDL transaction codes. Those differ per firmware:
+ *    the HY450 (H726, Android 14) interface inserts extra methods (SubDeviceHDMIGetHDMIDebugInfo,
+ *    SubDeviceHDMIPullHotPlug, SubDeviceSeamlessEnable/Disable) before factorySet/GetPowerMode,
+ *    which shifts every later code. Verified by disassembling BpHwTvServer::_hidl_factorySetPowerMode
+ *    in each vendor lib:
+ *      HY300 (SDK 30): set 135 / get 136      HY450 (SDK 34): set 152 / get 153
+ *    [rawPair] picks the right pair per firmware. Kept only as a fallback.
  *
  * HwBinder/HwParcel are @SystemApi, reached by reflection; works from the app uid on this firmware.
  */
 object TvSystem {
     private const val IFACE = "vendor.aw.homlet.tvsystem.tvserver@1.0::ITvServer"
     val POWER_MODES = mapOf(0 to "standby", 1 to "direct", 2 to "memory")
+
+    // ---- Vendor framework path (firmware independent) ------------------------------------------
+    // AwTvSystemManager.getInstance(Context) -> setPowerOnMode(EnumPowerMode) / getPowerOnMode()
+    // and getEnv(String) / setEnv(String, String) for the raw u-boot variables (BOOTMODE).
+    private const val FW_CLASS = "com.softwinner.tv.AwTvSystemManager"
+    private const val FW_ENUM = "com.softwinner.tv.common.AwTvSystemTypes\$EnumPowerMode"
+    private val FW_FIELDS = mapOf(
+        0 to "E_AW_POWER_MODE_STANDBY",
+        1 to "E_AW_POWER_MODE_DIRECT",
+        2 to "E_AW_POWER_MODE_MEMORY",
+    )
+
+    private val fwClass by lazy { runCatching { Class.forName(FW_CLASS) }.getOrNull() }
+    private val fwEnum by lazy { runCatching { Class.forName(FW_ENUM) }.getOrNull() }
+
+    /**
+     * Why the framework path failed, for the log and for `GET /tv` on a unit with no adb. A missing
+     * `<uses-library android:name="com.softwinner.tv"/>` shows up here as a ClassNotFoundException.
+     */
+    @Volatile var fwError: String? = null
+        private set
+
+    /** True when this firmware ships the vendor framework class (HY300 and HY450 both do). */
+    val hasFramework: Boolean get() = fwClass != null && fwEnum != null
+
+    private fun fwManager(ctx: Context): Any? {
+        val c = fwClass ?: run { fwError = "class $FW_CLASS not found (uses-library missing?)"; return null }
+        return runCatching {
+            c.getMethod("getInstance", Context::class.java).invoke(null, ctx.applicationContext)
+        }.onFailure { fwError = "getInstance: ${it.javaClass.simpleName}: ${it.message}" }.getOrNull()
+    }
+
+    private fun fwEnumValue(v: Int): Any? {
+        val e = fwEnum ?: return null
+        val field = FW_FIELDS[v] ?: return null
+        return runCatching { e.getField(field).get(null) }.getOrNull()
+    }
+
+    /** Power-on mode through the framework class, or null when it is unavailable/refuses. */
+    fun fwGetPowerMode(ctx: Context): Int? {
+        val m = fwManager(ctx) ?: return null
+        return runCatching {
+            val e = fwClass!!.getMethod("getPowerOnMode").invoke(m) ?: return null
+            e.javaClass.getMethod("getValue").invoke(e) as Int
+        }.onFailure { fwError = "getPowerOnMode: ${it.javaClass.simpleName}: ${it.message}" }.getOrNull()
+    }
+
+    fun fwSetPowerMode(ctx: Context, v: Int): Int? {
+        val m = fwManager(ctx) ?: return null
+        val e = fwEnumValue(v) ?: run { fwError = "enum field for $v missing"; return null }
+        return runCatching {
+            fwClass!!.getMethod("setPowerOnMode", fwEnum).invoke(m, e) as Int
+        }.onFailure { fwError = "setPowerOnMode: ${it.javaClass.simpleName}: ${it.message}" }.getOrNull()
+    }
+
+    /** Raw u-boot variable (e.g. BOOTMODE), for verification and for the last-resort write. */
+    fun envGet(ctx: Context, key: String): String? {
+        val m = fwManager(ctx) ?: return null
+        return runCatching {
+            fwClass!!.getMethod("getEnv", String::class.java).invoke(m, key) as String?
+        }.getOrNull()
+    }
+
+    fun envSet(ctx: Context, key: String, value: String): Int? {
+        val m = fwManager(ctx) ?: return null
+        return runCatching {
+            fwClass!!.getMethod("setEnv", String::class.java, String::class.java).invoke(m, key, value) as Int
+        }.getOrNull()
+    }
+
+    /** Reads the AC power-on mode, preferring the firmware-independent path. */
+    fun readPowerMode(ctx: Context): Int? =
+        fwGetPowerMode(ctx) ?: runCatching { getPowerMode() }.getOrNull()
+
+    /** Writes the AC power-on mode, preferring the firmware-independent path. */
+    fun writePowerMode(ctx: Context, v: Int): Int {
+        require(v in POWER_MODES) { "power mode must be 0..2" }
+        fwSetPowerMode(ctx, v)?.let { return it }
+        return setPowerMode(v)
+    }
 
     private val parcelCls by lazy { Class.forName("android.os.HwParcel") }
     private val binderIface by lazy { Class.forName("android.os.IHwBinder") }
@@ -55,10 +156,29 @@ object TvSystem {
 
     private fun transactInt(code: Int, vararg args: Int): Int = transact(code, args.toList()) { call(it, "readInt32") as Int }
 
-    fun getPowerMode(): Int = transactInt(136)
+    /** (set, get) transaction codes per firmware; see the class comment. */
+    private val RAW_PAIRS = listOf(135 to 136, 152 to 153)
+    @Volatile private var rawPair: Pair<Int, Int>? = null
+
+    /**
+     * Picks the code pair this firmware answers to. The SDK level gives a first guess, but it is
+     * only trusted once the getter returns a plausible mode: a wrong code does not throw, it just
+     * reads whatever method it landed on, so the value is the real test.
+     */
+    private fun rawPair(): Pair<Int, Int> {
+        rawPair?.let { return it }
+        val guess = if (android.os.Build.VERSION.SDK_INT >= 34) RAW_PAIRS[1] else RAW_PAIRS[0]
+        for (p in listOf(guess) + RAW_PAIRS) {
+            val v = runCatching { transactInt(p.second) }.getOrNull()
+            if (v != null && v in POWER_MODES) { rawPair = p; return p }
+        }
+        return guess
+    }
+
+    fun getPowerMode(): Int = transactInt(rawPair().second)
     fun setPowerMode(v: Int): Int {
         require(v in POWER_MODES) { "power mode must be 0..2" }
-        return transactInt(135, v)
+        return transactInt(rawPair().first, v)
     }
 
     // ---- Picture and mirror (cluster plan C5.1, proven by lane B from the app uid) ---------------
@@ -112,14 +232,25 @@ object TvSystem {
      * Owner rule (2026-10-12): units boot on their own when power comes back. Applied at every agent
      * start, so a fresh install or an OEM reset is fixed without anyone touching the unit.
      * [wanted] comes from the agent prefs (default direct) so the settings registry can change it later.
+     *
+     * Tries the framework class first and falls back to the raw HIDL code; either way it reads the
+     * value back, so a firmware that silently ignores the write is logged instead of assumed.
      */
-    fun ensurePowerMode(wanted: Int) {
+    fun ensurePowerMode(ctx: Context, wanted: Int) {
         val name = POWER_MODES[wanted] ?: return
         runCatching {
-            val now = getPowerMode()
+            val now = readPowerMode(ctx)
             if (now == wanted) return
-            val rc = setPowerMode(wanted)
-            AgentLog.add("power-on mode ${POWER_MODES[now] ?: now} -> $name (rc=$rc, now ${POWER_MODES[getPowerMode()]})")
-        }.onFailure { AgentLog.add("power-on mode: tvserver unavailable (${it.javaClass.simpleName}: ${it.message})") }
+            val rc = writePowerMode(ctx, wanted)
+            val after = readPowerMode(ctx)
+            val via = if (fwGetPowerMode(ctx) != null) "framework" else "hidl"
+            AgentLog.add("power-on mode ${POWER_MODES[now] ?: now} -> $name (rc=$rc, now ${POWER_MODES[after] ?: after}, via $via)")
+            if (after != wanted) {
+                // Last resort: the u-boot variable the mode is stored in. u-boot only honours it
+                // when it carries a start flag, which is exactly what tvserver writes.
+                val env = envSet(ctx, "BOOTMODE", name)
+                AgentLog.add("power-on mode: $name not taken (BOOTMODE=${envGet(ctx, "BOOTMODE")}, setEnv rc=$env, fw=${fwError ?: "ok"})")
+            }
+        }.onFailure { AgentLog.add("power-on mode: tvserver unavailable (${it.javaClass.simpleName}: ${it.message}, fw=${fwError ?: "ok"})") }
     }
 }

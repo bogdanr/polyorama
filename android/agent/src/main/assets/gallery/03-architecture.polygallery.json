@@ -1,0 +1,556 @@
+{
+ "format": "polyorama.gallery",
+ "version": 1,
+ "id": "architecture",
+ "name": {
+  "en": "Architecture in Painting",
+  "ro": "Arhitectura în pictură"
+ },
+ "description": {
+  "en": "Cities and buildings as painters saw them, from an ideal Renaissance square and Bruegel’s Babel to Venetian vedute, Dutch church interiors, Romantic ruins and Van Gogh’s church at Auvers.",
+  "ro": "Orașe și clădiri așa cum le-au văzut pictorii, de la o piață ideală a Renașterii și Babelul lui Bruegel la vedutele venețiene, interioarele bisericilor olandeze, ruinele romantice și biserica lui Van Gogh de la Auvers."
+ },
+ "curator": "Polyorama",
+ "look": {
+  "frame": {
+   "color": "#b8913f",
+   "style": "period"
+  },
+  "mat": {
+   "color": "#f3f1ec",
+   "width": 0.15
+  },
+  "label": {
+   "show": true,
+   "size": 1.0
+  },
+  "perWall": 1,
+  "order": "shuffle",
+  "paceS": 180,
+  "brightness": 1.0,
+  "medium": "painting"
+ },
+ "items": [
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Canaletto_-_The_Stonemason's_Yard.jpg?width=1280",
+   "title": "The Stonemason's Yard",
+   "artist": "Canaletto",
+   "year": "c. 1725",
+   "description": {
+    "en": "An ordinary Venetian square turned into a stonemasons' workshop, with laundry, children and the church of the Carità across the canal.",
+    "ro": "O piață venețiană obișnuită, transformată în atelier de pietrari, cu rufe, copii și biserica Carità de peste canal."
+   },
+   "credit": "The National Gallery, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Canaletto_-_The_Stonemason's_Yard.jpg",
+   "size": [
+    162.9,
+    123.8
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Canaletto_-_The_Entrance_to_the_Grand_Canal,_Venice_-_Google_Art_Project.jpg?width=1280",
+   "title": "The Entrance to the Grand Canal, Venice",
+   "artist": "Canaletto",
+   "year": "c. 1730",
+   "description": {
+    "en": "The great domed church of Santa Maria della Salute guards the mouth of the Grand Canal, gondolas gliding past in clear morning light.",
+    "ro": "Marea biserică cu cupolă Santa Maria della Salute veghează intrarea în Canal Grande, iar gondolele alunecă pe lângă ea în lumina clară a dimineții."
+   },
+   "credit": "Museum of Fine Arts, Houston · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Canaletto_-_The_Entrance_to_the_Grand_Canal,_Venice_-_Google_Art_Project.jpg",
+   "size": [
+    73.7,
+    49.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Canaletto_-_The_City_Seen_Through_an_Arch_of_Westminster_Bridge.JPG?width=1280",
+   "title": "London: Seen Through an Arch of Westminster Bridge",
+   "artist": "Canaletto",
+   "year": "1746–47",
+   "description": {
+    "en": "The City of London and St Paul's framed by the great arch of the brand-new Westminster Bridge. A Venetian eye on the Thames.",
+    "ro": "City-ul Londrei și catedrala St Paul's, încadrate de arcul uriaș al noului pod Westminster. Un ochi venețian asupra Tamisei."
+   },
+   "credit": "Private collection (Duke of Northumberland, Alnwick Castle) · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Canaletto_-_The_City_Seen_Through_an_Arch_of_Westminster_Bridge.JPG"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Canaletto_-_Dresden_seen_from_the_Right_Bank_of_the_Elbe,_beneath_the_Augusts_Bridge_-_Google_Art_Project.jpg?width=1280",
+   "title": "Dresden from the Right Bank of the Elbe below the Augustus Bridge",
+   "artist": "Bernardo Bellotto",
+   "year": "1748",
+   "description": {
+    "en": "Baroque Dresden with the Frauenkirche and Hofkirche along the Elbe. So precise it guided the city's rebuilding after 1945.",
+    "ro": "Dresda barocă, cu Frauenkirche și Hofkirche de-a lungul Elbei. Atât de precisă încât a ghidat reconstrucția orașului după 1945."
+   },
+   "credit": "Gemäldegalerie Alte Meister, Dresden · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Canaletto_-_Dresden_seen_from_the_Right_Bank_of_the_Elbe,_beneath_the_Augusts_Bridge_-_Google_Art_Project.jpg",
+   "size": [
+    237.0,
+    133.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Giovanni_Paolo_Panini_-_Interior_of_the_Pantheon,_Rome_-_Google_Art_Project.jpg?width=1280",
+   "title": "Interior of the Pantheon, Rome",
+   "artist": "Giovanni Paolo Panini",
+   "year": "c. 1734",
+   "description": {
+    "en": "Light falls through the oculus onto the marble floor of the Pantheon, where visitors stroll beneath the great coffered dome.",
+    "ro": "Lumina cade prin oculus pe pardoseala de marmură a Panteonului, unde vizitatorii se plimbă sub marea cupolă casetată."
+   },
+   "credit": "National Gallery of Art, Washington · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Giovanni_Paolo_Panini_-_Interior_of_the_Pantheon,_Rome_-_Google_Art_Project.jpg",
+   "size": [
+    99.0,
+    128.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Projet_pour_la_transformation_de_la_Grande_Galerie_01.jpg?width=1280",
+   "title": "Project for the Grande Galerie of the Louvre",
+   "artist": "Hubert Robert",
+   "year": "1796",
+   "description": {
+    "en": "Hubert Robert, a curator of the new museum, imagines the Louvre's long gallery lit from above, full of paintings and visitors.",
+    "ro": "Hubert Robert, unul dintre custozii noului muzeu, imaginează lunga galerie a Luvrului luminată de sus, plină de tablouri și vizitatori."
+   },
+   "credit": "Musée du Louvre · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Projet_pour_la_transformation_de_la_Grande_Galerie_01.jpg",
+   "size": [
+    145.0,
+    115.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Karl_Friedrich_Schinkel_Gotischer_Dom_am_Wasser.tif?width=1280",
+   "title": "Gothic Cathedral by the Water",
+   "artist": "Karl Friedrich Schinkel (copy by Wilhelm Ahlborn)",
+   "year": "1823",
+   "description": {
+    "en": "A dream cathedral rises over a medieval city at sunset. Schinkel, Prussia's great architect, painted the Gothic as a national ideal.",
+    "ro": "O catedrală de vis se înalță deasupra unui oraș medieval la apus. Schinkel, marele arhitect al Prusiei, a pictat goticul ca pe un ideal național."
+   },
+   "credit": "Alte Nationalgalerie, Berlin · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Karl_Friedrich_Schinkel_Gotischer_Dom_am_Wasser.tif",
+   "size": [
+    106.5,
+    80.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Aerial_cutaway_view_of_Soane's_Bank_of_England_by_JM_Gandy_1830.jpg?width=1280",
+   "title": "A Bird's-eye View of the Bank of England",
+   "artist": "Joseph Michael Gandy",
+   "year": "1830",
+   "description": {
+    "en": "John Soane's Bank of England shown from above as if already a ruin, its halls and domes laid open. Gandy's famous architectural fantasy.",
+    "ro": "Banca Angliei a lui John Soane, văzută de sus ca și cum ar fi deja o ruină, cu sălile și cupolele deschise. Celebra fantezie arhitecturală a lui Gandy."
+   },
+   "credit": "Sir John Soane's Museum, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Aerial_cutaway_view_of_Soane's_Bank_of_England_by_JM_Gandy_1830.jpg",
+   "medium": "drawing",
+   "size": [
+    140.0,
+    84.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Pieter_Bruegel_the_Elder_-_The_Tower_of_Babel_(Vienna)_-_Google_Art_Project_-_edited.jpg?width=1920",
+   "title": "The Tower of Babel",
+   "artist": "Pieter Bruegel the Elder",
+   "year": "1563",
+   "description": {
+    "en": "A spiralling tower modelled on the Colosseum rises above a Flemish harbour town, its builders swarming over arches that are already crumbling. Bruegel had seen the Roman ruins on his journey to Italy.",
+    "ro": "Un turn în spirală, inspirat de Colosseum, se înalță deasupra unui port flamand, iar constructorii mișună pe arcade care încep deja să se surpe. Bruegel văzuse ruinele Romei în călătoria sa în Italia."
+   },
+   "credit": "Kunsthistorisches Museum, Vienna · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Pieter_Bruegel_the_Elder_-_The_Tower_of_Babel_(Vienna)_-_Google_Art_Project_-_edited.jpg",
+   "size": [
+    155.5,
+    114.4
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Anonymous_central_Italy_(formerly_attr._Laurana,_Piero_della_Francesca,_Giorgio_Martini..)_-_Citt%C3%A0_ideale_(Galleria_Nazionale_delle_Marche).jpg?width=1920",
+   "title": "The Ideal City",
+   "artist": "Central Italian painter",
+   "year": "c. 1480–90",
+   "description": {
+    "en": "An empty square paved in perfect perspective leads to a round temple, flanked by palaces with no one at the windows. Its author is unknown; it has been given to Piero della Francesca, Laurana and Francesco di Giorgio.",
+    "ro": "O piață goală, pavată într-o perspectivă perfectă, duce spre un templu rotund, flancat de palate fără nimeni la ferestre. Autorul e necunoscut; a fost atribuită lui Piero della Francesca, lui Laurana și lui Francesco di Giorgio."
+   },
+   "credit": "Galleria Nazionale delle Marche, Urbino · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Anonymous_central_Italy_(formerly_attr._Laurana,_Piero_della_Francesca,_Giorgio_Martini..)_-_Citt%C3%A0_ideale_(Galleria_Nazionale_delle_Marche).jpg",
+   "size": [
+    239.4,
+    67.7
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Accademia_-_Procession_in_piazza_San_Marco_by_Gentile_Bellini.jpg?width=1920",
+   "title": "Procession in Piazza San Marco",
+   "artist": "Gentile Bellini",
+   "year": "1496",
+   "description": {
+    "en": "The confraternity of San Giovanni Evangelista carries its relic of the True Cross across the square, with the basilica's gilded mosaics behind. It is the most exact record of San Marco's façade before later alterations.",
+    "ro": "Confreria San Giovanni Evangelista își poartă relicva Sfintei Cruci prin piață, cu mozaicurile aurite ale bazilicii în fundal. Este cea mai exactă mărturie despre fațada San Marco dinaintea modificărilor de mai târziu."
+   },
+   "credit": "Gallerie dell'Accademia, Venice · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Accademia_-_Procession_in_piazza_San_Marco_by_Gentile_Bellini.jpg",
+   "size": [
+    745.0,
+    373.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Vittore_Carpaccio_-_The_Miracle_of_the_Relic_of_the_Cross_at_the_Ponte_di_Rialto_-_Gallerie_dell'Accademia_Venice.jpg?width=1280",
+   "title": "Miracle of the Relic of the Cross at the Ponte di Rialto",
+   "artist": "Vittore Carpaccio",
+   "year": "1496",
+   "description": {
+    "en": "Gondolas crowd the Grand Canal beneath the old wooden Rialto bridge, while a possessed man is healed on a loggia at left. This wooden drawbridge collapsed in 1524; the stone bridge came only in 1591.",
+    "ro": "Gondolele se înghesuie pe Canal Grande sub vechiul pod de lemn Rialto, iar în loggia din stânga un posedat este vindecat. Acest pod mobil de lemn s-a prăbușit în 1524; podul de piatră a apărut abia în 1591."
+   },
+   "credit": "Gallerie dell'Accademia, Venice · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Vittore_Carpaccio_-_The_Miracle_of_the_Relic_of_the_Cross_at_the_Ponte_di_Rialto_-_Gallerie_dell'Accademia_Venice.jpg",
+   "size": [
+    392.0,
+    371.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Piazza_San_Marco_MET_DT1384.jpg?width=1280",
+   "title": "Piazza San Marco",
+   "artist": "Francesco Guardi",
+   "year": "late 1760s",
+   "description": {
+    "en": "The square opens toward the basilica and the campanile under a pale sky, its strollers set down in quick flicks of paint. Guardi loosened the crisp Venetian view into something airy and atmospheric.",
+    "ro": "Piața se deschide spre bazilică și campanilă sub un cer palid, iar trecătorii sunt așezați din câteva atingeri rapide de pensulă. Guardi a transformat veduta venețiană precisă în ceva aerian și vibrant."
+   },
+   "credit": "The Metropolitan Museum of Art, New York · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:Piazza_San_Marco_MET_DT1384.jpg",
+   "size": [
+    85.7,
+    68.9
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Bernardo_Bellotto,_called_Canaletto_-_Vienna_Viewed_from_the_Belvedere_Palace_-_Google_Art_Project.jpg?width=1920",
+   "title": "Vienna Viewed from the Belvedere Palace",
+   "artist": "Bernardo Bellotto",
+   "year": "1758–61",
+   "description": {
+    "en": "Seen from the terraces of the Belvedere gardens, Vienna spreads to the horizon with the spire of St Stephen's at its centre. Bellotto painted it for Empress Maria Theresa.",
+    "ro": "Văzută de pe terasele grădinilor Belvedere, Viena se întinde până la orizont, cu turla catedralei Sfântul Ștefan în centru. Bellotto a pictat-o pentru împărăteasa Maria Tereza."
+   },
+   "credit": "Kunsthistorisches Museum, Vienna · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Bernardo_Bellotto,_called_Canaletto_-_Vienna_Viewed_from_the_Belvedere_Palace_-_Google_Art_Project.jpg",
+   "size": [
+    213.0,
+    135.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Bellotto_Bernardo_Cracow_Suburb_as_seen_from_the_Cracow_Gate_1768.jpg?width=1280",
+   "title": "Krakowskie Przedmieście from Sigismund's Column",
+   "artist": "Bernardo Bellotto",
+   "year": "1767–68",
+   "description": {
+    "en": "Warsaw's royal way runs from the column of King Sigismund past churches and palaces, busy with carriages and hawkers. Bellotto's Warsaw views guided the rebuilding of the old town after 1945.",
+    "ro": "Drumul regal al Varșoviei pornește de la coloana regelui Sigismund, pe lângă biserici și palate, plin de trăsuri și negustori. Vederile lui Bellotto au ghidat reconstrucția orașului vechi după 1945."
+   },
+   "credit": "Royal Castle, Warsaw · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Bellotto_Bernardo_Cracow_Suburb_as_seen_from_the_Cracow_Gate_1768.jpg",
+   "size": [
+    170.0,
+    112.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Modern_Rome_MET_DT1403.jpg?width=1920",
+   "title": "Modern Rome",
+   "artist": "Giovanni Paolo Panini",
+   "year": "1757",
+   "description": {
+    "en": "An imaginary gallery hung floor to ceiling with views of Rome's churches, fountains and piazzas, among them the Trevi Fountain and St Peter's. It was the souvenir of a lifetime for a French ambassador.",
+    "ro": "O galerie imaginară, cu pereții acoperiți de vederi ale bisericilor, fântânilor și piețelor Romei, printre ele Fontana di Trevi și San Pietro. Era suvenirul unei vieți pentru un ambasador francez."
+   },
+   "credit": "The Metropolitan Museum of Art, New York · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:Modern_Rome_MET_DT1403.jpg",
+   "size": [
+    233.0,
+    172.1
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Louvre-peinture-francaise-p1020324.jpg?width=1280",
+   "title": "Imaginary View of the Grande Galerie of the Louvre in Ruins",
+   "artist": "Hubert Robert",
+   "year": "1796",
+   "description": {
+    "en": "The Louvre's long gallery lies open to the sky, its vault fallen and its statues broken among the weeds. Robert showed it at the Salon of 1796 as the pendant to his project for the same room.",
+    "ro": "Lunga galerie a Luvrului stă deschisă spre cer, cu bolta prăbușită și statuile sparte printre buruieni. Robert a expus-o la Salonul din 1796, ca pandant al proiectului său pentru aceeași sală."
+   },
+   "credit": "Musée du Louvre, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Louvre-peinture-francaise-p1020324.jpg",
+   "size": [
+    145.0,
+    115.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Pieter_Saenredam_-_The_Mariaplaats_with_the_Mariakerk_in_Utrecht_-_974_-_Mauritshuis.jpg?width=1280",
+   "title": "The Mariaplaats with the Mariakerk in Utrecht",
+   "artist": "Pieter Jansz. Saenredam",
+   "year": "1659",
+   "description": {
+    "en": "The Romanesque church of St Mary stands calm and pale across an almost empty square. Saenredam worked from drawings he had made on the spot more than twenty years earlier; the church was demolished in the 19th century.",
+    "ro": "Biserica romanică a Sfintei Maria se înalță calmă și palidă dincolo de o piață aproape goală. Saenredam a lucrat după desene făcute pe loc cu peste douăzeci de ani înainte; biserica a fost demolată în secolul al XIX-lea."
+   },
+   "credit": "Mauritshuis, The Hague · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Pieter_Saenredam_-_The_Mariaplaats_with_the_Mariakerk_in_Utrecht_-_974_-_Mauritshuis.jpg",
+   "size": [
+    63.0,
+    44.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/The_Oude_Kerk_in_Amsterdam_during_a_Service_by_Emanuel_de_Witte_Mauritshuis_824.jpg?width=1280",
+   "title": "The Oude Kerk in Amsterdam during a Service",
+   "artist": "Emanuel de Witte",
+   "year": "c. 1654",
+   "description": {
+    "en": "Sunlight falls across whitewashed columns and tombstones while a congregation listens to the sermon. De Witte freely rearranged real church interiors for the sake of light and space.",
+    "ro": "Lumina soarelui cade peste coloanele văruite și lespezile funerare, în timp ce credincioșii ascultă predica. De Witte rearanja liber interioarele reale ale bisericilor, de dragul luminii și al spațiului."
+   },
+   "credit": "Mauritshuis, The Hague · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:The_Oude_Kerk_in_Amsterdam_during_a_Service_by_Emanuel_de_Witte_Mauritshuis_824.jpg",
+   "size": [
+    41.5,
+    50.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Het_stadhuis_op_de_Dam_in_Amsterdam_Rijksmuseum_SK-A-34.jpeg?width=1280",
+   "title": "The Town Hall on Dam Square, Amsterdam",
+   "artist": "Gerrit Berckheyde",
+   "year": "1672",
+   "description": {
+    "en": "Amsterdam's new town hall, the largest building of the Dutch Republic, fills the Dam in sharp sunlight beside the Nieuwe Kerk. Today it is the Royal Palace.",
+    "ro": "Noua primărie a Amsterdamului, cea mai mare clădire a Republicii Olandeze, umple piața Dam în lumina tăioasă a soarelui, lângă Nieuwe Kerk. Astăzi este Palatul Regal."
+   },
+   "credit": "Rijksmuseum, Amsterdam · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Het_stadhuis_op_de_Dam_in_Amsterdam_Rijksmuseum_SK-A-34.jpeg",
+   "size": [
+    41.5,
+    33.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/The_Huis_ten_Bosch_at_The_Hague_and_Its_Formal_Garden_(View_from_the_South)_MET_DP145408.jpg?width=1280",
+   "title": "The Huis ten Bosch at The Hague and Its Formal Garden (View from the South)",
+   "artist": "Jan van der Heyden",
+   "year": "c. 1668–70",
+   "description": {
+    "en": "The domed palace of the House of Orange in the woods outside The Hague sits behind clipped parterres and hedges, every brick and leaf rendered with miniature precision. Van der Heyden also invented Amsterdam's street lighting and a fire engine.",
+    "ro": "Palatul cu cupolă al Casei de Orania din pădurea de lângă Haga se află în spatele unor parteruri și garduri vii tunse, fiecare cărămidă și frunză redată cu precizie de miniatură. Van der Heyden a inventat și iluminatul stradal al Amsterdamului și o pompă de incendiu."
+   },
+   "credit": "The Metropolitan Museum of Art, New York · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:The_Huis_ten_Bosch_at_The_Hague_and_Its_Formal_Garden_(View_from_the_South)_MET_DP145408.jpg",
+   "size": [
+    55.2,
+    39.1
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Joseph_Mallord_William_Turner_-_The_Burning_of_the_Houses_of_Lords_and_Commons,_16_October_1834_-_1942.647_-_Cleveland_Museum_of_Art.jpg?width=1280",
+   "title": "The Burning of the Houses of Lords and Commons, 16 October 1834",
+   "artist": "Joseph Mallord William Turner",
+   "year": "1835",
+   "description": {
+    "en": "Flames and smoke pour over the Thames as crowds watch from Westminster Bridge. Turner saw the old Palace of Westminster burn and painted the scene twice.",
+    "ro": "Flăcări și fum se revarsă peste Tamisa, iar mulțimea privește de pe podul Westminster. Turner a văzut cu ochii lui arderea vechiului palat Westminster și a pictat scena de două ori."
+   },
+   "credit": "The Cleveland Museum of Art · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Joseph_Mallord_William_Turner_-_The_Burning_of_the_Houses_of_Lords_and_Commons,_16_October_1834_-_1942.647_-_Cleveland_Museum_of_Art.jpg",
+   "size": [
+    123.2,
+    92.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Salisbury_Cathedral_from_the_Bishop's_Grounds_MET_DP164837.jpg?width=1280",
+   "title": "Salisbury Cathedral from the Bishop's Grounds",
+   "artist": "John Constable",
+   "year": "c. 1825",
+   "description": {
+    "en": "The cathedral's spire rises through an arch of trees, with cattle drinking in the foreground. Constable painted several versions for Bishop John Fisher, who disliked the dark clouds of the first.",
+    "ro": "Turla catedralei se înalță printr-un arc de copaci, iar în prim-plan vitele se adapă. Constable a pictat mai multe versiuni pentru episcopul John Fisher, căruia nu i-au plăcut norii întunecați din prima."
+   },
+   "credit": "The Metropolitan Museum of Art, New York · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:Salisbury_Cathedral_from_the_Bishop's_Grounds_MET_DP164837.jpg",
+   "size": [
+    111.8,
+    87.9
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Caspar_David_Friedrich_-_Abtei_im_Eichwald_-_Google_Art_Project.jpg?width=1920",
+   "title": "The Abbey in the Oakwood",
+   "artist": "Caspar David Friedrich",
+   "year": "1809–10",
+   "description": {
+    "en": "Monks carry a coffin through the snow toward the ruined Gothic window of an abbey, among bare oaks in the winter dusk. The ruin is based on the Cistercian abbey of Eldena near Greifswald.",
+    "ro": "Călugări poartă un sicriu prin zăpadă spre fereastra gotică în ruină a unei abații, printre stejari goi, în amurgul de iarnă. Ruina pornește de la abația cisterciană Eldena, de lângă Greifswald."
+   },
+   "credit": "Alte Nationalgalerie, Berlin · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Caspar_David_Friedrich_-_Abtei_im_Eichwald_-_Google_Art_Project.jpg",
+   "size": [
+    171.0,
+    110.4
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Thomas_Cole_-_Architect%E2%80%99s_Dream_-_Google_Art_Project.jpg?width=1920",
+   "title": "The Architect's Dream",
+   "artist": "Thomas Cole",
+   "year": "1840",
+   "description": {
+    "en": "An architect reclines on a giant column and gazes over a dream of history: Egyptian pyramid, Greek temples, Roman aqueduct and a Gothic church. The architect who ordered it, Ithiel Town, turned it down.",
+    "ro": "Un arhitect stă întins pe o coloană uriașă și privește un vis al istoriei: piramidă egipteană, temple grecești, apeduct roman și o biserică gotică. Arhitectul care l-a comandat, Ithiel Town, l-a refuzat."
+   },
+   "credit": "Toledo Museum of Art · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Thomas_Cole_-_Architect%E2%80%99s_Dream_-_Google_Art_Project.jpg",
+   "size": [
+    213.5,
+    134.6
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Rudolf_von_Alt_-_Der_Stephansdom_in_Wien_(1832).jpg?width=1280",
+   "title": "St Stephen's Cathedral in Vienna",
+   "artist": "Rudolf von Alt",
+   "year": "1832",
+   "description": {
+    "en": "A procession, shop awnings and a carriage animate Stephansplatz in front of the Gothic cathedral and its patterned tile roof. Alt was twenty when the imperial gallery bought it.",
+    "ro": "O procesiune, copertine de prăvălii și o trăsură animă Stephansplatz în fața catedralei gotice cu acoperișul ei de țiglă colorată. Alt avea douăzeci de ani când galeria imperială a cumpărat tabloul."
+   },
+   "credit": "Belvedere, Vienna · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Rudolf_von_Alt_-_Der_Stephansdom_in_Wien_(1832).jpg",
+   "size": [
+    57.5,
+    46.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Eduard_Gaertner_-_Parochialstrasse_in_Berlin_-1831.jpg?width=1280",
+   "title": "Parochialstrasse in Berlin",
+   "artist": "Eduard Gaertner",
+   "year": "1831",
+   "description": {
+    "en": "A narrow cobbled street in old Berlin, with a coppersmith's sign hanging out and the tower of the Parochialkirche at its end. Gaertner was trained as a porcelain painter.",
+    "ro": "O stradă îngustă, pavată, din vechiul Berlin, cu firma unui arămar atârnând deasupra și turnul bisericii Parochialkirche în capăt. Gaertner se formase ca pictor pe porțelan."
+   },
+   "credit": "The Metropolitan Museum of Art, New York · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:Eduard_Gaertner_-_Parochialstrasse_in_Berlin_-1831.jpg",
+   "size": [
+    27.9,
+    40.6
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Corot_-_La_cath%C3%A9drale_de_Chartres._RF_1614.jpg?width=1280",
+   "title": "Chartres Cathedral",
+   "artist": "Camille Corot",
+   "year": "1830, reworked 1872",
+   "description": {
+    "en": "The west front of Chartres, with its two unmatched spires, rises behind a mound of earth and a pile of building stones. Corot began it in 1830 and repainted it forty years later.",
+    "ro": "Fațada de vest a catedralei din Chartres, cu cele două turle diferite, se înalță în spatele unei movile de pământ și al unei grămezi de pietre. Corot a început tabloul în 1830 și l-a repictat patruzeci de ani mai târziu."
+   },
+   "credit": "Musée du Louvre, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Corot_-_La_cath%C3%A9drale_de_Chartres._RF_1614.jpg",
+   "size": [
+    51.5,
+    64.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Fedor_Alekseyev_-_%D0%9A%D1%80%D0%B0%D1%81%D0%BD%D0%B0%D1%8F_%D0%BF%D0%BB%D0%BE%D1%89%D0%B0%D0%B4%D1%8C_%D0%B2_%D0%9C%D0%BE%D1%81%D0%BA%D0%B2%D0%B5_-_Google_Art_Project.jpg?width=1280",
+   "title": "Red Square in Moscow",
+   "artist": "Fyodor Alekseyev",
+   "year": "1801",
+   "description": {
+    "en": "Red Square before the fire of 1812, with St Basil's Cathedral, the Kremlin walls and the Spasskaya Tower. Alekseyev was called the Russian Canaletto.",
+    "ro": "Piața Roșie dinaintea incendiului din 1812, cu catedrala Sfântul Vasile, zidurile Kremlinului și turnul Spasskaia. Alekseev era numit Canaletto al Rusiei."
+   },
+   "credit": "State Tretyakov Gallery, Moscow · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Fedor_Alekseyev_-_%D0%9A%D1%80%D0%B0%D1%81%D0%BD%D0%B0%D1%8F_%D0%BF%D0%BB%D0%BE%D1%89%D0%B0%D0%B4%D1%8C_%D0%B2_%D0%9C%D0%BE%D1%81%D0%BA%D0%B2%D0%B5_-_Google_Art_Project.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Moscow_Courtyard_(Polenov,_1878)_-_Google_Art_Project.jpg?width=1280",
+   "title": "Moscow Courtyard",
+   "artist": "Vasily Polenov",
+   "year": "1878",
+   "description": {
+    "en": "A sunny grass courtyard in the Arbat with children playing, a horse and cart, and a church with gilded domes behind. Polenov painted it from the window of his rented flat.",
+    "ro": "O curte însorită și înierbată din cartierul Arbat, cu copii care se joacă, un cal cu căruță și o biserică cu cupole aurite în spate. Polenov a pictat-o de la fereastra apartamentului său închiriat."
+   },
+   "credit": "State Tretyakov Gallery, Moscow · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Moscow_Courtyard_(Polenov,_1878)_-_Google_Art_Project.jpg",
+   "size": [
+    80.1,
+    64.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Camille_Pissarro_-_Avenue_de_l'Op%C3%A9ra,_effet_de_neige,_le_matin_(Pushkin_Museum).jpg?width=1280",
+   "title": "Avenue de l'Opéra, Snow Effect, Morning",
+   "artist": "Camille Pissarro",
+   "year": "1898",
+   "description": {
+    "en": "Haussmann's avenue runs straight toward the Opéra through a haze of snow, carriages and pedestrians blurring in the grey light. Pissarro painted the series from a window of the Hôtel du Louvre.",
+    "ro": "Bulevardul lui Haussmann merge drept spre Operă printr-o pâclă de zăpadă, iar trăsurile și trecătorii se estompează în lumina cenușie. Pissarro a pictat seria de la o fereastră a Hôtel du Louvre."
+   },
+   "credit": "Pushkin State Museum of Fine Arts, Moscow · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Camille_Pissarro_-_Avenue_de_l'Op%C3%A9ra,_effet_de_neige,_le_matin_(Pushkin_Museum).jpg",
+   "size": [
+    82.0,
+    65.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/George_Wesley_Bellows_-_Pennsylvania_Station_Excavation_-_Google_Art_Project.jpg?width=1280",
+   "title": "Pennsylvania Station Excavation",
+   "artist": "George Bellows",
+   "year": "c. 1907–08",
+   "description": {
+    "en": "A vast pit gouged out of midtown Manhattan steams in the winter cold, with tiny workers and derricks at the bottom. Bellows painted the dig for the new Pennsylvania Station, itself demolished in 1963.",
+    "ro": "O groapă uriașă săpată în mijlocul Manhattanului fumegă în frigul iernii, cu muncitori și macarale minuscule pe fund. Bellows a pictat șantierul noii gări Pennsylvania, demolată la rândul ei în 1963."
+   },
+   "credit": "Brooklyn Museum, New York · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:George_Wesley_Bellows_-_Pennsylvania_Station_Excavation_-_Google_Art_Project.jpg",
+   "size": [
+    97.1,
+    79.2
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Vincent_van_Gogh_-_The_Church_in_Auvers-sur-Oise,_View_from_the_Chevet_-_Google_Art_Project.jpg?width=1280",
+   "title": "The Church in Auvers-sur-Oise, View from the Chevet",
+   "artist": "Vincent van Gogh",
+   "year": "1890",
+   "description": {
+    "en": "The Gothic village church seems to sway under a deep cobalt sky, as the path forks around it. Van Gogh painted it in June 1890, weeks before his death.",
+    "ro": "Biserica gotică a satului pare să se legene sub un cer de cobalt adânc, iar cărarea se bifurcă în jurul ei. Van Gogh a pictat-o în iunie 1890, cu câteva săptămâni înainte de moarte."
+   },
+   "credit": "Musée d'Orsay, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Vincent_van_Gogh_-_The_Church_in_Auvers-sur-Oise,_View_from_the_Chevet_-_Google_Art_Project.jpg",
+   "size": [
+    74.5,
+    93.0
+   ]
+  }
+ ]
+}

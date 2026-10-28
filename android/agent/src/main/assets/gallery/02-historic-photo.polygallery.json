@@ -1,0 +1,604 @@
+{
+ "format": "polyorama.gallery",
+ "version": 1,
+ "id": "historic-photo",
+ "name": {
+  "en": "Historic Photographs",
+  "ro": "Fotografii istorice"
+ },
+ "description": {
+  "en": "From the first heliograph to Earthrise: the pictures that taught us to see, by Niépce, Daguerre, Nadar, Cameron, Atget, Hine, Lange and others.",
+  "ro": "De la primul heliograf la Earthrise: imaginile care ne-au învățat să vedem, de Niépce, Daguerre, Nadar, Cameron, Atget, Hine, Lange și alții."
+ },
+ "curator": "Polyorama",
+ "look": {
+  "frame": {
+   "style": "shadowbox",
+   "color": "#111111",
+   "width": 0.06
+  },
+  "mat": {
+   "color": "#f3f1ec",
+   "width": 0.2
+  },
+  "label": {
+   "show": true,
+   "size": 1.0
+  },
+  "perWall": 1,
+  "order": "shuffle",
+  "paceS": 180,
+  "brightness": 1.0,
+  "medium": "photograph"
+ },
+ "items": [
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Untitled_(point_de_vue),_Ni%C3%A9pce_1827_%E2%80%94_HRC_2020_(cropped).jpg?width=1280",
+   "title": "View from the Window at Le Gras",
+   "artist": "Nicéphore Niépce",
+   "year": "c. 1826–27",
+   "description": {
+    "en": "Rooftops seen from Niépce's attic window in Burgundy, fixed on a pewter plate after an exposure of many hours. The oldest surviving camera photograph.",
+    "ro": "Acoperișuri văzute de la fereastra mansardei lui Niépce din Burgundia, fixate pe o placă de cositor după o expunere de multe ore. Cea mai veche fotografie cu camera păstrată."
+   },
+   "credit": "Harry Ransom Center, University of Texas at Austin · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Untitled_(point_de_vue),_Ni%C3%A9pce_1827_%E2%80%94_HRC_2020_(cropped).jpg",
+   "size": [
+    20.3,
+    16.7
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Boulevard_du_Temple_by_Daguerre.jpg?width=1280",
+   "title": "Boulevard du Temple",
+   "artist": "Louis Daguerre",
+   "year": "1838",
+   "description": {
+    "en": "A busy Paris boulevard appears empty because moving traffic left no trace. Only a man having his boots polished stood still long enough: the first person ever photographed.",
+    "ro": "Un bulevard parizian aglomerat pare pustiu, pentru că traficul în mișcare n-a lăsat urme. Doar un bărbat care își lustruia cizmele a stat destul: primul om fotografiat vreodată."
+   },
+   "credit": "Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Boulevard_du_Temple_by_Daguerre.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Newhaven_Fishwives_MET_DP140494.jpg?width=1280",
+   "title": "Newhaven Fishwives",
+   "artist": "David Octavius Hill and Robert Adamson",
+   "year": "1843–47",
+   "description": {
+    "en": "Fishwives of a village near Edinburgh in striped skirts and shawls. Hill and Adamson made some of the first great photographic portraits with the calotype.",
+    "ro": "Pescărițe dintr-un sat de lângă Edinburgh, în fuste vărgate și șaluri. Hill și Adamson au realizat unele dintre primele mari portrete fotografice, prin calotipie."
+   },
+   "credit": "The Metropolitan Museum of Art · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:Newhaven_Fishwives_MET_DP140494.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Roger_Fenton_(English_-_Valley_of_the_Shadow_of_Death_-_Google_Art_Project.jpg?width=1280",
+   "title": "The Valley of the Shadow of Death",
+   "artist": "Roger Fenton",
+   "year": "1855",
+   "description": {
+    "en": "A road strewn with cannonballs in the Crimean War. No bodies, no soldiers: one of the first photographs of war, and one of the bleakest.",
+    "ro": "Un drum presărat cu ghiulele în Războiul Crimeii. Fără trupuri, fără soldați: una dintre primele fotografii de război și una dintre cele mai sumbre."
+   },
+   "credit": "J. Paul Getty Museum · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Roger_Fenton_(English_-_Valley_of_the_Shadow_of_Death_-_Google_Art_Project.jpg",
+   "size": [
+    34.9,
+    27.6
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Sarah_Bernhardt,_par_Nadar,_1864.jpg?width=1280",
+   "title": "Sarah Bernhardt",
+   "artist": "Nadar",
+   "year": "c. 1864",
+   "description": {
+    "en": "The future star of the French stage at about twenty, wrapped in a velvet cloak, pensive and luminous.",
+    "ro": "Viitoarea vedetă a scenei franceze, pe la douăzeci de ani, învăluită într-o pelerină de catifea, gânditoare și luminoasă."
+   },
+   "credit": "J. Paul Getty Museum · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Sarah_Bernhardt,_par_Nadar,_1864.jpg",
+   "size": [
+    16.2,
+    21.1
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/George_Sand_by_Nadar,_1864.jpg?width=1280",
+   "title": "George Sand",
+   "artist": "Nadar",
+   "year": "1864",
+   "description": {
+    "en": "The novelist photographed by her friend Nadar, whose studio on the Boulevard des Capucines drew the whole of literary Paris.",
+    "ro": "Romancierea fotografiată de prietenul ei Nadar, al cărui atelier de pe Boulevard des Capucines atrăgea tot Parisul literar."
+   },
+   "credit": "Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:George_Sand_by_Nadar,_1864.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/%C3%89tienne_Carjat,_Portrait_of_Charles_Baudelaire,_circa_1862.jpg?width=1280",
+   "title": "Charles Baudelaire",
+   "artist": "Étienne Carjat",
+   "year": "c. 1862",
+   "description": {
+    "en": "The poet of Les Fleurs du mal, with an intense, almost defiant stare. The image that fixed Baudelaire's face for posterity.",
+    "ro": "Poetul „Florilor răului”, cu o privire intensă, aproape sfidătoare. Imaginea care a fixat chipul lui Baudelaire pentru posteritate."
+   },
+   "credit": "Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:%C3%89tienne_Carjat,_Portrait_of_Charles_Baudelaire,_circa_1862.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Julia_Jackson_MET_DT1121.jpg?width=1280",
+   "title": "Julia Jackson",
+   "artist": "Julia Margaret Cameron",
+   "year": "1867",
+   "description": {
+    "en": "Cameron's niece, later the mother of Virginia Woolf, in a close, softly focused portrait that breaks every rule of Victorian studio photography.",
+    "ro": "Nepoata lui Cameron, mai târziu mama Virginiei Woolf, într-un portret apropiat și voit neclar, care încalcă toate regulile fotografiei victoriene de studio."
+   },
+   "credit": "The Metropolitan Museum of Art · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:Julia_Jackson_MET_DT1121.jpg",
+   "size": [
+    20.6,
+    27.4
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Julia_Margaret_Cameron_-_John_Herschel_(Metropolitan_Museum_of_Art_copy,_restored).jpg?width=1280",
+   "title": "Sir John Herschel",
+   "artist": "Julia Margaret Cameron",
+   "year": "1867",
+   "description": {
+    "en": "The astronomer and photography pioneer, white hair lit like a halo against the dark. Cameron wanted to record 'the greatness of the inner as well as the features of the outer man'.",
+    "ro": "Astronomul și pionierul fotografiei, cu părul alb luminat ca un nimb pe fond întunecat. Cameron voia să surprindă măreția omului interior, nu doar trăsăturile."
+   },
+   "credit": "The Metropolitan Museum of Art · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Julia_Margaret_Cameron_-_John_Herschel_(Metropolitan_Museum_of_Art_copy,_restored).jpg",
+   "size": [
+    24.9,
+    31.8
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Abraham_Lincoln,_candidate_for_U.S._president,_three-quarter_length_portrait,_before_delivering_his_Cooper_Union_address_in_New_York_City)_-_Brady,_N.Y_LCCN98504529.jpg?width=1280",
+   "title": "Abraham Lincoln, Cooper Union Portrait",
+   "artist": "Mathew B. Brady",
+   "year": "1860",
+   "description": {
+    "en": "Lincoln as a presidential candidate, on the day of his Cooper Union speech. He later said Brady and that speech made him president.",
+    "ro": "Lincoln candidat la președinție, în ziua discursului de la Cooper Union. Avea să spună că Brady și acel discurs l-au făcut președinte."
+   },
+   "credit": "Library of Congress · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Abraham_Lincoln,_candidate_for_U.S._president,_three-quarter_length_portrait,_before_delivering_his_Cooper_Union_address_in_New_York_City)_-_Brady,_N.Y_LCCN98504529.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/The_President_and_General_McClellan_on_the_Battle-field_of_Antietam_LCCN2010645740.jpg?width=1280",
+   "title": "Lincoln and McClellan at Antietam",
+   "artist": "Alexander Gardner",
+   "year": "1862",
+   "description": {
+    "en": "President Lincoln, tall in his stovepipe hat, faces General McClellan in a tent weeks after the bloodiest day of the Civil War.",
+    "ro": "Președintele Lincoln, înalt sub joben, în fața generalului McClellan într-un cort, la câteva săptămâni după cea mai sângeroasă zi a Războiului Civil."
+   },
+   "credit": "Library of Congress · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:The_President_and_General_McClellan_on_the_Battle-field_of_Antietam_LCCN2010645740.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/A_Harvest_of_Death,_Gettysburg,_Pennsylvania_MET_DP274823.jpg?width=1280",
+   "title": "A Harvest of Death, Gettysburg",
+   "artist": "Timothy H. O'Sullivan",
+   "year": "1863",
+   "description": {
+    "en": "Dead soldiers lie in the mist on the field at Gettysburg. Photographs like this brought the reality of war home for the first time.",
+    "ro": "Soldați morți zac în ceață pe câmpul de la Gettysburg. Asemenea fotografii au adus pentru prima oară realitatea războiului în casele oamenilor."
+   },
+   "credit": "The Metropolitan Museum of Art · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:A_Harvest_of_Death,_Gettysburg,_Pennsylvania_MET_DP274823.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Abraham_Lincoln_O-118_by_Gardner,_1865.jpg?width=1280",
+   "title": "Abraham Lincoln",
+   "artist": "Alexander Gardner",
+   "year": "1865",
+   "description": {
+    "en": "Taken two months before his assassination, the President looks worn by four years of war, a faint smile at the corner of his mouth.",
+    "ro": "Făcută cu două luni înainte de asasinat: președintele pare obosit de patru ani de război, cu un zâmbet abia schițat în colțul gurii."
+   },
+   "credit": "National Portrait Gallery, Smithsonian · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Abraham_Lincoln_O-118_by_Gardner,_1865.jpg",
+   "size": [
+    38.6,
+    45.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Harriet_Tubman_c1868-69_(cropped).jpg?width=1280",
+   "title": "Harriet Tubman",
+   "artist": "Benjamin F. Powelson",
+   "year": "c. 1868–69",
+   "description": {
+    "en": "The abolitionist who led enslaved people to freedom on the Underground Railroad, photographed a few years after the Civil War.",
+    "ro": "Aboliționista care a condus oameni înrobiți spre libertate pe „Calea ferată subterană”, fotografiată la câțiva ani după Războiul Civil."
+   },
+   "credit": "Library of Congress / National Museum of African American History and Culture · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Harriet_Tubman_c1868-69_(cropped).jpg",
+   "size": [
+    6.0,
+    10.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Frederick_Douglass_(circa_1879)_(cropped).jpg?width=1280",
+   "title": "Frederick Douglass",
+   "artist": "George Kendall Warren",
+   "year": "c. 1879",
+   "description": {
+    "en": "The great orator and abolitionist, the most photographed American of his century. He believed photography could restore dignity to Black Americans.",
+    "ro": "Marele orator și aboliționist, cel mai fotografiat american al secolului său. Credea că fotografia le poate reda demnitatea americanilor de culoare."
+   },
+   "credit": "National Archives · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Frederick_Douglass_(circa_1879)_(cropped).jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/The_Horse_in_Motion_high_res.jpg?width=1280",
+   "title": "The Horse in Motion",
+   "artist": "Eadweard Muybridge",
+   "year": "1878",
+   "description": {
+    "en": "Twelve frames of the mare Sallie Gardner at full gallop prove that all four hooves leave the ground at once. A step toward cinema.",
+    "ro": "Douăsprezece cadre cu iapa Sallie Gardner în galop dovedesc că toate patru copitele se desprind de pământ deodată. Un pas spre cinema."
+   },
+   "credit": "Library of Congress · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:The_Horse_in_Motion_high_res.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Bandits_Roost,_59_and_a_half_Mulberry_Street.jpg?width=1280",
+   "title": "Bandits' Roost, 59½ Mulberry Street",
+   "artist": "Jacob Riis",
+   "year": "1888",
+   "description": {
+    "en": "A notorious alley in New York's Five Points slum. Riis used flash powder and photographs to show the city How the Other Half Lives.",
+    "ro": "O alee rău famată din mahalaua Five Points din New York. Riis a folosit blițul și fotografia ca să arate cum trăiește „cealaltă jumătate”."
+   },
+   "credit": "Museum of Modern Art · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Bandits_Roost,_59_and_a_half_Mulberry_Street.jpg",
+   "size": [
+    39.4,
+    48.7
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Wright_First_Flight_1903Dec17_(restore_115).tif?width=1280",
+   "title": "First Flight",
+   "artist": "John T. Daniels",
+   "year": "17 December 1903",
+   "description": {
+    "en": "Orville Wright lifts off at Kitty Hawk while Wilbur runs alongside. Twelve seconds, 37 metres: the first powered, controlled flight.",
+    "ro": "Orville Wright decolează la Kitty Hawk, iar Wilbur aleargă alături. Douăsprezece secunde, 37 de metri: primul zbor cu motor controlat."
+   },
+   "credit": "Library of Congress · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Wright_First_Flight_1903Dec17_(restore_115).tif",
+   "size": [
+    17.8,
+    12.7
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/San_Francisco_Fire_Sacramento_Street_1906-04-18.jpg?width=1280",
+   "title": "Looking Down Sacramento Street, San Francisco",
+   "artist": "Arnold Genthe",
+   "year": "1906",
+   "description": {
+    "en": "Smoke towers over the city on the morning of the great earthquake while residents watch from the street, strangely calm.",
+    "ro": "Fumul se înalță deasupra orașului în dimineața marelui cutremur, în timp ce locuitorii privesc din stradă, ciudat de calmi."
+   },
+   "credit": "Library of Congress · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:San_Francisco_Fire_Sacramento_Street_1906-04-18.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/A_typical_Spinner_Lancaster_Cotton_Mills,_S.C._LOC_cph.3a20280.jpg?width=1280",
+   "title": "A Typical Spinner, Lancaster Cotton Mills",
+   "artist": "Lewis Hine",
+   "year": "1908",
+   "description": {
+    "en": "A young girl tends spinning frames in a South Carolina mill. Hine's pictures for the National Child Labor Committee helped change American law.",
+    "ro": "O fetiță supraveghează mașinile de tors într-o filatură din Carolina de Sud. Fotografiile lui Hine au contribuit la schimbarea legilor americane."
+   },
+   "credit": "Library of Congress · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:A_typical_Spinner_Lancaster_Cotton_Mills,_S.C._LOC_cph.3a20280.jpg",
+   "size": [
+    17.8,
+    12.7
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Group_of_boys_working_in_-9_Breaker,_Pennsylvania_Coal_Co.,_Hughestown_Borough,_Pittston,_Pa._In_this_group_were_Sam_Belloma,_Pine_Street,_Angelo_Ross,_142_Panama_Street,_and_others_LOC_nclc.01146.jpg?width=1280",
+   "title": "Breaker Boys, Pittston, Pennsylvania",
+   "artist": "Lewis Hine",
+   "year": "1911",
+   "description": {
+    "en": "A crowd of breaker boys, who picked slate from coal by hand for ten hours a day, lined up at the colliery. Hine often posed as a salesman to get past the foremen.",
+    "ro": "Un grup de copii care alegeau de mână șistul din cărbune, zece ore pe zi, aliniați la mină. Hine se dădea adesea drept vânzător ca să treacă de maiștri."
+   },
+   "credit": "Library of Congress · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Group_of_boys_working_in_-9_Breaker,_Pennsylvania_Coal_Co.,_Hughestown_Borough,_Pittston,_Pa._In_this_group_were_Sam_Belloma,_Pine_Street,_Angelo_Ross,_142_Panama_Street,_and_others_LOC_nclc.01146.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Alim_Khan_(1880%E2%80%931944),_Emir_of_Bukhara,_photographed_by_S.M._Prokudin-Gorskiy_in_1911.jpg?width=1280",
+   "title": "Alim Khan, Emir of Bukhara",
+   "artist": "Sergei Prokudin-Gorsky",
+   "year": "1911",
+   "description": {
+    "en": "The emir in a shimmering blue silk robe, in full colour more than a century ago, made from three filtered exposures recombined.",
+    "ro": "Emirul într-o robă de mătase albastră strălucitoare, în culori, acum mai bine de un secol, din trei expuneri prin filtre recombinate."
+   },
+   "credit": "Library of Congress · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Alim_Khan_(1880%E2%80%931944),_Emir_of_Bukhara,_photographed_by_S.M._Prokudin-Gorskiy_in_1911.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/RMS_Titanic_3.jpg?width=1280",
+   "title": "Titanic Departing Southampton",
+   "artist": "Francis Godolphin Osbourne Stuart",
+   "year": "10 April 1912",
+   "description": {
+    "en": "The largest ship afloat leaves Southampton on her maiden voyage. Five days later she lay at the bottom of the North Atlantic.",
+    "ro": "Cea mai mare navă a vremii pleacă din Southampton în călătoria inaugurală. Cinci zile mai târziu zăcea pe fundul Atlanticului de Nord."
+   },
+   "credit": "Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:RMS_Titanic_3.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Lewis_Wickes_Hine_-_Power_House_Mechanic_-_Google_Art_Project.jpg?width=1280",
+   "title": "Power House Mechanic Working on Steam Pump",
+   "artist": "Lewis Hine",
+   "year": "1920–21",
+   "description": {
+    "en": "A worker bends his body to the curve of a giant wrench and nut. Hine's tribute to labour in the machine age.",
+    "ro": "Un muncitor își arcuiește trupul după curbura unei chei și a unei piulițe uriașe. Omagiul lui Hine adus muncii în epoca mașinilor."
+   },
+   "credit": "Brooklyn Museum · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Lewis_Wickes_Hine_-_Power_House_Mechanic_-_Google_Art_Project.jpg",
+   "size": [
+    24.8,
+    34.9
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Albert_Einstein_1921_by_F_Schmutzer.jpg?width=1280",
+   "title": "Albert Einstein",
+   "artist": "Ferdinand Schmutzer",
+   "year": "1921",
+   "description": {
+    "en": "Einstein during a lecture in Vienna in the year he received the Nobel Prize, before the famous wild-haired image of later years.",
+    "ro": "Einstein în timpul unei conferințe la Viena, în anul în care a primit Premiul Nobel, înainte de imaginea celebră cu părul vâlvoi de mai târziu."
+   },
+   "credit": "Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Albert_Einstein_1921_by_F_Schmutzer.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Eug%C3%A8ne_Atget,_Magasin,_Avenue_des_Gobelins,_1925,_NGA_92719.jpg?width=1280",
+   "title": "Magasin, avenue des Gobelins",
+   "artist": "Eugène Atget",
+   "year": "1925",
+   "description": {
+    "en": "Mannequins in a shop window overlap with reflections of the street. The Surrealists loved Atget's quiet, haunted Paris.",
+    "ro": "Manechine dintr-o vitrină se suprapun cu reflexele străzii. Suprarealiștii iubeau Parisul liniștit și bântuit al lui Atget."
+   },
+   "credit": "National Gallery of Art, Washington · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:Eug%C3%A8ne_Atget,_Magasin,_Avenue_des_Gobelins,_1925,_NGA_92719.jpg",
+   "size": [
+    17.8,
+    22.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Icarus,_Empire_State_Building_MET_DP106525.jpg?width=1280",
+   "title": "Icarus, Empire State Building",
+   "artist": "Lewis Hine",
+   "year": "1930",
+   "description": {
+    "en": "A steelworker swings from a cable high above Manhattan during the construction of the Empire State Building.",
+    "ro": "Un muncitor pe structura de oțel se leagănă pe un cablu, sus deasupra Manhattanului, în timpul construcției clădirii Empire State."
+   },
+   "credit": "The Metropolitan Museum of Art · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:Icarus,_Empire_State_Building_MET_DP106525.jpg",
+   "size": [
+    11.5,
+    9.1
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Lunch_atop_a_Skyscraper_-_Charles_Clyde_Ebbets.jpg?width=1280",
+   "title": "Lunch atop a Skyscraper",
+   "artist": "Charles C. Ebbets (attributed)",
+   "year": "1932",
+   "description": {
+    "en": "Eleven ironworkers eat lunch on a girder 69 floors above New York, during the building of the RCA Building at Rockefeller Center.",
+    "ro": "Unsprezece muncitori iau prânzul pe o grindă la 69 de etaje deasupra New Yorkului, în timpul construcției clădirii RCA de la Rockefeller Center."
+   },
+   "credit": "Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Lunch_atop_a_Skyscraper_-_Charles_Clyde_Ebbets.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Migrant_Mother_(LOC_fsa.8b29516).jpg?width=1280",
+   "title": "Migrant Mother",
+   "artist": "Dorothea Lange",
+   "year": "1936",
+   "description": {
+    "en": "Florence Owens Thompson and her children in a pea-pickers' camp in California. The defining image of the Great Depression.",
+    "ro": "Florence Owens Thompson și copiii ei într-o tabără de culegători de mazăre din California. Imaginea definitorie a Marii Crize."
+   },
+   "credit": "Library of Congress · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Migrant_Mother_(LOC_fsa.8b29516).jpg",
+   "size": [
+    10.2,
+    12.7
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Farmer_walking_in_dust_storm_Cimarron_County_Oklahoma.jpg?width=1280",
+   "title": "Farmer and Sons Walking in the Face of a Dust Storm",
+   "artist": "Arthur Rothstein",
+   "year": "1936",
+   "description": {
+    "en": "A father and two boys bent against the wind in the Oklahoma Dust Bowl, their shed half buried in drifting soil.",
+    "ro": "Un tată și doi băieți aplecați în vânt, în Dust Bowl-ul din Oklahoma, cu șopronul pe jumătate îngropat în pământul spulberat."
+   },
+   "credit": "Library of Congress · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Farmer_walking_in_dust_storm_Cimarron_County_Oklahoma.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Allie_Mae_Burroughs_print.jpg?width=1280",
+   "title": "Allie Mae Burroughs",
+   "artist": "Walker Evans",
+   "year": "1936",
+   "description": {
+    "en": "The wife of an Alabama sharecropper stands against weathered boards, lips pressed, eyes steady. From Let Us Now Praise Famous Men.",
+    "ro": "Soția unui arendaș din Alabama, în fața unor scânduri vechi, cu buzele strânse și privirea fermă. Din „Let Us Now Praise Famous Men”."
+   },
+   "credit": "Library of Congress · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Allie_Mae_Burroughs_print.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Kissing_the_War_Goodbye.jpg?width=1280",
+   "title": "Kissing the War Goodbye",
+   "artist": "Victor Jorgensen",
+   "year": "14 August 1945",
+   "description": {
+    "en": "A sailor kisses a woman in Times Square as news of Japan's surrender spreads. The same moment Eisenstaedt caught from another angle.",
+    "ro": "Un marinar sărută o femeie în Times Square, când se află vestea capitulării Japoniei. Același moment surprins de Eisenstaedt din alt unghi."
+   },
+   "credit": "U.S. National Archives · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Kissing_the_War_Goodbye.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/NASA_Earthrise_AS08-14-2383_Apollo_8_1968-12-24.jpg?width=1280",
+   "title": "Earthrise",
+   "artist": "William Anders, NASA",
+   "year": "24 December 1968",
+   "description": {
+    "en": "Earth rising over the lunar horizon, seen by the crew of Apollo 8. A photograph that changed how humanity saw its home.",
+    "ro": "Pământul răsărind deasupra orizontului lunar, văzut de echipajul Apollo 8. O fotografie care a schimbat felul în care omenirea își vede casa."
+   },
+   "credit": "NASA · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:NASA_Earthrise_AS08-14-2383_Apollo_8_1968-12-24.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Hippolyte_Bayard_-_Drownedman_1840.jpg?width=1280",
+   "title": "Self-Portrait as a Drowned Man",
+   "artist": "Hippolyte Bayard",
+   "year": "1840",
+   "description": {
+    "en": "Bayard slumps half-naked against a wall, eyes closed, a straw hat beside him. Overlooked while Daguerre took the fame and the state pension, he staged his own suicide in protest: the first staged photograph.",
+    "ro": "Bayard stă prăbușit, pe jumătate gol, sprijinit de un perete, cu ochii închiși și o pălărie de paie alături. Ignorat în vreme ce Daguerre primea gloria și pensia statului, și-a înscenat sinuciderea în semn de protest: prima fotografie regizată."
+   },
+   "credit": "Société française de photographie, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Hippolyte_Bayard_-_Drownedman_1840.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/The_Open_Door_MET_DP148629.jpg?width=1280",
+   "title": "The Open Door",
+   "artist": "William Henry Fox Talbot",
+   "year": "1844",
+   "description": {
+    "en": "A broom leans in a stable doorway at Lacock Abbey, a lantern hanging beside it in the sun. Talbot published it in The Pencil of Nature, the first book illustrated with photographs.",
+    "ro": "O mătură sprijinită în pragul unui grajd de la Lacock Abbey, cu un felinar atârnat alături, în soare. Talbot a publicat-o în „The Pencil of Nature”, prima carte ilustrată cu fotografii."
+   },
+   "credit": "The Metropolitan Museum of Art, New York · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:The_Open_Door_MET_DP148629.jpg",
+   "size": [
+    19.4,
+    14.3
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/-Isambard_Kingdom_Brunel_Standing_Before_the_Launching_Chains_of_the_Great_Eastern-_MET_DT238395.jpg?width=1280",
+   "title": "Isambard Kingdom Brunel Standing Before the Launching Chains of the Great Eastern",
+   "artist": "Robert Howlett",
+   "year": "1857",
+   "description": {
+    "en": "The engineer stands in a muddy shipyard, cigar in mouth and hands in pockets, before the giant chains meant to launch his steamship. One of the first portraits to show a man with his work.",
+    "ro": "Inginerul stă într-un șantier naval plin de noroi, cu trabucul în gură și mâinile în buzunare, în fața lanțurilor uriașe care urmau să-i lanseze vaporul. Unul dintre primele portrete care arată un om alături de opera lui."
+   },
+   "credit": "The Metropolitan Museum of Art, New York · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:-Isambard_Kingdom_Brunel_Standing_Before_the_Launching_Chains_of_the_Great_Eastern-_MET_DT238395.jpg",
+   "size": [
+    21.5,
+    27.9
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/-The_Great_Wave,_S%C3%A8te-_MET_DT1167.jpg?width=1280",
+   "title": "The Great Wave, Sète",
+   "artist": "Gustave Le Gray",
+   "year": "1857",
+   "description": {
+    "en": "A wave breaks against the jetty at Sète under a sky heavy with luminous cloud. Catching both sea and sky in one picture was a technical feat in the 1850s, and Le Gray's seascapes caused a sensation.",
+    "ro": "Un val se sparge de dig la Sète, sub un cer încărcat de nori luminoși. Să prinzi în aceeași imagine și marea, și cerul era o performanță tehnică în anii 1850, iar marinele lui Le Gray au făcut senzație."
+   },
+   "credit": "The Metropolitan Museum of Art, New York · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:-The_Great_Wave,_S%C3%A8te-_MET_DT1167.jpg",
+   "size": [
+    41.4,
+    33.7
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Tutucanula,_El_Capitan_MET_DP205154.jpg?width=1280",
+   "title": "Tutucanula, El Capitan",
+   "artist": "Carleton E. Watkins",
+   "year": "1861",
+   "description": {
+    "en": "The granite wall of El Capitan rises above the valley floor and its pines, printed from a mammoth glass plate. Watkins's Yosemite views helped persuade Congress to protect the valley in 1864.",
+    "ro": "Peretele de granit El Capitan se înalță deasupra văii și a pinilor ei, tipărit de pe o placă de sticlă uriașă. Imaginile lui Watkins din Yosemite au ajutat la convingerea Congresului să protejeze valea în 1864."
+   },
+   "credit": "The Metropolitan Museum of Art, New York · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:Tutucanula,_El_Capitan_MET_DP205154.jpg",
+   "size": [
+    41.4,
+    51.3
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/The_Steerage_MET_DP232922.jpg?width=1280",
+   "title": "The Steerage",
+   "artist": "Alfred Stieglitz",
+   "year": "1907",
+   "description": {
+    "en": "Passengers crowd the lower decks of a liner bound for Europe, cut across by a gangway, a funnel and a mast. Stieglitz saw it as a picture of shapes as much as people, and later called it his best.",
+    "ro": "Pasageri înghesuiți pe punțile de jos ale unui vapor spre Europa, tăiate de o pasarelă, un coș și un catarg. Stieglitz vedea în ea o imagine despre forme la fel de mult ca despre oameni și a numit-o mai târziu cea mai bună a sa."
+   },
+   "credit": "The Metropolitan Museum of Art, New York · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:The_Steerage_MET_DP232922.jpg",
+   "size": [
+    25.8,
+    32.2
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Edward_S._Curtis,_Canyon_de_Chelly,_Navajo,_1904.jpg?width=1280",
+   "title": "Canyon de Chelly, Navajo",
+   "artist": "Edward S. Curtis",
+   "year": "1904",
+   "description": {
+    "en": "Seven Navajo riders and a dog cross the canyon floor, small beneath sheer sandstone cliffs. Curtis spent three decades on The North American Indian, where this view appeared as a plate in 1907.",
+    "ro": "Șapte călăreți navajo și un câine traversează fundul canionului, mărunți sub stâncile abrupte de gresie. Curtis a lucrat trei decenii la „The North American Indian”, unde imaginea a apărut ca planșă în 1907."
+   },
+   "credit": "Library of Congress, Washington · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Edward_S._Curtis,_Canyon_de_Chelly,_Navajo,_1904.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Endurance_in_the_ice.jpg?width=1280",
+   "title": "'Endurance' in the Ice",
+   "artist": "Frank Hurley",
+   "year": "1915",
+   "description": {
+    "en": "Shackleton's ship sits locked in the Weddell Sea pack, her rigging furred with frost, hummocks of ice in the foreground. Months later the ice crushed her, and Hurley dived into the flooded hold to save his glass plates.",
+    "ro": "Nava lui Shackleton stă prinsă în gheața din Marea Weddell, cu greementul îmbrăcat în chiciură și movile de gheață în prim-plan. Câteva luni mai târziu gheața a sfărâmat-o, iar Hurley s-a scufundat în cala inundată ca să-și salveze plăcile de sticlă."
+   },
+   "credit": "National Maritime Museum, Greenwich · Wikimedia Commons, no known copyright restrictions",
+   "page": "https://commons.wikimedia.org/wiki/File:Endurance_in_the_ice.jpg"
+  }
+ ]
+}

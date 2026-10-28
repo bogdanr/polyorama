@@ -1,0 +1,14 @@
+{
+  "id": "starfield",
+  "engine": 1,
+  "version": "1",
+  "name": {"en": "Drift", "ro": "Deriva"},
+  "hint": {"en": "Gliding through a nebula; stars stream past every wall"},
+  "row": "discover",
+  "fps": 30,
+  "settings": [
+    {"key": "speed", "label": {"en": "Speed", "ro": "Viteză"}, "options": ["slow", "cruise", "warp"], "values": [0.3, 1.0, 4.0], "default": "cruise"}
+  ],
+  "look": {"grade": "moonlight", "bloom": 0.6, "exposure": "normal"},
+  "sprites": {"count": 900, "blend": "add"}
+}

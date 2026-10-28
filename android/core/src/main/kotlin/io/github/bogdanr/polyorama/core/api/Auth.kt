@@ -14,7 +14,11 @@ import java.util.Random
  *   Setting a PIN turns protection on for every mutating call.
  */
 class Credentials(private val rnd: Random = SecureRandom()) {
-    data class Token(val id: String, val name: String, val createdMs: Long, val hash: String)
+    data class Token(
+        val id: String, val name: String, val createdMs: Long, val hash: String,
+        /** [SCOPE_FULL] (everything) or [SCOPE_REMOTE] (a phone: controls only). */
+        val scope: String = SCOPE_FULL,
+    )
 
     private val tokens = mutableListOf<Token>()
     var pinSalt = ""
@@ -28,9 +32,9 @@ class Credentials(private val rnd: Random = SecureRandom()) {
 
     /** Returns the secret (only time it exists in clear) and its stored record. */
     @Synchronized
-    fun issue(name: String, nowMs: Long): Pair<String, Token> {
+    fun issue(name: String, nowMs: Long, scope: String = SCOPE_FULL): Pair<String, Token> {
         val secret = "pol_" + hex(bytes(24))
-        val t = Token(hex(bytes(4)), clean(name), nowMs, sha256(secret))
+        val t = Token(hex(bytes(4)), clean(name), nowMs, sha256(secret), cleanScope(scope))
         tokens += t
         return secret to t
     }
@@ -56,11 +60,11 @@ class Credentials(private val rnd: Random = SecureRandom()) {
     fun checkPin(pin: String): Boolean =
         pinSet && MessageDigest.isEqual(sha256(pinSalt + pin).toByteArray(), pinHash.toByteArray())
 
-    /** `pin=<salt>:<hash>` and `token=<id>:<created>:<hash>:<name>` lines. */
+    /** `pin=<salt>:<hash>` and `token=<id>:<created>:<hash>:<name>[:<scope>]` lines. */
     @Synchronized
     fun toText(): String = buildString {
         if (pinSet) append("pin=$pinSalt:$pinHash\n")
-        for (t in tokens) append("token=${t.id}:${t.createdMs}:${t.hash}:${t.name}\n")
+        for (t in tokens) append("token=${t.id}:${t.createdMs}:${t.hash}:${t.name}${if (t.scope != SCOPE_FULL) ":${t.scope}" else ""}\n")
     }
 
     @Synchronized
@@ -69,8 +73,8 @@ class Credentials(private val rnd: Random = SecureRandom()) {
         for (l in text.lineSequence()) {
             when {
                 l.startsWith("pin=") -> l.substring(4).split(':', limit = 2).takeIf { it.size == 2 }?.let { pinSalt = it[0]; pinHash = it[1] }
-                l.startsWith("token=") -> l.substring(6).split(':', limit = 4).takeIf { it.size == 4 }?.let {
-                    tokens += Token(it[0], it[3], it[1].toLongOrNull() ?: 0, it[2])
+                l.startsWith("token=") -> l.substring(6).split(':', limit = 5).takeIf { it.size >= 4 }?.let {
+                    tokens += Token(it[0], it[3], it[1].toLongOrNull() ?: 0, it[2], cleanScope(it.getOrNull(4)))
                 }
             }
         }
@@ -80,12 +84,16 @@ class Credentials(private val rnd: Random = SecureRandom()) {
 
     /**
      * The cluster document's view (cluster plan C3.4): `auth.pin` = `<salt>:<hash>` (null = no PIN)
-     * and `auth.token.<id>` = `<created>:<hash>:<name>`.
+     * and `auth.token.<id>` = `<created>:<hash>:<name>[:<scope>]`. A token written before scopes
+     * existed has no fourth field and stays [SCOPE_FULL].
      */
     @Synchronized
     fun toEntries(): Map<String, String?> = buildMap {
         put("auth.pin", if (pinSet) "$pinSalt:$pinHash" else null)
-        for (t in tokens) put("auth.token.${t.id}", "${t.createdMs}:${t.hash}:${t.name}")
+        for (t in tokens) {
+            val v = "${t.createdMs}:${t.hash}:${t.name}" + if (t.scope != SCOPE_FULL) ":${t.scope}" else ""
+            put("auth.token.${t.id}", v)
+        }
     }
 
     /** Replaces everything with the document's [pin] and [tokens] (id -> value). */
@@ -93,12 +101,36 @@ class Credentials(private val rnd: Random = SecureRandom()) {
     fun loadEntries(pin: String?, tokens: Map<String, String>) {
         this.tokens.clear(); pinSalt = ""; pinHash = ""
         pin?.split(':', limit = 2)?.takeIf { it.size == 2 }?.let { pinSalt = it[0]; pinHash = it[1] }
-        for ((id, v) in tokens) v.split(':', limit = 3).takeIf { it.size == 3 }?.let {
-            this.tokens += Token(id, it[2], it[0].toLongOrNull() ?: 0, it[1])
+        for ((id, v) in tokens) v.split(':', limit = 4).takeIf { it.size >= 3 }?.let {
+            this.tokens += Token(id, it[2], it[0].toLongOrNull() ?: 0, it[1], cleanScope(it.getOrNull(3)))
         }
     }
 
     companion object {
+        /** A token with every right: Home Assistant, scripts, the web UI's own token. */
+        const val SCOPE_FULL = "full"
+
+        /**
+         * A phone (phone-remote plan v2, S1.6): drive the walls, never change the room. It may
+         * send remote keys, start and stop items, open apps, steer media and the lamp, but not
+         * touch the cluster, the settings, the room geometry, pairing or the admin surface.
+         */
+        const val SCOPE_REMOTE = "remote"
+
+        /**
+         * A phone that was also allowed to change settings (settings-ia plan v1, P1): everything a
+         * [SCOPE_REMOTE] phone may do, plus the settings, the picture and keystone, the diagnostic
+         * reads and the narrow group actions. It still may not touch cluster membership, tokens,
+         * pairing or the admin surface — a lost phone must not be able to re-key the room.
+         */
+        const val SCOPE_MANAGE = "manage"
+
+        fun cleanScope(s: String?): String = when (s) {
+            SCOPE_REMOTE -> SCOPE_REMOTE
+            SCOPE_MANAGE -> SCOPE_MANAGE
+            else -> SCOPE_FULL
+        }
+
         fun validPin(pin: String) = pin.length in 4..8 && pin.all { it in '0'..'9' }
         fun clean(name: String) = name.filter { it >= ' ' && it != ':' }.take(40).ifBlank { "client" }
         fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }

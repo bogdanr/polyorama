@@ -1,0 +1,757 @@
+{
+ "format": "polyorama.gallery",
+ "version": 1,
+ "id": "portrete-celebre",
+ "name": {
+  "en": "Famous Portraits",
+  "ro": "Portrete celebre"
+ },
+ "description": {
+  "en": "Five centuries of faces that became icons, from Leonardo and van Eyck to Sargent, Klimt and Modigliani.",
+  "ro": "Cinci secole de chipuri devenite icoane, de la Leonardo și van Eyck până la Sargent, Klimt și Modigliani."
+ },
+ "curator": "Polyorama",
+ "look": {
+  "frame": {
+   "color": "#b8913f",
+   "style": "period"
+  },
+  "mat": {
+   "color": "#ebe3d0",
+   "width": 0
+  },
+  "label": {
+   "show": true,
+   "size": 1.0
+  },
+  "perWall": 1,
+  "order": "shuffle",
+  "paceS": 180,
+  "brightness": 1.0,
+  "medium": "painting"
+ },
+ "items": [
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Mona_Lisa,_by_Leonardo_da_Vinci,_from_C2RMF_retouched.jpg?width=960",
+   "title": "Mona Lisa",
+   "artist": "Leonardo da Vinci",
+   "year": "c. 1503–1519",
+   "description": {
+    "en": "Lisa Gherardini smiles out of a hazy, invented landscape. Leonardo's soft sfumato blurs every edge, so her expression never quite settles.",
+    "ro": "Lisa Gherardini zâmbește în fața unui peisaj imaginar, învăluit în ceață. Sfumato-ul lui Leonardo topește contururile, iar expresia ei nu se lasă prinsă."
+   },
+   "credit": "Musée du Louvre · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Mona_Lisa,_by_Leonardo_da_Vinci,_from_C2RMF_retouched.jpg",
+   "size": [
+    53.4,
+    79.4
+   ],
+   "school": "italian"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Lady_with_an_Ermine_-_Leonardo_da_Vinci_-_Google_Art_Project.jpg?width=1280",
+   "title": "Lady with an Ermine",
+   "artist": "Leonardo da Vinci",
+   "year": "c. 1489–1491",
+   "description": {
+    "en": "Cecilia Gallerani turns toward someone outside the frame, a sleek ermine in her arms. Her hand and the animal's paw echo each other.",
+    "ro": "Cecilia Gallerani se întoarce spre cineva din afara tabloului, cu o hermină în brațe. Mâna ei și laba animalului își răspund una alteia."
+   },
+   "credit": "Czartoryski Museum, Kraków · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Lady_with_an_Ermine_-_Leonardo_da_Vinci_-_Google_Art_Project.jpg",
+   "size": [
+    40.3,
+    54
+   ],
+   "school": "italian"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Ginevra_de'_Benci_-_National_Gallery_of_Art.jpg?width=1280",
+   "title": "Ginevra de' Benci",
+   "artist": "Leonardo da Vinci",
+   "year": "c. 1474–1478",
+   "description": {
+    "en": "A young Florentine with a pale, guarded face set against a dark juniper bush, a pun on her name. Leonardo's only painting in the Americas.",
+    "ro": "O tânără florentină cu chip palid și reținut, pe fundalul unui ienupăr întunecat, joc de cuvinte cu numele ei. Singurul Leonardo din cele două Americi."
+   },
+   "credit": "National Gallery of Art, Washington · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Ginevra_de'_Benci_-_National_Gallery_of_Art.jpg",
+   "size": [
+    37.0,
+    38.1
+   ],
+   "school": "italian"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/1665_Girl_with_a_Pearl_Earring.jpg?width=1280",
+   "title": "Girl with a Pearl Earring",
+   "artist": "Johannes Vermeer",
+   "year": "c. 1665",
+   "description": {
+    "en": "Not a portrait but a tronie: an imagined figure in an exotic turban, caught mid-turn, lips parted, a single pearl catching the light.",
+    "ro": "Nu un portret, ci un „tronie”: o figură imaginară cu turban exotic, surprinsă în mișcare, cu buzele întredeschise și o perlă care prinde lumina."
+   },
+   "credit": "Mauritshuis, The Hague · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:1665_Girl_with_a_Pearl_Earring.jpg",
+   "size": [
+    39.0,
+    44.5
+   ],
+   "school": "dutch"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Van_Eyck_-_Arnolfini_Portrait.jpg?width=1280",
+   "title": "The Arnolfini Portrait",
+   "artist": "Jan van Eyck",
+   "year": "1434",
+   "description": {
+    "en": "A merchant couple in their Bruges room. The convex mirror on the back wall reflects two more figures and van Eyck signs the wall: he was here.",
+    "ro": "Un cuplu de negustori în camera lor din Bruges. Oglinda convexă din fundal arată încă două siluete, iar van Eyck semnează pe perete: „a fost aici”."
+   },
+   "credit": "The National Gallery, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Van_Eyck_-_Arnolfini_Portrait.jpg",
+   "size": [
+    60.0,
+    82.2
+   ],
+   "school": "flemish"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Jan_van_Eyck_-_Portrait_of_a_Man_(Self_Portrait%3F)_1433.jpg?width=1280",
+   "title": "Portrait of a Man (Self Portrait?)",
+   "artist": "Jan van Eyck",
+   "year": "1433",
+   "description": {
+    "en": "A man in a red chaperon looks straight at us. The frame bears van Eyck's motto, 'As I can', which is why many think it is the painter himself.",
+    "ro": "Un bărbat cu turban roșu ne privește direct. Rama poartă deviza lui van Eyck, „Cum pot eu”, de aceea mulți cred că este chiar pictorul."
+   },
+   "credit": "The National Gallery, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Jan_van_Eyck_-_Portrait_of_a_Man_(Self_Portrait%3F)_1433.jpg",
+   "size": [
+    19.0,
+    26.0
+   ],
+   "school": "flemish"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Rogier_van_der_Weyden_-_Portrait_of_a_Lady_-_Google_Art_Project.jpg?width=1280",
+   "title": "Portrait of a Lady",
+   "artist": "Rogier van der Weyden",
+   "year": "c. 1460",
+   "description": {
+    "en": "Lowered eyes, folded hands and a transparent veil. Van der Weyden turns a young Flemish woman into a study of stillness and restraint.",
+    "ro": "Ochi plecați, mâini împreunate și un văl transparent. Van der Weyden face dintr-o tânără flamandă un studiu despre liniște și reținere."
+   },
+   "credit": "National Gallery of Art, Washington · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Rogier_van_der_Weyden_-_Portrait_of_a_Lady_-_Google_Art_Project.jpg",
+   "size": [
+    25.5,
+    34.0
+   ],
+   "school": "flemish"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Petrus_Christus_-_Portrait_of_a_Young_Woman_-_Google_Art_Project.jpg?width=1280",
+   "title": "Portrait of a Young Girl",
+   "artist": "Petrus Christus",
+   "year": "c. 1470",
+   "description": {
+    "en": "One of the first portraits set in a real room rather than a flat background. Her almond eyes and sideways glance feel strikingly modern.",
+    "ro": "Unul dintre primele portrete așezate într-o încăpere reală, nu pe un fundal plat. Ochii migdalați și privirea piezișă par surprinzător de moderni."
+   },
+   "credit": "Gemäldegalerie, Berlin · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Petrus_Christus_-_Portrait_of_a_Young_Woman_-_Google_Art_Project.jpg",
+   "size": [
+    22.7,
+    29.1
+   ],
+   "school": "flemish"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Antonello_da_Messina_-_Portrait_of_a_Man_-_National_Gallery_London.jpg?width=1280",
+   "title": "Portrait of a Man",
+   "artist": "Antonello da Messina",
+   "year": "c. 1475–1476",
+   "description": {
+    "en": "A small, intense head in a red cap emerging from darkness. Antonello brought Flemish oil technique to Italy, and it shows in every pore.",
+    "ro": "Un cap mic și intens, cu bonetă roșie, ieșind din întuneric. Antonello a adus în Italia tehnica flamandă a uleiului, iar asta se vede în fiecare detaliu."
+   },
+   "credit": "The National Gallery, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Antonello_da_Messina_-_Portrait_of_a_Man_-_National_Gallery_London.jpg",
+   "size": [
+    25.4,
+    35.6
+   ],
+   "school": "italian"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Sandro_Botticelli_-_Idealized_Portrait_of_a_Lady_(Portrait_of_Simonetta_Vespucci_as_Nymph)_-_Google_Art_Project.jpg?width=960",
+   "title": "Idealised Portrait of a Lady",
+   "artist": "Sandro Botticelli",
+   "year": "c. 1480–1485",
+   "description": {
+    "en": "A woman in profile with braids threaded with pearls, often linked to Simonetta Vespucci. Less a likeness than Florence's dream of beauty.",
+    "ro": "O femeie din profil, cu cosițe împletite cu perle, asociată adesea cu Simonetta Vespucci. Mai puțin un portret, mai mult visul florentin al frumuseții."
+   },
+   "credit": "Städel Museum, Frankfurt · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Sandro_Botticelli_-_Idealized_Portrait_of_a_Lady_(Portrait_of_Simonetta_Vespucci_as_Nymph)_-_Google_Art_Project.jpg",
+   "size": [
+    54.0,
+    81.3
+   ],
+   "school": "italian"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/D%C3%BCrer_Alte_Pinakothek.jpg?width=1280",
+   "title": "Self-Portrait with Fur-Trimmed Robe",
+   "artist": "Albrecht Dürer",
+   "year": "1500",
+   "description": {
+    "en": "At 28, Dürer paints himself frontally and symmetrically, in a pose reserved for Christ. A bold statement of the artist's dignity.",
+    "ro": "La 28 de ani, Dürer se pictează frontal și simetric, într-o poză rezervată până atunci lui Hristos. O afirmație îndrăzneață a demnității artistului."
+   },
+   "credit": "Alte Pinakothek, Munich · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:D%C3%BCrer_Alte_Pinakothek.jpg",
+   "size": [
+    48.9,
+    67.1
+   ],
+   "school": "german"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Baldassare_Castiglione,_by_Raffaello_Sanzio,_from_C2RMF_retouched.jpg?width=1280",
+   "title": "Portrait of Baldassare Castiglione",
+   "artist": "Raphael",
+   "year": "c. 1514–1515",
+   "description": {
+    "en": "Raphael's friend, author of The Book of the Courtier, in soft greys and blacks. Calm, intelligent and quietly warm, the ideal gentleman.",
+    "ro": "Prietenul lui Rafael, autorul „Curteanului”, în nuanțe moi de gri și negru. Calm, inteligent și discret cald: gentilomul ideal."
+   },
+   "credit": "Musée du Louvre · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Baldassare_Castiglione,_by_Raffaello_Sanzio,_from_C2RMF_retouched.jpg",
+   "size": [
+    67.0,
+    82.0
+   ],
+   "school": "italian"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Raffaello_Sanzio_-_Lady_with_unicorn.jpg?width=1280",
+   "title": "Young Woman with a Unicorn",
+   "artist": "Raphael",
+   "year": "c. 1505–1506",
+   "description": {
+    "en": "A young woman on a loggia holds a tiny unicorn, symbol of chastity. The pose recalls the Mona Lisa, which Raphael had just seen in Florence.",
+    "ro": "O tânără într-o logie ține în brațe un unicorn mic, simbol al castității. Poza amintește de Mona Lisa, pe care Rafael tocmai o văzuse la Florența."
+   },
+   "credit": "Galleria Borghese, Rome · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Raffaello_Sanzio_-_Lady_with_unicorn.jpg",
+   "size": [
+    56.0,
+    67.0
+   ],
+   "school": "italian"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Tizian_079.jpg?width=1280",
+   "title": "Man with a Glove",
+   "artist": "Titian",
+   "year": "c. 1520–1523",
+   "description": {
+    "en": "A young nobleman in black, dreamy and a little melancholy, one hand gloved. Titian builds the whole picture from shadow and a few lights.",
+    "ro": "Un tânăr nobil în negru, visător și puțin melancolic, cu o mănușă în mână. Titian construiește totul din umbră și câteva lumini."
+   },
+   "credit": "Musée du Louvre · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Tizian_079.jpg",
+   "size": [
+    89.0,
+    100.0
+   ],
+   "school": "italian"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Hans_Holbein_the_Younger_-_The_Ambassadors_-_Google_Art_Project.jpg?width=1280",
+   "title": "The Ambassadors",
+   "artist": "Hans Holbein the Younger",
+   "year": "1533",
+   "description": {
+    "en": "Two French envoys surrounded by globes, instruments and a lute with a broken string. The smear across the floor is a skull, seen only from the side.",
+    "ro": "Doi emisari francezi înconjurați de globuri, instrumente și o lăută cu o coardă ruptă. Pata de pe podea este un craniu, vizibil doar din lateral."
+   },
+   "credit": "The National Gallery, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Hans_Holbein_the_Younger_-_The_Ambassadors_-_Google_Art_Project.jpg",
+   "size": [
+    209.5,
+    207.0
+   ],
+   "school": "german"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Hans_Holbein,_the_Younger_-_Sir_Thomas_More_-_Google_Art_Project.jpg?width=1280",
+   "title": "Sir Thomas More",
+   "artist": "Hans Holbein the Younger",
+   "year": "1527",
+   "description": {
+    "en": "The statesman and author of Utopia in velvet and fur, his chain of office gleaming. Eight years later he would be executed by Henry VIII.",
+    "ro": "Omul de stat și autorul „Utopiei”, în catifea și blană, cu lanțul funcției strălucind. Opt ani mai târziu avea să fie executat de Henric al VIII-lea."
+   },
+   "credit": "The Frick Collection, New York · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Hans_Holbein,_the_Younger_-_Sir_Thomas_More_-_Google_Art_Project.jpg",
+   "size": [
+    60.3,
+    74.9
+   ],
+   "school": "german"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Bronzino_-_Eleonora_di_Toledo_col_figlio_Giovanni_-_Google_Art_Project.jpg?width=1280",
+   "title": "Eleanor of Toledo with her Son Giovanni",
+   "artist": "Agnolo Bronzino",
+   "year": "c. 1545",
+   "description": {
+    "en": "The Duchess of Florence in a famous brocade gown, cool as porcelain against a blue sky. Power expressed through fabric and composure.",
+    "ro": "Ducesa Florenței, într-o celebră rochie de brocart, rece ca porțelanul pe fundalul de cer albastru. Puterea exprimată prin țesătură și stăpânire de sine."
+   },
+   "credit": "Galleria degli Uffizi, Florence · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Bronzino_-_Eleonora_di_Toledo_col_figlio_Giovanni_-_Google_Art_Project.jpg",
+   "size": [
+    96.0,
+    115.0
+   ],
+   "school": "italian"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Agnolo_di_Cosimo_Tori_detto_Bronzino_(Firenze,_1503-1572)_-_Ritratto_di_Lucrezia_Panciatichi_-_736_-_Uffizi_Gallery.jpg?width=1280",
+   "title": "Portrait of Lucrezia Panciatichi",
+   "artist": "Agnolo Bronzino",
+   "year": "c. 1545",
+   "description": {
+    "en": "Mannerist elegance at its coolest: rose satin, gold chains, long fingers on a prayer book and a gaze that gives nothing away.",
+    "ro": "Eleganța manieristă la apogeu: satin roz, lanțuri de aur, degete lungi pe o carte de rugăciuni și o privire care nu trădează nimic."
+   },
+   "credit": "Galleria degli Uffizi, Florence · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Agnolo_di_Cosimo_Tori_detto_Bronzino_(Firenze,_1503-1572)_-_Ritratto_di_Lucrezia_Panciatichi_-_736_-_Uffizi_Gallery.jpg",
+   "size": [
+    83.2,
+    102.0
+   ],
+   "school": "italian"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Diego_Vel%C3%A1zquez,_Portrait_du_pape_Innocent_X,_1650,_huile_sur_toile,_140_%C3%97_120_cm,_Rome,_Galleria_Doria_Pamphilj_(inv._237).jpg?width=1280",
+   "title": "Portrait of Innocent X",
+   "artist": "Diego Velázquez",
+   "year": "1650",
+   "description": {
+    "en": "The Pope in red, shrewd and suspicious. He reportedly found it 'too true'. Francis Bacon later reworked it into his screaming popes.",
+    "ro": "Papa în roșu, ager și bănuitor. Se spune că l-a găsit „prea adevărat”. Francis Bacon l-a transformat mai târziu în papii săi care urlă."
+   },
+   "credit": "Galleria Doria Pamphilj, Rome · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Diego_Vel%C3%A1zquez,_Portrait_du_pape_Innocent_X,_1650,_huile_sur_toile,_140_%C3%97_120_cm,_Rome,_Galleria_Doria_Pamphilj_(inv._237).jpg",
+   "size": [
+    119.0,
+    141.0
+   ],
+   "school": "spanish"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Retrato_de_Juan_Pareja,_by_Diego_Vel%C3%A1zquez.jpg?width=1280",
+   "title": "Juan de Pareja",
+   "artist": "Diego Velázquez",
+   "year": "1650",
+   "description": {
+    "en": "Velázquez's assistant, enslaved at the time and later a painter himself, painted with directness and dignity. It caused a stir in Rome.",
+    "ro": "Asistentul lui Velázquez, pe atunci sclav și mai târziu pictor el însuși, redat direct și cu demnitate. Tabloul a făcut senzație la Roma."
+   },
+   "credit": "The Metropolitan Museum of Art · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Retrato_de_Juan_Pareja,_by_Diego_Vel%C3%A1zquez.jpg",
+   "size": [
+    69.9,
+    81.3
+   ],
+   "school": "spanish"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Las_Meninas,_by_Diego_Vel%C3%A1zquez,_from_Prado_in_Google_Earth.jpg?width=1280",
+   "title": "Las Meninas",
+   "artist": "Diego Velázquez",
+   "year": "1656",
+   "description": {
+    "en": "The Infanta Margarita and her court, the painter at his easel, and the king and queen glimpsed in a mirror. Who is looking at whom?",
+    "ro": "Infanta Margareta cu suita ei, pictorul la șevalet, iar regele și regina zăriți într-o oglindă. Cine pe cine privește?"
+   },
+   "credit": "Museo del Prado, Madrid · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Las_Meninas,_by_Diego_Vel%C3%A1zquez,_from_Prado_in_Google_Earth.jpg",
+   "size": [
+    281.5,
+    320.5
+   ],
+   "school": "spanish"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Rembrandt,_Self_Portrait_at_the_Age_of_34.jpg?width=1280",
+   "title": "Self-Portrait at the Age of 34",
+   "artist": "Rembrandt",
+   "year": "1640",
+   "description": {
+    "en": "Rembrandt at the height of success, posing like a Renaissance gentleman in the manner of Titian and Raphael.",
+    "ro": "Rembrandt la apogeul succesului, pozând ca un gentilom renascentist, în maniera lui Titian și Rafael."
+   },
+   "credit": "The National Gallery, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Rembrandt,_Self_Portrait_at_the_Age_of_34.jpg",
+   "size": [
+    75.0,
+    91.0
+   ],
+   "school": "dutch"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Rembrandt_Harmensz._van_Rijn_135.jpg?width=1280",
+   "title": "Self-Portrait at the Age of 63",
+   "artist": "Rembrandt",
+   "year": "1669",
+   "description": {
+    "en": "Painted in the last year of his life. Bankrupt and bereaved, Rembrandt looks at himself without vanity and without self-pity.",
+    "ro": "Pictat în ultimul an al vieții. Falit și îndoliat, Rembrandt se privește fără vanitate și fără autocompătimire."
+   },
+   "credit": "The National Gallery, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Rembrandt_Harmensz._van_Rijn_135.jpg",
+   "size": [
+    70.5,
+    86.0
+   ],
+   "school": "dutch"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Thomas_Gainsborough_-_The_Blue_Boy_(c._1770).jpg?width=1280",
+   "title": "The Blue Boy",
+   "artist": "Thomas Gainsborough",
+   "year": "c. 1770",
+   "description": {
+    "en": "A boy in shimmering blue silk, dressed in the style of a century earlier, a nod to Van Dyck. One of the most loved portraits in English art.",
+    "ro": "Un băiat în mătase albastră lucioasă, îmbrăcat ca acum un secol, omagiu adus lui Van Dyck. Unul dintre cele mai iubite portrete ale artei engleze."
+   },
+   "credit": "The Huntington Library, Art Museum and Botanical Gardens · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Thomas_Gainsborough_-_The_Blue_Boy_(c._1770).jpg",
+   "size": [
+    123.8,
+    179.4
+   ],
+   "school": "british"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Self-portrait_in_a_Straw_Hat_by_Elisabeth-Louise_Vig%C3%A9e-Lebrun.jpg?width=1280",
+   "title": "Self-Portrait in a Straw Hat",
+   "artist": "Élisabeth Vigée Le Brun",
+   "year": "after 1782",
+   "description": {
+    "en": "Marie Antoinette's portraitist paints herself outdoors in a feathered straw hat, palette in hand, glowing and self-assured.",
+    "ro": "Portretista Mariei Antoaneta se pictează în aer liber, cu pălărie de pai cu pene și paleta în mână, luminoasă și sigură pe sine."
+   },
+   "credit": "The National Gallery, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Self-portrait_in_a_Straw_Hat_by_Elisabeth-Louise_Vig%C3%A9e-Lebrun.jpg",
+   "size": [
+    70.5,
+    97.8
+   ],
+   "school": "french"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Goya_Alba1.jpg?width=960",
+   "title": "The Duchess of Alba",
+   "artist": "Francisco Goya",
+   "year": "1795",
+   "description": {
+    "en": "María Cayetana in white with red sashes, pointing at the ground where Goya wrote his name. Their closeness fuelled gossip for centuries.",
+    "ro": "María Cayetana în alb, cu eșarfe roșii, arătând spre pământ, unde Goya și-a scris numele. Apropierea lor a alimentat bârfe secole întregi."
+   },
+   "credit": "Liria Palace, Madrid (Casa de Alba) · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Goya_Alba1.jpg",
+   "size": [
+    130.0,
+    194.0
+   ],
+   "school": "spanish"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Juliette_R%C3%A9camier,_n%C3%A9e_Bernard_-_Jacques-Louis_David_-_Mus%C3%A9e_duLouvre_Peintures_INV_3708.jpg?width=1280",
+   "title": "Madame Récamier",
+   "artist": "Jacques-Louis David",
+   "year": "1800",
+   "description": {
+    "en": "The famous Parisian hostess reclines barefoot on an antique-style daybed. The sparse room and simple dress made a fashion of the classical.",
+    "ro": "Celebra gazdă a saloanelor pariziene, desculță, pe o sofa în stil antic. Camera goală și rochia simplă au lansat moda clasicismului."
+   },
+   "credit": "Musée du Louvre · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Juliette_R%C3%A9camier,_n%C3%A9e_Bernard_-_Jacques-Louis_David_-_Mus%C3%A9e_duLouvre_Peintures_INV_3708.jpg",
+   "size": [
+    244.0,
+    174.0
+   ],
+   "school": "french"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Jos%C3%A9phine-%C3%89l%C3%A9onore-Marie-Pauline_de_Galard_de_Brassac_de_B%C3%A9arn_(1825%E2%80%931860),_Princesse_de_Broglie_MET_DT717.jpg?width=1280",
+   "title": "Princesse de Broglie",
+   "artist": "Jean-Auguste-Dominique Ingres",
+   "year": "1851–53",
+   "description": {
+    "en": "Ice-blue satin, lace, pearls and a gilded chair: Ingres renders every surface with cold perfection around a shy, reserved young woman.",
+    "ro": "Satin albastru ca gheața, dantelă, perle și un fotoliu aurit: Ingres redă fiecare suprafață cu o perfecțiune rece, în jurul unei tinere timide."
+   },
+   "credit": "The Metropolitan Museum of Art · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:Jos%C3%A9phine-%C3%89l%C3%A9onore-Marie-Pauline_de_Galard_de_Brassac_de_B%C3%A9arn_(1825%E2%80%931860),_Princesse_de_Broglie_MET_DT717.jpg",
+   "size": [
+    90.8,
+    121.3
+   ],
+   "school": "french"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Whistlers_Mother_high_res.jpg?width=1280",
+   "title": "Arrangement in Grey and Black No. 1 (Whistler's Mother)",
+   "artist": "James McNeill Whistler",
+   "year": "1871",
+   "description": {
+    "en": "Whistler insisted it was a study in tone, not sentiment. The world adopted it anyway as the image of motherhood.",
+    "ro": "Whistler insista că este un studiu de tonuri, nu de sentimente. Lumea l-a adoptat totuși drept imaginea maternității."
+   },
+   "credit": "Musée d'Orsay, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Whistlers_Mother_high_res.jpg",
+   "size": [
+    162.5,
+    144.3
+   ],
+   "school": "american"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Sargent_MadameX.jpeg?width=960",
+   "title": "Madame X (Madame Pierre Gautreau)",
+   "artist": "John Singer Sargent",
+   "year": "1883–84",
+   "description": {
+    "en": "A Parisian beauty in black velvet with powdered, lavender-pale skin. The Salon scandal pushed Sargent to leave Paris for London.",
+    "ro": "O frumusețe pariziană în catifea neagră, cu pielea pudrată, palidă. Scandalul de la Salon l-a făcut pe Sargent să plece de la Paris la Londra."
+   },
+   "credit": "The Metropolitan Museum of Art · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Sargent_MadameX.jpeg",
+   "size": [
+    109.9,
+    208.6
+   ],
+   "school": "american"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/John_Singer_Sargent_-_Lady_Agnew_of_Lochnaw_(1892).jpeg?width=1280",
+   "title": "Lady Agnew of Lochnaw",
+   "artist": "John Singer Sargent",
+   "year": "1892",
+   "description": {
+    "en": "Relaxed in an armchair, in white chiffon and a lilac sash, she meets our eyes with amused directness. Sargent's brushwork at its freshest.",
+    "ro": "Relaxată într-un fotoliu, în șifon alb cu eșarfă liliachie, ne privește direct, amuzată. Pensulația lui Sargent la cea mai mare prospețime."
+   },
+   "credit": "Scottish National Gallery, Edinburgh · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:John_Singer_Sargent_-_Lady_Agnew_of_Lochnaw_(1892).jpeg",
+   "size": [
+    101.0,
+    127.0
+   ],
+   "school": "american"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Vincent_van_Gogh_-_Self-Portrait_-_Google_Art_Project.jpg?width=1280",
+   "title": "Self-Portrait",
+   "artist": "Vincent van Gogh",
+   "year": "1889",
+   "description": {
+    "en": "Painted at Saint-Rémy. The pale blue suit dissolves into a background of swirling strokes, while the face stays hard and watchful.",
+    "ro": "Pictat la Saint-Rémy. Costumul albastru-pal se topește într-un fundal de tușe în vârtej, în timp ce chipul rămâne aspru și vigilent."
+   },
+   "credit": "Musée d'Orsay, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Vincent_van_Gogh_-_Self-Portrait_-_Google_Art_Project.jpg",
+   "size": [
+    54.2,
+    65.0
+   ],
+   "school": "impressionist"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Self-Portrait_with_a_Bandaged_Ear_-_Vincent_van_Gogh.jpg?width=1280",
+   "title": "Self-Portrait with Bandaged Ear",
+   "artist": "Vincent van Gogh",
+   "year": "1889",
+   "description": {
+    "en": "Weeks after the crisis in Arles, van Gogh records himself in coat and fur cap, a Japanese print on the wall behind him.",
+    "ro": "La câteva săptămâni după criza de la Arles, van Gogh se pictează în palton și căciulă de blană, cu o stampă japoneză pe peretele din spate."
+   },
+   "credit": "The Courtauld, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Self-Portrait_with_a_Bandaged_Ear_-_Vincent_van_Gogh.jpg",
+   "size": [
+    50.0,
+    60.5
+   ],
+   "school": "impressionist"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Gustav_Klimt,_1907,_Adele_Bloch-Bauer_I,_Neue_Galerie_New_York.jpg?width=1280",
+   "title": "Portrait of Adele Bloch-Bauer I",
+   "artist": "Gustav Klimt",
+   "year": "1907",
+   "description": {
+    "en": "The 'Golden Adele': a Viennese salon hostess almost swallowed by gold leaf and ornament. Looted by the Nazis, returned to her heirs in 2006.",
+    "ro": "„Adele de aur”: o gazdă de salon vieneză aproape înghițită de foiță de aur și ornament. Furat de naziști, restituit moștenitorilor în 2006."
+   },
+   "credit": "Neue Galerie, New York · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Gustav_Klimt,_1907,_Adele_Bloch-Bauer_I,_Neue_Galerie_New_York.jpg",
+   "size": [
+    140.0,
+    140.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Amedeo_Modigliani,_1919,_Jeanne_H%C3%A9buterne,_oil_on_canvas,_91.4_x_73_cm,_Metropolitan_Museum_of_Art.jpg?width=1280",
+   "title": "Jeanne Hébuterne",
+   "artist": "Amedeo Modigliani",
+   "year": "1919",
+   "description": {
+    "en": "Modigliani's companion, elongated into his signature form: oval face, swan neck, blank almond eyes. She died days after him in 1920.",
+    "ro": "Tovarășa lui Modigliani, alungită în forma lui inconfundabilă: chip oval, gât de lebădă, ochi migdalați goi. A murit la câteva zile după el, în 1920."
+   },
+   "credit": "The Metropolitan Museum of Art · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Amedeo_Modigliani,_1919,_Jeanne_H%C3%A9buterne,_oil_on_canvas,_91.4_x_73_cm,_Metropolitan_Museum_of_Art.jpg",
+   "size": [
+    73.0,
+    91.4
+   ],
+   "school": "italian"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Giovanni_Bellini,_portrait_of_Doge_Leonardo_Loredan.jpg?width=1280",
+   "title": "Doge Leonardo Loredan",
+   "artist": "Giovanni Bellini",
+   "year": "1501–02",
+   "description": {
+    "en": "The newly elected doge of Venice looks out from a flat sky-blue ground, his damask robe fastened with buttons shaped like little bells. Bellini signs on a painted paper slip pinned to the parapet below.",
+    "ro": "Dogele abia ales al Veneției privește dintr-un fundal albastru ca cerul, cu mantia de damasc încheiată cu nasturi ca niște clopoței. Bellini semnează pe un bilețel pictat, prins de parapetul de dedesubt."
+   },
+   "credit": "The National Gallery, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Giovanni_Bellini,_portrait_of_Doge_Leonardo_Loredan.jpg",
+   "size": [
+    44.5,
+    61.4
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Piero_della_Francesca_044.jpg?width=1280",
+   "title": "Portraits of the Duke and Duchess of Urbino",
+   "artist": "Piero della Francesca",
+   "year": "c. 1467–72",
+   "description": {
+    "en": "Battista Sforza and Federico da Montefeltro face each other in strict profile above a hazy landscape of the Marche. The duke is always shown from his left side: he had lost his right eye in a tournament.",
+    "ro": "Battista Sforza și Federico da Montefeltro se privesc din profil, deasupra unui peisaj al regiunii Marche pierdut în ceață. Ducele apare mereu din partea stângă: își pierduse ochiul drept într-un turnir."
+   },
+   "credit": "Galleria degli Uffizi, Florence · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Piero_della_Francesca_044.jpg",
+   "size": [
+    66.0,
+    47.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Francesco_Mazzola_gen._Parmigianino,_,_Kunsthistorisches_Museum_Wien,_Gem%C3%A4ldegalerie_-_Selbstbildnis_im_Konvexspiegel_-_GG_286_-_Kunsthistorisches_Museum.jpg?width=1280",
+   "title": "Self-Portrait in a Convex Mirror",
+   "artist": "Parmigianino",
+   "year": "c. 1523–24",
+   "description": {
+    "en": "The young painter shows himself as he appeared in a barber's mirror, his hand swelling huge in the foreground while the room curves away behind him. He painted it on a convex wooden hemisphere to match the glass.",
+    "ro": "Tânărul pictor se arată așa cum s-a văzut într-o oglindă de bărbier: mâna i se umflă uriașă în prim-plan, iar camera se curbează în spatele lui. A pictat pe o semisferă de lemn, bombată ca sticla oglinzii."
+   },
+   "credit": "Kunsthistorisches Museum, Vienna · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Francesco_Mazzola_gen._Parmigianino,_,_Kunsthistorisches_Museum_Wien,_Gem%C3%A4ldegalerie_-_Selbstbildnis_im_Konvexspiegel_-_GG_286_-_Kunsthistorisches_Museum.jpg",
+   "size": [
+    24.4,
+    24.4
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Le_Chapeau_de_Paille_by_Peter_Paul_Rubens.jpg?width=1280",
+   "title": "Portrait of Susanna Lunden(?) ('Le Chapeau de Paille')",
+   "artist": "Peter Paul Rubens",
+   "year": "probably 1622–25",
+   "description": {
+    "en": "A young woman in a broad black hat stands against an open sky, her face lit by daylight bouncing up from below the brim. Despite the nickname, the hat is beaver felt, not straw.",
+    "ro": "O tânără cu o pălărie neagră cu boruri largi stă în fața unui cer deschis, cu chipul luminat de lumina care urcă de sub bor. În ciuda poreclei, pălăria e din fetru de castor, nu din paie."
+   },
+   "credit": "The National Gallery, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Le_Chapeau_de_Paille_by_Peter_Paul_Rubens.jpg",
+   "size": [
+    54.6,
+    79.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Portrait_de_Charles_1er,_roi_d'Angleterre,_%C3%A0_la_chasse_-_Antoon_van_Dyck_-_Mus%C3%A9e_du_Louvre_Peintures_INV_1236_%3B_MR_666.jpg?width=1920",
+   "title": "Charles I at the Hunt",
+   "artist": "Anthony van Dyck",
+   "year": "c. 1635",
+   "description": {
+    "en": "The king has dismounted and stands at ease, hand on hip, while a groom holds his horse, which lowers its head as if bowing. Van Dyck turns a pause in the hunt into an image of effortless royal authority.",
+    "ro": "Regele a descălecat și stă degajat, cu mâna în șold, în timp ce un rândaș îi ține calul, care își pleacă fruntea ca într-o reverență. Van Dyck transformă un popas de vânătoare într-o imagine a autorității regale fără efort."
+   },
+   "credit": "Musée du Louvre · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Portrait_de_Charles_1er,_roi_d'Angleterre,_%C3%A0_la_chasse_-_Antoon_van_Dyck_-_Mus%C3%A9e_du_Louvre_Peintures_INV_1236_%3B_MR_666.jpg",
+   "size": [
+    207.0,
+    266.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Louis-Francois_Bertin.jpg?width=1280",
+   "title": "Louis-François Bertin",
+   "artist": "Jean-Auguste-Dominique Ingres",
+   "year": "1832",
+   "description": {
+    "en": "The founder of the Journal des débats leans forward in his chair, hands spread on his knees like a man about to stand up and argue. Ingres searched for weeks before he found the pose.",
+    "ro": "Fondatorul ziarului Journal des débats se apleacă în față pe scaun, cu mâinile pe genunchi, ca un om gata să se ridice și să înceapă o dispută. Ingres a căutat săptămâni întregi poza potrivită."
+   },
+   "credit": "Musée du Louvre · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Louis-Francois_Bertin.jpg",
+   "size": [
+    95.0,
+    116.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/J_S_Copley_-_Paul_Revere.jpg?width=1280",
+   "title": "Paul Revere",
+   "artist": "John Singleton Copley",
+   "year": "1768",
+   "description": {
+    "en": "The Boston silversmith sits in shirtsleeves at a polished table, chin in hand, holding a teapot he has yet to engrave, his tools beside it. Seven years later he would make his midnight ride.",
+    "ro": "Argintarul din Boston stă în cămașă la o masă lustruită, cu bărbia în palmă, ținând un ceainic încă negravat, cu uneltele alături. Șapte ani mai târziu avea să facă faimoasa cursă de la miezul nopții."
+   },
+   "credit": "Museum of Fine Arts, Boston · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:J_S_Copley_-_Paul_Revere.jpg",
+   "size": [
+    72.4,
+    89.2
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Kramskoy_Portrait_of_a_Woman.jpg?width=1280",
+   "title": "Unknown Woman",
+   "artist": "Ivan Kramskoi",
+   "year": "1883",
+   "description": {
+    "en": "A young woman in a velvet coat and plumed hat looks down at us from an open carriage, with the Anichkov Palace fading into the frosty haze behind her. Critics in 1883 took her for a kept woman; her identity is still unknown.",
+    "ro": "O tânără în haină de catifea și pălărie cu pene ne privește de sus dintr-o trăsură deschisă, cu Palatul Anicikov estompat în ceața geroasă din spate. Criticii din 1883 au văzut în ea o femeie întreținută; identitatea ei rămâne necunoscută."
+   },
+   "credit": "State Tretyakov Gallery, Moscow · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Kramskoy_Portrait_of_a_Woman.jpg",
+   "size": [
+    99.0,
+    75.5
+   ]
+  }
+ ]
+}

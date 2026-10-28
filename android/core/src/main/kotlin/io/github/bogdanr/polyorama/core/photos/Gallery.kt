@@ -27,6 +27,19 @@ object Gallery {
 
     const val MIN_STEP_MS = 4_000L
 
+    /**
+     * Art collections (art gallery plan): a work hangs for the collection's own pace ([paceS],
+     * "normal"), longer or shorter by the scene's `pace`. Per wall, like [intervalMs].
+     */
+    fun artIntervalMs(pace: String, paceS: Int): Long =
+        (paceS.coerceAtLeast(10) * 1000L * when (pace) { "rare" -> 2.0; "often" -> 0.4; else -> 1.0 }).toLong()
+
+    /** [clusterIntervalMs] for a per-wall interval of [perWallMs]. */
+    fun clusterStepMs(perWallMs: Long, walls: Int): Long = max(MIN_STEP_MS, perWallMs / walls.coerceAtLeast(1))
+
+    /** An art work changes by fading out completely, then the next one fades in (frames differ in size). */
+    const val ART_FADE_S = 3.2
+
     fun frameCount(option: String): Int = when (option) { "few" -> 3; "many" -> 7; else -> 5 }
 
     fun brightness(option: String): Float = when (option) { "low" -> 0.62f; "high" -> 1.0f; else -> 0.84f }
@@ -50,7 +63,7 @@ object Gallery {
      * One frame on the picture. [outer] = moulding edge, [photo] = the visible photo inside the mat
      * (crop to its aspect).
      */
-    data class Frame(val outer: Rect, val photo: Rect, val mould: Int, val mat: Int) {
+    data class Frame(val outer: Rect, val photo: Rect, val mould: Int, val mat: Int, val slip: Int = 0) {
         val photoAspect get() = photo.w.toFloat() / photo.h
     }
 
@@ -80,6 +93,44 @@ object Gallery {
             Frame(o, Rect(o.x + inset, o.y + inset, max(1, o.w - 2 * inset), max(1, o.h - 2 * inset)), m, mat)
         }
     }
+
+    /**
+     * A placed art work on the picture (art gallery plan): [frame] as for photos, [label] the
+     * label's box in picture px (beside: its bottom on the frame's bottom; [labelBelow]: its top
+     * under the frame), [scale] = picture px per wall unit (text sizes follow it).
+     */
+    data class ArtFrame(val frame: Frame, val label: Rect?, val labelBelow: Boolean, val scale: Float, val clamped: Boolean)
+
+    /**
+     * Work [i] of [count] on a [w] x [h] picture ([Hang.place] scaled and centred like [frames]).
+     * [realWidthCm] > 0 with [pictureWidthCm] > 0: the work at its real width. [eyeLine]: the
+     * works' centre as a fraction of the picture's height from its bottom (null = the default eye line).
+     */
+    fun artFrame(count: Int, i: Int, aspect: Float, mould: Float, mat: Float, label: Boolean, labelScale: Float,
+                 w: Int, h: Int, realWidthCm: Double = 0.0, pictureWidthCm: Double = 0.0, maxH: Float = Hang.MAX_H,
+                 slip: Float = 0f, eyeLine: Float? = null): ArtFrame {
+        val k = min(w / Salon.WALL_W, h / Salon.WALL_H)
+        val ox = (w - Salon.WALL_W * k) / 2
+        val oy = (h - Salon.WALL_H * k) / 2
+        val realW = if (realWidthCm > 0 && pictureWidthCm > 0 && k > 0) (realWidthCm * w / pictureWidthCm / k).toFloat() else 0f
+        val eyeY = eyeLine?.let { (it * h - oy) / k } ?: (Salon.WALL_H * Hang.EYE_LINE)
+        val s = Hang.place(count, i, aspect, mould, mat, label, labelScale, realW, maxH, slip, eyeY)
+        fun px(r: Hang.Rect): Rect {
+            val x0 = (ox + r.x * k).roundToInt(); val y0 = (oy + r.y * k).roundToInt()
+            return Rect(x0, y0, max(1, (ox + r.right * k).roundToInt() - x0), max(1, (oy + r.top * k).roundToInt() - y0))
+        }
+        val o = px(s.outer)
+        val m = (s.mould * k).roundToInt()
+        val mt = (s.mat * k).roundToInt()
+        val sl = (s.slip * k).roundToInt()
+        val inset = m + mt + sl
+        val f = Frame(o, Rect(o.x + inset, o.y + inset, max(1, o.w - 2 * inset), max(1, o.h - 2 * inset)), m, mt, sl)
+        return ArtFrame(f, s.label?.let { px(it) }, s.labelBelow, k, s.clamped)
+    }
+
+    /** The longest side an art work is shown at with [count] per wall on a [w] x [h] picture. */
+    fun largestArtPx(count: Int, w: Int, h: Int, maxH: Float = Hang.MAX_H): Int =
+        (Hang.largestPhoto(count, maxH) * min(w / Salon.WALL_W, h / Salon.WALL_H)).roundToInt()
 
     /** The longest side a photo is shown at on a [w] x [h] picture: what the loader decodes for. */
     fun largestPhotoPx(count: Int, w: Int, h: Int): Int =

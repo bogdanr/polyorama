@@ -150,7 +150,11 @@ class BodyLayer(ctx: Context, private val fx: KinectFx, private val hub: BodyHub
                     c.drawCircle(q[0], q[1], 10f, fill)
                 }
                 if (pxOk[i][k]) {
-                    val rad = if (k == Staples.HEAD) 30f else 24f
+                    val rad = when (k) {
+                        Staples.HEAD -> 30f
+                        Staples.SHOULDER0, Staples.SHOULDER1, Staples.KNEE0, Staples.KNEE1 -> 18f
+                        else -> 24f
+                    }
                     stroke.color = Color.BLACK; stroke.strokeWidth = 9f
                     c.drawCircle(px[i][o], px[i][o + 1], rad, stroke)
                     stroke.color = if (dim) withAlpha(POINT_COLORS[k], 120) else POINT_COLORS[k]; stroke.strokeWidth = 5f
@@ -487,8 +491,9 @@ class BodyLayer(ctx: Context, private val fx: KinectFx, private val hub: BodyHub
             PlayArea.Move.RIGHT to "Step right",
         )
         private val PERSON_COLORS = intArrayOf(0xFF4FC3F7.toInt(), 0xFFFFB74D.toInt(), 0xFFAED581.toInt(), 0xFFF06292.toInt(), 0xFFBA68C8.toInt(), 0xFFFFF176.toInt())
-        /** head, hand0, hand1, pelvis, foot0, foot1 */
-        private val POINT_COLORS = intArrayOf(Color.YELLOW, Color.GREEN, Color.MAGENTA, 0xFF29B6F6.toInt(), 0xFFFF7043.toInt(), 0xFFFFA726.toInt())
+        /** head, hand0, hand1, pelvis, foot0, foot1, shoulder0, shoulder1, knee0, knee1 */
+        private val POINT_COLORS = intArrayOf(Color.YELLOW, Color.GREEN, Color.MAGENTA, 0xFF29B6F6.toInt(), 0xFFFF7043.toInt(), 0xFFFFA726.toInt(),
+            Color.CYAN, Color.CYAN, 0xFFE040FB.toInt(), 0xFFE040FB.toInt())
         private val EVENT_COLORS = intArrayOf(Color.WHITE, Color.GRAY, 0xFFFFEB3B.toInt(), 0xFF80DEEA.toInt(), 0xFFFF8A65.toInt(),
             0xFFAED581.toInt(), 0xFF66BB6A.toInt(), 0xFFCE93D8.toInt(), 0xFFB39DDB.toInt(), 0xFF90CAF9.toInt(), 0xFFFFF59D.toInt(), 0xFFFFCC80.toInt())
     }

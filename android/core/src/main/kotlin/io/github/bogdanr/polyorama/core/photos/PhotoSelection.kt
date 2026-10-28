@@ -97,8 +97,11 @@ class Rng(seed: Long) {
     }
 }
 
-/** A wall's photos in play order, endless: each pass over the list is a new shuffle. */
-class WallPlaylist(private val ids: List<String>, private val seed: Long) {
+/**
+ * A wall's photos in play order, endless: each pass over the list is a new shuffle, or the same
+ * order again when [sequence] (an art collection hung in its curator's order).
+ */
+class WallPlaylist(private val ids: List<String>, private val seed: Long, private val sequence: Boolean = false) {
     private var epoch = -1L
     private var order: List<String> = emptyList()
 
@@ -108,7 +111,7 @@ class WallPlaylist(private val ids: List<String>, private val seed: Long) {
     fun at(index: Long): String? {
         if (ids.isEmpty() || index < 0) return null
         val e = index / ids.size
-        if (e != epoch) { order = if (e == 0L) ids else PhotoSelection.shuffle(ids, PhotoSelection.mix(seed, e)); epoch = e }
+        if (e != epoch) { order = if (e == 0L || sequence) ids else PhotoSelection.shuffle(ids, PhotoSelection.mix(seed, e)); epoch = e }
         return order[(index % ids.size).toInt()]
     }
 }

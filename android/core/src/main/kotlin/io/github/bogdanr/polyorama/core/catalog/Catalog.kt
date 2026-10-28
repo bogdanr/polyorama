@@ -47,16 +47,23 @@ object Catalog {
     const val MUSIC = "music"
     /** Constellation (plan life-journey v4): the scene [Scenes.CONSTELLATION]. */
     const val CONSTELLATION = "constellation"
+    /** Varmints (city varmints plan v2): the scene [Scenes.VARMINTS]. */
+    const val VARMINTS = "varmints"
     /** Pong, the first game (plan kinect-pong-game v4): on the Kinect's wall only, two players. */
     const val PONG = "pong"
 
-    val faces: List<Face> = listOf(
+    /** The faces compiled into this APK. */
+    val builtIn: List<Face> = listOf(
         Face(AMBIENT, "aurora", Mood.CALM),
         // Halloween H2: the ghosts notice people when a Kinect sees them ("curious").
         Face("ghosts", "halloween", Mood.CALM, kinect = Need.BETTER),
         Face("cemetery", "halloween", Mood.CALM),
         // Photo gallery (plan photo-gallery v3): framed Immich photos on every wall.
         Face("gallery", "photos", Mood.CALM),
+        // Jungle (plan flora-jungle-night v1): plants on black; the Kinect's wall rustles them.
+        Face("jungle", "flora", Mood.CALM, kinect = Need.BETTER),
+        // Varmints (plan city-varmints v2): photoreal creatures on the walls over black.
+        Face(VARMINTS, "varmints", Mood.CALM),
         // Light studio: the real Sun (visible, H-alpha, eclipse) and the Moon's phases.
         Face("sun", "sky", Mood.DISCOVER),
         Face("moon", "sky", Mood.DISCOVER),
@@ -75,9 +82,19 @@ object Catalog {
         Face("crescendo", "adult", Mood.ADULT, kinect = Need.BETTER),
     )
 
-    private val byId = faces.associateBy { it.id }
+    private val builtInById = builtIn.associateBy { it.id }
 
-    fun face(id: String): Face? = byId[id]
+    /** Ids a mood pack can't take: every built-in item and scene. */
+    val reserved: Set<String> get() = builtInById.keys + io.github.bogdanr.polyorama.core.scene.Scenes.builtIn.map { it.id }
+
+    /** A mood's face (content packs v5): its own world, on the row its manifest names. */
+    private fun moodFace(e: io.github.bogdanr.polyorama.core.mood.MoodRegistry.Entry) =
+        Face(e.manifest.id, "mood:" + e.manifest.id, Mood.byId(e.manifest.row)?.takeIf { it.isMood } ?: Mood.CALM)
+
+    /** Built-in faces, then the installed moods. */
+    val faces: List<Face> get() = builtIn + io.github.bogdanr.polyorama.core.mood.MoodRegistry.all().map(::moodFace)
+
+    fun face(id: String): Face? = builtInById[id] ?: io.github.bogdanr.polyorama.core.mood.MoodRegistry.get(id)?.let(::moodFace)
 
     /**
      * The mood rows for this setup, indexed by [Mood.ordinal], with [apps] as the Apps row.
@@ -124,7 +141,7 @@ object Catalog {
             if (f.mood == Mood.CALM || f.mood == Mood.DISCOVER) return f.id
             faces.firstOrNull { it.world == f.world && it.mood == Mood.CALM && ok(it) }?.let { return it.id }
         }
-        val calm = faces.filter { it.mood == Mood.CALM && ok(it) }
+        val calm = builtIn.filter { it.mood == Mood.CALM && ok(it) }
         // Night: the darkest calm scene we have (the moonlit cemetery), else the aurora.
         val night = calm.firstOrNull { it.id == "cemetery" }
         return if (partOfDay(nowHour) == 0 && night != null) night.id else calm.firstOrNull()?.id ?: AMBIENT

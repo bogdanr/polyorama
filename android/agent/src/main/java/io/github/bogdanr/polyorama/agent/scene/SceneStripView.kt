@@ -12,9 +12,14 @@ import io.github.bogdanr.polyorama.agent.R
 import io.github.bogdanr.polyorama.agent.launcher.Design
 import io.github.bogdanr.polyorama.core.scene.SceneDef
 
-/** Localized texts of the scene catalogue (core holds only keys). */
+/** Localized texts of the scene catalogue (core holds only keys); an installed mood brings its own. */
 object SceneText {
-    fun title(ctx: Context, d: SceneDef): String = when (d.id) {
+    /** The wall's language (`ro`, `en`…), for the texts a mood pack carries. */
+    fun lang(ctx: Context): String = ctx.resources.configuration.locales[0]?.language ?: "en"
+
+    private fun mood(id: String) = io.github.bogdanr.polyorama.core.mood.MoodRegistry.get(id)?.manifest
+
+    fun title(ctx: Context, d: SceneDef): String = mood(d.id)?.title(lang(ctx)) ?: when (d.id) {
         "ghosts" -> ctx.getString(R.string.scene_ghosts)
         "cemetery" -> ctx.getString(R.string.scene_cemetery)
         "sun" -> ctx.getString(R.string.scene_sun)
@@ -24,10 +29,13 @@ object SceneText {
         "embers" -> ctx.getString(R.string.scene_embers)
         "skin" -> ctx.getString(R.string.scene_skin)
         "crescendo" -> ctx.getString(R.string.scene_crescendo)
+        "jungle" -> ctx.getString(R.string.scene_jungle)
+        "varmints" -> ctx.getString(R.string.scene_varmints)
         else -> d.id
     }
 
-    fun setting(ctx: Context, d: SceneDef, key: String): String = when ("${d.id}.$key") {
+    fun setting(ctx: Context, d: SceneDef, key: String): String =
+        mood(d.id)?.settings?.firstOrNull { it.key == key }?.title(lang(ctx)) ?: when ("${d.id}.$key") {
         "ghosts.style" -> ctx.getString(R.string.set_ghosts_style)
         "ghosts.count" -> ctx.getString(R.string.set_ghosts_count)
         "ghosts.boldness" -> ctx.getString(R.string.set_ghosts_boldness)
@@ -55,11 +63,23 @@ object SceneText {
         "gallery.pace" -> ctx.getString(R.string.set_gallery_pace)
         "gallery.frames" -> ctx.getString(R.string.set_gallery_frames)
         "gallery.brightness" -> ctx.getString(R.string.set_ghosts_brightness)
+        "gallery.size" -> ctx.getString(R.string.set_gallery_size)
         "music.change" -> ctx.getString(R.string.set_music_change)
         "music.group" -> ctx.getString(R.string.set_music_group)
         "constellation.story" -> ctx.getString(R.string.set_constellation_story)
         "constellation.sides" -> ctx.getString(R.string.set_constellation_sides)
         "constellation.brightness" -> ctx.getString(R.string.set_ghosts_brightness)
+        "jungle.mix" -> ctx.getString(R.string.set_jungle_mix)
+        "jungle.density" -> ctx.getString(R.string.set_jungle_density)
+        "jungle.wind" -> ctx.getString(R.string.set_cemetery_wind)
+        "jungle.light" -> ctx.getString(R.string.set_jungle_light)
+        "jungle.glow" -> ctx.getString(R.string.set_jungle_glow)
+        "jungle.solo" -> ctx.getString(R.string.set_jungle_solo)
+        "varmints.density" -> ctx.getString(R.string.set_varmints_density)
+        "varmints.creep" -> ctx.getString(R.string.set_varmints_creep)
+        "varmints.spiders" -> ctx.getString(R.string.set_varmints_spiders)
+        "varmints.size" -> ctx.getString(R.string.set_varmints_size)
+        "varmints.brightness" -> ctx.getString(R.string.set_ghosts_brightness)
         else -> if (d.adult) adultSetting(ctx, key) else key
     }
 
@@ -100,7 +120,9 @@ object SceneText {
     }
 
     /** An option's label; [d] picks a scene's own wording where the shared one doesn't fit. */
-    fun option(ctx: Context, d: SceneDef, o: String): String = when ("${d.id}.$o") {
+    fun option(ctx: Context, d: SceneDef, o: String): String = mood(d.id)?.let { m ->
+        m.settings.firstNotNullOfOrNull { s -> s.options.indexOf(o).takeIf { it >= 0 }?.let { s.optionTitle(lang(ctx), it) } }
+    } ?: when ("${d.id}.$o") {
         "cemetery.low" -> ctx.getString(R.string.opt_fog_low)
         "cemetery.normal" -> ctx.getString(R.string.opt_graves_normal)
         "gallery.all" -> ctx.getString(R.string.opt_gallery_all)
@@ -108,6 +130,8 @@ object SceneText {
         "gallery.oak" -> ctx.getString(R.string.opt_frame_oak)
         "gallery.white" -> ctx.getString(R.string.opt_frame_white)
         "gallery.gold" -> ctx.getString(R.string.opt_frame_gold)
+        "gallery.fit" -> ctx.getString(R.string.opt_size_fit)
+        "gallery.real" -> ctx.getString(R.string.opt_size_real)
         "music.all" -> ctx.getString(R.string.music_group_all)
         "music.favs" -> ctx.getString(R.string.music_group_favs)
         "music.calm" -> ctx.getString(R.string.music_group_calm)
@@ -115,6 +139,7 @@ object SceneText {
         "music.energetic" -> ctx.getString(R.string.music_group_energetic)
         else -> when {
             d.id == "gallery" && o.matches(Regex("c[1-8]")) -> collectionLabel(ctx, o)
+            d.id == "gallery" && io.github.bogdanr.polyorama.core.gallery.ArtShelf.isSlot(o) -> artLabel(ctx, o)
             d.id == "constellation" && o.matches(Regex("s[1-8]")) -> storyLabel(ctx, o)
             d.adult -> adultOption(ctx, o) ?: option(ctx, o)
             else -> option(ctx, o)
@@ -129,6 +154,11 @@ object SceneText {
         } catch (e: Exception) { null }
         return title?.takeIf { it.isNotBlank() }?.take(40) ?: ctx.getString(R.string.opt_story_slot, n)
     }
+
+    /** An art collection slot by the collection's title ("Portrete celebre"), or the slot while empty. */
+    private fun artLabel(ctx: Context, slot: String): String = try {
+        io.github.bogdanr.polyorama.agent.AgentService.instance?.art?.bySlot(slot)?.title(lang(ctx))
+    } catch (e: Exception) { null } ?: slot
 
     /** A collection slot by its saved name ("Copiii"), or "Collection 3" while it is empty. */
     private fun collectionLabel(ctx: Context, slot: String): String {
@@ -177,7 +207,9 @@ object SceneText {
         "gusty" -> ctx.getString(R.string.opt_gusty)
         "quiet" -> ctx.getString(R.string.opt_quiet)
         "loud" -> ctx.getString(R.string.opt_loud)
-        else -> o
+        // Newer options (Jungle: mixes, light, species; Varmints: density/creep/size) by name:
+        // opt_<option>.
+        else -> ctx.resources.getIdentifier("opt_$o", "string", ctx.packageName).takeIf { it != 0 }?.let { ctx.getString(it) } ?: o
     }
 }
 
@@ -243,6 +275,19 @@ class SceneStripView(ctx: Context) : View(ctx) {
 
     fun hinting() = SystemClock.uptimeMillis() < hintUntil
 
+    /** [text] cut to [maxW] with an ellipsis, so a long option never runs into its neighbour. */
+    private fun fit(text: String, p: Paint, maxW: Float): String {
+        if (p.measureText(text) <= maxW) return text
+        val ell = "…"
+        var lo = 0
+        var hi = text.length
+        while (lo < hi) {
+            val mid = (lo + hi + 1) / 2
+            if (p.measureText(text.substring(0, mid) + ell) <= maxW) lo = mid else hi = mid - 1
+        }
+        return if (lo <= 0) ell else text.substring(0, lo).trimEnd() + ell
+    }
+
     /** Something to draw: the open strip or the start hint. */
     fun wanted() = (def?.settings?.indices?.contains(selected) ?: false) || hinting()
 
@@ -272,15 +317,16 @@ class SceneStripView(ctx: Context) : View(ctx) {
         c.drawText(context.getString(R.string.scene_strip_hint), Design.W - Design.SAFE - 8f, 584f, pHint)
         val n = d.settings.size
         val colW = (Design.W - 2 * Design.SAFE) / n
+        val maxW = colW - 10f
         val p = d.normalize(params)
         d.settings.forEachIndexed { i, s ->
             val x = Design.SAFE + colW * (i + 0.5f)
             val sel = i == selected
             pLabel.color = if (sel) Design.TEXT else Design.DIM
-            c.drawText(SceneText.setting(context, d, s.key), x, 628f, pLabel)
+            c.drawText(fit(SceneText.setting(context, d, s.key), pLabel, maxW), x, 628f, pLabel)
             val v = s.options[p[i]]
             pValue.color = if (sel) accent else Design.TEXT
-            c.drawText(if (s.numeric) v else SceneText.option(context, d, v), x, 674f, pValue)
+            c.drawText(if (s.numeric) v else fit(SceneText.option(context, d, v), pValue, maxW), x, 674f, pValue)
             if (sel) {
                 pMark.color = accent
                 c.drawRoundRect(x - 54f, 684f, x + 54f, 689f, 3f, 3f, pMark)

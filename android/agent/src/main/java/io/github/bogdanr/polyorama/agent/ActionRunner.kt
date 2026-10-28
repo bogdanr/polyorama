@@ -104,7 +104,7 @@ class ActionRunner(private val svc: AgentService) {
                 Kind.OVERLAY -> overlay(d.id)
                 Kind.EFFECT -> effect(d, atShowMs)
                 Kind.SCENE -> scene(d, r.values)
-                Kind.VIDEO -> Result(false, "coming soon", conflict = true)
+                Kind.VIDEO -> scene(Actions.sceneAction(Scenes.VIDEO), r.values)
             }
         } catch (e: Exception) {
             Result(false, "${e.javaClass.simpleName}: ${e.message}")
@@ -119,17 +119,17 @@ class ActionRunner(private val svc: AgentService) {
      * actions run once, here. Effects start together, [LEAD_MS] from now on the shared clock.
      * A non-[exempt] caller (an automation) is relayed with `ext=1`: peers apply its power limits too.
      */
-    fun runAll(r: Resolved, exempt: Boolean, who: String, self: Boolean = true): List<Pair<String, Result>> {
+    fun runAll(r: Resolved, exempt: Boolean, who: String, self: Boolean = true, only: Set<String>? = null): List<Pair<String, Result>> {
         if (r.def.scope == Scope.SHARED) return listOf("self" to runLocal(r, null, exempt, who))
         val at = svc.showMs() + LEAD_MS
-        val peers = svc.store.peerAddrs()
+        val peers = svc.store.peerAddrs().filter { only == null || svc.store.unitAt(it)?.let { u -> u in only } == true }
         val form = buildString {
             append("id=").append(enc(r.def.id)).append("&target=self&at=").append(at)
             if (!exempt) append("&ext=1")
             for ((k, v) in r.values) append('&').append(enc(k)).append('=').append(enc(v))
         }
         val remote = peers.map { ip -> ip to pool.submit(Callable { Peers.call(ip, "POST", "/api/actions/run", 6000, form) }) }
-        val mine = if (self) listOf("self" to runLocal(r, at, exempt, who)) else emptyList()
+        val mine = if (self && (only == null || svc.store.unitId in only)) listOf("self" to runLocal(r, at, exempt, who)) else emptyList()
         return mine + remote.map { (ip, f) -> (svc.store.unitAt(ip) ?: ip) to peerResult(runCatching { f.get(8, TimeUnit.SECONDS) }.getOrElse { "error: timeout" }) }
     }
 

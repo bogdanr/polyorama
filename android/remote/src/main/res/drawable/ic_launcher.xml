@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Three bars, the same mark as the walls' brand (Design.bars). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#000000" android:pathData="M0,0h108v108h-108z" />
+    <path android:fillColor="#3FD8E8" android:pathData="M30,34h8v40h-8z" />
+    <path android:fillColor="#FFB54A" android:pathData="M50,26h8v56h-8z" />
+    <path android:fillColor="#FF5CA8" android:pathData="M70,40h8v28h-8z" />
+</vector>

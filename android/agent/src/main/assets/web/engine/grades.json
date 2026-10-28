@@ -1,0 +1,23 @@
+{
+  "_doc": "Polyorama looks (content packs v5): read by the projector (MoodShaders.kt) and the Studio (studio/engine.js). shadow/high: colour multipliers in the dark / bright parts; sat: saturation; black: linear level that becomes true black; pal: cosine palette a + b*cos(2pi*(c*x + d)) for pal(x). Tune on real walls, not on a monitor.",
+  "neutral": {
+    "shadow": [1.0, 1.0, 1.0], "high": [1.0, 1.0, 1.0], "sat": 1.0, "black": 0.004,
+    "pal": [[0.5, 0.5, 0.5], [0.5, 0.5, 0.5], [1.0, 1.0, 1.0], [0.0, 0.33, 0.67]]
+  },
+  "moonlight": {
+    "shadow": [0.75, 0.88, 1.25], "high": [1.0, 1.0, 1.04], "sat": 0.75, "black": 0.006,
+    "pal": [[0.35, 0.42, 0.55], [0.3, 0.32, 0.4], [1.0, 1.0, 1.0], [0.55, 0.6, 0.7]]
+  },
+  "ember": {
+    "shadow": [1.25, 0.8, 0.55], "high": [1.08, 0.98, 0.85], "sat": 1.1, "black": 0.005,
+    "pal": [[0.55, 0.3, 0.12], [0.5, 0.32, 0.15], [1.0, 1.0, 1.0], [0.0, 0.08, 0.16]]
+  },
+  "abyss": {
+    "shadow": [0.55, 0.95, 1.2], "high": [0.9, 1.05, 1.05], "sat": 1.05, "black": 0.006,
+    "pal": [[0.15, 0.4, 0.5], [0.15, 0.35, 0.4], [1.0, 1.0, 1.0], [0.3, 0.45, 0.55]]
+  },
+  "aurora": {
+    "shadow": [0.7, 1.05, 1.0], "high": [1.0, 1.02, 1.05], "sat": 1.2, "black": 0.005,
+    "pal": [[0.4, 0.55, 0.45], [0.35, 0.45, 0.45], [1.0, 1.0, 1.0], [0.3, 0.1, 0.65]]
+  }
+}

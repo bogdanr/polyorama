@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
 import io.github.bogdanr.polyorama.agent.AgentService
+import io.github.bogdanr.polyorama.agent.KeyBus
 import io.github.bogdanr.polyorama.agent.R
 import io.github.bogdanr.polyorama.agent.Sys
 import java.util.Locale
@@ -34,7 +35,10 @@ class SettingsActivity : Activity() {
     private lateinit var prefs: LauncherPrefs
     private lateinit var view: ListView
 
-    private class Row(val label: String, val value: () -> String, val hint: String, val step: (Int) -> Unit)
+    private class Row(val cat: String, val label: String, val value: () -> String, val hint: String, val step: (Int) -> Unit)
+
+    /** Which category is open: null shows the five categories (settings IA v1). */
+    private var cat: String? = null
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(L10n.wrap(base))
 
@@ -42,37 +46,37 @@ class SettingsActivity : Activity() {
         val p = prefs
         listOf(
             // Menu plan v8: where the mood bar sits, the same on every wall (a cluster setting).
-            Row(getString(R.string.set_menu_bar), { getString(when (p.menuBar) {
+            Row(ROOM, getString(R.string.set_menu_bar), { getString(when (p.menuBar) {
                 io.github.bogdanr.polyorama.core.remote.Bar.BOTTOM -> R.string.menu_bar_bottom
                 io.github.bogdanr.polyorama.core.remote.Bar.TOP -> R.string.menu_bar_top
                 io.github.bogdanr.polyorama.core.remote.Bar.LEFT -> R.string.menu_bar_left
                 io.github.bogdanr.polyorama.core.remote.Bar.RIGHT -> R.string.menu_bar_right
             }) }, getString(R.string.set_menu_bar_hint)) { p.menuBar = cycle(p.menuBar, it) },
-            Row(getString(R.string.set_display), { getString(when (p.display) {
+            Row(ROOM, getString(R.string.set_display), { getString(when (p.display) {
                 LauncherPrefs.Display.SPOTLIGHT -> R.string.display_spotlight
                 LauncherPrefs.Display.PANORAMA -> R.string.display_panorama
             }) }, getString(R.string.set_display_hint)) {
                 p.display = cycle(p.display, it)
             },
             // The projector's number is its name tag and colour (room plan v7); where it points is Room.
-            Row(getString(R.string.set_wall), { "${p.wall + 1}" },
+            Row(PROJECTORS, getString(R.string.set_wall), { "${p.wall + 1}" },
                 getString(R.string.set_wall_hint)) { p.wall = Math.floorMod(p.wall + it, io.github.bogdanr.polyorama.core.room.Room.MAX) },
-            Row(getString(R.string.room_title), { getString(R.string.set_light_value, getString(R.string.room_title)) },
+            Row(ROOM, getString(R.string.room_title), { getString(R.string.set_light_value, getString(R.string.room_title)) },
                 getString(R.string.room_hint)) { d -> if (d > 0) startActivity(Intent(this, RoomActivity::class.java)) },
             // Apps (apps plan v2, Phase C): one row opens the picker, where ◀▶ moves between slots.
-            Row(getString(R.string.set_apps), { getString(R.string.set_apps_value, p.apps.size, Tiles.APPS_MAX) },
+            Row(PROJECTORS, getString(R.string.set_apps), { getString(R.string.set_apps_value, p.apps.size, Tiles.APPS_MAX) },
                 getString(R.string.set_apps_hint)) { d -> if (d > 0) startActivity(Intent(this, AppPickerActivity::class.java)) },
             // The on-wall Light menu (plan light-fixtures v3): the lamp without Home Assistant.
-            Row(getString(R.string.set_light), { getString(R.string.set_light_value, getString(R.string.light_title)) },
+            Row(ROOM, getString(R.string.set_light), { getString(R.string.set_light_value, getString(R.string.light_title)) },
                 getString(R.string.set_light_hint)) { d -> if (d > 0) startActivity(Intent(this, LightActivity::class.java)) },
             // Kinect lab (plan kinect-lab v1, phase 4): this unit's depth view, tilt with the remote.
-            Row(getString(R.string.kinect_title), { getString(when (AgentService.instance?.let { s -> runCatching { s.kinect.status }.getOrNull() }) {
+            Row(CAMERAS, getString(R.string.kinect_title), { getString(when (AgentService.instance?.let { s -> runCatching { s.kinect.status }.getOrNull() }) {
                 null, "none", "no_probe" -> R.string.kinect_row_none
                 "blocked" -> R.string.kinect_row_blocked
                 else -> R.string.kinect_row_ok
             }) }, getString(R.string.set_kinect_hint)) { d -> if (d > 0) startActivity(Intent(this, KinectActivity::class.java)) },
             // Kinect -> projector alignment (automatic, projected stripes): OK starts it on the wall.
-            Row(getString(R.string.set_kinect_calib), { val fx = AgentService.instance?.kinectFx; getString(when {
+            Row(CAMERAS, getString(R.string.set_kinect_calib), { val fx = AgentService.instance?.kinectFx; getString(when {
                 fx?.cal == null -> R.string.kinect_calib_row_none
                 fx.stale -> R.string.kinect_calib_row_stale
                 else -> R.string.kinect_calib_row_ok
@@ -84,34 +88,34 @@ class SettingsActivity : Activity() {
                     else android.widget.Toast.makeText(this, err, android.widget.Toast.LENGTH_LONG).show()
                 }
             },
-            Row(getString(R.string.set_idle), { getString(when (p.idle) {
+            Row(ROOM, getString(R.string.set_idle), { getString(when (p.idle) {
                 LauncherPrefs.Idle.AMBIENT -> R.string.idle_ambient
                 LauncherPrefs.Idle.CLOCK -> R.string.idle_clock
                 LauncherPrefs.Idle.BLACK -> R.string.idle_black
             }) }, getString(R.string.set_idle_hint)) { p.idle = cycle(p.idle, it) },
-            Row(getString(R.string.set_idle_min), { if (p.idleMin == 0) getString(R.string.idle_never) else getString(R.string.idle_minutes, p.idleMin) },
+            Row(ROOM, getString(R.string.set_idle_min), { if (p.idleMin == 0) getString(R.string.idle_never) else getString(R.string.idle_minutes, p.idleMin) },
                 getString(R.string.set_idle_min_hint)) {
                 val s = LauncherPrefs.IDLE_STEPS
                 val i = s.indexOfFirst { v -> v >= p.idleMin }.coerceAtLeast(0)
                 p.idleMin = s[Math.floorMod(i + it, s.size)]
             },
-            Row(getString(R.string.set_lang), { L10n.name(this, p.lang) }, getString(R.string.set_lang_hint)) {
+            Row(ROOM, getString(R.string.set_lang), { L10n.name(this, p.lang) }, getString(R.string.set_lang_hint)) {
                 p.lang = cycle(p.lang, it)
                 recreate() // labels are read once per instance: rebuild them in the new language
             },
         ) + netRows() + listOf(
             // The old "Projector" page (menu plan v8: System holds what is rarely used). OK runs
             // the action on the launcher, which comes back in front for it.
-            action(R.string.card_standby_wall, R.string.card_standby_wall_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_STANDBY_WALL),
-            action(R.string.card_standby_all, R.string.card_standby_all_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_STANDBY_ALL),
-            action(R.string.card_wake_all, R.string.card_wake_all_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_WAKE_ALL),
-            action(R.string.card_identify, R.string.card_identify_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_IDENTIFY),
-            action(R.string.card_geometry, R.string.card_geometry_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_GEOMETRY),
-            action(R.string.card_status, R.string.card_status_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_STATUS),
+            action(PROJECTORS, R.string.card_standby_wall, R.string.card_standby_wall_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_STANDBY_WALL),
+            action(ROOM, R.string.card_standby_all, R.string.card_standby_all_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_STANDBY_ALL),
+            action(ROOM, R.string.card_wake_all, R.string.card_wake_all_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_WAKE_ALL),
+            action(PROJECTORS, R.string.card_identify, R.string.card_identify_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_IDENTIFY),
+            action(PROJECTORS, R.string.card_geometry, R.string.card_geometry_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_GEOMETRY),
+            action(CONNECTION, R.string.card_status, R.string.card_status_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_STATUS),
             // Adult plan v2, 1.4: unlock by hand for this boot (every unit), or lock again now.
             if (AgentService.instance?.adultOrNull?.unlocked == true)
-                action(R.string.adult_lock, R.string.adult_lock_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_ADULT)
-            else action(R.string.adult_unlock, R.string.adult_unlock_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_ADULT),
+                action(ROOM, R.string.adult_lock, R.string.adult_lock_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_ADULT)
+            else action(ROOM, R.string.adult_unlock, R.string.adult_unlock_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_ADULT),
         )
     }
 
@@ -131,31 +135,72 @@ class SettingsActivity : Activity() {
         fun value(key: String, def: String) = AgentService.instance?.settings?.effective(key) ?: def
         fun text(key: String, v: String) = resources.getIdentifier("${key}_$v", "string", packageName).takeIf { it != 0 }?.let { getString(it) } ?: v
         return listOf(
-            Row(getString(R.string.cs_net_diag), {
+            Row(CONNECTION, getString(R.string.cs_net_diag), {
                 val t = text("net_diag", value("net_diag", "off"))
                 if (AgentService.instance?.settings?.overridden("net_diag") == true) getString(R.string.set_net_diag_here, t) else t
             }, getString(R.string.set_net_diag_hint)) { setting("net_diag", listOf("off", "corner", "full"), it, here = true) },
-            Row(getString(R.string.cs_net_diag_corner), { text("net_diag_corner", value("net_diag_corner", "tr")) },
+            Row(CONNECTION, getString(R.string.cs_net_diag_corner), { text("net_diag_corner", value("net_diag_corner", "tr")) },
                 getString(R.string.set_net_corner_hint)) { setting("net_diag_corner", listOf("tl", "tr", "br", "bl"), it, here = false) },
-            Row(getString(R.string.cs_wifi_keepalive), { text("wifi_keepalive", value("wifi_keepalive", "never")) },
+            Row(CONNECTION, getString(R.string.cs_wifi_keepalive), { text("wifi_keepalive", value("wifi_keepalive", "never")) },
                 getString(R.string.set_wifi_keepalive_hint)) { setting("wifi_keepalive", listOf("never", "auto", "always"), it, here = true) },
-            Row(getString(R.string.set_net_try), { getString(R.string.set_do) }, getString(R.string.set_net_try_hint)) { d ->
+            Row(CONNECTION, getString(R.string.set_net_try), { getString(R.string.set_do) }, getString(R.string.set_net_try_hint)) { d ->
                 if (d > 0) { AgentService.instance?.netOrNull?.preview(20); finish() }
             },
         )
     }
 
-    private fun action(label: Int, hint: Int, id: String) =
-        Row(getString(label), { getString(R.string.set_do) }, getString(hint)) { d ->
+    private fun action(cat: String, label: Int, hint: Int, id: String) =
+        Row(cat, getString(label), { getString(R.string.set_do) }, getString(hint)) { d ->
             if (d > 0) { io.github.bogdanr.polyorama.agent.HomeActivity.pendingSystem = id; finish() }
         }
 
     private inline fun <reified E : Enum<E>> cycle(e: E, d: Int): E = enumValues<E>().let { it[Math.floorMod(e.ordinal + d, it.size)] }
 
+    /**
+     * Settings IA v1: the wall shows the same five categories as the phone and the web, so a
+     * person who learned one surface can use the others. A category only exists if it holds at
+     * least three different goals (that rule is why Clock and Light are not categories).
+     */
+    private fun catRows(): List<Row> = listOf(
+        Row(ROOM, getString(R.string.set_cat_room), { "" }, getString(R.string.set_cat_room_hint)) { d -> if (d > 0) open(ROOM) },
+        Row(PROJECTORS, getString(R.string.set_cat_projectors), { "" }, getString(R.string.set_cat_projectors_hint)) { d -> if (d > 0) open(PROJECTORS) },
+        Row(CAMERAS, getString(R.string.set_cat_cameras), { "" }, getString(R.string.set_cat_cameras_hint)) { d -> if (d > 0) open(CAMERAS) },
+        Row(CONNECTION, getString(R.string.set_cat_connection), { "" }, getString(R.string.set_cat_connection_hint)) { d -> if (d > 0) open(CONNECTION) },
+        Row(SYSTEM, getString(R.string.set_cat_system), { "" }, getString(R.string.set_cat_system_hint)) { d -> if (d > 0) open(SYSTEM) },
+    )
+
+    /** The screen title: the category's name, or "Settings" at the root. */
+    private fun catLabel(c: String?): String = getString(when (c) {
+        ROOM -> R.string.set_cat_room
+        PROJECTORS -> R.string.set_cat_projectors
+        CAMERAS -> R.string.set_cat_cameras
+        CONNECTION -> R.string.set_cat_connection
+        SYSTEM -> R.string.set_cat_system
+        else -> R.string.settings_title
+    })
+
+    /** The rows on screen: the categories, or the open category's rows. */
+    private fun list(): List<Row> = cat?.let { c -> rows.filter { it.cat == c } } ?: catRows()
+
+    private fun open(c: String) {
+        cat = c
+        view.sel = 0
+        view.refresh()
+    }
+
+    private fun back(): Boolean {
+        if (cat == null) return false
+        cat = null
+        view.sel = 0
+        view.refresh()
+        return true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = AgentService.instance?.cluster?.prefs ?: LauncherPrefs(this)
         view = ListView(this)
+        cat = savedInstanceState?.getString("cat")
         view.sel = savedInstanceState?.getInt("sel") ?: 0
         setContentView(view)
         view.refresh()
@@ -164,9 +209,15 @@ class SettingsActivity : Activity() {
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
         out.putInt("sel", view.sel) // stay on the Language row across recreate()
+        out.putString("cat", cat)
     }
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        // Back leaves the category before it leaves the screen (settings IA v1).
+        if (e.keyCode == KeyEvent.KEYCODE_BACK && cat != null) {
+            if (e.action == KeyEvent.ACTION_DOWN) back()
+            return true
+        }
         if (e.action != KeyEvent.ACTION_DOWN) return when (e.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> true
@@ -183,17 +234,21 @@ class SettingsActivity : Activity() {
     }
 
     private fun change(d: Int) {
-        rows[view.sel].step(d)
+        val rows = list()
+        if (rows.isEmpty()) return
+        rows[view.sel.coerceIn(0, rows.size - 1)].step(d)
         view.refresh()
     }
 
     override fun onPause() {
+        KeyBus.detach(this)
         AgentService.instance?.cluster?.reconfigure() // apply on leaving, once
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
+        KeyBus.attach(this) // the phone's D-pad drives this screen while it is in front
         view.refresh() // the Apps row's count may have changed in the picker
     }
 
@@ -212,12 +267,14 @@ class SettingsActivity : Activity() {
         /** The first row in view: the list scrolls when it is longer than [ROWS_IN_VIEW] rows. */
         private var top = 0
 
-        fun move(d: Int) { sel = (sel + d).coerceIn(0, rows.size - 1); invalidate() }
+        fun move(d: Int) { val n = list().size; sel = (sel + d).coerceIn(0, maxOf(0, n - 1)); invalidate() }
         fun refresh() = invalidate()
 
         override fun onDraw(c: Canvas) {
+            val rows = list()
+            if (sel > rows.size - 1) sel = maxOf(0, rows.size - 1)
             c.scale(width / Design.W, height / Design.H)
-            c.drawText(context.getString(R.string.settings_title), Design.SAFE + 40f, 112f, pTitle)
+            c.drawText(catLabel(cat), Design.SAFE + 40f, 112f, pTitle)
             pBar.color = accent
             c.drawRect(Design.SAFE + 40f, 132f, Design.SAFE + 96f, 136f, pBar)
             val left = Design.SAFE + 40f
@@ -243,12 +300,19 @@ class SettingsActivity : Activity() {
                 c.drawText(row.label, left, y, pLabel)
                 c.drawText((if (on && row.hint.isNotEmpty()) "‹  " else "") + row.value() + (if (on) "  ›" else ""), right, y, pValue)
             }
-            c.drawText(rows[sel].hint, left, Design.H - Design.SAFE - 16f, pHint)
+            c.drawText(rows.getOrNull(sel)?.hint ?: "", left, Design.H - Design.SAFE - 16f, pHint)
         }
     }
 
     // Not "VISIBLE": inside the View subclass that name resolves to View.VISIBLE (0) and no row is drawn.
-    private companion object { const val ROWS_IN_VIEW = 9 }
+    private companion object {
+        const val ROWS_IN_VIEW = 9
+        const val ROOM = "room"
+        const val PROJECTORS = "projectors"
+        const val CAMERAS = "cameras"
+        const val CONNECTION = "connection"
+        const val SYSTEM = "system"
+    }
 }
 
 /**

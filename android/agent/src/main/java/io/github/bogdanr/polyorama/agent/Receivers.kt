@@ -36,12 +36,36 @@ class KickReceiver : BroadcastReceiver() {
     }
 }
 
-/** Result of a self-update started by `POST /api/dev/install` (Dev.install). Log only. */
+/**
+ * Result of a self-update started by `POST /api/dev/install` (Dev.install).
+ *
+ * Two things happen here:
+ *  - When the system needs a person to confirm (the normal case for an ordinary app), the result
+ *    carries `EXTRA_INTENT` — the installer's confirmation activity. Nothing is shown until we
+ *    start it, so we do (2026-10-20: the dialog never appeared because we only logged).
+ *  - The final status is written to the agent log (`GET /api/log`), so a headless update can be
+ *    followed from the host.
+ */
 class InstallResult : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, Int.MIN_VALUE)
         val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
         AgentLog.add("install: status=$status $msg")
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            @Suppress("DEPRECATION")
+            val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+            if (confirm != null) {
+                confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                try {
+                    ctx.startActivity(confirm)
+                    AgentLog.add("install: confirmation UI opened")
+                } catch (e: Exception) {
+                    AgentLog.add("install: cannot open confirmation: ${e.javaClass.simpleName}: ${e.message}")
+                }
+            } else {
+                AgentLog.add("install: pending user action but no EXTRA_INTENT")
+            }
+        }
     }
 }
 

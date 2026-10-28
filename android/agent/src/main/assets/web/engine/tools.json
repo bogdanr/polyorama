@@ -1,0 +1,153 @@
+{
+  "_": "The agent tools (moods; with mcp also the room plan and music visuals), defined once. The Studio's agent (studio/agent.js) and the projector's MCP server (McpServer.kt) both read this file and bind their own implementation to each name; tests fail if a side implements a tool it doesn't list here or misses one it does. 'on' says where a tool exists: studio = the browser workspace, mcp = an outside agent (Claude Code…) working on a session kept on the projector. A tool means the same thing on both sides. Asset-service tools (Sketchfab, ElevenLabs…) need keys that stay in the browser, so they live in studio/services.js only.",
+  "version": 2,
+  "tools": [
+    {
+      "name": "contract", "on": ["mcp"],
+      "description": "The mood pack contract: files, GLSL entry points, helpers, look, examples. Read it before writing a mood.",
+      "input_schema": { "type": "object", "properties": {} }
+    },
+    {
+      "name": "open_session", "on": ["mcp"],
+      "description": "Start working on a mood. The draft is kept on the projector between calls, so later tools only send what changes; the user can follow it live in the Studio. Start empty, from an installed mood (from_mood) or from an example (from_example), or continue an existing session (session). Returns the session id (pass it to every other tool) and how to upload local files.",
+      "input_schema": { "type": "object", "properties": {
+        "session": { "type": "string", "description": "continue this session instead of starting one" },
+        "from_mood": { "type": "string", "description": "copy an installed mood (id)" },
+        "from_example": { "type": "string", "description": "copy an example (id from list_examples)" },
+        "label": { "type": "string", "description": "a short name the user sees in the Studio" }
+      } }
+    },
+    {
+      "name": "list_sessions", "on": ["mcp"],
+      "description": "Mood sessions on this projector (yours, the Studio's): id, label, files, last change.",
+      "input_schema": { "type": "object", "properties": {} }
+    },
+    {
+      "name": "list_files", "on": ["studio", "mcp"],
+      "description": "The pack files now (name, bytes).",
+      "input_schema": { "type": "object", "properties": { "session": { "type": "string" } } }
+    },
+    {
+      "name": "read_file", "on": ["studio", "mcp"],
+      "description": "Read a text file of the pack (mood.json, *.glsl).",
+      "input_schema": { "type": "object", "properties": { "session": { "type": "string" }, "name": { "type": "string" } }, "required": ["name"] }
+    },
+    {
+      "name": "write_file", "on": ["studio", "mcp"],
+      "description": "Create or replace a text file (mood.json, bg.glsl, sprites.glsl, raw.glsl). It is compiled at once; the answer has the errors with your line numbers, and advice.",
+      "input_schema": { "type": "object", "properties": { "session": { "type": "string" }, "name": { "type": "string" }, "text": { "type": "string" } }, "required": ["name", "text"] }
+    },
+    {
+      "name": "edit_file", "on": ["studio", "mcp"],
+      "description": "Replace one exact snippet in a text file (small fixes without resending the whole file). Compiled at once.",
+      "input_schema": { "type": "object", "properties": { "session": { "type": "string" }, "name": { "type": "string" }, "find": { "type": "string" }, "replace": { "type": "string" } }, "required": ["name", "find", "replace"] }
+    },
+    {
+      "name": "delete_file", "on": ["studio", "mcp"],
+      "description": "Remove a file from the pack.",
+      "input_schema": { "type": "object", "properties": { "session": { "type": "string" }, "name": { "type": "string" } }, "required": ["name"] }
+    },
+    {
+      "name": "add_asset", "on": ["studio", "mcp"],
+      "description": "Put an image or sound from an https URL into the pack (webp, png, jpg, ogg, mp3, wav), credited in mood.json. For a file on your own computer, upload it instead: POST its bytes to the upload_url that open_session gave you.",
+      "input_schema": { "type": "object", "properties": {
+        "session": { "type": "string" }, "name": { "type": "string", "description": "file name in the pack, e.g. owl.webp" },
+        "url": { "type": "string" }, "author": { "type": "string" }, "license": { "type": "string", "description": "e.g. CC0, CC-BY-4.0" }, "source": { "type": "string", "description": "page to credit" }
+      }, "required": ["name", "url"] }
+    },
+    {
+      "name": "render_mood", "on": ["studio", "mcp"],
+      "description": "Render the mood with the projector's exact shaders and look and return ONE contact sheet image: rows = moments t, columns = walls side by side. LOOK at it: is it beautiful, dark-room friendly, does motion cross the seams, is anything broken or too bright? (Studio: drawn in the browser; MCP: drawn on the projector's GPU.)",
+      "input_schema": { "type": "object", "properties": {
+        "session": { "type": "string" },
+        "times": { "type": "array", "items": { "type": "number" }, "description": "seconds (default [5, 60, 600])" },
+        "walls": { "type": "integer", "description": "1-6 (default: the stage's count, 3 over MCP)" },
+        "settings": { "type": "object", "additionalProperties": { "type": "string" }, "description": "setting values by key for this render" }
+      } }
+    },
+    {
+      "name": "check_mood", "on": ["studio", "mcp"],
+      "description": "Ask the real projector to compile and time the mood on its GPU (Mali-G31). Returns its verdict (ok / reduced / too slow), the background scale and fps it would pick, and ms per frame. Nothing is installed.",
+      "input_schema": { "type": "object", "properties": { "session": { "type": "string" } } }
+    },
+    {
+      "name": "set_knobs", "on": ["studio", "mcp"],
+      "description": "Set the preview's setting values (what the user sees) and, optionally, the look: {\"settings\": {\"count\": \"many\"}, \"look\": {\"grade\": \"ember\", \"bloom\": 0.6, \"exposure\": \"dim\"}}. The look is written into mood.json.",
+      "input_schema": { "type": "object", "properties": {
+        "session": { "type": "string" },
+        "settings": { "type": "object", "additionalProperties": { "type": "string" } },
+        "look": { "type": "object", "properties": { "grade": { "type": "string" }, "bloom": { "type": "number" }, "exposure": {} } }
+      } }
+    },
+    {
+      "name": "try_mood", "on": ["studio", "mcp"],
+      "description": "Show the draft on the real walls now (not installed; it ends by itself). Use once it looks good in renders.",
+      "input_schema": { "type": "object", "properties": { "session": { "type": "string" }, "all_walls": { "type": "boolean", "description": "every wall (default) or only this one" }, "minutes": { "type": "number", "description": "how long (default 15)" } } }
+    },
+    {
+      "name": "stop_trial", "on": ["studio", "mcp"],
+      "description": "End the draft on every wall.",
+      "input_schema": { "type": "object", "properties": {} }
+    },
+    {
+      "name": "wall_photo", "on": ["studio", "mcp"],
+      "description": "The frame a real wall shows right now (after try_mood): see it as the projector draws it.",
+      "input_schema": { "type": "object", "properties": { "unit": { "type": "string", "description": "unit id (default: this one)" } } }
+    },
+    {
+      "name": "list_moods", "on": ["studio", "mcp"],
+      "description": "Installed moods, this projector's panel and its frame-time budgets.",
+      "input_schema": { "type": "object", "properties": {} }
+    },
+    {
+      "name": "get_mood_file", "on": ["studio", "mcp"],
+      "description": "One text file of an installed mood (to learn from it or remix it).",
+      "input_schema": { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string", "description": "e.g. bg.glsl" } }, "required": ["id", "name"] }
+    },
+    {
+      "name": "list_examples", "on": ["studio", "mcp"],
+      "description": "The example moods (ids and what technique each shows).",
+      "input_schema": { "type": "object", "properties": {} }
+    },
+    {
+      "name": "read_example", "on": ["studio", "mcp"],
+      "description": "All text files of an example mood (to learn a technique or remix it).",
+      "input_schema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }
+    },
+    {
+      "name": "install_mood", "on": ["mcp"],
+      "description": "Install the session's mood on every projector: it appears in the remote, web UI and Home Assistant. Only when the user asked for it. (In the Studio the user presses Install.)",
+      "input_schema": { "type": "object", "properties": { "session": { "type": "string" } } }
+    },
+    {
+      "name": "delete_mood", "on": ["mcp"],
+      "description": "Uninstall a mood from every projector. Only when the user asked for it.",
+      "input_schema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }
+    },
+    {
+      "name": "room_plan", "on": ["mcp"],
+      "description": "The room's 3D plan (the Planner document, format polyorama.room3d, kept by the projectors): room corners and height in cm, openings (door/window/passage/zone on a wall), obstacles (pillar/beam/furniture/person), projectors and Kinects with position, height, yaw/pitch and the real unit each one stands for (`unit`). Answers {rev, doc}; rev is needed to save. No plan yet = the user hasn't drawn the room (web UI › Room › 3D plan).",
+      "input_schema": { "type": "object", "properties": { } }
+    },
+    {
+      "name": "save_room_plan", "on": ["mcp"],
+      "description": "Save a changed room plan (the whole document from room_plan, edited). Pass the rev you read: if someone saved meanwhile you get a conflict with their version instead of overwriting it. Saving does not move the walls: the user applies a plan to the walls in Room › 3D plan › Apply to walls (that computes each projector's surface, order and the objects on its picture). Only when the user asked for the change.",
+      "input_schema": { "type": "object", "properties": { "doc": { "type": "object", "description": "The full plan document (format polyorama.room3d)" }, "rev": { "type": "integer", "description": "The rev room_plan answered (0 when there was no plan)" } }, "required": ["doc", "rev"] }
+    },
+    {
+      "name": "music_visuals", "on": ["mcp"],
+      "description": "The music visuals (projectM presets) every wall has: file, title, mood group (calm, flow, energetic, dark, strobe), favourite, and which one plays now. Strobe visuals flash more than 3 times a second: never play or suggest them unless the user asks for strobe.",
+      "input_schema": { "type": "object", "properties": { } }
+    },
+    {
+      "name": "play_music_visual", "on": ["mcp"],
+      "description": "Show one music visual on every wall now (the music scene listens to the room's microphones); the group's other visuals follow it in turn. group: all (default; never strobe), favs, calm, flow, energetic, dark or strobe.",
+      "input_schema": { "type": "object", "properties": { "file": { "type": "string" }, "group": { "type": "string", "enum": ["all", "favs", "calm", "flow", "energetic", "dark", "strobe"] } }, "required": ["file"] }
+    },
+    {
+      "name": "set_music_mood", "on": ["mcp"],
+      "description": "Move a music visual to another mood group, on every wall (each wall's catalogue). Use when sorting the visuals with the user, e.g. a mostly black one into dark, one that flashes into strobe.",
+      "input_schema": { "type": "object", "properties": { "file": { "type": "string" }, "mood": { "type": "string", "enum": ["calm", "flow", "energetic", "dark", "strobe"] } }, "required": ["file", "mood"] }
+    }
+  ]
+}

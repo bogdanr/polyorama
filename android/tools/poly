@@ -1,0 +1,730 @@
+#!/usr/bin/env python3
+"""poly: Polyorama mood and art collection tool (content packs, art gallery). Python 3 stdlib only.
+
+  poly serve [--port 8480] [--proxy http://p1:8400 | --offline] [--no-open] [--studio]
+        Serve the Polyorama app (/: Now, Play, Library with the Studio, Room with the Planner,
+        System) from this checkout and open it (--studio: open Library › Moods). /api/* and /mcp
+        go to a projector: $POLY_HOST if it answers, else the first one found on the LAN
+        (_polyorama._tcp), looked for again whenever none answers. --proxy pins one, --offline
+        uses none. Without a projector the app works offline: it shows what the projectors last
+        said, and the room plan, moods, presets and art become drafts it applies when one answers.
+  poly new <dir> [--from firefly-meadow]      start a mood folder from an example
+  poly pack <dir> [-o out.polypack]           zip a mood folder (stored zip, as the projector expects)
+  poly check <dir> [--measure]                compile (+ benchmark) on the projector; JSON result
+  poly install <dir>                          install on the cluster (replicates to every wall)
+  poly trial <dir> [--self] [--minutes 15]    show it now on all walls (or this one), time-limited
+  poly stop                                   end a trial
+  poly frame <dir> [-o f.png] [--t 10] [--wall 0 --walls 3]   render one frame on the projector GPU
+  poly shot [-o shot.png] [--unit p2]         grab what a wall shows right now
+  poly bench <id>                             benchmark an installed mood
+  poly list                                   installed moods + units
+  poly rm <id>                                uninstall from the cluster
+  poly dev <dir> [--self]                     watch the folder, re-trial on every save
+
+Art collections (art gallery plan), one `.polygallery.json` file each:
+  poly art-check <file>... [--pages]          offline: format + every image link answers (no projector needed)
+  poly art-install <file>                     save on the cluster (every wall), on its own slot
+  poly art-export <id> [-o file]              the collection file as the walls have it
+  poly art-list                               collections, slots, offline counts
+
+Music visuals (projectM presets: *.milk, catalog.tsv `file<TAB>mood<TAB>title`, thumbs/<name>.jpg):
+  poly music-pull [dir]                       a projector's presets -> dir ($POLY_PRESETS, android/musicviz/presets.local)
+  poly music-push [dir] [--delete]            dir -> every projector (only what differs; --delete: also remove extras)
+
+Projector: --host or $POLY_HOST (default 127.0.0.1:8400). Token: --token or $POLY_TOKEN
+(a paired `pol_…` token from the web UI → Pairing). Errors print as JSON on stderr, exit 1.
+"""
+import argparse, http.server, io, json, os, re, shutil, socketserver, sys, threading, time, urllib.error, urllib.parse, urllib.request, webbrowser, zipfile
+import xml.etree.ElementTree as ET
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+WEB = os.path.abspath(os.path.join(HERE, '..', 'agent', 'src', 'main', 'assets', 'web'))
+EXAMPLES = os.path.join(WEB, 'studio', 'examples')
+SHAPES = os.path.join(WEB, '..', 'shapes')
+GALLERY = os.path.join(WEB, '..', 'gallery')
+MASKS = os.path.join(WEB, '..', 'masks')
+# Music visuals: the starter set the APK ships (assets/musicviz) and a bigger pack of your own,
+# kept out of git (MilkDrop presets carry no licence): $POLY_PRESETS or android/musicviz/presets.local.
+STARTER = os.path.join(WEB, '..', 'musicviz')
+PRESETS = os.environ.get('POLY_PRESETS') or os.path.abspath(os.path.join(HERE, '..', 'musicviz', 'presets.local'))
+MOODS = ('calm', 'flow', 'energetic', 'dark', 'strobe')
+RES = os.path.abspath(os.path.join(WEB, '..', '..', 'res'))
+PACK_TYPES = ('.json', '.glsl', '.webp', '.png', '.jpg', '.ogg', '.mp3', '.wav', '.md', '.txt')
+
+
+# ---- packs ---------------------------------------------------------------------------------------
+
+def pack_bytes(d):
+    if os.path.isfile(d):
+        return open(d, 'rb').read()
+    if not os.path.isfile(os.path.join(d, 'mood.json')):
+        die(f'{d}: no mood.json')
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_STORED) as z:
+        for n in sorted(os.listdir(d)):
+            p = os.path.join(d, n)
+            if os.path.isfile(p) and n.lower().endswith(PACK_TYPES) and not n.startswith('.'):
+                z.write(p, n)
+    return buf.getvalue()
+
+
+def die(msg, code=1):
+    sys.stderr.write(json.dumps({'ok': False, 'error': msg}) + '\n')
+    sys.exit(code)
+
+
+# ---- music visuals (projectM presets) ------------------------------------------------------------
+
+def preset_files(d):
+    """{relative path: file} of a preset folder: *.milk, catalog.tsv, thumbs/*.jpg (as the projector keeps them)."""
+    out = {}
+    if not os.path.isdir(d):
+        return out
+    for r, _, fs in os.walk(d):
+        for f in fs:
+            rel = os.path.relpath(os.path.join(r, f), d).replace(os.sep, '/')
+            if f.startswith('.') or rel == 'VERSION':
+                continue
+            if rel.lower().endswith('.milk') or rel == 'catalog.tsv' or (rel.startswith('thumbs/') and rel.lower().endswith('.jpg')):
+                out[rel] = os.path.join(r, f)
+    return out
+
+
+def title_of(f):
+    """core MusicSync.titleOf: `03_Fractal_tunnel.milk` -> "Fractal tunnel"."""
+    w = re.sub(r'\s+', ' ', f.rsplit('/', 1)[-1].rsplit('.', 1)[0].replace('_', ' ')).strip()
+    return re.sub(r'^\d+\s+', '', w) or w
+
+
+def parse_catalog(text):
+    """core MusicSync.parseCatalog: file -> (mood, title)."""
+    out = {}
+    for line in (text or '').splitlines():
+        line = line.rstrip('\r')
+        if not line.strip() or line.startswith('#'):
+            continue
+        f = line.split('\t')
+        if not f[0].strip():
+            continue
+        mood = (f[1].strip().lower() if len(f) > 1 else '')
+        out[f[0].strip()] = (mood if mood in MOODS else 'flow', (f[2].strip() if len(f) > 2 else '') or title_of(f[0].strip()))
+    return out
+
+
+def music_library():
+    """The visuals a projector would have: the starter set, then your own pack over it."""
+    files, cat = {}, {}
+    for d in (STARTER, PRESETS):
+        fs = preset_files(d)
+        files.update(fs)
+        if 'catalog.tsv' in fs:
+            cat.update(parse_catalog(open(fs['catalog.tsv'], encoding='utf-8', errors='replace').read()))
+    return files, cat
+
+
+def sha256_file(p):
+    import hashlib
+    return hashlib.sha256(open(p, 'rb').read()).hexdigest()
+
+
+def cmd_music_pull(api, a):
+    """A projector's preset folder -> a local folder (only what differs)."""
+    d = a.dir or PRESETS
+    os.makedirs(d, exist_ok=True)
+    got = skipped = 0
+    for f in api.json('GET', '/api/music/files')['files']:
+        dst = os.path.join(d, *f['path'].split('/'))
+        if os.path.isfile(dst) and sha256_file(dst) == f['sha256']:
+            skipped += 1
+            continue
+        _, raw = api.call('GET', '/api/music/file?' + urllib.parse.urlencode({'path': f['path']}))
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        open(dst, 'wb').write(raw)
+        got += 1
+    print(json.dumps({'ok': True, 'dir': d, 'copied': got, 'unchanged': skipped}))
+
+
+def cmd_music_push(api, a):
+    """A local preset folder -> every projector of the cluster (the same set must be on each wall)."""
+    d = a.dir or PRESETS
+    local = preset_files(d)
+    if not local:
+        die(f'{d}: no presets (.milk) there')
+    walls = [w for w in api.json('GET', '/api/cluster').get('walls', []) if w.get('online')]
+    report = []
+    for w in walls:
+        u = Api(w['addr'], api.token)
+        have = {f['path']: f['sha256'] for f in u.json('GET', '/api/music/files')['files']}
+        sent = 0
+        for rel, path in local.items():
+            if have.get(rel) == sha256_file(path):
+                continue
+            u.json('POST', '/api/music/file?' + urllib.parse.urlencode({'path': rel}), open(path, 'rb').read(), ctype='application/octet-stream')
+            sent += 1
+        gone = 0
+        if a.delete:
+            for rel in have:
+                if rel not in local:
+                    u.json('POST', '/api/music/file?' + urllib.parse.urlencode({'path': rel, 'delete': '1'}), b'', ctype='application/octet-stream')
+                    gone += 1
+        report.append({'wall': w.get('name') or w['addr'], 'sent': sent, 'removed': gone})
+    out_json({'ok': True, 'walls': report})
+
+
+# ---- projector client ----------------------------------------------------------------------------
+
+class Api:
+    def __init__(self, host, token):
+        host = host or os.environ.get('POLY_HOST') or '127.0.0.1:8400'
+        self.base = host if host.startswith('http') else 'http://' + host
+        self.token = token or os.environ.get('POLY_TOKEN') or ''
+
+    def call(self, method, path, body=None, ctype='application/zip', timeout=60):
+        h = {'Authorization': 'Bearer ' + self.token} if self.token else {}
+        if body is not None:
+            h['Content-Type'] = ctype
+        req = urllib.request.Request(self.base + path, data=body, method=method, headers=h)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.headers.get('Content-Type', ''), r.read()
+        except urllib.error.HTTPError as e:
+            raw = e.read()
+            try:
+                die(json.loads(raw).get('error') or f'HTTP {e.code}')
+            except ValueError:
+                die(f'HTTP {e.code} {raw[:200]!r}')
+        except OSError as e:
+            die(f'{self.base}: {e}')
+
+    def json(self, method, path, body=None, **kw):
+        ct, raw = self.call(method, path, body, **kw)
+        return json.loads(raw or b'null')
+
+
+def out_json(v):
+    print(json.dumps(v, indent=2, ensure_ascii=False))
+    if isinstance(v, dict) and v.get('ok') is False:
+        sys.exit(1)
+
+
+def write_png(ct, raw, path):
+    if not ct.startswith('image/'):
+        die(raw.decode('utf-8', 'replace')[:300])
+    with open(path, 'wb') as f:
+        f.write(raw)
+    print(json.dumps({'ok': True, 'file': path, 'bytes': len(raw)}))
+
+
+# ---- dev server ----------------------------------------------------------------------------------
+
+# ---- finding a projector (mDNS, stdlib) -----------------------------------------------------------
+
+def _dns_name(b, i):
+    """(name, next offset) of a DNS name at b[i], following compression pointers."""
+    parts, end, seen = [], None, 0
+    while True:
+        n = b[i]
+        if n & 0xC0 == 0xC0:
+            if end is None:
+                end = i + 2
+            i = ((n & 0x3F) << 8) | b[i + 1]
+            seen += 1
+            if seen > 20:
+                raise ValueError('loop')
+            continue
+        if n == 0:
+            return '.'.join(parts), (end if end is not None else i + 1)
+        parts.append(b[i + 1:i + 1 + n].decode('utf-8', 'replace'))
+        i += n + 1
+
+
+def discover(timeout=2.5, service='_polyorama._tcp.local'):
+    """Projectors answering an mDNS browse for [service]: ['http://<ip>:<port>', …], nearest first."""
+    import socket, struct
+    q = struct.pack('>HHHHHH', 0, 0, 1, 0, 0, 0) + b''.join(bytes([len(x)]) + x.encode() for x in service.split('.')) + b'\0' + struct.pack('>HH', 12, 1)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+    sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+    sock.settimeout(0.3)
+    srv, addr = {}, {}
+    try:
+        sock.sendto(q, ('224.0.0.251', 5353))
+        end = time.time() + timeout
+        while time.time() < end:
+            try:
+                b, (ip, _) = sock.recvfrom(9000)
+            except socket.timeout:
+                continue
+            try:
+                qd, an, ns, ar = struct.unpack('>HHHH', b[4:12])
+                i = 12
+                for _ in range(qd):
+                    _, i = _dns_name(b, i); i += 4
+                for _ in range(an + ns + ar):
+                    name, i = _dns_name(b, i)
+                    typ, _, _, ln = struct.unpack('>HHIH', b[i:i + 10]); i += 10
+                    if typ == 33:   # SRV: priority, weight, port, target
+                        port = struct.unpack('>H', b[i + 4:i + 6])[0]
+                        srv[name] = (port, _dns_name(b, i + 6)[0], ip)
+                    elif typ == 1 and ln == 4:
+                        addr[name] = '.'.join(str(x) for x in b[i:i + 4])
+                    i += ln
+            except (ValueError, IndexError, struct.error):
+                continue
+    except OSError:
+        return []
+    finally:
+        sock.close()
+    out = []
+    for port, target, ip in srv.values():
+        u = f'http://{addr.get(target, ip)}:{port}'
+        if u not in out:
+            out.append(u)
+    return out
+
+
+def find_projector():
+    """$POLY_HOST if it answers, else the first projector on the LAN that answers /api/info; None."""
+    hint = os.environ.get('POLY_HOST')
+    for u in ([('http://' + hint if not hint.startswith('http') else hint).rstrip('/')] if hint else []) + discover():
+        try:
+            with urllib.request.urlopen(u + '/api/info', timeout=2) as r:
+                if r.status == 200:
+                    return u
+        except OSError:
+            pass
+    return None
+
+
+class Dev(http.server.SimpleHTTPRequestHandler):
+    proxy = None
+    auto = False          # no --proxy: look for one, and again when it stops answering
+    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map,
+                      '.js': 'text/javascript', '.glsl': 'text/plain', '.md': 'text/markdown',
+                      '.webp': 'image/webp', '.ogg': 'audio/ogg'}
+
+    def log_message(self, *a):
+        pass
+
+    def end_headers(self):
+        self.send_header('Cache-Control', 'no-cache')
+        super().end_headers()
+
+    def _api(self):
+        p = self.path
+        return p.startswith('/api/') or p == '/mcp' or p.startswith('/mcp?')
+
+    @classmethod
+    def look(cls):
+        """Auto mode, in the background: while no projector answers, look for one every 10 s."""
+        said = ''   # nothing said yet (None = "no projector")
+        while True:
+            if not cls.proxy:
+                cls.proxy = find_projector()
+            if cls.proxy != said:
+                print(f'  projector: {cls.proxy}' if cls.proxy else '  no projector answers: the app works offline (last known state, drafts)', flush=True)
+                said = cls.proxy
+            time.sleep(10)
+
+    def _offline_art(self):
+        """No projector: the built-in art collections (assets/gallery), read only, so Library › Art
+        is not empty. Marked X-Polyorama-Offline: the app stays in its offline mode."""
+        path = self.path.split('?', 1)[0]
+        if self.command != 'GET' or not (path == '/api/art' or path.startswith('/api/art/')):
+            return False
+        packs = []
+        for n in sorted(os.listdir(GALLERY)) if os.path.isdir(GALLERY) else []:
+            m = re.match(r'^(\d{2})-[a-z0-9-]+\.polygallery\.json$', n)
+            if m:
+                packs.append((f'a{int(m.group(1))}', os.path.join(GALLERY, n)))
+        if path == '/api/art':
+            out = []
+            for slot, f in packs:
+                try:
+                    j = json.load(open(f, encoding='utf-8'))
+                except (OSError, ValueError):
+                    continue
+                name = j.get('name') or {}
+                items = j.get('items') or []
+                thumb = re.sub(r'width=\d+', 'width=320', items[0].get('url', '')) if items else None
+                out.append({'id': j.get('id'), 'slot': slot, 'name': name, 'title': name.get('en') if isinstance(name, dict) else name,
+                            'description': j.get('description'), 'curator': j.get('curator'), 'built_in': True, 'edited': False,
+                            'items': len(items), 'cached': 0, 'broken': 0, 'look': j.get('look'), 'thumb': thumb})
+            data = json.dumps({'collections': out, 'cache': {'used_mb': 0, 'budget_mb': 0, 'works': 0}, 'free_slots': 0}).encode()
+        else:
+            want = path[len('/api/art/'):]
+            f = next((f for _, f in packs if json.load(open(f, encoding='utf-8')).get('id') == want), None)
+            if not f:
+                return False
+            data = open(f, 'rb').read()
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('X-Polyorama-Offline', '1')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+        return True
+
+    def _offline_music(self):
+        """No projector: the visuals a projector would have (starter set + your pack), read only, so
+        Play › Music can be browsed and sorted. Marked X-Polyorama-Offline."""
+        path = self.path.split('?', 1)[0]
+        if self.command != 'GET' or path not in ('/api/music', '/api/music/thumb'):
+            return False
+        files, cat = music_library()
+        if path == '/api/music/thumb':
+            f = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('file', [''])[0]
+            p = files.get('thumbs/' + f.rsplit('.', 1)[0] + '.jpg')
+            if not p:
+                self.send_error(404)
+                return True
+            data, ctype = open(p, 'rb').read(), 'image/jpeg'
+        else:
+            milks = sorted(f for f in files if f.lower().endswith('.milk'))
+            vis = [{'file': f, 'title': cat.get(f, ('flow', title_of(f)))[1], 'mood': cat.get(f, ('flow', ''))[0], 'fav': False,
+                    'thumb': ('thumbs/' + f.rsplit('.', 1)[0] + '.jpg') in files} for f in milks]
+            data = json.dumps({'running': False, 'current': None, 'group': 'all', 'change': 'normal', 'groups': ['all', 'favs', *MOODS],
+                               'changes': ['never', 'rare', 'normal', 'often'], 'visuals': vis}).encode()
+            ctype = 'application/json'
+        self.send_response(200)
+        self.send_header('Content-Type', ctype)
+        self.send_header('X-Polyorama-Offline', '1')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+        return True
+
+    def _forward(self):
+        if not self.proxy and (self._offline_art() or self._offline_music()):
+            return
+        if not self.proxy:
+            # No projector: the Studio sees "no projector" and previews in the browser only.
+            self.send_response(404)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(b'{"ok":false,"error":"no projector (poly serve without --proxy)"}')
+            return
+        n = int(self.headers.get('Content-Length') or 0)
+        body = self.rfile.read(n) if n else None
+        h = {k: v for k, v in self.headers.items() if k.lower() in ('content-type', 'authorization', 'accept', 'mcp-session-id')}
+        req = urllib.request.Request(self.proxy + self.path, data=body, method=self.command, headers=h)
+        try:
+            r = urllib.request.urlopen(req, timeout=120)
+            if r.headers.get('Content-Type', '').startswith('text/event-stream'):
+                return self._stream(r)
+            code, hdrs, data = r.status, r.headers, r.read()
+        except urllib.error.HTTPError as e:
+            code, hdrs, data = e.code, e.headers, e.read()
+        except OSError as e:
+            # Gone (switched off, rebooting): the app goes offline; auto mode looks for another.
+            code, hdrs, data = 502, {}, json.dumps({'ok': False, 'error': f'no projector answers ({e})'}).encode()
+            if self.auto:
+                Dev.proxy = None   # the background look finds it (or another) again
+        self.send_response(code)
+        self.send_header('Content-Type', hdrs.get('Content-Type', 'application/json'))
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _stream(self, r):
+        """Server-sent events (/api/events): pass each chunk on as it arrives, until either side closes."""
+        self.send_response(r.status)
+        self.send_header('Content-Type', r.headers.get('Content-Type'))
+        self.end_headers()
+        self.close_connection = True
+        try:
+            r.fp.raw._sock.settimeout(None)  # the stream is open-ended; the 120 s timeout was for connecting
+        except AttributeError:
+            pass
+        try:
+            while chunk := r.read1(4096):
+                self.wfile.write(chunk)
+                self.wfile.flush()
+        except OSError:
+            pass  # browser tab closed, or the projector went away
+        finally:
+            r.close()
+
+    def do_GET(self):
+        if self._api():
+            return self._forward()
+        path = self.path.split('?', 1)[0]
+        # The Planner and the Studio are pages of the app now (Room › Plan, Library › Moods).
+        if path in ('/studio', '/planner', '/studio/', '/planner/'):
+            self.send_response(302)
+            self.send_header('Location', '/#/room/plan' if path.startswith('/planner') else '/#/library/moods')
+            self.end_headers()
+            return
+        if path == '/i18n.json':
+            return self._i18n()
+        if self.path.startswith('/shapes/'):
+            return self._shape()
+        if self.path.startswith('/masks/'):
+            return self._mask()
+        super().do_GET()
+
+    def _i18n(self):
+        """The launcher's strings.xml as the web UI's i18n.json, built per request (the APK's build does it in Gradle)."""
+        out = {}
+        for d in sorted(os.listdir(RES)):
+            f = os.path.join(RES, d, 'strings.xml')
+            if not (d == 'values' or re.fullmatch(r'values-[a-z]{2}', d)) or not os.path.isfile(f):
+                continue
+            strs = {}
+            for e in ET.parse(f).getroot().iter('string'):
+                v = ''.join(e.itertext()).replace("\\'", "'").replace('\\"', '"').replace('\\n', '\n')
+                strs[e.get('name')] = re.sub(r'\\u([0-9a-fA-F]{4})', lambda m: chr(int(m.group(1), 16)), v)
+            out['en' if d == 'values' else d[len('values-'):]] = strs
+        data = json.dumps(out, ensure_ascii=False).encode()
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _shape(self):
+        """The light shapes (assets/shapes/*.glsl), as the projector serves them for the Studio's library."""
+        name = self.path.split('?', 1)[0][len('/shapes/'):]
+        f = os.path.join(SHAPES, name)
+        if not name.endswith('.glsl') or '/' in name or '..' in name or not os.path.isfile(f):
+            return self.send_error(404)
+        data = open(f, 'rb').read()
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/plain; charset=utf-8')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _mask(self):
+        """The lamp's image masks (assets/masks/*.png), for the Light page's preview."""
+        name = self.path.split('?', 1)[0][len('/masks/'):]
+        f = os.path.join(MASKS, name)
+        if not name.endswith('.png') or '/' in name or '..' in name or not os.path.isfile(f):
+            return self.send_error(404)
+        data = open(f, 'rb').read()
+        self.send_response(200)
+        self.send_header('Content-Type', 'image/png')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        self._forward() if self._api() else self.send_error(405)
+
+
+class DevServer(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+
+    def handle_error(self, request, client_address):
+        # A browser that drops a request halfway (a page left, a frame reloaded, a module fetch
+        # cancelled) is normal; only real errors get a traceback.
+        if isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
+            return
+        super().handle_error(request, client_address)
+
+
+def serve(a):
+    # No --proxy: find one (and keep finding one: projectors restart, change address, get switched on).
+    if a.offline:
+        Dev.proxy = None
+    elif not a.proxy or a.proxy == 'auto':
+        Dev.auto = True
+        print('Looking for a projector on the network…', flush=True)
+        Dev.proxy = find_projector()
+        threading.Thread(target=Dev.look, daemon=True).start()
+    else:
+        Dev.proxy = (a.proxy if a.proxy.startswith('http') else 'http://' + a.proxy).rstrip('/') if a.proxy else None
+    handler = lambda *x, **k: Dev(*x, directory=WEB, **k)  # noqa: E731
+    srv = DevServer(('127.0.0.1', a.port), handler)
+    srv.daemon_threads = True
+    base = f'http://127.0.0.1:{a.port}/'
+    url = base + ('#/library/moods' if a.studio else '')
+    print(f'Polyorama: {base}   (Room › Plan: {base}#/room/plan   Library › Moods: {base}#/library/moods)', flush=True)
+    if not Dev.auto:
+        print(f'  projector: {Dev.proxy}' if Dev.proxy else '  no projector (--offline): the app works offline (last known state, drafts)', flush=True)
+    if not a.no_open:
+        threading.Timer(0.5, lambda: webbrowser.open(url)).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+# ---- commands ------------------------------------------------------------------------------------
+
+def cmd_new(a):
+    src = os.path.join(EXAMPLES, a.src)
+    if not os.path.isdir(src):
+        die(f'no example {a.src}; have: {", ".join(sorted(os.listdir(EXAMPLES)))}')
+    if os.path.exists(a.dir):
+        die(f'{a.dir} exists')
+    shutil.copytree(src, a.dir)
+    mid = os.path.basename(os.path.abspath(a.dir)).lower().replace('_', '-')
+    mp = os.path.join(a.dir, 'mood.json')
+    m = json.load(open(mp))
+    # The projector's rule (MoodManifest.ID): ^[a-z][a-z0-9-]{1,31}$
+    mid = ''.join(c for c in mid if c.isascii() and (c.isalnum() or c == '-')).lstrip('-0123456789')[:32]
+    m['id'] = mid if len(mid) >= 2 else 'my-mood'
+    m['version'] = '1'
+    json.dump(m, open(mp, 'w'), indent=2, ensure_ascii=False)
+    print(json.dumps({'ok': True, 'dir': a.dir, 'id': m['id'], 'contract': os.path.join(WEB, 'engine', 'CONTRACT.md')}))
+
+
+def cmd_dev(a, api):
+    files = lambda: {n: os.path.getmtime(os.path.join(a.dir, n)) for n in os.listdir(a.dir)}  # noqa: E731
+    last = None
+    print(f'watching {a.dir} → {api.base} (Ctrl-C to stop)', flush=True)
+    try:
+        while True:
+            now = files()
+            if now != last:
+                last = now
+                r = api.json('POST', '/api/moods/check', pack_bytes(a.dir))
+                if not r.get('ok'):
+                    print(json.dumps(r, ensure_ascii=False), flush=True)
+                else:
+                    tgt = 'self' if a.self else 'all'
+                    r = api.json('POST', f'/api/moods/trial?target={tgt}&ttl=1800', pack_bytes(a.dir))
+                    print(time.strftime('%H:%M:%S'), 'trial', 'ok' if r.get('ok', True) else r, flush=True)
+            time.sleep(0.7)
+    except KeyboardInterrupt:
+        pass
+
+
+# ---- art collections ------------------------------------------------------------------------------
+
+ART_UA = 'Polyorama/1 (art gallery; https://github.com/bogdanr/polyorama)'
+
+
+def art_probe(url, want_image=True):
+    """GET [url] (redirects followed) and read a little: (ok, why)."""
+    req = urllib.request.Request(url, headers={'User-Agent': ART_UA, 'Accept': 'image/*' if want_image else '*/*'})
+    try:
+        with urllib.request.urlopen(req, timeout=25) as r:
+            ct = r.headers.get('Content-Type', '')
+            r.read(2048)
+            if want_image and not ct.startswith('image/'):
+                return False, f'not an image ({ct})'
+            return True, ct
+    except urllib.error.HTTPError as e:
+        return False, f'HTTP {e.code}'
+    except OSError as e:
+        return False, str(e)
+
+
+def cmd_art_check(a):
+    """The checks a projector makes when it reads the file, plus whether every link still answers."""
+    report, bad = [], 0
+    for path in a.files:
+        try:
+            p = json.load(open(path, encoding='utf-8'))
+        except (OSError, ValueError) as e:
+            report.append({'file': path, 'ok': False, 'error': str(e)}); bad += 1; continue
+        errs = []
+        if p.get('format', 'polyorama.gallery') != 'polyorama.gallery':
+            errs.append('format must be polyorama.gallery')
+        if not re.match(r'^[a-z][a-z0-9-]{1,31}$', str(p.get('id', ''))):
+            errs.append('id: 2-32 characters, a-z, 0-9 and -')
+        items = p.get('items') or []
+        if not items:
+            errs.append('items: at least one work')
+        broken = []
+        for i, it in enumerate(items):
+            u = it.get('url', '')
+            if not re.match(r'^https?://\S+$', u):
+                broken.append({'item': i, 'url': u, 'why': 'not an http(s) address'}); continue
+            ok, why = art_probe(u)
+            if not ok:
+                broken.append({'item': i, 'title': it.get('title'), 'url': u, 'why': why})
+            if a.pages and it.get('page'):
+                ok, why = art_probe(it['page'], want_image=False)
+                if not ok:
+                    broken.append({'item': i, 'title': it.get('title'), 'page': it['page'], 'why': why})
+            time.sleep(0.2)  # be polite to the museums
+        ok = not errs and not broken
+        bad += 0 if ok else 1
+        report.append({'file': path, 'id': p.get('id'), 'ok': ok, 'items': len(items), 'errors': errs, 'broken': broken})
+    print(json.dumps(report, indent=2, ensure_ascii=False))
+    sys.exit(1 if bad else 0)
+
+
+def main():
+    ap = argparse.ArgumentParser(prog='poly', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--host')
+    ap.add_argument('--token')
+    sp = ap.add_subparsers(dest='cmd', required=True)
+    s = sp.add_parser('serve'); s.add_argument('--port', type=int, default=8480); s.add_argument('--proxy'); s.add_argument('--no-open', action='store_true'); s.add_argument('--studio', action='store_true')
+    s.add_argument('--offline', action='store_true')
+    s.add_argument('--ui', action='store_true', help=argparse.SUPPRESS)  # the app opens by default now
+    s = sp.add_parser('new'); s.add_argument('dir'); s.add_argument('--from', dest='src', default='firefly-meadow')
+    s = sp.add_parser('pack'); s.add_argument('dir'); s.add_argument('-o')
+    s = sp.add_parser('check'); s.add_argument('dir'); s.add_argument('--measure', action='store_true')
+    s = sp.add_parser('install'); s.add_argument('dir')
+    s = sp.add_parser('trial'); s.add_argument('dir'); s.add_argument('--self', action='store_true'); s.add_argument('--minutes', type=float, default=15)
+    sp.add_parser('stop')
+    s = sp.add_parser('frame'); s.add_argument('dir'); s.add_argument('-o', default='frame.png')
+    for k, d in (('--t', '10'), ('--seed', '7'), ('--w', '960'), ('--wall', '0'), ('--walls', '1')):
+        s.add_argument(k, default=d)
+    s = sp.add_parser('shot'); s.add_argument('-o', default='shot.png'); s.add_argument('--unit'); s.add_argument('--w', default='1280')
+    s = sp.add_parser('bench'); s.add_argument('id')
+    sp.add_parser('list')
+    s = sp.add_parser('rm'); s.add_argument('id')
+    s = sp.add_parser('dev'); s.add_argument('dir'); s.add_argument('--self', action='store_true')
+    s = sp.add_parser('art-check'); s.add_argument('files', nargs='+'); s.add_argument('--pages', action='store_true')
+    s = sp.add_parser('art-install'); s.add_argument('file')
+    s = sp.add_parser('art-export'); s.add_argument('id'); s.add_argument('-o')
+    sp.add_parser('art-list')
+    s = sp.add_parser('music-pull'); s.add_argument('dir', nargs='?')
+    s = sp.add_parser('music-push'); s.add_argument('dir', nargs='?'); s.add_argument('--delete', action='store_true')
+    a = ap.parse_args()
+
+    if a.cmd == 'serve':
+        return serve(a)
+    if a.cmd == 'new':
+        return cmd_new(a)
+    if a.cmd == 'pack':
+        o = a.o or os.path.basename(os.path.abspath(a.dir)) + '.polypack'
+        open(o, 'wb').write(pack_bytes(a.dir))
+        return print(json.dumps({'ok': True, 'file': o}))
+    if a.cmd == 'art-check':
+        return cmd_art_check(a)
+    api = Api(a.host, a.token)
+    if a.cmd == 'art-install':
+        return out_json(api.json('POST', '/api/art/install', open(a.file, 'rb').read(), ctype='application/json'))
+    if a.cmd == 'art-export':
+        _, raw = api.call('GET', '/api/art/' + urllib.parse.quote(a.id))
+        o = a.o or a.id + '.polygallery.json'
+        open(o, 'wb').write(raw)
+        return print(json.dumps({'ok': True, 'file': o}))
+    if a.cmd == 'music-pull':
+        return cmd_music_pull(api, a)
+    if a.cmd == 'music-push':
+        return cmd_music_push(api, a)
+    if a.cmd == 'art-list':
+        return out_json(api.json('GET', '/api/art'))
+    if a.cmd == 'check':
+        return out_json(api.json('POST', '/api/moods/check' + ('?measure=1' if a.measure else ''), pack_bytes(a.dir), timeout=120))
+    if a.cmd == 'install':
+        return out_json(api.json('POST', '/api/moods/install', pack_bytes(a.dir), timeout=180))
+    if a.cmd == 'trial':
+        q = urllib.parse.urlencode({'target': 'self' if a.self else 'all', 'ttl': int(a.minutes * 60)})
+        return out_json(api.json('POST', '/api/moods/trial?' + q, pack_bytes(a.dir)))
+    if a.cmd == 'stop':
+        return out_json(api.json('POST', '/api/moods/trial?stop=1&target=all', b'', ctype='text/plain'))
+    if a.cmd == 'frame':
+        q = urllib.parse.urlencode({k: getattr(a, k) for k in ('t', 'seed', 'w', 'wall', 'walls')})
+        return write_png(*api.call('POST', '/api/moods/frame?' + q, pack_bytes(a.dir), timeout=120), a.o)
+    if a.cmd == 'shot':
+        q = urllib.parse.urlencode({k: v for k, v in (('unit', a.unit), ('w', a.w)) if v})
+        return write_png(*api.call('GET', '/api/moods/shot?' + q), a.o)
+    if a.cmd == 'bench':
+        return out_json(api.json('POST', f'/api/moods/{a.id}/bench', b'', ctype='text/plain', timeout=120))
+    if a.cmd == 'list':
+        return out_json(api.json('GET', '/api/moods'))
+    if a.cmd == 'rm':
+        return out_json(api.json('POST', f'/api/moods/{a.id}/delete', b'', ctype='text/plain'))
+    if a.cmd == 'dev':
+        return cmd_dev(a, api)
+
+
+if __name__ == '__main__':
+    main()

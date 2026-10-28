@@ -202,6 +202,14 @@ SENSORS: tuple[PolyoramaSensorDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         value=_max_temperature,
     ),
+    PolyoramaSensorDescription(
+        key="kinect_people",
+        translation_key="kinect_people",
+        # Bodies the Kinect tracks right now (plan kinect-nvr-camera 3.2). Counts people, not
+        # pixels, so it is unaffected by what the projector is showing or by the room being dark.
+        state_class=SensorStateClass.MEASUREMENT,
+        value=lambda t: _positive(_get(t, "kinect", "people", "count")),
+    ),
 )
 
 

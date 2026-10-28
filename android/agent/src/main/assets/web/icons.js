@@ -41,6 +41,8 @@ export const ICONS = {
   KINECT: `<rect x="8" y="26" width="84" height="30" rx="12"/><circle cx="30" cy="41" r="6"/><circle cx="70" cy="41" r="6"/><path d="M50 56V74M30 78H70"/>`,
   // A framed picture (same as the launcher's FRAME): frame, mat, a hill and the sun.
   FRAME: `<rect x="14" y="20" width="72" height="60"/><rect x="24" y="30" width="52" height="40"/><path d="M24 70L42 50L54 62L62 54L76 70"/><circle cx="64" cy="40" r="4"/>`,
+  // Art collections: an easel holding a canvas.
+  EASEL: `<rect x="24" y="14" width="52" height="42"/><path d="M50 56V88M36 56L24 88M64 56L76 88M50 8V14"/>`,
   // Games (same as the launcher's PONG): two paddles, the ball and its trail.
   PONG: `<path d="M16 30V56M84 46V72M26 58L40 50"/><circle cx="52" cy="44" r="6"/>`,
 }

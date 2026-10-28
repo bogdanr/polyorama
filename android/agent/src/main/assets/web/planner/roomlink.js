@@ -130,6 +130,38 @@ export function advancedSeeds(doc, ws) {
   return out
 }
 
+/**
+ * Kinect placement for the walls (core/kinect/KinectPlace.kt) from the plan: each sensor's nearest
+ * wall, where along it (0..1, left to right facing that wall), its turn from straight into the room
+ * (+ = to its right) and the room box (width along the front wall, depth into the room, metres).
+ */
+export function kinectPlaces(doc) {
+  const ws = walls(doc.room)
+  if (!ws.length || !doc.sensors.length) return { box: null, spots: [] }
+  const lay = easyLayout(doc), front = lay.spots.length ? lay.front : (doc.settings.front ?? 0)
+  const surf = wallSurfaces(ws, front), nf = inward(ws[front]), right = { x: nf.y, y: -nf.x }
+  const along = doc.room.corners.map(c => c.x * right.x + c.y * right.y), into = doc.room.corners.map(c => c.x * nf.x + c.y * nf.y)
+  const m = v => Math.round(Math.max(1, Math.min(20, v / 100)) * 100) / 100
+  const box = { w: m(Math.max(...along) - Math.min(...along)), d: m(Math.max(...into) - Math.min(...into)) }
+  const spots = doc.sensors.map(k => {
+    // Nearest point of every wall (sampled every ~2 %), then the closest wall.
+    let best = null
+    ws.forEach((w, i) => {
+      if (!['left', 'front', 'right', 'back'].includes(surf[i])) return
+      for (let j = 0; j <= 50; j++) {
+        const s = w.length * j / 50, p = pointAlong(w, s), d = Math.hypot(p.x - k.x, p.y - k.y)
+        if (!best || d < best.d) best = { d, i, s }
+      }
+    })
+    if (!best) return null
+    const w = ws[best.i], ni = inward(w)
+    let rel = k.yaw - deg(Math.atan2(ni.y, ni.x))
+    rel = ((rel + 540) % 360) - 180
+    return { id: k.id, name: k.name, unit: k.unit || null, wall: surf[best.i], pos: Math.round((1 - best.s / w.length) * 1000) / 1000, yaw: Math.round(Math.max(-90, Math.min(90, -rel))) }
+  }).filter(Boolean)
+  return { box, spots }
+}
+
 /** Request body for POST /api/room, given unit ids per projector id. Throws on unmapped units. */
 export function applyBody(doc, unitOf, rev) {
   const { spots, ws } = easyLayout(doc)
@@ -174,6 +206,61 @@ export function docFromRoom(room) {
   return D.normalize({ ...d, projectors, settings: { ...d.settings, front: front < 0 ? null : front } })
 }
 
+/**
+ * Projectors the walls place differently from this plan (Quick layout edits, a sensor, another
+ * phone): [{ unit, name, now: {surface,row,col,rotation}, plan: {…} | null }]. Only units the plan
+ * links (p.unit) or that the plan lacks are compared.
+ */
+export function wallsDiffer(doc, room) {
+  const mine = new Map(easyLayout(doc).spots.filter(s => s.unit).map(s => [s.unit, s]))
+  const out = []
+  for (const u of room?.projectors || []) {
+    const m = mine.get(u.unit_id), linked = doc.projectors.some(p => p.unit === u.unit_id)
+    const rot = r => (r === 90 || r === 270 ? 90 : 0)
+    if (!m && linked) out.push({ unit: u.unit_id, name: u.name, now: u, plan: null })
+    else if (!m) out.push({ unit: u.unit_id, name: u.name, now: u, plan: null, missing: true })
+    else if (m.surface !== u.surface || m.row !== u.row || m.col !== u.col || rot(m.rotation) !== rot(u.rotation)) out.push({ unit: u.unit_id, name: u.name, now: u, plan: m })
+  }
+  return out
+}
+
+/**
+ * The plan with the projectors in [diff] moved to where the walls have them: on the plan's own
+ * walls (same room, same furniture), spread along the wall in column order, at a typical distance.
+ * Projectors the walls don't mention stay as they are.
+ */
+export function followWalls(doc, room, diff) {
+  if (!diff.length) return doc
+  const ws = walls(doc.room)
+  if (!ws.length) return doc
+  const lay = easyLayout(doc)
+  const surf = wallSurfaces(ws, lay.spots.length ? lay.front : (doc.settings.front ?? 0))
+  const units = room.projectors || []
+  let projectors = doc.projectors.slice()
+  const H = doc.room.height
+  for (const d of diff) {
+    const u = d.now, wi = surf.indexOf(u.surface)
+    let p = projectors.find(x => x.unit === u.unit_id)
+    if (!p) p = { id: D.newId('p'), name: u.name || ('P' + u.number), unit: u.unit_id, model: 'hy300', roll: 0, gain: 1, color: D.nextColor(projectors), x: 0, y: 0, height: 100, mount: 'stand', flip: false, pitch: 0, yaw: 0 }
+    p = { ...p, portrait: u.rotation === 90 || u.rotation === 270 }
+    const same = units.filter(x => x.surface === u.surface && x.row === u.row).sort((a, b) => a.col - b.col)
+    const k = Math.max(0, same.findIndex(x => x.unit_id === u.unit_id)), n = Math.max(1, same.length)
+    if (wi >= 0) {
+      const w = ws[wi], ni = inward(w), mid = pointAlong(w, w.length / 2)
+      p = { ...p, x: Math.round(mid.x + ni.x * 250), y: Math.round(mid.y + ni.y * 250), height: Math.min(H - 20, 100), mount: 'stand', flip: false, pitch: 0, yaw: Math.round(deg(Math.atan2(-ni.y, -ni.x))) }
+      const width = Math.min(220, (w.length - 40) / n), u0 = w.length - (w.length - width * n) / 2 - width * (k + 0.5)
+      const res = solvePose({ ...doc, projectors: [p] }, ws, p, { surface: 'w' + wi, u: u0, v: Math.min(H - 60, 150 + 120 * u.row), width })
+      if (res.patch) p = { ...p, ...res.patch }
+    } else {
+      const hang = u.surface === 'floor', cx = doc.room.corners.reduce((a, c) => a + c.x, 0) / doc.room.corners.length, cy = doc.room.corners.reduce((a, c) => a + c.y, 0) / doc.room.corners.length
+      p = { ...p, x: Math.round(cx + (k - (n - 1) / 2) * 120), y: Math.round(cy), height: hang ? H - 25 : 100, mount: hang ? 'hang' : 'stand', flip: hang, pitch: hang ? -90 : 90 }
+    }
+    const i = projectors.findIndex(x => x.id === p.id)
+    if (i >= 0) projectors[i] = p; else projectors.push(p)
+  }
+  return D.normalize({ ...doc, projectors })
+}
+
 // ---- dialog ----------------------------------------------------------------------------------
 
 function session() { try { return localStorage.getItem('polyorama.session') || '' } catch (e) { return '' } }
@@ -201,18 +288,20 @@ export async function fetchRoom() { return call('/api/room') }
  * "Apply to my room": pick a unit for each projector (preset from p.unit, else by order), preview
  * the Easy spots and the Advanced seeds, then send them as one edit.
  */
-export function ApplyDialog({ doc, commit, onClose }) {
+export function ApplyDialog({ doc, commit, onClose, sync }) {
   const [room, setRoom] = useState(null)
   const [err, setErr] = useState(null)
   const [done, setDone] = useState(false)
   const [map, setMap] = useState({})
-  const lay = easyLayout(doc), seeds = advancedSeeds(doc, lay.ws)
+  const [kmap, setKmap] = useState({})
+  const lay = easyLayout(doc), seeds = advancedSeeds(doc, lay.ws), kin = kinectPlaces(doc)
   useEffect(() => {
     fetchRoom().then(r => {
       setRoom(r)
       const ids = (r.projectors || []).map(p => p.unit_id), m = {}, free = ids.filter(u => !doc.projectors.some(p => p.unit === u))
       for (const s of lay.spots) m[s.id] = s.unit && ids.includes(s.unit) ? s.unit : free.shift() || ''
       setMap(m)
+      setKmap(Object.fromEntries(kin.spots.map(k => [k.id, k.unit && ids.includes(k.unit) ? k.unit : ''])))
     }).catch(e => setErr(e.message))
   }, [])
   const units = room?.projectors || []
@@ -221,9 +310,22 @@ export function ApplyDialog({ doc, commit, onClose }) {
   const apply = async () => {
     setErr(null)
     try {
-      await call('/api/room', applyBody(doc, map, room?.rev))
       // Remember the mapping in the Planner document.
-      commit(D.normalize({ ...doc, projectors: doc.projectors.map(p => (map[p.id] ? { ...p, unit: map[p.id] } : p)) }))
+      const next = D.normalize({ ...doc, projectors: doc.projectors.map(p => (map[p.id] ? { ...p, unit: map[p.id] } : p)),
+        sensors: doc.sensors.map(k => (kmap[k.id] ? { ...k, unit: kmap[k.id] } : (({ unit, ...rest }) => rest)(k))) })
+      const body = applyBody(doc, map, room?.rev)
+      if (sync && sync.state !== 'local') {
+        // One call: the plan is saved and the walls follow it (undoable from the room history).
+        const walls = Object.values(map).some(Boolean)
+        const r = await call('/api/room/plan', { doc: D.strip(next), rev: String(sync.rev), ...(walls ? { apply: '1', room_rev: body.rev, spots: body.spots, features: body.features } : {}) })
+        sync.applied(r.rev)
+      } else if (Object.values(map).some(Boolean)) await call('/api/room', body)
+      // Each linked Kinect: its unit's placement, and the room's size, for the floor map.
+      for (const k of kin.spots.filter(k => kmap[k.id])) {
+        const u = kmap[k.id], path = (u === room?.self ? '' : `/api/u/${u}`) + '/api/kinect/place'
+        await call(path + '?' + new URLSearchParams({ wall: k.wall, pos: k.pos, yaw: k.yaw, room_w: kin.box.w, room_d: kin.box.d }), {})
+      }
+      commit(next)
       setDone(true)
     } catch (e) { setErr(e.message) }
   }
@@ -240,13 +342,20 @@ export function ApplyDialog({ doc, commit, onClose }) {
               <option value="">${t('apply_skip')}</option>${units.map(u => html`<option value=${u.unit_id}>${nameOf(u.unit_id)}</option>`)}</select></td>
             <td>${t('surf_' + s.surface)} · ${t('apply_rowcol', { r: s.row + 1, c: s.col + 1 })}${s.rotation ? ' · ' + t('portrait') : ''}</td></tr>`)}</tbody>
         </table></div>` : html`<p class="warn">${t('apply_none')}</p>`}
+        ${kin.spots.length > 0 && html`<div class="tbl"><table>
+          <thead><tr><th>${t('sensors')}</th><th>${t('apply_unit')}</th><th>${t('apply_spot')}</th></tr></thead>
+          <tbody>${kin.spots.map(k => html`<tr><td>${k.name}</td>
+            <td><select value=${kmap[k.id] || ''} onChange=${e => setKmap({ ...kmap, [k.id]: e.target.value })}>
+              <option value="">${t('apply_skip')}</option>${units.map(u => html`<option value=${u.unit_id}>${nameOf(u.unit_id)}</option>`)}</select></td>
+            <td>${t('surf_' + k.wall)} · ${Math.round(k.pos * 100)} % · ${k.yaw > 0 ? '+' : ''}${k.yaw}°</td></tr>`)}</tbody>
+        </table></div>`}
         <p class="small">${t('apply_seeds', { n: seeds.filter(s => map[s.id]).length })}</p>
         ${lay.ws.length !== 4 && html`<p class="warn small">${t('apply_walls', { n: lay.ws.length })}</p>`}
         ${dup && html`<p class="warn small">${t('apply_dup')}</p>`}`}
       ${done && html`<p>${t('apply_done')}</p>`}
       ${err && html`<p class="warn">⚠ ${err}</p>`}
       <div class="btns end">
-        ${done ? html`<a class="btn pri sm" href="../index.html#room">${t('apply_open_room')}</a>` : html`<${Btn} kind="pri sm" disabled=${!room || dup || !Object.values(map).some(Boolean)} onClick=${apply}>${t('apply_go')}<//>`}
+        ${done ? html`<a class="btn pri sm" href="../index.html#/room/easy" target="_top">${t('apply_open_room')}</a>` : html`<${Btn} kind="pri sm" disabled=${!room || dup || !(Object.values(map).some(Boolean) || Object.values(kmap).some(Boolean))} onClick=${apply}>${t('apply_go')}<//>`}
         <${Btn} kind="sm" onClick=${onClose}>${done ? 'OK' : t('cancel')}<//>
       </div>
     </div>

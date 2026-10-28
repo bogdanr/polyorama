@@ -1,0 +1,14 @@
+{
+  "id": "ink-garden",
+  "engine": 1,
+  "version": "1",
+  "name": {"en": "Ink garden", "ro": "Grădina de cerneală"},
+  "hint": {"en": "Coloured ink blooms and curls in slow water (a raw.glsl feedback example)"},
+  "row": "create",
+  "fps": 20,
+  "settings": [
+    {"key": "flow", "label": {"en": "Flow", "ro": "Curgere"}, "options": ["gentle", "lively"], "values": [0.5, 1.2], "default": "gentle"}
+  ],
+  "look": {"grade": "neutral", "bloom": 0.3, "exposure": "normal"},
+  "scale": 0.5
+}

@@ -1,6 +1,8 @@
 package io.github.bogdanr.polyorama.agent.photos
 
 import io.github.bogdanr.polyorama.agent.AgentLog
+import io.github.bogdanr.polyorama.core.gallery.ArtPack
+import io.github.bogdanr.polyorama.core.gallery.ArtShelf
 import io.github.bogdanr.polyorama.core.photos.Gallery
 import io.github.bogdanr.polyorama.core.photos.PhotoSelection
 import io.github.bogdanr.polyorama.core.photos.RecentIds
@@ -13,12 +15,15 @@ import io.github.bogdanr.polyorama.core.photos.WallPlaylist
  *  - A collection (`c1..c8`): the list resolved by [ImmichService.resolve], frozen at the hour
  *    the scene started, so every wall gets the same list; this wall takes its [Gallery.share] and
  *    plays it as a [WallPlaylist] (reshuffled every pass). Nothing is sent between the walls.
+ *  - An art collection (`a1..a32`, art gallery plan): its works, from the replicated file, dealt
+ *    like a collection; the images come from the offline cache ([io.github.bogdanr.polyorama.agent.gallery.ArtCache]).
  *  - The whole library (`all`): each wall draws its own random photos (no shared list of tens of
  *    thousands), remembers the last ones shown and skips exclusions. Play index -> photo is
  *    assigned once and kept while the scene [need]s it, so a frame never flips by itself.
  */
 class GalleryFeed(
     private val immich: ImmichService,
+    private val art: io.github.bogdanr.polyorama.agent.gallery.ArtStore,
     val slot: String,
     private val seed: Long,
     private val t0Ms: Long,
@@ -35,7 +40,18 @@ class GalleryFeed(
     @Volatile var lastError: String? = null
         private set
 
-    val collectionName: String? get() = if (slot == Gallery.ALL) null else try { immich.book().slot(slot)?.name } catch (e: Exception) { null }
+    val collectionName: String? get() = when {
+        slot == Gallery.ALL -> null
+        isArt -> pack?.title(lang)
+        else -> try { immich.book().slot(slot)?.name } catch (e: Exception) { null }
+    }
+
+    /** An art collection (`a1..a32`, art gallery plan): its works come from [art], not Immich. */
+    val isArt = ArtShelf.isSlot(slot)
+    /** The art collection as this run plays it (null: Immich, or not found yet). */
+    @Volatile var pack: ArtPack? = null
+        private set
+    @Volatile var lang = "en"
 
     private val library = slot == Gallery.ALL
     @Volatile private var playlist: WallPlaylist? = null
@@ -72,6 +88,7 @@ class GalleryFeed(
     private fun loop() {
         while (running) {
             try {
+                if (isArt) { artStep(); continue }
                 if (!immich.client.configured) { status = Status.NOT_CONFIGURED; pause(5000); continue }
                 if (library) libraryStep() else {
                     if (playlist == null) {
@@ -100,6 +117,28 @@ class GalleryFeed(
                 pause(10_000)
             }
         }
+    }
+
+    /**
+     * Art mode: this wall's share of the collection's works, shuffled per pass or in the curator's
+     * order. Every wall reads the same file (replicated), so they agree without talking. An edited
+     * collection (new sha) is dealt again.
+     */
+    private fun artStep() {
+        val p = art.bySlot(slot)
+        if (p == null) { pack = null; playlist = null; status = Status.NO_COLLECTION; pause(10_000); return }
+        if (p.sha != pack?.sha) {
+            val ids = p.items.map { it.key }
+            val mine = if (p.look.sequence) {
+                if (ids.size >= walls) ids.filterIndexed { i, _ -> i % walls == wall } else ids.drop(wall % ids.size) + ids.take(wall % ids.size)
+            } else Gallery.share(ids, seed, walls, wall)
+            playlist = WallPlaylist(mine, PhotoSelection.mix(seed, wall.toLong()), p.look.sequence)
+            pack = p
+            photos = ids.size
+            status = Status.READY
+            AgentLog.add("gallery: $slot = art ${p.id} (${ids.size} works), wall ${wall + 1}/$walls")
+        }
+        pause(30_000)
     }
 
     /** Library mode: assign a random photo to every needed index that has none, forget the rest. */

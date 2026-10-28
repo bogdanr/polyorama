@@ -1,0 +1,20 @@
+{
+  "moth_a": {
+    "species": "moth",
+    "view": "front",
+    "source": "https://sketchfab.com/3d-models/cc0-oak-silkmoth-antheraea-yamamai-5e98803fdaa1419d82875213048d38a5",
+    "licence": "CC0",
+    "author": "Sketchfab CC0 scan (Oak Silkmoth, Antheraea yamamai)",
+    "rendered": "2026-10-20",
+    "note": "Sketchfab CC0 photogrammetry scan, dorsal (front) view, rendered once in Blender with render_creature.py"
+  },
+  "rat_a": {
+    "species": "rat",
+    "view": "side",
+    "source": "https://polyhaven.com/a/street_rat",
+    "licence": "CC0",
+    "author": "Poly Haven",
+    "rendered": "2026-10-19",
+    "note": "Poly Haven CC0 scan, rendered once in Blender with render_creature.py"
+  }
+}

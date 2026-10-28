@@ -20,7 +20,8 @@ import java.util.concurrent.TimeUnit
  *    ~7 ms) per frame, so a change never stalls the picture. The bitmap is dropped after upload.
  *  - [maxLongPx] (> 0) decodes and scales a photo down to the size it is shown at (the gallery's
  *    biggest frame, ~400 px), not to a whole wall: ~0.6 MB of texture instead of ~4.9 MB.
- *  - Nothing is written to storage. Only what the scene [want]s is kept, plus [spare] recently
+ *  - Nothing is written to storage (art collections bring their own [fetch], from their
+ *    offline cache). Only what the scene [want]s is kept, plus [spare] recently
  *    dropped photos; everything else is freed at once (the GPU memory stays flat over hours:
  *    keeping old photos up to a big budget made it climb ~75 MB in 7 minutes on p1).
  *    [budgetBytes] is a hard ceiling on top of that.
@@ -33,6 +34,8 @@ class PhotoLoader(
     private val spare: Int = 2,
     /** What to fetch for an id (Constelația's side layer uses the small kinds, no faces). */
     private val source: Source = Source.PREVIEW,
+    /** Fetches an id's image instead of Immich (art collections: the offline cache); no faces, no info. */
+    private val fetch: ((String) -> ByteArray)? = null,
 ) {
     enum class Source { PREVIEW, THUMBNAIL, PERSON }
 
@@ -53,6 +56,11 @@ class PhotoLoader(
         val decodeMs: Long,
     ) {
         @Volatile var tex = 0
+            internal set
+        /** Mean and 95th-percentile luma (0..1, sRGB), measured at decode: the art gallery's tone. */
+        var lumaMean = 0.4f
+            internal set
+        var lumaP95 = 0.9f
             internal set
         @Volatile internal var bitmap: Bitmap? = null
         val aspect get() = width.toFloat() / height
@@ -124,13 +132,14 @@ class PhotoLoader(
 
     private fun load(id: String): Photo {
         val t0 = SystemClock.elapsedRealtime()
-        val jpeg = when (source) {
+        val own = fetch
+        val jpeg = if (own != null) own(id) else when (source) {
             Source.PREVIEW -> client.preview(id)
             Source.THUMBNAIL -> client.thumbnail(id)
             Source.PERSON -> client.personThumbnail(id)
         }
-        val faces = if (source != Source.PREVIEW) emptyList() else try { client.faces(id) } catch (e: ImmichClient.ApiError) { emptyList() }
-        val info = if (withInfo) try { client.info(id) } catch (e: ImmichClient.ApiError) { null } else null
+        val faces = if (own != null || source != Source.PREVIEW) emptyList() else try { client.faces(id) } catch (e: ImmichClient.ApiError) { emptyList() }
+        val info = if (own == null && withInfo) try { client.info(id) } catch (e: ImmichClient.ApiError) { null } else null
         val t1 = SystemClock.elapsedRealtime()
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, bounds)
@@ -153,7 +162,23 @@ class PhotoLoader(
             if (scaled !== bmp) { bmp.recycle(); bmp = scaled }
         }
         val t2 = SystemClock.elapsedRealtime()
-        return Photo(id, bmp.width, bmp.height, faces, info, t1 - t0, t2 - t1).also { it.bitmap = bmp }
+        val (mean, p95) = luma(bmp)
+        return Photo(id, bmp.width, bmp.height, faces, info, t1 - t0, t2 - t1).also { it.bitmap = bmp; it.lumaMean = mean; it.lumaP95 = p95 }
+    }
+
+    /** Mean and 95th-percentile luma of [bmp], from a 32 x 32 thumbnail (a few ms). */
+    private fun luma(bmp: Bitmap): Pair<Float, Float> {
+        val s = Bitmap.createScaledBitmap(bmp, 32, 32, true)
+        val px = IntArray(32 * 32)
+        s.getPixels(px, 0, 32, 0, 0, 32, 32)
+        if (s !== bmp) s.recycle()
+        val l = FloatArray(px.size) { i ->
+            val c = px[i]
+            (0.299f * (c shr 16 and 255) + 0.587f * (c shr 8 and 255) + 0.114f * (c and 255)) / 255f
+        }
+        val mean = l.average().toFloat()
+        l.sort()
+        return mean to l[(l.size * 0.95f).toInt().coerceAtMost(l.size - 1)]
     }
 
     /**

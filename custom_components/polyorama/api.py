@@ -65,6 +65,20 @@ class PolyoramaApi:
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.token}"} if self.token else {}
 
+    async def request_bytes(self, path: str) -> bytes:
+        """A binary endpoint (the camera's JPEG still)."""
+        try:
+            async with self._session.get(
+                self.base_url + path, headers=self._headers(), timeout=REQUEST_TIMEOUT
+            ) as resp:
+                if resp.status in (401, 403):
+                    raise PolyoramaAuthError(resp.reason)
+                if resp.status >= 400:
+                    raise PolyoramaError(f"{path}: HTTP {resp.status}")
+                return await resp.read()
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise PolyoramaConnectionError(f"{self.host}: {err}") from err
+
     async def _request(
         self, method: str, path: str, payload: dict[str, Any] | None = None
     ) -> dict[str, Any]:

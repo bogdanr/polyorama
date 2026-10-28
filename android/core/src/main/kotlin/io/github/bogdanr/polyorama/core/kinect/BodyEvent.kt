@@ -88,6 +88,8 @@ object EventTuning {
     /** p1 2026-10-19: walking feet swing at 2-4 m/s (a kick at every step); a real kick is faster. */
     var kickSpeed = 4.5f
     var kickRearm = 1.0f
+    /** One kick per person per this many ms (a real kick takes longer; slot swaps and jitter don't re-fire). */
+    var kickGapMs = 400L
     /** Faster than this the foot point jumped (foot <-> knee, the other foot): no kick, m/s (p1: 9.5). */
     var footMaxSpeed = 9f
     /** A kicking foot is at least this high above the floor, m (mount height known). */

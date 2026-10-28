@@ -1,0 +1,575 @@
+{
+ "format": "polyorama.gallery",
+ "version": 1,
+ "id": "post-impressionists",
+ "name": {
+  "en": "The Post-Impressionists",
+  "ro": "Postimpresioniștii"
+ },
+ "description": {
+  "en": "After Impressionism, painters pushed colour, line and form toward feeling and structure: Seurat's dots, Cézanne's solid geometry, Van Gogh's blazing colour, Gauguin's Tahiti, Lautrec's Montmartre and Rousseau's dream jungles.",
+  "ro": "După impresionism, pictorii au împins culoarea, linia și forma spre emoție și structură: punctele lui Seurat, geometria solidă a lui Cézanne, culorile aprinse ale lui Van Gogh, Tahiti-ul lui Gauguin, Montmartre-ul lui Lautrec și junglele de vis ale lui Rousseau."
+ },
+ "curator": "Polyorama",
+ "look": {
+  "frame": {
+   "color": "#b8913f",
+   "style": "period"
+  },
+  "mat": {
+   "color": "#ebe3d0",
+   "width": 0.1
+  },
+  "label": {
+   "show": true,
+   "size": 1.0
+  },
+  "perWall": 1,
+  "order": "sequence",
+  "paceS": 180,
+  "brightness": 1.0,
+  "medium": "painting"
+ },
+ "items": [
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Baigneurs_a_Asnieres.jpg?width=1920",
+   "title": "Bathers at Asnières",
+   "artist": "Georges Seurat",
+   "year": "1884",
+   "description": {
+    "en": "Young workers cool off in the Seine on a hot afternoon, with the factory chimneys of Clichy behind them. Rejected by the Salon, Seurat's first large canvas went to an independent show instead.",
+    "ro": "Tineri muncitori se răcoresc în Sena într-o după-amiază toridă, cu coșurile fabricilor din Clichy în fundal. Refuzată de Salon, prima pânză mare a lui Seurat a fost expusă la o expoziție independentă."
+   },
+   "credit": "National Gallery, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Baigneurs_a_Asnieres.jpg",
+   "size": [
+    300.0,
+    201.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Georges_Seurat_066.jpg?width=1280",
+   "title": "Circus Sideshow (Parade de cirque)",
+   "artist": "Georges Seurat",
+   "year": "1887–88",
+   "description": {
+    "en": "Under gas lamps, a trombonist and a row of musicians play outside a Paris circus to lure in the crowd. Seurat built the night scene from tiny dots of colour and a rigid grid of horizontals.",
+    "ro": "Sub lămpi cu gaz, un trombonist și un șir de muzicanți cântă în fața unui circ parizian ca să atragă mulțimea. Seurat a construit scena de noapte din puncte mărunte de culoare și dintr-o rețea rigidă de orizontale."
+   },
+   "credit": "The Metropolitan Museum of Art, New York · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Georges_Seurat_066.jpg",
+   "size": [
+    149.9,
+    99.7
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Georges_Seurat_-_The_Circus_-_Google_Art_Project.jpg?width=1280",
+   "title": "The Circus",
+   "artist": "Georges Seurat",
+   "year": "1890–91",
+   "description": {
+    "en": "A bareback rider balances on a galloping horse while a clown in the foreground pulls back the curtain on the show. Seurat left it unfinished when he died suddenly at 31.",
+    "ro": "O călăreață se ține în echilibru pe un cal în galop, iar un clown din prim-plan dă la o parte cortina spectacolului. Seurat a lăsat tabloul neterminat când a murit brusc, la 31 de ani."
+   },
+   "credit": "Musée d'Orsay, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Georges_Seurat_-_The_Circus_-_Google_Art_Project.jpg",
+   "size": [
+    152.0,
+    185.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Signac_-_Portrait_de_F%C3%A9lix_F%C3%A9n%C3%A9on.jpg?width=1280",
+   "title": "Opus 217: Portrait of Félix Fénéon",
+   "artist": "Paul Signac",
+   "year": "1890",
+   "description": {
+    "en": "The critic who named Neo-Impressionism holds a lily in profile against a spinning pinwheel of colour. Signac gave it a musical opus number and a title more than twenty words long.",
+    "ro": "Criticul care a botezat neoimpresionismul ține un crin, din profil, pe fundalul unei roți de culori care se învârte. Signac i-a dat un număr de opus, ca unei piese muzicale, și un titlu de peste douăzeci de cuvinte."
+   },
+   "credit": "The Museum of Modern Art, New York · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Signac_-_Portrait_de_F%C3%A9lix_F%C3%A9n%C3%A9on.jpg",
+   "size": [
+    92.5,
+    73.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Paul_Signac_Femmes_au_puits_1892.jpg?width=1280",
+   "title": "Women at the Well",
+   "artist": "Paul Signac",
+   "year": "1892",
+   "description": {
+    "en": "Two Provençal women draw water above the bay of Saint-Tropez, where Signac had just moved. The coast blazes in orange and violet dots laid side by side, never mixed on the palette.",
+    "ro": "Două provensale scot apă deasupra golfului Saint-Tropez, unde Signac tocmai se mutase. Coasta arde în puncte portocalii și violete puse unul lângă altul, niciodată amestecate pe paletă."
+   },
+   "credit": "Musée d'Orsay, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Paul_Signac_Femmes_au_puits_1892.jpg",
+   "size": [
+    130.0,
+    194.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Henri-Edmond_Cross_-_The_Evening_Air_-_Google_Art_Project.jpg?width=1280",
+   "title": "The Evening Air",
+   "artist": "Henri-Edmond Cross",
+   "year": "1893–94",
+   "description": {
+    "en": "Women in long dresses rest and stroll under pines by a Mediterranean shore at dusk. Cross had moved to the Var coast for his health and painted it in dots of lilac, blue and gold.",
+    "ro": "Femei în rochii lungi se odihnesc și se plimbă sub pini, pe un țărm mediteranean, la apus. Cross se mutase pe coasta din Var pentru sănătate și l-a pictat în puncte de liliachiu, albastru și auriu."
+   },
+   "credit": "Musée d'Orsay, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Henri-Edmond_Cross_-_The_Evening_Air_-_Google_Art_Project.jpg",
+   "size": [
+    166.0,
+    116.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Paul_C%C3%A9zanne_-_The_Bay_of_Marseille,_Seen_from_L'Estaque_-_1933.1116_-_Art_Institute_of_Chicago.jpg?width=1280",
+   "title": "The Bay of Marseille, Seen from L'Estaque",
+   "artist": "Paul Cézanne",
+   "year": "c. 1885",
+   "description": {
+    "en": "Red-roofed houses and a factory chimney step down to a deep blue bay, with the hills of Marseille beyond. Cézanne returned to this view from L'Estaque more than a dozen times.",
+    "ro": "Case cu acoperișuri roșii și un coș de fabrică coboară în trepte spre un golf albastru-închis, cu dealurile Marsiliei dincolo. Cézanne s-a întors la această priveliște din L'Estaque de peste o duzină de ori."
+   },
+   "credit": "Art Institute of Chicago · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Paul_C%C3%A9zanne_-_The_Bay_of_Marseille,_Seen_from_L'Estaque_-_1933.1116_-_Art_Institute_of_Chicago.jpg",
+   "size": [
+    100.6,
+    80.2
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Mont_Sainte-Victoire_with_Large_Pine,_by_Paul_C%C3%A9zanne.jpg?width=1280",
+   "title": "Montagne Sainte-Victoire with Large Pine",
+   "artist": "Paul Cézanne",
+   "year": "c. 1887",
+   "description": {
+    "en": "A pine branch frames the valley of the Arc, a railway viaduct and the pale mountain above Aix. Cézanne painted the mountain dozens of times, in oil and watercolour.",
+    "ro": "O ramură de pin încadrează valea râului Arc, un viaduct de cale ferată și muntele palid de deasupra orașului Aix. Cézanne a pictat muntele de zeci de ori, în ulei și acuarelă."
+   },
+   "credit": "The Courtauld, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Mont_Sainte-Victoire_with_Large_Pine,_by_Paul_C%C3%A9zanne.jpg",
+   "size": [
+    92.0,
+    67.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Les_Joueurs_de_cartes,_par_Paul_C%C3%A9zanne.jpg?width=1280",
+   "title": "The Card Players",
+   "artist": "Paul Cézanne",
+   "year": "1890–95",
+   "description": {
+    "en": "Two Provençal farmhands face each other over a café table, absorbed in their cards, a bottle between them. It is the most pared-down of Cézanne's five Card Players.",
+    "ro": "Doi țărani provensali stau față în față la o masă de cafenea, absorbiți de cărți, cu o sticlă între ei. Este cea mai sobră dintre cele cinci variante ale Jucătorilor de cărți pictate de Cézanne."
+   },
+   "credit": "Musée d'Orsay, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Les_Joueurs_de_cartes,_par_Paul_C%C3%A9zanne.jpg",
+   "size": [
+    57.0,
+    47.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Paul_C%C3%A9zanne_-_The_Basket_of_Apples_-_1926.252_-_Art_Institute_of_Chicago.jpg?width=1280",
+   "title": "The Basket of Apples",
+   "artist": "Paul Cézanne",
+   "year": "c. 1893",
+   "description": {
+    "en": "Apples spill from a tilted basket across a rumpled cloth, beside a bottle and a plate of biscuits. The table edges do not line up, as if seen from several points at once.",
+    "ro": "Mere se revarsă dintr-un coș înclinat pe o față de masă șifonată, lângă o sticlă și o farfurie cu biscuiți. Marginile mesei nu se potrivesc, ca și cum ar fi văzute din mai multe puncte deodată."
+   },
+   "credit": "Art Institute of Chicago · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Paul_C%C3%A9zanne_-_The_Basket_of_Apples_-_1926.252_-_Art_Institute_of_Chicago.jpg",
+   "size": [
+    80.0,
+    65.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Paul_C%C3%A9zanne,_French_-_The_Large_Bathers_-_Google_Art_Project.jpg?width=1920",
+   "title": "The Large Bathers",
+   "artist": "Paul Cézanne",
+   "year": "1898–1905",
+   "description": {
+    "en": "Nude bathers gather beneath trees that lean together like the vault of a church. Cézanne worked on it for about seven years and never declared it finished.",
+    "ro": "Femei goale, la scăldat, se adună sub copaci care se apleacă unii spre alții ca bolta unei biserici. Cézanne a lucrat la tablou cam șapte ani și nu l-a socotit niciodată terminat."
+   },
+   "credit": "Philadelphia Museum of Art · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Paul_C%C3%A9zanne,_French_-_The_Large_Bathers_-_Google_Art_Project.jpg",
+   "size": [
+    250.8,
+    210.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Van_Gogh_-_Terrace_of_a_Caf%C3%A9_at_Night_(Place_du_Forum)_1888.jpg?width=1280",
+   "title": "Café Terrace at Night (Place du Forum)",
+   "artist": "Vincent van Gogh",
+   "year": "1888",
+   "description": {
+    "en": "A gas-lit café terrace glows yellow under a deep blue sky full of stars in Arles. It is Van Gogh's first painting of a starry night, made on the spot without black.",
+    "ro": "O terasă de cafenea luminată cu gaz strălucește în galben sub un cer albastru-închis, plin de stele, la Arles. Este primul cer înstelat pictat de Van Gogh, lucrat pe loc și fără negru."
+   },
+   "credit": "Kröller-Müller Museum, Otterlo · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Van_Gogh_-_Terrace_of_a_Caf%C3%A9_at_Night_(Place_du_Forum)_1888.jpg",
+   "size": [
+    65.3,
+    80.7
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Vincent_van_Gogh_-_Sunflowers_(1888,_National_Gallery_London).jpg?width=1280",
+   "title": "Sunflowers",
+   "artist": "Vincent van Gogh",
+   "year": "1888",
+   "description": {
+    "en": "Fifteen sunflowers, from fresh to wilting, crowd a yellow jug on a yellow ground. Van Gogh painted them to decorate Gauguin's room in the Yellow House at Arles.",
+    "ro": "Cincisprezece floarea-soarelui, de la proaspete la ofilite, se înghesuie într-o vază galbenă, pe fond galben. Van Gogh le-a pictat ca să decoreze camera lui Gauguin din Casa Galbenă de la Arles."
+   },
+   "credit": "National Gallery, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Vincent_van_Gogh_-_Sunflowers_(1888,_National_Gallery_London).jpg",
+   "size": [
+    73.0,
+    92.1
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Vincent_van_Gogh_-_De_slaapkamer_-_Google_Art_Project.jpg?width=1280",
+   "title": "The Bedroom",
+   "artist": "Vincent van Gogh",
+   "year": "1888",
+   "description": {
+    "en": "Van Gogh's own room in Arles: a wooden bed, two chairs, a washstand and his paintings on the walls. He wanted its flat, bright colours to suggest rest and sleep.",
+    "ro": "Camera lui Van Gogh din Arles: un pat de lemn, două scaune, o măsuță cu lighean și propriile tablouri pe pereți. Voia ca aceste culori plate și vii să sugereze odihna și somnul."
+   },
+   "credit": "Van Gogh Museum, Amsterdam · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Vincent_van_Gogh_-_De_slaapkamer_-_Google_Art_Project.jpg",
+   "size": [
+    91.3,
+    72.4
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Van_Gogh_-_The_Night_Caf%C3%A9_(1888).jpg?width=1280",
+   "title": "The Night Café",
+   "artist": "Vincent van Gogh",
+   "year": "1888",
+   "description": {
+    "en": "A billiard table, a few slumped drinkers and humming lamps fill an all-night café in Arles. Van Gogh said he used blood red and green to show a place where one could go mad.",
+    "ro": "O masă de biliard, câțiva băutori prăbușiți și lămpi care bâzâie umplu o cafenea de noapte din Arles. Van Gogh spunea că a folosit roșu ca sângele și verde ca să arate un loc unde poți înnebuni."
+   },
+   "credit": "Yale University Art Gallery, New Haven · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Van_Gogh_-_The_Night_Caf%C3%A9_(1888).jpg",
+   "size": [
+    92.1,
+    72.4
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Irises-Vincent_van_Gogh.jpg?width=1280",
+   "title": "Irises",
+   "artist": "Vincent van Gogh",
+   "year": "1889",
+   "description": {
+    "en": "Blue irises twist and crowd a flower bed, with a single white one among them. Van Gogh painted it in his first week at the asylum in Saint-Rémy.",
+    "ro": "Iriși albaștri se răsucesc și se înghesuie într-un strat de flori, cu unul singur alb printre ei. Van Gogh l-a pictat în prima săptămână petrecută la azilul din Saint-Rémy."
+   },
+   "credit": "J. Paul Getty Museum, Los Angeles · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Irises-Vincent_van_Gogh.jpg",
+   "size": [
+    94.3,
+    74.3
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Van_Gogh_-_Starry_Night_-_Google_Art_Project.jpg?width=1280",
+   "title": "The Starry Night",
+   "artist": "Vincent van Gogh",
+   "year": "1889",
+   "description": {
+    "en": "A flame-like cypress rises over a sleeping village while stars and a crescent moon swirl in the sky. Van Gogh painted the view from his window at the Saint-Rémy asylum, adding the village from imagination.",
+    "ro": "Un chiparos ca o flacără se înalță deasupra unui sat adormit, iar stelele și o lună în seceră se rotesc pe cer. Van Gogh a pictat priveliștea de la fereastra sa din azilul de la Saint-Rémy, adăugând satul din imaginație."
+   },
+   "credit": "The Museum of Modern Art, New York · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Van_Gogh_-_Starry_Night_-_Google_Art_Project.jpg",
+   "size": [
+    92.1,
+    73.7
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Wheat-Field-with-Cypresses-(1889)-Vincent-van-Gogh-Met.jpg?width=1280",
+   "title": "Wheat Field with Cypresses",
+   "artist": "Vincent van Gogh",
+   "year": "1889",
+   "description": {
+    "en": "Ripe wheat bends in the wind beside a dark green cypress, under rolling white clouds. Van Gogh counted it among his best summer pictures and later made two copies.",
+    "ro": "Grâul copt se apleacă în vânt lângă un chiparos verde-închis, sub nori albi care se rostogolesc. Van Gogh îl socotea printre cele mai bune tablouri ale sale de vară și a făcut apoi două copii."
+   },
+   "credit": "The Metropolitan Museum of Art, New York · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Wheat-Field-with-Cypresses-(1889)-Vincent-van-Gogh-Met.jpg",
+   "size": [
+    93.4,
+    73.2
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Amandelbloesem_-_s0176V1962_-_Van_Gogh_Museum.jpg?width=1280",
+   "title": "Almond Blossom",
+   "artist": "Vincent van Gogh",
+   "year": "1890",
+   "description": {
+    "en": "White almond blossom on gnarled branches stands against a clear blue sky, in the manner of a Japanese print. Van Gogh painted it to celebrate the birth of his nephew, named Vincent.",
+    "ro": "Flori albe de migdal pe ramuri noduroase se desenează pe un cer albastru limpede, ca într-o stampă japoneză. Van Gogh a pictat tabloul ca să sărbătorească nașterea nepotului său, botezat Vincent."
+   },
+   "credit": "Van Gogh Museum, Amsterdam · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Amandelbloesem_-_s0176V1962_-_Van_Gogh_Museum.jpg",
+   "size": [
+    92.4,
+    73.3
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/La_vision_apr%C3%A8s_le_sermon_(Paul_Gauguin).jpg?width=1280",
+   "title": "Vision of the Sermon (Jacob Wrestling with the Angel)",
+   "artist": "Paul Gauguin",
+   "year": "1888",
+   "description": {
+    "en": "Breton women in white bonnets see Jacob wrestling the angel on a field of pure vermilion, cut off by a tree trunk. Painted at Pont-Aven, it broke with Impressionism's faithful look at nature.",
+    "ro": "Bretone cu bonete albe îl văd pe Iacob luptându-se cu îngerul pe un câmp roșu-aprins, despărțit de ele printr-un trunchi de copac. Pictat la Pont-Aven, tabloul rupe cu privirea fidelă a impresioniștilor asupra naturii."
+   },
+   "credit": "Scottish National Gallery, Edinburgh · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:La_vision_apr%C3%A8s_le_sermon_(Paul_Gauguin).jpg",
+   "size": [
+    91.0,
+    72.2
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/%C3%89mile_Bernard_-_Madeleine_au_Bois_d'Amour_(1888).jpg?width=1280",
+   "title": "Madeleine in the Bois d'Amour",
+   "artist": "Émile Bernard",
+   "year": "1888",
+   "description": {
+    "en": "Bernard's seventeen-year-old sister lies stretched out on the ground in a wood at Pont-Aven, lost in thought. Gauguin was smitten with her that summer, and the painter was only twenty.",
+    "ro": "Sora lui Bernard, de șaptesprezece ani, stă întinsă pe pământ într-o pădure de la Pont-Aven, cufundată în gânduri. Gauguin se îndrăgostise de ea în vara aceea, iar pictorul avea doar douăzeci de ani."
+   },
+   "credit": "Musée d'Orsay, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:%C3%89mile_Bernard_-_Madeleine_au_Bois_d'Amour_(1888).jpg",
+   "size": [
+    163.0,
+    137.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Serusier_-_the_talisman.JPG?width=1280",
+   "title": "The Talisman, the Aven at the Bois d'Amour",
+   "artist": "Paul Sérusier",
+   "year": "1888",
+   "description": {
+    "en": "Trees, a river and a mill are reduced to patches of pure yellow, green and blue on a cigar-box lid. Sérusier painted it under Gauguin's direction, and it became the founding relic of the Nabis.",
+    "ro": "Copacii, un râu și o moară devin pete de galben, verde și albastru pur pe capacul unei cutii de trabucuri. Sérusier a pictat-o sub îndrumarea lui Gauguin, iar ea a devenit relicva fondatoare a grupului Nabis."
+   },
+   "credit": "Musée d'Orsay, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Serusier_-_the_talisman.JPG",
+   "size": [
+    21.5,
+    27.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Paul_Gauguin_-_The_Yellow_Christ_(Le_Christ_jaune)_1889.jpg?width=1280",
+   "title": "The Yellow Christ",
+   "artist": "Paul Gauguin",
+   "year": "1889",
+   "description": {
+    "en": "Three Breton women kneel at a yellow crucifix set in an autumn landscape of orange trees. Gauguin based the figure on a carved wooden Christ in a chapel near Pont-Aven.",
+    "ro": "Trei bretone îngenunchează la o răstignire galbenă, așezată într-un peisaj de toamnă cu copaci portocalii. Gauguin a pornit de la un Hristos de lemn sculptat dintr-o capelă de lângă Pont-Aven."
+   },
+   "credit": "Buffalo AKG Art Museum · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Paul_Gauguin_-_The_Yellow_Christ_(Le_Christ_jaune)_1889.jpg",
+   "size": [
+    73.3,
+    92.1
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Paul_Gauguin_056.jpg?width=1280",
+   "title": "Tahitian Women on the Beach",
+   "artist": "Paul Gauguin",
+   "year": "1891",
+   "description": {
+    "en": "Two women sit on the sand, one in a pink missionary dress, the other in a pareo, both turned away in silence. It is one of the first pictures Gauguin painted in Tahiti.",
+    "ro": "Două femei stau pe nisip, una într-o rochie roz de misionară, cealaltă într-un pareo, amândouă întoarse, tăcute. Este unul dintre primele tablouri pictate de Gauguin în Tahiti."
+   },
+   "credit": "Musée d'Orsay, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Paul_Gauguin_056.jpg",
+   "size": [
+    91.5,
+    69.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Paul_Gauguin_Ia_Orana_Maria_(Hail_Mary)_The_Metropolitan_Museum_of_Art1.jpg?width=1280",
+   "title": "Ia Orana Maria (Hail Mary)",
+   "artist": "Paul Gauguin",
+   "year": "1891",
+   "description": {
+    "en": "A Tahitian mother carries her son on her shoulder, both haloed, while a winged angel half hidden in flowers looks on. Gauguin set the Annunciation's greeting among bananas and breadfruit.",
+    "ro": "O mamă tahitiană își poartă fiul pe umăr, amândoi cu aureolă, iar un înger cu aripi, pe jumătate ascuns în flori, îi privește. Gauguin a mutat salutul Bunei Vestiri printre banane și fructe de pâine."
+   },
+   "credit": "The Metropolitan Museum of Art, New York · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Paul_Gauguin_Ia_Orana_Maria_(Hail_Mary)_The_Metropolitan_Museum_of_Art1.jpg",
+   "size": [
+    87.6,
+    113.7
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Gauguin_-_Where_Do_We_Come_From%3F_What_Are_We%3F_Where_Are_We_Going%3F_(1897-98).jpg?width=1920",
+   "title": "Where Do We Come From? What Are We? Where Are We Going?",
+   "artist": "Paul Gauguin",
+   "year": "1897–98",
+   "description": {
+    "en": "Read from right to left, the frieze runs from a sleeping baby to an old woman near death, with a blue idol in between. Gauguin meant it as his testament and painted it on coarse sacking.",
+    "ro": "Citită de la dreapta la stânga, friza merge de la un prunc adormit la o bătrână aproape de moarte, cu un idol albastru între ele. Gauguin a vrut-o ca testament și a pictat-o pe pânză grosolană de sac."
+   },
+   "credit": "Museum of Fine Arts, Boston · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Gauguin_-_Where_Do_We_Come_From%3F_What_Are_We%3F_Where_Are_We_Going%3F_(1897-98).jpg",
+   "size": [
+    374.6,
+    139.1
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Henri_de_Toulouse-Lautrec_-_Equestrienne_(At_the_Cirque_Fernando)_-_1925.523_-_Art_Institute_of_Chicago.jpg?width=1280",
+   "title": "Equestrienne (At the Cirque Fernando)",
+   "artist": "Henri de Toulouse-Lautrec",
+   "year": "1887–88",
+   "description": {
+    "en": "A rider on a broad white horse circles the ring as the ringmaster cracks his whip. The steep, cropped view of the curved ring owes much to Degas and Japanese prints.",
+    "ro": "O călăreață pe un cal alb și lat dă ocol arenei, iar directorul circului pocnește din bici. Unghiul abrupt și arena curbă tăiată de cadru datorează mult lui Degas și stampelor japoneze."
+   },
+   "credit": "Art Institute of Chicago · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Henri_de_Toulouse-Lautrec_-_Equestrienne_(At_the_Cirque_Fernando)_-_1925.523_-_Art_Institute_of_Chicago.jpg",
+   "size": [
+    161.3,
+    100.3
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Henri_de_Toulouse-Lautrec_-_At_the_Moulin_Rouge_-_1928.610_-_Art_Institute_of_Chicago.jpg?width=1280",
+   "title": "At the Moulin Rouge",
+   "artist": "Henri de Toulouse-Lautrec",
+   "year": "1892–95",
+   "description": {
+    "en": "Regulars of the Montmartre dance hall talk around a table while a woman's face, lit green from below, looms at the right edge. Lautrec himself walks past in the background beside his tall cousin.",
+    "ro": "Obișnuiții localului de dans din Montmartre stau de vorbă în jurul unei mese, iar fața unei femei, luminată verde de jos, apare la marginea din dreapta. Lautrec însuși trece prin fundal, lângă vărul lui înalt."
+   },
+   "credit": "Art Institute of Chicago · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Henri_de_Toulouse-Lautrec_-_At_the_Moulin_Rouge_-_1928.610_-_Art_Institute_of_Chicago.jpg",
+   "size": [
+    141.0,
+    123.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Lautrec_in_bed_1893.jpg?width=1280",
+   "title": "The Bed",
+   "artist": "Henri de Toulouse-Lautrec",
+   "year": "c. 1892",
+   "description": {
+    "en": "Two heads with short hair peer out from under a white quilt, side by side in a large bed. Lautrec painted women of the Paris brothels in private, unguarded moments like this one.",
+    "ro": "Două capete cu părul scurt se ivesc de sub o plapumă albă, unul lângă altul, într-un pat mare. Lautrec a pictat femeile din casele închise ale Parisului în momente intime și neprefăcute, ca acesta."
+   },
+   "credit": "Musée d'Orsay, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Lautrec_in_bed_1893.jpg",
+   "size": [
+    70.5,
+    54.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Pierre_Bonnard_The_Croquet_Game.jpg?width=1280",
+   "title": "The Croquet Game",
+   "artist": "Pierre Bonnard",
+   "year": "1892",
+   "description": {
+    "en": "Bonnard's family plays croquet in a dusky garden while girls in white dance in a ring behind them. The flat patterned dresses and leaves show the young Nabi's love of Japanese prints.",
+    "ro": "Familia lui Bonnard joacă crochet într-o grădină în amurg, iar în spate niște fete în alb dansează în cerc. Rochiile și frunzișul plate, cu modele, arată pasiunea tânărului nabi pentru stampele japoneze."
+   },
+   "credit": "Musée d'Orsay, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Pierre_Bonnard_The_Croquet_Game.jpg",
+   "size": [
+    162.2,
+    130.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Int%C3%A9rieur,_m%C3%A8re_et_s%C5%93ur_de_l'artiste,_par_%C3%89douard_Vuillard.jpg?width=1280",
+   "title": "Interior, Mother and Sister of the Artist",
+   "artist": "Édouard Vuillard",
+   "year": "1893",
+   "description": {
+    "en": "Vuillard's sister, in a checked dress, bends awkwardly against the patterned wallpaper while their mother sits solid in black. The cramped room seems to swallow the younger woman.",
+    "ro": "Sora lui Vuillard, într-o rochie în carouri, se apleacă stingher lângă tapetul cu model, iar mama lor stă masivă, în negru. Camera strâmtă pare să o înghită pe femeia mai tânără."
+   },
+   "credit": "The Museum of Modern Art, New York · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Int%C3%A9rieur,_m%C3%A8re_et_s%C5%93ur_de_l'artiste,_par_%C3%89douard_Vuillard.jpg",
+   "size": [
+    56.5,
+    46.3
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Surprised-Rousseau.jpg?width=1280",
+   "title": "Surprised!",
+   "artist": "Henri Rousseau",
+   "year": "1891",
+   "description": {
+    "en": "A tiger crouches in jungle grass bent by wind and rain as lightning cracks the sky. Rousseau never left France; his jungles came from the Paris botanical garden.",
+    "ro": "Un tigru stă ghemuit în iarba junglei, culcată de vânt și ploaie, în timp ce un fulger brăzdează cerul. Rousseau n-a plecat niciodată din Franța; junglele lui veneau din Grădina Botanică din Paris."
+   },
+   "credit": "National Gallery, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Surprised-Rousseau.jpg",
+   "size": [
+    161.9,
+    129.8
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/HENRI_ROUSSEAU_-_La_Encantadora_de_Serpientes_(Museo_de_Orsay,_Par%C3%ADs,_1907._%C3%93leo_sobre_lienzo,_169_x_189.5_cm).jpg?width=1280",
+   "title": "The Snake Charmer",
+   "artist": "Henri Rousseau",
+   "year": "1907",
+   "description": {
+    "en": "A dark figure with glowing eyes plays a flute by a moonlit river as snakes coil toward her from the jungle. Robert Delaunay's mother commissioned it after describing her travels in India.",
+    "ro": "O siluetă întunecată, cu ochi strălucitori, cântă din flaut lângă un râu în lumina lunii, iar șerpii se încolăcesc spre ea din junglă. Mama lui Robert Delaunay a comandat tabloul după ce i-a povestit pictorului călătoriile ei în India."
+   },
+   "credit": "Musée d'Orsay, Paris · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:HENRI_ROUSSEAU_-_La_Encantadora_de_Serpientes_(Museo_de_Orsay,_Par%C3%ADs,_1907._%C3%93leo_sobre_lienzo,_169_x_189.5_cm).jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/The_Repast_of_the_Lion_MET_DT50.jpg?width=1280",
+   "title": "The Repast of the Lion",
+   "artist": "Henri Rousseau",
+   "year": "c. 1907",
+   "description": {
+    "en": "A lion sinks its teeth into a leopard among giant flowers and banana leaves, watched by a moon-faced sun. Rousseau built his jungles leaf by leaf from greenhouse plants and picture books.",
+    "ro": "Un leu își înfige colții într-un leopard printre flori uriașe și frunze de bananier, sub un soare cu chip de lună. Rousseau își construia junglele frunză cu frunză, după plantele din sere și după cărți ilustrate."
+   },
+   "credit": "The Metropolitan Museum of Art, New York · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:The_Repast_of_the_Lion_MET_DT50.jpg",
+   "size": [
+    160.0,
+    113.7
+   ]
+  }
+ ]
+}

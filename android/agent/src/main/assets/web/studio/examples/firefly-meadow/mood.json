@@ -1,0 +1,17 @@
+{
+  "id": "firefly-meadow",
+  "engine": 1,
+  "version": "1",
+  "name": {"en": "Firefly meadow", "ro": "Pajiștea cu licurici"},
+  "hint": {"en": "A warm summer night; fireflies drift across every wall"},
+  "row": "calm",
+  "fps": 20,
+  "settings": [
+    {"key": "count", "label": {"en": "Fireflies", "ro": "Licurici"}, "options": ["few", "many", "swarm"], "values": [80, 250, 600], "default": "many",
+     "labels": {"en": ["Few", "Many", "Swarm"], "ro": ["Puțini", "Mulți", "Roi"]}},
+    {"key": "wind", "label": {"en": "Wind", "ro": "Vânt"}, "options": ["still", "breeze"], "default": 0,
+     "labels": {"en": ["Still", "Breeze"], "ro": ["Liniște", "Briză"]}}
+  ],
+  "look": {"grade": "ember", "bloom": 0.7, "exposure": "dim"},
+  "sprites": {"count": 600, "blend": "add"}
+}

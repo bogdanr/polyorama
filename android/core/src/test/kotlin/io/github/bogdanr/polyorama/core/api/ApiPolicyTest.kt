@@ -77,6 +77,66 @@ class ApiPolicyTest {
         assertEquals("evilname", copy.list().single().name)
     }
 
+    // --- Token scopes (phone-remote plan v2, S1.6) ------------------------------------------
+
+    @Test fun aPhoneTokenKeepsItsScopeThroughBothFormats() {
+        val c = Credentials(Random(5))
+        val (phone, pt) = c.issue("Pixel", 7, Credentials.SCOPE_REMOTE)
+        val (ha, ht) = c.issue("Home Assistant", 8)
+        assertEquals(Credentials.SCOPE_REMOTE, pt.scope)
+        assertEquals(Credentials.SCOPE_FULL, ht.scope)
+        // The text file and the cluster document both round-trip the scope.
+        val fromText = Credentials().apply { load(c.toText()) }
+        assertEquals(Credentials.SCOPE_REMOTE, fromText.verify(phone)!!.scope)
+        assertEquals(Credentials.SCOPE_FULL, fromText.verify(ha)!!.scope)
+        val fromDoc = Credentials().apply { loadEntries(null, c.toEntries().mapNotNull { (k, v) -> v?.let { k.removePrefix("auth.token.") to it } }.toMap()) }
+        assertEquals(Credentials.SCOPE_REMOTE, fromDoc.verify(phone)!!.scope)
+        assertEquals(Credentials.SCOPE_FULL, fromDoc.verify(ha)!!.scope)
+    }
+
+    @Test fun oldTokensAndJunkScopesStayFull() {
+        // A document written before scopes existed: three fields, no scope.
+        val c = Credentials().apply { loadEntries(null, mapOf("abcd" to "1:hash:Home Assistant")) }
+        assertEquals(Credentials.SCOPE_FULL, c.list().single().scope)
+        // An unknown scope is not a way to invent a new one.
+        val d = Credentials().apply { loadEntries(null, mapOf("abcd" to "1:hash:Phone:admin")) }
+        assertEquals(Credentials.SCOPE_FULL, d.list().single().scope)
+        assertEquals(Credentials.SCOPE_FULL, Credentials.cleanScope(null))
+        assertEquals(Credentials.SCOPE_REMOTE, Credentials.cleanScope("remote"))
+    }
+
+    // --- PhonePolicy (phone-remote plan v2, S1.6) -------------------------------------------
+
+    @Test fun aPhoneDrivesTheWallsButCannotChangeTheRoom() {
+        // The controls the phone's four tabs need.
+        for (p in listOf("/api/remote/key", "/api/catalog/start", "/api/catalog/step", "/api/apps/launch",
+            "/api/media", "/api/power", "/api/light", "/api/music/play", "/api/presets/run")) {
+            assertTrue(PhonePolicy.may("POST", p), "phone may POST $p")
+        }
+        for (p in listOf("/api/catalog", "/api/remote/room", "/api/media", "/api/launcher", "/api/status")) {
+            assertTrue(PhonePolicy.may("GET", p), "phone may GET $p")
+        }
+        // What a lost phone must never be able to do.
+        for (p in listOf("/api/settings", "/api/cluster", "/api/cluster/join", "/api/cluster/rekey",
+            "/api/room", "/api/room/setup", "/api/auth/pin", "/api/auth/revoke", "/api/admin/remove",
+            "/api/pair/start", "/api/actions/run", "/api/presets", "/api/launcher")) {
+            assertFalse(PhonePolicy.may("POST", p), "phone may not POST $p")
+        }
+        for (p in listOf("/api/settings", "/api/cluster", "/api/log", "/api/crashes", "/api/auth")) {
+            assertFalse(PhonePolicy.may("GET", p), "phone may not GET $p")
+        }
+        // An unknown method, and a new endpoint nobody listed: closed.
+        assertFalse(PhonePolicy.may("DELETE", "/api/catalog"))
+        assertFalse(PhonePolicy.may("POST", "/api/something/new"))
+    }
+
+    @Test fun onlyAPhoneTokenIsLimited() {
+        assertTrue(PhonePolicy.may(null, "POST", "/api/settings"))
+        assertTrue(PhonePolicy.may(Credentials.SCOPE_FULL, "POST", "/api/settings"))
+        assertFalse(PhonePolicy.may(Credentials.SCOPE_REMOTE, "POST", "/api/settings"))
+        assertTrue(PhonePolicy.may(Credentials.SCOPE_REMOTE, "POST", "/api/catalog/start"))
+    }
+
     // --- Pairing / FailLimiter -------------------------------------------------------------
 
     @Test fun pairingCodeIsSingleUseAndExpires() {

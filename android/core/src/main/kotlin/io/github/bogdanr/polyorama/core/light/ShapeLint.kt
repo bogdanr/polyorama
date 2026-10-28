@@ -86,8 +86,8 @@ object ShapeLint {
         return bad
     }
 
-    /** Every `for` counted, bounded, and the nesting product within [MAX_NESTED]. */
-    private fun loops(code: String): List<String> {
+    /** Every `for` counted, bounded, and the nesting product within [MAX_NESTED]. Also used as advice for moods. */
+    fun loops(code: String): List<String> {
         val bad = mutableListOf<String>()
         val found = FOR.findAll(code).toList()
         if (found.size > MAX_LOOPS) bad += "more than $MAX_LOOPS loops (${found.size})"

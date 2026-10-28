@@ -20,20 +20,45 @@ object Keys {
     const val EPOCH = "auth.epoch"
     /** First install time (ms) of the founding unit: the oldest cluster wins a legacy merge ([Claim]). */
     const val FOUNDED = "meta.founded"
-    /** Where every projector points ([io.github.bogdanr.polyorama.core.room.Room.encode], room plan v7). */
-    const val ROOM = "room"
+    /** Wall-clock ms of the last projector added: a home accepts new ones without a code for a while. */
+    const val OPENED = "meta.opened"
+    /**
+     * Prefix of one room's geometry: `room.<room id>` ([io.github.bogdanr.polyorama.core.room.Room.encode],
+     * home + rooms v3). A home has 1..N rooms, each with its own layout and numbering.
+     */
+    const val ROOM = "room."
+    /** `plan.<room id>`: the room's 3D plan ([io.github.bogdanr.polyorama.core.room.RoomPlan], one-app plan P2). */
+    const val PLAN = "plan."
+    /** Ordered room ids of the home, comma-separated (home + rooms v3). */
+    const val ROOMS = "rooms"
+    /** The pre-v3 single room, migrated to `room.main` on the first start after the upgrade. */
+    const val LEGACY_ROOM = "room"
+    /** The room a unit belongs to until someone assigns another one. */
+    const val DEFAULT_ROOM = "main"
     /** `pose.<unit id>`: what that unit's tilt sensor says (written by that unit; absent = unknown/off). */
     const val POSE = "pose."
-    /** Room setup open somewhere: `<until show ms> <unit id being moved | ->`; every wall shows its tag. */
-    const val ROOM_SETUP = "room.setup"
+    /** Room setup open somewhere: `room.setup.<room id>` = `<until show ms> <unit id being moved | ->`; every wall shows its tag. */
+    const val ROOM_SETUP = "room.setup."
     /** `keystone.<unit id>`: digest of that unit's OEM keystone corners (a fine-tuning made on another one is stale). */
     const val ROOM_KEYSTONE = "keystone."
     /** `kinect.<unit id>` / `kinect.room`: Kinect placement ([io.github.bogdanr.polyorama.core.kinect.KinectSpot]). */
     const val KINECT = "kinect."
+    /** `mood.<id>`: an installed mood pack, `<sha> <source unit>` ([io.github.bogdanr.polyorama.core.mood.MoodSync]). */
+    const val MOOD = "mood."
+    /** `art.<id>`: an art collection of the cluster, `<sha> <source unit> <slot>` ([io.github.bogdanr.polyorama.core.gallery.ArtShelf]). */
+    const val ART = "art."
+    /** `sound.<room id>`: the room's speakers ([io.github.bogdanr.polyorama.core.audio.SoundSetup], room sound plan). */
+    const val SOUND = "sound."
 
     fun set(key: String) = SET + key
+    fun mood(id: String) = MOOD + id
+    fun art(id: String) = ART + id
     fun member(unitId: String) = MEMBER + unitId
     fun pose(unitId: String) = POSE + unitId
+    fun room(id: String) = ROOM + id
+    fun plan(id: String) = PLAN + id
+    fun sound(id: String) = SOUND + id
+    fun roomSetup(id: String) = ROOM_SETUP + id
 }
 
 /** One wall of the cluster, as it describes itself (each unit writes its own entry). */
@@ -44,9 +69,11 @@ data class Member(
     val addr: String,
     val joinedMs: Long,
     val version: String = "",
+    /** The room this projector belongs to (home + rooms v3); `wall` is its number within that room. */
+    val room: String = Keys.DEFAULT_ROOM,
 ) {
     fun encode(): String = listOf("name" to name, "wall" to wall.toString(), "addr" to addr,
-        "joined" to joinedMs.toString(), "version" to version)
+        "joined" to joinedMs.toString(), "version" to version, "room" to room)
         .joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
 
     companion object {
@@ -54,7 +81,8 @@ data class Member(
             val m = text.split('&').filter { it.contains('=') }
                 .associate { URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8") }
             Member(unitId, m["name"].orEmpty(), m["wall"]?.toIntOrNull() ?: 0, m["addr"].orEmpty(),
-                m["joined"]?.toLongOrNull() ?: 0L, m["version"].orEmpty())
+                m["joined"]?.toLongOrNull() ?: 0L, m["version"].orEmpty(),
+                m["room"]?.takeIf { Rooms.valid(it) } ?: Keys.DEFAULT_ROOM)
         } catch (e: IllegalArgumentException) {
             null
         }
@@ -62,6 +90,33 @@ data class Member(
         fun all(doc: ConfigDoc): List<Member> = doc.live(Keys.MEMBER)
             .mapNotNull { e -> decode(e.key.removePrefix(Keys.MEMBER), e.value!!) }
             .sortedWith(compareBy({ it.wall }, { it.joinedMs }, { it.unitId }))
+
+        /** The members of one room, in projector-number order (home + rooms v3). */
+        fun inRoom(doc: ConfigDoc, room: String): List<Member> = all(doc).filter { it.room == room }
+    }
+}
+
+/**
+ * The home's rooms (home + rooms v3): an ordered list of ids in the document, one geometry per id
+ * under `room.<id>`. A room is a label plus its own layout and numbering; joining the home is the
+ * trust decision, assigning a room is not.
+ */
+object Rooms {
+    private val ID = Regex("[a-z0-9][a-z0-9-]{0,23}")
+
+    fun valid(id: String?): Boolean = id != null && ID.matches(id)
+
+    /** Room ids in display order; empty when nobody has made one yet. */
+    fun ids(doc: ConfigDoc): List<String> = doc.get(Keys.ROOMS)
+        ?.split(',')?.map { it.trim() }?.filter(::valid)?.distinct().orEmpty()
+
+    fun encode(ids: List<String>): String = ids.filter(::valid).distinct().joinToString(",")
+
+    /** A stable id from a display name: lower case, dashes, at most 24 chars. */
+    fun slug(name: String): String {
+        val s = name.lowercase().map { if (it.isLetterOrDigit()) it else '-' }.joinToString("")
+            .trim('-').replace(Regex("-+"), "-").take(24).trim('-')
+        return s.ifEmpty { "room" }
     }
 }
 

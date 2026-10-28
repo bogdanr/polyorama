@@ -1,0 +1,14 @@
+{
+  "id": "northern-lights",
+  "engine": 1,
+  "version": "1",
+  "name": {"en": "Northern lights", "ro": "Aurora boreală"},
+  "hint": {"en": "Curtains of light ripple slowly over a snowy ridge"},
+  "row": "calm",
+  "fps": 20,
+  "settings": [
+    {"key": "energy", "label": {"en": "Activity", "ro": "Activitate"}, "options": ["quiet", "active", "storm"], "values": [0.4, 1.0, 1.8], "default": "active"}
+  ],
+  "look": {"grade": "aurora", "bloom": 0.5, "exposure": "normal"},
+  "sprites": {"count": 300, "blend": "add"}
+}

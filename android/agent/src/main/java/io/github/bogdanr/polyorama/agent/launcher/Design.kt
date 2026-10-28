@@ -110,7 +110,9 @@ enum class Icon {
     // Photo gallery: a picture frame.
     FRAME,
     // Games (plan kinect-pong-game v4): two paddles and a ball.
-    PONG;
+    PONG,
+    // Varmints (plan city-varmints v2): a beetle seen from above.
+    BUG;
 
     fun draw(c: Canvas, r: RectF, paint: Paint) {
         val s = r.width() / 100f
@@ -297,6 +299,18 @@ enum class Icon {
                 c.drawCircle(52f, 44f, 6f, p)
                 path.moveTo(26f, 58f); path.lineTo(40f, 50f)
                 c.drawPath(path, p)
+            }
+            // A beetle from above: head, oval body with a wing-case line, six legs, antennae.
+            BUG -> {
+                c.drawOval(RectF(28f, 28f, 72f, 84f), p)
+                c.drawCircle(50f, 20f, 8f, p)
+                c.drawLine(50f, 36f, 50f, 80f, p)
+                for (k in 0 until 3) {
+                    val y = 42f + k * 14f
+                    c.drawLine(30f, y, 10f, y - 8f, p)
+                    c.drawLine(70f, y, 90f, y - 8f, p)
+                }
+                c.drawLine(44f, 12f, 34f, 4f, p); c.drawLine(56f, 12f, 66f, 4f, p)
             }
         }
         c.restore()

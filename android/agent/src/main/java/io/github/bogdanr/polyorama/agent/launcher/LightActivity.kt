@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
 import io.github.bogdanr.polyorama.agent.AgentService
+import io.github.bogdanr.polyorama.agent.KeyBus
 import io.github.bogdanr.polyorama.agent.R
 import io.github.bogdanr.polyorama.core.light.LightState
 import io.github.bogdanr.polyorama.core.light.Masks
@@ -133,6 +134,16 @@ class LightActivity : Activity() {
         view.sel = savedInstanceState?.getInt("sel") ?: 0
         setContentView(view)
         view.refresh()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        KeyBus.attach(this)
+    }
+
+    override fun onPause() {
+        KeyBus.detach(this)
+        super.onPause()
     }
 
     override fun onSaveInstanceState(out: Bundle) {

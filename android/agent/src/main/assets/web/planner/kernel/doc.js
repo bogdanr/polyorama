@@ -106,6 +106,8 @@ export function normalize(input) {
     id: s.id || newId('k'), name: s.name || `K${i + 1}`, model: s.model || 'kinect_v1',
     x: num(s.x, 0), y: num(s.y, 0), height: num(s.height, 120), mount: s.mount === 'hang' ? 'hang' : 'stand',
     yaw: num(s.yaw, 0), pitch: num(s.pitch, 0), roll: num(s.roll, 0), flip: !!s.flip,
+    // Unit whose Kinect this is (Apply to walls sets that unit's Kinect placement).
+    ...(typeof s.unit === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(s.unit) ? { unit: s.unit } : {}),
   }))
   d.custom_models = (d.custom_models || []).filter(m => m && m.id).map(cleanModel)
   const st = d.settings = d.settings || {}

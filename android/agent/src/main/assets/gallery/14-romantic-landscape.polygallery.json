@@ -1,0 +1,571 @@
+{
+ "format": "polyorama.gallery",
+ "version": 1,
+ "id": "romantic-landscape",
+ "name": {
+  "en": "Romantic Landscapes",
+  "ro": "Peisaje romantice"
+ },
+ "description": {
+  "en": "Storms, glaciers, moonlit rivers and endless forests from Turner and Friedrich to the Hudson River School and the Russian painters of the open land: nature painted as awe, memory and fate.",
+  "ro": "Furtuni, ghețari, râuri sub lună și păduri fără sfârșit, de la Turner și Friedrich la Școala râului Hudson și pictorii ruși ai câmpiei: natura pictată ca uimire, amintire și destin."
+ },
+ "curator": "Polyorama",
+ "look": {
+  "frame": {
+   "color": "#b8913f",
+   "style": "period"
+  },
+  "mat": {
+   "color": "#ebe3d0",
+   "width": 0.08
+  },
+  "label": {
+   "show": true,
+   "size": 1.0
+  },
+  "perWall": 1,
+  "order": "sequence",
+  "paceS": 180,
+  "brightness": 1.0,
+  "medium": "painting"
+ },
+ "items": [
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Phillip_James_De_Loutherbourg_-_An_Avalanche_in_the_Alps_-_Google_Art_Project.jpg?width=1280",
+   "title": "An Avalanche in the Alps",
+   "artist": "Philip James de Loutherbourg",
+   "year": "1803",
+   "description": {
+    "en": "A wall of snow and rock crashes into a gorge as travellers on a narrow path throw up their arms. Loutherbourg, also a stage designer, made the sublime into theatre.",
+    "ro": "Un zid de zăpadă și stâncă se prăbușește într-un defileu, iar călătorii de pe o potecă îngustă își ridică brațele. Loutherbourg, care era și scenograf, a transformat sublimul în teatru."
+   },
+   "credit": "Tate, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Phillip_James_De_Loutherbourg_-_An_Avalanche_in_the_Alps_-_Google_Art_Project.jpg",
+   "size": [
+    160.0,
+    109.9
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Joseph_Mallord_William_Turner_081.jpg?width=1920",
+   "title": "Snow Storm: Hannibal and his Army Crossing the Alps",
+   "artist": "J. M. W. Turner",
+   "year": "1812",
+   "description": {
+    "en": "A black vortex of snow and cloud swallows the sun above Hannibal's tiny soldiers. Turner drew on a real storm he had watched over the Yorkshire hills.",
+    "ro": "Un vârtej negru de zăpadă și nori înghite soarele deasupra soldaților minusculi ai lui Hannibal. Turner a pornit de la o furtună adevărată pe care o urmărise deasupra dealurilor din Yorkshire."
+   },
+   "credit": "Tate, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Joseph_Mallord_William_Turner_081.jpg",
+   "size": [
+    237.5,
+    146.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/John_Martin_-_Sadak_in_Search_of_the_Waters_of_Oblivion_-_1566-1983_-_Saint_Louis_Art_Museum.jpg?width=1280",
+   "title": "Sadak in Search of the Waters of Oblivion",
+   "artist": "John Martin",
+   "year": "1812",
+   "description": {
+    "en": "A lone man hauls himself up a black cliff toward a sliver of light, dwarfed by the chasm around him. It was Martin's first picture at the Royal Academy, shown in 1812.",
+    "ro": "Un om singur se cațără pe o stâncă neagră spre o fâșie de lumină, pierdut în prăpastia din jur. A fost primul tablou expus de Martin la Royal Academy, în 1812."
+   },
+   "credit": "Saint Louis Art Museum · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:John_Martin_-_Sadak_in_Search_of_the_Waters_of_Oblivion_-_1566-1983_-_Saint_Louis_Art_Museum.jpg",
+   "size": [
+    131.1,
+    183.2
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/John_Constable_-_Wivenhoe_Park,_Essex_-_Google_Art_Project.jpg?width=1920",
+   "title": "Wivenhoe Park, Essex",
+   "artist": "John Constable",
+   "year": "1816",
+   "description": {
+    "en": "Cows graze by a lake with swans, a man casts a net from a boat and the house stands far off in sunlight. Constable added canvas strips to the sides to fit everything in.",
+    "ro": "Vaci pasc lângă un lac cu lebede, un om aruncă năvodul dintr-o barcă, iar conacul stă departe, în soare. Constable a adăugat fâșii de pânză pe laturi ca să încapă totul."
+   },
+   "credit": "National Gallery of Art, Washington · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:John_Constable_-_Wivenhoe_Park,_Essex_-_Google_Art_Project.jpg",
+   "size": [
+    101.2,
+    56.1
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Flatford_Mill_(Scene_on_a_Navigable_River)_by_John_Constable,_Tate_Britain.JPG?width=1280",
+   "title": "Flatford Mill (‘Scene on a Navigable River’)",
+   "artist": "John Constable",
+   "year": "1816–17",
+   "description": {
+    "en": "A boy on a tow-horse waits while men unhitch a barge on the River Stour, beside the mill Constable's father owned. It is the last large picture he painted mostly outdoors.",
+    "ro": "Un băiat călare pe calul de edec așteaptă, în timp ce niște oameni desprind o barjă pe râul Stour, lângă moara tatălui lui Constable. Este ultimul tablou mare pe care l-a pictat mai ales în aer liber."
+   },
+   "credit": "Tate, London · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:Flatford_Mill_(Scene_on_a_Navigable_River)_by_John_Constable,_Tate_Britain.JPG",
+   "size": [
+    127.0,
+    101.6
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Friedrich,_Caspar_David_-_M%C3%B6nch_am_Meer_-_Alte_Nationalgalerie_in_Berlin.jpg?width=1920",
+   "title": "The Monk by the Sea",
+   "artist": "Caspar David Friedrich",
+   "year": "1808–10",
+   "description": {
+    "en": "A tiny figure stands on a strip of dune before a black sea and a vast, empty sky. Friedrich painted out the boats he had first included, leaving almost nothing.",
+    "ro": "O siluetă minusculă stă pe o fâșie de dună în fața unei mări negre și a unui cer imens și gol. Friedrich a acoperit cu vopsea bărcile pe care le pictase la început, lăsând aproape nimic."
+   },
+   "credit": "Alte Nationalgalerie, Berlin · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Friedrich,_Caspar_David_-_M%C3%B6nch_am_Meer_-_Alte_Nationalgalerie_in_Berlin.jpg",
+   "size": [
+    171.5,
+    110.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Caspar_David_Friedrich_-_Wanderer_above_the_sea_of_fog.jpg?width=1280",
+   "title": "Wanderer above the Sea of Fog",
+   "artist": "Caspar David Friedrich",
+   "year": "c. 1817",
+   "description": {
+    "en": "A man in a green coat stands with his back to us on a rocky summit, looking over peaks rising from fog. The mountains come from studies Friedrich made in Saxon Switzerland.",
+    "ro": "Un bărbat în redingotă verde stă cu spatele la noi pe un vârf stâncos, privind piscurile care se ridică din ceață. Munții vin din studiile făcute de Friedrich în Elveția Saxonă."
+   },
+   "credit": "Hamburger Kunsthalle, Hamburg · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Caspar_David_Friedrich_-_Wanderer_above_the_sea_of_fog.jpg",
+   "size": [
+    74.8,
+    94.8
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Friedrich,_Caspar_David_-_Kreidefelsen_auf_R%C3%BCgen_-_Kunst_Museum_Winterthur.jpg?width=1280",
+   "title": "Chalk Cliffs on Rügen",
+   "artist": "Caspar David Friedrich",
+   "year": "1818",
+   "description": {
+    "en": "Three figures peer over white chalk cliffs framed by trees toward a calm sea with two sailing boats. Friedrich painted it after his honeymoon on the Baltic island of Rügen.",
+    "ro": "Trei siluete privesc peste falezele albe de cretă, încadrate de copaci, spre o mare liniștită cu două bărci cu pânze. Friedrich l-a pictat după luna de miere pe insula baltică Rügen."
+   },
+   "credit": "Kunst Museum Winterthur, Reinhart am Stadtgarten · Wikimedia Commons, CC BY 4.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Friedrich,_Caspar_David_-_Kreidefelsen_auf_R%C3%BCgen_-_Kunst_Museum_Winterthur.jpg",
+   "size": [
+    70.6,
+    90.8
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/John_Constable_-_The_Hay_Wain_(1821).jpg?width=1920",
+   "title": "The Hay Wain",
+   "artist": "John Constable",
+   "year": "1821",
+   "description": {
+    "en": "An empty hay cart fords the shallow Stour beside Willy Lott's cottage under a summer sky. Little noticed in London, it won a gold medal at the Paris Salon of 1824.",
+    "ro": "O căruță de fân goală trece prin vadul râului Stour, lângă casa lui Willy Lott, sub un cer de vară. Puțin băgat în seamă la Londra, tabloul a primit o medalie de aur la Salonul de la Paris din 1824."
+   },
+   "credit": "National Gallery, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:John_Constable_-_The_Hay_Wain_(1821).jpg",
+   "size": [
+    185.4,
+    130.2
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Caspar_David_Friedrich_-_Mondaufgang_am_Meer_(1822).jpg?width=1280",
+   "title": "Moonrise over the Sea",
+   "artist": "Caspar David Friedrich",
+   "year": "1822",
+   "description": {
+    "en": "Two women and a man sit on a boulder by the shore, watching two ships come in as the moon rises. It was painted as a pair with a village landscape in morning light.",
+    "ro": "Două femei și un bărbat stau pe un bolovan la țărm și privesc două corăbii care se apropie, în timp ce răsare luna. A fost pictat în pereche cu un peisaj cu un sat în lumina dimineții."
+   },
+   "credit": "Alte Nationalgalerie, Berlin · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Caspar_David_Friedrich_-_Mondaufgang_am_Meer_(1822).jpg",
+   "size": [
+    71.0,
+    55.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Caspar_David_Friedrich_-_Das_Eismeer_-_Hamburger_Kunsthalle_-_02.jpg?width=1280",
+   "title": "The Sea of Ice",
+   "artist": "Caspar David Friedrich",
+   "year": "1823–24",
+   "description": {
+    "en": "Slabs of ice pile up like a tomb, and only the stern of a crushed ship shows on the right. The canvas stayed unsold in Friedrich's studio until his death.",
+    "ro": "Sloiuri de gheață se înalță ca un mormânt, iar din corabia strivită se mai vede doar pupa, în dreapta. Pânza a rămas nevândută în atelierul lui Friedrich până la moartea sa."
+   },
+   "credit": "Hamburger Kunsthalle, Hamburg · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Caspar_David_Friedrich_-_Das_Eismeer_-_Hamburger_Kunsthalle_-_02.jpg",
+   "size": [
+    126.9,
+    96.7
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/John_Constable_-_Hadleigh_Castle,_The_Mouth_of_the_Thames--Morning_after_a_Stormy_Night_-_Google_Art_Project.jpg?width=1280",
+   "title": "Hadleigh Castle, The Mouth of the Thames – Morning after a Stormy Night",
+   "artist": "John Constable",
+   "year": "1829",
+   "description": {
+    "en": "A shattered tower stands on a headland over the Thames estuary as light breaks after a storm. Constable showed it at the Royal Academy a few months after his wife's death.",
+    "ro": "Un turn ruinat se înalță pe un promontoriu deasupra estuarului Tamisei, când lumina se ivește după furtună. Constable l-a expus la Royal Academy la câteva luni după moartea soției sale."
+   },
+   "credit": "Yale Center for British Art, New Haven · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:John_Constable_-_Hadleigh_Castle,_The_Mouth_of_the_Thames--Morning_after_a_Stormy_Night_-_Google_Art_Project.jpg",
+   "size": [
+    164.5,
+    121.9
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Bridge_of_the_devil_231317.jpg?width=1280",
+   "title": "Building the Devil's Bridge",
+   "artist": "Carl Blechen",
+   "year": "c. 1833",
+   "description": {
+    "en": "Wooden scaffolding spans a misty Alpine gorge where workers build a new stone bridge beside the old one. Blechen set modern engineering inside a classic Romantic ravine.",
+    "ro": "O schelă de lemn traversează un defileu alpin cu ceață, unde muncitorii construiesc un pod nou de piatră lângă cel vechi. Blechen a pus ingineria modernă într-o râpă romantică tipică."
+   },
+   "credit": "Neue Pinakothek, Munich · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Bridge_of_the_devil_231317.jpg",
+   "size": [
+    104.5,
+    77.8
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Cole_Thomas_The_Oxbow_(The_Connecticut_River_near_Northampton_1836).jpg?width=1920",
+   "title": "View from Mount Holyoke, Northampton, Massachusetts, after a Thunderstorm – The Oxbow",
+   "artist": "Thomas Cole",
+   "year": "1836",
+   "description": {
+    "en": "A storm retreats from the wild forest on the left, leaving tidy farms along a looping river in sunlight. Cole painted himself, tiny, at his easel in the foreground.",
+    "ro": "O furtună se retrage din pădurea sălbatică din stânga, lăsând în soare ferme îngrijite de-a lungul unui râu care face o buclă. Cole s-a pictat pe sine, minuscul, la șevalet, în prim-plan."
+   },
+   "credit": "The Metropolitan Museum of Art, New York · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Cole_Thomas_The_Oxbow_(The_Connecticut_River_near_Northampton_1836).jpg",
+   "size": [
+    193.0,
+    130.8
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Cole_Thomas_The_Course_of_Empire_Destruction_1836.jpg?width=1920",
+   "title": "The Course of Empire: Destruction",
+   "artist": "Thomas Cole",
+   "year": "1836",
+   "description": {
+    "en": "Invaders sack a marble city as smoke covers the harbour and a headless statue strides above the fighting. It is the fourth of five panels tracing one empire from wilderness to ruin.",
+    "ro": "Invadatori jefuiesc un oraș de marmură, fumul acoperă portul, iar o statuie fără cap pășește deasupra luptei. Este al patrulea din cinci tablouri care urmăresc un imperiu de la sălbăticie la ruină."
+   },
+   "credit": "New-York Historical Society, New York · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Cole_Thomas_The_Course_of_Empire_Destruction_1836.jpg",
+   "size": [
+    161.3,
+    100.3
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Turner,_J._M._W._-_The_Fighting_T%C3%A9m%C3%A9raire_tugged_to_her_last_Berth_to_be_broken.jpg?width=1280",
+   "title": "The Fighting Temeraire",
+   "artist": "J. M. W. Turner",
+   "year": "1839",
+   "description": {
+    "en": "A black steam tug tows a pale old warship, a veteran of Trafalgar, up the Thames to be broken up, against a blazing sunset. Turner called it his darling and never sold it.",
+    "ro": "Un remorcher negru cu aburi trage o corabie de război palidă, veterană de la Trafalgar, pe Tamisa spre dezmembrare, pe fundalul unui apus în flăcări. Turner îi spunea „draga mea” și nu l-a vândut niciodată."
+   },
+   "credit": "National Gallery, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Turner,_J._M._W._-_The_Fighting_T%C3%A9m%C3%A9raire_tugged_to_her_last_Berth_to_be_broken.jpg",
+   "size": [
+    121.6,
+    90.7
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Slave-ship.jpg?width=1280",
+   "title": "Slave Ship (Slavers Throwing Overboard the Dead and Dying, Typhoon Coming On)",
+   "artist": "J. M. W. Turner",
+   "year": "1840",
+   "description": {
+    "en": "A ship flees a typhoon under a blood-red sun while chained bodies sink among fish and gulls in the foreground. Turner recalled the 1781 Zong massacre, as Britain campaigned against slavery worldwide.",
+    "ro": "O corabie fuge de un taifun sub un soare roșu ca sângele, iar în prim-plan trupuri înlănțuite se scufundă printre pești și pescăruși. Turner amintea de masacrul de pe nava Zong din 1781, când Marea Britanie lupta împotriva sclaviei."
+   },
+   "credit": "Museum of Fine Arts, Boston · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Slave-ship.jpg",
+   "size": [
+    122.6,
+    90.8
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/J._M._W._Turner_-_Rain,_Steam_and_Speed_%E2%80%93_The_Great_Western_Railway.jpg?width=1280",
+   "title": "Rain, Steam, and Speed – The Great Western Railway",
+   "artist": "J. M. W. Turner",
+   "year": "1844",
+   "description": {
+    "en": "A dark locomotive charges at us across Maidenhead bridge through rain and golden mist. A small hare runs ahead of it on the tracks.",
+    "ro": "O locomotivă întunecată se năpustește spre noi pe podul de la Maidenhead, prin ploaie și ceață aurie. Pe șine, în fața ei, aleargă un iepure mic."
+   },
+   "credit": "National Gallery, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:J._M._W._Turner_-_Rain,_Steam_and_Speed_%E2%80%93_The_Great_Western_Railway.jpg",
+   "size": [
+    121.8,
+    91.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Joseph_Mallord_William_Turner_062.jpg?width=1280",
+   "title": "Norham Castle, Sunrise",
+   "artist": "J. M. W. Turner",
+   "year": "c. 1845",
+   "description": {
+    "en": "A blue castle ruin dissolves into yellow morning light over the River Tweed, with a cow drinking below. Turner never exhibited this late canvas, which looks almost abstract.",
+    "ro": "Ruina albastră a unui castel se topește în lumina galbenă a dimineții deasupra râului Tweed, cu o vacă adăpându-se dedesubt. Turner n-a expus niciodată această pânză târzie, aproape abstractă."
+   },
+   "credit": "Tate, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Joseph_Mallord_William_Turner_062.jpg",
+   "size": [
+    121.9,
+    90.8
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Dahl-Bjerk_i_storm.jpg?width=1280",
+   "title": "Birch Tree in a Storm",
+   "artist": "Johan Christian Dahl",
+   "year": "1849",
+   "description": {
+    "en": "A lone birch clings to a mountain ledge, bent but unbroken by the wind, under a stormy sky. It became an emblem of Norway's endurance, painted by the father of Norwegian landscape art.",
+    "ro": "Un mesteacăn singuratic se agață de o cornișă, îndoit dar nefrânt de vânt, sub un cer de furtună. A devenit un simbol al rezistenței Norvegiei, pictat de părintele peisajului norvegian."
+   },
+   "credit": "KODE Art Museums, Bergen · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Dahl-Bjerk_i_storm.jpg",
+   "size": [
+    72.0,
+    92.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Asher_Durand_Kindred_Spirits.jpg?width=1280",
+   "title": "Kindred Spirits",
+   "artist": "Asher Brown Durand",
+   "year": "1849",
+   "description": {
+    "en": "The painter Thomas Cole and the poet William Cullen Bryant stand on a ledge above a gorge in the Catskills. Durand painted it as a tribute to Cole after his sudden death.",
+    "ro": "Pictorul Thomas Cole și poetul William Cullen Bryant stau pe o stâncă deasupra unui defileu din munții Catskill. Durand l-a pictat ca omagiu adus lui Cole după moartea lui neașteptată."
+   },
+   "credit": "Crystal Bridges Museum of American Art, Bentonville · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Asher_Durand_Kindred_Spirits.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/John_Martin_-_The_Great_Day_of_His_Wrath_-_Google_Art_Project.jpg?width=1920",
+   "title": "The Great Day of His Wrath",
+   "artist": "John Martin",
+   "year": "1851–53",
+   "description": {
+    "en": "Mountains split and topple, and a city falls into the abyss under a red sky at the end of the world. It is one of three Last Judgement canvases Martin painted just before his death.",
+    "ro": "Munții se crapă și se prăbușesc, iar un oraș cade în abis sub un cer roșu, la sfârșitul lumii. Este una dintre cele trei pânze despre Judecata de Apoi pictate de Martin chiar înainte de moarte."
+   },
+   "credit": "Tate, London · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:John_Martin_-_The_Great_Day_of_His_Wrath_-_Google_Art_Project.jpg",
+   "size": [
+    303.2,
+    196.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Frederic_Edwin_Church,_Niagara,_1857,_NGA_166436.jpg?width=1920",
+   "title": "Niagara",
+   "artist": "Frederic Edwin Church",
+   "year": "1857",
+   "description": {
+    "en": "The Horseshoe Falls stretch across a canvas more than two metres wide, seen from the brink with no shore in front. A hundred thousand people paid to see it in its first weeks.",
+    "ro": "Cascada Horseshoe se întinde pe o pânză lată de peste doi metri, văzută chiar de pe buza apei, fără niciun mal în față. O sută de mii de oameni au plătit ca să o vadă în primele săptămâni."
+   },
+   "credit": "National Gallery of Art, Washington · Wikimedia Commons, CC0",
+   "page": "https://commons.wikimedia.org/wiki/File:Frederic_Edwin_Church,_Niagara,_1857,_NGA_166436.jpg",
+   "size": [
+    229.9,
+    101.6
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Church_Heart_of_the_Andes.jpg?width=1920",
+   "title": "Heart of the Andes",
+   "artist": "Frederic Edwin Church",
+   "year": "1859",
+   "description": {
+    "en": "A snowy volcano rises above a jungle of palms, a waterfall and a tiny wayside cross in Ecuador. Shown alone with opera glasses for viewers, it drew crowds in New York in 1859.",
+    "ro": "Un vulcan înzăpezit se înalță deasupra unei jungle cu palmieri, a unei cascade și a unei mici cruci de drum din Ecuador. Expus singur, cu binocluri de teatru pentru vizitatori, a atras mulțimi la New York în 1859."
+   },
+   "credit": "The Metropolitan Museum of Art, New York · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Church_Heart_of_the_Andes.jpg",
+   "size": [
+    302.9,
+    168.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Frederic_Edwin_Church_-_Twilight_in_the_Wilderness.jpg?width=1920",
+   "title": "Twilight in the Wilderness",
+   "artist": "Frederic Edwin Church",
+   "year": "1860",
+   "description": {
+    "en": "A red and gold sunset burns over a still lake and dark forest in Maine, with no person in sight. Painted on the eve of the Civil War, it was read as a warning of conflict.",
+    "ro": "Un apus roșu-auriu arde deasupra unui lac liniștit și a unei păduri întunecate din Maine, fără niciun om. Pictat în ajunul Războiului Civil, a fost citit ca prevestire a conflictului."
+   },
+   "credit": "Cleveland Museum of Art · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Frederic_Edwin_Church_-_Twilight_in_the_Wilderness.jpg",
+   "size": [
+    162.6,
+    101.6
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Albert_Bierstadt_-_The_Rocky_Mountains,_Lander's_Peak.jpg?width=1920",
+   "title": "The Rocky Mountains, Lander's Peak",
+   "artist": "Albert Bierstadt",
+   "year": "1863",
+   "description": {
+    "en": "A Shoshone camp spreads beside a lake and waterfall under snowy peaks in Wyoming. Bierstadt worked from sketches made on a government survey expedition of 1859.",
+    "ro": "O tabără de șoșoni se întinde lângă un lac și o cascadă, sub piscuri înzăpezite din Wyoming. Bierstadt a lucrat după schițe făcute într-o expediție guvernamentală din 1859."
+   },
+   "credit": "The Metropolitan Museum of Art, New York · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Albert_Bierstadt_-_The_Rocky_Mountains,_Lander's_Peak.jpg",
+   "size": [
+    306.7,
+    186.7
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Bierstadt_-_Among_the_Sierra_Nevada_Mountains_-_1868.jpg?width=1920",
+   "title": "Among the Sierra Nevada, California",
+   "artist": "Albert Bierstadt",
+   "year": "1868",
+   "description": {
+    "en": "Sunlight breaks through storm clouds onto granite cliffs, a waterfall and deer at the edge of a lake. Bierstadt painted it in Rome and toured it through Europe to lure settlers west.",
+    "ro": "Lumina soarelui străpunge norii de furtună peste stânci de granit, o cascadă și căprioare la marginea unui lac. Bierstadt l-a pictat la Roma și l-a purtat prin Europa ca să atragă coloniști spre Vest."
+   },
+   "credit": "Smithsonian American Art Museum, Washington · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Bierstadt_-_Among_the_Sierra_Nevada_Mountains_-_1868.jpg",
+   "size": [
+    305.0,
+    183.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Aleksey_Savrasov_-_%D0%93%D1%80%D0%B0%D1%87%D0%B8_%D0%BF%D1%80%D0%B8%D0%BB%D0%B5%D1%82%D0%B5%D0%BB%D0%B8_-_Google_Art_Project.jpg?width=1280",
+   "title": "The Rooks Have Come Back",
+   "artist": "Alexei Savrasov",
+   "year": "1871",
+   "description": {
+    "en": "Rooks return to bare birches by a village church while melting snow still covers the ground. This small picture of early spring became the founding image of Russian lyrical landscape.",
+    "ro": "Ciorile se întorc în mestecenii goi de lângă biserica unui sat, cât zăpada care se topește încă acoperă pământul. Acest tablou mic despre începutul primăverii a devenit imaginea fondatoare a peisajului liric rusesc."
+   },
+   "credit": "State Tretyakov Gallery, Moscow · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Aleksey_Savrasov_-_%D0%93%D1%80%D0%B0%D1%87%D0%B8_%D0%BF%D1%80%D0%B8%D0%BB%D0%B5%D1%82%D0%B5%D0%BB%D0%B8_-_Google_Art_Project.jpg",
+   "size": [
+    48.5,
+    62.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Thomas_Moran_-_Grand_Canyon_of_the_Yellowstone.jpg?width=1920",
+   "title": "The Grand Canyon of the Yellowstone",
+   "artist": "Thomas Moran",
+   "year": "1872",
+   "description": {
+    "en": "The Yellowstone River falls into a canyon of yellow, rose and white rock under drifting steam and cloud. Congress bought it in 1872, the year Yellowstone became the first national park.",
+    "ro": "Râul Yellowstone cade într-un canion cu stânci galbene, roz și albe, sub aburi și nori în derivă. Congresul american l-a cumpărat în 1872, anul în care Yellowstone a devenit primul parc național."
+   },
+   "credit": "Smithsonian American Art Museum, Washington (lent by the U.S. Department of the Interior) · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Thomas_Moran_-_Grand_Canyon_of_the_Yellowstone.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/%D0%90%D0%B9%D0%B2%D0%B0%D0%B7%D0%BE%D0%B2%D1%81%D0%BA%D0%B8%D0%B9_(%D0%93%D0%B0%D0%B9%D0%B2%D0%B0%D0%B7%D0%BE%D0%B2%D1%81%D0%BA%D0%B8%D0%B9)_%D0%98%D0%B2%D0%B0%D0%BD_(%D0%9E%D0%B3%D0%B0%D0%BD%D0%B5%D1%81)_%D0%9A%D0%BE%D0%BD%D1%81%D1%82%D0%B0%D0%BD%D1%82%D0%B8%D0%BD%D0%BE%D0%B2%D0%B8%D1%87_%D0%A0%D0%B0%D0%B4%D1%83%D0%B3%D0%B0.jpg?width=1280",
+   "title": "The Rainbow",
+   "artist": "Ivan Aivazovsky",
+   "year": "1873",
+   "description": {
+    "en": "A ship founders on rocks in a storm while sailors in a lifeboat fight the waves, and a faint rainbow appears through spray. Aivazovsky painted his seas from memory, never from life.",
+    "ro": "O corabie se zdrobește de stânci în furtună, marinarii dintr-o barcă de salvare se luptă cu valurile, iar prin stropi se ivește un curcubeu palid. Aivazovski își picta mările din memorie, niciodată după natură."
+   },
+   "credit": "State Tretyakov Gallery, Moscow · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:%D0%90%D0%B9%D0%B2%D0%B0%D0%B7%D0%BE%D0%B2%D1%81%D0%BA%D0%B8%D0%B9_(%D0%93%D0%B0%D0%B9%D0%B2%D0%B0%D0%B7%D0%BE%D0%B2%D1%81%D0%BA%D0%B8%D0%B9)_%D0%98%D0%B2%D0%B0%D0%BD_(%D0%9E%D0%B3%D0%B0%D0%BD%D0%B5%D1%81)_%D0%9A%D0%BE%D0%BD%D1%81%D1%82%D0%B0%D0%BD%D1%82%D0%B8%D0%BD%D0%BE%D0%B2%D0%B8%D1%87_%D0%A0%D0%B0%D0%B4%D1%83%D0%B3%D0%B0.jpg",
+   "size": [
+    132.0,
+    102.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Ivan_Shishkin_-_%D0%A0%D0%BE%D0%B6%D1%8C_-_Google_Art_Project.jpg?width=1920",
+   "title": "Rye",
+   "artist": "Ivan Shishkin",
+   "year": "1878",
+   "description": {
+    "en": "A road runs through ripe golden rye toward tall pines under a summer sky with swallows. Shishkin's own note for it reads: expanse, open land, rye, God's grace, Russia's wealth.",
+    "ro": "Un drum trece prin secara coaptă, aurie, spre pini înalți, sub un cer de vară cu rândunele. Șișkin a notat pentru el: întindere, câmpie largă, secară, harul lui Dumnezeu, bogăția Rusiei."
+   },
+   "credit": "State Tretyakov Gallery, Moscow · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Ivan_Shishkin_-_%D0%A0%D0%BE%D0%B6%D1%8C_-_Google_Art_Project.jpg",
+   "size": [
+    187.0,
+    107.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Kuindzhi_Moonlit_night_on_the_Dnieper_1880_grm_x2.jpg?width=1280",
+   "title": "Moonlit Night on the Dnieper",
+   "artist": "Arkhip Kuindzhi",
+   "year": "1880",
+   "description": {
+    "en": "The moon lays a green-silver path across the dark Dnieper below a few cottages. Kuindzhi showed it alone in a darkened room under a single beam of light, and people queued for hours.",
+    "ro": "Luna așterne o cărare verde-argintie pe Niprul întunecat, sub câteva case. Kuindji l-a expus singur, într-o sală întunecată, sub un singur fascicul de lumină, iar oamenii stăteau ore la coadă."
+   },
+   "credit": "State Russian Museum, Saint Petersburg · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Kuindzhi_Moonlit_night_on_the_Dnieper_1880_grm_x2.jpg",
+   "size": [
+    144.0,
+    105.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/%D0%98%D0%B2%D0%B0%D0%BD_%D0%9A%D0%BE%D0%BD%D1%81%D1%82%D0%B0%D0%BD%D1%82%D0%B8%D0%BD%D0%BE%D0%B2%D0%B8%D1%87_%D0%90%D0%B9%D0%B2%D0%B0%D0%B7%D0%BE%D0%B2%D1%81%D0%BA%D0%B8%D0%B9_-_%D0%A7%D0%B5%D1%80%D0%BD%D0%BE%D0%B5_%D0%BC%D0%BE%D1%80%D0%B5_(%D0%BD%D0%B0_%D0%A7%D0%B5%D1%80%D0%BD%D0%BE%D0%BC_%D0%BC%D0%BE%D1%80%D0%B5_%D0%BD%D0%B0%D1%87%D0%B8%D0%BD%D0%B0%D0%B5%D1%82_%D1%80%D0%B0%D0%B7%D1%8B%D0%B3%D1%80%D1%8B%D0%B2%D0%B0%D1%82%D1%8C%D1%81%D1%8F_%D0%B1%D1%83%D1%80%D1%8F)_-_Google_Art_Project.jpg?width=1920",
+   "title": "The Black Sea (A Storm Begins to Rage on the Black Sea)",
+   "artist": "Ivan Aivazovsky",
+   "year": "1881",
+   "description": {
+    "en": "Grey-green waves heave under a heavy sky with only a faint ship on the horizon. Kramskoi called it one of the grandest pictures he knew, though it holds nothing but water and air.",
+    "ro": "Valuri verzi-cenușii se ridică sub un cer greu, cu o singură corabie abia vizibilă la orizont. Kramskoi îl socotea unul dintre cele mai grandioase tablouri pe care le știa, deși nu are decât apă și aer."
+   },
+   "credit": "State Tretyakov Gallery, Moscow · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:%D0%98%D0%B2%D0%B0%D0%BD_%D0%9A%D0%BE%D0%BD%D1%81%D1%82%D0%B0%D0%BD%D1%82%D0%B8%D0%BD%D0%BE%D0%B2%D0%B8%D1%87_%D0%90%D0%B9%D0%B2%D0%B0%D0%B7%D0%BE%D0%B2%D1%81%D0%BA%D0%B8%D0%B9_-_%D0%A7%D0%B5%D1%80%D0%BD%D0%BE%D0%B5_%D0%BC%D0%BE%D1%80%D0%B5_(%D0%BD%D0%B0_%D0%A7%D0%B5%D1%80%D0%BD%D0%BE%D0%BC_%D0%BC%D0%BE%D1%80%D0%B5_%D0%BD%D0%B0%D1%87%D0%B8%D0%BD%D0%B0%D0%B5%D1%82_%D1%80%D0%B0%D0%B7%D1%8B%D0%B3%D1%80%D1%8B%D0%B2%D0%B0%D1%82%D1%8C%D1%81%D1%8F_%D0%B1%D1%83%D1%80%D1%8F)_-_Google_Art_Project.jpg",
+   "size": [
+    208.0,
+    149.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Shishkin,_Ivan_-_Morning_in_a_Pine_Forest.jpg?width=1920",
+   "title": "Morning in a Pine Forest",
+   "artist": "Ivan Shishkin and Konstantin Savitsky",
+   "year": "1889",
+   "description": {
+    "en": "A mother bear and three cubs play on a fallen pine in a misty forest at dawn. Savitsky painted the bears, but the collector Tretyakov had his signature removed.",
+    "ro": "O ursoaică și trei pui se joacă pe un pin doborât, într-o pădure cu ceață, în zori. Ursii au fost pictați de Savițki, dar colecționarul Tretiakov i-a șters semnătura."
+   },
+   "credit": "State Tretyakov Gallery, Moscow · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Shishkin,_Ivan_-_Morning_in_a_Pine_Forest.jpg",
+   "size": [
+    213.0,
+    139.0
+   ]
+  }
+ ]
+}

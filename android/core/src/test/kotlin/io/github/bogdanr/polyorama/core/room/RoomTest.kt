@@ -96,6 +96,26 @@ class RoomTest {
     }
 
     @Test
+    fun pictureWidthFollowsTheProjector() {
+        var r = Arrange.resolve(Room(), units)
+        r = Arrange.width(r, u2, 240)
+        assertEquals(240, r.spot(u2)!!.widthCm)
+        val back = Room.decode(r.encode())
+        assertEquals(240, back.spot(u2)!!.widthCm)
+        assertEquals(0, back.spot(u1)!!.widthCm)
+        // It belongs to the unit: moving it keeps the measurement.
+        val moved = Arrange.swap(back, u1, u2)
+        assertEquals(240, moved.spot(u2)!!.widthCm)
+        // Older encodings (six fields) still read; an old build ignores the seventh.
+        assertEquals(0, Room.decode("spot $u1 front 0 0 0 -\n").spot(u1)!!.widthCm)
+        assertEquals(0, Arrange.width(back, u2, 0).spot(u2)!!.widthCm)
+        // The height above the floor rides along, and survives a width change.
+        val both = Arrange.width(back, u2, 240, 95)
+        assertEquals(95, Room.decode(both.encode()).spot(u2)!!.bottomCm)
+        assertEquals(95, Arrange.width(both, u2, 250).spot(u2)!!.bottomCm)
+    }
+
+    @Test
     fun ownersRoomNeedsNoMoves() {
         val poses = mapOf(u1 to pose(p1Table)!!, u2 to pose(p2Table)!!, u3 to pose(p3Ceiling)!!)
         val r = Arrange.resolve(Room(), units, poses)
@@ -296,5 +316,18 @@ class RoomTest {
         assertEquals(Room(), Room.decode(""))
         assertTrue(Room.validUnit(u1))
         assertFalse(Room.validUnit("xyz"))
+    }
+
+    @Test
+    fun roomCarriesItsIdAndName() {
+        val r = Room(rev = 3, id = "living-room", name = "Living room")
+        assertEquals(r, Room.decode(r.encode()))
+        // A pre-v3 room text (no id/name) decodes as the default room with no name.
+        val old = Room.decode("rev 2\nspot $u1 front 0 0 0 -\n")
+        assertEquals("main", old.id)
+        assertEquals("", old.name)
+        assertEquals(2, old.rev)
+        assertTrue(Room.validId("bedroom-2"))
+        assertFalse(Room.validId("Bedroom"))
     }
 }

@@ -1,10 +1,13 @@
 package io.github.bogdanr.polyorama.agent
 
 import android.app.Activity
+import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -16,7 +19,9 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
+import android.widget.TextView
 import io.github.bogdanr.polyorama.agent.launcher.AppPickerActivity
 import io.github.bogdanr.polyorama.agent.launcher.Apps
 import io.github.bogdanr.polyorama.agent.launcher.CometView
@@ -394,6 +399,7 @@ class HomeActivity : Activity(), Cluster.Listener {
     }
 
     override fun onDestroy() {
+        hideCodeOverlay()
         if (instance === this) instance = null
         cluster?.removeListener(this)
         AgentService.instance?.roomOrNull?.offChange(roomChanged)
@@ -975,6 +981,70 @@ class HomeActivity : Activity(), Cluster.Listener {
         identifyUntil = SystemClock.uptimeMillis() + ms
         render()
         handler.postDelayed({ render() }, ms + 100)
+        // The idle view only draws while it is the visible layer; a running scene covers it. The
+        // phone's first setup reads this code, so it must show over anything (phone-remote S1.6).
+        codeOverlay(code, label, ms)
+    }
+
+    private var codeDialog: Dialog? = null
+
+    /**
+     * The pairing card must be readable over a running scene. A sub-panel window sits *below* the
+     * parent window and therefore below the scene surface (the scene drew over the card), so this
+     * is a dialog: a separate top-level window, above everything the activity shows.
+     */
+    private fun codeOverlay(code: String, label: String, ms: Long) {
+        hideCodeOverlay()
+        val v = TextView(this).apply {
+            text = "$code\n$label"
+            setTextColor(Design.TEXT)
+            textSize = 34f
+            typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            setLineSpacing(0f, 1.5f)
+            setPadding(90, 60, 90, 60)
+            // A black card is invisible over a dark scene, so it carries a hairline in the wall's
+            // accent: the card reads as a card on any content.
+            background = GradientDrawable().apply {
+                cornerRadius = 28f
+                // Fully opaque: even 2 % transparency let the scene's own start hint
+                // ("Gathering the photos…") show through the code.
+                setColor(Color.BLACK)
+                setStroke(3, Design.accent(prefs.wall))
+            }
+        }
+        // A fixed width: a wrap-content dialog is as narrow as the platform likes and the label
+        // broke onto a second line ("Polyorama ·" / "Pixel").
+        val cardW = (resources.displayMetrics.widthPixels * 0.62f).toInt()
+        try {
+            val d = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
+            d.setContentView(v)
+            d.setCancelable(false)
+            d.window?.apply {
+                setFlags(
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                )
+                setDimAmount(0f)
+                setGravity(Gravity.CENTER)
+                setLayout(cardW, WRAP_CONTENT)
+            }
+            d.show()
+            codeDialog = d
+            handler.postDelayed({ if (codeDialog === d) hideCodeOverlay() }, ms)
+        } catch (e: Exception) {
+            AgentLog.add("auth: pairing card: ${e.message}")
+        }
+    }
+
+    private fun hideCodeOverlay() {
+        val d = codeDialog ?: return
+        codeDialog = null
+        try { d.dismiss() } catch (e: Exception) { /* gone */ }
     }
 
     private var identifyUntil = 0L
@@ -989,33 +1059,29 @@ class HomeActivity : Activity(), Cluster.Listener {
         }
     }
 
-    /** Start [d] on every wall with its remembered settings and a fresh seed. */
-    private fun startScene(d: io.github.bogdanr.polyorama.core.scene.SceneDef) {
-        if (d.adult && AgentService.instance?.adultOrNull?.unlocked != true) { menu.flash(getString(R.string.flash_adult_locked)); return }
-        scenePrefs.last = d.id
-        cluster?.startScene(d, scenePrefs.params(d), java.util.Random().nextLong() and 0xFFFF_FFFFL)
-    }
-
-    /** A catalogue item (menu plan v6): a scene, the aurora field or the music visuals; the menu closes. */
+    /**
+     * A catalogue item (menu plan v6): a scene, the ambient field, Pong or the music visuals. One
+     * way in for the wall, the phone, the web UI and HA (phone-remote plan v2, S1.1): [CatalogRunner]
+     * starts it on every wall. A press here is not quiet: the menu closes, as it always did.
+     */
     private fun startItem(id: String) {
         CrashLog.safeMode = false // someone chose something: back to normal
-        if (id == io.github.bogdanr.polyorama.core.catalog.Catalog.AMBIENT) { cluster?.setOverlay(Overlay.AMBIENT); return }
-        if (id == io.github.bogdanr.polyorama.core.catalog.Catalog.PONG) { startPong(); return }
-        Scenes.byId(id)?.let { startScene(it) } ?: menu.flash(getString(R.string.flash_cannot_open))
-    }
-
-    /**
-     * Pong (plan kinect-pong-game v4 Phase 4): only on the wall that has the Kinect. Here when this
-     * unit has the camera; otherwise the wall that has one opens it ("Pong on wall N").
-     */
-    private fun startPong() {
         val svc = AgentService.instance ?: return
-        if (svc.pong.hasCamera()) { openPong(); return }
-        thread(name = "pong-elsewhere") {
-            val wall = svc.pong.openElsewhere()
-            handler.post {
-                menu.flash(if (wall != null) getString(R.string.pong_on_wall, wall + 1) else getString(R.string.card_needs_camera))
+        if (id == io.github.bogdanr.polyorama.core.catalog.Catalog.PONG && !svc.pong.hasCamera()) {
+            // On the wall that has the camera (plan kinect-pong-game v4): a network call, off the main thread.
+            thread(name = "pong-elsewhere") {
+                val r = svc.catalog.start(id, who = "remote", quiet = false)
+                handler.post {
+                    menu.flash(if (r.wall != null) getString(R.string.pong_on_wall, r.wall + 1) else getString(R.string.card_needs_camera))
+                }
             }
+            return
+        }
+        val r = svc.catalog.start(id, who = "remote", quiet = false)
+        when {
+            r.ok -> Unit
+            id == io.github.bogdanr.polyorama.core.catalog.Catalog.PONG -> menu.flash(getString(R.string.card_needs_camera))
+            else -> menu.flash(getString(R.string.flash_cannot_open))
         }
     }
 

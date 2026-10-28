@@ -1,0 +1,434 @@
+{
+ "format": "polyorama.gallery",
+ "version": 1,
+ "id": "space",
+ "name": {
+  "en": "The Universe from NASA and ESA",
+  "ro": "Universul văzut de NASA și ESA"
+ },
+ "description": {
+  "en": "A journey outward from Earth: the Apollo Moon, the Sun and planets, the nebulae where stars are born and die, and galaxies billions of light-years deep, through the eyes of Apollo, Cassini, Hubble and Webb.",
+  "ro": "O călătorie dinspre Pământ spre adânc: Luna din misiunile Apollo, Soarele și planetele, nebuloasele unde se nasc și mor stele și galaxii aflate la miliarde de ani-lumină, prin ochii lui Apollo, Cassini, Hubble și Webb."
+ },
+ "curator": "Polyorama",
+ "look": {
+  "frame": {
+   "style": "vignette",
+   "color": "#111111",
+   "width": 0.08
+  },
+  "mat": {
+   "color": "#111111",
+   "width": 0.0
+  },
+  "label": {
+   "show": false,
+   "size": 1.0
+  },
+  "perWall": 1,
+  "order": "sequence",
+  "paceS": 240,
+  "brightness": 1.0,
+  "height": 0.98,
+  "medium": "photograph",
+  "tone": "natural"
+ },
+ "items": [
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/The_Blue_Marble,_AS17-148-22727.jpg?width=1920",
+   "title": "The Blue Marble",
+   "artist": "Apollo 17 crew, NASA",
+   "year": "1972",
+   "description": {
+    "en": "The whole Earth, fully lit, from the Mediterranean and Africa down to the Antarctic ice cap, under swirling cloud. The Apollo 17 crew took it on their way to the Moon, about 29,000 km out.",
+    "ro": "Pământul întreg, luminat complet, de la Mediterana și Africa până la calota antarctică, sub nori în vârtej. Echipajul Apollo 17 a fotografiat-o în drum spre Lună, de la circa 29.000 km."
+   },
+   "credit": "NASA · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:The_Blue_Marble,_AS17-148-22727.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Aldrin_Apollo_11_original.jpg?width=1920",
+   "title": "Buzz Aldrin on the Moon",
+   "artist": "Neil Armstrong, NASA",
+   "year": "1969",
+   "description": {
+    "en": "Buzz Aldrin stands on the Sea of Tranquility; his gold visor reflects Neil Armstrong, the lunar module and the photographer's shadow. Armstrong held the camera for most of the walk, so almost every Apollo 11 surface photo shows Aldrin.",
+    "ro": "Buzz Aldrin stă pe Marea Liniștii, iar viziera lui aurie îl reflectă pe Neil Armstrong, modulul lunar și umbra fotografului. Armstrong a ținut aparatul aproape tot timpul, așa că aproape toate fotografiile Apollo 11 de pe suprafață îl arată pe Aldrin."
+   },
+   "credit": "NASA · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Aldrin_Apollo_11_original.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Buzz_Aldrin's_bootprint_on_the_Moon,_AS11-40-5878.jpg?width=1920",
+   "title": "Bootprint on the Moon",
+   "artist": "Buzz Aldrin, NASA",
+   "year": "1969",
+   "description": {
+    "en": "A single bootprint pressed into the fine grey lunar dust. Aldrin photographed it to study how the soil behaves; with no wind or rain, such prints can last for millions of years.",
+    "ro": "O singură urmă de bocanc imprimată în praful lunar fin și cenușiu. Aldrin a fotografiat-o ca să studieze cum se comportă solul; fără vânt și ploaie, asemenea urme pot dura milioane de ani."
+   },
+   "credit": "NASA · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Buzz_Aldrin's_bootprint_on_the_Moon,_AS11-40-5878.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/The_Sun_by_the_Atmospheric_Imaging_Assembly_of_NASA's_Solar_Dynamics_Observatory_-_20100819.jpg?width=1920",
+   "title": "The Sun in Extreme Ultraviolet",
+   "artist": "NASA Solar Dynamics Observatory",
+   "year": "2010",
+   "description": {
+    "en": "The Sun in extreme ultraviolet light, which picks out helium gas at about 50,000 °C in its lower atmosphere, with bright active regions and loops on the rim. The Solar Dynamics Observatory has photographed the whole disc every few seconds since 2010.",
+    "ro": "Soarele în ultraviolet extrem, lumină care scoate în evidență heliul la circa 50.000 °C din atmosfera lui joasă, cu regiuni active strălucitoare și bucle la margine. Observatorul Solar Dynamics fotografiază discul întreg la câteva secunde, din 2010."
+   },
+   "credit": "NASA/SDO (AIA) · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:The_Sun_by_the_Atmospheric_Imaging_Assembly_of_NASA's_Solar_Dynamics_Observatory_-_20100819.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/PIA24543-MarsCuriosityRover-SelfPortrait-20210316.jpg?width=1920",
+   "title": "Curiosity at Mont Mercou",
+   "artist": "NASA/JPL-Caltech/MSSS",
+   "year": "2021",
+   "description": {
+    "en": "The Curiosity rover stands beside its fresh drill hole below Mont Mercou, a 6-metre rock outcrop in Gale Crater on Mars. The selfie is stitched from dozens of shots by the camera on the rover's arm, which is why the arm itself is missing.",
+    "ro": "Roverul Curiosity stă lângă gaura proaspăt forată, sub Mont Mercou, o stâncă de 6 metri din craterul Gale, pe Marte. Autoportretul e asamblat din zeci de cadre făcute de camera de pe brațul roverului, de aceea brațul nu se vede."
+   },
+   "credit": "NASA/JPL-Caltech/MSSS · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:PIA24543-MarsCuriosityRover-SelfPortrait-20210316.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Great_red_spot_juno_20170712.jpg?width=1920",
+   "title": "Jupiter's Great Red Spot",
+   "artist": "NASA/JPL-Caltech/SwRI/MSSS, Gerald Eichstädt and Seán Doran",
+   "year": "2017",
+   "description": {
+    "en": "Juno passed about 9,000 km above Jupiter's Great Red Spot, a storm wider than Earth that has been observed for at least 150 years. Citizen scientists processed the raw JunoCam frames and enhanced the colour.",
+    "ro": "Sonda Juno a trecut la circa 9.000 km deasupra Marii Pete Roșii a lui Jupiter, o furtună mai lată decât Pământul, observată de cel puțin 150 de ani. Cadrele brute JunoCam au fost prelucrate de astronomi amatori, cu culorile accentuate."
+   },
+   "credit": "NASA/JPL-Caltech/SwRI/MSSS/Gerald Eichstädt/Seán Doran · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Great_red_spot_juno_20170712.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Saturn_from_Cassini_Orbiter_(2004-10-06).jpg?width=1920",
+   "title": "Saturn",
+   "artist": "NASA/JPL/Space Science Institute",
+   "year": "2004",
+   "description": {
+    "en": "Saturn in natural colour, its rings throwing thin shadows on the cloud tops, assembled from 126 Cassini images taken over about two hours. Cassini had entered orbit around the planet only three months earlier.",
+    "ro": "Saturn în culori naturale, cu inelele aruncând umbre subțiri pe nori, compus din 126 de imagini Cassini făcute în circa două ore. Cassini intrase pe orbită în jurul planetei cu doar trei luni înainte."
+   },
+   "credit": "NASA/JPL/Space Science Institute · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Saturn_from_Cassini_Orbiter_(2004-10-06).jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/The_Day_the_Earth_Smiled_-_PIA17172.jpg?width=1920",
+   "title": "The Day the Earth Smiled",
+   "artist": "NASA/JPL-Caltech/SSI",
+   "year": "2013",
+   "description": {
+    "en": "From inside Saturn's shadow, Cassini sees the planet lit from behind and its rings glowing; Earth is a tiny dot below the rings on the right. People around the world were invited to wave at Saturn at the moment it was taken.",
+    "ro": "Din umbra lui Saturn, Cassini vede planeta luminată din spate și inelele strălucind; Pământul e un punct minuscul sub inele, în dreapta. Oamenii din toată lumea au fost invitați să-i facă cu mâna lui Saturn în clipa fotografierii."
+   },
+   "credit": "NASA/JPL-Caltech/SSI · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:The_Day_the_Earth_Smiled_-_PIA17172.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Pluto_in_True_Color_-_High-Res.jpg?width=1920",
+   "title": "Pluto in True Colour",
+   "artist": "NASA/JHUAPL/SwRI, Alex Parker",
+   "year": "2015",
+   "description": {
+    "en": "Pluto as the eye would see it, with the pale heart-shaped plain of nitrogen ice named Tombaugh Regio. New Horizons took the images during its flyby in July 2015, nine and a half years after launch.",
+    "ro": "Pluto așa cum l-ar vedea ochiul, cu câmpia palidă în formă de inimă, din gheață de azot, numită Tombaugh Regio. New Horizons a făcut imaginile la survolul din iulie 2015, la nouă ani și jumătate după lansare."
+   },
+   "credit": "NASA/Johns Hopkins University APL/Southwest Research Institute/Alex Parker · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Pluto_in_True_Color_-_High-Res.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Pale_Blue_Dot_from_Voyager_1_-_PIA23645.png?width=1920",
+   "title": "Pale Blue Dot Revisited",
+   "artist": "NASA/JPL-Caltech",
+   "year": "1990 (reprocessed 2020)",
+   "description": {
+    "en": "Earth is the faint point inside a band of scattered sunlight, seen by Voyager 1 from about 6 billion km away in 1990. Carl Sagan asked for the picture; NASA reprocessed it for its 30th anniversary.",
+    "ro": "Pământul e punctul abia vizibil dintr-o fâșie de lumină solară împrăștiată, văzut de Voyager 1 în 1990, de la circa 6 miliarde de km. Carl Sagan a cerut fotografia; NASA a reprelucrat-o la împlinirea a 30 de ani."
+   },
+   "credit": "NASA/JPL-Caltech · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Pale_Blue_Dot_from_Voyager_1_-_PIA23645.png"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Eagle_nebula_pillars.jpg?width=1920",
+   "title": "Pillars of Creation (1995)",
+   "artist": "NASA, Jeff Hester and Paul Scowen (Arizona State University)",
+   "year": "1995",
+   "description": {
+    "en": "Columns of cold gas and dust in the Eagle Nebula, about 6,500 light-years away, worn down by light from young stars. The stepped corner comes from the layout of Hubble's camera; the picture made the repaired telescope famous.",
+    "ro": "Coloane de gaz rece și praf în Nebuloasa Vulturului, la circa 6.500 de ani-lumină, roase de lumina stelelor tinere. Colțul în trepte vine din alcătuirea camerei lui Hubble; imaginea a făcut celebru telescopul abia reparat."
+   },
+   "credit": "NASA, Jeff Hester and Paul Scowen (Arizona State University) · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Eagle_nebula_pillars.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Pillars_of_creation_2014_HST_WFC3-UVIS_full-res.jpg?width=1920",
+   "title": "Pillars of Creation (2014)",
+   "artist": "NASA, ESA and the Hubble Heritage Team (STScI/AURA)",
+   "year": "2014",
+   "description": {
+    "en": "Hubble returned to the pillars in 2014 with a newer camera and a wider field, showing their edges sharper and gas evaporating from the tips. Compared with the 1995 view, it reveals small changes over two decades.",
+    "ro": "Hubble a revenit la coloane în 2014, cu o cameră mai nouă și un câmp mai larg, care arată marginile mai clar și gazul evaporându-se din vârfuri. Comparată cu imaginea din 1995, dezvăluie mici schimbări în două decenii."
+   },
+   "credit": "NASA, ESA and the Hubble Heritage Team (STScI/AURA) · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Pillars_of_creation_2014_HST_WFC3-UVIS_full-res.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Pillars_of_Creation_(NIRCam_Image).jpg?width=1920",
+   "title": "Pillars of Creation (Webb, 2022)",
+   "artist": "NASA, ESA, CSA, STScI",
+   "year": "2022",
+   "description": {
+    "en": "In near-infrared light Webb sees through much of the dust, revealing thousands of stars and the red, lava-like edges where new stars are forming. Each pillar is several light-years tall.",
+    "ro": "În infraroșu apropiat, Webb vede prin mare parte din praf și dezvăluie mii de stele și marginile roșii, ca de lavă, unde se nasc stele noi. Fiecare coloană are câțiva ani-lumină înălțime."
+   },
+   "credit": "NASA, ESA, CSA, STScI · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Pillars_of_Creation_(NIRCam_Image).jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/NGC_3372a-full.jpg?width=1920",
+   "title": "Carina Nebula",
+   "artist": "NASA, ESA, N. Smith (UC Berkeley) and the Hubble Heritage Team (STScI/AURA)",
+   "year": "2007",
+   "description": {
+    "en": "A wide view of the Carina Nebula, 7,500 light-years away, where massive young stars carve up the clouds that gave birth to them. Released for Hubble's 17th anniversary, the mosaic spans about 50 light-years.",
+    "ro": "O vedere largă asupra Nebuloasei Carina, la 7.500 de ani-lumină, unde stele tinere și masive sculptează norii din care s-au născut. Publicat la a 17-a aniversare a lui Hubble, mozaicul cuprinde circa 50 de ani-lumină."
+   },
+   "credit": "NASA, ESA, N. Smith (University of California, Berkeley) and the Hubble Heritage Team (STScI/AURA) · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:NGC_3372a-full.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Hubble_captures_view_of_%E2%80%9CMystic_Mountain%E2%80%9D_(heic1007a).jpg?width=1920",
+   "title": "Mystic Mountain",
+   "artist": "NASA, ESA, M. Livio and the Hubble 20th Anniversary Team (STScI)",
+   "year": "2010",
+   "description": {
+    "en": "A pillar of gas and dust three light-years tall in the Carina Nebula, with jets shooting from stars hidden at its peaks. Hubble took it to mark twenty years in orbit.",
+    "ro": "O coloană de gaz și praf înaltă de trei ani-lumină în Nebuloasa Carina, cu jeturi țâșnind din stelele ascunse în vârfurile ei. Hubble a fotografiat-o pentru a marca douăzeci de ani pe orbită."
+   },
+   "credit": "NASA, ESA, M. Livio and the Hubble 20th Anniversary Team (STScI) · Wikimedia Commons, CC BY 4.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Hubble_captures_view_of_%E2%80%9CMystic_Mountain%E2%80%9D_(heic1007a).jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/NASA%E2%80%99s_Webb_Reveals_Cosmic_Cliffs,_Glittering_Landscape_of_Star_Birth.jpg?width=1920",
+   "title": "Cosmic Cliffs in the Carina Nebula",
+   "artist": "NASA, ESA, CSA, STScI",
+   "year": "2022",
+   "description": {
+    "en": "The edge of a cavity in the star-forming region NGC 3324 looks like a mountain range under a starry night sky; the tallest peaks are about seven light-years high. It was among Webb's first images, released on 12 July 2022.",
+    "ro": "Marginea unei cavități din regiunea de formare stelară NGC 3324 seamănă cu un lanț de munți sub un cer înstelat; cele mai înalte vârfuri au circa șapte ani-lumină. A fost printre primele imagini Webb, publicate pe 12 iulie 2022."
+   },
+   "credit": "NASA, ESA, CSA, STScI · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:NASA%E2%80%99s_Webb_Reveals_Cosmic_Cliffs,_Glittering_Landscape_of_Star_Birth.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Southern_Ring_Nebula_by_Webb_Telescope_(2022).jpg?width=1920",
+   "title": "Southern Ring Nebula",
+   "artist": "NASA, ESA, CSA, STScI",
+   "year": "2022",
+   "description": {
+    "en": "A dying star throws off shells of gas and dust, seen in near-infrared about 2,500 light-years away. Webb showed for the first time that the dimmer of the two central stars is the one shedding the dust.",
+    "ro": "O stea pe moarte își aruncă învelișurile de gaz și praf, văzute în infraroșu apropiat, la circa 2.500 de ani-lumină. Webb a arătat pentru prima dată că dintre cele două stele centrale, cea mai slabă e cea care împrăștie praful."
+   },
+   "credit": "NASA, ESA, CSA, STScI · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Southern_Ring_Nebula_by_Webb_Telescope_(2022).jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Rho_Ophiuchi_cloud_complex_(weic2316a).jpg?width=1920",
+   "title": "Rho Ophiuchi",
+   "artist": "NASA, ESA, CSA, STScI, K. Pontoppidan and A. Pagan (STScI)",
+   "year": "2023",
+   "description": {
+    "en": "The nearest star-forming region to Earth, about 390 light-years away, with some 50 young stars no bigger than the Sun lighting their dusty cocoons. It was released for the first anniversary of Webb's science operations.",
+    "ro": "Cea mai apropiată regiune de formare stelară de Pământ, la circa 390 de ani-lumină, cu vreo 50 de stele tinere, nu mai mari decât Soarele, care își luminează coconii de praf. Imaginea a fost publicată la un an de la începutul observațiilor științifice Webb."
+   },
+   "credit": "NASA, ESA, CSA, STScI, K. Pontoppidan (STScI), A. Pagan (STScI) · Wikimedia Commons, CC BY 4.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Rho_Ophiuchi_cloud_complex_(weic2316a).jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Hubble_Sees_a_Horsehead_of_a_Different_Color.jpg?width=1920",
+   "title": "Horsehead Nebula in Infrared",
+   "artist": "NASA, ESA and the Hubble Heritage Team (STScI/AURA)",
+   "year": "2013",
+   "description": {
+    "en": "In infrared light the familiar dark horse's head in Orion becomes a translucent, glowing column of cold gas and dust. Hubble made it for its 23rd anniversary; the nebula is about 1,500 light-years away.",
+    "ro": "În infraroșu, cunoscutul cap de cal întunecat din Orion devine o coloană translucidă și luminoasă de gaz rece și praf. Hubble a realizat imaginea la a 23-a aniversare; nebuloasa se află la circa 1.500 de ani-lumină."
+   },
+   "credit": "NASA, ESA and the Hubble Heritage Team (STScI/AURA) · Wikimedia Commons, CC BY 4.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Hubble_Sees_a_Horsehead_of_a_Different_Color.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Hubble's_28th_birthday_picture_The_Lagoon_Nebula.jpg?width=1920",
+   "title": "Lagoon Nebula",
+   "artist": "NASA, ESA, STScI",
+   "year": "2018",
+   "description": {
+    "en": "The heart of the Lagoon Nebula, 4,000 light-years away, where one huge young star blows away the surrounding gas with its radiation and stellar wind. Hubble released it for its 28th birthday.",
+    "ro": "Inima Nebuloasei Laguna, la 4.000 de ani-lumină, unde o singură stea tânără și uriașă spulberă gazul din jur cu radiația și vântul ei stelar. Hubble a publicat-o la a 28-a aniversare."
+   },
+   "credit": "NASA, ESA, STScI · Wikimedia Commons, CC BY 4.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Hubble's_28th_birthday_picture_The_Lagoon_Nebula.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/NASA_Unveils_Celestial_Fireworks_as_Official_Hubble_25th_Anniversary_Image.jpg?width=1920",
+   "title": "Westerlund 2",
+   "artist": "NASA, ESA, the Hubble Heritage Team (STScI/AURA), A. Nota (ESA/STScI) and the Westerlund 2 Science Team",
+   "year": "2015",
+   "description": {
+    "en": "A cluster of about 3,000 young stars bursts out of its birth cloud in the constellation Carina, some 20,000 light-years away. It was Hubble's official picture for its 25th anniversary.",
+    "ro": "Un roi de circa 3.000 de stele tinere izbucnește din norul în care s-a născut, în constelația Carina, la vreo 20.000 de ani-lumină. A fost imaginea oficială a celei de-a 25-a aniversări Hubble."
+   },
+   "credit": "NASA, ESA, the Hubble Heritage Team (STScI/AURA), A. Nota (ESA/STScI) and the Westerlund 2 Science Team · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:NASA_Unveils_Celestial_Fireworks_as_Official_Hubble_25th_Anniversary_Image.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/NGC_6302_Hubble_2009.full.jpg?width=1920",
+   "title": "Butterfly Nebula",
+   "artist": "NASA, ESA and the Hubble SM4 ERO Team",
+   "year": "2009",
+   "description": {
+    "en": "Gas heated to more than 20,000 °C streams out like wings from a dying star hidden in the dark band at the centre. It was one of the first images from Hubble's new camera after the final servicing mission in 2009.",
+    "ro": "Gaz încălzit la peste 20.000 °C țâșnește ca niște aripi dintr-o stea pe moarte, ascunsă în banda întunecată din centru. A fost una dintre primele imagini ale noii camere Hubble, după ultima misiune de service, din 2009."
+   },
+   "credit": "NASA, ESA and the Hubble SM4 ERO Team · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:NGC_6302_Hubble_2009.full.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/NGC7293_(2004).jpg?width=1920",
+   "title": "Helix Nebula",
+   "artist": "NASA, ESA, C.R. O'Dell (Vanderbilt University), M. Meixner and P. McCullough (STScI)",
+   "year": "2004",
+   "description": {
+    "en": "Shells of gas thrown off by a dying Sun-like star form what looks like a vast eye, about 650 light-years away. The picture combines Hubble images with a wide view from the Cerro Tololo observatory in Chile.",
+    "ro": "Învelișuri de gaz aruncate de o stea pe moarte, asemănătoare Soarelui, formează un fel de ochi uriaș, la circa 650 de ani-lumină. Imaginea combină cadre Hubble cu o vedere largă de la observatorul Cerro Tololo, din Chile."
+   },
+   "credit": "NASA, ESA, C.R. O'Dell (Vanderbilt University), M. Meixner and P. McCullough (STScI) · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:NGC7293_(2004).jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Crab_Nebula.jpg?width=1920",
+   "title": "Crab Nebula",
+   "artist": "NASA, ESA, J. Hester and A. Loll (Arizona State University)",
+   "year": "2005",
+   "description": {
+    "en": "The wreck of a star whose explosion Chinese astronomers recorded in 1054, now about ten light-years across. A neutron star spinning thirty times a second at its centre still powers the glowing filaments.",
+    "ro": "Rămășițele unei stele a cărei explozie a fost consemnată de astronomii chinezi în 1054, late acum de vreo zece ani-lumină. O stea neutronică ce se rotește de treizeci de ori pe secundă, în centru, alimentează încă filamentele luminoase."
+   },
+   "credit": "NASA, ESA, J. Hester and A. Loll (Arizona State University) · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Crab_Nebula.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/V838_Mon_HST.jpg?width=1920",
+   "title": "Light Echo from V838 Monocerotis",
+   "artist": "NASA, ESA and H.E. Bond (STScI)",
+   "year": "2002",
+   "description": {
+    "en": "In 2002 the star V838 Monocerotis briefly flared, and its light spread outward through the dust around it, lighting up shells that were already there. Hubble followed this light echo as it grew over the following years.",
+    "ro": "În 2002, steaua V838 Monocerotis a strălucit brusc, iar lumina ei s-a propagat prin praful din jur, luminând învelișuri care existau deja. Hubble a urmărit acest ecou de lumină cum crește în anii următori."
+   },
+   "credit": "NASA, ESA and H.E. Bond (STScI) · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:V838_Mon_HST.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Andromeda_Galaxy_M31_-_Heic1502a_10k.jpg?width=1920",
+   "title": "Andromeda Galaxy (PHAT panorama)",
+   "artist": "NASA, ESA, J. Dalcanton, B.F. Williams and L.C. Johnson (University of Washington), the PHAT team and R. Gendler",
+   "year": "2015",
+   "description": {
+    "en": "A strip of the Andromeda Galaxy, 2.5 million light-years away, from its bright core out through its spiral arms. The full mosaic, built from thousands of Hubble frames, resolves more than 100 million stars.",
+    "ro": "O fâșie din Galaxia Andromeda, la 2,5 milioane de ani-lumină, de la nucleul strălucitor până la brațele spirale. Mozaicul complet, făcut din mii de cadre Hubble, distinge peste 100 de milioane de stele."
+   },
+   "credit": "NASA, ESA, J. Dalcanton, B.F. Williams and L.C. Johnson (University of Washington), the PHAT team and R. Gendler · Wikimedia Commons, CC BY 4.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Andromeda_Galaxy_M31_-_Heic1502a_10k.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Messier51_sRGB.jpg?width=1920",
+   "title": "Whirlpool Galaxy",
+   "artist": "NASA, ESA, S. Beckwith (STScI) and the Hubble Heritage Team (STScI/AURA)",
+   "year": "2005",
+   "description": {
+    "en": "A spiral galaxy seen face-on, its arms dotted with pink star-forming regions, tugging at its small companion NGC 5195. The pair lies about 31 million light-years away.",
+    "ro": "O galaxie spirală văzută din față, cu brațele presărate de regiuni roz în care se nasc stele, care își trage spre ea mica însoțitoare, NGC 5195. Perechea se află la circa 31 de milioane de ani-lumină."
+   },
+   "credit": "NASA, ESA, S. Beckwith (STScI) and the Hubble Heritage Team (STScI/AURA) · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Messier51_sRGB.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/M104_ngc4594_sombrero_galaxy_hi-res.jpg?width=1920",
+   "title": "Sombrero Galaxy",
+   "artist": "NASA/ESA and the Hubble Heritage Team (STScI/AURA)",
+   "year": "2003",
+   "description": {
+    "en": "The Sombrero Galaxy, seen almost edge-on, with a dark lane of dust across its bright bulge. It is about 28 million light-years away, and the black hole at its centre is about a billion times the mass of the Sun.",
+    "ro": "Galaxia Sombrero, văzută aproape din profil, cu o bandă întunecată de praf peste bulbul strălucitor. Se află la circa 28 de milioane de ani-lumină, iar gaura neagră din centrul ei are cam un miliard de mase solare."
+   },
+   "credit": "NASA/ESA and the Hubble Heritage Team (STScI/AURA) · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:M104_ngc4594_sombrero_galaxy_hi-res.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Antennae_galaxies_xl.jpg?width=1920",
+   "title": "Antennae Galaxies",
+   "artist": "NASA, ESA and the Hubble Heritage Team (STScI/AURA)-ESA/Hubble Collaboration",
+   "year": "2006",
+   "description": {
+    "en": "Two galaxies in collision: their old orange cores, dark dust and bright blue clusters of new stars born from the impact. The pair is about 45 million light-years away; the name comes from long tails of stars seen in wider views.",
+    "ro": "Două galaxii în coliziune: nucleele vechi, portocalii, praful întunecat și roiurile albastre de stele noi născute din impact. Perechea se află la circa 45 de milioane de ani-lumină; numele vine de la cozile lungi de stele vizibile în imaginile mai largi."
+   },
+   "credit": "NASA, ESA and the Hubble Heritage Team (STScI/AURA)-ESA/Hubble Collaboration · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Antennae_galaxies_xl.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Stephan's_Quintet_taken_by_James_Webb_Space_Telescope.jpg?width=1920",
+   "title": "Stephan's Quintet",
+   "artist": "NASA, ESA, CSA, STScI",
+   "year": "2022",
+   "description": {
+    "en": "Five galaxies, four of them locked in a slow gravitational dance about 290 million light-years away; the fifth, on the left, is much closer to us. Webb's mosaic of almost a thousand frames was one of its first images.",
+    "ro": "Cinci galaxii, dintre care patru prinse într-un dans gravitațional lent, la circa 290 de milioane de ani-lumină; a cincea, în stânga, e mult mai aproape de noi. Mozaicul Webb, din aproape o mie de cadre, a fost printre primele sale imagini."
+   },
+   "credit": "NASA, ESA, CSA, STScI · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Stephan's_Quintet_taken_by_James_Webb_Space_Telescope.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Cartwheel_Galaxy_(NIRCam_and_MIRI_Composite_Image)_(weic2211a).jpeg?width=1920",
+   "title": "Cartwheel Galaxy",
+   "artist": "NASA, ESA, CSA, STScI",
+   "year": "2022",
+   "description": {
+    "en": "A smaller galaxy plunged through the Cartwheel, sending a ring of new stars rippling outward like a stone dropped in water. It lies about 500 million light-years away in the constellation Sculptor.",
+    "ro": "O galaxie mai mică a trecut prin Cartwheel și a trimis spre exterior un inel de stele noi, ca valurile unei pietre aruncate în apă. Se află la circa 500 de milioane de ani-lumină, în constelația Sculptorul."
+   },
+   "credit": "NASA, ESA, CSA, STScI · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Cartwheel_Galaxy_(NIRCam_and_MIRI_Composite_Image)_(weic2211a).jpeg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Hubble_ultra_deep_field.jpg?width=1920",
+   "title": "Hubble Ultra Deep Field",
+   "artist": "NASA, ESA, S. Beckwith (STScI) and the HUDF Team",
+   "year": "2004",
+   "description": {
+    "en": "About 10,000 galaxies in a speck of sky in the constellation Fornax, smaller than a grain of sand held at arm's length. Hubble exposed it for about a million seconds between September 2003 and January 2004.",
+    "ro": "Circa 10.000 de galaxii într-un petic de cer din constelația Cuptorul, mai mic decât un fir de nisip ținut la distanța brațului. Hubble l-a expus timp de aproape un milion de secunde, între septembrie 2003 și ianuarie 2004."
+   },
+   "credit": "NASA and ESA · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Hubble_ultra_deep_field.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Webb's_First_Deep_Field.jpg?width=1920",
+   "title": "Webb's First Deep Field (SMACS 0723)",
+   "artist": "NASA, ESA, CSA, STScI",
+   "year": "2022",
+   "description": {
+    "en": "The galaxy cluster SMACS 0723 bends and magnifies the light of much older galaxies behind it, which appear as glowing arcs. Unveiled on 11 July 2022, it was the first full-colour Webb image and took 12.5 hours of exposure.",
+    "ro": "Roiul de galaxii SMACS 0723 curbează și mărește lumina unor galaxii mult mai vechi, aflate în spatele lui, care apar ca arcuri luminoase. Prezentată pe 11 iulie 2022, a fost prima imagine color completă de la Webb, cu 12,5 ore de expunere."
+   },
+   "credit": "NASA, ESA, CSA, STScI · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Webb's_First_Deep_Field.jpg"
+  }
+ ]
+}

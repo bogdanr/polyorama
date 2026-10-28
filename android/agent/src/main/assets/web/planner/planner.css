@@ -252,3 +252,26 @@ tbody tr { cursor: pointer; } tbody tr:hover { background: #151719; }
 .ovnote.k a { color: #ff7b7b; } .ovnote.i a { color: #ffb54a; }
 .list.devs li > .dim { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list.devs li .eye { margin-left: 4px; flex: none; }
+
+/* ---- Inside the web UI (one-app plan): the shell has the navigation; the plan's state chip ---- */
+@media (min-width: 761px) { .embed .app { grid-template-rows: 44px 1fr; } }
+@media (max-width: 760px) { .embed .app { grid-template-rows: 48px 52vh auto; } }
+.top .docname { color: var(--text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 30vw; }
+.syncchip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.syncchip i { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; }
+.syncchip.saved i { background: #A6E86B; }
+.syncchip.saving i { background: var(--accent); animation: syncpulse 1s ease-in-out infinite alternate; }
+.syncchip.draft, .syncchip.offline, .syncchip.signin { color: var(--warn); }
+.syncchip.draft i, .syncchip.offline i, .syncchip.signin i { background: var(--warn); }
+.syncchip.conflict, .syncchip.error { color: var(--alert); }
+.syncchip.conflict i, .syncchip.error i { background: var(--alert); }
+@keyframes syncpulse { to { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .syncchip.saving i { animation: none; } }
+.conflict { margin: 10px 12px 0; padding: 10px 12px; border: 1px solid #5a2a24; background: #1d0e0b; border-radius: 12px; display: grid; gap: 6px; }
+.conflict .btns { display: flex; gap: 6px; justify-content: flex-end; }
+@media (max-width: 760px) { .syncchip { font-size: 0; gap: 0; } .syncchip i { width: 9px; height: 9px; } }
+.conflict.differ { border-color: #5a4422; background: #1d160b; }
+
+/* Folded side panel (wide screens): the views take the whole width. */
+@media (min-width: 761px) { .app.nopanel { grid-template-columns: 1fr 0; } .app.nopanel > .panel { display: none; } }
+@media (max-width: 760px) { .paneltoggle { display: none; } }

@@ -25,11 +25,13 @@ class BodyTrackerTest {
         var pelvis = floatArrayOf(0f, 1.0f, 2.5f)
         var hands = arrayOf(floatArrayOf(-0.25f, 1.0f, 2.5f), floatArrayOf(0.25f, 1.0f, 2.5f))
         var feet = arrayOf(floatArrayOf(-0.12f, 0.02f, 2.5f), floatArrayOf(0.12f, 0.02f, 2.5f))
+        var shoulders = arrayOf(floatArrayOf(-0.18f, 1.45f, 2.5f), floatArrayOf(0.18f, 1.45f, 2.5f))
+        var knees = arrayOf(floatArrayOf(-0.1f, 0.5f, 2.5f), floatArrayOf(0.1f, 0.5f, 2.5f))
         var handSeen = booleanArrayOf(true, true)
         var height = 1.75f
         fun moveAll(dx: Float, dy: Float = 0f, dz: Float = 0f, feetToo: Boolean = true) {
             x += dx; z += dz
-            for (p in listOf(head, pelvis) + hands.toList() + (if (feetToo) feet.toList() else emptyList())) { p[0] += dx; p[1] += dy; p[2] += dz }
+            for (p in listOf(head, pelvis) + hands.toList() + shoulders.toList() + (if (feetToo) feet.toList() + knees.toList() else emptyList())) { p[0] += dx; p[1] += dy; p[2] += dz }
         }
     }
 
@@ -47,7 +49,8 @@ class BodyTrackerTest {
                 room.toCamera(p[0] + n(), p[1] + n(), p[2] + n(), cam)
                 return BodyFrame.XPoint(cam[0], cam[1], cam[2], 0.5f, 0.5f, if (ok) 1f else 0f)
             }
-            val pts = listOf(xp(b.head), xp(b.hands[0], b.handSeen[0]), xp(b.hands[1], b.handSeen[1]), xp(b.pelvis), xp(b.feet[0]), xp(b.feet[1]))
+            val pts = listOf(xp(b.head), xp(b.hands[0], b.handSeen[0]), xp(b.hands[1], b.handSeen[1]), xp(b.pelvis), xp(b.feet[0]), xp(b.feet[1]),
+                xp(b.shoulders[0]), xp(b.shoulders[1]), xp(b.knees[0]), xp(b.knees[1]))
             val camFloor = room.toCamera(b.x, 0f, b.z)
             val zero = BodyFrame.Point(0f, 0f, 0f, 0f, 0f)
             val person = BodyFrame.Person(id0 + k, 1, BodyFrame.F_HEAD or BodyFrame.F_CHILD_KNOWN, camFloor[0], camFloor[2], b.z, 0f, 0f, 0.5f, 0.5f,
@@ -92,6 +95,25 @@ class BodyTrackerTest {
         var left = emptyList<BodyEvent>()
         repeat((EventTuning.leaveMs / 33 + 3).toInt()) { left = left + tr.update(frame()) }
         assertEquals(1, left.of(Kind.LEFT).size)
+    }
+
+    @Test fun liftedLegReadAsAHandIsNoFlick() {
+        val (tr, b) = settled()
+        // the Kinect's hand slot lands on the lifted knee (p1 2026-10-19: "hand fast" for a leg)
+        val ev = tr.run(b, 8) {
+            b.knees[1][1] += 0.08f; b.knees[1][2] -= 0.06f
+            b.hands[1] = b.knees[1].copyOf()
+        }
+        assertTrue(ev.of(Kind.FLICK).isEmpty(), "a lifted leg gave flicks: ${ev.of(Kind.FLICK)}")
+    }
+
+    @Test fun shouldersAndKneesAreTracked() {
+        val (tr, _) = settled()
+        val p = assertNotNull(tr.person(1))
+        for (k in intArrayOf(Staples.SHOULDER0, Staples.SHOULDER1, Staples.KNEE0, Staples.KNEE1))
+            assertTrue(p.points[k].seen, "point $k not seen")
+        assertEquals(1.45f, p.points[Staples.SHOULDER0].pos[1], 0.02f)
+        assertEquals(0.5f, p.points[Staples.KNEE1].pos[1], 0.02f)
     }
 
     @Test fun stillNoisyPersonFiresNothing() {

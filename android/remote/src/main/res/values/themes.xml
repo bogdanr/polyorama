@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Pure black, like the walls: the phone UI is the same surface as the projector. -->
+    <style name="Theme.Polyorama" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:navigationBarColor">#000000</item>
+        <item name="android:colorAccent">#3FD8E8</item>
+        <item name="android:textColorPrimary">#D9D9D9</item>
+        <item name="android:textColorSecondary">#6E6E6E</item>
+    </style>
+</resources>

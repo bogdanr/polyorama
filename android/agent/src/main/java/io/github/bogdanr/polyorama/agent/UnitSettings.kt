@@ -9,6 +9,7 @@ import io.github.bogdanr.polyorama.core.cluster.Keys
 import io.github.bogdanr.polyorama.core.cluster.SettingDef
 import io.github.bogdanr.polyorama.core.cluster.SettingScope
 import io.github.bogdanr.polyorama.core.cluster.SettingsRegistry
+import io.github.bogdanr.polyorama.core.cluster.ToolDef
 import java.util.TimeZone
 
 /**
@@ -131,7 +132,7 @@ class UnitSettings(private val svc: AgentService) {
     private fun unitValue(key: String): String? = when (key) {
         "name" -> prefs.name
         "wall" -> prefs.wall.toString()
-        "power_on" -> runCatching { TvSystem.POWER_MODES[TvSystem.getPowerMode()] }.getOrNull()
+        "power_on" -> TvSystem.readPowerMode(svc)?.let { TvSystem.POWER_MODES[it] }
             ?: TvSystem.POWER_MODES[agent.getInt("power_on_mode", 1)]
         "pic_mode" -> runCatching { TvSystem.getPictureMode() }.getOrNull()?.takeIf { it in TvSystem.PICTURE_MODES }
         "mirror" -> runCatching { TvSystem.MIRRORS.getOrNull(TvSystem.getMirror()) }.getOrNull()
@@ -175,9 +176,51 @@ class UnitSettings(private val svc: AgentService) {
                 "value" to effective(d.key),
                 "cluster_value" to (if (d.scope == SettingScope.INHERIT) svc.store.effectiveCluster(d.key) else null),
                 "source" to source(d),
+                "category" to d.category, "section" to d.section, "order" to d.order,
+                "kind" to "setting",
             )
         },
+        // The information architecture (settings-ia plan v1): categories → sections → rows, with
+        // action rows (identify, calibrate, logs, …) in place. The phone, the web UI and the wall's
+        // own Settings all render this one payload, so the three screens cannot drift apart.
+        "tree" to tree(),
         "keystone" to keystone(),
+    )
+
+    private fun tree(): List<Json.Obj> = SettingsRegistry.layout().map { c ->
+        Json.obj(
+            "id" to c.id,
+            "label" to SettingsRegistry.Category.label[c.id],
+            "sections" to c.sections.map { s ->
+                Json.obj(
+                    "id" to s.id,
+                    "label" to SettingsRegistry.Section.label[s.id],
+                    "rows" to s.rows.map { row ->
+                        when (row) {
+                            is SettingDef -> settingRow(row)
+                            is ToolDef -> Json.obj(
+                                "kind" to "tool", "id" to row.id, "title" to row.title,
+                                "action" to row.action, "unit" to row.unit, "order" to row.order,
+                            )
+                            else -> error("unexpected settings row $row")
+                        }
+                    },
+                )
+            },
+        )
+    }
+
+    private fun settingRow(d: SettingDef): Json.Obj = Json.obj(
+        "kind" to "setting", "id" to d.key, "key" to d.key,
+        "title" to (SettingsRegistry.title[d.key] ?: d.key),
+        "scope" to d.scope.name.lowercase(), "type" to d.type.name.lowercase(),
+        "default" to d.default, "options" to d.options.ifEmpty { null },
+        "min" to (if (d.type == SettingDef.Type.INT || d.type == SettingDef.Type.TEXT) d.min else null),
+        "max" to (if (d.type == SettingDef.Type.INT || d.type == SettingDef.Type.TEXT) d.max else null),
+        "note" to d.note, "order" to d.order,
+        "value" to effective(d.key),
+        "cluster_value" to (if (d.scope == SettingScope.INHERIT) svc.store.effectiveCluster(d.key) else null),
+        "source" to source(d),
     )
 
     // ---- Changes --------------------------------------------------------------------------------
@@ -260,8 +303,8 @@ class UnitSettings(private val svc: AgentService) {
                 "power_on" -> {
                     val mode = TvSystem.POWER_MODES.entries.first { it.value == v }.key
                     agent.edit().putInt("power_on_mode", mode).apply()
-                    TvSystem.ensurePowerMode(mode)
-                    if (TvSystem.getPowerMode() != mode) return "tvserver did not take it"
+                    TvSystem.ensurePowerMode(svc, mode)
+                    if (TvSystem.readPowerMode(svc) != mode) return "tvserver did not take it"
                 }
                 "pic_mode" -> TvSystem.setPictureMode(v)
                 "mirror" -> {

@@ -1,0 +1,595 @@
+{
+ "format": "polyorama.gallery",
+ "version": 1,
+ "id": "pictori-romani",
+ "name": {
+  "en": "Romanian Painters",
+  "ro": "Pictori români"
+ },
+ "description": {
+  "en": "Romanian painting from Aman and Grigorescu to Luchian, Tonitza and Petrașcu: village roads, flowers, faces and the light of the Danube plain.",
+  "ro": "Pictura românească de la Aman și Grigorescu la Luchian, Tonitza și Petrașcu: drumuri de țară, flori, chipuri și lumina câmpiei dunărene."
+ },
+ "curator": "Polyorama",
+ "look": {
+  "frame": {
+   "color": "#6b4a2b",
+   "style": "period"
+  },
+  "mat": {
+   "color": "#ebe3d0",
+   "width": 0
+  },
+  "label": {
+   "show": true,
+   "size": 1.0
+  },
+  "perWall": 1,
+  "order": "shuffle",
+  "paceS": 180,
+  "brightness": 1.0,
+  "medium": "painting",
+  "school": "romanian"
+ },
+ "items": [
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Vlad_l'Empaleur_by_Theodor_Aman.jpg?width=1280",
+   "title": "Vlad Țepeș și solii turci",
+   "artist": "Theodor Aman",
+   "year": "1862–63",
+   "description": {
+    "en": "Vlad the Impaler receives the Sultan's envoys, who refused to bare their heads, and has their turbans nailed on. History painting as national drama.",
+    "ro": "Vlad Țepeș îi primește pe solii sultanului, care refuzaseră să-și descopere capetele, și poruncește să le fie bătute turbanele în cuie. Istorie ca dramă națională."
+   },
+   "credit": "Muzeul Național de Artă al României, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Vlad_l'Empaleur_by_Theodor_Aman.jpg",
+   "size": [
+    142.5,
+    108.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Theodor_Aman_-_Serata_la_Palatul_Stirbey_(cropped_out_frame).jpg?width=1280",
+   "title": "Serată la Palatul Știrbey",
+   "artist": "Theodor Aman",
+   "description": {
+    "en": "An evening party in a Bucharest palace: candlelight, gowns, music and conversation. Aman painted the elegant society of his day with an insider's eye.",
+    "ro": "O serată într-un palat bucureștean: lumânări, rochii, muzică și conversație. Aman a pictat societatea elegantă a vremii cu ochiul celui din interior."
+   },
+   "credit": "Muzeul Theodor Aman, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Theodor_Aman_-_Serata_la_Palatul_Stirbey_(cropped_out_frame).jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Theodor_Aman_-_Doamn%C4%83_citind_(Femeie_%C3%AEn_vernil)_(cropped_out_frame).jpg?width=960",
+   "title": "Doamnă citind (Femeie în vernil)",
+   "artist": "Theodor Aman",
+   "description": {
+    "en": "A lady in a pale green gown absorbed in her book. The founder of Romania's first school of fine arts at his most intimate.",
+    "ro": "O doamnă în rochie vernil, cufundată în lectură. Fondatorul primei școli de arte frumoase din România, în registrul său cel mai intim."
+   },
+   "credit": "Muzeul Theodor Aman, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Theodor_Aman_-_Doamn%C4%83_citind_(Femeie_%C3%AEn_vernil)_(cropped_out_frame).jpg",
+   "size": [
+    15.1,
+    23.1
+   ],
+   "year": "1879"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Nicolae_Grigorescu_-_Car_cu_boi_(6).jpg?width=1280",
+   "title": "Car cu boi",
+   "artist": "Nicolae Grigorescu",
+   "year": "1903",
+   "description": {
+    "en": "An ox cart on a dusty road under a pale, wide sky. Grigorescu painted this motif many times; it became the emblem of the Romanian countryside.",
+    "ro": "Un car cu boi pe un drum prăfuit, sub un cer larg și palid. Grigorescu a pictat motivul de multe ori; a devenit emblema satului românesc."
+   },
+   "credit": "Muzeul Național de Artă al României, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Nicolae_Grigorescu_-_Car_cu_boi_(6).jpg",
+   "size": [
+    70.0,
+    51.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Nicolae_Grigorescu_-_Fete_lucrand_la_poarta.jpg?width=1280",
+   "title": "Fete lucrând la poartă",
+   "artist": "Nicolae Grigorescu",
+   "year": "1885–1890",
+   "description": {
+    "en": "Peasant girls spinning wool at a wooden gate, sunlight on white blouses. Barbizon lessons applied to Romanian village life.",
+    "ro": "Fete de la țară torc lână la o poartă de lemn, cu soarele pe iile albe. Lecțiile de la Barbizon aplicate vieții satului românesc."
+   },
+   "credit": "Muzeul Național de Artă al României, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Nicolae_Grigorescu_-_Fete_lucrand_la_poarta.jpg",
+   "size": [
+    62.5,
+    42.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Nicolae_Grigorescu_-_Taranca_torcand_pe_drum_de_tara.jpg?width=1280",
+   "title": "Țărancă torcând pe drum de țară",
+   "artist": "Nicolae Grigorescu",
+   "year": "1907",
+   "description": {
+    "en": "A peasant woman spins as she walks along a country road. Painted in the last year of his life, light and quick as a sketch.",
+    "ro": "O țărancă toarce mergând pe un drum de țară. Pictat în ultimul an al vieții, ușor și rapid ca o schiță."
+   },
+   "credit": "Muzeul Național de Artă al României, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Nicolae_Grigorescu_-_Taranca_torcand_pe_drum_de_tara.jpg",
+   "size": [
+    45.0,
+    24.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Nicolae_Grigorescu_-_Atacul_de_la_Smardan_-_Muzeul_National_de_Arta_al_Romaniei.jpg?width=1280",
+   "title": "Atacul de la Smârdan",
+   "artist": "Nicolae Grigorescu",
+   "year": "1885",
+   "description": {
+    "en": "Romanian infantry storm the Ottoman redoubt at Smârdan in 1878. Grigorescu followed the army as a war painter and saw it first-hand.",
+    "ro": "Infanteria română atacă reduta otomană de la Smârdan, în 1878. Grigorescu a însoțit armata ca pictor de front și a văzut totul cu ochii lui."
+   },
+   "credit": "Muzeul Național de Istorie a României, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Nicolae_Grigorescu_-_Atacul_de_la_Smardan_-_Muzeul_National_de_Arta_al_Romaniei.jpg",
+   "size": [
+    330.0,
+    253.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Nicolae_Grigorescu_-_Doroban%C8%9Bul_(cropped_out_frame).jpg?width=960",
+   "title": "Dorobanțul",
+   "artist": "Nicolae Grigorescu",
+   "description": {
+    "en": "A young Romanian infantryman of the War of Independence stands alone in his greatcoat and plumed cap, against a grey sky.",
+    "ro": "Un tânăr dorobanț din Războiul de Independență stă singur, în manta și cu căciula cu pană, pe fundalul unui cer cenușiu."
+   },
+   "credit": "Muzeul Colecțiilor de Artă, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Nicolae_Grigorescu_-_Doroban%C8%9Bul_(cropped_out_frame).jpg",
+   "year": "1877"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Nicolae_Grigorescu_-_Strada_din_Vitr%C3%A9_(c._1879-1886).jpg?width=1280",
+   "title": "Stradă din Vitré",
+   "artist": "Nicolae Grigorescu",
+   "year": "c. 1879–1886",
+   "description": {
+    "en": "A narrow street of old half-timbered houses in Brittany, bathed in soft daylight. From Grigorescu's French years.",
+    "ro": "O stradă îngustă cu case vechi în paiantă din Bretania, scăldată într-o lumină blândă. Din anii francezi ai lui Grigorescu."
+   },
+   "credit": "Muzeul Național Brukenthal, Sibiu · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Nicolae_Grigorescu_-_Strada_din_Vitr%C3%A9_(c._1879-1886).jpg",
+   "size": [
+    65.0,
+    53.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Self-Portrait_Ion_Andreescu_1882.jpg?width=1280",
+   "title": "Autoportret",
+   "artist": "Ion Andreescu",
+   "year": "1882",
+   "description": {
+    "en": "Painted in the year of his death from tuberculosis, at 32. A grave, steady look from one of Romanian painting's great might-have-beens.",
+    "ro": "Pictat în anul morții sale, de tuberculoză, la 32 de ani. O privire gravă și fermă a unuia dintre marile talente frânte ale picturii românești."
+   },
+   "credit": "Muzeul Național de Artă al României, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Self-Portrait_Ion_Andreescu_1882.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Ion_Andreescu_-_Femeie_%C3%AEn_p%C4%83dure_(1880).jpg?width=1280",
+   "title": "Femeie în pădure",
+   "artist": "Ion Andreescu",
+   "year": "1880",
+   "description": {
+    "en": "A small figure among tall trees, painted in muted greens and browns. Andreescu learned from Barbizon but kept his own quiet melancholy.",
+    "ro": "O siluetă mică printre copaci înalți, pictată în verzuri și bruni stinși. Andreescu a învățat de la Barbizon, dar și-a păstrat melancolia lui discretă."
+   },
+   "credit": "Muzeul Național Brukenthal, Sibiu · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Ion_Andreescu_-_Femeie_%C3%AEn_p%C4%83dure_(1880).jpg",
+   "size": [
+    65.5,
+    95.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Ion_Andreescu_-_St%C3%A2nci_%C5%9Fi_mesteceni.jpg?width=1280",
+   "title": "Stânci și mesteceni",
+   "artist": "Ion Andreescu",
+   "description": {
+    "en": "White birch trunks against grey rock, a study of textures and cool light. Landscape reduced to a few honest elements.",
+    "ro": "Trunchiuri albe de mesteacăn pe piatra cenușie, un studiu de texturi și lumină rece. Peisajul redus la câteva elemente sincere."
+   },
+   "credit": "Muzeul Național de Artă al României, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Ion_Andreescu_-_St%C3%A2nci_%C5%9Fi_mesteceni.jpg",
+   "size": [
+    46.5,
+    60.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Luchian_-_Anemone.jpg?width=1280",
+   "title": "Anemone",
+   "artist": "Ștefan Luchian",
+   "year": "1905–1907",
+   "description": {
+    "en": "A jug of anemones in red, white and violet, painted when illness had nearly paralysed him. The best-loved flowers in Romanian art.",
+    "ro": "O ulcică de anemone roșii, albe și violete, pictată când boala aproape îl paralizase. Cele mai iubite flori din arta românească."
+   },
+   "credit": "Muzeul Național de Artă al României, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Luchian_-_Anemone.jpg",
+   "size": [
+    43.0,
+    42.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/%C8%98tefan_Luchian_-_Safta_Flor%C4%83reasa,_1901.jpg?width=1280",
+   "title": "Safta florăreasa",
+   "artist": "Ștefan Luchian",
+   "year": "1901",
+   "description": {
+    "en": "A Bucharest flower seller with her basket, in watercolour and pencil. Luchian gives a street vendor the dignity of a portrait.",
+    "ro": "O florăreasă bucureșteană cu coșul ei, în acuarelă și creion. Luchian îi dă unei vânzătoare de stradă demnitatea unui portret."
+   },
+   "credit": "Muzeul Național de Artă al României, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:%C8%98tefan_Luchian_-_Safta_Flor%C4%83reasa,_1901.jpg",
+   "size": [
+    64.7,
+    96.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Stefan_Luchian_-_Lautul.jpg?width=1280",
+   "title": "Lăutul",
+   "artist": "Ștefan Luchian",
+   "description": {
+    "en": "A mother washes her little girl's hair over a wooden trough, roses on the wall behind. An everyday moment, painted with tenderness.",
+    "ro": "O mamă își spală fetița pe cap deasupra unei albii de lemn, cu trandafiri pe peretele din spate. Un moment obișnuit, pictat cu tandrețe."
+   },
+   "credit": "Muzeul Național de Artă al României, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Stefan_Luchian_-_Lautul.jpg",
+   "size": [
+    70.0,
+    100.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Salciile_din_Chiajna-Stefan_Luchian.jpg?width=1280",
+   "title": "Sălciile de la Chiajna",
+   "artist": "Ștefan Luchian",
+   "year": "1905",
+   "description": {
+    "en": "Willows bend over the water near Bucharest in shimmering green light. Luchian's landscapes are as alive as his flowers.",
+    "ro": "Sălcii aplecate peste apă lângă București, într-o lumină verde, vibrantă. Peisajele lui Luchian sunt la fel de vii ca florile lui."
+   },
+   "credit": "Muzeul de Artă Cluj-Napoca · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Salciile_din_Chiajna-Stefan_Luchian.jpg",
+   "size": [
+    55.0,
+    45.8
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Stefan_Luchian_-_Fantana_la_Brebu.jpg?width=1280",
+   "title": "Fântâna la Brebu",
+   "artist": "Ștefan Luchian",
+   "year": "1908",
+   "description": {
+    "en": "A village well in the Prahova hills, painted in bright summer colour. Brebu was one of Luchian's favourite places to work.",
+    "ro": "O fântână de sat pe dealurile Prahovei, pictată în culori luminoase de vară. Brebu era unul dintre locurile preferate de lucru ale lui Luchian."
+   },
+   "credit": "Muzeul Național de Artă al României, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Stefan_Luchian_-_Fantana_la_Brebu.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Stefan_Luchian_-_Mos_Nicolae_cobzarul_(1).jpg?width=1280",
+   "title": "Moș Nicolae cobzarul",
+   "artist": "Ștefan Luchian",
+   "year": "1906",
+   "description": {
+    "en": "An old street musician with his cobza, white beard and tired eyes. Luchian painted the poor of Bucharest with deep sympathy.",
+    "ro": "Un bătrân lăutar cu cobza, barba albă și ochii obosiți. Luchian i-a pictat pe săracii Bucureștiului cu o adâncă simpatie."
+   },
+   "credit": "Muzeul Național de Artă al României, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Stefan_Luchian_-_Mos_Nicolae_cobzarul_(1).jpg",
+   "size": [
+    69.5,
+    81.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Self-Portrait_Stefan_Luchian.jpg?width=1280",
+   "title": "Autoportret",
+   "artist": "Ștefan Luchian",
+   "year": "1905–1907",
+   "description": {
+    "en": "The painter looks at himself frankly, already marked by the illness that would confine him to a chair.",
+    "ro": "Pictorul se privește direct, deja marcat de boala care avea să-l țintuiască într-un fotoliu."
+   },
+   "credit": "Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Self-Portrait_Stefan_Luchian.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Octav_Bancila_-_1907.jpg?width=1280",
+   "title": "1907",
+   "artist": "Octav Băncilă",
+   "year": "1907",
+   "description": {
+    "en": "A peasant in the great revolt of 1907, defiant and desperate. The painting that made Băncilă the chronicler of Romanian rural misery.",
+    "ro": "Un țăran din marea răscoală din 1907, sfidător și disperat. Tabloul care l-a făcut pe Băncilă cronicarul suferinței satului românesc."
+   },
+   "credit": "Muzeul Național de Istorie a României, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Octav_Bancila_-_1907.jpg",
+   "size": [
+    88.5,
+    130.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Nicolae_Vermont_-_Femei_juc%C3%A2nd_c%C4%83r%C8%9Bi_-_1911_(cropped_out_frame).jpg?width=1280",
+   "title": "Femei jucând cărți",
+   "artist": "Nicolae Vermont",
+   "year": "1911",
+   "description": {
+    "en": "Women around a card table in a warm interior, faces lit by concentration and gossip. Vermont was a founder of the Tinerimea artistică society.",
+    "ro": "Femei în jurul unei mese de cărți, într-un interior cald, cu chipuri luminate de concentrare și bârfă. Vermont a fost unul dintre fondatorii Tinerimii artistice."
+   },
+   "credit": "Muzeul Evreiesc, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Nicolae_Vermont_-_Femei_juc%C3%A2nd_c%C4%83r%C8%9Bi_-_1911_(cropped_out_frame).jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Nicolae_Vermont_-_Sala_de_a%C8%99teptare_-_1916_(cropped_out_frame).jpg?width=1280",
+   "title": "Sala de așteptare",
+   "artist": "Nicolae Vermont",
+   "year": "1916",
+   "description": {
+    "en": "Women and a child doze among their bundles in a waiting room during the war years. A quiet, humane record of an uncertain time.",
+    "ro": "Femei și un copil ațipesc printre bocceluțe într-o sală de așteptare, în anii războiului. O mărturie liniștită și omenoasă a unei vremi nesigure."
+   },
+   "credit": "Muzeul Evreiesc, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Nicolae_Vermont_-_Sala_de_a%C8%99teptare_-_1916_(cropped_out_frame).jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/The_Forester's_Daughter_Nicolae_Tonitza.jpg?width=1280",
+   "title": "Fata pădurarului",
+   "artist": "Nicolae Tonitza",
+   "year": "1925",
+   "description": {
+    "en": "A girl in a red dress and white cap, framed by green leaves, with huge dark eyes. Tonitza's children, with their wide, wistful gaze, are instantly recognisable.",
+    "ro": "O fetiță în rochie roșie și bonetă albă, încadrată de frunze verzi, cu ochi mari și negri. Copiii lui Tonitza, cu privirea lor mare și visătoare, se recunosc imediat."
+   },
+   "credit": "Muzeul Național de Artă al României, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:The_Forester's_Daughter_Nicolae_Tonitza.jpg",
+   "size": [
+    54.5,
+    64.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Nicolae_Tonitza_-_Katiu%C5%9Fia_Lipoveanca_(1926)_(frame_cropped_out).jpg?width=1280",
+   "title": "Katiușa lipoveanca",
+   "artist": "Nicolae Tonitza",
+   "year": "1926",
+   "description": {
+    "en": "A young Lipovan girl from the Danube Delta in a bright headscarf. Painted at Mangalia and Constanța, in fresh, flat colour.",
+    "ro": "O tânără lipoveancă din Delta Dunării, cu basma colorată. Pictată în anii de la Mangalia și Constanța, în culori proaspete și plate."
+   },
+   "credit": "Muzeul Zambaccian (MNAR), București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Nicolae_Tonitza_-_Katiu%C5%9Fia_Lipoveanca_(1926)_(frame_cropped_out).jpg",
+   "size": [
+    43.0,
+    55.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Nicolae_Tonitza_-_Nina_%C3%AEn_verde_(1926)_(frame_cropped_out).jpg?width=1280",
+   "title": "Nina în verde",
+   "artist": "Nicolae Tonitza",
+   "year": "1926",
+   "description": {
+    "en": "The painter's daughter in green, her round face and dark eyes framed by a fringe. Tenderness without sentimentality.",
+    "ro": "Fiica pictorului în verde, cu fața rotundă și ochii negri sub breton. Tandrețe fără sentimentalism."
+   },
+   "credit": "Muzeul Zambaccian (MNAR), București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Nicolae_Tonitza_-_Nina_%C3%AEn_verde_(1926)_(frame_cropped_out).jpg",
+   "size": [
+    49.0,
+    59.6
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Nicolae_Tonitza_-_Copil_%C3%AEn_ro%C5%9Fu_citind_(1925)_(frame_cropped_out).jpg?width=1280",
+   "title": "Copil în roșu citind",
+   "artist": "Nicolae Tonitza",
+   "year": "1925",
+   "description": {
+    "en": "A child in a red dress bent over a book, the whole world shrunk to the page. One of Tonitza's most luminous interiors.",
+    "ro": "Un copil în rochiță roșie aplecat peste o carte, cu toată lumea strânsă în pagină. Unul dintre cele mai luminoase interioare ale lui Tonitza."
+   },
+   "credit": "Muzeul Zambaccian (MNAR), București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Nicolae_Tonitza_-_Copil_%C3%AEn_ro%C5%9Fu_citind_(1925)_(frame_cropped_out).jpg",
+   "size": [
+    49.5,
+    59.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Bread_Line_Nicolae_Tonitza.jpg?width=1280",
+   "title": "Coada la pâine",
+   "artist": "Nicolae Tonitza",
+   "year": "1919",
+   "description": {
+    "en": "Hungry people wait in line for bread in the hard years after the First World War. Tonitza the illustrator and social critic.",
+    "ro": "Oameni flămânzi stau la coadă la pâine în anii grei de după Primul Război Mondial. Tonitza, ilustratorul și criticul social."
+   },
+   "credit": "Muzeul Național de Artă al României, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Bread_Line_Nicolae_Tonitza.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Gheorghe_Petra%C8%99cu_-_Vene%C8%9Bia_-_1928_(cropped_out_frame).jpg?width=1280",
+   "title": "Veneția",
+   "artist": "Gheorghe Petrașcu",
+   "year": "1928",
+   "description": {
+    "en": "Venice built from thick, glowing paint: palaces and water in dense golds and reds. Petrașcu painted matter as much as light.",
+    "ro": "O Veneție construită din pastă groasă și luminoasă: palate și apă în auriuri și roșuri dense. Petrașcu picta materia la fel de mult ca lumina."
+   },
+   "credit": "Muzeul Colecțiilor de Artă, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Gheorghe_Petra%C8%99cu_-_Vene%C8%9Bia_-_1928_(cropped_out_frame).jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Gheorghe_Petrascu_-_Interior_cu_fotoliu_rosu.jpg?width=1280",
+   "title": "Interior cu fotoliu roșu",
+   "artist": "Gheorghe Petrașcu",
+   "year": "1935",
+   "description": {
+    "en": "A quiet room centred on a red armchair, colours laid on in rich, encrusted layers. An interior that feels like a still life.",
+    "ro": "O cameră liniștită în jurul unui fotoliu roșu, cu culori așternute în straturi bogate, încrustate. Un interior care pare o natură statică."
+   },
+   "credit": "Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Gheorghe_Petrascu_-_Interior_cu_fotoliu_rosu.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Theodor_Aman_-_Femeie_%C3%AEn_gr%C4%83din%C4%83.jpg?width=1280",
+   "title": "Femeie în grădină",
+   "artist": "Theodor Aman",
+   "description": {
+    "en": "A small figure in blue stands in a sunlit garden thick with flowers. Late Aman, loosening up toward an almost Impressionist touch.",
+    "ro": "O siluetă mică în albastru, într-o grădină însorită plină de flori. Aman târziu, cu o tușă tot mai liberă, aproape impresionistă."
+   },
+   "credit": "Muzeul Colecțiilor de Artă, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Theodor_Aman_-_Femeie_%C3%AEn_gr%C4%83din%C4%83.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Nicolae_Grigorescu_-_Spalatorese_la_rau.jpg?width=1280",
+   "title": "Spălătorese la râu",
+   "artist": "Nicolae Grigorescu",
+   "year": "1863–1867",
+   "description": {
+    "en": "Washerwomen by a river under a great tree, cattle drinking in the hazy light. An early work from Grigorescu's Barbizon years.",
+    "ro": "Spălătorese la râu sub un copac mare, cu vite care se adapă în lumina difuză. O lucrare timpurie din anii lui Grigorescu de la Barbizon."
+   },
+   "credit": "Muzeul Național de Artă al României, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Nicolae_Grigorescu_-_Spalatorese_la_rau.jpg",
+   "size": [
+    96.3,
+    56.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Lica_with_an_Orange_Stefan_Luchian.jpg?width=1280",
+   "title": "Lica cu portocala",
+   "artist": "Ștefan Luchian",
+   "description": {
+    "en": "A girl in a striped smock bends over an orange in her hands, completely absorbed. A small, tender portrait of childhood.",
+    "ro": "O fetiță în șorț vărgat se apleacă peste o portocală ținută în mâini, cu totul absorbită. Un portret mic și tandru al copilăriei."
+   },
+   "credit": "Muzeul Național de Artă al României, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Lica_with_an_Orange_Stefan_Luchian.jpg",
+   "size": [
+    46.0,
+    56.0
+   ],
+   "year": "1885–1900"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Gheorghe_Petrascu_-_Natura_moarta._Aur_si_argint.jpg?width=1280",
+   "title": "Natură moartă. Aur și argint",
+   "artist": "Gheorghe Petrașcu",
+   "year": "1936",
+   "description": {
+    "en": "Apples, a jug and books on a checked cloth, painted in heavy, jewel-like impasto. The title says it all: gold and silver.",
+    "ro": "Mere, o cană și cărți pe o față de masă în carouri, pictate într-o pastă grea, ca de bijuterie. Titlul spune totul: aur și argint."
+   },
+   "credit": "Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Gheorghe_Petrascu_-_Natura_moarta._Aur_si_argint.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Gheorghe_Petra%C8%99cu_-_Rialto_Bridge.jpg?width=1280",
+   "title": "Podul Rialto",
+   "artist": "Gheorghe Petrașcu",
+   "description": {
+    "en": "The Rialto Bridge and red Venetian façades under a deep blue sky, built up in thick strokes. Venice was one of Petrașcu's great loves.",
+    "ro": "Podul Rialto și fațade venețiene roșii sub un cer albastru intens, construite din tușe groase. Veneția a fost una dintre marile iubiri ale lui Petrașcu."
+   },
+   "credit": "Muzeul Colecțiilor de Artă, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Gheorghe_Petra%C8%99cu_-_Rialto_Bridge.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Revolutionary_Romania_by_C_D_Rosenthal.jpg?width=1280",
+   "title": "România revoluționară",
+   "artist": "Constantin Daniel Rosenthal",
+   "year": "1850",
+   "description": {
+    "ro": "O tânără în ie brodată și maramă albă ține strâns steagul tricolor și privește în zare, cu o salbă de galbeni la gât. Rosenthal a pictat-o în exil, în 1850, ca emblemă a revoluției de la 1848; tradiția o numește pe Maria Rosetti drept model.",
+    "en": "A young woman in an embroidered blouse and white veil grips the tricolour flag and looks into the distance, a necklace of gold coins at her throat. Rosenthal painted her in exile in 1850 as the emblem of the 1848 revolution; Maria Rosetti is traditionally named as the model."
+   },
+   "credit": "Muzeul Național de Artă al României, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Revolutionary_Romania_by_C_D_Rosenthal.jpg",
+   "size": [
+    63.5,
+    78.5
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Ion_Andreescu_-_Iarna_la_Barbizon.jpg?width=1280",
+   "title": "Iarna la Barbizon",
+   "artist": "Ion Andreescu",
+   "year": "1881",
+   "description": {
+    "ro": "O uliță din Barbizon sub zăpadă proaspătă, cu copaci goi, case cenușii și două siluete mici care se pierd în depărtare. Andreescu a semnat-o și datat-o în 1881, în anii petrecuți în Franța lângă pictorii de la Barbizon.",
+    "en": "A village street at Barbizon under fresh snow, with bare trees, grey houses and two small figures walking away. Andreescu signed and dated it in 1881, during his years in France beside the Barbizon painters."
+   },
+   "credit": "Muzeul Național de Artă al României, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Ion_Andreescu_-_Iarna_la_Barbizon.jpg"
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Kimon_Loghi_-_Ballad_-_MNAR.jpg?width=1280",
+   "title": "Balada",
+   "artist": "Kimon Loghi",
+   "year": "1903",
+   "description": {
+    "ro": "Nimfe ale apei, unele cu cozi de pește, se adună la poalele unei cascade în amurg, iar un tânăr le privește de pe stânci, sub un chiparos întunecat. Loghi, născut în Macedonia și format la München, a adus visarea simbolistă la Tinerimea artistică.",
+    "en": "Water nymphs, some with fish tails, gather at the foot of a waterfall at dusk while a youth watches from the rocks under a dark cypress. Loghi, born in Macedonia and trained in Munich, brought Symbolist reverie to the Tinerimea artistică group."
+   },
+   "credit": "Muzeul Național de Artă al României, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Kimon_Loghi_-_Ballad_-_MNAR.jpg",
+   "size": [
+    113.5,
+    89.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Misu_Popp_-_Poiana_Brasov.jpg?width=1280",
+   "title": "Sărbătoare în Poiana Brașov",
+   "artist": "Mișu Popp",
+   "year": "2nd half of the 19th century",
+   "description": {
+    "ro": "Grupuri de oameni la iarbă verde împânzesc o poiană în pantă, sub brazi întunecați, cu o căruță la poalele dealului și munți palizi în zare. Mișu Popp, portretistul Brașovului, a prins aici ieșirile la Poiana ale orășenilor.",
+    "en": "Groups of picnickers dot a sloping meadow below dark firs, with a horse cart at the foot of the hill and pale mountains beyond. Mișu Popp, Brașov's portrait painter, records the townspeople's outings to Poiana."
+   },
+   "credit": "Muzeul de Artă Brașov · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Misu_Popp_-_Poiana_Brasov.jpg",
+   "size": [
+    42.8,
+    32.0
+   ]
+  },
+  {
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Carol_Popp_de_Szathmari_-_B%C4%83n%C4%83%C5%A3ence.jpg?width=1280",
+   "title": "Bănățence",
+   "artist": "Carol Popp de Szathmáry",
+   "year": "1870s",
+   "description": {
+    "ro": "Două tinere din Banat se sprijină de un gard de lemn, în ii brodate și catrințe vărgate, una cu basma viu colorată. Szathmáry, pictor de curte și pionier al fotografiei, a desenat zeci de ani portul popular românesc.",
+    "en": "Two young women from the Banat lean on a wooden fence in embroidered blouses and striped aprons, one under a bright headscarf. Szathmáry, court painter and photography pioneer, sketched Romanian dress for decades."
+   },
+   "credit": "Biblioteca Academiei Române, București · Wikimedia Commons, public domain",
+   "page": "https://commons.wikimedia.org/wiki/File:Carol_Popp_de_Szathmari_-_B%C4%83n%C4%83%C5%A3ence.jpg"
+  }
+ ]
+}

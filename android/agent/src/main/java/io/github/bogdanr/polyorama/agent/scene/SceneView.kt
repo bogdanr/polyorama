@@ -94,6 +94,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
     fun play(s: Snap) {
         snap = s
         SceneAudio.play(s) // the Cimitir's sound; anything else silences it
+        io.github.bogdanr.polyorama.agent.mood.MoodSound.play(s) // a mood's sound loop
         if (visibility != VISIBLE) visibility = VISIBLE
         // An ambient scene runs for hours: Android's screen timeout (5 min here) must not end it.
         // Standby (lockNow, the remote's power key) still overrides this.
@@ -109,6 +110,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
     fun cover(s: Snap) {
         snap = s
         SceneAudio.play(s)
+        io.github.bogdanr.polyorama.agent.mood.MoodSound.play(s)
         keepScreenOn = true
         if (visibility != GONE) visibility = GONE
     }
@@ -116,6 +118,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
     fun stop() {
         snap = null
         SceneAudio.stop()
+        io.github.bogdanr.polyorama.agent.mood.MoodSound.play(null)
         keepScreenOn = false
         // Before the surface goes: the GL thread runs queued events ahead of losing it, so the
         // scene still has its context to free textures (the gallery's photos) with.
@@ -131,7 +134,11 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
          * barely moves: 10 (6 vsyncs).
          */
         val SCENE_FPS = mapOf("ghosts" to 20, "cemetery" to 20, "sun" to 20, "moon" to 10, "gallery" to 15, "constellation" to 30,
-            "embers" to 20, "skin" to 20, "crescendo" to 20)
+            "embers" to 20, "skin" to 20, "crescendo" to 20,
+            // Jungle: 30 only in gusts and while someone rustles; 20 breeze, 10 calm (FloraDraw.wantFps).
+            "jungle" to 30,
+            // Varmints: 20 fps is enough for a slow walk on the wall.
+            "varmints" to 20)
         const val HOT_C = 82
         const val THERMAL_EVERY_NS = 5_000_000_000L
     }
@@ -188,6 +195,11 @@ interface SceneDraw {
      */
     val wantFps: Int get() = 0
     /**
+     * False while the scene is still loading (a mood reads its pack off the GL thread): the
+     * renderer keeps the outgoing picture up until it is ready, so a switch never shows black.
+     */
+    val ready: Boolean get() = true
+    /**
      * The scene stopped or another one replaced it (GL thread): free what only it uses (threads,
      * big textures). The context may not be current any more: check before deleting.
      */
@@ -199,15 +211,35 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         "ghosts" to GhostDraw(), "cemetery" to CemeteryDraw(),
         "sun" to SunDraw(), "moon" to MoonDraw(ctx), "gallery" to GalleryDraw(ctx),
         "constellation" to ConstellationDraw(ctx),
+        "jungle" to io.github.bogdanr.polyorama.agent.scene.flora.FloraDraw(ctx),
+        "varmints" to VarmintsDraw(ctx),
     ) + io.github.bogdanr.polyorama.agent.adult.AdultDraw().let { a -> mapOf("embers" to a, "skin" to a, "crescendo" to a) } +
         io.github.bogdanr.polyorama.agent.video.VideoDraw(ctx).let { v -> mapOf("video" to v) }
+    /** Every installed mood and Studio draft (content packs v5): one renderer for all of them. */
+    private val moodDraw = io.github.bogdanr.polyorama.agent.mood.MoodDraw(ctx)
+
+    private fun drawFor(id: String?): SceneDraw? = when {
+        id == null -> null
+        else -> draws[id] ?: if (io.github.bogdanr.polyorama.core.mood.MoodRegistry.isMood(id) || ScenePreview.draft(id) != null) moodDraw else null
+    }
+
+    /** Frame rate a mood asks for (its manifest; the bench may have lowered it on this wall). */
+    private fun ownFps(id: String?): Int = SceneView.SCENE_FPS[id]
+        ?: id?.let { io.github.bogdanr.polyorama.core.mood.MoodRegistry.get(it)?.manifest?.fps ?: ScenePreview.draft(it)?.manifest?.fps }?.coerceIn(5, 60)
+        ?: SceneView.FPS
+
+    private val fade = SceneFade()
+    /** The last snap drawn: the outgoing scene draws one more frame from it into the fade buffer. */
+    private var lastSnap: SceneView.Snap? = null
     /** The scene drawn last, told when it is replaced or stopped ([SceneDraw.stopped]). */
     private var lastId: String? = null
 
     fun stopAll() {
         if (lastId == "gallery") AgentLog.add("scene: gallery stopped (view stopped)")
-        lastId?.let { draws[it]?.stopped() }
+        lastId?.let { drawFor(it)?.stopped() }
         lastId = null
+        lastSnap = null
+        fade.cancel()
     }
     private val lightDraw = LightDraw(ctx)
     private val lamp = Lamp.current
@@ -222,6 +254,8 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         glClearColor(0f, 0f, 0f, 1f)
         draws.values.forEach { it.created() }
+        moodDraw.created()
+        fade.created()
         lightDraw.created()
         rotation.created()
         warp.created()
@@ -253,12 +287,12 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
      * 30 and 20 fps are 2 and 3 vsyncs: even motion (24 would judder at 60 Hz).
      */
     private fun fpsFor(id: String?): Int {
-        val own = SceneView.SCENE_FPS[id] ?: SceneView.FPS
+        val own = ownFps(id)
         // A plain lamp that has settled only has to notice the next change (5.3); an animated
         // shape keeps its own rate (plan light-shapes v2).
         val want = if (id == "light") {
             if (lamp.animating) 0 else if (lightDraw.shapeFps > 0) lightDraw.shapeFps else Lamp.STILL_FPS
-        } else draws[id]?.wantFps ?: 0
+        } else drawFor(id)?.wantFps ?: 0
         val base = if (want > 0) minOf(own, want) else own
         val f = if (hot) (if (base >= 30) 20 else if (base >= 20) 15 else base) else base
         SceneStats.targetFps = f
@@ -280,13 +314,33 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
 
     override fun onDrawFrame(gl: GL10?) {
         thermal(System.nanoTime())
+        moodDraw.hot = hot
         val s = snap()
         val light = s?.light != null && s.def == null
         val id = if (light) "light" else s?.def?.id
+        // Scene to scene (both pictures, not the lamp or the grid): crossfade (content packs v5).
+        val crossfade = id != lastId && lastId != null && lastId != "light" && id != null && !light &&
+            s?.pattern == 0 && lastSnap?.pattern == 0 && w > 0 && h > 0
         if (id != lastId) {
             if (lastId == "gallery" || id == "gallery") AgentLog.add("scene: draw $lastId -> $id")
-            lastId?.let { draws[it]?.stopped() }; lastId = id
+            val old = lastSnap
+            if (crossfade && old != null) {
+                // The outgoing scene's last picture, into the fade buffer (one extra frame, once).
+                val rot0 = old.rotation
+                val up0 = (rot0 != 0 || old.mesh != null)
+                if (up0) rotation.target(w, h, rot0 != 0) else Gl.target(0, w, h)
+                val tw = Gl.targetW
+                val th = Gl.targetH
+                fade.capture(tw, th) {
+                    val nowNs = System.nanoTime()
+                    val showNs = AgentService.instance?.clock?.showNs(nowNs) ?: (System.currentTimeMillis() * 1_000_000L)
+                    drawFor(lastId)?.draw(old, (showNs - old.t0Ms * 1_000_000L) / 1e9, tw, th)
+                }
+                fade.start(s!!.t0Ms)
+            } else fade.cancel()
+            lastId?.let { drawFor(it)?.stopped() }; lastId = id
         }
+        lastSnap = s
         fps = fpsFor(id)
         pace()
         val start = System.nanoTime()
@@ -304,9 +358,18 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         val showNs = AgentService.instance?.clock?.showNs(start) ?: (System.currentTimeMillis() * 1_000_000L)
         val tS = (showNs - s.t0Ms * 1_000_000L) / 1e9
         s.light?.let { lamp.update(it, s.lampT0Ms, showNs, start) }
-        val n = if (s.pattern != 0) 1
+        val draw = drawFor(s.def?.id)
+        var n = if (s.pattern != 0) 1
             else if (light) lightDraw.draw(s, tS, Gl.targetW, Gl.targetH)
-            else s.def?.let { draws[it.id] }?.draw(s, tS, Gl.targetW, Gl.targetH) ?: 0
+            else draw?.draw(s, tS, Gl.targetW, Gl.targetH) ?: 0
+        // The outgoing picture over the new one until the fade ends (held while the new one loads).
+        if (fade.active) {
+            Gl.bindTarget()
+            val k = fade.alpha(showNs / 1_000_000L, light || draw?.ready != false)
+            fade.draw(k)
+            n = maxOf(n, 1)
+        }
+        WallShot.take(Gl.target, Gl.targetW, Gl.targetH)
         when {
             mesh != null && upright -> warp.present(rotation.texture, mesh, s.pattern, w, h)
             rot != 0 && upright -> rotation.present(rot, w, h)
