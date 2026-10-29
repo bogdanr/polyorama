@@ -20,7 +20,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 # Must match Varmints.WALL_W / WALL_H / PX_PER_M in :core.
 WALL_W, WALL_H = 1280, 720
-PX_PER_M = 640.0
+PX_PER_M = 720.0 / 1.2   # Varmints.PX_PER_M: a 1.2 m tall picture
 # Must match Lamp.MAX_DEPTH / PENUMBRA_FRAC in :core.
 MAX_DEPTH, PENUMBRA_FRAC = 0.70, 0.06
 

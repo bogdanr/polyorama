@@ -47,6 +47,30 @@ data class VideoBook(
         return copy(index = n)
     }
 
+    /**
+     * The book seen through [ok] (adult lock plan v3: clips labelled 18+ are skipped while locked):
+     * the index moves forward to the first clip [ok] accepts. Null when none is accepted.
+     */
+    fun playable(ok: (VideoClip) -> Boolean): VideoBook? {
+        if (clips.isEmpty()) return this
+        for (k in clips.indices) {
+            val i = Math.floorMod(index + k, clips.size)
+            if (ok(clips[i])) return if (i == Math.floorMod(index, clips.size)) this else copy(index = i)
+        }
+        return null
+    }
+
+    /** [advanced], then on to the next clip [ok] accepts; null when none is accepted. */
+    fun advanced(ok: (VideoClip) -> Boolean): VideoBook? {
+        if (clips.isEmpty()) return this
+        var b = this
+        repeat(clips.size) {
+            b = b.advanced()
+            if (ok(b.current()!!)) return b
+        }
+        return null
+    }
+
     fun select(i: Int): VideoBook = if (clips.isEmpty()) this else copy(index = Math.floorMod(i, clips.size))
 
     /** Add a clip; a clip with the same file replaces the existing entry (keeps its position). */

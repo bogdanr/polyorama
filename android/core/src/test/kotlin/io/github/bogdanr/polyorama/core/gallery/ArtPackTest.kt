@@ -106,6 +106,24 @@ class ArtPackTest {
     }
 
     @Test
+    fun autoHeightFollowsTheWorksRealSize() {
+        fun pack(look: String, vararg hCm: Double) = ArtPack.parse("""{"id": "sizes", "look": {$look}, "items": [""" +
+            hCm.mapIndexed { i, h -> """{"url": "https://e.org/$i.jpg", "size": [50, $h]}""" }.joinToString() + "]}").first!!
+        // Portraits around 82 cm on a 150 cm picture: half its height.
+        assertEquals(0.5, pack("", 60.0, 82.0, 120.0).autoHeight(150.0), 1e-9)
+        // Small prints never go below 40 %, monumental canvases never above the picture.
+        assertEquals(0.4, pack("", 30.0, 34.0, 38.0).autoHeight(150.0), 1e-9)
+        assertEquals(1.0, pack("", 300.0, 400.0).autoHeight(150.0), 1e-9)
+        // A taller picture shows the same works at a smaller fraction of it.
+        assertEquals(0.4, pack("", 60.0, 82.0, 120.0).autoHeight(200.0), 1e-9)
+        // No sizes: the default; a height in the file wins, "auto" is the default.
+        assertEquals(ArtPack.AUTO_HEIGHT, ArtPack.parse("""{"id": "nosize", "items": [{"url": "https://e.org/a.jpg"}]}""").first!!.autoHeight(150.0), 1e-9)
+        val fixed = pack("\"height\": 0.9", 30.0)
+        assertEquals(0.9, fixed.heightOf(fixed.items[0], 150.0), 1e-9)
+        assertEquals(null, pack("\"height\": \"auto\"", 30.0).look.height)
+    }
+
+    @Test
     fun shelfKeepsSlotsStable() {
         val builtIn = mapOf("portrete" to "a1", "foto" to "a2")
         assertEquals("a1", ArtShelf.assign("portrete", builtIn, emptyMap()))

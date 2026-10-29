@@ -13,6 +13,7 @@ import io.github.bogdanr.polyorama.core.game.Pong
 import io.github.bogdanr.polyorama.core.game.PongBoard
 import io.github.bogdanr.polyorama.core.game.PongHeight
 import io.github.bogdanr.polyorama.core.game.PongLevel
+import io.github.bogdanr.polyorama.core.game.GameSeats
 import io.github.bogdanr.polyorama.core.game.PongMatch
 import io.github.bogdanr.polyorama.core.game.PongReach
 import io.github.bogdanr.polyorama.core.game.PongStature
@@ -55,7 +56,7 @@ class PongGame(private val svc: AgentService) {
     /** Stature per track id (everyone in view, PS3.1); read under [lock]. */
     private val statures = HashMap<Int, PongStature>()
     /** Everyone in view in the last frame, nearest first (the match's input). */
-    private var seen: List<PongMatch.Seen> = emptyList()
+    private var seen: List<GameSeats.Seen> = emptyList()
 
     @Volatile var level = PongLevel.NORMAL; private set
     @Volatile var colors = "walls"; private set
@@ -100,7 +101,7 @@ class PongGame(private val svc: AgentService) {
         thread(name = "pong-elsewhere", isDaemon = true) {
             SystemClock.sleep(20_000)
             while (true) {
-                val e = !hasCamera() && svc.store.others().any { m ->
+                val e = !hasCamera() && svc.store.others().filter { it.room == svc.room.myRoom() }.any { m ->
                     val addr = svc.store.addrOf(m.unitId) ?: return@any false
                     val r = Peers.request(addr, "GET", "/api/games/pong", timeoutMs = 1500)
                     r.ok && r.text.replace(" ", "").contains("\"here\":true")
@@ -116,7 +117,7 @@ class PongGame(private val svc: AgentService) {
      * Returns that wall (0-based), or null if no member could. Never on the main thread.
      */
     fun openElsewhere(): Int? {
-        for (m in svc.store.others()) {
+        for (m in svc.store.others().filter { it.room == svc.room.myRoom() }) {
             val addr = svc.store.addrOf(m.unitId) ?: continue
             val st = Peers.request(addr, "GET", "/api/games/pong", timeoutMs = 1500)
             if (!st.ok || !st.text.replace(" ", "").contains("\"here\":true")) continue
@@ -329,9 +330,9 @@ class PongGame(private val svc: AgentService) {
      */
     private fun askBoards(close: Boolean) = thread(name = "pong-board", isDaemon = true) {
         try {
-            val members = svc.store.members()
+            val members = svc.store.members().filter { it.room == svc.room.myRoom() }
             val roles = PongBoard.roles(members.map { it.wall }, svc.cluster.prefs.wall)
-            for (m in svc.store.others()) {
+            for (m in svc.store.others().filter { it.room == svc.room.myRoom() }) {
                 val addr = svc.store.addrOf(m.unitId) ?: continue
                 val role = roles[m.wall] ?: PongBoard.SHARED
                 val target = if (close) "/api/games/pong/board?action=close&from=${svc.store.unitId}"

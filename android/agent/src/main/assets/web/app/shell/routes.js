@@ -1,0 +1,70 @@
+// One route inventory: navigation, search and compatibility redirects share it.
+export const SECTIONS = [
+  { id: 'home', icon: 'HOME', label: 'ux_home', pages: [
+    ['overview', 'HOME', 'ux_home', 'now/home.js', 'Home'],
+  ] },
+  { id: 'library', icon: 'GRID', label: 'ux_library', pages: [
+    ['browse', 'GRID', 'ux_browse', 'library/browse.js', 'Library'],
+    ['scenes', 'SPARK', 'ux_scenes', 'library/browse.js', 'Library', { category: 'scene' }],
+    ['music', 'PULSE', 'scene_music', 'play/music.js', 'Music'],
+    ['video', 'FILM', 'card_video', 'play/video.js', 'VideoPage'],
+    ['art', 'EASEL', 'art_title_page', 'library/art.js', 'Art'],
+    ['photos', 'FRAME', 'photos_title', 'library/photos.js', 'Photos'],
+    ['stories', 'SPARK', 'ux_stories', 'play/journey.js', 'Journey'],
+    ['games', 'PONG', 'web_games_title', 'play/games.js', 'Games'],
+    ['light', 'SUN', 'light_title', 'play/light.js', 'Light'],
+    ['shows', 'CLOCK', 'ux_shows', 'play/show.js', 'Show', { presetsOnly: true }],
+    ['apps', 'APP', 'ux_apps', 'library/browse.js', 'Library', { category: 'app' }],
+  ] },
+  { id: 'room', icon: 'ROOM', label: 'ux_room', pages: [
+    ['overview', 'ROOM', 'ux_overview', 'room/workspace.js', 'RoomWorkspace'],
+    ['layout', 'GRID', 'ux_simple', 'room/quick.js', 'Room', { mode: 'easy' }],
+    ['plan', 'ROOM', 'ux_detailed', 'room/plan.js', 'PlanPage'],
+    ['devices', 'POWER', 'ux_devices', 'room/workspace.js', 'RoomWorkspace', { view: 'devices' }],
+    ['calibrate', 'IDENTIFY', 'ux_calibrate', 'room/workspace.js', 'RoomWorkspace', { view: 'calibrate' }],
+    ['monitor', 'PULSE', 'ux_monitor', 'room/workspace.js', 'RoomMonitor'],
+    ['advanced', 'KEYSTONE', 'ux_alignment', 'room/tuning.js', 'Tuning'],
+    ['sensors', 'KINECT', 'web_pg_sensors', 'room/sensors.js', 'Kinect'],
+    ['sound', 'WAVES', 'snd_title', 'room/sound.js', 'Sound'],
+    ['members', 'IDENTIFY', 'web_pg_units', 'system/members.js', 'Members'],
+    ['projectors', 'GEAR', 'ux_projectors', 'system/settings.js', 'Settings', { categories: ['projectors', 'cameras'] }],
+  ] },
+  { id: 'studio', icon: 'EASEL', label: 'ux_studio', pages: [
+    ['workspace', 'SPARK', 'ux_create', 'library/moods.js', 'Moods', { wide: true }],
+    ['organize', 'GRID', 'ux_organize', 'studio/organize.js', 'Organize'],
+  ] },
+  { id: 'remote', icon: 'PLAY', label: 'web_nav_remote', pages: [
+    ['control', 'PLAY', 'web_nav_remote', 'now/remote.js', 'Remote'],
+  ] },
+  { id: 'settings', icon: 'GEAR', label: 'settings_title', pages: [
+    ['preferences', 'GEAR', 'settings_title', 'system/settings.js', 'Settings', { categories: ['room', 'connection', 'system'] }],
+    ['connections', 'GLOBE', 'ux_connections', 'system/connections.js', 'Connections'],
+    ['security', 'LOCK', 'web_pg_security', 'system/settings.js', 'Settings', { only: ['access'], titleKey: 'web_pg_security' }],
+    ['developer', 'APP', 'web_pg_developer', 'system/developer.js', 'Developer'],
+  ] },
+]
+export const HOME = 'home/overview'
+export const LEGACY = {
+  remote: 'remote/control', walls: HOME, show: 'library/scenes', games: 'library/games', photos: 'library/photos',
+  art: 'library/art', journey: 'library/stories', light: 'library/light', music: 'library/music', room: 'room/layout',
+  status: 'room/monitor', kinect: 'room/sensors', settings: 'settings/preferences', members: 'room/members',
+  planner: 'room/plan', studio: 'studio/workspace',
+  'now/remote': 'remote/control', 'now/walls': HOME,
+  'play/scenes': 'library/scenes', 'play/music': 'library/music', 'play/light': 'library/light',
+  'play/journey': 'library/stories', 'play/games': 'library/games', 'library/moods': 'studio/workspace',
+  'room/easy': 'room/layout', 'room/finetune': 'room/advanced', 'room/check': 'room/plan?tab=results',
+  'system/status': 'room/monitor', 'system/units': 'room/members', 'system/settings': 'settings/preferences',
+  'system/security': 'settings/security', 'system/developer': 'settings/developer',
+}
+export function parseRoute() {
+  const raw = location.hash.replace(/^#\/?/, ''), [path, query = ''] = raw.split('?')
+  const [target, extra = ''] = (LEGACY[path] || path || HOME).split('?')
+  const [sid, pid] = target.split('/')
+  const sec = SECTIONS.find(s => s.id === sid) || SECTIONS[0]
+  const page = sec.pages.find(p => p[0] === pid) || sec.pages[0]
+  const full = `${sec.id}/${page[0]}`, params = new URLSearchParams(extra)
+  for (const [k, v] of new URLSearchParams(query)) params.set(k, v)
+  const hash = '#/' + full + (params.toString() ? '?' + params : '')
+  if (location.hash !== hash) history.replaceState(null, '', hash)
+  return { sec, page, path: full, query: params }
+}

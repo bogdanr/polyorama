@@ -382,9 +382,9 @@ object Nav {
 
     // ---- Silent commands (phone-remote plan v2, S1.2) -------------------------------------------
     //
-    // The phone and the web UI change what runs without opening the menu: the walls crossfade, the
-    // menu stays where it was (open or closed), the target wall doesn't move. The menu's remembered
-    // item follows what runs, so a later IR press opens on it (Nav.open).
+    // The phone and the web UI change what runs without opening the menu: the walls crossfade, a
+    // menu left open closes (it would hide what was just started), the target wall doesn't move.
+    // The menu's remembered item follows what runs, so a later IR press opens on it (Nav.open).
 
     /**
      * Remember [id] as the focused item of its mood. [page], [focus] and [bar] move; [menu],
@@ -399,17 +399,18 @@ object Nav {
     }
 
     /**
-     * [def] starts on every wall without opening the menu, focused on it. A menu already open on a
-     * wall stays open (it shows the new item); the picker closes, the choice is made.
+     * [def] starts on every wall without opening the menu, focused on it. A menu already open
+     * closes, as it does for a start from the wall (the scene steps aside under an open menu), and
+     * the picker closes: the choice is made.
      */
     fun quietStart(s: UiState, writer: Int, layout: Layout, def: SceneDef, params: List<Int>, seed: Long, t0Ms: Long) =
-        quiet(startScene(s, writer, def, params, seed, t0Ms).copy(menu = s.menu), layout, def.id)
+        quiet(startScene(s, writer, def, params, seed, t0Ms), layout, def.id)
 
-    /** The ambient field on every wall, no menu opens; one already open stays as it is. */
+    /** The ambient field on every wall; no menu opens, and one left open closes. */
     fun quietAmbient(s: UiState, writer: Int, layout: Layout) = quiet(
         s.copy(
             rev = s.rev + 1, writer = writer, overlay = Overlay.AMBIENT, bar = false,
-            strip = -1, picker = false, pick = -1,
+            strip = -1, picker = false, pick = -1, menu = false,
         ),
         layout, Catalog.AMBIENT,
     )

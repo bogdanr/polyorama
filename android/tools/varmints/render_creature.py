@@ -36,11 +36,13 @@ ap.add_argument("--threads", type=int, default=6)        # the host is shared: n
 ap.add_argument("--yaw", type=float, default=0.0)        # turn the creature (degrees)
 ap.add_argument("--margin", type=float, default=0.12)    # empty border around the creature
 ap.add_argument("--exposure", type=float, default=-0.4)  # EV; the rig below is tuned by this
+ap.add_argument("--meter", type=float, default=0.20)     # auto exposure: lit mean to aim for (0 = off)
 ap.add_argument("--glow", type=float, default=1.0)       # multiplier on the warm ground glow
 ap.add_argument("--key", type=float, default=1.3)        # multiplier on the front key light
 ap.add_argument("--fill", type=float, default=1.8)       # multiplier on the front fill light
 ap.add_argument("--licence", default="")
 ap.add_argument("--model", default="")                   # import a .glb/.gltf/.fbx/.obj
+ap.add_argument("--action", default="")                  # rigged model: the animation to render (part of its name)
 ap.add_argument("--gait-frames", type=int, default=1)     # gait strip length (1 = a still)
 ap.add_argument("--gait-cycle", type=float, default=1.0)  # creature units per gait cycle
 # NB: not --frames/--cycle: Blender's own parser claims --cycle (ambiguous with --cycles-*).
@@ -76,23 +78,66 @@ creatures = [o for o in scene.objects if o.type == "MESH"]
 if not creatures:
     sys.exit("no mesh objects (check --objects)")
 
+# A rigged model: play the chosen action. Its gait strip samples one loop of it evenly (the last
+# frame of a loop is its first again), and framing follows the posed body, not the rest pose.
+rigged = any(m.type == "ARMATURE" for o in creatures for m in o.modifiers)
+act_range = None
+if a.action:
+    acts = [x for x in bpy.data.actions if a.action.lower() in x.name.lower()]
+    if not acts:
+        sys.exit("no action matching %r: %s" % (a.action, ", ".join(x.name for x in bpy.data.actions)))
+    act = acts[0]
+    for arm in [o for o in scene.objects if o.type == "ARMATURE"]:
+        arm.animation_data_create()
+        arm.animation_data.action = act
+        if getattr(act, "slots", None) and hasattr(arm.animation_data, "action_slot"):
+            arm.animation_data.action_slot = act.slots[0]
+    act_range = tuple(act.frame_range)
+    print("CREATURE_ACTION", act.name, act_range)
+
+def sample_frames(n):
+    if act_range is None:
+        return [float(f) for f in range(1, n + 1)]
+    s0, s1 = act_range
+    return [s0 + (s1 - s0) * i / n for i in range(n)]
+
+def go_to(f):
+    scene.frame_set(int(f), subframe=f - int(f))
+
 # Centre the creature group at the origin, feet on z = 0, then apply the yaw.
 root = bpy.data.objects.new("creature_root", None)
 scene.collection.objects.link(root)
 def world_bbox(objs):
-    pts = [o.matrix_world @ Vector(c) for o in objs for c in o.bound_box]
+    if rigged:
+        pts = []
+        for f in sample_frames(max(1, a.gait_frames)):
+            go_to(f)
+            dg = bpy.context.evaluated_depsgraph_get()
+            for o in objs:
+                oe = o.evaluated_get(dg)
+                me = oe.to_mesh()
+                pts += [oe.matrix_world @ v.co for v in me.vertices]
+                oe.to_mesh_clear()
+    else:
+        pts = [o.matrix_world @ Vector(c) for o in objs for c in o.bound_box]
     lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
     hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
     return lo, hi
-# Unparent with the world transform kept, so a parented part still gets re-centred below.
-for o in creatures:
+# Unparent with the world transform kept, so a parented part still gets re-centred below. A skinned
+# mesh moves with its skeleton instead: moving the mesh alone would slide it off its bones.
+def top(o):
+    while o.parent is not None:
+        o = o.parent
+    return o
+movers = list({top(o) for o in creatures}) if rigged else creatures
+for o in movers:
     if o.parent is not None:
         mw = o.matrix_world.copy()
         o.parent = None
         o.matrix_world = mw
 bpy.context.view_layer.update()
 lo, hi = world_bbox(creatures)
-for o in creatures:
+for o in movers:
     o.location -= Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z))
     o.parent = root
 root.rotation_euler.z = math.radians(a.yaw)
@@ -205,15 +250,48 @@ fd = out_node("depth", "16", "BW"); fd.format.color_management = "OVERRIDE"
 fd.format.view_settings.view_transform = "Standard"
 nt.links.new(mr.outputs[0], fd.inputs[0])
 
+# --- Meter: the rig's light is not the same on every model (a 0.03-unit rigged spider or a
+#     museum raven came out clipped white at the exposure that suits a 6-unit scan), so probe at
+#     low resolution and move the exposure until the lit body sits at --meter, before the real render.
+if a.meter > 0:
+    probe = os.path.join(a.out, "meter.png")
+    keep = (scene.render.resolution_percentage, scene.cycles.samples, scene.render.filepath)
+    scene.render.resolution_percentage = 25
+    scene.cycles.samples = 8
+    scene.render.filepath = probe
+    go_to(sample_frames(max(1, a.gait_frames))[0])
+    for step in range(4):
+        bpy.ops.render.render(write_still=True)
+        img = bpy.data.images.load(probe, check_existing=False)
+        px = img.pixels[:]
+        lum = [0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]
+               for i in range(0, len(px), 4) if px[i + 3] > 0.5]
+        bpy.data.images.remove(img)
+        mean = sum(lum) / len(lum) if lum else a.meter
+        print(f"CREATURE_METER exposure {scene.view_settings.exposure:+.2f} EV lit mean {mean:.3f}")
+        if abs(math.log2(max(mean, 1e-3) / a.meter)) < 0.15:
+            break
+        # AgX compresses the highlights, so a clipped body needs more than one step.
+        scene.view_settings.exposure += max(-3.0, min(3.0, -1.5 * math.log2(max(mean, 1e-3) / a.meter)))
+    scene.render.resolution_percentage, scene.cycles.samples, scene.render.filepath = keep
+    os.remove(probe)
+
 # --- Render the gait strip: frames 1..N of the scene's animation, tiled left to right. A model
 #     with no action yields N identical frames (a still strip), which keeps the format uniform and
 #     lets the pipeline be exercised before a rigged model arrives.
 n = max(1, a.gait_frames)
-for f in range(1, n + 1):
-    scene.frame_set(f)
+# The file outputs name a render by the scene frame (int(at)), which is not the strip position for
+# a sampled action, so each render is staged under its position and renamed once all are done.
+for f, at in enumerate(sample_frames(n), start=1):
+    go_to(at)
     bpy.ops.render.render(write_still=False)
     for name in ("beauty", "depth"):
-        src = os.path.join(a.out, "%s_%04d.png" % (name, f))
+        src = os.path.join(a.out, "%s_%04d.png" % (name, int(at)))
+        if os.path.exists(src):
+            os.replace(src, os.path.join(a.out, "strip_%s_%04d.png" % (name, f)))
+for f in range(1, n + 1):
+    for name in ("beauty", "depth"):
+        src = os.path.join(a.out, "strip_%s_%04d.png" % (name, f))
         if os.path.exists(src):
             os.replace(src, os.path.join(a.out, "%s_%04d.png" % (name, f)))
 # Frame 1 is the reference for depth and for the single-frame outputs (copied, not moved, so the

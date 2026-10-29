@@ -1,5 +1,6 @@
-import { html, useState } from '../../vendor/preact-htm.js'
+import { html, useState, useEffect, useLayoutEffect, useRef } from '../../vendor/preact-htm.js'
 import { iconSvg } from '../../icons.js'
+import { t } from './i18n.js'
 
 // ---- Small pieces --------------------------------------------------------------------------------
 
@@ -27,3 +28,35 @@ export function Seg({ value, options, onChange, disabled, small }) {
     aria-pressed=${v === value} onClick=${() => v !== value && onChange(v)}>${l}</button>`)}</div>`
 }
 export const Bars = () => html`<span class="bars">${[0, 1, 2].map(i => html`<i style=${`background:${accentVar(i)}`} />`)}</span>`
+
+export function ProjectorPicker({ cluster, unit, pick }) {
+  return html`<label class="projectortarget"><span>${t('ux_destination')}</span><select value=${unit} onChange=${e => pick(e.target.value)}>
+    ${(cluster?.walls || []).map(w => html`<option value=${w.unit_id} disabled=${!w.online}>${(w.wall ?? 0) + 1} · ${w.name}${w.online ? '' : ' · ' + t('ux_offline')}</option>`)}</select></label>`
+}
+
+/** Accessible modal shared by content details and workspace confirmations. */
+export function Dialog({ title, onClose, children, className = '' }) {
+  const ref = useRef(null)
+  useLayoutEffect(() => {
+    const previous = document.activeElement, el = ref.current
+    const targets = () => [...el.querySelectorAll('button, input, select, textarea, a[href], [tabindex="0"]')].filter(x => !x.disabled && x.getClientRects().length)
+    const key = e => {
+      if (e.key === 'Escape') { e.preventDefault(); onClose() }
+      if (e.key === 'Tab') {
+        const xs = targets(), first = xs[0], last = xs[xs.length - 1]
+        if (!xs.length) { e.preventDefault(); return }
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+      }
+    }
+    const old = document.body.style.overflow
+    document.body.style.overflow = 'hidden'; (targets()[0] || el).focus()
+    el.addEventListener('keydown', key)
+    return () => { el.removeEventListener('keydown', key); document.body.style.overflow = old; previous?.focus() }
+  }, [])
+  return html`<div class="sheet" onClick=${e => { if (e.target === e.currentTarget) onClose() }}>
+    <section class=${'panel contentdialog ' + className} role="dialog" aria-modal="true" aria-label=${title} ref=${ref} tabindex="-1">
+      <header class="hd"><h2>${title}</h2><button class="btn small" aria-label=${t('ux_close')} onClick=${onClose}>×</button></header>
+      <div class="dialogbody">${children}</div>
+    </section></div>`
+}

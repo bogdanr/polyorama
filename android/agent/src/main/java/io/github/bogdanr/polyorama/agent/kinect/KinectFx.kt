@@ -330,7 +330,7 @@ class KinectFx(private val svc: AgentService) {
             else -> {}
         }
         // Pong (plan v4 2.3): players raise their arms to play; that must not change the scene.
-        if (key != null && !svc.pong.open) svc.cluster.local(key, 0, false)
+        if (key != null && !svc.pong.open && !svc.fight.open) svc.cluster.local(key, 0, false)
     }
 
     private fun led(n: Int) = thread(name = "kinect-led") { svc.kinect.link.call("POST", "/led?n=$n", 2000) }

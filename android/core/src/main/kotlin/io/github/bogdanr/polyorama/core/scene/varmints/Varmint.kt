@@ -28,7 +28,8 @@ enum class Gait { TRIPOD, TETRAPOD, METACHRONAL, BOUND, WALK, FLAP, FLUTTER, BUZ
 
 /**
  * One species. The defaults describe a small hexapod; each roster entry overrides what its plan
- * needs. [sizePx] is the nominal wall size at the `size = life` setting (px per creature unit).
+ * needs. [sizePx] is the nominal wall size at the `size = life` setting (px per creature unit)
+ * at 640 px per metre; [Varmints.SIZE_SCALE] scales it to the assumed picture height.
  */
 data class Species(
     val id: String,
@@ -91,10 +92,23 @@ object Varmints {
     const val FLOOR_Y = WALL_H - 54.0
 
     /**
-     * Design px per metre: the scenes' 1280 px wall stands for a 2 m wall. A sprite carries its real
-     * size in metres, so a rat is a rat on any wall; the host preview uses the same number.
+     * How tall the projected picture is taken to be, in metres. Nothing measures it yet; the owner
+     * puts a projector on a wall at 1.2-1.4 m tall (2026-10-29), and 1.2 m gives a round 600 px per
+     * metre (creatures at the small end of real, rather than too small).
      */
-    const val PX_PER_M = 640.0
+    const val PICTURE_H_M = 1.2
+
+    /**
+     * Wall px per metre. A sprite carries its real size in metres, so a rat is a rat on any wall;
+     * the host preview uses the same number.
+     */
+    const val PX_PER_M = WALL_H / PICTURE_H_M
+
+    /**
+     * The species' nominal sizes ([Species.sizePx]: speed, stride, edge clearance) were set at
+     * 640 px per metre; they scale with the picture so a creature keeps its speed in body lengths.
+     */
+    const val SIZE_SCALE = PX_PER_M / 640.0
 
     /** Creep levels in order; the setting picks a cap. */
     val CREEP_LEVELS = listOf("mild", "creepy", "nightmare")
@@ -132,7 +146,7 @@ object Varmints {
             legLen = 0.18, stride = 0.26, spread = 0.34, antenna = 0.12).copy(friendly = true, spots = 6),
 
         // --- creepy: the ones that make people look twice -------------------------
-        Species("rat", Plan.QUAD, Habitat.FLOOR, Creep.CREEPY, 20, 170.0, 1.8,
+        Species("rat", Plan.QUAD, Habitat.FLOOR, Creep.CREEPY, 20, 256.0, 1.2,
             wid = 0.40, hgt = 0.19, head = 0.13, neck = 0.46, legs = 4, legLen = 0.30,
             stride = 0.70, lift = 0.10, spread = 0.30, tail = 0.80, ears = 0.08,
             gait = Gait.BOUND, label = "rat"),

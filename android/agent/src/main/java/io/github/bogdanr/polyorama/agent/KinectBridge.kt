@@ -110,6 +110,7 @@ class KinectBridge(private val svc: AgentService) {
     }
 
     fun start() {
+        Dark.listen { poke() } // the :kinect process hears a lamp-off within one bridge round
         link.bind(); rtsp.start(); frigate.start()
         thread(name = "kinect-bridge", isDaemon = true) { loop() }
     }
@@ -190,6 +191,8 @@ class KinectBridge(private val svc: AgentService) {
         if (s.optBoolean("presence") != presence) args += "presence" to (if (presence) 1 else 0)
         // The camera claim lives in the :kinect process and is forgotten on its restart: put it back.
         if (s.optBoolean("camera") != cameraOn) args += "camera" to (if (cameraOn) 1 else 0)
+        // The dark pause (plan dark-pause v1): presence only while the lamp is off.
+        if (s.optInt("dark", -1) != Dark.level) args += "dark" to Dark.level
         if (args.isNotEmpty()) {
             val r = call("POST", "/lab?" + form(*args.toTypedArray()))
             if (!r.ok) AgentLog.add("kinect: lab settings refused: ${r.code} ${r.text.take(100)}")

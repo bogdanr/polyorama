@@ -120,7 +120,8 @@ class RemoteNode(
         if (state.scene == def.id) write(Nav.sceneParams(state, wall, def, params)) else Out()
 
     // ---- Silent commands (phone-remote plan v2, S1.2) -------------------------------------------
-    // From the phone or the web UI on any wall: the content changes, the menu and the target don't.
+    // From the phone or the web UI on any wall: the content changes, a menu left open closes, the
+    // target doesn't move.
 
     /** [def] starts on every wall without opening the menu. */
     fun quietStart(def: SceneDef, params: List<Int>, seed: Long, nowMs: Long): Out =

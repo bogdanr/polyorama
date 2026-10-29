@@ -17,6 +17,13 @@ const wave = y => `M12 ${y}C30 ${y - 12} 40 ${y + 12} 56 ${y}C70 ${y - 12} 80 ${
 const grid = () => [0, 1, 2].flatMap(i => [0, 1, 2].map(j => `<rect x="${14 + i * 26}" y="${14 + j * 26}" width="20" height="20" rx="4"/>`)).join('')
 
 export const ICONS = {
+  HOME: '<path d="M12 46L50 14L88 46M24 38V84H76V38M42 84V60H58V84"/>',
+  GHOST: '<path d="M22 84V42A28 28 0 0 1 78 42V84L64 74L50 84L36 74Z"/><circle cx="40" cy="43" r="3"/><circle cx="60" cy="43" r="3"/>',
+  GRAVE: '<path d="M22 84H78M30 84V40A20 20 0 0 1 70 40V84M50 34V60M40 44H60"/>',
+  BUG: '<ellipse cx="50" cy="54" rx="22" ry="28"/><path d="M40 28L32 14M60 28L68 14M28 42L12 34M28 56H10M30 70L16 82M72 42L88 34M72 56H90M70 70L84 82M50 30V80"/>',
+  LAMP: '<path d="M30 58A28 28 0 1 1 70 58L62 70H38ZM40 80H60M44 88H56"/>',
+  FIGHT: '<path d="M20 78L36 54L26 38L40 22L54 38L68 28L82 44L66 62L48 58L38 82M40 22L46 12M54 38L62 16"/>',
+
   POWER: `<path d="${arc(50, 52, 28)}M50 14V50"/>`,
   POWER_ALL: `<path d="${arc(50, 50, 20)}M50 22V50M12 36V64M88 36V64"/>`,
   SUN: `<circle cx="50" cy="50" r="15"/><path d="${ray(8, 26, 38)}"/>`,

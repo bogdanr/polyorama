@@ -15,6 +15,7 @@ import io.github.bogdanr.polyorama.core.remote.Overlay
 import io.github.bogdanr.polyorama.core.remote.RemoteNode
 import io.github.bogdanr.polyorama.core.remote.UiState
 import io.github.bogdanr.polyorama.core.scene.SceneDef
+import io.github.bogdanr.polyorama.core.scene.Scenes
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -171,15 +172,29 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
      * is refused while the adult section is locked (adult plan v2, 1.3): false, nothing changes.
      */
     fun startScene(def: SceneDef, params: List<Int>, seed: Long): Boolean {
-        if (def.adult && !adultOpen()) {
-            AgentLog.add("launcher: '${def.id}' refused, adult section locked")
-            return false
-        }
-        exec { node.startScene(def, params, seed, showMs()) }
+        if (locked18(def, params)) return false
+        exec { node.startScene(def, params, styled(def, seed), showMs()) }
         return true
     }
 
-    fun setSceneParams(def: SceneDef, params: List<Int>) = exec { node.setSceneParams(def, params) }
+    /**
+     * 18+ content while the section is locked (adult lock plan v3): the scene, or the gallery
+     * collection [params] pick. The last line of defence under every start path.
+     */
+    private fun locked18(def: SceneDef, params: List<Int>): Boolean {
+        if (adultOpen() || !Scenes.hiddenNow(def, params)) return false
+        AgentLog.add("launcher: '${def.id}' refused, 18+ and locked")
+        return true
+    }
+
+    /** The Cimitir's ghosts take this unit's Fantome style, carried in the seed (plan cemetery v3). */
+    private fun styled(def: SceneDef, seed: Long) = io.github.bogdanr.polyorama.agent.scene.ScenePrefs(ctx).seedFor(def, seed)
+
+    fun setSceneParams(def: SceneDef, params: List<Int>): Boolean {
+        if (locked18(def, params)) return false
+        exec { node.setSceneParams(def, params) }
+        return true
+    }
 
     fun stopScene() = exec { node.stopScene() }
 
@@ -187,7 +202,11 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
     // The phone and the web UI change the room without opening the menu on any wall.
 
     /** [def] starts on every wall; the menu and the target wall stay as they are. */
-    fun quietStart(def: SceneDef, params: List<Int>, seed: Long) = exec { node.quietStart(def, params, seed, showMs()) }
+    fun quietStart(def: SceneDef, params: List<Int>, seed: Long): Boolean {
+        if (locked18(def, params)) return false
+        exec { node.quietStart(def, params, styled(def, seed), showMs()) }
+        return true
+    }
 
     /** The ambient field on every wall, no menu. */
     fun quietAmbient() = exec { node.quietAmbient(showMs()) }

@@ -1,80 +1,119 @@
 package io.github.bogdanr.polyorama.remote
 
-import android.content.Context
 import android.view.Gravity
 import android.view.View
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import io.github.bogdanr.polyorama.remote.ui.Glyph
+import io.github.bogdanr.polyorama.remote.ui.K
+import io.github.bogdanr.polyorama.remote.ui.Sheet
+import io.github.bogdanr.polyorama.remote.ui.T
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.TimeZone
 
 /**
- * Settings (settings-ia plan v1, P4): one root list of five categories chosen by intent, then one
- * screen per category. Everything is rendered from `GET /api/settings` → `tree`, the same payload
- * the web UI and the wall's own Settings use, so the three cannot drift apart.
+ * Settings (settings-ia plan v1, P4; look from phone UI plan v4): one root list of five
+ * categories chosen by intent, then one screen per category. Everything is rendered from
+ * `GET /api/settings` → `tree`, the same payload the web UI and the wall's own Settings use, so
+ * the three cannot drift apart.
  *
  *   Room          Polyorama · panorama
  *   Projectors    Centre · cinema
  *   Cameras       on · off
  *   Connection    Europe/Bucharest
  *   System        PIN set · 3 phones
+ *   This phone    paired with proiector1 · control only
  *
  * A category is only listed when it has a row ([SettingsRegistry.categories]); no empty buckets.
  * Every row carries its scope permanently (`All walls` / `Wall 2` / `Wall 2 override`) instead of a
  * toast after saving, and a value row always looks different from an action row.
  */
-class SettingsTab(private val ctx: Context, private val store: Store) : TabView {
+class SettingsTab(private val act: MainActivity, private val store: Store) : TabView {
     override val view: View
-    private val body = Ui.col(ctx)
-    private val search = EditText(ctx)
+    private val scroll: ScrollView
+    private val heading = K.text(act, "Settings", T.DISPLAY, T.TEXT, T.MEDIUM, lines = 1)
+    private val back = K.iconButton(act, Glyph.CHEVRON_LEFT, "Back", T.TEXT, iconDp = 22f) { goRoot() }
+    private val searchBox: View
+    private val searchField: android.widget.EditText
+    private val body = K.col(act)
+    private var query = ""
 
     /** "" = the root list; otherwise the category id. */
     private var open: String = ""
-    /** The wall the Projectors category edits (the sticky `[1][2][3]` selector). */
+    /** The wall the Projectors category edits (the sticky wall selector). */
     private var wall = 0
     private var tree: JSONArray? = null
     /** The token is `remote`-only: settings exist but this phone may not change them. */
     private var denied = false
+    private var loading = true
+    private var fetching = false
     private var units: Map<Int, String> = emptyMap()
     private var unitNames: Map<Int, String> = emptyMap()
     /** The wall this phone is paired with; a unit row on it needs no relay. */
     private var selfUnit: String = ""
 
     init {
-        search.apply {
-            hint = "Search settings"
-            textSize = 15f
-            setTextColor(Ui.TEXT)
-            setHintTextColor(Ui.DIM)
-            background = Ui.round(0xFF070707.toInt(), Ui.LINE, 12f, ctx)
-            setPadding(Ui.dp(ctx, 12f), Ui.dp(ctx, 8f), Ui.dp(ctx, 12f), Ui.dp(ctx, 8f))
-            addTextChangedListener(object : android.text.TextWatcher {
-                override fun afterTextChanged(s: android.text.Editable) = render()
-                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            })
-        }
-        val root = Ui.col(ctx).apply {
-            setPadding(Ui.dp(ctx, 16f), Ui.dp(ctx, 12f), Ui.dp(ctx, 16f), Ui.dp(ctx, 16f))
-            addView(Ui.text(ctx, "Settings", 24f, Ui.TEXT, bold = true))
-            addView(search, Ui.lp(h = Ui.dp(ctx, 42f)).apply { setMargins(0, Ui.dp(ctx, 10f), 0, Ui.dp(ctx, 8f)) })
+        val (box, field) = K.searchField(act, "Search settings") { q -> query = q; render() }
+        searchBox = box
+        searchField = field
+        val head = K.row(act)
+        head.addView(back, K.margins(LinearLayout.LayoutParams(T.dp(act, 48f), T.dp(act, 48f)), act, l = -12f, r = 2f))
+        head.addView(heading, K.lp(w = 0, weight = 1f))
+        val root = K.col(act).apply {
+            setPadding(T.dp(act, 16f), T.dp(act, 12f), T.dp(act, 16f), T.dp(act, 24f))
+            addView(head)
+            addView(searchBox, K.margins(K.lp(), act, t = 14f, b = 4f))
             addView(body)
         }
-        view = ScrollView(ctx).apply { addView(root); setBackgroundColor(Ui.BLACK) }
+        scroll = ScrollView(act).apply {
+            isVerticalScrollBarEnabled = false
+            addView(root)
+        }
+        view = scroll
+        render()
     }
 
-    override fun refresh() {
-        Net.get("/api/remote/room") { room ->
-            units = walls(room)
-            unitNames = names(room)
-            selfUnit = room?.str("unit").orEmpty()
-            Net.getCode("/api/settings") { code, s ->
-                denied = code == 403
-                tree = s?.optJSONArray("tree")
-                render()
-            }
+    override fun onShown() {
+        load()
+        AdultLock.refresh { if (open.isEmpty() && query.isEmpty()) render() }
+    }
+
+    init {
+        // Settings load once the room answers, not only when the tab opens (a cold start may
+        // still be looking for a live wall then).
+        RoomModel.listen { if (tree == null && !denied && !fetching && view.visibility == View.VISIBLE && RoomModel.connected && RoomModel.loaded) load() }
+    }
+
+    override fun onReselect() {
+        if (open.isNotEmpty()) goRoot() else scroll.smoothScrollTo(0, 0)
+    }
+
+    override fun onBack(): Boolean {
+        if (open.isEmpty()) return false
+        goRoot()
+        return true
+    }
+
+    private fun goRoot() {
+        open = ""
+        render()
+        scroll.scrollTo(0, 0)
+    }
+
+    private fun load() {
+        val room = RoomModel.room
+        units = walls(room)
+        unitNames = names(room)
+        selfUnit = room?.str("unit").orEmpty()
+        fetching = true
+        Net.getCode("/api/settings") { code, s ->
+            fetching = false
+            loading = false
+            denied = code == 403
+            if (s?.optJSONArray("tree") != null) tree = s.optJSONArray("tree")
+            if (units.isEmpty()) RoomModel.room?.let { units = walls(it); unitNames = names(it); selfUnit = it.str("unit") }
+            render()
         }
     }
 
@@ -94,60 +133,119 @@ class SettingsTab(private val ctx: Context, private val store: Store) : TabView 
 
     private fun render() {
         body.removeAllViews()
-        if (denied) { renderDenied(); return }
+        val inCategory = open.isNotEmpty() && query.isEmpty()
+        back.visibility = if (inCategory) View.VISIBLE else View.GONE
+        searchBox.visibility = if (inCategory) View.GONE else View.VISIBLE
         val t = tree
-        if (t == null) { body.addView(Ui.text(ctx, "No connection", 14f, Ui.DIM)); return }
-        val q = search.text.toString().trim()
-        if (q.isNotEmpty()) { renderSearch(t, q); return }
-        if (open.isEmpty()) renderRoot(t) else renderCategory(t, open)
+        heading.text = if (inCategory && t != null) categoryLabel(t, open) else "Settings"
+        when {
+            denied -> renderDenied()
+            t == null && loading -> repeat(3) { body.addView(K.skeleton(act, 120f), K.margins(K.lp(h = T.dp(act, 120f)), act, t = 14f)) }
+            t == null -> {
+                body.addView(K.emptyState(act, Glyph.WIFI, "Settings didn't load", "The room didn't answer.", "Try again") { load() })
+                renderPhone()
+            }
+            query.isNotEmpty() -> renderSearch(t, query)
+            open.isEmpty() -> renderRoot(t)
+            else -> renderCategory(t, open)
+        }
     }
 
     /** 403 is not a network failure: offer the one action that fixes it (re-pair with settings). */
     private fun renderDenied() {
-        body.addView(Ui.text(ctx, "This phone can control the room but not change its settings.", 15f, Ui.TEXT))
-        body.addView(Ui.spacer(ctx, 8f))
-        body.addView(Ui.text(ctx, "Pair again with \"Let this phone change settings\" turned on. It still cannot change cluster members, tokens or uninstall anything.", 13f, Ui.DIM))
-        body.addView(Ui.spacer(ctx, 14f))
-        body.addView(Ui.listRow(ctx, "Pair again with settings access", chevron = true, onTap = { (ctx as? MainActivity)?.showPairing() }))
+        body.addView(K.emptyState(act, Glyph.LOCK, "This phone can control the room",
+            "…but not change its settings. Pair again with \"Let this phone change settings\" on. " +
+                "It still can't change the cluster, tokens or uninstall anything.",
+            "Pair again with settings") { act.showPairing() })
+        renderPhone()
     }
 
+    private fun categoryLabel(t: JSONArray, id: String): String =
+        (0 until t.length()).mapNotNull { t.optJSONObject(it) }.firstOrNull { it.str("id") == id }?.str("label", title(id)) ?: title(id)
+
+    private fun categoryGlyph(id: String) = when (id) {
+        "room" -> Glyph.ROOM
+        "projectors" -> Glyph.KEYSTONE
+        "cameras" -> Glyph.CAMERA
+        "connection" -> Glyph.WIFI
+        "system" -> Glyph.GEAR
+        else -> Glyph.TAG
+    }
+
+    private fun categoryAccent(i: Int) = T.accent(i)
+
     private fun renderRoot(t: JSONArray) {
+        val rows = ArrayList<View>()
         for (i in 0 until t.length()) {
             val c = t.optJSONObject(i) ?: continue
             val id = c.str("id")
-            val rows = rowsOf(c)
-            val summary = rows.filter { it.str("kind") == "setting" && it.str("value").isNotEmpty() }
-                .take(2).joinToString(" · ") { it.str("value") }
-            body.addView(Ui.listRow(
-                ctx, c.str("label", title(id)), sub = summary.ifEmpty { "${rows.size} options" },
-                chevron = true, onTap = { open = id; search.setText(""); render() },
-            ))
-            body.addView(divider())
+            val r = rowsOf(c)
+            // Section names say what is inside ("Layout · Lamp · Clock"); raw values ("true · full") don't.
+            val secs = c.optJSONArray("sections")
+            val summary = (0 until (secs?.length() ?: 0)).mapNotNull { secs?.optJSONObject(it) }
+                .map { it.str("label", title(it.str("id"))) }.take(3).joinToString(" · ")
+            rows += K.listRow(act, c.str("label", title(id)), summary.ifEmpty { "${r.size} options" },
+                categoryGlyph(id), chevron = true, accent = categoryAccent(i)) {
+                open = id
+                render()
+                scroll.scrollTo(0, 0)
+            }
         }
+        body.addView(K.group(act, rows), K.margins(K.lp(), act, t = 14f))
+        renderPhone()
+    }
+
+    /** What this phone knows about itself: the room it drives, its access, forget. */
+    private fun renderPhone() {
+        body.addView(K.sectionHeader(act, "This phone"))
+        val host = store.base.removePrefix("http://").removePrefix("https://")
+        val rows = ArrayList<View>()
+        rows += K.listRow(act, "Paired with", listOf(store.roomName, host).filter { it.isNotEmpty() }.joinToString(" · "),
+            Glyph.PHONE, accent = T.PRIMARY)
+        rows += K.listRow(act, "Access", if (denied) "Control only" else "Control and settings", Glyph.LOCK, accent = T.PRIMARY)
+        // The 18+ lock (adult lock plan v3): any paired phone may unlock with the PIN, or lock.
+        if (AdultLock.known) rows += K.listRow(act, if (AdultLock.unlocked) "18+ content shown" else "18+ content hidden",
+            if (AdultLock.unlocked) "Until a projector restarts · tap to hide it now" else "Tap and type the PIN to show it",
+            Glyph.LOCK, chevron = true, accent = T.ALERT) { AdultLock.toggle(act) { render() } }
+        rows += K.listRow(act, "Forget this room", "Pair again from scratch", Glyph.CLOSE, accent = T.ALERT) { confirmForget() }
+        body.addView(K.group(act, rows))
+        body.addView(K.text(act, "Polyorama Remote ${version()}", T.CAPTION, T.TEXT3).apply { gravity = Gravity.CENTER },
+            K.margins(K.lp(), act, t = 20f))
+    }
+
+    private fun version(): String = try {
+        act.packageManager.getPackageInfo(act.packageName, 0).versionName ?: ""
+    } catch (e: Exception) { "" }
+
+    private fun confirmForget() {
+        val s = Sheet(act, "Forget this room?", "The phone stops controlling the walls until you pair it again with a code from a wall.")
+        val r = K.row(act)
+        r.addView(K.button(act, "Cancel", style = K.Style.OUTLINE, accent = T.TEXT) { s.dismiss() }, K.lp(w = 0, weight = 1f))
+        r.addView(View(act), LinearLayout.LayoutParams(T.dp(act, 10f), 1))
+        r.addView(K.button(act, "Forget", style = K.Style.FILLED, accent = T.ALERT) { s.dismiss(); act.unpaired() }, K.lp(w = 0, weight = 1f))
+        s.content.addView(r, K.margins(K.lp(), act, t = 8f))
+        s.show()
     }
 
     private fun renderCategory(t: JSONArray, id: String) {
-        val c = (0 until t.length()).mapNotNull { t.optJSONObject(it) }.firstOrNull { it.str("id") == id } ?: return
-        body.addView(Ui.listRow(ctx, "‹  ${c.str("label", title(id))}", onTap = { open = ""; render() }))
-        body.addView(divider())
+        val c = (0 until t.length()).mapNotNull { t.optJSONObject(it) }.firstOrNull { it.str("id") == id } ?: run { goRoot(); return }
         // The sticky selector: every unit-scope row in this category acts on this wall.
-        if (hasUnitRows(c)) body.addView(wallSelector())
-
+        if (hasUnitRows(c)) body.addView(wallSelector(), K.margins(K.lp(), act, t = 10f))
         val sections = c.optJSONArray("sections") ?: return
         for (i in 0 until sections.length()) {
             val s = sections.optJSONObject(i) ?: continue
-            body.addView(Ui.section(ctx, s.str("label", s.str("id"))))
             val rows = s.optJSONArray("rows") ?: continue
-            for (j in 0 until rows.length()) {
-                val r = rows.optJSONObject(j) ?: continue
-                body.addView(rowView(r))
-                body.addView(divider())
-            }
+            body.addView(K.text(act, s.str("label", title(s.str("id"))).uppercase(), T.CAPTION, T.TEXT2, T.MEDIUM).apply {
+                letterSpacing = 0.1f
+                setPadding(T.dp(act, 4f), T.dp(act, 22f), 0, T.dp(act, 8f))
+            })
+            val views = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.map { rowView(it) }
+            body.addView(K.group(act, views))
         }
     }
 
     private fun renderSearch(t: JSONArray, q: String) {
-        var hits = 0
+        val hits = ArrayList<View>()
         for (i in 0 until t.length()) {
             val c = t.optJSONObject(i) ?: continue
             val sections = c.optJSONArray("sections") ?: continue
@@ -156,37 +254,39 @@ class SettingsTab(private val ctx: Context, private val store: Store) : TabView 
                 val rows = s.optJSONArray("rows") ?: continue
                 for (j in 0 until rows.length()) {
                     val r = rows.optJSONObject(j) ?: continue
-                    val hay = "${r.str("id")} ${r.str("title")} ${s.str("id")} ${c.str("id")} ${r.str("value")}"
+                    val hay = "${r.str("id")} ${r.str("title")} ${s.str("id")} ${s.str("label")} ${c.str("id")} ${r.str("value")}"
                     if (!hay.contains(q, ignoreCase = true)) continue
-                    hits++
-                    body.addView(Ui.listRow(
-                        ctx, r.str("title", title(r.str("id"))),
-                        sub = "${c.str("label", title(c.str("id")))} › ${s.str("label", title(s.str("id")))}",
-                        trailing = r.str("value").ifEmpty { null }, chevron = true,
-                        onTap = { open = c.str("id"); search.setText(""); render() },
-                    ))
-                    body.addView(divider())
+                    hits += K.listRow(act, r.str("title", title(r.str("id"))),
+                        "${c.str("label", title(c.str("id")))} › ${s.str("label", title(s.str("id")))}",
+                        categoryGlyph(c.str("id")), trailing = r.str("value").replace('_', ' ').ifEmpty { null },
+                        chevron = true, accent = categoryAccent(i)) {
+                        open = c.str("id")
+                        searchField.setText("")   // clears [query] and re-renders
+                    }
                 }
             }
         }
-        if (hits == 0) body.addView(Ui.text(ctx, "Nothing matches \"$q\"", 14f, Ui.DIM))
+        if (hits.isEmpty()) body.addView(K.emptyState(act, Glyph.SEARCH, "Nothing matches \"$q\"", "Try another word."))
+        else body.addView(K.group(act, hits), K.margins(K.lp(), act, t = 14f))
     }
 
     private fun wallSelector(): View {
-        val row = Ui.row(ctx)
-        row.addView(Ui.text(ctx, "Wall", 12f, Ui.DIM), Ui.lp(w = Ui.dp(ctx, 44f)))
-        for (w in units.keys.sorted()) {
-            val on = w == wall
-            row.addView(Ui.text(ctx, "${w + 1}", 15f, if (on) Ui.BLACK else Ui.DIM, bold = on).apply {
-                gravity = Gravity.CENTER
-                background = if (on) Ui.round(Ui.accent(w), 0, 12f, ctx) else Ui.round(0xFF070707.toInt(), Ui.LINE, 12f, ctx)
-                setPadding(Ui.dp(ctx, 16f), Ui.dp(ctx, 8f), Ui.dp(ctx, 16f), Ui.dp(ctx, 8f))
-                setOnClickListener { wall = w; render() }
-            }, LinearLayout.LayoutParams(Ui.dp(ctx, 52f), Ui.dp(ctx, 38f)).apply { setMargins(0, 0, Ui.dp(ctx, 8f), 0) })
+        val c = K.col(act)
+        c.addView(K.text(act, "Projector", T.LABEL, T.TEXT2), K.margins(K.lp(), act, l = 4f, b = 8f))
+        val opts = units.keys.sorted().map { "$it" to "${it + 1} · ${unitNames[it].orEmpty().ifEmpty { "Wall" }}" }
+        if (opts.size <= 3) c.addView(K.segmented(act, opts, "$wall", T.accent(wall)) { wall = it.toInt(); render() })
+        else {
+            val (strip, row) = K.chipStrip(act)
+            for ((id, label) in opts) row.addView(K.chip(act, label, id == "$wall", T.accent(id.toInt())) { wall = id.toInt(); render() }, K.chipLp(act))
+            c.addView(strip)
         }
-        val name = unitNames[wall]
-        if (name != null) row.addView(Ui.text(ctx, name, 12f, Ui.accent(wall)))
-        return row.apply { setPadding(0, Ui.dp(ctx, 6f), 0, Ui.dp(ctx, 6f)) }
+        return c
+    }
+
+    private fun scopeLabel(scope: String): Pair<String, Int> = when (scope) {
+        "cluster" -> "All walls" to T.TEXT3
+        "override" -> "${unitNames[wall].orEmpty().ifEmpty { "Wall ${wall + 1}" }} only" to T.accent(wall)
+        else -> (unitNames[wall].orEmpty().ifEmpty { "Wall ${wall + 1}" }) to T.accent(wall)
     }
 
     private fun rowView(r: JSONObject): View {
@@ -195,48 +295,94 @@ class SettingsTab(private val ctx: Context, private val store: Store) : TabView 
         val scope = r.str("scope")
         val type = r.str("type")
         val value = r.str("value")
+        // An older wall sends the key itself as the title: show it in words at least.
+        val name = r.str("title").takeIf { it.isNotEmpty() && it != key } ?: title(key)
         val options = r.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
-        val label = Ui.text(ctx, r.str("title", title(key)), 16f, Ui.TEXT)
-        val badge = Ui.scopeBadge(ctx, if (scope == "inherit" && r.str("source") == "override") "override" else scope, wall)
+        val (badge, badgeColor) = scopeLabel(if (scope == "inherit" && r.str("source") == "override") "override" else scope)
+        // Words from the wall (note_text, option_labels); an older wall sends only string keys,
+        // which mean nothing to a person, so those are dropped rather than shown.
+        val note = r.str("note_text").ifEmpty { r.str("note").takeUnless { it.startsWith("note_") }.orEmpty() }
+        val labels = r.optJSONObject("option_labels")
+        fun label(v: String) = labels?.str(v)?.ifEmpty { null } ?: v.replace('_', ' ').replaceFirstChar { it.uppercase() }
 
-        val c = Ui.col(ctx).apply { setPadding(0, Ui.dp(ctx, 8f), 0, Ui.dp(ctx, 8f)) }
-        val head = Ui.row(ctx)
-        head.addView(label, Ui.lp(w = 0, weight = 1f))
-        head.addView(badge)
-        c.addView(head)
+        fun header(trailing: View? = null): LinearLayout {
+            val h = K.row(act)
+            val col = K.col(act)
+            col.addView(K.text(act, name, T.BODY, T.TEXT, lines = 2))
+            col.addView(K.text(act, badge, T.CAPTION, badgeColor, T.MEDIUM), K.margins(K.lp(), act, t = 3f))
+            h.addView(col, K.lp(w = 0, weight = 1f))
+            if (trailing != null) h.addView(trailing, K.margins(K.wrap(), act, l = 10f))
+            return h
+        }
 
-        when (type) {
-            "bool" -> c.addView(Ui.switchRow(ctx, "", checked = value == "true") { v -> save(r, if (v) "true" else "false") })
-            "int" -> {
+        val c = K.col(act).apply { setPadding(T.dp(act, 16f), T.dp(act, 14f), T.dp(act, 14f), T.dp(act, 14f)) }
+        when {
+            type == "bool" -> {
+                val sw = K.switch(act, value == "true") { v -> save(r, if (v) "true" else "false") }
+                c.addView(header(sw))
+                c.setOnClickListener { sw.isChecked = !sw.isChecked }
+            }
+            type == "int" -> {
                 val min = r.num("min"); val max = r.num("max")
                 val cur = value.toIntOrNull() ?: min
-                c.addView(Ui.sliderRow(ctx, cur, min, max) { v -> save(r, v.toString()) })
-            }
-            "enum" -> {
-                if (options.size in 1..4) c.addView(Ui.segmented(ctx, options, value) { v -> save(r, v) })
-                else c.addView(Ui.listRow(ctx, value.ifEmpty { "choose" }, trailing = "${options.size} options", chevron = true,
-                    onTap = { Ui.sheet(ctx, title(key), options) { v -> save(r, v) } }))
-            }
-            "tz" -> c.addView(Ui.listRow(ctx, value.ifEmpty { "choose" }, chevron = true,
-                onTap = { Ui.sheet(ctx, "Time zone", TimeZone.getAvailableIDs().toList()) { v -> save(r, v) } }))
-            else -> {
-                val field = EditText(ctx).apply {
-                    setText(value)
-                    textSize = 15f
-                    setTextColor(Ui.TEXT)
-                    background = Ui.round(0xFF070707.toInt(), Ui.LINE, 12f, ctx)
-                    setPadding(Ui.dp(ctx, 12f), Ui.dp(ctx, 8f), Ui.dp(ctx, 12f), Ui.dp(ctx, 8f))
-                    inputType = android.text.InputType.TYPE_CLASS_TEXT
+                val field = K.field(act, "", cur.toString(), numeric = true).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(T.dp(act, 6f), T.dp(act, 8f), T.dp(act, 6f), T.dp(act, 8f))
                 }
-                val row = Ui.row(ctx)
-                row.addView(field, Ui.lp(w = 0, weight = 1f))
-                row.addView(Ui.button(ctx, "Save", 0) { save(r, field.text.toString()) },
-                    LinearLayout.LayoutParams(Ui.dp(ctx, 72f), Ui.dp(ctx, 42f)).apply { setMargins(Ui.dp(ctx, 8f), 0, 0, 0) })
-                c.addView(row.apply { setPadding(0, Ui.dp(ctx, 6f), 0, 0) })
+                c.addView(header())
+                val row = K.row(act)
+                val bar = K.seekBar(act).apply {
+                    this.max = max - min
+                    progress = (cur - min).coerceIn(0, max - min)
+                }
+                var last = cur
+                bar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: android.widget.SeekBar, p: Int, fromUser: Boolean) {
+                        if (fromUser) field.setText((min + p).toString())
+                    }
+                    override fun onStartTrackingTouch(sb: android.widget.SeekBar) {}
+                    override fun onStopTrackingTouch(sb: android.widget.SeekBar) {
+                        val v = min + sb.progress
+                        if (v != last) { last = v; save(r, v.toString()) }
+                    }
+                })
+                field.setOnEditorActionListener { _, _, _ ->
+                    val v = field.text.toString().toIntOrNull()?.coerceIn(min, max) ?: return@setOnEditorActionListener false
+                    if (v != last) { last = v; bar.progress = v - min; save(r, v.toString()) }
+                    false
+                }
+                row.addView(bar, K.lp(w = 0, weight = 1f))
+                row.addView(field, K.margins(LinearLayout.LayoutParams(T.dp(act, 68f), T.dp(act, 44f)), act, l = 8f))
+                c.addView(row, K.margins(K.lp(), act, t = 10f))
+            }
+            // Segments only while the words fit them; longer labels go to the picker sheet.
+            type == "enum" && options.size in 1..4 && options.all { label(it).length <= 34 / options.size } -> {
+                c.addView(header())
+                c.addView(K.segmented(act, options.map { it to label(it) }, value, T.PRIMARY) { v -> save(r, v) },
+                    K.margins(K.lp(), act, t = 10f))
+            }
+            type == "enum" || type == "tz" -> {
+                val opts = if (type == "tz") TimeZone.getAvailableIDs().toList() else options
+                c.addView(header(K.row(act).apply {
+                    addView(K.text(act, (if (type == "tz") value.replace('_', ' ') else label(value)).ifEmpty { "Choose" }, T.LABEL + 1f, T.TEXT2, lines = 1).apply {
+                        maxWidth = T.dp(act, 150f)
+                    })
+                    addView(K.icon(act, Glyph.CHEVRON_RIGHT, T.TEXT3, 18f, 2.2f), K.margins(K.wrap(), act, l = 4f))
+                }))
+                K.pressable(c, 0f, scale = false)
+                K.onTap(c) { Sheet.pick(act, name, opts.map { it to if (type == "tz") it.replace('_', ' ') else label(it) }, value) { v -> save(r, v) } }
+            }
+            else -> {
+                c.addView(header())
+                val field = K.field(act, name, value)
+                val row = K.row(act)
+                row.addView(field, K.lp(w = 0, weight = 1f))
+                row.addView(K.button(act, "Save", style = K.Style.TONAL, heightDp = 44f) { save(r, field.text.toString()) },
+                    K.margins(K.wrap(), act, l = 8f))
+                c.addView(row, K.margins(K.lp(), act, t = 10f))
             }
         }
-        val note = r.str("note")
-        if (note.isNotEmpty()) c.addView(Ui.text(ctx, note, 11f, Ui.DIM))
+        if (note.isNotEmpty()) c.addView(K.text(act, note, T.CAPTION, T.TEXT2), K.margins(K.lp(), act, t = 8f))
         return c
     }
 
@@ -244,45 +390,41 @@ class SettingsTab(private val ctx: Context, private val store: Store) : TabView 
         val id = r.str("id")
         val action = r.str("action")
         val onWall = r.optBoolean("unit", false)
-        return Ui.listRow(
-            ctx, r.str("title", title(id)),
-            sub = if (onWall) unitNames[wall]?.let { "on $it" } else null,
+        return K.listRow(
+            act, r.str("title", title(id)),
+            if (onWall) unitNames[wall]?.let { "on $it" } else null,
             chevron = true,
-            onTap = {
-                when {
-                    action.startsWith("/api/") -> {
-                        val path = if (onWall) Net.relay(units[wall], action) else action
-                        Net.post(path) { res ->
-                            val why = res?.optString("error", "").orEmpty()
-                            (ctx as? MainActivity)?.say(why.ifEmpty { "$id: done" })
-                        }
+        ) {
+            when {
+                action.startsWith("/api/") -> {
+                    val path = if (onWall) Net.relay(units[wall], action) else action
+                    Net.post(path) { res ->
+                        val why = res?.optString("error", "").orEmpty()
+                        if (why.isEmpty()) act.say("${r.str("title", title(id))}: done") else act.say(why, alert = true)
                     }
-                    action == "screen:logs" -> showInfo("Logs", "/api/log")
-                    action == "screen:status" -> showInfo("Status", "/api/status")
-                    action == "screen:nettest" -> {
-                        Net.get("/api/net") { n ->
-                            (ctx as? MainActivity)?.say(
-                                if (n == null) "network test failed" else "network: ${n.optString("state", "ok")}"
-                            )
-                        }
-                    }
-                    else -> (ctx as? MainActivity)?.say("Open this on the wall's own Settings")
                 }
-            },
-        )
+                action == "screen:logs" -> showInfo("Logs", "/api/log")
+                action == "screen:status" -> showInfo("Status", "/api/status")
+                action == "screen:nettest" -> {
+                    Net.get("/api/net") { n ->
+                        if (n == null) act.say("Network test failed", alert = true) else act.say("Network: ${n.optString("state", "ok")}")
+                    }
+                }
+                else -> act.say("Open this on the wall's own Settings")
+            }
+        }
     }
 
-    /** A plain read-only screen for the diagnostics rows (logs, status). */
+    /** A plain read-only sheet for the diagnostics rows (logs, status). */
     private fun showInfo(title: String, path: String) {
-        body.removeAllViews()
-        body.addView(Ui.listRow(ctx, "‹  $title", onTap = { render() }))
-        body.addView(divider())
-        val out = Ui.text(ctx, "loading…", 12f, Ui.DIM)
-        body.addView(out)
-        Net.get(path) { j ->
-            out.text = if (j == null) "no answer" else j.toString(2)
-            out.setTextIsSelectable(true)
+        val s = Sheet(act, title)
+        val out = K.text(act, "Loading…", T.CAPTION, T.TEXT2).apply {
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextIsSelectable(true)
         }
+        s.content.addView(out)
+        s.show()
+        Net.get(path) { j -> out.text = if (j == null) "No answer" else j.toString(2) }
     }
 
     // ---- changing a value ----------------------------------------------------------------------
@@ -297,8 +439,10 @@ class SettingsTab(private val ctx: Context, private val store: Store) : TabView 
         val arg = if (scope == "inherit" && r.str("source") == "override") "override.$key" else key
         Net.post("$path?$arg=${enc(value)}") { res ->
             val why = res?.optString("error", "").orEmpty()
-            (ctx as? MainActivity)?.say(why.ifEmpty { "Saved" })
-            refresh()
+            if (res == null) act.say("The room didn't answer", alert = true)
+            else if (why.isNotEmpty()) act.say(why, alert = true)
+            else act.say("Saved")
+            load()
         }
     }
 
@@ -317,11 +461,6 @@ class SettingsTab(private val ctx: Context, private val store: Store) : TabView 
     }
 
     private fun hasUnitRows(c: JSONObject) = rowsOf(c).any { it.str("scope") == "unit" }
-
-    private fun divider(): View = View(ctx).apply {
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
-        setBackgroundColor(Ui.LINE)
-    }
 
     /** `cluster_name` -> `Cluster name`; a strings.xml key falls back to the key itself. */
     private fun title(id: String): String =

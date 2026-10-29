@@ -122,6 +122,8 @@ class AgentService : Service() {
 
     /** Pong, the first game: runs here while its screen is in front (plan kinect-pong-game v4). */
     lateinit var pong: io.github.bogdanr.polyorama.agent.kinect.PongGame
+    /** Stick Fight: runs here while its screen is in front (plan kinect-stick-fight v4). */
+    lateinit var fight: io.github.bogdanr.polyorama.agent.kinect.FightGame
         private set
 
     /** The adult section: per-boot lock, simulated partner, the couple's reading (adult plan v2). */
@@ -286,13 +288,15 @@ class AgentService : Service() {
         kinect = KinectBridge(this)
         kinectFx = io.github.bogdanr.polyorama.agent.kinect.KinectFx(this)
         pong = io.github.bogdanr.polyorama.agent.kinect.PongGame(this)
+        fight = io.github.bogdanr.polyorama.agent.kinect.FightGame(this)
         catalog = io.github.bogdanr.polyorama.agent.launcher.CatalogRunner(this)
         media = Media(this)
         settings = UnitSettings(this).also { it.start() }
         adult = io.github.bogdanr.polyorama.agent.adult.AdultHub(this)
         immich = io.github.bogdanr.polyorama.agent.photos.ImmichService(this)
         memberView = MemberView(this)
-        cluster.peerSource = { store.peerAddrs() }
+        // Playback and remote state are room-local; config replication remains home-wide.
+        cluster.peerSource = { store.others().filter { it.room == (store.member(store.unitId)?.room ?: "main") }.mapNotNull { store.addrOf(it.unitId) } }
         cluster.reconfigure()
         var clusterId = store.identity.clusterId
         store.onChange { es ->

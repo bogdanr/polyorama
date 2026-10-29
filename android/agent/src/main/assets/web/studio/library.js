@@ -21,7 +21,7 @@ export const SHAPES = [
 /** Built-in Kotlin scenes (core Scenes.builtIn). Offline list; on a projector /api/catalog adds settings. */
 export const BUILTIN = [
   { id: 'ghosts', name: 'Ghosts', hint: 'Translucent ghosts drifting through the room, wall to wall' },
-  { id: 'cemetery', name: 'Cemetery', hint: 'Moonlit graves and dead trees, fog, crows, a lantern' },
+  { id: 'cemetery', name: 'Cemetery', hint: 'Moonlit graves and dead trees, fog, a lantern, ghosts and rising skeletons' },
   { id: 'jungle', name: 'Jungle', hint: 'Hero plants on every wall, glow rising from the ground' },
   { id: 'varmints', name: 'Varmints', hint: 'Creatures creeping across the walls' },
   { id: 'sun', name: 'Sun', hint: 'A 3D Sun with spots, filaments and flares' },

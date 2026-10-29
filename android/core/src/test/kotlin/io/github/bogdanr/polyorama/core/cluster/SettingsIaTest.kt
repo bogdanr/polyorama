@@ -173,4 +173,11 @@ class SettingsIaTest {
             .filterIsInstance<ToolDef>().map { it.id }.toSet()
         assertEquals(SettingsRegistry.tools.map { it.id }.toSet(), tools)
     }
+
+    @Test
+    fun everyVisibleSettingHasAShortTitle() {
+        // Without one, the phone and the web showed the raw key (adult_presence_window).
+        val missing = SettingsRegistry.all.filter { !it.hidden && it.key !in SettingsRegistry.title }.map { it.key }
+        assertEquals(emptyList(), missing)
+    }
 }

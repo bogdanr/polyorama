@@ -23,7 +23,7 @@ import java.util.concurrent.Executors
  * projector can no longer blank the whole remote.
  */
 object Net {
-    /** e.g. `http://192.168.0.22:8400`, no trailing slash. The wall that last answered. */
+    /** e.g. `http://192.168.1.50:8400`, no trailing slash. The wall that last answered. */
     @Volatile var base: String = ""
 
     /** Other walls to try when [base] cannot serve a call. */

@@ -51,6 +51,8 @@ object Catalog {
     const val VARMINTS = "varmints"
     /** Pong, the first game (plan kinect-pong-game v4): on the Kinect's wall only, two players. */
     const val PONG = "pong"
+    /** Stick Fight (plan kinect-stick-fight v4): two stick men boxing, on the Kinect's wall only. */
+    const val FIGHT = "fight"
 
     /** The faces compiled into this APK. */
     val builtIn: List<Face> = listOf(
@@ -75,6 +77,7 @@ object Catalog {
         Face(CONSTELLATION, "photos", Mood.PARTY),
         // Pong (owner 2026-10-17): the first game, so the Play row appears.
         Face(PONG, "pong", Mood.PLAY, kinect = Need.REQUIRED),
+        Face(FIGHT, "fight", Mood.PLAY, kinect = Need.REQUIRED),
         // Adult section (adult plan v2): only in [rows] while unlocked. Crescendo also runs on a
         // timed arc without a camera; the other two follow bodies.
         Face("embers", "adult", Mood.ADULT, kinect = Need.REQUIRED),
@@ -105,7 +108,8 @@ object Catalog {
     fun rows(floor: Boolean, apps: List<String>, adult: Boolean = false): List<List<String>> = Mood.values().map { m ->
         if (m == Mood.APPS) apps
         else if (m == Mood.ADULT && !adult) emptyList()
-        else faces.filter { it.mood == m && (floor || it.floor != Need.REQUIRED) }
+        // Adult lock plan v3: 18+ items (labelled moods included) only while unlocked.
+        else faces.filter { it.mood == m && (floor || it.floor != Need.REQUIRED) && (adult || !r18(it)) }
             .sortedBy { if (it.kinect == Need.REQUIRED) 1 else 0 }
             .map { it.id }
     }
@@ -114,6 +118,10 @@ object Catalog {
      * Ids of [rows] items that can't run now: they need a camera and there is none. Adult items
      * are never dimmed: they take the room from a member's Kinect or the simulated couple.
      */
+    /** An 18+ face (adult lock plan v3): the built-in adult ones and every labelled scene or mood. */
+    fun r18(f: Face): Boolean = f.mood == Mood.ADULT ||
+        io.github.bogdanr.polyorama.core.adult.AdultLabels.labelled(io.github.bogdanr.polyorama.core.adult.AdultLabels.scene(f.id))
+
     fun off(kinect: Boolean): Set<String> =
         if (kinect) emptySet() else faces.filter { it.kinect == Need.REQUIRED && it.mood != Mood.ADULT }.map { it.id }.toSet()
 
@@ -134,8 +142,8 @@ object Catalog {
      * Items this setup can't run (no floor, no camera) are never chosen.
      */
     fun bootItem(last: String?, lastHour: Int, nowHour: Int, floor: Boolean, kinect: Boolean): String {
-        // Never an adult face (adult plan v2: they never resume at boot).
-        fun ok(f: Face) = f.mood != Mood.ADULT && (floor || f.floor != Need.REQUIRED) && (kinect || f.kinect != Need.REQUIRED)
+        // Never an 18+ face (adult plan v2, lock plan v3: they never resume at boot).
+        fun ok(f: Face) = !r18(f) && (floor || f.floor != Need.REQUIRED) && (kinect || f.kinect != Need.REQUIRED)
         val f = last?.let { face(it) }?.takeIf { ok(it) }
         if (f != null && partOfDay(lastHour) == partOfDay(nowHour)) {
             if (f.mood == Mood.CALM || f.mood == Mood.DISCOVER) return f.id

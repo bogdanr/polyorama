@@ -191,7 +191,8 @@ class UnitSettings(private val svc: AgentService) {
         Json.obj(
             "id" to c.id,
             "label" to SettingsRegistry.Category.label[c.id],
-            "sections" to c.sections.map { s ->
+            // The Adult section doesn't exist while 18+ is locked (adult lock plan v3).
+            "sections" to c.sections.filter { s -> adultOpen() || s.rows.none { (it as? SettingDef)?.group == SettingsRegistry.ADULT_GROUP } }.map { s ->
                 Json.obj(
                     "id" to s.id,
                     "label" to SettingsRegistry.Section.label[s.id],
@@ -212,16 +213,37 @@ class UnitSettings(private val svc: AgentService) {
 
     private fun settingRow(d: SettingDef): Json.Obj = Json.obj(
         "kind" to "setting", "id" to d.key, "key" to d.key,
-        "title" to (SettingsRegistry.title[d.key] ?: d.key),
+        "title" to title(d.key),
         "scope" to d.scope.name.lowercase(), "type" to d.type.name.lowercase(),
         "default" to d.default, "options" to d.options.ifEmpty { null },
         "min" to (if (d.type == SettingDef.Type.INT || d.type == SettingDef.Type.TEXT) d.min else null),
         "max" to (if (d.type == SettingDef.Type.INT || d.type == SettingDef.Type.TEXT) d.max else null),
         "note" to d.note, "order" to d.order,
+        // The words, not the keys: the phone has no copy of strings.xml. `note` stays the key
+        // for the web UI's own i18n table.
+        "note_text" to d.note?.let(::string),
+        "option_labels" to d.options.takeIf { it.isNotEmpty() }?.let { o -> Json.obj(o.map { it to optionLabel(d.key, it) }) },
         "value" to effective(d.key),
         "cluster_value" to (if (d.scope == SettingScope.INHERIT) svc.store.effectiveCluster(d.key) else null),
         "source" to source(d),
     )
+
+    // ---- Words ----------------------------------------------------------------------------------
+
+    private fun string(name: String): String? =
+        svc.resources.getIdentifier(name, "string", svc.packageName).takeIf { it != 0 }?.let { svc.getString(it) }
+
+    /** The registry's short title, else the wall's `cs_<key>` string, else the key in words. */
+    private fun title(key: String): String =
+        SettingsRegistry.title[key] ?: string("cs_$key") ?: key.replace('_', ' ').replaceFirstChar { it.uppercase() }
+
+    /**
+     * An option in words, from the strings the wall's own screens use: `cs_opt_<key>_<value>`, then
+     * `<key>_<value>`, then the generic `opt_<value>`, else the value with spaces.
+     */
+    private fun optionLabel(key: String, v: String): String =
+        string("cs_opt_${key}_$v") ?: string("${key}_$v") ?: string("opt_$v")
+            ?: v.replace('_', ' ').replaceFirstChar { it.uppercase() }
 
     // ---- Changes --------------------------------------------------------------------------------
 

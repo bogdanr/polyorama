@@ -435,9 +435,29 @@ class HomeActivity : Activity(), Cluster.Listener {
         handler.removeCallbacks(netTick)
         handler.post(netTick)
         bootOnce()
+        Dark.listen(darkListener)
+        scene.dark(Dark.on)
+        if (Dark.on) darkUi(true)
+    }
+
+    /**
+     * The dark pause with the launcher in front (plan dark-pause v1 D1): the scene pauses in place,
+     * straight from the caller's thread so the relight never waits for this UI thread; the menu's
+     * timers stop with it.
+     */
+    private val darkListener: (Int) -> Unit = { level ->
+        scene.dark(level > 0)
+        runOnUiThread { if (resumed) darkUi(level > 0) }
+    }
+
+    private fun darkUi(on: Boolean) {
+        handler.removeCallbacks(minute)
+        handler.removeCallbacks(netTick)
+        if (!on) { handler.post(minute); handler.post(netTick) }
     }
 
     override fun onPause() {
+        Dark.unlisten(darkListener)
         if (current === this) current = null
         handler.removeCallbacks(minute)
         scene.stop()
@@ -470,6 +490,18 @@ class HomeActivity : Activity(), Cluster.Listener {
     // ---- Input -------------------------------------------------------------------------------
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        // Dark pause in front of the launcher (no black screen): the first key relights and is used
+        // up, as on LampOffActivity. Volume keys pass through.
+        if (Dark.on) when (e.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE -> {}
+            else -> {
+                if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) {
+                    KeyLog.note(System.currentTimeMillis(), "lamp-off key ${e.keyCode}")
+                    AgentService.instance?.let { svc -> thread(name = "lamp-key") { svc.lamp.keyOn("remote key") } }
+                }
+                return true
+            }
+        }
         val k = KeyLog.map(e.keyCode)
         KeyLog.add(e, showMs(), k)
         if (e.action == KeyEvent.ACTION_DOWN) AgentService.instance?.lamp?.touch("key") // lamp auto-off
@@ -561,7 +593,9 @@ class HomeActivity : Activity(), Cluster.Listener {
         status.activeMe = activeMe
         val sv = if (showStatus) View.VISIBLE else View.GONE
         if (status.visibility != sv) status.visibility = sv
-        // A scene on trial here (POST /api/scene/trial) covers this wall alone, menu included.
+        // A scene on trial here (POST /api/scene/trial) covers this wall alone, menu included,
+        // until it expires or the room starts something else.
+        io.github.bogdanr.polyorama.agent.scene.ScenePreview.follow("${s.overlay}|${s.scene}|${s.sceneT0}")
         val sceneTrial = io.github.bogdanr.polyorama.agent.scene.ScenePreview.active(showMs())
         val menuHere = sceneTrial == null && !setupOn && !showStatus && !lightOn && !picking && menuOpen && (activeMe || !clustered)
         // Panorama: once the focus rests on an item, the other walls show it (no preview while
@@ -659,7 +693,8 @@ class HomeActivity : Activity(), Cluster.Listener {
             // focus rests on its own tile (a "preview" of what already runs).
             musicScreen(sceneDef == Scenes.MUSIC && sceneTrial == null && (preview == null || preview == io.github.bogdanr.polyorama.core.catalog.Catalog.MUSIC) && !menuHere &&
                 !picking && !setupOn && !showStatus && !lightOn && !recreating && ShapePreview.active(showMs()) == null &&
-                io.github.bogdanr.polyorama.agent.launcher.PongActivity.current == null)
+                io.github.bogdanr.polyorama.agent.launcher.PongActivity.current == null &&
+                io.github.bogdanr.polyorama.agent.launcher.FightActivity.current == null)
         } catch (e: Exception) {
             CrashLog.caught("scene ${shownDef?.id}", e)
             runCatching { scene.stop() }
@@ -817,7 +852,7 @@ class HomeActivity : Activity(), Cluster.Listener {
             return
         }
         if (preview && def != null) {
-            scene.play(placed(SceneView.Snap(def, 0L, s.appliedMs, scenePrefs.params(def), me, wallsN)))
+            scene.play(placed(SceneView.Snap(def, scenePrefs.seedFor(def, 0L), s.appliedMs, scenePrefs.params(def), me, wallsN)))
             stripWindow(false)
             sceneShown = 0L
             lampSnap = null
@@ -1080,7 +1115,8 @@ class HomeActivity : Activity(), Cluster.Listener {
         val r = svc.catalog.start(id, who = "remote", quiet = false)
         when {
             r.ok -> Unit
-            id == io.github.bogdanr.polyorama.core.catalog.Catalog.PONG -> menu.flash(getString(R.string.card_needs_camera))
+            id == io.github.bogdanr.polyorama.core.catalog.Catalog.PONG || id == io.github.bogdanr.polyorama.core.catalog.Catalog.FIGHT ->
+                menu.flash(getString(R.string.card_needs_camera))
             else -> menu.flash(getString(R.string.flash_cannot_open))
         }
     }
@@ -1134,15 +1170,33 @@ class HomeActivity : Activity(), Cluster.Listener {
             SYS_STATUS -> cluster?.setOverlay(Overlay.STATUS)
             SYS_ADULT -> {
                 val hub = AgentService.instance?.adultOrNull ?: return
-                val open = !hub.unlocked
-                thread(name = "adult-gate") {
-                    val ok = hub.setUnlocked(open, "remote", fromPeer = false)
-                    handler.post {
-                        menu.flash(getString(if (!ok) R.string.flash_adult_locked else if (open) R.string.adult_unlock_hint else R.string.flash_adult_locked))
+                if (hub.unlocked) {
+                    thread(name = "adult-gate") {
+                        hub.setUnlocked(false, "remote", fromPeer = false)
+                        handler.post { menu.flash(getString(R.string.flash_adult_locked)) }
                     }
+                    return
                 }
+                // Adult lock plan v3: the PIN on the wall too (the first one chosen here sets it).
+                io.github.bogdanr.polyorama.agent.launcher.PinPad(this, Design.accent(prefs.wall), create = !hub.pinSet) { pin, done ->
+                    thread(name = "adult-gate") {
+                        val why = hub.unlockWithPin(pin, "remote")
+                        handler.post {
+                            done(why?.let(::pinMessage))
+                            if (why == null) menu.flash(getString(R.string.adult_unlock_hint))
+                        }
+                    }
+                }.show()
             }
         }
+    }
+
+    /** What a refused 18+ PIN says on the wall ([io.github.bogdanr.polyorama.agent.adult.AdultHub.unlockWithPin]). */
+    private fun pinMessage(why: String): String = when {
+        why == "pin_wrong" -> getString(R.string.pin_wrong)
+        why.startsWith("pin_wait:") -> getString(R.string.pin_wait, why.removePrefix("pin_wait:").toIntOrNull() ?: 60)
+        why == "pin_format" -> getString(R.string.pin_hint)
+        else -> why
     }
 
     /** A catalogue action on every member, by the person at the remote (exempt from automation limits). */

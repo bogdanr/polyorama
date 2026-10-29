@@ -5,6 +5,7 @@ import io.github.bogdanr.polyorama.agent.AgentService
 import io.github.bogdanr.polyorama.agent.Events
 import io.github.bogdanr.polyorama.agent.Json
 import io.github.bogdanr.polyorama.agent.launcher.Peers
+import io.github.bogdanr.polyorama.core.adult.AdultLabels
 import io.github.bogdanr.polyorama.core.catalog.Catalog
 import io.github.bogdanr.polyorama.core.cluster.Keys
 import io.github.bogdanr.polyorama.core.mood.MoodPack
@@ -167,10 +168,10 @@ class MoodStore(private val svc: AgentService) {
         AgentLog.add("moods: ${w.id} ${w.sha}: no wall had it")
     }
 
-    fun json(): List<Json.Obj> = MoodRegistry.all().map { e ->
+    fun json(): List<Json.Obj> = MoodRegistry.all().filter { !AdultLabels.sceneHidden(it.manifest.id) }.map { e ->
         val m = e.manifest
         Json.obj(
-            "id" to m.id, "sha" to e.sha, "version" to m.version, "name" to m.name, "hint" to m.hint, "row" to m.row,
+            "id" to m.id, "sha" to e.sha, "r18" to AdultLabels.labelled(AdultLabels.scene(m.id)), "version" to m.version, "name" to m.name, "hint" to m.hint, "row" to m.row,
             "fps" to m.fps, "look" to Json.obj("grade" to m.look.grade, "bloom" to m.look.bloom, "exposure" to m.look.exposure, "off" to m.look.off),
             "settings" to m.settings.map { s -> Json.obj("key" to s.key, "options" to s.options, "default" to s.default, "label" to s.label) },
             "files" to (get(m.id)?.files?.mapValues { it.value.size } ?: emptyMap<String, Int>()),

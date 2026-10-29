@@ -1,5 +1,5 @@
 import { html, useState, useEffect, useRef, useCallback } from '../../vendor/preact-htm.js'
-import { api, post } from '../core/api.js'
+import { api, post, pinPath } from '../core/api.js'
 import { Sec } from '../core/controls.js'
 import { t } from '../core/i18n.js'
 import { Seg, accentVar } from '../core/ui.js'
@@ -84,10 +84,11 @@ export function Room({ toast, mode = 'easy' }) {
 
   // Setup tags on every wall while this screen is open; the selected projector glows.
   useEffect(() => {
-    const ping = () => post('/api/room/setup', { on: '1', unit: selRef.current || '', align: alignRef.current ? '1' : '0' }).catch(() => {})
+    const setupPath = pinPath('/api/room/setup')
+    const ping = () => post(setupPath, { on: '1', unit: selRef.current || '', align: alignRef.current ? '1' : '0' }).catch(() => {})
     ping()
     const iv = setInterval(ping, 20_000)
-    return () => { clearInterval(iv); post('/api/room/setup', { on: '0' }).catch(() => {}) }
+    return () => { clearInterval(iv); post(setupPath, { on: '0' }).catch(() => {}) }
   }, [])
   const focusUnit = drag?.unit || sel
   const aligning = mode === 'adv' && align
@@ -152,6 +153,9 @@ export function Room({ toast, mode = 'easy' }) {
   const selP = room.projectors.find(p => p.unit_id === sel)
   const name = p => p.name || `${t('web_unit')} ${p.number}`
 
+  if (mode === 'easy' && room.workspace?.active === 'detailed') return html`<section class="empty-state"><h1>${t('ux_layout_detailed')}</h1><p>${t('ux_advanced_saved')}</p>
+    <button class="btn" onClick=${() => edit({ op: 'layout_simple' })}>${t('ux_use_simple')}</button><a href="#/room/overview">${t('ux_overview')}</a></section>`
+
   const summary = room.advanced?.summary
   if (mode === 'adv') return html`<div class="roompage">
     <${Sec} icon="ROOM" title=${t('room_title')} sub=${t('adv_hint')} right=${html`<a class="btn small" href="#/room/plan">${t('web_pg_plan3d')} ›</a>`} />
@@ -183,6 +187,27 @@ export function Room({ toast, mode = 'easy' }) {
       ${hint?.bar && html`<div class="dropbar" style=${style(hint.bar.w ? { ...px(hint.bar), height: 4, top: px(hint.bar).top - 2 } : { ...px(hint.bar), width: 4, left: px(hint.bar).left - 2 })} />`}
     </div>
     ${selP && html`<${RoomDetails} p=${selP} name=${name(selP)} busy=${busy} edit=${edit} />`}
+    <${PictureHeight} toast=${toast} />
+  </div>`
+}
+
+/**
+ * Room-wide: how tall a picture is on the wall when its width isn't measured (setting
+ * `picture_h_cm`). Art collections size their works from it (art gallery, owner 2026-10-29).
+ */
+function PictureHeight({ toast }) {
+  const [v, setV] = useState(null)
+  useEffect(() => { api('/api/settings').then(r => setV(r?.settings?.find(d => d.key === 'picture_h_cm')?.value ?? '150')).catch(() => {}) }, [])
+  if (v == null) return null
+  const save = async e => {
+    const n = Math.max(60, Math.min(400, Math.round(+e.target.value || 150)))
+    try { const r = await post('/api/settings', { picture_h_cm: String(n) }); if (r?.error) throw new Error(r.error); setV(String(n)) }
+    catch (err) { toast(err.message, true) }
+  }
+  return html`<div class="roomsel roompic">
+    <label class="roomwidth">${t('room_picture_h')}
+      <input type="number" min="60" max="400" step="5" value=${v} onChange=${save} /> cm</label>
+    <span class="muted">${t('room_picture_h_hint')}</span>
   </div>`
 }
 

@@ -1,4 +1,10 @@
 # polyorama varmint sprite index v1
 # id species view w h aspect width_m height_m anchorX anchorY file licence [frames cycle [facing]]
-moth_a moth front 624 461 1.3536 0.172 0.127 0.5000 0.9941 moth_a.webp CC0 1 1.000
-rat_a rat side 624 150 4.1600 0.266 0.064 0.5000 0.9746 rat_a.webp CC0 1 1.000 left
+centipede_a centipede top 170 594 0.2862 0.049 0.171 0.6618 0.5084 centipede_a.webp CC0 1 1.000 down
+cockroach_a cockroach top 613 428 1.4322 0.100 0.070 0.4976 0.5175 cockroach_a.webp CC0 1 1.000 down
+hornet_a hornet top 264 434 0.6083 0.036 0.060 0.5000 0.4965 hornet_a.webp CC0 1 1.000 down
+moth_a moth front 624 461 1.3536 0.138 0.102 0.5000 0.9941 moth_a.webp CC0 1 1.000
+mouse_a mouse side 569 170 3.3471 0.188 0.056 0.4517 0.9866 mouse_a.webp CC-BY 1 1.000 left
+rat_a rat side 624 150 4.1600 0.400 0.096 0.5000 0.9746 rat_a.webp CC0 1 1.000 left
+slug_a slug top 283 624 0.4535 0.032 0.070 0.5000 0.5000 slug_a.webp CC-BY 1 1.000 down
+wolfspider_a wolfspider top 357 417 0.8561 0.120 0.140 0.5000 0.4988 wolfspider_a.webp CC-BY 8 0.420 up

@@ -37,8 +37,9 @@ def main():
     ap.add_argument("--width-m", type=float, default=0.0,
                     help="override the sprite's real width in metres (the scene's design size); "
                          "0 keeps the model's own projected size")
-    ap.add_argument("--facing", choices=["left", "right"], default="right",
-                    help="side view: where the head points in the render (the renderer mirrors "
+    ap.add_argument("--facing", choices=["left", "right", "up", "down"], default=None,
+                    help="where the head points in the render: left|right (side, default right), "
+                         "up|down (top/front, default up) (the renderer mirrors "
                          "from this; a wrong value makes the creature walk backwards)")
     ap.add_argument("--no-normalise", action="store_true",
                     help="keep the render's own exposure (debug only)")
@@ -68,11 +69,14 @@ def main():
     if edge > 8:
         print(f"  WARNING {a.id}: alpha on the render border = {edge} (raise --margin)")
 
-    # Trim to the alpha bounds of the FIRST frame (1 px of slack so the soft edge is not clipped).
-    # A gait strip is cropped by the same box on every frame, so the creature does not jitter.
+    # Trim to the alpha bounds of every frame together (1 px of slack so the soft edge is not
+    # clipped): a gait strip is cropped by the same box on every frame, so the creature does not
+    # jitter, and a leg that reaches further in a later frame is not cut off.
     frame_w = im.width // frames if is_strip else im.width
-    first = alpha[:, :frame_w]
-    ys, xs = np.nonzero(first > 2)
+    union = alpha[:, :frame_w].copy()
+    for i in range(1, frames if is_strip else 1):
+        union = np.maximum(union, alpha[:, i * frame_w:(i + 1) * frame_w])
+    ys, xs = np.nonzero(union > 2)
     if xs.size == 0:
         raise SystemExit(f"{a.id}: render is fully transparent")
     x0, x1 = max(0, xs.min() - 1), min(frame_w, xs.max() + 2)
@@ -85,9 +89,10 @@ def main():
     else:
         im = im.crop((x0, y0, x1, y1))
 
-    # Resize so the sprite's LONG side is `px`, never upscaling past the render. A side-profile
-    # creature is wide and short, so capping by height would blow the width up.
-    scale = min(1.0, a.px / max(im.width, im.height))
+    # Resize so the sprite's LONG side is `px` (per frame for a gait strip), never upscaling past
+    # the render. A side-profile creature is wide and short, so capping by height would blow the
+    # width up.
+    scale = min(1.0, a.px / max(im.width / (frames if is_strip else 1), im.height))
     if scale < 1.0:
         im = im.resize((max(1, round(im.width * scale)), max(1, round(im.height * scale))),
                        Image.LANCZOS)
@@ -142,7 +147,8 @@ def main():
         a.id, a.species, meta.get("view", "side"), str(round(fw)), str(im.height),
         f"{aspect:.4f}", f"{size_m[0]:.3f}", f"{size_m[1]:.3f}", f"{ax:.4f}", f"{ay:.4f}",
         a.id + ".webp", (a.licence or meta.get("licence", "CC0")).split(" ")[0],
-        str(frames), f"{cycle:.3f}", a.facing,
+        str(frames), f"{cycle:.3f}",
+        a.facing or ("right" if meta.get("view", "side") == "side" else "up"),
     ]))
     lines.sort()
     with open(idx_path, "w") as f:

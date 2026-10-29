@@ -1,6 +1,7 @@
 package io.github.bogdanr.polyorama.core
 
 import io.github.bogdanr.polyorama.core.scene.varmints.Appearance
+import io.github.bogdanr.polyorama.core.scene.varmints.Creep
 import io.github.bogdanr.polyorama.core.scene.varmints.Motion
 import io.github.bogdanr.polyorama.core.scene.varmints.Varmints
 import io.github.bogdanr.polyorama.core.scene.varmints.VarmintsSchedule
@@ -24,7 +25,7 @@ class VarmintsMotionTest {
         val allowed = listOf(Varmints.byId(id)!!)
         var t = 0.0
         while (t < hours * 3600.0) {
-            f(t, VarmintsSchedule.appearances(3L, t, worldW, "rare", allowed, 1.0, lampOn = false))
+            f(t, VarmintsSchedule.appearances(3L, t, worldW, "rare", allowed, 1.0))
             t += dt
         }
     }
@@ -74,7 +75,7 @@ class VarmintsMotionTest {
     /** Fading is the only way in or out: no animal's alpha jumps between two frames. */
     @Test
     fun noCreaturePopsInOrOut() {
-        for (id in listOf("rat", "moth", "spider", "slug")) {
+        for (id in listOf("rat", "moth", "spider", "slug", "hornet")) {
             val prev = HashMap<Long, Double>()
             sample(id, 0.1, 2.0) { t, list ->
                 val now = list.associate { it.key to it.alpha }
@@ -140,7 +141,7 @@ class VarmintsMotionTest {
         for (walls in intArrayOf(1, 3)) {
             val w = walls * Varmints.WALL_W
             for (sizeMul in doubleArrayOf(1.0, 2.0)) {
-                for (id in listOf("rat", "moth", "spider")) {
+                for (id in listOf("rat", "moth", "spider", "hornet")) {
                     val allowed = listOf(Varmints.byId(id)!!)
                     var t = 0.0
                     while (t < 3 * 3600.0) {
@@ -162,6 +163,114 @@ class VarmintsMotionTest {
         assertTrue(still > 1000, "too few still frames ($still) to mean anything")
     }
 
+    /**
+     * A hornet darts, hovers in place with little jumps, and only now and then lands (owner,
+     * 2026-10-29: "the hornets don't move realistic"): never the moth's long lazy loops, and never
+     * a jump in position when it lands or takes off.
+     */
+    @Test
+    fun hornetDartsHoversAndSometimesLands() {
+        var hovering = 0
+        var landed = 0
+        var flying = 0
+        val prev = HashMap<Long, Appearance>()
+        val dt = 0.05
+        sample("hornet", dt, 2.0) { _, list ->
+            for (a in list) {
+                when {
+                    a.landed > 0.99 -> landed++
+                    a.move == 0.0 -> hovering++
+                    else -> flying++
+                }
+                val p = prev[a.key]
+                if (p != null) {
+                    val step = kotlin.math.hypot(a.x - p.x, a.y - p.y)
+                    // Peak dart speed (trapezoid peak), plus a hover dart (28 px in ~0.17 s) and the
+                    // flutter: quick, but continuous. A pop would be a body length or more.
+                    val limit = 1.3 * a.sp.speed * a.size * 1.6 / 0.9 * dt + 25.0
+                    assertTrue(step <= limit, "the hornet jumped ${step.toInt()} px (limit ${limit.toInt()})")
+                }
+            }
+            prev.clear(); list.forEach { prev[it.key] = it }
+        }
+        assertTrue(hovering > flying / 4, "too little hovering: hover $hovering, fly $flying")
+        assertTrue(landed in 1 until hovering, "landings $landed against hovering $hovering")
+    }
+
+    /** A cockroach seen from above runs nose first along its route, whichever way it turns. */
+    @Test
+    fun crawlerFacesWhereItRuns() {
+        var checked = 0
+        val prev = HashMap<Long, Appearance>()
+        sample("cockroach", 0.05, 2.0) { _, list ->
+            for (a in list) {
+                val p = prev[a.key]
+                if (p != null && a.move > 0.5 && p.move > 0.5) {
+                    val dx = a.x - p.x
+                    val dy = p.y - a.y
+                    if (dx * dx + dy * dy > 4.0) {
+                        val travel = kotlin.math.atan2(dy, dx)
+                        val off = abs(Motion.turn(travel, a.heading, 1.0) - travel)
+                        assertTrue(off < 0.6, "cockroach heads ${a.heading} rad, runs $travel rad")
+                        checked++
+                    }
+                }
+            }
+            prev.clear(); list.forEach { prev[it.key] = it }
+        }
+        assertTrue(checked > 100, "too few running frames ($checked)")
+    }
+
+    /**
+     * Every shipped species gets its turn: none holds the wall most of the hour. (A slug, drawn as
+     * often as the rest, was on screen 47 minutes in 60 because it creeps.)
+     */
+    @Test
+    fun noSpeciesHogsTheWall() {
+        val sprites = VarmintsSprites.parse(File("../agent/src/main/assets/varmints/index.txt").readText())
+        val allowed = VarmintsSprites.withArt(Varmints.allowed(Creep.NIGHTMARE, true), sprites)
+        val seconds = HashMap<String, Int>()
+        var t = 0.0
+        while (t < 2 * 3600.0) {
+            for (a in VarmintsSchedule.appearances(1375729711L, t, Varmints.WALL_W, "busy", allowed, 1.4))
+                if (a.alpha > 0.05 && a.x > 0 && a.x < Varmints.WALL_W) seconds.merge(a.sp.id, 1, Int::plus)
+            t += 1.0
+        }
+        val total = seconds.values.sum().toDouble()
+        for ((id, n) in seconds) assertTrue(n / total < 0.30, "$id holds ${(100 * n / total).toInt()} % of the wall: $seconds")
+        assertEquals(allowed.map { it.id }.toSet(), seconds.keys, "a shipped species never showed")
+    }
+
+    /**
+     * Owner, 2026-10-29: "isn't the slug and the hornet too big? ... the size difference between
+     * the rat and the mouse too small?" Each sprite's longest side in metres (tail, legs and
+     * antennae included) must sit in the real animal's range, and at `size = life` the wall shows
+     * it at that size on a [Varmints.PICTURE_H_M] tall picture.
+     */
+    @Test
+    fun shippedCreaturesHaveRealSizes() {
+        val real = mapOf( // metres, longest side of the picture: min to max of an adult
+            "rat" to 0.33..0.48,        // brown rat, head-body 20-25 cm + tail 15-22 cm
+            "mouse" to 0.14..0.21,      // house mouse, 7-10 cm + tail of the same
+            "cockroach" to 0.05..0.11,  // American cockroach, 4 cm, antennae as long again
+            "moth" to 0.05..0.18,       // wingspan
+            "centipede" to 0.10..0.22,  // a large scolopendra
+            "wolfspider" to 0.05..0.15, // leg span
+            "hornet" to 0.035..0.07,    // giant hornet, 4-5 cm, legs and antennae
+            "slug" to 0.04..0.10,       // red slug
+        )
+        val sprites = VarmintsSprites.parse(File("../agent/src/main/assets/varmints/index.txt").readText())
+        for (sp in sprites) {
+            val range = real[sp.species] ?: error("no real size on record for ${sp.species}")
+            val longest = maxOf(sp.widthM, sp.heightM)
+            assertTrue(longest in range, "${sp.id}: ${"%.3f".format(longest)} m, a real ${sp.species} is $range m")
+        }
+        val rat = VarmintsSprites.forSpecies(sprites, "rat")!!.widthM
+        val mouse = VarmintsSprites.forSpecies(sprites, "mouse")!!.widthM
+        assertTrue(rat / mouse >= 1.8, "rat ${rat} m vs mouse ${mouse} m: too alike")
+        assertEquals(Varmints.WALL_H, Varmints.PICTURE_H_M * Varmints.PX_PER_M, 1e-9)
+    }
+
     @Test
     fun facingColumnParses() {
         val bad = ArrayList<Int>()
@@ -170,11 +279,24 @@ class VarmintsMotionTest {
             a rat side 8 2 4 1 0.2 0.5 0.9 a.webp CC0 1 1.0 left
             b rat side 8 2 4 1 0.2 0.5 0.9 b.webp CC0 1 1.0 right
             c rat side 8 2 4 1 0.2 0.5 0.9 c.webp CC0
-            d rat side 8 2 4 1 0.2 0.5 0.9 d.webp CC0 1 1.0 up
+            d roach top 8 2 4 1 0.2 0.5 0.5 d.webp CC0 1 1.0 down
+            e rat side 8 2 4 1 0.2 0.5 0.9 e.webp CC0 1 1.0 sideways
             """.trimIndent(),
         ) { line, _ -> bad += line }
-        assertEquals(listOf(-1, 1, 1), s.map { it.facing })
-        assertEquals(listOf(4), bad)
+        assertEquals(listOf(-1, 1, 1, -1), s.map { it.facing })
+        assertEquals(listOf(5), bad)
+    }
+
+    /** A side sprite says left/right, a top/front one up/down: the other pair is a typo. */
+    @Test
+    fun shippedFacingsSuitTheirView() {
+        val text = File("../agent/src/main/assets/varmints/index.txt").readText()
+        for (line in text.lines().map { it.substringBefore('#').trim() }.filter { it.isNotEmpty() }) {
+            val t = line.split(Regex("\\s+"))
+            val f = t.getOrNull(14) ?: continue
+            val ok = if (t[2] == "side") f in setOf("left", "right") else f in setOf("up", "down")
+            assertTrue(ok, "${t[0]}: facing '$f' does not suit view ${t[2]}")
+        }
     }
 
     /** The street_rat scan renders nose-left: without this the rat walks backwards. */

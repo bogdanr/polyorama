@@ -10,7 +10,9 @@ import android.os.SystemClock
 import android.view.View
 import io.github.bogdanr.polyorama.agent.R
 import io.github.bogdanr.polyorama.agent.launcher.Design
+import io.github.bogdanr.polyorama.core.scene.Cemetery
 import io.github.bogdanr.polyorama.core.scene.SceneDef
+import io.github.bogdanr.polyorama.core.scene.Scenes
 
 /** Localized texts of the scene catalogue (core holds only keys); an installed mood brings its own. */
 object SceneText {
@@ -43,9 +45,9 @@ object SceneText {
         "ghosts.brightness" -> ctx.getString(R.string.set_ghosts_brightness)
         "cemetery.graves" -> ctx.getString(R.string.set_cemetery_graves)
         "cemetery.fog" -> ctx.getString(R.string.set_cemetery_fog)
-        "cemetery.crows" -> ctx.getString(R.string.set_cemetery_crows)
+        "cemetery.haunting" -> ctx.getString(R.string.set_cemetery_haunting)
         "cemetery.lantern" -> ctx.getString(R.string.set_cemetery_lantern)
-        "cemetery.moon" -> ctx.getString(R.string.set_cemetery_moon)
+        "cemetery.look" -> ctx.getString(R.string.set_cemetery_look)
         "sun.style" -> ctx.getString(R.string.set_sun_style)
         "sun.size" -> ctx.getString(R.string.set_sun_size)
         "sun.activity" -> ctx.getString(R.string.set_sun_activity)
@@ -225,7 +227,10 @@ class ScenePrefs(ctx: Context) {
         val saved = p.getString("settings_${d.id}", "")!!.split(',').mapNotNull { kv ->
             kv.split('=').takeIf { it.size == 2 }?.let { it[0] to it[1] }
         }.toMap()
-        return d.settings.map { s -> s.options.indexOf(saved[s.key]).takeIf { it >= 0 } ?: s.default }
+        return d.settings.map { s ->
+            val v = saved[s.key] ?: d.oldKey(s.key)?.let { saved[it] }
+            s.options.indexOf(v).takeIf { it >= 0 } ?: s.default
+        }
     }
 
     fun save(d: SceneDef, params: List<Int>) {
@@ -233,6 +238,14 @@ class ScenePrefs(ctx: Context) {
         val s = d.settings.mapIndexed { i, st -> "${st.key}=${st.options[n[i]]}" }.joinToString(",")
         if (p.getString("settings_${d.id}", null) != s) p.edit().putString("settings_${d.id}", s).remove("params_${d.id}").apply()
     }
+
+    /**
+     * [seed] for starting [d] on every wall: the Cimitir's passing ghosts take this unit's Fantome
+     * style (plan cemetery v3), carried in the seed so every wall agrees. Other scenes: unchanged.
+     */
+    fun seedFor(d: SceneDef, seed: Long): Long =
+        if (d.id != Scenes.CEMETERY.id) seed
+        else Cemetery.withStyle(seed, Scenes.GHOSTS.option(params(Scenes.GHOSTS), "style") == "scary")
 
     /** The scene the Scene card starts: the last one started (switching included). */
     var last: String

@@ -81,6 +81,22 @@ class HangTest {
     }
 
     @Test
+    fun twoPerWallKeepFullLabelsBesideUnlessTheWorkIsWide() {
+        // Prints two to a wall (owner, 2026-10-29): the label on the right, at its full width.
+        for (i in 0..1) for (a in listOf(0.6f, 0.75f, 1f, 1.4f)) {
+            val s = Hang.place(2, i, a, 0.05f, 0.1f, true, maxH = 0.4f)
+            assertFalse(s.labelBelow, "a=$a")
+            assertEquals(Hang.LABEL_W, s.label!!.w, eps)
+            assertTrue(s.label!!.right <= Hang.column(2, i).right + eps)
+        }
+        // A panorama (3:1) takes the column's width: its label goes under it.
+        val wide = Hang.place(2, 0, 3f, 0.05f, 0f, true, maxH = 0.4f)
+        assertTrue(wide.labelBelow)
+        // One per wall: even a wide landscape (2.2:1) keeps its label beside at the default height.
+        assertFalse(Hang.place(1, 0, 2.2f, 0.05f, 0f, true).labelBelow)
+    }
+
+    @Test
     fun aPortraitAloneIsCentredOnTheWall() {
         val s = Hang.place(1, 0, 0.7f, 0.05f, 0.1f, true)
         assertEquals(Salon.WALL_W / 2, s.outer.x + s.outer.w / 2, 1f)

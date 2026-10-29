@@ -6,9 +6,12 @@ import android.media.AudioTrack
 import android.os.Process
 import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.agent.AgentService
+import io.github.bogdanr.polyorama.core.scene.Cemetery
 import io.github.bogdanr.polyorama.core.scene.CemeterySound
 import io.github.bogdanr.polyorama.core.scene.CemeterySynth
 import io.github.bogdanr.polyorama.core.scene.GhostAudio
+import io.github.bogdanr.polyorama.core.scene.GhostSound
+import io.github.bogdanr.polyorama.core.scene.GhostSynth
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -127,10 +130,10 @@ object SceneAudio {
      * The screen is on. In standby the scene may still be "running" (a scene started over the API
      * on a sleeping unit, or the lamp turned off under it), but nothing may sound: on 2026-10-13
      * p1 played the Fantome in standby, and with the output suspended the stream ran faster than
-     * real time (hundreds of resyncs).
+     * real time (hundreds of resyncs). The dark pause (lamp off, Android awake) parks it the same way.
      */
     private fun awake(): Boolean =
-        runCatching { AgentService.instance?.power?.interactive }.getOrNull() ?: true
+        (runCatching { AgentService.instance?.power?.interactive }.getOrNull() ?: true) && !io.github.bogdanr.polyorama.agent.Dark.on
 
     private fun run() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
@@ -199,7 +202,7 @@ object SceneAudio {
                 val target = showS(cur) + queued.toDouble() / RATE
                 if (k != key || (if (isGhosts) ghosts == null else synth == null)) {
                     if (isGhosts) { ghosts = ghostAudio; synth = null }
-                    else { synth = CemeterySynth(cur.seed, cur.wall); ghosts = null }
+                    else { synth = CemeterySynth(Cemetery.layout(cur.seed), cur.wall); ghosts = null }
                     key = k
                     pos = (target * RATE).roundToLong(); err = 0.0; resyncs++
                 } else {
@@ -226,11 +229,23 @@ object SceneAudio {
                     rms = g.rms(buf, BLOCK)
                 } else if (c != null) {
                     val tS = pos.toDouble() / RATE
-                    val m = CemeterySound.mix(cur.seed, idx(cur, "sound"), idx(cur, "crows"), idx(cur, "wind"),
+                    val m = CemeterySound.mix(Cemetery.layout(cur.seed), idx(cur, "sound"), idx(cur, "haunting"), idx(cur, "wind"),
                         true, cur.wall, cur.walls, tS)
                     val lantern = cur.def!!.option(cur.params, "lantern") == "on"
                     c.render(buf, BLOCK, pos, m, lantern, playing)
-                    voices = c.voices
+                    // The crossing ghosts wail with Fantome's voices, in the style the seed carries.
+                    val style = if (Cemetery.scary(cur.seed)) GhostSynth.SCARY else GhostSynth.CUTE
+                    val haunt = idx(cur, "haunting")
+                    var ghostVoices = 0
+                    if (haunt > 0 && playing) {
+                        if (ghostAudio.bankStyle != style) buildVoices(ghostAudio, style)
+                        val v0 = GhostSound.cemeteryVoices(cur.seed, haunt, tS, cur.wall, cur.walls)
+                        if (v0.isNotEmpty()) {
+                            val v1 = GhostSound.cemeteryVoices(cur.seed, haunt, tS + BLOCK.toDouble() / RATE, cur.wall, cur.walls)
+                            ghostVoices = ghostAudio.add(buf, BLOCK, pos, style, idx(cur, "sound"), v0, v1)
+                        }
+                    }
+                    voices = c.voices + ghostVoices
                     rms = c.rms(buf, BLOCK)
                 }
                 for (i in 0 until BLOCK) pcm[i] = (buf[i] * 32767f).toInt().coerceIn(-32768, 32767).toShort()

@@ -56,8 +56,16 @@ object Tiles {
     /** The cards of every position of [layout], in its order. */
     fun rows(ctx: Context, prefs: LauncherPrefs, layout: Layout): List<List<Card>> {
         val apps = prefs.apps
-        return layout.rows.map { row -> row.map { id -> card(ctx, apps, id, id in layout.off) } }
+        return layout.rows.map { row -> row.map { id -> badge(card(ctx, apps, id, id in layout.off)) } }
     }
+
+    /**
+     * An 18+ item (adult lock plan v3) carries the badge in its label, so the wall, the phone and the
+     * web remote show it alike; it is in [layout] at all only while 18+ is unlocked.
+     */
+    private fun badge(c: Card): Card =
+        if (c.action != Action.ITEM || !io.github.bogdanr.polyorama.core.adult.AdultLabels.labelled(io.github.bogdanr.polyorama.core.adult.AdultLabels.scene(c.id))) c
+        else Card(c.id, c.art, "18+ · " + c.label, c.hint, c.action, c.slot, c.off)
 
     private fun card(ctx: Context, apps: List<LauncherPrefs.AppSlot>, id: String, off: Boolean): Card {
         fun s(r: Int) = ctx.getString(r)
@@ -90,6 +98,7 @@ object Tiles {
                     Catalog.CONSTELLATION -> Triple(Icon.SPARK, R.string.scene_constellation, R.string.item_constellation_hint)
                     Catalog.VARMINTS -> Triple(Icon.BUG, R.string.scene_varmints, R.string.item_varmints_hint)
                     Catalog.PONG -> Triple(Icon.PONG, R.string.item_pong, R.string.item_pong_hint)
+                    Catalog.FIGHT -> Triple(Icon.FIGHT, R.string.item_fight, R.string.item_fight_hint)
                     "embers" -> Triple(Icon.SPARK, R.string.scene_embers, R.string.item_embers_hint)
                     "skin" -> Triple(Icon.LAMP, R.string.scene_skin, R.string.item_skin_hint)
                     "crescendo" -> Triple(Icon.PULSE, R.string.scene_crescendo, R.string.item_crescendo_hint)

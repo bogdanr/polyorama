@@ -26,6 +26,21 @@ object GhostSound {
         val g = (p.alpha / 0.92).coerceIn(0.0, 1.0) * CemeterySound.wallShare(p.x, wall, walls, band)
         return Voice(e.startS, Ghosts.passVariant(seed, e), g)
     }
+
+    /**
+     * The Cimitir's crossing ghosts heard on [wall] (plan cemetery v3, owner: "the ghosts make no
+     * sound"): each wails with a Fantome voice on the wall it is over, hopping across the seam with
+     * it, as loud as it is visible. Smaller than the pass ghost, so a little quieter ([CEMETERY_GAIN]).
+     */
+    fun cemeteryVoices(seed: Long, haunting: Int, t: Double, wall: Int, walls: Int): List<Voice> {
+        val band = Cemetery.GHOST_SPEED * CemeterySound.HOP_S
+        return Cemetery.ghostEvents(seed, haunting, t, walls * Cemetery.W).map { g ->
+            Voice(g.event.startS, g.variant,
+                CEMETERY_GAIN * (g.pose.alpha / 0.85).coerceIn(0.0, 1.0) * CemeterySound.wallShare(g.pose.x, wall, walls, band))
+        }
+    }
+
+    const val CEMETERY_GAIN = 0.7
 }
 
 /**
@@ -97,6 +112,35 @@ class GhostAudio(val rate: Int = GhostSynth.RATE) {
             val y = acc[i] * MASTER * (v0 + (v1 - v0) * i / n) * fade
             out[i] = (if (abs(y) <= 0.6) y else (if (y > 0) 1 else -1) * (0.6 + 0.4 * tanh((abs(y) - 0.6) / 0.4))).toFloat()
         }
+    }
+
+    /**
+     * Adds [voices0] (at the block's start) and [voices1] (at its end) into [out] over [n] samples
+     * from show sample [pos], at the `sound` option [sound]: the Cimitir mixes its ghosts into its
+     * own stream. Nothing if the bank is not [style]'s yet. Returns how many voices sounded.
+     */
+    fun add(out: FloatArray, n: Int, pos: Long, style: Int, sound: Int, voices0: List<GhostSound.Voice>, voices1: List<GhostSound.Voice>): Int {
+        val b = bank ?: return 0
+        if (bankStyle != style) return 0
+        val lv = CemeterySound.LEVEL.getOrElse(sound) { 0.0 } * MASTER
+        if (lv <= 0) return 0
+        var sounded = 0
+        val k = 1.0 / 32767.0
+        for (v in voices0) {
+            val g0 = v.gain
+            val g1 = voices1.firstOrNull { it.startS == v.startS }?.gain ?: 0.0
+            if (g0 <= 0 && g1 <= 0) continue
+            val s = b[v.variant]
+            val off = pos - Math.round(v.startS * rate)
+            val from = maxOf(0L, -off).toInt()
+            val to = minOf(n.toLong(), s.size - off).toInt()
+            for (i in from until to) {
+                val y = out[i] + s[(off + i).toInt()] * k * (g0 + (g1 - g0) * i / n) * lv
+                out[i] = (if (abs(y) <= 0.6) y else (if (y > 0) 1 else -1) * (0.6 + 0.4 * tanh((abs(y) - 0.6) / 0.4))).toFloat()
+            }
+            if (to > from) sounded++
+        }
+        return sounded
     }
 
     fun rms(a: FloatArray, n: Int): Double {

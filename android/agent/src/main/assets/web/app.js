@@ -6,82 +6,25 @@
 // own module under app/, loaded the first time it is opened.
 import { html, render, useState, useEffect, useRef, useCallback } from './vendor/preact-htm.js'
 import { t, pickLang, setLang, setStr, LANG } from './app/core/i18n.js'
-import { api, on, q, session, setSession, setSelf, setOnUnauthorized, SELF, authHeaders } from './app/core/api.js'
-import { isOffline, drafts, applyDraft, discardDraft } from './app/core/offline.js'
+import { api, on, q, session, setSession, setSelf, setOnUnauthorized, SELF, authHeaders, setApiContext } from './app/core/api.js'
+import { isOffline, drafts, applyDraft, discardDraft, forgetRestricted } from './app/core/offline.js'
 import { Icon, Bars, accentVar } from './app/core/ui.js'
 import { Login } from './app/shell/login.js'
 import { normHistory } from './app/system/status.js'
 import { loadColls } from './app/library/photos.js'
 import { loadArts } from './app/library/art.js'
 import { kinectShown } from './app/room/sensors.js'
+import { AdultButton, loadAdult } from './app/core/adult.js'
 
 // ---- Routes ------------------------------------------------------------------------------------
 // One entry per page: [id, icon, label key, module, export, extra props]. `kinect: true` pages only
 // show when some member has a Kinect.
 
-const SECTIONS = [
-  { id: 'now', icon: 'PLAY', label: 'web_sec_now', pages: [
-    ['remote', 'PLAY', 'web_nav_remote', 'now/remote.js', 'Remote'],
-    ['walls', 'POWER_ALL', 'web_nav_walls', 'now/walls.js', 'Walls'],
-  ] },
-  { id: 'play', icon: 'SPARK', label: 'web_sec_play', pages: [
-    ['scenes', 'SPARK', 'page_show', 'play/show.js', 'Show'],
-    ['music', 'WAVES', 'scene_music', 'play/music.js', 'Music'],
-    ['light', 'SUN', 'light_title', 'play/light.js', 'Light'],
-    ['journey', 'SPARK', 'scene_constellation', 'play/journey.js', 'Journey'],
-    ['games', 'PONG', 'web_games_title', 'play/games.js', 'Games', { kinect: true }],
-  ] },
-  { id: 'library', icon: 'EASEL', label: 'web_sec_library', pages: [
-    ['moods', 'MOON', 'web_pg_moods', 'library/moods.js', 'Moods', { wide: true }],
-    ['art', 'EASEL', 'art_title_page', 'library/art.js', 'Art'],
-    ['photos', 'FRAME', 'photos_title', 'library/photos.js', 'Photos'],
-  ] },
-  { id: 'room', icon: 'ROOM', label: 'web_sec_room', pages: [
-    ['plan', 'ROOM', 'web_pg_plan3d', 'room/plan.js', 'PlanPage'],
-    ['easy', 'POWER', 'adv_mode_easy', 'room/quick.js', 'Room', { mode: 'easy' }],
-    ['advanced', 'KEYSTONE', 'adv_mode_adv', 'room/quick.js', 'Room', { mode: 'adv' }],
-    ['sensors', 'KINECT', 'web_pg_sensors', 'room/sensors.js', 'Kinect'],
-    ['sound', 'WAVES', 'snd_title', 'room/sound.js', 'Sound'],
-  ] },
-  { id: 'system', icon: 'GEAR', label: 'web_sec_system', pages: [
-    ['status', 'PULSE', 'status_title', 'system/status.js', 'Status'],
-    ['units', 'IDENTIFY', 'web_pg_units', 'system/members.js', 'Members'],
-    ['settings', 'GEAR', 'settings_title', 'system/settings.js', 'Settings'],
-    ['security', 'LOCK', 'web_pg_security', 'system/settings.js', 'Settings', { only: ['access'], titleKey: 'web_pg_security' }],
-    ['developer', 'APP', 'web_pg_developer', 'system/developer.js', 'Developer'],
-  ] },
-]
-// Pages that work without a projector (from this browser, the dev server or drafts); the others
-// say so while none answers, above whatever the projectors said last.
-const OFFLINE_OK = ['room/plan', 'library/moods', 'library/art', 'play/scenes', 'play/light', 'play/music', 'system/developer']
-
-// Hashes of the one-page UI before sections, and the old Planner / Studio addresses.
-const LEGACY = {
-  remote: 'now/remote', walls: 'now/walls', show: 'play/scenes', games: 'play/games', photos: 'library/photos',
-  art: 'library/art', journey: 'play/journey', light: 'play/light', music: 'play/music', room: 'room/easy',
-  status: 'system/status', kinect: 'room/sensors', settings: 'system/settings', members: 'system/units',
-  planner: 'room/plan', studio: 'library/moods',
-  // Room pages before Easy / Advanced got their names back.
-  'room/projectors': 'room/easy', 'room/finetune': 'room/advanced', 'room/check': 'room/plan?tab=results',
-}
-const HOME = 'now/remote'
-
-/** location.hash -> { sec, page, path, query }; unknown or legacy hashes are rewritten. */
-function parseRoute() {
-  const raw = location.hash.replace(/^#\/?/, '')
-  const [path, q0 = ''] = raw.split('?')
-  const [target, q1 = ''] = (LEGACY[path] || path).split('?')
-  const query = [q1, q0].filter(Boolean).join('&')
-  const [sid, pid] = target.split('/')
-  const sec = SECTIONS.find(s => s.id === sid)
-  const page = sec && (sec.pages.find(p => p[0] === pid) || sec.pages[0])
-  if (!sec) { history.replaceState(null, '', '#/' + HOME); return parseRoute.home() }
-  const full = `${sec.id}/${page[0]}`
-  if (full !== path) history.replaceState(null, '', '#/' + full + (query ? '?' + query : ''))
-  return { sec, page, path: full, query: new URLSearchParams(query) }
-}
-parseRoute.home = () => { const sec = SECTIONS[0]; return { sec, page: sec.pages[0], path: HOME, query: new URLSearchParams() } }
+import { SECTIONS, LEGACY, HOME, parseRoute } from './app/shell/routes.js'
+import { NowPlaying } from './app/now/home.js'
+import { Dialog } from './app/core/ui.js'
 export const go = path => { location.hash = '#/' + path }
+const OFFLINE_OK = ['room/plan', 'studio/workspace', 'studio/organize', 'library/browse', 'library/scenes', 'library/art', 'library/shows', 'library/light', 'library/music', 'settings/developer']
 
 // Page modules, loaded on first visit and kept.
 const MODS = {}
@@ -102,11 +45,12 @@ function usePageModule(file) {
 function Page({ route, props }) {
   const [, , , file, name, extra = {}] = route.page
   const [mod, err] = usePageModule(file)
+  useEffect(() => { if (mod) requestAnimationFrame(() => dispatchEvent(new Event('polyorama-page-ready'))) }, [mod, route.path])
   if (err) return html`<div class="muted">${err.message}</div>`
   if (!mod) return html`<div class="muted">…</div>`
   const C = mod[name]
   const { kinect, titleKey, wide, ...rest } = extra
-  return html`<${C} key=${route.path} ...${props} ...${rest} title=${titleKey ? t(titleKey) : undefined} query=${route.query} />`
+  return html`<${C} key=${route.path + ":" + props.roomId} ...${props} ...${rest} title=${titleKey ? t(titleKey) : undefined} query=${route.query} />`
 }
 
 // ---- Offline: what you see, and what waits for a projector (core/offline.js) ---------------------
@@ -149,6 +93,10 @@ function App() {
   const [info, setInfo] = useState(null)
   const [cluster, setCluster] = useState(null)
   const [rooms, setRooms] = useState(null)
+  const [selectedRoom, setSelectedRoom] = useState(() => sessionStorage.getItem('polyorama.room') || '')
+  const [moreOpen, setMoreOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [toolQuery, setToolQuery] = useState('')
   const [actions, setActions] = useState(null)
   const [presets, setPresets] = useState(null)
   const [launcher, setLauncher] = useState(null)
@@ -183,6 +131,19 @@ function App() {
   const clusterRef = useRef(null)
   clusterRef.current = cluster
   const toastTimer = useRef(0)
+  const roomId = selectedRoom || rooms?.self_room || ''
+  const roomWalls = (cluster?.walls || []).filter(w => !roomId || (w.room || rooms?.self_room) === roomId)
+  const chosen = roomWalls.find(w => w.unit_id === (unit || SELF))
+  const roomUnit = chosen?.online ? chosen.unit_id : roomWalls.find(w => w.online)?.unit_id || ''
+  setApiContext({ home: info?.cluster_id, room: roomId, unit: roomUnit, unavailable: !!rooms && !roomUnit })
+  const roomName = rooms?.rooms?.find(r => r.id === roomId)?.name || ''
+  const selectRoom = id => {
+    sessionStorage.setItem('polyorama.room', id); setSelectedRoom(id)
+    const next = (cluster?.walls || []).find(w => w.room === id && w.online)
+    unitRef.current = next?.unit_id || ''; setUnit(next?.unit_id || '')
+    sessionStorage.removeItem(UNIT_KEY)
+  }
+
 
   const toast = useCallback((msg, err = false) => {
     clearTimeout(toastTimer.current)
@@ -200,6 +161,7 @@ function App() {
     setInfo(i); if (c) setCluster(c); if (a) setActions(a); if (p) setPresets(p); if (r) setRooms(r)
     loadColls().catch(() => {}) // collection names for the gallery's scene options
     loadArts().catch(() => {}) // and the art collections' titles
+    loadAdult().catch(() => {}) // the 18+ lock (adult lock plan v3)
     setSelf(i?.unit_id)
     // A stored choice that left the cluster: back to this unit.
     if (c && unitRef.current && !c.walls.some(w => w.unit_id === unitRef.current)) pick('')
@@ -283,6 +245,8 @@ function App() {
     ev('net', (d, u) => setNets(m => ({ ...m, [u]: d })))
     ev('net_incident', () => dispatchEvent(new Event('polyorama-net-incident')))
     ev('mood_session', d => dispatchEvent(new CustomEvent('polyorama-mood-session', { detail: d })))
+    // 18+ locked, unlocked or a label changed: the lists change (adult lock plan v3).
+    ev('adult', () => { forgetRestricted(); setActions(null); loadAdult().catch(() => {}); dispatchEvent(new Event('polyorama-adult')); soon() })
     for (const n of ['power', 'guard', 'action', 'status', 'member', 'members']) ev(n, soon)
     ev('alarm', (a, u) => {
       const w = (clusterRef.current?.walls || []).find(x => x.unit_id === u)
@@ -301,7 +265,7 @@ function App() {
   }, [ready])
 
   // History only while the Status page is open (N projectors x up to 24 h each, once a minute).
-  const onStatus = route.path === 'system/status'
+  const onStatus = route.path === 'room/monitor'
   useEffect(() => {
     if (!ready || needLogin || !onStatus) return
     loadStatus()
@@ -312,46 +276,64 @@ function App() {
   }, [ready, needLogin, onStatus])
 
   useEffect(() => {
-    const f = () => { setRoute(parseRoute()) }
+    const f = () => { scrolls.current[currentPath.current] = window.scrollY; setRoute(parseRoute()) }
     addEventListener('hashchange', f); return () => removeEventListener('hashchange', f)
   }, [])
   useEffect(() => { document.title = `${t(route.page[2])} · Polyorama` }, [route, ready])
 
   const logout = () => { setSession(''); setNeedLogin(true) }
   // The Planner frame lives in the shell while the Room section is open (room/plan.js).
-  const [planMod] = usePageModule(ready && route.sec.id === 'room' ? 'room/plan.js' : null)
+  const seenPlan = useRef(false), seenStudio = useRef(false)
+  if (route.path === 'room/plan') seenPlan.current = true
+  if (route.path === 'studio/workspace') seenStudio.current = true
+  const [planMod] = usePageModule(ready && seenPlan.current ? 'room/plan.js' : null)
+  const [studioMod] = usePageModule(ready && seenStudio.current ? 'library/moods.js' : null)
+  const scrolls = useRef({})
+  const currentPath = useRef(route.path)
+  useEffect(() => {
+    const restore = () => { window.scrollTo(0, scrolls.current[currentPath.current] || 0) }
+    addEventListener('polyorama-page-ready', restore)
+    return () => { removeEventListener('polyorama-page-ready', restore) }
+  }, [])
+  useEffect(() => { currentPath.current = route.path; window.scrollTo(0, scrolls.current[route.path] || 0); setMoreOpen(false); setSearchOpen(false) }, [route.path])
 
   if (!ready) return html`<div class="boot">Polyorama</div>`
   if (needLogin) return html`<${Login} onDone=${async () => { setNeedLogin(false); await reload(); loadUnit() }} />`
 
-  const cur = unit || SELF
+  const cur = roomUnit || unit || SELF
   // Pages that need a Kinect only when a member has one (or while one is open).
   const anyKinect = Object.values(kinects).some(kinectShown)
   const shown = s => s.pages.filter(p => !p[5]?.kinect || anyKinect || route.page === p)
-  const props = { toast, cluster, reload, info, actions, presets, unit: cur, pick, tele, logout, kinects, teles, hists, live, nets, rooms }
-  const roomName = rooms?.rooms?.find(r => r.id === rooms.self_room)?.name
+  const props = { toast, cluster: cluster && { ...cluster, walls: roomWalls }, reload, info, actions, presets, unit: cur, pick, tele, logout, kinects, teles, hists, live, nets, rooms, roomId, roomName }
   const onPlan = route.path === 'room/plan'
+  const onStudio = route.path === 'studio/workspace'
   const wide = onPlan || !!route.page[5]?.wide
-  if (focus && !wide) setFocusS(false)
+  const focusable = wide || route.sec.id === 'studio' || (route.sec.id === 'library' && !['browse', 'scenes', 'apps', 'music'].includes(route.page[0]))
+  if (focus && !focusable) setFocusS(false)
 
-  return html`<div class=${'shell' + (wide ? ' wide' : '') + (focus && wide ? ' focus' : '')}>
+  return html`<div class=${'shell section-' + route.sec.id + (wide ? ' wide' : '') + (focus && focusable ? ' focus' : '')}>
+    <a class="skiplink" href="#workspace-main" onClick=${e => { e.preventDefault(); document.getElementById('workspace-main')?.focus() }}>${t('ux_skip')}</a>
     <header class="topbar">
       <a class="brand" href="#/${HOME}"><${Bars} /><span class="name">Polyorama</span></a>
-      ${roomName && (rooms.rooms.length > 1 || roomName !== 'Room') && html`<span class="roomname" title=${t('web_room_pick')}>${roomName}</span>`}
+      ${roomName && html`<label class="roomname"><span class="sr-only">${t('ux_room_pick')}</span><select value=${roomId} onChange=${e => selectRoom(e.target.value)}>
+        ${rooms.rooms.map(r => html`<option value=${r.id}>${r.name}</option>`)}</select></label>`}
+      <button class="btn small toolsearch" aria-label=${t('ux_tools_search')} onClick=${() => setSearchOpen(true)}><${Icon} name="IDENTIFY" size=${18} /><span>${t('ux_tools_search')}</span></button>
       <span class="grow" />
-      ${wide && html`<button class="btn small focusbtn" aria-pressed=${focus} title=${t(focus ? 'web_focus_exit' : 'web_focus_tip')}
+      <${AdultButton} toast=${toast} />
+      ${focusable && html`<button class="btn small focusbtn" aria-pressed=${focus} title=${t(focus ? 'web_focus_exit' : 'web_focus_tip')}
         onClick=${() => setFocus(!focus)}>${focus ? '⤡ ' + t('web_focus_exit') : '⤢ ' + t('web_focus')}</button>`}
       ${off ? html`<span class="live off" title=${t('web_offline_tip')}><i />${t('web_offline_mode')}</span>`
         : html`<span class=${'live' + (live ? ' on' : '')}><i />${live ? t('web_live') : t('web_reconnecting')}</span>`}
     </header>
     <nav class="nav" aria-label="Sections">
       <a class="brand navbrand" href="#/${HOME}"><${Bars} /><span class="name">Polyorama</span></a>
-      ${SECTIONS.map(s => html`<div class=${'navsec' + (s === route.sec ? ' on' : '')}>
+      ${SECTIONS.map(s => html`<div class=${'navsec nav-' + s.id + (s === route.sec ? ' on' : '')}>
         <a class=${'tab' + (s === route.sec ? ' on' : '')} href=${'#/' + s.id + '/' + shown(s)[0][0]}
           aria-current=${s === route.sec ? 'true' : undefined}><${Icon} name=${s.icon} size=${24} /><span>${t(s.label)}</span></a>
         ${s === route.sec && html`<div class="subnav">${shown(s).map(p => html`<a class=${'navsub' + (p === route.page ? ' on' : '')}
           href=${'#/' + s.id + '/' + p[0]} aria-current=${p === route.page ? 'page' : undefined}>${t(p[2])}</a>`)}</div>`}
       </div>`)}
+      <button class=${'tab moretab' + (['remote', 'settings'].includes(route.sec.id) ? ' on' : '')} aria-expanded=${moreOpen} onClick=${() => setMoreOpen(true)}><${Icon} name="GEAR" size=${24} /><span>${t('ux_more')}</span></button>
     </nav>
     <div class="pagetabs" role="tablist">${shown(route.sec).map(p => html`<a role="tab" class=${'navsub' + (p === route.page ? ' on' : '')}
       aria-selected=${p === route.page} href=${'#/' + route.sec.id + '/' + p[0]}>${t(p[2])}</a>`)}</div>
@@ -359,13 +341,22 @@ function App() {
       ${off && !wide && OFFLINE_OK.includes(route.path) && html`<div class="offbar" role="status">${t('web_offline_tip')}</div>`}
       ${!off && pending.length > 0 && html`<${Pending} list=${pending} toast=${toast} refresh=${() => setPending(drafts())} />`}
     </div>
-    <main class="main">
-      ${planMod ? html`<${planMod.PlannerFrame} hidden=${!onPlan} tab=${onPlan ? route.query.get('tab') : null} />` : null}
+    <main class="main" id="workspace-main" tabindex="-1">
+      ${planMod ? html`<${planMod.PlannerFrame} hidden=${!onPlan} roomId=${roomId} frameUnit=${roomUnit === SELF ? '' : roomUnit} homeId=${info?.cluster_id} unavailable=${!roomUnit} tab=${onPlan ? route.query.get('tab') : null} />` : null}
       ${off && !OFFLINE_OK.includes(route.path) && html`<div class="card needsunit" role="status">
         <b>${t('web_needs_unit')}</b><p class="muted">${t('web_needs_unit_tip')}</p></div>`}
-      <${Page} route=${route} props=${props} />
+      ${studioMod && html`<div class="plannerwrap studiowrap" hidden=${!onStudio}><${studioMod.Moods} roomId=${roomId} frameUnit=${roomUnit === SELF ? '' : roomUnit} homeId=${info?.cluster_id} unavailable=${!roomUnit} query=${onStudio ? route.query : undefined} /></div>`}
+      ${!onStudio && html`<${Page} route=${route} props=${props} />`}
     </main>
-    ${toastMsg && html`<div class=${'toast' + (toastMsg.err ? ' err' : '')} onClick=${() => setToast(null)}>${toastMsg.msg}</div>`}
+    ${!focus && route.sec.id !== 'home' && !wide && html`<${NowPlaying} unit=${cur} roomName=${roomName} toast=${toast} />`}
+    ${moreOpen && html`<${Dialog} title=${t('ux_more')} onClose=${() => setMoreOpen(false)}><div class="morelinks">${SECTIONS.slice(4).map(s => html`<a class="workspaceentry" href=${'#/' + s.id + '/' + s.pages[0][0]}><${Icon} name=${s.icon} size=${28} /><span>${t(s.label)}</span></a>`)}</div></${Dialog}>`}
+    ${searchOpen && html`<${Dialog} title=${t('ux_tools_search')} onClose=${() => setSearchOpen(false)}>
+      <input type="search" class="txt" aria-label=${t('ux_tools_search')} placeholder=${t('ux_tools_search')} value=${toolQuery} onInput=${e => setToolQuery(e.target.value)} />
+      <div class="toolresults">${SECTIONS.filter(s => ['room', 'studio', 'settings', 'remote'].includes(s.id)).flatMap(s => s.pages.map(p => ({ sec: s, page: p })))
+        .filter(({ sec, page }) => (t(sec.label) + ' ' + t(page[2])).toLocaleLowerCase().includes(toolQuery.toLocaleLowerCase()))
+        .map(({ sec, page }) => html`<a class="toolresult" href=${'#/' + sec.id + '/' + page[0]}><${Icon} name=${page[1]} size=${20} /><span>${t(page[2])}<small>${t(sec.label)}</small></span></a>`)}</div>
+    </${Dialog}>`}
+    ${toastMsg && html`<div role="status" aria-live="polite" class=${'toast' + (toastMsg.err ? ' err' : '')} onClick=${() => setToast(null)}>${toastMsg.msg}</div>`}
   </div>`
 }
 

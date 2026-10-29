@@ -6,6 +6,7 @@ import android.opengl.GLSurfaceView
 import android.graphics.PixelFormat
 import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.agent.AgentService
+import io.github.bogdanr.polyorama.agent.Dark
 import io.github.bogdanr.polyorama.agent.Sys
 import io.github.bogdanr.polyorama.core.light.LightState
 import io.github.bogdanr.polyorama.core.scene.SceneDef
@@ -93,12 +94,31 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
 
     fun play(s: Snap) {
         snap = s
+        fitSurface(s)
         SceneAudio.play(s) // the Cimitir's sound; anything else silences it
         io.github.bogdanr.polyorama.agent.mood.MoodSound.play(s) // a mood's sound loop
         if (visibility != VISIBLE) visibility = VISIBLE
         // An ambient scene runs for hours: Android's screen timeout (5 min here) must not end it.
         // Standby (lockNow, the remote's power key) still overrides this.
         keepScreenOn = true
+    }
+
+    /** The surface size in use: "layout" (the view's size) or a fixed "<w>x<h>". */
+    private var fixedSize = "layout"
+
+    /**
+     * The Cimitir on a wall above 720p (p4: 1920x1080 on a weak Mali) renders 1280x720 and the
+     * display hardware scales it up for free: every pass costs 2.25x less, and the dark, soft scene
+     * loses nothing (owner: "a dark scene on 720p projectors"). Every other scene keeps the full size.
+     */
+    private fun fitSurface(s: Snap) {
+        val w = width; val h = height
+        if (w <= 0 || h <= 0) return
+        val k = if (s.def?.id == "cemetery") kotlin.math.sqrt(1280.0 * 720.0 / (w.toLong() * h)) else 1.0
+        val key = if (k < 0.999) "${(w * k).toInt()}x${(h * k).toInt()}" else "layout"
+        if (key == fixedSize) return
+        fixedSize = key
+        if (key == "layout") holder.setSizeFromLayout() else holder.setFixedSize((w * k).toInt(), (h * k).toInt())
     }
 
     /**
@@ -113,6 +133,19 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
         io.github.bogdanr.polyorama.agent.mood.MoodSound.play(s)
         keepScreenOn = true
         if (visibility != GONE) visibility = GONE
+    }
+
+    /**
+     * The dark pause (plan dark-pause v1 D1): one black frame, then the GL thread blocks (no draws,
+     * no swaps, no SurfaceFlinger compositions). Surface, context, textures and the snap stay, so
+     * the way back is this render-mode switch: the next vsync draws the live frame on the scene's
+     * own timeline (scenes draw from the show clock). Any thread.
+     */
+    fun dark(on: Boolean) {
+        renderer.dark = on
+        renderMode = if (on) RENDERMODE_WHEN_DIRTY else RENDERMODE_CONTINUOUSLY
+        requestRender()
+        if (!on && visibility != VISIBLE) Dark.noFrame() // nothing on screen to measure
     }
 
     fun stop() {
@@ -208,7 +241,7 @@ interface SceneDraw {
 
 internal class SceneRenderer(private val ctx: Context, private val snap: () -> SceneView.Snap?) : GLSurfaceView.Renderer {
     private val draws: Map<String, SceneDraw> = mapOf(
-        "ghosts" to GhostDraw(), "cemetery" to CemeteryDraw(),
+        "ghosts" to GhostDraw(), "cemetery" to CemeteryDraw(ctx),
         "sun" to SunDraw(), "moon" to MoonDraw(ctx), "gallery" to GalleryDraw(ctx),
         "constellation" to ConstellationDraw(ctx),
         "jungle" to io.github.bogdanr.polyorama.agent.scene.flora.FloraDraw(ctx),
@@ -250,6 +283,9 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
     private var blank = 0 // consecutive frames with nothing drawn
     private var nextNs = 0L
     private var thermalNs = 0L
+    /** Dark pause ([SceneView.dark]): draw black once, then nothing until it ends. */
+    @Volatile var dark = false
+    private var wasDark = false
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         glClearColor(0f, 0f, 0f, 1f)
@@ -313,6 +349,14 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        if (dark) {
+            glBindFramebuffer(GL_FRAMEBUFFER, 0)
+            glViewport(0, 0, w, h)
+            glClear(GL_COLOR_BUFFER_BIT)
+            wasDark = true
+            return
+        }
+        if (wasDark) { wasDark = false; nextNs = 0L } // first live frame: no pacing wait
         thermal(System.nanoTime())
         moodDraw.hot = hot
         val s = snap()
@@ -375,7 +419,9 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
             rot != 0 && upright -> rotation.present(rot, w, h)
         }
         blank = if (n == 0) blank + 1 else 0
-        SceneStats.frame(start, System.nanoTime(), n)
+        val end = System.nanoTime()
+        SceneStats.frame(start, end, n)
+        Dark.firstFrame(end) // drawn (the swap follows): the resume measurement, when one is pending
     }
 
     private val rotation = RotationPass()

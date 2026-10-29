@@ -26,10 +26,9 @@ planner_run = _load('planner_run', os.path.join(HERE, '..', 'planner', 'run.py')
 
 POLY = os.path.abspath(os.path.join(HERE, '..', '..', '..', '..', 'tools', 'poly'))
 
-ROUTES = ['now/remote', 'now/walls', 'play/scenes', 'play/music', 'play/light', 'play/journey',
-          'library/moods', 'library/art', 'library/photos',
-          'room/plan', 'room/easy', 'room/advanced', 'room/sensors', 'room/sound',
-          'system/status', 'system/units', 'system/settings', 'system/security', 'system/developer']
+ROUTES = ['home/overview', 'library/browse', 'library/scenes', 'library/music', 'library/video', 'library/art', 'library/photos', 'library/stories', 'library/games', 'library/light', 'library/shows', 'library/apps',
+          'room/overview', 'room/layout', 'room/plan', 'room/devices', 'room/calibrate', 'room/monitor', 'room/advanced', 'room/sensors', 'room/sound', 'room/members', 'room/projectors',
+          'studio/workspace', 'studio/organize', 'remote/control', 'settings/preferences', 'settings/connections', 'settings/security', 'settings/developer']
 # Browser noise that is not the page's fault (the pretend unit has no images, no WebGL on some hosts).
 IGNORE = ('favicon', 'Failed to load resource', 'WebGL', 'GPU stall', 'GroupMarkerNotSet', 'net::ERR_', 'no projector')
 
@@ -59,7 +58,7 @@ def browser():
     exe = os.environ.get('CHROMIUM') or shutil.which('chromium') or shutil.which('chromium-browser')
     prof = tempfile.mkdtemp(prefix='polyweb-')
     port = planner_run.free_port()
-    p = subprocess.Popen([exe, '--headless=new', f'--remote-debugging-port={port}', f'--user-data-dir={prof}', '--no-first-run',
+    p = subprocess.Popen([exe, '--headless=new', *(['--no-sandbox'] if os.geteuid() == 0 else []), f'--remote-debugging-port={port}', f'--user-data-dir={prof}', '--no-first-run',
                           '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--window-size=1280,800', 'about:blank'],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     c = planner_run.Cdp(port)
@@ -86,7 +85,7 @@ def visit(c, base, route, w, h, mobile, wait=2.5):
 
 def frame_eval(c, expr):
     """Evaluate in the first iframe of the page (the Planner / the Studio)."""
-    return c.eval(f"(() => {{ const w = document.querySelector('iframe')?.contentWindow; return w ? w.eval({expr!r}) : null }})()")
+    return c.eval(f"(() => {{ const w = document.querySelector('.plannerwrap:not([hidden]) iframe')?.contentWindow; return w ? w.eval({expr!r}) : null }})()")
 
 
 ROOM_DOC = ("({format: 'polyorama.room3d', version: 2, name: 'Test room', room: {height: 250, corners: "
@@ -106,7 +105,7 @@ def flow_tests(c, unit_port):
     mockunit.Unit.posts.clear()
     mockunit.Unit.state.pop('/api/room/plan', None)
     c.open(f'{base}/#/room/plan', 1280, 800)
-    ready = c.wait_for("(() => { const w = document.querySelector('iframe')?.contentWindow; return !!(w && w.__plannerReady) })()", 30)
+    ready = c.wait_for("(() => { const w = document.querySelector('.plannerwrap:not([hidden]) iframe')?.contentWindow; return !!(w && w.__plannerReady) })()", 30)
     check('planner frame ready', bool(ready))
     frame_eval(c, f"window.__planner.commit({ROOM_DOC})")
     saved = None
@@ -141,7 +140,7 @@ def flow_tests(c, unit_port):
     frame_eval(c, "document.querySelector('.paneltoggle').click()")
     # Library › Moods opens on the library even with a draft in this browser.
     c.eval("location.hash = '#/library/moods'")
-    lib = c.wait_for("(() => { const d = document.querySelector('iframe')?.contentDocument; return !!(d && d.querySelector('.start')) })()", 20)
+    lib = c.wait_for("(() => { const d = document.querySelector('.plannerwrap:not([hidden]) iframe')?.contentDocument; return !!(d && d.querySelector('.start')) })()", 20)
     check('Moods opens on the library', bool(lib))
 
     # ---- the projectors go off ----
@@ -149,7 +148,7 @@ def flow_tests(c, unit_port):
     c.open(f'{base}/#/now/remote', 1280, 800)
     off = c.wait_for("document.querySelector('.live.off') && document.querySelector('.needsunit') && true", 15)
     check('offline: shell boots from the cache, says offline', bool(off))
-    rooms = c.eval("document.querySelector('.topbar .roomname')?.textContent || ''")
+    rooms = c.eval("document.querySelector('.topbar .roomname select')?.selectedOptions[0]?.textContent || ''")
     check('offline: last known room name', rooms == 'Living room', rooms)
     c.eval("location.hash = '#/now/walls'")
     note = c.wait_for("document.querySelector('.needsunit')?.innerText", 5)
@@ -178,7 +177,7 @@ def flow_tests(c, unit_port):
     still = c.eval("!!document.querySelector('.live.off')")
     check('offline: built-in answers keep the app offline', bool(still))
     c.eval("location.hash = '#/room/plan'")
-    ready = c.wait_for("(() => { const w = document.querySelector('iframe')?.contentWindow; return !!(w && w.__plannerReady) })()", 30)
+    ready = c.wait_for("(() => { const w = document.querySelector('.plannerwrap:not([hidden]) iframe')?.contentWindow; return !!(w && w.__plannerReady) })()", 30)
     name = frame_eval(c, "window.__planner?.doc().name")
     check('offline: the plan opens from this browser', name == 'Test room', str(name))
     frame_eval(c, "window.__planner.commit({...window.__planner.doc(), name: 'Drafted offline'})")
@@ -230,6 +229,232 @@ def flow_tests(c, unit_port):
     return fails
 
 
+def workspace_tests(c, base):
+    """User-visible regressions: navigation is inert; commands are explicit and scoped."""
+    fails = 0
+
+    def check(name, ok, detail=''):
+        nonlocal fails
+        print(('ok  ' if ok else 'FAIL') + ' UX      ' + name + (' — ' + str(detail) if detail else ''))
+        fails += not ok
+
+    c.open(base + '/#/library/browse', 1280, 800)
+    c.wait_for("document.querySelectorAll('.contentcard').length >= 5", 10)
+    mockunit.Unit.posts.clear()
+    c.eval("document.querySelector('.contentopen').click()")
+    check('details open without playing', bool(c.wait_for("!!document.querySelector('[role=dialog] .detailsettings select')", 5)) and not mockunit.Unit.posts)
+    check('detail URL is shareable', 'item=ghosts' in c.eval('location.hash'))
+    check('focus enters the dialog', c.wait_for("document.querySelector('[role=dialog]')?.contains(document.activeElement)", 3))
+    c.eval("const choice=document.querySelector('.detailsettings select'); choice.value='bold'; choice.dispatchEvent(new Event('change',{bubbles:true}))")
+    check('customization is staged until explicitly applied', not mockunit.Unit.posts)
+    c.eval("document.querySelector('.applyitem').click()"); c.pump(0.4)
+    check('Apply targets the expected running scene', any('/api/scene?' in path and 'if_scene=ghosts' in path and 'look=bold' in path for path, _, _ in mockunit.Unit.requests))
+    c.call('Input.dispatchKeyEvent', {'type': 'keyDown', 'key': 'Escape', 'code': 'Escape'})
+    check('Escape closes details', c.wait_for("!document.querySelector('[role=dialog]')", 5))
+    c.eval("document.querySelector('.contentcard .playitem').click()")
+    c.pump(0.5)
+    check('explicit Play sends a catalog command', any(p == '/api/catalog/start' for p, _ in mockunit.Unit.posts))
+    c.eval("const f = document.querySelector('.searchfield input'); f.value = 'Cemetery'; f.dispatchEvent(new Event('input', {bubbles:true}))")
+    check('search narrows content', c.wait_for("document.querySelectorAll('.contentcard').length === 1 && document.querySelector('.contentcard').innerText.includes('Cemetery')", 5))
+    c.eval("location.hash = '#/room/overview'"); c.pump(0.6)
+    c.eval("location.hash = '#/library/browse'")
+    check('search survives navigation', c.wait_for("document.querySelector('.searchfield input')?.value === 'Cemetery'", 5))
+    c.eval("document.querySelector('.searchfield input').value = 'Family'; document.querySelector('.searchfield input').dispatchEvent(new Event('input', {bubbles:true}))")
+    check('search also finds photo collections', c.wait_for("[...document.querySelectorAll('.contentcard')].some(e => e.innerText.includes('Family'))", 8))
+    c.eval("document.querySelector('.searchfield input').value = ''; document.querySelector('.searchfield input').dispatchEvent(new Event('input', {bubbles:true}))")
+
+    c.open(base + '/#/library/music', 390, 844, True)
+    c.wait_for("document.querySelectorAll('.mv').length === 2", 10)
+    mockunit.Unit.posts.clear()
+    c.eval("[...document.querySelectorAll('.filterchip')].find(b => b.innerText === 'Calm').click()")
+    c.pump(0.4)
+    check('music filtering never starts playback', len(c.eval("[...document.querySelectorAll('.mv')].map(e => e.innerText)")) == 1 and not mockunit.Unit.posts)
+    c.eval("document.querySelector('.favorite').click()"); c.pump(0.4)
+    check('favorite is a separate accessible command', any(p == '/api/music/fav' for p, _ in mockunit.Unit.posts) and not any(p == '/api/music/play' for p, _ in mockunit.Unit.posts))
+
+    c.open(base + '/#/library/photos', 390, 844, True)
+    check('populated photo collection renders', c.wait_for("document.querySelector('.face img')?.complete && document.querySelector('.face img')?.naturalWidth > 0", 10))
+    check('server setup is outside photo browsing', c.eval("!document.querySelector('input[type=password]') && !!document.querySelector('a[href=\"#/settings/connections\"]')"))
+    authenticated = c.eval("import('/app/core/api.js').then(async a => { a.setSession('test-session'); const p = await import('/app/library/photos.js'); const u = p.faceUrl('person-test'); a.setSession(''); return new URL(u, location.origin).searchParams.get('token') === 'test-session' })")
+    check('face URL reads the current session', authenticated)
+
+    c.eval("""Promise.all([import('/vendor/preact-htm.js'), import('/app/room/sensors.js'), import('/app/core/api.js')]).then(([v,s,a]) => {
+      a.setSession('camera-test'); const host=document.createElement('div'); host.id='camera-test'; document.body.append(host);
+      v.render(v.h(s.KinectView,{unit:'u1',kind:'depth',fps:1}),host);
+    })""")
+    check('authenticated camera preview renders', c.wait_for("document.querySelector('#camera-test img')?.naturalWidth > 0", 8))
+    check('camera preview uses the current session', any('/api/kinect/frame.jpg' in path and auth == 'Bearer camera-test' for path, auth in mockunit.Unit.reads))
+    c.eval("Promise.all([import('/vendor/preact-htm.js'),import('/app/core/api.js')]).then(([v,a]) => { const host=document.getElementById('camera-test'); v.render(null,host); host.remove(); a.setSession('') })")
+
+    c.open(base + '/#/library/art', 1280, 800)
+    c.wait_for("!!document.querySelector('.main>.row .primary')", 8)
+    c.eval("document.querySelector('.main>.row .primary').click()")
+    c.wait_for("!!document.querySelector('.artedit input[maxlength=\"60\"]')", 8)
+    mockunit.Unit.posts.clear()
+    c.eval("const name=document.querySelector('.artedit input[maxlength=\"60\"]'); name.value='Unfinished collection'; name.dispatchEvent(new Event('input',{bubbles:true}))")
+    c.pump(0.8)
+    check('editing art does not preview on projectors automatically', not any('/api/art/preview' in path for path, _ in mockunit.Unit.posts))
+    c.eval("location.hash='#/library/browse'"); c.pump(0.5); c.eval("location.hash='#/library/art'")
+    c.wait_for("!!document.querySelector('.main>.row .primary')", 8)
+    c.eval("document.querySelector('.main>.row .primary').click()")
+    check('unfinished content work survives navigation', c.wait_for("document.querySelector('.artedit input[maxlength=\"60\"]')?.value === 'Unfinished collection'", 8))
+
+    c.open(base + '/#/room/projectors', 1280, 800)
+    check('app icons render with populated settings', c.wait_for("document.querySelector('.appic')?.naturalWidth > 0", 8))
+    check('settings sections are disclosed progressively', c.eval("document.querySelectorAll('.settingsgroup').length >= 2 && !document.querySelector('.settingsgroup').open"))
+
+    c.open(base + '/#/room/advanced', 1280, 800)
+    c.wait_for("!!document.querySelector('.tuningworkspace .empty-state button:not([disabled])')", 8)
+    mockunit.Unit.posts.clear()
+    check('opening alignment starts no live changes', not mockunit.Unit.posts)
+    c.eval("document.querySelector('.tuningworkspace .empty-state button').click()")
+    check('live tuning requires explicit start', c.wait_for("!!document.querySelector('.tuningbanner')", 8))
+    second = c.eval("import('/app/core/api.js').then(a => a.post('/api/room/tuning', {action:'start'}))")
+    check('a second start cannot replace the session', bool(second and second.get('error')))
+    c.eval("document.querySelector('.tuningbanner button').click()")
+    check('Revert ends the live session', c.wait_for("!document.querySelector('.tuningbanner') && !!document.querySelector('.tuningworkspace .empty-state')", 8))
+
+    scope = c.eval("""import('/app/core/api.js').then(a => {
+        a.setApiContext({room:'other',unit:'u2'});
+        const read = a.contextPath('/api/catalog');
+        const run = a.contextPath('/api/presets/run?id=demo','POST');
+        a.setApiContext({room:'other',unit:'',unavailable:true});
+        let refused=false; try { a.contextPath('/api/catalog/start?id=sun','POST') } catch (_) { refused=true }
+        a.setApiContext({room:'main',unit:''});
+        return {read,run,refused};
+    })""")
+    check('selected-room reads use its member', scope['read'] == '/api/u/u2/api/catalog', scope)
+    check('presets cannot default to the whole home', 'target=room%3Aother' in scope['run'])
+    check('an unavailable room never falls back', scope['refused'])
+    check('mobile page has no horizontal overflow', c.eval('document.documentElement.scrollWidth <= innerWidth'))
+
+    c.open(base + '/#/studio/workspace', 1280, 800)
+    c.wait_for("!!document.querySelector('.studioframe')?.contentDocument?.querySelector('.start')", 15)
+    c.eval("document.querySelector('.studioframe').contentWindow.__workspaceSentinel = 42; location.hash = '#/library/browse'")
+    c.pump(0.6); c.eval("location.hash = '#/studio/workspace'"); c.pump(0.6)
+    check('Studio survives navigation', c.eval("document.querySelector('.studioframe')?.contentWindow.__workspaceSentinel === 42"))
+    key = frame_eval(c, "import('/app/core/frame-context.js').then(m => m.plannerStorageKey('doc'))")
+    check('editor storage uses home and room identity', bool(key and key.startswith('polyorama.planner.doc.') and 'c-test' in key and 'main' in key), key)
+    isolated = c.eval("""import('/app/core/offline.js').then(m => {
+      const ids = ['main','other'].map(r => encodeURIComponent(JSON.stringify(['c-test',r])));
+      for (const id of ids) { localStorage.setItem('polyorama.planner.doc.'+id, JSON.stringify({name:id})); localStorage.setItem('polyorama.planner.dirty.'+id,'1') }
+      const rooms = m.drafts().filter(d => d.label === 'plan').map(d => d.room);
+      for (const id of ids) { localStorage.removeItem('polyorama.planner.doc.'+id); localStorage.removeItem('polyorama.planner.dirty.'+id) }
+      return rooms;
+    })""")
+    check('offline room drafts remain independently addressable', 'main' in isolated and 'other' in isolated, isolated)
+
+    c.open(base + '/#/library/browse', 360, 740, True)
+    c.wait_for("document.querySelectorAll('.contentcard').length >= 5", 8)
+    check('360 px layout has no horizontal overflow', c.eval('document.documentElement.scrollWidth <= innerWidth'))
+    check('mobile exposes four workspaces and More', c.eval("[...document.querySelectorAll('.nav .tab')].filter(e => e.getClientRects().length).length === 5"))
+
+    original_walls = mockunit.FIX['/api/cluster']['walls']
+    original_rooms = mockunit.FIX['/api/rooms']
+    try:
+        mockunit.FIX['/api/cluster']['walls'] = original_walls + [{'unit_id': 'u3', 'name': 'Study', 'wall': 0, 'online': True, 'room': 'other'}]
+        mockunit.FIX['/api/rooms'] = {**original_rooms, 'rooms': original_rooms['rooms'] + [{'id': 'other', 'name': 'Study', 'units': ['u3'], 'projectors': 1, 'online': 1}]}
+        c.open(base + '/#/library/browse', 1280, 800)
+        c.wait_for("document.querySelector('.roomname select')?.options.length === 2", 8)
+        mockunit.Unit.reads.clear()
+        c.eval("const rooms=document.querySelector('.roomname select'); rooms.value='other'; rooms.dispatchEvent(new Event('change',{bubbles:true}))")
+        c.pump(1)
+        check('room picker reads through a member of that room', any('/api/u/u3/api/catalog' in path for path, _ in mockunit.Unit.reads))
+        c.eval("sessionStorage.removeItem('polyorama.room'); sessionStorage.removeItem('polyorama.unit')")
+    finally:
+        mockunit.FIX['/api/cluster']['walls'] = original_walls
+        mockunit.FIX['/api/rooms'] = original_rooms
+    return fails
+
+
+def media_tests(c, base, shots=None):
+    """Populated, distinct local libraries: browsing is inert and every edit is member-pinned."""
+    fails = 0
+    def check(name, ok):
+        nonlocal fails
+        print(('ok  ' if ok else 'FAIL') + ' media   ' + name)
+        fails += not bool(ok)
+    def click(text, root='document'):
+        return c.eval(f"[...{root}.querySelectorAll('button')].find(b => b.textContent.trim() === {text!r})?.click()")
+    c.open(base + '/#/library/video', 1280, 1000)
+    c.wait_for("document.querySelectorAll('.wallvideo').length === 2 && document.querySelector('.wallvideo').innerText.includes('4.0 GB free')", 10)
+    check('each wall shows its own playlist and free space', c.eval("document.querySelectorAll('.wallvideo')[0].innerText.includes('Forest Light') && document.querySelectorAll('.wallvideo')[1].innerText.includes('Night Sky') && document.querySelectorAll('.wallvideo')[1].innerText.includes('512 MB free')"))
+    check('both members are explicitly addressed', all(any('/api/u/' + u + '/api/video' == p for p, _ in mockunit.Unit.reads) for u in ('u1', 'u2')))
+    mockunit.Unit.posts.clear()
+    c.eval("{ const search=document.querySelector('[aria-label=\"Find video across walls\"]'); search.value='rain'; search.dispatchEvent(new Event('input',{bubbles:true})); }")
+    c.pump(.2)
+    check('cross-wall search reveals where a file is stored', c.eval("document.querySelectorAll('.wallinventory')[1].innerText.includes('soft-rain.mp4') && document.querySelectorAll('.wallinventory')[0].innerText.includes('No matching files')") and not mockunit.Unit.posts)
+    c.eval("{ const search=document.querySelector('[aria-label=\"Find video across walls\"]'); search.value=''; search.dispatchEvent(new Event('input',{bubbles:true})); }")
+    click('Manage Right →'); c.wait_for("!!document.querySelector('.storedvideo')", 8)
+    check('manager opens without changing content', not mockunit.Unit.posts)
+    check('manager only shows destination inventory', c.eval("document.querySelector('.videoed').innerText.includes('soft-rain.mp4') && !document.querySelector('.videoed').innerText.includes('forest-light.mp4')"))
+    c.eval("document.querySelector('.storedpreview').click()")
+    check('thumbnail browsing sends no command', not mockunit.Unit.posts)
+    before_upload = len(mockunit.Unit.posts)
+    c.eval("const input=document.querySelector('.mediafileinput'); Object.defineProperty(input, 'files', {configurable:true,value:[{name:'oversized.mp4',size:600*1048576}]}); input.dispatchEvent(new Event('change',{bubbles:true}))")
+    c.pump(.2)
+    check('oversized upload is rejected before sending bytes', len(mockunit.Unit.posts) == before_upload and c.eval("document.body.innerText.includes('512 MB or smaller')"))
+    check('advanced controls initially hidden', c.eval("!document.querySelector('.focusedclip')"))
+    click('+ Add to playlist')
+    c.wait_for("document.querySelectorAll('.editqueue li').length === 2", 6)
+    check('adding a clip only changes the chosen wall', len(mockunit.Unit.media['u2']['clips']) == 2 and len(mockunit.Unit.media['u1']['clips']) == 1)
+    check('mutation pins right member', any(p.startswith('/api/u/u2/api/video?action=add') for p, _, _ in mockunit.Unit.requests))
+    c.eval("document.querySelectorAll('.editqueue li')[1].querySelector('button').click()")
+    c.wait_for("document.querySelectorAll('.editqueue li')[1].innerText.includes('Starting clip')", 6)
+    check('starting clip changes on the intended wall', mockunit.Unit.media['u2']['index'] == 1 and mockunit.Unit.media['u1']['index'] == 0)
+    c.eval("[...document.querySelector('.editqueue').querySelectorAll('button')].find(b=>b.textContent==='Edit').click()")
+    c.wait_for("!!document.querySelector('.cropnumbers')", 5)
+    check('focused editor supports keyboard crop controls', c.eval("document.querySelectorAll('.cropnumbers input[type=number]').length === 4"))
+    mockunit.Unit.video_error = True
+    before = len(mockunit.Unit.requests)
+    click('Preview on this projector · 2 min')
+    c.pump(.8)
+    check('failed select cannot proceed to preview', not any('/api/scene/trial' in p for p, _, _ in mockunit.Unit.requests[before:]))
+    check('409 rejection stays visible and preserves editor', c.eval("!!document.querySelector('.focusedclip') && document.body.innerText.includes('Video change rejected')"))
+    mockunit.Unit.video_error = False
+    if shots: c.shot(os.path.join(shots, 'desktop-video-manager.png'))
+    c.eval("document.querySelector('[role=dialog] .hd button').click()")
+    c.pump(.4)
+    check('closing manager restores room overview', c.eval("!document.querySelector('[role=dialog]') && !!document.querySelector('.wallvideogrid')"))
+    c.wait_for("[...document.querySelectorAll('button')].some(b=>b.textContent === 'Refresh' && !b.disabled)", 5)
+    original = mockunit.Unit.media['u2']
+    mockunit.Unit.media['u2'] = {'error': 'Projector unavailable'}
+    click('Refresh'); c.wait_for("document.querySelectorAll('.wallvideo')[1].innerText.toLowerCase().includes('content unknown')", 5)
+    check('unavailable wall does not reuse another wall data', c.eval("document.querySelectorAll('.wallvideo')[1].innerText.toLowerCase().includes('content unknown') && !document.querySelectorAll('.wallvideo')[1].innerText.includes('Night Sky')"))
+    mockunit.Unit.media['u2'] = {'clips': [], 'files': [], 'running': False, 'index': 0}
+    click('Refresh'); c.pump(.6)
+    check('empty wall offers a clear playlist starting point', c.eval("document.querySelectorAll('.wallvideo')[1].innerText.includes('Build this wall’s playlist')"))
+    mockunit.Unit.media['u2'] = original
+    mockunit.Unit.posts.clear()
+    c.open(base + '/#/library/games', 1280, 1000)
+    c.wait_for("document.querySelector('.gamelaunch select')?.value === 'u2'", 8)
+    check('game finds Kinect host independently of selected projector', c.eval("document.querySelector('.gamelaunch select').value === 'u2'"))
+    c.eval("document.querySelectorAll('.gamecard')[1].click()")
+    c.pump(.3)
+    check('exploring another game is inert', not mockunit.Unit.posts)
+    check('game selection has accessible state and settings closed', c.eval("document.querySelectorAll('.gamecard')[1].getAttribute('aria-pressed') === 'true' && !document.querySelector('.mediasettings').open"))
+    click('Play Stick Fight'); c.pump(.7)
+    check('game launches only on Kinect member', any(p == '/api/u/u2/api/games/fight?action=open' for p, _, _ in mockunit.Unit.requests))
+    c.wait_for("!!document.querySelector('.matchscore')", 5)
+    check('live match shows health and tracked player', c.eval("document.querySelector('.matchscore').innerText.includes('90') && document.querySelector('.matchscore').innerText.includes('Player tracked')"))
+    click('Close game'); c.pump(.5)
+    check('closing a game addresses the same Kinect member', any(p == '/api/u/u2/api/games/fight?action=close' for p, _, _ in mockunit.Unit.requests))
+    mockunit.Unit.camera_units = set()
+    c.open(base + '/#/library/games', 1280, 1000); c.pump(1)
+    check('no Kinect explains next step and disables launch', c.eval("document.querySelector('.gamelaunch .primary').disabled && document.querySelector('.gamelaunch').innerText.includes('Connect a Kinect')"))
+    mockunit.Unit.camera_units = {'u2'}
+    if shots: c.shot(os.path.join(shots, 'desktop-games-details.png'))
+    for route in ('library/games', 'library/video'):
+        c.open(base + '/#/' + route, 360, 800, True); c.pump(1)
+        check(route + ' fits a 360px phone', c.eval('document.documentElement.scrollWidth <= innerWidth'))
+        if route.endswith('video'):
+            click('Manage Right →'); c.wait_for("!!document.querySelector('.storedvideo')", 5)
+            check('video manager fits phone', c.eval('document.documentElement.scrollWidth <= innerWidth && document.querySelector("[role=dialog]").scrollWidth <= innerWidth'))
+            if shots: c.shot(os.path.join(shots, 'phone-video-manager.png'))
+    check('media interactions produce no browser exceptions', not problems(c.log))
+    return fails
+
+
 def main():
     args = sys.argv[1:]
     shots = args[args.index('--shots') + 1] if '--shots' in args else None
@@ -242,11 +467,13 @@ def main():
     try:
         if shots:
             os.makedirs(shots, exist_ok=True)
-        routes = [only] if only else ROUTES
+        media_only = '--media-flows' in args
+        workspace_only = '--workspace-flows' in args or media_only
+        routes = [] if workspace_only else [only] if only else ROUTES
         for (w, h, mobile, tag) in ((1280, 800, False, 'desktop'), (390, 844, True, 'phone')):
             for r in routes:
                 info, bad = visit(c, base, r, w, h, mobile)
-                ok = info and (info['text'] > 0 or info['frames'] > 0) and info['nav'] == 5 and not bad
+                ok = info and (info['text'] > 0 or info['frames'] > 0) and info['nav'] == 7 and not bad
                 print(('ok  ' if ok else 'FAIL') + f' {tag:7} {r:18} {info}')
                 for b in bad:
                     print('     ' + b)
@@ -256,10 +483,14 @@ def main():
                 if shots:
                     c.shot(os.path.join(shots, f'{tag}-{r.replace("/", "-")}.png'))
                 fails += not ok
-        if not only:
+        if not only and not workspace_only:
             fails += flow_tests(c, unit_port)
+        if not only and not media_only:
+            fails += workspace_tests(c, base)
+        if not only and not (workspace_only and not media_only):
+            fails += media_tests(c, base, shots)
         # Old addresses land on their new pages.
-        for old, new in (('#room', '#/room/easy'), ('#/room/check', '#/room/plan?tab=results'), ('#members', '#/system/units'), ('#kinect', '#/room/sensors'), ('', '#/now/remote')):
+        for old, new in (() if only or workspace_only else (('#room', '#/room/layout'), ('#/room/check', '#/room/plan?tab=results'), ('#members', '#/room/members'), ('#kinect', '#/room/sensors'), ('', '#/home/overview'))):
             c.open(f'{base}/{old}', 1280, 800)
             got = c.wait_for(f"location.hash === '{new}' && location.hash", 8)
             print(('ok  ' if got else 'FAIL') + f' legacy  {old or "(none)":18} -> {got}')

@@ -14,6 +14,32 @@ object Sys {
     const val T_GPU = "/sys/class/thermal/thermal_zone1/temp"
     const val PROP_GUARD = "sys.shutdown_backlight"
 
+    /**
+     * HY450 (H726, Android 14, p4; dark-pause D3, 2026-10-28). The same lamp switch as the HY300
+     * (`sys.shutdown_backlight=1`: init writes `bl_power=1` and `fan2power=0`), but nothing in its
+     * framework watches the fan or ever switches either back on (only ShutdownThread sets the
+     * property). So there is no watchdog to guard: no disarm in standby, no sleep/wake recovery.
+     * Lit is `bl_power=0`, off `1`; the relight is PQ 19 (tvserver `setBacklightState`, as on the
+     * HY300) plus the fan, which the projector class drives (`fan2power`, tach `fg_rpm` in `info`).
+     */
+    const val PRJ_FAN = "/sys/class/prj/fan2power"
+    const val PRJ_INFO = "/sys/class/prj/info"
+    val HY450: Boolean by lazy { File(PRJ_FAN).exists() }
+
+    /** `bl_power` after the property switched the lamp off. */
+    val BL_OFF: String get() = if (HY450) "1" else "5"
+
+    /** HY450: fan on again after a lamp-off (init only ever switches it off). What the vendor's set_led_power(3, 1) does. */
+    fun fanOn(): Boolean = try { File(PRJ_FAN).writeText("1"); read(PRJ_FAN) == "1" } catch (e: Exception) { false }
+
+    /** HY450: fan off (the dark-cooling hysteresis, [LampPolicy.FanCool]). */
+    fun fanOff(): Boolean = try { File(PRJ_FAN).writeText("0"); read(PRJ_FAN) == "0" } catch (e: Exception) { false }
+
+    /** Fan speed now: HY300 tach count, HY450 rpm. */
+    private fun fanNow(): Int? =
+        if (HY450) Regex("""fg_rpm=(\d+)""").find(read(PRJ_INFO))?.groupValues?.get(1)?.toIntOrNull()
+        else read(FAN).toIntOrNull()
+
     fun read(path: String): String = try {
         File(path).readText().trim()
     } catch (e: Exception) {
@@ -61,7 +87,7 @@ object Sys {
         var peak = 0
         val end = SystemClock.uptimeMillis() + windowMs
         while (SystemClock.uptimeMillis() < end) {
-            read(FAN).toIntOrNull()?.let { if (it > peak) peak = it }
+            fanNow()?.let { if (it > peak) peak = it }
             Thread.sleep(200)
         }
         return peak

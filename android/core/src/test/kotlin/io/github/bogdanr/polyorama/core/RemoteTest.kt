@@ -115,11 +115,13 @@ class NavTest {
         val back = press(s, Key.LEFT).state
         assertEquals(calm to 5, back.page to back.focusOn(calm))
         assertFalse(press(home, Key.LEFT).changed) // the very first item: nothing before it
-        // Discover's last item goes on into Play (Pong), Play's into Party, Party's into Apps; Apps' last item (System) stops.
+        // Discover's last item goes on into Play (Pong, Stick Fight), Play's into Party, Party's into Apps; Apps' last item (System) stops.
         val lastDiscover = UiState(page = discover, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[discover] = 1 }, menu = true).sanitized(layout)
         assertEquals(play to 0, press(lastDiscover, Key.RIGHT).state.let { it.page to it.focusOn(play) })
         val pong = UiState(page = play, focus = List(Mood.values().size) { 0 }.toMutableList(), menu = true).sanitized(layout)
-        assertEquals(party to 0, press(pong, Key.RIGHT).state.let { it.page to it.focusOn(party) })
+        assertEquals(play to 1, press(pong, Key.RIGHT).state.let { it.page to it.focusOn(play) })
+        val fight = UiState(page = play, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[play] = 1 }, menu = true).sanitized(layout)
+        assertEquals(party to 0, press(fight, Key.RIGHT).state.let { it.page to it.focusOn(party) })
         val music = UiState(page = party, focus = List(Mood.values().size) { 0 }.toMutableList(), menu = true).sanitized(layout)
         assertEquals(party to 1, press(music, Key.RIGHT).state.let { it.page to it.focusOn(party) }) // Constellation
         val lastParty = UiState(page = party, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[party] = 1 }, menu = true).sanitized(layout)
@@ -204,8 +206,8 @@ class NavTest {
         // More energy past Discover: Play (Pong), then Party; Apps is never an energy step.
         val moon = UiState(overlay = Overlay.SCENE, scene = "moon", menu = false).sanitized(layout)
         assertEquals(Effect.Start("pong"), press(moon, Key.UP).effect)
-        // no Kinect: Pong and music are skipped, Constellation (no camera needed) is above
-        assertEquals(Effect.Start("constellation"), press(moon, Key.UP, l = layout(off = setOf("pong", "music"))).effect)
+        // no Kinect: Pong, Stick Fight and music are skipped, Constellation (no camera needed) is above
+        assertEquals(Effect.Start("constellation"), press(moon, Key.UP, l = layout(off = setOf("pong", "fight", "music"))).effect)
         assertEquals(Effect.Start("ambient"), press(moon, Key.DOWN).effect)
     }
 
@@ -301,7 +303,7 @@ class NavTest {
 class CatalogTest {
     @Test
     fun everyFaceIsAKnownSceneOrTheAmbientField() {
-        for (f in Catalog.faces) assertTrue(f.id == Catalog.AMBIENT || f.id == Catalog.MUSIC || f.id == Catalog.PONG || Scenes.byId(f.id) != null, f.id)
+        for (f in Catalog.faces) assertTrue(f.id == Catalog.AMBIENT || f.id == Catalog.MUSIC || f.id == Catalog.PONG || f.id == Catalog.FIGHT || Scenes.byId(f.id) != null, f.id)
         assertEquals(Catalog.faces.size, Catalog.faces.map { it.id }.distinct().size)
     }
 
@@ -312,17 +314,20 @@ class CatalogTest {
         assertTrue(Catalog.MUSIC !in Catalog.off(kinect = false))
         // and it runs as a shared scene, like the gallery
         assertEquals(Catalog.MUSIC, io.github.bogdanr.polyorama.core.scene.Scenes.byId(Catalog.MUSIC)?.id)
-        // Pong plays only where the camera is: greyed out when no member has one
-        assertEquals(setOf(Catalog.PONG), Catalog.off(kinect = false))
+        // Pong and Stick Fight play only where the camera is: greyed out when no member has one
+        assertEquals(setOf(Catalog.PONG, Catalog.FIGHT), Catalog.off(kinect = false))
         // a Party item never starts by itself at power-on
         assertTrue(Catalog.bootItem(Catalog.MUSIC, 20, 20, floor = false, kinect = true) != Catalog.MUSIC)
     }
 
     @Test
     fun pongIsTheFirstGameAndNeverStartsByItself() {
-        assertEquals(listOf(Catalog.PONG), Catalog.rows(floor = false, apps = emptyList())[Mood.PLAY.ordinal])
+        assertEquals(listOf(Catalog.PONG, Catalog.FIGHT), Catalog.rows(floor = false, apps = emptyList())[Mood.PLAY.ordinal])
         assertEquals(Need.REQUIRED, Catalog.face(Catalog.PONG)!!.kinect)
         assertTrue(Catalog.bootItem(Catalog.PONG, 20, 20, floor = false, kinect = true) != Catalog.PONG)
+        // Stick Fight (plan kinect-stick-fight v4, 4.1): second in Play, camera required, never at power-on
+        assertEquals(Need.REQUIRED, Catalog.face(Catalog.FIGHT)!!.kinect)
+        assertTrue(Catalog.bootItem(Catalog.FIGHT, 20, 20, floor = false, kinect = true) != Catalog.FIGHT)
     }
 
     @Test
@@ -492,10 +497,10 @@ class QuietStartTest {
     }
 
     @Test
-    fun aQuietStartKeepsAnOpenMenuOpenAndThePickerAlone() {
+    fun aQuietStartClosesAnOpenMenuSoWhatStartedShows() {
         val s = UiState(page = calm, menu = true, bar = true, picker = true, pick = 1, target = 1).sanitized(layout)
         val q = Nav.quietStart(s, 0, layout, moon, moon.defaults(), 7, 1000)
-        assertTrue(q.menu)
+        assertFalse(q.menu) // an open menu would hide the new scene on the active wall
         assertFalse(q.bar) // the focus moved off the bar
         // A new scene closes the picker (startScene): it is a choice already made.
         assertFalse(q.picker)
@@ -507,6 +512,7 @@ class QuietStartTest {
         val s = UiState(overlay = Overlay.SCENE, scene = "moon", menu = false).sanitized(layout)
         val q = Nav.quietAmbient(s, 0, layout)
         assertEquals(Overlay.AMBIENT to false, q.overlay to q.menu)
+        assertFalse(Nav.quietAmbient(s.copy(menu = true), 0, layout).menu)
         assertEquals(calm to 0, q.page to q.focusOn(calm))
     }
 

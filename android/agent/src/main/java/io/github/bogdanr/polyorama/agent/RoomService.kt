@@ -282,6 +282,9 @@ class RoomService(private val svc: AgentService) {
      */
     @Synchronized
     fun edit(op: String, a: Map<String, String>, rev: Long?, who: String, room: String = myRoom()): Edit {
+        if (room !in rooms()) return Edit(null, "room: an existing room")
+        val live = liveSession(room)
+        if (live != null && a["session"] != live.optString("id")) return Edit(null, "A live tuning session owns this room; finish it before editing", conflict = true)
         val cur = geometry(room).room
         if (rev != null && rev != cur.rev) return Edit(cur, "the room changed meanwhile (rev ${cur.rev})", conflict = true)
         val poses = poses(room)
@@ -291,6 +294,20 @@ class RoomService(private val svc: AgentService) {
         fun pt(): Pt? { return Pt(num("x") ?: return null, num("y") ?: return null) }
         val g = geometry(room)
         val next: Room = try { when (op) {
+            "layout_simple" -> {
+                if (activeLayout(room) == "simple") return Edit(cur, null)
+                svc.store.put(workKey(room, "detailed"), cur.encode(), "preserve detailed layout")
+                val baseline = svc.store.doc.get(workKey(room, "simple"))?.let(Room::decode) ?: cur.copy(mapping = io.github.bogdanr.polyorama.core.room.Mapping())
+                if (baseline.spots.map { it.unitId }.toSet() != units(room).toSet()) return Edit(null, "The devices changed; review simple placement first")
+                baseline
+            }
+            "layout_detailed" -> {
+                if (activeLayout(room) == "detailed") return Edit(cur, null)
+                val draft = svc.store.doc.get(workKey(room, "detailed"))?.let(Room::decode) ?: return Edit(null, "No saved detailed layout")
+                if (!detailedReady(draft, room)) return Edit(null, "Align and accept every projector before activating the detailed layout")
+                svc.store.put(workKey(room, "simple"), cur.encode(), "preserve simple layout")
+                draft
+            }
             "place" -> {
                 u ?: return Edit(null, "unit: a member's unit id")
                 val s = Surface.byId(a["surface"]) ?: return Edit(null, "surface: left|front|right|back|ceiling|floor")
@@ -354,7 +371,7 @@ class RoomService(private val svc: AgentService) {
             "advanced_clear" -> { history.keep(cur.encode(), "before start over"); Advanced.clear(cur) }
             // "Apply to my room" from the Planner (overlaps-objects L3): Easy spots + Advanced seeds
             // in one edit; the room before it goes to the history, so it can be undone.
-            "planner" -> {
+            "planner", "planner_stage" -> {
                 if (a["spots"].isNullOrBlank() && a["features"] == null) return Edit(null, "spots and/or features")
                 val r = try { PlannerImport.apply(cur, units(room), a["spots"], a["features"]) } catch (e: PlannerImport.Bad) { return Edit(null, e.message) }
                 history.keep(cur.encode(), "before Planner import")
@@ -370,18 +387,97 @@ class RoomService(private val svc: AgentService) {
                 if (r.spots.isEmpty() || r.spots.any { !Room.validUnit(it.unitId) }) return Edit(null, "room: an encoded room")
                 r
             }
-            else -> return Edit(null, "op: place|move|rotate|unpin|swap|reset|restore|history|feature_add|feature_place|feature_remove|feature_point|feature_oval|feature_label|face_role|face_grid|grid_point|face_flatten|tune|accept|corner|corners_reset|advanced_clear|planner")
+            else -> return Edit(null, "op: place|move|rotate|unpin|swap|reset|restore|history|feature_add|feature_place|feature_remove|feature_point|feature_oval|feature_label|face_role|face_grid|grid_point|face_flatten|tune|accept|corner|corners_reset|advanced_clear|planner|planner_stage|layout_simple|layout_detailed")
         } } catch (e: Advanced.Refused) { return Edit(null, e.message) }
+        if (op == "planner_stage") {
+            // A linked plan is still a draft. Projection is changed only by an explicit live
+            // session and accepted as a room-wide detailed layout when alignment is complete.
+            if (a["spots"].orEmpty().lines().filter { it.isNotBlank() }.map { it.substringBefore(' ') }.toSet() != units(room).toSet()) return Edit(null, "Link every projector before staging the detailed layout")
+            val encoded = next.encode()
+            if (encoded.length > MAX_ROOM_CHARS) return Edit(null, "The draft is too big; use fewer features or coarser grids")
+            svc.store.put(workKey(room, "detailed"), encoded, "mapped detailed draft by $who")
+            return Edit(cur, null)
+        }
+        if (op == "planner" && activeLayout(room) == "simple") svc.store.put(workKey(room, "simple"), cur.encode(), "before legacy plan apply")
         if (!save(next, cur, room, op, who)) return Edit(cur, "the room is too big (fewer features or coarser grids)")
+        if (op == "planner") svc.store.put(workKey(room, "active"), "detailed", "legacy plan applied")
+        if (op == "layout_simple" || op == "layout_detailed") svc.store.put(workKey(room, "active"), if (op == "layout_simple") "simple" else "detailed", "layout activation")
         return Edit(geometry(room).room, null)
     }
 
     private fun save(next: Room, cur: Room, room: String, op: String, who: String): Boolean {
-        val saved = Arrange.resolve(next.copy(rev = cur.rev + 1, id = room, name = next.name.ifEmpty { roomName(room) }), units(room), poses(room))
+        val saved = Arrange.resolve(next.copy(rev = cur.rev + 1, id = room, name = cur.name.ifEmpty { roomName(room) }), units(room), poses(room))
         val text = saved.encode()
         if (text.length > MAX_ROOM_CHARS) return false
         svc.store.put(Keys.room(room), text, "room $op by $who")
         return true
+    }
+
+    // ---- Recoverable web alignment sessions (web workspaces UX4) ------------------------------
+
+    private fun workKey(room: String, suffix: String) = "room.workspace.$room.$suffix"
+    private fun liveSession(room: String): JSONObject? = svc.store.doc.get(workKey(room, "tuning"))?.let { runCatching { JSONObject(it) }.getOrNull() }
+    private fun activeLayout(room: String): String = svc.store.doc.get(workKey(room, "active"))
+        ?: if (geometry(room).room.mapping.calibs.any { it.tuned }) "detailed" else "simple"
+
+    private fun detailedReady(r: Room, room: String): Boolean =
+        io.github.bogdanr.polyorama.core.room.LayoutReadiness.detailed(r, units(room), poses(room), ::keystoneOf)
+
+    fun tuningJson(): Json.Obj {
+        val room = myRoom()
+        val live = liveSession(room)
+        return Json.obj("active" to (live != null), "session" to live?.optString("id"),
+            "started_ms" to live?.optLong("started_ms"), "room" to room, "layout" to activeLayout(room),
+            "result" to svc.store.doc.get(workKey(room, "result")),
+            "detailed_saved" to (svc.store.doc.get(workKey(room, "detailed")) != null))
+    }
+
+    /** The snapshot survives browser/agent restarts. A second start cannot replace it. */
+    @Synchronized
+    fun tuning(action: String, session: String?, who: String): String? {
+        val room = myRoom()
+        val live = liveSession(room)
+        if (action == "start") {
+            if (live != null) return "A live tuning session is already active; resume or revert it"
+            val cur = geometry(room).room
+            val obj = JSONObject().put("id", java.util.UUID.randomUUID().toString()).put("started_ms", System.currentTimeMillis())
+                .put("snapshot", cur.encode()).put("layout", activeLayout(room))
+            svc.store.put(mapOf(workKey(room, "tuning") to obj.toString(), workKey(room, "active") to activeLayout(room)), "live tuning started by $who")
+            val draft = svc.store.doc.get(workKey(room, "detailed"))?.let(Room::decode)
+            if (draft != null && draft.spots.map { it.unitId }.toSet() == units(room).toSet()) {
+                if (!save(draft, cur, room, "resume detailed draft for tuning", who)) {
+                    svc.store.put(workKey(room, "tuning"), null, "tuning start failed")
+                    return "Could not load the detailed draft"
+                }
+            }
+            return null
+        }
+        if (live == null || session != live.optString("id")) return "This live tuning session is no longer active"
+        val cur = geometry(room).room
+        val before = Room.decode(live.optString("snapshot"))
+        when (action) {
+            "revert" -> {
+                if (!save(before, cur, room, "tuning revert", who)) return "Could not restore the starting configuration"
+                svc.store.put(workKey(room, "result"), "reverted", "tuning reverted")
+            }
+            "keep" -> {
+                svc.store.put(workKey(room, "detailed"), cur.encode(), "detailed alignment draft")
+                // One active layout per room: partial tuning is retained as a draft, then the
+                // previous working layout is restored until every projector has been accepted.
+                if (detailedReady(cur, room)) {
+                    if (live.optString("layout") == "simple") svc.store.put(workKey(room, "simple"), before.encode(), "simple baseline")
+                    svc.store.put(workKey(room, "active"), "detailed", "detailed layout activated")
+                    svc.store.put(workKey(room, "result"), "active", "tuning accepted")
+                } else {
+                    if (!save(before, cur, room, "unfinished tuning saved as draft", who)) return "Could not restore the working layout"
+                    svc.store.put(workKey(room, "result"), "draft", "partial tuning saved")
+                }
+            }
+            else -> return "action: start|keep|revert"
+        }
+        setup(false, null, room = room)
+        svc.store.put(workKey(room, "tuning"), null, "live tuning $action by $who")
+        return null
     }
 
     // ---- The 3D plan (one-app plan P2) ---------------------------------------------------------
@@ -522,6 +618,11 @@ class RoomService(private val svc: AgentService) {
             "setup" to setupFocus(room),
             "order" to g.order,
             "advanced" to advancedJson(g),
+            "workspace" to Json.obj(
+                "active" to activeLayout(room),
+                "detailed_saved" to (svc.store.doc.get(workKey(room, "detailed")) != null),
+                "tuning" to (liveSession(room) != null),
+            ),
             "surfaces" to Json.obj(g.surfaces.map { (s, r) -> s.id to rect(r) }),
             "projectors" to g.tiles.map { t ->
                 val u = t.spot.unitId

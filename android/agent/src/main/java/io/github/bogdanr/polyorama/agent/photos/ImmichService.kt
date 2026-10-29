@@ -6,6 +6,7 @@ import io.github.bogdanr.polyorama.agent.Json
 import io.github.bogdanr.polyorama.agent.launcher.Peers
 import io.github.bogdanr.polyorama.core.cluster.Keys
 import io.github.bogdanr.polyorama.core.photos.OnThisDay
+import io.github.bogdanr.polyorama.core.adult.AdultLabels
 import io.github.bogdanr.polyorama.core.photos.PhotoBook
 import io.github.bogdanr.polyorama.core.photos.PhotoSelection
 import io.github.bogdanr.polyorama.core.photos.ServerUrls
@@ -105,6 +106,8 @@ class ImmichService(private val svc: AgentService) {
 
     private fun setCollections(q: Map<String, String>, caller: String): Out {
         val b = book()
+        // An 18+ collection doesn't exist while locked (adult lock plan v3), and its slot stays taken.
+        q["slot"]?.let { if (AdultLabels.galleryHidden(it)) return err(if (q["delete"] == "1") 404 else 409, if (q["delete"] == "1") "no collection $it" else "slot $it is taken") }
         val next = when {
             q.containsKey("exclude_people") || q.containsKey("exclude_album") -> b.copy(
                 excludePeople = if (q.containsKey("exclude_people")) PhotoBook.ids(q["exclude_people"]) else b.excludePeople,
@@ -113,6 +116,7 @@ class ImmichService(private val svc: AgentService) {
             q["delete"] == "1" -> {
                 val slot = q["slot"].orEmpty()
                 if (b.slot(slot) == null) return err(404, "no collection $slot")
+                svc.adultOrNull?.forget(AdultLabels.gallery(slot))
                 b.copy(collections = b.collections.filter { it.slot != slot })
             }
             else -> {
@@ -127,9 +131,9 @@ class ImmichService(private val svc: AgentService) {
 
     private fun collectionsJson() = book().let { b ->
         Json.obj(
-            "slots" to PhotoBook.SLOTS,
-            "collections" to b.collections.sortedBy { it.slot }.map { c ->
-                Json.obj("slot" to c.slot, "name" to c.name, "mode" to c.mode.name.lowercase(), "people" to c.people,
+            "slots" to PhotoBook.SLOTS.filter { !AdultLabels.galleryHidden(it) },
+            "collections" to b.collections.filter { !AdultLabels.galleryHidden(it.slot) }.sortedBy { it.slot }.map { c ->
+                Json.obj("slot" to c.slot, "r18" to AdultLabels.labelled(AdultLabels.gallery(c.slot)), "name" to c.name, "mode" to c.mode.name.lowercase(), "people" to c.people,
                     "fav" to c.favorites, "album" to c.album, "from" to c.yearFrom, "to" to c.yearTo, "otd" to c.onThisDay)
             },
             "exclude_people" to b.excludePeople, "exclude_album" to b.excludeAlbum,
@@ -218,6 +222,7 @@ class ImmichService(private val svc: AgentService) {
                 method == "POST" && path == "/api/immich/collections" -> setCollections(q, caller)
                 method == "GET" && path == "/api/immich/collection" -> {
                     val slot = q["slot"].orEmpty()
+                    if (AdultLabels.galleryHidden(slot)) return err(404, "no collection $slot")
                     val r = resolveFull(slot, hourFloor(System.currentTimeMillis()))
                     ok(Json.obj("slot" to slot, "name" to book().slot(slot)?.name, "photos" to r.ids.size, "found" to r.found, "ms" to r.ms))
                 }

@@ -1,7 +1,7 @@
 """A pretend projector for the web UI tests (one-app plan): the API answers a two-wall home needs to
 draw every page. Not a simulator: edits are accepted and change only what the tests look at
 (the room plan, presets). Stdlib only."""
-import http.server, json, threading, time
+import http.server, json, threading, time, urllib.parse, base64
 
 ROOM = {
     'rev': 3, 'encoded': 'v1;main', 'configured': True, 'room_id': 'main', 'room_name': 'Living room',
@@ -52,6 +52,42 @@ FIX = {
     '/api/telemetry': {},
     '/api/catalog': {'scenes': []},
 }
+# Populated fixtures exercise the paths hidden by the old empty-library smoke tests.
+FIX['/api/catalog'] = {
+    'unit': 'u1', 'wall': 0, 'running': 'ghosts', 'apps': [{'slot': 0, 'package': 'example.player', 'label': 'Player'}],
+    'moods': [{'id': 'calm', 'label': 'Calm', 'items': ['ghosts', 'cemetery', 'sun']}, {'id': 'play', 'label': 'Play', 'items': ['pong']}],
+    'items': [
+        {'id': 'ghosts', 'label': 'Ghosts', 'hint': 'Curious spirits follow the room.', 'kind': 'scene', 'icon': 'ghost', 'mood': 'calm', 'placement': 'room', 'running': True,
+         'settings': [{'key': 'look', 'value': 'soft', 'options': ['soft', 'bold']}]},
+        {'id': 'cemetery', 'label': 'Cemetery', 'hint': 'Moonlit stones and passing ghosts.', 'kind': 'scene', 'icon': 'grave', 'mood': 'calm', 'placement': 'room', 'settings': []},
+        {'id': 'sun', 'label': 'Sun', 'hint': 'Explore our nearest star.', 'kind': 'scene', 'icon': 'sun', 'mood': 'calm', 'placement': 'room', 'settings': []},
+        {'id': 'pong', 'label': 'Pong', 'hint': 'Play together with a Kinect.', 'kind': 'game', 'icon': 'pong', 'mood': 'play', 'placement': 'camera', 'settings': [], 'off': True, 'reason': 'Connect a Kinect'},
+        {'id': 'app:0', 'slot': 0, 'label': 'Player', 'hint': 'On the selected projector', 'kind': 'app', 'icon': 'real', 'mood': 'apps', 'placement': 'projector', 'settings': []},
+    ],
+}
+FIX['/api/actions'] = {'actions': [{'id': 'scene.ghosts', 'kind': 'scene', 'label': 'scene_ghosts', 'icon': 'GHOST', 'params': [{'key': 'look', 'label': 'Look', 'options': ['soft', 'bold'], 'labels': ['Soft', 'Bold'], 'default': 'soft'}]}]}
+FIX['/api/remote/room'] = {'unit': 'u1', 'running': 'ghosts', 'target': 0, 'active': 0, 'units': [
+    {'unit': w['unit_id'], 'wall': w['wall'], 'name': w['name'], 'online': True, 'lamp': {'on': True}, 'front': True} for w in WALLS]}
+FIX['/api/immich'] = {'configured': True, 'key_set': True, 'key_hint': 'test'}
+FIX['/api/immich/people'] = {'people': [{'id': 'person-test', 'name': 'Sample Person'}]}
+FIX['/api/immich/collections'] = {'slots': ['c1', 'c2'], 'collections': [{'slot': 'c1', 'name': 'Family', 'people': ['person-test'], 'mode': 'any', 'fav': False, 'otd': False}], 'exclude_people': []}
+FIX['/api/immich/collection'] = {'photos': 12}
+FIX['/api/art'] = {'collections': [{'id': 'sample', 'slot': 'a1', 'title': 'Sample collection', 'items': 3, 'cached': 3, 'built_in': True, 'curator': 'Demo'}]}
+FIX['/api/music'] = {'visuals': [{'file': 'river.milk', 'title': 'River', 'mood': 'calm', 'fav': False, 'thumb': True}, {'file': 'stars.milk', 'title': 'Stars', 'mood': 'flow', 'fav': True, 'thumb': False}],
+    'groups': ['all', 'favs', 'calm', 'flow'], 'group': 'all', 'changes': ['off', 'track'], 'change': 'off', 'favs': ['stars.milk'], 'running': False}
+def video_fixture(file, extra):
+    def clip(name):
+        return {'file': name, 'name': name[:-4], 'title': name[:-4].replace('-', ' ').title(), 'duration': 120, 'start': 0, 'end': 0, 'loop': 'off', 'audio': False, 'width': 1920, 'height': 1080, 'crop': {'x0': 0, 'y0': 0, 'x1': 1, 'y1': 1}, 'look': {'desaturate': 0, 'contrast': 1, 'brightness': 1, 'gamma': 1, 'tint': 0, 'threshold': 0, 'vignette': 0, 'fade': 1}, 'placement': {'scale': 1}}
+    return {'clips': [clip(file)], 'files': [dict(clip(n), bytes=24000000) for n in [file, extra]], 'running': False, 'index': 0, 'shuffle': False, 'gap': 0}
+
+MEDIA = {'u1': video_fixture('forest-light.mp4', 'ocean-drift.mp4'), 'u2': video_fixture('night-sky.mp4', 'soft-rain.mp4')}
+FIX['/api/video'] = MEDIA['u1']
+FIX['/api/room/tuning'] = {'active': False, 'session': None, 'layout': 'simple', 'room': 'main'}
+FIX['/api/adult'] = {'unlocked': False, 'pin_set': True}
+FIX['/api/apps'] = {'slots': [{'package': 'example.player'}], 'apps': [{'package': 'example.player', 'label': 'Player', 'icon': 'real'}]}
+FIX['/api/settings'] = {'settings': [{'key': 'name', 'label': 'Name', 'scope': 'unit', 'type': 'text', 'value': 'Left', 'max': 40}],
+    'tree': [{'id': 'projectors', 'label': 'Projectors', 'sections': [{'id': 'identity', 'label': 'Identity', 'rows': [{'id': 'name', 'kind': 'setting', 'scope': 'unit'}]}, {'id': 'apps', 'label': 'Apps', 'rows': []}]}], 'tools': []}
+
 SPEAKERS = [('FL', -30), ('FR', 30), ('C', 0), ('LFE', 0), ('RL', -110), ('RR', 110)]
 SOUND = {
     'room': 'main', 'stored': False, 'sounds': ['thunder', 'boom', 'whoosh', 'heartbeat', 'chime', 'pink', 'tone'],
@@ -91,6 +127,7 @@ class Unit(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         p = self._path()
+        Unit.reads.append((self.path, self.headers.get('Authorization')))
         if p == '/api/events':
             self.send_response(200)
             self.send_header('Content-Type', 'text/event-stream')
@@ -99,14 +136,24 @@ class Unit(http.server.BaseHTTPRequestHandler):
             self.wfile.flush()
             time.sleep(1)
             return
+        unit = self.path.split('/')[3] if self.path.startswith('/api/u/') else 'u1'
+        if p == '/api/video':
+            value = Unit.media.get(unit, {})
+            return self._json(value, 409 if value.get('error') else 200)
+        if p == '/api/telemetry' and self.path.startswith('/api/u/'):
+            return self._json({'storage': {'total_mb': 8192, 'free_mb': 4096 if unit == 'u1' else 512}})
+        if p.startswith('/api/games/'):
+            return self._json({'here': unit in Unit.camera_units, 'open': Unit.game_open.get((unit, p), False), 'phase': 'fight' if p.endswith('fight') else 'play', 'score': [3, 2], 'life': [90, 70], 'round': 1, 'seconds_left': 45, 'sides': [{'player': 'person-a'}, {'bot': True}]})
         if p in self.state:
             return self._json(self.state[p])
         if p == '/api/room/plan':
             return self._json({'error': 'no plan for this room yet'}, 404)
         if p in FIX:
             return self._json(FIX[p])
-        if p.endswith('.jpg'):
-            self.send_response(404); self.end_headers(); return
+        if p.endswith('.jpg') or p in ('/api/apps/icon', '/api/video/poster'):
+            # One tiny valid image; tests verify requests carry authentication where required.
+            data = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQ1sAAAAASUVORK5CYII=')
+            self.send_response(200); self.send_header('Content-Type', 'image/png'); self.end_headers(); self.wfile.write(data); return
         return self._json({})
 
     def do_POST(self):
@@ -114,6 +161,41 @@ class Unit(http.server.BaseHTTPRequestHandler):
         n = int(self.headers.get('Content-Length') or 0)
         body = json.loads(self.rfile.read(n) or b'{}') if n else {}
         Unit.posts.append((p, body))
+        Unit.requests.append((self.path, body, self.headers.get('Authorization')))
+        if p.startswith('/api/games/'):
+            unit = self.path.split('/')[3] if self.path.startswith('/api/u/') else 'u1'
+            action = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('action', [''])[0]
+            Unit.game_open[(unit, p)] = action != 'close'
+            return self._json({'ok': True})
+        if p in ('/api/video', '/api/video/clip'):
+            unit = self.path.split('/')[3] if self.path.startswith('/api/u/') else 'u1'
+            if Unit.video_error: return self._json({'error': 'Video change rejected'}, 409)
+            d = Unit.media[unit]
+            params = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}
+            action = params.get('action')
+            if action == 'select': d['index'] = int(params['index'])
+            if action == 'add': d['clips'].append(next(dict(f) for f in d['files'] if f['file'] == params['file']))
+            if action == 'remove': d['clips'] = [c for c in d['clips'] if c['file'] != params['file']]
+            if action == 'move': d['clips'].insert(int(params['to']), d['clips'].pop(int(params['from'])))
+            if action == 'edit':
+                if 'shuffle' in params: d['shuffle'] = params['shuffle'] == '1'
+                if 'gap' in params: d['gap'] = float(params['gap'])
+            if action in ('play', 'stop'):
+                for book in Unit.media.values(): book['running'] = action == 'play'
+            if p == '/api/video/clip':
+                c = d['clips'][int(params.get('index', 0))]
+                for k in ('start', 'end'):
+                    if k in params: c[k] = float(params[k])
+            return self._json(d)
+        if p == '/api/room/tuning':
+            cur = self.state.get(p) or FIX[p]
+            if body.get('action') == 'start':
+                if cur.get('active'): return self._json({'error': 'A session is already active'}, 409)
+                self.state[p] = {'active': True, 'session': 'tuning-test', 'layout': 'simple'}
+            else:
+                if body.get('session') != cur.get('session'): return self._json({'error': 'Session changed'}, 409)
+                self.state[p] = {'active': False, 'session': None, 'layout': 'simple'}
+            return self._json(self.state[p])
         if p == '/api/room/plan':
             doc = body.get('doc')
             rev = (self.state.get('/api/room/plan') or {}).get('rev', 0) + 1
@@ -132,7 +214,13 @@ class Unit(http.server.BaseHTTPRequestHandler):
         return self._json({'ok': True})
 
 
+Unit.media = json.loads(json.dumps(MEDIA))
+Unit.video_error = False
+Unit.game_open = {}
+Unit.camera_units = {'u2'}
 Unit.posts = []
+Unit.requests = []
+Unit.reads = []
 
 
 def start(port):

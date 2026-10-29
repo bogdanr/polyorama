@@ -99,4 +99,79 @@ object LampPolicy {
             return nowMs >= manualUntilMs
         }
     }
+
+    /**
+     * Hot in the dark (plan dark-pause v1 D2). The fan runs only with the lamp, so a dark wall cools
+     * by itself only as far as its idle load allows. First shed (the Kinect presence slows down);
+     * light the lamp for the fan only when the SoC stays at [RELIGHT_MC] for [RELIGHT_AFTER_MS];
+     * go dark again once it is back under [COOL_MC], unless someone used the wall meanwhile.
+     */
+    class HotDark(
+        /** False where the fan can run with the lamp off (HY450, [FanCool]): never light the lamp for the fan. */
+        private val relight: Boolean = true,
+    ) {
+        enum class Action { NONE, SHED, UNSHED, RELIGHT, REDARK }
+
+        var shed = false; private set
+        /** The lamp is on because we lit it for the fan. */
+        var relit = false; private set
+        private var hotSinceMs = -1L
+        private var relitActivityMs = 0L
+
+        /** [dark]: lamp off now; [mc]: SoC milli-°C; [activityMs]: the wall's last activity. */
+        fun update(dark: Boolean, mc: Int, nowMs: Long, activityMs: Long): Action {
+            if (relit) {
+                if (dark) { relit = false } // someone turned it off again: a new dark spell
+                else {
+                    if (activityMs != relitActivityMs) { relit = false; return Action.NONE } // in use: stays lit
+                    if (mc >= COOL_MC) return Action.NONE
+                    relit = false
+                    return Action.REDARK
+                }
+            }
+            if (!dark) { shed = false; hotSinceMs = -1; return Action.NONE }
+            if (relight && mc >= RELIGHT_MC) {
+                if (hotSinceMs < 0) hotSinceMs = nowMs
+                if (nowMs - hotSinceMs >= RELIGHT_AFTER_MS) {
+                    hotSinceMs = -1; shed = false; relit = true
+                    return Action.RELIGHT
+                }
+            } else hotSinceMs = -1
+            if (!shed && mc >= SHED_MC) { shed = true; return Action.SHED }
+            if (shed && mc < COOL_MC) { shed = false; return Action.UNSHED }
+            return Action.NONE
+        }
+
+        /** After the RELIGHT: the relight itself counts as activity, so remember where it left it. */
+        fun noteRelit(activityMs: Long) { relitActivityMs = activityMs }
+
+        companion object {
+            const val SHED_MC = 75_000
+            const val COOL_MC = 70_000
+            const val RELIGHT_MC = 85_000
+            const val RELIGHT_AFTER_MS = 60_000L
+        }
+    }
+
+    /**
+     * The fan without the lamp (HY450 only: its fan has its own switch). In the dark the fan goes on
+     * at the critical alarm and off again [OFF_BELOW_WARN_MC] below the warning (owner, 2026-10-29).
+     * Lit, the fan runs with the lamp and this stays out of the way.
+     */
+    class FanCool {
+        var on = false; private set
+
+        /** True: switch the fan on, false: off, null: leave it. Thresholds are the alarm's, milli-°C. */
+        fun update(dark: Boolean, mc: Int, warnMc: Int, critMc: Int): Boolean? {
+            if (!dark) { on = false; return null }
+            if (mc <= 0) return null
+            if (!on && mc >= critMc) { on = true; return true }
+            if (on && mc <= warnMc - OFF_BELOW_WARN_MC) { on = false; return false }
+            return null
+        }
+
+        companion object {
+            const val OFF_BELOW_WARN_MC = 10_000
+        }
+    }
 }

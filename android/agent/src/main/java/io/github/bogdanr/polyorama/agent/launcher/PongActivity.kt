@@ -60,12 +60,23 @@ class PongActivity : Activity() {
     override fun onResume() {
         super.onResume()
         current = this
-        val g = AgentService.instance?.pong
-        game = g
-        view.game = g
-        g?.start()
+        attach()
         view.flash(getString(R.string.pong_keys), 6000)
         view.postInvalidateOnAnimation()
+    }
+
+    /**
+     * Takes the game from the agent service. After a crash Android restarts the process with this
+     * screen on top before the service is up, so the view keeps asking until it is there.
+     * Only while this screen is in front; [PongGame.start] does nothing when the game is already open.
+     */
+    fun attach(): PongGame? {
+        if (current !== this) return null
+        val g = game ?: AgentService.instance?.pong ?: return null
+        game = g
+        view.game = g
+        g.start()
+        return g
     }
 
     override fun onPause() {
@@ -133,7 +144,7 @@ private class PongView(ctx: Context) : View(ctx) {
     private fun s(id: Int, vararg a: Any) = context.getString(id, *a)
 
     override fun onDraw(c: Canvas) {
-        val g = game
+        val g = game ?: (context as? PongActivity)?.attach()
         val w = width.toFloat(); val h = height.toFloat()
         c.drawColor(Color.BLACK)
         val svc = AgentService.instance

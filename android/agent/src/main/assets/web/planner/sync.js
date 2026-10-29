@@ -1,3 +1,4 @@
+import { plannerStorageKey } from '../app/core/frame-context.js'
 // The plan on the walls (one-app plan P2, P4): the Planner document is the room's, kept by the
 // projectors (GET/POST /api/room/plan) so every phone and browser opens the same one. This
 // browser keeps a copy (localStorage) and the revision it last agreed with the projectors on:
@@ -12,7 +13,7 @@
 // Only the document is synced; applying it to the walls stays an explicit step (roomlink.js).
 import * as D from './kernel/doc.js'
 
-const REV_KEY = 'polyorama.planner.rev', DIRTY_KEY = 'polyorama.planner.dirty'
+const REV_KEY = plannerStorageKey('rev'), DIRTY_KEY = plannerStorageKey('dirty')
 const store = {
   get: k => { try { return localStorage.getItem(k) } catch (e) { return null } },
   set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v) } catch (e) { /* private mode */ } },

@@ -6,6 +6,7 @@ import { Icon, Seg, accentVar, fmt } from '../core/ui.js'
 import { AppsSection } from './apps.js'
 import { Members } from './members.js'
 import { tempOf } from './status.js'
+import { AdultPinCard } from '../core/adult.js'
 
 /** Temperature alarm: normal → warn → crit bands over the range, the current temperature, steppers. */
 export function AlarmBar({ warn, crit, now, lo, hi, onChange }) {
@@ -306,7 +307,8 @@ const SKIP = ['access', 'members']
 const WEB_SCREEN = { camera: '#/room/sensors', calibrate: '#/room/sensors', nettest: '#/system/status', status: '#/system/status',
   logs: '#/system/status', pin: '#/system/security', tokens: '#/system/security', members: '#/system/units', about: '#/system/developer' }
 
-export function Settings({ info, cluster, unit, pick, toast, tele, logout, reload, only = null, skip = SKIP, title = null }) {
+export function Settings({ info, cluster, unit, pick, toast, tele, logout, reload, only = null, skip = SKIP, title = null, categories = null }) {
+  const [find, setFind] = useState('')
   const [own, setOwn] = useState(null)   // this page's unit: cluster values
   const [sel, setSel] = useState(null)   // the selected projector
   const load = useCallback(async () => {
@@ -315,7 +317,7 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
   }, [unit])
   useEffect(() => { setSel(null); load() }, [unit])
   // Settings changed anywhere (event from any wall): reload quietly.
-  useEffect(() => { const f = () => load(); addEventListener('polyorama-settings', f); return () => removeEventListener('polyorama-settings', f) }, [load])
+  useEffect(() => { const f = () => load(); addEventListener('polyorama-settings', f); addEventListener('polyorama-adult', f); return () => { removeEventListener('polyorama-settings', f); removeEventListener('polyorama-adult', f) } }, [load])
 
   const walls = (cluster?.walls || []).slice().sort((a, b) => (a.wall ?? 99) - (b.wall ?? 99))
   const wall = walls.find(w => w.unit_id === unit)
@@ -343,7 +345,7 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
   // The structure (categories, sections, order, titles) comes from the wall's registry
   // (SettingsRegistry.layout). This page only decides which widget draws a row, so the
   // phone, the web and the wall's own Settings all show the same tree.
-  const tree = (own?.tree || []).map(c => ({ ...c, sections: c.sections.filter(s => only ? only.includes(s.id) : !skip.includes(s.id)) })).filter(c => c.sections.length)
+  const tree = (own?.tree || []).filter(c => !categories || categories.includes(c.id)).map(c => ({ ...c, sections: c.sections.filter(s => only ? only.includes(s.id) : !skip.includes(s.id)) })).filter(c => c.sections.length)
   const tools = own?.tools || []
   const CAT_ICON = { room: 'ROOM', projectors: 'POWER', cameras: 'KINECT', connection: 'GLOBE', system: 'GEAR' }
   const accent = accentVar(wallNum)
@@ -391,6 +393,8 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
     if (s.id === 'access') return [html`<${SecurityCard} info=${info} reload=${reload} toast=${toast} logout=${logout} />`]
     if (s.id === 'members') return [html`<${Members} toast=${toast} reload=${reload} />`]
     const out = []
+    // 18+ (adult lock plan v3): the section is listed only while unlocked; its PIN goes first.
+    if (s.id === 'adult') out.push(html`<${AdultPinCard} toast=${toast} Card=${SettingCard} />`)
     for (const r of s.rows) {
       if (r.kind === 'tool') { out.push(toolRow(tools.find(x => x.id === r.id) || r)); continue }
       const d = defFor(r)
@@ -422,11 +426,13 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
       ${walls.length > 1 && html`<${UnitPicker} cluster=${cluster} unit=${unit} pick=${pick} />`}
     </div>`}
 
-    ${!own ? html`<p class="muted">…</p>` : tree.map(c => html`
+    ${!only && html`<label class="searchfield"><span class="sr-only">${t('ux_tools_search')}</span><input type="search" placeholder=${t('ux_tools_search')} value=${find} onInput=${e => setFind(e.target.value)} /></label>`}
+    ${!own ? html`<p class="muted">${t('ux_loading')}</p>` : tree.map(c => html`
       ${!only && html`<${Sec} icon=${CAT_ICON[c.id] || 'GEAR'} title=${c.label} />`}
-      ${c.sections.map(s => html`
-        <div class="setsec">${s.label}</div>
-        <div class="grid setgrid">${sectionRows(s)}</div>`)}`)}
+      ${c.sections.filter(s => !find || (c.label + ' ' + s.label + ' ' + s.rows.map(r => { const d = defFor(r); return d ? uiTitle(d) : r.title || r.id }).join(' ')).toLocaleLowerCase().includes(find.toLocaleLowerCase())).map(s => html`
+        <details class="settingsgroup" open=${!!only || !!find} key=${s.id}>
+          <summary>${s.label}<span class="muted">${s.rows.length || ''}</span></summary>
+          <div class="grid setgrid">${sectionRows(s)}</div></details>`)}`)}
 
     ${!only && html`<p class="muted" style="margin-top:28px;font-size:13px">${info?.app} · ${info?.version} · API v${info?.api_version}</p>`}`
 }

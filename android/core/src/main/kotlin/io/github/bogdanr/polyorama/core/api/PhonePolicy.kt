@@ -21,6 +21,8 @@ object PhonePolicy {
         "/api/remote/room", "/api/room", "/api/room/sensor",
         "/api/scene", "/api/light", "/api/light/shape", "/api/lamp",
         "/api/music", "/api/music/thumb", "/api/games/pong", "/api/presets",
+        // The 18+ lock (adult lock plan v3): its state, and unlock with the PIN / lock.
+        "/api/adult",
     )
 
     /** Writes a phone may make: content, apps, media, the lamp, the remote. Never the room. */
@@ -31,6 +33,7 @@ object PhonePolicy {
         "/api/scene", "/api/scene/trial", "/api/light", "/api/light/shape",
         "/api/power", "/api/identify", "/api/audio",
         "/api/music/play", "/api/music/fav", "/api/games/pong", "/api/presets/run",
+        "/api/adult",
     )
 
     /**

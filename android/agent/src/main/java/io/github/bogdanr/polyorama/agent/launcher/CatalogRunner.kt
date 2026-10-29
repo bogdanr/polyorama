@@ -5,6 +5,7 @@ import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.agent.AgentService
 import io.github.bogdanr.polyorama.agent.HomeActivity
 import io.github.bogdanr.polyorama.agent.scene.ScenePrefs
+import io.github.bogdanr.polyorama.core.adult.AdultLabels
 import io.github.bogdanr.polyorama.core.catalog.Catalog
 import io.github.bogdanr.polyorama.core.remote.Overlay
 import io.github.bogdanr.polyorama.core.scene.Scenes
@@ -40,8 +41,8 @@ class CatalogRunner(private val svc: AgentService) {
      * A catalogue id ([Catalog.AMBIENT], [Catalog.PONG] or a scene id, which includes the music
      * visuals and Constellation). [settings] overrides the remembered settings by option key.
      *
-     * [quiet] is the phone's way in: the room changes, the menu stays as it is. A press on the wall
-     * itself ([quiet] false) closes the menu, as it always did.
+     * [quiet] is the phone's way in: the room changes and the target wall stays put. Both ways
+     * close a menu left open, which would hide what was just started.
      */
     fun start(id: String, settings: Map<String, String> = emptyMap(), who: String = "api", quiet: Boolean = true): Result = when (id) {
         Catalog.AMBIENT -> {
@@ -50,6 +51,7 @@ class CatalogRunner(private val svc: AgentService) {
             Result(true, started = id)
         }
         Catalog.PONG -> pong(who)
+        Catalog.FIGHT -> fight(who)
         else -> scene(id, settings, who, quiet)
     }
 
@@ -67,8 +69,9 @@ class CatalogRunner(private val svc: AgentService) {
 
     private fun scene(id: String, settings: Map<String, String>, who: String, quiet: Boolean): Result {
         val d = Scenes.byId(id) ?: return Result(false, "no such item: $id")
-        // Adult plan v2, 1.4: the section is locked per boot; every way in respects it.
-        if (d.adult && svc.adultOrNull?.unlocked != true) return Result(false, "adult locked")
+        // Adult plan v2, 1.4 / lock plan v3: 18+ content is refused while locked, every way in.
+        val open = svc.adultOrNull?.unlocked == true
+        if (d.r18 && !open) return Result(false, "adult locked")
         val prefs = ScenePrefs(svc)
         val params = prefs.params(d).toMutableList()
         for ((k, v) in settings) {
@@ -78,11 +81,14 @@ class CatalogRunner(private val svc: AgentService) {
             params[i] = opts.indexOf(v).takeIf { it >= 0 } ?: v.toIntOrNull()?.takeIf { it in opts.indices }
                 ?: return Result(false, "$k=${opts.joinToString("|")}")
         }
+        if (!open && Scenes.hiddenNow(d, params)) return Result(false, "adult locked")
         prefs.save(d, params)
-        prefs.last = d.id
+        // An 18+ item is never the one that comes back at power-on.
+        if (!d.r18 && Scenes.gallerySlot(d, params)?.let { AdultLabels.labelled(AdultLabels.gallery(it)) } != true) prefs.last = d.id
         clearApp()
         val seed = Random().nextLong() and 0xFFFF_FFFFL
-        if (quiet) svc.cluster.quietStart(d, params, seed) else svc.cluster.startScene(d, params, seed)
+        val started = if (quiet) svc.cluster.quietStart(d, params, seed) else svc.cluster.startScene(d, params, seed)
+        if (!started) return Result(false, "adult locked")
         AgentLog.add("catalog: $id by $who")
         return Result(true, started = id)
     }
@@ -104,6 +110,20 @@ class CatalogRunner(private val svc: AgentService) {
     fun openPong() {
         MusicActivity.current?.let { if (!it.isFinishing) it.finish() }
         launch(Intent(svc, PongActivity::class.java))
+    }
+
+    /** Stick Fight opens on this wall only when it has the camera (plan kinect-stick-fight v4, 4.1). */
+    private fun fight(who: String): Result {
+        if (!svc.fight.hasCamera()) return Result(false, "no camera on this wall")
+        openFight()
+        AgentLog.add("catalog: fight by $who")
+        return Result(true, started = Catalog.FIGHT)
+    }
+
+    /** The fight screen in front of the launcher (also `POST /api/games/fight?action=open`). */
+    fun openFight() {
+        MusicActivity.current?.let { if (!it.isFinishing) it.finish() }
+        launch(Intent(svc, FightActivity::class.java))
     }
 
     /** Open [pkg] in front of this wall's launcher; the other walls keep the room content. */

@@ -1,9 +1,11 @@
 import { html, useState, useEffect, useRef, useCallback } from '../../vendor/preact-htm.js'
-import { api, onUnauthorized, post, q, summarize } from '../core/api.js'
+import { api, onUnauthorized, post, q, summarize, pinPath } from '../core/api.js'
+import { useEditorDraft } from '../core/editor-draft.js'
 import { Switch } from '../core/controls.js'
 import { LANG, has, t } from '../core/i18n.js'
 import { Seg } from '../core/ui.js'
 import { FrameGL } from './frame-gl.js'
+import { R18, R18Toggle } from '../core/adult.js'
 
 // ---- Art (art gallery plan): curated collections from any source ----------------------------------
 // A collection is one small JSON file (`*.polygallery.json`): its look (frame, mat, label, works per
@@ -136,33 +138,43 @@ export const artLook = l => ({
   mat: { color: '#f3f1ec', width: 0.10, ...(l?.mat || {}) },
   label: { show: true, size: 1, ...(typeof l?.label === 'boolean' ? { show: l.label } : l?.label || {}) },
   perWall: l?.perWall ?? 1, order: l?.order || 'shuffle', paceS: l?.paceS ?? 180, brightness: l?.brightness ?? 1,
-  height: l?.height ?? 0.74,
+  height: l?.height ?? 'auto',
   medium: l?.medium || 'painting', school: l?.school || '', tone: l?.tone || 'museum', intro: l?.intro ?? true,
 })
+
+/** Auto height (core ArtPack.autoHeight): the median real height of the works on a picture [pictureHcm] tall. */
+export function artAutoHeight(items, pictureHcm = 150) {
+  const hs = (items || []).map(it => Array.isArray(it.size) ? +it.size[1] : 0).filter(h => h > 0).sort((a, b) => a - b)
+  if (!hs.length || !(pictureHcm > 0)) return { h: 0.7, median: 0 }
+  const n = hs.length, median = n % 2 ? hs[(n - 1) / 2] : (hs[n / 2 - 1] + hs[n / 2]) / 2
+  return { h: Math.min(1, Math.max(0.4, Math.round(median / pictureHcm * 10) / 10)), median }
+}
+export const heightOf = (L, autoH) => L.height === 'auto' || L.height == null ? autoH : +L.height
 
 /**
  * Where a work and its label go on one wall: the walls' museum hang (core/photos/Hang.kt), in wall
  * units (1280 x 720, y down here). Returns { outer, photo, mould, mat, label, below }.
  */
 export function artPlace(count, i, aspect, mould, mat, label, ls = 1, maxH = 0.74, slip = 0) {
-  const W = 1280, H = 720, M = 40, G = 44, EDGE = 8, MAXH = Math.min(Math.max(0.3, Math.min(1, maxH)) * H, H - 2 * EDGE), LG = 18, LW = 230, LMIN = 150, LBH = 104
+  const W = 1280, H = 720, M = 40, G = 44, EDGE = 8, MAXH = Math.min(Math.max(0.3, Math.min(1, maxH)) * H, H - 2 * EDGE), LG = 18, LW = 230, LBH = 104, MINW = 160
   const n = Math.max(1, Math.min(4, count))
   const cw = (W - 2 * M - (n - 1) * G) / n
   const col = { x: M + i * (cw + G), w: cw }
   const a = aspect > 0.05 ? aspect : 0.8
   const s = mould + mat + slip
   const lsc = Math.min(2, Math.max(0.5, ls))
-  const lw = Math.min(LW * lsc, col.w * 0.4)
-  const beside = label && lw >= LMIN * Math.min(1, lsc) && col.w - (lw + LG) > col.w * 0.5
-  const below = label && !beside
-  const availH = below ? MAXH - LG - LBH * lsc : MAXH
+  // The label beside the work at its full width; under it only without room for it beside (3-4
+  // per wall) or for a wide work that it would shrink by more than 15 % (core Hang.place).
+  const lw = LW * lsc, belowH = MAXH - LG - LBH * lsc
   const [ux, uy] = a >= 1 ? [a + 2 * s, 1 + 2 * s] : [1 + 2 * s, 1 / a + 2 * s]
-  const fit = aw => Math.max(0, Math.min(aw / ux, availH / uy))
+  const fit = (aw, ah) => Math.max(0, Math.min(aw / ux, ah / uy))
+  const sym = fit(col.w - 2 * (lw + LG), MAXH), grp = fit(col.w - (lw + LG), MAXH)
+  const besideShort = sym >= grp * 0.85 ? sym : grp
+  const beside = label && col.w - (lw + LG) >= MINW && fit(col.w, belowH) <= besideShort / 0.85
+  const below = label && !beside
   let short, shift = 0
-  if (beside) {
-    const sym = fit(col.w - 2 * (lw + LG)), grp = fit(col.w - (lw + LG))
-    if (sym >= grp * 0.85) short = sym; else { short = grp; shift = -(lw + LG) / 2 }
-  } else short = fit(col.w)
+  if (beside) { short = besideShort; if (sym < grp * 0.85) shift = -(lw + LG) / 2 }
+  else short = fit(col.w, below ? belowH : MAXH)
   const ow = short * ux, oh = short * uy
   const cx = col.x + col.w / 2 + shift
   const band = below ? LG + LBH * lsc : 0
@@ -178,7 +190,10 @@ export function artPlace(count, i, aspect, mould, mat, label, ls = 1, maxH = 0.7
 }
 
 /** A wall drawn in the browser: black, the frame, the mat, the work and its label, with the walls' fonts. */
-export function ArtPreview({ look, item, lang = LANG }) {
+export function ArtPreview({ look, item, works, lang = LANG, autoH = 0.7 }) {
+  // One work per column, as the walls hang them: [works] (the selected one first), else [item] alone.
+  const ws = (works?.length ? works : [item]).filter(Boolean)
+  const urls = ws.map(w => w.url).join('\n')
   const ref = useRef(null)
   const glRef = useRef(null)
   const fgl = useRef(null)
@@ -188,33 +203,37 @@ export function ArtPreview({ look, item, lang = LANG }) {
     try { const f = new FrameGL(glRef.current); fgl.current = f; f.ready.then(() => setGlOk(1), () => { fgl.current = null; setGlOk(-1) }) }
     catch (e) { setGlOk(-1) }
   }, [])
-  const [img, setImg] = useState(null)
+  const [imgs, setImgs] = useState({})
   const [fonts, setFonts] = useState(0)
   useEffect(() => {
     if (!document.fonts) return
     Promise.all(['italic 500 20px PolyTitle', '400 14px PolySans'].map(f => document.fonts.load(f))).then(() => setFonts(1)).catch(() => {})
   }, [])
   useEffect(() => {
-    if (!item?.url) { setImg(null); return }
-    const i = new Image(); i.onload = () => setImg(i); i.onerror = () => setImg(null); i.src = item.url
-  }, [item?.url])
+    for (const u of urls ? urls.split('\n') : []) {
+      if (imgs[u] !== undefined) continue
+      const i = new Image(); i.onload = () => setImgs(m => ({ ...m, [u]: i })); i.onerror = () => setImgs(m => ({ ...m, [u]: null })); i.src = u
+    }
+  }, [urls])
   useEffect(() => {
     const c = ref.current; if (!c) return
     const g = c.getContext('2d'), k = c.width / 1280
     g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height)
-    // The selected work as the walls hang it: its period frame, its slip or passepartout.
-    const L = workLook(look, item)
-    const n = Math.max(1, Math.min(4, +L.perWall || 1))
-    const aspect = img ? img.naturalWidth / img.naturalHeight : 0.78
-    // No frame means the bare work: no passepartout or slip either (the walls do the same). A
-    // vignette is bare too, its edges fading to black over the frame's width (core ArtLook.fadeShown).
-    const vignette = L.frame.style === 'vignette'
-    const bare = L.frame.style === 'none' || vignette
-    const mould = bare ? 0 : +L.frame.width
-    const slip = bare || L.slip.style === 'none' ? 0 : +L.slip.width
+    const n = Math.max(1, Math.min(4, +workLook(look, ws[0]).perWall || 1))
     const frames = []
     for (let i = 0; i < n; i++) {
-      const p = artPlace(n, i, aspect, mould, bare ? 0 : +L.mat.width, !!L.label.show, +L.label.size, +L.height, slip)
+      // Each work as the walls hang it: its period frame, its slip or passepartout.
+      const item = ws.length ? ws[i % ws.length] : null
+      const L = workLook(look, item)
+      const img = item ? imgs[item.url] : null
+      const aspect = img ? img.naturalWidth / img.naturalHeight : 0.78
+      // No frame means the bare work: no passepartout or slip either (the walls do the same). A
+      // vignette is bare too, its edges fading to black over the frame's width (core ArtLook.fadeShown).
+      const vignette = L.frame.style === 'vignette'
+      const bare = L.frame.style === 'none' || vignette
+      const mould = bare ? 0 : +L.frame.width
+      const slip = bare || L.slip.style === 'none' ? 0 : +L.slip.width
+      const p = artPlace(n, i, aspect, mould, bare ? 0 : +L.mat.width, !!L.label.show, +L.label.size, heightOf(L, autoH), slip)
       if (vignette) {
         // Whole canvas pixels: a part-covered edge pixel of the work would escape the shader's fade
         // and show as a faint rectangle round it (the walls draw the work in the shader itself).
@@ -259,11 +278,11 @@ export function ArtPreview({ look, item, lang = LANG }) {
         if (line) out.push(line)
         lines.push({ font: g.font, size, color, gap: lines.length ? gap : 0, rows: out.slice(0, max) })
       }
-      // Museum order, all white (as on the walls): ARTIST, *Title, date*, the text. No credit or size.
+      // Museum order (as on the walls): ARTIST, *Title, date*, the text dimmer (ArtDraw DESC_WHITE). No credit or size.
       wrap(String(item.artist || '').toUpperCase(), { family: 'PolySans' }, sz * 0.86, '#fff', 2, 0)
       wrap([artText(item.title, lang) || artText(item.title, ART_PRIMARY), item.year].filter(Boolean).join(', '),
         { family: 'PolyTitle', style: 'italic', weight: 500 }, 21 * k * (+L.label.size || 1), '#fff', 3, sz * 0.3)
-      wrap(artText(item.description, lang) || artText(item.description, ART_PRIMARY), { family: 'PolySans' }, sz, '#fff', 7, sz * 0.9)
+      wrap(artText(item.description, lang) || artText(item.description, ART_PRIMARY), { family: 'PolySans' }, sz, '#b3b3b3', 7, sz * 0.9)
       const total = lines.reduce((h, l) => h + l.gap + l.rows.length * l.size * 1.22, 0)
       y = p.below ? y : (p.label.y + p.label.h) * k - total
       for (const l of lines) {
@@ -273,28 +292,40 @@ export function ArtPreview({ look, item, lang = LANG }) {
     }
     if (fgl.current && glOk === 1) fgl.current.draw(frames)
     else fgl.current?.draw([])
-  }, [look, item, img, fonts, lang, glOk])
+  }, [look, JSON.stringify(ws), imgs, fonts, lang, glOk, autoH])
   return html`<div class="artprev"><canvas ref=${ref} width="960" height="540" /><canvas ref=${glRef} width="960" height="540" /></div>`
 }
 
-/** Search the Met and Wikimedia Commons; "Add" turns a result into a work of the collection. */
-export function ArtSearch({ onAdd, has: hasUrl, toast }) {
+/**
+ * Adding works: one field. A link (an image address, or a Met or Wikimedia Commons page) is added
+ * as it is; words search the chosen museum's open-access collection, and "Add" on a result turns
+ * it into a work of the collection.
+ */
+export function ArtSearch({ onAdd, onLink, has: hasUrl, toast }) {
   const [src, setSrc] = useState('met')
   const [text, setText] = useState('')
   const [res, setRes] = useState(null)
   const [busy, setBusy] = useState(false)
+  const isLink = /^https?:\/\//i.test(text.trim())
   const go = async () => {
-    if (text.trim().length < 2) return
+    const v = text.trim()
+    if (isLink) {
+      setBusy(true)
+      try { if (await onLink(v)) setText('') } finally { setBusy(false) }
+      return
+    }
+    if (v.length < 2) return
     setBusy(true)
-    try { setRes((await api('/api/art/search?' + q({ source: src, q: text.trim() })))?.items || []) }
+    try { setRes((await api('/api/art/search?' + q({ source: src, q: v })))?.items || []) }
     catch (e) { toast(e.message, true); setRes(null) } finally { setBusy(false) }
   }
   return html`<div class="artsearch">
-    <div class="row">
+    <div class="artsearch-bar">
       <${Seg} small=${true} value=${src} onChange=${v => { setSrc(v); setRes(null) }} options=${[['met', t('art_src_met')], ['commons', t('art_src_commons')]]} />
-      <input class="txt" style="flex:1;min-width:180px" placeholder=${t('art_search_ph')} value=${text}
+      <input class="txt" placeholder=${t('art_add_ph')} value=${text}
         onInput=${e => setText(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter') go() }} />
-      <button class="btn small" disabled=${busy || text.trim().length < 2} onClick=${go}>${busy ? '…' : t('art_search')}</button>
+      <button class="btn small primary" disabled=${busy || (!isLink && text.trim().length < 2)} onClick=${go}>
+        ${busy ? '…' : t(isLink ? 'art_add' : 'art_search')}</button>
     </div>
     ${res && (res.length === 0 ? html`<p class="muted">${t('art_search_none')}</p>` : html`<div class="artresults">
       ${res.map(r => html`<div class="artres" key=${r.url}>
@@ -306,7 +337,10 @@ export function ArtSearch({ onAdd, has: hasUrl, toast }) {
   </div>`
 }
 
-/** One work in the editor: the image, its label texts, its real size; details fold away. */
+/** "77 × 53 cm", or null without a real size. */
+const sizeText = it => Array.isArray(it.size) && it.size[0] > 0 && it.size[1] > 0 ? `${+it.size[0]} × ${+it.size[1]} cm` : null
+
+/** One work in the editor: its picture, label texts and real size on one line; details fold away. */
 export function ArtItemRow({ it, i, n, lang, look, onChange, onMove, onDelete }) {
   const set = (k, v) => onChange({ ...it, [k]: v })
   const setI18n = (k, v) => onChange({ ...it, [k]: i18nSet(it[k], lang, v) })
@@ -322,22 +356,30 @@ export function ArtItemRow({ it, i, n, lang, look, onChange, onMove, onDelete })
     const s = [...size]; s[j] = v === '' ? '' : +v
     onChange({ ...it, size: s[0] > 0 && s[1] > 0 ? s : (s[0] === '' && s[1] === '' ? undefined : s) })
   }
+  const sz = sizeText(it)
   return html`<div class="artitem">
     <img class="artthumb" src=${artThumb(it.url)} loading="lazy" alt="" />
     <div class="artitem-body">
-      <div class="row">
-        <input class="txt" style="flex:2;min-width:160px" placeholder=${hint('title', t('art_title'))} value=${own('title')}
+      <div class="artitem-line">
+        <input class="txt t" placeholder=${hint('title', t('art_title'))} value=${own('title')} aria-label=${t('art_title')}
           onInput=${e => setI18n('title', e.target.value)} />
-        <input class="txt" style="flex:1.4;min-width:120px" placeholder=${t('art_artist')} value=${it.artist || ''} onInput=${e => set('artist', e.target.value)} />
-        <input class="txt" style="width:110px" placeholder=${t('art_year')} value=${it.year || ''} onInput=${e => set('year', e.target.value)} />
+        <input class="txt a" placeholder=${t('art_artist')} value=${it.artist || ''} aria-label=${t('art_artist')} onInput=${e => set('artist', e.target.value)} />
+        <input class="txt y" placeholder=${t('art_year')} value=${it.year || ''} aria-label=${t('art_year')} onInput=${e => set('year', e.target.value)} />
         <span class="artitem-btns">
-          <button class="btn small" disabled=${i === 0} onClick=${() => onMove(-1)} aria-label="↑">↑</button>
-          <button class="btn small" disabled=${i === n - 1} onClick=${() => onMove(1)} aria-label="↓">↓</button>
-          <button class="btn small danger" onClick=${onDelete} aria-label=${t('web_delete')}>✕</button></span>
+          <button class="iconbtn" disabled=${i === 0} onClick=${() => onMove(-1)} title=${t('art_move_up')} aria-label=${t('art_move_up')}>↑</button>
+          <button class="iconbtn" disabled=${i === n - 1} onClick=${() => onMove(1)} title=${t('art_move_down')} aria-label=${t('art_move_down')}>↓</button>
+          <button class="iconbtn danger" onClick=${onDelete} title=${t('web_delete')} aria-label=${t('web_delete')}>✕</button></span>
       </div>
       <details>
-        <summary class="muted">${t('art_details')} · <span class="artframe">${t('art_style_' + frame)}</span></summary>
+        <summary><span class="artchip">${t('art_style_' + frame)}</span><span class=${'artchip' + (sz ? '' : ' warn')}>${sz || t('art_no_size')}</span>
+          <span class="muted">${t('art_details')}</span></summary>
         <div class="form" style="margin-top:8px">
+          <label class="f" style="grid-column:1/-1">${t('art_desc')} · ${langName(lang)}<textarea class="txt" rows="2" maxlength="400"
+            value=${own('description')} placeholder=${lang === ART_PRIMARY ? '' : primary('description')}
+            onInput=${e => setI18n('description', e.target.value)} /></label>
+          <label class="f">${t('art_size')}<div class="row">
+            <input class="txt" type="number" min="1" style="width:90px" value=${size[0] ?? ''} onInput=${e => setSize(0, e.target.value)} /> ×
+            <input class="txt" type="number" min="1" style="width:90px" value=${size[1] ?? ''} onInput=${e => setSize(1, e.target.value)} /> cm</div></label>
           <label class="f">${t('art_frame')}<select class="txt" value=${it.frame?.style || ''} onChange=${e => setFrame(e.target.value)}>
             <option value="">${t('art_as_collection')}</option>
             ${ART_STYLES.filter(x => x !== 'period').map(x => html`<option value=${x}>${t('art_style_' + x)}</option>`)}</select></label>
@@ -347,22 +389,26 @@ export function ArtItemRow({ it, i, n, lang, look, onChange, onMove, onDelete })
           <label class="f">${t('art_medium')}<select class="txt" value=${it.medium || ''} onChange=${e => setOwn('medium', e.target.value)}>
             <option value="">${t('art_as_collection')}</option>
             ${ART_MEDIA.map(x => html`<option value=${x}>${t('art_medium_' + x)}</option>`)}</select></label>
-          <label class="f" style="grid-column:1/-1">${t('art_url')}<input class="txt" value=${it.url} onInput=${e => set('url', e.target.value.trim())} /></label>
-          <label class="f" style="grid-column:1/-1">${t('art_desc')} · ${langName(lang)}<textarea class="txt" rows="2" maxlength="400"
-            value=${own('description')} placeholder=${lang === ART_PRIMARY ? '' : primary('description')}
-            onInput=${e => setI18n('description', e.target.value)} /></label>
           <label class="f">${t('art_credit')}<input class="txt" value=${it.credit || ''} onInput=${e => set('credit', e.target.value)} /></label>
           <label class="f">${t('art_page')}<input class="txt" value=${it.page || ''} onInput=${e => set('page', e.target.value.trim())} /></label>
-          <label class="f">${t('art_size')}<div class="row">
-            <input class="txt" type="number" min="1" style="width:90px" value=${size[0] ?? ''} onInput=${e => setSize(0, e.target.value)} /> ×
-            <input class="txt" type="number" min="1" style="width:90px" value=${size[1] ?? ''} onInput=${e => setSize(1, e.target.value)} /> cm</div></label>
+          <label class="f" style="grid-column:1/-1">${t('art_url')}<input class="txt" value=${it.url} onInput=${e => set('url', e.target.value.trim())} /></label>
         </div>
       </details>
     </div>
   </div>`
 }
 
-export function ArtLookPanel({ look, onChange }) {
+/** The collection's own pace choices (owner, 2026-10-29); a file may still say anything. */
+const PACES = [[60, '1 min'], [180, '3 min'], [600, '10 min']]
+const nearestPace = s => PACES.reduce((a, b) => Math.abs(b[0] - s) < Math.abs(a[0] - s) ? b : a)[0]
+
+const Group = ({ title, children }) => html`<section class="artgroup"><h4>${title}</h4><div class="form">${children}</div></section>`
+
+/**
+ * How the collection hangs, in groups: frame, hanging, rhythm, label, then the rarely needed ones.
+ * [auto]: the auto height ({ h, median }) on a [pictureH] cm picture; [footer]: the projector preview.
+ */
+export function ArtLookPanel({ look, onChange, auto = { h: 0.7, median: 0 }, pictureH = 150, footer }) {
   const L = artLook(look)
   const set = (path, v) => {
     const n = JSON.parse(JSON.stringify(L)); let o = n
@@ -386,8 +432,10 @@ export function ArtLookPanel({ look, onChange }) {
   const period = L.frame.style === 'period'
   const paper = L.medium !== 'painting'
   const pct = v => Math.round(v * 100)
-  return html`<div>
-    <div class="form">
+  const autoH = L.height === 'auto' || L.height == null
+  const h = heightOf(L, auto.h)
+  return html`<div class="artpanel">
+    <${Group} title=${t('art_g_frame')}>
       <label class="f">${t('art_medium')}<select class="txt" value=${L.medium} onChange=${e => setMedium(e.target.value)}>
         ${ART_MEDIA.map(m => html`<option value=${m}>${t('art_medium_' + m)}</option>`)}</select></label>
       <label class="f">${t('art_frame')}<select class="txt" value=${L.frame.style} onChange=${e => setStyle(e.target.value)}>
@@ -400,18 +448,34 @@ export function ArtLookPanel({ look, onChange }) {
         </div></label>
         <label class="f">${t('art_mat_width')} · ${pct(L.mat.width)}%<input type="range" min="0" max="80" step="5"
           value=${pct(L.mat.width)} onInput=${e => set('mat.width', +e.target.value / 100)} /></label>`}
-      <label class="f">${t('art_label')}<div class="row"><${Switch} on=${L.label.show} label=${t('art_label')} onChange=${v => set('label.show', v)} />
-        <input type="range" min="60" max="200" step="5" value=${Math.round(L.label.size * 100)} disabled=${!L.label.show}
-          onInput=${e => set('label.size', +e.target.value / 100)} /><span class="muted">${Math.round(L.label.size * 100)}%</span></div></label>
+    </${Group}>
+    <${Group} title=${t('art_g_hang')}>
       <label class="f">${t('art_per_wall')}<${Seg} small=${true} value=${String(L.perWall)} onChange=${v => set('perWall', +v)}
         options=${[['1', '1'], ['2', '2'], ['3', '3'], ['4', '4']]} /></label>
-      <label class="f">${t('art_height')} · ${pct(L.height)}%<input type="range" min="40" max="100" step="2" value=${pct(L.height)}
-        onInput=${e => set('height', +e.target.value / 100)} /></label>
       <label class="f">${t('art_order')}<${Seg} small=${true} value=${L.order} onChange=${v => set('order', v)}
         options=${[['shuffle', t('art_order_shuffle')], ['sequence', t('art_order_sequence')]]} /></label>
-      <label class="f">${t('art_pace')} · ${Math.round(L.paceS / 60 * 10) / 10} min<input type="range" min="30" max="1800" step="30" value=${L.paceS}
-        onInput=${e => set('paceS', +e.target.value)} /></label>
-    </div>
+      <div class="f wide">${t('art_height')} · ${pct(h)}%
+        <div class="row">
+          <${Seg} small=${true} value=${autoH ? 'auto' : 'own'} onChange=${v => set('height', v === 'auto' ? 'auto' : Math.round(h * 10) / 10)}
+            options=${[['auto', t('art_h_auto')], ['own', t('art_h_own')]]} />
+          ${!autoH && html`<input type="range" min="40" max="100" step="10" value=${pct(h)} style="flex:1;min-width:140px"
+            onInput=${e => set('height', +e.target.value / 100)} />`}
+        </div>
+        <span class="muted small">${autoH ? (auto.median ? t('art_h_auto_hint', Math.round(auto.median), pictureH) : t('art_h_auto_none'))
+          : t('art_h_own_hint', pictureH)}</span>
+      </div>
+    </${Group}>
+    <${Group} title=${t('art_g_rhythm')}>
+      <label class="f wide">${t('art_pace')}<${Seg} small=${true} value=${String(nearestPace(L.paceS))} onChange=${v => set('paceS', +v)}
+        options=${PACES.map(([s, l]) => [String(s), l])} /></label>
+    </${Group}>
+    <${Group} title=${t('art_label')}>
+      <div class="f wide"><div class="row">
+        <${Switch} on=${L.label.show} label=${t('art_label')} onChange=${v => set('label.show', v)} />
+        <span class="muted">${t('art_label_size')}</span>
+        <input type="range" min="60" max="200" step="5" style="flex:1;min-width:120px" value=${Math.round(L.label.size * 100)} disabled=${!L.label.show}
+          onInput=${e => set('label.size', +e.target.value / 100)} /><span class="muted">${Math.round(L.label.size * 100)}%</span></div></div>
+    </${Group}>
     <details class="artmore">
       <summary class="muted">${t('art_more')}</summary>
       <div class="form" style="margin-top:10px">
@@ -430,6 +494,7 @@ export function ArtLookPanel({ look, onChange }) {
           <span class="muted" style="font-size:12px">${t('art_intro_hint')}</span></div></label>
       </div>
     </details>
+    ${footer}
   </div>`
 }
 
@@ -444,7 +509,6 @@ function ArtLangBar({ langs, cur, onPick, onAdd, onRemove }) {
     onAdd(v)
   }
   return html`<div class="artlangs">
-    <span class="muted">${t('art_languages')}</span>
     ${langs.map(l => html`<span class=${'artlang' + (l === cur ? ' on' : '')}>
       <button onClick=${() => onPick(l)} aria-pressed=${l === cur}>${langName(l)}${l === ART_PRIMARY ? html` <small>${t('art_primary')}</small>` : ''}</button>
       ${l !== ART_PRIMARY && html`<button class="x" title=${t('art_lang_remove')} aria-label=${t('art_lang_remove')} onClick=${() => onRemove(l)}>×</button>`}
@@ -457,17 +521,28 @@ function ArtLangBar({ langs, cur, onPick, onAdd, onRemove }) {
   </div>`
 }
 
+/**
+ * The collection editor (art editor v2, owner 2026-10-29): a bar that stays in view with the
+ * languages and Save; the collection's texts; its look beside a sketch of one wall (the preview on
+ * the projectors under the settings); then its works, added from one field.
+ */
 export function ArtEditor({ start, isNew, builtIn, onCancel, onSaved, toast }) {
-  const [p, setP] = useState(() => JSON.parse(JSON.stringify(start)))
+  const [p, setP, clearDraft] = useEditorDraft('art', start.id || 'new', start)
+  const [livePreview, setLivePreview] = useState(false)
+  const previewed = useRef(false)
+  const previewPath = useRef(pinPath('/api/art/preview'))
   const [langs, setLangs] = useState(() => artLangs(start))
   const [lang, setLang] = useState(ART_PRIMARY)
   const box = useRef(null)
   // Opened from a card far down the list: bring it into view.
   useEffect(() => { box.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }) }, [])
   const [sel, setSel] = useState(0)
-  const [link, setLink] = useState('')
   const [busy, setBusy] = useState(false)
   const [issues, setIssues] = useState([])
+  // The room's picture height when not measured (Room → Simple layout): what "auto" height uses.
+  const [pictureH, setPictureH] = useState(150)
+  useEffect(() => { api('/api/settings').then(r => { const v = +r?.settings?.find(d => d.key === 'picture_h_cm')?.value; if (v > 0) setPictureH(v) }).catch(() => {}) }, [])
+  const saved = useRef(false)
   const items = p.items || []
   const setItems = f => setP(x => ({ ...x, items: f(x.items || []) }))
   const has = url => items.some(it => it.url === url)
@@ -477,9 +552,8 @@ export function ArtEditor({ start, isNew, builtIn, onCancel, onSaved, toast }) {
     if (Array.isArray(r.size)) it.size = r.size
     setItems(l => [...l, it]); setSel(items.length)
   }
-  const addLink = async () => {
-    const u = link.trim(); if (!u) return
-    try { const r = await api('/api/art/resolve?' + q({ url: u })); add(r.item); setLink('') } catch (e) { toast(e.message, true) }
+  const addLink = async u => {
+    try { const r = await api('/api/art/resolve?' + q({ url: u })); add(r.item); return true } catch (e) { toast(e.message, true); return false }
   }
   const name = v => setP(x => {
     const n = i18nSet(x.name, lang, v)
@@ -509,98 +583,135 @@ export function ArtEditor({ start, isNew, builtIn, onCancel, onSaved, toast }) {
     if (!out.description) delete out.description
     return JSON.stringify(out, null, 2)
   }
+  const startText = useRef(JSON.stringify(start))
+  const dirty = JSON.stringify(p) !== startText.current
+  // Live on the walls: every edit goes out (debounced) as a preview, nothing is saved; it lasts
+  // 2 min after the last call, so it is repeated while the editor stays open. Closing without
+  // saving ends it; after a save the walls keep it until they have the saved file.
+  const seq = () => Date.now()
+  const fileRef = useRef(file); fileRef.current = file
+  const ready = items.length > 0 && /^[a-z][a-z0-9-]{1,31}$/.test(p.id || '')
+  const sendPreview = () => { previewed.current = true; return api(previewPath.current + '?' + q({ seq: seq() }), { method: 'POST', text: fileRef.current() }).catch(e => { toast(e.message, true); setLivePreview(false) }) }
+  useEffect(() => {
+    if (!livePreview || !ready) return
+    const h = setTimeout(sendPreview, 300)
+    return () => clearTimeout(h)
+  }, [p, livePreview])
+  useEffect(() => {
+    const h = setInterval(() => { if (livePreview && ready && !document.hidden) sendPreview() }, 45_000)
+    return () => clearInterval(h)
+  }, [ready, livePreview])
+  const idRef = useRef(p.id); idRef.current = p.id
+  useEffect(() => () => {
+    if (previewed.current && !saved.current && idRef.current) post(previewPath.current + '/end?' + q({ id: idRef.current, seq: seq() })).catch(() => {})
+  }, [])
+  const togglePreview = on => {
+    if (!on && previewed.current) post(previewPath.current + '/end?' + q({ id: idRef.current, seq: seq() })).catch(e => toast(e.message, true))
+    setLivePreview(on)
+  }
   const save = async () => {
     setBusy(true)
     try {
       const r = await postText('/api/art/install', file())
       setIssues(r?.issues || [])
       if (!r?.ok) { toast(r?.error || '?', true); return }
+      saved.current = true; clearDraft()
       toast(t('web_done')); onSaved()
     } catch (e) { toast(e.message, true) } finally { setBusy(false) }
   }
   const move = (i, d) => setItems(l => { const a = [...l]; const [x] = a.splice(i, 1); a.splice(i + d, 0, x); return a })
   const hintOf = v => lang === ART_PRIMARY ? '' : artText(v, ART_PRIMARY)
+  const cur = Math.min(sel, items.length - 1)
+  const shown = items[cur]
+  const auto = artAutoHeight(items, pictureH)
+  const preview = html`<div class=${'artlive' + (livePreview ? ' on' : '')}>
+    <${Switch} on=${livePreview} disabled=${!ready} label=${t('ux_projector_preview')} onChange=${togglePreview} />
+    <div><b>${t('ux_projector_preview')}</b><span class="muted small">${t(livePreview ? 'art_live_on' : 'art_live_off')}</span></div>
+  </div>`
   return html`<div class="card wide artedit" ref=${box}>
-    <${ArtLangBar} langs=${langs} cur=${lang} onPick=${setLang} onAdd=${addLang} onRemove=${removeLang} />
-    <div class="form">
+    <div class="artbar">
+      <div class="artbar-t"><b>${artText(p.name, lang) || artText(p.name, ART_PRIMARY) || t('art_new')}</b>
+        ${dirty && html`<span class="dot" title=${t('art_unsaved')} aria-label=${t('art_unsaved')} />`}</div>
+      <${ArtLangBar} langs=${langs} cur=${lang} onPick=${setLang} onAdd=${addLang} onRemove=${removeLang} />
+      <div class="artbar-a">
+        <button class="btn small" onClick=${onCancel}>${t('web_cancel')}</button>
+        <button class="btn small" disabled=${!items.length} title=${t('art_save_file_hint')}
+          onClick=${() => saveFile((p.id || 'collection') + '.polygallery.json', file())}>${t('art_save_file')}</button>
+        <button class="btn small primary" disabled=${busy || !ready} onClick=${save}>${t('web_save')}</button>
+      </div>
+    </div>
+
+    <div class="form artabout">
       <label class="f">${t('art_name')} · ${langName(lang)}<input class="txt" maxlength="60" value=${own(p.name)} placeholder=${hintOf(p.name)}
         onInput=${e => name(e.target.value)} /></label>
       <label class="f">${t('art_curator')}<input class="txt" maxlength="80" value=${p.curator || ''} onInput=${e => setP(x => ({ ...x, curator: e.target.value }))} /></label>
       <label class="f">${t('art_id')}<input class="txt" maxlength="32" value=${p.id || ''} disabled=${!isNew || builtIn}
         onInput=${e => setP(x => ({ ...x, id: e.target.value.toLowerCase() }))} /></label>
-      <label class="f" style="grid-column:1/-1">${t('art_about')} · ${langName(lang)}<input class="txt" maxlength="300" value=${own(p.description)}
+      <label class="f" style="grid-column:1/-1">${t('art_about')} · ${langName(lang)}<textarea class="txt" rows="2" maxlength="300" value=${own(p.description)}
         placeholder=${hintOf(p.description)} onInput=${e => desc(e.target.value)} /></label>
     </div>
 
     <h3>${t('art_look')}</h3>
     <div class="artlook">
-      <${ArtPreview} look=${p.look} lang=${lang} item=${items[Math.min(sel, items.length - 1)]} />
-      <${ArtLookPanel} look=${p.look} onChange=${l => setP(x => ({ ...x, look: l }))} />
+      <div class="artstage">
+        <${ArtPreview} look=${p.look} lang=${lang} item=${shown} autoH=${auto.h}
+          works=${items.length ? [0, 1, 2, 3].map(j => items[(cur + j) % items.length]) : []} />
+        ${items.length > 0 && html`<div class="artstage-nav">
+          <button class="iconbtn" disabled=${cur <= 0} onClick=${() => setSel(cur - 1)} aria-label=${t('art_prev_work')}>‹</button>
+          <span>${artText(shown?.title, lang) || artText(shown?.title, ART_PRIMARY) || '—'}<span class="muted"> · ${cur + 1}/${items.length}</span></span>
+          <button class="iconbtn" disabled=${cur >= items.length - 1} onClick=${() => setSel(cur + 1)} aria-label=${t('art_next_work')}>›</button>
+        </div>`}
+        <p class="muted small">${t('art_preview_hint')}</p>
+      </div>
+      <${ArtLookPanel} look=${p.look} onChange=${l => setP(x => ({ ...x, look: l }))} auto=${auto} pictureH=${pictureH} footer=${preview} />
     </div>
-    <p class="muted" style="font-size:12px">${t('art_preview_hint')}</p>
 
     <h3>${t('art_works')} (${items.length})</h3>
-    <${ArtSearch} onAdd=${add} has=${has} toast=${toast} />
-    <div class="row" style="margin:10px 0">
-      <input class="txt" style="flex:1;min-width:220px" placeholder=${t('art_link_ph')} value=${link}
-        onInput=${e => setLink(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter') addLink() }} />
-      <button class="btn small" disabled=${!link.trim()} onClick=${addLink}>${t('art_add')}</button>
-    </div>
+    <${ArtSearch} onAdd=${add} onLink=${addLink} has=${has} toast=${toast} />
     <div class="artitems">${items.map((it, i) => html`<div key=${it.url + i} onFocusIn=${() => setSel(i)} onClick=${() => setSel(i)}
-      class=${i === sel ? 'sel' : ''}>
+      class=${i === cur ? 'sel' : ''}>
       <${ArtItemRow} it=${it} i=${i} n=${items.length} lang=${lang} look=${p.look} onChange=${v => setItems(l => l.map((x, j) => j === i ? v : x))}
         onMove=${d => move(i, d)} onDelete=${() => setItems(l => l.filter((_, j) => j !== i))} /></div>`)}</div>
 
     ${issues.length > 0 && html`<ul class="artissues">${issues.map(x => html`<li class=${x.level}>${x.message}</li>`)}</ul>`}
-    <div class="row end" style="margin-top:14px">
-      <button class="btn small" onClick=${onCancel}>${t('web_cancel')}</button>
-      <button class="btn small" disabled=${!items.length} title=${t('art_save_file_hint')}
-        onClick=${() => saveFile((p.id || 'collection') + '.polygallery.json', file())}>${t('art_save_file')}</button>
-      <button class="btn small primary" disabled=${busy || !items.length || !/^[a-z][a-z0-9-]{1,31}$/.test(p.id || '')} onClick=${save}>${t('web_save')}</button></div>
   </div>`
 }
 
-export function ArtCard({ c, onShow, onEdit, onCopy, onExport, onDelete, onOffline }) {
+export function ArtCard({ c, onShow, onEdit, onExport, onDelete, onOffline, toast, reload }) {
   const status = [t('art_count', c.items), c.cached < c.items ? t('art_offline_n', c.cached, c.items) : t('art_offline_all'),
     c.broken ? t('art_broken', c.broken) : null].filter(Boolean)
   return html`<div class="card artcard">
     ${c.thumb && html`<img class="artcover" src=${c.thumb} alt="" loading="lazy" onError=${e => { e.target.style.display = 'none' }} />`}
-    <div class="title" style="font-size:18px">${c.title}</div>
+    <div class="title" style="font-size:18px">${c.title}<${R18} on=${c.r18} /></div>
     <div class="muted" style="font-size:13px">${[c.curator, c.built_in ? t('art_builtin') : c.edited ? t('art_edited') : null].filter(Boolean).join(' · ')}</div>
     <div class="muted" style="font-size:13px;margin:6px 0">${status.join(' · ')}
       ${c.warming && html` · <span class="pill on">${t('art_fetching', c.warming.done, c.warming.total)}</span>`}</div>
-    <div class="row">
-      <button class="btn small primary" onClick=${onShow}>${t('photos_show')}</button>
+    <div class="row artbtns">
+      <button class="btn small primary" title=${t('photos_show')} aria-label=${t('photos_show')} onClick=${onShow}>${t('page_show')}</button>
       <button class="btn small" onClick=${onEdit}>${t('web_edit')}</button>
-      <button class="btn small" onClick=${onCopy}>${t('art_copy')}</button>
       <button class="btn small" onClick=${onExport}>${t('art_export')}</button>
       ${c.cached < c.items && !c.warming && html`<button class="btn small" onClick=${onOffline}>${t('art_keep_offline')}</button>`}
       ${!c.built_in && html`<button class="btn small danger" onClick=${onDelete}>${c.edited ? t('art_reset') : t('web_delete')}</button>`}
+      ${c.slot && html`<${R18Toggle} k=${'gallery:' + c.slot} on=${c.r18} toast=${toast} after=${reload} />`}
     </div>
   </div>`
 }
 
-export function Art({ toast }) {
+export function Art({ toast, query }) {
   const [st, setSt] = useState(null)
   const [editing, setEditing] = useState(null)
   const load = useCallback(() => loadArts().then(setSt).catch(e => toast(e.message, true)), [])
   useEffect(() => { load() }, [])
+  useEffect(() => { const refresh = () => { setEditing(null); load() }; addEventListener('polyorama-adult', refresh); return () => removeEventListener('polyorama-adult', refresh) }, [load])
   // While walls fetch works for offline use, follow the count.
   useEffect(() => {
     if (!(st?.collections || []).some(c => c.warming)) return
     const h = setTimeout(load, 3000); return () => clearTimeout(h)
   }, [st])
-  const colls = st?.collections || []
+  const colls = (st?.collections || []).filter(c => !query?.get('collection') || c.id === query.get('collection'))
   const text = async id => { const r = await fetch('/api/art/' + encodeURIComponent(id)); if (!r.ok) throw new Error(r.statusText); return r.text() }
-  const edit = async (c, copy) => {
-    try {
-      const p = JSON.parse(await text(c.id))
-      if (copy) {
-        const nm = typeof p.name === 'object' ? { ...p.name } : { en: p.name || c.id }
-        for (const k of Object.keys(nm)) nm[k] = t('art_copy_of', nm[k])
-        setEditing({ p: { ...p, id: artSlug(nm.en || c.id + '-2'), name: nm }, isNew: true })
-      } else setEditing({ p, isNew: false, builtIn: c.built_in || c.edited })
-    } catch (e) { toast(e.message, true) }
+  const edit = async c => {
+    try { setEditing({ p: JSON.parse(await text(c.id)), isNew: false, builtIn: c.built_in || c.edited }) } catch (e) { toast(e.message, true) }
   }
   const show = async c => {
     const r = await post('/api/actions/run?' + q({ id: 'scene.gallery', target: 'all', collection: c.slot })).catch(e => ({ ok: false, error: e.message }))
@@ -640,7 +751,7 @@ export function Art({ toast }) {
     <div class="grid setgrid">
       ${editing?.isNew && editor()}
       ${colls.map(c => editing && !editing.isNew && editing.p.id === c.id ? editor()
-        : html`<${ArtCard} key=${c.id} c=${c} onShow=${() => show(c)} onEdit=${() => edit(c, false)} onCopy=${() => edit(c, true)}
-        onExport=${() => exp(c)} onDelete=${() => del(c)} onOffline=${() => offline(c)} />`)}
+        : html`<${ArtCard} key=${c.id} c=${c} onShow=${() => show(c)} onEdit=${() => edit(c)}
+        onExport=${() => exp(c)} onDelete=${() => del(c)} onOffline=${() => offline(c)} toast=${toast} reload=${load} />`)}
     </div>`
 }

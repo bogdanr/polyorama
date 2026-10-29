@@ -24,6 +24,7 @@ import kotlin.concurrent.thread
  *
  *     -> "GET /state\n"                      <- "200 application/json 1234\n" + body
  *     -> "STREAM /body\n"                    <- [u32 LE length][record] ... until either side closes
+ *                                            (length 0 = keep-alive, once a second without records)
  *     -> "STREAM /audio\n"                   <- [u32 LE n][n x s16 LE mono, 16 kHz] ... (music visuals)
  *
  * Routes mirror the old probe endpoints (`/kinect/...` without the prefix), see [route].
@@ -31,12 +32,16 @@ import kotlin.concurrent.thread
 class KinectService : Service() {
     companion object {
         private const val TAG = "polyorama-kinect"
+        /** Live connections; a normal agent holds a handful (feed, audio, camera, short calls). */
+        private const val MAX_CONNS = 64
         /** Abstract socket name; the uid check keeps other apps out. */
         fun socketName(uid: Int) = "polyorama.kinect.$uid"
     }
 
     private var server: LocalServerSocket? = null
     @Volatile private var running = true
+    private val conns = java.util.concurrent.atomic.AtomicInteger()
+    @Volatile private var refusedLogAt = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -57,7 +62,22 @@ class KinectService : Service() {
         thread(name = "kinect-sock", isDaemon = true) {
             while (running) {
                 val c = try { s.accept() } catch (e: Exception) { if (running) Log.w(TAG, "accept: $e"); continue }
-                thread(name = "kinect-conn", isDaemon = true) { serve(c) }
+                // A leak must degrade, not OOM: on 2026-10-28 p4 piled up 1 564 stuck connections,
+                // pthread_create failed and the process spun a core until it died.
+                if (conns.get() >= MAX_CONNS) {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now - refusedLogAt > 60_000) { refusedLogAt = now; Log.w(TAG, "refusing connections: $MAX_CONNS open") }
+                    runCatching { c.close() }
+                    continue
+                }
+                conns.incrementAndGet()
+                try {
+                    thread(name = "kinect-conn", isDaemon = true) { try { serve(c) } finally { conns.decrementAndGet() } }
+                } catch (e: Throwable) {
+                    conns.decrementAndGet()
+                    runCatching { c.close() }
+                    Log.w(TAG, "connection thread: $e")
+                }
             }
         }
         Log.i(TAG, "kinect process up (pid ${Process.myPid()})")
@@ -151,15 +171,19 @@ class KinectService : Service() {
             while (true) {
                 val n: Int
                 synchronized(lock) {
-                    while (open && slotN == 0) lock.wait(1000)
+                    if (open && slotN == 0) lock.wait(1000)
                     if (!open) return
                     n = slotN
-                    val t = send; send = slot; slot = t
-                    slotN = 0
+                    if (n > 0) {
+                        val t = send; send = slot; slot = t
+                        slotN = 0
+                    }
                 }
                 try {
+                    // n = 0: keep-alive. Without records (no Kinect on the bus) this write is the only
+                    // way to notice a reader that went away; otherwise the thread waits forever.
                     hdr[0] = n.toByte(); hdr[1] = (n shr 8).toByte(); hdr[2] = (n shr 16).toByte(); hdr[3] = (n shr 24).toByte()
-                    out.write(hdr); out.write(send, 0, n); out.flush()
+                    out.write(hdr); if (n > 0) out.write(send, 0, n); out.flush()
                 } catch (e: Exception) {
                     synchronized(lock) { open = false }
                     return
@@ -279,6 +303,9 @@ class KinectService : Service() {
                 val jpg = KinectHost.frameJpeg(kind, w, quality, false, 5000)
                 if (jpg == null) {
                     if (!open.get()) break
+                    // Keep-alive (type 0, ignored by the reader): without frames the writer would
+                    // never notice a reader that went away, and this connection would live forever.
+                    packets.offer(packet(0, ByteArray(0), 0))
                     android.os.SystemClock.sleep(200)
                     next = android.os.SystemClock.elapsedRealtime()
                     continue
@@ -329,9 +356,13 @@ class KinectService : Service() {
         Log.i(TAG, "h264 stream: in ($kind ${w}px $fps fps $kbps kbps)")
         try {
             // Keep the connection alive until the reader goes: the sink above notices a write error.
+            val keep = ByteArray(5) // type 0, length 0: ignored by the reader
             while (open.get()) {
                 android.os.SystemClock.sleep(500)
                 if ((CameraStream.state()["readers"] as? Int ?: 0) == 0) break
+                // Without access units (no frames) the sink never writes: probe the reader here.
+                val alive = try { synchronized(out) { out.write(keep); out.flush() }; true } catch (e: Exception) { false }
+                if (!alive) break
             }
         } finally {
             open.set(false)
@@ -430,6 +461,7 @@ class KinectService : Service() {
             method == "POST" && path == "/lab" -> {
                 q["experiments"]?.let { H.setExperiments(it.split(',').map(String::trim).filter(String::isNotEmpty)) }
                 q["standby"]?.let { H.standbyOk = it == "1" || it == "true" }
+                q["dark"]?.toIntOrNull()?.let { H.dark = it.coerceIn(0, 2) }
                 q["presence"]?.let { H.presence = it == "1" || it == "true" }
                 q["camera"]?.let { H.camera = it == "1" || it == "true" }
                 q["mount_h"]?.toDoubleOrNull()?.let { H.mountH = if (it in 0.5..5.0) it else 0.0 }

@@ -27,9 +27,9 @@
   },
   "perWall": 1,
   "order": "sequence",
-  "paceS": 240,
+  "paceS": 180,
   "brightness": 1.0,
-  "height": 0.98,
+  "height": 1.0,
   "medium": "photograph",
   "tone": "natural"
  },

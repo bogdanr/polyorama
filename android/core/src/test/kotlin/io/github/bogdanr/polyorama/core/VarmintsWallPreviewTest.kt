@@ -1,7 +1,5 @@
 package io.github.bogdanr.polyorama.core
 
-import io.github.bogdanr.polyorama.core.scene.Events
-import io.github.bogdanr.polyorama.core.scene.varmints.Habitat
 import io.github.bogdanr.polyorama.core.scene.varmints.Varmints
 import io.github.bogdanr.polyorama.core.scene.varmints.VarmintsSchedule
 import io.github.bogdanr.polyorama.core.scene.varmints.VarmintsSprites
@@ -36,30 +34,24 @@ class VarmintsWallPreviewTest {
 
         val out = File(dir, "preview.csv")
         var rows = 0
-        var lampRows = 0
-        var firstLampS = -1.0
         out.printWriter().use { w ->
             w.println("t,x,y,wpx,flip,alpha,thread,dist,lamp,species")
 
             fun dump(t: Double) {
                 for (a in VarmintsSchedule.appearances(
                     seed = 7L, tS = t, worldW = Varmints.WALL_W,
-                    density = "normal", allowed = allowed, sizeMul = 1.0, lampOn = true,
+                    density = "normal", allowed = allowed, sizeMul = 1.0,
                 )) {
                     val art = VarmintsSprites.forSpecies(sprites, a.sp.id) ?: continue
                     // The sprite's real width in metres, scaled by this appearance's size
                     // relative to the species' nominal size: exactly what VarmintsDraw does.
-                    val wpx = art.widthM * Varmints.PX_PER_M * (a.size / a.sp.sizePx)
+                    val wpx = art.widthM * Varmints.PX_PER_M * (a.size / (a.sp.sizePx * Varmints.SIZE_SCALE))
                     w.println(
                         "%.2f,%.2f,%.2f,%.2f,%.0f,%.3f,%.2f,%.3f,%.3f,%s".format(
                             t, a.x, a.y, wpx, a.flip, a.alpha, a.thread, a.dist, a.lamp, a.sp.id,
                         ),
                     )
                     rows++
-                    if (a.lamp > 0.5) {
-                        lampRows++
-                        if (firstLampS < 0) firstLampS = t
-                    }
                 }
             }
 
@@ -69,30 +61,8 @@ class VarmintsWallPreviewTest {
                 dump(t)
                 t += 0.25
             }
-
-            // The lamp giant is a 9 s window inside a 420 s slot (2 % duty), so sampling would
-            // miss it by luck. Ask Events where the first one is, then dump that window.
-            val lamp = Events.between(
-                seed = 7L, kind = VarmintsSchedule.KIND_LAMP,
-                everyS = VarmintsSchedule.lampEveryS("normal"), fromS = 0.0, toS = 7200.0,
-            ).firstOrNull()
-            if (lamp != null) {
-                var u = lamp.startS - 1.0
-                while (u <= lamp.startS + 11.0) {
-                    dump(u)
-                    u += 0.25
-                }
-            }
         }
         println("varmints: wall preview -> ${out.path} ($rows rows, ${allowed.size} species)")
-        println("varmints: first lamp giant at ${firstLampS}s ($lampRows rows)")
         assertTrue(rows > 0, "the schedule drew nothing in 60 s")
-        // The lamp giant is a wall/air creature seen huge; a floor-only roster cannot show it.
-        // Once a wall or flying species ships, this must fire or the signature effect is dead.
-        if (allowed.any { it.habitat != Habitat.FLOOR }) {
-            assertTrue(lampRows > 0, "the lamp giant never fired: the signature effect is dead")
-        } else {
-            println("varmints: no wall/air species shipped yet, so no lamp giant (expected)")
-        }
     }
 }

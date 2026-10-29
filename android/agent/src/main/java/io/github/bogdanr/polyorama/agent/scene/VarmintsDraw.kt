@@ -11,7 +11,7 @@ import io.github.bogdanr.polyorama.core.scene.Scenes
 import io.github.bogdanr.polyorama.core.scene.varmints.Appearance
 import io.github.bogdanr.polyorama.core.scene.varmints.Creep
 import io.github.bogdanr.polyorama.core.scene.varmints.Habitat
-import io.github.bogdanr.polyorama.core.scene.varmints.Lamp
+import io.github.bogdanr.polyorama.core.scene.varmints.Plan
 import io.github.bogdanr.polyorama.core.scene.varmints.Sprite
 import io.github.bogdanr.polyorama.core.scene.varmints.Varmints
 import io.github.bogdanr.polyorama.core.scene.varmints.VarmintsSchedule
@@ -20,7 +20,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -38,11 +37,9 @@ import kotlin.math.sin
  * species at a time.
  *
  * Real size, not design size: a sprite carries its real width and height in metres, and the wall
- * is [PX_PER_M] px per metre (a 2 m design wall). A rat is therefore a rat on any wall, and the
- * lamp model ([Lamp]) scales it exactly as its shadow would.
- *
- * The lamp penumbra is a mip bias: the further a creature is from the wall, the higher the mip
- * level it samples, so only the one "close to the lamp" giant pays for the blur.
+ * is [PX_PER_M] px per metre (a 2 m design wall). A rat is therefore a rat on any wall. (The
+ * "close to the lamp" giants were dropped, owner 2026-10-29: blown up, a photo stops looking
+ * like anything.)
  *
  * Alive, not a sticker (owner, 2026-10-28: "they just slide across the screen, the rat even goes
  * backwards"). The scans have no rig, so the body moves in the shader: a profile walker swings its
@@ -63,9 +60,11 @@ class VarmintsDraw(private val ctx: Context) : SceneDraw {
     private var bySpecies: Map<String, Sprite> = emptyMap()
     /** file -> GL texture (0 = failed to decode; never retried). */
     private val textures = HashMap<String, Int>()
+    /** file -> where the body is across each of [ROWS] rows of the picture (centre, half width). */
+    private val bodies = HashMap<String, FloatArray>()
     private var loaded = false
 
-    /** Back to front: a big lamp giant must cover the small ones, not the other way round. */
+    /** Back to front: a big creature covers the small ones, not the other way round. */
     private class Quad(
         val x: Double, val y: Double, val wPx: Double, val hPx: Double,
         val flip: Double, val rot: Double, val alpha: Double, val lod: Float,
@@ -75,6 +74,12 @@ class VarmintsDraw(private val ctx: Context) : SceneDraw {
         val headLeft: Float = 0f, val legs: Float = 0f, val legPh: Float = 0f,
         val tailA: Float = 0f, val tailPh: Float = 0f, val tailB: Float = 0f, val tailPhB: Float = 0f,
         val head: Float = 0f,
+        /** [MODE_STILL], [MODE_PROFILE], [MODE_CRAWLER], [MODE_FLYER] or [MODE_WASP]. */
+        val mode: Int = MODE_STILL,
+        /** The body across each row of the picture: (centre, half width) in u, [ROWS] pairs. */
+        val rows: FloatArray = CENTRED,
+        /** Crawler: leg waves along the body, sideways body undulation (u) and its phase. */
+        val waves: Float = 2f, val undulate: Float = 0f, val undPh: Float = 0f,
     )
 
     /** 30 fps while a creature is on this wall (wing beats and gallops alias at 20), 10 when empty. */
@@ -84,10 +89,11 @@ class VarmintsDraw(private val ctx: Context) : SceneDraw {
     override fun created() {
         // A new context: every old texture name is gone with it.
         textures.clear()
+        bodies.clear()
         loaded = false
         prog = Gl.program(VS, FS)
         for (n in listOf("u_res", "u_anchor", "u_af", "u_size", "u_flip", "u_rot", "u_alpha", "u_lod", "u_frame",
-                "u_frames", "u_tex", "u_pad", "u_headLeft", "u_legs", "u_tail", "u_head"))
+                "u_frames", "u_tex", "u_pad", "u_headLeft", "u_legs", "u_tail", "u_head", "u_mode", "u_rows", "u_gait"))
             uf[n] = glGetUniformLocation(prog, n)
         lineProg = Gl.program(VS_LINE, FS_LINE)
         for (n in listOf("u_res", "u_rect", "u_alpha")) ul[n] = glGetUniformLocation(lineProg, n)
@@ -99,6 +105,7 @@ class VarmintsDraw(private val ctx: Context) : SceneDraw {
         val alive = EGL14.eglGetCurrentContext() != EGL14.EGL_NO_CONTEXT
         val texes = textures.values.filter { it > 0 }
         textures.clear()
+        bodies.clear()
         loaded = false
         if (alive && texes.isNotEmpty()) glDeleteTextures(texes.size, texes.toIntArray(), 0)
     }
@@ -120,7 +127,7 @@ class VarmintsDraw(private val ctx: Context) : SceneDraw {
         val worldW = s.worldW(Varmints.WALL_W)
         val left = s.left(Varmints.WALL_W)
         val sliceW = s.span * Varmints.WALL_W
-        val all = VarmintsSchedule.appearances(s.seed, tS, worldW, density, allowed, sizeMul, lampOn = true)
+        val all = VarmintsSchedule.appearances(s.seed, tS, worldW, density, allowed, sizeMul)
 
         val sx = (w / sliceW).toFloat()
         val sy = h / Varmints.WALL_H.toFloat()
@@ -131,16 +138,17 @@ class VarmintsDraw(private val ctx: Context) : SceneDraw {
             val sp = bySpecies[a.sp.id] ?: continue
             val tex = texture(sp.file)
             if (tex <= 0) continue
-            val mag = Lamp.scale(a.lamp) * sizeMul
+            val mag = sizeMul
             val wPx = sp.widthM * PX_PER_M * mag
             val hPx = sp.heightM * PX_PER_M * mag
-            // Penumbra: sample a higher mip the further the creature is from the wall.
-            val pen = Lamp.penumbraPx(a.lamp, wPx).toFloat()
-            val lod = if (pen <= 0.5f) 0f else log2(1f + pen * 0.5f)
-            val q = if (sp.view == "side") profile(a, sp, wPx, hPx, tS) else dorsal(a, sp, wPx, hPx, tS)
-            quads += Quad(q.x - left, q.y, q.wPx, q.hPx, q.flip, q.rot, a.alpha * bright * q.alpha, lod, tex,
+            val q = when {
+                sp.view == "side" -> profile(a, sp, wPx, hPx, tS)
+                a.sp.habitat == Habitat.AIR -> dorsal(a, sp, wPx, hPx, tS)
+                else -> crawler(a, sp, wPx, hPx, tS, bodies[sp.file])
+            }
+            quads += Quad(q.x - left, q.y, q.wPx, q.hPx, q.flip, q.rot, a.alpha * bright * q.alpha, 0f, tex,
                 q.frame, sp.frames, q.ax, q.ay, q.headLeft, q.legs, q.legPh, q.tailA, q.tailPh, q.tailB,
-                q.tailPhB, q.head)
+                q.tailPhB, q.head, q.mode, q.rows, q.waves, q.undulate, q.undPh)
         }
         if (quads.isEmpty()) return 0
         busy = true
@@ -155,7 +163,7 @@ class VarmintsDraw(private val ctx: Context) : SceneDraw {
             if (a.thread <= 0.0 || a.alpha <= 0.002) continue
             if (a.x < left - SLACK || a.x > left + sliceW + SLACK) continue
             val sp = bySpecies[a.sp.id] ?: continue
-            val mag = Lamp.scale(a.lamp) * sizeMul
+            val mag = sizeMul
             val top = a.y - sp.anchorY * sp.heightM * PX_PER_M * mag
             val len = a.thread * a.size * mag
             if (len <= 1.0) continue
@@ -182,6 +190,9 @@ class VarmintsDraw(private val ctx: Context) : SceneDraw {
             glUniform2f(uf.getValue("u_legs"), q.legs, q.legPh)
             glUniform4f(uf.getValue("u_tail"), q.tailA, q.tailPh, q.tailB, q.tailPhB)
             glUniform1f(uf.getValue("u_head"), q.head)
+            glUniform1i(uf.getValue("u_mode"), q.mode)
+            glUniform2fv(uf.getValue("u_rows"), ROWS, q.rows, 0)
+            glUniform3f(uf.getValue("u_gait"), q.waves, q.undulate, q.undPh)
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
             n++
         }
@@ -217,33 +228,87 @@ class VarmintsDraw(private val ctx: Context) : SceneDraw {
             // A slow idle sway always, plus a trailing whip at speed.
             tailA = 0.07f, tailPh = ((tS * 2.0 * PI * 0.55 + a.phase) % (2.0 * PI)).toFloat(),
             tailB = (0.09 * move).toFloat(), tailPhB = (ph % (2.0 * PI)).toFloat(),
-            head = head.toFloat())
+            head = head.toFloat(), mode = MODE_PROFILE)
     }
 
     /**
-     * A sprite seen from above or the front (a moth on the wall, a crawler): it turns to its
-     * heading about its centre. A flyer beats its wings by foreshortening them across the body
-     * axis (wings up = narrow and a little darker), rising on each downstroke; landed, it rests with
-     * its wings open and only now and then shivers them.
+     * A crawler seen from above (a cockroach, a spider on the wall). It turns to its heading like
+     * any dorsal sprite; on top of that its legs swing fore and aft with the distance covered in an
+     * alternating gait (front and hind legs of one side with the middle leg of the other), its body
+     * sways a little as it scuttles, and while it stops its antennae (or palps) twitch in bursts.
+     * Only what lies outside the body band ([body], measured from the picture) moves, so the
+     * shell stays rigid and the legs move against it.
+     */
+    private fun crawler(a: Appearance, sp: Sprite, wPx: Double, hPx: Double, tS: Double, body: FloatArray?): Quad {
+        val move = a.move.coerceIn(0.0, 1.0)
+        val stride = a.sp.stride.coerceAtLeast(0.2)
+        val ph = a.dist / stride * 2.0 * PI
+        val still = (1.0 - move) * min(1.0, a.stillS / 0.2)
+        // Bursts of feeling around, with a fast flick on top, never quite at rest.
+        val burst = max(0.0, sin(tS * 1.3 + a.phase)).pow(3)
+        val ant = still * (0.006 + 0.03 * burst)
+        val turn = if (sp.facing < 0) PI else 0.0
+        // A centipede does not sway as one stiff piece: a wave runs down its body, slower than its
+        // legs, while ripples of many legs run along both sides (owner, 2026-10-29: "doesn't move
+        // very realistic"). Six-legged and eight-legged crawlers sway as a whole.
+        val myriapod = a.sp.plan == Plan.MYRIAPOD
+        val sway = if (myriapod) 0.0 else 0.05 * sin(ph) * move
+        return Quad(a.x, a.y, wPx, hPx, 1.0, a.heading - PI / 2 + turn + a.rot + sway, 1.0, 0f, 0,
+            sp.frameAt(a.dist), sp.frames, 0.5f, 0.5f,
+            headLeft = if (sp.facing < 0) 0f else 1f,
+            legs = if (sp.frames > 1) 0f else ((if (myriapod) 0.012 else 0.035) * move).toFloat(),
+            legPh = (ph % (2.0 * PI)).toFloat(),
+            // How far beyond the shell a leg reaches; past that it is an antenna (a centipede's legs
+            // reach far, so only its head end counts).
+            tailA = if (a.sp.antenna > 0.0 && !myriapod) 0.10f else 1f,
+            tailPh = ((tS * 2.0 * PI * 4.5 + a.phase) % (2.0 * PI)).toFloat(),
+            head = ant.toFloat(), mode = MODE_CRAWLER, rows = body ?: CENTRED,
+            waves = if (myriapod) 7f else 2f,
+            undulate = if (myriapod) (0.07 * move).toFloat() else 0f,
+            undPh = ((ph * 0.3) % (2.0 * PI)).toFloat())
+    }
+
+    /**
+     * A flyer seen from above or the front (a moth on the wall): it turns to its heading about its
+     * centre, and beats its wings by foreshortening them toward the body (wings up = narrow and a
+     * little darker) while the body keeps its width, rising on each downstroke; landed, it rests
+     * with its wings open and only now and then shivers them.
      */
     private fun dorsal(a: Appearance, sp: Sprite, wPx: Double, hPx: Double, tS: Double): Quad {
-        var w = wPx
+        var wing = 1.0
+        var x = a.x
         var y = a.y
         var shade = 1.0
-        if (a.sp.habitat == Habitat.AIR) {
+        val turn = if (sp.facing < 0) PI else 0.0
+        if (a.sp.plan == Plan.FLY) {
+            // A wasp's wings beat far faster than any frame rate: they are never seen folding, only
+            // as a pale haze either side of the body while it is in the air. The darting and
+            // hovering is the schedule's ([Motion.hover]); here only a faint tremble on top.
+            val fly = 1.0 - a.landed
+            x += wPx * 0.012 * fly * sin(tS * 2.0 * PI * 7.3 + a.phase)
+            y += hPx * 0.012 * fly * sin(tS * 2.0 * PI * 9.1 + 2.0 * a.phase)
+            return Quad(x, y, wPx, hPx, 1.0, a.heading - PI / 2 + turn + a.rot, 1.0, 0f, 0,
+                sp.frameAt(a.dist), sp.frames, 0.5f, 0.5f,
+                headLeft = if (sp.facing < 0) 0f else 1f,
+                legs = fly.toFloat(), tailPh = ((tS * 2.0 * PI * 6.7 + a.phase) % (2.0 * PI)).toFloat(),
+                mode = MODE_WASP)
+        } else if (a.sp.habitat == Habitat.AIR) {
             val flap = min(1.0, a.move * 4.0)
             val beat = tS * 2.0 * PI * (WING_HZ * (0.9 + 0.2 * a.phase / (2.0 * PI))) + a.phase
             val elev = 0.55 + 0.85 * sin(beat)
-            val open = cos(elev).coerceIn(0.18, 1.0)
+            val open = cos(elev).coerceIn(MIN_OPEN, 1.0)
             val shiver = max(0.0, sin(tS * 0.9 + a.phase)).pow(8) * (0.5 + 0.5 * sin(tS * 2.0 * PI * 2.2))
             val k = flap * (1.0 - open) + (1.0 - flap) * 0.12 * shiver
-            w *= 1.0 - k
+            wing = 1.0 - k
             shade = 1.0 - 0.25 * k
             y -= hPx * 0.06 * sin(beat) * flap
         }
-        // Wings tilted away from the lamp read darker: [Quad.alpha] carries the shade here.
-        return Quad(a.x, y, w, hPx, 1.0, a.heading - PI / 2 + a.rot, shade, 0f, 0,
-            sp.frameAt(a.dist), sp.frames, 0.5f, 0.5f)
+        // Wings tilted away from the light read darker: [Quad.alpha] carries the shade here.
+        // The picture's head is up (or down: turn it round) and the heading is measured from +x.
+        // Only the wings fold toward the body; the body keeps its width.
+        return Quad(x, y, wPx, hPx, 1.0, a.heading - PI / 2 + turn + a.rot, shade, 0f, 0,
+            sp.frameAt(a.dist), sp.frames, 0.5f, 0.5f,
+            legs = wing.toFloat(), mode = MODE_FLYER)
     }
 
     private fun drawLine(x: Float, yTop: Float, len: Float, alpha: Float, w: Int, h: Int) {
@@ -282,6 +347,7 @@ class VarmintsDraw(private val ctx: Context) : SceneDraw {
             textures[file] = 0
             return 0
         }
+        bodies[file] = bodyRows(bmp, sprites.firstOrNull { it.file == file }?.frames ?: 1)
         val id = IntArray(1).also { glGenTextures(1, it, 0) }[0]
         glBindTexture(GL_TEXTURE_2D, id)
         GLUtils.texImage2D(GL_TEXTURE_2D, 0, bmp, 0)
@@ -295,7 +361,60 @@ class VarmintsDraw(private val ctx: Context) : SceneDraw {
         return id
     }
 
+    /**
+     * Where the body is across a top-view picture, row by row: in each of [ROWS] bands down the
+     * first frame, the widest solid run (legs and antennae are thin, the body is not), as (centre,
+     * half width) in u. A curled centipede's body wanders across the picture, so one band for the
+     * whole picture would call half of it legs. A band with nothing solid takes its neighbour's.
+     */
+    private fun bodyRows(bmp: Bitmap, frames: Int): FloatArray {
+        val w = bmp.width / frames.coerceAtLeast(1)
+        val row = IntArray(w)
+        val out = FloatArray(2 * ROWS) { if (it % 2 == 0) 0.5f else -1f }
+        for (k in 0 until ROWS) {
+            var best = 0; var bestAt = 0
+            for (sub in 0..2) {
+                val y = ((k + (sub + 0.5) / 3.0) / ROWS * bmp.height).toInt().coerceIn(0, bmp.height - 1)
+                bmp.getPixels(row, 0, w, 0, y, w, 1)
+                var run = 0
+                for (x in 0 until w) {
+                    run = if ((row[x] ushr 24) > 128) run + 1 else 0
+                    if (run > best) { best = run; bestAt = x - run + 1 }
+                }
+            }
+            if (best > 1) {
+                out[2 * k] = (bestAt + 0.5f * best) / w
+                out[2 * k + 1] = 0.5f * best / w
+            }
+        }
+        // Fill the empty bands (antenna tips, the space past the legs) from the nearest body.
+        for (pass in 0 until ROWS) for (k in 0 until ROWS) if (out[2 * k + 1] < 0f) {
+            val n = listOf(k - 1, k + 1).firstOrNull { it in 0 until ROWS && out[2 * it + 1] >= 0f } ?: continue
+            out[2 * k] = out[2 * n]; out[2 * k + 1] = out[2 * n + 1]
+        }
+        for (k in 0 until ROWS) if (out[2 * k + 1] < 0f) { out[2 * k] = 0.5f; out[2 * k + 1] = 0.15f }
+        return out
+    }
+
     private companion object {
+        const val MODE_STILL = 0
+        const val MODE_PROFILE = 1
+        const val MODE_CRAWLER = 2
+        const val MODE_FLYER = 3
+        const val MODE_WASP = 4
+
+        /** Bands down a picture for the body's position ([bodyRows]); the shader's u_rows length. */
+        const val ROWS = 16
+
+        /** A body down the middle, [FLYER_BODY] wide either side: a moth with its wings spread. */
+        val CENTRED = FloatArray(2 * ROWS) { if (it % 2 == 0) 0.5f else FLYER_BODY }
+
+        /** Narrowest wing (fraction of its spread) at the top of the beat; less reads as a stretch. */
+        const val MIN_OPEN = 0.35
+
+        /** Half width of a flyer's body across its picture (wings spread, centred). */
+        const val FLYER_BODY = 0.05f
+
         /**
          * Design px per metre: the scenes' 1280 px wall stands for a 2 m wall (the 3 m preview put
          * the rat at 95 px on 1920 px, i.e. ~640 px/m). A sprite's real size then reads true.
@@ -345,28 +464,69 @@ uniform float u_alpha;
 uniform float u_lod;
 uniform float u_frame;
 uniform float u_frames;
-uniform float u_headLeft; // 1: the head is at u = 0 (a nose-left picture)
+uniform float u_headLeft; // 1: the head is at 0 along the body axis (nose-left / head-up picture)
 uniform vec2 u_legs;      // amplitude, gait phase
-uniform vec4 u_tail;      // idle amplitude, phase, gait amplitude, phase
-uniform float u_head;     // head lift (+ nose twitch), fraction of the height
+uniform vec4 u_tail;      // idle amplitude, phase, gait amplitude, phase (crawler: y = antenna phase)
+uniform float u_head;     // head lift (+ nose twitch) / antenna twitch, fraction of the picture
+uniform int u_mode;       // 0 still, 1 profile walker, 2 crawler from above, 3 flyer (u_legs.x = wing open), 4 wasp
+uniform vec2 u_rows[16];  // the body across each row band of the picture (centre, half width)
+uniform vec3 u_gait;      // crawler: leg waves along the body, body undulation (u), its phase
 in vec2 v_uv;
 out vec4 o;
 void main() {
     vec2 uv = v_uv;
-    // 0 at the nose, 1 at the tail tip, whichever way the picture looks.
-    float hx = mix(1.0 - uv.x, uv.x, u_headLeft);
-    // Legs: shear the bottom band back and forth; front and hind pairs half a stride apart.
-    float band = smoothstep(0.62, 0.86, uv.y) * (1.0 - smoothstep(0.48, 0.56, hx));
-    uv.x += u_legs.x * band * sin(u_legs.y - hx * 15.0);
-    // Tail: a wave that grows toward the tip.
-    float tt = clamp((hx - 0.53) / 0.47, 0.0, 1.0);
-    uv.y += tt * tt * (u_tail.x * sin(u_tail.y - tt * 3.5) + u_tail.z * sin(u_tail.w - tt * 5.0));
-    // Head: sampling from lower down lifts the picture's front.
-    float hw = 1.0 - smoothstep(0.0, 0.34, hx);
-    uv.y += u_head * hw * hw;
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { o = vec4(0.0); return; }
-    vec4 c = texture(u_tex, vec2((u_frame + uv.x) / u_frames, uv.y), u_lod);
-    o = c * u_alpha;
+    // Where the body is across this row of the picture.
+    float fy = clamp(v_uv.y * 16.0 - 0.5, 0.0, 15.0);
+    int r0 = int(fy);
+    vec2 body = mix(u_rows[r0], u_rows[min(r0 + 1, 15)], fy - float(r0));
+    float haze = 0.0;
+    if (u_mode == 2) {
+        // 0 at the head, 1 at the tail, whichever way the picture looks.
+        float hy = mix(1.0 - uv.y, uv.y, u_headLeft);
+        // A wave running down the body, head to tail (a centipede; 0 for the others).
+        uv.x += u_gait.y * sin(6.2832 * 1.3 * hy - u_gait.z);
+        float off = uv.x - body.x;
+        float side = sign(off);
+        // Outside the shell, growing toward the feet (the hips stay put).
+        float out_ = smoothstep(0.0, 0.12, abs(off) - body.y);
+        // Waves of legs run down each side, the two sides half a cycle apart. With two waves
+        // (an insect, a spider) that is the alternating gait: front + hind of one side go with
+        // the other side's middle; with many, the ripple of a centipede.
+        // Antennae: at the head end, or further from the shell than a leg reaches (u_tail.x).
+        float ant = max(1.0 - smoothstep(0.02, 0.08, hy), smoothstep(u_tail.x, u_tail.x + 0.05, abs(off) - body.y));
+        uv.y += u_legs.x * out_ * (1.0 - ant) * sin(u_legs.y + 3.14159 * side - 6.2832 * u_gait.x * hy);
+        // Antennae (or palps): each flicks on its own.
+        uv.x += u_head * out_ * ant * sin(u_tail.y + 1.7 * side + 6.0 * hy);
+    } else if (u_mode == 3) {
+        // Wings fold toward the body: u_legs.x is how open they are (1 = spread).
+        float off = uv.x - body.x;
+        float beyond = abs(off) - body.y;
+        if (beyond > 0.0) uv.x = body.x + sign(off) * (body.y + beyond / u_legs.x);
+    } else if (u_mode == 4) {
+        // Wings too fast to see: a pale haze either side of the thorax, flickering (u_legs.x = in
+        // the air, 0..1). It lies behind the body, so it only shows where the picture is empty.
+        float hy = mix(1.0 - uv.y, uv.y, u_headLeft);
+        vec2 q = vec2((abs(uv.x - 0.5) - 0.33) / 0.17, (hy - 0.46) / 0.26);
+        float d = length(q);
+        haze = u_legs.x * (0.30 + 0.07 * sin(u_tail.y)) * (1.0 - smoothstep(0.55, 1.0, d));
+    } else if (u_mode == 1) {
+        // 0 at the nose, 1 at the tail tip, whichever way the picture looks.
+        float hx = mix(1.0 - uv.x, uv.x, u_headLeft);
+        // Legs: shear the bottom band back and forth; front and hind pairs half a stride apart.
+        float band = smoothstep(0.62, 0.86, uv.y) * (1.0 - smoothstep(0.48, 0.56, hx));
+        uv.x += u_legs.x * band * sin(u_legs.y - hx * 15.0);
+        // Tail: a wave that grows toward the tip.
+        float tt = clamp((hx - 0.53) / 0.47, 0.0, 1.0);
+        uv.y += tt * tt * (u_tail.x * sin(u_tail.y - tt * 3.5) + u_tail.z * sin(u_tail.w - tt * 5.0));
+        // Head: sampling from lower down lifts the picture's front.
+        float hw = 1.0 - smoothstep(0.0, 0.34, hx);
+        uv.y += u_head * hw * hw;
+    }
+    vec4 c = vec4(0.0);
+    if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0)
+        c = texture(u_tex, vec2((u_frame + uv.x) / u_frames, uv.y), u_lod);
+    // Premultiplied: the haze adds a little grey light where the body does not cover it.
+    o = (c + vec4(0.62, 0.60, 0.55, 1.0) * haze * (1.0 - c.a)) * u_alpha;
 }"""
 
         // A thin vertical silk line: one solid quad in px (y down).

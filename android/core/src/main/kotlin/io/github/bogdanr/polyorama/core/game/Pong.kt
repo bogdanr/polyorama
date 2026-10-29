@@ -554,39 +554,17 @@ class PongStats {
 class PongMatch(val pong: Pong = Pong()) {
     enum class Phase(val id: String) { JOIN("join"), COUNTDOWN("countdown"), PLAY("play"), POINT("point"), WON("won") }
 
-    enum class SeatKind(val id: String) { OPEN("open"), HUMAN("human"), BOT("bot") }
-
-    /**
-     * One person in view this tick: Kinect track [id] standing in [half] of the wall (0 = left), with
-     * their best [stature] (m, NaN = unknown) and head [band]. The caller lists them nearest first.
-     */
-    class Seen(val id: Int, val half: Int, val stature: Double = Double.NaN, val band: ReachBand? = null)
-
-    /** One side's seat. Read under the caller's lock. */
-    class Seat {
-        var kind = SeatKind.OPEN; internal set
-        /** The seated person's track (-1 = none). */
-        var track = -1; internal set
-        /** Their stature, m (locked at the first serve; NaN = unknown). */
-        var stature = Double.NaN; internal set
-        /** Their head range (locked at the first serve). */
-        var band: ReachBand? = null; internal set
-        /** The seated person is in view now. */
-        var here = false; internal set
-        /** When the seated person was lost (show ms), -1 = in view. */
-        var lostAt = -1L; internal set
-        /** When the bot took this seat (show ms), -1 = never. */
-        var botAt = -1L; internal set
-        /** Someone who isn't seated stands in this half during a game (they wait for the next one). */
-        var waiting = false; internal set
-
-        internal fun open() { kind = SeatKind.OPEN; track = -1; stature = Double.NaN; band = null; here = false; lostAt = -1; botAt = -1; waiting = false }
-        internal fun bot(tMs: Long) { kind = SeatKind.BOT; track = -1; here = false; lostAt = -1; botAt = tMs; band = null; stature = Double.NaN }
-        internal fun take(s: Seen) { kind = SeatKind.HUMAN; track = s.id; here = true; lostAt = -1; botAt = -1; stature = s.stature; band = s.band }
+    /** The seats moved to [GameSeats] (Stick Fight v4, 1.1); these names keep Pong's callers and tests as they were. */
+    object SeatKind {
+        val OPEN = GameSeats.Kind.OPEN
+        val HUMAN = GameSeats.Kind.HUMAN
+        val BOT = GameSeats.Kind.BOT
     }
 
     var points = 7
-    var bot = true
+    var bot: Boolean
+        get() = seating.bot
+        set(v) { seating.bot = v }
 
     var phase = Phase.JOIN
         private set
@@ -599,7 +577,9 @@ class PongMatch(val pong: Pong = Pong()) {
     /** WON: 0 left, 1 right. */
     var winner = -1
         private set
-    val seats = arrayOf(Seat(), Seat())
+    /** The two seats (people, bot, bot clocks). */
+    val seating = GameSeats()
+    val seats get() = seating.seats
     /** True from the first serve to the winner screen: [court] and the goals are fixed. */
     var locked = false
         private set
@@ -612,41 +592,29 @@ class PongMatch(val pong: Pong = Pong()) {
     var rev = 0
         private set
 
-    private val emptySince = longArrayOf(-1, -1)
-    /** When [side] became empty while the other side had a player (show ms), -1 = not waiting. */
-    private val aloneSince = longArrayOf(-1, -1)
     private var nextServeRight = true
     private var lastTick = -1L
 
     /** Sides played by the bot. */
-    val botSide: BooleanArray get() = BooleanArray(2) { seats[it].kind == SeatKind.BOT }
+    val botSide: BooleanArray get() = seating.botSide
 
     /** A seated person is in view on [side]. */
-    fun present(side: Int) = seats[side].kind == SeatKind.HUMAN && seats[side].here
+    fun present(side: Int) = seating.present(side)
 
     /** A side has a player: a person or the bot. */
-    fun playing(side: Int) = present(side) || seats[side].kind == SeatKind.BOT
+    fun playing(side: Int) = seating.playing(side)
 
     /** How long [side]'s seated player has been out of view at [tMs], ms (0 = in view or no player). */
-    fun lostFor(side: Int, tMs: Long): Long = seats[side].let { if (it.kind == SeatKind.HUMAN && it.lostAt >= 0) tMs - it.lostAt else 0 }
+    fun lostFor(side: Int, tMs: Long): Long = seating.lostFor(side, tMs)
 
     /** WON: when the next game starts by itself (show ms); 0 in other phases. */
     val nextGameAt: Long get() = if (phase == Phase.WON) phaseAt + CELEBRATE_MS + REMATCH_MS else 0L
 
-    /**
-     * JOIN/COUNTDOWN: when the bot takes [side] because nobody else came (show ms), 0 = not counting
-     * down. The clock runs only while the other side has a player (PS9), so a lone player sees the
-     * countdown to the computer joining, and two people walking in together never see one.
-     */
-    fun botAt(side: Int): Long = if (aloneSince[side] >= 0) aloneSince[side] + BOT_AFTER_MS else 0L
+    /** JOIN/COUNTDOWN: when the bot takes [side] because nobody else came (show ms), 0 = not counting down ([GameSeats.botAt]). */
+    fun botAt(side: Int): Long = seating.botAt(side)
 
     /** Seconds left before the bot takes [side] at [tMs] (rounded up), 0 = no countdown. */
-    fun botInSec(side: Int, tMs: Long): Int {
-        val at = botAt(side)
-        if (at <= 0L) return 0
-        val left = at - tMs
-        return if (left <= 0L) 0 else ((left + 999L) / 1000L).toInt()
-    }
+    fun botInSec(side: Int, tMs: Long): Int = seating.botInSec(side, tMs)
 
     /** WON: the visible countdown to the next game runs. */
     fun rematchCountdown(tMs: Long) = phase == Phase.WON && tMs - phaseAt >= CELEBRATE_MS
@@ -677,7 +645,7 @@ class PongMatch(val pong: Pong = Pong()) {
 
     /** Starts a new game now (remote OK, web UI, API): every seat is open again. */
     fun newGame(tMs: Long) {
-        for (s in seats) if (s.kind == SeatKind.BOT) s.open()
+        seating.openBots()
         begin(tMs)
     }
 
@@ -687,7 +655,7 @@ class PongMatch(val pong: Pong = Pong()) {
         locked = false
         pong.reset(tMs)
         stats.resetGame()
-        for (s in seats) s.open()
+        seating.openAll()
         go(Phase.JOIN, tMs)
     }
 
@@ -696,30 +664,23 @@ class PongMatch(val pong: Pong = Pong()) {
         tick(tMs, listOfNotNull(if (left) Seen(1, 0) else null, if (right) Seen(2, 1) else null))
 
     /** One tick with everyone in view ([seen], nearest first). Returns the ball event of this tick, if any. */
-    fun tick(tMs: Long, seen: List<Seen>): Pong.Event? {
+    fun tick(tMs: Long, seen: List<GameSeats.Seen>): Pong.Event? {
         val dtS = if (lastTick < 0) 0.0 else ((tMs - lastTick).coerceIn(0, 200)) / 1000.0
         lastTick = tMs
-        if (locked) seatLocked(tMs, seen) else seatFree(tMs, seen)
-        for (s in 0..1) {
-            if (present(s)) { emptySince[s] = -1; aloneSince[s] = -1; continue }
-            if (emptySince[s] < 0) emptySince[s] = tMs
-            // The bot's clock runs only while the other side has someone to play against (PS9).
-            if (present(1 - s)) { if (aloneSince[s] < 0) aloneSince[s] = tMs } else aloneSince[s] = -1
-        }
+        seating.update(tMs, seen, locked)
+        if (!locked) setCourt()
         val anyone = seen.isNotEmpty()
-        fun empty(s: Int) = !present(s) && aloneSince[s] >= 0 && tMs - aloneSince[s] >= BOT_AFTER_MS
-        fun fillBots() { if (bot) for (s in 0..1) if (empty(s) && seats[s].kind != SeatKind.BOT) seats[s].bot(tMs) }
         when (phase) {
             Phase.JOIN -> {
                 if (present(0) && present(1)) begin(tMs)
                 else if (bot && anyone) {
-                    fillBots()
+                    seating.fillBots(tMs)
                     if (playing(0) && playing(1)) begin(tMs)
                 }
             }
             Phase.COUNTDOWN -> {
-                if (!anyone && empty(0) && empty(1)) { toJoin(tMs); return null }
-                fillBots()
+                if (!anyone && seating.empty(0, tMs) && seating.empty(1, tMs)) { toJoin(tMs); return null }
+                seating.fillBots(tMs)
                 if (tMs >= goAt) {
                     // The first serve: seats, court and goals are fixed for this game.
                     locked = true
@@ -731,8 +692,8 @@ class PongMatch(val pong: Pong = Pong()) {
                 }
             }
             Phase.PLAY, Phase.POINT -> {
-                if (!present(0) && !present(1) && tMs - max(emptySince[0], emptySince[1]) >= ABANDON_MS) { toJoin(tMs); return null }
-                fillBots()
+                if (seating.abandoned(tMs, ABANDON_MS)) { toJoin(tMs); return null }
+                seating.fillBots(tMs)
                 moveBots(tMs, dtS)
                 if (phase == Phase.POINT) {
                     // A serve towards a player who just stepped out waits for them (PS9).
@@ -769,51 +730,13 @@ class PongMatch(val pong: Pong = Pong()) {
                 if (tMs >= nextGameAt) {
                     val both = present(0) && present(1)
                     if (both || bot && anyone) {
-                        for (s in 0..1) if (!present(s)) { if (bot) seats[s].bot(tMs) else seats[s].open() }
+                        seating.botOrOpenEmpty(tMs)
                         begin(tMs)
                     } else toJoin(tMs)
                 }
             }
         }
         return null
-    }
-
-    /** JOIN, COUNTDOWN, WON: each seat is the nearest person in its half; bands live (display). */
-    private fun seatFree(tMs: Long, seen: List<Seen>) {
-        for (s in 0..1) {
-            val seat = seats[s]
-            val p = seen.firstOrNull { it.half == s }
-            // The bot keeps its side to the end of the game; on the winner screen and before the first
-            // serve a person takes it (the bot only stood in while nobody came, PS9).
-            if (seat.kind == SeatKind.BOT && (phase == Phase.PLAY || phase == Phase.POINT || p == null)) {
-                seat.waiting = p != null; continue
-            }
-            if (p == null) seat.open() else { seat.take(p); seat.waiting = false }
-        }
-        setCourt()
-    }
-
-    /** PLAY, POINT: the seats hold their tracks; lost players are found again by stature. */
-    private fun seatLocked(tMs: Long, seen: List<Seen>) {
-        for (seat in seats) if (seat.kind == SeatKind.HUMAN) seat.here = seen.any { it.id == seat.track }
-        for (s in 0..1) {
-            val seat = seats[s]
-            val other = seats[1 - s]
-            fun free(c: Seen) = c.id != other.track || other.kind != SeatKind.HUMAN
-            when (seat.kind) {
-                SeatKind.HUMAN -> if (seat.here) seat.lostAt = -1 else {
-                    if (seat.lostAt < 0) seat.lostAt = tMs
-                    val c = seen.filter { free(it) && (it.half == s || !seat.stature.isNaN()) && matches(seat.stature, it.stature) }
-                        .sortedBy { if (it.half == s) 0 else 1 }.firstOrNull()
-                    if (c != null) { seat.track = c.id; seat.here = true; seat.lostAt = -1 }
-                }
-                // Only when the bot is off can a game run with an open side: a person in that half takes it.
-                SeatKind.OPEN -> seen.firstOrNull { it.half == s && free(it) }?.let { val b = seat.band; seat.take(it); seat.band = b }
-                SeatKind.BOT -> {}
-            }
-        }
-        for (s in 0..1) seats[s].waiting = seats[s].kind != SeatKind.OPEN &&
-            seen.any { it.half == s && it.id != seats[0].track && it.id != seats[1].track }
     }
 
     private fun moveBots(tMs: Long, dtS: Double) {
@@ -827,7 +750,7 @@ class PongMatch(val pong: Pong = Pong()) {
     companion object {
         const val COUNTDOWN_MS = 3000L
         const val POINT_PAUSE_MS = 1200L
-        const val BOT_AFTER_MS = 5000L
+        const val BOT_AFTER_MS = GameSeats.BOT_AFTER_MS
         const val ABANDON_MS = 10_000L
         /** Winner screen: celebration, then the visible countdown to the next game (PS5.1). */
         const val CELEBRATE_MS = 10_000L
@@ -836,11 +759,9 @@ class PongMatch(val pong: Pong = Pong()) {
         const val WARN_AFTER_MS = 2000L
         val POINTS = listOf(5, 7, 11)
 
-        /**
-         * A lost seat's player: a stature within [PongHeight.MATCH_M]. Without a seat stature (no floor)
-         * anyone in the own half matches (the caller already limits it to that half).
-         */
-        fun matches(seat: Double, cand: Double): Boolean =
-            if (seat.isNaN()) true else !cand.isNaN() && abs(seat - cand) <= PongHeight.MATCH_M
+        /** [GameSeats.Seen] under its Pong name (callers and tests). */
+        fun Seen(id: Int, half: Int, stature: Double = Double.NaN, band: ReachBand? = null) = GameSeats.Seen(id, half, stature, band)
+
+        fun matches(seat: Double, cand: Double): Boolean = GameSeats.matches(seat, cand)
     }
 }

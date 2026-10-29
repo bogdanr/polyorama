@@ -65,8 +65,11 @@ class PresetStore(private val svc: AgentService, private val runner: ActionRunne
         val start = svc.showMs() + Presets.LEAD_MS
         val one = Presets.encode(PresetBook(book.rev, book.writer, listOf(p)))
         val form = "id=${enc(p.id)}&target=self&start=$start&book=${enc(one)}" + if (exempt) "" else "&ext=1"
+        val leads = io.github.bogdanr.polyorama.core.cluster.RoomDispatch.leads(
+            svc.store.members().filter { self || it.unitId != svc.store.unitId }, svc.store.unitId, only, svc.store::online).map { it.unitId }.toSet()
         val futures = svc.store.peerAddrs().filter { only == null || svc.store.unitAt(it)?.let { u -> u in only } == true }.map { ip ->
-            ip to java.util.concurrent.CompletableFuture.supplyAsync { Peers.call(ip, "POST", "/api/presets/run", 4000, form) }
+            val roomLead = svc.store.unitAt(ip) in leads
+            ip to java.util.concurrent.CompletableFuture.supplyAsync { Peers.call(ip, "POST", "/api/presets/run", 4000, form + if (roomLead) "&room_lead=1" else "") }
         }
         val mine = if (self && (only == null || svc.store.unitId in only))
             listOf("self" to runLocal(p, start, lead = true, exempt = exempt, who = who)) else emptyList()
@@ -83,7 +86,10 @@ class PresetStore(private val svc: AgentService, private val runner: ActionRunne
         for (d in due) {
             val delay = (d.atMs - svc.showMs()).coerceAtLeast(0)
             sched.schedule({
-                val (r, err) = Actions.resolve(d.step.action, d.step.params, runner.storedDefaults(Actions.byId(d.step.action)!!))
+                // An 18+ step is skipped while locked (adult lock plan v3), logged like any refusal.
+                val open = svc.adultOrNull?.unlocked == true
+                val def = Actions.byId(d.step.action, open)
+                val (r, err) = Actions.resolve(d.step.action, d.step.params, def?.let { runner.storedDefaults(it) }.orEmpty(), withAdult = open)
                 if (r == null) AgentLog.add("preset ${p.id} step ${d.index + 1}: $err")
                 else runner.runLocal(r, d.atMs, exempt, "preset:${p.id}")
             }, delay, TimeUnit.MILLISECONDS)

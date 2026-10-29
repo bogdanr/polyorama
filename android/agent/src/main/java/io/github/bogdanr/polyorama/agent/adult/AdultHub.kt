@@ -4,11 +4,15 @@ import android.os.SystemClock
 import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.agent.AgentService
 import io.github.bogdanr.polyorama.agent.Events
+import io.github.bogdanr.polyorama.agent.HomeActivity
 import io.github.bogdanr.polyorama.agent.Json
 import io.github.bogdanr.polyorama.agent.launcher.Peers
 import io.github.bogdanr.polyorama.agent.scene.ScenePrefs
 import io.github.bogdanr.polyorama.agent.scene.ScenePreview
+import io.github.bogdanr.polyorama.agent.video.VideoLibrary
 import io.github.bogdanr.polyorama.core.adult.AdultGate
+import io.github.bogdanr.polyorama.core.adult.AdultLabels
+import io.github.bogdanr.polyorama.core.adult.AdultPin
 import io.github.bogdanr.polyorama.core.adult.AdultPresence
 import io.github.bogdanr.polyorama.core.adult.BodyRead
 import io.github.bogdanr.polyorama.core.adult.BodyScene
@@ -78,8 +82,14 @@ class AdultHub(private val svc: AgentService) {
 
     val unlocked: Boolean get() = gate.isUnlocked()
 
+    /** Wrong-PIN brake of this wall (adult lock plan v3). */
+    private val brake = AdultPin.Brake()
+
     fun start() {
         gate.onChange = ::gateChanged
+        AdultLabels.open = { unlocked }
+        AdultLabels.keys = AdultLabels.decode(svc.store.doc.get(AdultLabels.DOC_KEY))
+        svc.store.onChange { es -> if (es.any { it.key == AdultLabels.DOC_KEY }) labelsChanged() }
         thread(name = "adult", isDaemon = true) { loop() }
     }
 
@@ -112,13 +122,110 @@ class AdultHub(private val svc: AgentService) {
 
     private fun gateChanged(on: Boolean) {
         Events.publish("adult", Json.write(json()))
-        // The Adult row appears or goes (Catalog.rows), on this unit's menu.
+        // The Adult row and every 18+ item appear or go (Catalog.rows), on this unit's menu.
         svc.cluster.relayout()
+        VideoLibrary.touch()
         if (!on) {
             sound.stop()
-            if (activeDef() != null) svc.cluster.stopScene()
-            ScenePreview.active(svc.showMs())?.takeIf { it.def.adult }?.let { ScenePreview.stop() }
             sim.mode = SimMode.OFF
+            enforce()
+        }
+    }
+
+    // ---- PIN (adult lock plan v3) -------------------------------------------------------------
+
+    val pinSet: Boolean get() = !svc.store.doc.get(AdultPin.DOC_KEY).isNullOrEmpty()
+
+    /**
+     * Unlocks with [pin] (and on every member). With no PIN set yet, [pin] becomes the PIN.
+     * Returns null, or why not: `pin_wait:<s>`, `pin_wrong`, `pin_format`, or a boot-id error.
+     */
+    fun unlockWithPin(pin: String, who: String): String? {
+        if (!AdultPin.valid(pin)) return "pin_format"
+        val wait = brake.waitMs()
+        if (wait > 0) return "pin_wait:${(wait + 999) / 1000}"
+        val stored = svc.store.doc.get(AdultPin.DOC_KEY)
+        if (stored.isNullOrEmpty()) {
+            svc.store.put(AdultPin.DOC_KEY, AdultPin.hash(pin), "18+ PIN set by $who")
+            AgentLog.add("adult: PIN created by $who")
+        } else if (!AdultPin.check(stored, pin)) {
+            brake.miss()
+            AgentLog.add("adult: wrong PIN from $who")
+            return "pin_wrong"
+        }
+        brake.ok()
+        return if (setUnlocked(true, who, fromPeer = false)) null else "boot id unreadable; stays locked"
+    }
+
+    /** Changes the PIN: the section must be open and [old] right. Null, or why not. */
+    fun changePin(old: String, new: String, who: String): String? {
+        if (!unlocked) return AdultGate.LOCKED
+        if (!AdultPin.valid(new)) return "pin_format"
+        val stored = svc.store.doc.get(AdultPin.DOC_KEY)
+        if (!stored.isNullOrEmpty() && !AdultPin.check(stored, old)) { brake.miss(); return "pin_wrong" }
+        svc.store.put(AdultPin.DOC_KEY, AdultPin.hash(new), "18+ PIN changed by $who")
+        AgentLog.add("adult: PIN changed by $who")
+        return null
+    }
+
+    /** Forgets the PIN (owner, `/api/dev/adult/pin-reset`): the next unlock sets a new one. */
+    fun resetPin(who: String) {
+        lockNow(who)
+        svc.store.put(AdultPin.DOC_KEY, null, "18+ PIN reset by $who")
+        brake.ok()
+        AgentLog.add("adult: PIN reset by $who")
+    }
+
+    private fun lockNow(who: String) = setUnlocked(false, who, fromPeer = false)
+
+    // ---- Labels (adult lock plan v3) ----------------------------------------------------------
+
+    /** Labels [key] 18+ ([on]) or not, for the whole cluster. Null, or why not. */
+    fun setLabel(key: String, on: Boolean, who: String): String? {
+        if (!unlocked) return AdultGate.LOCKED
+        if (!AdultLabels.valid(key)) return "key=scene:<id>|video:<file>|gallery:<slot>"
+        if (key in AdultLabels.BUILT_IN) return if (on) null else "built-in adult scenes are always 18+"
+        val cur = AdultLabels.decode(svc.store.doc.get(AdultLabels.DOC_KEY))
+        val next = if (on) cur + key else cur - key
+        if (next == cur) return null
+        svc.store.put(AdultLabels.DOC_KEY, AdultLabels.encode(next), "18+ ${if (on) "label" else "unlabel"} $key by $who")
+        AgentLog.add("adult: ${if (on) "labelled" else "unlabelled"} $key by $who")
+        return null
+    }
+
+    /** Drops [key]'s label (content deleted), whatever the lock state. */
+    fun forget(key: String) {
+        val cur = AdultLabels.decode(svc.store.doc.get(AdultLabels.DOC_KEY))
+        if (key in cur) svc.store.put(AdultLabels.DOC_KEY, AdultLabels.encode(cur - key), "18+ label dropped: $key deleted")
+    }
+
+    private fun labelsChanged() {
+        AdultLabels.keys = AdultLabels.decode(svc.store.doc.get(AdultLabels.DOC_KEY))
+        Events.publish("adult", Json.write(json()))
+        svc.cluster.relayout()
+        VideoLibrary.touch()
+        if (!unlocked) enforce()
+    }
+
+    /**
+     * While locked, nothing 18+ stays on this wall (adult lock plan v3): an 18+ scene or gallery
+     * collection stops (back to the menu), a trial ends, and the video player skips 18+ clips
+     * ([io.github.bogdanr.polyorama.agent.video.VideoDraw]) or stops when only those are left.
+     */
+    private fun enforce() {
+        if (unlocked) return
+        ScenePreview.active(svc.showMs())?.takeIf { Scenes.hiddenNow(it.def, it.params) }?.let {
+            ScenePreview.stop()
+            HomeActivity.current?.sceneTrialChanged()
+        }
+        val s = svc.cluster.view().state
+        if (s.overlay != Overlay.SCENE) return
+        val d = Scenes.byId(s.scene) ?: return
+        val stop = Scenes.hiddenNow(d, d.normalize(s.params)) ||
+            (d == Scenes.VIDEO && VideoLibrary.readBook(svc).playable { !AdultLabels.videoHidden(it.file) } == null)
+        if (stop) {
+            AgentLog.add("adult: '${d.id}' stopped, 18+ and locked")
+            svc.cluster.stopScene()
         }
     }
 
@@ -337,6 +444,11 @@ class AdultHub(private val svc: AgentService) {
         val a = if (open) active() else null
         return Json.obj(
             "unlocked" to open,
+            "pin_set" to pinSet,
+            "pin_wait_s" to (brake.waitMs() + 999) / 1000,
+            // What is labelled 18+ (only while open: a locked wall doesn't say what it hides).
+            "labels" to (if (open) (AdultLabels.BUILT_IN + AdultLabels.keys).sorted() else null),
+            "built_in" to (if (open) AdultLabels.BUILT_IN.sorted() else null),
             "scenes" to Scenes.adult.map { it.id },
             "running" to a?.def?.id,
             // The running scene's settings and their options (web UI: colour / brightness buttons).

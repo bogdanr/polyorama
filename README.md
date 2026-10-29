@@ -100,27 +100,18 @@ That's it. The agent starts at boot, becomes HOME, and begins guarding the lamp.
 
 ## The web UI
 
-Every wall serves the same app on port `8400`, so any phone on the LAN can control the whole installation from one address: no app to install, no account, no cloud. It has five sections. On a phone they sit in a bottom bar, with the open section's pages as chips at the top. On a computer they are a side bar that lists the pages of the open section.
+Every wall serves the same app on port `8400`, so one address controls the installation without an account or cloud service. Select a room in the header; commands retain that destination. Desktop has six workspaces in its sidebar. Mobile keeps Home, Library, Room and Studio in the bottom bar, with Remote and Settings under More.
 
-- **Now**: the **Remote** (point the keys at a wall, D-pad, what is playing) and **Projectors** (every wall's live state, wake / standby / identify, and its guard state: `ok`, or what stops a safe standby and how to fix it).
-- **Play**: **Scenes & presets** (run one on a single wall or on all of them), **Music** visuals, **Light** (the projector as a lamp), **Constellation** (life journey) and **Games** (when a Kinect is present).
-- **Library**: **Moods**, **Art** collections for the gallery (see [Art gallery](#art-gallery)) and **Photos** (Immich).
-  - Moods is the Studio. Its first screen lists what is installed (try it on the walls, download, remove), live AI sessions, light shapes, built-in scenes and examples. Opening a mood gives the workspace: chat, stage, knobs, code, install.
-- **Room**: the room, from one plan (see [Room and Planner](#room-and-planner)).
-  - **3D plan**: the Planner, with its own Room, Devices and Results panels (walls, openings, furniture; projectors and Kinects; brightness, sharpness, overlaps, Kinect coverage). **Focus** hides the navigation and goes full screen; **Panel ⇥** folds the side panel away.
-  - **Easy**: the unfolded room; drag a tile to where it points.
-  - **Advanced**: per picture objects, corners and grids, with the alignment grid on the walls.
-  - **Sensors**: each Kinect's live view, calibration and placement.
-- **System**: everything about the installation itself.
-  - **Status**: live telemetry over Server-Sent Events; graphs of temperature, CPU, fan, free RAM and Wi-Fi; timelines of the alarm and the lamp; connection incidents; each projector's log and crash reports.
-  - **Projectors & rooms**: members, rooms (create, rename, delete, assign), adding a projector, new cluster secret.
-  - **Settings**: the cluster-wide settings, then those of the projector picked in its switcher.
-  - **Security**: PIN, paired phones and tokens.
-  - **Developer**: versions, the MCP line for your own AI tool, the `poly` tool.
+- **Home** shows the current room, running content, projector state, power controls, calibration shortcuts and quick effects.
+- **Library** browses scenes, music visuals, panoramic video, art, photos, stories, games, light, saved shows and projector apps. Search also finds collections and individual visuals. Opening a card shows details; Play is explicit. Music filters do not change playback.
+- **Room** contains Overview, Simple layout, Detailed plan, Devices, Calibrate and Monitor, plus live alignment, sensor views, sound setup and room membership.
+- **Studio** provides the mood creation workspace and links to content organization and specialized editors. Focus mode hides general navigation. Art, photo-collection and saved-show drafts survive navigation; art preview on projectors is opt-in.
+- **Remote** points the keys at a projector and provides D-pad, Back, Home, Show projector menu and external media controls.
+- **Settings** contains preferences, connections and media-server setup, access and developer tools. Sections expand as needed; a search helps find controls.
 
-Pages that act on one projector have their own switcher. The wall serving the page relays the calls to the projector you picked, with the same login, so one address configures every wall. Old links still work: `/planner/` opens Room › Plan, `/studio/` opens Library › Moods, and the one-page hashes (`#room`, `#settings`, …) land on their new pages.
+The now-playing bar keeps room playback available while browsing. Projector-specific pages identify their target. An unavailable selected room never silently becomes a command for the whole home. Playback and remote state are shared inside a room; installation configuration still replicates throughout the home.
 
-The interface is dark and matches the wall's design tokens. It speaks English and Romanian: the terms come straight from the launcher's own strings, so the phone and the wall never disagree.
+Old hash routes and `/planner/` and `/studio/` links redirect to the corresponding workspaces. English and Romanian labels use the launcher's resource system. The interface keeps Polyorama's dark surfaces and wall accents, with keyboard focus, accessible dialogs, touch targets and reduced-motion support.
 
 ### Music visuals
 
@@ -161,10 +152,9 @@ Web UI tests (every page on a desktop and a phone, plan sync, offline drafts): `
 Room › 3D plan is the Planner: one room document per room, kept by the projectors (`GET/POST /api/room/plan`, cluster key `plan.<room>`), so every phone and browser opens the same plan. Use it to decide where projectors and Kinects go *before* you mount anything, and to keep the walls in step with the room afterwards.
 
 - **Saving**: every change is saved on the projectors after a short pause. The chip next to the room name says *Saved*, *Draft* (no projector answers) or *Changed elsewhere* (keep mine / take theirs).
-- **Apply to walls**: turns the plan into the walls' layout, as one step that can be undone from the room history.
-  - Projectors: surface, order and rotation (the Easy layout).
-  - Objects inside each picture: starting shapes in Advanced.
-  - Kinects: their wall, position, turn and the room's size.
+- **Prepare detailed layout** links every participating projector to the plan and saves placement and object shapes as a draft. The working projection layout stays unchanged. Kinect positions remain in the plan until a separate placement/calibration operation applies them.
+- **Live alignment** starts an explicit, recoverable tuning session. Changes affect the room immediately inside that session; Keep retains the work, and Revert restores its starting layout. Incomplete alignment is saved as a detailed draft and the previous working layout is restored. Detailed activation requires every current projector to be aligned and accepted against its current keystone state.
+- **One active layout**: Simple remains available while detailed planning is unfinished. Switching back to Simple preserves detailed work. Changing views never activates a layout. An interrupted live session remains available to resume or revert.
 - **Easy changes**: when you move projectors there (or a sensor does), the plan offers to follow the walls.
 
 It runs entirely in the browser (three.js, no build step), and also works from any static web server with no projector.
@@ -173,7 +163,7 @@ It runs entirely in the browser (three.js, no build step), and also works from a
 - **Devices**: 1–10 projectors and 1–10 Kinects, added from model cards. Each stands at any point on the floor plus a height: *Tripod* or *Hung from the ceiling* (hanging flips the device upside down and puts it just below the ceiling; Kinects can hang upside down too). Move it by dragging (plan or 3D arrows; the height badge or the blue arrow for up/down), turn it with the compass dial or the 3D rings, or tap "Aim at…" and then a wall. Keys: arrows, PgUp/PgDn, Q/E, W/S.
 - **Place by the picture**: drag a projector's lit image (on a wall bar or floor rectangle in the plan, or directly in 3D) and the projector follows, keeping its angles and never leaving the room; it can follow the image round a corner. Drag the image's corners, use the wheel, pinch or +/− to resize it (the projector moves back or forward; digital zoom is optional). Images close to each other snap edge to edge (or with a chosen blend overlap), align, or stack; Alt turns snapping off. Overlaps are allowed (projection mapping, stacking) and listed with how much brighter they are.
 - **Overlaps and clutter**: overlapping Kinect IR patterns (red) and projector images (amber) are hatched live while you move or turn devices, listed under each device and summed up in a pill; *Spread Kinects* turns them apart a little. A *Show* menu picks which lines are drawn (all, selected only, none; image outlines, light beams, Kinect cones, labels) and can cast each Kinect's IR dot pattern into the room (v2: a soft glow). The eye in the Devices list hides single devices.
-- **Apply to walls** links each Planner projector (and Kinect) to a real unit; *Open my room* (File menu) goes the other way and builds projectors from the current Easy layout.
+- **Prepare detailed layout** links Planner projectors to real units and stages the draft; *Open my room* (File menu) goes the other way and builds projectors from the current Easy layout.
 - **Objects**: pillars, beams and furniture receive light (counted separately as "On objects"); per object the picture can continue, be blacked out, dimmed or outlined (projection mapping).
 - **Models**: HY300, HY450 Max and "Define your own projector…" (resolution, throw ratio, lens offset, lumens, uniformity, with a live preview); Kinect v1 (supported) and Kinect v2 (simulation only, it needs USB 3.0). Results shows what the same layout would give with Kinect v2 and can switch all Kinects in one step.
 - **Results**: a *Realistic* view (the room in the dark, each projector painting its own colour, overlaps adding up) and an *Analyse* view with lux, cd/m², px/cm, overlap, shadow and Kinect coverage maps (one scale per walls / floor / ceiling); per-projector image size and a gain that matches its neighbours; warnings in plain words that select the device they name.
@@ -298,13 +288,18 @@ GET  /api/settings             settings schema + values (scope, source: cluster/
 POST /api/settings             change settings (cluster-wide ones reach every member)
 ANY  /api/u/<unit_id>/api/...  the same call on another member, relayed by this one
 GET  /api/events?scope=cluster every member's events as {unit_id, data}
-POST /api/scene?id=ghosts[&seed=][&<setting>=<option>]   start on every wall
+POST /api/scene?id=ghosts[&seed=][&<setting>=<option>]   start in this room
+POST /api/scene?if_scene=ghosts&<setting>=<option>    update only if that scene is still running (409 otherwise)
 GET  /api/light                the lamp: on, brightness, rgb/temp, mask, fade, transition, content
 POST /api/light?on=&brightness=&rgb=&mask=&fade=&transition=&content=   set the lamp (on=1 lights the lamps, on=0 turns them off)
 GET  /api/room                 the walls' layout: each projector's surface, row, column, rotation, picture
 GET  /api/room/plan[?room=]    the room's 3D plan {rev, doc} (Planner document, format polyorama.room3d); 404 = none yet
 POST /api/room/plan            {doc, rev} save it (rev = what you read, 0 = none; 409 + theirs on a conflict);
-                               + apply=1, spots=, features=, room_rev= also sets the walls (what Apply to walls sends)
+                               + stage=1, spots=, features=, room_rev= stages a linked detailed draft without changing projection
+                               legacy apply=1 retains its original explicit-apply behavior
+GET  /api/room/tuning          live alignment session and active layout
+POST /api/room/tuning          {action: start|keep|revert, session?}; session snapshot survives restarts
+POST /api/room                 op=layout_simple|layout_detailed switches the room-wide active layout
 GET  /api/music                music visuals: file, title, mood, fav, thumb; what plays; groups
 POST /api/music/play?file=&group=   show a visual on every wall (group: all|favs|calm|flow|energetic|dark|strobe)
 POST /api/music/fav?file=&on=0|1    favourites (shared by every wall)

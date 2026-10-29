@@ -35,8 +35,11 @@ data class ArtLook(
     val sequence: Boolean = false,
     val paceS: Int = 180,
     val brightness: Double = 1.0,
-    /** Highest a work's frame gets, as a fraction of the wall's height (0.96: works fill the projection's height). */
-    val height: Double = 0.74,
+    /**
+     * Highest a work's frame gets, as a fraction of the picture's height (1.0: works fill it), in
+     * steps of 0.1; null = auto, from the works' real size ([ArtPack.autoHeight]).
+     */
+    val height: Double? = null,
     /** What the works are, unless a work says otherwise ([PeriodFrame.MEDIA]). */
     val medium: String = "painting",
     /** The works' school, unless a work says otherwise ([PeriodFrame.SCHOOLS]; "" = not given). */
@@ -67,7 +70,7 @@ data class ArtLook(
         "mat" to linkedMapOf("color" to hex(matColor), "width" to matWidth),
         "label" to linkedMapOf("show" to label, "size" to labelSize),
         "perWall" to perWall, "order" to if (sequence) "sequence" else "shuffle", "paceS" to paceS, "brightness" to brightness,
-        "height" to height,
+        "height" to (height ?: "auto"),
         "medium" to medium, "school" to school.ifEmpty { null }, "tone" to tone, "intro" to intro,
     ).filterValues { it != null }
 
@@ -137,7 +140,8 @@ data class ArtLook(
             }
             num(v, "paceS", 20.0, 3600.0, "$where.paceS")?.let { l = l.copy(paceS = it.toInt()) }
             num(v, "brightness", 0.3, 1.5, "$where.brightness")?.let { l = l.copy(brightness = it) }
-            num(v, "height", 0.3, 1.0, "$where.height")?.let { l = l.copy(height = it) }
+            if (v["height"] == "auto") l = l.copy(height = null)
+            else num(v, "height", 0.3, 1.0, "$where.height")?.let { l = l.copy(height = it) }
             (v["medium"] as? String)?.lowercase()?.let { m ->
                 if (m in PeriodFrame.MEDIA) l = l.copy(medium = m) else warn("$where.medium: one of ${PeriodFrame.MEDIA.joinToString()}")
             }
@@ -219,12 +223,32 @@ data class ArtPack(
 
     fun item(key: String): ArtItem? = items.firstOrNull { it.key == key }
 
+    /**
+     * The height (fraction of the picture, steps of 0.1, 0.4..1.0) that shows this collection's
+     * typical work at its real size on a picture [pictureHcm] tall: the median real height of
+     * the works that give a size. Prints come out small, monumental canvases fill the picture
+     * (owner, 2026-10-29). Without sizes: [AUTO_HEIGHT].
+     */
+    fun autoHeight(pictureHcm: Double): Double {
+        val hs = items.mapNotNull { it.sizeCm?.second }.sorted()
+        if (hs.isEmpty() || pictureHcm <= 0) return AUTO_HEIGHT
+        val n = hs.size
+        val median = if (n % 2 == 1) hs[n / 2] else (hs[n / 2 - 1] + hs[n / 2]) / 2
+        return (Math.round(median / pictureHcm * 10) / 10.0).coerceIn(MIN_HEIGHT, 1.0)
+    }
+
+    /** [item]'s height on a picture [pictureHcm] tall: its look's, else the collection's auto height. */
+    fun heightOf(item: ArtItem, pictureHcm: Double): Double = item.look.height ?: autoHeight(pictureHcm)
+
     companion object {
         const val FORMAT = "polyorama.gallery"
         const val VERSION = 1
         const val MAX_ITEMS = 500
         const val MAX_BYTES = 1024 * 1024
         const val FILE = "collection"
+        /** [autoHeight] of a collection whose works give no size, and the lowest it goes. */
+        const val AUTO_HEIGHT = 0.7
+        const val MIN_HEIGHT = 0.4
         private val ID = Regex("^[a-z][a-z0-9-]{1,31}$")
 
         fun idOk(id: String) = ID.matches(id)

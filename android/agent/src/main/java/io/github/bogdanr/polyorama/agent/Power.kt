@@ -33,6 +33,7 @@ class Power(private val ctx: Context) : Guard.Hw {
     override fun setGuardProp(value: String): Boolean = Sys.setprop(Sys.PROP_GUARD, value)
     override fun sleepMs(ms: Long) = Thread.sleep(ms)
     override fun log(msg: String) { AgentLog.add(msg) }
+    override val watchdog: Boolean get() = !Sys.HY450
 
     override fun goToSleep() {
         if (adminActive) dpm.lockNow() else AgentLog.add("cannot sleep: device admin not active (dpm set-active-admin)")

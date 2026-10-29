@@ -9,9 +9,11 @@ import kotlin.math.min
  *
  * Unlike the salon hang of personal photos, a work is never cropped: its frame takes the work's
  * own proportions. The wall is split into [count] equal columns along one eye line; each column
- * holds one work, with its label beside it on the right (museum convention) when there is room,
- * else under it. A work in a column is centred; when the label beside it would make the work much
- * smaller, the work and its label are centred together instead.
+ * holds one work with its label beside it on the right (museum convention), at its full width.
+ * The label goes under the work only when the column has no room for a label beside it (3-4
+ * works per wall), or when the work is so wide that a label beside it would cost it more than
+ * [BELOW_GAIN] of its size (owner, 2026-10-29). A work in a column is centred; when the label
+ * beside it would make the work much smaller, the work and its label are centred together instead.
  */
 object Hang {
     const val MAX = 4
@@ -29,8 +31,11 @@ object Hang {
     const val LABEL_GAP = 18f
     /** Label column width beside a work, and the band kept under one when it goes below. */
     const val LABEL_W = 230f
-    const val LABEL_MIN_W = 150f
     const val LABEL_BELOW_H = 104f
+    /** A work keeps at least this much of its column beside a label, else the label goes under it. */
+    const val MIN_WORK_W = 160f
+    /** The label goes under a work only when that makes the work this much larger (a wide work). */
+    const val BELOW_GAIN = 1f / 0.85f
 
     data class Rect(val x: Float, val y: Float, val w: Float, val h: Float) {
         val right get() = x + w
@@ -79,22 +84,31 @@ object Hang {
         val a = if (aspect.isFinite() && aspect > 0.05f) aspect else 0.8f
         val s = (mould + mat + slip).coerceAtLeast(0f)
         val maxH = min(Salon.WALL_H * maxH.coerceIn(0.3f, 1f), Salon.WALL_H - 2 * EDGE)
-        val lw = (LABEL_W * labelScale.coerceIn(0.5f, 2f)).coerceAtMost(col.w * 0.4f)
-        val beside = label && lw >= LABEL_MIN_W * labelScale.coerceIn(0.5f, 1f) && col.w - (lw + LABEL_GAP) > col.w * 0.5f
-        val below = label && !beside
-        val availH = if (below) maxH - LABEL_GAP - LABEL_BELOW_H * labelScale.coerceIn(0.5f, 2f) else maxH
+        val ls = labelScale.coerceIn(0.5f, 2f)
+        // The label keeps its full width; it never gets squeezed to make room.
+        val lw = LABEL_W * ls
+        val belowH = maxH - LABEL_GAP - LABEL_BELOW_H * ls
 
         // Outer size per unit of the work's short side: photo + 2 * (mould + mat) on each axis.
         val (ux, uy) = if (a >= 1f) (a + 2 * s) to (1 + 2 * s) else (1 + 2 * s) to (1 / a + 2 * s)
-        fun fit(availW: Float) = max(0f, min(availW / ux, availH / uy))
+        fun fit(availW: Float, availH: Float) = max(0f, min(availW / ux, availH / uy))
+
+        // Beside: the work centred with the label in the free space on its right, or (when that
+        // would make it much smaller) the work and its label centred together.
+        val sym = fit(col.w - 2 * (lw + LABEL_GAP), maxH)
+        val group = fit(col.w - (lw + LABEL_GAP), maxH)
+        val besideShort = if (sym >= group * 0.85f) sym else group
+        val roomBeside = col.w - (lw + LABEL_GAP) >= MIN_WORK_W
+        val beside = label && roomBeside && fit(col.w, belowH) <= besideShort * BELOW_GAIN
+        val below = label && !beside
+        val availH = if (below) belowH else maxH
 
         var short: Float
         var groupShift = 0f
         if (beside) {
-            val sym = fit(col.w - 2 * (lw + LABEL_GAP)) // work centred, label in the free space on the right
-            val group = fit(col.w - (lw + LABEL_GAP)) // work + label centred together
-            if (sym >= group * 0.85f) short = sym else { short = group; groupShift = -(lw + LABEL_GAP) / 2 }
-        } else short = fit(col.w)
+            short = besideShort
+            if (sym < group * 0.85f) groupShift = -(lw + LABEL_GAP) / 2
+        } else short = fit(col.w, availH)
 
         var clamped = false
         if (realW > 0f) {
@@ -108,7 +122,7 @@ object Hang {
         val ow = short * ux
         val oh = short * uy
         val cx = col.x + col.w / 2 + groupShift
-        val band = if (below) LABEL_GAP + LABEL_BELOW_H * labelScale.coerceIn(0.5f, 2f) else 0f
+        val band = if (below) LABEL_GAP + LABEL_BELOW_H * ls else 0f
         // On the eye line, but never off the wall: a tall work (and the label under it) slides down or up.
         val cy = (eyeY + band / 2).coerceIn(EDGE + band + oh / 2, max(EDGE + band + oh / 2, Salon.WALL_H - EDGE - oh / 2))
         val outer = Rect(cx - ow / 2, cy - oh / 2, ow, oh)
@@ -120,8 +134,8 @@ object Hang {
         val lab = when {
             beside -> Rect(outer.right + LABEL_GAP, outer.y, lw, oh)
             below -> {
-                val bw = max(ow, min(col.w, LABEL_W * labelScale))
-                val bh = LABEL_BELOW_H * labelScale.coerceIn(0.5f, 2f)
+                val bw = max(ow, min(col.w, LABEL_W * ls))
+                val bh = LABEL_BELOW_H * ls
                 Rect(min(outer.x, col.right - bw), outer.y - LABEL_GAP - bh, bw, bh)
             }
             else -> null

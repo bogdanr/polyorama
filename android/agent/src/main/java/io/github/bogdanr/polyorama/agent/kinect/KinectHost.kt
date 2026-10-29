@@ -48,6 +48,8 @@ object KinectHost {
     private const val LIVE_HZ = 30
     /** Presence while the screen is off (plan kinect-interactive D6): depth only, low rate. */
     private const val PRESENCE_HZ = 5
+    /** Presence in a hot dark pause (plan dark-pause v1 D2): the fan is off, shed more. */
+    private const val PRESENCE_HOT_HZ = 2
     /** Depth motion sampling (plan kinect-nvr-camera v4 3.1): 5 Hz is plenty for room motion. */
     private const val MOTION_MS = 200L
     /** A cell counts as changed when depth moved by more than this, in mm (noise is ~10-20 mm). */
@@ -74,6 +76,11 @@ object KinectHost {
      * then keeps the device open 24/7, also with the lamp off, exactly like the presence feed.
      */
     @Volatile var camera = false
+    /**
+     * The main process' dark pause (plan dark-pause v1 D1): 0 lit, 1 lamp off, 2 lamp off and hot.
+     * Dark counts as standby here: presence only, no 30 Hz body pipeline, no video for effects.
+     */
+    @Volatile var dark = 0
     @Volatile private var streamClients = 0
     @Volatile private var streamKind = "rgb"
     @Volatile private var streamAt = 0L
@@ -246,15 +253,15 @@ object KinectHost {
         isOpen = N.nativeNumbers()[0] == 1.0
         holdAwake(isOpen || N.nativeAudioStats()[0] == 1.0)
         if (manual) return
-        val on = interactive() || standbyOk
+        val on = (interactive() && dark == 0) || standbyOk
         // A camera client is a viewer that does not expire: it keeps depth and video on 24/7.
         val streaming = camera && streamClients > 0
         val viewing = now < viewUntil || streaming
         val live = on && feeds.isNotEmpty()
-        val dark = !on && presence && feeds.isNotEmpty()
+        val presenceOnly = !on && presence && feeds.isNotEmpty()
         // Experiments and empty-room learning also run while someone watches the live view in
         // standby (the web card is usually opened with the lamp off); effects need the unit awake.
-        val wantPeople = dark || live || streaming || (on || viewing) && (experiments.contains("people") || learning)
+        val wantPeople = presenceOnly || live || streaming || (on || viewing) && (experiments.contains("people") || learning)
         // A projector calibration capture (KinectCal) needs colour + depth, whatever else runs.
         val calOn = on && KinectCal.active
         val wantDepth = viewing || wantPeople || calOn
@@ -293,7 +300,8 @@ object KinectHost {
             if (now - motionAt >= MOTION_MS) motionSample(now)
             N.nativeSetMount(pitchDeg().toFloat(), mountH.toFloat())
             N.nativeSetRoll(nativeRoll().toFloat())
-            N.nativeBodyRate(if (!wantPeople) 0 else if (live) LIVE_HZ else if (dark || (streaming && !on)) PRESENCE_HZ else LAB_HZ)
+            val presenceHz = if (dark >= 2) PRESENCE_HOT_HZ else PRESENCE_HZ
+            N.nativeBodyRate(if (!wantPeople) 0 else if (live) LIVE_HZ else if (presenceOnly || (streaming && !on)) presenceHz else LAB_HZ)
         } else if (isOpen) {
             N.nativeBodyRate(0)
             body = null
@@ -619,6 +627,7 @@ object KinectHost {
             read(T_CPU)?.toIntOrNull()?.let { put("cpu_c", round1(it / 1000.0)) }
             put("interactive", inter)
             put("standby_ok", standbyOk)
+            put("dark", dark)
             put("presence", presence)
             put("experiments", JSONArray(experiments.sorted()))
             if (lastError.isNotEmpty()) put("error", lastError)

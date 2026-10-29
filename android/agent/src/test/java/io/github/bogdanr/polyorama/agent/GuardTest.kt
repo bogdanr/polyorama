@@ -18,6 +18,8 @@ private open class FakeHw(var asleepState: Boolean = false, var prop: String = "
     val writes = mutableListOf<String>()
     val log = mutableListOf<String>()
     var sleeps = 0
+    var hasWatchdog = true
+    override val watchdog: Boolean get() = hasWatchdog
     var wakes = 0
     /** Simulates the user putting the unit to sleep during a re-arm wait. */
     var sleepAfterWindows = -1
@@ -233,6 +235,35 @@ class GuardTest {
         assertFalse(g.lampOff)
         assertTrue(g.writeFailed)
         assertEquals("0", hw.prop)
+    }
+
+    // ---- HY450: no fan watchdog, the property is only the lamp switch ----
+
+    @Test fun hy450NeverDisarmsInStandby() {
+        val hw = FakeHw(asleepState = true, prop = "0").apply { hasWatchdog = false }
+        guard(hw).tick()
+        assertTrue(hw.writes.isEmpty())
+    }
+
+    @Test fun hy450ResetsTheSwitchWithoutFanCheckOrRecovery() {
+        val hw = FakeHw(asleepState = false, prop = "1").apply { hasWatchdog = false; stuckWakes = 9; lampOn = false }
+        val g = guard(hw)
+        g.tick()
+        assertEquals(listOf("0"), hw.writes)
+        assertEquals(0, hw.sleeps)
+        assertEquals(0, g.recoveries)
+    }
+
+    @Test fun hy450HoldsAnIntendedLampOff() {
+        val hw = FakeHw(asleepState = false, prop = "0").apply { hasWatchdog = false }
+        val g = guard(hw)
+        assertTrue(g.turnLampOff("test"))
+        g.tick()
+        assertEquals(listOf("1"), hw.writes)
+        g.lampOffEnded(relitWithPq = true)
+        g.tick()
+        assertEquals(listOf("1", "0"), hw.writes)
+        assertEquals(0, hw.sleeps)
     }
 }
 

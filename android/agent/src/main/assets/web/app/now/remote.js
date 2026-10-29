@@ -20,7 +20,7 @@ export function MediaBar({ toast, unit }) {
   useEffect(() => { load(); const id = setInterval(load, 5000); return () => clearInterval(id) }, [unit])
   if (!m?.access) return null
   const s = (m.sessions || [])[0]
-  if (!s) return html`<div class="media"><span class="ma">${t('web_media_none')}</span></div>`
+  if (!s) return null
   const act = async a => {
     try { await post(on(unit, '/api/media?' + q({ action: a, package: s.package }))); load() }
     catch (e) { toast(e.message, true) }
@@ -78,13 +78,12 @@ export function Remote({ toast }) {
       <span class=${'live' + (room.menu ? ' on' : '')}><i />${room.menu ? t('web_remote_menu') : t('web_remote_quiet')}</span></div>
     <p class="sub">${t('web_remote_hint')}</p>
     <div class="rail">${units.map(u => html`
-      <button class=${'chip' + (u.wall === room.target ? ' on' : '') + (u.online ? '' : ' off')}
-          style=${`--accent:${u.accent}`} onClick=${() => u.online && point(u.wall)}>
-        <span class="n">${u.wall + 1}</span>
-        <span class="nm">${u.name || u.unit.slice(0, 6)}</span>
-        <span class="pw" role="button" title=${u.lamp?.on ? t('act_standby') : t('act_wake')}
-            onClick=${e => { e.stopPropagation(); power(u) }}><${Icon} name="POWER" size=${16} /></span>
-      </button>`)}</div>
+      <div class=${'chip' + (u.wall === room.target ? ' on' : '') + (u.online ? '' : ' off')} style=${`--accent:${u.accent}`}>
+        <button class="chipselect" disabled=${!u.online} onClick=${() => point(u.wall)} aria-pressed=${u.wall === room.target}>
+          <span class="n">${u.wall + 1}</span><span class="nm">${u.name || u.unit.slice(0, 6)}</span></button>
+        <button class="projectorpower" disabled=${!u.online || !u.lamp} aria-label=${(u.lamp?.on ? t('act_standby') : t('act_wake')) + ' · ' + u.name}
+          onClick=${() => power(u)}><${Icon} name="POWER" size=${18} /></button>
+      </div>`)}</div>
     <div class="padwrap">
       <div class="pad">
         <button class="k up" disabled=${!!busy} onClick=${() => key('up')} aria-label=${t('web_remote_up')}><${Chev} d=${CHEV.up} /></button>
@@ -96,7 +95,7 @@ export function Remote({ toast }) {
       <div class="keys">
         <button class="btn" onClick=${() => key('back')}>${t('web_remote_back')}</button>
         <button class="btn" onClick=${() => key('home')}>${t('web_remote_home')}</button>
-        <button class="btn" onClick=${() => key('menu')}>${t('web_remote_menu_key')}</button>
+        <button class="btn" onClick=${() => key('menu')}>${t('ux_menu')}</button>
       </div>
     </div>
     <div class="card nowcard">

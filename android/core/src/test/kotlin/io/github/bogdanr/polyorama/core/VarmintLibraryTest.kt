@@ -109,10 +109,8 @@ class VarmintLibraryTest {
             var crossings = 0
             var t = 0.0
             while (t < 7200.0) {
-                val a = VarmintsSchedule.appearances(11L, t, worldW, "rare", allowed, 1.0,
-                    lampOn = false)
-                val b = VarmintsSchedule.appearances(11L, t + dt, worldW, "rare", allowed, 1.0,
-                    lampOn = false)
+                val a = VarmintsSchedule.appearances(11L, t, worldW, "rare", allowed, 1.0)
+                val b = VarmintsSchedule.appearances(11L, t + dt, worldW, "rare", allowed, 1.0)
                 for (p in a) {
                     // A stop-and-go crossing is long enough that two of one species can share
                     // the strip: follow the same animal by its key.

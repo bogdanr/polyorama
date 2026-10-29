@@ -1,99 +1,63 @@
 import { html, useState, useEffect } from '../../vendor/preact-htm.js'
-import { SELF, api, on, post, q } from '../core/api.js'
-import { Sec } from '../core/controls.js'
+import { api, post, q } from '../core/api.js'
 import { t } from '../core/i18n.js'
 import { Icon } from '../core/ui.js'
 import { DefCard } from '../system/settings.js'
+import { memberPath, wallLabel, checked, useWallMedia } from './media.js'
 
-// ---- Games (plan kinect-pong-game v4, 5.3) ------------------------------------------------------------
+const GAMES = [
+  { id: 'pong', name: 'Pong', icon: 'PONG', tag: 'Precision & reflexes', hint: 'Your body is the controller.', description: 'Move from side to side to guide your paddle. Return the ball, build a rally and outplay your opponent.', rules: 'pong_how_detail' },
+  { id: 'fight', name: 'Stick Fight', icon: 'FIGHT', tag: 'Movement & energy', hint: 'Step into the ring.', description: 'Your stick figure follows your moves. Punch, guard and dodge in a playful, full-body match.', rules: 'fight_how_detail' },
+]
+const PHASE = { join: 'Waiting for players', countdown: 'Get ready', play: 'Match in progress', point: 'Point scored', fight: 'Round in progress', round_over: 'Round complete', won: 'Match complete' }
 
-export const PONG_PHASE = { join: 'web_pong_join', countdown: 'web_pong_countdown', play: 'web_pong_play', point: 'web_pong_play', won: 'web_pong_won' }
+function GameArt({ game }) {
+  return html`<div class=${'gameart ' + game} aria-hidden="true">${game === 'pong' ? html`
+    <i class="courtline"/><i class="paddle left"/><i class="paddle right"/><i class="pongball"/><span class="courtscore">07 <b>05</b></span>` : html`
+    <svg viewBox="0 0 500 240" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+      <path class="ring" d="M50 205H450M100 225H400"/><g class="fighterone"><circle cx="180" cy="57" r="17"/><path d="M180 80L171 139L144 192M171 139L204 190M179 93L208 119L247 92M179 93L148 117L156 80"/></g>
+      <g class="fightertwo"><circle cx="320" cy="57" r="17"/><path d="M320 80L329 139L356 192M329 139L296 190M321 93L292 119L253 92M321 93L352 117L344 80"/></g></svg>`}</div>`
+}
 
-/**
- * Pong runs only on the wall with the Kinect: this page finds that wall, shows the live score and
- * the reach bands, opens/closes the game and starts a new one. Settings are cluster settings.
- */
-export function Games({ cluster, toast }) {
-  const [host, setHost] = useState(undefined) // unit id of the Kinect wall ('' = this one), null = none
-  const [g, setG] = useState(null)
-  const [defs, setDefs] = useState([])
+export function Games({ cluster, toast, roomName }) {
   const walls = cluster?.walls || []
-  const find = async () => {
-    try {
-      const mine = await api('/api/games/pong')
-      if (mine?.here) { setHost(''); setG(mine); return }
-      for (const w of walls.filter(w => w.unit !== 'self' && w.online)) {
-        const r = await api(on(w.unit_id, '/api/games/pong')).catch(() => null)
-        if (r?.here) { setHost(w.unit_id); setG(r); return }
-      }
-      setHost(null)
-    } catch (e) { setHost(null) }
-  }
+  const { records, refreshing, load } = useWallMedia(walls, 'games')
+  const [selected, setSelected] = useState('pong'), [hosts, setHosts] = useState({}), [busy, setBusy] = useState(false), [defs, setDefs] = useState([])
   const loadDefs = () => api('/api/settings').then(r => setDefs((r?.settings || []).filter(d => d.group === 'games'))).catch(() => {})
-  useEffect(() => { find(); loadDefs() }, [walls.length])
-  // Live: the Kinect wall publishes a `pong` event on every phase change and point.
-  useEffect(() => {
-    const f = e => { const d = e.detail; if (host !== undefined && host !== null && (d.unit === host || (host === '' && d.unit === SELF))) setG(o => ({ ...(o || {}), ...d.data })) }
-    addEventListener('polyorama-pong', f)
-    const i = setInterval(() => { if (host !== undefined && host !== null) api(on(host, '/api/games/pong')).then(setG).catch(() => {}) }, 3000)
-    return () => { removeEventListener('polyorama-pong', f); clearInterval(i) }
-  }, [host])
-  useEffect(() => { const f = () => loadDefs(); addEventListener('polyorama-settings', f); return () => removeEventListener('polyorama-settings', f) }, [])
-  const act = async a => {
-    try {
-      const r = await post(on(host ?? '', '/api/games/pong?' + q({ action: a })))
-      if (r?.error) throw new Error(r.error)
-      if (a === 'open' && r?.wall) toast(t('web_pong_opened', r.wall))
-      setTimeout(() => api(on(host ?? '', '/api/games/pong')).then(setG).catch(() => {}), 800)
-    } catch (e) { toast(e.message, true) }
+  useEffect(() => { loadDefs(); addEventListener('polyorama-settings', loadDefs); return () => removeEventListener('polyorama-settings', loadDefs) }, [])
+  const game = GAMES.find(g => g.id === selected)
+  const candidates = walls.filter(w => w.online && records[w.unit_id]?.[selected]?.here)
+  const host = candidates.find(w => w.unit_id === hosts[selected]) || candidates.find(w => records[w.unit_id][selected].open) || candidates[0]
+  const g = host ? records[host.unit_id]?.[selected] : null
+  const act = async action => {
+    if (!host || busy) return
+    setBusy(true)
+    try { checked(await post(memberPath(host.unit_id, '/api/games/' + selected + '?' + q({ action })))); await load(); toast(action === 'close' ? 'Game closed' : `Game ${action === 'new' ? 'restarted' : 'opened'} on ${host.name}`) }
+    catch (e) { toast(e.message, true) }
+    finally { setBusy(false) }
   }
-  const setShared = async (d, v) => {
-    const r = await api('/api/settings', { method: 'POST', body: { [d.key]: v } })
-    if (r?.error) { toast(r.error, true); throw new Error(r.error) }
-    toast(t('web_saved_all')); loadDefs()
-  }
-  const hostWall = host === null || host === undefined ? null : walls.find(w => host === '' ? w.unit === 'self' : w.unit_id === host)
-  // "Adult · 170–180 cm" (seats plan v3), "≈ Kid" without a floor, "measuring…" until steady.
-  const heightLabel = s => {
-    if (!s?.class) return s?.seat === 'human' ? t('pong_measuring') : ''
-    if (!s.steady) return t('pong_measuring')
-    const cls = t(s.class === 'kid' ? 'pong_class_kid' : 'pong_class_adult')
-    return s.height_cm ? t('pong_height_label', cls, s.height_cm[0], s.height_cm[1]) : t('pong_height_approx', cls)
-  }
-  const side = (i, name) => {
-    const s = g?.sides?.[i]
-    const hl = heightLabel(s)
-    const st = g?.stats
-    return html`<div class="card" style=${s?.color ? `border-top:4px solid ${s.color}` : ''}>
-      <div class="row" style="justify-content:space-between"><b>${name}</b>
-        <span style=${`font-size:32px;font-weight:700;color:${s?.color || 'inherit'}`}>${g?.score?.[i] ?? 0}</span></div>
-      <div class="muted small">${s?.player ? t('web_pong_player') : s?.bot ? t('pong_bot') : t('pong_step_in')}
-        ${hl ? ` · ${hl}` : ''}
-        ${s?.range_m ? ` · ${t('pong_range', s.range_m[0].toFixed(2), s.range_m[1].toFixed(2))}` : ''}
-        ${s?.waiting ? ` · ${t(s.bot ? 'pong_bot_next' : 'pong_next_game')}` : ''}</div>
-      ${st && html`<div class="muted small">${t('pong_board_hits', st.hits?.[i] ?? 0)}
-        · ${t('pong_board_best', (st.best_speed?.[i] ?? 0).toFixed(2))}</div>`}
-    </div>`
-  }
-  return html`
-    <div class="top"><h1>${t('web_games_title')}</h1>
-      ${g && html`<span class=${'live' + (g.open ? ' on' : '')}><i />${g.open ? t(PONG_PHASE[g.phase] || 'web_pong_play') : t('web_pong_closed')}</span>`}</div>
-    <${Sec} icon="PONG" title=${t('item_pong')} sub=${t('item_pong_hint')} />
-    ${host === undefined ? html`<p class="muted">…</p>` : host === null ? html`<p class="muted">${t('web_pong_no_kinect')}</p>` : html`
-      <p class="sub">${t('web_pong_on_wall', (hostWall?.wall ?? 0) + 1, hostWall?.name || '')}</p>
-      <p class="muted small">${t('pong_how')}: ${t('pong_how_detail')}</p>
-      <div class="row" style="gap:8px;margin:8px 0 16px">
-        ${!g?.open ? html`<button class="btn primary" onClick=${() => act('open')}><${Icon} name="PLAY" size=${18} />${t('web_pong_open')}</button>`
-          : html`<button class="btn primary" onClick=${() => act('new')}>${t('web_pong_new')}</button>
-            <button class="btn" onClick=${() => act('close')}>${t('web_pong_close')}</button>`}
+  const setShared = async (d, v) => { checked(await api('/api/settings', { method: 'POST', body: { [d.key]: v } })); loadDefs(); toast(t('web_saved_all')) }
+  const settings = defs.filter(d => selected === 'fight' ? d.key.startsWith('fight_') : !d.key.startsWith('fight_'))
+  const known = walls.filter(w => w.online).every(w => records[w.unit_id] && !records[w.unit_id].error && !records[w.unit_id][selected]?.error)
+  return html`<div class="medialibrary gameslibrary">
+    <div class="top"><div><div class="eyebrow">${roomName || 'Your room'} / Library</div><h1>Games</h1><p class="sub">Make room for a little play.</p></div><a class="btn small" href="#/room/sensors"><${Icon} name="GEAR" size=${16}/> Kinect setup</a></div>
+    <div class="gamegrid">${GAMES.map(item => {
+      const live = walls.filter(w => records[w.unit_id]?.[item.id]?.open)
+      return html`<button class=${'gamecard ' + (selected === item.id ? 'selected' : '')} aria-pressed=${selected === item.id} onClick=${() => { setSelected(item.id); document.querySelector('.gamesession')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }) }}>
+        <${GameArt} game=${item.id}/><div class="gamecardbody"><span class="eyebrow">${item.tag}</span><h2>${item.name}</h2><p>${item.hint}</p><div class="gamecardfoot"><span>1–2 players · Kinect</span><span class=${live.length ? 'mediastatus active' : 'mediastatus'}>${live.length ? 'Live on ' + live.map(w => w.name).join(', ') : 'Explore game →'}</span></div></div></button>`
+    })}</div>
+    <section class="gamesession" aria-label=${game.name + ' details'}>
+      <div class="gameintro"><div class="eyebrow">${g?.open ? 'Live session' : 'How to play'}</div><h2>${game.name}</h2><p>${game.description}</p><details><summary>Rules & movement</summary><p class="muted">${t(game.rules)}</p></details><div class="gamefacts"><span><${Icon} name="PONG" size=${20}/> No handheld controller</span><span><${Icon} name="ROOM" size=${20}/> Clear space to move</span></div></div>
+      <div class="gamelaunch">
+        <label class="f">Play on<select aria-label="Game projector" value=${host?.unit_id || ''} disabled=${!candidates.length || busy} onChange=${e => setHosts(o => ({ ...o, [selected]: e.target.value }))}>
+          ${!candidates.length && html`<option value="">${refreshing ? 'Checking projectors…' : 'No Kinect ready'}</option>`}${candidates.map(w => html`<option value=${w.unit_id}>${wallLabel(w)}</option>`)}</select></label>
+        <p class="muted small">${host ? 'Kinect connected · ' + (g.open ? PHASE[g.phase] || 'Game open' : 'Ready to play') : refreshing ? 'Finding a Kinect in this room…' : !known ? 'Some projectors could not be checked. Reconnect or retry.' : 'Connect a Kinect to an online projector in this room to play.'}</p>
+        ${!host && html`<button class="btn small" disabled=${refreshing} onClick=${load}>Check again</button>`}
+        <div class="row"><button class="btn primary" disabled=${!host || busy} onClick=${() => act(g?.open ? 'new' : 'open')}><${Icon} name="PLAY" size=${18}/>${busy ? 'Working…' : g?.open ? 'New match' : 'Play ' + game.name}</button>${g?.open && html`<button class="btn" disabled=${busy} onClick=${() => act('close')}>Close game</button>`}</div>
+        ${g?.open && html`<div class="matchscore" aria-live="polite">${[0, 1].map(i => html`<div><span>${i ? 'Right player' : 'Left player'}</span><strong>${(selected === 'pong' ? g.score : g.life)?.[i] ?? '–'}<small>${selected === 'fight' ? ' HP' : ''}</small></strong><span>${g.sides?.[i]?.player ? 'Player tracked' : g.sides?.[i]?.bot ? selected === 'fight' ? 'Training dummy' : 'Computer' : 'Step into position'}</span>${g.sides?.[i]?.height_cm && html`<small>${g.sides[i].height_cm.join('–')} cm</small>`}</div>`)}</div>
+          <p class="muted small">${PHASE[g.phase] || 'Game open'}${g.round ? ' · Round ' + g.round : ''}${g.seconds_left != null && selected === 'fight' ? ' · ' + g.seconds_left + 's remaining' : ''}${g.stats?.longest_rally != null ? ' · Best rally ' + g.stats.longest_rally : ''}${g.step_apart ? ' · Step apart to continue' : ''}${g.winner ? ' · ' + g.winner + ' wins' : ''}</p>`}
       </div>
-      ${g?.open && html`<div class="grid">${side(0, t('pong_left'))}${side(1, t('pong_right'))}</div>
-        <div class="muted small" style="margin-top:8px">${t('web_pong_speed', (g.speed ?? 1).toFixed(2), (g.boost ?? 1).toFixed(1))}
-          ${g.winner ? ` · ${t('pong_wins', t(g.winner === 'left' ? 'pong_left' : 'pong_right'))}` : ''}
-          ${g.next_game_in_ms != null ? ` · ${t('pong_next_game_in', Math.max(1, Math.ceil(g.next_game_in_ms / 1000)))}` : ''}</div>
-        ${g.stats && html`<div class="muted small">${t('pong_board_rally', g.stats.rally ?? 0, g.stats.longest_rally ?? 0)}
-          · ${t('pong_board_top', (g.stats.top_speed ?? 0).toFixed(2))}
-          ${g.stats.games_won ? ` · ${t('pong_board_session', g.stats.games_won[0] ?? 0, g.stats.games_won[1] ?? 0)}` : ''}</div>`}`}`}
-    <${Sec} icon="GEAR" title=${t('web_pong_settings')} sub=${t('web_pong_settings_hint')} />
-    <div class="grid setgrid">${defs.map(d => html`<${DefCard} d=${d} value=${d.value} onSet=${v => setShared(d, v)} />`)}</div>`
+    </section>
+    <details class="mediasettings"><summary><${Icon} name="GEAR" size=${18}/> ${game.name} settings <span class="muted small">Shared across your home</span></summary><div class="grid setgrid">${settings.map(d => html`<${DefCard} key=${d.key} d=${d} value=${d.value} onSet=${v => setShared(d, v)}/>`)}${!settings.length && html`<p class="muted">No game settings available.</p>`}</div></details>
+  </div>`
 }

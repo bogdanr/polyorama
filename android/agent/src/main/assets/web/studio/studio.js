@@ -1,3 +1,4 @@
+import '../app/core/frame-context.js'
 // Polyorama Studio (content packs v5): AI-first mood making. Describe a mood; the agent writes
 // it, renders and checks it, and you shape it with knobs, chips and chat. Code is one click away.
 //

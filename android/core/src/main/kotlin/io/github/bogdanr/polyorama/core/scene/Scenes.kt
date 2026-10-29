@@ -28,13 +28,24 @@ data class SceneDef(
      * the removal.
      */
     val retired: Map<String, Int> = emptyMap(),
+    /**
+     * Setting keys renamed in place (old key to new key), or dropped (to null): stored settings,
+     * presets and API calls that still use the old key keep working. A dropped key is ignored.
+     */
+    val renamed: Map<String, String?> = emptyMap(),
 ) {
     init { require(id.isNotEmpty() && ' ' !in id && ',' !in id) }
 
     fun defaults(): List<Int> = settings.map { it.default }
 
-    /** In the adult section: hidden and refused while it is locked. */
+    /** One of the built-in adult scenes (body-driven, drawn by the adult renderer). */
     val adult: Boolean get() = section == Section.ADULT
+
+    /**
+     * 18+ (adult lock plan v3): a built-in adult scene or one labelled 18+. Hidden and refused
+     * while the section is locked ([io.github.bogdanr.polyorama.core.adult.AdultLabels]).
+     */
+    val r18: Boolean get() = io.github.bogdanr.polyorama.core.adult.AdultLabels.labelled(io.github.bogdanr.polyorama.core.adult.AdultLabels.scene(id))
 
     /** [p] padded with defaults and clamped: a state from an older build, or a stored value. */
     fun normalize(p: List<Int>): List<Int> {
@@ -45,7 +56,16 @@ data class SceneDef(
         return settings.mapIndexed { i, s -> q.getOrNull(i)?.coerceIn(0, s.options.size - 1) ?: s.default }
     }
 
-    fun index(key: String): Int = settings.indexOfFirst { it.key == key }
+    fun index(key: String): Int {
+        val k = if (key in renamed) renamed[key] ?: return -1 else key
+        return settings.indexOfFirst { it.key == k }
+    }
+
+    /** [key] was a setting once and is ignored now (see [renamed]). */
+    fun dropped(key: String): Boolean = key in renamed && renamed[key] == null
+
+    /** The old key [key] had before it was [renamed], if any. */
+    fun oldKey(key: String): String? = renamed.entries.firstOrNull { it.value == key }?.key
 
     /** The value of [key] in [p] as its option key, or the default. */
     fun option(p: List<Int>, key: String): String {
@@ -74,18 +94,27 @@ object Scenes {
         Setting("sound", listOf("off", "quiet", "normal", "loud"), default = 2),
     ))
 
-    /** Halloween H1 "Cimitir": moonlit graves and dead trees on every wall, fog, crows, a lantern. */
+    /**
+     * Halloween H1 "Cimitir": moonlit graves and dead trees on every wall, fog, a lantern, and what
+     * haunts it (crows, passing ghosts, skeletons climbing out of their graves).
+     *
+     * Seven settings, the most the strip holds (owner, 2026-10-29). Cimitir v3 reused two slots in
+     * place, same index and option count, so replicated states stay valid: `crows` became
+     * `haunting` (one dial for crows, ghosts and skeletons) and `moon` (full/crescent) became
+     * `look`; the moon now follows tonight's phase. Old `moon` index 0 (full, the default) reads as
+     * `realistic`, the new default.
+     */
     val CEMETERY = SceneDef("cemetery", Section.AMBIENT, listOf(
         Setting("graves", listOf("few", "normal", "many"), default = 1),
         Setting("fog", listOf("off", "low", "dense"), default = 1),
-        Setting("crows", listOf("off", "rare", "often"), default = 1),
+        Setting("haunting", listOf("off", "rare", "often"), default = 1),
         Setting("lantern", listOf("off", "on"), default = 1),
-        Setting("moon", listOf("full", "crescent"), default = 0),
+        Setting("look", listOf("realistic", "cartoon"), default = 0),
         // Appended (older stored states pad with the defaults): the wind moves the trees, the
         // fog and the wind sound; sound is this scene's own loudness.
         Setting("wind", listOf("calm", "breeze", "gusty"), default = 1),
         Setting("sound", listOf("off", "quiet", "normal", "loud"), default = 2),
-    ))
+    ), renamed = mapOf("crows" to "haunting", "moon" to null))
 
     /**
      * Light Studio "Soare" (plan light-fixtures v7, D6/D7): a 3D Sun as big as the wall height
@@ -133,6 +162,9 @@ object Scenes {
         Setting("frames", listOf("few", "normal", "many"), default = 1),
         Setting("brightness", listOf("low", "normal", "high"), default = 1),
         Setting("size", listOf("fit", "real"), default = 0),
+        // The language of the room text and the labels (owner, 2026-10-29): the launcher's, or one
+        // of its own. A collection without it shows English.
+        Setting("lang", listOf("auto", "en", "ro"), default = 0),
     ))
 
     /**
@@ -140,8 +172,34 @@ object Scenes {
      * empty, would make the remote walk through blanks).
      */
     fun skipOption(def: SceneDef, key: String, option: String): Boolean =
-        def.id == GALLERY.id && key == "collection" && io.github.bogdanr.polyorama.core.gallery.ArtShelf.isSlot(option) &&
-            option !in io.github.bogdanr.polyorama.core.gallery.ArtShelf.filled
+        def.id == GALLERY.id && key == "collection" && (
+            (io.github.bogdanr.polyorama.core.gallery.ArtShelf.isSlot(option) && option !in io.github.bogdanr.polyorama.core.gallery.ArtShelf.filled) ||
+                io.github.bogdanr.polyorama.core.adult.AdultLabels.galleryHidden(option))
+
+    /**
+     * The gallery collection [params] pick, when it is a slot (`c1..c8`, `a1..a32`), else null
+     * (`all`, or another scene).
+     */
+    fun gallerySlot(def: SceneDef, params: List<Int>): String? =
+        if (def.id != GALLERY.id) null else def.option(params, "collection").takeIf { it != io.github.bogdanr.polyorama.core.photos.Gallery.ALL }
+
+    /**
+     * What [def] with [params] would put on the wall is 18+ and the section is locked (adult lock
+     * plan v3): the scene itself, or the gallery collection it shows. Every start path refuses it.
+     */
+    fun hiddenNow(def: SceneDef, params: List<Int>): Boolean =
+        io.github.bogdanr.polyorama.core.adult.AdultLabels.sceneHidden(def.id) ||
+            gallerySlot(def, params)?.let { io.github.bogdanr.polyorama.core.adult.AdultLabels.galleryHidden(it) } == true
+
+    /** [params] with a hidden gallery collection replaced by the first one that may show (for automatic starts). */
+    fun visibleParams(def: SceneDef, params: List<Int>): List<Int> {
+        val slot = gallerySlot(def, params) ?: return params
+        if (!io.github.bogdanr.polyorama.core.adult.AdultLabels.galleryHidden(slot)) return params
+        val i = def.index("collection")
+        val s = def.settings[i]
+        val ok = s.options.indices.firstOrNull { !skipOption(def, s.key, s.options[it]) } ?: 0
+        return def.normalize(params).toMutableList().also { it[i] = ok }
+    }
 
     /**
      * "Music visuals" (plan kinect-instruments-v5 M1.2, owner 2026-10-17): projectM on every wall,

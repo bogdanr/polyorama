@@ -1,0 +1,215 @@
+package io.github.bogdanr.polyorama.remote
+
+import android.os.Handler
+import android.os.Looper
+import org.json.JSONObject
+
+/**
+ * The room as the phone sees it (phone UI plan v4): one poller shared by every tab, so the tabs
+ * only render and never fetch on their own.
+ *
+ *   room     `GET /api/remote/room` every 2.5 s while the app is in front
+ *   catalog  `GET /api/catalog` at start, when the running item changes, and every 20 s
+ *   media    `GET /api/media` of the wall the keys point at, with every room poll
+ *   walls    `GET /api/u/<unit>/api/status` every third poll: the room answer only carries the
+ *            paired wall's lamp, so the others' lamp and temperature come from their own status
+ *
+ * Power taps are optimistic: the wall's tile flips at once and the poll confirms (or rolls back)
+ * a few seconds later.
+ */
+object RoomModel {
+    data class Wall(val lampOn: Boolean?, val tempC: Int?)
+
+    var room: JSONObject? = null; private set
+    /** The room's own name ("Living room", home-rooms plan v3), from `/api/info`. */
+    var roomName: String = ""; private set
+    var catalog: JSONObject? = null; private set
+    var media: JSONObject? = null; private set
+    /** False after a room poll got no answer from any wall (the connection banner). */
+    var connected = true; private set
+    /** True once the first room answer arrived (before that the tabs show skeletons). */
+    var loaded = false; private set
+
+    private val walls = HashMap<String, Wall>()
+    private val optimistic = HashMap<String, Pair<Boolean, Long>>()
+    private val listeners = LinkedHashSet<() -> Unit>()
+    private val main = Handler(Looper.getMainLooper())
+    private var running = false
+    private var ticks = 0
+    private var lastCatalogMs = 0L
+    private var lastRunning: String? = null
+    private var inFlight = false
+
+    private val tick = object : Runnable {
+        override fun run() {
+            poll()
+            main.postDelayed(this, 2500)
+        }
+    }
+
+    fun listen(l: () -> Unit) { listeners += l }
+    fun unlisten(l: () -> Unit) { listeners -= l }
+    private fun changed() = listeners.toList().forEach { it() }
+
+    fun start() {
+        if (running) return
+        running = true
+        main.post(tick)
+    }
+
+    fun stop() {
+        running = false
+        main.removeCallbacks(tick)
+    }
+
+    /** Poll now (after a command), without waiting for the next tick. */
+    fun refresh(catalogToo: Boolean = false) {
+        if (catalogToo) lastCatalogMs = 0
+        main.removeCallbacks(tick)
+        main.postDelayed(tick, 350)
+    }
+
+    fun forget() {
+        room = null; catalog = null; media = null; roomName = ""; loaded = false; connected = true
+        walls.clear(); optimistic.clear()
+    }
+
+    private fun poll() {
+        if (inFlight) return
+        inFlight = true
+        Net.get("/api/remote/room") { r ->
+            inFlight = false
+            if (r == null || !r.has("units")) {
+                if (connected) { connected = false; changed() }
+                return@get
+            }
+            connected = true
+            loaded = true
+            room = r
+            ticks++
+            val now = System.currentTimeMillis()
+            val run = r.str("running").ifEmpty { null }
+            if (catalog == null || run != lastRunning || now - lastCatalogMs > 20_000) {
+                lastRunning = run
+                lastCatalogMs = now
+                Net.get("/api/catalog") { c -> if (c != null) { catalog = c; changed() } }
+                Net.get("/api/info") { i -> i?.str("room_name")?.takeIf { it.isNotEmpty() }?.let { roomName = it; changed() } }
+            }
+            // An offline target would hold an IO thread for the whole timeout on every poll.
+            val t = targetUnit()
+            if (t == null || online(t)) Net.get(Net.relay(relayFor(t?.str("unit")), "/api/media")) { m -> media = m; changed() }
+            else media = null
+            if (ticks % 3 == 1) pollWalls()
+            changed()
+        }
+    }
+
+    private fun pollWalls() {
+        val self = room?.str("unit").orEmpty()
+        for (u in units()) {
+            val id = u.str("unit")
+            if (id.isEmpty() || !u.optBoolean("online", true)) continue
+            Net.get(Net.relay(if (id == self) "" else id, "/api/status")) { s ->
+                if (s == null) return@get
+                val lamp = s.optJSONObject("lamp")
+                val mc = s.optJSONObject("power")?.optInt("cpu_mc", 0) ?: 0
+                walls[id] = Wall(lamp?.optBoolean("on", true), if (mc > 0) mc / 1000 else null)
+                changed()
+            }
+        }
+    }
+
+    // ---- reading -------------------------------------------------------------------------------
+
+    fun units(): List<JSONObject> {
+        val a = room?.optJSONArray("units") ?: return emptyList()
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.sortedBy { it.num("wall", 0) }
+    }
+
+    fun selfUnit(): String = room?.str("unit").orEmpty()
+
+    fun targetWall(): Int = room?.num("target", -1) ?: -1
+
+    fun targetUnit(): JSONObject? = units().firstOrNull { it.num("wall", -1) == targetWall() }
+
+    /** `""` for the paired wall (a direct call), its unit id otherwise (relayed). */
+    fun relayFor(unit: String?): String = if (unit.isNullOrEmpty() || unit == selfUnit()) "" else unit
+
+    fun lampOn(u: JSONObject): Boolean {
+        val id = u.str("unit")
+        optimistic[id]?.let { (on, until) -> if (System.currentTimeMillis() < until) return on else optimistic.remove(id) }
+        u.optJSONObject("lamp")?.let { return it.optBoolean("on", true) }
+        return walls[id]?.lampOn ?: true
+    }
+
+    fun tempC(u: JSONObject): Int? = walls[u.str("unit")]?.tempC
+
+    fun online(u: JSONObject) = u.optBoolean("online", true)
+
+    fun litCount(): Int = units().count { online(it) && lampOn(it) }
+
+    fun items(): List<JSONObject> {
+        val a = catalog?.optJSONArray("items") ?: return emptyList()
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+    }
+
+    fun runningId(): String? = room?.str("running")?.ifEmpty { null }
+
+    /** The running catalogue item, or null when the walls show the ambient field. */
+    fun runningItem(): JSONObject? {
+        val id = runningId() ?: return null
+        return items().firstOrNull { it.str("id") == id }
+    }
+
+    fun moodLabel(id: String): String {
+        val a = catalog?.optJSONArray("moods") ?: return id.replaceFirstChar { it.uppercase() }
+        for (i in 0 until a.length()) {
+            val m = a.optJSONObject(i) ?: continue
+            if (m.str("id") == id) return m.str("label", id)
+        }
+        return id.replaceFirstChar { it.uppercase() }
+    }
+
+    /** The first media session of the target wall (title/artist/app), or null. */
+    fun session(): JSONObject? = media?.optJSONArray("sessions")?.optJSONObject(0)
+
+    // ---- commands ------------------------------------------------------------------------------
+
+    /** One wall's lamp, optimistic: the tile flips now, [done] gets the wall's answer. */
+    fun power(u: JSONObject, on: Boolean, done: (JSONObject?) -> Unit) {
+        val id = u.str("unit")
+        optimistic[id] = on to System.currentTimeMillis() + 8000
+        changed()
+        Net.post(Net.relay(relayFor(id), "/api/power?state=${if (on) "wake" else "standby"}")) { r ->
+            val refused = r == null || r.optBoolean("ok", true) == false || r.has("error")
+            if (refused) optimistic.remove(id) else walls[id] = Wall(on, walls[id]?.tempC)
+            changed()
+            refresh()
+            done(r)
+        }
+    }
+
+    /**
+     * Every online wall, one `/api/power` each: a `remote` phone token may not run group actions
+     * (`PhonePolicy`), and per-wall calls also say which wall refused and why. [done] gets the
+     * refusals as "Name: reason" (empty = every wall did it).
+     */
+    fun powerAll(on: Boolean, done: (List<String>) -> Unit) {
+        val targets = units().filter { online(it) && lampOn(it) != on }
+        if (targets.isEmpty()) { done(emptyList()); return }
+        val refusals = ArrayList<String>()
+        var left = targets.size
+        for (u in targets) power(u, on) { r ->
+            val refused = r == null || r.optBoolean("ok", true) == false || r.has("error")
+            if (refused) refusals += "${u.str("name", "Wall ${u.num("wall") + 1}")}: " +
+                (r?.str("result")?.ifEmpty { null } ?: r?.str("error")?.ifEmpty { null } ?: "no answer")
+            if (--left == 0) done(refusals)
+        }
+    }
+
+    /** Flash the wall's number on one projector (or every one with [u] null). */
+    fun identify(u: JSONObject?) {
+        val list = if (u == null) units().filter { online(it) } else listOf(u)
+        for (w in list) Net.post(Net.relay(relayFor(w.str("unit")), "/api/identify"))
+    }
+}

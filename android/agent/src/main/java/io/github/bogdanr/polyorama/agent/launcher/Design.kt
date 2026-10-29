@@ -112,7 +112,9 @@ enum class Icon {
     // Games (plan kinect-pong-game v4): two paddles and a ball.
     PONG,
     // Varmints (plan city-varmints v2): a beetle seen from above.
-    BUG;
+    BUG,
+    // Stick Fight (plan kinect-stick-fight v4): two stick men, the left one punching.
+    FIGHT;
 
     fun draw(c: Canvas, r: RectF, paint: Paint) {
         val s = r.width() / 100f
@@ -311,6 +313,19 @@ enum class Icon {
                     c.drawLine(70f, y, 90f, y - 8f, p)
                 }
                 c.drawLine(44f, 12f, 34f, 4f, p); c.drawLine(56f, 12f, 66f, 4f, p)
+            }
+            // Two stick men face to face; the left one's punch reaches the right one's head.
+            FIGHT -> {
+                c.drawCircle(24f, 24f, 8f, p); c.drawCircle(76f, 26f, 8f, p)
+                c.drawLine(24f, 32f, 26f, 60f, p); c.drawLine(76f, 34f, 74f, 60f, p)
+                c.drawLine(26f, 60f, 16f, 86f, p); c.drawLine(26f, 60f, 36f, 86f, p)
+                c.drawLine(74f, 60f, 64f, 86f, p); c.drawLine(74f, 60f, 84f, 86f, p)
+                path.moveTo(25f, 40f); path.lineTo(44f, 34f); path.lineTo(62f, 28f)
+                c.drawPath(path, p)
+                path.reset(); path.moveTo(25f, 42f); path.lineTo(34f, 50f); path.lineTo(36f, 38f)
+                c.drawPath(path, p)
+                path.reset(); path.moveTo(75f, 42f); path.lineTo(64f, 46f); path.lineTo(66f, 36f)
+                c.drawPath(path, p)
             }
         }
         c.restore()

@@ -36,9 +36,13 @@ import kotlin.math.roundToInt
  * ([Gallery.artFrame]), each in the collection's frame and passepartout, never cropped, with its
  * label beside it (or under it when the column is narrow).
  *
- * The label is plain white text straight on the wall (the projected black): title in an italic
- * serif, artist and year, a few lines of description, the credit dimmer. It is as small as stays
- * readable from the room, so the work comes first. Each label is drawn once into a texture.
+ * The label is plain white text straight on the wall (the projected black): artist, title in an
+ * italic serif and year, then a few lines of description, dimmer. It is as small as
+ * stays readable from the room, so the work comes first. Each label is drawn once into a texture.
+ *
+ * The look and the texts come from [io.github.bogdanr.polyorama.agent.gallery.ArtStore.shown]
+ * every frame, so an edit in the web UI shows on the walls while it is made; the works played
+ * (and their order) stay those of the run's pack until it is saved.
  *
  * Changes come from the same shared [ChangeSchedule] as photos (one work at a time in the room).
  * A work fades out completely, then the next one fades in: frames differ in size, so they can't
@@ -63,6 +67,8 @@ class ArtDraw(private val ctx: Context, private val host: GalleryDraw) {
     private var widthCm = 0
     private var widthAtMs = 0L
     private var bottomCm = 0
+    /** This picture's height on the wall: measured (room), else the room's `picture_h_cm`. */
+    private var pictureHcm = 150.0
     @Volatile private var animating = false
 
     private class Slot {
@@ -122,13 +128,17 @@ class ArtDraw(private val ctx: Context, private val host: GalleryDraw) {
         }
         val f = feed ?: return 0
         val ld = loader ?: return 0
+        // The texts' language can change while the collection runs: the labels follow (their key holds it).
+        f.lang = def.option(p, "lang").takeIf { it == "en" || it == "ro" } ?: SceneText.lang(ctx)
         val pack = f.pack
         if (pack == null) {
             GalleryStats.update(f, ld, 0, 0)
             val msg = host.messageFor(f, svc) ?: return 0
             return host.drawMessage(msg, s, w, h, 0, Gallery.brightness(def.option(p, "brightness")))
         }
-        val look = pack.look
+        // Look and texts as edited right now (live preview, or a save the feed hasn't dealt yet).
+        val shown = svc.art.shown(pack.id) ?: pack
+        val look = shown.look
         val count = look.perWall.coerceIn(1, ArtLook.MAX_PER_WALL)
         val interval = Gallery.clusterStepMs(Gallery.artIntervalMs(def.option(p, "pace"), look.paceS), s.walls)
         GalleryStats.stepMs = interval
@@ -139,7 +149,7 @@ class ArtDraw(private val ctx: Context, private val host: GalleryDraw) {
             states = Array(count) { Slot() }
         }
         val sch = schedule ?: return 0
-        ld.maxLongPx = (Gallery.largestArtPx(count, w, h, look.height.toFloat()) * 1.1f).roundToInt().coerceAtLeast(256)
+        ld.maxLongPx = (Gallery.largestArtPx(count, w, h, (look.height ?: shown.autoHeight(pictureHcm)).toFloat()) * 1.1f).roundToInt().coerceAtLeast(256)
         ld.uploadOne()
 
         val dt = if (lastT.isNaN()) 0.0 else (tS - lastT).coerceIn(0.0, 1.0)
@@ -165,7 +175,7 @@ class ArtDraw(private val ctx: Context, private val host: GalleryDraw) {
         val introLeftMs = INTRO_MS - (nowMs - s.t0Ms)
         if (look.intro && introLeftMs > 0 && s.wall == SkyLayout.heroWall(s.walls) && states.none { it.shown != null }) {
             animating = true
-            return drawIntro(pack, f.lang, w, h, vao, ((nowMs - s.t0Ms) / 1000.0), introLeftMs / 1000.0,
+            return drawIntro(shown, f.lang, w, h, vao, ((nowMs - s.t0Ms) / 1000.0), introLeftMs / 1000.0,
                 Gallery.brightness(def.option(p, "brightness")))
         }
 
@@ -201,6 +211,8 @@ class ArtDraw(private val ctx: Context, private val host: GalleryDraw) {
             val spot = try { svc.roomOrNull?.mySpot() } catch (e: Exception) { null }
             widthCm = spot?.widthCm ?: 0
             bottomCm = spot?.bottomCm ?: 0
+            pictureHcm = if (widthCm > 0) widthCm.toDouble() * h / w
+                else svc.settings.effective("picture_h_cm")?.toDoubleOrNull() ?: 150.0
         }
         // The museum's centre line (145 cm), when the room knows where this picture sits.
         val eyeLine = if (widthCm > 0 && bottomCm > 0) {
@@ -224,10 +236,11 @@ class ArtDraw(private val ctx: Context, private val host: GalleryDraw) {
             }
             if (alpha <= 0.002) continue
             val photo = ld.get(id)?.takeIf { it.tex != 0 } ?: continue
-            val item = pack.item(id) ?: continue
+            val item = shown.item(id) ?: pack.item(id) ?: continue
             val il = item.frame // a `period` frame resolved for this work
             val af = Gallery.artFrame(count, i, photo.aspect, il.mouldShown.toFloat(), il.matShown.toFloat(), il.label, il.labelSize.toFloat(), w, h,
-                if (real) item.sizeCm?.first ?: 0.0 else 0.0, if (real) widthCm.toDouble() else 0.0, il.height.toFloat(),
+                if (real) item.sizeCm?.first ?: 0.0 else 0.0, if (real) pictureHcm * w / h else 0.0,
+                (il.height ?: shown.autoHeight(pictureHcm)).toFloat(),
                 il.slipShown.toFloat(), eyeLine)
             val full = Salon.Crop(0f, 0f, 1f, 1f)
             val gain = gain(look.tone, photo.lumaMean, photo.lumaP95)
@@ -237,7 +250,7 @@ class ArtDraw(private val ctx: Context, private val host: GalleryDraw) {
             n++
             val box = af.label ?: continue
             var lab = labels[id]
-            val lk = "${box.w}|${af.labelBelow}|${af.scale}|${il.labelSize}|${f.lang}"
+            val lk = "${box.w}|${af.labelBelow}|${af.scale}|${il.labelSize}|${f.lang}|${shown.sha}"
             if (lab == null || lab.key != lk) {
                 if (newLabel) continue // one label texture per frame, like photo uploads
                 lab?.let { orphans += it.tex }
@@ -344,7 +357,9 @@ class ArtDraw(private val ctx: Context, private val host: GalleryDraw) {
         val sans = if (body >= 19f) Fonts.light(ctx) else Fonts.regular(ctx)
         val pTitle = paint(Fonts.serifItalic(ctx), title, 1f)
         val pMeta = paint(Fonts.regular(ctx), body * 0.86f, 1f).apply { letterSpacing = 0.1f }
-        val pBody = paint(sans, body, 1f)
+        // The description a step back from artist and title (owner, 2026-10-29): dimmer, not
+        // smaller (smaller has too few pixels at 720p).
+        val pBody = paint(sans, body, DESC_WHITE)
 
         // Museum order (owner, 2026-10-27): ARTIST, *Title*, date, then the text. No credit or size.
         val dated = listOf(item.titleText(lang), item.year).filter { it.isNotBlank() }.joinToString(", ")
@@ -413,6 +428,8 @@ class ArtDraw(private val ctx: Context, private val host: GalleryDraw) {
         /** Text sizes in wall units (the wall is 720 high): ~2% of the wall for the body. */
         const val BODY = 14.5f
         const val TITLE = 21f
+        /** The description's brightness (the web preview uses the same). */
+        const val DESC_WHITE = 0.7f
 
         // A label quad, premultiplied white text (the bitmap's alpha carries the glyphs).
         const val FS_LABEL = """#version 300 es

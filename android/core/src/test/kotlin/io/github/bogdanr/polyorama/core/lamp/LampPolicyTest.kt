@@ -124,4 +124,71 @@ class LampPolicyTest {
         assertEquals(OnArrival.LIGHT, OnArrival.of("light"))
         assertEquals(listOf("off", "resume", "light"), OnArrival.ids)
     }
+
+    // ---- hot in the dark (dark pause D2) --------------------------------------------------------
+
+    @Test fun hotDarkShedsThenUnsheds() {
+        val h = LampPolicy.HotDark()
+        assertEquals(LampPolicy.HotDark.Action.NONE, h.update(true, 74_000, 0, 0))
+        assertEquals(LampPolicy.HotDark.Action.SHED, h.update(true, 76_000, 1000, 0))
+        assertEquals(LampPolicy.HotDark.Action.NONE, h.update(true, 72_000, 2000, 0)) // hysteresis
+        assertEquals(LampPolicy.HotDark.Action.UNSHED, h.update(true, 69_000, 3000, 0))
+    }
+
+    @Test fun hotDarkRelightsOnlyAfterAMinuteAt85() {
+        val h = LampPolicy.HotDark()
+        h.update(true, 86_000, 0, 0) // shed
+        assertEquals(LampPolicy.HotDark.Action.NONE, h.update(true, 86_000, 59_000, 0))
+        assertEquals(LampPolicy.HotDark.Action.NONE, h.update(true, 84_000, 60_000, 0)) // dipped: clock restarts
+        assertEquals(LampPolicy.HotDark.Action.NONE, h.update(true, 86_000, 61_000, 0))
+        assertEquals(LampPolicy.HotDark.Action.RELIGHT, h.update(true, 86_000, 121_000, 0))
+        assertTrue(h.relit)
+    }
+
+    @Test fun hotDarkRedarksWhenCoolUnlessUsed() {
+        val h = LampPolicy.HotDark()
+        h.update(true, 90_000, 0, 0); h.update(true, 90_000, 60_000, 0)
+        h.noteRelit(60_000)
+        assertEquals(LampPolicy.HotDark.Action.NONE, h.update(false, 75_000, 70_000, 60_000))
+        assertEquals(LampPolicy.HotDark.Action.REDARK, h.update(false, 69_000, 80_000, 60_000))
+        assertFalse(h.relit)
+
+        val used = LampPolicy.HotDark()
+        used.update(true, 90_000, 0, 0); used.update(true, 90_000, 60_000, 0)
+        used.noteRelit(60_000)
+        assertEquals(LampPolicy.HotDark.Action.NONE, used.update(false, 69_000, 80_000, 75_000)) // a key
+        assertFalse(used.relit)
+        assertEquals(LampPolicy.HotDark.Action.NONE, used.update(false, 60_000, 90_000, 75_000))
+    }
+
+    @Test fun hotDarkResetsWhenLit() {
+        val h = LampPolicy.HotDark()
+        h.update(true, 80_000, 0, 0)
+        assertTrue(h.shed)
+        h.update(false, 80_000, 1000, 0)
+        assertFalse(h.shed)
+    }
+
+    @Test fun hotDarkNeverRelightsWhereTheFanCoolsAlone() {
+        val h = LampPolicy.HotDark(relight = false)
+        h.update(true, 90_000, 0, 0)
+        assertEquals(LampPolicy.HotDark.Action.NONE, h.update(true, 90_000, 120_000, 0))
+    }
+
+    @Test fun fanCoolOnAtCriticalOffTenBelowWarning() {
+        val f = LampPolicy.FanCool()
+        assertEquals(null, f.update(true, 84_000, 78_000, 85_000))
+        assertEquals(true, f.update(true, 85_000, 78_000, 85_000))
+        assertEquals(null, f.update(true, 75_000, 78_000, 85_000)) // between: keeps running
+        assertEquals(null, f.update(true, 68_001, 78_000, 85_000))
+        assertEquals(false, f.update(true, 68_000, 78_000, 85_000))
+        assertEquals(null, f.update(true, 80_000, 78_000, 85_000)) // off until critical again
+    }
+
+    @Test fun fanCoolStepsAsideWhenLit() {
+        val f = LampPolicy.FanCool()
+        assertEquals(true, f.update(true, 90_000, 78_000, 85_000))
+        assertEquals(null, f.update(false, 90_000, 78_000, 85_000))
+        assertFalse(f.on)
+    }
 }

@@ -10,9 +10,10 @@ import kotlin.math.sin
 /**
  * Where a stop-and-go traveller is at one instant of its route. [dist] is px along the route,
  * [move] the current speed as a fraction of the dash's cruise speed (0 = stopped), [stillS] how
- * long it has been stopped (0 while moving), [endS] when the whole route is done.
+ * long it has been stopped (0 while moving), [endS] when the whole route is done, [pauseS] how long
+ * the current stop lasts in all (0 while moving), so a creature can get ready before it goes.
  */
-class Progress(val dist: Double, val move: Double, val stillS: Double, val endS: Double)
+class Progress(val dist: Double, val move: Double, val stillS: Double, val endS: Double, val pauseS: Double = 0.0)
 
 /**
  * How real animals cross a wall (owner, 2026-10-28: "they just slide across the screen"). Nothing
@@ -46,7 +47,7 @@ object Motion {
                 val long = Rnd.unit(seed, slot, salt + 3 * i) < longP
                 val base = if (long) pauseS[1] else pauseS[0]
                 val pause = base * (0.6 + 0.8 * Rnd.unit(seed, slot, salt + 3 * i + 1))
-                if (found == null && t < at + pause) found = Progress(dist, 0.0, t - at, 0.0)
+                if (found == null && t < at + pause) found = Progress(dist, 0.0, t - at, 0.0, pause)
                 at += pause
             }
             val want = dist + (dashM[0] + (dashM[1] - dashM[0]) * Rnd.unit(seed, slot, salt + 3 * i + 2)) *
@@ -63,7 +64,7 @@ object Motion {
             i++
         }
         val f = found ?: Progress(span, 0.0, t - at, at)
-        return Progress(minOf(f.dist, span), f.move, f.stillS, at)
+        return Progress(minOf(f.dist, span), f.move, f.stillS, at, f.pauseS)
     }
 
     /** Distance fraction 0..1 of a trapezoid speed profile at time fraction [u]. */
@@ -129,6 +130,18 @@ object Motion {
             k++
         }
         return null
+    }
+
+    /**
+     * A hovering wasp's darts: it holds a spot, then jumps a little to the next, every [periodS]
+     * seconds, quick out and settled again. Returns the offset as (x, y) in -1..1; continuous in t.
+     */
+    fun hover(seed: Long, slot: Long, t: Double, periodS: Double): DoubleArray {
+        val k = floor(t / periodS).toLong()
+        val u = t / periodS - k
+        val e = settle(u, 0.3)
+        fun at(i: Long, axis: Long) = 2.0 * Rnd.unit(seed, slot, 10_000L + 2L * i + axis) - 1.0
+        return doubleArrayOf(at(k - 1, 0) + (at(k, 0) - at(k - 1, 0)) * e, at(k - 1, 1) + (at(k, 1) - at(k - 1, 1)) * e)
     }
 
     /** [a] turned toward [b] by [k] (0..1) the short way round. */

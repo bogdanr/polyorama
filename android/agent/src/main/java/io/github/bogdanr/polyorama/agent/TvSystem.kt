@@ -90,6 +90,18 @@ object TvSystem {
         }.onFailure { fwError = "setPowerOnMode: ${it.javaClass.simpleName}: ${it.message}" }.getOrNull()
     }
 
+    /**
+     * PQ 19 = 1 through the vendor class (`setBacklightEnable(true)` = `setPQValue(19, 1)`, read
+     * from the HY450's com.softwinner.tv.jar). Used on the HY450, whose raw codes below 135 are
+     * not verified (`getPictureMode` answers HwBinder -61 there). Null when unavailable.
+     */
+    fun fwLightOn(ctx: Context): Int? {
+        val m = fwManager(ctx) ?: return null
+        return runCatching {
+            fwClass!!.getMethod("setBacklightEnable", Boolean::class.javaPrimitiveType).invoke(m, true) as Int
+        }.onFailure { fwError = "setBacklightEnable: ${it.javaClass.simpleName}: ${it.message}" }.getOrNull()
+    }
+
     /** Raw u-boot variable (e.g. BOOTMODE), for verification and for the last-resort write. */
     fun envGet(ctx: Context, key: String): String? {
         val m = fwManager(ctx) ?: return null

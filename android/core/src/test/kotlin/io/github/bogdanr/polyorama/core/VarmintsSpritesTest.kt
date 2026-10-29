@@ -77,6 +77,25 @@ class VarmintsSpritesTest {
         assertTrue(s.frameAt(-0.3) in 0 until 8)
     }
 
+    /**
+     * CC-BY needs a visible credit: every sprite that is not CC0 names a real author (not the
+     * model's file name, which is what the harness falls back to) and is listed in CREDITS.md.
+     */
+    @Test
+    fun attributionSpritesAreCredited() {
+        val json = File(assets, "LICENCES.json").readText()
+        val credits = File(assets, "CREDITS.md").let { assertTrue(it.isFile, "missing ${it.path}"); it.readText() }
+        for (s in VarmintsSprites.parse(indexText())) {
+            if (s.licence == "CC0") continue
+            val block = Regex("\"${Regex.escape(s.id)}\"\\s*:\\s*\\{([^}]*)}").find(json)!!.groupValues[1]
+            val author = Regex("\"author\"\\s*:\\s*\"([^\"]*)\"").find(block)?.groupValues?.get(1).orEmpty()
+            assertTrue(author.isNotBlank() && !Regex("\\.(glb|gltf|blend|fbx)$").containsMatchIn(author),
+                "${s.id} (${s.licence}): author '$author' is not a person; pass --author")
+            assertTrue(credits.contains("`${s.id}`") && credits.contains(author),
+                "${s.id} (${s.licence}) is not credited in CREDITS.md")
+        }
+    }
+
     @Test
     fun budgetFlagsAnOversizeFile() {
         val s = VarmintsSprites.parse("a rat side 1 1 1 1 1 0 0 a.webp CC0").single()

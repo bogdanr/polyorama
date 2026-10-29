@@ -173,7 +173,7 @@ object SettingsRegistry {
         /** Section headings, in the same one source (settings-ia plan v1). */
         val label: Map<String, String> = mapOf(
             IDENTITY to "Name & language", WALLS to "Walls & layout", IDLE to "When idle",
-            LAMP to "Sun & Moon", GAMES to "Pong", MUSIC to "Music", ADULT to "Adult",
+            LAMP to "Sun & Moon", GAMES to "Games", MUSIC to "Music", ADULT to "Adult",
             PICTURE to "Picture", POSITION to "Position", APPS to "Apps", SAFETY to "Heat limits",
             PRESENCE to "Presence", INTERACTION to "Interaction", ALIGNMENT to "Alignment",
             WIFI to "Wi-Fi", DROPS to "When a wall drops", TIME to "Time", SERVERS to "Servers",
@@ -201,6 +201,10 @@ object SettingsRegistry {
         // Where the menu's mood bar sits (menu plan v8): left/right change the mood in one press.
         SettingDef("menu_bar", C, E, "launcher", "bottom", listOf("bottom", "top", "left", "right"),
             category = R, section = Section.WALLS, order = 20),
+        // How tall a wall's picture is when the room has no measured width (art gallery: works hang
+        // sized from their real size against it; owner, 2026-10-29). Measured pictures win.
+        SettingDef("picture_h_cm", C, N, "launcher", "150", min = 60, max = 400, note = "note_picture_h_cm",
+            category = R, section = Section.WALLS, order = 30),
         SettingDef("idle", C, E, "launcher", "ambient", listOf("ambient", "clock", "black"),
             category = R, section = Section.IDLE, order = 10),
         SettingDef("idle_min", C, N, "launcher", "5", min = 0, max = 120,
@@ -237,6 +241,11 @@ object SettingsRegistry {
             category = R, section = Section.GAMES, order = 30),
         SettingDef("pong_bot", C, SettingDef.Type.BOOL, "games", "true", note = "note_pong_bot",
             category = R, section = Section.GAMES, order = 40),
+        // Stick Fight (plan kinect-stick-fight v4, 4.2): best of 1/3/5 rounds, the training dummy.
+        SettingDef("fight_rounds", C, E, "games", "3", listOf("1", "3", "5"),
+            category = R, section = Section.GAMES, order = 50),
+        SettingDef("fight_bot", C, SettingDef.Type.BOOL, "games", "true", note = "note_fight_bot",
+            category = R, section = Section.GAMES, order = 60),
         // Music visuals (plan kinect-instruments-v5 M1.3): the favourite visuals, one list for every
         // wall (preset file names joined by '|', MusicSync.favsValue). Set by the picker, not a form.
         SettingDef("music_favs", C, SettingDef.Type.TEXT, "music", "", min = 0, max = 4000,
@@ -392,11 +401,15 @@ object SettingsRegistry {
     val title: Map<String, String> = mapOf(
         // Room
         "cluster_name" to "Room name", "lang" to "Language", "display" to "Display layout",
-        "menu_bar" to "Menu bar", "idle" to "When idle", "idle_min" to "Fade after",
+        "menu_bar" to "Menu bar", "picture_h_cm" to "Picture height", "idle" to "When idle", "idle_min" to "Fade after",
         "standby_idle_min" to "Lamp off after", "presence_on" to "On arrival",
         "lamp_sun_style" to "Sun look", "lamp_moon_phase" to "Moon phase",
         "pong_difficulty" to "Difficulty", "pong_points" to "Points to win",
         "pong_colors" to "Colours", "pong_bot" to "Auto-play", "music_favs" to "Favourites",
+        "flora_jungle_mix" to "Jungle plants",
+        "adult_presence" to "Start on arrival", "adult_presence_min_people" to "Adults needed",
+        "adult_presence_window" to "Hours", "adult_ha_unlock" to "Home Assistant may unlock",
+        "fight_rounds" to "Stick Fight rounds", "fight_bot" to "Stick Fight dummy",
         // Projectors
         "name" to "Name", "wall" to "Wall number", "power_on" to "Power on",
         "pic_mode" to "Picture mode", "brightness" to "Brightness", "contrast" to "Contrast",
@@ -410,10 +423,12 @@ object SettingsRegistry {
         "kinect_gestures" to "Gestures", "kinect_exp_people" to "People",
         "kinect_exp_posture" to "Posture", "kinect_exp_walls" to "Walls",
         "kinect_tilt" to "Tilt", "kinect_calib_check" to "Check alignment",
+        "kinect_camera" to "Camera for the NVR",
         // Connection
         "wifi_keepalive" to "Wi-Fi keepalive", "net_diag" to "Show drop hint",
         "net_diag_corner" to "Hint corner", "tz" to "Time zone", "ntp_host" to "Time server",
-        "immich_url" to "Photo server",
+        "immich_url" to "Photo server", "art_cache_mb" to "Offline art",
+        "frigate_url" to "Frigate server", "frigate_camera" to "Frigate camera name",
         // System
         "cluster_auto_join" to "Join automatically",
     )

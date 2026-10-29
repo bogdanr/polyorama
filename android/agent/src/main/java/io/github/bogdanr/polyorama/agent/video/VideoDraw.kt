@@ -132,7 +132,8 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
     private fun reloadIfNeeded() {
         if (loadedGen == VideoLibrary.generation) return
         loadedGen = VideoLibrary.generation
-        book = VideoLibrary.readBook(ctx)
+        // Adult lock plan v3: while locked, 18+ clips don't exist for the player.
+        book = VideoLibrary.readBook(ctx).playable(::playable) ?: VideoBook.EMPTY
         val cur = book.current()
         // An edit from the web UI (crop, in/out, look, placement) rewrites the book but keeps the
         // same file: take the new clip object without restarting the clock, or the wall would keep
@@ -148,14 +149,15 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
 
     /** Load [c] (or the book's current clip) and start its clock. */
     private fun pick(c: VideoClip?, s: SceneView.Snap?) {
-        val next = if (c == null) book.current() else book.advanced().current()
+        val moved = if (c == null) book else book.advanced(::playable)
+        val next = moved?.current()
         if (next == null) {
             clip = null
             gl.stop()
             stopAudio()
             return
         }
-        if (c != null) book = book.advanced()
+        book = moved
         clip = next
         durS = VideoLibrary.duration(ctx, next.file)
         val size = VideoLibrary.size(ctx, next.file)
@@ -166,6 +168,8 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
         freeze = 0f
         startAudio(next, s)
     }
+
+    private fun playable(c: VideoClip) = !io.github.bogdanr.polyorama.core.adult.AdultLabels.videoHidden(c.file)
 
     // --- look -----------------------------------------------------------------------------
 

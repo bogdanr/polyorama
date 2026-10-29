@@ -27,6 +27,10 @@ object MoodSound {
     private var target = 0f
     private var volume = 1f
     private var t0Ms = 0L
+    /** Paused by the dark pause (lamp off, Android awake), resumed in place. */
+    private var paused = false
+
+    init { io.github.bogdanr.polyorama.agent.Dark.listen { level -> h.post { dark(level > 0) } } }
 
     /** Called with every snap the wall plays (and null when it stops or covers). */
     fun play(s: SceneView.Snap?) = h.post { apply(s) }
@@ -67,6 +71,7 @@ object MoodSound {
             mp.start()
             player = mp; volume = vol; t0Ms = sceneT0; gain = 0f
             fadeTo(1f) {}
+            if (io.github.bogdanr.polyorama.agent.Dark.on) dark(true)
         } catch (e: Exception) {
             AgentLog.add("moods: sound $k: ${e.javaClass.simpleName}: ${e.message}")
             release()
@@ -90,9 +95,27 @@ object MoodSound {
         step.run()
     }
 
+    /** Pause in place; back on the shared show time, so every wall still plays the same moment. */
+    private fun dark(on: Boolean) {
+        val mp = player ?: return
+        if (on && !paused) {
+            runCatching { mp.pause() }
+            paused = true
+        } else if (!on && paused) {
+            paused = false
+            runCatching {
+                val len = mp.duration.takeIf { it > 0 } ?: 1
+                val now = AgentService.instance?.showMs() ?: System.currentTimeMillis()
+                mp.seekTo(((now - t0Ms).coerceAtLeast(0) % len).toInt())
+                mp.start()
+            }
+        }
+    }
+
     private fun release() {
         player?.let { runCatching { it.stop() }; it.release() }
         player = null
+        paused = false
     }
 
     private val FADE = Any()

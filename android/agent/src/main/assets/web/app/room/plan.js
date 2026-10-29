@@ -6,7 +6,7 @@
 import { html, useEffect, useRef } from '../../vendor/preact-htm.js'
 import { t, LANG } from '../core/i18n.js'
 
-export function PlannerFrame({ tab, hidden }) {
+export function PlannerFrame({ tab, hidden, roomId, frameUnit, homeId, unavailable }) {
   const ref = useRef(null)
   const first = useRef(tab)
   useEffect(() => {
@@ -17,7 +17,7 @@ export function PlannerFrame({ tab, hidden }) {
   useEffect(() => { if (!hidden) ref.current?.contentWindow?.postMessage({ polyorama: 'planner' }, location.origin) }, [hidden])
   return html`<div class="plannerwrap" hidden=${hidden}>
     <iframe ref=${ref} class="plannerframe" title=${t('web_pg_plan3d')}
-      src=${`planner/index.html?embed=1&lang=${LANG}${first.current ? '#tab=' + first.current : ''}`} />
+      src=${`planner/index.html?${new URLSearchParams({ embed: 1, lang: LANG, room: roomId || '', unit: frameUnit || '', home: homeId || '', unavailable: unavailable ? 1 : 0 })}${first.current ? '#tab=' + first.current : ''}`} />
   </div>`
 }
 

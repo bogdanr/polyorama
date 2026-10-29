@@ -1,20 +1,74 @@
 {
-  "moth_a": {
-    "species": "moth",
-    "view": "front",
-    "source": "https://sketchfab.com/3d-models/cc0-oak-silkmoth-antheraea-yamamai-5e98803fdaa1419d82875213048d38a5",
+  "centipede_a": {
+    "author": "ffish.asia / floraZia.com (Chinese Red-headed Centipede, Sketchfab)",
     "licence": "CC0",
+    "note": "rendered once in Blender with render_creature.py",
+    "rendered": "2026-10-29",
+    "source": "https://sketchfab.com/3d-models/8f8d1c0305d04637b7abaf4cb54d25a8",
+    "species": "centipede",
+    "view": "top"
+  },
+  "cockroach_a": {
+    "author": "ffish.asia / floraZia.com (American Cockroach, Sketchfab)",
+    "licence": "CC0",
+    "note": "rendered once in Blender with render_creature.py",
+    "rendered": "2026-10-28",
+    "source": "https://sketchfab.com/3d-models/a2dc933f9c4f46b897fc041a1d9d3e47",
+    "species": "cockroach",
+    "view": "top"
+  },
+  "hornet_a": {
+    "author": "ffish.asia / floraZia.com (Japanese Giant Hornet, Sketchfab)",
+    "licence": "CC0",
+    "note": "rendered once in Blender with render_creature.py",
+    "rendered": "2026-10-29",
+    "source": "https://sketchfab.com/3d-models/f9c1f7e3f373491fbf01adf94ec8169e",
+    "species": "hornet",
+    "view": "top"
+  },
+  "moth_a": {
     "author": "Sketchfab CC0 scan (Oak Silkmoth, Antheraea yamamai)",
+    "licence": "CC0",
+    "note": "Sketchfab CC0 photogrammetry scan, dorsal (front) view, rendered once in Blender with render_creature.py",
     "rendered": "2026-10-20",
-    "note": "Sketchfab CC0 photogrammetry scan, dorsal (front) view, rendered once in Blender with render_creature.py"
+    "source": "https://sketchfab.com/3d-models/cc0-oak-silkmoth-antheraea-yamamai-5e98803fdaa1419d82875213048d38a5",
+    "species": "moth",
+    "view": "front"
+  },
+  "mouse_a": {
+    "author": "jc.sekinger (House Mouse, Sketchfab)",
+    "licence": "CC-BY",
+    "note": "rendered once in Blender with render_creature.py",
+    "rendered": "2026-10-28",
+    "source": "https://sketchfab.com/3d-models/house-mouse-b2737ba987794081bfb9cebc6aa6b55e",
+    "species": "mouse",
+    "view": "side"
   },
   "rat_a": {
-    "species": "rat",
-    "view": "side",
-    "source": "https://polyhaven.com/a/street_rat",
-    "licence": "CC0",
     "author": "Poly Haven",
+    "licence": "CC0",
+    "note": "Poly Haven CC0 scan, rendered once in Blender with render_creature.py",
     "rendered": "2026-10-19",
-    "note": "Poly Haven CC0 scan, rendered once in Blender with render_creature.py"
+    "source": "https://polyhaven.com/a/street_rat",
+    "species": "rat",
+    "view": "side"
+  },
+  "slug_a": {
+    "author": "Brandon Holt (Arion Rufus, Sketchfab)",
+    "licence": "CC-BY",
+    "note": "rendered once in Blender with render_creature.py; eye tips painted white (paint_spots.py --spot 12,610,11 --spot 270,610,11)",
+    "rendered": "2026-10-29",
+    "source": "https://sketchfab.com/3d-models/1777b0ce4ecb420193fe12f2cd597ebe",
+    "species": "slug",
+    "view": "top"
+  },
+  "wolfspider_a": {
+    "author": "Dreaming In Alternation 27 (Wolf Spider (Rigged), Sketchfab)",
+    "licence": "CC-BY",
+    "note": "rendered once in Blender with render_creature.py",
+    "rendered": "2026-10-29",
+    "source": "https://sketchfab.com/3d-models/6392e4cfb64d407182fdad2cea9e0abe",
+    "species": "wolfspider",
+    "view": "top"
   }
 }

@@ -5,11 +5,13 @@ import io.github.bogdanr.polyorama.agent.AgentService
 import io.github.bogdanr.polyorama.agent.Events
 import io.github.bogdanr.polyorama.agent.Json
 import io.github.bogdanr.polyorama.agent.launcher.Peers
+import io.github.bogdanr.polyorama.core.adult.AdultLabels
 import io.github.bogdanr.polyorama.core.cluster.Keys
 import io.github.bogdanr.polyorama.core.gallery.ArtPack
 import io.github.bogdanr.polyorama.core.gallery.ArtShelf
 import io.github.bogdanr.polyorama.core.mood.MoodIssue
 import io.github.bogdanr.polyorama.core.mood.MoodSync
+import android.os.SystemClock
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -69,6 +71,10 @@ class ArtStore(private val svc: AgentService) {
     /** The pack shown for [id]: the cluster's own, else the built-in. */
     fun get(id: String): ArtPack? = packs[id]
 
+    /** The pack the walls draw for [id]: an edit being previewed ([preview]), else [get]. */
+    fun shown(id: String): ArtPack? =
+        previews[id]?.takeIf { it.untilMs > SystemClock.elapsedRealtime() }?.pack ?: packs[id]
+
     /** The pack on gallery slot [slot] (`a1..a32`), if any. */
     fun bySlot(slot: String): ArtPack? = shelf[slot]?.let { packs[it] }
 
@@ -104,6 +110,31 @@ class ArtStore(private val svc: AgentService) {
         return Result(true, p, issues)
     }
 
+    // ---- Live preview ---------------------------------------------------------------------------
+
+    private class Preview(val pack: ArtPack, val seq: Long, val untilMs: Long)
+    @Volatile private var previews: Map<String, Preview> = emptyMap()
+
+    /**
+     * The web editor's unsaved collection [text], drawn by the walls in place of the saved one
+     * (look, label texts) for [PREVIEW_MS] after the last call; nothing is stored. [seq] grows with
+     * every edit, so a relayed call that arrives late never brings back an older one.
+     */
+    @Synchronized
+    fun preview(text: String, seq: Long): Result {
+        val r = check(text)
+        val p = r.pack ?: return r
+        if ((previews[p.id]?.seq ?: Long.MIN_VALUE) > seq) return r
+        previews = previews + (p.id to Preview(p, seq, SystemClock.elapsedRealtime() + PREVIEW_MS))
+        return r
+    }
+
+    /** The editor closed without saving: the walls go back to the saved [id]. */
+    @Synchronized
+    fun endPreview(id: String, seq: Long) {
+        if ((previews[id]?.seq ?: Long.MIN_VALUE) <= seq) previews = previews - id
+    }
+
     /** Installs [text] here and (if [announce]) on every wall, on its slot. */
     @Synchronized
     fun install(text: String, announce: Boolean = true): Result {
@@ -125,6 +156,8 @@ class ArtStore(private val svc: AgentService) {
     @Synchronized
     fun delete(id: String, announce: Boolean = true): Boolean {
         val f = File(dir, id + EXT)
+        // Its slot goes to the next pack: the 18+ label doesn't (adult lock plan v3).
+        if (announce && builtIn[id] == null) slotOf(id)?.let { svc.adultOrNull?.forget(AdultLabels.gallery(it)) }
         val had = f.delete()
         if (had) { reload(); AgentLog.add("art: removed $id") }
         if (announce && svc.store.doc.get(Keys.art(id)) != null) svc.store.put(Keys.art(id), null, "art $id removed")
@@ -167,23 +200,30 @@ class ArtStore(private val svc: AgentService) {
         AgentLog.add("art: ${w.id} ${w.sha}: no wall had it")
     }
 
-    fun json(lang: String = "en"): List<Json.Obj> = all().map { p ->
+    fun json(lang: String = "en"): List<Json.Obj> = all().filter { p ->
+        // Adult lock plan v3: an 18+ collection isn't listed while locked.
+        slotOf(p.id)?.let { AdultLabels.galleryHidden(it) } != true
+    }.map { p ->
         val (cached, broken) = cache.stats(p)
         val bi = builtIn[p.id]
+        val slot = slotOf(p.id)
         Json.obj(
-            "id" to p.id, "slot" to slotOf(p.id), "sha" to p.sha,
+            "id" to p.id, "slot" to slot, "sha" to p.sha,
+            "r18" to (slot != null && AdultLabels.labelled(AdultLabels.gallery(slot))),
             "name" to p.name, "title" to p.title(lang), "description" to p.description, "curator" to p.curator,
             "built_in" to (bi != null && bi.second.sha == p.sha), "edited" to (bi != null && bi.second.sha != p.sha),
             "items" to p.items.size, "cached" to cached, "broken" to broken,
             "warming" to cache.warming[p.id]?.let { Json.obj("done" to it.first, "total" to it.second) },
             "look" to p.look.json(),
-            "thumb" to p.items.firstOrNull()?.let { "/api/art/img/${it.key}" },
+            "thumb" to p.items.firstOrNull()?.let { "/api/art/img/${it.key}?fetch=1" },
         )
     }
 
     companion object {
         const val ASSETS = "gallery"
         const val EXT = ".json"
+        /** A preview lasts this long after the editor's last call (it repeats every 45 s while open). */
+        const val PREVIEW_MS = 120_000L
         private val BUILT_IN_NAME = Regex("^(\\d{2})-[a-z0-9-]+\\.polygallery\\.json$")
     }
 }

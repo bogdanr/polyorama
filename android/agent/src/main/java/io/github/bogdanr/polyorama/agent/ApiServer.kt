@@ -28,6 +28,7 @@ import io.github.bogdanr.polyorama.agent.scene.SceneStats
 import io.github.bogdanr.polyorama.synth.Synth
 import io.github.bogdanr.polyorama.agent.scene.ShapeDraw
 import io.github.bogdanr.polyorama.agent.scene.ShapePreview
+import io.github.bogdanr.polyorama.core.adult.AdultLabels
 import io.github.bogdanr.polyorama.core.light.LightState
 import io.github.bogdanr.polyorama.core.light.MaskDef
 import io.github.bogdanr.polyorama.core.light.Masks
@@ -135,6 +136,7 @@ import kotlin.concurrent.thread
  *   GET  /api/room/history                    the last 20 rooms (id, time, label, summary)
  *   POST /api/room/setup?on=1|0[&unit=][&align=1]  every wall shows its tag (align: the alignment grid) while a
  *                                             setup screen is open (45 s, renew)
+ *   GET|POST /api/room/tuning                 recoverable room-wide alignment session; start|keep|revert
  *   GET  /api/room/sensor                     this unit's tilt sensor (read only)
  *   ANY  /api/u/<unit_id>/<api path>          the same call on another member (one hop, signed)
  *
@@ -156,6 +158,8 @@ import kotlin.concurrent.thread
  *   GET  /api/games/pong                      Pong state (here, phase, score, sides, bands, boost, stats)
  *   POST /api/games/pong?action=open|close|new|sound  open on the Kinect's wall, leave, new game, sound check; settings pong_*
  *   POST /api/games/pong/board?action=open|close&from=&role=   peer only: show/close a scoreboard here
+ *   GET  /api/games/fight                     Stick Fight state (phase, round, life, sides, stats)
+ *   POST /api/games/fight?action=open|close|new|sound  open on this (Kinect) wall, leave, new game, sound check; settings fight_*
  *   GET  /api/cluster/members                 members (+ NSD candidates not in the cluster)
  *   GET  /api/cluster/state                   every member's status, telemetry, launcher, guard (cached live)
  *   GET  /api/events?scope=cluster            every member's events as {"unit_id","data"}
@@ -177,6 +181,7 @@ import kotlin.concurrent.thread
  * Art collections (art gallery plan; details in [io.github.bogdanr.polyorama.agent.gallery.ArtHttp]):
  *   GET  /api/art | /api/art/<id>             collections + offline cache | one collection file (export)
  *   POST /api/art/check | install[?url=]      validate | save (every wall), from the body or a shared link
+ *   POST /api/art/preview?seq= | preview/end?id=   the editor's unsaved collection, live on every wall | back to the saved one
  *   POST /api/art/<id>/delete | offline       remove everywhere | fetch every work for offline use
  *   GET  /api/art/img/<key> | search?source=met|commons&q= | resolve?url=
  *
@@ -370,10 +375,25 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 if (why == null) ok(Json.write(svc.settings.json()) + "\n") else err("409 Conflict", why)
             }
             m == "GET" && p == "/api/room" -> ok(Json.write(svc.room.json()) + "\n")
+            m == "GET" && p == "/api/room/tuning" -> {
+                val lead = svc.room.units().sorted().firstOrNull()
+                if (lead != null && lead != svc.store.unitId) fromUnit(lead, "/api/room/tuning")
+                else ok(Json.write(svc.room.tuningJson()) + "\n")
+            }
+            m == "POST" && p == "/api/room/tuning" -> {
+                val lead = svc.room.units().sorted().firstOrNull()
+                if (lead != null && lead != svc.store.unitId) return postToUnit(lead, "/api/room/tuning", q)
+                val problem = svc.room.tuning(q["action"] ?: "start", q["session"], caller!!)
+                if (problem != null) err("409 Conflict", problem)
+                else ok(Json.write(svc.room.tuningJson()) + "\n")
+            }
             m == "GET" && p == "/api/room/sensor" -> ok(Json.write(svc.room.sensorJson()) + "\n")
             m == "GET" && p == "/api/room/history" -> ok(Json.write(svc.room.historyJson()) + "\n")
             m == "POST" && p == "/api/room" -> {
-                val e = svc.room.edit(q["op"].orEmpty(), q, q["rev"]?.toLongOrNull(), caller!!, q["room"] ?: svc.room.myRoom())
+                val rid = q["room_id"] ?: q["room"]?.takeIf { it in svc.room.rooms() } ?: svc.room.myRoom()
+                val lead = svc.room.units(rid).sorted().firstOrNull()
+                if (lead != null && lead != svc.store.unitId) return postToUnit(lead, "/api/room", q)
+                val e = svc.room.edit(q["op"].orEmpty(), q, q["rev"]?.toLongOrNull(), caller!!, q["room_id"] ?: q["room"]?.takeIf { it in svc.room.rooms() } ?: svc.room.myRoom())
                 when {
                     e.error == null -> ok(Json.write(svc.room.json()) + "\n")
                     e.conflict -> Reply("409 Conflict", Json.write(Json.obj("error" to e.error) + svc.room.json()) + "\n")
@@ -388,21 +408,22 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 else ok(Json.write(svc.room.planJson(plan, room)) + "\n")
             }
             // Saves it (rev = the plan revision the editor started from, absent = overwrite) and,
-            // with apply=1, also applies it to the walls in the same call: Easy spots + Advanced
-            // seeds from spots/features, checked against room_rev, undoable from the room history.
+            // stage=1 saves linked detailed work without changing projection. Legacy apply=1
+            // retains its original explicit-apply behavior for older API clients.
             m == "POST" && p == "/api/room/plan" -> {
                 val room = q["room"] ?: svc.room.myRoom()
                 when (val r = svc.room.savePlan(q["doc"], q["rev"]?.toLongOrNull(), caller!!, room)) {
                     is RoomPlan.Save.Bad -> bad(r.error)
                     is RoomPlan.Save.Conflict -> Reply("409 Conflict", Json.write(Json.obj("error" to "the plan changed meanwhile (rev ${r.current.rev})") + svc.room.planJson(r.current, room)) + "\n")
                     is RoomPlan.Save.Ok -> {
-                        val applied = if (q["apply"] == "1" || q["apply"] == "true") {
-                            val e = svc.room.edit("planner", q, q["room_rev"]?.toLongOrNull(), caller, room)
+                        val staged = q["stage"] == "1" || q["stage"] == "true"
+                        val applied = if (staged || q["apply"] == "1" || q["apply"] == "true") {
+                            val e = svc.room.edit(if (staged) "planner_stage" else "planner", q, q["room_rev"]?.toLongOrNull(), caller, room)
                             if (e.error != null) return Reply(if (e.conflict) "409 Conflict" else "400 Bad Request",
                                 Json.write(Json.obj("error" to e.error, "saved" to true, "rev" to r.next.rev)) + "\n")
                             true
                         } else false
-                        ok(Json.write(Json.obj("ok" to true, "rev" to r.next.rev, "applied" to applied, "room" to svc.room.json())) + "\n")
+                        ok(Json.write(Json.obj("ok" to true, "rev" to r.next.rev, "applied" to (applied && !staged), "staged" to (applied && staged), "room" to svc.room.json())) + "\n")
                     }
                 }
             }
@@ -417,6 +438,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             p == "/api/video" || p.startsWith("/api/video/") -> video(r, m, p, q, caller)
             p == "/api/games/pong" -> pong(m, q)
             p == "/api/games/pong/board" -> pongBoard(m, q)
+            p == "/api/games/fight" -> fight(m, q)
             p == "/api/immich" || p.startsWith("/api/immich/") -> svc.immich.handle(m, p, q, caller)!!.let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body, o.type)
             }
@@ -484,8 +506,11 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "GET" && p == "/api/dev/props" -> ok(Dev.props(q["keys"].orEmpty()))
             m == "POST" && p == "/api/dev/launch" -> ok(Dev.launch(svc, q["component"], q["action"], q["data"]))
             m == "POST" && p == "/api/dev/shell" -> ok(Dev.shell(q["cmd"].orEmpty(), q["timeout_s"]?.toLongOrNull() ?: 10))
+            m == "POST" && p == "/api/dev/dark" -> ok("result" to svc.lamp.trialDark(q["level"]?.toIntOrNull() ?: 1))
             m == "GET" && p == "/api/dev/grants" -> ok(Dev.grants(svc))
             m == "POST" && p == "/api/dev/grant" -> ok(Dev.grant(svc, q["what"].orEmpty()))
+            // Adult lock plan v3: a forgotten 18+ PIN (owner; the next unlock sets a new one).
+            m == "POST" && p == "/api/dev/adult/pin-reset" -> { svc.adult.resetPin(caller ?: "?"); ok("ok" to true) }
             m == "POST" && p == "/api/dev/install" -> ok(Dev.install(svc, q["url"].orEmpty(), q["timeout_s"]?.toLongOrNull() ?: 60))
             m == "GET" && p == "/api/presets" -> ok(Json.write(svc.presets.json()) + "\n")
             m == "GET" && p == "/api/presets/book" -> Reply("200 OK", Presets.encode(svc.presets.book), "text/plain")
@@ -735,6 +760,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "GET" && p == "/api/video" -> ok(videoJson())
             m == "GET" && p == "/api/video/poster" -> {
                 val name = q["name"].orEmpty()
+                if (AdultLabels.videoHidden(name)) return err("404 Not Found", "no poster for $name")
                 val at = q["at"]?.toDoubleOrNull() ?: 0.0
                 val f = VideoLibrary.thumb(svc, name, at) ?: return err("404 Not Found", "no poster for $name")
                 Reply("200 OK", f.readBytes(), "image/jpeg", headers = listOf("Cache-Control" to "max-age=3600"))
@@ -742,6 +768,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "POST" && p == "/api/video/upload" -> {
                 val tmp = r.upload ?: return bad("send the clip as the request body (Content-Length required)")
                 val why = VideoLibrary.acceptUpload(svc, tmp, q["name"].orEmpty())
+                // Adult lock plan v3: labelled 18+ as it arrives (only while unlocked).
+                if (why == null && q["r18"] == "1") svc.adult.setLabel(AdultLabels.video(q["name"].orEmpty().trim()), true, caller ?: "?")
                 if (why != null) bad(why) else ok(videoJson())
             }
             m == "POST" && p == "/api/video" -> videoPost(q, caller)
@@ -750,15 +778,25 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         }
     }
 
+    /**
+     * Real playlist indices of the clips this caller may see (adult lock plan v3): every clip while
+     * unlocked, the non-18+ ones while locked. The web UI's indices (select, move, edit) are
+     * positions in this list.
+     */
+    private fun videoVisible(book: io.github.bogdanr.polyorama.core.video.VideoBook): List<Int> =
+        book.clips.indices.filter { !AdultLabels.videoHidden(book.clips[it].file) }
+
     private fun videoJson(): String {
         val st = svc.cluster.view().state
         val running = st.overlay == Overlay.SCENE && Scenes.byId(st.scene) == Scenes.VIDEO
         val book = VideoLibrary.readBook(svc)
         val durs = VideoLibrary.durations(svc)
-        val cur = book.current()
+        val vis = videoVisible(book)
+        val now = book.playable { !AdultLabels.videoHidden(it.file) }
+        val cur = now?.current()
         return Json.of(
             "running" to running,
-            "index" to book.index,
+            "index" to (now?.let { vis.indexOf(Math.floorMod(it.index, maxOf(1, book.size))) }?.takeIf { it >= 0 } ?: 0),
             "shuffle" to book.shuffle,
             "gap" to book.gapS,
             "gl" to Json.obj(
@@ -768,11 +806,12 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 "error" to VideoLibrary.glError,
             ),
             "current" to (cur?.let { videoClipJson(it, durs[it.file] ?: 0.0) }),
-            "clips" to book.clips.map { videoClipJson(it, durs[it.file] ?: 0.0) },
-            "files" to VideoLibrary.files(svc).map { f ->
+            "clips" to vis.map { book.clips[it] }.map { videoClipJson(it, durs[it.file] ?: 0.0) },
+            "files" to VideoLibrary.files(svc).filter { !AdultLabels.videoHidden(it) }.map { f ->
                 val d = VideoLibrary.describe(svc, f)
                 Json.obj(
                     "file" to f,
+                    "r18" to AdultLabels.labelled(AdultLabels.video(f)),
                     "duration" to (d["duration"] as? Double ?: 0.0),
                     "width" to (d["width"] as? Int ?: 0),
                     "height" to (d["height"] as? Int ?: 0),
@@ -787,6 +826,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val (w, h) = VideoLibrary.size(svc, c.file)
         return Json.obj(
             "file" to c.file,
+            "r18" to AdultLabels.labelled(AdultLabels.video(c.file)),
             "title" to c.title,
             "name" to c.name,
             "duration" to durS,
@@ -813,6 +853,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
 
     private fun videoPost(q: Map<String, String>, caller: String?): Reply {
         val book0 = VideoLibrary.readBook(svc)
+        val vis = videoVisible(book0)
+        // A hidden clip doesn't exist for this caller (adult lock plan v3).
+        q["file"]?.let { if (AdultLabels.videoHidden(it)) return bad("no such clip: $it") }
         val action = q["action"] ?: when {
             q["index"] != null -> "select"
             q["shuffle"] != null || q["gap"] != null -> "edit"
@@ -822,6 +865,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "play", "start" -> {
                 val params = ScenePrefs(svc).params(Scenes.VIDEO)
                 val seed = q["seed"]?.toLongOrNull() ?: (java.util.Random().nextLong() and 0xFFFF_FFFFL)
+                if (book0.clips.isNotEmpty() && vis.isEmpty()) return err("409 Conflict", "no_playable_clip")
                 if (!svc.cluster.startScene(Scenes.VIDEO, params, seed)) return err("403 Forbidden", AdultGate.LOCKED)
                 io.github.bogdanr.polyorama.agent.scene.ScenePreview.stop()
                 AgentLog.add("video: play by $caller")
@@ -830,7 +874,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "stop" -> { svc.cluster.stopScene(); ok(videoJson()) }
             "select" -> {
                 val i = q["index"]?.toIntOrNull() ?: return bad("index=number")
-                VideoLibrary.writeBook(svc, book0.select(i))
+                if (vis.isEmpty()) return bad("no clips in the playlist")
+                VideoLibrary.writeBook(svc, book0.select(vis[Math.floorMod(i, vis.size)]))
                 ok(videoJson())
             }
             "add" -> {
@@ -847,12 +892,14 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "delete" -> {
                 // Off the unit, not just out of the playlist: the file, its posters and its entry.
                 val why = VideoLibrary.delete(svc, q["file"].orEmpty())
+                if (why == null) svc.adult.forget(AdultLabels.video(q["file"].orEmpty()))
                 if (why != null) bad(why) else ok(videoJson())
             }
             "move" -> {
                 val from = q["from"]?.toIntOrNull() ?: return bad("from=number")
                 val to = q["to"]?.toIntOrNull() ?: return bad("to=number")
-                VideoLibrary.writeBook(svc, book0.moved(from, to))
+                if (vis.isEmpty()) return bad("no clips in the playlist")
+                VideoLibrary.writeBook(svc, book0.moved(vis[Math.floorMod(from, vis.size)], vis[to.coerceIn(0, vis.size - 1)]))
                 ok(videoJson())
             }
             "edit" -> {
@@ -868,15 +915,16 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
 
     private fun videoClip(q: Map<String, String>, caller: String?): Reply {
         val book = VideoLibrary.readBook(svc)
-        if (book.clips.isEmpty()) return bad("no clips in the playlist")
+        val vis = videoVisible(book)
+        if (vis.isEmpty()) return bad("no clips in the playlist")
         val idx = q["index"]?.toIntOrNull()
         val file = q["file"]
         val i = when {
-            idx != null -> Math.floorMod(idx, book.size)
-            file != null -> book.clips.indexOfFirst { it.file == file }
+            idx != null -> vis[Math.floorMod(idx, vis.size)]
+            file != null -> book.clips.indexOfFirst { it.file == file }.takeIf { it in vis } ?: -1
             else -> book.index
         }
-        if (i !in book.clips.indices) return bad("no such clip")
+        if (i !in vis) return bad("no such clip")
         val old = book.clips[i]
         val dur = VideoLibrary.duration(svc, old.file)
         var c = old
@@ -1065,6 +1113,33 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
     // ---- Games (plan kinect-pong-game v4, 5.2) --------------------------------------------------
 
     /**
+     * `GET /api/games/fight`: Stick Fight's state (plan kinect-stick-fight v4, 4.3).
+     * `POST /api/games/fight?action=open|close|new|sound`: open the screen (this wall must have the
+     * camera), leave it, a new game, or play every sound for a check at the wall. Settings: `fight_*`.
+     */
+    private fun fight(m: String, q: Map<String, String>): Reply {
+        val g = svc.fight
+        if (m == "GET") return ok(Json.write(g.json()) + "\n")
+        if (m != "POST") return err("405 Method Not Allowed", "GET or POST")
+        return when (q["action"]) {
+            "open" -> {
+                if (!g.hasCamera()) return err("409 Conflict", "this wall has no Kinect")
+                if (io.github.bogdanr.polyorama.agent.launcher.FightActivity.current != null) return ok("ok" to true)
+                svc.catalog.openFight()
+                ok("ok" to true)
+            }
+            "close" -> {
+                val a = io.github.bogdanr.polyorama.agent.launcher.FightActivity.current
+                a?.runOnUiThread { a.finish() }
+                ok("ok" to (a != null))
+            }
+            "new" -> if (!g.open) err("409 Conflict", "the game is not open") else { g.newGame(); ok(Json.write(g.json()) + "\n") }
+            "sound" -> if (!g.open) err("409 Conflict", "the game is not open") else { g.soundCheck(); ok("ok" to true) }
+            else -> bad("action=open|close|new|sound")
+        }
+    }
+
+    /**
      * `GET /api/games/pong`: the game state (`here` = this unit has the camera).
      * `POST /api/games/pong?action=open|close|new|sound`: open the game screen (on the Kinect's wall,
      * from any wall), leave it, start a new game, or play the three sounds for a check at the wall.
@@ -1200,20 +1275,45 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
     private fun adult(r: Request, m: String, p: String, q: Map<String, String>, caller: String?): Reply {
         val hub = svc.adult
         val peer = caller?.startsWith("peer") == true
+        // A member's own fan-out (no hop): the PIN was checked where the unlock started. A call a
+        // member relays for someone (`/api/u/<unit>/…`) carries the hop and needs the PIN too.
+        val fanout = caller?.startsWith("peer:") == true && r.header(Security.HOP) == null
+        fun state() = ok(Json.write(hub.json()) + "\n")
+        fun refused(why: String) = when {
+            why == "pin_wrong" -> err("403 Forbidden", "pin_wrong")
+            why.startsWith("pin_wait:") -> err("429 Too Many Requests", why)
+            why == "pin_format" -> bad("pin=1-6 digits")
+            why == AdultGate.LOCKED -> err("403 Forbidden", why)
+            else -> bad(why)
+        }
         return when {
-            m == "GET" && p == "/api/adult" -> ok(Json.write(hub.json()) + "\n")
+            m == "GET" && p == "/api/adult" -> state()
             m == "POST" && p == "/api/adult" -> when (q["action"]) {
                 "unlock" -> {
-                    // A Home Assistant token, here or relayed by a member for it (`/api/u/<unit>/…`).
-                    val token = caller?.startsWith("token:") == true || r.header(Security.HOP)?.startsWith("token") == true
-                    if (token && svc.settings.effective("adult_ha_unlock") != "true" && !hub.unlocked) {
-                        err("403 Forbidden", "unlock from Home Assistant needs adult_ha_unlock (set it from the web UI while unlocked)")
-                    } else if (!hub.setUnlocked(true, caller ?: "?", fromPeer = peer)) {
-                        err("500 Internal Server Error", "boot id unreadable; stays locked")
-                    } else ok(Json.write(hub.json()) + "\n")
+                    // A Home Assistant token (full scope; a phone always needs the PIN), here or
+                    // relayed by a member for it (`/api/u/<unit>/…`).
+                    val token = (caller?.startsWith("token:") == true && svc.security.tokenScope(r).let { it == null || it == io.github.bogdanr.polyorama.core.api.Credentials.SCOPE_FULL }) ||
+                        r.header(Security.HOP)?.let { it.startsWith("token") && '#' !in it } == true
+                    val pin = q["pin"]
+                    when {
+                        fanout -> if (hub.setUnlocked(true, caller ?: "?", fromPeer = true)) state() else err("500 Internal Server Error", "boot id unreadable; stays locked")
+                        hub.unlocked -> state()
+                        // Adult lock plan v3: a PIN on every surface; Home Assistant without one only with adult_ha_unlock.
+                        token && pin == null && svc.settings.effective("adult_ha_unlock") == "true" ->
+                            if (hub.setUnlocked(true, caller ?: "?", fromPeer = false)) state() else err("500 Internal Server Error", "boot id unreadable; stays locked")
+                        token && pin == null -> err("403 Forbidden", "unlock from Home Assistant needs the PIN or adult_ha_unlock")
+                        pin == null -> err("403 Forbidden", if (hub.pinSet) "pin_required" else "pin_create")
+                        else -> hub.unlockWithPin(pin, caller ?: "?")?.let(::refused) ?: state()
+                    }
                 }
-                "lock" -> { hub.setUnlocked(false, caller ?: "?", fromPeer = peer); ok(Json.write(hub.json()) + "\n") }
-                else -> bad("action=unlock|lock")
+                "lock" -> { hub.setUnlocked(false, caller ?: "?", fromPeer = fanout); state() }
+                "pin" -> hub.changePin(q["old"].orEmpty(), q["pin"].orEmpty(), caller ?: "?")?.let(::refused) ?: state()
+                "label" -> {
+                    val key = q["key"].orEmpty()
+                    val on = q["on"]?.let { it == "1" || it == "true" } ?: return bad("on=1|0")
+                    hub.setLabel(key, on, caller ?: "?")?.let(::refused) ?: state()
+                }
+                else -> bad("action=unlock|lock|pin|label")
             }
             m == "GET" && p == "/api/adult/state" ->
                 if (!hub.unlocked) err("403 Forbidden", AdultGate.LOCKED) else ok(Json.write(hub.stateJson()) + "\n")
@@ -1257,6 +1357,11 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val adultOpen = svc.adult.unlocked
         if (Actions.isAdult(id) && !adultOpen) return err("403 Forbidden", AdultGate.LOCKED)
         val def = Actions.byId(id, adultOpen) ?: return err("404 Not Found", "unknown action '$id'; see GET /api/actions")
+        if (def.scope == io.github.bogdanr.polyorama.core.actions.Scope.SHARED && only != null && svc.store.unitId !in only) {
+            val lead = only.firstOrNull { svc.store.online(it) } ?: return err("409 Conflict", "No online projector in the selected room")
+            val args = r.args.filterKeys { it !in setOf("target", "token") } + ("target" to "self")
+            return postToUnit(lead, "/api/actions/run", if (exempt(r)) args else args + ("ext" to "1"))
+        }
         val (res, e) = Actions.resolve(id, r.args, svc.actions.storedDefaults(def), transport, withAdult = adultOpen)
         if (res == null) return bad(e!!)
         val ex = exempt(r)
@@ -1270,6 +1375,10 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             else -> svc.actions.runAll(res, ex, caller, self, only)
         }
         return results(results)
+    }
+
+    private fun qForRelay(args: Map<String, String>) = args.entries.joinToString("&") {
+        java.net.URLEncoder.encode(it.key, "UTF-8") + "=" + java.net.URLEncoder.encode(it.value, "UTF-8")
     }
 
     private fun results(rs: List<Pair<String, ActionRunner.Result>>): Reply {
@@ -1295,12 +1404,19 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val sent = if (svc.security.exempt(r)) q["book"]?.let(Presets::decode)?.byId(id) else null
         val preset = sent ?: svc.presets.book.byId(id)
             ?: return err("404 Not Found", "no preset '$id'; presets: ${svc.presets.book.presets.joinToString(",") { it.id }}")
+        if (target.startsWith("room:")) {
+            val members = svc.room.units(target.removePrefix("room:"))
+            if (svc.store.unitId !in members) {
+                val lead = members.firstOrNull { svc.store.online(it) } ?: return err("409 Conflict", "No online projector in the selected room")
+                return postToUnit(lead, "/api/presets/run", if (exempt(r)) q else q + ("ext" to "1"))
+            }
+        }
         val ex = exempt(r)
         return when (target) {
             "all" -> results(svc.presets.runAll(preset, ex, caller))
             "self" -> {
                 val start = q["start"]?.toLongOrNull()?.takeIf { svc.security.exempt(r) } ?: (svc.showMs() + 300)
-                results(listOf("self" to svc.presets.runLocal(preset, start, lead = sent == null, exempt = ex, who = caller)))
+                results(listOf("self" to svc.presets.runLocal(preset, start, lead = sent == null || (svc.security.isPeer(r) && q["room_lead"] == "1"), exempt = ex, who = caller)))
             }
             else -> {
                 val only = when {
@@ -1323,7 +1439,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val st = svc.store
         val walls = st.members().sortedWith(compareBy({ it.unitId != st.unitId }, { it.wall }, { it.name })).map { mb ->
             if (mb.unitId == st.unitId) Json.obj(
-                "unit" to "self", "online" to true, "unit_id" to mb.unitId, "name" to svc.cluster.prefs.name,
+                "unit" to "self", "online" to true, "unit_id" to mb.unitId, "name" to svc.cluster.prefs.name, "room" to mb.room,
                 "wall" to svc.cluster.prefs.wall, "addr" to (svc.ipv4() ?: mb.addr), "interactive" to svc.power.interactive,
                 "guard" to svc.guardState(),
                 "version" to svc.packageManager.getPackageInfo(svc.packageName, 0).versionName,
@@ -1336,7 +1452,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 val guard = obj("guard") ?: status?.optJSONObject("guard")
                 val addr = st.addrOf(mb.unitId) ?: mb.addr
                 Json.obj(
-                    "unit" to addr, "online" to st.online(mb.unitId), "unit_id" to mb.unitId, "name" to mb.name,
+                    "unit" to addr, "online" to st.online(mb.unitId), "unit_id" to mb.unitId, "name" to mb.name, "room" to mb.room,
                     "wall" to mb.wall, "addr" to addr,
                     "interactive" to power?.let { if (it.has("interactive")) it.optBoolean("interactive") else null },
                     // Members older than standby plan v3 still report a mode.
@@ -1438,7 +1554,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val hop = when {
             caller == null -> "anon"
             caller.startsWith("peer") -> "local" // a person at a wall
-            else -> caller
+            // A phone's token says so (`#remote`): the member must not take it for Home Assistant.
+            else -> caller + (svc.security.tokenScope(r)?.takeIf { it != io.github.bogdanr.polyorama.core.api.Credentials.SCOPE_FULL }?.let { "#$it" } ?: "")
         }
         val body = if (r.method == "GET") null else r.body
         val res = Peers.request(addr, r.method, target, 10_000, body,
@@ -1939,14 +2056,14 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             card.action == Tiles.Action.VIDEO -> "video"
             card.action == Tiles.Action.SYSTEM -> "system"
             card.id == Catalog.AMBIENT -> "ambient"
-            card.id == Catalog.PONG -> "game"
+            card.id == Catalog.PONG || card.id == Catalog.FIGHT -> "game"
             else -> "scene"
         }
         // Where a start lands: the whole room, one projector, the camera's wall, or only on the wall.
         val placement = when {
             card.action == Tiles.Action.SYSTEM -> "wall"
             card.action == Tiles.Action.APP_SLOT || card.action == Tiles.Action.ADD_APP || card.action == Tiles.Action.VIDEO -> "projector"
-            card.id == Catalog.PONG -> "camera"
+            card.id == Catalog.PONG || card.id == Catalog.FIGHT -> "camera"
             else -> "room"
         }
         return Json.obj(
@@ -1955,6 +2072,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "icon" to ((card.art as? io.github.bogdanr.polyorama.agent.launcher.Art.Line)?.icon?.name?.lowercase() ?: "real"),
             "off" to card.off, "reason" to if (card.off) card.hint else null,
             "running" to (card.id == running),
+            // Adult lock plan v3: the 18+ badge (the item is listed only while unlocked).
+            "r18" to (kind == "scene" && AdultLabels.labelled(AdultLabels.scene(card.id))),
             "slot" to (if (card.slot >= 0) card.slot else null),
             "settings" to def?.settings?.mapIndexed { i, s ->
                 Json.obj("key" to s.key, "options" to s.options, "value" to s.options[params.getOrElse(i) { s.default }], "numeric" to s.numeric)
@@ -2005,18 +2124,28 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         return onUnit(unit, "/api/apps/close")
     }
 
+    /** Forward structured room edits in the body, preserving upstream validation/conflicts. */
+    private fun postToUnit(unit: String, path: String, args: Map<String, String>): Reply {
+        val addr = svc.store.addrOf(unit) ?: return err("404 Not Found", "no such unit: $unit")
+        return peerReply(Peers.request(addr, "POST", path, timeoutMs = 4000,
+            body = qForRelay(args).toByteArray(Charsets.UTF_8)))
+    }
+
+    private fun peerReply(r: Peers.Resp): Reply = if (r.code < 0) err("502 Bad Gateway", "projector unreachable: ${r.text}")
+        else Reply("${r.code} Upstream", r.body, r.type)
+
     /** A signed POST to another wall, answered as that wall answered. */
     private fun onUnit(unit: String, target: String): Reply {
         val addr = svc.store.addrOf(unit) ?: return err("404 Not Found", "no such unit: $unit")
         val r = Peers.request(addr, "POST", target, timeoutMs = 4000)
-        return if (r.ok) Reply("200 OK", r.text, "application/json") else err("502 Bad Gateway", "unit $unit: ${r.text}")
+        return peerReply(r)
     }
 
     /** A signed GET to another wall, answered as that wall answered. */
     private fun fromUnit(unit: String, target: String): Reply {
         val addr = svc.store.addrOf(unit) ?: return err("404 Not Found", "no such unit: $unit")
         val r = Peers.request(addr, "GET", target, timeoutMs = 4000)
-        return if (r.ok) Reply("200 OK", r.text, "application/json") else err("502 Bad Gateway", "unit $unit: ${r.text}")
+        return peerReply(r)
     }
 
     /**
@@ -2059,7 +2188,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val c = svc.cluster
         val v = c.view()
         val me = svc.store.unitId
-        val members = (listOfNotNull(svc.store.member(me)) + svc.store.others()).sortedBy { it.wall }
+        val members = (listOfNotNull(svc.store.member(me)) + svc.store.others()).filter { it.room == svc.room.myRoom() }.sortedBy { it.wall }
         val units = members.map { m ->
             val here = m.unitId == me
             val lamp = if (here) Json.write(svc.lamp.json()) else svc.memberView.state(m.unitId)["lamp"]
@@ -2114,7 +2243,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val target = svc.cluster.view().state.target
         val here = svc.cluster.prefs.wall
         if (target >= 0 && target != here) {
-            val unit = svc.store.members().firstOrNull { it.wall == target }?.unitId
+            val unit = svc.store.members().firstOrNull { it.wall == target && it.room == svc.room.myRoom() }?.unitId
             if (unit != null && unit != svc.store.unitId) {
                 val r = onUnit(unit, "/api/remote/key?key=${k.name.lowercase()}&repeat=$repeat&long=${if (long) 1 else 0}")
                 return if (r.status.startsWith("200")) ok("ok" to true, "key" to k.name.lowercase(), "wall" to target) else r
@@ -2143,6 +2272,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         return ok(Json.write(Json.obj(pairs)) + "\n")
     }
 
+    /** [Scenes.all] without the 18+ ones while locked (adult lock plan v3). */
+    private fun visibleScenes() = Scenes.all.filter { !it.r18 || svc.adult.unlocked }
+
     private fun scene(): String {
         val s = svc.cluster.view().state
         val d = Scenes.byId(s.scene)
@@ -2153,7 +2285,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "t0_ms" to s.sceneT0,
             "settings" to (d?.let { def -> Json.obj(def.settings.map { it.key to def.option(s.params, it.key) }) }),
             "strip" to s.strip,
-            "scenes" to Scenes.all.joinToString(",") { it.id },
+            "scenes" to visibleScenes().joinToString(",") { it.id },
             "render" to Json.obj(
                 "fps" to fmt1(SceneStats.fps),
                 "target_fps" to SceneStats.targetFps,
@@ -2176,18 +2308,22 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         if (q["stop"] == "1") { c.stopScene(); return ok(scene()) }
         val cur = c.view().state
         val id = q["id"]
-        val d = Scenes.byId(id ?: cur.scene) ?: return bad("id=${Scenes.all.joinToString("|") { it.id }}")
-        if (d.adult && !svc.adult.unlocked) return err("403 Forbidden", AdultGate.LOCKED)
+        if (q["if_scene"] != null && (q["if_scene"] != cur.scene || cur.overlay != Overlay.SCENE))
+            return err("409 Conflict", "The running content changed; reopen its details")
+        val d = Scenes.byId(id ?: cur.scene) ?: return bad("id=${visibleScenes().joinToString("|") { it.id }}")
+        if (d.r18 && !svc.adult.unlocked) return err("403 Forbidden", AdultGate.LOCKED)
         val prefs = ScenePrefs(svc)
         val params = (if (id == null) d.normalize(cur.params) else prefs.params(d)).toMutableList()
         for ((k, v) in q) {
-            if (k == "id" || k == "seed" || k == "token") continue
+            if (k == "id" || k == "seed" || k == "token" || k == "if_scene") continue
+            if (d.dropped(k)) continue
             val i = d.index(k)
             if (i < 0) return bad("$k: settings are ${d.settings.joinToString(",") { it.key }}")
             val opts = d.settings[i].options
             params[i] = opts.indexOf(v).takeIf { it >= 0 } ?: v.toIntOrNull()?.takeIf { it in opts.indices }
                 ?: return bad("$k=${opts.joinToString("|")}")
         }
+        if (!svc.adult.unlocked && Scenes.hiddenNow(d, params)) return err("403 Forbidden", AdultGate.LOCKED)
         if (id != null) {
             val seed = q["seed"]?.let { it.toLongOrNull() ?: return bad("seed=number") } ?: (java.util.Random().nextLong() and 0xFFFF_FFFFL)
             if (!c.startScene(d, params, seed)) return err("403 Forbidden", AdultGate.LOCKED)
@@ -2196,7 +2332,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             io.github.bogdanr.polyorama.agent.scene.ScenePreview.stop()
         } else {
             if (cur.scene != d.id) return bad("no scene: start one with id=")
-            c.setSceneParams(d, params)
+            if (!c.setSceneParams(d, params)) return err("403 Forbidden", AdultGate.LOCKED)
         }
         return ok(scene())
     }
@@ -2224,13 +2360,14 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             return ok(sceneTrial())
         }
         val home = HomeActivity.current ?: return err("409 Conflict", "launcher not in front")
-        val d = Scenes.byId(q["id"].orEmpty()) ?: return bad("id=${Scenes.all.joinToString("|") { it.id }}")
-        if (d.adult && !svc.adult.unlocked) return err("403 Forbidden", AdultGate.LOCKED)
+        val d = Scenes.byId(q["id"].orEmpty()) ?: return bad("id=${visibleScenes().joinToString("|") { it.id }}")
+        if (d.r18 && !svc.adult.unlocked) return err("403 Forbidden", AdultGate.LOCKED)
         // Music visuals have their own screen (M1.2), not a SceneView picture to try out.
         if (d == Scenes.MUSIC) return bad("music has no trial: start it with POST /api/scene")
         val params = ScenePrefs(svc).params(d).toMutableList()
         for ((k, v) in q) {
             if (k in setOf("id", "seed", "token", "ttl")) continue
+            if (d.dropped(k)) continue
             val i = d.index(k)
             if (i < 0) return bad("$k: settings are ${d.settings.joinToString(",") { it.key }}")
             val opts = d.settings[i].options
@@ -2238,8 +2375,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 ?: return bad("$k=${opts.joinToString("|")}")
         }
         val seed = q["seed"]?.let { it.toLongOrNull() ?: return bad("seed=number") } ?: (java.util.Random().nextLong() and 0xFFFF_FFFFL)
+        if (!svc.adult.unlocked && Scenes.hiddenNow(d, params)) return err("403 Forbidden", AdultGate.LOCKED)
         val ttl = (q["ttl"]?.toLongOrNull() ?: 600L).coerceIn(5L, 14_400L)
-        preview.start(d, params, seed, svc.showMs(), ttl * 1000)
+        preview.start(d, params, ScenePrefs(svc).seedFor(d, seed), svc.showMs(), ttl * 1000)
         home.sceneTrialChanged()
         AgentLog.add("scene trial '${d.id}' on this wall (${ttl}s)")
         return ok(sceneTrial())
@@ -2263,7 +2401,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             },
             "transitions" to Transition.values().map { it.name.lowercase() },
             "max_fade_ms" to Transition.MAX_FADE_MS,
-            "scenes" to Scenes.all.filter { it.canBeLight }.map { it.id },
+            "scenes" to visibleScenes().filter { it.canBeLight }.map { it.id },
         )
     }
 
@@ -2281,8 +2419,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         } ?: cur.transition
         val content = q["content"] ?: cur.content
         if (content.isNotEmpty() && Scenes.byId(content)?.canBeLight != true) {
-            return bad("content= or a light-capable scene (${Scenes.all.filter { it.canBeLight }.joinToString("|") { it.id }})")
+            return bad("content= or a light-capable scene (${visibleScenes().filter { it.canBeLight }.joinToString("|") { it.id }})")
         }
+        if (q["content"] != null && content.isNotEmpty() && AdultLabels.sceneHidden(content)) return err("403 Forbidden", AdultGate.LOCKED)
         svc.cluster.setLight(LightState(on, brightness, rgb, temp, mask, fade, transition, content).normalized())
         // The light is the lamps (lamp plan 2026-10-18): on lights every wall, off turns every lamp
         // off (a black wall would burn the lamp for nothing). Only on a change, not on every dim.
@@ -2291,7 +2430,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             !on && cur.on -> Actions.STANDBY
             else -> null
         }
-        if (lampAction != null) svc.actions.runAll(Actions.resolve(lampAction, emptyMap()).first!!, exempt = true, who = "light")
+        if (lampAction != null) svc.actions.runAll(Actions.resolve(lampAction, emptyMap()).first!!, exempt = true, who = "light", only = svc.room.units().toSet())
         return ok(light())
     }
 

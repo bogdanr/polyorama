@@ -20,7 +20,16 @@ android {
     }
 
     buildTypes {
-        release { isMinifyEnabled = false }
+        // Phone UI plan v4: the redesign adds no libraries, and R8 strips what :core and the
+        // Kotlin stdlib bring that the phone never calls, so the release APK stays small. The app
+        // uses no reflection (org.json is the platform's), so the stock rules are enough.
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // No release keystore on the dev host: sign with the debug key so it installs as-is.
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
 
     compileOptions {

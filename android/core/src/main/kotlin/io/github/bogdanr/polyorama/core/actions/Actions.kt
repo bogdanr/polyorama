@@ -163,8 +163,17 @@ object Actions {
     fun byId(id: String, withAdult: Boolean = false): ActionDef? =
         all.firstOrNull { it.id == id } ?: if (withAdult) adult.firstOrNull { it.id == id } else null
 
-    /** [id] names an adult scene action (refused with `adult_locked` while locked). */
-    fun isAdult(id: String): Boolean = adult.any { it.id == id }
+    /**
+     * [id] names an 18+ scene action (refused with `adult_locked` while locked): a built-in adult
+     * scene or a scene/mood labelled 18+ (adult lock plan v3).
+     */
+    fun isAdult(id: String): Boolean = adult.any { it.id == id } || (id.startsWith(SCENE_PREFIX) &&
+        io.github.bogdanr.polyorama.core.adult.AdultLabels.labelled(io.github.bogdanr.polyorama.core.adult.AdultLabels.scene(id.removePrefix(SCENE_PREFIX))))
+
+    /** An option of [def]'s parameter [key] that is 18+ content (a labelled gallery collection). */
+    fun isAdultOption(def: ActionDef, key: String, option: String): Boolean =
+        def.id == SCENE_PREFIX + Scenes.GALLERY.id && key == "collection" &&
+            io.github.bogdanr.polyorama.core.adult.AdultLabels.labelled(io.github.bogdanr.polyorama.core.adult.AdultLabels.gallery(option))
 
     /** A short fingerprint of the catalogue (ids + options): HA rebuilds its entities when it changes (a mood installed). */
     val revision: String get() {
@@ -209,6 +218,7 @@ object Actions {
                 p.required -> return null to "$id: ${p.key} is required (${p.options.joinToString("|")})"
                 else -> defaults[p.key]?.let(p::parse) ?: p.options[p.default]
             }
+            if (!withAdult && isAdultOption(def, p.key, v)) return null to io.github.bogdanr.polyorama.core.adult.AdultGate.LOCKED
             values[p.key] = v
         }
         return Resolved(def, values) to null

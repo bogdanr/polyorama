@@ -157,6 +157,12 @@
             android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
+        <!-- Stick Fight (plan kinect-stick-fight-v4): the Kinect's wall only. -->
+        <activity
+            android:name=".launcher.FightActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
         <!-- Pong scoreboards on the other walls (plan v4 Phase 7.4): opened by the game wall. -->
         <activity
             android:name=".launcher.PongBoardActivity"

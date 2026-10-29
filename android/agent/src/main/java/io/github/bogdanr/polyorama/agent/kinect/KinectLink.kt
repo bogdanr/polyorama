@@ -115,20 +115,21 @@ class KinectLink(private val ctx: Context) {
         val buf = ByteArray(32768)
         while (feedRunning) {
             try {
-                open(1500).use { s ->
+                // The server sends a keep-alive once a second, so 3 s of silence means it is stuck:
+                // reconnect. (A LocalSocket timeout is not always a SocketTimeoutException.)
+                open(3000).use { s ->
                     s.outputStream.write("STREAM /body\n".toByteArray())
                     s.outputStream.flush()
                     val i = DataInputStream(s.inputStream)
                     var n0 = 0
                     var t0 = SystemClock.elapsedRealtime()
                     while (feedRunning) {
-                        val n = try {
-                            i.readUnsignedByte() or (i.readUnsignedByte() shl 8) or (i.readUnsignedByte() shl 16) or (i.readUnsignedByte() shl 24)
-                        } catch (e: java.net.SocketTimeoutException) {
+                        val n = i.readUnsignedByte() or (i.readUnsignedByte() shl 8) or (i.readUnsignedByte() shl 16) or (i.readUnsignedByte() shl 24)
+                        if (n == 0) { // keep-alive: no record this second
                             if (SystemClock.elapsedRealtime() - bodyAt > 1000) body = null
                             continue
                         }
-                        if (n <= 0 || n > buf.size) throw EOFException("bad record length $n")
+                        if (n < 0 || n > buf.size) throw EOFException("bad record length $n")
                         i.readFully(buf, 0, n)
                         val f = BodyFrame.decode(buf, n) ?: continue
                         body = f

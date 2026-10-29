@@ -1,5 +1,5 @@
 import { html, useState, useEffect } from '../../vendor/preact-htm.js'
-import { api, on, q } from '../core/api.js'
+import { session, api, on, q } from '../core/api.js'
 import { t } from '../core/i18n.js'
 import { Icon } from '../core/ui.js'
 

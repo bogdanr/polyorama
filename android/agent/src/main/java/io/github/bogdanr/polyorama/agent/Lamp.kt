@@ -22,8 +22,8 @@ import kotlin.concurrent.thread
  * PQ 19 = 1 (~210 ms); the guard re-arms once the fan is back. Android never goes to deep standby on
  * these paths, so any remote key, any Kinect of the cluster and Home Assistant can turn the lamp on.
  *
- * While off, a black screen ([LampOffActivity]) sits in front: it stops the launcher's rendering (the
- * fan is off) and swallows the key that turns the lamp back on. The remote is also read from the
+ * While off, everything that only makes pixels or sound pauses in place ([Dark]); with another app in
+ * front a black screen ([LampOffActivity]) stops it and swallows the key that turns the lamp back on. The remote is also read from the
  * kernel's IR decoder ([IrKeys]), so a key turns the lamp on even over an app the black screen could
  * not cover. Only decoded frames count: stray infrared (a Kinect's projector) never wakes a wall.
  *
@@ -37,8 +37,8 @@ class Lamp(private val svc: AgentService) {
         /** Kinect units send their presence at least this often (freshness is [LampPolicy.FRESH_MS]). */
         const val PRESENCE_EVERY_MS = 3000L
         /**
-         * With the fan stopped, the SoC must not cook: light the lamp (the fan runs with it). Bench p2
-         * 2026-10-18: 66 -> 76-77 °C plateau in 10 min off (CPU 6 %); 80 stays clear of the 85 alarm.
+         * A manual lamp-off is refused from here (the fan runs with the lamp). Bench p2 2026-10-18:
+         * 66 -> 76-77 °C plateau in 10 min off (CPU 6 %). Hot in the dark: [LampPolicy.HotDark].
          */
         private const val HOT_MC = 80_000
         private const val PLAYBACK_EVERY_MS = 2000L
@@ -63,6 +63,8 @@ class Lamp(private val svc: AgentService) {
     @Volatile var reason = "start"; private set
     @Volatile var decision: LampPolicy.Decision? = null; private set
     @Volatile private var manualUntilMs = 0L
+    /** A dark pause with the lamp left lit (`POST /api/dev/dark`): tests D1 where [off] can't (p4). */
+    @Volatile private var trialDark = false
 
     @Volatile var playing = false; private set
     @Volatile var playingWhat: String? = null; private set
@@ -71,6 +73,8 @@ class Lamp(private val svc: AgentService) {
     /** Kinect reports of every unit (this one too), stamped with this unit's clock. */
     private val reports = ConcurrentHashMap<String, LampPolicy.Report>()
     private val arrival = LampPolicy.Arrival()
+    private val hot = LampPolicy.HotDark(relight = !Sys.HY450)
+    private val fanCool = LampPolicy.FanCool()
 
     private val irKeys = IrKeys(::remoteKey)
 
@@ -89,12 +93,12 @@ class Lamp(private val svc: AgentService) {
      * fan that won't spin and then running a sleep/wake recovery.
      */
     fun adopt() {
-        if (!svc.power.interactive || Sys.getprop(Sys.PROP_GUARD) != Guard.DISARMED || Sys.read(Sys.BL) != "5") return
+        if (!svc.power.interactive || Sys.getprop(Sys.PROP_GUARD) != Guard.DISARMED || Sys.read(Sys.BL) != Sys.BL_OFF) return
         if (!svc.guard.turnLampOff("adopted at start")) return
         offSinceMs = SystemClock.elapsedRealtime()
         reason = "off: kept across an agent restart"
         AgentLog.add("lamp: found off at start, kept off")
-        LampOffActivity.show(svc)
+        darken()
     }
     fun stop() { running = false; poke.offer(Unit) }
 
@@ -107,7 +111,7 @@ class Lamp(private val svc: AgentService) {
      */
     fun tooHotToTurnOff(): String? {
         val mc = Sys.milliC(Sys.T_CPU)
-        if (mc < HOT_MC) return null
+        if (Sys.HY450 || mc < HOT_MC) return null // HY450: the fan cools without the lamp
         return "refused: SoC ${mc / 1000} °C — the fan runs with the lamp, too hot to turn off"
     }
 
@@ -120,8 +124,8 @@ class Lamp(private val svc: AgentService) {
         val t0 = SystemClock.elapsedRealtime()
         if (!svc.guard.turnLampOff(why)) return "refused: ${svc.guard.lastEvent}"
         var bl = Sys.read(Sys.BL)
-        while (bl != "5" && SystemClock.elapsedRealtime() - t0 < 3000) { Thread.sleep(20); bl = Sys.read(Sys.BL) }
-        if (bl != "5") {
+        while (bl != Sys.BL_OFF && SystemClock.elapsedRealtime() - t0 < 3000) { Thread.sleep(20); bl = Sys.read(Sys.BL) }
+        if (bl != Sys.BL_OFF) {
             // The disarm didn't switch the lamp off: give the watchdog back (the guard re-arms after the fan check).
             svc.guard.lampOffEnded(relitWithPq = false)
             svc.pokeGuard()
@@ -130,7 +134,7 @@ class Lamp(private val svc: AgentService) {
         offSinceMs = SystemClock.elapsedRealtime()
         if (manual) manualUntilMs = offSinceMs + LampPolicy.MANUAL_HOLD_MS
         reason = "off: $why"
-        LampOffActivity.show(svc)
+        darken()
         poke.offer(Unit)
         return note("lamp off ($why) after ${offSinceMs - t0} ms")
     }
@@ -145,8 +149,19 @@ class Lamp(private val svc: AgentService) {
             litSinceMs = now
             return note("wake ($why): ${svc.power.wake()}")
         }
-        if (!off) return "already on"
-        val rc = runCatching { TvSystem.lightOn() }
+        if (!off) {
+            if (!trialDark) return "already on"
+            trialDark = false
+            Dark.set(0)
+            return "trial dark pause ended"
+        }
+        // Un-pause first: the scene's next frame is queued before the light arrives.
+        Dark.set(0)
+        val rc = runCatching {
+            if (Sys.HY450) TvSystem.fwLightOn(svc) ?: error(TvSystem.fwError ?: "setBacklightEnable unavailable") else TvSystem.lightOn()
+        }
+        // HY450: init switched the fan off with the lamp, and nothing else switches it back.
+        if (Sys.HY450 && !Sys.fanOn()) AgentLog.add("lamp on: HY450 fan did not switch on")
         // PQ 19 failed: the guard's recovery (sleep, disarm, wake) relights it a little later.
         svc.guard.lampOffEnded(relitWithPq = rc.isSuccess)
         svc.pokeGuard()
@@ -190,11 +205,22 @@ class Lamp(private val svc: AgentService) {
     fun screenOff() {
         val wasOff = off
         if (wasOff) svc.guard.lampOffEnded(relitWithPq = false)
+        Dark.set(0) // asleep: the launcher's own pause/resume takes over
         LampOffActivity.dismiss()
         if (wasOff) thread(name = "lamp-power-key") {
             Thread.sleep(300)
             AgentLog.add("lamp: Power pressed while off -> ${on("power key")}")
         }
+    }
+
+    /**
+     * The dark pause (plan dark-pause v1 D1). With our launcher in front it *is* the lamp-off: no
+     * Activity switch, so the relight is one render-mode switch. Another app in front (Plex,
+     * YouTube…) still gets the black screen, which stops it.
+     */
+    private fun darken() {
+        Dark.set(1)
+        if (HomeActivity.current == null) LampOffActivity.show(svc)
     }
 
     private fun note(msg: String): String {
@@ -235,7 +261,9 @@ class Lamp(private val svc: AgentService) {
             }
         }
         if (room == true) touchQuiet("presence")
-        if (off && Sys.milliC(Sys.T_CPU) >= HOT_MC) AgentLog.add("lamp: CPU hot with the fan stopped -> ${on("hot")}")
+        // Only the way back is reconciled here: a lamp-off sets the dark level itself (darken).
+        if (!off && Dark.on && !trialDark) Dark.set(0)
+        hotInTheDark(now)
         val d = LampPolicy.autoOff(LampPolicy.Input(
             nowMs = now, lit = lit, litSinceMs = litSinceMs, lastActivityMs = lastActivityMs,
             room = room, playing = playing,
@@ -244,6 +272,52 @@ class Lamp(private val svc: AgentService) {
         decision = d
         if (d.off) AgentLog.add("lamp auto-off: ${off(d.reason, manual = false)}")
         publish(force = false)
+    }
+
+    /** Dev: pause in the dark at [level] (0 ends it) without touching the lamp. */
+    @Synchronized
+    fun trialDark(level: Int): String {
+        if (off) return "refused: the lamp is off"
+        trialDark = level > 0
+        Dark.set(level.coerceIn(0, 2))
+        return "dark ${Dark.level} (lamp untouched)"
+    }
+
+    /** Fan stopped with the lamp (D2): shed first, light the lamp for the fan only as the last resort (HY450: the fan alone). */
+    private fun hotInTheDark(now: Long) {
+        val mc = Sys.milliC(Sys.T_CPU)
+        if (Sys.HY450) coolInTheDark(mc)
+        when (hot.update(off, mc, now, lastActivityMs)) {
+            LampPolicy.HotDark.Action.SHED -> { Dark.set(2); AgentLog.add("lamp: SoC ${mc / 1000} °C in the dark: shedding (Kinect presence slower)") }
+            LampPolicy.HotDark.Action.UNSHED -> if (off) { Dark.set(1); AgentLog.add("lamp: SoC ${mc / 1000} °C in the dark: back to the normal dark pause") }
+            LampPolicy.HotDark.Action.RELIGHT -> {
+                AgentLog.add("lamp: SoC ${mc / 1000} °C for a minute with the fan stopped -> ${on("hot")}")
+                hot.noteRelit(lastActivityMs)
+                Events.publish("thermal", Json.write(Json.obj("action" to "relight", "soc_c" to mc / 1000)))
+            }
+            LampPolicy.HotDark.Action.REDARK -> {
+                AgentLog.add("lamp: SoC ${mc / 1000} °C, cooled after the hot relight -> ${off("cooled after a hot relight", manual = false)}")
+                Events.publish("thermal", Json.write(Json.obj("action" to "redark", "soc_c" to mc / 1000)))
+            }
+            LampPolicy.HotDark.Action.NONE -> {}
+        }
+    }
+
+    /** HY450: the fan alone, between the alarm's critical level and 10 °C below its warning. */
+    private fun coolInTheDark(mc: Int) {
+        val a = svc.telemetry.alarm
+        when (fanCool.update(off, mc, a.warnMc, a.critMc)) {
+            true -> {
+                AgentLog.add("lamp: SoC ${mc / 1000} °C in the dark -> fan on (${if (Sys.fanOn()) "ok" else "FAILED"}), lamp stays off")
+                Events.publish("thermal", Json.write(Json.obj("action" to "fan_on", "soc_c" to mc / 1000)))
+            }
+            false -> {
+                AgentLog.add("lamp: SoC ${mc / 1000} °C in the dark -> fan off (${if (Sys.fanOff()) "ok" else "FAILED"})")
+                Events.publish("thermal", Json.write(Json.obj("action" to "fan_off", "soc_c" to mc / 1000)))
+            }
+            // A lamp-off while cooling: init switched the fan off with the lamp.
+            null -> if (fanCool.on && Sys.read(Sys.PRJ_FAN) != "1") Sys.fanOn()
+        }
     }
 
     /** Presence or playback holds the lamp; it isn't a "key" (no fan-out), only the clock. */
@@ -280,6 +354,9 @@ class Lamp(private val svc: AgentService) {
             "last_activity" to lastActivity, "last_activity_s" to (now - lastActivityMs) / 1000,
             "manual_hold_s" to ((manualUntilMs - now) / 1000).coerceAtLeast(0),
             "ir" to irKeys.readable,
+            "dark" to Dark.level,
+            "dark_resume_ms" to Dark.resumeMs.takeIf { it >= 0 },
+            "fan_cooling" to fanCool.on,
         )
     }
 

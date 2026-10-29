@@ -1,3 +1,4 @@
+import { plannerStorageKey } from '../app/core/frame-context.js'
 // Polyorama Planner – app shell (plan planner-3d v2). State, undo/redo, autosave, share links,
 // the simulation worker, the 2D plan and the 3D view, toolbars and keyboard shortcuts.
 import { html, render, useState, useEffect, useRef, useMemo, useCallback } from '../vendor/preact-htm.js'
@@ -16,7 +17,7 @@ import { ShowMenu, loadShow, saveShow } from './show.js'
 import { liveOverlaps } from './kernel/overlap.js'
 import { PlanSync } from './sync.js'
 
-const SAVE_KEY = 'polyorama.planner.doc', HINT_KEY = 'polyorama.planner.hints'
+const SAVE_KEY = plannerStorageKey('doc'), HINT_KEY = 'polyorama.planner.hints'
 const store = { get: k => { try { return localStorage.getItem(k) } catch (e) { return null } }, set: (k, v) => { try { localStorage.setItem(k, v) } catch (e) { /* private mode */ } } }
 const params = new URLSearchParams(location.hash.slice(1))
 // Inside the web UI (Room › Plan / Projectors / Check): the shell has the navigation, the title and

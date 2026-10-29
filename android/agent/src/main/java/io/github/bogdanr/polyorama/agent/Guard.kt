@@ -17,6 +17,10 @@ package io.github.bogdanr.polyorama.agent
  *  - a lamp that stays off is recovered with sleep → disarm → wake, at most [MAX_RECOVER] times,
  *    then the unit goes back to standby.
  *
+ * HY450 ([Hw.watchdog] false, see [Sys.HY450]): the property is only the lamp switch. The guard
+ * holds it while a lamp-off is wanted and resets it after; it never disarms in standby (the lamp
+ * would stay off after the wake) and never runs the sleep/wake recovery (it can't relight there).
+ *
  * The agent is the only writer of the property on a unit where it is installed (standby plan v3):
  * the guard has no modes, it always runs while the agent runs. The shell script and the probe
  * refuse their lamp commands when the agent is installed.
@@ -35,6 +39,8 @@ class Guard(private val hw: Hw) {
         fun wakeUp()
         fun sleepMs(ms: Long)
         fun log(msg: String)
+        /** False on the HY450: no fan watchdog, the property only switches the lamp (and fan) off. */
+        val watchdog: Boolean get() = true
     }
 
     enum class Rearm { REARMED, FAILED, WENT_ASLEEP, TURNED_OFF }
@@ -118,6 +124,17 @@ class Guard(private val hw: Hw) {
     fun tick() {
         val asleep = hw.asleep() ?: return
         val prop = hw.guardProp()
+        if (!hw.watchdog) {
+            if (lampOff) {
+                if (prop != DISARMED) synchronized(lock) { if (lampOff) write(DISARMED, "lamp off while awake") }
+            } else if (prop == DISARMED) synchronized(lock) {
+                if (lampOff) return
+                write(ARMED, "lamp-off over (no fan watchdog here)")
+                relit = false
+                rearms++
+            }
+            return
+        }
         if (asleep) {
             if (prop != DISARMED) write(DISARMED, "standby: asleep, watchdog disarmed")
         } else if (lampOff) {

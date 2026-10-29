@@ -25,7 +25,7 @@
    "show": true,
    "size": 1.0
   },
-  "perWall": 1,
+  "perWall": 2,
   "order": "shuffle",
   "paceS": 180,
   "brightness": 1.0,

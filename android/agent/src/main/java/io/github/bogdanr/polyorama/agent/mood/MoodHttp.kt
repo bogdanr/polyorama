@@ -95,6 +95,8 @@ class MoodHttp(private val svc: AgentService) {
         val id = rest.substringBefore('/')
         val sub = rest.substringAfter('/', "")
         val e = MoodRegistry.get(id)
+        // An 18+ mood doesn't exist while locked (adult lock plan v3).
+        if (io.github.bogdanr.polyorama.core.adult.AdultLabels.sceneHidden(id)) return err(404, "no mood $id")
         return when {
             m == "GET" && sub == "" -> store.json().firstOrNull { it["id"] == id }?.let { ok(it) } ?: err(404, "no mood $id")
             m == "GET" && sub == "pack" -> {
@@ -112,6 +114,7 @@ class MoodHttp(private val svc: AgentService) {
             }
             m == "POST" && sub == "delete" -> {
                 if (e == null && store.get(id) == null) return err(404, "no mood $id")
+                svc.adult.forget(io.github.bogdanr.polyorama.core.adult.AdultLabels.scene(id))
                 ok(Json.obj("deleted" to store.delete(id)))
             }
             else -> err(404, "unknown /api/moods route")

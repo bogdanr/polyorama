@@ -44,14 +44,30 @@ class ActionRunner(private val svc: AgentService) {
 
     fun catalogue(): Json.Obj {
         val u = unitState()
+        val open = svc.adultOrNull?.unlocked == true
+        // 18+ actions and gallery collections only while the section is unlocked (adult plan v2,
+        // lock plan v3). The revision follows what is listed, so Home Assistant rebuilds its
+        // options when content is labelled, locked or unlocked and never keeps a hidden one.
+        val list = if (open) Actions.all + Actions.adult else Actions.all.filter { !Actions.isAdult(it.id) }.map(::visibleOptions)
+        val shown = list.joinToString(";") { a -> a.id + a.params.joinToString("") { "|" + it.options.joinToString(",") } }
         return Json.obj(
-            "revision" to Actions.revision,
+            "revision" to Actions.revision + (if (open) "-a" else "") + "-%08x".format(shown.hashCode()),
             "unit_id" to svc.store.unitId,
-            // The adult scenes only while the section is unlocked (adult plan v2); they stay out of
-            // `revision`, so HA's catalogue doesn't churn on every lock/unlock.
-            "actions" to (Actions.all + (if (svc.adultOrNull?.unlocked == true) Actions.adult else emptyList()))
-                .map { def(it, Actions.availability(it, u)) },
+            "actions" to list.map { def(it, Actions.availability(it, u)) },
         )
+    }
+
+    /** [d] without its 18+ options (a labelled gallery collection); the default moves if it was one. */
+    private fun visibleOptions(d: ActionDef): ActionDef {
+        if (d.params.none { p -> p.options.any { Actions.isAdultOption(d, p.key, it) } }) return d
+        return d.copy(params = d.params.map { p ->
+            val keep = p.options.indices.filter { !Actions.isAdultOption(d, p.key, p.options[it]) }
+            if (keep.size == p.options.size || keep.isEmpty()) p
+            else keep.map { p.options[it] }.let { opts ->
+                p.copy(options = opts, labels = keep.map { p.labels[it] }, aliases = p.aliases.filterValues { it in opts },
+                    default = keep.indexOf(p.default).takeIf { it >= 0 } ?: 0)
+            }
+        })
     }
 
     private fun def(d: ActionDef, a: Availability) = Json.obj(
@@ -120,16 +136,21 @@ class ActionRunner(private val svc: AgentService) {
      * A non-[exempt] caller (an automation) is relayed with `ext=1`: peers apply its power limits too.
      */
     fun runAll(r: Resolved, exempt: Boolean, who: String, self: Boolean = true, only: Set<String>? = null): List<Pair<String, Result>> {
-        if (r.def.scope == Scope.SHARED) return listOf("self" to runLocal(r, null, exempt, who))
+        val mineAllowed = self && (only == null || svc.store.unitId in only)
         val at = svc.showMs() + LEAD_MS
-        val peers = svc.store.peerAddrs().filter { only == null || svc.store.unitAt(it)?.let { u -> u in only } == true }
+        val peers = if (r.def.scope == Scope.SHARED) {
+            // Preserve whole-home automation semantics after playback transport became room-local.
+            io.github.bogdanr.polyorama.core.cluster.RoomDispatch.leads(
+                svc.store.members().filter { self || it.unitId != svc.store.unitId }, svc.store.unitId, only, svc.store::online)
+                .filter { it.unitId != svc.store.unitId }.mapNotNull { svc.store.addrOf(it.unitId) }
+        } else svc.store.peerAddrs().filter { only == null || svc.store.unitAt(it)?.let { u -> u in only } == true }
         val form = buildString {
             append("id=").append(enc(r.def.id)).append("&target=self&at=").append(at)
             if (!exempt) append("&ext=1")
             for ((k, v) in r.values) append('&').append(enc(k)).append('=').append(enc(v))
         }
         val remote = peers.map { ip -> ip to pool.submit(Callable { Peers.call(ip, "POST", "/api/actions/run", 6000, form) }) }
-        val mine = if (self && (only == null || svc.store.unitId in only)) listOf("self" to runLocal(r, at, exempt, who)) else emptyList()
+        val mine = if (mineAllowed) listOf("self" to runLocal(r, at, exempt, who)) else emptyList()
         return mine + remote.map { (ip, f) -> (svc.store.unitAt(ip) ?: ip) to peerResult(runCatching { f.get(8, TimeUnit.SECONDS) }.getOrElse { "error: timeout" }) }
     }
 

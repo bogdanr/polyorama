@@ -1,8 +1,10 @@
 import { html, useState, useEffect, useCallback } from '../../vendor/preact-htm.js'
-import { api, post, q, summarize } from '../core/api.js'
+import { session, api, post, q, summarize } from '../core/api.js'
 import { SaveMark, Sec, SettingCard, Switch, TextField, useSave } from '../core/controls.js'
 import { t } from '../core/i18n.js'
+import { useEditorDraft } from '../core/editor-draft.js'
 import { Icon, Seg } from '../core/ui.js'
+import { R18, R18Toggle } from '../core/adult.js'
 
 // ---- Photos (photo gallery plan v1 phase 3): Immich server, key, collections ----------------------
 // The key is write-only here: the unit answers with a hint (…ab12), never the key. People names
@@ -68,13 +70,10 @@ export function ImmichServerCard({ st, urlDef, reload, toast }) {
 }
 
 export function CollectionEditor({ c, people, onCancel, onSave }) {
-  const [name, setName] = useState(c.name || '')
-  const [mode, setMode] = useState(c.mode || 'any')
-  const [sel, setSel] = useState(c.people || [])
-  const [fav, setFav] = useState(!!c.fav)
-  const [otd, setOtd] = useState(!!c.otd)
-  const [from, setFrom] = useState(c.from ?? '')
-  const [to, setTo] = useState(c.to ?? '')
+  const [draft, setDraft, clearDraft] = useEditorDraft('photos', c.slot, { name: c.name || '', mode: c.mode || 'any', sel: c.people || [], fav: !!c.fav, otd: !!c.otd, from: c.from ?? '', to: c.to ?? '' })
+  const { name, mode, sel, fav, otd, from, to } = draft
+  const set = key => value => setDraft(d => ({ ...d, [key]: typeof value === 'function' ? value(d[key]) : value }))
+  const setName = set('name'), setMode = set('mode'), setSel = set('sel'), setFav = set('fav'), setOtd = set('otd'), setFrom = set('from'), setTo = set('to')
   const [find, setFind] = useState('')
   const [busy, setBusy] = useState(false)
   const toggle = id => setSel(s => s.includes(id) ? s.filter(x => x !== id) : s.length >= 10 ? s : [...s, id])
@@ -83,8 +82,8 @@ export function CollectionEditor({ c, people, onCancel, onSave }) {
   const save = async () => {
     setBusy(true)
     try {
-      await onSave({ slot: c.slot, name: name.trim(), mode, people: sel.join(','), fav: fav ? '1' : '0', otd: otd ? '1' : '0',
-        from: String(from || ''), to: String(to || '') })
+      const saved = await onSave({ slot: c.slot, name: name.trim(), mode, people: sel.join(','), fav: fav ? '1' : '0', otd: otd ? '1' : '0',
+        from: String(from || ''), to: String(to || '') }); if (saved !== false) clearDraft()
     } finally { setBusy(false) }
   }
   return html`<div class="card wide coll-edit">
@@ -111,13 +110,13 @@ export function CollectionEditor({ c, people, onCancel, onSave }) {
   </div>`
 }
 
-export function CollectionCard({ c, people, onEdit, onDelete, onShow }) {
+export function CollectionCard({ c, people, onEdit, onDelete, onShow, toast, reload }) {
   const [n, setN] = useState(null)
   useEffect(() => { api('/api/immich/collection?' + q({ slot: c.slot })).then(r => setN(r?.photos ?? null)).catch(() => setN(null)) }, [c])
   const who = c.people.map(id => (people || []).find(p => p.id === id) || { id, name: '?' })
   return html`<div class="card coll">
     <div class="row" style="justify-content:space-between">
-      <div><div class="title" style="font-size:18px">${c.name}</div>
+      <div><div class="title" style="font-size:18px">${c.name}<${R18} on=${c.r18} /></div>
         <div class="muted" style="font-size:13px">${[c.people.length > 1 ? t(c.mode === 'all' ? 'photos_mode_all' : 'photos_mode_any') : null,
           c.fav ? t('photos_fav') : null, c.otd ? t('photos_otd') : null, c.from || c.to ? `${c.from || '…'}–${c.to || '…'}` : null,
           n != null ? t('photos_count', n) : null].filter(Boolean).join(' · ')}</div></div>
@@ -125,11 +124,12 @@ export function CollectionCard({ c, people, onEdit, onDelete, onShow }) {
     <div class="faces" style="margin:10px 0">${who.map(p => html`<${Face} key=${p.id} p=${p} small=${true} onClick=${onEdit} />`)}</div>
     <div class="row"><button class="btn small primary" onClick=${onShow}>${t('photos_show')}</button>
       <button class="btn small" onClick=${onEdit}>${t('web_edit')}</button>
-      <button class="btn small danger" onClick=${onDelete}>${t('web_delete')}</button></div>
+      <button class="btn small danger" onClick=${onDelete}>${t('web_delete')}</button>
+      <${R18Toggle} k=${'gallery:' + c.slot} on=${c.r18} toast=${toast} after=${reload} /></div>
   </div>`
 }
 
-export function Photos({ toast }) {
+export function Photos({ toast, query }) {
   const [st, setSt] = useState(null)
   const [urlDef, setUrlDef] = useState(null)
   const [people, setPeople] = useState(null)
@@ -146,12 +146,13 @@ export function Photos({ toast }) {
     }
   }, [])
   useEffect(() => { load() }, [])
+  useEffect(() => { const refresh = () => { setEditing(null); load() }; addEventListener('polyorama-adult', refresh); return () => removeEventListener('polyorama-adult', refresh) }, [load])
   const ready = st?.configured && st?.key_set
-  const colls = book?.collections || []
-  const freeSlot = (book?.slots || ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8']).find(s => !colls.some(c => c.slot === s))
+  const colls = (book?.collections || []).filter(c => !query?.get('collection') || c.slot === query.get('collection'))
+  const freeSlot = (book?.slots || ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8']).find(s => !(book?.collections || []).some(c => c.slot === s))
   const saveColl = async body => {
-    try { const r = await post('/api/immich/collections', body); COLLS = Object.fromEntries((r?.collections || []).map(c => [c.slot, c.name])); setBook(r); setEditing(null); toast(t('web_done')) }
-    catch (e) { toast(e.message, true) }
+    try { const r = await post('/api/immich/collections', body); COLLS = Object.fromEntries((r?.collections || []).map(c => [c.slot, c.name])); setBook(r); setEditing(null); toast(t('web_done')); return true }
+    catch (e) { toast(e.message, true); return false }
   }
   const del = async c => {
     if (!confirm(t('photos_delete_confirm', c.name))) return
@@ -169,14 +170,14 @@ export function Photos({ toast }) {
   return html`
     <div class="top"><h1>${t('photos_title')}</h1></div>
     <p class="muted">${t('photos_hint')}</p>
-    <div class="grid setgrid"><${ImmichServerCard} st=${st} urlDef=${urlDef} reload=${load} toast=${toast} /></div>
+    <a class="btn small" href="#/settings/connections">${t('photos_server')} ›</a>
 
     <${Sec} icon="FRAME" title=${t('photos_collections')} sub=${t('photos_collections_hint')} />
     ${!ready ? html`<p class="muted">${t('photos_not_ready')}</p>` : html`
       <div class="grid setgrid">
         ${editing && html`<${CollectionEditor} key=${editing.slot} c=${editing} people=${people} onCancel=${() => setEditing(null)} onSave=${saveColl} />`}
         ${colls.filter(c => c.slot !== editing?.slot).map(c => html`<${CollectionCard} key=${c.slot} c=${c} people=${people}
-          onEdit=${() => setEditing(c)} onDelete=${() => del(c)} onShow=${() => show(c)} />`)}
+          onEdit=${() => setEditing(c)} onDelete=${() => del(c)} onShow=${() => show(c)} toast=${toast} reload=${load} />`)}
         ${!editing && (freeSlot
           ? html`<button class="tile" onClick=${() => setEditing({ slot: freeSlot, name: '', mode: 'any', people: [] })}>
               <span class="muted" style="font-size:34px;line-height:34px">+</span><div class="lbl">${t('photos_new')}</div></button>`

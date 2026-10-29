@@ -1,5 +1,5 @@
 import { html, useState, useEffect, useCallback } from '../../vendor/preact-htm.js'
-import { api, on, onUnauthorized, post, q } from '../core/api.js'
+import { session, api, on, onUnauthorized, post, q } from '../core/api.js'
 import { SaveMark, Slider, Switch, useSave } from '../core/controls.js'
 import { has, t } from '../core/i18n.js'
 import { Seg, accentVar, fmt } from '../core/ui.js'
@@ -241,7 +241,7 @@ export function KinectCalib({ unit, run, toast }) {
     <div class="row">
       ${active ? html`<button class="btn small" onClick=${() => call('?cancel=1')}>${t('kinect_calib_cancel')}</button>`
         : html`<button class="btn small" onClick=${() => call('', t('kinect_calib_started'))}>${t('kinect_calib_start')}</button>`}
-      ${mdl && !active && html`<button class="btn small" onClick=${() => call('?clear=1')}>${t('kinect_calib_clear')}</button>`}
+      ${mdl && !active && html`<button class="btn small" onClick=${() => call('?mode=check')}>${t('ux_quick_check')}</button><button class="btn small" onClick=${() => call('?clear=1')}>${t('kinect_calib_clear')}</button>`}
     </div>`
 }
 

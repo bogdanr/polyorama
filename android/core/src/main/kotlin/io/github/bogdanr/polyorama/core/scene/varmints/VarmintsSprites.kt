@@ -16,9 +16,9 @@ package io.github.bogdanr.polyorama.core.scene.varmints
  * [anchorY] are 0..1 from the sprite's top-left to the point that sits on the creature's
  * position. [frames] and [cycle] describe a gait strip: the renderer picks frame
  * `floor(dist / cycle * frames) % frames`, so feet stay planted whatever the speed. [facing] is
- * where a `side` sprite's head points in the picture (`left` or `right`, default `right`): the
- * Blender side camera sees most scans nose-left, and a renderer that assumed otherwise drew the
- * rat walking backwards (owner, 2026-10-28).
+ * where the head points in the picture: `left`/`right` for a `side` sprite, `up`/`down` for a
+ * `top`/`front` one (default `right`/`up`). The camera sees each scan whichever way the modeller
+ * left it, and a renderer that guessed drew the rat walking backwards (owner, 2026-10-28).
  */
 data class Sprite(
     val id: String,
@@ -37,7 +37,7 @@ data class Sprite(
     val frames: Int = 1,
     /** Creature units travelled per gait cycle (ignored when [frames] is 1). */
     val cycle: Double = 1.0,
-    /** +1 when the head points right in the picture, -1 when it points left. */
+    /** +1 when the head points right (side) or up (top/front) in the picture, -1 for left/down. */
     val facing: Int = 1,
 ) {
     /** The frame to draw for [dist] creature units travelled. */
@@ -80,8 +80,8 @@ object VarmintsSprites {
                     frames = t.getOrNull(12)?.toInt() ?: 1,
                     cycle = t.getOrNull(13)?.toDouble() ?: 1.0,
                     facing = when (t.getOrNull(14)) {
-                        null, "right" -> 1
-                        "left" -> -1
+                        null, "right", "up" -> 1
+                        "left", "down" -> -1
                         else -> throw NumberFormatException("facing ${t[14]}")
                     },
                 )

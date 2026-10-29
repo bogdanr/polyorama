@@ -27,9 +27,8 @@
   },
   "perWall": 1,
   "order": "sequence",
-  "paceS": 300,
+  "paceS": 180,
   "brightness": 1.0,
-  "height": 0.98,
   "medium": "painting"
  },
  "items": [

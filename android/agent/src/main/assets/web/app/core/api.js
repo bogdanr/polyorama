@@ -7,7 +7,34 @@ export const SESSION = 'polyorama.session'
 export let session = localStorage.getItem(SESSION) || ''
 export let onUnauthorized = () => {}
 
+// The selected room is served through one of its members. Explicit /api/u routes stay explicit.
+let context = { room: '', unit: '', unavailable: false }
+export const setApiContext = next => { context = next }
+export const apiContext = () => context
+// A cleanup must still address the room it began in after the shell selects another room.
+export const pinPath = path => /^\/api\/u\//.test(path) ? path : '/api/u/' + encodeURIComponent(context.unit || SELF) + path
+let tuningSession = ''
+export const setTuningSession = id => { tuningSession = id || '' }
+const scoped = /^\/api\/(games(?:\/|$)|catalog(?:\/|$)|remote(?:\/|$)|room(?:\/|$|\?)|kinect(?:\/|$)|music(?:\/|$)|video(?:\/|$)|light(?:\/|$)|journey(?:\/|$)|scene(?:\/|$|\?)|audio(?:\/|$))/
+export function contextPath(path, method = 'GET') {
+  if (scoped.test(path.split('?')[0]) || /^\/api\/art\/preview(?:\/|\?|$)/.test(path)) {
+    if (context.unavailable) throw new Error(t('ux_offline_room'))
+    return on(context.unit, path)
+  }
+  // These legacy endpoints default to all members. A web action always has an explicit room.
+  if (method === 'POST' && /^\/api\/(actions\/run|presets\/run)(?:\?|$)/.test(path) && context.room) {
+    const [base, query = ''] = path.split('?'), p = new URLSearchParams(query)
+    if (!p.has('target') || p.get('target') === 'all') p.set('target', 'room:' + context.room)
+    return base + '?' + p
+  }
+  return path
+}
+
 export async function api(path, { method = 'GET', body, text } = {}) {
+  path = contextPath(path, method)
+  if (method === 'POST' && tuningSession && /\/api\/room(?:\?|$)/.test(path)) {
+    path += (path.includes('?') ? '&' : '?') + q({ session: tuningSession })
+  }
   const headers = {}
   if (session) headers.Authorization = 'Bearer ' + session
   if (body !== undefined || text !== undefined) headers['Content-Type'] = 'application/json'

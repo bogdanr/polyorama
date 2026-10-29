@@ -1,0 +1,22 @@
+# polyorama cemetery sprite index v2
+# id kind w h anchorX anchorY frames cols file normal licence
+hs_celtic headstone 209 340 0.5000 0.9971 1 1 hs_celtic.webp hs_celtic_n.webp CC0
+hs_chipped headstone 194 280 0.5008 0.9971 1 1 hs_chipped.webp hs_chipped_n.webp CC0
+hs_inscribed headstone 182 290 0.5000 0.9971 1 1 hs_inscribed.webp hs_inscribed_n.webp CC0
+hs_leaning headstone 203 300 0.5000 0.9971 1 1 hs_leaning.webp hs_leaning_n.webp CC0
+hs_ornate headstone 150 340 0.5000 0.9971 1 1 hs_ornate.webp hs_ornate_n.webp CC0
+hs_roundtop headstone 204 270 0.5000 0.9971 1 1 hs_roundtop.webp hs_roundtop_n.webp CC0
+cross_celtic_high cross 95 360 0.5000 0.9971 1 1 cross_celtic_high.webp cross_celtic_high_n.webp CC0
+cross_cossack_a cross 190 300 0.5000 0.9971 1 1 cross_cossack_a.webp cross_cossack_a_n.webp CC-BY
+cross_cossack_b cross 171 300 0.5000 0.9971 1 1 cross_cossack_b.webp cross_cossack_b_n.webp CC-BY
+cross_stone cross 207 300 0.5000 0.9971 1 1 cross_stone.webp cross_stone_n.webp CC0
+obelisk_carvalho obelisk 164 360 0.5000 0.9971 1 1 obelisk_carvalho.webp obelisk_carvalho_n.webp CC-BY
+tree_bare tree 851 1000 0.5019 0.9985 1 1 tree_bare.webp tree_bare_n.webp CC-BY
+tree_gnarled tree 873 1000 0.5003 0.9985 1 1 tree_gnarled.webp tree_gnarled_n.webp CC-BY
+tree_sentinel tree 611 1000 0.4996 0.9985 1 1 tree_sentinel.webp tree_sentinel_n.webp CC-BY
+tree_snag tree 660 1000 0.5000 0.9985 1 1 tree_snag.webp tree_snag_n.webp CC-BY
+tree_spread tree 1516 1000 0.5003 0.9984 1 1 tree_spread.webp tree_spread_n.webp CC-BY
+tree_thin tree 510 1000 0.5000 0.9985 1 1 tree_thin.webp tree_thin_n.webp CC-BY
+skel_emerge skel_emerge 300 300 0.6493 0.9570 72 8 skel_emerge.webp skel_emerge_n.webp CC-BY
+skel_walk skel_walk 212 273 0.3676 0.9948 20 10 skel_walk.webp skel_walk_n.webp CC-BY
+ground ground 1024 1024 0 0 1 1 ground_albedo.webp ground_normal.webp CC0

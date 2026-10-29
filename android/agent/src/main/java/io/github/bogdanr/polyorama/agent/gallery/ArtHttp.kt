@@ -2,6 +2,7 @@ package io.github.bogdanr.polyorama.agent.gallery
 
 import io.github.bogdanr.polyorama.agent.AgentService
 import io.github.bogdanr.polyorama.agent.Json
+import io.github.bogdanr.polyorama.agent.launcher.Peers
 import io.github.bogdanr.polyorama.agent.scene.SceneText
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,9 +21,11 @@ import java.util.concurrent.TimeUnit
  *   GET  /api/art/<id>[?sha=]              the collection file (export; walls fetch from each other)
  *   POST /api/art/check                    body: a collection file -> errors and advice, nothing saved
  *   POST /api/art/install[?url=]           body: a collection file, or `url` of one to fetch (a shared link)
+ *   POST /api/art/preview?seq=[&local=1]   body: the editor's unsaved collection; every wall draws it live
+ *   POST /api/art/preview/end?id=&seq=     the editor closed: back to the saved collection (`local=1`: here only)
  *   POST /api/art/<id>/delete              remove it on every wall (a built-in comes back as shipped)
  *   POST /api/art/<id>/offline[?retry=1]   fetch every work now, so it shows without internet
- *   GET  /api/art/img/<key>                a work's offline copy (peers, the web UI's thumbnails)
+ *   GET  /api/art/img/<key>[?fetch=1]      a work's offline copy (peers); `fetch=1` gets a missing cover first
  *   GET  /api/art/search?source=met|commons&q=   works from museum open-access collections, as items
  *   GET  /api/art/resolve?url=             one item from a Met or Wikimedia Commons page (or an image URL)
  *
@@ -49,9 +52,32 @@ class ArtHttp(private val svc: AgentService) {
                 val r = store.install(t)
                 Out(if (r.ok) 200 else 422, Json.write(r.json()) + "\n")
             }
+            m == "POST" && rest == "preview" -> {
+                val t = text(body)
+                val seq = q["seq"]?.toLongOrNull() ?: System.currentTimeMillis()
+                val r = store.preview(t, seq)
+                if (r.ok && q["local"] != "1") relay("/api/art/preview?seq=$seq&local=1", body)
+                Out(if (r.ok) 200 else 422, Json.write(r.json()) + "\n")
+            }
+            m == "POST" && rest == "preview/end" -> {
+                val id = q["id"].orEmpty()
+                val seq = q["seq"]?.toLongOrNull() ?: System.currentTimeMillis()
+                store.endPreview(id, seq)
+                if (q["local"] != "1") relay("/api/art/preview/end?id=${enc(id)}&seq=$seq&local=1", ByteArray(0))
+                ok(Json.obj("ok" to true))
+            }
             m == "GET" && rest.startsWith("img/") -> {
                 val key = rest.removePrefix("img/")
-                if (!store.cache.has(key)) err(404, "not here") else Out(200, store.cache.file(key).readBytes(), "image/jpeg")
+                when {
+                    store.cache.has(key) -> Out(200, store.cache.file(key).readBytes(), "image/jpeg")
+                    // A collection's cover (`?fetch=1`, the thumb in GET /api/art) is fetched on
+                    // demand, so covers show before anyone kept the collection offline. Peers ask
+                    // without it, so two walls never ask each other in a loop.
+                    q["fetch"] == "1" -> store.all().firstNotNullOfOrNull { pk -> pk.items.firstOrNull { it.key == key } }?.let { item ->
+                        try { Out(200, store.cache.get(item), "image/jpeg") } catch (e: java.io.IOException) { err(404, e.message ?: "unavailable") }
+                    } ?: err(404, "not here")
+                    else -> err(404, "not here")
+                }
             }
             m == "GET" && rest == "search" -> ok(search(q["source"] ?: "met", q["q"].orEmpty().trim()))
             m == "GET" && rest == "resolve" -> ok(resolve(q["url"].orEmpty().trim()))
@@ -61,6 +87,11 @@ class ArtHttp(private val svc: AgentService) {
         err(400, e.message ?: "bad request")
     } catch (e: java.io.IOException) {
         err(502, "could not reach the source: ${e.message ?: e.javaClass.simpleName}")
+    }
+
+    /** The same call on every other wall, in the background (the editor doesn't wait for them). */
+    private fun relay(target: String, body: ByteArray) {
+        for (a in svc.store.others().filter { it.room == svc.room.myRoom() }.mapNotNull { svc.store.addrOf(it.unitId) }) pool.execute { Peers.request(a, "POST", target, 4000, body, "text/plain") }
     }
 
     private fun text(body: ByteArray): String {
@@ -81,7 +112,8 @@ class ArtHttp(private val svc: AgentService) {
     private fun one(m: String, rest: String, q: Map<String, String>): Out {
         val id = rest.substringBefore('/')
         val sub = rest.substringAfter('/', "")
-        val p = store.get(id) ?: return err(404, "no collection $id")
+        val p = store.get(id)?.takeIf { store.slotOf(it.id)?.let { s -> io.github.bogdanr.polyorama.core.adult.AdultLabels.galleryHidden(s) } != true }
+            ?: return err(404, "no collection $id")
         return when {
             m == "GET" && sub == "" -> {
                 if (q["sha"] != null && q["sha"] != p.sha) return err(409, "have ${p.sha}, not ${q["sha"]}")
