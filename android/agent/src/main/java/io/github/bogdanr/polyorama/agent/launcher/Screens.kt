@@ -66,6 +66,10 @@ class SettingsActivity : Activity() {
             // Apps (apps plan v2, Phase C): one row opens the picker, where ◀▶ moves between slots.
             Row(PROJECTORS, getString(R.string.set_apps), { getString(R.string.set_apps_value, p.apps.size, Tiles.APPS_MAX) },
                 getString(R.string.set_apps_hint)) { d -> if (d > 0) startActivity(Intent(this, AppPickerActivity::class.java)) },
+            // Bluetooth devices plan v1: speakers, pads, MIDI keyboards, headbands on this projector.
+            Row(PROJECTORS, getString(R.string.bt_title), {
+                getString(R.string.bt_wall_row_value, AgentService.instance?.bluetooth?.devices()?.count { it.connected } ?: 0)
+            }, getString(R.string.bt_sub)) { d -> if (d > 0) startActivity(Intent(this, BluetoothActivity::class.java)) },
             // The on-wall Light menu (plan light-fixtures v3): the lamp without Home Assistant.
             Row(ROOM, getString(R.string.set_light), { getString(R.string.set_light_value, getString(R.string.light_title)) },
                 getString(R.string.set_light_hint)) { d -> if (d > 0) startActivity(Intent(this, LightActivity::class.java)) },
@@ -271,6 +275,7 @@ class SettingsActivity : Activity() {
         fun refresh() = invalidate()
 
         override fun onDraw(c: Canvas) {
+            val visibleRows = if (cat == PROJECTORS) 7 else ROWS_IN_VIEW
             val rows = list()
             if (sel > rows.size - 1) sel = maxOf(0, rows.size - 1)
             c.scale(width / Design.W, height / Design.H)
@@ -280,12 +285,12 @@ class SettingsActivity : Activity() {
             val left = Design.SAFE + 40f
             val right = Design.W - Design.SAFE - 40f
             if (sel < top) top = sel
-            if (sel >= top + ROWS_IN_VIEW) top = sel - ROWS_IN_VIEW + 1
-            top = top.coerceIn(0, maxOf(0, rows.size - ROWS_IN_VIEW))
+            if (sel >= top + visibleRows) top = sel - visibleRows + 1
+            top = top.coerceIn(0, maxOf(0, rows.size - visibleRows))
             if (top > 0) c.drawText("˄", right, 150f, pHint)
-            if (top + ROWS_IN_VIEW < rows.size) c.drawText("˅", right, 206f + ROWS_IN_VIEW * 50f - 24f, pHint)
+            if (top + visibleRows < rows.size) c.drawText("˅", right, 206f + visibleRows * 50f - 24f, pHint)
             rows.forEachIndexed { i, row ->
-                if (i < top || i >= top + ROWS_IN_VIEW) return@forEachIndexed
+                if (i < top || i >= top + visibleRows) return@forEachIndexed
                 val y = 206f + (i - top) * 50f // 9 rows in view: the last one ends above the hint line
                 val on = i == sel
                 if (on) {
@@ -299,6 +304,28 @@ class SettingsActivity : Activity() {
                 pValue.color = if (on) accent else Design.DIM
                 c.drawText(row.label, left, y, pLabel)
                 c.drawText((if (on && row.hint.isNotEmpty()) "‹  " else "") + row.value() + (if (on) "  ›" else ""), right, y, pValue)
+            }
+            if (cat == PROJECTORS) {
+                io.github.bogdanr.polyorama.agent.StorageUsage.request(applicationContext)
+                val usage = io.github.bogdanr.polyorama.agent.StorageUsage.current
+                val legacy = AgentService.instance?.telemetry?.snapshot
+                val capacity = usage?.total ?: legacy?.dataTotal ?: 0
+                if (capacity > 0) {
+                    val values = if (usage != null) listOf(usage.polyorama, usage.apps, usage.other, usage.free) else listOf(capacity - (legacy?.dataFree ?: 0), legacy?.dataFree ?: 0)
+                    val labels = if (usage != null) listOf(R.string.disk_polyorama, R.string.disk_apps, R.string.disk_other, R.string.disk_free) else listOf(R.string.disk_used, R.string.disk_free)
+                    val colors = if (usage != null) listOf(0xff63c9c2.toInt(), 0xff7899c8.toInt(), 0xff777d88.toInt(), 0xff292e38.toInt()) else listOf(0xff7899c8.toInt(), 0xff292e38.toInt())
+                    var x = left
+                    val y = Design.H - Design.SAFE - 76f
+                    values.forEachIndexed { i, n ->
+                        val end = x + (right - left) * n.toFloat() / capacity
+                        pBar.color = colors[i]; c.drawRect(x, y, end, y + 6, pBar); x = end
+                    }
+                    val legend = values.mapIndexed { i, n -> getString(labels[i]) + " " + String.format(Locale.US, "%.1f GB", n / 1073741824.0) }.joinToString(" · ") + (if (usage != null && System.currentTimeMillis() - usage.at > 120000) " · " + getString(R.string.disk_last_known) else "")
+                    val text = paint(16f, Design.DIM, "sans-serif")
+                    c.drawText(legend, left, y + 30f, text)
+                    contentDescription = legend
+                } else c.drawText(getString(R.string.disk_unavailable), left, Design.H - Design.SAFE - 55f, pHint)
+                postInvalidateDelayed(15000)
             }
             c.drawText(rows.getOrNull(sel)?.hint ?: "", left, Design.H - Design.SAFE - 16f, pHint)
         }

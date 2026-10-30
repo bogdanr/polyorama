@@ -146,6 +146,7 @@ object SettingsRegistry {
         const val POSITION = "position"
         const val APPS = "apps"
         const val SAFETY = "safety"
+        const val DEVICES = "devices"
         // Cameras
         const val PRESENCE = "presence"
         const val INTERACTION = "interaction"
@@ -164,7 +165,7 @@ object SettingsRegistry {
 
         val order: Map<String, List<String>> = mapOf(
             Category.ROOM to listOf(IDENTITY, WALLS, IDLE, LAMP, GAMES, MUSIC, ADULT),
-            Category.PROJECTORS to listOf(IDENTITY, PICTURE, POSITION, APPS, SAFETY),
+            Category.PROJECTORS to listOf(IDENTITY, PICTURE, POSITION, APPS, DEVICES, SAFETY),
             Category.CAMERAS to listOf(PRESENCE, INTERACTION, ALIGNMENT),
             Category.CONNECTION to listOf(WIFI, DROPS, TIME, SERVERS, DIAGNOSTICS),
             Category.SYSTEM to listOf(ACCESS, MEMBERS, MAINTENANCE, ABOUT),
@@ -174,7 +175,7 @@ object SettingsRegistry {
         val label: Map<String, String> = mapOf(
             IDENTITY to "Name & language", WALLS to "Walls & layout", IDLE to "When idle",
             LAMP to "Sun & Moon", GAMES to "Games", MUSIC to "Music", ADULT to "Adult",
-            PICTURE to "Picture", POSITION to "Position", APPS to "Apps", SAFETY to "Heat limits",
+            PICTURE to "Picture", POSITION to "Position", APPS to "Apps", DEVICES to "Bluetooth", SAFETY to "Heat limits",
             PRESENCE to "Presence", INTERACTION to "Interaction", ALIGNMENT to "Alignment",
             WIFI to "Wi-Fi", DROPS to "When a wall drops", TIME to "Time", SERVERS to "Servers",
             DIAGNOSTICS to "Diagnostics",
@@ -246,6 +247,9 @@ object SettingsRegistry {
             category = R, section = Section.GAMES, order = 50),
         SettingDef("fight_bot", C, SettingDef.Type.BOOL, "games", "true", note = "note_fight_bot",
             category = R, section = Section.GAMES, order = 60),
+        // How far apart (m) two real people stand when their stick men can touch (owner 2026-10-29: 1 m).
+        SettingDef("fight_contact_m", C, E, "games", "1.0", listOf("0.8", "1.0", "1.2", "1.5"), note = "note_fight_contact_m",
+            category = R, section = Section.GAMES, order = 70),
         // Music visuals (plan kinect-instruments-v5 M1.3): the favourite visuals, one list for every
         // wall (preset file names joined by '|', MusicSync.favsValue). Set by the picker, not a form.
         SettingDef("music_favs", C, SettingDef.Type.TEXT, "music", "", min = 0, max = 4000,
@@ -290,6 +294,9 @@ object SettingsRegistry {
             category = P, section = Section.POSITION, order = 10),
         SettingDef("auto_keystone", U, SettingDef.Type.BOOL, "geometry", note = "note_auto_keystone",
             category = P, section = Section.POSITION, order = 20),
+        // HY450 only (keystone-off plan v1): the camera refocuses after a move. No value elsewhere.
+        SettingDef("autofocus", U, SettingDef.Type.BOOL, "geometry", note = "note_autofocus",
+            category = P, section = Section.POSITION, order = 25),
         // Room plan v7 (T5): the tilt sensor places this projector in the room (wall/ceiling/floor,
         // horizontal/vertical). Off = only what the user chose counts.
         SettingDef("room_detect", U, SettingDef.Type.BOOL, "geometry", "true", note = "note_room_detect",
@@ -378,7 +385,10 @@ object SettingsRegistry {
     val tools: List<ToolDef> = listOf(
         ToolDef("identify", P, Section.IDENTITY, 40, "/api/identify", unit = true, title = "Identify"),
         ToolDef("apps", P, Section.APPS, 10, "screen:apps", unit = true, title = "Choose apps"),
+        // Bluetooth devices plan v1: speakers, pads, MIDI keyboards, headbands (pairing is per projector).
+        ToolDef("bluetooth", P, Section.DEVICES, 10, "screen:bluetooth", unit = true, title = "Bluetooth devices"),
         ToolDef("keystone", P, Section.POSITION, 40, "/api/keystone/correct", unit = true, title = "Correct keystone"),
+        ToolDef("keystone_off", P, Section.POSITION, 45, "/api/keystone/off", unit = true, title = "Keystone off"),
         ToolDef("kinect_view", K, Section.ALIGNMENT, 30, "screen:camera", unit = true, title = "Live camera"),
         ToolDef("calibrate", K, Section.ALIGNMENT, 40, "screen:calibrate", unit = true, title = "Calibrate"),
         ToolDef("net_test", X, Section.DIAGNOSTICS, 10, "screen:nettest", title = "Network test"),
@@ -409,13 +419,13 @@ object SettingsRegistry {
         "flora_jungle_mix" to "Jungle plants",
         "adult_presence" to "Start on arrival", "adult_presence_min_people" to "Adults needed",
         "adult_presence_window" to "Hours", "adult_ha_unlock" to "Home Assistant may unlock",
-        "fight_rounds" to "Stick Fight rounds", "fight_bot" to "Stick Fight dummy",
+        "fight_rounds" to "Stick Fight rounds", "fight_bot" to "Stick Fight dummy", "fight_contact_m" to "Stick Fight reach (m)",
         // Projectors
         "name" to "Name", "wall" to "Wall number", "power_on" to "Power on",
         "pic_mode" to "Picture mode", "brightness" to "Brightness", "contrast" to "Contrast",
         "saturation" to "Saturation", "hue" to "Hue", "sharpness" to "Sharpness",
         "color_temp" to "Colour temperature", "mirror" to "Orientation",
-        "auto_keystone" to "Auto keystone", "room_detect" to "Place from sensor",
+        "auto_keystone" to "Auto keystone", "autofocus" to "Autofocus", "room_detect" to "Place from sensor",
         "alarm_warn_c" to "Warn above", "alarm_crit_c" to "Critical above",
         // Cameras
         "kinect_enabled" to "Kinect", "kinect_presence" to "Presence",

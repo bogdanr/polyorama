@@ -2,8 +2,10 @@ package io.github.bogdanr.polyorama.agent.scene
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.HardwareRenderer
 import android.graphics.PixelFormat
 import android.graphics.PorterDuff
+import android.graphics.RenderNode
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
@@ -21,7 +23,12 @@ import io.github.bogdanr.polyorama.agent.AgentLog
  *
  * - Runs only while [active]; when it turns false the layer is cleared once and the thread sleeps
  *   until [wake] (called on feed frames and setting changes; cheap when already running).
- * - Hardware canvas ([SurfaceHolder.lockHardwareCanvas]): the GPU draws, the thread only records.
+ * - GPU drawing through our own [HardwareRenderer] + [RenderNode], each frame waited for until it
+ *   is presented. Not [SurfaceHolder.lockHardwareCanvas]: its frame finishes later on the shared
+ *   RenderThread, and when the launcher paused (body window removed, p1 2026-10-29) that frame met
+ *   an already removed surface -> `getSlotFromBufferLocked: unknown buffer` -> EGL_BAD_ALLOC ->
+ *   HWUI aborted the agent on every screen opened over the body lab (Pong, Settings, Stick Fight).
+ *   Now [surfaceDestroyed] takes [surfaceLock], so no frame is in flight when the surface goes.
  * - Graphics memory (p1 2026-10-19: a full-size idle layer + auto calibration = EGL_BAD_ALLOC, HWUI
  *   aborted the agent): the buffer is [BUFFER_SCALE] of the view (the compositor scales it up;
  *   [render] still gets view pixels), and while idle the view goes INVISIBLE so the surface and its
@@ -41,6 +48,9 @@ abstract class BodyRenderView(ctx: Context, name: String) : SurfaceView(ctx), Su
     /** Render thread: a VISIBLE request is pending or done (surface wanted). */
     private var showing = false
     private var choreo: Choreographer? = null
+    private val node = RenderNode("body-layer")
+    /** Under [surfaceLock]: the renderer of the current surface, null without one. */
+    private var renderer: HardwareRenderer? = null
 
     /** Frames drawn per second (EMA), for the body lab. */
     @Volatile var fps = 0f; private set
@@ -101,8 +111,9 @@ abstract class BodyRenderView(ctx: Context, name: String) : SurfaceView(ctx), Su
             return
         }
         val ok = synchronized(surfaceLock) {
-            if (!surfaceOk) return@synchronized false
-            val c = try { holder.lockHardwareCanvas() } catch (e: Exception) { null } ?: return@synchronized false
+            val r = renderer
+            if (!surfaceOk || r == null || sw <= 0 || sh <= 0) return@synchronized false
+            val c = node.beginRecording(sw, sh)
             try {
                 c.drawColor(0, PorterDuff.Mode.CLEAR)
                 if (act) {
@@ -118,9 +129,13 @@ abstract class BodyRenderView(ctx: Context, name: String) : SurfaceView(ctx), Su
             } catch (e: Exception) {
                 AgentLog.add("body render: ${e.javaClass.simpleName}: ${e.message}")
             } finally {
-                try { holder.unlockCanvasAndPost(c) } catch (_: Exception) {}
+                node.endRecording()
             }
-            true
+            // Waits until the frame is on screen: nothing is left in flight when the lock is let go.
+            val sync = try {
+                r.createRenderRequest().setVsyncTime(frameTimeNanos).setWaitForPresent(true).syncAndDraw()
+            } catch (e: Exception) { HardwareRenderer.SYNC_LOST_SURFACE_REWARD_IF_FOUND }
+            sync and HardwareRenderer.SYNC_LOST_SURFACE_REWARD_IF_FOUND == 0
         }
         lastFrameNs = frameTimeNanos
         cleared = !act
@@ -129,16 +144,34 @@ abstract class BodyRenderView(ctx: Context, name: String) : SurfaceView(ctx), Su
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
-        synchronized(surfaceLock) { surfaceOk = true }
+        synchronized(surfaceLock) {
+            renderer = HardwareRenderer().apply {
+                setContentRoot(node)
+                isOpaque = false
+                setSurface(holder.surface)
+            }
+            surfaceOk = true
+        }
         cleared = false // clear the new surface once even when idle
         wake()
     }
 
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) { sw = width; sh = height; wake() }
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        synchronized(surfaceLock) {
+            sw = width; sh = height
+            node.setPosition(0, 0, width, height)
+            renderer?.setSurface(holder.surface)
+        }
+        wake()
+    }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         // Waits for a frame being drawn: the surface must not be used after this returns.
-        synchronized(surfaceLock) { surfaceOk = false }
+        synchronized(surfaceLock) {
+            surfaceOk = false
+            renderer?.destroy()
+            renderer = null
+        }
     }
 
     companion object {

@@ -114,7 +114,11 @@ enum class Icon {
     // Varmints (plan city-varmints v2): a beetle seen from above.
     BUG,
     // Stick Fight (plan kinect-stick-fight v4): two stick men, the left one punching.
-    FIGHT;
+    FIGHT,
+    // Bluetooth devices plan v1: the rune and one icon per kind (web icons.js, same geometry).
+    BT, SPEAKER, HEADPHONES, GAMEPAD, KEYS, HEADBAND, KEYBOARD, REMOTE,
+    // Light painting (plan light-painting v1): a brush trailing a curl of light.
+    BRUSH;
 
     fun draw(c: Canvas, r: RectF, paint: Paint) {
         val s = r.width() / 100f
@@ -325,6 +329,65 @@ enum class Icon {
                 path.reset(); path.moveTo(25f, 42f); path.lineTo(34f, 50f); path.lineTo(36f, 38f)
                 c.drawPath(path, p)
                 path.reset(); path.moveTo(75f, 42f); path.lineTo(64f, 46f); path.lineTo(66f, 36f)
+                c.drawPath(path, p)
+            }
+            BT -> {
+                path.moveTo(30f, 32f); path.lineTo(70f, 68f); path.lineTo(50f, 86f); path.lineTo(50f, 14f)
+                path.lineTo(70f, 32f); path.lineTo(30f, 68f)
+                c.drawPath(path, p)
+            }
+            SPEAKER -> {
+                c.drawRoundRect(RectF(8f, 30f, 92f, 74f), 16f, 16f, p)
+                c.drawCircle(32f, 52f, 10f, p); c.drawCircle(68f, 52f, 10f, p)
+            }
+            HEADPHONES -> {
+                c.drawArc(RectF(18f, 20f, 82f, 84f), 180f, 180f, false, p)
+                c.drawLine(18f, 52f, 18f, 64f, p); c.drawLine(82f, 52f, 82f, 64f, p)
+                c.drawRoundRect(RectF(12f, 58f, 28f, 84f), 6f, 6f, p)
+                c.drawRoundRect(RectF(72f, 58f, 88f, 84f), 6f, 6f, p)
+            }
+            GAMEPAD -> {
+                path.moveTo(30f, 30f); path.lineTo(70f, 30f)
+                path.cubicTo(84f, 30f, 92f, 46f, 92f, 62f); path.cubicTo(92f, 76f, 82f, 80f, 74f, 70f)
+                path.lineTo(66f, 60f); path.lineTo(34f, 60f); path.lineTo(26f, 70f)
+                path.cubicTo(18f, 80f, 8f, 76f, 8f, 62f); path.cubicTo(8f, 46f, 16f, 30f, 30f, 30f); path.close()
+                c.drawPath(path, p)
+                c.drawLine(28f, 40f, 28f, 52f, p); c.drawLine(22f, 46f, 34f, 46f, p)
+                c.drawCircle(66f, 42f, 2f, p); c.drawCircle(74f, 50f, 2f, p)
+            }
+            KEYS -> {
+                c.drawRoundRect(RectF(8f, 28f, 92f, 76f), 6f, 6f, p)
+                for (x in floatArrayOf(29f, 50f, 71f)) c.drawLine(x, 54f, x, 76f, p)
+                for (x in floatArrayOf(24f, 45f, 66f)) c.drawRect(RectF(x, 28f, x + 10f, 54f), p)
+            }
+            HEADBAND -> {
+                c.drawCircle(50f, 54f, 32f, p)
+                path.moveTo(20f, 44f); path.quadTo(50f, 28f, 80f, 44f)
+                c.drawPath(path, p)
+                path.reset(); path.moveTo(32f, 64f); path.lineTo(42f, 64f); path.lineTo(46f, 56f); path.lineTo(52f, 72f)
+                path.lineTo(56f, 64f); path.lineTo(68f, 64f)
+                c.drawPath(path, p)
+            }
+            KEYBOARD -> {
+                c.drawRoundRect(RectF(8f, 30f, 92f, 74f), 8f, 8f, p)
+                for (x in floatArrayOf(22f, 36f, 50f, 64f, 78f)) c.drawLine(x, 44f, x + 2f, 44f, p)
+                c.drawLine(30f, 60f, 70f, 60f, p)
+            }
+            REMOTE -> {
+                c.drawRoundRect(RectF(34f, 8f, 66f, 92f), 12f, 12f, p)
+                c.drawCircle(50f, 30f, 8f, p)
+                c.drawLine(44f, 56f, 56f, 56f, p); c.drawLine(44f, 70f, 56f, 70f, p)
+            }
+            // A stick figure (as in FIGHT) raising its right hand, a curl of light drawn from it.
+            BRUSH -> {
+                c.drawCircle(26f, 30f, 7f, p)
+                c.drawLine(26f, 37f, 28f, 64f, p)
+                c.drawLine(28f, 64f, 18f, 88f, p); c.drawLine(28f, 64f, 38f, 88f, p)
+                c.drawLine(27f, 44f, 16f, 60f, p); c.drawLine(27f, 44f, 42f, 34f, p)
+                path.moveTo(44f, 32f)
+                path.cubicTo(52f, 18f, 70f, 12f, 80f, 18f)
+                path.cubicTo(92f, 26f, 86f, 44f, 74f, 44f)
+                path.cubicTo(62f, 44f, 62f, 30f, 74f, 30f)
                 c.drawPath(path, p)
             }
         }

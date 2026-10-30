@@ -4,8 +4,6 @@ import android.annotation.SuppressLint
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
@@ -73,10 +71,6 @@ class Power(private val ctx: Context) : Guard.Hw {
         Thread.sleep(500)
         return "removeActiveAdmin -> active=$adminActive"
     }
-
-    fun defaultHome(): String = ctx.packageManager.resolveActivity(
-        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY,
-    )?.activityInfo?.let { "${it.packageName}/${it.name}" } ?: "?"
 }
 
 /** In-memory log ring, also mirrored to logcat (tag hy300agent). */

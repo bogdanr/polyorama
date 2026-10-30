@@ -1,13 +1,17 @@
+import { DiskUsage } from '../core/storage.js'
+import { useWallMedia } from '../play/media.js'
 import { html, useState, useEffect } from '../../vendor/preact-htm.js'
 import { api, post } from '../core/api.js'
 import { Icon, fmt } from '../core/ui.js'
 import { t } from '../core/i18n.js'
 import { KinectCalib, KinectPeople, usePoll } from './sensors.js'
 import { Status } from '../system/status.js'
+import { ProjectorCalib } from './projector.js'
 
 const Entry = ({ href, icon, title, hint }) => html`<a class="workspaceentry" href=${href}><${Icon} name=${icon} size=${28} /><div><h3>${title}</h3><p>${hint}</p></div><span>›</span></a>`
 
 export function RoomWorkspace({ view = 'overview', roomId, roomName, cluster, unit, pick, kinects, toast }) {
+  const { records: disks } = useWallMedia(view === 'devices' ? cluster?.walls || [] : [], 'storage')
   const [room, setRoom] = useState(null), [plan, setPlan] = useState(null), [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const load = () => Promise.all([api('/api/room'), api('/api/room/plan').catch(e => { if (e.status === 404) return null; throw e })])
@@ -31,7 +35,7 @@ export function RoomWorkspace({ view = 'overview', roomId, roomName, cluster, un
         <${Entry} href="#/room/sound" icon="WAVES" title=${t('snd_title')} hint=${t('ux_speaker_hint')} /></div>`}
     ${view === 'devices' && html`<div class="devicegrid">${(cluster?.walls || []).map(w => html`<article class="devicecard">
       <span class="devicenumber">${(w.wall || 0) + 1}</span><h2>${w.name}</h2><p>${t(w.online ? 'ux_online' : 'ux_offline')}${kinects?.[w.unit_id]?.present ? ' · Kinect' : ''}</p>
-      <div class="row"><button class="btn small" disabled=${!w.online} onClick=${() => pick(w.unit_id, '#/room/projectors')}>${t('ux_configuration')}</button>
+      <${DiskUsage} storage=${disks[w.unit_id]?.storage}/><div class="row"><button class="btn small" disabled=${!w.online} onClick=${() => pick(w.unit_id, '#/room/projectors')}>${t('ux_configuration')}</button>
         <button class="btn small" disabled=${!w.online} onClick=${() => pick(w.unit_id, '#/room/calibrate')}>${t('ux_calibrate')}</button></div>
     </article>`)}</div>
       <div class="workspacelinks"><${Entry} href="#/room/sensors" icon="KINECT" title=${t('web_pg_sensors')} hint=${t('ux_monitor_people')} />
@@ -40,6 +44,8 @@ export function RoomWorkspace({ view = 'overview', roomId, roomName, cluster, un
     ${view === 'calibrate' && html`
       <div class="workspacelinks"><${Entry} href="#/room/advanced" icon="KEYSTONE" title=${t('ux_projection_check')} hint=${t('ux_projection_hint')} />
         <${Entry} href="#/room/sound" icon="WAVES" title=${t('ux_speaker_check')} hint=${t('ux_speaker_hint')} /></div>
+      <section class="pjsection"><h2>${t('pj_title')}</h2><p class="muted">${t('pj_hint')}</p>
+        <div class="calibrationgrid">${(cluster?.walls || []).filter(w => w.online).map(w => html`<${ProjectorCalib} key=${w.unit_id} w=${w} toast=${toast} />`)}</div></section>
       <div class="calibrationgrid" aria-busy=${busy}>${cameras.map(w => html`<section class="card" key=${w.unit_id}><h2>${w.name} · Kinect</h2><${KinectCalib} unit=${w.unit_id} run=${run} toast=${toast} /></section>`)}</div>
       ${!cameras.length && html`<div class="empty-state"><${Icon} name="KINECT" size=${36} /><p>${t('ux_missing_hardware')}</p><a href="#/room/devices">${t('ux_devices')} ›</a></div>`}
       <p class="roadmapnote">${t('ux_future_hint')}</p>`}

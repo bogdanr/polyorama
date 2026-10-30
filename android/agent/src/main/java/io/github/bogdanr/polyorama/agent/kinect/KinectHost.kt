@@ -96,6 +96,19 @@ object KinectHost {
     @Volatile private var errorAt = -RETRY_MS
     @Volatile private var retryMs = RETRY_MS
     @Volatile private var depthStartAt = 0L
+    /** When the depth stream (and the IR projector) last started (elapsedRealtime). */
+    @Volatile private var depthOnSince = 0L
+
+    /**
+     * Seconds the depth stream has run without a stop, 0 = not streaming. The Kinect v1's depth wanders
+     * for ~40 s after its IR projector starts (warm-up, p1 2026-10-29: wall yaw -8.5 -> -4.46 deg): checks and the
+     * calibration wait for [DEPTH_WARM_S].
+     */
+    fun depthSeconds(): Double = if (N.nativeNumbers()[2] == 1.0 && depthOnSince > 0)
+        (SystemClock.elapsedRealtime() - depthOnSince) / 1000.0 else 0.0
+
+    /** Depth warm-up: until then the depth surfaces aren't to be trusted for checks or a calibration. */
+    const val DEPTH_WARM_S = 60.0
     @Volatile var reopens = 0; private set
     @Volatile private var idleSince = 0L
     @Volatile private var accel = DoubleArray(6)
@@ -284,6 +297,7 @@ object KinectHost {
             }
             val n = N.nativeNumbers()
             if (n[2] != 1.0 || n[6] != videoCode) {
+                if (n[2] != 1.0) depthOnSince = now // a video change alone keeps depth (and the IR projector) running
                 N.nativeStart(true, videoCode.toInt())
                 depthStartAt = now
             } else if (now - depthStartAt > STALL_MS + 2000 && (n[5] > STALL_MS || n[3] == 0.0)) {
@@ -596,6 +610,7 @@ object KinectHost {
         return JSONObject().apply {
             put("present", p.present)
             put("status", status)
+            put("depth_s", Math.round(depthSeconds()))
             p.model?.let { put("model", it) }
             put("parts", JSONObject().apply {
                 p.camera?.let { put("camera", it) }

@@ -69,6 +69,11 @@ object KinectNative {
     @JvmStatic external fun nativeCoverage(): IntArray?
     @JvmStatic external fun nativeFloor(pitchDeg: Float): Float
     @JvmStatic external fun nativeGrid(out: ShortArray): Int
+    /** Raw depth recorder (dev, plan stick-fight SF7): every [every]th packed frame, deflated, into [path]
+     *  for [seconds] (<= 300); null or 0 stops. Returns a status line. */
+    @JvmStatic external fun nativeDepthRec(path: String?, seconds: Int, every: Int, pitchDeg: Float, mountH: Float, rollDeg: Float): String
+    /** [on, frames, dropped, bytes, deflate µs/frame, write µs/frame] */
+    @JvmStatic external fun nativeDepthRecState(): LongArray
 
     // Projector calibration capture (kcal.c): Gray-code stripes seen by the colour camera + averaged depth.
     /** Clears and arms the capture; 0 ok, -1 no memory, -2 no factory registration (capture runs, cells fail). */

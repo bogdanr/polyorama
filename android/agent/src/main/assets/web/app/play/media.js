@@ -24,13 +24,15 @@ export function useWallMedia(walls, kind) {
       if (!w.online) record = { error: 'Projector offline' }
       else {
         try {
-          if (kind === 'video') {
+          if (kind === 'storage') {
+            record = { storage: (await api(memberPath(w.unit_id, '/api/telemetry')))?.storage }
+          } else if (kind === 'video') {
             const [v, t] = await Promise.allSettled([api(memberPath(w.unit_id, '/api/video')).then(checked), api(memberPath(w.unit_id, '/api/telemetry'))])
             const storage = t.status === 'fulfilled' ? t.value?.storage : null
             record = v.status === 'fulfilled' ? { data: v.value, storage } : { error: v.reason.message, storage }
           } else {
-            const results = await Promise.allSettled(['pong', 'fight'].map(g => api(memberPath(w.unit_id, '/api/games/' + g)).then(checked)))
-            record = Object.fromEntries(results.map((r, i) => [['pong', 'fight'][i], r.status === 'fulfilled' ? r.value : { error: r.reason.message }]))
+            const results = await Promise.allSettled(['pong', 'fight', 'paint'].map(g => api(memberPath(w.unit_id, '/api/games/' + g)).then(checked)))
+            record = Object.fromEntries(results.map((r, i) => [['pong', 'fight', 'paint'][i], r.status === 'fulfilled' ? r.value : { error: r.reason.message }]))
           }
         } catch (e) { record = { error: e.message } }
       }
@@ -40,7 +42,7 @@ export function useWallMedia(walls, kind) {
   }, [signature, kind])
   useEffect(() => {
     generation.current++; loading.current = false; setRecords({}); load()
-    const tick = setInterval(() => { if (!document.hidden) load() }, kind === 'video' ? 15000 : 3000)
+    const tick = setInterval(() => { if (!document.hidden) load() }, kind === 'games' ? 3000 : 15000)
     const adult = () => { generation.current++; loading.current = false; setRecords({}); load() }
     addEventListener('polyorama-adult', adult)
     return () => { generation.current++; clearInterval(tick); removeEventListener('polyorama-adult', adult) }

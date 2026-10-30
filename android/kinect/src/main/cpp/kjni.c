@@ -152,6 +152,9 @@ static void stream_count(stream_t *s, double t) {
     s->count++;
 }
 
+static volatile int dr_on;
+static void dr_push(const void *data, int64_t t);
+
 static void depth_cb(freenect_device *d, void *data, uint32_t ts) {
     (void)d; (void)ts;
     double t0 = now_ms();
@@ -164,6 +167,7 @@ static void depth_cb(freenect_device *d, void *data, uint32_t ts) {
     grid_t = boot_ms();
     pthread_cond_broadcast(&gridcv);
     pthread_mutex_unlock(&gridmu);
+    if (dr_on) dr_push(data, boot_ms());
     pthread_mutex_lock(&frames);
     if (viewer && depth_s.buf) { memcpy(depth_s.buf, data, depth_s.bytes); depth_s.valid = 1; }
     stream_count(&depth_s, t0);
@@ -409,10 +413,22 @@ JNIEXPORT jstring JNICALL FN(nativeStart)(JNIEnv *env, jclass cls, jboolean dept
     pthread_mutex_lock(&ctl);
     if (!fdev) { pthread_mutex_unlock(&ctl); return js(env, "ERROR not open\n"); }
     if (!cam_open) { pthread_mutex_unlock(&ctl); return js(env, "ERROR opened motor-only\n"); }
-    stop_streams_locked();
+    /* Depth keeps running when only the colour / IR stream changes: stopping it turns the Kinect's IR
+     * projector off, and its depth then wanders for a couple of minutes while it warms up again (p1
+     * 2026-10-29: the wall's apparent yaw moved 4 deg). Every calibration (colour on) and every NVR
+     * camera start used to restart it, so the calibration's scans were taken in that warm-up. */
+    int keep_depth = depth && depth_on;
+    if (keep_depth) {
+        if (video_kind) freenect_stop_video(fdev);
+        video_kind = 0;
+    } else {
+        stop_streams_locked();
+    }
     char msg[512];
     size_t n = 0;
-    if (depth) {
+    if (keep_depth) {
+        n += snprintf(msg + n, sizeof msg - n, "depth: kept running\n");
+    } else if (depth) {
         freenect_frame_mode m = freenect_find_depth_mode(FREENECT_RESOLUTION_MEDIUM, FREENECT_DEPTH_11BIT_PACKED);
         int r = m.is_valid ? freenect_set_depth_mode(fdev, m) : -1;
         if (r == 0) {
@@ -848,6 +864,176 @@ JNIEXPORT jint JNICALL FN(nativeGrid)(JNIEnv *env, jclass cls, jshortArray out) 
     pthread_mutex_unlock(&gridmu);
     if (seq) (*env)->SetShortArrayRegion(env, out, 0, KB_N, (const jshort *)g);
     return seq;
+}
+
+/* ==== Raw depth recorder (plan stick-fight SF7, dev only) ====
+ * Every packed 640x480 depth frame, deflated, into one file for kreplay on the host: the body
+ * pipeline (grid + full-resolution windows) runs there on exactly what the unit saw. "KDR1" header:
+ * magic, version u32, pitch, mount, roll f32, lut 2048 x u16, has_bg u32, background KB_N x u16;
+ * then per frame: "KDF1", seq u32, t_ms i64 (CLOCK_BOOTTIME), zlen u32, zlib bytes. A ring of
+ * DR_SLOTS frames decouples the depth callback from DR_THREADS writers (deflate level 1 is ~60 ms a
+ * frame on an A53; the eMMC takes ~4.5 MB/s, too slow for raw frames); a full ring drops (counted, as a
+ * gap in seq). Frames may land out of order: the reader sorts by seq. [every] 2 keeps every other frame. */
+#include <zlib.h>
+#define DR_SLOTS 8
+#define DR_THREADS 2
+#define DR_MAGIC 0x3152444bu  /* "KDR1" */
+#define DR_FRAME 0x3146444bu  /* "KDF1" */
+static pthread_mutex_t drmu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t drcv = PTHREAD_COND_INITIALIZER;
+static pthread_mutex_t drfmu = PTHREAD_MUTEX_INITIALIZER; /* the file */
+static uint8_t *dr_buf[DR_SLOTS];
+static int64_t dr_t[DR_SLOTS];
+static uint32_t dr_s[DR_SLOTS];
+static int dr_head, dr_count;
+static int dr_started, dr_every = 1, dr_live;
+static uint32_t dr_offered;
+static int64_t dr_until;
+static long dr_frames, dr_dropped, dr_bytes;
+static double dr_zms, dr_wms; /* deflate / write ms per frame (sums) */
+static uint32_t dr_seq;
+static FILE *dr_f;
+static pthread_t dr_thread[DR_THREADS];
+
+/* Depth callback side: copies the frame into a free slot (never waits). */
+static void dr_push(const void *data, int64_t t) {
+    pthread_mutex_lock(&drmu);
+    if (dr_on && t > dr_until) dr_on = 0;
+    if (dr_on && (dr_offered++ % (uint32_t)dr_every) == 0) {
+        ++dr_seq;
+        if (dr_count == DR_SLOTS) dr_dropped++;
+        else {
+            int k = (dr_head + dr_count) % DR_SLOTS;
+            memcpy(dr_buf[k], data, KB_DEPTH_PACKED_BYTES);
+            dr_t[k] = t;
+            dr_s[k] = dr_seq;
+            dr_count++;
+        }
+    }
+    pthread_cond_broadcast(&drcv);
+    pthread_mutex_unlock(&drmu);
+}
+
+static void *dr_loop(void *arg) {
+    (void)arg;
+    setpriority(PRIO_PROCESS, (id_t)gettid(), 10); /* the body pipeline and the game come first */
+    uLongf cap = compressBound(KB_DEPTH_PACKED_BYTES);
+    uint8_t *z = malloc(cap), *raw = malloc(KB_DEPTH_PACKED_BYTES);
+    for (;;) {
+        pthread_mutex_lock(&drmu);
+        while (dr_count == 0 && dr_on) {
+            struct timespec until;
+            clock_gettime(CLOCK_REALTIME, &until);
+            until.tv_nsec += 200 * 1000000L;
+            if (until.tv_nsec >= 1000000000L) { until.tv_sec++; until.tv_nsec -= 1000000000L; }
+            pthread_cond_timedwait(&drcv, &drmu, &until);
+            if (boot_ms() > dr_until) dr_on = 0;
+        }
+        if (dr_count == 0) { pthread_mutex_unlock(&drmu); break; }
+        int k = dr_head;
+        memcpy(raw, dr_buf[k], KB_DEPTH_PACKED_BYTES);
+        int64_t t = dr_t[k];
+        uint32_t s = dr_s[k];
+        dr_head = (dr_head + 1) % DR_SLOTS;
+        dr_count--;
+        pthread_mutex_unlock(&drmu);
+        uLongf zl = cap;
+        double t0 = now_ms();
+        if (compress2(z, &zl, raw, KB_DEPTH_PACKED_BYTES, 1) != Z_OK) continue;
+        double t1 = now_ms();
+        uint32_t hdr[2] = { DR_FRAME, s }, zl32 = (uint32_t)zl;
+        pthread_mutex_lock(&drfmu);
+        int ok = fwrite(hdr, 4, 2, dr_f) == 2 && fwrite(&t, 8, 1, dr_f) == 1 &&
+                 fwrite(&zl32, 4, 1, dr_f) == 1 && fwrite(z, 1, zl, dr_f) == zl;
+        pthread_mutex_unlock(&drfmu);
+        pthread_mutex_lock(&drmu);
+        if (ok) { dr_frames++; dr_bytes += 20 + (long)zl; dr_zms += t1 - t0; dr_wms += now_ms() - t1; }
+        else dr_on = 0; /* disk full: stop, keep what we have */
+        pthread_mutex_unlock(&drmu);
+    }
+    free(z); free(raw);
+    pthread_mutex_lock(&drmu);
+    int last = --dr_live == 0;
+    if (last) { for (int i = 0; i < DR_SLOTS; i++) { free(dr_buf[i]); dr_buf[i] = NULL; } fclose(dr_f); dr_f = NULL; }
+    pthread_mutex_unlock(&drmu);
+    if (last) logf_("depth recorder: %ld frames, %ld dropped, %ld bytes", dr_frames, dr_dropped, dr_bytes);
+    return NULL;
+}
+
+static void dr_join(void) {
+    for (int i = 0; i < DR_THREADS; i++) if (dr_started & (1 << i)) pthread_join(dr_thread[i], NULL);
+    dr_started = 0;
+}
+
+/* Starts recording [seconds] (1..300) of every [every]th frame into [path]; null or seconds <= 0 stops.
+ * Returns a status line. */
+JNIEXPORT jstring JNICALL FN(nativeDepthRec)(JNIEnv *env, jclass cls, jstring jpath, jint seconds, jint every,
+                                             jfloat pitch, jfloat mount, jfloat roll) {
+    (void)cls;
+    if (seconds <= 0 || jpath == NULL) {
+        pthread_mutex_lock(&drmu);
+        dr_on = 0;
+        pthread_cond_broadcast(&drcv);
+        pthread_mutex_unlock(&drmu);
+        dr_join();
+        return js(env, "stopped: %ld frames, %ld dropped, %ld bytes", dr_frames, dr_dropped, dr_bytes);
+    }
+    if (dr_started) {
+        pthread_mutex_lock(&drmu);
+        int on = dr_on;
+        pthread_mutex_unlock(&drmu);
+        if (on) return js(env, "busy");
+        dr_join();
+    }
+    if (!kb_has_lut()) return js(env, "error: no raw->mm table yet (open the Kinect first)");
+    const char *path = (*env)->GetStringUTFChars(env, jpath, NULL);
+    dr_f = fopen(path, "wb");
+    (*env)->ReleaseStringUTFChars(env, jpath, path);
+    if (!dr_f) return js(env, "error: open: %s", strerror(errno));
+    static uint16_t bgcopy[KB_N];
+    pthread_mutex_lock(&kbmu);
+    uint32_t has_bg = (uint32_t)kb_get_background(bgcopy);
+    pthread_mutex_unlock(&kbmu);
+    uint32_t head[2] = { DR_MAGIC, 1 };
+    float f3[3] = { pitch, mount, roll };
+    fwrite(head, 4, 2, dr_f);
+    fwrite(f3, 4, 3, dr_f);
+    fwrite(kb_lut(), 2, 2048, dr_f);
+    fwrite(&has_bg, 4, 1, dr_f);
+    fwrite(bgcopy, 2, KB_N, dr_f);
+    pthread_mutex_lock(&drmu);
+    for (int i = 0; i < DR_SLOTS; i++) dr_buf[i] = malloc(KB_DEPTH_PACKED_BYTES);
+    dr_head = dr_count = 0;
+    dr_frames = dr_dropped = 0;
+    dr_zms = dr_wms = 0;
+    dr_bytes = 28 + 4096 + 4 + KB_N * 2;
+    dr_seq = dr_offered = 0;
+    dr_every = every < 1 ? 1 : every > 4 ? 4 : every;
+    dr_live = DR_THREADS;
+    dr_until = boot_ms() + (int64_t)(seconds > 300 ? 300 : seconds) * 1000;
+    dr_on = 1;
+    pthread_mutex_unlock(&drmu);
+    for (int i = 0; i < DR_THREADS; i++) {
+        if (pthread_create(&dr_thread[i], NULL, dr_loop, NULL) == 0) dr_started |= 1 << i;
+        else { pthread_mutex_lock(&drmu); dr_live--; pthread_mutex_unlock(&drmu); }
+    }
+    if (!dr_started) { pthread_mutex_lock(&drmu); dr_on = 0; pthread_mutex_unlock(&drmu); fclose(dr_f); dr_f = NULL;
+                       return js(env, "error: thread"); }
+    logf_("depth recorder: %d s, every %d", seconds, dr_every);
+    return js(env, "recording %d s, every %d frame(s)", seconds, dr_every);
+}
+
+/* [on, frames, dropped, bytes, deflate us/frame, write us/frame] */
+JNIEXPORT jlongArray JNICALL FN(nativeDepthRecState)(JNIEnv *env, jclass cls) {
+    (void)cls;
+    jlong v[6];
+    pthread_mutex_lock(&drmu);
+    v[0] = dr_on || dr_count > 0; v[1] = dr_frames; v[2] = dr_dropped; v[3] = dr_bytes;
+    v[4] = dr_frames ? (jlong)(dr_zms * 1000 / dr_frames) : 0; v[5] = dr_frames ? (jlong)(dr_wms * 1000 / dr_frames) : 0;
+    pthread_mutex_unlock(&drmu);
+    jlongArray a = (*env)->NewLongArray(env, 6);
+    (*env)->SetLongArrayRegion(env, a, 0, 6, v);
+    return a;
 }
 
 /* ==== Microphones (plan kinect-microphone K1/K2) ====

@@ -243,6 +243,7 @@ function App() {
     ev('kinect', (d, u) => setKinects(m => ({ ...m, [u]: d })))
     ev('pong', (d, u) => dispatchEvent(new CustomEvent('polyorama-pong', { detail: { data: d, unit: u } })))
     ev('net', (d, u) => setNets(m => ({ ...m, [u]: d })))
+    ev('bluetooth', (d, u) => dispatchEvent(new CustomEvent('polyorama-bluetooth', { detail: { data: d, unit: u } })))
     ev('net_incident', () => dispatchEvent(new Event('polyorama-net-incident')))
     ev('mood_session', d => dispatchEvent(new CustomEvent('polyorama-mood-session', { detail: d })))
     // 18+ locked, unlocked or a label changed: the lists change (adult lock plan v3).

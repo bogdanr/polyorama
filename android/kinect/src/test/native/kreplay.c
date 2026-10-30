@@ -6,12 +6,17 @@
  * Record with krec.sh; recordings stay on the DATA partition and are never committed.
  *
  *   kreplay <file> [--quiet]   one line per frame (people, posture, head, hands, energy) + a summary
+ *
+ * A "KDR1" file (raw depth recorder, POST /api/kinect/depth-record, plan stick-fight SF7) holds every
+ * packed 640x480 frame, so the whole v2 pipeline runs (grid + full-resolution windows):
+ *   kreplay <file.kdr> [--jsonl]   a summary, or one JSON line per frame with every staple point
  */
 #include "../../main/cpp/kbody.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <zlib.h>
 
 static double now_ms(void) {
     struct timespec ts;
@@ -20,6 +25,90 @@ static double now_ms(void) {
 }
 
 #define MAGIC 0x3152474bu
+#define KDR_MAGIC 0x3152444bu
+#define KDF_MAGIC 0x3146444bu
+
+static const char *PT[KB_PTS] = { "head", "hand0", "hand1", "pelvis", "foot0", "foot1",
+                                  "shoulder0", "shoulder1", "knee0", "knee1" };
+
+typedef struct { uint32_t seq, zl; int64_t t; long off; } fidx;
+static int cmp_fidx(const void *a, const void *b) {
+    uint32_t x = ((const fidx *)a)->seq, y = ((const fidx *)b)->seq;
+    return x < y ? -1 : x > y;
+}
+
+static int kdr(FILE *f, int jsonl) {
+    uint32_t ver, has_bg; float pf[3];
+    static uint16_t lut[2048], bgg[KB_N], grid[KB_N];
+    static uint8_t packed[KB_DEPTH_PACKED_BYTES + KB_PAD];
+    if (fread(&ver, 4, 1, f) != 1 || fread(pf, 4, 3, f) != 3 || fread(lut, 2, 2048, f) != 2048 ||
+        fread(&has_bg, 4, 1, f) != 1 || fread(bgg, 2, KB_N, f) != KB_N) { fprintf(stderr, "bad header\n"); return 1; }
+    kb_set_lut(lut, 2048);
+    kb_set_mount(pf[0], pf[1]);
+    kb_set_roll(pf[2]);
+    kb_set_fine_budget(100);
+    if (has_bg) kb_set_background(bgg); else kb_learn_start();
+    uLongf cap = compressBound(KB_DEPTH_PACKED_BYTES);
+    uint8_t *z = malloc(cap);
+    static kb_result r;
+    int frames = 0, seen[KB_PTS] = { 0 }, persons = 0;
+    double step_sum = 0;
+    uint32_t last = 0, gaps = 0;
+    /* index first: the unit's writer threads may store frames out of order */
+    int nidx = 0, capidx = 0;
+    fidx *idx = NULL;
+    for (;;) {
+        uint32_t m; fidx e;
+        if (fread(&m, 4, 1, f) != 1) break;
+        if (m != KDF_MAGIC || fread(&e.seq, 4, 1, f) != 1 || fread(&e.t, 8, 1, f) != 1 || fread(&e.zl, 4, 1, f) != 1 ||
+            e.zl > cap) { fprintf(stderr, "truncated after %d frames\n", nidx); break; }
+        e.off = ftell(f);
+        if (fseek(f, e.zl, SEEK_CUR) != 0) break;
+        if (nidx == capidx) { capidx = capidx ? capidx * 2 : 1024; idx = realloc(idx, capidx * sizeof *idx); }
+        idx[nidx++] = e;
+    }
+    qsort(idx, nidx, sizeof *idx, cmp_fidx);
+    for (int fi = 0; fi < nidx; fi++) {
+        uint32_t seq = idx[fi].seq, zl = idx[fi].zl; int64_t t = idx[fi].t;
+        fseek(f, idx[fi].off, SEEK_SET);
+        if (fread(z, 1, zl, f) != zl) { fprintf(stderr, "short frame %u\n", seq); break; }
+        uLongf n = KB_DEPTH_PACKED_BYTES;
+        if (uncompress(packed, &n, z, zl) != Z_OK || n != KB_DEPTH_PACKED_BYTES) { fprintf(stderr, "bad frame %u\n", seq); continue; }
+        if (last && seq != last + 1) gaps += seq - last - 1;
+        last = seq;
+        kb_sample_depth(packed, KB_STEP, grid);
+        double t0 = now_ms();
+        int ok = kb_step_full(grid, packed, t, &r);
+        step_sum += now_ms() - t0;
+        frames++;
+        if (!ok) continue;
+        for (int i = 0; i < r.count; i++) {
+            persons++;
+            for (int k = 0; k < KB_PTS; k++) if (r.p[i].pt[k].conf > 0) seen[k]++;
+        }
+        if (!jsonl) continue;
+        printf("{\"seq\":%u,\"t_ms\":%lld,\"fine_ms\":%.2f,\"people\":[", seq, (long long)t, r.fine_ms);
+        for (int i = 0; i < r.count; i++) {
+            const kb_person *p = &r.p[i];
+            printf("%s{\"id\":%u,\"x\":%.3f,\"z\":%.3f,\"xflags\":%u,\"axis_deg\":%.1f,\"axis_q\":%.2f,\"bbox\":[%u,%u,%u,%u]",
+                   i ? "," : "", p->id, p->x, p->z, p->xflags, p->axis_deg, p->axis_q, p->u0, p->v0, p->u1, p->v1);
+            for (int k = 0; k < KB_PTS; k++) {
+                const kb_xpoint *q = &p->pt[k];
+                if (q->conf > 0) printf(",\"%s\":[%.3f,%.3f,%.3f,%.4f,%.4f,%.2f]", PT[k], q->x, q->y, q->z, q->u, q->v, q->conf);
+            }
+            printf("}");
+        }
+        printf("]}\n");
+    }
+    free(z); free(idx);
+    if (!jsonl) {
+        printf("frames %d (seq gaps %u), person-frames %d, mean step %.2f ms (host); seen %%:", frames, gaps, persons,
+               frames ? step_sum / frames : 0);
+        for (int k = 0; k < KB_PTS; k++) printf(" %s %d", PT[k], persons ? 100 * seen[k] / persons : 0);
+        printf("\n");
+    }
+    return 0;
+}
 
 static const char *posture(int p) {
     static const char *n[] = { "?", "standing", "sitting", "lying" };
@@ -39,6 +128,7 @@ int main(int argc, char **argv) {
     for (;;) {
         uint32_t magic, seq; int64_t t; float pitch, mount;
         if (fread(&magic, 4, 1, f) != 1) break;
+        if (frames == 0 && magic == KDR_MAGIC) return kdr(f, argc > 2 && !strcmp(argv[2], "--jsonl"));
         if (magic != MAGIC) { fprintf(stderr, "bad magic at frame %d\n", frames); return 1; }
         if (fread(&seq, 4, 1, f) != 1 || fread(&t, 8, 1, f) != 1 || fread(&pitch, 4, 1, f) != 1 ||
             fread(&mount, 4, 1, f) != 1 || fread(grid, 2, KB_N, f) != KB_N) {

@@ -22,6 +22,7 @@ export const ICONS = {
   GRAVE: '<path d="M22 84H78M30 84V40A20 20 0 0 1 70 40V84M50 34V60M40 44H60"/>',
   BUG: '<ellipse cx="50" cy="54" rx="22" ry="28"/><path d="M40 28L32 14M60 28L68 14M28 42L12 34M28 56H10M30 70L16 82M72 42L88 34M72 56H90M70 70L84 82M50 30V80"/>',
   LAMP: '<path d="M30 58A28 28 0 1 1 70 58L62 70H38ZM40 80H60M44 88H56"/>',
+  BRUSH: '<circle cx="26" cy="30" r="7"/><path d="M26 37L28 64L18 88M28 64L38 88M27 44L16 60M27 44L42 34M44 32C52 18 70 12 80 18C92 26 86 44 74 44C62 44 62 30 74 30"/>',
   FIGHT: '<path d="M20 78L36 54L26 38L40 22L54 38L68 28L82 44L66 62L48 58L38 82M40 22L46 12M54 38L62 16"/>',
 
   POWER: `<path d="${arc(50, 52, 28)}M50 14V50"/>`,
@@ -52,6 +53,15 @@ export const ICONS = {
   EASEL: `<rect x="24" y="14" width="52" height="42"/><path d="M50 56V88M36 56L24 88M64 56L76 88M50 8V14"/>`,
   // Games (same as the launcher's PONG): two paddles, the ball and its trail.
   PONG: `<path d="M16 30V56M84 46V72M26 58L40 50"/><circle cx="52" cy="44" r="6"/>`,
+  // Bluetooth devices (plan v1): the rune and one icon per kind of device (launcher Design.kt, same geometry).
+  BT: `<path d="M30 32L70 68L50 86V14L70 32L30 68"/>`,
+  SPEAKER: `<rect x="8" y="30" width="84" height="44" rx="16"/><circle cx="32" cy="52" r="10"/><circle cx="68" cy="52" r="10"/>`,
+  HEADPHONES: `<path d="M18 64V52A32 32 0 0 1 82 52V64"/><rect x="12" y="58" width="16" height="26" rx="6"/><rect x="72" y="58" width="16" height="26" rx="6"/>`,
+  GAMEPAD: `<path d="M30 30H70C84 30 92 46 92 62C92 76 82 80 74 70L66 60H34L26 70C18 80 8 76 8 62C8 46 16 30 30 30Z"/><path d="M28 40V52M22 46H34"/><circle cx="66" cy="42" r="2"/><circle cx="74" cy="50" r="2"/>`,
+  KEYS: `<rect x="8" y="28" width="84" height="48" rx="6"/><path d="M29 54V76M50 54V76M71 54V76M24 28V54H34V28M45 28V54H55V28M66 28V54H76V28"/>`,
+  HEADBAND: `<circle cx="50" cy="54" r="32"/><path d="M20 44Q50 28 80 44"/><path d="M32 64H42L46 56L52 72L56 64H68"/>`,
+  KEYBOARD: `<rect x="8" y="30" width="84" height="44" rx="8"/><path d="M22 44H24M36 44H38M50 44H52M64 44H66M78 44H80M30 60H70"/>`,
+  REMOTE: `<rect x="34" y="8" width="32" height="84" rx="12"/><circle cx="50" cy="30" r="8"/><path d="M44 56H56M44 70H56"/>`,
 }
 
 /** `<svg>` markup for an icon name (unknown names fall back to GRID). */

@@ -29,6 +29,17 @@
     <!-- Self-update on a wall with no adb: POST /api/dev/install downloads an APK and hands it to
          the system installer. The person at the wall still confirms. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Bluetooth devices plan v1: scan, pair and forget speakers, pads, MIDI keyboards, the Muse.
+         targetSdk 30 = the old permissions; discovery and BLE scans also need fine location
+         (runtime: `pm grant <pkg> android.permission.ACCESS_FINE_LOCATION`, hy300-install) and the
+         location switch on, which the agent flips for a scan with WRITE_SECURE_SETTINGS (pm grant). -->
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <uses-feature android:name="android.software.midi" android:required="false" />
 
     <!-- Standby plan v3 4.1: only same-signature apps (the probe's watchdog) may restart us through
          KickReceiver. Declared in both apps so install order doesn't matter. -->
@@ -48,6 +59,9 @@
          These three filters cover every launchable app and the OEM launcher, without the
          Play-restricted QUERY_ALL_PACKAGES. -->
     <queries>
+        <package android:name="io.github.bogdanr.polyorama.probe" />
+        <package android:name="io.github.bogdanr.polyorama.remote" />
+        <package android:name="io.github.bogdanr.polyorama.provisioner" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
@@ -126,6 +140,12 @@
             android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
+        <!-- Settings › Bluetooth on the wall (Bluetooth devices plan v1): pair with the remote alone. -->
+        <activity
+            android:name=".launcher.BluetoothActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
         <!-- The on-wall Light menu (plan light-fixtures v3): the projector as a lamp. -->
         <activity
             android:name=".launcher.LightActivity"
@@ -157,9 +177,21 @@
             android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
+        <!-- Muse Live (Muse plan v1, MU2): everything the Muse S headband sends. -->
+        <activity
+            android:name=".launcher.MuseActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
         <!-- Stick Fight (plan kinect-stick-fight-v4): the Kinect's wall only. -->
         <activity
             android:name=".launcher.FightActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
+        <!-- Light painting (plan light-painting-v1): the Kinect's wall only. -->
+        <activity
+            android:name=".launcher.PaintActivity"
             android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 

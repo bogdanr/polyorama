@@ -22,6 +22,8 @@ enum class Glyph(val filled: Boolean = false) {
     // ---- The walls' catalogue icons (copy of Design.kt Icon) ----
     POWER, POWER_ALL, SUN, KEYSTONE, IDENTIFY, FILM, SPARK, WAVES, GEAR, PLAY, PLEX, GLOBE, GRID, PULSE, APP,
     TAG, MOON, THERMO, LOCK, CLOCK, ROOM, GHOST, GRAVE, LAMP, CAMERA, FRAME, PONG, BUG,
+    // Bluetooth devices plan v1 (Design.kt Icon; the phone's own REMOTE stands for a remote).
+    BT, SPEAKER, HEADPHONES, GAMEPAD, KEYS, HEADBAND, KEYBOARD,
 
     // ---- The phone's UI set ----
     HOME, LIBRARY, REMOTE, PLAY_TRI(true), PAUSE(true), STOP(true), PREV(true), NEXT(true),
@@ -229,6 +231,48 @@ enum class Glyph(val filled: Boolean = false) {
                     c.drawLine(70f, y, 90f, y - 8f, p)
                 }
                 c.drawLine(44f, 12f, 34f, 4f, p); c.drawLine(56f, 12f, 66f, 4f, p)
+            }
+            BT -> {
+                path.moveTo(30f, 32f); path.lineTo(70f, 68f); path.lineTo(50f, 86f); path.lineTo(50f, 14f)
+                path.lineTo(70f, 32f); path.lineTo(30f, 68f)
+                c.drawPath(path, p)
+            }
+            SPEAKER -> {
+                c.drawRoundRect(RectF(8f, 30f, 92f, 74f), 16f, 16f, p)
+                c.drawCircle(32f, 52f, 10f, p); c.drawCircle(68f, 52f, 10f, p)
+            }
+            HEADPHONES -> {
+                c.drawArc(RectF(18f, 20f, 82f, 84f), 180f, 180f, false, p)
+                c.drawLine(18f, 52f, 18f, 64f, p); c.drawLine(82f, 52f, 82f, 64f, p)
+                c.drawRoundRect(RectF(12f, 58f, 28f, 84f), 6f, 6f, p)
+                c.drawRoundRect(RectF(72f, 58f, 88f, 84f), 6f, 6f, p)
+            }
+            GAMEPAD -> {
+                path.moveTo(30f, 30f); path.lineTo(70f, 30f)
+                path.cubicTo(84f, 30f, 92f, 46f, 92f, 62f); path.cubicTo(92f, 76f, 82f, 80f, 74f, 70f)
+                path.lineTo(66f, 60f); path.lineTo(34f, 60f); path.lineTo(26f, 70f)
+                path.cubicTo(18f, 80f, 8f, 76f, 8f, 62f); path.cubicTo(8f, 46f, 16f, 30f, 30f, 30f); path.close()
+                c.drawPath(path, p)
+                c.drawLine(28f, 40f, 28f, 52f, p); c.drawLine(22f, 46f, 34f, 46f, p)
+                c.drawCircle(66f, 42f, 2f, p); c.drawCircle(74f, 50f, 2f, p)
+            }
+            KEYS -> {
+                c.drawRoundRect(RectF(8f, 28f, 92f, 76f), 6f, 6f, p)
+                for (x in floatArrayOf(29f, 50f, 71f)) c.drawLine(x, 54f, x, 76f, p)
+                for (x in floatArrayOf(24f, 45f, 66f)) c.drawRect(RectF(x, 28f, x + 10f, 54f), p)
+            }
+            HEADBAND -> {
+                c.drawCircle(50f, 54f, 32f, p)
+                path.moveTo(20f, 44f); path.quadTo(50f, 28f, 80f, 44f)
+                c.drawPath(path, p)
+                path.reset(); path.moveTo(32f, 64f); path.lineTo(42f, 64f); path.lineTo(46f, 56f); path.lineTo(52f, 72f)
+                path.lineTo(56f, 64f); path.lineTo(68f, 64f)
+                c.drawPath(path, p)
+            }
+            KEYBOARD -> {
+                c.drawRoundRect(RectF(8f, 30f, 92f, 74f), 8f, 8f, p)
+                for (x in floatArrayOf(22f, 36f, 50f, 64f, 78f)) c.drawLine(x, 44f, x + 2f, 44f, p)
+                c.drawLine(30f, 60f, 70f, 60f, p)
             }
 
             // ---- UI set ----

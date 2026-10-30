@@ -157,6 +157,7 @@ class KinectBridge(private val svc: AgentService) {
                 if (enabled) {
                     val r = call("POST", "/tilt?deg=$deg", 8000)
                     if (!r.ok || r.text.contains("error", ignoreCase = true)) return "saved; the Kinect did not take it: ${r.text.trim().take(120)}"
+                    svc.kinectFx.tiltChanged(deg)
                 }
             }
             CAMERA -> prefs.edit().putBoolean(key, v == "true").apply()
@@ -480,6 +481,14 @@ class KinectBridge(private val svc: AgentService) {
     fun quickCheckedBoot(): Int = prefs.getInt("proj_cal_checked_boot", -2)
 
     fun setQuickCheckedBoot(b: Int) { prefs.edit().putInt("proj_cal_checked_boot", b).apply() }
+
+    /** When the last scheduled check ran (System.currentTimeMillis, 0 = never): the daily one waits 20 h. */
+    fun quickCheckedAt(): Long = prefs.getLong("proj_cal_checked_at", 0L)
+
+    fun setQuickCheckedAt(t: Long) { prefs.edit().putLong("proj_cal_checked_at", t).apply() }
+
+    /** The tilt motor setting (deg, `kinect_tilt`). */
+    fun tilt(): Int = prefs.getInt("kinect_tilt", 0)
 
     /** Test switch: keep the Kinect (and the body pipeline) running while the unit sleeps. */
     fun standbyTest(on: Boolean): Resp = call("POST", "/lab?standby=${if (on) 1 else 0}")

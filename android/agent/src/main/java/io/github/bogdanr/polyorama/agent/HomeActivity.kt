@@ -400,6 +400,8 @@ class HomeActivity : Activity(), Cluster.Listener {
 
     override fun onDestroy() {
         hideCodeOverlay()
+        hideBtCard()
+        AgentService.instance?.bluetooth?.let { if (it.onWall === btWall) it.onWall = null }
         if (instance === this) instance = null
         cluster?.removeListener(this)
         AgentService.instance?.roomOrNull?.offChange(roomChanged)
@@ -420,6 +422,7 @@ class HomeActivity : Activity(), Cluster.Listener {
     override fun onResume() {
         super.onResume()
         current = this
+        AgentService.instance?.bluetooth?.onWall = btWall
         scene.onResume()
         launchedExternal = false
         cluster?.let { c -> if (c.node.state.overlay == Overlay.EXTERNAL) c.setOverlay(Overlay.MENU) }
@@ -435,6 +438,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         handler.removeCallbacks(netTick)
         handler.post(netTick)
         bootOnce()
+        HomeRole.askIfNeeded(this)
         Dark.listen(darkListener)
         scene.dark(Dark.on)
         if (Dark.on) darkUi(true)
@@ -546,6 +550,10 @@ class HomeActivity : Activity(), Cluster.Listener {
     }
 
     private fun render() {
+        // A game screen in front (Pong, Stick Fight): cluster updates still arrive, but restarting
+        // the scene here put its sound under the game (p1 2026-10-29). onResume renders again.
+        if (!resumed && (io.github.bogdanr.polyorama.agent.launcher.PongActivity.current != null ||
+                io.github.bogdanr.polyorama.agent.launcher.FightActivity.current != null)) return
         adultFrame = false
         renderInner()
         adultWall(adultFrame)
@@ -694,7 +702,8 @@ class HomeActivity : Activity(), Cluster.Listener {
             musicScreen(sceneDef == Scenes.MUSIC && sceneTrial == null && (preview == null || preview == io.github.bogdanr.polyorama.core.catalog.Catalog.MUSIC) && !menuHere &&
                 !picking && !setupOn && !showStatus && !lightOn && !recreating && ShapePreview.active(showMs()) == null &&
                 io.github.bogdanr.polyorama.agent.launcher.PongActivity.current == null &&
-                io.github.bogdanr.polyorama.agent.launcher.FightActivity.current == null)
+                io.github.bogdanr.polyorama.agent.launcher.FightActivity.current == null &&
+                io.github.bogdanr.polyorama.agent.launcher.PaintActivity.current == null)
         } catch (e: Exception) {
             CrashLog.caught("scene ${shownDef?.id}", e)
             runCatching { scene.stop() }
@@ -1082,6 +1091,70 @@ class HomeActivity : Activity(), Cluster.Listener {
         try { d.dismiss() } catch (e: Exception) { /* gone */ }
     }
 
+    // ---- Bluetooth card (Bluetooth devices plan v1, BT3) --------------------------------------------
+
+    /**
+     * Pairing started from a phone or the web shows on the wall it pairs to, so the person holding
+     * the speaker sees which projector got it; later a pad or a speaker coming and going. Same
+     * window as the phone code (readable over a scene), smaller, at the bottom.
+     */
+    private val btWall: (io.github.bogdanr.polyorama.agent.bluetooth.Bt.Dev, String) -> Unit = { d, what ->
+        val (text, ms) = when {
+            what == "bonding" -> getString(R.string.bt_wall_pairing, d.name) to 45_000L
+            what == "connecting" -> getString(R.string.bt_wall_connecting, d.name) to 20_000L
+            what == "connected" || what == "up" -> getString(R.string.bt_wall_connected, d.name) to 4_000L
+            what == "paired" -> getString(R.string.bt_wall_paired, d.name) to 8_000L
+            what == "down" -> getString(R.string.bt_wall_gone, d.name) to 4_000L
+            what.startsWith("failed") -> getString(R.string.bt_wall_failed, d.name) to 6_000L
+            else -> null to 0L
+        }
+        if (text != null) handler.post { btCard(text, ms) }
+    }
+
+    private var btDialog: Dialog? = null
+
+    private fun btCard(text: String, ms: Long) {
+        hideBtCard()
+        val v = TextView(this).apply {
+            this.text = text
+            setTextColor(Design.TEXT)
+            textSize = 22f
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            setPadding(60, 34, 60, 34)
+            background = GradientDrawable().apply {
+                cornerRadius = 24f
+                setColor(Color.BLACK)
+                setStroke(3, Design.accent(prefs.wall))
+            }
+        }
+        try {
+            val d = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
+            d.setContentView(v)
+            d.setCancelable(false)
+            d.window?.apply {
+                val f = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                setFlags(f, f)
+                setDimAmount(0f)
+                setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+                attributes = attributes.apply { y = (resources.displayMetrics.heightPixels * 0.08f).toInt() }
+                setLayout(WRAP_CONTENT, WRAP_CONTENT)
+            }
+            d.show()
+            btDialog = d
+            handler.postDelayed({ if (btDialog === d) hideBtCard() }, ms)
+        } catch (e: Exception) {
+            AgentLog.add("bt: wall card: ${e.message}")
+        }
+    }
+
+    private fun hideBtCard() {
+        val d = btDialog ?: return
+        btDialog = null
+        try { d.dismiss() } catch (e: Exception) { /* gone */ }
+    }
+
     private var identifyUntil = 0L
 
     // ---- Tiles ---------------------------------------------------------------------------------
@@ -1115,7 +1188,8 @@ class HomeActivity : Activity(), Cluster.Listener {
         val r = svc.catalog.start(id, who = "remote", quiet = false)
         when {
             r.ok -> Unit
-            id == io.github.bogdanr.polyorama.core.catalog.Catalog.PONG || id == io.github.bogdanr.polyorama.core.catalog.Catalog.FIGHT ->
+            id == io.github.bogdanr.polyorama.core.catalog.Catalog.PONG || id == io.github.bogdanr.polyorama.core.catalog.Catalog.FIGHT ||
+                id == io.github.bogdanr.polyorama.core.catalog.Catalog.PAINT ->
                 menu.flash(getString(R.string.card_needs_camera))
             else -> menu.flash(getString(R.string.flash_cannot_open))
         }
@@ -1133,7 +1207,7 @@ class HomeActivity : Activity(), Cluster.Listener {
             Tiles.Action.ITEM -> when {
                 // Pong also starts from a wall without the camera: on the wall that has it (plan v4 4.2).
                 card.id == io.github.bogdanr.polyorama.core.catalog.Catalog.PONG -> startItem(card.id)
-                card.off -> menu.flash(getString(R.string.card_needs_camera))
+                card.off -> menu.flash(card.hint)
                 else -> startItem(card.id)
             }
             Tiles.Action.APP_SLOT -> openSlot(card.slot)

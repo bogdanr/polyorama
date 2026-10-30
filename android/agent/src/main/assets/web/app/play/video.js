@@ -1,3 +1,4 @@
+import { DiskUsage } from '../core/storage.js'
 import { html, useState, useEffect, useRef } from '../../vendor/preact-htm.js'
 import { api, post, q, uploadFile } from '../core/api.js'
 import { t } from '../core/i18n.js'
@@ -11,15 +12,8 @@ const vtime = s => {
 }
 const posterAt = f => Math.min(30, Math.max(3, (f.duration || 0) * 0.1))
 const title = c => c.title || c.name || c.file
-const usedBytes = d => (d?.files || []).reduce((sum, f) => sum + (f.bytes || 0), 0)
 
-function Storage({ storage, data }) {
-  const free = storage?.free_mb, total = storage?.total_mb
-  const known = free != null && total > 0
-  return html`<div class="mediastorage"><div><strong>${known ? bytes(free * 1048576) + ' free' : 'Storage unavailable'}</strong><span>${known ? 'of ' + bytes(total * 1048576) : 'Reconnect to check capacity'}</span></div>
-    <div class="storagebar" role=${known ? 'meter' : undefined} aria-label="Projector storage used" aria-valuemin=${known ? 0 : undefined} aria-valuemax=${known ? 100 : undefined} aria-valuenow=${known ? Math.round((1 - free / total) * 100) : undefined}><i class=${known && free / total < .1 ? 'low' : ''} style=${`width:${known ? Math.max(0, Math.min(100, (1 - free / total) * 100)) : 0}%`}/></div>
-    <small class="muted">${data ? bytes(usedBytes(data)) + ' of video · ' + (data.files || []).length + ' files' : 'Video inventory unavailable'}</small></div>`
-}
+function Storage({ storage }) { return html`<${DiskUsage} storage=${storage}/>` }
 
 export function VideoPage({ cluster, unit, pick, toast, roomName, query }) {
   const walls = cluster?.walls || []

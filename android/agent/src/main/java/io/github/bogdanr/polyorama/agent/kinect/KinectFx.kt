@@ -28,9 +28,11 @@ import kotlin.concurrent.thread
  * - gestures (8.1): the same keys as the remote, through the cluster ([Key]); none while Pong is
  *   open (players hold their arms up there).
  * - the Kinect -> projector calibration ([AutoCal], [cal]): projected stripes seen by the colour
- *   camera, so costumes and the magic mirror land on the body anywhere in the picture. After each
- *   power-on a ~1 s dot check ([QuickCheck]) only marks it [stale]; the wall then says so whenever an
- *   effect starts, until it is redone from the menu (never recalibrates by itself).
+ *   camera, so costumes and the magic mirror land on the body anywhere in the picture. A ~1 s dot
+ *   check ([QuickCheck]) runs once per boot and once a day when the room has been empty for an hour
+ *   (owner 2026-10-29); a small miss is touched up silently (and checked again), a big one marks it
+ *   [stale] and the wall says so whenever an effect starts, until it is redone from the menu. Every
+ *   check, calibration and touch-up goes to [history].
  *
  * Pong left this class: it is a game on the main wall now ([PongGame], plan kinect-pong-game v4).
  *
@@ -87,6 +89,124 @@ class KinectFx(private val svc: AgentService) {
     /** The "re-align" notice stays on the body layer until then (elapsedRealtime). */
     @Volatile var noticeUntil = 0L; private set
 
+    /** The calibration's history ([CalHistory], plan kinect-calibration-v2 C1). */
+    val history = CalHistory(java.io.File(svc.filesDir, "kinect_cal_history.jsonl"))
+
+    /**
+     * What a drift may come from, for every [history] line: the Kinect's pitch and tilt motor, the OEM
+     * keystone (digest + auto keystone angle), the projector's own tilt sensor, the temperature, how
+     * long the unit has been up and which boot it is.
+     */
+    fun calContext(): Map<String, Any?> {
+        val room = runCatching { svc.room }.getOrNull()
+        val mc = io.github.bogdanr.polyorama.agent.Sys.milliC(io.github.bogdanr.polyorama.agent.Sys.T_CPU)
+        return mapOf(
+            "pitch" to frame?.pitchDeg?.let { Math.round(it * 100) / 100.0 },
+            "motor" to svc.kinect.tilt(),
+            "keystone" to room?.keystone()?.ifEmpty { null },
+            "keystone_angle" to io.github.bogdanr.polyorama.agent.Sys.getprop("persist.sys.keystoneAngle").ifEmpty { null },
+            "proj_xyz" to room?.raw?.joinToString(",") { it.toInt().toString() },
+            "temp_c" to (if (mc > 0) mc / 1000 else null),
+            "up_s" to SystemClock.elapsedRealtime() / 1000,
+            "boot" to svc.kinect.bootCount(),
+        )
+    }
+
+    private fun pct(v: Double) = if (v.isNaN()) null else Math.round(v * 10000) / 100.0
+
+    private fun keystoneNow(): String = runCatching { svc.room.keystone() }.getOrDefault("")
+
+    // ---- the invisible wall check (C2) ----------------------------------------------------------
+
+    /** Last wall check (elapsedRealtime, 0 = none since start), and whether one is running. */
+    @Volatile private var wallAt = 0L
+    @Volatile private var wallBusy = false
+    /** No wall check before this (elapsedRealtime): one put off while the Kinect settles. */
+    @Volatile private var wallNextAt = 0L
+    /** The newest wall fingerprint and when it was taken (elapsedRealtime). */
+    @Volatile private var lastPrint: Pair<Long, io.github.bogdanr.polyorama.core.kinect.RoomSurfaces.Fingerprint>? = null
+    /** The tilt motor just moved: a wall check soon, whoever is in the room. */
+    @Volatile private var wallSoon = false
+    /** A dot check the wall check asked for ("moved", "keystone"), run as soon as the wall allows. */
+    @Volatile private var wantCheck: String? = null
+
+    /**
+     * The wall check: nothing on the wall, only the depth ([io.github.bogdanr.polyorama.core.kinect.RoomSurfaces]).
+     * Once after start (the feed running [WALL_FIRST_MS]) and then every [WALL_EVERY_MS] while nobody
+     * was seen for [WALL_EMPTY_MS]. The wall ahead turned or moved since the calibration ([ProjCal.wall]),
+     * or the OEM keystone changed ([ProjCal.kd]): a dot check is asked for.
+     */
+    private fun maybeWallCheck(now: Long) {
+        val c = cal ?: return
+        if (wallBusy || calibrating || checking) return
+        val due = now >= wallNextAt && if (wallAt == 0L || wallSoon) now - maxOf(feedSince, wallAt) >= WALL_FIRST_MS
+            else now - wallAt >= WALL_EVERY_MS && now - lastBodyAt >= WALL_EMPTY_MS
+        if (!due) return
+        wallAt = now
+        wallSoon = false
+        wallBusy = true
+        thread(name = "kinect-wallcheck", isDaemon = true) {
+            try { wallCheck(c) } catch (e: Exception) {
+                AgentLog.add("kinect wall check: ${e.javaClass.simpleName}: ${e.message}")
+            } finally { wallBusy = false }
+        }
+    }
+
+    private fun wallCheck(c: ProjCal) {
+        val r = svc.kinect.link.call("GET", "/surfaces?frames=8", 12_000)
+        if (!r.ok) { AgentLog.add("kinect wall check: ${r.text.trim().take(120)}"); return }
+        val o = org.json.JSONObject(r.text)
+        if (o.optInt("pitch_samples") < QuickCheck.MIN_PITCH_SAMPLES || o.optDouble("depth_s", 0.0) < KinectHost.DEPTH_WARM_S) {
+            // the tilt reading or the depth (warm-up) is still settling: again in a minute, whoever is in the room
+            wallSoon = true
+            wallNextAt = SystemClock.elapsedRealtime() + 60_000
+            return
+        }
+        val fp = io.github.bogdanr.polyorama.core.kinect.RoomSurfaces.Fingerprint.decode(o.optString("wall"))
+        val ref = io.github.bogdanr.polyorama.core.kinect.RoomSurfaces.Fingerprint.decode(c.wall)
+        val ks = keystoneNow()
+        val ksChanged = c.kd.isNotEmpty() && ks.isNotEmpty() && ks != c.kd
+        val mv = if (fp != null && ref != null) ref.moved(fp) else null
+        if (fp != null) lastPrint = SystemClock.elapsedRealtime() to fp
+        history.add("wall", mapOf("wall" to fp?.encode(), "ref" to c.wall.ifEmpty { null },
+            "turned_deg" to mv?.deg?.let { Math.round(it * 100) / 100.0 }, "moved_cm" to mv?.dm?.let { Math.round(it * 1000) / 10.0 },
+            "moved" to mv?.moved, "keystone_changed" to ksChanged,
+            "kinect_h_m" to o.opt("kinect_h_m"), "room_h_m" to o.opt("room_h_m"), "planes" to o.optJSONArray("planes")?.length()) + calContext())
+        val why = when { ksChanged -> "keystone"; mv?.moved == true -> "moved"; else -> null }
+        if (why != null && wantCheck == null) {
+            wantCheck = why
+            AgentLog.add("kinect wall check: $why (turned %.2f deg, %.1f cm): dot check wanted".format(mv?.deg ?: 0.0, (mv?.dm ?: 0.0) * 100))
+        }
+    }
+
+    /**
+     * The tilt motor setting changed to [deg] (C4): the view turned about the motor's pivot, which the
+     * calibration doesn't model yet. The wall check sees it within ~20 s and asks for a dot check
+     * (touch-up, or "re-align"); the history keeps the move.
+     */
+    fun tiltChanged(deg: Int) {
+        history.add("tilt", mapOf("deg" to deg) + calContext())
+        if (cal != null) { wallSoon = true; wallAt = SystemClock.elapsedRealtime() }
+    }
+
+    /**
+     * After a dot check said OK: a calibration without a wall fingerprint or keystone digest (older ones)
+     * gets the current ones, and a "moved" that the dots didn't confirm moves the reference (else every
+     * wall check would ask again).
+     */
+    private fun adoptReference(why: String) {
+        val c = cal ?: return
+        val fp = lastPrint?.takeIf { SystemClock.elapsedRealtime() - it.first < 2 * WALL_EVERY_MS }?.second
+        val ks = keystoneNow()
+        val wall = if (fp != null && (c.wall.isEmpty() || why == "moved")) fp.encode() else c.wall
+        val kd = if (ks.isNotEmpty() && (c.kd.isEmpty() || why == "keystone")) ks else c.kd
+        if (wall == c.wall && kd == c.kd) return
+        val n = c.copy(wall = wall, kd = kd)
+        svc.kinect.saveProjCal(n)
+        cal = n
+        AgentLog.add("kinect calibration: reference wall $wall, keystone $kd (after an OK check, $why)")
+    }
+
     fun start() { cal = svc.kinect.projCal(); stale = cal != null && svc.kinect.projCalStale(); settingsChanged() }
 
     /** Re-reads the interactive settings (KinectBridge.apply) and starts/stops the feed. */
@@ -120,7 +240,7 @@ class KinectFx(private val svc: AgentService) {
 
     /** Whether the launcher should show the body layer on this wall. */
     fun overlayWanted(): Boolean = mode != InteractiveMode.OFF || engaged >= 0 ||
-        calibrating || calibShownUntil > SystemClock.elapsedRealtime()
+        calibrating || checking || calibShownUntil > SystemClock.elapsedRealtime()
 
     // ---- calibration ----------------------------------------------------------------------------
 
@@ -142,7 +262,11 @@ class KinectFx(private val svc: AgentService) {
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         }
         val people = { frame?.takeIf { SystemClock.elapsedRealtime() - frameAt < 1000 }?.people?.map { it.dist } ?: emptyList() }
-        val a = AutoCal(svc.kinect.link, people, cal) { autoDone(it) }
+        val outline = {
+            frame?.takeIf { SystemClock.elapsedRealtime() - frameAt < 1000 }?.people
+                ?.filter { (it.staples?.outlineU?.size ?: 0) > 2 }?.minByOrNull { it.dist }?.staples
+        }
+        val a = AutoCal(svc.kinect.link, people, outline, cal) { autoDone(it) }
         a.redraw = { onUpdate?.invoke() }
         auto = a
         AgentLog.add("kinect calibration: started (automatic)")
@@ -155,13 +279,14 @@ class KinectFx(private val svc: AgentService) {
      * The ~1 s dot check ([QuickCheck]) against the saved calibration, on the body layer as it is now
      * (an effect has to be on and the launcher in front); null = started, else why not.
      */
-    fun startQuickCheck(patches: Boolean = false, knobs: Map<String, Int> = emptyMap()): String? {
-        val c = cal ?: return "not calibrated"
+    fun startQuickCheck(patches: Boolean = false, knobs: Map<String, Int> = emptyMap(), why: String = "manual",
+                        under: ProjCal? = null): String? {
+        val c = under ?: cal ?: return "not calibrated"
         if (!svc.kinect.enabled) return "the Kinect is disabled (kinect_enabled)"
         if (!svc.power.interactive) return "the projector is in standby"
         if (calibrating || checking) return "a calibration or check is already running"
-        if (mode == InteractiveMode.OFF) return "no effect on the wall (kinect_interactive is off)"
         if (io.github.bogdanr.polyorama.agent.HomeActivity.current == null) return "the launcher isn't in front"
+        quickWhy = why
         val q = QuickCheck(svc.kinect.link, c, patches, knobs) { quickDone(it) }
         q.redraw = { onUpdate?.invoke() }
         quick = q
@@ -171,24 +296,44 @@ class KinectFx(private val svc: AgentService) {
     }
 
     /**
-     * Quick check once per boot (`kinect_calib_check`, on by default; owner 2026-10-18: not after a
-     * wake from standby, not after an app update), on a calibrated unit: the first time an effect is
-     * on and visible (the launcher in front, no music screen: never over something someone is
-     * watching) for [QUICK_DELAY_MS]. Nothing periodic after that.
+     * The scheduled dot checks (`kinect_calib_check`, on by default), on a calibrated unit:
+     * - once per boot (owner 2026-10-18: not after a wake from standby, not after an app update);
+     * - once a day when the room has been empty for [EMPTY_MS] (owner 2026-10-29), at most every
+     *   [DAILY_MS]: nobody sees the dots, and the history gets a point a day to show drift.
+     * Either waits until the wall shows the launcher with the lamp lit (no music screen: never over
+     * something someone is watching) for [QUICK_DELAY_MS]; the daily one simply tries again later.
      */
     private fun maybeQuickCheck(now: Long) {
-        if (bootChecked || calibrating || checking) return
-        if (svc.kinect.quickCheckedBoot() == svc.kinect.bootCount()) { bootChecked = true; return }
-        val visible = svc.kinect.fx("kinect_calib_check") != "false" && cal != null && mode != InteractiveMode.OFF &&
+        if (calibrating || checking || cal == null || now < quickRetryAt) { visibleSince = 0L; return }
+        if (!bootChecked && svc.kinect.quickCheckedBoot() == svc.kinect.bootCount()) bootChecked = true
+        val why = when {
+            !bootChecked -> "boot"
+            wantCheck != null -> wantCheck!!
+            now - maxOf(lastBodyAt, feedSince) >= EMPTY_MS &&
+                System.currentTimeMillis() - svc.kinect.quickCheckedAt() >= DAILY_MS -> "daily"
+            else -> { visibleSince = 0L; return }
+        }
+        val visible = svc.kinect.fx("kinect_calib_check") != "false" && svc.lamp.lit &&
             io.github.bogdanr.polyorama.agent.HomeActivity.current != null &&
             io.github.bogdanr.polyorama.agent.launcher.MusicActivity.current == null
         if (!visible) { visibleSince = 0L; return }
         if (visibleSince == 0L) visibleSince = now
         if (now - visibleSince < QUICK_DELAY_MS) return
         visibleSince = 0L
-        markBootChecked()
-        startQuickCheck()?.let { AgentLog.add("kinect quick check skipped: $it") }
+        if (why == "boot") markBootChecked()
+        if (why == wantCheck) wantCheck = null
+        svc.kinect.setQuickCheckedAt(System.currentTimeMillis())
+        startQuickCheck(why = why)?.let { AgentLog.add("kinect quick check ($why) skipped: $it") }
     }
+    /** A check gave up while the depth warmed up: none before this (elapsedRealtime). */
+    @Volatile private var quickRetryAt = 0L
+    /** Why the running/last check ran: boot, daily, manual, touch_up (the second look at a touch-up). */
+    @Volatile private var quickWhy = "manual"
+    /** A touch-up being checked again: the calibration before it and the one under test. */
+    @Volatile private var touching: Pair<ProjCal, ProjCal>? = null
+    /** Last frame with a person in it, and since when the feed has run without a gap (elapsedRealtime). */
+    @Volatile private var lastBodyAt = 0L
+    @Volatile private var feedSince = 0L
     /** This boot's check ran (or was given up); persisted per boot ([KinectBridge.bootCount]). */
     @Volatile private var bootChecked = false
 
@@ -196,15 +341,91 @@ class KinectFx(private val svc: AgentService) {
     private var visibleSince = 0L
 
     private fun quickDone(q: QuickCheck) {
+        val why = quickWhy
+        if (q.warming) {
+            // not a check: the same one again once the depth has warmed up
+            when (why) {
+                "boot" -> { bootChecked = false; svc.kinect.setQuickCheckedBoot(-2) }
+                "daily" -> svc.kinect.setQuickCheckedAt(0)
+                "moved", "keystone" -> if (wantCheck == null) wantCheck = why
+            }
+            if (why == "touch_up") { touching = null; setStale(true) }
+            quickRetryAt = SystemClock.elapsedRealtime() + WARM_RETRY_MS
+            AgentLog.add("kinect quick check ($why): the depth is warming up, again in ${WARM_RETRY_MS / 1000} s")
+            onUpdate?.invoke()
+            return
+        }
+        history.add("check", mapOf("why" to why, "verdict" to q.verdict?.name?.lowercase(), "spots" to q.spots,
+            "median_pct" to pct(q.medianPct), "dx_pct" to pct(q.dx), "dy_pct" to pct(q.dy), "rounds" to q.rounds,
+            "visible_ms" to q.visibleMs, "error" to q.error, "check_pitch" to q.pitchDeg.takeIf { it.isFinite() }) + calContext())
+        val t = touching
+        touching = null
+        if (why == "touch_up" && t != null) { touchChecked(q, t.first, t.second); return }
         when (q.verdict) {
-            AutoCalFit.Verdict.OFF -> setStale(true)
-            AutoCalFit.Verdict.OK -> setStale(false)
+            AutoCalFit.Verdict.OFF -> if (!touchUp(q)) setStale(true)
+            AutoCalFit.Verdict.OK -> { setStale(false); adoptReference(why) }
             else -> {}
         }
         // Off now, or still flagged from before and this check couldn't tell: the effect is on, say so.
         if (stale && cal != null && mode != InteractiveMode.OFF) notice()
         Events.publish("kinect_calibration", Json.write(calibJson()))
         onUpdate?.invoke()
+    }
+
+    /**
+     * A small miss (C3, owner 2026-10-29): refine the calibration from the dots just seen
+     * ([AutoCalFit.touchUp]) and look again with fresh dots before keeping it ([touchChecked]).
+     * False = no touch-up possible (too few dots, too big a miss): the caller marks it stale.
+     */
+    private fun touchUp(q: QuickCheck): Boolean {
+        val old = q.cal
+        val next = AutoCalFit.touchUp(old, AutoCalFit.QUICK_DOTS, q.seen) ?: return false
+        touching = old to next
+        val why = startQuickCheck(why = "touch_up", under = next)
+        if (why != null) {
+            touching = null
+            AgentLog.add("kinect calibration touch-up: not checked ($why)")
+            return false
+        }
+        AgentLog.add("kinect calibration touch-up: %.2f %% off, checking the correction".format(q.medianPct * 100))
+        return true
+    }
+
+    private fun touchChecked(q: QuickCheck, before: ProjCal, after: ProjCal) {
+        val ok = q.verdict == AutoCalFit.Verdict.OK
+        history.add("touch_up", mapOf("kept" to ok, "median_pct" to pct(q.medianPct),
+            "before" to before.encode(), "after" to after.encode()) + calContext())
+        if (ok) {
+            // the setup moved and is fixed: today's wall and keystone are the reference from now on
+            val fp = lastPrint?.takeIf { SystemClock.elapsedRealtime() - it.first < 2 * WALL_EVERY_MS }?.second
+            val kept = after.copy(wall = fp?.encode() ?: after.wall, kd = keystoneNow().ifEmpty { after.kd })
+            svc.kinect.saveProjCal(kept)
+            cal = kept
+            setStale(false)
+            AgentLog.add("kinect calibration touch-up: kept (check %.2f %%)".format(q.medianPct * 100))
+        } else {
+            setStale(true)
+            AgentLog.add("kinect calibration touch-up: dropped (${q.verdict?.name?.lowercase()}), needs re-aligning")
+        }
+        if (stale && cal != null && mode != InteractiveMode.OFF) notice()
+        Events.publish("kinect_calibration", Json.write(calibJson()))
+        onUpdate?.invoke()
+    }
+
+    /** Puts back the calibration from before the touch-up logged at [t] (ms); null = done, else why not. */
+    fun undoTouchUp(t: Long): String? {
+        val e = history.at(t) ?: return "no history event at $t"
+        if (e.optString("event") != "touch_up" || !e.optBoolean("kept")) return "the event at $t is not a kept touch-up"
+        val before = ProjCal.decode(e.optString("before")) ?: return "that touch-up has no calibration to go back to"
+        if (calibrating || checking) return "a calibration or check is running"
+        svc.kinect.saveProjCal(before)
+        cal = before
+        setStale(false)
+        history.add("undo", mapOf("of" to t, "cal" to before.encode()) + calContext())
+        AgentLog.add("kinect calibration: touch-up of $t undone")
+        Events.publish("kinect_calibration", Json.write(calibJson()))
+        onUpdate?.invoke()
+        return null
     }
 
     private fun setStale(v: Boolean) {
@@ -220,8 +441,13 @@ class KinectFx(private val svc: AgentService) {
     }
 
     private fun autoDone(a: AutoCal) {
-        val r = a.result
+        // the keystone the picture had while it was calibrated ([ProjCal.kd])
+        val r = a.result?.let { it.copy(kd = keystoneNow().ifEmpty { it.kd }) }
         if (r != null) { svc.kinect.saveProjCal(r); cal = r }
+        history.add("calibrate", mapOf("outcome" to a.outcome?.name?.lowercase(), "error" to a.error,
+            "check_pct" to (if (a.checkPct < 0) null else pct(a.checkPct)), "error_cm" to (if (a.errorM < 0) null else Math.round(a.errorM * 1000) / 10.0),
+            "outline_bias_pct" to pct(a.biasX), "wall_m" to (if (a.wallM < 0) null else Math.round(a.wallM * 100) / 100.0),
+            "wall_points" to a.wallPoints, "near_points" to a.nearPoints, "cal" to r?.encode()) + calContext())
         // Any calibration that ended aligned (new, refreshed, or the old one confirmed) clears the flag.
         if (r != null || a.outcome == AutoCal.Outcome.STILL_ALIGNED) setStale(false)
         val show = when {
@@ -240,6 +466,7 @@ class KinectFx(private val svc: AgentService) {
 
     /** Forgets the calibration: back to the plain mirror. */
     fun clearCalibration() {
+        history.add("clear", mapOf("cal" to cal?.encode()) + calContext())
         svc.kinect.saveProjCal(null)
         cal = null
         stale = false
@@ -258,7 +485,8 @@ class KinectFx(private val svc: AgentService) {
                 // s = +1: the Kinect faces the projector from the wall, d = their distance.
                 "projector_m" to (if (it.s == 1) Math.round(it.d * 100) / 100.0 else null),
                 "tilt" to (Math.abs(it.e) + Math.abs(it.g) > 0.05),
-                "error_pct" to Math.round(it.rms * 1000) / 10.0, "points" to it.n) },
+                "error_pct" to Math.round(it.rms * 1000) / 10.0, "points" to it.n,
+                "outline_bias_pct" to (if (it.ox == 0.0) null else Math.round(it.ox * 1000) / 10.0)) },
             "session" to auto?.json()?.let { m -> Json.obj(*m.toList().toTypedArray()) },
         )
     }
@@ -268,11 +496,14 @@ class KinectFx(private val svc: AgentService) {
     private fun onFrame(f: BodyFrame) {
         val now = SystemClock.elapsedRealtime()
         feedLagMs = if (feedLagMs == 0.0) (now - f.tMs).toDouble() else feedLagMs * 0.9 + (now - f.tMs) * 0.1
+        if (now - frameAt > FEED_GAP_MS) feedSince = now // the feed was off: emptiness counts from now
+        if (f.people.isNotEmpty()) lastBodyAt = now
         frame = f
         frameAt = now
         if (presenceOn) presence(f, now)
         if (!svc.power.interactive) return
         if (calibrating) { onUpdate?.invoke(); return }
+        maybeWallCheck(now)
         maybeQuickCheck(now)
         // Sides and the push direction follow the Kinect's mount (body-tracking v2 1.3).
         val room = svc.kinect.body.roomFor(f)
@@ -330,7 +561,7 @@ class KinectFx(private val svc: AgentService) {
             else -> {}
         }
         // Pong (plan v4 2.3): players raise their arms to play; that must not change the scene.
-        if (key != null && !svc.pong.open && !svc.fight.open) svc.cluster.local(key, 0, false)
+        if (key != null && !svc.pong.open && !svc.fight.open && !svc.paint.open) svc.cluster.local(key, 0, false)
     }
 
     private fun led(n: Int) = thread(name = "kinect-led") { svc.kinect.link.call("POST", "/led?n=$n", 2000) }
@@ -339,6 +570,18 @@ class KinectFx(private val svc: AgentService) {
         /** Effect on, launcher in front this long before the quick check (exposure, start-up flashes and
          *  the first slow frames settle: at 4 s round 1 once saw only the launcher waking up). */
         const val QUICK_DELAY_MS = 8000L
+        /** The daily check: the room empty this long (owner 2026-10-29: 1 h) ... */
+        const val EMPTY_MS = 60 * 60_000L
+        /** ... and the last scheduled check at least this long ago. */
+        const val DAILY_MS = 20 * 3600_000L
+        /** The wall check: first this long after the feed starts, then every [WALL_EVERY_MS] with nobody seen for [WALL_EMPTY_MS]. */
+        const val WALL_FIRST_MS = 20_000L
+        const val WALL_EVERY_MS = 60 * 60_000L
+        const val WALL_EMPTY_MS = 10 * 60_000L
+        /** A dot check that met a warming Kinect is retried after this. */
+        const val WARM_RETRY_MS = 30_000L
+        /** No frame for this long = the feed was off (presence unknown meanwhile). */
+        const val FEED_GAP_MS = 5000L
         /** How long the "re-align" notice stays on the wall. */
         const val NOTICE_MS = 12_000L
     }

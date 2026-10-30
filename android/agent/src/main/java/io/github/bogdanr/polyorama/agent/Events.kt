@@ -13,7 +13,8 @@ import java.util.concurrent.atomic.AtomicLong
  * Event types: `telemetry` (every sample), `power` (interactive/lamp changed), `alarm` (level
  * changed), `guard` (guard state ok|problem changed), `launcher` (settings changed), `key` (a remote key went down
  * on this wall), `pairing` (a code is shown / was used), `settings` (cluster or unit settings
- * changed), `presets`, `members` (cluster membership changed).
+ * changed), `presets`, `members` (cluster membership changed), `bluetooth` (scan results, pairing
+ * progress, a device came or went, a MIDI key: `{"what":"found"|"state"|"scan"|"link"|"key"|"adapter",…}`).
  *
  * Two scopes (cluster plan v1 C4.3): `local` clients get this unit's events with their data as
  * is; `cluster` clients (`?scope=cluster`) get this unit's events and every member's (relayed by

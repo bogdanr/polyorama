@@ -59,18 +59,8 @@
             </intent-filter>
         </activity>
 
-        <!-- Plan 0.1: HOME candidate. An alias, so it can be switched off with
-             `pm disable io.github.bogdanr.polyorama.probe/.Home` without touching the main activity. -->
-        <activity-alias
-            android:name=".Home"
-            android:exported="true"
-            android:targetActivity=".ProbeActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.HOME" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity-alias>
+        <!-- No HOME alias any more (default-home v1, H2): the plan 0.1 candidate made the probe a
+             third choice in Android's "choose a launcher" dialog. The agent is HOME. -->
 
         <!-- Plan 0.3 benchmark, started over adb by render_spike.sh. -->
         <activity

@@ -491,6 +491,65 @@ class KinectService : Service() {
                 ok(H.withDevice { io.github.bogdanr.polyorama.kinect.KinectNative.nativeLed(q["n"]?.toIntOrNull() ?: 1) })
             method == "GET" && path == "/log" -> ok(io.github.bogdanr.polyorama.kinect.KinectNative.nativeLog())
             method == "GET" && path == "/usb" -> ok(io.github.bogdanr.polyorama.kinect.KinectNative.nativeUsbList())
+            // The room's flat surfaces from the depth alone, nothing projected (plan kinect-calibration-v2 C2/C5):
+            // floor, ceiling, wall ahead, side walls; `wall` = the fingerprint saved with the calibration.
+            method == "GET" && path == "/surfaces" -> {
+                H.touchView("depth")
+                val n = (q["frames"]?.toIntOrNull() ?: 8).coerceIn(1, 30)
+                val g = ShortArray(160 * 120)
+                val sum = IntArray(g.size); val cnt = IntArray(g.size)
+                var seq = 0; var got = 0
+                val until = android.os.SystemClock.elapsedRealtime() + 4000L + n * 200L
+                while (got < n && android.os.SystemClock.elapsedRealtime() < until) {
+                    val s2 = io.github.bogdanr.polyorama.kinect.KinectNative.nativeGrid(g)
+                    if (s2 != 0 && s2 != seq) {
+                        seq = s2; got++
+                        for (i in g.indices) { val mm = g[i].toInt() and 0xffff; if (mm in 400..8000) { sum[i] += mm; cnt[i]++ } }
+                    } else Thread.sleep(30)
+                }
+                if (got == 0) Reply(503, "kinect: no depth grid (${H.state().optString("status")})\n")
+                else {
+                    // a cell seen in under half the frames is an edge or a passer-by: left out
+                    for (i in g.indices) g[i] = if (cnt[i] * 2 >= got) (sum[i] / cnt[i]).toShort() else 0
+                    val pitch = H.pitchDeg().toFloat()
+                    val r = io.github.bogdanr.polyorama.core.kinect.RoomSurfaces.fit(g, pitch)
+                    json(JSONObject().apply {
+                        put("ok", true); put("frames", got); put("points", r.points)
+                        put("pitch_deg", Math.round(pitch * 100) / 100.0)
+                        put("pitch_samples", H.pitchSamples())
+                        put("depth_s", Math.round(H.depthSeconds()))
+                        put("planes", org.json.JSONArray().apply { r.planes.forEach { put(JSONObject(it.json())) } })
+                        io.github.bogdanr.polyorama.core.kinect.RoomSurfaces.Fingerprint.of(g, pitch)?.let { put("wall", it.encode()) }
+                        if (r.kinectHeight.isFinite()) put("kinect_h_m", Math.round(r.kinectHeight * 100) / 100.0)
+                        if (r.roomHeight.isFinite()) put("room_h_m", Math.round(r.roomHeight * 100) / 100.0)
+                        // ?cal=<ProjCal.encode()>: the picture and projector measures too (C5)
+                        val cal = io.github.bogdanr.polyorama.core.kinect.ProjCal.decode(q["cal"])
+                        put("facts", JSONObject().apply {
+                            for ((k, f) in io.github.bogdanr.polyorama.core.kinect.RoomMeasure.facts(r, cal)) put(k, JSONObject(f.json()))
+                        })
+                    })
+                }
+            }
+            // dev raw depth recorder (plan stick-fight SF7): files/rec/<name>.kdr, replayed by kreplay on the host
+            method == "POST" && path == "/depthrec" -> {
+                val secs = q["secs"]?.toIntOrNull() ?: 0
+                val f = if (secs > 0) java.io.File(filesDir, "rec").apply { mkdirs() }
+                    .resolve("depth-${System.currentTimeMillis()}.kdr") else null
+                val r = io.github.bogdanr.polyorama.kinect.KinectNative.nativeDepthRec(f?.path, secs, q["every"]?.toIntOrNull() ?: 1,
+                    H.pitchDeg().toFloat(), H.mountH.toFloat(), H.nativeRoll().toFloat())
+                json(JSONObject().put("status", r).put("file", f?.name ?: JSONObject.NULL))
+            }
+            method == "GET" && path == "/depthrec" -> {
+                val s = io.github.bogdanr.polyorama.kinect.KinectNative.nativeDepthRecState()
+                json(JSONObject().put("on", s[0] != 0L).put("frames", s[1]).put("dropped", s[2]).put("bytes", s[3])
+                    .put("deflate_us", s[4]).put("write_us", s[5])
+                    .put("files", org.json.JSONArray(java.io.File(filesDir, "rec").list()?.sorted() ?: emptyList<String>())))
+            }
+            method == "POST" && path == "/depthrec/clear" -> {
+                io.github.bogdanr.polyorama.kinect.KinectNative.nativeDepthRec(null, 0, 1, 0f, 0f, 0f)
+                val n = java.io.File(filesDir, "rec").listFiles()?.count { it.name.endsWith(".kdr") && it.delete() } ?: 0
+                json(JSONObject().put("deleted", n))
+            }
             // dev recorder (plan 1.5): newest 160x120 mm grid, "KGR1" record, see kinect/src/test/native/kreplay.c
             method == "GET" && path == "/grid" -> {
                 H.touchView("depth")

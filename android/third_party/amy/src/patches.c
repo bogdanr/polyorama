@@ -150,7 +150,8 @@ void all_notes_off() {
     // for when something is stuck.
     note_output_all_gates_off();
     for(uint16_t i=0;i<AMY_OSCS;i++) {
-        if (AMY_IS_SET(osc_to_voice[i])) {
+        // HY300 PATCH: oscs are allocated lazily; a voice-mapped osc may have no synth yet (null deref, p1 2026-10-29).
+        if (AMY_IS_SET(osc_to_voice[i]) && synth[i] != NULL) {
             if(synth[i]->status == SYNTH_AUDIBLE) {
                 synth[i]->status = SYNTH_INAUDIBLE;
             }

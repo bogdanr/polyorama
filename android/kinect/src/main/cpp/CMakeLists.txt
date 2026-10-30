@@ -38,4 +38,4 @@ target_link_libraries(freenect PUBLIC usb1 m)
 
 add_library(polykinect SHARED kjni.c kbody.c kaudio.c kcal.c)
 target_compile_options(polykinect PRIVATE -Wall -O2 -D_GNU_SOURCE)
-target_link_libraries(polykinect freenect usb1 log m)
+target_link_libraries(polykinect freenect usb1 log m z)

@@ -245,6 +245,38 @@ static void v2_tests(int64_t *tp) {
               lk->x, lk->y, lk->z);
     }
 
+    /* 4b. head out to the side of the torso (leaning, ducking, crouched: the torso band's centre is not
+     * under the head), hands down: the head is never a raised hand (p1 2026-10-29: half the "hands" seen
+     * while crouching were the head) */
+    for (int dir = -1; dir <= 1; dir += 2) {
+        fwall(3600);
+        fbox(-0.20f, 0.20f, -0.20f, 0.35f, 3.0f);                  /* torso */
+        fbox(dir > 0 ? 0.10f : -0.40f, dir > 0 ? 0.40f : -0.10f, 0.25f, 0.40f, 3.0f); /* shoulders, leaning */
+        fbox(dir > 0 ? 0.30f : -0.52f, dir > 0 ? 0.52f : -0.30f, 0.30f, 0.55f, 3.0f); /* head, 0.41 m out */
+        fbox(-0.30f, -0.08f, -1.00f, -0.20f, 3.0f);
+        fbox(0.08f, 0.30f, -1.00f, -0.20f, 3.0f);
+        fpack(0);
+        kb_step_full(grid, fpacked, t += 33, &r);
+        CHECK(r.count == 1, "v2 lean: one person (%d)", r.count);
+        const kb_person *q = &r.p[0];
+        printf("v2 lean %d: xflags=%x head %.2f,%.2f hands %.2f,%.2f / %.2f,%.2f\n", dir, q->xflags, xpt(q, KB_PT_HEAD)->x,
+               xpt(q, KB_PT_HEAD)->y, xpt(q, KB_PT_HAND0)->x, xpt(q, KB_PT_HAND0)->y, xpt(q, KB_PT_HAND1)->x, xpt(q, KB_PT_HAND1)->y);
+        CHECK(q->xflags & KB_X_HEAD, "v2 lean: head found (%x)", q->xflags);
+        CHECK(!(q->xflags & (KB_X_HAND0 | KB_X_HAND1)), "v2 lean %d: the head is not a hand (%x)", dir, q->xflags);
+    }
+    /* ...while a fist raised beside that head is still a hand */
+    fwall(3600);
+    fbox(-0.20f, 0.20f, -0.20f, 0.35f, 3.0f);
+    fbox(0.10f, 0.40f, 0.25f, 0.40f, 3.0f);
+    fbox(0.30f, 0.52f, 0.30f, 0.55f, 3.0f);
+    fbox(-0.28f, -0.18f, 0.20f, 0.95f, 2.95f);                     /* left forearm up, 10 cm */
+    fbox(-0.30f, -0.08f, -1.00f, -0.20f, 3.0f);
+    fbox(0.08f, 0.30f, -1.00f, -0.20f, 3.0f);
+    fpack(0);
+    kb_step_full(grid, fpacked, t += 33, &r);
+    CHECK(r.count == 1 && (r.p[0].xflags & (KB_X_HAND0 | KB_X_HAND1)) && xpt(&r.p[0], KB_PT_HAND0)->y > 0.7f,
+          "v2 lean: a raised fist is still a hand (%x, y %.2f)", r.p[0].xflags, xpt(&r.p[0], KB_PT_HAND0)->y);
+
     /* 5. depth-dependent threshold: a hand 8 cm in front of a near wall is only seen in mode 1 */
     fwall(1500);
     fpack(0);

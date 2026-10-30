@@ -136,7 +136,8 @@ class UnitSettings(private val svc: AgentService) {
             ?: TvSystem.POWER_MODES[agent.getInt("power_on_mode", 1)]
         "pic_mode" -> runCatching { TvSystem.getPictureMode() }.getOrNull()?.takeIf { it in TvSystem.PICTURE_MODES }
         "mirror" -> runCatching { TvSystem.MIRRORS.getOrNull(TvSystem.getMirror()) }.getOrNull()
-        "auto_keystone" -> when (Sys.getprop("persist.sys.tpryauto")) { "1" -> "true"; "0" -> "false"; else -> null }
+        "auto_keystone" -> when (Sys.getprop(autoKeystoneProp())) { "1" -> "true"; "0" -> "false"; else -> null }
+        "autofocus" -> if (!Sys.HY450) null else when (Sys.getprop(Hy450.AUTOFOCUS)) { "1" -> "true"; "0" -> "false"; else -> null }
         "room_detect" -> svc.room.detect.toString()
         "net_diag_corner" -> agent.getString("net_diag_corner", null) ?: "tr"
         in KinectBridge.KEYS -> svc.kinect.value(key)
@@ -150,17 +151,40 @@ class UnitSettings(private val svc: AgentService) {
         SettingScope.CLUSTER -> if (svc.store.doc.get(Keys.set(d.key)) != null) "cluster" else "default"
     }
 
-    /** Keystone as the unit has it now (read only, C0.4). */
+    /** The auto keystone switch: the tilt sensor's on the HY300, the camera's on the HY450 ([Hy450]). */
+    private fun autoKeystoneProp() = if (Sys.HY450) Hy450.AUTO_KEYSTONE else "persist.sys.tpryauto"
+    private fun setAutoKeystone(on: Boolean) =
+        if (Sys.HY450) Hy450.setBoth(Hy450.AUTO_KEYSTONE, on) else Sys.setprop(autoKeystoneProp(), if (on) "1" else "0")
+
+    /** Keystone as the unit has it now (C0.4). Corners in thousandths of the panel ([scale]). */
     fun keystone(): Json.Obj {
         fun p(n: String) = Sys.getprop(n).toIntOrNull()
-        val corners = listOf("lt", "rt", "rb", "lb").associateWith { c -> listOf(p("persist.display.keystone_${c}x"), p("persist.display.keystone_${c}y")) }
+        // The HY450 stores pixels of its panel: turn them into the HY300's thousandths.
+        val (w, h) = if (Sys.HY450) Hy450.panel() else 1000 to 1000
+        val corners = listOf("lt", "rt", "rb", "lb").associateWith { c ->
+            listOf(p("persist.display.keystone_${c}x")?.let { it * 1000 / w }, p("persist.display.keystone_${c}y")?.let { it * 1000 / h })
+        }
         return Json.obj(
-            "auto" to (Sys.getprop("persist.sys.tpryauto") == "1"),
+            "model" to if (Sys.HY450) "hy450" else "hy300",
+            "auto" to (Sys.getprop(autoKeystoneProp()) == "1"),
             "angle" to p("persist.sys.keystoneAngle"),
             "corners" to Json.obj(corners.map { (k, v) -> k to v }),
             "scale" to 0.001,
+            "on" to (if (Sys.HY450) Hy450.keystoneOn() else corners.values.flatten().any { (it ?: 0) != 0 }),
         )
     }
+
+    /** `GET /api/projector`: what the calibrate screens show live (tilt sensor, keystone, focus). */
+    fun projector(): Json.Obj = Json.obj(
+        "model" to if (Sys.HY450) "hy450" else "hy300",
+        "imu" to svc.room.sensorJson(),
+        "keystone" to keystone(),
+        "focus" to (if (!Sys.HY450) null else Json.obj(
+            "position" to Hy450.focusPosition(),
+            "autofocus" to (Sys.getprop(Hy450.AUTOFOCUS) == "1"),
+            "repeat_ms" to Hy450.FOCUS_REPEAT_MS,
+        )),
+    )
 
     /** `GET /api/settings`: schema + effective value + source of every setting (adult ones only while unlocked). */
     fun json(): Json.Obj = Json.obj(
@@ -335,7 +359,11 @@ class UnitSettings(private val svc: AgentService) {
                     // The OEM screen does this too: with auto keystone on, the corners follow the new orientation.
                     if (Sys.getprop("persist.sys.tpryauto") == "1") Sys.exec("am", "broadcast", "-a", "android.intent.projective_mode")
                 }
-                "auto_keystone" -> if (!Sys.setprop("persist.sys.tpryauto", if (v == "true") "1" else "0")) return "setprop refused"
+                "auto_keystone" -> if (!setAutoKeystone(v == "true")) return "setprop refused"
+                "autofocus" -> {
+                    if (!Sys.HY450) return "no autofocus on this projector"
+                    if (!Hy450.setBoth(Hy450.AUTOFOCUS, v == "true")) return "setprop refused"
+                }
                 "room_detect" -> svc.room.detect = v == "true"
                 "net_diag_corner" -> { agent.edit().putString("net_diag_corner", v).apply(); svc.netOrNull?.settingsChanged() }
                 in KinectBridge.KEYS -> svc.kinect.apply(k, v)?.let { return it }
@@ -359,6 +387,7 @@ class UnitSettings(private val svc: AgentService) {
      * (`sensor_offset`, README "Firmware facts and safety"). Null = sent, else why not.
      */
     fun correctKeystone(who: String): String? {
+        if (Sys.HY450) return "this projector corrects with its camera after a move"
         if (Sys.getprop("persist.sys.tpryauto") != "1") return "auto keystone is off: turn it on first"
         // system_server registers this receiver at runtime, so an app broadcast reaches it
         // (`am broadcast` from the app's uid is refused: it asks for INTERACT_ACROSS_USERS).
@@ -371,6 +400,38 @@ class UnitSettings(private val svc: AgentService) {
         Events.publish("settings", Json.write(Json.obj("keys" to listOf("keystone"), "scope" to "unit")))
         return null
     }
+
+    /**
+     * "Keystone off" (calibrating by hand, plan `hy450-keystone-off-v1`): auto keystone off, so a
+     * move no longer re-corrects the picture, and the corners flat. Null = done, else why not.
+     */
+    fun keystoneOff(who: String): String? {
+        if (!setAutoKeystone(false)) return "setprop refused"
+        if (Sys.HY450) Hy450.flatten(svc)?.let { return it } else flattenHy300()?.let { return it }
+        AgentLog.add("keystone: off by $who")
+        Events.publish("settings", Json.write(Json.obj("keys" to listOf("keystone", "auto_keystone"), "scope" to "unit")))
+        return null
+    }
+
+    /**
+     * HY300 flat corners. Only system apps may set them live (SurfaceFlinger transaction 1050), but
+     * SurfaceFlinger loads `persist.display.keystone_*` when it starts: write flat values (and the
+     * OEM copies, so its menu and auto keystone start from flat) and restart it, ~20 s black
+     * (p3, 2026-10-30). Works because SELinux is permissive on this firmware.
+     */
+    private fun flattenHy300(): String? {
+        val corners = listOf("ltx", "lty", "rtx", "rty", "lbx", "lby", "rbx", "rby")
+        if (corners.all { (Sys.getprop("persist.display.keystone_$it").toIntOrNull() ?: 0) == 0 }) return null
+        for (c in corners) if (!Sys.setprop("persist.display.keystone_$c", "0")) return "setprop refused"
+        for (pre in listOf("persist.sys.keystone.", "persist.hisi.keystone."))
+            mapOf("lt" to "0,720", "rt" to "1280,720", "lb" to "0,0", "rb" to "1280,0").forEach { (c, v) -> Sys.setprop(pre + c, v) }
+        for (c in corners) Sys.setprop("persist.htc.keystone.$c", "0")
+        AgentLog.add("keystone: flat corners, restarting surfaceflinger")
+        return if (Sys.exec("setprop", "ctl.restart", "surfaceflinger").ok) null else "display restart refused"
+    }
+
+    /** One manual focus step (HY450): `up`, `held` = the press-and-hold repeat. */
+    fun focus(up: Boolean, held: Boolean): String? = Hy450.focus(up, held)
 
     /** Name or wall changed: member entry, zeroconf and the launcher follow. */
     private fun afterIdentity() {

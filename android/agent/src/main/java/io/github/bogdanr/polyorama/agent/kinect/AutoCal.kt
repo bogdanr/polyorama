@@ -3,7 +3,9 @@ package io.github.bogdanr.polyorama.agent.kinect
 import android.os.SystemClock
 import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.core.kinect.AutoCalFit
+import io.github.bogdanr.polyorama.core.kinect.BodyFrame
 import io.github.bogdanr.polyorama.core.kinect.CalSample
+import io.github.bogdanr.polyorama.core.kinect.KinectCam
 import io.github.bogdanr.polyorama.core.kinect.ProjCal
 import io.github.bogdanr.polyorama.core.kinect.ProjCalFit
 import org.json.JSONObject
@@ -28,6 +30,8 @@ import kotlin.concurrent.thread
 class AutoCal(
     private val link: KinectLink,
     private val people: () -> List<Float>,
+    /** The nearest person's staples now (their outline), null = nobody / no outline. */
+    private val outline: () -> BodyFrame.Staples? = { null },
     private val old: ProjCal? = null,
     private val done: (AutoCal) -> Unit,
 ) {
@@ -47,6 +51,8 @@ class AutoCal(
     @Volatile var signal = -1f; private set
     /** HOLD: when the scan starts (elapsedRealtime). */
     @Volatile var holdUntil = 0L; private set
+    /** INTRO: seconds until the Kinect's depth has warmed up (0 = ready). */
+    @Volatile var warmLeftS = 0; private set
     /** PLACE / HOLD: the nearest person's distance from the Kinect (m), -1 = nobody. */
     @Volatile var personM = -1f; private set
     /** The wall's distance from the Kinect (m), after the first scan. */
@@ -54,10 +60,14 @@ class AutoCal(
     @Volatile var result: ProjCal? = null; private set
     @Volatile var error: String? = null; private set
     @Volatile var note: String? = null; private set
+    /** The outline's measured sideways bias ([AutoCalFit.outlineBias]), fraction of the width; NaN = not measured. */
+    @Volatile var biasX = Double.NaN; private set
     /** Mean miss on the surfaces (m) of the final points. */
     @Volatile var errorM = -1.0; private set
     /** Picture points (x, y, 0..1, then depth from the wall 0..1) used by the fit, for the result screen. */
     @Volatile var shown: FloatArray? = null; private set
+    /** The wall fingerprint taken right after the wall scan (nobody in front), "" = none ([ProjCal.wall]). */
+    @Volatile var wallPrint = ""; private set
     /** Accelerometer pitch of the scans so far (deg), saved with the calibration ([ProjCal.pitch]). */
     private var scanPitch = Double.NaN
     @Volatile var wallPoints = 0; private set
@@ -138,6 +148,7 @@ class AutoCal(
             val st = call("POST", "/cal/start", 15_000)
             if (!st.optBoolean("ok")) throw Stop(st.optString("error", "the colour camera did not start"))
             pause(INTRO_MS - (SystemClock.elapsedRealtime() - t0))
+            warmUp()
             if (drawnAt < t0) throw Stop("the calibration screen isn't showing (another app is in front of the launcher?)")
             val wall = scan(Phase.SCAN_WALL, 60)
             wallPoints = wall.size
@@ -146,6 +157,8 @@ class AutoCal(
             val zs = wall.map { it.z }.sorted()
             wallM = zs[zs.size * 3 / 4].toFloat()
             AgentLog.add("kinect auto calibration: wall ${wall.size} points, wall at %.2f m".format(wallM))
+            // The wall's direction and distance from depth alone (C2): later checks compare with it.
+            wallPrint = runCatching { call("GET", "/surfaces?frames=6", 10_000).optString("wall") }.getOrDefault("")
 
             // The saved calibration against this scan; off = a wall-only refresh as the fallback.
             var fallback: ProjCal? = null
@@ -175,7 +188,7 @@ class AutoCal(
                 return
             }
             try {
-                near(wall)
+                near(wall, fallback ?: old)
             } catch (e: Stop) {
                 // The second round failed (too little of the person, no depth spread...): keep what
                 // the wall alone gave rather than nothing (2026-10-18 p1: a knocked Kinect stayed off).
@@ -200,18 +213,45 @@ class AutoCal(
         }
     }
 
+    /**
+     * Waits (on the intro screen, with a countdown) until the depth stream has run [KinectHost.DEPTH_WARM_S]:
+     * right after the Kinect's IR projector starts its depth wanders (p1 2026-10-29: the wall turned
+     * 4 deg in the first two minutes), and a calibration scanned then is off once it settles.
+     */
+    private fun warmUp() {
+        while (true) {
+            val s = call("GET", "/state").optDouble("depth_s", KinectHost.DEPTH_WARM_S)
+            val left = (KinectHost.DEPTH_WARM_S - s).toInt()
+            if (left <= 0) { warmLeftS = 0; redraw(); return }
+            if (warmLeftS == 0) AgentLog.add("kinect auto calibration: depth started ${s.toInt()} s ago, warming up ${left} s")
+            warmLeftS = left
+            redraw()
+            call("POST", "/cal/ae?on=1") // keeps the capture alive meanwhile
+            pause(1000)
+        }
+    }
+
     /** Second scan (the person about a metre from the wall) and the full fit. */
-    private fun near(wall: List<CalSample>) {
+    private fun near(wall: List<CalSample>, seed: ProjCal?) {
         call("POST", "/cal/start", 15_000)
         val near = scan(Phase.SCAN_NEAR, 90)
+        // The person is still holding: their outline now is the one the scan lit (C0, the bias check).
+        val outlines = ArrayList<BodyFrame.Staples>()
+        repeat(3) { outline()?.let { outlines += it }; pause(120) }
         nearPoints = near.count { it.z < wallM - 0.3 }
         AgentLog.add("kinect auto calibration: second scan ${near.size} points, $nearPoints in front of the wall")
         if (nearPoints < 25) throw Stop("too little of you was in the light (stand in the middle of the picture, facing the wall)")
 
         to(Phase.SOLVING)
         val all = wall + near
-        val r = AutoCalFit.fit(all, NX, NY)
-        val c = r.cal ?: throw Stop(r.error ?: "no fit")
+        val r = AutoCalFit.fit(all, NX, NY, seed)
+        val c = r.cal ?: run {
+            // the person's points, to replay a failed round on the host
+            AgentLog.add("kinect auto calibration near samples: " + near.filter { it.z < wallM - 0.3 }.joinToString(";") {
+                String.format(java.util.Locale.US, "%.3f,%.3f,%.3f,%.3f,%.3f", it.nx, it.ny, it.x, it.y, it.z)
+            })
+            throw Stop(r.error ?: "no fit")
+        }
         val used = AutoCalFit.trim(c, AutoCalFit.thin(all))
         errorM = AutoCalFit.errorM(c, used)
         note = r.note
@@ -223,7 +263,10 @@ class AutoCal(
             }
         }
         if (errorM > MAX_ERROR_M) throw Stop("the points don't agree well enough (%.1f cm); try again with less light on the wall".format(errorM * 100))
-        result = c.copy(pitch = scanPitch)
+        val bias = outlineBias(c, near, outlines)
+        biasX = bias?.dx ?: Double.NaN
+        result = c.copy(pitch = scanPitch,
+            ox = bias?.dx?.takeIf { kotlin.math.abs(it) <= MAX_BIAS } ?: 0.0, ow = bias?.dw ?: 0.0, wall = wallPrint)
         outcome = Outcome.ALIGNED
         AgentLog.add("kinect auto calibration samples: " + used.take(400).joinToString(";") {
             String.format(java.util.Locale.US, "%.3f,%.3f,%.3f,%.3f,%.3f", it.nx, it.ny, it.x, it.y, it.z)
@@ -232,14 +275,52 @@ class AutoCal(
     }
 
     /**
+     * The drawn outline against the light on the person ([AutoCalFit.outlineBias]), median over the
+     * [outlines] taken right after the scan; also logs the near points' signed miss under [c] (a fit
+     * leaning to one side shows here). Null = not measurable (no outline, too few rows).
+     */
+    private fun outlineBias(c: ProjCal, near: List<CalSample>, outlines: List<BodyFrame.Staples>): AutoCalFit.OutlineBias? {
+        val front = near.filter { it.z < wallM - 0.3 }
+        if (front.isEmpty()) return null
+        val mz = front.map { it.z }.sorted()[front.size / 2]
+        val body = front.filter { kotlin.math.abs(it.z - mz) < 0.5 }
+        var sx = 0.0; var sy = 0.0; var k = 0
+        for (p in body) {
+            val q = c.toPicture(p.x.toFloat(), p.y.toFloat(), p.z.toFloat()) ?: continue
+            sx += q[0] - p.nx; sy += q[1] - p.ny; k++
+        }
+        val pitch = c.levelPitch(scanPitch.toFloat())
+        val got = outlines.mapNotNull { st ->
+            val n0 = st.outlineU.size
+            val xs = FloatArray(n0); val ys = FloatArray(n0); var n = 0
+            for (j in 0 until n0) {
+                val mm = st.outlineMm[j]
+                if (mm <= 0) continue
+                val m = KinectCam.metres(st.outlineU[j] / 640f, st.outlineV[j] / 480f, mm / 1000f, pitch)
+                val q = c.toPicture(m[0], m[1], m[2]) ?: continue
+                xs[n] = q[0]; ys[n] = q[1]; n++
+            }
+            AutoCalFit.outlineBias(body, NX, NY, xs, ys, n)
+        }
+        val b = got.sortedBy { it.dx }.getOrNull(got.size / 2)
+        AgentLog.add("kinect auto calibration: person %d points, signed miss x %+.2f %% y %+.2f %%; outline bias ".format(
+            k, if (k > 0) sx / k * 100 else 0.0, if (k > 0) sy / k * 100 else 0.0) +
+            (b?.let { "x %+.2f %% (wider %+.2f %% each side, %d rows, %d outlines)".format(it.dx * 100, it.dw * 100, it.rows, got.size) }
+                ?: "not measured (${outlines.size} outlines)"))
+        return b
+    }
+
+    /**
      * Ends without the second scan: [c] is the calibration to keep ([Outcome.STILL_ALIGNED] = [old],
      * nothing saved; [Outcome.REFRESHED] = the wall-only refresh, saved). The wall points show.
      */
     private fun finishWith(o: Outcome, c: ProjCal, wall: List<CalSample>) {
         outcome = o
-        if (o == Outcome.REFRESHED) result = c.copy(pitch = scanPitch)
-        // an older calibration confirmed by this scan: pin it to the pitch it was just confirmed at
-        if (o == Outcome.STILL_ALIGNED && c.pitch.isNaN() && scanPitch.isFinite()) result = c.copy(pitch = scanPitch)
+        if (o == Outcome.REFRESHED) result = c.copy(pitch = scanPitch, wall = wallPrint.ifEmpty { c.wall })
+        // an older calibration confirmed by this scan: pin it to the pitch it was just confirmed at, and
+        // to the wall as it is now (the reference for the next checks)
+        if (o == Outcome.STILL_ALIGNED && ((c.pitch.isNaN() && scanPitch.isFinite()) || wallPrint.isNotEmpty()))
+            result = c.copy(pitch = if (c.pitch.isNaN()) scanPitch else c.pitch, wall = wallPrint.ifEmpty { c.wall })
         note = when (o) {
             Outcome.REFRESHED -> "refreshed from the wall (check was %.1f %% off)".format(checkPct * 100)
             Outcome.STILL_ALIGNED -> "check %.1f %%".format(checkPct * 100)
@@ -355,6 +436,7 @@ class AutoCal(
         "person_m" to (if (personM < 0) null else Math.round(personM * 100) / 100.0),
         "wall_points" to wallPoints, "near_points" to nearPoints,
         "error_cm" to (if (errorM < 0) null else Math.round(errorM * 1000) / 10.0),
+        "outline_bias_pct" to (if (biasX.isNaN()) null else Math.round(biasX * 1000) / 10.0),
         "error" to error, "note" to note,
     )
 
@@ -377,5 +459,7 @@ class AutoCal(
         const val HOLD_MS = 3000L
         const val PLACE_TIMEOUT_MS = 90_000L
         const val MAX_ERROR_M = 0.05
+        /** A measured outline bias beyond this (fraction of the width) is a measuring error, not kept. */
+        const val MAX_BIAS = 0.05
     }
 }

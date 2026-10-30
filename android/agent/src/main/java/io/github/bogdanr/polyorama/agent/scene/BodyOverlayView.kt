@@ -106,7 +106,7 @@ class BodyOverlayView(ctx: Context, private val fx: KinectFx, private val wall: 
     private fun place(u: Float, v: Float, d: Float, w: Int, h: Int): Boolean {
         val k = cal
         if (k != null && d > 0f) {
-            val m = KinectCam.metres(u, v, d, pitch)
+            val m = KinectCam.metres(u, v, d, k.levelPitch(pitch))
             val q = k.toPicture(m[0], m[1], m[2]) ?: return false
             pt[0] = q[0] * w; pt[1] = q[1] * h
             pm = m
@@ -245,6 +245,7 @@ class BodyOverlayView(ctx: Context, private val fx: KinectFx, private val wall: 
                 text.alpha = (255 * k).toInt()
                 text.textSize = 54f; c.drawText("Aligning with the room", w / 2f, h / 2f - 8f, text)
                 text.textSize = 26f; c.drawText("Step out of the picture for a few seconds", w / 2f, h / 2f + 36f, text)
+                if (a.warmLeftS > 0) c.drawText("The Kinect is warming up: ${a.warmLeftS} s", w / 2f, h / 2f + 76f, text)
                 text.alpha = 255
             }
             AutoCal.Phase.PLACE, AutoCal.Phase.HOLD -> {

@@ -1,0 +1,269 @@
+package io.github.bogdanr.polyorama.remote
+
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import io.github.bogdanr.polyorama.remote.ui.Glyph
+import io.github.bogdanr.polyorama.remote.ui.K
+import io.github.bogdanr.polyorama.remote.ui.Sheet
+import io.github.bogdanr.polyorama.remote.ui.T
+import org.json.JSONObject
+import java.net.URLEncoder
+
+/**
+ * Settings › Projectors › Bluetooth devices on the phone (Bluetooth devices plan v1, BT4): every
+ * wall's devices, and "Add a device" in the same four steps as the web UI. The phone has no event
+ * stream, so the sheets poll while they are open (1.5 s while finding or pairing).
+ */
+class DevicesScreen(private val act: MainActivity, private val units: Map<Int, String>, private val names: Map<Int, String>) {
+    private val main = Handler(Looper.getMainLooper())
+    private val walls get() = units.keys.sorted()
+    private fun wallName(w: Int) = "${w + 1} · ${names[w].orEmpty().ifEmpty { "Wall ${w + 1}" }}"
+    private fun wallOf(unit: String) = units.entries.firstOrNull { it.value == unit }?.key ?: 0
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    private fun glyph(kind: String) = when (kind) {
+        "speaker" -> Glyph.SPEAKER
+        "headphones" -> Glyph.HEADPHONES
+        "gamepad" -> Glyph.GAMEPAD
+        "midi" -> Glyph.KEYS
+        "headband" -> Glyph.HEADBAND
+        "keyboard" -> Glyph.KEYBOARD
+        "remote" -> Glyph.REMOTE
+        else -> Glyph.BT
+    }
+
+    private val kindName = linkedMapOf(
+        "speaker" to "Audio", "gamepad" to "Controller", "midi" to "MIDI",
+        "headband" to "Headband", "other" to "Something else",
+    )
+
+    private val hints = mapOf(
+        "speaker" to "Switch the speaker or headphones on and hold the Bluetooth button until the light blinks quickly.",
+        "gamepad" to "Hold Share and the PS button together until the light bar flashes twice, again and again.",
+        "midi" to "Switch the MIDI device (keyboard, pads…) on with Bluetooth on, so its light blinks. Don't connect it to a phone at the same time.",
+        "headband" to "Switch the headband on (hold its button until the lights move). Close the Muse app on your phone first.",
+        "other" to "Put the device in pairing mode.",
+    )
+
+    private fun stateText(d: JSONObject): Pair<String, Int> {
+        val st = d.optString("state", "")
+        return when {
+            st == "bonding" -> "Pairing…" to T.TEXT2
+            st == "connecting" -> "Connecting…" to T.TEXT2
+            st.startsWith("failed") -> "Didn't pair" to T.ALERT
+            d.optBoolean("connected") -> "Connected" to T.OK
+            st == "paired" -> "Paired, not connected" to T.TEXT2
+            else -> "Not connected" to T.TEXT3
+        }
+    }
+
+    // ---- The list --------------------------------------------------------------------------------
+
+    fun show() {
+        val s = Sheet(act, "Bluetooth", "Speakers, controllers, MIDI keyboards and headbands")
+        val body = K.col(act)
+        s.content.addView(K.button(act, "Add a device", Glyph.PLUS, K.Style.FILLED) { s.dismiss(); add() },
+            K.margins(K.lp(), act, b = 16f))
+        s.content.addView(body)
+        fun load() {
+            body.removeAllViews()
+            for (w in walls) {
+                val unit = units[w] ?: continue
+                // One slot per wall, in wall order, whatever order the answers come back in.
+                val slot = K.col(act)
+                body.addView(slot)
+                Net.get(Net.relay(unit, "/api/bluetooth")) { j ->
+                    slot.addView(K.text(act, wallName(w), T.LABEL, T.accent(w), T.MEDIUM), K.margins(K.lp(), act, t = 12f, b = 8f))
+                    val devs = j?.optJSONArray("devices")
+                    val rows = mutableListOf<View>()
+                    if (j == null) rows += K.listRow(act, "No answer", "This projector is offline", Glyph.WARNING, accent = T.ALERT)
+                    else {
+                        j.optJSONArray("problems")?.let { p ->
+                            if (p.length() > 0) rows += K.listRow(act, "Can't scan", p.optString(0).substringBefore(':').replace('_', ' '), Glyph.WARNING, accent = T.ALERT)
+                        }
+                        for (i in 0 until (devs?.length() ?: 0)) {
+                            val d = devs!!.getJSONObject(i)
+                            val st = stateText(d).first
+                            rows += K.listRow(act, d.optString("name"), st, glyph(d.optString("kind")),
+                                accent = if (d.optBoolean("connected")) T.accent(w) else T.TEXT3, chevron = true) {
+                                actions(unit, w, d) { load() }
+                            }
+                        }
+                        if (rows.isEmpty()) rows += K.listRow(act, "No devices yet", null, Glyph.BT)
+                    }
+                    slot.addView(K.group(act, rows))
+                }
+            }
+        }
+        load()
+        s.show()
+    }
+
+    private fun actions(unit: String, w: Int, d: JSONObject, reload: () -> Unit) {
+        val addr = d.optString("addr")
+        val opts = mutableListOf<Pair<String, String>>()
+        val kind = d.optString("kind")
+        if (d.optBoolean("connected") && kind in setOf("speaker", "headphones", "midi")) opts += "test" to (if (kind == "midi") "Play sounds" else "Test")
+        if (!d.optBoolean("protected")) opts += "forget" to "Forget"
+        if (opts.isEmpty()) { act.say("Paired before Polyorama; it stays"); return }
+        Sheet.pick(act, d.optString("name"), opts, null) { o ->
+            when (o) {
+                // In place: no second sheet. Audio chimes; MIDI keys play the synth for a minute.
+                "test" -> Net.post(Net.relay(unit, "/api/bluetooth/test?addr=${enc(addr)}")) { r ->
+                    if (r == null || r.has("error")) act.say("Not connected yet. Try again in a few seconds, or switch it off and on.", alert = true)
+                    else act.say(if (kind == "midi") "Play some keys: the projector plays them for a minute" else "Playing…")
+                }
+                "forget" -> Net.post(Net.relay(unit, "/api/bluetooth/forget?addr=${enc(addr)}")) { r ->
+                    if (r?.has("error") == true) act.say(r.optString("error"), alert = true) else { act.say("Forgotten"); reload() }
+                }
+            }
+        }
+    }
+
+    // ---- Add a device ----------------------------------------------------------------------------
+
+    private fun add() {
+        val s = Sheet(act, "Add a device", "What would you like to connect?")
+        s.content.addView(K.group(act, kindName.map { (k, label) ->
+            K.listRow(act, label, null, glyph(k), accent = T.PRIMARY, chevron = true) { s.dismiss(); find(k) }
+        }))
+        s.show()
+    }
+
+    private class Found(val addr: String, var name: String, var kind: String, val rssi: MutableMap<String, Int> = mutableMapOf(), var target: String? = null, var known: Boolean = false)
+
+    private fun find(kind: String) {
+        val s = Sheet(act, kindName[kind] ?: "Device", hints[kind])
+        val status = K.text(act, "${walls.size} projectors are listening…", T.LABEL, T.TEXT2)
+        val list = K.col(act)
+        s.content.addView(status, K.margins(K.lp(), act, b = 10f))
+        s.content.addView(list)
+        val found = linkedMapOf<String, Found>()
+        var open = true
+        s.onDismiss = {
+            open = false
+            for (u in units.values) Net.post(Net.relay(u, "/api/bluetooth/scan?stop=1"))
+        }
+        fun render() {
+            list.removeAllViews()
+            val xs = found.values.filter { kind == "other" || it.kind == kind ||
+                (kind == "speaker" && it.kind == "headphones") || (kind == "headphones" && it.kind == "speaker") }
+                .sortedByDescending { it.rssi.values.maxOrNull() ?: -200 }
+            if (xs.isEmpty()) { list.addView(K.text(act, "Nothing yet. Keep it in pairing mode.", T.BODY, T.TEXT3)); return }
+            list.addView(K.group(act, xs.map { f ->
+                // The strongest signal wins, unless the current pick is within 6 dB (as on the web and the walls).
+                val best = f.rssi.maxByOrNull { it.value }!!.key
+                val cur = f.target?.let { f.rssi[it] }
+                if (cur == null || f.rssi[best]!! - cur >= 6) f.target = best
+                val tw = wallOf(f.target!!)
+                K.listRow(act, f.name, (if (f.known) "Paired before · " else "") + "Closest: ${wallName(tw)} · hold to choose", glyph(f.kind), accent = T.accent(tw), chevron = true) {
+                    open = false; s.dismiss(); pair(f.target!!, f.addr, f.name, if (f.kind == "other") kind else f.kind)
+                }.also { row ->
+                    row.setOnLongClickListener {
+                        Sheet.pick(act, "Pair with", f.rssi.keys.map { u -> u to wallName(wallOf(u)) + if (u == best) " · closest" else "" }, f.target) { u ->
+                            open = false; s.dismiss(); pair(u, f.addr, f.name, if (f.kind == "other") kind else f.kind)
+                        }
+                        true
+                    }
+                }
+            }))
+        }
+        fun merge(unit: String, j: JSONObject?) {
+            val a = j?.optJSONArray("found") ?: return
+            for (i in 0 until a.length()) {
+                val d = a.getJSONObject(i)
+                val f = found.getOrPut(d.optString("addr")) { Found(d.optString("addr"), d.optString("name"), d.optString("kind")) }
+                f.name = d.optString("name", f.name)
+                if (d.optString("kind") != "other") f.kind = d.optString("kind")
+                f.rssi[unit] = d.optInt("rssi", -100)
+                if (d.optBoolean("known")) f.known = true
+            }
+        }
+        // Speakers and pads are classic-only; a BLE scan beside them starves inquiry.
+        val scan = "/api/bluetooth/scan?s=40&ble=" + (if (kind in setOf("speaker", "headphones", "gamepad")) 0 else 1)
+        for (u in units.values) Net.post(Net.relay(u, scan)) { merge(u, it); render() }
+        var ticks = 0
+        val poll = object : Runnable {
+            override fun run() {
+                if (!open) return
+                ticks++
+                // Scans stop after 40 s; keep listening while the sheet is open.
+                if (ticks % 25 == 0) for (u in units.values) Net.post(Net.relay(u, scan))
+                for (u in units.values) Net.get(Net.relay(u, "/api/bluetooth")) { merge(u, it); if (open) render() }
+                main.postDelayed(this, 1500)
+            }
+        }
+        render()
+        main.postDelayed(poll, 1500)
+        s.show()
+    }
+
+    private fun pair(unit: String, addr: String, name: String, kind: String) {
+        val w = wallOf(unit)
+        val s = Sheet(act, name, "→ ${wallName(w)}")
+        val icon = K.icon(act, glyph(kind), T.accent(w), 64f, 2.4f)
+        val st = K.text(act, "Pairing…", T.HEADLINE, T.TEXT).apply { gravity = Gravity.CENTER }
+        val detail = K.text(act, "", T.BODY, T.TEXT2).apply { gravity = Gravity.CENTER }
+        val box = K.col(act).apply { gravity = Gravity.CENTER_HORIZONTAL }
+        box.addView(icon, K.margins(K.wrap(), act, t = 8f, b = 12f))
+        box.addView(st)
+        box.addView(detail, K.margins(K.lp(), act, t = 8f, b = 8f))
+        s.content.addView(box)
+        var open = true
+        s.onDismiss = { open = false }
+        Net.post(Net.relay(unit, "/api/bluetooth/pair?addr=${enc(addr)}&kind=${enc(kind)}")) { r ->
+            if (r?.has("error") == true) { st.text = "Didn't pair"; detail.text = r.optString("error") }
+        }
+        val poll = object : Runnable {
+            override fun run() {
+                if (!open) return
+                Net.get(Net.relay(unit, "/api/bluetooth")) { j ->
+                    val d = j?.optJSONArray("devices")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) }.firstOrNull { it.optString("addr") == addr } }
+                    val state = d?.optString("state", "").orEmpty()
+                    when {
+                        d?.optBoolean("connected") == true && !state.startsWith("failed") -> {
+                            open = false; st.text = "Connected"; st.setTextColor(T.OK)
+                            main.postDelayed({ s.dismiss(); tryIt(unit, w, addr, name, kind) }, 900)
+                        }
+                        state == "bonding" -> st.text = "Pairing…"
+                        state == "connecting" -> st.text = "Connecting…"
+                        state == "paired" -> { st.text = "Paired"; detail.text = "If it doesn't connect in a few seconds, switch it off and on again." }
+                        state.startsWith("failed") -> {
+                            open = false; st.text = "Didn't pair"; st.setTextColor(T.ALERT)
+                            detail.text = state.removePrefix("failed:").trim() + "\n\n" + hints[kind].orEmpty()
+                            s.content.addView(K.button(act, "Try again", style = K.Style.FILLED) { s.dismiss(); find(kind) },
+                                K.margins(K.lp(), act, t = 12f))
+                        }
+                    }
+                }
+                if (open) main.postDelayed(this, 1500)
+            }
+        }
+        main.postDelayed(poll, 1000)
+        s.show()
+    }
+
+    private fun tryIt(unit: String, w: Int, addr: String, name: String, kind: String) {
+        val s = Sheet(act, "$name is ready", "→ ${wallName(w)}")
+        val test = { Net.post(Net.relay(unit, "/api/bluetooth/test?addr=${enc(addr)}")) }
+        val msg = when (kind) {
+            "speaker", "headphones" -> "It plays three notes now."
+            "midi" -> "Play a few keys: the projector plays them for the next minute."
+            "gamepad" -> "Press a button: the projector shows it on the wall."
+            "headband" -> "Connected. Put it on; readings arrive in a later version."
+            else -> "Connected."
+        }
+        if (kind in setOf("speaker", "headphones", "midi")) test()
+        s.content.addView(K.icon(act, glyph(kind), T.OK, 64f, 2.4f), K.margins(K.wrap(), act, t = 8f, b = 12f).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        s.content.addView(K.text(act, msg, T.BODY, T.TEXT).apply { gravity = Gravity.CENTER }, K.margins(K.lp(), act, b = 16f))
+        val row = K.row(act).apply { gravity = Gravity.CENTER }
+        row.addView(K.button(act, "Done", style = K.Style.FILLED) { s.dismiss() })
+        if (kind == "speaker" || kind == "headphones") row.addView(K.button(act, "Play again", style = K.Style.OUTLINE) { test() },
+            K.margins(K.wrap(), act, l = 10f))
+        s.content.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        s.show()
+    }
+}

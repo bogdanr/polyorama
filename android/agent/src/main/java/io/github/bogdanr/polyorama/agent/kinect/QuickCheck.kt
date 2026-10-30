@@ -13,7 +13,8 @@ import kotlin.concurrent.thread
  * scan): a few dots ([AutoCalFit.QUICK_DOTS]) flash for a fraction of a second, the Kinect's colour
  * camera finds them (`kc_spots`, slot 0 = dots minus slot 1 = without), their depth places them in
  * metres and the saved calibration [cal] says where they should have been ([AutoCalFit.spotCheck]).
- * It never recalibrates: [verdict] OFF only marks the calibration as stale ([KinectFx]).
+ * It never changes the calibration itself: [KinectFx] decides (a small miss: a touch-up from [seen],
+ * checked again by a second QuickCheck with it as [cal]; a big one: stale).
  *
  * The camera starts and its exposure settles on whatever the wall shows before anything is drawn;
  * the visible part is two short frames of the body layer (~0.5 s): the dots, then the same without
@@ -22,7 +23,7 @@ import kotlin.concurrent.thread
  */
 class QuickCheck(
     private val link: KinectLink,
-    private val cal: ProjCal,
+    val cal: ProjCal,
     val patches: Boolean = false,
     /** Test knobs (`POST /api/kinect/calibrate?mode=check&ae_ms=&settle_ms=&frames=`). */
     private val knobs: Map<String, Int> = emptyMap(),
@@ -43,7 +44,16 @@ class QuickCheck(
     /** Median miss (fraction of the picture), NaN = none. */
     @Volatile var medianPct = Double.NaN; private set
     @Volatile var spots = 0; private set
+    /** Median signed miss (fraction of the picture, + = right / down), NaN = none. */
+    @Volatile var dx = Double.NaN; private set
+    @Volatile var dy = Double.NaN; private set
+    /** The deciding round's dots as the Kinect found them (metres, levelled as the drawings), for a touch-up. */
+    @Volatile var seen: List<FloatArray> = emptyList(); private set
+    /** That round's Kinect pitch (deg), NaN = none. */
+    @Volatile var pitchDeg = Double.NaN; private set
     @Volatile var error: String? = null; private set
+    /** Gave up because the Kinect's depth is still warming up ([KinectHost.DEPTH_WARM_S]): no verdict, try later. */
+    @Volatile var warming = false; private set
     /** When it finished (System.currentTimeMillis), for the status. */
     @Volatile var at = 0L; private set
     /** How long the dots / dark frames were on the wall (ms). */
@@ -111,6 +121,9 @@ class QuickCheck(
         try {
             val st = call("POST", "/cal/start", 15_000)
             if (!st.optBoolean("ok")) throw Stop(st.optString("error", "the colour camera did not start"))
+            // Dots measured in the depth's warm-up would read as a moved setup (and be "touched up").
+            val ds = call("GET", "/state").optDouble("depth_s", KinectHost.DEPTH_WARM_S)
+            if (ds < KinectHost.DEPTH_WARM_S) { warming = true; throw Stop("the Kinect's depth is warming up (%.0f s)".format(ds)) }
             // Exposure settles on the normal picture (nothing drawn yet), then stays put for both frames.
             put(Show.PRIME)
             pause(aeMs)
@@ -134,6 +147,8 @@ class QuickCheck(
             call("POST", "/cal/depth?on=0")
             spots = chk.spots
             medianPct = chk.medianPct
+            dx = chk.dx; dy = chk.dy
+            if (chk.spots == 0) seen = emptyList()
             verdict = chk.verdict
             AgentLog.add("kinect quick check: ${chk.verdict.name.lowercase()} after $rounds round(s), visible $visibleMs ms")
         } catch (e: Stop) {
@@ -188,7 +203,12 @@ class QuickCheck(
         val withDepth = (0 until n).filter { v(it, 6) > 0f }
         val med = withDepth.map { v(it, 3) }.sorted().let { if (it.isEmpty()) 0f else it[it.size / 2] }
         val keep = withDepth.filter { v(it, 3) in med * MIN_AREA_FRAC..med * MAX_AREA_X }
-        val chk = AutoCalFit.spotCheck(cal, AutoCalFit.QUICK_DOTS, keep.map { KinectCam.metres(v(it, 4), v(it, 5), v(it, 6), pitch) })
+        // levelled as the drawings are ([ProjCal.levelPitch]): the check judges where they land
+        val lp = cal.levelPitch(pitch)
+        val metres = keep.map { KinectCam.metres(v(it, 4), v(it, 5), v(it, 6), lp) }
+        val chk = AutoCalFit.spotCheck(cal, AutoCalFit.QUICK_DOTS, metres)
+        seen = metres
+        pitchDeg = pitch.toDouble()
         val raw = (0 until n).joinToString("") { k ->
             String.format(java.util.Locale.US, " [%.1f,%.1f p%.0f a%.0f d%.2f%s]", v(k, 0), v(k, 1), v(k, 2), v(k, 3), v(k, 6),
                 if (k in keep) "" else " x")
@@ -205,6 +225,8 @@ class QuickCheck(
         "running" to !finished,
         "median_pct" to (if (medianPct.isNaN()) null else Math.round(medianPct * 1000) / 10.0),
         "spots" to spots,
+        "dx_pct" to (if (dx.isNaN()) null else Math.round(dx * 1000) / 10.0),
+        "dy_pct" to (if (dy.isNaN()) null else Math.round(dy * 1000) / 10.0),
         "visible_ms" to visibleMs,
         "patches" to patches,
         "error" to error,

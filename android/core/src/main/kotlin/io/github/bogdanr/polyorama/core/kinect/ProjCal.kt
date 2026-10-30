@@ -44,6 +44,18 @@ data class ProjCal(
      *  (older calibrations). Mapping with this pitch instead of the live one keeps the picture still
      *  while the reading wanders (p1: 2.1..3.1 deg = a few cm at 2.5 m, markers low). */
     val pitch: Double = Double.NaN,
+    /** Outline correction (fraction of the picture width, + = right), measured against where the light
+     *  really fell on the person in the near scan ([AutoCalFit.outlineBias]); subtracted from the drawn
+     *  outline. The depth silhouette is not the projector's: the IR shadow and the Kinect's other
+     *  viewpoint move its edges (owner 2026-10-29: the outline sat to the right). 0 = not measured. */
+    val ox: Double = 0.0,
+    /** How much wider the outline is than the lit body, each side (fraction of the width), for the log. */
+    val ow: Double = 0.0,
+    /** The wall fingerprint at calibration ([RoomSurfaces.Fingerprint.encode]), "" = none: a Kinect turned
+     *  later shows as a change of it, with nothing projected. */
+    val wall: String = "",
+    /** The OEM keystone digest at calibration, "" = unknown: a change moves the picture under the calibration. */
+    val kd: String = "",
 ) {
     /** Distance from the projector along its axis; <= [MIN_DEN] = behind or at the lens. */
     fun den(x: Float, y: Float, z: Float): Double = if (s == 0) d else d - s * z + e * x + g * y
@@ -62,15 +74,28 @@ data class ProjCal(
         return ((abs(fx) * w + abs(fy) * h) / 2.0 / q).toFloat()
     }
 
+    /**
+     * The pitch to level Kinect points with for this calibration: the one it was made with, unless the
+     * live reading [live] is more than [RoomFrame.RELEVEL_MAX_DEG] away (the Kinect was moved: the
+     * calibration is stale anyway, and the live pitch is the better guess). Everything that maps
+     * through the calibration (outline, staples, costumes, the dot check) levels the same way.
+     */
+    fun levelPitch(live: Float): Float {
+        val l = if (live.isFinite()) live else 0f
+        val p = pitch.toFloat()
+        return if (p.isFinite() && abs(p - l) <= RoomFrame.RELEVEL_MAX_DEG) p else l
+    }
+
     /** Where the Kinect looks relative to the projector (for the status). */
     val kind get() = when (s) { 1 -> "kinect_faces_projector"; -1 -> "kinect_beside_projector"; else -> "flat" }
 
     fun encode(): String = listOf("v" to "1", "s" to s.toString()).plus(
         listOf("d" to d, "fx" to fx, "fy" to fy, "ax" to ax, "ay" to ay, "cx" to cx, "cy" to cy, "rms" to rms,
-            "e" to e, "g" to g, "hx" to hx, "hy" to hy)
+            "e" to e, "g" to g, "hx" to hx, "hy" to hy).plus(if (ox != 0.0 || ow != 0.0) listOf("ox" to ox, "ow" to ow) else emptyList())
             .map { (k, v) -> k to String.format(Locale.US, "%.6f", v) },
     ).plus("n" to n.toString())
         .plus(if (pitch.isFinite()) listOf("p" to String.format(Locale.US, "%.3f", pitch)) else emptyList())
+        .plus(listOf("wall" to wall, "kd" to kd).filter { it.second.isNotEmpty() && it.second.all { c -> c.isLetterOrDigit() || c in ",.-" } })
         .joinToString("&") { (k, v) -> "$k=$v" }
 
     companion object {
@@ -89,6 +114,8 @@ data class ProjCal(
                 num("rms") ?: 0.0, m["n"]?.toIntOrNull() ?: 0,
                 num("e") ?: 0.0, num("g") ?: 0.0, num("hx") ?: 0.0, num("hy") ?: 0.0,
                 num("p") ?: Double.NaN,
+                num("ox") ?: 0.0, num("ow") ?: 0.0,
+                m["wall"].orEmpty(), m["kd"].orEmpty(),
             )
         }
     }
@@ -348,6 +375,8 @@ object AutoCalFit {
     const val MAX_POINTS = 700
     /** A point this far from the model (fraction of the picture) is always kept. */
     private const val MIN_CUT = 0.006
+    /** Points at least [ProjCalFit.MIN_DEPTH_SPREAD] nearer than the wall needed for a full fit. */
+    const val MIN_NEAR = 20
 
     /**
      * Kinect metres of `kcal.c` records ([fields] floats each: px, py, u, v, d m, pixels), [n] of them,
@@ -416,27 +445,40 @@ object AutoCalFit {
         return ss.filterIndexed { i, _ -> dev[i] <= cut }
     }
 
-    /** [gx] x [gy]: the projector grid of the stripes (for [consistent]); 0 = skip that check. */
-    fun fit(all: List<CalSample>, gx: Int = 0, gy: Int = 0): ProjCalFit.Result {
+    /**
+     * [gx] x [gy]: the projector grid of the stripes (for [consistent]); 0 = skip that check. [seed]
+     * (the saved calibration) is a second starting point next to the square-projector one: with a
+     * turned projector and few points off the wall, the linear start can fail (p1 2026-10-29: 40 points
+     * on the person next to 1600 on the wall, "no fit").
+     */
+    fun fit(all: List<CalSample>, gx: Int = 0, gy: Int = 0, seed: ProjCal? = null): ProjCalFit.Result {
         if (all.size < 30) return ProjCalFit.Result(null, "only ${all.size} projected points seen (need 30)")
         val zs = all.map { it.z }.sorted()
-        // depth spread of the bulk (2nd..98th percentile, not a stray pixel)
-        val spread = zs[zs.size * 98 / 100] - zs[zs.size * 2 / 100]
-        if (spread < ProjCalFit.MIN_DEPTH_SPREAD) return ProjCalFit.Result(null,
-            "projected points all at about the same distance (spread ${String.format(Locale.US, "%.2f", spread)} m)")
+        // depth spread: enough points (not a stray pixel) nearer than the far bulk by MIN_DEPTH_SPREAD. Not
+        // a percentile of all of them: the person is a few % of the points next to the wall (p1 2026-10-29:
+        // 49 of 3017 points 1.2 m in front of the wall, and the 2nd percentile still landed on the wall).
+        val far = zs[zs.size * 98 / 100]
+        val nearN = zs.count { it < far - ProjCalFit.MIN_DEPTH_SPREAD }
+        if (nearN < MIN_NEAR) return ProjCalFit.Result(null,
+            "projected points all at about the same distance (spread ${String.format(Locale.US, "%.2f", far - zs[nearN / 2])} m, $nearN nearer)")
         var ss = thin(if (gx > 1 && gy > 1) consistent(all, gx, gy) else all)
         if (ss.size < 30) return ProjCalFit.Result(null, "projected points don't agree (${ss.size} consistent)")
         repeat(2) {
-            val c = listOfNotNull(ProjCalFit.perspective(ss, 1), ProjCalFit.perspective(ss, -1)).minByOrNull { it.rms }
-                ?: return ProjCalFit.Result(null, "no fit (points in a line?)")
+            val c = listOfNotNull(ProjCalFit.perspective(ss, 1), ProjCalFit.perspective(ss, -1), seed?.let { fromSeed(it, ss) })
+                .minByOrNull { it.rms } ?: return ProjCalFit.Result(null, "no fit (points in a line?)")
             val t = trim(c, ss)
             if (t.size < 30) return ProjCalFit.Result(null, "projected points don't agree")
             ss = t
         }
         val r = ProjCalFit.fit(ss)
-        val c = r.cal ?: return r
-        return ProjCalFit.Result(c, null, "${ss.size} of ${all.size} points")
+        val seeded = seed?.let { fromSeed(it, ss) }?.takeIf { it.rms <= ProjCalFit.MAX_RMS }
+        val c = listOfNotNull(r.cal, seeded).minByOrNull { it.rms } ?: return r
+        return ProjCalFit.Result(c, null, "${ss.size} of ${all.size} points" + if (c === seeded) ", from the saved calibration" else "")
     }
+
+    /** [seed] refined freely on [ss] (no anchor: the points decide); null when it walks behind the lens. */
+    private fun fromSeed(seed: ProjCal, ss: List<CalSample>): ProjCal? =
+        ProjCalFit.refine(seed.copy(ox = 0.0, ow = 0.0), ss)?.let { it.copy(rms = ProjCalFit.rms(it, ss), n = ss.size) }
 
     /** How the saved calibration does against a fresh scan ([check]). */
     class Check(
@@ -494,10 +536,17 @@ object AutoCalFit {
         val misses: DoubleArray,
         /** Spots that map outside the picture: not dots (a lamp, a screen, a person moving). */
         val outside: Int = 0,
+        /** Per seen spot: where it landed minus its nearest dot, picture x and y (+ = right / down). */
+        val ddx: DoubleArray = DoubleArray(0),
+        val ddy: DoubleArray = DoubleArray(0),
     ) {
         val spots get() = misses.size
         /** Median miss, NaN when nothing was seen. */
         val medianPct: Double = misses.sorted().let { if (it.isEmpty()) Double.NaN else it[it.size / 2] }
+        /** Median signed miss (fraction of the picture): which way the drawings are off; NaN = nothing seen.
+         *  Kept in the calibration history so drift shows a direction, not only a size. */
+        val dx: Double = median(ddx)
+        val dy: Double = median(ddy)
         val verdict: Verdict get() = when {
             spots < QUICK_MIN_SPOTS -> Verdict.UNSURE
             medianPct <= CHECK_OK_PCT -> Verdict.OK
@@ -516,14 +565,100 @@ object AutoCalFit {
         val mapped = spots.mapNotNull { c.toPicture(it[0], it[1], it[2]) }
         val m = QUICK_MARGIN.toFloat()
         val seen = mapped.filter { it[0] in -m..1f + m && it[1] in -m..1f + m }
-        return SpotCheck(DoubleArray(seen.size) { k ->
-            val q = seen[k]
-            dots.minOf { d -> sqrt((q[0] - d[0]).let { it * it } + (q[1] - d[1]).let { it * it }) }
-        }, mapped.size - seen.size)
+        val near = seen.map { q -> dots.minBy { d -> (q[0] - d[0]).let { it * it } + (q[1] - d[1]).let { it * it } } }
+        return SpotCheck(
+            DoubleArray(seen.size) { k -> sqrt((seen[k][0] - near[k][0]).let { it * it } + (seen[k][1] - near[k][1]).let { it * it }) },
+            mapped.size - seen.size,
+            DoubleArray(seen.size) { k -> seen[k][0] - near[k][0] },
+            DoubleArray(seen.size) { k -> seen[k][1] - near[k][1] },
+        )
+    }
+
+    private fun median(a: DoubleArray): Double = if (a.isEmpty()) Double.NaN else a.sorted()[a.size / 2]
+
+    /** [outlineBias]'s result: [dx] how far right the outline sits (fraction of the width), [dw] how much
+     *  wider it is each side, over [rows] picture rows. */
+    class OutlineBias(val dx: Double, val dw: Double, val rows: Int)
+
+    /** Fewest picture rows for [outlineBias] to say anything. */
+    const val BIAS_MIN_ROWS = 4
+
+    /**
+     * Where the drawn outline sits against where the light really fell on the person (C0, plan
+     * kinect-calibration-v2). [body]: near-scan points on the person (their nx, ny = the projector cell
+     * that lit them, on a [gx] x [gy] grid). [olx], [oly]: the person's outline on the picture (0..1),
+     * [n] points, mapped through the calibration the same way the body layer draws it.
+     *
+     * Per picture row with the person in it: the lit span (first to last lit cell, cell edges) against
+     * the outline's span at that row's centre. The centres' difference is the outline's sideways bias;
+     * its median over the rows is [OutlineBias.dx]. Cells on the body's edge mix person and wall depth
+     * and are dropped by `kcal.c`, so the lit span is a little narrow on both sides: [OutlineBias.dw] is
+     * for the log; the centre is unaffected. Null with fewer than [BIAS_MIN_ROWS] rows.
+     */
+    fun outlineBias(body: List<CalSample>, gx: Int, gy: Int, olx: FloatArray, oly: FloatArray, n: Int): OutlineBias? {
+        if (n < 3 || body.isEmpty()) return null
+        val half = 0.5 / gx
+        val dc = ArrayList<Double>(); val dw = ArrayList<Double>()
+        for ((r, cells) in body.groupBy { (it.ny * gy).toInt().coerceIn(0, gy - 1) }) {
+            if (cells.size < 3) continue
+            val lt = cells.minOf { it.nx } - half
+            val rt = cells.maxOf { it.nx } + half
+            val y = (r + 0.5) / gy
+            var lo = Double.MAX_VALUE; var hi = -Double.MAX_VALUE
+            for (i in 0 until n) {
+                val j = if (i + 1 == n) 0 else i + 1
+                val y0 = oly[i].toDouble(); val y1 = oly[j].toDouble()
+                if ((y0 <= y && y < y1) || (y1 <= y && y < y0)) {
+                    val x = olx[i] + (y - y0) * (olx[j] - olx[i]) / (y1 - y0)
+                    if (x < lo) lo = x
+                    if (x > hi) hi = x
+                }
+            }
+            if (lo > hi) continue
+            val d = ((lo + hi) - (lt + rt)) / 2
+            if (abs(d) > 0.1) continue // a different body part at this row (a hand moved): not the same span
+            dc += d
+            dw += ((hi - lo) - (rt - lt)) / 2
+        }
+        if (dc.size < BIAS_MIN_ROWS) return null
+        return OutlineBias(median(dc.toDoubleArray()), median(dw.toDoubleArray()), dc.size)
     }
 
     /** How far off the picture (fraction) a spot may map and still count as one of the dots. */
     const val QUICK_MARGIN = 0.05
+
+    /** Fewest dots a [touchUp] needs (each pins two numbers; the model's 11 are held by the old one). */
+    const val TOUCH_MIN_SPOTS = 6
+    /** Largest median miss a [touchUp] takes on (fraction of the picture); beyond it: re-align by hand. */
+    const val TOUCH_MAX_PCT = 0.05
+    /** Weight of the old calibration in [touchUp] (a handful of dots instead of a scan's hundreds). */
+    const val TOUCH_K = 3.0
+
+    /**
+     * Silent touch-up after a dot check said OFF (plan kinect-calibration-v2 C3, owner 2026-10-29): the
+     * dots seen ([spots], Kinect metres, levelled as the drawings are) pair with the nearest of [dots]
+     * under [old], and the calibration is refined towards them with every parameter held softly at
+     * [old] (a few dots at one distance pin where the picture lands, not how it changes with depth).
+     * Null when there is too little to go on, the miss is too big for a touch-up, or the result still
+     * misses ([CHECK_OK_PCT]). The caller checks it again with fresh dots before keeping it.
+     */
+    fun touchUp(old: ProjCal, dots: List<DoubleArray>, spots: List<FloatArray>): ProjCal? {
+        if (old.s == 0) return null
+        val before = spotCheck(old, dots, spots)
+        if (before.spots < TOUCH_MIN_SPOTS || !(before.medianPct <= TOUCH_MAX_PCT)) return null
+        val ss = spots.mapNotNull { sp ->
+            val q = old.toPicture(sp[0], sp[1], sp[2]) ?: return@mapNotNull null
+            val d = dots.minBy { (q[0] - it[0]).let { v -> v * v } + (q[1] - it[1]).let { v -> v * v } }
+            // dots are >= 0.2 apart: a spot further than 0.1 from every dot isn't one of them
+            if (sqrt((q[0] - d[0]).let { it * it } + (q[1] - d[1]).let { it * it }) > 0.1) null
+            else CalSample(d[0], d[1], sp[0].toDouble(), sp[1].toDouble(), sp[2].toDouble())
+        }
+        if (ss.size < TOUCH_MIN_SPOTS) return null
+        val c = ProjCalFit.refine(old, ss, old, TOUCH_K) ?: return null
+        val after = spotCheck(c, dots, spots)
+        if (after.verdict != Verdict.OK) return null
+        return c.copy(rms = old.rms) // a dozen dots say little about the fit as a whole
+    }
 
     /** Weight of the old calibration in [refresh] (tuned in simulation: 30 = 3-10x less error than the old one). */
     private const val REFRESH_K = 30.0

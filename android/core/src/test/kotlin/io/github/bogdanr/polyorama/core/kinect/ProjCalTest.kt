@@ -186,6 +186,14 @@ class ProjCalTest {
         assertEquals(c.fx, d.fx, 1e-5)
         assertEquals(c.cy, d.cy, 1e-5)
         assertEquals(12, d.n)
+        assertEquals(0.0, d.ox)
+        val b = assertNotNull(ProjCal.decode(c.copy(ox = -0.0125, ow = 0.004).encode()))
+        assertEquals(-0.0125, b.ox, 1e-6)
+        assertEquals(0.004, b.ow, 1e-6)
+        val w = assertNotNull(ProjCal.decode(c.copy(wall = "1.25,-0.40,3.412", kd = "5f1a2b").encode()))
+        assertEquals("1.25,-0.40,3.412", w.wall)
+        assertEquals("5f1a2b", w.kd)
+        assertEquals("", assertNotNull(ProjCal.decode(c.copy(kd = "a&b=c").encode())).kd) // never breaks the record
         assertNull(ProjCal.decode("v=2&s=1"))
         assertNull(ProjCal.decode(""))
     }
@@ -229,6 +237,63 @@ class ProjCalTest {
         val e = worst(c, pj, listOf(2.0, 2.6, 3.0, 3.5))
         assertTrue(e < 0.012, "err=$e")
         assertTrue(AutoCalFit.errorM(c, AutoCalFit.trim(c, ss)) < 0.02)
+    }
+
+    @Test fun aSmallPersonNextToTwoWallScansStillFits() {
+        // p1 2026-10-29: the wall scanned twice (~3000 cells) and 49 cells on the person 1.2 m in front
+        // of it; the 2nd percentile of the depths was still on the wall, so the person was refused.
+        val pj = Projector(0.12, 0.08, -0.15, -0.03, 0.21, 3.8 / 2.4, 3.8 / 1.35, 0.5, 0.5)
+        val rnd = Random(9)
+        val rec = ArrayList<Float>()
+        var n = 0
+        for (scan in 0 until 2) for (j in 0 until 32) for (i in 0 until 48) {
+            val nx = (i + 0.5) / 48; val ny = (j + 0.5) / 32
+            val onPerson = scan == 1 && abs(nx - 0.47) < 0.02 && ny in 0.25..0.95
+            val z = if (onPerson) 2.4 else 3.6
+            val h = pj.hand(nx, ny, z)
+            fun e() = (rnd.nextDouble() - 0.5) * 0.02
+            val p = uvd(h[0] + e(), h[1] + e(), h[2] + e())
+            rec.addAll(listOf(nx.toFloat(), ny.toFloat(), p[0], p[1], p[2], 20f))
+            n++
+        }
+        val ss = AutoCalFit.samples(rec.toFloatArray(), n, 6, 0f)
+        val near = ss.count { it.z < 3.0 }
+        assertTrue(near in 25..ss.size * 2 / 100, "near=$near of ${ss.size}")
+        val r = AutoCalFit.fit(ss, 48, 32)
+        val c = assertNotNull(r.cal, r.error)
+        val e = worst(c, pj, listOf(2.4, 3.0, 3.6))
+        assertTrue(e < 0.015, "err=$e")
+    }
+
+    @Test fun aTurnedProjectorWithFewPersonPointsFitsFromTheSavedCalibration() {
+        // p1 2026-10-29: lens ~0.6 m in front of the Kinect and turned, the wall turned 4.5 deg to the
+        // Kinect, 40 cells on the person 1.2 m in front of it next to two wall scans
+        val pj = Projector(0.07, 0.12, 0.64, 0.12, 0.08, 2.83 / 3.58, 2.83 / 2.04 * 0.95, 0.5, 0.5)
+        val tw = kotlin.math.tan(Math.toRadians(4.5))
+        fun onWall(nx: Double, ny: Double): DoubleArray {
+            var z = 3.55
+            repeat(5) { z = 3.55 + tw * pj.hand(nx, ny, z)[0] }
+            return pj.hand(nx, ny, z)
+        }
+        val rnd = Random(11)
+        fun e() = (rnd.nextDouble() - 0.5) * 0.02
+        fun sample(nx: Double, ny: Double, h: DoubleArray) = CalSample(nx, ny, h[0] + e(), h[1] + e(), h[2] + e())
+        val wall = ArrayList<CalSample>(); val person = ArrayList<CalSample>()
+        for (scan in 0 until 2) for (j in 0 until 32) for (i in 0 until 48) {
+            val nx = (i + 0.5) / 48; val ny = (j + 0.5) / 32
+            if (scan == 1 && abs(nx - 0.45) < 0.03 && ny in 0.3..0.85) {
+                if (person.size < 40) person += sample(nx, ny, pj.hand(nx, ny, 2.38))
+            } else wall += sample(nx, ny, onWall(nx, ny))
+        }
+        // the saved calibration: a good fit from a richer day, then the picture moved 2 % and the throw 5 %
+        val rich = wall + (0 until 300).map { k -> val nx = 0.3 + 0.4 * (k % 20) / 20; val ny = 0.2 + 0.7 * (k / 20) / 15.0
+            sample(nx, ny, pj.hand(nx, ny, 2.2 + 0.4 * (k % 3))) }
+        val good = assertNotNull(AutoCalFit.fit(rich, 48, 32).cal)
+        val seed = good.copy(cx = good.cx + 0.02, d = good.d * 1.05)
+        val r = AutoCalFit.fit(wall + person, 48, 32, seed)
+        val c = assertNotNull(r.cal, r.error)
+        val err = worst(c, pj, listOf(2.38, 3.0))
+        assertTrue(err < 0.015, "err=$err (seed ${worst(seed, pj, listOf(2.38, 3.0))}, ${r.note})")
     }
 
     @Test fun structuredLightWallOnlyIsRefused() {
@@ -334,5 +399,121 @@ class ProjCalTest {
         assertEquals(2, few.spots)
         assertEquals(AutoCalFit.Verdict.UNSURE, few.verdict)
         assertEquals(AutoCalFit.Verdict.UNSURE, AutoCalFit.spotCheck(old, AutoCalFit.QUICK_DOTS, emptyList()).verdict)
+    }
+
+    @Test fun quickDotCheckSaysWhichWay() {
+        val old = assertNotNull(AutoCalFit.fit(scan(ceilingPj, true, 1), 64, 32).cal)
+        val same = AutoCalFit.spotCheck(old, AutoCalFit.QUICK_DOTS, dots(ceilingPj, 3.6, 1, noise = 0.002))
+        assertTrue(abs(same.dx) < 0.004 && abs(same.dy) < 0.004, "untouched: ${same.dx} ${same.dy}")
+        // the picture moved 2 % right (lens shift): a dot now lights the wall where the old picture had x - 2 %
+        val pj = with(ceilingPj) { Projector(lx, ly, lz, yaw, pitch, fx, fy, cx + 0.02, cy) }
+        val moved = AutoCalFit.spotCheck(old, AutoCalFit.QUICK_DOTS, dots(pj, 3.6, 1, noise = 0.002))
+        assertEquals(-0.02, moved.dx, 0.004)
+        assertEquals(0.0, moved.dy, 0.004)
+    }
+
+    /** Cells of a [gx] x [gy] grid whose centres are inside the box (picture 0..1), the edge ring dropped as `kcal.c` does. */
+    private fun litBox(x0: Double, x1: Double, y0: Double, y1: Double, gx: Int = 64, gy: Int = 32): List<CalSample> {
+        val out = ArrayList<CalSample>()
+        for (j in 0 until gy) for (i in 0 until gx) {
+            val nx = (i + 0.5) / gx; val ny = (j + 0.5) / gy
+            val hx = 0.5 / gx; val hy = 0.5 / gy
+            // a cell straddling the body's edge sees body and wall: too wide a depth span, dropped
+            if (nx - hx >= x0 && nx + hx <= x1 && ny - hy >= y0 && ny + hy <= y1) out += CalSample(nx, ny, 0.0, 0.0, 2.6)
+        }
+        return out
+    }
+
+    /** A box outline (picture 0..1), [k] points per side, clockwise. */
+    private fun boxOutline(x0: Double, x1: Double, y0: Double, y1: Double, k: Int = 40): Pair<FloatArray, FloatArray> {
+        val xs = ArrayList<Float>(); val ys = ArrayList<Float>()
+        for (i in 0 until k) { xs += (x0 + (x1 - x0) * i / k).toFloat(); ys += y0.toFloat() }
+        for (i in 0 until k) { xs += x1.toFloat(); ys += (y0 + (y1 - y0) * i / k).toFloat() }
+        for (i in 0 until k) { xs += (x1 - (x1 - x0) * i / k).toFloat(); ys += y1.toFloat() }
+        for (i in 0 until k) { xs += x0.toFloat(); ys += (y1 - (y1 - y0) * i / k).toFloat() }
+        return xs.toFloatArray() to ys.toFloatArray()
+    }
+
+    @Test fun outlineBiasFindsASidewaysOutline() {
+        val body = litBox(0.40, 0.58, 0.25, 0.80)
+        for (shift in listOf(0.0, 0.012, -0.02)) {
+            val (xs, ys) = boxOutline(0.40 + shift, 0.58 + shift, 0.25, 0.80)
+            val b = assertNotNull(AutoCalFit.outlineBias(body, 64, 32, xs, ys, xs.size))
+            assertEquals(shift, b.dx, 0.003, "shift $shift")
+            assertTrue(b.rows >= 10)
+            assertTrue(b.dw >= 0.0 && b.dw < 0.02, "dw ${b.dw}")
+        }
+        // a wider outline (each side 1 %) is not a sideways one
+        val (wx, wy) = boxOutline(0.39, 0.59, 0.25, 0.80)
+        assertEquals(0.0, assertNotNull(AutoCalFit.outlineBias(body, 64, 32, wx, wy, wx.size)).dx, 0.003)
+        // nothing to compare
+        assertNull(AutoCalFit.outlineBias(emptyList(), 64, 32, wx, wy, wx.size))
+        val (fx, fy) = boxOutline(0.40, 0.58, 0.25, 0.30)
+        assertNull(AutoCalFit.outlineBias(litBox(0.40, 0.58, 0.25, 0.30), 64, 32, fx, fy, fx.size))
+    }
+
+    /** Small drifts a touch-up should fix (a nudged Kinect, a projector that crept, the lens shifted). */
+    private val drifted = listOf(
+        "kinect turned 1 deg" to Projector(0.12 * kotlin.math.cos(0.017) + 0.15 * kotlin.math.sin(0.017), 0.08, -0.15, -0.013, 0.21, 3.8 / 2.4, 3.8 / 1.35, 0.5, 0.5),
+        "kinect tipped 1 deg" to Projector(0.12, 0.078, -0.15, -0.03, 0.227, 3.8 / 2.4, 3.8 / 1.35, 0.5, 0.5),
+        "kinect 4 cm aside" to Projector(0.16, 0.08, -0.15, -0.03, 0.21, 3.8 / 2.4, 3.8 / 1.35, 0.5, 0.5),
+        "projector turned 1.5 deg" to Projector(0.12, 0.08, -0.15, -0.056, 0.21, 3.8 / 2.4, 3.8 / 1.35, 0.5, 0.5),
+        "picture 2 % right" to Projector(0.12, 0.08, -0.15, -0.03, 0.21, 3.8 / 2.4, 3.8 / 1.35, 0.52, 0.5),
+        "keystone 2 %" to Projector(0.12, 0.08, -0.15, -0.03, 0.21, 3.8 / 2.4, 3.8 / 1.35 * 1.02, 0.5, 0.48),
+    )
+
+    @Test fun touchUpFixesSmallDriftFromTheDots() {
+        val old = assertNotNull(AutoCalFit.fit(scan(ceilingPj, true, 1), 64, 32).cal)
+        val zs = listOf(2.0, 2.6, 3.0, 3.5)
+        for ((name, pj) in drifted) {
+            val seen = dots(pj, 3.6, 5, noise = 0.005)
+            val chk = AutoCalFit.spotCheck(old, AutoCalFit.QUICK_DOTS, seen)
+            assertEquals(AutoCalFit.Verdict.OFF, chk.verdict, "$name: ${chk.medianPct}")
+            val c = assertNotNull(AutoCalFit.touchUp(old, AutoCalFit.QUICK_DOTS, seen), name)
+            val before = worst(old, pj, zs); val after = worst(c, pj, zs)
+            println("touch-up " + name + ": worst %.2f %% -> %.2f %%".format(before * 100, after * 100))
+            assertTrue(after < before * 0.6, "$name: before=$before after=$after")
+            // fresh dots (other noise) agree with it
+            assertEquals(AutoCalFit.Verdict.OK, AutoCalFit.spotCheck(c, AutoCalFit.QUICK_DOTS, dots(pj, 3.6, 9, noise = 0.005)).verdict, name)
+        }
+    }
+
+    @Test fun touchUpLeavesBigMovesAndFewDotsAlone() {
+        val old = assertNotNull(AutoCalFit.fit(scan(ceilingPj, true, 1), 64, 32).cal)
+        // too few dots
+        assertNull(AutoCalFit.touchUp(old, AutoCalFit.QUICK_DOTS, dots(drifted[4].second, 3.6, 1, drop = (5 until 11).toSet())))
+        // a big move (projector 30 cm closer, zoom 8 %): re-align by hand
+        for ((name, pj) in moved.filter { it.first.startsWith("zoom") || it.first.startsWith("projector 30") }) {
+            val seen = dots(pj, 3.6, 2, noise = 0.005)
+            if (AutoCalFit.spotCheck(old, AutoCalFit.QUICK_DOTS, seen).medianPct > AutoCalFit.TOUCH_MAX_PCT)
+                assertNull(AutoCalFit.touchUp(old, AutoCalFit.QUICK_DOTS, seen), name)
+        }
+    }
+
+    @Test fun pictureSizeAndLensFromTheCalibration() {
+        val c = assertNotNull(AutoCalFit.fit(scan(ceilingPj, true, 1), 64, 32).cal)
+        val wall = RoomSurfaces.Plane(RoomSurfaces.Kind.WALL, doubleArrayOf(0.0, 0.0, -1.0), 3.6, 5000, DoubleArray(3), DoubleArray(3))
+        val p = assertNotNull(RoomMeasure.picture(c, wall))
+        for ((i, xy) in listOf(0.0 to 0.0, 1.0 to 0.0, 1.0 to 1.0, 0.0 to 1.0).withIndex()) {
+            val t = ceilingPj.hand(xy.first, xy.second, 3.6)
+            val q = p.corners[i]
+            val miss = kotlin.math.sqrt((q[0] - t[0]) * (q[0] - t[0]) + (q[1] - t[1]) * (q[1] - t[1]) + (q[2] - 3.6) * (q[2] - 3.6))
+            assertTrue(miss < 0.02, "corner $i off by $miss")
+        }
+        val tw = (ceilingPj.hand(1.0, 0.5, 3.6)[0] - ceilingPj.hand(0.0, 0.5, 3.6)[0])
+        assertEquals(tw, p.widthM, 0.02)
+        val lens = assertNotNull(p.lens)
+        assertEquals(0.12, lens[0], 0.06); assertEquals(0.08, lens[1], 0.06); assertEquals(-0.15, lens[2], 0.1)
+        // facts: a floor 1.1 m below the Kinect, no side walls seen (lower bounds only)
+        val floor = RoomSurfaces.Plane(RoomSurfaces.Kind.FLOOR, doubleArrayOf(0.0, 1.0, 0.0), 1.1, 5000, doubleArrayOf(-1.5, -1.1, 1.0), doubleArrayOf(1.5, -1.1, 3.6))
+        val wall2 = RoomSurfaces.Plane(RoomSurfaces.Kind.WALL, doubleArrayOf(0.0, 0.0, -1.0), 3.6, 5000, doubleArrayOf(-2.0, -1.1, 3.6), doubleArrayOf(2.0, 1.2, 3.6))
+        val f = RoomMeasure.facts(RoomSurfaces.Result(listOf(floor, wall2), 9000), c)
+        assertEquals(1.1, f["kinect_height"]!!.value, 1e-9)
+        assertTrue(f["room_height"]!!.atLeast)
+        assertEquals(2.3, f["room_height"]!!.value, 0.01)
+        assertEquals(1.1 + 0.08, f["projector_height"]!!.value, 0.06)
+        val bottom = 1.1 + ceilingPj.hand(0.5, 1.0, 3.6)[1]
+        assertEquals(bottom, f["picture_bottom_above_floor"]!!.value, 0.03)
+        assertTrue(f["picture_to_left_wall"]!!.atLeast)
     }
 }

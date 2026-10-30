@@ -455,6 +455,26 @@ def media_tests(c, base, shots=None):
     return fails
 
 
+def storage_tests(c, base):
+    failures = 0
+    for route in ('library/video', 'room/devices'):
+        for width, mobile in ((1280, False), (390, True)):
+            c.log = []
+            c.open(base + '/#/' + route, width, 844, mobile)
+            ready = c.wait_for("document.querySelectorAll('.disksegments i').length === 8", 10)
+            valid = ready and c.eval("[...document.querySelectorAll('.disklegend')].every(x => ['Polyorama','Other apps','OS & other','Free'].every(label=>x.innerText.includes(label))) && document.documentElement.scrollWidth <= innerWidth") and not problems(c.log)
+            print(('ok  ' if valid else 'FAIL') + f' storage {route} {width}: four segments, labels, no overflow')
+            failures += not valid
+    mockunit.Unit.breakdowns_enabled = False
+    try:
+        c.open(base + '/#/library/video', 390, 844, True)
+        valid = c.wait_for("document.querySelectorAll('.disksegments i').length === 4 && document.querySelector('.disklegend').innerText.includes('Used')", 10)
+        print(('ok  ' if valid else 'FAIL') + ' storage legacy: used/free fallback')
+        failures += not valid
+    finally: mockunit.Unit.breakdowns_enabled = True
+    return failures
+
+
 def main():
     args = sys.argv[1:]
     shots = args[args.index('--shots') + 1] if '--shots' in args else None
@@ -467,7 +487,8 @@ def main():
     try:
         if shots:
             os.makedirs(shots, exist_ok=True)
-        media_only = '--media-flows' in args
+        storage_only = '--storage-flows' in args
+        media_only = '--media-flows' in args or storage_only
         workspace_only = '--workspace-flows' in args or media_only
         routes = [] if workspace_only else [only] if only else ROUTES
         for (w, h, mobile, tag) in ((1280, 800, False, 'desktop'), (390, 844, True, 'phone')):
@@ -488,7 +509,7 @@ def main():
         if not only and not media_only:
             fails += workspace_tests(c, base)
         if not only and not (workspace_only and not media_only):
-            fails += media_tests(c, base, shots)
+            fails += storage_tests(c, base) if storage_only else media_tests(c, base, shots)
         # Old addresses land on their new pages.
         for old, new in (() if only or workspace_only else (('#room', '#/room/layout'), ('#/room/check', '#/room/plan?tab=results'), ('#members', '#/room/members'), ('#kinect', '#/room/sensors'), ('', '#/home/overview'))):
             c.open(f'{base}/{old}', 1280, 800)

@@ -39,9 +39,9 @@ object Tiles {
      * This unit's menu: the catalogue for this room ([floor]), its apps, the bar, camera items dimmed.
      * Pong stays lit when [pongElsewhere]: it opens on the wall with the camera.
      */
-    fun layout(prefs: LauncherPrefs, floor: Boolean, kinect: Boolean, pongElsewhere: Boolean = false, adult: Boolean = false) =
+    fun layout(prefs: LauncherPrefs, floor: Boolean, kinect: Boolean, pongElsewhere: Boolean = false, adult: Boolean = false, headband: Boolean = true) =
         Layout(Catalog.rows(floor, appIds(prefs), adult), prefs.menuBar,
-            Catalog.off(kinect).let { if (pongElsewhere) it - Catalog.PONG else it })
+            Catalog.off(kinect, headband).let { if (pongElsewhere) it - Catalog.PONG else it })
 
     fun moodName(ctx: Context, m: Mood): String = ctx.getString(when (m) {
         Mood.CALM -> R.string.mood_calm
@@ -75,7 +75,7 @@ object Tiles {
             return if (a == null) Card(id, Art.Line(Icon.APP), s(R.string.card_add_app), s(R.string.card_add_app_hint), Action.ADD_APP)
             else Card(id, Apps.art(ctx.packageManager, a.packageName), a.label.ifEmpty { a.packageName }, s(R.string.card_app_hint), Action.APP_SLOT, i)
         }
-        val hint = if (off) s(R.string.card_needs_camera) else null
+        val hint = if (off) s(if (id == Catalog.MUSE) R.string.card_needs_headband else R.string.card_needs_camera) else null
         return when (id) {
             LIGHT -> Card(id, Art.Line(Icon.LAMP), s(R.string.card_light), s(R.string.card_light_hint), Action.LIGHT)
             VIDEO -> Card(id, Art.Line(Icon.FILM), s(R.string.card_video), s(R.string.card_video_hint), Action.VIDEO)
@@ -99,6 +99,8 @@ object Tiles {
                     Catalog.VARMINTS -> Triple(Icon.BUG, R.string.scene_varmints, R.string.item_varmints_hint)
                     Catalog.PONG -> Triple(Icon.PONG, R.string.item_pong, R.string.item_pong_hint)
                     Catalog.FIGHT -> Triple(Icon.FIGHT, R.string.item_fight, R.string.item_fight_hint)
+                    Catalog.MUSE -> Triple(Icon.HEADBAND, R.string.item_muse, R.string.item_muse_hint)
+                    Catalog.PAINT -> Triple(Icon.BRUSH, R.string.item_paint, R.string.item_paint_hint)
                     "embers" -> Triple(Icon.SPARK, R.string.scene_embers, R.string.item_embers_hint)
                     "skin" -> Triple(Icon.LAMP, R.string.scene_skin, R.string.item_skin_hint)
                     "crescendo" -> Triple(Icon.PULSE, R.string.scene_crescendo, R.string.item_crescendo_hint)

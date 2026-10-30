@@ -1,0 +1,384 @@
+package io.github.bogdanr.polyorama.agent.muse
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.SystemClock
+import io.github.bogdanr.polyorama.agent.AgentLog
+import io.github.bogdanr.polyorama.agent.AgentService
+import io.github.bogdanr.polyorama.agent.Events
+import io.github.bogdanr.polyorama.agent.Json
+import io.github.bogdanr.polyorama.agent.bluetooth.Bt
+import io.github.bogdanr.polyorama.core.muse.Band
+import io.github.bogdanr.polyorama.core.muse.Muse
+import io.github.bogdanr.polyorama.core.muse.MuseDemo
+import io.github.bogdanr.polyorama.core.muse.MuseProtocol
+import io.github.bogdanr.polyorama.core.muse.MuseSnap
+import io.github.bogdanr.polyorama.core.muse.Recording
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+
+/**
+ * The Muse S headband for screens and toys (Muse plan v1, MU1): one [Muse] on the paired headband's
+ * GATT link (which [Bt] keeps connected).
+ *
+ * - Streams only while anyone listens ([listen] / [lease]); the last one leaving halts the band
+ *   (`h`), which saves its battery. The link itself stays up.
+ * - GATT writes go one at a time ([ops]): Android drops a write issued before the last finished.
+ * - Readers on render threads copy the state with [snapshot]; event listeners run on the binder
+ *   thread right after the packet: keep them short.
+ * - The services found are kept in [services] (MU0: a band with another firmware, "Athena", shows up
+ *   as `unsupported` with its table in `GET /api/muse`).
+ *
+ *   GET  /api/muse                 state, battery, fit, bands, heart, pose, calm/focus, link quality
+ *   POST /api/muse/record [s=600]  raw session to files/muse/<time>.bin (replayed on the host)
+ *   POST /api/muse/stop            ends a recording
+ *   POST /api/muse/baseline        starts a new 30 s calm/focus baseline
+ *   POST /api/muse/open            shows Muse Live on this wall
+ *   POST /api/muse/demo on=1|0     a pretend band (MuseDemo) instead of the real one
+ *   GET  /api/muse/stream          NDJSON at ~30 Hz (ApiServer; web mirror)
+ */
+@SuppressLint("MissingPermission")
+class MuseHub(private val svc: AgentService) : Bt.GattUser {
+    fun interface Listener { fun onEvent(e: Muse.Event) }
+
+    enum class State(val id: String) {
+        NO_HEADBAND("no_headband"), CONNECTING("connecting"), UNSUPPORTED("unsupported"), IDLE("idle"), STREAMING("streaming"),
+    }
+
+    private val muse = Muse()
+    private val lock = Any()
+    private val listeners = CopyOnWriteArrayList<Listener>()
+    private val thread = HandlerThread("muse").apply { start() }
+    private val h = Handler(thread.looper)
+    @Volatile private var leaseUntil = 0L
+    @Volatile var state = State.NO_HEADBAND; private set
+    @Volatile var addr: String? = null; private set
+    @Volatile var name: String? = null; private set
+    @Volatile private var g: BluetoothGatt? = null
+    @Volatile private var streaming = false
+    @Volatile private var lastStartMs = 0L
+    @Volatile var services: List<String> = emptyList(); private set
+    private val ops = ArrayDeque<() -> Boolean>()
+    @Volatile private var opBusy = false
+    @Volatile private var opAt = 0L
+    private val t0 = SystemClock.elapsedRealtime()
+    @Volatile private var recorder: Recording.Writer? = null
+    @Volatile private var recFile: File? = null
+    @Volatile private var recUntil = 0L
+    /** elapsedRealtime when the current recording started. */
+    @Volatile var recStartMs = 0L; private set
+    private val evs = ArrayList<Muse.Event>(4)
+
+    @Volatile private var started = false
+
+    // ---- Demo: a pretend band through the same pipeline ---------------------------------------------
+
+    @Volatile var demo = false; private set
+    private var demoGen = MuseDemo()
+    private var demoT0 = 0L
+
+    fun demo(on: Boolean) = h.post {
+        if (on == demo) return@post
+        demo = on
+        addr?.let { a -> if (streaming) write(MuseProtocol.CMD_HALT); svc.bluetooth.gattRelease(a, this) }
+        addr = null; g = null; streaming = false
+        synchronized(lock) { muse.reset() }
+        if (on) {
+            demoGen = MuseDemo(); demoT0 = SystemClock.elapsedRealtime()
+            name = "Muse demo"; state = State.STREAMING
+            h.post(demoTick)
+        } else {
+            h.removeCallbacks(demoTick)
+            name = null; state = State.NO_HEADBAND
+        }
+        AgentLog.add("muse: demo ${if (on) "on" else "off"}")
+        publish("state")
+    }
+
+    private val demoTick = object : Runnable {
+        override fun run() {
+            if (!demo || !started) return
+            val t = (SystemClock.elapsedRealtime() - demoT0) / 1000.0
+            demoGen.until(t) { u, p -> onChanged(u, p) }
+            h.postDelayed(this, 20)
+        }
+    }
+
+    fun start() {
+        if (started) return
+        started = true
+        h.post(tick)
+    }
+
+    fun stop() {
+        started = false
+        h.removeCallbacksAndMessages(null)
+        stopRecording()
+        g?.let { if (streaming) write(MuseProtocol.CMD_HALT) }
+        addr?.let { svc.bluetooth.gattRelease(it, this) }
+        thread.quitSafely()
+    }
+
+    // ---- Readers -----------------------------------------------------------------------------------
+
+    fun listen(l: Listener) { listeners.add(l); h.post(tick) }
+
+    fun unlisten(l: Listener) { listeners.remove(l) }
+
+    /** Keeps the band streaming for [ms] without a listener (HTTP polling, the web mirror). */
+    fun lease(ms: Long) { leaseUntil = maxOf(leaseUntil, SystemClock.elapsedRealtime() + ms); h.post(tick) }
+
+    private val wanted get() = listeners.isNotEmpty() || SystemClock.elapsedRealtime() < leaseUntil || recorder != null
+
+    fun snapshot(into: MuseSnap) = synchronized(lock) { muse.snap(into, SystemClock.elapsedRealtime()) }
+
+    // ---- Link (Bt.GattUser, binder threads) --------------------------------------------------------
+
+    override fun onReady(g: BluetoothGatt) {
+        this.g = g
+        val list = g.services.flatMap { s -> listOf(s.uuid.toString()) + s.characteristics.map { "  " + it.uuid.toString() } }
+        services = list
+        val svcM = g.getService(UUID.fromString(MuseProtocol.SERVICE))
+        if (svcM == null || svcM.getCharacteristic(UUID.fromString(MuseProtocol.CONTROL)) == null) {
+            state = State.UNSUPPORTED
+            AgentLog.add("muse: ${g.device.address} has no classic Muse service; GATT: ${list.joinToString(" ")}")
+            publish("state")
+            return
+        }
+        AgentLog.add("muse: ${g.device.address} ready (${svcM.characteristics.size} characteristics)")
+        g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
+        synchronized(ops) { ops.clear(); opBusy = false }
+        // Notifications first (one descriptor write at a time), then the version for the log.
+        val notify = listOf(MuseProtocol.CONTROL, MuseProtocol.TELEMETRY, MuseProtocol.ACCEL, MuseProtocol.GYRO) +
+            MuseProtocol.EEG + MuseProtocol.PPG
+        for (u in notify) svcM.getCharacteristic(UUID.fromString(u))?.let { c -> enqueue { subscribe(g, c) } }
+        streaming = false
+        state = State.IDLE
+        write(MuseProtocol.CMD_HALT)
+        write(MuseProtocol.CMD_VERSION)
+        publish("state")
+        h.post(tick)
+    }
+
+    override fun onLost() {
+        g = null
+        streaming = false
+        synchronized(ops) { ops.clear(); opBusy = false }
+        state = State.CONNECTING
+        publish("state")
+    }
+
+    override fun onChanged(uuid: String, value: ByteArray) {
+        val now = SystemClock.elapsedRealtime()
+        val out: List<Muse.Event>
+        synchronized(lock) {
+            evs.clear()
+            muse.feed(uuid, value, now, evs)
+            out = if (evs.isEmpty()) emptyList() else evs.toList()
+        }
+        recorder?.let { w -> try { synchronized(w) { w.add((now - t0).toInt(), uuid, value) } } catch (_: Exception) { stopRecording() } }
+        for (e in out) {
+            for (l in listeners) runCatching { l.onEvent(e) }
+            if (e is Muse.Event.Eeg || e is Muse.Event.Pose) publish("event", "event" to e.name)
+            if (e is Muse.Event.Control) AgentLog.add("muse: ${e.json.take(200)}")
+        }
+    }
+
+    override fun onWritten(uuid: String, status: Int) {
+        if (status != BluetoothGatt.GATT_SUCCESS) AgentLog.add("muse: write $uuid failed ($status)")
+        synchronized(ops) { opBusy = false }
+        h.post(::next)
+    }
+
+    private fun subscribe(g: BluetoothGatt, c: BluetoothGattCharacteristic): Boolean {
+        g.setCharacteristicNotification(c, true)
+        val d = c.getDescriptor(UUID.fromString(MuseProtocol.CCCD)) ?: return false
+        @Suppress("DEPRECATION")
+        d.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+        @Suppress("DEPRECATION")
+        return g.writeDescriptor(d)
+    }
+
+    private fun write(cmd: String) = enqueue {
+        val gg = g ?: return@enqueue false
+        val c = gg.getService(UUID.fromString(MuseProtocol.SERVICE))?.getCharacteristic(UUID.fromString(MuseProtocol.CONTROL))
+            ?: return@enqueue false
+        @Suppress("DEPRECATION")
+        c.value = MuseProtocol.command(cmd)
+        // The Muse's control characteristic only takes writes without response (status 3 otherwise, p4).
+        c.writeType = if (c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0)
+            BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+        @Suppress("DEPRECATION")
+        gg.writeCharacteristic(c)
+    }
+
+    /** [op] returns true when it started a write that will call back [onWritten]. */
+    private fun enqueue(op: () -> Boolean) { synchronized(ops) { ops.addLast(op) }; h.post(::next) }
+
+    private fun next() {
+        while (true) {
+            val op = synchronized(ops) {
+                // A write that never called back (the link dropped mid-way): move on after 2 s.
+                if (opBusy && SystemClock.elapsedRealtime() - opAt < 2000) return
+                opBusy = false
+                ops.removeFirstOrNull() ?: return
+            }
+            val started = try { op() } catch (e: Exception) { AgentLog.add("muse: gatt op: ${e.message}"); false }
+            if (started) { synchronized(ops) { opBusy = true; opAt = SystemClock.elapsedRealtime() }; return }
+        }
+    }
+
+    // ---- Control loop (every 500 ms on the muse thread) --------------------------------------------
+
+    private val tick = object : Runnable {
+        override fun run() {
+            h.removeCallbacks(this)
+            if (!started) return
+            try { step() } catch (e: Exception) { AgentLog.add("muse: ${e.message}") }
+            h.postDelayed(this, 500)
+        }
+    }
+
+    private fun step() {
+        val now = SystemClock.elapsedRealtime()
+        next()  // a write that never called back times out here
+        if (demo) return
+        // Follow the first paired headband (the connected one first).
+        val bands = svc.bluetooth.headbands()
+        val want = bands.firstOrNull()
+        if (want?.first != addr) {
+            addr?.let { svc.bluetooth.gattRelease(it, this) }
+            addr = want?.first; name = want?.second; g = null; streaming = false
+            synchronized(lock) { muse.reset() }
+            state = if (want == null) State.NO_HEADBAND else State.CONNECTING
+            want?.let { svc.bluetooth.gattUse(it.first, this) }
+            publish("state")
+        }
+        if (g == null || state == State.UNSUPPORTED) return
+        if (recorder != null && now > recUntil) stopRecording()
+        if (wanted && !streaming) {
+            write(MuseProtocol.CMD_HALT)
+            write(MuseProtocol.PRESET_ALL)
+            write(MuseProtocol.CMD_START)
+            streaming = true; lastStartMs = now
+            state = State.STREAMING
+            publish("state")
+        } else if (!wanted && streaming) {
+            write(MuseProtocol.CMD_HALT)
+            streaming = false
+            state = State.IDLE
+            publish("state")
+        } else if (streaming && now - lastStartMs > 4000 && now - muse.lastEegMs > 3000) {
+            // Streaming but silent (the band slept or missed the start): ask again.
+            write(MuseProtocol.CMD_START)
+            lastStartMs = now
+        }
+        if (streaming && (now / 500) % 20 == 0L) write(MuseProtocol.CMD_KEEPALIVE)
+    }
+
+    // ---- Recording ---------------------------------------------------------------------------------
+
+    fun record(seconds: Int): String {
+        stopRecording()
+        val dir = File(svc.filesDir, "muse").apply { mkdirs() }
+        // keep the newest 20 sessions
+        dir.listFiles()?.sortedByDescending { it.name }?.drop(19)?.forEach { it.delete() }
+        val f = File(dir, "${java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())}.bin")
+        recorder = Recording.Writer(FileOutputStream(f))
+        recFile = f
+        recStartMs = SystemClock.elapsedRealtime()
+        recUntil = recStartMs + seconds * 1000L
+        AgentLog.add("muse: recording ${f.name} (${seconds}s)")
+        h.post(tick)
+        publish("state")
+        return f.name
+    }
+
+    fun stopRecording() {
+        val w = recorder ?: return
+        recorder = null
+        try { synchronized(w) { w.close() } } catch (_: Exception) {}
+        AgentLog.add("muse: recording ${recFile?.name} ended (${recFile?.length() ?: 0} bytes)")
+        publish("state")
+    }
+
+    val recording get() = recorder != null
+
+    fun rebaseline() = synchronized(lock) { muse.eeg.rebaseline() }
+
+    // ---- JSON --------------------------------------------------------------------------------------
+
+    fun json(): Json.Obj {
+        val s = MuseSnap()
+        val pk: Long
+        val ctl: String?
+        synchronized(lock) { muse.snap(s, SystemClock.elapsedRealtime()); pk = muse.packets; ctl = muse.control }
+        fun r(v: Double, k: Int = 3) = if (v.isNaN() || v.isInfinite()) null else Math.round(v * Math.pow(10.0, k.toDouble())) / Math.pow(10.0, k.toDouble())
+        return Json.obj(
+            "state" to state.id, "addr" to addr, "name" to name, "streaming" to (streaming || demo), "demo" to demo,
+            "eeg_live" to s.eegLive, "ppg_live" to s.ppgLive, "imu_live" to s.imuLive,
+            "battery_pct" to s.batteryPct.takeIf { it >= 0 }?.let { r(it, 0) },
+            "fit" to MuseProtocol.EEG_NAMES.take(4).mapIndexed { i, n -> Json.obj("ch" to n, "fit" to s.fit[i].id, "spread_uv" to r(s.spread[i], 1)) },
+            "all_good" to s.allGood,
+            "bands" to Json.obj(Band.entries.map { it.id to r(s.rel[it.ordinal]) }),
+            "bands_log" to Json.obj(Band.entries.map { it.id to r(s.absLog[it.ordinal]) }),
+            "calm" to r(s.calm), "focus" to r(s.focus), "baseline_left_s" to r(s.baselineLeftS, 0), "clenching" to s.clenching,
+            "heart" to Json.obj("bpm" to r(s.bpm, 1), "rmssd_ms" to r(s.rmssd, 1), "locked" to s.heartLocked),
+            "pose" to Json.obj("pitch" to r(s.pitch, 1), "roll" to r(s.roll, 1), "yaw" to r(s.yaw, 1), "motion" to r(s.motion)),
+            "lost_pct" to r(s.lostPct, 2), "packets" to pk, "firmware" to ctl,
+            "recording" to recFile?.name?.takeIf { recording },
+            "gatt" to services.takeIf { state == State.UNSUPPORTED },
+        )
+    }
+
+    /** One NDJSON line for the web mirror: the new samples since [cursor] (per stream) plus the readings. */
+    class Cursor { val eeg = IntArray(5) { -1 }; var imu = -1; var pulse = -1 }
+
+    fun streamLine(s: MuseSnap, c: Cursor): String {
+        snapshot(s)
+        fun since(ring: DoubleArray, pos: Int, from: Int, step: Int): List<Double> {
+            val n = ring.size
+            val start = if (from < 0) (pos - n / 4 + n) % n else from
+            val count = (pos - start + n) % n
+            val out = ArrayList<Double>(count / step + 1)
+            var i = 0
+            while (i < count) { out += Math.round(ring[(start + i) % n] * 10) / 10.0; i += step }
+            return out
+        }
+        // EEG at 128 Hz (every second sample): plenty for a scope, half the bytes.
+        val eeg = (0 until 5).map { i -> since(s.eeg[i], s.eegPos[i], c.eeg[i], 2).also { c.eeg[i] = s.eegPos[i] } }
+        val imu = (0 until 6).map { i -> since(s.imu[i], s.imuPos, c.imu, 1) }.also { c.imu = s.imuPos }
+        val pulse = since(s.pulse, s.pulsePos, c.pulse, 1).also { c.pulse = s.pulsePos }
+        return Json.write(json() + Json.obj("eeg" to eeg, "imu" to imu, "pulse" to pulse, "beat_phase" to s.beatPhase)) + "\n"
+    }
+
+    // ---- HTTP --------------------------------------------------------------------------------------
+
+    class Reply(val code: Int, val body: String)
+
+    fun handle(m: String, p: String, q: Map<String, String>): Reply = when {
+        m == "GET" && p == "/api/muse" -> { lease(10_000); Reply(200, Json.write(json()) + "\n") }
+        m == "POST" && p == "/api/muse/record" -> {
+            if (g == null && !demo) Reply(409, Json.of("error" to "no headband connected"))
+            else Reply(200, Json.of("file" to record((q["s"]?.toIntOrNull() ?: 600).coerceIn(5, 3600))))
+        }
+        m == "POST" && p == "/api/muse/stop" -> { stopRecording(); Reply(200, Json.of("ok" to true)) }
+        m == "POST" && p == "/api/muse/baseline" -> { rebaseline(); Reply(200, Json.of("ok" to true)) }
+        m == "POST" && p == "/api/muse/demo" -> { demo(q["on"] != "0"); Reply(200, Json.of("demo" to (q["on"] != "0"))) }
+        m == "POST" && p == "/api/muse/open" -> {
+            svc.startActivity(android.content.Intent(svc, io.github.bogdanr.polyorama.agent.launcher.MuseActivity::class.java)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            Reply(200, Json.of("ok" to true))
+        }
+        else -> Reply(404, Json.of("error" to "unknown: $m $p"))
+    }
+
+    private fun publish(what: String, vararg extra: Pair<String, Any?>) =
+        Events.publish("muse", Json.write(Json.obj(listOf("what" to what, "state" to state.id) + extra.toList())))
+}

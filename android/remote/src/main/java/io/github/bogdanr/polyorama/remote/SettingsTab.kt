@@ -231,6 +231,16 @@ class SettingsTab(private val act: MainActivity, private val store: Store) : Tab
         val c = (0 until t.length()).mapNotNull { t.optJSONObject(it) }.firstOrNull { it.str("id") == id } ?: run { goRoot(); return }
         // The sticky selector: every unit-scope row in this category acts on this wall.
         if (hasUnitRows(c)) body.addView(wallSelector(), K.margins(K.lp(), act, t = 10f))
+        if (id == "projectors") {
+            val indicator = io.github.bogdanr.polyorama.remote.ui.StorageIndicator(act)
+            body.addView(indicator, K.margins(K.lp(), act, t = 12f))
+            val selected = units[wall]
+            indicator.refresh = {
+                Net.get(Net.relay(selected, "/api/telemetry")) { result ->
+                    if (open == "projectors" && units[wall] == selected) indicator.show(result?.optJSONObject("storage"))
+                }
+            }
+        }
         val sections = c.optJSONArray("sections") ?: return
         for (i in 0 until sections.length()) {
             val s = sections.optJSONObject(i) ?: continue
@@ -403,6 +413,7 @@ class SettingsTab(private val act: MainActivity, private val store: Store) : Tab
                         if (why.isEmpty()) act.say("${r.str("title", title(id))}: done") else act.say(why, alert = true)
                     }
                 }
+                action == "screen:bluetooth" -> DevicesScreen(act, units, unitNames).show()
                 action == "screen:logs" -> showInfo("Logs", "/api/log")
                 action == "screen:status" -> showInfo("Status", "/api/status")
                 action == "screen:nettest" -> {

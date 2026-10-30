@@ -15,6 +15,8 @@ import io.github.bogdanr.polyorama.core.kinect.RoomFrame
  *   wall position; each depth is held within 15 cm of a local median along the contour (window 9),
  *   then averaged along it. A local median (not one for the whole body) keeps each part at its own
  *   depth: one median pulled the head to the torso's depth and made it pointy (owner 2026-10-19).
+ * - Bias: shifted by the calibration's [io.github.bogdanr.polyorama.core.kinect.ProjCal.ox], measured
+ *   in the near scan against where the projector's light really fell on the person.
  * - Lead: the outline is the frame's (no velocity of its own); it moves with the body's prediction
  *   (pelvis, else head: predicted - smoothed = velocity x lead), so it keeps up with a walker.
  * - Position: a light [1 2 3 2 1] average along the closed contour; drawn as quadratic curves
@@ -67,10 +69,12 @@ class WallOutline {
             ds[j] = if (om[j] > 0) (om[j] / 1000f).coerceIn(med - 0.15f, med + 0.15f) else med
         }
         smoothRing(ds, n0)
+        // the calibration's measured outline bias (where the light really fell on the person)
+        val bx = odx - ((r.cal?.ox ?: 0.0) * w).toFloat()
         var c = 0
         for (j in 0 until n0) {
             if (!r.imageToWallPx(ou[j] / 640f, ov[j] / 480f, ds[j], pitchDeg, w, h, q)) continue
-            xs[c] = q[0] + odx; ys[c] = q[1] + ody; c++
+            xs[c] = q[0] + bx; ys[c] = q[1] + ody; c++
         }
         if (c < 3) return false
         var bot = ys[0]

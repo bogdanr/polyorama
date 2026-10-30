@@ -15,6 +15,7 @@ import io.github.bogdanr.polyorama.core.room.Dir
 import io.github.bogdanr.polyorama.core.room.Geometry
 import io.github.bogdanr.polyorama.core.room.Kind
 import io.github.bogdanr.polyorama.core.room.Pose
+import io.github.bogdanr.polyorama.core.room.PoseClassifier
 import io.github.bogdanr.polyorama.core.room.PoseFilter
 import io.github.bogdanr.polyorama.core.room.PoseSensor
 import io.github.bogdanr.polyorama.core.room.Room
@@ -699,6 +700,11 @@ class RoomService(private val svc: AgentService) {
     fun sensorJson(): Json.Obj = Json.obj(
         "path" to PoseSensor.PATH,
         "xyz" to raw?.map { it.toInt() },
+        // Live angles for the calibrate screens: lens elevation (+ up), roll around the lens, and
+        // the reading's size in g (far from 1 = the projector is being moved).
+        "elevation" to raw?.let { Math.round(PoseClassifier.elevation(it[0], it[1], it[2]) * 10) / 10.0 },
+        "roll" to raw?.let { Math.round(PoseClassifier.roll(it[0], it[2]) * 10) / 10.0 },
+        "g" to raw?.let { Math.round(Math.sqrt(it[0] * it[0] + it[1] * it[1] + it[2] * it[2]) / PoseClassifier.ONE_G * 100) / 100.0 },
         "pose" to pose?.let { Json.obj("kind" to it.kind.id, "rotation" to it.rotation, "upside_down" to it.upsideDown) },
         "detect" to detect,
         "mirror_pinned" to mirrorPinned,

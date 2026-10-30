@@ -465,13 +465,13 @@ step "post ($PROFILE_ID)"
 
 # 1. Polyorama as the preferred HOME, otherwise the OEM launcher comes back on
 #    top after a boot. `cmd package` needs a privileged caller, so as the app uid
-#    this normally fails; the log then says to redo it after the first rooted boot.
+#    this normally fails. Nothing to redo by hand: the agent checks at every start
+#    and sets it with root, or asks with the system's role dialog (default-home v1).
 HOME_COMPONENT="io.github.bogdanr.polyorama.agent/.HomeActivity"
 if cmd package set-home-activity "$HOME_COMPONENT" > /dev/null 2>&1; then
   say "home activity set to $HOME_COMPONENT"
 else
-  say "home activity not set (needs root/shell); after the first rooted boot run:"
-  say "  cmd package set-home-activity $HOME_COMPONENT"
+  say "home activity not set here (app uid); the agent sets it at its first start"
 fi
 
 # 2. post.disable: packages that break Polyorama or the boot experience.

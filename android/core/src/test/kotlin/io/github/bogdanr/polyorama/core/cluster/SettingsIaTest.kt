@@ -115,7 +115,7 @@ class SettingsIaTest {
     @Test
     fun unitToolsAreMarked() {
         val unitTools = SettingsRegistry.tools.filter { it.unit }.map { it.id }.toSet()
-        assertEquals(setOf("identify", "apps", "keystone", "kinect_view", "calibrate"), unitTools)
+        assertEquals(setOf("identify", "apps", "bluetooth", "keystone", "keystone_off", "kinect_view", "calibrate"), unitTools)
     }
 
     @Test

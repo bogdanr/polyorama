@@ -88,6 +88,22 @@ static int test(void) {
     int n = pse_tap_read(tapv, 4096, &end);
     CHECK(n == 4096 && end > 0, "tap read %d end %lld", n, (long long)end);
 
+    /* A game screen closing: piano on synth 4, notes with scheduled offs, then the panic
+     * (RESET_ALL_NOTES | RESET_SEQUENCER); again and again. all_notes_off() crashed on oscs
+     * mapped to a voice but never allocated (p1 2026-10-29, SIGSEGV on the audio thread). */
+    for (int k = 0; k < 6; k++) {
+        pse_send("i4iv8K256Z");
+        t = pse_clock_ms();
+        pse_send("i4n81l1Z");
+        pse_send_at(t + 25, "i4n88l0.8Z");
+        pse_send_at(t + 90, "i4n81l0Z");
+        pse_send_at(t + 400, "i4n88l0Z");
+        pse_render(buf, 4800 * (k % 3));
+        pse_send("S196608Z");
+        pse_render(buf, 9600);
+    }
+    printf("panic after game sounds: ok\n");
+
     pse_stats_t s;
     pse_stats(&s);
     printf("rate %d block %d load avg %.3f max %.3f blocks %llu drops %u\n", s.sample_rate,

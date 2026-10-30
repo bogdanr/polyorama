@@ -93,16 +93,8 @@ class RoomFrame private constructor(
     private val camTmp = FloatArray(3)
     private val imgTmp = FloatArray(3)
 
-    /**
-     * The pitch to level points with for the calibration [c]: the one it was made with, unless the live
-     * reading [pitchDeg] is more than [RELEVEL_MAX_DEG] away (the Kinect was moved: the calibration is
-     * stale anyway, and the live pitch is the better guess).
-     */
-    fun calPitch(pitchDeg: Float, c: ProjCal): Float {
-        val live = if (pitchDeg.isFinite()) pitchDeg else 0f
-        val p = c.pitch.toFloat()
-        return if (p.isFinite() && abs(p - live) <= RELEVEL_MAX_DEG) p else live
-    }
+    /** The pitch to level points with for the calibration [c] ([ProjCal.levelPitch]). */
+    fun calPitch(pitchDeg: Float, c: ProjCal): Float = c.levelPitch(pitchDeg)
 
     /** Camera metres levelled with the live [pitchDeg] -> levelled with the calibration's pitch, in place. */
     private fun relevel(cam: FloatArray, pitchDeg: Float, c: ProjCal) {

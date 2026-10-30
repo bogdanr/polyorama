@@ -12,6 +12,10 @@ import kotlin.test.assertTrue
 
 class FightTest {
     private val w = FightTuning.WINDUP_MS
+    private val head = FightTuning.HEAD_DAMAGE
+    private val body = FightTuning.BODY_DAMAGE
+    /** Damage of a [base] punch at multiplier [m] (the engine rounds). */
+    private fun dmg(base: Double, m: Double = 1.0) = Math.round(base * m).toInt()
 
     /** Left (side 0) throws one punch at [t] and it lands against [d]. */
     private fun Fight.land(t: Long, zone: Zone = Zone.HEAD, hand: Int = 0, uppercut: Boolean = false, d: Defense = Defense.NONE, side: Int = 0): Fight.Result {
@@ -25,9 +29,9 @@ class FightTest {
 
     @Test fun plainHitsDoHeadTenBodyEight() {
         val f = Fight()
-        assertEquals(10, f.land(0, Zone.HEAD).damage)
-        assertEquals(8, f.land(10_000, Zone.BODY).damage)
-        assertEquals(82, f.life[1])
+        assertEquals(dmg(head), f.land(0, Zone.HEAD).damage)
+        assertEquals(dmg(body), f.land(10_000, Zone.BODY).damage)
+        assertEquals(FightTuning.LIFE - dmg(head) - dmg(body), f.life[1])
         assertEquals(100, f.life[0])
     }
 
@@ -62,7 +66,7 @@ class FightTest {
         val up = f.land(2000, uppercut = true, d = g)
         assertEquals(Outcome.HIT, up.outcome)
         assertEquals(Zone.HEAD, up.punch.zone)
-        assertEquals(13, up.damage) // 10 x 1.3
+        assertEquals(dmg(head, FightTuning.UPPERCUT_BONUS), up.damage)
     }
 
     @Test fun duckWinsOverGuardInRuleOrder() {
@@ -92,7 +96,7 @@ class FightTest {
         f.punch(0, 0, Zone.HEAD, false, 0)
         f.punch(0, 1, Zone.HEAD, false, 300)
         val r = f.step(1000) { Defense.NONE }
-        assertEquals(listOf(10, 15), r.map { it.damage })
+        assertEquals(listOf(dmg(head), dmg(head, FightTuning.ONE_TWO_BONUS)), r.map { it.damage })
     }
 
     @Test fun eachHandCoolsDownIndependently() {
@@ -116,9 +120,9 @@ class FightTest {
         val at = 2000 + w
         assertTrue(f.onFire(0, at))
         assertFalse(f.onFire(0, at + FightTuning.FIRE_MS))
-        // Body 8 x 2 (catch-up is 1: the left is ahead).
-        assertEquals(16, f.land(3000, Zone.BODY).damage)
-        assertEquals(8, f.land(at + FightTuning.FIRE_MS, Zone.BODY).damage)
+        // Body x Fire (catch-up is 1: the left is ahead).
+        assertEquals(dmg(body, FightTuning.FIRE_MULT), f.land(3000, Zone.BODY).damage)
+        assertEquals(dmg(body), f.land(at + FightTuning.FIRE_MS, Zone.BODY).damage)
     }
 
     @Test fun aMissOrBeingHitBreaksTheStreak() {
@@ -140,7 +144,7 @@ class FightTest {
         assertEquals(1.3, Fight.catchUp(90), 1e-9)
         val f = Fight()
         f.life[0] = 50
-        assertEquals(13, f.land(0).damage)
+        assertEquals(dmg(head, 1.3), f.land(0).damage)
     }
 
     @Test fun allBonusesTogetherAreCappedAtThree() {
@@ -152,12 +156,12 @@ class FightTest {
         assertTrue(p.oneTwo && p.uppercut)
         assertEquals(FightTuning.MAX_MULT, f.mult(p, 300), 1e-9)
         val r = f.step(1000) { Defense.NONE }
-        assertEquals(30, r[1].damage)
+        assertEquals(dmg(head, FightTuning.MAX_MULT), r[1].damage)
     }
 
     @Test fun koStopsLaterPunches() {
         val f = Fight()
-        f.life[1] = 5
+        f.life[1] = 1
         f.punch(0, 0, Zone.HEAD, false, 0)
         f.punch(1, 0, Zone.HEAD, false, 10)
         val r = f.step(1000) { Defense.NONE }
@@ -275,6 +279,29 @@ class FightTest {
         m.tick(t + 16, seen, 1.2, { Defense.NONE })
         assertFalse(m.tooClose)
         assertNotNull(m.punch(0, 0, Zone.HEAD, false, t + 16))
+    }
+
+    @Test fun anExhibitionOfTwoDummiesPlaysAWholeGameAndEnds() {
+        val m = FightMatch()
+        m.exhibition(0)
+        assertEquals(FightMatch.Phase.COUNTDOWN, m.phase)
+        assertTrue(m.botSide[0] && m.botSide[1])
+        var t = 0L
+        var won = -1L
+        var best = 0
+        while (t < 15 * 60_000L && m.phase != FightMatch.Phase.JOIN) {
+            m.tick(t, false, false)
+            if (m.phase == FightMatch.Phase.WON && won < 0) { won = t; best = m.stats.roundsWon.max() }
+            t += 16
+        }
+        assertTrue(won > 0, "no winner")
+        assertEquals(FightMatch.Phase.JOIN, m.phase)
+        assertFalse(m.exhibition)
+        assertEquals(m.need, best)
+        // Nobody in view does not end it early, and a new game ends it.
+        m.exhibition(t)
+        m.newGame(t + 16)
+        assertFalse(m.exhibition)
     }
 
     @Test fun everybodyGoneReturnsToJoin() {

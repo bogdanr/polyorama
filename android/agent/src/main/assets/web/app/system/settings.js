@@ -180,6 +180,14 @@ export function NtpCard({ d, walls, onSet }) {
 export function KeystoneCard({ k, auto, accent, unit, toast, setUnit, refresh }) {
   const [st, run] = useSave()
   const isAuto = auto ? auto.value === 'true' : !!k.auto
+  // HY450 (plan hy450-keystone-off-v1): the camera corrects after a move, so no "Correct now";
+  // its corners can be flattened from here instead.
+  const hy = k.model === 'hy450'
+  const off = async () => {
+    if (!hy && k.on && !confirm(t('pj_ks_black'))) return
+    try { const r = await post(on(unit, '/api/keystone/off')); if (r?.error) throw new Error(r.error); toast(t('pj_ks_done')); refresh() }
+    catch (e) { toast(e.message, true) }
+  }
   const sw = auto && html`<${Switch} on=${isAuto} disabled=${auto.value == null} label=${t('cs_auto_keystone')}
     onChange=${v => run(() => setUnit(auto, v ? 'true' : 'false'))} />`
   const correct = async () => {
@@ -197,7 +205,7 @@ export function KeystoneCard({ k, auto, accent, unit, toast, setUnit, refresh })
     try { const r = await post(on(unit, '/api/actions/run?' + q({ id: 'geometry' }))); toast(summarize(r), !r?.ok) } catch (e) { toast(e.message, true) }
   }
   return html`<${SettingCard} icon="KEYSTONE" title=${t('web_keystone')} state=${st} chip=${sw}
-    hint=${auto ? t('web_keystone_auto_hint') : t('web_keystone_ro')}>
+    hint=${hy ? t('web_keystone_auto_hint_hy450') : auto ? t('web_keystone_auto_hint') : t('web_keystone_ro')}>
     <div class="keystone" style=${`--accent:${accent}`}>
       <svg viewBox=${`-4 -4 ${W + 8} ${H + 8}`} aria-hidden="true">
         <rect class="frame" x="0" y="0" width=${W} height=${H} rx="3" />
@@ -207,7 +215,8 @@ export function KeystoneCard({ k, auto, accent, unit, toast, setUnit, refresh })
         ${Object.entries(c).map(([n, xy]) => html`<span><b>${n.toUpperCase()}</b> ${xy.map(v => v ?? '–').join(', ')}</span>`)}
         ${k.angle != null && html`<span><b>∠</b> ${k.angle}°</span>`}
         <div class="kbtns">
-          ${auto && html`<button class="btn small primary" disabled=${!isAuto} onClick=${correct}>${t('web_keystone_correct')}</button>`}
+          ${auto && !hy && html`<button class="btn small primary" disabled=${!isAuto} onClick=${correct}>${t('web_keystone_correct')}</button>`}
+          ${(k.on || isAuto) && html`<button class="btn small primary" onClick=${off}>${t('pj_ks_off')}</button>`}
           <button class="btn small" onClick=${open}><${Icon} name="KEYSTONE" size=${16} />${t('web_open_keystone')}</button>
         </div>
       </div>
@@ -232,6 +241,8 @@ export const UI = {
   power_on: { icon: 'POWER', hint: 'web_power_on_hint' },
   pic_mode: { icon: 'SUN' },
   mirror: { icon: 'KEYSTONE' },
+  autofocus: { icon: 'IDENTIFY', title: 'pj_autofocus', hint: 'note_autofocus' },
+  keystone_off: { icon: 'KEYSTONE' },
   lamp_sun_style: { icon: 'SUN' },
   lamp_moon_phase: { icon: 'MOON' },
   pong_difficulty: { icon: 'PONG' },
@@ -305,7 +316,8 @@ export function PictureCard({ defs, onSet }) {
 const SKIP = ['access', 'members']
 // The wall's `screen:` tools that the web UI has a page for.
 const WEB_SCREEN = { camera: '#/room/sensors', calibrate: '#/room/sensors', nettest: '#/system/status', status: '#/system/status',
-  logs: '#/system/status', pin: '#/system/security', tokens: '#/system/security', members: '#/system/units', about: '#/system/developer' }
+  logs: '#/system/status', pin: '#/system/security', tokens: '#/system/security', members: '#/system/units', about: '#/system/developer',
+  bluetooth: '#/room/bluetooth' }
 
 export function Settings({ info, cluster, unit, pick, toast, tele, logout, reload, only = null, skip = SKIP, title = null, categories = null }) {
   const [find, setFind] = useState('')
@@ -399,6 +411,7 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
       if (r.kind === 'tool') { out.push(toolRow(tools.find(x => x.id === r.id) || r)); continue }
       const d = defFor(r)
       if (!d) continue
+      if (d.key === 'autofocus' && d.value == null) continue   // HY450 only
       if (d.key === 'wall') { out.push(wallCard(d)); continue }
       if (d.key === 'ntp_host') { out.push(html`<${NtpCard} d=${d} walls=${walls} onSet=${setShared} />`); continue }
       if (d.scope === 'inherit') {

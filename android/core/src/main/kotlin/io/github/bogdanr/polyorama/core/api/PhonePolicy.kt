@@ -16,7 +16,7 @@ package io.github.bogdanr.polyorama.core.api
 object PhonePolicy {
     /** Reads a phone needs: the catalogue, the room rail, the launcher state, media, the lamp. */
     val READS: Set<String> = setOf(
-        "/api/status", "/api/info", "/api/clock", "/api/events", "/api/audio",
+        "/api/status", "/api/telemetry", "/api/info", "/api/clock", "/api/events", "/api/audio",
         "/api/launcher", "/api/apps", "/api/apps/icon", "/api/media", "/api/catalog",
         "/api/remote/room", "/api/room", "/api/room/sensor",
         "/api/scene", "/api/light", "/api/light/shape", "/api/lamp",
@@ -43,6 +43,12 @@ object PhonePolicy {
     val MANAGE_READS: Set<String> = READS + setOf(
         "/api/settings", "/api/net", "/api/net/incidents",
         "/api/log", "/api/crashes", "/api/actions",
+        // Bluetooth devices plan v1: the Devices screen (a remote-only phone sees nothing).
+        "/api/bluetooth",
+        // Muse plan v1: the headband's readings and the live mirror.
+        "/api/muse", "/api/muse/stream",
+        // The calibrate card (keystone-off plan v1): tilt sensor, keystone, focus.
+        "/api/projector",
     )
 
     /**
@@ -51,7 +57,10 @@ object PhonePolicy {
      * start a scene — not run an arbitrary action from the catalogue.
      */
     val MANAGE_WRITES: Set<String> = WRITES + setOf(
-        "/api/settings", "/api/keystone/correct", "/api/actions/run",
+        "/api/settings", "/api/keystone/correct", "/api/keystone/off", "/api/focus", "/api/actions/run",
+        "/api/bluetooth/scan", "/api/bluetooth/pair", "/api/bluetooth/forget",
+        "/api/bluetooth/rename", "/api/bluetooth/test",
+        "/api/muse/record", "/api/muse/stop", "/api/muse/baseline", "/api/muse/open", "/api/muse/demo",
     )
 
     /** The only action ids a phone may run through `POST /api/actions/run`. */

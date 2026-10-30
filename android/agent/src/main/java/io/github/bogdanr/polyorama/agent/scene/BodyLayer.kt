@@ -213,17 +213,31 @@ class BodyLayer(ctx: Context, private val fx: KinectFx, private val hub: BodyHub
             if (r.facesWall) " (facing the wall)" else ""), w / 2f, 36f, text)
         text.textSize = 18f; text.color = 0xAAFFFFFF.toInt()
         c.drawText("ring = predicted for the wall · colour dot = smoothed · white dot = raw", w / 2f, 62f, text)
-        // play area: the Kinect only sees what is in its picture, so say what to do about it
+        // Cut off: by the Kinect (it can't see that part: a step helps, which way is the play-area
+        // advice, as in the "where to stand" map) or only by the picture's edge (the Kinect still sees
+        // it, there is just no picture there: no step brings the feet in; p1 2026-10-29, the picture
+        // ends ~60 cm up at 1 m from the wall and "step back" made it worse).
         if (have) {
-            var cutTop = false; var cutBottom = false
-            for (i in 0 until snap.n) { if (snap.people[i].cutTop) cutTop = true; if (snap.people[i].cutBottom) cutBottom = true }
-            // The projected picture is smaller than the sensor view: the legs can leave the picture
-            // while the Kinect still sees the feet, so the sensor's cut flag stays false (p1 2026-10-19).
-            if (outlineBottom >= h - 6f) cutBottom = true
+            var cutTop = false; var cutBottom = false; var move = PlayArea.Move.OK
+            for (i in 0 until snap.n) {
+                val p = snap.people[i]
+                if (!p.cutTop && !p.cutBottom) continue
+                cutTop = cutTop || p.cutTop; cutBottom = cutBottom || p.cutBottom
+                val k = if (p.known(Staples.PELVIS)) Staples.PELVIS else if (p.known(Staples.HEAD)) Staples.HEAD else continue
+                r.toCamera(p.smooth[k * 3], p.smooth[k * 3 + 1], p.smooth[k * 3 + 2], camTmp)
+                val m = PlayArea.toRoom(PlayArea.advise(null, camTmp[2], camTmp[0], p.cutTop, p.cutBottom, snap.pitchDeg), r)
+                if (move == PlayArea.Move.OK) move = m
+            }
+            val part = when {
+                cutTop && cutBottom -> "head and feet"
+                cutTop -> "head"
+                cutBottom -> "feet"
+                else -> null
+            }
             val hint = when {
-                cutBottom && cutTop -> "head and feet cut off — step back"
-                cutBottom -> "feet cut off — step back"
-                cutTop -> "head cut off — step closer"
+                part != null && move != PlayArea.Move.OK -> "the Kinect can't see your $part — ${MOVE_TEXT.getValue(move).lowercase(Locale.US)}"
+                part != null -> "the Kinect can't see your $part"
+                outlineBottom >= h - 6f -> "your legs go below the picture (feet still tracked)"
                 else -> null
             }
             if (hint != null) {

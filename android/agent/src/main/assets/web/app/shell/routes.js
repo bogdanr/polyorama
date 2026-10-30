@@ -26,6 +26,8 @@ export const SECTIONS = [
     ['advanced', 'KEYSTONE', 'ux_alignment', 'room/tuning.js', 'Tuning'],
     ['sensors', 'KINECT', 'web_pg_sensors', 'room/sensors.js', 'Kinect'],
     ['sound', 'WAVES', 'snd_title', 'room/sound.js', 'Sound'],
+    ['bluetooth', 'BT', 'bt_title', 'room/bluetooth.js', 'Bluetooth'],
+    ['muse', 'HEADBAND', 'muse_title', 'room/muse.js', 'Muse'],
     ['members', 'IDENTIFY', 'web_pg_units', 'system/members.js', 'Members'],
     ['projectors', 'GEAR', 'ux_projectors', 'system/settings.js', 'Settings', { categories: ['projectors', 'cameras'] }],
   ] },

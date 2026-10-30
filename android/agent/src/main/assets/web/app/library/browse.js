@@ -13,7 +13,7 @@ export const CATEGORIES = [
   ['games', 'PONG', 'web_games_title'], ['light', 'SUN', 'light_title'], ['shows', 'CLOCK', 'ux_shows'], ['apps', 'APP', 'ux_apps'],
 ]
 const categoryLabel = i => ({ scene: 'ux_scenes', ambient: 'ux_scenes', game: 'web_games_title', app: 'ux_apps', art: 'art_title_page', photos: 'photos_title', visual: 'scene_music', video: 'card_video', story: 'ux_stories', show: 'ux_shows' }[i.kind] || 'ux_scenes')
-const itemKind = i => ['pong', 'fight'].includes(i.id) ? 'game' : i.kind
+const itemKind = i => ['pong', 'fight', 'paint'].includes(i.id) ? 'game' : i.kind
 const playable = i => !['system', 'add_app'].includes(i.id) && ['scene', 'ambient', 'game', 'app'].includes(itemKind(i))
 const itemPath = i => i.detailPath || (i.id === 'music' ? 'library/music' : i.id === 'gallery' ? 'library/photos'
   : i.id === 'constellation' ? 'library/stories' : i.kind === 'video' ? 'library/video' : null)

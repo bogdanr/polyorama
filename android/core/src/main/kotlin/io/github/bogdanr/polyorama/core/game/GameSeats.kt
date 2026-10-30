@@ -98,6 +98,9 @@ class GameSeats {
     /** Nobody seated is in view, and the last one left at least [ms] ago. */
     fun abandoned(tMs: Long, ms: Long) = !present(0) && !present(1) && tMs - max(emptySince[0], emptySince[1]) >= ms
 
+    /** Both seats the bot (a dummies-only exhibition game). */
+    fun botAll(tMs: Long) { for (s in seats) s.bot(tMs) }
+
     /** Every seat open (back to waiting for players). */
     fun openAll() { for (s in seats) s.open() }
 

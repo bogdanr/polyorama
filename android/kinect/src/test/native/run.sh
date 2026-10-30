@@ -12,7 +12,7 @@ cflags="-std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Wno-unused-parameter"
 if [ "$1" = replay ]; then
     shift
     out=${TMPDIR:-/tmp}/kreplay
-    cc $cflags -o "$out" "$here/kreplay.c" "$cpp/kbody.c" -lm
+    cc $cflags -o "$out" "$here/kreplay.c" "$cpp/kbody.c" -lm -lz
     exec "$out" "$@"
 fi
 audio() {

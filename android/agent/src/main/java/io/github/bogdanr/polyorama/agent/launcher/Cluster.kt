@@ -79,7 +79,8 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
     @Volatile var helloNet: (() -> io.github.bogdanr.polyorama.core.remote.HelloNet?)? = null
 
     /** This unit's menu for the room as it is now (menu plan v8). */
-    fun layout(): Layout = Tiles.layout(prefs, floor, kinectSource(), pongElsewhere(), adultOpen())
+    fun layout(): Layout = Tiles.layout(prefs, floor, kinectSource(), pongElsewhere(), adultOpen(),
+        headband = io.github.bogdanr.polyorama.agent.AgentService.instance?.let { it.bluetooth.headbands().isNotEmpty() || it.muse.demo } ?: false)
 
     var node: RemoteNode = build(false)
         private set

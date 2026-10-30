@@ -39,6 +39,7 @@ object VideoLibrary {
 
     fun touch() {
         generation++
+        io.github.bogdanr.polyorama.agent.StorageUsage.invalidate()
     }
 
     fun dir(ctx: Context): File = File(ctx.filesDir, DIR).apply { mkdirs() }

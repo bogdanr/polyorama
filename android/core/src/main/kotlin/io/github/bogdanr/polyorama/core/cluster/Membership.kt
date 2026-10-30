@@ -49,6 +49,8 @@ object Keys {
     const val ART = "art."
     /** `sound.<room id>`: the room's speakers ([io.github.bogdanr.polyorama.core.audio.SoundSetup], room sound plan). */
     const val SOUND = "sound."
+    /** `bt.use.<BT address>`: which projector uses a room Bluetooth device ([io.github.bogdanr.polyorama.core.bluetooth.BtUse]). */
+    const val BT_USE = "bt.use."
 
     fun set(key: String) = SET + key
     fun mood(id: String) = MOOD + id
@@ -58,6 +60,7 @@ object Keys {
     fun room(id: String) = ROOM + id
     fun plan(id: String) = PLAN + id
     fun sound(id: String) = SOUND + id
+    fun btUse(addr: String) = BT_USE + addr
     fun roomSetup(id: String) = ROOM_SETUP + id
 }
 

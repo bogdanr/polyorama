@@ -126,6 +126,9 @@ import kotlin.concurrent.thread
  *   POST /api/settings?<key>=<v>&override.<key>=<v>   cluster keys -> every wall, unit keys -> this wall
  *   POST /api/keystone/correct               auto keystone: correct now from the tilt sensor (OEM broadcast;
  *                                             never touches the sensor's zero point)
+ *   POST /api/keystone/off                   auto keystone off; HY450: corners flat too (calibrating by hand)
+ *   GET  /api/projector                       tilt sensor + angles, keystone, focus (HY450) for the calibrate screens
+ *   POST /api/focus?dir=up|down[&held=1]      HY450: one focus motor step (held = the press-and-hold step)
  *   GET  /api/room                            where every projector points (room plan v7), resolved
  *   POST /api/room?op=place|move|rotate|unpin|swap|width|reset|restore&unit=&rev=[&surface=&row=&col=&new_row=1|dir=|rotation=|other=|width_cm=|bottom_cm=|room=]
  *                                             one edit (409 + the current room if rev is stale)
@@ -145,6 +148,7 @@ import kotlin.concurrent.thread
  *   GET  /api/kinect/frame.jpg?kind=depth|ir|rgb&w=160..640&q=&overlay=1   one JPEG (needs a caller)
  *   GET  /api/kinect/people                   E1/E3 people: positions, posture (needs a caller)
  *   GET  /api/kinect/room                     E2: people in room metres, wall distances (needs a caller)
+ *   GET|POST /api/kinect/depth-record?secs=0..300[&every=1..4]|clear=1   raw depth recorder (dev; files/rec/NAME.kdr)
  *   POST /api/kinect/place?wall=&pos=&yaw=&mirror=&room_w=&room_d=&clear=1   where this Kinect is
  *   POST /api/kinect/learn | forget           learn / forget the empty room (E1 background)
  *   POST /api/kinect/floor                    measure the mount height from the floor
@@ -158,8 +162,10 @@ import kotlin.concurrent.thread
  *   GET  /api/games/pong                      Pong state (here, phase, score, sides, bands, boost, stats)
  *   POST /api/games/pong?action=open|close|new|sound  open on the Kinect's wall, leave, new game, sound check; settings pong_*
  *   POST /api/games/pong/board?action=open|close&from=&role=   peer only: show/close a scoreboard here
- *   GET  /api/games/fight                     Stick Fight state (phase, round, life, sides, stats)
- *   POST /api/games/fight?action=open|close|new|sound  open on this (Kinect) wall, leave, new game, sound check; settings fight_*
+ *   GET  /api/games/fight[?trace=1]           Stick Fight state (phase, round, life, sides, stats); trace = last 30 s of figures + punches
+ *   POST /api/games/fight?action=open|close|new|demo|sound  open on this (Kinect) wall, leave, new game, dummy vs dummy, sound check; settings fight_*
+ *   GET  /api/games/paint                     light painting state (painters, strokes, hands)
+ *   POST /api/games/paint?action=open|close|clear|save  open on this (Kinect) wall, leave, a fresh black wall, save it
  *   GET  /api/cluster/members                 members (+ NSD candidates not in the cluster)
  *   GET  /api/cluster/state                   every member's status, telemetry, launcher, guard (cached live)
  *   GET  /api/events?scope=cluster            every member's events as {"unit_id","data"}
@@ -348,6 +354,12 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             p.startsWith("/api/audio/") -> svc.roomAudio.handle(m, p, q, caller ?: "anon").let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body + if (o.body.endsWith("\n")) "" else "\n")
             }
+            // The Muse S headband (Muse plan v1): readings, raw recordings, a live stream for the web.
+            p == "/api/muse" || p.startsWith("/api/muse/") -> muse(m, p, q, caller)
+            // Bluetooth devices (Bluetooth devices plan v1): scan, pair, test, forget.
+            p == "/api/bluetooth" || p.startsWith("/api/bluetooth/") -> svc.bluetooth.handle(m, p, q, caller ?: "anon").let { o ->
+                Reply("${o.code} ${reason(o.code)}", o.body)
+            }
             m == "POST" && p == "/api/audio" -> {
                 val now = AudioRoute.route(q["route"].orEmpty())
                 if (now == null) bad("route must be speaker or headphone")
@@ -373,6 +385,17 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "POST" && p == "/api/keystone/correct" -> {
                 val why = svc.settings.correctKeystone(caller!!)
                 if (why == null) ok(Json.write(svc.settings.json()) + "\n") else err("409 Conflict", why)
+            }
+            m == "POST" && p == "/api/keystone/off" -> {
+                val why = svc.settings.keystoneOff(caller!!)
+                if (why == null) ok(Json.write(svc.settings.projector()) + "\n") else err("409 Conflict", why)
+            }
+            m == "GET" && p == "/api/projector" -> ok(Json.write(svc.settings.projector()) + "\n")
+            m == "POST" && p == "/api/focus" -> {
+                val dir = q["dir"]
+                if (dir != "up" && dir != "down") return bad("dir=up|down")
+                val why = svc.settings.focus(dir == "up", q["held"] == "1")
+                if (why == null) ok("position" to Hy450.focusPosition()) else err("409 Conflict", why)
             }
             m == "GET" && p == "/api/room" -> ok(Json.write(svc.room.json()) + "\n")
             m == "GET" && p == "/api/room/tuning" -> {
@@ -439,6 +462,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             p == "/api/games/pong" -> pong(m, q)
             p == "/api/games/pong/board" -> pongBoard(m, q)
             p == "/api/games/fight" -> fight(m, q)
+            p == "/api/games/paint" -> paint(m, q)
             p == "/api/immich" || p.startsWith("/api/immich/") -> svc.immich.handle(m, p, q, caller)!!.let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body, o.type)
             }
@@ -511,6 +535,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "POST" && p == "/api/dev/grant" -> ok(Dev.grant(svc, q["what"].orEmpty()))
             // Adult lock plan v3: a forgotten 18+ PIN (owner; the next unlock sets a new one).
             m == "POST" && p == "/api/dev/adult/pin-reset" -> { svc.adult.resetPin(caller ?: "?"); ok("ok" to true) }
+            m == "POST" && p == "/api/dev/home" -> ok("result" to HomeRole.repairNow(svc), "home" to HomeRole.resolved(svc))
             m == "POST" && p == "/api/dev/install" -> ok(Dev.install(svc, q["url"].orEmpty(), q["timeout_s"]?.toLongOrNull() ?: 60))
             m == "GET" && p == "/api/presets" -> ok(Json.write(svc.presets.json()) + "\n")
             m == "GET" && p == "/api/presets/book" -> Reply("200 OK", Presets.encode(svc.presets.book), "text/plain")
@@ -1002,7 +1027,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         // Adult plan v2 (partner protection, not a setting): while an adult scene runs on this wall,
         // nothing that shows or records the room leaves the agent: camera images, people/body
         // readings, the room snapshot and the microphones. The scenes read the feed in-process.
-        val sensing = camera || p.startsWith("/api/kinect/body") || p.contains("record")
+        val sensing = camera || p.startsWith("/api/kinect/body") || p.contains("record") || p == "/api/kinect/grid"
         if (sensing && svc.adultOrNull?.active() != null) return err("403 Forbidden", "adult_scene_running: camera, body and audio endpoints are off while an adult scene runs")
         return when {
             m == "GET" && p == "/api/kinect" -> ok(Json.write(k.summary()) + "\n")
@@ -1076,6 +1101,29 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 else if (v == null) err("400 Bad Request", "lead_ms=0..250")
                 else { k.setBodyLead(v); ok(k.body.latencyJson().toString() + "\n") }
             }
+            // Raw depth recorder (dev, plan stick-fight SF7): secs=1..300 starts (every=2: 15 fps), secs=0 stops, clear=1 deletes
+            // the files (on the unit: files/rec/*.kdr, pulled with adb run-as). Stops when an adult scene starts.
+            m == "GET" && p == "/api/kinect/depth-record" -> {
+                if (caller == null) err("401 Unauthorized", "log in with the PIN first")
+                else pass(k.call("GET", "/depthrec", 3000))
+            }
+            m == "POST" && p == "/api/kinect/depth-record" -> {
+                val secs = q["secs"]?.toIntOrNull()?.coerceIn(0, 300) ?: 0
+                if (caller == null) err("401 Unauthorized", "log in with the PIN first")
+                else if (q["clear"] == "1") pass(k.call("POST", "/depthrec/clear", 5000))
+                else {
+                    val every = q["every"]?.toIntOrNull()?.coerceIn(1, 4) ?: 1
+                    val r = k.call("POST", "/depthrec?secs=$secs&every=$every", 5000)
+                    if (secs > 0) Thread {
+                        val until = android.os.SystemClock.elapsedRealtime() + secs * 1000L
+                        while (android.os.SystemClock.elapsedRealtime() < until) {
+                            if (svc.adultOrNull?.active() != null) { k.call("POST", "/depthrec?secs=0", 5000); break }
+                            Thread.sleep(500)
+                        }
+                    }.apply { isDaemon = true; name = "depthrec-guard" }.start()
+                    pass(r)
+                }
+            }
             m == "GET" && p == "/api/kinect/grid" -> {
                 if (caller == null) err("401 Unauthorized", "log in with the PIN first")
                 else pass(k.call("GET", "/grid", 10000))
@@ -1087,13 +1135,26 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             // Interactive effects (plan kinect-interactive 3-8): state, latency, presence.
             m == "GET" && p == "/api/kinect/fx" -> ok(Json.write(svc.kinectFx.json()) + "\n")
             // Kinect -> projector calibration: projected stripes (automatic); ?mode=check = the ~1 s dot check
-            // against the saved calibration (an effect must be on, launcher in front; &patches=1 = black only behind the dots).
+            // against the saved calibration (launcher in front; &patches=1 = black only behind the dots; a small miss is touched
+            // up and checked again); ?undo=<t> = back to the calibration before the touch-up logged at t (history).
             m == "GET" && p == "/api/kinect/calibrate" -> ok(Json.write(svc.kinectFx.calibJson()) + "\n")
+            // The room as the Kinect measures it (plan kinect-calibration-v2 C5): surfaces from depth (nothing projected),
+            // with a calibration also the picture's size, edge heights, throw and gaps to the side walls / ceiling.
+            m == "GET" && p == "/api/kinect/measure" -> {
+                val c = svc.kinectFx.cal
+                val path = "/surfaces?frames=10" + (c?.let { "&cal=" + java.net.URLEncoder.encode(it.encode(), "UTF-8") } ?: "")
+                val r = svc.kinect.link.call("GET", path, 15_000)
+                if (r.ok) ok(r.text.trimEnd() + "\n") else err("503 Service Unavailable", r.text.trim().take(200))
+            }
+            // The calibration's history (plan kinect-calibration-v2 C1): checks, calibrations, touch-ups, oldest first.
+            m == "GET" && p == "/api/kinect/calibrate/history" ->
+                ok(svc.kinectFx.history.read(q["limit"]?.toIntOrNull() ?: 200).toString() + "\n")
             m == "POST" && p == "/api/kinect/calibrate" -> {
                 val fx = svc.kinectFx
                 val why = when {
                     q["cancel"] == "1" -> { fx.cancelCalibration(); null }
                     q["clear"] == "1" -> { fx.clearCalibration(); null }
+                    q["undo"] != null -> fx.undoTouchUp(q["undo"]!!.toLongOrNull() ?: -1)
                     q["mode"] == "check" -> fx.startQuickCheck(patches = q["patches"] == "1",
                         knobs = listOf("ae_ms", "settle_ms", "frames").mapNotNull { k -> q[k]?.toIntOrNull()?.let { k to it } }.toMap())
                     else -> fx.startCalibration()
@@ -1114,11 +1175,13 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
 
     /**
      * `GET /api/games/fight`: Stick Fight's state (plan kinect-stick-fight v4, 4.3).
-     * `POST /api/games/fight?action=open|close|new|sound`: open the screen (this wall must have the
-     * camera), leave it, a new game, or play every sound for a check at the wall. Settings: `fight_*`.
+     * `POST /api/games/fight?action=open|close|new|demo|sound`: open the screen (this wall must have the
+     * camera), leave it, a new game, a game of two dummies, or play every sound for a check at the
+     * wall. Settings: `fight_*`.
      */
     private fun fight(m: String, q: Map<String, String>): Reply {
         val g = svc.fight
+        if (m == "GET" && q["trace"] != null) return ok(Json.write(g.trace()) + "\n")
         if (m == "GET") return ok(Json.write(g.json()) + "\n")
         if (m != "POST") return err("405 Method Not Allowed", "GET or POST")
         return when (q["action"]) {
@@ -1134,8 +1197,36 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 ok("ok" to (a != null))
             }
             "new" -> if (!g.open) err("409 Conflict", "the game is not open") else { g.newGame(); ok(Json.write(g.json()) + "\n") }
+            "demo" -> if (!g.open) err("409 Conflict", "the game is not open") else { g.exhibition(); ok(Json.write(g.json()) + "\n") }
             "sound" -> if (!g.open) err("409 Conflict", "the game is not open") else { g.soundCheck(); ok("ok" to true) }
-            else -> bad("action=open|close|new|sound")
+            else -> bad("action=open|close|new|demo|sound")
+        }
+    }
+
+    /**
+     * `GET /api/games/paint`: light painting's state (plan light-painting v1).
+     * `POST /api/games/paint?action=open|close|clear|save`: open the screen (this wall must have the
+     * camera), leave it, wipe the wall, or save it (as three claps) to `files/artworks/`.
+     */
+    private fun paint(m: String, q: Map<String, String>): Reply {
+        val g = svc.paint
+        if (m == "GET") return ok(Json.write(g.json()) + "\n")
+        if (m != "POST") return err("405 Method Not Allowed", "GET or POST")
+        return when (q["action"]) {
+            "open" -> {
+                if (!g.hasCamera()) return err("409 Conflict", "this wall has no Kinect")
+                if (io.github.bogdanr.polyorama.agent.launcher.PaintActivity.current != null) return ok("ok" to true)
+                svc.catalog.openPaint()
+                ok("ok" to true)
+            }
+            "close" -> {
+                val a = io.github.bogdanr.polyorama.agent.launcher.PaintActivity.current
+                a?.runOnUiThread { a.finish() }
+                ok("ok" to (a != null))
+            }
+            "clear" -> if (!g.open) err("409 Conflict", "the game is not open") else { g.clear(); ok(Json.write(g.json()) + "\n") }
+            "save" -> if (!g.open) err("409 Conflict", "the game is not open") else ok("ok" to g.requestSave())
+            else -> bad("action=open|close|clear|save")
         }
     }
 
@@ -1535,7 +1626,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         // The member trusts this wall's signature: camera data needs an authorized user here.
         if (caller == null && (target.startsWith("/api/kinect/frame") || target.startsWith("/api/kinect/people") ||
                 target.startsWith("/api/kinect/room") || target.startsWith("/api/kinect/body") ||
-                target.startsWith("/api/kinect/grid") || target.startsWith("/api/kinect/standby-test") ||
+                target.startsWith("/api/kinect/grid") || target.startsWith("/api/kinect/depth-record") ||
+                target.startsWith("/api/kinect/standby-test") ||
                 target.startsWith("/api/kinect/audio") || target.startsWith("/api/kinect/stream") ||
                 target.startsWith("/api/kinect/snapshot") || target.startsWith("/api/immich/"))) {
             return err("401 Unauthorized", "log in with the PIN first")
@@ -1599,6 +1691,44 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 }
             } finally {
                 Events.unsubscribe(sub)
+            }
+        })
+    }
+
+    // ---- Muse S headband (Muse plan v1) ----------------------------------------------------------
+
+    private val museStreams = java.util.concurrent.atomic.AtomicInteger()
+
+    /** Brain and heart readings are personal: an authorized caller only, and never during an adult scene. */
+    private fun muse(m: String, p: String, q: Map<String, String>, caller: String?): Reply {
+        if (caller == null) return err("401 Unauthorized", "log in with the PIN first")
+        if (svc.adultOrNull?.active() != null) return err("403 Forbidden", "adult_scene_running: headband readings are off while an adult scene runs")
+        if (m == "GET" && p == "/api/muse/stream") return museStream()
+        return svc.muse.handle(m, p, q).let { o -> Reply("${o.code} ${reason(o.code)}", o.body) }
+    }
+
+    /**
+     * `GET /api/muse/stream`: NDJSON, ~30 lines a second, each with the new wave samples (EEG at
+     * 128 Hz, IMU, pulse) and the current readings. Keeps the band streaming while connected.
+     */
+    private fun museStream(): Reply {
+        if (museStreams.incrementAndGet() > 3) {
+            museStreams.decrementAndGet()
+            return err("503 Service Unavailable", "too many headband streams")
+        }
+        return Reply("200 OK", ByteArray(0), "application/x-ndjson", stream = {
+            val snap = io.github.bogdanr.polyorama.core.muse.MuseSnap()
+            val cur = io.github.bogdanr.polyorama.agent.muse.MuseHub.Cursor()
+            try {
+                while (true) {
+                    svc.muse.lease(3000)
+                    write(svc.muse.streamLine(snap, cur).toByteArray())
+                    flush()
+                    Thread.sleep(33)
+                }
+            } catch (_: Exception) {
+            } finally {
+                museStreams.decrementAndGet()
             }
         })
     }
@@ -1916,7 +2046,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 "steps" to cs.steps,
                 "last_event" to cs.lastEvent,
             ),
-            "home" to p.defaultHome(),
+            "home" to HomeRole.resolved(svc),
+            "home_default" to HomeRole.isDefault(svc),
+            "home_fix" to HomeRole.lastFix,
             "events_clients" to Events.clients,
             "boot" to Json.obj(
                 "service_started_ms" to AgentService.startedAtElapsed,
@@ -2056,14 +2188,16 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             card.action == Tiles.Action.VIDEO -> "video"
             card.action == Tiles.Action.SYSTEM -> "system"
             card.id == Catalog.AMBIENT -> "ambient"
-            card.id == Catalog.PONG || card.id == Catalog.FIGHT -> "game"
+            card.id == Catalog.PONG || card.id == Catalog.FIGHT || card.id == Catalog.PAINT -> "game"
+            card.id == Catalog.MUSE -> "headband"
             else -> "scene"
         }
         // Where a start lands: the whole room, one projector, the camera's wall, or only on the wall.
         val placement = when {
             card.action == Tiles.Action.SYSTEM -> "wall"
             card.action == Tiles.Action.APP_SLOT || card.action == Tiles.Action.ADD_APP || card.action == Tiles.Action.VIDEO -> "projector"
-            card.id == Catalog.PONG || card.id == Catalog.FIGHT -> "camera"
+            card.id == Catalog.PONG || card.id == Catalog.FIGHT || card.id == Catalog.PAINT -> "camera"
+            card.id == Catalog.MUSE -> "wall"
             else -> "room"
         }
         return Json.obj(

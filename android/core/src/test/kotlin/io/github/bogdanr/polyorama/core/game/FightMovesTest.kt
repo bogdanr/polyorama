@@ -179,6 +179,27 @@ class FightMovesTest {
         assertEquals(1.5f, FightPose.progress(0, 100, 180), 1e-4f)
     }
 
+    @Test fun atTheirDistanceAPunchMeetsTheOpponent() {
+        val opp = FightPose().build(FightPose.Input().apply { facing = -1 })
+        val oppHeadX = FightPose.APART + opp.head[0]; val oppHeadY = opp.head[1]
+        val oppChestX = FightPose.APART + opp.neck[0] + (opp.pelvis[0] - opp.neck[0]) * 0.3f
+        val head = FightPose().build(FightPose.Input().apply { punch[1] = 1f; punchHead[1] = true }).hand[1].copyOf()
+        assertTrue(head[0] >= oppHeadX - FightPose.HEAD_R - 0.02f && head[0] <= oppHeadX + FightPose.HEAD_R, "head punch ends at ${head[0]}, face at ${oppHeadX - FightPose.HEAD_R}")
+        assertTrue(abs(head[1] - oppHeadY) < 0.12f, "head punch at the height of the head")
+        val body = FightPose().build(FightPose.Input().apply { punch[1] = 1f; punchHead[1] = false }).hand[1].copyOf()
+        assertTrue(body[0] >= oppChestX - 0.06f, "body punch ends at ${body[0]}, chest at $oppChestX")
+        assertTrue(body[1] < head[1] - 0.05f, "body punch lower than a head punch")
+        // At rest they keep a gap: the fists do not touch.
+        val rest = FightPose().build(FightPose.Input()).hand.maxOf { it[0] }
+        assertTrue(rest < FightPose.APART - opp.hand.maxOf { -it[0] } - 0.1f)
+    }
+
+    @Test fun theWinnerCheersWithBothFistsUp() {
+        val p = FightPose().build(FightPose.Input().apply { cheer = 1f })
+        for (k in 0..1) assertTrue(p.hand[k][1] > p.head[1] + FightPose.HEAD_R, "fist $k over the head")
+        assertEquals(FightPose.UPPER_ARM, len(p.shoulder, p.elbow[0]), 1e-3f)
+    }
+
     @Test fun mirroredForTheRightSideCrouchLowersKoLiesDown() {
         val inp = FightPose.Input().apply { facing = -1 }
         val p = FightPose().build(inp)

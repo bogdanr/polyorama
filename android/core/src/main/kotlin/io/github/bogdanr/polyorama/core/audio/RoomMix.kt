@@ -33,6 +33,12 @@ class Biquad(private val b0: Double, private val b1: Double, private val b2: Dou
             return Biquad((1 + c) / 2 / a0, -(1 + c) / a0, (1 + c) / 2 / a0, -2 * c / a0, (1 - al) / a0)
         }
 
+        /** Notch at [fc] (mains hum: 50 Hz on the Muse's EEG); [q] = fc / width. */
+        fun notch(fc: Double, rate: Int, q: Double = 8.0): Biquad {
+            val w = 2 * PI * fc / rate; val al = sin(w) / (2 * q); val c = cos(w); val a0 = 1 + al
+            return Biquad(1 / a0, -2 * c / a0, 1 / a0, -2 * c / a0, (1 - al) / a0)
+        }
+
         /** Constant 0 dB peak gain band-pass. */
         fun bandpass(fc: Double, rate: Int, q: Double): Biquad {
             val w = 2 * PI * fc / rate; val al = sin(w) / (2 * q); val c = cos(w); val a0 = 1 + al

@@ -52,6 +52,13 @@ class CatalogRunner(private val svc: AgentService) {
         }
         Catalog.PONG -> pong(who)
         Catalog.FIGHT -> fight(who)
+        Catalog.MUSE -> {
+            MusicActivity.current?.let { if (!it.isFinishing) it.finish() }
+            launch(Intent(svc, MuseActivity::class.java))
+            AgentLog.add("catalog: muse by $who")
+            Result(true, started = id)
+        }
+        Catalog.PAINT -> paint(who)
         else -> scene(id, settings, who, quiet)
     }
 
@@ -124,6 +131,20 @@ class CatalogRunner(private val svc: AgentService) {
     fun openFight() {
         MusicActivity.current?.let { if (!it.isFinishing) it.finish() }
         launch(Intent(svc, FightActivity::class.java))
+    }
+
+    /** Light painting opens on this wall only when it has the camera (plan light-painting v1). */
+    private fun paint(who: String): Result {
+        if (!svc.paint.hasCamera()) return Result(false, "no camera on this wall")
+        openPaint()
+        AgentLog.add("catalog: paint by $who")
+        return Result(true, started = Catalog.PAINT)
+    }
+
+    /** The painting screen in front of the launcher (also `POST /api/games/paint?action=open`). */
+    fun openPaint() {
+        MusicActivity.current?.let { if (!it.isFinishing) it.finish() }
+        launch(Intent(svc, PaintActivity::class.java))
     }
 
     /** Open [pkg] in front of this wall's launcher; the other walls keep the room content. */

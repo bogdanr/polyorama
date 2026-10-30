@@ -61,7 +61,7 @@ class InputPoolTest {
 
 /**
  * Menu plan v6-v8 on the real catalogue: Calm = ambient, ghosts, cemetery, gallery; Discover = sun,
- * moon; Create/Play empty (not in the bar); Party = music (Kinect); Apps = youtube, system.
+ * moon; Create empty (not in the bar); Play = pong, fight, paint; Party = music (Kinect); Apps = youtube, system.
  */
 class NavTest {
     private fun layout(bar: Bar = Bar.BOTTOM, off: Set<String> = emptySet()) =
@@ -115,13 +115,15 @@ class NavTest {
         val back = press(s, Key.LEFT).state
         assertEquals(calm to 5, back.page to back.focusOn(calm))
         assertFalse(press(home, Key.LEFT).changed) // the very first item: nothing before it
-        // Discover's last item goes on into Play (Pong, Stick Fight), Play's into Party, Party's into Apps; Apps' last item (System) stops.
-        val lastDiscover = UiState(page = discover, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[discover] = 1 }, menu = true).sanitized(layout)
+        // Discover's last item (Muse Live) goes on into Play (Pong, Stick Fight, Light painting), Play's into Party, Party's into Apps; Apps' last item (System) stops.
+        val lastDiscover = UiState(page = discover, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[discover] = 2 }, menu = true).sanitized(layout)
         assertEquals(play to 0, press(lastDiscover, Key.RIGHT).state.let { it.page to it.focusOn(play) })
         val pong = UiState(page = play, focus = List(Mood.values().size) { 0 }.toMutableList(), menu = true).sanitized(layout)
         assertEquals(play to 1, press(pong, Key.RIGHT).state.let { it.page to it.focusOn(play) })
         val fight = UiState(page = play, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[play] = 1 }, menu = true).sanitized(layout)
-        assertEquals(party to 0, press(fight, Key.RIGHT).state.let { it.page to it.focusOn(party) })
+        assertEquals(play to 2, press(fight, Key.RIGHT).state.let { it.page to it.focusOn(play) }) // Light painting
+        val paint = UiState(page = play, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[play] = 2 }, menu = true).sanitized(layout)
+        assertEquals(party to 0, press(paint, Key.RIGHT).state.let { it.page to it.focusOn(party) })
         val music = UiState(page = party, focus = List(Mood.values().size) { 0 }.toMutableList(), menu = true).sanitized(layout)
         assertEquals(party to 1, press(music, Key.RIGHT).state.let { it.page to it.focusOn(party) }) // Constellation
         val lastParty = UiState(page = party, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[party] = 1 }, menu = true).sanitized(layout)
@@ -206,8 +208,8 @@ class NavTest {
         // More energy past Discover: Play (Pong), then Party; Apps is never an energy step.
         val moon = UiState(overlay = Overlay.SCENE, scene = "moon", menu = false).sanitized(layout)
         assertEquals(Effect.Start("pong"), press(moon, Key.UP).effect)
-        // no Kinect: Pong, Stick Fight and music are skipped, Constellation (no camera needed) is above
-        assertEquals(Effect.Start("constellation"), press(moon, Key.UP, l = layout(off = setOf("pong", "fight", "music"))).effect)
+        // no Kinect: Pong, Stick Fight, Light painting and music are skipped, Constellation (no camera needed) is above
+        assertEquals(Effect.Start("constellation"), press(moon, Key.UP, l = layout(off = setOf("pong", "fight", "paint", "music"))).effect)
         assertEquals(Effect.Start("ambient"), press(moon, Key.DOWN).effect)
     }
 
@@ -303,7 +305,7 @@ class NavTest {
 class CatalogTest {
     @Test
     fun everyFaceIsAKnownSceneOrTheAmbientField() {
-        for (f in Catalog.faces) assertTrue(f.id == Catalog.AMBIENT || f.id == Catalog.MUSIC || f.id == Catalog.PONG || f.id == Catalog.FIGHT || Scenes.byId(f.id) != null, f.id)
+        for (f in Catalog.faces) assertTrue(f.id == Catalog.AMBIENT || f.id == Catalog.MUSIC || f.id == Catalog.PONG || f.id == Catalog.FIGHT || f.id == Catalog.MUSE || f.id == Catalog.PAINT || Scenes.byId(f.id) != null, f.id)
         assertEquals(Catalog.faces.size, Catalog.faces.map { it.id }.distinct().size)
     }
 
@@ -314,20 +316,23 @@ class CatalogTest {
         assertTrue(Catalog.MUSIC !in Catalog.off(kinect = false))
         // and it runs as a shared scene, like the gallery
         assertEquals(Catalog.MUSIC, io.github.bogdanr.polyorama.core.scene.Scenes.byId(Catalog.MUSIC)?.id)
-        // Pong and Stick Fight play only where the camera is: greyed out when no member has one
-        assertEquals(setOf(Catalog.PONG, Catalog.FIGHT), Catalog.off(kinect = false))
+        // Pong, Stick Fight and Light painting play only where the camera is: greyed out when no member has one
+        assertEquals(setOf(Catalog.PONG, Catalog.FIGHT, Catalog.PAINT), Catalog.off(kinect = false))
         // a Party item never starts by itself at power-on
         assertTrue(Catalog.bootItem(Catalog.MUSIC, 20, 20, floor = false, kinect = true) != Catalog.MUSIC)
     }
 
     @Test
     fun pongIsTheFirstGameAndNeverStartsByItself() {
-        assertEquals(listOf(Catalog.PONG, Catalog.FIGHT), Catalog.rows(floor = false, apps = emptyList())[Mood.PLAY.ordinal])
+        assertEquals(listOf(Catalog.PONG, Catalog.FIGHT, Catalog.PAINT), Catalog.rows(floor = false, apps = emptyList())[Mood.PLAY.ordinal])
         assertEquals(Need.REQUIRED, Catalog.face(Catalog.PONG)!!.kinect)
         assertTrue(Catalog.bootItem(Catalog.PONG, 20, 20, floor = false, kinect = true) != Catalog.PONG)
         // Stick Fight (plan kinect-stick-fight v4, 4.1): second in Play, camera required, never at power-on
         assertEquals(Need.REQUIRED, Catalog.face(Catalog.FIGHT)!!.kinect)
         assertTrue(Catalog.bootItem(Catalog.FIGHT, 20, 20, floor = false, kinect = true) != Catalog.FIGHT)
+        // Light painting (plan light-painting v1): third in Play, camera required, never at power-on
+        assertEquals(Need.REQUIRED, Catalog.face(Catalog.PAINT)!!.kinect)
+        assertTrue(Catalog.bootItem(Catalog.PAINT, 20, 20, floor = false, kinect = true) != Catalog.PAINT)
     }
 
     @Test
@@ -519,7 +524,7 @@ class QuietStartTest {
     @Test
     fun quietStepWalksTheSameCarouselAsTheIrRemote() {
         val s = UiState(overlay = Overlay.SCENE, scene = "moon", menu = false).sanitized(layout)
-        assertEquals("pong", Nav.quietStep(s, layout, +1))
+        assertEquals("muse", Nav.quietStep(s, layout, +1))
         assertEquals("sun", Nav.quietStep(s, layout, -1))
         assertNull(Nav.quietStep(UiState(overlay = Overlay.MENU).sanitized(layout), layout, +1))
     }

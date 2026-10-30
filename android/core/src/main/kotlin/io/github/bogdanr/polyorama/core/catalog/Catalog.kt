@@ -32,6 +32,8 @@ data class Face(
     val mood: Mood,
     val kinect: Need = Need.NONE,
     val floor: Need = Need.NONE,
+    /** Muse plan v1: needs a paired EEG headband (Muse Live). */
+    val headband: Need = Need.NONE,
 ) {
     init { require(mood.isMood) { "a face sits on a mood, not on Apps" } }
 }
@@ -53,6 +55,10 @@ object Catalog {
     const val PONG = "pong"
     /** Stick Fight (plan kinect-stick-fight v4): two stick men boxing, on the Kinect's wall only. */
     const val FIGHT = "fight"
+    /** Muse Live (Muse plan v1): everything the Muse S headband sends, on this wall. */
+    const val MUSE = "muse"
+    /** Light painting (plan light-painting v1): paint with light on the Kinect's wall only. */
+    const val PAINT = "paint"
 
     /** The faces compiled into this APK. */
     val builtIn: List<Face> = listOf(
@@ -69,6 +75,8 @@ object Catalog {
         // Light studio: the real Sun (visible, H-alpha, eclipse) and the Moon's phases.
         Face("sun", "sky", Mood.DISCOVER),
         Face("moon", "sky", Mood.DISCOVER),
+        // Muse Live (Muse plan v1): your own brain waves, heart and head motion on the wall.
+        Face(MUSE, "muse", Mood.DISCOVER, headband = Need.REQUIRED),
         // Music visuals: every wall, listening to this unit's Kinect or a neighbour's (owner
         // 2026-10-17). Not REQUIRED: the camera that counts may be on another member.
         Face(MUSIC, "music", Mood.PARTY, kinect = Need.BETTER),
@@ -78,6 +86,7 @@ object Catalog {
         // Pong (owner 2026-10-17): the first game, so the Play row appears.
         Face(PONG, "pong", Mood.PLAY, kinect = Need.REQUIRED),
         Face(FIGHT, "fight", Mood.PLAY, kinect = Need.REQUIRED),
+        Face(PAINT, "paint", Mood.PLAY, kinect = Need.REQUIRED),
         // Adult section (adult plan v2): only in [rows] while unlocked. Crescendo also runs on a
         // timed arc without a camera; the other two follow bodies.
         Face("embers", "adult", Mood.ADULT, kinect = Need.REQUIRED),
@@ -122,8 +131,9 @@ object Catalog {
     fun r18(f: Face): Boolean = f.mood == Mood.ADULT ||
         io.github.bogdanr.polyorama.core.adult.AdultLabels.labelled(io.github.bogdanr.polyorama.core.adult.AdultLabels.scene(f.id))
 
-    fun off(kinect: Boolean): Set<String> =
-        if (kinect) emptySet() else faces.filter { it.kinect == Need.REQUIRED && it.mood != Mood.ADULT }.map { it.id }.toSet()
+    fun off(kinect: Boolean, headband: Boolean = true): Set<String> =
+        (if (kinect) emptySet() else faces.filter { it.kinect == Need.REQUIRED && it.mood != Mood.ADULT }.map { it.id }.toSet()) +
+            (if (headband) emptySet() else faces.filter { it.headband == Need.REQUIRED }.map { it.id })
 
     /** Parts of the day for the power-on choice (menu plan v6): night 22-6, morning 6-12, day 12-18, evening 18-22. */
     fun partOfDay(hour: Int): Int = when (Math.floorMod(hour, 24)) {

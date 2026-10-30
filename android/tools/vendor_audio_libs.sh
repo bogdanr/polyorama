@@ -59,6 +59,17 @@ new = "#ifdef AMY_SAMPLE_RATE\n// HY300 PATCH: sample rate chosen by the host bu
 assert s.count(old) == 1, "AMY sample-rate block moved upstream; update this patch"
 open(p, "w").write(s.replace(old, new))
 EOF
+# HY300 PATCH: all_notes_off() (the panic every game screen sends on close) dereferenced synth[i] for
+# voice-mapped oscs that were never allocated -> SIGSEGV on the audio thread (p1 2026-10-29).
+python3 - "$tp/amy/src/patches.c" <<'EOF'
+import sys
+p = sys.argv[1]; s = open(p).read()
+old = "        if (AMY_IS_SET(osc_to_voice[i])) {\n            if(synth[i]->status == SYNTH_AUDIBLE) {"
+new = ("        // HY300 PATCH: oscs are allocated lazily; a voice-mapped osc may have no synth yet (null deref, p1 2026-10-29).\n"
+       "        if (AMY_IS_SET(osc_to_voice[i]) && synth[i] != NULL) {\n            if(synth[i]->status == SYNTH_AUDIBLE) {")
+assert s.count(old) == 1, "AMY all_notes_off moved upstream; update this patch"
+open(p, "w").write(s.replace(old, new))
+EOF
 
 # --- projectM ---------------------------------------------------------------------------------
 fetch projectm https://github.com/projectM-visualizer/projectm "$PROJECTM_PIN"

@@ -13,8 +13,8 @@
 #include <time.h>
 
 #define FOC (580.0f / KB_STEP)  /* depth focal length in px at 160x120 */
-#define CXg (KB_W / 2.0f)
-#define CYg (KB_H / 2.0f)
+#define CXg (KB_W / 2.0f - 0.5f) /* cell u is sampled at pixel 4u+2: centre = pixel 320, as KinectCam */
+#define CYg (KB_H / 2.0f - 0.5f)
 #define FG_MM 120               /* foreground: this much in front of the background */
 #define JOIN_MM 200             /* neighbours closer than this in depth join a blob */
 #define MIN_AREA 0.06f          /* m^2: a person seen from any side */
@@ -450,6 +450,14 @@ static void parts_of(const blob_t *b, kb_person *p) {
 /* ------------------------------------------------------------------ v2 staples (raw) */
 
 #define HAND_MIN_M 0.50f        /* hand: this far from the shoulder centre */
+#define HEAD_OFF_M 0.50f        /* a leaning head: this far off the torso axis at most... */
+#define HEAD_ABOVE_M 0.08f      /* ...this much higher than the top near the axis... */
+#define HEAD_CAP_M 0.12f        /* ...with a cap this deep... */
+#define HEAD_CAP_AREA 0.014f    /* ...covering this much (m^2: a head ~0.15 x 0.12, an arm ~0.09 x 0.12)... */
+#define HEAD_CAP_W 0.12f        /* ...and this wide across the picture (a head ~0.15, a raised forearm ~0.09) */
+#define LEAN_AWAY_M 0.20f       /* bent over: the far cap is this far from the top near the axis, */
+#define LEAN_CAP_W 0.12f        /* and this wide on its narrow axis in the picture (session 3: bent heads 0.13-0.14, limb ends ~0.08) */
+#define HEAD_EXCL_M 0.20f       /* no hand within this of the head's centre (3D) */
 #define HAND_SEP_M 0.25f        /* the second hand: this far from the first */
 #define ARM_LINE_M 0.15f        /* ...and this far from the line shoulders -> first hand (its own arm) */
 #define ARM_NEAR_M 0.45f        /* a candidate this close to the first hand... */
@@ -476,6 +484,24 @@ static int xpoint_around(const blob_t *b, int e, float r, float conf, kb_xpoint 
     if (!n) return 0;
     xpoint_set(o, sx / n, sy / n, sz / n, su / n, sv / n, conf);
     return 1;
+}
+
+/* Share of the cells on the straight grid line (u0,v0) -> (u1,v1) (cell units) that belong to blob
+ * [lab] or touch it (one cell of slack: the line grazes a limb's edge). */
+static float line_fill(int lab, float u0, float v0, float u1, float v1) {
+    float du = u1 - u0, dv = v1 - v0;
+    int n = (int)(fmaxf(fabsf(du), fabsf(dv)) + 1);
+    if (n < 2) return 0;
+    int in = 0;
+    for (int k = 0; k <= n; k++) {
+        int u = (int)(u0 + du * k / n), v = (int)(v0 + dv * k / n), hit = 0;
+        for (int a = -1; a <= 1 && !hit; a++) for (int c = -1; c <= 1 && !hit; c++) {
+            int uu = u + a, vv = v + c;
+            if (uu >= 0 && uu < KB_W && vv >= 0 && vv < KB_H && label[vv * KB_W + uu] == lab) hit = 1;
+        }
+        in += hit;
+    }
+    return (float)in / (n + 1);
 }
 
 /* Orders two points so that [0] is the "negative" one along the line between them (x first, z when
@@ -509,6 +535,11 @@ static void mirror_point(const kb_xpoint *seen, double cx, double cz, double cu,
 #define SH_BAND_HI 0.10f        /* ...to this far above it */
 #define SH_IN_M 0.08f           /* a shoulder: band cells this far out along the shoulder axis */
 #define SH_OUT_M 0.24f          /* ...and no farther (arms held out sideways stay out of it) */
+#define LEG_FOOT_UP_M 0.20f     /* lifted leg: its foot at least this far above the floor... */
+#define LEG_LOW_CELLS 4         /* ...and fewer off-line cells than this under the knee band */
+#define KICK_OUT_M 0.45f        /* high kick: the foot this far out from the body's axis (horizontal)... */
+#define KICK_FILL 0.85f         /* ...the hips -> foot line this much on the body... */
+#define KICK_FILL_GAP 0.15f     /* ...and that much more than the shoulders -> foot line */
 #define LEG_OUT_M 0.25f         /* lifted leg: lower-body cells this far in front of/behind the body */
 #define LEG_MIN_CELLS 10
 #define LEG_R_M 0.18f           /* lifted leg capsule radius (a thigh is ~15 cm wide) */
@@ -538,21 +569,110 @@ static void parts2_of(const blob_t *b, kb_person *p, float mount) {
     }
     if (n) { cx /= n; cz /= n; } else { int c = b->qe - b->qs; cx = b->sx / c; cz = b->sz / c; }
 
-    /* head: highest cells near the torso axis (horizontal distance, any facing) */
+    /* head: highest cells near the torso axis (horizontal distance, any facing). Leaning, ducking or
+     * crouched, the torso band's centre is not under the head, which then lies off that axis (p1
+     * 2026-10-29: crouched, the shoulders were the "head" and the head a raised "hand"): a higher cap
+     * off the axis that is head-wide (a raised arm is narrower) is the head. */
     float htop = -1e9f;
     int hi_cell = -1;
+    float hcx = (float)cx, hcz = (float)cz;   /* the head search's centre */
+    float atop = -1e9f;
+    int alt = -1;
     for (int k = b->qs; k < b->qe; k++) {
         int i = queue[k];
-        float dx = wx[i] - (float)cx, dz = wz[i] - (float)cz;
-        if (dx * dx + dz * dz < 0.20f * 0.20f && wy[i] > htop) { htop = wy[i]; hi_cell = i; }
+        float dx = wx[i] - (float)cx, dz = wz[i] - (float)cz, d2 = dx * dx + dz * dz;
+        if (d2 < 0.20f * 0.20f && wy[i] > htop) { htop = wy[i]; hi_cell = i; }
+        if (d2 < HEAD_OFF_M * HEAD_OFF_M && wy[i] > atop) { atop = wy[i]; alt = i; }
+    }
+    if (alt >= 0 && (hi_cell < 0 || atop > htop + HEAD_ABOVE_M)) {
+        /* the cap: cells within a head's reach of the top cell and under HEAD_CAP_M of it */
+        double sx = 0, sz = 0;
+        float cell = 4.0f * wd[alt] / 580.0f;
+        int c = 0, u0 = KB_W, u1 = -1;
+        for (int k = b->qs; k < b->qe; k++) {
+            int i = queue[k];
+            float dx = wx[i] - wx[alt], dz = wz[i] - wz[alt];
+            if (wy[i] > atop - HEAD_CAP_M && dx * dx + dz * dz < 0.15f * 0.15f) {
+                sx += wx[i]; sz += wz[i]; c++;
+                int u = i % KB_W;
+                if (u < u0) u0 = u;
+                if (u > u1) u1 = u;
+            }
+        }
+        if (c * cell * cell >= HEAD_CAP_AREA && (u1 - u0 + 1) * cell >= HEAD_CAP_W) {
+            htop = atop; hi_cell = alt; hcx = (float)(sx / c); hcz = (float)(sz / c);
+        }
+    }
+    /* bent forward (a duck, a crouch seen from behind): the head is lower than the back, at the far end
+     * of the upper body from the hips (session 3: the back was the "head", the head a "hand"). The cells
+     * farthest from the hips' band centre, if they form a head-wide cap (a raised or punching forearm is
+     * narrower) away from the top found above, are the head. */
+    int lean_head = 0;
+    double lh[5] = { 0 };
+    {
+        float plo = floor_y + 0.38f * h, phi = floor_y + 0.56f * h;
+        double px = 0, py = 0, pz = 0;
+        int pn = 0;
+        for (int k = b->qs; k < b->qe; k++) {
+            int i = queue[k];
+            if (wy[i] < plo || wy[i] > phi) continue;
+            float dx = wx[i] - (float)cx, dz = wz[i] - (float)cz;
+            if (dx * dx + dz * dz > 0.35f * 0.35f) continue;
+            px += wx[i]; py += wy[i]; pz += wz[i]; pn++;
+        }
+        if (pn >= 6) {
+            px /= pn; py /= pn; pz /= pn;
+            float dmax = 0;
+            int e = -1;
+            for (int k = b->qs; k < b->qe; k++) {
+                int i = queue[k];
+                if (wy[i] < py + 0.15) continue;
+                float dx = (float)(wx[i] - px), dy = (float)(wy[i] - py), dz = (float)(wz[i] - pz), d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 > dmax) { dmax = d2; e = i; }
+            }
+            dmax = sqrtf(dmax);
+            int away = e >= 0 && (hi_cell < 0 || (wx[e] - wx[hi_cell]) * (wx[e] - wx[hi_cell]) + (wy[e] - wy[hi_cell]) * (wy[e] - wy[hi_cell]) +
+                                  (wz[e] - wz[hi_cell]) * (wz[e] - wz[hi_cell]) > LEAN_AWAY_M * LEAN_AWAY_M);
+            if (away) {
+                float cell = 4.0f * wd[e] / 580.0f;
+                /* shape in the picture: a limb's end is long and thin, a head round. Narrow-axis width of
+                 * the cap's cells (uniform spread: width = sqrt(12 * smallest variance)) */
+                double su = 0, sv = 0, suu = 0, svv = 0, suv = 0;
+                int c = 0;
+                for (int k = b->qs; k < b->qe; k++) {
+                    int i = queue[k];
+                    float dx = (float)(wx[i] - px), dy = (float)(wy[i] - py), dz = (float)(wz[i] - pz);
+                    float ex = wx[i] - wx[e], ey = wy[i] - wy[e], ez = wz[i] - wz[e];
+                    if (sqrtf(dx * dx + dy * dy + dz * dz) < dmax - HEAD_CAP_M || ex * ex + ey * ey + ez * ez > 0.18f * 0.18f) continue;
+                    lh[0] += wx[i]; lh[1] += wy[i]; lh[2] += wz[i]; lh[3] += i % KB_W; lh[4] += i / KB_W; c++;
+                    double u = (i % KB_W) * cell, v = (i / KB_W) * cell;
+                    su += u; sv += v; suu += u * u; svv += v * v; suv += u * v;
+                }
+                int wide = 0;
+                if (c >= 3) {
+                    double mu = su / c, mv = sv / c, vuu = suu / c - mu * mu, vvv = svv / c - mv * mv, vuv = suv / c - mu * mv;
+                    double tr = vuu + vvv, det = vuu * vvv - vuv * vuv;
+                    double lmin = tr / 2 - sqrt(fmax(0, tr * tr / 4 - det));
+                    wide = sqrt(12 * fmax(0, lmin)) + cell >= LEAN_CAP_W;
+                }
+                if (c >= 3 && c * cell * cell >= HEAD_CAP_AREA && wide) {
+                    for (int q = 0; q < 5; q++) lh[q] /= c;
+                    lean_head = 1;
+                }
+            }
+        }
     }
     float shoulder_y = b->top - 0.30f;
-    if (hi_cell >= 0) {
+    if (lean_head) {
+        xpoint_set(&p->pt[KB_PT_HEAD], lh[0], lh[1], lh[2], lh[3], lh[4], 1);
+        p->xflags |= KB_X_HEAD;
+        shoulder_y = (float)lh[1] - 0.25f;
+    } else if (hi_cell >= 0) {
         double sx = 0, sy = 0, sz = 0, su = 0, sv = 0;
         n = 0;
         for (int k = b->qs; k < b->qe; k++) {
             int i = queue[k];
-            float dx = wx[i] - (float)cx, dz = wz[i] - (float)cz;
+            float dx = wx[i] - hcx, dz = wz[i] - hcz;
             if (dx * dx + dz * dz < 0.20f * 0.20f && wy[i] > htop - 0.15f) {
                 sx += wx[i]; sy += wy[i]; sz += wz[i]; su += i % KB_W; sv += i / KB_W; n++;
             }
@@ -723,6 +843,59 @@ static void parts2_of(const blob_t *b, kb_person *p, float mount) {
                 if (d > far) { far = d; far_i = i; }
             }
             if (far_i >= 0 && far > 0.25f * 0.25f) xpoint_around(b, far_i, 0.08f, 0.7f, &up_foot);
+            /* a step is not a kick: the leg's far end must be clearly off the floor and the leg must not
+             * go on down to the floor or the picture's edge (p1 2026-10-29 session 3: every stride
+             * towards or away from the wall was a "lifted leg") */
+            int low = 0;   /* the same off-line leg below the knee band: it still reaches the floor */
+            for (int k = b->qs; k < b->qe; k++) {
+                int i = queue[k];
+                if (wy[i] >= llo) continue;
+                float dx = wx[i] - (float)cx, dz = wz[i] - (float)cz;
+                float out = has_axis ? fabsf(-dx * ax_z + dz * ax_x) : sqrtf(dx * dx + dz * dz) - 0.05f;
+                if (out >= LEG_OUT_M - 0.05f) low++;
+            }
+            if (up_foot.conf <= 0 || up_foot.y < floor_y + LEG_FOOT_UP_M || low >= LEG_LOW_CELLS) {
+                leg_up = 0;
+                p->xflags &= ~KB_X_LEG_UP;
+                memset(&up_knee, 0, sizeof up_knee);
+                memset(&up_foot, 0, sizeof up_foot);
+            }
+        }
+    }
+
+    /* a high kick (side kick, roundhouse: the foot at hip height or above, out of the band above): the
+     * farthest low cell out from the body is a foot when a straight line from the hips to it runs along
+     * the body (a leg) while one from the shoulders crosses empty space; for a punch it is the other way
+     * round (session 3: side kicks were "hands"). Lines are walked on the cell grid. */
+    if (!leg_up && (p->xflags & KB_X_PELVIS) && h > 0.8f &&
+        (p->pt[KB_PT_SHOULDER0].conf > 0 || p->pt[KB_PT_SHOULDER1].conf > 0)) {
+        float best = KICK_OUT_M;
+        int e = -1;
+        for (int k = b->qs; k < b->qe; k++) {
+            int i = queue[k];
+            if (wy[i] < floor_y + 0.25f * h || wy[i] > shoulder_y - 0.10f) continue;
+            float dx = wx[i] - (float)cx, dz = wz[i] - (float)cz, hd = sqrtf(dx * dx + dz * dz);
+            if (hd > best) { best = hd; e = i; }
+        }
+        if (e >= 0) {
+            int lab = label[queue[b->qs]];
+            const kb_xpoint *s0 = &p->pt[KB_PT_SHOULDER0], *s1 = &p->pt[KB_PT_SHOULDER1], *pv = &p->pt[KB_PT_PELVIS];
+            float su = s0->conf > 0 && s1->conf > 0 ? (s0->u + s1->u) / 2 : s0->conf > 0 ? s0->u : s1->u;
+            float sv = s0->conf > 0 && s1->conf > 0 ? (s0->v + s1->v) / 2 : s0->conf > 0 ? s0->v : s1->v;
+            float eu = e % KB_W + 0.5f, ev = e / KB_W + 0.5f;
+            float hip_fill = line_fill(lab, pv->u * KB_W, pv->v * KB_H, eu, ev);
+            float sh_fill = line_fill(lab, su * KB_W, sv * KB_H, eu, ev);
+            if (hip_fill >= KICK_FILL && hip_fill > sh_fill + KICK_FILL_GAP &&
+                xpoint_around(b, e, 0.08f, 0.7f, &up_foot)) {
+                /* the knee: halfway along the leg */
+                int mu = (int)((pv->u * KB_W + eu) / 2), mv = (int)((pv->v * KB_H + ev) / 2);
+                int mi = mv * KB_W + mu;
+                if (mu >= 0 && mu < KB_W && mv >= 0 && mv < KB_H && label[mi] == lab) xpoint_around(b, mi, 0.10f, 0.7f, &up_knee);
+                else { up_knee = up_foot; up_knee.x = (pv->x + up_foot.x) / 2; up_knee.y = (pv->y + up_foot.y) / 2;
+                       up_knee.z = (pv->z + up_foot.z) / 2; up_knee.u = (pv->u + up_foot.u) / 2; up_knee.v = (pv->v + up_foot.v) / 2; }
+                leg_up = 1;
+                p->xflags |= KB_X_LEG_UP;
+            }
         }
     }
 
@@ -816,6 +989,11 @@ static void parts2_of(const blob_t *b, kb_person *p, float mount) {
             int side = hd > 0.30f;
             if (wy[i] <= hip_y && hd < 0.45f) continue;
             if (hd < 0.18f && wy[i] > shoulder_y) continue; /* head and neck */
+            if (p->xflags & KB_X_HEAD) {   /* the head, wherever it is (leaning, ducking) */
+                const kb_xpoint *hp = &p->pt[KB_PT_HEAD];
+                float gx = wx[i] - hp->x, gy = wy[i] - hp->y, gz = wz[i] - hp->z;
+                if (gx * gx + gy * gy + gz * gz < HEAD_EXCL_M * HEAD_EXCL_M) continue;
+            }
             if (!side && wy[i] <= shoulder_y + 0.15f) continue; /* torso, arms hanging down */
             if (leg_up) {
                 /* the lifted leg's own cells (as found above), then a thigh-wide capsule hip -> knee -> foot */

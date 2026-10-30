@@ -141,7 +141,11 @@ class Unit(http.server.BaseHTTPRequestHandler):
             value = Unit.media.get(unit, {})
             return self._json(value, 409 if value.get('error') else 200)
         if p == '/api/telemetry' and self.path.startswith('/api/u/'):
-            return self._json({'storage': {'total_mb': 8192, 'free_mb': 4096 if unit == 'u1' else 512}})
+            free = 4096 if unit == 'u1' else 512
+            storage = {'total_mb': 8192, 'free_mb': free}
+            if Unit.breakdowns_enabled:
+                storage['breakdown'] = {'status': 'ok', 'sampled_ms': int(time.time()*1000), 'total_bytes': 8192*1048576, 'free_bytes': free*1048576, 'polyorama_bytes': 384*1048576, 'other_apps_bytes': 2048*1048576, 'os_other_bytes': (8192-free-384-2048)*1048576}
+            return self._json({'storage': storage})
         if p.startswith('/api/games/'):
             return self._json({'here': unit in Unit.camera_units, 'open': Unit.game_open.get((unit, p), False), 'phase': 'fight' if p.endswith('fight') else 'play', 'score': [3, 2], 'life': [90, 70], 'round': 1, 'seconds_left': 45, 'sides': [{'player': 'person-a'}, {'bot': True}]})
         if p in self.state:
@@ -215,6 +219,7 @@ class Unit(http.server.BaseHTTPRequestHandler):
 
 
 Unit.media = json.loads(json.dumps(MEDIA))
+Unit.breakdowns_enabled = True
 Unit.video_error = False
 Unit.game_open = {}
 Unit.camera_units = {'u2'}

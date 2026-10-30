@@ -61,7 +61,7 @@ class Telemetry(private val ctx: Context, private val svc: AgentService) {
                 "alarm" to Json.obj("level" to s.alarm.name.lowercase(), "warn_c" to s.warnC, "crit_c" to s.critC),
                 "cpu" to Json.obj("usage_pct" to Json.round1(s.cpuPct), "load" to s.load),
                 "memory" to Json.obj("total_mb" to s.memTotal / 1048576, "available_mb" to s.memAvail / 1048576, "low" to s.lowMemory),
-                "storage" to Json.obj("total_mb" to s.dataTotal / 1048576, "free_mb" to s.dataFree / 1048576),
+                "storage" to Json.obj("total_mb" to s.dataTotal / 1048576, "free_mb" to s.dataFree / 1048576, "breakdown" to StorageUsage.json()),
                 "fan" to Json.obj("tach" to s.fan, "age_s" to s.fanAgeS),
                 "wifi" to Json.obj("rssi_dbm" to s.wifiRssi, "link_mbps" to s.wifiMbps),
                 "overlay" to s.overlay,
@@ -199,6 +199,7 @@ class Telemetry(private val ctx: Context, private val svc: AgentService) {
         val load = Sys.read("/proc/loadavg").split(' ').take(3).map { it.toDoubleOrNull() ?: Double.NaN }
 
         val mi = ActivityManager.MemoryInfo().also { ctx.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
+        StorageUsage.request(ctx)
         val fs = StatFs(Environment.getDataDirectory().path)
 
         if (interactive && (fanAt < 0 || mono - fanAt >= FAN_EVERY_MS)) { fan = Sys.fanPeak(); fanAt = mono }

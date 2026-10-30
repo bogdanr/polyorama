@@ -125,6 +125,9 @@ class AgentService : Service() {
     /** Stick Fight: runs here while its screen is in front (plan kinect-stick-fight v4). */
     lateinit var fight: io.github.bogdanr.polyorama.agent.kinect.FightGame
         private set
+    /** Light painting: runs here while its screen is in front (plan light-painting v1). */
+    lateinit var paint: io.github.bogdanr.polyorama.agent.kinect.PaintGame
+        private set
 
     /** The adult section: per-boot lock, simulated partner, the couple's reading (adult plan v2). */
     lateinit var adult: io.github.bogdanr.polyorama.agent.adult.AdultHub
@@ -162,6 +165,10 @@ class AgentService : Service() {
         private set
     /** The room speakers (room sound plan). */
     val roomAudio by lazy { io.github.bogdanr.polyorama.agent.audio.RoomAudio(this) }
+    /** Bluetooth speakers, pads, MIDI keyboards, headbands (Bluetooth devices plan v1). */
+    val bluetooth by lazy { io.github.bogdanr.polyorama.agent.bluetooth.Bt(this) }
+    /** The Muse S headband's streams for screens and toys (Muse plan v1). */
+    val muse by lazy { io.github.bogdanr.polyorama.agent.muse.MuseHub(this) }
     /** [net] once started (settings apply before it exists). */
     val netOrNull: NetMonitor? get() = if (::net.isInitialized) net else null
 
@@ -255,6 +262,9 @@ class AgentService : Service() {
         // The jack detect reads "plugged" on an empty jack, which mutes the speaker (owner
         // 2026-10-18): put the speaker back on before anything tries to make a sound.
         AudioRoute.fix()
+        // No "choose a launcher" after a crash (default-home v1): root repairs it here, the
+        // launcher asks with the role dialog otherwise.
+        Thread({ HomeRole.repairSilently(applicationContext) }, "home-role").start()
         // Scene noise volume off the GL thread (3.5 s there on p2); cached after the first build.
         io.github.bogdanr.polyorama.agent.scene.gfx.Gfx.warm(applicationContext)
         power = Power(applicationContext)
@@ -289,6 +299,7 @@ class AgentService : Service() {
         kinectFx = io.github.bogdanr.polyorama.agent.kinect.KinectFx(this)
         pong = io.github.bogdanr.polyorama.agent.kinect.PongGame(this)
         fight = io.github.bogdanr.polyorama.agent.kinect.FightGame(this)
+        paint = io.github.bogdanr.polyorama.agent.kinect.PaintGame(this)
         catalog = io.github.bogdanr.polyorama.agent.launcher.CatalogRunner(this)
         media = Media(this)
         settings = UnitSettings(this).also { it.start() }
@@ -345,6 +356,8 @@ class AgentService : Service() {
         nsd = Discovery(this).also { it.start() }
         kinect.start()
         kinectFx.start()
+        bluetooth.start()
+        muse.start()
         adult.start()
     }
 
@@ -443,6 +456,8 @@ class AgentService : Service() {
         netOrNull?.stop()
         memberView.stop()
         kinect.stop()
+        muse.stop()
+        bluetooth.stop()
         room.stop()
         store.stop()
         presets.stop()

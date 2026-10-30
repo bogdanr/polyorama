@@ -17,6 +17,9 @@ class FightStats {
     val fires = IntArray(2)
     val bestStreak = IntArray(2)
     val roundsWon = IntArray(2)
+    /** Life taken from the opponent with punches; middle-line penalties paid. */
+    val damage = IntArray(2)
+    val penalties = IntArray(2)
     /** Over the session (rematches). */
     val gamesWon = IntArray(2)
     private val run = IntArray(2)
@@ -33,6 +36,7 @@ class FightStats {
         when (r.outcome) {
             Fight.Outcome.HIT -> {
                 hits[a]++
+                damage[a] += r.damage
                 if (r.punch.zone == Fight.Zone.HEAD) headHits[a]++ else bodyHits[a]++
                 run[a]++; run[b] = 0
                 if (run[a] > bestStreak[a]) bestStreak[a] = run[a]
@@ -45,7 +49,7 @@ class FightStats {
     }
 
     fun resetGame() {
-        for (a in listOf(punches, hits, headHits, bodyHits, blocked, ducked, dodged, uppercuts, oneTwos, fires, bestStreak, roundsWon, run)) a.fill(0)
+        for (a in listOf(punches, hits, headHits, bodyHits, blocked, ducked, dodged, uppercuts, oneTwos, fires, bestStreak, roundsWon, damage, penalties, run)) a.fill(0)
     }
 
     fun resetSession() { resetGame(); gamesWon.fill(0) }
@@ -135,6 +139,18 @@ class FightMatch(val fight: Fight = Fight()) {
     var rev = 0
         private set
 
+    /** The person stands past the middle line ([FightSpace.over]): "Back to your side!" and a countdown. */
+    val overLine = BooleanArray(2)
+    /** When the countdown started (show ms), -1 = on the own side. */
+    val overSince = longArrayOf(-1L, -1L)
+    /** When the side last paid the penalty (show ms), 0 = never: the screen and the buzzer. */
+    val penaltyAt = LongArray(2)
+    /** The dummy holds its guard until (show ms): it raised it against a person's punch. */
+    private val botGuardUntil = LongArray(2)
+
+    /** The dummy on [side] shows its guard at [tMs] (drawn, and judged on the figures). */
+    fun botGuard(side: Int, tMs: Long) = seats[side].kind == GameSeats.Kind.BOT && tMs < botGuardUntil[side]
+
     fun present(side: Int) = seating.present(side)
     fun playing(side: Int) = seating.playing(side)
     val botSide: BooleanArray get() = seating.botSide
@@ -154,7 +170,7 @@ class FightMatch(val fight: Fight = Fight()) {
     private fun begin(tMs: Long) {
         winner = -1; roundWinner = -1; round = 0
         locked = false
-        fight.reset()
+        fight.reset(); clearSides()
         stats.resetGame()
         for (b in bots) b.reset()
         goAt = tMs + COUNTDOWN_MS
@@ -165,19 +181,33 @@ class FightMatch(val fight: Fight = Fight()) {
         locked = true
         round++
         roundWinner = -1
-        fight.reset()
+        fight.reset(); clearSides()
         for (b in bots) b.reset()
         roundEndsAt = tMs + roundMs
         go(Phase.FIGHT, tMs)
     }
 
     /** Starts a new game now (remote OK, web UI, API). */
-    fun newGame(tMs: Long) { seating.openBots(); begin(tMs) }
+    fun newGame(tMs: Long) { exhibition = false; seating.openBots(); begin(tMs) }
+
+    /**
+     * Two dummies fight one whole game (`POST /api/games/fight?action=demo`): the countdown, hits,
+     * Fire, K.O., rounds and the winner screen can be checked at the wall with nobody playing.
+     * Back to waiting for players when the game is over.
+     */
+    var exhibition = false; private set
+
+    fun exhibition(tMs: Long) {
+        exhibition = true
+        seating.botAll(tMs)
+        begin(tMs)
+    }
 
     fun toJoin(tMs: Long) {
+        exhibition = false
         winner = -1; roundWinner = -1; round = 0
         locked = false
-        fight.reset()
+        fight.reset(); clearSides()
         stats.resetGame()
         seating.openAll()
         go(Phase.JOIN, tMs)
@@ -188,8 +218,14 @@ class FightMatch(val fight: Fight = Fight()) {
      * fighter in view, and not while the two stand too close. Returns the punch (windup starts now).
      */
     fun punch(side: Int, hand: Int, zone: Fight.Zone, uppercut: Boolean, tMs: Long): Fight.Punch? {
-        if (phase != Phase.FIGHT || tooClose || !present(side)) return null
-        return fight.punch(side, hand, zone, uppercut, tMs)?.also { stats.thrown(it); rev++ }
+        // from past the middle line a punch does not count
+        if (phase != Phase.FIGHT || tooClose || !present(side) || overLine[side]) return null
+        return fight.punch(side, hand, zone, uppercut, tMs)?.also {
+            stats.thrown(it); rev++
+            // the dummy sees it coming: a guard some of the time
+            val b = 1 - side
+            if (seats[b].kind == GameSeats.Kind.BOT && bots[b].defense().guard) botGuardUntil[b] = tMs + BOT_GUARD_MS
+        }
     }
 
     /** Test helper: one person (tracks 1 and 2) in each half, no stature. */
@@ -201,10 +237,21 @@ class FightMatch(val fight: Fight = Fight()) {
      * seated people (NaN = unknown / not two people), [defense] = a person's defence at impact. Returns
      * the punches that landed this tick.
      */
-    fun tick(tMs: Long, seen: List<GameSeats.Seen>, apartM: Double, defense: (Int) -> Fight.Defense): List<Fight.Result> {
+    fun tick(tMs: Long, seen: List<GameSeats.Seen>, apartM: Double, defense: (Int) -> Fight.Defense): List<Fight.Result> =
+        tickWith(tMs, seen, apartM, null) { fight.step(tMs) { s -> if (seats[s].kind == GameSeats.Kind.BOT) bots[s].defense() else defense(s) } }
+
+    /**
+     * One tick judged on the figures (owner 2026-10-29): punches land where the drawn fists touch
+     * ([touch], from [FightSpace.touch]); [over] = a seated person stands past the middle line.
+     */
+    fun tick(tMs: Long, seen: List<GameSeats.Seen>, apartM: Double, touch: (Fight.Punch) -> Fight.Touch, over: (Int) -> Boolean): List<Fight.Result> =
+        tickWith(tMs, seen, apartM, over) { fight.land(tMs, touch) }
+
+    private fun tickWith(tMs: Long, seen: List<GameSeats.Seen>, apartM: Double, over: ((Int) -> Boolean)?, land: () -> List<Fight.Result>): List<Fight.Result> {
         seating.update(tMs, seen, locked)
+        if (phase != Phase.FIGHT) overLine.fill(false)
         tooClose = !apartM.isNaN() && apartM < APART_M
-        val anyone = seen.isNotEmpty()
+        val anyone = seen.isNotEmpty() || exhibition
         when (phase) {
             Phase.JOIN -> {
                 if (present(0) && present(1)) begin(tMs)
@@ -219,12 +266,13 @@ class FightMatch(val fight: Fight = Fight()) {
                 if (tMs >= goAt) startRound(tMs)
             }
             Phase.FIGHT -> {
-                if (seating.abandoned(tMs, ABANDON_MS)) { toJoin(tMs); return NONE }
+                if (!exhibition && seating.abandoned(tMs, ABANDON_MS)) { toJoin(tMs); return NONE }
                 seating.fillBots(tMs)
                 for (s in 0..1) if (seats[s].kind == GameSeats.Kind.BOT) {
-                    bots[s].step(tMs)?.let { (h, z) -> fight.punch(s, h, z, false, tMs)?.let { stats.thrown(it) } }
+                    bots[s].step(tMs)?.let { (h, z) -> fight.punch(s, h, z, false, tMs, FightTuning.BOT_WINDUP_MS)?.let { stats.thrown(it) } }
                 }
-                val res = fight.step(tMs) { s -> if (seats[s].kind == GameSeats.Kind.BOT) bots[s].defense() else defense(s) }
+                if (over != null) penalty(tMs, over)
+                val res = land()
                 for (r in res) { stats.landed(r); rev++ }
                 when {
                     fight.ko(0) || fight.ko(1) -> endRound(if (fight.ko(0)) 1 else 0, tMs)
@@ -237,18 +285,45 @@ class FightMatch(val fight: Fight = Fight()) {
                 return res
             }
             Phase.ROUND_OVER -> {
-                if (seating.abandoned(tMs, ABANDON_MS)) { toJoin(tMs); return NONE }
+                if (!exhibition && seating.abandoned(tMs, ABANDON_MS)) { toJoin(tMs); return NONE }
                 seating.fillBots(tMs)
                 if (tMs >= goAt) startRound(tMs)
             }
             Phase.WON -> {
                 if (rematchCountdown(tMs) && !anyone) { toJoin(tMs); return NONE }
                 if (tMs >= nextGameAt) {
+                    if (exhibition) { toJoin(tMs); return NONE }
                     if (present(0) && present(1) || bot && anyone) { seating.botOrOpenEmpty(tMs); begin(tMs) } else toJoin(tMs)
                 }
             }
         }
         return NONE
+    }
+
+    private fun clearSides() { overLine.fill(false); overSince.fill(-1L); penaltyAt.fill(0L); botGuardUntil.fill(0L) }
+
+    /** Milliseconds left in side [s]'s middle-line countdown at [tMs] (-1 = not counting). */
+    fun overLeftMs(s: Int, tMs: Long) = if (overSince[s] < 0) -1L else (FightTuning.OVER_LIMIT_MS - (tMs - overSince[s])).coerceAtLeast(0L)
+
+    /**
+     * Past the middle line (owner 2026-10-29): no Fire, punches don't count, and a countdown of
+     * [FightTuning.OVER_LIMIT_MS]; still over at 0 → [FightTuning.OVER_PENALTY] life, and again.
+     */
+    private fun penalty(tMs: Long, over: (Int) -> Boolean) {
+        for (s in 0..1) {
+            val o = seats[s].kind == GameSeats.Kind.HUMAN && present(s) && over(s)
+            if (o != overLine[s]) { overLine[s] = o; rev++ }
+            if (!o) { overSince[s] = -1L; continue }
+            fight.douse(s)
+            if (overSince[s] < 0) overSince[s] = tMs
+            if (tMs - overSince[s] >= FightTuning.OVER_LIMIT_MS) {
+                fight.drain(s, FightTuning.OVER_PENALTY)
+                stats.penalties[s]++
+                penaltyAt[s] = tMs
+                overSince[s] = tMs
+                rev++
+            }
+        }
     }
 
     private fun endRound(w: Int, tMs: Long) {
@@ -267,6 +342,8 @@ class FightMatch(val fight: Fight = Fight()) {
 
     companion object {
         const val COUNTDOWN_MS = 3000L
+        /** The dummy's guard against a punch lasts this long. */
+        const val BOT_GUARD_MS = 450L
         const val ROUND_MS = 60_000L
         const val ROUND_PAUSE_MS = 4000L
         const val ABANDON_MS = 10_000L

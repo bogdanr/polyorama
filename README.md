@@ -49,6 +49,7 @@ Cheap Android projectors are sold as TVs. Polyorama treats them as pixels.
 | Generative scenes (Ghosts, Cemetery) | **Working** |
 | Photo gallery (Immich) and curated art collections | **Working** |
 | Projector as a Home Assistant light (colour, brightness, shape) | **Working** |
+| Bluetooth devices (speakers, game controllers, BLE MIDI, Muse headband): pair from the web, the phone or the remote | In progress |
 | Synchronized panoramic video (M1) | Coming |
 | More ambient scenes | In progress |
 | Kinect body interaction | Planned |
@@ -104,7 +105,7 @@ Every wall serves the same app on port `8400`, so one address controls the insta
 
 - **Home** shows the current room, running content, projector state, power controls, calibration shortcuts and quick effects.
 - **Library** browses scenes, music visuals, panoramic video, art, photos, stories, games, light, saved shows and projector apps. Search also finds collections and individual visuals. Opening a card shows details; Play is explicit. Music filters do not change playback.
-- **Room** contains Overview, Simple layout, Detailed plan, Devices, Calibrate and Monitor, plus live alignment, sensor views, sound setup and room membership.
+- **Room** contains Overview, Simple layout, Detailed plan, Devices, Calibrate and Monitor, plus live alignment, sensor views, sound setup, Bluetooth devices and room membership.
 - **Studio** provides the mood creation workspace and links to content organization and specialized editors. Focus mode hides general navigation. Art, photo-collection and saved-show drafts survive navigation; art preview on projectors is opt-in.
 - **Remote** points the keys at a projector and provides D-pad, Back, Home, Show projector menu and external media controls.
 - **Settings** contains preferences, connections and media-server setup, access and developer tools. Sections expand as needed; a search helps find controls.
