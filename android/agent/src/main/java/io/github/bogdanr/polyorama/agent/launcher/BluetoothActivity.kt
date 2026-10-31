@@ -295,6 +295,7 @@ class BluetoothActivity : Activity() {
                 c.drawText(d.name.take(36), left + 66f, y, pLabel)
                 pRight.color = when { d.connected -> good; d.state?.startsWith("failed") == true -> Design.ALERT; else -> Design.DIM }
                 c.drawText((when {
+                    d.state == "waiting" -> R.string.bt_st_waiting
                     d.state == "bonding" -> R.string.bt_st_pairing
                     d.state == "connecting" -> R.string.bt_st_connecting
                     d.connected -> R.string.bt_st_connected

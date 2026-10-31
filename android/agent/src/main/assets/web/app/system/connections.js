@@ -1,3 +1,4 @@
+import { Members } from './members.js'
 import { html, useState, useEffect } from '../../vendor/preact-htm.js'
 import { api } from '../core/api.js'
 import { t } from '../core/i18n.js'
@@ -13,5 +14,5 @@ export function Connections(props) {
   useEffect(() => { load() }, [])
   return html`<div class="top"><div><h1>${t('ux_connections')}</h1><p class="sub">${t('photos_server')}</p></div></div>
     <div class="grid setgrid"><${ImmichServerCard} st=${server} urlDef=${url} reload=${load} toast=${props.toast} /></div>
-    <${Settings} ...${props} categories=${['connection']} skip=${['servers']} />`
+    <${Settings} ...${props} categories=${['connection']} skip=${['servers']} /><details class="mediasettings"><summary>${t('setup_connections')}</summary><${Members} ...${props} connectionsOnly=${true}/></details>`
 }

@@ -92,17 +92,20 @@ class FightActivity : Activity() {
 }
 
 /**
- * The arena (plan v4 "Screen"): high in the picture (the players' shadows fall low), the two stick
+ * The arena (plan v4 "Screen"): big while playing (2026-10-31, the projector now throws from the ceiling), the two stick
  * men face to face in their side colours, life bars and round dots on top, the clock in the middle,
  * punch words over the fighters, flames in Fire mode, K.O. No full-screen flashes.
  */
 private class FightView(ctx: Context) : View(ctx) {
     private companion object {
         const val FRAME_NS = 30_000_000L
-        /** An adult fighter's height, share of the screen height. */
-        const val ADULT_H = 0.40f
-        /** The floor line, share of the height. */
-        const val GROUND = 0.62f
+        /** An adult fighter's height, share of the screen height (owner 2026-10-31: 0.40 looked small). */
+        const val ADULT_H = 0.54f
+        /** The floor line, share of the height: the heads stay under the messages at [MSG_Y]. */
+        const val GROUND = 0.84f
+        /** After a match the arena eases back to the small layout: the stats go under its floor. */
+        const val STATS_ADULT_H = 0.40f
+        const val STATS_GROUND = 0.62f
         /** Baseline of the big messages (round, FIGHT!, K.O., winner): between the HUD and the heads. */
         const val MSG_Y = 0.185f
         val RED = Color.rgb(0xFF, 0x3B, 0x30)
@@ -160,6 +163,14 @@ private class FightView(ctx: Context) : View(ctx) {
 
     private fun s(id: Int, vararg a: Any) = context.getString(id, *a)
 
+    /** 0 = the big playing layout, 1 = the small one under the stats; eased in [onDraw]. */
+    private var small = 0f
+    private var smallAt = 0L
+    private var figShare = ADULT_H
+
+    /** An adult fighter's height on screen, px: also the arena's unit across. */
+    private fun fig(h: Float) = h * figShare
+
     override fun onDraw(c: Canvas) {
         c.drawColor(Color.BLACK)
         val g = game ?: (context as? FightActivity)?.attach()
@@ -170,8 +181,16 @@ private class FightView(ctx: Context) : View(ctx) {
         val cols = svc.pong.sideColors(svc.cluster.prefs.wall)
         snapshot(g, now)
 
-        // arena: a floor line at 62 % of the height (high: the players' shadows fall low)
-        val ground = h * GROUND
+        // arena: big while playing, eased back to the small layout for the end-of-match stats
+        val want = if (phase == FightMatch.Phase.WON) 1f else 0f
+        if (small != want) {
+            val step = (now - smallAt).coerceIn(0L, 100L) / Design.PAGE_MS.toFloat()
+            small = if (want > small) minOf(want, small + step) else maxOf(want, small - step)
+        }
+        smallAt = now
+        val ease = 1f - (1f - small) * (1f - small)
+        figShare = ADULT_H + (STATS_ADULT_H - ADULT_H) * ease
+        val ground = h * (GROUND + (STATS_GROUND - GROUND) * ease)
         drawTerrain(c, w, h, ground, cols)
         if (phase == FightMatch.Phase.FIGHT || phase == FightMatch.Phase.COUNTDOWN) drawMiddle(c, w, h, ground, now)
 
@@ -182,7 +201,7 @@ private class FightView(ctx: Context) : View(ctx) {
             val alpha = if (demo && !present[s]) 90 else 255
             // past the middle line: the figure flashes red
             val col = if (!demo && overLine[s] && (now / 150) % 2 == 0L) RED else dim(cols[s], alpha / 255f)
-            drawFighter(c, s, fighterX(s, w, h), ground, h * ADULT_H * fscale[s], col, fire[s] && !demo, now)
+            drawFighter(c, s, fighterX(s, w, h), ground, fig(h) * fscale[s], col, fire[s] && !demo, now)
         }
 
         text.color = Color.WHITE
@@ -192,18 +211,18 @@ private class FightView(ctx: Context) : View(ctx) {
         }
         drawPops(c, w, h, ground, cols, now)
 
-        if (tooClose && phase == FightMatch.Phase.FIGHT) big(c, s(R.string.fight_step_apart), w / 2, h * 0.80f, h * 0.08f, Color.rgb(0xFF, 0x55, 0x55))
+        if (tooClose && phase == FightMatch.Phase.FIGHT) big(c, s(R.string.fight_step_apart), w / 2, ground + h * 0.09f, h * 0.07f, Color.rgb(0xFF, 0x55, 0x55))
         // past the middle line: the countdown over the one who crossed, then the penalty
         if (phase == FightMatch.Phase.FIGHT) for (s in 0..1) {
             val x = fighterX(s, w, h)
             if (overLine[s] && overLeft[s] >= 0) {
                 big(c, s(R.string.fight_back_side), x, ground + h * 0.075f, h * 0.05f, RED)
-                big(c, ((overLeft[s] + 999) / 1000).toString(), x, ground - h * ADULT_H * 1.08f, h * 0.11f, RED)
+                big(c, ((overLeft[s] + 999) / 1000).toString(), x, ground - fig(h) * 1.08f, h * 0.11f, RED)
             }
             val since = now - penaltyAt[s]
             if (penaltyAt[s] != 0L && since in 0L..1400L) {
                 val a = (255 * (1f - since / 1400f)).toInt()
-                big(c, "-${FightTuning.OVER_PENALTY}", x, ground - h * ADULT_H * 0.55f - since / 1400f * h * 0.06f, h * 0.12f, withAlpha(RED, a))
+                big(c, "-${FightTuning.OVER_PENALTY}", x, ground - fig(h) * 0.55f - since / 1400f * h * 0.06f, h * 0.12f, withAlpha(RED, a))
             }
         }
         if (SystemClock.elapsedRealtime() < flashUntil) {
@@ -259,7 +278,7 @@ private class FightView(ctx: Context) : View(ctx) {
 
     /** The floor, the middle line, and how far each stick man may go (its edge and 50 cm past the middle). */
     private fun drawTerrain(c: Canvas, w: Float, h: Float, ground: Float, cols: IntArray) {
-        val u = h * ADULT_H
+        val u = fig(h)
         val x0 = w / 2 - edgeX * u; val x1 = w / 2 + edgeX * u
         line.strokeWidth = h * 0.004f
         line.color = Color.argb(70, 255, 255, 255)
@@ -282,7 +301,7 @@ private class FightView(ctx: Context) : View(ctx) {
      * blinking once they are past it.
      */
     private fun drawMiddle(c: Canvas, w: Float, h: Float, ground: Float, now: Long) {
-        val u = h * ADULT_H
+        val u = fig(h)
         var near = 0f
         var towards = 0 // the half they'd step into: -1 left, 1 right
         for (s in 0..1) {
@@ -362,7 +381,7 @@ private class FightView(ctx: Context) : View(ctx) {
     }
 
     /** Screen x of side [s]'s fighter: where the game placed it ([FightGame.space], adult heights from the middle). */
-    private fun fighterX(s: Int, w: Float, h: Float) = w / 2 + fx[s] * h * ADULT_H
+    private fun fighterX(s: Int, w: Float, h: Float) = w / 2 + fx[s] * fig(h)
 
     private fun drawHud(c: Canvas, w: Float, h: Float, cols: IntArray, now: Long) {
         val top = h * 0.05f; val bh = h * 0.035f
@@ -435,7 +454,7 @@ private class FightView(ctx: Context) : View(ctx) {
         rows += s(R.string.fight_stat_streak) to { s -> st[6][s].toString() }
         rows += s(R.string.fight_stat_fire) to { s -> st[7][s].toString() }
         if (st[8][0] + st[8][1] > 0) rows += s(R.string.fight_stat_penalties) to { s -> st[8][s].toString() }
-        val top = h * (GROUND + 0.075f)
+        val top = h * (STATS_GROUND + 0.075f)
         val step = (h * 0.95f - top) / rows.size
         val size = min(h * 0.036f, step * 0.75f)
         for ((k, row) in rows.withIndex()) {
@@ -482,7 +501,7 @@ private class FightView(ctx: Context) : View(ctx) {
             }
             // over the thrower's head, rising a little, outside the life bars
             val x = fighterX(p.side, w, h) + (if (p.side == 0) -1 else 1) * h * 0.04f
-            val y = ground - h * ADULT_H * 1.05f - age * h * 0.035f
+            val y = ground - fig(h) * 1.05f - age * h * 0.035f
             val col = if (p.kind == "fire") Color.rgb(0xFF, 0x8A, 0x1E) else cols[p.side]
             val a = (255 * (1 - age * age * age)).toInt()
             val size = h * (if (p.kind == "miss" || p.kind == "blocked") 0.045f else 0.065f)

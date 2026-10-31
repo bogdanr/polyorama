@@ -34,8 +34,11 @@ object Hy450 {
     private const val CORNER = "persist.display.keystone_"
     private const val MENU_CORNER = "persist.htc.keystone."
 
-    /** setKeystoreValue's order after the two zooms. */
-    private val CORNERS = listOf("lbx", "lby", "ltx", "lty", "rbx", "rby", "rtx", "rty")
+    /**
+     * setKeystoreValue's order after the two zooms: lb, rb, lt, rt (its dex: p1/p2 -> lbx/lby, p3/p4 ->
+     * rbx/rby, p5/p6 -> ltx/lty, p7/p8 -> rtx/rty). Flat corners hid a wrong order until 2026-10-31.
+     */
+    private val CORNERS = listOf("lbx", "lby", "rbx", "rby", "ltx", "lty", "rtx", "rty")
 
     /** Focus key codes (keycode 317 = up, 318 = down): first press, then every [FOCUS_REPEAT_MS] while held. */
     private const val FOCUS_UP = 2049
@@ -60,15 +63,20 @@ object Hy450 {
 
     fun autoKeystone(): Boolean = Sys.getprop(AUTO_KEYSTONE) == "1"
 
+    /** Flat corners, 100 % zoom, like the firmware's boot path. Null = done, else why not. */
+    fun flatten(ctx: Context): String? = setCorners(ctx, IntArray(CORNERS.size))
+
     /**
-     * Flat corners, 100 % zoom, like the firmware's boot path. The vendor setter runs in a child
-     * process ([KeystoneTool]) so services.jar never loads into the agent. Null = done, else why not.
+     * Corners in [ProjectorKeystone] order (ltx lty rtx rty lbx lby rbx rby, panel pixels), 100 %
+     * zoom. The vendor setter runs in a child process ([KeystoneTool]) so services.jar never loads
+     * into the agent.
      */
-    fun flatten(ctx: Context): String? {
+    fun setCorners(ctx: Context, n: IntArray): String? {
         if (!Sys.HY450) return "not an HY450"
+        val v = ProjectorKeystone.NAMES.zip(n.toList()).toMap()
         val out = try {
             val pb = ProcessBuilder("app_process", "/system/bin", KeystoneTool::class.java.name,
-                "100.0", "100.0", *Array(CORNERS.size) { "0" })
+                "100.0", "100.0", *CORNERS.map { v.getValue(it).toString() }.toTypedArray())
             pb.environment()["CLASSPATH"] = ctx.applicationInfo.sourceDir + ":/system/framework/services.jar"
             pb.redirectErrorStream(true)
             val p = pb.start()
@@ -77,9 +85,9 @@ object Hy450 {
         } catch (e: Exception) {
             return "keystone tool: ${e.javaClass.simpleName}: ${e.message}"
         }
-        // The vendor menu reapplies its own copy when opened: flatten it too.
-        for (c in CORNERS) Sys.setprop(MENU_CORNER + c, "0")
-        return if (keystoneOn()) "keystone still on (${out.lines().lastOrNull().orEmpty()})" else null
+        // The vendor menu reapplies its own copy when opened: flat ones too (its unit for others is unknown).
+        if (n.all { it == 0 }) for (c in CORNERS) Sys.setprop(MENU_CORNER + c, "0")
+        return if (!ProjectorKeystone.current().contentEquals(n)) "keystone not applied (${out.lines().lastOrNull().orEmpty()})" else null
     }
 
     /**

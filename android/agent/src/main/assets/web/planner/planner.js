@@ -16,6 +16,8 @@ import { ResultsPanel, groupWarnings } from './panel-results.js'
 import { ShowMenu, loadShow, saveShow } from './show.js'
 import { liveOverlaps } from './kernel/overlap.js'
 import { PlanSync } from './sync.js'
+import { MatchingPanel } from './matching.js'
+import { displayDoc, authoredDoc, displayWarnings } from './identity.js'
 
 const SAVE_KEY = plannerStorageKey('doc'), HINT_KEY = 'polyorama.planner.hints'
 const store = { get: k => { try { return localStorage.getItem(k) } catch (e) { return null } }, set: (k, v) => { try { localStorage.setItem(k, v) } catch (e) { /* private mode */ } } }
@@ -60,6 +62,34 @@ function App({ init }) {
   const docRef = useRef(init), hist = useRef({ past: [], future: [] })
   const [, force] = useState(0)
   const [sel, setSel] = useState(null)
+  const [identityRoom, setIdentityRoom] = useState(() => { try { return JSON.parse(store.get(plannerStorageKey('identities'))) } catch (_) { return null } })
+  const [identityStale, setIdentityStale] = useState(true)
+  const [matching, setMatching] = useState(false)
+  const [placing, setPlacing] = useState('')
+  const [focusedUnit, setFocusedUnit] = useState('')
+  const placingRef = useRef('')
+  const identityRef = useRef(identityRoom); identityRef.current = identityRoom
+  const viewDoc = useMemo(() => displayDoc(doc, identityRoom?.projectors || []), [doc, identityRoom])
+  useEffect(() => {
+    let dead = false
+    const refresh = async () => {
+      if (document.hidden) return
+      try {
+        const m = await import('./roomlink.js'), room = await m.fetchRoom()
+        if (!dead) { setIdentityRoom(room); setIdentityStale(false); store.set(plannerStorageKey('identities'), JSON.stringify(room)) }
+      } catch (_) { if (!dead) setIdentityStale(true) }
+    }
+    refresh()
+    const timer = setInterval(refresh, 12000)
+    document.addEventListener('visibilitychange', refresh)
+    const message = e => {
+      if (e.origin === location.origin && e.source === parent && e.data?.polyorama === 'planner' && Array.isArray(e.data.projectors)) {
+        setIdentityRoom(old => ({ ...old, projectors: e.data.projectors })); setIdentityStale(false)
+      }
+    }
+    addEventListener('message', message)
+    return () => { dead = true; clearInterval(timer); document.removeEventListener('visibilitychange', refresh); removeEventListener('message', message) }
+  }, [])
   const [tool, setTool] = useState('select')
   const [aim, setAim] = useState(false)
   const [snap, setSnap] = useState(true)
@@ -138,6 +168,9 @@ function App({ init }) {
     setDoc(next)
   }, [])
   const live = useCallback(next => { liveRef.current = true; setDoc(next) }, [])
+  const canvasCommit = (next, before) => commit(authoredDoc(next, docRef.current), authoredDoc(before || docRef.current, docRef.current))
+  const canvasLive = next => live(authoredDoc(next, docRef.current))
+  const canvasCallbacks = useRef(null); canvasCallbacks.current = { commit: canvasCommit, live: canvasLive }
   const undo = () => { const h = hist.current; if (!h.past.length) return; h.future.push(docRef.current); setDoc(h.past.pop()); force(x => x + 1) }
   const redo = () => { const h = hist.current; if (!h.future.length) return; h.past.push(docRef.current); setDoc(h.future.pop()); force(x => x + 1) }
 
@@ -151,7 +184,12 @@ function App({ init }) {
     if (p === 'projector' || p === 'sensor') setModels({ kind: p, target: 'new' })
   }, [])
 
+  const viewRes = useMemo(() => {
+    if (!res) return res
+    return { ...res, projectors: res.projectors.map(p => ({ ...p, name: viewDoc.projectors.find(d => d.id === p.id)?.name || p.name })), warnings: displayWarnings(res.warnings || [], doc, viewDoc) }
+  }, [res, viewDoc])
   const validation = useMemo(() => D.validate(doc), [doc])
+  const viewValidation = useMemo(() => ({ ...validation, warnings: displayWarnings(validation.warnings, doc, viewDoc) }), [validation, viewDoc])
   const scale = useMemo(() => heatScale(res, heat), [res, heat])
 
   // Simulation: after edits (not during drags), debounced.
@@ -193,15 +231,26 @@ function App({ init }) {
   // 2D plan.
   useEffect(() => {
     plan.current = new Plan2D(planEl.current, {
-      live, commit: (d, b) => commit(D.normalize(d), b), select: s => setSel(s), aimAt: p => aimRef.current(p),
+      live: d => canvasCallbacks.current.live(d), commit: (d, b) => canvasCallbacks.current.commit(D.normalize(d), b), place: p => placeRef.current(p), select: s => setSel(s), aimAt: p => aimRef.current(p),
       tool: x => setTool(x), draft: n => setDraftN(n),
     })
     return () => plan.current.destroy()
   }, [])
   const aimRef = useRef(aimAt); aimRef.current = aimAt
+  const placeRef = useRef(null)
+  placeRef.current = point => {
+    const unit = identityRef.current?.projectors?.find(u => u.unit_id === placingRef.current)
+    const current = docRef.current
+    if (!unit || current.projectors.some(p => p.unit === unit.unit_id) || current.projectors.length >= D.MAX_PROJECTORS) return
+    const marker = { ...newDevice(current, 'projector', 'hy300'), x: Math.round(point.x), y: Math.round(point.y), unit: unit.unit_id, name: unit.name }
+    commit(D.normalize({ ...current, projectors: [...current.projectors, marker] }))
+    placingRef.current = ''; setPlacing(''); setTool('select'); setSel({ type: 'projector', id: marker.id })
+  }
+  const placeUnit = unit => { placingRef.current = unit; setPlacing(unit); setView('plan'); setTool('projector-place'); setAim(false) }
+  const openMatching = () => { setMatching(true); setPanelOff(false); setTab('devices'); requestAnimationFrame(() => document.querySelector('.matchpanel')?.scrollIntoView({ block: 'nearest' })) }
   // Live overlaps (V1): recomputed on every doc change, drags included (cached per device pose).
-  const liveOv = useMemo(() => { try { return liveOverlaps(doc, show.hidden) } catch (e) { console.warn(e); return null } }, [doc, show.hidden])
-  useEffect(() => { plan.current.update({ doc, sel, res, tool: aim ? 'aim' : tool, snap, heat, scale, show, live: liveOv }) }, [doc, sel, res, tool, aim, snap, heat, scale, show, liveOv])
+  const liveOv = useMemo(() => { try { return liveOverlaps(viewDoc, show.hidden) } catch (e) { console.warn(e); return null } }, [viewDoc, show.hidden])
+  useEffect(() => { plan.current.update({ doc: viewDoc, sel, res, tool: aim ? 'aim' : tool, snap, heat, scale, show, live: liveOv }) }, [viewDoc, sel, res, tool, aim, snap, heat, scale, show, liveOv])
 
   // 3D view (lazy: three.js loads only here; no WebGL 2 → plan only).
   useEffect(() => {
@@ -209,24 +258,45 @@ function App({ init }) {
     import('./scene3d.js').then(m => {
       if (dead) return
       if (!m.webgl2Available()) { setNo3d(true); window.__planner3d = 'none'; return }
-      scene.current = new m.Scene3D(sceneEl.current, { select: s => setSel(s), aimAt: p => aimRef.current(p), live, commit: (d, b) => commit(D.normalize(d), b) })
+      scene.current = new m.Scene3D(sceneEl.current, { select: s => setSel(s), aimAt: p => aimRef.current(p), live: d => canvasCallbacks.current.live(d), commit: (d, b) => canvasCallbacks.current.commit(D.normalize(d), b) })
       force(x => x + 1)
     }).catch(e => { console.warn('3D view', e); setNo3d(true) })
     return () => { dead = true; scene.current?.destroy() }
   }, [])
-  useEffect(() => { scene.current?.update({ doc, sel, res, heat, scale, aim, tmode, show, live: liveOv }) })
+  useEffect(() => { scene.current?.update({ doc: viewDoc, sel, res, heat, scale, aim, tmode, show, live: liveOv }) })
   useEffect(() => { scene.current?.setView(cam) }, [cam, scene.current])
   useEffect(() => { requestAnimationFrame(() => { plan.current?.resize(); scene.current?.resize() }) }, [view])
 
   // Ready/idle flags for the headless screenshots.
   useEffect(() => {
-    window.__planner = { plan: plan.current, scene: scene.current, doc: () => docRef.current, commit: d => commit(D.normalize(d)), undoDepth: () => hist.current.past.length }   // headless UI tests
+    window.__planner = { plan: plan.current, scene: scene.current, doc: () => docRef.current, commit: d => commit(D.normalize(d)), undoDepth: () => hist.current.past.length, selected: () => sel, select: s => setSel(s) }   // headless UI tests
     window.__plannerReady = !!(scene.current || no3d)
     window.__plannerIdle = !busy && (validation.errors.length > 0 || doc.room.corners.length < 3 || !!res)
   })
 
   useEffect(() => { if (!sel || (sel.type !== 'projector' && sel.type !== 'sensor')) setAim(false) }, [sel])
 
+  const requestedUnit = useRef('')
+  // Setup and the physical plan select the same linked projector. No geometry is edited here.
+  useEffect(() => {
+    if (!EMBED) return
+    const f = e => {
+      if (e.origin !== location.origin || e.source !== parent || e.data?.polyorama !== 'planner') return
+      if (e.data.unit && e.data.unit !== requestedUnit.current) { requestedUnit.current = e.data.unit; setFocusedUnit(e.data.unit); const p = docRef.current.projectors.find(p => p.unit === e.data.unit); setSel(p ? { type: 'projector', id: p.id } : null); if (!p) setMatching(true) }
+    }
+    addEventListener('message', f); return () => removeEventListener('message', f)
+  }, [])
+  useEffect(() => {
+    if (!EMBED || sel?.type !== 'projector') return
+    const p = doc.projectors.find(p => p.id === sel.id)
+    if (p?.unit) { requestedUnit.current = p.unit; setFocusedUnit(p.unit); parent.postMessage({ polyorama: 'planner-selected', unit: p.unit }, location.origin) }
+  }, [sel?.id, doc.projectors])
+  useEffect(() => {
+    if (!EMBED || !requestedUnit.current) return
+    const p = doc.projectors.find(p => p.unit === requestedUnit.current)
+    if (p && (sel?.type !== 'projector' || sel?.id !== p.id)) setSel({type:'projector',id:p.id})
+  }, [doc.projectors.map(p => p.id + ':' + (p.unit || '')).join('|')])
+  useEffect(() => { if (EMBED) parent.postMessage({polyorama:'planner-ready'},location.origin) }, [])
   // Keyboard shortcuts.
   useEffect(() => {
     const onKey = e => {
@@ -234,7 +304,7 @@ function App({ init }) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return }
       if (typing) return
-      if (e.key === 'Escape') { if (models) { setModels(null); return } if (fileOpen) { setFileOpen(false); return } if (tool === 'draw') plan.current.cancelDraft(); setAim(false); setTool('select'); setSel(null) }
+      if (e.key === 'Escape') { if (models) { setModels(null); return } if (fileOpen) { setFileOpen(false); return } if (tool === 'draw') plan.current.cancelDraft(); setAim(false); setTool('select'); placingRef.current = ''; setPlacing(''); setSel(null) }
       else if (devSel && nudge(e)) e.preventDefault()
       else if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); deleteSel() }
       else if (e.key === 'd') setTool(tool === 'draw' ? 'select' : 'draw')
@@ -357,6 +427,7 @@ function App({ init }) {
       ${EMBED && doc.name && html`<span class="docname">${doc.name}</span>`}
       <${SyncChip} />
       <div class="acts">
+        ${identityRoom && html`<${Btn} kind="sm" onClick=${openMatching}>${t('match_title')}<//>`}
         ${onUnitOk && hasRoom && html`<${Btn} kind="pri sm" title=${t('apply_tip_short')} onClick=${openApply}>${t('apply_walls_btn')}<//>`}
         <${Btn} kind="ic" title=${t('undo') + ' (Ctrl+Z)'} disabled=${!hist.current.past.length} onClick=${undo}>↶<//>
         <${Btn} kind="ic" title=${t('redo') + ' (Ctrl+Y)'} disabled=${!hist.current.future.length} onClick=${redo}>↷<//>
@@ -404,7 +475,8 @@ function App({ init }) {
           <${Btn} kind="pri sm" disabled=${draftN < 3} onClick=${() => plan.current.closeDraft()}>${t('draw_close')}<//>
           <${Btn} kind="sm" onClick=${() => { plan.current.cancelDraft(); setTool('select') }}>${t('draw_cancel')}<//>
         </form>`}
-        ${showHint && html`<div class="hint">${t(hintKey)}${tool === 'select' && !aim && html` <button class="lnk" onClick=${() => { setHints(false); store.set(HINT_KEY, 'off') }}>${t('dismiss')}</button>`}</div>`}
+        ${placing && html`<div class="hint" role="status">${t('match_place')} <${Btn} kind="sm" onClick=${() => { placingRef.current = ''; setPlacing(''); setTool('select') }}>${t('cancel')}<//></div>`}
+        ${showHint && !placing && html`<div class="hint">${t(hintKey)}${tool === 'select' && !aim && html` <button class="lnk" onClick=${() => { setHints(false); store.set(HINT_KEY, 'off') }}>${t('dismiss')}</button>`}</div>`}
         ${startCards}
       </section>
       <section class="pane three">
@@ -421,17 +493,18 @@ function App({ init }) {
     <aside class="panel">
       <nav class="tabs"><${Seg} value=${tab} onChange=${setTab} options=${[['room', t('tab_room')], ['devices', t('tab_devices')], ['results', html`${t('tab_results')}${nWarn ? html` <b class="wcount">${nWarn} ⚠</b>` : ''}`]]} /></nav>
       ${differ && html`<div class="conflict differ"><b>${t('walls_differ', { n: differ.diff.length })}</b>
-        <span class="dim small">${t('walls_differ_tip', { names: differ.diff.map(x => x.name || x.unit) })}</span>
+        <span class="dim small">${t('walls_differ_tip', { names: differ.diff.map(x => x.name || x.unit) })}</span><a class="btn sm" href="../index.html#/room/setup?view=pictures" target="_top">${t('match_picture_link')}</a>
         <div class="btns"><${Btn} kind="sm" onClick=${() => setDiffer(null)}>${t('walls_keep_plan')}<//>
         <${Btn} kind="pri sm" onClick=${() => { commit(differ.mod.followWalls(docRef.current, differ.room, differ.diff)); setDiffer(null) }}>${t('walls_follow')}<//></div></div>`}
       ${sync.state === 'conflict' && html`<div class="conflict"><b>${t('sync_conflict')}</b><span class="dim small">${t('sync_conflict_tip')}</span>
         <div class="btns"><${Btn} kind="sm" onClick=${() => sync.keepMine(docRef.current)}>${t('sync_keep_mine')}<//>
         <${Btn} kind="pri sm" onClick=${() => loadDoc(sync.takeTheirs(), false)}>${t('sync_take_theirs')}<//></div></div>`}
       <div class="scroll">
-        <${SelectionPanel} doc=${doc} sel=${sel} setSel=${setSel} commit=${commit} live=${live} aim=${aim} setAim=${setAim} res=${res} openModels=${openModels} />
+        <${MatchingPanel} activeUnit=${focusedUnit} doc=${doc} room=${identityRoom} commit=${commit} sel=${sel} setSel=${setSel} place=${placeUnit} open=${matching} setOpen=${setMatching} disabled=${sync.state === 'conflict'} stale=${identityStale}/>
+        <${SelectionPanel} identities=${identityRoom?.projectors || []} openMatching=${openMatching} doc=${doc} sel=${sel} setSel=${setSel} commit=${commit} live=${live} aim=${aim} setAim=${setAim} res=${res} openModels=${openModels} />
         ${tab === 'room' && html`<${RoomPanel} doc=${doc} commit=${commit} tool=${tool} setTool=${setTool} plan=${plan.current} />`}
-        ${tab === 'devices' && html`<${DevicesPanel} doc=${doc} commit=${commit} sel=${sel} setSel=${setSel} openModels=${openModels} show=${show} setShow=${setShow} live=${liveOv} />`}
-        ${tab === 'results' && html`<${ResultsPanel} doc=${doc} res=${res} busy=${busy} validation=${validation} heat=${heat} setHeat=${setHeat} scale=${scale} setSel=${setSel} commit=${commit} />`}
+        ${tab === 'devices' && html`<${DevicesPanel} identities=${identityRoom?.projectors || []} doc=${doc} commit=${commit} sel=${sel} setSel=${setSel} openModels=${openModels} show=${show} setShow=${setShow} live=${liveOv} />`}
+        ${tab === 'results' && html`<${ResultsPanel} doc=${viewDoc} res=${viewRes} busy=${busy} validation=${viewValidation} heat=${heat} setHeat=${setHeat} scale=${scale} setSel=${setSel} commit=${canvasCommit} />`}
       </div>
     </aside>
     ${models && (models.kind === 'projector' || models.kind === 'sensor') && html`<${ModelPicker} kind=${models.kind} doc=${doc} current=${curModel}

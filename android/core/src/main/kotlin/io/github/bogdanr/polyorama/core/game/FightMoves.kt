@@ -4,6 +4,7 @@ import io.github.bogdanr.polyorama.core.kinect.BodyEvent
 import io.github.bogdanr.polyorama.core.kinect.BodyFrame.Staples
 import io.github.bogdanr.polyorama.core.kinect.BodyPerson
 import kotlin.math.hypot
+import kotlin.math.min
 import kotlin.math.sign
 
 /** Move thresholds (plan v4, 2.2); room metres, tuned at the wall (5.3). */
@@ -26,6 +27,22 @@ object MoveTuning {
     var stepAway = 0.5f
     /** Moving away right now at this pelvis speed also counts, m/s. */
     var stepBackSpeed = 0.7f
+}
+
+/** Profile punches ([FightMoves.profilePunches]), metres and ms. */
+object PunchTuning {
+    /** The fist moved forward at least this much... */
+    var gainM = 0.15f
+    /** ...within this long... */
+    var windowMs = 250L
+    /** ...and is now this far in front of the neck. */
+    var outM = 0.30f
+    /** It must come back this much before the next punch from that fist. */
+    var backM = 0.10f
+    /** A fist at most this far under the neck is a head punch (a hook lands at shoulder height). */
+    var highBelowNeckM = 0.12f
+    /** A punch starts above the waist: hands reaching down while crouched are not punches. */
+    var aboveHipM = 0.30f
 }
 
 /**
@@ -53,6 +70,12 @@ class FightMoves {
     /** How deep the crouch is, 0 (standing) .. 1 (head at 3/4 of the stature or lower). */
     var crouch = 0f; private set
 
+    // profile punches ([profilePunches]): per fist, its recent forward places and whether it is out
+    private val histA = Array(2) { FloatArray(HIST) }
+    private val histT = Array(2) { LongArray(HIST) }
+    private val histN = IntArray(2)
+    private val out = BooleanArray(2)
+
     private var guardSeenAt = Long.MIN_VALUE / 2
     private var stepBackUntil = Long.MIN_VALUE / 2
 
@@ -68,6 +91,40 @@ class FightMoves {
      * One frame of [p] at [tMs] with this frame's [events] (any person's; others are skipped).
      * [oppX]/[oppZ] = the opponent's floor position (NaN = none, e.g. the dummy). Returns the punches.
      */
+    /**
+     * Punches read from the fighter's profile ([FightProfile], owner 2026-10-31: the ceiling Kinect sees a
+     * hand point in 1 frame of 8, so most punches never made a FLICK): a fist that shot forward by
+     * [PunchTuning.gainM] within [PunchTuning.windowMs] and is now [PunchTuning.outM] in front of the
+     * neck. One punch per stretch: the fist must come back by [PunchTuning.backM] first. Head when the
+     * fist is at the neck's height or above. Hand: lead fist = 1, rear = 0 (the figure's front and back
+     * arms, where the hit is judged).
+     */
+    fun profilePunches(prof: FightProfile, tMs: Long): List<PunchMove> {
+        if (!prof.valid) { histN.fill(0); out.fill(false); return emptyList() }
+        val res = ArrayList<PunchMove>(1)
+        for (k in 0..1) {
+            val f = prof.fist[k]
+            val a = f[0] - prof.neck[0]
+            val n = histN[k]
+            if (n == HIST) { System.arraycopy(histA[k], 1, histA[k], 0, HIST - 1); System.arraycopy(histT[k], 1, histT[k], 0, HIST - 1) }
+            val i = min(n, HIST - 1)
+            histA[k][i] = a; histT[k][i] = tMs; histN[k] = min(n + 1, HIST)
+            var lo = a
+            for (j in 0 until histN[k]) if (tMs - histT[k][j] <= PunchTuning.windowMs && histA[k][j] < lo) lo = histA[k][j]
+            if (out[k]) {
+                var hi = a
+                for (j in 0 until histN[k]) if (tMs - histT[k][j] <= PunchTuning.windowMs * 2 && histA[k][j] > hi) hi = histA[k][j]
+                if (hi - a >= PunchTuning.backM || a < PunchTuning.outM * 0.5f) out[k] = false
+            } else if (prof.fistSeen[k] && a >= PunchTuning.outM && a - lo >= PunchTuning.gainM &&
+                f[1] >= prof.pelvis[1] + PunchTuning.aboveHipM) {
+                out[k] = true
+                val high = f[1] >= prof.neck[1] - PunchTuning.highBelowNeckM
+                res.add(PunchMove(if (k == 0) 1 else 0, if (high) Fight.Zone.HEAD else Fight.Zone.BODY, false, tMs))
+            }
+        }
+        return res
+    }
+
     fun update(p: BodyPerson, events: List<BodyEvent>, tMs: Long, oppX: Float = Float.NaN, oppZ: Float = Float.NaN): List<PunchMove> {
         val shoulderY = shoulderY(p)
         val head = p.head
@@ -131,6 +188,9 @@ class FightMoves {
     }
 
     companion object {
+        /** Fist places kept per fist for [profilePunches]. */
+        private const val HIST = 12
+
         /** The person's shoulder line, room y (m); NaN = unknown. */
         fun shoulderY(p: BodyPerson): Float {
             val a = p.points[Staples.SHOULDER0]; val b = p.points[Staples.SHOULDER1]

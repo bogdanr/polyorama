@@ -5,7 +5,7 @@ import { accentVar, dur } from '../core/ui.js'
 
 // ---- Members (cluster plan C6.4) --------------------------------------------------------------------
 
-export function Members({ toast, reload }) {
+export function Members({ toast, reload, connectionsOnly = false }) {
   const [m, setM] = useState(null)
   const [addr, setAddr] = useState('')
   const [step, setStep] = useState('ip')  // ip -> code
@@ -46,7 +46,7 @@ export function Members({ toast, reload }) {
   return html`
     <div class="top"><div><h1>${t('web_pg_units')}</h1><p class="sub">${t('web_cluster')} · ${m?.cluster_id || ''}</p></div></div>
 
-    <h2>${t('web_rooms') || 'Rooms'}</h2>
+    ${!connectionsOnly && html`    <h2>${t('web_rooms') || 'Rooms'}</h2>
     <div class="card"><div class="form">
       <div class="grid">${(m?.rooms || []).map(r => html`<div class="row" style="justify-content:space-between">
         <span><b>${r.name}</b></span>
@@ -57,14 +57,15 @@ export function Members({ toast, reload }) {
         <input value=${newRoom} placeholder="Living room" onInput=${e => setNewRoom(e.target.value)} style="flex:1;min-width:150px" />
         <button class="btn" disabled=${busy || !newRoom.trim()} onClick=${createRoom}>${t('web_add')}</button></div></label>
     </div></div>
+`}
 
     <div class="grid">${(m?.members || []).slice().sort((a, b) => a.wall - b.wall).map(x => html`<div class=${'card wall' + (x.online ? '' : ' off') + (x.self ? ' lit' : '')} style=${`--accent:${accentVar(x.wall)}`}>
       <div class="head"><div class="num">${x.wall + 1}</div><div><div class="title">${x.name}</div>
         <div class="meta">${x.addr} · ${x.unit_id}</div></div></div>
       <div class="row">${x.online ? html`<span class="pill on">online</span>` : html`<span class="pill alert">${t('web_offline')}</span>`}
         ${x.self ? html`<span class="pill">${t('web_this_wall')}</span>` : html`<span class="muted" style="font-size:13px">${t('web_last_seen', ago(x.last_seen_ms))}</span>`}</div>
-      <label class="f">${t('web_room') || 'Room'}<select value=${x.room} disabled=${busy} onChange=${e => assign(x.unit_id, e.target.value)}>
-        ${(m?.rooms || []).map(r => html`<option value=${r.id}>${r.name}</option>`)}</select></label>
+      ${!connectionsOnly && html`      <label class="f">${t('web_room') || 'Room'}<select value=${x.room} disabled=${busy} onChange=${e => assign(x.unit_id, e.target.value)}>
+        ${(m?.rooms || []).map(r => html`<option value=${r.id}>${r.name}</option>`)}</select></label>`}
       <div class="meta">${(x.version || '').replace(/^0\.1-agent-?/, '')}${versions.size > 1 ? html` <span class="pill warn">${t('web_version_mismatch')}</span>` : ''}</div>
       ${!x.self && html`<div class="row"><button class="btn small danger" disabled=${busy} onClick=${() => remove(x)}>${t('web_remove')}</button></div>`}
     </div>`)}</div>

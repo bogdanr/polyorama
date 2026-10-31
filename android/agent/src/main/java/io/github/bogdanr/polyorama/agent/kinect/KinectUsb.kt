@@ -153,6 +153,32 @@ object KinectUsb {
         return Handle(camFd, motorFd, audioFd, conns)
     }
 
+    /** The microphones' own connection (opened apart from the camera: their part re-enumerates). */
+    class Mic(val fd: Int, val name: String, private val conn: UsbDeviceConnection) {
+        fun close() { runCatching { conn.close() } }
+    }
+
+    /**
+     * The audio part's fd for the microphones, or null while there is none, its permission dialog is
+     * pending or was denied. After the firmware upload the part comes back under a new name: [forget]
+     * the old one, and the next call asks for the new one (one more dialog).
+     */
+    fun openMic(ctx: Context): Mic? {
+        val m = usb(ctx) ?: return null
+        val d = runCatching { m.deviceList.values.firstOrNull { isKinect(it) && it.productId in AUDIO } }.getOrNull() ?: return null
+        if (!ensurePermission(ctx, listOf(d))) return null
+        val c = openOne(m, d) ?: return null
+        log("mic fd=${c.fileDescriptor} (${d.deviceName})")
+        return Mic(c.fileDescriptor, d.deviceName, c)
+    }
+
+    /** Forget [name]'s cached permission state (the device it named is gone). */
+    fun forget(name: String) {
+        synchronized(granted) { granted.remove(name) }
+        synchronized(deniedUntil) { deniedUntil.remove(name) }
+        synchronized(askedAt) { askedAt.remove(name) }
+    }
+
     /** Forget cached permission state (a replug gives a new device name). */
     fun reset() {
         synchronized(granted) { granted.clear() }

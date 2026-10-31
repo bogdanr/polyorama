@@ -275,3 +275,15 @@ tbody tr { cursor: pointer; } tbody tr:hover { background: #151719; }
 /* Folded side panel (wide screens): the views take the whole width. */
 @media (min-width: 761px) { .app.nopanel { grid-template-columns: 1fr 0; } .app.nopanel > .panel { display: none; } }
 @media (max-width: 760px) { .paneltoggle { display: none; } }
+
+/* Real projector identity stays readable alongside authored physical geometry. */
+.matchpanel{margin:10px 0 16px;border:1px solid var(--line,#34404d);border-radius:12px;padding:12px;background:rgba(127,140,160,.04)}
+.matchpanel>summary{font-weight:650;cursor:pointer;min-height:28px;line-height:28px}
+.matchpanel>summary span{float:right;font-variant-numeric:tabular-nums}
+.matchrow{margin-top:12px;padding:12px 0;border-top:1px solid rgba(140,160,180,.18)}
+.matchrow.active{box-shadow:inset 3px 0 var(--identity);padding-left:10px}
+.matchhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.matchunit{display:flex;align-items:center;gap:10px;min-width:0;background:none;border:0;color:inherit;text-align:left;padding:0;cursor:pointer}
+.matchunit:disabled{opacity:1;cursor:default}.matchunit span{display:grid;gap:3px;min-width:0}.matchunit small{font-size:11px;color:#99a6b9}.matchunit strong{overflow-wrap:anywhere}
+.matchnumber{display:grid;place-items:center;flex:0 0 30px;height:30px;border:1px solid var(--identity);color:var(--identity);border-radius:8px;font-size:16px}
+.matchrow .f{display:grid;gap:6px}.matchrow select{width:100%;min-width:0}.matchrow .btns{flex-wrap:wrap}.matchconfirm{padding:10px;border:1px solid #FFB54A;border-radius:8px;margin-top:10px}.matchconfirm p{font-size:12px}

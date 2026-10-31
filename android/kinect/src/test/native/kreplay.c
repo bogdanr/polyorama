@@ -10,6 +10,7 @@
  * A "KDR1" file (raw depth recorder, POST /api/kinect/depth-record, plan stick-fight SF7) holds every
  * packed 640x480 frame, so the whole v2 pipeline runs (grid + full-resolution windows):
  *   kreplay <file.kdr> [--jsonl]   a summary, or one JSON line per frame with every staple point
+ *   kreplay <file.kdr> --rec2 <out>  plus the unit's body records (u32 length + kb_record2), for FightReplayTool
  */
 #include "../../main/cpp/kbody.h"
 #include <stdio.h>
@@ -37,7 +38,7 @@ static int cmp_fidx(const void *a, const void *b) {
     return x < y ? -1 : x > y;
 }
 
-static int kdr(FILE *f, int jsonl) {
+static int kdr(FILE *f, int jsonl, FILE *rec) {
     uint32_t ver, has_bg; float pf[3];
     static uint16_t lut[2048], bgg[KB_N], grid[KB_N];
     static uint8_t packed[KB_DEPTH_PACKED_BYTES + KB_PAD];
@@ -82,6 +83,11 @@ static int kdr(FILE *f, int jsonl) {
         step_sum += now_ms() - t0;
         frames++;
         if (!ok) continue;
+        if (rec) { /* the unit's own body records ("KBF" + "KBX2"), length-prefixed, for the Kotlin replay */
+            static uint8_t rb[65536];
+            uint32_t n2 = (uint32_t)kb_record2(&r, 0, rb, sizeof rb);
+            fwrite(&n2, 4, 1, rec); fwrite(rb, 1, n2, rec);
+        }
         for (int i = 0; i < r.count; i++) {
             persons++;
             for (int k = 0; k < KB_PTS; k++) if (r.p[i].pt[k].conf > 0) seen[k]++;
@@ -128,7 +134,12 @@ int main(int argc, char **argv) {
     for (;;) {
         uint32_t magic, seq; int64_t t; float pitch, mount;
         if (fread(&magic, 4, 1, f) != 1) break;
-        if (frames == 0 && magic == KDR_MAGIC) return kdr(f, argc > 2 && !strcmp(argv[2], "--jsonl"));
+        if (frames == 0 && magic == KDR_MAGIC) {
+            FILE *rec = argc > 3 && !strcmp(argv[2], "--rec2") ? fopen(argv[3], "wb") : NULL;
+            int rc = kdr(f, argc > 2 && !strcmp(argv[2], "--jsonl"), rec);
+            if (rec) fclose(rec);
+            return rc;
+        }
         if (magic != MAGIC) { fprintf(stderr, "bad magic at frame %d\n", frames); return 1; }
         if (fread(&seq, 4, 1, f) != 1 || fread(&t, 8, 1, f) != 1 || fread(&pitch, 4, 1, f) != 1 ||
             fread(&mount, 4, 1, f) != 1 || fread(grid, 2, KB_N, f) != KB_N) {

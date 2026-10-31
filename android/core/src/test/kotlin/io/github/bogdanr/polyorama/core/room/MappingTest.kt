@@ -155,6 +155,21 @@ class MappingTest {
     }
 
     @Test
+    fun backWallMovePreservesMappingAndSupportsSnapshotUndo() {
+        val before = advanced()
+        val snapshot = before.encode()
+        val moved = Arrange.resolve(Arrange.place(before, u1, Surface.BACK, 0, 0, false, null), units)
+        assertEquals(Surface.BACK, moved.spot(u1)!!.surface)
+        assertEquals(before.spot(u2)!!.surface, moved.spot(u2)!!.surface)
+        assertEquals(before.mapping.features, moved.mapping.features)
+        assertEquals(before.mapping.calibs, moved.mapping.calibs)
+        // Another wall, same kind and turn: the corners still fit the light on the wall (owner 2026-10-31).
+        assertEquals(Alignment.FINE_TUNED, moved.mapping.alignment(geo(moved), u1))
+        val restored = Room.decode(snapshot)
+        assertEquals(Alignment.FINE_TUNED, restored.mapping.alignment(geo(restored), u1))
+    }
+
+    @Test
     fun movingInEasyMakesItStaleAndMovingBackRestoresIt() {
         val r = advanced()
         assertEquals(Alignment.FINE_TUNED, r.mapping.alignment(geo(r), u1))
@@ -165,6 +180,18 @@ class MappingTest {
         assertEquals(1.0, Warp.shade(mesh, 64, 36, 0, 0, white))
         val back = Arrange.resolve(Arrange.place(moved, u1, Surface.FRONT, 0, 0, false, null), units)
         assertEquals(Alignment.FINE_TUNED, back.mapping.alignment(geo(back), u1))
+    }
+
+    @Test
+    fun anotherWallOrNewNeighboursKeepTheTuning() {
+        val r = advanced()
+        for (surface in listOf(Surface.LEFT, Surface.BACK, Surface.RIGHT)) {
+            val moved = Arrange.resolve(Arrange.place(r, u1, surface, 0, 0, false, null), units)
+            for (u in listOf(u1, u2)) assertEquals(r.mapping.alignment(geo(r), u), moved.mapping.alignment(geo(moved), u), "$surface $u")
+        }
+        assertTrue(Mapping.samePlace("front:0:-:-:-:-", "back:0:2222:-:-:-"))
+        assertTrue(!Mapping.samePlace("front:0:-:-:-:-", "front:90:-:-:-:-"))
+        assertTrue(!Mapping.samePlace("front:0:-:-:-:-", "floor:0:-:-:-:-"))
     }
 
     @Test
@@ -214,6 +241,56 @@ class MappingTest {
             val want = content((x + 0.5) / 32, (y + 0.5) / 18)
             assertTrue(abs(Warp.shade(mesh, 32, 18, x, y, content) - want) < 1e-3, "pixel $x,$y")
         }
+    }
+
+    /** [u1] fine-tuned with its whole picture's corners (TL, TR, BR, BL) at [q]. */
+    private fun keystoned(q: List<Pt>): Room {
+        val r = Advanced.tune(easy(), geo(easy()), u1, true, "")
+        val c = r.mapping.calib(u1)!!
+        return r.copy(mapping = r.mapping.with(c.withPin(Pin.of(Pin.WHOLE, q))))
+    }
+    private val trapezoid = listOf(Pt(0.0, 0.0), Pt(1.0, 0.0), Pt(0.94, 0.998), Pt(0.077, 0.998))
+
+    @Test
+    fun inverseUndoesTheMap() {
+        for (q in listOf(trapezoid, listOf(Pt(0.1, 0.05), Pt(0.9, 0.0), Pt(1.0, 1.0), Pt(0.0, 0.9)), Warp.defaultCorners(0),
+            listOf(Pt(0.1, 0.1), Pt(0.9, 0.1), Pt(0.9, 0.9), Pt(0.1, 0.9)))) {
+            val h = Homography.square(q)
+            val inv = assertNotNull(Homography.inverse(q))
+            for (a in listOf(0.0, 0.3, 0.5, 1.0)) for (b in listOf(0.0, 0.25, 0.8, 1.0))
+                assertTrue(close(inv(h.map(a, b)), Pt(a, b), 1e-9), "$q $a,$b")
+        }
+        assertNull(Homography.inverse(listOf(Pt(0.0, 0.0), Pt(1.0, 0.0), Pt(0.2, 0.2), Pt(0.0, 1.0)))) // concave
+    }
+
+    @Test
+    fun keystoneTargetOnlyForFourCornersOnThePanel() {
+        val r = keystoned(trapezoid)
+        assertEquals(trapezoid, Warp.keystoneTarget(geo(r), r.mapping, u1))
+        assertNull(Warp.keystoneTarget(geo(r), r.mapping, u2)) // not tuned
+        assertNull(Warp.keystoneTarget(geo(keystoned(Warp.defaultCorners(0))), keystoned(Warp.defaultCorners(0)).mapping, u1)) // flat
+        val out = keystoned(listOf(Pt(-0.1, 0.0), Pt(1.0, 0.0), Pt(1.0, 1.0), Pt(0.0, 1.0)))
+        assertNull(Warp.keystoneTarget(geo(out), out.mapping, u1)) // beyond the panel: ours only
+        val bent = r.copy(mapping = r.mapping.with(r.mapping.calib(u1)!!.withPin(r.mapping.calib(u1)!!.pin(Pin.WHOLE)!!.regrid(2, 2))))
+        assertNull(Warp.keystoneTarget(geo(bent), bent.mapping, u1)) // a grid: ours only
+        val stale = Warp.keystoneTarget(geo(r), r.mapping.copy(calibs = r.mapping.calibs.map { it.copy(bumped = true) }), u1)
+        assertNull(stale)
+    }
+
+    @Test
+    fun projectorKeystoneOnThePinLeavesOurPictureFlat() {
+        val r = keystoned(trapezoid)
+        val mesh = assertNotNull(Warp.mesh(geo(r), r.mapping, u1, 32, 18, projector = trapezoid))
+        val content = { u: Double, v: Double -> 0.2 + 0.5 * u + 0.3 * v }
+        for (y in 0 until 18) for (x in 0 until 32) {
+            val want = content((x + 0.5) / 32, (y + 0.5) / 18)
+            assertTrue(abs(Warp.shade(mesh, 32, 18, x, y, content) - want) < 1e-3, "pixel $x,$y")
+        }
+        // An old projector keystone and a new pin: ours bends by the difference, the panel point lands on the pin.
+        val old = listOf(Pt(0.0, 0.0), Pt(1.0, 0.0), Pt(0.97, 1.0), Pt(0.03, 1.0))
+        val m2 = assertNotNull(Warp.mesh(geo(r), r.mapping, u1, 32, 18, projector = old))
+        val first = Pt(m2[0].toDouble(), m2[1].toDouble()) // the picture's (0,0) in our panel
+        assertTrue(close(Homography.square(old).map(first.x, first.y), trapezoid[0], 1e-6))
     }
 
     @Test

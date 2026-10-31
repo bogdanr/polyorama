@@ -16,8 +16,8 @@ export function Num({ label, value, onChange, step = 1, min, max, unit, disabled
   </label>`
 }
 
-export function Text({ label, value, onChange, placeholder }) {
-  return html`<label class="f"><span>${label}</span><span class="in"><input type="text" value=${value} placeholder=${placeholder || ''} onChange=${e => onChange(e.target.value)} /></span></label>`
+export function Text({ label, value, onChange, placeholder, disabled }) {
+  return html`<label class="f"><span>${label}</span><span class="in"><input type="text" value=${value} disabled=${disabled} placeholder=${placeholder || ''} onChange=${e => onChange(e.target.value)} /></span></label>`
 }
 
 export function Sel({ label, value, options, onChange }) {

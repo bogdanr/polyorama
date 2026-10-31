@@ -100,7 +100,7 @@ class FightSpace {
      * Side [s]'s tracked joints from [p] ([leadMs] = the display's prediction), at [nowMs] (any clock,
      * for the fade). Returns the smoothed pelvis room x for [place].
      */
-    fun track(s: Int, p: BodyPerson, leadMs: Float, nowMs: Long): Float {
+    fun track(s: Int, p: BodyPerson, leadMs: Float, nowMs: Long, prof: FightProfile? = null): Float {
         val first = trackAt[s] == NEVER
         val dt = if (first) 0f else ((nowMs - trackAt[s]) / 1000f).coerceIn(0f, 0.2f)
         trackAt[s] = nowMs
@@ -157,6 +157,25 @@ class FightSpace {
             put(FightPose.T_HAND0 + h, tr) { q ->
                 val out = reach(q[0] - shX, q[2] - shZ, dir, known, fx, fz)
                 shFwd + (out / st / ARM_REACH).coerceIn(-REACH_GAIN_MAX, REACH_GAIN_MAX) * FIG_ARM
+            }
+        }
+        // The profile read from the outline ([FightProfile]), when it has this frame: head, neck and fists
+        // as the person holds them, lead fist = the figure's front arm (never crossing). Not predicted:
+        // its 1€ filter is the smoothing.
+        if (prof != null && prof.valid && !prof.head[0].isNaN()) {
+            fun putP(j: Int, a: Float, y: Float) {
+                fadeW[s][j] = fade(fadeW[s][j], want(s, j, true, nowMs), dt, first)
+                inp.track[j][0] = a / st; inp.track[j][1] = y / st; inp.trackW[j] = fadeW[s][j]
+            }
+            putP(FightPose.T_PELVIS, prof.pelvis[0], prof.pelvis[1])
+            putP(FightPose.T_HEAD, prof.head[0], prof.head[1])
+            putP(FightPose.T_NECK, prof.neck[0], prof.neck[1])
+            val g = FIG_ARM * st / PROFILE_ARM
+            for (k in 0..1) {
+                val f = prof.fist[k]
+                // the person's arm from the neck, scaled to the figure's arm
+                putP(if (k == 0) FightPose.T_HAND1 else FightPose.T_HAND0,
+                    prof.neck[0] + (f[0] - prof.neck[0]) * g, prof.neck[1] + (f[1] - prof.neck[1]) * g)
             }
         }
         // the feet walk by themselves ([steps]): the camera barely sees them from 0.87 m and they jumped
@@ -367,6 +386,8 @@ class FightSpace {
         const val TOUCH_TOL = 0.03f
         /** A person's hand at full reach, horizontal from the shoulders' middle, in statures (≈ 0.6 m at 1.7 m). */
         const val ARM_REACH = 0.36f
+        /** A person's fist at full stretch from the neck point of [FightProfile], m (≈ 0.40 statures × 1.72 m). */
+        const val PROFILE_ARM = 0.69f
         /** The figure's arm (shoulder to fist) in statures. */
         const val FIG_ARM = FightPose.UPPER_ARM + FightPose.FOREARM
         /** A reach measured past the arm's length (depth noise) still draws a straight arm. */

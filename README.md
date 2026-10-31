@@ -105,7 +105,7 @@ Every wall serves the same app on port `8400`, so one address controls the insta
 
 - **Home** shows the current room, running content, projector state, power controls, calibration shortcuts and quick effects.
 - **Library** browses scenes, music visuals, panoramic video, art, photos, stories, games, light, saved shows and projector apps. Search also finds collections and individual visuals. Opening a card shows details; Play is explicit. Music filters do not change playback.
-- **Room** contains Overview, Simple layout, Detailed plan, Devices, Calibrate and Monitor, plus live alignment, sensor views, sound setup, Bluetooth devices and room membership.
+- **Room** contains Overview, Room setup, Devices, Checks & alignment and Monitor. Room setup keeps projector naming, room assignment, picture arrangement and physical planning together. Devices leads to camera, sound, Bluetooth and headband controls; projector pairing is in Settings → Connections.
 - **Studio** provides the mood creation workspace and links to content organization and specialized editors. Focus mode hides general navigation. Art, photo-collection and saved-show drafts survive navigation; art preview on projectors is opt-in.
 - **Remote** points the keys at a projector and provides D-pad, Back, Home, Show projector menu and external media controls.
 - **Settings** contains preferences, connections and media-server setup, access and developer tools. Sections expand as needed; a search helps find controls.
@@ -150,13 +150,15 @@ Web UI tests (every page on a desktop and a phone, plan sync, offline drafts): `
 
 ### Room and Planner
 
-Room › 3D plan is the Planner: one room document per room, kept by the projectors (`GET/POST /api/room/plan`, cluster key `plan.<room>`), so every phone and browser opens the same plan. Use it to decide where projectors and Kinects go *before* you mount anything, and to keep the walls in step with the room afterwards.
+Room → Room setup → Physical room plan is the Planner: one room document per room, kept by the projectors (`GET/POST /api/room/plan`, cluster key `plan.<room>`), so every phone and browser opens the same plan. Use it to decide where projectors and Kinects go *before* you mount anything, and to keep the walls in step with the room afterwards.
 
 - **Saving**: every change is saved on the projectors after a short pause. The chip next to the room name says *Saved*, *Draft* (no projector answers) or *Changed elsewhere* (keep mine / take theirs).
-- **Prepare detailed layout** links every participating projector to the plan and saves placement and object shapes as a draft. The working projection layout stays unchanged. Kinect positions remain in the plan until a separate placement/calibration operation applies them.
-- **Live alignment** starts an explicit, recoverable tuning session. Changes affect the room immediately inside that session; Keep retains the work, and Revert restores its starting layout. Incomplete alignment is saved as a detailed draft and the previous working layout is restored. Detailed activation requires every current projector to be aligned and accepted against its current keystone state.
-- **One active layout**: Simple remains available while detailed planning is unfinished. Switching back to Simple preserves detailed work. Changing views never activates a layout. An interrupted live session remains available to resume or revert.
-- **Easy changes**: when you move projectors there (or a sensor does), the plan offers to follow the walls.
+- **Match projectors** connects each physical-plan marker to a real projector by stable identity. Use Identify, then choose an existing marker or tap to place a new one. Numbers, names, colors and selection follow the real projector across the plan and picture arrangement. Matching preserves positions, picture destinations and calibration; Undo restores the previous link. Unassigned markers and projectors not yet placed remain visible.
+- **Prepare detailed layout** uses explicitly matched projectors and saves placement and object shapes as a draft. The working projection layout stays unchanged. Kinect positions remain in the plan until a separate placement/calibration operation applies them.
+- **Picture arrangement** changes the live room immediately, with guarded Undo. Choose a projector, rename it, or select where its picture projects. Moving a picture preserves saved mapping and marks affected alignment for review; the physical mounting position is a separate control.
+- **Adjust picture** starts or resumes an explicit, recoverable session from the current room. Keep retains ordinary adjustments, including partial alignment; Revert restores the starting configuration. Applying a separately prepared detailed plan still requires every participating projector to be aligned and accepted before activation. Incomplete mapped-plan alignment remains a draft and restores the preceding working layout.
+- **Views share a projector selection**: switching between picture arrangement, physical planning and adjustment does not activate a different layout. An interrupted live session remains visible to resume, keep or revert.
+- **Checks & alignment** explains focus, picture fitting, Kinect-to-picture alignment and speaker routing before starting anything. Identify and projected patterns are explicit actions.
 
 It runs entirely in the browser (three.js, no build step), and also works from any static web server with no projector.
 

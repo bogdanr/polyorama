@@ -1,24 +1,42 @@
 package io.github.bogdanr.polyorama.core.paint
 
+import kotlin.math.atan2
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * One stroke of light (light painting plan v1): the line one hand drew while its brush was down.
+ * One stroke of light (light painting plan v1): what one hand drew while its brush was down.
  *
- * The hand's points are control points ([add], at least [CTRL_STEP] apart); the stroke itself is a
+ * The hand's points are control points ([add], at least [CTRL_STEP] apart); the stroke's path is a
  * centripetal Catmull-Rom curve through them, sampled every [OUT_STEP] into [x], [y], [w], [t],
  * [len]. So a line is round and fluid like the hand that drew it, never a polyline of the camera's
  * frames. Each control point emits the curve up to the one before it (the curve needs the next
  * point for its tangent); [finish] draws the last piece.
  *
  * Positions are in picture heights (x 0..aspect, y 0..1, y down), so a stroke keeps its shape on any
- * wall; [w] is the width factor at each point (speed: fast = thin), [t] ms since the stroke began,
- * [len] the length up to each point (the rainbow's hue runs along it). Points only grow; the renderer
- * draws what came since its last frame.
+ * wall; [w] is the line's width factor at each point (speed: fast = thin; 0 = no line there),
+ * [t] ms since the stroke began, [len] the length up to each point (the rainbow's hue runs along it).
+ *
+ * The brushes ([Brush]) add their own marks along the path, laid here as the path grows so the
+ * renderer only draws them: [dot]s (droplets, splats, stamps, music beads), [drip]s that run down
+ * the wall, and [link]s (the web's threads). Everything only grows; the renderer draws what came
+ * since its last frame. Random choices come from the stroke's own seed, so a repaint (undo, a lost
+ * GL context) draws the same picture.
  */
-class Stroke(val brush: Brush, val color: Int, val painter: Int, val startMs: Long) {
+class Stroke(
+    val brush: Brush,
+    val color: Int,
+    val painter: Int,
+    val startMs: Long,
+    /** Kaleidoscope: copies around ([mirrorX], 0.5): 2, 4 or 6. */
+    val ways: Int = 6,
+    val mirrorX: Float = 0.89f,
+    /** Stamps: which shape ([Shape]). */
+    val shape: Int = Shape.STAR,
+) {
     var n = 0
         private set
     var x = FloatArray(256); private set
@@ -26,6 +44,22 @@ class Stroke(val brush: Brush, val color: Int, val painter: Int, val startMs: Lo
     var w = FloatArray(256); private set
     var t = IntArray(256); private set
     var len = FloatArray(256); private set
+
+    /** Dots: x, y, radius, [Shape], rotation (rad), length along the stroke (rainbow), seed 0..1 (a splat's own outline), each [DOT_F]. */
+    var dots = FloatArray(0); private set
+    var nd = 0; private set
+    /** Drips: x, y (top), length, half width, start (ms of the stroke), duration ms, each [DRIP_F]. */
+    var drips = FloatArray(0); private set
+    var ndr = 0; private set
+    /** Threads: x1, y1, x2, y2, brightness 0..1, each [LINK_F]. */
+    var links = FloatArray(0); private set
+    var nl = 0; private set
+
+    /** How much the stroke holds (points, dots, drips, threads): the wall's budget counts it. */
+    val weight get() = n + nd + ndr + nl
+
+    /** The hand's speed (picture heights/s) for the points the next [add] lays (Splash flings). */
+    var speed = 0f
 
     /** The last four control points (index & 3), and how many came. */
     private val cx = FloatArray(4)
@@ -35,6 +69,11 @@ class Stroke(val brush: Brush, val color: Int, val painter: Int, val startMs: Lo
     private var nc = 0
     var finished = false
         private set
+
+    private var seed = (startMs * 2654435761L + painter * 40503L + 1L) or 1L
+    /** Stamps: path since the last stamp. Splash: wetness for the next drip. */
+    private var acc = 0f
+    private var drops = 0
 
     val rainbow get() = color == Palette.RAINBOW
 
@@ -95,9 +134,131 @@ class Stroke(val brush: Brush, val color: Int, val painter: Int, val startMs: Lo
 
     private fun out(px: Float, py: Float, pw: Float, ms: Int) {
         if (n == x.size) grow()
-        len[n] = if (n == 0) 0f else len[n - 1] + hypot(px - x[n - 1], py - y[n - 1])
-        x[n] = px; y[n] = py; w[n] = pw; t[n] = ms
+        val step = if (n == 0) 0f else hypot(px - x[n - 1], py - y[n - 1])
+        // Direction of travel (none yet at the first point).
+        val dx = if (n == 0 || step < 1e-6f) 0f else (px - x[n - 1]) / step
+        val dy = if (n == 0 || step < 1e-6f) 0f else (py - y[n - 1]) / step
+        len[n] = if (n == 0) 0f else len[n - 1] + step
+        x[n] = px; y[n] = py; t[n] = ms
+        w[n] = when (brush) {
+            Brush.SPLASH -> splash(px, py, pw, ms, step, dx, dy)
+            Brush.STAMPS -> { stamp(px, py, pw, step); 0f }
+            Brush.WEB -> pw * WEB_LINE
+            Brush.ERASER -> ERASER_W
+            else -> pw
+        }
         n++
+    }
+
+    /**
+     * Splash, one point of the path: slow, a thick wobbly line that now and then drips; fast, the
+     * line breaks into droplets flung ahead (a flick of the brush). Returns the line's width here.
+     */
+    private fun splash(px: Float, py: Float, pw: Float, ms: Int, step: Float, dx: Float, dy: Float): Float {
+        if (speed > FLING_SPEED && (dx != 0f || dy != 0f)) {
+            if (rnd() < FLING_RATE) {
+                val ahead = (0.02f + 0.08f * rnd()) * minOf(speed / FLING_SPEED, 2f)
+                val side = (rnd() - 0.5f) * 0.05f
+                val qx = px + dx * ahead - dy * side; val qy = py + dy * ahead + dx * side
+                // Mostly teardrops flying the way the hand went (head first), some round specks.
+                if (rnd() < 0.6f) dot(qx, qy, 0.007f + 0.016f * rnd(), Shape.STREAK, atan2(dy, dx) + (rnd() - 0.5f) * 0.3f, len[n])
+                else dot(qx, qy, 0.003f + 0.005f * rnd(), Shape.DISC, 0f, len[n])
+                drops++
+            }
+            return 0f
+        }
+        acc += step
+        if (speed < POOL_SPEED && acc > DRIP_EVERY * (0.5f + rnd()) && ndr < MAX_DRIPS) {
+            acc = 0f
+            val half = LINE_HALF * pw * SPLASH_W * (0.25f + 0.12f * rnd())
+            drip(px, py, 0.04f + 0.12f * rnd(), half, ms)
+        }
+        // A wobble along the line, never thinner than the plain line.
+        val wob = 1f + 0.15f * sin(len[n] * 45f + (seed and 63L).toFloat())
+        return pw * SPLASH_W * wob
+    }
+
+    /** Stamps, one point of the path: the next shape once the path has run on far enough (fast = big, sparse). */
+    private fun stamp(px: Float, py: Float, pw: Float, step: Float) {
+        acc += step
+        val r = STAMP_R * (1f + 1.2f * ((1.3f - pw) / 0.8f).coerceIn(0f, 1f))
+        if (nd > 0 && acc < r * STAMP_SPACING) return
+        acc = 0f
+        // Upright, each tipped a little, so a row of them looks hand-stamped.
+        dot(px, py, r, shape, (rnd() - 0.5f) * 0.6f, len[n])
+    }
+
+    /**
+     * A splat where thrown paint hits the wall ([power] 0..1): a lumpy blob with tendrils (its own
+     * outline from its seed), teardrops thrown out round it (heads outward), specks further out,
+     * and a few drips running down from it.
+     */
+    fun splat(px: Float, py: Float, power: Float, atMs: Long) {
+        val p = power.coerceIn(0f, 1f)
+        val r = 0.025f + 0.035f * p
+        val along = if (n > 0) len[n - 1] else 0f
+        // The blob's outline sits at ~0.55 of its square, tendrils reach the edge.
+        dot(px, py, r / 0.6f, Shape.SPLAT, rnd() * 6.2831855f, along)
+        val k = 7 + (10 * p).toInt()
+        for (i in 0 until k) {
+            val a = rnd() * 6.2831855f
+            // close in, they read as fingers of the blob ending in drops; further out, flying drops
+            val d = r * (0.95f + 1.3f * rnd() * rnd())
+            dot(px + cos(a) * d, py + sin(a) * d, r * (0.25f + 0.4f * rnd()), Shape.STREAK, a, along)
+        }
+        for (i in 0 until 3 + (5 * p).toInt()) {
+            val a = rnd() * 6.2831855f
+            val d = r * (2.3f + 1.6f * rnd())
+            dot(px + cos(a) * d, py + sin(a) * d, r * (0.05f + 0.07f * rnd()), Shape.DISC, 0f, along)
+        }
+        val ms = (atMs - startMs).toInt()
+        for (i in 0 until 1 + (3 * p).toInt()) {
+            if (ndr >= MAX_DRIPS) break
+            drip(px + (rnd() - 0.5f) * 1.2f * r, py + r * 0.5f, 0.08f + 0.17f * rnd(), r * (0.06f + 0.05f * rnd()), ms)
+        }
+    }
+
+    /** A round mark: droplet, bead, stamp ([shape], turned by [rot]). */
+    fun dot(px: Float, py: Float, r: Float, shape: Int, rot: Float, along: Float) {
+        if ((nd + 1) * DOT_F > dots.size) dots = dots.copyOf(maxOf(64, dots.size * 2))
+        val o = nd * DOT_F
+        dots[o] = px; dots[o + 1] = py; dots[o + 2] = r; dots[o + 3] = shape.toFloat(); dots[o + 4] = rot; dots[o + 5] = along
+        dots[o + 6] = rnd()
+        nd++
+    }
+
+    /** A drip from ([px], [py]) running [length] down the wall over [length] / [DRIP_SPEED], from [atMs] (of the stroke). */
+    fun drip(px: Float, py: Float, length: Float, half: Float, atMs: Int) {
+        if ((ndr + 1) * DRIP_F > drips.size) drips = drips.copyOf(maxOf(32, drips.size * 2))
+        val o = ndr * DRIP_F
+        drips[o] = px; drips[o + 1] = py; drips[o + 2] = length; drips[o + 3] = half
+        // Each drip runs at its own pace (thicker paint, a rougher wall).
+        drips[o + 4] = atMs.toFloat(); drips[o + 5] = length / (DRIP_SPEED * (0.6f + 0.8f * rnd())) * 1000f
+        ndr++
+    }
+
+    /** A thread from ([x1], [y1]) to ([x2], [y2]), [bright] of the stroke's colour. */
+    fun link(x1: Float, y1: Float, x2: Float, y2: Float, bright: Float) {
+        if ((nl + 1) * LINK_F > links.size) links = links.copyOf(maxOf(128, links.size * 2))
+        val o = nl * LINK_F
+        links[o] = x1; links[o + 1] = y1; links[o + 2] = x2; links[o + 3] = y2; links[o + 4] = bright
+        nl++
+    }
+
+    /** How far drip [i] has run at [ms] (of the stroke), 0..1 (eased: fast at first, then slowing). */
+    fun dripRun(i: Int, ms: Long): Float {
+        val o = i * DRIP_F
+        val u = ((ms - drips[o + 4]) / drips[o + 5]).coerceIn(0f, 1f)
+        return 1f - (1f - u) * (1f - u)
+    }
+
+    /** Droplets flung so far (the patter's sound follows them). */
+    val flung get() = drops
+
+    /** 0..1, from the stroke's own seed. */
+    fun rnd(): Float {
+        seed = seed xor (seed shl 13); seed = seed xor (seed ushr 7); seed = seed xor (seed shl 17)
+        return ((seed ushr 40) and 0xFFFFFF).toFloat() / 0x1000000
     }
 
     private fun grow() {
@@ -110,11 +271,101 @@ class Stroke(val brush: Brush, val color: Int, val painter: Int, val startMs: Lo
         const val CTRL_STEP = 0.012f
         /** The curve's samples, ~2 px apart. */
         const val OUT_STEP = 0.003f
+        /** The line's half width at width factor 1, picture heights (~11 px wide on 720 p). */
+        const val LINE_HALF = 0.0075f
+
+        const val DOT_F = 7
+        const val DRIP_F = 6
+        const val LINK_F = 5
+
+        /** Splash: line width factor, faster than this (picture heights/s) flings, slower than POOL drips. */
+        const val SPLASH_W = 1.7f
+        const val FLING_SPEED = 1.4f
+        const val FLING_RATE = 0.3f
+        const val POOL_SPEED = 0.45f
+        /** Splash: a drip about every this much slow path, at most [MAX_DRIPS] per stroke. */
+        const val DRIP_EVERY = 0.07f
+        const val MAX_DRIPS = 40
+        /** Paint runs down the wall this fast, picture heights/s. */
+        const val DRIP_SPEED = 0.09f
+        /** Stamps: radius at a slow hand (up to 2.2x fast), and the gap between stamps in radii. */
+        const val STAMP_R = 0.028f
+        const val STAMP_SPACING = 2.5f
+        /** Web: the hand's own line, thinner than Line's. */
+        const val WEB_LINE = 0.45f
+        /** Eraser: width factor (~55 px wide on 720 p). */
+        const val ERASER_W = 5f
     }
 }
 
-/** The brushes (plan v1). P1 has the line only; the others come in P2. */
-enum class Brush(val id: String) { NEON("neon") }
+/** Stamp shapes (the renderer draws each crisp, from a distance function). */
+object Shape {
+    const val DISC = 0
+    const val STAR = 1
+    const val HEART = 2
+    const val FLOWER = 3
+    const val MOON = 4
+    /** Splash: a lumpy blob with tendrils, its outline from the dot's seed. */
+    const val SPLAT = 5
+    /** Splash: a teardrop, head towards the dot's rotation, tail behind. */
+    const val STREAK = 6
+    /** The stamps' shapes in turn, one per stroke. */
+    val STAMPS = intArrayOf(STAR, HEART, FLOWER, MOON)
+}
+
+/**
+ * The brushes (plan v1, owner 2026-10-31: fun and stylish, for kids and adults), in the order of
+ * their pots. [ERASER] is not in that row: it sits with undo.
+ */
+enum class Brush(val id: String) {
+    /** A crisp line of light. */
+    NEON("neon"),
+    /** Throw paint: splats, flung droplets, drips running down. */
+    SPLASH("splash"),
+    /** The line mirrored around the wall's centre, 6, 4 or 2 ways. */
+    MIRROR("mirror"),
+    /** A thin line spinning threads to every line near it (a sketch). */
+    WEB("web"),
+    /** The line plays notes: higher on the wall, higher notes. */
+    MUSIC("music"),
+    /** Stars, hearts, flowers, moons along the way. */
+    STAMPS("stamps"),
+    /** Paints black. */
+    ERASER("eraser");
+
+    companion object {
+        /** The brush pots, left to right. */
+        val ROW = listOf(NEON, SPLASH, MIRROR, WEB, MUSIC, STAMPS)
+    }
+}
+
+/**
+ * The kaleidoscope's copies: 2 ways = the stroke and its mirror image across the vertical axis;
+ * 4 = also across the horizontal one; 6 = three turns of 120 degrees, each with its mirror image.
+ * Each copy is an affine map (a, b, c, d, e, f): x' = a x + b y + c, y' = d x + e y + f.
+ */
+object Mirror {
+    val WAYS = intArrayOf(6, 4, 2)
+
+    fun transforms(ways: Int, cx: Float, cy: Float): FloatArray {
+        val turns = (ways / 2).coerceIn(1, 3)
+        val out = FloatArray(turns * 2 * 6)
+        var o = 0
+        for (k in 0 until turns) {
+            val th = 2.0 * Math.PI * k / turns
+            val c = cos(th).toFloat(); val s = sin(th).toFloat()
+            for (flip in 0..1) {
+                val fx = if (flip == 1) -1f else 1f
+                // p' = centre + R (F (p - centre)), F flips x
+                val a = c * fx; val b = -s; val d = s * fx; val e = c
+                out[o] = a; out[o + 1] = b; out[o + 2] = cx - a * cx - b * cy
+                out[o + 3] = d; out[o + 4] = e; out[o + 5] = cy - d * cx - e * cy
+                o += 6
+            }
+        }
+        return out
+    }
+}
 
 /**
  * The colour pots (plan v1): Polyorama's six accents (`launcher/Design.kt` ACCENTS, same order,

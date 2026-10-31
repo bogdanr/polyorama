@@ -6,17 +6,26 @@
 import { html, useEffect, useRef } from '../../vendor/preact-htm.js'
 import { t, LANG } from '../core/i18n.js'
 
-export function PlannerFrame({ tab, hidden, roomId, frameUnit, homeId, unavailable }) {
+export function PlannerFrame({ tab, hidden, roomId, frameUnit, homeId, unavailable, selectedUnit, onSelectUnit, projectors }) {
   const ref = useRef(null)
   const first = useRef(tab)
+  const latest = useRef(null); latest.current = { selectedUnit, tab, projectors, onSelectUnit }
   useEffect(() => {
     const w = ref.current?.contentWindow
     if (tab && w) w.postMessage({ polyorama: 'planner', tab }, location.origin)
   }, [tab])
   // Back on the page: the Planner looks again whether the walls moved meanwhile (Easy edits).
   useEffect(() => { if (!hidden) ref.current?.contentWindow?.postMessage({ polyorama: 'planner' }, location.origin) }, [hidden])
+  const select = () => { const v = latest.current; ref.current?.contentWindow?.postMessage({ polyorama: 'planner', unit: v.selectedUnit, tab: v.tab, projectors: v.projectors }, location.origin) }
+  useEffect(() => { if (!hidden) select() }, [hidden, selectedUnit, tab])
+  // Metadata refresh must not echo a stale selection while the shell changes its route.
+  useEffect(() => { if (!hidden) ref.current?.contentWindow?.postMessage({ polyorama: 'planner', projectors }, location.origin) }, [hidden, projectors])
+  useEffect(() => {
+    const f = e => { if (e.origin !== location.origin || e.source !== ref.current?.contentWindow) return; if (e.data?.polyorama === 'planner-ready') select(); if (e.data?.polyorama === 'planner-selected' && e.data.unit) latest.current.onSelectUnit?.(e.data.unit) }
+    addEventListener('message', f); return () => removeEventListener('message', f)
+  }, [])
   return html`<div class="plannerwrap" hidden=${hidden}>
-    <iframe ref=${ref} class="plannerframe" title=${t('web_pg_plan3d')}
+    <iframe ref=${ref} onLoad=${select} class="plannerframe" title=${t('web_pg_plan3d')}
       src=${`planner/index.html?${new URLSearchParams({ embed: 1, lang: LANG, room: roomId || '', unit: frameUnit || '', home: homeId || '', unavailable: unavailable ? 1 : 0 })}${first.current ? '#tab=' + first.current : ''}`} />
   </div>`
 }

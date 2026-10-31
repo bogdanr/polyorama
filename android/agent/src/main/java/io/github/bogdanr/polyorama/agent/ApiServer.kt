@@ -140,6 +140,7 @@ import kotlin.concurrent.thread
  *   POST /api/room/setup?on=1|0[&unit=][&align=1]  every wall shows its tag (align: the alignment grid) while a
  *                                             setup screen is open (45 s, renew)
  *   GET|POST /api/room/tuning                 recoverable room-wide alignment session; start|keep|revert
+ *   POST /api/room/preview?unit=&index=&x=&y=  a corner being dragged: shown on that projector at once, unsaved
  *   GET  /api/room/sensor                     this unit's tilt sensor (read only)
  *   ANY  /api/u/<unit_id>/<api path>          the same call on another member (one hop, signed)
  *
@@ -165,7 +166,7 @@ import kotlin.concurrent.thread
  *   GET  /api/games/fight[?trace=1]           Stick Fight state (phase, round, life, sides, stats); trace = last 30 s of figures + punches
  *   POST /api/games/fight?action=open|close|new|demo|sound  open on this (Kinect) wall, leave, new game, dummy vs dummy, sound check; settings fight_*
  *   GET  /api/games/paint                     light painting state (painters, strokes, hands)
- *   POST /api/games/paint?action=open|close|clear|save  open on this (Kinect) wall, leave, a fresh black wall, save it
+ *   POST /api/games/paint?action=open|close|clear|save|demo  open on this (Kinect) wall, leave, a fresh black wall, save it, a ghost paints every brush
  *   GET  /api/cluster/members                 members (+ NSD candidates not in the cluster)
  *   GET  /api/cluster/state                   every member's status, telemetry, launcher, guard (cached live)
  *   GET  /api/events?scope=cluster            every member's events as {"unit_id","data"}
@@ -406,12 +407,20 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "POST" && p == "/api/room/tuning" -> {
                 val lead = svc.room.units().sorted().firstOrNull()
                 if (lead != null && lead != svc.store.unitId) return postToUnit(lead, "/api/room/tuning", q)
-                val problem = svc.room.tuning(q["action"] ?: "start", q["session"], caller!!)
+                val problem = svc.room.tuning(q["action"] ?: "start", q["session"], caller!!, incremental = q["source"] == "current")
                 if (problem != null) err("409 Conflict", problem)
                 else ok(Json.write(svc.room.tuningJson()) + "\n")
             }
             m == "GET" && p == "/api/room/sensor" -> ok(Json.write(svc.room.sensorJson()) + "\n")
             m == "GET" && p == "/api/room/history" -> ok(Json.write(svc.room.historyJson()) + "\n")
+            // A dragged corner, shown on its projector only, unsaved (POST /api/room op=corner saves it).
+            m == "POST" && p == "/api/room/preview" -> {
+                val unit = q["unit"].orEmpty()
+                if (unit.isNotEmpty() && unit != svc.store.unitId) return postToUnit(unit, "/api/room/preview", q)
+                val at = io.github.bogdanr.polyorama.core.room.Pt(q["x"]?.toDoubleOrNull() ?: return bad("x, y"), q["y"]?.toDoubleOrNull() ?: return bad("x, y"))
+                val why = svc.room.preview(q["index"]?.toIntOrNull() ?: -1, at)
+                if (why == null) ok("{}\n") else bad(why)
+            }
             m == "POST" && p == "/api/room" -> {
                 val rid = q["room_id"] ?: q["room"]?.takeIf { it in svc.room.rooms() } ?: svc.room.myRoom()
                 val lead = svc.room.units(rid).sorted().firstOrNull()
@@ -419,8 +428,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 val e = svc.room.edit(q["op"].orEmpty(), q, q["rev"]?.toLongOrNull(), caller!!, q["room_id"] ?: q["room"]?.takeIf { it in svc.room.rooms() } ?: svc.room.myRoom())
                 when {
                     e.error == null -> ok(Json.write(svc.room.json()) + "\n")
-                    e.conflict -> Reply("409 Conflict", Json.write(Json.obj("error" to e.error) + svc.room.json()) + "\n")
-                    else -> bad(e.error)
+                    e.conflict -> Reply("409 Conflict", Json.write(Json.obj("error" to e.error, "code" to e.code, "session_state" to svc.room.tuningJson()) + svc.room.json()) + "\n")
+                    else -> Reply("400 Bad Request", Json.write(Json.obj("error" to e.error, "code" to e.code)))
                 }
             }
             // The 3D plan (one-app plan P2): the Planner's document, shared by every editor.
@@ -1205,8 +1214,10 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
 
     /**
      * `GET /api/games/paint`: light painting's state (plan light-painting v1).
-     * `POST /api/games/paint?action=open|close|clear|save`: open the screen (this wall must have the
-     * camera), leave it, wipe the wall, or save it (as three claps) to `files/artworks/`.
+     * `POST /api/games/paint?action=open|close|clear|save|demo`: open the screen (this wall must have the
+     * camera), leave it, wipe the wall, save it (as three claps) to `files/artworks/`, or let a ghost
+     * paint one stroke with every brush (~20 s; a look at the wall without anyone in front of it, so
+     * it opens the screen even on a wall without the camera; `quiet=1` without its sounds).
      */
     private fun paint(m: String, q: Map<String, String>): Reply {
         val g = svc.paint
@@ -1226,7 +1237,13 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             }
             "clear" -> if (!g.open) err("409 Conflict", "the game is not open") else { g.clear(); ok(Json.write(g.json()) + "\n") }
             "save" -> if (!g.open) err("409 Conflict", "the game is not open") else ok("ok" to g.requestSave())
-            else -> bad("action=open|close|clear|save")
+            // The demo needs no camera: it opens the screen itself.
+            "demo" -> if (g.open) ok("ok" to g.demo(quiet = q["quiet"] == "1")) else {
+                g.demoNext = q["quiet"] == "1"
+                svc.catalog.openPaint()
+                ok("ok" to true, "opening" to true)
+            }
+            else -> bad("action=open|close|clear|save|demo")
         }
     }
 

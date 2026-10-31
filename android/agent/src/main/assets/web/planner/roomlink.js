@@ -14,6 +14,8 @@ import { imageRect, solvePose } from './kernel/place.js'
 import { projectorFrame, obstacleOutline, outlineAt } from './kernel/sim.js'
 import { t } from './i18n.js'
 import { Btn } from './ui.js'
+import { projectorColor } from './identity.js'
+import { MatchingPanel } from './matching.js'
 
 const WALL_IDS = ['front', 'left', 'back', 'right']   // by outward-normal angle from front, CCW
 
@@ -188,7 +190,7 @@ export function docFromRoom(room) {
     list.sort((a, b) => a.row - b.row || a.col - b.col)
     const wi = surf.indexOf(s)
     list.forEach((u, k) => {
-      const n = list.length, color = D.nextColor(projectors)
+      const n = list.length, color = projectorColor(u.number)
       const base = { id: D.newId('p'), name: u.name || ('P' + (projectors.length + 1)), unit: u.unit_id, model: 'hy300', roll: 0, portrait: u.rotation === 90 || u.rotation === 270, gain: 1, color }
       if (wi >= 0) {
         const w = ws[wi], ni = inward(w), mid = pointAlong(w, w.length / 2)
@@ -241,7 +243,7 @@ export function followWalls(doc, room, diff) {
   for (const d of diff) {
     const u = d.now, wi = surf.indexOf(u.surface)
     let p = projectors.find(x => x.unit === u.unit_id)
-    if (!p) p = { id: D.newId('p'), name: u.name || ('P' + u.number), unit: u.unit_id, model: 'hy300', roll: 0, gain: 1, color: D.nextColor(projectors), x: 0, y: 0, height: 100, mount: 'stand', flip: false, pitch: 0, yaw: 0 }
+    if (!p) p = { id: D.newId('p'), name: u.name || ('P' + u.number), unit: u.unit_id, model: 'hy300', roll: 0, gain: 1, color: projectorColor(u.number), x: 0, y: 0, height: 100, mount: 'stand', flip: false, pitch: 0, yaw: 0 }
     p = { ...p, portrait: u.rotation === 90 || u.rotation === 270 }
     const same = units.filter(x => x.surface === u.surface && x.row === u.row).sort((a, b) => a.col - b.col)
     const k = Math.max(0, same.findIndex(x => x.unit_id === u.unit_id)), n = Math.max(1, same.length)
@@ -265,7 +267,7 @@ export function followWalls(doc, room, diff) {
 
 function session() { try { return localStorage.getItem('polyorama.session') || '' } catch (e) { return '' } }
 
-async function call(path, body) {
+export async function call(path, body) {
   const headers = {}
   const s = session()
   if (s) headers.Authorization = 'Bearer ' + s
@@ -285,22 +287,21 @@ export async function onUnit() {
 export async function fetchRoom() { return call('/api/room') }
 
 /**
- * "Apply to my room": pick a unit for each projector (preset from p.unit, else by order), preview
+ * "Apply to my room": pick a unit for each projector (only from explicit p.unit links), preview
  * the Easy spots and the Advanced seeds, then send them as one edit.
  */
 export function ApplyDialog({ doc, commit, onClose, sync }) {
   const [room, setRoom] = useState(null)
   const [err, setErr] = useState(null)
   const [done, setDone] = useState(false)
-  const [map, setMap] = useState({})
+  const map = Object.fromEntries(doc.projectors.map(p => [p.id, room?.projectors?.some(u => u.unit_id === p.unit) ? p.unit : '']))
+  const [matching, setMatching] = useState(true)
   const [kmap, setKmap] = useState({})
   const lay = easyLayout(doc), seeds = advancedSeeds(doc, lay.ws), kin = kinectPlaces(doc)
   useEffect(() => {
     fetchRoom().then(r => {
       setRoom(r)
-      const ids = (r.projectors || []).map(p => p.unit_id), m = {}, free = ids.filter(u => !doc.projectors.some(p => p.unit === u))
-      for (const s of lay.spots) m[s.id] = s.unit && ids.includes(s.unit) ? s.unit : free.shift() || ''
-      setMap(m)
+      const ids = (r.projectors || []).map(p => p.unit_id)
       setKmap(Object.fromEntries(kin.spots.map(k => [k.id, k.unit && ids.includes(k.unit) ? k.unit : ''])))
     }).catch(e => setErr(e.message))
   }, [])
@@ -310,6 +311,7 @@ export function ApplyDialog({ doc, commit, onClose, sync }) {
   const apply = async () => {
     setErr(null)
     try {
+      if (sync && !['saved', 'local'].includes(sync.state)) throw new Error(t(sync.state === 'conflict' ? 'sync_conflict' : 'sync_saving'))
       // Remember the mapping in the Planner document.
       const next = D.normalize({ ...doc, projectors: doc.projectors.map(p => (map[p.id] ? { ...p, unit: map[p.id] } : p)),
         sensors: doc.sensors.map(k => (kmap[k.id] ? { ...k, unit: kmap[k.id] } : (({ unit, ...rest }) => rest)(k))) })
@@ -332,11 +334,11 @@ export function ApplyDialog({ doc, commit, onClose, sync }) {
       ${!room && !err && html`<p class="dim">${t('computing')}</p>`}
       ${room && !done && html`
         <p class="dim small">${t('apply_tip')}</p>
+        <${MatchingPanel} doc=${doc} room=${room} commit=${commit} setSel=${()=>{}} open=${matching} setOpen=${setMatching} disabled=${sync?.state === 'conflict'}/>
         ${lay.spots.length ? html`<div class="tbl"><table>
           <thead><tr><th>${t('tab_devices')}</th><th>${t('apply_unit')}</th><th>${t('apply_spot')}</th></tr></thead>
           <tbody>${lay.spots.map(s => html`<tr><td>${s.name}</td>
-            <td><select value=${map[s.id] || ''} onChange=${e => setMap({ ...map, [s.id]: e.target.value })}>
-              <option value="">${t('apply_skip')}</option>${units.map(u => html`<option value=${u.unit_id}>${nameOf(u.unit_id)}</option>`)}</select></td>
+            <td>${map[s.id] ? nameOf(map[s.id]) : t('match_unassigned')}</td>
             <td>${t('surf_' + s.surface)} · ${t('apply_rowcol', { r: s.row + 1, c: s.col + 1 })}${s.rotation ? ' · ' + t('portrait') : ''}</td></tr>`)}</tbody>
         </table></div>` : html`<p class="warn">${t('apply_none')}</p>`}
         ${kin.spots.length > 0 && html`<div class="tbl"><table>
@@ -352,7 +354,7 @@ export function ApplyDialog({ doc, commit, onClose, sync }) {
       ${done && html`<p>${t('apply_done')}</p>`}
       ${err && html`<p class="warn">⚠ ${err}</p>`}
       <div class="btns end">
-        ${done ? html`<a class="btn pri sm" href="../index.html#/room/advanced" target="_top">${t('apply_open_room')}</a>` : html`<${Btn} kind="pri sm" disabled=${!room || dup || !(Object.values(map).some(Boolean) || Object.values(kmap).some(Boolean))} onClick=${apply}>${t('apply_go')}<//>`}
+        ${done ? html`<a class="btn pri sm" href="../index.html#/room/setup?view=align&source=plan" target="_top">${t('apply_open_room')}</a>` : html`<${Btn} kind="pri sm" disabled=${!room || dup || sync && !['saved', 'local'].includes(sync.state) || !(Object.values(map).some(Boolean) || Object.values(kmap).some(Boolean))} onClick=${apply}>${t('apply_go')}<//>`}
         <${Btn} kind="sm" onClick=${onClose}>${done ? 'OK' : t('cancel')}<//>
       </div>
     </div>

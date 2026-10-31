@@ -264,7 +264,7 @@ class AgentService : Service() {
         AudioRoute.fix()
         // No "choose a launcher" after a crash (default-home v1): root repairs it here, the
         // launcher asks with the role dialog otherwise.
-        Thread({ HomeRole.repairSilently(applicationContext) }, "home-role").start()
+        Thread({ HomeRole.repairSilently(applicationContext); HomeRole.reclaimWall(applicationContext) }, "home-role").start()
         // Scene noise volume off the GL thread (3.5 s there on p2); cached after the first build.
         io.github.bogdanr.polyorama.agent.scene.gfx.Gfx.warm(applicationContext)
         power = Power(applicationContext)

@@ -8,7 +8,10 @@ import io.github.bogdanr.polyorama.agent.AgentService
 import io.github.bogdanr.polyorama.agent.Json
 import io.github.bogdanr.polyorama.core.kinect.BodyFrame.Staples
 import io.github.bogdanr.polyorama.core.kinect.BodySnap
+import io.github.bogdanr.polyorama.core.paint.Brush
 import io.github.bogdanr.polyorama.core.paint.ClapDetector
+import io.github.bogdanr.polyorama.core.paint.Palette
+import io.github.bogdanr.polyorama.core.paint.PenPlane
 import io.github.bogdanr.polyorama.core.paint.HeardClaps
 import io.github.bogdanr.polyorama.core.paint.PaintStudio
 import java.io.File
@@ -52,6 +55,7 @@ class PaintGame(private val svc: AgentService) {
     private val sfx = PaintSfx().apply { onPlay = { at, ms -> heardClaps.playing(at, ms) } }
     private val ear by lazy { ClapEar(svc.kinect) }
     private var heard = 0; private var savesHeard = 0; private var savedAtHeard = 0L; private var undosHeard = 0; private var picksHeard = 0
+    private var splatsHeard = 0; private var flungHeard = 0
 
     @Volatile var savedCount = 0
         private set
@@ -67,11 +71,14 @@ class PaintGame(private val svc: AgentService) {
             studio.clear()
             heard = studio.clapsHeard; savesHeard = studio.saves; savedAtHeard = studio.savedAt
             undosHeard = studio.undos; picksHeard = studio.picks
+            splatsHeard = studio.splats; flungHeard = studio.flung
+            studio.notes.clear()
         }
         clapDetectors.clear(); brushHand.clear()
         open = true
         sfx.start()
         ear.start()
+        demoNext?.let { demoNext = null; demo(it) }
         AgentLog.add("paint: open")
     }
 
@@ -95,6 +102,16 @@ class PaintGame(private val svc: AgentService) {
     /** One drawn frame on a [w] x [h] picture (GL thread): every hand in view into the studio. */
     fun step(w: Int, h: Int) {
         if (!open || w <= 0 || h <= 0) return
+        if (demoAt != 0L) {
+            synchronized(studio.lock) {
+                studio.aspect = w / h.toFloat()
+                val now = SystemClock.elapsedRealtime()
+                demoStep(now)
+                studio.sweep(now)
+                sounds()
+            }
+            return
+        }
         val kb = svc.kinect
         if (!kb.enabled || kb.state?.optBoolean("present") != true) return
         val hub = kb.body
@@ -154,6 +171,9 @@ class PaintGame(private val svc: AgentService) {
         savesHeard = s.saves
         if (s.undos != undosHeard) { undosHeard = s.undos; sfx.undo() }
         if (s.picks != picksHeard) { picksHeard = s.picks; sfx.picked() }
+        if (s.splats != splatsHeard) { splatsHeard = s.splats; sfx.splat(s.splatPower) }
+        if (s.flung != flungHeard) { flungHeard = s.flung; sfx.patter() }
+        while (true) { val n = s.notes.removeFirstOrNull() ?: break; sfx.note(n.pitch, n.vel) }
     }
 
     /** Both hands above the head (room y is up). */
@@ -188,6 +208,73 @@ class PaintGame(private val svc: AgentService) {
         }, "paint-save").start()
     }
 
+    // ---- demo: a ghost paints every brush ----------------------------------------------------------
+
+    @Volatile private var demoAt = 0L
+    /** A demo asked for before the screen was open (quiet or not): it starts with the screen. */
+    @Volatile var demoNext: Boolean? = null
+
+    /** `POST /api/games/paint?action=demo`: a ghost paints one stroke with every brush (no camera needed). */
+    fun demo(quiet: Boolean = false): Boolean {
+        if (!open) return false
+        sfx.muted = quiet
+        demoAt = SystemClock.elapsedRealtime()
+        AgentLog.add("paint: demo" + if (quiet) " (quiet)" else "")
+        return true
+    }
+
+    /** One move of the demo: [brush] in [color] for [ms]; [path] gives x, y, down (1/0) at u 0..1. */
+    private class Move(val brush: Brush, val color: Int, val ms: Long, val path: (Float) -> FloatArray)
+
+    private val demoMoves: List<Move> by lazy {
+        val c = Palette.COLORS
+        fun at(x: Float, y: Float, down: Boolean) = floatArrayOf(x, y, if (down) 1f else 0f)
+        listOf(
+            // a figure eight, top left
+            Move(Brush.NEON, c[0], 2600) { u -> val a = u * 6.2832f; at(0.32f + 0.17f * kotlin.math.sin(a), 0.26f + 0.1f * kotlin.math.sin(2 * a), true) },
+            // three throws, top right (each: a short lift, then the hand thrown at the wall)
+            Move(Brush.SPLASH, c[2], 2400) { u -> val k = (u * 3).toInt().coerceAtMost(2); val f = u * 3 - k
+                at(1.32f + 0.16f * k, 0.22f + 0.07f * (k % 2), f > 0.35f) },
+            // a fast flick under them
+            Move(Brush.SPLASH, c[1], 450) { u -> at(1.0f + 0.7f * u, 0.45f - 0.05f * u, u > 0.1f) },
+            // a petal near the middle, mirrored six ways
+            Move(Brush.MIRROR, c[4], 2200) { u -> val a = u * 3.1416f; at(0.89f + 0.06f * kotlin.math.sin(a), 0.44f - 0.2f * u, true) },
+            // two waves close together, bottom left: threads between them
+            Move(Brush.WEB, c[3], 1600) { u -> at(0.15f + 0.4f * u, 0.6f + 0.05f * kotlin.math.sin(u * 9f), true) },
+            Move(Brush.WEB, c[3], 1600) { u -> at(0.15f + 0.4f * u, 0.66f + 0.05f * kotlin.math.sin(u * 9f + 1f), true) },
+            // a rising zigzag through the scale, bottom middle
+            Move(Brush.MUSIC, c[5], 3000) { u -> at(0.65f + 0.5f * u, 0.82f - 0.6f * (if (u < 0.5f) u * 2 else 2 - u * 2) * 0.6f, true) },
+            // stamps along a slow arc, bottom right
+            Move(Brush.STAMPS, Palette.RAINBOW, 2400) { u -> at(1.25f + 0.4f * u, 0.7f - 0.12f * kotlin.math.sin(u * 3.1416f), true) },
+            // the eraser through the figure eight
+            Move(Brush.ERASER, c[0], 900) { u -> at(0.2f + 0.25f * u, 0.18f + 0.16f * u, true) },
+        )
+    }
+
+    /** Under the studio's lock: the ghost's hand this frame (a short lift between moves so strokes part). */
+    private fun demoStep(now: Long) {
+        var t = now - demoAt
+        for (m in demoMoves) {
+            val all = m.ms + DEMO_LIFT_MS
+            if (t >= all) { t -= all; continue }
+            val p = studio.painter(DEMO_ID, now)
+            p.brush = m.brush; p.color = m.color
+            val lifting = t < DEMO_LIFT_MS
+            val u = if (lifting) 0f else (t - DEMO_LIFT_MS).toFloat() / m.ms
+            val q = m.path(u)
+            val down = !lifting && q[2] > 0.5f
+            // A splash comes down as a throw: the reach jumps past the plane in a few frames.
+            val arm = PenPlane.armOf(DEMO_STATURE)
+            val reach = if (down) arm * 0.7f else 0f
+            studio.hand(DEMO_ID, 0, q[0], q[1], reach, DEMO_STATURE, true, now)
+            return
+        }
+        studio.hand(DEMO_ID, 0, 0.89f, 0.5f, 0f, DEMO_STATURE, true, now)
+        demoAt = 0L
+        sfx.muted = false
+        AgentLog.add("paint: demo done")
+    }
+
     /** `POST /api/games/paint?action=save`: as three claps. */
     fun requestSave(): Boolean {
         if (!open) return false
@@ -212,6 +299,8 @@ class PaintGame(private val svc: AgentService) {
         Json.obj(
             "open" to open, "here" to hasCamera(),
             "painters" to studio.painters.size,
+            "brushes" to studio.painters.values.map { it.brush.id },
+            "mirror_ways" to studio.mirrorWays,
             "strokes" to studio.strokes.size, "points" to studio.points,
             "saved" to savedCount, "last_saved" to lastSaved,
             "clear_progress" to Math.round(studio.clearProgress(SystemClock.elapsedRealtime()) * 100) / 100.0,
@@ -228,5 +317,9 @@ class PaintGame(private val svc: AgentService) {
         const val ARTWORKS = "artworks"
         /** Hands this far above the head count as "up", m. */
         const val UP_ABOVE_HEAD = 0.05f
+        /** The demo's ghost painter. */
+        const val DEMO_ID = 9000
+        const val DEMO_STATURE = 1.75f
+        const val DEMO_LIFT_MS = 350L
     }
 }

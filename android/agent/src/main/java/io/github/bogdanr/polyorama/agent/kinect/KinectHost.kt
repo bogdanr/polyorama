@@ -145,6 +145,8 @@ object KinectHost {
     @Volatile var isOpen = false; private set
     /** How the device was opened: "direct" (libusb enumerates) or "fd" (UsbManager, Android 14). */
     @Volatile private var openMode = ""
+    /** Opened through UsbManager fds: the microphones need their own fd too ([KinectUsb.openMic]). */
+    val fdMode get() = openMode == "fd"
     /** The UsbManager connections whose fds the native side uses; closed with the device. */
     @Volatile private var usbHandle: KinectUsb.Handle? = null
 

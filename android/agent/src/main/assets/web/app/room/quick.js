@@ -3,6 +3,7 @@ import { api, post, pinPath } from '../core/api.js'
 import { Sec } from '../core/controls.js'
 import { t } from '../core/i18n.js'
 import { Seg, accentVar } from '../core/ui.js'
+import { readView, saveView } from '../core/context.js'
 import { Advanced } from './finetune.js'
 
 // ---- Room (room plan v7): one screen, drag each projector to where it points ------------------------
@@ -43,11 +44,14 @@ export function dropAt(room, unit, ux, uy) {
     hint: { bar: { x: n.x, y: below ? n.y + n.h : n.y, w: n.w, h: 0 } } }
 }
 
-export function Room({ toast, mode = 'easy' }) {
+export function Room({ toast, mode = 'easy', embedded = false, homeId = 'local', selected, onSelect, controller, onRoomChange, onBusy, onResume, roomId, identify = false, alignmentPatterns = false }) {
   const [room, setRoom] = useState(null)
-  const [sel, setSel] = useState('')
+  const [localSel, setLocalSel] = useState('')
+  const sel = selected ?? localSel
+  const setSel = value => { const next = typeof value === 'function' ? value(sel) : value; setLocalSel(next); onSelect?.(next) }
   const [drag, setDrag] = useState(null) // { unit, px, py, ox, oy, moved, drop }
-  const [undo, setUndo] = useState([])
+  const [undo, setUndo] = useState(() => readView('room.undo.' + homeId + '.' + roomId, []))
+  const [problem, setProblem] = useState(null)
   const [busy, setBusy] = useState(false)
   const [bw, setBw] = useState(0)
   const [align, setAlign] = useState(false) // Advanced fine-tuning: every wall shows the grid
@@ -59,7 +63,7 @@ export function Room({ toast, mode = 'easy' }) {
   // Easy is Room › Projectors (quick layout), Advanced is Room › Fine-tune: the route picks the mode.
   const pickMode = m => { location.hash = m === 'adv' ? '#/room/advanced' : '#/room/easy' }
   // Back in Easy: the whole room again, nothing selected (Advanced always has one projector picked).
-  useEffect(() => { if (mode === 'easy') setSel('') }, [mode])
+  useEffect(() => { if (mode === 'easy' && !embedded) setSel('') }, [mode])
 
   const load = useCallback(() => api('/api/room').then(r => { setRoom(r); return r }).catch(e => toast(e.message, true)), [])
 
@@ -84,32 +88,46 @@ export function Room({ toast, mode = 'easy' }) {
 
   // Setup tags on every wall while this screen is open; the selected projector glows.
   useEffect(() => {
+    if (!identify && !alignmentPatterns) return
     const setupPath = pinPath('/api/room/setup')
-    const ping = () => post(setupPath, { on: '1', unit: selRef.current || '', align: alignRef.current ? '1' : '0' }).catch(() => {})
+    const ping = () => post(setupPath, { on: '1', unit: selRef.current || '', align: alignmentPatterns && alignRef.current ? '1' : '0' }).catch(() => {})
     ping()
     const iv = setInterval(ping, 20_000)
     return () => { clearInterval(iv); post(setupPath, { on: '0' }).catch(() => {}) }
-  }, [])
+  }, [identify, alignmentPatterns])
   const focusUnit = drag?.unit || sel
   const aligning = mode === 'adv' && align
-  useEffect(() => { post('/api/room/setup', { on: '1', unit: focusUnit || '', align: aligning ? '1' : '0' }).catch(() => {}) }, [focusUnit, aligning])
+  useEffect(() => { if (!identify && !alignmentPatterns) return; post('/api/room/setup', { on: '1', unit: focusUnit || '', align: aligning ? '1' : '0' }).catch(() => {}) }, [focusUnit, aligning, identify, alignmentPatterns])
 
+  useEffect(() => { if (room) onRoomChange?.(room) }, [room])
+  useEffect(() => { onBusy?.(busy) }, [busy])
+  useEffect(() => { saveView('room.undo.' + homeId + '.' + roomId, undo) }, [undo, roomId, homeId])
   const edit = async args => {
-    if (!room || busy) return
+    if (!room || busy) return null
     const before = room.encoded
-    setBusy(true)
+    setBusy(true); setProblem(null)
     try {
       const r = await post('/api/room', { ...args, rev: String(room.rev) })
-      if (r?.error) { toast(t('room_conflict')); setRoom(r) }
-      else { setRoom(r); if (args.op !== 'restore') setUndo(u => [...u.slice(-19), before]) }
-    } catch (e) { toast(e.message, true) } finally { setBusy(false) }
+      if (r?.error) {
+        setProblem({ message: r.error, code: r.code, args })
+        if (r.projectors) setRoom(r)
+        return null
+      }
+      setRoom(r)
+      if (args.op !== 'restore') setUndo(u => [...u.slice(-19), { before, afterRev: r.rev, afterEncoded: r.encoded }])
+      return r
+    } catch (e) { setProblem({ message: e.message, args }); return null }
+    finally { setBusy(false) }
   }
   const doUndo = async () => {
-    const prev = undo[undo.length - 1]
-    if (!prev) return
-    setUndo(u => u.slice(0, -1))
-    await edit({ op: 'restore', room: prev })
+    const last = undo[undo.length - 1]
+    if (!last) return
+    const latest = await load()
+    if (!latest || latest.rev !== last.afterRev || (last.afterEncoded && latest.encoded !== last.afterEncoded)) { setProblem({ message: t('setup_undo_conflict') }); return }
+    const r = await edit({ op: 'restore', room: last.before })
+    if (r) setUndo(old => { const remaining = old.slice(0, -1); if (remaining.length) remaining[remaining.length - 1] = { ...remaining[remaining.length - 1], afterRev: r.rev, afterEncoded: r.encoded }; return remaining })
   }
+  if (controller) controller.current = { edit, doUndo, reload: load, room, busy, undo }
 
   if (!room) return html`<div class="muted">…</div>`
 
@@ -153,9 +171,6 @@ export function Room({ toast, mode = 'easy' }) {
   const selP = room.projectors.find(p => p.unit_id === sel)
   const name = p => p.name || `${t('web_unit')} ${p.number}`
 
-  if (mode === 'easy' && room.workspace?.active === 'detailed') return html`<section class="empty-state"><h1>${t('ux_layout_detailed')}</h1><p>${t('ux_advanced_saved')}</p>
-    <button class="btn" onClick=${() => edit({ op: 'layout_simple' })}>${t('ux_use_simple')}</button><a href="#/room/overview">${t('ux_overview')}</a></section>`
-
   const summary = room.advanced?.summary
   if (mode === 'adv') return html`<div class="roompage">
     <${Sec} icon="ROOM" title=${t('room_title')} sub=${t('adv_hint')} right=${html`<a class="btn small" href="#/room/plan">${t('web_pg_plan3d')} ›</a>`} />
@@ -163,11 +178,13 @@ export function Room({ toast, mode = 'easy' }) {
   </div>`
 
   return html`<div class="roompage">
-    <${Sec} icon="ROOM" title=${t('room_title')} sub=${t('room_hint')} right=${html`<div class="row">
+    ${problem && html`<div class="setupalert" role="alert"><p>${problem.message}</p>${problem.code === 'revision_conflict' && html`<button class="btn small" onClick=${() => edit(problem.args)}>${t('setup_retry')}</button>`}${problem.code === 'active_session' && html`<button class="btn small" disabled=${busy} onClick=${async()=>{if(await onResume?.())edit(problem.args)}}>${t('setup_resume_retry')}</button>`}</div>`}
+    ${embedded ? html`<div class="setupmapheading"><h3>${t('setup_pictures')}</h3><button class="btn small" disabled=${!undo.length || busy} onClick=${doUndo}>${t('room_undo')}</button></div>` : html`    <${Sec} icon="ROOM" title=${t('room_title')} sub=${t('room_hint')} right=${html`<div class="row">
       <a class="btn small" href="#/room/plan" title=${t('web_planner_hint')}>${t('web_pg_plan3d')} ›</a>
       <button class="btn small" disabled=${!undo.length || busy} onClick=${doUndo}>${t('room_undo')}</button>
-      <button class="btn small danger" disabled=${busy} onClick=${() => confirm(t('room_reset') + '?') && edit({ op: 'reset' })}>${t('room_reset')}</button></div>`} />
-    ${summary && html`<button class="advsum" onClick=${() => pickMode('adv')}>${t('adv_summary', summary)}</button>`}
+      <button class="btn small danger" disabled=${busy} onClick=${() => confirm(t('room_reset') + '?') && edit({ op: 'reset' })}>${t('room_reset')}</button></div>`} />`}
+
+    ${!embedded && summary && html`<button class="advsum" onClick=${() => pickMode('adv')}>${t('adv_summary', summary)}</button>`}
     <div class="roomboard" ref=${boardRef} style=${style({ height: H * k + 2 * pad })}
       onPointerMove=${move} onPointerUp=${up} onPointerCancel=${() => setDrag(null)}>
       ${Object.entries(room.surfaces).map(([s, r]) => html`<div class=${'surf' + (surfKind(s) !== 'wall' ? ' ' + s : '') + (hint?.box === s ? ' target' : '')}
@@ -186,8 +203,8 @@ export function Room({ toast, mode = 'easy' }) {
       })}
       ${hint?.bar && html`<div class="dropbar" style=${style(hint.bar.w ? { ...px(hint.bar), height: 4, top: px(hint.bar).top - 2 } : { ...px(hint.bar), width: 4, left: px(hint.bar).left - 2 })} />`}
     </div>
-    ${selP && html`<${RoomDetails} p=${selP} name=${name(selP)} busy=${busy} edit=${edit} />`}
-    <${PictureHeight} toast=${toast} />
+    ${!embedded && selP && html`<${RoomDetails} p=${selP} name=${name(selP)} busy=${busy} edit=${edit} />`}
+    ${!embedded && html`<${PictureHeight} toast=${toast} />`}
   </div>`
 }
 
@@ -228,6 +245,9 @@ export function RoomDetails({ p, name, busy, edit }) {
     <div class="roomwho"><b>${name}</b><span class="muted">${t(SURF_KEY[p.surface])} · ${t(vertical ? 'room_vertical' : 'room_horizontal')}${p.online ? '' : ' · ' + t('room_offline')}</span></div>
     ${pinned && !suggest && html`<button class="btn small" title=${t('room_pinned')} disabled=${busy} onClick=${() => edit({ op: 'unpin', unit: p.unit_id })}><${Pin} /></button>`}
     ${suggest && html`<button class="btn small primary" disabled=${busy} onClick=${() => edit({ op: 'unpin', unit: p.unit_id })}>${t('room_suggest', t(SURF_KEY[suggest]))} ${t('room_suggest_ok')}</button>`}
+    <label class="f">${t('setup_target')}<select aria-label=${t('setup_target')} value=${p.surface} disabled=${busy} onChange=${e => edit({ op: 'place', unit: p.unit_id, surface: e.target.value, row: 0, col: 0 })}>${Object.keys(SURF_KEY).map(s => html`<option value=${s}>${t(SURF_KEY[s])}</option>`)}</select></label>
+    <div class="setuporder">${[['left','←'],['right','→'],['up','↑'],['down','↓']].map(([dir,label]) => html`<button class="btn small" aria-label=${t('setup_move_' + dir)} disabled=${busy} onClick=${() => edit({ op: 'move', unit: p.unit_id, dir })}>${label}</button>`)}</div>
+    <details class="setupdimensions"><summary>${t('setup_dimensions')}</summary><div class="row">
     <button class="btn small" disabled=${busy} onClick=${() => edit({ op: 'rotate', unit: p.unit_id })}>
       <span class=${'turnicon' + (vertical ? ' v' : '')} />${t('room_turn')}</button>
     <label class="roomwidth" title=${t('room_width_hint')}>${t('room_width')}
@@ -236,5 +256,6 @@ export function RoomDetails({ p, name, busy, edit }) {
     <label class="roomwidth" title=${t('room_bottom_hint')}>${t('room_bottom')}
       <input type="number" min="0" max="1000" step="1" placeholder="—" value=${p.bottom_cm || ''} disabled=${busy}
         onChange=${e => { const v = Math.max(0, Math.min(1000, Math.round(+e.target.value || 0))); if (v !== (p.bottom_cm || 0)) edit({ op: 'width', unit: p.unit_id, bottom_cm: String(v) }) }} /> cm</label>
+    </div></details>
   </div>`
 }

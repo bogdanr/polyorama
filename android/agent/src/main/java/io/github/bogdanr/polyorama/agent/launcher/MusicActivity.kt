@@ -60,6 +60,7 @@ import java.io.File
 class MusicActivity : Activity() {
     companion object {
         private const val TAG = "polyorama-music"
+        private const val REQ_MIC = 41
         private const val LONG_MS = 600L
         private const val PICKER_IDLE_MS = 25_000L
 
@@ -99,6 +100,7 @@ class MusicActivity : Activity() {
     private var favs: Set<String> = emptySet()
     private var favsRaw: String? = null
     private var from: RoomSound.From? = null
+    private var askedMic = false
     private val prefs by lazy { LauncherPrefs(this) }
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(L10n.wrap(base))
@@ -304,11 +306,18 @@ class MusicActivity : Activity() {
             from = f
             Log.i(TAG, "sound from $f")
             if (f is RoomSound.From.Member && st == KinectLink.AudioState.CONNECTING) flashInfo(getString(R.string.music_from, f.name))
+            if (f == RoomSound.From.Builtin) flashInfo(getString(R.string.music_from_builtin))
+            // No Kinect on anywhere and no microphone permission: ask once (the feed picks it up).
+            if (f == RoomSound.From.Nobody && !askedMic) {
+                askedMic = true
+                runCatching { requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), REQ_MIC) }
+            }
         }
         if (lib.visuals.isEmpty()) return // the preset hint stays
         status.text = when {
             f == RoomSound.From.Nobody -> getString(R.string.music_no_kinect_cluster)
             st == KinectLink.AudioState.LIVE -> ""
+            f == RoomSound.From.Builtin -> if (st == KinectLink.AudioState.CONNECTING) "" else getString(R.string.music_no_builtin_sound)
             st == KinectLink.AudioState.CONNECTING -> getString(R.string.music_connecting)
             else -> getString(R.string.music_no_sound)
         }

@@ -132,12 +132,14 @@ def flow_tests(c, unit_port):
     foc = c.eval("document.querySelector('.shell').classList.contains('focus') && getComputedStyle(document.querySelector('.nav')).display === 'none'")
     check('focus hides the navigation', bool(foc))
     c.eval("document.querySelector('.focusbtn').click()"); c.pump(0.3)
-    # The Planner's side panel folds away (wide screens).
+    # The nested Planner uses a stacked panel below 761px; exercise its wide layout.
+    c.call('Emulation.setDeviceMetricsOverride', {'width':1800,'height':1000,'deviceScaleFactor':1,'mobile':False}); c.pump(.5)
     w0 = frame_eval(c, "document.querySelector('.views').getBoundingClientRect().width")
     frame_eval(c, "document.querySelector('.paneltoggle').click()"); c.pump(0.5)
     w1 = frame_eval(c, "document.querySelector('.views').getBoundingClientRect().width")
     check('folding the Planner panel widens the views', (w1 or 0) > (w0 or 0) + 200, f'{w0} -> {w1}')
     frame_eval(c, "document.querySelector('.paneltoggle').click()")
+    c.call('Emulation.setDeviceMetricsOverride', {'width':1280,'height':800,'deviceScaleFactor':1,'mobile':False})
     # Library › Moods opens on the library even with a draft in this browser.
     c.eval("location.hash = '#/library/moods'")
     lib = c.wait_for("(() => { const d = document.querySelector('.plannerwrap:not([hidden]) iframe')?.contentDocument; return !!(d && d.querySelector('.start')) })()", 20)
@@ -300,8 +302,10 @@ def workspace_tests(c, base):
     check('unfinished content work survives navigation', c.wait_for("document.querySelector('.artedit input[maxlength=\"60\"]')?.value === 'Unfinished collection'", 8))
 
     c.open(base + '/#/room/projectors', 1280, 800)
+    c.wait_for("!!document.querySelector('.setupmain>details.mediasettings')",8)
+    check('projector hardware is disclosed progressively',c.eval("!document.querySelector('.setupmain>details.mediasettings').open"))
+    c.eval("document.querySelector('.setupmain>details.mediasettings').open=true")
     check('app icons render with populated settings', c.wait_for("document.querySelector('.appic')?.naturalWidth > 0", 8))
-    check('settings sections are disclosed progressively', c.eval("document.querySelectorAll('.settingsgroup').length >= 2 && !document.querySelector('.settingsgroup').open"))
 
     c.open(base + '/#/room/advanced', 1280, 800)
     c.wait_for("!!document.querySelector('.tuningworkspace .empty-state button:not([disabled])')", 8)
@@ -311,7 +315,7 @@ def workspace_tests(c, base):
     check('live tuning requires explicit start', c.wait_for("!!document.querySelector('.tuningbanner')", 8))
     second = c.eval("import('/app/core/api.js').then(a => a.post('/api/room/tuning', {action:'start'}))")
     check('a second start cannot replace the session', bool(second and second.get('error')))
-    c.eval("document.querySelector('.tuningbanner button').click()")
+    c.eval("window.confirm=()=>true; [...document.querySelectorAll('.setupworkspace>.tuningbanner button')].find(b=>b.textContent.toLowerCase().includes('revert')).click()")
     check('Revert ends the live session', c.wait_for("!document.querySelector('.tuningbanner') && !!document.querySelector('.tuningworkspace .empty-state')", 8))
 
     scope = c.eval("""import('/app/core/api.js').then(a => {
@@ -457,12 +461,12 @@ def media_tests(c, base, shots=None):
 
 def storage_tests(c, base):
     failures = 0
-    for route in ('library/video', 'room/devices'):
+    for route in ('library/video', 'room/setup'):
         for width, mobile in ((1280, False), (390, True)):
             c.log = []
             c.open(base + '/#/' + route, width, 844, mobile)
             ready = c.wait_for("document.querySelectorAll('.disksegments i').length === 8", 10)
-            valid = ready and c.eval("[...document.querySelectorAll('.disklegend')].every(x => ['Polyorama','Other apps','OS & other','Free'].every(label=>x.innerText.includes(label))) && document.documentElement.scrollWidth <= innerWidth") and not problems(c.log)
+            valid = ready and c.eval("[...document.querySelectorAll('.disksegments')].every(x => ['Polyorama','Other apps','OS & other','Free'].every(label=>x.getAttribute('aria-label').includes(label))) && document.documentElement.scrollWidth <= innerWidth") and not problems(c.log)
             print(('ok  ' if valid else 'FAIL') + f' storage {route} {width}: four segments, labels, no overflow')
             failures += not valid
     mockunit.Unit.breakdowns_enabled = False
@@ -472,6 +476,99 @@ def storage_tests(c, base):
         print(('ok  ' if valid else 'FAIL') + ' storage legacy: used/free fallback')
         failures += not valid
     finally: mockunit.Unit.breakdowns_enabled = True
+    return failures
+
+
+def setup_tests(c, base, shots=None):
+    import json
+    failures = 0
+    def check(label, result):
+        nonlocal failures
+        print(('ok  ' if result else 'FAIL') + ' setup   ' + label); failures += not bool(result)
+    def click(text, root='document'):
+        root = root if root == 'document' else 'document.querySelector(' + json.dumps(root) + ')'
+        c.eval(f"[...{root}.querySelectorAll('button')].find(b=>b.textContent.trim()==={json.dumps(text)})?.click()")
+    def change(selector, value, event='change'):
+        c.eval(f"{{const e=document.querySelector({json.dumps(selector)}); e.value={json.dumps(value)}; e.dispatchEvent(new Event({json.dumps(event)},{{bubbles:true}}))}}")
+    mockunit.Unit.state.pop('/api/room',None)
+    mockunit.Unit.state['/api/room/tuning'] = {'active':False,'session':None,'layout':'simple'}
+    mockunit.Unit.posts.clear(); mockunit.Unit.requests.clear()
+    c.open(base+'/#/room/setup',1280,1000)
+    c.wait_for("document.querySelectorAll('.setupprojector').length === 2",10); c.pump(.3)
+    check('opening setup starts no pattern or live change',not mockunit.Unit.posts)
+    check('navigation has one setup destination',c.eval("[...document.querySelectorAll('.navsub[href=\"#/room/setup\"]')].filter(x=>x.getClientRects().length).length === 1 && ![...document.querySelectorAll('.navsub')].some(x=>['Simple layout','Detailed plan','Projectors and cameras','Projectors and rooms'].includes(x.textContent.trim()))"))
+    c.eval("document.querySelectorAll('.setupprojector')[1].click()")
+    click('Rename'); change('.setupname input','Reading light','input')
+    check('typing a name sends nothing',not mockunit.Unit.posts)
+    click('Save','.setupname'); c.wait_for("document.querySelector('.setupidentity h2').innerText.includes('Reading light')",6)
+    check('rename is pinned to selected projector',mockunit.Unit.member_names.get('u2')=='Reading light' and any(p.startswith('/api/u/u2/api/settings?name=') for p,_,_ in mockunit.Unit.requests))
+    check('rename preserves number and destination',c.eval("document.querySelector('.setupidentity h2').innerText.startsWith('2') && document.querySelector('[aria-label=\"Picture projects onto\"]').value==='front'"))
+    click('Undo last name or room change')
+    c.wait_for("document.querySelector('.setupidentity h2').innerText.includes('Right')",5)
+    check('rename can be undone safely',mockunit.Unit.member_names.get('u2')=='Right')
+    mapped=json.loads(json.dumps(mockunit.ROOM)); mapped['workspace']={'active':'detailed'}
+    for p in mapped['projectors']: p['alignment']='fine_tuned'
+    mockunit.Unit.state['/api/room']=mapped
+    c.open(base+'/#/room/setup?unit=u1',1280,1000)
+    c.wait_for("!!document.querySelector('[aria-label=\"Picture projects onto\"]')",8)
+    change('[aria-label="Picture projects onto"]','back')
+    c.wait_for("document.querySelector('[aria-label=\"Picture projects onto\"]').value==='back' && document.querySelector('.setupprojector').innerText.includes('Needs alignment')",6)
+    check('mapped picture moves to Back without a mode switch',mockunit.Unit.state['/api/room']['projectors'][0]['surface']=='back')
+    check('other projector is not moved',mockunit.Unit.state['/api/room']['projectors'][1]['surface']=='front')
+    check('move keeps saved mapping and shows alignment status',mockunit.Unit.state['/api/room']['workspace']['active']=='detailed' and c.eval("document.querySelector('.setupprojector').innerText.includes('Needs alignment')"))
+    c.eval("document.querySelector('.setupmapheading button').click()")
+    c.wait_for("document.querySelector('[aria-label=\"Picture projects onto\"]').value==='front'",5)
+    check('Undo restores the preceding placement',mockunit.Unit.state['/api/room']['projectors'][0]['surface']=='front')
+    mockunit.Unit.next_room_error={'error':'The room revision changed. Review the latest arrangement.','code':'revision_conflict'}
+    change('[aria-label="Picture projects onto"]','back'); c.pump(.4)
+    check('conflict preserves the edit and explains recovery',c.eval("document.querySelector('.setupalert').innerText.includes('revision changed') && document.querySelector('.setupalert button').textContent==='Retry this change'"))
+    click('Retry this change'); c.wait_for("document.querySelector('[aria-label=\"Picture projects onto\"]').value==='back' && !document.querySelector('.setupalert')",5)
+    check('explicit Retry applies the intended move',mockunit.Unit.state['/api/room']['projectors'][0]['surface']=='back')
+    # An external revision must never be overwritten by Undo.
+    mockunit.Unit.state['/api/room']['rev']+=1
+    before=len(mockunit.Unit.posts); c.eval("document.querySelector('.setupmapheading button').click()"); c.pump(.5)
+    check('Undo refuses to overwrite a newer revision',len(mockunit.Unit.posts)==before and c.eval("document.querySelector('.setupalert').innerText.includes('Undo stopped')"))
+    # The misleading error the owner encountered is now a visible recoverable session.
+    mockunit.Unit.state['/api/room/tuning']={'active':True,'session':'tuning-test','started_ms':1234567,'layout':'simple'}
+    c.open(base+'/#/room/setup?unit=u1',1280,1000)
+    c.wait_for("!!document.querySelector('.tuningbanner')",8)
+    change('[aria-label="Picture projects onto"]','left'); c.pump(.4)
+    check('session ownership is distinguished from a revision conflict',c.eval("document.querySelector('.setupalert').innerText.includes('alignment session') && !document.querySelector('.setupalert').innerText.includes('changed elsewhere')"))
+    click('Resume and retry this move'); c.wait_for("document.querySelector('[aria-label=\"Picture projects onto\"]').value==='left' && !document.querySelector('.setupalert')",6)
+    check('Resume adopts the existing session explicitly',any(p=='/api/room/tuning' and body.get('action')=='resume' and body.get('source')=='current' for p,body in mockunit.Unit.posts))
+    check('resumed edits carry the existing session',mockunit.Unit.state['/api/room']['projectors'][0]['surface']=='left' and any('/api/room?session=tuning-test' in p for p,_,_ in mockunit.Unit.requests))
+    click('Keep changes'); c.pump(.5)
+    # Button wording can be localized independently; force ending only in the fixture if needed.
+    if mockunit.Unit.state['/api/room/tuning'].get('active'):
+        c.eval("[...document.querySelectorAll('.tuningbanner button')].find(b=>b.textContent.toLowerCase().includes('keep')).click()")
+        c.pump(.4)
+    check('Keep completes the resumed session',not mockunit.Unit.state['/api/room/tuning'].get('active'))
+    before_placement=mockunit.Unit.state['/api/room']['projectors'][0]['surface']
+    click('Physical room plan'); c.wait_for("document.querySelector('.setupphysical iframe')?.contentWindow?.__plannerReady",25)
+    check('physical view keeps selected projector',c.eval("location.hash.includes('unit=u1') && !document.querySelector('.setupphysical').hidden"))
+    # A linked physical marker can move without changing the picture destination.
+    frame_eval(c,"window.__planner.commit({...window.__planner.doc(),room:{height:250,corners:[{x:0,y:0},{x:500,y:0},{x:500,y:400},{x:0,y:400}]},projectors:[{id:'linked1',unit:'u1',name:'Left',model:'hy300',x:100,y:100,height:120,yaw:0,pitch:0},{id:'linked2',unit:'u2',name:'Right',model:'hy300',x:200,y:100,height:120,yaw:0,pitch:0}]})")
+    c.pump(1.5)
+    check('physical edits do not move a picture to another surface',mockunit.Unit.state['/api/room']['projectors'][0]['surface']==before_placement)
+    c.eval("document.querySelectorAll('.setupprojector')[1].click()"); c.pump(.5)
+    check('projector selection is shared with the physical plan',frame_eval(c,"window.__planner.selected()?.id === 'linked2'"))
+    frame_eval(c,"window.__planner.select({type:'projector',id:'linked1'})"); c.pump(.4)
+    check('selecting a linked marker updates setup selection',c.eval("location.hash.includes('unit=u1')"))
+    click('Picture arrangement'); c.pump(.3)
+    check('returning to arrangement preserves selection',c.eval("document.querySelector('.setupprojector').getAttribute('aria-pressed')==='true'"))
+    for width in (1280,360):
+        c.open(base+'/#/room/setup?unit=u1',width,844,width<500); c.pump(.8)
+        check(str(width)+'px setup fits viewport',c.eval('document.documentElement.scrollWidth <= innerWidth'))
+        if shots:c.shot(os.path.join(shots,str(width)+'-setup.png'))
+    mockunit.Unit.posts.clear()
+    c.open(base+'/#/room/calibrate',390,844,True);c.wait_for("document.querySelectorAll('.checktask').length===4",8)
+    check('checks describe four outcomes without starting anything',not mockunit.Unit.posts and c.eval("document.querySelectorAll('.checktask p').length===4"))
+    click('Open controls →')
+    c.eval("document.querySelector('.checktask').click()");c.pump(.4)
+    check('opening focus controls does not start a pattern',not mockunit.Unit.posts)
+    check('checks fit a phone',c.eval('document.documentElement.scrollWidth<=innerWidth'))
+    if shots:c.shot(os.path.join(shots,'phone-checks.png'))
+    check('no browser exceptions in final view',not problems(c.log))
     return failures
 
 
@@ -487,10 +584,11 @@ def main():
     try:
         if shots:
             os.makedirs(shots, exist_ok=True)
-        storage_only = '--storage-flows' in args
+        setup_only = '--setup-flows' in args
+        storage_only = '--storage-flows' in args or setup_only
         media_only = '--media-flows' in args or storage_only
         workspace_only = '--workspace-flows' in args or media_only
-        routes = [] if workspace_only else [only] if only else ROUTES
+        routes = [] if workspace_only or '--all-flows' in args else [only] if only else ROUTES
         for (w, h, mobile, tag) in ((1280, 800, False, 'desktop'), (390, 844, True, 'phone')):
             for r in routes:
                 info, bad = visit(c, base, r, w, h, mobile)
@@ -509,9 +607,11 @@ def main():
         if not only and not media_only:
             fails += workspace_tests(c, base)
         if not only and not (workspace_only and not media_only):
-            fails += storage_tests(c, base) if storage_only else media_tests(c, base, shots)
+            fails += setup_tests(c, base, shots) if setup_only else storage_tests(c, base) if storage_only else media_tests(c, base, shots)
+        if not only and not workspace_only:
+            fails += setup_tests(c, base, shots)
         # Old addresses land on their new pages.
-        for old, new in (() if only or workspace_only else (('#room', '#/room/layout'), ('#/room/check', '#/room/plan?tab=results'), ('#members', '#/room/members'), ('#kinect', '#/room/sensors'), ('', '#/home/overview'))):
+        for old, new in (() if only or workspace_only else (('#room', '#/room/setup?view=pictures'), ('#/room/check', '#/room/setup?tab=results&view=physical'), ('#members', '#/room/setup?view=pictures'), ('#kinect', '#/room/sensors'), ('', '#/home/overview'))):
             c.open(f'{base}/{old}', 1280, 800)
             got = c.wait_for(f"location.hash === '{new}' && location.hash", 8)
             print(('ok  ' if got else 'FAIL') + f' legacy  {old or "(none)":18} -> {got}')

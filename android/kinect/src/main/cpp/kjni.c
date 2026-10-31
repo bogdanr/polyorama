@@ -34,6 +34,7 @@
 
 /* Added to libfreenect by the HY300 patch. */
 void freenect_android_set_usb_fds(int camera_fd, int motor_fd, int audio_fd);
+void freenect_android_set_mic_fd(int fd); /* HY300 PATCH, usb_libusb10.c */
 extern volatile double hy300_depth_convert_ms, hy300_video_convert_ms; /* HY300 PATCH, cameras.c */
 
 static pthread_mutex_t ctl = PTHREAD_MUTEX_INITIALIZER;    /* open/close/start/stop, motor */
@@ -1187,6 +1188,7 @@ static void audio_close_locked(void) {
     if (adev) { freenect_close_device(adev); adev = NULL; }
     if (actx) { freenect_shutdown(actx); actx = NULL; }
     if (ausb) { libusb_exit(ausb); ausb = NULL; }
+    freenect_android_set_mic_fd(-1);
     free(a_fw);
     a_fw = NULL;
     pthread_mutex_lock(&astat);
@@ -1195,8 +1197,11 @@ static void audio_close_locked(void) {
     pthread_mutex_unlock(&astat);
 }
 
-/* fw: audios.bin bytes or null (then only an already-booted audio part opens). */
-JNIEXPORT jstring JNICALL FN(nativeAudioOpen)(JNIEnv *env, jclass cls, jbyteArray fw) {
+/* fw: audios.bin bytes or null (then only an already-booted audio part opens). micFd >= 0: the audio
+ * part's UsbManager fd (Android 14): one attempt, no rescans; "REENUMERATE ..." = the part went away
+ * (firmware uploaded, or it dropped right after the open) and the app must open its new fd. */
+#define MIC_REENUMERATING -1000 /* FN_ANDROID_MIC_REENUMERATING, usb_libusb10.c */
+JNIEXPORT jstring JNICALL FN(nativeAudioOpen)(JNIEnv *env, jclass cls, jbyteArray fw, jint micFd) {
     (void)cls;
     pthread_mutex_lock(&amu);
     if (actx && !a_dead) { pthread_mutex_unlock(&amu); return js(env, "audio already open\n"); }
@@ -1212,8 +1217,10 @@ JNIEXPORT jstring JNICALL FN(nativeAudioOpen)(JNIEnv *env, jclass cls, jbyteArra
          * on Android never notices (no netlink), so later attempts use a fresh context (rescan). */
         for (attempt = 0; attempt < 6; attempt++) {
             if (attempt) usleep(1500000);
-            r = libusb_init_context(&ausb, NULL, 0);
+            struct libusb_init_option nodisc = { .option = LIBUSB_OPTION_NO_DEVICE_DISCOVERY };
+            r = libusb_init_context(&ausb, micFd >= 0 ? &nodisc : NULL, micFd >= 0 ? 1 : 0);
             if (r < 0) { ausb = NULL; continue; }
+            freenect_android_set_mic_fd(micFd);
             if (freenect_init(&actx, ausb) < 0) { actx = NULL; audio_close_locked(); r = -1; continue; }
             freenect_set_log_level(actx, attempt ? FREENECT_LOG_NOTICE : FREENECT_LOG_INFO);
             freenect_set_log_callback(actx, fn_log);
@@ -1229,7 +1236,12 @@ JNIEXPORT jstring JNICALL FN(nativeAudioOpen)(JNIEnv *env, jclass cls, jbyteArra
             adev = NULL;
             audio_close_locked();
             logf_("audio: open attempt %d: %d", attempt, r);
+            if (micFd >= 0) break; /* fd mode: a rescan sees nothing new, the app brings the next fd */
             if (!fw && attempt == 0) break; /* bootloader without firmware: nothing will change */
+        }
+        if (micFd >= 0 && r == MIC_REENUMERATING) {
+            pthread_mutex_unlock(&amu);
+            return js(env, "REENUMERATE audio firmware uploaded in %.0f ms\n", now_ms() - t0);
         }
         if (r < 0) {
             pthread_mutex_unlock(&amu);
@@ -1266,6 +1278,10 @@ JNIEXPORT jstring JNICALL FN(nativeAudioOpen)(JNIEnv *env, jclass cls, jbyteArra
         if (healthy && !a_dead) break;
         audio_close_locked();
         r = -2;
+        if (micFd >= 0) { /* the fd is gone with the part: the app reopens with the new one */
+            pthread_mutex_unlock(&amu);
+            return js(env, "REENUMERATE no data after the open (%.0f ms)\n", now_ms() - t0);
+        }
     }
     pthread_mutex_unlock(&amu);
     if (r == -2) return js(env, "ERROR audio open: no data after %d passes, %.0f ms (see the Kinect log)\n", pass, now_ms() - t0);

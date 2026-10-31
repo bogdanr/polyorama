@@ -1,5 +1,5 @@
 import { html, useState, useEffect, useRef, useCallback } from '../../vendor/preact-htm.js'
-import { api, post } from '../core/api.js'
+import { api, post, on } from '../core/api.js'
 import { Switch } from '../core/controls.js'
 import { t } from '../core/i18n.js'
 import { Seg, accentVar } from '../core/ui.js'
@@ -28,14 +28,16 @@ export const quadOutline = (q, oval) => {
   return Array.from({ length: 48 }, (_, i) => { const t = 2 * Math.PI * i / 48; return at(0.5 + 0.5 * Math.cos(t), 0.5 + 0.5 * Math.sin(t)) })
 }
 
-export function useLiveSend(setRoom, toast) {
+export function useLiveSend(setRoom, toast, room) {
+  const latest = useRef(room)
+  latest.current = room
   const inflight = useRef(false), pending = useRef(null)
   const send = useCallback(async args => {
     if (inflight.current) { pending.current = args; return }
     inflight.current = true
     try {
-      const r = await post('/api/room', args) // no rev: a drag is last-writer-wins
-      if (r?.error) toast(r.error, true); else setRoom(r)
+      const r = await post('/api/room', { ...args, rev: latest.current?.rev })
+      if (r?.error) { toast(r.error, true); if (r.projectors) { latest.current = r; setRoom(r) }; pending.current = null } else { latest.current = r; setRoom(r) }
     } catch (e) { toast(e.message, true) }
     inflight.current = false
     const p = pending.current
@@ -45,7 +47,7 @@ export function useLiveSend(setRoom, toast) {
 }
 
 export function Advanced({ room, setRoom, toast, sel, setSel, setAlign }) {
-  const send = useLiveSend(setRoom, toast)
+  const send = useLiveSend(setRoom, toast, room)
   const projs = [...room.projectors].sort((a, b) => (a.number ?? 99) - (b.number ?? 99))
   const p = projs.find(x => x.unit_id === sel) || projs[0]
   const [tab, setTab] = useState('objects')
@@ -268,10 +270,21 @@ export function AdvTune({ adv, p, send }) {
   const S = q => [((q[0] + M) / (1 + 2 * M)), ((q[1] + M) / (1 + 2 * M))]
   const down = (e, i) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setDrag({ i, pt: pts[i] }) }
   const op = d => ({ op: 'corner', unit: p.unit_id, index: d.i, x: d.pt[0].toFixed(4), y: d.pt[1].toFixed(4) })
+  // While dragging, only that projector redraws (unsaved, one request at a time, the newest wins);
+  // letting go saves the corner once.
+  const pv = useRef({ busy: false, next: null })
+  const preview = async d => {
+    const s = pv.current
+    if (s.busy) { s.next = d; return }
+    s.busy = true
+    try { await post(on(p.unit_id, '/api/room/preview'), { unit: p.unit_id, index: d.i, x: d.pt[0].toFixed(4), y: d.pt[1].toFixed(4) }) } catch (e) {}
+    s.busy = false
+    if (s.next) { const n = s.next; s.next = null; preview(n) }
+  }
   const move = e => {
     if (!drag) return
     const next = { ...drag, pt: toPanel(e).map(v => Math.max(-0.5, Math.min(1.5, v))) }
-    setDrag(next); send(op(next))
+    setDrag(next); preview(next)
   }
   const up = () => { if (drag) send(op(drag)); setDrag(null) }
   const outline = [pts[0], pts[1], pts[3], pts[2]]

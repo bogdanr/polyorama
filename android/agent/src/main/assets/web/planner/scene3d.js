@@ -258,7 +258,7 @@ export class Scene3D {
   }
 
   buildObstacles(d, sel) {
-    if (this.obsG) { this.roomG.remove(this.obsG); this.obsG.traverse(x => { x.geometry?.dispose(); x.material?.dispose() }) }
+    if (this.obsG) { this.roomG.remove(this.obsG); this.obsG.traverse(x => { x.geometry?.dispose(); x.material?.map?.dispose(); x.material?.dispose() }) }
     const G = this.obsG = new THREE.Group()
     for (const o of d.obstacles) {
       const isSel = sel && sel.type === 'obstacle' && sel.id === o.id
@@ -477,7 +477,7 @@ export class Scene3D {
   }
 
   buildDevices(d, sel) {
-    for (const g of [this.lineG, this.beamG, this.mountG]) for (const o of [...g.children]) { g.remove(o); o.traverse(x => { x.geometry?.dispose(); x.material?.dispose() }) }
+    for (const g of [this.lineG, this.beamG, this.mountG]) for (const o of [...g.children]) { g.remove(o); o.traverse(x => { x.geometry?.dispose(); x.material?.map?.dispose(); x.material?.dispose() }) }
     const keep = new Set()
     this.rects.clear()
     if (this.ws) for (const p of d.projectors) { const r = imageRect(d, this.ws, p); if (r) this.rects.set(p.id, r) }
@@ -489,7 +489,7 @@ export class Scene3D {
       const dragging = this.dragging && this.dragging.id === dv.id
       if (!dragging) { root.position.set(dv.x, dv.y, dv.height); root.rotation.set(0, -rad(dv.pitch || 0), rad(dv.yaw || 0)) }
       root.updateMatrixWorld(true)
-      for (const c of [...root.children]) { root.remove(c); c.traverse(x => { x.geometry?.dispose(); x.material?.dispose() }) }
+      for (const c of [...root.children]) { root.remove(c); c.traverse(x => { x.geometry?.dispose(); x.material?.map?.dispose(); x.material?.dispose() }) }
       const isSel = sel && sel.type === type && sel.id === dv.id
       const col = type === 'projector' ? (dv.color || DEVICE_COLORS[i % DEVICE_COLORS.length]) : '#9AA4B0'
       root.userData = { type, id: dv.id }
@@ -503,6 +503,20 @@ export class Scene3D {
       root.add(body)
       const show = this.st.show || DEFAULT_SHOW
       root.visible = !show.hidden.includes(dv.id)
+      if (root.visible && type === 'projector' && (show.labels || isSel)) {
+        // Camera-facing identity tags also make stacked physical markers distinguishable.
+        const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d')
+        const text = dv.name.slice(0, 48)
+        ctx.font = '600 24px system-ui'
+        canvas.width = Math.ceil(ctx.measureText(text).width) + 24; canvas.height = 44
+        ctx.fillStyle = 'rgba(12,16,23,.94)'; ctx.fillRect(0, 0, canvas.width, canvas.height)
+        ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.strokeRect(1, 1, canvas.width - 2, canvas.height - 2)
+        ctx.font = '600 24px system-ui'; ctx.fillStyle = col; ctx.textBaseline = 'middle'; ctx.fillText(text, 12, 22)
+        const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace
+        const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false }))
+        label.scale.set(canvas.width * .15, 6.6, 1); label.position.set(dv.x, dv.y, dv.height + 20 + i * 8)
+        label.renderOrder = 20; label.userData.device = { type, id: dv.id }; this.mountG.add(label)
+      }
       if (root.visible && lineOn(show, d, isSel, dv.id)) {
         if (type === 'projector') this.drawProjector(d, dv, col, isSel, show)
         else if (show.cones) this.drawSensor(d, dv, isSel)

@@ -9,6 +9,7 @@ import io.github.bogdanr.polyorama.core.game.Fight
 import io.github.bogdanr.polyorama.core.game.FightMatch
 import io.github.bogdanr.polyorama.core.game.FightMoves
 import io.github.bogdanr.polyorama.core.game.FightPose
+import io.github.bogdanr.polyorama.core.game.FightProfile
 import io.github.bogdanr.polyorama.core.game.FightSpace
 import io.github.bogdanr.polyorama.core.game.FightTuning
 import io.github.bogdanr.polyorama.core.game.GameSeats
@@ -41,6 +42,8 @@ class FightGame(private val svc: AgentService) {
     val match = FightMatch()
     val fight: Fight get() = match.fight
     val moves = arrayOf(FightMoves(), FightMoves())
+    /** Each seat's side view read from the outline (owner 2026-10-31): the figure's posture and the punches. */
+    private val profiles = arrayOf(FightProfile(), FightProfile())
     /** Both stick men, built every tick (read under [lock]). */
     val space = FightSpace()
     private val botAt = LongArray(2)
@@ -156,7 +159,14 @@ class FightGame(private val svc: AgentService) {
         val thrown = ArrayList<Fight.Punch>(2)
         svc.kinect.body.read { tr ->
             synchronized(lock) {
-                val people = tr.people.filter { it.raw != null }
+                // With a known floor, a new player stands at least MIN_PLAYER_M tall: lower shapes are
+                // floor patches, a chair, a bag (owner 2026-10-31, ceiling Kinect: "it detects people
+                // where there are no people"). A seated player keeps the seat while ducking.
+                val seated = (0..1).mapNotNull { s -> match.seats[s].takeIf { it.kind == GameSeats.Kind.HUMAN }?.track }
+                val people = tr.people.filter { p ->
+                    val r = p.raw ?: return@filter false
+                    p.id in seated || r.height < 0f || r.height >= MIN_PLAYER_M
+                }
                 // the halves meet on the camera's axis: the middle line of the arena ([FightSpace])
                 seen = people.sortedBy { it.raw!!.dist }.map { p ->
                     GameSeats.Seen(p.id, if (p.x < 0f) 0 else 1,
@@ -170,10 +180,16 @@ class FightGame(private val svc: AgentService) {
                 val a = seat[0]; val b = seat[1]
                 apart = if (a != null && b != null) hypot((a.x - b.x).toDouble(), (a.z - b.z).toDouble()) else Double.NaN
                 for (s in 0..1) {
-                    val p = seat[s] ?: continue
+                    val p = seat[s]
+                    if (p == null) { profiles[s].reset(); continue }
                     kid[s] = p.kid == true
                     val o = seat[1 - s]
-                    val punches = moves[s].update(p, evs, f.tMs, o?.x ?: Float.NaN, o?.z ?: Float.NaN)
+                    profiles[s].update(p, tr.room, f.pitchDeg, if (s == 0) 1f else -1f, f.tMs)
+                    val flicks = moves[s].update(p, evs, f.tMs, o?.x ?: Float.NaN, o?.z ?: Float.NaN)
+                    // the profile sees every punch the camera sees in profile; the hand points' flicks
+                    // only when it can't read the outline (a person facing the camera)
+                    val fromProfile = moves[s].profilePunches(profiles[s], f.tMs)
+                    val punches = if (profiles[s].valid) fromProfile else flicks
                     for (pm in punches) match.punch(s, pm.hand, pm.zone, pm.uppercut, show)?.let {
                         lastPunch[s][it.hand] = it
                         if (it.oneTwo) pops.add(Pop(s, "jab_cross", show))
@@ -246,7 +262,7 @@ class FightGame(private val svc: AgentService) {
             val seat = match.seats[s]
             val person = if (!stale && seat.kind == GameSeats.Kind.HUMAN) tr.person(seat.track) else null
             if (person != null) {
-                space.place(s, space.track(s, person, lead, rt))
+                space.place(s, space.track(s, person, lead, rt, profiles[s]))
                 kid[s] = person.kid == true
             } else {
                 space.untrack(s, rt)
@@ -465,6 +481,8 @@ class FightGame(private val svc: AgentService) {
         const val BOT_SPEED = 0.5f
         /** Joints are predicted at most this far ahead (ms). */
         const val MAX_LEAD_MS = 100f
+        /** A new player's least height above a known floor (m): a small child is ~1 m. */
+        const val MIN_PLAYER_M = 0.9f
         const val TRACE_SAMPLES = 900
         private val TRACE_FIELDS = (0..1).flatMap { s ->
             listOf("room_x", "fig_x", "over", "h0_fwd", "h0_up", "h0_w", "h1_fwd", "h1_up", "h1_w",

@@ -1,5 +1,10 @@
 package io.github.bogdanr.polyorama.agent.kinect
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.os.SystemClock
 import android.util.Log
 import io.github.bogdanr.polyorama.agent.AgentService
@@ -15,9 +20,10 @@ import kotlin.concurrent.thread
 /**
  * Room sound for the music visuals (plan kinect-instruments-v5 M1.2, owner 2026-10-17): this unit's
  * own Kinect when it has one, else the nearest member's (by wall number; more Kinects later just
- * add candidates). Remote sound comes from `GET /api/kinect/audio/stream` on that member, signed
- * with the cluster secret, in the same framing as the local `:kinect` socket. Only between
- * members, live, never stored.
+ * add candidates), else this projector's own microphone (owner 2026-10-31: a Kinect first, the
+ * built-in mic only when no Kinect is on). Remote sound comes from `GET /api/kinect/audio/stream` on
+ * that member, signed with the cluster secret, in the same framing as the local `:kinect` socket.
+ * Only between members, live, never stored.
  */
 object RoomSound {
     private const val TAG = "polyorama-sound"
@@ -31,7 +37,60 @@ object RoomSound {
     sealed class From {
         object Own : From()
         data class Member(val name: String) : From()
+        /** This projector's own microphone (no Kinect on anywhere). */
+        object Builtin : From()
+        /** No Kinect, and no microphone permission here. */
         object Nobody : From()
+    }
+
+    fun micAllowed(svc: AgentService) =
+        svc.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    /** How often the built-in mic looks for a Kinect that came on (then that one is used). */
+    private const val KINECT_LOOK_MS = 5000L
+
+    /**
+     * The built-in microphone, 16 kHz mono, until [on] goes false or a Kinect is on (own or a
+     * member's). All-zero reads for 3 s = SILENT (a device without a real mic gives zeros).
+     */
+    private fun builtin(svc: AgentService, on: AtomicBoolean, onPcm: (ShortArray, Int) -> Unit, onState: (KinectLink.AudioState) -> Unit) {
+        val rate = KinectAudio.RATE
+        val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val rec = try {
+            @Suppress("MissingPermission")
+            AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, rate)) // bytes: half a second
+        } catch (e: Exception) { Log.d(TAG, "built-in mic: $e"); null }
+        if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) {
+            rec?.release(); onState(KinectLink.AudioState.DOWN); SystemClock.sleep(3000); return
+        }
+        try {
+            rec.startRecording()
+            onState(KinectLink.AudioState.CONNECTING)
+            val pcm = ShortArray(rate / 10)
+            var looked = SystemClock.elapsedRealtime()
+            var zeroSince = SystemClock.elapsedRealtime()
+            var live = false
+            var silent = false
+            while (on.get()) {
+                val n = rec.read(pcm, 0, pcm.size)
+                if (n < 0) { Log.d(TAG, "built-in mic: read $n"); onState(KinectLink.AudioState.DOWN); SystemClock.sleep(2000); return }
+                val now = SystemClock.elapsedRealtime()
+                var any = false
+                for (k in 0 until n) if (pcm[k].toInt() != 0) { any = true; break }
+                if (any) {
+                    zeroSince = now
+                    if (!live || silent) { onState(KinectLink.AudioState.LIVE); live = true; silent = false }
+                } else if (!silent && now - zeroSince > 3000) { onState(KinectLink.AudioState.SILENT); silent = true }
+                if (n > 0) onPcm(pcm, n)
+                if (now - looked > KINECT_LOOK_MS) {
+                    looked = now
+                    if (ownKinect(svc) || candidates(svc).isNotEmpty()) return
+                }
+            }
+        } finally {
+            runCatching { rec.stop() }
+            rec.release()
+        }
     }
 
     fun ownKinect(svc: AgentService): Boolean = runCatching { svc.kinect.status }.getOrNull() !in NO_CAMERA
@@ -73,7 +132,11 @@ object RoomSound {
                     onState(KinectLink.AudioState.DOWN, From.Own); SystemClock.sleep(2000); continue
                 }
                 val all = candidates(svc)
-                if (all.isEmpty()) { onState(KinectLink.AudioState.DOWN, From.Nobody); SystemClock.sleep(3000); continue }
+                if (all.isEmpty()) {
+                    if (!micAllowed(svc)) { onState(KinectLink.AudioState.DOWN, From.Nobody); SystemClock.sleep(3000); continue }
+                    builtin(svc, on, onPcm) { st -> onState(st, From.Builtin) }
+                    continue
+                }
                 val src = all[skip % all.size]
                 val from = From.Member(src.name)
                 onState(KinectLink.AudioState.CONNECTING, from)

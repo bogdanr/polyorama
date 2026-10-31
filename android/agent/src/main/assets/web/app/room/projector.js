@@ -1,5 +1,6 @@
+import { memberPath as on } from '../play/media.js'
 import { html, useState, useEffect, useRef } from '../../vendor/preact-htm.js'
-import { on, post, q } from '../core/api.js'
+import { post, q } from '../core/api.js'
 import { Switch } from '../core/controls.js'
 import { t } from '../core/i18n.js'
 import { Icon, fmt } from '../core/ui.js'
@@ -30,7 +31,7 @@ export function ProjectorCalib({ w, toast }) {
     catch (e) { toast(e.message, true) } finally { setBusy(false) }
   }
   // The HY300's corners belong to its own menu (on = null): only its auto keystone is known here.
-  const ksText = k.on ? 'pj_ks_on' : k.auto ? 'pj_ks_auto' : k.on === false ? 'pj_ks_off_state' : null
+  const ksText = k.synced ? (k.follows === 'tilt' ? 'pj_ks_tilt' : 'pj_ks_synced') : k.on ? 'pj_ks_on' : k.auto ? 'pj_ks_auto' : k.on === false ? 'pj_ks_off_state' : null
   return html`<section class="card projcalib">
     <h2>${w.name}</h2>
     ${!p ? html`<p class="muted">–</p>` : html`<div class="pjimu">

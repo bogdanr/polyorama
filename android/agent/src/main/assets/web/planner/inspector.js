@@ -3,6 +3,7 @@
 // it points (Direction), what it is (Model), with the raw numbers folded under "Exact values".
 import { html, useState, useRef } from '../vendor/preact-htm.js'
 import * as D from './kernel/doc.js'
+import { projectorColor, projectorLabel } from './identity.js'
 import { projectorModels, projectorModel, SENSORS, CUSTOM_TEMPLATE } from './kernel/catalog.js'
 import { t } from './i18n.js'
 import { Num, Text, Check, Slider, Card, Btn, Seg, fmt } from './ui.js'
@@ -197,7 +198,7 @@ function ImageSection({ doc, dv, commit, m }) {
 
 // ---- inspector --------------------------------------------------------------------------------
 
-export function DeviceEditor({ doc, sel, setSel, commit, live, aim, setAim, res, openModels, close }) {
+export function DeviceEditor({ doc, sel, setSel, commit, live, aim, setAim, res, openModels, close, identities = [], openMatching }) {
   const isP = sel.type === 'projector', key = isP ? 'projectors' : 'sensors'
   const i = doc[key].findIndex(x => x.id === sel.id), dv = doc[key][i]
   if (!dv) return null
@@ -209,18 +210,20 @@ export function DeviceEditor({ doc, sel, setSel, commit, live, aim, setAim, res,
   const st = isP ? res?.projectors.find(p => p.id === dv.id) : res?.sensors.find(s => s.id === dv.id)
   const m = isP ? projectorModel(doc, dv.model) : SENSORS.find(x => x.id === dv.model) || SENSORS[0]
   const full = doc[key].length >= (isP ? D.MAX_PROJECTORS : D.MAX_SENSORS)
-  const color = isP ? dv.color : '#9AA4B0'
+  const identity = isP && identities.find(u => u.unit_id === dv.unit)
+  const color = identity ? projectorColor(identity.number) : isP ? dv.color : '#9AA4B0'
   const below = H - dv.height
   const motor = !isP && m.motor > 0
   const tiltWord = dv.pitch > 1 ? t('tilt_up', { d: Math.round(dv.pitch) }) : dv.pitch < -1 ? t('tilt_down', { d: Math.round(-dv.pitch) }) : t('tilt_level')
-  return html`<${Card} cls="selc insp" title=${html`<span class="ttl">${isP ? html`<label class="swatch" title=${t('color')} style=${'background:' + color}><input type="color" value=${color} onChange=${e => set(x => { x.color = e.target.value.toUpperCase() })} /></label>` : html`<i class="kicon"></i>`}${dv.name}</span>`} actions=${close}>
+  return html`<${Card} cls="selc insp" title=${html`<span class="ttl">${isP ? html`<label class="swatch" title=${t('color')} style=${'background:' + color}><input type="color" disabled=${!!dv.unit} value=${color} onChange=${e => set(x => { x.color = e.target.value.toUpperCase() })} /></label>` : html`<i class="kicon"></i>`}${identity ? projectorLabel(identity) : dv.name}</span>`} actions=${close}>
+    ${isP && openMatching && html`<p class="dim small">${t(dv.unit ? 'match_name_hint' : 'match_unassigned')}</p><${Btn} kind="sm" onClick=${openMatching}>${t('match_title')}<//>`}
     <button type="button" class="model" onClick=${() => openModels(isP ? 'projector' : 'sensor', dv.id)} title=${t('change_model')}>
       <span><b>${m.name}</b> <span class="dim">${isP ? specLine(m) : `${m.fov[0]}° × ${m.fov[1]}° · ${fmt(m.range[0] / 100, 1)}–${fmt(m.range[1] / 100, 1)} m`}</span></span>
       <em>${t('change')}</em>
     </button>
     ${!isP && !m.supported && html`<p class="badge">${t('v2_badge')}</p>`}
 
-    <h4>${t('sec_place')}</h4>
+    <h4>${t(isP ? 'match_physical' : 'sec_place')}</h4>
     <div class="mounts">
       ${[['stand', 'mt-stand', t('stand')], ['hang', 'mt-hang', t('hang')]].map(([v, cls, label]) => html`
         <button type="button" class=${'mt ' + cls + (dv.mount === v ? ' on' : '')} onClick=${() => set(x => { D.setMount(x, v, H) })}><i></i>${label}</button>`)}
@@ -257,7 +260,7 @@ export function DeviceEditor({ doc, sel, setSel, commit, live, aim, setAim, res,
     <details class="exact">
       <summary>${t('exact')}</summary>
       <div class="row3">
-        <${Text} label=${t('name')} value=${dv.name} onChange=${v => set(x => { x.name = v.slice(0, 24) || x.name })} />
+        <${Text} disabled=${isP && !!dv.unit} label=${t('name')} value=${identity ? identity.name : dv.name} onChange=${v => set(x => { x.name = v.slice(0, 24) || x.name })} />
         <${Num} label="x" value=${dv.x} unit="cm" onChange=${v => set(x => { x.x = v })} />
         <${Num} label="y" value=${dv.y} unit="cm" onChange=${v => set(x => { x.y = v })} />
         <${Num} label=${t('height')} value=${dv.height} unit="cm" min=${0} max=${H} onChange=${v => set(x => { x.height = v })} />
@@ -268,7 +271,7 @@ export function DeviceEditor({ doc, sel, setSel, commit, live, aim, setAim, res,
     </details>
     <p class="dim small keys">${t('dev_keys')}</p>
     <div class="btns">
-      <${Btn} disabled=${full} onClick=${() => { const id = D.newId(isP ? 'p' : 'k'); commit(edit(doc, d => { const c = { ...dv, id, name: dv.name + '′', x: dv.x + 30, y: dv.y + 30 }; if (isP) delete c.color; d[key].push(c) })); setSel({ type: sel.type, id }) }}>${t('duplicate')}<//>
+      <${Btn} disabled=${full} onClick=${() => { const id = D.newId(isP ? 'p' : 'k'); commit(edit(doc, d => { const c = { ...dv, id, name: dv.name + '′', x: dv.x + 30, y: dv.y + 30 }; if (isP) { delete c.color; delete c.unit; } d[key].push(c) })); setSel({ type: sel.type, id }) }}>${t('duplicate')}<//>
       <${Btn} kind="danger" onClick=${() => { commit(edit(doc, d => { d[key].splice(i, 1) })); setSel(null) }}>${t('delete')}<//>
     </div>
   <//>`

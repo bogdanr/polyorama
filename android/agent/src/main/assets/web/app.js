@@ -24,7 +24,7 @@ import { SECTIONS, LEGACY, HOME, parseRoute } from './app/shell/routes.js'
 import { NowPlaying } from './app/now/home.js'
 import { Dialog } from './app/core/ui.js'
 export const go = path => { location.hash = '#/' + path }
-const OFFLINE_OK = ['room/plan', 'studio/workspace', 'studio/organize', 'library/browse', 'library/scenes', 'library/art', 'library/shows', 'library/light', 'library/music', 'settings/developer']
+const OFFLINE_OK = ['room/plan', 'room/setup', 'studio/workspace', 'studio/organize', 'library/browse', 'library/scenes', 'library/art', 'library/shows', 'library/light', 'library/music', 'settings/developer']
 
 // Page modules, loaded on first visit and kept.
 const MODS = {}
@@ -284,10 +284,13 @@ function App() {
 
   const logout = () => { setSession(''); setNeedLogin(true) }
   // The Planner frame lives in the shell while the Room section is open (room/plan.js).
-  const seenPlan = useRef(false), seenStudio = useRef(false)
+  const seenPlan = useRef(false), seenStudio = useRef(false), seenSetup = useRef(false)
+  const setupQuery = useRef(route.query)
+  if (route.path === 'room/setup') { seenSetup.current = true; setupQuery.current = route.query }
   if (route.path === 'room/plan') seenPlan.current = true
   if (route.path === 'studio/workspace') seenStudio.current = true
   const [planMod] = usePageModule(ready && seenPlan.current ? 'room/plan.js' : null)
+  const [setupMod, setupError] = usePageModule(ready && seenSetup.current ? 'room/setup.js' : null)
   const [studioMod] = usePageModule(ready && seenStudio.current ? 'library/moods.js' : null)
   const scrolls = useRef({})
   const currentPath = useRef(route.path)
@@ -304,12 +307,12 @@ function App() {
   const cur = roomUnit || unit || SELF
   // Pages that need a Kinect only when a member has one (or while one is open).
   const anyKinect = Object.values(kinects).some(kinectShown)
-  const shown = s => s.pages.filter(p => !p[5]?.kinect || anyKinect || route.page === p)
+  const shown = s => s.pages.filter(p => !p[5]?.hidden && (!p[5]?.kinect || anyKinect || route.page === p))
   const props = { toast, cluster: cluster && { ...cluster, walls: roomWalls }, reload, info, actions, presets, unit: cur, pick, tele, logout, kinects, teles, hists, live, nets, rooms, roomId, roomName }
   const onPlan = route.path === 'room/plan'
   const onStudio = route.path === 'studio/workspace'
   const wide = onPlan || !!route.page[5]?.wide
-  const focusable = wide || route.sec.id === 'studio' || (route.sec.id === 'library' && !['browse', 'scenes', 'apps', 'music'].includes(route.page[0]))
+  const focusable = route.path === 'room/setup' || wide || route.sec.id === 'studio' || (route.sec.id === 'library' && !['browse', 'scenes', 'apps', 'music'].includes(route.page[0]))
   if (focus && !focusable) setFocusS(false)
 
   return html`<div class=${'shell section-' + route.sec.id + (wide ? ' wide' : '') + (focus && focusable ? ' focus' : '')}>
@@ -347,14 +350,16 @@ function App() {
       ${off && !OFFLINE_OK.includes(route.path) && html`<div class="card needsunit" role="status">
         <b>${t('web_needs_unit')}</b><p class="muted">${t('web_needs_unit_tip')}</p></div>`}
       ${studioMod && html`<div class="plannerwrap studiowrap" hidden=${!onStudio}><${studioMod.Moods} roomId=${roomId} frameUnit=${roomUnit === SELF ? '' : roomUnit} homeId=${info?.cluster_id} unavailable=${!roomUnit} query=${onStudio ? route.query : undefined} /></div>`}
-      ${!onStudio && html`<${Page} route=${route} props=${props} />`}
+      ${setupMod && html`<${setupMod.Setup} key=${roomId} ...${props} query=${setupQuery.current} visible=${route.path === 'room/setup'} />`}
+      ${route.path === 'room/setup' && !setupMod && html`<div class="muted">${setupError?.message || '…'}</div>`}
+      ${!onStudio && route.path !== 'room/setup' && html`<${Page} route=${route} props=${props} />`}
     </main>
     ${!focus && route.sec.id !== 'home' && !wide && html`<${NowPlaying} unit=${cur} roomName=${roomName} toast=${toast} />`}
     ${moreOpen && html`<${Dialog} title=${t('ux_more')} onClose=${() => setMoreOpen(false)}><div class="morelinks">${SECTIONS.slice(4).map(s => html`<a class="workspaceentry" href=${'#/' + s.id + '/' + s.pages[0][0]}><${Icon} name=${s.icon} size=${28} /><span>${t(s.label)}</span></a>`)}</div></${Dialog}>`}
     ${searchOpen && html`<${Dialog} title=${t('ux_tools_search')} onClose=${() => setSearchOpen(false)}>
       <input type="search" class="txt" aria-label=${t('ux_tools_search')} placeholder=${t('ux_tools_search')} value=${toolQuery} onInput=${e => setToolQuery(e.target.value)} />
       <div class="toolresults">${SECTIONS.filter(s => ['room', 'studio', 'settings', 'remote'].includes(s.id)).flatMap(s => s.pages.map(p => ({ sec: s, page: p })))
-        .filter(({ sec, page }) => (t(sec.label) + ' ' + t(page[2])).toLocaleLowerCase().includes(toolQuery.toLocaleLowerCase()))
+        .filter(({ page }) => (!page[5]?.hidden || page[5]?.searchable)).filter(({ sec, page }) => (t(sec.label) + ' ' + t(page[2]) + ' ' + (page[5]?.searchKey ? t(page[5].searchKey) : '')).toLocaleLowerCase().includes(toolQuery.toLocaleLowerCase()))
         .map(({ sec, page }) => html`<a class="toolresult" href=${'#/' + sec.id + '/' + page[0]}><${Icon} name=${page[1]} size=${20} /><span>${t(page[2])}<small>${t(sec.label)}</small></span></a>`)}</div>
     </${Dialog}>`}
     ${toastMsg && html`<div role="status" aria-live="polite" class=${'toast' + (toastMsg.err ? ' err' : '')} onClick=${() => setToast(null)}>${toastMsg.msg}</div>`}

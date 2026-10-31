@@ -216,8 +216,15 @@ class KinectService : Service() {
         Log.i(TAG, "audio stream: reader in")
         try {
             var buf = ByteArray(0)
+            var tried = android.os.SystemClock.elapsedRealtime()
             while (running) {
                 audioSeen = android.os.SystemClock.elapsedRealtime()
+                // fd mode, not streaming (a permission dialog, the firmware's re-enumeration, a dead
+                // stream): try again every 2 s while the reader stays. Direct mode opens once, as before.
+                if (KinectHost.fdMode && audioSeen - tried > 2000 && io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioStats()[0] != 1.0) {
+                    tried = audioSeen
+                    Log.i(TAG, "audio stream: reopen: ${openAudio()}")
+                }
                 val s = q.poll(1000, java.util.concurrent.TimeUnit.MILLISECONDS)
                 // keep-alive: an empty chunk once a second, so a closed reader is noticed
                 val n = s?.size ?: 0
@@ -372,15 +379,44 @@ class KinectService : Service() {
         }
     }
 
-    /** Opens the mics and the front end (POST /audio/open, STREAM /audio). */
-    private fun openAudio(): String {
+    /** The microphones' UsbManager connection in fd mode (Android 14); kept while they stream. */
+    @Volatile private var mic: KinectUsb.Mic? = null
+
+    /**
+     * Opens the mics and the front end (POST /audio/open, STREAM /audio). In fd mode (Android 14) the
+     * audio part comes through UsbManager: a part in its bootloader gets the firmware over its fd and
+     * re-enumerates, so this returns "REENUMERATE ..." and the caller's next try opens the new part
+     * (after its permission dialog). The sound feeds retry every 2 s, which walks those steps.
+     */
+    @Synchronized private fun openAudio(): String {
         val fw = java.io.File(filesDir, "kinect/audios.bin").takeIf { it.isFile }?.readBytes()
         audioSeen = android.os.SystemClock.elapsedRealtime()
-        val r = io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioOpen(fw)
+        var fd = -1
+        if (KinectHost.fdMode && io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioStats()[0] != 1.0) {
+            mic?.close()
+            val m = KinectUsb.openMic(this) ?: return "ERROR USB: allow the permission dialog for the Kinect microphones"
+            mic = m
+            fd = m.fd
+        }
+        val r = io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioOpen(fw, fd)
+        if (fd >= 0 && (r.startsWith("REENUMERATE") || r.startsWith("ERROR"))) {
+            mic?.let { if (r.startsWith("REENUMERATE")) KinectUsb.forget(it.name); it.close() }
+            mic = null
+            Log.i(TAG, "audio (fd): ${r.trim()}")
+            return r.trim()
+        }
         KinectHost.holdAwake(true) // no suspend with a live audio stream (see KinectHost.holdAwake)
         startAudioWatch()
         KinectAudio.start()
         return r.trim()
+    }
+
+    /** Closes the mics and lets their fd-mode connection go. */
+    @Synchronized private fun closeAudio(): String {
+        val r = io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioClose()
+        mic?.close()
+        mic = null
+        return r
     }
 
     @Volatile private var audioSeen = 0L
@@ -397,14 +433,14 @@ class KinectService : Service() {
                     // Closed on purpose, or the stream died (device gone / re-enumerated): free it all so
                     // the next open starts clean and the wake lock goes.
                     KinectAudio.stop()
-                    val r = io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioClose().trim()
+                    val r = closeAudio().trim()
                     if (r != "audio not open") android.util.Log.i("polyorama-kinect", "audio: stream ended, $r")
                     return@Thread
                 }
                 if (android.os.SystemClock.elapsedRealtime() - audioSeen > 30_000) {
                     KinectAudio.stop()
                     android.util.Log.i("polyorama-kinect", "audio: no reader for 30 s, closing: " +
-                        io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioClose().trim())
+                        closeAudio().trim())
                     return@Thread
                 }
             }
@@ -597,7 +633,7 @@ class KinectService : Service() {
             }
             method == "POST" && path == "/audio/close" -> {
                 KinectAudio.stop()
-                val r = io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioClose().trim()
+                val r = closeAudio().trim()
                 json(audioJson().put("result", r))
             }
             // hand-driven sessions (kinect_test.sh)

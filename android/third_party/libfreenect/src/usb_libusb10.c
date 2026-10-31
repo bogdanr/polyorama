@@ -384,18 +384,27 @@ FN_INTERNAL int fnusb_keep_alive_led(freenect_context* ctx, libusb_device* audio
  * Android apps normally may not walk /dev/bus/usb, so libusb_get_device_list()
  * is useless there; libusb_wrap_sys_device() turns each fd into a handle instead.
  * The fds stay owned by the Java UsbDeviceConnection (libusb does not close them).
- * Only the camera and motor subdevices are supported; audio needs a firmware
- * upload with re-enumeration, which cannot work from fds.
+ * The camera context takes camera and motor fds. The microphones are opened by
+ * a context of their own (audio subdevice only) from their own fd
+ * (freenect_android_set_mic_fd): a part still in its bootloader gets the firmware
+ * over that fd and then re-enumerates, which invalidates the fd, so the open
+ * returns FN_ANDROID_MIC_REENUMERATING and the app opens the new device.
  */
 static int fn_android_fd_cam = -1;
 static int fn_android_fd_motor = -1;
 static int fn_android_fd_audio = -1;
+static int fn_android_fd_mic = -1;
 
 FREENECTAPI void freenect_android_set_usb_fds(int camera_fd, int motor_fd, int audio_fd)
 {
 	fn_android_fd_cam = camera_fd;
 	fn_android_fd_motor = motor_fd;
 	fn_android_fd_audio = audio_fd;
+}
+
+FREENECTAPI void freenect_android_set_mic_fd(int fd)
+{
+	fn_android_fd_mic = fd;
 }
 
 static int fnusb_wrap_fd(freenect_context *ctx, int fd, fnusb_dev *out, struct libusb_device_descriptor *desc)
@@ -416,6 +425,57 @@ static int fnusb_wrap_fd(freenect_context *ctx, int fd, fnusb_dev *out, struct l
 	out->VID = desc->idVendor;
 	out->PID = desc->idProduct;
 	return 0;
+}
+
+#define FN_ANDROID_MIC_REENUMERATING -1000
+
+/* The microphones from [fn_android_fd_mic]: running firmware (two interfaces) = open; bootloader =
+ * upload the firmware from memory, then FN_ANDROID_MIC_REENUMERATING (the fd is dead after that). */
+static int fnusb_open_mic_from_fd(freenect_device *dev)
+{
+	freenect_context *ctx = dev->parent;
+	struct libusb_device_descriptor desc;
+	int res = fnusb_wrap_fd(ctx, fn_android_fd_mic, &dev->usb_audio, &desc);
+	if (res < 0)
+		return res;
+	if (!fnusb_is_audio(desc)) {
+		FN_ERROR("fd mode: fd %d is not a Kinect audio part (%04x:%04x)\n", fn_android_fd_mic, desc.idVendor, desc.idProduct);
+		res = -1;
+		goto failure;
+	}
+	res = libusb_claim_interface(dev->usb_audio.dev, 0);
+	if (res < 0) {
+		FN_ERROR("fd mode: could not claim the audio interface: %s\n", libusb_error_name(res));
+		goto failure;
+	}
+	if (fnusb_num_interfaces(&dev->usb_audio) >= 2) {
+		if (dev->device_does_motor_control_with_audio)
+			dev->motor_control_with_audio_enabled = 1;
+		return 0;
+	}
+	if (desc.idProduct == PID_NUI_AUDIO && ctx->fn_fw_nui_ptr && ctx->fn_fw_nui_size > 0)
+		res = upload_firmware_from_memory(&dev->usb_audio, ctx->fn_fw_nui_ptr, ctx->fn_fw_nui_size);
+	else if (desc.idProduct == PID_K4W_AUDIO && ctx->fn_fw_k4w_ptr && ctx->fn_fw_k4w_size > 0)
+		res = upload_firmware_from_memory(&dev->usb_audio, ctx->fn_fw_k4w_ptr, ctx->fn_fw_k4w_size);
+	else {
+		FN_ERROR("fd mode: the audio part is in its bootloader and no firmware was given\n");
+		res = -1;
+		goto failure;
+	}
+	if (res < 0) {
+		FN_ERROR("fd mode: audio firmware upload failed: %d\n", res);
+		goto failure;
+	}
+	FN_INFO("fd mode: audio firmware uploaded, the part re-enumerates\n");
+	res = FN_ANDROID_MIC_REENUMERATING;
+
+failure:
+	if (dev->usb_audio.dev) {
+		libusb_release_interface(dev->usb_audio.dev, 0);
+		libusb_close(dev->usb_audio.dev);
+		dev->usb_audio.dev = NULL;
+	}
+	return res;
 }
 
 static int fnusb_open_subdevices_from_fds(freenect_device *dev)
@@ -493,6 +553,8 @@ FN_INTERNAL int fnusb_open_subdevices(freenect_device *dev, int index)
 	dev->usb_audio.parent = dev;
 	dev->usb_audio.dev = NULL;
 
+	if (fn_android_fd_mic >= 0 && ctx->enabled_subdevices == FREENECT_DEVICE_AUDIO) // HY300 PATCH
+		return fnusb_open_mic_from_fd(dev);
 	if (fn_android_fd_cam >= 0) // HY300 PATCH
 		return fnusb_open_subdevices_from_fds(dev);
 

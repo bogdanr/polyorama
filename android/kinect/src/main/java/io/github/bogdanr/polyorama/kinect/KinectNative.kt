@@ -100,7 +100,8 @@ object KinectNative {
 
     // Microphones (plan kinect-microphone K1/K2): own libfreenect context, audio subdevice only.
     /** Opens the audio part; [fw] = audios.bin (uploaded when the part is still in its bootloader). */
-    @JvmStatic external fun nativeAudioOpen(fw: ByteArray?): String
+    /** [micFd]: the audio part's UsbManager fd (Android 14) or -1 (libusb finds it); "REENUMERATE ..." = open its new fd. */
+    @JvmStatic external fun nativeAudioOpen(fw: ByteArray?, micFd: Int): String
     @JvmStatic external fun nativeAudioClose(): String
     /** [streaming, samples/s, mic1..4 dBFS, cancelled dBFS, peak dBFS, direction deg (NaN), conf, blocks, n, 0, history...] */
     @JvmStatic external fun nativeAudioStats(): DoubleArray

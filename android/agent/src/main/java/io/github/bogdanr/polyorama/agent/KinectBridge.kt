@@ -13,6 +13,7 @@ import io.github.bogdanr.polyorama.agent.kinect.FrigateBridge
 import io.github.bogdanr.polyorama.agent.kinect.KinectLink
 import io.github.bogdanr.polyorama.agent.kinect.RtspServer
 import kotlin.concurrent.thread
+import kotlin.math.abs
 
 /**
  * Kinect bridge (plans `2026-10-13-polyorama-kinect-lab-v1` phase 2, `2026-10-14-polyorama-kinect-interactive-v1`
@@ -43,6 +44,10 @@ class KinectBridge(private val svc: AgentService) {
         const val CAMERA = "kinect_camera"
         val KEYS = listOf("kinect_enabled", "kinect_tilt", CAMERA, "frigate_camera") + EXPERIMENTS.keys + WALLS + FX.keys
         private const val HOT_MS = 20_000L
+        /** The Kinect turned or moved by more than this since its height was measured: measure again. */
+        private const val MOUNT_MOVED_DEG = 3.0f
+        /** No clear floor in view: the next height measure waits this long. */
+        private const val MOUNT_RETRY_MS = 60_000L
     }
 
     /** The `:kinect` process (plan kinect-interactive 2.2-2.4); also the live body feed for effects. */
@@ -200,6 +205,52 @@ class KinectBridge(private val svc: AgentService) {
         }
     }
 
+    @Volatile private var mountBusy = false
+    private var mountTryAt = 0L
+    private var mountLastPitch = Double.NaN
+
+    /**
+     * The Kinect's height, measured on its own (owner 2026-10-31: the Kinect moved to the ceiling and
+     * Stick Fight saw people where there were none; nobody had asked for a floor measure, so the body
+     * tracker ran with height 0, and its empty room had been learned before the tilt motor turned it
+     * 24 degrees down). Measured when unknown, and again when the pitch differs by more than
+     * [MOUNT_MOVED_DEG] from the one it was measured at (tilt motor, a moved unit): then the empty room
+     * is learned again from the new pose first. Acts once the pitch holds still between two polls;
+     * retried every [MOUNT_RETRY_MS] while no clear floor is in view.
+     */
+    private fun autoMount(s: JSONObject) {
+        val pitch = s.optJSONObject("mount")?.optDouble("pitch_deg", Double.NaN) ?: Double.NaN
+        val prev = mountLastPitch
+        mountLastPitch = pitch
+        if (pitch.isNaN() || prev.isNaN() || abs(pitch - prev) > 1.0 || mountBusy) return
+        val h = prefs.getFloat("mount_h_m", 0f)
+        if (h > 0.5f && !prefs.contains("mount_pitch_deg")) { // measured before this rule: trust it at today's pitch
+            prefs.edit().putFloat("mount_pitch_deg", pitch.toFloat()).apply(); return
+        }
+        val moved = h > 0.5f && abs(pitch - prefs.getFloat("mount_pitch_deg", 0f)) > MOUNT_MOVED_DEG
+        if (h > 0.5f && !moved) return
+        val now = SystemClock.elapsedRealtime()
+        if (!moved && now - mountTryAt < MOUNT_RETRY_MS) return
+        mountTryAt = now
+        mountBusy = true
+        thread(name = "kinect-mount", isDaemon = true) {
+            try {
+                if (moved) {
+                    AgentLog.add("kinect: pitch ${"%.1f".format(prefs.getFloat("mount_pitch_deg", 0f))} -> ${"%.1f".format(pitch)} deg: relearning the empty room and the height")
+                    setMount(0.0) // unknown beats a wrong height until the floor is measured again
+                    learn()
+                    Thread.sleep(3000)
+                }
+                val m = runCatching { JSONObject(floor().text) }.getOrNull()
+                if (m?.optBoolean("ok") == true) {
+                    AgentLog.add("kinect: height ${m.optDouble("mount_h_m")} m measured at pitch ${m.optDouble("pitch_deg")} deg")
+                }
+            } catch (e: Throwable) {
+                AgentLog.add("kinect: height measure: ${e.javaClass.simpleName}: ${e.message}")
+            } finally { mountBusy = false }
+        }
+    }
+
     // ---- state ------------------------------------------------------------------------------
 
     private fun loop() {
@@ -209,7 +260,7 @@ class KinectBridge(private val svc: AgentService) {
                 val r = call("GET", "/state", 3000)
                 val s = if (r.ok) runCatching { JSONObject(r.text) }.getOrNull() else null
                 last = s
-                if (s != null && s.optBoolean("present")) reconcile(s)
+                if (s != null && s.optBoolean("present")) { reconcile(s); autoMount(s) }
                 busy = s != null && (s.optBoolean("open") || s.optInt("viewer_s") > 0)
                 zones(s)
                 publishIfChanged()
@@ -438,14 +489,19 @@ class KinectBridge(private val svc: AgentService) {
     fun floor(): Resp {
         touch()
         val r = call("POST", "/floor", 8000)
-        val h = runCatching { JSONObject(r.text) }.getOrNull()?.takeIf { it.optBoolean("ok") }?.optDouble("mount_h_m")
-        if (h != null && h > 0.5) prefs.edit().putFloat("mount_h_m", h.toFloat()).apply()
+        val o = runCatching { JSONObject(r.text) }.getOrNull()?.takeIf { it.optBoolean("ok") }
+        val h = o?.optDouble("mount_h_m")
+        // with the pitch it was measured at: a later turn or move measures again ([autoMount])
+        if (h != null && h > 0.5) prefs.edit().putFloat("mount_h_m", h.toFloat())
+            .putFloat("mount_pitch_deg", o.optDouble("pitch_deg").toFloat()).apply()
         return r
     }
 
     fun setMount(h: Double): String? {
         if (h != 0.0 && h !in 0.5..5.0) return "mount_h=0.5..5 (m), or 0 to forget"
-        prefs.edit().putFloat("mount_h_m", h.toFloat()).apply()
+        val pitch = last?.optJSONObject("mount")?.optDouble("pitch_deg", Double.NaN) ?: Double.NaN
+        prefs.edit().putFloat("mount_h_m", h.toFloat())
+            .apply { if (h > 0 && !pitch.isNaN()) putFloat("mount_pitch_deg", pitch.toFloat()) }.apply()
         call("POST", "/lab?mount_h=$h")
         return null
     }

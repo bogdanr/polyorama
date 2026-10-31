@@ -218,11 +218,11 @@ export function KinectHear({ unit }) {
 
 /** Kinect -> projector calibration: automatic (projected stripes), or dots + a hand on each (fallback). */
 export function KinectCalib({ unit, run, toast }) {
-  const c = usePoll(on(unit, '/api/kinect/calibrate'), 1000)
+  const c = usePoll('/api/u/' + encodeURIComponent(unit) + '/api/kinect/calibrate', 1000)
   const ses = c?.session
   const active = ses && ses.phase !== 'done' && ses.phase !== 'failed'
   const call = (arg, okMsg) => run(async () => {
-    try { const r = await post(on(unit, '/api/kinect/calibrate') + arg); if (r?.error) throw new Error(r.error); if (okMsg) toast(okMsg) }
+    try { const r = await post('/api/u/' + encodeURIComponent(unit) + '/api/kinect/calibrate' + arg); if (r?.error) throw new Error(r.error); if (okMsg) toast(okMsg) }
     catch (e) { toast(e.message, true); throw e }
   })
   const mdl = c?.model

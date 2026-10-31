@@ -374,6 +374,37 @@ await test('room link', async () => {
   ok('reverse → same order', rb.a?.col === 0 && rb.b?.col === 1, JSON.stringify(round))
 })
 
+await test('stable real projector identities', async () => {
+  const I = await import('/main/assets/web/planner/identity.js')
+  const units = [1,2,3,4].map(n => ({unit_id:'unit-'+n,number:n,name:'Projector '+n,surface:'back'}))
+  const original = D.example('rig'), before = JSON.stringify(original)
+  const id = original.projectors[0].id, second = original.projectors[1].id
+  const linked = I.matchProjector(original,id,'unit-3',units)
+  ok('matching never mutates original',JSON.stringify(original) === before)
+  ok('matching only adds stable unit id',JSON.stringify(linked) === JSON.stringify({...original,projectors:original.projectors.map(p => p.id === id ? {...p,unit:'unit-3'} : p)}))
+  const display = I.displayDoc(linked,units)
+  ok('identity uses real number, name and palette',display.projectors[0].name === '#3 Projector 3' && display.projectors[0].color === '#FF5CA8')
+  ok('display never changes saved document',linked.projectors[0].name === original.projectors[0].name)
+  ok('offline display retains authored fallback',I.displayDoc(linked,[]).projectors[0].name === original.projectors[0].name)
+  let rejected = false
+  try { I.matchProjector(linked,second,'unit-3',units) } catch (_) { rejected = true }
+  ok('duplicate link requires explicit reassignment',rejected)
+  const moved = I.matchProjector(linked,second,'unit-3',units,true)
+  ok('explicit move has exactly one matching marker',!moved.projectors[0].unit && moved.projectors[1].unit === 'unit-3')
+  const unlinked = I.matchProjector(linked,id,'',units)
+  ok('unlink restores original geometry and metadata',JSON.stringify(unlinked) === before)
+  const renamed = I.displayDoc(linked,units.map(u => ({...u,name:'Renamed',number:4})))
+  ok('rename and renumber update display without remapping',renamed.projectors[0].name === '#4 Renamed' && renamed.projectors[0].color === '#A6E86B' && linked.projectors[0].unit === 'unit-3')
+  const drag = {...display,projectors:display.projectors.map(p => p.id === id ? {...p,x:p.x+10} : p)}
+  const saved = I.authoredDoc(drag,linked)
+  ok('canvas edit saves pose but preserves authored fallback',saved.projectors[0].x === linked.projectors[0].x+10 && saved.projectors[0].name === linked.projectors[0].name && saved.projectors[0].color === linked.projectors[0].color)
+  rejected = false; try { I.matchProjector(original,id,'foreign-room',units) } catch (_) { rejected = true }
+  ok('cannot match another room unit',rejected)
+  const RL = await import('/main/assets/web/planner/roomlink.js')
+  const reversed = RL.docFromRoom({projectors:[units[2],units[0]]})
+  ok('generated plan colors follow unit numbers, not list order',reversed.projectors.find(p => p.unit === 'unit-3').color === '#FF5CA8' && reversed.projectors.find(p => p.unit === 'unit-1').color === '#3FD8E8')
+})
+
 // helpers
 function surf(r, id) { return r.surfaces.find(s => s.id === id) }
 function lowestLit(r, id) { const s = surf(r, id); let z = Infinity; for (let i = 0; i < s.lux.length; i++) if (s.count[i]) z = Math.min(z, (Math.floor(i / s.cols)) * s.dv); return z }

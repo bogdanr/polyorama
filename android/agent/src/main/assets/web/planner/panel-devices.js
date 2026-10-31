@@ -3,6 +3,7 @@
 // models live in the document and in this browser's library.
 import { html } from '../vendor/preact-htm.js'
 import * as D from './kernel/doc.js'
+import { displayDoc } from './identity.js'
 import { walls, outlinePolygon, segDist, pointInPolygon, deg } from './kernel/geom.js'
 import { SENSORS, projectorModel } from './kernel/catalog.js'
 import { t } from './i18n.js'
@@ -44,7 +45,8 @@ function OvNote({ dv, type, live, setSel }) {
   return html`<span class=${'ovnote ' + (type === 'sensor' ? 'k' : 'i')}>${list.map(o => html`<a onClick=${e => { e.stopPropagation(); setSel({ type, id: o.id }) }}>${t('ov_with', { n: o.name, a: fmt(o.area, 1) })}</a>`)}</span>`
 }
 
-export function DevicesPanel({ doc, commit, sel, setSel, openModels, show, setShow, live }) {
+export function DevicesPanel({ doc, commit, sel, setSel, openModels, show, setShow, live, identities = [] }) {
+  const shown = displayDoc(doc, identities)
   const has = doc.room.corners.length >= 3
   const setS = fn => commit(edit(doc, d => fn(d.settings)))
   const fullP = doc.projectors.length >= D.MAX_PROJECTORS, fullS = doc.sensors.length >= D.MAX_SENSORS
@@ -52,9 +54,9 @@ export function DevicesPanel({ doc, commit, sel, setSel, openModels, show, setSh
   return html`
     <${Card} title=${t('projectors') + ` (${doc.projectors.length}/${D.MAX_PROJECTORS})`}>
       <${Btn} kind="pri wide" disabled=${!has || fullP} title=${!has ? t('need_room') : fullP ? t('max_reached', { n: D.MAX_PROJECTORS }) : ''} onClick=${() => openModels('projector', 'new')}>＋ ${t('add_projector')}<//>
-      <ul class="list devs">${doc.projectors.map(p => html`
+      <ul class="list devs">${shown.projectors.map(p => html`
         <li class=${sel?.id === p.id ? 'on' : ''} onClick=${() => setSel({ type: 'projector', id: p.id })}>
-          <i class="dot" style=${'background:' + p.color}></i><span>${p.name}</span>
+          <i class="dot" style=${'background:' + p.color}></i><span>${p.name}${!p.unit ? html` <small class="dim">· ${t('match_unassigned')}</small>` : !identities.some(u => u.unit_id === p.unit) ? html` <small class="warn">· ${t('match_unavailable')}</small>` : ''}</span>
           <span class="dim">${projectorModel(doc, p.model).name} · ${mountTag(p)} ${p.height} cm</span>
           <${Eye} id=${p.id} show=${show} setShow=${setShow} />
           <${OvNote} dv=${p} type="projector" live=${live} setSel=${setSel} /></li>`)}</ul>

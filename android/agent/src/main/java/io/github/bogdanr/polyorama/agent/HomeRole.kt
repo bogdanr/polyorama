@@ -80,4 +80,50 @@ object HomeRole {
             AgentLog.add("home: $lastFix")
         }
     }
+
+    /**
+     * Service start: if our process died while one of our screens was in front (an install, a
+     * crash, the probe's watchdog), take the wall back. Android does not send HOME then; it resumes
+     * whatever task is next in the stack (the HTC launcher, the file manager: p1, 2026-10-31).
+     * "Died in front" = our screen RESUMED, then STOPPED with no PAUSED (a kill records only
+     * STOPPED); leaving us for an app pauses first, so YouTube or Plex is never interrupted. The app
+     * Android resumes at the kill doesn't count, but one opened later ([KILL_GRACE_MS]) does: the
+     * owner moved on, and a later restart leaves it alone.
+     * Needs PACKAGE_USAGE_STATS (hy300-install grants it); without it, does nothing.
+     */
+    fun reclaimWall(ctx: Context) {
+        if (HomeActivity.current != null) return
+        val usm = ctx.getSystemService(android.app.usage.UsageStatsManager::class.java) ?: return
+        val now = System.currentTimeMillis()
+        val ev = try { usm.queryEvents(now - RECLAIM_WINDOW_MS, now) } catch (_: Exception) { return }
+        var inFront = false
+        var killedAt = -1L
+        var front: String? = null // our screen last resumed
+        val e = android.app.usage.UsageEvents.Event()
+        while (ev.hasNextEvent()) {
+            ev.getNextEvent(e)
+            val ours = e.packageName == ctx.packageName
+            when (e.eventType) {
+                android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ->
+                    if (ours) { inFront = true; killedAt = -1; front = e.className }
+                    else if (killedAt >= 0 && e.timeStamp - killedAt > KILL_GRACE_MS) killedAt = -1
+                android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED ->
+                    if (ours) { inFront = false; killedAt = -1 }
+                android.app.usage.UsageEvents.Event.ACTIVITY_STOPPED ->
+                    if (ours && inFront && e.className == front) { inFront = false; killedAt = e.timeStamp }
+            }
+        }
+        // inFront: the kill's STOPPED isn't recorded yet.
+        if (!inFront && killedAt < 0) return
+        try {
+            ctx.startActivity(Intent(ctx, HomeActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            AgentLog.add("home: died in front, wall taken back")
+        } catch (e: Exception) {
+            AgentLog.add("home: cannot take the wall back: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private const val RECLAIM_WINDOW_MS = 6 * 3600_000L
+    private const val KILL_GRACE_MS = 10_000L
 }

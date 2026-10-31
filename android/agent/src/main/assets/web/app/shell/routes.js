@@ -18,18 +18,17 @@ export const SECTIONS = [
   ] },
   { id: 'room', icon: 'ROOM', label: 'ux_room', pages: [
     ['overview', 'ROOM', 'ux_overview', 'room/workspace.js', 'RoomWorkspace'],
-    ['layout', 'GRID', 'ux_simple', 'room/quick.js', 'Room', { mode: 'easy' }],
-    ['plan', 'ROOM', 'ux_detailed', 'room/plan.js', 'PlanPage'],
+    ['setup', 'ROOM', 'setup_title', 'room/setup.js', 'Setup', { searchKey: 'setup_search' }],
     ['devices', 'POWER', 'ux_devices', 'room/workspace.js', 'RoomWorkspace', { view: 'devices' }],
-    ['calibrate', 'IDENTIFY', 'ux_calibrate', 'room/workspace.js', 'RoomWorkspace', { view: 'calibrate' }],
+    ['calibrate', 'IDENTIFY', 'setup_checks', 'room/checks.js', 'Checks', { searchKey: 'setup_checks_search' }],
     ['monitor', 'PULSE', 'ux_monitor', 'room/workspace.js', 'RoomMonitor'],
-    ['advanced', 'KEYSTONE', 'ux_alignment', 'room/tuning.js', 'Tuning'],
-    ['sensors', 'KINECT', 'web_pg_sensors', 'room/sensors.js', 'Kinect'],
-    ['sound', 'WAVES', 'snd_title', 'room/sound.js', 'Sound'],
-    ['bluetooth', 'BT', 'bt_title', 'room/bluetooth.js', 'Bluetooth'],
-    ['muse', 'HEADBAND', 'muse_title', 'room/muse.js', 'Muse'],
-    ['members', 'IDENTIFY', 'web_pg_units', 'system/members.js', 'Members'],
-    ['projectors', 'GEAR', 'ux_projectors', 'system/settings.js', 'Settings', { categories: ['projectors', 'cameras'] }],
+    ['advanced', 'KEYSTONE', 'ux_alignment', 'room/tuning.js', 'Tuning', { hidden: true }],
+    ['sensors', 'KINECT', 'web_pg_sensors', 'room/sensors.js', 'Kinect', { hidden: true, searchable: true }],
+    ['sound', 'WAVES', 'snd_title', 'room/sound.js', 'Sound', { hidden: true, searchable: true }],
+    ['bluetooth', 'BT', 'bt_title', 'room/bluetooth.js', 'Bluetooth', { hidden: true, searchable: true }],
+    ['muse', 'HEADBAND', 'muse_title', 'room/muse.js', 'Muse', { hidden: true, searchable: true }],
+    ['members', 'IDENTIFY', 'web_pg_units', 'system/members.js', 'Members', { hidden: true }],
+    ['projectors', 'GEAR', 'ux_projectors', 'system/settings.js', 'Settings', { hidden: true, categories: ['projectors', 'cameras'] }],
   ] },
   { id: 'studio', icon: 'EASEL', label: 'ux_studio', pages: [
     ['workspace', 'SPARK', 'ux_create', 'library/moods.js', 'Moods', { wide: true }],
@@ -60,11 +59,15 @@ export const LEGACY = {
 }
 export function parseRoute() {
   const raw = location.hash.replace(/^#\/?/, ''), [path, query = ''] = raw.split('?')
-  const [target, extra = ''] = (LEGACY[path] || path || HOME).split('?')
+  const [rawTarget, extra = ''] = (LEGACY[path] || path || HOME).split('?')
+  const redirects = { 'room/layout': ['room/setup','pictures'], 'room/projectors': ['room/setup','pictures'], 'room/plan': ['room/setup','physical'], 'room/advanced': ['room/setup','align'], 'room/members': ['room/setup','pictures'] }
+  const redirect = redirects[rawTarget]
+  const target = redirect?.[0] || rawTarget
   const [sid, pid] = target.split('/')
   const sec = SECTIONS.find(s => s.id === sid) || SECTIONS[0]
   const page = sec.pages.find(p => p[0] === pid) || sec.pages[0]
   const full = `${sec.id}/${page[0]}`, params = new URLSearchParams(extra)
+  if (redirect) params.set('view', redirect[1])
   for (const [k, v] of new URLSearchParams(query)) params.set(k, v)
   const hash = '#/' + full + (params.toString() ? '?' + params : '')
   if (location.hash !== hash) history.replaceState(null, '', hash)

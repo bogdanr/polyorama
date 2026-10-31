@@ -316,7 +316,7 @@ data class Mapping(val features: List<Feature> = emptyList(), val calibs: List<C
     fun alignment(g: Geometry, unitId: String, keystoneNow: String? = null): Alignment {
         val c = calib(unitId) ?: return Alignment.EASY
         if (!c.tuned) return Alignment.EASY
-        if (c.bumped || c.ref != ref(g, unitId) || (keystoneNow != null && c.keystone.isNotEmpty() && keystoneNow != c.keystone)) return Alignment.STALE
+        if (c.bumped || !samePlace(c.ref, ref(g, unitId)) || (keystoneNow != null && c.keystone.isNotEmpty() && keystoneNow != c.keystone)) return Alignment.STALE
         return Alignment.FINE_TUNED
     }
 
@@ -333,6 +333,19 @@ data class Mapping(val features: List<Feature> = emptyList(), val calibs: List<C
 
     companion object {
         const val MAX_FEATURES = 24
+
+        /**
+         * A fine-tuning still fits [now] when the projector still throws on the same kind of
+         * surface with the same turn. The pins are where its light lands on the real wall:
+         * renaming the wall or new neighbours in the arrangement move nothing (owner 2026-10-31:
+         * a new picture arrangement dropped every keystone until a corner was nudged). A real move
+         * shows as [Calib.bumped] (tilt sensor).
+         */
+        fun samePlace(made: String, now: String): Boolean {
+            fun kind(r: String) = r.substringBefore(':').let { if (it == Surface.CEILING.id || it == Surface.FLOOR.id) it else "wall" }
+            fun turn(r: String) = r.split(':').getOrNull(1)
+            return made == now || (kind(made) == kind(now) && turn(made) == turn(now))
+        }
 
         /**
          * The layout a calibration belongs to: the surface, the orientation and who is next to
@@ -455,6 +468,34 @@ class Homography private constructor(private val m: DoubleArray?, private val q:
             ), null)
         }
 
+        /**
+         * The inverse of the perspective square-to-[q] map: a panel point back to (a, b), or null
+         * when [q] has no perspective map (concave, folded, degenerate). Parallelograms included.
+         */
+        fun inverse(q: List<Pt>): ((Pt) -> Pt)? {
+            if (!convex(q)) return null
+            val (p0, p1, p2, p3) = q
+            val sx = p0.x - p1.x + p2.x - p3.x
+            val sy = p0.y - p1.y + p2.y - p3.y
+            val dx1 = p1.x - p2.x; val dx2 = p3.x - p2.x
+            val dy1 = p1.y - p2.y; val dy2 = p3.y - p2.y
+            val den = dx1 * dy2 - dx2 * dy1
+            if (abs(den) < 1e-12) return null
+            val g = if (abs(sx) < 1e-12 && abs(sy) < 1e-12) 0.0 else (sx * dy2 - dx2 * sy) / den
+            val h = if (abs(sx) < 1e-12 && abs(sy) < 1e-12) 0.0 else (dx1 * sy - sx * dy1) / den
+            val a = p1.x - p0.x + g * p1.x; val b = p3.x - p0.x + h * p3.x; val c = p0.x
+            val d = p1.y - p0.y + g * p1.y; val e = p3.y - p0.y + h * p3.y; val f = p0.y
+            // Adjugate of [[a b c][d e f][g h 1]]; the scale cancels in the division.
+            val i00 = e - f * h; val i01 = c * h - b; val i02 = b * f - c * e
+            val i10 = f * g - d; val i11 = a - c * g; val i12 = c * d - a * f
+            val i20 = d * h - e * g; val i21 = b * g - a * h; val i22 = a * e - b * d
+            if (abs(i22) < 1e-12 && abs(i20) < 1e-12 && abs(i21) < 1e-12) return null
+            return { p ->
+                val w = i20 * p.x + i21 * p.y + i22
+                Pt((i00 * p.x + i01 * p.y + i02) / w, (i10 * p.x + i11 * p.y + i12) / w)
+            }
+        }
+
         /** Every turn along TL, TR, BR, BL goes the same way (and none is flat). */
         fun convex(q: List<Pt>): Boolean {
             var sign = 0
@@ -536,13 +577,17 @@ object Warp {
      * A face samples the picture where the face sits flat (so the picture flows on as if the
      * thing weren't there) and draws it where its grid bends it to (so it fits the real object).
      */
-    fun mesh(g: Geometry, m: Mapping, unitId: String, panelW: Int, panelH: Int, keystoneNow: String? = null, force: Boolean = false): FloatArray? {
+    fun mesh(g: Geometry, m: Mapping, unitId: String, panelW: Int, panelH: Int, keystoneNow: String? = null, force: Boolean = false, projector: List<Pt>? = null): FloatArray? {
         val spot = g.room.spot(unitId) ?: return null
         val tuned = m.alignment(g, unitId, keystoneNow) == Alignment.FINE_TUNED
         val calib = if (tuned) m.calib(unitId) else null
         val faces = facesOn(g, m, unitId).take(MAX_FACES)
-        if (calib == null && faces.isEmpty() && !force) return null
-        val whole = calib?.pin(Pin.WHOLE) ?: wholePin(spot.rotation)
+        // The projector's own keystone already bends the panel ([projector], set by us): draw
+        // through its inverse, so the two together land where the pin says.
+        val undo = projector?.let { Homography.inverse(it) }
+        if (calib == null && faces.isEmpty() && !force && undo == null) return null
+        val pin = calib?.pin(Pin.WHOLE) ?: wholePin(spot.rotation)
+        val whole = if (undo == null) pin else pin.copy(pts = pin.pts.map(undo))
         val out = ArrayList<Float>(TESS * TESS * 6 * STRIDE * (1 + faces.size))
         fun panelSize(q: List<Pt>) = Pair(
             max(hypot((q[1].x - q[0].x) * panelW, (q[1].y - q[0].y) * panelH), hypot((q[2].x - q[3].x) * panelW, (q[2].y - q[3].y) * panelH)),
@@ -576,6 +621,26 @@ object Warp {
         }
         return out.toFloatArray()
     }
+
+    /**
+     * The corners the projector's own keystone should take for [unitId] (TL, TR, BR, BL on the
+     * panel, 0..1), or null = flat (plan alignment-keystone-v1 A1). Only a fine-tuned, unrotated
+     * whole picture moved by its four corners alone, inside the panel and convex: that is exactly
+     * what the projector's keystone does, and then video, photos and other apps follow it too.
+     */
+    fun keystoneTarget(g: Geometry, m: Mapping, unitId: String, keystoneNow: String? = null): List<Pt>? {
+        val spot = g.room.spot(unitId) ?: return null
+        if (spot.rotation != 0 || m.alignment(g, unitId, keystoneNow) != Alignment.FINE_TUNED) return null
+        val pin = m.calib(unitId)?.pin(Pin.WHOLE) ?: return null
+        if (pin.cols != 1 || pin.rows != 1) return null
+        val q = pin.corners
+        if (q.any { it.x < -EDGE || it.x > 1 + EDGE || it.y < -EDGE || it.y > 1 + EDGE } || !Homography.convex(q)) return null
+        val c = q.map { Pt(it.x.coerceIn(0.0, 1.0), it.y.coerceIn(0.0, 1.0)) }
+        return if (c == defaultCorners(0)) null else c
+    }
+
+    /** How far outside the panel a pinned corner may sit and still count as on its edge. */
+    private const val EDGE = 0.002
 
     /** Most faces drawn on one projector (GPU budget; plan v8 A1.1 refines it). */
     const val MAX_FACES = 24

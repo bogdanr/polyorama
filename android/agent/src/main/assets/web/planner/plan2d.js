@@ -357,7 +357,7 @@ export class Plan2D {
     const doc = this.st.doc, tool = this.st.tool
     const P = this.toPlan(p.sx, p.sy)
     const start = { ...p, P, moved: false, before: doc, e }
-    if (tool === 'draw' || tool === 'aim' || OPENING_TOOLS.includes(tool) || OBSTACLE_TOOLS.includes(tool) || e.button === 1) {
+    if (tool === 'draw' || tool === 'aim' || tool === 'projector-place' || OPENING_TOOLS.includes(tool) || OBSTACLE_TOOLS.includes(tool) || e.button === 1) {
       this.drag = { type: e.button === 1 ? 'pan' : 'tool', ...start, ox: this.ox, oy: this.oy }
       return
     }
@@ -480,6 +480,7 @@ export class Plan2D {
     if (e.pointerType !== 'mouse' && this.lastTap && now - this.lastTap.t < 320 && Math.hypot(this.lastTap.sx - dr.sx, this.lastTap.sy - dr.sy) < 20) { this.lastTap = null; this.dbl(dr); return }
     this.lastTap = { t: now, sx: dr.sx, sy: dr.sy }
     if (tool === 'draw') return this.drawTap(P)
+    if (tool === 'projector-place') { this.cb.place?.(P); return }
     if (tool === 'aim') { this.cb.aimAt({ x: P.x, y: P.y, z: 0 }); return }
     const doc = this.st.doc
     if (OPENING_TOOLS.includes(tool)) {

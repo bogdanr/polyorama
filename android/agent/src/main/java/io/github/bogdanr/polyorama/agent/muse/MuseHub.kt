@@ -67,6 +67,8 @@ class MuseHub(private val svc: AgentService) : Bt.GattUser {
     private val ops = ArrayDeque<() -> Boolean>()
     @Volatile private var opBusy = false
     @Volatile private var opAt = 0L
+    private var opTries = 0
+    private var lastResubMs = 0L
     private val t0 = SystemClock.elapsedRealtime()
     @Volatile private var recorder: Recording.Writer? = null
     @Volatile private var recFile: File? = null
@@ -155,9 +157,7 @@ class MuseHub(private val svc: AgentService) : Bt.GattUser {
         g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
         synchronized(ops) { ops.clear(); opBusy = false }
         // Notifications first (one descriptor write at a time), then the version for the log.
-        val notify = listOf(MuseProtocol.CONTROL, MuseProtocol.TELEMETRY, MuseProtocol.ACCEL, MuseProtocol.GYRO) +
-            MuseProtocol.EEG + MuseProtocol.PPG
-        for (u in notify) svcM.getCharacteristic(UUID.fromString(u))?.let { c -> enqueue { subscribe(g, c) } }
+        subscribeAll(g, MuseProtocol.NOTIFY)
         streaming = false
         state = State.IDLE
         write(MuseProtocol.CMD_HALT)
@@ -196,6 +196,11 @@ class MuseHub(private val svc: AgentService) : Bt.GattUser {
         h.post(::next)
     }
 
+    private fun subscribeAll(g: BluetoothGatt, uuids: List<String>) {
+        val svcM = g.getService(UUID.fromString(MuseProtocol.SERVICE)) ?: return
+        for (u in uuids) svcM.getCharacteristic(UUID.fromString(u))?.let { c -> enqueue { subscribe(g, c) } }
+    }
+
     private fun subscribe(g: BluetoothGatt, c: BluetoothGattCharacteristic): Boolean {
         g.setCharacteristicNotification(c, true)
         val d = c.getDescriptor(UUID.fromString(MuseProtocol.CCCD)) ?: return false
@@ -218,7 +223,12 @@ class MuseHub(private val svc: AgentService) : Bt.GattUser {
         gg.writeCharacteristic(c)
     }
 
-    /** [op] returns true when it started a write that will call back [onWritten]. */
+    /**
+     * [op] returns true when it started a write that will call back [onWritten]. False means the stack
+     * was busy (right after the connection priority request it refuses writes for a while: the first
+     * four subscriptions, IMU and telemetry among them, were lost on p4, 2026-10-31), so it is tried
+     * again every 100 ms for 2 s before it is dropped.
+     */
     private fun enqueue(op: () -> Boolean) { synchronized(ops) { ops.addLast(op) }; h.post(::next) }
 
     private fun next() {
@@ -227,12 +237,24 @@ class MuseHub(private val svc: AgentService) : Bt.GattUser {
                 // A write that never called back (the link dropped mid-way): move on after 2 s.
                 if (opBusy && SystemClock.elapsedRealtime() - opAt < 2000) return
                 opBusy = false
-                ops.removeFirstOrNull() ?: return
+                ops.firstOrNull() ?: return
             }
             val started = try { op() } catch (e: Exception) { AgentLog.add("muse: gatt op: ${e.message}"); false }
-            if (started) { synchronized(ops) { opBusy = true; opAt = SystemClock.elapsedRealtime() }; return }
+            synchronized(ops) {
+                if (started || ++opTries >= OP_TRIES) {
+                    if (!started) AgentLog.add("muse: gatt op refused $OP_TRIES times, dropped")
+                    if (ops.firstOrNull() === op) ops.removeFirst()
+                    opTries = 0
+                }
+                if (started) { opBusy = true; opAt = SystemClock.elapsedRealtime() }
+            }
+            if (started) return
+            if (opTries > 0) { h.removeCallbacks(retry); h.postDelayed(retry, 100); return }
         }
     }
+
+    private val retry = Runnable { next() }
+    private val OP_TRIES = 20
 
     // ---- Control loop (every 500 ms on the muse thread) --------------------------------------------
 
@@ -278,6 +300,14 @@ class MuseHub(private val svc: AgentService) : Bt.GattUser {
             // Streaming but silent (the band slept or missed the start): ask again.
             write(MuseProtocol.CMD_START)
             lastStartMs = now
+        }
+        // EEG flows but motion or battery never came: a subscription was lost, ask for it again.
+        val eegLive = now - muse.lastEegMs < 2000
+        if (streaming && eegLive && now - lastStartMs > 6000 && now - lastResubMs > 15_000 &&
+            (now - muse.lastImuMs > 5000 || (muse.batteryPct < 0 && now - lastStartMs > 20_000))) {
+            lastResubMs = now
+            AgentLog.add("muse: no motion or battery while EEG flows, subscribing again")
+            g?.let { subscribeAll(it, listOf(MuseProtocol.CONTROL, MuseProtocol.TELEMETRY, MuseProtocol.ACCEL, MuseProtocol.GYRO)) }
         }
         if (streaming && (now / 500) % 20 == 0L) write(MuseProtocol.CMD_KEEPALIVE)
     }

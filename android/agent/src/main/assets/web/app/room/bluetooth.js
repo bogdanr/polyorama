@@ -44,6 +44,7 @@ function useBtEvents(f) {
 }
 
 function stateLine(d) {
+  if (d.state === 'waiting') return [t('bt_st_waiting'), 'warn']
   if (d.state === 'bonding') return [t('bt_st_pairing'), 'warn']
   if (d.state === 'connecting') return [t('bt_st_connecting'), 'warn']
   if (d.state?.startsWith('failed')) return [t('bt_st_failed'), 'alert']
@@ -101,7 +102,8 @@ function DeviceRow({ d, unit, walls, toast, reload }) {
       ${test === 'err' && html`<span class="bterr">${t('bt_not_playing')}</span>`}
       ${d.roams && walls.length > 1 && html`<label class="btto">${t('bt_use_on')}<select value=${d.on || unit} onChange=${e => useOn(e.target.value)}>
         ${walls.map(w => html`<option value=${w.unit_id} disabled=${!w.online}>${(w.wall ?? 0) + 1} · ${w.name}</option>`)}</select></label>`}
-      ${d.roams && d.state === 'bonding' && html`<span class="bterr">${t('bt_use_pairing')}</span>`}</div>
+      ${d.roams && d.state === 'waiting' && html`<span class="bterr">${t('bt_use_pairing')}</span>`}
+      ${d.roams && d.on === unit && d.state?.startsWith('failed') && html`<button class="btn small" onClick=${() => useOn(unit)}>${t('bt_try_again')}</button>`}</div>
     <div class="btacts">
       ${d.connected && ['speaker', 'headphones', 'midi'].includes(d.kind) && html`<button class="btn small" onClick=${runTest}>${t(d.kind === 'midi' ? 'bt_play_sounds' : 'bt_test')}</button>`}
       <button class="btn small" aria-label=${t('bt_more')} aria-expanded=${menu} onClick=${() => setMenu(!menu)}>⋯</button>

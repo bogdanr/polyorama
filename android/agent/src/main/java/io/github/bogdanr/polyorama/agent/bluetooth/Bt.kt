@@ -98,12 +98,15 @@ class Bt(private val svc: AgentService) {
         const val KNOWN_RSSI = -99  // sorts after everything the scan hears
         const val HID_HOST = 4      // BluetoothProfile.HID_HOST, hidden on Android 11
         const val HID_STATE_CHANGED = "android.bluetooth.input.profile.action.CONNECTION_STATE_CHANGED"
+        const val PAIRING_WAIT_S = 120
         const val KEEP_MS = 60_000L  // a room speaker used here but not connected: ask again this often
     }
     private val protectedAddrs = ConcurrentHashMap.newKeySet<String>()
-    /** addr -> bonding | connecting | connected | paired (bonded, profile not up) | failed: why */
+    /** addr -> waiting (for pairing mode) | bonding | connecting | connected | paired (bonded, profile not up) | failed: why */
     private val pairing = ConcurrentHashMap<String, String>()
     private val acl = ConcurrentHashMap.newKeySet<String>()
+    /** Room speakers moved to a projector that has never met them: bond as soon as a scan hears them. */
+    private val bondWhenHeard = ConcurrentHashMap.newKeySet<String>()
     private val midi = ConcurrentHashMap<String, MidiDevice>()
     private val gatt = ConcurrentHashMap<String, BluetoothGatt>()
     private val gattUp = ConcurrentHashMap.newKeySet<String>()
@@ -443,6 +446,11 @@ class Bt(private val svc: AgentService) {
     private fun found(d: BluetoothDevice, rawName: String, kind: BtKind, rssi: Int, ble: Boolean) {
         val name = rawName.trim { it.isWhitespace() || it == '\u0000' }.ifEmpty { d.address }  // the Muse S pads its name (space or NUL)
         val now = System.currentTimeMillis()
+        if (!ble && bondWhenHeard.remove(d.address)) {
+            AgentLog.add("bt: ${d.address} is in pairing mode, pairing")
+            stopScan()
+            h.post { bond(d) }
+        }
         val s = seen[d.address]
         if (s == null) {
             seen[d.address] = Seen(d.address, name, kind, rssi, ble, now).also { publish("found", "device" to seenJson(it)) }
@@ -861,6 +869,8 @@ class Bt(private val svc: AgentService) {
         val name = k?.nick?.ifEmpty { null } ?: k?.name ?: u?.name ?: d.name ?: addr
         AgentLog.add("bt: $addr to be used on $unit by $caller")
         svc.store.put(Keys.btUse(addr), BtUse(unit, kind, name).encode(), "bt use $addr")
+        // Already chosen here (a retry after "not heard"): the document doesn't change, apply it anyway.
+        if (unit == svc.store.unitId) { pairing.remove(addr); h.post { applyUse(addr) } }
         return ok(stateJson())
     }
 
@@ -881,12 +891,12 @@ class Bt(private val svc: AgentService) {
             forgotten.remove(addr)
             save()
         }
-        if (connected(addr, u.kind) || pairing[addr] in setOf("bonding", "connecting")) return
+        if (connected(addr, u.kind) || pairing[addr] in setOf("waiting", "bonding", "connecting")) return
         AgentLog.add("bt: using $addr here")
         when (u.kind.link) {
             BtLink.GATT -> openGatt(d)
             BtLink.MIDI -> openMidi(d)
-            BtLink.BOND -> if (d.bondState != BluetoothDevice.BOND_BONDED) bond(d) else {
+            BtLink.BOND -> if (d.bondState != BluetoothDevice.BOND_BONDED) waitForPairingMode(d) else {
                 // The projector it leaves lets go at about the same time: ask now and once more.
                 setState(addr, "connecting")
                 connectA2dp(d)
@@ -901,8 +911,23 @@ class Bt(private val svc: AgentService) {
         }
     }
 
+    /**
+     * A speaker refuses a bond unless it is in pairing mode, and the owner presses its button after
+     * choosing the projector (p2, 2026-10-31: refused in 2 s, 0x0e). Listen until it shows up.
+     */
+    private fun waitForPairingMode(d: BluetoothDevice) {
+        val addr = d.address
+        bondWhenHeard += addr
+        setState(addr, "waiting")
+        scan(PAIRING_WAIT_S, ble = false)
+        h.postDelayed({
+            if (bondWhenHeard.remove(addr) && pairing[addr] == "waiting") setState(addr, "failed: not heard (hold its Bluetooth button until it blinks)")
+        }, PAIRING_WAIT_S * 1000L)
+    }
+
     private fun release(d: BluetoothDevice, kind: BtKind) {
         val addr = d.address
+        bondWhenHeard -= addr
         if (!known.containsKey(addr)) { publish("state", "addr" to addr, "state" to null); return }
         pairing.remove(addr)
         when (kind.link) {

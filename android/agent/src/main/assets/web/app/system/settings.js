@@ -4,7 +4,6 @@ import { MinutesField, Sec, SettingCard, Slider, Stepper, Switch, TextField, use
 import { has, t } from '../core/i18n.js'
 import { Icon, Seg, accentVar, fmt } from '../core/ui.js'
 import { AppsSection } from './apps.js'
-import { Members } from './members.js'
 import { tempOf } from './status.js'
 import { AdultPinCard } from '../core/adult.js'
 
@@ -180,8 +179,7 @@ export function NtpCard({ d, walls, onSet }) {
 export function KeystoneCard({ k, auto, accent, unit, toast, setUnit, refresh }) {
   const [st, run] = useSave()
   const isAuto = auto ? auto.value === 'true' : !!k.auto
-  // HY450 (plan hy450-keystone-off-v1): the camera corrects after a move, so no "Correct now";
-  // its corners can be flattened from here instead.
+  // Auto = ours from the tilt sensor on both models (plan alignment-keystone-v1 A2).
   const hy = k.model === 'hy450'
   const off = async () => {
     if (!hy && k.on && !confirm(t('pj_ks_black'))) return
@@ -205,7 +203,7 @@ export function KeystoneCard({ k, auto, accent, unit, toast, setUnit, refresh })
     try { const r = await post(on(unit, '/api/actions/run?' + q({ id: 'geometry' }))); toast(summarize(r), !r?.ok) } catch (e) { toast(e.message, true) }
   }
   return html`<${SettingCard} icon="KEYSTONE" title=${t('web_keystone')} state=${st} chip=${sw}
-    hint=${hy ? t('web_keystone_auto_hint_hy450') : auto ? t('web_keystone_auto_hint') : t('web_keystone_ro')}>
+    hint=${auto ? t('web_keystone_auto_hint') : t('web_keystone_ro')}>
     <div class="keystone" style=${`--accent:${accent}`}>
       <svg viewBox=${`-4 -4 ${W + 8} ${H + 8}`} aria-hidden="true">
         <rect class="frame" x="0" y="0" width=${W} height=${H} rx="3" />
@@ -215,7 +213,7 @@ export function KeystoneCard({ k, auto, accent, unit, toast, setUnit, refresh })
         ${Object.entries(c).map(([n, xy]) => html`<span><b>${n.toUpperCase()}</b> ${xy.map(v => v ?? '–').join(', ')}</span>`)}
         ${k.angle != null && html`<span><b>∠</b> ${k.angle}°</span>`}
         <div class="kbtns">
-          ${auto && !hy && html`<button class="btn small primary" disabled=${!isAuto} onClick=${correct}>${t('web_keystone_correct')}</button>`}
+          ${auto && html`<button class="btn small primary" disabled=${!isAuto} onClick=${correct}>${t('web_keystone_correct')}</button>`}
           ${(k.on || isAuto) && html`<button class="btn small primary" onClick=${off}>${t('pj_ks_off')}</button>`}
           <button class="btn small" onClick=${open}><${Icon} name="KEYSTONE" size=${16} />${t('web_open_keystone')}</button>
         </div>
@@ -319,7 +317,7 @@ const WEB_SCREEN = { camera: '#/room/sensors', calibrate: '#/room/sensors', nett
   logs: '#/system/status', pin: '#/system/security', tokens: '#/system/security', members: '#/system/units', about: '#/system/developer',
   bluetooth: '#/room/bluetooth' }
 
-export function Settings({ info, cluster, unit, pick, toast, tele, logout, reload, only = null, skip = SKIP, title = null, categories = null }) {
+export function Settings({ info, cluster, unit, pick, toast, tele, logout, reload, only = null, skip = SKIP, title = null, categories = null, embedded = false, excludeKeys = [] }) {
   const [find, setFind] = useState('')
   const [own, setOwn] = useState(null)   // this page's unit: cluster values
   const [sel, setSel] = useState(null)   // the selected projector
@@ -403,13 +401,14 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
     if (s.id === 'safety') return [html`<${AlarmCard} sel=${sel} unit=${unit} wallName=${wallName} now=${soc} setAt=${setAt} />`]
     if (s.id === 'apps') return [html`<${AppsSection} toast=${toast} unit=${unit} wallName=${wallName} />`]
     if (s.id === 'access') return [html`<${SecurityCard} info=${info} reload=${reload} toast=${toast} logout=${logout} />`]
-    if (s.id === 'members') return [html`<${Members} toast=${toast} reload=${reload} />`]
+    if (s.id === 'members') return [html`<a class="btn" href="#/room/setup?manage=rooms">${t('setup_rooms')}</a><a class="btn" href="#/settings/connections">${t('setup_connections')}</a>`]
     const out = []
     // 18+ (adult lock plan v3): the section is listed only while unlocked; its PIN goes first.
     if (s.id === 'adult') out.push(html`<${AdultPinCard} toast=${toast} Card=${SettingCard} />`)
     for (const r of s.rows) {
       if (r.kind === 'tool') { out.push(toolRow(tools.find(x => x.id === r.id) || r)); continue }
       const d = defFor(r)
+      if (d && excludeKeys.includes(d.key)) continue
       if (!d) continue
       if (d.key === 'autofocus' && d.value == null) continue   // HY450 only
       if (d.key === 'wall') { out.push(wallCard(d)); continue }
@@ -430,7 +429,7 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
   }
 
   return html`
-    <div class="top"><h1>${title || t('settings_title')}</h1></div>
+    ${!embedded && html`<div class="top"><h1>${title || t('settings_title')}</h1></div>`}
 
     ${!only && html`<div class="wallbadge" style=${`--accent:${accent}`}>
       <span class="wbnum">${wallNum + 1}</span>
@@ -444,7 +443,7 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
       ${!only && html`<${Sec} icon=${CAT_ICON[c.id] || 'GEAR'} title=${c.label} />`}
       ${c.sections.filter(s => !find || (c.label + ' ' + s.label + ' ' + s.rows.map(r => { const d = defFor(r); return d ? uiTitle(d) : r.title || r.id }).join(' ')).toLocaleLowerCase().includes(find.toLocaleLowerCase())).map(s => html`
         <details class="settingsgroup" open=${!!only || !!find} key=${s.id}>
-          <summary>${s.label}<span class="muted">${s.rows.length || ''}</span></summary>
+          <summary>${embedded && s.id === 'identity' ? t('setup_startup') : s.label}<span class="muted">${s.rows.length || ''}</span></summary>
           <div class="grid setgrid">${sectionRows(s)}</div></details>`)}`)}
 
     ${!only && html`<p class="muted" style="margin-top:28px;font-size:13px">${info?.app} · ${info?.version} · API v${info?.api_version}</p>`}`

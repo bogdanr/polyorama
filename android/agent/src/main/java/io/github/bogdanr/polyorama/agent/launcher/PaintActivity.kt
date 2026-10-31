@@ -21,6 +21,8 @@ import io.github.bogdanr.polyorama.agent.CrashLog
 import io.github.bogdanr.polyorama.agent.R
 import io.github.bogdanr.polyorama.agent.kinect.PaintGame
 import io.github.bogdanr.polyorama.agent.scene.Gl
+import io.github.bogdanr.polyorama.core.paint.Brush
+import io.github.bogdanr.polyorama.core.paint.Mirror
 import io.github.bogdanr.polyorama.core.paint.Palette
 import io.github.bogdanr.polyorama.core.paint.PaintStudio
 import io.github.bogdanr.polyorama.core.paint.Pots
@@ -141,8 +143,9 @@ private object SaveShot {
 
 /**
  * The words on the wall, drawn over the painting with the launcher's tokens ([Design]): one hint at
- * a time above the pots, the undo pot's icon, the clear's countdown in the middle, the claps counted
- * at the top, and the save's frame with "Saved" (or "Already saved"). Nothing while nobody needs it.
+ * a time above the pots, the icons of the undo, eraser and brush pots (with a small dot under a
+ * brush for each painter holding it), the clear's countdown in the middle, the claps counted at the
+ * top, and the save's frame with "Saved" (or "Already saved"). Nothing else while nobody needs it.
  */
 private class PaintHud(ctx: Context, private val game: () -> PaintGame?) : View(ctx) {
     private val hintPaint = text(Design.BODY, Design.TEXT, "sans-serif-light")
@@ -155,6 +158,8 @@ private class PaintHud(ctx: Context, private val game: () -> PaintGame?) : View(
     private val path = Path()
 
     private var hint = PaintStudio.Hint.NONE
+    private val glow = FloatArray(Pots.count)
+    private val holders = ArrayList<Pair<Int, Int>>()
     private var shown = PaintStudio.Hint.NONE
     private var hintAlpha = 0f
 
@@ -179,20 +184,41 @@ private class PaintHud(ctx: Context, private val game: () -> PaintGame?) : View(
         if (!g.open) return false
         val s = g.studio
         val now = SystemClock.elapsedRealtime()
-        var clearP: Float; var claps: Int; var savedAt: Long; var unchanged: Boolean; var undoGlow: Float; var aspect: Float
+        var clearP: Float; var claps: Int; var savedAt: Long; var unchanged: Boolean; var aspect: Float; var ways: Int
         synchronized(s.lock) {
             hint = s.hint(now)
             clearP = s.clearProgress(now)
             claps = s.clapCount(now)
             savedAt = s.savedAt; unchanged = s.saveUnchanged
-            undoGlow = s.potGlow[Pots.UNDO]; aspect = s.aspect
+            System.arraycopy(s.potGlow, 0, glow, 0, glow.size); aspect = s.aspect
+            ways = s.mirrorWays
+            holders.clear()
+            for (p in s.painters.values) if (now - p.seenAt < PaintStudio.FORGET_MS) holders.add(Pots.of(p.brush) to p.color)
         }
         val w = width.toFloat(); val h = height.toFloat()
         val k = w / Design.W
         var busy = false
 
-        // The undo pot: a crisp ↶, grey at rest, bright when a hand is near.
-        drawUndo(c, Pots.cx(Pots.UNDO, aspect) * h, Pots.CY * h, Pots.R * h, Design.mix(Design.DIM, Design.TEXT, undoGlow / 0.6f), k)
+        // Undo, the eraser and the brushes: crisp icons, grey at rest, bright when a hand is near; a
+        // dot in each painter's colour under the brush they hold.
+        var near = false
+        for (i in Palette.COLORS.size until Pots.count) {
+            val x = Pots.cx(i, aspect) * h; val y = Pots.CY * h
+            val col = Design.mix(Design.DIM, Design.TEXT, glow[i] / 0.6f)
+            if (glow[i] > 0f) near = true
+            when (i) {
+                Pots.UNDO -> drawUndo(c, x, y, Pots.R * h, col, k)
+                else -> drawBrush(c, if (i == Pots.ERASER) Brush.ERASER else Pots.brush(i)!!, x, y, Pots.R * h * 0.85f, col, k, ways)
+            }
+            var n = 0
+            for ((pot, _) in holders) if (pot == i) n++
+            var j = 0
+            for ((pot, colour) in holders) if (pot == i) {
+                fill.color = if (colour == Palette.RAINBOW) Design.TEXT else colour
+                c.drawCircle(x + (j - (n - 1) / 2f) * 14f * k, y + Pots.R * h + 14f * k, 5f * k, fill)
+                j++
+            }
+        }
 
         // The hint fades out before the next one fades in.
         if (hint != shown) {
@@ -261,7 +287,74 @@ private class PaintHud(ctx: Context, private val game: () -> PaintGame?) : View(
             c.drawText(context.getString(R.string.paint_clap), w / 2, top + 58f * k, labelPaint)
             busy = true
         }
-        return busy || hintAlpha > 0f || undoGlow > 0f
+        return busy || hintAlpha > 0f || near
+    }
+
+    /** [b]'s icon in a circle of radius [r] at ([x], [y]); the kaleidoscope shows its [ways] as spokes. */
+    private fun drawBrush(c: Canvas, b: Brush, x: Float, y: Float, r: Float, color: Int, k: Float, ways: Int) {
+        val a = r
+        line.strokeWidth = Design.STROKE * k
+        line.color = color
+        fill.color = color
+        path.reset()
+        when (b) {
+            Brush.NEON -> {
+                path.moveTo(x - a, y + a * 0.5f)
+                path.cubicTo(x - a * 0.3f, y - a * 1.3f, x + a * 0.3f, y + a * 1.3f, x + a, y - a * 0.5f)
+                c.drawPath(path, line)
+            }
+            Brush.SPLASH -> {
+                // A splat: a blob, droplets round it, three drips running down.
+                c.drawCircle(x, y - a * 0.3f, a * 0.55f, fill)
+                c.drawCircle(x + a * 0.85f, y - a * 0.8f, a * 0.14f, fill)
+                c.drawCircle(x - a * 0.9f, y - a * 0.65f, a * 0.17f, fill)
+                c.drawCircle(x + a * 0.95f, y - a * 0.05f, a * 0.11f, fill)
+                line.strokeWidth = 3f * k
+                for ((dx, l) in listOf(-0.35f to 0.75f, 0.05f to 1.0f, 0.4f to 0.6f)) {
+                    c.drawLine(x + dx * a, y, x + dx * a, y + l * a, line)
+                    c.drawCircle(x + dx * a, y + l * a, a * 0.12f, fill)
+                }
+            }
+            Brush.MIRROR -> for (i in 0 until ways) {
+                val t = -Math.PI / 2 + 2 * Math.PI * i / ways
+                val ex = x + a * Math.cos(t).toFloat(); val ey = y + a * Math.sin(t).toFloat()
+                c.drawLine(x, y, x + (ex - x) * 0.8f, y + (ey - y) * 0.8f, line)
+                c.drawCircle(ex, ey, a * 0.16f, fill)
+            }
+            Brush.WEB -> {
+                // Two waves and the hatching spun between them (as on the wall).
+                path.moveTo(x - a, y - a * 0.35f); path.cubicTo(x - a * 0.4f, y - a * 1.1f, x + a * 0.4f, y + a * 0.2f, x + a, y - a * 0.55f)
+                path.moveTo(x - a, y + a * 0.45f); path.cubicTo(x - a * 0.4f, y - a * 0.3f, x + a * 0.4f, y + a * 1.0f, x + a, y + a * 0.25f)
+                c.drawPath(path, line)
+                line.strokeWidth = 3f * k
+                for (f in floatArrayOf(-0.6f, -0.3f, 0f, 0.3f, 0.6f)) c.drawLine(x + f * a - a * 0.08f, y - a * 0.45f + f * a * 0.1f, x + f * a + a * 0.08f, y + a * 0.35f + f * a * 0.1f, line)
+            }
+            Brush.MUSIC -> {
+                arc.set(x - a * 0.75f, y + a * 0.3f, x + a * 0.05f, y + a * 0.9f)
+                c.drawOval(arc, fill)
+                c.drawLine(x, y + a * 0.6f, x, y - a * 0.95f, line)
+                path.moveTo(x, y - a * 0.95f); path.quadTo(x + a * 0.75f, y - a * 0.55f, x + a * 0.55f, y - a * 0.05f)
+                c.drawPath(path, line)
+            }
+            Brush.STAMPS -> {
+                for (i in 0 until 10) {
+                    val t = -Math.PI / 2 + Math.PI * i / 5
+                    val rr = if (i % 2 == 0) a else a * 0.45f
+                    val px = x + rr * Math.cos(t).toFloat(); val py = y + rr * Math.sin(t).toFloat()
+                    if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                }
+                path.close()
+                c.drawPath(path, fill)
+            }
+            Brush.ERASER -> {
+                c.save()
+                c.rotate(-35f, x, y)
+                arc.set(x - a, y - a * 0.5f, x + a, y + a * 0.5f)
+                c.drawRoundRect(arc, a * 0.18f, a * 0.18f, line)
+                c.drawLine(x + a * 0.2f, y - a * 0.5f, x + a * 0.2f, y + a * 0.5f, line)
+                c.restore()
+            }
+        }
     }
 
     /** ↶ in a circle of radius [r] at ([x], [y]): an open arc and its arrowhead. */
@@ -293,8 +386,12 @@ private class PaintHud(ctx: Context, private val game: () -> PaintGame?) : View(
 /**
  * The wall (GL thread):
  * - **Canvas**: a texture the strokes are painted into once, as they grow (MAX blending: a crossing
- *   keeps the brighter line, never a blown-out blob). A lost context repaints it from the studio's
- *   strokes, a budget per frame. A clear fades it out; the clear's countdown dims it.
+ *   keeps the brighter line, never a blown-out blob). Each brush's marks go in with it: the line,
+ *   dots (droplets, splats, stamps as crisp shapes, music beads), web threads, drips, the
+ *   kaleidoscope's copies. A running drip is drawn over the canvas every frame (its bead moves down,
+ *   and the canvas would keep every bead it passed); it goes into the canvas once it stops. The
+ *   eraser paints black over what is there, in stroke order. A lost context repaints it from the
+ *   studio's strokes, a budget per frame. A clear fades it out; the clear's countdown dims it.
  * - **Live layer** on top, every frame: the ring around each hand (it fills as the hand nears the
  *   air canvas, a solid tip while painting) and the pots along the bottom edge (a ring fills around
  *   the pot a hand rests on).
@@ -314,13 +411,22 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
     private var blitProg = 0
     private var ringProg = 0
     private var uLineView = 0
+    private var uLineScale = 0
+    private var uLineGain = 0
     private var uRingView = 0
     private var uBlitTex = 0
     private var uBlitGain = 0
     private var uBlitScale = 0
 
-    /** Points of each stroke already in the canvas; a clear or a new context starts again. */
-    private val drawn = IdentityHashMap<Stroke, Int>()
+    /** How much of each stroke is already in the canvas; a clear or a new context starts again. */
+    private class Prog { var pts = 0; var dots = 0; var links = 0; var drips = 0 }
+    private val drawn = IdentityHashMap<Stroke, Prog>()
+    /** The map new vertices go through (a kaleidoscope copy), at [xo] in [xf]. */
+    private var xf = IDENTITY
+    private var xo = 0
+    /** Runs of canvas vertices: mode (M_*), first vertex; each run ends where the next starts. */
+    private var runs = IntArray(2 * 16)
+    private var nRuns = 0
     private var doneUpTo = 0
     private var clearsSeen = -1
     private var savesSeen = -1
@@ -334,6 +440,10 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
 
     private var verts = FloatArray(VERT_FLOATS * 12 * 512)
     private var nv = 0
+    /** Running drips, drawn over the canvas this frame (swapped with [verts] while they are laid). */
+    private var liveVerts = FloatArray(VERT_FLOATS * 12 * 64)
+    private var nLive = 0
+    private var liveBuf: FloatBuffer = floatBuffer(liveVerts.size)
     private var buf: FloatBuffer = floatBuffer(verts.size)
     private var ring = FloatArray(RING_FLOATS * 6 * 32)
     private var nr = 0
@@ -343,6 +453,8 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         lineProg = Gl.program(LINE_VS, LINE_FS)
         uLineView = glGetUniformLocation(lineProg, "u_view")
+        uLineScale = glGetUniformLocation(lineProg, "u_scale")
+        uLineGain = glGetUniformLocation(lineProg, "u_gain")
         ringProg = Gl.program(RING_VS, RING_FS)
         uRingView = glGetUniformLocation(ringProg, "u_view")
         blitProg = Gl.program(BLIT_VS, BLIT_FS)
@@ -406,7 +518,7 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
         game.step(w, h)
         val s = game.studio
         val now = SystemClock.elapsedRealtime()
-        nv = 0; nr = 0
+        nv = 0; nr = 0; nRuns = 0; nLive = 0
         var clearP: Float
         var save = false
         synchronized(s.lock) {
@@ -421,7 +533,7 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
             // An undo: the canvas is painted again from the strokes left.
             if (undosSeen < 0) undosSeen = s.undos
             if (s.undos != undosSeen) { undosSeen = s.undos; if (fadeFrom == 0L) wipe() }
-            if (fadeFrom == 0L) collectStrokes(s)
+            if (fadeFrom == 0L) collectStrokes(s, now)
             collectLive(s, now)
             clearP = s.clearProgress(now)
         }
@@ -438,15 +550,25 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
         if (nv > 0) {
             glBindFramebuffer(GL_FRAMEBUFFER, canvasFbo)
             glViewport(0, 0, w, h)
-            glBlendEquation(GL_MAX)
-            glBlendFunc(GL_ONE, GL_ONE)
             glUseProgram(lineProg)
             glUniform2f(uLineView, w.toFloat(), h.toFloat())
+            glUniform1f(uLineScale, 1f); glUniform1f(uLineGain, 1f)
             buf = upload(buf, verts, nv * VERT_FLOATS)
-            attrib(lineProg, "a_pos", buf, 0, 2, VERT_FLOATS)
-            attrib(lineProg, "a_off", buf, 2, 2, VERT_FLOATS)
-            attrib(lineProg, "a_col", buf, 4, 3, VERT_FLOATS)
-            glDrawArrays(GL_TRIANGLES, 0, nv)
+            lineAttribs(buf)
+            for (r in 0 until nRuns) {
+                val first = runs[r * 2 + 1]
+                val end = if (r + 1 < nRuns) runs[r * 2 + 3] else nv
+                if (end <= first) continue
+                if (runs[r * 2] == M_ERASE) {
+                    // Black over what is there: dst * (1 - coverage).
+                    glBlendEquation(GL_FUNC_ADD)
+                    glBlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_ALPHA)
+                } else {
+                    glBlendEquation(GL_MAX)
+                    glBlendFunc(GL_ONE, GL_ONE)
+                }
+                glDrawArrays(GL_TRIANGLES, first, end - first)
+            }
             glBlendEquation(GL_FUNC_ADD)
         }
         if (save) capture(game)
@@ -466,6 +588,20 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
         attrib(blitProg, "a_pos", quad, 0, 2, 2)
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
 
+        // Running drips over it, scaled and dimmed with the canvas.
+        if (nLive > 0) {
+            glEnable(GL_BLEND)
+            glBlendEquation(GL_MAX)
+            glBlendFunc(GL_ONE, GL_ONE)
+            glUseProgram(lineProg)
+            glUniform2f(uLineView, w.toFloat(), h.toFloat())
+            glUniform1f(uLineScale, scale); glUniform1f(uLineGain, gain)
+            liveBuf = upload(liveBuf, liveVerts, nLive * VERT_FLOATS)
+            lineAttribs(liveBuf)
+            glDrawArrays(GL_TRIANGLES, 0, nLive)
+            glBlendEquation(GL_FUNC_ADD)
+        }
+
         // Rings and pots over it.
         if (nr > 0) {
             glEnable(GL_BLEND)
@@ -481,6 +617,14 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
         }
     }
 
+    private fun lineAttribs(b: FloatBuffer) {
+        attrib(lineProg, "a_pos", b, 0, 2, VERT_FLOATS)
+        attrib(lineProg, "a_off", b, 2, 2, VERT_FLOATS)
+        attrib(lineProg, "a_col", b, 4, 3, VERT_FLOATS)
+        attrib(lineProg, "a_kind", b, 7, 1, VERT_FLOATS)
+        attrib(lineProg, "a_seed", b, 8, 1, VERT_FLOATS)
+    }
+
     /** The canvas as it is now, read back for the game to write out. */
     private fun capture(game: PaintGame) {
         val px = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
@@ -492,43 +636,140 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
 
     // ---- strokes (under the studio's lock) --------------------------------------------------------
 
-    private fun collectStrokes(s: PaintStudio) {
+    private fun collectStrokes(s: PaintStudio, now: Long) {
         val active = IdentityHashMap<Stroke, Boolean>()
         for (hd in s.hands.values) hd.stroke?.let { active[it] = true }
         var budget = SEG_BUDGET
         var i = doneUpTo
         while (i < s.strokes.size && budget > 0) {
             val st = s.strokes[i]
-            val from = drawn[st] ?: 0
-            if (st.n > from) {
-                val upTo = minOf(st.n, from + budget)
-                strokePiece(st, from, upTo)
-                budget -= upTo - from
-                drawn[st] = upTo
-            }
-            // Finished and fully painted: never looked at again.
-            if (i == doneUpTo && active[st] == null && st.finished && (drawn[st] ?: 0) >= st.n) { drawn.remove(st); doneUpTo++ }
+            val pr = drawn.getOrPut(st) { Prog() }
+            budget -= strokePiece(st, pr, budget, now)
+            // Finished, fully painted, drips stopped: never looked at again.
+            if (i == doneUpTo && active[st] == null && st.finished &&
+                pr.pts >= st.n && pr.dots >= st.nd && pr.links >= st.nl && pr.drips >= st.ndr) { drawn.remove(st); doneUpTo++ }
             i++
         }
     }
 
-    /** Points [from] until [upTo] of [st] (the segment into [from] too, so pieces join). */
-    private fun strokePiece(st: Stroke, from: Int, upTo: Int) {
-        val half = h * LINE_HALF
-        for (k in from until upTo) {
-            val x = st.x[k] * h; val y = st.y[k] * h; val r = half * st.w[k]
-            val c = if (st.rainbow) Palette.rainbowAt(st.len[k]) else st.color
-            disc(x, y, r, c)
-            if (k == 0) continue
-            val x0 = st.x[k - 1] * h; val y0 = st.y[k - 1] * h; val r0 = half * st.w[k - 1]
-            val c0 = if (st.rainbow) Palette.rainbowAt(st.len[k - 1]) else st.color
-            val len = hypot(x - x0, y - y0)
-            if (len < 0.01f) continue
-            val nx = -(y - y0) / len; val ny = (x - x0) / len
-            ensure(6)
-            v(x0 + nx * r0, y0 + ny * r0, 1f, 0f, c0); v(x0 - nx * r0, y0 - ny * r0, -1f, 0f, c0); v(x + nx * r, y + ny * r, 1f, 0f, c)
-            v(x + nx * r, y + ny * r, 1f, 0f, c); v(x0 - nx * r0, y0 - ny * r0, -1f, 0f, c0); v(x - nx * r, y - ny * r, -1f, 0f, c)
+    /** What came of [st] since [pr] (at most about [budget] marks), every running drip again; returns the marks drawn. */
+    private fun strokePiece(st: Stroke, pr: Prog, budget: Int, now: Long): Int {
+        val pts = minOf(st.n, pr.pts + budget)
+        val dots = minOf(st.nd, pr.dots + budget)
+        val links = minOf(st.nl, pr.links + budget)
+        if (pts == pr.pts && dots == pr.dots && links == pr.links && pr.drips >= st.ndr) return 0
+        mode(if (st.brush == Brush.ERASER) M_ERASE else M_PAINT)
+        val copies = if (st.brush == Brush.MIRROR) Mirror.transforms(st.ways, st.mirrorX * h, 0.5f * h) else IDENTITY
+        val ms = now - st.startMs
+        for (c in 0 until copies.size / 6) {
+            xf = copies; xo = c * 6
+            linePiece(st, pr.pts, pts)
+            for (k in pr.dots until dots) dotMark(st, k)
+            for (k in pr.links until links) linkMark(st, k)
+            for (k in pr.drips until st.ndr) {
+                val run = st.dripRun(k, ms)
+                if (run >= 1f) dripMark(st, k, 1f)
+                else if (run > 0f) { swapLive(); dripMark(st, k, run); swapLive() }
+            }
         }
+        xf = IDENTITY; xo = 0
+        while (pr.drips < st.ndr && st.dripRun(pr.drips, ms) >= 1f) pr.drips++
+        val n = (pts - pr.pts) + (dots - pr.dots) + (links - pr.links)
+        pr.pts = pts; pr.dots = dots; pr.links = links
+        return maxOf(n, 1)
+    }
+
+    /** Lays vertices into the running-drip list instead of the canvas list, and back. */
+    private fun swapLive() {
+        val a = verts; verts = liveVerts; liveVerts = a
+        val n = nv; nv = nLive; nLive = n
+    }
+
+    private fun colorAt(st: Stroke, along: Float) = if (st.rainbow) Palette.rainbowAt(along) else st.color
+
+    /** Points [from] until [upTo] of [st]'s line (the segment into [from] too, so pieces join); width 0 = no line there. */
+    private fun linePiece(st: Stroke, from: Int, upTo: Int) {
+        val half = h * Stroke.LINE_HALF
+        for (k in from until upTo) {
+            if (st.w[k] <= 0f) continue
+            val x = st.x[k] * h; val y = st.y[k] * h; val r = half * st.w[k]
+            val c = colorAt(st, st.len[k])
+            disc(x, y, r, c)
+            if (k == 0 || st.w[k - 1] <= 0f) continue
+            val x0 = st.x[k - 1] * h; val y0 = st.y[k - 1] * h; val r0 = half * st.w[k - 1]
+            val c0 = colorAt(st, st.len[k - 1])
+            segment(x0, y0, r0, c0, x, y, r, c)
+        }
+    }
+
+    /** A quad from ([x0], [y0]) to ([x1], [y1]), half widths [r0] / [r1] (no caps). */
+    private fun segment(x0: Float, y0: Float, r0: Float, c0: Int, x1: Float, y1: Float, r1: Float, c1: Int) {
+        val len = hypot(x1 - x0, y1 - y0)
+        if (len < 0.01f) return
+        val nx = -(y1 - y0) / len; val ny = (x1 - x0) / len
+        ensure(6)
+        v(x0 + nx * r0, y0 + ny * r0, 1f, 0f, c0); v(x0 - nx * r0, y0 - ny * r0, -1f, 0f, c0); v(x1 + nx * r1, y1 + ny * r1, 1f, 0f, c1)
+        v(x1 + nx * r1, y1 + ny * r1, 1f, 0f, c1); v(x0 - nx * r0, y0 - ny * r0, -1f, 0f, c0); v(x1 - nx * r1, y1 - ny * r1, -1f, 0f, c1)
+    }
+
+    /** Dot [k]: a droplet, splat, bead or stamp, its shape turned by its rotation. */
+    private fun dotMark(st: Stroke, k: Int) {
+        val o = k * Stroke.DOT_F
+        val d = st.dots
+        val x = d[o] * h; val y = d[o + 1] * h; val r = d[o + 2] * h
+        val c = colorAt(st, d[o + 5])
+        val kind = d[o + 3]
+        if (kind == 0f) { disc(x, y, r, c); return }
+        val seed = d[o + 6]
+        val cs = kotlin.math.cos(d[o + 4]) * r; val sn = kotlin.math.sin(d[o + 4]) * r
+        // corner (ax, ay) of the shape's square at centre + R (ax, ay) r
+        fun corner(ax: Float, ay: Float) = v(x + cs * ax - sn * ay, y + sn * ax + cs * ay, ax, ay, c, kind, seed)
+        ensure(6)
+        corner(-1f, -1f); corner(1f, -1f); corner(-1f, 1f)
+        corner(-1f, 1f); corner(1f, -1f); corner(1f, 1f)
+    }
+
+    /** Thread [k]: thin, a share of the stroke's colour. */
+    private fun linkMark(st: Stroke, k: Int) {
+        val o = k * Stroke.LINK_F
+        val l = st.links
+        val c = Design.mix(Design.BLACK, colorAt(st, l[o] + l[o + 1]), l[o + 4])
+        val r = maxOf(LINK_HALF_PX * h / Design.H, 1.5f)
+        segment(l[o] * h, l[o + 1] * h, r, c, l[o + 2] * h, l[o + 3] * h, r, c)
+    }
+
+    /**
+     * Drip [k], [run] (0..1) of the way down: wide where it leaves the paint, thinning as it runs,
+     * wandering a little from side to side, a bead at its end. The shape belongs to the drip's full
+     * length, so it doesn't change as it grows.
+     */
+    private fun dripMark(st: Stroke, k: Int, run: Float) {
+        val o = k * Stroke.DRIP_F
+        val d = st.drips
+        val x = d[o] * h; val y = d[o + 1] * h; val r = d[o + 3] * h; val len = d[o + 2] * h
+        val c = colorAt(st, d[o])
+        val ph = k * 2.39f + d[o] * 50f
+        fun xAt(t: Float) = x + r * 0.6f * t * kotlin.math.sin(t * 4.5f + ph)
+        fun rAt(t: Float) = r * (1.25f - 0.6f * t)
+        var px = x; var py = y; var pr = rAt(0f)
+        disc(px, py, pr, c)
+        val steps = DRIP_STEPS
+        for (j in 1..steps) {
+            val t = minOf(j.toFloat() / steps, run)
+            val nx = xAt(t); val ny = y + len * t; val nr = rAt(t)
+            segment(px, py, pr, c, nx, ny, nr, c)
+            disc(nx, ny, nr, c)
+            px = nx; py = ny; pr = nr
+            if (t >= run) break
+        }
+        disc(px, py, r * 1.15f, c)
+    }
+
+    private fun mode(m: Int) {
+        if (nRuns > 0 && runs[(nRuns - 1) * 2] == m) return
+        if ((nRuns + 1) * 2 > runs.size) runs = runs.copyOf(runs.size * 2)
+        runs[nRuns * 2] = m; runs[nRuns * 2 + 1] = nv
+        nRuns++
     }
 
     private fun disc(x: Float, y: Float, r: Float, c: Int) {
@@ -541,10 +782,14 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
         if ((nv + n) * VERT_FLOATS > verts.size) verts = verts.copyOf(verts.size * 2)
     }
 
-    private fun v(x: Float, y: Float, ax: Float, ay: Float, c: Int) {
+    /** One canvas vertex at ([x], [y]) px through the current copy's map; [kind] 0 = round, else a [Shape]. */
+    private fun v(x: Float, y: Float, ax: Float, ay: Float, c: Int, kind: Float = 0f, seed: Float = 0f) {
+        val m = xf; val q = xo
         val o = nv * VERT_FLOATS
-        verts[o] = x; verts[o + 1] = y; verts[o + 2] = ax; verts[o + 3] = ay
+        verts[o] = m[q] * x + m[q + 1] * y + m[q + 2]; verts[o + 1] = m[q + 3] * x + m[q + 4] * y + m[q + 5]
+        verts[o + 2] = ax; verts[o + 3] = ay
         verts[o + 4] = (c shr 16 and 0xFF) / 255f; verts[o + 5] = (c shr 8 and 0xFF) / 255f; verts[o + 6] = (c and 0xFF) / 255f
+        verts[o + 7] = kind; verts[o + 8] = seed
         nv++
     }
 
@@ -561,9 +806,11 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
         for (i in 0 until Pots.count) {
             val g = s.potGlow[i]
             val undo = i == Pots.UNDO
-            val c = if (undo) Design.TEXT else Palette.COLORS[i]
+            // Undo, the eraser and the brushes are icons (the HUD draws them); the colours are dots.
+            val colour = i < Palette.COLORS.size
+            val c = if (colour) Palette.COLORS[i] else Design.TEXT
             val x = Pots.cx(i, s.aspect) * fh; val y = Pots.CY * fh
-            if (!undo) sprite(x, y, Pots.R * fh * (0.8f + 0.2f * g), c, kind = if (c == Palette.RAINBOW) K_RAINBOW else K_POT, a = 0.6f + 0.4f * g, b = 0f, d = 0f)
+            if (colour) sprite(x, y, Pots.R * fh * (0.8f + 0.2f * g), c, kind = if (c == Palette.RAINBOW) K_RAINBOW else K_POT, a = 0.6f + 0.4f * g, b = 0f, d = 0f)
             if (g > 0.05f) {
                 val r = (Pots.R + 0.014f) * fh
                 val dwell = if (onPot[i] >= 0) s.hands.values.filter { it.pot == i }.maxOf { if (undo) undoDwell(it, now) else it.dwell(now) } else 0f
@@ -575,11 +822,15 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
         // a solid tip while painting. The left hand shows only as it comes down to the pots.
         for (hd in s.hands.values) {
             if (now - hd.touchedAt > PaintStudio.LOST_MS || hd.pot >= 0) continue
-            val col = s.painters[hd.person]?.color ?: continue
-            val c = if (col == Palette.RAINBOW) Design.TEXT else col
-            val r = RING_R * fh
+            val painter = s.painters[hd.person] ?: continue
+            val col = painter.color
+            val erasing = hd.paints && painter.brush == Brush.ERASER
+            val c = if (col == Palette.RAINBOW || erasing) Design.TEXT else col
+            // The eraser's ring is as wide as what it rubs out.
+            val r = if (erasing) Stroke.LINE_HALF * Stroke.ERASER_W * fh else RING_R * fh
             val th = STROKE_PX * px / r
-            if (!hd.paints) {
+            if (erasing) sprite(hd.x * fh, hd.y * fh, r, c, kind = K_RING, a = if (hd.pen.down) 1f else 0.55f + 0.45f * hd.pen.approach.coerceIn(0f, 1f), b = 0f, d = th)
+            else if (!hd.paints) {
                 val near = (1f - (Pots.CY - hd.y - Pots.HIT) / LEFT_SHOW).coerceIn(0f, 1f)
                 if (near > 0f) sprite(hd.x * fh, hd.y * fh, r, c, kind = K_RING, a = 0.8f * near, b = 0f, d = th)
             } else if (hd.pen.down) sprite(hd.x * fh, hd.y * fh, r, c, kind = K_TIP, a = 1f, b = 0.4f, d = th)
@@ -627,12 +878,18 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
     }
 
     companion object {
-        /** x, y (px), offset across (-1..1, two axes), r, g, b. */
-        const val VERT_FLOATS = 7
+        /** x, y (px), offset across (-1..1, two axes), r, g, b, kind (0 round, else a Shape), seed. */
+        const val VERT_FLOATS = 9
+        /** A drip's pieces from top to bead. */
+        const val DRIP_STEPS = 12
+        /** Canvas runs: paint (MAX) or erase. */
+        const val M_PAINT = 0
+        const val M_ERASE = 1
+        val IDENTITY = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f)
+        /** A web thread's half width, panel px (3 px wide). */
+        const val LINK_HALF_PX = 1.6f
         /** As above plus kind, alpha, b, d. */
         const val RING_FLOATS = 11
-        /** The line's half width in picture heights, at width factor 1 (~11 px wide on 720 p). */
-        const val LINE_HALF = 0.0075f
         /** The hand ring's radius, picture heights, and the outline (panel px, Design.STROKE). */
         const val RING_R = 0.032f
         const val STROKE_PX = Design.STROKE
@@ -660,24 +917,74 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
         """
 
         const val LINE_VS = """#version 300 es
-            uniform vec2 u_view;
-            in vec2 a_pos; in vec2 a_off; in vec3 a_col;
-            out vec2 v_off; out vec3 v_col;
+            uniform vec2 u_view; uniform float u_scale;
+            in vec2 a_pos; in vec2 a_off; in vec3 a_col; in float a_kind; in float a_seed;
+            out vec2 v_off; out vec3 v_col; flat out int v_kind; flat out float v_seed;
             $VIEW
-            void main() { v_off = a_off; v_col = a_col; gl_Position = clip(a_pos); }
+            void main() {
+                v_off = a_off; v_col = a_col; v_kind = int(a_kind + 0.5); v_seed = a_seed;
+                gl_Position = clip(a_pos); gl_Position.xy *= u_scale;
+            }
         """
 
-        // Solid colour to the edge, one pixel of antialiasing.
+        // Solid colour to the edge, one pixel of antialiasing, from a distance function: round (lines,
+        // drops), or a stamp's star, heart, flower or moon (Shape; y down, so shapes flip y). Alpha is
+        // the coverage: the eraser's blend uses it.
         const val LINE_FS = """#version 300 es
-            precision mediump float;
-            in vec2 v_off; in vec3 v_col;
+            precision highp float;
+            uniform float u_gain;
+            in vec2 v_off; in vec3 v_col; flat in int v_kind; flat in float v_seed;
             out vec4 o;
+            float star5(vec2 p, float r, float rf) {
+                const vec2 k1 = vec2(0.809016994, -0.587785252);
+                const vec2 k2 = vec2(-0.809016994, -0.587785252);
+                p.x = abs(p.x);
+                p -= 2.0 * max(dot(k1, p), 0.0) * k1;
+                p -= 2.0 * max(dot(k2, p), 0.0) * k2;
+                p.x = abs(p.x);
+                p.y -= r;
+                vec2 ba = rf * vec2(-k1.y, k1.x) - vec2(0.0, 1.0);
+                float h = clamp(dot(p, ba) / dot(ba, ba), 0.0, r);
+                return length(p - ba * h) * sign(p.y * ba.x - p.x * ba.y);
+            }
+            float heart(vec2 p) {
+                p.x = abs(p.x);
+                if (p.y + p.x > 1.0) return length(p - vec2(0.25, 0.75)) - 0.35355339;
+                vec2 a = p - vec2(0.0, 1.0); vec2 b = p - 0.5 * max(p.x + p.y, 0.0);
+                return sqrt(min(dot(a, a), dot(b, b))) * sign(p.x - p.y);
+            }
+            // A splat: a lumpy outline (slow waves) with a few blunt fingers of paint, all from its seed.
+            float splat(vec2 p, float s) {
+                float a = atan(p.y, p.x);
+                float rr = 0.58 + 0.07 * sin(2.0 * a + s * 37.0) + 0.05 * sin(3.0 * a + s * 71.0) + 0.03 * sin(5.0 * a + s * 13.0);
+                rr += 0.22 * pow(max(sin(5.0 * a + s * 97.0), 0.0), 4.0);
+                rr += 0.12 * pow(max(sin(8.0 * a + s * 53.0 + 1.0), 0.0), 6.0);
+                return length(p) - rr;
+            }
+            // A teardrop: round head at +x, tapering to a point behind it (iq's uneven capsule).
+            float streak(vec2 p) {
+                vec2 q = vec2(abs(p.y), 0.55 - p.x);
+                float r1 = 0.36; float r2 = 0.06; float hh = 1.3;
+                float b = (r1 - r2) / hh; float a = sqrt(1.0 - b * b);
+                float k = dot(q, vec2(-b, a));
+                if (k < 0.0) return length(q) - r1;
+                if (k > a * hh) return length(q - vec2(0.0, hh)) - r2;
+                return dot(q, vec2(a, b)) - r1;
+            }
             void main() {
-                float d = length(v_off);
-                float aa = max(fwidth(d), 0.001);
-                float a = 1.0 - smoothstep(1.0 - aa, 1.0, d);
+                vec2 p = vec2(v_off.x, -v_off.y);
+                float sd;
+                if (v_kind == 1) sd = star5(p, 0.95, 0.45);
+                else if (v_kind == 2) sd = heart(p * 0.6 + vec2(0.0, 0.5)) / 0.6;
+                else if (v_kind == 3) sd = length(p) - (0.66 + 0.28 * cos(5.0 * atan(p.y, p.x)));
+                else if (v_kind == 4) sd = max(length(p) - 0.95, 0.8 - length(p - vec2(0.42, 0.25)));
+                else if (v_kind == 5) sd = splat(p, v_seed);
+                else if (v_kind == 6) sd = streak(vec2(v_off.x, v_off.y));
+                else sd = length(p) - 1.0;
+                float aa = max(fwidth(sd), 0.001);
+                float a = 1.0 - smoothstep(-aa, 0.0, sd);
                 if (a <= 0.0) discard;
-                o = vec4(v_col * a, 1.0);
+                o = vec4(v_col * a * u_gain, a);
             }
         """
 

@@ -19,6 +19,8 @@ object MuseProtocol {
     val TELEMETRY = ch(0x000b)
     /** PPG ambient, infrared, red (only with preset p50 and up). */
     val PPG = listOf(ch(0x000f), ch(0x0010), ch(0x0011))
+    /** Everything the hub subscribes to, in order. */
+    val NOTIFY get() = listOf(CONTROL, TELEMETRY, ACCEL, GYRO) + EEG + PPG
 
     const val EEG_HZ = 256
     const val EEG_PER_PACKET = 12

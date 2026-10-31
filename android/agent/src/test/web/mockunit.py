@@ -125,6 +125,13 @@ class Unit(http.server.BaseHTTPRequestHandler):
             p = '/' + p.split('/', 4)[4]
         return p
 
+    def _room(self):
+        r = json.loads(json.dumps(Unit.state.get('/api/room') or ROOM))
+        r['projectors'] = [p for p in r['projectors'] if Unit.member_rooms.get(p['unit_id'],'main') == 'main']
+        for p in r['projectors']: p['name'] = Unit.member_names.get(p['unit_id'], p['name'])
+        r['encoded'] = json.dumps({k:v for k,v in r.items() if k != 'encoded'})
+        return r
+
     def do_GET(self):
         p = self._path()
         Unit.reads.append((self.path, self.headers.get('Authorization')))
@@ -137,6 +144,12 @@ class Unit(http.server.BaseHTTPRequestHandler):
             time.sleep(1)
             return
         unit = self.path.split('/')[3] if self.path.startswith('/api/u/') else 'u1'
+        if p == '/api/room': return self._json(self._room())
+        if p in ('/api/cluster', '/api/cluster/members'):
+            d = json.loads(json.dumps(FIX[p])); key = 'walls' if p.endswith('cluster') else 'members'
+            for w in d.get(key,[]):
+                w['name'] = Unit.member_names.get(w['unit_id'],w['name']); w['room'] = Unit.member_rooms.get(w['unit_id'],w['room'])
+            return self._json(d)
         if p == '/api/video':
             value = Unit.media.get(unit, {})
             return self._json(value, 409 if value.get('error') else 200)
@@ -166,6 +179,34 @@ class Unit(http.server.BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(n) or b'{}') if n else {}
         Unit.posts.append((p, body))
         Unit.requests.append((self.path, body, self.headers.get('Authorization')))
+        if p == '/api/settings':
+            unit = self.path.split('/')[3] if self.path.startswith('/api/u/') else 'u1'
+            params = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            if 'name' in params: Unit.member_names[unit] = params['name'][0]
+            return self._json({'ok': True})
+        if p == '/api/rooms':
+            params = {k:v[0] for k,v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}
+            if params.get('op') == 'assign': Unit.member_rooms[params['unit']] = params['room']
+            return self._json({'ok': True})
+        if p == '/api/room':
+            body = dict(body, **{k:v[0] for k,v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()})
+            r = self._room(); tuning = Unit.state.get('/api/room/tuning') or FIX['/api/room/tuning']
+            if Unit.next_room_error:
+                error = Unit.next_room_error; Unit.next_room_error = None
+                return self._json(dict(r, **error), 409)
+            if tuning.get('active') and body.get('session') != tuning.get('session'):
+                return self._json(dict(r,error='An alignment session is active. Resume it before editing.',code='active_session'),409)
+            if 'rev' in body and int(body['rev']) != r['rev']:
+                return self._json(dict(r,error='The room revision changed. Review the latest arrangement.',code='revision_conflict'),409)
+            rev = r['rev']+1
+            if body.get('op') == 'restore': r = json.loads(body['room'])
+            elif body.get('op') == 'place':
+                for pj in r['projectors']:
+                    if pj['unit_id'] == body['unit']:
+                        pj['surface'] = body['surface']; pj['row'] = int(body.get('row',0)); pj['col'] = int(body.get('col',0)); pj['alignment'] = 'stale' if pj.get('alignment') == 'fine_tuned' else pj.get('alignment','easy')
+                        box = r['surfaces'][body['surface']]; pj['net'] = dict(pj['net'],x=box['x'],y=box['y'])
+            r['rev'] = rev; Unit.state['/api/room'] = r
+            return self._json(self._room())
         if p.startswith('/api/games/'):
             unit = self.path.split('/')[3] if self.path.startswith('/api/u/') else 'u1'
             action = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('action', [''])[0]
@@ -196,6 +237,8 @@ class Unit(http.server.BaseHTTPRequestHandler):
             if body.get('action') == 'start':
                 if cur.get('active'): return self._json({'error': 'A session is already active'}, 409)
                 self.state[p] = {'active': True, 'session': 'tuning-test', 'layout': 'simple'}
+            elif body.get('action') == 'resume':
+                if body.get('session') != cur.get('session'): return self._json({'error':'Session changed'},409)
             else:
                 if body.get('session') != cur.get('session'): return self._json({'error': 'Session changed'}, 409)
                 self.state[p] = {'active': False, 'session': None, 'layout': 'simple'}
@@ -218,6 +261,9 @@ class Unit(http.server.BaseHTTPRequestHandler):
         return self._json({'ok': True})
 
 
+Unit.next_room_error = None
+Unit.member_names = {}
+Unit.member_rooms = {}
 Unit.media = json.loads(json.dumps(MEDIA))
 Unit.breakdowns_enabled = True
 Unit.video_error = False
