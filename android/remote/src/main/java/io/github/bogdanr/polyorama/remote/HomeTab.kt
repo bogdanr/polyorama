@@ -49,6 +49,9 @@ class HomeTab(private val act: MainActivity, private val store: Store) : TabView
             addView(statusDot)
             addView(status, K.margins(K.lp(w = 0, weight = 1f), act, l = 8f))
         }, K.margins(K.lp(), act, t = 4f, b = 14f))
+        root.addView(K.button(act, act.getString(R.string.instrument_phone_play), Glyph.PLAY_TRI, K.Style.FILLED, heightDp = 52f) {
+            act.startActivity(android.content.Intent(act, InstrumentActivity::class.java))
+        }, K.margins(K.lp(), act, b = 14f))
         root.addView(hero, K.lp())
         root.addView(K.sectionHeader(act, "Walls", "Identify") {
             RoomModel.identify(null)

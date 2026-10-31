@@ -128,7 +128,7 @@ class LibraryTab(private val act: MainActivity) : TabView {
      */
     private fun startable(): List<JSONObject> = RoomModel.items().filter {
         when (it.str("kind")) {
-            "scene", "ambient", "game", "video" -> true
+            "scene", "ambient", "game", "video", "instrument" -> true
             "app" -> !it.isNull("slot")
             else -> false
         }
@@ -300,12 +300,19 @@ class LibraryTab(private val act: MainActivity) : TabView {
 
     private fun start(item: JSONObject, settings: Map<String, String>, tile: View?) {
         val id = item.str("id")
+        if (id == "instrument") {
+            act.startActivity(android.content.Intent(act, InstrumentActivity::class.java))
+            return
+        }
         val label = item.str("label", id)
         tile?.let { pulse(it) }
         val q = StringBuilder("/api/catalog/start?id=${enc(id)}")
         for ((k, v) in settings) q.append("&${enc(k)}=${enc(v)}")
         Net.post(q.toString()) { r ->
-            if (r?.optBoolean("ok", false) == true) act.say("$label is on the walls")
+            if (r?.optBoolean("ok", false) == true) {
+                act.say("$label is on the walls")
+                if (id == "instrument") act.startActivity(android.content.Intent(act, InstrumentActivity::class.java))
+            }
             else act.say(r?.str("error")?.ifEmpty { null } ?: "Couldn't start $label", alert = true)
             RoomModel.refresh(catalogToo = true)
         }
@@ -363,6 +370,17 @@ class LibraryTab(private val act: MainActivity) : TabView {
             if (settings != null) for (i in 0 until settings.length()) settings.optJSONObject(i)?.let { base[it.str("key")] = it.str("value") }
             start(item, chosen.filter { (k, v) -> base[k] != v }, null)
         }, K.margins(K.lp(), act, t = 22f))
+        if(item.str("id")=="instrument")sheet.content.addView(K.button(act,act.getString(R.string.instrument_room_play),Glyph.PLAY_TRI,K.Style.FILLED,heightDp=52f) {
+            sheet.dismiss()
+            Net.post("/api/catalog/start?id=instrument") { r ->
+                if(r?.optBoolean("ok",false)==true) act.startActivity(android.content.Intent(act,InstrumentActivity::class.java).putExtra("room",true))
+                else act.say(r?.str("error")?.ifEmpty { null } ?: "Room unavailable",alert=true)
+            }
+        },K.margins(K.lp(),act,t=12f))
+        if(item.str("id")=="instrument")sheet.content.addView(K.button(act,act.getString(R.string.instrument_tests),Glyph.PULSE,K.Style.FILLED,heightDp=52f) {
+            sheet.dismiss()
+            act.startActivity(android.content.Intent(act,InstrumentActivity::class.java).putExtra("tests",true))
+        },K.margins(K.lp(),act,t=12f))
         sheet.show()
     }
 

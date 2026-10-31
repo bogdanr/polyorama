@@ -16,6 +16,7 @@
         android:usesCleartextTraffic="true"
         android:theme="@style/Theme.Polyorama">
 
+        <activity android:name=".InstrumentActivity" android:exported="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

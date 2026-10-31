@@ -50,6 +50,14 @@ import kotlin.math.roundToLong
 class RoomAudio(private val svc: AgentService) {
     class Reply(val code: Int, val body: String)
 
+    /** Already-rendered instrument stems, mixed before bass management and limiting. */
+    @Volatile private var instrument: ((RoomMix, Long, Int) -> Unit)? = null
+    fun instrumentLatencyMs(): Double = latencyMs
+    fun instrumentFeed(feed: ((RoomMix, Long, Int) -> Unit)?) {
+        instrument = feed
+        if (feed != null && !setup()?.feedsOf(svc.store.unitId).isNullOrEmpty()) playLocal(svc.room.myRoom(), emptyList())
+    }
+
     private val lock = Object()
     private var thread: Thread? = null
     private val fx = FxPlayer(RATE)
@@ -349,6 +357,7 @@ class RoomAudio(private val svc: AgentService) {
                 val t0 = System.nanoTime()
                 mix.clear(BLOCK)
                 fx.render(mix, pos, BLOCK)
+                instrument?.invoke(mix, pos, BLOCK)
                 val out = mix.finish(BLOCK)
                 limiter = mix.limiter
                 java.util.Arrays.fill(pcm, 0f)
@@ -368,13 +377,13 @@ class RoomAudio(private val svc: AgentService) {
                     underruns = track.underrunCount
                     busyNs = 0; spanStart = t1
                 }
-                if (fx.idle) {
+                if (fx.idle && instrument == null) {
                     if (idleSince == 0L) idleSince = t1
-                    else if (t1 - idleSince > IDLE_MS * 1_000_000L) synchronized(lock) { if (fx.idle) { thread = null; state = "off"; return } }
+                    else if (t1 - idleSince > IDLE_MS * 1_000_000L) synchronized(lock) { if (fx.idle && instrument == null) { thread = null; state = "off"; return } }
                 } else idleSince = 0L
             }
             synchronized(lock) { thread = null; state = "off" }
-            if (!fx.idle) playLocal(room, emptyList())
+            if (!fx.idle || instrument != null) playLocal(room, emptyList())
         } catch (t: Throwable) {
             error = "${t.javaClass.simpleName}: ${t.message}"
             AgentLog.add("sound: room output failed: $error")

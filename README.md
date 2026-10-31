@@ -49,6 +49,7 @@ Cheap Android projectors are sold as TVs. Polyorama treats them as pixels.
 | Generative scenes (Ghosts, Cemetery) | **Working** |
 | Photo gallery (Immich) and curated art collections | **Working** |
 | Projector as a Home Assistant light (colour, brightness, shape) | **Working** |
+| Four-part room instrument, MIDI/touch/Kinect controls and phone listening tests | Preview; hardware validation pending |
 | Bluetooth devices (speakers, game controllers, BLE MIDI, Muse headband): pair from the web, the phone or the remote | In progress |
 | Synchronized panoramic video (M1) | Coming |
 | More ambient scenes | In progress |
@@ -127,6 +128,18 @@ android/tools/poly music-push [--delete] # that folder -> every projector (only 
 ```
 
 Play › Light has a live **preview** of one wall, drawn with the projector's own lamp and shape shaders, so a light can be designed with the projectors off.
+
+### Instrument (preview)
+
+Open **Create → Instrument** on a wall, or start Instrument from the phone or web Library. Jam captures and layers phrases; Compose edits steps; Shape exposes envelopes, filters, modulation, EQ and effects. Four parts share eight patterns. Recordings keep notes and control movements editable, and timing quantization preserves the original performance. Save creates a checkpoint; automatic recovery keeps the working session.
+
+Each controller keeps its own part. On first MIDI use, play two different keys or pads to assign a command gesture, then hold them together for one second to enter or leave command mode. The wall shows the commands. Phone Controls can change assignments and map MIDI CCs. Kinect offers a simpler body instrument with explicit engagement and visible dwell feedback. Hardware-specific controller mappings still need verification.
+
+Live playing sounds on one instrument host. Recorded parts follow room placement through the configured speaker outputs. Structure, Strings and Constellation use the musical timeline and the existing room panorama slices. Pitch bend is currently unmapped because AMY applies it globally across instruments. Tempo changes currently require stopping playback.
+
+**Phone listening tests:** open the Instrument card's details and choose **Audio tests**, or choose Audio tests inside the touch controller. An updated projector must be online: it renders AMY clips in a separate process with no audio output, and the phone plays the resulting WAV files. Compare four instruments, slow attack/release, dry/wet effects and the current pattern without playing sound through the walls. These tests assess sound and effects; projector latency, distributed timing and thermal behaviour require separate device tests.
+
+The shared-core, Android compilation and silent native tests run on the host. This preview still needs real-controller and distributed-output acceptance tests before being treated as a performance-ready release.
 
 ### Working with the projectors off
 
@@ -303,6 +316,10 @@ POST /api/room/plan            {doc, rev} save it (rev = what you read, 0 = none
 GET  /api/room/tuning          live alignment session and active layout
 POST /api/room/tuning          {action: start|keep|revert, session?}; session snapshot survives restarts
 POST /api/room                 op=layout_simple|layout_detailed switches the room-wide active layout
+GET  /api/instrument           instrument session, transport and controller assignments
+POST /api/instrument           action=open|play|record|note|step|parameter|save|load|close
+GET|POST /api/instrument/tests listening clips and silent AMY rendering
+GET  /api/instrument/test.wav?id=  one rendered listening clip
 GET  /api/music                music visuals: file, title, mood, fav, thumb; what plays; groups
 POST /api/music/play?file=&group=   show a visual on every wall (group: all|favs|calm|flow|energetic|dark|strobe)
 POST /api/music/fav?file=&on=0|1    favourites (shared by every wall)

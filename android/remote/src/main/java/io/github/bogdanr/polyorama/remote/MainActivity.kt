@@ -145,7 +145,13 @@ class MainActivity : Activity() {
         }
         val root = FrameLayout(this).apply {
             setBackgroundColor(T.BG)
-            addView(p.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(android.widget.LinearLayout(this@MainActivity).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                addView(K.button(this@MainActivity, getString(R.string.instrument_phone_play), Glyph.PLAY_TRI, K.Style.FILLED, heightDp = 52f) {
+                    startActivity(android.content.Intent(this@MainActivity, InstrumentActivity::class.java))
+                })
+                addView(p.view, android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         applyInsets(root, withNav = false)
         setContentView(root)
@@ -270,7 +276,7 @@ class MainActivity : Activity() {
         setPadding(T.dp(this@MainActivity, 16f), T.dp(this@MainActivity, 6f), T.dp(this@MainActivity, 8f), T.dp(this@MainActivity, 6f))
         visibility = View.GONE
         addView(K.icon(this@MainActivity, Glyph.WIFI, T.ALERT, 18f, 2.2f), K.margins(K.wrap(), this@MainActivity, r = 12f))
-        addView(K.text(this@MainActivity, "Can't reach the room. Is this phone on the home Wi-Fi?", T.LABEL, T.TEXT, lines = 2),
+        addView(K.text(this@MainActivity, getString(R.string.instrument_room_offline), T.LABEL, T.TEXT, lines = 2),
             K.lp(w = 0, weight = 1f))
         addView(K.button(this@MainActivity, "Retry", style = K.Style.TEXT, accent = T.ALERT, heightDp = 40f) {
             RoomModel.refresh(catalogToo = true)

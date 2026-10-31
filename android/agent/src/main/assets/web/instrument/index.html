@@ -1,0 +1,13 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><meta name="color-scheme" content="dark"><title>Polyorama</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css"></head>
+<body><main>
+<header><div><small>Polyorama</small><h1 data-i18n="instrument_title"></h1></div><span id="connection" role="status"></span><button id="exit" data-i18n="instrument_leave"></button></header>
+<div id="message" role="status" aria-live="polite"></div>
+<section class="transport"><button id="play" data-i18n="instrument_play"></button><button id="record" data-i18n="instrument_record"></button><label><span data-i18n="instrument_tempo"></span><input id="tempo" type="number" min="40" max="240" value="110"></label><span id="position"></span><button id="undo" data-i18n="instrument_undo"></button><button id="redo" data-i18n="instrument_redo"></button></section>
+<nav id="views"></nav><section id="parts" class="parts"></section>
+<section id="workspace"></section>
+<section class="performance"><div class="sectionhead"><h2 data-i18n="instrument_play"></h2><label><span data-i18n="instrument_velocity"></span><input id="velocity" type="range" min="0.1" max="1" step=".01" value=".8"></label></div><div id="pads" class="pads"></div></section>
+<section class="patterns"><h2 data-i18n="instrument_patterns"></h2><div id="patterns"></div><button id="duplicate" data-i18n="instrument_duplicate"></button><label><span data-i18n="instrument_bars"></span><select id="bars"><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></label><label><span data-i18n="instrument_quantize"></span><select id="grid"><option value="0" data-i18n="instrument_free"></option><option value="12">1/32</option><option value="24" selected>1/16</option><option value="48">1/8</option><option value="96">1/4</option></select></label></section>
+<section><h2 data-i18n="instrument_visuals"></h2><div id="visuals"></div></section>
+<section class="saves"><h2 data-i18n="instrument_session"></h2><input id="name" maxlength="80" aria-label="Session"><button id="save" data-i18n="instrument_save"></button><select id="takes" aria-label="Saved sessions"></select><button id="load" data-i18n="instrument_load"></button></section>
+</main><script src="app.js"></script></body></html>

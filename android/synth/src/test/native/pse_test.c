@@ -114,6 +114,32 @@ static int test(void) {
     return fails ? 1 : 0;
 }
 
+/* Instrument bus capture must not leak onto the wall, and live monitoring remains separate. */
+static int stems_test(void) {
+    start(512,64,0);
+    pse_send("i20iv6K0y4Zi20v0F10000,0,0,0,0,0,0A5,1,20,0.8,100,0Zi20n60l0.8Z");
+    pse_render(buf,4800);
+    CHECK(rms(buf,4800)>0.001,"instrument synth is silent");
+    pse_bus_capture(1);
+    pse_render(buf,9600); /* drain the old stereo block and output HPF tail */
+    pse_render(buf,4800);
+    CHECK(rms(buf,4800)<0.0001,"captured instrument leaked to stereo (%g)",rms(buf,4800));
+    float stem[2048]; int64_t cursor=-1;
+    int n=pse_bus_read(4,stem,2048,&cursor); double energy=0;
+    for(int i=0;i<n;i++)energy+=stem[i]*stem[i];
+    CHECK(n==2048 && energy>0.001,"post-effects stem is silent (%d, %g)",n,energy);
+    CHECK(pse_bus_read(3,stem,2048,&cursor)==0,"other app bus was captured");
+    pse_send("i24iv3K7y8Zi24n72l0.8Z"); pse_render(buf,4800);
+    CHECK(rms(buf,4800)>0.001,"direct live path was muted by room capture");
+    pse_bus_capture(0); pse_stop();
+    start(512,64,0);
+    pse_send("i20iv1K258y4Zi20n36l0.9Z"); pse_render(buf,9600);
+    CHECK(rms(buf,9600)>0.001,"dedicated drum instrument is silent");
+    pse_stop();
+    printf("instrument stems/live/drums: %s\n",fails ? "FAILED" : "ok");
+    return fails ? 1 : 0;
+}
+
 /* Sustained polyphony: N piano notes held, measure render time per second of audio. */
 static int bench(void) {
     int counts[] = {1, 4, 8, 12, 16, 24};
@@ -195,5 +221,5 @@ int main(int argc, char **argv) {
         return live(argc > 2 ? atoi(argv[2]) : 5, vel);
     }
 #endif
-    return test();
+    int r=test(); return stems_test() || r;
 }

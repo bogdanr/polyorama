@@ -16,7 +16,7 @@ package io.github.bogdanr.polyorama.core.api
 object PhonePolicy {
     /** Reads a phone needs: the catalogue, the room rail, the launcher state, media, the lamp. */
     val READS: Set<String> = setOf(
-        "/api/status", "/api/telemetry", "/api/info", "/api/clock", "/api/events", "/api/audio",
+        "/api/instrument", "/api/instrument/tests", "/api/instrument/test.wav", "/api/status", "/api/telemetry", "/api/info", "/api/clock", "/api/events", "/api/audio",
         "/api/launcher", "/api/apps", "/api/apps/icon", "/api/media", "/api/catalog",
         "/api/remote/room", "/api/room", "/api/room/sensor",
         "/api/scene", "/api/light", "/api/light/shape", "/api/lamp",
@@ -27,7 +27,7 @@ object PhonePolicy {
 
     /** Writes a phone may make: content, apps, media, the lamp, the remote. Never the room. */
     val WRITES: Set<String> = setOf(
-        "/api/remote/key", "/api/remote/target",
+        "/api/instrument", "/api/instrument/tests", "/api/remote/key", "/api/remote/target",
         "/api/catalog/start", "/api/catalog/stop", "/api/catalog/step",
         "/api/apps/launch", "/api/apps/close", "/api/media",
         "/api/scene", "/api/scene/trial", "/api/light", "/api/light/shape",

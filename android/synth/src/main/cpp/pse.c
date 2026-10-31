@@ -32,6 +32,44 @@ static int left_pos = AMY_BLOCK_SIZE;  /* frames of left_block already consumed 
  * pse_stop() never touches freed memory. */
 #define TAP_MAX (1 << 16)
 static float tap_buf[TAP_MAX];
+#define BUS_RING 8192
+static _Atomic uint32_t bus_ring[4][BUS_RING];
+static _Atomic int64_t bus_written[4];
+static _Atomic int bus_capture;
+
+void pse_bus_capture(int enabled) { atomic_store(&bus_capture, enabled != 0); }
+
+static void capture_bus(uint16_t bus, SAMPLE *buf, uint16_t len) {
+    if (bus < 4 || bus > 7 || !atomic_load_explicit(&bus_capture, memory_order_relaxed)) return;
+    int b = bus - 4;
+    int64_t w = atomic_load_explicit(&bus_written[b], memory_order_relaxed);
+    float gain = 0.1f * amy_global.volume[bus];
+    for (int i = 0; i < len; ++i) {
+        float v = 0.f;
+        for (int c = 0; c < AMY_NCHANS; ++c) v += S2F(buf[i + c * len]);
+        v *= gain / AMY_NCHANS;
+        uint32_t bits; memcpy(&bits, &v, sizeof bits);
+        atomic_store_explicit(&bus_ring[b][(w+i) & (BUS_RING-1)], bits, memory_order_relaxed);
+    }
+    atomic_store_explicit(&bus_written[b], w+len, memory_order_release);
+    memset(buf, 0, sizeof(SAMPLE) * len * AMY_NCHANS);
+}
+
+int pse_bus_read(int bus, float *dst, int frames, int64_t *cursor) {
+    if (bus < 4 || bus > 7 || frames <= 0 || !cursor || !dst) return 0;
+    int b = bus - 4;
+    int64_t end = atomic_load_explicit(&bus_written[b], memory_order_acquire);
+    int64_t at = *cursor;
+    if (at < 0 || at > end || at < end-BUS_RING) at = end > frames ? end-frames : 0;
+    int n = (int)(end-at); if (n > frames) n = frames;
+    for (int i=0; i<n; ++i) {
+        uint32_t bits = atomic_load_explicit(&bus_ring[b][(at+i) & (BUS_RING-1)], memory_order_relaxed);
+        memcpy(&dst[i], &bits, sizeof bits);
+    }
+    *cursor = at+n;
+    return n;
+}
+
 static float *tap;
 static int tap_mask;
 static _Atomic int64_t tap_frames_written;
@@ -308,6 +346,10 @@ int pse_start(const pse_config *cfg) {
     c.features.echo = cfg->echo ? 1 : 0;
     c.features.default_synths = cfg->default_synths ? 1 : 0;
     c.features.startup_bleep = 0;
+    c.amy_external_bus_postprocess_hook = capture_bus;
+    for (int b=0; b<4; ++b) atomic_store(&bus_written[b], 0);
+    /* Four instrument buses (4..7), isolated from existing apps on 0..3. */
+    c.max_buses = 12;
     c.platform.multicore = 0;
     c.platform.multithread = 0;
     if (cfg->max_oscs > 0) c.max_oscs = (uint16_t)cfg->max_oscs;

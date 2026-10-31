@@ -9,8 +9,11 @@ import kotlin.math.sqrt
  * (gyro short-term, gravity long-term), yaw from the gyro alone, slowly pulled back to 0 so it stays
  * a "turned left/right" reading instead of drifting. Gestures: nod, shake, and a held tilt.
  *
- * Axes (Muse 2/S, muse-js): x forward, y left, z up with the band on. MU0 checks the signs on the
- * owner's band; [AXES] is the one place to flip them.
+ * Axes (Muse 2/S, muse-js): x forward, y left, z up with the band on; [AXES] is the one place to
+ * flip them. The band's gyro x and y turn against the tilt its accelerometer measures (owner's
+ * session of 2026-10-30: d(pitch)/dt vs gyro y r = −0.80, d(roll)/dt vs gyro x r = −0.62), so they
+ * are flipped. Unflipped, the gyro swung every move the wrong way first and gravity pulled it back
+ * over ~1 s: a mirrored, lagging pose (filter error 13 → 2.4° pitch, 8.7 → 3.4° roll on replay).
  */
 class MusePose(val rate: Int = MuseProtocol.IMU_HZ) {
     /** Degrees: + = chin up, + = right ear down, + = turned left. */
@@ -92,7 +95,7 @@ class MusePose(val rate: Int = MuseProtocol.IMU_HZ) {
 
     companion object {
         /** Signs for accel x y z, gyro x y z. */
-        val AXES = doubleArrayOf(1.0, 1.0, 1.0, 1.0, 1.0, 1.0)
+        val AXES = doubleArrayOf(1.0, 1.0, 1.0, -1.0, -1.0, 1.0)
         const val K = 0.98
         /** Yaw pulls back to 0 with a ~20 s time constant at 52 Hz. */
         const val YAW_RETURN = 0.999

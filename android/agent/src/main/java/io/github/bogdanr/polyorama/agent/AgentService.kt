@@ -164,6 +164,8 @@ class AgentService : Service() {
     lateinit var art: io.github.bogdanr.polyorama.agent.gallery.ArtStore
         private set
     /** The room speakers (room sound plan). */
+    val instrumentPreviews by lazy { io.github.bogdanr.polyorama.agent.instrument.InstrumentPreviews(this) }
+    val instrument by lazy { io.github.bogdanr.polyorama.agent.instrument.InstrumentHub(this) }
     val roomAudio by lazy { io.github.bogdanr.polyorama.agent.audio.RoomAudio(this) }
     /** Bluetooth speakers, pads, MIDI keyboards, headbands (Bluetooth devices plan v1). */
     val bluetooth by lazy { io.github.bogdanr.polyorama.agent.bluetooth.Bt(this) }
@@ -456,6 +458,7 @@ class AgentService : Service() {
         netOrNull?.stop()
         memberView.stop()
         kinect.stop()
+        instrument.shutdown()
         muse.stop()
         bluetooth.stop()
         room.stop()

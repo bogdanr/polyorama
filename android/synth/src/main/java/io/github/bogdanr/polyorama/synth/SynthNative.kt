@@ -44,5 +44,7 @@ object SynthNative {
     @JvmStatic external fun clockMs(): Long
     @JvmStatic external fun msForMonotonicNs(ns: Long): Long
     @JvmStatic external fun tapRead(dst: FloatArray, frames: Int, endFrame: LongArray?): Int
+    @JvmStatic external fun busCapture(enabled: Boolean)
+    @JvmStatic external fun busRead(bus: Int, dst: FloatArray, frames: Int, cursor: LongArray): Int
     @JvmStatic external fun stats(out: DoubleArray, reset: Boolean)
 }

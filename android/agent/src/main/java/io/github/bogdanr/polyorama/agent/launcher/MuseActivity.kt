@@ -23,10 +23,13 @@ import io.github.bogdanr.polyorama.agent.muse.MuseHub
 import io.github.bogdanr.polyorama.core.muse.Band
 import io.github.bogdanr.polyorama.core.muse.Fit
 import io.github.bogdanr.polyorama.core.muse.Muse
+import io.github.bogdanr.polyorama.core.muse.MuseHead
+import io.github.bogdanr.polyorama.core.muse.MusePose
 import io.github.bogdanr.polyorama.core.muse.MuseProtocol
 import io.github.bogdanr.polyorama.core.muse.MuseSnap
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
@@ -160,6 +163,27 @@ class MuseActivity : Activity() {
         private val specSrc = Rect(0, 0, specCols, specRows)
         private val pSpec = Paint().apply { isFilterBitmap = false }
 
+        // The mirror head and the pose it shows: drawn ahead to the frame time with the gyro, then
+        // eased over ~30 ms, so it moves at the frame rate, not in the band's 58 ms packet steps.
+        private val head = MuseHead()
+        private val headPath = Path()
+        private val pt = FloatArray(2)
+        private val neckPt = FloatArray(3)
+        private var showPitch = 0.0
+        private var showRoll = 0.0
+        private var showYaw = 0.0
+        // The band sits at its own angle on the forehead: "level" is how the head was held in the
+        // first 2 s of motion on this screen (looking at the wall).
+        private var levelPitch = 0.0
+        private var levelN = 0
+        private var levelSince = 0L
+        // The face plays back what the band hears: a blink closes the lids, a clench presses the
+        // mouth shut and lights the jaw muscles.
+        private var blink = 0f
+        private var clench = 0f
+        private val lidNow = Array(2) { MuseHead.Curve(MuseHead.Kind.EYE, FloatArray(head.lidOpen[it]!!.pts.size)) }
+        private val mouthNow = MuseHead.Curve(MuseHead.Kind.MOUTH, FloatArray(head.mouthRest.pts.size))
+
         // Auto-scale per trace (µV for ± full lane), eased.
         private val scale = FloatArray(5) { 60f }
 
@@ -225,6 +249,7 @@ class MuseActivity : Activity() {
                 if (badSince != 0L && now - badSince > 10_000) { fitting = true; fitSince = now; badSince = 0L }
             } else if (fitSince == 0L) fitSince = now
             spectrogram(now)  // every page: the Bands page opens on the last 74 s, not on black
+            poseTick(now, dt)
             if (fitting) { fitView(c, now); return }
             val a = ease((now - liveAt) / Design.PAGE_MS.toFloat())
             c.saveLayerAlpha(0f, 0f, Design.W, Design.H, (255 * a).toInt())
@@ -236,7 +261,7 @@ class MuseActivity : Activity() {
                 Page.WAVES -> wavesPage(c, now)
                 Page.BANDS -> bandsPage(c)
                 Page.HEART -> heartPage(c)
-                Page.MOTION -> motionPage(c)
+                Page.MOTION -> motionPage(c, now)
                 Page.MIND -> mindPage(c)
             }
             c.restore()
@@ -366,7 +391,7 @@ class MuseActivity : Activity() {
             traces(c, now, 4, Design.SAFE, 128f, 760f, 560f, labels = true)
             flower(c, 1016f, 300f, 150f)
             heartSmall(c)
-            horizon(c, 92f, 632f, 36f, 3f)
+            mirrorHead(c, 96f, 624f, 30f, detail = false)
             gauge(c, R.string.muse_calm, snap.calm, 170f, 300f, 632f)
             gauge(c, R.string.muse_focus, snap.focus, 470f, 300f, 632f)
         }
@@ -476,18 +501,136 @@ class MuseActivity : Activity() {
             c.drawPath(path, line)
         }
 
-        /** Artificial horizon: the line tilts with roll and moves with pitch. */
-        private fun horizon(c: Canvas, cx: Float, cy: Float, rr: Float, stroke: Float) {
-            line.color = Design.DIM; line.strokeWidth = stroke
-            c.drawCircle(cx, cy, rr, line)
+        private fun poseTick(now: Long, dt: Float) {
+            if (!snap.imuLive) { levelSince = 0L; return }
+            if (levelSince == 0L) { levelSince = now; levelN = 0; levelPitch = 0.0 }
+            if (now - levelSince < LEVEL_MS) { levelN++; levelPitch += (snap.pitch - levelPitch) / levelN }
+            // blink: shut in 70 ms, held 60 ms, open again over 170 ms (a real blink's rhythm)
+            val since = events.lastOrNull { it.second == "blink" || it.second == "double_blink" }?.let { now - it.first } ?: Long.MAX_VALUE
+            blink = when {
+                since < 70 -> since / 70f
+                since < 130 -> 1f
+                since < 300 -> 1f - (since - 130) / 170f
+                else -> 0f
+            }
+            clench += ((if (snap.clenching) 1f else 0f) - clench) * (1 - exp(-dt / 90.0)).toFloat()
+            val ahead = min(snap.imuAgeMs, 80L) / 1000.0
+            val k = 1 - exp(-dt / 30.0)
+            showPitch += (snap.pitch - levelPitch + snap.pitchRate * ahead - showPitch) * k
+            showRoll += (snap.roll + snap.rollRate * ahead - showRoll) * k
+            showYaw += (snap.yaw + snap.yawRate * ahead - showYaw) * k
+        }
+
+        /**
+         * The mirror head ([MuseHead]) at [cx], [cy] (its eye line), [s] px per head unit. [detail]
+         * adds the shoulders and the face; the small one on the overview is outline, ears and band.
+         */
+        private fun mirrorHead(c: Canvas, cx: Float, cy: Float, s: Float, detail: Boolean) {
+            head.pose(showPitch, showRoll, showYaw)
+            val stroke = if (detail) Design.STROKE else 3f
+            line.strokeWidth = stroke
+            // shoulders and neck first: the head is filled black over them
+            line.color = Design.DIM
+            if (detail) for (sh in head.shoulders) {
+                path.reset()
+                for (i in 0 until sh.size / 2) {
+                    val x = cx + sh[2 * i] * s; val y = cy - sh[2 * i + 1] * s
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                c.drawPath(path, line)
+            }
+            for (side in 0..1) {
+                for (a in 0..2) neckPt[a] = head.neckTop[3 * side + a]
+                head.place(neckPt, 0, pt, 0)
+                val by = if (detail) head.neckBase[2 * side + 1] else -1.30f
+                c.drawLine(cx + pt[0] * s, cy - pt[1] * s, cx + head.neckBase[2 * side] * s, cy - by * s, line)
+            }
+            // outline: a closed Catmull-Rom through the hull
+            val n = head.hullN; val h = head.hull
+            headPath.reset()
+            fun hx(k: Int) = cx + h[2 * Math.floorMod(k, n)] * s
+            fun hy(k: Int) = cy - h[2 * Math.floorMod(k, n) + 1] * s
+            headPath.moveTo(hx(0), hy(0))
+            for (k in 0 until n) headPath.cubicTo(
+                hx(k) + (hx(k + 1) - hx(k - 1)) / 6, hy(k) + (hy(k + 1) - hy(k - 1)) / 6,
+                hx(k + 1) - (hx(k + 2) - hx(k)) / 6, hy(k + 1) - (hy(k + 2) - hy(k)) / 6,
+                hx(k + 1), hy(k + 1))
+            headPath.close()
+            // the far ear goes behind the head (the black fill hides it where the face is), the ear
+            // turned toward the viewer is drawn on top; everything else is clipped to the outline
+            if (detail) for (cv in head.curves) if (cv.kind == MuseHead.Kind.EAR && !nearEar(cv)) ear(c, cv, cx, cy, s, stroke)
+            fill.color = Color.BLACK; c.drawPath(headPath, fill)
+            if (detail) for (cv in head.curves) if (cv.kind == MuseHead.Kind.EAR && nearEar(cv)) ear(c, cv, cx, cy, s, stroke)
+            line.color = Design.TEXT; line.strokeWidth = stroke
+            c.drawPath(headPath, line)
             c.save()
-            c.clipPath(Path().apply { addCircle(cx, cy, rr - stroke, Path.Direction.CW) })
-            c.rotate(-snap.roll.toFloat(), cx, cy)
-            val dy = (snap.pitch / 45.0 * rr).toFloat().coerceIn(-rr, rr)
-            line.color = Design.accent(5)
-            c.drawLine(cx - rr * 1.5f, cy + dy, cx + rr * 1.5f, cy + dy, line)
+            c.clipPath(headPath)
+            for (cv in head.curves) {
+                when (cv.kind) {
+                    MuseHead.Kind.EAR -> continue
+                    MuseHead.Kind.BAND -> { line.color = Design.accent(5); line.strokeWidth = if (detail) 8f else 5f }
+                    MuseHead.Kind.BROW -> { if (!detail) continue; line.color = Design.DIM; line.strokeWidth = 3f }
+                    MuseHead.Kind.NOSE -> { if (!detail) continue; line.color = Design.TEXT; line.strokeWidth = 3f }
+                    else -> { if (!detail) continue; line.color = Design.TEXT; line.strokeWidth = 3f }
+                }
+                curveOn(c, cv, cx, cy, s)
+            }
+            if (detail) face(c, cx, cy, s)
             c.restore()
-            fill.color = Design.TEXT; c.drawCircle(cx, cy, stroke + 1, fill)
+            // electrodes: lit while their contact is good or ok
+            for (e in 0..3) {
+                if (head.facing(head.electrodes, 3 * e) <= MuseHead.VISIBLE) continue
+                head.place(head.electrodes, 3 * e, pt, 0)
+                fill.color = when (snap.fit[e]) { Fit.GOOD, Fit.OK -> Design.TEXT; Fit.POOR -> Design.DIM; Fit.OFF -> Design.FAINT }
+                c.drawCircle(cx + pt[0] * s, cy - pt[1] * s, if (detail) 9f else 4f, fill)
+            }
+        }
+
+        /** Facing the viewer at least as much as from the front (0.6): it is on the near side. */
+        private fun nearEar(cv: MuseHead.Curve) = head.facing(cv.pts, 0, MuseHead.Kind.EAR) > 0.45f
+
+        private fun ear(c: Canvas, cv: MuseHead.Curve, cx: Float, cy: Float, s: Float, stroke: Float) {
+            line.color = Design.DIM; line.strokeWidth = stroke
+            curveOn(c, cv, cx, cy, s)
+        }
+
+        /** The moving parts: lids (open, blinking), pupils, mouth, jaw muscles. */
+        private fun face(c: Canvas, cx: Float, cy: Float, s: Float) {
+            line.color = Design.TEXT; line.strokeWidth = 3f
+            for (e in 0..1) {
+                blend(head.lidOpen[e]!!, head.lidShut[e]!!, blink, lidNow[e])
+                curveOn(c, lidNow[e], cx, cy, s)
+                if (blink < 0.5f && head.facing(head.pupils, 3 * e) > MuseHead.VISIBLE) {
+                    head.place(head.pupils, 3 * e, pt, 0)
+                    fill.color = Design.TEXT
+                    c.drawCircle(cx + pt[0] * s, cy - pt[1] * s, 7f, fill)
+                }
+            }
+            blend(head.mouthRest, head.mouthPressed, clench, mouthNow)
+            curveOn(c, mouthNow, cx, cy, s)
+            if (clench > 0.05f) {
+                line.color = Design.accent(1); line.alpha = (255 * clench).toInt()
+                for (m in head.masseters) curveOn(c, m, cx, cy, s)
+                line.alpha = 255
+            }
+        }
+
+        private fun blend(a: MuseHead.Curve, b: MuseHead.Curve, t: Float, into: MuseHead.Curve) {
+            for (i in into.pts.indices) into.pts[i] = a.pts[i] + (b.pts[i] - a.pts[i]) * t
+        }
+
+        /** One curve of the head, the parts that face the viewer. */
+        private fun curveOn(c: Canvas, cv: MuseHead.Curve, cx: Float, cy: Float, s: Float) {
+            path.reset()
+            var open = false
+            for (k in 0 until cv.n) {
+                if (head.facing(cv.pts, 3 * k, cv.kind) <= MuseHead.VISIBLE) { open = false; continue }
+                head.place(cv.pts, 3 * k, pt, 0)
+                val x = cx + pt[0] * s; val y = cy - pt[1] * s
+                if (open) path.lineTo(x, y) else path.moveTo(x, y)
+                open = true
+            }
+            c.drawPath(path, line)
         }
 
         /** A thin 0..1 bar with its label; quiet while the baseline is still being learned. */
@@ -575,39 +718,58 @@ class MuseActivity : Activity() {
             pulse(c, Design.SAFE, 560f, Design.W - Design.SAFE, 660f)
         }
 
-        private fun motionPage(c: Canvas) {
-            horizon(c, 360f, 370f, 190f, Design.STROKE)
-            // Seen from above: the nose turns with yaw.
-            val cx = 860f; val cy = 300f; val rr = 110f
-            line.color = Design.DIM; line.strokeWidth = Design.STROKE
-            c.drawCircle(cx, cy, rr, line)
-            c.save(); c.rotate(-snap.yaw.toFloat(), cx, cy)
-            line.color = Design.accent(5)
-            path.reset(); path.moveTo(cx - 20, cy - rr + 2); path.lineTo(cx, cy - rr - 28); path.lineTo(cx + 20, cy - rr + 2)
-            c.drawPath(path, line)
-            c.drawLine(cx, cy, cx, cy - rr + 10, line)
-            c.restore()
-            pBody.color = Design.DIM
-            c.drawText(context.getString(R.string.muse_pose_nod, snap.pitch.roundToInt()), 1040f, 250f, pBody)
-            c.drawText(context.getString(R.string.muse_pose_tilt, snap.roll.roundToInt()), 1040f, 300f, pBody)
-            c.drawText(context.getString(R.string.muse_pose_turn, snap.yaw.roundToInt()), 1040f, 350f, pBody)
-            // Gyro x/y/z, °/s, ±200.
-            val left = 640f; val right = Design.W - Design.SAFE; val top = 470f; val bottom = 640f
+        private fun motionPage(c: Canvas, now: Long) {
+            mirrorHead(c, 400f, 330f, 140f, detail = true)
+            // Nod, tilt, turn: a dial each (the needle is the angle), lit while its gesture builds,
+            // full when it lands (nod, a held tilt, a shake).
+            val x = 800f
+            motionDial(c, x, 222f, R.string.muse_pose_nod, showPitch, abs(snap.pitchRate) / MusePose.SWING_DPS, now, "nod")
+            motionDial(c, x, 352f, R.string.muse_pose_tilt, showRoll, abs(snap.roll) / MusePose.TILT_DEG, now, "tilt_left", "tilt_right")
+            motionDial(c, x, 482f, R.string.muse_pose_turn, showYaw, abs(snap.yawRate) / MusePose.SWING_DPS, now, "shake")
+            // How much the head moves (gyro, °/s), quiet until it does.
+            val left = 760f; val right = Design.W - Design.SAFE; val top = 576f; val bottom = 636f
             val n = snap.imu[3].size
-            val cols = intArrayOf(Design.DIM, Design.TEXT, Design.accent(5))
-            for (a in 0..2) {
-                val buf = snap.imu[3 + a]
-                path.reset()
-                for (i in 0 until n) {
-                    val v = buf[(snap.imuPos + i) % n]
-                    val x = left + (right - left) * i / (n - 1)
-                    val y = (top + bottom) / 2 - (v / 200.0 * (bottom - top) / 2).toFloat().coerceIn(-(bottom - top) / 2, (bottom - top) / 2)
-                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                line.color = cols[a]; line.strokeWidth = 3f
-                c.drawPath(path, line)
+            path.reset()
+            var peak = 0.0
+            for (i in 0 until n) {
+                val ix = (snap.imuPos + i) % n
+                val v = sqrt(snap.imu[3][ix].let { it * it } + snap.imu[4][ix].let { it * it } + snap.imu[5][ix].let { it * it })
+                if (i > n - 26) peak = max(peak, v)
+                val px = left + (right - left) * i / (n - 1)
+                val py = bottom - (v / 200.0 * (bottom - top)).toFloat().coerceIn(0f, bottom - top)
+                if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
             }
-            c.drawText(context.getString(R.string.muse_motion_hint), Design.W / 2, 690f, pBodyC)
+            line.color = if (peak > 20) Design.DIM else Design.FAINT; line.strokeWidth = 3f
+            c.drawPath(path, line)
+            c.drawText(context.getString(R.string.muse_motion_hint), (left + right) / 2, 690f, pBodyC)
+        }
+
+        private fun motionDial(c: Canvas, x: Float, y: Float, label: Int, deg: Double, build: Double, now: Long, vararg gestures: String) {
+            val rr = 40f
+            val landed = events.lastOrNull { it.second in gestures }?.let { now - it.first }?.takeIf { it < 1200 }
+            val glow = if (landed != null) 1f - landed / 1200f else 0f
+            // the ring: faint, brightening as the gesture builds, full accent when it lands
+            line.strokeWidth = 3f; line.color = Design.FAINT
+            c.drawCircle(x, y, rr, line)
+            val b = build.toFloat().coerceIn(0f, 1f)
+            if (b > 0.15f && glow == 0f) {
+                line.color = Design.DIM
+                r.set(x - rr, y - rr, x + rr, y + rr)
+                c.drawArc(r, -90f, 360f * b, false, line)
+            }
+            if (glow > 0f) {
+                line.color = Design.accent(5); line.alpha = (255 * glow).toInt(); line.strokeWidth = Design.STROKE
+                c.drawCircle(x, y, rr, line)
+                line.alpha = 255
+            }
+            // the needle: straight up at 0°, leaning with the angle
+            val a = Math.toRadians(deg.coerceIn(-90.0, 90.0))
+            line.color = Design.TEXT; line.strokeWidth = Design.STROKE
+            c.drawLine(x, y, x + (sin(a) * (rr - 8)).toFloat(), y - (cos(a) * (rr - 8)).toFloat(), line)
+            fill.color = Design.TEXT; c.drawCircle(x, y, 5f, fill)
+            pBody.color = if (glow > 0f) Design.TEXT else Design.DIM
+            c.drawText(context.getString(label, deg.roundToInt()), x + rr + 28, y + 10, pBody)
+            pBody.color = Design.DIM
         }
 
         private fun mindPage(c: Canvas) {
@@ -636,6 +798,7 @@ class MuseActivity : Activity() {
 
     private companion object {
         const val FIT_MS = 2000f
+        const val LEVEL_MS = 2000L
         val FIT_HINTS = intArrayOf(R.string.muse_fit_tp9, R.string.muse_fit_af7, R.string.muse_fit_af8, R.string.muse_fit_tp10)
     }
 }

@@ -6,7 +6,7 @@ plugins {
 // The phone remote (plan phone-remote v2, S3): a normal touch app that drives the walls.
 // It is a separate app on purpose: the projector app is armeabi-v7a only, registers as HOME and
 // owns the lamp/guard, so it must never run on a phone (Projector.isProjector refuses to).
-// No native code here, so it installs on any arm64 phone.
+// The portable instrument also runs AMY locally on 32-bit and 64-bit ARM phones.
 android {
     namespace = "io.github.bogdanr.polyorama.remote"
     compileSdk = 34
@@ -44,5 +44,29 @@ android {
 dependencies {
     // The phone allow-list (PhonePolicy) and the scene/mood ids come from the shared core.
     implementation(project(":core"))
+    implementation(project(":synth"))
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit:1.9.24")
 }
+
+// One handwritten instrument UI, bundled for offline use; no room downloads at runtime.
+val instrumentAssets = layout.buildDirectory.dir("generated/instrumentAssets")
+val bundleInstrument by tasks.registering {
+    inputs.dir(project(":agent").file("src/main/assets/web/instrument"))
+    inputs.files(file("src/main/res/values/strings.xml"), file("src/main/res/values-ro/strings.xml"))
+    outputs.dir(instrumentAssets)
+    doLast {
+        val out = instrumentAssets.get().asFile
+        delete(out)
+        copy { from(project(":agent").file("src/main/assets/web/instrument")); into(out.resolve("instrument")) }
+        fun quote(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\""
+        val languages = listOf("en" to "values", "ro" to "values-ro").map { (lang, dir) ->
+            val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file("src/main/res/$dir/strings.xml"))
+            val strings = doc.getElementsByTagName("string")
+            val entries = (0 until strings.length).map { strings.item(it) as org.w3c.dom.Element }.filter { it.getAttribute("name").startsWith("instrument_") }
+            quote(lang) + ":{" + entries.joinToString(",") { quote(it.getAttribute("name")) + ":" + quote(it.textContent.replace("\\'", "'")) } + "}"
+        }
+        out.resolve("i18n.json").writeText("{" + languages.joinToString(",") + "}")
+    }
+}
+android.sourceSets["main"].assets.srcDir(instrumentAssets)
+tasks.named("preBuild").configure { dependsOn(bundleInstrument) }

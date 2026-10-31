@@ -202,6 +202,11 @@
             android:launchMode="singleTop"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
+        <activity android:name=".instrument.InstrumentActivity" android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
+        <service android:name=".instrument.InstrumentPreviewService" android:exported="false" android:process=":instrumentPreview" />
         <service
             android:name=".AgentService"
             android:exported="false" />

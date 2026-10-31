@@ -17,6 +17,7 @@ class MuseReplayTest {
         val m = Muse()
         val heartUp = MuseHeart(invert = false)
         val evs = ArrayList<Muse.Event>()
+        val timeline = ArrayList<String>()
         val spreads = Array(4) { ArrayList<Double>() }
         val fits = Array(4) { IntArray(4) }
         val bpm = ArrayList<Pair<Int, Double>>()
@@ -29,7 +30,9 @@ class MuseReplayTest {
         var tEnd = 0
         val buf = DoubleArray(12)
         Recording.read(File(path).inputStream()) { t, u, p ->
+            val before = evs.size
             m.feed(u, p, t.toLong(), evs)
+            for (e in evs.subList(before, evs.size)) if (e !is Muse.Event.Beat && e !is Muse.Event.Control) timeline += "%.2f %s".format(t / 1000.0, e.name)
             if (u == MuseProtocol.PPG[1] && MuseProtocol.ppg(p, buf)) for (k in 0 until 6) { heartUp.add(buf[k]); ppgIr += buf[k] }
             if (u == MuseProtocol.ACCEL && MuseProtocol.imu(p, MuseProtocol.ACCEL_G_PER_LSB, buf)) {
                 for (k in 0 until 3) for (a in 0..2) accSum[a] += buf[3 * k + a]; accN += 3
@@ -56,6 +59,7 @@ class MuseReplayTest {
         for ((j, n) in listOf("TP9", "TP10").withIndex()) println("$n emg rms p50 %.1f p90 %.1f p99 %.1f".format(pct(emg[j], .5), pct(emg[j], .9), pct(emg[j], .99)))
         println("events: " + evs.filter { it !is Muse.Event.Beat && it !is Muse.Event.Control }.groupingBy { it.name }.eachCount())
         println("beats: ${evs.count { it is Muse.Event.Beat }}")
+        println("timeline: " + timeline.joinToString(", "))
         println("bpm (dip = beat) every 10 s: " + bpm.filter { it.first % 10 == 0 }.joinToString { "%d:%.0f".format(it.first, it.second) })
         println("bpm (peak = beat) every 10 s: " + bpmUp.filter { it.first % 10 == 0 }.joinToString { "%d:%.0f".format(it.first, it.second) })
         println("ppg ir: min %.0f p50 %.0f max %.0f".format(ppgIr.minOrNull() ?: 0.0, pct(ppgIr, .5), ppgIr.maxOrNull() ?: 0.0))

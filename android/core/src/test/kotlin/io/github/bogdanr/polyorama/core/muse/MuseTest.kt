@@ -146,12 +146,31 @@ class MuseTest {
         val e = MuseEeg()
         val bg: (Int, Double) -> Double = { _, t -> 8 * sin(2 * PI * 10 * t) + noise(3.0) }
         feedEeg(e, 3.0, signal = bg)
-        // one blink at 3.5 s: a 150 µV, 200 ms bump on the frontal pair
-        fun bump(t: Double, at: Double) = if (t in at..at + 0.2) 150 * sin(PI * (t - at) / 0.2) else 0.0
-        val one = feedEeg(e, 2.0, 3.0) { c, t -> bg(c, t) + if (c == 1 || c == 2) bump(t, 3.5) else 0.0 }
+        // one firm blink at 3.5 s: behind the ears the pair swings up and back down over 300 ms, 300 µV (the
+        // owner's firm blinks, 2026-10-31)
+        fun bump(t: Double, at: Double) = if (t in at..at + 0.3) 150 * sin(2 * PI * (t - at) / 0.3) else 0.0
+        val one = feedEeg(e, 2.0, 3.0) { c, t -> bg(c, t) + if (c == 0 || c == 3) bump(t, 3.5) else 0.0 }
         assertEquals(listOf("blink"), one.map { it.name })
-        val two = feedEeg(e, 2.0, 5.0) { c, t -> bg(c, t) + if (c == 1 || c == 2) bump(t, 5.3) + bump(t, 5.8) else 0.0 }
+        val two = feedEeg(e, 2.0, 5.0) { c, t -> bg(c, t) + if (c == 0 || c == 3) bump(t, 5.3) + bump(t, 5.9) else 0.0 }
         assertEquals(listOf("blink", "double_blink"), two.map { it.name })
+    }
+
+    @Test
+    fun onlyFirmBlinksCountNotNormalOnesSidewaysLooksOrNods() {
+        val e = MuseEeg()
+        val bg: (Int, Double) -> Double = { _, t -> 8 * sin(2 * PI * 10 * t) + noise(3.0) }
+        feedEeg(e, 6.0, signal = bg)
+        // a normal blink (the pair swings ~30 µV) is ignored, a firm one (~300 µV) counts
+        fun blink(t: Double, at: Double, uv: Double = 150.0) = if (t in at..at + 0.25) uv * sin(2 * PI * (t - at) / 0.25) else 0.0
+        val normal = feedEeg(e, 6.0, 6.0) { c, t -> bg(c, t) + if (c == 0 || c == 3) blink(t, 7.0, 15.0) + blink(t, 10.0) else 0.0 }
+        assertEquals(listOf("blink"), normal.map { it.name })
+        // a sideways look: the same swing, but TP9 and TP10 move apart
+        val look = feedEeg(e, 3.0, 12.0) { c, t -> bg(c, t) + when (c) { 0 -> blink(t, 13.0); 3 -> -blink(t, 13.0); else -> 0.0 } }
+        assertEquals(emptyList(), look.map { it.name })
+        // the same blink while the head turns
+        e.headMoving()
+        val nod = feedEeg(e, 0.3, 15.0) { c, t -> bg(c, t) + if (c == 0 || c == 3) blink(t, 15.05) else 0.0 }
+        assertEquals(emptyList(), nod.map { it.name })
     }
 
     @Test
@@ -204,6 +223,20 @@ class MuseTest {
         p.reset(); g.clear()
         repeat(52) { p.add(0.0, sin(r), cos(r), 0.0, 0.0, 0.0)?.let { g += it.name } }
         assertEquals(listOf("tilt_right"), g)
+    }
+
+    @Test
+    fun theGyroTurnsWithGravityNotAgainstIt() {
+        // A head tilting at 60°/s as the band reports it: its gyro x reads against the roll (AXES).
+        val p = MusePose()
+        var worst = 0.0
+        for (i in 0..52) {
+            val deg = 60.0 * i / MuseProtocol.IMU_HZ
+            val r = Math.toRadians(deg)
+            p.add(0.0, sin(r), cos(r), -60.0, 0.0, 0.0)
+            worst = maxOf(worst, kotlin.math.abs(p.roll - deg))
+        }
+        assertTrue(worst < 1.5, "the pose lags the head by $worst°")
     }
 
     @Test

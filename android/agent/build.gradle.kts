@@ -16,6 +16,7 @@ android {
     defaultConfig {
         applicationId = "io.github.bogdanr.polyorama.agent"
         minSdk = 30
+        ndk { abiFilters += "armeabi-v7a" }
         targetSdk = 30 // the projector runs Android 11: target exactly its runtime behaviour
         versionCode = (rootProject.extra["gitCommitCount"] as Int?) ?: 1
         versionName = "0.1-agent" + ((rootProject.extra["gitDescribe"] as String?)?.let { "-$it" } ?: "")

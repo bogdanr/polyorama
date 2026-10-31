@@ -68,6 +68,8 @@ class MuseDemo(seed: Int = 1) {
                 gyr[3 * k + 2] = 12 * sin(2 * PI * t / 17)
             }
             out(MuseProtocol.ACCEL, imuPacket(seqImu, acc, MuseProtocol.ACCEL_G_PER_LSB))
+            // the band's own gyro signs (see MusePose.AXES)
+            for (k in 0 until 9) gyr[k] *= MusePose.AXES[3 + k % 3]
             out(MuseProtocol.GYRO, imuPacket(seqImu, gyr, MuseProtocol.GYRO_DPS_PER_LSB))
             seqImu = (seqImu + 1) and 0xFFFF
             tImu += MuseProtocol.IMU_PER_PACKET.toDouble() / MuseProtocol.IMU_HZ
@@ -94,10 +96,11 @@ class MuseDemo(seed: Int = 1) {
             (if (closed) 3.0 else 6.0) * sin(2 * PI * 19.0 * t + 2 * c) +
             5.0 * sin(2 * PI * 5.5 * t + c * 0.7) + 9.0 * sin(2 * PI * 1.8 * t) +
             rnd.nextDouble(-4.0, 4.0)
-        // blinks on the forehead pair while the eyes are open
-        if ((c == 1 || c == 2) && !closed) {
+        // blinks while the eyes are open: they move the reference over the nose, so they show mirrored
+        // and big behind the ears, small on the forehead pair next to it
+        if (!closed) {
             val b = l % 4.7
-            if (b < 0.22) v += 160 * sin(PI * b / 0.22)
+            if (b < 0.3) v += (if (c == 0 || c == 3) -120.0 else -25.0) * sin(2 * PI * b / 0.3)
         }
         // a jaw clench on the ear electrodes
         if ((c == 0 || c == 3) && l in 34.0..35.2) v += rnd.nextDouble(-90.0, 90.0)

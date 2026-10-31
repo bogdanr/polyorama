@@ -54,6 +54,11 @@ pse_config pse_default_config(void);
 int pse_start(const pse_config *cfg);     /* 0 ok, <0 error (see pse_last_error) */
 void pse_stop(void);
 const char *pse_last_error(void);
+/* Dedicated instrument buses 4..7: post-FX mono stems for the configured room mixer.
+ * Capture suppresses that bus in the normal stereo sum; buses 0..3 and 8+ are untouched. */
+void pse_bus_capture(int enabled);
+int pse_bus_read(int bus, float *dst, int frames, int64_t *cursor);
+
 
 int pse_send(const char *wire);           /* AMY wire message(s), e.g. "i1n60l0.8Z"; 0 ok, -1 full */
 /* Same, played at engine time at_ms (pse_clock_ms() domain; past times play at once).

@@ -120,6 +120,11 @@ object Synth {
     fun tap(dst: FloatArray, frames: Int = dst.size, endFrame: LongArray? = null): Int =
         SynthNative.tapRead(dst, frames, endFrame)
 
+    /** Post-effects stems for room routing; only the instrument's buses are redirected. */
+    fun captureInstrumentBuses(enabled: Boolean) = SynthNative.busCapture(enabled)
+    fun readInstrumentBus(bus: Int, dst: FloatArray, cursor: LongArray): Int =
+        SynthNative.busRead(bus, dst, dst.size, cursor)
+
     fun stats(reset: Boolean = false): Stats {
         val v = DoubleArray(SynthNative.ST_N)
         SynthNative.stats(v, reset)

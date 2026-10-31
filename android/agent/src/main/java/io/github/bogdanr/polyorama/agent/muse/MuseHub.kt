@@ -359,6 +359,7 @@ class MuseHub(private val svc: AgentService) : Bt.GattUser {
             "bands" to Json.obj(Band.entries.map { it.id to r(s.rel[it.ordinal]) }),
             "bands_log" to Json.obj(Band.entries.map { it.id to r(s.absLog[it.ordinal]) }),
             "calm" to r(s.calm), "focus" to r(s.focus), "baseline_left_s" to r(s.baselineLeftS, 0), "clenching" to s.clenching,
+            "repeated_packets" to synchronized(lock) { muse.repeats },
             "heart" to Json.obj("bpm" to r(s.bpm, 1), "rmssd_ms" to r(s.rmssd, 1), "locked" to s.heartLocked),
             "pose" to Json.obj("pitch" to r(s.pitch, 1), "roll" to r(s.roll, 1), "yaw" to r(s.yaw, 1), "motion" to r(s.motion)),
             "lost_pct" to r(s.lostPct, 2), "packets" to pk, "firmware" to ctl,

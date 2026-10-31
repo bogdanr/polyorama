@@ -553,7 +553,8 @@ class HomeActivity : Activity(), Cluster.Listener {
         // A game screen in front (Pong, Stick Fight): cluster updates still arrive, but restarting
         // the scene here put its sound under the game (p1 2026-10-29). onResume renders again.
         if (!resumed && (io.github.bogdanr.polyorama.agent.launcher.PongActivity.current != null ||
-                io.github.bogdanr.polyorama.agent.launcher.FightActivity.current != null)) return
+                io.github.bogdanr.polyorama.agent.launcher.FightActivity.current != null ||
+                io.github.bogdanr.polyorama.agent.instrument.InstrumentActivity.current != null)) return
         adultFrame = false
         renderInner()
         adultWall(adultFrame)
@@ -703,7 +704,8 @@ class HomeActivity : Activity(), Cluster.Listener {
                 !picking && !setupOn && !showStatus && !lightOn && !recreating && ShapePreview.active(showMs()) == null &&
                 io.github.bogdanr.polyorama.agent.launcher.PongActivity.current == null &&
                 io.github.bogdanr.polyorama.agent.launcher.FightActivity.current == null &&
-                io.github.bogdanr.polyorama.agent.launcher.PaintActivity.current == null)
+                io.github.bogdanr.polyorama.agent.launcher.PaintActivity.current == null &&
+                io.github.bogdanr.polyorama.agent.instrument.InstrumentActivity.current == null)
         } catch (e: Exception) {
             CrashLog.caught("scene ${shownDef?.id}", e)
             runCatching { scene.stop() }

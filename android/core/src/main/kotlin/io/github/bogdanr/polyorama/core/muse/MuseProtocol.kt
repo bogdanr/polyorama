@@ -125,6 +125,9 @@ object MuseProtocol {
         private var last = -1
         var packets = 0L; private set
         var lost = 0L; private set
+        /** The same packet again (a second link to the band delivers each one twice). */
+        fun repeat(seq: Int) = packets > 0 && seq == last
+
         /** Packets missing just before this one (0 normally). */
         fun add(seq: Int): Int {
             packets++

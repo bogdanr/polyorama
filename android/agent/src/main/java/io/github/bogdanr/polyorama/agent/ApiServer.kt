@@ -307,7 +307,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
     private val openPosts = setOf("/api/pair/start", "/api/pair/finish", "/api/auth/login")
 
     /** Only signed members may call these (and the legacy claim: an old `peers` IP). */
-    private val peerOnly = setOf("/api/cluster/sync", "/api/cluster/leave", "/api/cluster/rekey/apply", "/api/cluster/digest", "/api/journey/sync", "/api/games/pong/board", "/api/audio/play")
+    private val peerOnly = setOf("/api/instrument/live", "/api/instrument/sync", "/api/cluster/sync", "/api/cluster/leave", "/api/cluster/rekey/apply", "/api/cluster/digest", "/api/journey/sync", "/api/games/pong/board", "/api/audio/play")
 
     /**
      * What a phone token may read and change (phone-remote plan v2, S1.6; settings-ia plan v1, P1).
@@ -341,6 +341,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val hop = r.header(Security.HOP)
         val caller = if (hop != null && caller0?.startsWith("peer:") == true) "$hop via ${caller0.removePrefix("peer:")}" else caller0
         val p = r.path
+        if(p.startsWith("/api/instrument") && caller0==null)return err("401 Unauthorized","pair or log in first")
         if (p.startsWith(PROXY_PREFIX)) return proxy(r, caller0)
         if (p in peerOnly && caller0?.startsWith("peer:") != true) return err("403 Forbidden", "cluster members only")
         val q = r.args
@@ -351,6 +352,24 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "GET" && p == "/api/info" -> ok(info())
             m == "GET" && p == "/api/audio" -> ok("route" to AudioRoute.current(), "forced_speaker" to AudioRoute.forcedSpeaker,
                 "synth" to synthJson())
+            p == "/api/instrument/tests" && m == "GET" -> Reply("200 OK", svc.instrumentPreviews.json())
+            p == "/api/instrument/tests" && m == "POST" -> {
+                try {
+                    val hub=svc.instrument; val session=hub.session
+                    val selected=session.patterns[hub.timeline.pattern]
+                    svc.instrumentPreviews.render(session.copy(patterns=session.patterns.toMutableList().also { it[0]=selected }).encode())
+                    ok("ok" to true)
+                }
+                catch (e: Exception) { bad(e.message ?: "could not render previews") }
+            }
+            p == "/api/instrument/test.wav" && m == "GET" -> {
+                val file = svc.instrumentPreviews.file(q["id"].orEmpty())
+                if (file == null) err("404 Not Found", "no such preview")
+                else Reply("200 OK", file.readBytes(), "audio/wav")
+            }
+            p == "/api/instrument" || p == "/api/instrument/sync" || p == "/api/instrument/live" -> svc.instrument.handle(m,
+                if (p.endsWith("/sync")) q + ("action" to "sync") else if(p.endsWith("/live")) q + ("action" to "live") else q,
+                caller0?.takeIf { it.startsWith("peer:") }?.removePrefix("peer:")).let { Reply("${it.code} ${reason(it.code)}", it.body) }
             // The room speakers (room sound plan): setup, speaker tests, effects.
             p.startsWith("/api/audio/") -> svc.roomAudio.handle(m, p, q, caller ?: "anon").let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body + if (o.body.endsWith("\n")) "" else "\n")
@@ -2173,7 +2192,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val v = svc.cluster.view()
         val prefs = svc.cluster.prefs
         val rows = Tiles.rows(svc, prefs, v.layout)
-        val running = Nav.runningId(v.state)
+        val running = if(svc.instrument.active)Catalog.INSTRUMENT else Nav.runningId(v.state)
         val scenePrefs = ScenePrefs(svc)
         val moods = Mood.values().map { m ->
             Json.obj("id" to m.id, "label" to Tiles.moodName(svc, m), "items" to rows.getOrNull(m.ordinal).orEmpty().map { it.id })
@@ -2206,6 +2225,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             card.action == Tiles.Action.SYSTEM -> "system"
             card.id == Catalog.AMBIENT -> "ambient"
             card.id == Catalog.PONG || card.id == Catalog.FIGHT || card.id == Catalog.PAINT -> "game"
+            card.id == Catalog.INSTRUMENT -> "instrument"
             card.id == Catalog.MUSE -> "headband"
             else -> "scene"
         }
@@ -2361,7 +2381,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         return Json.obj(
             "unit" to me, "wall" to c.prefs.wall,
             "clustered" to v.clustered, "active" to v.active, "target" to v.state.target,
-            "running" to Nav.runningId(v.state), "overlay" to v.state.overlay.name.lowercase(),
+            "running" to (if(svc.instrument.active)Catalog.INSTRUMENT else Nav.runningId(v.state)), "overlay" to v.state.overlay.name.lowercase(),
             "menu" to v.state.menu,
             "units" to units,
         )

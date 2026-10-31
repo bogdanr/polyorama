@@ -636,7 +636,11 @@ class Bt(private val svc: AgentService) {
         val framer = framers.getOrPut(addr) { MidiFrames() }
         framer.feed(msg, off, count) { st, d1, d2 ->
             val now = System.currentTimeMillis()
-            if (now < midiToSynthUntil) {
+            if(svc.instrument.needsSurfaceLabel("midi:$addr"))runCatching {
+                svc.instrument.labelSurface("midi:$addr",adapter?.getRemoteDevice(addr)?.name.orEmpty())
+            }
+            val instrumentHandled = svc.instrument.midi("midi:$addr", st, d1, d2)
+            if (!instrumentHandled && now < midiToSynthUntil) {
                 midiToSynthUntil = now + 60_000
                 holdSynth(60_000)
                 one[0] = st.toByte(); one[1] = d1.toByte(); one[2] = d2.toByte()
@@ -662,12 +666,27 @@ class Bt(private val svc: AgentService) {
     private val one = ByteArray(3)
     @Volatile private var rawLogged = 0
 
+    /**
+     * One link per device: startup reconnects and the room's "use it here" can both ask at once, and
+     * two links deliver every notification twice (the Muse's samples at half speed, p3 2026-10-31).
+     * A callback from any link that is not the current one closes it and is ignored.
+     */
+    @Synchronized
     private fun openGatt(d: BluetoothDevice, quiet: Boolean = false) {
         gatt[d.address]?.let { if (d.address in gattUp) { if (!quiet) done(d.address); return }; it.close(); gattReady -= d.address }
         if (!quiet) setState(d.address, "connecting")
         // autoConnect: the stack keeps trying in the background (the headband goes in and out of range).
         gatt[d.address] = d.connectGatt(svc, true, object : BluetoothGattCallback() {
+            private fun stray(g: BluetoothGatt): Boolean {
+                val cur = gatt[d.address]
+                if (cur == null || cur === g) return false
+                AgentLog.add("bt: ${d.address} closing a second link")
+                runCatching { g.close() }
+                return true
+            }
+
             override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+                if (stray(g)) return
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
                     gattUp += d.address
                     g.discoverServices()
@@ -680,6 +699,7 @@ class Bt(private val svc: AgentService) {
             }
 
             override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+                if (stray(g)) return
                 if (status != BluetoothGatt.GATT_SUCCESS) { AgentLog.add("bt: ${d.address} service discovery failed ($status)"); return }
                 gattReady += d.address
                 gattUsers[d.address]?.let { u -> runCatching { u.onReady(g) }.onFailure { AgentLog.add("bt: gatt user: ${it.message}") } }
@@ -687,15 +707,18 @@ class Bt(private val svc: AgentService) {
 
             @Deprecated("Android 13 adds an overload with the value; this one is what Android 11 calls")
             override fun onCharacteristicChanged(g: BluetoothGatt, c: android.bluetooth.BluetoothGattCharacteristic) {
+                if (stray(g)) return
                 val v = c.value ?: return
                 gattUsers[d.address]?.onChanged(c.uuid.toString(), v.copyOf())
             }
 
             override fun onCharacteristicWrite(g: BluetoothGatt, c: android.bluetooth.BluetoothGattCharacteristic, status: Int) {
+                if (stray(g)) return
                 gattUsers[d.address]?.onWritten(c.uuid.toString(), status)
             }
 
             override fun onDescriptorWrite(g: BluetoothGatt, desc: android.bluetooth.BluetoothGattDescriptor, status: Int) {
+                if (stray(g)) return
                 gattUsers[d.address]?.onWritten(desc.uuid.toString(), status)
             }
         }, BluetoothDevice.TRANSPORT_LE)
@@ -709,6 +732,7 @@ class Bt(private val svc: AgentService) {
             return Reply(409, Json.of("error" to "paired before Polyorama (the remote?): add force=1 to forget it"))
         }
         val d = adapter!!.getRemoteDevice(addr)
+        svc.instrument.disconnect("midi:$addr")
         midi.remove(addr)?.let { try { it.close() } catch (_: Exception) {} }
         gatt.remove(addr)?.let { try { it.disconnect(); it.close() } catch (_: Exception) {} }
         gattUp -= addr

@@ -28,6 +28,8 @@ class Muse {
     /** Last JSON line from the control characteristic (version, status). */
     var control: String? = null; private set
     val gaps = HashMap<String, MuseProtocol.SeqGaps>()
+    /** Packets dropped because they repeated the one before (should stay 0). */
+    var repeats = 0L; private set
     var packets = 0L; private set
     /** ms (caller's clock) of the last packet of each kind: eeg, ppg, imu. */
     var lastEegMs = 0L; private set
@@ -54,7 +56,11 @@ class Muse {
             ctl.feed(p)?.let { control = it; out?.add(Event.Control(it)) }
             return
         }
-        gaps.getOrPut(u) { MuseProtocol.SeqGaps() }.add(MuseProtocol.seq(p))
+        val sq = MuseProtocol.seq(p)
+        val gp = gaps.getOrPut(u) { MuseProtocol.SeqGaps() }
+        // a repeated packet would play every sample twice: time at half speed for every detector
+        if (gp.repeat(sq)) { repeats++; return }
+        gp.add(sq)
         val ei = MuseProtocol.EEG.indexOf(u)
         if (ei >= 0) {
             if (!MuseProtocol.eeg(p, buf)) return
@@ -87,6 +93,8 @@ class Muse {
                     val j = 3 * k
                     pose.add(acc[j], acc[j + 1], acc[j + 2], buf[j], buf[j + 1], buf[j + 2])?.let { out?.add(Event.Pose(it)) }
                     for (a in 0..2) { imuTrace[a][imuPos] = pose.accel[a]; imuTrace[3 + a][imuPos] = pose.gyro[a] }
+                    val g = pose.gyro
+                    if (g[0] * g[0] + g[1] * g[1] + g[2] * g[2] > MuseEeg.MOVING_DPS * MuseEeg.MOVING_DPS) eeg.headMoving()
                     imuPos = (imuPos + 1) % imuTrace[0].size
                 }
                 lastImuMs = tMs
@@ -103,7 +111,7 @@ class Muse {
     }
 
     fun reset() {
-        eeg.reset(); heart.reset(); pose.reset(); gaps.clear(); packets = 0; accFresh = false
+        eeg.reset(); heart.reset(); pose.reset(); gaps.clear(); packets = 0; repeats = 0; accFresh = false
         eegTrace.forEach { it.fill(0.0) }; imuTrace.forEach { it.fill(0.0) }
     }
 
@@ -121,6 +129,7 @@ class Muse {
         s.calm = eeg.calm; s.focus = eeg.focus; s.baselineLeftS = eeg.baselineLeftS; s.clenching = eeg.clenching
         s.bpm = heart.bpm; s.rmssd = heart.rmssd; s.beatPhase = heart.phase; s.sinceBeatS = heart.sinceBeatS; s.heartLocked = heart.locked
         s.pitch = pose.pitch; s.roll = pose.roll; s.yaw = pose.yaw; s.motion = pose.motion
+        s.pitchRate = pose.gyro[1]; s.rollRate = pose.gyro[0]; s.yawRate = pose.gyro[2]; s.imuAgeMs = nowMs - lastImuMs
         s.batteryPct = batteryPct; s.lostPct = lostPct
         s.eegLive = nowMs - lastEegMs < LIVE_MS; s.ppgLive = nowMs - lastPpgMs < LIVE_MS; s.imuLive = nowMs - lastImuMs < LIVE_MS
     }
@@ -148,6 +157,8 @@ class MuseSnap {
     var calm = 0.5; var focus = 0.5; var baselineLeftS = 0.0; var clenching = false
     var bpm = 0.0; var rmssd = 0.0; var beatPhase = 0.0; var sinceBeatS = Double.POSITIVE_INFINITY; var heartLocked = false
     var pitch = 0.0; var roll = 0.0; var yaw = 0.0; var motion = 0.0
+    /** °/s now, and how old the last IMU packet is: readers draw the pose ahead to the frame time. */
+    var pitchRate = 0.0; var rollRate = 0.0; var yawRate = 0.0; var imuAgeMs = 0L
     var batteryPct = -1.0; var lostPct = 0.0
     var eegLive = false; var ppgLive = false; var imuLive = false
 

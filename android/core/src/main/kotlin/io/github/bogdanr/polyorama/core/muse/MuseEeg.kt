@@ -2,8 +2,11 @@ package io.github.bogdanr.polyorama.core.muse
 
 import io.github.bogdanr.polyorama.core.audio.Biquad
 import io.github.bogdanr.polyorama.core.dsp.Spectrum
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sqrt
 
 /** The five classic EEG bands, Hz. */
@@ -30,8 +33,10 @@ class EegChannel(val rate: Int = MuseProtocol.EEG_HZ, mainsHz: Double = 50.0) {
     /** Filtered wave, µV, the last [WINDOW] samples; [pos] = index of the oldest. */
     val ring = DoubleArray(WINDOW)
     var pos = 0; private set
-    private var count = 0L
-    private val raw = DoubleArray(WINDOW)
+    /** Samples added since the last reset. */
+    var count = 0L; private set
+    /** Unfiltered µV, same indexing as [ring]. */
+    val raw = DoubleArray(WINDOW)
     private var humSq = 0.0
     private var emgSq = 0.0
     private val spec = Spectrum(WINDOW, rate)
@@ -127,11 +132,22 @@ class MuseEeg(val rate: Int = MuseProtocol.EEG_HZ) {
     private val baseAlpha = Stats()
     private val baseRatio = Stats()
 
-    // blink (frontal, slow and big) and clench (temporal, fast, broadband)
-    private val blinkLp = Array(2) { Biquad.lowpass(8.0, rate) }
-    private var blinkHold = 0
+    // blink (seen behind the ears, slow and big) and clench (temporal, fast, broadband)
+    private val blinkHp = Array(2) { Biquad.highpass(BLINK_HP_HZ, rate) }
+    private val blinkLp = Array(2) { Biquad.lowpass(BLINK_LP_HZ, rate) }
+    private val blinkWin = (BLINK_WINDOW_S * rate).toInt()
+    private val blinkSum = DoubleArray(blinkWin)
+    private val blinkDiff = DoubleArray(blinkWin)
+    private var blinkArmed = true
+    /** The pair's level just before the last blink, and samples since the detector re-armed. */
+    private var blinkBase = 0.0
+    private var blinkSince = 0
+    private var blinkPeak = 0.0
+    private var moveHold = 0
     private var blinkRefractory = 0
     private var lastBlinkSample = -1_000_000L
+    private var lastBlinkAt = -1L
+    private var paired = 0L
     private var clenchOn = false
     private var clenchHold = 0
     private var samples = 0L
@@ -150,33 +166,78 @@ class MuseEeg(val rate: Int = MuseProtocol.EEG_HZ) {
         val c = ch[i]
         for (k in 0 until n) {
             c.add(uv[k])
-            // AF8 closes a sample (the four arrive in step; the last frontal channel drives detection).
-            if (i == 2) detect(k, n)
             if (i == 3 && c.bandsFresh) bandsUpdated()
+        }
+        // TP9 and TP10 come in separate packets, not always in turn (one can run a packet, 47 ms,
+        // ahead): pair them by sample number, or they seem to disagree.
+        if (i == 0 || i == 3) {
+            val upTo = min(ch[0].count, ch[3].count)
+            if (upTo - paired > EegChannel.WINDOW) paired = upTo - EegChannel.WINDOW
+            while (paired < upTo) { detect((paired % EegChannel.WINDOW).toInt()); paired++ }
         }
         events?.addAll(pending)
         pending.clear()
     }
 
-    /** Sample [k] of [n] of an AF8 packet, paired with the same sample of the AF7 packet before it. */
-    private fun detect(k: Int, n: Int) {
-        samples++
-        val a = ch[1]
-        val af7 = blinkLp[0].process(a.ring[(a.pos - n + k + EegChannel.WINDOW) % EegChannel.WINDOW])
-        val af8 = blinkLp[1].process(ch[2].last)
+    private fun blink(tp9: Double, tp10: Double) {
+        val i = (samples % blinkWin).toInt()
+        blinkSum[i] = (tp9 + tp10) / 2; blinkDiff[i] = tp9 - tp10
+        if (moveHold > 0) moveHold--
         if (blinkRefractory > 0) blinkRefractory--
-        val both = (af7 > BLINK_UV && af8 > BLINK_UV) || (af7 < -BLINK_UV && af8 < -BLINK_UV)
-        if (both && ch[1].fit != Fit.OFF && ch[2].fit != Fit.OFF) {
-            if (++blinkHold == BLINK_MIN_SAMPLES && blinkRefractory == 0) {
-                pending += if (samples - lastBlinkSample < DOUBLE_BLINK_S * rate) Event.DoubleBlink else Event.Blink
-                lastBlinkSample = if (samples - lastBlinkSample < DOUBLE_BLINK_S * rate) -1_000_000L else samples
-                blinkRefractory = (BLINK_REFRACTORY_S * rate).toInt()
-            }
-        } else blinkHold = 0
+        if (samples < 2 * rate) return  // the filters settle
+        if (!blinkArmed) {
+            // re-arm once the pair is back near where it was before the blink (a quick second blink
+            // of a double one follows within ~0.5 s)
+            if (blinkRefractory == 0 && abs(blinkSum[i] - blinkBase) < BLINK_REARM * blinkPeak) { blinkArmed = true; blinkSince = 0 }
+            return
+        }
+        // the swing since re-arming, over at most the window: the last blink's tail does not count
+        blinkSince++
+        val m = min(blinkWin, blinkSince)
+        if (m < 8) return
+        var sMin = Double.MAX_VALUE; var sMax = -Double.MAX_VALUE; var dMin = Double.MAX_VALUE; var dMax = -Double.MAX_VALUE
+        for (j in 0 until m) {
+            val k = ((samples - j) % blinkWin).toInt()
+            sMin = min(sMin, blinkSum[k]); sMax = max(sMax, blinkSum[k]); dMin = min(dMin, blinkDiff[k]); dMax = max(dMax, blinkDiff[k])
+        }
+        val swing = sMax - sMin
+        if (swing < BLINK_UV || dMax - dMin > BLINK_APART * swing) return
+        if (ch[0].fit == Fit.OFF || ch[3].fit == Fit.OFF) return
+        blinkArmed = false; blinkPeak = swing; blinkRefractory = (BLINK_REFRACTORY_S * rate).toInt()
+        blinkBase = blinkSum[((samples - m + 1) % blinkWin).toInt()]
+        if (moveHold > 0) return
+        lastBlinkAt = samples
+        val double = samples - lastBlinkSample < DOUBLE_BLINK_S * rate
+        pending += if (double) Event.DoubleBlink else Event.Blink
+        lastBlinkSample = if (double) -1_000_000L else samples
+    }
+
+    /** The head turns faster than [MOVING_DPS] (from the IMU): blinks are not trusted for a moment. */
+    fun headMoving() { moveHold = (MOVE_HOLD_S * rate).toInt() }
+
+    /**
+     * One TP9 + TP10 sample pair, at ring index [at].
+     *
+     * Blink: every electrode is measured against the reference above the nose (Fpz), right over the
+     * eyes, so a blink moves the reference and shows mirrored on the electrodes far from the eyes,
+     * behind the ears; the forehead pair, next to the reference, barely sees it. So: within
+     * [BLINK_WINDOW_S] the mean of TP9 and TP10 (0.5–8 Hz) swings by [BLINK_UV] while the two agree
+     * (their difference swings less than [BLINK_APART] of that: eye movements to the side, nods and
+     * clenches pull them apart). No blinks while the head turns ([headMoving]).
+     * Owner's labelled session (p3, 2026-10-31): normal blinks 9/10, firm 11/11, none in quiet,
+     * left/right looks, nods or clenches; 2 in 10 deliberate up/down looks (they move the reference too).
+     */
+    private fun detect(at: Int) {
+        samples++
+        val tp9 = blinkLp[0].process(blinkHp[0].process(ch[0].raw[at]))
+        val tp10 = blinkLp[1].process(blinkHp[1].process(ch[3].raw[at]))
+        blink(tp9, tp10)
         val jaw = (ch[0].emgRms + ch[3].emgRms) / 2
         val tempFit = ch[0].fit != Fit.OFF || ch[3].fit != Fit.OFF
-        if (!clenchOn && tempFit && jaw > CLENCH_UV) {
-            if (++clenchHold >= CLENCH_MIN_SAMPLES) { clenchOn = true; clenchHold = 0; pending += Event.ClenchStart }
+        // a firm blink tenses the face too: no clench starts during or right after one
+        val afterBlink = lastBlinkAt >= 0 && samples - lastBlinkAt < CLENCH_AFTER_BLINK_S * rate
+        if (!clenchOn && tempFit && jaw > CLENCH_UV && !afterBlink) {
+            if (++clenchHold >= CLENCH_START_S * rate) { clenchOn = true; clenchHold = 0; pending += Event.ClenchStart }
         } else if (clenchOn && jaw < CLENCH_UV * 0.6) {
             if (++clenchHold >= CLENCH_MIN_SAMPLES) { clenchOn = false; clenchHold = 0; pending += Event.ClenchEnd }
         } else clenchHold = 0
@@ -225,7 +286,10 @@ class MuseEeg(val rate: Int = MuseProtocol.EEG_HZ) {
     /** Starts a new baseline (a new person, or the band was put back on). */
     fun rebaseline() { baselineLeftS = BASELINE_S; baseAlpha.reset(); baseRatio.reset(); calm = 0.5; focus = 0.5; calmSm.reset(); focusSm.reset() }
 
-    fun reset() { ch.forEach { it.reset() }; rebaseline(); clenchOn = false; samples = 0 }
+    fun reset() {
+        ch.forEach { it.reset() }; rebaseline(); clenchOn = false; samples = 0
+        blinkSum.fill(0.0); blinkDiff.fill(0.0); blinkArmed = true; blinkSince = 0; moveHold = 0; blinkRefractory = 0; lastBlinkSample = -1_000_000L; lastBlinkAt = -1L; paired = 0
+    }
 
     private class Ema(val a: Double) {
         private var v = Double.NaN
@@ -243,14 +307,27 @@ class MuseEeg(val rate: Int = MuseProtocol.EEG_HZ) {
 
     companion object {
         const val BASELINE_S = 30.0
-        // Blink: both frontal electrodes swing the same way by > 60 µV for 40 ms (8 Hz low-passed).
-        const val BLINK_UV = 60.0
-        const val BLINK_MIN_SAMPLES = 10
-        const val BLINK_REFRACTORY_S = 0.3
+        // Blink (see detect): TP9 + TP10, 0.5–8 Hz, swing over 0.4 s.
+        const val BLINK_HP_HZ = 0.5
+        const val BLINK_LP_HZ = 8.0
+        const val BLINK_WINDOW_S = 0.4
+        const val BLINK_UV = 140.0
+        const val BLINK_APART = 0.30
+        /** Back within this share of the last blink's swing from its starting level: ready again. */
+        const val BLINK_REARM = 0.25
+        /** No second blink sooner than this (a hard blink rings). */
+        const val BLINK_REFRACTORY_S = 0.5
         const val DOUBLE_BLINK_S = 0.7
-        // Clench: > 30 Hz RMS on the temporal electrodes for 60 ms.
+        /** Head turning faster than this hides blinks for [MOVE_HOLD_S] (a nod moves the electrodes). */
+        const val MOVING_DPS = 40.0
+        const val MOVE_HOLD_S = 0.4
+        // Clench: > 30 Hz RMS on the temporal electrodes for 0.25 s (ends after 60 ms below), not
+        // within CLENCH_AFTER_BLINK_S of a blink: a firm blink tensed the jaw too (6 of 11 counted
+        // as clenches in the owner's session; a blink is seen mid-way, so the start waits for it).
         const val CLENCH_UV = 25.0
+        const val CLENCH_START_S = 0.25
         const val CLENCH_MIN_SAMPLES = 15
+        const val CLENCH_AFTER_BLINK_S = 0.6
 
         fun sigmoid(z: Double) = 1.0 / (1.0 + exp(-z.coerceIn(-20.0, 20.0)))
     }

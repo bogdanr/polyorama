@@ -118,3 +118,19 @@ JNIEXPORT void JNICALL FN(stats)(JNIEnv *env, jclass cls, jdoubleArray out, jboo
     int n = (*env)->GetArrayLength(env, out);
     (*env)->SetDoubleArrayRegion(env, out, 0, n < 19 ? n : 19, v);
 }
+
+JNIEXPORT void JNICALL FN(busCapture)(JNIEnv *env, jclass cls, jboolean enabled) {
+    (void)env; (void)cls; pse_bus_capture(enabled);
+}
+JNIEXPORT jint JNICALL FN(busRead)(JNIEnv *env, jclass cls, jint bus, jfloatArray dst, jint frames, jlongArray cursor) {
+    (void)cls;
+    if (!cursor || (*env)->GetArrayLength(env,cursor)<1 || frames<1) return 0;
+    int cap=(*env)->GetArrayLength(env,dst); if(frames>cap)frames=cap;
+    jlong pos; (*env)->GetLongArrayRegion(env,cursor,0,1,&pos);
+    int64_t at=pos;
+    jfloat *p=(*env)->GetFloatArrayElements(env,dst,NULL);
+    int n=pse_bus_read(bus,p,frames,&at);
+    (*env)->ReleaseFloatArrayElements(env,dst,p,0);
+    pos=at; (*env)->SetLongArrayRegion(env,cursor,0,1,&pos);
+    return n;
+}

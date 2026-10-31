@@ -13,8 +13,8 @@ android {
     ndkVersion = "26.3.11579264"
 
     defaultConfig {
-        minSdk = 30
-        ndk { abiFilters += "armeabi-v7a" }
+        minSdk = 29
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }
 
     externalNativeBuild {

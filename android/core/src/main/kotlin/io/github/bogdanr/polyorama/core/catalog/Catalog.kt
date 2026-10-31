@@ -47,6 +47,7 @@ object Catalog {
     const val AMBIENT = "ambient"
     /** Music visuals (plan kinect-instruments-v5 M1.2): the scene [Scenes.MUSIC] on every wall. */
     const val MUSIC = "music"
+    const val INSTRUMENT = "instrument"
     /** Constellation (plan life-journey v4): the scene [Scenes.CONSTELLATION]. */
     const val CONSTELLATION = "constellation"
     /** Varmints (city varmints plan v2): the scene [Scenes.VARMINTS]. */
@@ -62,6 +63,7 @@ object Catalog {
 
     /** The faces compiled into this APK. */
     val builtIn: List<Face> = listOf(
+        Face(INSTRUMENT, "instrument", Mood.CREATE, kinect = Need.BETTER),
         Face(AMBIENT, "aurora", Mood.CALM),
         // Halloween H2: the ghosts notice people when a Kinect sees them ("curious").
         Face("ghosts", "halloween", Mood.CALM, kinect = Need.BETTER),

@@ -44,7 +44,9 @@ class CatalogRunner(private val svc: AgentService) {
      * [quiet] is the phone's way in: the room changes and the target wall stays put. Both ways
      * close a menu left open, which would hide what was just started.
      */
-    fun start(id: String, settings: Map<String, String> = emptyMap(), who: String = "api", quiet: Boolean = true): Result = when (id) {
+    fun start(id: String, settings: Map<String, String> = emptyMap(), who: String = "api", quiet: Boolean = true): Result {
+        if(id!=Catalog.INSTRUMENT && svc.instrument.active)svc.instrument.handle("POST",mapOf("action" to "close"))
+        return when (id) {
         Catalog.AMBIENT -> {
             if (quiet) svc.cluster.quietAmbient() else svc.cluster.setOverlay(Overlay.AMBIENT)
             AgentLog.add("catalog: ambient by $who")
@@ -59,7 +61,14 @@ class CatalogRunner(private val svc: AgentService) {
             Result(true, started = id)
         }
         Catalog.PAINT -> paint(who)
+        Catalog.INSTRUMENT -> {
+            svc.cluster.quietAmbient()
+            MusicActivity.current?.let { if (!it.isFinishing) it.finish() }
+            svc.instrument.open()
+            Result(true, started = id)
+        }
         else -> scene(id, settings, who, quiet)
+        }
     }
 
     /** The next/previous item of the running carousel, started quietly. */
@@ -70,6 +79,7 @@ class CatalogRunner(private val svc: AgentService) {
 
     /** The ambient field on every wall (the phone's "Stop"). */
     fun stop(who: String = "api") {
+        svc.instrument.handle("POST", mapOf("action" to "close"))
         svc.cluster.quietAmbient()
         AgentLog.add("catalog: stop by $who")
     }

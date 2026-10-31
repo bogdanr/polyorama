@@ -1,5 +1,5 @@
 import { html, useState, useEffect, useRef } from '../../vendor/preact-htm.js'
-import { api, post, q, session, contextPath } from '../core/api.js'
+import { api, post, q, session, contextPath, apiContext } from '../core/api.js'
 import { t, has } from '../core/i18n.js'
 import { Icon, Dialog, ProjectorPicker } from '../core/ui.js'
 import { readView, saveView } from '../core/context.js'
@@ -14,7 +14,7 @@ export const CATEGORIES = [
 ]
 const categoryLabel = i => ({ scene: 'ux_scenes', ambient: 'ux_scenes', game: 'web_games_title', app: 'ux_apps', art: 'art_title_page', photos: 'photos_title', visual: 'scene_music', video: 'card_video', story: 'ux_stories', show: 'ux_shows' }[i.kind] || 'ux_scenes')
 const itemKind = i => ['pong', 'fight', 'paint'].includes(i.id) ? 'game' : i.kind
-const playable = i => !['system', 'add_app'].includes(i.id) && ['scene', 'ambient', 'game', 'app'].includes(itemKind(i))
+const playable = i => !['system', 'add_app'].includes(i.id) && ['scene', 'ambient', 'game', 'app', 'instrument'].includes(itemKind(i))
 const itemPath = i => i.detailPath || (i.id === 'music' ? 'library/music' : i.id === 'gallery' ? 'library/photos'
   : i.id === 'constellation' ? 'library/stories' : i.kind === 'video' ? 'library/video' : null)
 
@@ -66,7 +66,8 @@ export function Library({ category, actions, roomId, roomName, unit, toast, quer
       if (item.playRequest) {
         const r = await post(item.playRequest.path, item.playRequest.body)
         if (r?.ok === false || r?.error) throw new Error(r.error || r.result)
-        toast(t('web_done')); dispatchEvent(new Event('polyorama-playback')); return
+        if (id === 'instrument') { location.href = '/instrument/?unit=' + encodeURIComponent(apiContext().unit || ''); return }
+      toast(t('web_done')); dispatchEvent(new Event('polyorama-playback')); return
       }
       const path = itemPath(item)
       if (path) { location.hash = '#/' + path; return }
@@ -74,6 +75,7 @@ export function Library({ category, actions, roomId, roomName, unit, toast, quer
       if (!id || id === 'app:undefined') throw new Error(t('ux_unavailable'))
       const r = await post('/api/catalog/start?' + q({ id, ...params }))
       if (r?.ok === false || r?.error) throw new Error(r.error || r.result)
+      if (id === 'instrument') { location.href = '/instrument/?unit=' + encodeURIComponent(apiContext().unit || ''); return }
       toast(t('web_done')); dispatchEvent(new Event('polyorama-playback')); await load()
     } catch (e) { toast(e.message, true) } finally { setBusy('') }
   }
