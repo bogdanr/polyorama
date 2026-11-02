@@ -19,6 +19,7 @@ import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.midi.MidiDevice
+import android.media.midi.MidiDeviceInfo
 import android.media.midi.MidiManager
 import android.media.midi.MidiReceiver
 import android.os.Handler
@@ -59,12 +60,12 @@ import java.util.concurrent.ConcurrentHashMap
  *   POST /api/bluetooth/rename addr= name=
  *   POST /api/bluetooth/test   addr=           speaker: a chime; MIDI: keys play the synth for 60 s
  *   POST /api/bluetooth/power  on=0|1          adapter on/off
- *   POST /api/bluetooth/use    addr= unit=     a room device (speaker, headband) moves to that projector
+ *   POST /api/bluetooth/use    addr= unit=     a room device (speaker, headband, MIDI) moves to that projector
  *
  * Room devices ([BtKind.roams]) are used on one projector at a time: the cluster key
  * `bt.use.<addr>` ([BtUse]) names it, every projector reads it and connects the device or lets it
  * go ([applyUse]). Each projector keeps its own pairing; a speaker that has never met the chosen
- * projector bonds there once (pairing mode), the headband just connects.
+ * projector bonds there once (pairing mode), the headband and MIDI keyboards just connect.
  *
  * Every change is published as a `bluetooth` event (`{"what":"found"|"state"|"scan"|"key",…}`).
  */
@@ -99,6 +100,9 @@ class Bt(private val svc: AgentService) {
         const val HID_HOST = 4      // BluetoothProfile.HID_HOST, hidden on Android 11
         const val HID_STATE_CHANGED = "android.bluetooth.input.profile.action.CONNECTION_STATE_CHANGED"
         const val PAIRING_WAIT_S = 120
+        const val GATT_KEEP_MS = 10_000L
+        /** A GATT link used here that is not ready this long is closed and opened afresh. */
+        const val GATT_STUCK_MS = 25_000L
         const val KEEP_MS = 60_000L  // a room speaker used here but not connected: ask again this often
     }
     private val protectedAddrs = ConcurrentHashMap.newKeySet<String>()
@@ -138,6 +142,11 @@ class Bt(private val svc: AgentService) {
     fun gattRelease(addr: String, user: GattUser) { gattUsers.remove(addr, user) }
 
     /** Paired headbands (address to name), the connected ones first. */
+    /** Connected MIDI endpoints are visible before the first note is played. */
+    fun instrumentInputs():List<Pair<String,String>> = midi.keys.map { addr ->
+        "midi:$addr" to (known[addr]?.let { it.nick.ifEmpty { it.name } } ?: runCatching { adapter?.getRemoteDevice(addr)?.name }.getOrNull().orEmpty())
+    }
+
     fun headbands(): List<Pair<String, String>> = known.values.filter { it.kind == BtKind.HEADBAND }
         .sortedByDescending { it.addr in gattReady }.map { it.addr to it.nick.ifEmpty { it.name }.trim { c -> c.isWhitespace() || c == '\u0000' } }
 
@@ -190,15 +199,19 @@ class Bt(private val svc: AgentService) {
         svc.store.onChange { es ->
             es.filter { it.key.startsWith(Keys.BT_USE) }.forEach { e -> h.post { applyUse(e.key.removePrefix(Keys.BT_USE)) } }
         }
+        svc.getSystemService(MidiManager::class.java)?.registerDeviceCallback(midiGone, h)
         h.postDelayed(keep, KEEP_MS)
+        h.postDelayed(gattKeep, GATT_KEEP_MS)
     }
 
     fun stop() {
         if (!started) return
         started = false
         try { svc.unregisterReceiver(receiver) } catch (_: Exception) {}
+        runCatching { svc.getSystemService(MidiManager::class.java)?.unregisterDeviceCallback(midiGone) }
         stopScan()
         midi.values.forEach { try { it.close() } catch (_: Exception) {} }
+        midiWatch.keys.toList().forEach(::unwatchMidi)
         gatt.values.forEach { try { it.close() } catch (_: Exception) {} }
         gattReady.clear()
         if (synthHeld) { Synth.release(); synthHeld = false }
@@ -362,7 +375,8 @@ class Bt(private val svc: AgentService) {
     )
 
     private fun connected(addr: String, kind: BtKind): Boolean = when (kind.link) {
-        BtLink.MIDI -> midi.containsKey(addr)
+        // The MIDI service lists the device as soon as it starts connecting: count it once its link is up.
+        BtLink.MIDI -> midi.containsKey(addr) && leUp(addr)
         BtLink.GATT -> addr in gattUp
         // A speaker counts only once its audio link is up: the radio link (ACL) is already up while
         // bonding and drops a few seconds later if nothing connects A2DP (p3, 2026-10-30).
@@ -376,6 +390,12 @@ class Bt(private val svc: AgentService) {
     private fun hidUp(addr: String) = hid?.connectedDevices?.any { it.address == addr } == true
 
     private fun a2dpUp(addr: String) = a2dp?.connectedDevices?.any { it.address == addr } == true
+
+    /** Any app's LE link to [addr] (the MIDI service's, for a keyboard). */
+    private fun leUp(addr: String) = runCatching {
+        svc.getSystemService(android.bluetooth.BluetoothManager::class.java)
+            .getConnectionState(adapter!!.getRemoteDevice(addr), BluetoothProfile.GATT) == BluetoothProfile.STATE_CONNECTED
+    }.getOrDefault(false)
 
     /** `bluetooth` while an A2DP speaker plays the media, else `built-in`. */
     private fun audioOut(): String {
@@ -555,6 +575,14 @@ class Bt(private val svc: AgentService) {
         claim(addr)
         setState(addr, "connected")
         h.postDelayed({ if (pairing[addr] == "connected") setState(addr, null) }, 30_000)
+        // A pad just paired (here, the web, or Android's Add accessory screen): show it working.
+        val kind = known[addr]?.kind ?: adapter?.getRemoteDevice(addr)?.let { classify(it, null) }
+        if (kind == BtKind.GAMEPAD) try {
+            svc.startActivity(Intent(svc, io.github.bogdanr.polyorama.agent.launcher.ControllerActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        } catch (e: Exception) {
+            AgentLog.add("bt: controller screen won't open: ${e.message}")
+        }
     }
 
     private fun connectProfile(d: BluetoothDevice, kind: BtKind) {
@@ -598,7 +626,7 @@ class Bt(private val svc: AgentService) {
     private fun reconnect(addr: String, kind: BtKind) {
         val d = adapter?.getRemoteDevice(addr) ?: return
         when (kind.link) {
-            BtLink.MIDI -> openMidi(d, quiet = true)
+            BtLink.MIDI -> { watchMidi(d); if (leUp(addr)) openMidi(d, quiet = true) }
             BtLink.GATT -> openGatt(d, quiet = true)
             BtLink.BOND -> {}
         }
@@ -606,23 +634,104 @@ class Bt(private val svc: AgentService) {
 
     private fun openMidi(d: BluetoothDevice, quiet: Boolean = false) {
         if (midi.containsKey(d.address)) { if (!quiet) done(d.address); return }
+        // One open at a time: startup, "use it here" and the keeper could each open it, and two links
+        // delivered every packet twice on two threads (notes doubled, the framer crashed: p4 2026-11-02).
+        if (!midiOpening.add(d.address)) { if (!quiet) { setState(d.address, "connecting"); midiAsked += d.address }; return }
         val mm = svc.getSystemService(MidiManager::class.java)
-        if (mm == null) { setState(d.address, "failed: this unit has no MIDI service"); return }
-        if (!quiet) setState(d.address, "connecting")
+        if (mm == null) { midiOpening.remove(d.address); setState(d.address, "failed: this unit has no MIDI service"); return }
+        if (!quiet) { setState(d.address, "connecting"); midiAsked += d.address }
         mm.openBluetoothDevice(d, { dev ->
+            midiOpening.remove(d.address)
+            if (dev != null && midi.containsKey(d.address)) { runCatching { dev.close() }; return@openBluetoothDevice }
+            if (dev != null && !holdsMidi(d.address)) { runCatching { dev.close() }; return@openBluetoothDevice }  // moved away meanwhile
             if (dev == null) {
+                // Off or asleep: the watcher opens it the moment it is back ([watchMidi]).
                 if (!quiet) setState(d.address, "failed: the keyboard did not answer (is it on and in range?)")
-                // Reconnect later: MIDI keyboards sleep.
-                else h.postDelayed({ if (known.containsKey(d.address)) openMidi(d, quiet = true) }, 60_000)
                 return@openBluetoothDevice
             }
             midi[d.address] = dev
+            if (leUp(d.address)) midiLinked += d.address
+            svc.instrument.labelSurface("midi:${d.address}",d.name.orEmpty())
             dev.openOutputPort(0)?.connect(object : MidiReceiver() {
                 override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) = onMidi(d.address, msg, offset, count)
             })
             AgentLog.add("bt: MIDI ${d.name ?: d.address} open")
             if (quiet) setState(d.address, null) else done(d.address)
         }, h)
+    }
+
+    /** Known here and not used on another projector: this one keeps the keyboard connected. */
+    private val midiOpening = ConcurrentHashMap.newKeySet<String>()
+
+    /** Opened by a pairing or "use it here": one quick retry if that link never comes up. */
+    private val midiAsked = ConcurrentHashMap.newKeySet<String>()
+
+    private fun holdsMidi(addr: String) = known.containsKey(addr) && elsewhere(addr) == null && adapter?.isEnabled == true
+
+    /** MIDI devices whose radio link is up now (a watcher saw it, or the MIDI open found it up). */
+    private val midiLinked = ConcurrentHashMap.newKeySet<String>()
+
+    /** One background GATT link per MIDI device held here ([watchMidi]). */
+    private val midiWatch = ConcurrentHashMap<String, BluetoothGatt>()
+
+    /**
+     * Waits for a MIDI keyboard or pad held here to come on: a GATT client with autoConnect, which
+     * Android completes as soon as the device advertises, so switching it on opens it at once instead
+     * of at the next minute's try. It stays armed through every off/on; [unwatchMidi] when the device
+     * moves to another projector (a BLE device takes one host) or is forgotten.
+     */
+    private fun watchMidi(d: BluetoothDevice) {
+        val addr = d.address
+        if (midiWatch.containsKey(addr) || !holdsMidi(addr)) return
+        val cb = object : BluetoothGattCallback() {
+            override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+                h.post {
+                    if (midiWatch[addr] !== g) return@post
+                    if (newState == BluetoothProfile.STATE_CONNECTED) {
+                        if (midiLinked.add(addr)) { AgentLog.add("bt: MIDI ${d.name ?: addr} on"); tellWall(addr, "up") }
+                        if (!midi.containsKey(addr) && holdsMidi(addr)) openMidi(d, quiet = true)
+                    } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                        if (midiLinked.remove(addr)) { AgentLog.add("bt: MIDI ${d.name ?: addr} off"); tellWall(addr, "down") }
+                        // Back to waiting in the background for the next time it comes on.
+                        runCatching { g.connect() }
+                    }
+                }
+            }
+        }
+        val g = runCatching { d.connectGatt(svc, true, cb, BluetoothDevice.TRANSPORT_LE) }.getOrNull()
+        if (g == null) { AgentLog.add("bt: MIDI ${d.name ?: addr}: no background link (it opens at the next minute's try)"); return }
+        midiWatch[addr] = g
+    }
+
+    private fun unwatchMidi(addr: String) {
+        midiWatch.remove(addr)?.let { g -> runCatching { g.disconnect(); g.close() } }
+        midiLinked -= addr
+    }
+
+    private fun closeMidi(addr: String) {
+        svc.instrument.disconnect("midi:$addr")
+        framers.remove(addr)
+        midi.remove(addr)?.let { try { it.close() } catch (_: Exception) {} }
+    }
+
+    /**
+     * The MIDI service drops a Bluetooth keyboard when its link goes (turned off, asleep, out of range,
+     * or the connect never got through). Before this the agent kept the dead device, called it
+     * connected and never opened it again (p3, 2026-11-02: two "connected" keyboards, no MIDI device).
+     */
+    private val midiGone = object : MidiManager.DeviceCallback() {
+        override fun onDeviceRemoved(info: MidiDeviceInfo) {
+            val bd = info.properties.getParcelable<BluetoothDevice>(MidiDeviceInfo.PROPERTY_BLUETOOTH_DEVICE) ?: return
+            val addr = bd.address
+            if (midi[addr]?.info?.id != info.id) return
+            closeMidi(addr)
+            publish("state", "addr" to addr, "state" to pairing[addr], "device" to deviceJson(addr, a2dpBonded(addr)))
+            // Android 14 lists a switched-off keyboard while it tries, then drops it 30 s later: only a
+            // link that was up is news (p4 told the wall "SMC-PAD disconnected" every minute, 2026-11-02).
+            if (midiLinked.remove(addr)) { AgentLog.add("bt: MIDI ${bd.name ?: addr} gone"); tellWall(addr, "down") }
+            // After a move the other projector may still have held it: once soon, then the keeper (every minute).
+            if (midiAsked.remove(addr)) h.postDelayed({ if (holdsMidi(addr) && !midi.containsKey(addr)) openMidi(bd, quiet = true) }, 5_000)
+        }
     }
 
     /**
@@ -633,17 +742,23 @@ class Bt(private val svc: AgentService) {
     private fun onMidi(addr: String, msg: ByteArray, off: Int, count: Int) {
         // BT0: the first packets per run in logcat (tag hy300bt), to see what an odd device sends.
         if (rawLogged++ < 200) android.util.Log.d("hy300bt", "midi $addr " + (off until off + count).joinToString(" ") { "%02x".format(msg[it]) })
-        val framer = framers.getOrPut(addr) { MidiFrames() }
+        val framer = framers.getOrPut(addr) { MidiFrames(transport=true) }
+        synchronized(framer) { feedFramer(addr, framer, msg, off, count) }
+    }
+
+    private fun feedFramer(addr: String, framer: MidiFrames, msg: ByteArray, off: Int, count: Int) {
         framer.feed(msg, off, count) { st, d1, d2 ->
             val now = System.currentTimeMillis()
             if(svc.instrument.needsSurfaceLabel("midi:$addr"))runCatching {
-                svc.instrument.labelSurface("midi:$addr",adapter?.getRemoteDevice(addr)?.name.orEmpty())
+                // A projector the keyboard was moved to may not know its name yet: the room's name then.
+                svc.instrument.labelSurface("midi:$addr",adapter?.getRemoteDevice(addr)?.name
+                    ?: known[addr]?.let { it.nick.ifEmpty { it.name } }.orEmpty())
             }
             val instrumentHandled = svc.instrument.midi("midi:$addr", st, d1, d2)
-            if (!instrumentHandled && now < midiToSynthUntil) {
+            if (!instrumentHandled && st<0xf0 && now < midiToSynthUntil) {
                 midiToSynthUntil = now + 60_000
                 holdSynth(60_000)
-                one[0] = st.toByte(); one[1] = d1.toByte(); one[2] = d2.toByte()
+                val one = byteArrayOf(st.toByte(), d1.toByte(), d2.toByte())  // per call: two keyboards, two threads
                 Synth.midiIn(one, 0, if ((st and 0xF0) == 0xC0 || (st and 0xF0) == 0xD0) 2 else 3)
             }
             when (st and 0xF0) {
@@ -663,7 +778,6 @@ class Bt(private val svc: AgentService) {
     }
     private val framers = ConcurrentHashMap<String, MidiFrames>()
     private val ctlMs = ConcurrentHashMap<String, Long>()
-    private val one = ByteArray(3)
     @Volatile private var rawLogged = 0
 
     /**
@@ -732,8 +846,8 @@ class Bt(private val svc: AgentService) {
             return Reply(409, Json.of("error" to "paired before Polyorama (the remote?): add force=1 to forget it"))
         }
         val d = adapter!!.getRemoteDevice(addr)
-        svc.instrument.disconnect("midi:$addr")
-        midi.remove(addr)?.let { try { it.close() } catch (_: Exception) {} }
+        unwatchMidi(addr)
+        closeMidi(addr)
         gatt.remove(addr)?.let { try { it.disconnect(); it.close() } catch (_: Exception) {} }
         gattUp -= addr
         if (gattReady.remove(addr)) gattUsers[addr]?.let { u -> runCatching { u.onLost() } }
@@ -785,7 +899,13 @@ class Bt(private val svc: AgentService) {
                 midiToSynthUntil = System.currentTimeMillis() + 60_000
                 ok(Json.obj("test" to "keys", "s" to 60))
             }
-            // Pads, keyboards: their keys reach the wall as key events; the wall echoes them.
+            // A pad: Controller Live on this wall (the web's and the phone's Test land here too).
+            BtKind.GAMEPAD -> {
+                svc.startActivity(Intent(svc, io.github.bogdanr.polyorama.agent.launcher.ControllerActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                ok(Json.obj("test" to "controller"))
+            }
+            // Keyboards: their keys reach the wall as key events; the wall echoes them.
             else -> ok(Json.obj("test" to "keys", "s" to 60))
         }
     }
@@ -889,7 +1009,7 @@ class Bt(private val svc: AgentService) {
         val k = known[addr]
         val u = useOf(addr)
         val kind = k?.kind ?: u?.kind ?: seen[addr]?.kind ?: classify(d, null)
-        require(kind.roams) { "only speakers, headphones and headbands move between projectors" }
+        require(kind.roams) { "only speakers, headphones, headbands and MIDI keyboards move between projectors" }
         val name = k?.nick?.ifEmpty { null } ?: k?.name ?: u?.name ?: d.name ?: addr
         AgentLog.add("bt: $addr to be used on $unit by $caller")
         svc.store.put(Keys.btUse(addr), BtUse(unit, kind, name).encode(), "bt use $addr")
@@ -919,7 +1039,7 @@ class Bt(private val svc: AgentService) {
         AgentLog.add("bt: using $addr here")
         when (u.kind.link) {
             BtLink.GATT -> openGatt(d)
-            BtLink.MIDI -> openMidi(d)
+            BtLink.MIDI -> { openMidi(d); watchMidi(d) }
             BtLink.BOND -> if (d.bondState != BluetoothDevice.BOND_BONDED) waitForPairingMode(d) else {
                 // The projector it leaves lets go at about the same time: ask now and once more.
                 setState(addr, "connecting")
@@ -961,7 +1081,7 @@ class Bt(private val svc: AgentService) {
                 gattUp -= addr
                 if (gattReady.remove(addr)) gattUsers[addr]?.let { u -> runCatching { u.onLost() } }
             }
-            BtLink.MIDI -> midi.remove(addr)?.let { try { it.close() } catch (_: Exception) {} }
+            BtLink.MIDI -> { unwatchMidi(addr); closeMidi(addr) }
         }
         AgentLog.add("bt: $addr let go (used on another projector)")
         publish("state", "addr" to addr, "state" to null, "device" to deviceJson(addr, a2dpBonded(addr)))
@@ -969,7 +1089,47 @@ class Bt(private val svc: AgentService) {
 
     private fun a2dpBonded(addr: String) = adapter?.bondedDevices.orEmpty().firstOrNull { it.address == addr }
 
-    /** A room speaker used here that is on but not connected (power cycle): ask for it now and then. */
+    /**
+     * A room speaker used here that is on but not connected (power cycle): ask for it now and then.
+     * MIDI keyboards known here and not used elsewhere too (they sleep and come back).
+     */
+    /** Since when each GATT device used here has not been ready. */
+    private val gattDownSince = ConcurrentHashMap<String, Long>()
+    private val gattReopens = ConcurrentHashMap<String, Int>()
+
+    /**
+     * The headband must come back by itself (adult-muse, owner 2026-11-02: it stopped 3 minutes in and
+     * never returned). autoConnect alone can stay stuck after a status-133 drop, and a link can be up
+     * with its services never discovered. A GATT device used here that is not ready for
+     * [GATT_STUCK_MS] gets a fresh link (close, connect again); repeated failures back off to a minute.
+     */
+    private val gattKeep: Runnable = object : Runnable {
+        override fun run() {
+            try {
+                val now = android.os.SystemClock.elapsedRealtime()
+                for (k in known.values) {
+                    if (k.kind.link != BtLink.GATT || elsewhere(k.addr) != null || pairing[k.addr] == "connecting") continue
+                    if (k.addr in gattReady) { gattDownSince.remove(k.addr); gattReopens.remove(k.addr); continue }
+                    val since = gattDownSince.getOrPut(k.addr) { now }
+                    val n = gattReopens[k.addr] ?: 0
+                    val wait = minOf(60_000L, GATT_STUCK_MS * (1 + n))
+                    if (now - since < wait) continue
+                    val d = adapter?.getRemoteDevice(k.addr) ?: continue
+                    AgentLog.add("bt: ${k.addr} not ready for ${(now - since) / 1000} s: a fresh link")
+                    synchronized(this@Bt) {
+                        gatt.remove(k.addr)?.let { runCatching { it.disconnect() }; runCatching { it.close() } }
+                        gattUp -= k.addr
+                        if (gattReady.remove(k.addr)) gattUsers[k.addr]?.let { u -> runCatching { u.onLost() } }
+                    }
+                    openGatt(d, quiet = true)
+                    gattDownSince[k.addr] = now
+                    gattReopens[k.addr] = n + 1
+                }
+            } catch (e: Exception) { AgentLog.add("bt: gatt keep: ${e.message}") }
+            if (started) h.postDelayed(this, GATT_KEEP_MS)
+        }
+    }
+
     private val keep: Runnable = object : Runnable {
         override fun run() {
             try {
@@ -978,6 +1138,14 @@ class Bt(private val svc: AgentService) {
                     if (u.on != svc.store.unitId || u.kind.link != BtLink.BOND || pairing[addr] != null) continue
                     val d = adapter?.getRemoteDevice(addr) ?: continue
                     if (d.bondState == BluetoothDevice.BOND_BONDED && !a2dpUp(addr)) connectA2dp(d)
+                }
+                for (k in known.values) {
+                    if (k.kind.link != BtLink.MIDI) continue
+                    if (!holdsMidi(k.addr)) { unwatchMidi(k.addr); continue }
+                    val d = adapter?.getRemoteDevice(k.addr) ?: continue
+                    if (!midiWatch.containsKey(k.addr)) watchMidi(d)
+                    // Without a watcher (refused) keep the old minute's try; with one, only a link that is up.
+                    if (!midi.containsKey(k.addr) && pairing[k.addr] == null && (!midiWatch.containsKey(k.addr) || leUp(k.addr))) openMidi(d, quiet = true)
                 }
             } catch (e: Exception) { AgentLog.add("bt: keep: ${e.message}") }
             if (started) h.postDelayed(this, KEEP_MS)

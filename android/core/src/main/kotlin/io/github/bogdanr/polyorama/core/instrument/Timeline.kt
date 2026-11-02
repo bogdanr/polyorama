@@ -14,8 +14,40 @@ class Timeline {
     var pattern = 0; private set
     var pending: Int? = null; private set
     var switchMs = Long.MAX_VALUE; private set
-    fun start(at: Long, p: Int = pattern) { require(p in 0..7); startMs = at; pattern = p; running = true; pending = null; switchMs = Long.MAX_VALUE }
-    fun stop() { running = false; pending = null; switchMs = Long.MAX_VALUE }
+    private data class BarKey(val pattern:Int,val part:Int,val bar:Int)
+    private data class Switch(val before:Boolean,val at:Long)
+    private val barSwitches=HashMap<BarKey,Switch>()
+    fun barMuted(s:Session,p:Int,part:Int,bar:Int,at:Long):Boolean {
+        val change=barSwitches[BarKey(p,part,bar)]
+        return if(change!=null && at<change.at)change.before else bar in s.patterns[p].clips[part].mutedBars
+    }
+    fun syncBars(before:Session,after:Session,now:Long) {
+        if(!running) { barSwitches.clear();return }
+        val boundary=if(now<startMs)startMs else startMs+((floor(tick(now,after.bpm)/BAR)+1)*BAR*60000.0/(after.bpm*PPQ)).toLong()
+        for(p in 0..7)for(part in 0..3)for(bar in 0..7) {
+            if((bar in before.patterns[p].clips[part].mutedBars)==(bar in after.patterns[p].clips[part].mutedBars))continue
+            val key=BarKey(p,part,bar);val effective=barMuted(before,p,part,bar,now)
+            if(effective==(bar in after.patterns[p].clips[part].mutedBars))barSwitches.remove(key)
+            else barSwitches[key]=Switch(effective,boundary)
+        }
+    }
+    fun barState(s:Session,now:Long)=s.patterns.mapIndexed { p,pat -> pat.clips.mapIndexed { part,c ->
+        (0 until pat.bars).map { bar -> val effective=barMuted(s,p,part,bar,now);val desired=bar in c.mutedBars
+            mapOf("muted" to desired,"effective" to effective,"queued" to (effective!=desired),"at_ms" to barSwitches[BarKey(p,part,bar)]?.at) }
+    } }
+    /** Signed room snapshots carry the host's boundary; followers must not choose a later one. */
+    fun restoreBarState(raw:List<*>,now:Long) {
+        barSwitches.clear()
+        raw.take(8).forEachIndexed { p,row -> (row as? List<*>)?.take(4)?.forEachIndexed { part,bars ->
+            (bars as? List<*>)?.take(8)?.forEachIndexed { bar,item ->
+                val state=item as? Map<*,*> ?: return@forEachIndexed
+                val at=(state["at_ms"] as? Number)?.toLong() ?: return@forEachIndexed
+                if(state["queued"]==true && at>now)barSwitches[BarKey(p,part,bar)]=Switch(state["effective"]==true,at)
+            }
+        } }
+    }
+    fun start(at: Long, p: Int = pattern) { require(p in 0..7); barSwitches.clear(); startMs = at; pattern = p; running = true; pending = null; switchMs = Long.MAX_VALUE }
+    fun stop() { barSwitches.clear(); running = false; pending = null; switchMs = Long.MAX_VALUE }
     fun tick(at: Long, bpm: Int): Double = (at - startMs) * bpm * PPQ / 60000.0
     fun request(p: Int, now: Long, bpm: Int) {
         require(p in 0..7)
@@ -35,15 +67,19 @@ class Timeline {
             for (cycle in first..last) for (part in 0..3) {
                 val audible = !s.parts[part].muted && (!s.parts.any { it.solo } || s.parts[part].solo)
                 val clip = pat.clips[part]
+                for(bar in 0 until pat.bars) {
+                    val at=origin+((cycle*pat.ticks+bar*BAR)*msTick).toLong()
+                    if(at in a until b && barMuted(s,p,part,bar,at))out+=MusicalEvent(at,part,-2,pattern=p,originMs=origin)
+                }
                 for (n in clip.notes) {
                     val on = origin + ((cycle * pat.ticks + s.noteTick(n, p)) * msTick).toLong()
                     val off = on + (minOf(n.length, pat.ticks) * msTick).toLong().coerceAtLeast(1)
-                    if (audible && on in a until b) out += MusicalEvent(on, part, n.pitch, n.velocity, pattern = p, originMs = origin)
+                    if (audible && !barMuted(s,p,part,s.noteTick(n,p)/BAR,on) && on in a until b) out += MusicalEvent(on, part, n.pitch, n.velocity, pattern = p, originMs = origin)
                     if (off in a until b) out += MusicalEvent(off, part, n.pitch, pattern = p, originMs = origin, onsetMs = on)
                 }
                 for (m in clip.motions) {
                     val at = origin + ((cycle * pat.ticks + m.tick % pat.ticks) * msTick).toLong()
-                    if (audible && at in a until b) out += MusicalEvent(at, part, parameter = m.parameter, value = m.value)
+                    if (audible && !barMuted(s,p,part,(m.tick%pat.ticks)/BAR,at) && at in a until b) out += MusicalEvent(at, part, parameter = m.parameter, value = m.value)
                 }
             }
         }

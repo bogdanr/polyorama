@@ -15,7 +15,9 @@ import io.github.bogdanr.polyorama.agent.bluetooth.Bt
 import io.github.bogdanr.polyorama.core.muse.Band
 import io.github.bogdanr.polyorama.core.muse.Muse
 import io.github.bogdanr.polyorama.core.muse.MuseDemo
+import io.github.bogdanr.polyorama.core.muse.MuseProfiles
 import io.github.bogdanr.polyorama.core.muse.MuseProtocol
+import io.github.bogdanr.polyorama.core.muse.MuseRelax
 import io.github.bogdanr.polyorama.core.muse.MuseSnap
 import io.github.bogdanr.polyorama.core.muse.Recording
 import java.io.File
@@ -52,6 +54,8 @@ class MuseHub(private val svc: AgentService) : Bt.GattUser {
     }
 
     private val muse = Muse()
+    /** The people who wear the band and their sessions (Muse plan v2). */
+    val profiles = MuseProfileStore(svc.filesDir)
     private val lock = Any()
     private val listeners = CopyOnWriteArrayList<Listener>()
     private val thread = HandlerThread("muse").apply { start() }
@@ -402,12 +406,54 @@ class MuseHub(private val svc: AgentService) : Bt.GattUser {
         m == "POST" && p == "/api/muse/stop" -> { stopRecording(); Reply(200, Json.of("ok" to true)) }
         m == "POST" && p == "/api/muse/baseline" -> { rebaseline(); Reply(200, Json.of("ok" to true)) }
         m == "POST" && p == "/api/muse/demo" -> { demo(q["on"] != "0"); Reply(200, Json.of("demo" to (q["on"] != "0"))) }
+        m == "GET" && p == "/api/muse/profiles" -> Reply(200, profilesJson())
+        m == "POST" && p.startsWith("/api/muse/profiles/") -> try {
+            when (p.removePrefix("/api/muse/profiles/")) {
+                "add" -> profiles.add(q["name"], q["accent"]?.toIntOrNull())
+                "rename" -> profiles.change { MuseProfiles.rename(it, q["id"].orEmpty(), q["name"]) }
+                "delete" -> profiles.delete(q["id"].orEmpty())
+                "set" -> profiles.change { b ->
+                    MuseProfiles.update(b, q["id"].orEmpty()) { pr ->
+                        pr.copy(accent = q["accent"]?.toIntOrNull()?.mod(MuseProfiles.ACCENTS) ?: pr.accent,
+                            length = q["length"]?.let { MuseRelax.Length.of(it) } ?: pr.length,
+                            look = q["look"]?.let { io.github.bogdanr.polyorama.core.muse.FerroRing.Look.of(it) } ?: pr.look)
+                    }
+                }
+                else -> throw MuseProfiles.Refused("unknown: $p")
+            }
+            Reply(200, profilesJson())
+        } catch (e: MuseProfiles.Refused) { Reply(400, Json.of("error" to e.message)) }
+        m == "GET" && p == "/api/muse/sessions" -> {
+            val ss = profiles.sessions(q["profile"], q["app"]).takeLast((q["limit"]?.toIntOrNull() ?: 200).coerceIn(1, 2000))
+            Reply(200, Json.write(Json.obj("sessions" to ss.map { Json.Raw(MuseProfiles.sessionLine(it)) })) + "\n")
+        }
+        m == "POST" && p == "/api/muse/relax" -> {
+            val id = q["profile"]?.takeIf { it == MuseProfiles.GUEST || profiles.book().byId(it) != null }
+            svc.startActivity(android.content.Intent(svc, io.github.bogdanr.polyorama.agent.launcher.RelaxActivity::class.java)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .also { i -> id?.let { i.putExtra(io.github.bogdanr.polyorama.agent.launcher.RelaxActivity.EXTRA_PROFILE, it) } })
+            Reply(200, Json.of("ok" to true, "profile" to id))
+        }
         m == "POST" && p == "/api/muse/open" -> {
             svc.startActivity(android.content.Intent(svc, io.github.bogdanr.polyorama.agent.launcher.MuseActivity::class.java)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             Reply(200, Json.of("ok" to true))
         }
         else -> Reply(404, Json.of("error" to "unknown: $m $p"))
+    }
+
+    /** The profiles with their session count and last session (ms), for the phone and the web. */
+    private fun profilesJson(): String {
+        val b = profiles.book()
+        val all = profiles.sessions().groupBy { it.profile }
+        return Json.write(Json.obj(
+            "profiles" to b.profiles.map { pr ->
+                val ss = all[pr.id].orEmpty()
+                Json.obj("id" to pr.id, "name" to pr.name, "accent" to pr.accent, "length" to pr.length.id, "look" to pr.look.id,
+                    "sessions" to ss.size, "last_ms" to ss.maxOfOrNull { it.startMs })
+            },
+            "last" to b.last, "lengths" to MuseRelax.Length.entries.map { it.id }, "max" to MuseProfiles.MAX,
+        )) + "\n"
     }
 
     private fun publish(what: String, vararg extra: Pair<String, Any?>) =

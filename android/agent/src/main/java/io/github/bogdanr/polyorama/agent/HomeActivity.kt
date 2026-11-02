@@ -93,6 +93,8 @@ class HomeActivity : Activity(), Cluster.Listener {
 
         /** How long the focus rests on an item before the other walls preview it (menu plan v6). */
         private const val PREVIEW_MS = 1000L
+        /** The empty room's Travellers: one seed on every wall, so they all show the same ones. */
+        private const val AMBIENT_SEED = 0x7A5E11E5L
 
         /** The resumed launcher, for API calls that show something on this wall. */
         @Volatile var current: HomeActivity? = null
@@ -170,13 +172,19 @@ class HomeActivity : Activity(), Cluster.Listener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        MainWatch.start()
+        val homeT0 = SystemClock.elapsedRealtime()
+        // The scene settings file loaded off the main thread: the first render reads it (fast start).
+        Thread({ runCatching { getSharedPreferences("scenes", MODE_PRIVATE).all } }, "prefs-warm").start()
         instance = this
         CrashLog.install(this)
+        // HOME resumes before AgentService exists: guard its PS from here too
+        io.github.bogdanr.polyorama.agent.gamepad.PadKeys.guardScreens(application)
         if (createdAtElapsed < 0) createdAtElapsed = SystemClock.elapsedRealtime()
         AgentService.start(this, "home")
         window.decorView.setBackgroundColor(Color.BLACK)
 
-        idle = IdleView(this).apply { timeMs = ::showMs }
+        idle = IdleView(this)
         menu = MenuView(this)
         comet = CometView(this)
         status = StatusView(this).apply { visibility = View.GONE }
@@ -191,6 +199,7 @@ class HomeActivity : Activity(), Cluster.Listener {
             addView(comet, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         })
         attach()
+        SystemClock.elapsedRealtime().minus(homeT0).takeIf { it >= 300 }?.let { AgentLog.add("startup: home screen built in $it ms on the main thread") }
     }
 
     /** The service starts asynchronously: wait for its cluster. */
@@ -406,6 +415,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         cluster?.removeListener(this)
         AgentService.instance?.roomOrNull?.offChange(roomChanged)
         handler.removeCallbacksAndMessages(null)
+        hideVolCard()
         stripWindow(false)
         bodyWindow(false)
         bodyLayer?.release()
@@ -657,9 +667,6 @@ class HomeActivity : Activity(), Cluster.Listener {
         // Idle content where the menu isn't shown (or behind the "Ambient" tile).
         idle.wall = me
         idle.walls = walls
-        idle.stripX0 = placement?.x0 ?: -1.0
-        idle.stripSpan = placement?.span ?: 1.0
-        idle.stripTotal = placement?.total ?: 0.0
         idle.setupRotation = placement?.rotation ?: 0
         idle.setup = if (setupFocus == null) null else {
             val spot = room?.mySpot()
@@ -673,22 +680,19 @@ class HomeActivity : Activity(), Cluster.Listener {
         idle.pickWalls = v.live
         idle.pick = s.pick
         idle.pickFrom = v.active
-        // One rate for the hardware (settings cleanup v1): 20 fps, half that while the SoC is at
-        // the warn threshold or above (the same alarm, with hysteresis, as the API and HA).
-        val hot = snap != null && snap.alarm != TempAlarm.Level.OK
-        val ambientFps = if (hot) 10 else 20
         // The previewed or running item decides what the other walls show (menu plan v6).
-        val ambientAsked = (preview == null && s.overlay == Overlay.AMBIENT) || preview == io.github.bogdanr.polyorama.core.catalog.Catalog.AMBIENT
+        val ambientAsked = preview == null && s.overlay == Overlay.AMBIENT
         // A scene on trial here (POST /api/scene/trial) wins over the shared state on this wall.
         val shownDef = sceneTrial?.def ?: if (preview != null) Scenes.byId(preview) else sceneDef
-        // The aurora item (running or previewed) is the field, whatever idle walls are set to:
-        // with "Clock" it used to show the clock instead. The setting only decides what the
-        // other walls show while the menu is open over an empty room.
-        val idleMode = if (ambientAsked || setupOn) LauncherPrefs.Idle.AMBIENT else prefs.idle
+        // The empty room (Stop, Back, idle) shows Travellers (plan travellers v1), whatever idle
+        // walls are set to. The setting only decides what the other walls show while the menu
+        // is open over an empty room.
+        val idleMode = if (ambientAsked) LauncherPrefs.Idle.AMBIENT else prefs.idle
         val showIdle = !menuHere && !showStatus && ((shownDef == null && (!lightOn || preview != null)) || setupOn)
-        idle.ambientFps = if (showIdle && (idleMode == LauncherPrefs.Idle.AMBIENT || setupOn)) ambientFps else 0
-        idle.ambientAlpha = if (setupOn) 0.45f else 0.16f
+        val travellers = showIdle && !picking && !setupOn && idleMode == LauncherPrefs.Idle.AMBIENT
         idle.showClock = showIdle && !picking && !setupOn && idleMode == LauncherPrefs.Idle.CLOCK
+        // "Lamp off" idle (lamp failsafes v1): an idle black wall needs no light; the lamp goes off ([Lamp.blackIdle]).
+        AgentService.instance?.lamp?.blackIdle(showIdle && !picking && !setupOn && idleMode == LauncherPrefs.Idle.BLACK)
         idle.invalidate()
         CrashLog.context = "${s.overlay.name.lowercase()}:${s.scene}"
         // A scene that fails to start must not take the launcher down (and with it every unit
@@ -696,7 +700,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         try {
             // The menu (active wall) or the picker's numbers (every wall) are in the launcher
             // window, under the scene surface: the scene steps aside while they show.
-            renderScene(s, shownDef, activeMe || !clustered, walls, preview != null, covered = menuHere || picking)
+            renderScene(s, shownDef, activeMe || !clustered, walls, preview != null, covered = menuHere || picking, ambient = travellers)
             // Music visuals (M1.2): their own screen, on every wall where nothing else covers it.
             // The other walls keep it while the menu is open on the active wall, also while the
             // focus rests on its own tile (a "preview" of what already runs).
@@ -759,7 +763,7 @@ class HomeActivity : Activity(), Cluster.Listener {
     private fun placed(s: SceneView.Snap): SceneView.Snap =
         s.at(try { AgentService.instance?.roomOrNull?.placement() } catch (e: Exception) { null })
 
-    /** Room setup is open: the walls show their tags over the ambient field, no scene. */
+    /** Room setup is open: the walls show their tags, no scene. */
     private var setupOn = false
 
     private fun surfaceName(s: io.github.bogdanr.polyorama.core.room.Surface) = when (s) {
@@ -777,7 +781,7 @@ class HomeActivity : Activity(), Cluster.Listener {
      */
     private fun renderScene(
         s: UiState, def: io.github.bogdanr.polyorama.core.scene.SceneDef?, activeMe: Boolean, walls: Int,
-        preview: Boolean = false, covered: Boolean = false,
+        preview: Boolean = false, covered: Boolean = false, ambient: Boolean = false,
     ) {
         val me = prefs.wall
         val wallsN = maxOf(walls, me + 1)
@@ -850,6 +854,17 @@ class HomeActivity : Activity(), Cluster.Listener {
             lampSnap = null
             return
         }
+        // The empty room (plan travellers v1): Travellers with their remembered settings, on one
+        // timeline since show time 0, so Stop, Back and the menu never restart them. No strip.
+        if (ambient && def == null && !recreating) {
+            val t = Scenes.TRAVELLERS
+            val snap = placed(SceneView.Snap(t, AMBIENT_SEED, 0L, scenePrefs.params(t), me, wallsN))
+            if (covered) scene.cover(snap) else scene.play(snap)
+            stripWindow(false)
+            sceneShown = 0L
+            lampSnap = null
+            return
+        }
         // A preview (menu plan v6): the focused item with its remembered settings, on this wall's
         // slice of the room, from the moment the focus came to rest; no strip, nothing saved.
         // Music visuals have no SceneView picture: the music screen covers the wall ([musicScreen]),
@@ -914,7 +929,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         }
         val params = def.normalize(s.params)
         scenePrefs.save(def, params)
-        val snap = placed(SceneView.Snap(def, s.seed, s.sceneT0, params, me, wallsN))
+        val snap = placed(SceneView.Snap(def, s.seed, s.sceneT0, params, me, wallsN, pace = s.pace))
         // The menu is open on this wall over what runs: the scene surface is above the launcher
         // window, so it steps aside (sound on) until Back/OK closes the menu.
         if (covered) {
@@ -1157,13 +1172,91 @@ class HomeActivity : Activity(), Cluster.Listener {
         try { d.dismiss() } catch (e: Exception) { /* gone */ }
     }
 
+    // ---- Volume card (volume plan v1) -------------------------------------------------------------
+
+    /** Polyorama is in front: a volume change from the phone, the web or HA shows our card, not Android's bar. */
+    fun isFrontmost() = resumed
+
+    private var volDialog: Dialog? = null
+    private var volView: VolumeCard? = null
+    private val hideVol = Runnable {
+        val v = volView ?: return@Runnable
+        v.animate().alpha(0f).setDuration(Design.PAGE_MS).withEndAction { hideVolCard() }.start()
+    }
+
+    /** "Volume 42" with a level bar, at the bottom; a drag on the phone updates it in place. */
+    fun showVolume(pct: Int) {
+        handler.removeCallbacks(hideVol)
+        val existing = volView
+        if (existing != null && volDialog?.isShowing == true) {
+            existing.animate().cancel(); existing.alpha = 1f; existing.set(pct)
+        } else {
+            hideVolCard()
+            val s = resources.displayMetrics.widthPixels / Design.W
+            val v = VolumeCard(this, s, Design.accent(prefs.wall), getString(R.string.cs_volume)).apply { set(pct); alpha = 0f }
+            try {
+                val d = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
+                d.setContentView(v)
+                d.setCancelable(false)
+                d.window?.apply {
+                    val f = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                    setFlags(f, f)
+                    setDimAmount(0f)
+                    setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+                    attributes = attributes.apply { y = (resources.displayMetrics.heightPixels * 0.08f).toInt() }
+                    setLayout((440 * s).toInt(), (120 * s).toInt())
+                }
+                d.show()
+                volDialog = d; volView = v
+                v.animate().alpha(1f).setDuration(Design.FOCUS_MS).start()
+            } catch (e: Exception) {
+                AgentLog.add("volume: wall card: ${e.message}")
+                return
+            }
+        }
+        handler.postDelayed(hideVol, 2500)
+    }
+
+    private fun hideVolCard() {
+        val d = volDialog ?: return
+        volDialog = null; volView = null
+        try { d.dismiss() } catch (e: Exception) { /* gone */ }
+    }
+
+    /** Black card, accent hairline, the label and value in light type, a level bar (track faint, level in the accent). */
+    private class VolumeCard(ctx: android.content.Context, private val s: Float, private val accent: Int, private val title: String) : View(ctx) {
+        private var pct = 0
+        private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val text = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = Design.TEXT; textSize = Design.BODY * s; typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        }
+        fun set(v: Int) { if (v != pct) { pct = v; invalidate() } }
+        override fun onDraw(c: android.graphics.Canvas) {
+            val w = width.toFloat(); val h = height.toFloat(); val st = Design.STROKE * s
+            p.style = android.graphics.Paint.Style.FILL; p.color = Color.BLACK
+            c.drawRoundRect(0f, 0f, w, h, 24 * s, 24 * s, p)
+            p.style = android.graphics.Paint.Style.STROKE; p.strokeWidth = 3 * s; p.color = accent
+            c.drawRoundRect(1.5f * s, 1.5f * s, w - 1.5f * s, h - 1.5f * s, 24 * s, 24 * s, p)
+            val pad = 36 * s
+            text.textAlign = android.graphics.Paint.Align.LEFT
+            c.drawText(title, pad, h * 0.42f, text)
+            text.textAlign = android.graphics.Paint.Align.RIGHT
+            c.drawText(pct.toString(), w - pad, h * 0.42f, text)
+            val y = h * 0.70f
+            p.strokeCap = android.graphics.Paint.Cap.ROUND; p.strokeWidth = st
+            p.color = Design.FAINT; c.drawLine(pad, y, w - pad, y, p)
+            if (pct > 0) { p.color = accent; c.drawLine(pad, y, pad + (w - 2 * pad) * pct / 100f, y, p) }
+        }
+    }
+
     private var identifyUntil = 0L
 
     // ---- Tiles ---------------------------------------------------------------------------------
 
     private fun perform(e: Effect) {
         when (e) {
-            is Effect.Settings -> external(Intent(this, SettingsActivity::class.java))
+            is Effect.Settings -> external(settingsIntent())
             is Effect.Activate -> menu.rows.getOrNull(e.page)?.getOrNull(e.card)?.let { act(it) }
             is Effect.Start -> startItem(e.id)
         }
@@ -1216,7 +1309,7 @@ class HomeActivity : Activity(), Cluster.Listener {
             Tiles.Action.ADD_APP -> external(Intent(this, AppPickerActivity::class.java).putExtra(AppPickerActivity.EXTRA_SLOT, prefs.apps.size))
             Tiles.Action.LIGHT -> external(Intent(this, io.github.bogdanr.polyorama.agent.launcher.LightActivity::class.java))
             Tiles.Action.VIDEO -> menu.flash(getString(R.string.flash_video_soon))
-            Tiles.Action.SYSTEM -> external(Intent(this, SettingsActivity::class.java))
+            Tiles.Action.SYSTEM -> external(settingsIntent())
         }
     }
 
@@ -1323,6 +1416,9 @@ class HomeActivity : Activity(), Cluster.Listener {
     private var rowsFor: io.github.bogdanr.polyorama.core.remote.Layout? = null
 
     /** Start something in front of the launcher: on this (active) wall only. */
+    /** Settings already open in this task comes to the front: Menu pressed again stacked new copies (p4 had five). */
+    private fun settingsIntent() = Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+
     private fun external(vararg intents: Intent) {
         for (i in intents) {
             try {

@@ -43,8 +43,14 @@ data class Face(
  * (a mood) with no face is not shown in the bar, so new content makes its mood appear by itself.
  */
 object Catalog {
-    /** The ambient field (the idle aurora), started as a Calm item. */
+    /**
+     * The room's empty state (`Overlay.AMBIENT`: Stop, Back over an empty menu, idle): no menu
+     * tile of its own any more; it shows [TRAVELLERS] with their remembered settings (plan
+     * travellers v1). Kept as an id for the API, HA (`show_ambient`) and old presets.
+     */
     const val AMBIENT = "ambient"
+    /** Travellers (plan travellers v1): the default scene, which replaced the Aurora field. */
+    const val TRAVELLERS = "travellers"
     /** Music visuals (plan kinect-instruments-v5 M1.2): the scene [Scenes.MUSIC] on every wall. */
     const val MUSIC = "music"
     const val INSTRUMENT = "instrument"
@@ -58,13 +64,15 @@ object Catalog {
     const val FIGHT = "fight"
     /** Muse Live (Muse plan v1): everything the Muse S headband sends, on this wall. */
     const val MUSE = "muse"
+    /** Unwind (Muse plan v2, MU3): a breathing ring that follows your heart, muscles and closed eyes. */
+    const val RELAX = "relax"
     /** Light painting (plan light-painting v1): paint with light on the Kinect's wall only. */
     const val PAINT = "paint"
 
     /** The faces compiled into this APK. */
     val builtIn: List<Face> = listOf(
         Face(INSTRUMENT, "instrument", Mood.CREATE, kinect = Need.BETTER),
-        Face(AMBIENT, "aurora", Mood.CALM),
+        Face(TRAVELLERS, "travellers", Mood.CALM),
         // Halloween H2: the ghosts notice people when a Kinect sees them ("curious").
         Face("ghosts", "halloween", Mood.CALM, kinect = Need.BETTER),
         Face("cemetery", "halloween", Mood.CALM),
@@ -79,6 +87,8 @@ object Catalog {
         Face("moon", "sky", Mood.DISCOVER),
         // Muse Live (Muse plan v1): your own brain waves, heart and head motion on the wall.
         Face(MUSE, "muse", Mood.DISCOVER, headband = Need.REQUIRED),
+        // Unwind (Muse plan v2): a relaxation session with the headband, history per person.
+        Face(RELAX, "muse", Mood.CALM, headband = Need.REQUIRED),
         // Music visuals: every wall, listening to this unit's Kinect or a neighbour's (owner
         // 2026-10-17). Not REQUIRED: the camera that counts may be on another member.
         Face(MUSIC, "music", Mood.PARTY, kinect = Need.BETTER),
@@ -91,9 +101,9 @@ object Catalog {
         Face(PAINT, "paint", Mood.PLAY, kinect = Need.REQUIRED),
         // Adult section (adult plan v2): only in [rows] while unlocked. Crescendo also runs on a
         // timed arc without a camera; the other two follow bodies.
-        Face("embers", "adult", Mood.ADULT, kinect = Need.REQUIRED),
-        Face("skin", "adult", Mood.ADULT, kinect = Need.REQUIRED),
-        Face("crescendo", "adult", Mood.ADULT, kinect = Need.BETTER),
+        Face("embers", "adult", Mood.ADULT, kinect = Need.REQUIRED, headband = Need.BETTER),
+        Face("skin", "adult", Mood.ADULT, kinect = Need.REQUIRED, headband = Need.BETTER),
+        Face("crescendo", "adult", Mood.ADULT, kinect = Need.BETTER, headband = Need.BETTER),
     )
 
     private val builtInById = builtIn.associateBy { it.id }
@@ -150,7 +160,7 @@ object Catalog {
      * - The last item comes back if it was Calm or Discover and from the same part of the day.
      * - A Create, Play or Party item never starts by itself: its world's Calm face comes back
      *   instead (same part of the day), so no game starts in an empty room.
-     * - Otherwise a Calm item for the time of day: the darkest at night, the aurora by day.
+     * - Otherwise a Calm item for the time of day: the darkest at night, Travellers by day.
      * Items this setup can't run (no floor, no camera) are never chosen.
      */
     fun bootItem(last: String?, lastHour: Int, nowHour: Int, floor: Boolean, kinect: Boolean): String {
@@ -162,8 +172,8 @@ object Catalog {
             faces.firstOrNull { it.world == f.world && it.mood == Mood.CALM && ok(it) }?.let { return it.id }
         }
         val calm = builtIn.filter { it.mood == Mood.CALM && ok(it) }
-        // Night: the darkest calm scene we have (the moonlit cemetery), else the aurora.
+        // Night: the darkest calm scene we have (the moonlit cemetery); by day, Travellers.
         val night = calm.firstOrNull { it.id == "cemetery" }
-        return if (partOfDay(nowHour) == 0 && night != null) night.id else calm.firstOrNull()?.id ?: AMBIENT
+        return if (partOfDay(nowHour) == 0 && night != null) night.id else TRAVELLERS
     }
 }

@@ -82,7 +82,7 @@ data class Member(
     companion object {
         fun decode(unitId: String, text: String): Member? = try {
             val m = text.split('&').filter { it.contains('=') }
-                .associate { URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8") }
+                .associate { io.github.bogdanr.polyorama.core.text.FastText.urlDecode(it.substringBefore('=')) to io.github.bogdanr.polyorama.core.text.FastText.urlDecode(it.substringAfter('=')) }
             Member(unitId, m["name"].orEmpty(), m["wall"]?.toIntOrNull() ?: 0, m["addr"].orEmpty(),
                 m["joined"]?.toLongOrNull() ?: 0L, m["version"].orEmpty(),
                 m["room"]?.takeIf { Rooms.valid(it) } ?: Keys.DEFAULT_ROOM)

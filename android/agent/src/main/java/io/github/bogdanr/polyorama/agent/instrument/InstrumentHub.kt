@@ -17,13 +17,85 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** The music keeps running when a surface or renderer goes away. All edits serialize here. */
 class InstrumentHub(private val svc: AgentService) {
-    data class Reply(val code: Int, val body: String)
+    data class Reply(val code:Int,private val payload:Any) {
+        // Immutable response maps are encoded by the HTTP caller, after the music lock is released.
+        val body:String get()=if(payload is String)payload else MiniJson.write(payload)
+    }
     data class Held(val part: Int, val pitch: Int, val velocity: Double, val at: Long,
         val pattern: Int, val tick: Int, var capture: Boolean)
     private val dir = File(svc.filesDir, "instrument").apply { mkdirs() }
     private val recovery = AtomicFile(File(dir, "recovery.json"))
     private val profiles = File(dir, "surfaces.json")
-    private val history = SessionHistory(runCatching { recovery.openRead().use { Session.decode(it.bufferedReader().readText()) } }.getOrDefault(Session()))
+    private var history = SessionHistory(runCatching { recovery.openRead().use { Session.decode(it.bufferedReader().readText()) } }.getOrDefault(Session()))
+    private var stableHistory=history
+    @Volatile private var previewContext=false
+    private val previewLibrary=PreviewLibrary(File(svc.filesDir,"instrument-preview")).also { it.importLegacy(dir) }
+    private val previewRecovery=runCatching { previewLibrary.recover() }.getOrNull()
+    private var previewHistory=SessionHistory(previewRecovery?.session ?: history.session)
+    private var previewInitialized=previewRecovery!=null
+    private var previewId=previewRecovery?.id
+    private var previewSaved=runCatching { previewId?.let { previewLibrary.load(it) } }.getOrNull()
+    private var previewOrigin=SoundReset.recover(previewHistory.session,previewSaved,previewRecovery?.origin)
+    private val previewProfiles=AtomicFile(File(svc.filesDir,"instrument-preview/controllers.json"))
+    private var savedProfiles=""
+    private var remoteControllerParts=emptyMap<String,Int>()
+    private var remoteControllerRules=emptyMap<String,Map<*,*>>()
+    private val previewEvents=java.util.PriorityQueue<MusicalEvent>(compareBy<MusicalEvent> { it.atMs }.thenBy { if(it.pitch==-2)0 else if(it.velocity==0.0)1 else 2 })
+    private val controllers by lazy { InstrumentControllers({selected},{part,p ->session.parts[part].value(p)},{action,args ->
+        val source=args.getValue("source");val base=source.substringBeforeLast("/c",source)
+        heardOn[base]?.let { heardOn[source]=it } ?: heardOn.remove(source)
+        val part=args.getValue("part").toInt();surface(source).part=part
+        if(action=="note")note(source,args.getValue("pitch").toInt(),args.getValue("velocity").toDouble())
+        else if(action=="parameter")setParameter(source,Parameter.valueOf(args.getValue("parameter").uppercase()),args.getValue("value").toDouble())
+        else if(action=="next_pattern")timeline.request((timeline.pattern+1)%8,svc.showMs(),session.bpm)
+        else handle("POST",args+("action" to action)+("_preview" to "1"))
+    },{svc.showMs()}).also { c -> runCatching { c.restore(MiniJson.obj(previewProfiles.openRead().bufferedReader().use { it.readText() })) } } }
+    private fun persistControllers() {
+        val text=MiniJson.write(controllers.profiles());if(text==savedProfiles)return
+        val stream=previewProfiles.startWrite()
+        try { stream.write(text.toByteArray());previewProfiles.finishWrite(stream);savedProfiles=text }
+        catch(e:Exception) { previewProfiles.failWrite(stream);throw e }
+    }
+    private fun switchContext(preview:Boolean) {
+        if(previewContext==preview)return
+        if(preview && !previewInitialized) { previewHistory=SessionHistory(history.session);previewOrigin=SoundReset.capture(history.session);previewInitialized=true }
+        if(previewContext)controllers.silence()
+        transportStop();persist();previewEvents.clear()
+        if(previewContext)previewHistory=history else stableHistory=history
+        previewContext=preview;history=if(preview)previewHistory else stableHistory
+        timeline.request(0,svc.showMs(),session.bpm);selected=0;revision++;savedRevision=-1
+        surfaces.values.forEach { it.command=false;it.learnTrigger=false;it.down.clear();it.held.clear();it.sustained.clear() }
+        controllers.focusChanged();sound.configure(session)
+        kinect.stop()
+        ticker?.cancel(false);timerStarted=false;if(active)startTimer()
+    }
+    fun handlePreview(method:String,q:Map<String,String>):Reply {
+        if(method=="POST" && q["action"]=="open") {
+            // File decoding never holds the music/UI lock. Warm the immutable catalogue first.
+            previewLibrary.demos();previewLibrary.list()
+            for(peer in members().filter { it.unitId!=svc.store.unitId }) {
+                val addr=svc.store.addrOf(peer.unitId) ?: continue
+                val check=Peers.request(addr,"GET","/api/instrument/preview/capabilities",750)
+                val version=runCatching { (MiniJson.obj(check.text)["preview_version"] as? Number)?.toInt() }.getOrNull()
+                if(check.code<0)continue
+                if(check.code!=200 || version!=2)return Reply(409,MiniJson.write(mapOf("ok" to false,"error" to "room_upgrade")))
+            }
+        }
+        if(method=="POST" && q["action"]=="starter" && coordinator in listOf("",svc.store.unitId))previewLibrary.starter(q["demo"] ?: "french_house")
+        return handlePreviewLocal(method,q)
+    }
+    private fun handlePreviewLocal(method:String,q:Map<String,String>):Reply {
+        if(active && coordinator!=svc.store.unitId) {
+            val addr=svc.store.addrOf(coordinator) ?: return Reply(503,MiniJson.write(mapOf("ok" to false,"error" to "room_unavailable")))
+            val query=if(method=="GET")"" else "?"+form(q)
+            val r=Peers.request(addr,method,"/api/instrument/preview$query",2000)
+            return Reply(if(r.code<0)503 else r.code,r.text)
+        }
+        if(method=="POST" && q["action"]=="open")synchronized(this) { switchContext(true) }
+        if(!previewContext && method=="GET")return handle(method,q)
+        if(!previewContext)return Reply(409,MiniJson.write(mapOf("ok" to false,"error" to "room_unavailable")))
+        return handle(method,q+("_preview" to "1"))
+    }
     val session: Session @Synchronized get() = history.session
     val timeline = Timeline()
     private val surfaces = LinkedHashMap<String, Surface>()
@@ -38,6 +110,7 @@ class InstrumentHub(private val svc: AgentService) {
     private val main = Handler(Looper.getMainLooper())
     private val liveBusy = java.util.concurrent.ConcurrentHashMap<String, AtomicBoolean>()
     private val busy = java.util.concurrent.ConcurrentHashMap<String, AtomicBoolean>()
+    private val syncing = AtomicBoolean()
     private val kinect = InstrumentKinect(this, svc)
     private val usb = InstrumentMidi(svc, this)
     private var timerStarted = false
@@ -77,10 +150,27 @@ class InstrumentHub(private val svc: AgentService) {
     private var showScreens = false
     private var screenEpoch = 0L
     private var shownEpoch = -1L
-    private var coordinator = ""
+    @Volatile private var coordinator = ""
     private var closed = false
     private var roomOutput = false
     private var roomDelayMs=0L
+    @Volatile private var wallFrame:Pair<Session,Map<String,Any?>> = history.session to emptyMap()
+    private var lastWallAt=0L
+    fun wallSession():Session=wallFrame.first
+    fun wallSnapshot():Map<String,Any?> = wallFrame.second
+    @Suppress("UNCHECKED_CAST") fun wallNotes():List<Map<String,Any?>> = wallFrame.second["held"] as? List<Map<String,Any?>> ?: emptyList()
+    private fun publishWall(now:Long,force:Boolean=false) {
+        if(!force && now-lastWallAt<33)return
+        lastWallAt=now
+        wallFrame=session to mapOf("held" to (if(coordinator==svc.store.unitId)liveData() else remoteHeld),
+            "controllers" to (if(coordinator==svc.store.unitId)controllers.snapshot() else remoteControllerRules.values.toList()),
+            "kinect" to kinect.json(),"bar_states" to if(view=="compose")timeline.barState(session,now) else emptyList<Any>())
+    }
+    fun control(q:Map<String,String>) {
+        try { wallIo.execute { handlePreview("POST",q+("source" to "wall")) } }
+        catch(_:java.util.concurrent.RejectedExecutionException) { error="controls busy" }
+    }
+    private val wallIo=java.util.concurrent.ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,java.util.concurrent.ArrayBlockingQueue<Runnable>(32),{ r ->Thread(r,"instrument-wall-input").apply { isDaemon=true } },java.util.concurrent.ThreadPoolExecutor.AbortPolicy())
     @Volatile private var roomSession = history.session
     @Volatile private var roomOrigin = 0L
     @Volatile private var roomPattern = 0
@@ -97,7 +187,7 @@ class InstrumentHub(private val svc: AgentService) {
                 if(n<frames)java.util.Arrays.fill(buf,n,frames,0f)
                 val p=s.parts[part]
                 var position=p.value(Parameter.AZIMUTH); var latest=-1
-                for(m in pat.clips[part].motions) if(m.parameter==Parameter.AZIMUTH && m.tick<=tick && m.tick>latest) { position=m.value; latest=m.tick }
+                for(m in pat.clips[part].motions) if(m.parameter==Parameter.AZIMUTH && m.tick<=tick && m.tick>latest && m.tick/BAR !in pat.clips[part].mutedBars) { position=m.value; latest=m.tick }
                 val fixed=p.unit.takeIf { it.isNotEmpty() }?.let { unit -> mix.setup.speakers.firstOrNull { it.on && !it.ch.isLfe && it.feed?.unit==unit }?.az }
                 val az=fixed ?: (position*360-180)
                 mix.addPanned(buf,frames,az,az,1.0)
@@ -110,6 +200,8 @@ class InstrumentHub(private val svc: AgentService) {
     @Volatile var controlWall = ""; private set
     @Volatile var error = ""; private set
     @Volatile var hint = ""; private set
+    @Volatile var focusedModule="main"; private set
+    @Volatile var focusedEffect="delay"; private set
     @Volatile var focusedParameter = Parameter.ATTACK; private set
     @Volatile var selected = 0; private set
     val isControlWall get() = controlWall == svc.store.unitId
@@ -117,7 +209,7 @@ class InstrumentHub(private val svc: AgentService) {
     private fun startTimer() {
         if (timerStarted) return
         timerStarted = true
-        ticker=clock.scheduleAtFixedRate({ try { pump() } catch (e: Exception) { error = e.message.orEmpty(); CrashLog.caught("instrument pump", e) } }, 0, 12, TimeUnit.MILLISECONDS)
+        ticker=clock.scheduleAtFixedRate({ try { pump() } catch (e: Exception) { error = e.message.orEmpty(); CrashLog.caught("instrument pump", e) } }, 0, if(previewContext)2 else 12, TimeUnit.MILLISECONDS)
     }
     private fun members() = svc.store.members().filter { it.room == svc.room.myRoom() }.sortedBy { it.wall }
     private fun profileId(id:String)=if(id.startsWith("midi:usb:"))id.substringBeforeLast(':') else id
@@ -126,7 +218,7 @@ class InstrumentHub(private val svc: AgentService) {
         return surfaces[id] ?: Surface(id).also { s ->
             if(surfaces.size>=64)surfaces.values.firstOrNull { svc.showMs()-it.seenMs>60000 && held.keys.none { key -> key.startsWith("${it.id}:") } }?.let { surfaces.remove(it.id) }
             require(surfaces.size < 64) { "too many surfaces" }
-            s.learnTrigger=id.startsWith("midi:")
+            s.learnTrigger=false
             runCatching {
                 val all = MiniJson.obj(profiles.readText()); val p = all[profileId(id)] as? Map<*, *> ?: return@runCatching
                 s.learnTrigger=false
@@ -146,21 +238,49 @@ class InstrumentHub(private val svc: AgentService) {
         if (active) return
         require(!closed)
         active = true; coordinator = svc.store.unitId; controlWall = coordinator
-        sound.start(); sound.configure(session); attachRoomOutput(); usb.start(); startTimer(); if(svc.cluster.kinectSource()) kinect.start()
+        sound.start(); sound.configure(session); attachRoomOutput(); usb.start();svc.bluetooth.instrumentInputs().forEach { (id,label) ->labelSurface(id,label) }; startTimer();
     }
-    @Synchronized fun open() {
+    @Synchronized fun open(preview:Boolean=true) {
+        if(active && coordinator!=svc.store.unitId && previewContext!=preview) {
+            forwardAsync(mapOf("action" to "open","_preview" to if(preview)"1" else "0"));return
+        }
+        if(!active || coordinator==svc.store.unitId)switchContext(preview)
         if(active && coordinator!=svc.store.unitId) { forwardAsync(mapOf("action" to "control_wall","unit" to svc.store.unitId)); shownEpoch=-1; openScreen(); return }
-        begin(); showScreens = true; screenEpoch = svc.showMs(); openScreen()
+        begin();publishWall(svc.showMs(),true); showScreens = true; screenEpoch = svc.showMs(); openScreen()
     }
     private fun openScreen() {
         if (!showScreens || shownEpoch == screenEpoch) return
         shownEpoch = screenEpoch
         main.post { svc.startActivity(Intent(svc, InstrumentActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
     }
-    @Synchronized fun pauseWall() { kinect.pause() }
+    fun pauseWall() { try { wallIo.execute { synchronized(this) { kinect.pause() } } }catch(_:java.util.concurrent.RejectedExecutionException) { } }
+    /** This wall stops following: sound, inputs and the screen go; the next host snapshot can bring it back. */
+    private fun leave() {
+        timeline.stop(); active=false; stopAt=svc.showMs()+2000; recording=false; showScreens=false; shownEpoch=-1
+        usb.stop(); kinect.stop(); sound.stop(); svc.roomAudio.instrumentFeed(null); Synth.captureInstrumentBuses(false)
+        main.post { InstrumentActivity.current?.finish() }
+    }
+    /**
+     * Close the instrument on the whole room, from any wall (a catalogue start or stop). The host's
+     * close reaches the others by its snapshot; anywhere else every member is told as well, so walls
+     * still following a host that restarted without it close too (p1-p3 2026-11-02 kept the
+     * instrument over Travellers after p4, their host, was reinstalled).
+     */
+    fun closeRoom() {
+        if(synchronized(this) { active && coordinator==svc.store.unitId }) { handle("POST",mapOf("action" to "close")); return }
+        // Off the caller's thread: closing here asks the host first, and the members are peers too.
+        val body=form(mapOf("action" to "close")).toByteArray()
+        try {
+            io.execute { handle("POST",mapOf("action" to "close")) }
+            for(m in members().filter { it.unitId!=svc.store.unitId }) {
+                val addr=svc.store.addrOf(m.unitId) ?: continue
+                io.execute { Peers.request(addr,"POST","/api/instrument",1500,body) }
+            }
+        } catch (e: java.util.concurrent.RejectedExecutionException) {} // shut down with the agent
+    }
     @Synchronized fun shutdown() {
         if (closed) return
-        closed = true; usb.stop(); active = false; timeline.stop(); kinect.stop(); svc.roomAudio.instrumentFeed(null); Synth.captureInstrumentBuses(false); sound.stop(); clock.shutdownNow(); inputIo.shutdownNow(); io.shutdownNow()
+        closed = true; usb.stop(); active = false; timeline.stop(); kinect.stop(); svc.roomAudio.instrumentFeed(null); Synth.captureInstrumentBuses(false); sound.stop(); clock.shutdownNow(); inputIo.shutdownNow();wallIo.shutdownNow(); io.shutdownNow()
         persist()
     }
     private fun edit(group: String? = null, f: (Session) -> Session) {
@@ -174,6 +294,7 @@ class InstrumentHub(private val svc: AgentService) {
     }
     private fun persist() {
         if (savedRevision == revision) return
+        if(previewContext) { previewLibrary.recover(session,previewId,previewOrigin);savedRevision=revision;return }
         val stream = recovery.startWrite()
         try { stream.write(session.encode().toByteArray()); recovery.finishWrite(stream); savedRevision = revision }
         catch (e: Exception) { recovery.failWrite(stream); throw e }
@@ -190,23 +311,29 @@ class InstrumentHub(private val svc: AgentService) {
         sound.release(atMs = at)
     }
     private fun transportStop() {
-        timeline.stop(); recording = false
+        previewEvents.clear();timeline.stop(); recording = false
         // Queue final releases after any attacks already handed to AMY, before clearing held state.
         sound.release(atMs = sound.engineAt(svc.showMs()+180, svc.showMs()))
         stopNotes()
     }
     @Synchronized fun disconnect(source: String) {
+        if(previewContext && coordinator==svc.store.unitId)controllers.disconnect(source)
         if(active && coordinator!=svc.store.unitId)forwardAsync(mapOf("action" to "disconnect","source" to source))
         held.filterKeys { it.startsWith("$source:") }.keys.toList().forEach { releaseKey(it) }
+        if(coordinator!=svc.store.unitId)surfaces.filterKeys { it==source || (previewContext && it.startsWith("$source/c")) }.values.forEach { surface ->
+            surface.held.forEach { (p,v) -> sound.note(v.first,p,0.0,live=true) }
+            surface.held.clear();surface.sustained.clear();surface.sustain=false
+        }
         surfaces[source]?.let { it.down.clear(); it.held.clear(); it.sustain = false; it.sustained.clear() }
     }
     private fun releaseKey(key: String) {
         val h = held.remove(key) ?: return
-        recordRelease(h, svc.showMs())
-        if (held.values.none { it.part == h.part && it.pitch == h.pitch }) sound.note(h.part, h.pitch, 0.0, live = true)
+        recordRelease(h, keyTime())
+        if (audible(key) && held.filterKeys(::audible).values.none { it.part == h.part && it.pitch == h.pitch }) sound.note(h.part, h.pitch, 0.0, live = true)
         broadcastLive()
     }
     @Synchronized fun note(source: String, pitch: Int, velocity: Double) {
+        if(source.startsWith("kinect:") && velocity>0)surface(source).part=selected
         if(active && coordinator!=svc.store.unitId) { forwardAsync(mapOf("action" to "note","source" to source,"part" to surface(source).part.toString(),"pitch" to pitch.toString(),"velocity" to velocity.toString())); return }
         require(pitch in 0..127 && velocity.isFinite() && velocity in 0.0..1.0)
         if (!active) return
@@ -214,18 +341,19 @@ class InstrumentHub(private val svc: AgentService) {
         val key = "$source:$pitch"
         if (velocity == 0.0) { releaseKey(key); return }
         releaseKey(key)
-        val now = svc.showMs(); val pattern = timeline.pattern
+        val now = keyTime(); val pattern = timeline.pattern
         val tick = Math.floorMod(timeline.tick(now, session.bpm).toInt(), session.patterns[pattern].ticks)
         held[key] = Held(s.part, pitch, velocity, now, pattern, tick, recording && now >= timeline.startMs)
-        sound.note(s.part, pitch, velocity, live = true)
+        if (audible(key)) sound.note(s.part, pitch, velocity, live = true)
         broadcastLive()
     }
     private var parameterGroup = ""
     private var parameterAt = 0L
     private var gesture = 0L
     @Synchronized fun setParameter(source: String, p: Parameter, value: Double) {
+        if(source.startsWith("kinect:"))surface(source).part=selected
         if(active && coordinator!=svc.store.unitId) { forwardAsync(mapOf("action" to "parameter","source" to source,"part" to surface(source).part.toString(),"parameter" to p.name.lowercase(),"value" to value.toString())); return }
-        val surface = surface(source); surface.parameter=p; focusedParameter=p; val v=p.clamp(value); val part=surface.part
+        val surface = surface(source); if(source.startsWith("kinect:"))surface.part=selected;surface.parameter=p; focusedParameter=p; val v=p.clamp(value); val part=surface.part
         if(kotlin.math.abs(session.parts[part].value(p)-v)<.003)return
         val now=svc.showMs(); val group=if(source.startsWith("kinect:"))source else "$source:$part:$p"
         if(group!=parameterGroup || now-parameterAt>400)gesture++
@@ -246,7 +374,25 @@ class InstrumentHub(private val svc: AgentService) {
     @Synchronized fun midi(source: String, status: Int, a: Int, b: Int): Boolean {
         if (!active) return false
         if (coordinator != svc.store.unitId) {
-            forwardAsync(mapOf("action" to "midi", "source" to source, "status" to status.toString(), "a" to a.toString(), "b" to b.toString())); return true
+            val echoSource=if(previewContext)"$source/c${status and 15}" else source
+            if(previewContext)surface(echoSource).part=remoteControllerParts[source] ?: selected
+            val rules=remoteControllerRules[source]
+            val triggers=(rules?.get("trigger") as? List<*>)?.mapNotNull { (it as? Number)?.toInt() }.orEmpty()
+            val echoSurface=surface(echoSource)
+            if(triggers.size==2) { echoSurface.triggerA=triggers[0];echoSurface.triggerB=triggers[1] }
+            echoSurface.learnTrigger=rules?.get("trigger_stage").let { it is String && it.isNotEmpty() }
+            val control="note:${status and 15}:$a"
+            val mapped=(rules?.get("actions") as? Map<*,*>)?.containsKey(control)==true || (rules?.get("actions") as? Map<*,*>)?.containsKey("shift:$control")==true || rules?.get("modifier")==control
+            val learningButton=rules?.get("learning") in listOf("play","record","undo","mute","solo","next_part","previous_part","next_pattern","modifier")
+            if(!mapped && !learningButton)echo(echoSource, status, a, b, triggers.size==2)
+            forwardAsync(mapOf("action" to "midi", "source" to source, "status" to status.toString(), "a" to a.toString(), "b" to b.toString(),
+                "heard" to svc.store.unitId,"label" to surface(source).label,"at" to svc.showMs().toString())); return true
+        }
+        if(previewContext) {
+            controllers.connect(source,surface(source).label.ifBlank { source.substringBeforeLast(':').substringAfterLast(':') })
+            controllers.midi(source,status,a,b)
+            if(controllers.takeProfileChange())persistControllers()
+            return true
         }
         val s = surface(source); s.seenMs = svc.showMs()
         when (status and 0xf0) {
@@ -281,17 +427,56 @@ class InstrumentHub(private val svc: AgentService) {
         }
         return true
     }
+    /**
+     * A keyboard on a projector that does not host the session sounds here at once; the host only
+     * records it ([heardOn]). Through the host every key was a signed HTTP call, one at a time, then
+     * the host's output: a chord's last note came far too late (p4 keys, p1 host, 2026-11-02).
+     */
+    private fun echo(source: String, status: Int, a: Int, b: Int,trigger:Boolean=false) {
+        val s = surface(source)
+        val note=status and 0xf0 in listOf(0x90,0x80);val on=status and 0xf0==0x90 && b>0
+        if(note) { if(on)s.down+=a else s.down-=a;if(trigger)s.updateTrigger(svc.showMs()) }
+        fun off(p: Int) { s.held.remove(p)?.let { sound.note(it.first, p, 0.0, live = true) } }
+        if(s.command || s.learnTrigger || (trigger && note && (a==s.triggerA || a==s.triggerB))) { if(note && !on)off(a);return }
+        when (status and 0xf0) {
+            0x90, 0x80 -> if (status and 0xf0 == 0x90 && b > 0) {
+                s.sustained -= a; s.held[a] = s.part to a; sound.note(s.part, a, b / 127.0, live = true)
+            } else if (s.sustain) s.sustained += a else off(a)
+            0xB0 -> if (a == 64) {
+                s.sustain = b >= 64
+                if (!s.sustain) { s.sustained.toList().forEach(::off); s.sustained.clear() }
+            } else if (a == 120 || a == 123) s.held.keys.toList().forEach(::off)
+        }
+    }
+    /** Surfaces whose keys another projector already plays (source to unit): recorded here, not sounded. */
+    private val heardOn = HashMap<String, String>()
+    private fun audible(key: String) = heardOn[key.substringBeforeLast(':')] == null
+    /** When a forwarded key was played on its projector (show clock), so a take keeps its timing. */
+    private var keyAt = -1L
+    private fun keyTime(): Long { val now = svc.showMs(); return if (keyAt > 0 && kotlin.math.abs(now - keyAt) < 2000) keyAt else now }
     @Synchronized fun kinectEngaged(unit:String) {
         if(coordinator==svc.store.unitId)controlWall=unit
         else forwardAsync(mapOf("action" to "control_wall","unit" to unit))
     }
     @Synchronized fun needsSurfaceLabel(id:String)=active && surface(id).label.isBlank()
-    @Synchronized fun labelSurface(id:String,label:String) { if(active)surface(id).label=label.take(80) }
+    @Synchronized fun labelSurface(id:String,label:String,legacyPrefix:String?=null) {
+        if(!active)return
+        surface(id).label=label.take(80)
+        if(previewContext && id.startsWith("midi:")) {
+            if(coordinator!=svc.store.unitId) { forwardAsync(mapOf("action" to "controller_connect","source" to id,"label" to label,"legacy_prefix" to legacyPrefix.orEmpty()));return }
+            controllers.connect(id,label)
+        }
+        if(previewContext && legacyPrefix!=null) {
+            val legacy=runCatching { MiniJson.obj(profiles.readText())[legacyPrefix] as? Map<*,*> }.getOrNull()
+            controllers.migrate(id,legacyPrefix,legacy)
+            if(controllers.takeProfileChange())persistControllers()
+        }
+    }
     @Synchronized fun surfacePage(id:String)=surface(id).page
     @Synchronized fun surfacePart(id: String) = surface(id).part
     @Synchronized fun kinectCommand(source:String, key: Int) {
         if(coordinator!=svc.store.unitId)forwardAsync(mapOf("action" to "kinect_command","source" to source,"key" to key.toString()))
-        else command(surface(source),key)
+        else command(surface(source).also { it.part=selected },key)
     }
     private fun command(s: Surface, key: Int) {
         if(s.page==1) {
@@ -307,8 +492,10 @@ class InstrumentHub(private val svc: AgentService) {
             return
         }
         when(key) {
-            0 -> s.part = (s.part+1)%4
-            1 -> s.part = (s.part+3)%4
+            0,1 -> {
+                val part=((if(previewContext)selected else s.part)+if(key==0)1 else 3)%4
+                if(previewContext)handle("POST",mapOf("action" to "select","part" to "$part","source" to s.id,"_preview" to "1")) else s.part=part
+            }
             2 -> if (timeline.running) transportStop() else { timeline.start(svc.showMs()+300); cursor=timeline.startMs }
             3 -> toggleRecord()
             4 -> { history.undo(); revision++; sound.configure(session) }
@@ -331,6 +518,11 @@ class InstrumentHub(private val svc: AgentService) {
     }
     private fun saveCheckpoint(name: String): String {
         require(name.length<=80)
+        if(previewContext) {
+            held.values.forEach { recordRelease(it,svc.showMs()) }
+            if(name.isNotBlank())edit { it.copy(name=name) }
+            previewId=previewLibrary.save(session,previewId);previewSaved=session;savedRevision=-1;persist();return previewId!!
+        }
         held.values.forEach { recordRelease(it,svc.showMs()) }
         if (name.isNotBlank()) edit { it.copy(name=name) }
         persist()
@@ -343,27 +535,35 @@ class InstrumentHub(private val svc: AgentService) {
     private fun forwardAsync(q: Map<String,String>) {
         if(closed)return
         val addr=svc.store.addrOf(coordinator) ?: return
-        try { inputIo.execute { Peers.request(addr,"POST","/api/instrument",1000,form(q).toByteArray()) } }
+        try { inputIo.execute { Peers.request(addr,"POST","/api/instrument",1000,form((if(previewContext && "_preview" !in q)q+("_preview" to "1") else q)+("_ack" to "1")).toByteArray()) } }
         catch (_:java.util.concurrent.RejectedExecutionException) {
             inputIo.queue.clear()
-            inputIo.execute { Peers.request(addr,"POST","/api/instrument",1000,form(mapOf("action" to "disconnect","source" to q["source"].orEmpty())).toByteArray()) }
+            inputIo.execute { Peers.request(addr,"POST","/api/instrument",1000,form(mapOf("action" to "disconnect","source" to q["source"].orEmpty(),"_preview" to if(previewContext)"1" else "0")).toByteArray()) }
             error="input connection is too slow"
         }
     }
     fun handle(method: String, q: Map<String,String>, peerUnit: String? = null): Reply {
+        if(method=="POST" && q["action"]=="open" && q["_preview"]!="1" && (!active || coordinator==svc.store.unitId))switchContext(false)
+        if(previewContext && q["_preview"]!="1" && q["action"] !in listOf("sync","live"))return Reply(409,MiniJson.write(mapOf("ok" to false,"error" to "preview active")))
         if(method=="GET" && active && coordinator!=svc.store.unitId) {
             val addr=svc.store.addrOf(coordinator) ?: return Reply(503,"{}")
             val source=q["source"]?.let { "?source="+URLEncoder.encode(it,"UTF-8") }.orEmpty()
-            val r=Peers.request(addr,"GET","/api/instrument$source",1500)
+            val r=Peers.request(addr,"GET",(if(previewContext)"/api/instrument/preview" else "/api/instrument")+source,1500)
             return Reply(if(r.code<0)503 else r.code,r.text)
         }
         if (method == "GET") return synchronized(this) { q["source"]?.takeIf { it.startsWith("touch:") }?.let { surface(it).seenMs=svc.showMs() }; Reply(200, MiniJson.write(snapshot())) }
         if (method != "POST") return Reply(405,"{}")
         val action=q["action"] ?: "open"
         if(action=="close" && !active)return Reply(200,"{\"ok\":true}")
+        if (active && coordinator != svc.store.unitId && action=="close") {
+            // A host that restarted has nothing to close and says ok: leave here anyway.
+            svc.store.addrOf(coordinator)?.let { Peers.request(it,"POST",if(previewContext)"/api/instrument/preview" else "/api/instrument",2000,form(q).toByteArray()) }
+            synchronized(this) { if(active && coordinator!=svc.store.unitId)leave() }
+            return Reply(200,"{\"ok\":true}")
+        }
         if (active && coordinator != svc.store.unitId && action !in listOf("sync", "live", "open")) {
             val addr=svc.store.addrOf(coordinator) ?: return Reply(503,"{\"error\":\"instrument host unavailable\"}")
-            val r=Peers.request(addr,"POST","/api/instrument",2000,form(q).toByteArray()); return Reply(if(r.code<0)503 else r.code,r.text)
+            val r=Peers.request(addr,"POST",if(previewContext)"/api/instrument/preview" else "/api/instrument",2000,form(q).toByteArray()); return Reply(if(r.code<0)503 else r.code,r.text)
         }
         return synchronized(this) {
             try {
@@ -374,22 +574,30 @@ class InstrumentHub(private val svc: AgentService) {
                     if(live["run"]==order.run && seq>receivedLive) { receivedLive=seq; remoteHeld=readHeld(live["held"]) }
                     return@synchronized Reply(200,"{\"ok\":true}")
                 }
-                if (action=="open" && active && coordinator != svc.store.unitId) { openScreen(); return@synchronized Reply(200,MiniJson.write(snapshot())) }
+                if (action=="open" && active && coordinator != svc.store.unitId) { openScreen(); return@synchronized Reply(200,snapshot()) }
                 if (!active) begin()
                 val source=q["source"] ?: "touch"
                 val s=surface(source); s.seenMs=svc.showMs()
                 fun number(k:String, default:Double?=null):Double = q[k]?.toDoubleOrNull()?.also { require(it.isFinite()) } ?: default ?: error("$k required")
                 fun integer(k:String, default:Int?=null):Int = number(k,default?.toDouble()).let { require(it==it.toInt().toDouble()); it.toInt() }
                 val p=integer("part",s.part).also { require(it in 0..3) }
+                if(previewContext && previewCommand(action,q,p))return@synchronized Reply(200,snapshot()+mapOf("ok" to true))
                 when(action) {
-                    "open" -> open()
+                    "open" -> open(previewContext)
                     "close" -> { transportStop(); showScreens=false; active=false; stopAt=svc.showMs()+2000; svc.roomAudio.instrumentFeed(null); Synth.captureInstrumentBuses(false); sound.stop(); kinect.stop(); usb.stop(); main.post { InstrumentActivity.current?.finish() } }
+                    "start" -> if(!timeline.running) { timeline.start(svc.showMs()+180);cursor=timeline.startMs }
                     "play" -> if (timeline.running) transportStop() else { timeline.start(svc.showMs()+300); cursor=timeline.startMs }
                     "record" -> toggleRecord()
                     "note" -> { s.part=p; note(source,integer("pitch"),number("velocity",.8)) }
                     "disconnect" -> disconnect(source)
-                    "midi" -> midi(source,integer("status"),integer("a"),integer("b"))
-                    "select" -> { s.part=p; selected=p }
+                    "midi" -> { q["heard"]?.takeIf { it != svc.store.unitId && svc.store.isMember(it) }?.let { heardOn[source] = it } ?: heardOn.remove(source)
+                        q["label"]?.let { surface(source).label=it.take(80) }
+                        keyAt = q["at"]?.toLongOrNull() ?: -1L
+                        try { midi(source,integer("status"),integer("a"),integer("b")) } finally { keyAt = -1L } }
+                    "select" -> { s.part=p; selected=p
+                        surfaces.values.forEach { it.part=p;it.pots.clear() }
+                        if(previewContext) { controllers.focusChanged();syncControllerParts();lastSync=0 } }
+
                     "view" -> { val v=q["view"] ?: "jam"; require(v in listOf("jam","compose","shape")); view=v }
                     "visual" -> edit { it.copy(visual=q["visual"] ?: "structure") }
                     "pattern" -> timeline.request(integer("pattern"),maxOf(svc.showMs(),cursor),session.bpm)
@@ -402,7 +610,8 @@ class InstrumentHub(private val svc: AgentService) {
                             c.copy(notes=if(exists)c.notes.filterNot { it.pitch==pitch && it.tick==tick } else (c.notes+Note(tick,integer("length",24),pitch)).takeLast(512))
                         }
                     }
-                    "parameter" -> { s.part=p; setParameter(source,Parameter.valueOf(q["parameter"].orEmpty().uppercase()),number("value")) }
+                    "parameter" -> { s.part=p; val parameter=Parameter.valueOf(q["parameter"].orEmpty().uppercase());setParameter(source,parameter,number("value"))
+                        if(previewContext && !source.startsWith("midi:"))controllers.parameterChanged(parameter) }
                     "patch" -> { val patch=integer("patch"); require(if(p==0)patch==258 else patch in 0..256); partEdit(p) { it.copy(patch=patch) } }
                     "mute" -> partEdit(p) { it.copy(muted=!it.muted) }
                     "solo" -> partEdit(p) { it.copy(solo=!it.solo) }
@@ -410,8 +619,8 @@ class InstrumentHub(private val svc: AgentService) {
                     "bars" -> { val bars=integer("bars"); edit { it.copy(patterns=it.patterns.toMutableList().also { pats -> pats[timeline.pattern]=pats[timeline.pattern].copy(bars=bars) }) } }
                     "grid" -> edit { it.copy(grid=integer("grid")) }
                     "tempo" -> { require(!timeline.running) { "stop before changing tempo" }; edit { it.copy(bpm=integer("bpm")) } }
-                    "undo" -> { stopNotes(); if(history.undo()) { revision++; sound.configure(session) } }
-                    "redo" -> { stopNotes(); if(history.redo()) { revision++; sound.configure(session) } }
+                    "undo" -> if(previewContext)previewUndo(false) else { stopNotes(); if(history.undo()) { revision++; sound.configure(session) } }
+                    "redo" -> if(previewContext)previewUndo(true) else { stopNotes(); if(history.redo()) { revision++; sound.configure(session) } }
                     "save" -> saveCheckpoint(q["name"].orEmpty())
                     "load" -> {
                         val id=q["id"].orEmpty(); require(Regex("take-[0-9]+").matches(id))
@@ -425,12 +634,22 @@ class InstrumentHub(private val svc: AgentService) {
                     "kinect" -> if(q["on"]=="0")kinect.stop() else kinect.start()
                     else -> error("unknown instrument action")
                 }
-                Reply(200,MiniJson.write(snapshot()+mapOf("ok" to true)))
+                if(q["_ack"]=="1" && action in listOf("midi","note","parameter","disconnect"))Reply(200,mapOf("ok" to true,"show_ms" to svc.showMs(),"revision" to revision)) else Reply(200,snapshot()+mapOf("ok" to true))
             } catch(e:Exception) { Reply(400,MiniJson.write(mapOf("ok" to false,"error" to (e.message ?: "invalid control")))) }
         }
     }
     @Synchronized fun snapshot(): Map<String,Any?> = linkedMapOf(
         "run" to runId,"run_born" to runBorn,"live_sequence" to liveSequence,"sync_sequence" to syncSequence,"active" to active,"leader" to coordinator,"control_wall" to controlWall,"show_ms" to svc.showMs(),"revision" to revision,
+        "sound_origin" to if(previewContext)PreviewSong.json(previewOrigin) else null,
+        "preview" to previewContext,"preview_song" to if(previewContext)PreviewSong.json(session) else null,
+        "demos" to if(previewContext)previewLibrary.demos()+PreviewJams.catalogue() else emptyList<Any>(),
+        "focused_module" to focusedModule,"focused_effect" to focusedEffect,
+        "output" to "room","bar_states" to timeline.barState(session,svc.showMs()),
+        "voice_settings" to PreviewSong.settings(session),"can_undo" to history.canUndo,"can_redo" to history.canRedo,
+        "controllers" to if(previewContext)controllers.snapshot() else emptyList<Any>(),
+        "capabilities" to mapOf("reset_sound" to previewContext,"preview_version" to 2,"room" to true,"midi" to true,"glide_parts" to session.parts.mapIndexedNotNull { i,p ->if(i>0 && p.patch<128)i else null }),
+        "songs" to if(previewContext)previewLibrary.list().map { mapOf("id" to it.id,"name" to it.name,"modified" to it.modified) } else emptyList<Any>(),
+        "song_id" to previewId,"dirty" to (previewContext && session!=previewSaved),
         "session" to session.json(),"running" to timeline.running,"start_ms" to timeline.startMs,"pattern" to timeline.pattern,
         "pending" to timeline.pending,"switch_ms" to timeline.switchMs,"recording" to recording,"view" to view,"selected" to selected,
         "screens" to showScreens,"epoch" to screenEpoch,"error" to error,"hint" to hint,
@@ -453,19 +672,22 @@ class InstrumentHub(private val svc: AgentService) {
         val previousRun=order.run
         if(!order.accept(o["run"] as? String ?: leader,(o["run_born"] as? Number)?.toLong() ?: 0L,seq))return
         if(previousRun!=order.run)receivedLive=-1
-        val new=Session.decode(MiniJson.write(o["session"]))
+        val isPreview=o["preview"]==true
+        if(isPreview!=previewContext)switchContext(isPreview)
+        val new=if(isPreview)PreviewSong.decode(MiniJson.write(o["preview_song"])) else Session.decode(MiniJson.write(o["session"]))
+        if(isPreview)previewOrigin=(o["sound_origin"] as? Map<*,*>)?.let { runCatching { SoundReset.capture(PreviewSong.decode(MiniJson.write(it))) }.getOrNull() } ?: SoundReset.recover(new,null,null)
         if(o["active"]!=true) {
             coordinator=leader; lastLeaderSeen=svc.showMs(); error=""; history.replace(new)
-            timeline.stop(); active=false; stopAt=svc.showMs()+2000; recording=false; showScreens=false
-            usb.stop(); kinect.stop(); sound.stop(); svc.roomAudio.instrumentFeed(null); Synth.captureInstrumentBuses(false)
-            main.post { InstrumentActivity.current?.finish() }
+            leave()
             return
         }
-        if(!active) { sound.start(); sound.configure(new); active=true; attachRoomOutput(); usb.start(); startTimer(); if(svc.cluster.kinectSource())kinect.start() }
+        val joining=!active
+        if(!active) { sound.start(); sound.configure(new); active=true; attachRoomOutput(); usb.start(); startTimer();  }
         coordinator=leader; lastLeaderSeen=svc.showMs(); error=""
+        if(joining)svc.bluetooth.instrumentInputs().forEach { (id,label) ->labelSurface(id,label) }
         controlWall=o["control_wall"] as? String ?: leader
         val wasRunning=timeline.running; val oldStart=timeline.startMs
-        if(new!=session) { history.replace(new); sound.configure(new) }
+        if(new!=session) { val old=session;history.replace(new);timeline.syncBars(old,new,svc.showMs());sound.configure(new);if(previewContext) { previewEvents.clear();cursor=maxOf(svc.showMs(),timeline.startMs) } }
         val run=o["running"]==true; val start=(o["start_ms"] as Number).toLong(); val pat=(o["pattern"] as Number).toInt()
         if(run && (!wasRunning || start!=oldStart)) { sound.release(); timeline.start(start,pat)
             val barMs=240000.0/new.bpm
@@ -474,7 +696,13 @@ class InstrumentHub(private val svc: AgentService) {
         if(!run) timeline.request(pat,svc.showMs(),new.bpm)
         val pending=(o["pending"] as? Number)?.toInt()
         if(pending!=null && timeline.pending!=pending) timeline.request(pending,(o["switch_ms"] as Number).toLong()-1,new.bpm)
+        if(previewContext)timeline.restoreBarState(o["bar_states"] as? List<*> ?: emptyList<Any>(),svc.showMs())
+        focusedModule=o["focused_module"] as? String ?: "main";focusedEffect=o["focused_effect"] as? String ?: "delay"
         view=o["view"] as? String ?: "jam"; selected=(o["selected"] as? Number)?.toInt()?.coerceIn(0,3) ?:0
+        remoteControllerRules=(o["controllers"] as? List<*>)?.mapNotNull { raw ->val d=raw as? Map<*,*> ?: return@mapNotNull null;val id=d["id"] as? String ?: return@mapNotNull null;id to d }?.toMap().orEmpty()
+        remoteControllerParts=(o["controllers"] as? List<*>)?.mapNotNull { raw -> val d=raw as? Map<*,*> ?: return@mapNotNull null
+            val id=d["id"] as? String ?: return@mapNotNull null; val part=(d["part"] as? Number)?.toInt() ?: return@mapNotNull null;id to part
+        }?.toMap().orEmpty()
         recording=o["recording"]==true
         showScreens=o["screens"]==true; screenEpoch=(o["epoch"] as? Number)?.toLong() ?:0
         if(showScreens)openScreen() else main.post { InstrumentActivity.current?.finish() }
@@ -486,14 +714,87 @@ class InstrumentHub(private val svc: AgentService) {
             val id=item["id"] as? String ?: return@forEach
             val surface=surface(id); surface.part=(item["part"] as? Number)?.toInt()?.coerceIn(0,3) ?:0
             surface.command=item["command"]==true
+            surface.learnTrigger=item["learning"]==true
         }
+    }
+    private fun playScheduled(e:MusicalEvent,now:Long) {
+        val part=session.parts[e.part];val at=if(previewContext)-1 else scheduledAt(e.atMs,now)
+        if(e.parameter!=null) { if(e.parameter!=Parameter.AZIMUTH)sound.apply(e.part,e.parameter!!,e.value,part,session.bpm,at) }
+        else if(e.pitch==-2)sound.release(e.part,at,live=false)
+        else if(roomOutput || route(e)==svc.store.unitId)sound.note(e.part,e.pitch,e.velocity,at)
+    }
+    private fun syncControllerParts() {
+        controllers.snapshot().forEach { d -> val id=d["id"] as String;val part=d["part"] as Int
+            surfaces[id]?.part=part
+            surfaces.filterKeys { it.startsWith("$id/c") }.values.forEach { it.part=part }
+        }
+    }
+    private fun previewUndo(redo:Boolean) {
+        val old=session;val target=(if(redo)history.redoTarget else history.undoTarget) ?: return
+        val barsOnly=old.copy(patterns=old.patterns.mapIndexed { pi,p ->p.copy(clips=p.clips.mapIndexed { ci,c ->c.copy(mutedBars=target.patterns[pi].clips[ci].mutedBars) }) })==target
+        if(!barsOnly) { controllers.silence();stopNotes() }
+        if(!(if(redo)history.redo() else history.undo()))return
+        timeline.syncBars(old,session,svc.showMs());previewEvents.clear();cursor=maxOf(svc.showMs(),timeline.startMs);revision++;sound.configure(session)
+    }
+    private fun previewCommand(action:String,q:Map<String,String>,p:Int):Boolean {
+        fun int(k:String,default:Int=0)=q[k]?.toInt() ?: default
+        val now=svc.showMs()
+        val old=session
+        when(action) {
+            "new","starter" -> { val next=if(action=="new")Session() else previewLibrary.starter(q["demo"] ?: "french_house");controllers.silence();transportStop();history.replace(next);previewOrigin=SoundReset.capture(next);timeline.request(0,now,next.bpm);previewId=null;previewSaved=if(action=="new")next else null;revision++;sound.configure(session);persist() }
+            "save","save_as" -> { val name=q["name"].orEmpty().trim();require(name.isNotEmpty());edit { it.copy(name=name) };previewId=previewLibrary.save(session,if(action=="save_as")null else previewId);previewSaved=session;savedRevision=-1;persist() }
+            "load" -> { val id=q["id"].orEmpty();val next=previewLibrary.load(id);controllers.silence();transportStop();history.replace(next);previewOrigin=SoundReset.capture(next);timeline.request(0,now,next.bpm);previewId=id;previewSaved=next;revision++;sound.configure(session);persist() }
+            "controller_connect" -> labelSurface(q["source"].orEmpty(),q["label"].orEmpty(),q["legacy_prefix"]?.takeIf { it.isNotEmpty() })
+            "controller_assign" -> { controllers.assign(q["id"].orEmpty(),int("target",-1).takeIf { it>=0 });syncControllerParts();persistControllers() }
+            "controller_trigger" -> { controllers.trigger(q["id"].orEmpty(),q["stage"] ?: "learn");persistControllers() }
+            "controller_action" -> { controllers.learnAction(q["id"].orEmpty(),q["control"]?.takeIf { it.isNotEmpty() });persistControllers() }
+            "focus" -> { focusedModule=q["module"] ?: "main";require(focusedModule in listOf("main","envelope","filter","voice","effects","mix"));focusedEffect=q["effect"] ?: "delay";require(focusedEffect in listOf("drive","chorus","delay","reverb"));view=q["view"]?.takeIf { it in listOf("jam","shape","compose") } ?: "shape";lastSync=0 }
+            "controller_learn" -> { controllers.learn(q["id"].orEmpty(),q["parameter"]?.takeIf { it.isNotEmpty() }?.let { Parameter.valueOf(it.uppercase()) });persistControllers() }
+            "reset_sound" -> {
+                val scope=q["scope"] ?: "part";require(scope in listOf("part","all"))
+                val next=SoundReset.restore(session,previewOrigin,if(scope=="all")null else p)
+                if(next!=session) { edit { next };previewEvents.clear();cursor=maxOf(now,timeline.startMs);sound.release(if(scope=="all")null else p);Parameter.values().filter { it!=Parameter.AZIMUTH }.forEach(controllers::parameterChanged) }
+            }
+            "bar_mute" -> { val b=int("bar");require(b in 0 until session.patterns[timeline.pattern].bars);clipEdit(timeline.pattern,p) { it.copy(mutedBars=if(b in it.mutedBars)it.mutedBars-b else it.mutedBars+b) } }
+            "clear_solos" -> edit { it.copy(parts=it.parts.map { part ->part.copy(solo=false) }) }
+            "bypass" -> { val fx=InstrumentEffect.valueOf(q["effect"].orEmpty().uppercase());partEdit(p) { it.copy(bypassedEffects=if(fx in it.bypassedEffects)it.bypassedEffects-fx else it.bypassedEffects+fx) } }
+            "voice" -> { require(p>0);require(int("glide_ms")==0 || session.parts[p].patch<128) { "glide requires a subtractive sound" };val v=session.parts[p].voice;partEdit(p) { it.copy(voice=VoiceSettings(q["mode"]?.let { VoiceMode.valueOf(it.uppercase()) } ?: v.mode,int("glide_ms",v.glideMs),q["overlap_only"]?.let { it=="1" } ?: v.overlapOnly)) } }
+            "edit_note" -> { val index=int("index",-1);val n=session.patterns[timeline.pattern].clips[p].notes.getOrNull(index)
+                edit { SongEdits.note(it,timeline.pattern,p,index,int("tick",n?.tick ?: 0),int("length",n?.length ?:24),int("pitch",n?.pitch ?:60),q["velocity"]?.toDouble() ?: n?.velocity ?: .8,q["remove"]=="1") } }
+            "delete_notes" -> { val indices=q["indices"].orEmpty().split(',').map { it.toInt() }.toSet();val clip=session.patterns[timeline.pattern].clips[p];require(indices.isNotEmpty()&&indices.all { it in clip.notes.indices });clipEdit(timeline.pattern,p) { it.copy(notes=it.notes.filterIndexed { i,_ ->i !in indices }) } }
+            "clear" -> { val scope=q["scope"] ?: "bars";val a=int("from_bar");val count=int("bars",1)
+                val next=SongEdits.clear(session,timeline.pattern,p,scope,a,count)
+                held.values.filter { (scope=="pattern" || it.part==p) && (scope!="bars" || it.tick in a*BAR until (a+count)*BAR) }.forEach { it.capture=false }
+                edit { next }
+            }
+            "stop" -> { controllers.silence();transportStop() }
+            else -> return false
+        }
+        if(action in listOf("bar_mute","clear","edit_note","delete_notes","voice","load","new","starter")) {
+            timeline.syncBars(old,session,now);previewEvents.clear();cursor=maxOf(now,timeline.startMs)
+            if(action in listOf("clear","edit_note","delete_notes","voice"))sound.release(if(action=="clear" && q["scope"]=="pattern")null else p,live=false)
+        }
+        return true
     }
     @Synchronized private fun pump() {
         if(closed)return
         val now=svc.showMs()
+        if(previewContext && coordinator==svc.store.unitId)controllers.pump()
+        if(previewContext && coordinator!=svc.store.unitId)for((id,s) in surfaces) {
+            val base=id.substringBeforeLast("/c",id)
+            val rules=remoteControllerRules[base]
+            if((rules?.get("trigger") as? List<*>)?.size==2 && s.updateTrigger(now) && s.command) {
+                listOf(s.triggerA,s.triggerB).forEach { pitch ->s.held.remove(pitch)?.let { sound.note(it.first,pitch,0.0,live=true) } }
+            }
+        }
         if(!active && now>stopAt) { coordinator=""; ticker?.cancel(false); timerStarted=false; return }
+        if(active)publishWall(now)
         roomSession=session; roomOrigin=timeline.startMs; roomPattern=timeline.pattern
         if(active && coordinator!=svc.store.unitId && now-lastLeaderSeen>3000) {
+            if(now-lastLeaderSeen>HOST_GONE_MS) {
+                AgentLog.add("instrument: host $coordinator silent for ${(now-lastLeaderSeen)/1000} s, closed here")
+                leave(); error=""; return
+            }
             if(timeline.running) { timeline.stop(); sound.release() }
             remoteHeld=emptyList(); recording=false; error="instrument host disconnected"; return
         }
@@ -502,17 +803,13 @@ class InstrumentHub(private val svc: AgentService) {
             if(timeline.running) {
                 val from=maxOf(cursor,now-30)
                 if(end>from) for(e in timeline.events(session,from,end)) {
-                    val part=session.parts[e.part]
-                    if(e.parameter!=null) {
-                        val parameter = e.parameter!!
-                        if(parameter!=Parameter.AZIMUTH) sound.apply(e.part,parameter,e.value,part,session.bpm,scheduledAt(e.atMs,now))
-                    } else if(e.pitch==-2) sound.release(e.part,scheduledAt(e.atMs,now))
-                    else if(roomOutput || route(e)==svc.store.unitId) sound.note(e.part,e.pitch,e.velocity,scheduledAt(e.atMs,now))
+                    if(previewContext)previewEvents.add(e) else playScheduled(e,now)
                 }
                 cursor=maxOf(cursor,end); timeline.settle(now)
             }
+            if(previewContext)while((previewEvents.peek()?.atMs ?: Long.MAX_VALUE)<=now)playScheduled(previewEvents.remove(),now)
             if(coordinator==svc.store.unitId) {
-                for(s in surfaces.values) if(s.updateTrigger(now)) {
+                for(s in surfaces.values) if(!previewContext && s.updateTrigger(now)) {
                     held.filterKeys { it.startsWith("${s.id}:") }.values.filter { it.pitch==s.triggerA || it.pitch==s.triggerB }.forEach { it.capture=false }
                     disconnect(s.id)
                 }
@@ -526,13 +823,19 @@ class InstrumentHub(private val svc: AgentService) {
             if(active && (timeline.running || held.isNotEmpty()))svc.lamp.touch("instrument"); persist(); lastSave=now }
         if(coordinator==svc.store.unitId && now-lastSync>250) {
             lastSync=now; syncSequence++
-            val payload=form(mapOf("action" to "sync","data" to PackedSnapshot.encode(MiniJson.write(snapshot()))))
-            for(member in members().filter { it.unitId!=svc.store.unitId }) {
-                val gate=busy.getOrPut(member.unitId) { AtomicBoolean() }
-                if(gate.compareAndSet(false,true)) io.execute {
-                    try { val addr=svc.store.addrOf(member.unitId); if(addr!=null) Peers.request(addr,"POST","/api/instrument/sync",1500,payload.toByteArray()) }
-                    finally { gate.set(false) }
-                }
+            // Encoded off the hub's lock: keys wait for that lock, and packing the session took long on a busy unit.
+            val snap=snapshot(); val targets=members().filter { it.unitId!=svc.store.unitId }
+            if(targets.isNotEmpty() && syncing.compareAndSet(false,true)) io.execute {
+                try {
+                    val payload=form(mapOf("action" to "sync","data" to PackedSnapshot.encode(MiniJson.write(snap)))).toByteArray()
+                    for(member in targets) {
+                        val gate=busy.getOrPut(member.unitId) { AtomicBoolean() }
+                        if(gate.compareAndSet(false,true)) io.execute {
+                            try { val addr=svc.store.addrOf(member.unitId); if(addr!=null) Peers.request(addr,"POST","/api/instrument/sync",1500,payload) }
+                            finally { gate.set(false) }
+                        }
+                    }
+                } finally { syncing.set(false) }
             }
         }
     }
@@ -550,6 +853,8 @@ class InstrumentHub(private val svc: AgentService) {
         return candidates[(az*(candidates.size-1)).toInt().coerceIn(0,candidates.lastIndex)].unitId
     }
     companion object {
+        /** A follower that hears nothing from its host this long stops following (snapshots come every 250 ms). */
+        const val HOST_GONE_MS = 20_000L
         fun form(q:Map<String,String>)=q.entries.joinToString("&") { "${URLEncoder.encode(it.key,"UTF-8")}=${URLEncoder.encode(it.value,"UTF-8")}" }
     }
 }

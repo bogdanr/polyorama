@@ -10,6 +10,7 @@ import io.github.bogdanr.polyorama.core.kinect.BodyFrame.Staples
 import io.github.bogdanr.polyorama.core.kinect.BodySnap
 import io.github.bogdanr.polyorama.core.paint.Brush
 import io.github.bogdanr.polyorama.core.paint.ClapDetector
+import io.github.bogdanr.polyorama.core.paint.Framing
 import io.github.bogdanr.polyorama.core.paint.Palette
 import io.github.bogdanr.polyorama.core.paint.PenPlane
 import io.github.bogdanr.polyorama.core.paint.HeardClaps
@@ -52,7 +53,10 @@ class PaintGame(private val svc: AgentService) {
     /** Per person, the point index of the hand that paints (latched while it paints). */
     private val brushHand = HashMap<Int, Int>()
     private val heardClaps = HeardClaps()
-    private val sfx = PaintSfx().apply { onPlay = { at, ms -> heardClaps.playing(at, ms) } }
+    private val sfx = PaintSfx().apply {
+        onPlay = { at, ms -> heardClaps.playing(at, ms) }
+        onStrike = { heardClaps.struck(it) }
+    }
     private val ear by lazy { ClapEar(svc.kinect) }
     private var heard = 0; private var savesHeard = 0; private var savedAtHeard = 0L; private var undosHeard = 0; private var picksHeard = 0
     private var splatsHeard = 0; private var flungHeard = 0
@@ -173,7 +177,7 @@ class PaintGame(private val svc: AgentService) {
         if (s.picks != picksHeard) { picksHeard = s.picks; sfx.picked() }
         if (s.splats != splatsHeard) { splatsHeard = s.splats; sfx.splat(s.splatPower) }
         if (s.flung != flungHeard) { flungHeard = s.flung; sfx.patter() }
-        while (true) { val n = s.notes.removeFirstOrNull() ?: break; sfx.note(n.pitch, n.vel) }
+        while (true) { val n = s.notes.removeFirstOrNull() ?: break; sfx.note(n.pitch, n.vel, n.inst) }
     }
 
     /** Both hands above the head (room y is up). */
@@ -185,7 +189,7 @@ class PaintGame(private val svc: AgentService) {
 
     /**
      * Writes the canvas the renderer read back ([rgba], bottom row first, [w] x [h]) as a PNG, off
-     * the GL thread.
+     * the GL thread, cropped round what was painted ([Framing]).
      */
     fun save(rgba: ByteBuffer, w: Int, h: Int) {
         Thread({
@@ -195,17 +199,41 @@ class PaintGame(private val svc: AgentService) {
                 raw.copyPixelsFromBuffer(rgba)
                 val bmp = Bitmap.createBitmap(raw, 0, 0, w, h, Matrix().apply { preScale(1f, -1f) }, false)
                 raw.recycle()
+                val c = crop(bmp)
+                val framed = if (c[0] == 0 && c[1] == 0 && c[2] == w && c[3] == h) bmp
+                    else Bitmap.createBitmap(bmp, c[0], c[1], c[2] - c[0], c[3] - c[1]).also { bmp.recycle() }
                 val dir = File(svc.filesDir, ARTWORKS).apply { mkdirs() }
                 val name = "paint-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".png"
-                File(dir, name).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                bmp.recycle()
+                File(dir, name).outputStream().use { framed.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                AgentLog.add("paint: saved $name (${framed.width}x${framed.height} of ${w}x$h)")
+                framed.recycle()
                 savedCount++
                 lastSaved = name
-                AgentLog.add("paint: saved $name")
             } catch (t: Throwable) {
                 io.github.bogdanr.polyorama.agent.CrashLog.caught("paint save", t)
             }
         }, "paint-save").start()
+    }
+
+    /** The frame round [bmp]'s lit pixels (any channel above [LIT]). */
+    private fun crop(bmp: Bitmap): IntArray {
+        val w = bmp.width; val h = bmp.height
+        val row = IntArray(w)
+        var minX = w; var minY = h; var maxX = -1; var maxY = -1
+        for (y in 0 until h) {
+            bmp.getPixels(row, 0, w, 0, y, w, 1)
+            var first = -1; var last = -1
+            for (x in 0 until w) {
+                val p = row[x]
+                if ((p shr 16 and 0xFF) > LIT || (p shr 8 and 0xFF) > LIT || (p and 0xFF) > LIT) { if (first < 0) first = x; last = x }
+            }
+            if (first < 0) continue
+            if (y < minY) minY = y
+            maxY = y
+            if (first < minX) minX = first
+            if (last > maxX) maxX = last
+        }
+        return Framing.frame(minX, minY, maxX, maxY, w, h)
     }
 
     // ---- demo: a ghost paints every brush ----------------------------------------------------------
@@ -244,8 +272,6 @@ class PaintGame(private val svc: AgentService) {
             Move(Brush.WEB, c[3], 1600) { u -> at(0.15f + 0.4f * u, 0.66f + 0.05f * kotlin.math.sin(u * 9f + 1f), true) },
             // a rising zigzag through the scale, bottom middle
             Move(Brush.MUSIC, c[5], 3000) { u -> at(0.65f + 0.5f * u, 0.82f - 0.6f * (if (u < 0.5f) u * 2 else 2 - u * 2) * 0.6f, true) },
-            // stamps along a slow arc, bottom right
-            Move(Brush.STAMPS, Palette.RAINBOW, 2400) { u -> at(1.25f + 0.4f * u, 0.7f - 0.12f * kotlin.math.sin(u * 3.1416f), true) },
             // the eraser through the figure eight
             Move(Brush.ERASER, c[0], 900) { u -> at(0.2f + 0.25f * u, 0.18f + 0.16f * u, true) },
         )
@@ -301,6 +327,8 @@ class PaintGame(private val svc: AgentService) {
             "painters" to studio.painters.size,
             "brushes" to studio.painters.values.map { it.brush.id },
             "mirror_ways" to studio.mirrorWays,
+            "music" to Json.obj("beads" to studio.beats.count { it.erasedBy == null }, "on" to studio.loopOn,
+                "playing" to studio.looping(SystemClock.elapsedRealtime())),
             "strokes" to studio.strokes.size, "points" to studio.points,
             "saved" to savedCount, "last_saved" to lastSaved,
             "clear_progress" to Math.round(studio.clearProgress(SystemClock.elapsedRealtime()) * 100) / 100.0,
@@ -315,6 +343,8 @@ class PaintGame(private val svc: AgentService) {
     companion object {
         /** Saved paintings, under the app's files. */
         const val ARTWORKS = "artworks"
+        /** A pixel brighter than this (any channel) is painted, for the save's frame. */
+        const val LIT = 8
         /** Hands this far above the head count as "up", m. */
         const val UP_ABOVE_HEAD = 0.05f
         /** The demo's ghost painter. */

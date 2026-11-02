@@ -8,7 +8,7 @@ package io.github.bogdanr.polyorama.core.bluetooth
  * middle. One framer per device keeps the running status between calls. System common and SysEx
  * are skipped; clock and active sensing too. Not thread-safe: feed it from one thread.
  */
-class MidiFrames {
+class MidiFrames(private val transport:Boolean=false) {
     private var status = 0          // running status (0x80..0xEF), 0 = none
     private val data = IntArray(2)
     private var have = 0
@@ -19,7 +19,7 @@ class MidiFrames {
         for (i in off until off + count) {
             val b = msg[i].toInt() and 0xFF
             when {
-                b >= 0xF8 -> {}                                       // real-time: clock, start, sensing
+                b >= 0xF8 -> { if(transport && b in 0xfa..0xfc)out(b,0,0) }                                       // real-time: clock, start, sensing
                 b == 0xF0 -> { inSysex = true; status = 0 }
                 b == 0xF7 -> inSysex = false
                 b >= 0xF1 -> { status = 0; inSysex = false }          // system common cancels running status

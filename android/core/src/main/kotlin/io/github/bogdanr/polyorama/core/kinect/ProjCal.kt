@@ -106,7 +106,7 @@ data class ProjCal(
             if (t.isNullOrBlank()) return null
             val m = t.split('&').filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
             if (m["v"] != "1") return null
-            fun num(k: String) = m[k]?.toDoubleOrNull()?.takeIf { it.isFinite() }
+            fun num(k: String) = io.github.bogdanr.polyorama.core.text.FastText.double(m[k])?.takeIf { it.isFinite() }
             return ProjCal(
                 m["s"]?.toIntOrNull()?.takeIf { it in -1..1 } ?: return null,
                 num("d") ?: return null, num("fx") ?: return null, num("fy") ?: return null,

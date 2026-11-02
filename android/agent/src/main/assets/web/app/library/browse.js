@@ -8,11 +8,11 @@ import { optShown } from './art.js'
 import { useAdult, R18, R18Toggle } from '../core/adult.js'
 
 export const CATEGORIES = [
-  ['scenes', 'SPARK', 'ux_scenes'], ['music', 'PULSE', 'scene_music'], ['video', 'FILM', 'card_video'],
+  ['scenes', 'SPARK', 'ux_scenes'], ['music', 'PULSE', 'scene_music'], ['instruments', 'WAVES', 'instrument_library'], ['video', 'FILM', 'card_video'],
   ['art', 'EASEL', 'art_title_page'], ['photos', 'FRAME', 'photos_title'], ['stories', 'SPARK', 'ux_stories'],
   ['games', 'PONG', 'web_games_title'], ['light', 'SUN', 'light_title'], ['shows', 'CLOCK', 'ux_shows'], ['apps', 'APP', 'ux_apps'],
 ]
-const categoryLabel = i => ({ scene: 'ux_scenes', ambient: 'ux_scenes', game: 'web_games_title', app: 'ux_apps', art: 'art_title_page', photos: 'photos_title', visual: 'scene_music', video: 'card_video', story: 'ux_stories', show: 'ux_shows' }[i.kind] || 'ux_scenes')
+const categoryLabel = i => ({ scene: 'ux_scenes', ambient: 'ux_scenes', game: 'web_games_title', app: 'ux_apps', art: 'art_title_page', photos: 'photos_title', visual: 'scene_music', video: 'card_video', story: 'ux_stories', show: 'ux_shows', instrument: 'instrument_library' }[i.kind] || 'ux_scenes')
 const itemKind = i => ['pong', 'fight', 'paint'].includes(i.id) ? 'game' : i.kind
 const playable = i => !['system', 'add_app'].includes(i.id) && ['scene', 'ambient', 'game', 'app', 'instrument'].includes(itemKind(i))
 const itemPath = i => i.detailPath || (i.id === 'music' ? 'library/music' : i.id === 'gallery' ? 'library/photos'
@@ -66,7 +66,7 @@ export function Library({ category, actions, roomId, roomName, unit, toast, quer
       if (item.playRequest) {
         const r = await post(item.playRequest.path, item.playRequest.body)
         if (r?.ok === false || r?.error) throw new Error(r.error || r.result)
-        if (id === 'instrument') { location.href = '/instrument/?unit=' + encodeURIComponent(apiContext().unit || ''); return }
+        if (item.id === 'instrument') { location.href = '/instrument/?unit=' + encodeURIComponent(apiContext().unit || ''); return }
       toast(t('web_done')); dispatchEvent(new Event('polyorama-playback')); return
       }
       const path = itemPath(item)

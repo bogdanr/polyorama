@@ -63,6 +63,7 @@ dependencies {
 abstract class WebAssets : DefaultTask() {
     @get:InputDirectory abstract val web: DirectoryProperty
     @get:InputDirectory abstract val res: DirectoryProperty
+    @get:InputDirectory abstract val instrumentRes: DirectoryProperty
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
     @TaskAction
@@ -85,6 +86,10 @@ abstract class WebAssets : DefaultTask() {
             .sortedBy { it.name }
         val json = langs.joinToString(",\n", "{\n", "\n}\n") { dir ->
             val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(dir.resolve("strings.xml"))
+            val instrumentDoc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(instrumentRes.get().asFile.resolve("${dir.name}/strings.xml").takeIf { it.exists() } ?: instrumentRes.get().asFile.resolve("values/strings.xml"))
+            val instrumentNodes=instrumentDoc.getElementsByTagName("string")
+            val ownNames=(0 until doc.getElementsByTagName("string").length).map { (doc.getElementsByTagName("string").item(it) as org.w3c.dom.Element).getAttribute("name") }.toSet()
+            for(i in 0 until instrumentNodes.length) { val item=instrumentNodes.item(i) as org.w3c.dom.Element; if(item.getAttribute("name").startsWith("instrument_") && item.getAttribute("name") !in ownNames)doc.documentElement.appendChild(doc.importNode(item,true)) }
             val nodes = doc.getElementsByTagName("string")
             val entries = (0 until nodes.length).map { i ->
                 val e = nodes.item(i) as org.w3c.dom.Element
@@ -115,6 +120,7 @@ abstract class WebAssets : DefaultTask() {
 val webAssets = tasks.register<WebAssets>("webAssets") {
     web.set(layout.projectDirectory.dir("src/main/assets/web"))
     res.set(layout.projectDirectory.dir("src/main/res"))
+    instrumentRes.set(project(":remote").layout.projectDirectory.dir("src/main/res"))
 }
 
 androidComponents {

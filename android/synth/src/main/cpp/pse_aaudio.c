@@ -29,6 +29,20 @@ static int orate;
 static pthread_t mon;
 static atomic_int mon_run, reopen;
 static _Atomic int64_t frames_rendered;
+/* buffer_bursts 0 = auto: start at one burst and add one per underrun (Oboe's latency tuner). The
+ * HY300 mixes every 20 ms, the HY450 every 40 ms: a fixed size is either too big on one or crackles
+ * on the other. The learned size survives a reopen. */
+static int32_t learned_frames, seen_xruns;
+/* Starting always underruns (the HY450's mixer takes 40 ms at once: p4 went 960 -> 2880 in 0.1 s),
+ * and one CPU spike is not a reason to add latency for good: ignore the first second (and the one
+ * after each grow), then grow only when underruns come back within 30 s (a crackle every 10 s ruins music). */
+static int64_t opened_ns, last_xrun_ns;
+
+static int64_t mono_ns(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000000000LL + t.tv_nsec;
+}
 
 static aaudio_data_callback_result_t on_data(AAudioStream *s, void *user, void *audio, int32_t n) {
     (void)s;
@@ -58,6 +72,10 @@ static int open_stream(void) {
         AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
         AAudioStreamBuilder_setSharingMode(b, AAUDIO_SHARING_MODE_EXCLUSIVE); /* falls back to shared */
     }
+    /* Room for the auto buffer to grow: Android's legacy path otherwise caps it at two bursts (964
+     * frames on a 10 ms mixer, p4 2026-11-02: crackled at the cap). 40 ms; 100 ms made it pick
+     * 960-frame bursts instead of 482. */
+    if (ocfg.buffer_bursts <= 0) AAudioStreamBuilder_setBufferCapacityInFrames(b, orate / 25);
     AAudioStreamBuilder_setDataCallback(b, on_data, NULL);
     AAudioStreamBuilder_setErrorCallback(b, on_error, NULL);
     r = AAudioStreamBuilder_openStream(b, &stream);
@@ -67,8 +85,13 @@ static int open_stream(void) {
         return r;
     }
     int32_t burst = AAudioStream_getFramesPerBurst(stream);
-    int bursts = ocfg.buffer_bursts > 0 ? ocfg.buffer_bursts : 2;
-    AAudioStream_setBufferSizeInFrames(stream, burst * bursts);
+    int bursts = ocfg.buffer_bursts > 0 ? ocfg.buffer_bursts : 1;
+    int32_t want = burst * bursts;
+    if (ocfg.buffer_bursts <= 0 && learned_frames > want) want = learned_frames;
+    AAudioStream_setBufferSizeInFrames(stream, want);
+    seen_xruns = AAudioStream_getXRunCount(stream);
+    opened_ns = mono_ns();
+    last_xrun_ns = 0;
     r = AAudioStream_requestStart(stream);
     if (r != AAUDIO_OK) {
         AAudioStream_close(stream);
@@ -108,6 +131,29 @@ static void *monitor(void *arg) {
                 atomic_store(&reopen, 1);
                 continue;
             }
+        }
+        if (stream && ocfg.buffer_bursts <= 0) {
+            int32_t x = AAudioStream_getXRunCount(stream);
+            int64_t t = mono_ns();
+            int again = 0;
+            if (x > seen_xruns && t - opened_ns > 1000000000LL) {
+                again = last_xrun_ns != 0 && t - last_xrun_ns < 30000000000LL;
+                last_xrun_ns = t;
+            }
+            if (again) {
+                int32_t size = AAudioStream_getBufferSizeInFrames(stream);
+                int32_t cap = AAudioStream_getBufferCapacityInFrames(stream);
+                if (size < cap) {
+                    int32_t next = size + AAudioStream_getFramesPerBurst(stream);
+                    int32_t got = AAudioStream_setBufferSizeInFrames(stream, next > cap ? cap : next);
+                    if (got > 0) learned_frames = got;
+                    LOGI("aaudio underrun: buffer %d -> %d frames", size, got);
+                    /* The bigger buffer fills first (it underran again within 0.1 s on p4): settle again. */
+                    opened_ns = t;
+                    last_xrun_ns = 0;
+                }
+            }
+            seen_xruns = x;
         }
         if (stream) {
             int64_t pos, ns;

@@ -23,27 +23,27 @@ object MiniJson {
         parse(text) as? Map<String, Any?> ?: throw Error("line 1: the top level must be an object { … }")
 
     /** Compact JSON for [v] (maps, lists, strings, numbers, booleans, null). */
-    fun write(v: Any?): String = buildString { emit(v, this) }
+    fun write(v: Any?): String = buildString { emit(v, this, HashMap()) }
 
-    private fun emit(v: Any?, o: StringBuilder) {
+    private fun emit(v: Any?, o: StringBuilder, numbers:MutableMap<Double,String>) {
         when (v) {
             null -> o.append("null")
             is String -> quote(v, o)
             is Boolean -> o.append(v)
             is Double -> if (v.isNaN() || v.isInfinite()) o.append("null")
-                else if (v == Math.floor(v) && Math.abs(v) < 1e15) o.append(v.toLong()) else o.append(v)
-            is Float -> emit(v.toDouble(), o)
+                else if (v == Math.floor(v) && Math.abs(v) < 1e15) o.append(v.toLong()) else o.append(numbers[v] ?: v.toString().also { if(numbers.size<256)numbers[v]=it })
+            is Float -> emit(v.toDouble(), o, numbers)
             is Number -> o.append(v.toString())
             is Map<*, *> -> {
                 o.append('{')
                 var first = true
-                for ((k, x) in v) { if (!first) o.append(','); first = false; quote(k.toString(), o); o.append(':'); emit(x, o) }
+                for ((k, x) in v) { if (!first) o.append(','); first = false; quote(k.toString(), o); o.append(':'); emit(x, o, numbers) }
                 o.append('}')
             }
             is Iterable<*> -> {
                 o.append('[')
                 var first = true
-                for (x in v) { if (!first) o.append(','); first = false; emit(x, o) }
+                for (x in v) { if (!first) o.append(','); first = false; emit(x, o, numbers) }
                 o.append(']')
             }
             else -> quote(v.toString(), o)
@@ -131,8 +131,18 @@ object MiniJson {
         }
 
         fun str(): String {
-            val o = StringBuilder()
             i++
+            // Fast path: no escape before the closing quote (nearly every key and value).
+            run {
+                var j = i
+                while (j < s.length) {
+                    val c = s[j]
+                    if (c == '"') { val r = s.substring(i, j); i = j + 1; return r }
+                    if (c == '\\' || c < ' ') break
+                    j++
+                }
+            }
+            val o = StringBuilder()
             while (true) {
                 if (i >= s.length) fail("unterminated string")
                 val c = s[i++]
@@ -162,7 +172,8 @@ object MiniJson {
             val start = i
             if (s[i] == '-') i++
             while (i < s.length && (s[i].isDigit() || s[i] == '.' || s[i] == 'e' || s[i] == 'E' || s[i] == '+' || s[i] == '-')) i++
-            return s.substring(start, i).toDoubleOrNull() ?: run { i = start; fail("bad number") }
+            // Not toDoubleOrNull: on Android it runs a regex per number (most of a 10 s parse on p4).
+            return try { java.lang.Double.parseDouble(s.substring(start, i)) } catch (_: NumberFormatException) { i = start; fail("bad number") }
         }
     }
 }

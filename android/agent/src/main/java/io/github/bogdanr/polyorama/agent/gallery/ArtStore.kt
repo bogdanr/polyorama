@@ -37,7 +37,10 @@ class ArtStore(private val svc: AgentService) {
     @Volatile private var packs: Map<String, ArtPack> = emptyMap()
 
     fun start() {
-        reload()
+        // Off the main thread: parsing the built-in collections took ~10 s there on p4 and got the
+        // agent killed (ANR) at every cold start. The shelf is empty for those seconds, then the
+        // "art" event brings the menu and web UI up to date.
+        fetchPool.execute { try { reload() } catch (e: Exception) { AgentLog.add("art: load failed: ${e.message}") } }
         svc.store.onChange { es -> if (es.any { it.key.startsWith(Keys.ART) }) fetchPool.execute { sync() } }
         fetchPool.execute { sync() }
     }

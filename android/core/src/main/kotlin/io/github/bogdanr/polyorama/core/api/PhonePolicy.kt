@@ -16,7 +16,7 @@ package io.github.bogdanr.polyorama.core.api
 object PhonePolicy {
     /** Reads a phone needs: the catalogue, the room rail, the launcher state, media, the lamp. */
     val READS: Set<String> = setOf(
-        "/api/instrument", "/api/instrument/tests", "/api/instrument/test.wav", "/api/status", "/api/telemetry", "/api/info", "/api/clock", "/api/events", "/api/audio",
+        "/api/instrument", "/api/instrument/preview", "/api/instrument/preview/capabilities", "/api/instrument/tests", "/api/instrument/test.wav", "/api/status", "/api/telemetry", "/api/info", "/api/clock", "/api/events", "/api/audio", "/api/volume",
         "/api/launcher", "/api/apps", "/api/apps/icon", "/api/media", "/api/catalog",
         "/api/remote/room", "/api/room", "/api/room/sensor",
         "/api/scene", "/api/light", "/api/light/shape", "/api/lamp",
@@ -27,11 +27,11 @@ object PhonePolicy {
 
     /** Writes a phone may make: content, apps, media, the lamp, the remote. Never the room. */
     val WRITES: Set<String> = setOf(
-        "/api/instrument", "/api/instrument/tests", "/api/remote/key", "/api/remote/target",
+        "/api/instrument", "/api/instrument/preview", "/api/instrument/tests", "/api/remote/key", "/api/remote/target",
         "/api/catalog/start", "/api/catalog/stop", "/api/catalog/step",
         "/api/apps/launch", "/api/apps/close", "/api/media",
         "/api/scene", "/api/scene/trial", "/api/light", "/api/light/shape",
-        "/api/power", "/api/identify", "/api/audio",
+        "/api/power", "/api/identify", "/api/audio", "/api/volume",
         "/api/music/play", "/api/music/fav", "/api/games/pong", "/api/presets/run",
         "/api/adult",
     )
@@ -46,7 +46,7 @@ object PhonePolicy {
         // Bluetooth devices plan v1: the Devices screen (a remote-only phone sees nothing).
         "/api/bluetooth",
         // Muse plan v1: the headband's readings and the live mirror.
-        "/api/muse", "/api/muse/stream",
+        "/api/muse", "/api/muse/stream", "/api/muse/profiles", "/api/muse/sessions",
         // The calibrate card (keystone-off plan v1): tilt sensor, keystone, focus.
         "/api/projector",
     )
@@ -61,6 +61,9 @@ object PhonePolicy {
         "/api/bluetooth/scan", "/api/bluetooth/pair", "/api/bluetooth/forget",
         "/api/bluetooth/rename", "/api/bluetooth/test",
         "/api/muse/record", "/api/muse/stop", "/api/muse/baseline", "/api/muse/open", "/api/muse/demo",
+        // Muse plan v2: Unwind's profiles, managed and started from the phone.
+        "/api/muse/profiles/add", "/api/muse/profiles/rename", "/api/muse/profiles/delete", "/api/muse/profiles/set",
+        "/api/muse/relax",
     )
 
     /** The only action ids a phone may run through `POST /api/actions/run`. */

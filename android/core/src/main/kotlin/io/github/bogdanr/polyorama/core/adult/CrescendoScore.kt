@@ -40,31 +40,48 @@ object CrescendoScore {
     fun beat(n: Long, atMs: Long, periodMs: Long, s: IntimacyState, gain: Float): List<Pair<Long, String>> {
         if (gain <= 0f || s.kid) return emptyList()
         val out = ArrayList<Pair<Long, String>>(16)
+        out += heart(atMs, periodMs, s, gain)
+        out += pad(n, atMs, s, gain)
+        return out.sortedBy { it.first }
+    }
+
+    /** One heartbeat at [atMs]: lub (E1) then dub (D1) a fifth of [periodMs] later; louder as it builds. */
+    fun heart(atMs: Long, periodMs: Long, s: IntimacyState, gain: Float): List<Pair<Long, String>> {
+        if (gain <= 0f || s.kid) return emptyList()
         val l = s.level.coerceIn(0f, 1f)
-        // Heartbeat: lub (E1) then dub (D1) a fifth of the period later; louder as it builds.
         val hv = (0.35f + 0.55f * l) * gain
         val dub = atMs + (periodMs * 0.22f).toLong()
-        out += atMs to note(HEART, 28, hv)
-        out += dub to note(HEART, 26, hv * 0.75f)
-        out += (atMs + 160) to note(HEART, 28, 0f)
-        out += (dub + 160) to note(HEART, 26, 0f)
-        // Pad: a new chord every BEATS_PER_CHORD beats, the old one released just before.
-        if (n % BEATS_PER_CHORD == 0L) {
-            val ci = ((n / BEATS_PER_CHORD) % CHORDS.size).toInt()
-            val prev = CHORDS[Math.floorMod(ci - 1, CHORDS.size)]
-            for (k in prev) out += (atMs - 20).coerceAtLeast(0) to note(PAD, k, 0f)
-            for (k in prev) out += (atMs - 20).coerceAtLeast(0) to note(PAD, k + 12, 0f)
-            val chord = when (s.phase) {
-                // Afterglow: only root and fifth, a soft drone.
-                Phase.AFTERGLOW -> intArrayOf(CHORDS[ci][0], CHORDS[ci][0] + 7)
-                else -> CHORDS[ci]
-            }
-            val pv = ((0.12f + 0.38f * l) * gain).coerceIn(0f, 1f)
-            for (k in chord) out += atMs to note(PAD, k, pv)
-            // Building and at the peak the top voice doubles an octave up (the "filter opening").
-            if (s.phase == Phase.PEAK || l > 0.6f) out += atMs to note(PAD, chord.last() + 12, pv * 0.8f)
+        return listOf(
+            atMs to note(HEART, 28, hv),
+            dub to note(HEART, 26, hv * 0.75f),
+            (atMs + 160) to note(HEART, 28, 0f),
+            (dub + 160) to note(HEART, 26, 0f),
+        )
+    }
+
+    /**
+     * Pad beat [n] at [atMs]: a new chord every [BEATS_PER_CHORD] beats, the old one released just
+     * before; nothing on the other beats. [thin] 0..1 (Tease holding back) softens it and keeps
+     * the top voice closed.
+     */
+    fun pad(n: Long, atMs: Long, s: IntimacyState, gain: Float, thin: Float = 0f): List<Pair<Long, String>> {
+        if (gain <= 0f || s.kid || n % BEATS_PER_CHORD != 0L) return emptyList()
+        val out = ArrayList<Pair<Long, String>>(12)
+        val l = s.level.coerceIn(0f, 1f)
+        val ci = ((n / BEATS_PER_CHORD) % CHORDS.size).toInt()
+        val prev = CHORDS[Math.floorMod(ci - 1, CHORDS.size)]
+        for (k in prev) out += (atMs - 20).coerceAtLeast(0) to note(PAD, k, 0f)
+        for (k in prev) out += (atMs - 20).coerceAtLeast(0) to note(PAD, k + 12, 0f)
+        val chord = when (s.phase) {
+            // Afterglow: only root and fifth, a soft drone.
+            Phase.AFTERGLOW -> intArrayOf(CHORDS[ci][0], CHORDS[ci][0] + 7)
+            else -> CHORDS[ci]
         }
-        return out.sortedBy { it.first }
+        val pv = ((0.12f + 0.38f * l) * gain * (1f - 0.5f * thin.coerceIn(0f, 1f))).coerceIn(0f, 1f)
+        for (k in chord) out += atMs to note(PAD, k, pv)
+        // Building and at the peak the top voice doubles an octave up (the "filter opening").
+        if (thin < 0.5f && (s.phase == Phase.PEAK || l > 0.6f)) out += atMs to note(PAD, chord.last() + 12, pv * 0.8f)
+        return out
     }
 
     /** Silences everything this score may have left sounding. */

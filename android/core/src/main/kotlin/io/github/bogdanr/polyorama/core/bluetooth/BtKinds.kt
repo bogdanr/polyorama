@@ -36,9 +36,10 @@ enum class BtKind(val id: String) {
 
     /**
      * Belongs to the room, not to one projector: paired once per projector, used on one at a time and
-     * moved with "Use on" ([BtUse]). Speakers and headphones (A2DP) and the headband (GATT) for now.
+     * moved with "Use on" ([BtUse]). Speakers and headphones (A2DP), the headband (GATT) and MIDI
+     * keyboards and pads (BLE MIDI: one projector at a time, the keyboard takes a single link).
      */
-    val roams: Boolean get() = this == SPEAKER || this == HEADPHONES || this == HEADBAND
+    val roams: Boolean get() = this == SPEAKER || this == HEADPHONES || this == HEADBAND || this == MIDI
 
     companion object {
         fun of(id: String?): BtKind? = entries.firstOrNull { it.id == id }

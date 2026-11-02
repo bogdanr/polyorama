@@ -4,6 +4,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import io.github.bogdanr.polyorama.remote.ui.DPad
 import io.github.bogdanr.polyorama.remote.ui.Glyph
 import io.github.bogdanr.polyorama.remote.ui.K
@@ -17,6 +18,7 @@ import io.github.bogdanr.polyorama.remote.ui.Touchpad
  *   [ 1 Centre | 2 Left | 3 Right ]      which projector the keys go to
  *   (   round D-pad   )  or  [ touchpad ]
  *   ( ↶ Back )  ( ⌂ Home )  ( ☰ Menu )
+ *   [−]  Volume ────●──── 42  [+]   that projector's volume (volume plan v1)
  *
  * Nothing changes on the walls until a key is pressed, so it is safe to leave open. Media
  * controls live in the mini player, so this tab is only the pad. It never scrolls: the pad takes
@@ -35,6 +37,13 @@ class RemoteTab(private val act: MainActivity) : TabView {
     private val touch = Touchpad(act) { send(it) }
     private var touchMode = false
     private var wallSig = ""
+    private val volBar = K.seekBar(act).apply { max = 100 }
+    private val volText = K.text(act, "", T.LABEL, T.TEXT2, lines = 1)
+    private val volRow = K.row(act).apply { gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE }
+    private var volUnit: String? = null
+    private var volDragging = false
+    private var volBusy = false
+    private var volNext = -1
     private val listener: () -> Unit = { render() }
 
     init {
@@ -50,6 +59,7 @@ class RemoteTab(private val act: MainActivity) : TabView {
             addView(walls, K.margins(K.lp(), act, t = 16f))
             addView(padHolder, K.margins(K.lp(h = 0, weight = 1f), act, t = 16f, b = 16f))
             addView(keys())
+            addView(volume(), K.margins(K.lp(), act, t = 12f))
         }
         showPad()
         RoomModel.listen(listener)
@@ -73,6 +83,53 @@ class RemoteTab(private val act: MainActivity) : TabView {
         key(Glyph.HOME, "Home", "home")
         key(Glyph.MENU, "Menu", "menu")
         return r
+    }
+
+    private fun volume(): View {
+        volRow.addView(K.button(act, "−", style = K.Style.TEXT, accent = T.TEXT, heightDp = 44f) { volStep("down") })
+        volRow.addView(volBar, K.lp(w = 0, weight = 1f))
+        volRow.addView(volText, K.margins(K.wrap(), act, l = 4f, r = 4f))
+        volRow.addView(K.button(act, "+", style = K.Style.TEXT, accent = T.TEXT, heightDp = 44f) { volStep("up") })
+        volRow.contentDescription = "Volume"
+        volBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {
+                volText.text = "$p"
+                if (fromUser) volSend(p)
+            }
+            override fun onStartTrackingTouch(sb: SeekBar) { volDragging = true }
+            override fun onStopTrackingTouch(sb: SeekBar) { volDragging = false; volSend(sb.progress) }
+        })
+        return volRow
+    }
+
+    /** One call in flight while dragging; the last position always goes out. */
+    private fun volSend(p: Int) {
+        if (volBusy) { volNext = p; return }
+        volBusy = true
+        Net.post(Net.relay(volUnit, "/api/volume?volume=$p")) { r ->
+            volBusy = false
+            if (r == null) act.say("The projector didn't answer", alert = true)
+            val n = volNext; volNext = -1
+            if (n >= 0) volSend(n)
+        }
+    }
+
+    private fun volStep(dir: String) {
+        Net.post(Net.relay(volUnit, "/api/volume?step=$dir")) { r -> if (r != null) volShow(r) }
+    }
+
+    private fun volLoad() {
+        val unit = volUnit
+        Net.get(Net.relay(unit, "/api/volume")) { r ->
+            if (unit != volUnit) return@get
+            if (r == null || !r.has("volume")) { volRow.visibility = View.GONE; return@get }
+            volShow(r)
+        }
+    }
+
+    private fun volShow(r: org.json.JSONObject) {
+        volRow.visibility = View.VISIBLE
+        if (!volDragging && !volBusy) { volBar.progress = r.num("volume"); volText.text = "${r.num("volume")}" }
     }
 
     private fun showPad() {
@@ -105,6 +162,11 @@ class RemoteTab(private val act: MainActivity) : TabView {
         val accent = RoomModel.targetUnit()?.let { T.parse(it.str("accent"), it.num("wall")) } ?: T.PRIMARY
         dpad.accent = accent
         touch.accent = accent
+        volBar.progressTintList = android.content.res.ColorStateList.valueOf(accent)
+        volBar.thumbTintList = android.content.res.ColorStateList.valueOf(accent)
+        // The volume follows the projector the keys go to (re-read on every refresh: the remote's keys move it too).
+        volUnit = RoomModel.targetUnit()?.str("unit")?.ifEmpty { null }
+        volLoad()
         val sig = units.joinToString { "${it.num("wall")}${it.str("name")}${RoomModel.online(it)}" } + "|$target"
         if (sig == wallSig) return
         wallSig = sig

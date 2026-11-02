@@ -97,7 +97,7 @@ class AdultTest {
     @Test
     fun adultSettingsHaveTheirOwnGroup() {
         val keys = SettingsRegistry.all.filter { it.group == SettingsRegistry.ADULT_GROUP }.map { it.key }
-        assertEquals(setOf("adult_presence", "adult_presence_min_people", "adult_presence_window", "adult_ha_unlock"), keys.toSet())
+        assertEquals(setOf("adult_presence", "adult_presence_min_people", "adult_presence_window", "adult_ha_unlock", "adult_tease"), keys.toSet())
         assertEquals("off", SettingsRegistry.all.first { it.key == "adult_presence" }.default)
         assertEquals("false", SettingsRegistry.all.first { it.key == "adult_ha_unlock" }.default)
     }

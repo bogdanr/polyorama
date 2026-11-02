@@ -143,6 +143,7 @@ object SettingsRegistry {
         const val ADULT = "adult"
         // Projectors
         const val PICTURE = "picture"
+        const val SOUND = "sound"
         const val POSITION = "position"
         const val APPS = "apps"
         const val SAFETY = "safety"
@@ -165,7 +166,7 @@ object SettingsRegistry {
 
         val order: Map<String, List<String>> = mapOf(
             Category.ROOM to listOf(IDENTITY, WALLS, IDLE, LAMP, GAMES, MUSIC, ADULT),
-            Category.PROJECTORS to listOf(IDENTITY, PICTURE, POSITION, APPS, DEVICES, SAFETY),
+            Category.PROJECTORS to listOf(IDENTITY, PICTURE, SOUND, POSITION, APPS, DEVICES, SAFETY),
             Category.CAMERAS to listOf(PRESENCE, INTERACTION, ALIGNMENT),
             Category.CONNECTION to listOf(WIFI, DROPS, TIME, SERVERS, DIAGNOSTICS),
             Category.SYSTEM to listOf(ACCESS, MEMBERS, MAINTENANCE, ABOUT),
@@ -175,7 +176,7 @@ object SettingsRegistry {
         val label: Map<String, String> = mapOf(
             IDENTITY to "Name & language", WALLS to "Walls & layout", IDLE to "When idle",
             LAMP to "Sun & Moon", GAMES to "Games", MUSIC to "Music", ADULT to "Adult",
-            PICTURE to "Picture", POSITION to "Position", APPS to "Apps", DEVICES to "Bluetooth", SAFETY to "Heat limits",
+            PICTURE to "Picture", SOUND to "Sound", POSITION to "Position", APPS to "Apps", DEVICES to "Bluetooth", SAFETY to "Heat limits",
             PRESENCE to "Presence", INTERACTION to "Interaction", ALIGNMENT to "Alignment",
             WIFI to "Wi-Fi", DROPS to "When a wall drops", TIME to "Time", SERVERS to "Servers",
             DIAGNOSTICS to "Diagnostics",
@@ -212,8 +213,11 @@ object SettingsRegistry {
             category = R, section = Section.IDLE, order = 20),
         // Lamp auto-off (lamp plan 2026-10-18): minutes with no key, command, presence or playback
         // before the lamp turns off (Android stays awake; any key turns it back on). The key keeps its
-        // old name so HA entities and automations keep working.
-        SettingDef("standby_idle_min", C, N, "launcher", "10", min = 0, max = 240, note = "note_standby_idle_min",
+        // old name so HA entities and automations keep working. 5..120, no "never" (lamp failsafes
+        // v1, owner 2026-11-02): an old stored 0 or 240 reads as 120 (LampPolicy.offAfterMin).
+        SettingDef("standby_idle_min", C, N, "launcher", "10",
+            min = io.github.bogdanr.polyorama.core.lamp.LampPolicy.MIN_OFF_MIN,
+            max = io.github.bogdanr.polyorama.core.lamp.LampPolicy.MAX_OFF_MIN, note = "note_standby_idle_min",
             category = R, section = Section.IDLE, order = 30),
         // What someone entering an empty room does (any Kinect of the cluster): nothing (HA decides),
         // the lamp back on with what was there, or the walls on as lights.
@@ -268,6 +272,10 @@ object SettingsRegistry {
         // Home Assistant (a token caller) may unlock the section only with this on.
         SettingDef("adult_ha_unlock", C, SettingDef.Type.BOOL, ADULT_GROUP, "false", note = "note_adult_ha_unlock",
             category = R, section = Section.ADULT, order = 40),
+        // Tease (adult-muse plan v1): with the headband, the room holds back when she nears a peak,
+        // then builds again higher. The owner's choice; off by default (nobody at the wall sets it).
+        SettingDef("adult_tease", C, SettingDef.Type.BOOL, ADULT_GROUP, "false", note = "note_adult_tease",
+            category = R, section = Section.ADULT, order = 50),
 
         // ---- Projectors (one wall at a time, chosen with the sticky selector) -------------------
         SettingDef("name", U, SettingDef.Type.TEXT, "unit", min = 1, max = 40,
@@ -290,6 +298,9 @@ object SettingsRegistry {
             category = P, section = Section.PICTURE, order = 60),
         SettingDef("color_temp", U, N, "picture", min = 0, max = 2,
             category = P, section = Section.PICTURE, order = 70),
+        // The projector's media volume, 0-100 (the remote's volume keys move it too; read live).
+        SettingDef("volume", U, N, "sound", min = 0, max = 100,
+            category = P, section = Section.SOUND, order = 10),
         SettingDef("mirror", U, E, "geometry", options = listOf("front", "rear", "ceiling", "rear_ceiling"), note = "note_mirror",
             category = P, section = Section.POSITION, order = 10),
         SettingDef("auto_keystone", U, SettingDef.Type.BOOL, "geometry", note = "note_auto_keystone",
@@ -418,11 +429,11 @@ object SettingsRegistry {
         "pong_colors" to "Colours", "pong_bot" to "Auto-play", "music_favs" to "Favourites",
         "flora_jungle_mix" to "Jungle plants",
         "adult_presence" to "Start on arrival", "adult_presence_min_people" to "Adults needed",
-        "adult_presence_window" to "Hours", "adult_ha_unlock" to "Home Assistant may unlock",
+        "adult_presence_window" to "Hours", "adult_ha_unlock" to "Home Assistant may unlock", "adult_tease" to "Tease",
         "fight_rounds" to "Stick Fight rounds", "fight_bot" to "Stick Fight dummy", "fight_contact_m" to "Stick Fight reach (m)",
         // Projectors
         "name" to "Name", "wall" to "Wall number", "power_on" to "Power on",
-        "pic_mode" to "Picture mode", "brightness" to "Brightness", "contrast" to "Contrast",
+        "pic_mode" to "Picture mode", "volume" to "Volume", "brightness" to "Brightness", "contrast" to "Contrast",
         "saturation" to "Saturation", "hue" to "Hue", "sharpness" to "Sharpness",
         "color_temp" to "Colour temperature", "mirror" to "Orientation",
         "auto_keystone" to "Auto keystone", "autofocus" to "Autofocus", "room_detect" to "Place from sensor",
@@ -486,16 +497,34 @@ object SettingsRegistry {
 
     /**
      * Cross-field rules after a change: null if [values] (effective, after the change) are fine.
-     * The alarm pair (warn below crit), and idle standby above the launcher's idle fade (both on).
+     * The alarm pair (warn below crit). The idle fade vs the lamp-off is never refused: [fit].
      */
     fun check(values: Map<String, String?>): String? {
         val w = values["alarm_warn_c"]?.toIntOrNull()
         val c = values["alarm_crit_c"]?.toIntOrNull()
         if (w != null && c != null && w >= c) return "alarm_warn_c must be below alarm_crit_c"
-        val s = values["standby_idle_min"]?.toIntOrNull()
-        val i = values["idle_min"]?.toIntOrNull()
-        if (s != null && i != null && s > 0 && i > 0 && s <= i) return "standby_idle_min must be above idle_min ($i), or 0"
         return null
+    }
+
+    /** Steps "Fade after" falls back to when it would not come before the lamp-off. */
+    val IDLE_FIT_STEPS = listOf(1, 2, 5, 10, 15, 20, 30, 45, 60, 90)
+
+    /** "Fade after" ([idleMin], 0 = never) as it may be with "Lamp off after" at [standbyStored]: always before it. */
+    fun fitIdle(idleMin: Int, standbyStored: String?): Int {
+        if (idleMin <= 0) return idleMin
+        val off = io.github.bogdanr.polyorama.core.lamp.LampPolicy.offAfterMin(standbyStored)
+        if (idleMin < off) return idleMin
+        return IDLE_FIT_STEPS.lastOrNull { it < off } ?: 1
+    }
+
+    /**
+     * Values that change with others (owner 2026-11-02): "Fade after" adjusts itself to stay below
+     * "Lamp off after", so no pair is ever invalid. Returns only the keys to change.
+     */
+    fun fit(values: Map<String, String?>): Map<String, String> {
+        val i = values["idle_min"]?.toIntOrNull() ?: return emptyMap()
+        val f = fitIdle(i, values["standby_idle_min"])
+        return if (f != i) mapOf("idle_min" to f.toString()) else emptyMap()
     }
 
     /** Keys that [check] looks at together. */

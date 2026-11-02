@@ -151,6 +151,73 @@ const FitRow = ({ s }) => html`<div class="musefit">${EEG.map((n, i) => {
   return html`<span class=${'f-' + f}><i />${n}</span>`
 })}${s?.battery_pct != null && html`<span class="bat">${Math.round(s.battery_pct)}%</span>`}</div>`
 
+// ---- Unwind's profiles (Muse plan v2, MU3): names on the wall, history per person --------------
+
+const LENGTHS = ['adaptive', '5', '8', '12']
+const lengthText = l => l === 'adaptive' ? t('relax_length_adaptive', 12) : t('relax_length_fixed', +l)
+const day = ms => new Date(ms).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+const n1 = v => v == null ? '–' : (Math.round(v * 10) / 10).toString()
+
+function Profiles({ unit, toast }) {
+  const [book, setBook] = useState(null)
+  const [name, setName] = useState('')
+  const [open, setOpen] = useState(null)
+  const [hist, setHist] = useState([])
+  const load = () => api(on(unit, '/api/muse/profiles')).then(setBook).catch(e => toast(e.message))
+  useEffect(() => { if (unit) load() }, [unit])
+  useEffect(() => {
+    if (!open) { setHist([]); return }
+    api(on(unit, '/api/muse/sessions?' + new URLSearchParams({ profile: open, app: 'unwind', limit: 30 })))
+      .then(r => setHist((r.sessions || []).slice().reverse())).catch(e => toast(e.message))
+  }, [open, book])
+  const act = async (path, args) => {
+    try { setBook(await post(on(unit, path + '?' + new URLSearchParams(args)))) } catch (e) { toast(e.message) }
+  }
+  const add = () => { if (name.trim()) { act('/api/muse/profiles/add', { name: name.trim() }); setName('') } }
+  const rename = p => { const n = prompt(t('relax_rename'), p.name); if (n && n.trim() && n !== p.name) act('/api/muse/profiles/rename', { id: p.id, name: n.trim() }) }
+  const del = p => { if (confirm(t('relax_delete_confirm', p.name))) { act('/api/muse/profiles/delete', { id: p.id }); if (open === p.id) setOpen(null) } }
+  const start = async id => { try { await post(on(unit, '/api/muse/relax?' + new URLSearchParams({ profile: id }))); toast(t('muse_shown')) } catch (e) { toast(e.message) } }
+  if (!book) return null
+  const ps = book.profiles || []
+  return html`<section class="museprofiles">
+    <h2>${t('relax_profiles')}</h2>
+    <p class="sub">${t('relax_profiles_sub')}</p>
+    ${ps.map(p => html`<div class="mprof">
+      <div class="mprow">
+        <i class="dot" style=${`background: var(--a${p.accent})`} />
+        <button class="link" onClick=${() => setOpen(open === p.id ? null : p.id)}>${p.name}</button>
+        <span class="sub">${p.sessions ? t('relax_sessions_web', p.sessions, day(p.last_ms)) : t('relax_never')}</span>
+        <span class="grow" />
+        <select value=${p.length} onChange=${e => act('/api/muse/profiles/set', { id: p.id, length: e.target.value })}>
+          ${LENGTHS.map(l => html`<option value=${l}>${lengthText(l)}</option>`)}</select>
+        <select value=${p.look || 'ferro'} onChange=${e => act('/api/muse/profiles/set', { id: p.id, look: e.target.value })}>
+          <option value="ferro">${t('relax_look_ferro')}</option><option value="chrome">${t('relax_look_chrome')}</option><option value="ink">${t('relax_look_ink')}</option></select>
+        <select value=${p.accent} onChange=${e => act('/api/muse/profiles/set', { id: p.id, accent: e.target.value })}
+          style=${`color: var(--a${p.accent})`}>
+          ${[0, 1, 2, 3, 4, 5].map(a => html`<option value=${a} style=${`color: var(--a${a})`}>●</option>`)}</select>
+        <button class="btn" onClick=${() => start(p.id)}>${t('relax_start_wall')}</button>
+        <button class="btn" onClick=${() => rename(p)}>${t('relax_rename')}</button>
+        <button class="btn" onClick=${() => del(p)}>${t('relax_delete')}</button>
+      </div>
+      ${open === p.id && html`<table class="mhist">
+        <tr><th>${t('relax_col_when')}</th><th>${t('relax_col_min')}</th><th>${t('relax_heart')}</th><th>${t('relax_tension')}</th>
+          <th>${t('relax_sync')}</th><th>${t('relax_deep')}</th></tr>
+        ${hist.map(h => html`<tr><td>${day(h.start)}</td><td>${n1(h.dur_s / 60)}</td>
+          <td>${h.hr_start != null && h.hr_end != null ? `${Math.round(h.hr_start)} → ${Math.round(h.hr_end)}` : '–'}</td>
+          <td>${h.tension_drop != null ? `${-Math.round(h.tension_drop * 100)} %` : '–'}</td><td>${n1(h.sync_min)}</td><td>${n1(h.deep_min)}</td></tr>`)}
+        ${!hist.length && html`<tr><td colspan="6" class="sub">${t('relax_never')}</td></tr>`}
+      </table>`}
+    </div>`)}
+    ${ps.length < (book.max || 12) && html`<div class="mprow">
+      <input value=${name} maxlength="24" placeholder=${t('relax_name_hint')} onInput=${e => setName(e.target.value)}
+        onKeyDown=${e => e.key === 'Enter' && add()} />
+      <button class="btn" disabled=${!name.trim()} onClick=${add}>${t('relax_add')}</button>
+      <span class="grow" />
+      <button class="btn" onClick=${() => start('guest')}>${t('relax_start_guest')}</button>
+    </div>`}
+  </section>`
+}
+
 export function Muse({ toast, cluster }) {
   const walls = cluster?.walls || []
   const [unit, setUnit] = useState(null)
@@ -200,6 +267,8 @@ export function Muse({ toast, cluster }) {
   // No band anywhere: a pretend one on the first wall that answers (same pipeline as the real band).
   const demoOn = async () => { const w = walls.find(x => x.online); if (!w) return; await act('/api/muse/demo?on=1', '', w.unit_id); setScan(x => x + 1) }
   const demoOff = async () => { await act('/api/muse/demo?on=0'); setUnit(null); setS(null); setScan(x => x + 1) }
+  // Unwind's people live on the unit with the headband; without one found, on the first wall that answers
+  const home = walls.find(w => w.online)?.unit_id
   const state = s?.state
   const note = !found ? '' : !unit ? t('muse_no_headband')
     : state === 'connecting' ? t('muse_connecting') : state === 'unsupported' ? t('muse_unsupported')
@@ -215,6 +284,7 @@ export function Muse({ toast, cluster }) {
         ${s?.demo && html`<button class="btn" onClick=${demoOff}>${t('muse_demo_off')}</button>`}
       </div>`}
       ${found && !unit && html`<button class="btn" onClick=${demoOn}>${t('muse_demo_on')}</button>`}</div>
+    ${(unit || home) && html`<${Profiles} unit=${unit || home} toast=${toast} />`}
     ${unit && html`<${FitRow} s=${s} />`}
     ${note && html`<p class="sub">${note}</p>`}
     ${unit && html`<canvas ref=${cv} class="musecv" />`}

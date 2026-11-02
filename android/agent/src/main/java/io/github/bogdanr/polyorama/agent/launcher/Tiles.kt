@@ -75,19 +75,19 @@ object Tiles {
             return if (a == null) Card(id, Art.Line(Icon.APP), s(R.string.card_add_app), s(R.string.card_add_app_hint), Action.ADD_APP)
             else Card(id, Apps.art(ctx.packageManager, a.packageName), a.label.ifEmpty { a.packageName }, s(R.string.card_app_hint), Action.APP_SLOT, i)
         }
-        val hint = if (off) s(if (id == Catalog.MUSE) R.string.card_needs_headband else R.string.card_needs_camera) else null
+        val hint = if (off) s(if (id == Catalog.MUSE || id == Catalog.RELAX) R.string.card_needs_headband else R.string.card_needs_camera) else null
         return when (id) {
             LIGHT -> Card(id, Art.Line(Icon.LAMP), s(R.string.card_light), s(R.string.card_light_hint), Action.LIGHT)
             VIDEO -> Card(id, Art.Line(Icon.FILM), s(R.string.card_video), s(R.string.card_video_hint), Action.VIDEO)
             ADD_APP -> Card(id, Art.Line(Icon.APP), s(R.string.card_add_app), s(R.string.card_add_app_hint), Action.ADD_APP)
             SYSTEM -> Card(id, Art.Line(Icon.GEAR), s(R.string.card_system), s(R.string.card_system_hint), Action.SYSTEM)
-            Catalog.AMBIENT -> Card(id, Art.Line(Icon.WAVES), s(R.string.item_ambient), hint ?: s(R.string.item_ambient_hint), Action.ITEM, off = off)
             else -> io.github.bogdanr.polyorama.core.mood.MoodRegistry.get(id)?.manifest?.let { m ->
                 // An installed mood (content packs v5): its own name and hint, in the wall's language.
                 val lang = io.github.bogdanr.polyorama.agent.scene.SceneText.lang(ctx)
                 Card(id, Art.Line(Icon.SPARK), m.title(lang), hint ?: m.hintText(lang), Action.ITEM, off = off)
             } ?: run {
                 val (icon, name, h) = when (id) {
+                    Catalog.TRAVELLERS -> Triple(Icon.SPARK, R.string.scene_travellers, R.string.item_travellers_hint)
                     "ghosts" -> Triple(Icon.GHOST, R.string.scene_ghosts, R.string.item_ghosts_hint)
                     "cemetery" -> Triple(Icon.GRAVE, R.string.scene_cemetery, R.string.item_cemetery_hint)
                     "sun" -> Triple(Icon.SUN, R.string.scene_sun, R.string.item_sun_hint)
@@ -101,6 +101,7 @@ object Tiles {
                     Catalog.PONG -> Triple(Icon.PONG, R.string.item_pong, R.string.item_pong_hint)
                     Catalog.FIGHT -> Triple(Icon.FIGHT, R.string.item_fight, R.string.item_fight_hint)
                     Catalog.MUSE -> Triple(Icon.HEADBAND, R.string.item_muse, R.string.item_muse_hint)
+                    Catalog.RELAX -> Triple(Icon.UNWIND, R.string.item_relax, R.string.item_relax_hint)
                     Catalog.PAINT -> Triple(Icon.BRUSH, R.string.item_paint, R.string.item_paint_hint)
                     "embers" -> Triple(Icon.SPARK, R.string.scene_embers, R.string.item_embers_hint)
                     "skin" -> Triple(Icon.LAMP, R.string.scene_skin, R.string.item_skin_hint)

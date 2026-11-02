@@ -33,6 +33,11 @@ data class SceneDef(
      * presets and API calls that still use the old key keep working. A dropped key is ignored.
      */
     val renamed: Map<String, String?> = emptyMap(),
+    /**
+     * A speed setting that changes how fast the scene travels (plan travellers v1, T9): positions
+     * follow the room's travel clock ([PaceAnchor]), so a new speed never makes them jump.
+     */
+    val pace: Pace? = null,
 ) {
     init { require(id.isNotEmpty() && ' ' !in id && ',' !in id) }
 
@@ -325,8 +330,22 @@ object Scenes {
         Setting("brightness", listOf("low", "normal", "high"), default = 1),
     ))
 
+    /**
+     * "Travellers" (plan travellers v1), the default scene: points of light with short crisp
+     * trails drifting from wall to wall, unseen while they cross the dark between two pictures,
+     * now and then meeting to circle each other ([Travellers]). `colour` picks the accents.
+     */
+    val TRAVELLERS = SceneDef("travellers", Section.AMBIENT, listOf(
+        Setting("count", listOf("few", "some", "many"), default = 1),
+        Setting("speed", listOf("slow", "calm", "lively"), default = 1),
+        Setting("trail", listOf("short", "long"), default = 1),
+        Setting("colour", listOf("accents", "tunnels", "spectrum", "ember", "ice"), default = 0),
+        Setting("meet", listOf("off", "on"), default = 1),
+        Setting("racers", listOf("off", "rare", "often"), default = 1),
+    ), pace = Pace("speed", Travellers.PACES))
+
     /** The scenes compiled into this APK. */
-    val builtIn = listOf(GHOSTS, CEMETERY, SUN, MOON, GALLERY, VIDEO, MUSIC, CONSTELLATION, JUNGLE, VARMINTS)
+    val builtIn = listOf(GHOSTS, CEMETERY, SUN, MOON, GALLERY, VIDEO, MUSIC, CONSTELLATION, JUNGLE, VARMINTS, TRAVELLERS)
 
     /** Built-in scenes, then the installed moods (content packs v5): new ones appear everywhere by themselves. */
     val all: List<SceneDef> get() = builtIn + io.github.bogdanr.polyorama.core.mood.MoodRegistry.scenes()

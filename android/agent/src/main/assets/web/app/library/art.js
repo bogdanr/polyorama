@@ -591,14 +591,14 @@ export function ArtEditor({ start, isNew, builtIn, onCancel, onSaved, toast }) {
   const seq = () => Date.now()
   const fileRef = useRef(file); fileRef.current = file
   const ready = items.length > 0 && /^[a-z][a-z0-9-]{1,31}$/.test(p.id || '')
-  const sendPreview = () => { previewed.current = true; return api(previewPath.current + '?' + q({ seq: seq() }), { method: 'POST', text: fileRef.current() }).catch(e => { toast(e.message, true); setLivePreview(false) }) }
+  const sendPreview = (background = false) => { previewed.current = true; return api(previewPath.current + '?' + q({ seq: seq() }), { method: 'POST', text: fileRef.current(), background }).catch(e => { toast(e.message, true); setLivePreview(false) }) }
   useEffect(() => {
     if (!livePreview || !ready) return
     const h = setTimeout(sendPreview, 300)
     return () => clearTimeout(h)
   }, [p, livePreview])
   useEffect(() => {
-    const h = setInterval(() => { if (livePreview && ready && !document.hidden) sendPreview() }, 45_000)
+    const h = setInterval(() => { if (livePreview && ready && !document.hidden) sendPreview(true) }, 45_000)
     return () => clearInterval(h)
   }, [ready, livePreview])
   const idRef = useRef(p.id); idRef.current = p.id

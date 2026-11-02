@@ -88,10 +88,10 @@ internal class AdultGl {
         return ids[0]
     }
 
-    /** The two heat ramps (A row 0, B row 1), rebuilt only when the palette changes. */
-    fun ramp(id: String, pal: Palettes.Pair) {
-        if (id == rampKey) return
-        rampKey = id
+    /** The two heat ramps (A row 0, B row 1), rebuilt only when the palette (or [key]) changes. */
+    fun ramp(id: String, pal: Palettes.Pair, key: String = id) {
+        if (key == rampKey) return
+        rampKey = key
         val b = ByteBuffer.allocateDirect(RAMP_N * 2 * 4).order(ByteOrder.nativeOrder())
         for (r in listOf(pal.a, pal.b)) for (i in 0 until RAMP_N) {
             val c = r.at(i / (RAMP_N - 1f))

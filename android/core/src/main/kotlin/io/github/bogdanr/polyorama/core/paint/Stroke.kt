@@ -21,10 +21,16 @@ import kotlin.math.sqrt
  * [t] ms since the stroke began, [len] the length up to each point (the rainbow's hue runs along it).
  *
  * The brushes ([Brush]) add their own marks along the path, laid here as the path grows so the
- * renderer only draws them: [dot]s (droplets, splats, stamps, music beads), [drip]s that run down
+ * renderer only draws them: [dot]s (droplets, splats, music beads), [drip]s that run down
  * the wall, and [link]s (the web's threads). Everything only grows; the renderer draws what came
  * since its last frame. Random choices come from the stroke's own seed, so a repaint (undo, a lost
  * GL context) draws the same picture.
+ *
+ * Line, Kaleidoscope and Web strokes end like a brush stroke ([tapers], owner 2026-11-02): thin at
+ * the start, swelling, thin again where the hand lifted. The end is only known at the lift, so the
+ * renderer keeps the last [TAPER] of the line out of its canvas ([heldFrom]) until [finish] has thinned
+ * it. A line that comes back to where it began closes ([closed]) instead, with no thin joint: its
+ * start widens again ([widened] points), which the canvas's MAX blending can take.
  */
 class Stroke(
     val brush: Brush,
@@ -34,8 +40,6 @@ class Stroke(
     /** Kaleidoscope: copies around ([mirrorX], 0.5): 2, 4 or 6. */
     val ways: Int = 6,
     val mirrorX: Float = 0.89f,
-    /** Stamps: which shape ([Shape]). */
-    val shape: Int = Shape.STAR,
 ) {
     var n = 0
         private set
@@ -71,11 +75,31 @@ class Stroke(
         private set
 
     private var seed = (startMs * 2654435761L + painter * 40503L + 1L) or 1L
-    /** Stamps: path since the last stamp. Splash: wetness for the next drip. */
+    /** Splash: path since the last drip. */
     private var acc = 0f
     private var drops = 0
 
     val rainbow get() = color == Palette.RAINBOW
+
+    /** Thin at both ends, like a brush (the line brushes). */
+    val tapers get() = brush == Brush.NEON || brush == Brush.MIRROR || brush == Brush.WEB
+
+    /** The end came back to the start: the line closed on itself. */
+    var closed = false
+        private set
+
+    /** A closed line's start widened at [finish]: points 0 until this get painted again. */
+    var widened = 0
+        private set
+
+    /** The first point still to be thinned if the line ended now (all of them painted once [finished]). */
+    fun heldFrom(): Int {
+        if (finished || !tapers || n == 0) return n
+        val end = len[n - 1] - TAPER
+        var lo = 0; var hi = n
+        while (lo < hi) { val m = (lo + hi) ushr 1; if (len[m] <= end) lo = m + 1 else hi = m }
+        return lo
+    }
 
     /** A control point, unless it is closer than [minStep] to the last one; true = taken. */
     fun add(px: Float, py: Float, pw: Float, atMs: Long, minStep: Float = CTRL_STEP): Boolean {
@@ -94,11 +118,46 @@ class Stroke(
         return true
     }
 
-    /** The brush lifted: the curve runs on to the last control point. */
+    /** The brush lifted: the curve runs on to the last control point (and on round to the start, if it came back there). */
     fun finish() {
         if (finished) return
-        finished = true
         if (nc >= 2) segment(nc - 2, nc - 1, nc - 1)
+        if (tapers && n > 2) {
+            val last = len[n - 1]
+            if (last > CLOSE_MIN && hypot(x[n - 1] - x[0], y[n - 1] - y[0]) < CLOSE_R) close() else {
+                // The end thins out to a point.
+                var i = n - 1
+                while (i >= 0 && last - len[i] < TAPER) { w[i] *= taper(last - len[i]); i-- }
+            }
+        }
+        finished = true
+    }
+
+    /**
+     * The line back to its start: a curve from the end to the first point (heading the way the line
+     * began), and the start's taper undone, so the joint has the line's own width.
+     */
+    private fun close() {
+        var i = 0
+        while (i < n && len[i] < TAPER) { w[i] /= taper(len[i]); i++ }
+        widened = i
+        closed = true
+        // Already on its start: nothing to bridge.
+        if (hypot(x[n - 1] - x[0], y[n - 1] - y[0]) < OUT_STEP) return
+        val k = nc and 3
+        val l = (nc - 1) and 3
+        // Where the line was headed at its start: a point a little way along it.
+        var j = 0
+        while (j < n - 1 && len[j] < CLOSE_R) j++
+        cx[k] = x[0]; cy[k] = y[0]; cw[k] = cw[l]; ct[k] = ct[l]; nc++
+        val k2 = nc and 3
+        cx[k2] = x[j]; cy[k2] = y[j]; cw[k2] = cw[l]; ct[k2] = ct[l]; nc++
+        val from = n
+        segment(nc - 3, nc - 2, nc - 1)
+        // The bridge's widths run from the end's to the start's own width.
+        val w0 = w[from - 1]
+        val w1 = w[0]
+        for (q in from until n) { val u = (q - from + 1).toFloat() / (n - from); w[q] = w0 + (w1 - w0) * u }
     }
 
     /** The curve from control point [b] to [c], with [b]'s predecessor and [d] for the tangents. */
@@ -142,11 +201,11 @@ class Stroke(
         x[n] = px; y[n] = py; t[n] = ms
         w[n] = when (brush) {
             Brush.SPLASH -> splash(px, py, pw, ms, step, dx, dy)
-            Brush.STAMPS -> { stamp(px, py, pw, step); 0f }
             Brush.WEB -> pw * WEB_LINE
             Brush.ERASER -> ERASER_W
             else -> pw
         }
+        if (tapers && !finished) w[n] *= taper(len[n])
         n++
     }
 
@@ -176,16 +235,6 @@ class Stroke(
         // A wobble along the line, never thinner than the plain line.
         val wob = 1f + 0.15f * sin(len[n] * 45f + (seed and 63L).toFloat())
         return pw * SPLASH_W * wob
-    }
-
-    /** Stamps, one point of the path: the next shape once the path has run on far enough (fast = big, sparse). */
-    private fun stamp(px: Float, py: Float, pw: Float, step: Float) {
-        acc += step
-        val r = STAMP_R * (1f + 1.2f * ((1.3f - pw) / 0.8f).coerceIn(0f, 1f))
-        if (nd > 0 && acc < r * STAMP_SPACING) return
-        acc = 0f
-        // Upright, each tipped a little, so a row of them looks hand-stamped.
-        dot(px, py, r, shape, (rnd() - 0.5f) * 0.6f, len[n])
     }
 
     /**
@@ -218,7 +267,7 @@ class Stroke(
         }
     }
 
-    /** A round mark: droplet, bead, stamp ([shape], turned by [rot]). */
+    /** A round mark: droplet, bead, splat ([shape], turned by [rot]). */
     fun dot(px: Float, py: Float, r: Float, shape: Int, rot: Float, along: Float) {
         if ((nd + 1) * DOT_F > dots.size) dots = dots.copyOf(maxOf(64, dots.size * 2))
         val o = nd * DOT_F
@@ -261,6 +310,12 @@ class Stroke(
         return ((seed ushr 40) and 0xFFFFFF).toFloat() / 0x1000000
     }
 
+    /** A brush end's width factor [d] from the tip: a point (never quite 0: 0 means no line) swelling to full. */
+    private fun taper(d: Float): Float {
+        val u = (d / TAPER).coerceIn(0f, 1f)
+        return TAPER_TIP + (1f - TAPER_TIP) * u * u * (3f - 2f * u)
+    }
+
     private fun grow() {
         val s = x.size * 2
         x = x.copyOf(s); y = y.copyOf(s); w = w.copyOf(s); t = t.copyOf(s); len = len.copyOf(s)
@@ -273,6 +328,12 @@ class Stroke(
         const val OUT_STEP = 0.003f
         /** The line's half width at width factor 1, picture heights (~11 px wide on 720 p). */
         const val LINE_HALF = 0.0075f
+        /** A brush end thins over this much line, to this share of the width at its tip. */
+        const val TAPER = 0.035f
+        const val TAPER_TIP = 0.12f
+        /** A line at least this long whose end comes this close to its start closes. */
+        const val CLOSE_MIN = 0.25f
+        const val CLOSE_R = 0.06f
 
         const val DOT_F = 7
         const val DRIP_F = 6
@@ -288,9 +349,6 @@ class Stroke(
         const val MAX_DRIPS = 40
         /** Paint runs down the wall this fast, picture heights/s. */
         const val DRIP_SPEED = 0.09f
-        /** Stamps: radius at a slow hand (up to 2.2x fast), and the gap between stamps in radii. */
-        const val STAMP_R = 0.028f
-        const val STAMP_SPACING = 2.5f
         /** Web: the hand's own line, thinner than Line's. */
         const val WEB_LINE = 0.45f
         /** Eraser: width factor (~55 px wide on 720 p). */
@@ -298,19 +356,13 @@ class Stroke(
     }
 }
 
-/** Stamp shapes (the renderer draws each crisp, from a distance function). */
+/** Dot shapes (the renderer draws each crisp, from a distance function). */
 object Shape {
     const val DISC = 0
-    const val STAR = 1
-    const val HEART = 2
-    const val FLOWER = 3
-    const val MOON = 4
     /** Splash: a lumpy blob with tendrils, its outline from the dot's seed. */
-    const val SPLAT = 5
+    const val SPLAT = 1
     /** Splash: a teardrop, head towards the dot's rotation, tail behind. */
-    const val STREAK = 6
-    /** The stamps' shapes in turn, one per stroke. */
-    val STAMPS = intArrayOf(STAR, HEART, FLOWER, MOON)
+    const val STREAK = 2
 }
 
 /**
@@ -328,14 +380,12 @@ enum class Brush(val id: String) {
     WEB("web"),
     /** The line plays notes: higher on the wall, higher notes. */
     MUSIC("music"),
-    /** Stars, hearts, flowers, moons along the way. */
-    STAMPS("stamps"),
     /** Paints black. */
     ERASER("eraser");
 
     companion object {
         /** The brush pots, left to right. */
-        val ROW = listOf(NEON, SPLASH, MIRROR, WEB, MUSIC, STAMPS)
+        val ROW = listOf(NEON, SPLASH, MIRROR, WEB, MUSIC)
     }
 }
 
@@ -382,6 +432,7 @@ object Palette {
         0xFFA6E86B.toInt(), // lime
         0xFFA88BFF.toInt(), // violet
         0xFF5A9BFF.toInt(), // blue
+        0xFFEDEDED.toInt(), // white (a line of light, never a white area: Design)
         RAINBOW,
     )
 

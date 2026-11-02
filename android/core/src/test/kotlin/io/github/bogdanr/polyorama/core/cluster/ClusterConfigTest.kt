@@ -137,12 +137,22 @@ class ClusterConfigTest {
         assertEquals("panorama", display.normalize("MIRROR"))
         assertNull(display.normalize("sideways"))
         assertEquals(SettingScope.CLUSTER, SettingsRegistry.byKey("standby_idle_min")!!.scope)
-        assertNull(SettingsRegistry.byKey("standby_idle_min")!!.normalize("241"))
-        assertEquals("standby_idle_min must be above idle_min (5), or 0",
-            SettingsRegistry.check(mapOf("standby_idle_min" to "5", "idle_min" to "5")))
-        assertNull(SettingsRegistry.check(mapOf("standby_idle_min" to "0", "idle_min" to "5")))
-        assertNull(SettingsRegistry.check(mapOf("standby_idle_min" to "1", "idle_min" to "0")))
-        assertNull(SettingsRegistry.check(mapOf("standby_idle_min" to "30", "idle_min" to "5")))
+        // 5..120, no "never" (lamp failsafes v1).
+        assertNull(SettingsRegistry.byKey("standby_idle_min")!!.normalize("121"))
+        assertNull(SettingsRegistry.byKey("standby_idle_min")!!.normalize("4"))
+        assertNull(SettingsRegistry.byKey("standby_idle_min")!!.normalize("0"))
+        assertEquals("120", SettingsRegistry.byKey("standby_idle_min")!!.normalize("120"))
+        assertEquals("5", SettingsRegistry.byKey("standby_idle_min")!!.normalize("5"))
+        // "Fade after" is never refused: it follows "Lamp off after" down.
+        assertNull(SettingsRegistry.check(mapOf("standby_idle_min" to "5", "idle_min" to "5")))
+        assertEquals(mapOf("idle_min" to "2"), SettingsRegistry.fit(mapOf("standby_idle_min" to "5", "idle_min" to "5")))
+        assertEquals(mapOf("idle_min" to "5"), SettingsRegistry.fit(mapOf("standby_idle_min" to "10", "idle_min" to "30")))
+        assertEquals(mapOf("idle_min" to "90"), SettingsRegistry.fit(mapOf("standby_idle_min" to "120", "idle_min" to "120")))
+        assertEquals(emptyMap(), SettingsRegistry.fit(mapOf("standby_idle_min" to "5", "idle_min" to "0")))
+        assertEquals(emptyMap(), SettingsRegistry.fit(mapOf("standby_idle_min" to "30", "idle_min" to "5")))
+        // An old stored "never" is 120 min, so a long fade still fits under it.
+        assertEquals(emptyMap(), SettingsRegistry.fit(mapOf("standby_idle_min" to "0", "idle_min" to "60")))
+        assertEquals(2, SettingsRegistry.fitIdle(5, "5"))
     }
 
     private val rnd = Random(7)

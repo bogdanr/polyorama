@@ -125,6 +125,10 @@ class MuseEeg(val rate: Int = MuseProtocol.EEG_HZ) {
 
     var calm = 0.5; private set
     var focus = 0.5; private set
+    /** Relative alpha behind the ears (TP9, TP10: where closed eyes show best), NaN when both are off. */
+    var alphaTp = Double.NaN; private set
+    /** Band updates so far (4 per second): readers tell a new [alphaTp] from a repeated one. */
+    var bandsN = 0L; private set
     /** Seconds of baseline still to collect (0 = baseline set). */
     var baselineLeftS = BASELINE_S; private set
     private val calmSm = Ema(0.12)
@@ -246,6 +250,9 @@ class MuseEeg(val rate: Int = MuseProtocol.EEG_HZ) {
     val clenching get() = clenchOn
 
     private fun bandsUpdated() {
+        bandsN++
+        val tp = listOf(ch[0], ch[3]).filter { it.fit != Fit.OFF }
+        alphaTp = if (tp.isEmpty()) Double.NaN else tp.sumOf { it.rel[Band.ALPHA.ordinal] } / tp.size
         rel.fill(0.0); absLog.fill(0.0)
         var used = 0
         for (i in 0 until 4) {
@@ -287,7 +294,7 @@ class MuseEeg(val rate: Int = MuseProtocol.EEG_HZ) {
     fun rebaseline() { baselineLeftS = BASELINE_S; baseAlpha.reset(); baseRatio.reset(); calm = 0.5; focus = 0.5; calmSm.reset(); focusSm.reset() }
 
     fun reset() {
-        ch.forEach { it.reset() }; rebaseline(); clenchOn = false; samples = 0
+        ch.forEach { it.reset() }; rebaseline(); alphaTp = Double.NaN; bandsN = 0; clenchOn = false; samples = 0
         blinkSum.fill(0.0); blinkDiff.fill(0.0); blinkArmed = true; blinkSince = 0; moveHold = 0; blinkRefractory = 0; lastBlinkSample = -1_000_000L; lastBlinkAt = -1L; paired = 0
     }
 

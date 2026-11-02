@@ -37,8 +37,9 @@ class InstrumentWall(ctx:Context):View(ctx) {
         paint.style=Paint.Style.STROKE; paint.color=color; paint.strokeWidth=Design.STROKE; c.drawLine(x,y,x1,y1,paint)
     }
     private fun button(c:Canvas,text:String,x:Float,y:Float,w:Float,selected:Boolean=false,q:Map<String,String>) {
-        val r=RectF(x,y,x+w,y+52); paint.style=Paint.Style.STROKE; paint.color=if(selected)Design.accent(0) else Design.FAINT
-        c.drawRoundRect(r,8f,8f,paint); label(c,text,x+12,y+35,color=if(selected)Design.TEXT else Design.DIM)
+        val r=RectF(x,y,x+w,y+52)
+        if(selected)line(c,x,y+50,x+w,y+50,Design.accent(0))
+        label(c,text,x+4,y+35,color=if(selected)Design.TEXT else Design.DIM)
         hits+=r to q
     }
     override fun onDraw(canvas:Canvas) {
@@ -55,16 +56,19 @@ class InstrumentWall(ctx:Context):View(ctx) {
             }
             val hub=svc.instrument
             if(!hub.active) { (context as? Activity)?.finish(); return }
-            val snap=hub.snapshot(); val s=hub.session; val now=svc.showMs()
+            val snap=hub.wallSnapshot(); val s=hub.wallSession(); val now=svc.showMs()
             if(hub.isControlWall) {
-                if(shownView!=hub.view) { previousView=shownView; shownView=hub.view; viewChanged=wallNow }
+                val nextView=hub.view+":"+hub.focusedModule+":"+hub.focusedEffect
+                if(shownView!=nextView) { previousView=shownView; shownView=nextView; viewChanged=wallNow }
                 val blend=((wallNow-viewChanged).toFloat()/Design.PAGE_MS).coerceIn(0f,1f)
                 if(previousView.isNotEmpty() && blend<1) {
                     val layer=canvas.saveLayerAlpha(0f,0f,1280f,720f,((1-blend)*255).toInt())
                     controls(canvas,hub,s,snap,now,previousView); canvas.restoreToCount(layer); hits.clear()
                 }
-                val layer=canvas.saveLayerAlpha(0f,0f,1280f,720f,(blend*255).toInt())
-                controls(canvas,hub,s,snap,now,shownView); canvas.restoreToCount(layer)
+                if(blend<1) {
+                    val layer=canvas.saveLayerAlpha(0f,0f,1280f,720f,(blend*255).toInt())
+                    controls(canvas,hub,s,snap,now,shownView);canvas.restoreToCount(layer)
+                } else controls(canvas,hub,s,snap,now,shownView)
             } else {
                 if(shownVisual!=s.visual) { previousVisual=shownVisual; shownVisual=s.visual; visualChanged=wallNow }
                 val blend=((wallNow-visualChanged).toFloat()/Design.PAGE_MS).coerceIn(0f,1f)
@@ -72,8 +76,10 @@ class InstrumentWall(ctx:Context):View(ctx) {
                     val layer=canvas.saveLayerAlpha(0f,0f,1280f,720f,((1-blend)*255).toInt())
                     world(canvas,hub,s.copy(visual=previousVisual),now); canvas.restoreToCount(layer)
                 }
-                val layer=canvas.saveLayerAlpha(0f,0f,1280f,720f,(blend*255).toInt())
-                world(canvas,hub,s,now); canvas.restoreToCount(layer)
+                if(blend<1) {
+                    val layer=canvas.saveLayerAlpha(0f,0f,1280f,720f,(blend*255).toInt())
+                    world(canvas,hub,s,now);canvas.restoreToCount(layer)
+                } else world(canvas,hub,s,now)
             }
             errors=0
         } catch(e:Throwable) {
@@ -82,73 +88,184 @@ class InstrumentWall(ctx:Context):View(ctx) {
         } finally { canvas.restoreToCount(save); if(running)postInvalidateDelayed(if(hot)66 else 33) }
     }
     private fun controls(c:Canvas,hub:InstrumentHub,s:Session,snap:Map<String,Any?>,now:Long,viewName:String) {
-        val pat=hub.timeline.pattern; val p=hub.selected
-        label(c,context.getString(R.string.instrument_title),48f,88f,Design.TITLE)
-        button(c,context.getString(if(hub.timeline.running)R.string.instrument_stop else R.string.instrument_play),535f,48f,140f,hub.timeline.running,mapOf("action" to "play"))
-        button(c,context.getString(R.string.instrument_record),695f,48f,145f,hub.recording,mapOf("action" to "record"))
-        label(c,"${s.bpm}  ·  ${pat+1}",890f,88f,Design.LABEL)
-        val views=listOf("jam","compose","shape")
-        val names=intArrayOf(R.string.instrument_jam,R.string.instrument_compose,R.string.instrument_shape)
-        for(i in 0..2)button(c,context.getString(names[i]),48f+i*200,122f,180f,viewName==views[i],mapOf("action" to "view","view" to views[i]))
-        for(i in 0..3)button(c,context.getString(parts[i]),48f+i*296,198f,274f,p==i,mapOf("action" to "select","part" to "$i","source" to "wall"))
-        when(viewName) {
-            "shape" -> if(!effectDiagram(c,s.parts[p],p,hub.focusedParameter,s.bpm,now))envelope(c,s.parts[p],p)
-            "compose" -> sequence(c,hub,s,p,now)
-            else -> jam(c,hub,s,now)
+        val p=hub.selected;val accent=Design.accent(p)
+        val page=viewName.substringBefore(':');val module=viewName.split(':').getOrNull(1) ?: hub.focusedModule;val effect=viewName.split(':').getOrNull(2) ?: hub.focusedEffect
+        label(c,context.getString(parts[p]),48f,91f,Design.CLOCK,accent)
+        label(c,context.getString(R.string.instrument_title),48f,127f,Design.BODY,Design.DIM)
+        button(c,context.getString(R.string.instrument_sound),690f,48f,180f,page!="compose",mapOf("action" to "view","view" to "shape"))
+        button(c,context.getString(R.string.instrument_perf_loops),890f,48f,190f,page=="compose",mapOf("action" to "view","view" to "compose"))
+        label(c,s.bpm.toString(),1130f,90f,Design.TITLE)
+        for(i in 0..3) {
+            val x=48f+i*304;val voice=s.parts[i]
+            line(c,x,158f,x+270,158f,if(p==i)Design.accent(i) else Design.FAINT)
+            partGlyph(c,i,x+18,192f,14f,if(p==i)Design.accent(i) else Design.DIM)
+            label(c,context.getString(parts[i]),x+47,202f,Design.BODY,if(p==i)Design.TEXT else Design.DIM)
+            if(voice.solo)label(c,context.getString(R.string.instrument_solo),x+180,202f,Design.BODY,Design.accent(i))
+            else if(voice.muted)line(c,x+178,189f,x+220,189f,Design.DIM)
+            hits+=RectF(x,150f,x+275,214f) to mapOf("action" to "select","part" to "$i")
         }
-        val visual=listOf("structure","strings","constellation")
-        val vnames=intArrayOf(R.string.instrument_structure,R.string.instrument_strings,R.string.instrument_constellation)
-        for(i in 0..2)button(c,context.getString(vnames[i]),48f+i*250,559f,230f,s.visual==visual[i],mapOf("action" to "visual","visual" to visual[i]))
-        button(c,context.getString(R.string.instrument_undo),830f,559f,160f,false,mapOf("action" to "undo"))
-        button(c,context.getString(R.string.instrument_save),1010f,559f,180f,false,mapOf("action" to "save"))
-        val count=if(hub.recording && now<hub.timeline.startMs)ceil((hub.timeline.startMs-now)*s.bpm/60000.0).toInt() else 0
-        if(count>0)label(c,"$count",1130f,165f,Design.TITLE,Design.accent(1))
-        val ss=snap["surfaces"] as? List<*> ?: emptyList<Any>()
-        val cmd=ss.mapNotNull { it as? Map<*,*> }.firstOrNull { it["command"]==true }
-        if(cmd!=null) {
-            val res=intArrayOf(R.string.instrument_next_part,R.string.instrument_prev_part,R.string.instrument_play,R.string.instrument_record,R.string.instrument_undo,R.string.instrument_redo,R.string.instrument_next_parameter,R.string.instrument_less,R.string.instrument_more,R.string.instrument_view,R.string.instrument_next_pattern,R.string.instrument_session)
-            // Commands use large labelled keys while the music continues.
-            if((cmd["page"] as? Number)?.toInt()==1) {
-                label(c,context.getString(R.string.instrument_session_keys),48f,650f,color=Design.accent(1))
-                val take=cmd["take"] as? Map<*,*>
-                label(c,(take?.get("name") as? String)?.takeIf { it.isNotBlank() } ?: take?.get("id")?.toString().orEmpty(),48f,690f)
-                return
+        if(page=="compose")loopMatrix(c,hub,s,snap,now)
+        else {
+            val modules=arrayOf("main","envelope","filter","voice","effects","mix")
+            val names=intArrayOf(R.string.instrument_sound,R.string.instrument_wall_envelope,R.string.instrument_filter,R.string.instrument_preview_voice,R.string.instrument_effects,R.string.instrument_preview_mix)
+            for(i in modules.indices)button(c,context.getString(names[i]),48f+i*199,225f,180f,module==modules[i],mapOf("action" to "focus","module" to modules[i]))
+            val save=c.save();c.translate(0f,30f);c.scale(1f,.94f)
+            when(module) {
+                "envelope" -> { envelope(c,s.parts[p],p);envelopeResponse(c,hub,s.parts[p],p,now) }
+                "filter" -> filterPortrait(c,s.parts[p],p)
+                "effects" -> { val param=when(effect) { "drive" -> Parameter.DRIVE;"chorus" -> Parameter.CHORUS;"reverb" -> Parameter.REVERB;else -> Parameter.DELAY };effectDiagram(c,s.parts[p],p,param,s.bpm,now) }
+                "voice" -> voicePortrait(c,s.parts[p],p)
+                "mix" -> effectDiagram(c,s.parts[p],p,Parameter.EQ_MID,s.bpm,now)
+                else -> livingPortrait(c,hub,s,p,now)
             }
-            paint.style=Paint.Style.FILL; paint.color=Design.BLACK; c.drawRect(0f,265f,1280f,550f,paint)
-            val noteNames=arrayOf("C","C♯","D","D♯","E","F","F♯","G","G♯","A","A♯","B")
-            for(i in res.indices) {
-                val x=48f+(i%4)*296; val y=292f+(i/4)*83
-                label(c,noteNames[i],x,y,color=Design.DIM)
-                label(c,context.getString(res[i]),x,y+36,color=Design.accent(p))
+            c.restoreToCount(save)
+        }
+        line(c,48f,590f,1232f,590f,Design.FAINT)
+        button(c,context.getString(if(hub.timeline.running)R.string.instrument_stop else R.string.instrument_play),48f,607f,160f,hub.timeline.running,mapOf("action" to "play"))
+        button(c,context.getString(if(hub.recording)R.string.instrument_preview_recording else R.string.instrument_record),238f,607f,220f,hub.recording,mapOf("action" to "record"))
+        button(c,context.getString(R.string.instrument_undo),490f,607f,160f,false,mapOf("action" to "undo"))
+        val tick=hub.timeline.tick(now,s.bpm);val position=if(!hub.timeline.running)"1 : 1" else if(now<hub.timeline.startMs)"${kotlin.math.ceil((hub.timeline.startMs-now)*s.bpm/60000.0).toInt()}" else "${Math.floorMod(tick.toInt(),s.patterns[hub.timeline.pattern].ticks)/BAR+1} : ${Math.floorMod(tick.toInt(),BAR)/PPQ+1}"
+        label(c,position,1080f,650f,Design.TITLE,accent)
+        val devices=(snap["controllers"] as? List<*>)?.mapNotNull { it as? Map<*,*> }.orEmpty()
+        val command=devices.any { it["command"]==true }
+        val hint=if(command)context.getString(R.string.instrument_command) else devices.filter { it["connected"]==true }.joinToString(" · ") { it["label"].toString() }
+        if(hint.isNotEmpty())label(c,hint.take(68),48f,699f,Design.BODY,Design.DIM)
+        if(command) {
+            paint.style=Paint.Style.FILL;paint.color=Design.BLACK;c.drawRect(0f,215f,1280f,720f,paint)
+            val notes=arrayOf("C","C♯","D","D♯","E","F","F♯","G","G♯","A","A♯")
+            val ids=intArrayOf(R.string.instrument_next_part,R.string.instrument_prev_part,R.string.instrument_play,R.string.instrument_record,R.string.instrument_undo,R.string.instrument_redo,R.string.instrument_next_part,R.string.instrument_prev_part,R.string.instrument_mute,R.string.instrument_solo,R.string.instrument_next_pattern)
+            for(i in ids.indices) { val x=48f+i%4*304;val y=180f+i/4*160;label(c,notes[i],x,y,Design.TITLE,accent);label(c,context.getString(ids[i]),x,y+52,Design.BODY) }
+            label(c,context.getString(R.string.instrument_command),48f,690f,Design.BODY,Design.DIM)
+        }
+        val k=snap["kinect"] as? Map<*,*>;if(k?.get("enabled")==true)kinect(c,k)
+    }
+    private fun loopMatrix(c:Canvas,hub:InstrumentHub,s:Session,snap:Map<String,Any?>,now:Long) {
+        val pat=s.patterns[hub.timeline.pattern];val cell=870f/pat.bars
+        val states=snap["bar_states"] as? List<*>
+        val patternStates=states?.getOrNull(hub.timeline.pattern) as? List<*>
+        for(p in 0..3) {
+            val y=260f+p*76;label(c,context.getString(parts[p]),48f,y+35,Design.BODY,Design.accent(p))
+            for(b in 0 until pat.bars) {
+                val status=((patternStates?.getOrNull(p) as? List<*>)?.getOrNull(b) as? Map<*,*>)
+                val off=status?.get("muted")==true;val x=310f+b*cell
+                line(c,x,y+57,x+cell-14,y+57,if(off)Design.FAINT else Design.accent(p))
+                label(c,"${b+1}",x,y+29,Design.BODY,if(off)Design.DIM else Design.TEXT)
+                if(status?.get("queued")==true)label(c,"·",x+cell-35,y+29,Design.BODY,Design.accent(p))
+                for(n in pat.clips[p].notes.filter { it.tick/BAR==b })line(c,x+(n.tick%BAR)/BAR.toFloat()*(cell-20),y+44,x+minOf(cell-20,(n.tick%BAR+n.length)/BAR.toFloat()*(cell-20)),y+44,if(off)Design.FAINT else Design.accent(p))
+                hits+=RectF(x,y,x+cell-10,y+64) to mapOf("action" to "bar_mute","part" to "$p","bar" to "$b")
             }
-            val titles=cmd["parameter"].toString()
-            label(c,context.getString(R.string.instrument_command)+" · "+titles,48f,650f,color=Design.accent(1))
-            label(c,"C / C♯  ${context.getString(res[0])}   D  ${context.getString(res[2])}   D♯  ${context.getString(res[3])}",48f,690f)
-        } else if(ss.mapNotNull { it as? Map<*,*> }.any { it["learning"]==true })
-            label(c,context.getString(R.string.instrument_play_two_keys),48f,665f,color=Design.accent(1))
-        else label(c,context.getString(R.string.instrument_wall_hint),48f,665f,color=Design.DIM)
-        if(hub.error.isNotEmpty())label(c,hub.error.take(75),48f,705f,color=Design.ALERT)
-        val k=snap["kinect"] as? Map<*,*>
-        if(k?.get("enabled")==true) kinect(c,k)
+        }
+    }
+    private fun livingPortrait(c:Canvas,hub:InstrumentHub,s:Session,p:Int,now:Long) {
+        val held=hub.wallNotes().filter { (it["part"] as? Number)?.toInt()==p }
+        val amount=if(held.isEmpty()).18 else 1.0
+        paint.style=Paint.Style.STROKE;paint.strokeWidth=Design.STROKE
+        paint.color=Design.FAINT;c.drawCircle(640f,385f,104f,paint)
+        for(i in 0..11) { val a=i*PI/6;line(c,640+cos(a).toFloat()*114,385+sin(a).toFloat()*114,640+cos(a).toFloat()*122,385+sin(a).toFloat()*122,Design.DIM) }
+        for(layer in 0..2) {
+            path.reset()
+            for(i in 0..180) { val x=120+i/180f*1040;val wave=sin(i*.13*(1+layer*.12)+if(held.isEmpty())0.0 else now*.002);val y=385-(wave*sin(i/180.0*PI)*(40+s.parts[p].value(Parameter.CUTOFF)*35)*amount).toFloat();if(i==0)path.moveTo(x,y) else path.lineTo(x,y) }
+            paint.color=if(layer==1)Design.accent(p) else Design.DIM;paint.style=Paint.Style.STROKE;c.drawPath(path,paint)
+        }
+        val names=arrayOf("C","C♯","D","D♯","E","F","F♯","G","G♯","A","A♯","B")
+        val note=held.mapNotNull { (it["pitch"] as? Number)?.toInt() }.distinct().take(3).joinToString(" · ") { names[it%12]+(it/12-1) }
+        label(c,note,500f,550f,Design.TITLE,Design.accent(p))
+    }
+    private fun filterPortrait(c:Canvas,p:Part,index:Int) {
+        val cutoff=p.value(Parameter.CUTOFF);val resonance=p.value(Parameter.RESONANCE)
+        line(c,80f,450f,1200f,450f,Design.FAINT)
+        path.reset()
+        for(i in 0..200) { val x=i/200.0;val roll=1/(1+exp((x-cutoff)*18));val peak=resonance*exp(-((x-cutoff)*(x-cutoff))/.0018);val y=450-(roll*115+peak*90).toFloat();if(i==0)path.moveTo(80f,y) else path.lineTo(80+i/200f*1120,y) }
+        paint.style=Paint.Style.STROKE;paint.color=Design.accent(index);c.drawPath(path,paint)
+        label(c,context.getString(R.string.instrument_cutoff),80f,520f,Design.BODY,Design.DIM)
+        label(c,"${(40*Math.pow(450.0,cutoff)).toInt()} Hz",80f,560f,Design.TITLE,Design.accent(index))
+        label(c,context.getString(R.string.instrument_resonance),820f,520f,Design.BODY,Design.DIM)
+        label(c,"${(resonance*100).toInt()}%",820f,560f,Design.TITLE,Design.accent(index))
+    }
+    private fun voicePortrait(c:Canvas,p:Part,index:Int) {
+        val v=p.voice;val color=Design.accent(index)
+        for(i in 0..2) { val x=90f+i*360;val y=440f-i*55
+            path.reset();path.moveTo(x,y+if(i==0)0f else 55f);path.cubicTo(x+v.glideMs*.05f,y+55,x+100-v.glideMs*.03f,y,x+140,y);path.lineTo(x+330,y)
+            paint.style=Paint.Style.STROKE;paint.color=color;c.drawPath(path,paint)
+        }
+        label(c,v.mode.name.lowercase().replaceFirstChar { it.uppercase() },80f,545f,Design.TITLE,color)
+        label(c,"${v.glideMs} ms",900f,545f,Design.TITLE,color)
+    }
+    private fun partGlyph(c:Canvas,index:Int,x:Float,y:Float,r:Float,color:Int) {
+        paint.style=Paint.Style.STROKE;paint.strokeWidth=Design.STROKE;paint.color=color
+        when(index) {
+            0 -> { c.drawCircle(x,y,r,paint);c.drawCircle(x,y,r*.32f,paint) }
+            1 -> { path.reset();path.moveTo(x-r,y);path.cubicTo(x-r*.3f,y-r*1.6f,x+r*.3f,y+r*1.6f,x+r,y);c.drawPath(path,paint) }
+            2 -> for(i in 0..3)c.drawLine(x-r+i*r*.66f,y+r,x-r+i*r*.66f,y-r*(if(i%2==0).5f else 1f),paint)
+            else -> { path.reset();path.moveTo(x-r,y+r*.6f);path.lineTo(x-r*.3f,y-r*.7f);path.lineTo(x+r*.3f,y+r*.6f);path.lineTo(x+r,y-r*.7f);c.drawPath(path,paint) }
+        }
+    }
+    private fun transport(c:Canvas,hub:InstrumentHub,now:Long,s:Session) {
+        val play=RectF(48f,590f,108f,650f)
+        paint.style=Paint.Style.STROKE;paint.color=if(hub.timeline.running)Design.accent(hub.selected) else Design.DIM
+        c.drawCircle(78f,620f,28f,paint)
+        paint.style=Paint.Style.FILL
+        if(hub.timeline.running)c.drawRect(70f,612f,86f,628f,paint) else {
+            path.reset();path.moveTo(72f,608f);path.lineTo(90f,620f);path.lineTo(72f,632f);path.close();c.drawPath(path,paint)
+        }
+        hits+=play to mapOf("action" to "play")
+        label(c,context.getString(if(hub.timeline.running)R.string.instrument_stop else R.string.instrument_play),126f,630f,Design.BODY)
+        paint.color=Design.accent(2);paint.style=if(hub.recording)Paint.Style.FILL else Paint.Style.STROKE
+        c.drawCircle(282f,620f,12f,paint)
+        hits+=RectF(245f,590f,320f,650f) to mapOf("action" to "record")
+        val tick=if(hub.timeline.running)maxOf(0.0,hub.timeline.tick(now,s.bpm)) else 0.0
+        label(c,"${(tick/384).toInt()%s.patterns[hub.timeline.pattern].bars+1}:${(tick/96).toInt()%4+1}",338f,630f,Design.BODY,Design.DIM)
     }
     private fun jam(c:Canvas,hub:InstrumentHub,s:Session,now:Long) {
         val pat=s.patterns[hub.timeline.pattern]
         val tick=if(hub.timeline.running)hub.timeline.tick(now,s.bpm) else 0.0
+        val held=hub.wallNotes()
+        if(pat.clips.all { it.notes.isEmpty() }) {
+            // A resting instrument still has a voice: portraits encode each part's tone and level.
+            for(i in 0..3) {
+                val voice=s.parts[i];val cx=190f+i*300
+                val live=held.any { (it["part"] as? Number)?.toInt()==i }
+                paint.style=Paint.Style.STROKE;paint.color=Design.accent(i);paint.strokeWidth=Design.STROKE
+                val amplitude=48f+voice.value(Parameter.LEVEL).toFloat()*28+(if(live)16 else 0)
+                for(layer in 0..4) {
+                    path.reset()
+                    for(step in 0..100) {
+                        val theta=step/100.0*2*PI
+                        val ratio=if(i==0)1 else if(i==1)2 else 3
+                        val x=cx+cos(theta).toFloat()*(amplitude+layer*8)
+                        val y=365+sin(theta*ratio+layer*.14).toFloat()*(amplitude*.7f+layer*5)
+                        if(step==0)path.moveTo(x,y) else path.lineTo(x,y)
+                    }
+                    c.drawPath(path,paint)
+                }
+                label(c,"0${i+1}",cx-15,505f,color=Design.DIM)
+            }
+            label(c,context.getString(R.string.instrument_touch_hint),48f,558f,color=Design.DIM)
+            return
+        }
         for(i in 0..3) {
-            val y=300f+i*57
-            label(c,context.getString(parts[i]),48f,y+20,color=Design.accent(i))
-            val x=260f; val w=920f
+            val y=282f+i*72
+            paint.style=Paint.Style.STROKE;paint.color=Design.accent(i);paint.strokeWidth=Design.STROKE
+            c.drawCircle(70f,y,if(i==hub.selected)10f else 5f,paint)
+            if(held.any { (it["part"] as? Number)?.toInt()==i })c.drawCircle(70f,y,22f,paint)
+            val x=120f; val w=1100f
             line(c,x,y,x+w,y,Design.FAINT)
+            for(beat in 0 until pat.bars*4)line(c,x+beat*w/(pat.bars*4),y+15,x+beat*w/(pat.bars*4),y+19,Design.FAINT)
             for(n in pat.clips[i].notes) {
                 val a=x+s.noteTick(n,hub.timeline.pattern).toFloat()/pat.ticks*w
-                line(c,a,y,a+maxOf(5f,n.length.toFloat()/pat.ticks*w),y,Design.accent(i))
-            }
-            if(hub.timeline.running && tick>=0) {
-                val a=x+(tick%pat.ticks).toFloat()/pat.ticks*w
-                paint.style=Paint.Style.FILL; paint.color=Design.TEXT; c.drawCircle(a,y,6f,paint)
+                val length=maxOf(12f,n.length.toFloat()/pat.ticks*w).coerceAtMost(x+w-a)
+                val h=12f+n.velocity.toFloat()*20
+                path.reset();path.moveTo(a,y)
+                path.cubicTo(a+length*.08f,y-h,a+length*.2f,y-h,a+length*.3f,y-h*.6f)
+                path.lineTo(a+length*.7f,y-h*.6f);path.quadTo(a+length,y-h*.6f,a+length,y)
+                paint.style=Paint.Style.STROKE;paint.color=Design.accent(i);c.drawPath(path,paint)
             }
         }
-        label(c,context.getString(R.string.instrument_capture_hint),48f,535f,color=Design.DIM)
+        if(hub.timeline.running && tick>=0) {
+            val x=120f+(tick%pat.ticks).toFloat()/pat.ticks*1100
+            line(c,x,248f,x,525f,Design.DIM)
+        }
+        label(c,context.getString(R.string.instrument_capture_hint),48f,558f,color=Design.DIM)
     }
     private fun sequence(c:Canvas,hub:InstrumentHub,s:Session,p:Int,now:Long) {
         val pat=s.patterns[hub.timeline.pattern]
@@ -187,6 +304,29 @@ class InstrumentWall(ctx:Context):View(ctx) {
                 }
                 label(c,context.getString(R.string.instrument_delay)+" · "+(30000.0/bpm).toInt()+" ms",80f,535f,color=color)
             }
+            Parameter.REVERB -> {
+                val amount=p.value(Parameter.REVERB).toFloat()
+                for(i in 0..13) {
+                    val x=120f+i*76;val h=175f*exp(-i/(1.0+amount*6)).toFloat()
+                    path.reset();path.moveTo(x,475f);path.quadTo(x+18,475-h,x+36,475f)
+                    paint.style=Paint.Style.STROKE;paint.color=color;c.drawPath(path,paint)
+                }
+                label(c,context.getString(R.string.instrument_reverb)+" · ${(amount*100).toInt()}%",80f,535f,color=color)
+            }
+            Parameter.DRIVE,Parameter.CHORUS -> {
+                val drive=1+p.value(Parameter.DRIVE)*12
+                for(layer in 0 until if(parameter==Parameter.CHORUS)3 else 1) {
+                    path.reset()
+                    for(step in 0..180) {
+                        val phase=step/180.0*PI*6+layer*p.value(Parameter.CHORUS)*.8
+                        val signal=if(parameter==Parameter.DRIVE)tanh(sin(phase)*drive) else sin(phase)
+                        val x=80f+step/180f*1100;val y=390f-(signal*85).toFloat()
+                        if(step==0)path.moveTo(x,y) else path.lineTo(x,y)
+                    }
+                    paint.style=Paint.Style.STROKE;paint.color=color;c.drawPath(path,paint)
+                }
+                label(c,context.getString(if(parameter==Parameter.DRIVE)R.string.instrument_drive else R.string.instrument_chorus),80f,535f,color=color)
+            }
             Parameter.EQ_LOW,Parameter.EQ_MID,Parameter.EQ_HIGH -> {
                 val keys=arrayOf(Parameter.EQ_LOW,Parameter.EQ_MID,Parameter.EQ_HIGH)
                 val names=intArrayOf(R.string.instrument_eq_low,R.string.instrument_eq_mid,R.string.instrument_eq_high)
@@ -204,17 +344,77 @@ class InstrumentWall(ctx:Context):View(ctx) {
     }
     private fun envelope(c:Canvas,p:Part,index:Int) {
         val accent=Design.accent(index)
-        if(p.patch>=128) { label(c,context.getString(R.string.instrument_engine_envelope),48f,350f,color=Design.DIM); return }
-        val a=Parameter.ATTACK.seconds(p.value(Parameter.ATTACK)); val d=Parameter.DECAY.seconds(p.value(Parameter.DECAY)); val r=Parameter.RELEASE.seconds(p.value(Parameter.RELEASE)); val sustain=p.value(Parameter.SUSTAIN).toFloat()
-        val total=a+d+r+1; val scale=1050/total
-        val x0=75f; val x1=x0+(a*scale).toFloat(); val x2=x1+(d*scale).toFloat(); val x3=x2+scale.toFloat(); val x4=x3+(r*scale).toFloat()
-        path.reset(); path.moveTo(x0,485f); path.lineTo(x1,300f); path.lineTo(x2,485-185*sustain); path.lineTo(x3,485-185*sustain); path.lineTo(x4,485f)
-        paint.style=Paint.Style.STROKE; paint.color=accent; c.drawPath(path,paint)
+        if(p.patch>=128) { enginePortrait(c,p,index); return }
+        // Minimum stage widths keep short attacks legible; numeric times remain exact.
+        val a=100+p.value(Parameter.ATTACK)*240;val d=100+p.value(Parameter.DECAY)*240;val r=100+p.value(Parameter.RELEASE)*240
+        val sustain=p.value(Parameter.SUSTAIN).toFloat();val scale=1080/(a+d+r+240)
+        val x0=75f;val x1=x0+(a*scale).toFloat();val x2=x1+(d*scale).toFloat();val x3=x2+(240*scale).toFloat();val x4=x3+(r*scale).toFloat()
+        line(c,75f,435f,1205f,435f,Design.FAINT)
+        path.reset();path.moveTo(x0,435f);path.lineTo(x1,275f);path.lineTo(x2,435-160*sustain);path.lineTo(x3,435-160*sustain);path.lineTo(x4,435f)
+        paint.style=Paint.Style.STROKE;paint.color=accent;paint.strokeWidth=Design.STROKE;c.drawPath(path,paint)
+        for((x,y) in listOf(x1 to 275f,x2 to (435-160*sustain),x3 to (435-160*sustain),x4 to 435f)) {
+            paint.style=Paint.Style.FILL;paint.color=Design.BLACK;c.drawCircle(x,y,8f,paint)
+            paint.style=Paint.Style.STROKE;paint.color=accent;c.drawCircle(x,y,8f,paint)
+        }
         val ids=intArrayOf(R.string.instrument_attack,R.string.instrument_decay,R.string.instrument_sustain,R.string.instrument_release)
         val params=arrayOf(Parameter.ATTACK,Parameter.DECAY,Parameter.SUSTAIN,Parameter.RELEASE)
         for(i in 0..3) {
-            label(c,context.getString(ids[i]),48f+i*296,535f,color=accent)
-            hits+=RectF(48f+i*296,280f,320f+i*296,540f) to mapOf("action" to "parameter","part" to "$index","parameter" to params[i].name.lowercase(),"value" to "drag")
+            val x=86f+i*296;val value=p.value(params[i]).toFloat()
+            paint.style=Paint.Style.STROKE;paint.color=Design.FAINT
+            c.drawArc(RectF(x-30,480f,x+30,540f),135f,270f,false,paint)
+            paint.color=accent;c.drawArc(RectF(x-30,480f,x+30,540f),135f,maxOf(1f,value*270),false,paint)
+            val angle=(-135+value*270)*PI/180
+            line(c,x+sin(angle).toFloat()*14,510-cos(angle).toFloat()*14,x+sin(angle).toFloat()*23,510-cos(angle).toFloat()*23,Design.TEXT)
+            label(c,context.getString(ids[i]),x+55,505f,color=Design.DIM)
+            val number=if(i==2)"${(value*100).toInt()}%" else String.format(java.util.Locale.ROOT,"%.2f s",params[i].seconds(value.toDouble()))
+            label(c,number,x+55,545f,color=accent)
+            hits+=RectF(x-38,465f,x+235,565f) to mapOf("action" to "parameter","part" to "$index","parameter" to params[i].name.lowercase(),"value" to "drag")
+        }
+    }
+    private val envelopeAt=LongArray(4)
+    private val envelopeOff=LongArray(4)
+    private val envelopeHeld=BooleanArray(4)
+    private fun envelopeResponse(c:Canvas,hub:InstrumentHub,p:Part,index:Int,now:Long) {
+        if(p.patch>=128)return
+        val held=hub.wallNotes().firstOrNull { (it["part"] as? Number)?.toInt()==index }
+        if(held!=null) { if(!envelopeHeld[index])envelopeAt[index]=(held["at"] as? Number)?.toLong() ?: now;envelopeOff[index]=0 }
+        else if(envelopeHeld[index])envelopeOff[index]=now
+        envelopeHeld[index]=held!=null
+        if(envelopeAt[index]==0L)return
+        val attack=Parameter.ATTACK.seconds(p.value(Parameter.ATTACK));val decay=Parameter.DECAY.seconds(p.value(Parameter.DECAY));val release=Parameter.RELEASE.seconds(p.value(Parameter.RELEASE))
+        val elapsed=(now-envelopeAt[index])/1000.0;val off=envelopeOff[index]
+        if(off>0 && now-off>release*1000)return
+        val a=100+p.value(Parameter.ATTACK)*240;val d=100+p.value(Parameter.DECAY)*240;val r=100+p.value(Parameter.RELEASE)*240;val scale=1080/(a+d+r+240)
+        val x1=75+a*scale;val x2=x1+d*scale;val x3=x2+240*scale
+        fun level(t:Double)=if(t<attack)t/attack else if(t<attack+decay)1-(1-p.value(Parameter.SUSTAIN))*(t-attack)/decay else p.value(Parameter.SUSTAIN)
+        var amplitude=level(elapsed)
+        var x=if(elapsed<attack)75+(x1-75)*elapsed/attack else if(elapsed<attack+decay)x1+(x2-x1)*(elapsed-attack)/decay else (x2+x3)/2
+        if(off>0) { val phase=((now-off)/1000.0/release).coerceIn(0.0,1.0);amplitude=level((off-envelopeAt[index])/1000.0)*(1-phase);x=x3+r*scale*phase }
+        paint.style=Paint.Style.FILL;paint.color=Design.TEXT;c.drawCircle(x.toFloat(),435-(amplitude*160).toFloat(),7f,paint)
+    }
+    private fun enginePortrait(c:Canvas,p:Part,index:Int) {
+        label(c,context.getString(R.string.instrument_engine_envelope),48f,267f,color=Design.DIM)
+        paint.style=Paint.Style.STROKE;paint.color=Design.accent(index);paint.strokeWidth=Design.STROKE
+        if(p.patch==258) {
+            c.drawCircle(640f,365f,62f,paint);c.drawCircle(640f,365f,22f,paint)
+            for(i in 0..7) {
+                val theta=i*PI/4;val x=640+cos(theta).toFloat()*105;val y=365+sin(theta).toFloat()*70
+                c.drawCircle(x,y,5f,paint)
+            }
+        } else for(i in 0..12) {
+            val x=480f+i*26;val h=25f+abs(sin(i*.4))*55
+            c.drawLine(x,365-h.toFloat(),x,365+h.toFloat(),paint)
+        }
+        val keys=arrayOf(Parameter.LEVEL,Parameter.PAN,Parameter.DELAY,Parameter.REVERB)
+        val ids=intArrayOf(R.string.instrument_level,R.string.instrument_pan,R.string.instrument_delay,R.string.instrument_reverb)
+        for(i in 0..3) {
+            val x=86f+i*296;val v=p.value(keys[i]).toFloat()
+            paint.style=Paint.Style.STROKE;paint.color=Design.FAINT
+            c.drawArc(RectF(x-30,480f,x+30,540f),135f,270f,false,paint)
+            paint.color=Design.accent(index);c.drawArc(RectF(x-30,480f,x+30,540f),135f,maxOf(1f,v*270),false,paint)
+            label(c,context.getString(ids[i]),x+55,505f,color=Design.DIM)
+            label(c,"${(v*100).toInt()}%",x+55,545f,color=Design.accent(index))
+            hits+=RectF(x-38,465f,x+235,565f) to mapOf("action" to "parameter","part" to "$index","parameter" to keys[i].name.lowercase(),"value" to "drag")
         }
     }
     private data class LiveDot(val part:Int,val pitch:Int,val at:Long,var released:Long=0)
@@ -233,6 +433,44 @@ class InstrumentWall(ctx:Context):View(ctx) {
         val span=(slice?.span ?: 1.0).toFloat().coerceAtLeast(.01f)
         val offset=(slice?.x0 ?: 0.0).toFloat()
         fun wx(normalized:Float)=((normalized*total-offset)/span)*Design.W
+        val energy=hub.wallNotes().size.coerceAtMost(8)/8f
+        val phase=if(hub.timeline.running)hub.timeline.tick(now,s.bpm)/BAR else 0.0
+        for(i in 0..3) {
+            val voice=s.parts[i]
+            if(voice.muted)continue
+            val radius=90f+i*43
+            val angle=voice.value(Parameter.AZIMUTH)*2*PI
+            paint.style=Paint.Style.STROKE;paint.strokeWidth=Design.STROKE
+            paint.color=Design.accent(i)
+            paint.alpha=if(hub.timeline.running || energy>0)220 else 130
+            when(s.visual) {
+                "strings" -> for(j in 0..5) {
+                    val a=.12f+(i*6+j)/24f*.76f
+                    val bend=(voice.value(Parameter.CUTOFF)-.5).toFloat()*90
+                    path.reset();path.moveTo(wx(a),100f)
+                    path.cubicTo(wx(a)+bend,250f,wx(a)-bend,470f,wx(a),620f)
+                    c.drawPath(path,paint)
+                }
+                "constellation" -> {
+                    val center=wx(.5f)
+                    c.drawArc(RectF(center-radius,360-radius*.72f,center+radius,360+radius*.72f),i*45f+15f,265f,false,paint)
+                    val theta=angle+phase*.08
+                    val xx=center+cos(theta).toFloat()*radius;val yy=360+sin(theta).toFloat()*radius*.72f
+                    c.drawCircle(xx,yy,8f+energy*12,paint)
+                    line(c,xx,yy,center,360f,Design.FAINT)
+                }
+                else -> for(j in 0..3) {
+                    val x=wx(.16f+i*.225f);val r=45f+j*12
+                    val spread=(voice.value(Parameter.ATTACK)*.7+.3).toFloat()
+                    path.reset()
+                    path.moveTo(x-r,390f)
+                    path.cubicTo(x-r*spread,175f,x+r*spread,175f,x+r,390f)
+                    path.cubicTo(x+r*spread,515f,x-r*spread,515f,x-r,390f)
+                    c.drawPath(path,paint)
+                }
+            }
+            paint.alpha=255
+        }
         val pat=s.patterns[hub.timeline.pattern]
         val pos=if(hub.timeline.running)hub.timeline.tick(now,s.bpm) else 0.0
         if(pos<0)return
@@ -278,7 +516,7 @@ class InstrumentWall(ctx:Context):View(ctx) {
             }
         }
         val present=HashSet<String>()
-        for(note in hub.liveNotes()) {
+        for(note in hub.wallNotes()) {
             val p=(note["part"] as? Number)?.toInt() ?: continue
             val pitch=(note["pitch"] as? Number)?.toInt() ?: continue
             val at=(note["at"] as? Number)?.toLong() ?: continue
@@ -298,7 +536,7 @@ class InstrumentWall(ctx:Context):View(ctx) {
             c.drawCircle(x,y,15f+level.toFloat()*30,paint)
             c.drawLine(x,y,x+40,y-level.toFloat()*100,paint); paint.alpha=255
         }
-        val k=hub.snapshot()["kinect"] as? Map<*,*>
+        val k=hub.wallSnapshot()["kinect"] as? Map<*,*>
         if(k?.get("enabled")==true)kinect(c,k)
         // Idle is quiet; only a small musical position marker remains lit.
         if(hub.timeline.running)line(c,48f,660f,48f+((pos%pat.ticks)/pat.ticks*1184).toFloat(),660f,Design.DIM)
@@ -335,12 +573,26 @@ class InstrumentWall(ctx:Context):View(ctx) {
         c.drawCircle(x*1280,y*720,14f,paint)
         c.drawArc(RectF(x*1280-25,y*720-25,x*1280+25,y*720+25),-90f,progress*360,false,paint)
     }
+    private var drag:Map<String,String>?=null
+    private var dragY=0f
+    private var dragValue=0.0
     override fun onTouchEvent(e:MotionEvent):Boolean {
-        if(e.actionMasked!=MotionEvent.ACTION_DOWN && e.actionMasked!=MotionEvent.ACTION_MOVE)return true
-        val x=e.x/width*1280; val y=e.y/height*720
-        val q=hits.lastOrNull { it.first.contains(x,y) }?.second ?: return true
-        if(e.actionMasked==MotionEvent.ACTION_MOVE && q["value"]!="drag")return true
-        val args=if(q["value"]=="drag")q+("value" to (1-(y-280)/260).coerceIn(0f,1f).toString()) else q
-        AgentService.instance?.instrument?.handle("POST",args+("source" to "wall")); return true
+        val hub=AgentService.instance?.instrument ?: return true
+        val x=e.x/width*1280;val y=e.y/height*720
+        if(e.actionMasked==MotionEvent.ACTION_UP || e.actionMasked==MotionEvent.ACTION_CANCEL) { drag=null;return true }
+        if(e.actionMasked==MotionEvent.ACTION_DOWN) {
+            val q=hits.lastOrNull { it.first.contains(x,y) }?.second ?: return true
+            if(q["value"]=="drag") {
+                drag=q;dragY=y
+                val part=q["part"]?.toIntOrNull() ?: hub.selected
+                val parameter=Parameter.valueOf(q["parameter"].orEmpty().uppercase())
+                dragValue=hub.wallSession().parts[part].value(parameter)
+            } else hub.control(q+("source" to "wall"))
+        } else if(e.actionMasked==MotionEvent.ACTION_MOVE) {
+            val q=drag ?: return true
+            val value=(dragValue+(dragY-y)/240).coerceIn(0.0,1.0)
+            hub.control(q+("value" to "$value")+("source" to "wall"))
+        }
+        return true
     }
 }

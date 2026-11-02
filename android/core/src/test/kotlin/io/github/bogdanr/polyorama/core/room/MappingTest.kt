@@ -293,6 +293,31 @@ class MappingTest {
         assertTrue(close(Homography.square(old).map(first.x, first.y), trapezoid[0], 1e-6))
     }
 
+    /** p4, 2026-11-02: boxes placed by hand, no whole pin; the tilt sensor squares the picture and the boxes stay put. */
+    @Test
+    fun squaredByTiltKeepsFacesWhereTheyWerePut() {
+        val (r, _) = Advanced.addFeature(easy(), geo(easy()), Shape.SURFACE, u1) // centred
+        val q = listOf(Pt(0.0, 0.02), Pt(1.0, 0.0), Pt(0.95, 1.0), Pt(0.05, 1.0))
+        assertTrue(Warp.mayBeSquared(geo(r), r.mapping, u1, q))
+        val flat = assertNotNull(Warp.mesh(geo(r), r.mapping, u1, 32, 18))
+        val sq = assertNotNull(Warp.mesh(geo(r), r.mapping, u1, 32, 18, projector = q, squared = true))
+        assertEquals(flat.size, sq.size)
+        val land = Homography.square(q)
+        var faceVerts = 0
+        for (i in flat.indices step Warp.STRIDE) {
+            val drawn = Pt(sq[i].toDouble(), sq[i + 1].toDouble())
+            val want = Pt(flat[i].toDouble(), flat[i + 1].toDouble())
+            // A face lands, through the projector's corners, where it sat on the flat panel; the picture is the projector's to bend.
+            if (flat[i + 4].toInt() >= Warp.FACE) { faceVerts++; assertTrue(close(land.map(drawn.x, drawn.y), want, 1e-5), "face vertex $i") }
+            else assertTrue(close(drawn, want, 1e-6), "picture vertex $i")
+        }
+        assertTrue(faceVerts > 0)
+        // A face the squared picture would cut off: stays flat. An owner's whole pin: never squared by tilt.
+        assertTrue(!Warp.mayBeSquared(geo(r), r.mapping, u1, listOf(Pt(0.0, 0.0), Pt(0.3, 0.0), Pt(0.3, 1.0), Pt(0.0, 1.0))))
+        val k = keystoned(trapezoid)
+        assertTrue(!Warp.mayBeSquared(geo(k), k.mapping, u1, q))
+    }
+
     @Test
     fun regridMovesNothing() {
         val p = Pin.of(Pin.WHOLE, listOf(Pt(0.1, 0.05), Pt(0.9, 0.0), Pt(1.0, 0.95), Pt(0.0, 1.0)))

@@ -107,6 +107,7 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
         val opts = mutableListOf<Pair<String, String>>()
         val kind = d.optString("kind")
         if (d.optBoolean("connected") && kind in setOf("speaker", "headphones", "midi")) opts += "test" to (if (kind == "midi") "Play sounds" else "Test")
+        if (kind == "headband") { opts += "unwind" to "Start Unwind"; opts += "profiles" to "Unwind profiles"; opts += "live" to "Muse Live" }
         if (!d.optBoolean("protected")) opts += "forget" to "Forget"
         if (opts.isEmpty()) { act.say("Paired before Polyorama; it stays"); return }
         Sheet.pick(act, d.optString("name"), opts, null) { o ->
@@ -116,8 +117,90 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
                     if (r == null || r.has("error")) act.say("Not connected yet. Try again in a few seconds, or switch it off and on.", alert = true)
                     else act.say(if (kind == "midi") "Play some keys: the projector plays them for a minute" else "Playing…")
                 }
+                "unwind" -> profiles(unit, w, startOnly = true)
+                "profiles" -> profiles(unit, w)
+                "live" -> Net.post(Net.relay(unit, "/api/muse/open")) { r -> act.say(if (r == null) "No answer" else "On the wall") }
                 "forget" -> Net.post(Net.relay(unit, "/api/bluetooth/forget?addr=${enc(addr)}")) { r ->
                     if (r?.has("error") == true) act.say(r.optString("error"), alert = true) else { act.say("Forgotten"); reload() }
+                }
+            }
+        }
+    }
+
+    // ---- Unwind's profiles (Muse plan v2): the names on the wall and their history ------------------
+
+    private val lengths = linkedMapOf("adaptive" to "Until relaxed (up to 12 min)", "5" to "5 minutes", "8" to "8 minutes", "12" to "12 minutes")
+
+    /** The people who unwind with this wall's headband; [startOnly]: tap a name to start right away. */
+    private fun profiles(unit: String, w: Int, startOnly: Boolean = false) {
+        val s = Sheet(act, if (startOnly) "Who is unwinding?" else "Unwind profiles",
+            if (startOnly) "→ ${wallName(w)}" else "Each person keeps their own history. Their names show on the wall.")
+        val body = K.col(act)
+        s.content.addView(body)
+        fun load() {
+            Net.get(Net.relay(unit, "/api/muse/profiles")) { j ->
+                body.removeAllViews()
+                if (j == null) { body.addView(K.text(act, "No answer from the projector", T.BODY, T.ALERT)); return@get }
+                val ps = j.optJSONArray("profiles")
+                val rows = mutableListOf<View>()
+                for (i in 0 until (ps?.length() ?: 0)) {
+                    val p = ps!!.getJSONObject(i)
+                    val n = p.optInt("sessions")
+                    rows += K.listRow(act, p.optString("name"), if (n == 0) "No sessions yet" else "$n sessions", Glyph.HEADBAND,
+                        trailing = if (startOnly) null else lengths[p.optString("length")]?.substringBefore(" ("),
+                        chevron = true, accent = T.accent(p.optInt("accent"))) {
+                        if (startOnly) { s.dismiss(); start(unit, p.optString("id")) } else profileActions(unit, p) { load() }
+                    }
+                }
+                rows += K.listRow(act, "Guest", "Not saved", Glyph.HEADBAND, chevron = startOnly, accent = T.TEXT3) {
+                    if (startOnly) { s.dismiss(); start(unit, "guest") }
+                }
+                body.addView(K.group(act, rows))
+                if (!startOnly && (ps?.length() ?: 0) < j.optInt("max", 12)) {
+                    val name = K.field(act, "Name")
+                    body.addView(name, K.margins(K.lp(), act, t = 16f))
+                    body.addView(K.button(act, "Add", Glyph.PLUS, K.Style.FILLED) {
+                        val n = name.text.toString().trim()
+                        if (n.isNotEmpty()) Net.post(Net.relay(unit, "/api/muse/profiles/add?name=${enc(n)}")) { r ->
+                            if (r == null || r.has("error")) act.say(r?.optString("error") ?: "No answer", alert = true) else load()
+                        }
+                    }, K.margins(K.lp(), act, t = 8f))
+                }
+            }
+        }
+        load()
+        s.show()
+    }
+
+    private fun start(unit: String, id: String) =
+        Net.post(Net.relay(unit, "/api/muse/relax?profile=${enc(id)}")) { r -> act.say(if (r == null) "No answer" else "On the wall") }
+
+    private fun profileActions(unit: String, p: JSONObject, reload: () -> Unit) {
+        val id = p.optString("id"); val name = p.optString("name")
+        fun done(r: JSONObject?) { if (r == null || r.has("error")) act.say(r?.optString("error") ?: "No answer", alert = true) else reload() }
+        Sheet.pick(act, name, listOf("start" to "Start on the wall", "length" to "Session length", "colour" to "Colour",
+            "rename" to "Rename", "delete" to "Delete"), null) { o ->
+            when (o) {
+                "start" -> start(unit, id)
+                "length" -> Sheet.pick(act, "Session length", lengths.toList(), p.optString("length")) { l ->
+                    Net.post(Net.relay(unit, "/api/muse/profiles/set?id=${enc(id)}&length=${enc(l)}"), ::done)
+                }
+                "colour" -> Sheet.pick(act, "Colour", COLOURS.mapIndexed { i, c -> "$i" to c }, "${p.optInt("accent")}") { a ->
+                    Net.post(Net.relay(unit, "/api/muse/profiles/set?id=${enc(id)}&accent=$a"), ::done)
+                }
+                "rename" -> {
+                    val s = Sheet(act, "Rename", name)
+                    val f = K.field(act, "Name", name)
+                    s.content.addView(f)
+                    s.content.addView(K.button(act, "Save", style = K.Style.FILLED) {
+                        val n = f.text.toString().trim()
+                        if (n.isNotEmpty() && n != name) Net.post(Net.relay(unit, "/api/muse/profiles/rename?id=${enc(id)}&name=${enc(n)}"), ::done)
+                        s.dismiss()
+                    }, K.margins(K.lp(), act, t = 12f))
+                    s.show()
+                }
+                "delete" -> Sheet.pick(act, "Delete $name?", listOf("delete" to "Delete $name and all their sessions", "keep" to "Keep"), null) { c ->
+                    if (c == "delete") Net.post(Net.relay(unit, "/api/muse/profiles/delete?id=${enc(id)}"), ::done)
                 }
             }
         }
@@ -253,7 +336,7 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
             "speaker", "headphones" -> "It plays three notes now."
             "midi" -> "Play a few keys: the projector plays them for the next minute."
             "gamepad" -> "Press a button: the projector shows it on the wall."
-            "headband" -> "Connected. Put it on; readings arrive in a later version."
+            "headband" -> "Connected. Put it on, then open Muse Live or Unwind from the menu."
             else -> "Connected."
         }
         if (kind in setOf("speaker", "headphones", "midi")) test()
@@ -265,5 +348,10 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
             K.margins(K.wrap(), act, l = 10f))
         s.content.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         s.show()
+    }
+
+    private companion object {
+        /** The walls' accents in order (Design.accent / T.accent): a profile keeps one. */
+        val COLOURS = listOf("Cyan", "Amber", "Magenta", "Lime", "Violet", "Blue")
     }
 }

@@ -58,6 +58,7 @@ val bundleInstrument by tasks.registering {
         val out = instrumentAssets.get().asFile
         delete(out)
         copy { from(project(":agent").file("src/main/assets/web/instrument")); into(out.resolve("instrument")) }
+        copy { from(project(":agent").file("src/main/assets/web/instrument")); into(out.resolve("instrument-preview")) }
         fun quote(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\""
         val languages = listOf("en" to "values", "ro" to "values-ro").map { (lang, dir) ->
             val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file("src/main/res/$dir/strings.xml"))

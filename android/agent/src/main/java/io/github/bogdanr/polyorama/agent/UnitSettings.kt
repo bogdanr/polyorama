@@ -33,7 +33,11 @@ class UnitSettings(private val svc: AgentService) {
 
     fun start() {
         // Local launcher edits (remote, settings screen, launcher actions) of shared keys -> the document.
-        prefs.sink = { k, v -> SettingsRegistry.byKey(k)?.normalize(v)?.let { svc.store.put(Keys.set(k), it, "setting $k") } }
+        prefs.sink = { k, v ->
+            // The wall's own Settings rows: the same rules as the API ("Fade after" stays below the lamp-off).
+            val o = set(mapOf(k to v), "launcher")
+            if (o.error != null) AgentLog.add("launcher setting $k=$v refused: ${o.error}")
+        }
         svc.store.onChange(::onDoc)
         // Whatever the document says now (after a migration, an adopt or an offline edit elsewhere).
         applyCluster(SettingsRegistry.all.filter { it.scope != SettingScope.UNIT }.map { it.key }, initial = true)
@@ -139,6 +143,7 @@ class UnitSettings(private val svc: AgentService) {
         "auto_keystone" -> svc.room.autoKeystone.toString()
         "autofocus" -> if (!Sys.HY450) null else when (Sys.getprop(Hy450.AUTOFOCUS)) { "1" -> "true"; "0" -> "false"; else -> null }
         "room_detect" -> svc.room.detect.toString()
+        "volume" -> io.github.bogdanr.polyorama.agent.audio.Volume.percent(svc).toString()
         "net_diag_corner" -> agent.getString("net_diag_corner", null) ?: "tr"
         in KinectBridge.KEYS -> svc.kinect.value(key)
         else -> SettingsRegistry.PICTURE_PQ[key]?.let { id -> runCatching { TvSystem.getPq(id).toString() }.getOrNull() }
@@ -321,6 +326,11 @@ class UnitSettings(private val svc: AgentService) {
             }
         }
         SettingsRegistry.check(after)?.let { return Outcome(it) }
+        // "Fade after" follows "Lamp off after" down (both cluster keys): never an invalid pair.
+        for ((k, v) in SettingsRegistry.fit(after)) {
+            if (ovr(k) == null) cluster[k] = v else overrides[k] = v
+            AgentLog.add("settings: $k adjusted to $v to stay below standby_idle_min")
+        }
 
         val changed = mutableListOf<String>()
         for ((k, v) in unit) {
@@ -371,6 +381,7 @@ class UnitSettings(private val svc: AgentService) {
                     if (!Hy450.setBoth(Hy450.AUTOFOCUS, v == "true")) return "setprop refused"
                 }
                 "room_detect" -> svc.room.detect = v == "true"
+                "volume" -> io.github.bogdanr.polyorama.agent.audio.Volume.set(svc, v.toInt(), "settings")
                 "net_diag_corner" -> { agent.edit().putString("net_diag_corner", v).apply(); svc.netOrNull?.settingsChanged() }
                 in KinectBridge.KEYS -> svc.kinect.apply(k, v)?.let { return it }
                 else -> {

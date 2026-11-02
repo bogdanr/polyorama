@@ -167,7 +167,7 @@ class SceneStateTest {
         for (m in out.send) for (b in nodes) b.receive(m, now)
         for (n in nodes) assertEquals(Triple(Overlay.SCENE, "ghosts", listOf(1, 4, 0, 1, 1, 2)), Triple(n.state.overlay, n.state.scene, n.state.params))
         now += 100
-        val set = nodes[0].setSceneParams(g, listOf(0, 0, 1, 2, 2))
+        val set = nodes[0].setSceneParams(g, listOf(0, 0, 1, 2, 2), 1_000L)
         for (m in set.send) for (b in nodes) b.receive(m, now)
         assertTrue(nodes.all { it.state.params == listOf(0, 0, 1, 2, 2, 2) })
         val stop = nodes[1].stopScene()

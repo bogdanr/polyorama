@@ -222,6 +222,11 @@ class SettingsActivity : Activity() {
             if (e.action == KeyEvent.ACTION_DOWN) back()
             return true
         }
+        // Menu opened Settings, so Menu (remote, phone, the pad's Options) closes it again.
+        if (e.keyCode == KeyEvent.KEYCODE_MENU) {
+            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) finish()
+            return true
+        }
         if (e.action != KeyEvent.ACTION_DOWN) return when (e.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> true

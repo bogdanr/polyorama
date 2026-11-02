@@ -131,13 +131,15 @@ Play › Light has a live **preview** of one wall, drawn with the projector's ow
 
 ### Instrument (preview)
 
-Open **Create → Instrument** on a wall, or start Instrument from the phone or web Library. Jam captures and layers phrases; Compose edits steps; Shape exposes envelopes, filters, modulation, EQ and effects. Four parts share eight patterns. Recordings keep notes and control movements editable, and timing quantization preserves the original performance. Save creates a checkpoint; automatic recovery keeps the working session.
+Open **Create → Instrument** on a wall or **Library → Instruments** in the web interface. On the phone, the instrument face on Home and **Library → Instruments** open the standalone instrument, including when no room is paired or reachable. Jam captures and layers phrases; Compose edits steps; Shape exposes envelopes, filters, modulation, EQ and effects. Four parts share eight patterns. Recordings keep notes and control movements editable, and timing quantization preserves the original performance. Save creates a checkpoint; automatic recovery keeps the working session.
 
 Each controller keeps its own part. On first MIDI use, play two different keys or pads to assign a command gesture, then hold them together for one second to enter or leave command mode. The wall shows the commands. Phone Controls can change assignments and map MIDI CCs. Kinect offers a simpler body instrument with explicit engagement and visible dwell feedback. Hardware-specific controller mappings still need verification.
 
 Live playing sounds on one instrument host. Recorded parts follow room placement through the configured speaker outputs. Structure, Strings and Constellation use the musical timeline and the existing room panorama slices. Pitch bend is currently unmapped because AMY applies it globally across instruments. Tempo changes currently require stopping playback.
 
-**Phone listening tests:** open the Instrument card's details and choose **Audio tests**, or choose Audio tests inside the touch controller. An updated projector must be online: it renders AMY clips in a separate process with no audio output, and the phone plays the resulting WAV files. Compare four instruments, slow attack/release, dry/wet effects and the current pattern without playing sound through the walls. These tests assess sound and effects; projector latency, distributed timing and thermal behaviour require separate device tests.
+**Phone instrument:** AMY synthesis and effects run on the phone, with the interface bundled in the APK. Play pads, adjust rotary controls, drag envelope stages, record phrases, edit steps and save sessions without a projector or network connection. The Studio drawer holds session, timing and output controls. **Play on the walls** opens an explicit room control surface when a paired room is reachable; phone and room sessions remain separate. Audio stops when the phone instrument leaves the foreground.
+
+**Phone listening tests:** choose **Studio → Audio tests** in the standalone instrument. Four instruments, slow attack/release, dry/wet effects and the current pattern play through the phone's native engine without changing the song. The browser room surface retains projector-rendered WAV listening tests. Projector latency, distributed timing and thermal behaviour require separate device tests.
 
 The shared-core, Android compilation and silent native tests run on the host. This preview still needs real-controller and distributed-output acceptance tests before being treated as a performance-ready release.
 
@@ -158,6 +160,8 @@ android/tools/poly serve                        # finds a projector ($POLY_HOST,
 android/tools/poly serve --proxy http://p1:8400 # always this one
 android/tools/poly serve --offline               # no projector at all
 ```
+
+Instrument interaction checks (silent browser fixture, phone and desktop): `python3 android/agent/src/test/instrument/run.py`.
 
 Web UI tests (every page on a desktop and a phone, plan sync, offline drafts): `python3 android/agent/src/test/web/run.py`.
 
@@ -418,6 +422,8 @@ Drop the file in the mask library and add a manifest entry; it then shows up in 
 GPL-3.0-only. See [LICENSE](LICENSE).
 
 Bundled third-party code keeps its own license files next to its sources: libusb (LGPL-2.1-or-later) and libfreenect (Apache-2.0 / GPL-2.0 dual, used here under Apache-2.0).
+
+The DualShock 4 drawn by Controller Live (`android/agent/src/main/assets/models/ds4.mesh`) is "PS4 Dualshock Controller" by Jeppe Hove-Nyborg, https://sketchfab.com/3d-models/b0cbb5caba6b4a6bb49c44cd27ff1aff, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); converted for Polyorama by `android/tools/ds4_mesh.py` (see that folder's `CREDITS.md`).
 
 The Moon maps in `android/agent/src/main/assets/sky/` are derived from the CGI Moon Kit (LRO LROC WAC colour mosaic, LRO LOLA elevation), public domain. Credit: NASA's Scientific Visualization Studio, https://svs.gsfc.nasa.gov/4720. `android/tools/make_sky_assets.py` rebuilds them from the originals.
 

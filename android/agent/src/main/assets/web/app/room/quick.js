@@ -1,5 +1,5 @@
 import { html, useState, useEffect, useRef, useCallback } from '../../vendor/preact-htm.js'
-import { api, post, pinPath } from '../core/api.js'
+import { api, post, postBackground, pinPath } from '../core/api.js'
 import { Sec } from '../core/controls.js'
 import { t } from '../core/i18n.js'
 import { Seg, accentVar } from '../core/ui.js'
@@ -90,9 +90,9 @@ export function Room({ toast, mode = 'easy', embedded = false, homeId = 'local',
   useEffect(() => {
     if (!identify && !alignmentPatterns) return
     const setupPath = pinPath('/api/room/setup')
-    const ping = () => post(setupPath, { on: '1', unit: selRef.current || '', align: alignmentPatterns && alignRef.current ? '1' : '0' }).catch(() => {})
+    const ping = (bg = false) => (bg ? postBackground : post)(setupPath, { on: '1', unit: selRef.current || '', align: alignmentPatterns && alignRef.current ? '1' : '0' }).catch(() => {})
     ping()
-    const iv = setInterval(ping, 20_000)
+    const iv = setInterval(() => ping(true), 20_000)
     return () => { clearInterval(iv); post(setupPath, { on: '0' }).catch(() => {}) }
   }, [identify, alignmentPatterns])
   const focusUnit = drag?.unit || sel

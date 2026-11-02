@@ -118,7 +118,9 @@ enum class Icon {
     // Bluetooth devices plan v1: the rune and one icon per kind (web icons.js, same geometry).
     BT, SPEAKER, HEADPHONES, GAMEPAD, KEYS, HEADBAND, KEYBOARD, REMOTE,
     // Light painting (plan light-painting v1): a brush trailing a curl of light.
-    BRUSH;
+    BRUSH,
+    // Unwind (Muse plan v2): a breathing ring and the ripple of one heartbeat.
+    UNWIND;
 
     fun draw(c: Canvas, r: RectF, paint: Paint) {
         val s = r.width() / 100f
@@ -389,6 +391,11 @@ enum class Icon {
                 path.cubicTo(92f, 26f, 86f, 44f, 74f, 44f)
                 path.cubicTo(62f, 44f, 62f, 30f, 74f, 30f)
                 c.drawPath(path, p)
+            }
+            UNWIND -> {
+                c.drawCircle(50f, 50f, 24f, p)
+                c.drawArc(RectF(12f, 12f, 88f, 88f), 200f, 140f, false, p)
+                c.drawArc(RectF(12f, 12f, 88f, 88f), 20f, 140f, false, p)
             }
         }
         c.restore()

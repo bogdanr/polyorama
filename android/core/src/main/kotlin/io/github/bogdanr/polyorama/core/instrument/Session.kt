@@ -18,15 +18,17 @@ data class Note(val tick: Int, val length: Int, val pitch: Int, val velocity: Do
 data class Motion(val tick: Int, val parameter: Parameter, val value: Double) {
     init { require(tick in 0 until MAX_TICKS && value.isFinite() && value in 0.0..1.0) }
 }
-data class Clip(val notes: List<Note> = emptyList(), val motions: List<Motion> = emptyList()) {
-    init { require(notes.size <= 512 && motions.size <= 512) }
+data class Clip(val notes: List<Note> = emptyList(), val motions: List<Motion> = emptyList(), val mutedBars:Set<Int> = emptySet()) {
+    init { require(notes.size <= 512 && motions.size <= 512 && mutedBars.all { it in 0..7 }) }
 }
 data class Pattern(val bars: Int = 2, val clips: List<Clip> = List(4) { Clip() }) {
     init { require(bars in 1..8 && clips.size == 4) }
     val ticks get() = bars * BAR
 }
 data class Part(val patch: Int, val muted: Boolean = false, val solo: Boolean = false,
-    val parameters: Map<Parameter, Double> = emptyMap(), val unit: String = "") {
+    val parameters: Map<Parameter, Double> = emptyMap(), val unit: String = "",
+    // Preview-only properties travel in PreviewSong. Legacy Session v1 serialization stays intact.
+    val voice: VoiceSettings = VoiceSettings(), val bypassedEffects: Set<InstrumentEffect> = emptySet()) {
     init {
         require(patch in 0..258 && unit.length <= 64)
         require(parameters.values.all { it.isFinite() && it in 0.0..1.0 })
@@ -57,7 +59,9 @@ data class Session(val name: String = "", val bpm: Int = 110, val grid: Int = 24
     companion object {
         fun decode(text: String): Session {
             require(text.length <= 2_000_000) { "session too large" }
-            val o = MiniJson.obj(text)
+            return fromJson(MiniJson.obj(text))
+        }
+        internal fun fromJson(o:Map<*,*>):Session {
             require(o["format"] == "polyorama.instrument" && (o["version"] as? Number)?.toInt() == 1) { "unsupported session" }
             fun num(v: Any?) = (v as? Number)?.toDouble()?.also { require(it.isFinite()) } ?: error("number required")
             fun int(v: Any?): Int = num(v).let { require(it == it.toInt().toDouble()); it.toInt() }
@@ -102,6 +106,10 @@ class SessionHistory(initial: Session = Session()) {
         lastGroup = group
         redo.clear(); session = next; return true
     }
+    val undoTarget get()=undo.lastOrNull()
+    val redoTarget get()=redo.lastOrNull()
+    val canUndo get()=undo.isNotEmpty()
+    val canRedo get()=redo.isNotEmpty()
     fun undo(): Boolean {
         lastGroup = null
         if (undo.isEmpty()) return false

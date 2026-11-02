@@ -24,7 +24,8 @@ object Synth {
         val defaultSynths: Boolean = true,
         val tapFrames: Int = 8192,
         val lowLatency: Boolean = true,
-        val bufferBursts: Int = 2,
+        /** AAudio buffer in bursts; 0 = auto: one burst, one more per underrun (lowest that doesn't crackle). */
+        val bufferBursts: Int = 0,
     ) {
         internal fun toArray() = intArrayOf(
             output, maxOscs, maxVoices, b(reverb), b(chorus), b(echo), b(defaultSynths),

@@ -19,5 +19,6 @@ class BtUseTest {
         assertNull(BtUse.decode("kind=speaker&name=x"))
         assertNull(BtUse.decode(null))
         assertEquals(BtKind.HEADBAND, BtUse.decode("on=u1&kind=headband&name=MuseS")?.kind)
+        assertEquals(BtKind.MIDI, BtUse.decode("on=u1&kind=midi&name=microKEY2-49%20Air")?.kind)
     }
 }

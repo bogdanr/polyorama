@@ -63,6 +63,14 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
         val mesh: FloatArray? = null,
         /** The alignment grid in this colour (ARGB) instead of content; 0 = none. */
         val pattern: Int = 0,
+        /**
+         * This picture's position in the room's strip, left to right, and how many pictures the
+         * strip has ([wall] is the launcher's wall number, which the room may order differently).
+         */
+        val strip: Int = wall,
+        val strips: Int = walls,
+        /** The room's travel clock for a scene with a speed setting (plan travellers v1, T9). */
+        val pace: io.github.bogdanr.polyorama.core.scene.PaceAnchor = io.github.bogdanr.polyorama.core.scene.PaceAnchor(),
     ) {
         /** World x (px) of this picture's left edge, for a world [wallW] px per wall. */
         fun left(wallW: Double) = x0 * wallW
@@ -72,11 +80,14 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
 
         /** The same picture placed elsewhere in the room. */
         fun at(p: Placement?) = if (p == null) this else Snap(def, seed, t0Ms, params, wall, walls, light, lampT0Ms,
-            p.x0, p.span, p.total, p.rotation, p.hero, p.heroSpan, trial, p.mesh, pattern)
+            p.x0, p.span, p.total, p.rotation, p.hero, p.heroSpan, trial, p.mesh, pattern, p.index, p.count, pace)
     }
 
     /** Where this projector's picture is (from the room); null = today's equal slices. */
-    class Placement(val x0: Double, val span: Double, val total: Double, val rotation: Int, val hero: Double, val heroSpan: Double, val mesh: FloatArray? = null)
+    class Placement(
+        val x0: Double, val span: Double, val total: Double, val rotation: Int, val hero: Double, val heroSpan: Double,
+        val mesh: FloatArray? = null, val index: Int = 0, val count: Int = 1,
+    )
 
     @Volatile private var snap: Snap? = null
     private val renderer = SceneRenderer(ctx) { snap }
@@ -171,7 +182,9 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
             // Jungle: 30 only in gusts and while someone rustles; 20 breeze, 10 calm (FloraDraw.wantFps).
             "jungle" to 30,
             // Varmints: 20 fps is enough for a slow walk on the wall.
-            "varmints" to 20)
+            "varmints" to 20,
+            // Travellers: thin moving points step visibly at 20; 30 is cheap (one draw call).
+            "travellers" to 30)
         const val HOT_C = 82
         const val THERMAL_EVERY_NS = 5_000_000_000L
     }
@@ -246,6 +259,7 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         "constellation" to ConstellationDraw(ctx),
         "jungle" to io.github.bogdanr.polyorama.agent.scene.flora.FloraDraw(ctx),
         "varmints" to VarmintsDraw(ctx),
+        "travellers" to TravellersDraw(),
     ) + io.github.bogdanr.polyorama.agent.adult.AdultDraw().let { a -> mapOf("embers" to a, "skin" to a, "crescendo" to a) } +
         io.github.bogdanr.polyorama.agent.video.VideoDraw(ctx).let { v -> mapOf("video" to v) }
     /** Every installed mood and Studio draft (content packs v5): one renderer for all of them. */

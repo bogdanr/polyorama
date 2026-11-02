@@ -5,7 +5,7 @@ import { has, t } from '../core/i18n.js'
 import { Icon, Seg, accentVar, fmt } from '../core/ui.js'
 import { AppsSection } from './apps.js'
 import { tempOf } from './status.js'
-import { AdultPinCard } from '../core/adult.js'
+import { AdultPinCard, AdultNightCard } from '../core/adult.js'
 
 /** Temperature alarm: normal → warn → crit bands over the range, the current temperature, steppers. */
 export function AlarmBar({ warn, crit, now, lo, hi, onChange }) {
@@ -404,7 +404,7 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
     if (s.id === 'members') return [html`<a class="btn" href="#/room/setup?manage=rooms">${t('setup_rooms')}</a><a class="btn" href="#/settings/connections">${t('setup_connections')}</a>`]
     const out = []
     // 18+ (adult lock plan v3): the section is listed only while unlocked; its PIN goes first.
-    if (s.id === 'adult') out.push(html`<${AdultPinCard} toast=${toast} Card=${SettingCard} />`)
+    if (s.id === 'adult') out.push(html`<${AdultPinCard} toast=${toast} Card=${SettingCard} />`, html`<${AdultNightCard} toast=${toast} Card=${SettingCard} cluster=${cluster} />`)
     for (const r of s.rows) {
       if (r.kind === 'tool') { out.push(toolRow(tools.find(x => x.id === r.id) || r)); continue }
       const d = defFor(r)

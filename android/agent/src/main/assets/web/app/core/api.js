@@ -30,13 +30,15 @@ export function contextPath(path, method = 'GET') {
   return path
 }
 
-export async function api(path, { method = 'GET', body, text } = {}) {
+export async function api(path, { method = 'GET', body, text, background = false } = {}) {
   path = contextPath(path, method)
   if (method === 'POST' && tuningSession && /\/api\/room(?:\?|$)/.test(path)) {
     path += (path.includes('?') ? '&' : '?') + q({ session: tuningSession })
   }
   const headers = {}
   if (session) headers.Authorization = 'Bearer ' + session
+  // A repeat sent by an open screen, not a person: it must not hold the lamp on (lamp failsafes v1).
+  if (background) headers['X-Polyorama-Background'] = '1'
   if (body !== undefined || text !== undefined) headers['Content-Type'] = 'application/json'
   let r
   // No projector answers: the last answer, or a draft (core/offline.js).
@@ -52,6 +54,8 @@ export async function api(path, { method = 'GET', body, text } = {}) {
   return data
 }
 export const post = (path, body = {}) => api(path, { method: 'POST', body })
+/** A POST an open screen repeats by itself: it does not count as someone using the walls. */
+export const postBackground = (path, body = {}) => api(path, { method: 'POST', body, background: true })
 /**
  * POST a File as the raw request body (the clip upload, plan curtain-shadows B0.13). XHR rather
  * than fetch: a 20 MB clip over WiFi needs a progress bar, and `upload.onprogress` is the only

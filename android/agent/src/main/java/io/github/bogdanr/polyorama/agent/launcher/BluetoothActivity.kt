@@ -32,7 +32,7 @@ private fun paint(size: Float, color: Int, face: String, align: Paint.Align = Pa
  * Settings › Bluetooth on the wall (Bluetooth devices plan v1, BT3), with the remote alone: this
  * projector's devices, and the same four steps as the web UI (what it is, find it, pair, try it).
  * The phone or the web is the easier way (they see every projector); this one pairs to this wall.
- * A game pad drives it too ([KeyLog.map]), and in "try it" its buttons show up by name.
+ * A game pad drives it too ([KeyLog.map]); its "try it" is Controller Live ([ControllerActivity]).
  */
 class BluetoothActivity : Activity() {
     private enum class Mode { LIST, ACTIONS, KIND, FIND, PAIR, TRY }
@@ -48,7 +48,6 @@ class BluetoothActivity : Activity() {
     private var target: Bt.Dev? = null           // ACTIONS: the device; PAIR/TRY: what is pairing
     private var pairName = ""
     private var pairState = "starting"
-    private var lastPadKey = ""
     private var startedMs = 0L
 
     private val kinds = listOf(BtKind.SPEAKER, BtKind.GAMEPAD, BtKind.MIDI, BtKind.HEADBAND, BtKind.OTHER)  // SPEAKER = audio: headphones too
@@ -105,8 +104,13 @@ class BluetoothActivity : Activity() {
 
     private fun toTry() {
         val t = target ?: return
+        if (t.kind == BtKind.GAMEPAD) {
+            // the pad shows itself: Controller Live; back here it is in the list
+            mode = Mode.LIST; sel = 0
+            startActivity(android.content.Intent(this, ControllerActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            return
+        }
         mode = Mode.TRY
-        lastPadKey = ""
         if (t.kind in setOf(BtKind.SPEAKER, BtKind.HEADPHONES, BtKind.MIDI)) bt?.testDevice(t.addr)
         startedMs = System.currentTimeMillis()
     }
@@ -172,11 +176,6 @@ class BluetoothActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
-        // "Try it" for a pad: every button shows by name, Back included (Circle), except the remote's Back.
-        if (mode == Mode.TRY && target?.kind == BtKind.GAMEPAD && KeyEvent.isGamepadButton(e.keyCode)) {
-            if (e.action == KeyEvent.ACTION_DOWN) { lastPadKey = KeyEvent.keyCodeToString(e.keyCode).removePrefix("KEYCODE_"); view.invalidate() }
-            return true
-        }
         val key = KeyLog.map(e.keyCode) ?: return super.dispatchKeyEvent(e)
         if (e.action != KeyEvent.ACTION_DOWN) return true
         val n = count()
@@ -409,7 +408,6 @@ class BluetoothActivity : Activity() {
             val (msg, big) = when (t.kind) {
                 BtKind.SPEAKER, BtKind.HEADPHONES -> R.string.bt_try_speaker to ""
                 BtKind.MIDI -> R.string.bt_try_midi to (b.lastNote?.takeIf { it.first == t.addr && b.lastNoteMs > startedMs }?.second?.let { noteName(it) } ?: "–")
-                BtKind.GAMEPAD -> R.string.bt_try_gamepad to lastPadKey.ifEmpty { "–" }
                 BtKind.HEADBAND -> R.string.bt_try_headband to ""
                 else -> R.string.bt_try_other to ""
             }

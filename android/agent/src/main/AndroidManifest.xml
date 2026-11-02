@@ -177,9 +177,44 @@
             android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
+        <!-- Controller Live (Controller Live plan, CL1): a game controller on the wall, live. -->
+        <activity
+            android:name=".launcher.ControllerActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
+        <!-- The quick menu (Controller Live plan, CL2): hold PS, over any app; its own task, so closing
+             it leaves you where you were. -->
+        <activity
+            android:name=".launcher.QuickMenuActivity"
+            android:exported="false"
+            android:taskAffinity="io.github.bogdanr.polyorama.quick"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen" />
+
+        <!-- The PS button, the PS4 way (Controller Live plan, CL2): press = home, hold = quick menu. -->
+        <service
+            android:name=".gamepad.PadKeys"
+            android:exported="false"
+            android:label="@string/pad_keys_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/pad_keys" />
+        </service>
+
         <!-- Muse Live (Muse plan v1, MU2): everything the Muse S headband sends. -->
         <activity
             android:name=".launcher.MuseActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
+        <!-- Unwind (Muse plan v2, MU3): a relaxation session with the headband. -->
+        <activity
+            android:name=".launcher.RelaxActivity"
             android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 

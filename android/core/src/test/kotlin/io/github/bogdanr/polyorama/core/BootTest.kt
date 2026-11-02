@@ -20,6 +20,9 @@ class BootTest {
         // Morning, nothing remembered: a calm scene, never a game.
         val id = Catalog.bootItem(null, -1, 9, floor = false, kinect = false)
         assertEquals(Mood.CALM, Catalog.face(id)?.mood)
+        // By day the default is Travellers (plan travellers v1), also for an old "ambient" memory.
+        assertEquals(Catalog.TRAVELLERS, id)
+        assertEquals(Catalog.TRAVELLERS, Catalog.bootItem("ambient", 9, 10, floor = false, kinect = false))
     }
 
     @Test

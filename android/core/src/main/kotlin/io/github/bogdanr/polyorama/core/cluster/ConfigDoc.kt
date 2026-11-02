@@ -69,6 +69,9 @@ data class Entry(val key: String, val value: String?, val ver: Version) {
 
 class ConfigDoc {
     private val map = TreeMap<String, Entry>()
+    /** Bumped on every change: readers cache what they decode from the document by it. */
+    @Volatile var rev = 0L
+        private set
 
     @Synchronized fun get(key: String): String? = map[key]?.value
     @Synchronized fun entry(key: String): Entry? = map[key]
@@ -86,6 +89,7 @@ class ConfigDoc {
         val cur = map[e.key]
         if (cur != null && cur.ver >= e.ver) return false
         map[e.key] = e
+        rev++
         return true
     }
 
@@ -102,7 +106,7 @@ class ConfigDoc {
 
     @Synchronized fun copy(): ConfigDoc = ConfigDoc().also { d -> d.map.putAll(map) }
 
-    @Synchronized fun clear() = map.clear()
+    @Synchronized fun clear() { map.clear(); rev++ }
 
     // ---- Text codec (file and peer sync): one entry per line, fields URL-encoded.
     //   e <key> <ms.n.writer> <value|~>
@@ -118,7 +122,7 @@ class ConfigDoc {
         }
 
         /** Entries of [text]; malformed lines are skipped (a bad line can't poison the rest). */
-        fun decodeEntries(text: String): List<Entry> = text.lineSequence().mapNotNull { line ->
+        fun decodeEntries(text: String): List<Entry> = io.github.bogdanr.polyorama.core.text.FastText.lines(text).mapNotNull { line ->
             val f = line.trim().split(' ')
             if (f.size != 4 || f[0] != "e") return@mapNotNull null
             val ver = Version.decode(f[2]) ?: return@mapNotNull null
@@ -127,11 +131,11 @@ class ConfigDoc {
             } catch (e: IllegalArgumentException) {
                 null
             }
-        }.toList()
+        }
 
         fun decode(text: String): ConfigDoc = ConfigDoc().also { it.mergeAll(decodeEntries(text)) }
 
         internal fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
-        internal fun dec(s: String): String = URLDecoder.decode(s, "UTF-8")
+        internal fun dec(s: String): String = io.github.bogdanr.polyorama.core.text.FastText.urlDecode(s)
     }
 }

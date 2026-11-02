@@ -16,7 +16,7 @@ class InstrumentKinect(private val hub: InstrumentHub, private val svc: AgentSer
     private var engaged=false
     private var lastPitch=-1
     private var person=-1
-    private var mode=0 // 0 play, 1 expression, 2 commands
+    private var mode=1 // 0 play, 1 expression, 2 commands
     private var x=.5f; private var y=.5f
     fun start() { enabled=true }
     fun pause() { hub.disconnect(source); engaged=false; lastPitch=-1 }
@@ -56,7 +56,8 @@ class InstrumentKinect(private val hub: InstrumentHub, private val svc: AgentSer
         } else if(mode==1) {
             dwell.update(-1,now)
             hub.setParameter(source,Parameter.CUTOFF,(1-y).toDouble())
-            hub.setParameter(source,Parameter.AZIMUTH,x.toDouble())
+            val both=p.seen(Staples.HAND0) && p.seen(Staples.HAND1)
+            if(both) { val a=Staples.HAND0*3;val b=Staples.HAND1*3;val separation=kotlin.math.abs(p.smooth[a]-p.smooth[b]).toDouble();hub.setParameter(source,Parameter.REVERB,(separation/1.2).coerceIn(0.0,1.0)) }
         } else {
             dwell.update(-1,now)
             val pitches=if(hub.surfacePart(source)==0)intArrayOf(36,38,42,46,39,45,49,51) else intArrayOf(48,50,52,55,57,60,62,64)

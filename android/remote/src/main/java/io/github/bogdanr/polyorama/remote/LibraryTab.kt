@@ -177,6 +177,11 @@ class LibraryTab(private val act: MainActivity) : TabView {
         sig = s
         renderChips()
         body.removeAllViews()
+        if (query.isEmpty() && filter in listOf("all", "instruments")) {
+            body.addView(K.sectionHeader(act, act.getString(R.string.instrument_library)))
+            body.addView(InstrumentLaunchCard(act), K.lp())
+            if (filter == "instruments") return
+        }
         if (!RoomModel.loaded && RoomModel.catalog == null) {
             body.addView(K.spacer(act, 12f))
             val g = AutoGrid(act)
@@ -215,6 +220,7 @@ class LibraryTab(private val act: MainActivity) : TabView {
         chips.removeAllViews()
         val list = ArrayList<Triple<String, String, Glyph?>>()
         list += Triple("all", "All", null)
+        list += Triple("instruments", act.getString(R.string.instrument_library), Glyph.PULSE)
         for ((id, label) in moods()) list += Triple(id, label, null)
         if (arts().isNotEmpty()) list += Triple("art", "Art", Glyph.FRAME)
         if (startable().any { inApps(it) }) list += Triple("apps", "Apps", Glyph.GRID)

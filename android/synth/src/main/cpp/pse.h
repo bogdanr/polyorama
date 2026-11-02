@@ -33,7 +33,7 @@ typedef struct {
     int default_synths;  /* AMY's MIDI-ready synths: DX7 ch 2, Juno ch 1, drums ch 10, ... */
     int tap_frames;      /* analysis tap length (mono), power of two, e.g. 8192 */
     int low_latency;     /* AAudio performance mode LOW_LATENCY + exclusive if possible */
-    int buffer_bursts;   /* AAudio buffer size in bursts (2 = double buffering) */
+    int buffer_bursts;   /* AAudio buffer size in bursts (2 = double buffering, 0 = auto) */
 } pse_config;
 
 typedef struct {

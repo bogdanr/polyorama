@@ -38,6 +38,12 @@ class MuseHeart(val rate: Int = MuseProtocol.PPG_HZ, private val invert: Boolean
     /** True while beats keep coming (no beat for 2.5 s = lost). */
     val locked get() = bpm > 0 && sinceBeatS < 2.5
     var beats = 0L; private set
+    /** Seconds of PPG since the reset (the clock of [logT]). */
+    val nowS get() = n.toDouble() / rate
+    /** The last [LOG] accepted beats: when (s, [nowS] clock) and the interval that ended there (s); [logN] counts all. */
+    val logT = DoubleArray(LOG)
+    val logIbi = DoubleArray(LOG)
+    var logN = 0L; private set
 
     /** Feeds one raw sample; returns true when it completes a beat. */
     fun add(raw: Double): Boolean {
@@ -54,7 +60,7 @@ class MuseHeart(val rate: Int = MuseProtocol.PPG_HZ, private val invert: Boolean
         if (n > rate * 2 && prev1 > prev2 && prev1 >= x && prev1 > env * 0.5 && prev1 > 0) {
             val at = n - 1
             if (lastBeat < 0 || at - lastBeat >= REFRACTORY_S * rate) {
-                if (lastBeat >= 0) accept((at - lastBeat).toDouble() / rate)
+                if (lastBeat >= 0) accept((at - lastBeat).toDouble() / rate, at.toDouble() / rate)
                 lastBeat = at
                 beats++
                 beat = true
@@ -65,11 +71,12 @@ class MuseHeart(val rate: Int = MuseProtocol.PPG_HZ, private val invert: Boolean
         return beat
     }
 
-    private fun accept(ibi: Double) {
+    private fun accept(ibi: Double, atS: Double) {
         if (ibi < 0.33 || ibi > 1.6) return
         val med = median()
         if (med > 0 && abs(ibi - med) > 0.3 * med && ibis.size >= 3) return
         ibis.addLast(ibi); if (ibis.size > IBI_N) ibis.removeFirst()
+        val k = (logN % LOG).toInt(); logT[k] = atS; logIbi[k] = ibi; logN++
         if (ibis.size >= 3) bpm = 60.0 / median()
         if (ibis.size >= 4) {
             var s = 0.0
@@ -84,13 +91,15 @@ class MuseHeart(val rate: Int = MuseProtocol.PPG_HZ, private val invert: Boolean
         return if (s.size % 2 == 1) s[s.size / 2] else (s[s.size / 2 - 1] + s[s.size / 2]) / 2
     }
 
-    fun reset() { n = 0; env = 0.0; lastBeat = -1; ibis.clear(); bpm = 0.0; rmssd = 0.0; wave.fill(0.0); pos = 0 }
+    fun reset() { logN = 0; n = 0; env = 0.0; lastBeat = -1; ibis.clear(); bpm = 0.0; rmssd = 0.0; wave.fill(0.0); pos = 0 }
 
     companion object {
         /** 4 s of pulse wave. */
         const val WAVE = 256
         const val REFRACTORY_S = 0.33
         const val IBI_N = 12
+        /** ~80 s of beats (breath sync looks at the last minute). */
+        const val LOG = 128
         /** Envelope decay per sample (~halves in 1.4 s at 64 Hz). */
         const val ENV_DECAY = 0.992
         /** Faster while no beat is found (after a jolt or the band put on). */

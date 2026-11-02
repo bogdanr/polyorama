@@ -127,6 +127,10 @@ class Muse {
         System.arraycopy(eeg.absLog, 0, s.absLog, 0, s.absLog.size)
         for (i in 0 until 4) System.arraycopy(eeg.ch[i].spectrum, 0, s.spectrum[i], 0, s.spectrum[i].size)
         s.calm = eeg.calm; s.focus = eeg.focus; s.baselineLeftS = eeg.baselineLeftS; s.clenching = eeg.clenching
+        for (i in 0 until 4) s.emg[i] = if (eeg.ch[i].fit == Fit.OFF) Double.NaN else eeg.ch[i].emgRms
+        s.alphaTp = eeg.alphaTp; s.bandsN = eeg.bandsN
+        System.arraycopy(heart.logT, 0, s.ibiT, 0, MuseHeart.LOG); System.arraycopy(heart.logIbi, 0, s.ibi, 0, MuseHeart.LOG)
+        s.ibiN = heart.logN; s.heartNowS = heart.nowS
         s.bpm = heart.bpm; s.rmssd = heart.rmssd; s.beatPhase = heart.phase; s.sinceBeatS = heart.sinceBeatS; s.heartLocked = heart.locked
         s.pitch = pose.pitch; s.roll = pose.roll; s.yaw = pose.yaw; s.motion = pose.motion
         s.pitchRate = pose.gyro[1]; s.rollRate = pose.gyro[0]; s.yawRate = pose.gyro[2]; s.imuAgeMs = nowMs - lastImuMs
@@ -155,6 +159,11 @@ class MuseSnap {
     /** Per scalp channel, 1 Hz bins 0..128. */
     val spectrum = Array(4) { DoubleArray(EegChannel.WINDOW / 2 + 1) }
     var calm = 0.5; var focus = 0.5; var baselineLeftS = 0.0; var clenching = false
+    /** > 30 Hz RMS per scalp electrode, µV (muscle: jaw, temples, forehead); NaN where it is off. */
+    val emg = DoubleArray(4)
+    var alphaTp = Double.NaN; var bandsN = 0L
+    /** Accepted beats ([MuseHeart.logT] clock, [heartNowS] = now on it), [ibiN] counts all. */
+    val ibiT = DoubleArray(MuseHeart.LOG); val ibi = DoubleArray(MuseHeart.LOG); var ibiN = 0L; var heartNowS = 0.0
     var bpm = 0.0; var rmssd = 0.0; var beatPhase = 0.0; var sinceBeatS = Double.POSITIVE_INFINITY; var heartLocked = false
     var pitch = 0.0; var roll = 0.0; var yaw = 0.0; var motion = 0.0
     /** °/s now, and how old the last IMU packet is: readers draw the pose ahead to the frame time. */

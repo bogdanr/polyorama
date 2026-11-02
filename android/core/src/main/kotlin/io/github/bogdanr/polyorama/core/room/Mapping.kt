@@ -107,8 +107,11 @@ data class Grid(val cols: Int = 1, val rows: Int = 1, val offs: List<Pt> = List(
     fun cornerOf(i: Int): Int { val c = i % (cols + 1); val r = i / (cols + 1); return when { c == 0 && r == 0 -> 0; c == cols && r == 0 -> 1; c == cols && r == rows -> 2; c == 0 && r == rows -> 3; else -> -1 } }
 
     /** Where face point (a, b) in 0..1 lands: the corners' homography plus the grid's bends. */
-    fun map(quad: List<Pt>, a: Double, b: Double): Pt {
-        val base = Homography.square(quad).map(a, b)
+    fun map(quad: List<Pt>, a: Double, b: Double): Pt = map(Homography.square(quad), a, b)
+
+    /** [map] with the quad's homography already solved (the warp mesh asks thousands of times). */
+    fun map(h: Homography, a: Double, b: Double): Pt {
+        val base = h.map(a, b)
         if (cols == 1 && rows == 1) return base
         val fc = (a * cols).coerceIn(0.0, cols.toDouble())
         val fr = (b * rows).coerceIn(0.0, rows.toDouble())
@@ -159,7 +162,8 @@ data class Look(val role: Role = Role.CONTINUE, val grid: Grid = Grid.FLAT) {
 data class Face(val name: String, val quad: List<Pt>, val role: Role, val grid: Grid = Grid.FLAT, val oval: Boolean = false) {
     init { require(quad.size == 4) { "a face has 4 corners" } }
     val center get() = Pt(quad.sumOf { it.x } / 4, quad.sumOf { it.y } / 4)
-    fun map(a: Double, b: Double) = grid.map(quad, a, b)
+    private val h by lazy { Homography.square(quad) }
+    fun map(a: Double, b: Double) = grid.map(h, a, b)
     /** Area of the corners' quad (0 = a face folded flat, drawn as nothing). */
     val area get() = abs((0 until 4).sumOf { i -> val p = quad[i]; val q = quad[(i + 1) % 4]; p.x * q.y - q.x * p.y }) / 2
     /** The same face through an affine map [f] that scales by [kx], [ky] (picture -> 0..1). */
@@ -227,11 +231,11 @@ data class Feature(
 data class Pin(val face: String, val cols: Int, val rows: Int, val pts: List<Pt>) {
     init { require(cols in 1..MAX_GRID && rows in 1..MAX_GRID && pts.size == (cols + 1) * (rows + 1)) { "pin: bad grid" } }
     fun at(c: Int, r: Int) = pts[r * (cols + 1) + c]
-    val corners get() = listOf(at(0, 0), at(cols, 0), at(cols, rows), at(0, rows))
+    val corners: List<Pt> by lazy { listOf(at(0, 0), at(cols, 0), at(cols, rows), at(0, rows)) }
+    private val h by lazy { Homography.square(corners) }
 
     /** Where picture point (a, b) in 0..1 lands: the corners' homography + the grid's bends. */
     fun map(a: Double, b: Double): Pt {
-        val h = Homography.square(corners)
         val base = h.map(a, b)
         if (cols == 1 && rows == 1) return base
         val fc = (a * cols).coerceIn(0.0, cols.toDouble())
@@ -577,7 +581,7 @@ object Warp {
      * A face samples the picture where the face sits flat (so the picture flows on as if the
      * thing weren't there) and draws it where its grid bends it to (so it fits the real object).
      */
-    fun mesh(g: Geometry, m: Mapping, unitId: String, panelW: Int, panelH: Int, keystoneNow: String? = null, force: Boolean = false, projector: List<Pt>? = null): FloatArray? {
+    fun mesh(g: Geometry, m: Mapping, unitId: String, panelW: Int, panelH: Int, keystoneNow: String? = null, force: Boolean = false, projector: List<Pt>? = null, squared: Boolean = false): FloatArray? {
         val spot = g.room.spot(unitId) ?: return null
         val tuned = m.alignment(g, unitId, keystoneNow) == Alignment.FINE_TUNED
         val calib = if (tuned) m.calib(unitId) else null
@@ -585,26 +589,38 @@ object Warp {
         // The projector's own keystone already bends the panel ([projector], set by us): draw
         // through its inverse, so the two together land where the pin says.
         val undo = projector?.let { Homography.inverse(it) }
-        if (calib == null && faces.isEmpty() && !force && undo == null) return null
+        // [squared]: those corners square the picture from the tilt sensor (no whole pin of the
+        // owner's): the picture is the projector's to bend, only the faces stay where they were put.
+        val square = squared && undo != null
+        if (calib == null && faces.isEmpty() && !force && (undo == null || square)) return null
         val pin = calib?.pin(Pin.WHOLE) ?: wholePin(spot.rotation)
-        val whole = if (undo == null) pin else pin.copy(pts = pin.pts.map(undo))
-        val out = ArrayList<Float>(TESS * TESS * 6 * STRIDE * (1 + faces.size))
+        val whole = if (undo == null || square) pin else pin.copy(pts = pin.pts.map(undo))
+        var out = FloatArray(TESS * TESS * 6 * STRIDE * (1 + faces.size))
+        var n = 0
         fun panelSize(q: List<Pt>) = Pair(
             max(hypot((q[1].x - q[0].x) * panelW, (q[1].y - q[0].y) * panelH), hypot((q[2].x - q[3].x) * panelW, (q[2].y - q[3].y) * panelH)),
             max(hypot((q[3].x - q[0].x) * panelW, (q[3].y - q[0].y) * panelH), hypot((q[2].x - q[1].x) * panelW, (q[2].y - q[1].y) * panelH)),
         )
         fun quad(pos: (Double, Double) -> Pt, uv: (Double, Double) -> Pt, code: Int, size: Pair<Double, Double>, ta: Int, tb: Int) {
             val cf = code.toFloat()
-            fun v(a: Double, b: Double) {
-                val p = pos(a, b); val t = uv(a, b)
-                out += p.x.toFloat(); out += p.y.toFloat(); out += t.x.toFloat(); out += t.y.toFloat()
-                out += cf; out += a.toFloat(); out += b.toFloat(); out += size.first.toFloat(); out += size.second.toFloat()
+            // Each grid vertex is mapped once (a cell's six corners share them).
+            val w = ta + 1
+            val px = FloatArray(w * (tb + 1)); val py = FloatArray(px.size); val tx = FloatArray(px.size); val ty = FloatArray(px.size)
+            for (j in 0..tb) for (i in 0..ta) {
+                val a = i.toDouble() / ta; val b = j.toDouble() / tb
+                val p = pos(a, b); val t = uv(a, b); val k = j * w + i
+                px[k] = p.x.toFloat(); py[k] = p.y.toFloat(); tx[k] = t.x.toFloat(); ty[k] = t.y.toFloat()
+            }
+            val sw = size.first.toFloat(); val sh = size.second.toFloat()
+            fun v(i: Int, j: Int) {
+                if (n + STRIDE > out.size) out = out.copyOf(out.size * 2)
+                val k = j * w + i
+                out[n++] = px[k]; out[n++] = py[k]; out[n++] = tx[k]; out[n++] = ty[k]
+                out[n++] = cf; out[n++] = (i.toDouble() / ta).toFloat(); out[n++] = (j.toDouble() / tb).toFloat(); out[n++] = sw; out[n++] = sh
             }
             for (j in 0 until tb) for (i in 0 until ta) {
-                val a0 = i.toDouble() / ta; val a1 = (i + 1).toDouble() / ta
-                val b0 = j.toDouble() / tb; val b1 = (j + 1).toDouble() / tb
-                v(a0, b0); v(a1, b0); v(a1, b1)
-                v(a0, b0); v(a1, b1); v(a0, b1)
+                v(i, j); v(i + 1, j); v(i + 1, j + 1)
+                v(i, j); v(i + 1, j + 1); v(i, j + 1)
             }
         }
         // The picture itself.
@@ -612,14 +628,17 @@ object Warp {
         // Faces on top, in order (later ones cover earlier ones).
         for ((_, face) in faces) {
             val flat = Homography.square(face.quad)
-            val pos: (Double, Double) -> Pt = { a, b -> face.map(a, b).let { whole.map(it.x, it.y) } }
+            // Squared: a face sits on the panel where it was put, drawn through the projector's
+            // inverse, and shows the squared picture that lands around it.
+            val pos: (Double, Double) -> Pt = if (square) { a, b -> undo!!(face.map(a, b)) } else { a, b -> face.map(a, b).let { whole.map(it.x, it.y) } }
+            val uv: (Double, Double) -> Pt = if (square) { a, b -> undo!!(flat.map(a, b)) } else { a, b -> flat.map(a, b) }
             val corners = listOf(pos(0.0, 0.0), pos(1.0, 0.0), pos(1.0, 1.0), pos(0.0, 1.0))
             // Grid cells are cut evenly so the bends land on triangle edges.
             val ta = face.grid.cols * ((TESS + face.grid.cols - 1) / face.grid.cols)
             val tb = face.grid.rows * ((TESS + face.grid.rows - 1) / face.grid.rows)
-            quad(pos, { a, b -> flat.map(a, b) }, code(face.role, face.oval, true), panelSize(corners), ta, tb)
+            quad(pos, uv, code(face.role, face.oval, true), panelSize(corners), ta, tb)
         }
-        return out.toFloatArray()
+        return out.copyOf(n)
     }
 
     /**
@@ -637,6 +656,24 @@ object Warp {
         if (q.any { it.x < -EDGE || it.x > 1 + EDGE || it.y < -EDGE || it.y > 1 + EDGE } || !Homography.convex(q)) return null
         val c = q.map { Pt(it.x.coerceIn(0.0, 1.0), it.y.coerceIn(0.0, 1.0)) }
         return if (c == defaultCorners(0)) null else c
+    }
+
+    /**
+     * May the projector's keystone square [unitId]'s picture to [projector] (TL, TR, BR, BL on the
+     * panel) from the tilt sensor? Not over the owner's own whole-picture pin, and only when every
+     * face on the picture (its part on the panel) stays inside the squared picture, where
+     * [mesh] with `squared` can still draw it in place.
+     */
+    fun mayBeSquared(g: Geometry, m: Mapping, unitId: String, projector: List<Pt>, keystoneNow: String? = null): Boolean {
+        val spot = g.room.spot(unitId) ?: return false
+        if (spot.rotation != 0) return false
+        val pin = m.calib(unitId)?.takeIf { m.alignment(g, unitId, keystoneNow) == Alignment.FINE_TUNED }?.pin(Pin.WHOLE)
+        if (pin != null && pin.pts != wholePin(0).pts) return false
+        val undo = Homography.inverse(projector) ?: return false
+        return facesOn(g, m, unitId).all { (_, f) ->
+            f.quad.map { Pt(it.x.coerceIn(0.0, 1.0), it.y.coerceIn(0.0, 1.0)) }.map(undo)
+                .all { it.x in -EDGE..1 + EDGE && it.y in -EDGE..1 + EDGE }
+        }
     }
 
     /** How far outside the panel a pinned corner may sit and still count as on its edge. */

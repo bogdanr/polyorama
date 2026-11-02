@@ -379,24 +379,17 @@ class MenuView(ctx: Context) : View(ctx) {
 }
 
 /**
- * What a wall shows when it isn't showing the menu: a very dim generative field (aurora blobs in
- * shared world coordinates, so the field is continuous from one wall to the next), and/or a big
- * thin clock, or plain black. Animates only while attached, visible and enabled, at a capped
- * frame rate (launcher plan L4 #6).
+ * What a wall shows in the launcher window when it isn't showing the menu: a big thin clock, the
+ * wall picker, Identify, the room setup tags, or plain black. The empty room's moving picture
+ * (Travellers, plan travellers v1) is a scene on the scene surface above this view; the old
+ * Aurora field that was drawn here is gone.
  */
 class IdleView(ctx: Context) : View(ctx) {
-    var ambientFps = 0           // 0 = no ambient field
-    var ambientAlpha = 0.12f
     var showClock = false
     var clock = ""
     var wallName = ""
     var wall = 0
     var walls = 3
-    /** Where this picture sits in the room's wall strip (room plan v7), in wall widths; < 0 = by [wall]. */
-    var stripX0 = -1.0
-    var stripSpan = 1.0
-    var stripTotal = 0.0
-    var timeMs: () -> Long = { System.currentTimeMillis() }
 
     /**
      * Room setup is open (room plan v7, S4/S5): every projector shows its big number and where it
@@ -424,16 +417,6 @@ class IdleView(ctx: Context) : View(ctx) {
     private val pChipText = textPaint(Design.LABEL, Color.BLACK, "sans-serif-medium", Paint.Align.CENTER)
     private val pPickHint = textPaint(Design.BODY, Design.DIM, "sans-serif-light", Paint.Align.CENTER)
 
-    private class Blob(val color: Int, val periodX: Double, val periodY: Double, val phase: Double, val radius: Float)
-    private val blobs = listOf(
-        Blob(Design.accent(0), 97.0, 41.0, 0.0, 470f),
-        Blob(Design.accent(1), 131.0, 53.0, 2.1, 520f),
-        Blob(Design.accent(2), 173.0, 67.0, 4.2, 440f),
-    )
-    private val blobPaints = blobs.map { Paint(Paint.ANTI_ALIAS_FLAG) }
-    private val m = Matrix()
-    private var shaderAlpha = -1f
-
     private val pClock = textPaint(Design.CLOCK_IDLE, Color.rgb(0x5A, 0x5A, 0x5A), "sans-serif-thin", Paint.Align.CENTER)
     private val pSub = textPaint(Design.BODY, Color.rgb(0x48, 0x48, 0x48), "sans-serif-light", Paint.Align.CENTER)
     private val pBig = textPaint(320f, Design.TEXT, "sans-serif-thin", Paint.Align.CENTER)
@@ -446,36 +429,9 @@ class IdleView(ctx: Context) : View(ctx) {
         postDelayed({ invalidate() }, ms + 20)
     }
 
-    private fun shaders() {
-        if (shaderAlpha == ambientAlpha) return
-        shaderAlpha = ambientAlpha
-        blobs.forEachIndexed { i, b ->
-            blobPaints[i].shader = RadialGradient(0f, 0f, b.radius,
-                intArrayOf(Design.withAlpha(b.color, ambientAlpha), Design.withAlpha(b.color, ambientAlpha * 0.35f), Color.TRANSPARENT),
-                floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
-        }
-    }
-
     override fun onDraw(c: Canvas) {
         c.design(this)
         val identifying = SystemClock.uptimeMillis() < identifyUntil
-        if (ambientFps > 0) {
-            shaders()
-            val t = timeMs() / 1000.0
-            val inRoom = stripX0 >= 0 && stripTotal > 0
-            val worldW = if (inRoom) Design.W * max(1.0, stripTotal) else (Design.W * max(3, walls)).toDouble()
-            val left = if (inRoom) stripX0 * Design.W else (wall * Design.W).toDouble()
-            val sx = if (inRoom) (1.0 / stripSpan) else 1.0
-            blobs.forEachIndexed { i, b ->
-                val wx = worldW * (0.5 + 0.47 * sin(2 * PI * t / b.periodX + b.phase))
-                val x = ((wx - left) * sx).toFloat()
-                val y = (Design.H / 2 + 230 * sin(2 * PI * t / b.periodY + b.phase * 1.7)).toFloat()
-                if (x < -b.radius || x > Design.W + b.radius) return@forEachIndexed
-                m.setTranslate(x, y)
-                blobPaints[i].shader.setLocalMatrix(m)
-                c.drawCircle(x, y, b.radius, blobPaints[i])
-            }
-        }
         val tag = setup
         if (tag != null) {
             drawSetup(c, tag)
@@ -489,8 +445,7 @@ class IdleView(ctx: Context) : View(ctx) {
             c.drawText(clock, Design.W / 2, Design.H / 2 + 56f, pClock)
             c.drawText(wallName, Design.W / 2, Design.H / 2 + 120f, pSub)
         }
-        if (ambientFps > 0 && isShown) postInvalidateDelayed(1000L / ambientFps)
-        else if (tag?.moving == true && isShown) postInvalidateDelayed(50)
+        if (tag?.moving == true && isShown) postInvalidateDelayed(50)
     }
 
     /** The setup tag: a ring and the number in this projector's colour, its spot under it. */

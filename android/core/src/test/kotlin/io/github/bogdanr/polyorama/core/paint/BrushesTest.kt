@@ -43,17 +43,17 @@ class BrushesTest {
         assertTrue(xs.min() > 48f / 720f && xs.max() < aspect - 48f / 720f)
         for (i in 0 until Pots.count) assertEquals(i, Pots.hit(xs[i], Pots.CY, aspect))
         assertEquals(Pots.UNDO, (0 until Pots.count).minBy { xs[it] })
-        assertEquals(Brush.STAMPS, Pots.brush((0 until Pots.count).maxBy { xs[it] }))
+        assertEquals(Brush.MUSIC, Pots.brush((0 until Pots.count).maxBy { xs[it] }))
     }
 
     @Test fun aBrushPotChangesTheBrushAndAColourLeavesTheEraser() {
         val s = PaintStudio()
-        var t = take(s, Pots.of(Brush.STAMPS), t0)
-        assertEquals(Brush.STAMPS, s.painters[1]!!.brush)
+        var t = take(s, Pots.of(Brush.MUSIC), t0)
+        assertEquals(Brush.MUSIC, s.painters[1]!!.brush)
         t = take(s, Pots.ERASER, t)
         assertEquals(Brush.ERASER, s.painters[1]!!.brush)
         take(s, 2, t)
-        assertEquals(Brush.STAMPS, s.painters[1]!!.brush, "a colour goes back to the brush before")
+        assertEquals(Brush.MUSIC, s.painters[1]!!.brush, "a colour goes back to the brush before")
         assertEquals(Palette.COLORS[2], s.painters[1]!!.color)
     }
 
@@ -99,24 +99,6 @@ class BrushesTest {
         assertTrue((0 until er.n).all { er.w[it] == Stroke.ERASER_W })
         s.undo(1)
         assertEquals(1, s.strokes.size)
-    }
-
-    @Test fun stampsAreSpacedShapesAndNoLine() {
-        val s = PaintStudio()
-        val t = take(s, Pots.of(Brush.STAMPS), t0)
-        circle(s, t)
-        val st = s.strokes.last()
-        assertTrue(st.nd in 8..60, "${st.nd} stamps")
-        assertTrue((0 until st.n).all { st.w[it] == 0f })
-        val shape = st.dots[3]
-        assertTrue(shape > 0f && (0 until st.nd).all { st.dots[it * Stroke.DOT_F + 3] == shape }, "one shape per stroke")
-        for (i in 1 until st.nd) {
-            val o = i * Stroke.DOT_F; val p = o - Stroke.DOT_F
-            assertTrue(hypot(st.dots[o] - st.dots[p], st.dots[o + 1] - st.dots[p + 1]) > Stroke.STAMP_R)
-        }
-        // The next stroke takes the next shape.
-        circle(s, t + 3000)
-        assertTrue(s.strokes.last().dots[3] != shape)
     }
 
     @Test fun aThrowSplatsWithDripsAndAGentlePushDoesNot() {
@@ -209,6 +191,149 @@ class BrushesTest {
         assertTrue(notes.last().pitch > notes.first().pitch + 12)
         assertTrue(notes.all { it.pitch in PaintStudio.SCALE })
         assertEquals(notes.size, s.strokes.last().nd)
+    }
+
+    /** Someone stands there (left hand down by the side) [ms] long; the notes the wall played meanwhile. */
+    private fun listen(s: PaintStudio, from: Long, ms: Long): List<PaintStudio.Note> {
+        s.notes.clear()
+        val out = ArrayList<PaintStudio.Note>()
+        var t = from
+        while (t < from + ms) {
+            s.hand(1, 1, 0.2f, 0.5f, 0f, adult, true, t)
+            s.sweep(t)
+            while (s.notes.isNotEmpty()) out.add(s.notes.removeFirst())
+            t += 16
+        }
+        return out
+    }
+
+    private fun musicCircle(s: PaintStudio, colour: Int = 0): Long {
+        var t = take(s, colour, t0)
+        t = take(s, Pots.of(Brush.MUSIC), t)
+        return circle(s, t, cx = 0.9f, r = 0.3f)
+    }
+
+    @Test fun theMusicPlaysItselfAgainFromLeftToRight() {
+        val s = PaintStudio()
+        val t = musicCircle(s)
+        val beads = s.beats.size
+        assertTrue(beads >= 6, "$beads beads")
+        val heard = listen(s, t, PaintStudio.LOOP_MS)
+        assertTrue(heard.size in 4..beads, "${heard.size} notes in one pass of $beads beads")
+        // The playhead met them left to right.
+        val played = s.beats.filter { it.playedAt > t }.sortedBy { it.playedAt }
+        assertTrue(played.zipWithNext().all { (a, b) -> s.column(a.x) <= s.column(b.x) })
+        assertTrue(s.playhead(t + 100) >= 0f)
+        // And again on the next pass.
+        assertTrue(listen(s, t + PaintStudio.LOOP_MS, PaintStudio.LOOP_MS).size == heard.size)
+    }
+
+    @Test fun eachColourIsItsOwnInstrument() {
+        val s = PaintStudio()
+        musicCircle(s, colour = 1)
+        assertTrue(s.beats.all { it.inst == 1 })
+        assertTrue(s.beats.first().color == Palette.COLORS[1])
+    }
+
+    @Test fun theMusicPotTakenAgainStopsTheLoopAndStartsIt() {
+        val s = PaintStudio()
+        var t = musicCircle(s)
+        assertTrue(listen(s, t, PaintStudio.LOOP_MS).isNotEmpty(), "playing")
+        t = take(s, Pots.of(Brush.MUSIC), t + PaintStudio.LOOP_MS)
+        assertTrue(!s.loopOn, "stopped at the pot (toggles ${s.loopToggles}, brush ${s.painters[1]?.brush})")
+        assertTrue(listen(s, t, PaintStudio.LOOP_MS).isEmpty(), "stopped")
+        assertEquals(-1f, s.playhead(t + PaintStudio.LOOP_MS))
+        t = take(s, Pots.of(Brush.MUSIC), t + PaintStudio.LOOP_MS)
+        assertTrue(listen(s, t, PaintStudio.LOOP_MS).isNotEmpty(), "playing again")
+    }
+
+    @Test fun theLoopRestsWhenNobodyIsThereOrNoMusicCameForLong() {
+        val s = PaintStudio()
+        val t = musicCircle(s)
+        // nobody: the sweep alone
+        s.sweep(t + PaintStudio.LOOP_ALONE_MS + 500)
+        assertTrue(!s.looping(t + PaintStudio.LOOP_ALONE_MS + 500))
+        val late = t + PaintStudio.LOOP_IDLE_MS
+        assertTrue(listen(s, late, 2000).isEmpty(), "two minutes after the last music")
+        assertTrue(s.loopOn, "resting is not stopped: new music starts it")
+    }
+
+    @Test fun theEraserTakesBeadsOutOfTheLoopAndUndoBringsThemBack() {
+        val s = PaintStudio()
+        var t = musicCircle(s)
+        t = take(s, Pots.ERASER, t)
+        t = circle(s, t, cx = 0.9f, r = 0.3f)
+        assertTrue(s.beats.all { it.erasedBy != null })
+        assertTrue(listen(s, t, PaintStudio.LOOP_MS).isEmpty())
+        s.undo(1)
+        assertTrue(s.beats.all { it.erasedBy == null })
+        assertTrue(listen(s, t + PaintStudio.LOOP_MS, PaintStudio.LOOP_MS).isNotEmpty())
+        s.undo(1)
+        assertTrue(s.beats.isEmpty(), "the music stroke undone")
+    }
+
+    /** A slow, shaky horizontal line at y [y] (±[shake], picture heights), then a lift. */
+    private fun shakyLine(s: PaintStudio, from: Long, y: Float = 0.5f, shake: Float = 0.006f, ms: Long = 3000): Long {
+        var t = from
+        var k = 0
+        while (t < from + ms) {
+            val u = (t - from).toFloat() / ms
+            s.hand(1, 0, 0.4f + 0.8f * u, y + if (k++ % 2 == 0) shake else -shake, arm * 0.5f, adult, true, t)
+            t += 16
+        }
+        s.hand(1, 0, 1.2f, y, 0f, adult, true, t)
+        return t + 16
+    }
+
+    @Test fun theLazyBrushKeepsTheShakeOutOfTheLine() {
+        val s = PaintStudio()
+        shakyLine(s, t0)
+        val st = s.strokes.single()
+        val mid = (st.n / 4 until 3 * st.n / 4)
+        val worst = mid.maxOf { abs(st.y[it] - 0.5f) }
+        assertTrue(worst < 0.0015f, "line strays $worst for a ±0.006 shake")
+    }
+
+    @Test fun aFastStrokeKeepsUpWithinTheString() {
+        val s = PaintStudio()
+        var t = t0
+        for (k in 0 until 40) { s.hand(1, 0, 0.3f + 0.03f * k, 0.5f, arm * 0.5f, adult, true, t); t += 16 }
+        val h = s.hands[2]!!
+        assertTrue(hypot(h.x - h.tipX, h.y - h.tipY) <= PaintStudio.STRING + 1e-4f)
+    }
+
+    @Test fun lineEndsThinLikeABrush() {
+        val s = PaintStudio()
+        shakyLine(s, t0, shake = 0f)
+        val st = s.strokes.single()
+        assertTrue(st.w[0] < 0.3f * st.w[st.n / 2], "start ${st.w[0]}")
+        assertTrue(st.w[st.n - 1] < 0.3f * st.w[st.n / 2], "end ${st.w[st.n - 1]}")
+        assertTrue((0 until st.n).all { st.w[it] > 0f })
+        assertTrue(!st.closed)
+    }
+
+    @Test fun splashAndMusicDoNotTaper() {
+        val s = PaintStudio()
+        val t = take(s, Pots.of(Brush.SPLASH), t0)
+        shakyLine(s, t, shake = 0f)
+        val st = s.strokes.single()
+        assertTrue(st.w[0] > 1f, "splash starts full ${st.w[0]}")
+    }
+
+    @Test fun aShapeThatComesBackToItsStartCloses() {
+        val s = PaintStudio()
+        circle(s, t0, r = 0.2f, ms = 2200)
+        val st = s.strokes.single()
+        assertTrue(st.closed)
+        assertTrue(hypot(st.x[st.n - 1] - st.x[0], st.y[st.n - 1] - st.y[0]) < 0.004f, "ends on its start")
+        assertTrue(st.w[0] > 0.6f, "no thin joint: ${st.w[0]}")
+        assertTrue(st.widened > 0)
+    }
+
+    @Test fun anOpenArcDoesNotClose() {
+        val s = PaintStudio()
+        circle(s, t0, r = 0.2f, ms = 1500) // three quarters, then lifted away
+        assertTrue(!s.strokes.single().closed)
     }
 
     @Test fun repaintIsTheSamePicture() {

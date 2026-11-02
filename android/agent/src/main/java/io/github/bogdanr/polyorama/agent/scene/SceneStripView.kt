@@ -22,6 +22,7 @@ object SceneText {
     private fun mood(id: String) = io.github.bogdanr.polyorama.core.mood.MoodRegistry.get(id)?.manifest
 
     fun title(ctx: Context, d: SceneDef): String = mood(d.id)?.title(lang(ctx)) ?: when (d.id) {
+        "travellers" -> ctx.getString(R.string.scene_travellers)
         "ghosts" -> ctx.getString(R.string.scene_ghosts)
         "cemetery" -> ctx.getString(R.string.scene_cemetery)
         "sun" -> ctx.getString(R.string.scene_sun)
@@ -38,6 +39,12 @@ object SceneText {
 
     fun setting(ctx: Context, d: SceneDef, key: String): String =
         mood(d.id)?.settings?.firstOrNull { it.key == key }?.title(lang(ctx)) ?: when ("${d.id}.$key") {
+        "travellers.count" -> ctx.getString(R.string.set_travellers_count)
+        "travellers.speed" -> ctx.getString(R.string.set_travellers_speed)
+        "travellers.trail" -> ctx.getString(R.string.set_travellers_trail)
+        "travellers.colour" -> ctx.getString(R.string.set_travellers_colour)
+        "travellers.meet" -> ctx.getString(R.string.set_travellers_meet)
+        "travellers.racers" -> ctx.getString(R.string.set_travellers_racers)
         "ghosts.style" -> ctx.getString(R.string.set_ghosts_style)
         "ghosts.count" -> ctx.getString(R.string.set_ghosts_count)
         "ghosts.boldness" -> ctx.getString(R.string.set_ghosts_boldness)

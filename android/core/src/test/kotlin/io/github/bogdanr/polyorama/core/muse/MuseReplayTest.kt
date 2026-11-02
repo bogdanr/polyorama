@@ -29,7 +29,21 @@ class MuseReplayTest {
         var lastSec = -1
         var tEnd = 0
         val buf = DoubleArray(12)
+        // Unwind on the same data: how often the heart rate is known, how it swings, what sync and
+        // the ring's tension read (MU3 tuning)
+        val relax = MuseRelax(); val rs = MuseSnap(); var nextRelax = 0
+        val syncs = ArrayList<Double>(); val shows = ArrayList<Double>(); var hrKnown = 0; var hrAsked = 0
+        val swings = ArrayList<Double>()
         Recording.read(File(path).inputStream()) { t, u, p ->
+            if (t >= nextRelax) {
+                nextRelax = t + 100
+                m.snap(rs, t.toLong()); relax.tick(t / 1000.0, rs)
+                if (t > 40_000) {
+                    shows += relax.tensionShow; syncs += relax.syncNow(t / 1000.0)
+                    hrAsked++; if (!relax.hrAt(t / 1000.0 - 1).isNaN()) hrKnown++
+                    if (t % 5000 < 100) relax.hrRange(t / 1000.0, 30.0)?.let { swings += it.second - it.first }
+                }
+            }
             val before = evs.size
             m.feed(u, p, t.toLong(), evs)
             for (e in evs.subList(before, evs.size)) if (e !is Muse.Event.Beat && e !is Muse.Event.Control) timeline += "%.2f %s".format(t / 1000.0, e.name)
@@ -50,6 +64,9 @@ class MuseReplayTest {
             tEnd = t
         }
         fun pct(xs: List<Double>, q: Double) = xs.sorted().let { if (it.isEmpty()) 0.0 else it[((it.size - 1) * q).toInt()] }
+        fun q(xs: List<Double>, f: Double) = xs.sorted().let { if (it.isEmpty()) 0.0 else it[((it.size - 1) * f).toInt()] }
+        println("unwind: heart rate known ${if (hrAsked == 0) 0 else 100 * hrKnown / hrAsked} %% of the time; 30 s HR swing bpm p10 %.1f p50 %.1f p90 %.1f; sync p50 %.2f p90 %.2f max %.2f; ring tension p10 %.2f p50 %.2f p90 %.2f".format(
+            q(swings, .1), q(swings, .5), q(swings, .9), q(syncs, .5), q(syncs, .9), syncs.maxOrNull() ?: 0.0, q(shows, .1), q(shows, .5), q(shows, .9)))
         println("=== ${File(path).name}: ${tEnd / 1000} s, ${m.packets} packets, lost ${"%.2f".format(m.lostPct)} %, battery ${m.batteryPct}")
         for (i in 0 until 4) {
             val s = spreads[i]

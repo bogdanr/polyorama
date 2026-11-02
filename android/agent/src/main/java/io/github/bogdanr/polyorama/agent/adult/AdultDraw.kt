@@ -11,7 +11,9 @@ import io.github.bogdanr.polyorama.core.adult.BodyRead
 import io.github.bogdanr.polyorama.core.adult.IntimacyState
 import io.github.bogdanr.polyorama.core.adult.Phase
 import io.github.bogdanr.polyorama.core.scene.SceneDef
+import io.github.bogdanr.polyorama.agent.launcher.Design
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
@@ -53,6 +55,17 @@ class AdultDraw : SceneDraw {
     private var lastTouches = 0
     private var surge = 0f
 
+    // Headband and voice (adult-muse plan v1).
+    /** Her beat phase this frame (moved on from the reading), -1 = none. */
+    private var beatPh = -1f
+    /** The partner's heat 0..1 (her pulse rise), eased; and the band's weight. */
+    private var heat = 0f
+    private var lastSparks = 0
+    private var lastVoice = 0
+    // Rings: wall x, y (px), start s, accent index.
+    private val rings = ArrayList<FloatArray>()
+    private val ringPts = FloatArray(2 * (RING_SEG + 1))
+
     // Blooms: wall x, y (canvas px, y down), start s. Heat marks: wall x, y (0..1), start s.
     private val blooms = ArrayList<FloatArray>()
     private val marks = ArrayList<FloatArray>()
@@ -79,6 +92,7 @@ class AdultDraw : SceneDraw {
     private fun reset() {
         t0 = SystemClock.elapsedRealtime()
         blooms.clear(); marks.clear(); nParts = 0; surge = 0f
+        rings.clear(); heat = 0f; beatPh = -1f; lastSparks = -1; lastVoice = -1
         trails[0].clear(); trails[1].clear()
         lastTouch = false; lastTouches = 0; lastDraw = 0L
         built = null; builtTrack = -1L; builtMarks = -1f
@@ -101,9 +115,14 @@ class AdultDraw : SceneDraw {
         val world = tS.toFloat()
         val f = hub.frame?.takeIf { nowE - it.atMs < 1500 }
         val palId = def.option(s.params, "palette")
-        val pal = Palettes.byId(palId)
         val bright = when (def.option(s.params, "brightness")) { "high" -> 1f; "normal" -> 0.75f; else -> 0.5f }
-        gl.ramp(palId, pal)
+        // Her beat, moved on from the reading's time; the partner's body in her heat.
+        beatPh = if (st.beatPhase >= 0f) ((st.beatPhase + (nowE - hub.stateAtMs) / 1000f * st.bpm / 60f) % 1f) else -1f
+        heat += (st.rise / maxOf(0.01f, st.bio) * (if (st.bio > 0f) 1f else 0f) - heat) * (1f - exp(-dt / 3f))
+        val partner = if (st.bio > 0f) when (st.wearer) { 1 -> 1; 2 -> 0; else -> -1 } else -1 // the row NOT wearing it
+        val base = Palettes.byId(palId)
+        val pal = if (partner < 0) base else Palettes.withHeat(base, partner, heat, st.bio)
+        gl.ramp(palId, pal, if (partner < 0) palId else "$palId:$partner:${(heat * 48).toInt()}:${(st.bio * 12).toInt()}")
 
         val markLife = if (def.id == "embers") when (def.option(s.params, "marks")) { "off" -> 0f; "night" -> 90 * 60f; else -> 3 * 60f } else 0f
         marks.removeAll { markLife <= 0f || t - it[2] > markLife }
@@ -136,6 +155,20 @@ class AdultDraw : SceneDraw {
         lastTouch = st.touch
         lastTouches = st.touches
         blooms.removeAll { t - it[2] > BLOOM_S }
+        // A clench: a crisp ring on each body (a soft bloom on walls without them). A voice: a ring
+        // at that person's head. Counters from the reading; the first frame only takes them in.
+        if (lastSparks >= 0 && st.sparks > lastSparks) {
+            var any = false
+            if (f != null) for (b in wb.bodies) if (b.on) { rings += floatArrayOf(b.cx, b.cy, t, 2f); any = true }
+            if (!any) blooms += floatArrayOf(w / 2f, h * 0.7f, t)
+        }
+        if (lastVoice >= 0 && st.voiceBlooms > lastVoice && st.voiceSide in 1..2 && f != null) {
+            val b = wb.bodies[st.voiceSide - 1]
+            if (b.on) rings += floatArrayOf(b.cx, b.cy - 0.55f * b.ppm, t, 1f)
+        }
+        lastSparks = st.sparks; lastVoice = st.voiceBlooms
+        rings.removeAll { t - it[2] > RING_S }
+        if (rings.size > 24) rings.removeAt(0)
 
         Gl.bindTarget()
 
@@ -147,7 +180,8 @@ class AdultDraw : SceneDraw {
             else -> bright * (if (f != null) 0.18f + 0.30f * lv else 0.35f + 0.40f * lv)
         }
         // The peak: a slow warm surge (seconds, never a flash).
-        val want = if (def.id == "crescendo" && st.phase == Phase.PEAK) 0.30f else 0f
+        val peakSurge = def.id == "crescendo" || def.id == "embers" || (def.id == "skin" && f == null)
+        val want = if (peakSurge && st.phase == Phase.PEAK) 0.30f else 0f
         surge += (want - surge) * (1f - exp(-dt / 2.5f))
         if (back > 0.002f || surge > 0.002f) {
             gl.backdrop(w, h) { p ->
@@ -168,6 +202,8 @@ class AdultDraw : SceneDraw {
             "skin" -> skin(def, s, st, f, pal, bright, t, dt, w, h)
             else -> crescendo(st, pal, bright, t, dt, w, h)
         }
+        drawRings(t, bright)
+        teaseRing(st, w, h)
         gl.flushGlow(w, h)
         gl.vignette(w, h)
         return 1
@@ -419,10 +455,39 @@ class AdultDraw : SceneDraw {
         }
     }
 
+    /** Expanding crisp rings (clench sparks, voice), eased out over [RING_S]. */
+    private fun drawRings(t: Float, bright: Float) {
+        for (r in rings) {
+            val k = ((t - r[2]) / RING_S).coerceIn(0f, 1f)
+            val e = 1f - (1f - k) * (1f - k) // ease-out
+            val rad = 40f + 170f * e
+            for (i in 0..RING_SEG) {
+                val a = i * 2f * PI.toFloat() / RING_SEG
+                ringPts[i * 2] = r[0] + rad * cos(a); ringPts[i * 2 + 1] = r[1] + rad * sin(a)
+            }
+            gl.ribbon(ringPts, RING_SEG + 1, 3f, Design.accent(r[3].toInt()), bright * (1f - k))
+        }
+    }
+
+    /** Tease (the owner's toggle): a small, quiet arc in the corner filling as she nears the threshold. */
+    private fun teaseRing(st: IntimacyState, w: Int, h: Int) {
+        if (st.teaseNear <= 0.02f && st.teaseHold <= 0.02f) return
+        val k = w / Design.W
+        val rad = 30f * k
+        val cx = w - Design.SAFE * k - rad; val cy = h - Design.SAFE * k - rad
+        val n = (RING_SEG * st.teaseNear.coerceIn(0f, 1f)).toInt().coerceAtLeast(2)
+        for (i in 0..n) {
+            val a = -PI.toFloat() / 2f + i * 2f * PI.toFloat() / RING_SEG
+            ringPts[i * 2] = cx + rad * cos(a); ringPts[i * 2 + 1] = cy + rad * sin(a)
+        }
+        val col = if (st.teaseHold > 0.5f) Design.accent(4) else Design.FAINT
+        gl.ribbon(ringPts, n + 1, 2f * k, col, 0.8f)
+    }
+
     /** Heartbeat envelope 1 - [depth] .. 1: lub at the beat, dub a fifth of the period later. */
     private fun beatEnv(st: IntimacyState, t: Float, depth: Float): Float {
         val period = 60f / st.bpm.coerceIn(40f, 140f)
-        val ph = (t % period) / period
+        val ph = if (beatPh >= 0f) beatPh else (t % period) / period
         val lub = exp(-ph * 12f)
         val dub = if (ph >= 0.22f) 0.7f * exp(-(ph - 0.22f) * 12f) else 0f
         return 1f - depth + depth * min(1f, lub + dub)
@@ -437,13 +502,15 @@ class AdultDraw : SceneDraw {
         /** Hand points kept per person (4 s of frames, two hands). */
         const val TRAIL_MAX = 140
         const val THREAD_SEG = 24
+        const val RING_SEG = 48
+        const val RING_S = 1.4f
     }
 }
 
 /** The heat palettes (art direction 1): black -> oxblood -> crimson -> magenta -> amber -> near-white. */
 object Palettes {
-    class Ramp(private vararg val stops: Int) {
-        fun at(k: Float): Int {
+    open class Ramp(private vararg val stops: Int) {
+        open fun at(k: Float): Int {
             val x = k.coerceIn(0f, 1f) * (stops.size - 1)
             val i = min(stops.size - 2, x.toInt())
             val f = x - i
@@ -462,6 +529,36 @@ object Palettes {
     private val GOLD = Ramp(0x000000, 0x2A1300, 0x7A3A00, 0xD47A12, 0xFFC35A, 0xFFF6DC)
     /** Warm white candlelight (~2200 K): flattering on skin, the least "coloured". */
     private val CANDLE = Ramp(0x000000, 0x2A1206, 0x7A4420, 0xD08A52, 0xFFC99A, 0xFFF4E8)
+
+    /** A heat ramp in one accent: black, deepening, the accent, then toward white (no grey). */
+    private fun accentRamp(c: Int): Ramp {
+        fun sc(k: Float) = (((c shr 16 and 255) * k).toInt().coerceIn(0, 255) shl 16) or
+            (((c shr 8 and 255) * k).toInt().coerceIn(0, 255) shl 8) or ((c and 255) * k).toInt().coerceIn(0, 255)
+        fun toWhite(k: Float) = ((((c shr 16 and 255) + (255 - (c shr 16 and 255)) * k).toInt()) shl 16) or
+            ((((c shr 8 and 255) + (255 - (c shr 8 and 255)) * k).toInt()) shl 8) or ((c and 255) + (255 - (c and 255)) * k).toInt()
+        return Ramp(0x000000, sc(0.22f), sc(0.55f), c and 0xFFFFFF, toWhite(0.45f), toWhite(0.85f))
+    }
+    private val HEAT_CALM by lazy { accentRamp(io.github.bogdanr.polyorama.agent.launcher.Design.accent(4)) }
+    private val HEAT_RISE by lazy { accentRamp(io.github.bogdanr.polyorama.agent.launcher.Design.accent(1)) }
+    private val HEAT_HIGH by lazy { accentRamp(io.github.bogdanr.polyorama.agent.launcher.Design.accent(2)) }
+
+    /** Two ramps mixed: [k] 0 = [x], 1 = [y]. */
+    private class Mix2(val x: Ramp, val y: Ramp, val k: Float) : Ramp() {
+        override fun at(k: Float): Int {
+            val a = x.at(k); val b = y.at(k); val f = this.k.coerceIn(0f, 1f)
+            fun ch(s: Int) = ((((a shr s) and 255) * (1 - f) + ((b shr s) and 255) * f).toInt() and 255) shl s
+            return (0xFF shl 24) or ch(16) or ch(8) or ch(0)
+        }
+    }
+
+    /** [base] with person [row] (0 = A, 1 = B) lit in her heat: violet calm, amber rising, magenta high; mixed in by [weight]. */
+    fun withHeat(base: Pair, row: Int, heat: Float, weight: Float): Pair {
+        val h = heat.coerceIn(0f, 1f)
+        val heatRamp = if (h < 0.5f) Mix2(HEAT_CALM, HEAT_RISE, h / 0.5f) else Mix2(HEAT_RISE, HEAT_HIGH, (h - 0.5f) / 0.5f)
+        val orig = if (row == 0) base.a else base.b
+        val lit = Mix2(orig, heatRamp, weight.coerceIn(0f, 1f))
+        return if (row == 0) Pair(lit, base.b) else Pair(base.a, lit)
+    }
 
     fun byId(id: String): Pair = when (id) {
         "rose" -> Pair(ROSE, VIOLET)

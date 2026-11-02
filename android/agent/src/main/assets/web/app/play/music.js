@@ -38,7 +38,7 @@ export function Music({ toast, query }) {
   const [busy, setBusy] = useState('')
   const load = () => document.hidden ? Promise.resolve() : api('/api/music').then(r => { setM(r); setGroup(g => g ?? r.group) }).catch(e => { if (!e.offline) toast(e.message, true) })
   useEffect(() => { load(); const id = setInterval(load, 5000); return () => clearInterval(id) }, [])
-  if (!m) return html`<div class="top"><h1>${t('scene_music')}</h1></div><p class="muted">…</p>`
+  if (!m) return html`<div class="top"><h1>${t('scene_music')}</h1><a class="btn" href="#/library/instruments">${t('instrument_library')} ↗</a></div><p class="muted">…</p>`
   const g = group || 'all'
   const needle = find.trim().toLowerCase()
   const list = m.visuals
@@ -69,7 +69,7 @@ export function Music({ toast, query }) {
   const stop = async () => { try { await post('/api/scene?stop=1'); await load() } catch (e) { toast(e.message, true) } }
   const cur = m.visuals.find(v => v.file === m.current)
   return html`
-    <div class="top"><h1>${t('scene_music')}</h1>
+    <div class="top"><h1>${t('scene_music')}</h1><a class="btn" href="#/library/instruments">${t('instrument_library')} ↗</a>
       <span class=${'live' + (m.running ? ' on' : '')}><i />${m.running ? (cur ? cur.title : t('music_now')) : t('light_off')}</span></div>
     <p class="sub">${t('web_music_hint')}</p>
     <div class="librarytoolbar"><label class="searchfield"><span class="sr-only">${t('web_music_find')}</span>

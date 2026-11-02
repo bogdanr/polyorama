@@ -97,7 +97,6 @@ class NetMonitor(private val svc: AgentService) {
     }
 
     fun start() {
-        load()
         settingsChanged()
         refreshMembers()
         svc.cluster.onHello = { m -> health.onHello(m.from, m.awake, m.net, elapsed) }
@@ -205,6 +204,10 @@ class NetMonitor(private val svc: AgentService) {
     // ---- Loops ----------------------------------------------------------------------------------
 
     private fun tickLoop() {
+        // The saved counters and incidents (~20 KB) are read here, off the agent's boot (fast start);
+        // nothing saves before this thread does.
+        load()
+        loaded = true
         var membersAt = 0L
         var linkAt = 0L
         while (running) {
@@ -440,8 +443,11 @@ class NetMonitor(private val svc: AgentService) {
         }
     }
 
+    @Volatile private var loaded = false
+
     @Synchronized
     private fun save() {
+        if (!loaded) return
         savedAt = elapsed
         dirtyCounters = false
         try {

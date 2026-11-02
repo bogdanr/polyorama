@@ -1,4 +1,4 @@
-import { html, useState, useEffect } from '../../vendor/preact-htm.js'
+import { html, useState, useEffect, useRef } from '../../vendor/preact-htm.js'
 import { api, on, post, q } from '../core/api.js'
 import { has, t } from '../core/i18n.js'
 import { Icon } from '../core/ui.js'
@@ -38,6 +38,37 @@ export function MediaBar({ toast, unit }) {
       </div>
     </div>
     ${s.dur_ms > 0 && html`<div class="mbar"><i style=${`width:${Math.min(100, 100 * (s.pos_ms || 0) / s.dur_ms)}%`} /></div>`}
+  </div>`
+}
+
+/** [unit]'s volume (volume plan v1): a slider that follows the finger, and the remote's own steps. */
+export function VolumeBar({ toast, unit }) {
+  const [v, setV] = useState(null)
+  const drag = useRef(false)
+  const load = () => unit && api(on(unit, '/api/volume')).then(r => { if (!drag.current) setV(r.volume) }).catch(() => setV(null))
+  useEffect(() => { setV(null); load(); const id = setInterval(load, 4000); return () => clearInterval(id) }, [unit])
+  const send = async query => {
+    try { const r = await post(on(unit, '/api/volume?' + q(query))); setV(r.volume) } catch (e) { toast(e.message, true) }
+  }
+  // At most one call in flight while dragging; the last position always goes out.
+  const live = useRef({ busy: false, next: null })
+  const slide = async n => {
+    setV(n); const s = live.current
+    if (s.busy) { s.next = n; return }
+    s.busy = true
+    try { await post(on(unit, '/api/volume?' + q({ volume: n }))) } catch (e) { toast(e.message, true) }
+    s.busy = false
+    if (s.next != null) { const m = s.next; s.next = null; slide(m) }
+  }
+  if (!unit || v == null) return null
+  return html`<div class="volrow">
+    <button class="btn small" onClick=${() => send({ step: 'down' })} aria-label=${t('web_volume_down')}>−</button>
+    <label class="vol"><span>${t('cs_volume')}</span>
+      <input type="range" min="0" max="100" step="1" value=${v} aria-label=${t('cs_volume')}
+        onPointerDown=${() => { drag.current = true }} onPointerUp=${() => { drag.current = false }}
+        onInput=${e => slide(+e.target.value)} />
+      <b>${v}</b></label>
+    <button class="btn small" onClick=${() => send({ step: 'up' })} aria-label=${t('web_volume_up')}>+</button>
   </div>`
 }
 
@@ -97,6 +128,7 @@ export function Remote({ toast }) {
         <button class="btn" onClick=${() => key('home')}>${t('web_remote_home')}</button>
         <button class="btn" onClick=${() => key('menu')}>${t('ux_menu')}</button>
       </div>
+      <${VolumeBar} toast=${toast} unit=${tgt?.unit} />
     </div>
     <div class="card nowcard">
       <div class="nowline"><b>${t('web_remote_now')}</b> · ${running} · ${t('web_remote_target')} ${tgt ? `${tgt.wall + 1} · ${tgt.name || tgt.unit}` : '–'}${cur ? ` · ${t('web_remote_active')} ${cur.wall + 1}` : ''}</div>

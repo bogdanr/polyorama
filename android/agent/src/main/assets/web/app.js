@@ -24,7 +24,7 @@ import { SECTIONS, LEGACY, HOME, parseRoute } from './app/shell/routes.js'
 import { NowPlaying } from './app/now/home.js'
 import { Dialog } from './app/core/ui.js'
 export const go = path => { location.hash = '#/' + path }
-const OFFLINE_OK = ['room/plan', 'room/setup', 'studio/workspace', 'studio/organize', 'library/browse', 'library/scenes', 'library/art', 'library/shows', 'library/light', 'library/music', 'settings/developer']
+const OFFLINE_OK = ['room/plan', 'room/setup', 'studio/workspace', 'studio/organize', 'library/browse', 'library/scenes', 'library/art', 'library/shows', 'library/light', 'library/music', 'library/instruments', 'settings/developer']
 
 // Page modules, loaded on first visit and kept.
 const MODS = {}

@@ -11,8 +11,10 @@ import io.github.bogdanr.polyorama.synth.Synth
  * - saved: a rising four-note chime; already saved (unchanged): the same note twice, softly;
  * - undo: a low falling pair; a colour taken: one soft high note.
  * - Splash: a wet splat (low-passed noise over a falling thump, bigger for a harder throw) and a
- *   patter of high ticks for flung droplets; Music: a soft mallet note (a sine and its octave,
- *   ringing out) per note the brush plays. Raw oscillators from [OSC0], as [FightSfx] does.
+ *   patter of high ticks for flung droplets. Raw oscillators from [OSC0], as [FightSfx] does.
+ * - Music: every colour is an instrument ([INSTRUMENTS], owner 2026-11-02): cyan piano, amber
+ *   bass, magenta tubular bells, lime pluck, violet flute, blue marimba, white a high bell, rainbow a vibraphone
+ *   that runs up an arpeggio. Each has its own AMY synth from [SYNTH0] (cyan shares synth 5).
  */
 class PaintSfx {
     private var held = false
@@ -20,6 +22,8 @@ class PaintSfx {
     @Volatile var muted = false
     /** Told when a note starts (elapsedRealtime ms) and how long it lasts, so the mics can ignore it. */
     var onPlay: ((atMs: Long, ms: Long) -> Unit)? = null
+    /** Told when a music note starts (elapsedRealtime ms): only a sound starting with it is ours. */
+    var onStrike: ((atMs: Long) -> Unit)? = null
 
     @Synchronized
     fun start() {
@@ -28,6 +32,7 @@ class PaintSfx {
             Synth.acquire()
             held = true
             Synth.send(PATCH)
+            for ((i, inst) in INSTRUMENTS.withIndex()) if (synthOf(i) != 5) Synth.send("i${synthOf(i)}iv${INST_VOICES}K${inst.patch}Z")
         } catch (e: Exception) {
             AgentLog.add("paint: no sound (${e.javaClass.simpleName}: ${e.message})")
         }
@@ -68,19 +73,32 @@ class PaintSfx {
         osc(2 + patterOsc, "w5G2F${2200 + (now % 7) * 250}R2a1.1A0,1,28,0,10,0", 60)
     }
 
-    /** Music's note [pitch] (MIDI) at [vel] 0..1: a mallet, ringing out. */
-    fun note(pitch: Int, vel: Float) {
-        if (!held) return
-        val f = 440.0 * Math.pow(2.0, (pitch - 69) / 12.0)
-        val k = 4 + 2 * noteSlot
-        noteSlot = (noteSlot + 1) % NOTE_VOICES
-        osc(k, "w0f${fmt(f.toFloat())}a${fmt(1.6f * vel)}A0,1,750,0,10,0", 800)
-        osc(k + 1, "w0f${fmt(2 * f.toFloat())}a${fmt(0.45f * vel)}A0,1,220,0,10,0", 800)
+    /** Music's note [pitch] (MIDI) at [vel] 0..1 on instrument [inst] (the colour's index in the palette). */
+    fun note(pitch: Int, vel: Float, inst: Int) {
+        if (!held || muted) return
+        val i = inst.coerceIn(0, INSTRUMENTS.size - 1)
+        val it = INSTRUMENTS[i]
+        val n = pitch + it.shift
+        val v = (vel * it.gain).coerceIn(0.05f, 1f)
+        strike(synthOf(i), n, v, it.ms, 0L)
+        // The rainbow runs up: the fifth and the octave after it.
+        if (it.arpeggio) { strike(synthOf(i), n + 7, v * 0.8f, it.ms, ARP_MS); strike(synthOf(i), n + 12, v * 0.7f, it.ms, 2 * ARP_MS) }
+    }
+
+    private fun strike(synth: Int, n: Int, vel: Float, ms: Long, afterMs: Long) {
+        onStrike?.invoke(android.os.SystemClock.elapsedRealtime() + afterMs)
+        try {
+            val on = "i${synth}n${n}l${fmt(vel)}Z"
+            val now = Synth.nowMs()
+            if (afterMs <= 0 || now < 0) Synth.send(on) else Synth.sendAt(now + afterMs, on)
+            if (now >= 0) Synth.sendAt(now + afterMs + ms, "i${synth}n${n}l0Z")
+        } catch (e: Exception) {
+            // Sound is a nicety: never let it stop the painting.
+        }
     }
 
     private var patterAt = 0L
     private var patterOsc = 0
-    private var noteSlot = 0
 
     private fun fmt(v: Float) = String.format(java.util.Locale.US, "%.2f", v)
 
@@ -112,12 +130,35 @@ class PaintSfx {
         }
     }
 
+    /** A colour's instrument: AMY [patch], semitones [shift], loudness [gain], note length [ms]. */
+    private class Instrument(val patch: Int, val shift: Int, val gain: Float, val ms: Long, val arpeggio: Boolean = false)
+
     private companion object {
         /** 6 voices of AMY's piano (patch 256) on synth 5. */
         const val PATCH = "i5iv6K256Z"
-        /** Raw oscillators: splat 0-1, patter 2-3, notes 4.. (two each); below Fight's (500+). */
-        const val OSC0 = 470
-        const val NOTE_VOICES = 8
+        /**
+         * Raw oscillators: splat 0-1, patter 2-3. Low on purpose: AMY gives synth voices oscillators
+         * from 256 up (and the instruments below take many), so 200 is the last it would reach.
+         */
+        const val OSC0 = 200
         const val PATTER_MS = 45L
+
+        /** In the palette's order (Palette.COLORS): cyan, amber, magenta, lime, violet, blue, white, rainbow. */
+        val INSTRUMENTS = arrayOf(
+            Instrument(256, 0, 0.8f, 600),                    // piano
+            Instrument(142, -24, 0.9f, 320),                  // DX7 BASS 1, two octaves down
+            Instrument(153, 0, 0.55f, 900),                   // DX7 TUB BELLS
+            Instrument(75, 0, 0.7f, 300),                     // Juno B24 Bright Pluck
+            Instrument(151, 0, 0.7f, 380),                    // DX7 FLUTE 1
+            Instrument(149, 0, 0.9f, 400),                    // DX7 MARIMBA
+            Instrument(118, 0, 0.6f, 500),                    // Juno B77 Ping Bell
+            Instrument(148, 0, 0.7f, 450, arpeggio = true),   // DX7 VIBE 1, an arpeggio
+        )
+        /** The instruments' synths: cyan's piano is synth 5's, the rest from 20 on (Pong 3, Fight 4). */
+        const val SYNTH0 = 20
+        const val INST_VOICES = 3
+        const val ARP_MS = 70L
+
+        fun synthOf(i: Int) = if (i == 0) 5 else SYNTH0 + i - 1
     }
 }

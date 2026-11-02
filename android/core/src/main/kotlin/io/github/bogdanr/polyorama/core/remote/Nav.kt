@@ -1,5 +1,7 @@
 package io.github.bogdanr.polyorama.core.remote
 
+import io.github.bogdanr.polyorama.core.scene.PaceAnchor
+
 import io.github.bogdanr.polyorama.core.catalog.Catalog
 import io.github.bogdanr.polyorama.core.catalog.Mood
 import io.github.bogdanr.polyorama.core.light.LightState
@@ -138,7 +140,8 @@ object Nav {
     /** The catalogue item running in [s] (scene or ambient field), or null. */
     fun runningId(s: UiState): String? = when (s.overlay) {
         Overlay.SCENE -> Scenes.byId(s.scene)?.id
-        Overlay.AMBIENT -> Catalog.AMBIENT
+        // The empty room shows Travellers (plan travellers v1): the menu and carousel start there.
+        Overlay.AMBIENT -> Catalog.TRAVELLERS
         else -> null
     }
 
@@ -296,7 +299,7 @@ object Nav {
                 var v = params[s.strip]
                 do v += d while (v in st.options.indices && Scenes.skipOption(def, st.key, st.options[v]))
                 if (v !in st.options.indices) return none
-                return if (v == params[s.strip]) none else Result(w(s.copy(params = params.toMutableList().also { it[s.strip] = v })))
+                return if (v == params[s.strip]) none else Result(w(paced(s, def, params.toMutableList().also { it[s.strip] = v }, p.tMs)))
             }
             return when (p.key) {
                 Key.LEFT -> if (s.strip > 0) Result(w(s.copy(strip = s.strip - 1))) else none
@@ -373,12 +376,24 @@ object Nav {
     /** Start [def] on every wall, from shared show time [t0Ms]; the menu closes. */
     fun startScene(s: UiState, writer: Int, def: SceneDef, params: List<Int>, seed: Long, t0Ms: Long) = s.copy(
         rev = s.rev + 1, writer = writer, overlay = Overlay.SCENE, scene = def.id, seed = seed, sceneT0 = t0Ms,
-        params = def.normalize(params), strip = -1, picker = false, menu = false, bar = false,
+        params = def.normalize(params), strip = -1, picker = false, menu = false, bar = false, pace = PaceAnchor(),
     )
 
     /** New settings for the running scene (web UI / API). */
-    fun sceneParams(s: UiState, writer: Int, def: SceneDef, params: List<Int>) =
-        s.copy(rev = s.rev + 1, writer = writer, params = def.normalize(params))
+    fun sceneParams(s: UiState, writer: Int, def: SceneDef, params: List<Int>, nowMs: Long) =
+        paced(s, def, params, nowMs).copy(rev = s.rev + 1, writer = writer)
+
+    /**
+     * [s] with new [params]; when they change the scene's speed, the travel clock is re-anchored at
+     * [nowMs] (shared show ms) so everything carries on from where it is (plan travellers v1, T9).
+     */
+    fun paced(s: UiState, def: SceneDef, params: List<Int>, nowMs: Long): UiState {
+        val next = def.normalize(params)
+        val pace = def.pace ?: return s.copy(params = next)
+        val old = pace.rate(def, s.params)
+        if (pace.rate(def, next) == old || s.sceneT0 == 0L) return s.copy(params = next)
+        return s.copy(params = next, pace = s.pace.changed(s.sceneT0, nowMs, old))
+    }
 
     // ---- Silent commands (phone-remote plan v2, S1.2) -------------------------------------------
     //
@@ -412,7 +427,7 @@ object Nav {
             rev = s.rev + 1, writer = writer, overlay = Overlay.AMBIENT, bar = false,
             strip = -1, picker = false, pick = -1, menu = false,
         ),
-        layout, Catalog.AMBIENT,
+        layout, Catalog.TRAVELLERS,
     )
 
     /** The next/previous item of the running carousel ([next]) as an id, for the caller to start. */

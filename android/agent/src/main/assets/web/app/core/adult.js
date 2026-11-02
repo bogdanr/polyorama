@@ -1,5 +1,5 @@
 import { html, useState, useEffect } from '../../vendor/preact-htm.js'
-import { api, post } from './api.js'
+import { api, post, on, q, session } from './api.js'
 import { t } from './i18n.js'
 import { forgetRestricted } from './offline.js'
 
@@ -124,5 +124,60 @@ export function AdultPinCard({ toast, Card }) {
       <div class="err-text">${err}</div>
       <div><button class="btn small primary" disabled=${busy || !pin || !old}>${t('web_adult_pin_change')}</button></div>
     </form>
+  </${Card}>`
+}
+
+// ---- The night: headband + microphones readiness, the afterglow pictures (adult-muse plan v1) ----
+// Settings → Room → Adult, for the owner only (nobody at the wall sets anything). Readiness says
+// what is connected, never numbers about her. Pictures stay on the unit that read the room.
+
+export function AdultNightCard({ toast, Card, cluster }) {
+  const a = useAdult()
+  const [units, setUnits] = useState([])
+  const [busy, setBusy] = useState(false)
+  const walls = (cluster?.walls || []).filter(w => w.online)
+  const load = async () => {
+    const out = []
+    for (const w of walls) {
+      try {
+        const [s, p] = await Promise.all([api(on(w.unit_id, '/api/adult')), api(on(w.unit_id, '/api/adult/afterglow'))])
+        out.push({ w, ready: s?.ready, pictures: p?.pictures || [] })
+      } catch (e) { /* an older build or a locked member: nothing to show */ }
+    }
+    setUnits(out)
+  }
+  useEffect(() => { if (a?.unlocked) load() }, [a?.unlocked, walls.map(w => w.unit_id).join()])
+  if (!a?.unlocked) return null
+  const del = async (u, name) => {
+    setBusy(true)
+    try { await post(on(u, '/api/adult/afterglow' + (name ? '/' + name : '') + '?action=delete')) }
+    catch (e) { toast(e.message, true) } finally { setBusy(false) }
+  }
+  const delAll = async () => {
+    if (!confirm(t('web_adult_night_delete_all_q'))) return
+    for (const u of units.filter(u => u.pictures.length)) await del(u.w.unit_id, null)
+    await load()
+  }
+  const ready = units.filter(u => u.ready && (u.ready.headband !== 'no_headband' || u.ready.microphones))
+  const pics = units.flatMap(u => u.pictures.map(p => ({ ...p, unit: u.w.unit_id })))
+  const src = p => on(p.unit, '/api/adult/afterglow/' + p.name + '?' + q({ token: session }))
+  const yes = (v, k) => html`<span class=${'chip' + (v ? ' on' : '')}>${t(k)}${v ? ' ✓' : ' –'}</span>`
+  return html`<${Card} icon="HEADBAND" title=${t('web_adult_night')} hint=${t('web_adult_night_hint')}>
+    ${ready.length === 0 && html`<p class="muted">${t('web_adult_night_none')}</p>`}
+    ${ready.map(u => html`<div class="adultready">
+      <b>${(u.w.wall ?? 0) + 1} · ${u.w.name}</b>
+      ${yes(u.ready.headband === 'streaming' || u.ready.headband === 'idle', 'web_adult_night_band')}
+      ${u.ready.headband_unit && html`<span class="chip">${t('web_adult_night_band_on', (cluster?.walls || []).find(w => w.unit_id === u.ready.headband_unit)?.name || u.ready.headband_unit)}</span>`}
+      ${u.ready.battery_pct != null && html`<span class="chip">${t('web_adult_night_battery', u.ready.battery_pct + '%')}</span>`}
+      ${yes(u.ready.pulse, 'web_adult_night_pulse')}
+      ${yes(u.ready.microphones, 'web_adult_night_mics')}
+      ${yes(u.ready.mic_side_known, 'web_adult_night_side')}
+    </div>`)}
+    ${pics.length > 0 && html`<div class="adultpics">${pics.map(p => html`<figure>
+      <a href=${src(p)} target="_blank" rel="noopener"><img loading="lazy" alt="" src=${src(p)} /></a>
+      <figcaption>${new Date(p.time_ms).toLocaleString()}
+        <button class="btn small" disabled=${busy} onClick=${async () => { await del(p.unit, p.name); await load() }}>${t('web_adult_night_delete')}</button></figcaption>
+    </figure>`)}</div>`}
+    ${pics.length > 0 && html`<div><button class="btn small" disabled=${busy} onClick=${delAll}>${t('web_adult_night_delete_all')}</button></div>`}
   </${Card}>`
 }

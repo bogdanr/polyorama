@@ -45,7 +45,7 @@ class CatalogRunner(private val svc: AgentService) {
      * close a menu left open, which would hide what was just started.
      */
     fun start(id: String, settings: Map<String, String> = emptyMap(), who: String = "api", quiet: Boolean = true): Result {
-        if(id!=Catalog.INSTRUMENT && svc.instrument.active)svc.instrument.handle("POST",mapOf("action" to "close"))
+        if (id != Catalog.INSTRUMENT) svc.instrumentIfBuilt?.closeRoom()
         return when (id) {
         Catalog.AMBIENT -> {
             if (quiet) svc.cluster.quietAmbient() else svc.cluster.setOverlay(Overlay.AMBIENT)
@@ -58,6 +58,12 @@ class CatalogRunner(private val svc: AgentService) {
             MusicActivity.current?.let { if (!it.isFinishing) it.finish() }
             launch(Intent(svc, MuseActivity::class.java))
             AgentLog.add("catalog: muse by $who")
+            Result(true, started = id)
+        }
+        Catalog.RELAX -> {
+            MusicActivity.current?.let { if (!it.isFinishing) it.finish() }
+            launch(Intent(svc, RelaxActivity::class.java).also { i -> settings["profile"]?.let { i.putExtra(RelaxActivity.EXTRA_PROFILE, it) } })
+            AgentLog.add("catalog: relax by $who")
             Result(true, started = id)
         }
         Catalog.PAINT -> paint(who)
@@ -79,7 +85,7 @@ class CatalogRunner(private val svc: AgentService) {
 
     /** The ambient field on every wall (the phone's "Stop"). */
     fun stop(who: String = "api") {
-        svc.instrument.handle("POST", mapOf("action" to "close"))
+        svc.instrumentIfBuilt?.closeRoom()
         svc.cluster.quietAmbient()
         AgentLog.add("catalog: stop by $who")
     }

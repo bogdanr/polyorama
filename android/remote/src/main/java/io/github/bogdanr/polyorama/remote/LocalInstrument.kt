@@ -17,9 +17,14 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.sqrt
 
 /** Phone-owned music and audio. No room client, pairing, network or projector power dependency. */
-class LocalInstrument(private val context:Context) : PortableInstrument.Output {
-    private val directory=File(context.filesDir,"instrument").apply { mkdirs() }
+class LocalInstrument(private val context:Context,private val preview:Boolean=true) : PortableInstrument.Output {
+    private val directory=File(context.filesDir,if(preview)"instrument-preview" else "instrument").apply { mkdirs() }
     private val recovery=AtomicFile(File(directory,"current.json"))
+    private val library=if(preview)PreviewLibrary(directory).also { it.importLegacy(File(context.filesDir,"instrument")) } else null
+    private var songId:String?=null
+    private var savedSong:Session?=null
+    private val pending=java.util.PriorityQueue<MusicalEvent>(compareBy<MusicalEvent> { it.atMs }.thenBy { if(it.pitch==-2)0 else if(it.velocity==0.0)1 else 2 })
+    private var lastMeterAt=0L
     private val audio=context.getSystemService(AudioManager::class.java)
     private val focus=AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
@@ -37,11 +42,41 @@ class LocalInstrument(private val context:Context) : PortableInstrument.Output {
     private var auditionEnd=0L
     private val samples=FloatArray(2048)
     private var peakRms=0.0
-    private val model=PortableInstrument(readRecovery(),this)
+    private var recoveredOrigin:Session?=null
+    private val restored=readRecovery()
+    private val model=PortableInstrument(restored,this,recoveredOrigin ?: restored)
+    private val controllerFile=AtomicFile(File(directory,"controllers.json"))
+    private var bleDevices=emptyList<Map<String,String>>()
+    private var midiError=""
+    private val controllers=InstrumentControllers({ model.selected },{ part,p -> model.session.parts[part].value(p) },{ action,args ->
+        val now=SystemClock.elapsedRealtime()
+        if(action=="note" && (args["velocity"]?.toDoubleOrNull() ?: 0.0)>0)startAudio()
+        if(action=="next_pattern")model.command("pattern",args+("pattern" to ((model.timeline.pattern+1)%8).toString()),now)
+        else model.command(action,args,now)
+    },{ SystemClock.elapsedRealtime() }).also { c ->
+        runCatching { c.restore(MiniJson.obj(controllerFile.openRead().bufferedReader().use { it.readText() })) }
+    }
+    private val midi=if(preview)PhoneMidi(context,::midiConnect,::midiDisconnect,::midiMessage,::midiScanResult) else null
+    @Synchronized private fun midiConnect(id:String,label:String) { if(!closed)controllers.connect(id,label) }
+    @Synchronized private fun midiDisconnect(id:String) { controllers.disconnect(id) }
+    @Synchronized private fun midiMessage(id:String,status:Int,a:Int,b:Int) {
+        if(!active || closed)return
+        try { controllers.midi(id,status,a,b);if(controllers.takeProfileChange())saveControllers() }catch(e:Exception) { error=e.message.orEmpty();stopAudio() }
+    }
+    @Synchronized private fun midiScanResult(devices:List<Map<String,String>>,problem:String) { bleDevices=devices;midiError=problem }
+    private var controllerProfile=""
+    private fun saveControllers() {
+        val text=MiniJson.write(controllers.profiles());if(text==controllerProfile)return
+        val stream=controllerFile.startWrite()
+        try { stream.write(text.toByteArray());controllerFile.finishWrite(stream);controllerProfile=text }
+        catch(e:Exception) { controllerFile.failWrite(stream);throw e }
+    }
+    fun scanMidi() { midi?.scan() }
     private val worker=Executors.newSingleThreadScheduledExecutor { task -> Thread(task,"PhoneInstrument").apply { isDaemon=true } }
-    init { worker.scheduleAtFixedRate({ synchronized(this) {
+    init { midi?.start();worker.scheduleAtFixedRate({ synchronized(this) {
         if(!closed)try {
             val now=SystemClock.elapsedRealtime()
+            controllers.pump()
             val test=audition
             if(test!=null) {
                 if(now>=auditionEnd)endAudition() else {
@@ -50,19 +85,33 @@ class LocalInstrument(private val context:Context) : PortableInstrument.Output {
                     auditionCursor=maxOf(auditionCursor,end)
                 }
             } else model.pump(now)
-            if(voices!=null) { val n=Synth.tap(samples); if(n>0)peakRms=maxOf(peakRms,sqrt(samples.take(n).sumOf { it.toDouble()*it }/n)) }
+            if(preview)while((pending.peek()?.atMs ?: Long.MAX_VALUE)<=now)sendEvent(pending.remove(),false)
+            if(voices!=null && now-lastMeterAt>=50) {
+                lastMeterAt=now;val n=Synth.tap(samples);var sum=0.0
+                for(i in 0 until n)sum+=samples[i].toDouble()*samples[i]
+                if(n>0)peakRms=maxOf(peakRms,sqrt(sum/n))
+            }
             if(savedRevision!=model.revision && now-lastSavedAt>=500)saveRecovery()
         }catch(e:Exception) { error=e.message ?: "Audio unavailable"; stopAudio(); model.stop(SystemClock.elapsedRealtime()) }
-    } },0,12,TimeUnit.MILLISECONDS) }
+    } },0,if(preview)2 else 12,TimeUnit.MILLISECONDS) }
     private fun readRecovery():Session = try {
-        if(recovery.baseFile.exists() || File(directory,"current.json.bak").exists())recovery.openRead().use { Session.decode(it.bufferedReader().readText()) } else Session()
+        if(preview) {
+            val restored=library!!.recover()
+            songId=restored?.id
+            savedSong=try { songId?.let { library.load(it) } }catch(_:Exception) { null }
+            val legacy=File(context.filesDir,"instrument/current.json")
+            val migrated=if(restored==null && legacy.exists())runCatching { Session.decode(legacy.readText()) }.getOrNull() else null
+            val current=restored?.session ?: migrated ?: Session().also { savedSong=it }
+            recoveredOrigin=SoundReset.recover(current,savedSong,restored?.origin)
+            current
+        } else if(recovery.baseFile.exists() || File(directory,"current.json.bak").exists())recovery.openRead().use { Session.decode(it.bufferedReader().readText()) } else Session()
     }catch(e:Exception) { error="Saved session could not be opened"; Session() }
     private fun write(file:AtomicFile,s:Session) {
         val stream=file.startWrite()
         try { stream.write(s.encode().toByteArray(Charsets.UTF_8)); file.finishWrite(stream) }
         catch(e:Exception) { file.failWrite(stream);throw e }
     }
-    private fun saveRecovery() { write(recovery,model.session);savedRevision=model.revision;lastSavedAt=SystemClock.elapsedRealtime() }
+    private fun saveRecovery() { if(preview)library!!.recover(model.session,songId,model.soundOrigin) else write(recovery,model.session);savedRevision=model.revision;lastSavedAt=SystemClock.elapsedRealtime() }
     override fun configure(session:Session) { configured=session;if(audition==null)voices?.configure(session) }
     private fun startAudio() {
         check(active) { "Instrument paused" }
@@ -80,30 +129,88 @@ class LocalInstrument(private val context:Context) : PortableInstrument.Output {
         return maxOf(Synth.nowMs(),(if(heard>=0)heard else Synth.nowMs())+at-SystemClock.elapsedRealtime())
     }
     override fun event(event:MusicalEvent,live:Boolean) {
+        if(preview && !live) { pending.add(event);return }
+        sendEvent(event,live)
+    }
+    private fun sendEvent(event:MusicalEvent,live:Boolean) {
         val v=voices ?: return
-        val at=if(live)-1 else engineAt(event.atMs)
+        val at=if(live || preview)-1 else engineAt(event.atMs)
         val s=audition ?: model.session
         when {
-            event.pitch == -2 -> v.release(event.part,at)
+            event.pitch == -2 -> v.release(event.part,at,live=false)
             event.parameter!=null -> v.apply(event.part,event.parameter!!,event.value,s.parts[event.part],s.bpm,at,live)
             event.pitch>=0 -> v.note(event.part,event.pitch,event.velocity,at,live)
         }
     }
+    override fun invalidate(parts:Set<Int>) {
+        if(!preview)return
+        pending.clear()
+        for(part in parts)voices?.release(part)
+    }
     override fun release(atMs:Long) { voices?.release(atMs=engineAt(atMs)) }
     private fun stopAudio() {
+        pending.clear()
         if(voices!=null) { voices?.release();Synth.release();voices=null }
         audio.abandonAudioFocusRequest(focus)
     }
     private fun endAudition() { audition=null;auditionTimeline.stop();stopAudio() }
-    @Synchronized fun resume() { if(!closed)active=true }
+    @Synchronized fun resume() { if(!closed) { active=true;midi?.start() } }
     @Synchronized fun pause(background:Boolean=true) {
         if(closed)return
-        if(background)active=false
+        if(background) { active=false;midi?.stop();controllers.releaseAll() }
         endAudition();model.stop(SystemClock.elapsedRealtime());stopAudio()
         try { saveRecovery() }catch(e:Exception) { error=e.message ?: "Could not save session" }
     }
     @Synchronized fun close() { pause();closed=true;worker.shutdownNow() }
     private fun takes()=directory.listFiles()?.filter { it.name.matches(Regex("take-[a-f0-9-]+\\.json")) }?.sortedByDescending { it.lastModified() }.orEmpty()
+    private fun previewCommand(action:String,args:Map<String,String>,now:Long) {
+        error=""
+        when(action) {
+            "focus" -> Unit
+            "controller_trigger" -> { controllers.trigger(args["id"].orEmpty(),args["stage"] ?: "learn");saveControllers() }
+            "controller_action" -> { controllers.learnAction(args["id"].orEmpty(),args["control"]?.takeIf { it.isNotEmpty() });saveControllers() }
+            "controller_assign" -> { controllers.assign(args["id"].orEmpty(),args["target"]?.toIntOrNull()?.takeIf { it>=0 });saveControllers() }
+            "controller_learn" -> { controllers.learn(args["id"].orEmpty(),args["parameter"]?.takeIf { it.isNotEmpty() }?.let { Parameter.valueOf(it.uppercase()) });saveControllers() }
+            "controller_ble" -> midi?.connectBle(args["id"].orEmpty())
+            "new","starter" -> {
+                val next=if(action=="starter")library!!.starter(args["demo"] ?: "french_house") else Session()
+                controllers.silence();model.stop(now);stopAudio();songId=null
+                model.replace(next,now);savedSong=if(action=="new")next else null;saveRecovery()
+            }
+            "save","save_as" -> {
+                val name=args["name"].orEmpty().trim()
+                require(name.isNotEmpty()) { "name_required" }
+                model.rename(name)
+                songId=library!!.save(model.session,if(action=="save_as")null else songId)
+                savedSong=model.session;saveRecovery()
+            }
+            "load" -> {
+                val id=args["id"].orEmpty();val next=library!!.load(id)
+                controllers.silence();model.stop(now);stopAudio();model.replace(next,now)
+                songId=id;savedSong=next;saveRecovery()
+            }
+            "audition" -> {
+                model.stop(now);endAudition()
+                audition=ListeningTests.session(args["id"].orEmpty(),model.session,model.timeline.pattern)
+                startAudio();auditionTimeline.start(now+180);auditionCursor=now+180
+                auditionEnd=now+180+(audition!!.patterns[0].ticks*60000L/(audition!!.bpm*PPQ))
+            }
+            else -> {
+                if(action=="bars") {
+                    val bars=args["bars"]?.toIntOrNull() ?: error("bars required")
+                    val pat=model.session.patterns[model.timeline.pattern]
+                    require(pat.clips.all { c -> c.notes.all { it.tick+it.length<=bars*BAR } && c.motions.all { it.tick<bars*BAR } }) { "shorten_bars" }
+                }
+                if(action in listOf("play","record") || (action=="note" && (args["velocity"]?.toDoubleOrNull() ?: .8)>0))startAudio()
+                if(action in listOf("stop","close"))controllers.silence()
+                model.command(action,args,now)
+                if(action=="select")controllers.focusChanged()
+                if(action=="reset_sound")Parameter.values().filter { it!=Parameter.AZIMUTH }.forEach(controllers::parameterChanged)
+                if(action=="parameter")controllers.parameterChanged(Parameter.valueOf(args["parameter"].orEmpty().uppercase()))
+                if(action in listOf("stop","close","undo","redo") || (action=="play" && !model.timeline.running))stopAudio()
+            }
+        }
+    }
     @Synchronized fun request(method:String,path:String,body:String):String {
         return try {
             check(!closed)
@@ -116,6 +223,7 @@ class LocalInstrument(private val context:Context) : PortableInstrument.Output {
                 val action=args["action"] ?: error("action required")
                 val now=SystemClock.elapsedRealtime()
                 if(action !in listOf("heartbeat","open","audition") && audition!=null)endAudition()
+                if(preview)previewCommand(action,args,now) else {
                 when(action) {
                     "save" -> {
                         model.rename(args["name"].orEmpty().trim())
@@ -139,9 +247,24 @@ class LocalInstrument(private val context:Context) : PortableInstrument.Output {
                         if(action in listOf("stop","close","undo","redo") || (action=="play" && !model.timeline.running))stopAudio()
                     }
                 }
+                }
             } else require(method=="GET")
             val snapshot=model.snapshot(SystemClock.elapsedRealtime()).toMutableMap()
-            snapshot["takes"]=takes().mapNotNull { f -> try { mapOf("id" to f.nameWithoutExtension,"name" to Session.decode(f.readText()).name.ifEmpty { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(java.util.Date(f.lastModified())) }) }catch(_:Exception) { null } }
+            if(preview) {
+                snapshot["preview"]=true
+                snapshot["demos"]=library!!.demos()+PreviewJams.catalogue()
+                snapshot["output"]="phone"
+                snapshot["controllers"]=controllers.snapshot()
+                snapshot["ble_devices"]=bleDevices
+                snapshot["midi_error"]=midiError
+                snapshot["songs"]=library!!.list().map { mapOf("id" to it.id,"name" to it.name,"modified" to it.modified) }
+                snapshot["voice_settings"]=PreviewSong.settings(model.session)
+                snapshot["song_id"]=songId
+                snapshot["dirty"]=model.session!=savedSong
+                snapshot["capabilities"]=mapOf("reset_sound" to true,"room" to true,"midi" to true,"song_files" to true,"clear" to true,
+                    "glide_parts" to model.session.parts.mapIndexedNotNull { i,p -> if(i>0 && p.patch<128)i else null })
+            }
+            snapshot["takes"]=if(preview)emptyList<Any>() else takes().mapNotNull { f -> try { mapOf("id" to f.nameWithoutExtension,"name" to Session.decode(f.readText()).name.ifEmpty { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(java.util.Date(f.lastModified())) }) }catch(_:Exception) { null } }
             snapshot["error"]=error;snapshot["audition"]=audition!=null
             snapshot["audio_running"]=voices!=null;snapshot["audio_peak_rms"]=peakRms
             if(voices!=null) { val s=Synth.stats();snapshot["audio_blocks"]=s.blocks;snapshot["audio_xruns"]=s.xruns;snapshot["audio_oom"]=s.amyOom }

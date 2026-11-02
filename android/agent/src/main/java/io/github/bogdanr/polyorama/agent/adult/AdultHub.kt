@@ -15,7 +15,14 @@ import io.github.bogdanr.polyorama.core.adult.AdultLabels
 import io.github.bogdanr.polyorama.core.adult.AdultPin
 import io.github.bogdanr.polyorama.core.adult.AdultPresence
 import io.github.bogdanr.polyorama.core.adult.BodyRead
+import io.github.bogdanr.polyorama.core.adult.Bio
+import io.github.bogdanr.polyorama.core.adult.BodyHold
 import io.github.bogdanr.polyorama.core.adult.BodyScene
+import io.github.bogdanr.polyorama.core.adult.NightLog
+import io.github.bogdanr.polyorama.core.adult.Phase
+import io.github.bogdanr.polyorama.core.adult.Voice
+import io.github.bogdanr.polyorama.core.muse.MuseSnap
+import io.github.bogdanr.polyorama.agent.muse.MuseHub
 import io.github.bogdanr.polyorama.core.adult.IntimacyFeed
 import io.github.bogdanr.polyorama.core.adult.IntimacyState
 import io.github.bogdanr.polyorama.core.adult.SimDirector
@@ -43,14 +50,47 @@ import kotlin.concurrent.thread
  * own (the Crescendo timed arc is deterministic from the scene's shared start time).
  */
 class AdultHub(private val svc: AgentService) {
+    // Asked on every render (is 18+ open?): the boot id never changes while the unit is up and the
+    // unlock file is only written here, so both are read from disk once (fast start).
     val gate = AdultGate(::bootId, object : AdultGate.Store {
         private val f = File(svc.filesDir, "adult_unlock.txt")
-        override fun read(): String? = runCatching { f.readText() }.getOrNull()
-        override fun write(v: String?) { if (v == null) f.delete() else f.writeText(v) }
+        @Volatile private var cached: Any? = UNREAD
+        override fun read(): String? {
+            val c = cached
+            if (c !== UNREAD) return c as String?
+            return runCatching { f.readText() }.getOrNull().also { cached = it }
+        }
+        override fun write(v: String?) { if (v == null) f.delete() else f.writeText(v); cached = v }
     })
     val sim = SimDirector()
     private val feed = IntimacyFeed()
     private val sound = AdultSound()
+
+    // ---- Headband and microphones (adult-muse plan v1): optional, silent when absent ----------
+    private val dir = File(svc.filesDir, "adult")
+    private val baseFile = File(dir, "baseline.txt")
+    private val micFile = File(dir, "mic_side.txt")
+    val afterglowDir = File(dir, "afterglow")
+    private val snap = MuseSnap()
+    private val readySnap by lazy { MuseSnap() }
+    private val serveSnap by lazy { MuseSnap() }
+    /** The band paired to another projector, read over the cluster when this one has none. */
+    private val peerBand = PeerBand { svc.store.peerAddrs() }
+    /** The couple stays on the wall while the tracker drops them and the bed still moves. */
+    private val hold = BodyHold()
+    private var motionTouchMs = 0L
+    private var lampTouchMs = 0L
+    private var voice = Voice()
+    private val night = NightLog()
+    private var ear: AdultEar? = null
+    private var lastStepMs = 0L
+    private var hush = 1f
+    private var lastPhase = Phase.REST
+    private var nightName: String? = null
+    @Volatile private var bio: Bio? = null
+    /** elapsedRealtime of [state] (renderers move her beat phase on from it). */
+    @Volatile var stateAtMs = 0L; private set
+    private val saver = Executors.newSingleThreadExecutor { r -> Thread(r, "adult-afterglow").apply { isDaemon = true } }
 
     /** What this wall's renderer draws from: the composed room, its reading, and the simulated
      *  bodies' poses (camera frame; drawn on the wall as figures, not from the coarse grid). */
@@ -97,9 +137,11 @@ class AdultHub(private val svc: AgentService) {
         running = false
         sound.stop()
         listen(false)
+        ear?.stop(); ear = null
     }
 
-    private fun bootId(): String? = runCatching { File("/proc/sys/kernel/random/boot_id").readText().trim() }.getOrNull()
+    private val bootIdOnce: String? by lazy { runCatching { File("/proc/sys/kernel/random/boot_id").readText().trim() }.getOrNull() }
+    private fun bootId(): String? = bootIdOnce
 
     // ---- The lock -------------------------------------------------------------------------------
 
@@ -274,6 +316,7 @@ class AdultHub(private val svc: AgentService) {
             if (wasActive) {
                 wasActive = false
                 sound.stop()
+                endNight()
                 frame = null
                 // Stopped by hand: presence doesn't start it again at once.
                 presenceQuietUntil = now + PRESENCE_QUIET_MS
@@ -284,8 +327,12 @@ class AdultHub(private val svc: AgentService) {
             if (armed) presence(now)
             return
         }
-        if (!wasActive) { wasActive = true; simT0 = now; presenceSince = -1L }
+        if (!wasActive) { wasActive = true; simT0 = now; presenceSince = -1L; startNight() }
+        val dtS = if (lastStepMs == 0L) 0.066f else ((now - lastStepMs) / 1000f).coerceIn(0f, 1f)
+        lastStepMs = now
         listen(camera())
+        ears(camera())
+        bio = localBio(snap) ?: if (camera() || sim.mode != SimMode.OFF) { peerBand.want(); peerBand.reading()?.bio } else null
         val f = body?.takeIf { now - bodyAt < 1000 }
         val input = f != null || sim.mode != SimMode.OFF
         val local = input || arcMin(a) > 0f || now - peerAt > PEER_STALE_MS
@@ -293,11 +340,30 @@ class AdultHub(private val svc: AgentService) {
             val show = svc.showMs()
             val base = if (f != null) BodyScene.of(f).let { BodyScene(show, it.pitchDeg, it.mountH, it.w, it.h, it.cells, it.people) }
                 else BodyScene.empty(show)
-            val scene = sim.apply(base, (now - simT0) / 1000f)
+            // Lying down the tracker flickers; the depth motion says they are still there (BodyHold).
+            val motion = if (f != null) motionLevel(now) else -1f
+            val held = if (f != null) hold.step(now, base, motion) else base
+            // People moving here are people: the lamp's idle timer and its no-input cap must not
+            // end the night while the tracker flickers (an empty room is otherwise "idle").
+            if (f != null && motion >= BodyHold.MOVING && (held.realPeople.isNotEmpty() || hold.holding) && now - lampTouchMs > 30_000) {
+                lampTouchMs = now
+                runCatching { svc.lamp.touch("adult scene: people moving") }
+            }
+            val scene = sim.apply(held, (now - simT0) / 1000f)
             feed.crescendo.pace = when (opt(a, "intensity", "hot")) { "gentle" -> 0.6f; "wild" -> 1.7f; else -> 1f }
-            val st = feed.step(scene, arcMin(a), a.t0Ms, linked = opt(a, "crescendo", "on") == "on")
+            val e = ear
+            voice.step(now, dtS, e?.drain().orEmpty(), scene.people, scene.realPeople.map { it.id }.toSet())
+            val mic = maxOf(if (e?.live == true) voice.mic else 0f, 0.5f * hold.moving)
+            val st = feed.step(scene, arcMin(a), a.t0Ms, linked = opt(a, "crescendo", "on") == "on", mic = mic,
+                bio = bio, teaseOn = svc.settings.effective("adult_tease") == "true",
+                voiceBlooms = voice.blooms, voiceBloomId = voice.bloomId)
+            night.step(dtS, st, mic)
+            // The afterglow over (or the scene ends, see endNight): the night's picture, if it was one.
+            if (lastPhase == Phase.AFTERGLOW && st.phase != Phase.AFTERGLOW) saveAfterglow()
+            lastPhase = st.phase
             frame = feed.last?.let { Frame(scene, it, now, sim.lastPoses) }
             state = st
+            stateAtMs = now
             source = when { f != null -> "kinect"; sim.mode != SimMode.OFF -> "sim"; arcMin(a) > 0f -> "arc"; else -> "none" }
             if (input && now - lastPush >= PUSH_MS && (now - lastPush >= PUSH_IDLE_MS || changed(st))) { lastPush = now; lastPushed = st; push(st) }
         } else {
@@ -307,7 +373,13 @@ class AdultHub(private val svc: AgentService) {
         // Sound on the wall with the input, else (no input anywhere) on wall 0 only.
         val hero = input || (local && svc.cluster.prefs.wall == 0)
         val gain = when (opt(a, "sound", "off")) { "quiet" -> 0.5f; "normal" -> 1f; else -> 0f }
-        if (hero) sound.tick(gain, state) else sound.stop()
+        // The room hushes with it when it goes quiet (only when the microphones can tell).
+        val e = ear
+        val busy = maxOf(voice.mic, (state.energy * 2f).coerceAtMost(1f), if (state.touch) 1f else 0f)
+        val hushWant = if (e?.live == true) 0.65f + 0.35f * busy else 1f
+        hush += (hushWant - hush) * (1f - Math.exp(-dtS / 4.0).toFloat())
+        val tempo = e?.rhythm?.now(now) ?: 0f
+        if (hero) sound.tick(gain * hush, state, tempo) { voice.ownBeat(it) } else sound.stop()
         publish(now, force = false)
     }
 
@@ -315,6 +387,7 @@ class AdultHub(private val svc: AgentService) {
     private fun changed(st: IntimacyState): Boolean {
         val p = lastPushed ?: return true
         return st.phase != p.phase || st.touch != p.touch || st.kid != p.kid || st.people != p.people ||
+            st.sparks != p.sparks || st.voiceBlooms != p.voiceBlooms || st.wearer != p.wearer ||
             Math.abs(st.level - p.level) > 0.02f || Math.abs(st.tension - p.tension) > 0.04f
     }
 
@@ -346,6 +419,7 @@ class AdultHub(private val svc: AgentService) {
         peerAt = now
         peerFrom = from
         state = st
+        stateAtMs = now
         return true
     }
 
@@ -364,6 +438,147 @@ class AdultHub(private val svc: AgentService) {
         lastEventKey = key
         lastEvent = now
         Events.publish("adult", Json.write(json()))
+    }
+
+    // ---- Headband, microphones, the night (adult-muse plan v1) -----------------------------------
+
+    /** A new adult scene: the band's reading starts over from the last night's resting rate. */
+    /** The room's depth motion 0..1 (the state poll kept at 1 s while the night runs), -1 unknown. */
+    private fun motionLevel(now: Long): Float {
+        val k = runCatching { svc.kinect }.getOrNull() ?: return -1f
+        if (now - motionTouchMs > 5000) { motionTouchMs = now; k.touch() }
+        return BodyHold.level(k.motionCells())
+    }
+
+    private fun startNight() {
+        hold.reset()
+        val (bpm, conf) = runCatching {
+            baseFile.readText().trim().split(' ').let { it[0].toFloat() to it[1].toFloat() }
+        }.getOrDefault(Float.NaN to 0f)
+        feed.newNight(bpm, conf)
+        voice = runCatching {
+            micFile.readText().trim().split(' ').let { Voice(it[0].toInt(), it[1].toInt()) }
+        }.getOrDefault(Voice())
+        night.reset()
+        lastStepMs = 0L; hush = 1f; lastPhase = Phase.REST
+        nightName = "afterglow-" + java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date()) + ".png"
+    }
+
+    /** The scene ended: keep what was learned, save the night's picture, close the microphones. */
+    private fun endNight() {
+        ears(false)
+        runCatching {
+            dir.mkdirs()
+            val b = feed.baseline
+            if (b.confidence >= 0.2f) baseFile.writeText("${b.bpm} ${b.confidence}")
+            if (voice.sign != 0) micFile.writeText("${voice.sign} ${voice.signVotes}")
+        }.onFailure { AgentLog.add("adult: keep baseline: ${it.message}") }
+        saveAfterglow()
+        bio = null
+    }
+
+    /** Renders and writes the night's picture off the hub thread (same name all night: the latest wins). */
+    private fun saveAfterglow() {
+        if (!night.worthSaving()) return
+        val name = nightName ?: return
+        val samples = night.samples
+        val withBand = night.bio
+        saver.execute {
+            try {
+                afterglowDir.mkdirs()
+                val bmp = AfterglowArt.render(samples, withBand)
+                val tmp = File(afterglowDir, "$name.tmp")
+                tmp.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                bmp.recycle()
+                tmp.renameTo(File(afterglowDir, name))
+                AgentLog.add("adult: afterglow picture saved")
+            } catch (t: Throwable) {
+                io.github.bogdanr.polyorama.agent.CrashLog.caught("adult afterglow", t)
+            }
+        }
+    }
+
+    /** The night's pictures, newest first (only while unlocked; the caller checks). */
+    fun afterglows(): List<File> =
+        afterglowDir.listFiles { f -> f.name.startsWith("afterglow-") && f.name.endsWith(".png") }?.sortedByDescending { it.name }.orEmpty()
+
+    /** Deletes one picture ([name]) or all of them (null), and the stored resting rate with all. */
+    fun deleteAfterglow(name: String?): Boolean {
+        if (name == null) {
+            afterglows().forEach { it.delete() }
+            baseFile.delete()
+            return true
+        }
+        val f = afterglows().firstOrNull { it.name == name } ?: return false
+        return f.delete()
+    }
+
+    /** The microphones, on the unit whose Kinect reads the room, while an adult scene runs. */
+    private fun ears(on: Boolean) {
+        if (on && ear == null) ear = AdultEar(svc.kinect, svc.kinect.link).also { it.start() }
+        else if (!on && ear != null) { ear?.stop(); ear = null }
+    }
+
+    /** The headband's reading now, or null (no band, or not streaming a pulse). Keeps it streaming. */
+    /** This unit's own band, or null (none, not streaming, no pulse sensor). */
+    private fun localBio(snap: MuseSnap): Bio? {
+        val m = try { svc.muse } catch (_: Throwable) { return null }
+        if (m.state == MuseHub.State.NO_HEADBAND || m.state == MuseHub.State.UNSUPPORTED) return null
+        m.lease(3000)
+        if (m.state != MuseHub.State.STREAMING) return null
+        m.snapshot(snap)
+        if (!snap.ppgLive) return null
+        fun f(v: Double) = if (v.isFinite()) v.toFloat() else 0f
+        return Bio(
+            bpm = f(snap.bpm), locked = snap.heartLocked, beatPhase = f(snap.beatPhase).coerceIn(0f, 1f),
+            motion = f(snap.motion),
+            headRate = Math.sqrt(snap.pitchRate * snap.pitchRate + snap.rollRate * snap.rollRate + snap.yawRate * snap.yawRate).toFloat(),
+            pitchDeg = if (snap.imuLive) f(snap.pitch) else Float.NaN,
+            clench = snap.eegLive && snap.clenching, calm = f(snap.calm),
+            eegOk = snap.eegLive && snap.allGood,
+        )
+    }
+
+    /**
+     * `GET /api/adult/band` for a member whose wall runs the scene (PeerBand): this unit's own band
+     * only (never one it reads from elsewhere), the same aggregates the scene uses, no raw waves.
+     */
+    fun bandJson(): Json.Obj {
+        val m = try { svc.muse } catch (_: Throwable) { null }
+        return synchronized(serveSnap) {
+            m?.snapshot(serveSnap)
+            val b = if (m != null) localBio(serveSnap) else null
+            Json.obj(
+                "unit" to svc.store.unitId,
+                "state" to (m?.state?.id ?: "no_headband"),
+                "battery_pct" to (if (m != null) serveSnap.batteryPct.takeIf { it >= 0 }?.let { Math.round(it) } else null),
+                "pulse_live" to (b != null),
+                "bpm" to b?.bpm, "locked" to b?.locked, "beat_phase" to b?.beatPhase, "motion" to b?.motion,
+                "head_rate" to b?.headRate, "pitch" to b?.pitchDeg?.takeIf { it.isFinite() },
+                "clench" to b?.clench, "calm" to b?.calm, "eeg_ok" to b?.eegOk,
+            )
+        }
+    }
+
+    /** What the owner checks before the night (web Adult tab): no numbers about her, only readiness. */
+    fun readyJson(): Json.Obj {
+        val m = try { svc.muse } catch (_: Throwable) { null }
+        val b = bio
+        val e = ear
+        // No band streaming here: the one paired to another projector, if any (PeerBand).
+        val here = m?.state == MuseHub.State.STREAMING || m?.state == MuseHub.State.IDLE
+        val far = if (here) null else { peerBand.want(); peerBand.reading() }
+        return Json.obj(
+            "headband" to (far?.state ?: m?.state?.id ?: "no_headband"),
+            "headband_unit" to far?.unit,
+            "battery_pct" to (far?.batteryPct ?: m?.let { h -> synchronized(readySnap) { h.snapshot(readySnap); readySnap.batteryPct.takeIf { it >= 0 }?.let { Math.round(it) } } }),
+            "pulse" to (b?.ok == true || far?.bio?.ok == true),
+            "microphones" to (e?.live == true),
+            "mic_side_known" to (voice.sign != 0),
+            "baseline_known" to (feed.baseline.confidence >= 0.2f || baseFile.exists()),
+            "tease" to (svc.settings.effective("adult_tease") == "true"),
+            "afterglows" to afterglows().size,
+        )
     }
 
     // ---- Presence start (8.4) --------------------------------------------------------------------
@@ -437,6 +652,7 @@ class AdultHub(private val svc: AgentService) {
         "touch" to s.touch, "touch_s" to r2(s.touchAgeS), "touches_10min" to s.touches, "energy" to r2(s.energy),
         "level" to r2(s.level), "level_pct" to Math.round(s.level * 100), "phase" to s.phase.id, "kid_blackout" to s.kid,
         "bpm" to Math.round(s.bpm),
+        "headband" to r2(s.bio), "sparks" to s.sparks, "wearer" to s.wearer, "voice_blooms" to s.voiceBlooms,
     )
 
     fun json(): Json.Obj {
@@ -460,12 +676,14 @@ class AdultHub(private val svc: AgentService) {
             "sound" to sound.on,
             "presence" to (if (open) svc.settings.effective("adult_presence") else null),
             "ha_unlock" to (svc.settings.effective("adult_ha_unlock") == "true"),
+            "ready" to (if (open) readyJson() else null),
         )
     }
 
     private fun r2(v: Float) = Math.round(v * 100) / 100.0
 
     companion object {
+        private val UNREAD = Any()
         const val PUSH_MS = 250L
         /** A steady reading is re-sent this often (members drop a source after [PEER_STALE_MS]). */
         const val PUSH_IDLE_MS = 1000L

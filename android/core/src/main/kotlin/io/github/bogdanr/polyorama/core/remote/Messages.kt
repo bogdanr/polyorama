@@ -1,5 +1,7 @@
 package io.github.bogdanr.polyorama.core.remote
 
+import io.github.bogdanr.polyorama.core.scene.PaceAnchor
+
 import io.github.bogdanr.polyorama.core.light.LightState
 
 /**
@@ -72,6 +74,8 @@ data class UiState(
     val lightT0: Long = 0,
     val menu: Boolean = true,
     val bar: Boolean = false,
+    /** The running scene's travel clock (plan travellers v1, T9): set when its speed changes. */
+    val pace: PaceAnchor = PaceAnchor(),
 ) {
     fun focusOn(page: Int): Int = focus.getOrElse(page) { 0 }
 
@@ -141,9 +145,9 @@ object MsgCodec {
     private const val MAGIC = "HY3"
 
     fun encode(m: Msg): String = when (m) {
-        is Msg.Hello -> "$MAGIC H ${m.from} ${if (m.awake) 1 else 0} ${state(m.state)}" + (m.net?.let { " " + net(it) } ?: "")
+        is Msg.Hello -> "$MAGIC H ${m.from} ${if (m.awake) 1 else 0} ${state(m.state)}" + (m.net?.let { " " + net(it) } ?: "") + pace(m.state)
         is Msg.KeyMsg -> m.press.let { p -> "$MAGIC K ${m.from} ${p.origin} ${p.seq} ${p.key} ${p.repeat} ${p.tMs} ${if (p.long) 1 else 0}" }
-        is Msg.StateMsg -> "$MAGIC S ${m.from} ${state(m.state)}"
+        is Msg.StateMsg -> "$MAGIC S ${m.from} ${state(m.state)}" + pace(m.state)
     }
 
     fun decode(s: String): Msg? = try {
@@ -151,14 +155,26 @@ object MsgCodec {
         if (f.size < 3 || f[0] != MAGIC) null else {
             val from = f[2].toInt()
             when (f[1]) {
-                "H" -> Msg.Hello(from, f[3] == "1", state(f, 4), f.getOrNull(4 + STATE_FIELDS)?.let(::net))
+                "H" -> Msg.Hello(from, f[3] == "1", paced(state(f, 4), f, 4), f.getOrNull(4 + STATE_FIELDS)?.let(::net))
                 "K" -> Msg.KeyMsg(from, Press(f[3].toInt(), f[4].toLong(), Key.valueOf(f[5]), f[6].toInt(), f[7].toLong(), f[8] == "1"))
-                "S" -> Msg.StateMsg(from, state(f, 3))
+                "S" -> Msg.StateMsg(from, paced(state(f, 3), f, 3))
                 else -> null
             }
         }
     } catch (e: RuntimeException) {
         null
+    }
+
+    /**
+     * The travel clock rides as a last `p:` token, after a Hello's [HelloNet]: a peer on an older
+     * build reads its fields by position and never sees it (it drops the anchor when it writes the
+     * state, and a sped-up scene then jumps once).
+     */
+    private fun pace(u: UiState) = if (u.pace.none) "" else " " + u.pace.wire()
+
+    private fun paced(u: UiState, f: List<String>, i: Int): UiState {
+        val p = f.drop(i + STATE_FIELDS).firstNotNullOfOrNull { if (it.startsWith("p:")) PaceAnchor.parse(it) else null }
+        return if (p == null) u else u.copy(pace = p)
     }
 
     /** Fields of a current [UiState] on the wire; what follows a Hello's state is its [HelloNet]. */

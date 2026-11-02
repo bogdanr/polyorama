@@ -14,8 +14,8 @@ class LampPolicyTest {
 
     private fun input(
         now: Long, lit: Boolean = true, litSince: Long = 0, activity: Long = 0,
-        room: Boolean? = null, playing: Boolean = false, offAfter: Int = 10,
-    ) = Input(now, lit, litSince, activity, room, playing, offAfter)
+        room: Boolean? = null, playing: Boolean = false, offAfter: Int = 10, human: Long = activity,
+    ) = Input(now, lit, litSince, activity, room, playing, offAfter, human)
 
     // ---- room presence, 0..N Kinects ----------------------------------------------------------
 
@@ -66,17 +66,53 @@ class LampPolicyTest {
     }
 
     @Test fun playingHoldsTheLamp() {
-        val d = LampPolicy.autoOff(input(300 * min, playing = true, room = false))
+        val d = LampPolicy.autoOff(input(100 * min, playing = true, room = false))
         assertFalse(d.off)
         assertNull(d.secondsLeft)
+        assertEquals(20 * 60L, d.capLeft)
     }
 
     @Test fun presenceHoldsTheLamp() {
-        assertFalse(LampPolicy.autoOff(input(300 * min, room = true)).off)
+        assertFalse(LampPolicy.autoOff(input(100 * min, room = true)).off)
     }
 
-    @Test fun zeroMeansNever() {
-        assertFalse(LampPolicy.autoOff(input(10_000 * min, offAfter = 0)).off)
+    @Test fun capEndsEveryHoldTwoHoursAfterTheLastInput() {
+        // Someone (or a ghost) seen and a film playing all along; the last key was at minute 10.
+        val held = input(129 * min, activity = 129 * min, human = 10 * min, room = true, playing = true)
+        assertFalse(LampPolicy.autoOff(held).off)
+        assertEquals(60L, LampPolicy.autoOff(held).capLeft)
+        val d = LampPolicy.autoOff(input(130 * min, activity = 130 * min, human = 10 * min, room = true, playing = true))
+        assertTrue(d.off)
+        assertTrue(d.cap)
+        assertEquals("no input for 120 min", d.reason)
+    }
+
+    @Test fun capCountsFromTheLampOn() {
+        // Lit at minute 200 (a person asked, or someone walked in): a fresh two hours.
+        assertFalse(LampPolicy.autoOff(input(300 * min, litSince = 200 * min, room = true)).off)
+        assertTrue(LampPolicy.autoOff(input(320 * min, litSince = 200 * min, room = true)).cap)
+    }
+
+    @Test fun idleOffIsNotTheCap() {
+        assertFalse(LampPolicy.autoOff(input(10 * min)).cap)
+    }
+
+    @Test fun neverAndTooLongAreTheLongestAllowed() {
+        // A stored 0 ("never", the old HY450 profile) is two hours, not forever.
+        assertEquals(120, LampPolicy.offAfterMin("0"))
+        assertEquals(120, LampPolicy.offAfterMin("240"))
+        assertEquals(5, LampPolicy.offAfterMin("1"))
+        assertEquals(30, LampPolicy.offAfterMin("30"))
+        assertEquals(10, LampPolicy.offAfterMin(null))
+        assertTrue(LampPolicy.autoOff(input(5 * min, offAfter = 0)).off)
+        assertTrue(LampPolicy.autoOff(input(5 * min, offAfter = 1)).off)
+        assertFalse(LampPolicy.autoOff(input(5 * min - 1000, offAfter = 1)).off)
+    }
+
+    @Test fun capOffWaitsForAPerson() {
+        assertTrue(LampPolicy.mayRelight(1000, manualUntilMs = 0, capOff = false))
+        assertFalse(LampPolicy.mayRelight(1000, manualUntilMs = 2000, capOff = false))
+        assertFalse(LampPolicy.mayRelight(10_000_000, manualUntilMs = 0, capOff = true))
     }
 
     @Test fun nothingToDoWhenOff() {

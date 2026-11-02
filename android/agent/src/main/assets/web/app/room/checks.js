@@ -1,5 +1,5 @@
 import { html, useState, useEffect } from '../../vendor/preact-htm.js'
-import { post, pinPath } from '../core/api.js'
+import { post, postBackground, pinPath } from '../core/api.js'
 import { t } from '../core/i18n.js'
 import { Icon } from '../core/ui.js'
 import { ProjectorCalib } from './projector.js'
@@ -17,8 +17,8 @@ export function Checks(props) {
   useEffect(() => {
     if (!grid) return
     const path = pinPath('/api/room/setup')
-    const ping = () => post(path,{ on:'1', align:'1', unit:wall?.unit_id || '' }).catch(e=>toast(e.message,true))
-    ping(); const interval=setInterval(ping,20000)
+    const ping = (bg=false) => (bg?postBackground:post)(path,{ on:'1', align:'1', unit:wall?.unit_id || '' }).catch(e=>toast(e.message,true))
+    ping(); const interval=setInterval(()=>ping(true),20000)
     return ()=>{ clearInterval(interval); post(path,{on:'0'}).catch(()=>{}) }
   },[grid,wall?.unit_id])
   useEffect(()=>setGrid(false),[task])

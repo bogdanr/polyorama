@@ -725,6 +725,12 @@ details.card summary { cursor: pointer; }
 .pad .ok:active { background: color-mix(in srgb, var(--accent) 18%, #000); }
 .keys { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 100%; }
 .keys .btn { min-width: 88px; justify-content: center; }
+.volrow { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 420px; margin: 14px auto 0; }
+.volrow .vol { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.volrow .vol span { color: var(--dim); font-size: .9em; }
+.volrow .vol input { flex: 1; min-width: 0; }
+.volrow .vol b { min-width: 2.2em; text-align: right; font-weight: 400; font-variant-numeric: tabular-nums; }
+.volrow .btn { min-width: 44px; justify-content: center; font-size: 1.2em; }
 
 .media { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
 /* The Now card: one dim line (what runs, where the keys go) above the transport, so the whole
@@ -1235,6 +1241,14 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 .musefit .f-ok i { background: var(--text); border-color: var(--text); }
 .musefit .f-poor i { border-color: var(--dim); }
 .musefit .bat { margin-left: auto; }
+.museprofiles { margin: 8px 0 24px; }
+.museprofiles .mprow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 0; }
+.museprofiles .mprow .grow { flex: 1; }
+.museprofiles .dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+.museprofiles .link { background: none; border: 0; color: var(--text, inherit); font: inherit; font-size: 18px; cursor: pointer; padding: 0; }
+.museprofiles .mhist { width: 100%; border-collapse: collapse; margin: 4px 0 12px; font-size: 14px; }
+.museprofiles .mhist th { text-align: left; color: var(--dim); font-weight: normal; }
+.museprofiles .mhist td, .museprofiles .mhist th { padding: 4px 8px 4px 0; }
 .musecv { display: block; width: 100%; height: min(62vh, 520px); background: #000; border-radius: 12px; }
 @media (max-width: 640px) { .musecv { height: 560px; } }
 /* Projector position (plan hy450-keystone-off-v1): tilt sensor, keystone, focus on the calibrate screens */
@@ -1266,3 +1280,13 @@ h3 { margin:0; font-size:17px; font-weight:600; }
  .setupprojectors { display:flex; flex-direction:row; overflow:auto; padding:2px; gap:8px; }.setupprojector { min-width:155px; flex:0 0 155px; }.setupprojectors>a { flex:0 0 120px; white-space:normal; }.setupprojector small:last-of-type { display:none; }.setupprojector .devicenumber { font-size:14px; min-width:25px; width:25px; height:25px; }
  .setupidentity .mediaheading { margin-bottom:12px; gap:10px; }.setupidentity .mediaheading h2 { font-size:19px; }.setupidentity .mediaheading .row { gap:6px; }.setupidentity .mediaheading .btn { padding:8px 10px; font-size:12px; }.identifylong { display:none; }.identifyshort { display:inline; }
 }
+/* Instrument discovery, sharing the instrument's crisp line language. */
+.instrument-entry{max-width:1100px;padding:20px 0}.instrument-entry-heading{display:flex;align-items:baseline;justify-content:space-between;gap:30px;border-bottom:1px solid var(--faint,#2e2e2e);padding:12px 0 28px}.instrument-entry-heading h1{font-size:clamp(42px,7vw,78px);font-weight:300;letter-spacing:-.04em}.instrument-entry-heading p{max-width:270px;color:var(--dim,#6e6e6e);font-size:18px}.instrument-entry-art{width:100%;height:280px;margin:26px 0}.instrument-entry-footer{display:flex;gap:24px;align-items:center;justify-content:space-between;border-top:1px solid var(--faint,#2e2e2e);padding:25px 0}.instrument-entry-footer p{font-size:19px;margin-bottom:8px}.instrument-entry-footer small{color:var(--dim,#6e6e6e)}.instrument-entry-modes{display:grid;grid-template-columns:repeat(3,1fr);gap:36px;margin-top:48px}.instrument-entry-modes small{color:var(--a0,#3fd8e8)}.instrument-entry-modes h2{font-weight:300;margin:12px 0}.instrument-entry-modes p{color:var(--dim,#6e6e6e);font-size:14px}@media(max-width:650px){.instrument-entry-heading{display:block}.instrument-entry-heading p{margin-top:14px}.instrument-entry-art{height:170px;margin:16px 0}.instrument-entry-footer{display:block}.instrument-entry-footer .btn{margin-top:20px}.instrument-entry-modes{gap:15px;margin-top:28px}.instrument-entry-modes h2{font-size:17px}.instrument-entry-modes p{font-size:12px}}
+
+/* Adult: the night card (adult-muse plan v1) */
+.adultready { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 }
+.adultready .chip.on { border-color: currentColor }
+.adultpics { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin: 8px 0 }
+.adultpics figure { margin: 0 }
+.adultpics img { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 6px; display: block }
+.adultpics figcaption { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: .85em; margin-top: 4px }

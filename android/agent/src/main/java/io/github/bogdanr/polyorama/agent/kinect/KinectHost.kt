@@ -297,6 +297,7 @@ object KinectHost {
                 retryMs = RETRY_MS
                 N.nativeLed(1)
             }
+            bgTick()
             val n = N.nativeNumbers()
             if (n[2] != 1.0 || n[6] != videoCode) {
                 if (n[2] != 1.0) depthOnSince = now // a video change alone keeps depth (and the IR projector) running
@@ -337,12 +338,21 @@ object KinectHost {
     /**
      * Direct libusb first (p1–p3, Android 11: unchanged). Android 14 denies `/dev/bus/usb` to apps
      * (`freenect_open_device: -3` ACCESS, `-6` BUSY), so on exactly that error the device is opened
-     * through `UsbManager` and its fd handed to libusb (plan kinect-nvr-camera v4, C2.0).
+     * through `UsbManager` and its fd handed to libusb (plan kinect-nvr-camera v4, C2.0). Where root
+     * works (HY450 / p4, Magisk) [KinectRoot] opens the nodes instead and direct mode goes on, with
+     * no permission dialog at all; the dialogs are only for unrooted Android 14 units.
      */
     private fun openNative(): String {
-        val direct = N.nativeOpen(-1, -1, -1, true, true)
+        var direct = N.nativeOpen(-1, -1, -1, true, true)
         if (N.nativeNumbers()[0] == 1.0) { openMode = "direct"; return direct }
         if (!Regex("freenect_open_device: -(3|6)\\b").containsMatchIn(direct)) return direct
+        if (KinectRoot.unlock()) {
+            direct = N.nativeOpen(-1, -1, -1, true, true)
+            if (N.nativeNumbers()[0] == 1.0) { openMode = "direct"; return direct }
+            // Rooted but still refused (nodes not there yet, or BUSY): the next tick retries; never
+            // fall back to the dialogs on a unit where root works.
+            return direct
+        }
         val h = KinectUsb.open(app)
             ?: return "$direct\nUSB: allow the permission dialog for the Kinect (once per plug)"
         val r = N.nativeOpen(h.camFd, h.motorFd, h.audioFd, true, true)
@@ -448,11 +458,88 @@ object KinectHost {
 
     // ---------------------------------------------------------------- background model
     //
-    // The empty-room model is learned in place at every start and never persisted. It used to be
-    // written to files/kinect_bg.bin and reloaded, which silently kept a model learned from a
-    // different camera pose after the unit or the Kinect moved: two walls then read as ~2 m-wide
-    // "people" forever, keeping a Frigate person event open. Relearning costs KB_LEARN_FRAMES 25
-    // at 30 fps (~0.8 s), so persistence bought nothing.
+    // The empty-room model is learned when the process starts (KB_LEARN_FRAMES, ~0.8 s). A plain
+    // reload (files/kinect_bg.bin, removed) once kept a model from another camera pose: two walls
+    // read as ~2 m-wide "people" forever. But relearning at every start learns whoever is in view
+    // into the room (owner 2026-11-02: an app update during an adult scene made the couple
+    // invisible for the rest of the night). So the model is kept (kinect_bg2.bin) and reloaded
+    // only after it is checked against live depth: people in view only read NEARER than the saved
+    // room; a moved camera or a changed room reads FARTHER in many cells. More than BG_FAR_MAX of
+    // the valid cells farther (median of BG_VERIFY samples), or the pitch off by > 2 degrees:
+    // forgotten and learned afresh.
+
+    private const val BG_VERIFY = 7
+    private const val BG_FAR_MM = 200
+    private const val BG_FAR_MAX = 0.03f
+    private val bgFile by lazy { File(app.filesDir, "kinect_bg2.bin") }
+    private var bgTried = false
+    private var bgWasLearning = false
+    private var bgVerify = 0
+    private val bgFar = ArrayList<Float>()
+    private var bgSaved: ShortArray? = null
+    private var bgSavedPitch = Float.NaN
+
+    /** Each open tick: restore once per process (before the first body step), save after a learn. */
+    private fun bgTick() {
+        try {
+            if (!bgTried) { bgTried = true; bgRestore() }
+            val st = N.nativeBgState()
+            val learningNow = st and 1 != 0
+            if (bgWasLearning && !learningNow && st and 2 != 0) bgSave()
+            bgWasLearning = learningNow
+        } catch (e: Throwable) { log("background keep: ${e.message}") }
+    }
+
+    private fun bgRestore() {
+        if (!bgFile.exists() || N.nativeBgState() and 2 != 0) return
+        val b = bgFile.readBytes()
+        if (b.size != 8 + 2 * N.GRID_N || String(b, 0, 4) != "KBG2") return
+        val bb = java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        bb.position(4)
+        bgSavedPitch = bb.float
+        val saved = ShortArray(N.GRID_N) { bb.short }
+        N.nativeSetBackground(saved)
+        bgSaved = saved
+        bgFar.clear()
+        bgVerify = BG_VERIFY
+        log("background: the saved empty room restored; checking it against live depth")
+    }
+
+    private fun bgVerifySample() {
+        val saved = bgSaved ?: run { bgVerify = 0; return }
+        var valid = 0; var far = 0
+        for (i in 0 until N.GRID_N) {
+            val d = motionBuf[i].toInt() and 0xffff
+            val b = saved[i].toInt() and 0xffff
+            if (d == 0 || b == 0 || d >= 8000 || b >= 8000) continue
+            valid++
+            if (d > b + BG_FAR_MM) far++
+        }
+        if (valid < N.GRID_N / 4) return // nothing to judge yet (warming up)
+        bgFar += far.toFloat() / valid
+        if (--bgVerify > 0) return
+        val med = bgFar.sorted()[bgFar.size / 2]
+        val pitchOff = !bgSavedPitch.isNaN() && accelOk() && abs(pitchDeg() - bgSavedPitch) > 2.0
+        bgSaved = null
+        if (med > BG_FAR_MAX || pitchOff) {
+            log("background: the saved room no longer matches (${"%.1f".format(med * 100)} % farther, pitch ${"%.1f".format(bgSavedPitch)} -> ${"%.1f".format(pitchDeg())}): learning afresh")
+            N.nativeForget()
+        } else log("background: the saved room matches (${"%.1f".format(med * 100)} % farther): kept")
+    }
+
+    private fun accelOk() = accel[0] != 0.0 || accel[1] != 0.0 || accel[2] != 0.0
+
+    private fun bgSave() {
+        val out = ShortArray(N.GRID_N)
+        if (!N.nativeGetBackground(out)) return
+        val bb = java.nio.ByteBuffer.allocate(8 + 2 * N.GRID_N).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        bb.put("KBG2".toByteArray()); bb.putFloat(if (accelOk()) pitchDeg().toFloat() else Float.NaN)
+        for (v in out) bb.putShort(v)
+        val tmp = File(bgFile.path + ".tmp")
+        tmp.writeBytes(bb.array())
+        tmp.renameTo(bgFile)
+        log("background: empty room saved")
+    }
 
     fun learnEmpty(): String {
         touchView("depth")
@@ -567,6 +654,7 @@ object KinectHost {
             if (x < x0) x0 = x; if (x > x1) x1 = x
             if (y < y0) y0 = y; if (y > y1) y1 = y
         }
+        if (bgVerify > 0) bgVerifySample()
         System.arraycopy(motionBuf, 0, motionPrev, 0, N.GRID_N)
         motionCells = cells
         // Two consecutive samples above the threshold: a person keeps moving, sensor noise does not.

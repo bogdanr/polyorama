@@ -1,7 +1,6 @@
 package io.github.bogdanr.polyorama.agent
 
 import android.content.ComponentName
-import android.media.AudioManager
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.SystemClock
@@ -42,6 +41,11 @@ class Lamp(private val svc: AgentService) {
          */
         private const val HOT_MC = 80_000
         private const val PLAYBACK_EVERY_MS = 2000L
+        /** The clocks below are saved this often, so an agent restart can't restart the countdowns. */
+        private const val SAVE_EVERY_MS = 30_000L
+        /** A failed automatic lamp-off is tried again after these (then the last one, repeated). */
+        private val OFF_RETRY_MS = longArrayOf(30_000L, 60_000L, 120_000L)
+        private const val CLOCK_FILE = "lamp_clock.txt"
     }
 
     /** The lamp is off by our own lamp-off (Android awake). */
@@ -59,6 +63,16 @@ class Lamp(private val svc: AgentService) {
     @Volatile var offSinceMs = -1L; private set
     @Volatile var lastActivityMs = SystemClock.elapsedRealtime(); private set
     @Volatile var lastActivity = "start"; private set
+    /** Last real input of a person (key, command, action, a lamp-on asked for): the cap counts from here. */
+    @Volatile var lastHumanMs = SystemClock.elapsedRealtime(); private set
+    /** The lamp went off by the cap: presence can't relight it, only a person (lamp failsafes v1). */
+    @Volatile var capOff = false; private set
+    private var savedAt = 0L
+    private var offFails = 0
+    private var offRetryAtMs = 0L
+    private var noListenerLogged = false
+    /** Since when the launcher shows the "Lamp off" idle (black), -1 = not showing it. */
+    @Volatile private var blackIdleSinceMs = -1L
     /** Why the lamp is as it is (status, HA, logs). */
     @Volatile var reason = "start"; private set
     @Volatile var decision: LampPolicy.Decision? = null; private set
@@ -83,6 +97,7 @@ class Lamp(private val svc: AgentService) {
     private var lastPublished: String? = null
 
     fun start() {
+        restoreClocks()
         thread(name = "lamp", isDaemon = true) { loop() }
         irKeys.start()
     }
@@ -122,15 +137,17 @@ class Lamp(private val svc: AgentService) {
         if (off) { if (manual) manualUntilMs = SystemClock.elapsedRealtime() + LampPolicy.MANUAL_HOLD_MS; return "already off" }
         if (manual) tooHotToTurnOff()?.let { return note(it) }
         val t0 = SystemClock.elapsedRealtime()
-        if (!svc.guard.turnLampOff(why)) return "refused: ${svc.guard.lastEvent}"
+        if (!svc.guard.turnLampOff(why)) return offFailed(manual, "refused: ${svc.guard.lastEvent}")
         var bl = Sys.read(Sys.BL)
         while (bl != Sys.BL_OFF && SystemClock.elapsedRealtime() - t0 < 3000) { Thread.sleep(20); bl = Sys.read(Sys.BL) }
         if (bl != Sys.BL_OFF) {
             // The disarm didn't switch the lamp off: give the watchdog back (the guard re-arms after the fan check).
             svc.guard.lampOffEnded(relitWithPq = false)
             svc.pokeGuard()
-            return note("lamp did not switch off (bl_power=$bl): watchdog given back")
+            return offFailed(manual, note("lamp did not switch off (bl_power=$bl): watchdog given back"))
         }
+        offFails = 0
+        offRetryAtMs = 0
         offSinceMs = SystemClock.elapsedRealtime()
         if (manual) manualUntilMs = offSinceMs + LampPolicy.MANUAL_HOLD_MS
         reason = "off: $why"
@@ -139,11 +156,22 @@ class Lamp(private val svc: AgentService) {
         return note("lamp off ($why) after ${offSinceMs - t0} ms")
     }
 
+    /** An automatic off failed: try again later, not every second (the lamp would flap with the watchdog). */
+    private fun offFailed(manual: Boolean, msg: String): String {
+        if (manual) return msg
+        val wait = OFF_RETRY_MS[offFails.coerceAtMost(OFF_RETRY_MS.size - 1)]
+        offFails++
+        offRetryAtMs = SystemClock.elapsedRealtime() + wait
+        Events.publish("alarm", Json.write(Json.obj("what" to "lamp_off_failed", "detail" to msg, "retry_s" to wait / 1000)))
+        return "$msg; retry in ${wait / 1000} s"
+    }
+
     /** Lamp on: PQ 19 after a lamp-off, the normal wake from standby. */
     @Synchronized
     fun on(why: String): String {
         val now = SystemClock.elapsedRealtime()
-        touch(why)
+        // Presence and heat light the lamp by themselves: only the idle clock, not a person's input.
+        if (why == "presence" || why == "hot") touchQuiet(why) else touch(why)
         if (!svc.power.interactive) {
             reason = "on: $why"
             litSinceMs = now
@@ -191,10 +219,13 @@ class Lamp(private val svc: AgentService) {
     /** A decoded remote key ([IrKeys]): lamp on if it is off, otherwise it holds the lamp. */
     fun remoteKey() { if (off) keyOn("remote key") else touch("remote key") }
 
-    /** A sign of a person (key, command): the auto-off counts from now. */
+    /** A sign of a person (key, command): the auto-off and the cap count from now. */
     fun touch(why: String) {
-        lastActivityMs = SystemClock.elapsedRealtime()
+        val now = SystemClock.elapsedRealtime()
+        lastActivityMs = now
+        lastHumanMs = now
         lastActivity = why
+        if (capOff) { capOff = false; saveClocks(now) }
     }
 
     /**
@@ -253,7 +284,7 @@ class Lamp(private val svc: AgentService) {
         if (now - playbackAt >= PLAYBACK_EVERY_MS) { playbackAt = now; readPlayback() }
         val room = room(now)
         val onArrival = LampPolicy.OnArrival.of(svc.settings.effective("presence_on"))
-        if (arrival.update(room, now, manualUntilMs) && onArrival != LampPolicy.OnArrival.OFF && !lit) {
+        if (arrival.update(room, now, manualUntilMs, capOff) && onArrival != LampPolicy.OnArrival.OFF && !lit) {
             AgentLog.add("lamp: someone entered -> ${on("presence")}")
             if (onArrival == LampPolicy.OnArrival.LIGHT) {
                 val l = svc.cluster.view().state.light
@@ -267,10 +298,17 @@ class Lamp(private val svc: AgentService) {
         val d = LampPolicy.autoOff(LampPolicy.Input(
             nowMs = now, lit = lit, litSinceMs = litSinceMs, lastActivityMs = lastActivityMs,
             room = room, playing = playing,
-            offAfterMin = svc.settings.effective("standby_idle_min")?.toIntOrNull() ?: 10,
+            offAfterMin = LampPolicy.offAfterMin(svc.settings.effective("standby_idle_min")),
+            lastHumanMs = lastHumanMs,
         ))
         decision = d
-        if (d.off) AgentLog.add("lamp auto-off: ${off(d.reason, manual = false)}")
+        if (!d.off && now >= offRetryAtMs && blackIdleOff(now, room)) AgentLog.add("lamp idle off: ${off("idle: lamp off", manual = false)}")
+        if (d.off && now >= offRetryAtMs) {
+            val r = off(d.reason, manual = false)
+            if (d.cap && off) { capOff = true; saveClocks(now) }
+            AgentLog.add("lamp auto-off: $r")
+        }
+        if (now - savedAt >= SAVE_EVERY_MS) saveClocks(now)
         publish(force = false)
     }
 
@@ -287,12 +325,13 @@ class Lamp(private val svc: AgentService) {
     private fun hotInTheDark(now: Long) {
         val mc = Sys.milliC(Sys.T_CPU)
         if (Sys.HY450) coolInTheDark(mc)
-        when (hot.update(off, mc, now, lastActivityMs)) {
+        // A person's input keeps a hot relight lit; presence alone doesn't (it would hold it for good).
+        when (hot.update(off, mc, now, lastHumanMs)) {
             LampPolicy.HotDark.Action.SHED -> { Dark.set(2); AgentLog.add("lamp: SoC ${mc / 1000} °C in the dark: shedding (Kinect presence slower)") }
             LampPolicy.HotDark.Action.UNSHED -> if (off) { Dark.set(1); AgentLog.add("lamp: SoC ${mc / 1000} °C in the dark: back to the normal dark pause") }
             LampPolicy.HotDark.Action.RELIGHT -> {
                 AgentLog.add("lamp: SoC ${mc / 1000} °C for a minute with the fan stopped -> ${on("hot")}")
-                hot.noteRelit(lastActivityMs)
+                hot.noteRelit(lastHumanMs)
                 Events.publish("thermal", Json.write(Json.obj("action" to "relight", "soc_c" to mc / 1000)))
             }
             LampPolicy.HotDark.Action.REDARK -> {
@@ -329,14 +368,64 @@ class Lamp(private val svc: AgentService) {
                 .getActiveSessions(ComponentName(svc, MediaListener::class.java))
         } catch (e: Exception) { null }
         val p = sessions?.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
-        // Audio output counts only when the sessions can't be read (no listener access): it also
-        // hears this wall's own sound (ambient scenes, synth), which must not keep the lamp on.
-        val audio = sessions == null && svc.getSystemService(AudioManager::class.java).isMusicActive
+        // Without listener access nothing counts as playing: audio output alone also hears this
+        // wall's own sound (ambient scenes, synth), which kept the lamp on for good (lamp failsafes v1).
+        if (sessions == null && !noListenerLogged) {
+            noListenerLogged = true
+            AgentLog.add("lamp: no notification-listener access, playback can't hold the lamp (hy300-install grants it)")
+        }
         val was = playing
-        playing = p != null || audio
-        playingWhat = p?.packageName ?: if (audio) "audio" else null
+        playing = p != null
+        playingWhat = p?.packageName
         if (playing != was) AgentLog.add("lamp: ${if (playing) "playing (${playingWhat})" else "nothing playing"}")
         if (playing) touchQuiet("playing $playingWhat")
+    }
+
+    /** The launcher shows (or stopped showing) the idle view set to "Lamp off". */
+    fun blackIdle(showing: Boolean) {
+        if (!showing) blackIdleSinceMs = -1
+        else if (blackIdleSinceMs < 0) blackIdleSinceMs = SystemClock.elapsedRealtime()
+    }
+
+    /**
+     * Idle set to "Lamp off": black pixels need no light. Off after [LampPolicy.MIN_OFF_MIN] of black
+     * idle and no use, unless something holds the lamp (playing, someone in the room).
+     */
+    private fun blackIdleOff(now: Long, room: Boolean?): Boolean {
+        val since = blackIdleSinceMs
+        if (!lit || since < 0 || playing || room == true) return false
+        val quiet = LampPolicy.MIN_OFF_MIN * 60_000L
+        return now - since >= quiet && now - maxOf(lastActivityMs, litSinceMs) >= quiet
+    }
+
+    // ---- clocks across agent restarts ---------------------------------------------------------------
+
+    /**
+     * Saves the countdowns (`elapsedRealtime`, so they survive an agent restart but not a reboot):
+     * a crash or update loop faster than the timer must not keep the lamp on for good.
+     */
+    private fun saveClocks(now: Long) {
+        savedAt = now
+        runCatching {
+            java.io.File(svc.filesDir, CLOCK_FILE).writeText("$now $lastActivityMs $lastHumanMs ${if (capOff) 1 else 0} $litSinceMs\n")
+        }.onFailure { AgentLog.add("lamp: clocks not saved: ${it.message}") }
+    }
+
+    private fun restoreClocks() {
+        val now = SystemClock.elapsedRealtime()
+        val f = java.io.File(svc.filesDir, CLOCK_FILE)
+        val v = runCatching { f.readText().trim().split(' ').map { it.toLong() } }.getOrNull()
+        if (v == null || v.size < 5) return
+        val (at, activity, human, cap, litSince) = v
+        if (at > now) return // rebooted since: the lamp's session started again with the boot
+        lastActivityMs = minOf(activity, now)
+        lastHumanMs = minOf(human, now)
+        // Still lit since before the restart: the cap keeps counting from that lamp-on (but the 30 s
+        // "just woke" rule still sees at least a minute, as at every start).
+        if (lit) litSinceMs = minOf(litSince, litSinceMs)
+        capOff = cap == 1L && off
+        lastActivity = "before restart"
+        AgentLog.add("lamp: clocks restored (input ${(now - lastHumanMs) / 1000} s ago${if (capOff) ", cap off" else ""})")
     }
 
     // ---- status -----------------------------------------------------------------------------------
@@ -352,6 +441,9 @@ class Lamp(private val svc: AgentService) {
             "kinects" to reports.count { now - it.value.atMs <= LampPolicy.FRESH_MS },
             "playing" to playingWhat,
             "last_activity" to lastActivity, "last_activity_s" to (now - lastActivityMs) / 1000,
+            "last_input_s" to (now - lastHumanMs) / 1000,
+            "cap_in_s" to d?.capLeft, "cap_off" to capOff,
+            "off_retry_s" to ((offRetryAtMs - now) / 1000).takeIf { it > 0 },
             "manual_hold_s" to ((manualUntilMs - now) / 1000).coerceAtLeast(0),
             "ir" to irKeys.readable,
             "dark" to Dark.level,

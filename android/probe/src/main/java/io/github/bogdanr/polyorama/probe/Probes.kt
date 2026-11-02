@@ -146,6 +146,11 @@ object Probes {
         return power(ctx).isInteractive == want
     }
 
+    /** Sleep now (device admin), nothing else. */
+    fun lockNow(ctx: Context) {
+        if (dpm(ctx).isAdminActive(AdminReceiver.component(ctx))) dpm(ctx).lockNow() else log("lockNow: device admin not active")
+    }
+
     /**
      * LAMP OFF. App-only standby: lockNow(), wait for sleep, then disarm the watchdog within its
      * ~7 s window. The disarm happens only once Android is asleep (README invariant).

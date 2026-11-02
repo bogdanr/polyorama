@@ -165,12 +165,21 @@ class AgentService : Service() {
         private set
     /** The room speakers (room sound plan). */
     val instrumentPreviews by lazy { io.github.bogdanr.polyorama.agent.instrument.InstrumentPreviews(this) }
-    val instrument by lazy { io.github.bogdanr.polyorama.agent.instrument.InstrumentHub(this) }
+    private val instrumentLazy = lazy { io.github.bogdanr.polyorama.agent.instrument.InstrumentHub(this) }
+    val instrument by instrumentLazy
+    /**
+     * The instrument only if it is already built: its first build reads the preview library (10-25 s
+     * on p4) and a scene started from the remote meanwhile waited for it on the main thread until
+     * Android killed the app (ANR, p4 2026-11-02 21:07). Nothing to close in a room not built yet.
+     */
+    val instrumentIfBuilt get() = if (instrumentLazy.isInitialized()) instrument else null
     val roomAudio by lazy { io.github.bogdanr.polyorama.agent.audio.RoomAudio(this) }
     /** Bluetooth speakers, pads, MIDI keyboards, headbands (Bluetooth devices plan v1). */
     val bluetooth by lazy { io.github.bogdanr.polyorama.agent.bluetooth.Bt(this) }
     /** The Muse S headband's streams for screens and toys (Muse plan v1). */
     val muse by lazy { io.github.bogdanr.polyorama.agent.muse.MuseHub(this) }
+    /** A DualShock 4's raw reports for Controller Live (Controller Live plan, CL1). */
+    val pads by lazy { io.github.bogdanr.polyorama.agent.gamepad.PadLink(this) }
     /** [net] once started (settings apply before it exists). */
     val netOrNull: NetMonitor? get() = if (::net.isInitialized) net else null
 
@@ -180,7 +189,8 @@ class AgentService : Service() {
 
     @Volatile private var running = true
     private val poke = LinkedBlockingQueue<Unit>()
-    private var server: ApiServer? = null
+    var server: ApiServer? = null
+        private set
 
     /**
      * Why standby isn't safe on this unit right now, or null (standby plan v3 1.3). The guard has
@@ -240,17 +250,35 @@ class AgentService : Service() {
         }
     }
 
+    private var bootT0 = 0L
+    private var bootLast = 0L
+    private val bootSlow = ArrayList<String>()
+    /** Startup timing (p4 cold-start ANR, 2026-11-02): steps of onCreate over 100 ms on the main thread. */
+    private fun bootMark(what: String) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - bootLast >= 100) bootSlow += "$what ${now - bootLast}"
+        bootLast = now
+    }
+
     override fun onCreate() {
         super.onCreate()
+        bootT0 = SystemClock.elapsedRealtime(); bootLast = bootT0
+        MainWatch.start()
+        bootMark("bootT0 = SystemClock.elapsedRealtime(); ")
         CrashLog.install(this)
+        bootMark("CrashLog.install(this)")
         startedAtElapsed = SystemClock.elapsedRealtime()
+        bootMark("startedAtElapsed = SystemClock.elapsedRe")
         val nm = getSystemService(NotificationManager::class.java)
+        bootMark("val nm = getSystemService(NotificationMa")
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "HY300 agent", NotificationManager.IMPORTANCE_LOW))
+        bootMark("nm.createNotificationChannel(Notificatio")
         startForeground(1, Notification.Builder(this, CHANNEL)
             .setContentTitle("HY300 agent")
             .setContentText("API on port $PORT")
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .build())
+        bootMark("startForeground(1, Notification.Builder(")
 
         // Not a projector (phone-remote plan v2, S1.7): do nothing at all. No HTTP server, no device
         // admin, no lamp, no cluster — half an agent on a phone is worse than none. The phone has its
@@ -260,26 +288,57 @@ class AgentService : Service() {
             stopSelf()
             return
         }
+        bootMark("if (!Projector.isProjector(this)) {")
 
         // The jack detect reads "plugged" on an empty jack, which mutes the speaker (owner
         // 2026-10-18): put the speaker back on before anything tries to make a sound.
         AudioRoute.fix()
+        bootMark("AudioRoute.fix()")
         // No "choose a launcher" after a crash (default-home v1): root repairs it here, the
         // launcher asks with the role dialog otherwise.
         Thread({ HomeRole.repairSilently(applicationContext); HomeRole.reclaimWall(applicationContext) }, "home-role").start()
+        bootMark("Thread({ HomeRole.repairSilently(applica")
         // Scene noise volume off the GL thread (3.5 s there on p2); cached after the first build.
         io.github.bogdanr.polyorama.agent.scene.gfx.Gfx.warm(applicationContext)
+        bootMark("scene.gfx.Gfx.warm(applicationContext)")
         power = Power(applicationContext)
+        bootMark("power = Power(applicationContext)")
         guard = Guard(power)
+        bootMark("guard = Guard(power)")
         lamp = Lamp(this)
+        bootMark("lamp = Lamp(this)")
         // Guard modes are gone (standby plan v3 1.1): drop the old preference.
         if (prefs().contains("guard_mode")) prefs().edit().remove("guard_mode").apply()
+        bootMark("if (prefs().contains(guard_mode)) prefs(")
+        AgentLog.add("startup: main thread ${SystemClock.elapsedRealtime() - bootT0} ms; the rest boots in the background")
+        bootSlowMain = ArrayList(bootSlow); bootSlow.clear()
+        // Fast start (plan fast-start v1): everything else on a boot thread, in the same order as
+        // before, so the main thread (screen, remote keys, broadcasts) answers within ~0.3 s of a
+        // cold start; it took 3-13 s on p4 and Android killed the agent for it (ANR). [instance]
+        // is published last: whoever waits for it (home screen, receivers, activities) sees a
+        // fully started service, as before.
+        thread(name = "boot", priority = Thread.MAX_PRIORITY) { boot() }
+    }
+
+    @Volatile private var booted = false
+    private var bootSlowMain: List<String> = emptyList()
+
+    private fun boot() {
+        val profile = BootProfile(Thread.currentThread())
+        bootLast = SystemClock.elapsedRealtime()
+        val bootStart = bootLast
         cluster = Cluster(applicationContext, ::showMs).also { it.start() }
+        bootMark("cluster = Cluster(applicationContext, ::")
         store = ClusterStore(this, Security.loadUnitId(applicationContext))
+        bootMark("store = ClusterStore(this, Security.load")
         Events.selfUnit = store.unitId
+        bootMark("Events.selfUnit = store.unitId")
         store.seed()
+        bootMark("store.seed()")
         store.migrateRooms()
+        bootMark("store.migrateRooms()")
         security = Security(applicationContext, store)
+        bootMark("security = Security(applicationContext, ")
         // Publish the light on the event stream whenever it changes (HA/web UI update at once,
         // not only on the 60 s poll). The state is replicated, so a change from any wall or HA
         // reaches every unit and is announced here.
@@ -294,24 +353,42 @@ class AgentService : Service() {
                 )))
             }
         }
+        bootMark("cluster.addListener { state, _ ->")
         telemetry = Telemetry(applicationContext, this).also { it.start() }
+        bootMark("telemetry = Telemetry(applicationContext")
         actions = ActionRunner(this)
+        bootMark("actions = ActionRunner(this)")
         presets = PresetStore(this, actions)
+        bootMark("presets = PresetStore(this, actions)")
         kinect = KinectBridge(this)
+        bootMark("kinect = KinectBridge(this)")
         kinectFx = io.github.bogdanr.polyorama.agent.kinect.KinectFx(this)
+        bootMark("kinectFx = kinect.KinectFx(this)")
         pong = io.github.bogdanr.polyorama.agent.kinect.PongGame(this)
+        bootMark("pong = kinect.PongGame(this)")
         fight = io.github.bogdanr.polyorama.agent.kinect.FightGame(this)
+        bootMark("fight = kinect.FightGame(this)")
         paint = io.github.bogdanr.polyorama.agent.kinect.PaintGame(this)
+        bootMark("paint = kinect.PaintGame(this)")
         catalog = io.github.bogdanr.polyorama.agent.launcher.CatalogRunner(this)
+        bootMark("catalog = launcher.CatalogRunner(this)")
         media = Media(this)
+        bootMark("media = Media(this)")
         settings = UnitSettings(this).also { it.start() }
+        bootMark("settings = UnitSettings(this).also { it.")
         adult = io.github.bogdanr.polyorama.agent.adult.AdultHub(this)
+        bootMark("adult = adult.AdultHub(this)")
         immich = io.github.bogdanr.polyorama.agent.photos.ImmichService(this)
+        bootMark("immich = photos.ImmichService(this)")
         memberView = MemberView(this)
+        bootMark("memberView = MemberView(this)")
         // Playback and remote state are room-local; config replication remains home-wide.
         cluster.peerSource = { store.others().filter { it.room == (store.member(store.unitId)?.room ?: "main") }.mapNotNull { store.addrOf(it.unitId) } }
+        bootMark("cluster.peerSource = { store.others().fi")
         cluster.reconfigure()
+        bootMark("cluster.reconfigure()")
         var clusterId = store.identity.clusterId
+        bootMark("var clusterId = store.identity.clusterId")
         store.onChange { es ->
             if (es.any { it.key.startsWith(io.github.bogdanr.polyorama.core.cluster.Keys.MEMBER) }) {
                 memberView.sync()
@@ -321,13 +398,19 @@ class AgentService : Service() {
             }
             if (store.identity.clusterId != clusterId) { clusterId = store.identity.clusterId; readvertise() }
         }
+        bootMark("store.onChange { es ->")
         store.start()
+        bootMark("store.start()")
         // Mood packs: the registry first (scene lists, state, actions see installed moods), the
         // GL lab only on first use (its EGL context is made lazily).
         io.github.bogdanr.polyorama.agent.mood.MoodLab.start(applicationContext)
+        bootMark("mood.MoodLab.start(applicationContext)")
         moods = io.github.bogdanr.polyorama.agent.mood.MoodStore(this).also { it.start() }
+        bootMark("moods = mood.MoodStore(this).also { it.s")
         art = io.github.bogdanr.polyorama.agent.gallery.ArtStore(this).also { it.start() }
+        bootMark("art = gallery.ArtStore(this).also { it.s")
         room = RoomService(this).also { it.start() }
+        bootMark("room = RoomService(this).also { it.start")
         // The remote's wall order and the menu's walls follow the room (room plan v7, S6).
         // A floor projector makes the floor items appear in the menu (menu plan v6), no setting.
         val roomToRemote = {
@@ -335,32 +418,73 @@ class AgentService : Service() {
             val (o, a) = g.menuOrder(room.numbers())
             cluster.setRoom(o, a, g.room.spots.any { it.surface == io.github.bogdanr.polyorama.core.room.Surface.FLOOR })
         }
+        bootMark("val roomToRemote = {")
         // A camera that answers lights up the camera items (menu plan v8): never a setting.
         cluster.kinectSource = { runCatching { kinect.status }.getOrNull() !in NO_CAMERA }
+        bootMark("cluster.kinectSource = { runCatching { k")
         cluster.pongElsewhere = { pong.elsewhere }
+        bootMark("cluster.pongElsewhere = { pong.elsewhere")
         cluster.adultOpen = { adult.unlocked }
+        bootMark("cluster.adultOpen = { adult.unlocked }")
         room.onChange(roomToRemote)
+        bootMark("room.onChange(roomToRemote)")
         roomToRemote()
+        bootMark("roomToRemote()")
         memberView.sync()
+        bootMark("memberView.sync()")
         net = NetMonitor(this).also { it.start() }
+        bootMark("net = NetMonitor(this).also { it.start()")
         journey = io.github.bogdanr.polyorama.agent.journey.JourneyService(this).also { it.start() }
-        instance = this
+        bootMark("journey = journey.JourneyService(this).a")
         registerReceiver(screenReceiver, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON)
         })
+        bootMark("})")
         lamp.adopt()
+        bootMark("lamp.adopt()")
         thread(name = "guard", isDaemon = true) { guardLoop() }
+        bootMark("thread(name = guard, isDaemon = true) { ")
         lamp.start()
+        bootMark("lamp.start()")
         thread(name = "sntp", isDaemon = true) { sntpLoop() }
+        bootMark("thread(name = sntp, isDaemon = true) { s")
         // Boot on power by default (owner rule); pref "power_on_mode" 0 standby / 1 direct / 2 memory.
         thread(name = "power-on-mode", isDaemon = true) { TvSystem.ensurePowerMode(this, prefs().getInt("power_on_mode", 1)) }
+        bootMark("thread(name = power-on-mode, isDaemon = ")
         server = ApiServer(this, PORT).also { it.start() }
+        bootMark("server = ApiServer(this, PORT).also { it")
         nsd = Discovery(this).also { it.start() }
+        bootMark("nsd = Discovery(this).also { it.start() ")
         kinect.start()
+        bootMark("kinect.start()")
         kinectFx.start()
+        bootMark("kinectFx.start()")
         bluetooth.start()
+        bootMark("bluetooth.start()")
+        io.github.bogdanr.polyorama.agent.audio.Volume.listen(this)
+        bootMark("audio.Volume.listen(this)")
+        // A pad's PS button goes home / opens the quick menu over any app (Controller Live plan, CL2).
+        io.github.bogdanr.polyorama.agent.gamepad.PadKeys.ensureEnabled(this)
+        bootMark("gamepad.PadKeys.ensureEnabled(this)")
+        io.github.bogdanr.polyorama.agent.gamepad.PadKeys.guardScreens(application)
+        bootMark("gamepad.PadKeys.guardScreens(application")
+        // Controller Live's model and lines (~4 s of CPU the first time): ready before a pad needs them
+        Thread({
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            android.os.SystemClock.sleep(30_000)
+            try { io.github.bogdanr.polyorama.agent.launcher.ControllerActivity.loadMesh(this) } catch (e: Exception) { CrashLog.caught("controller model", e) }
+        }, "pad-model").start()
+        bootMark("}, pad-model).start()")
+        io.github.bogdanr.polyorama.agent.audio.LowLatencyAudio.start(this)
+        bootMark("audio.LowLatencyAudio.start(this)")
         muse.start()
+        bootMark("muse.start()")
         adult.start()
+        bootMark("adult.start()")
+        booted = true
+        instance = this
+        profile.stop()
+        AgentLog.add("startup: booted in ${SystemClock.elapsedRealtime() - bootStart} ms off the main thread (${SystemClock.elapsedRealtime() - bootT0} ms since onCreate); slow steps: " + bootSlow.joinToString(", ").ifEmpty { "none" } + "; on the main thread: " + bootSlowMain.joinToString(", ").ifEmpty { "none" })
     }
 
     /** The launcher settings changed (API, action): tell the event stream. */
@@ -452,6 +576,7 @@ class AgentService : Service() {
     override fun onDestroy() {
         running = false
         instance = null
+        if (!booted) { AgentLog.add("agent: stopped before it finished booting"); super.onDestroy(); return }
         lamp.stop()
         adultOrNull?.stop()
         nsd?.stop()

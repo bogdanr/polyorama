@@ -57,11 +57,10 @@
   ],
   "post": {
     "disable": ["com.htc.magcubicos"],
-    "standby_idle_min": 0,
     "notes": [
       "com.htc.magcubicos leaves a stale WifiActivity on top of the stack, which",
       "keeps Polyorama from coming back after a boot.",
-      "standby_idle_min=0 is the agent's own auto-off set to never (p4, 2026-10-20)."
+      "No standby_idle_min here: it is a cluster setting (5-120 min) and \"never\" no longer exists."
     ]
   },
   "uninstall": []

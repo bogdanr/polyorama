@@ -21,8 +21,8 @@ import android.util.Log
  * `nativeOpen`. libusb wraps the fd with `libusb_wrap_sys_device()` and never closes it, so the
  * connections stay alive in [Handle] until the native device is closed.
  *
- * Used only after direct mode failed with an access/busy error, so units where direct mode works
- * (Android 11, p1–p3) never see a permission dialog and behave exactly as before.
+ * Used only after direct mode failed with an access/busy error and [KinectRoot] found no root, so
+ * units where direct mode works (Android 11, p1–p3, and the rooted HY450 p4) never see a dialog.
  */
 object KinectUsb {
     private const val TAG = "polyorama-kinect-usb"
@@ -30,8 +30,11 @@ object KinectUsb {
     private const val VID = 0x045e
     /** After a denied dialog, don't ask again for a while (the supervisor retries every second). */
     private const val DENY_BACKOFF_MS = 60_000L
-    /** One request per device per this interval, so the system dialog is not re-posted every tick. */
-    private const val ASK_EVERY_MS = 20_000L
+    /**
+     * One request per device per this interval. The answer comes back as a broadcast, so a shorter
+     * interval only stacks identical dialogs on the wall (p4 piled up dozens, 2026-11-02).
+     */
+    private const val ASK_EVERY_MS = 600_000L
 
     private val CAMERA = setOf(0x02ae, 0x02bf)
     private val MOTOR = setOf(0x02b0, 0x02c2)

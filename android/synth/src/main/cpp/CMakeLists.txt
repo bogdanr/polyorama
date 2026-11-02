@@ -26,3 +26,7 @@ target_link_libraries(amy PUBLIC m)
 add_library(polysynth SHARED pse.c pse_platform.c pse_aaudio.c pse_jni.c)
 target_compile_options(polysynth PRIVATE -std=gnu11 -Wall -O2)
 target_link_libraries(polysynth amy aaudio log m)
+
+# NDK 26 defaults to 4 KB. Support modern phone loaders without page-size compatibility mode.
+# Both flags keep LOAD and RELRO boundaries compatible with 4 KB and 16 KB devices.
+target_link_options(polysynth PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,-z,common-page-size=16384")

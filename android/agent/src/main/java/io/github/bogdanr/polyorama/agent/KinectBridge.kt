@@ -81,6 +81,7 @@ class KinectBridge(private val svc: AgentService) {
     private val prefs = svc.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     @Volatile private var running = true
     @Volatile private var last: JSONObject? = null
+    @Volatile private var lastAt = 0L
     @Volatile private var lastSummary = ""
     @Volatile private var lastKey = ""
     @Volatile private var publishedAt = 0L
@@ -127,6 +128,15 @@ class KinectBridge(private val svc: AgentService) {
 
     /** Someone looks at the Kinect (frames, the lab tab): poll fast for a while. */
     fun touch() { hotUntil = SystemClock.elapsedRealtime() + HOT_MS; poke() }
+
+    /** The Kinect's audio chip: "loaded" (mics can stream), "bootloader" (no firmware: they never will), null unknown. */
+    fun audioFw(): String? = last?.optString("audio_fw")?.takeIf { it.isNotEmpty() }
+
+    /** The depth motion's changed-cell count from the last state poll (-1 = unknown or older than 5 s). */
+    fun motionCells(): Int {
+        if (SystemClock.elapsedRealtime() - lastAt > 5000) return -1
+        return last?.optJSONObject("motion")?.optInt("cells", -1) ?: -1
+    }
 
     // ---- probe calls ------------------------------------------------------------------------
 
@@ -259,7 +269,7 @@ class KinectBridge(private val svc: AgentService) {
             try {
                 val r = call("GET", "/state", 3000)
                 val s = if (r.ok) runCatching { JSONObject(r.text) }.getOrNull() else null
-                last = s
+                last = s; lastAt = SystemClock.elapsedRealtime()
                 if (s != null && s.optBoolean("present")) { reconcile(s); autoMount(s) }
                 busy = s != null && (s.optBoolean("open") || s.optInt("viewer_s") > 0)
                 zones(s)

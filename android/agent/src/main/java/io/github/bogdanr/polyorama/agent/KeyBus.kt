@@ -1,6 +1,7 @@
 package io.github.bogdanr.polyorama.agent
 
 import android.app.Activity
+import android.content.Intent
 import android.view.KeyEvent
 import io.github.bogdanr.polyorama.core.remote.Key
 
@@ -21,6 +22,20 @@ object KeyBus {
     /** True when a wall screen is in front and took the key. */
     fun press(k: Key): Boolean {
         val a = screen ?: return false
+        // A HOME key event handed to an activity does nothing (only the system acts on it), so the
+        // phone's Home left a wall stuck on Settings (p4 2026-11-02). Do what the remote's Home does:
+        // the HOME intent, which brings the launcher back over every screen in its task.
+        if (k == Key.HOME) {
+            a.runOnUiThread {
+                try {
+                    a.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                        .setPackage(a.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (e: Exception) {
+                    AgentLog.add("keys: phone Home can't open the launcher: ${e.message}")
+                }
+            }
+            return true
+        }
         val code = when (k) {
             Key.UP -> KeyEvent.KEYCODE_DPAD_UP
             Key.DOWN -> KeyEvent.KEYCODE_DPAD_DOWN

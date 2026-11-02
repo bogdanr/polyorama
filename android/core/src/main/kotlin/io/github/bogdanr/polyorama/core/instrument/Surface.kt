@@ -24,12 +24,14 @@ class Surface(val id: String, var part: Int = 0) {
     fun updateTrigger(now: Long): Boolean {
         if (triggerA in down && triggerB in down) {
             if (triggerSince < 0) triggerSince = now
-            if (!triggerLatched && now - triggerSince >= 1000) {
-                command = !command; triggerLatched = true; return true
-            }
-        } else { triggerSince = -1; triggerLatched = false }
+            if (!command && now - triggerSince >= 500) { command=true;triggerLatched=true;return true }
+        } else {
+            triggerSince=-1;triggerLatched=false
+            if(command) { command=false;return true }
+        }
         return false
     }
+
 }
 
 /** Dwell selection is cancellable and fires once until the hand leaves the target. */

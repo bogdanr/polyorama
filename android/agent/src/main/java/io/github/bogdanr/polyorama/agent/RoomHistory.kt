@@ -66,7 +66,7 @@ class RoomHistory(private val file: File) {
             val h = head ?: return
             entries += Entry(h[1], h[2].toLongOrNull() ?: 0, h.drop(3).joinToString(" "), body.toString().trimEnd())
         }
-        for (l in s.lines()) {
+        for (l in io.github.bogdanr.polyorama.core.text.FastText.lines(s)) {
             if (l.startsWith("@@ ")) {
                 flush(); body.setLength(0)
                 head = l.split(' ').takeIf { it.size >= 3 }

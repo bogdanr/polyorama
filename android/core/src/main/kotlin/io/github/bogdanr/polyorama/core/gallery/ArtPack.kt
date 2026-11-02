@@ -194,7 +194,13 @@ data class ArtItem(
     companion object {
         /** 16 hex characters of SHA-256 over the URL. */
         fun keyOf(url: String): String =
-            MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
+            MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).let { d ->
+                // Not "%02x".format: String.format per byte was a visible share of the startup stall on p4.
+                val hex = "0123456789abcdef"
+                val o = CharArray(16)
+                for (k in 0 until 8) { val b = d[k].toInt() and 0xff; o[2 * k] = hex[b shr 4]; o[2 * k + 1] = hex[b and 15] }
+                String(o)
+            }
     }
 }
 

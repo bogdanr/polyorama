@@ -91,9 +91,13 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
     @Volatile var tx = 0L
         private set
 
+    /** The fade before the lamp-off, whatever got stored ([SettingsRegistry.fitIdle]). */
+    private fun idleMs(): Long = io.github.bogdanr.polyorama.core.cluster.SettingsRegistry.fitIdle(
+        prefs.idleMin, runCatching { io.github.bogdanr.polyorama.agent.AgentService.instance?.settings?.effective("standby_idle_min") }.getOrNull()) * 60_000L
+
     private fun build(peers: Boolean) = RemoteNode(prefs.wall, layout()).also { n ->
         n.cluster = peers
-        n.idleMs = prefs.idleMin * 60_000L
+        n.idleMs = idleMs()
         n.order = roomOrder.first
         n.aside = roomOrder.second
     }
@@ -140,7 +144,7 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
         val same = synchronized(lock) {
             val old = node
             val same = old.wall == prefs.wall && old.cluster == addrs.isNotEmpty() &&
-                old.idleMs == prefs.idleMin * 60_000L && addrs == peerAddrs
+                old.idleMs == idleMs() && addrs == peerAddrs
             if (!same) {
                 node = build(addrs.isNotEmpty())
                 if (old.wall == node.wall) node.adopt(old)
@@ -193,7 +197,7 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
 
     fun setSceneParams(def: SceneDef, params: List<Int>): Boolean {
         if (locked18(def, params)) return false
-        exec { node.setSceneParams(def, params) }
+        exec { node.setSceneParams(def, params, showMs()) }
         return true
     }
 

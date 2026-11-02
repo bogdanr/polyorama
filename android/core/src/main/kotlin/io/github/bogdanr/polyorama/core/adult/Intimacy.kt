@@ -194,6 +194,12 @@ class Crescendo {
     /** gentle 0.6, hot 1, wild 1.7: how fast the level climbs. */
     var pace = 1f
 
+    /** Afterglow cool-down time factor (1 = as before; < 1 settles faster). Set by her calm. */
+    var afterK = 1f
+
+    /** A peak from her pulse (rose high, then fell): straight to [Phase.PEAK] while building. */
+    fun peakNow() { if (phase == Phase.BUILD) { highS = 0f; to(Phase.PEAK) } }
+
     fun reset() { level = 0f; phase = Phase.REST; phaseS = 0f; highS = 0f }
 
     /** The drive the level follows (0..1). */
@@ -213,7 +219,7 @@ class Crescendo {
             Phase.AFTERGLOW -> {
                 // Refractory: cools toward a warm ember and can't climb past it.
                 val target = min(AFTER_CAP, max(0.25f, drive * AFTER_CAP))
-                level += (target - level) * (1f - exp(-dtS / 50f))
+                level += (target - level) * (1f - exp(-dtS / (50f * afterK)))
                 if (phaseS >= AFTER_S) to(if (level > 0.15f) Phase.BUILD else Phase.REST)
                 return
             }
@@ -280,13 +286,38 @@ data class IntimacyState(
     val kid: Boolean = false,
     /** Heartbeat for visuals and sound, beats per minute (55 at rest, ~100 at the peak). */
     val bpm: Float = 55f,
+    /** Headband weight 0..1 (0 = no band or no trustworthy pulse: everything as without it). */
+    val bio: Float = 0f,
+    /** Her pulse rise over her resting rate 0..1 (times [bio]). */
+    val rise: Float = 0f,
+    /** Her real beat phase 0..1 at this reading, -1 = none (use [bpm] alone). */
+    val beatPhase: Float = -1f,
+    /** Clench sparks so far (a renderer blooms on each increase). */
+    val sparks: Int = 0,
+    /** Who wears the band: 0 unknown, 1 = person A, 2 = person B (of [BodyRead]). */
+    val wearer: Int = 0,
+    /** Voice blooms so far, and where the last one was: 0 unknown, 1 = A, 2 = B. */
+    val voiceBlooms: Int = 0,
+    val voiceSide: Int = 0,
+    /** Tease: how close she is to the threshold 0..1, and how much the room is held back 0..1. */
+    val teaseNear: Float = 0f,
+    val teaseHold: Float = 0f,
 ) {
     /** `k=v&...`, for the peer push. */
     fun encode(): String = listOf(
         "p" to people, "s" to sim, "d" to f3(distance), "t" to f3(tension), "to" to (if (touch) 1 else 0),
         "ta" to f3(touchAgeS), "tu" to f3(touchU), "tv" to f3(touchV), "n" to touches, "e" to f3(energy),
         "l" to f3(level), "ph" to phase.id, "k" to (if (kid) 1 else 0), "b" to f3(bpm),
-    ).joinToString("&") { (k, v) -> "$k=$v" }
+    ).let { base ->
+        // The headband/voice fields only when present, so a reading without them is unchanged.
+        val extra = ArrayList<Pair<String, Any>>()
+        if (bio > 0f) { extra += "q" to f3(bio); extra += "r" to f3(rise); extra += "w" to wearer }
+        if (beatPhase >= 0f) extra += "bp" to f3(beatPhase)
+        if (sparks > 0) extra += "sp" to sparks
+        if (voiceBlooms > 0) { extra += "vb" to voiceBlooms; extra += "vs" to voiceSide }
+        if (teaseNear > 0f || teaseHold > 0f) { extra += "tn" to f3(teaseNear); extra += "th" to f3(teaseHold) }
+        base + extra
+    }.joinToString("&") { (k, v) -> "$k=$v" }
 
     companion object {
         private fun f3(v: Float) = String.format(java.util.Locale.US, "%.3f", v)
@@ -300,6 +331,10 @@ data class IntimacyState(
                 f("ta", 0f), f("tu", -1f), f("tv", -1f), m["n"]?.toIntOrNull() ?: 0, f("e", 0f),
                 f("l", 0f).coerceIn(0f, 1f), Phase.values().firstOrNull { it.id == m["ph"] } ?: Phase.REST,
                 m["k"] == "1", f("b", 55f),
+                bio = f("q", 0f).coerceIn(0f, 1f), rise = f("r", 0f).coerceIn(0f, 1f), beatPhase = f("bp", -1f),
+                sparks = m["sp"]?.toIntOrNull() ?: 0, wearer = m["w"]?.toIntOrNull() ?: 0,
+                voiceBlooms = m["vb"]?.toIntOrNull() ?: 0, voiceSide = m["vs"]?.toIntOrNull() ?: 0,
+                teaseNear = f("tn", 0f), teaseHold = f("th", 0f),
             )
         }
 
@@ -313,8 +348,25 @@ data class IntimacyState(
  * the child-safety rule (a child-sized person in view > 1 s blacks out until 30 s after they left;
  * simulated children count too, so the rule can be tested; it errs on the safe side).
  */
-class IntimacyFeed {
+class IntimacyFeed(baselineBpm: Float = Float.NaN, baselineConf: Float = 0f) {
     val crescendo = Crescendo()
+    /** Her resting rate (adult-muse plan v1); the hub stores it between nights. */
+    var baseline = HeartBaseline(baselineBpm, baselineConf); private set
+    var rise = HeartRise(); private set
+    var sparks = Sparks(); private set
+    var wearer = Wearer(); private set
+    var tease = Tease(); private set
+
+    /** A new night: the band's pieces start over, the baseline from the last night's [storedBpm]. */
+    fun newNight(storedBpm: Float, storedConf: Float) {
+        baseline = HeartBaseline(storedBpm, storedConf)
+        rise = HeartRise(); sparks = Sparks(); wearer = Wearer(); tease = Tease()
+        bioFade.reset(); eegFade.reset(); lastBpm = Float.NaN; heads.clear()
+    }
+    private val bioFade = Fade()
+    private val eegFade = Fade(3f, 3f)
+    private var lastBpm = Float.NaN
+    private val heads = HashMap<Int, FloatArray>()
     var last: BodyRead? = null; private set
     var state = IntimacyState(); private set
 
@@ -336,7 +388,14 @@ class IntimacyFeed {
      * scene's start). [linked] = false: the level follows the moment (tension, touch) instead of
      * integrating the night.
      */
-    fun step(s: BodyScene, arcMin: Float = 0f, startMs: Long = 0L, linked: Boolean = true, mic: Float = 0f): IntimacyState {
+    /**
+     * [bio]: the headband's reading (null = no band); [teaseOn]: the owner's Tease toggle;
+     * [voiceBlooms]/[voiceBloomId]: the hub's [Voice] count and who the last bloom was for.
+     */
+    fun step(
+        s: BodyScene, arcMin: Float = 0f, startMs: Long = 0L, linked: Boolean = true, mic: Float = 0f,
+        bio: Bio? = null, teaseOn: Boolean = false, voiceBlooms: Int = 0, voiceBloomId: Int = -1,
+    ): IntimacyState {
         val now = s.tMs
         val dt = if (tMs < 0) 0.033f else ((now - tMs) / 1000f).coerceIn(0f, 1f)
         tMs = now
@@ -361,21 +420,68 @@ class IntimacyFeed {
         if (kidNow) { kidGoneSince = -1L; if (kidSince < 0) kidSince = now } else { kidSince = -1L; if (kidGoneSince < 0) kidGoneSince = now }
         if (!kidOn && kidNow && now - kidSince >= AdultGate.KID_HOLD_MS) kidOn = true
         if (kidOn && !kidNow && now - kidGoneSince >= AdultGate.KID_RESUME_MS) kidOn = false
+        // The headband (adult-muse plan v1): a weight that fades in and out with the pulse's quality.
+        val good = bio?.ok == true
+        val q = bioFade.step(good, dt)
+        if (good) lastBpm = bio!!.bpm
+        baseline.step(dt, bio, crescendo.level, crescendo.phase, crescendo.phaseS)
+        val cue = rise.step(dt, bio, baseline.bpm)
+        sparks.step(dt, bio, q)
+        val eq = eegFade.step(good && bio!!.eegOk && bio.motion < 0.03f, dt)
+        crescendo.afterK = 1f + eq * ((1.4f - 0.8f * (bio?.calm ?: 0.5f).coerceIn(0f, 1f)) - 1f)
+        wearer.step(if (good) bio!!.headRate else null, headSpeeds(s, dt))
+        if (teaseOn && q > 0f) tease.step(dt, rise.rise, q) else tease.step(dt, 0f, 0f)
+        val hold = if (teaseOn) tease.hold else 0f
         when {
             arcMin > 0f -> crescendo.arc((now - startMs) / 1000f, arcMin)
-            linked -> crescendo.step(dt, crescendo.drive(energy, tension, touch, touchS, mic))
+            linked -> {
+                val d0 = crescendo.drive(energy, tension, touch, touchS, mic)
+                // Without the band (q = 0, no tease) this is exactly the camera-only drive.
+                val d = if (q <= 0f && hold <= 0f) d0
+                    else ((d0 + q * (BIO_DRIVE * rise.rise + BACK_DRIVE * sparks.back)) * (1f - TEASE_DAMP * hold)).coerceIn(0f, 1f)
+                crescendo.step(dt, d)
+                if (cue && q > 0.5f && crescendo.level >= 0.55f) crescendo.peakNow()
+            }
             else -> crescendo.step(dt * 8f, (0.6f * tension + if (touch) 0.4f else 0f).coerceIn(0f, 1f))
         }
+        val synth = IntimacyState.bpm(crescendo.level, tension)
+        val bpm = if (q > 0f && lastBpm.isFinite()) synth + (lastBpm - synth) * q else synth
+        fun side(id: Int) = when (id) { -1 -> 0; r.a?.id -> 1; r.b?.id -> 2; else -> 0 }
         state = IntimacyState(
             people = s.people.size, sim = s.sim.size, distance = r.gapM, tension = tension, touch = touch,
             touchAgeS = touchS, touchU = touchU, touchV = touchV, touches = touchTimes.size, energy = energy,
             level = crescendo.level, phase = crescendo.phase, kid = kidOn,
-            bpm = IntimacyState.bpm(crescendo.level, tension),
+            bpm = bpm,
+            bio = q, rise = rise.rise * q,
+            beatPhase = if (good && q > 0.5f) bio!!.beatPhase.coerceIn(0f, 1f) else -1f,
+            sparks = sparks.sparks, wearer = if (q > 0f) side(wearer.id) else 0,
+            voiceBlooms = voiceBlooms, voiceSide = side(voiceBloomId),
+            teaseNear = if (teaseOn) tease.near * q else 0f, teaseHold = hold,
         )
         return state
     }
 
+    /** Each tracked head's speed this step (image units per second), for [Wearer]. */
+    private fun headSpeeds(s: BodyScene, dt: Float): Map<Int, Float> {
+        val out = HashMap<Int, Float>()
+        val seen = HashSet<Int>()
+        for (p in s.people) {
+            if (!p.hasHead || !p.head.ok) continue
+            seen += p.id
+            val prev = heads[p.id]
+            if (prev != null && dt > 0f) out[p.id] = hypot(p.head.u - prev[0], p.head.v - prev[1]) / dt
+            heads[p.id] = floatArrayOf(p.head.u, p.head.v)
+        }
+        heads.keys.retainAll(seen)
+        return out
+    }
+
     companion object {
+        /** How much her pulse rise and a tilted-back head add to the drive (times the band weight). */
+        const val BIO_DRIVE = 0.35f
+        const val BACK_DRIVE = 0.10f
+        /** Tease holds the drive down by this share at full hold. */
+        const val TEASE_DAMP = 0.6f
         const val TOUCH_ON_MS = 500L
         const val TOUCH_OFF_MS = 1500L
 

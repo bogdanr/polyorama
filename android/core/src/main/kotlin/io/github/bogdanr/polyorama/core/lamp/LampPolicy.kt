@@ -4,10 +4,14 @@ package io.github.bogdanr.polyorama.core.lamp
  * When the lamp turns off by itself and when presence turns it back on (lamp plan 2026-10-18,
  * steps 4.1/4.3/4.4). Pure, so it runs in unit tests; the agent's `Lamp` feeds it once a second.
  *
- * One rule protects the projector: with the lamp on, no sign of use for [Input.offAfterMin]
- * minutes turns it off. Signs of use: a remote key, a command (API, HA, web UI), someone seen by
- * any Kinect of the cluster, or something playing (Plex, YouTube…). Turning the lamp on is the
- * other half: a key, a command, or (setting `presence_on`) someone entering an empty room.
+ * Two rules protect the projector (the lamp wears out when it never rests):
+ * - with the lamp on, no sign of use for [Input.offAfterMin] minutes ([MIN_OFF_MIN]..[MAX_OFF_MIN],
+ *   never "never") turns it off. Signs of use: a remote key, a command (API, HA, web UI), someone
+ *   seen by any Kinect of the cluster, or something playing (Plex, YouTube…);
+ * - whatever holds it (presence, playback), the lamp goes off [CAP_MIN] minutes after the last
+ *   real input of a person ([Input.lastHumanMs]: a key, a command, an action), lamp failsafes v1.
+ * Turning the lamp on is the other half: a key, a command, or (setting `presence_on`) someone
+ * entering an empty room — but never after a [Decision.cap] off, which waits for a person.
  */
 object LampPolicy {
     /** What someone entering an empty room does (`presence_on`). */
@@ -34,6 +38,18 @@ object LampPolicy {
     /** After a lamp-off by a person, presence can't turn it back on for this long. */
     const val MANUAL_HOLD_MS = 120_000L
 
+    /** `standby_idle_min` range (owner 2026-11-02): never shorter, never longer, no "never". */
+    const val MIN_OFF_MIN = 5
+    const val MAX_OFF_MIN = 120
+    /** The lamp is off at most this long after the last real input, whatever holds it. */
+    const val CAP_MIN = 120
+
+    /** A stored `standby_idle_min` as the timer uses it: "never" (≤ 0) and too long → [MAX_OFF_MIN]. */
+    fun offAfterMin(stored: String?): Int {
+        val v = stored?.trim()?.toIntOrNull() ?: return 10
+        return if (v <= 0) MAX_OFF_MIN else v.coerceIn(MIN_OFF_MIN, MAX_OFF_MIN)
+    }
+
     /**
      * The room, from 0..N Kinects: true = someone is seen by any fresh report, false = every
      * fresh report says empty, null = no fresh report (no Kinect, or none answering). Null never
@@ -55,34 +71,51 @@ object LampPolicy {
         val lit: Boolean,
         /** When the lamp came on (it counts as use: never off right after on). */
         val litSinceMs: Long,
-        /** Last key, command or other sign of a person. */
+        /** Last key, command or other sign of a person (presence and playback included). */
         val lastActivityMs: Long,
         val room: Boolean?,
         val playing: Boolean,
-        /** `standby_idle_min`: 0 = never. */
+        /** `standby_idle_min`, clamped to [MIN_OFF_MIN]..[MAX_OFF_MIN]. */
         val offAfterMin: Int,
+        /** Last real input of a person (key, command, action, a lamp-on asked for): presence and playback don't count. */
+        val lastHumanMs: Long = lastActivityMs,
+        val capMin: Int = CAP_MIN,
     )
 
     data class Decision(
         val off: Boolean,
         /** Why the lamp stays on or goes off, for status and logs. */
         val reason: String,
-        /** Seconds until the auto-off, null = not counting (held, never, or already off). */
+        /** Seconds until the auto-off, null = not counting (held or already off). */
         val secondsLeft: Long?,
+        /** Seconds until the cap turns the lamp off whatever holds it, null = off. */
+        val capLeft: Long? = null,
+        /** This off is the cap's: presence must not turn the lamp back on, only a person. */
+        val cap: Boolean = false,
     )
 
     fun autoOff(i: Input): Decision {
         if (!i.lit) return Decision(false, "off", null)
-        if (i.offAfterMin <= 0) return Decision(false, "auto-off disabled", null)
-        if (i.playing) return Decision(false, "held: something is playing", null)
-        if (i.room == true) return Decision(false, "held: someone in the room", null)
+        val capIdle = (i.nowMs - maxOf(i.lastHumanMs, i.litSinceMs)).coerceAtLeast(0)
+        val capLeftMs = i.capMin * 60_000L - capIdle
+        if (capLeftMs <= 0) return Decision(true, "no input for ${i.capMin} min", 0, 0, cap = true)
+        val capLeft = (capLeftMs + 999) / 1000
+        if (i.playing) return Decision(false, "held: something is playing", null, capLeft)
+        if (i.room == true) return Decision(false, "held: someone in the room", null, capLeft)
+        val offAfter = i.offAfterMin.coerceIn(MIN_OFF_MIN, MAX_OFF_MIN)
         val since = maxOf(i.lastActivityMs, i.litSinceMs)
         val idle = (i.nowMs - since).coerceAtLeast(0)
-        val limit = i.offAfterMin * 60_000L
-        val left = limit - idle
-        if (left <= 0) return Decision(true, "idle ${i.offAfterMin} min", 0)
-        return Decision(false, "counting", (left + 999) / 1000)
+        val left = offAfter * 60_000L - idle
+        if (left <= 0) return Decision(true, "idle $offAfter min", 0, capLeft)
+        return Decision(false, "counting", (left + 999) / 1000, capLeft)
     }
+
+    /**
+     * Arrival with the lamp off: may presence turn it on? Not during a person's manual hold, and
+     * never after a cap off ([capOff]): the room has been "occupied" for two hours without anyone
+     * touching anything, so presence is not trusted again until a person does.
+     */
+    fun mayRelight(nowMs: Long, manualUntilMs: Long, capOff: Boolean): Boolean = !capOff && nowMs >= manualUntilMs
 
     /**
      * Arrival edge: the room turned occupied (from empty or unknown). One instance per unit; the
@@ -91,12 +124,12 @@ object LampPolicy {
     class Arrival {
         private var last: Boolean? = null
 
-        /** True once per arrival; [manualUntilMs] swallows arrivals right after a manual off. */
-        fun update(room: Boolean?, nowMs: Long, manualUntilMs: Long): Boolean {
+        /** True once per arrival; [manualUntilMs] swallows arrivals right after a manual off, [capOff] all of them. */
+        fun update(room: Boolean?, nowMs: Long, manualUntilMs: Long, capOff: Boolean = false): Boolean {
             val prev = last
             last = room
             if (room != true || prev == true) return false
-            return nowMs >= manualUntilMs
+            return mayRelight(nowMs, manualUntilMs, capOff)
         }
     }
 

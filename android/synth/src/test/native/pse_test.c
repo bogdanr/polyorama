@@ -140,6 +140,33 @@ static int stems_test(void) {
     return fails ? 1 : 0;
 }
 
+/* Actual AMY mono retuning must preserve the gate and perform a gradual pitch change. */
+extern uint16_t *voice_to_base_osc;
+static int glide_test(void) {
+    start(512,64,0);
+    pse_send("i25iv1K0y9if8Zi25v0F10000,0,0,0,0,0,0A5,1,20,0.8,100,0Zi25m0Zi25n48l0.6Z");
+    pse_render(buf,4800);
+    uint16_t voices[64];CHECK(instrument_get_num_voices(25,voices)==1,"mono voice count");
+    uint16_t osc=voice_to_base_osc[voices[0]];
+    uint32_t gate=synth[osc]->note_on_clock;
+    float before=msynth[osc+3]->last_logfreq;
+    pse_send("i25m200Zi25n72Z");pse_render(buf,2400);
+    float midway=msynth[osc+3]->last_logfreq;
+    CHECK(synth[osc]->note_on_clock==gate,"legato retriggered the envelope");
+    CHECK(synth[osc]->midi_note==72,"legato did not retune the voice");
+    CHECK(midway>before+0.02f && midway<before+1.95f,"glide jumped or did not move (%f -> %f)",before,midway);
+    pse_render(buf,48000);
+    CHECK(msynth[osc+3]->last_logfreq>midway+0.3f,"glide did not continue toward target");
+    pse_send("i25n48Z");pse_render(buf,128);
+    CHECK(synth[osc]->note_on_clock==gate,"return to held note retriggered");
+    pse_send("i25l0Zi25n67l0.7Z");pse_render(buf,128);
+    CHECK(synth[osc]->note_on_clock>gate,"mono retrigger did not restart envelope");
+    pse_send("i25l0Z");pse_render(buf,24000);
+    CHECK(synth[osc]->midi_note==67,"note-off changed the release pitch");
+    CHECK(rms(buf,24000)<0.02,"mono release stuck");
+    pse_stop();printf("instrument mono/legato/glide: %s\n",fails ? "FAILED" : "ok");return fails ? 1 : 0;
+}
+
 /* Sustained polyphony: N piano notes held, measure render time per second of audio. */
 static int bench(void) {
     int counts[] = {1, 4, 8, 12, 16, 24};
@@ -211,7 +238,32 @@ static int live(int secs, float vel) {
 }
 #endif
 
+/* Render exported core arrangements through real AMY, with no audible output. */
+static int score_test(const char *path) {
+    FILE *file=fopen(path,"r");if(!file)return 2;
+    start(512,64,0);
+    long long at=0,last=0,frames=0;char wire[2048];
+    int pending=fscanf(file,"%lld %2047s",&at,wire)==2;
+    double sum=0,peak=0;long clipped=0;
+    while(pending || frames<last*48+48000) {
+        while(pending && at<=(frames+128)*1000/48000) {
+            pse_send_at(at,wire);if(at>last)last=at;
+            pending=fscanf(file,"%lld %2047s",&at,wire)==2;
+        }
+        pse_render(buf,128);
+        for(int i=0;i<256;i++){double v=buf[i]/32768.0;sum+=v*v;if(fabs(v)>peak)peak=fabs(v);if(fabs(v)>=.999)clipped++;}
+        frames+=128;
+    }
+    pse_stats_t stats;pse_stats(&stats);
+    double level=sqrt(sum/(frames*2));
+    printf("score %s: rms %.4f peak %.4f clipped %ld drops %u oom %u\n",path,level,peak,clipped,stats.queue_drops,stats.amy_oom);
+    CHECK(level>.005 && level<.35,"demo level outside useful range");
+    CHECK(clipped<frames/1000 && !stats.queue_drops && !stats.amy_oom,"demo clips or exhausts engine");
+    fclose(file);pse_stop();return fails?1:0;
+}
+
 int main(int argc, char **argv) {
+    if (argc > 2 && !strcmp(argv[1], "score")) return score_test(argv[2]);
     if (argc > 1 && !strcmp(argv[1], "bench")) return bench();
 #ifdef __ANDROID__
     if (argc > 1 && !strcmp(argv[1], "live")) {
@@ -221,5 +273,5 @@ int main(int argc, char **argv) {
         return live(argc > 2 ? atoi(argv[2]) : 5, vel);
     }
 #endif
-    int r=test(); return stems_test() || r;
+    int r=test();r|=stems_test();return glide_test() || r;
 }

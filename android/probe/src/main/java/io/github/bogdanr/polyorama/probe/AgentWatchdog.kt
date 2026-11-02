@@ -3,7 +3,9 @@ package io.github.bogdanr.polyorama.probe
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
 import android.os.SystemClock
+import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
 
@@ -19,6 +21,12 @@ import java.net.Socket
  *
  * Nothing happens while the agent isn't installed or is disabled (stopping it on purpose:
  * `hy300-install --remove agent`, `pm disable`). Kicks are at least [KICK_GAP_MS] apart.
+ *
+ * Lamp backstop (lamp failsafes v1, owner 2026-11-02): the agent is the only thing that turns the
+ * lamp off, and the screen timeout is "never". If the agent stays silent for [LAMP_BACKSTOP_MS]
+ * despite the kicks while the lamp is lit, the unit goes to standby ([Probes.standby]: lockNow,
+ * then the HY300's watchdog disarm once asleep; on the HY450, which has no watchdog, lockNow only).
+ * Only Power wakes it then; that is the price of a broken agent, and it is logged.
  */
 class AgentWatchdog(private val ctx: Context) {
     @Volatile private var running = false
@@ -39,26 +47,44 @@ class AgentWatchdog(private val ctx: Context) {
     private fun loop() {
         var misses = 0
         var lastKick = -KICK_GAP_MS
+        var silentSince = -1L
+        var backstopDone = false
         while (running) {
             try {
                 Thread.sleep(PERIOD_MS)
             } catch (_: InterruptedException) {
                 return
             }
-            if (!agentEnabled()) { misses = 0; continue }
+            if (!agentEnabled()) { misses = 0; silentSince = -1; continue }
             if (agentAnswers()) {
                 if (misses >= MISSES) Probes.log("agent watchdog: agent answers again")
                 misses = 0
+                silentSince = -1
+                backstopDone = false
                 continue
             }
             misses++
             val now = SystemClock.elapsedRealtime()
+            if (silentSince < 0) silentSince = now
+            if (!backstopDone && now - silentSince >= LAMP_BACKSTOP_MS && lampLit()) {
+                backstopDone = true
+                Probes.log("agent watchdog: agent silent for ${(now - silentSince) / 60_000} min with the lamp lit: standby\n${standby()}")
+            }
             if (misses >= MISSES && now - lastKick >= KICK_GAP_MS) {
                 lastKick = now
                 Probes.log("agent watchdog: :$AGENT_PORT silent for $misses checks, restarting the agent: ${kick()}")
             }
         }
     }
+
+    /** Lit: awake and not in the agent's lamp-off (which holds the guard property at 1 on both models). */
+    private fun lampLit(): Boolean =
+        ctx.getSystemService(PowerManager::class.java).isInteractive && Sys.getprop(Sys.PROP_GUARD) != "1"
+
+    /** HY450 (no fan watchdog, its own fan switch): sleep only; the HY300: sleep, then disarm. */
+    private fun standby(): String = runCatching {
+        if (File(HY450_FAN).exists()) { Probes.lockNow(ctx); "HY450: lockNow" } else Probes.standby(ctx)
+    }.getOrElse { "failed: $it" }
 
     private fun agentEnabled(): Boolean = runCatching {
         ctx.packageManager.getApplicationInfo(AGENT_PKG, 0).enabled
@@ -73,7 +99,10 @@ class AgentWatchdog(private val ctx: Context) {
     private fun kick(): String = runCatching {
         val i = Intent(ACTION_KICK)
             .setComponent(ComponentName(AGENT_PKG, "$AGENT_PKG.KickReceiver"))
-            .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND)
+            // Not FLAG_RECEIVER_FOREGROUND: that gives the receiver 10 s, and a cold-starting agent's
+            // main thread is busy longer than that on p4, so the kick itself got it killed (ANR,
+            // 2026-11-02). A background broadcast has 60 s; the kick is not urgent to the second.
+            .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
         // The agent's receiver requires KICK_AGENT (signature) from the sender: us.
         ctx.sendBroadcast(i)
         "sent"
@@ -87,5 +116,7 @@ class AgentWatchdog(private val ctx: Context) {
         const val CONNECT_MS = 1_500
         const val KICK_GAP_MS = 30_000L
         const val ACTION_KICK = "io.github.bogdanr.polyorama.action.KICK_AGENT"
+        const val LAMP_BACKSTOP_MS = 15 * 60_000L
+        const val HY450_FAN = "/sys/class/prj/fan2power"
     }
 }

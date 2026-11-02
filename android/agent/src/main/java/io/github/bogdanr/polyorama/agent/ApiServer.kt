@@ -347,11 +347,13 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val q = r.args
         val m = r.method
         // A command from a person or HA (not a member's sync) holds the lamp's auto-off (lamp plan 2026-10-18).
-        if (m == "POST" && caller0?.startsWith("peer:") != true) svc.lamp.touch("api $p")
+        // Repeats an open web screen sends by itself (`X-Polyorama-Background: 1`) don't: a forgotten
+        // tab must not keep the lamp on (lamp failsafes v1).
+        if (m == "POST" && caller0?.startsWith("peer:") != true && r.header("X-Polyorama-Background") != "1") svc.lamp.touch("api $p")
         return when {
             m == "GET" && p == "/api/info" -> ok(info())
             m == "GET" && p == "/api/audio" -> ok("route" to AudioRoute.current(), "forced_speaker" to AudioRoute.forcedSpeaker,
-                "synth" to synthJson())
+                "synth" to synthJson(), "low_latency" to io.github.bogdanr.polyorama.agent.audio.LowLatencyAudio.json())
             p == "/api/instrument/tests" && m == "GET" -> Reply("200 OK", svc.instrumentPreviews.json())
             p == "/api/instrument/tests" && m == "POST" -> {
                 try {
@@ -367,6 +369,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 if (file == null) err("404 Not Found", "no such preview")
                 else Reply("200 OK", file.readBytes(), "audio/wav")
             }
+            p == "/api/instrument/preview/capabilities" && m == "GET" -> ok("preview_version" to 2)
+            p == "/api/instrument/preview" -> svc.instrument.handlePreview(m,q).let { Reply("${it.code} ${reason(it.code)}",it.body) }
+            p == "/api/instrument" && q["action"] !in listOf("sync","live") -> svc.instrument.handlePreview(m,q).let { Reply("${it.code} ${reason(it.code)}",it.body) }
             p == "/api/instrument" || p == "/api/instrument/sync" || p == "/api/instrument/live" -> svc.instrument.handle(m,
                 if (p.endsWith("/sync")) q + ("action" to "sync") else if(p.endsWith("/live")) q + ("action" to "live") else q,
                 caller0?.takeIf { it.startsWith("peer:") }?.removePrefix("peer:")).let { Reply("${it.code} ${reason(it.code)}", it.body) }
@@ -376,6 +381,14 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             }
             // The Muse S headband (Muse plan v1): readings, raw recordings, a live stream for the web.
             p == "/api/muse" || p.startsWith("/api/muse/") -> muse(m, p, q, caller)
+            // A game controller, live (Controller Live plan, CL1): buttons, sticks, motion, battery.
+            p == "/api/gamepad" || p.startsWith("/api/gamepad/") ->
+                if (caller == null) err("401 Unauthorized", "log in with the PIN first")
+                else svc.pads.handle(m, p).let { o -> Reply("${o.code} ${reason(o.code)}", o.body) }
+            // The projector's volume (volume plan v1): 0-100, read live (the remote's keys move it too).
+            p == "/api/volume" -> io.github.bogdanr.polyorama.agent.audio.Volume.handle(svc, m, q, caller ?: "anon").let { (code, body) ->
+                Reply("$code ${reason(code)}", body)
+            }
             // Bluetooth devices (Bluetooth devices plan v1): scan, pair, test, forget.
             p == "/api/bluetooth" || p.startsWith("/api/bluetooth/") -> svc.bluetooth.handle(m, p, q, caller ?: "anon").let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body)
@@ -679,6 +692,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             // The Planner and the Studio are pages of the web UI (one-app plan): old links land there.
             m == "GET" && (p == "/studio" || p == "/planner") ->
                 Reply("302 Found", ByteArray(0), "text/plain", headers = listOf("Location" to if (p == "/planner") "/#/room/plan" else "/#/library/moods"))
+            m == "GET" && p == "/instrument" -> Reply("302 Found", ByteArray(0), "text/plain", headers=listOf("Location" to "/instrument/index.html" + r.target.substringAfter('?', "").let { if(it.isEmpty()) "" else "?$it" }))
             m == "GET" && !p.startsWith("/api/") -> asset(r, if (p.endsWith("/")) p.removePrefix("/") + "index.html" else p.removePrefix("/"))
             else -> err("404 Not Found", "unknown: $m $p")
         }
@@ -1450,11 +1464,37 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 hub.offer(String(r.body, Charsets.UTF_8), caller!!.removePrefix("peer:")) -> ok("ok" to true)
                 else -> bad("state: k=v&...")
             }
+            // The band paired here, for the member whose wall runs the scene (adult PeerBand): a
+            // member's own call only (never relayed for a phone), only while unlocked.
+            m == "GET" && p == "/api/adult/band" -> when {
+                !fanout -> err("403 Forbidden", "cluster members only")
+                !hub.unlocked -> err("403 Forbidden", AdultGate.LOCKED)
+                else -> ok(Json.write(hub.bandJson()) + "\n")
+            }
             p == "/api/adult/sim" -> when {
                 !hub.unlocked -> err("403 Forbidden", AdultGate.LOCKED)
                 m == "GET" -> ok(Json.write(hub.simJson()) + "\n")
                 m == "POST" -> hub.setSim(q)?.let { bad(it) } ?: ok(Json.write(hub.simJson()) + "\n")
                 else -> err("405 Method Not Allowed", "GET or POST")
+            }
+            // The nights' pictures (adult-muse plan v1, 12): only while unlocked, never to a member's
+            // own fan-out (they stay on this unit), never cached. Delete: POST ?action=delete.
+            p == "/api/adult/afterglow" || p.startsWith("/api/adult/afterglow/") -> {
+                val name = p.removePrefix("/api/adult/afterglow").removePrefix("/").takeIf { it.isNotEmpty() }
+                when {
+                    !hub.unlocked -> err("403 Forbidden", AdultGate.LOCKED)
+                    fanout -> err("403 Forbidden", "stays on this unit")
+                    name != null && !Regex("afterglow-\\d{8}-\\d{6}\\.png").matches(name) -> bad("name=afterglow-yyyyMMdd-HHmmss.png")
+                    m == "POST" && q["action"] == "delete" ->
+                        if (hub.deleteAfterglow(name)) ok("ok" to true) else err("404 Not Found", "no such picture")
+                    m != "GET" -> err("405 Method Not Allowed", "GET, or POST action=delete")
+                    name == null -> ok(Json.write(Json.obj("pictures" to hub.afterglows().map { f ->
+                        Json.obj("name" to f.name, "bytes" to f.length(), "time_ms" to f.lastModified())
+                    })) + "\n")
+                    else -> hub.afterglows().firstOrNull { it.name == name }?.let { f ->
+                        Reply("200 OK", f.readBytes(), "image/png", headers = listOf("Cache-Control" to "no-store"))
+                    } ?: err("404 Not Found", "no such picture")
+                }
             }
             else -> err("404 Not Found", "see GET /api/adult")
         }
@@ -2226,7 +2266,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             card.id == Catalog.AMBIENT -> "ambient"
             card.id == Catalog.PONG || card.id == Catalog.FIGHT || card.id == Catalog.PAINT -> "game"
             card.id == Catalog.INSTRUMENT -> "instrument"
-            card.id == Catalog.MUSE -> "headband"
+            card.id == Catalog.MUSE || card.id == Catalog.RELAX -> "headband"
             else -> "scene"
         }
         // Where a start lands: the whole room, one projector, the camera's wall, or only on the wall.
@@ -2234,7 +2274,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             card.action == Tiles.Action.SYSTEM -> "wall"
             card.action == Tiles.Action.APP_SLOT || card.action == Tiles.Action.ADD_APP || card.action == Tiles.Action.VIDEO -> "projector"
             card.id == Catalog.PONG || card.id == Catalog.FIGHT || card.id == Catalog.PAINT -> "camera"
-            card.id == Catalog.MUSE -> "wall"
+            card.id == Catalog.MUSE || card.id == Catalog.RELAX -> "wall"
             else -> "room"
         }
         return Json.obj(
@@ -2411,7 +2451,18 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             ?: return bad("key=${Key.values().joinToString("|") { it.name.lowercase() }}")
         val repeat = q["repeat"]?.toIntOrNull()?.coerceIn(0, 20) ?: 0
         val long = q["long"] == "1" || q["long"] == "true"
-        val target = svc.cluster.view().state.target
+        return pressAt(svc.cluster.view().state.target, k, repeat, long)
+    }
+
+    /**
+     * A key from a game pad on this projector (Controller Live plan, CL7): the pad is the room's
+     * remote, so its key goes to the wall the remote commands now, like the phone's. Blocking (a peer
+     * call): off the key thread. Null when it went, else the failed call's status.
+     */
+    fun padKey(k: Key, repeat: Int, long: Boolean): String? =
+        pressAt(svc.cluster.view().active, k, repeat, long).status.takeUnless { it.startsWith("200") }
+
+    private fun pressAt(target: Int, k: Key, repeat: Int, long: Boolean): Reply {
         val here = svc.cluster.prefs.wall
         if (target >= 0 && target != here) {
             val unit = svc.store.members().firstOrNull { it.wall == target && it.room == svc.room.myRoom() }?.unitId
@@ -2423,6 +2474,12 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         // A wall screen other than the launcher is in front (Settings, Room, Kinect, Light,
         // Music, app picker): it gets the key, not the launcher's reducer behind it.
         if (KeyBus.press(k)) return ok("ok" to true, "key" to k.name.lowercase(), "wall" to here, "screen" to "wall")
+        // Another app in front: Home brings the launcher back (its HOME intent is the press), as the remote's does.
+        if (k == Key.HOME && HomeActivity.current == null) {
+            svc.startActivity(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME)
+                .setPackage(svc.packageName).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            return ok("ok" to true, "key" to "home", "wall" to here, "screen" to "launcher")
+        }
         svc.cluster.local(k, repeat, long)
         return ok("ok" to true, "key" to k.name.lowercase(), "wall" to here)
     }

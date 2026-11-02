@@ -88,8 +88,11 @@ object Varmints {
     const val WALL_H = 720.0
     /** How far beyond the outer walls a creature walks, so it enters and leaves fully. */
     const val MARGIN = 220.0
-    /** The floor line (skirting board) in wall px, measured from the top. */
-    const val FLOOR_Y = WALL_H - 54.0
+    /**
+     * The floor line in wall px, measured from the top: the picture's bottom edge, so a floor
+     * walker's feet touch it with no gap (owner, 2026-11-02: "zero pixels from the bottom").
+     */
+    const val FLOOR_Y = WALL_H
 
     /**
      * How tall the projected picture is taken to be, in metres. Nothing measures it yet; the owner

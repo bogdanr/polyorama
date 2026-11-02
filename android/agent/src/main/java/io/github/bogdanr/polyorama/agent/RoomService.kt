@@ -81,6 +81,8 @@ class RoomService(private val svc: AgentService) {
             if (es.any { it.key.startsWith(Keys.ROOM) || it.key.startsWith(Keys.POSE) || it.key.startsWith(Keys.MEMBER) || it.key.startsWith(Keys.ROOM_KEYSTONE) || it.key == Keys.ROOMS }) changed()
         }
         publishPose()
+        // Built now (on the boot thread), so the launcher's first frame needs no wait (fast start).
+        try { mesh() } catch (e: Exception) { AgentLog.add("room: mesh: ${e.message}") }
         thread(name = "room-pose", isDaemon = true) { loop() }
         thread(name = "room-keystone", isDaemon = true) {
             while (running) { try { publishKeystone() } catch (_: Exception) {}; Thread.sleep(10_000) }
@@ -100,7 +102,9 @@ class RoomService(private val svc: AgentService) {
         var logged = false
         while (running) {
             try {
-                val v = PoseFilter.parse(f.readText())
+                // The HY450's chip sits turned around the lens axis: upright it reads z +1 g, the
+                // HY300's -1 g (p4 upright read "upside down", 2026-11-02). Turn it to the HY300's axes.
+                val v = PoseFilter.parse(f.readText())?.let { if (Sys.HY450) doubleArrayOf(-it[0], it[1], -it[2]) else it }
                 if (v != null) {
                     raw = v
                     sensorError = null
@@ -226,7 +230,15 @@ class RoomService(private val svc: AgentService) {
     fun keystoneSource(): String? {
         if (!keystoneOurs()) return null
         val g = geometry(myRoom())
-        return if (g.room.mapping.alignment(g, svc.store.unitId, keystone().ifEmpty { null }) == io.github.bogdanr.polyorama.core.room.Alignment.FINE_TUNED) "alignment" else "tilt"
+        return if (squaring(g, g.room.mapping)) "tilt" else "alignment"
+    }
+
+    /** No whole-picture pin of the owner's on this unit (faces only, or nothing): the tilt sensor squares the picture. */
+    private fun squaring(g: Geometry, mapping: io.github.bogdanr.polyorama.core.room.Mapping): Boolean {
+        val me = svc.store.unitId
+        val tuned = mapping.alignment(g, me, keystone().ifEmpty { null }) == io.github.bogdanr.polyorama.core.room.Alignment.FINE_TUNED
+        val pin = mapping.calib(me)?.takeIf { tuned }?.pin(io.github.bogdanr.polyorama.core.room.Pin.WHOLE)
+        return pin == null || pin.pts == Warp.wholePin(0).pts
     }
 
     /** Status for the projector card: our auto keystone and what it reads. */
@@ -240,11 +252,12 @@ class RoomService(private val svc: AgentService) {
         "corners" to autoTarget()?.map { listOf(Math.round(it.x * 1000) / 1000.0, Math.round(it.y * 1000) / 1000.0) },
     )
 
-    /** This unit's whole picture (with a corner being dragged) still fits inside the projector's corners. */
+    /** This unit's whole picture (with a corner being dragged) still fits inside the projector's corners; squared by the tilt sensor: its faces do. */
     private fun insideProjector(g: Geometry): Boolean {
         val me = svc.store.unitId
         val mapping = preview?.takeIf { (at, _) -> android.os.SystemClock.elapsedRealtime() - at < PREVIEW_MS }?.second?.mapping ?: g.room.mapping
         val spot = g.room.spot(me) ?: return true
+        if (squaring(g, mapping)) return Warp.mayBeSquared(g, mapping, me, ProjectorKeystone.quad(ProjectorKeystone.current()), keystone().ifEmpty { null })
         val c = mapping.calib(me)?.takeIf { it.tuned }?.pin(io.github.bogdanr.polyorama.core.room.Pin.WHOLE)
         val q = c?.corners ?: Warp.defaultCorners(spot.rotation)
         val undo = io.github.bogdanr.polyorama.core.room.Homography.inverse(ProjectorKeystone.quad(ProjectorKeystone.current())) ?: return false
@@ -271,10 +284,10 @@ class RoomService(private val svc: AgentService) {
         val ours = keystoneOurs()
         val now = ProjectorKeystone.current()
         val aligning = setupFocus(room) != null
-        val tuned = g.room.mapping.alignment(g, svc.store.unitId, keystone().ifEmpty { null }) == io.github.bogdanr.polyorama.core.room.Alignment.FINE_TUNED
         val manual = Warp.keystoneTarget(g, g.room.mapping, svc.store.unitId, keystone().ifEmpty { null })
         tilt()
-        val target = if (!aligning) manual ?: if (tuned) null else autoTarget()
+        // Faces the owner placed (boxes) keep their spot: squared only while they all stay inside the picture.
+        val target = if (!aligning) manual ?: autoTarget()?.takeIf { Warp.mayBeSquared(g, g.room.mapping, svc.store.unitId, it, keystone().ifEmpty { null }) }
             else {
                 // While the alignment screen is open our warp shows the drag, inside what the projector's
                 // corners leave. A corner going beyond them (or "Square again") needs the whole panel back:
@@ -372,19 +385,40 @@ class RoomService(private val svc: AgentService) {
         val room = myRoom()
         val g = geometry(room)
         val align = aligning(room)
-        // Corners from the tilt sensor (no hand alignment) are the whole correction: nothing to undo.
-        val handTuned = g.room.mapping.alignment(g, svc.store.unitId, keystone().ifEmpty { null }) == io.github.bogdanr.polyorama.core.room.Alignment.FINE_TUNED
-        val hw = if (keystoneOurs() && handTuned) ProjectorKeystone.current() else null
         val pv = preview?.takeIf { (at, _) -> android.os.SystemClock.elapsedRealtime() - at < PREVIEW_MS }?.second
         val mapping = pv?.mapping ?: g.room.mapping
+        // Corners from the tilt sensor square the picture by themselves: only faces are drawn through them.
+        val squared = squaring(g, mapping)
+        val hw = if (keystoneOurs()) ProjectorKeystone.current() else null
         if (mapping.empty && !align && hw == null) return null
         val ksNow = keystone().ifEmpty { null }
-        val key = svc.store.doc.get(Keys.room(room)).orEmpty() + "|" + units(room) + "|" + poses(room) + "|" + ksNow + "|" + align + "|" + hw?.joinToString(",") + "|" + pv?.encode()?.hashCode()
+        val key = svc.store.doc.get(Keys.room(room)).orEmpty() + "|" + units(room) + "|" + poses(room) + "|" + ksNow + "|" + align + "|" + hw?.joinToString(",") + "|" + squared + "|" + pv?.encode()?.hashCode()
         meshCache?.let { (k, m) -> if (k == key) return m }
-        val m = Warp.mesh(g, mapping, svc.store.unitId, PANEL_W, PANEL_H, ksNow, force = align, projector = hw?.let(ProjectorKeystone::quad))
+        val compute = { Warp.mesh(g, mapping, svc.store.unitId, PANEL_W, PANEL_H, ksNow, force = align, projector = hw?.let(ProjectorKeystone::quad), squared = squared) }
+        // On the main thread (the launcher's render) the mesh is built in the background: it took
+        // seconds there on p4 at a cold start and at each keystone change (fast start). The last
+        // mesh stays on the wall meanwhile; the listeners re-render when the new one is ready.
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            if (meshPending != key) {
+                meshPending = key
+                meshPool.execute {
+                    try {
+                        val m = compute()
+                        meshCache = key to m
+                    } catch (e: Exception) { AgentLog.add("room: mesh: ${e.message}") }
+                    if (meshPending == key) meshPending = null
+                    for (l in listeners) try { l() } catch (_: Throwable) {}
+                }
+            }
+            return meshCache?.second
+        }
+        val m = compute()
         meshCache = key to m
         return m
     }
+
+    @Volatile private var meshPending: String? = null
+    private val meshPool = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "room-mesh").apply { isDaemon = true } }
 
     @Volatile private var meshCache: Pair<String, FloatArray?>? = null
 
@@ -486,7 +520,7 @@ class RoomService(private val svc: AgentService) {
                 val walls = g.tiles.mapNotNull { t -> g.slice(t.spot.unitId)?.takeIf { it.kind == Kind.WALL } }.sortedBy { it.index }
                 val mid = walls.getOrNull((walls.size - 1).coerceAtLeast(0) / 2)
                 val hero = if (hasCeiling || mid == null) off else mid.x0 + mid.span / 2
-                Placement(sl.x0, sl.span, sl.total, sl.rotation, hero, mid?.span ?: 1.0, mesh)
+                Placement(sl.x0, sl.span, sl.total, sl.rotation, hero, mid?.span ?: 1.0, mesh, sl.index, sl.count)
             }
         }
     }

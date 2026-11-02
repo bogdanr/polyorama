@@ -81,7 +81,7 @@ class NavTest {
     @Test
     fun theBarShowsOnlyMoodsWithItemsThenApps() {
         assertEquals(listOf(calm, discover, create, play, party, apps), layout.shown)
-        assertEquals(listOf("ambient", "ghosts", "cemetery", "gallery", "jungle", "varmints"), layout.rows[calm])
+        assertEquals(listOf("travellers", "ghosts", "cemetery", "gallery", "jungle", "varmints", "relax"), layout.rows[calm])
         assertEquals("system", layout.rows[apps].last())
         assertEquals(calm to 0, home.page to home.focusOn(calm))
         assertTrue(home.menu); assertFalse(home.bar)
@@ -109,12 +109,12 @@ class NavTest {
 
     @Test
     fun leftRightPastTheEndOfARowGoOnToTheNextMood() {
-        val lastCalm = press(press(press(press(press(home, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state
-        assertEquals(5, lastCalm.focusOn(calm))
+        val lastCalm = press(press(press(press(press(press(home, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state
+        assertEquals(6, lastCalm.focusOn(calm)) // Unwind
         val s = press(lastCalm, Key.RIGHT).state
         assertEquals(Triple(discover, 0, false), Triple(s.page, s.focusOn(discover), s.bar))
         val back = press(s, Key.LEFT).state
-        assertEquals(calm to 5, back.page to back.focusOn(calm))
+        assertEquals(calm to 6, back.page to back.focusOn(calm))
         assertFalse(press(home, Key.LEFT).changed) // the very first item: nothing before it
         // Discover's last item (Muse Live) goes on into Play (Pong, Stick Fight, Light painting), Play's into Party, Party's into Apps; Apps' last item (System) stops.
         val lastDiscover = UiState(page = discover, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[discover] = 2 }, menu = true).sanitized(layout)
@@ -135,7 +135,8 @@ class NavTest {
         assertFalse(press(system, Key.RIGHT).changed)
         // A side bar: the same, and the bar follows.
         val l = layout(Bar.LEFT)
-        val side = press(press(press(press(press(press(UiState().sanitized(l), Key.RIGHT, l = l).state, Key.RIGHT, l = l).state, Key.RIGHT, l = l).state, Key.RIGHT, l = l).state, Key.RIGHT, l = l).state, Key.RIGHT, l = l).state
+        var side = UiState().sanitized(l)
+        repeat(layout.rows[calm].size) { side = press(side, Key.RIGHT, l = l).state }
         assertEquals(discover, side.page)
     }
 
@@ -199,11 +200,10 @@ class NavTest {
         val jun = UiState(overlay = Overlay.SCENE, scene = "jungle", menu = false).sanitized(layout)
         assertEquals(Effect.Start("varmints"), press(jun, Key.RIGHT).effect)
         val varmints = UiState(overlay = Overlay.SCENE, scene = "varmints", menu = false).sanitized(layout)
-        val next = press(varmints, Key.RIGHT)
-        assertEquals(Effect.Start("sun"), next.effect)
-        assertEquals(discover to 0, next.state.page to next.state.focusOn(discover))
+        // Unwind (an app with the headband, not a scene) ends the Calm row
+        assertEquals(Effect.Start("relax"), press(varmints, Key.RIGHT).effect)
         val sun = UiState(overlay = Overlay.SCENE, scene = "sun", menu = false).sanitized(layout)
-        assertEquals(Effect.Start("varmints"), press(sun, Key.LEFT).effect)
+        assertEquals(Effect.Start("relax"), press(sun, Key.LEFT).effect)
         assertNull(press(amb, Key.RIGHT, repeat = 1).effect) // held: never runs through items
         val up = press(amb, Key.UP)
         assertEquals(Effect.Start("sun"), up.effect)
@@ -213,7 +213,7 @@ class NavTest {
         assertEquals(Effect.Start(Catalog.INSTRUMENT), press(moon, Key.UP).effect)
         // no Kinect: Pong, Stick Fight, Light painting and music are skipped, Constellation (no camera needed) is above
         assertEquals(Effect.Start(Catalog.INSTRUMENT), press(moon, Key.UP, l = layout(off = setOf("pong", "fight", "paint", "music"))).effect)
-        assertEquals(Effect.Start("ambient"), press(moon, Key.DOWN).effect)
+        assertEquals(Effect.Start("travellers"), press(moon, Key.DOWN).effect)
     }
 
     @Test
@@ -308,7 +308,7 @@ class NavTest {
 class CatalogTest {
     @Test
     fun everyFaceIsAKnownSceneOrTheAmbientField() {
-        for (f in Catalog.faces) assertTrue(f.id == Catalog.INSTRUMENT || f.id == Catalog.AMBIENT || f.id == Catalog.MUSIC || f.id == Catalog.PONG || f.id == Catalog.FIGHT || f.id == Catalog.MUSE || f.id == Catalog.PAINT || Scenes.byId(f.id) != null, f.id)
+        for (f in Catalog.faces) assertTrue(f.id == Catalog.INSTRUMENT || f.id == Catalog.AMBIENT || f.id == Catalog.MUSIC || f.id == Catalog.PONG || f.id == Catalog.FIGHT || f.id == Catalog.MUSE || f.id == Catalog.RELAX || f.id == Catalog.PAINT || Scenes.byId(f.id) != null, f.id)
         assertEquals(Catalog.faces.size, Catalog.faces.map { it.id }.distinct().size)
     }
 

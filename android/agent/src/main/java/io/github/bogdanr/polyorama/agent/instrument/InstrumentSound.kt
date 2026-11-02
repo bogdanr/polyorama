@@ -13,7 +13,7 @@ class InstrumentSound {
     }
     fun stop() { voices?.release(); if(voices!=null)Synth.release(); voices=null }
     fun configure(session:Session) { voices?.configure(session) }
-    fun release(part:Int?=null,atMs:Long=-1) { voices?.release(part,atMs) }
+    fun release(part:Int?=null,atMs:Long=-1,live:Boolean?=null) { voices?.release(part,atMs,live) }
     fun note(partIndex:Int,pitch:Int,velocity:Double,at:Long=-1,live:Boolean=false) { voices?.note(partIndex,pitch,velocity,at,live) }
     fun apply(p:Int,param:Parameter,value:Double,part:Part,bpm:Int,at:Long=-1,live:Boolean=false) { voices?.apply(p,param,value,part,bpm,at,live) }
     fun engineAt(showAt:Long,showNow:Long):Long {

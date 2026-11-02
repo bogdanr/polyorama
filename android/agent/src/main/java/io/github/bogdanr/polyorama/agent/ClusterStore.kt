@@ -221,8 +221,17 @@ class ClusterStore(private val svc: AgentService, val unitId: String) {
 
     // ---- Members --------------------------------------------------------------------------------
 
-    fun members(): List<Member> = Member.all(doc)
-    fun member(unit: String): Member? = doc.get(Keys.member(unit))?.let { Member.decode(unit, it) }
+    /**
+     * Decoded once per document change (fast start): the room, the launcher and the web UI ask for
+     * the members many times per render, and decoding them each time stalled the main thread.
+     */
+    fun members(): List<Member> {
+        val r = doc.rev
+        membersCache?.let { (k, v) -> if (k == r) return v }
+        return Member.all(doc).also { membersCache = r to it }
+    }
+    @Volatile private var membersCache: Pair<Long, List<Member>>? = null
+    fun member(unit: String): Member? = members().firstOrNull { it.unitId == unit }
     fun isMember(unit: String) = doc.get(Keys.member(unit)) != null
     fun others(): List<Member> = members().filter { it.unitId != unitId }
 

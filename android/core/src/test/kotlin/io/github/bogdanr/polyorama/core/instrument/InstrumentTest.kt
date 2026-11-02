@@ -80,10 +80,10 @@ class InstrumentTest {
         assertEquals(notes[0].atMs,notes[1].onsetMs)
         assertEquals(0,notes[1].pattern)
     }
-    @Test fun keyboardCommandRequiresDeliberateHoldAndReleaseBeforeRetoggle() {
+    @Test fun keyboardCommandIsHeldModifierWithImmediateExit() {
         val s = Surface("keys"); s.down += listOf(36, 84)
         assertFalse(s.updateTrigger(0)); assertTrue(s.updateTrigger(1000)); assertTrue(s.command)
-        assertFalse(s.updateTrigger(2000)); s.down.clear(); s.updateTrigger(2100)
-        s.down += listOf(36, 84); s.updateTrigger(2200); assertTrue(s.updateTrigger(3200)); assertFalse(s.command)
+        assertFalse(s.updateTrigger(2000)); s.down.clear(); assertTrue(s.updateTrigger(2100));assertFalse(s.command)
+        s.down += listOf(36, 84); s.updateTrigger(2200); assertTrue(s.updateTrigger(2700)); assertTrue(s.command)
     }
 }

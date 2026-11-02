@@ -7,37 +7,73 @@ class InstrumentVoices(private val transmit: (String,Long)->Unit) {
     private val configured = arrayOfNulls<Part>(8)
     private val patches = IntArray(8) { -1 }
     private val held = Array(8) { HashSet<Int>() }
+    private val mono = Array(8) { LinkedHashMap<Int,Double>() }
+    private val gate = BooleanArray(8)
+    private val played = BooleanArray(8)
+    private var tempo=-1
     private fun send(wire:String,at:Long=-1)=transmit(wire,at)
     private fun f(value:Double)=String.format(Locale.ROOT,"%.5f",value)
-    fun release(part: Int? = null, atMs: Long = -1) {
-        for (p in 0..7) if (part == null || p % 4 == part) {
-            for (n in held[p]) send("i${20+p}n${n}l0Z",atMs)
-            if (atMs < 0) held[p].clear()
+    fun release(part: Int? = null, atMs: Long = -1, live:Boolean?=null) {
+        for (p in 0..7) if ((part == null || p % 4 == part) && (live==null || (p>=4)==live)) {
+            if(configured[p]?.voice?.mode!=null && configured[p]?.voice?.mode!=VoiceMode.POLY) {
+                if(gate[p])send("i${20+p}l0Z",atMs)
+            } else for (n in held[p]) send("i${20+p}n${n}l0Z",atMs)
+            if (atMs < 0) { held[p].clear();mono[p].clear();gate[p]=false }
         }
     }
     fun configure(s: Session) {
         for (p in 0..7) {
             val original = s.parts[p % 4]
             val audible = !original.muted && (!s.parts.any { it.solo } || original.solo)
-            val part = if(audible)original else original.copy(parameters=original.parameters+(Parameter.LEVEL to 0.0))
+            val effects=original.bypassedEffects.associate { it.parameter to 0.0 }
+            val part = original.copy(parameters=original.parameters+effects+(if(audible)emptyMap() else mapOf(Parameter.LEVEL to 0.0)))
             val old = configured[p]
-            if (patches[p] != part.patch) {
+            val redefined=patches[p] != part.patch || (old!=null && old.voice.mode!=part.voice.mode)
+            if (redefined) {
                 release(p % 4)
-                send("i${20+p}iv${if (p % 4 == 0) 1 else if (part.patch == 256) (if(p>=4)2 else 3) else if (p >= 4) 3 else 6}K${part.patch}y${4+p}if${if(p%4==0)11 else 8}Z")
-                patches[p] = part.patch
+                // Twelve sequenced voices preserve dense MIDI layers; all eight lanes use at most 47 of AMY's 64 voices.
+                send("i${20+p}iv${if (p % 4 == 0 || part.voice.mode!=VoiceMode.POLY) 1 else if (part.patch == 256) (if(p>=4)2 else 3) else if (p >= 4) 3 else 12}K${part.patch}y${4+p}if${if(p%4==0)11 else 8}Z")
+                patches[p] = part.patch;played[p]=false
             }
-            for (param in Parameter.values()) if (old == null || old.patch != part.patch || old.value(param) != part.value(param))
+            for (param in Parameter.values()) if (redefined || old == null || old.patch != part.patch || old.value(param) != part.value(param) || (param==Parameter.DELAY && tempo!=s.bpm))
                 apply(p % 4, param, part.value(param), part, s.bpm, live = p >= 4)
             configured[p] = part
         }
+        tempo=s.bpm
     }
     fun note(partIndex: Int, pitch: Int, velocity: Double, at: Long = -1, live: Boolean = false) {
         val part = partIndex + if (live) 4 else 0
+        if(configured[part]?.voice?.mode!=null && configured[part]?.voice?.mode!=VoiceMode.POLY) {
+            monoNote(part,pitch,velocity,at);return
+        }
         if (velocity > 0) { held[part] += pitch; send("i${20+part}n${pitch}l${f(velocity)}Z",at) }
         else { send("i${20+part}n${pitch}l0Z",at); if (at < 0) held[part] -= pitch }
     }
+    private fun monoNote(bank:Int,pitch:Int,velocity:Double,at:Long) {
+        val notes=mono[bank];val config=configured[bank] ?: return
+        val before=notes.keys.lastOrNull()
+        if(velocity>0) { notes.remove(pitch);notes[pitch]=velocity } else if(notes.remove(pitch)==null)return
+        val next=notes.keys.lastOrNull()
+        val id=20+bank
+        if(next==null) {
+            if(gate[bank])send("i${id}l0Z",at)
+            gate[bank]=false;return
+        }
+        if(velocity==0.0 && before!=pitch)return
+        val overlap=gate[bank]
+        val glide=if(config.patch<128 && played[bank] && (!config.voice.overlapOnly || overlap))config.voice.glideMs else 0
+        send("i${id}m${glide}Z",at)
+        // A one-voice AMY instrument bypasses polyphonic note allocation. Omitting
+        // velocity changes pitch while leaving its gate/envelope running.
+        if(!overlap || config.voice.mode==VoiceMode.MONO) {
+            if(overlap)send("i${id}l0Z",at)
+            send("i${id}n${next}l${f(notes.getValue(next))}Z",at)
+        } else send("i${id}n${next}Z",at)
+        gate[bank]=true;played[bank]=true
+    }
     fun apply(p: Int, param: Parameter, value: Double, part: Part, bpm: Int, at: Long = -1, live: Boolean = false) {
-        val v = param.clamp(value); val i = 20+p + if (live) 4 else 0; val bus = 4+p + if (live) 4 else 0
+        val effect=InstrumentEffect.values().firstOrNull { it.parameter==param }
+        val v = if(effect!=null && effect in part.bypassedEffects)0.0 else param.clamp(value); val i = 20+p + if (live) 4 else 0; val bus = 4+p + if (live) 4 else 0
         fun f(x: Double) = String.format(Locale.ROOT, "%.5f", x)
         val w = when (param) {
             Parameter.LEVEL -> "i${i}iV${f(v * .7)}Z"
@@ -59,7 +95,7 @@ class InstrumentVoices(private val transmit: (String,Long)->Unit) {
             } else ""
             Parameter.DRIVE -> "y${bus}GC${if (v > 0) 1 else 0}GD${f(1+v*12)}GM${f(v)}Z"
             Parameter.CHORUS -> "y${bus}k${f(v*.5)},40,0.5,0.5Z"
-            Parameter.DELAY, Parameter.FEEDBACK -> "y${bus}M${f(if (param == Parameter.DELAY) v*.6 else part.value(Parameter.DELAY)*.6)},${f(30000.0/bpm)},1000,${f(if (param == Parameter.FEEDBACK) v*.85 else part.value(Parameter.FEEDBACK)*.85)},0.5Z"
+            Parameter.DELAY, Parameter.FEEDBACK -> "y${bus}M${f(if(InstrumentEffect.DELAY in part.bypassedEffects)0.0 else if (param == Parameter.DELAY) v*.6 else part.value(Parameter.DELAY)*.6)},${f(30000.0/bpm)},1000,${f(if (param == Parameter.FEEDBACK) v*.85 else part.value(Parameter.FEEDBACK)*.85)},0.5Z"
             Parameter.REVERB -> "y${bus}h${f(v*.5)},0.75,0.5,3000Z"
             Parameter.AZIMUTH -> "" // Spatial routing is evaluated per scheduled event.
         }

@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Silent direct-control UI checks. Use TMPDIR on DATA on the live host. No device writes or audio."""
+import importlib.util,os,subprocess,sys,json,time,urllib.request,tempfile,threading
+from http.server import ThreadingHTTPServer
+import fixture
+from pathlib import Path
+root=Path(__file__).resolve().parents[5];spec=importlib.util.spec_from_file_location('runner',root/'android/agent/src/test/planner/run.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+out=Path(tempfile.mkdtemp(prefix='instrument-direct-'))
+port=m.free_port();server=ThreadingHTTPServer(('127.0.0.1',0),fixture.Handler);threading.Thread(target=server.serve_forever,daemon=True).start()
+browser=subprocess.Popen(['/usr/bin/chromium','--headless=new','--no-sandbox','--no-first-run','--disable-dev-shm-usage',f'--user-data-dir={out}/browser-{port}',f'--remote-debugging-port={port}','about:blank'],stdout=subprocess.DEVNULL,stderr=open(out/'chromium.log','w'),env={**os.environ,'XDG_CONFIG_HOME':str(out),'XDG_CACHE_HOME':str(out)})
+try:
+ for _ in range(100):
+  try:
+   if json.load(urllib.request.urlopen(f'http://127.0.0.1:{port}/json',timeout=1)):break
+  except Exception:pass
+  time.sleep(.2)
+ c=m.Cdp(port)
+ for d in ['Runtime.enable','Log.enable','Page.enable']:c.call(d)
+ def js(x):return c.eval(x)
+ def click(selector):js('document.querySelector('+json.dumps(selector)+').click()');c.pump(.3)
+ def fixture_command(action):js("fetch('/api/instrument',{method:'POST',body:'action="+action+"'})");c.pump(.35)
+ def point(selector):return js('(()=>{const r=document.querySelector('+json.dumps(selector)+').getBoundingClientRect();return {x:r.x+r.width/2,y:r.bottom-8}})()')
+ for name,w,h in [('phone',384,750),('short-phone',360,640),('landscape',750,354),('desktop',1280,900)]:
+  fixture.state['controllers']=[]
+  c.open(f'http://127.0.0.1:{server.server_port}/instrument-preview/',w,h,w<1000);assert c.wait_for('window.previewReady',8),c.log
+  assert js('document.querySelector("#views button").textContent')=='Sound'
+  assert js('document.querySelectorAll("select").length')==0
+  assert js('document.querySelectorAll(".module-buttons button").length')==6
+  click('#parts button:nth-child(2)')
+  if name=='phone':
+   p=point('.white-key');c.call('Input.dispatchTouchEvent',dict(type='touchStart',touchPoints=[dict(id=1,x=p['x'],y=p['y'])]));c.pump(.1)
+   assert js('document.querySelectorAll(".white-key.held").length')==1
+   assert js('getComputedStyle(document.querySelector(".white-key")).webkitTapHighlightColor')=='rgba(0, 0, 0, 0)'
+   assert js('getComputedStyle(document.querySelector(".white-key")).clipPath')!='none'
+   assert js('(()=>{const n=document.querySelector(".black-key"),r=n.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===n})()')
+   c.shot(str(out/'phone-held-white.png'))
+   c.call('Input.dispatchTouchEvent',dict(type='touchEnd',touchPoints=[]));c.pump(.2)
+   assert js('document.querySelectorAll(".key.held").length')==0
+  before_notes=js("fetch('/api/instrument').then(r=>r.json()).then(s=>JSON.stringify(s.session.patterns))")
+  def resets():return js("fetch('/api/instrument').then(r=>r.json()).then(s=>s.commands.filter(q=>q.action==='reset_sound'))")
+  count=len(resets());click('.reset-part');assert len(resets())==count+1
+  assert resets()[-1]['scope']=='part' and resets()[-1]['part']=='1'
+  click('#resetAll');assert len(resets())==count+1
+  click('#modal .actions button:first-child');assert len(resets())==count+1
+  click('#resetAll');click('#modal .actions button:last-child');assert len(resets())==count+2
+  assert resets()[-1]['scope']=='all'
+  assert js("fetch('/api/instrument').then(r=>r.json()).then(s=>JSON.stringify(s.session.patterns))")==before_notes
+  assert js('document.querySelector("#menuButton").getBoundingClientRect().right<=innerWidth')
+  click('.module-buttons [data-value=effects]')
+  assert js('document.querySelectorAll(".effect-row").length')==4
+  click('[data-effect=chorus] .effect-button')
+  assert js('document.querySelector("[data-effect=chorus]").classList.contains("focused")')
+  assert js('(()=>{const a=document.querySelector("[data-effect=chorus] .effect-button").getBoundingClientRect(),b=document.querySelector("[data-fx=chorus]").getBoundingClientRect();return Math.abs(a.y+a.height/2-b.y-b.height/2)<3})()')
+  assert js('document.querySelectorAll("[data-fx=chorus] path").length')>=4
+  c.shot(str(out/(name+'-effects-layout.png')))
+  print(name,'effect bounds',js('JSON.stringify({controls:document.querySelector(".effect-controls").getBoundingClientRect().bottom,keyboard:document.querySelector(".playing").getBoundingClientRect().top,hidden:document.querySelector(".playing").hidden,transport:document.querySelector(".transport").getBoundingClientRect().top})'),str(out),flush=True)
+  assert js('document.querySelector(".effect-controls").getBoundingClientRect().bottom <= (document.querySelector(".playing").hidden ? document.querySelector(".transport").getBoundingClientRect().top : document.querySelector(".playing").getBoundingClientRect().top)')
+  c.shot(str(out/(name+'-chorus.png')))
+  before=js('document.querySelector("[data-fx=chorus] .wet").getAttribute("d")')
+  js("document.querySelector('[data-parameter=chorus]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp'}))");c.pump(.3)
+  assert before!=js('document.querySelector("[data-fx=chorus] .wet").getAttribute("d")')
+  click('[data-effect=delay] .effect-button');assert js('!!document.querySelector("[data-parameter=feedback]")')
+  click('.module-buttons [data-value=voice]');assert js('document.querySelectorAll(".voice-modes button").length')==3
+  click('.voice-modes [data-value=legato]');assert js('!!document.querySelector("[data-parameter=glide_ms]")')
+  click('.module-buttons [data-value=envelope]');assert js('document.querySelectorAll("#diagram .target").length')==4
+  c.shot(str(out/(name+'-envelope.png')))
+  click('#views button:nth-child(2)');assert js('document.querySelectorAll(".bar-switch").length')==8
+  assert js('document.documentElement.scrollWidth<=innerWidth')
+  click('#views button:first-child')
+  fixture_command('fixture_dirty');click('#demoButton');assert js('document.querySelectorAll(".demo-card").length')==3
+  count=js("fetch('/api/instrument').then(r=>r.json()).then(s=>s.commands.filter(q=>q.action==='starter').length)")
+  click('[data-demo=lucky_chords]>button')
+  assert js('document.querySelectorAll("#modal .actions button").length')==3
+  assert js("fetch('/api/instrument').then(r=>r.json()).then(s=>s.commands.filter(q=>q.action==='starter').length)")==count
+  click('#modal .actions button:nth-child(2)');c.pump(.5)
+  assert js("fetch('/api/instrument').then(r=>r.json()).then(s=>s.commands.filter(q=>q.action==='starter').slice(-1)[0].demo)")=='lucky_chords'
+  assert not js("fetch('/api/instrument').then(r=>r.json()).then(s=>s.running)")
+  assert js('document.querySelectorAll("select").length')==0
+  # Matrix cells mute the intended part without touching its notes.
+  click('#views button:nth-child(2)');before=js("fetch('/api/instrument').then(r=>r.json()).then(s=>JSON.stringify(s.session.patterns))")
+  click('.bar-switch[data-part="2"][data-bar="1"]')
+  assert js("fetch('/api/instrument').then(r=>r.json()).then(s=>s.commands.slice(-1)[0].part)")=='2'
+  assert js("fetch('/api/instrument').then(r=>r.json()).then(s=>JSON.stringify(s.session.patterns))")==before
+  click('#views button:first-child')
+  if name=='phone':
+   fixture_command('fixture_keyboard');assert js('document.querySelector(".playing").hidden')
+   fixture_command('fixture_unavailable');c.pump(.6)
+   assert js('document.body.classList.contains("disconnected")')
+   assert js('document.querySelector("#play").disabled')
+   fixture_command('fixture_available');c.pump(.6)
+   assert not js('document.body.classList.contains("disconnected")')
+   click('#parts button:nth-child(3)')
+   assert js("fetch('/api/instrument').then(r=>r.json()).then(s=>s.controllers[0].part)")==2
+  # New song is immediately available from Menu and guarded against losing edits.
+  click('#menuButton');assert js('document.querySelector("#modal .menu-list button").textContent')=='New empty song'
+  click('#modal .menu-list button');assert js('document.querySelectorAll("#modal .actions button").length')==3
+  click('#modal .actions button:first-child')
+  assert not [x for x in c.log if x.startswith('EXCEPTION')],c.log
+  print(name,'direct buttons, graphics, guarded demos passed',flush=True)
+ print('direct interface checks passed',flush=True)
+finally:
+ browser.terminate();browser.wait();server.shutdown();server.server_close()
