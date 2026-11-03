@@ -15,6 +15,7 @@ import io.github.bogdanr.polyorama.core.paint.Palette
 import io.github.bogdanr.polyorama.core.paint.PenPlane
 import io.github.bogdanr.polyorama.core.paint.HeardClaps
 import io.github.bogdanr.polyorama.core.paint.PaintStudio
+import io.github.bogdanr.polyorama.core.paint.Pots
 import java.io.File
 import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
@@ -26,7 +27,10 @@ import java.util.Locale
  * unit with the camera, only while [open] (PaintActivity in front), like [FightGame].
  *
  * There is no ticker: the screen's GL thread calls [step] every frame, which reads the hub's
- * predicted bodies (as the jungle does, 110 ms ahead) and feeds every hand to the [studio]. Strokes
+ * bodies predicted only [leadMs] ahead (not the hub's 110 ms: that prediction overshoots every turn
+ * and stop, and the line wobbled, owner 2026-11-03) and feeds every hand to the [studio]. The
+ * reach (the air canvas) comes from the smoothed depths, never predicted, so the brush doesn't
+ * flicker on and off at the plane. Strokes
  * then come at the screen's rate, not the feed's 30 Hz, so curves stay round. Only each person's own
  * right hand paints (the tracker's `rightHand`, held while a stroke is under way so a hand crossing
  * the body doesn't swap brushes mid-line); the left one works the pots. It also feeds the two
@@ -36,6 +40,10 @@ import java.util.Locale
  * Claps are heard, not seen: painters face the wall with their backs to the Kinect, so the body
  * hides hands that clap in front of the chest. The microphones ([ClapEar], [HeardClaps]) count them;
  * only without mics does the camera's [ClapDetector] stand in.
+ *
+ * [trace] records the brush hands for a few seconds (`files/paint-trace.csv`): what the camera saw,
+ * what was smoothed and predicted, and where the paint went, to tune the lag and shake against real
+ * strokes on the host.
  *
  * A save is a PNG of the canvas in `files/artworks/` (the gallery's Atelier collection, plan P3,
  * reads them from there).
@@ -53,13 +61,20 @@ class PaintGame(private val svc: AgentService) {
     /** Per person, the point index of the hand that paints (latched while it paints). */
     private val brushHand = HashMap<Int, Int>()
     private val heardClaps = HeardClaps()
+    /** How far ahead the hands are predicted, ms (`POST ?action=lead&ms=`, for tuning at the wall). */
+    @Volatile var leadMs = LEAD_MS
+    /** Tracing until this elapsedRealtime (0 = not); the lines so far (GL thread). */
+    @Volatile private var traceUntil = 0L
+    private var trace: StringBuilder? = null
+    private val qr = FloatArray(3)
+    private val qs = FloatArray(3)
     private val sfx = PaintSfx().apply {
         onPlay = { at, ms -> heardClaps.playing(at, ms) }
         onStrike = { heardClaps.struck(it) }
     }
     private val ear by lazy { ClapEar(svc.kinect) }
     private var heard = 0; private var savesHeard = 0; private var savedAtHeard = 0L; private var undosHeard = 0; private var picksHeard = 0
-    private var splatsHeard = 0; private var flungHeard = 0
+    private var splatsHeard = 0; private var flungHeard = 0; private var touchesHeard = 0; private var liftsHeard = 0
 
     @Volatile var savedCount = 0
         private set
@@ -67,6 +82,22 @@ class PaintGame(private val svc: AgentService) {
         private set
 
     fun hasCamera() = svc.cluster.kinectSource()
+
+    /** The saved paintings as an art gallery collection, for the other walls ([PaintGallery]). */
+    val gallery = PaintGallery(svc)
+
+    /** At start, on the wall with the camera: the collection of what was painted before. */
+    fun publishLater() {
+        Thread({
+            try { Thread.sleep(GALLERY_AFTER_MS); if (hasCamera()) gallery.publish() } catch (_: InterruptedException) {}
+        }, "paint-gallery").apply { isDaemon = true }.start()
+    }
+
+    /** Starts and stops the sound and the microphones, one after the other, off the screen's threads. */
+    private val audio = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "paint-audio") }
+
+    /** The screen's frame timing (owner 2026-11-03: "a significant performance problem"). */
+    val frames = PaintFrames()
 
     @Synchronized
     fun start() {
@@ -76,12 +107,15 @@ class PaintGame(private val svc: AgentService) {
             heard = studio.clapsHeard; savesHeard = studio.saves; savedAtHeard = studio.savedAt
             undosHeard = studio.undos; picksHeard = studio.picks
             splatsHeard = studio.splats; flungHeard = studio.flung
+            touchesHeard = studio.touches; liftsHeard = studio.lifts
             studio.notes.clear()
         }
         clapDetectors.clear(); brushHand.clear()
         open = true
-        sfx.start()
-        ear.start()
+        // The synth and the Kinect's microphones take seconds to start (2.4 s of a stuck main
+        // thread on p4): off the screen's threads, in order with the stop.
+        audio.execute { sfx.start(); ear.start() }
+        frames.reset()
         demoNext?.let { demoNext = null; demo(it) }
         AgentLog.add("paint: open")
     }
@@ -90,8 +124,7 @@ class PaintGame(private val svc: AgentService) {
     fun stop() {
         if (!open) return
         open = false
-        ear.stop()
-        sfx.stop()
+        audio.execute { ear.stop(); sfx.stop() }
         val n = synchronized(studio.lock) { studio.strokes.size }
         AgentLog.add("paint: closed ($n strokes)")
     }
@@ -120,9 +153,10 @@ class PaintGame(private val svc: AgentService) {
         if (!kb.enabled || kb.state?.optBoolean("present") != true) return
         val hub = kb.body
         hub.lease(2500) // the feed runs while the screen draws, and idles 2.5 s after
-        if (!hub.snapshot(snap)) return
-        val r = snap.room
         val now = SystemClock.elapsedRealtime()
+        if (!hub.snapshot(snap, now + leadMs)) return
+        frames.feed(snap.frameMs, now)
+        val r = snap.room
         val fh = h.toFloat()
         synchronized(studio.lock) {
             studio.aspect = w / fh
@@ -142,7 +176,7 @@ class PaintGame(private val svc: AgentService) {
                     studio.clap(now)
                     AgentLog.add("paint: clap ${studio.clapCount(now)}/${PaintStudio.CLAPS_TO_SAVE} (#${p.id})")
                 }
-                val body = bodyZ(p)
+                val body = bodyZ(p)  // smoothed, like the hand's depth below
                 if (body.isNaN()) continue
                 // The brush hand: the person's own right, unless the current one is mid-stroke.
                 val own = if (p.leftHand == Staples.HAND0) Staples.HAND1 else Staples.HAND0
@@ -154,12 +188,16 @@ class PaintGame(private val svc: AgentService) {
                     if (!p.known(k)) continue
                     val o = k * 3
                     if (!r.toWallPx(p.pred[o], p.pred[o + 1], p.pred[o + 2], snap.pitchDeg, w, h, q)) continue
-                    studio.hand(p.id, side, q[0] / fh, q[1] / fh, p.pred[o + 2] - body, p.stature, p.seen(k), now, paints = side == 0)
+                    val reach = p.smooth[o + 2] - body
+                    studio.hand(p.id, side, q[0] / fh, q[1] / fh, reach, p.stature, p.seen(k), now, paints = side == 0)
+                    if (side == 0 && trace != null) traceLine(p, o, reach, now, w, h)
                 }
             }
             studio.sweep(now)
             sounds()
         }
+        if (trace != null && now >= traceUntil) traceEnd()
+        else if (trace == null && traceUntil > now) trace = StringBuilder(TRACE_HEAD)
         if (clapDetectors.size > 16) clapDetectors.keys.retainAll((0 until snap.n).map { snap.people[it].id }.toSet())
         if (brushHand.size > 16) brushHand.keys.retainAll((0 until snap.n).map { snap.people[it].id }.toSet())
     }
@@ -177,6 +215,8 @@ class PaintGame(private val svc: AgentService) {
         if (s.picks != picksHeard) { picksHeard = s.picks; sfx.picked() }
         if (s.splats != splatsHeard) { splatsHeard = s.splats; sfx.splat(s.splatPower) }
         if (s.flung != flungHeard) { flungHeard = s.flung; sfx.patter() }
+        if (s.touches != touchesHeard) { touchesHeard = s.touches; sfx.touch() }
+        if (s.lifts != liftsHeard) { liftsHeard = s.lifts; sfx.lift() }
         while (true) { val n = s.notes.removeFirstOrNull() ?: break; sfx.note(n.pitch, n.vel, n.inst) }
     }
 
@@ -204,11 +244,14 @@ class PaintGame(private val svc: AgentService) {
                     else Bitmap.createBitmap(bmp, c[0], c[1], c[2] - c[0], c[3] - c[1]).also { bmp.recycle() }
                 val dir = File(svc.filesDir, ARTWORKS).apply { mkdirs() }
                 val name = "paint-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".png"
-                File(dir, name).outputStream().use { framed.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                val png = File(dir, name)
+                png.outputStream().use { framed.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 AgentLog.add("paint: saved $name (${framed.width}x${framed.height} of ${w}x$h)")
                 framed.recycle()
                 savedCount++
                 lastSaved = name
+                synchronized(studio.lock) { gallery.record(png, studio, SystemClock.elapsedRealtime()) }
+                gallery.publish()
             } catch (t: Throwable) {
                 io.github.bogdanr.polyorama.agent.CrashLog.caught("paint save", t)
             }
@@ -262,16 +305,15 @@ class PaintGame(private val svc: AgentService) {
             Move(Brush.NEON, c[0], 2600) { u -> val a = u * 6.2832f; at(0.32f + 0.17f * kotlin.math.sin(a), 0.26f + 0.1f * kotlin.math.sin(2 * a), true) },
             // three throws, top right (each: a short lift, then the hand thrown at the wall)
             Move(Brush.SPLASH, c[2], 2400) { u -> val k = (u * 3).toInt().coerceAtMost(2); val f = u * 3 - k
-                at(1.32f + 0.16f * k, 0.22f + 0.07f * (k % 2), f > 0.35f) },
+                at(1.0f + 0.14f * k, 0.22f + 0.07f * (k % 2), f > 0.35f) },
             // a fast flick under them
-            Move(Brush.SPLASH, c[1], 450) { u -> at(1.0f + 0.7f * u, 0.45f - 0.05f * u, u > 0.1f) },
-            // a petal near the middle, mirrored six ways
-            Move(Brush.MIRROR, c[4], 2200) { u -> val a = u * 3.1416f; at(0.89f + 0.06f * kotlin.math.sin(a), 0.44f - 0.2f * u, true) },
-            // two waves close together, bottom left: threads between them
-            Move(Brush.WEB, c[3], 1600) { u -> at(0.15f + 0.4f * u, 0.6f + 0.05f * kotlin.math.sin(u * 9f), true) },
-            Move(Brush.WEB, c[3], 1600) { u -> at(0.15f + 0.4f * u, 0.66f + 0.05f * kotlin.math.sin(u * 9f + 1f), true) },
+            Move(Brush.SPLASH, c[1], 450) { u -> at(0.8f + 0.55f * u, 0.45f - 0.05f * u, u > 0.1f) },
+            // a petal near the canvas's middle, mirrored four ways
+            Move(Brush.MIRROR, c[4], 2200) { u -> val a = u * 3.1416f; at(0.74f + 0.06f * kotlin.math.sin(a), 0.44f - 0.2f * u, true) },
+            // a wave, bottom left
+            Move(Brush.NEON, c[3], 1600) { u -> at(0.15f + 0.4f * u, 0.63f + 0.05f * kotlin.math.sin(u * 9f), true) },
             // a rising zigzag through the scale, bottom middle
-            Move(Brush.MUSIC, c[5], 3000) { u -> at(0.65f + 0.5f * u, 0.82f - 0.6f * (if (u < 0.5f) u * 2 else 2 - u * 2) * 0.6f, true) },
+            Move(Brush.MUSIC, c[5], 3000) { u -> at(0.65f + 0.45f * u, 0.82f - 0.6f * (if (u < 0.5f) u * 2 else 2 - u * 2) * 0.6f, true) },
             // the eraser through the figure eight
             Move(Brush.ERASER, c[0], 900) { u -> at(0.2f + 0.25f * u, 0.18f + 0.16f * u, true) },
         )
@@ -289,16 +331,70 @@ class PaintGame(private val svc: AgentService) {
             val u = if (lifting) 0f else (t - DEMO_LIFT_MS).toFloat() / m.ms
             val q = m.path(u)
             val down = !lifting && q[2] > 0.5f
-            // A splash comes down as a throw: the reach jumps past the plane in a few frames.
+            // A splash comes down as a throw: the reach jumps past the plane in a few frames. The
+            // hand pushes on and back along each move, so the brush swells and thins with it.
             val arm = PenPlane.armOf(DEMO_STATURE)
-            val reach = if (down) arm * 0.7f else 0f
-            studio.hand(DEMO_ID, 0, q[0], q[1], reach, DEMO_STATURE, true, now)
+            val reach = if (down) arm * (0.4f + 0.4f * kotlin.math.sin(u * 3.1416f)) else 0f
+            studio.hand(DEMO_ID, 0, demoX(q[0]), q[1], reach, DEMO_STATURE, true, now)
             return
         }
-        studio.hand(DEMO_ID, 0, 0.89f, 0.5f, 0f, DEMO_STATURE, true, now)
+        studio.hand(DEMO_ID, 0, demoX(0.74f), 0.5f, 0f, DEMO_STATURE, true, now)
         demoAt = 0L
         sfx.muted = false
         AgentLog.add("paint: demo done")
+    }
+
+    /** `POST /api/games/paint?action=splash&v=`: Splash's sound ([PaintSfx.SPLASHES]); plays a soft and a hard throw with it. */
+    fun splashSound(v: Int): String {
+        sfx.splashSound(v)
+        sfx.splat(0.3f)
+        Thread {
+            try { Thread.sleep(900); sfx.splat(0.9f) } catch (_: InterruptedException) {}
+        }.start()
+        AgentLog.add("paint: splash sound ${PaintSfx.SPLASHES[sfx.splash].id}")
+        return PaintSfx.SPLASHES[sfx.splash].id
+    }
+
+    /** The demo's paths are laid out on a canvas 0..[DEMO_W] wide: onto the canvas between the rails. */
+    private fun demoX(x: Float): Float {
+        val l = Pots.canvasX(); val r = Pots.railX(studio.aspect)
+        return l + x / DEMO_W * (r - l)
+    }
+
+    /** `POST /api/games/paint?action=trace&s=`: record the brush hands for [s] seconds. */
+    fun trace(s: Int): Boolean {
+        if (!open) return false
+        traceUntil = SystemClock.elapsedRealtime() + s.coerceIn(1, 120) * 1000L
+        AgentLog.add("paint: tracing ${s}s")
+        return true
+    }
+
+    /** One brush hand this frame, wall px (raw, smoothed, predicted, painted), reach m, down. Under the studio's lock. */
+    private fun traceLine(p: BodySnap.P, o: Int, reach: Float, now: Long, w: Int, h: Int) {
+        val sb = trace ?: return
+        val r = snap.room
+        if (!r.toWallPx(p.raw[o], p.raw[o + 1], p.raw[o + 2], snap.pitchDeg, w, h, qr)) return
+        if (!r.toWallPx(p.smooth[o], p.smooth[o + 1], p.smooth[o + 2], snap.pitchDeg, w, h, qs)) return
+        val hd = studio.hands[p.id * 2] ?: return
+        val fh = h.toFloat()
+        sb.append(now).append(',').append(snap.frameMs).append(',').append(p.id).append(',').append(if (p.seen(o / 3)) 1 else 0)
+        for (v in floatArrayOf(qr[0], qr[1], qs[0], qs[1], q[0], q[1], hd.x * fh, hd.y * fh)) sb.append(',').append(Math.round(v * 10) / 10f)
+        sb.append(',').append(Math.round(reach * 1000)).append(',').append(if (hd.pen.down) 1 else 0).append(',').append(h).append('\n')
+        if (sb.length > TRACE_MAX) traceUntil = now
+    }
+
+    private fun traceEnd() {
+        val sb = trace ?: return
+        trace = null; traceUntil = 0L
+        Thread({
+            try {
+                val f = File(svc.filesDir, TRACE_FILE)
+                f.writeText(sb.toString())
+                AgentLog.add("paint: trace saved ${f.path} (${sb.count { it == '\n' } - 1} lines, lead $leadMs ms)")
+            } catch (t: Throwable) {
+                io.github.bogdanr.polyorama.agent.CrashLog.caught("paint trace", t)
+            }
+        }, "paint-trace").start()
     }
 
     /** `POST /api/games/paint?action=save`: as three claps. */
@@ -307,15 +403,15 @@ class PaintGame(private val svc: AgentService) {
         return synchronized(studio.lock) { studio.requestSave(SystemClock.elapsedRealtime()) }
     }
 
-    /** The body's depth (room z) the reach is measured from: the shoulders, else the head, else the pelvis. */
+    /** The body's smoothed depth (room z) the reach is measured from: the shoulders, else the head, else the pelvis. */
     private fun bodyZ(p: BodySnap.P): Float {
         val a = p.known(Staples.SHOULDER0); val b = p.known(Staples.SHOULDER1)
         return when {
-            a && b -> (p.pred[Staples.SHOULDER0 * 3 + 2] + p.pred[Staples.SHOULDER1 * 3 + 2]) / 2f
-            a -> p.pred[Staples.SHOULDER0 * 3 + 2]
-            b -> p.pred[Staples.SHOULDER1 * 3 + 2]
-            p.known(Staples.HEAD) -> p.pred[Staples.HEAD * 3 + 2]
-            p.known(Staples.PELVIS) -> p.pred[Staples.PELVIS * 3 + 2]
+            a && b -> (p.smooth[Staples.SHOULDER0 * 3 + 2] + p.smooth[Staples.SHOULDER1 * 3 + 2]) / 2f
+            a -> p.smooth[Staples.SHOULDER0 * 3 + 2]
+            b -> p.smooth[Staples.SHOULDER1 * 3 + 2]
+            p.known(Staples.HEAD) -> p.smooth[Staples.HEAD * 3 + 2]
+            p.known(Staples.PELVIS) -> p.smooth[Staples.PELVIS * 3 + 2]
             else -> Float.NaN
         }
     }
@@ -329,7 +425,8 @@ class PaintGame(private val svc: AgentService) {
             "mirror_ways" to studio.mirrorWays,
             "music" to Json.obj("beads" to studio.beats.count { it.erasedBy == null }, "on" to studio.loopOn,
                 "playing" to studio.looping(SystemClock.elapsedRealtime())),
-            "strokes" to studio.strokes.size, "points" to studio.points,
+            "strokes" to studio.strokes.size, "points" to studio.points, "lead_ms" to leadMs, "splash_sound" to PaintSfx.SPLASHES[sfx.splash].id,
+            "tracing" to (traceUntil > SystemClock.elapsedRealtime()), "perf" to frames.json(),
             "saved" to savedCount, "last_saved" to lastSaved,
             "clear_progress" to Math.round(studio.clearProgress(SystemClock.elapsedRealtime()) * 100) / 100.0,
             "claps" to studio.clapCount(SystemClock.elapsedRealtime()), "hearing" to ear.live,
@@ -343,6 +440,8 @@ class PaintGame(private val svc: AgentService) {
     companion object {
         /** Saved paintings, under the app's files. */
         const val ARTWORKS = "artworks"
+        /** The collection is published this long after the agent starts (the cluster has settled). */
+        const val GALLERY_AFTER_MS = 30_000L
         /** A pixel brighter than this (any channel) is painted, for the save's frame. */
         const val LIT = 8
         /** Hands this far above the head count as "up", m. */
@@ -351,5 +450,12 @@ class PaintGame(private val svc: AgentService) {
         const val DEMO_ID = 9000
         const val DEMO_STATURE = 1.75f
         const val DEMO_LIFT_MS = 350L
+        const val DEMO_W = 1.51f
+        /** Hands predicted this far ahead, ms: a start for tuning with [trace]. */
+        const val LEAD_MS = 50L
+        const val TRACE_FILE = "paint-trace.csv"
+        const val TRACE_HEAD = "t,frame_ms,person,seen,raw_x,raw_y,smooth_x,smooth_y,pred_x,pred_y,paint_x,paint_y,reach_mm,down,wall_h\n"
+        /** A trace stops at this many characters (~2 min at 60 frames/s). */
+        const val TRACE_MAX = 1_000_000
     }
 }

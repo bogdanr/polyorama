@@ -127,7 +127,9 @@ class UnitSettings(private val svc: AgentService) {
     fun effective(key: String): String? {
         val d = SettingsRegistry.byKey(key) ?: return null
         return when (d.scope) {
-            SettingScope.CLUSTER -> svc.store.effectiveCluster(key)
+            // The room's volume lives in the launcher state; the document has its saved copy (volume plan v2).
+            SettingScope.CLUSTER -> if (key == "volume") io.github.bogdanr.polyorama.agent.audio.Volume.level()?.toString()
+                ?: svc.store.effectiveCluster(key) else svc.store.effectiveCluster(key)
             SettingScope.INHERIT -> ovr(key) ?: svc.store.effectiveCluster(key)
             SettingScope.UNIT -> unitValue(key)
         }
@@ -143,7 +145,7 @@ class UnitSettings(private val svc: AgentService) {
         "auto_keystone" -> svc.room.autoKeystone.toString()
         "autofocus" -> if (!Sys.HY450) null else when (Sys.getprop(Hy450.AUTOFOCUS)) { "1" -> "true"; "0" -> "false"; else -> null }
         "room_detect" -> svc.room.detect.toString()
-        "volume" -> io.github.bogdanr.polyorama.agent.audio.Volume.percent(svc).toString()
+        "volume_trim" -> io.github.bogdanr.polyorama.agent.audio.Volume.trim(svc).toString()
         "net_diag_corner" -> agent.getString("net_diag_corner", null) ?: "tr"
         in KinectBridge.KEYS -> svc.kinect.value(key)
         else -> SettingsRegistry.PICTURE_PQ[key]?.let { id -> runCatching { TvSystem.getPq(id).toString() }.getOrNull() }
@@ -344,6 +346,12 @@ class UnitSettings(private val svc: AgentService) {
             applyAlarm()
             svc.netOrNull?.settingsChanged()
         }
+        // The room's volume is a state change (it is saved from there), not a document write.
+        cluster.remove("volume")?.let { v ->
+            val room = io.github.bogdanr.polyorama.agent.audio.Volume.room
+            io.github.bogdanr.polyorama.agent.audio.Volume.setRoom(svc, room.copy(level = v.toInt(), muted = false), who)
+            changed += "volume"
+        }
         if (cluster.isNotEmpty()) {
             svc.store.put(cluster.mapKeys { Keys.set(it.key) }, "settings by $who")
             changed += cluster.keys
@@ -381,7 +389,7 @@ class UnitSettings(private val svc: AgentService) {
                     if (!Hy450.setBoth(Hy450.AUTOFOCUS, v == "true")) return "setprop refused"
                 }
                 "room_detect" -> svc.room.detect = v == "true"
-                "volume" -> io.github.bogdanr.polyorama.agent.audio.Volume.set(svc, v.toInt(), "settings")
+                "volume_trim" -> io.github.bogdanr.polyorama.agent.audio.Volume.setTrim(svc, v.toInt())
                 "net_diag_corner" -> { agent.edit().putString("net_diag_corner", v).apply(); svc.netOrNull?.settingsChanged() }
                 in KinectBridge.KEYS -> svc.kinect.apply(k, v)?.let { return it }
                 else -> {

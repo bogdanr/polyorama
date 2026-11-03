@@ -55,6 +55,9 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
     private var uGlowAspect = 0
     private var vigProg = 0
     private var quadVao = 0
+    private var uGlowBox = 0
+    private var uMoundBox = 0
+    private var uVigBox = 0
 
     private var uRes = 0
     private var uOrigin = 0
@@ -70,7 +73,9 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
     private var uBright = 0
 
     private val textures = HashMap<String, Int>()
-    private val queue = ConcurrentLinkedQueue<Pair<Sprite, Bitmap>>()
+    private val queue = ConcurrentLinkedQueue<Triple<Sprite, Bitmap, IntArray>>()
+    /** Per sprite: its own index buffer with only the grid cells it can light, and its length. */
+    private val cellIbo = HashMap<String, Pair<Int, Int>>()
 
     @Volatile private var sprites: List<Sprite> = emptyList()
     private var loadStarted = false
@@ -120,8 +125,10 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
         uLod = glGetUniformLocation(prog, "u_lod")
         uBright = glGetUniformLocation(prog, "u_bright")
 
-        glowProg = Gl.program(QUAD_VS, GLOW_FS)
-        moundProg = Gl.program(QUAD_VS, MOUND_FS)
+        glowProg = Gl.program(BOX_VS, GLOW_FS)
+        moundProg = Gl.program(BOX_VS, MOUND_FS)
+        uGlowBox = glGetUniformLocation(glowProg, "u_box")
+        uMoundBox = glGetUniformLocation(moundProg, "u_box")
         uMoundCenter = glGetUniformLocation(moundProg, "u_center")
         uMoundRad = glGetUniformLocation(moundProg, "u_rad")
         uMoundK = glGetUniformLocation(moundProg, "u_k")
@@ -130,7 +137,8 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
         uGlowRadius = glGetUniformLocation(glowProg, "u_radius")
         uGlowK = glGetUniformLocation(glowProg, "u_k")
         uGlowAspect = glGetUniformLocation(glowProg, "u_aspect")
-        vigProg = Gl.program(QUAD_VS, VIG_FS)
+        vigProg = Gl.program(BOX_VS, VIG_FS)
+        uVigBox = glGetUniformLocation(vigProg, "u_box")
 
         buildGrid()
         val ids = IntArray(1)
@@ -174,7 +182,7 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
                         SceneStats.err("flora: cannot decode ${s.file}")
                         continue
                     }
-                    queue.add(s to bmp)
+                    queue.add(Triple(s, bmp, litCells(bmp)))
                 } catch (e: Exception) {
                     SceneStats.err("flora: ${s.file} $e")
                 }
@@ -192,6 +200,38 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
     private fun ensureTextures() {
         if (textures.isNotEmpty() || sprites.isEmpty() || decoding) return
         Thread(::decode, "flora-load").apply { isDaemon = true }.start()
+    }
+
+    /**
+     * The grid's triangles for the cells of [bmp] that can show anything (snappy plan v1: ~40 %
+     * of each sprite's cells are fully transparent, and the GPU still sampled and discarded every
+     * pixel of them; ~32 ms of Jungle's frame at 1080p on the HY450). A cell counts when any
+     * texel within [MIP_REACH] of it has alpha: the deepest mip level the plants sample spreads
+     * alpha that far, so the cells left out only ever discard (same picture). Off the GL thread.
+     */
+    private fun litCells(bmp: Bitmap): IntArray {
+        val w = bmp.width; val h = bmp.height
+        val px = IntArray(w * h)
+        bmp.getPixels(px, 0, w, 0, 0, w, h)
+        val n = GRID
+        val idx = ArrayList<Int>(n * n * 6)
+        for (y in 0 until n) for (x in 0 until n) {
+            val x0 = (x * w / n - MIP_REACH).coerceAtLeast(0); val x1 = ((x + 1) * w / n + MIP_REACH).coerceAtMost(w - 1)
+            val y0 = (y * h / n - MIP_REACH).coerceAtLeast(0); val y1 = ((y + 1) * h / n + MIP_REACH).coerceAtMost(h - 1)
+            var lit = false
+            var yy = y0
+            while (!lit && yy <= y1) {
+                var i = yy * w + x0
+                val end = yy * w + x1
+                while (i <= end) { if ((px[i] ushr 24) != 0) { lit = true; break }; i++ }
+                yy++
+            }
+            if (!lit) continue
+            val a = y * (n + 1) + x
+            idx.add(a); idx.add(a + 1); idx.add(a + n + 1)
+            idx.add(a + 1); idx.add(a + n + 2); idx.add(a + n + 1)
+        }
+        return idx.toIntArray()
     }
 
     /** A shared unit grid: 12x12 quads is enough for a smooth bend at 720p. */
@@ -233,7 +273,7 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
 
     private fun upload() {
         while (true) {
-            val (s, bmp) = queue.poll() ?: break
+            val (s, bmp, cells) = queue.poll() ?: break
             val ids = IntArray(1)
             glGenTextures(1, ids, 0)
             glBindTexture(GL_TEXTURE_2D, ids[0])
@@ -245,6 +285,17 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
             textures[s.id] = ids[0]
             bmp.recycle()
+            cellIbo.remove(s.id)?.let { glDeleteBuffers(1, intArrayOf(it.first), 0) }
+            if (cells.isNotEmpty()) {
+                glGenBuffers(1, ids, 0)
+                val ib = java.nio.ByteBuffer.allocateDirect(cells.size * 4).order(java.nio.ByteOrder.nativeOrder()).asIntBuffer()
+                ib.put(cells).position(0)
+                glBindVertexArray(0)
+                glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ids[0])
+                glBufferData(GL_ELEMENT_ARRAY_BUFFER, cells.size * 4, ib, GL_STATIC_DRAW)
+                glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0)
+                cellIbo[s.id] = ids[0] to cells.size
+            }
         }
     }
 
@@ -325,6 +376,7 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
         }
 
         glEnable(GL_BLEND)
+        val glowOn = io.github.bogdanr.polyorama.agent.scene.GpuTimer.mark("jungle:glow")
         glBlendFunc(GL_ONE, GL_ONE) // warm glow behind the plants
         glUseProgram(glowProg)
         glUniform1f(uGlowAspect, w.toFloat() / h.toFloat())
@@ -335,6 +387,7 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
         val heroes = placed.count { it.depth >= 0.3f }.coerceAtLeast(1)
         val poolK = 1f / (0.75f + 0.45f * heroes)
         for (pl in placed) {
+            if (!glowOn) break
             if (pl.depth < 0.3f) continue
             val r = (pl.width * 0.30f) / h
             glUniform2f(uGlowCenter, pl.cx / w, 1f - pl.baseY / h)
@@ -342,9 +395,13 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
             // Dimmer than v3_14: the pools plus the moss summed into a lit floor. The reference
             // keeps the ground almost black and lets the leaves carry the light.
             glUniform1f(uGlowK, poolK * (0.55f + 0.45f * pl.depth) * 0.55f)
-            drawQuad(glowProg)
+            // Only the pool's box: the shader is exactly 0 from its radius (snappy plan v1: one
+            // full-screen quad per plant cost ~25 ms a frame at 1080p on the HY450).
+            val cx = pl.cx / w; val cy = 1f - pl.baseY / h; val rx = r / (w.toFloat() / h)
+            drawBox(glowProg, uGlowBox, cx - rx, cy - r, cx + rx, cy + r)
         }
 
+        val plantsOn = io.github.bogdanr.polyorama.agent.scene.GpuTimer.mark("jungle:plants")
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA) // straight-alpha sprites
 
         glUseProgram(prog)
@@ -355,6 +412,7 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
 
         var drawn = 0
         for (pl in placed) {
+            if (!plantsOn) break
             val tex = textures[pl.sprite.id] ?: continue
             // Depth reads through brightness and blur, not through size alone. The far plant was
             // at 0.60 brightness and a 2.1 mip level, which made it invisible behind the fillers
@@ -413,9 +471,17 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
             glUniform1f(uPhase, phase)
             glUniform1f(uLod, lod)
             glUniform1f(uBright, bright)
-            glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0)
+            val cells = cellIbo[pl.sprite.id]
+            if (cells != null) {
+                glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, cells.first) // VAO state: rebound to the full grid below
+                glDrawElements(GL_TRIANGLES, cells.second, GL_UNSIGNED_INT, 0)
+            } else {
+                glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo)
+                glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0)
+            }
             drawn++
         }
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo)
         glBindVertexArray(0)
 
         // A dark moss mound under each plant, drawn IN FRONT of the sprite bases. The downloaded
@@ -423,8 +489,10 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
         // sprites the mound could not hide that cut and a tan stump with roots showed on the wall
         // (v3_10, bottom right). In front, the mound covers the cut and grounds the plant, which
         // is where a real moss mound sits relative to the stems.
+        val moundsOn = io.github.bogdanr.polyorama.agent.scene.GpuTimer.mark("jungle:mounds")
         glUseProgram(moundProg)
         for (pl in placed) {
+            if (!moundsOn) break
             // Heroes, plus any tall back-layer plant: a mound over a fern would just darken the
             // fern it is meant to sit under, but the back trees need one to hide their cut trunk
             // (v3_20: the Pachira's tan stump showed at the bottom right).
@@ -447,14 +515,33 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
                 (pl.width * (if (back) 0.50f else 0.30f)) / w,
                 (pl.height * (if (back) 0.20f else 0.10f)) / h)
             glUniform1f(uMoundK, 0.94f)
-            drawQuad(moundProg)
+            // Only the mound's box: alpha is exactly 0 from its radii.
+            val mx = pl.cx / w; val my = 1f - pl.baseY / h
+            val rx = (pl.width * (if (back) 0.50f else 0.30f)) / w
+            val ry = (pl.height * (if (back) 0.20f else 0.10f)) / h
+            drawBox(moundProg, uMoundBox, mx - rx, my - ry, mx + rx, my + ry)
         }
 
-        // Vignette: multiply the frame down to true black at the edges (dst * src).
+        // Vignette: multiply the frame down to true black at the edges (dst * src). It is exactly 1
+        // inside x 0.2..0.8, y 0.004..0.84 (VIG_FS), so only the border strips are drawn.
         glBlendFunc(GL_ZERO, GL_SRC_COLOR)
-        drawQuad(vigProg)
+        drawBox(vigProg, uVigBox, 0f, 0f, 0.2f, 1f)
+        drawBox(vigProg, uVigBox, 0.8f, 0f, 1f, 1f)
+        drawBox(vigProg, uVigBox, 0.2f, 0f, 0.8f, 0.004f)
+        drawBox(vigProg, uVigBox, 0.2f, 0.84f, 0.8f, 1f)
         glDisable(GL_BLEND)
         return drawn
+    }
+
+    /** A quad over [x0]..[x1] x [y0]..[y1] of the frame (0..1, y up), clamped to it. */
+    private fun drawBox(progId: Int, uBox: Int, x0: Float, y0: Float, x1: Float, y1: Float) {
+        val a = x0.coerceIn(0f, 1f); val b = y0.coerceIn(0f, 1f); val c = x1.coerceIn(0f, 1f); val d = y1.coerceIn(0f, 1f)
+        if (c <= a || d <= b) return
+        glUseProgram(progId)
+        glUniform4f(uBox, a, b, c, d)
+        glBindVertexArray(quadVao)
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+        glBindVertexArray(0)
     }
 
     private fun drawQuad(progId: Int) {
@@ -465,13 +552,25 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
     }
 
     override fun stopped() {
-        // Textures belong to the GL context: drop the names. The decoded index stays, so coming
-        // back to this scene does not re-read the assets.
+        // Give the textures back (snappy plan v1: only dropping the names leaked ~45 MB of GPU
+        // memory per Jungle start, and a 1 GB HY300 then swapped). The decoded index stays, so
+        // coming back to this scene does not re-read the assets.
+        if (textures.isNotEmpty() && android.opengl.EGL14.eglGetCurrentContext() != android.opengl.EGL14.EGL_NO_CONTEXT) {
+            val ids = textures.values.filter { it != 0 }.toIntArray()
+            if (ids.isNotEmpty()) glDeleteTextures(ids.size, ids, 0)
+        }
         textures.clear()
+        if (cellIbo.isNotEmpty() && android.opengl.EGL14.eglGetCurrentContext() != android.opengl.EGL14.EGL_NO_CONTEXT) {
+            val ids = cellIbo.values.map { it.first }.toIntArray()
+            glDeleteBuffers(ids.size, ids, 0)
+        }
+        cellIbo.clear()
     }
 
     private companion object {
         const val GRID = 12
+        /** Texels a sampled mip level can spread alpha: level 5 (32 texels) and its bilinear tap. */
+        const val MIP_REACH = 40
 
         /** Glow colours (linear-ish RGB): warm torch, cool moonlight, green moss. */
         val GLOWS = arrayOf(
@@ -563,6 +662,16 @@ void main() {
     vec3 hi = max(col - 0.72, 0.0);
     col = min(col, vec3(0.72)) + 0.28 * (1.0 - exp(-hi / 0.28));
     o = vec4(max(col, 0.0), c.a);
+}"""
+
+        /** [QUAD_VS] over part of the frame only: `u_box` = x0, y0, x1, y1 (0..1, y up); same `v_p`. */
+        const val BOX_VS = """#version 300 es
+uniform vec4 u_box;
+out vec2 v_p;
+void main() {
+    vec2 q = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
+    v_p = mix(u_box.xy, u_box.zw, q);
+    gl_Position = vec4(v_p * 2.0 - 1.0, 0.0, 1.0);
 }"""
 
         const val QUAD_VS = """#version 300 es

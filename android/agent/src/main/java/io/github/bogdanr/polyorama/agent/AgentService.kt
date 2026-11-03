@@ -154,6 +154,10 @@ class AgentService : Service() {
     lateinit var journey: io.github.bogdanr.polyorama.agent.journey.JourneyService
         private set
 
+    /** Învățăm: the children's profiles, this unit's answer log, the wall's sessions (plan learn-v1). */
+    lateinit var learn: io.github.bogdanr.polyorama.agent.learn.LearnService
+        private set
+
     /** Connection diagnostics (plan connection-diagnostics v1): drops, router probe, incidents. */
     lateinit var net: NetMonitor
         private set
@@ -264,6 +268,7 @@ class AgentService : Service() {
         super.onCreate()
         bootT0 = SystemClock.elapsedRealtime(); bootLast = bootT0
         MainWatch.start()
+        Perf.watchActivities(application)
         bootMark("bootT0 = SystemClock.elapsedRealtime(); ")
         CrashLog.install(this)
         bootMark("CrashLog.install(this)")
@@ -409,6 +414,7 @@ class AgentService : Service() {
         bootMark("moods = mood.MoodStore(this).also { it.s")
         art = io.github.bogdanr.polyorama.agent.gallery.ArtStore(this).also { it.start() }
         bootMark("art = gallery.ArtStore(this).also { it.s")
+        paint.publishLater()
         room = RoomService(this).also { it.start() }
         bootMark("room = RoomService(this).also { it.start")
         // The remote's wall order and the menu's walls follow the room (room plan v7, S6).
@@ -436,6 +442,8 @@ class AgentService : Service() {
         bootMark("net = NetMonitor(this).also { it.start()")
         journey = io.github.bogdanr.polyorama.agent.journey.JourneyService(this).also { it.start() }
         bootMark("journey = journey.JourneyService(this).a")
+        learn = io.github.bogdanr.polyorama.agent.learn.LearnService(this).also { it.start() }
+        bootMark("learn = learn.LearnService(this).also {")
         registerReceiver(screenReceiver, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON)
         })
@@ -461,8 +469,8 @@ class AgentService : Service() {
         bootMark("kinectFx.start()")
         bluetooth.start()
         bootMark("bluetooth.start()")
-        io.github.bogdanr.polyorama.agent.audio.Volume.listen(this)
-        bootMark("audio.Volume.listen(this)")
+        io.github.bogdanr.polyorama.agent.audio.Volume.start(this)
+        bootMark("audio.Volume.start(this)")
         // A pad's PS button goes home / opens the quick menu over any app (Controller Live plan, CL2).
         io.github.bogdanr.polyorama.agent.gamepad.PadKeys.ensureEnabled(this)
         bootMark("gamepad.PadKeys.ensureEnabled(this)")
@@ -476,11 +484,13 @@ class AgentService : Service() {
         }, "pad-model").start()
         bootMark("}, pad-model).start()")
         io.github.bogdanr.polyorama.agent.audio.LowLatencyAudio.start(this)
+        HY450Radio.start() // snappy plan v1: Bluetooth-remote apps off, Wi-Fi low latency (HY450, root)
         bootMark("audio.LowLatencyAudio.start(this)")
         muse.start()
         bootMark("muse.start()")
         adult.start()
         bootMark("adult.start()")
+        io.github.bogdanr.polyorama.agent.launcher.MusicLibrary.warm(this) // snappy plan v1: Music opens without a scan
         booted = true
         instance = this
         profile.stop()

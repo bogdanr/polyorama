@@ -71,9 +71,14 @@ class RemoteNode(
 
     fun isActive(nowMs: Long) = activeWall(nowMs) == wall
 
-    /** A key heard by this unit's IR receiver. */
-    fun local(key: Key, repeat: Int, long: Boolean, nowMs: Long): Out {
-        val p = Press(wall, ++seq, key, repeat, nowMs, long)
+    /**
+     * A key heard by this unit's IR receiver. [tMs] is when the key happened (its input event time
+     * in shared time), not when the main thread got to it: every receiver hears the same press at
+     * once, and the pool merges the copies by this time (snappy plan v1, H1: a wall 230 ms behind
+     * turned each press into two).
+     */
+    fun local(key: Key, repeat: Int, long: Boolean, nowMs: Long, tMs: Long = nowMs): Out {
+        val p = Press(wall, ++seq, key, repeat, minOf(tMs, nowMs), long)
         val msg = Msg.KeyMsg(wall, p)
         val send = if (cluster) Out(send = listOf(msg, msg)) else Out()
         return send + handle(p, nowMs)
@@ -149,6 +154,14 @@ class RemoteNode(
     fun setLight(l: LightState, nowMs: Long): Out =
         write(Nav.light(if (isActive(nowMs)) mine() else state, wall, l, nowMs))
 
+    /**
+     * The room's volume (volume plan v2) from any wall: the web UI, the phone, HA, or the seed at start.
+     * Same value = nothing sent.
+     */
+    fun setVolume(v: RoomVolume, nowMs: Long): Out =
+        if (v.level == state.vol.level && v.muted == state.vol.muted) Out()
+        else write(Nav.volume(if (isActive(nowMs)) mine() else state, wall, v))
+
     /** A new menu layout (bar position, apps, floor, camera): the state is clamped to it. */
     fun relayout(l: Layout): Out {
         if (l == layout) return Out()
@@ -159,8 +172,11 @@ class RemoteNode(
 
     /** Carry the state over when the agent rebuilds the node after a settings change. */
     fun adopt(s: UiState) {
-        if (s.newerThan(state)) state = s.sanitized(layout)
+        if (s.newerThan(state)) state = keepVolume(s.sanitized(layout))
     }
+
+    /** A state from a peer on an older build has no volume: the room's level stays what it was. */
+    private fun keepVolume(s: UiState) = if (!s.vol.known && state.vol.known) s.copy(vol = state.vol) else s
 
     /**
      * Carry state, peer liveness and the input pool over from the node this one replaces. Without
@@ -208,7 +224,7 @@ class RemoteNode(
 
     private fun merge(s: UiState): Out {
         if (!s.newerThan(state)) return Out()
-        state = s.sanitized(layout) // from the network: never trust an index (phase P)
+        state = keepVolume(s.sanitized(layout)) // from the network: never trust an index (phase P)
         return Out(changed = true)
     }
 

@@ -1039,7 +1039,10 @@ class Bt(private val svc: AgentService) {
         AgentLog.add("bt: using $addr here")
         when (u.kind.link) {
             BtLink.GATT -> openGatt(d)
-            BtLink.MIDI -> { openMidi(d); watchMidi(d) }
+            // The watcher opens it the moment it is on; a blind open of a keyboard that is off made
+            // Android try a direct connection for 30 s, and on the HY450's shared radio that stalled
+            // Wi-Fi for every device at every start (snappy plan v1: 2 s pings after a boot).
+            BtLink.MIDI -> { watchMidi(d); if (leUp(addr) || !midiWatch.containsKey(addr)) openMidi(d) }
             BtLink.BOND -> if (d.bondState != BluetoothDevice.BOND_BONDED) waitForPairingMode(d) else {
                 // The projector it leaves lets go at about the same time: ask now and once more.
                 setState(addr, "connecting")

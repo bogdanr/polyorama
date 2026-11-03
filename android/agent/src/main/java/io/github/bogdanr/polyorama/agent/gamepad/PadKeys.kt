@@ -40,7 +40,7 @@ class PadKeys : AccessibilityService() {
     }
 
     override fun onKeyEvent(e: KeyEvent): Boolean {
-        val taken = !passThrough && key(this, e)
+        val taken = (!passThrough || e.keyCode in VOLUME) && key(this, e)
         // A release always goes on (but PS's, whose press never does): Android drops a release it never
         // saw pressed, while a press that went on and lost its release repeats for ever (Cross on p3 kept
         // "down" for 7 minutes, 2026-11-02, when the remote's wall changed between press and release).
@@ -80,6 +80,7 @@ class PadKeys : AccessibilityService() {
          * (Cross OK, Circle Back, Options menu, PS Home, R1 next wall) and nothing happens here.
          */
         private fun key(ctx: Context, e: KeyEvent): Boolean {
+            VOLUME[e.keyCode]?.let { return volume(it, e) }
             val mode = e.keyCode == KeyEvent.KEYCODE_BUTTON_MODE
             if (!mode && !fromPad(e)) return false
             val svc = AgentService.instance
@@ -97,6 +98,23 @@ class PadKeys : AccessibilityService() {
                 val why = try { svc.server?.padKey(k, repeat, long) ?: return@execute } catch (ex: Exception) { ex.message }
                 AgentLog.add("pad: ${k.name.lowercase()} for wall ${v.active + 1} not sent: $why")
             }
+            return true
+        }
+
+        /**
+         * The remote's volume keys (volume plan v2), from any remote, over any app: the room's
+         * volume, through the cluster remote like any key, so one IR press heard by three projectors
+         * is one step for all of them. Android never sees them (no per-projector change, no bar).
+         * Without the service (agent starting) they go on to Android as before.
+         */
+        private val VOLUME = mapOf(
+            KeyEvent.KEYCODE_VOLUME_UP to Key.VOL_UP, KeyEvent.KEYCODE_VOLUME_DOWN to Key.VOL_DOWN,
+            KeyEvent.KEYCODE_VOLUME_MUTE to Key.MUTE,
+        )
+
+        private fun volume(k: Key, e: KeyEvent): Boolean {
+            val svc = AgentService.instance ?: return false
+            if (e.action == KeyEvent.ACTION_DOWN) svc.cluster.local(k, e.repeatCount, e.isLongPress, e.eventTime)
             return true
         }
 

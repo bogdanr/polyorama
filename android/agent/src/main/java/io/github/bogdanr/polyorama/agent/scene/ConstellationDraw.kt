@@ -54,9 +54,8 @@ class ConstellationDraw(private val ctx: Context) : SceneDraw {
     private val def = Scenes.CONSTELLATION
 
     private var vao = 0
-    private var flyProg = 0
+    private val fly = io.github.bogdanr.polyorama.agent.scene.gfx.FlyStars()
     private var quadProg = 0
-    private val uf = HashMap<String, Int>()
     private val uq = HashMap<String, Int>()
 
     private var runKey = ""
@@ -88,8 +87,7 @@ class ConstellationDraw(private val ctx: Context) : SceneDraw {
         labels.clear(); orphans.clear()
         wantedP = emptyList(); wantedT = emptyList(); wantedF = emptyList()
         vao = Gfx.vao()
-        flyProg = Gl.program(Glsl.VS_FULL, FS_FLY)
-        for (n in listOf("u_res", "u_strip", "u_z", "u_density", "u_gain", "u_pull")) uf[n] = glGetUniformLocation(flyProg, n)
+        fly.created()
         quadProg = Gl.program(VS_QUAD, FS_QUAD)
         for (n in listOf("u_res", "u_quad", "u_mode", "u_alpha", "u_tint", "u_uv", "u_tex")) uq[n] = glGetUniformLocation(quadProg, n)
     }
@@ -255,16 +253,11 @@ class ConstellationDraw(private val ctx: Context) : SceneDraw {
             val most = j.perYear.values.maxOrNull()?.coerceAtLeast(1) ?: 1
             (j.perYear[year.first] ?: 0).toFloat() / most
         } else 0f
-        glDisable(GL_BLEND)
-        glUseProgram(flyProg)
-        glUniform2f(uf.getValue("u_res"), resW, resH)
-        glUniform3f(uf.getValue("u_strip"), s.x0.toFloat(), s.span.toFloat(), s.total.toFloat())
-        glUniform1f(uf.getValue("u_z"), (z / FlightPath.DEPTH).toFloat())
-        glUniform1f(uf.getValue("u_density"), 0.30f + 0.30f * fullness * sideA)
-        glUniform1f(uf.getValue("u_gain"), gain)
-        glUniform1f(uf.getValue("u_pull"), pull.toFloat())
+        if (io.github.bogdanr.polyorama.agent.scene.GpuTimer.mark("constellation:fly"))
+            fly.draw(resW, resH, s.x0.toFloat(), s.span.toFloat(), s.total.toFloat(), (z / FlightPath.DEPTH).toFloat(),
+                0.30f + 0.30f * fullness * sideA, gain, pull.toFloat())
+        io.github.bogdanr.polyorama.agent.scene.GpuTimer.mark("constellation:layers")
         glBindVertexArray(vao)
-        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
         count++
 
         glEnable(GL_BLEND)
@@ -623,44 +616,6 @@ class ConstellationDraw(private val ctx: Context) : SceneDraw {
 
         // Stars flown through: a few layers of procedural stars, each sliding from the far depth to
         // the camera as u_z grows, the vanishing point at the strip's centre (the middle wall).
-        const val FS_FLY = """#version 300 es
-precision highp float;
-uniform vec2 u_res;
-uniform vec3 u_strip;
-uniform float u_z;
-uniform float u_density;
-uniform float u_gain;
-uniform float u_pull;
-out vec4 o;
-""" + Glsl.LIB + """
-void main() {
-    vec2 uv = gl_FragCoord.xy / u_res;
-    vec2 P = vec2(u_strip.x + uv.x * u_strip.y - u_strip.z * 0.5, (uv.y - 0.5) * u_res.y * u_strip.y / u_res.x);
-    float pxPerUnit = u_res.x / u_strip.y;
-    vec3 c = vec3(0.004, 0.005, 0.012) * (1.0 - 0.5 * length(P));
-    const int N = 5;
-    for (int i = 0; i < N; i++) {
-        float fi = float(i) / float(N);
-        float d = fract(fi + u_z);
-        float layer = floor(fi + u_z) * float(N) + float(i);
-        float scale = mix(10.0, 0.45, d);
-        float fade = smoothstep(0.0, 0.3, d) * (1.0 - smoothstep(0.82, 1.0, d));
-        vec2 q = P * scale * 3.0 + vec2(hash11(layer) * 97.0, hash11(layer + 3.7) * 61.0);
-        vec2 cell = floor(q);
-        vec2 f = fract(q) - 0.5;
-        float hs = hash12(cell + layer * 13.1);
-        vec2 sp = (vec2(hash12(cell + 1.3), hash12(cell + 7.7)) - 0.5) * 0.7;
-        float cellPx = pxPerUnit / (scale * 3.0);
-        float dist = length(f - sp) * cellPx;
-        float r = mix(0.55, 2.6, d * d);
-        float on = step(1.0 - u_density, hs);
-        float b = on * fade * (0.35 + 0.65 * hash12(cell + 5.1)) * exp(-dist * dist / (r * r));
-        vec3 tint = mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.88, 0.72), hash12(cell + 9.3));
-        c += tint * b * (1.0 + 0.4 * u_pull);
-    }
-    o = vec4(finish(c * u_gain, gl_FragCoord.xy), 1.0);
-}"""
-
         // A quad over u_quad (x, y, w, h in px, y up).
         const val VS_QUAD = """#version 300 es
 uniform vec2 u_res;

@@ -202,6 +202,7 @@ class InstrumentHub(private val svc: AgentService) {
     @Volatile var hint = ""; private set
     @Volatile var focusedModule="main"; private set
     @Volatile var focusedEffect="delay"; private set
+    @Volatile var focusedMix="stereo"; private set
     @Volatile var focusedParameter = Parameter.ATTACK; private set
     @Volatile var selected = 0; private set
     val isControlWall get() = controlWall == svc.store.unitId
@@ -643,7 +644,7 @@ class InstrumentHub(private val svc: AgentService) {
         "sound_origin" to if(previewContext)PreviewSong.json(previewOrigin) else null,
         "preview" to previewContext,"preview_song" to if(previewContext)PreviewSong.json(session) else null,
         "demos" to if(previewContext)previewLibrary.demos()+PreviewJams.catalogue() else emptyList<Any>(),
-        "focused_module" to focusedModule,"focused_effect" to focusedEffect,
+        "focused_module" to focusedModule,"focused_effect" to focusedEffect,"focused_mix" to focusedMix,
         "output" to "room","bar_states" to timeline.barState(session,svc.showMs()),
         "voice_settings" to PreviewSong.settings(session),"can_undo" to history.canUndo,"can_redo" to history.canRedo,
         "controllers" to if(previewContext)controllers.snapshot() else emptyList<Any>(),
@@ -697,7 +698,7 @@ class InstrumentHub(private val svc: AgentService) {
         val pending=(o["pending"] as? Number)?.toInt()
         if(pending!=null && timeline.pending!=pending) timeline.request(pending,(o["switch_ms"] as Number).toLong()-1,new.bpm)
         if(previewContext)timeline.restoreBarState(o["bar_states"] as? List<*> ?: emptyList<Any>(),svc.showMs())
-        focusedModule=o["focused_module"] as? String ?: "main";focusedEffect=o["focused_effect"] as? String ?: "delay"
+        focusedModule=o["focused_module"] as? String ?: "main";focusedEffect=o["focused_effect"] as? String ?: "delay";focusedMix=o["focused_mix"] as? String ?: "stereo"
         view=o["view"] as? String ?: "jam"; selected=(o["selected"] as? Number)?.toInt()?.coerceIn(0,3) ?:0
         remoteControllerRules=(o["controllers"] as? List<*>)?.mapNotNull { raw ->val d=raw as? Map<*,*> ?: return@mapNotNull null;val id=d["id"] as? String ?: return@mapNotNull null;id to d }?.toMap().orEmpty()
         remoteControllerParts=(o["controllers"] as? List<*>)?.mapNotNull { raw -> val d=raw as? Map<*,*> ?: return@mapNotNull null
@@ -748,7 +749,11 @@ class InstrumentHub(private val svc: AgentService) {
             "controller_assign" -> { controllers.assign(q["id"].orEmpty(),int("target",-1).takeIf { it>=0 });syncControllerParts();persistControllers() }
             "controller_trigger" -> { controllers.trigger(q["id"].orEmpty(),q["stage"] ?: "learn");persistControllers() }
             "controller_action" -> { controllers.learnAction(q["id"].orEmpty(),q["control"]?.takeIf { it.isNotEmpty() });persistControllers() }
-            "focus" -> { focusedModule=q["module"] ?: "main";require(focusedModule in listOf("main","envelope","filter","voice","effects","mix"));focusedEffect=q["effect"] ?: "delay";require(focusedEffect in listOf("drive","chorus","delay","reverb"));view=q["view"]?.takeIf { it in listOf("jam","shape","compose") } ?: "shape";lastSync=0 }
+            "focus" -> {
+                val m=q["module"] ?: "main";val fx=q["effect"] ?: focusedEffect;val mix=q["mix"] ?: focusedMix
+                require(m in listOf("main","envelope","filter","voice","effects","mix"));require(fx in listOf("drive","chorus","delay","reverb"));require(mix in listOf("stereo","eq"))
+                focusedModule=m;focusedEffect=fx;focusedMix=mix;view=q["view"]?.takeIf { it in listOf("jam","shape","compose") } ?: "shape";lastSync=0
+            }
             "controller_learn" -> { controllers.learn(q["id"].orEmpty(),q["parameter"]?.takeIf { it.isNotEmpty() }?.let { Parameter.valueOf(it.uppercase()) });persistControllers() }
             "reset_sound" -> {
                 val scope=q["scope"] ?: "part";require(scope in listOf("part","all"))

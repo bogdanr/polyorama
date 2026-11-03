@@ -13,6 +13,7 @@ export const SECTIONS = [
     ['photos', 'FRAME', 'photos_title', 'library/photos.js', 'Photos'],
     ['stories', 'SPARK', 'ux_stories', 'play/journey.js', 'Journey'],
     ['games', 'PONG', 'web_games_title', 'play/games.js', 'Games'],
+    ['learn', 'SPARK', 'ux_learn', 'learn/learn.js', 'Learn'],
     ['light', 'SUN', 'light_title', 'play/light.js', 'Light'],
     ['shows', 'CLOCK', 'ux_shows', 'play/show.js', 'Show', { presetsOnly: true }],
     ['apps', 'APP', 'ux_apps', 'library/browse.js', 'Library', { category: 'app' }],

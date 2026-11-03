@@ -402,6 +402,26 @@ class RemoteNodeTest {
         nodes.forEach { assertEquals(1, it.activeWall(3000)) } // the stand-in stays the target
     }
 
+    /**
+     * Snappy plan v1, H1: one remote press, heard by every receiver at once, reached a busy wall's
+     * main thread 230 ms late and counted twice. Stamped with the key's own time it is one press;
+     * stamped with the late handling time (the old behaviour) it is two.
+     */
+    @Test
+    fun aPressHandledLateOnABusyWallStillCountsOnce() {
+        for ((stampLate, presses) in listOf(false to 1, true to 2)) {
+            val nodes = List(3) { RemoteNode(it, layout) }
+            val bus = Bus(nodes)
+            bus.tick(0)
+            val key = 1000L
+            bus.run(1, nodes[1].local(Key.RIGHT, 0, false, key + 5, key), key + 5) // the active wall, on time
+            bus.run(0, nodes[0].local(Key.RIGHT, 0, false, key + 20, key), key + 20)
+            val late = key + 230 // wall 2's main thread was busy
+            bus.run(2, nodes[2].local(Key.RIGHT, 0, false, late, if (stampLate) late else key), late)
+            nodes.forEach { assertEquals(presses, it.state.focusOn(0), "stampLate=$stampLate") }
+        }
+    }
+
     /** p2, 2026-10-12: closing Settings rebuilt the node, which forgot its peers and grabbed the menu. */
     @Test
     fun aRebuiltNodeKeepsItsPeersAndDoesNotTakeOver() {

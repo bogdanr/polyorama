@@ -47,19 +47,42 @@ try:
   assert js("fetch('/api/instrument').then(r=>r.json()).then(s=>JSON.stringify(s.session.patterns))")==before_notes
   assert js('document.querySelector("#menuButton").getBoundingClientRect().right<=innerWidth')
   click('.module-buttons [data-value=effects]')
-  assert js('document.querySelectorAll(".effect-row").length')==4
-  click('[data-effect=chorus] .effect-button')
-  assert js('document.querySelector("[data-effect=chorus]").classList.contains("focused")')
-  assert js('(()=>{const a=document.querySelector("[data-effect=chorus] .effect-button").getBoundingClientRect(),b=document.querySelector("[data-fx=chorus]").getBoundingClientRect();return Math.abs(a.y+a.height/2-b.y-b.height/2)<3})()')
+  assert js('document.querySelectorAll(".effect-tab").length')==4
+  assert js('document.querySelectorAll(".fx-power").length')==1
+  assert js('document.querySelectorAll("[data-fx]").length')==1
+  assert js('document.querySelectorAll("#workspace .dial").length')==0
+  click('[data-effect=chorus]')
+  assert js('document.querySelector("[data-effect=chorus]").classList.contains("active")')
   assert js('document.querySelectorAll("[data-fx=chorus] path").length')>=4
-  c.shot(str(out/(name+'-effects-layout.png')))
-  print(name,'effect bounds',js('JSON.stringify({controls:document.querySelector(".effect-controls").getBoundingClientRect().bottom,keyboard:document.querySelector(".playing").getBoundingClientRect().top,hidden:document.querySelector(".playing").hidden,transport:document.querySelector(".transport").getBoundingClientRect().top})'),str(out),flush=True)
-  assert js('document.querySelector(".effect-controls").getBoundingClientRect().bottom <= (document.querySelector(".playing").hidden ? document.querySelector(".transport").getBoundingClientRect().top : document.querySelector(".playing").getBoundingClientRect().top)')
+  assert js('document.querySelector(".playable-graphic").getBoundingClientRect().bottom <= (document.querySelector(".playing").hidden ? document.querySelector(".transport").getBoundingClientRect().top : document.querySelector(".playing").getBoundingClientRect().top)'),name
+  def param(key):return js("fetch('/api/instrument').then(r=>r.json()).then(s=>s.session.parts[1].parameters["+json.dumps(key)+"]??({eq_low:.5,eq_mid:.5,eq_high:.5,pan:.5,level:.65,chorus:0,delay:0,feedback:.3}["+json.dumps(key)+"]))")
+  def gesture(dx,dy,x=.5):
+   rect=js('(()=>{const r=document.querySelector(".graphic-pad").getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height}})()')
+   sx=rect['x']+rect['w']*x;sy=rect['y']+rect['h']*.5;ex=sx+rect['w']*dx;ey=sy+rect['h']*dy
+   if name=='phone':
+    c.call('Input.dispatchTouchEvent',dict(type='touchStart',touchPoints=[dict(id=9,x=sx,y=sy)]));c.call('Input.dispatchTouchEvent',dict(type='touchMove',touchPoints=[dict(id=9,x=ex,y=ey)]));c.call('Input.dispatchTouchEvent',dict(type='touchEnd',touchPoints=[]))
+   else:
+    c.call('Input.dispatchMouseEvent',dict(type='mousePressed',x=sx,y=sy,button='left',buttons=1,clickCount=1));c.call('Input.dispatchMouseEvent',dict(type='mouseMoved',x=ex,y=ey,button='left',buttons=1));c.call('Input.dispatchMouseEvent',dict(type='mouseReleased',x=ex,y=ey,button='left',buttons=0,clickCount=1))
+   c.pump(.35)
+  before=param('chorus');gesture(.08,0);assert param('chorus')>before
   c.shot(str(out/(name+'-chorus.png')))
-  before=js('document.querySelector("[data-fx=chorus] .wet").getAttribute("d")')
-  js("document.querySelector('[data-parameter=chorus]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp'}))");c.pump(.3)
-  assert before!=js('document.querySelector("[data-fx=chorus] .wet").getAttribute("d")')
-  click('[data-effect=delay] .effect-button');assert js('!!document.querySelector("[data-parameter=feedback]")')
+  click('[data-effect=delay]');before=[param('delay'),param('feedback')];gesture(.06,-.06)
+  assert param('delay')>before[0] and param('feedback')>before[1]
+  amount=param('delay');click('.fx-power');assert js('document.querySelector(".playable-graphic").classList.contains("bypassed")');assert param('delay')==amount;click('.fx-power')
+  click('.module-buttons [data-value=mix]');click('.subtabs button:nth-child(2)')
+  for key in ['eq_low','eq_mid','eq_high']:js('document.querySelector("[data-parameter='+key+']").dispatchEvent(new MouseEvent("dblclick"))')
+  c.pump(.35)
+  assert js('[...document.querySelectorAll("#diagram .response-dot")].every(n=>+n.getAttribute("cy")===120)')
+  assert js('document.querySelector("#diagram .response").getBBox().height')==0
+  for key,event in [('eq_low','Home'),('eq_mid','End'),('eq_high','Home')]:js('document.querySelector("[data-parameter='+key+']").dispatchEvent(new KeyboardEvent("keydown",{key:"'+event+'"}))')
+  c.pump(.35)
+  assert js('(()=>{const b=document.querySelector("#diagram .response").getBBox();return b.y>=39.99&&b.y+b.height<=200.01})()')
+  before=[param('eq_low'),param('eq_mid'),param('eq_high')];gesture(0,-.06,.17)
+  assert param('eq_low')>before[0] and param('eq_mid')==before[1] and param('eq_high')==before[2]
+  c.shot(str(out/(name+'-equalizer.png')))
+  click('.subtabs button:first-child');before=[param('pan'),param('level')];gesture(.04,-.04)
+  assert param('pan')>before[0] and param('level')>before[1]
+  assert js('document.querySelectorAll("#workspace .dial").length')==0
   click('.module-buttons [data-value=voice]');assert js('document.querySelectorAll(".voice-modes button").length')==3
   click('.voice-modes [data-value=legato]');assert js('!!document.querySelector("[data-parameter=glide_ms]")')
   click('.module-buttons [data-value=envelope]');assert js('document.querySelectorAll("#diagram .target").length')==4

@@ -86,7 +86,23 @@ class MusicLibrary private constructor(val dir: File, val visuals: List<MusicSyn
             return f.takeIf { it.canonicalPath.startsWith(dir.canonicalPath + File.separator) }
         }
 
-        fun load(ctx: Context): MusicLibrary {
+        /**
+         * The library, scanned once and kept (snappy plan v1: the scan walks every visual and took
+         * up to 1.4 s on the main thread each time Music opened). Writers call [invalidate].
+         */
+        @Volatile private var cached: MusicLibrary? = null
+
+        fun invalidate() { cached = null }
+
+        fun load(ctx: Context): MusicLibrary = cached ?: scan(ctx).also { cached = it }
+
+        /** Scans in the background (the agent's boot), so the first Music open finds it ready. */
+        fun warm(ctx: Context) {
+            val app = ctx.applicationContext
+            kotlin.concurrent.thread(name = "music-scan", isDaemon = true) { runCatching { load(app) } }
+        }
+
+        private fun scan(ctx: Context): MusicLibrary {
             val dir = MusicActivity.presetDir(ctx).apply { mkdirs() }
             installStarter(ctx, dir)
             val files = dir.walkTopDown().filter { it.isFile && it.name.endsWith(".milk", ignoreCase = true) }
@@ -108,6 +124,7 @@ class MusicLibrary private constructor(val dir: File, val visuals: List<MusicSyn
             val text = try { MusicSync.withMood(cat.takeIf { it.isFile }?.readText(), file, mood) }
                 catch (e: IllegalArgumentException) { return Moved(e.message ?: "mood") }
             cat.writeText(text)
+            invalidate()
             if (!everywhere) return Moved(null)
             val q = "/api/music/mood?file=" + java.net.URLEncoder.encode(file, "UTF-8") + "&mood=" + mood
             val out = java.util.concurrent.ConcurrentHashMap<String, Int>()

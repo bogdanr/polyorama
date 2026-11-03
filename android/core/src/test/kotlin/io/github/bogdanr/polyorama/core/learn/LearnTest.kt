@@ -1,0 +1,479 @@
+package io.github.bogdanr.polyorama.core.learn
+
+import io.github.bogdanr.polyorama.core.learn.body.Lanes
+import io.github.bogdanr.polyorama.core.learn.body.Line
+import io.github.bogdanr.polyorama.core.photos.Rng
+import java.time.ZoneId
+import java.util.Random
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class LearnTest {
+    private val zone = ZoneId.of("Europe/Bucharest")
+    private val day = 86_400_000L
+    private val t0 = 1_793_600_000_000L // 2026-11-02
+
+    // --- Round: a point only for a right first try (owner, 2026-11-02) ---
+
+    @Test fun allRightFillsEveryDot() {
+        val r = Round(8, redo = true)
+        repeat(8) {
+            assertEquals(Attempt.FIRST, r.attempt)
+            assertEquals(Round.Outcome.POINT, r.answer(true))
+            r.advance()
+        }
+        assertTrue(r.done)
+        assertEquals(8, r.points)
+        assertEquals(8, r.steps)
+        assertTrue(r.learned.isEmpty() && r.later.isEmpty())
+    }
+
+    @Test fun aWrongAnswerNeverGetsThePoint() {
+        val r = Round(8, redo = true)
+        assertEquals(Round.Outcome.MODEL, r.answer(false))
+        assertEquals(Round.Mark.MISS, r.mark(0))
+        assertTrue(r.advance())
+        // "Acum tu!": the same item at once, the cards moved, never a point.
+        assertEquals(0, r.step.item)
+        assertEquals(Attempt.AGAIN, r.attempt)
+        assertEquals(1, r.shift)
+        assertEquals(Round.Outcome.RIGHT_AGAIN, r.answer(true))
+        assertEquals(Round.Mark.MISS, r.mark(0))
+        r.advance()
+        // Three other items, then the retest.
+        for (k in 1..3) {
+            assertEquals(k, r.step.item)
+            assertEquals(Round.Outcome.POINT, r.answer(true))
+            r.advance()
+        }
+        assertEquals(0, r.step.item)
+        assertTrue(r.step.retest)
+        assertEquals(Attempt.RETEST, r.attempt)
+        assertEquals(2, r.shift)
+        assertEquals(Round.Outcome.LEARNED, r.answer(true))
+        assertEquals(Round.Mark.MISS, r.mark(0))
+        r.advance()
+        while (!r.done) { r.answer(true); r.advance() }
+        assertEquals(7, r.points)
+        assertEquals(listOf(0), r.learned)
+        assertTrue(r.later.isEmpty())
+        assertEquals(9, r.steps)
+    }
+
+    @Test fun stillWrongAfterTheModelMovesOnWithoutALoop() {
+        val r = Round(8, redo = true)
+        r.answer(false); r.advance()
+        assertEquals(Round.Outcome.SHOWN, r.answer(false))
+        assertTrue(r.advance())
+        assertEquals(1, r.step.item)
+        assertEquals(Attempt.FIRST, r.attempt)
+    }
+
+    @Test fun aMissNearTheEndWaitsForNextTime() {
+        val r = Round(4, redo = true)
+        repeat(2) { r.answer(true); r.advance() }
+        // Item 2: only one item left after it, too close for a retest.
+        r.answer(false); r.advance(); r.answer(true); r.advance()
+        r.answer(true); r.advance()
+        assertTrue(r.done)
+        assertEquals(listOf(2), r.later)
+        assertEquals(3, r.points)
+        assertEquals(4, r.steps)
+    }
+
+    @Test fun aMissedRetestComesBackNextTime() {
+        val r = Round(8, redo = false)
+        r.answer(false); r.advance() // Drumul: no redo, straight on
+        assertEquals(1, r.step.item)
+        repeat(3) { r.answer(true); r.advance() }
+        assertTrue(r.step.retest)
+        assertEquals(Round.Outcome.MODEL, r.answer(false))
+        r.advance()
+        assertFalse(r.step.retest)
+        while (!r.done) { r.answer(true); r.advance() }
+        assertEquals(listOf(0), r.later)
+        assertEquals(7, r.points)
+    }
+
+    @Test fun theRightCardMovesOnEveryRetry() {
+        val items = MathFacts.candidates(MathSkill.ADD20, Rng(1))
+        for (it in items) {
+            val at = (0..2).map { s -> it.shown(s).indexOf(it.answer) }
+            assertEquals(3, at.toSet().size, it.key)
+        }
+    }
+
+    // --- Elo ---
+
+    @Test fun eloScoreAndExpectation() {
+        assertEquals(0.0, Elo.score(true, 20_000, 20_000))
+        assertEquals(0.5, Elo.score(true, 10_000, 20_000), 1e-9)
+        assertEquals(-0.9, Elo.score(false, 2_000, 20_000), 1e-9)
+        assertEquals(0.0, Elo.expected(0.0), 1e-12)
+        var prev = -1.0
+        for (k in -40..40) {
+            val e = Elo.expected(k / 10.0)
+            assertTrue(e > prev && abs(e) < 1)
+            prev = e
+        }
+        // Continuous through the series/closed-form switch.
+        assertEquals(Elo.expected(0.00099), Elo.expected(0.00101), 1e-5)
+        assertEquals(0.8, Elo.pRight(Elo.TARGET_DELTA), 1e-12)
+    }
+
+    @Test fun eloFindsALearnersLevel() {
+        // Unbiased, and within ~0.23 logits (±4-5 % of P around 0.8) after 150 answers: enough to pick items.
+        val err = (1L..20L).map { seed ->
+            val rnd = Random(seed)
+            val trueTheta = 1.0
+            val child = Elo.Rating(Elo.TARGET_DELTA)
+            val est = ArrayList<Double>()
+            repeat(150) { k ->
+                val beta = rnd.nextGaussian() * 0.6 - 0.3
+                val item = Elo.Rating(beta, n = 40)
+                val (ok, rt) = simulate(trueTheta - beta, 15_000, rnd)
+                Elo.update(child, item, ok, rt, 15_000)
+                if (k >= 100) est += child.value
+            }
+            est.average() - trueTheta
+        }
+        val bias = err.average()
+        val rmse = kotlin.math.sqrt(err.map { it * it }.average())
+        assertTrue(abs(bias) < 0.1 && rmse < 0.3, "bias $bias, rmse $rmse")
+    }
+
+    // --- Composer + Progress: success stays near 80 % ---
+
+    @Test fun roundsKeepSuccessNearTarget() {
+        for (trueTheta in listOf(0.8, 1.6)) {
+            val rnd = Random(7)
+            val p = Progress(zone)
+            var seq = 0L
+            var right = 0
+            var total = 0
+            for (round in 0 until 40) {
+                val now = t0 + round * 3 * 3_600_000L
+                val kid = p.kids["k1"]
+                val items = Composer.round(MathSkill.MUL, kid, 3, p, Rng(round.toLong()), now)
+                assertEquals(Composer.PICK_SIZE, items.size)
+                assertEquals(items.size, items.map { it.key }.toSet().size)
+                for ((i, it) in items.withIndex()) {
+                    val beta = p.beta(it.key, it.beta)
+                    val (ok, rt) = simulate(trueTheta - beta, MathSkill.MUL.deadlineMs, rnd)
+                    p.add("w", Rec.Ans(++seq, Answer(now + i * 10_000, "k1", "mul", it.key, if (ok) it.answer else "?", ok, rt, MathSkill.MUL.deadlineMs, Attempt.FIRST, Input.REMOTE)))
+                    if (round >= 10) { total++; if (ok) right++ }
+                }
+            }
+            val rate = right.toDouble() / total
+            assertTrue(rate in 0.72..0.88, "θ $trueTheta: success $rate")
+        }
+    }
+
+    @Test fun suggestAlternatesTracksAndStartsAtTheGrade() {
+        val p = Progress(zone)
+        assertEquals(listOf(MathSkill.BOND10, MathSkill.LINE20), Composer.suggest(null, 1))
+        assertEquals(listOf(MathSkill.ADDSUB100, MathSkill.LINE1000), Composer.suggest(null, 3))
+        p.add("w", Rec.RoundEnd(1, t0, "k", "bond10", 8, 8, true))
+        assertEquals(listOf(MathSkill.LINE20, MathSkill.BOND10), Composer.suggest(p.kids["k"], 1))
+        p.add("w", Rec.RoundEnd(2, t0 + 1, "k", "line20", 1, 2, false))
+        assertEquals(1, p.kids["k"]!!.days.values.single().rounds)
+        assertEquals(9, p.kids["k"]!!.days.values.single().points)
+        // The third grader's path keeps the times tables.
+        assertTrue(MathSkill.MUL in MathSkill.path(3) && MathSkill.DIV in MathSkill.path(4))
+        assertFalse(MathSkill.BOND10 in MathSkill.path(3))
+    }
+
+    @Test fun owedItemsComeFirstAndReviewsJoinAlegeRounds() {
+        val p = Progress(zone)
+        var seq = 0L
+        // Master bond10 by test-out: 12 right first tries.
+        MathFacts.candidates(MathSkill.BOND10, Rng(3)).take(9).forEachIndexed { i, it ->
+            p.add("w", Rec.Ans(++seq, Answer(t0 + i * 1000, "k", "bond10", it.key, it.answer, true, 2000, 12_000, Attempt.FIRST, Input.REMOTE)))
+        }
+        repeat(3) { i -> p.add("w", Rec.Ans(++seq, Answer(t0 + 20_000 + i * 1000, "k", "bond10", "bond10:${i + 1}", "x", true, 2000, 12_000, Attempt.FIRST, Input.REMOTE))) }
+        assertTrue(p.kids["k"]!!.skill("bond10")!!.mastered)
+        // add10: 7 + 2 missed on the first try and not got since.
+        p.add("w", Rec.Ans(++seq, Answer(t0 + 40_000, "k", "add10", "add10:7+2", "8", false, 4000, 12_000, Attempt.FIRST, Input.REMOTE)))
+        val now = t0 + 2 * 3_600_000L
+        val items = Composer.round(MathSkill.ADD10, p.kids["k"], 1, p, Rng(9), now)
+        assertEquals(8, items.size)
+        assertTrue(items.any { it.key == "add10:7+2" })
+        assertTrue(items.any { it.skill == "bond10" })
+        assertEquals("add10", items.first().skill)
+        assertEquals("add10", items.last().skill)
+    }
+
+    // --- MathFacts ---
+
+    @Test fun everyItemIsRightAndWrittenAsAtSchool() {
+        val rng = Rng(11)
+        for (skill in MathSkill.entries) {
+            val items = MathFacts.candidates(skill, rng, 200)
+            assertTrue(items.size >= 9, skill.id)
+            for (it in items) {
+                assertEquals(skill.id, it.skill)
+                assertFalse(Regex("[şţŞŢ]").containsMatchIn(it.how + it.prompt + skill.title), it.key)
+                assertFalse(it.prompt.contains('-'), "minus sign in ${it.key}")
+                assertTrue(it.how.contains(it.answer.substringBefore(' ')), "how of ${it.key}: ${it.how}")
+                val back = assertNotNull(MathFacts.byKey(it.key, Rng(5)), it.key)
+                assertEquals(it.answer, back.answer)
+                assertEquals(it.prompt, back.prompt)
+                if (skill.format == Format.WALK) {
+                    val l = assertNotNull(it.line)
+                    assertTrue(it.right("${l.target + l.near}") && !it.right("${l.target + l.near + 1}"))
+                    continue
+                }
+                assertEquals(3, it.choices.size, it.key)
+                assertEquals(3, it.choices.toSet().size, it.key)
+                assertTrue(it.answer in it.choices, it.key)
+                assertTrue(it.right(it.answer) && it.choices.count { c -> it.right(c) } == 1, it.key)
+                assertEquals(value(it.prompt, it.answer), it.answer, it.key)
+            }
+        }
+    }
+
+    @Test fun skillsStayInTheirRanges() {
+        val rng = Rng(12)
+        fun nums(s: String) = Regex("\\d+").findAll(s).map { it.value.toInt() }.toList()
+        for (it in MathFacts.candidates(MathSkill.ADD20, rng)) assertTrue(it.answer.toInt() in 11..18)
+        for (it in MathFacts.candidates(MathSkill.SUB20, rng)) {
+            val (a, b) = nums(it.prompt)
+            assertTrue(a % 10 < b && it.answer.toInt() in 2..9, it.key)
+        }
+        for (it in MathFacts.candidates(MathSkill.ADDSUB100, rng, 300)) assertTrue(it.answer.toInt() in 1..99, it.key)
+        for (it in MathFacts.candidates(MathSkill.ADDSUB1000, rng, 300)) assertTrue(it.answer.toInt() in 10..990, it.key)
+        for (it in MathFacts.candidates(MathSkill.DIVREM, rng, 300)) {
+            val (a, b) = nums(it.prompt)
+            val (q, r) = nums(it.answer)
+            assertTrue(r in 1 until b && q * b + r == a && a <= 99, it.key)
+        }
+        assertEquals("7 + 3 = 10, apoi 10 + 5 = 15", MathFacts.byKey("add20:7+8", rng)!!.how)
+        assertEquals("15 − 5 = 10, apoi 10 − 4 = 6", MathFacts.byKey("sub20:15-9", rng)!!.how)
+        assertTrue((0L..20L).any { MathFacts.byKey("addsub100:52-17", Rng(it))!!.choices.contains("45") })
+        assertNull(MathFacts.byKey("div:55/8", rng))
+        assertNull(MathFacts.byKey("nope:1", rng))
+    }
+
+    @Test fun theRightCardIsNotGivenAwayByItsSize() {
+        for (skill in listOf(MathSkill.ADD20, MathSkill.SUB10, MathSkill.MUL, MathSkill.ADDSUB100)) {
+            val ranks = IntArray(3)
+            // 0 and 1 can only be the smallest card (no negative cards): the rest must not tell.
+            for (seed in 0L until 30L) for (it in MathFacts.candidates(skill, Rng(seed), 40).filter { it.answer.toInt() >= 2 }) {
+                ranks[it.choices.map(String::toInt).sorted().indexOf(it.answer.toInt())]++
+            }
+            val n = ranks.sum().toDouble()
+            assertTrue(ranks.all { it / n > 0.25 }, "${skill.id}: smallest/middle/largest ${ranks.toList()}")
+        }
+    }
+
+    // --- Log + replay ---
+
+    @Test fun logLinesRoundTrip() {
+        val recs = listOf(
+            Rec.Ans(1, Answer(t0, "c1", "add20", "add20:7+8", "15", true, 2345, 15_000, Attempt.RETEST, Input.KINECT)),
+            Rec.Start(2, t0, "c1", "wall"),
+            Rec.End(3, t0, "c1", 600_000, 4),
+            Rec.RoundEnd(4, t0, "c1", "add20", 7, 9, false),
+            Rec.Height(5, t0, "c1", 131),
+            Rec.Signal(6, t0, "c1", "first_move", 2100),
+        )
+        for (r in recs) assertEquals(r, LogCodec.decode(LogCodec.encode(r)))
+        assertEquals("a b", (LogCodec.decode(LogCodec.encode(Rec.Start(1, t0, "c1", "a\tb"))) as Rec.Start).source)
+        for (bad in listOf("", "# header", "Z\t1\t2\tc", "A\t1\t2\tc1\tadd20", "A\tx\t2\tc1\ta\tb\tc\t1\t1\t1\tf\tr")) assertNull(LogCodec.decode(bad), bad)
+    }
+
+    @Test fun replayIsOrderFreeIdempotentAndIncremental() {
+        val rnd = Random(3)
+        val lines = ArrayList<Pair<String, Rec>>()
+        for (w in listOf("unitA.1", "unitB.1")) {
+            var seq = 0L
+            repeat(120) { k ->
+                val t = t0 + k * 47_000L + (if (w == "unitB.1") 13_000 else 0)
+                val item = "add20:${2 + rnd.nextInt(8)}+9"
+                lines += w to Rec.Ans(++seq, Answer(t, if (k % 3 == 0) "c2" else "c1", "add20", item, "?", rnd.nextInt(10) < 8, 1000L + rnd.nextInt(9000), 15_000,
+                    if (k % 7 == 0) Attempt.AGAIN else Attempt.FIRST, Input.REMOTE))
+                if (k % 8 == 7) lines += w to Rec.RoundEnd(++seq, t + 1, "c1", "add20", 6, 8, true)
+            }
+        }
+        val full = Progress.rebuild(lines, zone)
+        val shuffled = lines.shuffled(Random(9))
+        assertEquals(fingerprint(full), fingerprint(Progress.rebuild(shuffled, zone)))
+        assertEquals(fingerprint(full), fingerprint(Progress.rebuild(lines + lines.take(50), zone)))
+        // In order, one at a time, equals the full rebuild; a duplicate is a no-op; an older line asks for a rebuild.
+        val inc = Progress(zone)
+        for ((w, r) in lines.sortedWith(Progress.ORDER)) assertEquals(Progress.Added.OK, inc.add(w, r))
+        assertEquals(fingerprint(full), fingerprint(inc))
+        val (w0, r0) = lines.first()
+        assertEquals(Progress.Added.DUP, inc.add(w0, r0))
+        assertEquals(Progress.Added.OLDER, inc.add("unitC.1", Rec.Start(1, t0, "c1", "wall")))
+    }
+
+    @Test fun aRedoNeverMovesTheRatingsAndMasteryNeedsTwoDays() {
+        val p = Progress(zone)
+        var seq = 0L
+        p.add("w", Rec.Ans(++seq, Answer(t0, "c", "mul", "mul:7x8", "54", false, 3000, 15_000, Attempt.FIRST, Input.REMOTE)))
+        val theta = p.kids["c"]!!.skill("mul")!!.theta.value
+        val beta = p.items["mul:7x8"]!!.value
+        p.add("w", Rec.Ans(++seq, Answer(t0 + 5000, "c", "mul", "mul:7x8", "56", true, 1500, 15_000, Attempt.AGAIN, Input.REMOTE)))
+        assertEquals(theta, p.kids["c"]!!.skill("mul")!!.theta.value)
+        assertEquals(beta, p.items["mul:7x8"]!!.value)
+        assertTrue("mul:7x8" in p.kids["c"]!!.skill("mul")!!.owed)
+        p.add("w", Rec.Ans(++seq, Answer(t0 + 60_000, "c", "mul", "mul:7x8", "56", true, 2500, 15_000, Attempt.RETEST, Input.REMOTE)))
+        assertFalse("mul:7x8" in p.kids["c"]!!.skill("mul")!!.owed)
+        // 25 more first tries, 24 right, all on one day: not mastered (no test-out after the miss, one day only).
+        repeat(25) { k ->
+            p.add("w", Rec.Ans(++seq, Answer(t0 + 120_000 + k * 1000, "c", "mul", "mul:${2 + k % 9}x3", "x", k != 4, 2000, 15_000, Attempt.FIRST, Input.REMOTE)))
+        }
+        assertFalse(p.kids["c"]!!.skill("mul")!!.mastered)
+        repeat(5) { k ->
+            p.add("w", Rec.Ans(++seq, Answer(t0 + day + k * 1000, "c", "mul", "mul:${2 + k}x4", "x", true, 2000, 15_000, Attempt.FIRST, Input.REMOTE)))
+        }
+        assertTrue(p.kids["c"]!!.skill("mul")!!.mastered)
+    }
+
+    // --- Child profile ---
+
+    @Test fun childProfileRoundTrips() {
+        val c = Child("abc123", "  Ana   Maria ", 1, 0).let { it.copy(name = Child.cleanName(it.name)!!) }
+            .withStature(t0, 124).withStature(t0 + 40 * day, 125)
+        assertEquals("Ana Maria", c.name)
+        assertEquals(c, Child.decode("abc123", c.encode()))
+        assertNull(Child.decode("abc123", "grade=1"))
+        assertNull(Child.decode("UPPER", c.encode()))
+        // One sample a day, at most twelve.
+        var d = c
+        repeat(20) { d = d.withStature(t0 + 100 * day + it * day, 126) }
+        assertEquals(Child.MAX_STATURE, d.stature.size)
+        assertEquals(1, d.withStature(t0 + 100 * day + 19 * day + 3600_000, 127).stature.count { it.tMs / day == (t0 + 119 * day) / day })
+    }
+
+    // --- Recogniser ---
+
+    @Test fun recogniserNeverPicksTheWrongChild() {
+        val rnd = Random(4)
+        var a = Child("kida", "A", 1, 0)
+        var b = Child("kidb", "B", 3, 1)
+        var auto = 0
+        var wrong = 0
+        var asked = 0
+        for (dayN in 0 until 540) {
+            val now = t0 + dayN * day
+            val trueA = 124.0 + 6.5 * dayN / 365.25
+            val trueB = 139.0 + 5.5 * dayN / 365.25
+            for ((who, h) in listOf("kida" to trueA, "kidb" to trueB)) {
+                val g = Recogniser.guess(h + rnd.nextGaussian() * 2.0, listOf(a, b), now)
+                when (g.kind) {
+                    Recogniser.Kind.AUTO -> { auto++; if (g.best != who) wrong++ }
+                    else -> asked++
+                }
+                // The child confirms (auto or on the two-card screen) about once a month.
+                if (dayN % 30 == 0) {
+                    val cm = (h + rnd.nextGaussian() * 1.0).toInt()
+                    if (who == "kida") a = a.withStature(now, cm) else b = b.withStature(now, cm)
+                }
+            }
+        }
+        assertEquals(0, wrong)
+        assertTrue(auto >= 0.9 * (auto + asked), "auto $auto of ${auto + asked}")
+        val g = Recogniser.guess(178.0, listOf(a, b), t0 + 540 * day)
+        assertEquals(Recogniser.Kind.ADULT, g.kind)
+        assertEquals(Recogniser.Kind.ASK, Recogniser.guess(131.0, listOf(a, b, Child("kidc", "C", 2, 2)), t0).kind)
+    }
+
+    // --- Body: lanes and the line ---
+
+    @Test fun lanesFocusWithoutFlickerAndCommitOnlyOnAJump() {
+        val lanes = Lanes(Lanes.even(-0.9f, 0.9f, 3))
+        val edge = lanes.run { -0.3f }
+        var t = 0L
+        val rnd = Random(2)
+        lanes.arm(0)
+        // Standing on the left edge, 3 cm jitter: one focus, never a change.
+        var changes = 0
+        var last = -2
+        repeat(90) {
+            lanes.move(edge + (rnd.nextFloat() - 0.5f) * 0.06f, false, t)
+            if (lanes.focus != last) { changes++; last = lanes.focus }
+            t += 33
+        }
+        assertEquals(1, changes)
+        // Standing still answers nothing: only a take-off does.
+        val f = lanes.focus
+        assertEquals(f, lanes.takeoff(t))
+        // One commit per question.
+        assertEquals(-1, lanes.takeoff(t + 500))
+        // A new question needs its own dwell first.
+        lanes.arm(t + 600)
+        assertEquals(-1, lanes.takeoff(t + 700))
+        // Running from the left card to the right one and jumping on arrival: no answer.
+        t += 1000
+        lanes.arm(t)
+        var x = -0.8f
+        while (x < 0.7f) { lanes.move(x, false, t); x += 0.08f; t += 33 }
+        assertEquals(2, lanes.focus)
+        assertEquals(-1, lanes.takeoff(t))
+        // Settled there: the jump answers.
+        repeat(12) { lanes.move(0.7f, it > 8, t); t += 33 }
+        assertTrue(lanes.dip)
+        assertEquals(2, lanes.takeoff(t))
+    }
+
+    @Test fun lineAnswersWhereTheChildStoodBeforeTheJump() {
+        val line = Line(-1.5f, 1.5f, 0, 100)
+        assertEquals(0, line.valueAt(-2f))
+        assertEquals(50, line.valueAt(0f))
+        assertEquals(100, line.valueAt(1.6f))
+        assertNull(line.takeoff(1000))
+        line.arm(0)
+        var t = 0L
+        // Walks to 73 (x = 0.69), waits, crouches (the pelvis dips forward a little), jumps.
+        var x = -1.0f
+        while (x < 0.69f) { line.move(x, t); x += 0.05f; t += 33 }
+        repeat(20) { line.move(0.69f, t); t += 33 }
+        repeat(3) { line.move(0.72f, t); t += 33 }
+        assertEquals(73, line.takeoff(t))
+        assertNull(line.takeoff(t + 100))
+    }
+
+    // --- helpers ---
+
+    /** A right/wrong answer and a time drawn from the speed-accuracy model at Δ (P(right) = logistic Δ). */
+    private fun simulate(delta: Double, deadlineMs: Long, rnd: Random): Pair<Boolean, Long> {
+        val ok = rnd.nextDouble() < Elo.pRight(delta)
+        // Under the model |S| has density ∝ e^(±|S|Δ); sample it by inversion.
+        val sign = if (ok) delta else -delta
+        val u = rnd.nextDouble()
+        val s = if (abs(sign) < 1e-6) u else Math.log(1 + u * (Math.exp(sign) - 1)) / sign
+        return ok to ((1 - s) * deadlineMs).toLong().coerceIn(0, deadlineMs - 1)
+    }
+
+    private fun value(prompt: String, answer: String): String {
+        val p = prompt.replace('−', '-').replace('×', 'x')
+        Regex("(\\d+) \\+ \\? = 10").matchEntire(p)?.let { return "${10 - it.groupValues[1].toInt()}" }
+        val m = Regex("(\\d+) ([-+x:]) (\\d+)").matchEntire(p) ?: return answer
+        val a = m.groupValues[1].toInt()
+        val b = m.groupValues[3].toInt()
+        return when (m.groupValues[2]) {
+            "+" -> "${a + b}"
+            "-" -> "${a - b}"
+            "x" -> "${a * b}"
+            else -> if (a % b == 0) "${a / b}" else "${a / b} rest ${a % b}"
+        }
+    }
+
+    private fun fingerprint(p: Progress): String = buildString {
+        for (id in p.kids.keys.sorted()) {
+            val k = p.kids.getValue(id)
+            append(id).append(':')
+            for ((s, st) in k.skills.toSortedMap()) append("$s/${"%.9f".format(st.theta.value)}/${st.firstTotal}/${st.firstRight}/${st.owed.sorted()}/${st.masteredMs};")
+            for ((d, dd) in k.days) append("$d/${dd.rounds}/${dd.points}/${dd.firstTotal}/${dd.firstRight};")
+        }
+        for (key in p.items.keys.sorted()) append(key).append('=').append("%.9f".format(p.items.getValue(key).value)).append(';')
+    }
+}

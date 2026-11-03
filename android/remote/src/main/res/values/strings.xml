@@ -342,4 +342,7 @@
 <string name="instrument_perf_kinect_expression">Kinect expression</string>
 <string name="instrument_perf_modifier">Modifier · hold for a second control bank</string>
 <string name="instrument_perf_loading_song">Loading song…</string>
+<string name="instrument_perf_enable_effect">Enable %s</string>
+<string name="instrument_perf_bypass_effect">Bypass %s</string>
+<string name="instrument_perf_amount">Amount</string>
 </resources>

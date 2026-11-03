@@ -230,6 +230,13 @@
             android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
+        <!-- Învățăm (plan learn-v1): the children's school on the wall; opened from the parent page until released. -->
+        <activity
+            android:name=".learn.LearnActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
         <!-- Pong scoreboards on the other walls (plan v4 Phase 7.4): opened by the game wall. -->
         <activity
             android:name=".launcher.PongBoardActivity"

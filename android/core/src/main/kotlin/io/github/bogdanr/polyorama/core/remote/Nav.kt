@@ -168,6 +168,10 @@ object Nav {
             return if (here != null) at(base, here.first, here.second) else at(base, base.page, base.focusOn(base.page))
         }
 
+        // Volume (plan v2): the room's, on every wall, over anything (an app in front, a scene, the
+        // lamp); the menu and the overlay stay as they are.
+        if (p.key in RoomVolume.KEYS) return s.vol.press(p.key, p.repeat, p.tMs)?.let { Result(w(s.copy(vol = it))) } ?: none
+
         when (s.overlay) {
             // An app is in front on the active wall: only Home brings the launcher back, menu open.
             Overlay.EXTERNAL -> return if (p.key == Key.HOME) Result(open(clean.copy(overlay = Overlay.MENU))) else none
@@ -231,7 +235,7 @@ object Nav {
                 Key.NEXT_WALL -> if (p.repeat == 0) Result(pickAt((i + 1) % walls.size)) else none
                 Key.OK, Key.DOWN -> if (p.repeat == 0) Result(here().copy(target = walls[i])) else none
                 Key.BACK, Key.UP -> if (p.repeat == 0) Result(here()) else none
-                Key.MENU, Key.PLAY_PAUSE, Key.HOME -> none
+                Key.MENU, Key.PLAY_PAUSE, Key.HOME, Key.VOL_UP, Key.VOL_DOWN, Key.MUTE -> none
             }
         }
 
@@ -307,7 +311,7 @@ object Nav {
                 Key.UP -> change(+1)
                 Key.DOWN -> change(-1)
                 Key.OK, Key.MENU, Key.BACK -> Result(w(s.copy(strip = -1)))
-                Key.PLAY_PAUSE, Key.NEXT_WALL, Key.HOME -> none
+                Key.PLAY_PAUSE, Key.NEXT_WALL, Key.HOME, Key.VOL_UP, Key.VOL_DOWN, Key.MUTE -> none
             }
         }
         return when (p.key) {
@@ -317,7 +321,7 @@ object Nav {
             Key.RIGHT -> step(s, layout, +1, w)
             Key.UP -> energy(s, layout, +1, w)
             Key.DOWN -> energy(s, layout, -1, w)
-            Key.PLAY_PAUSE, Key.NEXT_WALL, Key.HOME -> none
+            Key.PLAY_PAUSE, Key.NEXT_WALL, Key.HOME, Key.VOL_UP, Key.VOL_DOWN, Key.MUTE -> none
         }
     }
 
@@ -432,6 +436,9 @@ object Nav {
 
     /** The next/previous item of the running carousel ([next]) as an id, for the caller to start. */
     fun quietStep(s: UiState, layout: Layout, d: Int): String? = next(s, layout, d)?.third
+
+    /** The room's volume from the web UI, the phone or HA (volume plan v2); nothing else moves. */
+    fun volume(s: UiState, writer: Int, v: RoomVolume) = s.copy(rev = s.rev + 1, writer = writer, vol = v)
 
     /** The wall the remote commands, without touching the menu (the phone's projector rail). */
     fun quietTarget(s: UiState, writer: Int, wall: Int) = s.copy(rev = s.rev + 1, writer = writer, target = wall)

@@ -167,7 +167,29 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
     fun removeListener(l: Listener) = synchronized(listeners) { listeners -= l }
 
     /** A key this unit's IR receiver delivered to the launcher. */
-    fun local(key: Key, repeat: Int, long: Boolean) = exec { node.local(key, repeat, long, showMs()) }
+    /** [eventUptime]: the key event's time (`KeyEvent.eventTime`, uptime ms); 0 = now. */
+    fun local(key: Key, repeat: Int, long: Boolean, eventUptime: Long = 0L) = exec {
+        val now = showMs()
+        val t = if (eventUptime > 0L) now - (android.os.SystemClock.uptimeMillis() - eventUptime).coerceIn(0L, 5_000L) else now
+        val c0 = node.pool.copies; val d0 = node.pool.duplicates
+        node.local(key, repeat, long, now, t).also { press(key, repeat, node.wall, t, now, c0, d0) }
+    }
+
+    /** Snappy plan v1: what the room's input pool did with a press (new / copy / duplicate). */
+    private fun press(key: Key, repeat: Int, origin: Int, tMs: Long, nowMs: Long, c0: Int, d0: Int) {
+        val verdict = when { node.pool.copies > c0 -> "copy"; node.pool.duplicates > d0 -> "dup"; else -> "new" }
+        io.github.bogdanr.polyorama.agent.Perf.add("press", key.name, (nowMs - tMs).toDouble(),
+            mapOf("verdict" to verdict, "origin" to origin, "repeat" to repeat, "t_ms" to tMs, "wall" to node.wall,
+                "active" to node.isActive(nowMs)), show = nowMs)
+    }
+
+    /** Counters for `GET /api/perf`. */
+    fun perfJson(o: org.json.JSONObject) = synchronized(lock) {
+        o.put("wall", node.wall)
+        o.put("cluster", org.json.JSONObject().put("copies", node.pool.copies).put("duplicates", node.pool.duplicates)
+            .put("window_ms", node.pool.windowMs).put("rx", rx).put("tx", tx).put("live", org.json.JSONArray(node.live(showMs())))
+            .put("active", node.activeWall(showMs())))
+    }
 
     /** The active wall's launcher left the front for an app, or came back. */
     fun setOverlay(o: Overlay) = exec { node.setOverlay(o, showMs()) }
@@ -221,6 +243,9 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
 
     /** The wall the remote commands (the phone's projector rail); the menu stays as it is. */
     fun quietTarget(wall: Int) = exec { node.quietTarget(wall) }
+
+    /** The room's volume (volume plan v2): from the web UI, the phone, HA, or the seed at start. */
+    fun setVolume(v: io.github.bogdanr.polyorama.core.remote.RoomVolume) = exec { node.setVolume(v, showMs()) }
 
     /** The projector as a lamp (plan light-fixtures v3): from HA, the web UI or the on-wall menu. */
     fun setLight(l: LightState) = exec { node.setLight(l, showMs()) }
@@ -277,6 +302,15 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
                     // Unreachable peer (asleep, offline): liveness handles it.
                 }
             }
+            // A state change goes again 40 and 200 ms later (snappy plan v1): one lost Wi-Fi packet
+            // left p4 on the old scene until the next 1 s hello (a 2 s late start). Repeats are
+            // harmless: a state older than the receiver's is ignored.
+            val st = msgs.lastOrNull { it is Msg.StateMsg } ?: return@thread
+            val b = MsgCodec.encode(st).toByteArray()
+            for (delay in longArrayOf(40L, 160L)) {
+                Thread.sleep(delay)
+                for (a in addrs) try { sock.send(DatagramPacket(b, b.size, a, PORT)); tx++ } catch (e: Exception) {}
+            }
         }
     }
 
@@ -300,7 +334,11 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
             val msg = MsgCodec.decode(String(pkt.data, 0, pkt.length)) ?: continue
             rx++
             if (msg is Msg.Hello) onHello?.let { f -> try { f(msg) } catch (e: Exception) { /* diagnostics only */ } }
-            exec { node.receive(msg, showMs()) }
+            exec {
+                val now = showMs()
+                val c0 = node.pool.copies; val d0 = node.pool.duplicates
+                node.receive(msg, now).also { if (msg is Msg.KeyMsg) press(msg.press.key, msg.press.repeat, msg.press.origin, msg.press.tMs, now, c0, d0) }
+            }
         }
     }
 }

@@ -10,7 +10,7 @@ import io.github.bogdanr.polyorama.core.light.LightState
  */
 
 /** Remote keys the launcher handles. The agent maps Android keycodes onto these. */
-enum class Key { UP, DOWN, LEFT, RIGHT, OK, BACK, MENU, HOME, PLAY_PAUSE, NEXT_WALL }
+enum class Key { UP, DOWN, LEFT, RIGHT, OK, BACK, MENU, HOME, PLAY_PAUSE, NEXT_WALL, VOL_UP, VOL_DOWN, MUTE }
 
 /**
  * One key-down as heard by one unit. [origin] is the hearing unit's wall index, [seq] its own
@@ -76,6 +76,8 @@ data class UiState(
     val bar: Boolean = false,
     /** The running scene's travel clock (plan travellers v1, T9): set when its speed changes. */
     val pace: PaceAnchor = PaceAnchor(),
+    /** The room's volume (volume plan v2): one level for every wall, each plays it plus its own trim. */
+    val vol: RoomVolume = RoomVolume(),
 ) {
     fun focusOn(page: Int): Int = focus.getOrElse(page) { 0 }
 
@@ -145,9 +147,9 @@ object MsgCodec {
     private const val MAGIC = "HY3"
 
     fun encode(m: Msg): String = when (m) {
-        is Msg.Hello -> "$MAGIC H ${m.from} ${if (m.awake) 1 else 0} ${state(m.state)}" + (m.net?.let { " " + net(it) } ?: "") + pace(m.state)
+        is Msg.Hello -> "$MAGIC H ${m.from} ${if (m.awake) 1 else 0} ${state(m.state)}" + (m.net?.let { " " + net(it) } ?: "") + pace(m.state) + vol(m.state)
         is Msg.KeyMsg -> m.press.let { p -> "$MAGIC K ${m.from} ${p.origin} ${p.seq} ${p.key} ${p.repeat} ${p.tMs} ${if (p.long) 1 else 0}" }
-        is Msg.StateMsg -> "$MAGIC S ${m.from} ${state(m.state)}" + pace(m.state)
+        is Msg.StateMsg -> "$MAGIC S ${m.from} ${state(m.state)}" + pace(m.state) + vol(m.state)
     }
 
     fun decode(s: String): Msg? = try {
@@ -155,9 +157,9 @@ object MsgCodec {
         if (f.size < 3 || f[0] != MAGIC) null else {
             val from = f[2].toInt()
             when (f[1]) {
-                "H" -> Msg.Hello(from, f[3] == "1", paced(state(f, 4), f, 4), f.getOrNull(4 + STATE_FIELDS)?.let(::net))
+                "H" -> Msg.Hello(from, f[3] == "1", voled(paced(state(f, 4), f, 4), f, 4), f.getOrNull(4 + STATE_FIELDS)?.let(::net))
                 "K" -> Msg.KeyMsg(from, Press(f[3].toInt(), f[4].toLong(), Key.valueOf(f[5]), f[6].toInt(), f[7].toLong(), f[8] == "1"))
-                "S" -> Msg.StateMsg(from, paced(state(f, 3), f, 3))
+                "S" -> Msg.StateMsg(from, voled(paced(state(f, 3), f, 3), f, 3))
                 else -> null
             }
         }
@@ -176,6 +178,24 @@ object MsgCodec {
         val p = f.drop(i + STATE_FIELDS).firstNotNullOfOrNull { if (it.startsWith("p:")) PaceAnchor.parse(it) else null }
         return if (p == null) u else u.copy(pace = p)
     }
+
+    /**
+     * The room volume rides as a `v:` token after the travel clock, the same way: an older peer never
+     * reads it, and a state without one keeps "not known" (the agent seeds it).
+     */
+    private fun vol(u: UiState) = if (!u.vol.known) "" else " " + u.vol.wire()
+
+    private fun voled(u: UiState, f: List<String>, i: Int): UiState {
+        val v = f.drop(i + STATE_FIELDS).firstNotNullOfOrNull { if (it.startsWith("v:")) RoomVolume.parse(it) else null }
+        return if (v == null) u else u.copy(vol = v)
+    }
+
+    /**
+     * The last applied key, except a volume key (volume plan v2): a peer on an older build can't read
+     * one, and dropping the whole state would make this wall look gone to it. The input pool already
+     * merges the copies of a volume press; the state's time ([UiState.appliedMs]) covers late ones.
+     */
+    private fun wireKey(k: Key?) = if (k == null || k in RoomVolume.KEYS) "-" else k.name
 
     /** Fields of a current [UiState] on the wire; what follows a Hello's state is its [HelloNet]. */
     private const val STATE_FIELDS = 20
@@ -199,7 +219,7 @@ object MsgCodec {
 
     private fun state(u: UiState) =
         "${u.rev} ${u.writer} ${u.page} ${u.focus.joinToString(",").ifEmpty { "-" }} ${u.overlay} ${u.appliedMs} " +
-            "${u.appliedKey ?: "-"} ${u.appliedRepeat} ${u.target} ${if (u.picker) 1 else 0} ${u.pick} " +
+            "${wireKey(u.appliedKey)} ${u.appliedRepeat} ${u.target} ${if (u.picker) 1 else 0} ${u.pick} " +
             "${u.scene.ifEmpty { "-" }} ${u.seed} ${u.sceneT0} ${u.params.joinToString(",").ifEmpty { "-" }} ${u.strip} " +
             "${u.light.wire()} ${u.lightT0} ${if (u.menu) 1 else 0} ${if (u.bar) 1 else 0}"
 

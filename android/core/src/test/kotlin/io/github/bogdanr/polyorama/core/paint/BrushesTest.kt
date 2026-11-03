@@ -18,17 +18,17 @@ class BrushesTest {
         var t = from
         val x = Pots.cx(pot, s.aspect)
         // (the hand's filter takes a moment to arrive from where it was)
-        while (t <= from + PaintStudio.DWELL_MS + 700) { s.hand(1, 1, x, Pots.CY, 0f, adult, true, t); t += 16 }
-        // and away from the row again
-        s.hand(1, 1, 0.2f, 0.5f, 0f, adult, true, t)
+        while (t <= from + PaintStudio.DWELL_MS + 700) { s.hand(1, 1, x, Pots.cy(pot), 0f, adult, true, t); t += 16 }
+        // and away from the rails again
+        s.hand(1, 1, 0.8f, 0.5f, 0f, adult, true, t)
         return t + 16
     }
 
     /** The right hand paints a circle of radius [r] round ([cx], [cy]), [ms] long. */
-    private fun circle(s: PaintStudio, from: Long, cx: Float = 0.9f, cy: Float = 0.45f, r: Float = 0.2f, ms: Long = 2000): Long {
+    private fun circle(s: PaintStudio, from: Long, cx: Float = 0.9f, cy: Float = 0.45f, r: Float = 0.2f, ms: Long = 2000, turn: Float = 1f): Long {
         var t = from
         while (t < from + ms) {
-            val a = (t - from) / ms.toFloat() * 6.2831855f
+            val a = (t - from) / ms.toFloat() * 6.2831855f * turn
             s.hand(1, 0, cx + r * cos(a), cy + r * sin(a), arm * 0.5f, adult, true, t)
             t += 16
         }
@@ -36,14 +36,34 @@ class BrushesTest {
         return t + 16
     }
 
-    @Test fun potsSitInOneRowInsideTheSafeMargin() {
+    @Test fun potsSitOnTwoRailsInsideTheSafeMargin() {
         val aspect = 16f / 9f
-        val xs = (0 until Pots.count).map { Pots.cx(it, aspect) }
-        assertEquals(xs.size, xs.distinct().size)
-        assertTrue(xs.min() > 48f / 720f && xs.max() < aspect - 48f / 720f)
-        for (i in 0 until Pots.count) assertEquals(i, Pots.hit(xs[i], Pots.CY, aspect))
-        assertEquals(Pots.UNDO, (0 until Pots.count).minBy { xs[it] })
-        assertEquals(Brush.MUSIC, Pots.brush((0 until Pots.count).maxBy { xs[it] }))
+        val safe = 48f / 720f
+        val at = (0 until Pots.count).map { Pots.cx(it, aspect) to Pots.cy(it) }
+        assertEquals(at.size, at.distinct().size)
+        for ((i, p) in at.withIndex()) {
+            val (x, y) = p
+            if (Pots.left(i)) assertTrue(x - Pots.R > safe && x + Pots.R < Pots.canvasX(), "left $i x $x")
+            else assertTrue(x + Pots.R < aspect - safe && x - Pots.R > Pots.railX(aspect), "right $i x $x")
+            assertTrue(y - Pots.R > safe && y + Pots.R < 1f - safe, "y $y")
+        }
+        for (i in 0 until Pots.count) assertEquals(i, Pots.hit(at[i].first, at[i].second, aspect))
+        // Pots never overlap their hit circles.
+        for (i in at.indices) for (j in at.indices) if (i < j) assertTrue(hypot(at[i].first - at[j].first, at[i].second - at[j].second) > 2 * Pots.HIT)
+        // Owner 2026-11-03: colours on the right; undo, the eraser and the brushes on the left (kids reach them).
+        for (c in Palette.COLORS.indices) assertTrue(!Pots.left(c) && at[c].first > aspect / 2)
+        for (i in Palette.COLORS.size until Pots.count) assertTrue(Pots.left(i) && at[i].first < aspect / 2)
+        assertEquals(Pots.UNDO, (Palette.COLORS.size until Pots.count).minBy { at[it].second + 0.001f * at[it].first })
+        assertTrue(Pots.railX(aspect) - Pots.canvasX() > 0.65f * aspect, "the canvas is most of the wall")
+        assertEquals(-1, Pots.hit(Pots.railX(aspect) - 0.01f, 0.5f, aspect))
+        assertEquals(-1, Pots.hit(Pots.canvasX() + 0.01f, 0.5f, aspect))
+        assertEquals(aspect / 2, Pots.midX(aspect))
+        // The left rail's bottom row is level with the right's (owner 2026-11-03).
+        val leftBottom = (Palette.COLORS.size until Pots.count).maxOf { at[it].second }
+        val rightBottom = Palette.COLORS.indices.maxOf { at[it].second }
+        assertEquals(rightBottom, leftBottom, 1e-5f)
+        // ...low enough for kids (100 px on 720 p, owner 2026-11-03).
+        assertEquals(1f - Pots.BOTTOM_PX / 720f, rightBottom + Pots.R, 1e-5f)
     }
 
     @Test fun aBrushPotChangesTheBrushAndAColourLeavesTheEraser() {
@@ -59,10 +79,11 @@ class BrushesTest {
 
     @Test fun theKaleidoscopeTakenAgainStepsThroughItsWays() {
         val s = PaintStudio()
+        assertEquals(4, s.mirrorWays, "four ways at first (owner 2026-11-03)")
         var t = take(s, Pots.of(Brush.MIRROR), t0)
-        assertEquals(6, s.mirrorWays)
-        t = take(s, Pots.of(Brush.MIRROR), t)
         assertEquals(4, s.mirrorWays)
+        t = take(s, Pots.of(Brush.MIRROR), t)
+        assertEquals(6, s.mirrorWays)
         t = take(s, Pots.of(Brush.MIRROR), t)
         assertEquals(2, s.mirrorWays)
         circle(s, t)
@@ -157,29 +178,6 @@ class BrushesTest {
         assertTrue((0 until slow.n).all { slow.w[it] >= 0.85f * Stroke.SPLASH_W - 1e-3f }, "wobbly but never thin")
     }
 
-    @Test fun webSpinsThreadsBetweenNearLinesOnly() {
-        val s = PaintStudio()
-        var t = take(s, Pots.of(Brush.WEB), t0)
-        // A lone straight line: nothing near it but itself.
-        for (i in 0 until 40) { s.hand(1, 0, 0.3f + i * 0.02f, 0.3f, arm * 0.5f, adult, true, t); t += 16 }
-        s.hand(1, 0, 1.2f, 0.3f, 0f, adult, true, t); t += 16
-        assertEquals(0, s.strokes.last().nl)
-        // A second line 4 cm (picture heights) below it: threads across.
-        for (i in 0 until 40) { s.hand(1, 0, 0.3f + i * 0.02f, 0.34f, arm * 0.5f, adult, true, t); t += 16 }
-        s.hand(1, 0, 1.2f, 0.34f, 0f, adult, true, t); t += 16
-        val second = s.strokes.last()
-        assertTrue(second.nl > 10, "${second.nl} threads")
-        for (i in 0 until second.nl) {
-            val o = i * Stroke.LINK_F
-            assertTrue(second.links[o + 1] in 0.29f..0.35f && second.links[o + 3] in 0.29f..0.35f)
-        }
-        // Far away (the hand goes there with the brush up): none.
-        for (i in 0 until 30) { s.hand(1, 0, 0.3f, 0.7f, 0f, adult, true, t); t += 16 }
-        for (i in 0 until 40) { s.hand(1, 0, 0.3f + i * 0.02f, 0.7f, arm * 0.5f, adult, true, t); t += 16 }
-        s.hand(1, 0, 1.2f, 0.7f, 0f, adult, true, t)
-        assertEquals(0, s.strokes.last().nl)
-    }
-
     @Test fun musicPlaysHigherUpTheWallWithABeadPerNote() {
         val s = PaintStudio()
         var t = take(s, Pots.of(Brush.MUSIC), t0)
@@ -199,7 +197,7 @@ class BrushesTest {
         val out = ArrayList<PaintStudio.Note>()
         var t = from
         while (t < from + ms) {
-            s.hand(1, 1, 0.2f, 0.5f, 0f, adult, true, t)
+            s.hand(1, 1, 0.8f, 0.5f, 0f, adult, true, t)
             s.sweep(t)
             while (s.notes.isNotEmpty()) out.add(s.notes.removeFirst())
             t += 16
@@ -285,7 +283,7 @@ class BrushesTest {
         return t + 16
     }
 
-    @Test fun theLazyBrushKeepsTheShakeOutOfTheLine() {
+    @Test fun theShakeStaysOutOfTheLine() {
         val s = PaintStudio()
         shakyLine(s, t0)
         val st = s.strokes.single()
@@ -294,12 +292,61 @@ class BrushesTest {
         assertTrue(worst < 0.0015f, "line strays $worst for a ±0.006 shake")
     }
 
-    @Test fun aFastStrokeKeepsUpWithinTheString() {
+    @Test fun theBrushStaysOnTheHand() {
+        // Owner 2026-11-03: the paint must follow the hand closely (LP2's string trailed it).
         val s = PaintStudio()
         var t = t0
-        for (k in 0 until 40) { s.hand(1, 0, 0.3f + 0.03f * k, 0.5f, arm * 0.5f, adult, true, t); t += 16 }
+        for (k in 0 until 40) {
+            val hx = 0.3f + 0.015f * k
+            s.hand(1, 0, hx, 0.5f, arm * 0.5f, adult, true, t); t += 33
+            val h = s.hands[2]!!
+            // The filtered hand is within ~2 frames' travel of the camera's, never a string behind.
+            if (k > 3) assertTrue(hx - h.x < 0.02f, "hand $k lags ${hx - h.x}")
+        }
         val h = s.hands[2]!!
-        assertTrue(hypot(h.x - h.tipX, h.y - h.tipY) <= PaintStudio.STRING + 1e-4f)
+        assertTrue(h.downAt > 0L && h.margin > 0f)
+        s.hand(1, 0, h.x, 0.5f, 0f, adult, true, t)
+        assertTrue(h.upAt == t && h.margin == 0f)
+    }
+
+    @Test fun aTrackingJumpDrawsNoLineAcrossTheWall() {
+        // Owner 2026-11-03: "sometimes the brush jumps and creates a long line on the wall".
+        val s = PaintStudio()
+        var t = t0
+        fun at(x: Float, y: Float, frames: Int) { repeat(frames) { s.hand(1, 0, x, y, arm * 0.5f, adult, true, t); t += 16 } }
+        for (k in 0 until 30) at(0.3f + 0.005f * k, 0.5f, 1)
+        // A glitch of two frames far away, then back: one line, nothing drawn out there.
+        at(1.2f, 0.2f, 2)
+        for (k in 30 until 60) at(0.3f + 0.005f * k, 0.5f, 1)
+        assertEquals(1, s.strokes.size)
+        val st = s.strokes.single()
+        assertTrue((0 until st.n).all { st.x[it] < 0.7f && st.y[it] > 0.4f }, "a point went out to the glitch")
+        // The hand found far away and staying there: the line breaks, a new one starts there.
+        at(1.1f, 0.25f, 30)
+        for (k in 0 until 20) at(1.1f - 0.005f * k, 0.25f, 1)
+        assertEquals(2, s.strokes.size)
+        assertTrue((0 until st.n).all { st.x[it] < 0.7f }, "the first line reached for the jump")
+        val nd = s.strokes.last()
+        assertTrue((0 until nd.n).all { nd.x[it] > 0.9f && nd.y[it] < 0.3f }, "the new line starts at the jump")
+    }
+
+    @Test fun theBrushGrowsAsTheHandPushesOn() {
+        // Owner 2026-11-03: small just through the plane, much larger reaching for the wall.
+        val s = PaintStudio()
+        var t = t0
+        fun go(reach: Float): Float {
+            for (k in 0 until 30) { s.hand(1, 0, 0.3f + 0.004f * k, 0.5f, reach, adult, true, t); t += 16 }
+            return s.hands[2]!!.width
+        }
+        val near = go(arm * (PenPlane.DOWN + 0.02f))
+        val far = go(arm * PenPlane.FULL)
+        assertTrue(far > 3f * near, "near $near far $far")
+        // 0.5x to 2x, near 1x through the middle half of the push.
+        assertEquals(0.5f, PaintStudio.grow(0f), 1e-4f)
+        assertEquals(2f, PaintStudio.grow(1f), 1e-4f)
+        for (d in listOf(0.25f, 0.4f, 0.5f, 0.6f, 0.75f)) assertTrue(PaintStudio.grow(d) in 0.9f..1.15f, "grow($d) = ${PaintStudio.grow(d)}")
+        val st = s.strokes.single()
+        assertTrue(st.w[st.n / 4] < st.w[st.n * 3 / 4])
     }
 
     @Test fun lineEndsThinLikeABrush() {
@@ -332,7 +379,7 @@ class BrushesTest {
 
     @Test fun anOpenArcDoesNotClose() {
         val s = PaintStudio()
-        circle(s, t0, r = 0.2f, ms = 1500) // three quarters, then lifted away
+        circle(s, t0, r = 0.2f, ms = 1500, turn = 0.75f) // three quarters, then lifted away
         assertTrue(!s.strokes.single().closed)
     }
 

@@ -55,7 +55,8 @@ class ArtCache(private val svc: AgentService) {
         }
         failure(item.key)?.let { throw Unavailable(it) }
         val got = fromPeers(item.key) ?: try {
-            shrink(download(item.url))
+            // A light painting from the wall that painted it (the URL's host is made up: PaintGallery).
+            shrink(io.github.bogdanr.polyorama.agent.kinect.PaintGallery.fetch(svc, item.url) ?: download(item.url))
         } catch (e: Http) {
             fail(item, if (e.code == 429 || e.code >= 500) 10 * MIN else DAY, "HTTP ${e.code}")
         } catch (e: NotImage) {

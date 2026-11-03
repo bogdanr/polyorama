@@ -132,9 +132,9 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
     private val lengths = linkedMapOf("adaptive" to "Until relaxed (up to 12 min)", "5" to "5 minutes", "8" to "8 minutes", "12" to "12 minutes")
 
     /** The people who unwind with this wall's headband; [startOnly]: tap a name to start right away. */
-    private fun profiles(unit: String, w: Int, startOnly: Boolean = false) {
+    private fun profiles(unit: String, w: Int, startOnly: Boolean = false, where: String? = null) {
         val s = Sheet(act, if (startOnly) "Who is unwinding?" else "Unwind profiles",
-            if (startOnly) "→ ${wallName(w)}" else "Each person keeps their own history. Their names show on the wall.")
+            if (startOnly) where ?: "→ ${wallName(w)}" else "Each person keeps their own history. Their names show on the wall.")
         val body = K.col(act)
         s.content.addView(body)
         fun load() {
@@ -171,6 +171,9 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
         load()
         s.show()
     }
+
+    /** Library's Unwind tile: pick a name, start on [unit] (`""` = the paired wall). */
+    fun unwind(unit: String, where: String) = profiles(unit, -1, startOnly = true, where = where)
 
     private fun start(unit: String, id: String) =
         Net.post(Net.relay(unit, "/api/muse/relax?profile=${enc(id)}")) { r -> act.say(if (r == null) "No answer" else "On the wall") }

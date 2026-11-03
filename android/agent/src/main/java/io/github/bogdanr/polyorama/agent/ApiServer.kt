@@ -167,6 +167,8 @@ import kotlin.concurrent.thread
  *   POST /api/games/fight?action=open|close|new|demo|sound  open on this (Kinect) wall, leave, new game, dummy vs dummy, sound check; settings fight_*
  *   GET  /api/games/paint                     light painting state (painters, strokes, hands)
  *   POST /api/games/paint?action=open|close|clear|save|demo  open on this (Kinect) wall, leave, a fresh black wall, save it, a ghost paints every brush
+ *   GET  /api/games/paint/art/<paint-….png>  a saved painting (the other walls' gallery of them: collection light-paintings)
+ *   POST /api/games/paint?action=trace[&s=20] | lead&ms= | splash&v=   record the brush hands to files/paint-trace.csv | hand prediction, ms (tuning) | Splash's sound 0 heavy, 1 wet, 2 wetter (plays a soft and a hard throw)
  *   GET  /api/cluster/members                 members (+ NSD candidates not in the cluster)
  *   GET  /api/cluster/state                   every member's status, telemetry, launcher, guard (cached live)
  *   GET  /api/events?scope=cluster            every member's events as {"unit_id","data"}
@@ -255,7 +257,11 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 val r = Request.read(c.getInputStream(), remote, Request.Sink { path, _, headers, args ->
                     uploadTarget(remote, path, headers, args)
                 }) ?: return@use
-                route(r)
+                val t0 = System.nanoTime()
+                route(r).also {
+                    if (!r.path.startsWith("/api/perf")) Perf.add("http", "${r.method} ${r.path}", (System.nanoTime() - t0) / 1e6,
+                        mapOf("status" to it.status.substringBefore(' ')))
+                }
             } catch (e: Request.Bad) {
                 Reply(e.status, Json.of("error" to e.message))
             } catch (e: Throwable) {
@@ -504,10 +510,18 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             p == "/api/games/pong/board" -> pongBoard(m, q)
             p == "/api/games/fight" -> fight(m, q)
             p == "/api/games/paint" -> paint(m, q)
+            // A saved painting, for the other walls' gallery (PaintGallery) and the web UI.
+            m == "GET" && p.startsWith("/api/games/paint/art/") ->
+                svc.paint.gallery.file(p.removePrefix("/api/games/paint/art/"))?.let { Reply("200 OK", it.readBytes(), "image/png") }
+                    ?: err("404 Not Found", "no such painting")
             p == "/api/immich" || p.startsWith("/api/immich/") -> svc.immich.handle(m, p, q, caller)!!.let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body, o.type)
             }
             p == "/api/journey" || p.startsWith("/api/journey/") -> svc.journey.handle(m, p, q, caller, r.body)!!.let { o ->
+                Reply("${o.code} ${reason(o.code)}", o.body, o.type)
+            }
+            // Învățăm (plan learn-v1): the children's profiles and progress, the wall's sessions.
+            p == "/api/learn" || p.startsWith("/api/learn/") -> svc.learn.handle(m, p, q, caller)!!.let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body, o.type)
             }
             // Art collections (art gallery plan).
@@ -560,6 +574,37 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "GET" && p == "/api/crashes" -> ok(Json.write(CrashLog.json(svc)) + "\n")
             m == "GET" && p == "/api/log" -> Reply("200 OK", AgentLog.dump(), "text/plain")
             m == "GET" && p == "/api/keys" -> Reply("200 OK", KeyLog.dump(), "text/plain")
+            // Snappy plan v1: timed events for the host bench (hy300-perf).
+            m == "GET" && p == "/api/perf" -> ok(Perf.json(q["since"]?.toLongOrNull() ?: 0L) { svc.cluster.perfJson(this) })
+            m == "POST" && p == "/api/perf" && q["action"] == "clear" -> { Perf.clear(); ok("ok" to true) }
+            m == "POST" && p == "/api/perf" && q["action"] == "gpu" -> {
+                io.github.bogdanr.polyorama.agent.scene.GpuTimer.on = q["on"] != "0"
+                io.github.bogdanr.polyorama.agent.scene.GpuTimer.reset()
+                ok("gpu" to io.github.bogdanr.polyorama.agent.scene.GpuTimer.on)
+            }
+            m == "POST" && p == "/api/perf" && q["action"] == "scale" -> {
+                io.github.bogdanr.polyorama.agent.scene.SceneView.forceScale = q["k"]?.toDoubleOrNull()?.coerceIn(0.25, 1.5)
+                ok("scale" to io.github.bogdanr.polyorama.agent.scene.SceneView.forceScale)
+            }
+            m == "POST" && p == "/api/perf" && q["action"] == "skip" -> {
+                io.github.bogdanr.polyorama.agent.scene.GpuTimer.skip = q["p"].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                q["fps"]?.toIntOrNull()?.let { io.github.bogdanr.polyorama.agent.scene.GpuTimer.forceFps = it.coerceIn(0, 60) }
+                ok("skip" to io.github.bogdanr.polyorama.agent.scene.GpuTimer.skip.toList(), "fps" to io.github.bogdanr.polyorama.agent.scene.GpuTimer.forceFps)
+            }
+            m == "POST" && p == "/api/perf" && q["action"] == "awake" -> {
+                io.github.bogdanr.polyorama.agent.scene.SceneView.benchAwake = q["on"] == "1"
+                ok("awake" to io.github.bogdanr.polyorama.agent.scene.SceneView.benchAwake)
+            }
+            m == "POST" && p == "/api/perf" && q["action"] == "sample" ->
+                Reply("200 OK", Perf.sample(q["thread"] ?: "GLThread", q["ms"]?.toLongOrNull() ?: 3000, q["every"]?.toLongOrNull() ?: 5, q["depth"]?.toIntOrNull() ?: 6))
+            m == "GET" && p == "/api/perf/gpu" -> ok(Json.write(Json.obj("on" to io.github.bogdanr.polyorama.agent.scene.GpuTimer.on,
+                "sections" to io.github.bogdanr.polyorama.agent.scene.GpuTimer.json())) + "\n")
+            m == "POST" && p == "/api/dev/perf/busy" -> {
+                // Hold the main thread [ms] (the bench's "busy wall": does a late press double?).
+                val ms = (q["ms"]?.toLongOrNull() ?: 200L).coerceIn(1L, 3000L)
+                android.os.Handler(android.os.Looper.getMainLooper()).post { val end = android.os.SystemClock.uptimeMillis() + ms; while (android.os.SystemClock.uptimeMillis() < end) {} }
+                ok("ok" to true, "ms" to ms)
+            }
             m == "POST" && p == "/api/identify" -> {
                 val h = HomeActivity.current
                 if (h == null) ok("result" to "launcher not in front")
@@ -767,12 +812,13 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             }
             m == "POST" && p == "/api/music/file" -> {
                 val f = MusicLibrary.fileAt(lib.dir, q["path"]) ?: return bad("path: <name>.milk, catalog.tsv or thumbs/<name>.jpg")
-                if (q["delete"] == "1") { f.delete(); AgentLog.add("music: ${q["path"]} removed by $caller"); return ok("ok" to true) }
+                if (q["delete"] == "1") { f.delete(); MusicLibrary.invalidate(); AgentLog.add("music: ${q["path"]} removed by $caller"); return ok("ok" to true) }
                 if (r.body.isEmpty()) return bad("send the file as the body (application/octet-stream)")
                 f.parentFile?.mkdirs()
                 val tmp = File(f.parentFile, ".${f.name}.part")
                 tmp.writeBytes(r.body)
                 if (!tmp.renameTo(f)) { tmp.delete(); return err("500 Internal Server Error", "could not write ${q["path"]}") }
+                MusicLibrary.invalidate()
                 AgentLog.add("music: ${q["path"]} (${r.body.size} B) by $caller")
                 ok("ok" to true, "size" to r.body.size)
             }
@@ -1276,7 +1322,15 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 svc.catalog.openPaint()
                 ok("ok" to true, "opening" to true)
             }
-            else -> bad("action=open|close|clear|save|demo")
+            "trace" -> if (!g.open) err("409 Conflict", "the game is not open") else ok("ok" to g.trace(q["s"]?.toIntOrNull() ?: 20))
+            "lead" -> {
+                val ms = q["ms"]?.toLongOrNull() ?: return bad("ms=0..200")
+                g.leadMs = ms.coerceIn(0L, 200L)
+                ok("lead_ms" to g.leadMs)
+            }
+            "splash" -> if (!g.open) err("409 Conflict", "the game is not open") else
+                ok("splash_sound" to g.splashSound(q["v"]?.toIntOrNull() ?: return bad("v=0..2")))
+            else -> bad("action=open|close|clear|save|demo|trace|lead|splash")
         }
     }
 
@@ -2105,6 +2159,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 "forced_speaker" to AudioRoute.forcedSpeaker,
             ),
             "lamp" to svc.lamp.json(),
+            "radio" to HY450Radio.json(),
             "crashes" to CrashLog.summary(svc),
             "clock" to Json.obj(
                 "ntp_host" to svc.ntpHost,
@@ -2451,8 +2506,15 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             ?: return bad("key=${Key.values().joinToString("|") { it.name.lowercase() }}")
         val repeat = q["repeat"]?.toIntOrNull()?.coerceIn(0, 20) ?: 0
         val long = q["long"] == "1" || q["long"] == "true"
-        return pressAt(svc.cluster.view().state.target, k, repeat, long)
+        return pressAt(svc.cluster.view().state.target, k, repeat, long, wait = false)
     }
+
+    /**
+     * Phone keys for another wall, in order, off the request (snappy plan v1): the phone gets its
+     * answer at once instead of after a second network hop (p50 110–170 ms, p95 up to 560 ms when
+     * the target wall was on slow Wi-Fi).
+     */
+    private val keyRelay = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "key-relay").apply { isDaemon = true } }
 
     /**
      * A key from a game pad on this projector (Controller Live plan, CL7): the pad is the room's
@@ -2462,12 +2524,20 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
     fun padKey(k: Key, repeat: Int, long: Boolean): String? =
         pressAt(svc.cluster.view().active, k, repeat, long).status.takeUnless { it.startsWith("200") }
 
-    private fun pressAt(target: Int, k: Key, repeat: Int, long: Boolean): Reply {
+    private fun pressAt(target: Int, k: Key, repeat: Int, long: Boolean, wait: Boolean = true): Reply {
         val here = svc.cluster.prefs.wall
         if (target >= 0 && target != here) {
             val unit = svc.store.members().firstOrNull { it.wall == target && it.room == svc.room.myRoom() }?.unitId
             if (unit != null && unit != svc.store.unitId) {
-                val r = onUnit(unit, "/api/remote/key?key=${k.name.lowercase()}&repeat=$repeat&long=${if (long) 1 else 0}")
+                val path = "/api/remote/key?key=${k.name.lowercase()}&repeat=$repeat&long=${if (long) 1 else 0}"
+                if (!wait) {
+                    keyRelay.execute {
+                        val r = onUnit(unit, path)
+                        if (!r.status.startsWith("200")) AgentLog.add("keys: phone ${k.name.lowercase()} to wall ${target + 1}: ${r.status}")
+                    }
+                    return ok("ok" to true, "key" to k.name.lowercase(), "wall" to target, "relayed" to true)
+                }
+                val r = onUnit(unit, path)
                 return if (r.status.startsWith("200")) ok("ok" to true, "key" to k.name.lowercase(), "wall" to target) else r
             }
         }
@@ -2579,6 +2649,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
      * `POST /api/scene/trial?id=<scene>&<setting>=<value>&ttl=<s>`: show a scene on this wall
      * only, over whatever runs, for `ttl` seconds (default 600, max 14400), without changing the
      * cluster state (the other units keep what they show). `stop=1` ends it. For tests on one unit.
+     * `solo=1` lays it out for this wall alone instead of its slice of the room (the Moon or the
+     * Sun on this wall, to look at it here).
      */
     private fun setSceneTrial(q: Map<String, String>): Reply {
         val preview = io.github.bogdanr.polyorama.agent.scene.ScenePreview
@@ -2594,7 +2666,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         if (d == Scenes.MUSIC) return bad("music has no trial: start it with POST /api/scene")
         val params = ScenePrefs(svc).params(d).toMutableList()
         for ((k, v) in q) {
-            if (k in setOf("id", "seed", "token", "ttl")) continue
+            if (k in setOf("id", "seed", "token", "ttl", "solo")) continue
             if (d.dropped(k)) continue
             val i = d.index(k)
             if (i < 0) return bad("$k: settings are ${d.settings.joinToString(",") { it.key }}")
@@ -2606,6 +2678,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         if (!svc.adult.unlocked && Scenes.hiddenNow(d, params)) return err("403 Forbidden", AdultGate.LOCKED)
         val ttl = (q["ttl"]?.toLongOrNull() ?: 600L).coerceIn(5L, 14_400L)
         preview.start(d, params, ScenePrefs(svc).seedFor(d, seed), svc.showMs(), ttl * 1000)
+        preview.solo = q["solo"] == "1"
         home.sceneTrialChanged()
         AgentLog.add("scene trial '${d.id}' on this wall (${ttl}s)")
         return ok(sceneTrial())

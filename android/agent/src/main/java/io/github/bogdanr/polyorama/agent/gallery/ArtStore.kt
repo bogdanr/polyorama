@@ -149,8 +149,10 @@ class ArtStore(private val svc: AgentService) {
         val tmp = File(dir, ".${p.id}.tmp")
         tmp.writeText(p.text)
         if (!tmp.renameTo(File(dir, p.id + EXT))) { tmp.delete(); return Result(false, p, r.issues, "could not store the collection") }
-        if (announce) svc.store.put(Keys.art(p.id), ArtShelf.encode(p.sha, svc.store.unitId, slot), "art ${p.id} saved")
+        // Loaded before it is announced: a wall that asks at once must find it (light paintings on
+        // p1-p3 were "no wall had it" a millisecond after p4 announced them, 2026-11-03).
         reload()
+        if (announce) svc.store.put(Keys.art(p.id), ArtShelf.encode(p.sha, svc.store.unitId, slot), "art ${p.id} saved")
         AgentLog.add("art: saved ${p.id} ${p.sha} on $slot (${p.items.size} works)")
         return r
     }
@@ -201,7 +203,16 @@ class ArtStore(private val svc: AgentService) {
             return
         }
         AgentLog.add("art: ${w.id} ${w.sha}: no wall had it")
+        // Nothing else asks again until the document changes: try again a few times, a little later.
+        val n = (tries[w.id + w.sha] ?: 0) + 1
+        tries[w.id + w.sha] = n
+        if (n <= RETRIES) Thread({
+            try { Thread.sleep(RETRY_MS * n); fetchPool.execute { sync() } } catch (_: InterruptedException) {}
+        }, "art-retry").apply { isDaemon = true }.start()
     }
+
+    /** Fetch attempts per collection version that no wall had yet. */
+    private val tries = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
     fun json(lang: String = "en"): List<Json.Obj> = all().filter { p ->
         // Adult lock plan v3: an 18+ collection isn't listed while locked.
@@ -225,6 +236,9 @@ class ArtStore(private val svc: AgentService) {
     companion object {
         const val ASSETS = "gallery"
         const val EXT = ".json"
+        /** A collection version no wall had yet: asked again this many times, [RETRY_MS] x the attempt later. */
+        const val RETRIES = 3
+        const val RETRY_MS = 20_000L
         /** A preview lasts this long after the editor's last call (it repeats every 45 s while open). */
         const val PREVIEW_MS = 120_000L
         private val BUILT_IN_NAME = Regex("^(\\d{2})-[a-z0-9-]+\\.polygallery\\.json$")

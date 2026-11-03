@@ -16,6 +16,8 @@ object ScenePreview {
 
     @Volatile var trial: Trial? = null
         private set
+    /** The trial laid out for this wall alone (`solo=1`): the hero (Sun, Moon) lands here. */
+    @Volatile var solo = false
 
     /** What the room ran when the trial was first drawn ([follow]). */
     @Volatile private var roomAtStart: String? = null
@@ -23,7 +25,7 @@ object ScenePreview {
     fun start(def: SceneDef, params: List<Int>, seed: Long, t0Ms: Long, ttlMs: Long, pack: MoodPack? = null): Trial =
         Trial(def, params, seed, t0Ms, t0Ms + ttlMs, pack).also { roomAtStart = null; trial = it }
 
-    fun stop() { trial = null; roomAtStart = null }
+    fun stop() { trial = null; roomAtStart = null; solo = false }
 
     /**
      * A real start ends the trial: [room] identifies what the shared state runs (overlay, scene,

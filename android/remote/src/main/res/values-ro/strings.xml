@@ -340,4 +340,7 @@
 <string name="instrument_perf_kinect_expression">Expresie cu Kinect</string>
 <string name="instrument_perf_modifier">Modificator · ține pentru a doua bancă de comenzi</string>
 <string name="instrument_perf_loading_song">Se încarcă piesa…</string>
+<string name="instrument_perf_enable_effect">Activează %s</string>
+<string name="instrument_perf_bypass_effect">Ocolește %s</string>
+<string name="instrument_perf_amount">Intensitate</string>
 </resources>

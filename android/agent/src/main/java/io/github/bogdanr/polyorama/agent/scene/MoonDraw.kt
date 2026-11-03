@@ -69,10 +69,10 @@ class MoonDraw(private val ctx: Context) : SceneDraw {
         // Stars, with the Moon's small glow (scaled by how much of it is lit).
         val lit = ((1 + cos(Math.toRadians(angle))) / 2).toFloat()
         val glow = 0.018f * lit
-        stars.draw(left.toFloat(), density, 0f, 0f, cx, cy, rPx.toFloat(), floatArrayOf(glow * 0.9f, glow * 0.93f, glow), gain.toFloat())
+        if (GpuTimer.mark("moon:stars")) stars.draw(left.toFloat(), density, 0f, 0f, cx, cy, rPx.toFloat(), floatArrayOf(glow * 0.9f, glow * 0.93f, glow), gain.toFloat())
         var count = 0
 
-        if (def.option(p, "planets") == "on") {
+        if (GpuTimer.mark("moon:planets") && def.option(p, "planets") == "on") {
             val (px, py) = if (drift) SkyLayout.drift(tS, 0.35) else Pair(0.0, 0.0)
             for (pl in SkyLayout.planets(kotlin.math.ceil(s.total - 1e-9).toInt())) {
                 val x = pl.x - left + px
@@ -87,13 +87,16 @@ class MoonDraw(private val ctx: Context) : SceneDraw {
 
         val half = 1.03f
         if (cx + half * rPx < 0 || cx - half * rPx > SkyLayout.W) { frame.draw(); return count }
+        val bodyOn = GpuTimer.mark("moon:body")
         glEnable(GL_BLEND)
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
-        moon.draw(cx, cy, rPx.toFloat(), Glsl.WALL_W, Glsl.WALL_H, half, angle, waxing, lib.lonDeg + orbit, lib.latDeg, gain.toFloat())
+        if (bodyOn) moon.drawCached(cx, cy, rPx.toFloat(), Glsl.WALL_W, Glsl.WALL_H, half, angle, waxing, lib.lonDeg + orbit, lib.latDeg, gain.toFloat())
         glDisable(GL_BLEND)
-        frame.draw()
+        if (GpuTimer.mark("moon:frame")) frame.draw()
         return count + 1
     }
+
+    override fun stopped() { moon.release() }
 
     private companion object {
         /** One turn of the orbiter view: ~1.5 px/s at the centre of a wall-high Moon, visibly alive. */

@@ -347,7 +347,7 @@ class MusicActivity : Activity() {
         if (!activeMe()) {
             if (picking) picker.hide()
             return if (ok || e.keyCode in NAV_KEYS) true else if (k == null) super.dispatchKeyEvent(e) else {
-                if (down) svc?.cluster?.local(k, e.repeatCount, e.isLongPress); true
+                if (down) svc?.cluster?.local(k, e.repeatCount, e.isLongPress, e.eventTime); true
             }
         }
         if (ok) {
@@ -383,7 +383,7 @@ class MusicActivity : Activity() {
         }
         if (k == null) return super.dispatchKeyEvent(e) // volume, Power: the system's
         // The rest as on the launcher: its model decides (Back opens the menu, which closes this).
-        if (down) svc?.cluster?.local(k, e.repeatCount, e.isLongPress)
+        if (down) svc?.cluster?.local(k, e.repeatCount, e.isLongPress, e.eventTime)
         return true
     }
 

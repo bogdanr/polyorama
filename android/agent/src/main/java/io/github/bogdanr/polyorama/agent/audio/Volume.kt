@@ -4,97 +4,220 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import io.github.bogdanr.polyorama.agent.AgentLog
+import io.github.bogdanr.polyorama.agent.AgentService
 import io.github.bogdanr.polyorama.agent.Events
-import io.github.bogdanr.polyorama.agent.HomeActivity
 import io.github.bogdanr.polyorama.agent.Json
+import io.github.bogdanr.polyorama.core.cluster.Keys
+import io.github.bogdanr.polyorama.core.remote.Key
+import io.github.bogdanr.polyorama.core.remote.RoomVolume
+import io.github.bogdanr.polyorama.core.remote.UiState
 import kotlin.math.roundToInt
 
 /**
- * The projector's volume (volume plan v1): Android's media stream, shown as 0-100 everywhere (web,
- * phone, Home Assistant, the `volume` setting). The remote's volume keys move the same stream, so
- * the value is always read live, never stored.
+ * The room's volume (volume plan v2; v1 was one volume per projector, and the IR remote moved all
+ * of them at once, each on its own, each with Android's bar).
  *
- *   GET  /api/volume                       {"volume":0-100,"level":n,"max":n}
- *   POST /api/volume  volume=0-100 | step=up|down
+ * One level for the room, in the replicated launcher state ([RoomVolume] in [UiState]): the
+ * remote's volume keys go through the cluster remote like any key ([io.github.bogdanr.polyorama.agent.gamepad.PadKeys]
+ * takes them over any app), so one press heard by three projectors is one step, applied by the
+ * active wall and on every wall within a datagram. Each projector plays it plus its own trim
+ * (`volume_trim`, unit setting) on Android's media stream, and shows [VolumeOverlay].
  *
- * A change made here shows a level card on the wall when Polyorama is in front ([HomeActivity]);
- * over another app, Android's own volume bar. Every change (keys included) is published as a
- * `settings` event, so open pages and Home Assistant follow.
+ * The state is the authority; the cluster setting `volume` is its saved copy: the projector that
+ * made a change writes it [SAVE_MS] after the last press, and a fresh room starts from it. A
+ * `volume` write from the web UI, the phone or HA becomes a state change ([setRoom]).
+ *
+ * Safe start (the Z-5500 has no volume knob of its own any more): the first level after an agent
+ * start is reached in a short ramp from below, never a jump up. A USB sound card plugged in or out
+ * (Android keeps one volume per output) gets the room's level again at once.
+ *
+ *   GET  /api/volume   {"volume":0-100,"muted":b,"trim":n,"heard":0-100,"level":n,"max":n}
+ *   POST /api/volume   volume=0-100 | step=up|down | mute=1|0|toggle
  */
 object Volume {
     private const val STREAM = AudioManager.STREAM_MUSIC
+    private const val SAVE_MS = 1_000L
+    private const val RAMP_MS = 1_200L
     private val main = Handler(Looper.getMainLooper())
 
-    private fun am(ctx: Context) = ctx.getSystemService(AudioManager::class.java)
+    /** The room's volume as this unit last saw it (main thread writes). */
+    @Volatile var room = RoomVolume(); private set
+    /** The stream index we last set, and until when Android's own changes are expected (output switch). */
+    private var applied = -1
+    private var quietUntil = 0L
+    private var started = false
+    private var ramped = false
 
+    private fun am(ctx: Context) = ctx.getSystemService(AudioManager::class.java)
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("agent", Context.MODE_PRIVATE)
+
+    /** What Android plays now on this unit, 0-100. */
     fun percent(ctx: Context): Int {
         val a = am(ctx)
         val max = a.getStreamMaxVolume(STREAM).coerceAtLeast(1)
         return (a.getStreamVolume(STREAM) * 100.0 / max).roundToInt()
     }
 
-    /** Sets [pct] (0-100) and returns what the stream took. */
-    fun set(ctx: Context, pct: Int, who: String): Int {
-        val a = am(ctx)
-        val max = a.getStreamMaxVolume(STREAM)
-        val level = (pct.coerceIn(0, 100) * max / 100.0).roundToInt()
-        apply(ctx, level, who)
-        return percent(ctx)
+    fun trim(ctx: Context): Int = prefs(ctx).getInt("volume_trim", 0)
+
+    fun setTrim(ctx: Context, v: Int) {
+        prefs(ctx).edit().putInt("volume_trim", v.coerceIn(-30, 30)).apply()
+        main.post { apply(ctx, room); if (room.known) VolumeOverlay.show(ctx, RoomVolume.heard(room, trim(ctx)), room.muted) }
     }
 
-    /** About 5 % up or down: one level of the HY300's 20, five of the HY450's 100. */
-    fun step(ctx: Context, up: Boolean, who: String): Int {
-        val a = am(ctx)
-        val max = a.getStreamMaxVolume(STREAM)
-        val by = (max / 20).coerceAtLeast(1)
-        apply(ctx, (a.getStreamVolume(STREAM) + if (up) by else -by).coerceIn(0, max), who)
-        return percent(ctx)
+    /** The room's level 0-100 for the settings rows (null before any wall knows it). */
+    fun level(): Int? = room.takeIf { it.known }?.level
+
+    /** From the web UI, the phone, HA or a step: a state change, shown and saved like a press. */
+    fun setRoom(svc: AgentService, v: RoomVolume, who: String) {
+        val now = svc.showMs()
+        svc.cluster.setVolume(v.copy(tMs = now))
+        AgentLog.add("volume: room ${if (v.muted) "muted" else v.level.toString()} by $who")
     }
 
-    private fun apply(ctx: Context, level: Int, who: String) {
-        val home = HomeActivity.current?.takeIf { it.isFrontmost() }
-        am(ctx).setStreamVolume(STREAM, level, if (home == null) AudioManager.FLAG_SHOW_UI else 0)
-        AgentLog.add("volume: $level by $who")
-        home?.let { h -> val p = percent(ctx); main.post { h.showVolume(p) } }
+    /** One step of the room's volume (the quick menu). */
+    fun step(up: Boolean, who: String) {
+        val svc = AgentService.instance ?: return
+        room.press(if (up) Key.VOL_UP else Key.VOL_DOWN, 0, 1)?.let { setRoom(svc, it, who) }
     }
 
-    fun json(ctx: Context): Json.Obj {
-        val a = am(ctx)
-        return Json.obj("volume" to percent(ctx), "level" to a.getStreamVolume(STREAM), "max" to a.getStreamMaxVolume(STREAM))
+    fun toggleMute(who: String) {
+        val svc = AgentService.instance ?: return
+        if (room.known) setRoom(svc, room.copy(muted = !room.muted), who)
     }
 
-    fun handle(ctx: Context, method: String, q: Map<String, String>, who: String): Pair<Int, String> {
-        if (method == "POST") {
-            val v = q["volume"]?.toIntOrNull()
-            when {
-                v != null && v in 0..100 -> set(ctx, v, who)
-                q["step"] == "up" || q["step"] == "down" -> step(ctx, q["step"] == "up", who)
-                else -> return 400 to Json.of("error" to "volume=0-100 or step=up|down")
-            }
-        } else if (method != "GET") return 405 to Json.of("error" to "GET or POST")
-        return 200 to Json.write(json(ctx))
-    }
-
-    /** Publishes every change of the media volume (the remote's keys too), at most a few a second. */
-    fun listen(ctx: Context) {
-        var last = -1
-        val publish = Runnable {
-            val p = percent(ctx)
-            if (p != last) {
-                last = p
-                Events.publish("settings", Json.write(Json.obj("keys" to listOf("volume"), "scope" to "unit", "volume" to p)))
-            }
-        }
-        ctx.registerReceiver(object : BroadcastReceiver() {
+    fun start(svc: AgentService) {
+        if (started) return
+        started = true
+        svc.cluster.addListener { s, _ -> onState(svc, s) }
+        // No wall said anything yet (the whole room just started): the saved level, else what Android plays.
+        main.postDelayed({ seed(svc) }, 3_000)
+        am(svc).registerAudioDeviceCallback(object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = outputs(svc, added)
+            override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = outputs(svc, removed)
+        }, main)
+        svc.registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
-                if (i.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1) != STREAM) return
-                main.removeCallbacks(publish)
-                main.postDelayed(publish, 250)
+                if (i.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1) == STREAM) foreign(svc)
             }
         }, IntentFilter("android.media.VOLUME_CHANGED_ACTION"))
+    }
+
+    private fun seed(svc: AgentService) {
+        if (room.known) return
+        val saved = svc.store.effectiveCluster("volume")?.toIntOrNull()
+        val lv = (saved ?: (percent(svc) - trim(svc))).coerceIn(0, RoomVolume.MAX)
+        svc.cluster.setVolume(RoomVolume(lv))
+        AgentLog.add("volume: room starts at $lv (${if (saved != null) "saved" else "as Android had it"})")
+    }
+
+    private fun onState(svc: AgentService, s: UiState) {
+        val v = s.vol
+        if (!v.known || v == room) return
+        val first = !room.known
+        room = v
+        apply(svc, v)
+        // A press or a web/HA change shows on every wall; a seed or an old state arriving does not.
+        if (v.tMs > 0 && svc.showMs() - v.tMs < 3_000) {
+            if (VolumeOverlay.can(svc)) VolumeOverlay.show(svc, v.level, v.muted)
+            else am(svc).adjustStreamVolume(STREAM, AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
+        }
+        // The wall that wrote it saves it, once the presses stop.
+        if (s.writer == svc.cluster.prefs.wall && v.tMs > 0) { main.removeCallbacks(save); main.postDelayed(save, SAVE_MS) }
+        if (!first) Events.publish("settings", Json.write(Json.obj("keys" to listOf("volume"), "scope" to "cluster", "volume" to v.level, "muted" to v.muted)))
+    }
+
+    private val save = Runnable {
+        val svc = AgentService.instance ?: return@Runnable
+        val lv = room.level
+        if (room.known && svc.store.effectiveCluster("volume") != lv.toString()) svc.store.put(Keys.set("volume"), lv.toString(), "volume")
+    }
+
+    /** This unit plays [v]: room level + trim on the media stream; the first time, a ramp from below. */
+    private fun apply(ctx: Context, v: RoomVolume) {
+        if (!v.known) return
+        val a = am(ctx)
+        val max = a.getStreamMaxVolume(STREAM)
+        val want = (RoomVolume.heard(v, trim(ctx)) * max / 100.0).roundToInt()
+        val cur = a.getStreamVolume(STREAM)
+        main.removeCallbacks(rampStep)
+        if (!ramped && want > cur) { ramped = true; ramp(ctx, cur, want); return }
+        ramped = true
+        set(a, want)
+    }
+
+    private var rampStep = Runnable {}
+
+    private fun ramp(ctx: Context, from: Int, to: Int) {
+        val a = am(ctx)
+        val steps = (to - from).coerceAtLeast(1)
+        val every = (RAMP_MS / steps).coerceAtLeast(20)
+        var at = from
+        rampStep = object : Runnable {
+            override fun run() {
+                at++
+                set(a, at)
+                if (at < to) main.postDelayed(this, every)
+            }
+        }
+        main.postDelayed(rampStep, every)
+    }
+
+    private fun set(a: AudioManager, index: Int) {
+        applied = index
+        if (a.getStreamVolume(STREAM) != index) a.setStreamVolume(STREAM, index, 0)
+    }
+
+    /** A USB card (or headphones) came or went: Android switched to that output's own volume. */
+    private fun outputs(svc: AgentService, list: Array<out AudioDeviceInfo>) {
+        if (list.none { it.isSink }) return
+        quietUntil = SystemClock.uptimeMillis() + 2_000
+        for (ms in longArrayOf(300, 1_200)) main.postDelayed({ apply(svc, room) }, ms)
+    }
+
+    /**
+     * Android's media volume moved and we didn't move it: Android took a volume key itself (the key
+     * filter is off) or an app changed it. That is the room's new level, so the walls stay together.
+     */
+    private fun foreign(svc: AgentService) {
+        val a = am(svc)
+        val idx = a.getStreamVolume(STREAM)
+        if (idx == applied || SystemClock.uptimeMillis() < quietUntil || !room.known) return
+        val max = a.getStreamMaxVolume(STREAM).coerceAtLeast(1)
+        val lv = ((idx * 100.0 / max).roundToInt() - trim(svc)).coerceIn(0, RoomVolume.MAX)
+        applied = idx
+        if (lv != room.level || room.muted) setRoom(svc, RoomVolume(lv), "Android")
+    }
+
+    fun json(ctx: Context, v: RoomVolume = room): Json.Obj {
+        val a = am(ctx)
+        return Json.obj("volume" to v.level, "muted" to v.muted, "trim" to trim(ctx), "heard" to RoomVolume.heard(v, trim(ctx)),
+            "level" to a.getStreamVolume(STREAM), "max" to a.getStreamMaxVolume(STREAM))
+    }
+
+    fun handle(svc: AgentService, method: String, q: Map<String, String>, who: String): Pair<Int, String> {
+        if (method == "POST") {
+            if (!room.known) return 503 to Json.of("error" to "the room's volume is not known yet")
+            val v = q["volume"]?.toIntOrNull()
+            val next = when {
+                v != null && v in 0..100 -> room.copy(level = v, muted = false)
+                q["step"] == "up" -> room.press(Key.VOL_UP, 0, 1)
+                q["step"] == "down" -> room.press(Key.VOL_DOWN, 0, 1)
+                q["mute"] == "1" -> room.copy(muted = true)
+                q["mute"] == "0" -> room.copy(muted = false)
+                q["mute"] == "toggle" -> room.copy(muted = !room.muted)
+                else -> return 400 to Json.of("error" to "volume=0-100, step=up|down or mute=1|0|toggle")
+            }
+            next?.let { setRoom(svc, it, who) }
+            return 200 to Json.write(json(svc, next ?: room))
+        } else if (method != "GET") return 405 to Json.of("error" to "GET or POST")
+        return 200 to Json.write(json(svc))
     }
 }

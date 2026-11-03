@@ -66,7 +66,7 @@ class PaintStudioTest {
         val x = Pots.cx(pot, s.aspect)
         var t = t0
         // The left hand picks the colour...
-        while (t <= t0 + PaintStudio.DWELL_MS + 100) { s.hand(1, 1, x, Pots.CY, arm, adult, true, t); t += 33 }
+        while (t <= t0 + PaintStudio.DWELL_MS + 100) { s.hand(1, 1, x, Pots.cy(pot), arm, adult, true, t); t += 33 }
         assertEquals(Palette.COLORS[pot], s.painters[1]!!.color)
         assertTrue(s.strokes.isEmpty())
         // ...and the right hand's next stroke has it.
@@ -132,11 +132,11 @@ class PaintStudioTest {
         val ux = Pots.cx(Pots.UNDO, s.aspect)
         // Person 2 rests a hand on undo: one stroke after the dwell...
         val start = t
-        while (t < start + PaintStudio.DWELL_MS + 50) { s.hand(2, 1, ux, Pots.CY, 0f, adult, true, t); t += 16 }
+        while (t < start + PaintStudio.DWELL_MS + 50) { s.hand(2, 1, ux, Pots.cy(Pots.UNDO), 0f, adult, true, t); t += 16 }
         assertEquals(2, s.strokes.size)
         assertEquals(1, s.undos)
         // ...the next after the repeat, and never person 1's.
-        while (t < start + PaintStudio.DWELL_MS + PaintStudio.UNDO_REPEAT_MS * 3) { s.hand(2, 1, ux, Pots.CY, 0f, adult, true, t); t += 16 }
+        while (t < start + PaintStudio.DWELL_MS + PaintStudio.UNDO_REPEAT_MS * 3) { s.hand(2, 1, ux, Pots.cy(Pots.UNDO), 0f, adult, true, t); t += 16 }
         assertEquals(1, s.strokes.size)
         assertEquals(1, s.strokes.single().painter)
         assertEquals(s.strokes.single().n, s.points)

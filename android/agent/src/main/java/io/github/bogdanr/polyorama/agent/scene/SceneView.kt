@@ -103,7 +103,16 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
         visibility = GONE
     }
 
+    private var playT0 = Long.MIN_VALUE
+
     fun play(s: Snap) {
+        if (snap?.t0Ms != s.t0Ms || snap?.def?.id != s.def?.id) renderer.wake()
+        // Snappy plan v1: when the started scene's state reached this wall (vs its first frame).
+        if (s.t0Ms != playT0 && s.def != null) {
+            playT0 = s.t0Ms
+            val now = io.github.bogdanr.polyorama.agent.Perf.showMs()
+            io.github.bogdanr.polyorama.agent.Perf.add("scene_play", s.def.id, (now - s.t0Ms).toDouble(), mapOf("t0" to s.t0Ms), show = now)
+        }
         snap = s
         fitSurface(s)
         SceneAudio.play(s) // the Cimitir's sound; anything else silences it
@@ -125,8 +134,10 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
     private fun fitSurface(s: Snap) {
         val w = width; val h = height
         if (w <= 0 || h <= 0) return
-        val k = if (s.def?.id == "cemetery") kotlin.math.sqrt(1280.0 * 720.0 / (w.toLong() * h)) else 1.0
-        val key = if (k < 0.999) "${(w * k).toInt()}x${(h * k).toInt()}" else "layout"
+        val auto = if (s.def?.id == "cemetery") kotlin.math.sqrt(1280.0 * 720.0 / (w.toLong() * h)) else 1.0
+        val k = forceScale ?: auto
+        // Above 1 only from the bench: a 720p wall renders 1080p to time the HY450's load.
+        val key = if (k < 0.999 || k > 1.001) "${(w * k).toInt()}x${(h * k).toInt()}" else "layout"
         if (key == fixedSize) return
         fixedSize = key
         if (key == "layout") holder.setSizeFromLayout() else holder.setFixedSize((w * k).toInt(), (h * k).toInt())
@@ -152,7 +163,9 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
      * the way back is this render-mode switch: the next vsync draws the live frame on the scene's
      * own timeline (scenes draw from the show clock). Any thread.
      */
-    fun dark(on: Boolean) {
+    fun dark(wanted: Boolean) {
+        darkWanted = wanted
+        val on = wanted && !benchAwake
         renderer.dark = on
         renderMode = if (on) RENDERMODE_WHEN_DIRTY else RENDERMODE_CONTINUOUSLY
         requestRender()
@@ -168,9 +181,21 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
         // scene still has its context to free textures (the gallery's photos) with.
         if (visibility == VISIBLE) queueEvent { renderer.stopAll() }
         if (visibility != GONE) visibility = GONE // releases the surface: no GPU work behind the menu
+        live = java.lang.ref.WeakReference(this)
     }
 
+    private var darkWanted = false
+
     companion object {
+        /** The bench's render scale (snappy plan v1, `POST /api/perf?action=scale&k=`); null = automatic. */
+        @Volatile var forceScale: Double? = null
+        /**
+         * The bench keeps scenes drawing through a dark pause (`POST /api/perf?action=awake&on=1`):
+         * GPU timing with the lamp off, nothing lit (the lamp and its black cover are untouched).
+         */
+        @Volatile var benchAwake = false
+            set(v) { field = v; live?.get()?.let { sv -> sv.post { sv.dark(sv.darkWanted) } } }
+        @Volatile private var live: java.lang.ref.WeakReference<SceneView>? = null
         const val FPS = 30
         /**
          * Scenes with their own rate. Fantome drift slowly: 20 fps (3 vsyncs) is smooth enough.
@@ -302,6 +327,9 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
     private var wasDark = false
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        // The wall's frames at display priority, like the launcher's RenderThread (snappy plan v1:
+        // the GL thread ran at normal priority, behind decoders and network threads).
+        try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY) } catch (_: Exception) {}
         glClearColor(0f, 0f, 0f, 1f)
         draws.values.forEach { it.created() }
         moodDraw.created()
@@ -358,11 +386,24 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         val now = System.nanoTime()
         if (nextNs == 0L || now - nextNs > period) nextNs = now // first frame, or fell behind
         val waitNs = nextNs - now - SLACK_NS
-        if (waitNs > 0) Thread.sleep(waitNs / 1_000_000L, (waitNs % 1_000_000L).toInt())
+        if (waitNs > 0) synchronized(paceLock) {
+            // A new scene wakes this at once ([wake]): sleeping out the old scene's slot (500 ms at the
+            // lamp's 2 fps, 200 ms at 5 fps) delayed its first frame by a different amount on every
+            // wall (snappy plan v1: walls up to 600 ms apart).
+            if (!woken) paceLock.wait(waitNs / 1_000_000L, (waitNs % 1_000_000L).toInt())
+            if (woken) { woken = false; nextNs = System.nanoTime() }
+        }
         nextNs += period
     }
 
+    private val paceLock = Object()
+    private var woken = false
+
+    /** The state changed (a scene started or stopped): draw the next frame now, not at the old slot. */
+    fun wake() = synchronized(paceLock) { woken = true; paceLock.notifyAll() }
+
     override fun onDrawFrame(gl: GL10?) {
+        entryNs = System.nanoTime()
         if (dark) {
             glBindFramebuffer(GL_FRAMEBUFFER, 0)
             glViewport(0, 0, w, h)
@@ -397,11 +438,16 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
                 fade.start(s!!.t0Ms)
             } else fade.cancel()
             lastId?.let { drawFor(it)?.stopped() }; lastId = id
+            perfFirst = id != null
+            perfReady = id != null
         }
         lastSnap = s
-        fps = fpsFor(id)
+        fps = GpuTimer.forceFps.takeIf { it > 0 } ?: fpsFor(id)
+        val paceIn = System.nanoTime()
         pace()
         val start = System.nanoTime()
+        paceNs = start - paceIn
+        preNs = paceIn - entryNs
         // A vertical projector (room plan v7): draw the upright frame into a buffer at world
         // scale (one world px per px: the scenes' own maths stays as it is), then turn it onto
         // the panel. A warped one (Advanced, plan v8 D6) draws upright too, and the warp mesh
@@ -417,29 +463,59 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         val tS = (showNs - s.t0Ms * 1_000_000L) / 1e9
         s.light?.let { lamp.update(it, s.lampT0Ms, showNs, start) }
         val draw = drawFor(s.def?.id)
+        GpuTimer.mark("scene:${id ?: "-"}")
         var n = if (s.pattern != 0) 1
             else if (light) lightDraw.draw(s, tS, Gl.targetW, Gl.targetH)
             else draw?.draw(s, tS, Gl.targetW, Gl.targetH) ?: 0
         // The outgoing picture over the new one until the fade ends (held while the new one loads).
         if (fade.active) {
+            GpuTimer.mark("fade")
             Gl.bindTarget()
             val k = fade.alpha(showNs / 1_000_000L, light || draw?.ready != false)
             fade.draw(k)
             n = maxOf(n, 1)
         }
         WallShot.take(Gl.target, Gl.targetW, Gl.targetH)
+        if (upright) GpuTimer.mark("present")
         when {
             mesh != null && upright -> warp.present(rotation.texture, mesh, s.pattern, w, h)
             rot != 0 && upright -> rotation.present(rot, w, h)
         }
         blank = if (n == 0) blank + 1 else 0
+        GpuTimer.end()
         val end = System.nanoTime()
         SceneStats.frame(start, end, n)
+        perf(s, id, showNs, start, end, light || draw?.ready != false)
         Dark.firstFrame(end) // drawn (the swap follows): the resume measurement, when one is pending
     }
 
     private val rotation = RotationPass()
     private val warp = WarpPass()
+
+    // Snappy plan v1: when a started scene reaches this wall's panel, in show time from its start.
+    private var entryNs = 0L
+    private var paceNs = 0L
+    private var preNs = 0L
+    private var perfFirst = false
+    private var perfReady = false
+    private var perfT0 = Long.MIN_VALUE
+
+    private fun perf(s: SceneView.Snap, id: String?, showNs: Long, start: Long, end: Long, ready: Boolean) {
+        io.github.bogdanr.polyorama.agent.Perf.frame(id, start, end, fps, entryNs, paceNs, preNs)
+        if (id == null) return
+        val showMs = showNs / 1_000_000L
+        if (s.t0Ms != perfT0) { perfT0 = s.t0Ms; perfFirst = true; perfReady = true } // also a restart of the same scene
+        if (perfFirst) {
+            perfFirst = false
+            io.github.bogdanr.polyorama.agent.Perf.add("scene_first", id, (showMs - s.t0Ms).toDouble(),
+                mapOf("t0" to s.t0Ms, "wall" to s.wall, "ready" to ready), show = showMs)
+        }
+        if (perfReady && ready && !fade.active) {
+            perfReady = false
+            io.github.bogdanr.polyorama.agent.Perf.add("scene_ready", id, (showMs - s.t0Ms).toDouble(),
+                mapOf("t0" to s.t0Ms, "wall" to s.wall), show = showMs)
+        }
+    }
 
     private companion object {
         /** Wake a little early: the swap then lands on the vsync of the slot. */

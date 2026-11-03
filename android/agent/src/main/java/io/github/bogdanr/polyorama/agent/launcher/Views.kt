@@ -7,7 +7,6 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -107,8 +106,7 @@ class MenuView(ctx: Context) : View(ctx) {
     private val pEdge = textPaint(Design.BODY, Color.rgb(0x50, 0x50, 0x50), "sans-serif-light", Paint.Align.RIGHT)
     private val pMore = textPaint(Design.TITLE, Design.FAINT, "sans-serif-thin", Paint.Align.CENTER)
     private val pFill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val pGrain = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = Design.grain }
-    private val pHalo = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val look = CardLook()
     private val pLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val pIcon = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; strokeWidth = Design.STROKE
@@ -320,36 +318,12 @@ class MenuView(ctx: Context) : View(ctx) {
     private fun drawCard(c: Canvas, card: Tiles.Card, cx: Float, cy: Float, p: Float) {
         val half = (SMALL + (BIG - SMALL) * p) / 2
         r.set(cx - half, cy - half, cx + half, cy + half)
-        if (p > 0.01f) {
-            // Halo: light spilling on the wall around the card.
-            pHalo.shader = RadialGradient(cx, cy + 6f, half * 2.1f,
-                intArrayOf(Design.withAlpha(accent, 0.42f * p), Design.withAlpha(accent, 0.10f * p), Color.TRANSPARENT),
-                floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
-            c.drawCircle(cx, cy + 6f, half * 2.1f, pHalo)
-            // Fill: accent → deep accent, diagonal.
-            pFill.shader = LinearGradient(r.left, r.top, r.right, r.bottom, accent, Design.deep(accent), Shader.TileMode.CLAMP)
-            pFill.alpha = (255 * p * if (card.off) 0.45f else 1f).toInt()
-            c.drawRoundRect(r, Design.CARD_RADIUS, Design.CARD_RADIUS, pFill)
-            pFill.shader = null
-            // Grain: printed, physical texture.
-            pGrain.color = Color.BLACK
-            pGrain.alpha = (46 * p).toInt()
-            c.drawRoundRect(r, Design.CARD_RADIUS, Design.CARD_RADIUS, pGrain)
-            // Sheen along the top edge.
-            pLine.strokeWidth = 2.5f
-            pLine.color = Design.withAlpha(Color.WHITE, 0.45f * p)
-            c.drawLine(r.left + Design.CARD_RADIUS, r.top + 2f, r.right - Design.CARD_RADIUS, r.top + 2f, pLine)
-        } else {
-            // At rest: a faint outline, so the large icons read as a row of things to pick.
-            pLine.strokeWidth = 2f
-            pLine.color = Design.FAINT
-            c.drawRoundRect(r, Design.CARD_RADIUS, Design.CARD_RADIUS, pLine)
-        }
+        look.draw(c, r, accent, p, if (card.off) 0.45f else 1f)
         val ic = 0.46f * r.width()
         box.set(cx - ic / 2, cy - ic / 2, cx + ic / 2, cy + ic / 2)
         when (val a = card.art) {
             is Art.Line -> {
-                pIcon.color = Design.mix(Design.DIM, Color.rgb(0x0C, 0x0C, 0x0C), p)
+                pIcon.color = Design.mix(Design.DIM, CardLook.ON_LIT, p)
                 if (card.off) pIcon.color = Design.withAlpha(pIcon.color, 0.45f)
                 a.icon.draw(c, box, pIcon)
             }

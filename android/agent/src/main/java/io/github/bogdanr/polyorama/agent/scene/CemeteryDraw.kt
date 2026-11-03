@@ -207,6 +207,16 @@ class CemeteryDraw(private val ctx: Context) : SceneDraw {
         }
         spriteTex.clear()
         normTex.clear()
+        // The static layer, the soft layers and the scene's own buffer too (snappy plan v1): all
+        // are made again on the next start; held, they sat in a 1 GB HY300's memory all evening.
+        if (android.opengl.EGL14.eglGetCurrentContext() != android.opengl.EGL14.EGL_NO_CONTEXT) {
+            if (tex != 0) { glDeleteTextures(1, intArrayOf(tex), 0); glDeleteFramebuffers(1, intArrayOf(fbo), 0) }
+            if (lowTex[0] != 0) { glDeleteTextures(lowTex.size, lowTex, 0); glDeleteFramebuffers(lowFbo.size, lowFbo, 0) }
+            if (mainTex != 0) { glDeleteTextures(1, intArrayOf(mainTex), 0); glDeleteFramebuffers(1, intArrayOf(mainFb), 0) }
+        }
+        tex = 0; fbo = 0; staticKey = ""
+        lowTex.fill(0); lowFbo.fill(0); lowW = 0; lowH = 0
+        mainTex = 0; mainFb = 0; mainFbo = 0
         loadGen++
         while (true) decoded.poll()?.second?.recycle() ?: break
         sprites = emptyList()

@@ -8,20 +8,25 @@ import kotlin.math.hypot
  * and the HUD read it. Not thread-safe: callers hold [lock].
  *
  * - Each person's right hand is their brush ([Hand], `paints`); its [PenPlane] says when it paints,
- *   a [OneEuro] filter takes the camera's shake out before the stroke's curve is laid, and the paint
- *   hangs behind the hand on a short string ([STRING], a "lazy brush"): it only moves when the hand
- *   pulls the string taut, so what shake is left never reaches the line. The left hand
+ *   a light [OneEuro] takes what shake the body tracker left before the stroke's curve is laid. The
+ *   paint goes where the hand is (owner 2026-11-03: LP2's lazy-brush string left the line trailing
+ *   the hand, "a horrible user experience"); the curve's [Stroke.CTRL_STEP] keeps a still hand's
+ *   tremor out of the line. [Hand.downAt] / [Hand.upAt] / [Hand.margin] let the wall show the
+ *   hand going through the air canvas and how close it is to lifting. The brush grows as the hand
+ *   pushes on towards the wall ([PenPlane.depth], [DEPTH_MIN]..[DEPTH_MAX]). A jump the hand can't
+ *   make (the tracker lost it, or took something else for it) never draws a line across the wall:
+ *   the line waits [JUMP_HOLD_MS], carries on if the hand comes back, else breaks. The left hand
  *   only reaches the pots (owner 2026-10-30: two brushes per person was a mess).
  * - Each person ([Painter]) starts with the next free colour and [Brush.NEON]; a hand held on a pot
  *   for [DWELL_MS] gives that person the pot's colour or brush ([Pots]). Kaleidoscope taken again
- *   steps through 6, 4 and 2 ways ([mirrorWays]); a colour taken while erasing goes back to the
+ *   steps through 4, 6 and 2 ways ([mirrorWays]); a colour taken while erasing goes back to the
  *   brush before. The undo pot ([Pots.UNDO]) takes back that person's last stroke, again every
  *   [UNDO_REPEAT_MS] while the hand stays. A hand on a pot never paints.
  * - The brushes' extras that need more than one stroke or a sound live here: Splash's splat when
- *   the hand is thrown at the wall (the brush goes down faster than [SPLAT_REACH_V]), Web's threads
- *   to every line near ([WebGrid]), Music's notes ([notes]).
+ *   the hand is thrown at the wall (the brush goes down faster than [SPLAT_REACH_V]), Music's notes
+ *   ([notes]).
  * - Music's beads stay music ([beats], owner 2026-11-02): a playhead sweeps the wall from left to
- *   right every [LOOP_MS] and plays each bead it passes again, on a beat of [STEP_MS] (left to right
+ *   right (between the rails, [Pots.canvasX]..[Pots.railX]) every [LOOP_MS] and plays each bead it passes again, on a beat of [STEP_MS] (left to right
  *   is time, height is pitch, the colour is the instrument). Taking the Music pot while holding
  *   Music stops or restarts it ([loopOn]); it also rests [LOOP_IDLE_MS] after the last music was
  *   painted and when nobody is there. The eraser rubs beads out of it, undo takes them back.
@@ -39,13 +44,19 @@ class PaintStudio {
         /** The brush hand (the right one); the other only works the pots. */
         var paints = true
         val pen = PenPlane()
-        val filter = OneEuro()
+        val filter = OneEuro(PEN_MIN_CUTOFF, PEN_BETA)
         var x = 0f; var y = 0f
-        /** Where the paint goes: on a [STRING] behind the hand while it paints. */
-        var tipX = 0f; var tipY = 0f
+        /** When the brush last went through the air canvas, and when it last lifted (0 = never). */
+        var downAt = 0L
+        var upAt = 0L
+        /** While painting: how far past the lift the hand is, 0 (about to lift) .. 1 (well past the plane). */
+        var margin = 0f
         /** Smoothed speed, picture heights per second. */
         var speed = 0f
+        /** The brush's width factor: speed (fast = thin) times depth (pushed further = larger). */
         var width = 1f
+        /** A jump seen at this time (0 = none): no paint until the hand comes back or stays there. */
+        var jumpAt = 0L
         var seenAt = 0L
         var touchedAt = 0L
         var stroke: Stroke? = null
@@ -77,7 +88,7 @@ class PaintStudio {
     class Note(val pitch: Int, val vel: Float, val inst: Int = 0)
 
     /** Music: a bead the loop plays again, where it is, its note, instrument, loudness and colour. */
-    class Beat(val x: Float, val y: Float, val pitch: Int, val inst: Int, val vel: Float, val color: Int, val stroke: Stroke) {
+    class Beat(val x: Float, val y: Float, val pitch: Int, val inst: Int, val vel: Float, val color: Int, val stroke: Stroke, val size: Float = 1f) {
         /** The eraser stroke that rubbed it out (null = on the wall). */
         var erasedBy: Stroke? = null
         /** When the loop last played it (the wall rings it). */
@@ -122,6 +133,11 @@ class PaintStudio {
         private set
     var flung = 0
         private set
+    /** Brushes through the air canvas and lifted again (a tick each; Music's own notes say it already). */
+    var touches = 0
+        private set
+    var lifts = 0
+        private set
     val notes = ArrayDeque<Note>()
     /** Music's beads, in the order they were laid. */
     val beats = ArrayList<Beat>()
@@ -140,7 +156,6 @@ class PaintStudio {
     /** The kaleidoscope's ways for the next mirrored stroke (everyone's). */
     var mirrorWays = Mirror.WAYS[0]
         private set
-    private val web = WebGrid()
     /** Brightness of each pot (0 = idle, 1 = a hand on it), from the nearest hand; [Pots.UNDO] last. */
     val potGlow = FloatArray(Pots.count)
     private var nextColor = 0
@@ -181,14 +196,22 @@ class PaintStudio {
             if (now - h.seenAt > LOST_MS) { end(h); h.filter.reset() }
             return
         }
-        if (now - h.seenAt > LOST_MS) { h.filter.reset(); h.reach = Float.NaN; h.reachV = 0f }
+        if (now - h.seenAt > LOST_MS) { h.filter.reset(); h.reach = Float.NaN; h.reachV = 0f; h.x = x; h.y = y; h.jumpAt = 0L }
         h.seenAt = now
+        val jump = hypot(x - h.x, y - h.y)
+        if (h.jumpAt == 0L && h.stroke != null && jump > JUMP_MIN && jump / dt > JUMP_SPEED) h.jumpAt = now
+        if (h.jumpAt != 0L) {
+            if (jump <= JUMP_MIN) h.jumpAt = 0L                 // back where it was: the line carries on
+            else if (now - h.jumpAt < JUMP_HOLD_MS) return      // wait and see
+            else {                                              // it really is there now: a new line
+                breakLine(h); h.filter.reset(); h.x = x; h.y = y; h.speed = 0f; h.jumpAt = 0L
+            }
+        }
         h.filter.filter(x, y, now)
         val fx = h.filter.x; val fy = h.filter.y
         val v = hypot(fx - h.x, fy - h.y) / dt
         h.speed += (v - h.speed) * 0.35f
         h.x = fx; h.y = fy
-        h.width += ((1.3f - 0.3f * h.speed).coerceIn(0.5f, 1.3f) - h.width) * 0.4f
         if (!h.reach.isNaN()) h.reachV += ((reach - h.reach) / dt - h.reachV) * 0.5f
         h.reach = reach
 
@@ -213,12 +236,11 @@ class PaintStudio {
         if (holds.containsKey(person)) { end(h); h.pen.lift(); return }
         val wasDown = h.pen.down
         if (!h.pen.update(reach, stature)) { end(h); return }
+        if (!wasDown) { h.downAt = now; if (p.brush != Brush.MUSIC) touches++ }
+        h.margin = h.pen.margin
+        val want = (1.3f - 0.3f * h.speed).coerceIn(0.5f, 1.3f) * grow(h.pen.depth)
+        h.width = if (!wasDown) want else h.width + (want - h.width) * WIDTH_EASE
         if (points >= MAX_POINTS) return
-        if (h.stroke == null) { h.tipX = fx; h.tipY = fy }
-        else {
-            val d = hypot(fx - h.tipX, fy - h.tipY)
-            if (d > STRING) { val k = (d - STRING) / d; h.tipX += (fx - h.tipX) * k; h.tipY += (fy - h.tipY) * k }
-        }
         val s = h.stroke ?: newStroke(p, now).also { h.stroke = it; strokes.add(it); strokesMade++ }
         val before = s.weight
         val from = s.n
@@ -230,12 +252,8 @@ class PaintStudio {
             splats++
         }
         s.speed = h.speed
-        s.add(h.tipX, h.tipY, h.width, now)
-        when (s.brush) {
-            Brush.WEB -> for (k in from until s.n) web.spin(s, k)
-            Brush.MUSIC -> if (s.n > from) music(h, s, now)
-            else -> {}
-        }
+        s.add(fx, fy, h.width, now)
+        if (s.brush == Brush.MUSIC && s.n > from) music(h, s, now)
         if (s.brush == Brush.ERASER) rubOut(s, from)
         flung += s.flung - flungBefore
         points += s.weight - before
@@ -245,7 +263,7 @@ class PaintStudio {
     }
 
     private fun newStroke(p: Painter, now: Long): Stroke = when (p.brush) {
-        Brush.MIRROR -> Stroke(p.brush, p.color, p.id, now, ways = mirrorWays, mirrorX = aspect / 2f)
+        Brush.MIRROR -> Stroke(p.brush, p.color, p.id, now, ways = mirrorWays, mirrorX = Pots.midX(aspect))
         Brush.ERASER -> Stroke(p.brush, 0xFF000000.toInt(), p.id, now)
         else -> Stroke(p.brush, p.color, p.id, now)
     }
@@ -280,17 +298,19 @@ class PaintStudio {
     private fun music(h: Hand, s: Stroke, now: Long) {
         val i = s.n - 1
         val px = s.x[i]; val py = s.y[i]
-        val step = (((Pots.CY - 0.06f - py) / (Pots.CY - 0.1f)) * SCALE.size).toInt().coerceIn(0, SCALE.size - 1)
+        val step = (((MUSIC_LOW - py) / (MUSIC_LOW - MUSIC_HIGH)) * SCALE.size).toInt().coerceIn(0, SCALE.size - 1)
         val gap = now - h.noteAt
         val moved = hypot(px - h.noteX, py - h.noteY)
         if (h.note < 0 || (step != h.note && gap >= NOTE_MIN_MS) || (moved >= NOTE_EVERY && gap >= NOTE_AGAIN_MS)) {
             h.note = step; h.noteAt = now; h.noteX = px; h.noteY = py
-            val vel = (0.45f + 0.25f * h.speed).coerceIn(0.45f, 1f)
+            // A thicker line (the hand pushed on) is a louder note and a bigger bead (owner 2026-11-03).
+            val size = (h.width / REST_W).coerceIn(BEAD_MIN, BEAD_MAX)
+            val vel = (0.2f + 0.4f * size).coerceIn(0.3f, 1f)
             val inst = Palette.COLORS.indexOf(s.color).coerceAtLeast(0)
             notes.addLast(Note(SCALE[step], vel, inst))
             while (notes.size > MAX_NOTES) notes.removeFirst()
-            s.dot(px, py, Stroke.LINE_HALF * BEAD, Shape.DISC, 0f, s.len[i])
-            beats.add(Beat(px, py, SCALE[step], inst, vel, if (s.rainbow) Palette.rainbowAt(s.len[i]) else s.color, s))
+            s.dot(px, py, Stroke.LINE_HALF * BEAD * size, Shape.DISC, 0f, s.len[i])
+            beats.add(Beat(px, py, SCALE[step], inst, vel, if (s.rainbow) Palette.rainbowAt(s.len[i]) else s.color, s, size))
             lastMusicAt = now
         }
     }
@@ -309,10 +329,10 @@ class PaintStudio {
         loopOn && now - lastMusicAt < LOOP_IDLE_MS && now - lastSeenAt < LOOP_ALONE_MS && beats.any { it.erasedBy == null }
 
     /** The playhead's x [now] (picture heights), or -1 while the loop rests. */
-    fun playhead(now: Long): Float = if (loopFrom == 0L) -1f else ((now - loopFrom) % LOOP_MS).toFloat() / LOOP_MS * aspect
+    fun playhead(now: Long): Float = if (loopFrom == 0L) -1f else Pots.canvasX() + ((now - loopFrom) % LOOP_MS).toFloat() / LOOP_MS * (Pots.railX(aspect) - Pots.canvasX())
 
     /** The loop's step for a bead at [x]: the nearest, so the playhead is on it when it sounds. */
-    fun column(x: Float): Int = ((x / aspect) * LOOP_STEPS + 0.5f).toInt().coerceIn(0, LOOP_STEPS - 1)
+    fun column(x: Float): Int = (((x - Pots.canvasX()) / (Pots.railX(aspect) - Pots.canvasX())) * LOOP_STEPS + 0.5f).toInt().coerceIn(0, LOOP_STEPS - 1)
 
     /** The playhead moves on; on each new step, the beads in that column sound (each note once). */
     private fun loop(now: Long) {
@@ -387,7 +407,6 @@ class PaintStudio {
         for (h in hands.values) if (h.stroke === st) h.stroke = null
         points -= st.weight
         undos++; version++
-        if (st.brush == Brush.WEB) web.rebuild(strokes)
         if (st.brush == Brush.MUSIC) beats.removeAll { it.stroke === st }
         if (st.brush == Brush.ERASER) for (b in beats) if (b.erasedBy === st) b.erasedBy = null
         return true
@@ -412,7 +431,7 @@ class PaintStudio {
             var g = 0f
             for (h in hands.values) {
                 if (now - h.touchedAt > LOST_MS) continue
-                val d = hypot(h.x - Pots.cx(i, aspect), h.y - Pots.CY)
+                val d = hypot(h.x - Pots.cx(i, aspect), h.y - Pots.cy(i))
                 g = maxOf(g, if (h.pot == i) 1f else (1f - (d - Pots.R) / Pots.NEAR).coerceIn(0f, 0.6f))
             }
             potGlow[i] = g
@@ -443,18 +462,16 @@ class PaintStudio {
     fun clear() {
         if (strokes.isNotEmpty()) version++
         strokes.clear(); points = 0; clears++
-        web.clear()
         beats.clear(); loopOn = true; loopFrom = 0L; loopStep = -1
         for (h in hands.values) h.stroke = null
         holds.clear(); claps.clear()
     }
 
-    private fun end(h: Hand) {
-        h.pen.lift()
+    /** The line stops here, the brush stays down: the next point starts a new line. */
+    private fun breakLine(h: Hand) {
         h.stroke?.let { s ->
             val before = s.weight; val from = s.n
             s.finish()
-            if (s.brush == Brush.WEB) for (k in from until s.n) web.spin(s, k)
             if (s.brush == Brush.ERASER) rubOut(s, from)
             points += s.weight - before
         }
@@ -462,11 +479,55 @@ class PaintStudio {
         h.note = -1
     }
 
+    private fun end(h: Hand) {
+        if (h.pen.down || h.stroke != null) {
+            h.upAt = h.touchedAt
+            if (h.stroke?.brush != Brush.MUSIC) lifts++
+        }
+        h.pen.lift()
+        h.margin = 0f
+        breakLine(h)
+    }
+
     companion object {
         /** Hold a hand on a pot this long to take its colour. */
         const val DWELL_MS = 400L
-        /** The lazy brush's string, picture heights (~16 px on 720 p, ~2 cm on a 2 m wall). */
-        const val STRING = 0.022f
+        /**
+         * The brush hand's own 1€ (after the body tracker's): only what jitter is left. Lower cut-offs
+         * smooth more but drag the line behind the hand (LP2's 1.2 Hz was ~130 ms behind a slow hand).
+         */
+        const val PEN_MIN_CUTOFF = 3f
+        const val PEN_BETA = 4f
+        /**
+         * A jump: the hand moved more than [JUMP_MIN] (picture heights) in one frame, faster than
+         * [JUMP_SPEED] (/s; a fast flick is ~2). The line waits [JUMP_HOLD_MS] for it to come back.
+         */
+        const val JUMP_MIN = 0.12f
+        const val JUMP_SPEED = 6f
+        const val JUMP_HOLD_MS = 300L
+        /**
+         * The brush's size at the plane and at [PenPlane.FULL] (reaching for the wall), times the
+         * resting width; it stays near 1 through the middle half of the push ([grow]). Eased by
+         * [WIDTH_EASE] a frame.
+         */
+        const val DEPTH_MIN = 0.5f
+        const val DEPTH_MAX = 2f
+        const val WIDTH_EASE = 0.25f
+        /** A slow hand's width factor (speed thins it from there). */
+        const val REST_W = 1.3f
+        /** Music: a bead's size (and loudness) range, as the line's width over [REST_W]. */
+        const val BEAD_MIN = 0.5f
+        const val BEAD_MAX = 2f
+
+        /**
+         * The brush's size at [depth] 0..1 (owner 2026-11-03: 0.5x to 2x, near 1x for half the
+         * range): a cubic round the middle, flat there, steep at the ends.
+         */
+        fun grow(depth: Float): Float {
+            val u = 2f * depth.coerceIn(0f, 1f) - 1f
+            val g = u * u * u
+            return if (g < 0f) 1f + (1f - DEPTH_MIN) * g else 1f + (DEPTH_MAX - 1f) * g
+        }
         /** A hand unseen this long lifts its brush. */
         const val LOST_MS = 250L
         /** ...and is forgotten after this long. */
@@ -499,6 +560,9 @@ class PaintStudio {
         /** Splash: a brush coming down faster than this (m/s towards the wall) splats; full power this much faster. */
         const val SPLAT_REACH_V = 0.9f
         const val SPLAT_RANGE = 1.6f
+        /** Music: the lowest and highest notes' heights (the wall inside the safe margin). */
+        const val MUSIC_LOW = 0.92f
+        const val MUSIC_HIGH = 0.08f
         /** Music: C major pentatonic over two octaves, bottom of the wall to the top. */
         val SCALE = intArrayOf(60, 62, 64, 67, 69, 72, 74, 76, 79, 81, 84)
         /** Music: no new note sooner than this; the same note again after this much path and time. */
@@ -522,98 +586,29 @@ class PaintStudio {
 }
 
 /**
- * Web's threads (after mr.doob's Harmony "sketchy" brush): every few points of a Web stroke look
- * for points of any Web stroke nearby, and some of them get a thin thread across the middle of the
- * gap, more often the closer they are. Lines drawn near each other fill in with fine hatching, so
- * any scribble reads as a sketch. Points live in a grid of [CELL]-sized cells.
- */
-class WebGrid {
-    private val cells = HashMap<Long, FloatArray>()
-    private val counts = HashMap<Long, Int>()
-    private var seq = 0
-
-    private fun key(cx: Int, cy: Int) = (cx.toLong() shl 32) or (cy.toLong() and 0xFFFFFFFFL)
-
-    /** Point [k] of [s]: threads to old points near it, then it joins the grid. */
-    fun spin(s: Stroke, k: Int) {
-        seq++
-        if (k % EVERY != 0) return
-        val px = s.x[k]; val py = s.y[k]
-        val gx = kotlin.math.floor(px / CELL).toInt(); val gy = kotlin.math.floor(py / CELL).toInt()
-        var made = 0
-        for (dx in -1..1) for (dy in -1..1) {
-            val c = cells[key(gx + dx, gy + dy)] ?: continue
-            val m = counts[key(gx + dx, gy + dy)] ?: 0
-            for (j in 0 until m) {
-                val o = j * 3
-                if (seq - c[o + 2].toInt() < SKIP_RECENT) continue
-                val qx = c[o]; val qy = c[o + 1]
-                val d = hypot(qx - px, qy - py)
-                if (d >= REACH || d < 0.004f) continue
-                if (s.rnd() > (1f - d / REACH) * CHANCE) continue
-                s.link(px + (qx - px) * FROM, py + (qy - py) * FROM, qx - (qx - px) * FROM, qy - (qy - py) * FROM, 0.5f + 0.4f * s.rnd())
-                if (++made >= MAX_PER_POINT) return add(gx, gy, px, py)
-            }
-        }
-        add(gx, gy, px, py)
-    }
-
-    private fun add(gx: Int, gy: Int, px: Float, py: Float) {
-        val kk = key(gx, gy)
-        var c = cells[kk] ?: FloatArray(3 * 16).also { cells[kk] = it }
-        var m = counts[kk] ?: 0
-        if (m == MAX_PER_CELL) {
-            // Full: the oldest half goes.
-            System.arraycopy(c, (m / 2) * 3, c, 0, (m - m / 2) * 3); m -= m / 2
-        }
-        if ((m + 1) * 3 > c.size) { c = c.copyOf(c.size * 2); cells[kk] = c }
-        c[m * 3] = px; c[m * 3 + 1] = py; c[m * 3 + 2] = seq.toFloat()
-        counts[kk] = m + 1
-    }
-
-    fun clear() { cells.clear(); counts.clear() }
-
-    /** After an undo: only the Web strokes still on the wall (their threads stay as they are). */
-    fun rebuild(strokes: List<Stroke>) {
-        clear()
-        for (s in strokes) if (s.brush == Brush.WEB) for (k in 0 until s.n) {
-            seq++
-            if (k % EVERY == 0) add(kotlin.math.floor(s.x[k] / CELL).toInt(), kotlin.math.floor(s.y[k] / CELL).toInt(), s.x[k], s.y[k])
-        }
-        seq += SKIP_RECENT
-    }
-
-    companion object {
-        /** Points further apart than this get no thread, picture heights (~60 px on 720 p). */
-        const val REACH = 0.085f
-        const val CELL = REACH
-        /** A thread at most this likely (at no distance). */
-        const val CHANCE = 0.55f
-        /** Threads run from this share of the gap to the mirror share at the other end. */
-        const val FROM = 0.15f
-        const val EVERY = 2
-        const val MAX_PER_POINT = 4
-        const val MAX_PER_CELL = 96
-        /** Points this recent (the line's own last stretch) get no thread. */
-        const val SKIP_RECENT = 45
-    }
-}
-
-/**
- * The pots (plan v1): one row of dots along the bottom edge, always there, quiet until a hand comes
- * near. Picture heights, like [PaintStudio]. Left to right: undo and the eraser, the colours, the
- * brushes ([Brush.ROW]), with a wider gap between the groups.
+ * The pots: two rails of dots, always there, quiet until a hand comes near. Picture heights, like
+ * [PaintStudio]. Each rail has two columns; both sit low, their bottom rows level, [BOTTOM_PX]
+ * above the wall's bottom edge.
+ * - Left (owner 2026-11-03: where kids reach them): undo and the eraser, then the brushes
+ *   ([Brush.ROW], two per row), a wider gap between the two groups.
+ * - Right: the colours, two per row.
+ * The canvas is the wall between the rails, [canvasX]..[railX].
  */
 object Pots {
-    /** Centre height of the row, its dots' radius, the spacing, the hit radius and the "near" range. */
-    const val CY = 0.93f
+    /** The dots' radius, the spacing, the hit radius and the "near" range. */
     const val R = 0.026f
     const val GAP = 0.095f
     /** Under half the spacing: a hand is on one pot at a time. */
     const val HIT = 0.046f
     const val NEAR = 0.2f
-    /** Between the groups (undo + eraser, colours, brushes): wide, so they read as three. */
-    const val GROUP_GAP = 0.21f
+    /** Added between undo + eraser and the brushes, so they read as two groups. */
+    const val GROUP_GAP = 0.05f
+    /** An outer column's centre from its edge (the 48 px safe margin plus a dot). */
+    const val EDGE = 48f / 720f + R + 0.01f
+    /** Room between a rail's inner column and the canvas (the "who holds it" dots sit there). */
+    const val RAIL_PAD = 0.05f
+    /** A rail's width from the wall's edge to the canvas. */
+    const val RAIL_W = EDGE + GAP + HIT + RAIL_PAD
 
     /** Pot indices: the colours first (as [Palette.COLORS]), then the brushes, the eraser, undo. */
     val BRUSH0 = Palette.COLORS.size
@@ -624,24 +619,54 @@ object Pots {
     fun brush(pot: Int): Brush? = if (pot in BRUSH0 until ERASER) Brush.ROW[pot - BRUSH0] else null
     fun of(b: Brush): Int = if (b == Brush.ERASER) ERASER else BRUSH0 + Brush.ROW.indexOf(b)
 
-    private val WIDTH = GAP + GROUP_GAP + (Palette.COLORS.size - 1) * GAP + GROUP_GAP + (Brush.ROW.size - 1) * GAP
+    /** On the left rail (everything but the colours). */
+    fun left(i: Int): Boolean = i >= BRUSH0
 
-    fun cx(i: Int, aspect: Float): Float {
-        val left = aspect / 2f - WIDTH / 2f
-        val colours = left + GAP + GROUP_GAP
-        val brushes = colours + (Palette.COLORS.size - 1) * GAP + GROUP_GAP
-        return when {
-            i == UNDO -> left
-            i == ERASER -> left + GAP
-            i < BRUSH0 -> colours + i * GAP
-            else -> brushes + (i - BRUSH0) * GAP
-        }
+    private val COLOUR_ROWS = (Palette.COLORS.size + 1) / 2
+    private val BRUSH_ROWS = (Brush.ROW.size + 1) / 2
+    /**
+     * Both rails' bottom rows: the dots' lower edge [BOTTOM_PX] panel px above the wall's bottom
+     * (owner 2026-11-03: low, so kids reach them), the left rail's bottom row level with the right's.
+     */
+    const val BOTTOM_PX = 100f
+    private val BOTTOM = 1f - BOTTOM_PX / 720f - R
+    private val RIGHT_TOP = BOTTOM - (COLOUR_ROWS - 1) * GAP
+    private val LEFT_TOP = BOTTOM - BRUSH_ROWS * GAP - GROUP_GAP
+
+    /** Row on its rail and column (0 = the wall's edge side, 1 = the canvas side) of pot [i]. */
+    private fun row(i: Int): Int = when {
+        i == UNDO || i == ERASER -> 0
+        i < BRUSH0 -> i / 2
+        else -> 1 + (i - BRUSH0) / 2
     }
+    private fun col(i: Int): Int = when {
+        i == UNDO -> 0
+        i == ERASER -> 1
+        i < BRUSH0 -> 1 - i % 2
+        else -> (i - BRUSH0) % 2
+    }
+
+    fun cx(i: Int, aspect: Float): Float = if (left(i)) EDGE + col(i) * GAP else aspect - EDGE - col(i) * GAP
+
+    fun cy(i: Int): Float =
+        if (left(i)) LEFT_TOP + row(i) * GAP + (if (row(i) >= 1) GROUP_GAP else 0f) else RIGHT_TOP + row(i) * GAP
+
+    /** The canvas's left edge: right of the left rail and its holder dots. */
+    fun canvasX(): Float = RAIL_W
+
+    /** The canvas's right edge: left of the colours' rail. */
+    fun railX(aspect: Float): Float = aspect - RAIL_W
+
+    /** The canvas's middle (the kaleidoscope's centre). */
+    fun midX(aspect: Float): Float = aspect / 2f
+
+    /** How far ([x]) a hand is from the nearer rail's pots, picture heights (<= 0 = on a rail). */
+    fun toRail(x: Float, aspect: Float): Float = minOf(x - (EDGE + GAP + HIT), aspect - EDGE - GAP - HIT - x)
 
     /** The pot under ([x], [y]), or -1. */
     fun hit(x: Float, y: Float, aspect: Float): Int {
-        if (kotlin.math.abs(y - CY) > HIT) return -1
-        for (i in 0 until count) if (hypot(x - cx(i, aspect), y - CY) <= HIT) return i
+        if (toRail(x, aspect) > 0f) return -1
+        for (i in 0 until count) if (hypot(x - cx(i, aspect), y - cy(i)) <= HIT) return i
         return -1
     }
 }

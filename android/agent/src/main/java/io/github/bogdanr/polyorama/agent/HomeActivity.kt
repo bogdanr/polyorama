@@ -415,7 +415,6 @@ class HomeActivity : Activity(), Cluster.Listener {
         cluster?.removeListener(this)
         AgentService.instance?.roomOrNull?.offChange(roomChanged)
         handler.removeCallbacksAndMessages(null)
-        hideVolCard()
         stripWindow(false)
         bodyWindow(false)
         bodyLayer?.release()
@@ -504,6 +503,15 @@ class HomeActivity : Activity(), Cluster.Listener {
     // ---- Input -------------------------------------------------------------------------------
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val t0 = android.os.SystemClock.uptimeMillis()
+        try {
+            return dispatchKey(e)
+        } finally {
+            Perf.key("launcher", e.keyCode, e.action, e.repeatCount, e.eventTime, t0)
+        }
+    }
+
+    private fun dispatchKey(e: KeyEvent): Boolean {
         // Dark pause in front of the launcher (no black screen): the first key relights and is used
         // up, as on LampOffActivity. Volume keys pass through.
         if (Dark.on) when (e.keyCode) {
@@ -534,7 +542,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         }
         if (k == null) return super.dispatchKeyEvent(e) // volume, Power, PRJ_*: the system's
         val c = cluster ?: return true
-        if (e.action == KeyEvent.ACTION_DOWN) c.local(k, e.repeatCount, e.isLongPress)
+        if (e.action == KeyEvent.ACTION_DOWN) c.local(k, e.repeatCount, e.isLongPress, e.eventTime)
         return true
     }
 
@@ -565,9 +573,11 @@ class HomeActivity : Activity(), Cluster.Listener {
         if (!resumed && (io.github.bogdanr.polyorama.agent.launcher.PongActivity.current != null ||
                 io.github.bogdanr.polyorama.agent.launcher.FightActivity.current != null ||
                 io.github.bogdanr.polyorama.agent.instrument.InstrumentActivity.current != null)) return
+        val t0 = System.nanoTime()
         adultFrame = false
         renderInner()
         adultWall(adultFrame)
+        Perf.render((System.nanoTime() - t0) / 1e6)
     }
 
     /** Set by [renderInner] when this pass put an adult scene on the wall. */
@@ -848,7 +858,8 @@ class HomeActivity : Activity(), Cluster.Listener {
         }
         // A scene on trial (POST /api/scene/trial): this wall only, no strip, nothing shared.
         io.github.bogdanr.polyorama.agent.scene.ScenePreview.active(showMs())?.let { t ->
-            scene.play(placed(SceneView.Snap(t.def, t.seed, t.t0Ms, t.params, me, wallsN)))
+            scene.play(if (io.github.bogdanr.polyorama.agent.scene.ScenePreview.solo) SceneView.Snap(t.def, t.seed, t.t0Ms, t.params, 0, 1)
+                else placed(SceneView.Snap(t.def, t.seed, t.t0Ms, t.params, me, wallsN)))
             stripWindow(false)
             sceneShown = 0L
             lampSnap = null
@@ -988,9 +999,21 @@ class HomeActivity : Activity(), Cluster.Listener {
         }
     }
 
+    private var clockMinute = Long.MIN_VALUE
+    private var clockTz: String? = null
+    private var clockLoc: Locale? = null
+
     private fun updateClock() {
-        val now = Date(showMs())
-        val tz = java.util.TimeZone.getTimeZone(prefs.tz)
+        // Called on every render (15 a second with a busy room): nothing to do inside the same
+        // minute (snappy plan v1: a time zone and two formatters per call showed up in main-thread stalls).
+        val ms = showMs()
+        val tzId = prefs.tz
+        val locNow = L10n.locale(this)
+        val minute = ms / 60_000L
+        if (minute == clockMinute && tzId == clockTz && locNow == clockLoc && menu.clock.isNotEmpty()) return
+        clockMinute = minute; clockTz = tzId; clockLoc = locNow
+        val now = Date(ms)
+        val tz = java.util.TimeZone.getTimeZone(tzId)
         val hm = SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = tz }.format(now)
         if (hm == menu.clock) return // redraw once a minute, not on every cluster tick
         menu.clock = hm
@@ -1170,84 +1193,6 @@ class HomeActivity : Activity(), Cluster.Listener {
         val d = btDialog ?: return
         btDialog = null
         try { d.dismiss() } catch (e: Exception) { /* gone */ }
-    }
-
-    // ---- Volume card (volume plan v1) -------------------------------------------------------------
-
-    /** Polyorama is in front: a volume change from the phone, the web or HA shows our card, not Android's bar. */
-    fun isFrontmost() = resumed
-
-    private var volDialog: Dialog? = null
-    private var volView: VolumeCard? = null
-    private val hideVol = Runnable {
-        val v = volView ?: return@Runnable
-        v.animate().alpha(0f).setDuration(Design.PAGE_MS).withEndAction { hideVolCard() }.start()
-    }
-
-    /** "Volume 42" with a level bar, at the bottom; a drag on the phone updates it in place. */
-    fun showVolume(pct: Int) {
-        handler.removeCallbacks(hideVol)
-        val existing = volView
-        if (existing != null && volDialog?.isShowing == true) {
-            existing.animate().cancel(); existing.alpha = 1f; existing.set(pct)
-        } else {
-            hideVolCard()
-            val s = resources.displayMetrics.widthPixels / Design.W
-            val v = VolumeCard(this, s, Design.accent(prefs.wall), getString(R.string.cs_volume)).apply { set(pct); alpha = 0f }
-            try {
-                val d = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
-                d.setContentView(v)
-                d.setCancelable(false)
-                d.window?.apply {
-                    val f = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                    setFlags(f, f)
-                    setDimAmount(0f)
-                    setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
-                    attributes = attributes.apply { y = (resources.displayMetrics.heightPixels * 0.08f).toInt() }
-                    setLayout((440 * s).toInt(), (120 * s).toInt())
-                }
-                d.show()
-                volDialog = d; volView = v
-                v.animate().alpha(1f).setDuration(Design.FOCUS_MS).start()
-            } catch (e: Exception) {
-                AgentLog.add("volume: wall card: ${e.message}")
-                return
-            }
-        }
-        handler.postDelayed(hideVol, 2500)
-    }
-
-    private fun hideVolCard() {
-        val d = volDialog ?: return
-        volDialog = null; volView = null
-        try { d.dismiss() } catch (e: Exception) { /* gone */ }
-    }
-
-    /** Black card, accent hairline, the label and value in light type, a level bar (track faint, level in the accent). */
-    private class VolumeCard(ctx: android.content.Context, private val s: Float, private val accent: Int, private val title: String) : View(ctx) {
-        private var pct = 0
-        private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        private val text = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = Design.TEXT; textSize = Design.BODY * s; typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-        }
-        fun set(v: Int) { if (v != pct) { pct = v; invalidate() } }
-        override fun onDraw(c: android.graphics.Canvas) {
-            val w = width.toFloat(); val h = height.toFloat(); val st = Design.STROKE * s
-            p.style = android.graphics.Paint.Style.FILL; p.color = Color.BLACK
-            c.drawRoundRect(0f, 0f, w, h, 24 * s, 24 * s, p)
-            p.style = android.graphics.Paint.Style.STROKE; p.strokeWidth = 3 * s; p.color = accent
-            c.drawRoundRect(1.5f * s, 1.5f * s, w - 1.5f * s, h - 1.5f * s, 24 * s, 24 * s, p)
-            val pad = 36 * s
-            text.textAlign = android.graphics.Paint.Align.LEFT
-            c.drawText(title, pad, h * 0.42f, text)
-            text.textAlign = android.graphics.Paint.Align.RIGHT
-            c.drawText(pct.toString(), w - pad, h * 0.42f, text)
-            val y = h * 0.70f
-            p.strokeCap = android.graphics.Paint.Cap.ROUND; p.strokeWidth = st
-            p.color = Design.FAINT; c.drawLine(pad, y, w - pad, y, p)
-            if (pct > 0) { p.color = accent; c.drawLine(pad, y, pad + (w - 2 * pad) * pct / 100f, y, p) }
-        }
     }
 
     private var identifyUntil = 0L

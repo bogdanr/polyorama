@@ -70,7 +70,7 @@ class QuickMenuActivity : Activity() {
         when (key) {
             Key.UP -> sel = (sel - 1).coerceAtLeast(0)
             Key.DOWN -> sel = (sel + 1).coerceAtMost(items.size - 1)
-            Key.LEFT, Key.RIGHT -> if (items[sel] == R.string.quick_volume) Volume.step(this, key == Key.RIGHT, "quick menu")
+            Key.LEFT, Key.RIGHT -> if (items[sel] == R.string.quick_volume) Volume.step(key == Key.RIGHT, "quick menu")
             Key.OK -> pick()
             Key.BACK, Key.MENU -> finish()
             else -> return super.dispatchKeyEvent(e)
@@ -85,7 +85,7 @@ class QuickMenuActivity : Activity() {
                 AgentService.instance?.let { svc -> thread(name = "quick-lamp-off") { svc.lamp.off("quick menu", manual = true) } }
                 finish()
             }
-            R.string.quick_volume -> Volume.step(this, true, "quick menu")
+            R.string.quick_volume -> Volume.step(true, "quick menu")
             R.string.quick_controller -> {
                 startActivity(Intent(this, ControllerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
                 finish()
@@ -149,7 +149,7 @@ class QuickMenuActivity : Activity() {
                 pItem.color = if (on) Design.TEXT else Design.DIM
                 c.drawText(context.getString(res), left, y, pItem)
                 if (res == R.string.quick_volume) {
-                    val pct = Volume.percent(context)
+                    val pct = Volume.level() ?: Volume.percent(context)
                     pRight.color = if (on) Design.TEXT else Design.DIM
                     c.drawText("◀  $pct%  ▶", x0 + w - 36f, y - 2f, pRight)
                 }

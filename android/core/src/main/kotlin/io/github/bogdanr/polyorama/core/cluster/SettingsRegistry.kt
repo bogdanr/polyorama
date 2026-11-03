@@ -141,6 +141,7 @@ object SettingsRegistry {
         const val GAMES = "games"
         const val MUSIC = "music"
         const val ADULT = "adult"
+        const val ROOM_SOUND = "room_sound"
         // Projectors
         const val PICTURE = "picture"
         const val SOUND = "sound"
@@ -165,7 +166,7 @@ object SettingsRegistry {
         const val ABOUT = "about"
 
         val order: Map<String, List<String>> = mapOf(
-            Category.ROOM to listOf(IDENTITY, WALLS, IDLE, LAMP, GAMES, MUSIC, ADULT),
+            Category.ROOM to listOf(IDENTITY, WALLS, ROOM_SOUND, IDLE, LAMP, GAMES, MUSIC, ADULT),
             Category.PROJECTORS to listOf(IDENTITY, PICTURE, SOUND, POSITION, APPS, DEVICES, SAFETY),
             Category.CAMERAS to listOf(PRESENCE, INTERACTION, ALIGNMENT),
             Category.CONNECTION to listOf(WIFI, DROPS, TIME, SERVERS, DIAGNOSTICS),
@@ -175,7 +176,7 @@ object SettingsRegistry {
         /** Section headings, in the same one source (settings-ia plan v1). */
         val label: Map<String, String> = mapOf(
             IDENTITY to "Name & language", WALLS to "Walls & layout", IDLE to "When idle",
-            LAMP to "Sun & Moon", GAMES to "Games", MUSIC to "Music", ADULT to "Adult",
+            LAMP to "Sun & Moon", GAMES to "Games", MUSIC to "Music", ADULT to "Adult", ROOM_SOUND to "Sound",
             PICTURE to "Picture", SOUND to "Sound", POSITION to "Position", APPS to "Apps", DEVICES to "Bluetooth", SAFETY to "Heat limits",
             PRESENCE to "Presence", INTERACTION to "Interaction", ALIGNMENT to "Alignment",
             WIFI to "Wi-Fi", DROPS to "When a wall drops", TIME to "Time", SERVERS to "Servers",
@@ -298,8 +299,12 @@ object SettingsRegistry {
             category = P, section = Section.PICTURE, order = 60),
         SettingDef("color_temp", U, N, "picture", min = 0, max = 2,
             category = P, section = Section.PICTURE, order = 70),
-        // The projector's media volume, 0-100 (the remote's volume keys move it too; read live).
-        SettingDef("volume", U, N, "sound", min = 0, max = 100,
+        // The room's volume, 0-100 (volume plan v2): one level for every wall, the remote's volume
+        // keys step it. The live value is the launcher state's; this keeps it across reboots.
+        SettingDef("volume", C, N, "sound", "40", min = 0, max = 100,
+            category = R, section = Section.ROOM_SOUND, order = 10),
+        // This projector against the room's volume, in the same 0-100 points: a loud wall -10.
+        SettingDef("volume_trim", U, N, "sound", "0", min = -30, max = 30, note = "note_volume_trim",
             category = P, section = Section.SOUND, order = 10),
         SettingDef("mirror", U, E, "geometry", options = listOf("front", "rear", "ceiling", "rear_ceiling"), note = "note_mirror",
             category = P, section = Section.POSITION, order = 10),
@@ -433,7 +438,7 @@ object SettingsRegistry {
         "fight_rounds" to "Stick Fight rounds", "fight_bot" to "Stick Fight dummy", "fight_contact_m" to "Stick Fight reach (m)",
         // Projectors
         "name" to "Name", "wall" to "Wall number", "power_on" to "Power on",
-        "pic_mode" to "Picture mode", "volume" to "Volume", "brightness" to "Brightness", "contrast" to "Contrast",
+        "pic_mode" to "Picture mode", "volume" to "Volume", "volume_trim" to "Volume trim", "brightness" to "Brightness", "contrast" to "Contrast",
         "saturation" to "Saturation", "hue" to "Hue", "sharpness" to "Sharpness",
         "color_temp" to "Colour temperature", "mirror" to "Orientation",
         "auto_keystone" to "Auto keystone", "autofocus" to "Autofocus", "room_detect" to "Place from sensor",

@@ -1,0 +1,104 @@
+package io.github.bogdanr.polyorama.core.learn
+
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/*
+ * Learn v1 ("Învățăm", plan 2026-11-02-polyorama-learn-v1): the shared words of the school on the
+ * wall. Pure Kotlin, host-tested; the agent draws the rounds, keeps the log and the profiles.
+ */
+
+/** The four round formats (plan §1.4); every subject is content poured into them. Ids are stable. */
+enum class Format(val id: String) {
+    /** A question at the top, 2-3 cards: walk under one and jump, or ← → OK. */
+    PICK("pick"),
+    /** A line across the top: walk to where the number belongs and jump, or ← → OK. */
+    WALK("walk"),
+    DO("do"),
+    DESK("desk");
+
+    companion object { fun of(id: String) = entries.firstOrNull { it.id == id } }
+}
+
+/** Which try of a question an answer was (plan §1.1 rule 4, [Round]). Only [FIRST] earns a point. */
+enum class Attempt(val code: Char) {
+    FIRST('f'),
+    /** Asked again right after "Uite cum": logged, never counted. */
+    AGAIN('a'),
+    /** A missed item back a few items later: counts for the ratings, not for points or mastery. */
+    RETEST('r');
+
+    companion object { fun of(c: Char) = entries.firstOrNull { it.code == c } }
+}
+
+/** How the answer was given. */
+enum class Input(val code: Char) {
+    REMOTE('r'), KINECT('k'), WEB('w');
+
+    companion object { fun of(c: Char) = entries.firstOrNull { it.code == c } }
+}
+
+/**
+ * A number line question for Drumul: the line runs [lo]..[hi] and the child looks for [target].
+ * A jump within [near] (5 % of the line, the plan's mastery target) is right.
+ */
+data class LineSpec(val lo: Int, val hi: Int, val target: Int) {
+    val near: Int get() = max(1, ((hi - lo) * NEAR_SHARE).roundToInt())
+    /** One remote press moves this far (1 % of the line, at least 1). */
+    val step: Int get() = max(1, (hi - lo) / 100)
+
+    fun ok(given: Int) = abs(given - target) <= near
+
+    companion object { const val NEAR_SHARE = 0.05 }
+}
+
+/**
+ * One question. [key] is canonical and stable ("add20:7+8", "line100:73"): the log, the item ratings
+ * and the retests use it. [prompt] is what the wall shows, [solved] the same line answered (shown with
+ * every outcome), [choices] the cards (Alege; the right one is [answer]), [how] the "Uite cum" line,
+ * [beta] the item's starting difficulty on its skill's logit scale (0 = an average item of the skill).
+ * Drumul questions carry their [line] instead of choices.
+ */
+data class Item(
+    val key: String,
+    val skill: String,
+    val prompt: String,
+    val answer: String,
+    val choices: List<String> = emptyList(),
+    val how: String = "",
+    val beta: Double = 0.0,
+    val line: LineSpec? = null,
+    val solved: String = if (line != null) prompt else "$prompt = $answer",
+) {
+    /** The cards in the order shown after [shift] rotations ([Round.shift]): each shift moves the right card. */
+    fun shown(shift: Int): List<String> {
+        val n = choices.size
+        if (n == 0) return choices
+        val s = ((shift % n) + n) % n
+        return List(n) { choices[(it + s) % n] }
+    }
+
+    /** Is [given] (a card's text, or a Drumul number) right? */
+    fun right(given: String): Boolean {
+        val l = line ?: return given == answer
+        return given.toIntOrNull()?.let(l::ok) ?: false
+    }
+}
+
+/** One answer, as logged (record `A`, [LogCodec]). */
+data class Answer(
+    /** Wall clock, epoch ms. */
+    val tMs: Long,
+    val child: String,
+    val skill: String,
+    val item: String,
+    /** The card's text or the number jumped to; "" = no answer. */
+    val given: String,
+    val ok: Boolean,
+    /** From the question appearing to the commit. */
+    val rtMs: Long,
+    val deadlineMs: Long,
+    val attempt: Attempt,
+    val input: Input,
+)

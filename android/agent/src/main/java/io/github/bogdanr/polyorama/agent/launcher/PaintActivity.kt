@@ -67,6 +67,13 @@ class PaintActivity : Activity() {
         view.setEGLContextClientVersion(3)
         view.preserveEGLContextOnPause = true
         view.setRenderer(renderer)
+        // Above 720p (p4: 1920x1080 on a weak Mali, every layer composed by the GPU) paint renders
+        // 1280x720 and the display scales it up: frames went from ~54 ms to the camera's pace. The
+        // lines are sized in picture heights, so only their edges soften (as Cimitir, SceneView).
+        view.addOnLayoutChangeListener { v, l, t, r, b, _, _, _, _ ->
+            val w = r - l; val h = b - t
+            if (h > PaintRenderer.MAX_H) view.holder.setFixedSize(w * PaintRenderer.MAX_H / h, PaintRenderer.MAX_H)
+        }
         setContentView(FrameLayout(this).apply {
             setBackgroundColor(Design.BLACK)
             addView(view)
@@ -164,7 +171,7 @@ private class PaintHud(ctx: Context, private val game: () -> PaintGame?) : View(
     private val glow = FloatArray(Pots.count)
     private val holders = ArrayList<Pair<Int, Int>>()
     /** Beads ringing now: x, y (picture heights), age 0..1, colour (as float bits), each 4. */
-    private var rings = FloatArray(4 * 16)
+    private var rings = FloatArray(5 * 16)
     private var shown = PaintStudio.Hint.NONE
     private var hintAlpha = 0f
 
@@ -202,10 +209,10 @@ private class PaintHud(ctx: Context, private val game: () -> PaintGame?) : View(
             music = s.beats.any { it.erasedBy == null }
             for (b in s.beats) {
                 if (b.erasedBy != null || now - b.playedAt >= RING_MS) continue
-                if ((nRings + 1) * 4 > rings.size) rings = rings.copyOf(rings.size * 2)
-                val o = nRings * 4
+                if ((nRings + 1) * 5 > rings.size) rings = rings.copyOf(rings.size * 2)
+                val o = nRings * 5
                 rings[o] = b.x; rings[o + 1] = b.y; rings[o + 2] = (now - b.playedAt).toFloat() / RING_MS
-                rings[o + 3] = java.lang.Float.intBitsToFloat(b.color)
+                rings[o + 3] = java.lang.Float.intBitsToFloat(b.color); rings[o + 4] = b.size
                 nRings++
             }
             holders.clear()
@@ -213,13 +220,15 @@ private class PaintHud(ctx: Context, private val game: () -> PaintGame?) : View(
         }
         val w = width.toFloat(); val h = height.toFloat()
         val k = w / Design.W
+        // The canvas's middle: the pots take both edges.
+        val mid = Pots.midX(aspect) * h
         var busy = false
 
-        // Undo, the eraser and the brushes: crisp icons, grey at rest, bright when a hand is near; a
-        // dot in each painter's colour under the brush they hold.
+        // Undo, the eraser and the brushes (on the rail): crisp icons, grey at rest, bright when a
+        // hand is near; a dot in each painter's colour under the brush they hold.
         var near = false
         for (i in Palette.COLORS.size until Pots.count) {
-            val x = Pots.cx(i, aspect) * h; val y = Pots.CY * h
+            val x = Pots.cx(i, aspect) * h; val y = Pots.cy(i) * h
             val col = Design.mix(Design.DIM, Design.TEXT, glow[i] / 0.6f)
             if (glow[i] > 0f) near = true
             when (i) {
@@ -243,15 +252,15 @@ private class PaintHud(ctx: Context, private val game: () -> PaintGame?) : View(
         if (head >= 0f && !inShot) {
             line.strokeWidth = Design.STROKE * k
             line.color = Design.DIM
-            c.drawLine(head * h, Design.SAFE * k, head * h, (Pots.CY - 0.14f) * h, line)
+            c.drawLine(head * h, Design.SAFE * k, head * h, h - Design.SAFE * k, line)
             line.strokeWidth = 3f * k
             val r0 = Stroke.LINE_HALF * PaintStudio.BEAD * h
             for (j in 0 until nRings) {
-                val o = j * 4
+                val o = j * 5
                 val u = rings[o + 2]
                 line.color = java.lang.Float.floatToRawIntBits(rings[o + 3])
                 line.alpha = (255 * (1f - u)).toInt()
-                c.drawCircle(rings[o] * h, rings[o + 1] * h, r0 * (1.3f + 1.7f * u), line)
+                c.drawCircle(rings[o] * h, rings[o + 1] * h, r0 * rings[o + 4] * (1.3f + 1.7f * u), line)
             }
             line.alpha = 255
             busy = true
@@ -271,13 +280,13 @@ private class PaintHud(ctx: Context, private val game: () -> PaintGame?) : View(
             }
             hintPaint.textSize = Design.BODY * k
             hintPaint.alpha = (255 * hintAlpha).toInt()
-            c.drawText(context.getString(id), w / 2, (Pots.CY - 0.085f) * h, hintPaint)
+            c.drawText(context.getString(id), mid, h - (Design.SAFE + 24f) * k, hintPaint)
             busy = true
         }
 
         // Both hands up: the seconds left, a ring running out, how to cancel.
         if (clearP >= 0f) {
-            val cx = w / 2; val cy = h * 0.42f; val r = 118f * k
+            val cx = mid; val cy = h * 0.42f; val r = 118f * k
             line.strokeWidth = Design.STROKE * k
             line.color = Design.FAINT
             c.drawCircle(cx, cy, r, line)
@@ -312,17 +321,17 @@ private class PaintHud(ctx: Context, private val game: () -> PaintGame?) : View(
             val a = ((UNCHANGED_MS - shot) / 400f).coerceIn(0f, 1f)
             savedPaint.textSize = Design.LABEL * k
             savedPaint.alpha = (255 * a).toInt()
-            c.drawText(context.getString(R.string.paint_already_saved), w / 2, top + 12f * k, savedPaint)
+            c.drawText(context.getString(R.string.paint_already_saved), mid, top + 12f * k, savedPaint)
             busy = true
         } else if (claps > 0) {
             val gap = 44f * k; val r = 11f * k
             for (i in 0 until PaintStudio.CLAPS_TO_SAVE) {
-                val x = w / 2 + (i - 1) * gap
+                val x = mid + (i - 1) * gap
                 if (i < claps) { fill.color = Design.TEXT; c.drawCircle(x, top, r, fill) }
                 else { line.strokeWidth = 3f * k; line.color = Design.DIM; c.drawCircle(x, top, r - 1.5f * k, line) }
             }
             labelPaint.textSize = Design.BODY * k
-            c.drawText(context.getString(R.string.paint_clap), w / 2, top + 58f * k, labelPaint)
+            c.drawText(context.getString(R.string.paint_clap), mid, top + 58f * k, labelPaint)
             busy = true
         }
         return busy || hintAlpha > 0f || near
@@ -358,14 +367,6 @@ private class PaintHud(ctx: Context, private val game: () -> PaintGame?) : View(
                 val ex = x + a * Math.cos(t).toFloat(); val ey = y + a * Math.sin(t).toFloat()
                 c.drawLine(x, y, x + (ex - x) * 0.8f, y + (ey - y) * 0.8f, line)
                 c.drawCircle(ex, ey, a * 0.16f, fill)
-            }
-            Brush.WEB -> {
-                // Two waves and the hatching spun between them (as on the wall).
-                path.moveTo(x - a, y - a * 0.35f); path.cubicTo(x - a * 0.4f, y - a * 1.1f, x + a * 0.4f, y + a * 0.2f, x + a, y - a * 0.55f)
-                path.moveTo(x - a, y + a * 0.45f); path.cubicTo(x - a * 0.4f, y - a * 0.3f, x + a * 0.4f, y + a * 1.0f, x + a, y + a * 0.25f)
-                c.drawPath(path, line)
-                line.strokeWidth = 3f * k
-                for (f in floatArrayOf(-0.6f, -0.3f, 0f, 0.3f, 0.6f)) c.drawLine(x + f * a - a * 0.08f, y - a * 0.45f + f * a * 0.1f, x + f * a + a * 0.08f, y + a * 0.35f + f * a * 0.1f, line)
             }
             Brush.MUSIC -> {
                 arc.set(x - a * 0.75f, y + a * 0.3f, x + a * 0.05f, y + a * 0.9f)
@@ -431,16 +432,18 @@ private class PaintHud(ctx: Context, private val game: () -> PaintGame?) : View(
  * The wall (GL thread):
  * - **Canvas**: a texture the strokes are painted into once, as they grow (MAX blending: a crossing
  *   keeps the brighter line, never a blown-out blob). Each brush's marks go in with it: the line,
- *   dots (droplets, splats, music beads), web threads, drips, the
+ *   dots (droplets, splats, music beads), drips, the
  *   kaleidoscope's copies. A running drip is drawn over the canvas every frame (its bead moves down,
  *   and the canvas would keep every bead it passed); it goes into the canvas once it stops. So is the
  *   last stretch of a line that will thin to a point at the lift (Stroke.heldFrom), and a closed
  *   line's start is painted again, wider, once it closes. The
  *   eraser paints black over what is there, in stroke order. A lost context repaints it from the
  *   studio's strokes, a budget per frame. A clear fades it out; the clear's countdown dims it.
- * - **Live layer** on top, every frame: the ring around each hand (it fills as the hand nears the
- *   air canvas, a solid tip while painting) and the pots along the bottom edge (a ring fills around
- *   the pot a hand rests on).
+ * - **Live layer** on top, every frame: each brush hand's cursor, which shows the air canvas
+ *   ([cursor]: a ring closing in as the hand nears it, a solid tip and a ripple when the hand goes
+ *   through, the ring opening again as it drifts back towards the lift), the line from the
+ *   stroke's laid curve to the hand, and the pots on the right edge (a ring fills around the pot a
+ *   hand rests on).
  * - A save reads the canvas back (no rings, no pots) for [PaintGame.save], and the picture shrinks
  *   into a frame and back ([SaveShot]). An undo repaints the canvas from the strokes left.
  *
@@ -465,7 +468,7 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
     private var uBlitScale = 0
 
     /** How much of each stroke is already in the canvas; a clear or a new context starts again. */
-    private class Prog { var pts = 0; var dots = 0; var links = 0; var drips = 0; var widened = false }
+    private class Prog { var pts = 0; var dots = 0; var drips = 0; var widened = false }
     private val drawn = IdentityHashMap<Stroke, Prog>()
     /** The map new vertices go through (a kaleidoscope copy), at [xo] in [xf]. */
     private var xf = IDENTITY
@@ -541,7 +544,9 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
 
     override fun onDrawFrame(gl: GL10?) {
         try {
+            val t0 = SystemClock.elapsedRealtime()
             frame()
+            drawing?.frames?.frame(t0, SystemClock.elapsedRealtime() - t0)
             fails = 0
         } catch (t: Throwable) {
             fails++
@@ -554,8 +559,12 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
         }
     }
 
+    /** The game the last frame drew (its frame timing). */
+    private var drawing: PaintGame? = null
+
     private fun frame() {
         val game = attach()
+        drawing = game
         if (game == null || w == 0) {
             glBindFramebuffer(GL_FRAMEBUFFER, 0)
             glClearColor(0f, 0f, 0f, 1f); glClear(GL_COLOR_BUFFER_BIT)
@@ -693,7 +702,7 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
             budget -= strokePiece(st, pr, budget, now)
             // Finished, fully painted, drips stopped: never looked at again.
             if (i == doneUpTo && active[st] == null && st.finished &&
-                pr.pts >= st.n && pr.dots >= st.nd && pr.links >= st.nl && pr.drips >= st.ndr && (!st.closed || pr.widened)) { drawn.remove(st); doneUpTo++ }
+                pr.pts >= st.n && pr.dots >= st.nd && pr.drips >= st.ndr && (!st.closed || pr.widened)) { drawn.remove(st); doneUpTo++ }
             i++
         }
     }
@@ -703,10 +712,9 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
         val held = st.heldFrom()
         val pts = minOf(held, pr.pts + budget)
         val dots = minOf(st.nd, pr.dots + budget)
-        val links = minOf(st.nl, pr.links + budget)
         val tail = held < st.n
         val widen = st.closed && !pr.widened && pts >= st.n
-        if (pts == pr.pts && dots == pr.dots && links == pr.links && pr.drips >= st.ndr && !tail && !widen) return 0
+        if (pts == pr.pts && dots == pr.dots && pr.drips >= st.ndr && !tail && !widen) return 0
         mode(if (st.brush == Brush.ERASER) M_ERASE else M_PAINT)
         val copies = if (st.brush == Brush.MIRROR) Mirror.transforms(st.ways, st.mirrorX * h, 0.5f * h) else IDENTITY
         val ms = now - st.startMs
@@ -717,7 +725,6 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
             // The line's last stretch, thinned only at the lift: over the canvas this frame.
             if (tail) { swapLive(); linePiece(st, maxOf(pts - 1, 0), st.n); swapLive() }
             for (k in pr.dots until dots) dotMark(st, k)
-            for (k in pr.links until links) linkMark(st, k)
             for (k in pr.drips until st.ndr) {
                 val run = st.dripRun(k, ms)
                 if (run >= 1f) dripMark(st, k, 1f)
@@ -726,8 +733,8 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
         }
         xf = IDENTITY; xo = 0
         while (pr.drips < st.ndr && st.dripRun(pr.drips, ms) >= 1f) pr.drips++
-        val n = (pts - pr.pts) + (dots - pr.dots) + (links - pr.links)
-        pr.pts = pts; pr.dots = dots; pr.links = links
+        val n = (pts - pr.pts) + (dots - pr.dots)
+        pr.pts = pts; pr.dots = dots
         if (widen) pr.widened = true
         return maxOf(n, 1)
     }
@@ -780,15 +787,6 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
         ensure(6)
         corner(-1f, -1f); corner(1f, -1f); corner(-1f, 1f)
         corner(-1f, 1f); corner(1f, -1f); corner(1f, 1f)
-    }
-
-    /** Thread [k]: thin, a share of the stroke's colour. */
-    private fun linkMark(st: Stroke, k: Int) {
-        val o = k * Stroke.LINK_F
-        val l = st.links
-        val c = Design.mix(Design.BLACK, colorAt(st, l[o] + l[o + 1]), l[o + 4])
-        val r = maxOf(LINK_HALF_PX * h / Design.H, 1.5f)
-        segment(l[o] * h, l[o + 1] * h, r, c, l[o + 2] * h, l[o + 3] * h, r, c)
     }
 
     /**
@@ -862,7 +860,7 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
             // Undo, the eraser and the brushes are icons (the HUD draws them); the colours are dots.
             val colour = i < Palette.COLORS.size
             val c = if (colour) Palette.COLORS[i] else Design.TEXT
-            val x = Pots.cx(i, s.aspect) * fh; val y = Pots.CY * fh
+            val x = Pots.cx(i, s.aspect) * fh; val y = Pots.cy(i) * fh
             if (colour) sprite(x, y, Pots.R * fh * (0.8f + 0.2f * g), c, kind = if (c == Palette.RAINBOW) K_RAINBOW else K_POT, a = 0.6f + 0.4f * g, b = 0f, d = 0f)
             if (g > 0.05f) {
                 val r = (Pots.R + 0.014f) * fh
@@ -871,35 +869,88 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
                     a = if (onPot[i] >= 0) 1f else g, b = if (onPot[i] >= 0) dwell else 1f, d = STROKE_PX * px / r)
             }
         }
-        // Rings: an outline in the painter's colour that fills as the hand nears the air canvas;
-        // a solid tip while painting. The left hand shows only as it comes down to the pots.
+        // Each brush hand's cursor (the eraser: a ring as wide as what it rubs out). The left hand
+        // shows only as it comes over to the pots.
         for (hd in s.hands.values) {
             if (now - hd.touchedAt > PaintStudio.LOST_MS || hd.pot >= 0) continue
             val painter = s.painters[hd.person] ?: continue
             val col = painter.color
             val erasing = hd.paints && painter.brush == Brush.ERASER
             val c = if (col == Palette.RAINBOW || erasing) Design.TEXT else col
-            // The eraser's ring is as wide as what it rubs out.
-            val r = if (erasing) Stroke.LINE_HALF * Stroke.ERASER_W * fh else RING_R * fh
-            val th = STROKE_PX * px / r
-            if (erasing) sprite(hd.x * fh, hd.y * fh, r, c, kind = K_RING, a = if (hd.pen.down) 1f else 0.55f + 0.45f * hd.pen.approach.coerceIn(0f, 1f), b = 0f, d = th)
-            else if (!hd.paints) {
-                val near = (1f - (Pots.CY - hd.y - Pots.HIT) / LEFT_SHOW).coerceIn(0f, 1f)
-                if (near > 0f) sprite(hd.x * fh, hd.y * fh, r, c, kind = K_RING, a = 0.8f * near, b = 0f, d = th)
-            } else if (hd.pen.down) {
-                // The paint hangs behind the hand on its string: the ring at the hand, the solid tip
-                // where the paint goes, a thin line between while the string is taut.
-                val tx = hd.tipX * fh; val ty = hd.tipY * fh
-                if (hypot(tx - hd.x * fh, ty - hd.y * fh) > r) {
-                    swapLive(); segment(tx, ty, STRING_HALF_PX * px, Design.DIM, hd.x * fh, hd.y * fh, STRING_HALF_PX * px, Design.DIM); swapLive()
+            if (erasing) {
+                val r = Stroke.LINE_HALF * Stroke.ERASER_W * fh
+                sprite(hd.x * fh, hd.y * fh, r, c, kind = K_RING, a = if (hd.pen.down) 1f else 0.55f + 0.45f * hd.pen.approach.coerceIn(0f, 1f), b = 0f, d = STROKE_PX * px / r)
+            } else if (!hd.paints) {
+                val r = RING_R * fh
+                val near = (1f - Pots.toRail(hd.x, s.aspect) / LEFT_SHOW).coerceIn(0f, 1f)
+                if (near > 0f) sprite(hd.x * fh, hd.y * fh, r, c, kind = K_RING, a = 0.8f * near, b = 0f, d = STROKE_PX * px / r)
+            } else cursor(hd, c, now, fh, px)
+        }
+    }
+
+    /**
+     * The brush hand and the air canvas (owner 2026-11-03: "a clear visual cue which shows the hand
+     * breaching this invisible light barrier"), all at the point the paint goes:
+     * - **coming**: a ring closes in on the tip as the hand nears the plane, brightening;
+     * - **through** (in): the tip turns solid and [RIPPLES] bright rings run out from it one after
+     *   the other, like a surface broken by a drop ([RIPPLE_MS], eased out, no flash), with a soft
+     *   tick ([PaintGame]); the line runs from the stroke's laid curve right up to the hand, so the
+     *   paint is on the hand, not behind it;
+     * - **painting**: a thin ring sits on the tip (no gap: a dark rim read as a flaw, owner
+     *   2026-11-03) and opens as the hand drifts back towards the lift ([PaintStudio.Hand.margin]),
+     *   so the line never breaks by surprise;
+     * - **lifted** (out): the opposite, so in and out never look alike: one ring, alone, falls
+     *   inwards onto the point ([CLOSE_MS]) while the tip shrinks away ([Design.FOCUS_MS]); the
+     *   approach ring comes back after it (owner 2026-11-03: several rings made going out hard to read).
+     */
+    private fun cursor(hd: PaintStudio.Hand, c: Int, now: Long, fh: Float, px: Float) {
+        val x = hd.x * fh; val y = hd.y * fh
+        // Down, the tip is the brush's own size (it grows as the hand pushes on towards the wall).
+        val tip = maxOf(Stroke.LINE_HALF * fh * TIP_W * (if (hd.pen.down) hd.width else 1f), TIP_MIN_PX * px)
+        val hug = tip + HUG_PX * px
+        val th = STROKE_PX * px
+        if (hd.pen.down) {
+            hd.stroke?.let { st ->
+                val n = st.n
+                if (n > 0 && st.brush != Brush.SPLASH && st.w[n - 1] > 0f) {
+                    val half = Stroke.LINE_HALF * fh * st.w[n - 1]
+                    val lc = colorAt(st, st.len[n - 1])
+                    swapLive(); segment(st.x[n - 1] * fh, st.y[n - 1] * fh, half, lc, x, y, half, lc); swapLive()
                 }
-                sprite(hd.x * fh, hd.y * fh, r, c, kind = K_RING, a = 0.8f, b = 0f, d = th)
-                sprite(tx, ty, r * 0.4f, c, kind = K_POT, a = 1f, b = 0f, d = 0f)
             }
-            else {
+            sprite(x, y, tip, c, kind = K_POT, a = 1f, b = 0f, d = 0f)
+            val open = 1f - hd.margin
+            // The ring's inner edge on the tip's edge (overlapping by a pixel), opening towards the lift.
+            val rr = tip + th - px + open * MARGIN_OPEN * fh
+            sprite(x, y, rr, c, kind = K_RING, a = 0.6f + 0.4f * open, b = 0f, d = th / rr)
+            // In: ripples running out, each a little later, smaller and fainter than the one before.
+            for (k in 0 until RIPPLES) {
+                val u = (now - hd.downAt - k * RIPPLE_GAP_MS).toFloat() / RIPPLE_MS
+                if (u !in 0f..1f) continue
+                val e = 1f - (1f - u) * (1f - u) * (1f - u)
+                val rp = hug + e * RIPPLE_R * fh * (1f - 0.2f * k)
+                val tk = th * (1.6f - 0.6f * e)
+                sprite(x, y, rp, c, kind = K_RING, a = (1f - u) * (1f - 0.25f * k), b = 0f, d = (tk / rp).coerceAtMost(1f))
+            }
+        } else {
+            // Out: one ring falls inwards onto the point, alone (the approach ring waits for it).
+            val out = if (hd.upAt == 0L) 1f else (now - hd.upAt).toFloat() / CLOSE_MS
+            if (out in 0f..1f) {
+                val e = out * out
+                val rp = hug + (1f - e) * RIPPLE_R * fh
+                sprite(x, y, rp, c, kind = K_RING, a = 1f - out * out * out, b = 0f, d = (th * 1.4f / rp).coerceAtMost(1f))
+            }
+            // Coming: the approach ring, fading back in once the fall is over.
+            val back = ((out - 1f) * CLOSE_MS / Design.FOCUS_MS).coerceIn(0f, 1f)
+            if (back > 0f) {
                 val ap = hd.pen.approach.coerceIn(0f, 1f)
-                sprite(hd.x * fh, hd.y * fh, r, c, kind = K_RING, a = 0.55f + 0.45f * ap, b = 0.82f * ap, d = th)
+                val rr = hug + (1f - ap) * APPROACH_R * fh
+                sprite(x, y, rr, c, kind = K_RING, a = (0.35f + 0.65f * ap) * back, b = 0f, d = th / rr)
             }
+            // Where the paint will go: a faint point, and the tip shrinking away just after a lift.
+            val u = (now - hd.upAt).toFloat() / Design.FOCUS_MS
+            val lift = if (hd.upAt > 0L && u in 0f..1f) (1f - u) * (1f - u) else 0f
+            sprite(x, y, maxOf(tip * lift, POINT_PX * px), c, kind = K_POT, a = maxOf(lift, 0.5f), b = 0f, d = 0f)
         }
     }
 
@@ -948,21 +999,36 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
         const val M_PAINT = 0
         const val M_ERASE = 1
         val IDENTITY = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f)
-        /** The lazy brush's string, half width, panel px (3 px wide). */
-        const val STRING_HALF_PX = 1.5f
-        /** A web thread's half width, panel px (3 px wide). */
-        const val LINK_HALF_PX = 1.6f
         /** As above plus kind, alpha, b, d. */
         const val RING_FLOATS = 11
-        /** The hand ring's radius, picture heights, and the outline (panel px, Design.STROKE). */
+        /** The left hand's ring radius, picture heights, and the outline (panel px, Design.STROKE). */
         const val RING_R = 0.032f
+        /** The brush tip: the line's half width times this, at least [TIP_MIN_PX] panel px. */
+        const val TIP_W = 1.3f
+        const val TIP_MIN_PX = 7f
+        /** The ring's gap round the tip, panel px, and the faint point shown while the brush is up. */
+        const val HUG_PX = 7f
+        const val POINT_PX = 3f
+        /** Coming: the ring starts this far out (picture heights, ~45 px) and closes on the tip at the plane. */
+        const val APPROACH_R = 0.062f
+        /** Painting: the ring opens this far as the hand reaches the lift. */
+        const val MARGIN_OPEN = 0.03f
+        /** In: [RIPPLES] rings run this far out, this long each, [RIPPLE_GAP_MS] apart. */
+        const val RIPPLE_R = 0.075f
+        const val RIPPLE_MS = 520f
+        const val RIPPLES = 3
+        const val RIPPLE_GAP_MS = 90L
+        /** Out: one ring falls in from [RIPPLE_R], this long. */
+        const val CLOSE_MS = 420f
         const val STROKE_PX = Design.STROKE
         /** Stroke points painted per frame at most (a lost context repaints over a few frames). */
         const val SEG_BUDGET = 20000
         /** A clear's fade, ms. */
         const val FADE_MS = 450L
-        /** The left hand's ring appears this far (picture heights) above the pots. */
+        /** The left hand's ring appears this far (picture heights) from either rail's pots. */
         const val LEFT_SHOW = 0.25f
+        /** The paint surface's height at most, px (720p). */
+        const val MAX_H = 720
         /** Frames failing in a row before the screen gives up (~2 s). */
         const val MAX_FAILS = 120
 

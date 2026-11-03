@@ -160,7 +160,36 @@ class CatalogRunner(private val svc: AgentService) {
     /** The painting screen in front of the launcher (also `POST /api/games/paint?action=open`). */
     fun openPaint() {
         MusicActivity.current?.let { if (!it.isFinishing) it.finish() }
+        if (PaintActivity.current == null) galleryElsewhere()
         launch(Intent(svc, PaintActivity::class.java))
+    }
+
+    /** Învățăm in front of the launcher, for [child] if given (plan learn-v1; from the parent page until released). */
+    fun openLearn(child: String?) {
+        MusicActivity.current?.let { if (!it.isFinishing) it.finish() }
+        val i = Intent(svc, io.github.bogdanr.polyorama.agent.learn.LearnActivity::class.java)
+        if (child != null) i.putExtra(io.github.bogdanr.polyorama.agent.learn.LearnActivity.EXTRA_CHILD, child)
+        launch(i.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
+    }
+
+    /**
+     * While someone paints, the other walls hang what was painted before (owner 2026-11-03): the
+     * gallery with the light paintings' collection ([io.github.bogdanr.polyorama.agent.kinect.PaintGallery]),
+     * started quietly and without touching the gallery's saved settings. Nothing when there is no
+     * other wall or nothing was saved yet.
+     */
+    private fun galleryElsewhere() {
+        try {
+            val slot = svc.art.slotOf(io.github.bogdanr.polyorama.agent.kinect.PaintGallery.ID) ?: return
+            if (svc.store.peerAddrs().isEmpty()) return
+            val d = Scenes.GALLERY
+            val i = d.index("collection")
+            val opt = d.settings[i].options.indexOf(slot).takeIf { it >= 0 } ?: return
+            val params = ScenePrefs(svc).params(d).toMutableList().also { it[i] = opt }
+            if (svc.cluster.quietStart(d, params, Random().nextLong() and 0xFFFF_FFFFL)) AgentLog.add("paint: the other walls hang the light paintings ($slot)")
+        } catch (e: Exception) {
+            io.github.bogdanr.polyorama.agent.CrashLog.caught("paint gallery elsewhere", e)
+        }
     }
 
     /** Open [pkg] in front of this wall's launcher; the other walls keep the room content. */
@@ -186,6 +215,7 @@ class CatalogRunner(private val svc: AgentService) {
     }
 
     private fun launch(i: Intent): Boolean = try {
+        io.github.bogdanr.polyorama.agent.Perf.add("launch", i.component?.shortClassName?.substringAfterLast('.') ?: i.`package` ?: "?")
         svc.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true
     } catch (e: Exception) {

@@ -58,7 +58,7 @@ class InstrumentWall(ctx:Context):View(ctx) {
             if(!hub.active) { (context as? Activity)?.finish(); return }
             val snap=hub.wallSnapshot(); val s=hub.wallSession(); val now=svc.showMs()
             if(hub.isControlWall) {
-                val nextView=hub.view+":"+hub.focusedModule+":"+hub.focusedEffect
+                val nextView=hub.view+":"+hub.focusedModule+":"+hub.focusedEffect+":"+hub.focusedMix
                 if(shownView!=nextView) { previousView=shownView; shownView=nextView; viewChanged=wallNow }
                 val blend=((wallNow-viewChanged).toFloat()/Design.PAGE_MS).coerceIn(0f,1f)
                 if(previousView.isNotEmpty() && blend<1) {
@@ -113,9 +113,9 @@ class InstrumentWall(ctx:Context):View(ctx) {
             when(module) {
                 "envelope" -> { envelope(c,s.parts[p],p);envelopeResponse(c,hub,s.parts[p],p,now) }
                 "filter" -> filterPortrait(c,s.parts[p],p)
-                "effects" -> { val param=when(effect) { "drive" -> Parameter.DRIVE;"chorus" -> Parameter.CHORUS;"reverb" -> Parameter.REVERB;else -> Parameter.DELAY };effectDiagram(c,s.parts[p],p,param,s.bpm,now) }
+                "effects" -> playableEffects(c,s.parts[p],p,effect)
                 "voice" -> voicePortrait(c,s.parts[p],p)
-                "mix" -> effectDiagram(c,s.parts[p],p,Parameter.EQ_MID,s.bpm,now)
+                "mix" -> playableMix(c,s.parts[p],p,viewName.split(':').getOrNull(3) ?: hub.focusedMix)
                 else -> livingPortrait(c,hub,s,p,now)
             }
             c.restoreToCount(save)
@@ -280,6 +280,60 @@ class InstrumentWall(ctx:Context):View(ctx) {
         }
         for(row in 0..3)label(c,"${rowPitches[row]}",75f,313f+row*58)
         label(c,context.getString(R.string.instrument_bar,bar+1,pat.bars),48f,535f,color=Design.DIM)
+    }
+    private fun graphicHit(rect:RectF,index:Int,primary:Parameter,secondary:Parameter?=null,vertical:Boolean=false) {
+        hits+=rect to mapOf("action" to "parameter","part" to "$index","parameter" to primary.name.lowercase(),"value" to "gesture","secondary" to (secondary?.name?.lowercase() ?: ""),"axis" to if(vertical)"vertical" else "horizontal","width" to "${rect.width()}","height" to "${rect.height()}")
+    }
+    private fun playableEffects(c:Canvas,p:Part,index:Int,fx:String) {
+        val keys=arrayOf("drive","chorus","delay","reverb");val params=arrayOf(Parameter.DRIVE,Parameter.CHORUS,Parameter.DELAY,Parameter.REVERB)
+        val names=intArrayOf(R.string.instrument_drive,R.string.instrument_chorus,R.string.instrument_delay,R.string.instrument_reverb)
+        for(i in keys.indices) {
+            val x=80f+i*257;button(c,context.getString(names[i]),x,280f,225f,fx==keys[i],mapOf("action" to "focus","module" to "effects","effect" to keys[i],"view" to "shape"))
+            paint.color=if(p.bypassedEffects.any { it.parameter==params[i] })Design.DIM else Design.accent(index);paint.style=Paint.Style.FILL;c.drawCircle(x+205,300f,4f,paint)
+        }
+        val parameter=params[keys.indexOf(fx).coerceAtLeast(0)];val bypassed=p.bypassedEffects.any { it.parameter==parameter };val color=if(bypassed)Design.DIM else Design.accent(index)
+        paint.style=Paint.Style.STROKE;paint.strokeWidth=Design.STROKE;paint.color=color;c.drawArc(RectF(1140f,283f,1180f,323f),-50f,280f,false,paint);line(c,1160f,278f,1160f,302f,color)
+        hits+=RectF(1125f,272f,1200f,332f) to mapOf("action" to "bypass","part" to "$index","effect" to fx)
+        line(c,80f,475f,1200f,475f,Design.FAINT)
+        fun curve(layer:Int,dry:Boolean=false) {
+            path.reset()
+            for(i in 0..160) { val x=i/160.0;val amount=p.value(parameter)
+                val wave=if(fx=="drive") { val v=sin(x*PI*6);if(dry)v else (1-amount)*v+amount*tanh(v*(1+amount*12)) } else sin(x*PI*5+layer*amount*1.7)
+                val y=405-(wave*53).toFloat();if(i==0)path.moveTo(80f,y) else path.lineTo(80+i/160f*1120,y)
+            }
+            paint.style=Paint.Style.STROKE;paint.color=if(dry)Design.DIM else color;c.drawPath(path,paint)
+        }
+        when(fx) {
+            "drive" -> { curve(0,true);curve(0) }
+            "chorus" -> { curve(-1);curve(0,true);curve(1) }
+            "delay" -> for(i in 0..6) { val h=if(i==0)120.0 else 110*p.value(Parameter.DELAY)*Math.pow(p.value(Parameter.FEEDBACK)*.85,(i-1).toDouble());val x=90f+i*175;line(c,x,475f,x,475-h.toFloat(),if(i==0)Design.DIM else color) }
+            else -> for(i in 0..45) { val h=(20+abs(sin(i*17.3))*90)*exp(-i/(6+p.value(Parameter.REVERB)*34))*(if(i==0)1.0 else p.value(Parameter.REVERB));val x=90f+i*24;line(c,x,405-h.toFloat()*.5f,x,405+h.toFloat()*.5f,if(i==0)Design.DIM else color) }
+        }
+        label(c,context.getString(R.string.instrument_perf_amount)+" →  ${(p.value(parameter)*100).toInt()}%",80f,550f,Design.BODY,color)
+        if(fx=="delay")label(c,context.getString(R.string.instrument_feedback)+" ↑  ${(p.value(Parameter.FEEDBACK)*100).toInt()}%",760f,550f,Design.BODY,color)
+        graphicHit(RectF(80f,340f,1200f,495f),index,parameter,if(fx=="delay")Parameter.FEEDBACK else null)
+    }
+    private fun playableMix(c:Canvas,p:Part,index:Int,kind:String) {
+        button(c,context.getString(R.string.instrument_preview_stereo),80f,280f,220f,kind=="stereo",mapOf("action" to "focus","module" to "mix","mix" to "stereo","view" to "shape"))
+        button(c,context.getString(R.string.instrument_preview_eq),335f,280f,260f,kind=="eq",mapOf("action" to "focus","module" to "mix","mix" to "eq","view" to "shape"))
+        val color=Design.accent(index);line(c,80f,415f,1200f,415f,Design.FAINT)
+        if(kind=="eq") {
+            val keys=arrayOf(Parameter.EQ_LOW,Parameter.EQ_MID,Parameter.EQ_HIGH);val names=intArrayOf(R.string.instrument_eq_low,R.string.instrument_eq_mid,R.string.instrument_eq_high)
+            val ys=keys.map { 415-((p.value(it)-.5)*130).toFloat() };val xs=floatArrayOf(220f,640f,1060f)
+            path.reset();path.moveTo(80f,ys[0]);path.lineTo(xs[0],ys[0]);path.cubicTo(430f,ys[0],430f,ys[1],640f,ys[1]);path.cubicTo(850f,ys[1],850f,ys[2],1060f,ys[2]);path.lineTo(1200f,ys[2]);paint.style=Paint.Style.STROKE;paint.color=color;c.drawPath(path,paint)
+            for(i in keys.indices) {
+                paint.style=Paint.Style.FILL;paint.color=color;c.drawCircle(xs[i],ys[i],8f,paint)
+                label(c,context.getString(names[i])+" ↑",80f+i*420,515f,Design.BODY,Design.DIM)
+                label(c,String.format(java.util.Locale.ROOT,"%+.1f dB",(p.value(keys[i])-.5)*24),80f+i*420,555f,Design.BODY,color)
+                graphicHit(RectF(80+i*1120f/3,340f,80+(i+1)*1120f/3,490f),index,keys[i],vertical=true)
+            }
+        } else {
+            val x=80+(p.value(Parameter.PAN)*1120).toFloat();val y=480-(p.value(Parameter.LEVEL)*140).toFloat()
+            path.reset();path.moveTo(80f,480f);path.lineTo(x,y);path.lineTo(1200f,480f);paint.style=Paint.Style.STROKE;paint.color=color;c.drawPath(path,paint);paint.style=Paint.Style.FILL;c.drawCircle(x,y,9f,paint)
+            label(c,context.getString(R.string.instrument_pan)+" →  ${(p.value(Parameter.PAN)*100).toInt()}%",80f,550f,Design.BODY,color)
+            label(c,context.getString(R.string.instrument_level)+" ↑  ${(p.value(Parameter.LEVEL)*100).toInt()}%",800f,550f,Design.BODY,color)
+            graphicHit(RectF(80f,340f,1200f,495f),index,Parameter.PAN,Parameter.LEVEL)
+        }
     }
     private fun effectDiagram(c:Canvas,p:Part,index:Int,parameter:Parameter,bpm:Int,now:Long):Boolean {
         val color=Design.accent(index)
@@ -574,22 +628,36 @@ class InstrumentWall(ctx:Context):View(ctx) {
         c.drawArc(RectF(x*1280-25,y*720-25,x*1280+25,y*720+25),-90f,progress*360,false,paint)
     }
     private var drag:Map<String,String>?=null
+    private var dragLastX=0f
+    private var dragLastY=0f
+    private var dragX=0f
+    private var dragSecond=0.0
+    private var lastDragAt=0L
     private var dragY=0f
     private var dragValue=0.0
+    private fun sendGraphicDrag(hub:InstrumentHub,x:Float,y:Float) {
+        val q=drag ?: return
+        val dx=(x-dragX)/(q["width"]?.toFloatOrNull() ?: 1120f)/.9
+        val dy=(dragY-y)/(q["height"]?.toFloatOrNull() ?: 155f)/.8
+        hub.control(q+("value" to (dragValue+if(q["axis"]=="vertical")dy else dx).coerceIn(0.0,1.0).toString()))
+        q["secondary"]?.takeIf { it.isNotEmpty() }?.let { key ->hub.control(q+("parameter" to key)+("value" to (dragSecond+dy).coerceIn(0.0,1.0).toString())) }
+    }
     override fun onTouchEvent(e:MotionEvent):Boolean {
         val hub=AgentService.instance?.instrument ?: return true
         val x=e.x/width*1280;val y=e.y/height*720
-        if(e.actionMasked==MotionEvent.ACTION_UP || e.actionMasked==MotionEvent.ACTION_CANCEL) { drag=null;return true }
+        if(e.actionMasked==MotionEvent.ACTION_UP || e.actionMasked==MotionEvent.ACTION_CANCEL) { if(drag?.get("value")=="gesture")sendGraphicDrag(hub,if(e.actionMasked==MotionEvent.ACTION_CANCEL)dragLastX else x,if(e.actionMasked==MotionEvent.ACTION_CANCEL)dragLastY else y);drag=null;return true }
         if(e.actionMasked==MotionEvent.ACTION_DOWN) {
             val q=hits.lastOrNull { it.first.contains(x,y) }?.second ?: return true
-            if(q["value"]=="drag") {
-                drag=q;dragY=y
+            if(q["value"]=="drag" || q["value"]=="gesture") {
+                drag=q;dragX=x;dragY=y;dragLastX=x;dragLastY=y;lastDragAt=0
+                dragSecond=q["secondary"]?.takeIf { it.isNotEmpty() }?.let { hub.wallSession().parts[q["part"]?.toInt() ?: hub.selected].value(Parameter.valueOf(it.uppercase())) } ?: 0.0
                 val part=q["part"]?.toIntOrNull() ?: hub.selected
                 val parameter=Parameter.valueOf(q["parameter"].orEmpty().uppercase())
                 dragValue=hub.wallSession().parts[part].value(parameter)
             } else hub.control(q+("source" to "wall"))
         } else if(e.actionMasked==MotionEvent.ACTION_MOVE) {
             val q=drag ?: return true
+            if(q["value"]=="gesture") { dragLastX=x;dragLastY=y;val now=android.os.SystemClock.elapsedRealtime();if(now-lastDragAt>=40) { lastDragAt=now;sendGraphicDrag(hub,x,y) };return true }
             val value=(dragValue+(dragY-y)/240).coerceIn(0.0,1.0)
             hub.control(q+("value" to "$value")+("source" to "wall"))
         }

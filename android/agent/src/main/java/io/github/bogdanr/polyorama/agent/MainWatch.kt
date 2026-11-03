@@ -7,15 +7,24 @@ import android.os.SystemClock
 /**
  * Says what the main thread was doing when it stops answering (p4 2026-11-02: three ANR kills in an
  * evening, each a 10 s main-thread stall; the ANR trace only shows the last instant). A daemon pings
- * the main looper every [PING_MS]; unanswered for [STALL_MS], it samples the main thread's stack once
- * a second and, when the stall ends (or reaches [REPORT_MS]), logs the longest-seen frames of our
- * own code with the stall's length. Cheap: one tiny message twice a second.
+ * the main looper (one ping in flight, [PING_MS] apart); a ping waiting [SAMPLE_MS] starts sampling the
+ * main thread's stack every [TICK_MS]. A stall from [RECORD_MS] goes to [Perf] with its most-seen
+ * frames (snappy plan v1), from [STALL_MS] also to the log (at [REPORT_MS] while still stuck).
+ * Cheap: ten tiny messages a second, stack samples only while stuck.
  */
 object MainWatch {
-    private const val PING_MS = 500L
+    /** One ping in flight at a time, the next [PING_MS] after the answer (snappy plan v1: 10 a second). */
+    private const val PING_MS = 100L
+    private const val TICK_MS = 50L
+    /** Sample the main thread's stack once a ping waits this long, record the stall from [RECORD_MS]. */
+    private const val SAMPLE_MS = 150L
+    private const val RECORD_MS = 200L
+    /** Log lines (as before the snappy work): a stall from [STALL_MS], an ongoing one at [REPORT_MS]. */
     private const val STALL_MS = 2_000L
     private const val REPORT_MS = 8_000L
     @Volatile private var answeredAt = 0L
+    @Volatile private var postedAt = 0L
+    @Volatile private var pending = false
     @Volatile private var started = false
 
     fun start() {
@@ -24,30 +33,31 @@ object MainWatch {
         val main = Handler(Looper.getMainLooper())
         answeredAt = SystemClock.elapsedRealtime()
         Thread({
-            val ping = Runnable { answeredAt = SystemClock.elapsedRealtime() }
+            val ping = Runnable { answeredAt = SystemClock.elapsedRealtime(); pending = false }
             val seen = LinkedHashMap<String, Int>()
-            var stallFrom = 0L
+            var sampling = false
             var reported = false
             while (true) {
                 try {
-                    main.post(ping)
-                    // While stalled, sample four times a second (a clearer picture of a long stall).
-                    Thread.sleep(if (stallFrom != 0L) 250L else PING_MS)
                     val now = SystemClock.elapsedRealtime()
-                    val quiet = now - answeredAt
-                    if (quiet >= STALL_MS) {
-                        if (stallFrom == 0L) { stallFrom = answeredAt; seen.clear(); reported = false }
-                        val top = Looper.getMainLooper().thread.stackTrace
-                            .filter { it.className.startsWith("io.github.bogdanr.polyorama") }
-                            .take(4).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
-                            .ifEmpty { Looper.getMainLooper().thread.stackTrace.take(2).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}" } }
-                        seen[top] = (seen[top] ?: 0) + 1
-                        if (!reported && quiet >= REPORT_MS) { report(quiet, seen, ongoing = true); reported = true }
-                    } else if (stallFrom != 0L) {
-                        val len = answeredAt - stallFrom
-                        if (!reported || len >= REPORT_MS) report(len, seen, ongoing = false)
-                        stallFrom = 0L
+                    if (!pending) {
+                        if (sampling) {
+                            val len = answeredAt - postedAt
+                            if (len >= RECORD_MS) Perf.add("stall", top(seen), len.toDouble(), mapOf("samples" to seen.values.sum()))
+                            if (len >= STALL_MS && (!reported || len >= REPORT_MS)) report(len, seen, ongoing = false)
+                            sampling = false
+                        }
+                        if (now - answeredAt >= PING_MS) { postedAt = now; pending = true; main.post(ping) }
+                    } else {
+                        val quiet = now - postedAt
+                        if (quiet >= SAMPLE_MS) {
+                            if (!sampling) { sampling = true; seen.clear(); reported = false }
+                            val where = frames()
+                            seen[where] = (seen[where] ?: 0) + 1
+                            if (!reported && quiet >= REPORT_MS) { report(quiet, seen, ongoing = true); reported = true }
+                        }
                     }
+                    Thread.sleep(TICK_MS)
                 } catch (_: InterruptedException) {
                     return@Thread
                 } catch (_: Throwable) {
@@ -55,6 +65,16 @@ object MainWatch {
             }
         }, "main-watch").apply { isDaemon = true; priority = Thread.MAX_PRIORITY; start() }
     }
+
+    /** The main thread's innermost frames of our own code (or of the platform when none). */
+    private fun frames(): String {
+        val st = Looper.getMainLooper().thread.stackTrace
+        return st.filter { it.className.startsWith("io.github.bogdanr.polyorama") }
+            .take(4).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+            .ifEmpty { st.take(3).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}" } }
+    }
+
+    private fun top(seen: Map<String, Int>) = seen.maxByOrNull { it.value }?.key ?: "?"
 
     private fun report(ms: Long, seen: Map<String, Int>, ongoing: Boolean) {
         val where = seen.entries.sortedByDescending { it.value }.take(3).joinToString(" | ") { "${it.key} (x${it.value})" }

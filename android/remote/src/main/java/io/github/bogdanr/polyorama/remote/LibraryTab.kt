@@ -125,10 +125,12 @@ class LibraryTab(private val act: MainActivity) : TabView {
     /**
      * Items a phone can start, in the catalogue's own order. Light, system and "add app" open
      * screens on a wall, so they stay wall-only; video plays the walls' playlist, no picker needed.
+     * Headband items (Unwind, Muse Live) are listed like the Kinect ones: greyed out, with the
+     * wall's reason, while no headband is paired to this wall.
      */
     private fun startable(): List<JSONObject> = RoomModel.items().filter {
         when (it.str("kind")) {
-            "scene", "ambient", "game", "video", "instrument" -> true
+            "scene", "ambient", "game", "video", "instrument", "headband" -> true
             "app" -> !it.isNull("slot")
             else -> false
         }
@@ -279,7 +281,7 @@ class LibraryTab(private val act: MainActivity) : TabView {
             contentDescription = label + if (running) ", playing" else ""
         }
         val top = K.row(act).apply { gravity = Gravity.TOP }
-        val art = if (isApp) appArt(item, accent) else act.art(Glyph.of(item.str("icon")) ?: Glyph.SPARK, accent, 48f, 14f)
+        val art = if (isApp) appArt(item, accent) else act.art(Glyph.of(item.str("icon")) ?: (if (item.str("kind") == "headband") Glyph.HEADBAND else Glyph.SPARK), accent, 48f, 14f)
         top.addView(art, LinearLayout.LayoutParams(T.dp(act, 48f), T.dp(act, 48f)))
         top.addView(K.fill(act))
         if (running) top.addView(K.row(act).apply {
@@ -308,6 +310,11 @@ class LibraryTab(private val act: MainActivity) : TabView {
         val id = item.str("id")
         if (id == "instrument") {
             act.startActivity(android.content.Intent(act, InstrumentActivity::class.java))
+            return
+        }
+        // Unwind asks who first (the names on the wall); a name starts it on the paired wall.
+        if (id == "relax") {
+            DevicesScreen(act, emptyMap(), emptyMap()).unwind("", "→ this wall")
             return
         }
         val label = item.str("label", id)

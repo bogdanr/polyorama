@@ -26,7 +26,7 @@ planner_run = _load('planner_run', os.path.join(HERE, '..', 'planner', 'run.py')
 
 POLY = os.path.abspath(os.path.join(HERE, '..', '..', '..', '..', 'tools', 'poly'))
 
-ROUTES = ['home/overview', 'library/browse', 'library/scenes', 'library/music', 'library/instruments', 'library/video', 'library/art', 'library/photos', 'library/stories', 'library/games', 'library/light', 'library/shows', 'library/apps',
+ROUTES = ['home/overview', 'library/browse', 'library/scenes', 'library/music', 'library/instruments', 'library/video', 'library/art', 'library/photos', 'library/stories', 'library/games', 'library/learn', 'library/light', 'library/shows', 'library/apps',
           'room/overview', 'room/layout', 'room/plan', 'room/devices', 'room/calibrate', 'room/monitor', 'room/advanced', 'room/sensors', 'room/sound', 'room/members', 'room/projectors',
           'studio/workspace', 'studio/organize', 'remote/control', 'settings/preferences', 'settings/connections', 'settings/security', 'settings/developer']
 # Browser noise that is not the page's fault (the pretend unit has no images, no WebGL on some hosts).

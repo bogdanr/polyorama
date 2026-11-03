@@ -21,12 +21,12 @@ import kotlin.math.sqrt
  * [t] ms since the stroke began, [len] the length up to each point (the rainbow's hue runs along it).
  *
  * The brushes ([Brush]) add their own marks along the path, laid here as the path grows so the
- * renderer only draws them: [dot]s (droplets, splats, music beads), [drip]s that run down
- * the wall, and [link]s (the web's threads). Everything only grows; the renderer draws what came
+ * renderer only draws them: [dot]s (droplets, splats, music beads) and [drip]s that run down
+ * the wall. Everything only grows; the renderer draws what came
  * since its last frame. Random choices come from the stroke's own seed, so a repaint (undo, a lost
  * GL context) draws the same picture.
  *
- * Line, Kaleidoscope and Web strokes end like a brush stroke ([tapers], owner 2026-11-02): thin at
+ * Line and Kaleidoscope strokes end like a brush stroke ([tapers], owner 2026-11-02): thin at
  * the start, swelling, thin again where the hand lifted. The end is only known at the lift, so the
  * renderer keeps the last [TAPER] of the line out of its canvas ([heldFrom]) until [finish] has thinned
  * it. A line that comes back to where it began closes ([closed]) instead, with no thin joint: its
@@ -38,7 +38,7 @@ class Stroke(
     val painter: Int,
     val startMs: Long,
     /** Kaleidoscope: copies around ([mirrorX], 0.5): 2, 4 or 6. */
-    val ways: Int = 6,
+    val ways: Int = 4,
     val mirrorX: Float = 0.89f,
 ) {
     var n = 0
@@ -55,12 +55,9 @@ class Stroke(
     /** Drips: x, y (top), length, half width, start (ms of the stroke), duration ms, each [DRIP_F]. */
     var drips = FloatArray(0); private set
     var ndr = 0; private set
-    /** Threads: x1, y1, x2, y2, brightness 0..1, each [LINK_F]. */
-    var links = FloatArray(0); private set
-    var nl = 0; private set
 
-    /** How much the stroke holds (points, dots, drips, threads): the wall's budget counts it. */
-    val weight get() = n + nd + ndr + nl
+    /** How much the stroke holds (points, dots, drips): the wall's budget counts it. */
+    val weight get() = n + nd + ndr
 
     /** The hand's speed (picture heights/s) for the points the next [add] lays (Splash flings). */
     var speed = 0f
@@ -82,7 +79,7 @@ class Stroke(
     val rainbow get() = color == Palette.RAINBOW
 
     /** Thin at both ends, like a brush (the line brushes). */
-    val tapers get() = brush == Brush.NEON || brush == Brush.MIRROR || brush == Brush.WEB
+    val tapers get() = brush == Brush.NEON || brush == Brush.MIRROR
 
     /** The end came back to the start: the line closed on itself. */
     var closed = false
@@ -201,7 +198,6 @@ class Stroke(
         x[n] = px; y[n] = py; t[n] = ms
         w[n] = when (brush) {
             Brush.SPLASH -> splash(px, py, pw, ms, step, dx, dy)
-            Brush.WEB -> pw * WEB_LINE
             Brush.ERASER -> ERASER_W
             else -> pw
         }
@@ -286,14 +282,6 @@ class Stroke(
         ndr++
     }
 
-    /** A thread from ([x1], [y1]) to ([x2], [y2]), [bright] of the stroke's colour. */
-    fun link(x1: Float, y1: Float, x2: Float, y2: Float, bright: Float) {
-        if ((nl + 1) * LINK_F > links.size) links = links.copyOf(maxOf(128, links.size * 2))
-        val o = nl * LINK_F
-        links[o] = x1; links[o + 1] = y1; links[o + 2] = x2; links[o + 3] = y2; links[o + 4] = bright
-        nl++
-    }
-
     /** How far drip [i] has run at [ms] (of the stroke), 0..1 (eased: fast at first, then slowing). */
     fun dripRun(i: Int, ms: Long): Float {
         val o = i * DRIP_F
@@ -322,8 +310,8 @@ class Stroke(
     }
 
     companion object {
-        /** Control points at least this far apart (~9 px on a 720 px wall): what's left of the shake. */
-        const val CTRL_STEP = 0.012f
+        /** Control points at least this far apart (~6 px on a 720 px wall): a still hand's tremor stays out. */
+        const val CTRL_STEP = 0.008f
         /** The curve's samples, ~2 px apart. */
         const val OUT_STEP = 0.003f
         /** The line's half width at width factor 1, picture heights (~11 px wide on 720 p). */
@@ -337,7 +325,6 @@ class Stroke(
 
         const val DOT_F = 7
         const val DRIP_F = 6
-        const val LINK_F = 5
 
         /** Splash: line width factor, faster than this (picture heights/s) flings, slower than POOL drips. */
         const val SPLASH_W = 1.7f
@@ -349,8 +336,6 @@ class Stroke(
         const val MAX_DRIPS = 40
         /** Paint runs down the wall this fast, picture heights/s. */
         const val DRIP_SPEED = 0.09f
-        /** Web: the hand's own line, thinner than Line's. */
-        const val WEB_LINE = 0.45f
         /** Eraser: width factor (~55 px wide on 720 p). */
         const val ERASER_W = 5f
     }
@@ -376,8 +361,6 @@ enum class Brush(val id: String) {
     SPLASH("splash"),
     /** The line mirrored around the wall's centre, 6, 4 or 2 ways. */
     MIRROR("mirror"),
-    /** A thin line spinning threads to every line near it (a sketch). */
-    WEB("web"),
     /** The line plays notes: higher on the wall, higher notes. */
     MUSIC("music"),
     /** Paints black. */
@@ -385,7 +368,7 @@ enum class Brush(val id: String) {
 
     companion object {
         /** The brush pots, left to right. */
-        val ROW = listOf(NEON, SPLASH, MIRROR, WEB, MUSIC)
+        val ROW = listOf(NEON, SPLASH, MIRROR, MUSIC)
     }
 }
 
@@ -395,7 +378,8 @@ enum class Brush(val id: String) {
  * Each copy is an affine map (a, b, c, d, e, f): x' = a x + b y + c, y' = d x + e y + f.
  */
 object Mirror {
-    val WAYS = intArrayOf(6, 4, 2)
+    /** Taking the kaleidoscope again steps through these; 4 first (owner 2026-11-03). */
+    val WAYS = intArrayOf(4, 6, 2)
 
     fun transforms(ways: Int, cx: Float, cy: Float): FloatArray {
         val turns = (ways / 2).coerceIn(1, 3)

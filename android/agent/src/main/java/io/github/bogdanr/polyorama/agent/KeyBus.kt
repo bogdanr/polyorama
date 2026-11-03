@@ -36,6 +36,12 @@ object KeyBus {
             }
             return true
         }
+        // The room's volume (volume plan v2), never a key event for the screen.
+        when (k) {
+            Key.VOL_UP, Key.VOL_DOWN -> { io.github.bogdanr.polyorama.agent.audio.Volume.step(k == Key.VOL_UP, "phone"); return true }
+            Key.MUTE -> { io.github.bogdanr.polyorama.agent.audio.Volume.toggleMute("phone"); return true }
+            else -> {}
+        }
         val code = when (k) {
             Key.UP -> KeyEvent.KEYCODE_DPAD_UP
             Key.DOWN -> KeyEvent.KEYCODE_DPAD_DOWN
@@ -47,6 +53,7 @@ object KeyBus {
             Key.HOME -> KeyEvent.KEYCODE_HOME
             Key.PLAY_PAUSE -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
             Key.NEXT_WALL -> KeyEvent.KEYCODE_TAB
+            Key.VOL_UP, Key.VOL_DOWN, Key.MUTE -> return true
         }
         a.runOnUiThread {
             a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))

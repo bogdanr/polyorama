@@ -64,13 +64,13 @@ class SunDraw : SceneDraw {
         stars.created()
         frame.created()
         body = Gl.program(Glsl.VS_BODY, FS_BODY)
-        sky = Gl.program(Glsl.VS_BODY, FS_SKY)
+        sky = Gl.program(VS_SKY, FS_SKY)
         polar = Gl.program(Glsl.VS_FULL, FS_POLAR)
         vao = Gfx.vao()
         noise = Gfx.noise3D()
         for (n in listOf("u_body", "u_half", "u_style", "u_t", "u_gain", "u_noise", "u_spots", "u_nSpots",
             "u_stroke", "u_sinfo", "u_box", "u_pb", "u_nProm", "u_flare", "u_flareK", "u_turn")) ub[n] = glGetUniformLocation(body, n)
-        for (n in listOf("u_body", "u_half", "u_style", "u_t", "u_gain", "u_noise", "u_polar", "u_cme", "u_cmeK")) us[n] = glGetUniformLocation(sky, n)
+        for (n in listOf("u_body", "u_half", "u_style", "u_t", "u_gain", "u_noise", "u_polar", "u_cme", "u_cmeK", "u_box")) us[n] = glGetUniformLocation(sky, n)
         for (n in listOf("u_t", "u_noise")) up[n] = glGetUniformLocation(polar, n)
         // The corona in polar coordinates (angle x radius), redrawn each frame: the full-screen
         // pass then does one 2D fetch instead of three 3D ones (eclipse ran 9.5 of 15 fps on p2).
@@ -142,8 +142,29 @@ class SunDraw : SceneDraw {
         // rest of every wall is never drawn, so it stays black (plan v8, 8.1). A CME needs the
         // whole strip of walls while it runs.
         val skyHalf = if (cme) 14f else if (style == 2) CORONA_MAX else GLOW_MAX
+        // The sky's rectangle in solar radii (x0, y0, x1, y1): the glow's square, plus during a CME
+        // only where it lights anything (snappy plan v1: the 14-radius square covered every 1080p
+        // wall, 175 ms a frame on the HY450). Front, sheath and cavity are exactly 0 past 1.6 shell
+        // radii from the shell centre (the front's Gaussian is e^-64 there); the core's Gaussian
+        // is gone 3.5 widths from its own centre.
+        val box = floatArrayOf(-skyHalf, -skyHalf, skyHalf, skyHalf)
+        if (cme && "sun:fullbox" !in GpuTimer.skip) { // the bench can ask for the old square
+            val base = if (style == 2) CORONA_MAX else GLOW_MAX
+            box[0] = -base; box[1] = -base; box[2] = base; box[3] = base
+            fun add(x: Double, y: Double, r: Double) {
+                box[0] = minOf(box[0], (x - r).toFloat()); box[1] = minOf(box[1], (y - r).toFloat())
+                box[2] = maxOf(box[2], (x + r).toFloat()); box[3] = maxOf(box[3], (y + r).toFloat())
+            }
+            val qx = if (e!!.halo) 0.0 else e.dirX * e.cmeDist
+            val qy = if (e.halo) 0.0 else e.dirY * e.cmeDist
+            add(qx, qy, 1.62 * e.cmeRadius)
+            if (!e.halo) add(qx * 0.82, qy * 0.82, 0.22 * 4.5 * e.cmeRadius)
+            for (i in 0..1) box[i] = box[i].coerceAtLeast(-skyHalf)
+            for (i in 2..3) box[i] = box[i].coerceAtMost(skyHalf)
+        }
         glBindVertexArray(vao)
         if (style == 2) {
+            GpuTimer.mark("sun:polar")
             glBindFramebuffer(GL_FRAMEBUFFER, polarFbo)
             glViewport(0, 0, POLAR_W, POLAR_H)
             glDisable(GL_BLEND)
@@ -153,15 +174,16 @@ class SunDraw : SceneDraw {
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
             Gl.bindTarget()
             glViewport(0, 0, w, h)
-            stars.draw(left.toFloat(), 0.35f, 0f, 0f, cx, cy, rPx.toFloat() * 1.6f, ZERO, 0.8f)
+            if (GpuTimer.mark("sun:stars")) stars.draw(left.toFloat(), 0.35f, 0f, 0f, cx, cy, rPx.toFloat() * 1.6f, ZERO, 0.8f)
         }
         glBindVertexArray(vao)
-        if (cx + skyHalf * rPx > 0 && cx - skyHalf * rPx < SkyLayout.W) {
+        if (cx + box[2] * rPx > 0 && cx + box[0] * rPx < SkyLayout.W) {
+            val skyOn = GpuTimer.mark("sun:sky")
             glEnable(GL_BLEND)
             glBlendFunc(GL_ONE, GL_ONE)
             glUseProgram(sky)
             glUniform3f(us["u_body"]!!, cx, cy, rPx.toFloat())
-            glUniform1f(us["u_half"]!!, skyHalf)
+            glUniform4f(us["u_box"]!!, box[0], box[1], box[2], box[3])
             glUniform1i(us["u_style"]!!, style)
             glUniform1f(us["u_t"]!!, t)
             glUniform1f(us["u_gain"]!!, gain.toFloat())
@@ -174,12 +196,13 @@ class SunDraw : SceneDraw {
             glBindTexture(GL_TEXTURE_2D, polarTex)
             glUniform1i(us["u_polar"]!!, 1)
             glActiveTexture(GL_TEXTURE0)
-            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+            if (skyOn) glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
         }
 
         // The body, only where it can be: skipped on walls it can't reach.
         val half = 1.75f
         if (cx + half * rPx > -1 && cx - half * rPx < SkyLayout.W + 1) {
+            val bodyOn = GpuTimer.mark("sun:body")
             glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
             glUseProgram(body)
             glUniform3f(ub["u_body"]!!, cx, cy, rPx.toFloat())
@@ -201,11 +224,11 @@ class SunDraw : SceneDraw {
                 glUniform2f(ub["u_flareK"]!!, e.flare.toFloat(), (0.015 + 0.05 * ((e.tS - Sun.FLARE_S) / 20.0).coerceIn(0.0, 1.0)).toFloat())
             } else glUniform2f(ub["u_flareK"]!!, 0f, 0f)
             bindNoise(ub["u_noise"]!!)
-            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+            if (bodyOn) glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
         }
         glBindVertexArray(0)
         glDisable(GL_BLEND)
-        frame.draw()
+        if (GpuTimer.mark("sun:frame")) frame.draw()
         return 1
     }
 
@@ -406,9 +429,12 @@ void main() {
     vec3 col = vec3(0.0);
     float alpha = 0.0;
     // Eclipse prominences stay below the tone curve's shoulder, or they print white (p2).
-    vec3 promCol = u_style == 2 ? fromSrgb(vec3(1.0, 0.30, 0.45)) * 0.55 : fromSrgb(vec3(1.0, 0.42, 0.12)) * 1.25;
+    vec3 promCol = u_style == 2 ? vec3(1.000000, 0.070740, 0.172611) * 0.55 : vec3(1.000000, 0.148302, 0.009423) * 1.25;
 
-    if (cov > 0.0) {
+    if (cov > 0.0 && u_style == 2) {
+        // Eclipse: the Moon's black disc in front; none of the surface work (snappy plan v1).
+        alpha = cov;
+    } else if (cov > 0.0) {
         vec3 n = sphereAt(v_p);
         float mu = n.z;
         vec3 b = toBody(n);
@@ -422,7 +448,7 @@ void main() {
             float sg = texture(u_noise, b * 1.6 + vec3(0.0, u_t * 0.003, 0.0)).r; // supergranules
             gran *= 0.96 + 0.08 * sg;
             float ld = 0.30 + 0.93 * mu - 0.23 * mu * mu;
-            vec3 tint = mix(fromSrgb(vec3(1.0, 0.62, 0.30)), fromSrgb(vec3(1.0, 0.93, 0.80)), pow(mu, 0.6));
+            vec3 tint = mix(vec3(1.000000, 0.349351, 0.070740), vec3(1.000000, 0.852437, 0.612066), pow(mu, 0.6));
             float fac = sf.y * 0.35 * pow(1.0 - mu, 1.5);
             disc = tint * ld * gran * (1.0 - sf.x) * 1.05 + tint * fac;
         } else if (u_style == 0) {
@@ -432,12 +458,12 @@ void main() {
             vec2 bo = boil(b * 7.0, u_t / 6.0);
             float net = 0.80 + 0.32 * m1 + 0.22 * (bo.y - 0.5) + 0.10 * (bo.x - 0.5);
             float ld = 0.62 + 0.38 * mu;
-            vec3 base = fromSrgb(vec3(1.0, 0.47, 0.11));
+            vec3 base = vec3(1.000000, 0.189939, 0.007782);
             disc = base * ld * net * (1.0 - sf.x * 0.7) * 1.1;
-            disc += fromSrgb(vec3(1.0, 0.62, 0.28)) * sf.y * 0.22;
+            disc += vec3(1.000000, 0.349351, 0.060778) * sf.y * 0.22;
             vec2 cu = curtains(v_p, true);
             disc *= 1.0 - 0.62 * cu.y;
-            disc += fromSrgb(vec3(1.0, 0.92, 0.75)) * ribbons(v_p) * 1.6;
+            disc += vec3(1.000000, 0.832402, 0.531049) * ribbons(v_p) * 1.6;
         } else {
             // Eclipse: the Moon's black disc in front.
             disc = vec3(0.0);
@@ -460,9 +486,23 @@ void main() {
             chrom = exp(-hgt / jh) * (1.0 - cov) * step(1.0 - aa, r);
         }
         vec2 cu = r > 1.0 - aa ? curtains(v_p, false) : vec2(0.0);
+        // Off the disc with no spicule and no curtain here: nothing to draw (most of the quad).
+        if (cov <= 0.0 && chrom <= 0.0 && cu.x <= 0.0) discard;
         col += promCol * (chrom * (u_style == 2 ? 1.2 : 0.8) + cu.x * (0.9 + 0.6 * exp(-hgt * 6.0)));
-    }
+    } else if (cov <= 0.0) discard; // white light: nothing off the disc
     o = vec4(finish(col * u_gain, gl_FragCoord.xy) * step(0.0005, max(alpha, max(col.r, col.g))), alpha);
+}"""
+
+        /** [Glsl.VS_BODY] over a rectangle `u_box` (x0, y0, x1, y1 in solar radii round the disc). */
+        const val VS_SKY = """#version 300 es
+uniform vec3 u_body;
+uniform vec4 u_box;
+out vec2 v_p;
+void main() {
+    vec2 c = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1));
+    v_p = mix(u_box.xy, u_box.zw, c);
+    vec2 wp = u_body.xy + v_p * u_body.z;
+    gl_Position = vec4(wp / vec2(1280.0, 720.0) * 2.0 - 1.0, 0.0, 1.0);
 }"""
 
         const val FS_SKY = """#version 300 es
@@ -485,8 +525,56 @@ void main() {
     float x = max(r - 1.0, 0.0);
     vec2 dir = d / max(r, 1e-4);
     float outside = smoothstep(0.995, 1.01, r);
+    // Does the CME light this pixel? Its front and sheath need the lobe and rr < 1.6 (the front's
+    // Gaussian is e^-64 past it), the core 4.5 widths of its own centre (e^-20), the cavity only
+    // darkens the corona (rr < 0.98, r < 1.92). Elsewhere it adds exactly 0: the fast paths below
+    // (snappy plan v1: during a CME the whole box took the slow path, ~80 ms at 1080p).
+    bool cmeHere = false;
+    if (u_cmeK.x > 0.0) {
+        vec2 cq = u_cmeK.y > 0.5 ? vec2(0.0) : u_cme.xy * u_cme.z;
+        vec2 ce = d - cq;
+        float crr = length(ce) / u_cme.w;
+        bool lobed = u_cmeK.y > 0.5 || dot(ce, u_cme.xy) > -0.55 * length(ce);
+        bool coreOn = u_cmeK.y <= 0.5 && length(d - u_cme.xy * u_cme.z * 0.82) < 4.5 * 0.22 * u_cme.w;
+        cmeHere = (lobed && crr < 1.6) || coreOn || (crr < 0.98 && r < 1.92);
+    }
+    // Snappy plan v1, the plain glows (no CME): one colour times a radial falloff, so the output is
+    // the colour's own sRGB times falloff^(1/2.2) while the tone curve is linear (< 0.7), exactly
+    // what finish() gives, without three pow for fromSrgb and three for toSrgb per pixel. Nothing
+    // inside the disc or past the glow's end (it covered most of a 1080p wall).
+    if (u_style < 2 && !cmeHere) {
+        float cut = u_style == 0 ? 1.85 : 1.8;
+        if (outside <= 0.0 || r >= cut) discard;
+        float g = u_style == 0
+            ? (0.20 * exp(-x * 10.0) + 0.012 * exp(-x * 3.0)) * outside * (1.0 - smoothstep(1.3, 1.85, r))
+            : (0.36 * exp(-x * 14.0) + 0.010 * exp(-x * 3.0)) * outside * (1.0 - smoothstep(1.25, 1.8, r));
+        g *= u_gain;
+        if (g < 0.7) {
+            vec3 c = (u_style == 0 ? vec3(1.0, 0.42, 0.10) : vec3(1.0, 0.90, 0.74)) * pow(g, 1.0 / 2.2);
+            float lit = smoothstep(0.5 / 255.0, 3.0 / 255.0, max(c.r, max(c.g, c.b)));
+            o = vec4(max(c + dither(gl_FragCoord.xy) * lit, 0.0), 1.0);
+            return;
+        }
+    }
+    if (u_style == 2 && !cmeHere) {
+        // The corona without a CME: one colour (sRGB 1.0, 0.97, 0.93) times a scalar, the same
+        // shortcut as the glows above; nothing inside the disc or past 1.92 radii.
+        if (outside <= 0.0 || r >= 1.92) discard;
+        float rr = max(r, 1.0);
+        vec3 pc = texture(u_polar, vec2(atan(dir.y, dir.x) / TAU + 0.5, (rr - 1.0) / 2.6)).rgb;
+        float g = (0.85 * pow(rr, -7.0) + 0.11 * pow(rr, mix(-3.4, -2.3, pc.g)) * pc.r * 2.5 * (0.55 + 0.9 * pc.b))
+            * outside * (1.0 - smoothstep(1.3, 1.92, r)) * u_gain;
+        if (g < 0.7) {
+            vec3 c = vec3(1.0, 0.97, 0.93) * pow(g, 1.0 / 2.2);
+            float lit = smoothstep(0.5 / 255.0, 3.0 / 255.0, max(c.r, max(c.g, c.b)));
+            o = vec4(max(c + dither(gl_FragCoord.xy) * lit, 0.0), 1.0);
+            return;
+        }
+    }
     vec3 tint;
-    if (u_style == 0) {
+    // Past each glow's end its term is exactly 0 (the CME's pixels out there skip it).
+    if (r >= (u_style == 0 ? 1.85 : u_style == 1 ? 1.8 : 1.92)) {
+    } else if (u_style == 0) {
         tint = fromSrgb(vec3(1.0, 0.42, 0.10));
         // Tight glow, reaching exactly 0 well inside the quad: black wall around it (v8 8.1).
         col = tint * (0.20 * exp(-x * 10.0) + 0.012 * exp(-x * 3.0)) * outside * (1.0 - smoothstep(1.3, 1.85, r));
@@ -505,15 +593,17 @@ void main() {
         col = tint * (inner + outer) * outside * (1.0 - smoothstep(1.3, 1.92, r));
     }
     // The CME: a bright front, a dark cavity, a bright core; it crosses onto the side walls.
-    if (u_cmeK.x > 0.0) {
+    if (cmeHere) {
         vec2 q = u_cmeK.y > 0.5 ? vec2(0.0) : u_cme.xy * u_cme.z;
         vec2 e = d - q;
         float rr = length(e) / u_cme.w;
         float lobe = u_cmeK.y > 0.5 ? 1.0 : smoothstep(-0.55, 0.35, dot(e / max(length(e), 1e-4), u_cme.xy));
         float struc = 0.45 + 1.1 * texture(u_noise, vec3(e / u_cme.w * 1.6, u_t * 0.004)).r;
-        float front = exp(-pow((rr - 1.0) / 0.075, 2.0)) * struc * lobe;
+        float fr = (rr - 1.0) / 0.075;
+        float front = exp(-fr * fr) * struc * lobe;
         float cavity = smoothstep(0.98, 0.6, rr) * 0.25;
-        float core = u_cmeK.y > 0.5 ? 0.0 : exp(-pow(length(d - u_cme.xy * u_cme.z * 0.82) / (0.22 * u_cme.w), 2.0)) * struc;
+        float cr = length(d - u_cme.xy * u_cme.z * 0.82) / (0.22 * u_cme.w);
+        float core = u_cmeK.y > 0.5 ? 0.0 : exp(-cr * cr) * struc;
         float sheath = smoothstep(1.6, 1.0, rr) * smoothstep(0.8, 1.0, rr) * 0.25 * lobe;
         float level = u_cmeK.x * smoothstep(1.0, 1.2, r) / (1.0 + 0.12 * u_cme.w);
         vec3 cc = u_style == 0 ? fromSrgb(vec3(1.0, 0.52, 0.2)) : fromSrgb(vec3(1.0, 0.96, 0.9));

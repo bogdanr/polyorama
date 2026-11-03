@@ -50,6 +50,16 @@ object AutoKeystone {
      */
     fun corners(pitch: Double, roll: Double, o: Optics): List<Pt>? {
         if (abs(pitch) < DEAD_DEG && abs(roll) < DEAD_DEG) return null
+        // The keystone sync asks every second with the same (rounded) angles: the search below took
+        // half a core of a HY450 doing it again each time (2026-11-03, while painting).
+        memo?.let { if (it.pitch == pitch && it.roll == roll && it.o == o) return it.out }
+        return search(pitch, roll, o).also { memo = Memo(pitch, roll, o, it) }
+    }
+
+    private class Memo(val pitch: Double, val roll: Double, val o: Optics, val out: List<Pt>?)
+    @Volatile private var memo: Memo? = null
+
+    private fun search(pitch: Double, roll: Double, o: Optics): List<Pt>? {
         val q = wallQuad(pitch, roll, 0.0, o)
         if (!Homography.convex(q)) return null
         val back = Homography.inverse(q) ?: return null
