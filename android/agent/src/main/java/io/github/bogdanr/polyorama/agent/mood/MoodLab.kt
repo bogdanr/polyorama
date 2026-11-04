@@ -247,6 +247,41 @@ class MoodLab private constructor(private val ctx: Context) {
         Result.failure(e)
     }
 
+    private var labDraw: io.github.bogdanr.polyorama.agent.scene.SceneDraw? = null
+    private var labDrawId: String? = null
+
+    /**
+     * A scene's frame at show time [tS] as PNG, drawn here offscreen (`GET /api/scene/frame`): any
+     * moment (mid-eruption, a phase), the lamp on or off, the wall untouched. One wall alone.
+     * [leadS] seconds of frames before [tS] let easing scenes settle.
+     */
+    fun sceneFrame(def: io.github.bogdanr.polyorama.core.scene.SceneDef, params: List<Int>, tS: Double, seed: Long, w: Int, h: Int, leadS: Double): Result<ByteArray> = try {
+        onLab(60) {
+            val cw = w.coerceIn(16, 1920)
+            val ch = h.coerceIn(16, 1080)
+            target(cw, ch)
+            if (labDrawId != def.id) {
+                labDraw?.stopped()
+                labDraw = io.github.bogdanr.polyorama.agent.scene.labSceneDraw(ctx, def.id)?.also { it.created() }
+                labDrawId = def.id
+            }
+            val d = labDraw ?: throw IllegalArgumentException("${def.id}: no offscreen frame for this scene")
+            io.github.bogdanr.polyorama.agent.scene.Gl.target(fbo, cw, ch)
+            val snap = io.github.bogdanr.polyorama.agent.scene.SceneView.Snap(def, seed, 0L, params, 0, 1)
+            val steps = (leadS * 10).toInt().coerceIn(0, 100)
+            for (k in steps downTo 0) {
+                io.github.bogdanr.polyorama.agent.scene.Gl.bindTarget()
+                glClearColor(0f, 0f, 0f, 1f)
+                glClear(GL_COLOR_BUFFER_BIT)
+                d.draw(snap, tS - k / 10.0, cw, ch)
+            }
+            glFinish()
+            Result.success(png(cw, ch))
+        }
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
     /** Reads the bound target into a PNG (rows flipped: GL is bottom-up). */
     private fun png(w: Int, h: Int): ByteArray {
         glBindFramebuffer(GL_FRAMEBUFFER, fbo)

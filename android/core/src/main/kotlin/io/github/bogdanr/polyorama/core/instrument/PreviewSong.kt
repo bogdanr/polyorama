@@ -3,7 +3,7 @@ package io.github.bogdanr.polyorama.core.instrument
 import io.github.bogdanr.polyorama.core.mood.MiniJson
 
 enum class VoiceMode { POLY, MONO, LEGATO }
-data class VoiceSettings(val mode:VoiceMode=VoiceMode.POLY,val glideMs:Int=0,val overlapOnly:Boolean=true) {
+data class VoiceSettings(val mode:VoiceMode=VoiceMode.POLY,val glideMs:Int=0,val overlapOnly:Boolean=true,val hitShape:Boolean=false,val hitFilter:Boolean=false) {
     init { require(glideMs in 0..2000) }
 }
 enum class InstrumentEffect(val parameter:Parameter) {
@@ -13,7 +13,7 @@ enum class InstrumentEffect(val parameter:Parameter) {
 /** Isolated preview format. Session.encode() still writes the exact legacy v1 document. */
 object PreviewSong {
     fun settings(s:Session)=s.parts.map { p -> mapOf("mode" to p.voice.mode.name.lowercase(),
-        "glide_ms" to p.voice.glideMs,"overlap_only" to p.voice.overlapOnly,
+        "glide_ms" to p.voice.glideMs,"overlap_only" to p.voice.overlapOnly,"hit_shape" to p.voice.hitShape,"hit_filter" to p.voice.hitFilter,
         "bypassed" to p.bypassedEffects.map { it.name.lowercase() }.sorted()) }
     fun json(s:Session):Map<String,Any?> = mapOf("format" to "polyorama.instrument.preview","version" to 2,
         "session" to s.json(),"settings" to settings(s),"muted_bars" to s.patterns.map { p -> p.clips.map { it.mutedBars.sorted() } })
@@ -43,7 +43,7 @@ object PreviewSong {
             require(glide.isFinite() && glide==glide.toInt().toDouble())
             val effects=v["bypassed"] as? List<*> ?: emptyList<Any>()
             require(effects.size<=4)
-            p.copy(voice=VoiceSettings(VoiceMode.valueOf(v["mode"].toString().uppercase()),glide.toInt(),v["overlap_only"]!=false),
+            p.copy(voice=VoiceSettings(VoiceMode.valueOf(v["mode"].toString().uppercase()),glide.toInt(),v["overlap_only"]!=false,v["hit_shape"]==true,v["hit_filter"]==true),
                 bypassedEffects=effects.map { InstrumentEffect.valueOf(it.toString().uppercase()) }.toSet())
         })
     }

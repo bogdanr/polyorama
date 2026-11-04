@@ -1,5 +1,9 @@
 package io.github.bogdanr.polyorama.core.learn
 
+/** Speed goals of [MathSkill.fluentMs] (top level: an enum's entries can't read its companion). */
+const val FACT_FLUENT_MS = 4000L
+const val TABLE_FLUENT_MS = 3500L
+
 /**
  * The maths skills of L0 (plan §4): what each asks, in which format, from which grade. Each is one
  * star in the child's sky. [title] is content (Romanian, like the questions), not UI chrome.
@@ -15,17 +19,23 @@ enum class MathSkill(
     val grade: Int,
     val title: String,
     val deadlineMs: Long,
+    /**
+     * Facts only: a skill is fluent once the median of its recent right first tries is at most this
+     * ([Progress.Skill.fluent]); 0 = no speed goal. The plan's goals (§2) are 3 s for +/− within 20 and
+     * 2.5 s for ×/÷, plus about 1 s for the ← → OK presses that every answer here includes.
+     */
+    val fluentMs: Long = 0,
 ) {
-    BOND10("bond10", Format.PICK, 1, "Prietenii lui 10", 12_000),
-    ADD10("add10", Format.PICK, 1, "Adunări până la 10", 12_000),
-    SUB10("sub10", Format.PICK, 1, "Scăderi până la 10", 12_000),
+    BOND10("bond10", Format.PICK, 1, "Prietenii lui 10", 12_000, FACT_FLUENT_MS),
+    ADD10("add10", Format.PICK, 1, "Adunări până la 10", 12_000, FACT_FLUENT_MS),
+    SUB10("sub10", Format.PICK, 1, "Scăderi până la 10", 12_000, FACT_FLUENT_MS),
     LINE20("line20", Format.WALK, 1, "Drumul până la 20", 20_000),
-    ADD20("add20", Format.PICK, 1, "Adunări peste 10", 15_000),
-    SUB20("sub20", Format.PICK, 1, "Scăderi peste 10", 15_000),
+    ADD20("add20", Format.PICK, 1, "Adunări peste 10", 15_000, FACT_FLUENT_MS),
+    SUB20("sub20", Format.PICK, 1, "Scăderi peste 10", 15_000, FACT_FLUENT_MS),
     LINE100("line100", Format.WALK, 1, "Drumul până la 100", 20_000),
     ADDSUB100("addsub100", Format.PICK, 2, "Adunări și scăderi până la 100", 20_000),
-    MUL("mul", Format.PICK, 2, "Tabla înmulțirii", 15_000),
-    DIV("div", Format.PICK, 2, "Împărțiri", 15_000),
+    MUL("mul", Format.PICK, 2, "Tabla înmulțirii", 15_000, TABLE_FLUENT_MS),
+    DIV("div", Format.PICK, 2, "Împărțiri", 15_000, TABLE_FLUENT_MS),
     LINE1000("line1000", Format.WALK, 3, "Drumul până la 1000", 20_000),
     ADDSUB1000("addsub1000", Format.PICK, 3, "Adunări și scăderi până la 1000", 25_000),
     DIVREM("divrem", Format.PICK, 3, "Împărțiri cu rest", 25_000),

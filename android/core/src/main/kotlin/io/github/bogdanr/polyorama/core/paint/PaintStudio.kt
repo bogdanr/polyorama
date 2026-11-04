@@ -13,12 +13,15 @@ import kotlin.math.hypot
  *   the hand, "a horrible user experience"); the curve's [Stroke.CTRL_STEP] keeps a still hand's
  *   tremor out of the line. [Hand.downAt] / [Hand.upAt] / [Hand.margin] let the wall show the
  *   hand going through the air canvas and how close it is to lifting. The brush grows as the hand
- *   pushes on towards the wall ([PenPlane.depth], [DEPTH_MIN]..[DEPTH_MAX]). A jump the hand can't
- *   make (the tracker lost it, or took something else for it) never draws a line across the wall:
- *   the line waits [JUMP_HOLD_MS], carries on if the hand comes back, else breaks. The left hand
- *   only reaches the pots (owner 2026-10-30: two brushes per person was a mess).
- * - Each person ([Painter]) starts with the next free colour and [Brush.NEON]; a hand held on a pot
- *   for [DWELL_MS] gives that person the pot's colour or brush ([Pots]). Kaleidoscope taken again
+ *   pushes on towards the wall ([PenPlane.depth], [DEPTH_MIN]..[DEPTH_MAX]). A move the hand can't
+ *   make (the tracker's glitch) never reaches the wall ([plausible]: no delay for real moves). A
+ *   hand the camera loses (behind the painter's own body) parks: the brush waits where it went for
+ *   [PARK_MS] ([Hand.parkedAt]) and the line carries on if it comes back there; often hidden, the
+ *   wall says why ([Hint.HIDDEN]). The left hand only reaches the pots (owner 2026-10-30: two
+ *   brushes per person was a mess).
+ * - Each person ([Painter]) starts with the next free colour and [Brush.NEON]; a hand pushed through
+ *   the air canvas over a pot, or held there for [DWELL_MS], gives that person the pot's colour or
+ *   brush ([Pots]); pushed again, it takes it again. Kaleidoscope taken again
  *   steps through 4, 6 and 2 ways ([mirrorWays]); a colour taken while erasing goes back to the
  *   brush before. The undo pot ([Pots.UNDO]) takes back that person's last stroke, again every
  *   [UNDO_REPEAT_MS] while the hand stays. A hand on a pot never paints.
@@ -55,8 +58,19 @@ class PaintStudio {
         var speed = 0f
         /** The brush's width factor: speed (fast = thin) times depth (pushed further = larger). */
         var width = 1f
-        /** A jump seen at this time (0 = none): no paint until the hand comes back or stays there. */
-        var jumpAt = 0L
+        /** Where the breach was (the ripple's centre). */
+        var downX = 0f; var downY = 0f
+        /**
+         * The plausibility gate ([plausible]): the last accepted point, its velocity (picture heights
+         * per second) and time (0 = none yet), and since when a point is held back (0 = none).
+         */
+        var gx = 0f; var gy = 0f; var gvx = 0f; var gvy = 0f; var gAt = 0L
+        var gateAt = 0L
+        /** A reach glitch held since (0 = none), and the reach kept meanwhile. */
+        var reachHoldAt = 0L
+        var reachKeep = 0f
+        /** Out of the camera's sight since (0 = in sight): the brush waits at [x], [y] ([PARK_MS]). */
+        var parkedAt = 0L
         var seenAt = 0L
         var touchedAt = 0L
         var stroke: Stroke? = null
@@ -65,6 +79,14 @@ class PaintStudio {
         var potSince = 0L
         var took = -1
         var tookAt = 0L
+        /** The air canvas over the pots (a push through it takes the pot), and whether a line ran onto the rail. */
+        val potPen = PenPlane()
+        var slid = false
+        /** The dwell the pot under the hand needs now: [PUSH_DWELL_MS] pushed through, else [DWELL_MS]. */
+        var dwellMs = DWELL_MS
+        /** The last pot taken and when (the wall ripples it; not cleared on leaving, unlike [took]). */
+        var pickPot = -1
+        var pickAt = 0L
         /** Reach a frame ago and its speed (m/s, + = towards the wall): a throw. */
         var reach = Float.NaN
         var reachV = 0f
@@ -74,7 +96,7 @@ class PaintStudio {
         var noteX = 0f; var noteY = 0f
 
         /** How far the dwell on [pot] is, 0..1. */
-        fun dwell(now: Long) = if (pot < 0 || took == pot) 0f else ((now - potSince).toFloat() / DWELL_MS).coerceIn(0f, 1f)
+        fun dwell(now: Long) = if (pot < 0 || took == pot) 0f else ((now - potSince).toFloat() / dwellMs).coerceIn(0f, 1f)
     }
 
     class Painter(val id: Int, var color: Int) {
@@ -95,7 +117,7 @@ class PaintStudio {
         var playedAt = 0L
     }
 
-    enum class Hint { NONE, PUSH, PICK, GESTURES, MUSIC }
+    enum class Hint { NONE, PUSH, PICK, GESTURES, MUSIC, HIDDEN }
 
     val strokes = ArrayList<Stroke>()
     val hands = LinkedHashMap<Int, Hand>()
@@ -139,6 +161,11 @@ class PaintStudio {
     var lifts = 0
         private set
     val notes = ArrayDeque<Note>()
+    /** Points the plausibility gate held back, and of those the real jumps that started a new line. */
+    var gated = 0
+        private set
+    var jumps = 0
+        private set
     /** Music's beads, in the order they were laid. */
     val beats = ArrayList<Beat>()
     /** The loop plays unless someone stopped it at the Music pot; [loopToggles] rises with each stop or start. */
@@ -174,6 +201,9 @@ class PaintStudio {
     private var pickHintAt = 0L
     private var gestureHintAt = 0L
     private var musicHintAt = 0L
+    /** When each person's brush went out of the camera's sight lately, and when the wall last said why. */
+    private val hidden = HashMap<Int, ArrayDeque<Long>>()
+    private var hiddenHintAt = 0L
 
     fun painter(id: Int, now: Long): Painter = painters.getOrPut(id) {
         Painter(id, Palette.COLORS[nextColor++ % NEON_COLORS])
@@ -191,52 +221,42 @@ class PaintStudio {
         val p = painter(person, now)
         val dt = (now - h.touchedAt).coerceAtLeast(1L) / 1000f
         h.touchedAt = now
-        if (!seen) {
-            // Briefly hidden (behind the other arm): hold the line, then lift.
-            if (now - h.seenAt > LOST_MS) { end(h); h.filter.reset() }
-            return
+        if (!seen) { park(h, now); return }
+        if (h.parkedAt != 0L) {
+            // Back from hiding: near where it went, the line carries on; elsewhere, a new one.
+            val back = hypot(x - h.x, y - h.y)
+            val ended = now - h.seenAt > PARK_MS
+            h.parkedAt = 0L
+            if (ended || back > RESUME_R) { end(h); h.x = x; h.y = y; h.speed = 0f }
+            h.filter.reset(); h.reach = Float.NaN; h.reachV = 0f; h.gAt = 0L; h.gateAt = 0L
         }
-        if (now - h.seenAt > LOST_MS) { h.filter.reset(); h.reach = Float.NaN; h.reachV = 0f; h.x = x; h.y = y; h.jumpAt = 0L }
         h.seenAt = now
-        val jump = hypot(x - h.x, y - h.y)
-        if (h.jumpAt == 0L && h.stroke != null && jump > JUMP_MIN && jump / dt > JUMP_SPEED) h.jumpAt = now
-        if (h.jumpAt != 0L) {
-            if (jump <= JUMP_MIN) h.jumpAt = 0L                 // back where it was: the line carries on
-            else if (now - h.jumpAt < JUMP_HOLD_MS) return      // wait and see
-            else {                                              // it really is there now: a new line
-                breakLine(h); h.filter.reset(); h.x = x; h.y = y; h.speed = 0f; h.jumpAt = 0L
-            }
-        }
+        if (!plausible(h, x, y, now)) return
         h.filter.filter(x, y, now)
         val fx = h.filter.x; val fy = h.filter.y
         val v = hypot(fx - h.x, fy - h.y) / dt
         h.speed += (v - h.speed) * 0.35f
         h.x = fx; h.y = fy
-        if (!h.reach.isNaN()) h.reachV += ((reach - h.reach) / dt - h.reachV) * 0.5f
-        h.reach = reach
+        // A depth glitch (the reach falling away faster than an arm pulls back) holds the pen a moment.
+        val drop = if (h.reach.isNaN()) 0f else (h.reach - reach) / dt
+        if (h.reachHoldAt == 0L && h.pen.down && drop > REACH_DROP_V) { h.reachHoldAt = now; h.reachKeep = h.reach }
+        val r = if (h.reachHoldAt != 0L && reach < h.reachKeep - REACH_BACK && now - h.reachHoldAt < GATE_HOLD_MS) h.reachKeep
+            else { h.reachHoldAt = 0L; reach }
+        if (!h.reach.isNaN()) h.reachV += ((r - h.reach) / dt - h.reachV) * 0.5f
+        h.reach = r
 
-        val pot = Pots.hit(fx, fy, aspect)
-        if (pot >= 0) {
-            end(h)
-            if (pot != h.pot) { h.pot = pot; h.potSince = now }
-            else if (pot == Pots.UNDO) {
-                // Held on undo: one stroke after the dwell, then one more every repeat.
-                val due = if (h.took == pot) h.tookAt + UNDO_REPEAT_MS else h.potSince + DWELL_MS
-                if (now >= due) { undo(person); h.took = pot; h.tookAt = now }
-            } else if (h.took != pot && now - h.potSince >= DWELL_MS) {
-                take(p, pot, now)
-                h.took = pot; h.tookAt = now
-                picked = true; picks++
-            }
-            return
-        }
-        h.pot = -1; h.took = -1
+        val pot = Pots.hit(fx, fy, aspect, h.pot)
+        if (pot >= 0) { onPot(h, p, pot, r, stature, now); return }
+        if (h.pot >= 0) { h.pot = -1; h.took = -1; h.slid = false; h.potPen.lift() }
         if (!h.paints) { end(h); return }
-        // Arms up for the clear: those hands don't paint.
-        if (holds.containsKey(person)) { end(h); h.pen.lift(); return }
         val wasDown = h.pen.down
-        if (!h.pen.update(reach, stature)) { end(h); return }
-        if (!wasDown) { h.downAt = now; if (p.brush != Brush.MUSIC) touches++ }
+        val down = h.pen.update(r, stature)
+        // Arms up for the clear: those hands don't paint. But a brush pushed through the air canvas
+        // is painting, not clearing (owner 2026-11-04: lines stopped while painting high up): it
+        // cancels the clear.
+        if (holds.containsKey(person)) { if (down) holds.remove(person) else { end(h); return } }
+        if (!down) { end(h); return }
+        if (!wasDown) { h.downAt = now; h.downX = fx; h.downY = fy; if (p.brush != Brush.MUSIC) touches++ }
         h.margin = h.pen.margin
         val want = (1.3f - 0.3f * h.speed).coerceIn(0.5f, 1.3f) * grow(h.pen.depth)
         h.width = if (!wasDown) want else h.width + (want - h.width) * WIDTH_EASE
@@ -260,6 +280,80 @@ class PaintStudio {
         if (s.weight != before) version++
         if (lastPaintAt > 0 && now - lastPaintAt < 200) paintMs += now - lastPaintAt
         lastPaintAt = now
+    }
+
+    /**
+     * Whether ([x], [y]) is a move a hand can make (owner 2026-11-04: the line "jumps a little,
+     * which makes unintended scribbles"). The hand is expected where its last accepted point and
+     * velocity put it; a point further off than [GATE_NOISE] plus what [A_MAX] allows in the time
+     * since is held back (false) for up to [GATE_HOLD_MS]. A glitch that comes back in that time
+     * never reaches the wall; a hand that really is there is taken: a short way on joins the line, a
+     * jump past [JUMP_MIN] starts a new one. A plausible point goes straight through: no delay. Only
+     * while a line is under way (a cursor's glitch draws nothing).
+     */
+    private fun plausible(h: Hand, x: Float, y: Float, now: Long): Boolean {
+        if (h.gAt == 0L || now - h.gAt > GATE_STALE_MS) { h.gateAt = 0L; accept(h, x, y, now, 0f, 0f); return true }
+        val t = (now - h.gAt).coerceAtLeast(1L) / 1000f
+        val vx = h.gvx + ((x - h.gx) / t - h.gvx) * GATE_V_EASE
+        val vy = h.gvy + ((y - h.gy) / t - h.gvy) * GATE_V_EASE
+        val off = hypot(x - (h.gx + h.gvx * t), y - (h.gy + h.gvy * t))
+        // Held back already: the hand must come back to where it was going, not just drift that way.
+        val slack = if (h.gateAt == 0L) t else (h.gateAt - h.gAt).coerceAtLeast(1L) / 1000f
+        val ok = off <= GATE_NOISE + 0.5f * A_MAX * slack * slack
+        // Only a line needs it: elsewhere the point is just followed (a jump there says nothing of the speed).
+        if (h.stroke == null) { h.gateAt = 0L; if (ok) accept(h, x, y, now, vx, vy) else accept(h, x, y, now, 0f, 0f); return true }
+        if (ok) { h.gateAt = 0L; accept(h, x, y, now, vx, vy); return true }
+        if (h.gateAt == 0L) { h.gateAt = now; gated++ }
+        if (now - h.gateAt < GATE_HOLD_MS) return false
+        // It stayed there: the hand really moved.
+        h.gateAt = 0L
+        if (hypot(x - h.gx, y - h.gy) > JUMP_MIN) { breakLine(h); h.filter.reset(); h.x = x; h.y = y; h.speed = 0f; jumps++ }
+        accept(h, x, y, now, 0f, 0f)
+        return true
+    }
+
+    private fun accept(h: Hand, x: Float, y: Float, now: Long, vx: Float, vy: Float) {
+        h.gx = x; h.gy = y; h.gvx = vx; h.gvy = vy; h.gAt = now
+    }
+
+    /** The camera lost [h]: the brush waits where it was for [PARK_MS], then lifts. */
+    private fun park(h: Hand, now: Long) {
+        if (h.parkedAt == 0L) {
+            h.parkedAt = now
+            if (h.paints && (h.stroke != null || h.pen.down)) {
+                val q = hidden.getOrPut(h.person) { ArrayDeque() }
+                q.addLast(now)
+                while (q.isNotEmpty() && now - q.first() > HIDDEN_WINDOW_MS) q.removeFirst()
+                if (q.size >= HIDDEN_TIMES && (hiddenHintAt == 0L || now - hiddenHintAt > HIDDEN_AGAIN_MS)) { hiddenHintAt = now; q.clear() }
+            }
+        }
+        if (now - h.seenAt > PARK_MS) end(h)
+    }
+
+    /** [h] is over [pot]: a push through the air canvas takes it at once, a hand held there after [DWELL_MS]. */
+    private fun onPot(h: Hand, p: Painter, pot: Int, reach: Float, stature: Float, now: Long) {
+        if (h.pot < 0) h.slid = h.stroke != null   // a line run onto the rail is not a push
+        end(h)
+        val wasDown = h.potPen.down
+        val down = h.potPen.update(reach, stature)
+        if (pot != h.pot) { h.pot = pot; h.potSince = now; h.took = -1 }
+        val push = down && !wasDown && !h.slid
+        // Pushed again: the same pot again (undo once more, the kaleidoscope's next ways).
+        if (push && h.took == pot) { h.took = -1; h.potSince = now }
+        h.dwellMs = if (down && !h.slid) PUSH_DWELL_MS else DWELL_MS
+        val due = push || now - h.potSince >= h.dwellMs
+        if (pot == Pots.UNDO) {
+            // Held on undo: one stroke at once, then one more every repeat.
+            if (if (h.took == pot) now >= h.tookAt + UNDO_REPEAT_MS else due) { undo(h.person); took(h, pot, now) }
+        } else if (h.took != pot && due) {
+            take(p, pot, now)
+            took(h, pot, now)
+            picked = true; picks++
+        }
+    }
+
+    private fun took(h: Hand, pot: Int, now: Long) {
+        h.took = pot; h.tookAt = now; h.pickPot = pot; h.pickAt = now
     }
 
     private fun newStroke(p: Painter, now: Long): Stroke = when (p.brush) {
@@ -356,6 +450,8 @@ class PaintStudio {
 
     /** [person]'s both hands are above the head ([up]) or not, this frame. */
     fun handsUp(person: Int, up: Boolean, now: Long) {
+        // Painting high up with the other hand raised too is no clear.
+        if (hands[person * 2]?.pen?.down == true) { holds.remove(person); return }
         val hold = holds[person]
         when {
             up && hold == null -> holds[person] = Hold(now)
@@ -418,7 +514,7 @@ class PaintStudio {
         var present = false
         while (it.hasNext()) {
             val h = it.next()
-            if (now - h.touchedAt > LOST_MS) end(h) else present = true
+            if (now - h.touchedAt > LOST_MS) park(h, now) else present = true
             if (now - h.touchedAt > FORGET_MS) it.remove()
         }
         presentSince = if (!present) 0L else if (presentSince == 0L) now else presentSince
@@ -445,11 +541,12 @@ class PaintStudio {
      */
     fun hint(now: Long): Hint {
         if (presentSince == 0L || holds.isNotEmpty() || clapCount(now) > 0) return Hint.NONE
-        if (hands.values.any { it.stroke != null }) return Hint.NONE
+        if (hands.values.any { it.stroke != null && it.parkedAt == 0L }) return Hint.NONE
         if (strokesMade >= PICK_AFTER_STROKES && !picked && pickHintAt == 0L) pickHintAt = now
         if (paintMs >= GESTURES_AFTER_MS && gestureHintAt == 0L) gestureHintAt = now
         if (loopFrom != 0L && loopToggles == 0 && musicHintAt == 0L) musicHintAt = now
         return when {
+            hiddenHintAt > 0 && now - hiddenHintAt < HINT_MS -> Hint.HIDDEN
             musicHintAt > 0 && loopToggles == 0 && now - musicHintAt < HINT_MS -> Hint.MUSIC
             gestureHintAt > 0 && now - gestureHintAt < HINT_MS -> Hint.GESTURES
             pickHintAt > 0 && !picked && now - pickHintAt < HINT_MS -> Hint.PICK
@@ -490,21 +587,38 @@ class PaintStudio {
     }
 
     companion object {
-        /** Hold a hand on a pot this long to take its colour. */
+        /** Hold a hand on a pot this long to take its colour... */
         const val DWELL_MS = 400L
+        /**
+         * ...or push it through the air canvas there: at once, or this long when it came onto the pot
+         * already pushed through (owner 2026-11-04: kids reach to press the wall, and the camera can't
+         * see a hand flat on the wall, so the pick happens on the way).
+         */
+        const val PUSH_DWELL_MS = 150L
         /**
          * The brush hand's own 1€ (after the body tracker's): only what jitter is left. Lower cut-offs
          * smooth more but drag the line behind the hand (LP2's 1.2 Hz was ~130 ms behind a slow hand).
          */
         const val PEN_MIN_CUTOFF = 3f
         const val PEN_BETA = 4f
-        /**
-         * A jump: the hand moved more than [JUMP_MIN] (picture heights) in one frame, faster than
-         * [JUMP_SPEED] (/s; a fast flick is ~2). The line waits [JUMP_HOLD_MS] for it to come back.
-         */
+        /** A move past this (picture heights) that the gate let through after all starts a new line. */
         const val JUMP_MIN = 0.12f
-        const val JUMP_SPEED = 6f
-        const val JUMP_HOLD_MS = 300L
+        /**
+         * The plausibility gate ([plausible], owner 2026-11-04): a point further than [GATE_NOISE]
+         * (picture heights; the 30 Hz camera's steps in the 60 Hz feed are up to ~0.05) plus half
+         * [A_MAX] t² (/s²) from where the hand was going (tuned on the owner's trace 2026-11-04: 0.02
+         * and 80 held back real strokes 26 times in 90 s; these hold only glitches of 66 px and more) from where the hand was going is held back up to [GATE_HOLD_MS]. The
+         * velocity eases by [GATE_V_EASE] a point; an accepted point older than [GATE_STALE_MS]
+         * starts the gate afresh.
+         */
+        const val GATE_NOISE = 0.06f
+        const val A_MAX = 200f
+        const val GATE_HOLD_MS = 120L
+        const val GATE_V_EASE = 0.5f
+        const val GATE_STALE_MS = 300L
+        /** A reach falling faster than this (m/s) is a depth glitch; it is over once the reach is back within [REACH_BACK] m. */
+        const val REACH_DROP_V = 2.5f
+        const val REACH_BACK = 0.05f
         /**
          * The brush's size at the plane and at [PenPlane.FULL] (reaching for the wall), times the
          * resting width; it stays near 1 through the middle half of the push ([grow]). Eased by
@@ -528,8 +642,19 @@ class PaintStudio {
             val g = u * u * u
             return if (g < 0f) 1f + (1f - DEPTH_MIN) * g else 1f + (DEPTH_MAX - 1f) * g
         }
-        /** A hand unseen this long lifts its brush. */
+        /** A hand not reported this long is out of sight (it parks). */
         const val LOST_MS = 250L
+        /**
+         * Out of sight (behind the painter's own body: the camera is behind them, owner 2026-11-04),
+         * the brush waits this long where the hand went; back within [RESUME_R] (picture heights),
+         * the line carries on.
+         */
+        const val PARK_MS = 1500L
+        const val RESUME_R = 0.1f
+        /** The brush hidden this many times within the window: the wall says why, at most this often. */
+        const val HIDDEN_TIMES = 3
+        const val HIDDEN_WINDOW_MS = 30_000L
+        const val HIDDEN_AGAIN_MS = 60_000L
         /** ...and is forgotten after this long. */
         const val FORGET_MS = 2000L
         /** A person keeps their colour this long out of view. */
@@ -598,8 +723,14 @@ object Pots {
     /** The dots' radius, the spacing, the hit radius and the "near" range. */
     const val R = 0.026f
     const val GAP = 0.095f
-    /** Under half the spacing: a hand is on one pot at a time. */
+    /** Under half the spacing: the dots' own reach, kept clear of each other. */
     const val HIT = 0.046f
+    /**
+     * A hand on a rail is on the nearest pot within this (owner 2026-11-04: picking was too fussy),
+     * so each pot catches its whole cell; it keeps the pot it is on until [STICK] further out.
+     */
+    const val CATCH = 0.07f
+    const val STICK = 0.02f
     const val NEAR = 0.2f
     /** Added between undo + eraser and the brushes, so they read as two groups. */
     const val GROUP_GAP = 0.05f
@@ -661,12 +792,17 @@ object Pots {
     fun midX(aspect: Float): Float = aspect / 2f
 
     /** How far ([x]) a hand is from the nearer rail's pots, picture heights (<= 0 = on a rail). */
-    fun toRail(x: Float, aspect: Float): Float = minOf(x - (EDGE + GAP + HIT), aspect - EDGE - GAP - HIT - x)
+    fun toRail(x: Float, aspect: Float): Float = minOf(x - (EDGE + GAP + CATCH), aspect - EDGE - GAP - CATCH - x)
 
-    /** The pot under ([x], [y]), or -1. */
-    fun hit(x: Float, y: Float, aspect: Float): Int {
+    /** The pot under ([x], [y]), or -1: the nearest within [CATCH], or still [current] within [CATCH] + [STICK]. */
+    fun hit(x: Float, y: Float, aspect: Float, current: Int = -1): Int {
+        if (current in 0 until count && toRail(x, aspect) <= STICK && hypot(x - cx(current, aspect), y - cy(current)) <= CATCH + STICK) return current
         if (toRail(x, aspect) > 0f) return -1
-        for (i in 0 until count) if (hypot(x - cx(i, aspect), y - cy(i)) <= HIT) return i
-        return -1
+        var best = -1; var bd = CATCH
+        for (i in 0 until count) {
+            val d = hypot(x - cx(i, aspect), y - cy(i))
+            if (d <= bd) { bd = d; best = i }
+        }
+        return best
     }
 }

@@ -51,7 +51,7 @@ object KinectRoot {
         if (works == false) return false
         val su = su() ?: run { works = false; log("no su: Kinect stays on UsbManager"); return false }
         val ok = runCatching {
-            val p = ProcessBuilder(su, "-c", UNLOCK).redirectErrorStream(true).start()
+            val p = ProcessBuilder(su, "-c", io.github.bogdanr.polyorama.agent.MagiskQuiet.prefix() + UNLOCK).redirectErrorStream(true).start()
             p.outputStream.close()
             if (!p.waitFor(8, TimeUnit.SECONDS)) { p.destroy(); false } else p.exitValue() == 0
         }.getOrElse { log("su: ${it.javaClass.simpleName}: ${it.message}"); false }

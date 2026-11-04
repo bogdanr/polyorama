@@ -68,6 +68,8 @@ typedef struct {
 #define KB_X_FINE_FEET 0x0800
 #define KB_X_ONE_FOOT 0x1000    /* legs together: both feet are the same cluster */
 #define KB_X_LEG_UP 0x2000      /* one leg lifted (knee forward/back of the body); its cells are never a hand */
+#define KB_X_HEAD_SURE 0x4000   /* the head's top has a shoulder line under it (a raised hand never has): the
+                                 * person's height is a stature sample (plan kinect-tracking-v3 T1) */
 
 /* Points. Shoulders and knees (2026-10-28) are appended so older readers, which read the first 6
  * and skip to the record's per-person size, keep working. A point is seen when conf > 0. Shoulders
@@ -86,6 +88,8 @@ typedef struct {
     float u, v;              /* image 0..1 */
     float conf;              /* 0 = not seen */
 } kb_xpoint;
+
+#define KB_GEO_MAX 6
 
 typedef struct {
     uint16_t id;
@@ -107,6 +111,10 @@ typedef struct {
     uint16_t ol_u[KB_OL_MAX], ol_v[KB_OL_MAX];   /* pixels (not cells: the contour is traced at full
                                                   * resolution, and cell indices made it vibrate) */
     uint16_t ol_d[KB_OL_MAX]; /* mm */
+    /* geodesic extremes (plan kinect-tracking-v3 T2.3): the body's ends along its surface from the
+     * chest, farthest first (x, y, z in the camera frame like pt[], g = geodesic distance, m) */
+    uint8_t geo_n;
+    float geo[KB_GEO_MAX][4];
 } kb_person;
 
 typedef struct {
@@ -169,6 +177,13 @@ void kb_coverage(const uint16_t *grid, int *valid_pct, int bins_pct[5]);
 /* Mount height above the floor from the dominant plane below the camera, m; < 0 if none. */
 float kb_measure_floor(const uint16_t *grid, float pitch_deg);
 float kb_measure_floor2(const uint16_t *grid, float pitch_deg, float roll_deg);
+/* Floor plane fit: real pitch, roll (deg), height, rms -> out[4]; returns the cells used (0 = no floor). */
+int kb_floor_plane(const uint16_t *grid, float pitch_deg, float roll_deg, float out[4]);
+/* The background's floor fit as applied to the steps: out = pitch, roll, height, rms, pitch correction, cells;
+ * returns 1 applied, -1 implausible (not applied), 0 not fitted yet. */
+int kb_floor_state(float out[6]);
+/* Geodesic ends per person (kb_person.geo): off by default (replay/diagnostics). */
+void kb_set_geo(int on);
 
 /* ---- body feed record (D3), little endian, see core/kinect/BodyFrame.kt ---- */
 #define KB_REC_MAGIC 0x3146424bu /* "KBF1" */

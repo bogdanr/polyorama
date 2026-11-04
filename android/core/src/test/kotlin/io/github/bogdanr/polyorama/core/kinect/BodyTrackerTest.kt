@@ -366,4 +366,25 @@ class BodyTrackerTest {
         assertTrue(ev.of(Kind.TAKEOFF).isEmpty(), "$ev")
         assertTrue(!assertNotNull(tr.person(1)).inAir)
     }
+
+    @Test fun aFewTallFramesNeverRaiseTheStature() {
+        // p4 2026-11-04: a raised hand read as the head put a 1.74 m owner at 2.2 m, and the stature then
+        // stuck there (the person read as crouching for good). Odd frames must not move the median.
+        val (tr, b) = settled()
+        val before = assertNotNull(tr.person(1)).stature
+        tr.run(b, 6) { b.height = 2.14f }
+        b.height = 1.75f
+        tr.run(b, 30)
+        val p = assertNotNull(tr.person(1))
+        assertEquals(before, p.stature, 0.01f)
+        assertTrue(!p.crouching, "standing, not crouching")
+    }
+
+    @Test fun statureFollowsAPersonWhoReallyIsShorter() {
+        // a wrong first guess heals: the median of the last 3 s, not a ratchet
+        val (tr, b) = settled()
+        b.height = 1.30f; b.head[1] = 1.30f; b.pelvis[1] = 0.72f
+        tr.run(b, 120)
+        assertEquals(1.30f + BodyPerson.CROWN_ABOVE_HEAD, assertNotNull(tr.person(1)).stature, 0.02f)
+    }
 }

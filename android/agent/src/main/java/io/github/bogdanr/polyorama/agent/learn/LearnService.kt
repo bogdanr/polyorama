@@ -175,6 +175,9 @@ class LearnService(private val svc: AgentService) {
                 "id" to s.id, "title" to s.title, "format" to s.format.id, "state" to state,
                 "answers" to (st?.firstTotal ?: 0), "right" to (st?.firstRight ?: 0),
                 "recent" to st?.recentAccuracy()?.takeIf { !it.isNaN() },
+                // Facts: fast yet? (null = no speed goal). Drumul: the typical miss, share of the line.
+                "fluent" to st?.takeIf { it.fluentMs > 0 }?.fluent, "median_ms" to st?.medianMs(),
+                "error" to st?.medianError(),
             )
         }
         val days = (13 downTo 0).map { back ->
@@ -191,7 +194,7 @@ class LearnService(private val svc: AgentService) {
             "id" to c.id, "name" to c.name, "grade" to c.grade, "accent" to c.accent,
             "daily" to c.dailyMin, "cap" to c.capMin, "preview" to c.preview, "heights" to c.stature.size,
             "today" to Json.obj("minutes" to ((t?.activeMs ?: 0L) / 60_000), "rounds" to (t?.rounds ?: 0), "points" to (t?.points ?: 0)),
-            "next" to Composer.suggest(kid, c.grade).map { it.id },
+            "next" to Composer.suggest(kid, c.grade, today).map { it.id },
             "skills" to skills,
             "days" to days,
         )

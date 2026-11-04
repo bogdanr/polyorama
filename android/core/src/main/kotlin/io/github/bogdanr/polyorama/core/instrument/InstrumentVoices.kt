@@ -35,8 +35,22 @@ class InstrumentVoices(private val transmit: (String,Long)->Unit) {
                 send("i${20+p}iv${if (p % 4 == 0 || part.voice.mode!=VoiceMode.POLY) 1 else if (part.patch == 256) (if(p>=4)2 else 3) else if (p >= 4) 3 else 12}K${part.patch}y${4+p}if${if(p%4==0)11 else 8}Z")
                 patches[p] = part.patch;played[p]=false
             }
-            for (param in Parameter.values()) if (redefined || old == null || old.patch != part.patch || old.value(param) != part.value(param) || (param==Parameter.DELAY && tempo!=s.bpm))
+            val drum=part.patch==258
+            val hitParams=listOf(Parameter.ATTACK,Parameter.DECAY,Parameter.CUTOFF,Parameter.RESONANCE)
+            for (param in Parameter.values()) if ((!drum || param !in hitParams) && (redefined || old == null || old.patch != part.patch || old.value(param) != part.value(param) || (param==Parameter.DELAY && tempo!=s.bpm)))
                 apply(p % 4, param, part.value(param), part, s.bpm, live = p >= 4)
+            if(drum) {
+                val shapeChanged=redefined || old?.voice?.hitShape!=part.voice.hitShape || old?.value(Parameter.ATTACK)!=part.value(Parameter.ATTACK) || old?.value(Parameter.DECAY)!=part.value(Parameter.DECAY)
+                val filterChanged=redefined || old?.voice?.hitFilter!=part.voice.hitFilter || old?.value(Parameter.CUTOFF)!=part.value(Parameter.CUTOFF) || old?.value(Parameter.RESONANCE)!=part.value(Parameter.RESONANCE)
+                if(shapeChanged) {
+                    if(part.voice.hitShape)apply(p%4,Parameter.ATTACK,part.value(Parameter.ATTACK),part,s.bpm,live=p>=4)
+                    else if(!redefined && old?.voice?.hitShape==true)for(osc in 0 until 32)send("i${20+p}v${osc}A0,1,0,1,0,0Z")
+                }
+                if(filterChanged) {
+                    if(part.voice.hitFilter)apply(p%4,Parameter.CUTOFF,part.value(Parameter.CUTOFF),part,s.bpm,live=p>=4)
+                    else if(!redefined && old?.voice?.hitFilter==true)for(osc in 0 until 32)send("i${20+p}v${osc}G0Z")
+                }
+            }
             configured[p] = part
         }
         tempo=s.bpm
@@ -75,6 +89,17 @@ class InstrumentVoices(private val transmit: (String,Long)->Unit) {
         val effect=InstrumentEffect.values().firstOrNull { it.parameter==param }
         val v = if(effect!=null && effect in part.bypassedEffects)0.0 else param.clamp(value); val i = 20+p + if (live) 4 else 0; val bus = 4+p + if (live) 4 else 0
         fun f(x: Double) = String.format(Locale.ROOT, "%.5f", x)
+        // AMY patch258 in our pinned pcm_tiny build is one voice with 32 sample oscillators.
+        // Keep sample pitch/velocity/MIDI routing intact; shape each hit before the shared bus FX.
+        if(part.patch==258 && param in listOf(Parameter.ATTACK,Parameter.DECAY,Parameter.CUTOFF,Parameter.RESONANCE)) {
+            fun pv(k:Parameter)=if(k==param)v else part.value(k)
+            val envelope=param==Parameter.ATTACK || param==Parameter.DECAY
+            if(if(envelope)!part.voice.hitShape else !part.voice.hitFilter)return
+            val settings=if(envelope) "A${f(Parameter.ATTACK.seconds(pv(Parameter.ATTACK))*1000)},1,${f(Parameter.DECAY.seconds(pv(Parameter.DECAY))*1000)},0,0,0"
+                else "G1F${f(40*Math.pow(450.0,pv(Parameter.CUTOFF)))}R${f(.7+pv(Parameter.RESONANCE)*5)}"
+            for(osc in 0 until 32)send("i${i}v${osc}${settings}Z",at)
+            return
+        }
         val w = when (param) {
             Parameter.LEVEL -> "i${i}iV${f(v * .7)}Z"
             Parameter.PAN -> "i${i}Q${f(v)}Z"

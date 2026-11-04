@@ -105,4 +105,40 @@ class PointTrackTest {
         p.update(1600, 2f, 1f, 2f, 0.5f, 0.5f, 1f) // reappears far away after 0.5 s
         assertEquals(0f, p.vel[0], 1e-6f, "no velocity across a gap")
     }
+
+    @Test fun predictedRingStaysStillAtRest() {
+        // owner 2026-11-04: "the dots jump all over the place". At rest the lead must not amplify depth noise.
+        val r = Random(11)
+        val p = PointTrack()
+        val xs = ArrayList<Float>()
+        val out = FloatArray(3)
+        for (i in 0 until 120) {
+            val t = 1000L + i * 33
+            p.update(t, 0.3f + noise(r), 1.2f + noise(r), 2.5f + noise(r), 0.5f, 0.5f, 1f)
+            if (i > 20) { p.predictAt(t + 110, out); xs.add(out[0]) }
+        }
+        val m = xs.average().toFloat()
+        val sd = kotlin.math.sqrt(xs.map { (it - m) * (it - m) }.average()).toFloat()
+        assertTrue(sd < 0.004f, "predicted x at rest: sd ${sd * 100} cm")
+    }
+
+    @Test fun oneBadFrameNeverReachesTheDrawing() {
+        // the head read on a raised hand for one frame (40 cm up), then back
+        val p = PointTrack()
+        for (i in 0 until 20) p.update(1000L + i * 33, 0f, 1.6f, 2.5f, 0.5f, 0.5f, 1f)
+        p.update(1660, 0.1f, 2.0f, 2.5f, 0.5f, 0.5f, 1f)
+        assertEquals(1.6f, p.smooth[1], 0.01f)
+        p.update(1693, 0f, 1.6f, 2.5f, 0.5f, 0.5f, 1f)
+        assertEquals(1.6f, p.smooth[1], 0.01f)
+        assertEquals(1, p.gated)
+    }
+
+    @Test fun aRealJumpIsTakenOnTheNextFrame() {
+        val p = PointTrack()
+        for (i in 0 until 20) p.update(1000L + i * 33, 0f, 1.0f, 2.5f, 0.5f, 0.5f, 1f)
+        p.update(1660, 0.5f, 1.0f, 2.5f, 0.5f, 0.5f, 1f)
+        p.update(1693, 0.5f, 1.0f, 2.5f, 0.5f, 0.5f, 1f)
+        assertEquals(0.5f, p.pos[0], 1e-4f)
+        assertEquals(0f, p.vel[0], 1e-4f, "no velocity across the jump")
+    }
 }

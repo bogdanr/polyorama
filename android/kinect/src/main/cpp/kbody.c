@@ -30,6 +30,9 @@
 #define FRAG_FLOOR 0.35f        /* ...and not reaching this close to the floor (a toddler does) */
 #define SIG_TOL 0.12f           /* standing height difference tolerated when re-identifying, m */
 #define CHILD_H 1.40f
+#define FLOOR_MAX_DP 3.0f       /* floor plane: pitch correction kept up to this (deg)... */
+#define FLOOR_MAX_DH 0.30f      /* ...and a height this close to the measured mount (m) */
+#define FLOOR_REFIT_MS 5000
 #define MAX_BLOBS 64
 #define MAX_TRACKS 16
 
@@ -76,11 +79,29 @@ static inline unsigned packed_at(const uint8_t *b, uint32_t p, int bits) {
     return (w >> (24 - bits - (off & 7))) & ((1u << bits) - 1);
 }
 
+/* Each cell: the lower median of the 2x2 pixels at its centre (pixels 4u+1..4u+2), not one pixel
+ * (plan kinect-tracking-v3 T2.1). Less depth-step noise, and at an edge the near side wins (two near +
+ * two far gives the near value): never an average across the edge, which is a "flying" point between a
+ * person and the wall. */
 void kb_sample_depth(const uint8_t *packed, int step, uint16_t *out) {
     int ow = KB_DEPTH_W / step, oh = KB_DEPTH_H / step, c = step / 2;
     for (int v = 0; v < oh; v++) {
-        uint32_t row = (uint32_t)(v * step + c) * KB_DEPTH_W + c;
-        for (int u = 0; u < ow; u++) *out++ = lut[packed_at(packed, row + (uint32_t)(u * step), 11)];
+        uint32_t r1 = (uint32_t)(v * step + c) * KB_DEPTH_W + c, r0 = r1 - (c ? KB_DEPTH_W : 0);
+        for (int u = 0; u < ow; u++) {
+            uint32_t o = (uint32_t)(u * step), b = c ? 1 : 0;
+            uint16_t s[4] = { lut[packed_at(packed, r0 + o - b, 11)], lut[packed_at(packed, r0 + o, 11)],
+                              lut[packed_at(packed, r1 + o - b, 11)], lut[packed_at(packed, r1 + o, 11)] };
+            int n = 0;
+            uint16_t q[4];
+            for (int k = 0; k < 4; k++) {
+                uint16_t d = s[k];
+                if (!d || d >= 10000) continue;
+                int j = n++;
+                while (j > 0 && q[j - 1] > d) { q[j] = q[j - 1]; j--; }
+                q[j] = d;
+            }
+            *out++ = n ? q[(n - 1) / 2] : s[3];
+        }
     }
 }
 
@@ -210,6 +231,7 @@ static volatile int learning;
 static volatile float cfg_pitch, cfg_mount, cfg_roll;
 static volatile float cfg_fine_ms = 2.0f;
 static volatile int cfg_fg_mode;
+static volatile int cfg_geo;    /* geodesic ends: off on the unit until they are used (CPU, owner 2026-11-04) */
 /* rotation of the current step: roll (about the optical axis), then pitch */
 static float rot_cr = 1, rot_sr = 0, rot_cp = 1, rot_sp = 0;
 
@@ -251,6 +273,8 @@ void kb_set_roll(float roll_deg) { cfg_roll = roll_deg; }
 void kb_set_fine_budget(float ms) { cfg_fine_ms = ms; }
 
 void kb_set_fg_mode(int mode) { cfg_fg_mode = mode; }
+
+void kb_set_geo(int on) { cfg_geo = on; }
 
 static void set_rotation(float pitch_deg, float roll_deg) {
     float p = pitch_deg * (float)M_PI / 180.0f;
@@ -301,8 +325,21 @@ int kb_get_background(uint16_t *out) {
     return 1;
 }
 
+/* The empty room's floor plane, fitted once per background (T2.2): 0 = not yet, 1 = applied, -1 = none */
+static int floor_state;
+static float floor_dp, floor_h, floor_fit[4];
+static int64_t floor_at_ms;
+static int floor_cells;
+
 void kb_set_background(const uint16_t *b) {
     if (b) { memcpy(bg, b, sizeof bg); has_bg = 1; } else has_bg = 0;
+    floor_state = 0;
+}
+
+int kb_floor_state(float out[6]) {
+    out[0] = floor_fit[0]; out[1] = floor_fit[1]; out[2] = floor_fit[2]; out[3] = floor_fit[3];
+    out[4] = floor_dp; out[5] = (float)floor_cells;
+    return floor_state;
 }
 
 static int cmp_u16(const void *a, const void *b) {
@@ -325,6 +362,7 @@ static void finish_learning(void) {
     learn_buf = NULL;
     has_bg = 1;
     learning = 0;
+    floor_state = 0;
     kb_reset();
 }
 
@@ -544,6 +582,69 @@ static void mirror_point(const kb_xpoint *seen, double cx, double cz, double cu,
 #define LEG_MIN_CELLS 10
 #define LEG_R_M 0.18f           /* lifted leg capsule radius (a thigh is ~15 cm wide) */
 
+/* The head's top, checked by the shape under it (plan kinect-tracking-v3 T1). From the blob's top down in
+ * 3 cm slices of height, each slice's widest run of cells across the picture: a head is a head-wide run with
+ * a shoulder-wide run 18-36 cm below its top; a raised hand or arm is narrower and its shoulder is 60 cm or
+ * more under it (p4 2026-11-04: a raised hand read as the head, the owner's 1.74 m as 2.2 m). The first
+ * slice from the top that passes is the crown. Returns 1 with the crown's height and the head's u range. */
+#define HS_SLICE 0.03f
+#define HS_N 40                 /* 1.2 m under the blob's top */
+#define HS_R 0.45f              /* cells this near the torso axis (horizontal): head, shoulders, raised arms */
+#define HEAD_MIN_W 0.13f        /* a head ~0.15-0.20 wide (seen from above, front to back); a raised forearm ~0.08, a fist ~0.10 */
+#define SHOULDER_MIN_W 0.22f    /* shoulders ~0.40 facing, ~0.25 sideways */
+static int head_check(const blob_t *b, float cx, float cz, float *top_y, int *ru0, int *ru1) {
+    static uint8_t occ[HS_N][KB_W];
+    float dsum[HS_N] = { 0 };
+    int dn[HS_N] = { 0 };
+    memset(occ, 0, sizeof occ);
+    for (int k = b->qs; k < b->qe; k++) {
+        int i = queue[k];
+        float dx = wx[i] - cx, dz = wz[i] - cz;
+        if (dx * dx + dz * dz > HS_R * HS_R) continue;
+        int s = (int)((b->top - wy[i]) / HS_SLICE);
+        if (s < 0 || s >= HS_N) continue;
+        occ[s][i % KB_W] = 1;
+        dsum[s] += wd[i]; dn[s]++;
+    }
+    float w[HS_N];
+    int r0[HS_N], r1[HS_N];
+    for (int s = 0; s < HS_N; s++) {
+        w[s] = 0; r0[s] = r1[s] = -1;
+        if (!dn[s]) continue;
+        int best = 0, run = 0;
+        for (int u = b->u0; u <= b->u1 + 1; u++) {
+            if (u <= b->u1 && occ[s][u]) { run++; continue; }
+            if (run > best) { best = run; r0[s] = u - run; r1[s] = u - 1; }
+            run = 0;
+        }
+        w[s] = best * 4.0f * (dsum[s] / dn[s]) / 580.0f;
+    }
+    for (int s = 0; s + 12 < HS_N; s++) {
+        if (!dn[s]) continue;
+        int hs = -1;
+        for (int q = s + 1; q <= s + 3; q++) if (w[q] >= HEAD_MIN_W && (hs < 0 || w[q] > w[hs])) hs = q;
+        if (hs < 0) continue;
+        int sh = -1;
+        for (int q = s + 6; q <= s + 12; q++) if (w[q] >= SHOULDER_MIN_W && (sh < 0 || w[q] > w[sh])) sh = q;
+        if (sh < 0) continue;
+        /* the head sits over the middle of its shoulders (a raised arm over one end of them) */
+        int mid = (r0[hs] + r1[hs]) / 2, smid = (r0[sh] + r1[sh]) / 2;
+        if (abs(mid - smid) * 4 > r1[sh] - r0[sh] + 1) continue;
+        int u0 = r0[hs], u1 = r1[hs];
+        float top = -1e9f;
+        for (int k = b->qs; k < b->qe; k++) {
+            int i = queue[k], u = i % KB_W;
+            if (u < u0 - 1 || u > u1 + 1) continue;
+            int si = (int)((b->top - wy[i]) / HS_SLICE);
+            if (si >= s && si <= hs && wy[i] > top) top = wy[i];
+        }
+        if (top < -1e8f) continue;
+        *top_y = top; *ru0 = u0; *ru1 = u1;
+        return 1;
+    }
+    return 0;
+}
+
 /* Head, shoulders, both hands (found as two separate extremities, whatever the person's facing),
  * pelvis, knees, feet and the shoulder-line yaw, all from this frame's cells only (never smoothed).
  * [mount] > 0.5: the floor is known (bands by height above it, so cut-off feet don't move the pelvis).
@@ -601,6 +702,26 @@ static void parts2_of(const blob_t *b, kb_person *p, float mount) {
         }
         if (c * cell * cell >= HEAD_CAP_AREA && (u1 - u0 + 1) * cell >= HEAD_CAP_W) {
             htop = atop; hi_cell = alt; hcx = (float)(sx / c); hcz = (float)(sz / c);
+        }
+    }
+    /* the top found above may be a raised hand: the head is the crown with shoulders under it */
+    int head_u0 = 0, head_u1 = KB_W - 1;
+    {
+        float sure_top;
+        int u0, u1;
+        if (!(p->xflags & KB_X_CUT_TOP) && head_check(b, (float)cx, (float)cz, &sure_top, &u0, &u1)) {
+            p->xflags |= KB_X_HEAD_SURE;
+            if (hi_cell < 0 || htop > sure_top + 0.06f) {
+                double sx = 0, sz = 0;
+                int c = 0;
+                for (int k = b->qs; k < b->qe; k++) {
+                    int i = queue[k], u = i % KB_W;
+                    if (u < u0 - 1 || u > u1 + 1 || wy[i] < sure_top - HEAD_CAP_M || wy[i] > sure_top) continue;
+                    sx += wx[i]; sz += wz[i]; c++;
+                    if (wy[i] >= sure_top) hi_cell = i;
+                }
+                if (c) { htop = sure_top; hcx = (float)(sx / c); hcz = (float)(sz / c); head_u0 = u0 - 1; head_u1 = u1 + 1; }
+            }
         }
     }
     /* bent forward (a duck, a crouch seen from behind): the head is lower than the back, at the far end
@@ -663,7 +784,7 @@ static void parts2_of(const blob_t *b, kb_person *p, float mount) {
         }
     }
     float shoulder_y = b->top - 0.30f;
-    if (lean_head) {
+    if (lean_head && !(p->xflags & KB_X_HEAD_SURE)) {
         xpoint_set(&p->pt[KB_PT_HEAD], lh[0], lh[1], lh[2], lh[3], lh[4], 1);
         p->xflags |= KB_X_HEAD;
         shoulder_y = (float)lh[1] - 0.25f;
@@ -673,7 +794,8 @@ static void parts2_of(const blob_t *b, kb_person *p, float mount) {
         for (int k = b->qs; k < b->qe; k++) {
             int i = queue[k];
             float dx = wx[i] - hcx, dz = wz[i] - hcz;
-            if (dx * dx + dz * dz < 0.20f * 0.20f && wy[i] > htop - 0.15f) {
+            int u = i % KB_W;
+            if (u >= head_u0 && u <= head_u1 && dx * dx + dz * dz < 0.20f * 0.20f && wy[i] > htop - 0.15f && wy[i] <= htop) {
                 sx += wx[i]; sy += wy[i]; sz += wz[i]; su += i % KB_W; sv += i / KB_W; n++;
             }
         }
@@ -988,7 +1110,8 @@ static void parts2_of(const blob_t *b, kb_person *p, float mount) {
             float hd = sqrtf(dx * dx + dz * dz);
             int side = hd > 0.30f;
             if (wy[i] <= hip_y && hd < 0.45f) continue;
-            if (hd < 0.18f && wy[i] > shoulder_y) continue; /* head and neck */
+            /* head and neck; a hand raised over the crown is a hand (shoulder_y = crown - 0.30) */
+            if (hd < 0.18f && wy[i] > shoulder_y && wy[i] < shoulder_y + 0.36f) continue;
             if (p->xflags & KB_X_HEAD) {   /* the head, wherever it is (leaning, ducking) */
                 const kb_xpoint *hp = &p->pt[KB_PT_HEAD];
                 float gx = wx[i] - hp->x, gy = wy[i] - hp->y, gz = wz[i] - hp->z;
@@ -1046,6 +1169,115 @@ static void parts2_of(const blob_t *b, kb_person *p, float mount) {
         int s = fabsf(dx) >= fabsf(dz) ? dx >= 0 : dz >= 0;
         p->pt[s ? KB_PT_HAND1 : KB_PT_HAND0] = hands[0];
         p->xflags |= s ? KB_X_HAND1 : KB_X_HAND0;
+    }
+}
+
+/* ---- geodesic extremes (plan kinect-tracking-v3 T2.3) ---------------------------------------
+ * Distances along the body's surface from the chest: Dijkstra over the blob's cells, 8 neighbours,
+ * edge = 3-D distance, no edge across a depth step (an arm held in front of the body only joins it
+ * at the shoulder). The farthest cell is an end (a hand, the head, a foot); it then becomes a source
+ * too and the next farthest is the next end. Independent of the viewpoint: a raised hand is far from
+ * the chest along the arm, the head is close (Plagemann 2010, Baak 2011). Cost ~0.3 ms per person. */
+#define GEO_STEP_M 0.10f        /* neighbours further apart in depth are not connected */
+#define GEO_MIN_M 0.25f         /* an end is at least this far from the chest and the ends found */
+static float gdist[KB_N];
+static int32_t gheap[KB_N], gpos[KB_N];
+static int gheap_n;
+
+static void gheap_up(int k) {
+    int32_t i = gheap[k];
+    while (k > 0) {
+        int p = (k - 1) / 2;
+        if (gdist[gheap[p]] <= gdist[i]) break;
+        gheap[k] = gheap[p]; gpos[gheap[k]] = k; k = p;
+    }
+    gheap[k] = i; gpos[i] = k;
+}
+
+static void gheap_down(int k) {
+    int32_t i = gheap[k];
+    for (;;) {
+        int c = 2 * k + 1;
+        if (c >= gheap_n) break;
+        if (c + 1 < gheap_n && gdist[gheap[c + 1]] < gdist[gheap[c]]) c++;
+        if (gdist[gheap[c]] >= gdist[i]) break;
+        gheap[k] = gheap[c]; gpos[gheap[k]] = k; k = c;
+    }
+    gheap[k] = i; gpos[i] = k;
+}
+
+static void gheap_set(int32_t i, float d) {
+    if (gpos[i] < 0) { gdist[i] = d; gheap[gheap_n] = i; gpos[i] = gheap_n; gheap_up(gheap_n++); }
+    else if (d < gdist[i]) { gdist[i] = d; gheap_up(gpos[i]); }
+}
+
+static void geo_relax(int32_t lab) {
+    static const int du[8] = { -1, 1, 0, 0, -1, 1, -1, 1 }, dv[8] = { 0, 0, -1, 1, -1, -1, 1, 1 };
+    while (gheap_n > 0) {
+        int32_t i = gheap[0];
+        gpos[i] = -2;   /* settled */
+        gheap[0] = gheap[--gheap_n];
+        if (gheap_n > 0) { gpos[gheap[0]] = 0; gheap_down(0); }
+        int u = i % KB_W, v = i / KB_W;
+        for (int k = 0; k < 8; k++) {
+            int uu = u + du[k], vv = v + dv[k];
+            if (uu < 0 || uu >= KB_W || vv < 0 || vv >= KB_H) continue;
+            int32_t j = vv * KB_W + uu;
+            if (label[j] != lab || (gpos[j] == -2 && gdist[j] <= gdist[i])) continue;
+            if (fabsf(wd[j] - wd[i]) > GEO_STEP_M) continue;
+            float dx = wx[j] - wx[i], dy = wy[j] - wy[i], dz = wz[j] - wz[i];
+            float nd = gdist[i] + sqrtf(dx * dx + dy * dy + dz * dz);
+            if (nd >= gdist[j]) continue;
+            if (gpos[j] == -2) gpos[j] = -1;   /* reopened by a new source */
+            gheap_set(j, nd);
+        }
+    }
+}
+
+static void geo_of(const blob_t *b, kb_person *p) {
+    p->geo_n = 0;
+    int32_t lab = label[queue[b->qs]];
+    /* the chest: between the pelvis and the head when both are seen, else the blob's middle */
+    float sx, sy, sz;
+    const kb_xpoint *pe = &p->pt[KB_PT_PELVIS], *hd = &p->pt[KB_PT_HEAD];
+    if (pe->conf > 0 && hd->conf > 0) { sx = (pe->x + hd->x) / 2; sy = pe->y + 0.6f * (hd->y - pe->y); sz = (pe->z + hd->z) / 2; }
+    else { int c = b->qe - b->qs; sx = b->sx / c; sy = (b->top + b->bottom) / 2; sz = b->sz / c; }
+    int32_t src = -1;
+    float best = 1e9f;
+    for (int k = b->qs; k < b->qe; k++) {
+        int32_t i = queue[k];
+        gdist[i] = 1e9f; gpos[i] = -1;
+        if (label[i] != lab) continue;
+        float dx = wx[i] - sx, dy = wy[i] - sy, dz = wz[i] - sz, d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < best) { best = d2; src = i; }
+    }
+    if (src < 0) return;
+    gheap_n = 0;
+    gheap_set(src, 0);
+    geo_relax(lab);
+    while (p->geo_n < KB_GEO_MAX) {
+        int32_t e = -1;
+        float far = GEO_MIN_M;
+        for (int k = b->qs; k < b->qe; k++) {
+            int32_t i = queue[k];
+            if (gdist[i] < 1e8f && gdist[i] > far) { far = gdist[i]; e = i; }
+        }
+        if (e < 0) break;
+        /* the end: the mean of the cells within 6 cm of it along the surface... approximated in 3-D */
+        double ax = 0, ay = 0, az = 0;
+        int c = 0;
+        for (int k = b->qs; k < b->qe; k++) {
+            int32_t i = queue[k];
+            float dx = wx[i] - wx[e], dy = wy[i] - wy[e], dz = wz[i] - wz[e];
+            if (gdist[i] < 1e8f && gdist[i] > far - 0.08f && dx * dx + dy * dy + dz * dz < 0.08f * 0.08f) {
+                ax += wx[i]; ay += wy[i]; az += wz[i]; c++;
+            }
+        }
+        float *g = p->geo[p->geo_n++];
+        g[0] = (float)(ax / c); g[1] = (float)(ay / c); g[2] = (float)(az / c); g[3] = far;
+        gheap_n = 0;
+        gheap_set(e, 0);
+        geo_relax(lab);
     }
 }
 
@@ -1109,13 +1341,14 @@ static uint16_t pixel_depth(const uint8_t *packed, int px, int py) {
     return s[n / 2];
 }
 
+#define OL_TRIES 24            /* outline starts tried (stray pixels skipped)... */
+#define OL_MIN_PATH 64          /* ...until a trace this long (a person's contour is ~1000+ pixels) */
+static int ol_trace_from(const uint8_t *packed, const int32_t *label, int lab, int *path, int max, int sx, int sy);
+
 /* Moore-neighbour tracing (Gonzalez & Woods) on the full-resolution mask, starting at the topmost
  * leftmost pixel of the blob. Returns the number of boundary pixels in [path] (pixel indices). */
 static int ol_trace(const uint8_t *packed, const int32_t *label, int lab, int *path, int max,
                     int u0, int v0, int u1, int v1) {
-    static const int DX[8] = { 1, 1, 0, -1, -1, -1, 0, 1 };  /* E SE S SW W NW N NE (clockwise, y down) */
-    static const int DY[8] = { 0, 1, 1, 1, 0, -1, -1, -1 };
-    int sx = -1, sy = -1;
     /* Scan only the blob's own box (a cell each way): scanning all 640x480 pixels made the step
      * 12.6 ms instead of 1.6 (p1 2026-10-19). */
     int px0 = (u0 - 1) * KB_STEP, py0 = (v0 - 1) * KB_STEP;
@@ -1124,10 +1357,26 @@ static int ol_trace(const uint8_t *packed, const int32_t *label, int lab, int *p
     if (py0 < 0) py0 = 0;
     if (px1 > KB_DEPTH_W) px1 = KB_DEPTH_W;
     if (py1 > KB_DEPTH_H) py1 = KB_DEPTH_H;
-    for (int py = py0; py < py1 && sx < 0; py++)
-        for (int px = px0; px < px1; px++)
-            if (ol_fg(packed, label, lab, px, py)) { sx = px; sy = py; break; }
-    if (sx < 0) return 0;
+    /* A stray pixel (or a tiny speck) above the head was the start in ~1 frame in 20: the trace closed
+     * at once and the whole outline blinked out (owner 2026-11-04). Such a start is skipped and the scan
+     * goes on to the next one. */
+    int best_n = 0;
+    for (int py = py0, tries = 0; py < py1 && tries < OL_TRIES; py++)
+        for (int px = px0; px < px1 && tries < OL_TRIES; px++) {
+            if (!ol_fg(packed, label, lab, px, py)) continue;
+            tries++;
+            int n = ol_trace_from(packed, label, lab, path, max, px, py);
+            if (n >= OL_MIN_PATH) return n;
+            if (n > best_n) best_n = n;
+            /* step past this speck's row segment */
+            while (px + 1 < px1 && ol_fg(packed, label, lab, px + 1, py)) px++;
+        }
+    return best_n >= OL_MIN_PATH ? best_n : 0;
+}
+
+static int ol_trace_from(const uint8_t *packed, const int32_t *label, int lab, int *path, int max, int sx, int sy) {
+    static const int DX[8] = { 1, 1, 0, -1, -1, -1, 0, 1 };  /* E SE S SW W NW N NE (clockwise, y down) */
+    static const int DY[8] = { 0, 1, 1, 1, 0, -1, -1, -1 };
     int n = 0, cx = sx, cy = sy, b = 4, firstDir = -1;   /* b = the neighbour we came from (west) */
     do {
         path[n++] = cy * KB_DEPTH_W + cx;
@@ -1297,6 +1546,20 @@ int kb_step_full(const uint16_t *grid, const uint8_t *packed, int64_t t_ms, kb_r
         return 0;
     }
     float mount = cfg_mount, roll = cfg_roll, pitch_deg = cfg_pitch;
+    /* refitted every few seconds against the live accelerometer pitch: right after a start that pitch is
+     * still settling, and a correction fixed then was off by 0.5 deg (p4 2026-11-04) */
+    if (pitch_deg != 0 && (floor_state == 0 || t_ms - floor_at_ms > FLOOR_REFIT_MS || t_ms < floor_at_ms)) {
+        floor_at_ms = t_ms;
+        /* the empty room's floor corrects the accelerometer's pitch and the mount height: kept only when
+         * it is plausible (a big table or a sofa can look like a floor) */
+        floor_cells = kb_floor_plane(bg, pitch_deg, roll, floor_fit);
+        floor_dp = floor_fit[0] - pitch_deg;
+        floor_h = floor_fit[2];
+        int ok = floor_cells > 0 && fabsf(floor_dp) <= FLOOR_MAX_DP && floor_h > 0.5f &&
+                 (mount <= 0.5f || fabsf(floor_h - mount) <= FLOOR_MAX_DH);
+        floor_state = ok ? 1 : -1;
+    }
+    if (floor_state == 1) { pitch_deg += floor_dp; mount = floor_h; }
     int fg_mode = cfg_fg_mode;
     set_rotation(pitch_deg, roll);
 
@@ -1390,14 +1653,22 @@ int kb_step_full(const uint16_t *grid, const uint8_t *packed, int64_t t_ms, kb_r
         p->energy = changed / (float)n > 1 ? 1 : changed / (float)n;
         p->u0 = b->u0; p->v0 = b->v0; p->u1 = b->u1; p->v1 = b->v1;
         parts_of(b, p);
+        parts2_of(b, p, mount);
+        if (p->xflags & KB_X_HEAD_SURE) {
+            /* the old head search takes a raised hand over the head: the checked head wins */
+            const kb_xpoint *hp = &p->pt[KB_PT_HEAD];
+            p->head.u = hp->u; p->head.v = hp->v; p->head.y = hp->y;
+            p->flags |= KB_P_HEAD;
+        }
         p->posture = posture_of(b, p->head.y, p->flags & KB_P_HEAD, mount, &p->flags);
         p->height = -1;
         if (mount > 0.5f) {
-            p->height = mount + ((p->flags & KB_P_HEAD) ? p->head.y : p->top);
+            /* a height only from a checked head: never a raised hand, never the blob's top */
+            if (p->xflags & KB_X_HEAD_SURE) p->height = mount + p->pt[KB_PT_HEAD].y;
             p->flags |= KB_P_CHILD_KNOWN;
-            if (p->posture == KB_POSTURE_STANDING && p->height < CHILD_H) p->flags |= KB_P_CHILD;
+            if (p->posture == KB_POSTURE_STANDING && p->height > 0 && p->height < CHILD_H) p->flags |= KB_P_CHILD;
         }
-        parts2_of(b, p, mount);
+        if (cfg_geo) geo_of(b, p); else p->geo_n = 0;
         outline_of(label[queue[b->qs]], packed, p);
     }
     memcpy(prev_fg, fg, sizeof fg);
@@ -1505,8 +1776,11 @@ int kb_step_full(const uint16_t *grid, const uint8_t *packed, int64_t t_ms, kb_r
             }
         }
         if (n->posture == KB_POSTURE_STANDING && n->height > 0.5f) {
+            /* symmetric and slow: one odd frame (a jump, a stretch) barely moves it */
             float s = tracks[t].stature;
-            tracks[t].stature = s <= 0 ? n->height : lerp(s, n->height, n->height > s ? 0.3f : 0.05f);
+            if (s <= 0) tracks[t].stature = n->height;
+            else if (fabsf(n->height - s) < 0.25f) tracks[t].stature = lerp(s, n->height, 0.05f);
+            else tracks[t].stature = lerp(s, n->height, 0.01f);
         }
         tracks[t].seen = t_ms;
         res->p[res->count++] = tracks[t].p;
@@ -1547,6 +1821,60 @@ void kb_coverage(const uint16_t *grid, int *valid_pct, int bins_pct[5]) {
 }
 
 float kb_measure_floor(const uint16_t *grid, float pitch_deg) { return kb_measure_floor2(grid, pitch_deg, 0); }
+
+/* Floor plane (plan kinect-tracking-v3 T2.2): the floor's cells fitted as a plane give the camera's
+ * real pitch and roll and its height, so the accelerometer's bias or a moved mount no longer tilts
+ * every height (1 deg = 5 cm at 3 m). Starts from [pitch_deg]/[roll_deg] (the accelerometer), takes
+ * the cells near the floor found by kb_measure_floor2, fits y = a x + b z + c, turns the camera by the
+ * slopes and repeats with a tighter band. out: pitch, roll (deg), height (m), rms (m). Returns the
+ * cells used, 0 when the floor isn't seen well enough. Use an empty-room grid (the background). */
+int kb_floor_plane(const uint16_t *grid, float pitch_deg, float roll_deg, float out[4]) {
+    float below = kb_measure_floor2(grid, pitch_deg, roll_deg);
+    if (below <= 0) return 0;
+    float p = pitch_deg, r = roll_deg, h = below, rms = 0;
+    int used = 0;
+    static const float tol[4] = { 0.15f, 0.08f, 0.05f, 0.04f };
+    for (int it = 0; it < 4; it++) {
+        float pr = p * (float)M_PI / 180.0f, rr = r * (float)M_PI / 180.0f;
+        float cp = cosf(pr), sp = sinf(pr), cr = cosf(rr), sr = sinf(rr);
+        double sxx = 0, sxz = 0, szz = 0, sx = 0, sz = 0, sxy = 0, szy = 0, sy = 0, syy = 0;
+        int n = 0;
+        for (int v = 0; v < KB_H; v++) for (int u = 0; u < KB_W; u++) {
+            float d = grid[v * KB_W + u] / 1000.0f;
+            if (d == 0) continue;
+            float xc = (u - CXg) * d / FOC, yc = -(v - CYg) * d / FOC;
+            float xr = xc * cr - yc * sr, yr = xc * sr + yc * cr;
+            float x = xr, y = yr * cp + d * sp, z = -yr * sp + d * cp;
+            if (fabsf(y + h) > tol[it]) continue;
+            sxx += x * x; sxz += x * z; szz += z * z; sx += x; sz += z; sxy += x * y; szy += z * y; sy += y; syy += y * y; n++;
+        }
+        if (n < KB_N * 0.03f) return 0;
+        /* normal equations for [a b c] */
+        double A[3][4] = { { sxx, sxz, sx, sxy }, { sxz, szz, sz, szy }, { sx, sz, n, sy } };
+        for (int c = 0; c < 3; c++) {
+            int pv = c;
+            for (int rr2 = c + 1; rr2 < 3; rr2++) if (fabs(A[rr2][c]) > fabs(A[pv][c])) pv = rr2;
+            if (fabs(A[pv][c]) < 1e-9) return 0;
+            if (pv != c) for (int k = 0; k < 4; k++) { double t = A[c][k]; A[c][k] = A[pv][k]; A[pv][k] = t; }
+            for (int rr2 = 0; rr2 < 3; rr2++) {
+                if (rr2 == c) continue;
+                double f = A[rr2][c] / A[c][c];
+                for (int k = c; k < 4; k++) A[rr2][k] -= f * A[c][k];
+            }
+        }
+        double a = A[0][3] / A[0][0], b = A[1][3] / A[1][1], c0 = A[2][3] / A[2][2];
+        /* the floor rising away from the camera (b > 0): it looks down more steeply than assumed */
+        p -= (float)(atan(b) * 180.0 / M_PI);
+        r -= (float)(atan(a) * 180.0 / M_PI);
+        /* height at the camera's foot, along the plane's normal */
+        h = (float)(-c0 / sqrt(1 + a * a + b * b));
+        double m = sy / n;
+        rms = (float)sqrt(fmax(0, syy / n - m * m - 0)); /* spread in y before the turn: an upper bound */
+        used = n;
+    }
+    out[0] = p; out[1] = r; out[2] = h; out[3] = rms;
+    return used;
+}
 
 float kb_measure_floor2(const uint16_t *grid, float pitch_deg, float roll_deg) {
     float p = pitch_deg * (float)M_PI / 180.0f, cp = cosf(p), sp = sinf(p);

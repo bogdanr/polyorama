@@ -277,10 +277,22 @@ interface SceneDraw {
     fun stopped() {}
 }
 
+/** A fresh drawer for the lab's offscreen frames (`GET /api/scene/frame`); scenes without one: null. */
+internal fun labSceneDraw(ctx: Context, id: String): SceneDraw? = when (id) {
+    "ghosts" -> GhostDraw()
+    "cemetery" -> CemeteryDraw(ctx)
+    "sun" -> SunDraw(ctx)
+    "moon" -> MoonDraw(ctx)
+    "constellation" -> ConstellationDraw(ctx)
+    "jungle" -> io.github.bogdanr.polyorama.agent.scene.flora.FloraDraw(ctx)
+    "travellers" -> TravellersDraw()
+    else -> null
+}
+
 internal class SceneRenderer(private val ctx: Context, private val snap: () -> SceneView.Snap?) : GLSurfaceView.Renderer {
     private val draws: Map<String, SceneDraw> = mapOf(
         "ghosts" to GhostDraw(), "cemetery" to CemeteryDraw(ctx),
-        "sun" to SunDraw(), "moon" to MoonDraw(ctx), "gallery" to GalleryDraw(ctx),
+        "sun" to SunDraw(ctx), "moon" to MoonDraw(ctx), "gallery" to GalleryDraw(ctx),
         "constellation" to ConstellationDraw(ctx),
         "jungle" to io.github.bogdanr.polyorama.agent.scene.flora.FloraDraw(ctx),
         "varmints" to VarmintsDraw(ctx),
@@ -531,14 +543,14 @@ object Gl {
      * Where scenes draw: the screen (0) or the upright buffer of a vertical projector. A scene
      * that draws into a buffer of its own comes back with [bindTarget], never framebuffer 0.
      */
-    var target = 0
-        private set
-    var targetW = 0
-        private set
-    var targetH = 0
-        private set
+    // Per GL thread: the wall's renderer and the lab (offscreen scene frames) each have their own.
+    private class T { var fbo = 0; var w = 0; var h = 0 }
+    private val tl = ThreadLocal.withInitial { T() }
+    val target: Int get() = tl.get()!!.fbo
+    val targetW: Int get() = tl.get()!!.w
+    val targetH: Int get() = tl.get()!!.h
 
-    fun target(fbo: Int, w: Int, h: Int) { target = fbo; targetW = w; targetH = h }
+    fun target(fbo: Int, w: Int, h: Int) { val t = tl.get()!!; t.fbo = fbo; t.w = w; t.h = h }
 
     fun bindTarget() {
         glBindFramebuffer(GL_FRAMEBUFFER, target)

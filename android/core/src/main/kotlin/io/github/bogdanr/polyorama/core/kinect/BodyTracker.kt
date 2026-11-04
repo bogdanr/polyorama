@@ -28,12 +28,27 @@ class BodyPerson internal constructor(val id: Int, val firstMs: Long) {
     var z = 0f
         internal set
     /**
-     * Body height when standing: the top of the head above the floor, m (0 = unknown). Slow to fall,
-     * quick to rise. The head point is the middle of the head's top 15 cm, [CROWN_ABOVE_HEAD] lower
+     * Body height when standing: the top of the head above the floor, m (0 = unknown). The median of
+     * the last [STATURE_N] standing samples (a jump, a stretch or a bad frame never moves it; plan
+     * kinect-tracking-v3 T1: the old fast-rise filter read a raised hand as 2.2 m and kept it). The head point is the middle of the head's top 15 cm, [CROWN_ABOVE_HEAD] lower
      * (measured on p1 2026-10-18: crown 1.71 m, head point 1.63 m).
      */
     var stature = 0f
         internal set
+    private val statRing = FloatArray(STATURE_N)
+    private val statSort = FloatArray(STATURE_N)
+    private var statN = 0
+    private var statI = 0
+
+    internal fun statureSample(h: Float) {
+        statRing[statI] = h
+        statI = (statI + 1) % STATURE_N
+        if (statN < STATURE_N) statN++
+        if (statN < STATURE_MIN) { if (stature <= 0f) stature = h; return }
+        statRing.copyInto(statSort, 0, 0, statN)
+        statSort.sort(0, statN)
+        stature = statSort[statN / 2]
+    }
     /** null = unknown (no mount height yet). Same rule as the native child flag (head point < 1.40 m). */
     val kid: Boolean? get() = if (stature > 0f) stature - CROWN_ABOVE_HEAD < KID_BELOW else null
     /** The feet's own resting height (the depth threshold hides the lowest cm of a foot), m; NaN = not learned. */
@@ -122,6 +137,10 @@ class BodyPerson internal constructor(val id: Int, val firstMs: Long) {
         const val KID_BELOW = 1.40f
         /** Top of the head above the head point, m (half the 15 cm head band, measured 0.08 m). */
         const val CROWN_ABOVE_HEAD = 0.08f
+        /** Stature: median of this many standing samples (3 s at 30 fps)... */
+        const val STATURE_N = 90
+        /** ...once this many are in (before: the first sample). */
+        const val STATURE_MIN = 10
         private val EMPTY = IntArray(0)
     }
 }
@@ -208,7 +227,13 @@ class BodyTracker(var room: RoomFrame = RoomFrame.DEFAULT) {
                     if (k == Staples.HAND0) Staples.HAND1 else Staples.HAND0
                 } else k
                 val q = s.points.getOrNull(kk)   // records from older builds carry 6 points
-                if (q != null && q.ok) {
+                // A joint mirrored from the other side is a guess: while this one was measured moments ago,
+                // hold that instead (p4 2026-11-04: shoulders flipped 25 cm between measured and mirrored
+                // every few frames, "the dots jump all over the place")
+                val tr = p.points[k]
+                val guess = q != null && q.ok && q.conf <= Staples.CONF_MIRRORED + 1e-3f && tr.seen && tr.conf > Staples.CONF_MIRRORED + 1e-3f
+                if (guess) tr.miss(t, false)
+                else if (q != null && q.ok) {
                     r.toRoom(q.x, q.y, q.z, tmp)
                     p.points[k].update(t, tmp[0], tmp[1], tmp[2], q.u, q.v, q.conf)
                 } else {
@@ -231,13 +256,15 @@ class BodyTracker(var room: RoomFrame = RoomFrame.DEFAULT) {
             for (k in 0 until Staples.POINTS)
                 if (k != Staples.HEAD && k != Staples.HAND0 && k != Staples.HAND1) p.points[k].miss(t, true)
         }
-        // stature: head above the floor while standing (KBF1 height, else the head point)
-        val h0 = if (rp.height > 0f) rp.height else if (r.mountH > 0f && p.head.seen) p.head.pos[1] else 0f
+        // stature: head above the floor while standing and not moving fast. The native height is set only
+        // from a head with shoulders under it ([Staples.headSure]: a raised hand is never a height).
+        val h0 = if (rp.height > 0f) rp.height else if (s == null && r.mountH > 0f && p.head.seen) p.head.pos[1] else 0f
         val h = if (h0 > 0f) h0 + BodyPerson.CROWN_ABOVE_HEAD else 0f
-        if (h > 0.5f && rp.posture == 1 && !p.inAir && !p.crouching) {
-            p.stature = if (p.stature <= 0f || h > p.stature) (if (p.stature <= 0f) h else p.stature + (h - p.stature) * 0.3f)
-            else p.stature + (h - p.stature) * 0.01f
-        }
+        val pel = p.points[Staples.PELVIS]
+        // "Crouching" with the pelvis at a standing person's share of this height is a wrong stature (a
+        // short person read too tall), not a crouch: the samples still count, so it heals.
+        val upright = !p.crouching || pel.seen && pel.pos[1] > UPRIGHT_PELVIS * h
+        if (h > 0.5f && rp.posture == 1 && !p.inAir && upright && (!pel.seen || pel.speed < 0.6f)) p.statureSample(h)
         // feet on the floor: against the feet's own resting height (on p1 the foot point reads ~0.16 m
         // when standing, the lowest cm are under the depth threshold), learned while standing still
         val f0 = p.foot(0); val f1 = p.foot(1)
@@ -588,6 +615,8 @@ class BodyTracker(var room: RoomFrame = RoomFrame.DEFAULT) {
          * How much closer the swapped hand assignment must be before the slots are swapped, m.
          * Without a margin the two hands would flip back and forth while they pass each other.
          */
+        /** Pelvis height / stature above which a body is upright (standing ~0.53, crouched < 0.40). */
+        const val UPRIGHT_PELVIS = 0.45f
         const val HAND_SWAP_MARGIN = 0.05f
         /** A hand point this close to a seen knee is the leg. */
         const val LEG_HAND_M = 0.18f

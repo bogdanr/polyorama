@@ -262,6 +262,28 @@ static int score_test(const char *path) {
     fclose(file);pse_stop();return fails?1:0;
 }
 
+/* Silent rendered PCM, no device audio: ensure controls change actual sample sound. */
+static double drum_energy(int shaped, int filtered, int pitch) {
+    start(128,8,0);pse_send("i20iv1K258y4if11Z");
+    for(int osc=0;osc<32;osc++){char wire[160];
+        if(shaped){snprintf(wire,sizeof(wire),"i20v%dA5,1,5,0,0,0Z",osc);pse_send(wire);}
+        if(shaped==2){snprintf(wire,sizeof(wire),"i20v%dA0,1,0,1,0,0Z",osc);pse_send(wire);}
+        if(filtered){snprintf(wire,sizeof(wire),"i20v%dG1F100R0.7Z",osc);pse_send(wire);}
+        if(filtered==2){snprintf(wire,sizeof(wire),"i20v%dG0Z",osc);pse_send(wire);}
+    }
+    pse_render(buf,4800);char note[64];snprintf(note,sizeof(note),"i20n%dl0.7Z",pitch);pse_send(note);
+    pse_render(buf,48000);double result=pitch==49?rms(buf+4800*2,43200):rms(buf,48000);pse_stats_t stats;pse_stats(&stats);
+    CHECK(!stats.queue_drops && !stats.amy_oom,"drum shape overflows engine");pse_stop();return result;
+}
+static int hit_shape_test(void){
+    double original=drum_energy(0,0,49),short_hit=drum_energy(1,0,49);
+    double bright=drum_energy(0,0,42),dark=drum_energy(0,1,42);
+    double restored=drum_energy(2,0,49),unfiltered=drum_energy(0,2,42);
+    CHECK(fabs(restored-original)<1e-6 && fabs(unfiltered-bright)<1e-6,"Original does not restore sample sound: %g/%g %g/%g",original,restored,bright,unfiltered);
+    CHECK(original>1e-5 && short_hit<original*.05,"drum decay ineffective: %g -> %g",original,short_hit);
+    CHECK(bright>1e-5 && dark<bright*.5,"drum filter ineffective: %g -> %g",bright,dark);
+    printf("drum shaping: tail %.6f -> %.6f, filter %.6f -> %.6f\n",original,short_hit,bright,dark);return fails?1:0;
+}
 int main(int argc, char **argv) {
     if (argc > 2 && !strcmp(argv[1], "score")) return score_test(argv[2]);
     if (argc > 1 && !strcmp(argv[1], "bench")) return bench();
@@ -273,5 +295,5 @@ int main(int argc, char **argv) {
         return live(argc > 2 ? atoi(argv[2]) : 5, vel);
     }
 #endif
-    int r=test();r|=stems_test();return glide_test() || r;
+    int r=test();r|=stems_test();r|=hit_shape_test();return glide_test() || r;
 }

@@ -25,6 +25,8 @@ object Design {
 
     const val BLACK = Color.BLACK
     val TEXT = Color.rgb(0xD9, 0xD9, 0xD9)
+    /** Pure white, only for a small mark that must stand out from [TEXT]: light painting's selected tool (owner 2026-11-04). */
+    val BRIGHT = Color.WHITE
     val DIM = Color.rgb(0x6E, 0x6E, 0x6E)
     val FAINT = Color.rgb(0x2E, 0x2E, 0x2E)
     val ALERT = Color.rgb(0xFF, 0x5A, 0x4A)

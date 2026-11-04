@@ -1,5 +1,7 @@
 package io.github.bogdanr.polyorama.agent
 
+import android.content.Context
+import android.content.pm.PackageManager
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -15,57 +17,50 @@ import kotlin.concurrent.thread
  * duty) LE scan for HID remotes, keep the projector discoverable and advertise, for a Bluetooth remote
  * this installation doesn't use (the remote is infrared, the phone and the web UI are the others).
  *
- * At every agent start, with root ([LowLatencyAudio] does the same for audio):
- *  - those two apps are disabled (`pm disable-user`) when enabled: a fresh install or a factory
- *    reset that brings them back is undone at the next start;
- *  - Wi-Fi low-latency mode is forced (`cmd wifi force-low-latency-mode enabled`: no Wi-Fi power
- *    save), again every [REAPPLY_MS] (it lives until the Wi-Fi service restarts).
- * Undo: `pm enable <package>` and `cmd wifi force-low-latency-mode disabled`.
+ * Once per agent start: the two apps are checked through the package manager (no root) and only an
+ * enabled one is disabled (`su`, `pm disable-user`, which survives reboots). A fresh install or a
+ * factory reset that brings them back is undone at the next start. No periodic re-apply: every su
+ * call shows Magisk's toast on the wall (owner 2026-11-04), and the old 5-minute
+ * `cmd wifi force-low-latency-mode` did nothing on this driver (`low_latency_active_time_ms: 0`; power
+ * save is already off and [NetMonitor] holds its own Wi-Fi locks without root).
+ * Undo: `pm enable <package>`.
  */
 object HY450Radio {
     val PACKAGES = listOf("com.htc.htcbluetoothremotecontrol", "com.htc.btremote.receiver")
     private val SU = listOf("/system/bin/su", "/system/xbin/su", "/vendor/xbin/su", "/sbin/su", "/debug_ramdisk/su")
-    private const val REAPPLY_MS = 5 * 60_000L
 
     /** not this projector | no root | ok | failed: why */
     @Volatile var state = "not checked"; private set
     @Volatile var disabled: List<String> = emptyList(); private set
-    @Volatile var lowLatency = false; private set
 
-    fun json() = Json.obj("state" to state, "bt_remote_apps_off" to disabled, "wifi_low_latency" to lowLatency)
+    fun json() = Json.obj("state" to state, "bt_remote_apps_off" to disabled)
 
-    fun start() {
+    fun start(ctx: Context) {
         if (!Sys.HY450) { state = "not this projector"; return }
+        val app = ctx.applicationContext
         thread(name = "hy450-radio", isDaemon = true) {
-            var first = true
-            while (true) {
-                try { apply(first) } catch (e: Exception) { state = "failed: ${e.javaClass.simpleName}: ${e.message}" }
-                if (first) AgentLog.add("radio: $state (Bluetooth-remote apps off: ${disabled.joinToString().ifEmpty { "none" }}, Wi-Fi low latency: $lowLatency)")
-                first = false
-                if (state == "no root") return@thread
-                try { Thread.sleep(REAPPLY_MS) } catch (_: InterruptedException) { return@thread }
-            }
+            try { apply(app) } catch (e: Exception) { state = "failed: ${e.javaClass.simpleName}: ${e.message}" }
+            AgentLog.add("radio: $state (Bluetooth-remote apps off: ${disabled.joinToString().ifEmpty { "none" }})")
         }
     }
 
-    private fun apply(first: Boolean) {
-        val su = SU.firstOrNull { File(it).exists() } ?: run { state = "no root"; return }
+    private fun apply(ctx: Context) {
+        val pm = ctx.packageManager
         val off = mutableListOf<String>()
+        val toDisable = mutableListOf<String>()
         for (pkg in PACKAGES) {
-            val (ok, installed) = sh(su, "pm list packages $pkg")
-            if (!ok) { state = "no root"; return }
-            if (installed.lines().none { it.trim() == "package:$pkg" }) continue // not on this firmware
-            val enabled = sh(su, "pm list packages -e $pkg").second.lines().any { it.trim() == "package:$pkg" }
-            if (enabled) {
-                val (dOk, dOut) = sh(su, "pm disable-user --user 0 $pkg")
-                AgentLog.add("radio: $pkg ${if (dOk) "disabled" else "could not be disabled: $dOut"} (its Bluetooth scan stalled Wi-Fi)")
-                if (dOk) off += pkg
-            } else off += pkg
+            val info = try { pm.getApplicationInfo(pkg, 0) } catch (_: PackageManager.NameNotFoundException) { continue } // not on this firmware
+            if (info.enabled) toDisable += pkg else off += pkg
+        }
+        if (toDisable.isNotEmpty()) {
+            val su = SU.firstOrNull { File(it).exists() } ?: run { disabled = off; state = "no root"; return }
+            for (pkg in toDisable) {
+                val (ok, out) = sh(su, "pm disable-user --user 0 $pkg")
+                AgentLog.add("radio: $pkg ${if (ok) "disabled" else "could not be disabled: $out"} (its Bluetooth scan stalled Wi-Fi)")
+                if (ok) off += pkg
+            }
         }
         disabled = off
-        val (wOk, wOut) = sh(su, "cmd wifi force-low-latency-mode enabled")
-        lowLatency = wOk
-        if (!wOk && first) AgentLog.add("radio: Wi-Fi low latency refused: $wOut")
         state = "ok"
     }
 

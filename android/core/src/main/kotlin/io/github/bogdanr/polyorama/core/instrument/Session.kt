@@ -34,6 +34,10 @@ data class Part(val patch: Int, val muted: Boolean = false, val solo: Boolean = 
         require(parameters.values.all { it.isFinite() && it in 0.0..1.0 })
     }
     fun value(p: Parameter) = parameters[p] ?: p.initial
+    /** A drum edit opts into shaping; importing old songs keeps their original sample timbre. */
+    fun withParameter(p:Parameter,v:Double)=copy(parameters=parameters+(p to v),voice=if(patch==258)voice.copy(
+        hitShape=voice.hitShape || p in listOf(Parameter.ATTACK,Parameter.DECAY),
+        hitFilter=voice.hitFilter || p in listOf(Parameter.CUTOFF,Parameter.RESONANCE)) else voice)
 }
 
 /** No transport or device state in saved music. Original note timing survives quantization. */

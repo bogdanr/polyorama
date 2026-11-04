@@ -370,10 +370,13 @@ class FightSpaceTest {
         val p = person(-0.5f, 0.2f, 1f, 0f)
         sp.track(0, p, 0f, 0); sp.build()
         val standing = sp.poses[0].head[1]
-        fun at(i: Int, px: Float, py: Float, pz: Float) = p.points[i].update(33, px, py, pz, 0.5f, 0.5f, 1f)
-        at(Staples.HEAD, -0.5f, 1.15f, 2f); at(Staples.PELVIS, -0.5f, 0.6f, 2f)
-        at(Staples.SHOULDER0, -0.5f, 0.98f, 2f); at(Staples.SHOULDER1, -0.5f, 0.98f, 2f)
-        sp.track(0, p, 0f, 33); sp.build()
+        // two frames: a crouch in one frame is held back by the point gate until the next confirms it
+        for (t in longArrayOf(33, 66)) {
+            fun at(i: Int, px: Float, py: Float, pz: Float) = p.points[i].update(t, px, py, pz, 0.5f, 0.5f, 1f)
+            at(Staples.HEAD, -0.5f, 1.15f, 2f); at(Staples.PELVIS, -0.5f, 0.6f, 2f)
+            at(Staples.SHOULDER0, -0.5f, 0.98f, 2f); at(Staples.SHOULDER1, -0.5f, 0.98f, 2f)
+        }
+        sp.track(0, p, 0f, 66); sp.build()
         assertTrue(sp.poses[0].head[1] < standing - 0.15f, "head ${sp.poses[0].head[1]} vs $standing")
         assertTrue(abs(sp.poses[0].foot[0][1]) < 0.06f, "feet stay down")
     }

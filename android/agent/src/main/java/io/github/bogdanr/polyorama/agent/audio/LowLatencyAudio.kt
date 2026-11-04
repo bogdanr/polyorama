@@ -70,7 +70,7 @@ object LowLatencyAudio {
         val lib = read(su, p.lib) ?: run { state = "no root"; return }
         val xml = read(su, p.xml) ?: run { state = "no root"; return }
         val libMd5 = md5(lib); val xmlMd5 = md5(xml)
-        val magisk = sh(su, "[ -d /data/adb/modules ]").first
+        val magisk = sh(su, io.github.bogdanr.polyorama.agent.MagiskQuiet.prefix() + "[ -d /data/adb/modules ]").first
         when {
             libMd5 == p.libDone && xmlMd5 == p.xmlDone -> {
                 state = "active"

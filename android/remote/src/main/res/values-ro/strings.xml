@@ -212,8 +212,8 @@
     <string name="instrument_preview_drums_voice">Tobele au lovituri independente. Modurile mono și alunecarea sunt pentru sunete melodice.</string>
     <string name="instrument_preview_glide_engine">Alege un sunet subtractiv pentru alunecare în această previzualizare.</string>
     <string name="instrument_preview_glide_mono">Alege Mono sau Legato pentru alunecare. Modul polifonic păstrează notele acordurilor independente.</string>
-    <string name="instrument_preview_legato_help">Notele ținute se leagă fără a reporni anvelopa. Eliberează ultima notă pentru a reveni la cea precedentă.</string>
-    <string name="instrument_preview_mono_help">O singură notă la un moment dat. Fiecare notă nouă repornește anvelopa.</string>
+    <string name="instrument_preview_legato_help">Notele ținute se leagă fără a reporni anvelopa. Glisează pe linia înălțimii pentru portamento.</string>
+    <string name="instrument_preview_mono_help">O singură notă. Notele noi repornesc anvelopa. Glisează pe linia înălțimii pentru portamento.</string>
     <string name="instrument_preview_enabled">Activ</string>
     <string name="instrument_preview_bypassed">Ocolit</string>
     <string name="instrument_preview_bypass_help">Efect ocolit: intensitatea salvată se păstrează.</string>
@@ -343,4 +343,13 @@
 <string name="instrument_perf_enable_effect">Activează %s</string>
 <string name="instrument_perf_bypass_effect">Ocolește %s</string>
 <string name="instrument_perf_amount">Intensitate</string>
+    <string name="instrument_perf_hit_envelope">Anvelopa loviturii</string>
+    <string name="instrument_perf_original_hit">Original</string>
+    <string name="instrument_perf_shaped_hit">Modelat</string>
+    <string name="instrument_perf_kit_filter">Filtrul setului</string>
+    <string name="instrument_perf_hit_envelope_help">Glisează lateral pentru atac, în sus pentru cădere. Fiecare mostră își păstrează finalul natural.</string>
+    <string name="instrument_perf_kit_filter_help">Glisează lateral pentru luminozitate, în sus pentru rezonanță. Se aplică tuturor tobelor.</string>
+    <string name="instrument_perf_glide_held">Note ținute</string>
+    <string name="instrument_perf_glide_every">Fiecare notă</string>
+    <string name="instrument_perf_poly_help">Notele se suprapun într-un acord. Fiecare clapă are propria anvelopă.</string>
 </resources>

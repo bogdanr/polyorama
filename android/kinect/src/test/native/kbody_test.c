@@ -277,6 +277,31 @@ static void v2_tests(int64_t *tp) {
     CHECK(r.count == 1 && (r.p[0].xflags & (KB_X_HAND0 | KB_X_HAND1)) && xpt(&r.p[0], KB_PT_HAND0)->y > 0.7f,
           "v2 lean: a raised fist is still a hand (%x, y %.2f)", r.p[0].xflags, xpt(&r.p[0], KB_PT_HAND0)->y);
 
+    /* 4c. height from the head, never a raised hand (plan kinect-tracking-v3 T1; p4 2026-11-04: the owner's
+     * 1.74 m read up to 2.2 m with a hand up). Camera 1.0 m up: crown 1.70 m, head point ~1.63 m. */
+    for (int pose = 0; pose < 4; pose++) {
+        static const char *name[] = { "arms down", "one hand up", "both hands up", "hands clasped over the head" };
+        fwall(3600);
+        fperson(0, 3.0f);
+        /* arms grow out of the shoulders (overlapping the torso's edge), hands ~2.15 m up */
+        if (pose == 1) fbox(-0.28f, -0.18f, 0.30f, 1.15f, 2.95f);
+        if (pose == 2) { fbox(-0.28f, -0.18f, 0.30f, 1.15f, 2.95f); fbox(0.18f, 0.28f, 0.30f, 1.15f, 2.95f); }
+        if (pose == 3) {
+            fbox(-0.30f, -0.20f, 0.40f, 0.90f, 2.95f); fbox(0.20f, 0.30f, 0.40f, 0.90f, 2.95f);  /* upper arms */
+            fbox(-0.25f, 0.25f, 0.90f, 1.05f, 2.95f);                                           /* forearms, hands */
+        }
+        fpack(0);
+        kb_step_full(grid, fpacked, t += 33, &r);
+        CHECK(r.count == 1, "v2 height %s: one person (%d)", name[pose], r.count);
+        const kb_person *q = &r.p[0];
+        printf("v2 height %s: xflags=%x height %.2f head y %.2f\n", name[pose], q->xflags, q->height, xpt(q, KB_PT_HEAD)->y);
+        CHECK(q->xflags & KB_X_HEAD_SURE, "v2 height %s: head checked (%x)", name[pose], q->xflags);
+        CHECK(q->height > 1.56f && q->height < 1.70f, "v2 height %s: %.2f (want ~1.63)", name[pose], q->height);
+        if (pose == 1 || pose == 2)
+            CHECK((q->xflags & (KB_X_HAND0 | KB_X_HAND1)) && fmaxf(xpt(q, KB_PT_HAND0)->y, xpt(q, KB_PT_HAND1)->y) > 0.9f,
+                  "v2 height %s: the raised hand is a hand (%x)", name[pose], q->xflags);
+    }
+
     /* 5. depth-dependent threshold: a hand 8 cm in front of a near wall is only seen in mode 1 */
     fwall(1500);
     fpack(0);
@@ -508,11 +533,37 @@ int main(void) {
     kb_sample_depth(packed, 4, mm);
     int bad = 0;
     for (int v = 0; v < KB_H; v++) for (int u = 0; u < KB_W; u++) {
-        uint32_t p2 = (v * 4 + 2) * 640 + u * 4 + 2;
-        unsigned raw = (p2 * 7) & 0x7ff;
-        if (mm[v * KB_W + u] != (raw == 2047 ? 0 : raw)) bad++;
+        /* the lower median of the cell's 2x2 centre pixels (4v+1..4v+2, 4u+1..4u+2), no-data skipped */
+        unsigned q[4];
+        int n = 0;
+        for (int dy = 1; dy <= 2; dy++) for (int dx = 1; dx <= 2; dx++) {
+            unsigned raw = (((v * 4 + dy) * 640 + u * 4 + dx) * 7) & 0x7ff;
+            if (raw == 2047 || raw == 0) continue;
+            int j = n++;
+            while (j > 0 && q[j - 1] > raw) { q[j] = q[j - 1]; j--; }
+            q[j] = raw;
+        }
+        unsigned want = n ? q[(n - 1) / 2] : 0;
+        if (mm[v * KB_W + u] != want) bad++;
     }
     CHECK(bad == 0, "packed sampling: %d wrong", bad);
+
+    /* 8. floor plane (plan kinect-tracking-v3 T2.2): a floor seen at pitch -25, roll +3, 2.30 m down,
+     * measured from the accelerometer's -22 / 0 */
+    {
+        float P = -25 * (float)M_PI / 180, R = 3 * (float)M_PI / 180, H = 2.30f;
+        for (int v = 0; v < KB_H; v++) for (int u = 0; u < KB_W; u++) {
+            float xc = (u - (KB_W / 2.0f - 0.5f)) / FOC, yc = -(v - (KB_H / 2.0f - 0.5f)) / FOC;
+            float yr = xc * sinf(R) + yc * cosf(R), yu = yr * cosf(P) + sinf(P);
+            float d = yu < -0.01f ? -H / yu : 0;
+            grid[v * KB_W + u] = d > 0 && d < 8 ? (uint16_t)(d * 1000) : 0;
+        }
+        float fp[4];
+        int n = kb_floor_plane(grid, -22, 0, fp);
+        printf("floor plane: %d cells, pitch %.2f roll %.2f height %.3f\n", n, fp[0], fp[1], fp[2]);
+        CHECK(n > 0 && fabsf(fp[0] + 25) < 0.3f && fabsf(fp[1] - 3) < 0.3f && fabsf(fp[2] - H) < 0.02f,
+              "floor plane: pitch %.2f (want -25) roll %.2f (want 3) height %.3f (want 2.30)", fp[0], fp[1], fp[2]);
+    }
 
     v2_tests(&t);
     id_tests(&t);

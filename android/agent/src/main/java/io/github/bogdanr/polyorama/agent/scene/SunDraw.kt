@@ -33,16 +33,21 @@ import kotlin.math.sin
  * eclipse (black disc, pink prominences, pearly corona, stars). Every frame is
  * f(seed, show time, settings): the walls agree with no messages.
  */
-class SunDraw : SceneDraw {
+class SunDraw(private val ctx: android.content.Context) : SceneDraw {
     private val def = Scenes.SUN
     private val stars = StarField()
     private val frame = FrameFade()
+    private val rope = io.github.bogdanr.polyorama.agent.scene.gfx.EruptionRope()
+    private val disc = io.github.bogdanr.polyorama.agent.scene.gfx.DiscCache()
+    private val discKey = DoubleArray(8) { Double.NaN }
     private var body = 0
     private var sky = 0
     private var polar = 0
     private var vao = 0
     private var noise = 0
     private var polarTex = 0
+    /** The real chromosphere in H-alpha (NSO/GONG, tools/make_sun_assets.py), equirect, 128 = quiet. */
+    private var haTex = 0
     private var polarFbo = 0
     private val ub = HashMap<String, Int>()
     private val us = HashMap<String, Int>()
@@ -63,13 +68,15 @@ class SunDraw : SceneDraw {
     override fun created() {
         stars.created()
         frame.created()
-        body = Gl.program(Glsl.VS_BODY, FS_BODY)
+        rope.created()
+        body = Gl.program(VS_BODY_RES, FS_BODY)
         sky = Gl.program(VS_SKY, FS_SKY)
         polar = Gl.program(Glsl.VS_FULL, FS_POLAR)
         vao = Gfx.vao()
         noise = Gfx.noise3D()
+        haTex = Gfx.texture(ctx, "sky/sun_halpha.webp")
         for (n in listOf("u_body", "u_half", "u_style", "u_t", "u_gain", "u_noise", "u_spots", "u_nSpots",
-            "u_stroke", "u_sinfo", "u_box", "u_pb", "u_nProm", "u_flare", "u_flareK", "u_turn")) ub[n] = glGetUniformLocation(body, n)
+            "u_stroke", "u_sinfo", "u_box", "u_pb", "u_nProm", "u_flare", "u_flareK", "u_turn", "u_ha", "u_res", "u_part")) ub[n] = glGetUniformLocation(body, n)
         for (n in listOf("u_body", "u_half", "u_style", "u_t", "u_gain", "u_noise", "u_polar", "u_cme", "u_cmeK", "u_box")) us[n] = glGetUniformLocation(sky, n)
         for (n in listOf("u_t", "u_noise")) up[n] = glGetUniformLocation(polar, n)
         // The corona in polar coordinates (angle x radius), redrawn each frame: the full-screen
@@ -121,23 +128,23 @@ class SunDraw : SceneDraw {
         // Prominences: quiescent ones turn with the Sun; the eruption's curtain is the last slot.
         val e = if (every > 0) Sun.eruption(s.seed, every, tS) else null
         var n = 0
-        for (pr in proms) {
-            // One rigid angle per curtain (rate at its mid latitude): per-point rates would shear
+        // Quiescent prominences: hedgerows of fine threads ([rope]), not the old stroke curtains.
+        rope.begin()
+        if (style != 1) for ((qi, pr) in proms.withIndex()) {
+            // One rigid angle per prominence (rate at its mid latitude): per-point rates would shear
             // the filament across the disc after hours of differential rotation.
             val mid = (pr.a + pr.b).unit()
             val a = Sun.angle(asin(mid.y.coerceIn(-1.0, 1.0)), tS, turnS)
-            curtain(n++, pr, { b: V3 -> Sun.toViewAt(b, a) }, 1.0f, tS)
+            rope.quiet(Sun.toViewAt(pr.a, a), Sun.toViewAt(pr.b, a), pr.height, if (style == 2) 0.55f else 1.1f,
+                s.seed * 31 + qi, tS, cx, cy, rPx.toFloat())
         }
-        if (e != null) {
-            val c = e.curtain
-            if (c.height > 0.02) curtain(n++, c, { it }, 1.35f, tS)
-            else if (e.loops > 0.0) curtain(n++, Sun.Prominence(c.a, c.b, 0.07), { it }, (1.6 * e.loops).toFloat(), tS)
-        }
-        if (e != null) gain *= 1.0 + e.gain
+        // The eruption itself (rope, flare ribbons, arcade) is [rope], drawn after the disc: the old
+        // curtain of strokes read as a comb, the flare as two white bars (owner 2026-11-03).
         want = if (e != null) 20 else 15
 
         val t = (tS % 7200.0).toFloat()
-        val cme = e != null && e.cmeLevel > 0.0
+        // The CME is white light scattered by the corona: only the eclipse shows it.
+        val cme = e != null && e.cmeLevel > 0.0 && style == 2
         // Glow, corona and CME on a quad around the Sun only, fading to exactly 0 inside it: the
         // rest of every wall is never drawn, so it stays black (plan v8, 8.1). A CME needs the
         // whole strip of walls while it runs.
@@ -157,8 +164,7 @@ class SunDraw : SceneDraw {
             }
             val qx = if (e!!.halo) 0.0 else e.dirX * e.cmeDist
             val qy = if (e.halo) 0.0 else e.dirY * e.cmeDist
-            add(qx, qy, 1.62 * e.cmeRadius)
-            if (!e.halo) add(qx * 0.82, qy * 0.82, 0.22 * 4.5 * e.cmeRadius)
+            add(qx, qy, 1.77 * e.cmeRadius) // the front's fall (width 0.16) is e^-20 by 1.72
             for (i in 0..1) box[i] = box[i].coerceAtLeast(-skyHalf)
             for (i in 2..3) box[i] = box[i].coerceAtMost(skyHalf)
         }
@@ -200,7 +206,8 @@ class SunDraw : SceneDraw {
         }
 
         // The body, only where it can be: skipped on walls it can't reach.
-        val half = 1.75f
+        // Off the disc only the spicule fringe (< 0.08 radii) is left here: prominences are [rope].
+        val half = 1.1f
         if (cx + half * rPx > -1 && cx - half * rPx < SkyLayout.W + 1) {
             val bodyOn = GpuTimer.mark("sun:body")
             glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
@@ -218,18 +225,62 @@ class SunDraw : SceneDraw {
             glUniform4fv(ub["u_box"]!!, SLOTS, boxes, 0)
             glUniform1fv(ub["u_pb"]!!, SLOTS, pbright, 0)
             glUniform1i(ub["u_nProm"]!!, n)
-            if (e != null && e.flare > 0.0) {
+            if (false && e != null && e.flare > 0.0) {
                 val a = e.curtain.a; val b = e.curtain.b
                 glUniform4f(ub["u_flare"]!!, a.x.toFloat(), a.y.toFloat(), b.x.toFloat(), b.y.toFloat())
                 glUniform2f(ub["u_flareK"]!!, e.flare.toFloat(), (0.015 + 0.05 * ((e.tS - Sun.FLARE_S) / 20.0).coerceIn(0.0, 1.0)).toFloat())
             } else glUniform2f(ub["u_flareK"]!!, 0f, 0f)
             bindNoise(ub["u_noise"]!!)
-            if (bodyOn) glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+            glActiveTexture(GL_TEXTURE2)
+            glBindTexture(GL_TEXTURE_2D, haTex)
+            glUniform1i(ub["u_ha"]!!, 2)
+            glActiveTexture(GL_TEXTURE0)
+            val turn = 2 * PI * tS / turnS % (2 * PI * 1000)
+            val k = w / SkyLayout.W.toFloat()          // wall px -> target px
+            val sz = if (style == 2) 0 else disc.sizeFor(rPx.toFloat() * k, half)
+            if (bodyOn && sz > 0) {
+                // The surface from its cache, redrawn once it turned or moved half a pixel (or the
+                // brightness changed); the spicule fringe, alive every frame, drawn over it.
+                val stale = discKey[0] != cx * k.toDouble() || discKey[1] != cy * k.toDouble() || discKey[2] != rPx * k ||
+                    discKey[3] != style.toDouble() || kotlin.math.abs(turn - discKey[4]) * rPx * k >= 0.5 ||
+                    discKey[5] != gain || discKey[6] != (s.seed * 3 + activity).toDouble() || discKey[7] != w * 10000.0 + h
+                if (stale) {
+                    disc.render(cx * k, cy * k, sz) { lx, ly, size ->
+                        glUniform3f(ub["u_body"]!!, lx, ly, rPx.toFloat() * k)
+                        glUniform2f(ub["u_res"]!!, size.toFloat(), size.toFloat())
+                        glUniform1i(ub["u_part"]!!, 1)
+                        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+                    }
+                    discKey[0] = cx * k.toDouble(); discKey[1] = cy * k.toDouble(); discKey[2] = rPx * k; discKey[3] = style.toDouble()
+                    discKey[4] = turn; discKey[5] = gain; discKey[6] = (s.seed * 3 + activity).toDouble(); discKey[7] = w * 10000.0 + h
+                }
+                glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+                disc.copy(w.toFloat(), h.toFloat())
+                glUseProgram(body)
+                glBindVertexArray(vao)
+                glUniform3f(ub["u_body"]!!, cx, cy, rPx.toFloat())
+                glUniform2f(ub["u_res"]!!, SkyLayout.W.toFloat(), SkyLayout.H.toFloat())
+                glUniform1i(ub["u_part"]!!, 2)
+                if (style != 1) glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+            } else if (bodyOn) {
+                glUniform2f(ub["u_res"]!!, SkyLayout.W.toFloat(), SkyLayout.H.toFloat())
+                glUniform1i(ub["u_part"]!!, 0)
+                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+            }
         }
         glBindVertexArray(0)
         glDisable(GL_BLEND)
+        if (GpuTimer.mark("sun:eruption")) {
+            if (e != null) rope.draw(e, style, cx, cy, rPx.toFloat(), s.seed, tS, gain.toFloat())
+            rope.flush(style, cx, cy, rPx.toFloat(), gain.toFloat())
+        }
         if (GpuTimer.mark("sun:frame")) frame.draw()
         return 1
+    }
+
+    override fun stopped() {
+        disc.release()
+        java.util.Arrays.fill(discKey, Double.NaN)
     }
 
     private fun bindNoise(loc: Int) {
@@ -339,6 +390,8 @@ uniform float u_pb[7];
 uniform int u_nProm;
 uniform vec4 u_flare;         // ribbon footpoints a.xy, b.xy
 uniform vec2 u_flareK;        // level, separation
+uniform sampler2D u_ha;       // the real H-alpha chromosphere, equirect, 0.5 = quiet
+uniform int u_part;           // 0 all, 1 the disc only (its cache), 2 the fringe only
 out vec4 o;
 """ + Glsl.LIB + Glsl.BOIL + """
 const float B0 = 0.10472; // 6 degrees, Sun.B0_DEG
@@ -426,11 +479,17 @@ void main() {
     float aa = fwidth(v_p.x) * 1.2;
     float r = length(v_p);
     float cov = coverage(r, aa);
+    float covF = cov; // the disc's own edge coverage: the fringe fades under it (both passes)
     vec3 col = vec3(0.0);
     float alpha = 0.0;
     // Eclipse prominences stay below the tone curve's shoulder, or they print white (p2).
     vec3 promCol = u_style == 2 ? vec3(1.000000, 0.070740, 0.172611) * 0.55 : vec3(1.000000, 0.148302, 0.009423) * 1.25;
 
+    if (u_part == 2) {
+        // The fringe pass over the cached disc: nothing of the disc here.
+        if (r < 1.0 - aa) discard;
+        cov = 0.0;
+    }
     if (cov > 0.0 && u_style == 2) {
         // Eclipse: the Moon's black disc in front; none of the surface work (snappy plan v1).
         alpha = cov;
@@ -443,23 +502,25 @@ void main() {
         if (u_style == 1) {
             // White light: granulation boiling as in an SDO time-lapse (a granule lives ~3 s on
             // the wall), foreshortened towards the limb; strong limb darkening and reddening.
-            float g = boil(b * 6.0, u_t / 3.0).g;
-            float gran = mix(1.0, 0.86 + 0.26 * g, 0.35 + 0.65 * mu);
-            float sg = texture(u_noise, b * 1.6 + vec3(0.0, u_t * 0.003, 0.0)).r; // supergranules
-            gran *= 0.96 + 0.08 * sg;
+            // Photographed through a white-light filter the granules are below a wall pixel: only a
+            // faint fine grain (the old cells read as polka dots, owner 2026-11-03). Yellow-white
+            // in the centre, darkening and reddening to the limb.
+            float g = hash13(floor(b * 700.0)); // a grain that turns with the surface (cheap: no 3D fetch)
+            float gran = mix(1.0, 0.955 + 0.09 * g, 0.3 + 0.7 * mu);
+            float sg = texture(u_noise, b * 9.0 + vec3(0.0, u_t * 0.003, 0.0)).r;
+            gran *= 0.985 + 0.03 * sg;
             float ld = 0.30 + 0.93 * mu - 0.23 * mu * mu;
-            vec3 tint = mix(vec3(1.000000, 0.349351, 0.070740), vec3(1.000000, 0.852437, 0.612066), pow(mu, 0.6));
+            vec3 tint = mix(vec3(1.000000, 0.400000, 0.120000), vec3(1.000000, 0.930000, 0.780000), pow(mu, 0.45));
             float fac = sf.y * 0.35 * pow(1.0 - mu, 1.5);
-            disc = tint * ld * gran * (1.0 - sf.x) * 1.05 + tint * fac;
+            disc = tint * ld * gran * (1.0 - sf.x) * 0.82 + tint * fac;
         } else if (u_style == 0) {
-            // H-alpha: chromospheric network and mottles (evolving in seconds, like an AIA 304
-            // time-lapse), bright plage, dark filaments.
-            float m1 = texture(u_noise, b * 4.0 + vec3(u_t * 0.006, 0.0, u_t * 0.004)).r;
-            vec2 bo = boil(b * 7.0, u_t / 6.0);
-            float net = 0.80 + 0.32 * m1 + 0.22 * (bo.y - 0.5) + 0.10 * (bo.x - 0.5);
+            // H-alpha: the real chromosphere (GONG filtergrams: network, fibrils, plage,
+            // filaments, spots), turning with the Sun, alive with a faint boil; brighter plasma
+            // shades from deep red-orange towards yellow, as in an H-alpha photograph.
+            float s = (texture(u_ha, equirect(b)).r - 0.5) * 2.0;
             float ld = 0.62 + 0.38 * mu;
-            vec3 base = vec3(1.000000, 0.189939, 0.007782);
-            disc = base * ld * net * (1.0 - sf.x * 0.7) * 1.1;
+            float L = max(ld * (1.0 + 0.62 * s) * (1.0 - sf.x * 0.7), 0.0);
+            disc = vec3(L, 0.20 * pow(L, 1.8), 0.012 * L * L * L) * 1.1;
             disc += vec3(1.000000, 0.349351, 0.060778) * sf.y * 0.22;
             vec2 cu = curtains(v_p, true);
             disc *= 1.0 - 0.62 * cu.y;
@@ -472,7 +533,9 @@ void main() {
         col = disc * cov;
         alpha = cov;
     }
-    if (u_style != 1) {
+    if (u_part == 1) {
+        if (cov <= 0.0) discard;
+    } else if (u_style != 1) {
         // The chromosphere: a fringe of spicules, thin jets that rise and fall in 1-2 s.
         float ang = atan(v_p.y, v_p.x);
         vec2 cs = vec2(cos(ang), sin(ang));
@@ -480,10 +543,11 @@ void main() {
         float hgt = max(r - 1.0, 0.0);
         float chrom = 0.0;
         if (hgt < 0.08) {
-            float j1 = texture(u_noise, vec3(cs * 3.0, u_t * 0.04)).r;
-            float j2 = texture(u_noise, vec3(cs * 1.2 + 4.0, u_t * 0.015)).r;
-            float jh = 0.004 + 0.012 * pow(clamp(j1 * 1.8 - 0.4, 0.0, 1.0), 2.0) * (0.5 + j2);
-            chrom = exp(-hgt / jh) * (1.0 - cov) * step(1.0 - aa, r);
+            // Fine jets (many per degree of limb), not the coarse noise's blocky steps.
+            float j1 = texture(u_noise, vec3(cs * 11.0, u_t * 0.05)).r;
+            float j2 = texture(u_noise, vec3(cs * 2.5 + 4.0, u_t * 0.015)).r;
+            float jh = 0.003 + 0.009 * pow(clamp(j1 * 1.8 - 0.4, 0.0, 1.0), 2.0) * (0.5 + j2);
+            chrom = exp(-hgt / jh) * (1.0 - covF) * step(1.0 - aa, r);
         }
         vec2 cu = r > 1.0 - aa ? curtains(v_p, false) : vec2(0.0);
         // Off the disc with no spicule and no curtain here: nothing to draw (most of the quad).
@@ -491,6 +555,19 @@ void main() {
         col += promCol * (chrom * (u_style == 2 ? 1.2 : 0.8) + cu.x * (0.9 + 0.6 * exp(-hgt * 6.0)));
     } else if (cov <= 0.0) discard; // white light: nothing off the disc
     o = vec4(finish(col * u_gain, gl_FragCoord.xy) * step(0.0005, max(alpha, max(col.r, col.g))), alpha);
+}"""
+
+        /** [Glsl.VS_BODY] on a target of any size: `u_body` in px of `u_res` (y up). */
+        const val VS_BODY_RES = """#version 300 es
+uniform vec3 u_body;
+uniform float u_half;
+uniform vec2 u_res;
+out vec2 v_p;
+void main() {
+    vec2 c = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1)) * 2.0 - 1.0;
+    v_p = c * u_half;
+    vec2 wp = u_body.xy + v_p * u_body.z;
+    gl_Position = vec4(wp / u_res * 2.0 - 1.0, 0.0, 1.0);
 }"""
 
         /** [Glsl.VS_BODY] over a rectangle `u_box` (x0, y0, x1, y1 in solar radii round the disc). */
@@ -525,8 +602,8 @@ void main() {
     float x = max(r - 1.0, 0.0);
     vec2 dir = d / max(r, 1e-4);
     float outside = smoothstep(0.995, 1.01, r);
-    // Does the CME light this pixel? Its front and sheath need the lobe and rr < 1.6 (the front's
-    // Gaussian is e^-64 past it), the core 4.5 widths of its own centre (e^-20), the cavity only
+    // Does the CME light this pixel? Its front and sheath need the lobe and rr < 1.75 (the front's
+    // fall, width 0.16, is e^-20 past 1.72), the cavity only
     // darkens the corona (rr < 0.98, r < 1.92). Elsewhere it adds exactly 0: the fast paths below
     // (snappy plan v1: during a CME the whole box took the slow path, ~80 ms at 1080p).
     bool cmeHere = false;
@@ -535,8 +612,8 @@ void main() {
         vec2 ce = d - cq;
         float crr = length(ce) / u_cme.w;
         bool lobed = u_cmeK.y > 0.5 || dot(ce, u_cme.xy) > -0.55 * length(ce);
-        bool coreOn = u_cmeK.y <= 0.5 && length(d - u_cme.xy * u_cme.z * 0.82) < 4.5 * 0.22 * u_cme.w;
-        cmeHere = (lobed && crr < 1.6) || coreOn || (crr < 0.98 && r < 1.92);
+        bool coreOn = false;
+        cmeHere = (lobed && crr < 1.75) || coreOn || (crr < 0.98 && r < 1.92);
     }
     // Snappy plan v1, the plain glows (no CME): one colour times a radial falloff, so the output is
     // the colour's own sRGB times falloff^(1/2.2) while the tone curve is linear (< 0.7), exactly
@@ -597,14 +674,19 @@ void main() {
         vec2 q = u_cmeK.y > 0.5 ? vec2(0.0) : u_cme.xy * u_cme.z;
         vec2 e = d - q;
         float rr = length(e) / u_cme.w;
-        float lobe = u_cmeK.y > 0.5 ? 1.0 : smoothstep(-0.55, 0.35, dot(e / max(length(e), 1e-4), u_cme.xy));
-        float struc = 0.45 + 1.1 * texture(u_noise, vec3(e / u_cme.w * 1.6, u_t * 0.004)).r;
-        float fr = (rr - 1.0) / 0.075;
-        float front = exp(-fr * fr) * struc * lobe;
-        float cavity = smoothstep(0.98, 0.6, rr) * 0.25;
+        float lobe = u_cmeK.y > 0.5 ? 1.0 : smoothstep(-0.55, 0.45, dot(e / max(length(e), 1e-4), u_cme.xy));
+        // Photographed CMEs are faint and diffuse: a broad bright loop streaked radially (its
+        // plasma follows the field), not a crisp ring; the core is the rope itself (EruptionRope).
+        float ang = atan(e.y, e.x) / TAU;
+        float struc = 0.55 + 0.9 * texture(u_noise, vec3(ang * 7.0, rr * 0.35, u_t * 0.002)).r;
+        // A bulb, not a ring: filled, brightening towards its edge, then a quick fall outside.
+        float fr = (rr - 1.0) / 0.16;
+        float shell = rr < 1.0 ? 0.25 + 0.75 * rr * rr * rr : exp(-fr * fr);
+        float front = shell * smoothstep(0.15, 0.6, rr) * struc * lobe * 0.24; // fainter than the inner corona
+        float cavity = smoothstep(0.98, 0.6, rr) * 0.10 * lobe;
         float cr = length(d - u_cme.xy * u_cme.z * 0.82) / (0.22 * u_cme.w);
-        float core = u_cmeK.y > 0.5 ? 0.0 : exp(-cr * cr) * struc;
-        float sheath = smoothstep(1.6, 1.0, rr) * smoothstep(0.8, 1.0, rr) * 0.25 * lobe;
+        float core = 0.0 * cr;
+        float sheath = smoothstep(1.7, 1.0, rr) * smoothstep(0.75, 1.0, rr) * 0.08 * lobe * struc;
         float level = u_cmeK.x * smoothstep(1.0, 1.2, r) / (1.0 + 0.12 * u_cme.w);
         vec3 cc = u_style == 0 ? fromSrgb(vec3(1.0, 0.52, 0.2)) : fromSrgb(vec3(1.0, 0.96, 0.9));
         float k = u_style == 1 ? 0.45 : 1.0;

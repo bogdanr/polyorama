@@ -108,8 +108,10 @@ class FightMovesTest {
         m.update(p, emptyList(), 0)
         assertFalse(m.ducking); assertEquals(0f, m.crouch, 1e-3f)
         p.crouching = true
+        // a real duck takes a few frames; one 45 cm drop in a frame is held back by the gate until confirmed
         p.points[Staples.HEAD].update(33, 0f, 1.72f - 0.45f, 2f, 0.5f, 0.3f, 1f)
-        m.update(p, emptyList(), 33)
+        p.points[Staples.HEAD].update(66, 0f, 1.72f - 0.45f, 2f, 0.5f, 0.3f, 1f)
+        m.update(p, emptyList(), 66)
         assertTrue(m.ducking); assertTrue(m.defense.ducking)
         assertEquals(1f, m.crouch, 1e-3f)
     }

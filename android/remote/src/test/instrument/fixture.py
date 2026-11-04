@@ -52,7 +52,11 @@ class Handler(SimpleHTTPRequestHandler):
     if d['follow']:d['part']=p
   elif action=='view': state['view']=q['view']
   elif action=='visual': s['visual']=q['visual']
-  elif action=='parameter': s['parts'][p]['parameters'][q['parameter']]=float(q['value'])
+  elif action=='parameter':
+   s['parts'][p]['parameters'][q['parameter']]=float(q['value'])
+   if p==0:
+    if q["parameter"] in ["attack","decay"]: state["voice_settings"][p]["hit_shape"]=True
+    if q["parameter"] in ["cutoff","resonance"]: state["voice_settings"][p]["hit_filter"]=True
   elif action=='patch': s['parts'][p]['patch']=int(q['patch'])
   elif action=='pattern': state['pattern']=int(q['pattern'])
   elif action=='duplicate': s['patterns'][int(q['pattern'])]=copy.deepcopy(s['patterns'][state['pattern']])
@@ -66,6 +70,9 @@ class Handler(SimpleHTTPRequestHandler):
    for part in s['parts']: part['solo']=False
   elif action=='bypass':
    b=state['voice_settings'][p]['bypassed']; effect=q['effect']; b.remove(effect) if effect in b else b.append(effect)
+  elif action=='hit':
+   for key in ['shape','filter']:
+    if key in q: state['voice_settings'][p]['hit_'+key]=q[key]=='1'
   elif action=='voice':
    state['voice_settings'][p].update({k:(int(v) if k=='glide_ms' else v in ['true','1'] if k=='overlap_only' else v) for k,v in q.items() if k in ['mode','glide_ms','overlap_only']})
   elif action=='step':

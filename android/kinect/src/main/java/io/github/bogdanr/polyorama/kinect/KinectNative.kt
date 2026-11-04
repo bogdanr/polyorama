@@ -56,6 +56,9 @@ object KinectNative {
     /** Foreground margin: 0 fixed 120 mm, 1 depth dependent. */
     @JvmStatic external fun nativeFgMode(mode: Int)
     @JvmStatic external fun nativeFloor2(pitchDeg: Float, rollDeg: Float): Float
+    /** The empty room's floor plane as the body steps use it: returns 1 applied, -1 implausible, 0 not yet;
+     *  [out] (6) = pitch, roll, height, rms, pitch correction, cells. */
+    @JvmStatic external fun nativeFloorState(out: FloatArray): Int
     @JvmStatic external fun nativeLearn()
     @JvmStatic external fun nativeForget()
     /** bit 0 learning, bit 1 has a background. */

@@ -48,7 +48,14 @@ static int kdr(FILE *f, int jsonl, FILE *rec) {
     kb_set_mount(pf[0], pf[1]);
     kb_set_roll(pf[2]);
     kb_set_fine_budget(100);
+    kb_set_geo(1);
     if (has_bg) kb_set_background(bgg); else kb_learn_start();
+    if (has_bg) {
+        float fp[4];
+        int n = kb_floor_plane(bgg, pf[0], pf[2], fp);
+        fprintf(stderr, "recorded pitch %.2f roll %.2f mount %.3f; floor plane (%d cells): pitch %.2f roll %.2f height %.3f\n",
+                pf[0], pf[2], pf[1], n, fp[0], fp[1], fp[2]);
+    }
     uLongf cap = compressBound(KB_DEPTH_PACKED_BYTES);
     uint8_t *z = malloc(cap);
     static kb_result r;
@@ -102,7 +109,12 @@ static int kdr(FILE *f, int jsonl, FILE *rec) {
                 const kb_xpoint *q = &p->pt[k];
                 if (q->conf > 0) printf(",\"%s\":[%.3f,%.3f,%.3f,%.4f,%.4f,%.2f]", PT[k], q->x, q->y, q->z, q->u, q->v, q->conf);
             }
-            printf("}");
+            { double su = 0, sv = 0; for (int o = 0; o < p->ol_n; o++) { su += p->ol_u[o]; sv += p->ol_v[o]; }
+              printf(",\"ol_u\":%.1f,\"ol_v\":%.1f", p->ol_n ? su / p->ol_n : 0, p->ol_n ? sv / p->ol_n : 0); }
+            printf(",\"height\":%.3f,\"ol_n\":%u,\"top\":%.3f,\"bottom\":%.3f,\"geo\":[", p->height, p->ol_n, p->top, p->bottom);
+            for (int g = 0; g < p->geo_n; g++)
+                printf("%s[%.3f,%.3f,%.3f,%.3f]", g ? "," : "", p->geo[g][0], p->geo[g][1], p->geo[g][2], p->geo[g][3]);
+            printf("]}");
         }
         printf("]}\n");
     }

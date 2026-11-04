@@ -1720,9 +1720,10 @@
     <!-- Light painting (plan light-painting v1) -->
     <string name="item_paint">Pictură cu lumină</string>
     <string name="item_paint_hint">Pictați cu lumină pe perete, împreună</string>
-    <string name="paint_how_detail">Împinge mâna dreaptă spre perete până i se închide cercul ca să pictezi (împinge mai departe pentru o pensulă mai mare), trage-o înapoi ca să te oprești · ține o mână pe un punct ca să iei o culoare (în dreapta) sau o pensulă (în stânga: Linie, Stropi, Caleidoscop, Muzică), guma, sau ↶ ca să anulezi ultima linie · cu Stropi, aruncă mâna spre perete · ia Caleidoscopul din nou pentru 4, 6 sau 2 oglinzi · cu Muzică, fiecare culoare e un instrument și pictura cântă singură de la stânga la dreapta; ia Muzica din nou ca s-o oprești sau s-o pornești · bate de 3 ori din palme ca să salvezi · ambele mâini sus 10 secunde ca să ștergi</string>
+    <string name="paint_how_detail">Împinge mâna dreaptă spre perete până i se închide cercul ca să pictezi (împinge mai departe pentru o pensulă mai mare), trage-o înapoi ca să te oprești · împinge o mână spre un punct (sau ține-o acolo) ca să iei o culoare (în dreapta) sau o pensulă (în stânga: Linie, Stropi, Caleidoscop, Muzică), guma, sau ↶ ca să anulezi ultima linie · cu Stropi, aruncă mâna spre perete · ia Caleidoscopul din nou pentru 4, 6 sau 2 oglinzi · cu Muzică, fiecare culoare e un instrument și pictura cântă singură de la stânga la dreapta; ia Muzica din nou ca s-o oprești sau s-o pornești · bate de 3 ori din palme ca să salvezi · ambele mâini sus 10 secunde ca să ștergi</string>
     <string name="paint_hint_push">Împinge mâna dreaptă spre perete până i se închide cercul, ca să pictezi</string>
-    <string name="paint_hint_pick">Ține o mână pe un punct: culorile în dreapta, pensulele, guma și ↶ anulare în stânga</string>
+    <string name="paint_hint_pick">Împinge o mână spre un punct ca să-l iei: culorile în dreapta, pensulele, guma și ↶ anulare în stânga</string>
+    <string name="paint_hint_hidden">Camera e în spatele tău: pictează cu brațul întins în lateral, nu în fața ta</string>
     <string name="paint_hint_gestures">Bate de 3 ori din palme ca să salvezi · Ambele mâini sus ca să ștergi</string>
     <string name="paint_hint_music">Pictura ta cântă · Ia ♪ din nou ca s-o oprești</string>
     <string name="paint_clearing">Coboară o mână ca să păstrezi pictura</string>
@@ -2393,4 +2394,17 @@
     <string name="ln_saved">Salvat</string>
     <string name="ln_forget_confirm">Ștergi profilul lui %1$s? Răspunsurile rămân în jurnal.</string>
     <string name="ln_opened">Se deschide pentru %1$s</string>
+    <string name="instrument_perf_hit_envelope">Anvelopa loviturii</string>
+    <string name="instrument_perf_original_hit">Original</string>
+    <string name="instrument_perf_shaped_hit">Modelat</string>
+    <string name="instrument_perf_kit_filter">Filtrul setului</string>
+    <string name="instrument_perf_hit_envelope_help">Glisează lateral pentru atac, în sus pentru cădere. Fiecare mostră își păstrează finalul natural.</string>
+    <string name="instrument_perf_kit_filter_help">Glisează lateral pentru luminozitate, în sus pentru rezonanță. Se aplică tuturor tobelor.</string>
+    <string name="instrument_perf_glide_held">Note ținute</string>
+    <string name="instrument_perf_glide_every">Fiecare notă</string>
+    <string name="instrument_perf_poly_help">Notele se suprapun într-un acord. Fiecare clapă are propria anvelopă.</string>
+    <string name="instrument_preview_poly">Polifonic</string>
+    <string name="instrument_preview_mono">Monofonic</string>
+    <string name="instrument_preview_legato">Legato</string>
+    <string name="instrument_preview_glide_ms">Durată alunecare</string>
 </resources>

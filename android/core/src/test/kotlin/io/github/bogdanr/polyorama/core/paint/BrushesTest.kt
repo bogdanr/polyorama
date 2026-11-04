@@ -27,13 +27,13 @@ class BrushesTest {
     /** The right hand paints a circle of radius [r] round ([cx], [cy]), [ms] long. */
     private fun circle(s: PaintStudio, from: Long, cx: Float = 0.9f, cy: Float = 0.45f, r: Float = 0.2f, ms: Long = 2000, turn: Float = 1f): Long {
         var t = from
+        var a = 0f
         while (t < from + ms) {
-            val a = (t - from) / ms.toFloat() * 6.2831855f * turn
+            a = (t - from) / ms.toFloat() * 6.2831855f * turn
             s.hand(1, 0, cx + r * cos(a), cy + r * sin(a), arm * 0.5f, adult, true, t)
             t += 16
         }
-        s.hand(1, 0, cx + r, cy, 0f, adult, true, t)
-        return t + 16
+        return s.lift(1, cx + r * cos(a), cy + r * sin(a), t)
     }
 
     @Test fun potsSitOnTwoRailsInsideTheSafeMargin() {
@@ -129,7 +129,7 @@ class BrushesTest {
         var r = 0f
         while (r < arm * 0.5f) { s.hand(1, 0, 0.9f, 0.4f, r, adult, true, t); r += 0.01f; t += 33 }
         assertEquals(0, s.splats)
-        s.hand(1, 0, 0.9f, 0.4f, 0f, adult, true, t); t += 33
+        t = s.lift(1, 0.9f, 0.4f, t)
         // Thrown: 2.5 m/s towards the wall.
         r = 0f
         while (r < arm * 0.6f) { s.hand(1, 0, 1.1f, 0.4f, r, adult, true, t); r += 0.08f; t += 33 }
@@ -279,8 +279,7 @@ class BrushesTest {
             s.hand(1, 0, 0.4f + 0.8f * u, y + if (k++ % 2 == 0) shake else -shake, arm * 0.5f, adult, true, t)
             t += 16
         }
-        s.hand(1, 0, 1.2f, y, 0f, adult, true, t)
-        return t + 16
+        return s.lift(1, 1.2f, y, t)
     }
 
     @Test fun theShakeStaysOutOfTheLine() {
@@ -305,8 +304,8 @@ class BrushesTest {
         }
         val h = s.hands[2]!!
         assertTrue(h.downAt > 0L && h.margin > 0f)
-        s.hand(1, 0, h.x, 0.5f, 0f, adult, true, t)
-        assertTrue(h.upAt == t && h.margin == 0f)
+        val after = s.lift(1, h.x, 0.5f, t)
+        assertTrue(h.upAt in t..after && h.margin == 0f)
     }
 
     @Test fun aTrackingJumpDrawsNoLineAcrossTheWall() {
@@ -401,9 +400,136 @@ class BrushesTest {
         val t = take(s, Pots.of(Brush.SPLASH), t0)
         var r = 0f; var tt = t
         while (r < arm * 0.6f) { s.hand(1, 0, 1.1f, 0.4f, r, adult, true, tt); r += 0.08f; tt += 33 }
-        s.hand(1, 0, 1.1f, 0.4f, 0f, adult, true, tt)
+        s.lift(1, 1.1f, 0.4f, tt)
         assertEquals(s.strokes.sumOf { it.weight }, s.points)
         s.undo(1)
         assertEquals(0, s.points)
+    }
+
+    // ---- LP5 (owner 2026-11-04): no scribbles from the tracker, pick by pushing ------------------
+
+    @Test fun aTrackerFlipLeavesNoScribble() {
+        val s = PaintStudio()
+        var t = t0
+        for (k in 0 until 60) {
+            // a slow line; for two frames (one camera frame) the tracker puts the fist 70 px off
+            val y = if (k in 30..31) 0.62f else 0.5f
+            s.hand(1, 0, 0.4f + 0.01f * k, y, arm * 0.5f, adult, true, t); t += 16
+        }
+        val st = s.strokes.single()
+        val worst = (0 until st.n).maxOf { abs(st.y[it] - 0.5f) }
+        assertTrue(worst < 0.005f, "the line strays $worst")
+        assertEquals(1, s.gated)
+        assertEquals(0, s.jumps)
+    }
+
+    @Test fun realMovesAreNeverHeldBack() {
+        val s = PaintStudio()
+        // A quick big circle (1.3 picture heights/s)...
+        var t = circle(s, t0, r = 0.2f, ms = 1000)
+        assertEquals(0, s.gated, "circle")
+        // ...a flick from rest and back to rest (±40 /s², up to 2.5 /s)...
+        var x = 0.4f; var v = 0f
+        for (k in 0 until 50) {
+            v = if (k < 30) minOf(v + 40f * 0.016f, 2.5f) else maxOf(v - 40f * 0.016f, 0f); x += v * 0.016f
+            s.hand(1, 0, x, 0.6f, arm * 0.5f, adult, true, t); t += 16
+        }
+        t = s.lift(1, x, 0.6f, t)
+        assertEquals(0, s.gated, "flick")
+        // ...and a hand stopping dead, the tracker's prediction overshooting a little.
+        for (k in 0 until 30) s.hand(1, 0, 0.5f + 0.02f * minOf(k, 15) + (if (k == 16) 0.012f else 0f), 0.3f, arm * 0.5f, adult, true, t.also { t += 16 })
+        assertEquals(0, s.gated)
+    }
+
+    @Test fun aHandStillThereAfterTheHoldIsTaken() {
+        val s = PaintStudio()
+        var t = t0
+        for (k in 0 until 20) s.hand(1, 0, 0.4f + 0.005f * k, 0.5f, arm * 0.5f, adult, true, t.also { t += 16 })
+        // It really went 0.095 up (fast, but it stays): after the hold the line goes on from there.
+        for (k in 0 until 20) s.hand(1, 0, 0.5f + 0.005f * k, 0.595f, arm * 0.5f, adult, true, t.also { t += 16 })
+        val st = s.strokes.single()
+        assertTrue(abs(st.y[st.n - 1] - 0.595f) < 0.01f)
+        assertEquals(1, s.gated)
+    }
+
+    @Test fun aPushThroughTheAirCanvasPicksAtOnce() {
+        val s = PaintStudio()
+        for (pot in listOf(Pots.of(Brush.SPLASH), 2)) {   // a brush, then a colour
+            val x = Pots.cx(pot, s.aspect); val y = Pots.cy(pot)
+            var t = t0 + pot * 10_000L
+            // The left hand comes over the pot, not pushed: nothing yet...
+            for (k in 0 until 10) s.hand(1, 1, x + 0.02f, y - 0.03f, 0f, adult, true, t.also { t += 16 })
+            assertEquals(-1, s.hands[3]!!.took)
+            // ...pushed through: taken in the same frame.
+            s.hand(1, 1, x + 0.02f, y - 0.03f, arm * 0.5f, adult, true, t)
+            assertEquals(pot, s.hands[3]!!.took, "pot $pot")
+            assertEquals(t, s.hands[3]!!.pickAt)
+            s.lift(1, 0.8f, 0.5f, t + 16)
+            s.hand(1, 1, 0.8f, 0.5f, 0f, adult, true, t + 200)
+        }
+        assertEquals(Brush.SPLASH, s.painters[1]!!.brush)
+        assertEquals(Palette.COLORS[2], s.painters[1]!!.color)
+    }
+
+    @Test fun pushedAgainTheKaleidoscopeTurns() {
+        val s = PaintStudio()
+        val pot = Pots.of(Brush.MIRROR)
+        val x = Pots.cx(pot, s.aspect); val y = Pots.cy(pot)
+        var t = t0
+        for (k in 0 until 3) {
+            for (i in 0 until 5) s.hand(1, 1, x, y, 0f, adult, true, t.also { t += 16 })
+            for (i in 0 until 5) s.hand(1, 1, x, y, arm * 0.5f, adult, true, t.also { t += 16 })
+        }
+        assertEquals(Brush.MIRROR, s.painters[1]!!.brush)
+        // Taken by the first push, turned by the next two.
+        assertEquals(Mirror.WAYS[2], s.mirrorWays)
+    }
+
+    @Test fun aLineRunOntoTheRailIsNoPush() {
+        val s = PaintStudio()
+        val pot = 4
+        val x = Pots.cx(pot, s.aspect); val y = Pots.cy(pot)
+        var t = t0
+        // The brush paints towards the colours and onto one, pushed through all the way.
+        for (k in 0 until 30) s.hand(1, 0, x - 0.3f + 0.01f * k, y, arm * 0.5f, adult, true, t.also { t += 16 })
+        val h = s.hands[2]!!
+        assertEquals(pot, h.pot)
+        assertEquals(-1, h.took)
+        // Held there, it still picks after the dwell.
+        while (t < t0 + 30 * 16 + PaintStudio.DWELL_MS + 50) s.hand(1, 0, x, y, arm * 0.5f, adult, true, t.also { t += 16 })
+        assertEquals(pot, h.took)
+    }
+
+    @Test fun aPotCatchesItsWholeCellAndHoldsOn() {
+        val aspect = 16f / 9f
+        for (i in 0 until Pots.count) {
+            // Off the dot (past its own reach), but nearer it than any other: still that pot.
+            val toCanvas = if (Pots.left(i)) 1 else -1
+            assertEquals(i, Pots.hit(Pots.cx(i, aspect) + 0.045f * toCanvas, Pots.cy(i) + 0.02f, aspect))
+        }
+        // Just past the catch on the way out (up, off the rails' top pots): kept while it was the hand's.
+        for (i in listOf(Pots.UNDO, 0)) {
+            val x = Pots.cx(i, aspect); val y = Pots.cy(i) - Pots.CATCH - Pots.STICK * 0.5f
+            assertEquals(i, Pots.hit(x, y, aspect, current = i))
+            assertEquals(-1, Pots.hit(x, y, aspect))
+        }
+    }
+
+    @Test fun paintingHighWithTheOtherHandUpIsNoClear() {
+        // Owner 2026-11-04: lines stopped while painting high on the wall.
+        val s = PaintStudio()
+        var t = t0
+        for (k in 0 until 60) {
+            s.handsUp(1, true, t)
+            s.hand(1, 0, 0.5f + 0.01f * k, 0.1f, arm * 0.5f, adult, true, t)
+            s.sweep(t); t += 16
+        }
+        assertEquals(1, s.strokes.size)
+        assertTrue(s.clearProgress(t) < 0f)
+        // Hands up, not pushed through: the clear counts down and nothing paints.
+        t = s.lift(1, 1.1f, 0.1f, t)
+        for (k in 0 until 60) { s.handsUp(1, true, t); s.hand(1, 0, 1.1f, 0.1f, 0.05f, adult, true, t); s.sweep(t); t += 16 }
+        assertTrue(s.clearProgress(t) > 0f)
+        assertEquals(1, s.strokes.size)
     }
 }

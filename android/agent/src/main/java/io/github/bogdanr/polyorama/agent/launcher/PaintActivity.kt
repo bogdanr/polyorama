@@ -150,8 +150,8 @@ private object SaveShot {
 
 /**
  * The words on the wall, drawn over the painting with the launcher's tokens ([Design]): one hint at
- * a time above the pots, the icons of the undo, eraser and brush pots (with a small dot under a
- * brush for each painter holding it), the clear's countdown in the middle, the claps counted at the
+ * a time above the pots, the icons of the undo, eraser and brush pots (the ones a painter holds in
+ * bright white, owner 2026-11-04), the clear's countdown in the middle, the claps counted at the
  * top, and the save's frame with "Saved" (or "Already saved"). Music's loop: a faint playhead
  * crossing the wall, a ring opening round each bead as it sounds, and on the Music pot a pause
  * mark while it plays (a play mark while it rests), so people see what taking it again does.
@@ -224,26 +224,19 @@ private class PaintHud(ctx: Context, private val game: () -> PaintGame?) : View(
         val mid = Pots.midX(aspect) * h
         var busy = false
 
-        // Undo, the eraser and the brushes (on the rail): crisp icons, grey at rest, bright when a
-        // hand is near; a dot in each painter's colour under the brush they hold.
+        // Undo, the eraser and the brushes (on the rail): crisp icons, grey at rest, lighter when a
+        // hand is near, white while someone holds it.
         var near = false
         for (i in Palette.COLORS.size until Pots.count) {
             val x = Pots.cx(i, aspect) * h; val y = Pots.cy(i) * h
-            val col = Design.mix(Design.DIM, Design.TEXT, glow[i] / 0.6f)
+            val held = holders.any { it.first == i }
+            val col = if (held) Design.BRIGHT else Design.mix(Design.DIM, Design.TEXT, glow[i] / 0.6f)
             if (glow[i] > 0f) near = true
             when (i) {
                 Pots.UNDO -> drawUndo(c, x, y, Pots.R * h, col, k)
                 else -> drawBrush(c, if (i == Pots.ERASER) Brush.ERASER else Pots.brush(i)!!, x, y, Pots.R * h * 0.85f, col, k, ways)
             }
             if (music && i == Pots.of(Brush.MUSIC)) drawLoopMark(c, x + Pots.R * h * 1.05f, y - Pots.R * h * 0.75f, Pots.R * h * 0.32f, col, playing)
-            var n = 0
-            for ((pot, _) in holders) if (pot == i) n++
-            var j = 0
-            for ((pot, colour) in holders) if (pot == i) {
-                fill.color = if (colour == Palette.RAINBOW) Design.TEXT else colour
-                c.drawCircle(x + (j - (n - 1) / 2f) * 14f * k, y + Pots.R * h + 14f * k, 5f * k, fill)
-                j++
-            }
         }
 
         // Music's loop: the playhead (dim, thin) and the beads ringing as they sound. Not during
@@ -276,6 +269,7 @@ private class PaintHud(ctx: Context, private val game: () -> PaintGame?) : View(
                 PaintStudio.Hint.PUSH -> R.string.paint_hint_push
                 PaintStudio.Hint.PICK -> R.string.paint_hint_pick
                 PaintStudio.Hint.MUSIC -> R.string.paint_hint_music
+                PaintStudio.Hint.HIDDEN -> R.string.paint_hint_hidden
                 else -> R.string.paint_hint_gestures
             }
             hintPaint.textSize = Design.BODY * k
@@ -466,6 +460,10 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
     private var uBlitTex = 0
     private var uBlitGain = 0
     private var uBlitScale = 0
+    private var uBlitSize = 0
+    private var uBlitN = 0
+    private var uBlitRip = 0
+    private var uBlitRipCol = 0
 
     /** How much of each stroke is already in the canvas; a clear or a new context starts again. */
     private class Prog { var pts = 0; var dots = 0; var drips = 0; var widened = false }
@@ -494,6 +492,12 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
     private var nLive = 0
     private var liveBuf: FloatBuffer = floatBuffer(liveVerts.size)
     private var buf: FloatBuffer = floatBuffer(verts.size)
+    /** Water ripples this frame for the blit: x, y (GL px), age s, amplitude; and their colours. */
+    private val rip = FloatArray(4 * MAX_RIPPLES)
+    private val ripCol = FloatArray(3 * MAX_RIPPLES)
+    private var nRip = 0
+    /** Colour pots held by a painter this frame. */
+    private val held = BooleanArray(Pots.count)
     private var ring = FloatArray(RING_FLOATS * 6 * 32)
     private var nr = 0
     private var ringBuf: FloatBuffer = floatBuffer(ring.size)
@@ -510,6 +514,10 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
         uBlitTex = glGetUniformLocation(blitProg, "u_tex")
         uBlitGain = glGetUniformLocation(blitProg, "u_gain")
         uBlitScale = glGetUniformLocation(blitProg, "u_scale")
+        uBlitSize = glGetUniformLocation(blitProg, "u_size")
+        uBlitN = glGetUniformLocation(blitProg, "u_n")
+        uBlitRip = glGetUniformLocation(blitProg, "u_rip")
+        uBlitRipCol = glGetUniformLocation(blitProg, "u_ripCol")
         canvasFbo = 0; canvasTex = 0; w = 0; h = 0
     }
 
@@ -640,6 +648,11 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
         glUniform1i(uBlitTex, 0)
         glUniform1f(uBlitGain, gain)
         glUniform1f(uBlitScale, scale)
+        // The ripples bend the canvas, but not while it is shrunk for a save.
+        glUniform1i(uBlitN, if (scale == 1f) nRip else 0)
+        glUniform2f(uBlitSize, w.toFloat(), h.toFloat())
+        glUniform4fv(uBlitRip, MAX_RIPPLES, rip, 0)
+        glUniform3fv(uBlitRipCol, MAX_RIPPLES, ripCol, 0)
         attrib(blitProg, "a_pos", quad, 0, 2, 2)
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
 
@@ -851,9 +864,17 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
         val px = fh / Design.H
         val onPot = IntArray(Pots.count) { -1 }
         for (hd in s.hands.values) if (now - hd.touchedAt <= PaintStudio.LOST_MS && hd.pot >= 0) onPot[hd.pot] = 1
+        // Who holds what (owner 2026-11-04: show the selected colour; the HUD whitens held icons).
+        held.fill(false)
+        for (p in s.painters.values) {
+            if (now - p.seenAt >= PaintStudio.FORGET_MS) continue
+            val colour = Palette.COLORS.indexOf(p.color)
+            if (colour >= 0) held[colour] = true
+        }
         // Pots: crisp dots, a little larger and full strength as a hand comes near; a ring around
-        // the one a hand rests on fills while it takes the colour (or undoes). The undo pot's ↶ is
-        // drawn by the HUD.
+        // the one a hand rests on fills while it takes the colour (or undoes). A held colour: full
+        // size with a white rim (owner 2026-11-04: the white is enough, no ring in the painter's
+        // colour). The icons are drawn by the HUD.
         for (i in 0 until Pots.count) {
             val g = s.potGlow[i]
             val undo = i == Pots.UNDO
@@ -861,22 +882,35 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
             val colour = i < Palette.COLORS.size
             val c = if (colour) Palette.COLORS[i] else Design.TEXT
             val x = Pots.cx(i, s.aspect) * fh; val y = Pots.cy(i) * fh
-            if (colour) sprite(x, y, Pots.R * fh * (0.8f + 0.2f * g), c, kind = if (c == Palette.RAINBOW) K_RAINBOW else K_POT, a = 0.6f + 0.4f * g, b = 0f, d = 0f)
+            val mine = colour && held[i]
+            if (colour) {
+                val r = Pots.R * fh * (if (mine) 1f else 0.8f + 0.2f * g)
+                sprite(x, y, r, c, kind = if (c == Palette.RAINBOW) K_RAINBOW else K_POT, a = if (mine) 1f else 0.6f + 0.4f * g, b = 0f, d = 0f)
+                if (mine) {
+                    val rr = r + RIM_PX * px
+                    sprite(x, y, rr, Design.BRIGHT, kind = K_RING, a = 1f, b = 0f, d = RIM_PX * px / rr)
+                }
+            }
             if (g > 0.05f) {
-                val r = (Pots.R + 0.014f) * fh
+                val r = (Pots.R + SELECT_GAP) * fh
                 val dwell = if (onPot[i] >= 0) s.hands.values.filter { it.pot == i }.maxOf { if (undo) undoDwell(it, now) else it.dwell(now) } else 0f
                 sprite(x, y, r, if (c == Palette.RAINBOW) Design.TEXT else c, kind = K_ARC,
                     a = if (onPot[i] >= 0) 1f else g, b = if (onPot[i] >= 0) dwell else 1f, d = STROKE_PX * px / r)
             }
         }
         // Each brush hand's cursor (the eraser: a ring as wide as what it rubs out). The left hand
-        // shows only as it comes over to the pots.
+        // shows only as it comes over to the pots. A brush out of the camera's sight waits, dashed.
+        nRip = 0
         for (hd in s.hands.values) {
-            if (now - hd.touchedAt > PaintStudio.LOST_MS || hd.pot >= 0) continue
             val painter = s.painters[hd.person] ?: continue
             val col = painter.color
             val erasing = hd.paints && painter.brush == Brush.ERASER
             val c = if (col == Palette.RAINBOW || erasing) Design.TEXT else col
+            ripple(hd.downAt, hd.downX, hd.downY, 1f, c, now, fh)
+            if (hd.pickPot >= 0) ripple(hd.pickAt, Pots.cx(hd.pickPot, s.aspect), Pots.cy(hd.pickPot), PICK_RIPPLE,
+                if (hd.pickPot < Palette.COLORS.size && Palette.COLORS[hd.pickPot] != Palette.RAINBOW) Palette.COLORS[hd.pickPot] else c, now, fh)
+            if (hd.paints && hd.parkedAt != 0L) { parked(hd, c, now, fh, px); continue }
+            if (now - hd.touchedAt > PaintStudio.LOST_MS || hd.pot >= 0) continue
             if (erasing) {
                 val r = Stroke.LINE_HALF * Stroke.ERASER_W * fh
                 sprite(hd.x * fh, hd.y * fh, r, c, kind = K_RING, a = if (hd.pen.down) 1f else 0.55f + 0.45f * hd.pen.approach.coerceIn(0f, 1f), b = 0f, d = STROKE_PX * px / r)
@@ -889,11 +923,46 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
     }
 
     /**
+     * A water ripple from ([x], [y]) (picture heights) that started at [at], for the canvas's blit
+     * ([BLIT_FS]): the newest [MAX_RIPPLES] run, the rest are dropped.
+     */
+    private fun ripple(at: Long, x: Float, y: Float, amp: Float, c: Int, now: Long, fh: Float) {
+        val age = (now - at) / 1000f
+        if (at == 0L || age < 0f || age >= RIP_T) return
+        var slot = nRip
+        if (nRip == MAX_RIPPLES) {
+            // Full: replace the oldest if this one is younger.
+            slot = (0 until MAX_RIPPLES).maxBy { rip[it * 4 + 2] }
+            if (rip[slot * 4 + 2] <= age) return
+        } else nRip++
+        rip[slot * 4] = x * fh; rip[slot * 4 + 1] = h - y * fh; rip[slot * 4 + 2] = age; rip[slot * 4 + 3] = amp
+        ripCol[slot * 3] = (c shr 16 and 0xFF) / 255f; ripCol[slot * 3 + 1] = (c shr 8 and 0xFF) / 255f; ripCol[slot * 3 + 2] = (c and 0xFF) / 255f
+    }
+
+    /**
+     * A brush out of the camera's sight ([PaintStudio.Hand.parkedAt]; owner 2026-11-04): a dashed
+     * ring breathing where the hand went. The hand is then mostly in the painter's own shadow (the
+     * projector is next to the camera, behind them), so the ring sits at the shadow's edge, where
+     * they see it. It fades as the brush gives up waiting.
+     */
+    private fun parked(hd: PaintStudio.Hand, c: Int, now: Long, fh: Float, px: Float) {
+        val since = now - hd.parkedAt
+        if (since < PARK_SHOW_MS) return
+        val over = now - hd.seenAt - PaintStudio.PARK_MS
+        val fade = if (over <= 0) 1f else 1f - over / PARK_FADE_MS
+        if (fade <= 0f) return
+        val inn = ((since - PARK_SHOW_MS) / Design.FOCUS_MS.toFloat()).coerceIn(0f, 1f)
+        val breathe = 0.6f + 0.2f * kotlin.math.sin(since / PARK_BREATHE_MS * 6.2831855f)
+        val r = PARK_R * fh
+        sprite(hd.x * fh, hd.y * fh, r, c, kind = K_DASH, a = breathe * fade * inn, b = 0f, d = STROKE_PX * px / r)
+    }
+
+    /**
      * The brush hand and the air canvas (owner 2026-11-03: "a clear visual cue which shows the hand
      * breaching this invisible light barrier"), all at the point the paint goes:
      * - **coming**: a ring closes in on the tip as the hand nears the plane, brightening;
-     * - **through** (in): the tip turns solid and [RIPPLES] bright rings run out from it one after
-     *   the other, like a surface broken by a drop ([RIPPLE_MS], eased out, no flash), with a soft
+     * - **through** (in): the tip turns solid and a wave runs out from it as on water, bending the
+     *   painting under it ([ripple], owner 2026-11-04: "realistic water ripples"), with a soft
      *   tick ([PaintGame]); the line runs from the stroke's laid curve right up to the hand, so the
      *   paint is on the hand, not behind it;
      * - **painting**: a thin ring sits on the tip (no gap: a dark rim read as a flaw, owner
@@ -923,15 +992,7 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
             // The ring's inner edge on the tip's edge (overlapping by a pixel), opening towards the lift.
             val rr = tip + th - px + open * MARGIN_OPEN * fh
             sprite(x, y, rr, c, kind = K_RING, a = 0.6f + 0.4f * open, b = 0f, d = th / rr)
-            // In: ripples running out, each a little later, smaller and fainter than the one before.
-            for (k in 0 until RIPPLES) {
-                val u = (now - hd.downAt - k * RIPPLE_GAP_MS).toFloat() / RIPPLE_MS
-                if (u !in 0f..1f) continue
-                val e = 1f - (1f - u) * (1f - u) * (1f - u)
-                val rp = hug + e * RIPPLE_R * fh * (1f - 0.2f * k)
-                val tk = th * (1.6f - 0.6f * e)
-                sprite(x, y, rp, c, kind = K_RING, a = (1f - u) * (1f - 0.25f * k), b = 0f, d = (tk / rp).coerceAtMost(1f))
-            }
+            // In: the water ripple runs out from where it went through ([ripple], in the canvas's blit).
         } else {
             // Out: one ring falls inwards onto the point, alone (the approach ring waits for it).
             val out = if (hd.upAt == 0L) 1f else (now - hd.upAt).toFloat() / CLOSE_MS
@@ -1013,11 +1074,33 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
         const val APPROACH_R = 0.062f
         /** Painting: the ring opens this far as the hand reaches the lift. */
         const val MARGIN_OPEN = 0.03f
-        /** In: [RIPPLES] rings run this far out, this long each, [RIPPLE_GAP_MS] apart. */
+        /** Out: the ring falls in from this far (picture heights). */
         const val RIPPLE_R = 0.075f
-        const val RIPPLE_MS = 520f
-        const val RIPPLES = 3
-        const val RIPPLE_GAP_MS = 90L
+        /**
+         * In (owner 2026-11-04: "realistic water ripples"): a wave packet [RIP_T] s long running out
+         * at [RIP_V] picture heights/s, [RIP_L] between crests, widening from [RIP_S0] by [RIP_S1]
+         * a second (more crests as it spreads), bending the canvas under it by up to [RIP_REFRACT].
+         * A pick ripples its pot at [PICK_RIPPLE] of the strength. At most [MAX_RIPPLES] at once.
+         */
+        const val RIP_T = 1.1f
+        const val RIP_V = 0.2f
+        const val RIP_L = 0.03f
+        const val RIP_S0 = 0.01f
+        const val RIP_S1 = 0.035f
+        const val RIP_REFRACT = 0.007f
+        const val PICK_RIPPLE = 0.35f
+        const val MAX_RIPPLES = 4
+        /** The dwell ring round a pot (picture heights); a held colour's white rim (panel px). */
+        const val SELECT_GAP = 0.014f
+        const val RIM_PX = 3f
+        /**
+         * A brush out of sight: the dashed ring (picture heights), shown after [PARK_SHOW_MS] (a frame's
+         * dropout shows nothing), breathing every [PARK_BREATHE_MS], fading over [PARK_FADE_MS].
+         */
+        const val PARK_R = 0.035f
+        const val PARK_SHOW_MS = 150L
+        const val PARK_BREATHE_MS = 1200f
+        const val PARK_FADE_MS = 300f
         /** Out: one ring falls in from [RIPPLE_R], this long. */
         const val CLOSE_MS = 420f
         const val STROKE_PX = Design.STROKE
@@ -1037,6 +1120,7 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
         const val K_POT = 1f
         const val K_ARC = 2f
         const val K_RAINBOW = 3f
+        const val K_DASH = 5f
 
         private fun floatBuffer(n: Int): FloatBuffer =
             ByteBuffer.allocateDirect(n * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
@@ -1101,10 +1185,40 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
             void main() { v_uv = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos * u_scale, 0.0, 1.0); }
         """
 
+        /**
+         * The canvas on the wall, with up to [MAX_RIPPLES] water ripples ([PaintRenderer.ripple]):
+         * each a travelling wave packet whose slope bends the canvas lookup outwards and in (the
+         * painting wobbles under it as under water) and whose crests light up in the painter's
+         * colour, narrow and fading slowly as it spreads.
+         */
         const val BLIT_FS = """#version 300 es
-            precision mediump float;
-            uniform sampler2D u_tex; uniform float u_gain; in vec2 v_uv; out vec4 o;
-            void main() { o = vec4(texture(u_tex, v_uv).rgb * u_gain, 1.0); }
+            precision highp float;
+            uniform sampler2D u_tex; uniform float u_gain; uniform vec2 u_size;
+            uniform int u_n; uniform vec4 u_rip[$MAX_RIPPLES]; uniform vec3 u_ripCol[$MAX_RIPPLES];
+            in vec2 v_uv; out vec4 o;
+            void main() {
+                vec2 px = v_uv * u_size;
+                float ph = u_size.y;
+                vec2 off = vec2(0.0);
+                vec3 crest = vec3(0.0);
+                for (int i = 0; i < $MAX_RIPPLES; i++) {
+                    if (i >= u_n) break;
+                    vec4 r = u_rip[i];
+                    vec2 d = px - r.xy;
+                    float dist = length(d);
+                    float t = r.z;
+                    float life = 1.0 - t / $RIP_T;
+                    float x = dist - $RIP_V * ph * t;
+                    float sig = ($RIP_S0 + $RIP_S1 * t) * ph;
+                    if (abs(x) > 3.0 * sig) continue;
+                    float env = r.w * life * (0.5 + 0.5 * life) * exp(-x * x / (sig * sig)) / sqrt(1.0 + dist / (0.12 * ph));
+                    float a = 6.2831853 * x / ($RIP_L * ph);
+                    off += d / max(dist, 1.0) * env * sin(a) * $RIP_REFRACT * ph;
+                    crest += u_ripCol[i] * min(1.0, 1.6 * env) * smoothstep(0.55, 0.85, cos(a));
+                }
+                vec3 c = texture(u_tex, v_uv + off / u_size).rgb * u_gain;
+                o = vec4(min(c + crest, vec3(1.0)), 1.0);
+            }
         """
 
         const val RING_VS = """#version 300 es
@@ -1141,9 +1255,14 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
                 } else if (kind < 3.5) {
                     col = hue(ang);
                     i = inside(d, 1.0, aa);
-                } else {
+                } else if (kind < 4.5) {
                     // Hand painting: the outline and a solid tip.
                     i = max(outline, inside(d, b, aa));
+                } else {
+                    // Dashed outline (a brush out of the camera's sight): 12 dashes.
+                    float f = fract(ang * 12.0);
+                    float fw = max(fwidth(ang * 12.0), 0.001);
+                    i = outline * (smoothstep(0.0, fw, f) - smoothstep(0.5, 0.5 + fw, f));
                 }
                 i *= a;
                 if (i <= 0.0) discard;

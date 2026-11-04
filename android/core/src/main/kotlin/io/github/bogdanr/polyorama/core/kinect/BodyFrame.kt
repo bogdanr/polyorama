@@ -77,6 +77,8 @@ class BodyFrame(
         val cutBottom get() = has(X_CUT_BOTTOM)
         /** One leg lifted: its knee and foot are in the KNEE/FOOT slots and none of its cells is a hand. */
         val legUp get() = has(X_LEG_UP)
+        /** The head's top has a shoulder line under it (never a raised hand): the KBF1 height is a stature sample. */
+        val headSure get() = has(X_HEAD_SURE)
 
         companion object {
             const val HEAD = 0; const val HAND0 = 1; const val HAND1 = 2
@@ -154,6 +156,7 @@ class BodyFrame(
         const val X_FINE_FEET = 0x0800
         const val X_ONE_FOOT = 0x1000
         const val X_LEG_UP = 0x2000
+        const val X_HEAD_SURE = 0x4000
         val POSTURES = listOf("unknown", "standing", "sitting", "lying")
         private val NONE = XPoint(0f, 0f, 0f, 0f, 0f, 0f)
 

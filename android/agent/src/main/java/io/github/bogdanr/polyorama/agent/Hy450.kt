@@ -74,9 +74,11 @@ object Hy450 {
     fun setCorners(ctx: Context, n: IntArray): String? {
         if (!Sys.HY450) return "not an HY450"
         val v = ProjectorKeystone.NAMES.zip(n.toList()).toMap()
-        val out = try {
-            val pb = ProcessBuilder("app_process", "/system/bin", KeystoneTool::class.java.name,
-                "100.0", "100.0", *CORNERS.map { v.getValue(it).toString() }.toTypedArray())
+        val args = listOf("100.0", "100.0") + CORNERS.map { v.getValue(it).toString() }
+        // The kept-open helper answers in ~0.12 s (a new app_process loads services.jar: ~1.9 s, plan
+        // camera-keystone CK3); a helper that fails or is too slow is dropped and the one-shot tool runs.
+        val out = KeystoneServer.send(ctx, args) ?: try {
+            val pb = ProcessBuilder(listOf("app_process", "/system/bin", KeystoneTool::class.java.name) + args)
             pb.environment()["CLASSPATH"] = ctx.applicationInfo.sourceDir + ":/system/framework/services.jar"
             pb.redirectErrorStream(true)
             val p = pb.start()
@@ -137,12 +139,75 @@ object Hy450 {
  * (zoomH zoomV lbx lby ltx lty rbx rby rtx rty). Runs with services.jar on the class path only.
  */
 object KeystoneTool {
+    /** `serve`: one call per stdin line (the same 10 numbers), "ok" or "err …" per line, until stdin closes. */
     @JvmStatic
     fun main(a: Array<String>) {
         val c = Class.forName("com.softwinner.tv.AwTvDisplayManager")
         val types = Array<Class<*>>(10) { if (it < 2) Float::class.javaPrimitiveType!! else Int::class.javaPrimitiveType!! }
-        val args = Array<Any>(10) { if (it < 2) a[it].toFloat() else a[it].toInt() }
-        c.getMethod("setKeystoreValue", *types).invoke(c.getMethod("getInstance").invoke(null), *args)
-        println("ok")
+        val set = c.getMethod("setKeystoreValue", *types)
+        val inst = c.getMethod("getInstance").invoke(null)
+        fun apply(v: List<String>) = set.invoke(inst, *Array<Any>(10) { if (it < 2) v[it].toFloat() else v[it].toInt() })
+        if (a.firstOrNull() != "serve") { apply(a.toList()); println("ok"); return }
+        println("ready"); System.out.flush()
+        while (true) {
+            val line = readLine() ?: return
+            val v = line.trim().split(Regex("\\s+"))
+            println(try { if (v.size != 10) "err 10 numbers" else { apply(v); "ok" } } catch (e: Throwable) { "err ${e.javaClass.simpleName}: ${e.message}" })
+            System.out.flush()
+        }
+    }
+}
+
+/**
+ * A [KeystoneTool] in `serve` mode kept open between writes (alignment drags, auto keystone), closed
+ * after [IDLE_MS] without a write so services.jar doesn't stay in memory. Null from [send] = no answer
+ * from it (the caller runs the one-shot tool).
+ */
+private object KeystoneServer {
+    private const val IDLE_MS = 60_000L
+    private const val START_MS = 10_000L
+    private const val ANSWER_MS = 3_000L
+    private var proc: Process? = null
+    private var input: java.io.BufferedWriter? = null
+    private val lines = java.util.concurrent.LinkedBlockingQueue<String>()
+    @Volatile private var lastUse = 0L
+
+    @Synchronized fun send(ctx: Context, args: List<String>): String? {
+        lastUse = android.os.SystemClock.elapsedRealtime()
+        if (proc?.isAlive != true && !start(ctx)) return null
+        return try {
+            lines.clear()
+            input!!.apply { write(args.joinToString(" ")); newLine(); flush() }
+            val r = lines.poll(ANSWER_MS, TimeUnit.MILLISECONDS)
+            if (r == null || !r.startsWith("ok")) { stop(); null } else r
+        } catch (e: Exception) { stop(); null }
+    }
+
+    private fun start(ctx: Context): Boolean = try {
+        stop()
+        val pb = ProcessBuilder("app_process", "/system/bin", KeystoneTool::class.java.name, "serve")
+        pb.environment()["CLASSPATH"] = ctx.applicationInfo.sourceDir + ":/system/framework/services.jar"
+        pb.redirectErrorStream(true)
+        val p = pb.start()
+        proc = p
+        input = p.outputStream.bufferedWriter()
+        lines.clear()
+        Thread({
+            try { p.inputStream.bufferedReader().forEachLine { lines.offer(it.trim()) } } catch (_: Exception) {}
+        }, "keystone-server-out").apply { isDaemon = true }.start()
+        Thread({
+            while (proc === p && p.isAlive) {
+                Thread.sleep(5_000L)
+                if (android.os.SystemClock.elapsedRealtime() - lastUse > IDLE_MS) synchronized(this) { if (proc === p) stop() }
+            }
+        }, "keystone-server-idle").apply { isDaemon = true }.start()
+        val first = lines.poll(START_MS, TimeUnit.MILLISECONDS)
+        if (first == "ready") true else { stop(); false }
+    } catch (e: Exception) { stop(); false }
+
+    private fun stop() {
+        try { input?.close() } catch (_: Exception) {}
+        proc?.destroy()
+        proc = null; input = null
     }
 }

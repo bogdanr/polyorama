@@ -121,7 +121,7 @@ class PortableInstrument(initial:Session=Session(),private val output:Output,ori
                 if(group!=parameterGroup || now-parameterAt>400)gesture++
                 parameterGroup=group;parameterAt=now
                 edit("$group:$gesture") { s ->
-                    val ps=s.parts.toMutableList().also { it[part]=it[part].copy(parameters=it[part].parameters+(p to value)) }
+                    val ps=s.parts.toMutableList().also { it[part]=it[part].withParameter(p,value) }
                     val patterns=s.patterns.toMutableList()
                     if(recording && now>=timeline.startMs) {
                         val index=timeline.pattern;val pat=patterns[index]
@@ -169,10 +169,15 @@ class PortableInstrument(initial:Session=Session(),private val output:Output,ori
                 resetSchedule(now,setOf(part))
                 clipEdit(timeline.pattern,part) { it.copy(notes=it.notes.filterIndexed { i,_ -> i !in indices }) }
             }
+            "hit" -> {
+                require(part==0 && session.parts[part].patch==258)
+                partEdit(part) { it.copy(voice=it.voice.copy(hitShape=args["shape"]?.let { v -> v=="1" } ?: it.voice.hitShape,
+                    hitFilter=args["filter"]?.let { v -> v=="1" } ?: it.voice.hitFilter)) }
+            }
             "voice" -> {
                 require(part>0)
                 val old=session.parts[part].voice
-                val next=VoiceSettings(args["mode"]?.let { VoiceMode.valueOf(it.uppercase()) } ?: old.mode,int("glide_ms",old.glideMs),args["overlap_only"]?.let { it=="1" } ?: old.overlapOnly)
+                val next=old.copy(mode=args["mode"]?.let { VoiceMode.valueOf(it.uppercase()) } ?: old.mode,glideMs=int("glide_ms",old.glideMs),overlapOnly=args["overlap_only"]?.let { it=="1" } ?: old.overlapOnly)
                 require(!args.containsKey("glide_ms") || next.glideMs==0 || session.parts[part].patch<128) { "glide requires a subtractive sound" }
                 resetSchedule(now,setOf(part));partEdit(part) { it.copy(voice=next) }
             }

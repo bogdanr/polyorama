@@ -89,5 +89,35 @@ class PaintTraceTest {
         println("paint trace ($path, ${rows.size} painting frames, ${"%.1f".format(frame)} ms each): " +
             "raw->smooth ${lagSmooth.toInt()} ms, raw->pred ${lagPred.toInt()} ms, raw->paint ${lagPaint.toInt()} ms, " +
             "paint jerk ${"%.2f".format(j / (rows.size - 2))} px/frame²")
+        replay(File(path).readLines().drop(1).map { it.split(',') }.filter { it.size >= 15 })
+    }
+
+    /**
+     * The session's frames again through today's studio (LP5 tuning): how often the plausibility
+     * gate held a point back and how many of those were real jumps, how often the brush parked,
+     * and how many lines it made. Each held point is listed with how far it was off, so a held
+     * real move (it must not happen) shows up.
+     */
+    private fun replay(all: List<List<String>>) {
+        val s = PaintStudio()
+        val byPerson = all.groupBy { it[2] }
+        for ((person, rows) in byPerson) {
+            var parks = 0; var wasParked = false
+            for (r in rows) {
+                val h = r[14].toFloat()
+                val stature = if (r.size > 15) r[15].toFloat() / 100f else adult
+                val t = r[0].toLong()
+                val hd = s.hands[person.toInt() * 2]
+                val before = s.gated
+                s.hand(person.toInt(), 0, r[8].toFloat() / h, r[9].toFloat() / h, r[12].toFloat() / 1000f, stature, r[3] == "1", t)
+                s.sweep(t)
+                if (s.gated != before) println("  held back at $t: raw (${r[4]}, ${r[5]}), fed (${r[8]}, ${r[9]})" + (hd?.let { ", hand at (${Math.round(it.x * h)}, ${Math.round(it.y * h)})" } ?: ""))
+                val parked = s.hands[person.toInt() * 2]?.parkedAt?.let { it != 0L } == true
+                if (parked && !wasParked) parks++
+                wasParked = parked
+            }
+            println("paint replay, person $person: ${rows.size} frames, ${s.strokes.count { it.painter == person.toInt() }} lines, " +
+                "${s.gated} held back (${s.jumps} real jumps), $parks parks")
+        }
     }
 }

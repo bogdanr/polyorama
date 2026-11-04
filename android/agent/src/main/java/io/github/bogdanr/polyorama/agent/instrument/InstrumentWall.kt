@@ -172,6 +172,7 @@ class InstrumentWall(ctx:Context):View(ctx) {
         label(c,note,500f,550f,Design.TITLE,Design.accent(p))
     }
     private fun filterPortrait(c:Canvas,p:Part,index:Int) {
+        if(p.patch==258){hitPortrait(c,p,index,true);return}
         val cutoff=p.value(Parameter.CUTOFF);val resonance=p.value(Parameter.RESONANCE)
         line(c,80f,450f,1200f,450f,Design.FAINT)
         path.reset()
@@ -183,13 +184,36 @@ class InstrumentWall(ctx:Context):View(ctx) {
         label(c,"${(resonance*100).toInt()}%",820f,560f,Design.TITLE,Design.accent(index))
     }
     private fun voicePortrait(c:Canvas,p:Part,index:Int) {
-        val v=p.voice;val color=Design.accent(index)
-        for(i in 0..2) { val x=90f+i*360;val y=440f-i*55
-            path.reset();path.moveTo(x,y+if(i==0)0f else 55f);path.cubicTo(x+v.glideMs*.05f,y+55,x+100-v.glideMs*.03f,y,x+140,y);path.lineTo(x+330,y)
-            paint.style=Paint.Style.STROKE;paint.color=color;c.drawPath(path,paint)
+        if(index==0){hitPortrait(c,p,index,false);return}
+        val v=p.voice;val color=Design.accent(index);val poly=v.mode==VoiceMode.POLY;val glide=if(p.patch<128)v.glideMs/2000f*185 else 0f
+        val names=intArrayOf(R.string.instrument_preview_poly,R.string.instrument_preview_mono,R.string.instrument_preview_legato)
+        for(i in 0..2)button(c,context.getString(names[i]),80f+i*380,275f,350f,v.mode==VoiceMode.values()[i],mapOf("action" to "voice","part" to "$index","mode" to VoiceMode.values()[i].name.lowercase()))
+        for(i in 0..2){val x=80f+i*370;val y=440f-i*50;line(c,x,475f,x,y,Design.FAINT);if(poly)line(c,x,y,minOf(1200f,x+530),y,color)}
+        if(!poly){path.reset();path.moveTo(80f,440f);path.lineTo(450f,440f);path.cubicTo(450+glide*.5f,440f,450+glide*.5f,390f,450+glide,390f);path.lineTo(820f,390f);path.cubicTo(820+glide*.5f,390f,820+glide*.5f,340f,820+glide,340f);path.lineTo(1200f,340f);paint.style=Paint.Style.STROKE;paint.color=color;c.drawPath(path,paint)
+            if(v.mode==VoiceMode.LEGATO)line(c,80f,480f,1200f,480f,Design.DIM)else for(i in 0..2){val x=80f+i*370;line(c,x,480f,x+345,480f,Design.DIM);line(c,x,480f,x,490f,Design.DIM)}
+            if(p.patch<128){label(c,context.getString(R.string.instrument_preview_glide_ms)+" →  ${v.glideMs} ms",80f,550f,Design.BODY,color)
+                hits+=RectF(80f,335f,1200f,495f) to mapOf("action" to "voice","part" to "$index","parameter" to "glide_ms","value" to "gesture","axis" to "horizontal","width" to "1120","height" to "160")
+                button(c,context.getString(R.string.instrument_perf_glide_held),620f,510f,260f,v.overlapOnly,mapOf("action" to "voice","part" to "$index","overlap_only" to "1"))
+                button(c,context.getString(R.string.instrument_perf_glide_every),910f,510f,290f,!v.overlapOnly,mapOf("action" to "voice","part" to "$index","overlap_only" to "0"))
+            }
+        } else label(c,context.getString(R.string.instrument_perf_poly_help),80f,550f,Design.BODY,Design.DIM)
+    }
+    private fun hitPortrait(c:Canvas,p:Part,index:Int,filter:Boolean) {
+        val color=Design.accent(index);val active=if(filter)p.voice.hitFilter else p.voice.hitShape
+        label(c,context.getString(if(filter)R.string.instrument_perf_kit_filter else R.string.instrument_perf_hit_envelope),80f,307f,Design.BODY,Design.DIM)
+        button(c,context.getString(if(active)R.string.instrument_perf_shaped_hit else R.string.instrument_perf_original_hit),940f,272f,260f,active,mapOf("action" to "hit","part" to "$index",(if(filter)"filter" else "shape") to if(active)"0" else "1"))
+        line(c,80f,480f,1200f,480f,Design.FAINT)
+        path.reset()
+        if(filter){val x=100+(p.value(Parameter.CUTOFF)*780).toFloat();val peak=(p.value(Parameter.RESONANCE)*70).toFloat();path.moveTo(80f,370f)
+            if(active){path.lineTo(x-40,370f);path.quadTo(x,370-peak,x+40,390f);path.quadTo(x+120,480f,minOf(1200f,x+240),480f)}else path.lineTo(1200f,370f)
+        }else{val a=if(active)120+(p.value(Parameter.ATTACK)*350).toFloat() else 120f;val end=if(active)a+90+(p.value(Parameter.DECAY)*(1080-a)).toFloat() else 1150f
+            path.moveTo(80f,480f);path.lineTo(a,350f);path.cubicTo(a+40,440f,a+(end-a)*.35f,475f,end,480f)
         }
-        label(c,v.mode.name.lowercase().replaceFirstChar { it.uppercase() },80f,545f,Design.TITLE,color)
-        label(c,"${v.glideMs} ms",900f,545f,Design.TITLE,color)
+        paint.style=Paint.Style.STROKE;paint.color=color;c.drawPath(path,paint)
+        val keys=if(filter)arrayOf(Parameter.CUTOFF,Parameter.RESONANCE)else arrayOf(Parameter.ATTACK,Parameter.DECAY)
+        val names=if(filter)intArrayOf(R.string.instrument_cutoff,R.string.instrument_resonance)else intArrayOf(R.string.instrument_attack,R.string.instrument_decay)
+        for(i in 0..1){val value=p.value(keys[i]);val text=if(filter)if(i==0)"${(40*Math.pow(450.0,value)).toInt()} Hz" else "${(value*100).toInt()}%" else String.format(java.util.Locale.ROOT,"%.2f s",keys[i].seconds(value));label(c,context.getString(names[i])+(if(i==0)" →  " else " ↑  ")+text,80f+i*700,550f,Design.BODY,color)}
+        graphicHit(RectF(80f,335f,1200f,495f),index,keys[0],keys[1])
     }
     private fun partGlyph(c:Canvas,index:Int,x:Float,y:Float,r:Float,color:Int) {
         paint.style=Paint.Style.STROKE;paint.strokeWidth=Design.STROKE;paint.color=color
@@ -398,6 +422,7 @@ class InstrumentWall(ctx:Context):View(ctx) {
     }
     private fun envelope(c:Canvas,p:Part,index:Int) {
         val accent=Design.accent(index)
+        if(p.patch==258){hitPortrait(c,p,index,false);return}
         if(p.patch>=128) { enginePortrait(c,p,index); return }
         // Minimum stage widths keep short attacks legible; numeric times remain exact.
         val a=100+p.value(Parameter.ATTACK)*240;val d=100+p.value(Parameter.DECAY)*240;val r=100+p.value(Parameter.RELEASE)*240
@@ -639,7 +664,9 @@ class InstrumentWall(ctx:Context):View(ctx) {
         val q=drag ?: return
         val dx=(x-dragX)/(q["width"]?.toFloatOrNull() ?: 1120f)/.9
         val dy=(dragY-y)/(q["height"]?.toFloatOrNull() ?: 155f)/.8
-        hub.control(q+("value" to (dragValue+if(q["axis"]=="vertical")dy else dx).coerceIn(0.0,1.0).toString()))
+        val value=(dragValue+if(q["axis"]=="vertical")dy else dx).coerceIn(0.0,1.0)
+        if(q["action"]=="voice"){hub.control(mapOf("action" to "voice","part" to q.getValue("part"),"glide_ms" to "${(value*2000).toInt()}"));return}
+        hub.control(q+("value" to value.toString()))
         q["secondary"]?.takeIf { it.isNotEmpty() }?.let { key ->hub.control(q+("parameter" to key)+("value" to (dragSecond+dy).coerceIn(0.0,1.0).toString())) }
     }
     override fun onTouchEvent(e:MotionEvent):Boolean {
@@ -652,8 +679,7 @@ class InstrumentWall(ctx:Context):View(ctx) {
                 drag=q;dragX=x;dragY=y;dragLastX=x;dragLastY=y;lastDragAt=0
                 dragSecond=q["secondary"]?.takeIf { it.isNotEmpty() }?.let { hub.wallSession().parts[q["part"]?.toInt() ?: hub.selected].value(Parameter.valueOf(it.uppercase())) } ?: 0.0
                 val part=q["part"]?.toIntOrNull() ?: hub.selected
-                val parameter=Parameter.valueOf(q["parameter"].orEmpty().uppercase())
-                dragValue=hub.wallSession().parts[part].value(parameter)
+                dragValue=if(q["action"]=="voice")hub.wallSession().parts[part].voice.glideMs/2000.0 else hub.wallSession().parts[part].value(Parameter.valueOf(q["parameter"].orEmpty().uppercase()))
             } else hub.control(q+("source" to "wall"))
         } else if(e.actionMasked==MotionEvent.ACTION_MOVE) {
             val q=drag ?: return true

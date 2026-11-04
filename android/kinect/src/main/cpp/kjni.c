@@ -217,6 +217,10 @@ static void *body_loop(void *arg) {
     double w0 = now_ms(), c0 = thread_cpu_ms(), last = 0;
     kb_result *res = calloc(1, sizeof *res);
     uint8_t *rec = malloc(KB_REC2_MAX);
+    /* A frame waited 7-20 ms (up to 40) for this thread behind the drawing (p4 2026-11-04, tracking v3):
+     * raised like the event thread, a little lower (it is not the USB deadline) */
+    int pr = setpriority(PRIO_PROCESS, (id_t)gettid(), -10);
+    logf_("body thread up (nice -10: %s)", pr == 0 ? "ok" : "refused");
     while (body_running) {
         double w = now_ms();
         if (w - w0 >= 2000) {
@@ -226,8 +230,12 @@ static void *body_loop(void *arg) {
         }
         int hz = body_hz;
         if (hz <= 0) { usleep(100000); continue; }
-        double gap = 1000.0 / hz - 2; /* a little early: frames come every 33 ms */
-        if (w - last < gap) { usleep((useconds_t)((gap - (w - last)) * 1000)); continue; }
+        /* below the camera's 30 fps: paced; at 30 (live) every frame is taken the moment it arrives (the
+         * condition wait below), never after a sleep that overshoots on a busy CPU */
+        if (hz < 30) {
+            double gap = 1000.0 / hz - 2;
+            if (w - last < gap) { usleep((useconds_t)((gap - (w - last)) * 1000)); continue; }
+        }
         pthread_mutex_lock(&gridmu);
         if (grid_seq == grid_used) {
             struct timespec until;
@@ -749,6 +757,18 @@ JNIEXPORT jfloat JNICALL FN(nativeFloor2)(JNIEnv *env, jclass cls, jfloat pitch,
     if (have) memcpy(g, grid_new, sizeof g);
     pthread_mutex_unlock(&gridmu);
     return have ? kb_measure_floor2(g, pitch, roll) : -1;
+}
+
+/* The empty room's floor plane as applied (plan kinect-tracking-v3 T2.2): state (1 applied, -1 implausible,
+ * 0 not yet), pitch, roll, height, rms, pitch correction, cells. */
+JNIEXPORT jint JNICALL FN(nativeFloorState)(JNIEnv *env, jclass cls, jfloatArray out) {
+    (void)cls;
+    float v[6];
+    pthread_mutex_lock(&kbmu);
+    int st = kb_floor_state(v);
+    pthread_mutex_unlock(&kbmu);
+    (*env)->SetFloatArrayRegion(env, out, 0, 6, v);
+    return st;
 }
 
 JNIEXPORT void JNICALL FN(nativeLearn)(JNIEnv *env, jclass cls) {

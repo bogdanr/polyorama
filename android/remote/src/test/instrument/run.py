@@ -9,7 +9,7 @@ out=Path(tempfile.mkdtemp(prefix='instrument-direct-'))
 port=m.free_port();server=ThreadingHTTPServer(('127.0.0.1',0),fixture.Handler);threading.Thread(target=server.serve_forever,daemon=True).start()
 browser=subprocess.Popen(['/usr/bin/chromium','--headless=new','--no-sandbox','--no-first-run','--disable-dev-shm-usage',f'--user-data-dir={out}/browser-{port}',f'--remote-debugging-port={port}','about:blank'],stdout=subprocess.DEVNULL,stderr=open(out/'chromium.log','w'),env={**os.environ,'XDG_CONFIG_HOME':str(out),'XDG_CACHE_HOME':str(out)})
 try:
- for _ in range(100):
+ for _ in range(200):
   try:
    if json.load(urllib.request.urlopen(f'http://127.0.0.1:{port}/json',timeout=1)):break
   except Exception:pass
@@ -21,7 +21,9 @@ try:
  def fixture_command(action):js("fetch('/api/instrument',{method:'POST',body:'action="+action+"'})");c.pump(.35)
  def point(selector):return js('(()=>{const r=document.querySelector('+json.dumps(selector)+').getBoundingClientRect();return {x:r.x+r.width/2,y:r.bottom-8}})()')
  for name,w,h in [('phone',384,750),('short-phone',360,640),('landscape',750,354),('desktop',1280,900)]:
+  if os.environ.get('INSTRUMENT_UI_LAYOUTS') and name not in os.environ['INSTRUMENT_UI_LAYOUTS'].split(','):continue
   fixture.state['controllers']=[]
+  for v in fixture.state['voice_settings']:v.update(hit_shape=False,hit_filter=False)
   c.open(f'http://127.0.0.1:{server.server_port}/instrument-preview/',w,h,w<1000);assert c.wait_for('window.previewReady',8),c.log
   assert js('document.querySelector("#views button").textContent')=='Sound'
   assert js('document.querySelectorAll("select").length')==0
@@ -85,6 +87,27 @@ try:
   assert js('document.querySelectorAll("#workspace .dial").length')==0
   click('.module-buttons [data-value=voice]');assert js('document.querySelectorAll(".voice-modes button").length')==3
   click('.voice-modes [data-value=legato]');assert js('!!document.querySelector("[data-parameter=glide_ms]")')
+  assert js('document.querySelectorAll(".voice-modes button.active").length')==1
+  assert js('document.querySelectorAll(".voice-pitch").length')==1
+  assert js('document.querySelectorAll(".dial[data-parameter=glide_ms]").length')==0
+  g=point('.graphic-pad');c.call('Input.dispatchMouseEvent',dict(type='mousePressed',x=g['x'],y=g['y'],button='left',clickCount=1));c.call('Input.dispatchMouseEvent',dict(type='mouseMoved',x=g['x']+45,y=g['y'],button='left',buttons=1));c.call('Input.dispatchMouseEvent',dict(type='mouseReleased',x=g['x']+45,y=g['y'],button='left',clickCount=1));c.pump(.4)
+  assert js("fetch('/api/instrument').then(r=>r.json()).then(s=>s.voice_settings[1].glide_ms)")>0
+  click('.glide-policy [data-value="0"]');assert js("fetch('/api/instrument').then(r=>r.json()).then(s=>s.voice_settings[1].overlap_only)")==False
+  c.shot(str(out/(name+'-voice-legato.png')))
+  assert js('document.querySelector(".glide-policy").getBoundingClientRect().bottom <= (document.querySelector(".playing").hidden ? document.querySelector(".transport").getBoundingClientRect().top : document.querySelector(".playing").getBoundingClientRect().top)'),name
+  click('.voice-modes [data-value=poly]');assert js('document.querySelectorAll(".voice-pitch").length')==3
+  assert js('!document.querySelector("[data-parameter=glide_ms]")')
+  click('#parts button:first-child');click('.module-buttons [data-value=envelope]')
+  assert js('document.querySelectorAll(".graphic-pad .response").length')==1
+  assert js('document.querySelectorAll(".graphic-value").length')==2
+  a=point('.graphic-pad');c.call('Input.dispatchMouseEvent',dict(type='mousePressed',x=a['x'],y=a['y'],button='left',clickCount=1));c.call('Input.dispatchMouseEvent',dict(type='mouseMoved',x=a['x']+35,y=a['y']-20,button='left',buttons=1));c.call('Input.dispatchMouseEvent',dict(type='mouseReleased',x=a['x']+35,y=a['y']-20,button='left',clickCount=1));c.pump(.4)
+  assert js("fetch('/api/instrument').then(r=>r.json()).then(s=>s.voice_settings[0].hit_shape)")==True
+  c.shot(str(out/(name+'-drum-envelope.png')))
+  click('.hit-toggle');assert js("fetch('/api/instrument').then(r=>r.json()).then(s=>s.voice_settings[0].hit_shape)")==False
+  click('.module-buttons [data-value=filter]');assert js('document.querySelectorAll(".graphic-value").length')==2
+  click('.hit-toggle');assert js("fetch('/api/instrument').then(r=>r.json()).then(s=>s.voice_settings[0].hit_filter)")==True
+  c.shot(str(out/(name+'-drum-filter.png')))
+  click('#parts button:nth-child(2)')
   click('.module-buttons [data-value=envelope]');assert js('document.querySelectorAll("#diagram .target").length')==4
   c.shot(str(out/(name+'-envelope.png')))
   click('#views button:nth-child(2)');assert js('document.querySelectorAll(".bar-switch").length')==8

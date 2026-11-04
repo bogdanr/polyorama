@@ -484,7 +484,7 @@ class AgentService : Service() {
         }, "pad-model").start()
         bootMark("}, pad-model).start()")
         io.github.bogdanr.polyorama.agent.audio.LowLatencyAudio.start(this)
-        HY450Radio.start() // snappy plan v1: Bluetooth-remote apps off, Wi-Fi low latency (HY450, root)
+        HY450Radio.start(this) // snappy plan v1: Bluetooth-remote apps off, once per start (HY450, root only if needed)
         bootMark("audio.LowLatencyAudio.start(this)")
         muse.start()
         bootMark("muse.start()")

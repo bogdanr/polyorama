@@ -1735,9 +1735,10 @@
     <!-- Light painting (plan light-painting v1) -->
     <string name="item_paint">Light Painting</string>
     <string name="item_paint_hint">Paint with light on the wall, together</string>
-    <string name="paint_how_detail">Push your right hand towards the wall until its ring closes to paint (push on for a bigger brush), pull it back to lift · hold a hand on a dot to take a colour (on the right) or a brush (on the left: Line, Splash, Kaleidoscope, Music), the eraser, or ↶ to undo your last line · with Splash, throw your hand at the wall · take Kaleidoscope again for 4, 6 or 2 mirrors · with Music, each colour is an instrument and the painting plays itself from left to right; take Music again to stop or start it · clap 3 times to save · both hands up for 10 seconds to clear</string>
+    <string name="paint_how_detail">Push your right hand towards the wall until its ring closes to paint (push on for a bigger brush), pull it back to lift · push a hand towards a dot (or hold it there) to take a colour (on the right) or a brush (on the left: Line, Splash, Kaleidoscope, Music), the eraser, or ↶ to undo your last line · with Splash, throw your hand at the wall · take Kaleidoscope again for 4, 6 or 2 mirrors · with Music, each colour is an instrument and the painting plays itself from left to right; take Music again to stop or start it · clap 3 times to save · both hands up for 10 seconds to clear</string>
     <string name="paint_hint_push">Push your right hand towards the wall until its ring closes, to paint</string>
-    <string name="paint_hint_pick">Hold a hand on a dot: colours on the right, brushes, the eraser and ↶ undo on the left</string>
+    <string name="paint_hint_pick">Push a hand towards a dot to take it: colours on the right, brushes, the eraser and ↶ undo on the left</string>
+    <string name="paint_hint_hidden">The camera is behind you: paint with your arm out to the side, not in front of you</string>
     <string name="paint_hint_gestures">Clap 3 times to save · Both hands up to clear</string>
     <string name="paint_hint_music">Your painting plays · Take ♪ again to stop it</string>
     <string name="paint_clearing">Lower a hand to keep the painting</string>
@@ -2407,4 +2408,17 @@
     <string name="ln_saved">Saved</string>
     <string name="ln_forget_confirm">Remove %1$s? Their answers stay in the log.</string>
     <string name="ln_opened">Opening for %1$s</string>
+    <string name="instrument_perf_hit_envelope">Hit envelope</string>
+    <string name="instrument_perf_original_hit">Original</string>
+    <string name="instrument_perf_shaped_hit">Shaped</string>
+    <string name="instrument_perf_kit_filter">Kit filter</string>
+    <string name="instrument_perf_hit_envelope_help">Drag sideways for attack, up for decay. Each sample keeps its own natural ending.</string>
+    <string name="instrument_perf_kit_filter_help">Drag sideways for brightness, up for resonance. Applies to every drum.</string>
+    <string name="instrument_perf_glide_held">Held notes</string>
+    <string name="instrument_perf_glide_every">Every note</string>
+    <string name="instrument_perf_poly_help">Notes overlap as a chord. Each key has its own envelope.</string>
+    <string name="instrument_preview_poly">Polyphonic</string>
+    <string name="instrument_preview_mono">Monophonic</string>
+    <string name="instrument_preview_legato">Legato</string>
+    <string name="instrument_preview_glide_ms">Glide time</string>
 </resources>

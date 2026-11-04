@@ -45,7 +45,7 @@ class PaintStudioTest {
         for (i in 0 until 20) s.hand(1, 0, 0.5f + i * 0.02f, 0.4f, arm * 0.5f, adult, true, t.also { t += 16 })
         assertEquals(1, s.strokes.size)
         assertTrue(s.strokes[0].n > 20, "the curve is sampled finer than the frames")
-        s.hand(1, 0, 0.9f, 0.4f, 0.05f, adult, true, t.also { t += 16 })
+        t = s.lift(1, 0.9f, 0.4f, t)
         assertNull(s.hands.values.first().stroke)
         assertTrue(s.strokes[0].finished)
         for (i in 0 until 5) s.hand(1, 0, 0.9f + i * 0.02f, 0.4f, arm * 0.5f, adult, true, t.also { t += 16 })
@@ -85,13 +85,45 @@ class PaintStudioTest {
     }
 
     @Test
-    fun hiddenHandHoldsTheLineBriefly() {
+    fun aHiddenHandParksItsBrush() {
+        // Owner 2026-11-04: kids hold the hand in front of the body, where the camera behind them
+        // can't see it. The brush waits where the hand went...
         val s = PaintStudio()
-        s.hand(1, 0, 0.5f, 0.4f, arm, adult, true, t0)
-        s.hand(1, 0, 0.5f, 0.4f, arm, adult, false, t0 + 100)
-        assertTrue(s.hands.values.first().stroke != null)
-        s.hand(1, 0, 0.5f, 0.4f, arm, adult, false, t0 + 400)
-        assertNull(s.hands.values.first().stroke)
+        var t = t0
+        for (i in 0 until 10) s.hand(1, 0, 0.5f + i * 0.01f, 0.4f, arm, adult, true, t.also { t += 16 })
+        val h = s.hands[2]!!
+        val st = h.stroke!!
+        while (t < t0 + 1000) { s.hand(1, 0, 0.5f, 0.4f, arm, adult, false, t); s.sweep(t); t += 16 }
+        assertTrue(h.parkedAt > 0L && h.stroke === st)
+        // ...and the line carries on when it comes back near there.
+        for (i in 0 until 10) s.hand(1, 0, 0.6f + i * 0.01f, 0.42f, arm, adult, true, t.also { t += 16 })
+        assertEquals(0L, h.parkedAt)
+        assertEquals(1, s.strokes.size)
+        assertTrue(st.x[st.n - 1] > 0.65f)
+        // Back somewhere else: a new line.
+        while (t < t0 + 1400) { s.hand(1, 0, 0.7f, 0.42f, arm, adult, false, t); t += 16 }
+        for (i in 0 until 10) s.hand(1, 0, 1.2f + i * 0.01f, 0.7f, arm, adult, true, t.also { t += 16 })
+        assertEquals(2, s.strokes.size)
+        assertTrue(st.finished)
+        // Gone for good (not even reported): it lifts after the wait.
+        val end = t + PaintStudio.PARK_MS + 100
+        while (t < end) { s.sweep(t); t += 16 }
+        assertNull(h.stroke)
+        assertFalse(h.pen.down)
+    }
+
+    @Test
+    fun aBrushOftenHiddenGetsTheHint() {
+        val s = PaintStudio()
+        var t = t0
+        while (t < t0 + 3000) { s.hand(1, 0, 0.5f, 0.4f, 0f, adult, true, t); s.sweep(t); t += 33 }
+        for (k in 0 until PaintStudio.HIDDEN_TIMES) {
+            for (i in 0 until 10) { s.hand(1, 0, 0.5f + i * 0.01f, 0.4f, arm, adult, true, t); s.sweep(t); t += 16 }
+            assertTrue(s.hint(t) != PaintStudio.Hint.HIDDEN)
+            for (i in 0 until 10) { s.hand(1, 0, 0.6f, 0.4f, arm, adult, false, t); s.hand(1, 1, 1.2f, 0.4f, 0f, adult, true, t); s.sweep(t); t += 16 }
+            t = s.lift(1, 0.6f, 0.4f, t)
+        }
+        assertEquals(PaintStudio.Hint.HIDDEN, s.hint(t))
     }
 
     @Test
@@ -127,7 +159,7 @@ class PaintStudioTest {
         var t = paintSome(s, t0)            // person 2
         t = paintSome(s, t)                 // person 2 again
         for (i in 0 until 10) s.hand(1, 0, 0.5f + i * 0.02f, 0.6f, arm, adult, true, t.also { t += 16 })
-        s.hand(1, 0, 0.7f, 0.6f, 0f, adult, true, t.also { t += 16 })
+        t = s.lift(1, 0.7f, 0.6f, t)
         assertEquals(3, s.strokes.size)
         val ux = Pots.cx(Pots.UNDO, s.aspect)
         // Person 2 rests a hand on undo: one stroke after the dwell...
@@ -244,8 +276,7 @@ class PaintStudioTest {
     private fun paintSome(s: PaintStudio, t: Long): Long {
         var u = t
         for (i in 0 until 10) s.hand(2, 0, 0.5f + i * 0.02f, 0.4f, arm, adult, true, u.also { u += 16 })
-        s.hand(2, 0, 0.7f, 0.4f, 0f, adult, true, u)
-        return u + 16
+        return s.lift(2, 0.7f, 0.4f, u)
     }
 
     @Test
@@ -287,7 +318,8 @@ class PaintStudioTest {
         var t = t0
         for (i in 0 until 20) {
             s.handsUp(1, true, t)
-            s.hand(1, 0, 0.5f + i * 0.02f, 0.1f, arm, adult, true, t)
+            // (arms up, not pushed through the air canvas: pushed through, it paints and cancels the clear)
+            s.hand(1, 0, 0.5f + i * 0.02f, 0.1f, arm * 0.2f, adult, true, t)
             s.sweep(t); t += 16
         }
         assertTrue(s.strokes.isEmpty())
@@ -345,7 +377,7 @@ class PaintStudioTest {
         // A few strokes without a colour change: how to pick one.
         for (k in 0 until 3) {
             for (i in 0 until 5) { s.hand(1, 0, 0.5f + i * 0.02f, 0.4f, arm, adult, true, t); t += 16 }
-            s.hand(1, 0, 0.6f, 0.4f, 0f, adult, true, t); t += 16
+            t = s.lift(1, 0.6f, 0.4f, t)
         }
         s.sweep(t)
         assertEquals(PaintStudio.Hint.PICK, s.hint(t))

@@ -360,7 +360,7 @@ class InstrumentHub(private val svc: AgentService) {
         if(group!=parameterGroup || now-parameterAt>400)gesture++
         parameterGroup=group; parameterAt=now
         edit("$group:$gesture") { s ->
-            val parts=s.parts.toMutableList().also { it[part]=it[part].copy(parameters=it[part].parameters+(p to v)) }
+            val parts=s.parts.toMutableList().also { it[part]=it[part].withParameter(p,v) }
             val patterns=s.patterns.toMutableList()
             if(recording && now>=timeline.startMs) {
                 val index=timeline.pattern; val pat=patterns[index]
@@ -763,7 +763,8 @@ class InstrumentHub(private val svc: AgentService) {
             "bar_mute" -> { val b=int("bar");require(b in 0 until session.patterns[timeline.pattern].bars);clipEdit(timeline.pattern,p) { it.copy(mutedBars=if(b in it.mutedBars)it.mutedBars-b else it.mutedBars+b) } }
             "clear_solos" -> edit { it.copy(parts=it.parts.map { part ->part.copy(solo=false) }) }
             "bypass" -> { val fx=InstrumentEffect.valueOf(q["effect"].orEmpty().uppercase());partEdit(p) { it.copy(bypassedEffects=if(fx in it.bypassedEffects)it.bypassedEffects-fx else it.bypassedEffects+fx) } }
-            "voice" -> { require(p>0);require(int("glide_ms")==0 || session.parts[p].patch<128) { "glide requires a subtractive sound" };val v=session.parts[p].voice;partEdit(p) { it.copy(voice=VoiceSettings(q["mode"]?.let { VoiceMode.valueOf(it.uppercase()) } ?: v.mode,int("glide_ms",v.glideMs),q["overlap_only"]?.let { it=="1" } ?: v.overlapOnly)) } }
+            "hit" -> { require(p==0 && session.parts[p].patch==258);partEdit(p) { it.copy(voice=it.voice.copy(hitShape=q["shape"]?.let { v -> v=="1" } ?: it.voice.hitShape,hitFilter=q["filter"]?.let { v -> v=="1" } ?: it.voice.hitFilter)) } }
+            "voice" -> { require(p>0);require(int("glide_ms")==0 || session.parts[p].patch<128) { "glide requires a subtractive sound" };val v=session.parts[p].voice;partEdit(p) { it.copy(voice=v.copy(mode=q["mode"]?.let { VoiceMode.valueOf(it.uppercase()) } ?: v.mode,glideMs=int("glide_ms",v.glideMs),overlapOnly=q["overlap_only"]?.let { it=="1" } ?: v.overlapOnly)) } }
             "edit_note" -> { val index=int("index",-1);val n=session.patterns[timeline.pattern].clips[p].notes.getOrNull(index)
                 edit { SongEdits.note(it,timeline.pattern,p,index,int("tick",n?.tick ?: 0),int("length",n?.length ?:24),int("pitch",n?.pitch ?:60),q["velocity"]?.toDouble() ?: n?.velocity ?: .8,q["remove"]=="1") } }
             "delete_notes" -> { val indices=q["indices"].orEmpty().split(',').map { it.toInt() }.toSet();val clip=session.patterns[timeline.pattern].clips[p];require(indices.isNotEmpty()&&indices.all { it in clip.notes.indices });clipEdit(timeline.pattern,p) { it.copy(notes=it.notes.filterIndexed { i,_ ->i !in indices }) } }

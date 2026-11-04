@@ -427,6 +427,8 @@ The DualShock 4 drawn by Controller Live (`android/agent/src/main/assets/models/
 
 The Moon maps in `android/agent/src/main/assets/sky/` are derived from the CGI Moon Kit (LRO LROC WAC colour mosaic, LRO LOLA elevation), public domain. Credit: NASA's Scientific Visualization Studio, https://svs.gsfc.nasa.gov/4720. `android/tools/make_sky_assets.py` rebuilds them from the originals.
 
+The Sun's H-alpha surface map (`android/agent/src/main/assets/sky/sun_halpha.webp`) is built from four full-disc H-alpha images of the Global Oscillation Network Group (https://gong2.nso.edu/HA/hag/): data acquired by GONG instruments operated by NISP/NSO/AURA/NSF with contribution from NOAA. `android/tools/make_sun_assets.py` rebuilds it from the originals.
+
 ---
 
 Polyorama is not affiliated with, endorsed by, or sponsored by Magcubic. "Magcubic", "HY300" and other product names are trademarks of their respective owners and are used only to describe compatibility.

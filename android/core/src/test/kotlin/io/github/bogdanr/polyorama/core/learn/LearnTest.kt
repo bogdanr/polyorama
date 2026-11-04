@@ -2,6 +2,7 @@ package io.github.bogdanr.polyorama.core.learn
 
 import io.github.bogdanr.polyorama.core.learn.body.Lanes
 import io.github.bogdanr.polyorama.core.learn.body.Line
+import io.github.bogdanr.polyorama.core.learn.body.Reach
 import io.github.bogdanr.polyorama.core.photos.Rng
 import java.time.ZoneId
 import java.util.Random
@@ -475,5 +476,183 @@ class LearnTest {
             for ((d, dd) in k.days) append("$d/${dd.rounds}/${dd.points}/${dd.firstTotal}/${dd.firstRight};")
         }
         for (key in p.items.keys.sorted()) append(key).append('=').append("%.9f".format(p.items.getValue(key).value)).append(';')
+    }
+
+    // ---- Reach: the head touching the card (p4 2026-11-03, a 1.30 m child) ----------------------------
+
+    /** Feeds [y] at 30 fps from [t0] for [ms]; returns the touches' times. */
+    private fun Reach.feed(t0: Long, ms: Long, y: (Long) -> Float): List<Long> {
+        val out = ArrayList<Long>()
+        var t = t0
+        while (t < t0 + ms) { if (move(y(t - t0), t)) out += t; t += 33 }
+        return out
+    }
+
+    @Test fun reachLearnsTheStandingHeadAndTouchesOnTheRecordedJump() {
+        val r = Reach()
+        val rng = Random(5)
+        // Standing, head 1.23 m with 1 cm of noise.
+        assertTrue(r.feed(0, 2000) { 1.23f + (rng.nextGaussian() * 0.007).toFloat() }.isEmpty())
+        assertEquals(1.23f, r.base, 0.015f)
+        // The recorded jump: crouch to 1.17, up to 1.40 in 200 ms, down again.
+        val jump = r.feed(2000, 1200) { t -> when {
+            t < 300 -> 1.23f - 0.06f * t / 300f
+            t < 500 -> 1.17f + 0.23f * (t - 300) / 200f
+            t < 700 -> 1.40f - 0.17f * (t - 500) / 200f
+            else -> 1.23f
+        } }
+        assertEquals(1, jump.size, "one touch per jump")
+        assertTrue(jump[0] in 2400L..2500L)
+        assertEquals(1.23f, r.base, 0.02f)
+    }
+
+    @Test fun reachIgnoresCrouchingAndStandingUpTiptoesAndHandsUp() {
+        val r = Reach()
+        r.feed(0, 2000) { 1.23f }
+        // Crouch for 3 s (steady, lower), then stand up again.
+        assertTrue(r.feed(2000, 3000) { 0.95f }.isEmpty())
+        assertTrue(r.feed(5000, 1500) { t -> if (t < 300) 0.95f + 0.28f * t / 300f else 1.23f }.isEmpty())
+        // Tiptoes: 5 cm.
+        assertTrue(r.feed(6500, 1500) { t -> if (t in 200..900) 1.28f else 1.23f }.isEmpty())
+        // Fidgeting: ±3 cm all the time.
+        assertTrue(r.feed(8000, 3000) { t -> 1.23f + 0.03f * kotlin.math.sin(t / 90.0).toFloat() }.isEmpty())
+        assertTrue(r.frac < 0.5f)
+    }
+
+    @Test fun reachRearmsOnlyAfterComingDownAndStartsAgainForANewChild() {
+        val r = Reach()
+        r.feed(0, 2000) { 1.23f }
+        // Two jumps in a row: two touches; hovering high (a held stretch) only one.
+        val two = r.feed(2000, 2000) { t -> if (t % 1000 in 100L..300L) 1.36f else 1.23f }
+        assertEquals(2, two.size)
+        val held = r.feed(4000, 1000) { t -> if (t in 100..250) 1.36f else if (t < 800) 1.31f else 1.23f }
+        assertEquals(1, held.size)
+        r.lost()
+        assertTrue(r.base.isNaN())
+        assertEquals(0f, r.frac)
+        // A taller child: a new base, no touch from the change.
+        assertTrue(r.feed(6000, 1500) { 1.60f }.isEmpty())
+        assertEquals(1.60f, r.base, 0.01f)
+    }
+
+    @Test fun lanesAnswerATouchOnlyAfterSettlingUnderTheCard() {
+        val lanes = Lanes(Lanes.even(-0.9f, 0.9f, 3))
+        lanes.arm(0)
+        lanes.move(0.6f, false, 100)
+        assertFalse(lanes.ready(300))
+        assertEquals(-1, lanes.reach(300), "arriving and jumping at once doesn't answer")
+        lanes.move(0.62f, false, 500)
+        assertTrue(lanes.ready(500))
+        assertEquals(2, lanes.reach(500))
+        assertEquals(-1, lanes.reach(900), "one answer per question")
+        assertFalse(lanes.ready(900))
+    }
+
+    @Test fun lineAnswersATouchWhereTheChildStood() {
+        val line = Line(-1.5f, 1.5f, 0, 100)
+        line.arm(0)
+        assertNull(line.reach(200))
+        var t = 0L
+        while (t < 1000) { line.move(0.69f, t); t += 33 }
+        assertTrue(line.ready(1000))
+        assertEquals(73, line.reach(1000))
+        assertNull(line.reach(1500))
+    }
+
+
+    // ---- Explain: how long a wrong answer's explanation stays alone on the wall ------------------------
+
+    @Test fun explanationStaysAtLeastFiveSecondsLongerForHarderWaysAndPerGame() {
+        val rng = Rng(3)
+        val simple = MathFacts.byKey("bond10:7", rng)!!
+        val makeTen = MathFacts.byKey("add20:7+8", rng)!!
+        assertTrue(Explain.steps(makeTen.how) >= 1, makeTen.how)
+        for (f in Format.entries) {
+            assertTrue(Explain.ms(f, simple) >= Explain.MIN_MS)
+            assertTrue(Explain.ms(f, makeTen) <= Explain.MAX_MS)
+        }
+        // A two-step way stays longer than a one-line fact, in the same game.
+        assertTrue(Explain.ms(Format.PICK, makeTen) >= Explain.ms(Format.PICK, simple) + Explain.PER_STEP_MS)
+        // The game matters: reading Alege's way takes longer than seeing Drumul's gap.
+        assertTrue(Explain.ms(Format.PICK, simple) > Explain.ms(Format.WALK, simple) || Explain.ms(Format.WALK, simple) == Explain.MIN_MS)
+        // A harder item (higher beta) stays longer; never past the cap.
+        assertTrue(Explain.ms(Format.PICK, makeTen.copy(beta = 2.0)) > Explain.ms(Format.PICK, makeTen.copy(beta = 0.0)))
+        assertEquals(Explain.MAX_MS, Explain.ms(Format.DESK, makeTen.copy(how = "x".repeat(400), beta = 3.0)))
+    }
+
+
+    // --- Pacing (owner 2026-11-04): no ceiling, Drumul near counts, known then fast, a day's fill ---
+
+    private fun ans(t: Long, kid: String, skill: String, item: String, given: String, ok: Boolean, rt: Long = 3000, input: Input = Input.REMOTE) =
+        Answer(t, kid, skill, item, given, ok, rt, MathSkill.of(skill)!!.deadlineMs, Attempt.FIRST, input)
+
+    @Test fun drumulCountsANearJumpButMasteryNeedsPrecision() {
+        val l = LineSpec(0, 20, 14)
+        assertTrue(l.ok(16) && l.ok(12))
+        assertFalse(l.ok(17))
+        assertEquals(0.1, l.error(16), 1e-9)
+
+        // 12 jumps all 2 off on 0..20 (10 %): right every time, never mastered.
+        var seq = 0L
+        val p = Progress(zone)
+        repeat(24) { i ->
+            val t = 2 + i % 16
+            p.add("w", Rec.Ans(++seq, ans(t0 + (i / 12) * day + i * 1000L, "k", "line20", "line20:$t", "${t + 2}", true)))
+        }
+        val s = p.kids["k"]!!.skill("line20")!!
+        assertEquals(24, s.firstRight)
+        assertFalse(s.mastered)
+        // Then precise jumps on a third day: mastered.
+        repeat(12) { i ->
+            val t = 2 + i
+            p.add("w", Rec.Ans(++seq, ans(t0 + 2 * day + i * 1000L, "k", "line20", "line20:$t", "$t", true)))
+        }
+        assertTrue(s.medianError()!! <= LineSpec.PRECISE_SHARE)
+        assertTrue(s.mastered)
+    }
+
+    @Test fun aSlowTestOutIsKnownButNotFluentAndDrillsWithoutHoldingTheTrack() {
+        var seq = 0L
+        val p = Progress(zone)
+        MathFacts.candidates(MathSkill.MUL, Rng(1)).take(12).forEachIndexed { i, it ->
+            p.add("w", Rec.Ans(++seq, ans(t0 + i * 10_000L, "k", "mul", it.key, it.answer, true, rt = 7000)))
+        }
+        val kid = p.kids["k"]!!
+        val mul = kid.skill("mul")!!
+        assertTrue(mul.mastered)
+        assertFalse(mul.fluent)
+        // The track moves on; the slow facts join every Alege round, first.
+        assertEquals(MathSkill.ADDSUB100, Composer.current(kid, 3, Format.PICK))
+        assertNotEquals(MathSkill.MUL, Composer.current(kid, 3, Format.PICK))
+        MathFacts.candidates(MathSkill.DIV, Rng(2)).take(12).forEachIndexed { i, it ->
+            p.add("w", Rec.Ans(++seq, ans(t0 + 200_000 + i * 10_000L, "k", "div", it.key, it.answer, true, rt = 2500)))
+        }
+        assertTrue(kid.skill("div")!!.fluent)
+        val r = Composer.round(MathSkill.ADDSUB1000, kid, 3, p, Rng(3), t0 + 2 * day)
+        assertEquals(Composer.PICK_SIZE, r.size)
+        assertTrue(r.any { it.skill == "mul" })
+        // A Kinect answer loses its walk: 5.2 s at the wall is a 3.2 s fact.
+        repeat(10) { i ->
+            val it = MathFacts.candidates(MathSkill.MUL, Rng(4))[i]
+            p.add("w", Rec.Ans(++seq, ans(t0 + day + i * 10_000L, "k", "mul", it.key, it.answer, true, rt = 5200, input = Input.KINECT)))
+        }
+        assertEquals(3200L, mul.medianMs())
+        assertTrue(mul.fluent)
+    }
+
+    @Test fun aFullDayOfOneSkillMovesTheTrackOnAndThereIsNoCeiling() {
+        var seq = 0L
+        val p = Progress(zone)
+        val today = p.dayOf(t0)
+        repeat(Composer.DAY_MAX) { i ->
+            val n = 1 + i % 9
+            p.add("w", Rec.Ans(++seq, ans(t0 + i * 10_000L, "k", "bond10", "bond10:$n", "${10 - n}", i % 5 != 0)))
+        }
+        val kid = p.kids["k"]!!
+        assertFalse(kid.skill("bond10")!!.mastered)
+        assertEquals(MathSkill.ADD10, Composer.current(kid, 1, Format.PICK, today))
+        assertEquals(MathSkill.BOND10, Composer.current(kid, 1, Format.PICK, today + 1))
+        // A first-grader's path reaches the last skill: nothing above the grade is held back.
+        assertEquals(MathSkill.entries.toSet(), MathSkill.path(1).toSet())
     }
 }

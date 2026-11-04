@@ -52,6 +52,11 @@ enum class Visibility(val id: String) { SEEN("seen"), HIDDEN("hidden"), OUT("out
  * - **Smoothed** position and velocity: One Euro, for drawing and prediction.
  * - **Prediction**: smoothed position + smoothed velocity x lead, with the lead and the displacement
  *   clamped, so a sudden stop never throws the effect far past the hand. Drawing only, never rules.
+ *   The lead fades in with speed ([LEAD_FROM]..[LEAD_FULL]): at rest the depth noise in the velocity
+ *   would otherwise shake the drawn point (plan kinect-tracking-v3 T1).
+ * - **Gate**: one sample far from where the point was going is held back for a frame; it is taken
+ *   only when the next sample confirms it (a real move, e.g. a hand that reappears), so a single bad
+ *   frame (the head read on a hand, a foot on a knee) never reaches the filters or the drawing.
  *
  * No garbage per update: every array is preallocated.
  */
@@ -93,6 +98,11 @@ class PointTrack {
      */
     var brake = 1f
         private set
+    /** Samples held back by the gate so far (diagnostics). */
+    var gated = 0
+        private set
+    private val pend = FloatArray(3)
+    private var pendT = 0L
 
     val speed get() = sqrt(vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2])
     val seen get() = visibility == Visibility.SEEN
@@ -111,6 +121,24 @@ class PointTrack {
     fun update(t: Long, x: Float, y: Float, z: Float, u: Float, v: Float, conf: Float) {
         if (hn > 0 && t <= ht[(hi - 1 + SLOPE_N) % SLOPE_N]) return
         if (visibility == Visibility.OUT || hn > 0 && t - lastSeenMs > GAP_RESET_MS) { reset() }
+        if (visibility != Visibility.OUT && hn > 0) {
+            val dt0 = (t - tMs) / 1000f
+            val ex = x - (pos[0] + vel[0] * dt0); val ey = y - (pos[1] + vel[1] * dt0); val ez = z - (pos[2] + vel[2] * dt0)
+            val gate = GATE_M + speed * dt0
+            if (ex * ex + ey * ey + ez * ez > gate * gate) {
+                // confirmed by the next sample, even after a hidden frame: a real jump, start again
+                // there with no velocity across it
+                val cx = x - pend[0]; val cy = y - pend[1]; val cz = z - pend[2]
+                val confirmed = pendT != 0L && t - pendT <= GATE_CONFIRM_MS && cx * cx + cy * cy + cz * cz < GATE_CONFIRM_M * GATE_CONFIRM_M
+                if (!confirmed && visibility == Visibility.SEEN) {
+                    pend[0] = x; pend[1] = y; pend[2] = z; pendT = t
+                    gated++
+                    return
+                }
+                reset()
+            }
+        }
+        pendT = 0L
         val dt = if (hn > 0) (t - ht[(hi - 1 + SLOPE_N) % SLOPE_N]) / 1000f else 0f
         ht[hi] = t
         hp[hi][0] = x; hp[hi][1] = y; hp[hi][2] = z
@@ -146,7 +174,9 @@ class PointTrack {
      * [out]. Hidden points coast on their velocity, clamped the same way.
      */
     fun predict(leadMs: Float, out: FloatArray = FloatArray(3)): FloatArray {
-        val lead = leadMs.coerceIn(0f, MAX_LEAD_MS) / 1000f * brake
+        val sv = sqrt(smoothVel[0] * smoothVel[0] + smoothVel[1] * smoothVel[1] + smoothVel[2] * smoothVel[2])
+        val fade = ((sv - LEAD_FROM) / (LEAD_FULL - LEAD_FROM)).coerceIn(0f, 1f)
+        val lead = leadMs.coerceIn(0f, MAX_LEAD_MS) / 1000f * brake * fade
         var dx = smoothVel[0] * lead; var dy = smoothVel[1] * lead; var dz = smoothVel[2] * lead
         val d = sqrt(dx * dx + dy * dy + dz * dz)
         if (d > MAX_LEAD_M) { val k = MAX_LEAD_M / d; dx *= k; dy *= k; dz *= k }
@@ -197,5 +227,14 @@ class PointTrack {
         const val POS_BETA = 10f
         const val VEL_MIN_CUTOFF = 2.5f
         const val VEL_BETA = 0.3f
+        /** No lead below this smoothed speed, m/s (depth noise at rest reads ~0.1-0.3 m/s)... */
+        const val LEAD_FROM = 0.15f
+        /** ...the full lead from this one (a deliberate hand move is > 0.5 m/s). */
+        const val LEAD_FULL = 0.45f
+        /** Gate: a sample this far (plus speed x dt) from where the point was heading is held back... */
+        const val GATE_M = 0.25f
+        /** ...and taken when the next sample (within this time) lands this close to it. */
+        const val GATE_CONFIRM_M = 0.12f
+        const val GATE_CONFIRM_MS = 80L
     }
 }

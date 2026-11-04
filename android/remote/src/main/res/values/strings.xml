@@ -214,8 +214,8 @@
     <string name="instrument_preview_drums_voice">Drums have independent hits. Mono and glide are for melodic sounds.</string>
     <string name="instrument_preview_glide_engine">Choose a subtractive sound to use glide in this preview.</string>
     <string name="instrument_preview_glide_mono">Choose Mono or Legato to use glide. Polyphonic playing keeps chords independent.</string>
-    <string name="instrument_preview_legato_help">Held notes connect without restarting the envelope. Release the newest note to return to the one below it.</string>
-    <string name="instrument_preview_mono_help">One note at a time. Each new note restarts the envelope.</string>
+    <string name="instrument_preview_legato_help">Held notes connect without restarting the envelope. Drag the pitch line to set glide.</string>
+    <string name="instrument_preview_mono_help">One note at a time. New notes restart the envelope. Drag the pitch line to set glide.</string>
     <string name="instrument_preview_enabled">On</string>
     <string name="instrument_preview_bypassed">Bypassed</string>
     <string name="instrument_preview_bypass_help">Bypassed: the saved effect amount is preserved.</string>
@@ -345,4 +345,13 @@
 <string name="instrument_perf_enable_effect">Enable %s</string>
 <string name="instrument_perf_bypass_effect">Bypass %s</string>
 <string name="instrument_perf_amount">Amount</string>
+    <string name="instrument_perf_hit_envelope">Hit envelope</string>
+    <string name="instrument_perf_original_hit">Original</string>
+    <string name="instrument_perf_shaped_hit">Shaped</string>
+    <string name="instrument_perf_kit_filter">Kit filter</string>
+    <string name="instrument_perf_hit_envelope_help">Drag sideways for attack, up for decay. Each sample keeps its own natural ending.</string>
+    <string name="instrument_perf_kit_filter_help">Drag sideways for brightness, up for resonance. Applies to every drum.</string>
+    <string name="instrument_perf_glide_held">Held notes</string>
+    <string name="instrument_perf_glide_every">Every note</string>
+    <string name="instrument_perf_poly_help">Notes overlap as a chord. Each key has its own envelope.</string>
 </resources>

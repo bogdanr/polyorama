@@ -17,6 +17,11 @@ import android.view.WindowManager
  *   am start -n io.github.bogdanr.polyorama.probe/.PatternActivity
  *
  * Back (or starting any other activity) ends it.
+ *
+ *   am start -n …/.PatternActivity --es image /data/local/tmp/x.png
+ *
+ * shows a PNG 1:1 on the panel (top-left at 0,0, no scaling or filtering), for camera-keystone
+ * and focus measurements; a new intent with another image swaps it in place (no black frame).
  */
 class PatternActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -27,7 +32,11 @@ class PatternActivity : Activity() {
             View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         // `--es fill white|grey|#rrggbb`: plain full-panel colour (lamp brightness checks), no redraws.
         val fill = intent.getStringExtra("fill")
-        if (fill != null) {
+        val image = intent.getStringExtra("image")
+        if (image != null) {
+            imageView = ImageView(this).also { it.show(image) }
+            setContentView(imageView)
+        } else if (fill != null) {
             val c = when (fill) {
                 "white" -> Color.WHITE
                 "grey", "gray" -> Color.rgb(128, 128, 128)
@@ -39,10 +48,36 @@ class PatternActivity : Activity() {
         }
     }
 
+    private var imageView: ImageView? = null
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        recreate()
+        val image = intent.getStringExtra("image")
+        val v = imageView
+        if (image != null && v != null) v.show(image) else recreate()
+    }
+}
+
+/** One bitmap drawn 1:1 from the panel's top-left corner, black elsewhere. Logs "pattern drawn <path>" once drawn. */
+private class ImageView(context: Context) : View(context) {
+    private var bmp: android.graphics.Bitmap? = null
+    private var path = ""
+    private var logged = true
+    private val paint = Paint().apply { isFilterBitmap = false; isAntiAlias = false; isDither = false }
+
+    fun show(p: String) {
+        val o = android.graphics.BitmapFactory.Options().apply { inScaled = false; inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888 }
+        bmp = android.graphics.BitmapFactory.decodeFile(p, o)
+        path = p
+        logged = false
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        canvas.drawColor(Color.BLACK)
+        bmp?.let { canvas.drawBitmap(it, 0f, 0f, paint) }
+        if (!logged) { logged = true; post { android.util.Log.i("PatternActivity", "pattern drawn $path ${bmp?.width}x${bmp?.height}") } }
     }
 }
 

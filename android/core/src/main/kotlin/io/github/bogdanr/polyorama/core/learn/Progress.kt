@@ -20,12 +20,20 @@ import kotlin.math.max
  *   a retest move them; an answer right after "Uite cum" ([Attempt.AGAIN]) never does.
  * - Mastery (plan §6): [MASTER_N] first tries over [MASTER_DAYS] days with the last [MASTER_N] at
  *   [MASTER_ACC] or better; or a test-out, [TEST_OUT] − 1 of the first [TEST_OUT] right (the child
- *   already knows it). Once mastered a skill stays mastered; it comes back as review.
+ *   already knows it). Drumul also needs precision: the median error of the recent jumps at most
+ *   [LineSpec.PRECISE_SHARE] (a jump within [LineSpec.NEAR_SHARE] is right, not yet precise). Once
+ *   mastered a skill stays mastered; it comes back as review.
+ * - Fluency (facts with [MathSkill.fluentMs]): known is not yet fast. A mastered fact skill that isn't
+ *   [Skill.fluent] keeps coming back in every Alege round ([Composer]) until it is; it never holds the
+ *   track back. A Kinect answer includes walking to the card: [KINECT_MOVE_MS] comes off its time.
+ * - Per day: [Skill.firstOn] counts a day's first tries, so the Composer can move on after enough.
  */
 class Progress(
     private val zone: ZoneId = ZoneId.systemDefault(),
     /** The starting β of an item key (the generator's estimate). */
     private val prior: (String) -> Double = ::mathPrior,
+    /** The number line of a Drumul item key; null for anything else. */
+    private val lineOf: (String) -> LineSpec? = ::mathLine,
 ) {
     enum class Added { OK, DUP, OLDER }
 
@@ -48,8 +56,29 @@ class Progress(
         val owed = LinkedHashSet<String>()
         /** Item key → when it was last asked. */
         val seenMs = HashMap<String, Long>()
+        /** Drumul: the error of the last [MASTER_N] first tries, as a share of the line. */
+        internal val errors = ArrayDeque<Double>()
+        /** Facts: the times of the last [FLUENT_N] right first tries, ms (Kinect walking taken off). */
+        internal val times = ArrayDeque<Long>()
+        private val perDay = HashMap<Long, Int>()
+        /** The speed goal ([MathSkill.fluentMs]); 0 = none. */
+        val fluentMs: Long = MathSkill.of(id)?.fluentMs ?: 0L
 
         val mastered get() = masteredMs > 0
+
+        /** Fast enough to count as automatic (always, for a skill without a speed goal). */
+        val fluent get() = fluentMs <= 0 || (times.size >= FLUENT_N && median(times.map { it.toDouble() }) <= fluentMs)
+
+        /** The median of the recent right first tries' times, ms; null before any. */
+        fun medianMs(): Long? = if (times.isEmpty()) null else median(times.map { it.toDouble() }).toLong()
+
+        /** Drumul: the median error of the recent jumps (share of the line); null for other skills. */
+        fun medianError(): Double? = if (errors.isEmpty()) null else median(errors.toList())
+
+        /** First tries on local day [day]. */
+        fun firstOn(day: Long): Int = perDay[day] ?: 0
+
+        internal fun countDay(day: Long) { perDay[day] = firstOn(day) + 1 }
 
         fun recentAccuracy(): Double = if (recent.isEmpty()) Double.NaN else recent.count { it }.toDouble() / recent.size
     }
@@ -147,13 +176,23 @@ class Progress(
         if (a.ok) s.firstRight++
         s.recent.addLast(a.ok)
         while (s.recent.size > MASTER_N) s.recent.removeFirst()
+        lineOf(a.item)?.let { line ->
+            s.errors.addLast(a.given.toIntOrNull()?.let(line::error) ?: 1.0)
+            while (s.errors.size > MASTER_N) s.errors.removeFirst()
+        }
+        if (a.ok && s.fluentMs > 0) {
+            s.times.addLast((a.rtMs - if (a.input == Input.KINECT) KINECT_MOVE_MS else 0L).coerceAtLeast(0L))
+            while (s.times.size > FLUENT_N) s.times.removeFirst()
+        }
         val d = dayOf(a.tMs)
         s.days += d
+        s.countDay(d)
         kid.day(d).apply { firstTotal++; if (a.ok) firstRight++ }
         if (!s.mastered) {
             val testOut = s.firstTotal == TEST_OUT && s.firstRight >= TEST_OUT - 1
             val steady = s.firstTotal >= MASTER_N && s.days.size >= MASTER_DAYS && s.recentAccuracy() >= MASTER_ACC
-            if (testOut || steady) s.masteredMs = a.tMs
+            val precise = (s.medianError() ?: 0.0) <= LineSpec.PRECISE_SHARE
+            if ((testOut || steady) && precise) s.masteredMs = a.tMs
         }
     }
 
@@ -163,6 +202,9 @@ class Progress(
         const val MASTER_ACC = 0.9
         const val TEST_OUT = 12
         const val OWED_MAX = 20
+        const val FLUENT_N = 10
+        /** Walking to a card and touching it, measured on p4 (2026-11-03): ≈ 1.6 s more than the remote. */
+        const val KINECT_MOVE_MS = 2000L
 
         /** Replay order: time, then writer, then the writer's sequence. */
         val ORDER: Comparator<Pair<String, Rec>> = compareBy({ it.second.tMs }, { it.first }, { it.second.seq })
@@ -176,5 +218,15 @@ class Progress(
 
         /** The generator's β of a maths item key; 0 for anything else. */
         fun mathPrior(key: String): Double = MathFacts.byKey(key, Rng(0))?.beta ?: 0.0
+
+        /** The number line of a Drumul item key ("line20:7"), null for anything else. */
+        fun mathLine(key: String): LineSpec? =
+            if (key.startsWith("line")) MathFacts.byKey(key, Rng(0))?.line else null
+
+        internal fun median(xs: List<Double>): Double {
+            val s = xs.sorted()
+            val n = s.size
+            return if (n % 2 == 1) s[n / 2] else (s[n / 2 - 1] + s[n / 2]) / 2
+        }
     }
 }

@@ -41,7 +41,9 @@ enum class Input(val code: Char) {
 
 /**
  * A number line question for Drumul: the line runs [lo]..[hi] and the child looks for [target].
- * A jump within [near] (5 % of the line, the plan's mastery target) is right.
+ * A jump within [near] (10 % of the line) is right: a 7-year-old's number line is that rough while it is
+ * being learnt (Siegler & Booth 2004), and a stricter bar makes most jumps "wrong". Mastery asks for more:
+ * a typical [error] of [PRECISE_SHARE] (5 %, the plan's target; [Progress]).
  */
 data class LineSpec(val lo: Int, val hi: Int, val target: Int) {
     val near: Int get() = max(1, ((hi - lo) * NEAR_SHARE).roundToInt())
@@ -50,7 +52,13 @@ data class LineSpec(val lo: Int, val hi: Int, val target: Int) {
 
     fun ok(given: Int) = abs(given - target) <= near
 
-    companion object { const val NEAR_SHARE = 0.05 }
+    /** How far [given] is from the target, as a share of the line (Siegler's percent absolute error / 100). */
+    fun error(given: Int): Double = abs(given - target).toDouble() / max(1, hi - lo)
+
+    companion object {
+        const val NEAR_SHARE = 0.10
+        const val PRECISE_SHARE = 0.05
+    }
 }
 
 /**

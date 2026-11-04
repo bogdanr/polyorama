@@ -776,6 +776,16 @@ object KinectHost {
         put("enabled", experiments.contains("people"))
         put("background", if (st and 1 != 0) "learning" else if (st and 2 != 0) "learned" else "none")
         put("mount_h_m", mountH)
+        // the empty room's floor plane: corrects the accelerometer's pitch and the mount height (tracking v3 T2.2)
+        val fl = FloatArray(6)
+        val fs = N.nativeFloorState(fl)
+        put("floor", JSONObject().apply {
+            put("state", when (fs) { 1 -> "applied"; -1 -> "implausible"; else -> "none" })
+            if (fs != 0) {
+                put("pitch_deg", round1(fl[0].toDouble())); put("height_m", r2(fl[2]))
+                put("pitch_fix_deg", round1(fl[4].toDouble())); put("cells", fl[5].toInt())
+            }
+        })
         put("count", list.size)
         put("age_ms", if (f == null) -1 else SystemClock.elapsedRealtime() - bodyAt)
         put("step_ms", round1((f?.stepMs ?: 0f).toDouble()))

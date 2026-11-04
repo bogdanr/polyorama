@@ -51,6 +51,18 @@ class Line(private val left: Float, private val right: Float, val lo: Int, val h
         return valueAt(aim.sorted()[aim.size / 2])
     }
 
+    /** The head touched the target ([Reach]) at [tMs]: where the child stood just before, or null (not armed yet, answered). */
+    fun reach(tMs: Long): Int? {
+        if (!armed || n == 0 || tMs - armedAt < Lanes.DWELL_MS) return null
+        val aim = window(tMs - AIM_FROM_MS, tMs - AIM_TO_MS).ifEmpty { window(tMs - Lanes.DWELL_MS, tMs) }
+        if (aim.isEmpty()) return null
+        armed = false
+        return valueAt(aim.sorted()[aim.size / 2])
+    }
+
+    /** True while a touch would answer (the dot is shown climbing only then). */
+    fun ready(tMs: Long): Boolean = armed && n > 0 && tMs - armedAt >= Lanes.DWELL_MS
+
     fun lost() {
         n = 0
     }

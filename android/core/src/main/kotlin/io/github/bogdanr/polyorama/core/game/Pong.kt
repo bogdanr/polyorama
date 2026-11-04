@@ -56,6 +56,8 @@ object PongHeight {
     const val STILL_MPS = 1.0
     /** Once steady, a new steady window may lower the estimate by at most this (a held crouch can't). */
     const val DROP_M = 0.03
+    /** ...unless it stays lower this long (a crouch isn't held still for 8 s; a wrong old value is). */
+    const val LOWER_AFTER_MS = 8_000L
     /** Below this stature a player is a Kid. */
     const val KID_BELOW_M = 1.40
     /** Shown in steps of [BUCKET_CM]; the live label keeps its step until it is [HYST_M] past an edge. */
@@ -403,6 +405,7 @@ class PongStature {
     var stature = Double.NaN; private set
     /** True once one window was steady (then [stature] is the measured value). */
     var steady = false; private set
+    private var lowSince = 0L
     /** The floor was measured in the last frame. */
     var floor = false; private set
     /** Blob size, m (≤ 0 = none yet): the size without a floor. */
@@ -467,7 +470,10 @@ class PongStature {
         when {
             !steady && isSteady -> { stature = q; steady = true }
             !steady -> stature = q
-            isSteady && q >= stature - PongHeight.DROP_M -> stature = q
+            isSteady && q >= stature - PongHeight.DROP_M -> { stature = q; lowSince = 0L }
+            // lower and steady for a while: the old value was wrong (a raised hand read as the head, before
+            // tracking v3), not a dip; it may come down (plan kinect-tracking-v3 T1)
+            isSteady -> if (lowSince == 0L) lowSince = tMs else if (tMs - lowSince >= PongHeight.LOWER_AFTER_MS) { stature = q; lowSince = 0L }
         }
     }
 

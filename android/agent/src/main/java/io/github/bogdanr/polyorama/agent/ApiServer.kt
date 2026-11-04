@@ -654,6 +654,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "POST" && p == "/api/remote/target" -> remoteTarget(q)
             m == "GET" && p == "/api/scene" -> ok(scene())
             m == "POST" && p == "/api/scene" -> setScene(q)
+            m == "GET" && p == "/api/scene/frame" -> sceneFrame(q)
             m == "GET" && p == "/api/scene/trial" -> ok(sceneTrial())
             m == "POST" && p == "/api/scene/trial" -> setSceneTrial(q)
             m == "GET" && p == "/api/light" -> ok(light())
@@ -2643,6 +2644,31 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "left_s" to t?.let { (it.untilMs - svc.showMs()) / 1000 },
             "settings" to t?.let { tr -> Json.obj(*tr.def.settings.mapIndexed { i, s -> s.key to s.options[tr.params[i]] }.toTypedArray()) },
         )
+    }
+
+    /**
+     * `GET /api/scene/frame?id=<scene>&t=<show s>&seed=&w=&h=&lead=<s>&<setting>=<value>`: one
+     * frame of a scene drawn offscreen in the lab (PNG), one wall alone. Any moment of its
+     * timeline (an eruption at second 40 of its cycle), the lamp on or off, nothing on the wall
+     * changes and nothing is saved. For looking at scenes from a desk (agents, the owner).
+     */
+    private fun sceneFrame(q: Map<String, String>): Reply {
+        val d = Scenes.byId(q["id"].orEmpty()) ?: return bad("id=<scene>")
+        if (d.r18) return err("403 Forbidden", AdultGate.LOCKED)
+        val params = ScenePrefs(svc).params(d).toMutableList()
+        for ((k, v) in q) {
+            if (k in setOf("id", "seed", "token", "t", "w", "h", "lead")) continue
+            if (d.dropped(k)) continue
+            val i = d.index(k)
+            if (i < 0) return bad("$k: settings are ${d.settings.joinToString(",") { it.key }}")
+            val opts = d.settings[i].options
+            params[i] = opts.indexOf(v).takeIf { it >= 0 } ?: v.toIntOrNull()?.takeIf { it in opts.indices }
+                ?: return bad("$k=${opts.joinToString("|")}")
+        }
+        val lab = io.github.bogdanr.polyorama.agent.mood.MoodLab.start(svc)
+        val r = lab.sceneFrame(d, params, q["t"]?.toDoubleOrNull() ?: 10.0, q["seed"]?.toLongOrNull() ?: 7L,
+            q["w"]?.toIntOrNull() ?: 1280, q["h"]?.toIntOrNull() ?: 720, q["lead"]?.toDoubleOrNull() ?: 0.0)
+        return r.fold({ Reply("200 OK", it, "image/png") }, { err("422 Unprocessable Entity", it.message ?: "could not draw") })
     }
 
     /**

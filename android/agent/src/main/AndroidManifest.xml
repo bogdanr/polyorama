@@ -62,6 +62,9 @@
         <package android:name="io.github.bogdanr.polyorama.probe" />
         <package android:name="io.github.bogdanr.polyorama.remote" />
         <package android:name="io.github.bogdanr.polyorama.provisioner" />
+        <!-- HY450Radio: the factory Bluetooth-remote apps, checked without root. -->
+        <package android:name="com.htc.htcbluetoothremotecontrol" />
+        <package android:name="com.htc.btremote.receiver" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LEANBACK_LAUNCHER" />

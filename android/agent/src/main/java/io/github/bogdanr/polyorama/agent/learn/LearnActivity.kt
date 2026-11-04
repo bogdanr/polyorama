@@ -22,6 +22,7 @@ import io.github.bogdanr.polyorama.agent.launcher.Lang
 import io.github.bogdanr.polyorama.core.learn.Answer
 import io.github.bogdanr.polyorama.core.learn.Child
 import io.github.bogdanr.polyorama.core.learn.Composer
+import io.github.bogdanr.polyorama.core.learn.Explain
 import io.github.bogdanr.polyorama.core.learn.Format
 import io.github.bogdanr.polyorama.core.learn.Input
 import io.github.bogdanr.polyorama.core.learn.Item
@@ -226,19 +227,20 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
         if (now - lastTouch > IDLE_EXIT_MS && body?.anyone != true) act.finish()
     }
 
-    /** The Kinect: focus follows the lane under the child, a jump commits; Drumul follows the child along the line. */
+    /** The Kinect: focus follows the lane under the child, the head touching the card commits; Drumul follows the child along the line. */
     private fun kinect(now: Long) {
         val b = body ?: return
         if (!b.update()) { lanes?.lost(); return }
         val st = stage
         if (b.anyone) touchedByMove(b, now)
+        val touch = b.touched()
         if (st is Walk) {
             st.follow(b)
-            for (t in b.takeoffs()) st.jumped(t)
+            if (touch > 0) st.reached(touch)
             return
         }
         val centres = st.centres
-        if (centres.isEmpty()) { b.takeoffs(); return }
+        if (centres.isEmpty()) return
         val ln = lanes?.takeIf { lanesFor === st } ?: Lanes(FloatArray(centres.size - 1) { (centres[it] + centres[it + 1]) / 2 / b.pxPerM })
             .also { lanes = it; lanesFor = st; it.arm(now) }
         ln.move(b.xm, b.crouching, b.frameMs)
@@ -247,11 +249,72 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
             if (ln.focus >= 0) { st.focusTo(ln.focus, kinect = true); touched(now) }
         }
         st.dip = if (b.crouching) ln.focus else -1
-        for (t in b.takeoffs()) {
-            val k = ln.takeoff(t)
+        if (touch > 0) {
+            val k = ln.reach(touch)
             if (k >= 0) { touched(now); st.commit(k, Input.KINECT, now) }
         }
     }
+
+    /**
+     * The child's head under the card they stand under (owner, 2026-11-03): a dot in their colour that
+     * climbs with the head, and the card's lower edge as the target. Touching it answers. Shown only
+     * while the Kinect follows someone and a touch would count.
+     */
+    private fun reachMeter(c: Canvas, cx: Float, top: Float, accent: Int, ready: Boolean) {
+        val b = body ?: return
+        if (!ready || !b.present || b.reach.base.isNaN()) { meterShown = 0f; meterFrac = 0f; return }
+        meterShown = minOf(1f, meterShown + 0.12f)
+        val a = WallKit.ease(meterShown)
+        val rest = top + REACH_PX
+        val f = b.reach.frac
+        meterFrac += (f - meterFrac) * 0.6f
+        val y = rest - (rest - top) * meterFrac
+        // The way up: a faint track from the dot to the target.
+        kit.line.strokeWidth = 3f
+        kit.line.color = Design.withAlpha(Design.FAINT, a)
+        c.drawLine(cx, rest, cx, top, kit.line)
+        // The target: a short bar under the card, lit as the head nears it.
+        kit.line.strokeWidth = Design.STROKE
+        kit.line.color = Design.withAlpha(Design.mix(Design.DIM, accent, meterFrac), a)
+        c.drawLine(cx - 34f, top, cx + 34f, top, kit.line)
+        // The head.
+        kit.fill.color = Design.withAlpha(accent, a)
+        c.drawCircle(cx, y, REACH_R, kit.fill)
+    }
+
+    /** Under a card on the lanes: a touch would count now. */
+    private fun lanesReady(): Boolean {
+        val b = body ?: return false
+        val ln = lanes ?: return false
+        return ln.focus >= 0 && ln.ready(b.frameMs)
+    }
+
+    private fun cardMeter(c: Canvas, cardY: Float, accent: Int, ok: Boolean = true) {
+        val k = lanes?.focus ?: -1
+        val cs = stage.centres
+        if (k !in cs.indices) { meterShown = 0f; return }
+        reachMeter(c, cs[k], cardY + Design.CARD / 2 + REACH_GAP, accent, ok && lanesReady())
+    }
+
+    /**
+     * A wrong answer's calm screen: everything else fades out under a veil, only the explanation stays
+     * ([Explain.ms]), then the round fades back. 0 = none, 1 = only the explanation.
+     */
+    private class Calm {
+        var from = 0L
+        var to = 0L
+        fun start(now: Long) { from = now; to = 0 }
+        fun end(now: Long) { if (from > 0) { from = 0; to = now } }
+        val on get() = from > 0
+        fun level(now: Long): Float = when {
+            from > 0 -> WallKit.ease((now - from) / Design.PAGE_MS.toFloat())
+            to > 0 && now - to < Design.PAGE_MS -> 1 - WallKit.ease((now - to) / Design.PAGE_MS.toFloat())
+            else -> 0f
+        }
+    }
+
+    private var meterShown = 0f
+    private var meterFrac = 0f
 
     private var lastPx = Float.NaN
     private fun touchedByMove(b: LearnBody, now: Long) {
@@ -367,6 +430,7 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
                 kit.card(c, centres[i], CARD_Y, Design.accent(k.accent), glow.v[i], k.name, lift = if (dip == i) -6f else 0f, rest = Design.accent(k.accent))
             }
             val f = shown[focus]
+            cardMeter(c, CARD_Y, Design.accent(shown[lanes?.focus?.takeIf { it in shown.indices } ?: focus].accent))
             if (ringFrom > 0) {
                 val frac = (now - ringFrom).toFloat() / ringMs
                 kit.ring(c, centres[focus], CARD_Y, Design.CARD / 2 + 22f, frac, Design.accent(f.accent))
@@ -407,7 +471,7 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
     private inner class Sky(val kid: Child) : Stage() {
         override val name = "sky"
         val accent = Design.accent(kid.accent)
-        val skills: List<MathSkill> = learn?.log?.read { Composer.suggest(it.kids[kid.id], kid.grade) } ?: emptyList()
+        val skills: List<MathSkill> = learn?.log?.read { Composer.suggest(it.kids[kid.id], kid.grade, it.dayOf(System.currentTimeMillis())) } ?: emptyList()
         val stars: List<Pair<MathSkill, String>> = learn?.log?.read { p ->
             val k = p.kids[kid.id]
             val now = System.currentTimeMillis()
@@ -463,6 +527,7 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
             }
             if (skills.isEmpty()) return
             val f = skills[focus]
+            cardMeter(c, CARD_Y, accent)
             if (focus == 0 && ringFrom > 0 && now >= ringFrom) {
                 val frac = (now - ringFrom).toFloat() / COUNTDOWN_MS
                 kit.ring(c, centres[0], CARD_Y, Design.CARD / 2 + 22f, frac, accent)
@@ -553,8 +618,10 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
     }
 
     private fun log(kid: Child, skill: MathSkill, item: Item, given: String, ok: Boolean, askedAt: Long, attempt: io.github.bogdanr.polyorama.core.learn.Attempt, input: Input) {
-        learn?.answer(Answer(System.currentTimeMillis(), kid.id, skill.id, item.key, given, ok,
-            SystemClock.elapsedRealtime() - askedAt, skill.deadlineMs, attempt, input))
+        // A review item counts for its own skill, not the round's.
+        val own = MathSkill.of(item.skill) ?: skill
+        learn?.answer(Answer(System.currentTimeMillis(), kid.id, own.id, item.key, given, ok,
+            SystemClock.elapsedRealtime() - askedAt, own.deadlineMs, attempt, input))
     }
 
     /** Alege: a question, three cards; walk under one and jump, or ← → OK. */
@@ -578,6 +645,9 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
         var shownAt = askedAt
         val glow = Glow(3)
         val masteredBefore = learn?.log?.read { it.kids[kid.id]?.skill(skill.id)?.mastered == true } ?: false
+        val calm = Calm()
+        var exSolved = ""
+        var exHow = ""
 
         override fun draw(c: Canvas, now: Long) {
             if (nextAt in 1..now) { nextAt = 0; next(now) }
@@ -612,6 +682,7 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
                 kit.card(c, centres[k], PICK_CARD_Y, accent, glow.v[k], text, lift = lift(now - pickedAt).takeIf { k == picked } ?: (if (dip == k) -6f else 0f), dim = dim)
                 if ((phase == Phase.DEMO || phase == Phase.TRY) && k == STAR) kit.starShape(c, centres[k], PICK_CARD_Y, 40f, Design.mix(Design.TEXT, CardLook.ON_LIT, glow.v[k]))
             }
+            cardMeter(c, PICK_CARD_Y, accent, phase == Phase.ASK || phase == Phase.TRY)
             // The comet: a point flying from the card to its dot.
             if (cometFrom >= 0) {
                 val t = (now - cometAt).toFloat() / Design.COMET_MS
@@ -624,9 +695,18 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
             if (phase == Phase.DEMO) demo(c, now)
             if (msg.isNotEmpty()) {
                 kit.msg.color = if (msgStrong) Design.TEXT else Design.DIM
-                kit.fitted(c, msg, Design.W / 2, MSG_Y, kit.msg, Design.LABEL, Design.W - 2 * Design.SAFE)
+                kit.fitted(c, msg, Design.W / 2, PICK_MSG_Y, kit.msg, Design.LABEL, Design.W - 2 * Design.SAFE)
             } else if (phase == Phase.ASK) {
                 hint(c, now, if (body?.present == true) R.string.learn_hint_pick else R.string.learn_hint_remote)
+            }
+            // A wrong answer: only the worked way, alone on the wall.
+            val k = calm.level(now)
+            if (k > 0f) {
+                kit.veil(c, k)
+                kit.question.color = Design.withAlpha(Design.TEXT, k)
+                kit.fitted(c, exSolved, Design.W / 2, EXPLAIN_Y, kit.question, WallKit.QUESTION, Design.W - 2 * Design.SAFE)
+                kit.msg.color = Design.withAlpha(Design.TEXT, k)
+                kit.fitted(c, exHow, Design.W / 2, EXPLAIN_Y + 110f, kit.msg, Design.LABEL, Design.W - 2 * Design.SAFE)
             }
         }
 
@@ -641,7 +721,7 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
                 else -> (1 - (t - 4000) / 380f).coerceAtLeast(0f)
             }
             kit.ghost(c, gx, 590f, up, a)
-            if (t in 400..4500) { kit.msg.color = Design.DIM; c.drawText(context.getString(R.string.learn_hint_pick), Design.W / 2, MSG_Y, kit.msg) }
+            if (t in 400..4500) { kit.msg.color = Design.DIM; c.drawText(context.getString(R.string.learn_hint_pick), Design.W / 2, PICK_MSG_Y, kit.msg) }
             if (t > 4500) { phase = Phase.TRY; focus = -1; msg = context.getString(R.string.learn_find_star); msgStrong = false; arm() }
         }
 
@@ -694,8 +774,14 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
                 Round.Outcome.POINT -> { msg = ""; cometFrom = k; cometAt = now; flying = round.step.item; sfx.right(); nextAt = now + 1100 }
                 Round.Outcome.RIGHT_AGAIN -> { msg = context.getString(R.string.learn_exact); msgStrong = true; sfx.right(); nextAt = now + 1600 }
                 Round.Outcome.LEARNED -> { msg = context.getString(R.string.learn_know_now); msgStrong = true; sfx.right(); nextAt = now + 1600 }
-                Round.Outcome.MODEL -> { msg = context.getString(R.string.learn_how, item.how); msgStrong = true; sfx.look(); nextAt = now + 3400 }
-                Round.Outcome.SHOWN -> { msg = context.getString(R.string.learn_shown, item.solved); msgStrong = true; sfx.look(); nextAt = now + 2600 }
+                Round.Outcome.MODEL, Round.Outcome.SHOWN -> {
+                    msg = ""
+                    exSolved = item.solved
+                    exHow = context.getString(R.string.learn_how, item.how)
+                    calm.start(now)
+                    sfx.look()
+                    nextAt = now + Explain.ms(skill.format, item)
+                }
             }
             phase = if (ok) Phase.RIGHT else Phase.WRONG
         }
@@ -703,9 +789,10 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
         private fun next(now: Long) {
             if (round.shown == null) {
                 // The end of the try: the real questions begin.
-                phase = Phase.ASK; picked = -1; msg = ""; focus = -1; askedAt = now; shownAt = now; arm()
+                phase = Phase.ASK; picked = -1; msg = ""; focus = -1; askedAt = now; shownAt = now; firstMove = 0; arm()
                 return
             }
+            calm.end(now)
             val again = round.advance()
             if (!again) { finishRound(); return }
             phase = Phase.ASK; picked = -1; focus = -1; askedAt = now; shownAt = now; firstMove = 0
@@ -749,6 +836,7 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
         val prints = ArrayList<Int>()
         var line: Line? = null
         var lineFor = -1
+        val calm = Calm()
         val masteredBefore = learn?.log?.read { it.kids[kid.id]?.skill(skill.id)?.mastered == true } ?: false
 
         fun xOf(v: Number) = LINE_X0 + (LINE_X1 - LINE_X0) * (v.toFloat() - spec.lo) / (spec.hi - spec.lo)
@@ -764,9 +852,9 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
             l.value?.let { if (it != value) { value = it } }
         }
 
-        fun jumped(tMs: Long) {
+        fun reached(tMs: Long) {
             if (guess >= 0) return
-            val v = line?.takeoff(tMs) ?: return
+            val v = line?.reach(tMs) ?: return
             value = v
             commitValue(Input.KINECT, SystemClock.elapsedRealtime())
         }
@@ -778,6 +866,11 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
             header(c, kid, round, cur, -1)
             kit.question.color = Design.withAlpha(Design.TEXT, WallKit.ease((now - shownAt) / 180f))
             kit.fitted(c, item.prompt, Design.W / 2, 126f, kit.question, WallKit.QUESTION, 800f)
+            // Earlier jumps: faint footprints.
+            kit.fill.color = Design.withAlpha(accent, 0.35f)
+            for (v in prints) c.drawCircle(xOf(v), LINE_Y, 6f, kit.fill)
+            // A wrong answer: the rest fades, the line with the jump, the truth and the way stay.
+            kit.veil(c, calm.level(now))
             // The line, its ends and their numbers.
             kit.line.strokeWidth = Design.STROKE
             kit.line.color = Design.FAINT
@@ -788,9 +881,6 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
             kit.small.color = Design.DIM
             c.drawText("${spec.lo}", LINE_X0, LINE_Y + 62f, kit.small)
             c.drawText(if (spec.hi >= 10_000) String.format(java.util.Locale.US, "%,d", spec.hi).replace(',', '\u2009') else "${spec.hi}", LINE_X1, LINE_Y + 62f, kit.small)
-            // Earlier jumps: faint footprints.
-            kit.fill.color = Design.withAlpha(accent, 0.35f)
-            for (v in prints) c.drawCircle(xOf(v), LINE_Y, 6f, kit.fill)
             val at = if (guess >= 0) guess else value
             shownValue += (at - shownValue) * 0.35f
             if (guess >= 0) {
@@ -808,10 +898,14 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
             kit.fill.color = accent
             c.drawCircle(mx, LINE_Y - 50f, 10f, kit.fill)
             c.drawRoundRect(mx - 2f, LINE_Y - 34f, mx + 2f, LINE_Y + 22f, 2f, 2f, kit.fill)
+            reachMeter(c, mx, LINE_Y + REACH_GAP, accent, guess < 0 && line?.ready(body?.frameMs ?: 0L) == true)
             if (verdict.isNotEmpty()) {
                 kit.title.color = Design.TEXT
                 c.drawText(verdict, Design.W / 2, VERDICT_Y, kit.title)
-                if (how.isNotEmpty()) { kit.hint.color = Design.DIM; c.drawText(how, Design.W / 2, VERDICT_Y + 44f, kit.hint) }
+                if (how.isNotEmpty()) {
+                    kit.msg.color = Design.TEXT
+                    kit.fitted(c, how, Design.W / 2, VERDICT_Y + 64f, kit.msg, Design.LABEL, Design.W - 2 * Design.SAFE)
+                }
             } else if (prints.isEmpty()) {
                 hint(c, now, if (body?.present == true) R.string.learn_hint_walk else R.string.learn_hint_remote)
             }
@@ -840,11 +934,12 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
                 else -> R.string.learn_line_where
             })
             how = if (ok) "" else item.how
-            if (ok) sfx.right() else sfx.look()
-            nextAt = now + if (ok) 2000 else 2800
+            if (ok) sfx.right() else { sfx.look(); calm.start(now) }
+            nextAt = now + if (ok) 2000 else Explain.ms(skill.format, item)
         }
 
         private fun next(now: Long) {
+            calm.end(now)
             prints += guess
             if (!round.advance()) {
                 rounds++
@@ -919,15 +1014,22 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
     companion object {
         const val CARD_Y = 300f
         const val PICK_CARD_Y = 245f
-        const val LABEL_Y = 456f
-        const val HINT_Y = 540f
-        const val MSG_Y = 396f
+        /** Below the cards and the head dot's way up to them. */
+        const val LABEL_Y = 530f
+        const val HINT_Y = 620f
+        const val PICK_MSG_Y = 490f
+        /** A wrong answer's worked line, alone in the middle of the top band. */
+        const val EXPLAIN_Y = 300f
         const val VERDICT_Y = 420f
         const val LINE_X0 = 140f
         const val LINE_X1 = 1140f
         const val LINE_Y = 260f
         const val HOP_MS = 170L
         const val COUNTDOWN_MS = 8000L
+        /** The head dot: its target this far under the card, its way up, its size (design px). */
+        const val REACH_GAP = 30f
+        const val REACH_PX = 60f
+        const val REACH_R = 12f
         const val END_MS = 4500L
         const val HINT_AFTER_MS = 7000L
         const val ACTIVE_GAP_MS = 60_000L

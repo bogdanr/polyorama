@@ -64,6 +64,21 @@ class Lanes(private val edges: FloatArray) {
         return focus
     }
 
+    /**
+     * The head touched the target ([Reach]) at [tMs]: the lane chosen, or -1 (not settled, not armed,
+     * already answered). No stillness check: the child watched the dot climb, the touch is deliberate;
+     * only arriving in a lane and jumping at once ([DWELL_MS]) doesn't answer.
+     */
+    fun reach(tMs: Long): Int {
+        if (!armed || focus < 0) return -1
+        if (tMs - maxOf(focusSince, armedAt) < DWELL_MS) return -1
+        armed = false
+        return focus
+    }
+
+    /** True while a commit is possible (the dot is shown climbing only then). */
+    fun ready(tMs: Long): Boolean = armed && focus >= 0 && tMs - maxOf(focusSince, armedAt) >= DWELL_MS
+
     /** Nobody to follow (they left): no focus until they are back. */
     fun lost() {
         focus = -1; dip = false; n = 0

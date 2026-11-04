@@ -6,7 +6,7 @@ import io.github.bogdanr.polyorama.synth.Synth
 /**
  * Învățăm's sounds (plan learn-v1 §1.2): one quiet family on AMY's piano, its own synth slot (4), no
  * drum kit (it drones, see `PongSfx`). A tick when focus moves, a soft knock on a jump, a rising
- * pentatonic pair for right, one calm low note for "Uite cum" (never a buzzer), a chord at the end of
+ * pentatonic pair for right, two calm low notes, loud, for "Uite cum" (never a buzzer), a chord at the end of
  * a round. Sound is a nicety: nothing here may stop the wall.
  */
 class LearnSfx {
@@ -45,7 +45,11 @@ class LearnSfx {
         play("i4n79l0.6Z", 260, afterMs = 110)
     }
 
-    fun look() = play("i4n55l0.45Z", 420)
+    /** A wrong answer: two calm falling notes, loud enough to turn heads to the wall (owner, 2026-11-03), never a buzzer. */
+    fun look() {
+        play("i4n55l1.0Z", 380)
+        play("i4n50l1.0Z", 700, afterMs = 220)
+    }
 
     fun end() {
         play("i4n60l0.5Z", 700)
