@@ -77,7 +77,10 @@ class RoomService(private val svc: AgentService) {
     fun start() {
         svc.store.onChange { es ->
             val my = myRoom()
-            if (es.any { it.key == Keys.room(my) }) history.record(svc.store.doc.get(Keys.room(my)))
+            // History holds rooms that were kept: not every step inside a live tuning session (the owner
+            // toggled, reset and restored in one session and got a dozen entries, 2026-11-05). "Keep"
+            // records the session's result ([tuning]); "Revert" records nothing.
+            if (es.any { it.key == Keys.room(my) } && liveSession(my) == null) history.record(svc.store.doc.get(Keys.room(my)))
             if (es.any { it.key.startsWith(Keys.ROOM) || it.key.startsWith(Keys.POSE) || it.key.startsWith(Keys.MEMBER) || it.key.startsWith(Keys.ROOM_KEYSTONE) || it.key == Keys.ROOMS }) changed()
         }
         publishPose()
@@ -148,7 +151,8 @@ class RoomService(private val svc: AgentService) {
 
     /**
      * The projector moved on its own (sensor): its fine-tuning gets "check alignment" (plan v8
-     * D5.6). Nothing is corrected automatically.
+     * D5.6). Nothing is corrected automatically, nothing is dropped either: the picture and the
+     * projector's keystone keep the alignment until the owner accepts or changes it ([Mapping.inUse]).
      */
     private fun bumped() {
         val me = svc.store.unitId
@@ -236,7 +240,7 @@ class RoomService(private val svc: AgentService) {
     /** No whole-picture pin of the owner's on this unit (faces only, or nothing): the tilt sensor squares the picture. */
     private fun squaring(g: Geometry, mapping: io.github.bogdanr.polyorama.core.room.Mapping): Boolean {
         val me = svc.store.unitId
-        val tuned = mapping.alignment(g, me, keystone().ifEmpty { null }) == io.github.bogdanr.polyorama.core.room.Alignment.FINE_TUNED
+        val tuned = mapping.inUse(g, me, keystone().ifEmpty { null })
         val pin = mapping.calib(me)?.takeIf { tuned }?.pin(io.github.bogdanr.polyorama.core.room.Pin.WHOLE)
         return pin == null || pin.pts == Warp.wholePin(0).pts
     }
@@ -620,6 +624,12 @@ class RoomService(private val svc: AgentService) {
             "tune" -> Advanced.tune(cur, g, u ?: return Edit(null, "unit"), a["on"] != "0", keystoneOf(u).orEmpty())
             "accept" -> Advanced.accept(cur, g, u ?: return Edit(null, "unit"), keystoneOf(u).orEmpty())
             "corner" -> Advanced.moveCorner(cur, g, u ?: return Edit(null, "unit"), a["index"]?.toIntOrNull() ?: -1, pt() ?: return Edit(null, "x, y"), keystoneOf(u).orEmpty())
+            "corners" -> {
+                // TL, TR, BR, BL: "x0,y0,x1,y1,x2,y2,x3,y3" (panel 0..1)
+                val v = a["c"].orEmpty().split(',').mapNotNull { it.trim().toDoubleOrNull() }
+                if (v.size != 8) return Edit(null, "c: 8 numbers (TL, TR, BR, BL)")
+                Advanced.setCorners(cur, g, u ?: return Edit(null, "unit"), (0 until 4).map { Pt(v[2 * it], v[2 * it + 1]) }, keystoneOf(u).orEmpty())
+            }
             "corners_reset" -> Advanced.resetCorners(cur, u ?: return Edit(null, "unit"))
             "advanced_clear" -> { history.keep(cur.encode(), "before start over"); Advanced.clear(cur) }
             // "Apply to my room" from the Planner (overlaps-objects L3): Easy spots + Advanced seeds
@@ -640,7 +650,7 @@ class RoomService(private val svc: AgentService) {
                 if (r.spots.isEmpty() || r.spots.any { !Room.validUnit(it.unitId) }) return Edit(null, "room: an encoded room")
                 r
             }
-            else -> return Edit(null, "op: place|move|rotate|unpin|swap|reset|restore|history|feature_add|feature_place|feature_remove|feature_point|feature_oval|feature_label|face_role|face_grid|grid_point|face_flatten|tune|accept|corner|corners_reset|advanced_clear|planner|planner_stage|layout_simple|layout_detailed")
+            else -> return Edit(null, "op: place|move|rotate|unpin|swap|reset|restore|history|feature_add|feature_place|feature_remove|feature_point|feature_oval|feature_label|face_role|face_grid|grid_point|face_flatten|tune|accept|corner|corners|corners_reset|advanced_clear|planner|planner_stage|layout_simple|layout_detailed")
         } } catch (e: Advanced.Refused) { return Edit(null, e.message) }
         if (op == "planner_stage") {
             // A linked plan is still a draft. Projection is changed only by an explicit live
@@ -741,6 +751,7 @@ class RoomService(private val svc: AgentService) {
         }
         setup(false, null, room = room)
         svc.store.put(workKey(room, "tuning"), null, "live tuning $action by $who")
+        if (action == "keep") history.record(svc.store.doc.get(Keys.room(room)))
         return null
     }
 

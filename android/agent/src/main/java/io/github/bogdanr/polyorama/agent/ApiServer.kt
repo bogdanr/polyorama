@@ -623,6 +623,23 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "POST" && p == "/api/dev/adult/pin-reset" -> { svc.adult.resetPin(caller ?: "?"); ok("ok" to true) }
             m == "POST" && p == "/api/dev/home" -> ok("result" to HomeRole.repairNow(svc), "home" to HomeRole.resolved(svc))
             m == "POST" && p == "/api/dev/install" -> ok(Dev.install(svc, q["url"].orEmpty(), q["timeout_s"]?.toLongOrNull() ?: 60))
+            // Camera keystone / autofocus bring-up (HY450 camera, plan camera-keystone-focus CK6). See camkey/CamDev.kt.
+            m == "GET" && p == "/api/dev/camera/info" -> Reply("200 OK", io.github.bogdanr.polyorama.agent.camkey.CamDev.info(), "text/plain")
+            m == "POST" && p == "/api/dev/camera/run" -> ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.CamDev.run(svc,
+                q["patterns"].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() },
+                (q["skip"]?.toIntOrNull() ?: 4).coerceIn(0, 60), (q["n"]?.toIntOrNull() ?: 2).coerceIn(1, 60),
+                q["exposure"]?.toIntOrNull(), q["keep"] == "1")) + "\n")
+            m == "POST" && p == "/api/dev/camera/measure" -> ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.CamDev.measure(svc,
+                (q["skip"]?.toIntOrNull() ?: 0).coerceIn(0, 30), (q["n"]?.toIntOrNull() ?: 1).coerceIn(1, 30), q["exposure"]?.toIntOrNull(), q["keep"] == "1")) + "\n")
+            m == "POST" && p == "/api/dev/camera/kinect" -> ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.KinectRun.run(svc, q["exposure"]?.toIntOrNull())) + "\n")
+            // Auto align (web, phone app, projector menu): measure, level by the room's lines, largest level picture.
+            m == "GET" && p == "/api/align/auto" -> ok(Json.write(Json.obj("available" to (io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.unavailable(svc) == null),
+                "why_not" to io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.unavailable(svc), "running" to io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.running,
+                "last" to io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.result(svc))) + "\n")
+            m == "POST" && p == "/api/align/auto" -> ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.run(svc, q["apply"] != "0", caller ?: "web")) + "\n")
+            m == "GET" && p == "/api/dev/camera/frame" -> io.github.bogdanr.polyorama.agent.camkey.CamDev.frame(svc, q["name"].orEmpty())
+                ?.let { Reply("200 OK", it, "image/x-portable-graymap") } ?: err("404 Not Found", "no such frame")
+            m == "POST" && p == "/api/dev/camera/hide" -> { io.github.bogdanr.polyorama.agent.camkey.PatternOverlay.hide(); ok("ok" to true) }
             m == "GET" && p == "/api/presets" -> ok(Json.write(svc.presets.json()) + "\n")
             m == "GET" && p == "/api/presets/book" -> Reply("200 OK", Presets.encode(svc.presets.book), "text/plain")
             m == "POST" && p == "/api/presets" -> setPresets(q["presets"])

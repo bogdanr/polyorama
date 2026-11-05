@@ -273,8 +273,13 @@ class MappingTest {
         assertNull(Warp.keystoneTarget(geo(out), out.mapping, u1)) // beyond the panel: ours only
         val bent = r.copy(mapping = r.mapping.with(r.mapping.calib(u1)!!.withPin(r.mapping.calib(u1)!!.pin(Pin.WHOLE)!!.regrid(2, 2))))
         assertNull(Warp.keystoneTarget(geo(bent), bent.mapping, u1)) // a grid: ours only
-        val stale = Warp.keystoneTarget(geo(r), r.mapping.copy(calibs = r.mapping.calibs.map { it.copy(bumped = true) }), u1)
-        assertNull(stale)
+        // Moved (tilt sensor): "check alignment", but the corners stay on the projector (p4, 2026-11-05).
+        val moved = r.mapping.copy(calibs = r.mapping.calibs.map { it.copy(bumped = true) })
+        assertEquals(Alignment.STALE, moved.alignment(geo(r), u1))
+        assertEquals(trapezoid, Warp.keystoneTarget(geo(r), moved, u1))
+        assertNotNull(Warp.mesh(geo(r), moved, u1, 32, 18))
+        // The OEM keystone changed under it: no longer ours to write.
+        assertNull(Warp.keystoneTarget(geo(r), r.mapping.copy(calibs = r.mapping.calibs.map { it.copy(keystone = "a") }), u1, "b"))
     }
 
     @Test

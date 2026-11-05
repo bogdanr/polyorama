@@ -2091,7 +2091,7 @@
     <string name="relax_col_when">when</string>
     <string name="relax_col_min">minutes</string>
     <!-- HY450 keystone off, projector position, focus (plan hy450-keystone-off-v1) -->
-    <string name="note_autofocus">HY450: refocuses with its camera after the projector moves.</string>
+    <string name="note_autofocus">The projector\'s own autofocus, after it is moved.</string>
     <string name="pj_title">Projector position</string>
     <string name="pj_hint">Move the projector until the picture fills the wall. Tilt and roll follow it live.</string>
     <string name="pj_tilt">Tilt</string>
@@ -2113,7 +2113,20 @@
     <string name="pj_ks_black">Turning keystone off restarts the display: the picture goes black for about 20 seconds.</string>
     <string name="pj_focus">Focus</string>
     <string name="pj_focus_hint">Press and hold to keep turning.</string>
-    <string name="pj_autofocus">Autofocus</string>
+    <string name="pj_autofocus">Refocus after moving</string>
+    <string name="pj_position">Position</string>
+    <string name="pj_picture">Picture</string>
+    <string name="pj_auto_align">Auto align</string>
+    <string name="pj_aligning">Measuring… (about 20 s)</string>
+    <string name="pj_align_hint">Measures the wall and makes the picture the largest level rectangle the projector can light.</string>
+    <string name="pj_align_kinect">Needs the Kinect for now; the projector camera alone after a one-time calibration.</string>
+    <string name="pj_align_nocam">This projector has no camera.</string>
+    <string name="pj_align_done">Picture aligned: %1$s</string>
+    <string name="pj_align_none">Not measured yet. Auto align measures it.</string>
+    <string name="pj_level_room">Level with the room\'s lines</string>
+    <string name="pj_level_gravity">Level by gravity</string>
+    <string name="pj_align_applied">aligned %1$s</string>
+    <string name="pj_align_measured">measured %1$s</string>
     <string name="web_keystone_auto_hint_hy450">Auto: the camera squares the picture after every move. Keystone off: the full picture, for calibrating by hand.</string>
     <string name="setup_title">Room setup</string>
     <string name="setup_hint">Name your projectors. Choose where each picture belongs.</string>

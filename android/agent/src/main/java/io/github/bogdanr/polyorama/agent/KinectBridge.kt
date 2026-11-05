@@ -100,6 +100,14 @@ class KinectBridge(private val svc: AgentService) {
 
     val enabled get() = prefs.getBoolean("kinect_enabled", true)
 
+    /**
+     * A Kinect is plugged in and seen by the :kinect process (its last answer; kept while that
+     * process doesn't answer). The wall effects (body lab, costumes, ...) need it: without one they
+     * drew an empty body layer, and the setting that turns them off is on the Kinect card, which the
+     * web UI hides without a Kinect (p4, 2026-11-05).
+     */
+    @Volatile var present = false; private set
+
     /** The camera export is on: the stream routes answer, and a connected client keeps the Kinect open. */
     val cameraOn get() = enabled && prefs.getBoolean(CAMERA, false)
 
@@ -270,6 +278,11 @@ class KinectBridge(private val svc: AgentService) {
                 val r = call("GET", "/state", 3000)
                 val s = if (r.ok) runCatching { JSONObject(r.text) }.getOrNull() else null
                 last = s; lastAt = SystemClock.elapsedRealtime()
+                if (s != null && s.optBoolean("present") != present) {
+                    present = s.optBoolean("present")
+                    AgentLog.add("kinect: ${if (present) "connected" else "not connected"}")
+                    try { svc.kinectFx.settingsChanged() } catch (_: UninitializedPropertyAccessException) {} // fx.start() reads it
+                }
                 if (s != null && s.optBoolean("present")) { reconcile(s); autoMount(s) }
                 busy = s != null && (s.optBoolean("open") || s.optInt("viewer_s") > 0)
                 zones(s)

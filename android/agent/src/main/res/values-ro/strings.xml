@@ -2077,7 +2077,7 @@
     <string name="relax_col_when">când</string>
     <string name="relax_col_min">minute</string>
     <!-- HY450 keystone off, projector position, focus (plan hy450-keystone-off-v1) -->
-    <string name="note_autofocus">HY450: refocalizează cu camera după ce proiectorul e mutat.</string>
+    <string name="note_autofocus">Focalizarea automată proprie a proiectorului, după ce e mutat.</string>
     <string name="pj_title">Poziția proiectorului</string>
     <string name="pj_hint">Mută proiectorul până când imaginea umple peretele. Înclinarea și rotirea se actualizează pe loc.</string>
     <string name="pj_tilt">Înclinare</string>
@@ -2099,7 +2099,20 @@
     <string name="pj_ks_black">Oprirea keystone repornește afișajul: imaginea se înnegrește cam 20 de secunde.</string>
     <string name="pj_focus">Focalizare</string>
     <string name="pj_focus_hint">Ține apăsat ca să continue.</string>
-    <string name="pj_autofocus">Focalizare automată</string>
+    <string name="pj_autofocus">Refocalizare după mutare</string>
+    <string name="pj_position">Poziție</string>
+    <string name="pj_picture">Imagine</string>
+    <string name="pj_auto_align">Aliniere automată</string>
+    <string name="pj_aligning">Se măsoară… (cam 20 s)</string>
+    <string name="pj_align_hint">Măsoară peretele și face imaginea cel mai mare dreptunghi drept pe care îl poate lumina proiectorul.</string>
+    <string name="pj_align_kinect">Deocamdată are nevoie de Kinect; doar cu camera proiectorului după o calibrare unică.</string>
+    <string name="pj_align_nocam">Proiectorul acesta nu are cameră.</string>
+    <string name="pj_align_done">Imagine aliniată: %1$s</string>
+    <string name="pj_align_none">Nemăsurată încă. Alinierea automată o măsoară.</string>
+    <string name="pj_level_room">Dreaptă după liniile camerei</string>
+    <string name="pj_level_gravity">Dreaptă după gravitație</string>
+    <string name="pj_align_applied">aliniată la %1$s</string>
+    <string name="pj_align_measured">măsurată la %1$s</string>
     <string name="web_keystone_auto_hint_hy450">Automat: camera îndreaptă imaginea după fiecare mutare. Keystone oprit: imaginea întreagă, pentru calibrare manuală.</string>
     <string name="setup_title">Configurarea camerei</string>
     <string name="setup_hint">Denumește proiectoarele. Alege unde apare fiecare imagine.</string>

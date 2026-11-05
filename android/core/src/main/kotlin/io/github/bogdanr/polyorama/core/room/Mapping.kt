@@ -324,6 +324,16 @@ data class Mapping(val features: List<Feature> = emptyList(), val calibs: List<C
         return Alignment.FINE_TUNED
     }
 
+    /**
+     * The fine-tuning is still drawn (and still the projector's keystone): fine-tuned, or stale only
+     * because the tilt sensor saw the projector move. A move asks for a look ("Looks right" or a new
+     * drag); dropping the alignment meanwhile left a flat, uncorrected picture (p4, 2026-11-05).
+     */
+    fun inUse(g: Geometry, unitId: String, keystoneNow: String? = null): Boolean {
+        val c = calib(unitId) ?: return false
+        return (if (c.bumped) with(c.copy(bumped = false)) else this).alignment(g, unitId, keystoneNow) == Alignment.FINE_TUNED
+    }
+
     /** One line in plain words for both screens (plan v8 D5.3), e.g. "2 surface, box · fine-tuned: 3". */
     fun summary(g: Geometry, numberOf: Map<String, Int>): String {
         val parts = mutableListOf<String>()
@@ -583,7 +593,7 @@ object Warp {
      */
     fun mesh(g: Geometry, m: Mapping, unitId: String, panelW: Int, panelH: Int, keystoneNow: String? = null, force: Boolean = false, projector: List<Pt>? = null, squared: Boolean = false): FloatArray? {
         val spot = g.room.spot(unitId) ?: return null
-        val tuned = m.alignment(g, unitId, keystoneNow) == Alignment.FINE_TUNED
+        val tuned = m.inUse(g, unitId, keystoneNow)
         val calib = if (tuned) m.calib(unitId) else null
         val faces = facesOn(g, m, unitId).take(MAX_FACES)
         // The projector's own keystone already bends the panel ([projector], set by us): draw
@@ -649,7 +659,7 @@ object Warp {
      */
     fun keystoneTarget(g: Geometry, m: Mapping, unitId: String, keystoneNow: String? = null): List<Pt>? {
         val spot = g.room.spot(unitId) ?: return null
-        if (spot.rotation != 0 || m.alignment(g, unitId, keystoneNow) != Alignment.FINE_TUNED) return null
+        if (spot.rotation != 0 || !m.inUse(g, unitId, keystoneNow)) return null
         val pin = m.calib(unitId)?.pin(Pin.WHOLE) ?: return null
         if (pin.cols != 1 || pin.rows != 1) return null
         val q = pin.corners
@@ -667,7 +677,7 @@ object Warp {
     fun mayBeSquared(g: Geometry, m: Mapping, unitId: String, projector: List<Pt>, keystoneNow: String? = null): Boolean {
         val spot = g.room.spot(unitId) ?: return false
         if (spot.rotation != 0) return false
-        val pin = m.calib(unitId)?.takeIf { m.alignment(g, unitId, keystoneNow) == Alignment.FINE_TUNED }?.pin(Pin.WHOLE)
+        val pin = m.calib(unitId)?.takeIf { m.inUse(g, unitId, keystoneNow) }?.pin(Pin.WHOLE)
         if (pin != null && pin.pts != wholePin(0).pts) return false
         val undo = Homography.inverse(projector) ?: return false
         return facesOn(g, m, unitId).all { (_, f) ->
@@ -872,6 +882,18 @@ object Advanced {
         val r = tune(room, g, unitId, true, keystone)
         val c = r.mapping.calib(unitId)!!
         return r.copy(mapping = r.mapping.with(c.withPin(pin.moved(index, q)).copy(ref = Mapping.ref(g, unitId), bumped = false)))
+    }
+
+    /**
+     * All four corners of the whole picture at once ([q]: TL, TR, BR, BL, panel 0..1), e.g. from the
+     * camera's auto keystone: one edit, one undo step, never a half-moved picture.
+     */
+    fun setCorners(room: Room, g: Geometry, unitId: String, q: List<Pt>, keystone: String): Room {
+        if (q.size != 4) throw Refused("corners: 4 points (TL, TR, BR, BL)")
+        val r = tune(room, g, unitId, true, keystone)
+        val c = r.mapping.calib(unitId)!!
+        val pts = q.map { Pt(it.x.coerceIn(-0.5, 1.5), it.y.coerceIn(-0.5, 1.5)) }
+        return r.copy(mapping = r.mapping.with(c.withPin(Pin.of(Pin.WHOLE, pts)).copy(ref = Mapping.ref(g, unitId), bumped = false)))
     }
 
     /** The whole picture is square again. */

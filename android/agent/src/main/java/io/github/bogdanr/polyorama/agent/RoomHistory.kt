@@ -27,8 +27,15 @@ class RoomHistory(private val file: File) {
     @Synchronized
     fun record(text: String?) {
         if (text.isNullOrBlank() || text == last) return
+        // Back to a room already in the list (toggled back, restored): no second copy.
+        val body = text.trimEnd()
+        if (entries.any { same(it.text, body) }) { last = text; return }
         add(text, "")
     }
+
+    /** Same room apart from its revision counter (every save bumps `rev`). */
+    private fun same(a: String, b: String): Boolean = strip(a) == strip(b)
+    private fun strip(t: String) = io.github.bogdanr.polyorama.core.text.FastText.lines(t).filterNot { it.startsWith("rev ") }.joinToString("\n")
 
     /** An explicit copy, e.g. right before "Start over". */
     @Synchronized

@@ -34,6 +34,17 @@ android {
 
     lint { targetSdk = 30; abortOnError = false }
 
+    // The HY450's built-in camera over V4L2 (camera keystone + autofocus, `src/main/cpp/pcam.c`).
+    ndkVersion = "26.3.11579264"
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+            // Native staging off the source tree, like :kinect (AGENTS.md: build outputs on DATA).
+            (rootProject.extra["hy300BuildDir"] as String?)?.let { buildStagingDirectory = file("$it/agent-cxx") }
+        }
+    }
+
     // The launcher picks its language itself (Settings, /api/launcher?lang=), not from the
     // system locale: a Play Store bundle must keep every language in the install.
     bundle { language { enableSplit = false } }

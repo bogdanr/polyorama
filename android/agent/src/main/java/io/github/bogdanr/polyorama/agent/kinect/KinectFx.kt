@@ -214,7 +214,8 @@ class KinectFx(private val svc: AgentService) {
     fun settingsChanged() {
         val k = svc.kinect
         val enabled = k.enabled
-        mode = if (enabled) InteractiveMode.of(k.fx("kinect_interactive")) else InteractiveMode.OFF
+        // No Kinect plugged in: no wall effect (the choice is kept and comes back with the Kinect).
+        mode = if (enabled && k.present) InteractiveMode.of(k.fx("kinect_interactive")) else InteractiveMode.OFF
         gesturesOn = enabled && k.fx("kinect_gestures") == "true"
         presenceOn = enabled && k.fx("kinect_presence") == "true"
         costumeAll = k.fx("kinect_costume_all") == "true"

@@ -46,6 +46,12 @@ export function Setup(props) {
     const s=checked(await post('/api/room/tuning',{action:'resume',session:session.session,source:query?.get('source')==='plan'?'draft':'current'}))
     setSession(s); setResumed(true); setTuningSession(s.session); return !!s.active
   })
+  // "Check alignment" after a move: the picture kept its alignment; this says it still fits (inside a session too).
+  const acceptAlignment = () => run(async () => {
+    if (session?.active && !resumed && !(await resumeSession())) return
+    checked(await post('/api/room', { op: 'accept', unit: p.unit_id }))
+    await controller.current?.reload(); dispatchEvent(new Event('polyorama-room'))
+  })
   const rename = () => run(async () => {
     checked(await post(memberPath(p.unit_id, '/api/settings?' + q({ name: name.trim() }))))
     setLastMeta({kind:'name',unit:p.unit_id,label:name.trim(),before:p.name,after:name.trim()})
@@ -84,7 +90,7 @@ export function Setup(props) {
       ${p && html`<section class="setupidentity"><div class="mediaheading"><h2 style=${'color:' + accentVar(p.number - 1)}>${p.number} · ${p.name}</h2><div class="row"><button class="btn small" onClick=${()=>setRenaming(!renaming)}>${t('setup_rename')}</button><button class="btn small" aria-label=${t('setup_identify')} disabled=${!p.online || saving} onClick=${() => run(async () => { const r = await post('/api/actions/run?' + q({ id: 'identify', target: 'unit:' + p.unit_id })); if (!r?.ok) throw new Error(r?.error || r?.result); })}><${Icon} name="IDENTIFY" size=${16}/> <span class="identifylong">${t('setup_identify')}</span><span class="identifyshort">${t('setup_identify_short')}</span></button></div></div>
         ${renaming && html`<form class="setupname" onSubmit=${e => { e.preventDefault(); rename() }}><label class="f">${t('web_name')}<input aria-label=${t('web_name')} value=${name} maxlength="40" onInput=${e => setName(e.target.value)} disabled=${saving || !p.online}/></label><button class="btn small" disabled=${saving || !p.online || !name.trim() || name.trim() === p.name}>${t('web_save')}</button><button type="button" class="btn small" disabled=${name === p.name} onClick=${() => {setName(p.name);setRenaming(false)}}>${t('web_cancel')}</button></form><p class="muted small">${t('setup_name_hint')}</p>`}
         <div class="setup-room-assign"><label class="f">${t('web_room')}<select aria-label=${t('web_room')} value=${roomId} disabled=${saving || session?.active} title=${session?.active ? t('setup_assignment_locked') : ''} onChange=${e => assign(e.target.value)}>${(rooms?.rooms || []).map(r => html`<option value=${r.id}>${r.name}</option>`)}</select></label>${session?.active && html`<small class="muted">${t('setup_assignment_locked')}</small>`}</div>
-        ${p.alignment === 'stale' && html`<div class="medianotice">${t('setup_needs_alignment')} · <button class="btn small" onClick=${() => go('align')}>${t('setup_align')}</button></div>`}
+        ${p.alignment === 'stale' && html`<div class="medianotice">${t('adv_stale_hint')} <button class="btn small primary" disabled=${saving} onClick=${acceptAlignment}>${t('adv_accept')}</button>${view !== 'align' && html` <button class="btn small" onClick=${() => go('align')}>${t('setup_align')}</button>`}</div>`}
       </section>`}
       <${Seg} value=${view} onChange=${v => go(v)} options=${[['pictures',t('setup_pictures')],['physical',t('setup_physical')],['align',t('setup_adjust')]]}/>
       ${p && view === 'pictures' && html`<div class="setupplacement"><p class="muted small">${t('setup_live')}</p><${RoomDetails} p=${p} name=${p.name} busy=${busy || saving} edit=${args => controller.current?.edit(args)}/></div>`}
