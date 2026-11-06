@@ -1,0 +1,18 @@
+{
+ "id": "cyrus",
+ "mesh": "/mnt/nvme0n1p6/hy300/archeology/src/cyrus/model.glb",
+ "albedo": "rebake",
+ "height_cm": 10,
+ "yaw_fit": 0,
+ "orient": "keep",
+ "bake": {
+  "tris": 25000,
+  "px": 4096
+ },
+ "source": {
+  "site": "sketchfab",
+  "uid": "f8d0a48f63f44bb49323b623853f6592",
+  "author": "artfletch (British Museum)",
+  "licence": "CC BY 4.0"
+ }
+}

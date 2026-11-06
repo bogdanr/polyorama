@@ -114,6 +114,11 @@ sealed class Effect {
      * [Catalog.AMBIENT]), with its remembered settings. The agent does it.
      */
     data class Start(val id: String) : Effect()
+    /**
+     * An arrow while a scene that handles its own arrows runs, strip closed (archaeology: turn
+     * and zoom the artefact). [repeat] counts the auto-repeats of a held key. Changes no state.
+     */
+    data class SceneKey(val key: Key, val repeat: Int) : Effect()
 }
 
 /**
@@ -294,14 +299,18 @@ object Nav {
         val def = if (s.overlay == Overlay.SCENE) Scenes.byId(s.scene) else null
         if (s.overlay == Overlay.SCENE && def == null) return menu() // unknown scene: the menu
         if (p.key == Key.HOME) return menu()
-        if (p.repeat != 0) return none
         val n = def?.settings?.size ?: 0
+        // Archaeology (plan archeology v1): the arrows turn and zoom the artefact, held keys too.
+        if (def?.id == Scenes.ARCHEOLOGY.id && s.strip !in 0 until n &&
+            (p.key == Key.LEFT || p.key == Key.RIGHT || p.key == Key.UP || p.key == Key.DOWN)
+        ) return Result(s, Effect.SceneKey(p.key, p.repeat), changed = false)
+        if (p.repeat != 0) return none
         if (def != null && s.strip in 0 until n) {
             val params = def.normalize(s.params)
             fun change(d: Int): Result {
                 val st = def.settings[s.strip]
                 var v = params[s.strip]
-                do v += d while (v in st.options.indices && Scenes.skipOption(def, st.key, st.options[v]))
+                do v += d while (v in st.options.indices && Scenes.skipOption(def, st.key, st.options[v], params))
                 if (v !in st.options.indices) return none
                 return if (v == params[s.strip]) none else Result(w(paced(s, def, params.toMutableList().also { it[s.strip] = v }, p.tMs)))
             }

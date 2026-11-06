@@ -940,7 +940,10 @@ class HomeActivity : Activity(), Cluster.Listener {
         }
         val params = def.normalize(s.params)
         scenePrefs.save(def, params)
-        val snap = placed(SceneView.Snap(def, s.seed, s.sceneT0, params, me, wallsN, pace = s.pace))
+        // Archaeology: this wall's own artefact (ArchWalls); the strip keeps the active wall's.
+        val shown = if (def.id == io.github.bogdanr.polyorama.core.scene.Scenes.ARCHEOLOGY.id)
+            io.github.bogdanr.polyorama.core.archeology.ArchWalls.paramsFor(params, s.picks, me) else params
+        val snap = placed(SceneView.Snap(def, s.seed, s.sceneT0, shown, me, wallsN, pace = s.pace))
         // The menu is open on this wall over what runs: the scene surface is above the launcher
         // window, so it steps aside (sound on) until Back/OK closes the menu.
         if (covered) {
@@ -950,7 +953,9 @@ class HomeActivity : Activity(), Cluster.Listener {
         }
         scene.play(snap)
         strip.def = def
-        strip.params = params
+        // This wall's artefact: the same as the state's once it writes (a wall that just became
+        // active by another one dropping out shows its own before its first press).
+        strip.params = shown
         strip.selected = if (activeMe) s.strip else -1
         strip.accent = Design.accent(me)
         if (sceneShown != s.sceneT0) {
@@ -1204,6 +1209,10 @@ class HomeActivity : Activity(), Cluster.Listener {
             is Effect.Settings -> external(settingsIntent())
             is Effect.Activate -> menu.rows.getOrNull(e.page)?.getOrNull(e.card)?.let { act(it) }
             is Effect.Start -> startItem(e.id)
+            is Effect.SceneKey -> {
+                io.github.bogdanr.polyorama.agent.archeology.ArchInput.key(e.key, e.repeat)
+                scene.wake() // the still artefact draws 5 frames a second: start the turn at once
+            }
         }
     }
 

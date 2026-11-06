@@ -392,6 +392,10 @@ object SettingsRegistry {
         // joins the home it finds on the LAN without a code. Off = the code on the wall is required.
         SettingDef("cluster_auto_join", C, SettingDef.Type.BOOL, "cluster", "true", note = "note_cluster_auto_join",
             category = S, section = Section.ACCESS, order = 30),
+        // Updates plan v1: which channel of updates/latest.json (R2) the walls follow. Rooted walls
+        // install by themselves (beta 24 h, prod 7 days after publishing, when idle); others ask.
+        SettingDef("updates", C, E, "updates", "prod", listOf("prod", "beta", "off"), note = "note_updates",
+            category = S, section = Section.MAINTENANCE, order = 20),
     )
 
     /**
@@ -456,7 +460,7 @@ object SettingsRegistry {
         "immich_url" to "Photo server", "art_cache_mb" to "Offline art",
         "frigate_url" to "Frigate server", "frigate_camera" to "Frigate camera name",
         // System
-        "cluster_auto_join" to "Join automatically",
+        "cluster_auto_join" to "Join automatically", "updates" to "Automatic updates",
     )
 
     fun byKey(key: String): SettingDef? = byKey[key]

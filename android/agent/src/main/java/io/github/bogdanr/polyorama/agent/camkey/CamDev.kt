@@ -34,6 +34,12 @@ object CamDev {
         val rows = mutableListOf<Json.Obj>()
         try {
             for (name in names) {
+                if (name == "live") { // the wall as it is: no pattern
+                    PatternOverlay.hide(); Thread.sleep(250); ProjectorCamera.flush()
+                    val f = ProjectorCamera.grab(skip, n).getOrElse { return Json.obj("error" to it.message) }
+                    File(dir(ctx), "live.pgm").writeBytes(ProjectorCamera.pgm16(f))
+                    rows += Json.obj("name" to name, "grab_ms" to f.ms); continue
+                }
                 val luma = Patterns.named(name, w, h) ?: return Json.obj("error" to "unknown pattern $name")
                 val tb = System.currentTimeMillis()
                 val bmp = PatternOverlay.bitmap(luma, w, h)

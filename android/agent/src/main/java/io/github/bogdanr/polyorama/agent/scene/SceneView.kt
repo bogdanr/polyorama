@@ -94,7 +94,9 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
 
     init {
         setEGLContextClientVersion(3)
-        setEGLConfigChooser(8, 8, 8, 0, 0, 0)
+        // Depth 16 (archaeology draws its meshes straight into the wall's surface): on a tiled GPU it
+        // stays on chip and is dropped at each swap, no other scene enables the depth test.
+        setEGLConfigChooser(8, 8, 8, 0, 16, 0)
         holder.setFormat(PixelFormat.OPAQUE)
         setZOrderOnTop(true) // must be set before the surface exists
         preserveEGLContextOnPause = true
@@ -104,6 +106,9 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
     }
 
     private var playT0 = Long.MIN_VALUE
+
+    /** A frame now, not at the still scene's slow pace (a remote key on the artefact). */
+    fun wake() = renderer.wake()
 
     fun play(s: Snap) {
         if (snap?.t0Ms != s.t0Ms || snap?.def?.id != s.def?.id) renderer.wake()
@@ -209,7 +214,9 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
             // Varmints: 20 fps is enough for a slow walk on the wall.
             "varmints" to 20,
             // Travellers: thin moving points step visibly at 20; 30 is cheap (one draw call).
-            "travellers" to 30)
+            "travellers" to 30,
+            // Archaeology: 30 while it turns; a still artefact asks for 5 (ArcheologyDraw.wantFps).
+            "archeology" to 30)
         const val HOT_C = 82
         const val THERMAL_EVERY_NS = 5_000_000_000L
     }
@@ -286,6 +293,7 @@ internal fun labSceneDraw(ctx: Context, id: String): SceneDraw? = when (id) {
     "constellation" -> ConstellationDraw(ctx)
     "jungle" -> io.github.bogdanr.polyorama.agent.scene.flora.FloraDraw(ctx)
     "travellers" -> TravellersDraw()
+    "archeology" -> ArcheologyDraw(ctx, sync = true)
     else -> null
 }
 
@@ -297,14 +305,33 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         "jungle" to io.github.bogdanr.polyorama.agent.scene.flora.FloraDraw(ctx),
         "varmints" to VarmintsDraw(ctx),
         "travellers" to TravellersDraw(),
+        "archeology" to ArcheologyDraw(ctx),
     ) + io.github.bogdanr.polyorama.agent.adult.AdultDraw().let { a -> mapOf("embers" to a, "skin" to a, "crescendo" to a) } +
         io.github.bogdanr.polyorama.agent.video.VideoDraw(ctx).let { v -> mapOf("video" to v) }
     /** Every installed mood and Studio draft (content packs v5): one renderer for all of them. */
     private val moodDraw = io.github.bogdanr.polyorama.agent.mood.MoodDraw(ctx)
 
-    private fun drawFor(id: String?): SceneDraw? = when {
+    private fun find(id: String?): SceneDraw? = when {
         id == null -> null
         else -> draws[id] ?: if (io.github.bogdanr.polyorama.core.mood.MoodRegistry.isMood(id) || ScenePreview.draft(id) != null) moodDraw else null
+    }
+
+    /**
+     * Drawers set up in this GL context. Each one is set up the first time it draws, not all of
+     * them when the surface comes (that read the moon's and the gallery's textures and built every
+     * scene's shaders first: ~8 s on a HY450 before an artefact appeared, owner 2026-11-06).
+     */
+    private val made = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<SceneDraw, Boolean>())
+
+    /** [find], set up in this context first (GL thread). */
+    private fun drawFor(id: String?): SceneDraw? = find(id)?.also { setUp(it) }
+
+    private fun setUp(d: SceneDraw) {
+        if (!made.add(d)) return
+        val t0 = System.nanoTime()
+        d.created()
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        if (ms > 200) AgentLog.add("scene: ${d.javaClass.simpleName} set up in $ms ms")
     }
 
     /** Frame rate a mood asks for (its manifest; the bench may have lowered it on this wall). */
@@ -320,7 +347,7 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
 
     fun stopAll() {
         if (lastId == "gallery") AgentLog.add("scene: gallery stopped (view stopped)")
-        lastId?.let { drawFor(it)?.stopped() }
+        lastId?.let { find(it)?.stopped() }
         lastId = null
         lastSnap = null
         fade.cancel()
@@ -343,10 +370,9 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         // the GL thread ran at normal priority, behind decoders and network threads).
         try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY) } catch (_: Exception) {}
         glClearColor(0f, 0f, 0f, 1f)
-        draws.values.forEach { it.created() }
-        moodDraw.created()
+        made.clear() // a new context: every drawer sets itself up again when it is next drawn
+        // The lamp's drawer too (its shapes: 4.4 s on a HY450): set up when a lamp is first shown.
         fade.created()
-        lightDraw.created()
         rotation.created()
         warp.created()
         SceneStats.gl = "${glGetString(GL_RENDERER)} / ${glGetString(GL_VERSION)}"
@@ -382,7 +408,7 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         // shape keeps its own rate (plan light-shapes v2).
         val want = if (id == "light") {
             if (lamp.animating) 0 else if (lightDraw.shapeFps > 0) lightDraw.shapeFps else Lamp.STILL_FPS
-        } else drawFor(id)?.wantFps ?: 0
+        } else find(id)?.wantFps ?: 0
         val base = if (want > 0) minOf(own, want) else own
         val f = if (hot) (if (base >= 30) 20 else if (base >= 20) 15 else base) else base
         SceneStats.targetFps = f
@@ -449,7 +475,7 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
                 }
                 fade.start(s!!.t0Ms)
             } else fade.cancel()
-            lastId?.let { drawFor(it)?.stopped() }; lastId = id
+            lastId?.let { find(it)?.stopped() }; lastId = id
             perfFirst = id != null
             perfReady = id != null
         }
@@ -477,7 +503,7 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         val draw = drawFor(s.def?.id)
         GpuTimer.mark("scene:${id ?: "-"}")
         var n = if (s.pattern != 0) 1
-            else if (light) lightDraw.draw(s, tS, Gl.targetW, Gl.targetH)
+            else if (light) lightDraw.also { setUp(it) }.draw(s, tS, Gl.targetW, Gl.targetH)
             else draw?.draw(s, tS, Gl.targetW, Gl.targetH) ?: 0
         // The outgoing picture over the new one until the fade ends (held while the new one loads).
         if (fade.active) {

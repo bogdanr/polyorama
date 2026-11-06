@@ -1,0 +1,18 @@
+{
+ "id": "hamangia",
+ "mesh": "/mnt/nvme0n1p6/hy300/archeology/src/hamangia/model.glb",
+ "colour": "#4e4036",
+ "height_cm": 11.5,
+ "orient": "keep",
+ "bake": {
+  "tris": 25000,
+  "px": 4096,
+  "albedo_px": 2048
+ },
+ "source": {
+  "site": "sketchfab",
+  "uid": "e8ef2f863c6b4dfd9e2c4cee91fa6b03",
+  "author": "bimgisconcept",
+  "licence": "CC BY 4.0"
+ }
+}

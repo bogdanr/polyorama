@@ -1,0 +1,1457 @@
+{
+ "format": "polyorama.artefacts",
+ "version": 1,
+ "note": "Source of archeology/catalog.json on the Polyorama bucket. publish.py adds each item's pack (path, files, sizes, sha256). slot = the item's place in the wall's settings strip: never reuse or change one.",
+ "collections": [
+  {
+   "id": "egypt",
+   "slot": 1,
+   "title": {
+    "en": "Egypt",
+    "ro": "Egipt"
+   }
+  },
+  {
+   "id": "greece",
+   "slot": 2,
+   "title": {
+    "en": "Greece",
+    "ro": "Grecia"
+   }
+  },
+  {
+   "id": "china",
+   "slot": 3,
+   "title": {
+    "en": "China",
+    "ro": "China"
+   }
+  },
+  {
+   "id": "prehistoric",
+   "slot": 4,
+   "title": {
+    "en": "Prehistory",
+    "ro": "Preistorie"
+   }
+  },
+  {
+   "id": "other",
+   "slot": 5,
+   "title": {
+    "en": "Other",
+    "ro": "Altele"
+   }
+  },
+  {
+   "id": "romania",
+   "slot": 6,
+   "title": {
+    "en": "Romania",
+    "ro": "România"
+   }
+  }
+ ],
+ "items": [
+  {
+   "id": "rosetta",
+   "slot": 1,
+   "collections": [
+    "egypt"
+   ],
+   "size_cm": {
+    "w": 75.7,
+    "h": 112.3,
+    "d": 28.4
+   },
+   "material": {
+    "roughness": 0.55,
+    "specular": 0.35,
+    "black": 0.08,
+    "white": 0.55,
+    "gamma": 1.15
+   },
+   "title": {
+    "en": "The Rosetta Stone",
+    "ro": "Piatra din Rosetta"
+   },
+   "culture": {
+    "en": "Ptolemaic Egypt",
+    "ro": "Egiptul ptolemaic"
+   },
+   "date": {
+    "en": "196 BC",
+    "ro": "196 î.Hr."
+   },
+   "museum": {
+    "en": "British Museum, London",
+    "ro": "British Museum, Londra"
+   },
+   "text": {
+    "en": [
+     "A slab of dark granodiorite carrying one decree of the priests of Memphis in honour of King Ptolemy V, written three times: in hieroglyphs, the script of temples; in Demotic, the everyday script of Egypt; and in ancient Greek, the language of the ruling court.",
+     "French soldiers found it in 1799 in a fort near the town of Rashid, which Europeans called Rosetta. Because the Greek could be read, the stone became the key to the hieroglyphs: Jean-François Champollion announced their decipherment in 1822. It weighs about 760 kg."
+    ],
+    "ro": [
+     "O lespede de granodiorit închis la culoare, cu un decret al preoților din Memphis în cinstea regelui Ptolemeu al V-lea, scris de trei ori: în hieroglife, scrierea templelor; în demotică, scrierea de zi cu zi a Egiptului; și în greaca veche, limba curții.",
+     "Soldați francezi au găsit-o în 1799, într-un fort de lângă orașul Rashid, numit de europeni Rosetta. Pentru că textul grecesc putea fi citit, piatra a devenit cheia hieroglifelor: Jean-François Champollion le-a descifrat în 1822. Cântărește aproximativ 760 kg."
+    ]
+   },
+   "credit": {
+    "author": "The British Museum",
+    "source": "https://sketchfab.com/3d-models/the-rosetta-stone-1e03509704a3490e99a173e53b93e282",
+    "licence": "CC BY-NC-SA 4.0"
+   },
+   "recipe": "recipes/rosetta.json"
+  },
+  {
+   "id": "nefertiti",
+   "slot": 2,
+   "collections": [
+    "egypt"
+   ],
+   "size_cm": {
+    "w": 24.5,
+    "h": 49.0,
+    "d": 35.0
+   },
+   "material": {
+    "roughness": 0.6,
+    "specular": 0.3
+   },
+   "title": {
+    "en": "Bust of Nefertiti",
+    "ro": "Bustul Nefertitei"
+   },
+   "culture": {
+    "en": "New Kingdom Egypt, Amarna",
+    "ro": "Egiptul Regatului Nou, Amarna"
+   },
+   "date": {
+    "en": "about 1345 BC",
+    "ro": "cca. 1345 î.Hr."
+   },
+   "museum": {
+    "en": "Neues Museum, Berlin",
+    "ro": "Neues Museum, Berlin"
+   },
+   "text": {
+    "en": [
+     "Nefertiti was the great royal wife of the pharaoh Akhenaten. Her portrait is carved in limestone, built up with layers of painted plaster, and was probably a model kept in the workshop of the sculptor Thutmose, where it was found in 1912 by a German expedition led by Ludwig Borchardt.",
+     "The right eye is a quartz inlay with a black pupil; the left was never set. More than three thousand years later, the colours of the crown, the collar and the skin are still almost as they were painted."
+    ],
+    "ro": [
+     "Nefertiti a fost marea soție regală a faraonului Akhenaton. Portretul ei este sculptat în calcar, modelat cu straturi de ipsos pictat, și era probabil un model păstrat în atelierul sculptorului Thutmose, unde l-a găsit în 1912 o expediție germană condusă de Ludwig Borchardt.",
+     "Ochiul drept este o incrustație de cuarț cu pupila neagră; cel stâng nu a fost pus niciodată. După mai bine de trei mii de ani, culorile coroanei, ale colierului și ale pielii sunt aproape cum au fost pictate."
+    ]
+   },
+   "credit": {
+    "author": "Staatliche Museen zu Berlin; released by Cosmo Wenman",
+    "source": "https://sketchfab.com/3d-models/bust-of-nefertiti-foia-results-8c60faca6152405e9d35784efa8b9aa1",
+    "licence": "CC BY-NC-SA 4.0"
+   },
+   "recipe": "recipes/nefertiti.json"
+  },
+  {
+   "id": "phaistos",
+   "slot": 3,
+   "collections": [
+    "greece",
+    "prehistoric"
+   ],
+   "size_cm": {
+    "w": 16.0,
+    "h": 16.0,
+    "d": 2.1
+   },
+   "material": {
+    "roughness": 0.85,
+    "specular": 0.15
+   },
+   "title": {
+    "en": "The Phaistos Disc",
+    "ro": "Discul din Phaistos"
+   },
+   "culture": {
+    "en": "Minoan Crete",
+    "ro": "Creta minoică"
+   },
+   "date": {
+    "en": "about 1700 BC",
+    "ro": "cca. 1700 î.Hr."
+   },
+   "museum": {
+    "en": "Heraklion Archaeological Museum, Crete",
+    "ro": "Muzeul Arheologic din Heraklion, Creta"
+   },
+   "text": {
+    "en": [
+     "A disc of fired clay found in 1908 by Luigi Pernier in the Minoan palace of Phaistos. Both faces carry a spiral of 241 signs, 45 of them different, pressed into the wet clay with stamps: one of the oldest known uses of movable type.",
+     "No other text in this script has ever been found, and the disc has never been deciphered. The model shown here is a careful replica."
+    ],
+    "ro": [
+     "Un disc de lut ars, găsit în 1908 de Luigi Pernier în palatul minoic de la Phaistos. Pe ambele fețe are o spirală de 241 de semne, 45 dintre ele diferite, imprimate în lutul moale cu ștampile: una dintre cele mai vechi folosiri cunoscute ale tiparului cu caractere mobile.",
+     "Nu s-a mai găsit niciun alt text în această scriere, iar discul nu a fost descifrat niciodată. Modelul de aici este o copie fidelă."
+    ]
+   },
+   "credit": {
+    "author": "Pol.Kom",
+    "source": "https://sketchfab.com/3d-models/phaistos-disk-1700-1600-bc-584004d4c1d941349c7ad08c0109aa26",
+    "licence": "CC BY 4.0"
+   },
+   "recipe": "recipes/phaistos.json"
+  },
+  {
+   "id": "willendorf",
+   "slot": 4,
+   "collections": [
+    "prehistoric"
+   ],
+   "size_cm": {
+    "w": 5.7,
+    "h": 11.1,
+    "d": 4.5
+   },
+   "material": {
+    "roughness": 0.75,
+    "specular": 0.2
+   },
+   "title": {
+    "en": "Venus of Willendorf",
+    "ro": "Venus din Willendorf"
+   },
+   "culture": {
+    "en": "Old Stone Age, Gravettian",
+    "ro": "Paleolitic, gravettian"
+   },
+   "date": {
+    "en": "about 30,000 years ago",
+    "ro": "acum aproximativ 30.000 de ani"
+   },
+   "museum": {
+    "en": "Natural History Museum, Vienna",
+    "ro": "Muzeul de Istorie Naturală, Viena"
+   },
+   "text": {
+    "en": [
+     "A woman carved in limestone and coloured with red ochre, small enough to hold in one hand. Workers found her in 1908 beside the Danube at Willendorf, in Lower Austria, during an excavation led by Josef Szombathy.",
+     "Her face is hidden under rows of braids or a woven cap; her body is drawn with great care. The stone itself came from far away, probably from the south of the Alps. The model shown here is a scan of a painted cast."
+    ],
+    "ro": [
+     "O femeie sculptată în calcar și colorată cu ocru roșu, destul de mică pentru a încăpea într-o palmă. Muncitorii au găsit-o în 1908 lângă Dunăre, la Willendorf, în Austria Inferioară, în săpăturile conduse de Josef Szombathy.",
+     "Fața îi este ascunsă sub șiruri de cosițe sau sub o bonetă împletită; trupul este redat cu mare grijă. Piatra a fost adusă de departe, probabil din sudul Alpilor. Modelul de aici este scanarea unei copii pictate."
+    ]
+   },
+   "credit": {
+    "author": "Brighton & Hove Museums",
+    "source": "https://sketchfab.com/3d-models/venus-of-willendorf-1f4c2a6a199e438da675ffaac15849c9",
+    "licence": "CC BY-SA 4.0"
+   },
+   "recipe": "recipes/willendorf.json"
+  },
+  {
+   "id": "tutankhamun",
+   "slot": 5,
+   "collections": [
+    "egypt"
+   ],
+   "size_cm": {
+    "w": 43.9,
+    "h": 54.0,
+    "d": 42.3
+   },
+   "material": {
+    "roughness": 0.35,
+    "specular": 0.6
+   },
+   "title": {
+    "en": "Mask of Tutankhamun",
+    "ro": "Masca lui Tutankhamon"
+   },
+   "culture": {
+    "en": "New Kingdom Egypt, 18th Dynasty",
+    "ro": "Egiptul Regatului Nou, dinastia a XVIII-a"
+   },
+   "date": {
+    "en": "about 1323 BC",
+    "ro": "cca. 1323 î.Hr."
+   },
+   "museum": {
+    "en": "Grand Egyptian Museum, Giza",
+    "ro": "Marele Muzeu Egiptean, Giza"
+   },
+   "text": {
+    "en": [
+     "The young king's funerary mask is made of two sheets of gold, inlaid with lapis lazuli, quartz, obsidian, carnelian, turquoise and coloured glass. It weighs about 10 kg and lay over the head of his mummy, inside the innermost of three coffins.",
+     "Howard Carter's team found it in 1925, three years after they discovered the tomb in the Valley of the Kings. A spell from the Book of the Dead runs across its back and shoulders. The model shown here is a detailed digital replica."
+    ],
+    "ro": [
+     "Masca funerară a tânărului rege este făcută din două foi de aur, încrustate cu lapislazuli, cuarț, obsidian, carneol, turcoaz și sticlă colorată. Cântărește aproximativ 10 kg și acoperea capul mumiei, în cel mai mic dintre cele trei sicrie.",
+     "Echipa lui Howard Carter a găsit-o în 1925, la trei ani după descoperirea mormântului din Valea Regilor. Pe spate și pe umeri este scrisă o formulă din Cartea Morților. Modelul de aici este o replică digitală detaliată."
+    ]
+   },
+   "credit": {
+    "author": "thedragon3d",
+    "source": "https://sketchfab.com/3d-models/tutankhamon-mask-ff2de7e95c7648ca960b8902a7c7e748",
+    "licence": "CC BY 4.0"
+   },
+   "recipe": "recipes/tutankhamun.json"
+  },
+  {
+   "id": "ankhhaf",
+   "slot": 6,
+   "collections": [
+    "egypt"
+   ],
+   "size_cm": {
+    "w": 48.0,
+    "h": 50.5,
+    "d": 34.7
+   },
+   "material": {
+    "roughness": 0.75,
+    "specular": 0.2
+   },
+   "title": {
+    "en": "Bust of Prince Ankhhaf",
+    "ro": "Bustul prințului Ankhhaf"
+   },
+   "culture": {
+    "en": "Old Kingdom Egypt, 4th Dynasty",
+    "ro": "Egiptul Regatului Vechi, dinastia a IV-a"
+   },
+   "date": {
+    "en": "about 2520–2494 BC",
+    "ro": "cca. 2520–2494 î.Hr."
+   },
+   "museum": {
+    "en": "Museum of Fine Arts, Boston",
+    "ro": "Museum of Fine Arts, Boston"
+   },
+   "text": {
+    "en": [
+     "Ankhhaf was a prince and high official in the reign of King Khafre, the builder of the second pyramid of Giza. His bust is limestone covered with a layer of plaster, modelled and painted red, the colour Egyptian art gave to men's skin.",
+     "It is often called one of the first true portraits: a real, ageing face rather than an ideal one. It was found in 1925 in his tomb at Giza by the Harvard University–Museum of Fine Arts expedition, fallen from its stand."
+    ],
+    "ro": [
+     "Ankhhaf a fost prinț și înalt demnitar în timpul regelui Khafra, constructorul celei de-a doua piramide de la Giza. Bustul lui este din calcar acoperit cu un strat de ipsos, modelat și pictat în roșu, culoarea pe care arta egipteană o dădea pielii bărbaților.",
+     "Este adesea numit unul dintre primele portrete adevărate: un chip real, îmbătrânit, nu unul idealizat. A fost găsit în 1925 în mormântul lui de la Giza, căzut de pe soclu, de expediția Universității Harvard și a Museum of Fine Arts."
+    ]
+   },
+   "credit": {
+    "author": "pmanuelian; photogrammetry by Zhejiang University",
+    "source": "https://sketchfab.com/3d-models/bust-of-ankhhaf-1f6c41e379bd4b38b8b35f3158f3f794",
+    "licence": "CC BY 4.0"
+   },
+   "recipe": "recipes/ankhhaf.json"
+  },
+  {
+   "id": "venus-milo",
+   "slot": 7,
+   "collections": [
+    "greece"
+   ],
+   "size_cm": {
+    "w": 69.7,
+    "h": 211.0,
+    "d": 63.6
+   },
+   "material": {
+    "roughness": 0.6,
+    "specular": 0.3
+   },
+   "title": {
+    "en": "Venus de Milo",
+    "ro": "Venus din Milo"
+   },
+   "culture": {
+    "en": "Hellenistic Greece",
+    "ro": "Grecia elenistică"
+   },
+   "date": {
+    "en": "about 150–125 BC",
+    "ro": "cca. 150–125 î.Hr."
+   },
+   "museum": {
+    "en": "Louvre, Paris",
+    "ro": "Luvru, Paris"
+   },
+   "text": {
+    "en": [
+     "A statue of Aphrodite, goddess of love, carved in marble from the island of Paros, in two blocks joined at the hips. A farmer found her in 1820 on the Greek island of Milos, and in 1821 she was given to King Louis XVIII, who gave her to the Louvre.",
+     "Her arms were never found, and how she once held them is still debated. Holes in the marble show that she wore metal jewellery. The model shown here is a scan of a plaster cast in the Royal Cast Collection of the National Gallery of Denmark."
+    ],
+    "ro": [
+     "O statuie a Afroditei, zeița iubirii, sculptată în marmură din insula Paros, din două blocuri îmbinate la șolduri. Un țăran a găsit-o în 1820 pe insula grecească Milos, iar în 1821 a fost dăruită regelui Ludovic al XVIII-lea, care a dat-o Luvrului.",
+     "Brațele nu au fost găsite niciodată, iar felul în care le ținea este încă discutat. Găurile din marmură arată că purta bijuterii de metal. Modelul de aici este scanarea unui mulaj de ipsos din Colecția Regală de Mulaje a Galeriei Naționale a Danemarcei."
+    ]
+   },
+   "credit": {
+    "author": "SMK – National Gallery of Denmark",
+    "source": "https://sketchfab.com/3d-models/venus-de-milo-aphrodite-of-milos-53082b5d6cef4c34a9701a2a24f58075",
+    "licence": "CC0 1.0"
+   },
+   "recipe": "recipes/venus-milo.json"
+  },
+  {
+   "id": "nike",
+   "slot": 8,
+   "collections": [
+    "greece"
+   ],
+   "size_cm": {
+    "w": 223.7,
+    "h": 328.0,
+    "d": 253.7
+   },
+   "material": {
+    "roughness": 0.6,
+    "specular": 0.3
+   },
+   "title": {
+    "en": "Winged Victory of Samothrace",
+    "ro": "Victoria înaripată din Samothrace"
+   },
+   "culture": {
+    "en": "Hellenistic Greece",
+    "ro": "Grecia elenistică"
+   },
+   "date": {
+    "en": "about 200–175 BC",
+    "ro": "cca. 200–175 î.Hr."
+   },
+   "museum": {
+    "en": "Louvre, Paris",
+    "ro": "Luvru, Paris"
+   },
+   "text": {
+    "en": [
+     "Nike, the goddess of victory, lands on the prow of a warship, her wings still spread and her robe pressed against her body by the sea wind. She was carved in marble from Paros and stood in the Sanctuary of the Great Gods on the island of Samothrace.",
+     "The French consul Charles Champoiseau found her in pieces in 1863. Since 1884 she has stood at the top of the Daru staircase in the Louvre. Her head and arms are lost; the palm of her right hand was found in 1950."
+    ],
+    "ro": [
+     "Nike, zeița victoriei, coboară pe prora unei corăbii de război, cu aripile încă deschise și cu veșmântul lipit de trup de vântul mării. A fost sculptată în marmură din Paros și se afla în Sanctuarul Marilor Zei de pe insula Samothrace.",
+     "Consulul francez Charles Champoiseau a găsit-o în bucăți în 1863. Din 1884 stă în capul scării Daru din Luvru. Capul și brațele s-au pierdut; palma mâinii drepte a fost găsită în 1950."
+    ]
+   },
+   "credit": {
+    "author": "ancientworld3d",
+    "source": "https://sketchfab.com/3d-models/105fa11-nike-samothrace-96d1f625700a49eba8c6f355279f3973",
+    "licence": "CC BY-NC-SA 4.0"
+   },
+   "recipe": "recipes/nike.json"
+  },
+  {
+   "id": "agamemnon",
+   "slot": 9,
+   "collections": [
+    "greece"
+   ],
+   "size_cm": {
+    "w": 25.2,
+    "h": 26.0,
+    "d": 8.9
+   },
+   "material": {
+    "roughness": 0.3,
+    "specular": 0.65
+   },
+   "title": {
+    "en": "Mask of Agamemnon",
+    "ro": "Masca lui Agamemnon"
+   },
+   "culture": {
+    "en": "Mycenaean Greece",
+    "ro": "Grecia miceniană"
+   },
+   "date": {
+    "en": "about 1550–1500 BC",
+    "ro": "cca. 1550–1500 î.Hr."
+   },
+   "museum": {
+    "en": "National Archaeological Museum, Athens",
+    "ro": "Muzeul Național de Arheologie, Atena"
+   },
+   "text": {
+    "en": [
+     "A funeral mask hammered from a single sheet of gold over a wooden form, the features chased in afterwards: closed eyes, a thin moustache, a beard, cut-out ears. Heinrich Schliemann found it in 1876 over the face of a man buried in a shaft grave at Mycenae.",
+     "Schliemann believed it was the face of Agamemnon, the king of the Iliad, but the mask is some three centuries older than any date proposed for the Trojan War. The model shown here is a scan of a copy in the Ashmolean Museum, Oxford."
+    ],
+    "ro": [
+     "O mască funerară bătută dintr-o singură foaie de aur peste o formă de lemn, cu trăsăturile cizelate apoi: ochi închiși, mustață subțire, barbă, urechi decupate. Heinrich Schliemann a găsit-o în 1876 pe chipul unui bărbat îngropat într-un mormânt-puț de la Micene.",
+     "Schliemann a crezut că este chipul lui Agamemnon, regele din Iliada, dar masca este cu vreo trei secole mai veche decât orice dată propusă pentru războiul troian. Modelul de aici este scanarea unei copii de la Ashmolean Museum, Oxford."
+    ]
+   },
+   "credit": {
+    "author": "ingiringi",
+    "source": "https://sketchfab.com/3d-models/the-mask-of-agamemnon-553289b777ee4c26910b09a1e78dafc1",
+    "licence": "CC BY 4.0"
+   },
+   "recipe": "recipes/agamemnon.json"
+  },
+  {
+   "id": "fangding",
+   "slot": 10,
+   "collections": [
+    "china"
+   ],
+   "size_cm": {
+    "w": 16.7,
+    "h": 21.7,
+    "d": 13.3
+   },
+   "material": {
+    "roughness": 0.55,
+    "specular": 0.35
+   },
+   "title": {
+    "en": "Fangding food vessel",
+    "ro": "Vasul fangding"
+   },
+   "culture": {
+    "en": "Late Shang dynasty, China",
+    "ro": "Dinastia Shang târzie, China"
+   },
+   "date": {
+    "en": "11th century BC",
+    "ro": "secolul al XI-lea î.Hr."
+   },
+   "museum": {
+    "en": "Minneapolis Institute of Art",
+    "ro": "Minneapolis Institute of Art"
+   },
+   "text": {
+    "en": [
+     "A square bronze cauldron on four legs, cast for offerings of food to the ancestors. Ding vessels were among the most important objects of Shang ritual, and their number and size marked the rank of their owners.",
+     "Long-tailed birds flank the flanges around a stylised animal mask, the taotie. The incised lines were once filled with a black paste so that the pattern stood out against the bright bronze, now green with age."
+    ],
+    "ro": [
+     "Un cazan pătrat de bronz pe patru picioare, turnat pentru ofrande de mâncare aduse strămoșilor. Vasele ding erau printre cele mai importante obiecte ale ritualului Shang, iar numărul și mărimea lor arătau rangul stăpânului.",
+     "Păsări cu cozi lungi încadrează nervurile din jurul unei măști animale stilizate, taotie. Liniile incizate erau umplute cu o pastă neagră, ca modelul să iasă în evidență pe bronzul strălucitor, azi verde de vechime."
+    ]
+   },
+   "credit": {
+    "author": "Minneapolis Institute of Art",
+    "source": "https://sketchfab.com/3d-models/high-res-11th-c-bce-fangding-food-vessel-5e668752e1924076b5fa03a8cb2c464e",
+    "licence": "CC BY-NC-SA 4.0"
+   },
+   "recipe": "recipes/fangding.json"
+  },
+  {
+   "id": "owl-zun",
+   "slot": 11,
+   "collections": [
+    "china"
+   ],
+   "size_cm": {
+    "w": 18.8,
+    "h": 31.7,
+    "d": 21.9
+   },
+   "material": {
+    "roughness": 0.55,
+    "specular": 0.35
+   },
+   "title": {
+    "en": "Owl-shaped wine vessel",
+    "ro": "Vas de vin în formă de bufniță"
+   },
+   "culture": {
+    "en": "Late Shang dynasty, China",
+    "ro": "Dinastia Shang târzie, China"
+   },
+   "date": {
+    "en": "13th–12th century BC",
+    "ro": "secolele XIII–XII î.Hr."
+   },
+   "museum": {
+    "en": "Minneapolis Institute of Art",
+    "ro": "Minneapolis Institute of Art"
+   },
+   "text": {
+    "en": [
+     "A bronze zun, a vessel for the wine offered to the ancestors in Shang rituals, made in the shape of an owl standing on its two feet and its tail. The owl's head is the lid.",
+     "Vessels in the shape of animals are rare among Shang bronzes. Its whole surface is covered with fine spirals; on the wings they curl into the shape of feathers."
+    ],
+    "ro": [
+     "Un zun de bronz, vasul pentru vinul oferit strămoșilor în ritualurile Shang, făcut în forma unei bufnițe sprijinite pe picioare și pe coadă. Capul bufniței este capacul.",
+     "Vasele în formă de animale sunt rare printre bronzurile Shang. Toată suprafața lui este acoperită cu spirale fine; pe aripi ele se răsucesc în formă de pene."
+    ]
+   },
+   "credit": {
+    "author": "Minneapolis Institute of Art",
+    "source": "https://sketchfab.com/3d-models/owl-zun-wine-vessel-13th-12th-century-bce-ca77ae1351ca4b1c9a7d403e09e1c4af",
+    "licence": "CC0 1.0"
+   },
+   "recipe": "recipes/owl-zun.json"
+  },
+  {
+   "id": "arhat",
+   "slot": 12,
+   "collections": [
+    "china"
+   ],
+   "size_cm": {
+    "w": 86.3,
+    "h": 104.8,
+    "d": 76.6
+   },
+   "material": {
+    "roughness": 0.35,
+    "specular": 0.5
+   },
+   "title": {
+    "en": "Arhat from Yixian",
+    "ro": "Arhatul din Yixian"
+   },
+   "culture": {
+    "en": "Liao dynasty, China",
+    "ro": "Dinastia Liao, China"
+   },
+   "date": {
+    "en": "about 1000",
+    "ro": "cca. anul 1000"
+   },
+   "museum": {
+    "en": "Metropolitan Museum of Art, New York",
+    "ro": "Metropolitan Museum of Art, New York"
+   },
+   "text": {
+    "en": [
+     "An arhat, or luohan, is a disciple of the Buddha who has reached enlightenment. This one sits life-size in meditation, made of stoneware covered in three-colour glaze: green, amber and cream.",
+     "It belongs to a famous group of glazed arhats found early in the 20th century in the mountains of Yixian, in Hebei province; only about ten survive, in museums around the world. Its face is that of a real, attentive old man."
+    ],
+    "ro": [
+     "Un arhat, sau luohan, este un discipol al lui Buddha care a ajuns la iluminare. Acesta stă în meditație, în mărime naturală, făcut din gresie ceramică acoperită cu glazură în trei culori: verde, chihlimbariu și crem.",
+     "Face parte dintr-un grup celebru de arhați glazurați găsiți la începutul secolului XX în munții din Yixian, în provincia Hebei; s-au păstrat doar vreo zece, în muzee din toată lumea. Chipul lui este al unui bătrân real, atent."
+    ]
+   },
+   "credit": {
+    "author": "dluo",
+    "source": "https://sketchfab.com/3d-models/arhat-metropolitan-museum-of-art-d64453a70dc849f6b0a0d74b17f7a552",
+    "licence": "CC BY-NC 4.0"
+   },
+   "recipe": "recipes/arhat.json",
+   "turn_deg": 70
+  },
+  {
+   "id": "lion-man",
+   "slot": 13,
+   "collections": [
+    "prehistoric"
+   ],
+   "size_cm": {
+    "w": 7.4,
+    "h": 31.1,
+    "d": 8.3
+   },
+   "material": {
+    "roughness": 0.7,
+    "specular": 0.25
+   },
+   "title": {
+    "en": "Lion-man of Hohlenstein-Stadel",
+    "ro": "Omul-leu de la Hohlenstein-Stadel"
+   },
+   "culture": {
+    "en": "Upper Palaeolithic, Aurignacian",
+    "ro": "Paleolitic superior, aurignacian"
+   },
+   "date": {
+    "en": "about 40,000 years ago",
+    "ro": "acum aproximativ 40.000 de ani"
+   },
+   "museum": {
+    "en": "Museum Ulm",
+    "ro": "Muzeul din Ulm"
+   },
+   "text": {
+    "en": [
+     "A figure with a cave lion's head on an upright body, carved with flint tools from a mammoth tusk. It is one of the oldest known works of figurative art and one of the first images of something that does not exist in nature.",
+     "It was found in 1939 in the Stadel cave in southern Germany, broken into hundreds of pieces, on the last day of an excavation stopped by the war. It has been put back together several times; since 2013 it is 31 cm tall. The model shown here is a scan of a facsimile."
+    ],
+    "ro": [
+     "O figură cu cap de leu de peșteră pe un trup ridicat în picioare, cioplită cu unelte de silex dintr-un colț de mamut. Este una dintre cele mai vechi opere de artă figurativă cunoscute și una dintre primele imagini ale unei ființe care nu există în natură.",
+     "A fost găsită în 1939 în peștera Stadel din sudul Germaniei, spartă în sute de bucăți, în ultima zi a unor săpături oprite de război. A fost reasamblată de mai multe ori; din 2013 are 31 cm. Modelul de aici este scanarea unui facsimil."
+    ]
+   },
+   "credit": {
+    "author": "McKie Foundation",
+    "source": "https://sketchfab.com/3d-models/lion-man-of-hohlenstein-stadel-facsimile-8a152c5571e4404ebffe034c2638f59a",
+    "licence": "CC BY 4.0"
+   },
+   "recipe": "recipes/lion-man.json"
+  },
+  {
+   "id": "hamangia",
+   "slot": 14,
+   "collections": [
+    "prehistoric",
+    "romania"
+   ],
+   "size_cm": {
+    "w": 7.4,
+    "h": 11.5,
+    "d": 7.9
+   },
+   "material": {
+    "roughness": 0.6,
+    "specular": 0.25,
+    "white": 0.5,
+    "gamma": 0.9
+   },
+   "title": {
+    "en": "The Thinker of Hamangia",
+    "ro": "Gânditorul de la Hamangia"
+   },
+   "culture": {
+    "en": "Neolithic, Hamangia culture",
+    "ro": "Neolitic, cultura Hamangia"
+   },
+   "date": {
+    "en": "about 5000 BC",
+    "ro": "cca. 5000 î.Hr."
+   },
+   "museum": {
+    "en": "National History Museum of Romania, Bucharest",
+    "ro": "Muzeul Național de Istorie a României, București"
+   },
+   "text": {
+    "en": [
+     "A man sitting on a low stool, his elbows on his knees and his head in his hands, modelled in clay and fired. He is 11.5 cm tall.",
+     "He was found in 1956 at Cernavodă, on the lower Danube, in a cemetery of the Hamangia culture, in excavations led by Dumitru Berciu, together with a seated woman. Nobody knows what he meant to the people who made him; the name 'thinker' is modern."
+    ],
+    "ro": [
+     "Un bărbat așezat pe un scăunel, cu coatele pe genunchi și capul în palme, modelat din lut și ars. Are 11,5 cm înălțime.",
+     "A fost găsit în 1956 la Cernavodă, pe Dunărea de Jos, într-o necropolă a culturii Hamangia, în săpăturile conduse de Dumitru Berciu, împreună cu o femeie așezată. Nimeni nu știe ce însemna pentru cei care l-au făcut; numele de „gânditor” este modern."
+    ]
+   },
+   "credit": {
+    "author": "bimgisconcept",
+    "source": "https://sketchfab.com/3d-models/the-thinker-of-hamangia-e8ef2f863c6b4dfd9e2c4cee91fa6b03",
+    "licence": "CC BY 4.0"
+   },
+   "recipe": "recipes/hamangia.json"
+  },
+  {
+   "id": "lewis-queen",
+   "slot": 15,
+   "collections": [
+    "other"
+   ],
+   "size_cm": {
+    "w": 4.2,
+    "h": 9.4,
+    "d": 3.2
+   },
+   "material": {
+    "roughness": 0.55,
+    "specular": 0.3
+   },
+   "title": {
+    "en": "Queen from the Lewis chessmen",
+    "ro": "Regina din șahul de la Lewis"
+   },
+   "culture": {
+    "en": "Medieval Scandinavia",
+    "ro": "Scandinavia medievală"
+   },
+   "date": {
+    "en": "about 1150–1175",
+    "ro": "cca. 1150–1175"
+   },
+   "museum": {
+    "en": "British Museum, London",
+    "ro": "British Museum, Londra"
+   },
+   "text": {
+    "en": [
+     "A chess queen carved from walrus ivory, crowned and veiled, sitting on a throne with her right hand against her cheek. She belongs to a hoard of 93 pieces found in 1831 on the Isle of Lewis, in the Outer Hebrides of Scotland.",
+     "The pieces were probably made in Trondheim, in Norway. Among them are kings, queens, bishops, knights, and warders, some of them berserkers biting their shields. Most are in the British Museum, the rest in the National Museum of Scotland."
+    ],
+    "ro": [
+     "O regină de șah sculptată în fildeș de morsă, cu coroană și văl, așezată pe tron cu mâna dreaptă pe obraz. Face parte dintr-un tezaur de 93 de piese găsit în 1831 pe insula Lewis, în Hebridele Exterioare ale Scoției.",
+     "Piesele au fost făcute probabil la Trondheim, în Norvegia. Printre ele sunt regi, regine, episcopi, cavaleri și străjeri, unii dintre ei berserkeri care își mușcă scuturile. Cele mai multe sunt la British Museum, restul la Muzeul Național al Scoției."
+    ]
+   },
+   "credit": {
+    "author": "The British Museum",
+    "source": "https://sketchfab.com/3d-models/a-queen-from-the-lewis-chessmen-af096aa7ca934f84b6d64c89a8e312d4",
+    "licence": "CC BY-NC-SA 4.0"
+   },
+   "recipe": "recipes/lewis-queen.json"
+  },
+  {
+   "id": "hoa-hakananaia",
+   "slot": 16,
+   "collections": [
+    "other"
+   ],
+   "size_cm": {
+    "w": 110.9,
+    "h": 242.0,
+    "d": 62.6
+   },
+   "material": {
+    "roughness": 0.85,
+    "specular": 0.15,
+    "exposure": 1.0
+   },
+   "title": {
+    "en": "Hoa Hakananai'a",
+    "ro": "Hoa Hakananai'a"
+   },
+   "culture": {
+    "en": "Rapa Nui (Easter Island)",
+    "ro": "Rapa Nui (Insula Paștelui)"
+   },
+   "date": {
+    "en": "about 1000–1200",
+    "ro": "cca. 1000–1200"
+   },
+   "museum": {
+    "en": "British Museum, London",
+    "ro": "British Museum, Londra"
+   },
+   "text": {
+    "en": [
+     "A moai, one of the stone ancestor figures of Rapa Nui, carved from dark volcanic stone. It is 2.42 m tall and weighs about four tonnes. It stood half buried inside a stone house at Orongo, the ceremonial village on the rim of the Rano Kau crater.",
+     "Its back was carved later with birdmen, sacred birds and ceremonial paddles of the birdman cult. The crew of the British ship HMS Topaze took it in 1868, and since 1869 it has been in the British Museum. The people of Rapa Nui have asked for its return."
+    ],
+    "ro": [
+     "Un moai, una dintre statuile de piatră ale strămoșilor din Rapa Nui, sculptat în piatră vulcanică închisă la culoare. Are 2,42 m și cântărește aproximativ patru tone. Stătea pe jumătate îngropat într-o casă de piatră la Orongo, satul ceremonial de pe marginea craterului Rano Kau.",
+     "Spatele i-a fost sculptat mai târziu cu oameni-pasăre, păsări sacre și vâsle ceremoniale ale cultului omului-pasăre. Echipajul navei britanice HMS Topaze l-a luat în 1868, iar din 1869 este la British Museum. Locuitorii din Rapa Nui au cerut înapoierea lui."
+    ]
+   },
+   "credit": {
+    "author": "nebulousflynn",
+    "source": "https://sketchfab.com/3d-models/hoa-hakananaia-20-578b7f49f97345df8729d635c37538bd",
+    "licence": "CC BY-NC 4.0"
+   },
+   "recipe": "recipes/hoa-hakananaia.json"
+  },
+  {
+   "id": "lamassu",
+   "slot": 17,
+   "collections": [
+    "other"
+   ],
+   "size_cm": {
+    "w": 278.9,
+    "h": 309.0,
+    "d": 71.0
+   },
+   "material": {
+    "roughness": 0.75,
+    "specular": 0.2
+   },
+   "title": {
+    "en": "Lamassu from Nimrud",
+    "ro": "Lamassu de la Nimrud"
+   },
+   "culture": {
+    "en": "Neo-Assyrian Empire",
+    "ro": "Imperiul neoasirian"
+   },
+   "date": {
+    "en": "about 865–860 BC",
+    "ro": "cca. 865–860 î.Hr."
+   },
+   "museum": {
+    "en": "British Museum, London",
+    "ro": "British Museum, Londra"
+   },
+   "text": {
+    "en": [
+     "A winged bull with a human head, a protective spirit that guarded a doorway of King Ashurnasirpal II's palace at Nimrud, in today's Iraq. It is carved from a single block of gypsum, more than three metres tall.",
+     "Seen from the front it stands still; seen from the side it strides, so the sculptor gave it five legs. Austen Henry Layard excavated the palace between 1845 and 1851; its twin is in the Metropolitan Museum in New York."
+    ],
+    "ro": [
+     "Un taur înaripat cu cap de om, un duh ocrotitor care păzea o intrare a palatului regelui Assurnasirpal al II-lea de la Nimrud, în Irakul de azi. Este sculptat dintr-un singur bloc de gips, înalt de peste trei metri.",
+     "Privit din față stă nemișcat, privit din lateral pășește, de aceea sculptorul i-a dat cinci picioare. Austen Henry Layard a săpat palatul între 1845 și 1851; perechea lui este la Metropolitan Museum din New York."
+    ]
+   },
+   "credit": {
+    "author": "The British Museum",
+    "source": "https://sketchfab.com/3d-models/lamassu-5d593d08cbb44ff29a8e142f73a3de43",
+    "licence": "CC BY-NC-SA 4.0"
+   },
+   "recipe": "recipes/lamassu.json"
+  },
+  {
+   "id": "fortuna",
+   "slot": 18,
+   "collections": [
+    "romania",
+    "other"
+   ],
+   "size_cm": {
+    "w": 77.1,
+    "h": 155.0,
+    "d": 41.6
+   },
+   "material": {
+    "roughness": 0.6,
+    "specular": 0.3
+   },
+   "title": {
+    "en": "Fortuna with Pontos",
+    "ro": "Fortuna cu Pontos"
+   },
+   "culture": {
+    "en": "Roman, Tomis",
+    "ro": "Roman, Tomis"
+   },
+   "date": {
+    "en": "2nd century AD",
+    "ro": "secolul al II-lea d.Hr."
+   },
+   "museum": {
+    "en": "Museum of National History and Archaeology, Constanța",
+    "ro": "Muzeul de Istorie Națională și Arheologie, Constanța"
+   },
+   "text": {
+    "en": [
+     "Carved in white marble, Fortuna stands wrapped in a veil, holding a horn of plenty; her right hand once held a sceptre. At her feet Pontos, the personified Black Sea, rises from the waves and leans on the prow of a ship. Together they stand for the good fortune of a city that lived from the sea.",
+     "The group was found in spring 1962 near the old railway station of Constanța, ancient Tomis, among 24 marble sculptures buried in haste in a single pit. It is part of Romania's national heritage treasure. Fortuna is 1.45 m tall; with its base the group stands about 1.55 m."
+    ],
+    "ro": [
+     "Sculptată în marmură albă, Fortuna stă în picioare, învăluită într-un văl, ținând cornul abundenței; în mâna dreaptă ținea odinioară un sceptru. La picioarele ei, Pontos, Marea Neagră personificată, se ridică din valuri și se sprijină de prora unei corăbii. Împreună, ei simbolizează norocul unui oraș care trăia din mare.",
+     "Grupul a fost descoperit în primăvara anului 1962, lângă vechea gară din Constanța, anticul Tomis, alături de alte sculpturi, 24 în total, îngropate în grabă într-o singură groapă. Face parte din Tezaurul patrimoniului cultural național. Fortuna are 1,45 m înălțime; cu soclul, grupul măsoară circa 1,55 m."
+    ]
+   },
+   "credit": {
+    "author": "Global Digital Heritage, with the Institutul Național al Patrimoniului and MINAC",
+    "source": "https://sketchfab.com/3d-models/fortuna-pontus-d305ade2d80b40e3b289f702dabc7258",
+    "licence": "CC BY 4.0"
+   },
+   "recipe": "recipes/fortuna.json"
+  },
+  {
+   "id": "tufalau",
+   "slot": 19,
+   "collections": [
+    "romania",
+    "prehistoric"
+   ],
+   "size_cm": {
+    "w": 29.0,
+    "h": 12.5,
+    "d": 5.0
+   },
+   "material": {
+    "roughness": 0.3,
+    "specular": 0.65
+   },
+   "title": {
+    "en": "Golden axe of Ţufalău",
+    "ro": "Toporul de aur de la Ţufalău"
+   },
+   "culture": {
+    "en": "Bronze Age, Transylvania",
+    "ro": "Epoca bronzului, Transilvania"
+   },
+   "date": {
+    "en": "about 1650 BC",
+    "ro": "circa 1650 î.Hr."
+   },
+   "museum": {
+    "en": "Natural History Museum, Vienna",
+    "ro": "Muzeul de Istorie Naturală, Viena"
+   },
+   "text": {
+    "en": [
+     "A shaft-hole axe with a crest on its neck, cast in solid gold, most likely in Transylvania from local gold. It was never meant to cut anything: an axe of gold was a sign of rank, carried by people of high standing and wealth.",
+     "It was found in 1840 near Ţufalău, in today's Covasna County, buried in a clay pot with other gold axes, decorated discs and hair rings. Most of the hoard was soon lost; this axe reached the imperial collection in Vienna in 1851 and is one of the Natural History Museum's 100 masterpieces."
+    ],
+    "ro": [
+     "Un topor cu gaură de înmănușare și creastă pe ceafă, turnat din aur masiv, cel mai probabil în Transilvania, din aur local. Nu a fost făcut pentru a tăia: un topor de aur era un însemn de rang, purtat de oameni cu statut înalt și avere.",
+     "A fost descoperit în 1840 lângă Ţufalău, în actualul județ Covasna, îngropat într-un vas de lut împreună cu alte topoare de aur, discuri ornamentate și inele de păr. Cea mai mare parte a tezaurului s-a pierdut curând; acest topor a ajuns în colecția imperială de la Viena în 1851 și este una dintre cele 100 de capodopere ale Muzeului de Istorie Naturală."
+    ]
+   },
+   "credit": {
+    "author": "Natural History Museum Vienna (Irina Huller)",
+    "source": "https://sketchfab.com/3d-models/golden-axe-of-tufalau-nhmw-prae-51285-eb39f59b0cd14ff6a86aaf2246966736",
+    "licence": "CC BY-NC 4.0"
+   },
+   "recipe": "recipes/tufalau.json"
+  },
+  {
+   "id": "nefertiti-head",
+   "slot": 20,
+   "collections": [
+    "egypt"
+   ],
+   "material": {
+    "roughness": 0.55,
+    "specular": 0.3
+   },
+   "title": {
+    "en": "Unfinished head of Nefertiti",
+    "ro": "Cap neterminat al reginei Nefertiti"
+   },
+   "culture": {
+    "en": "New Kingdom Egypt, Amarna",
+    "ro": "Egiptul Regatului Nou, Amarna"
+   },
+   "date": {
+    "en": "c. 1353–1336 BC, reign of Akhenaten",
+    "ro": "cca. 1353–1336 î.Hr., domnia lui Akhenaton"
+   },
+   "museum": {
+    "en": "Egyptian Museum, Cairo",
+    "ro": "Muzeul Egiptean, Cairo"
+   },
+   "text": {
+    "en": [
+     "This life-size head of Queen Nefertiti is carved in brown quartzite and was never finished. The sculptor's black ink guidelines still mark the centre of the face, the eyes, brows and nostrils. It was made for a composite statue: the crown or wig, carved separately, would have sat on the flat top of the head.",
+     "It was found in 1932–33 by the Egypt Exploration Society in a sculptor's workshop at Amarna, the city Akhenaten built for the sun disc Aten. Amarna art broke with centuries of rigid convention, with long faces, full lips and a softer, more natural line. The head is about 35.5 cm high."
+    ],
+    "ro": [
+     "Acest cap în mărime naturală al reginei Nefertiti este sculptat în cuarțit brun și nu a fost terminat niciodată. Liniile de ghidaj trasate de sculptor cu tuș negru marchează încă mijlocul feței, ochii, sprâncenele și nările. Capul era destinat unei statui compozite: coroana sau peruca, lucrată separat, se așeza pe creștetul plat.",
+     "A fost descoperit în 1932–1933 de Egypt Exploration Society într-un atelier de sculptor din Amarna, orașul ridicat de Akhenaton pentru discul solar Aton. Arta de la Amarna a rupt cu secole de convenții rigide: fețe alungite, buze pline, o linie mai moale și mai firească. Capul are aproximativ 35,5 cm înălțime."
+    ]
+   },
+   "credit": {
+    "author": "danderson4 (Egyptian Museum, Cairo)",
+    "source": "https://sketchfab.com/3d-models/head-of-nefertiti-16cbc1fab90c4a0f92d5a73a152cc84c",
+    "licence": "CC BY-NC 4.0"
+   },
+   "recipe": "recipes/nefertiti-head.json"
+  },
+  {
+   "id": "khafre",
+   "slot": 21,
+   "collections": [
+    "egypt"
+   ],
+   "material": {
+    "roughness": 0.4,
+    "specular": 0.45
+   },
+   "title": {
+    "en": "Khafre enthroned",
+    "ro": "Statuia regelui Khafra pe tron"
+   },
+   "culture": {
+    "en": "Old Kingdom Egypt, 4th Dynasty",
+    "ro": "Egiptul Regatului Vechi, Dinastia a IV-a"
+   },
+   "date": {
+    "en": "c. 2570–2544 BC",
+    "ro": "cca. 2570–2544 î.Hr."
+   },
+   "museum": {
+    "en": "Egyptian Museum, Cairo",
+    "ro": "Muzeul Egiptean, Cairo"
+   },
+   "text": {
+    "en": [
+     "The builder of the second pyramid at Giza sits on a lion throne, wearing the nemes headcloth and the royal beard. Behind his head the falcon god Horus spreads his wings to protect him. It is carved from anorthosite gneiss, a very hard dark stone, and lotus and papyrus twine on the throne's sides as signs of a united Egypt.",
+     "Auguste Mariette found it in 1860 in Khafre's valley temple, next to the Great Sphinx. With its calm, perfectly symmetrical pose it is one of the masterpieces of Old Kingdom sculpture. The statue is 168 cm high."
+    ],
+    "ro": [
+     "Constructorul celei de-a doua piramide de la Giza stă pe un tron cu lei, purtând basmaua nemes și barba regală. În spatele capului, zeul-șoim Horus își desface aripile ca să-l ocrotească. Statuia este sculptată în gnais anortozitic, o piatră închisă la culoare și foarte dură, iar pe laturile tronului se împletesc lotus și papirus, semnele Egiptului unit.",
+     "Auguste Mariette a găsit-o în 1860 în templul din vale al lui Khafra, lângă Marele Sfinx. Prin poza calmă și perfect simetrică, este una dintre capodoperele sculpturii Regatului Vechi. Statuia are 168 cm înălțime."
+    ]
+   },
+   "credit": {
+    "author": "danderson4 (Egyptian Museum, Cairo)",
+    "source": "https://sketchfab.com/3d-models/statue-of-khafre-egyptian-museum-cairo-071b25978c054c73bd179f89c33a5ffe",
+    "licence": "CC BY 4.0"
+   },
+   "recipe": "recipes/khafre.json"
+  },
+  {
+   "id": "vidra",
+   "slot": 22,
+   "collections": [
+    "romania",
+    "prehistoric"
+   ],
+   "material": {
+    "roughness": 0.8,
+    "specular": 0.18
+   },
+   "title": {
+    "en": "The Venus of Vidra",
+    "ro": "Zeița de la Vidra"
+   },
+   "culture": {
+    "en": "Gumelnița culture",
+    "ro": "Cultura Gumelnița"
+   },
+   "date": {
+    "en": "5th millennium BC",
+    "ro": "mileniul al V-lea î.Hr."
+   },
+   "museum": {
+    "en": "Bucharest Municipality Museum",
+    "ro": "Muzeul Municipiului București"
+   },
+   "text": {
+    "en": [
+     "A vessel shaped as a woman's body, modelled without a head in fired clay. Her thin arms are the vessel's handles, and her oversized hands grip the body so the handles hold. Incised circles and triangles cover the body and are read as signs of fertility.",
+     "It comes from the tell settlement at Vidra, near Bucharest, excavated by Dinu V. Rosetti in the 1930s. It is classed in Romania's national Treasure of cultural heritage, and because it is so fragile it is rarely on display."
+    ],
+    "ro": [
+     "Un vas în forma unui trup de femeie, modelat fără cap din lut ars. Brațele subțiri sunt toartele vasului, iar palmele exagerat de mari se prind de corp ca toartele să țină. Cercurile și triunghiurile incizate pe trup sunt citite ca semne ale fertilității.",
+     "Provine din tell-ul de la Vidra, lângă București, cercetat de Dinu V. Rosetti în anii '30. Este clasat în Tezaurul patrimoniului cultural național și, fiind foarte fragil, este rar expus."
+    ]
+   },
+   "credit": {
+    "author": "Institutul Național al Patrimoniului (cimec)",
+    "source": "https://sketchfab.com/3d-models/neolithic-venus-from-vidra-romania-876621c45ef840d98103bff90af030d8",
+    "licence": "CC BY 4.0"
+   },
+   "recipe": "recipes/vidra.json"
+  },
+  {
+   "id": "sultana",
+   "slot": 23,
+   "collections": [
+    "romania",
+    "prehistoric"
+   ],
+   "material": {
+    "roughness": 0.8,
+    "specular": 0.18
+   },
+   "title": {
+    "en": "The Goddess of Sultana",
+    "ro": "Zeița de la Sultana"
+   },
+   "culture": {
+    "en": "Gumelnița culture",
+    "ro": "Cultura Gumelnița"
+   },
+   "date": {
+    "en": "4400–3950 BC",
+    "ro": "4400–3950 î.Hr."
+   },
+   "museum": {
+    "en": "National Museum of Romanian History, Bucharest",
+    "ro": "Muzeul Național de Istorie a României, București"
+   },
+   "text": {
+    "en": [
+     "A fired-clay vessel modelled as a human figure, with the face incised just below the rim. Geometric patterns painted in white cover the body; they may stand for clothing or tattoos.",
+     "It was found in the Copper Age settlement of Sultana–Malu Roșu, Călărași County, one of the richest sites of the Gumelnița culture. The original is 23 cm high. The model shown here is a scan of a copy of the statuette."
+    ],
+    "ro": [
+     "Un vas din lut ars modelat ca o figură umană, cu fața incizată chiar sub buză. Motivele geometrice pictate cu alb acoperă trupul și ar putea reda veșminte sau tatuaje.",
+     "A fost descoperit în așezarea eneolitică de la Sultana–Malu Roșu, județul Călărași, unul dintre cele mai bogate situri ale culturii Gumelnița. Originalul are 23 cm înălțime. Modelul de aici este scanarea unei copii a statuetei."
+    ]
+   },
+   "credit": {
+    "author": "Institutul Național al Patrimoniului (cimec)",
+    "source": "https://sketchfab.com/3d-models/zeita-de-la-sultana-1828428449394abebec0fbbbdee4d914",
+    "licence": "CC BY 4.0"
+   },
+   "recipe": "recipes/sultana.json"
+  },
+  {
+   "id": "snake-vase",
+   "slot": 24,
+   "collections": [
+    "romania"
+   ],
+   "material": {
+    "roughness": 0.8,
+    "specular": 0.18
+   },
+   "title": {
+    "en": "The snake vessel from Porolissum",
+    "ro": "Vasul cu șerpi de la Porolissum"
+   },
+   "culture": {
+    "en": "Roman Dacia",
+    "ro": "Dacia romană"
+   },
+   "date": {
+    "en": "first half of the 2nd century AD",
+    "ro": "prima jumătate a secolului al II-lea d.Hr."
+   },
+   "museum": {
+    "en": "County Museum of History and Art, Zalău",
+    "ro": "Muzeul Județean de Istorie și Artă Zalău"
+   },
+   "text": {
+    "en": [
+     "A large fired-clay vessel with three handles, up which snakes climb, and Bacchic scenes in relief around its body: the god Liber with Libera-Ariadne, Pan and Silenus. It was made for the ceremonies held in honour of Liber Pater, the Roman god of wine and fertility.",
+     "It was found on the sanctuary terrace of Porolissum, the Roman town and fort that guarded the north-western frontier of Dacia, in a ritual pit beside the temple of Liber Pater."
+    ],
+    "ro": [
+     "Un vas mare din lut ars, cu trei toarte pe care urcă șerpi și cu scene bahice în relief pe corp: zeul Liber cu Libera-Ariadna, Pan și Silen. A fost făcut pentru ceremoniile ținute în cinstea lui Liber Pater, zeul roman al vinului și al rodniciei.",
+     "A fost descoperit pe terasa sanctuarelor de la Porolissum, orașul și castrul roman care păzeau granița de nord-vest a Daciei, într-o groapă rituală de lângă templul lui Liber Pater."
+    ]
+   },
+   "credit": {
+    "author": "Institutul Național al Patrimoniului (cimec)",
+    "source": "https://sketchfab.com/3d-models/vasul-cu-serpi-de-la-porolissum-749b2a7f08b645dc884a19c3ea0eabfb",
+    "licence": "CC BY 4.0"
+   },
+   "recipe": "recipes/snake-vase.json"
+  },
+  {
+   "id": "cyrus",
+   "slot": 25,
+   "collections": [
+    "other"
+   ],
+   "material": {
+    "roughness": 0.85,
+    "specular": 0.15
+   },
+   "title": {
+    "en": "The Cyrus Cylinder",
+    "ro": "Cilindrul lui Cirus"
+   },
+   "culture": {
+    "en": "Achaemenid Persia, Babylon",
+    "ro": "Persia ahemenidă, Babilon"
+   },
+   "date": {
+    "en": "after 539 BC",
+    "ro": "după 539 î.Hr."
+   },
+   "museum": {
+    "en": "British Museum, London",
+    "ro": "British Museum, Londra"
+   },
+   "text": {
+    "en": [
+     "A barrel of baked clay covered in Akkadian cuneiform, written for Cyrus the Great of Persia after he took Babylon in 539 BC. It presents Cyrus as a legitimate king chosen by Marduk and tells of temples restored and deported peoples allowed to go home.",
+     "Hormuzd Rassam excavated it at Babylon in 1879 for the British Museum. It has been called the first charter of human rights, but historians read it as a royal building inscription in an old Mesopotamian tradition. It is about 22 cm long and 10 cm across."
+    ],
+    "ro": [
+     "Un cilindru din lut ars acoperit cu scriere cuneiformă akkadiană, scris pentru Cirus cel Mare al Persiei după cucerirea Babilonului în 539 î.Hr. Îl prezintă pe Cirus ca rege legitim, ales de zeul Marduk, și vorbește despre temple refăcute și popoare strămutate lăsate să se întoarcă acasă.",
+     "Hormuzd Rassam l-a scos la lumină la Babilon în 1879, pentru British Museum. A fost numit prima cartă a drepturilor omului, dar istoricii îl citesc ca pe o inscripție regală de construcție, dintr-o veche tradiție mesopotamiană. Are aproximativ 22 cm lungime și 10 cm diametru."
+    ]
+   },
+   "credit": {
+    "author": "artfletch (British Museum)",
+    "source": "https://sketchfab.com/3d-models/the-cyrus-cylinder-f8d0a48f63f44bb49323b623853f6592",
+    "licence": "CC BY 4.0"
+   },
+   "recipe": "recipes/cyrus.json"
+  },
+  {
+   "id": "discobolus",
+   "slot": 26,
+   "collections": [
+    "greece"
+   ],
+   "material": {
+    "roughness": 0.6,
+    "specular": 0.3
+   },
+   "title": {
+    "en": "Discobolus (the Discus Thrower)",
+    "ro": "Discobolul"
+   },
+   "culture": {
+    "en": "Classical Greece, after Myron; Roman copy",
+    "ro": "Grecia clasică, după Myron; copie romană"
+   },
+   "date": {
+    "en": "original c. 460–450 BC; copy 2nd century AD",
+    "ro": "original cca. 460–450 î.Hr.; copie din sec. II d.Hr."
+   },
+   "museum": {
+    "en": "British Museum, London",
+    "ro": "British Museum, Londra"
+   },
+   "text": {
+    "en": [
+     "An athlete caught at the top of his swing, a split second before he throws the discus. Myron's lost bronze original, from around 450 BC, is known only from Roman marble copies.",
+     "This copy was excavated at Hadrian's Villa near Tivoli around 1790 and has been in the British Museum since 1805. Its head is a modern restoration and faces the wrong way: it should look back towards the discus. The marble is about 169 cm high. The model shown here is a scan of a plaster cast."
+    ],
+    "ro": [
+     "Un atlet surprins în vârful elanului, cu o clipă înainte să arunce discul. Originalul din bronz al lui Myron, de pe la 450 î.Hr., s-a pierdut și este cunoscut doar din copii romane în marmură.",
+     "Această copie a fost scoasă la lumină în Vila lui Hadrian de lângă Tivoli în jurul anului 1790 și se află la British Museum din 1805. Capul este o restaurare modernă, întoarsă greșit: ar trebui să privească înapoi, spre disc. Marmura are aproximativ 169 cm înălțime. Modelul de aici este scanarea unui mulaj din ipsos."
+    ]
+   },
+   "credit": {
+    "author": "SMK – National Gallery of Denmark (Royal Cast Collection)",
+    "source": "https://sketchfab.com/3d-models/discobolus-the-discus-thrower-50f50abf45414ad8a658325df7a5fcb3",
+    "licence": "CC0 1.0"
+   },
+   "recipe": "recipes/discobolus.json"
+  },
+  {
+   "id": "artemision",
+   "slot": 27,
+   "collections": [
+    "greece"
+   ],
+   "material": {
+    "roughness": 0.4,
+    "specular": 0.5,
+    "exposure": 2.8
+   },
+   "title": {
+    "en": "Zeus or Poseidon from Cape Artemision",
+    "ro": "Zeus sau Poseidon de la Capul Artemision"
+   },
+   "culture": {
+    "en": "Classical Greece, Severe style",
+    "ro": "Grecia clasică, stilul sever"
+   },
+   "date": {
+    "en": "c. 460 BC",
+    "ro": "cca. 460 î.Hr."
+   },
+   "museum": {
+    "en": "National Archaeological Museum, Athens",
+    "ro": "Muzeul Național de Arheologie, Atena"
+   },
+   "text": {
+    "en": [
+     "A god in bronze, slightly larger than life, strides forward with his left arm aimed and his right arm drawn back to throw. The weapon is lost: a thunderbolt would make him Zeus, a trident Poseidon. Most scholars now favour Zeus.",
+     "The statue came up from an ancient shipwreck off Cape Artemision, Euboea: an arm in 1926 and the rest in 1928. Few large Greek bronzes of this period survive. It is 209 cm high, and its arms span 210 cm. The model shown here is a scan of a plaster cast, shown in the colour of bronze."
+    ],
+    "ro": [
+     "Un zeu din bronz, puțin mai mare decât în realitate, pășește înainte cu brațul stâng întins spre țintă și cu dreptul tras înapoi pentru aruncare. Arma s-a pierdut: un fulger l-ar face Zeus, un trident, Poseidon. Cei mai mulți cercetători înclină azi spre Zeus.",
+     "Statuia a fost scoasă dintr-o epavă antică de lângă Capul Artemision, în Eubeea: un braț în 1926, restul în 1928. Puține bronzuri grecești mari din această epocă s-au păstrat. Are 209 cm înălțime, iar brațele se întind pe 210 cm. Modelul de aici este scanarea unui mulaj din ipsos, redat în culoarea bronzului."
+    ]
+   },
+   "credit": {
+    "author": "SMK – National Gallery of Denmark (Royal Cast Collection)",
+    "source": "https://sketchfab.com/3d-models/zeus-or-poseidon-from-the-artemision-d4876aa609304682945145debedfc77e",
+    "licence": "CC0 1.0"
+   },
+   "recipe": "recipes/artemision.json"
+  },
+  {
+   "id": "laocoon",
+   "slot": 28,
+   "collections": [
+    "greece"
+   ],
+   "material": {
+    "roughness": 0.6,
+    "specular": 0.3,
+    "exposure": 0.7
+   },
+   "title": {
+    "en": "Laocoön and his sons",
+    "ro": "Laocoon și fiii săi"
+   },
+   "culture": {
+    "en": "Hellenistic–Roman, sculptors of Rhodes",
+    "ro": "Elenistic–roman, sculptori din Rodos"
+   },
+   "date": {
+    "en": "c. 40–30 BC (debated)",
+    "ro": "cca. 40–30 î.Hr. (datare discutată)"
+   },
+   "museum": {
+    "en": "Vatican Museums, Rome",
+    "ro": "Muzeele Vaticanului, Roma"
+   },
+   "text": {
+    "en": [
+     "The Trojan priest Laocoön and his two sons fight the sea serpents sent by the gods to silence his warning about the wooden horse. Carved in marble, the twisting bodies and the anguished face are among the most dramatic in ancient art.",
+     "The group was dug up in Rome in 1506, recognised at once as the work Pliny credits to Hagesandros, Athenodoros and Polydoros of Rhodes, and bought by Pope Julius II. It shaped Renaissance art and, through Winckelmann, the ideals of Neoclassicism. The model shown here is a scan of an 1898 plaster cast, with a marble texture added; it shows Laocoön's outstretched arm as restored before the original arm was found."
+    ],
+    "ro": [
+     "Preotul troian Laocoon și cei doi fii ai săi se luptă cu șerpii de mare trimiși de zei ca să-i reducă la tăcere avertismentul despre calul de lemn. Sculptate în marmură, trupurile răsucite și chipul îndurerat sunt printre cele mai dramatice din arta antică.",
+     "Grupul a fost descoperit la Roma în 1506, recunoscut imediat drept opera pe care Pliniu o atribuie lui Hagesandros, Athenodoros și Polydoros din Rodos, și cumpărat de papa Iulius al II-lea. A modelat arta Renașterii și, prin Winckelmann, idealurile neoclasicismului. Modelul de aici este scanarea unui mulaj din ipsos din 1898, cu o textură de marmură adăugată; brațul întins al lui Laocoon este cel restaurat înainte de găsirea brațului original."
+    ]
+   },
+   "credit": {
+    "author": "Bonn Center for Digital Humanities (cast: SMK Copenhagen)",
+    "source": "https://sketchfab.com/3d-models/laocoon-group-4e253a98bfc842cabfe7610c38daa7ab",
+    "licence": "CC BY 4.0"
+   },
+   "recipe": "recipes/laocoon.json"
+  },
+  {
+   "id": "dying-gaul",
+   "slot": 29,
+   "collections": [
+    "greece"
+   ],
+   "material": {
+    "roughness": 0.6,
+    "specular": 0.3
+   },
+   "title": {
+    "en": "The Dying Gaul",
+    "ro": "Galatul muribund"
+   },
+   "culture": {
+    "en": "Hellenistic Pergamon; Roman copy",
+    "ro": "Pergamul elenistic; copie romană"
+   },
+   "date": {
+    "en": "original c. 230–220 BC; copy 1st century BC",
+    "ro": "original cca. 230–220 î.Hr.; copie din sec. I î.Hr."
+   },
+   "museum": {
+    "en": "Capitoline Museums, Rome",
+    "ro": "Muzeele Capitoline, Roma"
+   },
+   "text": {
+    "en": [
+     "A wounded Celtic warrior sinks onto his shield, naked except for the torc at his neck, with a curved war trumpet beside him. This Roman marble copies a lost bronze that Attalos I of Pergamon probably commissioned to celebrate his victories over the Galatians.",
+     "It was found in the early 17th century on the Ludovisi estate in Rome, the site of the ancient Gardens of Sallust, and was taken to Paris from 1797 to 1816. It shows the defeated enemy with dignity rather than scorn. The figure is 93 cm high on a plinth 186.5 cm long."
+    ],
+    "ro": [
+     "Un războinic celt rănit se lasă pe scut, gol, cu doar colanul (torques) la gât și o trompetă de război curbată alături. Această marmură romană copiază un bronz pierdut, comandat probabil de Attalos I al Pergamului pentru a sărbători victoriile asupra galaților.",
+     "A fost găsită la începutul secolului al XVII-lea pe domeniul Ludovisi din Roma, pe locul vechilor Grădini ale lui Sallustius, și a stat la Paris între 1797 și 1816. Îl înfățișează pe dușmanul învins cu demnitate, nu cu dispreț. Figura are 93 cm înălțime, pe un soclu lung de 186,5 cm."
+    ]
+   },
+   "credit": {
+    "author": "ZeuxisVR",
+    "source": "https://sketchfab.com/3d-models/dying-gaul-capitoline-musuem-rome-df541d4cc14c46c687ef0eb9b71c7dcc",
+    "licence": "CC BY 4.0"
+   },
+   "recipe": "recipes/dying-gaul.json"
+  },
+  {
+   "id": "amarna-princess",
+   "slot": 30,
+   "collections": [
+    "egypt"
+   ],
+   "material": {
+    "roughness": 0.55,
+    "specular": 0.3
+   },
+   "title": {
+    "en": "Head of a princess from Amarna",
+    "ro": "Capul unei prințese de la Amarna"
+   },
+   "culture": {
+    "en": "New Kingdom Egypt, Amarna",
+    "ro": "Egiptul Regatului Nou, Amarna"
+   },
+   "date": {
+    "en": "about 1350 BC, reign of Akhenaten",
+    "ro": "circa 1350 î.Hr., domnia lui Akhenaton"
+   },
+   "museum": {
+    "en": "Egyptian Museum, Berlin",
+    "ro": "Muzeul Egiptean, Berlin"
+   },
+   "text": {
+    "en": [
+     "A daughter of Akhenaten and Nefertiti, carved in brown silicified sandstone. She is shown not as a child but in the ideal of her father's portraits: a long face, a heavy chin, a slender curved neck and a skull that swells far back behind the ears. The hollows of the eyes and brows once held inlays of coloured stone or glass.",
+     "The head was found at Amarna by the German excavations in the sculptor Thutmose's quarter, where the bust of Nefertiti was also discovered, and was given to the Berlin museum by James Simon. A peg under the neck fixed it to a statue made of several pieces. With no inscription, nobody knows which of the six princesses she is. The model shown here is a scan of a plaster cast, in the colour of the stone."
+    ],
+    "ro": [
+     "O fiică a lui Akhenaton și a Nefertitei, sculptată în gresie silicifiată brună. Nu este redată ca un copil, ci după idealul portretelor tatălui ei: o față alungită, o bărbie grea, un gât subțire și arcuit și un craniu care se umflă mult înapoi, în spatele urechilor. Adânciturile ochilor și ale sprâncenelor purtau odinioară încrustații din piatră colorată sau sticlă.",
+     "Capul a fost găsit la Amarna de săpăturile germane, în cartierul sculptorului Thutmose, unde a fost descoperit și bustul Nefertitei, și a fost dăruit muzeului din Berlin de James Simon. Un cep de sub gât îl fixa pe o statuie lucrată din mai multe bucăți. Fără nicio inscripție, nimeni nu știe care dintre cele șase prințese este. Modelul de aici este scanarea unui mulaj din ipsos, în culoarea pietrei."
+    ]
+   },
+   "credit": {
+    "author": "SMK – National Gallery of Denmark (Royal Cast Collection, KAS2225)",
+    "source": "https://open.smk.dk/artwork/image/KAS2225",
+    "licence": "Public Domain Mark 1.0"
+   },
+   "recipe": "recipes/amarna-princess.json"
+  }
+ ]
+}

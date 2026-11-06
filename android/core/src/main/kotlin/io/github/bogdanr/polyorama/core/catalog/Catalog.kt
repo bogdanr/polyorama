@@ -68,6 +68,7 @@ object Catalog {
     const val RELAX = "relax"
     /** Light painting (plan light-painting v1): paint with light on the Kinect's wall only. */
     const val PAINT = "paint"
+    const val ARCHEOLOGY = "archeology"
 
     /** The faces compiled into this APK. */
     val builtIn: List<Face> = listOf(
@@ -85,6 +86,8 @@ object Catalog {
         // Light studio: the real Sun (visible, H-alpha, eclipse) and the Moon's phases.
         Face("sun", "sky", Mood.DISCOVER),
         Face("moon", "sky", Mood.DISCOVER),
+        // Archaeology (plan archeology v1): museum artefacts real size; the Kinect adds parallax.
+        Face(ARCHEOLOGY, "museum", Mood.DISCOVER, kinect = Need.BETTER),
         // Muse Live (Muse plan v1): your own brain waves, heart and head motion on the wall.
         Face(MUSE, "muse", Mood.DISCOVER, headband = Need.REQUIRED),
         // Unwind (Muse plan v2): a relaxation session with the headband, history per person.

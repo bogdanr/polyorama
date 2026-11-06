@@ -1,0 +1,17 @@
+{
+ "id": "nefertiti-head",
+ "mesh": "/mnt/nvme0n1p6/hy300/archeology/src/nefertiti-head/model.glb",
+ "albedo": "rebake",
+ "height_cm": 35.5,
+ "orient": "keep",
+ "bake": {
+  "tris": 25000,
+  "px": 4096
+ },
+ "source": {
+  "site": "sketchfab",
+  "uid": "16cbc1fab90c4a0f92d5a73a152cc84c",
+  "author": "danderson4 (Egyptian Museum, Cairo)",
+  "licence": "CC BY-NC 4.0"
+ }
+}

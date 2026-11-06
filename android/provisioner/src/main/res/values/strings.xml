@@ -1,7 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Polyorama Provisioner</string>
-    <string name="idle">Ready. Press Survey to inspect this projector, or Prepare to root and debloat it.</string>
+    <string name="subtitle">Projector setup</string>
+    <string name="idle">Ready. Press Set up this projector to install Polyorama, root the unit and make it the home screen. Survey only inspects, and changes nothing.</string>
+    <string name="set_up">Set up this projector</string>
+    <string name="installing_polyorama">Installing Polyorama…</string>
+    <string name="confirm_polyorama">Confirm the Polyorama install on screen, then wait.</string>
+    <string name="polyorama_failed">Polyorama install failed. See the log below.</string>
+    <string name="done_open_polyorama">Done. Power-cycle the projector; Polyorama comes up by itself.</string>
+    <string name="pc_title">Almost done!</string>
+    <string name="pc_intro">Now restart the projector by hand:</string>
+    <string name="pc_step1">Unplug the power cable</string>
+    <string name="pc_step2">Wait 5 seconds</string>
+    <string name="pc_step3">Plug it back in</string>
+    <string name="pc_footer">It will turn on and finish on its own.\nThis takes about a minute.</string>
     <string name="surveying">Surveying…</string>
     <string name="survey_done">Survey complete. See the details below.</string>
     <string name="running">Working… do not power off.</string>

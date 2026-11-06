@@ -1,0 +1,18 @@
+{
+ "id": "lewis-queen",
+ "mesh": "/mnt/nvme0n1p6/hy300/archeology/src/lewis-queen/model.glb",
+ "albedo": "rebake",
+ "height_cm": 9.4,
+ "yaw_deg": -90,
+ "orient": "keep",
+ "bake": {
+  "tris": 25000,
+  "px": 4096
+ },
+ "source": {
+  "site": "sketchfab",
+  "uid": "af096aa7ca934f84b6d64c89a8e312d4",
+  "author": "The British Museum",
+  "licence": "CC BY-NC-SA 4.0"
+ }
+}

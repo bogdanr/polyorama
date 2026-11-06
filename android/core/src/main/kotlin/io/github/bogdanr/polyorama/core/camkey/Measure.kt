@@ -165,9 +165,17 @@ class Measure(private val pat: Combined) {
 
     // ---- focus -----------------------------------------------------------------------------------
 
-    fun focus(d: FloatArray, cw: Int, ch: Int, m: Map<Pair<Int, Int>, Pair<Double, Double>>): List<Cell> {
+    /** Sharpness (median fine / median coarse contrast) of [cells], null when too few of either. */
+    fun sharpness(cells: List<Cell>): Double? {
+        val f = cells.filter { it.period == Combined.FINE }.map { it.contrast }; val c = cells.filter { it.period == Combined.COARSE }.map { it.contrast }
+        return if (f.size < 2 || c.size < 2) null else median(f) / median(c)
+    }
+
+    /** [only]: the cells to fit (the autofocus fits the middle of the picture only, ~4 x faster). */
+    fun focus(d: FloatArray, cw: Int, ch: Int, m: Map<Pair<Int, Int>, Pair<Double, Double>>, only: ((Int, Int) -> Boolean)? = null): List<Cell> {
         val out = mutableListOf<Cell>()
         for (j in 0 until pat.rows - 1) for (i in 0 until pat.cols - 1) {
+            if (only != null && !only(i, j)) continue
             val g = listOf(Pair(i, j), Pair(i + 1, j), Pair(i + 1, j + 1), Pair(i, j + 1))
             if (!g.all { it in m }) continue
             val p2c = Hom.fit(g.map { pat.dot(it.first, it.second) }, g.map { m.getValue(it) }) ?: continue

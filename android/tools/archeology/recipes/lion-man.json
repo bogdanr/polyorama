@@ -1,0 +1,19 @@
+{
+ "id": "lion-man",
+ "mesh": "/mnt/nvme0n1p6/hy300/archeology/src/lion-man/model.glb",
+ "colour": "#c4ae88",
+ "height_cm": 31.1,
+ "orient": "keep",
+ "bake": {
+  "tris": 25000,
+  "px": 4096,
+  "albedo_px": 2048
+ },
+ "source": {
+  "site": "sketchfab",
+  "uid": "8a152c5571e4404ebffe034c2638f59a",
+  "author": "McKie Foundation",
+  "licence": "CC BY 4.0",
+  "note": "facsimile"
+ }
+}

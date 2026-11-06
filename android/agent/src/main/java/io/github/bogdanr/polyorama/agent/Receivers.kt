@@ -47,10 +47,16 @@ class KickReceiver : BroadcastReceiver() {
  *    followed from the host.
  */
 class InstallResult : BroadcastReceiver() {
+    companion object {
+        /** The updater waits on the probe's result before installing the agent (plan updates-v1). */
+        @Volatile var onDone: ((Int) -> Unit)? = null
+    }
+
     override fun onReceive(ctx: Context, intent: Intent) {
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, Int.MIN_VALUE)
         val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
         AgentLog.add("install: status=$status $msg")
+        onDone?.invoke(status)
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             @Suppress("DEPRECATION")
             val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)

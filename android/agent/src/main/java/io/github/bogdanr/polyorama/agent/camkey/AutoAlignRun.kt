@@ -31,7 +31,7 @@ object AutoAlignRun {
     @Synchronized
     fun run(svc: AgentService, apply: Boolean, who: String): Json.Obj {
         unavailable(svc)?.let { return Json.obj("error" to it) }
-        if (svc.room.tuningJson().let { Json.write(it).contains("\"active\":true") }) return Json.obj("error" to "a picture-adjustment session is open: keep or revert it first")
+        if (apply && svc.room.liveSessionId() != null) return Json.obj("error" to "a picture-adjustment session is open: keep or revert it first")
         running = true
         try {
             val t0 = System.currentTimeMillis()
@@ -61,8 +61,13 @@ object AutoAlignRun {
                 ?: return done(Json.obj("error" to "could not solve the picture"))
             var applied: String? = null
             if (apply) {
+                // "Yours": the alignment before the first auto align (or one changed by hand since the last).
+                val cur = pin(svc)
+                val auto = quadFile(svc, AUTO)
+                if (cur != null && (quadFile(svc, MANUAL) == null || auto == null || !near(cur, auto))) saveQuad(svc, MANUAL, cur)
                 val e = svc.room.edit("corners", mapOf("unit" to svc.store.unitId, "c" to r.quad.joinToString(",") { "%.4f,%.4f".format(java.util.Locale.US, it.first, it.second) }), null, who)
                 applied = e.error
+                if (applied == null) saveQuad(svc, AUTO, r.quad)
             }
             fun r3(v: Double) = Math.round(v * 1000) / 1000.0
             val out = Json.obj("ok" to (applied == null), "error" to applied, "applied" to (apply && applied == null),
@@ -81,4 +86,53 @@ object AutoAlignRun {
     }
 
     private fun done(o: Json.Obj): Json.Obj { mem = o; return o }
+
+    // ---- Yours vs auto ------------------------------------------------------------------------
+
+    private const val MANUAL = "align_manual.txt"
+    private const val AUTO = "align_auto.txt"
+
+    /** This unit's whole-picture pin, TL, TR, BR, BL (panel 0..1); null = none (square). */
+    fun pin(svc: AgentService): List<Pair<Double, Double>>? {
+        val text = svc.store.doc.get(io.github.bogdanr.polyorama.core.cluster.Keys.room(svc.room.myRoom())) ?: return null
+        val l = text.lineSequence().firstOrNull { it.startsWith("pin ${svc.store.unitId} * 1x1 ") } ?: return null
+        val p = l.split(' ').drop(4).take(4).mapNotNull { xy -> xy.split(',').takeIf { it.size == 2 }?.let { Pair(it[0].toDouble(), it[1].toDouble()) } }
+        return if (p.size == 4) listOf(p[0], p[1], p[3], p[2]) else null // rows TL TR / BL BR
+    }
+
+    private fun near(a: List<Pair<Double, Double>>, b: List<Pair<Double, Double>>) =
+        a.indices.all { Math.abs(a[it].first - b[it].first) < 0.002 && Math.abs(a[it].second - b[it].second) < 0.002 }
+
+    private fun saveQuad(svc: AgentService, name: String, q: List<Pair<Double, Double>>) =
+        runCatching { java.io.File(svc.filesDir, name).writeText(q.joinToString(",") { "%.4f,%.4f".format(java.util.Locale.US, it.first, it.second) }) }
+
+    private fun quadFile(svc: AgentService, name: String): List<Pair<Double, Double>>? = runCatching {
+        val v = java.io.File(svc.filesDir, name).readText().split(',').map { it.trim().toDouble() }
+        (0 until 4).map { Pair(v[2 * it], v[2 * it + 1]) }
+    }.getOrNull()
+
+    /** Which one is on the wall now: "mine", "auto" or null (neither: changed since). */
+    fun showing(svc: AgentService): String? {
+        val cur = pin(svc) ?: return null
+        return when {
+            quadFile(svc, AUTO)?.let { near(cur, it) } == true -> "auto"
+            quadFile(svc, MANUAL)?.let { near(cur, it) } == true -> "mine"
+            else -> null
+        }
+    }
+
+    fun compareJson(svc: AgentService) = Json.obj("mine" to (quadFile(svc, MANUAL) != null), "auto" to (quadFile(svc, AUTO) != null), "showing" to showing(svc))
+
+    /**
+     * Puts "mine" or "auto" on the wall to compare them. Inside an open session it is a step of that
+     * session (Keep / Revert decide); outside, one edit each, and the history keeps no second copy of
+     * either (both are already in it).
+     */
+    fun compare(svc: AgentService, which: String, who: String): Json.Obj {
+        val q = quadFile(svc, if (which == "auto") AUTO else MANUAL) ?: return Json.obj("error" to "nothing to compare yet: run Auto align first")
+        val a = mutableMapOf("unit" to svc.store.unitId, "c" to q.joinToString(",") { "%.4f,%.4f".format(java.util.Locale.US, it.first, it.second) })
+        svc.room.liveSessionId()?.let { a["session"] = it }
+        val e = svc.room.edit("corners", a, null, who)
+        return Json.obj("ok" to (e.error == null), "error" to e.error, "showing" to showing(svc))
+    }
 }

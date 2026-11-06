@@ -1,0 +1,4 @@
+{"id": "amarna-princess", "mesh": "/mnt/nvme0n1p6/hy300/archeology/src/amarna-princess/model.obj", "colour": "#9c6848",
+ "size_cm": 21, "orient": "keep", "pitch_deg": 90, "yaw_deg": -55, "clip_bottom": 0.19,
+ "bake": {"tris": 25000, "px": 4096, "albedo_px": 2048},
+ "source": {"site": "smk", "uid": "KAS2225", "author": "SMK – National Gallery of Denmark (Royal Cast Collection)", "licence": "Public Domain Mark 1.0", "note": "plaster cast of Berlin ÄM 21223; OBJ from api.smk.dk"}}

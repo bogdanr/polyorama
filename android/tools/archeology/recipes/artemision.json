@@ -1,0 +1,27 @@
+{
+ "id": "artemision",
+ "mesh": "/mnt/nvme0n1p6/hy300/archeology/src/artemision/model.glb",
+ "colour": "#6e5c42",
+ "height_cm": 209,
+ "orient": "keep",
+ "bake": {
+  "tris": 25000,
+  "px": 4096,
+  "albedo_px": 2048
+ },
+ "source": {
+  "site": "sketchfab",
+  "uid": "d4876aa609304682945145debedfc77e",
+  "author": "SMK – National Gallery of Denmark (Royal Cast Collection)",
+  "licence": "CC0 1.0",
+  "note": "plaster cast KAS2100, shown in bronze colour"
+ },
+ "grade": {
+  "gain": [
+   0.72,
+   0.8,
+   0.86
+  ],
+  "gamma": 1.1
+ }
+}

@@ -1,5 +1,6 @@
 package io.github.bogdanr.polyorama.agent.scene
 
+import io.github.bogdanr.polyorama.core.archeology.Artefacts
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -34,6 +35,7 @@ object SceneText {
         "crescendo" -> ctx.getString(R.string.scene_crescendo)
         "jungle" -> ctx.getString(R.string.scene_jungle)
         "varmints" -> ctx.getString(R.string.scene_varmints)
+        "archeology" -> ctx.getString(R.string.scene_archeology)
         else -> d.id
     }
 
@@ -89,6 +91,11 @@ object SceneText {
         "varmints.spiders" -> ctx.getString(R.string.set_varmints_spiders)
         "varmints.size" -> ctx.getString(R.string.set_varmints_size)
         "varmints.brightness" -> ctx.getString(R.string.set_ghosts_brightness)
+        "archeology.collection" -> ctx.getString(R.string.set_gallery_collection)
+        "archeology.item" -> ctx.getString(R.string.set_archeology_item)
+        "archeology.size" -> ctx.getString(R.string.set_gallery_size)
+        "archeology.light" -> ctx.getString(R.string.set_jungle_light)
+        "archeology.turn" -> ctx.getString(R.string.set_archeology_turn)
         else -> if (d.adult) adultSetting(ctx, key) else key
     }
 
@@ -141,6 +148,12 @@ object SceneText {
         "gallery.gold" -> ctx.getString(R.string.opt_frame_gold)
         "gallery.fit" -> ctx.getString(R.string.opt_size_fit)
         "gallery.real" -> ctx.getString(R.string.opt_size_real)
+        "archeology.real" -> ctx.getString(R.string.opt_arch_real)
+        "archeology.fit" -> ctx.getString(R.string.opt_arch_fit)
+        "archeology.all" -> ctx.getString(R.string.opt_arch_all)
+        "archeology.museum" -> ctx.getString(R.string.opt_arch_museum)
+        "archeology.raking" -> ctx.getString(R.string.opt_arch_raking)
+        "archeology.bright" -> ctx.getString(R.string.opt_arch_bright)
         "music.all" -> ctx.getString(R.string.music_group_all)
         "music.favs" -> ctx.getString(R.string.music_group_favs)
         "music.calm" -> ctx.getString(R.string.music_group_calm)
@@ -150,6 +163,10 @@ object SceneText {
             d.id == "gallery" && o.matches(Regex("c[1-8]")) -> collectionLabel(ctx, o)
             d.id == "gallery" && io.github.bogdanr.polyorama.core.gallery.ArtShelf.isSlot(o) -> artLabel(ctx, o)
             d.id == "constellation" && o.matches(Regex("s[1-8]")) -> storyLabel(ctx, o)
+            d.id == "archeology" && Artefacts.itemOf(o) != null -> Artefacts.itemOf(o)!!.title(lang(ctx))
+            d.id == "archeology" && o.startsWith(Artefacts.COLLECTION_PREFIX) ->
+                Artefacts.catalog.collectionBySlot[o.drop(1).toIntOrNull()]?.title?.let {
+                    io.github.bogdanr.polyorama.core.archeology.ArchCatalog.pick(it, lang(ctx)) } ?: o
             d.adult -> adultOption(ctx, o) ?: option(ctx, o)
             else -> option(ctx, o)
         }
@@ -314,6 +331,8 @@ class SceneStripView(ctx: Context) : View(ctx) {
     companion object {
         /** Design pixels covered from the bottom: the band (540..696) and the hint line. */
         const val HEIGHT = 200f
+        /** Space between two strip columns' texts (design px). */
+        private const val COL_PAD = 36f
     }
 
     override fun onDraw(c: Canvas) {
@@ -335,12 +354,14 @@ class SceneStripView(ctx: Context) : View(ctx) {
         pTitle.color = accent
         c.drawText(SceneText.title(context, d), Design.SAFE + 8f, 584f, pTitle)
         c.drawText(context.getString(R.string.scene_strip_hint), Design.W - Design.SAFE - 8f, 584f, pHint)
-        val n = d.settings.size
-        val colW = (Design.W - 2 * Design.SAFE) / n
-        val maxW = colW - 10f
         val p = d.normalize(params)
+        val cols = columns(d, p)
+        var left = Design.SAFE
         d.settings.forEachIndexed { i, s ->
-            val x = Design.SAFE + colW * (i + 0.5f)
+            val colW = cols[i]
+            val maxW = colW - 10f
+            val x = left + colW / 2
+            left += colW
             val sel = i == selected
             pLabel.color = if (sel) Design.TEXT else Design.DIM
             c.drawText(fit(SceneText.setting(context, d, s.key), pLabel, maxW), x, 628f, pLabel)
@@ -353,5 +374,33 @@ class SceneStripView(ctx: Context) : View(ctx) {
             }
         }
         c.restore()
+    }
+
+    /**
+     * Column widths by what they hold (owner 2026-11-06: an artefact's name was cut while "Fit" and
+     * "On" sat in columns as wide): each column as wide as its name and its longest option, the
+     * room left shared out evenly; short of room, only the widest columns give some up. Sized by
+     * every option, not the one shown, so the columns stay put while a value changes.
+     */
+    private fun columns(d: SceneDef, p: List<Int>): FloatArray {
+        val total = Design.W - 2 * Design.SAFE
+        val need = FloatArray(d.settings.size) { i ->
+            val s = d.settings[i]
+            val opts = if (s.numeric) s.options.asSequence().map { pValue.measureText(it) }
+                else s.options.asSequence().filter { !Scenes.skipOption(d, s.key, it, p) }
+                    .map { pValue.measureText(SceneText.option(context, d, it)) }
+            maxOf(pLabel.measureText(SceneText.setting(context, d, s.key)), opts.maxOrNull() ?: 0f) + COL_PAD
+        }
+        val sum = need.sum()
+        if (sum <= total) return FloatArray(need.size) { need[it] + (total - sum) / need.size }
+        // The cap that makes them fit: columns under it keep their width.
+        val sorted = need.sorted()
+        var rest = total
+        var cap = total / need.size
+        for ((k, w) in sorted.withIndex()) {
+            val c = rest / (sorted.size - k)
+            if (w <= c) rest -= w else { cap = c; break }
+        }
+        return FloatArray(need.size) { minOf(need[it], cap) }
     }
 }

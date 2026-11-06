@@ -1,0 +1,17 @@
+{
+ "id": "sultana",
+ "mesh": "/mnt/nvme0n1p6/hy300/archeology/src/sultana/model.glb",
+ "height_cm": 23,
+ "orient": "keep",
+ "bake": {
+  "tris": 25000,
+  "px": 4096
+ },
+ "source": {
+  "site": "sketchfab",
+  "uid": "1828428449394abebec0fbbbdee4d914",
+  "author": "Institutul Național al Patrimoniului (cimec)",
+  "licence": "CC BY 4.0",
+  "note": "scan of a copy; vertex colours"
+ }
+}

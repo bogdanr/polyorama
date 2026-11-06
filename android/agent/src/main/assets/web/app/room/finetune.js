@@ -54,9 +54,10 @@ export function Advanced({ room, setRoom, toast, sel, setSel, setAlign }) {
   const [pick, setPick] = useState(null)   // { id, face }
   const [hist, setHist] = useState(null)
   useEffect(() => { if (p && p.unit_id !== sel) setSel(p.unit_id) }, [p?.unit_id])
-  // The walls show the alignment grid (white outlines on every face) while something is being
-  // placed; tap the empty picture to see the real result.
-  useEffect(() => { setAlign(tab === 'tune' || !!pick) }, [tab, !!pick])
+  // The walls show the alignment grid (white outlines on every face) while the alignment tools are
+  // open, on both tabs: placing a room object needs it as much as moving the corners (owner
+  // 2026-11-06: "Add from the room" showed nothing until an object was double-clicked).
+  useEffect(() => { setAlign(true) }, [])
   useEffect(() => () => setAlign(false), [])
   if (!p) return null
   const adv = room.advanced || { features: [], calibs: [], faces_on: {} }

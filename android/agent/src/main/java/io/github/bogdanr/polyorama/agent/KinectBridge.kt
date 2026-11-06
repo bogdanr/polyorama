@@ -281,7 +281,7 @@ class KinectBridge(private val svc: AgentService) {
                 if (s != null && s.optBoolean("present") != present) {
                     present = s.optBoolean("present")
                     AgentLog.add("kinect: ${if (present) "connected" else "not connected"}")
-                    try { svc.kinectFx.settingsChanged() } catch (_: UninitializedPropertyAccessException) {} // fx.start() reads it
+                    try { svc.kinectFx.settingsChanged(); if (present) svc.kinectFx.kinectConnected() } catch (_: UninitializedPropertyAccessException) {} // fx.start() reads it
                 }
                 if (s != null && s.optBoolean("present")) { reconcile(s); autoMount(s) }
                 busy = s != null && (s.optBoolean("open") || s.optInt("viewer_s") > 0)

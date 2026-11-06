@@ -13,6 +13,7 @@ import io.github.bogdanr.polyorama.core.cluster.Hlc
 import io.github.bogdanr.polyorama.core.cluster.Identity
 import io.github.bogdanr.polyorama.core.cluster.Keys
 import io.github.bogdanr.polyorama.core.cluster.Member
+import io.github.bogdanr.polyorama.core.cluster.Walls
 import io.github.bogdanr.polyorama.core.cluster.NonceCache
 import io.github.bogdanr.polyorama.core.cluster.PeerAuth
 import io.github.bogdanr.polyorama.core.cluster.Rooms
@@ -254,9 +255,9 @@ class ClusterStore(private val svc: AgentService, val unitId: String) {
         val prefs = svc.cluster.prefs
         val old = member(unitId)
         val version = runCatching { svc.packageManager.getPackageInfo(svc.packageName, 0).versionName }.getOrDefault("")
-        // `room` is assigned by the home (POST /api/rooms?op=assign), not by this unit's prefs:
-        // keep it, or the next touchSelf() would move the projector back to the default room.
-        return Member(unitId, prefs.name, prefs.wall, svc.ipv4() ?: old?.addr.orEmpty(),
+        // `room` and `wall` are assigned by the home (POST /api/rooms?op=assign|wall), not by this
+        // unit's prefs: keep them, or the next touchSelf() would revert the room / projector number.
+        return Member(unitId, prefs.name, old?.wall ?: prefs.wall, svc.ipv4() ?: old?.addr.orEmpty(),
             joined ?: old?.joinedMs ?: System.currentTimeMillis(), version,
             old?.room?.takeIf { Rooms.valid(it) } ?: Keys.DEFAULT_ROOM)
     }
@@ -397,10 +398,11 @@ class ClusterStore(private val svc: AgentService, val unitId: String) {
         if (!r.ok || o == null || !o.optBoolean("ok")) return Json.obj("ok" to false, "error" to (o?.optString("error") ?: "accept failed (${r.code})"))
         val m = Member.decode(unit, o.optString("member")) ?: Member(unit, info.optString("name"), info.optInt("wall"), addr, System.currentTimeMillis())
         seen[unit] = addr
-        // A newcomer lands in the room of the wall that approved it (home + rooms v3); the phone
-        // or web can move it with one tap afterwards. The unit keeps its own projector number.
+        // A newcomer lands in the room of the wall that approved it (home + rooms v3), taking the
+        // lowest free projector number there (wall-swap plan); the phone or web can move it after.
         val room = svc.room.myRoom()
-        put(Keys.member(unit), m.copy(addr = addr, room = room).encode(), "joined $unit")
+        val wall = Walls.nextFree(members(), room, except = unit)
+        put(Keys.member(unit), m.copy(addr = addr, room = room, wall = wall).encode(), "joined $unit")
         svc.cluster.reconfigure()
         wake.offer(Unit)
         val lost = o.optJSONArray("overwritten")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()

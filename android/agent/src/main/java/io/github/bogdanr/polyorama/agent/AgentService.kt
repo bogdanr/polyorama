@@ -166,6 +166,9 @@ class AgentService : Service() {
     lateinit var moods: io.github.bogdanr.polyorama.agent.mood.MoodStore
     /** Art collections and their offline copies (art gallery plan). */
     lateinit var art: io.github.bogdanr.polyorama.agent.gallery.ArtStore
+    /** Archaeology packs on this unit (plan archeology v1). */
+    lateinit var arch: io.github.bogdanr.polyorama.agent.archeology.ArchStore
+    lateinit var updater: io.github.bogdanr.polyorama.agent.update.Updater
         private set
     /** The room speakers (room sound plan). */
     val instrumentPreviews by lazy { io.github.bogdanr.polyorama.agent.instrument.InstrumentPreviews(this) }
@@ -413,6 +416,8 @@ class AgentService : Service() {
         moods = io.github.bogdanr.polyorama.agent.mood.MoodStore(this).also { it.start() }
         bootMark("moods = mood.MoodStore(this).also { it.s")
         art = io.github.bogdanr.polyorama.agent.gallery.ArtStore(this).also { it.start() }
+        arch = io.github.bogdanr.polyorama.agent.archeology.ArchStore(this).also { it.start() }
+        updater = io.github.bogdanr.polyorama.agent.update.Updater(this).also { it.start() }
         bootMark("art = gallery.ArtStore(this).also { it.s")
         paint.publishLater()
         room = RoomService(this).also { it.start() }
@@ -484,6 +489,7 @@ class AgentService : Service() {
         }, "pad-model").start()
         bootMark("}, pad-model).start()")
         io.github.bogdanr.polyorama.agent.audio.LowLatencyAudio.start(this)
+        io.github.bogdanr.polyorama.agent.brand.BootAnim.start(this) // Polyorama boot splash over the vendor logo (HY450, root only)
         HY450Radio.start(this) // snappy plan v1: Bluetooth-remote apps off, once per start (HY450, root only if needed)
         bootMark("audio.LowLatencyAudio.start(this)")
         muse.start()

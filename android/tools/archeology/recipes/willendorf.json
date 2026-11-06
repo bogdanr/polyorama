@@ -1,0 +1,3 @@
+{"id": "willendorf", "mesh": "/mnt/nvme0n1p6/hy300/archeology/src/willendorf-brighton/source/r3411_56.ply",
+ "size_cm": 11.1, "orient": "pca", "yaw_deg": 180, "bake": {"tris": 25000, "px": 4096},
+ "source": {"site": "sketchfab", "uid": "1f4c2a6a199e438da675ffaac15849c9", "author": "BrightonMuseums", "licence": "CC BY-SA 4.0", "note": "colour scan of a cast"}}

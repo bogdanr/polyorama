@@ -2113,6 +2113,14 @@
     <string name="pj_level_gravity">Dreaptă după gravitație</string>
     <string name="pj_align_applied">aliniată la %1$s</string>
     <string name="pj_align_measured">măsurată la %1$s</string>
+    <string name="pj_compare">Compară:</string>
+    <string name="pj_compare_mine">A ta</string>
+    <string name="pj_compare_auto">Automată</string>
+    <string name="pj_af">Focalizare automată</string>
+    <string name="pj_af_running">Se focalizează…</string>
+    <string name="pj_af_hint">Măsoară claritatea cu camera după fiecare pas și se oprește la punctul cel mai clar.</string>
+    <string name="pj_af_done">Focalizat: cu %1$s mai clar</string>
+    <string name="pj_af_last">Claritate %1$s · %2$s</string>
     <string name="web_keystone_auto_hint_hy450">Automat: camera îndreaptă imaginea după fiecare mutare. Keystone oprit: imaginea întreagă, pentru calibrare manuală.</string>
     <string name="setup_title">Configurarea camerei</string>
     <string name="setup_hint">Denumește proiectoarele. Alege unde apare fiecare imagine.</string>
@@ -2420,4 +2428,35 @@
     <string name="instrument_preview_mono">Monofonic</string>
     <string name="instrument_preview_legato">Legato</string>
     <string name="instrument_preview_glide_ms">Durată alunecare</string>
+    <!-- Arheologie (plan archeology v1) -->
+    <string name="scene_archeology">Arheologie</string>
+    <string name="item_archeology_hint">Comori ale trecutului, în mărime reală</string>
+    <string name="set_archeology_item">Obiect</string>
+    <string name="set_archeology_turn">Legănare</string>
+    <string name="opt_arch_all">Toate obiectele</string>
+    <string name="opt_arch_museum">Muzeu</string>
+    <string name="opt_arch_raking">Razantă</string>
+    <string name="opt_arch_bright">Luminos</string>
+    <string name="opt_arch_real">Reală</string>
+    <string name="opt_arch_fit">Încape</string>
+    <string name="arch_scaled_size">Arătat la %1$d%% din mărimea reală</string>
+    <string name="arch_none">Încă nu sunt obiecte: catalogul nu a sosit</string>
+    <string name="arch_fetching">Aducem %1$s din arhivă… %2$d%%</string>
+    <string name="arch_fetch_failed">%1$s nu a putut fi adus. Încercăm din nou peste un minut.</string>
+    <!-- Updates plan v1 -->
+    <string name="cs_updates">Actualizări automate</string>
+    <string name="note_updates">Producție: versiuni testate, la o săptămână după apariție. Beta: cele mai noi, după o zi. Proiectoarele cu root se actualizează singure când nu le folosește nimeni; celelalte întreabă pe perete.</string>
+    <string name="updates_prod">Producție</string>
+    <string name="updates_beta">Beta</string>
+    <string name="updates_off">Oprit</string>
+    <string name="upd_ask_title">Actualizarea %1$s e gata</string>
+    <string name="upd_ask_hint">OK o instalează · Înapoi întreabă din nou peste 3 zile</string>
+    <string name="upd_installing">Se instalează actualizarea…</string>
+    <string name="web_upd_title">Actualizare software</string>
+    <string name="web_upd_installed">Instalată</string>
+    <string name="web_upd_available">Disponibilă</string>
+    <string name="web_upd_check">Verifică acum</string>
+    <string name="web_upd_install">Instalează acum</string>
+    <string name="web_upd_none">La zi</string>
+    <string name="web_upd_wall_confirm">Confirmați instalarea pe perete, cu telecomanda.</string>
 </resources>

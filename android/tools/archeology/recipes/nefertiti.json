@@ -1,0 +1,4 @@
+{"id": "nefertiti", "obj": "/mnt/nvme0n1p6/hy300/archeology/src/nefertiti/source/20191106 Nefertiti 3D Scan, DECIMATED_TO_10pcnt.obj",
+ "albedo": "/mnt/nvme0n1p6/hy300/archeology/src/nefertiti/textures/aem_aem21300_3dsl01_mo08-03_p_img.png",
+ "normal_map": "/mnt/nvme0n1p6/hy300/archeology/src/nefertiti/textures/20191106B Nefertiti 3D Scan NORMAL MAP FOR DECIMATED VERSION.png",
+ "size_cm": 49.0, "orient": "keep", "bake": {"tris": 25000, "px": 4096}}

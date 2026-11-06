@@ -1,0 +1,17 @@
+{
+ "id": "laocoon",
+ "mesh": "/mnt/nvme0n1p6/hy300/archeology/src/laocoon/model.glb",
+ "albedo": "rebake",
+ "height_cm": 208,
+ "orient": "keep",
+ "bake": {
+  "tris": 25000,
+  "px": 4096
+ },
+ "source": {
+  "site": "sketchfab",
+  "uid": "4e253a98bfc842cabfe7610c38daa7ab",
+  "author": "Bonn Center for Digital Humanities (cast: SMK Copenhagen)",
+  "licence": "CC BY 4.0"
+ }
+}

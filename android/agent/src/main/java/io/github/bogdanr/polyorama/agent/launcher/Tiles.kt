@@ -93,6 +93,7 @@ object Tiles {
                     "sun" -> Triple(Icon.SUN, R.string.scene_sun, R.string.item_sun_hint)
                     "moon" -> Triple(Icon.MOON, R.string.scene_moon, R.string.item_moon_hint)
                     "gallery" -> Triple(Icon.FRAME, R.string.scene_gallery, R.string.item_gallery_hint)
+                    Catalog.ARCHEOLOGY -> Triple(Icon.AMPHORA, R.string.scene_archeology, R.string.item_archeology_hint)
                     "jungle" -> Triple(Icon.WAVES, R.string.scene_jungle, R.string.item_jungle_hint)
                     Catalog.INSTRUMENT -> Triple(Icon.PULSE, R.string.instrument_title, R.string.instrument_card_hint)
                     Catalog.MUSIC -> Triple(Icon.PULSE, R.string.item_music, R.string.item_music_hint)

@@ -71,10 +71,25 @@ class HttpServer(private val ctx: Context, private val port: Int) : Thread("prob
                 c.soTimeout = 5000
                 val reader = c.getInputStream().bufferedReader()
                 val requestLine = reader.readLine() ?: return
+                var contentLength = 0
                 while (true) {
                     val header = reader.readLine() ?: break
                     if (header.isEmpty()) break
+                    if (header.startsWith("Content-Length:", ignoreCase = true)) {
+                        contentLength = header.substringAfter(':').trim().toIntOrNull() ?: 0
+                    }
                 }
+                // Read the body for POSTs (capped), so the provisioner can hand us its log.
+                val body = if (contentLength in 1..262144) {
+                    val buf = CharArray(contentLength)
+                    var got = 0
+                    while (got < contentLength) {
+                        val n = reader.read(buf, got, contentLength - got)
+                        if (n < 0) break
+                        got += n
+                    }
+                    String(buf, 0, got)
+                } else ""
                 val parts = requestLine.split(" ")
                 val method = parts.getOrElse(0) { "" }
                 val target = parts.getOrElse(1) { "/" }
@@ -84,7 +99,7 @@ class HttpServer(private val ctx: Context, private val port: Int) : Thread("prob
                     .associate { dec(it.substringBefore('=')) to dec(it.substringAfter('=', "")) }
                 val local = c.inetAddress?.isLoopbackAddress == true
                 val reply = try {
-                    route(method, path, query, local)
+                    route(method, path, query, local, body)
                 } catch (e: Throwable) {
                     Reply("500 Internal Server Error", "${e.javaClass.simpleName}: ${e.message}\n")
                 }
@@ -114,10 +129,16 @@ class HttpServer(private val ctx: Context, private val port: Int) : Thread("prob
         const val LAMP_OWNED = "the launcher owns the lamp: use the launcher, the web UI or POST :8400/api/power"
     }
 
-    private fun route(method: String, path: String, q: Map<String, String>, local: Boolean): Reply = when {
+    private fun route(method: String, path: String, q: Map<String, String>, local: Boolean, body: String = ""): Reply = when {
         path == "/kinect" || path.startsWith("/kinect/") ->
             Reply("410 Gone", "the Kinect lives in the agent now: GET :8400/api/kinect\n")
         method == "GET" && path == "/" -> ok(Probes.report(ctx))
+        method == "GET" && path == "/diag" -> ok(Diag.report())
+        method == "GET" && path == "/diag/agent" -> ok(Diag.agentLog())
+        method == "GET" && path == "/diag/raw" -> ok(Diag.rawDump())
+        method == "GET" && path == "/diag/prov" -> ok(Diag.provLog())
+        method == "POST" && path == "/diag/provpost" -> ok(Diag.provPost(body))
+        method == "GET" && path == "/diag/agentstate" -> ok(Diag.agentState(ctx))
         method == "GET" && path == "/render" -> ok(RenderStats.report())
         method == "GET" && path == "/video" -> ok(VideoActivity.report())
         method == "POST" && path == "/video/speed" -> ok(VideoActivity.setSpeed(q["x"]?.toFloatOrNull() ?: 1f))

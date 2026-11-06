@@ -1,0 +1,18 @@
+{
+ "id": "tutankhamun",
+ "mesh": "/mnt/nvme0n1p6/hy300/archeology/src/tutankhamun-d/model.glb",
+ "albedo": "rebake",
+ "height_cm": 54,
+ "orient": "keep",
+ "bake": {
+  "tris": 25000,
+  "px": 4096
+ },
+ "source": {
+  "site": "sketchfab",
+  "uid": "ff2de7e95c7648ca960b8902a7c7e748",
+  "author": "thedragon3d",
+  "licence": "CC BY 4.0",
+  "note": "digital replica"
+ }
+}

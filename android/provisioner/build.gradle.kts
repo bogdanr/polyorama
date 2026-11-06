@@ -12,6 +12,19 @@ val helperDir = System.getenv("HY300_HELPER_DIR")
     ?: "/mnt/nvme0n1p6/hy300/toolchain/provisioner-helper"
 
 val stagedAssets = layout.buildDirectory.dir("generated/provisionerAssets")
+val stagedAgent = layout.buildDirectory.dir("generated/provisionerAgent")
+
+// Polyorama itself rides along (owner, 2026-11-05): Prepare installs the agent from
+// assets/polyorama/agent.apk before it roots, so one sideloaded APK sets up a unit. The probe
+// is a dev tool and is not bundled; it goes on over adb once the unit is rooted.
+val stageAgentApk by tasks.registering(Sync::class) {
+    dependsOn(":agent:assembleDebug")
+    from(project(":agent").layout.buildDirectory.dir("outputs/apk/debug")) {
+        include("*.apk")
+        rename { "agent.apk" }
+    }
+    into(stagedAgent.map { it.dir("polyorama") })
+}
 
 val stageProvisionerAssets by tasks.registering {
     // Without declared inputs Gradle keeps a stale staged dir when a profile or
@@ -75,6 +88,9 @@ android {
     }
 
     sourceSets["main"].assets.srcDir(stagedAssets)
+    sourceSets["main"].assets.srcDir(stagedAgent)
+    // An APK is already a zip: store it as is, so it can be streamed straight into the installer.
+    androidResources { noCompress += "apk" }
 
     buildTypes {
         release {
@@ -91,4 +107,4 @@ android {
     }
 }
 
-tasks.named("preBuild") { dependsOn(stageProvisionerAssets) }
+tasks.named("preBuild") { dependsOn(stageProvisionerAssets, stageAgentApk) }

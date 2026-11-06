@@ -4,6 +4,7 @@ import android.content.Context
 import io.github.bogdanr.polyorama.agent.scene.SceneView.Placement
 import io.github.bogdanr.polyorama.core.cluster.Keys
 import io.github.bogdanr.polyorama.core.cluster.Rooms
+import io.github.bogdanr.polyorama.core.cluster.Walls
 import io.github.bogdanr.polyorama.core.room.Advanced
 import io.github.bogdanr.polyorama.core.room.Arrange
 import io.github.bogdanr.polyorama.core.room.Face
@@ -679,6 +680,9 @@ class RoomService(private val svc: AgentService) {
     // ---- Recoverable web alignment sessions (web workspaces UX4) ------------------------------
 
     private fun workKey(room: String, suffix: String) = "room.workspace.$room.$suffix"
+    /** The open picture-adjustment session's id in this unit's room, null = none. */
+    fun liveSessionId(): String? = liveSession(myRoom())?.optString("id")?.ifEmpty { null }
+
     private fun liveSession(room: String): JSONObject? = svc.store.doc.get(workKey(room, "tuning"))?.let { runCatching { JSONObject(it) }.getOrNull() }
     private fun activeLayout(room: String): String = svc.store.doc.get(workKey(room, "active"))
         ?: if (geometry(room).room.mapping.calibs.any { it.tuned }) "detailed" else "simple"
@@ -843,6 +847,28 @@ class RoomService(private val svc: AgentService) {
         if (m.room == rid) return null
         svc.store.put(Keys.member(unit), m.copy(room = rid).encode(), "room assignment: $unit -> $rid")
         AgentLog.add("rooms: ${m.name.ifEmpty { unit }} -> $rid (wall ${m.wall + 1})")
+        return null
+    }
+
+    /** Lowest free projector number (0..[Walls.MAX]) in [room], ignoring [except]. */
+    fun nextFreeWall(room: String, except: String? = null): Int =
+        Walls.nextFree(svc.store.members(), room, except)
+
+    /**
+     * Set [unit]'s projector number to [wall] within its room (wall-swap plan). If another wall there
+     * already holds [wall], the two swap. Written to the shared document, so an offline wall adopts
+     * its new number when it next syncs. Returns an error, or null on success.
+     */
+    @Synchronized
+    fun setWall(unit: String, wall: Int): String? {
+        if (svc.store.member(unit) == null) return "unit: a member's unit id"
+        val changes = Walls.assign(svc.store.members(), unit, wall)
+        for (mm in changes) svc.store.put(Keys.member(mm.unitId), mm.encode(), "wall: ${mm.unitId} -> ${mm.wall}")
+        if (changes.any { it.unitId == svc.store.unitId }) svc.cluster.prefs.wall = wall.coerceIn(0, Walls.MAX)
+        if (changes.isNotEmpty()) {
+            AgentLog.add("rooms: wall $unit -> $wall (${changes.size} changed)")
+            svc.store.syncSoon()
+        }
         return null
     }
 

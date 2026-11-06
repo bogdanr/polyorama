@@ -56,16 +56,41 @@ data class ProjCal(
     val wall: String = "",
     /** The OEM keystone digest at calibration, "" = unknown: a change moves the picture under the calibration. */
     val kd: String = "",
+    /**
+     * The Kinect moved since the calibration, the projector didn't ([KinectMove]): points it sees now
+     * are turned by [myDeg] about the vertical and shifted by ([mx], [mh], [mz]) m back into the frame
+     * the calibration was made in, before the model maps them. All 0 = not moved.
+     */
+    val myDeg: Double = 0.0, val mx: Double = 0.0, val mh: Double = 0.0, val mz: Double = 0.0,
 ) {
+    private val moved get() = myDeg != 0.0 || mx != 0.0 || mh != 0.0 || mz != 0.0
+    private val mc = kotlin.math.cos(Math.toRadians(myDeg))
+    private val ms = kotlin.math.sin(Math.toRadians(myDeg))
+
+    /** A point the Kinect sees now, in the calibration's frame. */
+    fun inCalFrame(x: Float, y: Float, z: Float): FloatArray =
+        if (!moved) floatArrayOf(x, y, z)
+        else floatArrayOf((mc * x + ms * z + mx).toFloat(), (y + mh).toFloat(), (-ms * x + mc * z + mz).toFloat())
+
     /** Distance from the projector along its axis; <= [MIN_DEN] = behind or at the lens. */
-    fun den(x: Float, y: Float, z: Float): Double = if (s == 0) d else d - s * z + e * x + g * y
+    fun den(x: Float, y: Float, z: Float): Double {
+        if (s == 0) return d
+        if (!moved) return d - s * z + e * x + g * y
+        val p = inCalFrame(x, y, z)
+        return d - s * p[2] + e * p[0] + g * p[1]
+    }
 
     /** Picture point (0..1, y down) of Kinect metres ([x], [y], [z]); null when not in front of the lens. */
     fun toPicture(x: Float, y: Float, z: Float): FloatArray? {
         val q = den(x, y, z)
         if (q < MIN_DEN) return null
-        val hz = if (s == 0) 0.0 else z.toDouble()
-        return floatArrayOf((cx + (fx * (x - ax) + hx * hz) / q).toFloat(), (cy + (fy * (y - ay) + hy * hz) / q).toFloat())
+        if (!moved) {
+            val hz0 = if (s == 0) 0.0 else z.toDouble()
+            return floatArrayOf((cx + (fx * (x - ax) + hx * hz0) / q).toFloat(), (cy + (fy * (y - ay) + hy * hz0) / q).toFloat())
+        }
+        val p = inCalFrame(x, y, z)
+        val hz = if (s == 0) 0.0 else p[2].toDouble()
+        return floatArrayOf((cx + (fx * (p[0] - ax) + hx * hz) / q).toFloat(), (cy + (fy * (p[1] - ay) + hy * hz) / q).toFloat())
     }
 
     /** Picture px per body metre at Kinect metres ([x], [y], [z]) on a [w] x [h] picture (mean of both axes). */
@@ -95,6 +120,8 @@ data class ProjCal(
             .map { (k, v) -> k to String.format(Locale.US, "%.6f", v) },
     ).plus("n" to n.toString())
         .plus(if (pitch.isFinite()) listOf("p" to String.format(Locale.US, "%.3f", pitch)) else emptyList())
+        .plus(if (myDeg != 0.0 || mx != 0.0 || mh != 0.0 || mz != 0.0) listOf("my" to myDeg, "mx" to mx, "mh" to mh, "mz" to mz)
+            .map { (k, v) -> k to String.format(Locale.US, "%.5f", v) } else emptyList())
         .plus(listOf("wall" to wall, "kd" to kd).filter { it.second.isNotEmpty() && it.second.all { c -> c.isLetterOrDigit() || c in ",.-" } })
         .joinToString("&") { (k, v) -> "$k=$v" }
 
@@ -116,6 +143,7 @@ data class ProjCal(
                 num("p") ?: Double.NaN,
                 num("ox") ?: 0.0, num("ow") ?: 0.0,
                 m["wall"].orEmpty(), m["kd"].orEmpty(),
+                num("my") ?: 0.0, num("mx") ?: 0.0, num("mh") ?: 0.0, num("mz") ?: 0.0,
             )
         }
     }

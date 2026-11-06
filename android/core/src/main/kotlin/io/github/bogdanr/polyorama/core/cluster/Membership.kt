@@ -124,6 +124,36 @@ object Rooms {
 }
 
 /**
+ * Projector-number ("wall") assignment within a room (wall-swap plan). Numbers are per room; giving a
+ * unit a number another wall in the same room already holds swaps the two, so one rename is all it
+ * takes when projectors are physically moved. A newcomer gets the lowest free number. The result is
+ * written to the shared document, so an offline wall adopts its new number when it next syncs.
+ */
+object Walls {
+    /** `Tiles.wall` is coerced to 0..5, so a room holds at most six walls. */
+    const val MAX = 5
+
+    /** Lowest 0..[MAX] not used in [room], ignoring [except] (e.g. the unit being (re)assigned). */
+    fun nextFree(members: List<Member>, room: String, except: String? = null): Int {
+        val used = members.filter { it.room == room && it.unitId != except }.map { it.wall }.toSet()
+        return (0..MAX).firstOrNull { it !in used } ?: MAX
+    }
+
+    /**
+     * The member entries to write so [unit] takes number [wall] in its room. When another wall there
+     * already holds [wall], it takes [unit]'s old number (a swap). Empty when nothing changes or
+     * [unit] is unknown.
+     */
+    fun assign(members: List<Member>, unit: String, wall: Int): List<Member> {
+        val w = wall.coerceIn(0, MAX)
+        val me = members.firstOrNull { it.unitId == unit } ?: return emptyList()
+        if (me.wall == w) return emptyList()
+        val other = members.firstOrNull { it.room == me.room && it.unitId != unit && it.wall == w }
+        return listOfNotNull(me.copy(wall = w), other?.copy(wall = me.wall))
+    }
+}
+
+/**
  * What makes a unit part of a cluster (C-D4): the cluster id (stable, chosen by the founder) and
  * the shared secret that signs every peer call. [prevSecret] stays valid until [prevUntilMs]
  * after a re-key, so calls in flight don't fail.

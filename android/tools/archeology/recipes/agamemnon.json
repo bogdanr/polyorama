@@ -1,0 +1,18 @@
+{
+ "id": "agamemnon",
+ "mesh": "/mnt/nvme0n1p6/hy300/archeology/src/agamemnon-i/model.glb",
+ "albedo": "rebake",
+ "height_cm": 26,
+ "orient": "keep",
+ "bake": {
+  "tris": 25000,
+  "px": 4096
+ },
+ "source": {
+  "site": "sketchfab",
+  "uid": "553289b777ee4c26910b09a1e78dafc1",
+  "author": "ingiringi",
+  "licence": "CC BY 4.0",
+  "note": "copy in the Ashmolean Museum"
+ }
+}

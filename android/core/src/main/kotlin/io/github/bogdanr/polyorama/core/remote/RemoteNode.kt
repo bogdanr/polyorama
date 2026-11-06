@@ -1,5 +1,6 @@
 package io.github.bogdanr.polyorama.core.remote
 
+import io.github.bogdanr.polyorama.core.archeology.ArchWalls
 import io.github.bogdanr.polyorama.core.light.LightState
 import io.github.bogdanr.polyorama.core.scene.SceneDef
 
@@ -57,8 +58,11 @@ class RemoteNode(
     private var seq = 0L
     private var lastInputMs = Long.MIN_VALUE
     private var wasActive = false
+    /** The latest time a caller gave: [write] fills the live walls' artefacts with it. */
+    private var seenMs = 0L
 
     fun live(nowMs: Long): List<Int> {
+        seenMs = maxOf(seenMs, nowMs)
         val l = if (cluster) peers.filter { nowMs - it.value <= liveTimeoutMs }.keys.toMutableList() else mutableListOf()
         if (awake) l += wall
         val all = l.distinct()
@@ -204,10 +208,12 @@ class RemoteNode(
 
     private fun apply(p: Press, nowMs: Long): Out {
         if (state.covers(p, windowMs)) return Out()
-        val r = Nav.reduce(mine(), p, layout, wall, live(nowMs), order)
-        if (!r.changed) return Out()
+        val base = mine()
+        val r = Nav.reduce(base, p, layout, wall, live(nowMs), order)
+        // A key the scene takes itself (archaeology: turn, zoom) changes no menu state.
+        if (!r.changed) return Out(effects = listOfNotNull(r.effect))
         applied++
-        return write(r.state) + Out(effects = listOfNotNull(r.effect))
+        return write(r.state, base) + Out(effects = listOfNotNull(r.effect))
     }
 
     /**
@@ -215,11 +221,16 @@ class RemoteNode(
      * for a sleeping target, or the default centre: the stand-in becomes the target, so the menu
      * doesn't jump back when the old target wakes up.
      */
-    private fun mine(): UiState = if (state.target == wall) state else state.copy(target = wall)
+    private fun mine(): UiState =
+        if (state.target == wall) state else ArchWalls.reconcile(state, state.copy(target = wall), live(seenMs), order)
 
-    private fun write(s: UiState): Out {
-        state = s
-        return Out(send = if (cluster) listOf(Msg.StateMsg(wall, s)) else emptyList(), changed = true)
+    /**
+     * [s] becomes the state; [base] is what it was made from (archaeology: each wall's artefact
+     * follows from the change, [ArchWalls]).
+     */
+    private fun write(s: UiState, base: UiState = state): Out {
+        state = ArchWalls.reconcile(base, s, live(seenMs), order)
+        return Out(send = if (cluster) listOf(Msg.StateMsg(wall, state)) else emptyList(), changed = true)
     }
 
     private fun merge(s: UiState): Out {

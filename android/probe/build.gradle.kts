@@ -14,7 +14,7 @@ android {
         targetSdk = 30
         // Stamped from git in the root build.gradle.kts; the probe report shows both.
         versionCode = (rootProject.extra["gitCommitCount"] as Int?) ?: 1
-        versionName = "0.1-probe" + ((rootProject.extra["gitDescribe"] as String?)?.let { "-$it" } ?: "")
+        versionName = (rootProject.extra["gitDescribe"] as String?) ?: "0.1-probe"
     }
 
     buildTypes {

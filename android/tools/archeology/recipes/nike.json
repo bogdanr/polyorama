@@ -1,0 +1,19 @@
+{
+ "id": "nike",
+ "mesh": "/mnt/nvme0n1p6/hy300/archeology/src/nike-a/model.glb",
+ "colour": "#e8e3d8",
+ "clip_bottom": 0.045,
+ "height_cm": 328,
+ "orient": "keep",
+ "bake": {
+  "tris": 25000,
+  "px": 4096,
+  "albedo_px": 2048
+ },
+ "source": {
+  "site": "sketchfab",
+  "uid": "96d1f625700a49eba8c6f355279f3973",
+  "author": "ancientworld3d",
+  "licence": "CC BY-NC-SA 4.0"
+ }
+}

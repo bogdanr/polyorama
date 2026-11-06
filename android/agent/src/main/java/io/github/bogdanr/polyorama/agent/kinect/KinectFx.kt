@@ -1,5 +1,6 @@
 package io.github.bogdanr.polyorama.agent.kinect
 
+import io.github.bogdanr.polyorama.core.kinect.KinectMove
 import android.os.SystemClock
 import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.agent.AgentService
@@ -130,6 +131,20 @@ class KinectFx(private val svc: AgentService) {
     /** A dot check the wall check asked for ("moved", "keystone"), run as soon as the wall allows. */
     @Volatile private var wantCheck: String? = null
 
+    private fun retryWallSoon() { wallSoon = true; wallNextAt = SystemClock.elapsedRealtime() + 60_000 }
+
+    /** A Kinect was (re)connected: look at the wall soon, it may stand elsewhere now. */
+    fun kinectConnected() { if (cal != null) { wallSoon = true; wallAt = SystemClock.elapsedRealtime() } }
+
+    /** The Kinect moved ([io.github.bogdanr.polyorama.core.kinect.KinectMove]): its wall then and now, the tilt reading now. */
+    private class MovePlan(val ref: io.github.bogdanr.polyorama.core.kinect.RoomSurfaces.Fingerprint,
+                           val now: io.github.bogdanr.polyorama.core.kinect.RoomSurfaces.Fingerprint, val pitch: Double)
+    @Volatile private var movePlan: MovePlan? = null
+    /** A move fix being checked again: the calibration before it and the one under test. */
+    @Volatile private var moving: Pair<ProjCal, ProjCal>? = null
+    /** The move's first estimate (wall only) while its dot check runs. */
+    @Volatile private var moveStart: DoubleArray? = null
+
     /**
      * The wall check: nothing on the wall, only the depth ([io.github.bogdanr.polyorama.core.kinect.RoomSurfaces]).
      * Once after start (the feed running [WALL_FIRST_MS]) and then every [WALL_EVERY_MS] while nobody
@@ -147,14 +162,17 @@ class KinectFx(private val svc: AgentService) {
         wallBusy = true
         thread(name = "kinect-wallcheck", isDaemon = true) {
             try { wallCheck(c) } catch (e: Exception) {
-                AgentLog.add("kinect wall check: ${e.javaClass.simpleName}: ${e.message}")
+                AgentLog.add("kinect wall check: ${e.javaClass.simpleName}: ${e.message}, again in a minute")
+                retryWallSoon()
             } finally { wallBusy = false }
         }
     }
 
     private fun wallCheck(c: ProjCal) {
         val r = svc.kinect.link.call("GET", "/surfaces?frames=8", 12_000)
-        if (!r.ok) { AgentLog.add("kinect wall check: ${r.text.trim().take(120)}"); return }
+        // Not an hour later: right after an agent restart or a reconnect the Kinect process isn't up yet
+        // (the check had not run since 2026-11-04 on p1 while the Kinect was moved).
+        if (!r.ok) { AgentLog.add("kinect wall check: ${r.text.trim().take(120)}, again in a minute"); retryWallSoon(); return }
         val o = org.json.JSONObject(r.text)
         if (o.optInt("pitch_samples") < QuickCheck.MIN_PITCH_SAMPLES || o.optDouble("depth_s", 0.0) < KinectHost.DEPTH_WARM_S) {
             // the tilt reading or the depth (warm-up) is still settling: again in a minute, whoever is in the room
@@ -172,10 +190,14 @@ class KinectFx(private val svc: AgentService) {
             "turned_deg" to mv?.deg?.let { Math.round(it * 100) / 100.0 }, "moved_cm" to mv?.dm?.let { Math.round(it * 1000) / 10.0 },
             "moved" to mv?.moved, "keystone_changed" to ksChanged,
             "kinect_h_m" to o.opt("kinect_h_m"), "room_h_m" to o.opt("room_h_m"), "planes" to o.optJSONArray("planes")?.length()) + calContext())
-        val why = when { ksChanged -> "keystone"; mv?.moved == true -> "moved"; else -> null }
+        val live = o.optDouble("pitch_deg", Double.NaN)
+        val tilted = live.isFinite() && c.pitch.isFinite() && kotlin.math.abs(live - c.pitch) >= KinectMove.MOVED_DEG
+        val kinectMoved = mv?.moved == true || tilted
+        if (kinectMoved && fp != null && ref != null && live.isFinite()) movePlan = MovePlan(ref, fp, live)
+        val why = when { ksChanged -> "keystone"; kinectMoved -> "moved"; else -> null }
         if (why != null && wantCheck == null) {
             wantCheck = why
-            AgentLog.add("kinect wall check: $why (turned %.2f deg, %.1f cm): dot check wanted".format(mv?.deg ?: 0.0, (mv?.dm ?: 0.0) * 100))
+            AgentLog.add("kinect wall check: $why (turned %.2f deg, %.1f cm, tilt %.1f -> %.1f deg): dot check wanted".format(mv?.deg ?: 0.0, (mv?.dm ?: 0.0) * 100, c.pitch, live))
         }
     }
 
@@ -324,7 +346,15 @@ class KinectFx(private val svc: AgentService) {
         if (why == "boot") markBootChecked()
         if (why == wantCheck) wantCheck = null
         svc.kinect.setQuickCheckedAt(System.currentTimeMillis())
-        startQuickCheck(why = why)?.let { AgentLog.add("kinect quick check ($why) skipped: $it") }
+        // A moved Kinect: look under the wall's estimate of the move (and the new tilt), so the dots pair up.
+        val plan = movePlan.takeIf { why == "moved" }
+        val c0 = cal
+        val under = if (plan != null && c0 != null) {
+            val start = KinectMove.fromWalls(KinectMove.Wall.of(plan.ref, c0.pitch), KinectMove.Wall.of(plan.now, plan.pitch))
+            moveStart = start
+            KinectMove.apply(c0, start, plan.pitch)
+        } else { moveStart = null; null }
+        startQuickCheck(why = why, under = under)?.let { AgentLog.add("kinect quick check ($why) skipped: $it") }
     }
     /** A check gave up while the depth warmed up: none before this (elapsedRealtime). */
     @Volatile private var quickRetryAt = 0L
@@ -351,6 +381,7 @@ class KinectFx(private val svc: AgentService) {
                 "moved", "keystone" -> if (wantCheck == null) wantCheck = why
             }
             if (why == "touch_up") { touching = null; setStale(true) }
+            if (why == "move_check") { moving = null; movePlan = null }
             quickRetryAt = SystemClock.elapsedRealtime() + WARM_RETRY_MS
             AgentLog.add("kinect quick check ($why): the depth is warming up, again in ${WARM_RETRY_MS / 1000} s")
             onUpdate?.invoke()
@@ -362,6 +393,10 @@ class KinectFx(private val svc: AgentService) {
         val t = touching
         touching = null
         if (why == "touch_up" && t != null) { touchChecked(q, t.first, t.second); return }
+        val mvg = moving
+        moving = null
+        if (why == "move_check" && mvg != null) { moveChecked(q, mvg.first, mvg.second); return }
+        if (why == "moved" && moveFix(q)) return
         when (q.verdict) {
             AutoCalFit.Verdict.OFF -> if (!touchUp(q)) setStale(true)
             AutoCalFit.Verdict.OK -> { setStale(false); adoptReference(why) }
@@ -390,6 +425,52 @@ class KinectFx(private val svc: AgentService) {
         }
         AgentLog.add("kinect calibration touch-up: %.2f %% off, checking the correction".format(q.medianPct * 100))
         return true
+    }
+
+    /**
+     * The Kinect moved (not the projector): find its move from the dots just seen and the old wall
+     * ([io.github.bogdanr.polyorama.core.kinect.KinectMove]), then look again with fresh dots before
+     * keeping it. False = no move fix (the usual touch-up / stale path follows).
+     */
+    private fun moveFix(q: QuickCheck): Boolean {
+        val plan = movePlan ?: return false
+        val start = moveStart ?: return false
+        val old = cal ?: return false
+        val r = KinectMove.refine(old, start, plan.pitch, AutoCalFit.QUICK_DOTS, q.seen, KinectMove.Wall.of(plan.ref, old.pitch))
+        if (r == null || !(r.after <= AutoCalFit.CHECK_OK_PCT)) {
+            AgentLog.add("kinect move: no fit (%s), touch-up instead".format(r?.let { "%.2f %% left".format(it.after * 100) } ?: "too few dots"))
+            movePlan = null
+            return false
+        }
+        val next = r.cal.copy(wall = plan.now.encode())
+        moving = old to next
+        val why = startQuickCheck(why = "move_check", under = next)
+        if (why != null) { moving = null; AgentLog.add("kinect move: not checked ($why)"); return false }
+        AgentLog.add("kinect move: turned %.2f deg, shifted %.1f / %.1f / %.1f cm (dots %.2f %% -> %.2f %%), checking".format(
+            r.cal.myDeg, r.cal.mx * 100, r.cal.mh * 100, r.cal.mz * 100, r.before * 100, r.after * 100))
+        return true
+    }
+
+    private fun moveChecked(q: QuickCheck, before: ProjCal, after: ProjCal) {
+        val ok = q.verdict == AutoCalFit.Verdict.OK
+        history.add("kinect_move", mapOf("kept" to ok, "median_pct" to pct(q.medianPct),
+            "yaw_deg" to after.myDeg, "shift_cm" to listOf(after.mx, after.mh, after.mz).map { Math.round(it * 1000) / 10.0 },
+            "before" to before.encode(), "after" to after.encode()) + calContext())
+        movePlan = null
+        if (ok) {
+            val kept = after.copy(kd = keystoneNow().ifEmpty { after.kd })
+            svc.kinect.saveProjCal(kept)
+            cal = kept
+            setStale(false)
+            AgentLog.add("kinect move: kept (check %.2f %%)".format(q.medianPct * 100))
+            relearnAfterMove = true // the empty-room model is from before the move
+        } else {
+            setStale(true)
+            AgentLog.add("kinect move: dropped (${q.verdict?.name?.lowercase()}), needs re-aligning")
+        }
+        if (stale && cal != null && mode != InteractiveMode.OFF) notice()
+        Events.publish("kinect_calibration", Json.write(calibJson()))
+        onUpdate?.invoke()
     }
 
     private fun touchChecked(q: QuickCheck, before: ProjCal, after: ProjCal) {
@@ -498,7 +579,12 @@ class KinectFx(private val svc: AgentService) {
         val now = SystemClock.elapsedRealtime()
         feedLagMs = if (feedLagMs == 0.0) (now - f.tMs).toDouble() else feedLagMs * 0.9 + (now - f.tMs) * 0.1
         if (now - frameAt > FEED_GAP_MS) feedSince = now // the feed was off: emptiness counts from now
-        if (f.people.isNotEmpty()) lastBodyAt = now
+        // A "person" as big as the wall is the empty-room model not fitting any more (the Kinect was moved
+        // since it was learned: p1 2026-11-06, a 4.6 m x 2.3 m 'person' at the wall, the body lab drew it and
+        // presence kept the room 'occupied'). Not counted; seen alone for a while, the room is learned again.
+        val real = f.people.count { !ghost(it) }
+        if (real > 0) lastBodyAt = now
+        ghostCheck(f, real, now)
         frame = f
         frameAt = now
         if (presenceOn) presence(f, now)
@@ -520,10 +606,36 @@ class KinectFx(private val svc: AgentService) {
 
     private var lastCount = -1
 
+    /** Wider or bigger than anyone with arms spread (~1.8 m, ~1 m²), or two people side by side (~1.5 m²). */
+    private fun ghost(p: BodyFrame.Person) = p.width > GHOST_WIDTH_M || p.area > GHOST_AREA_M2
+
+    @Volatile private var ghostSince = 0L
+    @Volatile private var ghostLearnedAt = 0L
+
+    /** A kept Kinect move: learn the empty room again once nobody real was seen for [RELEARN_EMPTY_MS]. */
+    @Volatile private var relearnAfterMove = false
+
+    private fun ghostCheck(f: BodyFrame, real: Int, now: Long) {
+        if (relearnAfterMove && now - lastBodyAt >= RELEARN_EMPTY_MS && now - feedSince >= RELEARN_EMPTY_MS) {
+            relearnAfterMove = false; ghostLearnedAt = now
+            AgentLog.add("kinect: learning the empty room again after the move")
+            thread(name = "kinect-relearn", isDaemon = true) { runCatching { svc.kinect.learn() } }
+        }
+        val only = real == 0 && f.people.isNotEmpty()
+        if (!only) { ghostSince = 0L; return }
+        if (ghostSince == 0L) ghostSince = now
+        if (now - ghostSince < GHOST_MS || (ghostLearnedAt != 0L && now - ghostLearnedAt < GHOST_RELEARN_MS)) return
+        ghostLearnedAt = now; ghostSince = 0L
+        val p = f.people.maxBy { it.area }
+        AgentLog.add("kinect: the empty-room model doesn't fit any more (a %.1f m x %.1f m 'person' at %.1f m): learning the room again".format(p.width, p.top - p.bottom, p.z))
+        thread(name = "kinect-relearn", isDaemon = true) { runCatching { svc.kinect.learn() } }
+    }
+
     private fun presence(f: BodyFrame, now: Long) {
-        val changed = presence.update(f.people.size, now)
-        if (changed) AgentLog.add("kinect presence: ${if (presence.present) "someone in the room" else "room empty"} (${f.people.size})")
-        val count = if (presence.present) f.people.size else 0
+        val people = f.people.count { !ghost(it) }
+        val changed = presence.update(people, now)
+        if (changed) AgentLog.add("kinect presence: ${if (presence.present) "someone in the room" else "room empty"} ($people)")
+        val count = if (presence.present) people else 0
         val beat = now - presenceSentAt >= io.github.bogdanr.polyorama.agent.Lamp.PRESENCE_EVERY_MS
         if (changed || beat || (presence.present && count != lastCount)) {
             presenceSentAt = now
@@ -576,6 +688,17 @@ class KinectFx(private val svc: AgentService) {
         /** ... and the last scheduled check at least this long ago. */
         const val DAILY_MS = 20 * 3600_000L
         /** The wall check: first this long after the feed starts, then every [WALL_EVERY_MS] with nobody seen for [WALL_EMPTY_MS]. */
+        /**
+         * A 'person' this wide (m) or big (m²) is the background, not someone. Area is the silhouette's real
+         * size (kbody.c: each depth cell's footprint at its depth): an adult ~0.6-0.8 m², arms spread ~1 m²
+         * and 1.8 m wide, two people merged ~1.5 m²; the ghost on p1 was 12.5 m² (owner: 5 m² was too much).
+         */
+        const val GHOST_WIDTH_M = 2.2f
+        const val GHOST_AREA_M2 = 2f
+        /** Seen alone this long: learn the empty room again (at most every [GHOST_RELEARN_MS]). */
+        const val GHOST_MS = 10_000L
+        const val GHOST_RELEARN_MS = 10 * 60_000L
+        const val RELEARN_EMPTY_MS = 30_000L
         const val WALL_FIRST_MS = 20_000L
         const val WALL_EVERY_MS = 60 * 60_000L
         const val WALL_EMPTY_MS = 10 * 60_000L

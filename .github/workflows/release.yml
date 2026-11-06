@@ -1,5 +1,8 @@
-# Builds the projector app (:agent) and the phone app (:remote) on every v* tag and attaches
-# both signed release APKs to a GitHub release for that tag.
+# A v* tag (monthly, e.g. v2026.11) is a production release (plan updates-v1):
+#  1. promotes the beta built from the tag's commit to the prod channel of the Polyorama bucket
+#     (updates/latest.json; the very same APKs the beta walls ran; see update-beta.yml),
+#  2. builds the phone app (:remote) and attaches it with the projector APK to a GitHub release
+#     whose notes are the changelog lines (android/CHANGELOG.md).
 #
 # Repository secrets (Settings > Secrets and variables > Actions):
 #   ANDROID_KEYSTORE_BASE64    the keystore, base64-encoded (base64 -w0 release.jks)
@@ -17,6 +20,10 @@ on:
 
 permissions:
   contents: write
+
+concurrency:
+  group: polyorama-updates
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -55,13 +62,25 @@ jobs:
           POLYORAMA_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           POLYORAMA_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           POLYORAMA_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon :agent:assembleRelease :remote:assembleRelease
+        run: ./gradlew --no-daemon :remote:assembleRelease
+
+      - name: Promote the beta to prod
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          R2_TOKEN: ${{ secrets.R2_TOKEN }}
+          R2_ACCOUNT: ${{ secrets.R2_ACCOUNT }}
+        run: python3 -I tools/release/publish_update.py promote --commit "$(git rev-parse HEAD)" --wait-s 3600
 
       - name: Collect APKs
         run: |
           name="${GITHUB_REF_NAME//\//-}"
           mkdir -p "$RUNNER_TEMP/dist"
-          cp agent/build/outputs/apk/release/agent-release.apk "$RUNNER_TEMP/dist/polyorama-projector-$name.apk"
+          if [ "${GITHUB_REF#refs/tags/}" != "$GITHUB_REF" ]; then
+            # The projector APK is the prod one on the bucket (the same bytes the walls install).
+            url=$(python3 -I -c 'import json,sys,urllib.request; m=json.load(urllib.request.urlopen("https://polyorama.vpn.cafe/updates/latest.json")); print("https://polyorama.vpn.cafe/"+m["channels"]["prod"]["apps"]["agent"]["path"])')
+            curl -fsSL "$url" -o "$RUNNER_TEMP/dist/polyorama-projector-$name.apk"
+            python3 -I tools/release/publish_update.py notes prod > /dev/null # (sanity: the manifest reads)
+          fi
           cp remote/build/outputs/apk/release/remote-release.apk "$RUNNER_TEMP/dist/polyorama-phone-$name.apk"
           (cd "$RUNNER_TEMP/dist" && sha256sum *.apk > SHA256SUMS && ls -l)
 
@@ -70,10 +89,16 @@ jobs:
           name: polyorama-apks
           path: ${{ runner.temp }}/dist/*
 
+      - name: Release notes (the prod channel's changelog lines)
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          python3 -I -c 'import json,urllib.request; m=json.load(urllib.request.urlopen("https://polyorama.vpn.cafe/updates/latest.json")); p=m["channels"]["prod"]; print("Polyorama "+p["versionName"]+"\n"); [print("- "+l) for l in p["notes"]["en"]]' > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/dist/* \
-            --title "Polyorama $GITHUB_REF_NAME" --generate-notes --verify-tag
+            --title "Polyorama $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag

@@ -301,6 +301,12 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
      */
     private fun uploadTarget(remote: String, path: String, headers: Map<String, String>,
                              args: Map<String, String>): java.io.File? {
+        if (path == "/api/dev/restore") {
+            // The one-time data restore after the move to the release key (plan updates-v1).
+            if (!io.github.bogdanr.polyorama.agent.update.Restore.allowed(svc)) return null
+            val who = try { svc.security.caller(Request("POST", path, headers, args, remote)) } catch (e: Exception) { null }
+            return if (who == null) null else io.github.bogdanr.polyorama.agent.update.Restore.target(svc)
+        }
         if (path != "/api/video/upload") return null
         val caller = try {
             svc.security.caller(Request("POST", path, headers, args, remote))
@@ -413,7 +419,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "GET" && p == "/api/events" -> events(q["scope"] == "cluster")
             m == "GET" && p == "/api/settings" -> ok(Json.write(svc.settings.json()) + "\n")
             m == "POST" && p == "/api/settings" -> {
-                val o = svc.settings.set(q, caller!!)
+                q["wall"]?.toIntOrNull()?.let { svc.room.setWall(svc.store.unitId, it) }
+                val o = svc.settings.set(q.filterKeys { it != "wall" }, caller!!)
                 when {
                     o.error == null -> ok(Json.write(svc.settings.json()) + "\n")
                     o.gone -> Reply("410 Gone", Json.of("error" to o.error, "changed" to o.changed))
@@ -524,6 +531,14 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             p == "/api/learn" || p.startsWith("/api/learn/") -> svc.learn.handle(m, p, q, caller)!!.let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body, o.type)
             }
+            // Automatic updates (plan updates-v1).
+            p == "/api/update" || p.startsWith("/api/update/") -> svc.updater.handle(m, p).let { o ->
+                Reply("${o.code} ${reason(o.code)}", o.body)
+            }
+            // Archaeology packs (plan archeology v1).
+            p == "/api/archeology" || p.startsWith("/api/archeology/") -> svc.arch.handle(m, p, q).let { o ->
+                Reply("${o.code} ${reason(o.code)}", o.body)
+            }
             // Art collections (art gallery plan).
             p == "/api/art" || p.startsWith("/api/art/") -> artHttp.handle(m, p, q, r.body).let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body, o.type)
@@ -622,6 +637,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             // Adult lock plan v3: a forgotten 18+ PIN (owner; the next unlock sets a new one).
             m == "POST" && p == "/api/dev/adult/pin-reset" -> { svc.adult.resetPin(caller ?: "?"); ok("ok" to true) }
             m == "POST" && p == "/api/dev/home" -> ok("result" to HomeRole.repairNow(svc), "home" to HomeRole.resolved(svc))
+            m == "POST" && p == "/api/dev/restore" -> io.github.bogdanr.polyorama.agent.update.Restore.apply(svc, r.upload).let { (code, body) ->
+                Reply("$code ${reason(code)}", body)
+            }
             m == "POST" && p == "/api/dev/install" -> ok(Dev.install(svc, q["url"].orEmpty(), q["timeout_s"]?.toLongOrNull() ?: 60))
             // Camera keystone / autofocus bring-up (HY450 camera, plan camera-keystone-focus CK6). See camkey/CamDev.kt.
             m == "GET" && p == "/api/dev/camera/info" -> Reply("200 OK", io.github.bogdanr.polyorama.agent.camkey.CamDev.info(), "text/plain")
@@ -636,6 +654,13 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "GET" && p == "/api/align/auto" -> ok(Json.write(Json.obj("available" to (io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.unavailable(svc) == null),
                 "why_not" to io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.unavailable(svc), "running" to io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.running,
                 "last" to io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.result(svc))) + "\n")
+            m == "GET" && p == "/api/align/compare" -> ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.compareJson(svc)) + "\n")
+            m == "POST" && p == "/api/align/compare" -> ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.compare(svc, q["show"].orEmpty(), caller ?: "web")) + "\n")
+            // Auto focus (HY450): sharpness measured by the projector camera after every motor step.
+            m == "GET" && p == "/api/focus/auto" -> ok(Json.write(Json.obj("available" to (io.github.bogdanr.polyorama.agent.camkey.FocusRun.unavailable() == null),
+                "why_not" to io.github.bogdanr.polyorama.agent.camkey.FocusRun.unavailable(), "running" to io.github.bogdanr.polyorama.agent.camkey.FocusRun.running,
+                "last" to io.github.bogdanr.polyorama.agent.camkey.FocusRun.result(svc))) + "\n")
+            m == "POST" && p == "/api/focus/auto" -> ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.FocusRun.run(svc, caller ?: "web")) + "\n")
             m == "POST" && p == "/api/align/auto" -> ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.run(svc, q["apply"] != "0", caller ?: "web")) + "\n")
             m == "GET" && p == "/api/dev/camera/frame" -> io.github.bogdanr.polyorama.agent.camkey.CamDev.frame(svc, q["name"].orEmpty())
                 ?.let { Reply("200 OK", it, "image/x-portable-graymap") } ?: err("404 Not Found", "no such frame")
@@ -786,7 +811,10 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "rename" -> svc.room.renameRoom(q["id"].orEmpty(), q["name"].orEmpty())
             "delete" -> svc.room.deleteRoom(q["id"].orEmpty())
             "assign" -> svc.room.assign(q["unit"].orEmpty(), q["room"].orEmpty())
-            else -> "op: create|rename|delete|assign"
+            "wall" -> q["wall"]?.toIntOrNull()?.let {
+                svc.room.setWall(q["unit"].orEmpty().ifEmpty { caller ?: svc.store.unitId }, it)
+            } ?: "wall: a number 0..${io.github.bogdanr.polyorama.core.cluster.Walls.MAX}"
+            else -> "op: create|rename|delete|assign|wall"
         }
         return if (error == null) ok(Json.write(svc.room.json()) + "\n") else bad(error)
     }
@@ -2249,7 +2277,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             svc.cluster.reconfigure()
             svc.store.syncSoon()
         }
-        val keys = d.filterKeys { it in UnitSettings.LAUNCHER_KEYS }
+        d["wall"]?.toIntOrNull()?.let { svc.room.setWall(svc.store.unitId, it) }
+        val keys = d.filterKeys { it in UnitSettings.LAUNCHER_KEYS && it != "wall" }
         if (keys.isNotEmpty()) {
             val o = svc.settings.set(keys, who)
             if (o.error != null) return bad(o.error)

@@ -122,7 +122,9 @@ enum class Icon {
     // Light painting (plan light-painting v1): a brush trailing a curl of light.
     BRUSH,
     // Unwind (Muse plan v2): a breathing ring and the ripple of one heartbeat.
-    UNWIND;
+    UNWIND,
+    // Archaeology (plan archeology v1): an amphora (web icons.js, same geometry).
+    AMPHORA;
 
     fun draw(c: Canvas, r: RectF, paint: Paint) {
         val s = r.width() / 100f
@@ -294,6 +296,23 @@ enum class Icon {
                 c.drawCircle(32f, 47f, 6f, p); c.drawCircle(68f, 47f, 6f, p)
                 c.drawLine(50f, 60f, 50f, 76f, p)
                 c.drawLine(36f, 78f, 64f, 78f, p)
+            }
+            // An amphora: lip, neck, handles from the neck down to the shoulders, a full belly
+            // narrowing to a foot (owner 2026-11-06: the old one's loose half-circle handles and
+            // floating foot looked bad).
+            AMPHORA -> {
+                c.drawLine(37f, 9f, 63f, 9f, p)
+                path.moveTo(41f, 9f); path.lineTo(41f, 22f)
+                path.cubicTo(41f, 28f, 23f, 31f, 23f, 50f)
+                path.cubicTo(23f, 70f, 39f, 79f, 44f, 86f)
+                path.lineTo(56f, 86f)
+                path.cubicTo(61f, 79f, 77f, 70f, 77f, 50f)
+                path.cubicTo(77f, 31f, 59f, 28f, 59f, 22f)
+                path.lineTo(59f, 9f)
+                path.moveTo(44f, 86f); path.lineTo(44f, 92f); path.lineTo(56f, 92f); path.lineTo(56f, 86f)
+                path.moveTo(41f, 14f); path.cubicTo(27f, 13f, 19f, 24f, 28f, 37f)
+                path.moveTo(59f, 14f); path.cubicTo(73f, 13f, 81f, 24f, 72f, 37f)
+                c.drawPath(path, p)
             }
             // A framed picture: frame, mat, a hill and the sun.
             FRAME -> {

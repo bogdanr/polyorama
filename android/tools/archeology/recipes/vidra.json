@@ -1,0 +1,17 @@
+{
+ "id": "vidra",
+ "mesh": "/mnt/nvme0n1p6/hy300/archeology/src/vidra/model.glb",
+ "albedo": "rebake",
+ "height_cm": 42,
+ "orient": "keep",
+ "bake": {
+  "tris": 25000,
+  "px": 4096
+ },
+ "source": {
+  "site": "sketchfab",
+  "uid": "876621c45ef840d98103bff90af030d8",
+  "author": "Institutul Național al Patrimoniului (cimec)",
+  "licence": "CC BY 4.0"
+ }
+}

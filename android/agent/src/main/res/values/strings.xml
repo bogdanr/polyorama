@@ -2127,6 +2127,14 @@
     <string name="pj_level_gravity">Level by gravity</string>
     <string name="pj_align_applied">aligned %1$s</string>
     <string name="pj_align_measured">measured %1$s</string>
+    <string name="pj_compare">Compare:</string>
+    <string name="pj_compare_mine">Yours</string>
+    <string name="pj_compare_auto">Auto</string>
+    <string name="pj_af">Auto focus</string>
+    <string name="pj_af_running">Focusing…</string>
+    <string name="pj_af_hint">Measures sharpness with the camera after every step and stops at the sharpest point.</string>
+    <string name="pj_af_done">Focused: %1$s sharper</string>
+    <string name="pj_af_last">Sharpness %1$s · %2$s</string>
     <string name="web_keystone_auto_hint_hy450">Auto: the camera squares the picture after every move. Keystone off: the full picture, for calibrating by hand.</string>
     <string name="setup_title">Room setup</string>
     <string name="setup_hint">Name your projectors. Choose where each picture belongs.</string>
@@ -2434,4 +2442,35 @@
     <string name="instrument_preview_mono">Monophonic</string>
     <string name="instrument_preview_legato">Legato</string>
     <string name="instrument_preview_glide_ms">Glide time</string>
+    <!-- Archaeology (plan archeology v1) -->
+    <string name="scene_archeology">Archaeology</string>
+    <string name="item_archeology_hint">Treasures of the past, real size</string>
+    <string name="set_archeology_item">Artefact</string>
+    <string name="set_archeology_turn">Sway</string>
+    <string name="opt_arch_all">All artefacts</string>
+    <string name="opt_arch_museum">Museum</string>
+    <string name="opt_arch_raking">Raking</string>
+    <string name="opt_arch_bright">Bright</string>
+    <string name="opt_arch_real">Real</string>
+    <string name="opt_arch_fit">Fit</string>
+    <string name="arch_scaled_size">Shown at %1$d%% of its real size</string>
+    <string name="arch_none">No artefacts yet: the catalog has not arrived</string>
+    <string name="arch_fetching">Bringing %1$s from the archive… %2$d%%</string>
+    <string name="arch_fetch_failed">%1$s could not be fetched. Trying again in a minute.</string>
+    <!-- Updates plan v1 -->
+    <string name="cs_updates">Automatic updates</string>
+    <string name="note_updates">Production: tested versions, a week after they come out. Beta: the newest, a day after. Projectors with root update themselves when nobody uses them; the others ask on the wall.</string>
+    <string name="updates_prod">Production</string>
+    <string name="updates_beta">Beta</string>
+    <string name="updates_off">Off</string>
+    <string name="upd_ask_title">Update %1$s is ready</string>
+    <string name="upd_ask_hint">OK installs it · Back asks again in 3 days</string>
+    <string name="upd_installing">Installing the update…</string>
+    <string name="web_upd_title">Software update</string>
+    <string name="web_upd_installed">Installed</string>
+    <string name="web_upd_available">Available</string>
+    <string name="web_upd_check">Check now</string>
+    <string name="web_upd_install">Install now</string>
+    <string name="web_upd_none">Up to date</string>
+    <string name="web_upd_wall_confirm">Confirm the installation on the wall with the remote.</string>
 </resources>

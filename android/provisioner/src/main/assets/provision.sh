@@ -41,9 +41,15 @@ RAWIO="$BIN/rawio"
 LOG="$OUT/provision.log"
 
 say()  { echo "$*" | tee -a "$LOG"; }
-fail() { say "FAIL: $*"; exit 4; }
+# A unit with no adb and no running agent can't be diagnosed through logcat (an
+# app only reads its own uid's log) or the filesystem (our data dir is 0700).
+# So hand the whole run log to the probe over localhost HTTP; it serves it at
+# GET :8300/diag/prov. Best-effort, never fails the run.
+post_log() { "$BB" wget -q -T 3 -O /dev/null --post-data="$(cat "$LOG" 2>/dev/null)" \
+  "http://127.0.0.1:8300/diag/provpost" 2>/dev/null || true; }
+fail() { say "FAIL: $*"; post_log; exit 4; }
 # A precondition we refuse to work around: nothing was written yet.
-refuse() { say "REFUSED: $*"; exit 3; }
+refuse() { say "REFUSED: $*"; post_log; exit 3; }
 step() { say ""; say "== $*"; }
 
 : > "$LOG"
@@ -249,6 +255,7 @@ if [ "$MODE" = "survey" ]; then
     say "apply will patch $PATCH_PART and switch the active slot to $TARGET"
   fi
   say "nothing was written"
+  post_log
   exit 0
 fi
 
@@ -299,12 +306,23 @@ cd "$WORK" || fail "cd failed"
 [ -f ramdisk.cpio ] || fail "magiskboot produced no ramdisk.cpio"
 say "ramdisk.cpio $(bb stat -c %s ramdisk.cpio) bytes"
 
-# Refuse to stack a second magiskinit on an already-patched image: patching twice
-# nests .backup and leaves no clean stock copy to restore. `exists` returns 0 only
-# when the entry is present.
-if "$MB" cpio ramdisk.cpio "exists .backup/init" > /dev/null 2>&1; then
-  fail "this boot image is already Magisk-patched (.backup/init present); refusing to patch it twice"
+# If the target slot is already patched (a previous run flashed it and then
+# failed later, e.g. at the slot switch), do NOT patch again — that would nest
+# .backup and lose the clean stock copy. Skip patch+flash and resume at the
+# slot switch, so re-running "Set up" is idempotent and finishes the job.
+# The definitive Magisk marker is `.backup/.magisk` (the config). The stock init
+# is backed up COMPRESSED as `.backup/init.xz`, so a check for `.backup/init`
+# alone misses an already-patched ramdisk and wrongly tries to patch it twice.
+ALREADY_PATCHED=no
+if "$MB" cpio ramdisk.cpio "exists .backup/.magisk" > /dev/null 2>&1 ||
+   "$MB" cpio ramdisk.cpio "exists .backup/init.xz" > /dev/null 2>&1 ||
+   "$MB" cpio ramdisk.cpio "exists .backup/init" > /dev/null 2>&1; then
+  ALREADY_PATCHED=yes
+  say "target $PATCH_PART is already Magisk-patched (.backup/.magisk present)"
+  say "skipping patch+flash, resuming at the slot switch"
 fi
+
+if [ "$ALREADY_PATCHED" != yes ]; then
 
 # The original ramdisk must be saved *before* init is replaced, otherwise
 # magiskinit has nothing to hand off to (this was the bug in the first attempt).
@@ -338,8 +356,18 @@ ORIG_INIT_IS_LINK=no
 "$MB" cpio ramdisk.cpio.orig ls 2>/dev/null | grep -qE '^l.*[[:space:]]init$' && ORIG_INIT_IS_LINK=yes
 if ! "$MB" cpio ramdisk.cpio "exists .backup/init.xz" > /dev/null 2>&1 &&
    ! "$MB" cpio ramdisk.cpio "exists .backup/init" > /dev/null 2>&1; then
-  [ "$ORIG_INIT_IS_LINK" = yes ] ||
+  if [ "$ORIG_INIT_IS_LINK" != yes ]; then
+    say "--- diag: magiskboot banner ---"
+    "$MB" 2>&1 | head -2 | tee -a "$LOG"
+    say "--- diag: original ramdisk 'init' entry ---"
+    "$MB" cpio ramdisk.cpio.orig ls 2>&1 | grep -iE 'init' | head -20 | tee -a "$LOG"
+    say "--- diag: patched ramdisk .backup / init / overlay entries ---"
+    "$MB" cpio ramdisk.cpio ls 2>&1 | grep -iE 'backup|init|overlay' | head -40 | tee -a "$LOG"
+    say "--- diag: cpio.log (magiskboot patch output) ---"
+    cat cpio.log 2>&1 | tee -a "$LOG"
+    say "--- diag: end ---"
     fail "patched ramdisk has no .backup/init (magiskinit would have nothing to hand off to)"
+  fi
   say "note: stock init is a symlink, magiskinit will hand off to /system/bin/init"
 fi
 "$MB" cpio ramdisk.cpio "exists overlay.d/sbin/magisk.xz" > /dev/null 2>&1 || fail "patched ramdisk has no overlay.d/sbin/magisk.xz"
@@ -352,13 +380,19 @@ NSZ=$(bb stat -c %s "$NEW" 2>/dev/null)
 NSHA=$(sha "$NEW")
 say "patched image $NSZ bytes sha256=$NSHA"
 
+fi   # end: patch only when not already patched
+
 # ---------------------------------------------------------------- flash
 step "flash $PATCH_PART"
-raw_write "$NEW" "$PSTART" "$PSIZE" || fail "write failed"
-bb sync
-BACK=$(raw_read "$PSTART" "$PSIZE" "$OUT/$PATCH_PART.readback.img" && sha "$OUT/$PATCH_PART.readback.img")
-[ "$BACK" = "$NSHA" ] || fail "read-back mismatch: wrote $NSHA read $BACK"
-say "read-back matches"
+if [ "$ALREADY_PATCHED" = yes ]; then
+  say "already patched: leaving $PATCH_PART as it is, not rewriting"
+else
+  raw_write "$NEW" "$PSTART" "$PSIZE" || fail "write failed"
+  bb sync
+  BACK=$(raw_read "$PSTART" "$PSIZE" "$OUT/$PATCH_PART.readback.img" && sha "$OUT/$PATCH_PART.readback.img")
+  [ "$BACK" = "$NSHA" ] || fail "read-back mismatch: wrote $NSHA read $BACK"
+  say "read-back matches"
+fi
 
 # ---------------------------------------------------------------- slot switch
 step "switch active slot to $TARGET ($SLOT_SWITCH)"
@@ -519,4 +553,5 @@ else
   say "the bootloader falls back to $RUNNING after 7 failed attempts"
 fi
 say "log: $LOG"
+post_log
 exit 0

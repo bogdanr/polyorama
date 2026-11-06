@@ -249,6 +249,7 @@ object RoomSurfaces {
         val moved get() = deg > MOVED_DEG || abs(dm) > MOVED_M
     }
 
-    const val MOVED_DEG = 0.5
+    /** A turn below this is the fit's and the accelerometer's noise (owner 2026-11-06: count a Kinect as moved from 2°). */
+    const val MOVED_DEG = 2.0
     const val MOVED_M = 0.02
 }

@@ -173,10 +173,44 @@ object Scenes {
     ))
 
     /**
-     * Options the menu steps over: art collection slots nobody holds (32 slots, most of them
-     * empty, would make the remote walk through blanks).
+     * "Archaeology" (plan archeology v1, Discover): one museum artefact at a time, real size on
+     * the main picture, lit like in a museum case. The arrows turn and zoom it (not the carousel);
+     * the Kinect gives parallax when one person is in view. `collection` filters `item`;
+     * `light` = museum key light or a low raking light that brings out inscriptions; `depth` =
+     * how strongly a tracked head moves the view; `turn` = a slow sway while nobody touches it.
      */
-    fun skipOption(def: SceneDef, key: String, option: String): Boolean =
+    val ARCHEOLOGY = SceneDef("archeology", Section.EXPLORE, listOf(
+        // Fixed slots, filled from the published catalog (core/archeology/Artefacts).
+        Setting("collection", listOf(io.github.bogdanr.polyorama.core.archeology.Artefacts.ALL) +
+            io.github.bogdanr.polyorama.core.archeology.Artefacts.COLLECTION_SLOTS, default = 0),
+        Setting("item", io.github.bogdanr.polyorama.core.archeology.Artefacts.ITEM_SLOTS, default = 0),
+        Setting("size", listOf("real", "fit"), default = 0),
+        // "bright": flatter and stronger, for a room in daylight (appended: stored indices keep their meaning).
+        Setting("light", listOf("museum", "raking", "bright"), default = 0),
+        // Off by default: a swaying artefact is always "moving", so it never shows its detailed mesh.
+        Setting("turn", listOf("off", "on"), default = 0),
+        // "depth" (parallax strength) went (owner 2026-11-06: too many settings for the names to
+        // fit): the parallax is always on, one tuned strength.
+    ), retired = mapOf("depth" to 4), renamed = mapOf("depth" to null))
+
+    /**
+     * Options the menu steps over: art collection slots nobody holds (32 slots, most of them
+     * empty, would make the remote walk through blanks); archaeology collections with nothing
+     * in the catalog, and artefact slots that are empty or outside the chosen collection ([params]).
+     */
+    fun skipOption(def: SceneDef, key: String, option: String, params: List<Int>? = null): Boolean {
+        if (def.id == ARCHEOLOGY.id) {
+            val a = io.github.bogdanr.polyorama.core.archeology.Artefacts
+            return when (key) {
+                "collection" -> a.skipCollection(option)
+                "item" -> a.skipItem(option, params?.let { def.option(it, "collection") })
+                else -> false
+            }
+        }
+        return galleryskip(def, key, option)
+    }
+
+    private fun galleryskip(def: SceneDef, key: String, option: String): Boolean =
         def.id == GALLERY.id && key == "collection" && (
             (io.github.bogdanr.polyorama.core.gallery.ArtShelf.isSlot(option) && option !in io.github.bogdanr.polyorama.core.gallery.ArtShelf.filled) ||
                 io.github.bogdanr.polyorama.core.adult.AdultLabels.galleryHidden(option))
@@ -345,7 +379,7 @@ object Scenes {
     ), pace = Pace("speed", Travellers.PACES))
 
     /** The scenes compiled into this APK. */
-    val builtIn = listOf(GHOSTS, CEMETERY, SUN, MOON, GALLERY, VIDEO, MUSIC, CONSTELLATION, JUNGLE, VARMINTS, TRAVELLERS)
+    val builtIn = listOf(GHOSTS, CEMETERY, SUN, MOON, GALLERY, VIDEO, MUSIC, CONSTELLATION, JUNGLE, VARMINTS, TRAVELLERS, ARCHEOLOGY)
 
     /** Built-in scenes, then the installed moods (content packs v5): new ones appear everywhere by themselves. */
     val all: List<SceneDef> get() = builtIn + io.github.bogdanr.polyorama.core.mood.MoodRegistry.scenes()

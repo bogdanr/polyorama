@@ -155,22 +155,7 @@ object Dev {
         }
         if (bytes < 1024) return Json.of("error" to "downloaded only $bytes bytes")
         return try {
-            val pi = ctx.packageManager.packageInstaller
-            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-            val id = pi.createSession(params)
-            pi.openSession(id).use { s ->
-                s.openWrite("base.apk", 0, bytes).use { out -> apk.inputStream().use { it.copyTo(out) } }
-                val done = Intent(ctx, InstallResult::class.java).setPackage(ctx.packageName)
-                s.commit(
-                    // FLAG_MUTABLE is required: the platform fills EXTRA_STATUS and EXTRA_INTENT
-                    // into this intent. With FLAG_IMMUTABLE the fill-in is dropped, the receiver
-                    // sees no extras, and the confirmation dialog never opens (2026-10-20).
-                    PendingIntent.getBroadcast(
-                        ctx, id, done,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
-                    ).intentSender,
-                )
-            }
+            io.github.bogdanr.polyorama.agent.update.Updater.commitSession(ctx, apk)
             Json.of(
                 "result" to "session committed", "bytes" to bytes,
                 "confirm" to "at the wall", "log" to "GET /api/log (install: status=...)",

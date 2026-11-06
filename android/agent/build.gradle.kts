@@ -1,5 +1,8 @@
 import java.io.ByteArrayOutputStream
+import java.util.zip.CRC32
 import java.util.zip.GZIPOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import javax.xml.parsers.DocumentBuilderFactory
 
 plugins {
@@ -19,7 +22,7 @@ android {
         ndk { abiFilters += "armeabi-v7a" }
         targetSdk = 30 // the projector runs Android 11: target exactly its runtime behaviour
         versionCode = (rootProject.extra["gitCommitCount"] as Int?) ?: 1
-        versionName = "0.1-agent" + ((rootProject.extra["gitDescribe"] as String?)?.let { "-$it" } ?: "")
+        versionName = (rootProject.extra["gitDescribe"] as String?) ?: "0.1-agent"
     }
 
     buildTypes {
@@ -134,6 +137,43 @@ val webAssets = tasks.register<WebAssets>("webAssets") {
     instrumentRes.set(project(":remote").layout.projectDirectory.dir("src/main/res"))
 }
 
+/**
+ * The boot splash (agent brand/BootAnim): `src/bootanim/` (desc.txt, part0/, part1/ PNG frames,
+ * made by tools/brand/make_bootanim.py) packed as `assets/bootanimation.zip`. Built here, not
+ * committed: zips never go into git (pre-commit hook). Entries are STORED, desc.txt first, as
+ * Android's boot animation reads them.
+ */
+abstract class BootAnimZip : DefaultTask() {
+    @get:InputDirectory abstract val frames: DirectoryProperty
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun run() {
+        val root = frames.get().asFile
+        val outDir = outputDir.get().asFile
+        outDir.deleteRecursively(); outDir.mkdirs()
+        val files = listOf(root.resolve("desc.txt")) +
+            listOf("part0", "part1").flatMap { p -> root.resolve(p).listFiles().orEmpty().filter { it.isFile }.sortedBy { it.name } }
+        ZipOutputStream(outDir.resolve("bootanimation.zip").outputStream()).use { z ->
+            for (f in files) {
+                val b = f.readBytes()
+                val e = ZipEntry(f.relativeTo(root).invariantSeparatorsPath)
+                e.method = ZipEntry.STORED; e.size = b.size.toLong(); e.compressedSize = b.size.toLong()
+                e.crc = CRC32().apply { update(b) }.value
+                e.time = 0L // the same bytes every build
+                z.putNextEntry(e); z.write(b); z.closeEntry()
+            }
+        }
+    }
+}
+
+val bootAnim = tasks.register<BootAnimZip>("bootAnim") {
+    frames.set(layout.projectDirectory.dir("src/bootanim"))
+}
+
 androidComponents {
-    onVariants { v -> v.sources.assets?.addGeneratedSourceDirectory(webAssets, WebAssets::outputDir) }
+    onVariants { v ->
+        v.sources.assets?.addGeneratedSourceDirectory(webAssets, WebAssets::outputDir)
+        v.sources.assets?.addGeneratedSourceDirectory(bootAnim, BootAnimZip::outputDir)
+    }
 }

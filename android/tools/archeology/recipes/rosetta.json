@@ -1,0 +1,2 @@
+{"id": "rosetta", "obj": "/mnt/nvme0n1p6/hy300/archeology/src/rosetta/source/fiveHundred.obj", "albedo": "/mnt/nvme0n1p6/hy300/archeology/src/rosetta/source/fiveHundred.jpg",
+ "size_cm": 112.3, "orient": "pca", "roll_deg": 196, "bake": {"tris": 25000, "px": 4096}}

@@ -1,0 +1,22 @@
+{
+ "id": "lamassu",
+ "mesh": "/mnt/nvme0n1p6/hy300/archeology/src/lamassu/model.glb",
+ "colour": "#d3cbbb",
+ "height_cm": 309,
+ "drop_objects": [
+  "Object_2"
+ ],
+ "orient": "keep",
+ "bake": {
+  "tris": 25000,
+  "px": 4096,
+  "albedo_px": 2048
+ },
+ "source": {
+  "site": "sketchfab",
+  "uid": "5d593d08cbb44ff29a8e142f73a3de43",
+  "author": "The British Museum",
+  "licence": "CC BY-NC-SA 4.0"
+ },
+ "yaw_fit": 180
+}

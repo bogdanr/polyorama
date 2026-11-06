@@ -217,16 +217,21 @@ input, select {
   background: #0B0B0B; border: 1px solid var(--faint); border-radius: 10px; padding: 9px 11px; min-width: 0;
 }
 input:focus, select:focus { outline: none; border-color: var(--accent); }
-.seg { display: inline-flex; border: 1px solid var(--faint); border-radius: 12px; overflow: hidden; flex-wrap: wrap; }
-.seg button { background: none; border: 0; padding: 8px 13px; color: var(--dim); cursor: pointer; }
-.seg button.on { background: var(--accent); color: #000; }
+/* Segmented choice (every one in the app): a quiet track, options as pills; the chosen one is a
+   raised, brighter-white pill (owner rule: selected = clearly brighter than the rest), not a block of colour. */
+.seg { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 14px; background: #ffffff06; }
+.seg button { background: none; border: 0; border-radius: 10px; min-height: 40px; padding: 8px 16px; color: var(--dim); cursor: pointer; font: inherit; transition: background 220ms ease-out, color 220ms ease-out; }
+.seg button:hover:not(:disabled):not(.on) { color: var(--text); background: #ffffff0a; }
+.seg button.on { background: #ffffff1c; color: #fff; box-shadow: inset 0 0 0 1px #ffffff26; }
+.seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .seg button:disabled { opacity: .35; cursor: default; }
 input[type=range] { padding: 0; accent-color: var(--accent); }
 .unitpick { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 .unitpick select { width: 100%; }
 h2 .seg { font-size: 14px; font-weight: 400; }
 .form { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); align-items: end; }
-.seg.small button { padding: 4px 10px; font-size: 13px; }
+.seg.small { border-radius: 12px; padding: 3px; gap: 3px; }
+.seg.small button { min-height: 32px; padding: 4px 12px; font-size: 13px; border-radius: 9px; }
 
 /* ---- Settings: one card per setting, auto-saved ------------------------------------------------ */
 
@@ -1265,6 +1270,8 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 .pjblock p { margin: 0; }
 .pjstate { color: var(--dim); font-size: 13px; }
 .pjsize { font-size: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pjcompare { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pjfocus .pjaf { margin-left: auto; min-height: 44px; }
 .pjswitch { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; }
 .pjswitch small { display: block; font-size: 11px; line-height: 1.4; margin-top: 2px; }
 .pjimu { display: flex; gap: 14px; align-items: center; }

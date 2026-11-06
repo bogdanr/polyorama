@@ -1,0 +1,19 @@
+{
+ "id": "discobolus",
+ "mesh": "/mnt/nvme0n1p6/hy300/archeology/src/discobolus/model.glb",
+ "colour": "#e6e0d4",
+ "height_cm": 170,
+ "orient": "keep",
+ "bake": {
+  "tris": 25000,
+  "px": 4096,
+  "albedo_px": 2048
+ },
+ "source": {
+  "site": "sketchfab",
+  "uid": "50f50abf45414ad8a658325df7a5fcb3",
+  "author": "SMK – National Gallery of Denmark (Royal Cast Collection)",
+  "licence": "CC0 1.0",
+  "note": "plaster cast KAS1549"
+ }
+}

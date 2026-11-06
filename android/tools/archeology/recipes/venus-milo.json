@@ -1,0 +1,3 @@
+{"id": "venus-milo", "mesh": "/mnt/nvme0n1p6/hy300/archeology/src/venus-milo/model.glb", "colour": "#e6e0d4",
+ "height_cm": 211, "orient": "keep", "bake": {"tris": 25000, "px": 4096, "albedo_px": 2048},
+ "source": {"site": "sketchfab", "uid": "53082b5d6cef4c34a9701a2a24f58075", "author": "SMK – National Gallery of Denmark (Royal Cast Collection)", "licence": "CC0 1.0", "note": "plaster cast KAS434/1"}}

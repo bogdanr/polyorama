@@ -116,8 +116,8 @@ class NavTest {
         val back = press(s, Key.LEFT).state
         assertEquals(calm to 6, back.page to back.focusOn(calm))
         assertFalse(press(home, Key.LEFT).changed) // the very first item: nothing before it
-        // Discover's last item (Muse Live) goes on into Play (Pong, Stick Fight, Light painting), Play's into Party, Party's into Apps; Apps' last item (System) stops.
-        val lastDiscover = UiState(page = discover, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[discover] = 2 }, menu = true).sanitized(layout)
+        // Discover's last item (Muse Live, after Sun, Moon, Archaeology) goes on into Play (Pong, Stick Fight, Light painting), Play's into Party, Party's into Apps; Apps' last item (System) stops.
+        val lastDiscover = UiState(page = discover, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[discover] = 3 }, menu = true).sanitized(layout)
         val instrument = press(lastDiscover, Key.RIGHT).state
         assertEquals(create to 0, instrument.let { it.page to it.focusOn(create) })
         assertEquals(play to 0, press(instrument, Key.RIGHT).state.let { it.page to it.focusOn(play) })
@@ -547,7 +547,7 @@ class QuietStartTest {
     @Test
     fun quietStepWalksTheSameCarouselAsTheIrRemote() {
         val s = UiState(overlay = Overlay.SCENE, scene = "moon", menu = false).sanitized(layout)
-        assertEquals("muse", Nav.quietStep(s, layout, +1))
+        assertEquals("archeology", Nav.quietStep(s, layout, +1))
         assertEquals("sun", Nav.quietStep(s, layout, -1))
         assertNull(Nav.quietStep(UiState(overlay = Overlay.MENU).sanitized(layout), layout, +1))
     }

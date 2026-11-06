@@ -1,0 +1,3 @@
+{"id": "owl-zun", "mesh": "/mnt/nvme0n1p6/hy300/archeology/src/owl-zun/model.glb", "albedo": "rebake", "height_cm": 31.75, "orient": "keep",
+ "bake": {"tris": 25000, "px": 4096},
+ "source": {"site": "sketchfab", "uid": "ca77ae1351ca4b1c9a7d403e09e1c4af", "author": "Minneapolis Institute of Art", "licence": "CC0 1.0"}}

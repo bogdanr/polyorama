@@ -78,6 +78,11 @@ data class UiState(
     val pace: PaceAnchor = PaceAnchor(),
     /** The room's volume (volume plan v2): one level for every wall, each plays it plus its own trim. */
     val vol: RoomVolume = RoomVolume(),
+    /**
+     * Archaeology (owner 2026-11-06): per wall number, the `item` option index it shows (-1 = none),
+     * so each wall has its own artefact ([io.github.bogdanr.polyorama.core.archeology.ArchWalls]).
+     */
+    val picks: List<Int> = emptyList(),
 ) {
     fun focusOn(page: Int): Int = focus.getOrElse(page) { 0 }
 
@@ -147,9 +152,9 @@ object MsgCodec {
     private const val MAGIC = "HY3"
 
     fun encode(m: Msg): String = when (m) {
-        is Msg.Hello -> "$MAGIC H ${m.from} ${if (m.awake) 1 else 0} ${state(m.state)}" + (m.net?.let { " " + net(it) } ?: "") + pace(m.state) + vol(m.state)
+        is Msg.Hello -> "$MAGIC H ${m.from} ${if (m.awake) 1 else 0} ${state(m.state)}" + (m.net?.let { " " + net(it) } ?: "") + pace(m.state) + vol(m.state) + picks(m.state)
         is Msg.KeyMsg -> m.press.let { p -> "$MAGIC K ${m.from} ${p.origin} ${p.seq} ${p.key} ${p.repeat} ${p.tMs} ${if (p.long) 1 else 0}" }
-        is Msg.StateMsg -> "$MAGIC S ${m.from} ${state(m.state)}" + pace(m.state) + vol(m.state)
+        is Msg.StateMsg -> "$MAGIC S ${m.from} ${state(m.state)}" + pace(m.state) + vol(m.state) + picks(m.state)
     }
 
     fun decode(s: String): Msg? = try {
@@ -157,9 +162,9 @@ object MsgCodec {
         if (f.size < 3 || f[0] != MAGIC) null else {
             val from = f[2].toInt()
             when (f[1]) {
-                "H" -> Msg.Hello(from, f[3] == "1", voled(paced(state(f, 4), f, 4), f, 4), f.getOrNull(4 + STATE_FIELDS)?.let(::net))
+                "H" -> Msg.Hello(from, f[3] == "1", picked(voled(paced(state(f, 4), f, 4), f, 4), f, 4), f.getOrNull(4 + STATE_FIELDS)?.let(::net))
                 "K" -> Msg.KeyMsg(from, Press(f[3].toInt(), f[4].toLong(), Key.valueOf(f[5]), f[6].toInt(), f[7].toLong(), f[8] == "1"))
-                "S" -> Msg.StateMsg(from, voled(paced(state(f, 3), f, 3), f, 3))
+                "S" -> Msg.StateMsg(from, picked(voled(paced(state(f, 3), f, 3), f, 3), f, 3))
                 else -> null
             }
         }
@@ -188,6 +193,19 @@ object MsgCodec {
     private fun voled(u: UiState, f: List<String>, i: Int): UiState {
         val v = f.drop(i + STATE_FIELDS).firstNotNullOfOrNull { if (it.startsWith("v:")) RoomVolume.parse(it) else null }
         return if (v == null) u else u.copy(vol = v)
+    }
+
+    /**
+     * The archaeology walls' artefacts ride as an `a:` token, the same way: an older peer never reads
+     * it (and drops it when it writes; the walls then refill). At most [ArchWalls.MAX_WALLS] walls.
+     */
+    private fun picks(u: UiState) = if (u.picks.isEmpty()) "" else " a:" + u.picks.joinToString(",")
+
+    private fun picked(u: UiState, f: List<String>, i: Int): UiState {
+        val t = f.drop(i + STATE_FIELDS).firstOrNull { it.startsWith("a:") } ?: return u
+        val p = t.drop(2).split(',').take(io.github.bogdanr.polyorama.core.archeology.ArchWalls.MAX_WALLS)
+            .map { it.toIntOrNull()?.takeIf { v -> v >= -1 } ?: -1 }
+        return u.copy(picks = p)
     }
 
     /**

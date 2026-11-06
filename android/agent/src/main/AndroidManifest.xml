@@ -143,6 +143,12 @@
             android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
+        <!-- The wall asks before an update without root (plan updates-v1). -->
+        <activity
+            android:name=".update.UpdateAskActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
         <!-- Settings › Bluetooth on the wall (Bluetooth devices plan v1): pair with the remote alone. -->
         <activity
             android:name=".launcher.BluetoothActivity"

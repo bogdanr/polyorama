@@ -1,0 +1,17 @@
+{
+ "id": "dying-gaul",
+ "mesh": "/mnt/nvme0n1p6/hy300/archeology/src/dying-gaul/model.glb",
+ "albedo": "rebake",
+ "height_cm": 93,
+ "orient": "keep",
+ "bake": {
+  "tris": 25000,
+  "px": 4096
+ },
+ "source": {
+  "site": "sketchfab",
+  "uid": "df541d4cc14c46c687ef0eb9b71c7dcc",
+  "author": "ZeuxisVR",
+  "licence": "CC BY 4.0"
+ }
+}

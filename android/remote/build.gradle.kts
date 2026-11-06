@@ -16,7 +16,7 @@ android {
         minSdk = 29
         targetSdk = 34
         versionCode = (rootProject.extra["gitCommitCount"] as Int?) ?: 1
-        versionName = "0.1-remote" + ((rootProject.extra["gitDescribe"] as String?)?.let { "-$it" } ?: "")
+        versionName = (rootProject.extra["gitDescribe"] as String?) ?: "0.1-remote"
     }
 
     buildTypes {

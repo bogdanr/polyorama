@@ -1,0 +1,17 @@
+{
+ "id": "khafre",
+ "mesh": "/mnt/nvme0n1p6/hy300/archeology/src/khafre/model.glb",
+ "albedo": "rebake",
+ "height_cm": 168,
+ "orient": "keep",
+ "bake": {
+  "tris": 25000,
+  "px": 4096
+ },
+ "source": {
+  "site": "sketchfab",
+  "uid": "071b25978c054c73bd179f89c33a5ffe",
+  "author": "danderson4 (Egyptian Museum, Cairo)",
+  "licence": "CC BY 4.0"
+ }
+}

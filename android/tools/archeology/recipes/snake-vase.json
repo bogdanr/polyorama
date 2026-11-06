@@ -1,0 +1,17 @@
+{
+ "id": "snake-vase",
+ "mesh": "/mnt/nvme0n1p6/hy300/archeology/src/snake-vase/model.glb",
+ "albedo": "rebake",
+ "height_cm": 34.4,
+ "orient": "keep",
+ "bake": {
+  "tris": 25000,
+  "px": 4096
+ },
+ "source": {
+  "site": "sketchfab",
+  "uid": "749b2a7f08b645dc884a19c3ea0eabfb",
+  "author": "Institutul Național al Patrimoniului (cimec)",
+  "licence": "CC BY 4.0"
+ }
+}

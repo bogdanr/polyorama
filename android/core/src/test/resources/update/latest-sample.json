@@ -1,0 +1,82 @@
+{
+ "format": "polyorama.updates",
+ "version": 1,
+ "channels": {
+  "beta": {
+   "versionCode": 739,
+   "versionName": "2026.11.06-ge10f85af",
+   "published": "2026-11-06T18:25:00Z",
+   "hold": false,
+   "min_sdk": 30,
+   "apps": {
+    "agent": {
+     "path": "updates-test/beta/739/agent.apk",
+     "size": 20601628,
+     "sha256": "b14c7e0706f0647930d964ef716edc477be883c788675b2eb2ab2971097f3bc3"
+    },
+    "probe": {
+     "path": "updates-test/beta/739/probe.apk",
+     "size": 9264809,
+     "sha256": "7200aadadd9177f821e0f700bc2598787330f6f09198559f48c63aff930aac03"
+    }
+   },
+   "notes": {
+    "en": [
+     "Automatic updates: choose Production, Beta or Off in Settings › System",
+     "Archaeology in Discover: 30 museum artefacts in 3D at real size, turned with the remote, seen in depth as you move",
+     "Polyorama boot animation on rooted HY450 projectors",
+     "Auto focus on the HY450 with the projector's own camera"
+    ],
+    "ro": [
+     "Actualizări automate: alegeți Producție, Beta sau Oprit în Setări › Sistem",
+     "Arheologie în Descoperă: 30 de artefacte de muzeu în 3D, la mărime reală, rotite din telecomandă, văzute în relief când vă mișcați",
+     "Animația de pornire Polyorama pe proiectoarele HY450 cu root",
+     "Focalizare automată pe HY450 cu camera proprie a proiectorului"
+    ]
+   }
+  },
+  "prod": {
+   "versionCode": 739,
+   "versionName": "2026.11.06-ge10f85af",
+   "published": "2026-11-06T18:25:18Z",
+   "hold": false,
+   "min_sdk": 30,
+   "apps": {
+    "agent": {
+     "path": "updates-test/prod/2026-11/739/agent.apk",
+     "size": 20601628,
+     "sha256": "b14c7e0706f0647930d964ef716edc477be883c788675b2eb2ab2971097f3bc3"
+    },
+    "probe": {
+     "path": "updates-test/prod/2026-11/739/probe.apk",
+     "size": 9264809,
+     "sha256": "7200aadadd9177f821e0f700bc2598787330f6f09198559f48c63aff930aac03"
+    }
+   },
+   "notes": {
+    "en": [
+     "Automatic updates: choose Production, Beta or Off in Settings › System",
+     "Archaeology in Discover: 30 museum artefacts in 3D at real size, turned with the remote, seen in depth as you move",
+     "Polyorama boot animation on rooted HY450 projectors",
+     "Auto focus on the HY450 with the projector's own camera"
+    ],
+    "ro": [
+     "Actualizări automate: alegeți Producție, Beta sau Oprit în Setări › Sistem",
+     "Arheologie în Descoperă: 30 de artefacte de muzeu în 3D, la mărime reală, rotite din telecomandă, văzute în relief când vă mișcați",
+     "Animația de pornire Polyorama pe proiectoarele HY450 cu root",
+     "Focalizare automată pe HY450 cu camera proprie a proiectorului"
+    ]
+   }
+  }
+ },
+ "prod_history": [
+  {
+   "month": "2026-11",
+   "versionCode": 739,
+   "paths": [
+    "updates-test/prod/2026-11/739/agent.apk",
+    "updates-test/prod/2026-11/739/probe.apk"
+   ]
+  }
+ ]
+}

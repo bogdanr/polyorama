@@ -3,7 +3,7 @@ import { html, useState, useEffect, useRef } from '../../vendor/preact-htm.js'
 import { post, q } from '../core/api.js'
 import { Switch } from '../core/controls.js'
 import { t } from '../core/i18n.js'
-import { Icon, fmt } from '../core/ui.js'
+import { Icon, Seg, fmt } from '../core/ui.js'
 import { usePoll } from './sensors.js'
 
 /**
@@ -54,6 +54,7 @@ export function ProjectorCalib({ w, toast }) {
       <div class="pjblock">
         <h3>${t('pj_picture')}</h3>
         <${AlignResult} unit=${unit} tick=${tick} />
+        <${Compare} unit=${unit} tick=${tick} toast=${toast} />
         ${ksText && html`<p class="muted small">${t(ksText)}</p>`}
         ${(k.on || k.auto) && !k.synced && html`<button class="btn small" disabled=${busy} onClick=${ksOff}><${Icon} name="KEYSTONE" size=${16} />${t('pj_ks_off')}</button>`}
       </div>
@@ -82,6 +83,21 @@ function AutoAlign({ unit, toast, onDone }) {
   </div>`
 }
 
+/** Yours vs auto: puts either alignment on the wall to judge them (inside an open session it is a step of it). */
+function Compare({ unit, tick, toast }) {
+  const [n, setN] = useState(0)
+  const st = usePoll(on(unit, '/api/align/compare') + '#' + tick + '.' + n, 5000, true)
+  const [busy, setBusy] = useState(false)
+  if (!st?.mine || !st?.auto) return null
+  const show = async v => {
+    setBusy(true)
+    try { const r = await post(on(unit, '/api/align/compare?' + q({ show: v }))); if (r?.error) throw new Error(r.error); setN(x => x + 1) }
+    catch (e) { toast(e.message, true) } finally { setBusy(false) }
+  }
+  return html`<div class="pjcompare"><span class="muted small">${t('pj_compare')}</span>
+    <${Seg} small value=${st.showing} disabled=${busy} onChange=${show} options=${[['mine', t('pj_compare_mine')], ['auto', t('pj_compare_auto')]]} /></div>`
+}
+
 /** The last auto align's result on this unit: the picture's size and what it is level with. */
 function AlignResult({ unit, tick }) {
   const st = usePoll(on(unit, '/api/align/auto') + '#' + tick, 10000, true)
@@ -100,6 +116,7 @@ function AlignResult({ unit, tick }) {
 function Focus({ unit, f, toast }) {
   const timer = useRef(null)
   const [auto, setAuto] = useState(f.autofocus)
+  const [afBusy, setAfBusy] = useState(false), [afTick, setAfTick] = useState(0)
   useEffect(() => setAuto(f.autofocus), [f.autofocus])
   const step = async (dir, held) => {
     try { const r = await post(on(unit, '/api/focus?' + q({ dir, held: held ? 1 : 0 }))); if (r?.error) throw new Error(r.error);  }
@@ -116,8 +133,18 @@ function Focus({ unit, f, toast }) {
     try { const r = await post(on(unit, '/api/settings?' + q({ autofocus: v ? 'true' : 'false' }))); if (r?.error) throw new Error(r.error) }
     catch (e) { setAuto(!v); toast(e.message, true) }
   }
+  const st = usePoll(on(unit, '/api/focus/auto') + '#' + afTick, 10000, true)
+  const autoFocus = async () => {
+    setAfBusy(true)
+    try { const r = await post(on(unit, '/api/focus/auto')); if (r?.error) throw new Error(r.error); toast(t('pj_af_done', fmt(r.gain_pct, 1) + ' %')) }
+    catch (e) { toast(e.message, true) } finally { setAfBusy(false); setAfTick(x => x + 1) }
+  }
+  const last = st?.last
   return html`<div class="pjfocus">
-    <div class="row">${btn('down', '−')}${btn('up', '+')}</div>
+    <div class="row">${btn('down', '−')}${btn('up', '+')}
+      <button class="btn small primary pjaf" disabled=${afBusy || st?.running || st?.available === false} title=${st?.why_not || t('pj_af_hint')} onClick=${autoFocus}>
+        ${afBusy || st?.running ? t('pj_af_running') : t('pj_af')}</button></div>
+    ${last && !last.error && html`<p class="muted small">${t('pj_af_last', fmt(last.end, 3), last.at ? new Date(last.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '')}</p>`}
     <p class="muted small">${t('pj_focus_hint')}</p>
     <label class="pjswitch"><span>${t('pj_autofocus')}<small class="muted">${t('note_autofocus')}</small></span><${Switch} on=${auto} label=${t('pj_autofocus')} onChange=${setAf} /></label>
   </div>`

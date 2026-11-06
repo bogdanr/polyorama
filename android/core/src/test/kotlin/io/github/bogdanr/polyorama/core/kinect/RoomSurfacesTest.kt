@@ -72,11 +72,14 @@ class RoomSurfacesTest {
         assertTrue(!empty.moved(busy).moved, "person: ${empty.moved(busy).deg} deg ${empty.moved(busy).dm} m")
     }
 
-    @Test fun fingerprintSeesAKinectTurnedOneDegree() {
+    /** A move counts from 2° (owner 2026-11-06): 1° is noise, 2.5° is a moved Kinect. */
+    @Test fun fingerprintSeesAKinectTurnedPastTwoDegrees() {
         val a = assertNotNull(RoomSurfaces.Fingerprint.of(grid(1.0, -8.0, 2.6, 3.4, 1.0, null, null, noise = 0.003), -8f))
         val same = assertNotNull(RoomSurfaces.Fingerprint.of(grid(1.0, -8.0, 2.6, 3.4, 1.0, null, null, noise = 0.003, seed = 5), -8f))
-        val turned = assertNotNull(RoomSurfaces.Fingerprint.of(grid(1.0, -8.0, 2.6, 3.4, 2.0, null, null, noise = 0.003, seed = 6), -8f))
+        val nudged = assertNotNull(RoomSurfaces.Fingerprint.of(grid(1.0, -8.0, 2.6, 3.4, 2.0, null, null, noise = 0.003, seed = 6), -8f))
+        val turned = assertNotNull(RoomSurfaces.Fingerprint.of(grid(1.0, -8.0, 2.6, 3.4, 3.5, null, null, noise = 0.003, seed = 7), -8f))
         assertTrue(!a.moved(same).moved, "noise only: ${a.moved(same).deg}")
+        assertTrue(!a.moved(nudged).moved, "1 deg is not a move: ${a.moved(nudged).deg}")
         assertTrue(a.moved(turned).moved, "turned: ${a.moved(turned).deg}")
         val back = assertNotNull(RoomSurfaces.Fingerprint.decode(a.encode()))
         assertEquals(a.yawDeg, back.yawDeg, 0.01)
