@@ -62,6 +62,11 @@ export function Setup(props) {
     setLastMeta({kind:'room',unit:p.unit_id,label:p.name,before:roomId,after:destination})
     await controller.current?.reload(); reload()
   })
+  // The projector number is identity, not placement: setting one that's taken swaps the two (server side).
+  const setNumber = n => run(async () => {
+    checked(await post('/api/rooms?' + q({ op: 'wall', unit: p.unit_id, wall: n })))
+    await controller.current?.reload(); reload()
+  })
   const undoMetadata = () => run(async()=>{
     const members = await api('/api/cluster/members')
     const member = members.members?.find(m=>m.unit_id===lastMeta.unit)
@@ -89,7 +94,8 @@ export function Setup(props) {
     </aside><div class="setupmain">
       ${p && html`<section class="setupidentity"><div class="mediaheading"><h2 style=${'color:' + accentVar(p.number - 1)}>${p.number} · ${p.name}</h2><div class="row"><button class="btn small" onClick=${()=>setRenaming(!renaming)}>${t('setup_rename')}</button><button class="btn small" aria-label=${t('setup_identify')} disabled=${!p.online || saving} onClick=${() => run(async () => { const r = await post('/api/actions/run?' + q({ id: 'identify', target: 'unit:' + p.unit_id })); if (!r?.ok) throw new Error(r?.error || r?.result); })}><${Icon} name="IDENTIFY" size=${16}/> <span class="identifylong">${t('setup_identify')}</span><span class="identifyshort">${t('setup_identify_short')}</span></button></div></div>
         ${renaming && html`<form class="setupname" onSubmit=${e => { e.preventDefault(); rename() }}><label class="f">${t('web_name')}<input aria-label=${t('web_name')} value=${name} maxlength="40" onInput=${e => setName(e.target.value)} disabled=${saving || !p.online}/></label><button class="btn small" disabled=${saving || !p.online || !name.trim() || name.trim() === p.name}>${t('web_save')}</button><button type="button" class="btn small" disabled=${name === p.name} onClick=${() => {setName(p.name);setRenaming(false)}}>${t('web_cancel')}</button></form><p class="muted small">${t('setup_name_hint')}</p>`}
-        <div class="setup-room-assign"><label class="f">${t('web_room')}<select aria-label=${t('web_room')} value=${roomId} disabled=${saving || session?.active} title=${session?.active ? t('setup_assignment_locked') : ''} onChange=${e => assign(e.target.value)}>${(rooms?.rooms || []).map(r => html`<option value=${r.id}>${r.name}</option>`)}</select></label>${session?.active && html`<small class="muted">${t('setup_assignment_locked')}</small>`}</div>
+        <div class="setup-room-assign"><label class="f">${t('setup_number')}<select aria-label=${t('setup_number')} value=${p.number} disabled=${saving || session?.active} onChange=${e => setNumber(+e.target.value - 1)}>${Array.from({ length: 6 }, (_, i) => i + 1).map(n => { const o = projectors.find(x => x.number === n && x.unit_id !== p.unit_id); return html`<option value=${n}>${n}${o ? ' · ' + o.name : ''}</option>` })}</select></label>
+          <label class="f">${t('web_room')}<select aria-label=${t('web_room')} value=${roomId} disabled=${saving || session?.active} title=${session?.active ? t('setup_assignment_locked') : ''} onChange=${e => assign(e.target.value)}>${(rooms?.rooms || []).map(r => html`<option value=${r.id}>${r.name}</option>`)}</select></label>${session?.active && html`<small class="muted">${t('setup_assignment_locked')}</small>`}</div>
         ${p.alignment === 'stale' && html`<div class="medianotice">${t('adv_stale_hint')} <button class="btn small primary" disabled=${saving} onClick=${acceptAlignment}>${t('adv_accept')}</button>${view !== 'align' && html` <button class="btn small" onClick=${() => go('align')}>${t('setup_align')}</button>`}</div>`}
       </section>`}
       <${Seg} value=${view} onChange=${v => go(v)} options=${[['pictures',t('setup_pictures')],['physical',t('setup_physical')],['align',t('setup_adjust')]]}/>

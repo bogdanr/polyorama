@@ -235,7 +235,6 @@ export const UI = {
   tz: { icon: 'CLOCK' },
   ntp_host: { icon: 'CLOCK', title: 'web_ntp', placeholder: 'web_ntp_placeholder' },
   name: { icon: 'TAG', title: 'web_name', hint: 'web_name_hint' },
-  wall: { icon: 'IDENTIFY', hint: 'set_wall_hint' },
   power_on: { icon: 'POWER', hint: 'web_power_on_hint' },
   pic_mode: { icon: 'SUN' },
   mirror: { icon: 'KEYSTONE' },
@@ -250,7 +249,7 @@ export const UI = {
 }
 // Order of the cards; keys a newer registry adds go after these, keys an old member still reports are hidden.
 export const CLUSTER_ORDER = ['menu_bar', 'display', 'idle', 'idle_min', 'standby_idle_min', 'presence_on', 'lang', 'tz', 'ntp_host', 'cluster_name']
-export const UNIT_ORDER = ['name', 'wall', 'power_on']
+export const UNIT_ORDER = ['name', 'power_on']
 export const PICTURE = ['brightness', 'contrast', 'saturation', 'hue', 'sharpness']
 // Retired settings an older member may still report (settings cleanup v1: ambient, remote).
 export const GONE = ['guard', 'ambient', 'remote']
@@ -363,15 +362,6 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
   const card = (d, onSet) => html`<${DefCard} d=${d} value=${d.value} onSet=${v => onSet(d, v)} />`
   const defFor = r => (r.scope === 'cluster' ? own?.settings : sel?.settings || []).find(d => d.key === r.id)
 
-  // Wall position: the five positions in their colours; 1-based like everywhere else, stored 0-based.
-  const wallCard = d => html`<${DefCard} d=${d} value=${d.value} onSet=${v => setUnit(d, v)} render=${save => html`
-    <div class="seg walls">${Array.from({ length: d.max - d.min + 1 }, (_, i) => d.min + i).map(i => {
-      const other = walls.find(w => (w.wall ?? -1) === i && w.unit_id !== unit)
-      return html`<button class=${String(i) === d.value ? 'on' : ''} style=${`--accent:${accentVar(i)}`}
-        title=${other ? (other.name || other.addr) : ''} onClick=${() => String(i) !== d.value && save(String(i))}>
-        ${i + 1}${other && html`<i class="taken" />`}</button>`
-    })}</div>`} />`
-
   /** A tool row: a POST for /api/… actions, otherwise a pointer to the wall's own screen. */
   const toolRow = x => {
     const action = x.action || ''
@@ -411,7 +401,7 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
       if (d && excludeKeys.includes(d.key)) continue
       if (!d) continue
       if (d.key === 'autofocus' && d.value == null) continue   // HY450 only
-      if (d.key === 'wall') { out.push(wallCard(d)); continue }
+      if (d.key === 'wall') continue   // the number is identity, not placement: edit it in Room Setup, not here
       if (d.key === 'ntp_host') { out.push(html`<${NtpCard} d=${d} walls=${walls} onSet=${setShared} />`); continue }
       if (d.scope === 'inherit') {
         out.push(html`<${InheritCard} d=${d} unit=${unit} wallName=${wallName} setAt=${setAt} icon=${UI[d.key]?.icon || 'GEAR'} />`)

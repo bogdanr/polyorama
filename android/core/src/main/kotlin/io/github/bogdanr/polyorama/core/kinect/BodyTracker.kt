@@ -159,6 +159,8 @@ class BodyTracker(var room: RoomFrame = RoomFrame.DEFAULT) {
     var lastMs = 0L
         private set
     private val tmp = FloatArray(3)
+    private val merged = BooleanArray(Staples.POINTS)
+    private val mergedAt = FloatArray(Staples.POINTS * 3)
     private val seenIds = HashSet<Int>()
 
     fun person(id: Int) = byId[id]
@@ -222,6 +224,27 @@ class BodyTracker(var room: RoomFrame = RoomFrame.DEFAULT) {
                 val d11 = sq(tmp[0] - a1.pos[0], tmp[1] - a1.pos[1], tmp[2] - a1.pos[2])
                 swapHands = d01 + d10 + HAND_SWAP_MARGIN * HAND_SWAP_MARGIN < d00 + d11
             }
+            // Legs read as one cluster (sideways, crossed): the Kinect gives both feet (and knees) the same
+            // point, and it flips between that and two feet 10-15 cm apart frame after frame (p4 2026-11-04:
+            // the hidden foot jumped 28 times in 10 s standing still). The nearer track takes the point, the
+            // other keeps its offset from it (the hidden foot stays behind the seen one).
+            merged.fill(false)
+            for (a in intArrayOf(Staples.FOOT0, Staples.KNEE0)) {
+                val b = a + 1
+                val qa = s.points.getOrNull(a); val qb = s.points.getOrNull(b)
+                val ta = p.points[a]; val tb = p.points[b]
+                if (qa == null || qb == null || !qa.ok || !qb.ok || !ta.seen || !tb.seen) continue
+                r.toRoom(qa.x, qa.y, qa.z, tmp)
+                val mx = tmp[0]; val my = tmp[1]; val mz = tmp[2]
+                r.toRoom(qb.x, qb.y, qb.z, tmp)
+                if (sq(tmp[0] - mx, tmp[1] - my, tmp[2] - mz) > MERGED_M * MERGED_M) continue
+                if (sq(ta.pos[0] - tb.pos[0], ta.pos[1] - tb.pos[1], ta.pos[2] - tb.pos[2]) < APART_M * APART_M) continue
+                val nearA = sq(ta.pos[0] - mx, ta.pos[1] - my, ta.pos[2] - mz) <= sq(tb.pos[0] - mx, tb.pos[1] - my, tb.pos[2] - mz)
+                val near = if (nearA) ta else tb; val far = if (nearA) tb else ta
+                val fk = if (nearA) b else a
+                for (i in 0..2) mergedAt[fk * 3 + i] = (if (i == 0) mx else if (i == 1) my else mz) + far.pos[i] - near.pos[i]
+                merged[fk] = true
+            }
             for (k in 0 until Staples.POINTS) {
                 val kk = if (swapHands && (k == Staples.HAND0 || k == Staples.HAND1)) {
                     if (k == Staples.HAND0) Staples.HAND1 else Staples.HAND0
@@ -233,7 +256,9 @@ class BodyTracker(var room: RoomFrame = RoomFrame.DEFAULT) {
                 val tr = p.points[k]
                 val guess = q != null && q.ok && q.conf <= Staples.CONF_MIRRORED + 1e-3f && tr.seen && tr.conf > Staples.CONF_MIRRORED + 1e-3f
                 if (guess) tr.miss(t, false)
-                else if (q != null && q.ok) {
+                else if (q != null && q.ok && merged[k]) {
+                    tr.update(t, mergedAt[k * 3], mergedAt[k * 3 + 1], mergedAt[k * 3 + 2], q.u, q.v, q.conf)
+                } else if (q != null && q.ok) {
                     r.toRoom(q.x, q.y, q.z, tmp)
                     p.points[k].update(t, tmp[0], tmp[1], tmp[2], q.u, q.v, q.conf)
                 } else {
@@ -615,6 +640,10 @@ class BodyTracker(var room: RoomFrame = RoomFrame.DEFAULT) {
          * How much closer the swapped hand assignment must be before the slots are swapped, m.
          * Without a margin the two hands would flip back and forth while they pass each other.
          */
+        /** Two foot (knee) points this close are one cluster read twice... */
+        const val MERGED_M = 0.06f
+        /** ...while the tracks were this far apart: two legs seen as one. */
+        const val APART_M = 0.08f
         /** Pelvis height / stature above which a body is upright (standing ~0.53, crouched < 0.40). */
         const val UPRIGHT_PELVIS = 0.45f
         const val HAND_SWAP_MARGIN = 0.05f

@@ -33,6 +33,8 @@ add_library(polyviz SHARED pmv_jni.cpp)
 target_compile_features(polyviz PRIVATE cxx_std_17)
 target_compile_options(polyviz PRIVATE -Wall -O2)
 target_link_libraries(polyviz libprojectM::playlist libprojectM::projectM GLESv3 EGL log android)
+# 16 KB pages (Android 15+ phones): the same flags as :synth's polysynth.
+target_link_options(polyviz PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,-z,common-page-size=16384")
 
 # Headless benchmark (EGL pbuffer): built by src/test/native/bench.sh, not by Gradle.
 option(PMV_BENCH "Build the pmv_bench executable" OFF)

@@ -30,8 +30,21 @@ object T {
         Color.rgb(0xA6, 0xE8, 0x6B), Color.rgb(0xA8, 0x8B, 0xFF), Color.rgb(0x5A, 0x9B, 0xFF),
     )
 
-    /** The app's own accent (wall 1's cyan), for selection and primary actions. */
-    val PRIMARY = ACCENTS[0]
+    /**
+     * The app's accent, for selection and primary actions: the colour of the wall the remote keys
+     * go to (phone UI plan v5), wall 1's cyan until a room says otherwise. Read it at build time;
+     * [MainActivity] re-renders every tab when it changes.
+     */
+    var PRIMARY = ACCENTS[0]
+        private set
+
+    /** True if the accent changed. */
+    fun setPrimary(c: Int): Boolean {
+        val v = c or 0xFF000000.toInt()
+        if (v == PRIMARY) return false
+        PRIMARY = v
+        return true
+    }
 
     fun accent(wall: Int): Int = ACCENTS[Math.floorMod(wall, ACCENTS.size)]
 

@@ -70,12 +70,21 @@ class MoodHttp(private val svc: AgentService) {
             m == "POST" && rest == "trial" -> trial(q, body, type)
             m == "POST" && rest == "frame" -> frame(pack(body, type), q)
             m == "GET" && rest == "shot" -> shot(q)
+            // The phone's "Play on this phone" (plan phone-ui v5 round 2): an installed pack by id, as a
+            // query (the phone allow-list is by path). 18+ moods don't exist while locked.
+            m == "GET" && rest == "pack" -> packById(q["id"].orEmpty())
             m == "POST" && rest == "relay" -> Relay.call(body)
             rest == "sessions" || rest.startsWith("sessions/") -> session(m, rest.removePrefix("sessions").trim('/'), q, body, type)
             else -> one(m, rest, q)
         }
     } catch (e: IllegalArgumentException) {
         err(400, e.message ?: "bad request")
+    }
+
+    private fun packById(id: String): Out {
+        if (io.github.bogdanr.polyorama.core.adult.AdultLabels.sceneHidden(id)) return err(404, "no mood $id")
+        val pk = store.get(id) ?: return err(404, "no mood $id here")
+        return Out(200, pk.zip(), "application/octet-stream")
     }
 
     private fun overview(): Json.Obj {

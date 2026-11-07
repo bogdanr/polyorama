@@ -51,7 +51,7 @@ class LightDraw(private val ctx: Context) : SceneDraw {
         glGenTextures(1, ids, 0); tex = ids[0]
     }
 
-    override fun draw(s: SceneView.Snap, tS: Double, w: Int, h: Int): Int {
+    override fun draw(s: SceneSnap, tS: Double, w: Int, h: Int): Int {
         val l = s.light ?: return 0
         val def = Masks.byId(l.mask) ?: Masks.GLOW
         // The replicated envelope and the eased colour/brightness (plan light-fixtures v7, 5.1/5.2).

@@ -3,44 +3,48 @@ package io.github.bogdanr.polyorama.agent
 import io.github.bogdanr.polyorama.core.flora.FloraIndex
 import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * Plan flora-jungle-night v3, S1.2/S1.3: the sprite library stays inside its budget and every
- * sprite carries a licence. The whole `assets/flora/` tree may grow by at most 12 MB, every single
- * file must stay under the repository's 512 KB pre-commit limit so the plants can live in git,
- * and only CC0 / CC-BY / owner-generated sources are allowed.
+ * The Jungle's plant library (plan flora-jungle-night v3 S1.2/S1.3, flora-jungle v4 J13).
+ *
+ * The sprites are packs on the Polyorama bucket, not in the APK (`tools/flora/publish.py`); git
+ * keeps their index and credits. Every sprite carries an allowed licence and is credited, the APK
+ * carries no plant images, and on the dev host (the library on DATA) every listed image exists
+ * and stays within the library's budget.
  */
 class FloraAssetsTest {
 
-    private val dir = File("src/main/assets/flora")
+    private val library = File("../tools/flora/library")
+    private val images = File("/mnt/nvme0n1p6/hy300/flora/library")
 
     /** Licences the plan allows (owner-generated sprites are marked `OWNER`). */
     private val allowed = setOf("CC0", "CC-BY", "CC-BY-SA", "OWNER")
 
-    @Test fun spriteLibraryFitsTheBudget() {
-        assertTrue(dir.isDirectory, "missing ${dir.absolutePath}")
-        val files = dir.walkTopDown().filter { it.isFile }.toList()
-        assertTrue(files.isNotEmpty(), "no sprites in ${dir.absolutePath}")
-        val total = files.sumOf { it.length() }
-        assertTrue(total <= 12L * 1024 * 1024, "flora assets are ${total / 1024} KB, cap is 12 MB")
-        for (f in files) {
-            assertTrue(f.length() <= 512L * 1024, "${f.name} is ${f.length() / 1024} KB, cap is 512 KB")
-        }
-    }
-
-    @Test fun everySpriteHasALicenceAndItsFileExists() {
-        val index = File(dir, "index.txt")
+    @Test fun everySpriteHasALicenceAndCredits() {
+        val index = File(library, "index.txt")
         assertTrue(index.isFile, "missing ${index.absolutePath}")
         val sprites = FloraIndex.parse(index.readText())
         assertTrue(sprites.isNotEmpty(), "index.txt lists no sprites")
-        for (s in sprites) {
-            assertTrue(s.licence in allowed, "${s.id} has licence '${s.licence}'")
-            assertTrue(File(dir, s.file).isFile, "${s.id}: missing ${s.file}")
+        for (s in sprites) assertTrue(s.licence in allowed, "${s.id} has licence '${s.licence}'")
+        val credits = File(library, "CREDITS.md")
+        assertTrue(credits.isFile && credits.readText().contains("forest_floor.webp"), "CREDITS.md must credit the plants and the floor")
+    }
+
+    @Test fun theApkCarriesNoPlantImages() {
+        for (d in listOf("src/main/assets/flora", "src/main/assets/flora_ground")) {
+            assertFalse(File(d).exists(), "$d is back in the APK; publish it with tools/flora/publish.py instead")
         }
-        // Every image on disk is described by the index (an orphan would ship unlicensed).
-        val listed = sprites.map { it.file }.toSet()
-        val images = dir.listFiles()!!.filter { it.extension == "webp" }.map { it.name }
-        assertTrue(images.all { it in listed }, "unlisted sprites: ${images - listed}")
+    }
+
+    @Test fun theLibraryOnTheDevHostIsCompleteAndInBudget() {
+        if (!images.isDirectory) return // CI: the images live on the dev host's DATA disk
+        val sprites = FloraIndex.parse(File(library, "index.txt").readText())
+        for (s in sprites) assertTrue(File(images, s.file).isFile, "${s.id}: missing ${s.file} in $images")
+        assertTrue(File(images, "forest_floor.webp").isFile, "missing the forest floor in $images")
+        val listed = sprites.map { it.file }.toSet() + "forest_floor.webp"
+        val total = images.listFiles()!!.filter { it.name in listed }.sumOf { it.length() }
+        assertTrue(total <= 12L * 1024 * 1024, "the plant library is ${total / 1024} KB, cap is 12 MB")
     }
 }

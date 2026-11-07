@@ -55,6 +55,8 @@ android {
 
 dependencies {
     implementation(project(":core"))
+    // The scene drawers, shared with the phone (plan phone-ui v5 round 2).
+    implementation(project(":scenes"))
     // Kinect v1 native library, loaded only in the ":kinect" process (KinectService).
     implementation(project(":kinect"))
     // aubio onsets for the Kinect mics (plan kinect-sound D1), also in the ":kinect" process.

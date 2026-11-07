@@ -143,14 +143,11 @@
     <string name="instrument_scope_label">Four editable musical phrases</string>
     <string name="instrument_recording_label">Capturing notes + motion</string>
     <string name="instrument_editable_notes">Notes + motion</string>
-    <string name="instrument_library">Instruments</string>
     <string name="instrument_library_hint">Make music. Shape sound. Play the room.</string>
     <string name="instrument_open">Open instrument</string>
     <string name="instrument_room_surface">Room control surface</string>
-    <string name="instrument_local_surface">Your instrument · phone and room</string>
     <string name="instrument_web_hint">Four voices. Eight patterns. One room-sized instrument.</string>
     <string name="instrument_close_studio">Close studio</string>
-    <string name="instrument_preview_entry">Try the instrument preview</string>
     <string name="instrument_preview_title">Instrument preview</string>
     <string name="instrument_preview_phone">Phone · offline</string>
     <string name="instrument_preview_back">Back</string>
@@ -354,4 +351,29 @@
     <string name="instrument_perf_glide_held">Held notes</string>
     <string name="instrument_perf_glide_every">Every note</string>
     <string name="instrument_perf_poly_help">Notes overlap as a chord. Each key has its own envelope.</string>
+    <!-- Library v5 (phone UI plan v5): favourites for anything, tap = the walls, ⋯ = options. -->
+    <string name="lib_favourites">Favourites</string>
+    <string name="lib_fav_add">Add to favourites</string>
+    <string name="lib_fav_remove">Remove from favourites</string>
+    <string name="lib_fav_failed">Couldn\'t save the favourite</string>
+    <string name="lib_fav_empty_title">No favourites yet</string>
+    <string name="lib_fav_empty_body">Long-press anything, or tap ⋯, then ★.</string>
+    <string name="lib_see_all">See all %1$d</string>
+    <string name="lib_options_for">Options for %1$s</string>
+    <string name="lib_play_on_walls">Play on the walls</string>
+    <string name="lib_show_on_walls">Show on the walls</string>
+    <string name="lib_play_on_phone">Play on this phone</string>
+    <string name="lib_open_on">Open on %1$s</string>
+    <string name="lib_other_walls">Or open it on</string>
+    <string name="lib_on">On</string>
+    <!-- Play on this phone (phone-ui v5 round 2) -->
+    <string name="lib_watch_on_phone">Play on this phone</string>
+    <string name="player_close">Close</string>
+    <string name="player_on_phone">On this phone</string>
+    <string name="player_same_as_walls">Same as the walls</string>
+    <string name="player_loading">Bringing it from the wall…</string>
+    <string name="player_need_wall">This needs the wall: connect to the room and try again.</string>
+    <string name="player_no_clips">The video playlist is empty.</string>
+    <string name="player_walls_failed">Couldn\'t start it on the walls</string>
+    <string name="player_no_mic">No microphone: the visual moves on its own</string>
 </resources>

@@ -149,6 +149,8 @@ class AgentService : Service() {
     /** Immich: key, client, photo collections (photo gallery plan v1 phase 1, v3). */
     lateinit var immich: io.github.bogdanr.polyorama.agent.photos.ImmichService
         private set
+    /** The entity (plan entity-v1): the voice assistant, made on first use. */
+    val entity by lazy { io.github.bogdanr.polyorama.agent.entity.Entity(this) }
 
     /** "Constelatia": stories, the song on the middle wall, the clock for the walls (life journey plan v4). */
     lateinit var journey: io.github.bogdanr.polyorama.agent.journey.JourneyService
@@ -170,6 +172,10 @@ class AgentService : Service() {
     lateinit var arch: io.github.bogdanr.polyorama.agent.archeology.ArchStore
     lateinit var updater: io.github.bogdanr.polyorama.agent.update.Updater
         private set
+    /** The Jungle's plant packs on this unit (plan flora-jungle v4, J13). */
+    lateinit var flora: io.github.bogdanr.polyorama.agent.scene.flora.FloraStore
+        private set
+    val floraOrNull get() = if (::flora.isInitialized) flora else null
     /** The room speakers (room sound plan). */
     val instrumentPreviews by lazy { io.github.bogdanr.polyorama.agent.instrument.InstrumentPreviews(this) }
     private val instrumentLazy = lazy { io.github.bogdanr.polyorama.agent.instrument.InstrumentHub(this) }
@@ -268,6 +274,7 @@ class AgentService : Service() {
     }
 
     override fun onCreate() {
+        io.github.bogdanr.polyorama.agent.scene.SceneHost.current = io.github.bogdanr.polyorama.agent.scene.AgentSceneHost
         super.onCreate()
         bootT0 = SystemClock.elapsedRealtime(); bootLast = bootT0
         MainWatch.start()
@@ -388,6 +395,8 @@ class AgentService : Service() {
         bootMark("adult = adult.AdultHub(this)")
         immich = io.github.bogdanr.polyorama.agent.photos.ImmichService(this)
         bootMark("immich = photos.ImmichService(this)")
+        // The entity looks for fono on the LAN a little after start (off the boot path).
+        kotlin.concurrent.thread(name = "entity-init", isDaemon = true) { Thread.sleep(15_000); runCatching { entity } }
         memberView = MemberView(this)
         bootMark("memberView = MemberView(this)")
         // Playback and remote state are room-local; config replication remains home-wide.
@@ -418,6 +427,11 @@ class AgentService : Service() {
         art = io.github.bogdanr.polyorama.agent.gallery.ArtStore(this).also { it.start() }
         arch = io.github.bogdanr.polyorama.agent.archeology.ArchStore(this).also { it.start() }
         updater = io.github.bogdanr.polyorama.agent.update.Updater(this).also { it.start() }
+        flora = io.github.bogdanr.polyorama.agent.scene.flora.FloraStore(this).also { it.start() }
+        // the entity's model gods: the chosen avatar's pack, ahead of the first summon (plan entity-v1, E5b)
+        io.github.bogdanr.polyorama.agent.entity.EntityModels.start(this) {
+            io.github.bogdanr.polyorama.core.entity.EntityAvatar.of(store.effectiveCluster(io.github.bogdanr.polyorama.agent.entity.Entity.AVATAR)).pack
+        }
         bootMark("art = gallery.ArtStore(this).also { it.s")
         paint.publishLater()
         room = RoomService(this).also { it.start() }

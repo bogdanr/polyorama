@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts the shared scene drawers show (plan phone-ui v5 round 2); the agent and the phone both carry them. -->
+<resources>
+    <string name="arch_scaled_size">Shown at %1$d%% of its real size</string>
+    <string name="arch_none">No artefacts yet: the catalog has not arrived</string>
+    <string name="arch_fetching">Bringing %1$s from the archive… %2$d%%</string>
+    <string name="arch_fetch_failed">%1$s could not be fetched. Trying again in a minute.</string>
+    <string name="flora_fetching">Bringing the plants… %1$d%%</string>
+    <string name="flora_fetch_failed">The plants could not be fetched. Trying again in a minute.</string>
+</resources>

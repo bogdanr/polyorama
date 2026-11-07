@@ -69,6 +69,8 @@ object Catalog {
     /** Light painting (plan light-painting v1): paint with light on the Kinect's wall only. */
     const val PAINT = "paint"
     const val ARCHEOLOGY = "archeology"
+    /** The entity (plan entity-v1): the voice assistant, summoned from the menu (the remote's mic key later). */
+    const val ENTITY = "entity"
 
     /** The faces compiled into this APK. */
     val builtIn: List<Face> = listOf(
@@ -88,6 +90,8 @@ object Catalog {
         Face("moon", "sky", Mood.DISCOVER),
         // Archaeology (plan archeology v1): museum artefacts real size; the Kinect adds parallax.
         Face(ARCHEOLOGY, "museum", Mood.DISCOVER, kinect = Need.BETTER),
+        // The entity (plan entity-v1): ask anything, it answers aloud over whatever the wall shows.
+        Face(ENTITY, "entity", Mood.DISCOVER),
         // Muse Live (Muse plan v1): your own brain waves, heart and head motion on the wall.
         Face(MUSE, "muse", Mood.DISCOVER, headband = Need.REQUIRED),
         // Unwind (Muse plan v2): a relaxation session with the headband, history per person.

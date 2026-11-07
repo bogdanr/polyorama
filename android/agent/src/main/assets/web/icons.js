@@ -49,6 +49,8 @@ export const ICONS = {
   KINECT: `<rect x="8" y="26" width="84" height="30" rx="12"/><circle cx="30" cy="41" r="6"/><circle cx="70" cy="41" r="6"/><path d="M50 56V74M30 78H70"/>`,
   // An amphora (same as the launcher's AMPHORA): rim, neck, handles, belly, foot.
   AMPHORA: '<path d="M37 9H63M41 9V22C41 28 23 31 23 50C23 70 39 79 44 86H56C61 79 77 70 77 50C77 31 59 28 59 22V9M44 86V92H56V86M41 14C27 13 19 24 28 37M59 14C73 13 81 24 72 37"/>',
+  // The entity (same as the launcher's ENTITY): an open ring and a droplet at its opening.
+  ENTITY: '<path d="M77.7 34A32 32 0 1 1 50 18"/><circle cx="70" cy="15.4" r="5"/>',
   // A framed picture (same as the launcher's FRAME): frame, mat, a hill and the sun.
   FRAME: `<rect x="14" y="20" width="72" height="60"/><rect x="24" y="30" width="52" height="40"/><path d="M24 70L42 50L54 62L62 54L76 70"/><circle cx="64" cy="40" r="4"/>`,
   // Art collections: an easel holding a canvas.

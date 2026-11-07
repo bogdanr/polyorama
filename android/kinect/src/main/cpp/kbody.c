@@ -649,6 +649,9 @@ static int head_check(const blob_t *b, float cx, float cz, float *top_y, int *ru
  * pelvis, knees, feet and the shoulder-line yaw, all from this frame's cells only (never smoothed).
  * [mount] > 0.5: the floor is known (bands by height above it, so cut-off feet don't move the pelvis).
  * Cost: a few passes over the blob's cells (~2000 per person), well under 0.1 ms. */
+static float geo_to(const blob_t *b, float sx, float sy, float sz, float tx, float ty, float tz);
+#define LEG_GEO_M 0.95f         /* a lifted foot is this far from the chest along the body (a hanging or held-out hand ~0.75-0.85) */
+
 static void parts2_of(const blob_t *b, kb_person *p, float mount) {
     p->xflags = 0;
     memset(p->pt, 0, sizeof p->pt);
@@ -1021,6 +1024,20 @@ static void parts2_of(const blob_t *b, kb_person *p, float mount) {
         }
     }
 
+    /* a lifted leg is far from the chest along the body; a hand hanging beside the hips or held out while
+     * squatting is not (p4 2026-11-04: the "lifted foot" was a hand 0.8 m up in half the squat frames) */
+    if (leg_up && up_foot.conf > 0 && (p->xflags & KB_X_PELVIS)) {
+        const kb_xpoint *pv = &p->pt[KB_PT_PELVIS], *hd = &p->pt[KB_PT_HEAD];
+        float sy = hd->conf > 0 ? pv->y + 0.6f * (hd->y - pv->y) : pv->y + 0.35f;
+        float g = geo_to(b, pv->x, sy, pv->z, up_foot.x, up_foot.y, up_foot.z);
+        if (g < LEG_GEO_M) {
+            leg_up = 0;
+            p->xflags &= ~KB_X_LEG_UP;
+            memset(&up_knee, 0, sizeof up_knee);
+            memset(&up_foot, 0, sizeof up_foot);
+        }
+    }
+
     /* knees: the knee band of each leg (the feet's split), from cells only. Lifted leg: its knee is
      * the one found above, and the band only holds the standing leg. */
     {
@@ -1232,6 +1249,27 @@ static void geo_relax(int32_t lab) {
             gheap_set(j, nd);
         }
     }
+}
+
+/* Geodesic distance from the cell nearest (sx,sy,sz) to the cell nearest (tx,ty,tz), m; 1e9 when not
+ * connected. One Dijkstra (~1/6 of geo_of), run only when a lifted leg is suspected. */
+static float geo_to(const blob_t *b, float sx, float sy, float sz, float tx, float ty, float tz) {
+    int32_t lab = label[queue[b->qs]], src = -1, dst = -1;
+    float bs = 1e9f, bt = 1e9f;
+    for (int k = b->qs; k < b->qe; k++) {
+        int32_t i = queue[k];
+        gdist[i] = 1e9f; gpos[i] = -1;
+        if (label[i] != lab) continue;
+        float dx = wx[i] - sx, dy = wy[i] - sy, dz = wz[i] - sz, d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < bs) { bs = d2; src = i; }
+        dx = wx[i] - tx; dy = wy[i] - ty; dz = wz[i] - tz; d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < bt) { bt = d2; dst = i; }
+    }
+    if (src < 0 || dst < 0) return 1e9f;
+    gheap_n = 0;
+    gheap_set(src, 0);
+    geo_relax(lab);
+    return gdist[dst];
 }
 
 static void geo_of(const blob_t *b, kb_person *p) {

@@ -190,7 +190,7 @@ class ConstellationDraw(private val ctx: Context) : SceneDraw {
     private var resW = 0f
     private var resH = 0f
 
-    override fun draw(s: SceneView.Snap, tS: Double, w: Int, h: Int): Int {
+    override fun draw(s: SceneSnap, tS: Double, w: Int, h: Int): Int {
         val svc = AgentService.instance ?: return 0
         val js = svc.journey
         if (orphans.isNotEmpty()) { glDeleteTextures(orphans.size, orphans.toIntArray(), 0); orphans.clear() }

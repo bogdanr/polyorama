@@ -387,4 +387,21 @@ class BodyTrackerTest {
         tr.run(b, 120)
         assertEquals(1.30f + BodyPerson.CROWN_ABOVE_HEAD, assertNotNull(tr.person(1)).stature, 0.02f)
     }
+
+    @Test fun legsReadAsOneClusterKeepTheHiddenFootInPlace() {
+        // p4 2026-11-04, standing sideways: the Kinect gave both feet the seen foot's point every other frame,
+        // so the hidden foot jumped 10-15 cm back and forth. It now keeps its offset from the seen one.
+        val (tr, b) = settled()
+        val p = assertNotNull(tr.person(1))
+        val hidden = p.points[Staples.FOOT1].pos.copyOf()
+        var worst = 0f
+        repeat(20) { i ->
+            if (i % 2 == 0) { b.feet[1] = b.feet[0].copyOf(); b.knees[1] = b.knees[0].copyOf() }
+            else { b.feet[1] = floatArrayOf(0.12f, 0.02f, 2.5f); b.knees[1] = floatArrayOf(0.1f, 0.5f, 2.5f) }
+            tr.run(b, 1)
+            val f1 = p.points[Staples.FOOT1].pos
+            worst = maxOf(worst, kotlin.math.hypot(f1[0] - hidden[0], f1[2] - hidden[2]))
+        }
+        assertTrue(worst < 0.03f, "hidden foot moved ${worst * 100} cm")
+    }
 }

@@ -14,7 +14,7 @@ import io.github.bogdanr.polyorama.remote.ui.Touchpad
 /**
  * Remote (phone UI plan v4, was plan S3.7): the wall menu, for people who want it.
  *
- *   Remote                       [touchpad]  Menu open
+ *   Menu open                                [touchpad]     no title: the nav says where you are
  *   [ 1 Centre | 2 Left | 3 Right ]      which projector the keys go to
  *   (   round D-pad   )  or  [ touchpad ]
  *   ( ↶ Back )  ( ⌂ Home )  ( ☰ Menu )
@@ -47,16 +47,16 @@ class RemoteTab(private val act: MainActivity) : TabView {
     private val listener: () -> Unit = { render() }
 
     init {
-        val head = K.row(act)
-        head.addView(K.text(act, "Remote", T.DISPLAY, T.TEXT, T.MEDIUM), K.lp(w = 0, weight = 1f))
-        head.addView(mode, K.margins(LinearLayout.LayoutParams(T.dp(act, 36f), T.dp(act, 36f)), act, r = 8f))
+        val head = K.row(act).apply { gravity = Gravity.CENTER_VERTICAL }
         head.addView(menuChip.apply {
             setPadding(T.dp(act, 10f), T.dp(act, 5f), T.dp(act, 10f), T.dp(act, 5f))
         })
+        head.addView(K.fill(act))
+        head.addView(mode, LinearLayout.LayoutParams(T.dp(act, 36f), T.dp(act, 36f)))
         view = K.col(act).apply {
-            setPadding(T.dp(act, 16f), T.dp(act, 12f), T.dp(act, 16f), T.dp(act, 16f))
+            setPadding(T.dp(act, 16f), T.dp(act, 8f), T.dp(act, 16f), T.dp(act, 16f))
             addView(head)
-            addView(walls, K.margins(K.lp(), act, t = 16f))
+            addView(walls, K.margins(K.lp(), act, t = 12f))
             addView(padHolder, K.margins(K.lp(h = 0, weight = 1f), act, t = 16f, b = 16f))
             addView(keys())
             addView(volume(), K.margins(K.lp(), act, t = 12f))
@@ -153,13 +153,12 @@ class RemoteTab(private val act: MainActivity) : TabView {
     private fun render() {
         val room = RoomModel.room
         val open = room?.flag("menu") == true
-        menuChip.text = if (open) "Menu open" else "Menu closed"
-        menuChip.setTextColor(if (open) T.PRIMARY else T.TEXT2)
-        menuChip.background = K.surface(act, if (open) T.tonal(T.PRIMARY) else T.S2, 100f)
-
         val units = RoomModel.units()
         val target = RoomModel.targetWall()
         val accent = RoomModel.targetUnit()?.let { T.parse(it.str("accent"), it.num("wall")) } ?: T.PRIMARY
+        menuChip.text = if (open) "Menu open" else "Menu closed"
+        menuChip.setTextColor(if (open) accent else T.TEXT2)
+        menuChip.background = K.surface(act, if (open) T.tonal(accent) else T.S2, 100f)
         dpad.accent = accent
         touch.accent = accent
         volBar.progressTintList = android.content.res.ColorStateList.valueOf(accent)

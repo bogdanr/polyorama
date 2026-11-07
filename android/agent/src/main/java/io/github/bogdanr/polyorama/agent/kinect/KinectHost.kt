@@ -344,7 +344,14 @@ object KinectHost {
      */
     private fun openNative(): String {
         var direct = N.nativeOpen(-1, -1, -1, true, true)
-        if (N.nativeNumbers()[0] == 1.0) { openMode = "direct"; return direct }
+        if (N.nativeNumbers()[0] == 1.0) {
+            openMode = "direct"
+            // The camera's nodes can still be 0666 from an earlier process while the audio part's
+            // (re-enumerated since) is back at 0660: on Android 14 keep root's keeper running anyway,
+            // or the mics fail with ACCESS (-3) for good (p1, 2026-11-06).
+            if (android.os.Build.VERSION.SDK_INT >= 34) KinectRoot.unlock()
+            return direct
+        }
         if (!Regex("freenect_open_device: -(3|6)\\b").containsMatchIn(direct)) return direct
         if (KinectRoot.unlock()) {
             direct = N.nativeOpen(-1, -1, -1, true, true)

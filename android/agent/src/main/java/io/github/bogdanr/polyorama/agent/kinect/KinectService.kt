@@ -398,7 +398,13 @@ class KinectService : Service() {
             mic = m
             fd = m.fd
         }
-        val r = io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioOpen(fw, fd)
+        var r = io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioOpen(fw, fd)
+        // Direct mode refused (ACCESS, -3): the audio node went back to 0660 (re-enumerated, replug).
+        // Where root works, unlock the nodes and try once more (no dialog).
+        if (fd < 0 && Regex("audio open: -3\\b").containsMatchIn(r) && KinectRoot.unlock()) {
+            Thread.sleep(1200)
+            r = io.github.bogdanr.polyorama.kinect.KinectNative.nativeAudioOpen(fw, fd)
+        }
         if (fd >= 0 && (r.startsWith("REENUMERATE") || r.startsWith("ERROR"))) {
             mic?.let { if (r.startsWith("REENUMERATE")) KinectUsb.forget(it.name); it.close() }
             mic = null

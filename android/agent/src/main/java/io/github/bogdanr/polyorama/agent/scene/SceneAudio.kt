@@ -38,7 +38,7 @@ object SceneAudio {
     private const val BLOCK = 960
     private const val RESYNC_S = 0.15
 
-    @Volatile private var snap: SceneView.Snap? = null
+    @Volatile private var snap: SceneSnap? = null
     private val lock = Object()
     private var thread: Thread? = null
 
@@ -53,7 +53,7 @@ object SceneAudio {
     @Volatile private var rms = 0.0
     @Volatile private var error = ""
 
-    private fun wanted(s: SceneView.Snap): Boolean {
+    private fun wanted(s: SceneSnap): Boolean {
         val def = s.def ?: return false
         if (s.light != null) return false
         // Only scenes with a "sound" setting make sound. The Sun and the Moon have none: asking
@@ -91,7 +91,7 @@ object SceneAudio {
     }
 
     /** Called with every scene snapshot [SceneView] plays. */
-    fun play(s: SceneView.Snap) {
+    fun play(s: SceneSnap) {
         if (!wanted(s)) { stop(); return }
         snap = s
         synchronized(lock) {
@@ -115,13 +115,13 @@ object SceneAudio {
         "error" to error,
     )
 
-    private fun showS(s: SceneView.Snap): Double {
+    private fun showS(s: SceneSnap): Double {
         val ns = System.nanoTime()
         val show = AgentService.instance?.clock?.showNs(ns) ?: (System.currentTimeMillis() * 1_000_000L)
         return (show - s.t0Ms * 1_000_000L) / 1e9
     }
 
-    private fun idx(s: SceneView.Snap, key: String): Int {
+    private fun idx(s: SceneSnap, key: String): Int {
         val def = s.def!!
         return def.settings[def.index(key)].options.indexOf(def.option(s.params, key))
     }
@@ -156,7 +156,7 @@ object SceneAudio {
             var synth: CemeterySynth? = null
             var ghosts: GhostAudio? = null
             var key = ""
-            var last: SceneView.Snap? = null
+            var last: SceneSnap? = null
             var pos = 0L
             var written = 0L
             var err = 0.0

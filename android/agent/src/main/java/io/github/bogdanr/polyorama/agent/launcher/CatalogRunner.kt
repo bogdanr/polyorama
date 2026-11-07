@@ -67,6 +67,11 @@ class CatalogRunner(private val svc: AgentService) {
             Result(true, started = id)
         }
         Catalog.PAINT -> paint(who)
+        // Not a scene: it comes over whatever runs (plan entity-v1), on this wall only.
+        Catalog.ENTITY -> {
+            val ok = svc.entity.start(by = who)
+            Result(ok, if (ok) null else "the entity is already here", started = id)
+        }
         Catalog.INSTRUMENT -> {
             svc.cluster.quietAmbient()
             MusicActivity.current?.let { if (!it.isFinishing) it.finish() }

@@ -43,13 +43,15 @@ class MainActivity : Activity() {
     private var tab = "home"
     private var shell = false
     private var imeShown = false
-    private val onRoom: () -> Unit = { renderChrome() }
+    private val onRoom: () -> Unit = { followAccent(); renderChrome() }
+    private var navAnim: android.animation.ValueAnimator? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         edgeToEdge()
         store = Store(this)
         store.load()
+        if (store.accent != 0) T.setPrimary(store.accent)
         // Remember the wall that last answered, so a cold start doesn't wait on a dead one first.
         Net.onPromote = { at -> if (store.paired) store.base = at }
         tab = savedInstanceState?.getString("tab") ?: "home"
@@ -237,12 +239,36 @@ class MainActivity : Activity() {
         return bar
     }
 
-    private fun paintNav(animate: Boolean) {
+    /**
+     * The app takes the colour of the wall the remote keys go to (phone UI plan v5): when the
+     * target changes, every tab re-renders in the new accent and the nav crossfades to it.
+     */
+    private fun followAccent() {
+        if (!shell || !RoomModel.loaded) return
+        val u = RoomModel.targetUnit()
+        val next = u?.let { T.parse(it.str("accent"), it.num("wall")) } ?: T.accent(0)
+        val from = T.PRIMARY
+        if (!T.setPrimary(next)) return
+        store.accent = T.PRIMARY
+        miniSig = ""
+        for (t in tabs.values) t.onAccentChanged()
+        navAnim?.cancel()
+        if (!T.animate(this)) { paintNav(false); return }
+        val to = T.PRIMARY
+        navAnim = android.animation.ValueAnimator.ofObject(android.animation.ArgbEvaluator(), from, to).apply {
+            duration = T.MEDIUM_MS
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener { paintNav(false, it.animatedValue as Int) }
+            start()
+        }
+    }
+
+    private fun paintNav(animate: Boolean, accent: Int = T.PRIMARY) {
         for ((id, v) in navItems) {
             val (item, pill, text) = v
             val on = id == tab
-            (pill.drawable as? GlyphDrawable)?.color = if (on) T.PRIMARY else T.TEXT2
-            pill.background = if (on) K.surface(this, T.tonal(T.PRIMARY), 100f) else null
+            (pill.drawable as? GlyphDrawable)?.color = if (on) accent else T.TEXT2
+            pill.background = if (on) K.surface(this, T.tonal(accent), 100f) else null
             text.setTextColor(if (on) T.TEXT else T.TEXT2)
             item.isSelected = on
             if (on && animate && T.animate(this)) {
@@ -354,6 +380,25 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * The instrument on the walls (phone UI plan v5): start it room-wide, then the phone opens as
+     * its remote with the output on the room (remembered, so a plain open lands there too).
+     */
+    fun instrumentOnWalls(settings: Map<String, String> = emptyMap()) {
+        instrumentDestination("room")
+        val q = StringBuilder("/api/catalog/start?id=instrument")
+        for ((k, v) in settings) q.append("&${java.net.URLEncoder.encode(k, "UTF-8")}=${java.net.URLEncoder.encode(v, "UTF-8")}")
+        Net.post(q.toString()) { r ->
+            if (r?.optBoolean("ok", false) == true) startActivity(android.content.Intent(this, InstrumentActivity::class.java).putExtra("room", true))
+            else say(r?.str("error")?.ifEmpty { null } ?: "The room can't play the instrument now", alert = true)
+            RoomModel.refresh(catalogToo = true)
+        }
+    }
+
+    /** Where a plain instrument open lands: "room" or "phone" (InstrumentActivity reads it). */
+    fun instrumentDestination(d: String) =
+        getSharedPreferences("instrument", MODE_PRIVATE).edit().putString("destination", d).apply()
+
     fun stopAll() {
         Net.post("/api/catalog/stop") { r ->
             if (r == null) say("The room didn't answer", alert = true) else say("Back to the ambient glow")
@@ -394,6 +439,8 @@ interface TabView {
     fun onReselect() {}
     /** Back was pressed while this tab is visible; true = handled. */
     fun onBack(): Boolean = false
+    /** The app's accent changed (the remote now drives another wall): re-render in [T.PRIMARY]. */
+    fun onAccentChanged() {}
     /** The shell is going away: stop listening to the model. */
     fun onDestroy() {}
 }

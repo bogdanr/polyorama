@@ -3,7 +3,7 @@ package io.github.bogdanr.polyorama.core.cluster
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** Wall-swap plan: per-room numbering, next-free for newcomers, swap when a number is taken. */
+/** Projector-number (identity) plan: per-room numbering, next-free for newcomers, swap when a number is taken. Placement is separate (see core/room/Room.kt). */
 class WallsTest {
     private fun m(id: String, wall: Int, room: String = "main") =
         Member(unitId = id, name = id, wall = wall, addr = "", joinedMs = 0, room = room)

@@ -130,6 +130,15 @@ class ApiPolicyTest {
         assertFalse(PhonePolicy.may("POST", "/api/something/new"))
     }
 
+    @Test fun aPhoneReadsWhatItPlaysButNotTheArtSearch() {
+        for (p in listOf("/api/favourites", "/api/art", "/api/art/7", "/api/art/img/met-123", "/api/video/file", "/api/moods/pack", "/api/music/file"))
+            assertTrue(PhonePolicy.may("GET", p), "phone may GET $p")
+        for (p in listOf("/api/art/search", "/api/art/resolve", "/api/art/7/edit", "/api/art/"))
+            assertFalse(PhonePolicy.may("GET", p), "phone may not GET $p")
+        assertTrue(PhonePolicy.may(Credentials.SCOPE_MANAGE, "GET", "/api/art/img/x"))
+        assertTrue(PhonePolicy.may("POST", "/api/favourites"))
+    }
+
     @Test fun onlyAPhoneTokenIsLimited() {
         assertTrue(PhonePolicy.may(null, "POST", "/api/settings"))
         assertTrue(PhonePolicy.may(Credentials.SCOPE_FULL, "POST", "/api/settings"))

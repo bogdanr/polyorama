@@ -108,7 +108,7 @@ class ArtDraw(private val ctx: Context, private val host: GalleryDraw) {
 
     private fun deleteAll(t: List<Int>) { if (t.isNotEmpty()) glDeleteTextures(t.size, t.toIntArray(), 0) }
 
-    fun draw(s: SceneView.Snap, tS: Double, w: Int, h: Int, vao: Int): Int {
+    fun draw(s: SceneSnap, tS: Double, w: Int, h: Int, vao: Int): Int {
         val svc = AgentService.instance ?: return 0
         if (orphans.isNotEmpty()) { deleteAll(orphans); orphans.clear() }
         val p = s.params
@@ -304,9 +304,9 @@ class ArtDraw(private val ctx: Context, private val host: GalleryDraw) {
     }
 
     private fun introTexture(pack: io.github.bogdanr.polyorama.core.gallery.ArtPack, lang: String, width: Int, k: Float, key: String): Label {
-        val pTitle = paint(Fonts.serifItalic(ctx), 46f * k, 1f)
-        val pBody = paint(if (16f * k >= 19f) Fonts.light(ctx) else Fonts.regular(ctx), 17f * k, 1f)
-        val pCur = paint(Fonts.regular(ctx), 12.5f * k, 1f).apply { letterSpacing = 0.12f }
+        val pTitle = paint(SceneFonts.serifItalic(ctx), 46f * k, 1f)
+        val pBody = paint(if (16f * k >= 19f) SceneFonts.light(ctx) else SceneFonts.regular(ctx), 17f * k, 1f)
+        val pCur = paint(SceneFonts.regular(ctx), 12.5f * k, 1f).apply { letterSpacing = 0.12f }
         fun lay(text: String, p: TextPaint, lines: Int) = StaticLayout.Builder.obtain(text, 0, text.length, p, width)
             .setAlignment(Layout.Alignment.ALIGN_CENTER).setLineSpacing(p.textSize * 0.3f, 1f).setMaxLines(lines)
             .setEllipsize(TextUtils.TruncateAt.END).setIncludePad(false).build()
@@ -354,9 +354,9 @@ class ArtDraw(private val ctx: Context, private val host: GalleryDraw) {
         val body = BODY * scale
         val title = TITLE * scale
         // Thin strokes break up on a dim, low-resolution picture: light weight only when large.
-        val sans = if (body >= 19f) Fonts.light(ctx) else Fonts.regular(ctx)
-        val pTitle = paint(Fonts.serifItalic(ctx), title, 1f)
-        val pMeta = paint(Fonts.regular(ctx), body * 0.86f, 1f).apply { letterSpacing = 0.1f }
+        val sans = if (body >= 19f) SceneFonts.light(ctx) else SceneFonts.regular(ctx)
+        val pTitle = paint(SceneFonts.serifItalic(ctx), title, 1f)
+        val pMeta = paint(SceneFonts.regular(ctx), body * 0.86f, 1f).apply { letterSpacing = 0.1f }
         // The description a step back from artist and title (owner, 2026-10-29): dimmer, not
         // smaller (smaller has too few pixels at 720p).
         val pBody = paint(sans, body, DESC_WHITE)
@@ -409,17 +409,6 @@ class ArtDraw(private val ctx: Context, private val host: GalleryDraw) {
     private fun smooth(x: Double): Double { val t = x.coerceIn(0.0, 1.0); return t * t * (3 - 2 * t) }
 
     /** The label fonts, bundled (OFL, `assets/web/fonts/`; the web UI's preview uses the same files). */
-    object Fonts {
-        @Volatile private var cache: Map<String, Typeface> = emptyMap()
-        private fun get(ctx: Context, file: String, fallback: Typeface): Typeface = cache[file] ?: synchronized(this) {
-            cache[file] ?: (try { Typeface.createFromAsset(ctx.assets, "web/fonts/$file") } catch (e: Exception) { fallback })
-                .also { cache = cache + (file to it) }
-        }
-        fun serifItalic(ctx: Context) = get(ctx, "CormorantGaramond-MediumItalic.ttf", Typeface.create(Typeface.SERIF, Typeface.ITALIC))
-        fun regular(ctx: Context) = get(ctx, "Jost-Regular.ttf", Typeface.create("sans-serif", Typeface.NORMAL))
-        fun light(ctx: Context) = get(ctx, "Jost-Light.ttf", Typeface.create("sans-serif-light", Typeface.NORMAL))
-    }
-
     private companion object {
         /** The room text stays this long on the hero wall when a collection starts. */
         const val INTRO_MS = 20_000L

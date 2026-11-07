@@ -2,11 +2,23 @@
 
 Run headless with Blender 4.2 LTS (toolchain on the DATA partition, never in git):
 
-    blender -b <model.blend|.gltf|.glb|.fbx|.obj> --python render_plant.py -- \
-        --out <dir> [--objects name1,name2] [--px 1024] [--samples 96] [--threads 6] \
-        [--gloss 0.6] [--yaw 0] [--pitch 12]
+    blender -b <model.blend> --python render_plant.py -- --out <dir> [options]
+    blender -b --python render_plant.py -- --model <model.glb|.gltf|.fbx|.obj> --out <dir> [options]
 
-Look = reference ref4 (owner's best image): pure black world, a large soft key from the front-top
+Options: [--objects name1,name2] [--px 1024] [--samples 96] [--threads 6] [--gloss 0.6]
+[--yaw 0] [--pitch 12] [--height-m 6.5] [--rig ref4|night|day]. `blender -b model.glb` does not open a
+GLB (only .blend files open that way), hence --model. Sketchfab models come in any scale:
+--height-m scales the plant to its real height, which the wall layout uses (plan flora-jungle v4).
+
+Rig `night` (plan flora-jungle v4, P2; one rig for every element so the forest is lit as one place):
+a cool moon key high to the side with crisp shadows, a weak cool back light through the leaves, a
+dim blue sky fill and a faint warm bounce from the ground. No glow from below.
+
+Rig `day` (plan flora-jungle v4, J12: the Forest by day): a warm sun high to the front-left with
+crisp shadows, a bright blue-white sky fill so the shadowed side keeps its bark and needles, and a
+weak green bounce from the moss. The wall adds the sun patches.
+
+Rig `ref4` (v3): look = reference ref4 (owner's best image): pure black world, a large soft key from the front-top
 that puts a wet sheen on the leaves, a weak warm glow from the ground at the base, AgX tone curve.
 The plant is framed whole with a margin, never cut.
 
@@ -33,10 +45,28 @@ ap.add_argument("--margin", type=float, default=0.16)  # empty border around the
 ap.add_argument("--exposure", type=float, default=-2.5)  # EV; the rig below is tuned by this
 ap.add_argument("--glow", type=float, default=1.0)     # multiplier on the warm ground glow
 ap.add_argument("--licence", default="")
+ap.add_argument("--model", default="")                # import this file into an empty scene
+ap.add_argument("--height-m", type=float, default=0.0)  # scale the plant to this real height
+ap.add_argument("--rig", default="ref4", choices=["ref4", "night", "day"])
+ap.add_argument("--prune-below", type=float, default=0.0)  # drop branches below this height fraction
+ap.add_argument("--bark-tint", type=float, default=1.0)    # multiply bark/trunk colour (1 = as is)
 a = ap.parse_args(argv)
 os.makedirs(a.out, exist_ok=True)
 
 scene = bpy.context.scene
+
+if a.model:
+    for o in list(scene.objects):
+        bpy.data.objects.remove(o, do_unlink=True)
+    ext = os.path.splitext(a.model)[1].lower()
+    if ext in (".glb", ".gltf"):
+        bpy.ops.import_scene.gltf(filepath=a.model)
+    elif ext == ".fbx":
+        bpy.ops.import_scene.fbx(filepath=a.model)
+    elif ext == ".obj":
+        bpy.ops.wm.obj_import(filepath=a.model)
+    else:
+        sys.exit("unknown model type " + ext)
 
 # --- Keep only the requested plant objects (models often ship several variants side by side).
 want = [n for n in a.objects.split(",") if n]
@@ -69,10 +99,57 @@ lo, hi = world_bbox(plants)
 for o in plants:
     o.location -= Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z))
     o.parent = root
+if a.height_m > 0 and hi.z > lo.z:
+    k = a.height_m / (hi.z - lo.z)
+    root.scale = (k, k, k)
 root.rotation_euler.z = math.radians(a.yaw)
 bpy.context.view_layer.update()
 lo, hi = world_bbox(plants)
 size = hi - lo
+# --- A mature tree from a young one (plan flora-jungle v4, J10): drop every branch and needle below
+# --prune-below of the height and keep the trunk (objects named bark/trunk), so a stand shows tall
+# bare trunks under a crown, like the owner's mountain-forest reference, and not a wall of
+# Christmas trees with branches to the ground.
+if a.prune_below > 0:
+    import bmesh, random
+    cut = lo.z + a.prune_below * size.z
+    # A ragged crown base: branches thin out over a band below the cut instead of ending on one
+    # straight line (the first test looked sawn off). Fixed seed: the same render every time.
+    band = 0.15 * size.z
+    rng = random.Random(1)
+    def doomed_face(z):
+        if z >= cut: return False
+        if z < cut - band: return True
+        return rng.random() > ((z - (cut - band)) / band) ** 2
+    for o in plants:
+        n = o.name.lower()
+        if "bark" in n or "trunk" in n:
+            continue
+        bm = bmesh.new(); bm.from_mesh(o.data)
+        mw = o.matrix_world
+        doomed = [f for f in bm.faces if doomed_face((mw @ f.calc_center_median()).z)]
+        bmesh.ops.delete(bm, geom=doomed, context="FACES")
+        bm.to_mesh(o.data); bm.free()
+    plants = [o for o in plants if len(o.data.polygons) > 0]
+    bpy.context.view_layer.update()
+    lo, hi = world_bbox(plants)
+    size = hi - lo
+# Darker bark (--bark-tint): the young HD spruces have near-white bark, a mature one is grey-brown.
+if a.bark_tint < 1.0:
+    for m in {sl.material for o in plants for sl in o.material_slots if sl.material and
+              ("bark" in o.name.lower() or "trunk" in o.name.lower())}:
+        if not m.use_nodes: continue
+        nt = m.node_tree
+        for bsdf in [nd for nd in nt.nodes if nd.type == "BSDF_PRINCIPLED"]:
+            bc = bsdf.inputs["Base Color"]
+            mul = nt.nodes.new("ShaderNodeMix"); mul.data_type = "RGBA"; mul.blend_type = "MULTIPLY"
+            mul.inputs[0].default_value = 1.0
+            mul.inputs[7].default_value = (a.bark_tint, a.bark_tint * 0.92, a.bark_tint * 0.82, 1.0)
+            if bc.is_linked:
+                nt.links.new(bc.links[0].from_socket, mul.inputs[6])
+            else:
+                mul.inputs[6].default_value = bc.default_value
+            nt.links.new(mul.outputs[2], bc)
 for i, o in enumerate(plants):
     o.pass_index = i + 1
 
@@ -128,16 +205,45 @@ def area(name, loc, energy, size_m, colour, target):
     d = (target - Vector(loc)); o.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
     return o
 s = max(size.x, size.z)
-area("key", (-0.6 * s, -1.6 * s, size.z * 1.6), 900 * s * s, 1.2 * s, (1.0, 0.98, 0.92), centre)
-area("rim", (0.5 * s, 1.2 * s, size.z * 1.3), 250 * s * s, 0.8 * s, (0.85, 0.95, 1.0), centre)
-glow = bpy.data.lights.new("glow", "POINT"); glow.energy = 60 * s * s * a.glow
-glow.color = (1.0, 0.82, 0.45); glow.shadow_soft_size = 0.15 * s
-go = bpy.data.objects.new("glow", glow); scene.collection.objects.link(go)
-go.location = (0, -0.15 * size.y, 0.04 * size.z)
+if a.rig in ("night", "day"):
+    def sun(name, rot_deg, energy, colour, angle_deg):
+        L = bpy.data.lights.new(name, "SUN"); L.energy = energy; L.color = colour
+        L.angle = math.radians(angle_deg)
+        o = bpy.data.objects.new(name, L); scene.collection.objects.link(o)
+        o.rotation_euler = tuple(math.radians(v) for v in rot_deg)
+        return o
+    if a.rig == "day":
+        # Sun: high (about 50 degrees) from the front-left, a real sun's disc, warm.
+        sun("sun", (40, 0, -35), 4.5, (1.0, 0.94, 0.84), 0.6)
+        # Light through the canopy from behind: needles and leaf edges glow a little.
+        sun("back", (125, 0, 160), 0.8, (0.95, 1.0, 0.85), 6.0)
+        # Bounce from the sunlit moss, so undersides are green-dark, not black.
+        sun("bounce", (180, 0, 0), 0.45, (0.70, 0.85, 0.55), 40.0)
+    else:
+        # Moon: high, from the front-left, a small disc so shadows inside the plant stay crisp.
+        sun("moon", (38, 0, -32), 4.0, (0.80, 0.88, 1.0), 1.5)
+        # Back light from behind-right: lights leaf edges and shines through thin leaves.
+        sun("back", (120, 0, 150), 1.6, (0.70, 0.85, 1.0), 4.0)
+        # Faint warm bounce from the ground, so the undersides are not dead black.
+        sun("bounce", (180, 0, 0), 0.25, (1.0, 0.85, 0.6), 30.0)
+else:
+    area("key", (-0.6 * s, -1.6 * s, size.z * 1.6), 900 * s * s, 1.2 * s, (1.0, 0.98, 0.92), centre)
+    area("rim", (0.5 * s, 1.2 * s, size.z * 1.3), 250 * s * s, 0.8 * s, (0.85, 0.95, 1.0), centre)
+    glow = bpy.data.lights.new("glow", "POINT"); glow.energy = 60 * s * s * a.glow
+    glow.color = (1.0, 0.82, 0.45); glow.shadow_soft_size = 0.15 * s
+    go = bpy.data.objects.new("glow", glow); scene.collection.objects.link(go)
+    go.location = (0, -0.15 * size.y, 0.04 * size.z)
 
-# --- World pure black, film transparent (sprite), AgX with medium-high contrast.
+# --- World pure black (ref4) or a dim night sky (night), film transparent (sprite), AgX.
 world = bpy.data.worlds.new("black"); world.use_nodes = True
-world.node_tree.nodes["Background"].inputs[1].default_value = 0.0
+bg = world.node_tree.nodes["Background"]
+if a.rig == "night":
+    bg.inputs[0].default_value = (0.25, 0.35, 0.6, 1.0); bg.inputs[1].default_value = 0.08
+elif a.rig == "day":
+    # An overcast-bright sky dome: the fill that keeps the shadow side readable by day.
+    bg.inputs[0].default_value = (0.62, 0.74, 1.0, 1.0); bg.inputs[1].default_value = 0.9
+else:
+    bg.inputs[1].default_value = 0.0
 scene.world = world
 scene.render.engine = "CYCLES"
 scene.cycles.device = "CPU"

@@ -24,7 +24,13 @@ import android.widget.ScrollView
 class Sheet(private val ctx: Context, title: String? = null, subtitle: String? = null) {
     private val dialog = Dialog(ctx, android.R.style.Theme_DeviceDefault_NoActionBar)
     val content: LinearLayout = K.col(ctx)
+    /**
+     * Pinned under the scrolling [content]: the sheet's main actions stay on screen however many
+     * settings sit above them (phone UI plan v5: the play button is never below the fold).
+     */
+    val footer: LinearLayout = K.col(ctx)
     private val panel = K.col(ctx)
+    private val titleRow = K.row(ctx)
     var onDismiss: (() -> Unit)? = null
 
     init {
@@ -40,7 +46,10 @@ class Sheet(private val ctx: Context, title: String? = null, subtitle: String? =
                 gravity = Gravity.CENTER_HORIZONTAL
                 bottomMargin = T.dp(ctx, 14f)
             })
-            if (title != null) addView(K.text(ctx, title, T.TITLE, T.TEXT, T.MEDIUM))
+            if (title != null) addView(titleRow.apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(K.text(ctx, title, T.TITLE, T.TEXT, T.MEDIUM, lines = 2), K.lp(w = 0, weight = 1f))
+            })
             if (subtitle != null) addView(K.text(ctx, subtitle, T.BODY - 1f, T.TEXT2), K.margins(K.lp(), ctx, t = 6f))
             if (title != null || subtitle != null) addView(K.spacer(ctx, 14f))
             val sv = ScrollView(ctx).apply {
@@ -48,7 +57,9 @@ class Sheet(private val ctx: Context, title: String? = null, subtitle: String? =
                 overScrollMode = View.OVER_SCROLL_NEVER
                 addView(content)
             }
-            addView(sv, K.lp())
+            // Weighted, so a sheet taller than the screen shrinks the scroller, never the footer.
+            addView(sv, K.lp(weight = 1f))
+            addView(footer, K.lp())
         }
         val maxH = (ctx.resources.displayMetrics.heightPixels * 0.85f).toInt()
         val scrim = object : FrameLayout(ctx) {
@@ -100,6 +111,11 @@ class Sheet(private val ctx: Context, title: String? = null, subtitle: String? =
                 else -> false
             }
         }
+    }
+
+    /** A small action beside the title (the favourite star), right-aligned. */
+    fun headerAction(v: View) {
+        titleRow.addView(v, K.margins(K.wrap(), ctx, l = 8f))
     }
 
     fun show(): Sheet {

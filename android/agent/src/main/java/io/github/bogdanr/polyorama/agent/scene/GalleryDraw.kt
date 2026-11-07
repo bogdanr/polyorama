@@ -127,7 +127,7 @@ class GalleryDraw(private val ctx: Context) : SceneDraw {
         if (t.isNotEmpty()) glDeleteTextures(t.size, t.toIntArray(), 0)
     }
 
-    override fun draw(s: SceneView.Snap, tS: Double, w: Int, h: Int): Int {
+    override fun draw(s: SceneSnap, tS: Double, w: Int, h: Int): Int {
         val svc = AgentService.instance ?: return 0
         if (orphans.isNotEmpty()) { deleteAll(orphans); orphans.clear() }
         val p = s.params
@@ -303,7 +303,7 @@ class GalleryDraw(private val ctx: Context) : SceneDraw {
     }
 
     /** One frame on the hero wall carries the message; the other walls stay dark. */
-    internal fun drawMessage(text: String, s: SceneView.Snap, w: Int, h: Int, style: Int, bright: Float): Int {
+    internal fun drawMessage(text: String, s: SceneSnap, w: Int, h: Int, style: Int, bright: Float): Int {
         if (s.wall != SkyLayout.heroWall(s.walls)) return 0
         val fr = Gallery.messageFrame(w, h)
         if (text != messageText || message == null) {

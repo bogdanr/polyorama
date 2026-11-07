@@ -35,7 +35,7 @@ import java.util.concurrent.ConcurrentHashMap
  *   POST /api/archeology/install?id=&url=       dev: a pack from a directory URL (meta.json + files)
  *   POST /api/archeology/bench?lod=&skip=&scale=&msaa=&aniso=&black=&white=&gamma=&yaw=&zoom=   bench overrides (-1 = auto)
  */
-class ArchStore(private val ctx: Context) {
+class ArchStore(private val ctx: Context) : io.github.bogdanr.polyorama.agent.scene.SceneHost.ArchSource {
     class Out(val code: Int, val body: String)
 
     /** A download in progress or failed. */
@@ -132,7 +132,7 @@ class ArchStore(private val ctx: Context) {
     } catch (e: Exception) { 1 }.coerceIn(1, MAX_PREFETCH)
 
     /** Starts fetching [id]'s pack unless it is here, on its way, or failed less than a minute ago. */
-    fun ensure(id: String) {
+    override fun ensure(id: String) {
         if (id in Artefacts.installed) return
         val item = Artefacts.catalog.item(id) ?: return
         val pack = item.pack ?: return
@@ -144,9 +144,9 @@ class ArchStore(private val ctx: Context) {
     }
 
     /** 0..1 while [id]'s pack is coming, null when nothing is fetching it. */
-    fun progress(id: String): Float? = jobs[id]?.takeIf { it.running && it.total > 0 }?.let { (it.done.toFloat() / it.total).coerceIn(0f, 1f) }
+    override fun progress(id: String): Float? = jobs[id]?.takeIf { it.running && it.total > 0 }?.let { (it.done.toFloat() / it.total).coerceIn(0f, 1f) }
 
-    fun failed(id: String): String? = jobs[id]?.error
+    override fun failed(id: String): String? = jobs[id]?.error
 
     private fun download(item: ArchCatalog.Item, pack: ArchCatalog.Pack, job: Job) {
         val base = CATALOG_URL.substringBeforeLast('/') + "/" + pack.path

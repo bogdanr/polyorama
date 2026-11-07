@@ -4,7 +4,7 @@ Input is a directory written by render_plant.py: beauty.png (RGBA, exact alpha),
 index.png, meta.json.
 
     python3 export_sprite.py --src <render dir> --id monstera_a --species monstera \
-        --out <assets/flora dir> [--height 1024] [--quality 82] [--tier hero]
+        --out <library dir> [--index-dir <dir>] [--height 1024] [--quality 82] [--tier hero]
 
 Writes <out>/<id>.webp (RGBA, straight alpha) and updates <out>/index.json.
 
@@ -26,6 +26,7 @@ def main():
     ap.add_argument("--id", required=True)
     ap.add_argument("--species", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--index-dir", help="where index.txt lives (default: --out)")
     ap.add_argument("--height", type=int, default=1024)
     ap.add_argument("--quality", type=int, default=82)
     ap.add_argument("--tier", default="hero", choices=["hero", "mid", "far", "filler"])
@@ -108,7 +109,7 @@ def main():
 
     # Plain-text index: the core module is plain Kotlin/JVM (no org.json), so both sides parse
     # this with split(' '). One line per sprite, no spaces inside a field.
-    idx_path = os.path.join(a.out, "index.txt")
+    idx_path = os.path.join(a.index_dir or a.out, "index.txt")
     lines = []
     if os.path.exists(idx_path):
         lines = [ln for ln in open(idx_path).read().splitlines() if ln and not ln.startswith("#")]

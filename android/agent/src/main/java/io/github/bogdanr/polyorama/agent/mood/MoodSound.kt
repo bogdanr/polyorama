@@ -8,6 +8,7 @@ import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.agent.AgentService
 import io.github.bogdanr.polyorama.agent.scene.ScenePreview
 import io.github.bogdanr.polyorama.agent.scene.SceneView
+import io.github.bogdanr.polyorama.agent.scene.SceneSnap
 import io.github.bogdanr.polyorama.core.mood.MoodPack
 import io.github.bogdanr.polyorama.core.mood.MoodRegistry
 import java.io.File
@@ -33,9 +34,9 @@ object MoodSound {
     init { io.github.bogdanr.polyorama.agent.Dark.listen { level -> h.post { dark(level > 0) } } }
 
     /** Called with every snap the wall plays (and null when it stops or covers). */
-    fun play(s: SceneView.Snap?) = h.post { apply(s) }
+    fun play(s: SceneSnap?) = h.post { apply(s) }
 
-    private fun apply(s: SceneView.Snap?) {
+    private fun apply(s: SceneSnap?) {
         val id = s?.def?.id
         val draft = id?.let { ScenePreview.draft(it) }
         val m = draft?.manifest ?: id?.let { MoodRegistry.get(it)?.manifest }

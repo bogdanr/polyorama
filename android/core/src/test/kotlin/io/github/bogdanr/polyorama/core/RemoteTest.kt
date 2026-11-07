@@ -116,8 +116,8 @@ class NavTest {
         val back = press(s, Key.LEFT).state
         assertEquals(calm to 6, back.page to back.focusOn(calm))
         assertFalse(press(home, Key.LEFT).changed) // the very first item: nothing before it
-        // Discover's last item (Muse Live, after Sun, Moon, Archaeology) goes on into Play (Pong, Stick Fight, Light painting), Play's into Party, Party's into Apps; Apps' last item (System) stops.
-        val lastDiscover = UiState(page = discover, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[discover] = 3 }, menu = true).sanitized(layout)
+        // Discover's last item (Muse Live, after Sun, Moon, Archaeology, the entity) goes on into Play (Pong, Stick Fight, Light painting), Play's into Party, Party's into Apps; Apps' last item (System) stops.
+        val lastDiscover = UiState(page = discover, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[discover] = 4 }, menu = true).sanitized(layout)
         val instrument = press(lastDiscover, Key.RIGHT).state
         assertEquals(create to 0, instrument.let { it.page to it.focusOn(create) })
         assertEquals(play to 0, press(instrument, Key.RIGHT).state.let { it.page to it.focusOn(play) })
@@ -308,7 +308,7 @@ class NavTest {
 class CatalogTest {
     @Test
     fun everyFaceIsAKnownSceneOrTheAmbientField() {
-        for (f in Catalog.faces) assertTrue(f.id == Catalog.INSTRUMENT || f.id == Catalog.AMBIENT || f.id == Catalog.MUSIC || f.id == Catalog.PONG || f.id == Catalog.FIGHT || f.id == Catalog.MUSE || f.id == Catalog.RELAX || f.id == Catalog.PAINT || Scenes.byId(f.id) != null, f.id)
+        for (f in Catalog.faces) assertTrue(f.id == Catalog.INSTRUMENT || f.id == Catalog.AMBIENT || f.id == Catalog.MUSIC || f.id == Catalog.PONG || f.id == Catalog.FIGHT || f.id == Catalog.MUSE || f.id == Catalog.RELAX || f.id == Catalog.PAINT || f.id == Catalog.ENTITY || Scenes.byId(f.id) != null, f.id)
         assertEquals(Catalog.faces.size, Catalog.faces.map { it.id }.distinct().size)
     }
 

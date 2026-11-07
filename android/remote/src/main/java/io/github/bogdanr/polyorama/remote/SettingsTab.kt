@@ -85,6 +85,8 @@ class SettingsTab(private val act: MainActivity, private val store: Store) : Tab
         RoomModel.listen { if (tree == null && !denied && !fetching && view.visibility == View.VISIBLE && RoomModel.connected && RoomModel.loaded) load() }
     }
 
+    override fun onAccentChanged() = render()
+
     override fun onReselect() {
         if (open.isNotEmpty()) goRoot() else scroll.smoothScrollTo(0, 0)
     }

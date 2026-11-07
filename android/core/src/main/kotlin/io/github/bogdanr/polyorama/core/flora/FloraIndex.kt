@@ -24,7 +24,8 @@ data class Sprite(
 )
 
 /**
- * The sprite index shipped in `assets/flora/index.txt`.
+ * The sprite index: `tools/flora/library/index.txt`, published inside [FloraCatalog] (J13; the
+ * sprites themselves are packs on the Polyorama bucket, not in the APK).
  *
  * Plain text, one sprite per line, space separated, so the plain-JVM core module can parse it
  * without a JSON dependency (and the host tool writes it with the same field order):
@@ -32,8 +33,6 @@ data class Sprite(
  *     id species tier w h aspect metres baseX baseY file licence
  */
 object FloraIndex {
-    const val FILE = "flora/index.txt"
-
     fun parse(text: String): List<Sprite> = text.lineSequence()
         .map { it.trim() }
         .filter { it.isNotEmpty() && !it.startsWith("#") }

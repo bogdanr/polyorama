@@ -78,7 +78,7 @@
     <string name="display_spotlight">Spotlight</string>
     <string name="display_panorama">Panoramă</string>
     <string name="set_display_hint">Spotlight: ceilalți pereți păstrează ce rulează · Panoramă: arată elementul pe care te oprești</string>
-    <string name="set_wall">Peretele acesta</string>
+    <string name="set_wall">Numărul proiectorului</string>
     <string-array name="wall_positions">
         <item>stânga</item>
         <item>centru</item>
@@ -1422,22 +1422,20 @@
     <string name="scene_jungle">Jungla</string>
     <string name="item_jungle_hint">Plante tropicale fotografice în întuneric, mișcate de vânt</string>
     <string name="set_jungle_mix">Plante</string>
-    <string name="set_jungle_density">Densitate</string>
+    <string name="set_jungle_density">Cantitate</string>
     <string name="set_jungle_light">Lumină</string>
-    <string name="set_jungle_glow">Lumină de la sol</string>
-    <string name="set_jungle_solo">O singură specie</string>
+    <string name="set_jungle_glow">Lumină</string>
     <string name="set_jungle_wind">Vânt</string>
+    <string name="opt_one">O plantă</string>
+    <string name="opt_forest">Pădure</string>
+    <string name="opt_forest_day">Pădure ziua</string>
+    <string name="opt_ferns">Ferigi</string>
     <string name="opt_jungle">Junglă</string>
-    <string name="opt_aroids">Aroidee</string>
     <string name="opt_palms">Palmieri</string>
-    <string name="opt_understory">Plante joase</string>
     <string name="opt_custom">Personalizat</string>
     <string name="opt_every">Toate speciile</string>
     <string name="opt_solo">O plantă</string>
-    <string name="opt_three">Trei</string>
-    <string name="opt_more">Mai multe</string>
     <string name="opt_sparse">Rar</string>
-    <string name="opt_lush">Bogat</string>
     <string name="opt_warm">Cald</string>
     <string name="opt_cool">Rece</string>
     <string name="opt_green">Verde</string>
@@ -1445,16 +1443,12 @@
     <string name="opt_upper_right">Din dreapta sus</string>
     <string name="opt_top">De sus</string>
     <string name="opt_backlit">Din spate</string>
-    <string name="cs_flora_jungle_mix">Jungla: plante alese</string>
-    <string name="note_flora_jungle_mix">Plantele pe perete pentru amestecul Personalizat al Junglei, ca specie:număr separate prin virgulă, de ex. anthurium:3,calathea:2. Cel mult 8 dintr-o specie și 30 în total.</string>
     <string name="opt_monstera">Monstera</string>
-    <string name="opt_philodendron">Philodendron</string>
     <string name="opt_alocasia">Alocasia</string>
     <string name="opt_african_mask">Alocasia mască africană</string>
-    <string name="opt_anthurium">Anthurium</string>
     <string name="opt_peace_lily">Spathiphyllum</string>
-    <string name="opt_calathea">Calathea</string>
     <string name="opt_banana">Bananier</string>
+    <string name="opt_schefflera">Arbore umbrelă</string>
     <string name="opt_bird_of_paradise">Pasărea paradisului</string>
     <string name="opt_fiddle_leaf_fig">Ficus lyrata</string>
     <string name="opt_rubber_tree">Ficus elastica</string>
@@ -1464,7 +1458,6 @@
     <string name="opt_pilea">Pilea (planta banilor)</string>
     <string name="opt_jade">Arborele de jad</string>
     <string name="opt_kentia">Palmier Kentia</string>
-    <string name="opt_pachira">Copac de bani</string>
     <string name="opt_fern">Ferigă</string>
     <string name="opt_tree_fig">Smochin</string>
     <string name="opt_tree_rain">Arbore de ploaie</string>
@@ -2132,6 +2125,7 @@
     <string name="setup_target">Imaginea este proiectată pe</string>
     <string name="setup_identify">Identifică proiectorul</string>
     <string name="setup_name_hint">Numele este o etichetă. Nu schimbă numărul sau amplasarea proiectorului.</string>
+    <string name="setup_number">Număr</string>
     <string name="setup_name_saved">Numele proiectorului a fost salvat</string>
     <string name="setup_mount_hint">Proiectorul este montat aici: selectează proiectorul asociat din plan pentru poziție și orientare. Modelul se salvează automat; nu mută imaginea pe alt perete.</string>
     <string name="setup_needs_alignment">Necesită aliniere</string>
@@ -2439,10 +2433,6 @@
     <string name="opt_arch_bright">Luminos</string>
     <string name="opt_arch_real">Reală</string>
     <string name="opt_arch_fit">Încape</string>
-    <string name="arch_scaled_size">Arătat la %1$d%% din mărimea reală</string>
-    <string name="arch_none">Încă nu sunt obiecte: catalogul nu a sosit</string>
-    <string name="arch_fetching">Aducem %1$s din arhivă… %2$d%%</string>
-    <string name="arch_fetch_failed">%1$s nu a putut fi adus. Încercăm din nou peste un minut.</string>
     <!-- Updates plan v1 -->
     <string name="cs_updates">Actualizări automate</string>
     <string name="note_updates">Producție: versiuni testate, la o săptămână după apariție. Beta: cele mai noi, după o zi. Proiectoarele cu root se actualizează singure când nu le folosește nimeni; celelalte întreabă pe perete.</string>
@@ -2459,4 +2449,23 @@
     <string name="web_upd_install">Instalează acum</string>
     <string name="web_upd_none">La zi</string>
     <string name="web_upd_wall_confirm">Confirmați instalarea pe perete, cu telecomanda.</string>
+    <!-- The entity (plan entity-v1): the scripted demo of the stage -->
+    <string name="entity_demo_heard">Dă lumina mai încet în sufragerie și spune-mi cum e vremea mâine</string>
+    <string name="entity_demo_tool">Lumini sufragerie · 30 %</string>
+    <string name="entity_demo_say1">Gata, sufrageria e la treizeci la sută.</string>
+    <string name="entity_demo_say2">Mâine va fi soare, cam optsprezece grade.</string>
+    <string name="note_entity_avatar">Abis este „Firefly squid (glowing)” de misaooo, CC BY-NC 4.0. Eternul este „The Eternal” de Meleagors după desenele lui Léa Chevret, CC BY 4.0. Vizitatorul este „Alien Walk” de ShaxerTakkuY, CC BY 4.0. Modelele lor se descarcă la prima folosire.</string>
+    <string name="cs_entity_avatar">Avatar</string>
+    <string name="cs_opt_entity_avatar_mercury">Mercur</string>
+    <string name="cs_opt_entity_avatar_red_eye">Ochiul roșu</string>
+    <string name="cs_opt_entity_avatar_abyss">Abis</string>
+    <string name="cs_opt_entity_avatar_eternal">Eternul</string>
+    <string name="cs_opt_entity_avatar_visitor">Vizitatorul</string>
+    <string name="cs_fono_url">Adresele serverului fono</string>
+    <string name="note_fono_url">Unde rulează fono pentru asistentul vocal, de ex. http://192.168.0.10:11434, întâi adresa din rețeaua de acasă. Gol: fără asistent. Cheia se setează separat și nu se afișează niciodată.</string>
+    <string name="entity_err_setup">Încă nu am voce: setează adresa și cheia fono.</string>
+    <string name="entity_err_fono">Nu pot ajunge la fono acum.</string>
+    <string name="entity_err_heard">Nu am înțeles.</string>
+    <string name="item_entity">Entitatea</string>
+    <string name="item_entity_hint">Întreabă orice; îți răspunde cu voce tare</string>
 </resources>

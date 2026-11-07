@@ -43,6 +43,7 @@ import io.github.bogdanr.polyorama.agent.launcher.Tiles
 import io.github.bogdanr.polyorama.agent.scene.ScenePrefs
 import io.github.bogdanr.polyorama.agent.scene.SceneStripView
 import io.github.bogdanr.polyorama.agent.scene.SceneView
+import io.github.bogdanr.polyorama.agent.scene.SceneSnap
 import io.github.bogdanr.polyorama.agent.scene.ShapePreview
 import io.github.bogdanr.polyorama.core.actions.Actions
 import io.github.bogdanr.polyorama.core.light.Transition
@@ -145,7 +146,7 @@ class HomeActivity : Activity(), Cluster.Listener {
     }
     private var sceneShown = 0L // sceneT0 of the scene on screen, to hint once per start
     /** The lamp last shown, kept so a switched-off lamp fades out on its own timeline (5.2). */
-    private var lampSnap: io.github.bogdanr.polyorama.agent.scene.SceneView.Snap? = null
+    private var lampSnap: io.github.bogdanr.polyorama.agent.scene.SceneSnap? = null
     private var cluster: Cluster? = null
     private var lastActive = -2
     private var launchedExternal = false
@@ -231,6 +232,7 @@ class HomeActivity : Activity(), Cluster.Listener {
                 addView(body, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             }
             fx.onUpdate = bodyUpdate
+            io.github.bogdanr.polyorama.agent.entity.EntityStage.stageListener = { bodySync() }
             bodySync()
         }
     }
@@ -258,11 +260,13 @@ class HomeActivity : Activity(), Cluster.Listener {
     // An adult scene draws the bodies itself; a calibration still wins (it needs the window).
     // The body lab (DEBUG) may sit on top of an adult scene: it is the reference the adult light
     // must match (owner 2026-10-19). The other demos (fire, snow, ...) stay off.
+    // the entity on the stage (plan entity-v1, E5b): its god takes the GPU, the body lab behind the veil pauses
     private fun layerWanted(fx: io.github.bogdanr.polyorama.agent.kinect.KinectFx) = fx.mode.fast && !fx.calibrating &&
-        (!adultShown || fx.mode == io.github.bogdanr.polyorama.core.kinect.InteractiveMode.DEBUG)
+        (!adultShown || fx.mode == io.github.bogdanr.polyorama.core.kinect.InteractiveMode.DEBUG) &&
+        !io.github.bogdanr.polyorama.agent.entity.EntityStage.onStage
 
     private fun overlayWanted(fx: io.github.bogdanr.polyorama.agent.kinect.KinectFx) =
-        fx.calibrating || (fx.overlayWanted() && !adultShown)
+        fx.calibrating || (fx.overlayWanted() && !adultShown && !io.github.bogdanr.polyorama.agent.entity.EntityStage.onStage)
 
     private fun layerSync() {
         val fx = AgentService.instance?.kinectFx ?: return
@@ -417,6 +421,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         handler.removeCallbacksAndMessages(null)
         stripWindow(false)
         bodyWindow(false)
+        io.github.bogdanr.polyorama.agent.entity.EntityStage.stageListener = null
         bodyLayer?.release()
         netWindow(null, immediate = true)
         AgentService.instance?.kinectFx?.let { if (it.onUpdate === bodyUpdate) it.onUpdate = null }
@@ -770,7 +775,7 @@ class HomeActivity : Activity(), Cluster.Listener {
     }
 
     /** The snap where this projector's picture really is in the room (room plan v7, E4). */
-    private fun placed(s: SceneView.Snap): SceneView.Snap =
+    private fun placed(s: SceneSnap): SceneSnap =
         s.at(try { AgentService.instance?.roomOrNull?.placement() } catch (e: Exception) { null })
 
     /** Room setup is open: the walls show their tags, no scene. */
@@ -800,7 +805,7 @@ class HomeActivity : Activity(), Cluster.Listener {
             // own warp, so a drag on the phone moves lines on the real wall.
             val aligning = try { AgentService.instance?.roomOrNull?.aligning() == true } catch (e: Exception) { false }
             if (aligning) {
-                scene.play(placed(SceneView.Snap(null, 0L, 0L, emptyList(), me, wallsN, pattern = Design.accent(me) or 0xFF000000.toInt())))
+                scene.play(placed(SceneSnap(null, 0L, 0L, emptyList(), me, wallsN, pattern = Design.accent(me) or 0xFF000000.toInt())))
                 stripWindow(false)
                 sceneShown = 0L
                 return
@@ -813,7 +818,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         }
         // A shape on trial (plan light-shapes v2, S2): this wall only, over whatever runs, until it ends.
         ShapePreview.active(showMs())?.let { t ->
-            scene.play(placed(SceneView.Snap(null, 0L, t.t0Ms, emptyList(), me, wallsN, light = t.light, trial = t)))
+            scene.play(placed(SceneSnap(null, 0L, t.t0Ms, emptyList(), me, wallsN, light = t.light, trial = t)))
             stripWindow(false)
             sceneShown = 0L
             lampSnap = null
@@ -834,9 +839,9 @@ class HomeActivity : Activity(), Cluster.Listener {
             if (trial == null && !preview && hub?.unlocked == true) scenePrefs.save(adultDef, params)
             lampSnap = null
             val snap = placed(when {
-                trial != null -> SceneView.Snap(adultDef, trial.seed, trial.t0Ms, params, me, wallsN)
-                preview -> SceneView.Snap(adultDef, 0L, s.appliedMs, params, me, wallsN)
-                else -> SceneView.Snap(adultDef, s.seed, s.sceneT0, params, me, wallsN)
+                trial != null -> SceneSnap(adultDef, trial.seed, trial.t0Ms, params, me, wallsN)
+                preview -> SceneSnap(adultDef, 0L, s.appliedMs, params, me, wallsN)
+                else -> SceneSnap(adultDef, s.seed, s.sceneT0, params, me, wallsN)
             })
             if (covered) scene.cover(snap) else scene.play(snap)
             if (trial != null || preview || covered || hub?.unlocked != true) {
@@ -858,8 +863,8 @@ class HomeActivity : Activity(), Cluster.Listener {
         }
         // A scene on trial (POST /api/scene/trial): this wall only, no strip, nothing shared.
         io.github.bogdanr.polyorama.agent.scene.ScenePreview.active(showMs())?.let { t ->
-            scene.play(if (io.github.bogdanr.polyorama.agent.scene.ScenePreview.solo) SceneView.Snap(t.def, t.seed, t.t0Ms, t.params, 0, 1)
-                else placed(SceneView.Snap(t.def, t.seed, t.t0Ms, t.params, me, wallsN)))
+            scene.play(if (io.github.bogdanr.polyorama.agent.scene.ScenePreview.solo) SceneSnap(t.def, t.seed, t.t0Ms, t.params, 0, 1)
+                else placed(SceneSnap(t.def, t.seed, t.t0Ms, t.params, me, wallsN)))
             stripWindow(false)
             sceneShown = 0L
             lampSnap = null
@@ -869,7 +874,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         // timeline since show time 0, so Stop, Back and the menu never restart them. No strip.
         if (ambient && def == null && !recreating) {
             val t = Scenes.TRAVELLERS
-            val snap = placed(SceneView.Snap(t, AMBIENT_SEED, 0L, scenePrefs.params(t), me, wallsN))
+            val snap = placed(SceneSnap(t, AMBIENT_SEED, 0L, scenePrefs.params(t), me, wallsN))
             if (covered) scene.cover(snap) else scene.play(snap)
             stripWindow(false)
             sceneShown = 0L
@@ -889,7 +894,7 @@ class HomeActivity : Activity(), Cluster.Listener {
             return
         }
         if (preview && def != null) {
-            scene.play(placed(SceneView.Snap(def, scenePrefs.seedFor(def, 0L), s.appliedMs, scenePrefs.params(def), me, wallsN)))
+            scene.play(placed(SceneSnap(def, scenePrefs.seedFor(def, 0L), s.appliedMs, scenePrefs.params(def), me, wallsN)))
             stripWindow(false)
             sceneShown = 0L
             lampSnap = null
@@ -905,13 +910,13 @@ class HomeActivity : Activity(), Cluster.Listener {
         if (s.overlay == Overlay.LIGHT) {
             val content = if (s.light.content.isNotEmpty()) Scenes.byId(s.light.content) else null
             val snap = if (content == null) {
-                SceneView.Snap(null, 0L, s.lightT0, emptyList(), me, wallsN, light = s.light)
+                SceneSnap(null, 0L, s.lightT0, emptyList(), me, wallsN, light = s.light)
             } else {
                 // The lamp's own look (cluster settings lamp_*: brightest by default), the same on
                 // every wall; the show's remembered settings stay untouched.
                 val svc = AgentService.instance
                 val params = Scenes.lampParams(content) { k -> svc?.settings?.effective(k) }
-                SceneView.Snap(content, s.lightT0, s.lightT0, params, me, wallsN, light = s.light)
+                SceneSnap(content, s.lightT0, s.lightT0, params, me, wallsN, light = s.light)
             }
             lampSnap = snap
             scene.play(placed(snap))
@@ -925,7 +930,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         val now = showMs()
         if (s.overlay == Overlay.MENU && last != null &&
             Transition.fadingOut(s.light.on, s.light.fadeMs, s.lightT0, now)) {
-            scene.play(placed(SceneView.Snap(last.def, last.seed, last.t0Ms, last.params, me, wallsN, light = s.light, lampT0Ms = s.lightT0)))
+            scene.play(placed(SceneSnap(last.def, last.seed, last.t0Ms, last.params, me, wallsN, light = s.light, lampT0Ms = s.lightT0)))
             stripWindow(false)
             sceneShown = 0L
             handler.postDelayed(::render, s.lightT0 + s.light.fadeMs - now + 50)
@@ -943,7 +948,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         // Archaeology: this wall's own artefact (ArchWalls); the strip keeps the active wall's.
         val shown = if (def.id == io.github.bogdanr.polyorama.core.scene.Scenes.ARCHEOLOGY.id)
             io.github.bogdanr.polyorama.core.archeology.ArchWalls.paramsFor(params, s.picks, me) else params
-        val snap = placed(SceneView.Snap(def, s.seed, s.sceneT0, shown, me, wallsN, pace = s.pace))
+        val snap = placed(SceneSnap(def, s.seed, s.sceneT0, shown, me, wallsN, pace = s.pace))
         // The menu is open on this wall over what runs: the scene surface is above the launcher
         // window, so it steps aside (sound on) until Back/OK closes the menu.
         if (covered) {

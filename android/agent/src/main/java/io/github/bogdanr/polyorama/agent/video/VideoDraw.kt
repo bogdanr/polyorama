@@ -6,6 +6,7 @@ import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.agent.scene.Gl
 import io.github.bogdanr.polyorama.agent.scene.SceneDraw
 import io.github.bogdanr.polyorama.agent.scene.SceneView
+import io.github.bogdanr.polyorama.agent.scene.SceneSnap
 import io.github.bogdanr.polyorama.core.video.LoopMode
 import io.github.bogdanr.polyorama.core.video.VideoBook
 import io.github.bogdanr.polyorama.core.video.VideoClip
@@ -68,7 +69,7 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
         t0 = -1.0
     }
 
-    override fun draw(s: SceneView.Snap, tS: Double, w: Int, h: Int): Int {
+    override fun draw(s: SceneSnap, tS: Double, w: Int, h: Int): Int {
         gl.created()
         reloadIfNeeded()
         val c = clip ?: run { pick(null, s); clip } ?: return 0
@@ -148,7 +149,7 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
     }
 
     /** Load [c] (or the book's current clip) and start its clock. */
-    private fun pick(c: VideoClip?, s: SceneView.Snap?) {
+    private fun pick(c: VideoClip?, s: SceneSnap?) {
         val moved = if (c == null) book else book.advanced(::playable)
         val next = moved?.current()
         if (next == null) {
@@ -173,7 +174,7 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
 
     // --- look -----------------------------------------------------------------------------
 
-    private fun effectiveLook(c: VideoClip, s: SceneView.Snap): VideoLook {
+    private fun effectiveLook(c: VideoClip, s: SceneSnap): VideoLook {
         val def = s.def
         fun opt(key: String): String? = if (def == null) null else def.option(s.params, key)
         val base = if (c.look.neutral) {
@@ -207,7 +208,7 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
 
     // --- audio ----------------------------------------------------------------------------
 
-    private fun startAudio(c: VideoClip, s: SceneView.Snap?) {
+    private fun startAudio(c: VideoClip, s: SceneSnap?) {
         val level = s?.def?.let { it.option(s.params, "sound") } ?: "off"
         if (!c.audio || level == "off") { stopAudio(); return }
         val path = VideoLibrary.path(ctx, c.file)

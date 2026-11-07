@@ -6,6 +6,7 @@ import io.github.bogdanr.polyorama.agent.AgentService
 import io.github.bogdanr.polyorama.agent.scene.Gl
 import io.github.bogdanr.polyorama.agent.scene.SceneDraw
 import io.github.bogdanr.polyorama.agent.scene.SceneView
+import io.github.bogdanr.polyorama.agent.scene.SceneSnap
 import io.github.bogdanr.polyorama.agent.kinect.BodyHub
 import io.github.bogdanr.polyorama.core.adult.BodyRead
 import io.github.bogdanr.polyorama.core.adult.IntimacyState
@@ -100,7 +101,7 @@ class AdultDraw : SceneDraw {
 
     private fun bodyHub(): BodyHub? = try { AgentService.instance?.kinect?.body } catch (e: UninitializedPropertyAccessException) { null }
 
-    override fun draw(s: SceneView.Snap, tS: Double, w: Int, h: Int): Int {
+    override fun draw(s: SceneSnap, tS: Double, w: Int, h: Int): Int {
         val def = s.def ?: return 0
         if (def.id != id) { reset(); id = def.id }
         val hub = AgentService.instance?.adultOrNull ?: return 0
@@ -268,7 +269,7 @@ class AdultDraw : SceneDraw {
 
     // ---- Embers of touch ------------------------------------------------------------------------
 
-    private fun embers(def: SceneDef, s: SceneView.Snap, st: IntimacyState, f: AdultHub.Frame?, pal: Palettes.Pair, bright: Float, t: Float, dt: Float, w: Int, h: Int) {
+    private fun embers(def: SceneDef, s: SceneSnap, st: IntimacyState, f: AdultHub.Frame?, pal: Palettes.Pair, bright: Float, t: Float, dt: Float, w: Int, h: Int) {
         val lv = st.level
         if (f == null) {
             sideGlow(st, pal, bright, t, w, h)
@@ -357,7 +358,7 @@ class AdultDraw : SceneDraw {
 
     // ---- Skin light -----------------------------------------------------------------------------
 
-    private fun skin(def: SceneDef, s: SceneView.Snap, st: IntimacyState, f: AdultHub.Frame?, pal: Palettes.Pair, bright: Float, t: Float, dt: Float, w: Int, h: Int) {
+    private fun skin(def: SceneDef, s: SceneSnap, st: IntimacyState, f: AdultHub.Frame?, pal: Palettes.Pair, bright: Float, t: Float, dt: Float, w: Int, h: Int) {
         if (f == null) {
             // Side walls stay dark: a faint breathing glow, so the light belongs to the bodies.
             sideGlow(st, pal, bright * 0.45f, t, w, h)

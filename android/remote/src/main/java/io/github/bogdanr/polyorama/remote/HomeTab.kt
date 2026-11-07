@@ -18,7 +18,7 @@ import org.json.JSONObject
  * Home (phone UI plan v4): the room at a glance.
  *
  *   Living room                         ● 4 of 4 on
- *   ┌ hero: what the walls show, with ⏮ ⏹ ⏭ ──────────┐   or "The walls are resting" + ideas
+ *   ┌ hero: what the walls show, with ⏮ ⏹ ⏭ ──────────┐   or "The walls are resting" + favourites
  *   Walls                                   Identify
  *   ┌ 1 Centre  ⏻ ┐┌ 2 Left  ⏻ ┐                        tap = wall sheet, ⏻ = lamp, long = keys
  *   [All off] [Menu]                                      quick actions
@@ -34,6 +34,8 @@ class HomeTab(private val act: MainActivity, private val store: Store) : TabView
     private val statusDot = K.dot(act, T.OK)
     private val status = K.text(act, "", T.LABEL, T.TEXT2, lines = 1)
     private val hero = FrameLayout(act)
+    /** "Walls · Identify": rebuilt when the accent changes, so its action takes the new colour. */
+    private val wallsHeader = FrameLayout(act)
     private val walls = AutoGrid(act, minCellDp = 150f, minColumns = 2, gapDp = 10f)
     private val actions = K.row(act)
     private val media = FrameLayout(act)
@@ -49,15 +51,8 @@ class HomeTab(private val act: MainActivity, private val store: Store) : TabView
             addView(statusDot)
             addView(status, K.margins(K.lp(w = 0, weight = 1f), act, l = 8f))
         }, K.margins(K.lp(), act, t = 4f, b = 14f))
-        root.addView(InstrumentLaunchCard(act), K.margins(K.lp(), act, b = 10f))
-        root.addView(K.button(act, act.getString(R.string.instrument_preview_entry), Glyph.PLAY_TRI, K.Style.FILLED, heightDp=48f) {
-            act.startActivity(android.content.Intent(act,InstrumentActivity::class.java).putExtra("preview",true))
-        },K.margins(K.lp(),act,b=12f))
         root.addView(hero, K.lp())
-        root.addView(K.sectionHeader(act, "Walls", "Identify") {
-            RoomModel.identify(null)
-            act.say("Each wall shows its number")
-        })
+        root.addView(wallsHeader, K.lp())
         root.addView(walls, K.lp())
         root.addView(actions, K.margins(K.lp(), act, t = 12f))
         root.addView(media, K.margins(K.lp(), act, t = 14f))
@@ -71,6 +66,8 @@ class HomeTab(private val act: MainActivity, private val store: Store) : TabView
     }
 
     override fun onShown() = render()
+
+    override fun onAccentChanged() { sigs.clear(); render() }
 
     override fun onReselect() { scroll.smoothScrollTo(0, 0) }
 
@@ -86,6 +83,13 @@ class HomeTab(private val act: MainActivity, private val store: Store) : TabView
     private fun render() {
         if (view.visibility != View.VISIBLE) return   // hidden tabs render when shown
         val units = RoomModel.units()
+        section("wallsHeader", "${T.PRIMARY}") {
+            wallsHeader.removeAllViews()
+            wallsHeader.addView(K.sectionHeader(act, "Walls", "Identify") {
+                RoomModel.identify(null)
+                act.say("Each wall shows its number")
+            })
+        }
         title.text = RoomModel.roomName.ifEmpty { store.roomName.ifEmpty { "Your room" } }
         if (!RoomModel.loaded) {
             status.text = if (RoomModel.connected) "Connecting…" else "Not connected"
@@ -108,8 +112,13 @@ class HomeTab(private val act: MainActivity, private val store: Store) : TabView
         statusDot.background = K.oval(if (!RoomModel.connected || online < units.size) T.ALERT else if (lit > 0) T.OK else T.TEXT3)
 
         val item = RoomModel.runningItem()
-        val ideas = RoomModel.items().filter { it.str("kind") in setOf("scene", "ambient", "game") && !it.optBoolean("off") }.take(4)
-        section("hero", "${item?.toString()}|${lit}|${ideas.joinToString { it.str("id") }}") { renderHero(item, ideas) }
+        // Resting: the room's favourites first (catalogue items; art and visuals live in the
+        // Library), else the first few scenes and games.
+        val startable = RoomModel.items().filter { it.str("kind") in setOf("scene", "ambient", "game", "instrument") && !it.optBoolean("off") }
+        val favs = RoomModel.favourites().orEmpty().filter { it.startsWith("item:") }
+            .mapNotNull { ref -> startable.firstOrNull { "item:${it.str("id")}" == ref } }
+        val ideas = favs.take(6).ifEmpty { startable.filter { it.str("kind") != "instrument" }.take(4) }
+        section("hero", "${item?.toString()}|${lit}|${ideas.joinToString { it.str("id") }}|${T.PRIMARY}") { renderHero(item, ideas) }
 
         val wallSig = units.joinToString(";") {
             "${it.str("unit")}|${it.str("name")}|${RoomModel.online(it)}|${RoomModel.lampOn(it)}|${it.optBoolean("target")}|" +
@@ -155,7 +164,9 @@ class HomeTab(private val act: MainActivity, private val store: Store) : TabView
                 K.margins(K.lp(), act, t = 6f))
             if (ideas.isNotEmpty()) {
                 val (strip, row) = K.chipStrip(act)
-                for (it in ideas) row.addView(K.chip(act, it.str("label"), false, g = Glyph.of(it.str("icon"))) { start(it) }, K.chipLp(act))
+                for (it in ideas) row.addView(K.chip(act, it.str("label"), false, g = Glyph.of(it.str("icon"))) {
+                    if (it.str("id") == "instrument") act.instrumentOnWalls() else start(it)
+                }, K.chipLp(act))
                 card.addView(strip, K.margins(K.lp(), act, t = 16f))
             }
             card.addView(K.button(act, "Open the library", Glyph.LIBRARY, K.Style.FILLED) { act.select("library") },

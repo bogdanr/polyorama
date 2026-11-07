@@ -267,7 +267,7 @@ class MoodLab private constructor(private val ctx: Context) {
             }
             val d = labDraw ?: throw IllegalArgumentException("${def.id}: no offscreen frame for this scene")
             io.github.bogdanr.polyorama.agent.scene.Gl.target(fbo, cw, ch)
-            val snap = io.github.bogdanr.polyorama.agent.scene.SceneView.Snap(def, seed, 0L, params, 0, 1)
+            val snap = io.github.bogdanr.polyorama.agent.scene.SceneSnap(def, seed, 0L, params, 0, 1)
             val steps = (leadS * 10).toInt().coerceIn(0, 100)
             for (k in steps downTo 0) {
                 io.github.bogdanr.polyorama.agent.scene.Gl.bindTarget()

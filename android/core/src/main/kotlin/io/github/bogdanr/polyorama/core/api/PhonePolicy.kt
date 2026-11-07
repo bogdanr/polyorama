@@ -23,7 +23,18 @@ object PhonePolicy {
         "/api/music", "/api/music/thumb", "/api/games/pong", "/api/presets",
         // The 18+ lock (adult lock plan v3): its state, and unlock with the PIN / lock.
         "/api/adult",
+        // The Library (phone-ui v5): room-wide favourites, art collections, the ambient clips.
+        "/api/favourites", "/api/art", "/api/video", "/api/video/poster",
+        // "Play on this phone" (phone-ui v5 round 2): a mood's pack, a clip, a work, a visual's preset.
+        "/api/moods/pack", "/api/video/file", "/api/music/file",
     )
+
+    /**
+     * Reads keyed in the path: a work's image (`/api/art/img/<key>`) and an art collection's file
+     * (`/api/art/<id>`, one segment; not the web UI's search, which goes to the internet).
+     */
+    fun keyedRead(path: String): Boolean = path.startsWith("/api/art/img/") ||
+        (path.startsWith("/api/art/") && path.removePrefix("/api/art/").let { it.isNotEmpty() && '/' !in it && it != "search" && it != "resolve" })
 
     /** Writes a phone may make: content, apps, media, the lamp, the remote. Never the room. */
     val WRITES: Set<String> = setOf(
@@ -34,6 +45,8 @@ object PhonePolicy {
         "/api/power", "/api/identify", "/api/audio", "/api/volume",
         "/api/music/play", "/api/music/fav", "/api/games/pong", "/api/presets/run",
         "/api/adult",
+        // Room-wide favourites (phone-ui v5).
+        "/api/favourites",
     )
 
     /**
@@ -73,7 +86,7 @@ object PhonePolicy {
 
     /** The token's scope is [Credentials.SCOPE_REMOTE]: is this call one a phone may make? */
     fun may(method: String, path: String): Boolean = when (method) {
-        "GET" -> path in READS
+        "GET" -> path in READS || keyedRead(path)
         "POST" -> path in WRITES
         else -> false
     }
@@ -82,7 +95,7 @@ object PhonePolicy {
     fun may(scope: String?, method: String, path: String): Boolean = when (scope) {
         Credentials.SCOPE_REMOTE -> may(method, path)
         Credentials.SCOPE_MANAGE -> when (method) {
-            "GET" -> path in MANAGE_READS
+            "GET" -> path in MANAGE_READS || may("GET", path)
             "POST" -> path in MANAGE_WRITES
             else -> false
         }

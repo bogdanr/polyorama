@@ -1,7 +1,7 @@
 package io.github.bogdanr.polyorama.agent
 
 import android.content.Context
-import io.github.bogdanr.polyorama.agent.scene.SceneView.Placement
+import io.github.bogdanr.polyorama.agent.scene.ScenePlacement as Placement
 import io.github.bogdanr.polyorama.core.cluster.Keys
 import io.github.bogdanr.polyorama.core.cluster.Rooms
 import io.github.bogdanr.polyorama.core.cluster.Walls
@@ -494,6 +494,9 @@ class RoomService(private val svc: AgentService) {
 
     fun slice(room: String = myRoom()): Geometry.Slice? = geometry(room).slice(svc.store.unitId)
 
+    /** Every unit placed in this room (its picture's place in the scenes' world). */
+    fun placedUnits(): List<String> = geometry(myRoom()).tiles.map { it.spot.unitId }.distinct()
+
     fun mySpot(room: String = myRoom()) = geometry(room).room.spot(svc.store.unitId)
 
     /**
@@ -502,14 +505,19 @@ class RoomService(private val svc: AgentService) {
      * their own. The hero (Sun, Moon) goes to the ceiling when there is one ("sky on the
      * ceiling"), else to the middle wall picture; never on the floor.
      */
-    fun placement(): Placement? {
+    fun placement(): Placement? = placement(svc.store.unitId, withMesh = true)
+
+    /**
+     * [placement] for any unit of this room (the phone's player draws every wall's picture, plan
+     * phone-ui v5 round 2); [withMesh] only for this unit's own panel.
+     */
+    fun placement(me: String, withMesh: Boolean): Placement? {
         val room = myRoom()
         val g = geometry(room)
-        val me = svc.store.unitId
         val sl = g.slice(me) ?: return null
         val hasCeiling = g.tiles.any { it.spot.surface.kind == Kind.CEILING }
         val off = -100.0 // a hero far outside this world: not drawn
-        val mesh = try { mesh() } catch (e: Exception) { AgentLog.add("room: mesh: ${e.message}"); null }
+        val mesh = if (!withMesh) null else try { mesh() } catch (e: Exception) { AgentLog.add("room: mesh: ${e.message}"); null }
         return when (sl.kind) {
             Kind.CEILING -> {
                 // Its own world, as wide as its picture; the hero in the middle.

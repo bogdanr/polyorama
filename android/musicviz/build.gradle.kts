@@ -14,8 +14,10 @@ android {
 
     defaultConfig {
         minSdk = 30
-        ndk { abiFilters += "armeabi-v7a" }
-        externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_shared") } }
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") } // the walls are 32-bit; phones (remote) 64-bit
+        // Static C++ runtime (phone-ui v5 round 2): the NDK's libc++_shared.so is 4 KB aligned, which
+        // 16 KB page phones refuse to load; one self-contained libpolyviz.so suits the walls too.
+        externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_static") } }
     }
 
     externalNativeBuild {

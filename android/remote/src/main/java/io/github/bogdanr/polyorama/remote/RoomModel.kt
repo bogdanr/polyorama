@@ -155,6 +155,26 @@ object RoomModel {
 
     fun runningId(): String? = room?.str("running")?.ifEmpty { null }
 
+    /**
+     * The room's favourites (phone UI plan v5): refs `item:<id>`, `art:<slot>`, `visual:<file>`,
+     * newest first. Null when the walls predate room-wide favourites (only visuals can be starred
+     * there, through `/api/music/fav`).
+     */
+    fun favourites(): List<String>? = catalog?.optJSONArray("favourites")?.let { a -> (0 until a.length()).map { a.optString(it) } }
+
+    /** Stars or unstars [ref] for the whole room: the list changes at once, the wall's answer confirms it. */
+    fun setFavourite(ref: String, on: Boolean, done: (ok: Boolean, error: String?) -> Unit) {
+        val before = favourites() ?: return done(false, null)
+        catalog?.put("favourites", org.json.JSONArray(if (on) listOf(ref) + before.filter { it != ref } else before.filter { it != ref }))
+        changed()
+        Net.post("/api/favourites?ref=${java.net.URLEncoder.encode(ref, "UTF-8")}&on=${if (on) 1 else 0}") { r ->
+            val list = r?.optJSONArray("favourites")
+            catalog?.put("favourites", list ?: org.json.JSONArray(before))
+            changed()
+            done(list != null, r?.str("error")?.ifEmpty { null })
+        }
+    }
+
     /** The running catalogue item, or null when the walls show the ambient field. */
     fun runningItem(): JSONObject? {
         val id = runningId() ?: return null

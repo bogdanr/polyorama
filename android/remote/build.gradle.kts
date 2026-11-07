@@ -45,6 +45,9 @@ dependencies {
     // The phone allow-list (PhonePolicy) and the scene/mood ids come from the shared core.
     implementation(project(":core"))
     implementation(project(":synth"))
+    // "Play on this phone" (phone-ui v5 round 2): the walls' own scene drawers and music visuals.
+    implementation(project(":scenes"))
+    implementation(project(":musicviz"))
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit:1.9.24")
 }
 
@@ -71,3 +74,16 @@ val bundleInstrument by tasks.registering {
 }
 android.sourceSets["main"].assets.srcDir(instrumentAssets)
 tasks.named("preBuild").configure { dependsOn(bundleInstrument) }
+
+// The scene drawers' assets (phone-ui v5 round 2): the same files the walls read, copied from the
+// projector app at build time so a scene plays on the phone with no room in reach.
+val sceneAssets = layout.buildDirectory.dir("generated/sceneAssets")
+val bundleScenes by tasks.registering(Copy::class) {
+    val agentAssets = project(":agent").file("src/main/assets")
+    from(agentAssets) {
+        include("sky/**", "cemetery/**", "flora/**", "varmints/**", "shapes/**", "web/engine/**", "web/fonts/**")
+    }
+    into(sceneAssets)
+}
+android.sourceSets["main"].assets.srcDir(sceneAssets)
+tasks.named("preBuild").configure { dependsOn(bundleScenes) }

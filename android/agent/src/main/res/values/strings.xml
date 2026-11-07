@@ -86,7 +86,7 @@
     <string name="display_spotlight">Spotlight</string>
     <string name="display_panorama">Panorama</string>
     <string name="set_display_hint">Spotlight: the other walls keep what runs · Panorama: they preview the item you rest on</string>
-    <string name="set_wall">This wall</string>
+    <string name="set_wall">Projector number</string>
     <string-array name="wall_positions">
         <item>left</item>
         <item>centre</item>
@@ -1437,22 +1437,20 @@
     <string name="scene_jungle">Jungle</string>
     <string name="item_jungle_hint">Photographic tropical plants in the dark, moving in the wind</string>
     <string name="set_jungle_mix">Plants</string>
-    <string name="set_jungle_density">Density</string>
+    <string name="set_jungle_density">Amount</string>
     <string name="set_jungle_light">Light</string>
-    <string name="set_jungle_glow">Ground glow</string>
-    <string name="set_jungle_solo">One species</string>
+    <string name="set_jungle_glow">Glow</string>
     <string name="set_jungle_wind">Wind</string>
+    <string name="opt_one">One plant</string>
+    <string name="opt_forest">Forest</string>
+    <string name="opt_forest_day">Forest by day</string>
+    <string name="opt_ferns">Ferns</string>
     <string name="opt_jungle">Jungle</string>
-    <string name="opt_aroids">Aroids</string>
     <string name="opt_palms">Palms</string>
-    <string name="opt_understory">Understory</string>
     <string name="opt_custom">Custom</string>
     <string name="opt_every">Every species</string>
     <string name="opt_solo">One plant</string>
-    <string name="opt_three">Three</string>
-    <string name="opt_more">More</string>
     <string name="opt_sparse">Sparse</string>
-    <string name="opt_lush">Lush</string>
     <string name="opt_warm">Warm</string>
     <string name="opt_cool">Cool</string>
     <string name="opt_green">Green</string>
@@ -1460,16 +1458,12 @@
     <string name="opt_upper_right">From the upper right</string>
     <string name="opt_top">From above</string>
     <string name="opt_backlit">From behind</string>
-    <string name="cs_flora_jungle_mix">Jungle: custom plants</string>
-    <string name="note_flora_jungle_mix">Plants per wall for the Jungle\'s Custom mix, as species:count separated by commas, e.g. anthurium:3,calathea:2. Up to 8 of a species and 30 in total.</string>
     <string name="opt_monstera">Monstera</string>
-    <string name="opt_philodendron">Philodendron</string>
     <string name="opt_alocasia">Alocasia</string>
     <string name="opt_african_mask">African mask plant</string>
-    <string name="opt_anthurium">Anthurium</string>
     <string name="opt_peace_lily">Peace lily</string>
-    <string name="opt_calathea">Calathea</string>
     <string name="opt_banana">Banana</string>
+    <string name="opt_schefflera">Umbrella tree</string>
     <string name="opt_bird_of_paradise">Bird of paradise</string>
     <string name="opt_fiddle_leaf_fig">Fiddle leaf fig</string>
     <string name="opt_rubber_tree">Rubber tree</string>
@@ -1479,7 +1473,6 @@
     <string name="opt_pilea">Chinese money plant</string>
     <string name="opt_jade">Jade plant</string>
     <string name="opt_kentia">Kentia palm</string>
-    <string name="opt_pachira">Money tree</string>
     <string name="opt_fern">Fern</string>
     <string name="opt_tree_fig">Fig tree</string>
     <string name="opt_tree_rain">Rain tree</string>
@@ -2146,6 +2139,7 @@
     <string name="setup_target">Picture projects onto</string>
     <string name="setup_identify">Identify projector</string>
     <string name="setup_name_hint">The name is a label. It does not change the projector number or its placement.</string>
+    <string name="setup_number">Number</string>
     <string name="setup_name_saved">Projector name saved</string>
     <string name="setup_mount_hint">Projector is mounted here: select the linked projector in the plan to edit its physical position and aim. Model changes save automatically; they do not move its picture to a different wall.</string>
     <string name="setup_needs_alignment">Needs alignment</string>
@@ -2453,10 +2447,6 @@
     <string name="opt_arch_bright">Bright</string>
     <string name="opt_arch_real">Real</string>
     <string name="opt_arch_fit">Fit</string>
-    <string name="arch_scaled_size">Shown at %1$d%% of its real size</string>
-    <string name="arch_none">No artefacts yet: the catalog has not arrived</string>
-    <string name="arch_fetching">Bringing %1$s from the archive… %2$d%%</string>
-    <string name="arch_fetch_failed">%1$s could not be fetched. Trying again in a minute.</string>
     <!-- Updates plan v1 -->
     <string name="cs_updates">Automatic updates</string>
     <string name="note_updates">Production: tested versions, a week after they come out. Beta: the newest, a day after. Projectors with root update themselves when nobody uses them; the others ask on the wall.</string>
@@ -2473,4 +2463,23 @@
     <string name="web_upd_install">Install now</string>
     <string name="web_upd_none">Up to date</string>
     <string name="web_upd_wall_confirm">Confirm the installation on the wall with the remote.</string>
+    <!-- The entity (plan entity-v1): the scripted demo of the stage -->
+    <string name="entity_demo_heard">Dim the living room lights and tell me tomorrow\'s weather</string>
+    <string name="entity_demo_tool">Living room lights · 30 %</string>
+    <string name="entity_demo_say1">Done, the living room is at thirty percent.</string>
+    <string name="entity_demo_say2">Tomorrow will be sunny, around eighteen degrees.</string>
+    <string name="note_entity_avatar">Abyss is “Firefly squid (glowing)” by misaooo, CC BY-NC 4.0. The Eternal is “The Eternal” by Meleagors after Léa Chevret’s artwork, CC BY 4.0. The Visitor is “Alien Walk” by ShaxerTakkuY, CC BY 4.0. Their models download on first use.</string>
+    <string name="cs_entity_avatar">Avatar</string>
+    <string name="cs_opt_entity_avatar_mercury">Mercury</string>
+    <string name="cs_opt_entity_avatar_red_eye">Red Eye</string>
+    <string name="cs_opt_entity_avatar_abyss">Abyss</string>
+    <string name="cs_opt_entity_avatar_eternal">The Eternal</string>
+    <string name="cs_opt_entity_avatar_visitor">The Visitor</string>
+    <string name="cs_fono_url">fono server addresses</string>
+    <string name="note_fono_url">Where fono runs for the voice assistant, e.g. http://192.168.0.10:11434, home network first. Empty: no assistant. The key is set separately and never shown.</string>
+    <string name="entity_err_setup">I have no voice yet: set fono\'s address and key.</string>
+    <string name="entity_err_fono">I can\'t reach fono right now.</string>
+    <string name="entity_err_heard">I didn\'t catch that.</string>
+    <string name="item_entity">The entity</string>
+    <string name="item_entity_hint">Ask anything; it answers aloud</string>
 </resources>

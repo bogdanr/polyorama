@@ -59,8 +59,16 @@ class SettingsActivity : Activity() {
                 p.display = cycle(p.display, it)
             },
             // The projector's number is its name tag and colour (room plan v7); where it points is Room.
+            // Go through RoomService.setWall so a number stays unique in the room (it swaps with
+            // whoever holds the one we land on), exactly like the web and Home Assistant.
             Row(PROJECTORS, getString(R.string.set_wall), { "${p.wall + 1}" },
-                getString(R.string.set_wall_hint)) { p.wall = Math.floorMod(p.wall + it, io.github.bogdanr.polyorama.core.room.Room.MAX) },
+                getString(R.string.set_wall_hint)) {
+                    val svc = AgentService.instance
+                    if (svc != null) {
+                        val next = Math.floorMod(p.wall + it, io.github.bogdanr.polyorama.core.room.Room.MAX)
+                        svc.roomOrNull?.setWall(svc.store.unitId, next)
+                    }
+                },
             Row(ROOM, getString(R.string.room_title), { getString(R.string.set_light_value, getString(R.string.room_title)) },
                 getString(R.string.room_hint)) { d -> if (d > 0) startActivity(Intent(this, RoomActivity::class.java)) },
             // Apps (apps plan v2, Phase C): one row opens the picker, where ◀▶ moves between slots.

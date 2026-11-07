@@ -545,7 +545,9 @@ class InstrumentHub(private val svc: AgentService) {
     }
     fun handle(method: String, q: Map<String,String>, peerUnit: String? = null): Reply {
         if(method=="POST" && q["action"]=="open" && q["_preview"]!="1" && (!active || coordinator==svc.store.unitId))switchContext(false)
-        if(previewContext && q["_preview"]!="1" && q["action"] !in listOf("sync","live"))return Reply(409,MiniJson.write(mapOf("ok" to false,"error" to "preview active")))
+        // A close is the room's stop (a catalogue start, All off): it ends the instrument in either
+        // context. Refused here, a scene started from the phone stayed under the instrument (2026-11-07).
+        if(previewContext && q["_preview"]!="1" && q["action"] !in listOf("sync","live","close"))return Reply(409,MiniJson.write(mapOf("ok" to false,"error" to "preview active")))
         if(method=="GET" && active && coordinator!=svc.store.unitId) {
             val addr=svc.store.addrOf(coordinator) ?: return Reply(503,"{}")
             val source=q["source"]?.let { "?source="+URLEncoder.encode(it,"UTF-8") }.orEmpty()

@@ -26,7 +26,11 @@ import kotlin.random.Random
  * looks heavy and uneven from the start. Pure: [update] fills [outer] and [inner] (radius in px of
  * the 1280×720 wall, [N] angles clockwise from the top), [drops] and [tendrils]; the renderer draws.
  */
-class FerroRing(seed: Int = 1, val look: Look = Look.FERRO) {
+/**
+ * [marking] false: droplets merge without leaving a permanent [Mark] (the entity's ring, plan
+ * entity-v1, stays smooth however many it gathers).
+ */
+class FerroRing(seed: Int = 1, val look: Look = Look.FERRO, private val marking: Boolean = true) {
     enum class Look(val id: String) {
         /**
          * Ferrofluid: black liquid, sharp spikes, the studio's ring light caught on every 25° slope as
@@ -38,7 +42,7 @@ class FerroRing(seed: Int = 1, val look: Look = Look.FERRO) {
     }
     class Mark(val angle: Double, val kind: Int, val size: Double)
     /** A droplet: centre (px from the ring's centre, y down), radius px. */
-    class Drop(var angle: Double, var dist: Double, val size: Double, val speed: Double, var age: Double = 0.0)
+    class Drop(var angle: Double, var dist: Double, val size: Double, val speed: Double, var age: Double = 0.0, val pull: Double = 14.0)
     /** An ink tendril: from the ring at [angle], [out] = outward (else inward), up to [reach] px, [width] px. */
     class Tendril(val angle: Double, val out: Boolean, val reach: Double, val width: Double, val bend: Double, var len: Double = 0.0)
 
@@ -69,6 +73,8 @@ class FerroRing(seed: Int = 1, val look: Look = Look.FERRO) {
     private var now = 0.0
     private var nextDrop = 0.0
     private var relaxedMarked = 0
+    private var leanAt = 0.0
+    private var leanPx = 0.0
 
     init {
         if (look == Look.INK) for (s in splashAt) repeat(5) {
@@ -76,6 +82,21 @@ class FerroRing(seed: Int = 1, val look: Look = Look.FERRO) {
                 rnd.nextDouble(2.5, 6.0), rnd.nextDouble(-0.35, 0.35))
         }
     }
+
+    /**
+     * [n] droplets at once, [dist] px beyond the ring, drawn in at [pull] px/s (the entity's birth and
+     * its thinking): they merge with the liquid neck as any droplet does.
+     */
+    fun spray(n: Int, dist: Double, pull: Double, size: Double = 14.0) {
+        repeat(n) {
+            if (drops.size >= MAX_DROPS) return
+            drops += Drop(rnd.nextDouble(0.0, 2 * PI), R0 + dist * rnd.nextDouble(0.7, 1.15), size * rnd.nextDouble(0.7, 1.3),
+                (if (rnd.nextBoolean()) 1 else -1) * rnd.nextDouble(0.15, 0.45), pull = pull * rnd.nextDouble(0.8, 1.2))
+        }
+    }
+
+    /** The body bends out toward [angle] (radians clockwise from the top) by [px] (0 = round). */
+    fun lean(angle: Double, px: Double) { leanAt = angle; leanPx = px }
 
     /** A heartbeat at [t]: a bulge sets off from the top. */
     fun beat(t: Double) { beats.addLast(t); while (beats.size > 4) beats.removeFirst() }
@@ -115,8 +136,8 @@ class FerroRing(seed: Int = 1, val look: Look = Look.FERRO) {
             val d = it.next()
             d.age += dt
             d.angle += d.speed * dt
-            d.dist -= dt * (14 + 10 * d.age / 6)
-            if (d.dist <= radiusAt(d.angle) + 4) { addMark(d.angle, d.size); it.remove() }
+            d.dist -= dt * (d.pull + 10 * d.age / 6)
+            if (d.dist <= radiusAt(d.angle) + 4) { if (marking) addMark(d.angle, d.size); it.remove() }
         }
         while (relaxedS >= (relaxedMarked + 1) * MARK_RELAXED_S) { relaxedMarked++; addMark(rnd.nextDouble(0.0, 2 * PI), 12.0 + rnd.nextDouble(0.0, 10.0)) }
 
@@ -150,6 +171,7 @@ class FerroRing(seed: Int = 1, val look: Look = Look.FERRO) {
                 val s = sin(waveK[k] * a + waveP[k]) * waveA[k]
                 w += s / waveK.size; rr += s * (if (k < 2) 5.0 else 2.0)
             }
+            if (leanPx != 0.0) { val d = wrap(a - leanAt); rr += leanPx * exp(-(d * d) / (2 * 0.5 * 0.5)) }
             var t = thick * (1 + uneven * w)
             // ink: the stroke is heaviest at its splash points
             for (s in splashAt) { val d = wrap(a - s); t += 34 * exp(-(d * d) / (2 * 0.16 * 0.16)) * (0.6 + 0.6 * spikes) }

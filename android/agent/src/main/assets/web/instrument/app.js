@@ -32,11 +32,16 @@
     items.forEach(([v,name],i)=>{const b=button(name,()=>choose(i));b.dataset.value=v;b.setAttribute('role','radio');b.onkeydown=e=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();const next=(i+(['ArrowLeft','ArrowUp'].includes(e.key)?-1:1)+items.length)%items.length;choose(next);requestAnimationFrame(()=>{const g=[...document.querySelectorAll('[role=radiogroup]')].find(n=>n.getAttribute('aria-label')===label);g?.children[next]?.focus();});};group.append(b);});paint(current);return group;
   }
   function message(text) { $('notice').textContent=text; }
+  // While the room is still opening the instrument (the first seconds after a start from the
+  // phone), a failed poll means "not ready yet", not "lost": say Connecting, keep the notice quiet.
+  const bornMs=Date.now();let everConnected=false;
   function connection(ok,detail='') {
+    if(ok)everConnected=true;
+    const starting=!ok&&!everConnected&&Date.now()-bornMs<8000;
     connected=ok;document.body.classList.toggle('disconnected',!ok);
-    $('connectionState').textContent=t(ok?'connected':'connection_lost');
-    $('reconnect').hidden=ok;
-    if(!ok){mustRelease=true;pressed.clear();document.querySelectorAll('.key.held').forEach(n=>n.classList.remove('held'));message(detail);}
+    $('connectionState').textContent=t(ok?'connected':starting?'connecting':'connection_lost');
+    $('reconnect').hidden=ok||starting;
+    if(!ok){mustRelease=true;pressed.clear();document.querySelectorAll('.key.held').forEach(n=>n.classList.remove('held'));message(starting?'':detail);}
     document.querySelectorAll('#workspace button,#workspace [role=slider],#parts button,.transport button,.playing button').forEach(n=>{if(n.tagName==='BUTTON')n.disabled=!ok;else n.setAttribute('aria-disabled',String(!ok));});$('undo').disabled=!ok||!state?.can_undo;$('redo').disabled=!ok||!state?.can_redo;
   }
   function focus() { return command('focus',{module:module==='tone'?tone:module,effect,mix,view:view==='loops'||view==='edit'?'compose':'shape'}); }

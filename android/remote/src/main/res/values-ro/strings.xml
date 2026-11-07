@@ -141,14 +141,11 @@
     <string name="instrument_scope_label">Patru fraze muzicale editabile</string>
     <string name="instrument_recording_label">Înregistrează note + mișcare</string>
     <string name="instrument_editable_notes">Note + mișcare</string>
-    <string name="instrument_library">Instrumente</string>
     <string name="instrument_library_hint">Creează muzică. Modelează sunetul. Cântă cu întreaga cameră.</string>
     <string name="instrument_open">Deschide instrumentul</string>
     <string name="instrument_room_surface">Suprafață de control pentru cameră</string>
-    <string name="instrument_local_surface">Instrumentul tău · telefon și cameră</string>
     <string name="instrument_web_hint">Patru voci. Opt tipare. Un instrument cât o cameră.</string>
     <string name="instrument_close_studio">Închide studioul</string>
-    <string name="instrument_preview_entry">Încearcă previzualizarea instrumentului</string>
     <string name="instrument_preview_title">Instrument · previzualizare</string>
     <string name="instrument_preview_phone">Telefon · offline</string>
     <string name="instrument_preview_back">Înapoi</string>
@@ -352,4 +349,29 @@
     <string name="instrument_perf_glide_held">Note ținute</string>
     <string name="instrument_perf_glide_every">Fiecare notă</string>
     <string name="instrument_perf_poly_help">Notele se suprapun într-un acord. Fiecare clapă are propria anvelopă.</string>
+    <!-- Library v5 (phone UI plan v5): favourites for anything, tap = the walls, ⋯ = options. -->
+    <string name="lib_favourites">Favorite</string>
+    <string name="lib_fav_add">Adaugă la favorite</string>
+    <string name="lib_fav_remove">Scoate din favorite</string>
+    <string name="lib_fav_failed">Favorita nu s-a salvat</string>
+    <string name="lib_fav_empty_title">Încă nicio favorită</string>
+    <string name="lib_fav_empty_body">Ține apăsat pe orice sau atinge ⋯, apoi ★.</string>
+    <string name="lib_see_all">Vezi toate %1$d</string>
+    <string name="lib_options_for">Opțiuni pentru %1$s</string>
+    <string name="lib_play_on_walls">Pornește pe pereți</string>
+    <string name="lib_show_on_walls">Arată pe pereți</string>
+    <string name="lib_play_on_phone">Cântă pe acest telefon</string>
+    <string name="lib_open_on">Deschide pe %1$s</string>
+    <string name="lib_other_walls">Sau deschide-l pe</string>
+    <string name="lib_on">Pornit</string>
+    <!-- Play on this phone (phone-ui v5 round 2) -->
+    <string name="lib_watch_on_phone">Pornește pe acest telefon</string>
+    <string name="player_close">Închide</string>
+    <string name="player_on_phone">Pe acest telefon</string>
+    <string name="player_same_as_walls">La fel ca pe pereți</string>
+    <string name="player_loading">Îl aducem de pe perete…</string>
+    <string name="player_need_wall">Are nevoie de perete: conectează-te la cameră și încearcă din nou.</string>
+    <string name="player_no_clips">Lista de video e goală.</string>
+    <string name="player_walls_failed">Nu a pornit pe pereți</string>
+    <string name="player_no_mic">Fără microfon: vizualul se mișcă singur</string>
 </resources>

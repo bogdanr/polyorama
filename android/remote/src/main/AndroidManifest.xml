@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- The music visuals (:musicviz) need Android 11; the player checks before it offers them. -->
+    <uses-sdk tools:overrideLibrary="io.github.bogdanr.polyorama.musicviz" />
 
     <!-- Discovery on the LAN (NSD), the HTTP API of the walls, and keeping Wi-Fi awake while the
          app is in front (first swipe latency, plan S0.3). -->
@@ -14,6 +18,9 @@
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-feature android:name="android.software.midi" android:required="false" />
+    <!-- "Play on this phone": a music visual listens to the room through the phone (asked on first use). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
@@ -22,11 +29,15 @@
         android:usesCleartextTraffic="true"
         android:theme="@style/Theme.Polyorama">
 
+        <activity android:name=".PlayerActivity" android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
+            android:theme="@style/Theme.Polyorama" />
         <activity android:name=".InstrumentActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

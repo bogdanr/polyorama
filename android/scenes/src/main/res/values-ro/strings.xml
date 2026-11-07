@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts the shared scene drawers show (plan phone-ui v5 round 2); the agent and the phone both carry them. -->
+<resources>
+    <string name="arch_scaled_size">Arătat la %1$d%% din mărimea reală</string>
+    <string name="arch_none">Încă nu sunt obiecte: catalogul nu a sosit</string>
+    <string name="arch_fetching">Aducem %1$s din arhivă… %2$d%%</string>
+    <string name="arch_fetch_failed">%1$s nu a putut fi adus. Încercăm din nou peste un minut.</string>
+    <string name="flora_fetching">Aducem plantele… %1$d%%</string>
+    <string name="flora_fetch_failed">Plantele nu au putut fi aduse. Încercăm din nou peste un minut.</string>
+</resources>

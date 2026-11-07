@@ -24,8 +24,9 @@ data class SceneDef(
      * Settings removed from [settings], key to the index they had. A state stored before the
      * removal is one entry longer, and without this the values after the hole would shift one
      * place (Jungle's `touch` sat before `solo`, so a wall that had rustle on would have come up
-     * showing a single species). One generation only: the indices refer to the layout just before
-     * the removal.
+     * showing a single species). In order of removal, oldest first: each index refers to the
+     * layout just before that removal, and a state is shortened one removal at a time until it fits
+     * (Jungle: `touch`, then `solo`, both at index 4 in their day).
      */
     val retired: Map<String, Int> = emptyMap(),
     /**
@@ -54,10 +55,12 @@ data class SceneDef(
 
     /** [p] padded with defaults and clamped: a state from an older build, or a stored value. */
     fun normalize(p: List<Int>): List<Int> {
-        val q = if (p.size > settings.size && retired.isNotEmpty()) {
-            val drop = retired.values.toSet()
-            p.filterIndexed { i, _ -> i !in drop }
-        } else p
+        var q = p
+        // A state is one entry longer per removal it predates: undo the newest removals that it
+        // still carries, i.e. the last (size - settings) of the list, oldest first.
+        val holes = retired.values.toList()
+        val extra = (q.size - settings.size).coerceIn(0, holes.size)
+        for (i in holes.drop(holes.size - extra)) q = q.filterIndexed { k, _ -> k != i }
         return settings.mapIndexed { i, s -> q.getOrNull(i)?.coerceIn(0, s.options.size - 1) ?: s.default }
     }
 
@@ -329,26 +332,29 @@ object Scenes {
     ))
 
     /**
-     * "Jungla" (plan flora-jungle-night v3): photographic plants on pure black, lit from below,
-     * moving in the shared wind; the Kinect's wall lets people rustle the leaves.
+     * "Jungla" (plans flora-jungle-night v3, flora-jungle v4): one forest of photographic plants
+     * around the room, each wall a view into it, at night, moving in the shared wind; the
+     * Kinect's wall lets people rustle the leaves. Four settings, each always visible on the wall
+     * (owner 2026-11-06: the old Plants / One species / Density overlapped and confused):
      *
-     * - `mix` picks the species ([io.github.bogdanr.polyorama.core.flora.FloraMix]; `custom` = the
-     *   cluster setting `flora_jungle_mix`).
-     * - `density` is how many hero plants one wall shows, and it sets their size (fewer = bigger).
-     * - `glow` is the colour of the light rising from the ground (baked into the sprites; this
-     *   only tints the live glow band).
-     * - `solo` shows one species alone (the tuning screen, owner at the wall).
+     * - `mix` (Plants): what grows, a mix or one kind ([io.github.bogdanr.polyorama.core.flora.FloraMix]).
+     * - `density` (Amount): how much, `one` plant alone, `few` plants, or the whole `forest`.
+     * - `wind`, and `glow`: the tint of the night light.
+     *
+     * Retired: `touch` (2026-10-19, a Kinect always rustles) and `solo` (one species, now an
+     * entry of `mix`). The old density steps keep their index: solo -> one, few -> few, and
+     * three/more/lush clamp to forest. The old mix list was aligned so its entries land on their
+     * nearest: jungle, aroids -> alocasia, palms, understory -> ferns.
      *
      * There is no Kinect setting: when a Kinect is present its wall always rustles the leaves
      * (owner, 2026-10-19).
      */
     val JUNGLE = SceneDef("jungle", Section.AMBIENT, listOf(
         Setting("mix", io.github.bogdanr.polyorama.core.flora.FloraMix.OPTIONS, default = 0),
-        Setting("density", listOf("solo", "few", "three", "more", "lush"), default = 2),
+        Setting("density", listOf("one", "few", "forest"), default = 2),
         Setting("wind", listOf("calm", "breeze", "gusty"), default = 1),
         Setting("glow", listOf("warm", "cool", "green"), default = 0),
-        Setting("solo", listOf("off") + io.github.bogdanr.polyorama.core.flora.FloraMix.SHIPPED, default = 0),
-    ), retired = mapOf("touch" to 4))
+    ), retired = linkedMapOf("touch" to 4, "solo" to 4), renamed = mapOf("touch" to null, "solo" to null))
 
     /**
      * "Varmints" (city varmints plan v2): photorealistic creatures — lit photographic sprites

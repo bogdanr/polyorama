@@ -85,7 +85,6 @@ object SceneText {
         "jungle.wind" -> ctx.getString(R.string.set_cemetery_wind)
         "jungle.light" -> ctx.getString(R.string.set_jungle_light)
         "jungle.glow" -> ctx.getString(R.string.set_jungle_glow)
-        "jungle.solo" -> ctx.getString(R.string.set_jungle_solo)
         "varmints.density" -> ctx.getString(R.string.set_varmints_density)
         "varmints.creep" -> ctx.getString(R.string.set_varmints_creep)
         "varmints.spiders" -> ctx.getString(R.string.set_varmints_spiders)

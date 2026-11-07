@@ -23,6 +23,11 @@ class Store(ctx: Context) {
         get() = p.getString("room", "") ?: ""
         set(v) = p.edit().putString("room", v).apply()
 
+    /** The last accent (the remote's wall), so a cold start opens in that colour, not cyan. */
+    var accent: Int
+        get() = p.getInt("accent", 0)
+        set(v) = p.edit().putInt("accent", v).apply()
+
     val paired get() = base.isNotEmpty()
 
     fun forget() = p.edit().remove("base").remove("token").remove("room").apply()

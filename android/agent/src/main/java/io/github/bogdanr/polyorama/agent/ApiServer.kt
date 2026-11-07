@@ -39,6 +39,7 @@ import io.github.bogdanr.polyorama.core.room.RoomPlan
 import io.github.bogdanr.polyorama.core.remote.Nav
 import io.github.bogdanr.polyorama.core.remote.Overlay
 import io.github.bogdanr.polyorama.core.scene.MusicSync
+import io.github.bogdanr.polyorama.core.scene.Favourites
 import io.github.bogdanr.polyorama.core.scene.SceneDef
 import io.github.bogdanr.polyorama.core.scene.Scenes
 import io.github.bogdanr.polyorama.core.api.Credentials
@@ -512,6 +513,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             p.startsWith("/api/kinect") -> kinect(r, m, p, q, caller)
             p == "/api/adult" || p.startsWith("/api/adult/") -> adult(r, m, p, q, caller0)
             p == "/api/music" || p.startsWith("/api/music/") -> music(m, p, q, caller, r)
+            p == "/api/favourites" -> favourites(m, q, caller)
             p == "/api/video" || p.startsWith("/api/video/") -> video(r, m, p, q, caller)
             p == "/api/games/pong" -> pong(m, q)
             p == "/api/games/pong/board" -> pongBoard(m, q)
@@ -521,6 +523,21 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "GET" && p.startsWith("/api/games/paint/art/") ->
                 svc.paint.gallery.file(p.removePrefix("/api/games/paint/art/"))?.let { Reply("200 OK", it.readBytes(), "image/png") }
                     ?: err("404 Not Found", "no such painting")
+            // The entity (plan entity-v1): status open; key, talk and stop need a caller (like Immich).
+            m == "GET" && p == "/api/entity" -> ok(Json.write(svc.entity.statusJson()) + "\n")
+            m == "GET" && p == "/api/entity/models" -> io.github.bogdanr.polyorama.agent.entity.EntityModels.handle(m, p).let { (c, b) -> Reply("$c ${reason(c)}", b) }
+            p.startsWith("/api/entity/") && caller == null -> err("401 Unauthorized", "log in with the PIN first")
+            p.startsWith("/api/entity/models/") -> io.github.bogdanr.polyorama.agent.entity.EntityModels.handle(m, p).let { (c, b) -> Reply("$c ${reason(c)}", b) }
+            m == "POST" && p == "/api/entity/key" -> {
+                val e = svc.entity
+                when {
+                    q["clear"] == "1" -> { e.key.clear(); io.github.bogdanr.polyorama.agent.AgentLog.add("entity: fono key cleared by $caller"); ok("ok" to true, "key_set" to false) }
+                    e.key.set(q["key"].orEmpty()) -> { io.github.bogdanr.polyorama.agent.AgentLog.add("entity: fono key set (${e.key.hint}) by $caller"); ok("ok" to true, "key_set" to true, "key_hint" to e.key.hint) }
+                    else -> err("400 Bad Request", "key=<the fono key> or clear=1")
+                }
+            }
+            m == "POST" && p == "/api/entity/talk" -> ok("started" to svc.entity.start(q["text"]?.takeIf { it.isNotBlank() }, caller ?: "api"))
+            m == "POST" && p == "/api/entity/stop" -> { svc.entity.stop(); ok("ok" to true) }
             p == "/api/immich" || p.startsWith("/api/immich/") -> svc.immich.handle(m, p, q, caller)!!.let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body, o.type)
             }
@@ -537,6 +554,10 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             }
             // Archaeology packs (plan archeology v1).
             p == "/api/archeology" || p.startsWith("/api/archeology/") -> svc.arch.handle(m, p, q).let { o ->
+                Reply("${o.code} ${reason(o.code)}", o.body)
+            }
+            // The Jungle's plant packs (plan flora-jungle v4, J13).
+            p == "/api/flora" || p.startsWith("/api/flora/") -> svc.flora.handle(m, p).let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body)
             }
             // Art collections (art gallery plan).
@@ -665,6 +686,21 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "GET" && p == "/api/dev/camera/frame" -> io.github.bogdanr.polyorama.agent.camkey.CamDev.frame(svc, q["name"].orEmpty())
                 ?.let { Reply("200 OK", it, "image/x-portable-graymap") } ?: err("404 Not Found", "no such frame")
             m == "POST" && p == "/api/dev/camera/hide" -> { io.github.bogdanr.polyorama.agent.camkey.PatternOverlay.hide(); ok("ok" to true) }
+            // The entity's stage (plan entity-v1, E1): a scripted demo, or drive it by hand.
+            m == "GET" && p == "/api/dev/entity" -> ok(*io.github.bogdanr.polyorama.agent.entity.EntityStage.status().toList().toTypedArray())
+            m == "POST" && p == "/api/dev/entity/demo" -> ok("started" to io.github.bogdanr.polyorama.agent.entity.EntityDemo.start(svc,
+                    q["avatar"]?.let { io.github.bogdanr.polyorama.core.entity.EntityAvatar.of(it) } ?: svc.entity.avatar()),
+                "overlay" to io.github.bogdanr.polyorama.agent.entity.EntityStage.can(svc))
+            m == "POST" && p == "/api/dev/entity/state" -> {
+                val st = io.github.bogdanr.polyorama.agent.entity.EntityStage
+                when (q["s"]) {
+                    "summon" -> st.summon(svc, q["avatar"]?.let { io.github.bogdanr.polyorama.core.entity.EntityAvatar.of(it) } ?: svc.entity.avatar()); "listen" -> st.listen(); "think" -> st.think(); "speak" -> st.speak()
+                    "dismiss" -> io.github.bogdanr.polyorama.agent.entity.EntityDemo.stop()
+                    else -> return err("400 Bad Request", "s=summon|listen|think|speak|dismiss")
+                }
+                q["heard"]?.let { st.heard(it) }; q["says"]?.let { st.says(it) }; q["tool"]?.let { st.tool(it) }
+                ok("ok" to true)
+            }
             m == "GET" && p == "/api/presets" -> ok(Json.write(svc.presets.json()) + "\n")
             m == "GET" && p == "/api/presets/book" -> Reply("200 OK", Presets.encode(svc.presets.book), "text/plain")
             m == "POST" && p == "/api/presets" -> setPresets(q["presets"])
@@ -811,9 +847,13 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "rename" -> svc.room.renameRoom(q["id"].orEmpty(), q["name"].orEmpty())
             "delete" -> svc.room.deleteRoom(q["id"].orEmpty())
             "assign" -> svc.room.assign(q["unit"].orEmpty(), q["room"].orEmpty())
-            "wall" -> q["wall"]?.toIntOrNull()?.let {
-                svc.room.setWall(q["unit"].orEmpty().ifEmpty { caller ?: svc.store.unitId }, it)
-            } ?: "wall: a number 0..${io.github.bogdanr.polyorama.core.cluster.Walls.MAX}"
+            "wall" -> {
+                // setWall returns null on success; keep that as "no error". Only a non-numeric
+                // wall is bad input (don't let a successful null collapse into the error via ?:).
+                val n = q["wall"]?.toIntOrNull()
+                if (n == null) "wall: a number 0..${io.github.bogdanr.polyorama.core.cluster.Walls.MAX}"
+                else svc.room.setWall(q["unit"].orEmpty().ifEmpty { caller ?: svc.store.unitId }, n)
+            }
             else -> "op: create|rename|delete|assign|wall"
         }
         return if (error == null) ok(Json.write(svc.room.json()) + "\n") else bad(error)
@@ -924,6 +964,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 val f = VideoLibrary.thumb(svc, name, at) ?: return err("404 Not Found", "no poster for $name")
                 Reply("200 OK", f.readBytes(), "image/jpeg", headers = listOf("Cache-Control" to "max-age=3600"))
             }
+            m == "GET" && p == "/api/video/file" -> videoFile(r, q["name"].orEmpty())
             m == "POST" && p == "/api/video/upload" -> {
                 val tmp = r.upload ?: return bad("send the clip as the request body (Content-Length required)")
                 val why = VideoLibrary.acceptUpload(svc, tmp, q["name"].orEmpty())
@@ -935,6 +976,42 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "POST" && p == "/api/video/clip" -> videoClip(q, caller)
             else -> err("404 Not Found", "no such video endpoint: $m $p")
         }
+    }
+
+    /**
+     * One clip's bytes for the phone's "Play on this phone" (plan phone-ui v5 round 2): streamed from
+     * disk, with `Range` (one `bytes=a-b` span) so the player can seek. An 18+ clip doesn't exist
+     * while locked, like its poster.
+     */
+    private fun videoFile(r: Request, name: String): Reply {
+        if (name.isEmpty() || '/' in name || '\\' in name || name.startsWith(".")) return bad("name: a clip's file name")
+        if (AdultLabels.videoHidden(name)) return err("404 Not Found", "no clip $name")
+        val f = VideoLibrary.file(svc, name)?.takeIf { it.isFile } ?: return err("404 Not Found", "no clip $name")
+        val size = f.length()
+        val range = r.header("range")?.let { Regex("""bytes=(\d*)-(\d*)""").matchEntire(it.trim()) }
+        var a = 0L; var b = size - 1
+        if (range != null) {
+            val (x, y) = range.destructured
+            if (x.isEmpty() && y.isNotEmpty()) { a = maxOf(0L, size - y.toLong()) } // the last y bytes
+            else { a = x.toLongOrNull() ?: 0L; b = y.toLongOrNull()?.coerceAtMost(size - 1) ?: (size - 1) }
+            if (a >= size || a > b) return Reply("416 Range Not Satisfiable", ByteArray(0), "video/mp4", headers = listOf("Content-Range" to "bytes */$size"))
+        }
+        val len = b - a + 1
+        val headers = listOf("Content-Length" to len.toString(), "Accept-Ranges" to "bytes", "Cache-Control" to "max-age=3600") +
+            (if (range != null) listOf("Content-Range" to "bytes $a-$b/$size") else emptyList())
+        return Reply(if (range != null) "206 Partial Content" else "200 OK", ByteArray(0), "video/mp4", headers = headers, stream = {
+            java.io.RandomAccessFile(f, "r").use { raf ->
+                raf.seek(a)
+                val buf = ByteArray(64 * 1024)
+                var left = len
+                while (left > 0) {
+                    val n = raf.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                    if (n <= 0) break
+                    write(buf, 0, n)
+                    left -= n
+                }
+            }
+        })
     }
 
     /**
@@ -2355,6 +2432,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "moods" to moods, "items" to items,
             "running" to running, "target" to v.state.target, "overlay" to v.state.overlay.name.lowercase(),
             "menu" to v.state.menu,
+            "favourites" to favouritesList(),
             "apps" to prefs.apps.mapIndexed { i, a -> Json.obj("slot" to i, "package" to a.packageName, "label" to a.label) },
         )
     }
@@ -2369,6 +2447,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             card.id == Catalog.PONG || card.id == Catalog.FIGHT || card.id == Catalog.PAINT -> "game"
             card.id == Catalog.INSTRUMENT -> "instrument"
             card.id == Catalog.MUSE || card.id == Catalog.RELAX -> "headband"
+            card.id == Catalog.ENTITY -> "entity"
             else -> "scene"
         }
         // Where a start lands: the whole room, one projector, the camera's wall, or only on the wall.
@@ -2376,7 +2455,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             card.action == Tiles.Action.SYSTEM -> "wall"
             card.action == Tiles.Action.APP_SLOT || card.action == Tiles.Action.ADD_APP || card.action == Tiles.Action.VIDEO -> "projector"
             card.id == Catalog.PONG || card.id == Catalog.FIGHT || card.id == Catalog.PAINT -> "camera"
-            card.id == Catalog.MUSE || card.id == Catalog.RELAX -> "wall"
+            card.id == Catalog.MUSE || card.id == Catalog.RELAX || card.id == Catalog.ENTITY -> "wall"
             else -> "room"
         }
         return Json.obj(
@@ -2392,6 +2471,33 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 Json.obj("key" to s.key, "options" to s.options, "value" to s.options[params.getOrElse(i) { s.default }], "numeric" to s.numeric)
             },
         )
+    }
+
+    /** The room's favourites, merged with the music visuals' own (core `Favourites`). */
+    private fun favouritesList(): List<String> =
+        Favourites.merged(Favourites.parse(svc.settings.effective("favourites")), MusicLibrary.favs(svc))
+
+    /**
+     * Favourites (phone UI plan v5): `GET /api/favourites` = refs, newest first;
+     * `POST /api/favourites?ref=item:<id>|art:<slot>|visual:<file>&on=0|1`. A visual also goes in
+     * or out of `music_favs`, so the wall's music "favourites" group stays the same list.
+     */
+    private fun favourites(m: String, q: Map<String, String>, caller: String?): Reply {
+        if (m == "GET") return ok("favourites" to favouritesList())
+        if (m != "POST") return err("405 Method Not Allowed", "GET or POST")
+        val ref = q["ref"].orEmpty()
+        if (!Favourites.valid(ref)) return bad("ref=item:<id>|art:<slot>|visual:<file>")
+        val on = q["on"] != "0"
+        val who = caller ?: "api"
+        if (ref.startsWith(Favourites.VISUAL)) {
+            val file = ref.removePrefix(Favourites.VISUAL)
+            if (on && MusicLibrary.load(svc).visual(file) == null) return bad("no such visual: $file")
+            MusicLibrary.setFav(svc, file, on, who)?.let { return bad(it) }
+        }
+        val order = Favourites.toggle(Favourites.parse(svc.settings.effective("favourites")), ref, on)
+        svc.settings.set(mapOf("favourites" to Favourites.format(order)), who).error?.let { return bad(it) }
+        AgentLog.add("favourites: ${if (on) "+" else "-"}$ref by $who")
+        return ok("ok" to true, "favourites" to favouritesList())
     }
 
     /** Start a catalogue item (or `app:<pkg>`) on the room; option keys override the remembered settings. */
@@ -2620,6 +2726,20 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
     /** [Scenes.all] without the 18+ ones while locked (adult lock plan v3). */
     private fun visibleScenes() = Scenes.all.filter { !it.r18 || svc.adult.unlocked }
 
+    private val SCENE_HOST_KEYS = listOf("flora_jungle_mix", "picture_h_cm")
+
+    private fun scenePictures(): List<Pair<String, Any?>> {
+        val room = svc.roomOrNull ?: return emptyList()
+        return try {
+            room.placedUnits().mapNotNull { u ->
+                room.placement(u, withMesh = false)?.let { p ->
+                    u to Json.obj("x0" to p.x0, "span" to p.span, "total" to p.total, "hero" to p.hero,
+                        "hero_span" to p.heroSpan, "index" to p.index, "count" to p.count)
+                }
+            }
+        } catch (e: Exception) { emptyList() }
+    }
+
     private fun scene(): String {
         val s = svc.cluster.view().state
         val d = Scenes.byId(s.scene)
@@ -2630,6 +2750,12 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "t0_ms" to s.sceneT0,
             "settings" to (d?.let { def -> Json.obj(def.settings.map { it.key to def.option(s.params, it.key) }) }),
             "strip" to s.strip,
+            // The cluster settings the shared drawers read (SceneHost.setting): the phone's player
+            // draws with the room's own (plan phone-ui v5 round 2).
+            "host" to Json.obj(SCENE_HOST_KEYS.map { k -> k to svc.settings.effective(k) }),
+            // Where each unit's picture sits in the world (room plan v7): the phone draws a wall
+            // the way that wall does. Missing = today's equal slices.
+            "pictures" to Json.obj(scenePictures()),
             "scenes" to visibleScenes().joinToString(",") { it.id },
             "render" to Json.obj(
                 "fps" to fmt1(SceneStats.fps),

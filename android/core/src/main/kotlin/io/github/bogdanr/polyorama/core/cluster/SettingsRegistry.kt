@@ -142,6 +142,7 @@ object SettingsRegistry {
         const val MUSIC = "music"
         const val ADULT = "adult"
         const val ROOM_SOUND = "room_sound"
+        const val ENTITY = "entity"
         // Projectors
         const val PICTURE = "picture"
         const val SOUND = "sound"
@@ -166,7 +167,7 @@ object SettingsRegistry {
         const val ABOUT = "about"
 
         val order: Map<String, List<String>> = mapOf(
-            Category.ROOM to listOf(IDENTITY, WALLS, ROOM_SOUND, IDLE, LAMP, GAMES, MUSIC, ADULT),
+            Category.ROOM to listOf(IDENTITY, WALLS, ROOM_SOUND, IDLE, LAMP, GAMES, MUSIC, ADULT, ENTITY),
             Category.PROJECTORS to listOf(IDENTITY, PICTURE, SOUND, POSITION, APPS, DEVICES, SAFETY),
             Category.CAMERAS to listOf(PRESENCE, INTERACTION, ALIGNMENT),
             Category.CONNECTION to listOf(WIFI, DROPS, TIME, SERVERS, DIAGNOSTICS),
@@ -176,12 +177,12 @@ object SettingsRegistry {
         /** Section headings, in the same one source (settings-ia plan v1). */
         val label: Map<String, String> = mapOf(
             IDENTITY to "Name & language", WALLS to "Walls & layout", IDLE to "When idle",
-            LAMP to "Sun & Moon", GAMES to "Games", MUSIC to "Music", ADULT to "Adult", ROOM_SOUND to "Sound",
+            LAMP to "Sun & Moon", GAMES to "Games", MUSIC to "Music", ADULT to "Adult", ROOM_SOUND to "Sound", ENTITY to "The entity",
             PICTURE to "Picture", SOUND to "Sound", POSITION to "Position", APPS to "Apps", DEVICES to "Bluetooth", SAFETY to "Heat limits",
             PRESENCE to "Presence", INTERACTION to "Interaction", ALIGNMENT to "Alignment",
             WIFI to "Wi-Fi", DROPS to "When a wall drops", TIME to "Time", SERVERS to "Servers",
             DIAGNOSTICS to "Diagnostics",
-            ACCESS to "Access", MEMBERS to "Walls in this room", MAINTENANCE to "Maintenance",
+            ACCESS to "Access", MEMBERS to "Projectors in this room", MAINTENANCE to "Maintenance",
             ABOUT to "About",
         )
     }
@@ -231,11 +232,6 @@ object SettingsRegistry {
             category = R, section = Section.LAMP, order = 10),
         SettingDef("lamp_moon_phase", C, E, "light", "full", listOf("full", "gibbous", "half", "crescent", "today"),
             category = R, section = Section.LAMP, order = 20),
-        // Jungle (plan flora-jungle-night v1, 4.2): the plants of `mix=custom`, per wall, as
-        // `species:count,...` (Palette.parse: unknown ids ignored, counts clamped). One room value.
-        SettingDef("flora_jungle_mix", C, SettingDef.Type.TEXT, "scenes",
-            "monstera:2,alocasia:2,banana:1,philodendron:1,calathea:1,palm_tall:1", min = 0, max = 600,
-            note = "note_flora_jungle_mix", category = R, section = Section.MUSIC, order = 20),
         // Pong, the first game (plan kinect-pong-game v4, 5.1): one value for the room. Difficulty
         // sets the reach band (easy/normal) and the ball speed (hard); catch-up is always on.
         SettingDef("pong_difficulty", C, E, "games", "normal",
@@ -259,6 +255,10 @@ object SettingsRegistry {
         // wall (preset file names joined by '|', MusicSync.favsValue). Set by the picker, not a form.
         SettingDef("music_favs", C, SettingDef.Type.TEXT, "music", "", min = 0, max = 4000,
             category = R, section = Section.MUSIC, order = 10, hidden = true),
+        // The room's favourites (phone UI plan v5): refs of anything the walls can show, newest first
+        // (core/scene/Favourites; visuals keep their truth in music_favs). Set by POST /api/favourites.
+        SettingDef("favourites", C, SettingDef.Type.TEXT, "music", "", min = 0, max = 4000,
+            category = R, section = Section.MUSIC, order = 11, hidden = true),
 
         // ---- Room: Adult ------------------------------------------------------------------------
         // Adult section (adult plan v2, 1.6): listed and writable only while it is unlocked
@@ -386,6 +386,13 @@ object SettingsRegistry {
         // A camera name in Frigate (`kinect_p1`), not an address: TEXT, not HOST.
         SettingDef("frigate_camera", U, SettingDef.Type.TEXT, "nvr", "", note = "note_frigate_camera",
             category = X, section = Section.SERVERS, order = 40, min = 0, max = 64),
+        // The entity (plan entity-v1): where fono runs (speech to text, the assistant, text to speech),
+        // home network first. Empty = no voice assistant. The key is NOT a setting (per-unit secret file).
+        SettingDef("fono_url", C, SettingDef.Type.URLS, "entity", "", note = "note_fono_url",
+            category = X, section = Section.SERVERS, order = 50),
+        // Who appears when it is summoned (plan entity-v1, E5): the same in every room of the cluster.
+        SettingDef("entity_avatar", C, E, "entity", "mercury", io.github.bogdanr.polyorama.core.entity.EntityAvatar.ids,
+            note = "note_entity_avatar", category = R, section = Section.ENTITY, order = 10),
 
         // ---- System ----------------------------------------------------------------------------
         // Home + rooms v3: a projector that is still a home of one (no PIN, nothing configured)
@@ -416,7 +423,7 @@ object SettingsRegistry {
         ToolDef("logs", X, Section.DIAGNOSTICS, 30, "screen:logs", title = "Logs"),
         ToolDef("pin", S, Section.ACCESS, 10, "screen:pin", title = "PIN"),
         ToolDef("tokens", S, Section.ACCESS, 20, "screen:tokens", title = "Phones & tokens"),
-        ToolDef("members", S, Section.MEMBERS, 10, "screen:members", title = "Walls"),
+        ToolDef("members", S, Section.MEMBERS, 10, "screen:members", title = "Projectors"),
         ToolDef("maintenance", S, Section.MAINTENANCE, 10, "screen:maintenance", title = "Restart & clean up"),
         ToolDef("about", S, Section.ABOUT, 10, "screen:about", title = "Version"),
     )
@@ -435,8 +442,7 @@ object SettingsRegistry {
         "standby_idle_min" to "Lamp off after", "presence_on" to "On arrival",
         "lamp_sun_style" to "Sun look", "lamp_moon_phase" to "Moon phase",
         "pong_difficulty" to "Difficulty", "pong_points" to "Points to win",
-        "pong_colors" to "Colours", "pong_bot" to "Auto-play", "music_favs" to "Favourites",
-        "flora_jungle_mix" to "Jungle plants",
+        "pong_colors" to "Colours", "pong_bot" to "Auto-play", "music_favs" to "Favourites", "favourites" to "Favourites",
         "adult_presence" to "Start on arrival", "adult_presence_min_people" to "Adults needed",
         "adult_presence_window" to "Hours", "adult_ha_unlock" to "Home Assistant may unlock", "adult_tease" to "Tease",
         "fight_rounds" to "Stick Fight rounds", "fight_bot" to "Stick Fight dummy", "fight_contact_m" to "Stick Fight reach (m)",
@@ -458,7 +464,8 @@ object SettingsRegistry {
         "wifi_keepalive" to "Wi-Fi keepalive", "net_diag" to "Show drop hint",
         "net_diag_corner" to "Hint corner", "tz" to "Time zone", "ntp_host" to "Time server",
         "immich_url" to "Photo server", "art_cache_mb" to "Offline art",
-        "frigate_url" to "Frigate server", "frigate_camera" to "Frigate camera name",
+        "frigate_url" to "Frigate server", "frigate_camera" to "Frigate camera name", "fono_url" to "Voice server (fono)",
+        "entity_avatar" to "Avatar",
         // System
         "cluster_auto_join" to "Join automatically", "updates" to "Automatic updates",
     )

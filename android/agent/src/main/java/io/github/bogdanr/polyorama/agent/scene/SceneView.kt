@@ -28,71 +28,11 @@ import javax.microedition.khronos.opengles.GL10
  * itself (no 60 Hz main-thread wakeups).
  */
 class SceneView(ctx: Context) : GLSurfaceView(ctx) {
-    /** What to draw: the replicated scene state plus where this wall sits in the world. */
-    class Snap(
-        val def: SceneDef?, val seed: Long, val t0Ms: Long, val params: List<Int>, val wall: Int, val walls: Int,
-        /**
-         * Set when this wall is a lamp (plan light-fixtures v3). [def] null = a plain shaped light;
-         * [def] set = a light-capable scene run as the lamp (it takes brightness and fade from here).
-         */
-        val light: LightState? = null,
-        /**
-         * Show time the lamp's fade counts from (plan light-fixtures v7, 5.2): the replicated
-         * `lightT0`. Differs from [t0Ms] while a lamp scene fades out: the Sun keeps its own
-         * timeline (seed, rotation) and only the envelope runs down.
-         */
-        val lampT0Ms: Long = t0Ms,
-        /**
-         * Where this picture sits in the world strip, in wall widths (room plan v7, E4): it starts
-         * at [x0], is [span] wide, the strip is [total] wide. Defaults: today's equal slices.
-         */
-        val x0: Double = wall.toDouble(),
-        val span: Double = 1.0,
-        val total: Double = walls.toDouble(),
-        /** 90 / 270: a vertical projector; the frame is drawn upright and turned on the panel. */
-        val rotation: Int = 0,
-        /** Sky scenes: centre of the hero (Sun, Moon) and the width of the picture it sits on. */
-        val hero: Double = SkyLayout.heroWall(walls) + 0.5,
-        val heroSpan: Double = 1.0,
-        /** A shape on trial on this wall only (plan light-shapes v2, S2): drawn instead of the mask. */
-        val trial: ShapePreview.Trial? = null,
-        /**
-         * Advanced mode (room plan v8 D6): the warp mesh ([io.github.bogdanr.polyorama.core.room.Warp.mesh]);
-         * null = the picture goes to the panel as today.
-         */
-        val mesh: FloatArray? = null,
-        /** The alignment grid in this colour (ARGB) instead of content; 0 = none. */
-        val pattern: Int = 0,
-        /**
-         * This picture's position in the room's strip, left to right, and how many pictures the
-         * strip has ([wall] is the launcher's wall number, which the room may order differently).
-         */
-        val strip: Int = wall,
-        val strips: Int = walls,
-        /** The room's travel clock for a scene with a speed setting (plan travellers v1, T9). */
-        val pace: io.github.bogdanr.polyorama.core.scene.PaceAnchor = io.github.bogdanr.polyorama.core.scene.PaceAnchor(),
-    ) {
-        /** World x (px) of this picture's left edge, for a world [wallW] px per wall. */
-        fun left(wallW: Double) = x0 * wallW
-        fun worldW(wallW: Double) = total * wallW
-        /** Hero radius factor: a narrow (vertical) hero picture gets a smaller disc that fits. */
-        val heroFit get() = minOf(1.0, heroSpan * SkyLayout.W / SkyLayout.H)
-
-        /** The same picture placed elsewhere in the room. */
-        fun at(p: Placement?) = if (p == null) this else Snap(def, seed, t0Ms, params, wall, walls, light, lampT0Ms,
-            p.x0, p.span, p.total, p.rotation, p.hero, p.heroSpan, trial, p.mesh, pattern, p.index, p.count, pace)
-    }
-
-    /** Where this projector's picture is (from the room); null = today's equal slices. */
-    class Placement(
-        val x0: Double, val span: Double, val total: Double, val rotation: Int, val hero: Double, val heroSpan: Double,
-        val mesh: FloatArray? = null, val index: Int = 0, val count: Int = 1,
-    )
-
-    @Volatile private var snap: Snap? = null
+    @Volatile private var snap: SceneSnap? = null
     private val renderer = SceneRenderer(ctx) { snap }
 
     init {
+        SceneHost.current = AgentSceneHost // the drawers ask the wall (shared :scenes)
         setEGLContextClientVersion(3)
         // Depth 16 (archaeology draws its meshes straight into the wall's surface): on a tiled GPU it
         // stays on chip and is dropped at each swap, no other scene enables the depth test.
@@ -110,13 +50,13 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
     /** A frame now, not at the still scene's slow pace (a remote key on the artefact). */
     fun wake() = renderer.wake()
 
-    fun play(s: Snap) {
+    fun play(s: SceneSnap) {
         if (snap?.t0Ms != s.t0Ms || snap?.def?.id != s.def?.id) renderer.wake()
         // Snappy plan v1: when the started scene's state reached this wall (vs its first frame).
         if (s.t0Ms != playT0 && s.def != null) {
             playT0 = s.t0Ms
             val now = io.github.bogdanr.polyorama.agent.Perf.showMs()
-            io.github.bogdanr.polyorama.agent.Perf.add("scene_play", s.def.id, (now - s.t0Ms).toDouble(), mapOf("t0" to s.t0Ms), show = now)
+            io.github.bogdanr.polyorama.agent.Perf.add("scene_play", s.def!!.id, (now - s.t0Ms).toDouble(), mapOf("t0" to s.t0Ms), show = now)
         }
         snap = s
         fitSurface(s)
@@ -134,12 +74,14 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
     /**
      * The Cimitir on a wall above 720p (p4: 1920x1080 on a weak Mali) renders 1280x720 and the
      * display hardware scales it up for free: every pass costs 2.25x less, and the dark, soft scene
-     * loses nothing (owner: "a dark scene on 720p projectors"). Every other scene keeps the full size.
+     * loses nothing (owner: "a dark scene on 720p projectors"). The Jungle too (plan flora-jungle v4):
+     * soft photographic sprites in the dark, 46 ms of GPU a frame at 1080p on p1 (2026-11-06).
+     * Every other scene keeps the full size.
      */
-    private fun fitSurface(s: Snap) {
+    private fun fitSurface(s: SceneSnap) {
         val w = width; val h = height
         if (w <= 0 || h <= 0) return
-        val auto = if (s.def?.id == "cemetery") kotlin.math.sqrt(1280.0 * 720.0 / (w.toLong() * h)) else 1.0
+        val auto = if (s.def?.id in SCALED_720) kotlin.math.sqrt(1280.0 * 720.0 / (w.toLong() * h)) else 1.0
         val k = forceScale ?: auto
         // Above 1 only from the bench: a 720p wall renders 1080p to time the HY450's load.
         val key = if (k < 0.999 || k > 1.001) "${(w * k).toInt()}x${(h * k).toInt()}" else "layout"
@@ -154,7 +96,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
      * looked dead over a scene). The sound goes on; the surface is released (no GPU work) and
      * comes back on the same timeline with the next [play].
      */
-    fun cover(s: Snap) {
+    fun cover(s: SceneSnap) {
         snap = s
         SceneAudio.play(s)
         io.github.bogdanr.polyorama.agent.mood.MoodSound.play(s)
@@ -194,6 +136,8 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
     companion object {
         /** The bench's render scale (snappy plan v1, `POST /api/perf?action=scale&k=`); null = automatic. */
         @Volatile var forceScale: Double? = null
+        /** Scenes drawn at 1280x720 on a bigger panel ([fitSurface]). */
+        private val SCALED_720 = setOf("cemetery", "jungle")
         /**
          * The bench keeps scenes drawing through a dark pause (`POST /api/perf?action=awake&on=1`):
          * GPU timing with the lamp off, nothing lit (the lamp and its black cover are untouched).
@@ -218,70 +162,9 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
             // Archaeology: 30 while it turns; a still artefact asks for 5 (ArcheologyDraw.wantFps).
             "archeology" to 30)
         const val HOT_C = 82
+        const val BEHIND_ENTITY_FPS = 2
         const val THERMAL_EVERY_NS = 5_000_000_000L
     }
-}
-
-/** Frame statistics for `GET /api/scene` (written by the GL thread). */
-object SceneStats {
-    @Volatile var gl = ""
-    @Volatile var error = ""
-    @Volatile var surface = ""
-    @Volatile var frames = 0L
-    @Volatile var fps = 0.0
-    @Volatile var drawMs = 0.0
-    /** Slowest frame of the last window (a shape's worst case, not just its mean). */
-    @Volatile var drawMaxMs = 0.0
-    @Volatile var drawn = 0
-    @Volatile var targetFps = SceneView.FPS
-    @Volatile var socC = -1
-    private var windowStart = 0L
-    private var windowFrames = 0
-    private var windowNs = 0L
-    private var windowMaxNs = 0L
-
-    fun frame(startNs: Long, endNs: Long, objects: Int) {
-        frames++
-        drawn = objects
-        windowFrames++
-        windowNs += endNs - startNs
-        windowMaxNs = maxOf(windowMaxNs, endNs - startNs)
-        if (windowStart == 0L) windowStart = startNs
-        val span = endNs - windowStart
-        if (span >= 2_000_000_000L) {
-            fps = windowFrames * 1e9 / span
-            drawMs = windowNs / 1e6 / windowFrames
-            drawMaxMs = windowMaxNs / 1e6
-            windowStart = endNs; windowFrames = 0; windowNs = 0; windowMaxNs = 0
-        }
-    }
-
-    fun err(msg: String) {
-        error = msg
-        AgentLog.add("scene: $msg")
-    }
-}
-
-/** One scene's GL code. [created] runs on every new GL context, [draw] once per frame. */
-interface SceneDraw {
-    fun created()
-    /** Draws the frame (already cleared to black); returns how many objects it drew. */
-    fun draw(s: SceneView.Snap, tS: Double, w: Int, h: Int): Int
-    /**
-     * Frame rate this wall needs after the last frame (0 = the scene's own): a scene whose
-     * moving parts are elsewhere asks for less. Never above the scene's rate.
-     */
-    val wantFps: Int get() = 0
-    /**
-     * False while the scene is still loading (a mood reads its pack off the GL thread): the
-     * renderer keeps the outgoing picture up until it is ready, so a switch never shows black.
-     */
-    val ready: Boolean get() = true
-    /**
-     * The scene stopped or another one replaced it (GL thread): free what only it uses (threads,
-     * big textures). The context may not be current any more: check before deleting.
-     */
-    fun stopped() {}
 }
 
 /** A fresh drawer for the lab's offscreen frames (`GET /api/scene/frame`); scenes without one: null. */
@@ -297,7 +180,7 @@ internal fun labSceneDraw(ctx: Context, id: String): SceneDraw? = when (id) {
     else -> null
 }
 
-internal class SceneRenderer(private val ctx: Context, private val snap: () -> SceneView.Snap?) : GLSurfaceView.Renderer {
+internal class SceneRenderer(private val ctx: Context, private val snap: () -> SceneSnap?) : GLSurfaceView.Renderer {
     private val draws: Map<String, SceneDraw> = mapOf(
         "ghosts" to GhostDraw(), "cemetery" to CemeteryDraw(ctx),
         "sun" to SunDraw(ctx), "moon" to MoonDraw(ctx), "gallery" to GalleryDraw(ctx),
@@ -341,7 +224,7 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
 
     private val fade = SceneFade()
     /** The last snap drawn: the outgoing scene draws one more frame from it into the fade buffer. */
-    private var lastSnap: SceneView.Snap? = null
+    private var lastSnap: SceneSnap? = null
     /** The scene drawn last, told when it is replaced or stopped ([SceneDraw.stopped]). */
     private var lastId: String? = null
 
@@ -412,6 +295,9 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         val base = if (want > 0) minOf(own, want) else own
         val f = if (hot) (if (base >= 30) 20 else if (base >= 20) 15 else base) else base
         SceneStats.targetFps = f
+        // the entity on the stage (plan entity-v1, E5b): its god needs the GPU; behind its veil
+        // (88 % black) the scene is barely seen, so it ticks over slowly until the god leaves
+        if (io.github.bogdanr.polyorama.agent.entity.EntityStage.onStage) return minOf(f, SceneView.BEHIND_ENTITY_FPS)
         return if (blank >= 2) BLANK_FPS else f
     }
 
@@ -538,7 +424,7 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
     private var perfReady = false
     private var perfT0 = Long.MIN_VALUE
 
-    private fun perf(s: SceneView.Snap, id: String?, showNs: Long, start: Long, end: Long, ready: Boolean) {
+    private fun perf(s: SceneSnap, id: String?, showNs: Long, start: Long, end: Long, ready: Boolean) {
         io.github.bogdanr.polyorama.agent.Perf.frame(id, start, end, fps, entryNs, paceNs, preNs)
         if (id == null) return
         val showMs = showNs / 1_000_000L
@@ -560,46 +446,6 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         const val SLACK_NS = 2_000_000L
         /** An empty wall still looks for arrivals 5 times a second (they fade in anyway). */
         const val BLANK_FPS = 5
-    }
-}
-
-/** Small GL helpers shared by the scenes. */
-object Gl {
-    /**
-     * Where scenes draw: the screen (0) or the upright buffer of a vertical projector. A scene
-     * that draws into a buffer of its own comes back with [bindTarget], never framebuffer 0.
-     */
-    // Per GL thread: the wall's renderer and the lab (offscreen scene frames) each have their own.
-    private class T { var fbo = 0; var w = 0; var h = 0 }
-    private val tl = ThreadLocal.withInitial { T() }
-    val target: Int get() = tl.get()!!.fbo
-    val targetW: Int get() = tl.get()!!.w
-    val targetH: Int get() = tl.get()!!.h
-
-    fun target(fbo: Int, w: Int, h: Int) { val t = tl.get()!!; t.fbo = fbo; t.w = w; t.h = h }
-
-    fun bindTarget() {
-        glBindFramebuffer(GL_FRAMEBUFFER, target)
-        glViewport(0, 0, targetW, targetH)
-    }
-
-    private fun shader(type: Int, src: String): Int {
-        val s = glCreateShader(type)
-        glShaderSource(s, src)
-        glCompileShader(s)
-        val ok = IntArray(1).also { glGetShaderiv(s, GL_COMPILE_STATUS, it, 0) }
-        if (ok[0] == 0) SceneStats.err("shader: ${glGetShaderInfoLog(s)}")
-        return s
-    }
-
-    fun program(vs: String, fs: String): Int {
-        val p = glCreateProgram()
-        glAttachShader(p, shader(GL_VERTEX_SHADER, vs))
-        glAttachShader(p, shader(GL_FRAGMENT_SHADER, fs))
-        glLinkProgram(p)
-        val ok = IntArray(1).also { glGetProgramiv(p, GL_LINK_STATUS, it, 0) }
-        if (ok[0] == 0) SceneStats.err("link: ${glGetProgramInfoLog(p)}")
-        return p
     }
 }
 

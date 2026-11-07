@@ -30,6 +30,9 @@ class FerroFrame {
     private var rMin = 0f
     private var rMax = 0f
     var cx = Design.W / 2; var cy = 340f
+    /** The entity's stage (plan entity-v1): [fade] the ring 0..1, [zoom] its size, [veil] the black
+     *  over the wall 0..1 (1 = opaque, as Unwind draws). */
+    var fade = 1f; var zoom = 1f; var veil = 1f
 
     @Synchronized
     fun put(ring: FerroRing, color: Int) {
@@ -74,6 +77,7 @@ class FerroFrame {
         }
         r.tendN = tendN
         System.arraycopy(tint, 0, r.tint, 0, 3); r.ink = ink; r.chrome = chrome; r.cx = cx; r.cy = cy; r.rMin = rMin; r.rMax = rMax
+        r.fade = fade; r.zoom = zoom; r.veil = veil
         return true
     }
 
@@ -95,7 +99,8 @@ class FerroFrame {
  *   mottling, ragged edges, dry-brush streaks along parts of the stroke, splatter tendrils with
  *   droplet tips and a faint smoke around it.
  */
-class FerroRenderer(private val frame: FerroFrame, private val broken: () -> Unit) : GLSurfaceView.Renderer {
+/** [label] names it in the log; with a translucent surface, where nothing is drawn the wall shows through. */
+class FerroRenderer(private val frame: FerroFrame, private val label: String = "relax logogram", private val broken: () -> Unit) : GLSurfaceView.Renderer {
     class Uploads {
         val prof: ByteBuffer = ByteBuffer.allocateDirect(FerroRing.N * 4).order(ByteOrder.nativeOrder())
         val drops = FloatArray(3 * FerroRing.MAX_DROPS)
@@ -108,6 +113,7 @@ class FerroRenderer(private val frame: FerroFrame, private val broken: () -> Uni
         var chrome = false
         var cx = 0f; var cy = 0f
         var rMin = 0f; var rMax = 0f
+        var fade = 1f; var zoom = 1f; var veil = 1f
     }
 
     private val up = Uploads()
@@ -124,7 +130,7 @@ class FerroRenderer(private val frame: FerroFrame, private val broken: () -> Uni
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         prog = program(VERT, FRAG)
-        for (n in listOf("uProf", "uC", "uScale", "uH", "uDrops", "uN", "uTA", "uTB", "uTN", "uTint", "uInk", "uR", "uT", "uRing", "uChrome"))
+        for (n in listOf("uProf", "uC", "uScale", "uH", "uDrops", "uN", "uTA", "uTB", "uTN", "uTint", "uInk", "uR", "uT", "uRing", "uChrome", "uFade", "uZoom", "uVeil"))
             u[n] = glGetUniformLocation(prog, n)
         val t = IntArray(1); glGenTextures(1, t, 0); tex = t[0]
         glBindTexture(GL_TEXTURE_2D, tex)
@@ -141,16 +147,18 @@ class FerroRenderer(private val frame: FerroFrame, private val broken: () -> Uni
             fails = 0
         } catch (t: Throwable) {
             fails++
-            if (fails == 1 || fails % 100 == 0) CrashLog.caught("relax logogram frame ($fails in a row)", t)
-            runCatching { glClearColor(0f, 0f, 0f, 1f); glClear(GL_COLOR_BUFFER_BIT) }
+            if (fails == 1 || fails % 100 == 0) CrashLog.caught("$label frame ($fails in a row)", t)
+            runCatching { glClearColor(0f, 0f, 0f, up.veil); glClear(GL_COLOR_BUFFER_BIT) }
             if (fails == MAX_FAILS) broken()
         }
     }
 
     private fun draw() {
-        glClearColor(0f, 0f, 0f, 1f)
+        val shown = frame.take(up)
+        // nothing to show: black (Unwind) or, on the entity's stage, the veil only
+        glClearColor(0f, 0f, 0f, up.veil)
         glClear(GL_COLOR_BUFFER_BIT)
-        if (!frame.take(up) || w == 0) return
+        if (!shown || w == 0) return
         glUseProgram(prog)
         glActiveTexture(GL_TEXTURE0)
         glBindTexture(GL_TEXTURE_2D, tex)
@@ -170,6 +178,9 @@ class FerroRenderer(private val frame: FerroFrame, private val broken: () -> Uni
         // 25° slope), near the lens for chrome (small rings at the crests)
         if (up.chrome) glUniform4f(u["uRing"]!!, 0.86f, 0.9f, 0.95f, 0.975f) else glUniform4f(u["uRing"]!!, 0.50f, 0.55f, 0.66f, 0.71f)
         glUniform1f(u["uChrome"]!!, if (up.chrome) 1f else 0f)
+        glUniform1f(u["uFade"]!!, up.fade)
+        glUniform1f(u["uZoom"]!!, up.zoom)
+        glUniform1f(u["uVeil"]!!, up.veil)
         glUniform2f(u["uR"]!!, up.rMin, up.rMax)
         glUniform1f(u["uT"]!!, (SystemClock.elapsedRealtime() - t0) / 1000f % 3600f)
         glDrawArrays(GL_TRIANGLES, 0, 3)
@@ -178,7 +189,7 @@ class FerroRenderer(private val frame: FerroFrame, private val broken: () -> Uni
         val now = SystemClock.elapsedRealtime()
         if (since == 0L) since = now
         if (now - since >= 10_000) {
-            if (logged++ < 3) AgentLog.add("relax: ${if (up.ink) "ink" else "ferrofluid"} ${frames * 1000 / (now - since)} fps")
+            if (logged++ < 3) AgentLog.add("$label: ${if (up.ink) "ink" else if (up.chrome) "chrome" else "ferrofluid"} ${frames * 1000 / (now - since)} fps")
             frames = 0; since = now
         }
     }
@@ -225,7 +236,13 @@ uniform vec2 uR;
 uniform float uT;
 uniform vec4 uRing;
 uniform float uChrome;
+uniform float uFade;
+uniform float uZoom;
+uniform float uVeil;
 out vec4 o;
+
+// premultiplied: [c] light at coverage [a] over the veil (Unwind: veil 1, so alpha is always 1)
+vec4 lit(vec3 c, float a) { a *= uFade; return vec4(c * uFade, a + uVeil * (1.0 - a)); }
 
 const float PI2 = 6.2831853;
 
@@ -329,22 +346,22 @@ float tubeH(float r, float a) {
 }
 
 void main() {
-    vec2 p = vec2(gl_FragCoord.x, uH - gl_FragCoord.y) / uScale - uC;
+    vec2 p = (vec2(gl_FragCoord.x, uH - gl_FragCoord.y) / uScale - uC) / uZoom;
     float r = length(p);
-    if (r > uR.y || r < max(uR.x, 1.0)) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+    if (r > uR.y || r < max(uR.x, 1.0)) { o = vec4(0.0, 0.0, 0.0, uVeil); return; }
     float a = atan(p.x, -p.y) / PI2;
     if (a < 0.0) a += 1.0;
     vec3 f = field(p, r, a);
     bool ink = uInk > 0.5;
     float d = f.x;
-    if (d > (ink ? 44.0 : 12.0)) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+    if (d > (ink ? 44.0 : 12.0)) { o = vec4(0.0, 0.0, 0.0, uVeil); return; }
     // a ragged, inky edge (only where an edge is)
     if (ink && abs(d) < 10.0) d += (vnoise(p * 0.09) - 0.5) * 5.0 + (vnoise(p * 0.27) - 0.5) * 2.0;
     vec2 g = f.yz;
     float gl = max(length(g), 1e-3);
     float dist = d / gl;
     // edge softness: ink a pixel and a half; the ferrofluid's rounded lip a little more
-    float cov = clamp(0.5 - dist * uScale / (ink ? 1.5 : 2.4), 0.0, 1.0);
+    float cov = clamp(0.5 - dist * uScale * uZoom / (ink ? 1.5 : 2.4), 0.0, 1.0);
 
     if (ink) {
         if (cov <= 0.0) {
@@ -355,7 +372,7 @@ void main() {
             float rd = abs(r - 0.5 * (io.x + io.y)) - max(hw, 0.0);
             float haze = exp(-max(min(dist, rd), 0.0) / 16.0) * 0.16 * smoothstep(0.0, 12.0, hw)
                 * vnoise(p * 0.02 + vec2(uT * 0.05, -uT * 0.04));
-            o = vec4(vec3(0.85) * haze, 1.0);
+            o = lit(vec3(0.85) * haze, haze);
             return;
         }
         // the ink: white, mottled and grainy
@@ -368,10 +385,10 @@ void main() {
             float broken = vnoise(vec2(a * 160.0, r * 0.15));
             body *= mix(1.0, 0.15 + 0.85 * smoothstep(0.3, 0.75, streak * (0.55 + 0.6 * broken)), dry);
         }
-        o = vec4(vec3(min(body * 1.04, 1.0)) * cov, 1.0);   // white ink, as in the film
+        o = lit(vec3(min(body * 1.04, 1.0)) * cov, cov);   // white ink, as in the film
         return;
     }
-    if (cov <= 0.0) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+    if (cov <= 0.0) { o = vec4(0.0, 0.0, 0.0, uVeil); return; }
     vec3 n;
     if (uChrome < 0.5) {
         // ferrofluid: a round lip from the distance to the edge over the stroke's half-width w (slope
@@ -405,7 +422,7 @@ void main() {
     }
     vec3 rf = reflect(vec3(0.0, 0.0, -1.0), n);
     vec3 col = vec3(0.045) + studio(rf) * (0.45 + 0.55 * pow(1.0 - clamp(n.z, 0.0, 1.0), 5.0));
-    o = vec4(min(col, vec3(1.0)) * cov, 1.0);
+    o = lit(min(col, vec3(1.0)) * cov, cov);
 }"""
     }
 }

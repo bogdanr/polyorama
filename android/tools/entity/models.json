@@ -1,0 +1,14 @@
+{
+ "_": "The entity's model gods (plan entity-v1, E5b): what tools/entity/publish.py puts on the bucket. Packs are built by pack_model.py into /mnt/nvme0n1p6/hy300/entity/packs/<id>.pack (not in git). publish false: never on the public bucket (licence: NonCommercial needs an owner decision; paid models never).",
+ "models": [
+  {"id": "eternal", "publish": true, "license": "CC BY 4.0", "credit": "The Eternal by Meleagors, after Léa Chevret's artwork",
+   "source": "https://sketchfab.com/3d-models/the-eternal-stylized-animated-model-0e1cf5d115fe49eda318ffe0b2602c56",
+   "build": "pack_model.py scene.gltf eternal.pack --fps 15 --orbs '^Sphere'"},
+  {"id": "visitor", "publish": true, "license": "CC BY 4.0", "credit": "Alien Walk by ShaxerTakkuY",
+   "source": "https://sketchfab.com/3d-models/alien-walk-f339a62af93d406caa64aad1c7851838",
+   "build": "decimate.py scene.gltf lite/scene.gltf 0.25; pack_model.py lite/scene.gltf visitor.pack --fps 30 --tex 1024"},
+  {"id": "firefly", "publish": false, "license": "CC BY-NC 4.0", "credit": "Firefly squid (glowing) by misaooo",
+   "source": "https://sketchfab.com/3d-models/firefly-squid-glowing-7055e5b018ca43e9ad2e00438f8572a1",
+   "build": "pack_model.py --v1 scene.gltf firefly.pack"}
+ ]
+}
