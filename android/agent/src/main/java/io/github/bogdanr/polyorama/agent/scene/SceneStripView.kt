@@ -72,6 +72,7 @@ object SceneText {
         "gallery.collection" -> ctx.getString(R.string.set_gallery_collection)
         "gallery.frame" -> ctx.getString(R.string.set_gallery_frame)
         "gallery.pace" -> ctx.getString(R.string.set_gallery_pace)
+        "gallery.lang" -> ctx.getString(R.string.set_gallery_lang)
         "gallery.frames" -> ctx.getString(R.string.set_gallery_frames)
         "gallery.brightness" -> ctx.getString(R.string.set_ghosts_brightness)
         "gallery.size" -> ctx.getString(R.string.set_gallery_size)

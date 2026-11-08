@@ -207,7 +207,7 @@ class LocalInstrument(private val context:Context,private val preview:Boolean=tr
                 if(action=="select")controllers.focusChanged()
                 if(action=="reset_sound")Parameter.values().filter { it!=Parameter.AZIMUTH }.forEach(controllers::parameterChanged)
                 if(action=="parameter")controllers.parameterChanged(Parameter.valueOf(args["parameter"].orEmpty().uppercase()))
-                if(action in listOf("stop","close","undo","redo") || (action=="play" && !model.timeline.running))stopAudio()
+                if(action in listOf("stop","close") || (action in listOf("play","undo","redo") && !model.timeline.running))stopAudio()
             }
         }
     }
@@ -244,7 +244,7 @@ class LocalInstrument(private val context:Context,private val preview:Boolean=tr
                         error=""
                         if(action in listOf("play","record") || (action=="note" && (args["velocity"]?.toDoubleOrNull() ?: .8)>0))startAudio()
                         model.command(action,args,now)
-                        if(action in listOf("stop","close","undo","redo") || (action=="play" && !model.timeline.running))stopAudio()
+                        if(action in listOf("stop","close") || (action in listOf("play","undo","redo") && !model.timeline.running))stopAudio()
                     }
                 }
                 }

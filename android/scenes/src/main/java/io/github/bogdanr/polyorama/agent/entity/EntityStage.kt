@@ -1,5 +1,6 @@
 package io.github.bogdanr.polyorama.agent.entity
 
+import io.github.bogdanr.polyorama.agent.scene.SceneHost
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.PixelFormat
@@ -17,20 +18,20 @@ import android.view.Choreographer
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.agent.launcher.Design
 import io.github.bogdanr.polyorama.agent.launcher.FerroFrame
 import io.github.bogdanr.polyorama.agent.launcher.FerroRenderer
 import io.github.bogdanr.polyorama.core.entity.AvatarLook
+import io.github.bogdanr.polyorama.core.entity.MercuryLook
 import io.github.bogdanr.polyorama.core.entity.EntityAvatar
 import io.github.bogdanr.polyorama.core.entity.Gaze
 import io.github.bogdanr.polyorama.core.entity.EntityMotion
 import io.github.bogdanr.polyorama.core.entity.EntityState
 import io.github.bogdanr.polyorama.core.muse.FerroRing
+import kotlin.math.exp
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLDisplay
-import kotlin.math.exp
 
 /**
  * The entity's stage (plan entity-v1, E1): centre stage over whatever the wall shows, from the
@@ -49,6 +50,8 @@ object EntityStage {
     private val motion = EntityMotion()
     private val frame = FerroFrame()
     private var shown = EntityAvatar.MERCURY
+    /** The surface draws Mercury (FerroRenderer): the chosen god is Mercury, or its pack is not here yet. */
+    @Volatile private var ferro = true
     // a drawn god: its director, what it shows next, where it looks
     private var look: AvatarLook? = null
     private var drawn: AvatarFrame? = null
@@ -56,12 +59,21 @@ object EntityStage {
     private val gaze = Gaze()
     private val head = KinectHead()
     private var lastT = 0.0
-    private var ring = FerroRing(1, FerroRing.Look.CHROME, marking = false)
+    private var merc = MercuryLook(1)
+    /** Mercury's performance when it speaks (the drawn gods carry their own). */
+    /**
+     * The pose the main thread made last, for the GL thread to draw ([drive]), and the one-frame
+     * events (a beat, droplets) since the GL thread last took one: guarded by [lock].
+     */
+    private val lock = Any()
+    private var pose: EntityMotion.Pose? = null
+    private var pendingBeat = false
+    private var pendingSpray = 0
     private var gl: GLSurfaceView? = null
     private var cap: Caption? = null
     private var wm: WindowManager? = null
     private var ticking = false
-    private val t0 = SystemClock.elapsedRealtime()
+    private val t0 = SystemClock.elapsedRealtimeNanos()
     @Volatile var state: EntityState = EntityState.HIDDEN; private set
     /** True while it is on the stage: the launcher pauses its own GPU work behind the veil (body lab). */
     @Volatile var onStage = false; private set
@@ -69,10 +81,17 @@ object EntityStage {
     var stageListener: (() -> Unit)? = null
     @Volatile private var lastError: String? = null
 
-    private fun now() = (SystemClock.elapsedRealtime() - t0) / 1000.0
+    private fun now() = (SystemClock.elapsedRealtimeNanos() - t0) / 1e9
 
-    /** May it draw over apps here? */
-    fun can(ctx: Context) = Settings.canDrawOverlays(ctx)
+    /**
+     * Where it draws: null = two overlay windows over every app (the wall); a view group = inside
+     * it (the phone's own full-screen stage, 16:9). Set before [summon], cleared after it is gone.
+     */
+    @Volatile var container: android.view.ViewGroup? = null
+    private var inside: android.view.ViewGroup? = null
+
+    /** May it draw over apps here? (Inside a container it always may.) */
+    fun can(ctx: Context) = container != null || Settings.canDrawOverlays(ctx)
 
     fun summon(ctx: Context, avatar: EntityAvatar = EntityAvatar.MERCURY) = main.post {
         val app = ctx.applicationContext
@@ -80,15 +99,24 @@ object EntityStage {
         val away = motion.state == EntityState.HIDDEN || motion.state == EntityState.DISMISS
         if (away && avatar != shown) { detach(); shown = avatar; if (motion.state == EntityState.DISMISS) motion.set(EntityState.HIDDEN, now()) }
         if (motion.state == EntityState.HIDDEN) {
-            look = lookFor(app, avatar)?.also { l -> drawn = AvatarFrame(l); values = FloatArray(l.names.size) }
-            look?.credit?.let { AgentLog.add("entity: ${avatar.id} is $it") }
-            if (look == null) drawn = null
+            val built = lookFor(app, avatar)
+            synchronized(lock) {
+                look = built?.also { l -> drawn = AvatarFrame(l); values = FloatArray(l.names.size) }
+                if (built == null) drawn = null
+            }
+            look?.credit?.let { SceneHost.current.log("entity: ${avatar.id} is $it") }
+            // a god whose pack is still downloading is Mercury on a Mercury surface (never a blank veil:
+            // owner 2026-11-07, "first I see a black screen"); a surface of the other kind is rebuilt
+            if (gl != null && ferro != (drawn == null)) detach()
             val l = look
             if (l != null) motion.timing(l.summonS, l.dismissS, l.ritual) else motion.timing(EntityMotion.SUMMON_S, EntityMotion.DISMISS_S, false)
         }
         if (gl == null && !attach(app)) return@post
         if (motion.state == EntityState.HIDDEN) {
-            ring = FerroRing((SystemClock.elapsedRealtime() % 100_000).toInt(), FerroRing.Look.CHROME, marking = false)
+            synchronized(lock) {
+                merc = MercuryLook((SystemClock.elapsedRealtime() % 100_000).toInt())
+                pose = null; pendingBeat = false; pendingSpray = 0
+            }
             cap?.set(null, Caption.Kind.HEARD)
         }
         set(EntityState.SUMMON)
@@ -112,7 +140,7 @@ object EntityStage {
     /** Its own voice: [level] 0..1. Any thread. */
     fun voice(level: Double) { val t = now(); main.post { motion.voice(level, t) } }
     /** A syllable in its own voice. Any thread. */
-    fun syllable() = main.post { motion.syllable() }
+    fun syllable() = main.post { motion.syllable(); synchronized(lock) { merc.syllable() } }
 
     /**
      * A god's model pack (`files/entity/models/<name>.pack`: downloaded content, never in the APK or
@@ -127,7 +155,7 @@ object EntityStage {
         cached?.let { (a, st, l) -> if (a == avatar && st == stamp) return l }
         val t = SystemClock.elapsedRealtime()
         val l = AvatarLook.of(avatar) { name -> pack(ctx, name) }
-        if (l?.model != null) AgentLog.add("entity: ${avatar.id} model ready in ${SystemClock.elapsedRealtime() - t} ms")
+        if (l?.model != null) SceneHost.current.log("entity: ${avatar.id} model ready in ${SystemClock.elapsedRealtime() - t} ms")
         cached = Triple(avatar, stamp, l)
         return l
     }
@@ -143,10 +171,16 @@ object EntityStage {
     private fun set(s: EntityState) {
         motion.set(s, now())
         state = motion.state
-        AgentLog.add("entity: ${state.id}")
+        SceneHost.current.log("entity: ${state.id}")
         tick()
     }
 
+    /**
+     * The main thread's frame: the conversation's pose, where it looks, the caption. The god itself is
+     * posed on the GL thread ([drive]) for the moment each frame is drawn: posed here at 60 Hz and
+     * drawn there at 30 fps, every drawn frame caught the motion at an uneven instant (a step, then a
+     * double step), which reads as a tremor (owner 2026-11-07: "Parkinson's").
+     */
     private val onFrame = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             ticking = false
@@ -154,30 +188,46 @@ object EntityStage {
             val p = motion.step(t)
             state = motion.state
             if (!motion.showing) { detach(); return }
-            if (shown == EntityAvatar.MERCURY) {
-                if (p.spray > 0) {
-                    if (state == EntityState.SUMMON) ring.spray(p.spray, 190.0, 260.0, 17.0) else ring.spray(p.spray, 130.0, 70.0, 10.0)
-                }
-                if (p.beat) ring.beat(t)
-                ring.lean(p.leanAt, p.lean * LEAN_PX)
-                ring.update(t, p.breath, p.tension, p.sync, false, 0.0, 0.0)
-                frame.fade = p.presence; frame.zoom = p.zoom * ZOOM; frame.veil = p.veil
-                frame.put(ring, Design.accent(0))
-            } else {
-                val l = look; val d = drawn
-                if (l != null && d != null) {
-                    val dt = (t - lastT).coerceIn(0.0, 0.1)
+            synchronized(lock) {
+                if (!ferro) {
                     val seen = head.read()
-                    gaze.step(t, dt, if (seen) head.x else null, if (seen) head.y else null, Gaze.DIST_M,
+                    gaze.step(t, (t - gazeT).coerceIn(0.0, 0.1), if (seen) head.x else null, if (seen) head.y else null, Gaze.DIST_M,
                         if (p.lean > 0.2) p.leanAt else Double.NaN)
-                    l.step(p, gaze, t, dt, values)
-                    d.put(values)
                 }
+                gazeT = t
+                pose = p
+                if (p.beat) pendingBeat = true
+                pendingSpray += p.spray
             }
-            lastT = t
             cap?.step(t, p.presence)
             tick()
         }
+    }
+    private var gazeT = 0.0
+
+    /** On the GL thread, right before each frame: the god (or Mercury) posed for now, into its frame. */
+    private fun drive() = synchronized(lock) {
+        val p0 = pose ?: return@synchronized
+        val t = now()
+        val dt = (t - lastT).coerceIn(0.0, 0.1)
+        lastT = t
+        val p = if (pendingBeat || pendingSpray > 0 || p0.beat || p0.spray > 0) p0.copy(beat = pendingBeat, spray = pendingSpray) else p0
+        pendingBeat = false; pendingSpray = 0
+        if (ferro) mercury(p, t, dt)
+        else {
+            val l = look; val d = drawn
+            if (l != null && d != null) { l.step(p, gaze, t, dt, values); d.put(values) }
+        }
+    }
+
+    /** Mercury ([MercuryLook]) posed for now, into its frame. */
+    private fun mercury(p: EntityMotion.Pose, t: Double, dt: Double) {
+        val m = merc
+        m.step(p, t, dt)
+        frame.fade = p.presence; frame.veil = p.veil
+        frame.zoom = p.zoom * ZOOM * m.zoom.toFloat()
+        frame.cy = CY - m.lift.toFloat()
+        frame.put(m.ring, Design.accent(0))
     }
 
     private fun tick() {
@@ -186,12 +236,16 @@ object EntityStage {
         Choreographer.getInstance().postFrameCallback(onFrame)
     }
 
-    private fun attach(ctx: Context): Boolean {
-        if (!can(ctx)) { lastError = "no overlay permission"; AgentLog.add("entity: no overlay permission"); return false }
+    private fun attach(ctx0: Context): Boolean {
+        val box = container
+        // inside the phone's screen: its views belong to that activity's context
+        val ctx = box?.context ?: ctx0
+        if (!can(ctx)) { lastError = "no overlay permission"; SceneHost.current.log("entity: no overlay permission"); return false }
         val w = ctx.getSystemService(WindowManager::class.java)
         val dm = android.util.DisplayMetrics()
         @Suppress("DEPRECATION") w.defaultDisplay.getRealMetrics(dm)
-        val s = maxOf(dm.widthPixels, dm.heightPixels) / Design.W
+        val boxW = box?.width?.takeIf { it > 0 }
+        val s = (boxW ?: maxOf(dm.widthPixels, dm.heightPixels)) / Design.W
         frame.cx = Design.W / 2; frame.cy = CY
         frame.fade = 0f; frame.veil = 0f; frame.zoom = EntityMotion.ZOOM_FROM.toFloat() * ZOOM
         val failing = { main.post { lastError = "avatar frames failing"; set(EntityState.DISMISS) }; Unit }
@@ -203,14 +257,28 @@ object EntityStage {
             // drawn at the design size, scaled up by the display hardware: on a 1080p panel the shader
             // costs 2.25x less (15 fps at 1080p on p1 with the body lab running) and the projector
             // softens the difference away
-            if (dm.widthPixels > Design.W) holder.setFixedSize(Design.W.toInt(), Design.H.toInt())
-            setZOrderOnTop(true)
+            if ((boxW ?: dm.widthPixels) > Design.W) holder.setFixedSize(Design.W.toInt(), Design.H.toInt())
+            // over every app on the wall; inside the phone's screen, under its own buttons
+            setZOrderOnTop(box == null)
             preserveEGLContextOnPause = false
             val d = drawn
-            setRenderer(if (d == null) FerroRenderer(frame, "entity mercury", failing) else AvatarRenderer(ctx, d, failing))
+            // a god whose shaders can't be read (a build without them) falls back to Mercury, never a crash
+            ferro = d == null
+            setRenderer(if (d == null) FerroRenderer(frame, "entity mercury", ::drive, failing)
+                else runCatching { AvatarRenderer(ctx, d, failing, ::drive) }.getOrElse { e ->
+                    SceneHost.current.caught("entity: ${shown.id} renderer", e); drawn = null; shown = EntityAvatar.MERCURY; ferro = true
+                    FerroRenderer(frame, "entity mercury", ::drive, failing)
+                })
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         }
         val c = Caption(ctx, s)
+        if (box != null) {
+            box.addView(v, android.widget.FrameLayout.LayoutParams(-1, -1))
+            box.addView(c, android.widget.FrameLayout.LayoutParams(-1, (CAPTION_H * s).toInt(), Gravity.BOTTOM))
+            gl = v; cap = c; inside = box; lastError = null
+            onStage = true; stageListener?.invoke()
+            return true
+        }
         return try {
             w.addView(v, params(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, Gravity.CENTER, "Polyorama entity"))
             w.addView(c, params(WindowManager.LayoutParams.MATCH_PARENT, (CAPTION_H * s).toInt(), Gravity.BOTTOM, "Polyorama entity caption"))
@@ -219,7 +287,7 @@ object EntityStage {
             true
         } catch (e: Exception) {
             lastError = "overlay refused: ${e.javaClass.simpleName}"
-            AgentLog.add("entity: overlay refused (${e.javaClass.simpleName}: ${e.message})")
+            SceneHost.current.log("entity: overlay refused (${e.javaClass.simpleName}: ${e.message})")
             runCatching { w.removeView(v) }; runCatching { w.removeView(c) }
             false
         }
@@ -233,13 +301,22 @@ object EntityStage {
     ).apply { gravity = g; title = name }
 
     private fun detach() {
+        inside?.let { box ->
+            gl?.let { it.onPause(); box.removeView(it) }
+            cap?.let { box.removeView(it) }
+            gl = null; cap = null; inside = null
+            if (onStage) { onStage = false; stageListener?.invoke() }
+            frame.hide(); drawn?.hide()
+            SceneHost.current.log("entity: gone")
+            return
+        }
         val w = wm ?: return
         gl?.let { it.onPause(); runCatching { w.removeView(it) } }
         cap?.let { runCatching { w.removeView(it) } }
         gl = null; cap = null; wm = null
         if (onStage) { onStage = false; stageListener?.invoke() }
         frame.hide(); drawn?.hide()
-        AgentLog.add("entity: gone")
+        SceneHost.current.log("entity: gone")
     }
 
     /** The one caption line: crossfades from the old text to the new over [Design.FOCUS_MS]. */
@@ -297,7 +374,6 @@ object EntityStage {
 
     private const val CY = 320f
     private const val ZOOM = 0.8f
-    private const val LEAN_PX = 34.0
     private const val CAPTION_H = 200f
 }
 
@@ -318,7 +394,7 @@ private class StageConfig(private val depth: Int, private val samples: Int) : GL
             return cs.filterNotNull().firstOrNull { get(it, EGL10.EGL_RED_SIZE) == 8 && get(it, EGL10.EGL_ALPHA_SIZE) == 8 } ?: cs[0]
         }
         val msaa = if (samples > 0) pick(samples) else null
-        AgentLog.add("entity: surface depth $depth, ${if (msaa != null) "${samples}x MSAA" else "no MSAA"}")
+        SceneHost.current.log("entity: surface depth $depth, ${if (msaa != null) "${samples}x MSAA" else "no MSAA"}")
         return msaa ?: pick(0) ?: throw IllegalArgumentException("no EGL config")
     }
 

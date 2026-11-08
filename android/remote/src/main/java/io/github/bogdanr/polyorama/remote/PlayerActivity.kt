@@ -34,6 +34,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.VideoView
 import io.github.bogdanr.polyorama.agent.mood.MoodDraw
+import io.github.bogdanr.polyorama.agent.scene.ArcheologyDraw
 import io.github.bogdanr.polyorama.agent.scene.CemeteryDraw
 import io.github.bogdanr.polyorama.agent.scene.GhostDraw
 import io.github.bogdanr.polyorama.agent.scene.Gl
@@ -86,10 +87,10 @@ class PlayerActivity : Activity() {
         const val SCENE = "scene"; const val VIDEO = "video"; const val ART = "art"; const val VISUAL = "visual"
 
         /** Built-in scenes the phone draws itself (the rest need the wall's photos, packs or camera). */
-        private val PHONE_SCENES = setOf("ghosts", "cemetery", "sun", "moon", "jungle", "varmints", "travellers")
+        private val PHONE_SCENES = setOf("ghosts", "cemetery", "sun", "moon", "jungle", "varmints", "travellers", "archeology")
 
         /** Wall-only scene ids, whatever their kind says. */
-        private val WALL_ONLY = setOf("gallery", "constellation", "archeology", "video", "music", "embers", "skin", "crescendo")
+        private val WALL_ONLY = setOf("gallery", "constellation", "video", "music", "embers", "skin", "crescendo")
 
         /** Can the phone play this catalogue item? Built-in scenes it draws, any mood pack, the playlist. */
         fun canPlay(item: JSONObject): Boolean {
@@ -112,6 +113,33 @@ class PlayerActivity : Activity() {
         // Design: short ease-out, never a single-frame change.
         private const val FADE_MS = 220L
         private const val MIC_REQUEST = 41
+        /** The music visuals kept on the phone (`files/visuals`), so they play while the walls are off. */
+        fun visualsDir(ctx: Context) = File(ctx.applicationContext.filesDir, "visuals").apply { mkdirs() }
+
+        @Volatile private var keeping = false
+
+        /**
+         * Keeps every visual of the walls on the phone, quietly, one at a time (a preset is a few
+         * KB): the Library's visuals then play on the phone with the projectors off.
+         */
+        fun keepVisuals(ctx: Context, files: List<String>) {
+            if (keeping || Net.offline) return
+            keeping = true
+            Thread({
+                try {
+                    val dir = visualsDir(ctx)
+                    for (f in files) {
+                        if (Net.offline) break
+                        val out = File(dir, f.substringAfterLast('/'))
+                        if (out.isFile) continue
+                        val b = Net.bytes("/api/music/file?path=${URLEncoder.encode(f, "UTF-8")}") ?: continue
+                        val tmp = File(dir, out.name + ".tmp")
+                        tmp.writeBytes(b); tmp.renameTo(out)
+                    }
+                } catch (e: Exception) { } finally { keeping = false }
+            }, "keep-visuals").apply { isDaemon = true; priority = Thread.MIN_PRIORITY; start() }
+        }
+
         /** How many of the wall's visuals a swipe steps through (the chosen one first). */
         private const val VISUALS_KEPT = 24
     }
@@ -136,6 +164,7 @@ class PlayerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Net.keepIn(this)
         kind = intent.getStringExtra(KIND) ?: SCENE
         itemId = intent.getStringExtra(ID).orEmpty()
         title = intent.getStringExtra(TITLE).orEmpty()
@@ -319,15 +348,17 @@ class PlayerActivity : Activity() {
 
     private fun startScene() {
         settings = intent.getStringExtra(SETTINGS)?.let { s -> JSONObject(s).let { o -> o.keys().asSequence().associateWith { o.optString(it) } } } ?: emptyMap()
-        val units = RoomModel.units().sortedBy { it.num("wall") }
+        // While the projectors are off: the room's walls as last seen.
+        val units = RoomModel.units().ifEmpty { RoomModel.keptUnits() }.sortedBy { it.num("wall") }
         wallNames = units.map { it.str("name").ifEmpty { "Wall ${it.num("wall") + 1}" } }.ifEmpty { listOf("Wall 1", "Wall 2", "Wall 3") }
         wallUnits = units.map { it.str("unit") to it.num("wall") }.ifEmpty { listOf("" to 0, "" to 1, "" to 2) }
         // The phone shows the wall the remote keys go to first: the one people are looking at.
-        wall = RoomModel.units().sortedBy { it.num("wall") }.indexOfFirst { it.num("wall") == RoomModel.targetWall() }.coerceAtLeast(0)
+        wall = units.indexOfFirst { it.num("wall") == RoomModel.targetWall() }.coerceAtLeast(0)
         seed = Random.nextLong() and 0xFFFF_FFFFL
         t0Ms = System.currentTimeMillis()
         SceneHost.current = PhoneSceneHost
         if (itemId == "jungle") PhoneSceneHost.startFlora(this)
+        if (itemId == "archeology") PhoneSceneHost.startArch(this)
         val v = GLSurfaceView(this).apply {
             setEGLContextClientVersion(3)
             setEGLConfigChooser(8, 8, 8, 0, 16, 0)
@@ -345,7 +376,7 @@ class PlayerActivity : Activity() {
             // Drawn only after this answer (or its failure): a drawer lays out from these once.
             r?.optJSONObject("host")?.let { h -> for (k in h.keys()) PhoneSceneHost.settings[k] = h.optString(k) }
             r?.optJSONObject("pictures")?.let { p -> pictures = p; roomOrder() }
-            if (r != null && r.str("scene") == itemId && r.optBoolean("running", false)) {
+            if (r != null && !Net.offline && r.str("scene") == itemId && r.optBoolean("running", false)) {
                 seed = r.optLong("seed", seed)
                 t0Ms = r.optLong("t0_ms", t0Ms)
                 r.optJSONObject("settings")?.let { o -> settings = o.keys().asSequence().associateWith { o.optString(it) } }
@@ -362,7 +393,8 @@ class PlayerActivity : Activity() {
      */
     private fun sceneState(units: List<String>, first: JSONObject?, done: (JSONObject?) -> Unit) {
         if (units.isEmpty()) { done(first); return }
-        Net.get(Net.relay(units[0], "/api/scene")) { r ->
+        // Kept: the room's layout and the drawers' settings are there when the walls are off.
+        Net.getKept(Net.relay(units[0], "/api/scene")) { r ->
             // A wall that knows `pictures` runs this app's scene code: its settings name the options
             // the phone's drawers know (an older or newer wall may name them differently).
             if (r != null && r.has("pictures")) done(r) else sceneState(units.drop(1), first ?: r, done)
@@ -374,7 +406,7 @@ class PlayerActivity : Activity() {
         say(getString(R.string.player_loading))
         io.execute {
             val cache = File(cacheDir, "moods/$itemId.zip")
-            val bytes = Net.bytes("/api/moods/pack?id=${enc(itemId)}")?.also { b ->
+            val bytes = (if (Net.offline) null else Net.bytes("/api/moods/pack?id=${enc(itemId)}"))?.also { b ->
                 try { cache.parentFile?.mkdirs(); cache.writeBytes(b) } catch (_: Exception) {}
             } ?: cache.takeIf { it.isFile }?.readBytes()
             val pack = try { bytes?.let { MoodPack.unzip(it) } } catch (e: Exception) { null }
@@ -486,6 +518,7 @@ class PlayerActivity : Activity() {
                 "jungle" -> FloraDraw(this@PlayerActivity)
                 "varmints" -> VarmintsDraw(this@PlayerActivity)
                 "travellers" -> TravellersDraw()
+                "archeology" -> ArcheologyDraw(this@PlayerActivity)
                 else -> MoodDraw(this@PlayerActivity)
             }
         }.also { if (made.add(it)) it.created() }
@@ -621,10 +654,10 @@ class PlayerActivity : Activity() {
             leftMargin = T.dp(this@PlayerActivity, 24f); bottomMargin = T.dp(this@PlayerActivity, 16f)
         })
         say(getString(R.string.player_loading))
-        Net.get("/api/art/${enc(itemId)}") { r ->
+        Net.getKept("/api/art/${enc(itemId)}") { r ->
             // The collection file is the pack itself (JSON); parse it the way the walls do.
             val p = r?.let { ArtPack.parse(it.toString()).first }
-            if (p == null || p.items.isEmpty()) { say(getString(R.string.player_need_wall)); return@get }
+            if (p == null || p.items.isEmpty()) { say(getString(R.string.player_need_wall)); return@getKept }
             say(null)
             art = p
             work = 0
@@ -640,7 +673,8 @@ class PlayerActivity : Activity() {
         paintDots(p.items.size, work, "")
         val key = it.key
         io.execute {
-            val bytes = Net.bytes("/api/art/img/$key?fetch=1")
+            // The wall's copy; while the walls are off, the work from its own address (kept too).
+            val bytes = Net.bytesKept("/api/art/img/$key?fetch=1") ?: Net.webKept(it.url)
             val bmp: Bitmap? = bytes?.let { b -> BitmapFactory.decodeByteArray(b, 0, b.size) }
             main.post { if (!isFinishing && art?.items?.getOrNull(work)?.key == key) picture.setImageBitmap(bmp) }
         }
@@ -663,20 +697,22 @@ class PlayerActivity : Activity() {
         v.start(viz)
         vizView = v
         stage.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        Net.get("/api/music") { r ->
+        Net.getKept("/api/music") { r ->
             // The chosen visual first, then the rest of the wall's visuals (a swipe steps through).
             val files = r?.optJSONArray("visuals")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.str("file") } }.orEmpty()
             val order = listOf(itemId) + files.filter { it != itemId }
             io.execute {
                 // The chosen visual first and at once; then a few more of the wall's for the swipe
-                // (kept in the cache, fetched again only when missing).
-                val dir = File(cacheDir, "visuals").apply { mkdirs() }
-                for ((i, f) in order.take(VISUALS_KEPT).withIndex()) {
+                // (kept on the phone, fetched again only when missing; the walls off: the kept ones).
+                val dir = visualsDir(this)
+                var added = 0
+                for (f in order.take(VISUALS_KEPT)) {
                     if (isFinishing) break
                     val out = File(dir, f.substringAfterLast('/'))
-                    if (!out.isFile) Net.bytes("/api/music/file?path=${enc(f)}")?.let { out.writeBytes(it) }
-                    if (out.isFile) viz.addPreset(out.absolutePath)
-                    if (i == 0) { viz.lock(true); viz.select(0) }
+                    if (!out.isFile && !Net.offline) Net.bytes("/api/music/file?path=${enc(f)}")?.let { out.writeBytes(it) }
+                    if (!out.isFile) { if (f == itemId) main.post { say(getString(R.string.player_need_wall)) }; continue }
+                    viz.addPreset(out.absolutePath)
+                    if (added++ == 0) { viz.lock(true); viz.select(0) }
                 }
             }
         }
@@ -744,6 +780,18 @@ object PhoneSceneHost : SceneHost {
         if (floraStore == null) floraStore = io.github.bogdanr.polyorama.agent.scene.flora.FloraStore(ctx.applicationContext).also { it.start() }
     }
     override val flora get() = floraStore
+
+    @Volatile private var archStore: io.github.bogdanr.polyorama.agent.archeology.ArchStore? = null
+
+    /**
+     * Archaeology: the published catalog and the artefacts' packs, fetched by the phone straight
+     * from the Polyorama bucket (the same store and checks as a wall), only the ones it shows.
+     */
+    @Synchronized fun startArch(ctx: Context) {
+        if (archStore == null) archStore = io.github.bogdanr.polyorama.agent.archeology.ArchStore(ctx.applicationContext,
+            firstFetchAfterMs = 0, prefetchAhead = false).also { it.start() }
+    }
+    override val arch: SceneHost.ArchSource? get() = archStore
 
     override fun mood(id: String): MoodPack? = packs[id]
     override fun setting(key: String): String? = settings[key]

@@ -27,6 +27,11 @@ object RoomModel {
     var media: JSONObject? = null; private set
     /** False after a room poll got no answer from any wall (the connection banner). */
     var connected = true; private set
+    /**
+     * No wall answers and the Library comes from the phone's own copy (owner 2026-11-08): what can
+     * play on the phone plays there on a tap, the rest says it needs the projectors.
+     */
+    val offline: Boolean get() = !connected
     /** True once the first room answer arrived (before that the tabs show skeletons). */
     var loaded = false; private set
 
@@ -54,6 +59,9 @@ object RoomModel {
     fun start() {
         if (running) return
         running = true
+        // The Library at once from the copy kept last time; the walls' answer replaces it.
+        if (catalog == null) keptCatalog()?.let { catalog = it }
+        if (roomName.isEmpty()) Net.keptJson("/api/info")?.str("room_name")?.let { roomName = it }
         main.post(tick)
     }
 
@@ -72,6 +80,7 @@ object RoomModel {
     fun forget() {
         room = null; catalog = null; media = null; roomName = ""; loaded = false; connected = true
         walls.clear(); optimistic.clear()
+        Net.offline = false
     }
 
     private fun poll() {
@@ -80,9 +89,13 @@ object RoomModel {
         Net.get("/api/remote/room") { r ->
             inFlight = false
             if (r == null || !r.has("units")) {
+                Net.offline = true
+                if (catalog == null) keptCatalog()?.let { catalog = it }
                 if (connected) { connected = false; changed() }
                 return@get
             }
+            Net.offline = false
+            Net.keep("/api/remote/room", r.toString().toByteArray())
             connected = true
             loaded = true
             room = r
@@ -92,8 +105,9 @@ object RoomModel {
             if (catalog == null || run != lastRunning || now - lastCatalogMs > 20_000) {
                 lastRunning = run
                 lastCatalogMs = now
-                Net.get("/api/catalog") { c -> if (c != null) { catalog = c; changed() } }
-                Net.get("/api/info") { i -> i?.str("room_name")?.takeIf { it.isNotEmpty() }?.let { roomName = it; changed() } }
+                // In the phone's language: the settings' names and options come in the wall's words.
+                Net.getKept(catalogPath()) { c -> if (c != null) { catalog = c; changed() } }
+                Net.getKept("/api/info") { i -> i?.str("room_name")?.takeIf { it.isNotEmpty() }?.let { roomName = it; changed() } }
             }
             // An offline target would hold an IO thread for the whole timeout on every poll.
             val t = targetUnit()
@@ -117,6 +131,20 @@ object RoomModel {
                 changed()
             }
         }
+    }
+
+    private fun catalogPath() = "/api/catalog?lang=${java.util.Locale.getDefault().language}"
+
+    /** The kept catalogue, without what was running then (nothing runs while the walls are off). */
+    private fun keptCatalog(): JSONObject? = Net.keptJson(catalogPath())?.also { c ->
+        c.remove("running")
+        c.optJSONArray("items")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.remove("running") }
+    }
+
+    /** The room's walls as last seen (the phone player lays a scene out by them while they are off). */
+    fun keptUnits(): List<JSONObject> {
+        val a = Net.keptJson("/api/remote/room")?.optJSONArray("units") ?: return emptyList()
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.sortedBy { it.num("wall", 0) }
     }
 
     // ---- reading -------------------------------------------------------------------------------
@@ -153,7 +181,7 @@ object RoomModel {
         return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
     }
 
-    fun runningId(): String? = room?.str("running")?.ifEmpty { null }
+    fun runningId(): String? = if (offline) null else room?.str("running")?.ifEmpty { null }
 
     /**
      * The room's favourites (phone UI plan v5): refs `item:<id>`, `art:<slot>`, `visual:<file>`,

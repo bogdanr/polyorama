@@ -85,7 +85,8 @@ find "$tp/projectm/src/sdl-test-ui" -type f ! -name CMakeLists.txt -delete
 # batched custom-shape draws + orphaned buffer uploads (5-10x less CPU on shape-heavy presets
 # on Mali; upstream sends one tiny glBufferSubData + draw per shape instance). 0002: output target
 # and size (projectm_hy300_set_output): presets render at a small window size and the final copy
-# upscales (bilinear) into the real surface, no extra pass.
+# upscales (bilinear) into the real surface, no extra pass. 0004: the idle preset is black (no
+# projectM logo before the chosen preset or on an empty playlist).
 for p in "$here"/tools/patches/projectm-*.patch; do
   [ -e "$p" ] || continue
   patch -s -p1 -d "$tp/projectm" < "$p" || { echo "patch failed: $p (rebase it on the new pin)"; exit 1; }

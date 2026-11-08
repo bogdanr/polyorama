@@ -1,12 +1,9 @@
 package io.github.bogdanr.polyorama.agent.entity
 
+import io.github.bogdanr.polyorama.agent.scene.SceneHost
 import io.github.bogdanr.polyorama.core.entity.EntityAvatar
-import io.github.bogdanr.polyorama.agent.AgentLog
-import io.github.bogdanr.polyorama.agent.AgentService
-import io.github.bogdanr.polyorama.agent.Json
-import io.github.bogdanr.polyorama.agent.R
-import io.github.bogdanr.polyorama.agent.kinect.KinectLink
-import io.github.bogdanr.polyorama.agent.kinect.RoomSound
+import android.content.Context
+import io.github.bogdanr.polyorama.scenes.R
 import io.github.bogdanr.polyorama.core.entity.Endpointer
 import io.github.bogdanr.polyorama.core.entity.SentenceSplit
 import java.text.SimpleDateFormat
@@ -27,11 +24,27 @@ import kotlin.concurrent.thread
  * Half duplex: what the microphone hears while it speaks is ignored (its own voice).
  * The conversation lives only while the entity is on the wall: nothing is stored.
  */
-class Entity(private val svc: AgentService) {
-    val key = FonoKey(svc)
+/**
+ * What the entity needs from the device it runs on (shared by the wall and the phone, plan phone-ui
+ * v5 round 2): the room's settings, a name for its conversations, and a microphone.
+ */
+interface EntityHost {
+    /** A cluster setting: `fono_url`, `entity_avatar`, `tz`; null = unset or unknown here. */
+    fun setting(key: String): String?
+    /** This device in fono's conversation ids. */
+    val deviceId: String
+    /**
+     * Opens the microphone: 16 kHz mono PCM into [sink] (any thread); [from] names where it comes
+     * from (`kinect`, `builtin`, `phone`…). Closing it stops it.
+     */
+    fun openMic(sink: (ShortArray, Int) -> Unit, from: (String) -> Unit): AutoCloseable
+}
+
+class Entity(private val ctx: Context, private val host: EntityHost) {
+    val key = FonoKey(ctx)
     /** fono found on the LAN, used while the `fono_url` setting is empty (owner 2026-11-06). */
-    val finder = FonoFinder(svc).also { it.start() }
-    private fun urls(): List<String> = Fono.urlsOf(svc.store.effectiveCluster(SETTING)).ifEmpty { finder.httpUrls() }
+    val finder = FonoFinder(ctx).also { it.start() }
+    private fun urls(): List<String> = Fono.urlsOf(host.setting(SETTING)).ifEmpty { finder.httpUrls() }
     val fono = Fono(::urls, { key.get() })
     @Volatile private var lastWhere: String? = null
 
@@ -46,7 +59,7 @@ class Entity(private val svc: AgentService) {
             WyomingLink(Wyoming(hp[0], hp.getOrNull(1)?.toIntOrNull() ?: 10300))
         }
     }
-    private val voice = EntityVoice(svc)
+    private val voice = EntityVoice(ctx)
     private val busy = AtomicBoolean(false)
     @Volatile private var stopAsked = false
     @Volatile private var lastError: String? = null
@@ -54,14 +67,14 @@ class Entity(private val svc: AgentService) {
     @Volatile private var micFrom: String? = null
 
     /** Starts a conversation ([first] = a typed first request instead of listening). False if one runs. */
-    fun start(first: String? = null, by: String = "api"): Boolean {
+    fun start(first: String? = null, by: String = "api", avatar: EntityAvatar? = null): Boolean {
         if (!busy.compareAndSet(false, true)) return false
         stopAsked = false
-        AgentLog.add("entity: summoned by $by")
+        SceneHost.current.log("entity: summoned by $by")
         thread(name = "entity", isDaemon = true) {
-            try { session(first) } catch (t: Throwable) {
+            try { session(first, avatar ?: avatar()) } catch (t: Throwable) {
                 lastError = "${t.javaClass.simpleName}: ${t.message}"
-                AgentLog.add("entity: failed: $lastError")
+                SceneHost.current.log("entity: failed: $lastError")
             } finally {
                 voice.release(); EntityStage.dismiss(); busy.set(false)
             }
@@ -73,32 +86,38 @@ class Entity(private val svc: AgentService) {
 
     val active get() = busy.get()
 
-    fun statusJson(): Json.Obj = Json.obj(
+    fun statusJson(): Map<String, Any?> = linkedMapOf(
         "state" to EntityStage.state.id,
         "active" to busy.get(),
         "configured" to (link() != null),
-        "urls" to Fono.urlsOf(svc.store.effectiveCluster(SETTING)).size,
-        "found" to finder.list().map { Json.obj("url" to it.url, "name" to it.name, "version" to it.version, "wyoming" to it.wyoming) },
+        "urls" to Fono.urlsOf(host.setting(SETTING)).size,
+        // what a phone needs to reach the same fono (an address, never the key) and speak the same
+        "fono_url" to host.setting(SETTING),
+        "tz" to host.setting("tz"),
+        // the room's avatar, and the ones there are (the phone's picker)
+        "avatar" to avatar().id,
+        "avatars" to EntityAvatar.ids,
+        "found" to finder.list().map { mapOf("url" to it.url, "name" to it.name, "version" to it.version, "wyoming" to it.wyoming) },
         "url_in_use" to lastWhere,
         "key_set" to key.isSet,
         "key_hint" to key.hint,
         "mic" to micFrom,
         "last_error" to lastError,
-        "last_ms" to Json.obj(*lastTimings.toList().toTypedArray()),
+        "last_ms" to lastTimings,
     )
 
     // ---- one conversation -------------------------------------------------------------------------
 
     private class Mic(val stream: AutoCloseable, val q: LinkedBlockingQueue<ShortArray>, val open: AtomicBoolean)
 
-    private fun session(first: String?) {
-        EntityStage.summon(svc, avatar())
+    private fun session(first: String?, avatar: EntityAvatar) {
+        EntityStage.summon(ctx, avatar)
         // just after a start the LAN may not have answered yet
         var found = link()
         if (found == null) repeat(6) { if (found == null) { Thread.sleep(500); found = link() } }
         val fono = found ?: run { sayError(R.string.entity_err_setup); return }
         lastWhere = fono.where
-        val conversation = "polyorama-" + svc.store.unitId + "-" + System.currentTimeMillis()
+        val conversation = "polyorama-" + host.deviceId + "-" + System.currentTimeMillis()
         voice.hold()
         val history = ArrayList<Pair<String, String>>()
         val mic = openMic()
@@ -121,7 +140,7 @@ class Entity(private val svc: AgentService) {
                 } else EntityStage.think()
                 val text: String = request
                 EntityStage.heard(text)
-                AgentLog.add("entity: heard ${text.length} chars")
+                SceneHost.current.log("entity: heard ${text.length} chars")
                 if (isGoodbye(text)) break
                 history += "user" to text
                 val reply = answer(fono, history, conversation, tm) ?: break
@@ -185,11 +204,8 @@ class Entity(private val svc: AgentService) {
         val q = LinkedBlockingQueue<ShortArray>()
         val open = AtomicBoolean(false)
         val s = runCatching {
-            RoomSound.stream(svc, { pcm, n -> if (open.get()) q.offer(pcm.copyOf(n)) }) { st, from ->
-                micFrom = when (from) { is RoomSound.From.Own -> "kinect"; is RoomSound.From.Member -> "kinect:${from.name}"
-                    is RoomSound.From.Builtin -> "builtin"; is RoomSound.From.Nobody -> "none" } + if (st != KinectLink.AudioState.LIVE) " (${st.name.lowercase()})" else ""
-            }
-        }.getOrElse { AgentLog.add("entity: no microphone (${it.message})"); return null }
+            host.openMic({ pcm, n -> if (open.get()) q.offer(pcm.copyOf(n)) }) { micFrom = it }
+        }.getOrElse { SceneHost.current.log("entity: no microphone (${it.message})"); return null }
         return Mic(s, q, open)
     }
 
@@ -232,15 +248,15 @@ class Entity(private val svc: AgentService) {
     // ---- helpers ------------------------------------------------------------------------------------
 
     private fun sayError(id: Int) {
-        val text = svc.getString(id)
+        val text = ctx.getString(id)
         EntityStage.think(); EntityStage.says(text)
         Thread.sleep(2600)
     }
 
-    private fun fail(e: Exception) { lastError = e.message; AgentLog.add("entity: ${e.message}") }
+    private fun fail(e: Exception) { lastError = e.message; SceneHost.current.log("entity: ${e.message}") }
 
     private fun systemPrompt(): String {
-        val tz = svc.store.effectiveCluster("tz")?.let { TimeZone.getTimeZone(it) } ?: TimeZone.getDefault()
+        val tz = host.setting("tz")?.let { TimeZone.getTimeZone(it) } ?: TimeZone.getDefault()
         val now = SimpleDateFormat("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH).apply { timeZone = tz }.format(Date())
         return "You are the entity: a calm, warm voice that appears on a wall projector (Polyorama) when someone calls it. " +
             "Answer in the language you are spoken to (Romanian or English), in one to three short spoken sentences of plain prose: " +
@@ -257,7 +273,7 @@ class Entity(private val svc: AgentService) {
     }
 
     /** Who appears (setting `entity_avatar`, plan entity-v1 E5). */
-    fun avatar(): EntityAvatar = EntityAvatar.of(svc.store.effectiveCluster(AVATAR))
+    fun avatar(): EntityAvatar = EntityAvatar.of(host.setting(AVATAR))
 
     companion object {
         const val SETTING = "fono_url"

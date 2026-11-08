@@ -35,28 +35,45 @@ class Rig(val model: GodModel) {
         System.arraycopy(model.rest, 0, local, 0, n * 10)
     }
 
-    /** The animation at [t] s (wraps; frames blended, rotations by nlerp) into [out] (n x 10). */
+    /**
+     * The animation at [t] s (wraps) into [out] (n x 10): a Catmull-Rom spline through the frames
+     * (rotations in one hemisphere, then normalised), so speed changes smoothly across the keys: a
+     * line from key to key turns its corners every 1/fps s, which reads as a stutter (owner
+     * 2026-11-07, the Eternal packed at 15 fps).
+     */
     fun sample(t: Double, out: FloatArray = local) {
         val f = model.frames
         System.arraycopy(model.rest, 0, out, 0, n * 10)
         if (f < 1 || model.channels == 0) return
         val x = ((t * model.fps) % f + f) % f
-        val f0 = floor(x).toInt() % f; val f1 = (f0 + 1) % f; val k = (x - floor(x)).toFloat()
-        val a = f0 * model.channels; val b = f1 * model.channels; val d = model.frameData
+        val f1 = floor(x).toInt() % f; val f2 = (f1 + 1) % f; val f0 = (f1 + f - 1) % f; val f3 = (f1 + 2) % f
+        val k = (x - floor(x)).toFloat()
+        // the spline's weights for the four keys around [k]
+        val k2 = k * k; val k3 = k2 * k
+        val w0 = -0.5f * k3 + k2 - 0.5f * k
+        val w1 = 1.5f * k3 - 2.5f * k2 + 1f
+        val w2 = -1.5f * k3 + 2f * k2 + 0.5f * k
+        val w3 = 0.5f * k3 - 0.5f * k2
+        val a0 = f0 * model.channels; val a1 = f1 * model.channels; val a2 = f2 * model.channels; val a3 = f3 * model.channels
+        val d = model.frameData
         for (i in 0 until n) {
             val tr = model.track[i].toInt()
             if (tr == 0) continue
             var c = col[i]; val o = i * 10
-            if (tr and 1 != 0) { for (j in 0..2) out[o + j] = d[a + c + j] + (d[b + c + j] - d[a + c + j]) * k; c += 3 }
+            if (tr and 1 != 0) { for (j in 0..2) out[o + j] = w0 * d[a0 + c + j] + w1 * d[a1 + c + j] + w2 * d[a2 + c + j] + w3 * d[a3 + c + j]; c += 3 }
             if (tr and 2 != 0) {
-                val dot = d[a + c] * d[b + c] + d[a + c + 1] * d[b + c + 1] + d[a + c + 2] * d[b + c + 2] + d[a + c + 3] * d[b + c + 3]
-                val s = if (dot < 0) -1f else 1f
-                for (j in 0..3) out[o + 3 + j] = d[a + c + j] + (s * d[b + c + j] - d[a + c + j]) * k
+                // each key in the hemisphere of the one before it
+                val s0 = if (dot4(d, a0 + c, a1 + c) < 0) -1f else 1f
+                val s2 = if (dot4(d, a2 + c, a1 + c) < 0) -1f else 1f
+                val s3 = if (dot4(d, a3 + c, a2 + c) * s2 < 0) -1f else 1f
+                for (j in 0..3) out[o + 3 + j] = w0 * s0 * d[a0 + c + j] + w1 * d[a1 + c + j] + w2 * s2 * d[a2 + c + j] + w3 * s3 * d[a3 + c + j]
                 norm4(out, o + 3); c += 4
             }
-            if (tr and 4 != 0) { for (j in 0..2) out[o + 7 + j] = d[a + c + j] + (d[b + c + j] - d[a + c + j]) * k }
+            if (tr and 4 != 0) { for (j in 0..2) out[o + 7 + j] = w0 * d[a0 + c + j] + w1 * d[a1 + c + j] + w2 * d[a2 + c + j] + w3 * d[a3 + c + j] }
         }
     }
+
+    private fun dot4(d: FloatArray, a: Int, b: Int) = d[a] * d[b] + d[a + 1] * d[b + 1] + d[a + 2] * d[b + 2] + d[a + 3] * d[b + 3]
 
     /** The cycle's mean pose (every frame averaged; for a walk, a stand) into [out]. */
     fun mean(out: FloatArray) {
@@ -185,7 +202,7 @@ class Rig(val model: GodModel) {
     private fun len(x: Float, y: Float, z: Float) = sqrt(x * x + y * y + z * z)
 
     companion object {
-        const val MAX_TURNS = 16
+        const val MAX_TURNS = 32
 
         private fun norm4(a: FloatArray, o: Int) {
             val l = sqrt(a[o] * a[o] + a[o + 1] * a[o + 1] + a[o + 2] * a[o + 2] + a[o + 3] * a[o + 3]).coerceAtLeast(1e-9f)

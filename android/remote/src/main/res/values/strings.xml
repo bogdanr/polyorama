@@ -368,6 +368,9 @@
     <string name="lib_on">On</string>
     <!-- Play on this phone (phone-ui v5 round 2) -->
     <string name="lib_watch_on_phone">Play on this phone</string>
+    <string name="lib_needs_walls">Needs the projectors on</string>
+    <string name="lib_nothing_yet">Nothing here yet</string>
+    <string name="lib_gallery_phone_art_only">On the phone the Gallery shows art collections; photos play on the walls</string>
     <string name="player_close">Close</string>
     <string name="player_on_phone">On this phone</string>
     <string name="player_same_as_walls">Same as the walls</string>
@@ -376,4 +379,38 @@
     <string name="player_no_clips">The video playlist is empty.</string>
     <string name="player_walls_failed">Couldn\'t start it on the walls</string>
     <string name="player_no_mic">No microphone: the visual moves on its own</string>
+    <string name="instrument_perf_compose">Compose</string>
+    <string name="instrument_perf_whole_phrase">Whole phrase</string>
+    <string name="instrument_perf_repeat_selection">Loop %1$s</string>
+    <string name="instrument_perf_next_bar">Next bar</string>
+    <string name="instrument_perf_loop_active">Loop active</string>
+    <string name="instrument_perf_whole_phrase_active">Full phrase</string>
+    <string name="instrument_perf_copy_variant">Copy variation</string>
+    <string name="instrument_perf_replace_variant">Replace variation %1$s?</string>
+    <string name="instrument_perf_replace">Replace</string>
+    <string name="instrument_perf_has_notes">Contains notes</string>
+    <string name="instrument_perf_empty_variant">Empty</string>
+    <string name="instrument_perf_playing_variant">Current</string>
+    <string name="instrument_perf_variant_bars">%1$s bars</string>
+    <string name="instrument_perf_measure_gates">Measure arrangement</string>
+    <string name="instrument_perf_record_armed">Armed</string>
+    <!-- The entity on the phone (plan entity-v1) -->
+    <string name="lib_entity_who">Who comes</string>
+    <string name="lib_entity_where">Where</string>
+    <string name="lib_entity_this_phone">This phone</string>
+    <string name="lib_entity_phone_sub">Listens on the phone\'s microphone</string>
+    <string name="lib_entity_remote_tag">Remote</string>
+    <string name="lib_entity_on_now">On now</string>
+    <string name="entity_mercury">Mercury</string>
+    <string name="entity_red_eye">Red Eye</string>
+    <string name="entity_abyss">Abyss</string>
+    <string name="entity_eternal">The Eternal</string>
+    <string name="entity_visitor">The Visitor</string>
+    <string name="lib_entity_on">%1$s is on %2$s</string>
+    <string name="lib_entity_busy">%1$s is already on a wall</string>
+    <string name="lib_entity_ask_hint">Ask something (optional)</string>
+    <string name="lib_entity_setup">Its voice isn\'t set up yet: on the wall\'s web page, Room → The entity</string>
+    <string name="lib_entity_here">It is on %1$s now</string>
+    <string name="lib_entity_summon_on">Summon on %1$s</string>
+    <string name="lib_entity_dismiss">Send it away</string>
 </resources>

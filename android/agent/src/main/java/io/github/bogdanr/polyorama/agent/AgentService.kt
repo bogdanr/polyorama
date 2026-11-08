@@ -150,7 +150,7 @@ class AgentService : Service() {
     lateinit var immich: io.github.bogdanr.polyorama.agent.photos.ImmichService
         private set
     /** The entity (plan entity-v1): the voice assistant, made on first use. */
-    val entity by lazy { io.github.bogdanr.polyorama.agent.entity.Entity(this) }
+    val entity by lazy { io.github.bogdanr.polyorama.agent.entity.Entity(this, io.github.bogdanr.polyorama.agent.entity.AgentEntityHost(this)) }
 
     /** "Constelatia": stories, the song on the middle wall, the clock for the walls (life journey plan v4). */
     lateinit var journey: io.github.bogdanr.polyorama.agent.journey.JourneyService
@@ -169,7 +169,7 @@ class AgentService : Service() {
     /** Art collections and their offline copies (art gallery plan). */
     lateinit var art: io.github.bogdanr.polyorama.agent.gallery.ArtStore
     /** Archaeology packs on this unit (plan archeology v1). */
-    lateinit var arch: io.github.bogdanr.polyorama.agent.archeology.ArchStore
+    lateinit var arch: io.github.bogdanr.polyorama.agent.archeology.AgentArchStore
     lateinit var updater: io.github.bogdanr.polyorama.agent.update.Updater
         private set
     /** The Jungle's plant packs on this unit (plan flora-jungle v4, J13). */
@@ -425,7 +425,7 @@ class AgentService : Service() {
         moods = io.github.bogdanr.polyorama.agent.mood.MoodStore(this).also { it.start() }
         bootMark("moods = mood.MoodStore(this).also { it.s")
         art = io.github.bogdanr.polyorama.agent.gallery.ArtStore(this).also { it.start() }
-        arch = io.github.bogdanr.polyorama.agent.archeology.ArchStore(this).also { it.start() }
+        arch = io.github.bogdanr.polyorama.agent.archeology.AgentArchStore(this).also { it.start() }
         updater = io.github.bogdanr.polyorama.agent.update.Updater(this).also { it.start() }
         flora = io.github.bogdanr.polyorama.agent.scene.flora.FloraStore(this).also { it.start() }
         // the entity's model gods: the chosen avatar's pack, ahead of the first summon (plan entity-v1, E5b)

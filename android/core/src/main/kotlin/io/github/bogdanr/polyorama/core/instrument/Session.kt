@@ -48,6 +48,8 @@ data class Session(val name: String = "", val bpm: Int = 110, val grid: Int = 24
         require(name.length <= 80 && bpm in 40..240 && grid in listOf(0, 12, 24, 48, 96))
         require(parts.size == 4 && patterns.size == 8 && visual in listOf("structure", "strings", "constellation"))
     }
+    fun audible(part:Int)=if(parts.any { it.solo })parts[part].solo else !parts[part].muted
+    fun toggleSolo(part:Int):Session { val enable=!parts[part].solo || parts.count { it.solo }>1;return copy(parts=parts.mapIndexed { i,p ->p.copy(solo=enable && i==part) }) }
     fun noteTick(note: Note, pattern: Int): Int = if (grid == 0) note.tick % patterns[pattern].ticks
         else ((note.tick.toDouble() / grid).roundToInt() * grid) % patterns[pattern].ticks
 

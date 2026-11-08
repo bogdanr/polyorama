@@ -344,7 +344,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         }
         // The group actions are narrowed further: a phone may switch the walls on or off, identify
         // them, open the menu or start a scene — not run an arbitrary action from the catalogue.
-        if (r.path == "/api/actions/run" &&
+        if (io.github.bogdanr.polyorama.core.api.PhonePolicy.inner(r.path) == "/api/actions/run" && // relayed too
             !io.github.bogdanr.polyorama.core.api.PhonePolicy.mayRun(scope, r.args["id"].orEmpty())
         ) {
             return err("403 Forbidden", "this phone may not run '${r.args["id"].orEmpty()}'; " +
@@ -536,7 +536,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                     else -> err("400 Bad Request", "key=<the fono key> or clear=1")
                 }
             }
-            m == "POST" && p == "/api/entity/talk" -> ok("started" to svc.entity.start(q["text"]?.takeIf { it.isNotBlank() }, caller ?: "api"))
+            m == "POST" && p == "/api/entity/talk" -> ok("started" to svc.entity.start(q["text"]?.takeIf { it.isNotBlank() }, caller ?: "api",
+                q["avatar"]?.let { io.github.bogdanr.polyorama.core.entity.EntityAvatar.of(it) }))
             m == "POST" && p == "/api/entity/stop" -> { svc.entity.stop(); ok("ok" to true) }
             p == "/api/immich" || p.startsWith("/api/immich/") -> svc.immich.handle(m, p, q, caller)!!.let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body, o.type)
@@ -720,7 +721,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "POST" && p == "/api/apps/close" -> appsClose(q, caller ?: "api")
             m == "GET" && p == "/api/media" -> mediaJson(q)
             m == "POST" && p == "/api/media" -> mediaAction(q, caller ?: "api")
-            m == "GET" && p == "/api/catalog" -> ok(Json.write(catalogJson()) + "\n")
+            m == "GET" && p == "/api/catalog" -> ok(Json.write(catalogJson(q["lang"])) + "\n")
             m == "POST" && p == "/api/catalog/start" -> catalogStart(q, caller ?: "api")
             m == "POST" && p == "/api/catalog/stop" -> {
                 svc.catalog.stop(caller ?: "api")
@@ -2407,7 +2408,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
      * Everything that can be started, in the wall's own order: the moods, the items of each with
      * their remembered settings, what runs now, and this unit's app slots.
      */
-    private fun catalogJson(): Json.Obj {
+    private fun catalogJson(lang: String? = null): Json.Obj {
+        val words = wordsIn(lang)
         val v = svc.cluster.view()
         val prefs = svc.cluster.prefs
         val rows = Tiles.rows(svc, prefs, v.layout)
@@ -2424,7 +2426,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                     v.state.scene == def.id -> def.normalize(v.state.params)
                     else -> scenePrefs.params(def)
                 }
-                itemJson(card, Mood.values()[mood].id, i, def, params, running)
+                itemJson(card, Mood.values()[mood].id, i, def, params, running, words)
             }
         }
         return Json.obj(
@@ -2437,7 +2439,51 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         )
     }
 
-    private fun itemJson(card: Tiles.Card, mood: String, index: Int, def: SceneDef?, params: List<Int>, running: String?): Json.Obj {
+    /** The wall's words in [lang] (`?lang=` of a phone), else in the wall's own language. */
+    private fun wordsIn(lang: String?): android.content.Context {
+        if (lang.isNullOrEmpty() || lang !in setOf("en", "ro") || lang == io.github.bogdanr.polyorama.agent.scene.SceneText.lang(svc)) return svc
+        val conf = android.content.res.Configuration(svc.resources.configuration).apply { setLocale(java.util.Locale(lang)) }
+        return svc.createConfigurationContext(conf)
+    }
+
+    /**
+     * A setting as the remote shows it: the wall's own words for it and its options (artefact and
+     * collection titles from the published catalog, art collections, stories), only the options
+     * that hold something ([Scenes.skipOption]), and for an artefact the collections it is in, so
+     * the phone lists what the chosen collection has (phone-ui v5 round 2, owner 2026-11-08).
+     */
+    private fun settingJson(words: android.content.Context, def: SceneDef, s: io.github.bogdanr.polyorama.core.scene.Setting, value: String): Json.Obj {
+        val shown = s.options.filter { !Scenes.skipOption(def, s.key, it) && !emptySlot(def, s.key, it) }
+        val within = if (def.id == Scenes.ARCHEOLOGY.id && s.key == "item") {
+            val slotOf = io.github.bogdanr.polyorama.core.archeology.Artefacts.catalog.collections.associate { it.id to "k${it.slot}" }
+            Json.obj("key" to "collection", "of" to shown.associateWith { o ->
+                io.github.bogdanr.polyorama.core.archeology.Artefacts.itemOf(o)?.collections?.mapNotNull { slotOf[it] }.orEmpty()
+            })
+        } else null
+        return Json.obj("key" to s.key, "options" to s.options, "value" to value, "numeric" to s.numeric,
+            "name" to io.github.bogdanr.polyorama.agent.scene.SceneText.setting(words, def, s.key),
+            "shown" to shown,
+            "labels" to shown.associateWith { io.github.bogdanr.polyorama.agent.scene.SceneText.option(words, def, it) },
+            "within" to within)
+    }
+
+    /**
+     * A photo collection (`c1..c8`) nobody saved, or a story slot (`s1..s8`) with no story: the wall's
+     * strip names them "Collection 3" / "Story 3" so they can be filled from there; the phone
+     * lists only what holds something.
+     */
+    private fun emptySlot(def: SceneDef, key: String, o: String): Boolean = try {
+        when {
+            def.id == "gallery" && key == "collection" && o.matches(Regex("c[1-8]")) ->
+                svc.immich.book().slot(o)?.name.isNullOrBlank()
+            def.id == "constellation" && key == "story" && o.matches(Regex("s[1-8]")) ->
+                svc.journey.book().stories.getOrNull(o.drop(1).toInt() - 1) == null
+            else -> false
+        }
+    } catch (e: Exception) { false }
+
+    private fun itemJson(card: Tiles.Card, mood: String, index: Int, def: SceneDef?, params: List<Int>, running: String?,
+                         words: android.content.Context = svc): Json.Obj {
         val kind = when {
             card.action == Tiles.Action.APP_SLOT || card.action == Tiles.Action.ADD_APP -> "app"
             card.action == Tiles.Action.LIGHT -> "light"
@@ -2467,9 +2513,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             // Adult lock plan v3: the 18+ badge (the item is listed only while unlocked).
             "r18" to (kind == "scene" && AdultLabels.labelled(AdultLabels.scene(card.id))),
             "slot" to (if (card.slot >= 0) card.slot else null),
-            "settings" to def?.settings?.mapIndexed { i, s ->
-                Json.obj("key" to s.key, "options" to s.options, "value" to s.options[params.getOrElse(i) { s.default }], "numeric" to s.numeric)
-            },
+            "settings" to def?.settings?.mapIndexed { i, s -> settingJson(words, def, s, s.options[params.getOrElse(i) { s.default }]) },
         )
     }
 

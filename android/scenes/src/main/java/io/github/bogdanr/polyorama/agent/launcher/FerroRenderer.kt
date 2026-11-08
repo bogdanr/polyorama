@@ -1,11 +1,10 @@
 package io.github.bogdanr.polyorama.agent.launcher
 
+import io.github.bogdanr.polyorama.agent.scene.SceneHost
 import android.graphics.Color
 import android.opengl.GLES30.*
 import android.opengl.GLSurfaceView
 import android.os.SystemClock
-import io.github.bogdanr.polyorama.agent.AgentLog
-import io.github.bogdanr.polyorama.agent.CrashLog
 import io.github.bogdanr.polyorama.core.muse.FerroRing
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -100,7 +99,9 @@ class FerroFrame {
  *   droplet tips and a faint smoke around it.
  */
 /** [label] names it in the log; with a translucent surface, where nothing is drawn the wall shows through. */
-class FerroRenderer(private val frame: FerroFrame, private val label: String = "relax logogram", private val broken: () -> Unit) : GLSurfaceView.Renderer {
+/** [before] runs on the GL thread right before each frame (the entity's stage shapes the ring for the time it is drawn). */
+class FerroRenderer(private val frame: FerroFrame, private val label: String = "relax logogram", private val before: () -> Unit = {},
+                    private val broken: () -> Unit) : GLSurfaceView.Renderer {
     class Uploads {
         val prof: ByteBuffer = ByteBuffer.allocateDirect(FerroRing.N * 4).order(ByteOrder.nativeOrder())
         val drops = FloatArray(3 * FerroRing.MAX_DROPS)
@@ -143,11 +144,12 @@ class FerroRenderer(private val frame: FerroFrame, private val label: String = "
 
     override fun onDrawFrame(gl: GL10?) {
         try {
+            before()
             draw()
             fails = 0
         } catch (t: Throwable) {
             fails++
-            if (fails == 1 || fails % 100 == 0) CrashLog.caught("$label frame ($fails in a row)", t)
+            if (fails == 1 || fails % 100 == 0) SceneHost.current.caught("$label frame ($fails in a row)", t)
             runCatching { glClearColor(0f, 0f, 0f, up.veil); glClear(GL_COLOR_BUFFER_BIT) }
             if (fails == MAX_FAILS) broken()
         }
@@ -189,7 +191,7 @@ class FerroRenderer(private val frame: FerroFrame, private val label: String = "
         val now = SystemClock.elapsedRealtime()
         if (since == 0L) since = now
         if (now - since >= 10_000) {
-            if (logged++ < 3) AgentLog.add("$label: ${if (up.ink) "ink" else if (up.chrome) "chrome" else "ferrofluid"} ${frames * 1000 / (now - since)} fps")
+            if (logged++ < 3) SceneHost.current.log("$label: ${if (up.ink) "ink" else if (up.chrome) "chrome" else "ferrofluid"} ${frames * 1000 / (now - since)} fps")
             frames = 0; since = now
         }
     }

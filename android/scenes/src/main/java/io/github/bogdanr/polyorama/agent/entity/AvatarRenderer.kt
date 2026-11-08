@@ -1,11 +1,10 @@
 package io.github.bogdanr.polyorama.agent.entity
 
+import io.github.bogdanr.polyorama.agent.scene.SceneHost
 import android.content.Context
 import android.opengl.GLES30.*
 import android.opengl.GLSurfaceView
 import android.os.SystemClock
-import io.github.bogdanr.polyorama.agent.AgentLog
-import io.github.bogdanr.polyorama.agent.CrashLog
 import io.github.bogdanr.polyorama.agent.launcher.Design
 import io.github.bogdanr.polyorama.core.entity.AvatarGeometry
 import io.github.bogdanr.polyorama.core.entity.AvatarLook
@@ -47,7 +46,8 @@ class AvatarFrame(val look: AvatarLook) {
  * per pixel, the Mali-G31's budget). Per frame: the veil is cleared over the whole surface and the
  * avatar drawn only inside its box (scissor), premultiplied over the veil.
  */
-class AvatarRenderer(ctx: Context, private val frame: AvatarFrame, private val broken: () -> Unit) : GLSurfaceView.Renderer {
+/** [before] runs on the GL thread right before each frame (the stage poses the god for the time it is drawn). */
+class AvatarRenderer(ctx: Context, private val frame: AvatarFrame, private val broken: () -> Unit, private val before: () -> Unit = {}) : GLSurfaceView.Renderer {
     private val look = frame.look
     private val common = asset(ctx, "common")
     private val bakeSrc = asset(ctx, "bake")
@@ -250,11 +250,12 @@ class AvatarRenderer(ctx: Context, private val frame: AvatarFrame, private val b
 
     override fun onDrawFrame(gl: GL10?) {
         try {
+            before()
             draw()
             fails = 0
         } catch (t: Throwable) {
             fails++
-            if (fails == 1 || fails % 100 == 0) CrashLog.caught("$label frame ($fails in a row)", t)
+            if (fails == 1 || fails % 100 == 0) SceneHost.current.caught("$label frame ($fails in a row)", t)
             runCatching { glDisable(GL_SCISSOR_TEST); glClearColor(0f, 0f, 0f, veil()); glClear(GL_COLOR_BUFFER_BIT) }
             if (fails == MAX_FAILS) broken()
         }
@@ -312,7 +313,7 @@ class AvatarRenderer(ctx: Context, private val frame: AvatarFrame, private val b
         val now = SystemClock.elapsedRealtime()
         if (since == 0L) since = now
         if (now - since >= 10_000) {
-            if (logged++ < 3) AgentLog.add("$label: ${frames * 1000 / (now - since)} fps")
+            if (logged++ < 3) SceneHost.current.log("$label: ${frames * 1000 / (now - since)} fps")
             frames = 0; since = now
         }
     }
@@ -413,7 +414,7 @@ void main() {
         private fun asset(ctx: Context, name: String): String {
             if (ctx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
                 val f = java.io.File(ctx.filesDir, "entity/$name.glsl")
-                if (f.isFile) return f.readText().also { AgentLog.add("entity: shader $name from files (look-dev)") }
+                if (f.isFile) return f.readText().also { SceneHost.current.log("entity: shader $name from files (look-dev)") }
             }
             return ctx.assets.open("entity/$name.glsl").use { String(it.readBytes(), Charsets.UTF_8) }
         }

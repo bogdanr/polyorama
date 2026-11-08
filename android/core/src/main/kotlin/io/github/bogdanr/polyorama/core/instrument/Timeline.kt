@@ -14,6 +14,36 @@ class Timeline {
     var pattern = 0; private set
     var pending: Int? = null; private set
     var switchMs = Long.MAX_VALUE; private set
+    var loopFrom=0;private set
+    var loopTo=0;private set // exclusive; zero means whole pattern
+    private var nextFrom:Int?=null
+    private var nextTo=0
+    private var loopAt=Long.MAX_VALUE
+    fun loopState():Map<String,Any?> = mapOf("from" to loopFrom,"to" to loopTo,"pending_from" to nextFrom,"pending_to" to nextTo,"at_ms" to loopAt)
+    fun restoreLoop(raw:Map<*,*>?) {
+        loopFrom=(raw?.get("from") as? Number)?.toInt()?.coerceIn(0,7) ?:0
+        loopTo=(raw?.get("to") as? Number)?.toInt()?.coerceIn(0,8) ?:0
+        nextFrom=(raw?.get("pending_from") as? Number)?.toInt()?.coerceIn(0,7)
+        nextTo=(raw?.get("pending_to") as? Number)?.toInt()?.coerceIn(0,8) ?:0
+        loopAt=(raw?.get("at_ms") as? Number)?.toLong() ?:Long.MAX_VALUE
+    }
+    fun requestLoop(from:Int,to:Int,now:Long,bpm:Int) {
+        require((from==0 && to==0) || (from in 0..7 && to in from+1..8))
+        pending=null;switchMs=Long.MAX_VALUE
+        if(!running){loopFrom=from;loopTo=to;nextFrom=null;loopAt=Long.MAX_VALUE;return}
+        if(from==loopFrom && to==loopTo){nextFrom=null;loopAt=Long.MAX_VALUE;return}
+        nextFrom=from;nextTo=to;loopAt=if(now<startMs)startMs else startMs+ceil((floor(tick(now,bpm)/BAR)+1)*BAR*60000.0/(bpm*PPQ)).toLong()
+    }
+    fun position(s:Session,at:Long):Double {
+        val future=nextFrom!=null && at>=loopAt
+        val p=if(pending!=null && at>=switchMs)pending!! else pattern
+        val origin=if(future)loopAt else if(p!=pattern)switchMs else startMs
+        val from=if(future)nextFrom!! else if(p!=pattern)0 else loopFrom
+        val to=if(future)nextTo else if(p!=pattern)0 else loopTo
+        val total=s.patterns[p].ticks;val a=if(to==0)0 else minOf(from*BAR,total-BAR);val length=if(to==0)total else minOf(to*BAR,total)-a
+        val elapsed=(at-origin)*s.bpm*PPQ/60000.0
+        return a+((elapsed%length)+length)%length
+    }
     private data class BarKey(val pattern:Int,val part:Int,val bar:Int)
     private data class Switch(val before:Boolean,val at:Long)
     private val barSwitches=HashMap<BarKey,Switch>()
@@ -46,48 +76,69 @@ class Timeline {
             }
         } }
     }
-    fun start(at: Long, p: Int = pattern) { require(p in 0..7); barSwitches.clear(); startMs = at; pattern = p; running = true; pending = null; switchMs = Long.MAX_VALUE }
-    fun stop() { barSwitches.clear(); running = false; pending = null; switchMs = Long.MAX_VALUE }
+    fun start(at: Long, p: Int = pattern) { require(p in 0..7); barSwitches.clear(); startMs = at; pattern = p; running = true; pending = null; switchMs = Long.MAX_VALUE;nextFrom=null;loopAt=Long.MAX_VALUE }
+    fun stop() { barSwitches.clear(); running = false; pending = null; switchMs = Long.MAX_VALUE;nextFrom=null;loopAt=Long.MAX_VALUE }
     fun tick(at: Long, bpm: Int): Double = (at - startMs) * bpm * PPQ / 60000.0
     fun request(p: Int, now: Long, bpm: Int) {
         require(p in 0..7)
-        if (!running) { pattern = p; pending = null; return }
+        nextFrom=null;loopAt=Long.MAX_VALUE
+        if(running && p==pattern){pending=null;switchMs=Long.MAX_VALUE;return}
+        if (!running) { pattern = p; pending = null;loopFrom=0;loopTo=0; return }
         pending = p
         switchMs = startMs + ceil((floor(tick(now, bpm) / BAR) + 1) * BAR * 60000.0 / (bpm * PPQ)).toLong()
     }
-    fun settle(now: Long) { if (pending != null && now >= switchMs) { pattern = pending!!; startMs = switchMs; pending = null; switchMs = Long.MAX_VALUE } }
+    fun settle(now: Long) {
+        if(pending!=null && now>=switchMs){pattern=pending!!;startMs=switchMs;pending=null;switchMs=Long.MAX_VALUE;loopFrom=0;loopTo=0}
+        if(nextFrom!=null && now>=loopAt){loopFrom=nextFrom!!;loopTo=nextTo;startMs=loopAt;nextFrom=null;loopAt=Long.MAX_VALUE}
+    }
     fun events(s: Session, from: Long, until: Long): List<MusicalEvent> {
         if (!running || until <= startMs || until <= from) return emptyList()
         val out = ArrayList<MusicalEvent>()
-        fun segment(p: Int, origin: Long, a: Long, b: Long) {
+        fun segment(p: Int, origin: Long, a: Long, b: Long, rangeFrom:Int=loopFrom,rangeTo:Int=loopTo) {
             if (b <= a) return
             val pat = s.patterns[p]; val msTick = 60000.0 / (s.bpm * PPQ)
-            val first = maxOf(0, floor((a - origin) / (pat.ticks * msTick)).toInt() - 1)
-            val last = maxOf(first, floor((b - origin) / (pat.ticks * msTick)).toInt())
+            val lo=if(rangeTo==0)0 else minOf(rangeFrom*BAR,pat.ticks-BAR)
+            val hi=if(rangeTo==0)pat.ticks else minOf(rangeTo*BAR,pat.ticks)
+            val length=hi-lo
+            val first = maxOf(0, floor((a - origin) / (length * msTick)).toInt() - 1)
+            val last = maxOf(first, floor((b - origin) / (length * msTick)).toInt())
             for (cycle in first..last) for (part in 0..3) {
-                val audible = !s.parts[part].muted && (!s.parts.any { it.solo } || s.parts[part].solo)
+                val audible = s.audible(part)
+                val cycleOrigin=origin+((cycle*length-lo)*msTick).toLong()
+                val end=origin+((cycle+1)*length*msTick).toLong()
+                val eventOrigin=if(rangeTo==0)origin else cycleOrigin
+                val wrap=origin+(cycle*length*msTick).toLong()
+                if(rangeTo!=0 && cycle>0 && wrap in a until b)out+=MusicalEvent(wrap,part,-2,pattern=p,originMs=eventOrigin)
                 val clip = pat.clips[part]
-                for(bar in 0 until pat.bars) {
-                    val at=origin+((cycle*pat.ticks+bar*BAR)*msTick).toLong()
-                    if(at in a until b && barMuted(s,p,part,bar,at))out+=MusicalEvent(at,part,-2,pattern=p,originMs=origin)
+                for(bar in lo/BAR until hi/BAR) {
+                    val at=origin+((cycle*length-lo+bar*BAR)*msTick).toLong()
+                    if(at in a until b && barMuted(s,p,part,bar,at))out+=MusicalEvent(at,part,-2,pattern=p,originMs=eventOrigin)
                 }
                 for (n in clip.notes) {
-                    val on = origin + ((cycle * pat.ticks + s.noteTick(n, p)) * msTick).toLong()
-                    val off = on + (minOf(n.length, pat.ticks) * msTick).toLong().coerceAtLeast(1)
-                    if (audible && !barMuted(s,p,part,s.noteTick(n,p)/BAR,on) && on in a until b) out += MusicalEvent(on, part, n.pitch, n.velocity, pattern = p, originMs = origin)
-                    if (off in a until b) out += MusicalEvent(off, part, n.pitch, pattern = p, originMs = origin, onsetMs = on)
+                    val noteTick=s.noteTick(n,p);if(noteTick !in lo until hi)continue
+                    val on = origin + ((cycle*length-lo+noteTick) * msTick).toLong()
+                    val naturalOff=on+(minOf(n.length,pat.ticks)*msTick).toLong().coerceAtLeast(1)
+                    val off=if(rangeTo==0)naturalOff else minOf(naturalOff,end)
+                    if (audible && !barMuted(s,p,part,s.noteTick(n,p)/BAR,on) && on in a until b) out += MusicalEvent(on, part, n.pitch, n.velocity, pattern = p, originMs = eventOrigin)
+                    if (off in a until b) out += MusicalEvent(off, part, n.pitch, pattern = p, originMs = eventOrigin, onsetMs = on)
                 }
                 for (m in clip.motions) {
-                    val at = origin + ((cycle * pat.ticks + m.tick % pat.ticks) * msTick).toLong()
+                    if(m.tick%pat.ticks !in lo until hi)continue
+                    val at = origin + ((cycle*length-lo+m.tick % pat.ticks) * msTick).toLong()
                     if (audible && !barMuted(s,p,part,(m.tick%pat.ticks)/BAR,at) && at in a until b) out += MusicalEvent(at, part, parameter = m.parameter, value = m.value)
                 }
             }
         }
         val next = pending
-        if (next == null) segment(pattern, startMs, maxOf(from, startMs), until)
+        if(nextFrom!=null) {
+            segment(pattern,startMs,maxOf(from,startMs),minOf(until,loopAt))
+            segment(pattern,loopAt,maxOf(from,loopAt),until,nextFrom!!,nextTo)
+            if(loopAt in from until until)for(part in 0..3)out+=MusicalEvent(loopAt,part,-2)
+        }
+        else if (next == null) segment(pattern, startMs, maxOf(from, startMs), until)
         else {
             segment(pattern, startMs, maxOf(from, startMs), minOf(until, switchMs))
-            segment(next, switchMs, maxOf(from, switchMs), until)
+            segment(next, switchMs, maxOf(from, switchMs), until,0,0)
             // Release the old pattern before attacks in the new one, even for long notes.
             if (switchMs in from until until) for (part in 0..3) out += MusicalEvent(switchMs, part, -2)
         }

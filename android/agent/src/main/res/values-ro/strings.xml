@@ -2463,9 +2463,22 @@
     <string name="cs_opt_entity_avatar_visitor">Vizitatorul</string>
     <string name="cs_fono_url">Adresele serverului fono</string>
     <string name="note_fono_url">Unde rulează fono pentru asistentul vocal, de ex. http://192.168.0.10:11434, întâi adresa din rețeaua de acasă. Gol: fără asistent. Cheia se setează separat și nu se afișează niciodată.</string>
-    <string name="entity_err_setup">Încă nu am voce: setează adresa și cheia fono.</string>
-    <string name="entity_err_fono">Nu pot ajunge la fono acum.</string>
-    <string name="entity_err_heard">Nu am înțeles.</string>
     <string name="item_entity">Entitatea</string>
     <string name="item_entity_hint">Întreabă orice; îți răspunde cu voce tare</string>
+    <string name="instrument_perf_compose">Compune</string>
+    <string name="instrument_perf_jam">Jam</string>
+    <string name="instrument_perf_whole_phrase">Toată fraza</string>
+    <string name="instrument_perf_repeat_selection">Repetă %1$s</string>
+    <string name="instrument_perf_next_bar">La măsura următoare</string>
+    <string name="instrument_perf_loop_active">Buclă activă</string>
+    <string name="instrument_perf_whole_phrase_active">Fraza întreagă</string>
+    <string name="instrument_perf_copy_variant">Copiază variația</string>
+    <string name="instrument_perf_replace_variant">Înlocuiești variația %1$s?</string>
+    <string name="instrument_perf_replace">Înlocuiește</string>
+    <string name="instrument_perf_has_notes">Conține note</string>
+    <string name="instrument_perf_empty_variant">Goală</string>
+    <string name="instrument_perf_playing_variant">Curentă</string>
+    <string name="instrument_perf_variant_bars">%1$s măsuri</string>
+    <string name="instrument_perf_measure_gates">Aranjament pe măsuri</string>
+    <string name="instrument_perf_record_armed">Armat</string>
 </resources>

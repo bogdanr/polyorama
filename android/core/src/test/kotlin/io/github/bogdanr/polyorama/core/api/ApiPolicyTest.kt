@@ -139,6 +139,15 @@ class ApiPolicyTest {
         assertTrue(PhonePolicy.may("POST", "/api/favourites"))
     }
 
+    @Test fun aRelayedCallIsJudgedByTheCallTheOtherWallGets() {
+        assertTrue(PhonePolicy.may("POST", "/api/u/8c30c7daa17f277e/api/remote/key"))
+        assertTrue(PhonePolicy.may("POST", "/api/u/8c30c7daa17f277e/api/entity/talk"))
+        assertTrue(PhonePolicy.may("GET", "/api/u/8c30c7daa17f277e/api/entity"))
+        assertFalse(PhonePolicy.may("POST", "/api/u/8c30c7daa17f277e/api/settings"))
+        assertFalse(PhonePolicy.may("POST", "/api/u/8c30c7daa17f277e/api/entity/key"))
+        assertFalse(PhonePolicy.may(Credentials.SCOPE_REMOTE, "POST", "/api/u/x/api/cluster/leave"))
+    }
+
     @Test fun onlyAPhoneTokenIsLimited() {
         assertTrue(PhonePolicy.may(null, "POST", "/api/settings"))
         assertTrue(PhonePolicy.may(Credentials.SCOPE_FULL, "POST", "/api/settings"))

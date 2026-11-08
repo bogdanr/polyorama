@@ -7,7 +7,7 @@ from pathlib import Path
 root=Path(__file__).resolve().parents[5];spec=importlib.util.spec_from_file_location('runner',root/'android/agent/src/test/planner/run.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 out=Path(tempfile.mkdtemp(prefix='instrument-direct-'))
 port=m.free_port();server=ThreadingHTTPServer(('127.0.0.1',0),fixture.Handler);threading.Thread(target=server.serve_forever,daemon=True).start()
-browser=subprocess.Popen(['/usr/bin/chromium','--headless=new','--no-sandbox','--no-first-run','--disable-dev-shm-usage',f'--user-data-dir={out}/browser-{port}',f'--remote-debugging-port={port}','about:blank'],stdout=subprocess.DEVNULL,stderr=open(out/'chromium.log','w'),env={**os.environ,'XDG_CONFIG_HOME':str(out),'XDG_CACHE_HOME':str(out)})
+browser=subprocess.Popen(['/usr/bin/chromium','--headless=new','--no-sandbox','--no-first-run','--disable-dev-shm-usage','--disable-gpu','--disable-background-networking',f'--user-data-dir={out}/browser-{port}',f'--remote-debugging-port={port}','about:blank'],stdout=subprocess.DEVNULL,stderr=open(out/'chromium.log','w'),env={**os.environ,'XDG_CONFIG_HOME':str(out),'XDG_CACHE_HOME':str(out)})
 try:
  for _ in range(200):
   try:
@@ -110,7 +110,7 @@ try:
   click('#parts button:nth-child(2)')
   click('.module-buttons [data-value=envelope]');assert js('document.querySelectorAll("#diagram .target").length')==4
   c.shot(str(out/(name+'-envelope.png')))
-  click('#views button:nth-child(2)');assert js('document.querySelectorAll(".bar-switch").length')==8
+  click('#views button:nth-child(2)');assert js('document.querySelectorAll(".bar-button").length')==2
   assert js('document.documentElement.scrollWidth<=innerWidth')
   click('#views button:first-child')
   fixture_command('fixture_dirty');click('#demoButton');assert js('document.querySelectorAll(".demo-card").length')==3
@@ -122,8 +122,33 @@ try:
   assert js("fetch('/api/instrument').then(r=>r.json()).then(s=>s.commands.filter(q=>q.action==='starter').slice(-1)[0].demo)")=='lucky_chords'
   assert not js("fetch('/api/instrument').then(r=>r.json()).then(s=>s.running)")
   assert js('document.querySelectorAll("select").length')==0
+  # Compose always loops its selection; no separate playback-mode controls.
+  click('#views button:nth-child(2)');assert js('document.querySelectorAll("#views button").length')==3
+  assert js('!document.querySelector("#playbackScope")')
+  assert js("fetch('/api/instrument').then(r=>r.json()).then(s=>s.loop.from===0&&s.loop.to===1)")
+  click('.bar-button[data-bar="1"]')
+  assert js("fetch('/api/instrument').then(r=>r.json()).then(s=>s.loop.from===1&&s.loop.to===2)")
+  assert js('document.querySelector(".loop-bracket i").style.gridColumn')=='2 / 3'
+  js('[...document.querySelectorAll(".compose-tools button")].find(b=>b.textContent==="Select bars").click()');c.pump(.3)
+  click('.bar-button[data-bar="0"]')
+  assert js("fetch('/api/instrument').then(r=>r.json()).then(s=>s.loop.from===0&&s.loop.to===2)")
+  assert js('document.querySelector(".loop-bracket i").style.gridColumn')=='1 / 3'
+  click('#parts button:nth-child(3)')
+  assert js("fetch('/api/instrument').then(r=>r.json()).then(s=>s.loop.from===0&&s.loop.to===2)")
+  assert js('document.querySelectorAll(".bar-button.selected").length')==2
+  c.shot(str(out/(name+'-selected-loop.png')))
+  click('#views button:nth-child(3)');assert js('document.querySelectorAll(".variant-card").length')==8
+  click('.jam-tools [data-settings]');assert js('document.querySelectorAll("#modal .menu-list .choice-set").length')==2
+  click('#modal .sheet-head button')
+  click('.jam-track:nth-child(2) button:last-child');click('.jam-track:nth-child(3) button:last-child')
+  assert js("fetch('/api/instrument').then(r=>r.json()).then(s=>s.session.parts.filter(p=>p.solo).length)")==1
+  click('.jam-track:nth-child(3) button:last-child')
+  click('.variant-card[data-pattern="1"]');assert js("fetch('/api/instrument').then(r=>r.json()).then(s=>s.pattern)")==1
+  click('.variant-card[data-pattern="0"]')
+  assert js('document.querySelector(".jam-tracks").getBoundingClientRect().bottom<=document.querySelector(".transport").getBoundingClientRect().top'),name
+  c.shot(str(out/(name+'-jam.png')))
   # Matrix cells mute the intended part without touching its notes.
-  click('#views button:nth-child(2)');before=js("fetch('/api/instrument').then(r=>r.json()).then(s=>JSON.stringify(s.session.patterns))")
+  click('#views button:nth-child(3)');click('.jam-tools button:nth-child(2)');before=js("fetch('/api/instrument').then(r=>r.json()).then(s=>JSON.stringify(s.session.patterns))")
   click('.bar-switch[data-part="2"][data-bar="1"]')
   assert js("fetch('/api/instrument').then(r=>r.json()).then(s=>s.commands.slice(-1)[0].part)")=='2'
   assert js("fetch('/api/instrument').then(r=>r.json()).then(s=>JSON.stringify(s.session.patterns))")==before

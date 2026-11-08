@@ -1,9 +1,8 @@
 package io.github.bogdanr.polyorama.agent.entity
 
+import io.github.bogdanr.polyorama.agent.scene.SceneHost
 import android.content.Context
 import android.os.SystemClock
-import io.github.bogdanr.polyorama.agent.AgentLog
-import io.github.bogdanr.polyorama.agent.Json
 import io.github.bogdanr.polyorama.core.mood.MiniJson
 import java.io.File
 import java.net.HttpURLConnection
@@ -15,8 +14,10 @@ import java.security.MessageDigest
  * nothing in the APK, the packs from `entity/` on the Polyorama bucket (`tools/entity/publish.py`).
  *
  * The catalog ([CATALOG_URL]) is cached in `files/entity/catalog.json` and fetched at start and
- * every [REFRESH_MS]; then the pack of the avatar the room has chosen is fetched ahead of the first
- * summon. A summon whose pack is missing asks for it ([ensure]) and shows Mercury meanwhile. A pack
+ * every [REFRESH_MS]; then the pack of the avatar the room has chosen, then every other published
+ * pack (a few MB in all), so a god chosen later is already here at its first summon (owner
+ * 2026-11-07: the first summon of a new god was a black screen). A summon whose pack is still
+ * missing asks for it ([ensure]) and shows Mercury meanwhile. A pack
  * is `files/entity/models/<id>.pack`, checked against the catalog's size and sha256, swapped in whole;
  * `<id>.version` names its version. A pack the catalog does not have (a look-dev push) is left alone.
  *
@@ -40,7 +41,8 @@ object EntityModels {
             runCatching { File(dir, "catalog.json").takeIf { it.isFile }?.let { models = parse(it.readText()) } }
             while (true) {
                 refresh()
-                wanted()?.let { ensure(it) }
+                wanted()?.let { fetch(it) }
+                for (m in models) fetch(m.id)
                 try { Thread.sleep(REFRESH_MS) } catch (e: InterruptedException) { return@Thread }
             }
         }, "entity-models").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
@@ -58,20 +60,23 @@ object EntityModels {
     /** Fetches pack [id] in the background when it is missing or stale (one try a minute at most). */
     fun ensure(id: String) {
         if (!::dir.isInitialized || installed(id) || fetching == id) return
+        Thread({ fetch(id) }, "entity-model-get").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
+    }
+
+    /** Fetches pack [id] now (this thread) when it is missing or stale; one try a minute at most, one pack at a time. */
+    private fun fetch(id: String) {
+        if (!::dir.isInitialized || installed(id)) return
         synchronized(this) {
             val now = SystemClock.elapsedRealtime()
-            if (failedAt[id]?.let { now - it < RETRY_MS } == true) return
+            if (fetching != null || failedAt[id]?.let { now - it < RETRY_MS } == true) return
             failedAt[id] = now
         }
-        Thread({
-            if (models.isEmpty()) refresh()
-            val m = models.firstOrNull { it.id == id } ?: return@Thread
-            if (fetching != null) return@Thread
-            fetching = id
-            try { download(m); synchronized(this) { failedAt.remove(id) }; lastError = null }
-            catch (e: Exception) { lastError = "$id: ${e.message ?: e.javaClass.simpleName}"; AgentLog.add("entity: model not fetched: $lastError") }
-            finally { fetching = null }
-        }, "entity-model-get").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
+        if (models.isEmpty()) refresh()
+        val m = models.firstOrNull { it.id == id } ?: return
+        synchronized(this) { if (fetching != null) return; fetching = id }
+        try { download(m); synchronized(this) { failedAt.remove(id) }; lastError = null }
+        catch (e: Exception) { lastError = "$id: ${e.message ?: e.javaClass.simpleName}"; SceneHost.current.log("entity: model not fetched: $lastError") }
+        finally { fetching = null }
     }
 
     private fun refresh(): Boolean = try {
@@ -114,7 +119,7 @@ object EntityModels {
         if (tmp.length() != m.size || sha != m.sha256) { tmp.delete(); error("damaged in transit") }
         require(tmp.renameTo(File(d, "${m.id}.pack"))) { "could not move the pack into place" }
         File(d, "${m.id}.version").writeText(m.version)
-        AgentLog.add("entity: model ${m.id} ${m.version} fetched (${m.size / 1000} KB)")
+        SceneHost.current.log("entity: model ${m.id} ${m.version} fetched (${m.size / 1000} KB)")
     }
 
     fun handle(m: String, p: String): Pair<Int, String> = when {
@@ -146,4 +151,10 @@ object EntityModels {
     const val CATALOG_URL = "https://polyorama.vpn.cafe/entity/catalog.json"
     private const val REFRESH_MS = 6 * 3600_000L
     private const val RETRY_MS = 60_000L
+}
+
+/** The few JSON answers of [EntityModels.handle] (shared module: no agent `Json` here). */
+private object Json {
+    fun write(v: Any?): String = org.json.JSONObject.wrap(v).toString()
+    fun of(vararg pairs: Pair<String, Any?>): String = org.json.JSONObject(mapOf(*pairs)).toString() + "\n"
 }

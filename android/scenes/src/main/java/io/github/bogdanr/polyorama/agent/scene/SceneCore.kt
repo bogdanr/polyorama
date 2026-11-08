@@ -113,6 +113,8 @@ val EMPTY_INTEREST = DoubleArray(0)
 interface SceneHost {
     /** The device's log (the wall's `/api/log`). */
     fun log(msg: String) {}
+    /** A failure that was handled (the wall's crash report); default: a log line. */
+    fun caught(where: String, t: Throwable) = log("$where: ${t.javaClass.simpleName}: ${t.message}")
     /** A cluster setting's effective value (e.g. `flora_jungle_mix`); null = unknown here. */
     fun setting(key: String): String? = null
     /**

@@ -2477,9 +2477,22 @@
     <string name="cs_opt_entity_avatar_visitor">The Visitor</string>
     <string name="cs_fono_url">fono server addresses</string>
     <string name="note_fono_url">Where fono runs for the voice assistant, e.g. http://192.168.0.10:11434, home network first. Empty: no assistant. The key is set separately and never shown.</string>
-    <string name="entity_err_setup">I have no voice yet: set fono\'s address and key.</string>
-    <string name="entity_err_fono">I can\'t reach fono right now.</string>
-    <string name="entity_err_heard">I didn\'t catch that.</string>
     <string name="item_entity">The entity</string>
     <string name="item_entity_hint">Ask anything; it answers aloud</string>
+    <string name="instrument_perf_compose">Compose</string>
+    <string name="instrument_perf_jam">Jam</string>
+    <string name="instrument_perf_whole_phrase">Whole phrase</string>
+    <string name="instrument_perf_repeat_selection">Loop %1$s</string>
+    <string name="instrument_perf_next_bar">Next bar</string>
+    <string name="instrument_perf_loop_active">Loop active</string>
+    <string name="instrument_perf_whole_phrase_active">Full phrase</string>
+    <string name="instrument_perf_copy_variant">Copy variation</string>
+    <string name="instrument_perf_replace_variant">Replace variation %1$s?</string>
+    <string name="instrument_perf_replace">Replace</string>
+    <string name="instrument_perf_has_notes">Contains notes</string>
+    <string name="instrument_perf_empty_variant">Empty</string>
+    <string name="instrument_perf_playing_variant">Current</string>
+    <string name="instrument_perf_variant_bars">%1$s bars</string>
+    <string name="instrument_perf_measure_gates">Measure arrangement</string>
+    <string name="instrument_perf_record_armed">Armed</string>
 </resources>

@@ -22,7 +22,8 @@ class InstrumentHub(private val svc: AgentService) {
         val body:String get()=if(payload is String)payload else MiniJson.write(payload)
     }
     data class Held(val part: Int, val pitch: Int, val velocity: Double, val at: Long,
-        val pattern: Int, val tick: Int, var capture: Boolean)
+        val pattern: Int, val tick: Int, var capture: Boolean,val take:Long=0)
+    private var recordTake=0L
     private val dir = File(svc.filesDir, "instrument").apply { mkdirs() }
     private val recovery = AtomicFile(File(dir, "recovery.json"))
     private val profiles = File(dir, "surfaces.json")
@@ -47,7 +48,7 @@ class InstrumentHub(private val svc: AgentService) {
         val part=args.getValue("part").toInt();surface(source).part=part
         if(action=="note")note(source,args.getValue("pitch").toInt(),args.getValue("velocity").toDouble())
         else if(action=="parameter")setParameter(source,Parameter.valueOf(args.getValue("parameter").uppercase()),args.getValue("value").toDouble())
-        else if(action=="next_pattern")timeline.request((timeline.pattern+1)%8,svc.showMs(),session.bpm)
+        else if(action=="next_pattern")timeline.request((timeline.pattern+1)%8,maxOf(svc.showMs(),cursor),session.bpm)
         else handle("POST",args+("action" to action)+("_preview" to "1"))
     },{svc.showMs()}).also { c -> runCatching { c.restore(MiniJson.obj(previewProfiles.openRead().bufferedReader().use { it.readText() })) } } }
     private fun persistControllers() {
@@ -200,6 +201,7 @@ class InstrumentHub(private val svc: AgentService) {
     @Volatile var controlWall = ""; private set
     @Volatile var error = ""; private set
     @Volatile var hint = ""; private set
+    @Volatile var focusedBar=0; private set
     @Volatile var focusedModule="main"; private set
     @Volatile var focusedEffect="delay"; private set
     @Volatile var focusedMix="stereo"; private set
@@ -288,7 +290,7 @@ class InstrumentHub(private val svc: AgentService) {
         if (history.edit(group, f)) { revision++; sound.configure(session) }
     }
     private fun partEdit(p: Int, f: (Part) -> Part) = edit { s -> s.copy(parts = s.parts.toMutableList().also { it[p] = f(it[p]) }) }
-    private fun clipEdit(pattern: Int, part: Int, f: (Clip) -> Clip) = edit { s ->
+    private fun clipEdit(pattern: Int, part: Int, group:String?=null, f: (Clip) -> Clip) = edit(group) { s ->
         s.copy(patterns = s.patterns.toMutableList().also { pats ->
             val p = pats[pattern]; pats[pattern] = p.copy(clips = p.clips.toMutableList().also { it[part] = f(it[part]) })
         })
@@ -303,7 +305,7 @@ class InstrumentHub(private val svc: AgentService) {
     private fun recordRelease(h: Held, now: Long) {
         if (!h.capture) return
         val length = ((now-h.at) * session.bpm * PPQ / 60000).toInt().coerceIn(1, session.patterns[h.pattern].ticks)
-        clipEdit(h.pattern, h.part) { c -> c.copy(notes = (c.notes + Note(h.tick, length, h.pitch, h.velocity)).takeLast(512)) }
+        clipEdit(h.pattern,h.part,"take:${h.take}") { c -> c.copy(notes = (c.notes + Note(h.tick, length, h.pitch, h.velocity)).takeLast(512)) }
         h.capture = false
     }
     private fun stopNotes(at: Long = -1) {
@@ -343,8 +345,8 @@ class InstrumentHub(private val svc: AgentService) {
         if (velocity == 0.0) { releaseKey(key); return }
         releaseKey(key)
         val now = keyTime(); val pattern = timeline.pattern
-        val tick = Math.floorMod(timeline.tick(now, session.bpm).toInt(), session.patterns[pattern].ticks)
-        held[key] = Held(s.part, pitch, velocity, now, pattern, tick, recording && now >= timeline.startMs)
+        val tick = Math.floorMod(timeline.position(session,now).toInt(), session.patterns[pattern].ticks)
+        held[key] = Held(s.part, pitch, velocity, now, pattern, tick, recording && now >= timeline.startMs,recordTake)
         if (audible(key)) sound.note(s.part, pitch, velocity, live = true)
         broadcastLive()
     }
@@ -364,7 +366,7 @@ class InstrumentHub(private val svc: AgentService) {
             val patterns=s.patterns.toMutableList()
             if(recording && now>=timeline.startMs) {
                 val index=timeline.pattern; val pat=patterns[index]
-                val tick=Math.floorMod(timeline.tick(now,s.bpm).toInt(),pat.ticks)
+                val tick=Math.floorMod(timeline.position(s,now).toInt(),pat.ticks)
                 val clips=pat.clips.toMutableList(); val c=clips[part]
                 clips[part]=c.copy(motions=(c.motions.filterNot { it.parameter==p && it.tick/6==tick/6 }+Motion(tick,p,v)).takeLast(512))
                 patterns[index]=pat.copy(clips=clips)
@@ -514,7 +516,7 @@ class InstrumentHub(private val svc: AgentService) {
         if (recording) { held.values.forEach { recordRelease(it,svc.showMs()) }; recording=false }
         else {
             if (!timeline.running) { timeline.start(svc.showMs()+(240000.0/session.bpm).toLong()); cursor=timeline.startMs }
-            recording=true
+            recordTake++;recording=true
         }
     }
     private fun saveCheckpoint(name: String): String {
@@ -617,7 +619,7 @@ class InstrumentHub(private val svc: AgentService) {
                         if(previewContext && !source.startsWith("midi:"))controllers.parameterChanged(parameter) }
                     "patch" -> { val patch=integer("patch"); require(if(p==0)patch==258 else patch in 0..256); partEdit(p) { it.copy(patch=patch) } }
                     "mute" -> partEdit(p) { it.copy(muted=!it.muted) }
-                    "solo" -> partEdit(p) { it.copy(solo=!it.solo) }
+                    "solo" -> edit { it.toggleSolo(p) }
                     "route" -> { val unit=q["unit"].orEmpty(); require(unit.isEmpty() || members().any { it.unitId==unit }); partEdit(p) { it.copy(unit=unit) } }
                     "bars" -> { val bars=integer("bars"); edit { it.copy(patterns=it.patterns.toMutableList().also { pats -> pats[timeline.pattern]=pats[timeline.pattern].copy(bars=bars) }) } }
                     "grid" -> edit { it.copy(grid=integer("grid")) }
@@ -646,7 +648,7 @@ class InstrumentHub(private val svc: AgentService) {
         "sound_origin" to if(previewContext)PreviewSong.json(previewOrigin) else null,
         "preview" to previewContext,"preview_song" to if(previewContext)PreviewSong.json(session) else null,
         "demos" to if(previewContext)previewLibrary.demos()+PreviewJams.catalogue() else emptyList<Any>(),
-        "focused_module" to focusedModule,"focused_effect" to focusedEffect,"focused_mix" to focusedMix,
+        "focused_bar" to focusedBar,"focused_module" to focusedModule,"focused_effect" to focusedEffect,"focused_mix" to focusedMix,
         "output" to "room","bar_states" to timeline.barState(session,svc.showMs()),
         "voice_settings" to PreviewSong.settings(session),"can_undo" to history.canUndo,"can_redo" to history.canRedo,
         "controllers" to if(previewContext)controllers.snapshot() else emptyList<Any>(),
@@ -654,7 +656,7 @@ class InstrumentHub(private val svc: AgentService) {
         "songs" to if(previewContext)previewLibrary.list().map { mapOf("id" to it.id,"name" to it.name,"modified" to it.modified) } else emptyList<Any>(),
         "song_id" to previewId,"dirty" to (previewContext && session!=previewSaved),
         "session" to session.json(),"running" to timeline.running,"start_ms" to timeline.startMs,"pattern" to timeline.pattern,
-        "pending" to timeline.pending,"switch_ms" to timeline.switchMs,"recording" to recording,"view" to view,"selected" to selected,
+        "loop" to timeline.loopState(),"pending" to timeline.pending,"switch_ms" to timeline.switchMs,"recording" to recording,"view" to view,"selected" to selected,
         "screens" to showScreens,"epoch" to screenEpoch,"error" to error,"hint" to hint,
         "surfaces" to surfaces.values.map { mapOf("id" to it.id,"label" to it.label,"part" to it.part,"command" to it.command,"parameter" to it.parameter.name.lowercase(),"page" to it.page,"take" to takeCache.getOrNull(it.takeIndex),"trigger" to listOf(it.triggerA,it.triggerB),"learning" to it.learnTrigger) },
         "held" to liveNotes(),
@@ -692,14 +694,18 @@ class InstrumentHub(private val svc: AgentService) {
         val wasRunning=timeline.running; val oldStart=timeline.startMs
         if(new!=session) { val old=session;history.replace(new);timeline.syncBars(old,new,svc.showMs());sound.configure(new);if(previewContext) { previewEvents.clear();cursor=maxOf(svc.showMs(),timeline.startMs) } }
         val run=o["running"]==true; val start=(o["start_ms"] as Number).toLong(); val pat=(o["pattern"] as Number).toInt()
-        if(run && (!wasRunning || start!=oldStart)) { sound.release(); timeline.start(start,pat)
+        if(run && (!wasRunning || start!=oldStart)) { sound.release(live=false); timeline.start(start,pat)
             val barMs=240000.0/new.bpm
             cursor=if(svc.showMs()>start)start+(kotlin.math.ceil((svc.showMs()-start)/barMs)*barMs).toLong() else start }
         if(!run && wasRunning) { timeline.stop(); sound.release() }
         if(!run) timeline.request(pat,svc.showMs(),new.bpm)
         val pending=(o["pending"] as? Number)?.toInt()
         if(pending!=null && timeline.pending!=pending) timeline.request(pending,(o["switch_ms"] as Number).toLong()-1,new.bpm)
+        val oldLoop=timeline.loopState()
+        timeline.restoreLoop(o["loop"] as? Map<*,*>)
+        if(oldLoop!=timeline.loopState() && previewContext){previewEvents.clear();cursor=maxOf(svc.showMs(),timeline.startMs)}
         if(previewContext)timeline.restoreBarState(o["bar_states"] as? List<*> ?: emptyList<Any>(),svc.showMs())
+        focusedBar=(o["focused_bar"] as? Number)?.toInt()?.coerceIn(0,7) ?:0
         focusedModule=o["focused_module"] as? String ?: "main";focusedEffect=o["focused_effect"] as? String ?: "delay";focusedMix=o["focused_mix"] as? String ?: "stereo"
         view=o["view"] as? String ?: "jam"; selected=(o["selected"] as? Number)?.toInt()?.coerceIn(0,3) ?:0
         remoteControllerRules=(o["controllers"] as? List<*>)?.mapNotNull { raw ->val d=raw as? Map<*,*> ?: return@mapNotNull null;val id=d["id"] as? String ?: return@mapNotNull null;id to d }?.toMap().orEmpty()
@@ -754,7 +760,7 @@ class InstrumentHub(private val svc: AgentService) {
             "focus" -> {
                 val m=q["module"] ?: "main";val fx=q["effect"] ?: focusedEffect;val mix=q["mix"] ?: focusedMix
                 require(m in listOf("main","envelope","filter","voice","effects","mix"));require(fx in listOf("drive","chorus","delay","reverb"));require(mix in listOf("stereo","eq"))
-                focusedModule=m;focusedEffect=fx;focusedMix=mix;view=q["view"]?.takeIf { it in listOf("jam","shape","compose") } ?: "shape";lastSync=0
+                focusedBar=int("bar",focusedBar).coerceIn(0,session.patterns[timeline.pattern].bars-1);focusedModule=m;focusedEffect=fx;focusedMix=mix;view=q["view"]?.takeIf { it in listOf("jam","shape","compose") } ?: "shape";lastSync=0
             }
             "controller_learn" -> { controllers.learn(q["id"].orEmpty(),q["parameter"]?.takeIf { it.isNotEmpty() }?.let { Parameter.valueOf(it.uppercase()) });persistControllers() }
             "reset_sound" -> {
@@ -762,6 +768,7 @@ class InstrumentHub(private val svc: AgentService) {
                 val next=SoundReset.restore(session,previewOrigin,if(scope=="all")null else p)
                 if(next!=session) { edit { next };previewEvents.clear();cursor=maxOf(now,timeline.startMs);sound.release(if(scope=="all")null else p);Parameter.values().filter { it!=Parameter.AZIMUTH }.forEach(controllers::parameterChanged) }
             }
+            "loop_range" -> { val a=int("from");val b=int("to");require(b==0 || b<=session.patterns[timeline.pattern].bars);timeline.requestLoop(a,b,maxOf(now,cursor),session.bpm);if(q["view"]=="compose"){focusedBar=int("bar",a).coerceIn(0,session.patterns[timeline.pattern].bars-1);view="compose"};previewEvents.clear();cursor=maxOf(now,timeline.startMs);lastSync=0 }
             "bar_mute" -> { val b=int("bar");require(b in 0 until session.patterns[timeline.pattern].bars);clipEdit(timeline.pattern,p) { it.copy(mutedBars=if(b in it.mutedBars)it.mutedBars-b else it.mutedBars+b) } }
             "clear_solos" -> edit { it.copy(parts=it.parts.map { part ->part.copy(solo=false) }) }
             "bypass" -> { val fx=InstrumentEffect.valueOf(q["effect"].orEmpty().uppercase());partEdit(p) { it.copy(bypassedEffects=if(fx in it.bypassedEffects)it.bypassedEffects-fx else it.bypassedEffects+fx) } }

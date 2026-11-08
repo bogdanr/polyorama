@@ -24,7 +24,7 @@ class InstrumentVoices(private val transmit: (String,Long)->Unit) {
     fun configure(s: Session) {
         for (p in 0..7) {
             val original = s.parts[p % 4]
-            val audible = !original.muted && (!s.parts.any { it.solo } || original.solo)
+            val audible = s.audible(p % 4)
             val effects=original.bypassedEffects.associate { it.parameter to 0.0 }
             val part = original.copy(parameters=original.parameters+effects+(if(audible)emptyMap() else mapOf(Parameter.LEVEL to 0.0)))
             val old = configured[p]

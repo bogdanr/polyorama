@@ -250,19 +250,8 @@ class Updater(private val svc: AgentService) {
 
     /** `pm install` as root. The agent's own install ends this process: it runs detached, the agent comes back by MY_PACKAGE_REPLACED. */
     private fun rootInstall(f: File, self: Boolean) {
-        // A copy root's pm can read whatever the app dir's SELinux label says.
-        val tmp = "/data/local/tmp/polyorama-${f.name}"
-        val cmd = "cp '${f.path}' $tmp && chmod 644 $tmp && pm install -r -i ${svc.packageName} $tmp; s=\$?; rm -f $tmp; exit \$s"
-        if (self) {
-            val log = File(dir, "install.log").path
-            ProcessBuilder("su", "-c", MagiskQuiet.prefix() + "setsid sh -c \"$cmd\" > $log 2>&1 < /dev/null &").start().waitFor(10, TimeUnit.SECONDS)
-            AgentLog.add("update: agent install started (this agent restarts)")
-            return
-        }
-        val p = ProcessBuilder("su", "-c", MagiskQuiet.prefix() + cmd).redirectErrorStream(true).start()
-        val text = p.inputStream.bufferedReader().readText().trim()
-        if (!p.waitFor(180, TimeUnit.SECONDS) || p.exitValue() != 0) throw IllegalStateException("pm install ${f.name}: $text")
-        AgentLog.add("update: ${f.name}: $text")
+        val text = rootInstall(svc, f, self, File(dir, "install.log"))
+        AgentLog.add(if (self) "update: agent install started (this agent restarts)" else "update: ${f.name}: $text")
     }
 
     /** The system installer (asks at the wall). Waits for the probe's result before the agent's own. */
@@ -343,9 +332,35 @@ class Updater(private val svc: AgentService) {
             } finally { c.disconnect() }
         }
 
-        /** Hands [apk] to the system installer; the result (and the confirmation at the wall) goes through [InstallResult]. */
+        /**
+         * `pm install -r` of [apk] as root, no question at the wall. With [self] (the agent's own APK) it runs
+         * detached, because the install ends this process; its output goes to [log]. Else it waits and
+         * returns pm's output, throwing when pm fails.
+         */
+        fun rootInstall(ctx: Context, apk: File, self: Boolean, log: File): String {
+            // A copy root's pm can read whatever the app dir's SELinux label says.
+            val tmp = "/data/local/tmp/polyorama-${apk.name}"
+            val cmd = "cp '${apk.path}' $tmp && chmod 644 $tmp && pm install -r -i ${ctx.packageName} $tmp; s=\$?; rm -f $tmp; exit \$s"
+            if (self) {
+                ProcessBuilder("su", "-c", MagiskQuiet.prefix() + "setsid sh -c \"$cmd\" > ${log.path} 2>&1 < /dev/null &").start().waitFor(10, TimeUnit.SECONDS)
+                return "started"
+            }
+            val p = ProcessBuilder("su", "-c", MagiskQuiet.prefix() + cmd).redirectErrorStream(true).start()
+            val text = p.inputStream.bufferedReader().readText().trim()
+            if (!p.waitFor(180, TimeUnit.SECONDS) || p.exitValue() != 0) throw IllegalStateException("pm install ${apk.name}: $text")
+            return text
+        }
+
+        /**
+         * Hands [apk] to the system installer; the result (and the confirmation at the wall) goes through
+         * [InstallResult]. Our older sessions still waiting for a confirmation are abandoned first: each one
+         * keeps its own question for the wall, and repeated installs stacked them (p2, 2026-11-07).
+         */
         fun commitSession(ctx: Context, apk: File) {
             val pi = ctx.packageManager.packageInstaller
+            for (old in pi.mySessions) {
+                try { pi.abandonSession(old.sessionId); AgentLog.add("install: abandoned the waiting session ${old.sessionId}") } catch (_: Exception) {}
+            }
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
             val id = pi.createSession(params)
             pi.openSession(id).use { s ->

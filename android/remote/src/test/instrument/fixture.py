@@ -58,13 +58,18 @@ class Handler(SimpleHTTPRequestHandler):
     if q["parameter"] in ["attack","decay"]: state["voice_settings"][p]["hit_shape"]=True
     if q["parameter"] in ["cutoff","resonance"]: state["voice_settings"][p]["hit_filter"]=True
   elif action=='patch': s['parts'][p]['patch']=int(q['patch'])
-  elif action=='pattern': state['pattern']=int(q['pattern'])
+  elif action=='loop_range': state['loop']=dict(from_=int(q['from']),to=int(q['to']),pending_from=None);state['loop']['from']=state['loop'].pop('from_')
+  elif action=='pattern':
+   if state['running']:state['pending']=int(q['pattern'])
+   else:state['pattern']=int(q['pattern']);state['loop']=dict(to=0,pending_from=None);state['loop']['from']=0
   elif action=='duplicate': s['patterns'][int(q['pattern'])]=copy.deepcopy(s['patterns'][state['pattern']])
   elif action=='bars': s['patterns'][state['pattern']]['bars']=int(q['bars'])
   elif action=='tempo': s['bpm']=int(q['bpm'])
   elif action=='grid': s['grid']=int(q['grid'])
   elif action=='save': s['name']=q.get('name',''); state['takes']=[dict(id='take-1',name=s['name'])]
-  elif action=='solo': s['parts'][p]['solo']=not s['parts'][p]['solo']
+  elif action=='solo':
+   enable=not s['parts'][p]['solo']
+   for i,part in enumerate(s['parts']):part['solo']=enable and i==p
   elif action=='mute': s['parts'][p]['muted']=not s['parts'][p]['muted']
   elif action=='clear_solos':
    for part in s['parts']: part['solo']=False

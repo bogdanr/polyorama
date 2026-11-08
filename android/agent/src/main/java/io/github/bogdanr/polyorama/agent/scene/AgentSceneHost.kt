@@ -15,6 +15,8 @@ object AgentSceneHost : SceneHost {
 
     override fun log(msg: String) = AgentLog.add(msg)
 
+    override fun caught(where: String, t: Throwable) = io.github.bogdanr.polyorama.agent.CrashLog.caught(where, t)
+
     override fun setting(key: String): String? = try { svc?.settings?.effective(key) } catch (e: UninitializedPropertyAccessException) { null }
 
     override fun bodies(into: BodySnap): Boolean {

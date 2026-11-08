@@ -2,12 +2,9 @@ package io.github.bogdanr.polyorama.agent.archeology
 
 import android.content.Context
 import android.os.SystemClock
-import io.github.bogdanr.polyorama.agent.AgentLog
-import io.github.bogdanr.polyorama.agent.AgentService
-import io.github.bogdanr.polyorama.agent.Json
+import io.github.bogdanr.polyorama.agent.scene.SceneHost
 import io.github.bogdanr.polyorama.core.archeology.ArchCatalog
 import io.github.bogdanr.polyorama.core.archeology.Artefacts
-import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -28,6 +25,9 @@ import java.util.concurrent.ConcurrentHashMap
  * packs than the room has walls are here, the catalog thread fetches the ones the walls would show
  * first ([prefetch]), one at a time at the lowest priority, never on the main thread.
  *
+ * Shared (phone-ui v5 round 2): the wall's store (agent `AgentArchStore`, which adds the HTTP API
+ * below) and the phone's player use the same code; the phone fetches at once and only what it shows.
+ *
  *   GET  /api/archeology                        catalog items (installed, version, size, credit), downloads, bench
  *   POST /api/archeology/refresh                fetch the catalog now
  *   POST /api/archeology/<id>/download          fetch a pack now (all: every artefact)
@@ -35,9 +35,13 @@ import java.util.concurrent.ConcurrentHashMap
  *   POST /api/archeology/install?id=&url=       dev: a pack from a directory URL (meta.json + files)
  *   POST /api/archeology/bench?lod=&skip=&scale=&msaa=&aniso=&black=&white=&gamma=&yaw=&zoom=   bench overrides (-1 = auto)
  */
-class ArchStore(private val ctx: Context) : io.github.bogdanr.polyorama.agent.scene.SceneHost.ArchSource {
-    class Out(val code: Int, val body: String)
-
+open class ArchStore(
+    protected val ctx: Context,
+    /** Before the first catalog fetch (a wall lets the agent start first; the phone fetches at once). */
+    private val firstFetchAfterMs: Long = PREFETCH_AFTER_MS,
+    /** Fetch packs ahead for the room's walls (the wall); the phone fetches only what it shows. */
+    private val prefetchAhead: Boolean = true,
+) : SceneHost.ArchSource {
     /** A download in progress or failed. */
     class Job(val total: Long) {
         @Volatile var done = 0L
@@ -47,7 +51,7 @@ class ArchStore(private val ctx: Context) : io.github.bogdanr.polyorama.agent.sc
     }
 
     val dir = File(ctx.filesDir, "archeology")
-    private val jobs = ConcurrentHashMap<String, Job>()
+    protected val jobs = ConcurrentHashMap<String, Job>()
     @Volatile var catalogAtMs = 0L
     @Volatile var catalogError: String? = null
 
@@ -55,12 +59,12 @@ class ArchStore(private val ctx: Context) : io.github.bogdanr.polyorama.agent.sc
         Thread({
             try {
                 File(dir, "catalog.json").takeIf { it.isFile }?.let { Artefacts.catalog = ArchCatalog.parse(it.readText()) }
-            } catch (e: Exception) { AgentLog.add("archeology: cached catalog unreadable: ${e.message}") }
+            } catch (e: Exception) { log("archeology: cached catalog unreadable: ${e.message}") }
             rescan()
             // Let the agent finish starting (the room, the walls) before using the network.
-            try { Thread.sleep(PREFETCH_AFTER_MS) } catch (e: InterruptedException) { return@Thread }
+            try { Thread.sleep(firstFetchAfterMs) } catch (e: InterruptedException) { return@Thread }
             while (true) {
-                val ok = refresh() && prefetch()
+                val ok = refresh() && (!prefetchAhead || prefetch())
                 // Offline or short of packs: try again soon rather than in 6 h.
                 try { Thread.sleep(if (ok) REFRESH_MS else RETRY_PREFETCH_MS) } catch (e: InterruptedException) { return@Thread }
             }
@@ -78,11 +82,11 @@ class ArchStore(private val ctx: Context) : io.github.bogdanr.polyorama.agent.sc
         Artefacts.catalog = c
         catalogAtMs = System.currentTimeMillis(); catalogError = null
         rescan()
-        AgentLog.add("archeology: catalog ${c.items.size} artefacts, ${c.collections.size} collections")
+        log("archeology: catalog ${c.items.size} artefacts, ${c.collections.size} collections")
         true
     } catch (e: Exception) {
         catalogError = e.message ?: e.javaClass.simpleName
-        AgentLog.add("archeology: catalog not fetched: $catalogError")
+        log("archeology: catalog not fetched: $catalogError")
         false
     }
 
@@ -104,11 +108,11 @@ class ArchStore(private val ctx: Context) : io.github.bogdanr.polyorama.agent.sc
      * catalog), fetched one after the other on the calling thread. True when enough are here.
      */
     fun prefetch(): Boolean {
-        val want = wallCount()
+        val want = wallCount().coerceIn(1, MAX_PREFETCH)
         val items = Artefacts.catalog.items
         if (items.isEmpty()) return false
         val d = io.github.bogdanr.polyorama.core.scene.Scenes.ARCHEOLOGY
-        val params = try { io.github.bogdanr.polyorama.agent.scene.ScenePrefs(ctx).params(d) } catch (e: Exception) { d.normalize(emptyList()) }
+        val params = try { remembered(d) } catch (e: Exception) { d.normalize(emptyList()) }
         val shown = Artefacts.shown(d.option(params, "collection")).mapNotNull { Artefacts.itemOf(it)?.id }
         val from = shown.indexOf(Artefacts.itemOf(d.option(params, "item"))?.id).coerceAtLeast(0)
         val order = (shown.drop(from) + shown.take(from) + items.map { it.id }).distinct()
@@ -120,16 +124,19 @@ class ArchStore(private val ctx: Context) : io.github.bogdanr.polyorama.agent.sc
             if (jobs[id]?.running == true) continue // a wall is fetching it already
             val job = Job(pack.bytes)
             jobs[id] = job
-            AgentLog.add("archeology: prefetch $id (${Artefacts.installed.size}/$want here)")
+            log("archeology: prefetch $id (${Artefacts.installed.size}/$want here)")
             download(item, pack, job)
         }
         return Artefacts.installed.size >= minOf(want, items.count { it.pack != null })
     }
 
     /** The walls of this unit's room (at least 1): one artefact each. */
-    private fun wallCount(): Int = try {
-        AgentService.instance?.roomOrNull?.units()?.size ?: 1
-    } catch (e: Exception) { 1 }.coerceIn(1, MAX_PREFETCH)
+    protected open fun wallCount(): Int = 1
+
+    /** The Archaeology settings this device remembers (which collection and artefact come first). */
+    protected open fun remembered(d: io.github.bogdanr.polyorama.core.scene.SceneDef): List<Int> = d.normalize(emptyList())
+
+    protected fun log(msg: String) = SceneHost.current.log(msg)
 
     /** Starts fetching [id]'s pack unless it is here, on its way, or failed less than a minute ago. */
     override fun ensure(id: String) {
@@ -180,93 +187,16 @@ class ArchStore(private val ctx: Context) : io.github.bogdanr.polyorama.agent.sc
             rescan()
             ArchInput.reload = true
             jobs.remove(item.id)
-            AgentLog.add("archeology: ${item.id} ${pack.version} fetched (${pack.bytes / 1_000_000} MB)")
+            log("archeology: ${item.id} ${pack.version} fetched (${pack.bytes / 1_000_000} MB)")
         } catch (e: Exception) {
             tmp.deleteRecursively()
             job.failedAtMs = SystemClock.elapsedRealtime()
             job.error = e.message ?: e.javaClass.simpleName
-            AgentLog.add("archeology: ${item.id} not fetched: ${job.error}")
+            log("archeology: ${item.id} not fetched: ${job.error}")
         }
     }
 
-    fun handle(m: String, p: String, q: Map<String, String>): Out = try {
-        when {
-            m == "GET" && p == "/api/archeology" -> Out(200, Json.write(mapOf(
-                "catalog_url" to CATALOG_URL,
-                "catalog_at" to catalogAtMs,
-                "catalog_error" to catalogError,
-                "collections" to Artefacts.catalog.collections.map { mapOf("id" to it.id, "slot" to it.slot, "title" to it.title) },
-                "items" to Artefacts.catalog.items.map { i ->
-                    mapOf("id" to i.id, "slot" to i.slot, "title" to i.title, "collections" to i.collections,
-                        "size_cm" to listOf(i.wCm, i.hCm, i.dCm), "installed" to (i.id in Artefacts.installed),
-                        "version" to i.pack?.version, "bytes" to i.pack?.bytes, "credit" to i.credit,
-                        "progress" to progress(i.id), "error" to failed(i.id))
-                },
-                "bench" to mapOf("lod" to ArchInput.benchLod, "skip" to ArchInput.benchSkip, "scale" to ArchInput.benchScale,
-                    "msaa" to ArchInput.benchSamples, "aniso" to ArchInput.benchAniso),
-                "last" to ArchInput.stats,
-                "live" to ArchInput.live,
-            )) + "\n")
-            m == "POST" && p == "/api/archeology/refresh" -> Out(if (refresh()) 200 else 502,
-                Json.of("ok" to (catalogError == null), "items" to Artefacts.catalog.items.size, "error" to catalogError))
-            m == "POST" && p == "/api/archeology/install" -> install(q["id"].orEmpty(), q["url"].orEmpty())
-            m == "POST" && p == "/api/archeology/bench" -> {
-                ArchInput.benchLod = q["lod"]?.toIntOrNull() ?: -1
-                ArchInput.benchSkip = q["skip"]?.toIntOrNull() ?: -1
-                ArchInput.benchScale = q["scale"]?.toDoubleOrNull() ?: -1.0
-                ArchInput.benchSamples = q["msaa"]?.toIntOrNull() ?: -1
-                ArchInput.benchAniso = q["aniso"]?.toIntOrNull() ?: -1
-                ArchInput.benchFeat = q["feat"]?.toIntOrNull() ?: 0
-                ArchInput.benchTone = floatArrayOf(q["black"]?.toFloatOrNull() ?: Float.NaN,
-                    q["white"]?.toFloatOrNull() ?: Float.NaN, q["gamma"]?.toFloatOrNull() ?: Float.NaN)
-                q["yaw"]?.toDoubleOrNull()?.let { ArchInput.yawDeg = it }
-                q["zoom"]?.toDoubleOrNull()?.let { ArchInput.zoom = it.coerceIn(1.0, 6.0) }
-                if (q.containsKey("lod") || q.containsKey("skip") || q.containsKey("aniso") || q.containsKey("feat")) ArchInput.reload = true
-                Out(200, Json.of("ok" to true))
-            }
-            m == "POST" && p.startsWith("/api/archeology/") && p.endsWith("/download") -> {
-                val id = p.removePrefix("/api/archeology/").removeSuffix("/download")
-                val ids = if (id == "all") Artefacts.catalog.items.map { it.id } else listOf(id)
-                if (ids.any { Artefacts.catalog.item(it) == null }) Out(404, Json.of("error" to "unknown artefact"))
-                else { ids.forEach { jobs.remove(it); ensure(it) }; Out(200, Json.of("ok" to true, "started" to ids)) }
-            }
-            m == "POST" && p.startsWith("/api/archeology/") && p.endsWith("/delete") -> {
-                val id = p.removePrefix("/api/archeology/").removeSuffix("/delete")
-                if (Artefacts.catalog.item(id) == null) Out(404, Json.of("error" to "unknown artefact"))
-                else { packDir(id).deleteRecursively(); rescan(); ArchInput.reload = true; Out(200, Json.of("ok" to true)) }
-            }
-            else -> Out(404, Json.of("error" to "not found"))
-        }
-    } catch (e: Exception) {
-        Out(500, Json.of("error" to (e.message ?: e.javaClass.simpleName)))
-    }
-
-    /** Dev: a pack straight from a directory URL (a host's packs dir), marked "local". */
-    private fun install(id: String, url: String): Out {
-        if (Artefacts.catalog.item(id) == null) return Out(400, Json.of("error" to "unknown artefact id"))
-        if (!url.startsWith("http://") && !url.startsWith("https://")) return Out(400, Json.of("error" to "url must be http(s)"))
-        val base = url.trimEnd('/') + "/"
-        val tmp = File(dir, ".$id.part").apply { deleteRecursively(); mkdirs() }
-        File(tmp, "meta.json").writeBytes(get(base + "meta.json"))
-        val meta = JSONObject(File(tmp, "meta.json").readText())
-        require(meta.optString("id") == id) { "pack is ${meta.optString("id")}, not $id" }
-        val files = mutableListOf<String>()
-        meta.getJSONArray("lods").let { a -> for (i in 0 until a.length()) files += a.getJSONObject(i).getString("file") }
-        meta.getJSONObject("textures").let { t -> t.keys().forEach { k -> files += t.getJSONObject(k).getString("file") } }
-        for (f in files) {
-            require(f.matches(Regex("[a-z0-9_]+\\.(bin|ktx)"))) { "bad file name $f" }
-            File(tmp, f).writeBytes(get(base + f))
-        }
-        File(tmp, "version.txt").writeText("local")
-        val dst = packDir(id)
-        dst.deleteRecursively()
-        require(tmp.renameTo(dst)) { "could not move the pack into place" }
-        rescan()
-        ArchInput.reload = true
-        return Out(200, Json.of("ok" to true, "id" to id, "files" to files.size + 1))
-    }
-
-    private fun get(url: String): ByteArray {
+    protected fun get(url: String): ByteArray {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 15_000; c.readTimeout = 60_000
         c.setRequestProperty("User-Agent", "Polyorama")

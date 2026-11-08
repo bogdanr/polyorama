@@ -1,7 +1,7 @@
 package io.github.bogdanr.polyorama.agent.entity
 
+import io.github.bogdanr.polyorama.agent.scene.SceneHost
 import android.os.SystemClock
-import io.github.bogdanr.polyorama.agent.AgentService
 import io.github.bogdanr.polyorama.core.kinect.BodyFrame
 import io.github.bogdanr.polyorama.core.kinect.BodySnap
 import io.github.bogdanr.polyorama.core.paint.OneEuro
@@ -30,11 +30,8 @@ class KinectHead {
     }
 
     private fun sample(): Boolean {
-        val kb = AgentService.instance?.kinect ?: return false
-        if (!kb.enabled || kb.state?.optBoolean("present") != true) return false
-        val hub = kb.body
-        hub.lease(2500)
-        if (!hub.snapshot(snap) || snap.n < 1) return false
+        // The camera's people through the host (the wall's Kinect; a phone has none).
+        if (!SceneHost.current.bodies(snap) || snap.n < 1) return false
         if (snap.frameMs == frameMs) return true
         val w = 1280; val h = 720
         var best = Float.MAX_VALUE; var bx = 0f; var by = 0f

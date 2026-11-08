@@ -17,6 +17,8 @@ uniform float uThink;
 uniform highp float uLoY;
 uniform highp float uHiY;
 uniform float uGloss;
+uniform float uEyeGlow;   // lit: a cold light deep in the black eyes (it speaks)
+uniform float uWave;      // REVEAL: a band of light running down the body, 0 top .. 1 gone; < 0 none
 in highp vec3 vP;
 in vec3 vN;
 in vec3 vT;
@@ -34,7 +36,11 @@ void main() {
     float shown = clamp(edge / fw + 0.5, 0.0, 1.0);
     if (shown <= 0.0) discard;
     float seam = uReveal < 0.999 ? clamp(1.0 - abs(edge) / (fw * 2.5), 0.0, 1.0) : 0.0;
+    // its voice as light: a crisp seam (as at its summon) running down its body on each phrase
+    float band = 0.0;
+    if (uWave >= 0.0) band = clamp(1.0 - abs(h - uWave * 1.08) / (fw * 2.5), 0.0, 1.0) * (1.0 - uWave * uWave);
 #else
+    const float band = 0.0;
     const float shown = 1.0;
     const float seam = 0.0;
 #endif
@@ -84,6 +90,9 @@ void main() {
             // the eyes: polished black, the softbox and the window crisp in them
             vec3 gloss = fresnel(0.05, nv) * (env(r, 0.0) + window(r)) * 1.4;
             c = mix(c, alb * 0.15 * irr + gloss, eye);
+            // its voice: a cold light deep in the eyes, brightest in their middle (the iris of the albedo)
+            float deep = 1.0 - sstep(0.015, 0.07, lum);
+            c += eye * deep * deep * uEyeGlow * vec3(0.3, 0.55, 0.95) * 0.55;
         }
         c = shoulder(sqrt(c));                       // to display, highlights rolled off
     }
@@ -95,6 +104,7 @@ void main() {
         c = c * (0.55 + 0.6 * g) + base * base * g * 0.9;
     }
     c = mix(c, vec3(0.95, 0.92, 0.82), seam * 0.85);
+    c = mix(c, vec3(0.95, 0.92, 0.82), band * 0.8);
     // a lit body unlit is not a black cut-out over the wall: it goes as its light goes
 #ifdef UNLIT
     float a = shown;

@@ -106,15 +106,17 @@ class LibraryTab(private val act: MainActivity) : TabView {
     /** The Gallery's art collections (`GET /api/art`); a wall without them answers nothing here. */
     private fun loadArt(force: Boolean = false) {
         if (!force && art != null && System.currentTimeMillis() - artAtMs < 30_000) return
-        Net.get("/api/art") { a ->
+        Net.getKept("/api/art") { a ->
             if (a != null && a.has("collections")) { art = a; artAtMs = System.currentTimeMillis(); render(force = true) }
         }
     }
 
     private fun loadMusic(force: Boolean = false) {
         if (!force && music != null && System.currentTimeMillis() - musicAtMs < 15_000) return
-        Net.get("/api/music") { m ->
+        Net.getKept("/api/music") { m ->
             if (m != null) { music = m; musicAtMs = System.currentTimeMillis(); render(force = true) }
+            // Every visual kept on the phone too, for when the projectors are off.
+            m?.optJSONArray("visuals")?.let { a -> PlayerActivity.keepVisuals(act, (0 until a.length()).mapNotNull { a.optJSONObject(it)?.str("file")?.ifEmpty { null } }) }
         }
     }
 
@@ -127,7 +129,7 @@ class LibraryTab(private val act: MainActivity) : TabView {
      */
     private fun startable(): List<JSONObject> = RoomModel.items().filter {
         when (it.str("kind")) {
-            "scene", "ambient", "game", "video", "instrument", "headband" -> true
+            "scene", "ambient", "game", "video", "instrument", "headband", "entity" -> true
             "app" -> !it.isNull("slot")
             else -> false
         }
@@ -369,8 +371,28 @@ class LibraryTab(private val act: MainActivity) : TabView {
 
     // ---- catalogue tiles (scenes, games, apps, video, instrument) ------------------------------
 
+    /**
+     * What a tap opens on the phone while the projectors are off (owner 2026-11-08): the scenes the
+     * phone draws, with the room's last choices, the instrument and the entity; null = it needs a wall.
+     */
+    private fun onPhone(item: JSONObject): Intent? {
+        val id = item.str("id")
+        val label = item.str("label", id)
+        return when {
+            id == "instrument" -> Intent(act, InstrumentActivity::class.java).putExtra("room", false)
+            item.str("kind") == "entity" -> EntityActivity.intent(act, null, null)
+            item.str("kind") == "scene" && PlayerActivity.canPlay(item) -> {
+                val chosen = HashMap<String, String>()
+                item.optJSONArray("settings")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { chosen[it.str("key")] = it.str("value") } }
+                PlayerActivity.scene(act, id, label, chosen)
+            }
+            else -> null
+        }
+    }
+
     private fun tile(item: JSONObject): View {
-        val off = item.optBoolean("off", false)
+        val phoneOnly = RoomModel.offline && onPhone(item) == null
+        val off = item.optBoolean("off", false) || phoneOnly
         val running = item.optBoolean("running", false) || item.str("id") == RoomModel.runningId()
         val isApp = item.str("kind") == "app"
         val accent = moodAccent(item.str("mood"))
@@ -390,10 +412,11 @@ class LibraryTab(private val act: MainActivity) : TabView {
         if (!off) top.addView(moreButton(label, false) { details(item) })
         card.addView(top)
         card.addView(titleLine(label, fav, false), K.margins(K.lp(), act, t = 12f, r = 6f))
-        val sub = if (off) item.str("reason", item.str("hint")) else item.str("hint")
+        val sub = if (phoneOnly) act.getString(R.string.lib_needs_walls) else if (off) item.str("reason", item.str("hint")) else item.str("hint")
         if (sub.isNotEmpty()) card.addView(K.text(act, sub, T.CAPTION, T.TEXT2, lines = 2), K.margins(K.lp(), act, t = 4f, r = 6f))
         gestures(card, {
-            if (off) act.say(item.str("reason").ifEmpty { "$label can't start right now" }, alert = true)
+            if (phoneOnly) act.say(act.getString(R.string.lib_needs_walls), alert = true)
+            else if (off) act.say(item.str("reason").ifEmpty { "$label can't start right now" }, alert = true)
             else play(item, card)
         }, { if (!off) details(item) })
         return card
@@ -401,6 +424,7 @@ class LibraryTab(private val act: MainActivity) : TabView {
 
     /** The default action of a catalogue item: on the walls, now. */
     private fun play(item: JSONObject, tile: View?) {
+        if (RoomModel.offline) { onPhone(item)?.let { tile?.let { t -> pulse(t) }; act.startActivity(it) }; return }
         when {
             item.str("id") == "instrument" -> { tile?.let { pulse(it) }; act.instrumentOnWalls() }
             item.str("kind") == "app" -> {
@@ -408,6 +432,10 @@ class LibraryTab(private val act: MainActivity) : TabView {
                 if (u == null) act.say("No wall is online", alert = true) else { tile?.let { pulse(it) }; openApp(item, u) }
             }
             item.str("kind") == "video" -> videoThen(item) { start(item, emptyMap(), tile) }
+            item.str("kind") == "entity" -> {
+                val u = RoomModel.targetUnit()?.takeIf { RoomModel.online(it) } ?: RoomModel.units().firstOrNull { RoomModel.online(it) }
+                if (u == null) act.say("No wall is online", alert = true) else { tile?.let { pulse(it) }; summonEntity(item, u, null) }
+            }
             else -> start(item, emptyMap(), tile)
         }
     }
@@ -488,7 +516,12 @@ class LibraryTab(private val act: MainActivity) : TabView {
             val base = HashMap<String, String>()
             item.optJSONArray("settings")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { base[it.str("key")] = it.str("value") } }
             fun changed() = chosen.filter { (k, v) -> base[k] != v }
-            when {
+            // The projectors off: only the phone (the instrument and the entity have their own rows).
+            if (RoomModel.offline && id == "instrument") secondaryButton(sheet, act.getString(R.string.lib_play_on_phone), Glyph.PHONE) {
+                act.startActivity(Intent(act, InstrumentActivity::class.java).putExtra("room", false))
+            }
+            else if (RoomModel.offline && kind != "entity") Unit
+            else when {
                 id == "instrument" -> {
                     primaryButton(sheet, act.getString(R.string.lib_play_on_walls)) { act.instrumentOnWalls(changed()) }
                     secondaryButton(sheet, act.getString(R.string.lib_play_on_phone), Glyph.PHONE) {
@@ -500,11 +533,19 @@ class LibraryTab(private val act: MainActivity) : TabView {
                     }
                 }
                 kind == "app" -> appTargets(sheet, item)
+                kind == "entity" -> entityTargets(sheet, item)
                 kind == "video" -> primaryButton(sheet, act.getString(R.string.lib_play_on_walls)) { videoThen(item) { start(item, changed(), null) } }
                 else -> primaryButton(sheet, act.getString(R.string.lib_play_on_walls)) { start(item, changed(), null) }
             }
+            // The Gallery on an art collection: the phone's art player with that collection
+            // (Immich photos stay on the walls: the photos come through the wall's own key).
+            if (id == "gallery") phoneButton(sheet) {
+                val c = artBySlot(chosen["collection"].orEmpty())
+                if (c == null) { act.say(act.getString(R.string.lib_gallery_phone_art_only), alert = true); null }
+                else PlayerActivity.art(act, c.str("id"), c.str("slot"), c.str("title", label))
+            }
             // The same thing drawn on the phone, with the choices made above (phone-ui v5 round 2).
-            if (PlayerActivity.canPlay(item)) phoneButton(sheet) {
+            else if (PlayerActivity.canPlay(item) && !(kind == "video" && RoomModel.offline)) phoneButton(sheet) {
                 if (kind == "video") PlayerActivity.video(act, label)
                 else PlayerActivity.scene(act, id, label, chosen)
             }
@@ -512,33 +553,63 @@ class LibraryTab(private val act: MainActivity) : TabView {
     }
 
     /** "Play on this phone" under "Play on the walls", the same for every kind that has it. */
-    private fun phoneButton(sheet: Sheet, intent: () -> Intent) =
-        secondaryButton(sheet, act.getString(R.string.lib_watch_on_phone), Glyph.PHONE) { sheet.dismiss(); act.startActivity(intent()) }
+    private fun phoneButton(sheet: Sheet, intent: () -> Intent?) =
+        secondaryButton(sheet, act.getString(R.string.lib_watch_on_phone), Glyph.PHONE) { sheet.dismiss(); intent()?.let { act.startActivity(it) } }
 
-    /** The item's settings as segmented rows (chips past four options); returns the live choices. */
+    /** The art collection in Gallery slot [slot] (`a1..a32`), when the wall has it. */
+    private fun artBySlot(slot: String): JSONObject? {
+        val a = art?.optJSONArray("collections") ?: return null
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.firstOrNull { it.str("slot") == slot }
+    }
+
+    /**
+     * The item's settings as segmented rows (chips past four options); returns the live choices.
+     * Names and options are the wall's own words (`name`, `labels`) and only the options that hold
+     * something (`shown`: artefacts and collections published on the bucket, filled art slots); an
+     * option that depends on another setting (`within`: an artefact's collections) follows it.
+     */
     private fun settingRows(sheet: Sheet, item: JSONObject): Map<String, String> {
         val chosen = LinkedHashMap<String, String>()
         val settings = item.optJSONArray("settings") ?: return chosen
+        val redraws = ArrayList<() -> Unit>()
         for (i in 0 until settings.length()) {
             val s = settings.optJSONObject(i) ?: continue
             val key = s.str("key")
-            val opts = s.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: continue
-            chosen[key] = s.str("value", opts.firstOrNull().orEmpty())
-            sheet.content.addView(K.text(act, key.replace('_', ' ').replaceFirstChar { it.uppercase() }, T.LABEL, T.TEXT2, T.MEDIUM),
+            val all = s.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: continue
+            // An older wall sends neither: every option, named by its key.
+            val shown = s.optJSONArray("shown")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: all
+            val labels = s.optJSONObject("labels")
+            fun label(o: String) = labels?.str(o)?.ifEmpty { null } ?: o.replace('_', ' ')
+            val within = s.optJSONObject("within")
+            fun visible(): List<String> {
+                val by = within?.str("key")?.ifEmpty { null } ?: return shown
+                val of = within.optJSONObject("of") ?: return shown
+                val sel = chosen[by] ?: return shown
+                return shown.filter { o -> sel == "all" || of.optJSONArray(o)?.let { a -> (0 until a.length()).any { a.optString(it) == sel } } == true }
+            }
+            val value = s.str("value", shown.firstOrNull().orEmpty())
+            chosen[key] = if (value in shown || shown.isEmpty()) value else shown.first()
+            sheet.content.addView(K.text(act, s.str("name").ifEmpty { key.replace('_', ' ').replaceFirstChar { it.uppercase() } }, T.LABEL, T.TEXT2, T.MEDIUM),
                 K.margins(K.lp(), act, t = if (i == 0) 0f else 14f, b = 8f))
             val holder = FrameLayout(act)
             fun draw() {
                 holder.removeAllViews()
-                if (opts.size <= 4) holder.addView(K.segmented(act, opts.map { it to it.replace('_', ' ') }, chosen[key]) {
-                    chosen[key] = it; draw()
+                val opts = visible()
+                if (opts.isEmpty()) { holder.addView(K.text(act, act.getString(R.string.lib_nothing_yet), T.BODY, T.TEXT2)); return }
+                if (chosen[key] !in opts) chosen[key] = opts.first()
+                // Segments only while the words fit them; long titles go to chips.
+                if (opts.size <= 4 && opts.all { label(it).length <= 12 }) holder.addView(K.segmented(act, opts.map { it to label(it) }, chosen[key]) {
+                    chosen[key] = it; draw(); redraws.forEach { r -> r() }
                 })
                 else {
                     val (strip, row) = K.chipStrip(act)
-                    for (o in opts) row.addView(K.chip(act, o.replace('_', ' '), o == chosen[key]) { chosen[key] = o; draw() }, K.chipLp(act))
+                    for (o in opts) row.addView(K.chip(act, label(o), o == chosen[key]) { chosen[key] = o; draw(); redraws.forEach { r -> r() } }, K.chipLp(act))
                     holder.addView(strip)
                 }
             }
             draw()
+            // A setting that follows another redraws when that one changes.
+            if (within != null) redraws += { draw() }
             sheet.content.addView(holder, K.lp())
         }
         return chosen
@@ -620,6 +691,94 @@ class LibraryTab(private val act: MainActivity) : TabView {
         }))
     }
 
+    // ---- the entity ----------------------------------------------------------------------------
+
+    /**
+     * The entity (plan entity-v1) comes over whatever one wall shows: summon it on [u] (relayed to
+     * that wall), with the first question typed here when [ask] is given; it answers aloud there.
+     */
+    private fun summonEntity(item: JSONObject, u: JSONObject, ask: String?, avatar: String? = null) {
+        val label = item.str("label", "The entity")
+        val unit = RoomModel.relayFor(u.str("unit"))
+        val pick = avatar?.let { "&avatar=${enc(it)}" }.orEmpty()
+        val path = if (ask.isNullOrBlank()) "/api/catalog/start?id=entity$pick" else "/api/entity/talk?text=${enc(ask)}$pick"
+        Net.post(Net.relay(unit, path)) { r ->
+            val ok = r?.optBoolean("ok", false) == true || r?.optBoolean("started", false) == true
+            if (ok) act.say(act.getString(R.string.lib_entity_on, label, wallName(u)))
+            else act.say(r?.str("error")?.ifEmpty { null } ?: act.getString(R.string.lib_entity_busy, label), alert = true)
+            RoomModel.refresh()
+        }
+    }
+
+    /**
+     * Its sheet (owner 2026-11-07): who comes (the room's avatar unless another is picked), an
+     * optional first question, then where: this phone and every wall, all alike (the remote's wall
+     * and where it is now are only marked). A row summons it there.
+     */
+    private fun entityTargets(sheet: Sheet, item: JSONObject) {
+        val online = RoomModel.units().filter { RoomModel.online(it) }
+        val target = online.firstOrNull { it.optBoolean("target") }
+        var avatar: String? = null
+        // Who comes: the room's choice is preselected when the wall answers.
+        sheet.content.addView(K.text(act, act.getString(R.string.lib_entity_who), T.LABEL, T.TEXT2, T.MEDIUM), K.margins(K.lp(), act, b = 8f))
+        val who = FrameLayout(act)
+        sheet.content.addView(who, K.lp())
+        fun drawWho(chosen: String?) {
+            who.removeAllViews()
+            val (strip, row) = K.chipStrip(act)
+            for (id in io.github.bogdanr.polyorama.core.entity.EntityAvatar.ids) row.addView(K.chip(act, avatarName(id), id == chosen) { avatar = id; drawWho(id) }, K.chipLp(act))
+            who.addView(strip)
+        }
+        drawWho(null)
+        val ask = K.field(act, act.getString(R.string.lib_entity_ask_hint))
+        sheet.content.addView(ask, K.margins(K.lp(), act, t = 16f, b = 4f))
+        sheet.content.addView(K.text(act, act.getString(R.string.lib_entity_where), T.LABEL, T.TEXT2, T.MEDIUM), K.margins(K.lp(), act, t = 18f, b = 8f))
+        val status = K.text(act, "", T.LABEL, T.TEXT2).apply { visibility = View.GONE }
+        val rows = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+        sheet.content.addView(rows, K.lp())
+        sheet.content.addView(status, K.margins(K.lp(), act, t = 10f))
+        val here = HashSet<String>()
+        fun drawRows() {
+            rows.removeAllViews()
+            val list = ArrayList<View>()
+            list += K.listRow(act, act.getString(R.string.lib_entity_this_phone), act.getString(R.string.lib_entity_phone_sub),
+                Glyph.PHONE, chevron = true) {
+                sheet.dismiss(); act.startActivity(EntityActivity.intent(act, avatar, ask.text?.toString()))
+            }
+            for (u in online) {
+                val wall = u.num("wall", 0)
+                val tags = listOfNotNull("Projector ${wall + 1}",
+                    if (u === target) act.getString(R.string.lib_entity_remote_tag) else null,
+                    if (u.str("unit") in here) act.getString(R.string.lib_entity_on_now) else null).joinToString(" · ")
+                list += K.listRow(act, wallName(u), tags, Glyph.SPARK, chevron = true, accent = T.parse(u.str("accent"), wall)) {
+                    sheet.dismiss(); summonEntity(item, u, ask.text?.toString(), avatar)
+                }
+            }
+            rows.addView(K.group(act, list))
+        }
+        drawRows()
+        // The room's avatar, whether it's set up, and where it is now (each wall says).
+        Net.get("/api/entity") { r ->
+            if (r == null) return@get
+            if (avatar == null) drawWho(r.str("avatar").ifEmpty { null })
+            if (!r.optBoolean("configured", true)) { status.text = act.getString(R.string.lib_entity_setup); status.visibility = View.VISIBLE }
+        }
+        for (u in online) Net.get(Net.relay(RoomModel.relayFor(u.str("unit")), "/api/entity")) { r ->
+            if (r?.optBoolean("active", false) != true) return@get
+            if (here.isEmpty()) secondaryButton(sheet, act.getString(R.string.lib_entity_dismiss), Glyph.CLOSE, K.Style.TEXT) {
+                sheet.dismiss()
+                for (id in here) Net.post(Net.relay(RoomModel.relayFor(id), "/api/entity/stop")) { RoomModel.refresh() }
+            }
+            here += u.str("unit"); drawRows()
+        }
+    }
+
+    private fun avatarName(id: String) = when (id) {
+        "mercury" -> act.getString(R.string.entity_mercury); "red_eye" -> act.getString(R.string.entity_red_eye)
+        "abyss" -> act.getString(R.string.entity_abyss); "eternal" -> act.getString(R.string.entity_eternal)
+        "visitor" -> act.getString(R.string.entity_visitor); else -> id
+    }
+
     // ---- music visuals -------------------------------------------------------------------------
 
     private fun renderVisuals() {
@@ -687,12 +846,12 @@ class LibraryTab(private val act: MainActivity) : TabView {
         val file = v.str("file")
         val title = v.str("title", file)
         val mood = v.str("mood").replaceFirstChar { it.uppercase() }
-        val play = { playVisual(file, title) }
+        val play = { if (RoomModel.offline) act.startActivity(PlayerActivity.visual(act, file, title)) else playVisual(file, title) }
         return pictureCard(title, mood, Glyph.PULSE, running, isFav(visualRef(v)), 1,
             { img -> if (v.optBoolean("thumb", false)) image("/api/music/thumb?file=${enc(file)}") { img.setImageBitmap(it) } },
             play) {
             optionsSheet(title, "Music visual · $mood", visualRef(v)) { sheet ->
-                primaryButton(sheet, act.getString(R.string.lib_play_on_walls)) { play() }
+                if (!RoomModel.offline) primaryButton(sheet, act.getString(R.string.lib_play_on_walls)) { play() }
                 if (android.os.Build.VERSION.SDK_INT >= 30) phoneButton(sheet) { PlayerActivity.visual(act, file, title) }
             }
         }
@@ -727,12 +886,12 @@ class LibraryTab(private val act: MainActivity) : TabView {
     private fun artCard(c: JSONObject, running: Boolean): View {
         val title = c.str("title", c.str("id"))
         val sub = listOf("${c.num("items", 0)} works", c.str("curator")).filter { it.isNotEmpty() }.joinToString(" · ")
-        val show = { showArt(c, title) }
+        val show = { if (RoomModel.offline) act.startActivity(PlayerActivity.art(act, c.str("id"), c.str("slot"), title)) else showArt(c, title) }
         return pictureCard(title, sub, Glyph.FRAME, running, isFav(artRef(c)), 2,
             { img -> c.str("thumb").takeIf { it.startsWith("/") }?.let { path -> image(path) { img.setImageBitmap(it) } } },
             show) {
             optionsSheet(title, listOf("Art", sub).filter { it.isNotEmpty() }.joinToString(" · "), artRef(c)) { sheet ->
-                primaryButton(sheet, act.getString(R.string.lib_show_on_walls), Glyph.FRAME) { show() }
+                if (!RoomModel.offline) primaryButton(sheet, act.getString(R.string.lib_show_on_walls), Glyph.FRAME) { show() }
                 phoneButton(sheet) { PlayerActivity.art(act, c.str("id"), c.str("slot"), title) }
             }
         }
@@ -758,7 +917,7 @@ class LibraryTab(private val act: MainActivity) : TabView {
     private fun image(path: String, onLoaded: (Bitmap) -> Unit) {
         cache.get(path)?.let { onLoaded(it); return }
         loader.execute {
-            val bytes = Net.bytes(path)
+            val bytes = Net.bytesKept(path)
             val bmp = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } ?: return@execute
             cache.put(path, bmp)
             main.post { onLoaded(bmp) }

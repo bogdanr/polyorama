@@ -215,6 +215,81 @@ object Net {
         }
     }
 
+    // ---- the phone's own copy (owner 2026-11-08: the Library while the projectors are off) -------
+
+    /**
+     * Where the last answers of the Library's calls are kept (`files/offline`), so the phone still
+     * has the Library, the art, the visuals and the room's layout when no wall answers. Set by the
+     * activities at start; null = nothing is kept.
+     */
+    @Volatile var keepDir: java.io.File? = null
+
+    fun keepIn(ctx: android.content.Context) { if (keepDir == null) keepDir = java.io.File(ctx.applicationContext.filesDir, "offline") }
+
+    /** No wall answered the last room poll: kept calls answer from the copy at once, no timeouts. */
+    @Volatile var offline = false
+
+    private fun keptFile(path: String): java.io.File? {
+        val d = keepDir ?: return null
+        val h = java.security.MessageDigest.getInstance("SHA-1").digest(path.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        return java.io.File(d, h)
+    }
+
+    fun keep(path: String, bytes: ByteArray) {
+        val f = keptFile(path) ?: return
+        try {
+            f.parentFile?.mkdirs()
+            val tmp = java.io.File(f.path + ".tmp")
+            tmp.writeBytes(bytes)
+            tmp.renameTo(f)
+        } catch (e: Exception) { /* a full disk only loses the copy */ }
+    }
+
+    /** The kept answer for [path], or null. */
+    fun kept(path: String): ByteArray? = keptFile(path)?.takeIf { it.isFile }?.let { f -> try { f.readBytes() } catch (e: Exception) { null } }
+
+    fun keptJson(path: String): JSONObject? = kept(path)?.let { b -> try { JSONObject(String(b)) } catch (e: Exception) { null } }
+
+    /**
+     * GET that keeps what the wall answered and, when no wall answers (or the phone is [offline]),
+     * gives the copy kept last time.
+     */
+    fun getKept(path: String, cb: (JSONObject?) -> Unit) {
+        io.execute {
+            val out = try { execKept(path) } catch (e: Exception) { null }
+            main.post { cb(out) }
+        }
+    }
+
+    /** Blocking [getKept]. */
+    fun execKept(path: String): JSONObject? {
+        if (!offline) {
+            val (code, body) = try { execCode("GET", path) } catch (e: Exception) { 0 to null }
+            if (code in 200..299 && body != null) { keep(path, body.toString().toByteArray()); return body }
+            if (code in 400..499 && code != 404) return body
+        }
+        return keptJson(path)
+    }
+
+    /** [bytes] that keeps what it got; the kept copy when no wall answers. */
+    fun bytesKept(path: String): ByteArray? {
+        if (!offline) bytes(path)?.let { keep(path, it); return it }
+        return kept(path)
+    }
+
+    /** A file from the internet (an artwork's own address), kept like a wall's answer. */
+    fun webKept(url: String): ByteArray? {
+        kept(url)?.let { return it }
+        return try {
+            val c = URL(url).openConnection() as HttpURLConnection
+            c.connectTimeout = 6000; c.readTimeout = 15000
+            c.setRequestProperty("User-Agent", "Polyorama/1 (phone)")
+            try { if (c.responseCode in 200..299) c.inputStream.use { it.readBytes() }.also { keep(url, it) } else null }
+            finally { c.disconnect() }
+        } catch (e: Exception) { null }
+    }
+
     /** True when any known wall answers (used by the connection banner). */
     fun ping(cb: (Boolean) -> Unit) = get("/api/status") { cb(it != null) }
 }

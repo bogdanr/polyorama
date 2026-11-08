@@ -1,9 +1,9 @@
 package io.github.bogdanr.polyorama.agent.entity
 
+import io.github.bogdanr.polyorama.agent.scene.SceneHost
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
-import io.github.bogdanr.polyorama.agent.AgentLog
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.Semaphore
@@ -32,7 +32,7 @@ class FonoFinder(ctx: Context) {
     @Volatile private var started = false
     @Volatile private var retry = false
 
-    private fun note(m: String) { if (noted.putIfAbsent(m, true) == null) AgentLog.add("entity: $m") }
+    private fun note(m: String) { if (noted.putIfAbsent(m, true) == null) SceneHost.current.log("entity: $m") }
 
     /** fono's HTTP API addresses found, most recently seen first. */
     fun httpUrls(): List<String> = list().filter { !it.wyoming }.map { it.url }
@@ -115,7 +115,7 @@ class FonoFinder(ctx: Context) {
     }
 
     private fun add(f: Found) {
-        if (found.put(f.url, f) == null) AgentLog.add("entity: found fono ${f.name} at ${f.url}")
+        if (found.put(f.url, f) == null) SceneHost.current.log("entity: found fono ${f.name} at ${f.url}")
     }
 
     companion object {

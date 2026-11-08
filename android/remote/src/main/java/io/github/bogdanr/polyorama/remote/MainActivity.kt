@@ -51,6 +51,7 @@ class MainActivity : Activity() {
         edgeToEdge()
         store = Store(this)
         store.load()
+        Net.keepIn(this)
         if (store.accent != 0) T.setPrimary(store.accent)
         // Remember the wall that last answered, so a cold start doesn't wait on a dead one first.
         Net.onPromote = { at -> if (store.paired) store.base = at }

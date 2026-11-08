@@ -65,6 +65,7 @@ class FireflyLook(private val pack: ModelPack) : AvatarLook {
     private var centreFirst = true
     private val shiftX = Spring(1.6, 1.0)
     private val shiftY = Spring(1.6, 1.0)
+    private val delivery = Delivery()
 
     init {
         // the arms are at +z in the model, the mantle tip at -z
@@ -86,11 +87,14 @@ class FireflyLook(private val pack: ModelPack) : AvatarLook {
         val s = pose.state
         val u = when (s) { EntityState.SUMMON -> pose.age / summonS; EntityState.DISMISS -> pose.age / dismissS; else -> 1.0 }
         if (first) { depth.x = FAR; yaw.x = PI / 2 - 1.0; first = false }
+        delivery.step(pose, dt)
+        val d = delivery
 
         // ---- where it is: comes out of the depth, recedes into it
-        val depthTo = when (s) { EntityState.SUMMON -> 0.0; EntityState.DISMISS, EntityState.HIDDEN -> FAR * 1.2; else -> 0.0 }
+        // while it speaks it swims up to the glass and fills it
+        val depthTo = when (s) { EntityState.SUMMON -> 0.0; EntityState.DISMISS, EntityState.HIDDEN -> FAR * 1.2; else -> -LOOM * d.rise }
         depth.step(depthTo, dt)
-        bob = 9 * sin(t * 0.7) + 5 * sin(t * 1.9 + 1.0)
+        bob = 8 * sin(t * 0.7) + 3 * sin(t * 1.3 + 1.0)
 
         // ---- which way it faces: arms toward the person; a side kept until they clearly cross
         if (abs(g.x) > 0.05) side = sign(g.x)
@@ -99,7 +103,7 @@ class FireflyLook(private val pack: ModelPack) : AvatarLook {
         yaw.step(yawTo, dt)
 
         // ---- its swim: faster as it speaks, slower as it rests
-        val speed = when (s) { EntityState.SPEAK -> 1.0 + 0.6 * pose.said; EntityState.THINK -> 1.2; EntityState.LISTEN -> 0.75; else -> 0.6 }
+        val speed = when (s) { EntityState.SPEAK -> 1.0 + 0.9 * d.swell; EntityState.THINK -> 1.2; EntityState.LISTEN -> 0.75; else -> 0.6 }
         animT += dt * speed
         pack.pose(animT, p, n)
 
@@ -140,7 +144,7 @@ class FireflyLook(private val pack: ModelPack) : AvatarLook {
         val dx = shiftX.x.toFloat(); val dy = shiftY.x.toFloat()
         for (v in 0 until pack.vertices) { mv[v * AvatarGeometry.MESH] += dx; mv[v * AvatarGeometry.MESH + 1] += dy }
         System.arraycopy(pack.tri, 0, m.tris, 0, pack.triangles * 3); m.triN = pack.triangles
-        val near = (1.0 - depth.x / FAR).coerceIn(0.0, 1.0)
+        val near = (1.0 - depth.x.coerceAtLeast(0.0) / FAR).coerceIn(0.0, 1.0)
         val sizeK = (PERSP / (PERSP + depth.x)).toFloat()
         for (i in 0 until pack.lights) {
             val a = along[i]
@@ -155,7 +159,7 @@ class FireflyLook(private val pack: ModelPack) : AvatarLook {
             if (pose.think > 0.01) b += pose.think * 0.6 * (pulse(a - frac(t * 0.35)) + pulse(1 - a - frac(t * 0.27 + 0.5)))
             // it speaks: a wave of flashes from the arms down the mantle on each syllable
             for (w in waves) { val x = a - (t - w) * 1.3; if (x > -0.2 && x < 0.2) b += 0.9 * exp(-x * x / 0.006) }
-            b += pose.said * 0.25
+            b += d.energy * 0.3 + d.rise * 0.12
             val tw = a - (t - toolWave) * 0.8; b += 1.2 * exp(-tw * tw / 0.01)
             b = min(1.0, b) * on * (0.35 + 0.65 * near)
             geo.front.point(sx + dx, sy + dy, (pack.light[8 * i + 7] * 0.55f + 0.9f) * sizeK, 4f * sizeK, b.toFloat(), AvatarGeometry.LIGHT + hue[i], sd - 0.0015f)
@@ -205,6 +209,8 @@ class FireflyLook(private val pack: ModelPack) : AvatarLook {
         const val LENGTH = 850.0
         const val PERSP = 1800.0
         const val FAR = 2600.0
+        /** How near it comes while it speaks, px (it grows about 3 %; it already fills the wall). */
+        const val LOOM = 50.0
         const val SNOW = 90
         const val VEIL = 0.97
         /** Credit shown with the avatar (CC BY-NC 4.0). */

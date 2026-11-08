@@ -21,7 +21,8 @@ class PortableInstrument(initial:Session=Session(),private val output:Output,ori
     private var gesture=0L
     private var parameterGroup=""
     private var parameterAt=0L
-    private data class Held(val part:Int,val pitch:Int,val velocity:Double,val at:Long,val pattern:Int,val tick:Int,var capture:Boolean)
+    private data class Held(val part:Int,val pitch:Int,val velocity:Double,val at:Long,val pattern:Int,val tick:Int,var capture:Boolean,val take:Long=0)
+    private var recordTake=0L
     private val held=LinkedHashMap<String,Held>()
     private val parts=LinkedHashMap<String,Int>()
     init { output.configure(initial) }
@@ -30,7 +31,7 @@ class PortableInstrument(initial:Session=Session(),private val output:Output,ori
         if(history.edit(group,change)) { timeline.syncBars(before,session,commandNow);revision++; output.configure(session) }
     }
     private fun partEdit(part:Int,change:(Part)->Part)=edit { s -> s.copy(parts=s.parts.toMutableList().also { it[part]=change(it[part]) }) }
-    private fun clipEdit(pattern:Int,part:Int,change:(Clip)->Clip)=edit { s ->
+    private fun clipEdit(pattern:Int,part:Int,group:String?=null,change:(Clip)->Clip)=edit(group) { s ->
         s.copy(patterns=s.patterns.toMutableList().also { pats ->
             val p=pats[pattern]; pats[pattern]=p.copy(clips=p.clips.toMutableList().also { it[part]=change(it[part]) })
         })
@@ -38,7 +39,7 @@ class PortableInstrument(initial:Session=Session(),private val output:Output,ori
     private fun finish(h:Held,now:Long) {
         if(!h.capture)return
         val len=((now-h.at)*session.bpm*PPQ/60000).toInt().coerceIn(1,session.patterns[h.pattern].ticks)
-        clipEdit(h.pattern,h.part) { it.copy(notes=(it.notes+Note(h.tick,len,h.pitch,h.velocity)).takeLast(512)) }
+        clipEdit(h.pattern,h.part,"take:${h.take}") { it.copy(notes=(it.notes+Note(h.tick,len,h.pitch,h.velocity)).takeLast(512)) }
         h.capture=false
     }
     fun disconnect(source:String,now:Long) {
@@ -82,7 +83,7 @@ class PortableInstrument(initial:Session=Session(),private val output:Output,ori
             "play" -> if(timeline.running)stop(now) else { timeline.start(now+180);cursor=timeline.startMs }
             "record" -> if(recording) { held.values.forEach { finish(it,now) };recording=false } else {
                 if(!timeline.running) { timeline.start(now+(240000.0/session.bpm).toLong());cursor=timeline.startMs }
-                recording=true
+                recordTake++;recording=true
             }
             "select" -> { parts[source]=part;selected=part }
             "disconnect" -> disconnect(source,now)
@@ -94,13 +95,14 @@ class PortableInstrument(initial:Session=Session(),private val output:Output,ori
                 if(velocity>0) {
                     parts[source]=part
                     val pattern=timeline.pattern
-                    val tick=Math.floorMod(timeline.tick(now,session.bpm).toInt(),session.patterns[pattern].ticks)
-                    held[key]=Held(part,pitch,velocity,now,pattern,tick,recording && now>=timeline.startMs)
+                    val tick=Math.floorMod(timeline.position(session,now).toInt(),session.patterns[pattern].ticks)
+                    held[key]=Held(part,pitch,velocity,now,pattern,tick,recording && now>=timeline.startMs,recordTake)
                     output.event(MusicalEvent(now,part,pitch,velocity),true)
                 }
             }
             "view" -> { val value=args["view"] ?: "jam";require(value in listOf("jam","compose","shape"));view=value }
             "visual" -> edit { it.copy(visual=args["visual"] ?: "structure") }
+            "loop_range" -> { val a=int("from",0);val b=int("to",0);require(b==0 || b<=session.patterns[timeline.pattern].bars);timeline.requestLoop(a,b,maxOf(now,cursor),session.bpm);output.invalidate(emptySet());cursor=maxOf(now,timeline.startMs) }
             "pattern" -> timeline.request(int("pattern"),maxOf(now,cursor),session.bpm)
             "duplicate" -> {
                 val dst=int("pattern").also { require(it in 0..7) }
@@ -125,7 +127,7 @@ class PortableInstrument(initial:Session=Session(),private val output:Output,ori
                     val patterns=s.patterns.toMutableList()
                     if(recording && now>=timeline.startMs) {
                         val index=timeline.pattern;val pat=patterns[index]
-                        val tick=Math.floorMod(timeline.tick(now,s.bpm).toInt(),pat.ticks)
+                        val tick=Math.floorMod(timeline.position(s,now).toInt(),pat.ticks)
                         val clips=pat.clips.toMutableList();val c=clips[part]
                         clips[part]=c.copy(motions=(c.motions.filterNot { it.parameter==p && it.tick/6==tick/6 }+Motion(tick,p,value)).takeLast(512))
                         patterns[index]=pat.copy(clips=clips)
@@ -191,7 +193,7 @@ class PortableInstrument(initial:Session=Session(),private val output:Output,ori
                 partEdit(part) { it.copy(patch=patch) }
             }
             "mute" -> partEdit(part) { it.copy(muted=!it.muted) }
-            "solo" -> partEdit(part) { it.copy(solo=!it.solo) }
+            "solo" -> edit { it.toggleSolo(part) }
             "grid" -> edit { it.copy(grid=int("grid")) }
             "tempo" -> { require(!timeline.running) { "stop before changing tempo" }; edit { it.copy(bpm=int("bpm")) } }
             "bars" -> { val bars=int("bars"); edit { it.copy(patterns=it.patterns.toMutableList().also { ps ->ps[timeline.pattern]=ps[timeline.pattern].copy(bars=bars) }) } }
@@ -204,7 +206,11 @@ class PortableInstrument(initial:Session=Session(),private val output:Output,ori
         val before=session;val target=(if(redo)history.redoTarget else history.undoTarget) ?: return
         val barsOnly=before.copy(patterns=before.patterns.mapIndexed { pi,p -> p.copy(clips=p.clips.mapIndexed { ci,c -> c.copy(mutedBars=target.patterns[pi].clips[ci].mutedBars) }) })==target
         // Finalize captured keys before changing the history they belong to.
-        if(!barsOnly) { resetSchedule(now,setOf(0,1,2,3));stop(now) }
+        if(!barsOnly) {
+            val keepPlaying=timeline.running && before.bpm==target.bpm && before.patterns.map { it.bars }==target.patterns.map { it.bars }
+            if(keepPlaying){held.keys.toList().forEach { release(it,now) };recording=false;resetSchedule(now,setOf(0,1,2,3));output.release(now)}
+            else { resetSchedule(now,setOf(0,1,2,3));stop(now) }
+        }
         if(!(if(redo)history.redo() else history.undo()))return
         if(barsOnly) { timeline.syncBars(before,session,now);output.invalidate(emptySet());cursor=maxOf(now,timeline.startMs) }
         revision++;output.configure(session)
@@ -212,7 +218,7 @@ class PortableInstrument(initial:Session=Session(),private val output:Output,ori
     fun snapshot(now:Long):Map<String,Any?> = mapOf("local" to true,"active" to true,"show_ms" to now,
         "bar_states" to timeline.barState(session,now),
         "can_undo" to history.canUndo,"can_redo" to history.canRedo,
-        "revision" to revision,"session" to session.json(),"running" to timeline.running,"start_ms" to timeline.startMs,
+        "loop" to timeline.loopState(),"revision" to revision,"session" to session.json(),"running" to timeline.running,"start_ms" to timeline.startMs,
         "pattern" to timeline.pattern,"pending" to timeline.pending,"recording" to recording,"selected" to selected,"view" to view,
         "held" to held.values.map { mapOf("part" to it.part,"pitch" to it.pitch,"velocity" to it.velocity,"at" to it.at) },
         "surfaces" to parts.map { (id,p)->mapOf("id" to id,"part" to p,"command" to false,"label" to "") },

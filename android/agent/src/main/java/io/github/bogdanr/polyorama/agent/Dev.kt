@@ -130,9 +130,10 @@ object Dev {
     }
 
     /**
-     * Downloads an APK from `url` (http/https) and hands it to the system installer, so a wall with
-     * no adb can update itself instead of going through a USB stick. The person at the wall still
-     * confirms the install; the result lands in the agent log (`GET /api/log`).
+     * Downloads an APK from `url` (http/https) and installs it, so a wall with no adb can update itself
+     * instead of going through a USB stick. A rooted wall installs with root (`pm install -r`), no
+     * question at the wall; the agent's own APK restarts the agent. Otherwise it goes to the system
+     * installer, the person at the wall confirms, and the result lands in the agent log (`GET /api/log`).
      *
      * Needs the "install unknown apps" right for this package: `POST /api/dev/grant?what=unknown_sources`.
      */
@@ -154,6 +155,21 @@ object Dev {
             return Json.of("error" to "download failed: ${e.javaClass.simpleName}: ${e.message}")
         }
         if (bytes < 1024) return Json.of("error" to "downloaded only $bytes bytes")
+        val svc = ctx as? AgentService
+        if (svc != null && runCatching { svc.updater.rooted() }.getOrDefault(false)) {
+            val pkg = ctx.packageManager.getPackageArchiveInfo(apk.path, 0)?.packageName
+                ?: return Json.of("error" to "not an APK ($bytes bytes)")
+            return try {
+                val self = pkg == ctx.packageName
+                val out = io.github.bogdanr.polyorama.agent.update.Updater.rootInstall(ctx, apk, self, File(dir, "install.log"))
+                AgentLog.add("install: $pkg with root: $out")
+                Json.of("result" to if (self) "installing with root (the agent restarts)" else "installed with root",
+                    "package" to pkg, "bytes" to bytes, "pm" to out)
+            } catch (e: Exception) {
+                AgentLog.add("install: $pkg with root failed: ${e.message}")
+                Json.of("error" to "${e.javaClass.simpleName}: ${e.message}")
+            }
+        }
         return try {
             io.github.bogdanr.polyorama.agent.update.Updater.commitSession(ctx, apk)
             Json.of(

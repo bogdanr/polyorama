@@ -69,7 +69,8 @@ class CatalogRunner(private val svc: AgentService) {
         Catalog.PAINT -> paint(who)
         // Not a scene: it comes over whatever runs (plan entity-v1), on this wall only.
         Catalog.ENTITY -> {
-            val ok = svc.entity.start(by = who)
+            // which one comes may be chosen per summon (the phone's picker); else the room's setting
+            val ok = svc.entity.start(by = who, avatar = settings["avatar"]?.let { io.github.bogdanr.polyorama.core.entity.EntityAvatar.of(it) })
             Result(ok, if (ok) null else "the entity is already here", started = id)
         }
         Catalog.INSTRUMENT -> {

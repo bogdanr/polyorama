@@ -88,12 +88,13 @@ class InstrumentWall(ctx:Context):View(ctx) {
         } finally { canvas.restoreToCount(save); if(running)postInvalidateDelayed(if(hot)66 else 33) }
     }
     private fun controls(c:Canvas,hub:InstrumentHub,s:Session,snap:Map<String,Any?>,now:Long,viewName:String) {
-        val p=hub.selected;val accent=Design.accent(p)
+        val p=hub.selected;val accent=Design.accent(p);val editBar=hub.focusedBar.coerceAtMost(s.patterns[hub.timeline.pattern].bars-1)
         val page=viewName.substringBefore(':');val module=viewName.split(':').getOrNull(1) ?: hub.focusedModule;val effect=viewName.split(':').getOrNull(2) ?: hub.focusedEffect
         label(c,context.getString(parts[p]),48f,91f,Design.CLOCK,accent)
-        label(c,context.getString(R.string.instrument_title),48f,127f,Design.BODY,Design.DIM)
-        button(c,context.getString(R.string.instrument_sound),690f,48f,180f,page!="compose",mapOf("action" to "view","view" to "shape"))
-        button(c,context.getString(R.string.instrument_perf_loops),890f,48f,190f,page=="compose",mapOf("action" to "view","view" to "compose"))
+        label(c,context.getString(if(page=="jam" && hub.timeline.pending!=null)R.string.instrument_perf_next_bar else R.string.instrument_title),48f,127f,Design.BODY,Design.DIM)
+        button(c,context.getString(R.string.instrument_sound),560f,48f,180f,page=="shape",mapOf("action" to "view","view" to "shape"))
+        button(c,context.getString(R.string.instrument_perf_compose),760f,48f,180f,page=="compose",mapOf("action" to "loop_range","from" to "$editBar","to" to "${editBar+1}","bar" to "$editBar","view" to "compose"))
+        button(c,context.getString(R.string.instrument_perf_jam),960f,48f,140f,page=="jam",mapOf("action" to "view","view" to "jam"))
         label(c,s.bpm.toString(),1130f,90f,Design.TITLE)
         for(i in 0..3) {
             val x=48f+i*304;val voice=s.parts[i]
@@ -104,7 +105,13 @@ class InstrumentWall(ctx:Context):View(ctx) {
             else if(voice.muted)line(c,x+178,189f,x+220,189f,Design.DIM)
             hits+=RectF(x,150f,x+275,214f) to mapOf("action" to "select","part" to "$i")
         }
-        if(page=="compose")loopMatrix(c,hub,s,snap,now)
+        if(page=="jam")performance(c,hub,s,now)
+        else if(page=="compose") {
+            val count=s.patterns[hub.timeline.pattern].bars;val width=1180f/count;val selected=hub.focusedBar.coerceAtMost(count-1)
+            for(i in 0 until count){val x=48+i*width;button(c,"${i+1}",x,230f,width-10,i==selected,mapOf("action" to "loop_range","from" to "$i","to" to "${i+1}","bar" to "$i","view" to "compose"));if(hub.timeline.loopTo>0 && i in hub.timeline.loopFrom until hub.timeline.loopTo)line(c,x,287f,x+width-10,287f,accent)}
+            sequence(c,hub,s,p,now)
+            if(hub.timeline.loopState()["pending_from"]!=null)label(c,context.getString(R.string.instrument_perf_next_bar),48f,555f,Design.BODY,accent)
+        }
         else {
             val modules=arrayOf("main","envelope","filter","voice","effects","mix")
             val names=intArrayOf(R.string.instrument_sound,R.string.instrument_wall_envelope,R.string.instrument_filter,R.string.instrument_preview_voice,R.string.instrument_effects,R.string.instrument_preview_mix)
@@ -122,9 +129,9 @@ class InstrumentWall(ctx:Context):View(ctx) {
         }
         line(c,48f,590f,1232f,590f,Design.FAINT)
         button(c,context.getString(if(hub.timeline.running)R.string.instrument_stop else R.string.instrument_play),48f,607f,160f,hub.timeline.running,mapOf("action" to "play"))
-        button(c,context.getString(if(hub.recording)R.string.instrument_preview_recording else R.string.instrument_record),238f,607f,220f,hub.recording,mapOf("action" to "record"))
+        button(c,context.getString(if(hub.recording && now<hub.timeline.startMs)R.string.instrument_perf_record_armed else if(hub.recording)R.string.instrument_preview_recording else R.string.instrument_record),238f,607f,220f,hub.recording,mapOf("action" to "record"))
         button(c,context.getString(R.string.instrument_undo),490f,607f,160f,false,mapOf("action" to "undo"))
-        val tick=hub.timeline.tick(now,s.bpm);val position=if(!hub.timeline.running)"1 : 1" else if(now<hub.timeline.startMs)"${kotlin.math.ceil((hub.timeline.startMs-now)*s.bpm/60000.0).toInt()}" else "${Math.floorMod(tick.toInt(),s.patterns[hub.timeline.pattern].ticks)/BAR+1} : ${Math.floorMod(tick.toInt(),BAR)/PPQ+1}"
+        val tick=hub.timeline.position(s,now);val position=if(!hub.timeline.running)"1 : 1" else if(now<hub.timeline.startMs)"${kotlin.math.ceil((hub.timeline.startMs-now)*s.bpm/60000.0).toInt()}" else "${Math.floorMod(tick.toInt(),s.patterns[hub.timeline.pattern].ticks)/BAR+1} : ${Math.floorMod(tick.toInt(),BAR)/PPQ+1}"
         label(c,position,1080f,650f,Design.TITLE,accent)
         val devices=(snap["controllers"] as? List<*>)?.mapNotNull { it as? Map<*,*> }.orEmpty()
         val command=devices.any { it["command"]==true }
@@ -138,6 +145,18 @@ class InstrumentWall(ctx:Context):View(ctx) {
             label(c,context.getString(R.string.instrument_command),48f,690f,Design.BODY,Design.DIM)
         }
         val k=snap["kinect"] as? Map<*,*>;if(k?.get("enabled")==true)kinect(c,k)
+    }
+    private fun performance(c:Canvas,hub:InstrumentHub,s:Session,now:Long) {
+        for(i in 0..7){val x=48f+i%4*300;val y=240f+i/4*83;val name=('A'.code+i).toChar().toString();val empty=s.patterns[i].clips.all { it.notes.isEmpty() }
+            val suffix=if(hub.timeline.pending==i)"…" else if(empty)context.getString(R.string.instrument_perf_empty_variant) else ""
+            button(c,if(suffix.isEmpty())name else "$name · $suffix",x,y,275f,i==hub.timeline.pattern,mapOf("action" to "pattern","pattern" to "$i"))
+            for(part in 0..3)line(c,x+part*65,y+62,x+part*65+48,y+62,if(s.patterns[i].clips[part].notes.isEmpty())Design.FAINT else Design.accent(part))
+        }
+        for(i in 0..3){val x=48f+i%2*600;val y=430f+i/2*70;val p=s.parts[i]
+            button(c,context.getString(parts[i]),x,y,240f,hub.selected==i,mapOf("action" to "select","part" to "$i"))
+            button(c,context.getString(R.string.instrument_mute),x+250,y,145f,p.muted,mapOf("action" to "mute","part" to "$i"))
+            button(c,context.getString(R.string.instrument_solo),x+420,y,140f,p.solo,mapOf("action" to "solo","part" to "$i"))
+        }
     }
     private fun loopMatrix(c:Canvas,hub:InstrumentHub,s:Session,snap:Map<String,Any?>,now:Long) {
         val pat=s.patterns[hub.timeline.pattern];val cell=870f/pat.bars
@@ -237,12 +256,12 @@ class InstrumentWall(ctx:Context):View(ctx) {
         paint.color=Design.accent(2);paint.style=if(hub.recording)Paint.Style.FILL else Paint.Style.STROKE
         c.drawCircle(282f,620f,12f,paint)
         hits+=RectF(245f,590f,320f,650f) to mapOf("action" to "record")
-        val tick=if(hub.timeline.running)maxOf(0.0,hub.timeline.tick(now,s.bpm)) else 0.0
+        val tick=if(hub.timeline.running)maxOf(0.0,hub.timeline.position(s,now)) else 0.0
         label(c,"${(tick/384).toInt()%s.patterns[hub.timeline.pattern].bars+1}:${(tick/96).toInt()%4+1}",338f,630f,Design.BODY,Design.DIM)
     }
     private fun jam(c:Canvas,hub:InstrumentHub,s:Session,now:Long) {
         val pat=s.patterns[hub.timeline.pattern]
-        val tick=if(hub.timeline.running)hub.timeline.tick(now,s.bpm) else 0.0
+        val tick=if(hub.timeline.running)hub.timeline.position(s,now) else 0.0
         val held=hub.wallNotes()
         if(pat.clips.all { it.notes.isEmpty() }) {
             // A resting instrument still has a voice: portraits encode each part's tone and level.
@@ -294,16 +313,16 @@ class InstrumentWall(ctx:Context):View(ctx) {
     private fun sequence(c:Canvas,hub:InstrumentHub,s:Session,p:Int,now:Long) {
         val pat=s.patterns[hub.timeline.pattern]
         val rowPitches=if(p==0)intArrayOf(42,39,38,36) else intArrayOf(60,55,52,48)
-        val bar=if(hub.timeline.running)floor(maxOf(0.0,hub.timeline.tick(now,s.bpm))/BAR).toInt()%pat.bars else 0
+        val bar=hub.focusedBar.coerceAtMost(pat.bars-1)
         for(row in 0..3)for(step in 0..15) {
-            val tick=bar*BAR+step*24; val x=190f+step*62; val y=285f+row*58
+            val tick=bar*BAR+step*24; val x=190f+step*62; val y=305f+row*48
             val lit=pat.clips[p].notes.any { it.pitch==rowPitches[row] && s.noteTick(it,hub.timeline.pattern)/24==tick/24 }
             paint.color=if(lit)Design.accent(p) else Design.FAINT; paint.style=if(lit)Paint.Style.FILL else Paint.Style.STROKE
             val rect=RectF(x,y,x+42,y+35); c.drawRoundRect(rect,4f,4f,paint)
             hits+=rect to mapOf("action" to "step","part" to "$p","pitch" to "${rowPitches[row]}","tick" to "$tick")
         }
-        for(row in 0..3)label(c,"${rowPitches[row]}",75f,313f+row*58)
-        label(c,context.getString(R.string.instrument_bar,bar+1,pat.bars),48f,535f,color=Design.DIM)
+        for(row in 0..3)label(c,"${rowPitches[row]}",75f,333f+row*48)
+
     }
     private fun graphicHit(rect:RectF,index:Int,primary:Parameter,secondary:Parameter?=null,vertical:Boolean=false) {
         hits+=rect to mapOf("action" to "parameter","part" to "$index","parameter" to primary.name.lowercase(),"value" to "gesture","secondary" to (secondary?.name?.lowercase() ?: ""),"axis" to if(vertical)"vertical" else "horizontal","width" to "${rect.width()}","height" to "${rect.height()}")
@@ -513,7 +532,7 @@ class InstrumentWall(ctx:Context):View(ctx) {
         val offset=(slice?.x0 ?: 0.0).toFloat()
         fun wx(normalized:Float)=((normalized*total-offset)/span)*Design.W
         val energy=hub.wallNotes().size.coerceAtMost(8)/8f
-        val phase=if(hub.timeline.running)hub.timeline.tick(now,s.bpm)/BAR else 0.0
+        val phase=if(hub.timeline.running)hub.timeline.position(s,now)/BAR else 0.0
         for(i in 0..3) {
             val voice=s.parts[i]
             if(voice.muted)continue
@@ -551,11 +570,11 @@ class InstrumentWall(ctx:Context):View(ctx) {
             paint.alpha=255
         }
         val pat=s.patterns[hub.timeline.pattern]
-        val pos=if(hub.timeline.running)hub.timeline.tick(now,s.bpm) else 0.0
+        val pos=if(hub.timeline.running)hub.timeline.position(s,now) else 0.0
         if(pos<0)return
         var drawn=0
         for(part in 0..3) {
-            val p=s.parts[part]; if(p.muted || (s.parts.any { it.solo } && !p.solo))continue
+            val p=s.parts[part]; if(!s.audible(part))continue
             for(n in pat.clips[part].notes) {
                 if(drawn>=(if(hot)24 else 64))break
                 val onset=s.noteTick(n,hub.timeline.pattern)

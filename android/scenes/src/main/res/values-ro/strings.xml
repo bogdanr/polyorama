@@ -7,4 +7,7 @@
     <string name="arch_fetch_failed">%1$s nu a putut fi adus. Încercăm din nou peste un minut.</string>
     <string name="flora_fetching">Aducem plantele… %1$d%%</string>
     <string name="flora_fetch_failed">Plantele nu au putut fi aduse. Încercăm din nou peste un minut.</string>
+    <string name="entity_err_setup">Încă nu am voce: setează adresa și cheia fono.</string>
+    <string name="entity_err_fono">Nu pot ajunge la fono acum.</string>
+    <string name="entity_err_heard">Nu am înțeles.</string>
 </resources>

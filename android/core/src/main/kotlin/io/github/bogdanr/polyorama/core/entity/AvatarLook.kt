@@ -45,8 +45,8 @@ interface AvatarLook {
         /** [packs]: a model pack by name (files the app downloaded), null when not there. */
         fun of(a: EntityAvatar, packs: (String) -> ByteArray? = { null }): AvatarLook? = when (a) {
             EntityAvatar.RED_EYE -> WatcherLook()
-            // the firefly squid when its pack is there; the procedural Deep One otherwise
-            EntityAvatar.ABYSS -> packs(a.pack!!)?.let { b -> runCatching { FireflyLook(ModelPack(b)) }.getOrNull() } ?: DeepLook()
+            // the firefly squid; without its pack, Mercury (never the old procedural jellyfish: owner 2026-11-07)
+            EntityAvatar.ABYSS -> packs(a.pack!!)?.let { b -> runCatching { FireflyLook(ModelPack(b)) }.getOrNull() }
             EntityAvatar.MERCURY -> null
             // a model god without its pack (not downloaded yet): Mercury meanwhile
             EntityAvatar.ETERNAL -> packs(a.pack!!)?.let { b -> runCatching { EternalLook(GodModel(b)) }.getOrNull() }
@@ -81,8 +81,10 @@ class Spring(private val omega: Double, private val zeta: Double) {
  * the core wakes and the camera has crept in. Dismiss (2.2 s): the core dies, the iris shuts, the
  * glyphs go out, the light goes, the rim last. Awake: the core is its voice; its pupil widens when
  * it hears, narrows when it thinks; the glyph ring steps a glyph at a time, quickly while it
- * thinks; its speech runs round the glyphs; the iris trembles a fraction while it thinks and
- * breathes with its voice. No orbits in the eye (owner 2026-11-06).
+ * thinks; the iris trembles a fraction while it thinks. When it speaks ([Delivery]) it bears down
+ * on the room: the camera pushes in on it, the iris opens wide with its voice and snaps on each
+ * stress, the core flares, its speech runs round the glyphs and blazes on each stress, the light on
+ * the housing rises. No orbits in the eye (owner 2026-11-06).
  */
 class WatcherLook : AvatarLook {
     override val avatar = EntityAvatar.RED_EYE
@@ -105,9 +107,12 @@ class WatcherLook : AvatarLook {
     private var wave = 0.0
     private var speak = 0.0
     private var level = 0.0
+    private val delivery = Delivery()
 
     override fun step(p: EntityMotion.Pose, g: Gaze, t: Double, dt: Double, out: FloatArray) {
         val s = p.state
+        delivery.step(p, dt)
+        val d = delivery
         var rim = 1.0; var light = 1.0; var glyphs = 1.0; var coreTo = 1.0; var openTo = OPEN
         var zoom = 1.0
         when (s) {
@@ -133,13 +138,18 @@ class WatcherLook : AvatarLook {
             else -> {}
         }
         val trembling = if (s == EntityState.THINK) p.think * 0.012 * sin(t * 37.0) * sin(t * 5.3) else 0.0
-        // it breathes with its own voice: the aperture a few % wider on each syllable
-        if (s == EntityState.SPEAK) openTo += 0.03 * p.said + 0.02 * p.pulse
+        // it speaks: the aperture opens with its voice and snaps wider on each stress; the camera
+        // pushes in on it; the light on the housing rises
+        if (s == EntityState.SPEAK) openTo += 0.1 * d.energy + 0.07 * d.accent
+        zoom *= 1 + 0.03 * d.rise + 0.012 * d.swell
+        light *= 1 + 0.25 * d.rise + 0.15 * d.accent
+        rim *= 1 + 0.5 * d.accent
         val open = iris.step(openTo, dt) + trembling
         // the core: wakes in a breath, dies faster
         core = if (s == EntityState.SUMMON) coreTo else AvatarLook.ease(core, coreTo, dt, if (coreTo > core) 0.25 else 0.22)
         val pupilTo = when {
             s == EntityState.LISTEN && p.heard > 0.05 -> 1.25
+            s == EntityState.SPEAK -> 1.1 + 0.25 * d.energy
             s == EntityState.THINK -> 0.8
             else -> 1.0
         }
@@ -149,11 +159,11 @@ class WatcherLook : AvatarLook {
             nextDetent = t + if (s == EntityState.THINK) DETENT_THINK_S else DETENT_IDLE_S
         }
         val ring = ringSpring.step(ringTarget, dt) % (2 * Math.PI)
-        speak = AvatarLook.ease(speak, if (s == EntityState.SPEAK) 0.35 + 0.65 * p.said else 0.0, dt, 0.12)
-        wave = (wave + dt * (2.2 + 3.0 * p.said)) % (2 * Math.PI)
+        speak = AvatarLook.ease(speak, if (s == EntityState.SPEAK) 0.45 + 0.55 * d.energy + 0.6 * d.accent else 0.0, dt, 0.16)
+        wave = (wave + dt * (2.2 + 4.0 * d.energy + 6.0 * d.accent)) % (2 * Math.PI)
         // its voice: the core's level, with a slow breath of its own underneath
         val breath = 0.5 + 0.5 * sin(t * 2 * Math.PI / 7.5)
-        level = AvatarLook.ease(level, min(1.0, 0.15 + 0.08 * breath + 0.75 * p.breath + 0.35 * p.pulse), dt, 0.05)
+        level = AvatarLook.ease(level, min(1.0, 0.15 + 0.08 * breath + 0.75 * p.breath + 0.35 * p.pulse + 0.3 * d.accent), dt, 0.05)
         var i = 0
         fun put(v: Double) { out[i++] = v.toFloat() }
         // a deeper dark than the stage's own (owner 2026-11-06: text behind must not be readable)

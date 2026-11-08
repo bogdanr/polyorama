@@ -61,6 +61,12 @@ abstract class RigLook(final override val model: GodModel, extraPoints: Int) : A
         rig.solve(); rig.palette(geometry.skin.palette); geometry.skin.boneN = model.bones
     }
 
+    /** Where [node] is on the wall this frame, design px from the stage centre (tests). */
+    fun nodeOnWall(node: Int): FloatArray {
+        val p = FloatArray(3); rig.at(node, 0f, 0f, 0f, p); project(p[0], p[1], p[2])
+        return floatArrayOf(sx, sy)
+    }
+
     /** Every vertex this frame on the stage, design px (tests: whole on the wall). */
     fun projected(out: FloatArray) {
         rig.skin(geometry.skin.palette, skinned)

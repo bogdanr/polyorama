@@ -366,6 +366,9 @@
     <string name="lib_on">Pornit</string>
     <!-- Play on this phone (phone-ui v5 round 2) -->
     <string name="lib_watch_on_phone">Pornește pe acest telefon</string>
+    <string name="lib_needs_walls">Are nevoie de proiectoare pornite</string>
+    <string name="lib_nothing_yet">Nimic aici încă</string>
+    <string name="lib_gallery_phone_art_only">Pe telefon Galeria arată colecțiile de artă; fotografiile rulează pe pereți</string>
     <string name="player_close">Închide</string>
     <string name="player_on_phone">Pe acest telefon</string>
     <string name="player_same_as_walls">La fel ca pe pereți</string>
@@ -374,4 +377,38 @@
     <string name="player_no_clips">Lista de video e goală.</string>
     <string name="player_walls_failed">Nu a pornit pe pereți</string>
     <string name="player_no_mic">Fără microfon: vizualul se mișcă singur</string>
+    <string name="instrument_perf_compose">Compune</string>
+    <string name="instrument_perf_whole_phrase">Toată fraza</string>
+    <string name="instrument_perf_repeat_selection">Repetă %1$s</string>
+    <string name="instrument_perf_next_bar">La măsura următoare</string>
+    <string name="instrument_perf_loop_active">Buclă activă</string>
+    <string name="instrument_perf_whole_phrase_active">Fraza întreagă</string>
+    <string name="instrument_perf_copy_variant">Copiază variația</string>
+    <string name="instrument_perf_replace_variant">Înlocuiești variația %1$s?</string>
+    <string name="instrument_perf_replace">Înlocuiește</string>
+    <string name="instrument_perf_has_notes">Conține note</string>
+    <string name="instrument_perf_empty_variant">Goală</string>
+    <string name="instrument_perf_playing_variant">Curentă</string>
+    <string name="instrument_perf_variant_bars">%1$s măsuri</string>
+    <string name="instrument_perf_measure_gates">Aranjament pe măsuri</string>
+    <string name="instrument_perf_record_armed">Armat</string>
+    <!-- The entity on the phone (plan entity-v1) -->
+    <string name="lib_entity_who">Cine vine</string>
+    <string name="lib_entity_where">Unde</string>
+    <string name="lib_entity_this_phone">Acest telefon</string>
+    <string name="lib_entity_phone_sub">Ascultă la microfonul telefonului</string>
+    <string name="lib_entity_remote_tag">Telecomandă</string>
+    <string name="lib_entity_on_now">Acum aici</string>
+    <string name="entity_mercury">Mercur</string>
+    <string name="entity_red_eye">Ochiul Roșu</string>
+    <string name="entity_abyss">Abisul</string>
+    <string name="entity_eternal">Eternul</string>
+    <string name="entity_visitor">Vizitatorul</string>
+    <string name="lib_entity_on">%1$s e pe %2$s</string>
+    <string name="lib_entity_busy">%1$s e deja pe un perete</string>
+    <string name="lib_entity_ask_hint">Întreabă ceva (opțional)</string>
+    <string name="lib_entity_setup">Vocea nu e configurată încă: pe pagina web a peretelui, Cameră → Entitatea</string>
+    <string name="lib_entity_here">Acum e pe %1$s</string>
+    <string name="lib_entity_summon_on">Cheamă-l pe %1$s</string>
+    <string name="lib_entity_dismiss">Trimite-l înapoi</string>
 </resources>

@@ -29,6 +29,33 @@ class FerroRingTest {
     }
 
     @Test
+    fun theEntitysOwnVoiceRaisesLobesOutwardAndTheHeardOneDrawsThemInward() {
+        val f = FerroRing(3, FerroRing.Look.CHROME, marking = false)
+        var t = run(f, 0.0, 4.0, sync = 1.0)
+        val out0 = f.outer.max(); val in0 = f.inner.filter { it > 1f }.min()
+        // it speaks: syllables at ~5 a second, each its own lobes
+        var tallest = 0f; var step = 0f
+        repeat(60) { k ->
+            f.voices(if (k % 6 < 3) 1.0 else 0.15, 0.0); if (k % 6 == 0) f.syllable(true)
+            val before = f.outer.copyOf()
+            t = run(f, t, 1.0 / 30, sync = 1.0)
+            tallest = maxOf(tallest, f.outer.max())
+            step = maxOf(step, (0 until FerroRing.N).maxOf { kotlin.math.abs(f.outer[it] - before[it]) })
+        }
+        assertTrue(tallest > out0 + 55, "lobes out ${tallest - out0} px")
+        assertTrue(f.inner.filter { it > 1f }.min() > in0 - 30, "speaking draws nothing inward")
+        assertTrue(step < 60, "a liquid that snaps up with a syllable in two frames, not a flicker: $step px in a frame")
+        f.voices(0.0, 0.0); t = run(f, t, 2.0, sync = 1.0)
+        assertTrue(f.outer.max() < out0 + 12, "sunk back ${f.outer.max() - out0}")
+        // it listens: lobes drawn toward its centre, the outer edge stays (or comes in)
+        f.voices(0.0, 1.0); f.syllable(false); t = run(f, t, 0.6, sync = 1.0)
+        assertTrue(f.inner.filter { it > 1f }.min() < in0 - 40, "lobes in ${in0 - f.inner.filter { it > 1f }.min()} px")
+        assertTrue(f.outer.max() <= out0 + 4, "listening swells nothing outward")
+        f.voices(0.0, 0.0); run(f, t, 2.0, sync = 1.0)
+        assertEquals(0.0, f.heard)
+    }
+
+    @Test
     fun theOpeningNarrowsAsHeartAndBreathLockButNeverShuts() {
         val f = FerroRing()
         fun open() = (0 until FerroRing.N).count { f.outer[it] - f.inner[it] < 0.5f }

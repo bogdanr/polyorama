@@ -42,7 +42,11 @@ class FerroRing(seed: Int = 1, val look: Look = Look.FERRO, private val marking:
     }
     class Mark(val angle: Double, val kind: Int, val size: Double)
     /** A droplet: centre (px from the ring's centre, y down), radius px. */
-    class Drop(var angle: Double, var dist: Double, val size: Double, val speed: Double, var age: Double = 0.0, val pull: Double = 14.0)
+    class Drop(var angle: Double, var dist: Double, val size: Double, val speed: Double, var age: Double = 0.0, val pull: Double = 14.0) {
+        /** A droplet thrown out of the ring ([fling]): px/s outward, falling back under [FALL]. */
+        var vel = 0.0
+        var flung = false
+    }
     /** An ink tendril: from the ring at [angle], [out] = outward (else inward), up to [reach] px, [width] px. */
     class Tendril(val angle: Double, val out: Boolean, val reach: Double, val width: Double, val bend: Double, var len: Double = 0.0)
 
@@ -75,6 +79,22 @@ class FerroRing(seed: Int = 1, val look: Look = Look.FERRO, private val marking:
     private var relaxedMarked = 0
     private var leanAt = 0.0
     private var leanPx = 0.0
+    // the entity's voice (Mercury speaking): slow waves round the body, and how fast they turn
+    private var voiceAmt = 0.0
+    private var voiceSpeed = 0.0
+    private var voicePhase = 0.0
+    // the entity's two voices as lobes (Mercury): its own erupts outward (Unwind's clench, synced to
+    // the voice), the person's is drawn inward toward its centre
+    private var saidTo = 0.0
+    private var heardTo = 0.0
+    var said = 0.0; private set
+    var heard = 0.0; private set
+    private val saidGain = DoubleArray(SPIKES) { rnd.nextDouble(0.5, 1.0) }
+    private val saidGainTo = saidGain.copyOf()
+    private val inAt = DoubleArray(IN_LOBES) { (it + 0.5 + rnd.nextDouble(-0.2, 0.2)) * 2 * PI / IN_LOBES }
+    private val inSeed = DoubleArray(IN_LOBES) { rnd.nextDouble(0.0, 2 * PI) }
+    private val inGain = DoubleArray(IN_LOBES) { rnd.nextDouble(0.5, 1.0) }
+    private val inGainTo = inGain.copyOf()
 
     init {
         if (look == Look.INK) for (s in splashAt) repeat(5) {
@@ -93,6 +113,45 @@ class FerroRing(seed: Int = 1, val look: Look = Look.FERRO, private val marking:
             drops += Drop(rnd.nextDouble(0.0, 2 * PI), R0 + dist * rnd.nextDouble(0.7, 1.15), size * rnd.nextDouble(0.7, 1.3),
                 (if (rnd.nextBoolean()) 1 else -1) * rnd.nextDouble(0.15, 0.45), pull = pull * rnd.nextDouble(0.8, 1.2))
         }
+    }
+
+    /**
+     * [n] droplets thrown out of the ring itself at about [speed] px/s (the entity speaking: a phrase
+     * throws drops of it out, which fall back in): each leaves the surface with a liquid neck, rises,
+     * slows and falls back to merge where it lands.
+     */
+    fun fling(n: Int, speed: Double, size: Double) {
+        // out to the sides and down (never up off the top of the wall)
+        val first = rnd.nextInt(3)
+        repeat(n) { k ->
+            if (drops.size >= MAX_DROPS) return
+            val a = PI / 2 * (1 + (first + k) % 3) + rnd.nextDouble(-0.4, 0.4)
+            drops += Drop(a, radiusAt(a) - size * 0.6, size * rnd.nextDouble(0.8, 1.2), rnd.nextDouble(-0.12, 0.12), pull = 0.0).apply {
+                vel = speed * rnd.nextDouble(0.8, 1.15); flung = true
+            }
+        }
+    }
+
+    /**
+     * The entity's voice: slow waves run round the body ([amount] 0..1, about [VOICE_PX] at 1), turning
+     * at [speed] rad/s; 0 (the default) for Unwind.
+     */
+    fun voice(amount: Double, speed: Double) { voiceAmt = amount.coerceIn(0.0, 1.2); voiceSpeed = speed }
+
+    /**
+     * The entity's voices as lobes, 0..1 each: [said] its own (round lobes erupt outward with each
+     * syllable, as Unwind's ring does with a clench), [heard] the voice it listens to (lobes drawn
+     * inward, toward its centre). 0 (the default) for Unwind.
+     */
+    fun voices(said: Double, heard: Double) { saidTo = said.coerceIn(0.0, MAX_SPIKES); heardTo = heard.coerceIn(0.0, 1.0) }
+
+    /**
+     * A syllable in its own voice ([outward]) or in the one it hears: other lobes rise tallest, so the
+     * surface answers each syllable instead of pumping as one.
+     */
+    fun syllable(outward: Boolean) {
+        val to = if (outward) saidGainTo else inGainTo
+        for (k in to.indices) if (rnd.nextDouble() < 0.5) to[k] = rnd.nextDouble(0.5, 1.0)
     }
 
     /** The body bends out toward [angle] (radians clockwise from the top) by [px] (0 = round). */
@@ -117,6 +176,14 @@ class FerroRing(seed: Int = 1, val look: Look = Look.FERRO, private val marking:
         // the opening wanders round, slowly, one way then the other
         gapAt += dt * GAP_DRIFT * sin(t * 0.021 + waveP[0])
         for (k in waveP.indices) waveP[k] += waveV[k] * dt
+        voicePhase = (voicePhase + voiceSpeed * dt) % (2 * PI * 12)
+        // a liquid: up at once with the syllable, down viscously (never a flicker at 30 fps)
+        said += (saidTo - said) * (1 - exp(-dt / if (saidTo > said) VOICE_RISE_S else VOICE_FALL_S))
+        heard += (heardTo - heard) * (1 - exp(-dt / if (heardTo > heard) VOICE_RISE_S else VOICE_FALL_S))
+        if (said < 0.002 && saidTo == 0.0) said = 0.0
+        if (heard < 0.002 && heardTo == 0.0) heard = 0.0
+        for (k in saidGain.indices) saidGain[k] += (saidGainTo[k] - saidGain[k]) * (1 - exp(-dt / GAIN_S))
+        for (k in inGain.indices) inGain[k] += (inGainTo[k] - inGain[k]) * (1 - exp(-dt / GAIN_S))
         while (beats.isNotEmpty() && t - beats.first() > BEAT_S) beats.removeFirst()
         for (td in tendrils) {
             val want = td.reach * spikes / MAX_SPIKES
@@ -136,6 +203,11 @@ class FerroRing(seed: Int = 1, val look: Look = Look.FERRO, private val marking:
             val d = it.next()
             d.age += dt
             d.angle += d.speed * dt
+            if (d.flung) {
+                d.vel -= FALL * dt; d.dist += d.vel * dt
+                if (d.vel < 0 && d.dist <= radiusAt(d.angle) - d.size * 0.3) it.remove()
+                continue
+            }
             d.dist -= dt * (d.pull + 10 * d.age / 6)
             if (d.dist <= radiusAt(d.angle) + 4) { if (marking) addMark(d.angle, d.size); it.remove() }
         }
@@ -173,6 +245,14 @@ class FerroRing(seed: Int = 1, val look: Look = Look.FERRO, private val marking:
             }
             if (leanPx != 0.0) { val d = wrap(a - leanAt); rr += leanPx * exp(-(d * d) / (2 * 0.5 * 0.5)) }
             var t = thick * (1 + uneven * w)
+            if (voiceAmt > 0.0) {
+                // its voice: three slow swells round the body and a counter-turning pair; it grows heavier
+                // as it speaks and its thickness breathes with them; all turning, so the reflections
+                // slide round it
+                val ph = voicePhase
+                rr += VOICE_PX * voiceAmt * (0.62 * sin(3 * a - ph) + 0.38 * sin(2 * a + 0.7 * ph + 1.3))
+                t *= 1 + 0.45 * voiceAmt + 0.3 * voiceAmt * sin(4 * a - 1.3 * ph + 0.4)
+            }
             // ink: the stroke is heaviest at its splash points
             for (s in splashAt) { val d = wrap(a - s); t += 34 * exp(-(d * d) / (2 * 0.16 * 0.16)) * (0.6 + 0.6 * spikes) }
             // the ends: ink tapers to a point, one end passing a little outside the other as a brush
@@ -181,27 +261,35 @@ class FerroRing(seed: Int = 1, val look: Look = Look.FERRO, private val marking:
             val e = ((abs(fromGap) - gap) / (if (ink) END_TAPER else END_ROUND)).coerceIn(0.0, 1.0)
             val m = if (ink) e.pow(0.55) else kotlin.math.sqrt(1 - (1 - e) * (1 - e))
             val side = if (fromGap > 0) 1.0 else -1.0
+            if (!ink && heard > 0.0) {
+                // the voice it hears: the stroke itself is drawn in toward its centre at points, a tube
+                // still (so it keeps its reflections), a little heavier where it is pulled
+                val c = (a / (2 * PI) * IN_LOBES).toInt()
+                for (j in -1..1) {
+                    val k = Math.floorMod(c + j, IN_LOBES)
+                    val d = abs(wrap(a - inAt[k]))
+                    if (d >= IN_W) continue
+                    val pull = heard * inGain[k]
+                    val sh = lobe(1 - d / IN_W, pull)
+                    rr -= IN_H * pull * (0.75 + 0.25 * sin(now * 1.1 + inSeed[k])) * sh
+                    t *= 1 + 0.25 * pull * sh
+                }
+            }
             val r = r0 + rr + (if (ink) side * 9 * (1 - m) else 0.0)
             var out = 0.0; var inn = 0.0
-            if (!ink && spikes > 0.0) {
-                // ferrofluid spikes: pointed tips on wide smooth flanks (surface tension)
+            if (!ink && (spikes > 0.0 || said > 0.0)) {
+                // ferrofluid spikes: pointed tips on wide smooth flanks (surface tension); the entity's
+                // own voice raises the same lobes, each to its own height per syllable
                 val c = (a / (2 * PI) * SPIKES).toInt()
                 for (j in -1..1) {
                     val k = Math.floorMod(c + j, SPIKES)
                     val d = abs(wrap(a - spikeAt[k]))
                     val sw = if (look == Look.CHROME) SPIKE_W_ROUND else SPIKE_W
                     if (d >= sw) continue
-                    val h = SPIKE_H * spikes * spikeSize[k] * (0.75 + 0.25 * sin(now * 0.9 + spikeSeed[k]))
-                    val x = 1 - d / sw
-                    // as in a magnet: a weak pull swells the surface into round humps, a strong one draws
-                    // them up: ferrofluid into peaks (a cusp at the tip, a fillet at the base), chrome
-                    // into taller round-tipped lobes, never needles
-                    val hump = 0.5 - 0.5 * cos(PI * x)
-                    val chrome = look == Look.CHROME
-                    val peak = if (chrome) hump * hump else x * x * x * (0.35 + 0.65 * x)
-                    val sharp = ((spikes - 0.35) / 0.6).coerceIn(0.0, 1.0) * (if (chrome) 0.6 else 1.0)
-                    val shape = hump * (1 - sharp) + peak * sharp
-                    out += h * shape; inn += 0.25 * h * shape
+                    val pull = spikes * spikeSize[k] + said * saidGain[k]
+                    val h = (SPIKE_H * spikes * spikeSize[k] + SAID_H * said * saidGain[k]) * (0.75 + 0.25 * sin(now * 0.9 + spikeSeed[k]))
+                    val sh = lobe(1 - d / sw, pull)
+                    out += h * sh; inn += 0.25 * h * sh
                 }
             }
             for (bt in beats) {
@@ -226,6 +314,19 @@ class FerroRing(seed: Int = 1, val look: Look = Look.FERRO, private val marking:
             outer[i] = (r + half + out * m).toFloat()
             inner[i] = (r - half - inn * m).toFloat().coerceAtMost(outer[i])
         }
+    }
+
+    /**
+     * A lobe's profile at [x] (1 at its crest, 0 at its foot) for a pull of [pull]. As in a magnet: a
+     * weak pull swells the surface into round humps, a strong one draws them up: ferrofluid into peaks
+     * (a cusp at the tip, a fillet at the base), chrome into taller round-tipped lobes, never needles.
+     */
+    private fun lobe(x: Double, pull: Double): Double {
+        val hump = 0.5 - 0.5 * cos(PI * x)
+        val chrome = look == Look.CHROME
+        val peak = if (chrome) hump * hump else x * x * x * (0.35 + 0.65 * x)
+        val sharp = ((pull - 0.35) / 0.6).coerceIn(0.0, 1.0) * (if (chrome) 0.6 else 1.0)
+        return hump * (1 - sharp) + peak * sharp
     }
 
     /** Where each droplet is now: x, y (px from the centre, y down), radius. */
@@ -274,7 +375,7 @@ class FerroRing(seed: Int = 1, val look: Look = Look.FERRO, private val marking:
 
     /** A still logogram from what is there (the summary). */
     fun settle(breath: Double = 0.5) {
-        breathShown = breath; spikes = 0.0; together = 1.0; beats.clear(); drops.clear(); for (td in tendrils) td.len = 0.0; shape()
+        breathShown = breath; spikes = 0.0; said = 0.0; heard = 0.0; saidTo = 0.0; heardTo = 0.0; together = 1.0; beats.clear(); drops.clear(); for (td in tendrils) td.len = 0.0; shape()
     }
 
     companion object {
@@ -299,6 +400,20 @@ class FerroRing(seed: Int = 1, val look: Look = Look.FERRO, private val marking:
         const val BEAT_S = 0.8
         const val BEAT_H = 14.0
         const val MAX_DROPS = 12
+        /** How fast a thrown droplet falls back, px/s². */
+        const val FALL = 230.0
+        /** The entity's voice waves at full voice, px. */
+        const val VOICE_PX = 30.0
+        /** The entity's voices as lobes: rise and fall of the liquid (s), how fast a lobe takes its new height. */
+        const val VOICE_RISE_S = 0.05
+        const val VOICE_FALL_S = 0.16
+        /** The entity's own lobes at full voice, px (taller than a clench's: a voice is never held). */
+        const val SAID_H = 110.0
+        const val GAIN_S = 0.12
+        /** Lobes drawn inward by the voice it hears: how many, their half width (rad), height px at full voice. */
+        const val IN_LOBES = 14
+        const val IN_W = 2 * PI / IN_LOBES * 0.8
+        const val IN_H = 95.0
         const val MAX_TENDRILS = 20
         const val MAX_MARKS = 24
         const val DROP_EVERY_S = 10.0
