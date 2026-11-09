@@ -13,7 +13,9 @@ import io.github.bogdanr.polyorama.core.mood.MiniJson
  *      "packs": [{"id": "<species or floor>", "path": "packs/<id>/<hash>/", "version": "<hash>",
  *                 "files": [{"name", "size", "sha256"}]}]}
  *
- * One pack per species (every sprite of it) plus [FLOOR], the Forest by day's ground texture.
+ * One pack per species (every sprite of it) plus [FLOOR] (J12's ground, kept for the walls that
+ * still draw it) and [PANO] (J15: the Forest by day, rendered offline as a 360-degree panorama, and
+ * the sway field its canopy moves by).
  * [id] changes whenever anything in the catalog does; a wall only re-lays its forest then.
  */
 data class FloraCatalog(val id: String, val sprites: List<Sprite>, val packs: List<Pack>) {
@@ -33,6 +35,10 @@ data class FloraCatalog(val id: String, val sprites: List<Sprite>, val packs: Li
         /** The pack holding the forest floor texture, [FLOOR_FILE]. */
         const val FLOOR = "floor"
         const val FLOOR_FILE = "forest_floor.webp"
+        /** The Forest by day (J15): the panorama ([ForestDay]) and its sway field (what moves in the wind). */
+        const val PANO = "forest_pano"
+        const val PANO_FILE = "forest_pano.webp"
+        const val SWAY_FILE = "forest_sway.webp"
         val EMPTY = FloraCatalog("", emptyList(), emptyList())
         private val ID = Regex("^[a-z][a-z0-9_]{1,31}$")
         private val NAME = Regex("^[a-z0-9_]+\\.webp$")

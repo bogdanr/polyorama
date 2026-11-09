@@ -643,9 +643,17 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 ok("ok" to true, "ms" to ms)
             }
             m == "POST" && p == "/api/identify" -> {
-                val h = HomeActivity.current
-                if (h == null) ok("result" to "launcher not in front")
-                else { h.runOnUiThread { h.identify() }; ok("result" to "ok") }
+                // The accent frame + number show over any app (own overlay); the launcher tag is only
+                // the fallback where we may not draw over apps.
+                if (IdentifyOverlay.can(svc)) {
+                    val pr = svc.cluster.prefs
+                    IdentifyOverlay.show(svc, pr.wall + 1, "${pr.name} · ${svc.ipv4() ?: "?"}", pr.wall)
+                    ok("result" to "ok")
+                } else {
+                    val h = HomeActivity.current
+                    if (h == null) ok("result" to "launcher not in front")
+                    else { h.runOnUiThread { h.identify() }; ok("result" to "ok") }
+                }
             }
             m == "GET" && p == "/api/actions" -> ok(Json.write(svc.actions.catalogue()) + "\n")
             m == "POST" && p == "/api/actions/run" -> runAction(r, q["id"].orEmpty(), q["target"] ?: "self", caller!!)
@@ -671,6 +679,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 q["exposure"]?.toIntOrNull(), q["keep"] == "1")) + "\n")
             m == "POST" && p == "/api/dev/camera/measure" -> ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.CamDev.measure(svc,
                 (q["skip"]?.toIntOrNull() ?: 0).coerceIn(0, 30), (q["n"]?.toIntOrNull() ?: 1).coerceIn(1, 30), q["exposure"]?.toIntOrNull(), q["keep"] == "1")) + "\n")
+            m == "POST" && p == "/api/dev/room-light/camera" -> ok(Json.write(svc.roomLight.probeCamera()) + "\n")
             m == "POST" && p == "/api/dev/camera/kinect" -> ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.KinectRun.run(svc, q["exposure"]?.toIntOrNull())) + "\n")
             // Auto align (web, phone app, projector menu): measure, level by the room's lines, largest level picture.
             m == "GET" && p == "/api/align/auto" -> ok(Json.write(Json.obj("available" to (io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.unavailable(svc) == null),
@@ -2863,8 +2872,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
     }
 
     /**
-     * `GET /api/scene/frame?id=<scene>&t=<show s>&seed=&w=&h=&lead=<s>&<setting>=<value>`: one
-     * frame of a scene drawn offscreen in the lab (PNG), one wall alone. Any moment of its
+     * `GET /api/scene/frame?id=<scene>&t=<show s>&seed=&w=&h=&lead=<s>&wall=&walls=&<setting>=<value>`:
+     * one frame of a scene drawn offscreen in the lab (PNG), one wall alone (or wall `wall` of a
+     * room of `walls` equal slices, 0-based: a scene's view from each wall). Any moment of its
      * timeline (an eruption at second 40 of its cycle), the lamp on or off, nothing on the wall
      * changes and nothing is saved. For looking at scenes from a desk (agents, the owner).
      */
@@ -2873,7 +2883,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         if (d.r18) return err("403 Forbidden", AdultGate.LOCKED)
         val params = ScenePrefs(svc).params(d).toMutableList()
         for ((k, v) in q) {
-            if (k in setOf("id", "seed", "token", "t", "w", "h", "lead")) continue
+            if (k in setOf("id", "seed", "token", "t", "w", "h", "lead", "wall", "walls")) continue
             if (d.dropped(k)) continue
             val i = d.index(k)
             if (i < 0) return bad("$k: settings are ${d.settings.joinToString(",") { it.key }}")
@@ -2883,7 +2893,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         }
         val lab = io.github.bogdanr.polyorama.agent.mood.MoodLab.start(svc)
         val r = lab.sceneFrame(d, params, q["t"]?.toDoubleOrNull() ?: 10.0, q["seed"]?.toLongOrNull() ?: 7L,
-            q["w"]?.toIntOrNull() ?: 1280, q["h"]?.toIntOrNull() ?: 720, q["lead"]?.toDoubleOrNull() ?: 0.0)
+            q["w"]?.toIntOrNull() ?: 1280, q["h"]?.toIntOrNull() ?: 720, q["lead"]?.toDoubleOrNull() ?: 0.0,
+            (q["walls"]?.toIntOrNull() ?: 1).coerceIn(1, 8).let { n -> (q["wall"]?.toIntOrNull() ?: 0).coerceIn(0, n - 1) },
+            (q["walls"]?.toIntOrNull() ?: 1).coerceIn(1, 8))
         return r.fold({ Reply("200 OK", it, "image/png") }, { err("422 Unprocessable Entity", it.message ?: "could not draw") })
     }
 

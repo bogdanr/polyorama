@@ -85,6 +85,7 @@ class Telemetry(private val ctx: Context, private val svc: AgentService) {
                     "max_cpu_c" to c.maxCpuMc / 1000.0, "max_cpu_at_ms" to c.maxCpuAtMs,
                     "max_gpu_c" to c.maxGpuMc / 1000.0, "max_gpu_at_ms" to c.maxGpuAtMs,
                 ),
+                "room_light" to s.roomLight,
             )
         }
     }
@@ -119,6 +120,8 @@ class Telemetry(private val ctx: Context, private val svc: AgentService) {
         val bootCount: Long,
         val counters: Counters,
         val sessionLampMs: Long,
+        /** The room's light (plan lamp-light-gate v1, [RoomLightHub.json]); null = no reading. */
+        val roomLight: Json.Obj? = null,
     )
 
     val alarm = TempAlarm()
@@ -241,6 +244,7 @@ class Telemetry(private val ctx: Context, private val svc: AgentService) {
             guard = svc.guardState(),
             alarm = level, warnC = alarm.warnMc / 1000, critC = alarm.critMc / 1000,
             bootCount = bootCount(), counters = counters, sessionLampMs = session,
+            roomLight = try { svc.roomLight.json() } catch (e: Exception) { null },
         )
         snapshot = snap
         if (prev == null || prev.interactive != interactive || prev.lampOn != lampOn) {

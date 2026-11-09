@@ -4,9 +4,12 @@ import { html } from '../vendor/preact-htm.js'
 import { t } from './i18n.js'
 import { Seg, Btn } from './ui.js'
 
-const KEY = 'polyorama.planner.show'
+// v2: reset once to the casual defaults (overlaps/cones off) for browsers that saved the old set.
+const KEY = 'polyorama.planner.show.v2'
 export const SHOW_ITEMS = ['outlines', 'beams', 'cones', 'dots', 'labels', 'overlaps']
-export const DEFAULT_SHOW = { lines: 'auto', outlines: true, beams: true, cones: true, dots: false, labels: true, overlaps: true, hidden: [] }
+// Casual by default: walls, openings, projectors and where each one lights. The diagnostic layers
+// (overlaps, sensor cones, Kinect IR dots) are off until "Advanced" turns them on together.
+export const DEFAULT_SHOW = { lines: 'auto', outlines: true, beams: true, cones: false, dots: false, labels: true, overlaps: false, hidden: [] }
 
 export function loadShow() {
   try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); return { ...DEFAULT_SHOW, ...s, hidden: Array.isArray(s.hidden) ? s.hidden : [] } } catch (e) { return { ...DEFAULT_SHOW } }

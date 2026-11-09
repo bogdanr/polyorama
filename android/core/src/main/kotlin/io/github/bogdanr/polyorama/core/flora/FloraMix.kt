@@ -20,9 +20,9 @@ object FloraMix {
         "ferns" to listOf("fern_male"),
         "banana" to listOf("banana"),
         "schefflera" to listOf("schefflera"),
-        // The Forest by day (J12, owner 2026-11-06): a Carpathian spruce forest in daylight. Its
-        // floor plants; the trees and the ground cover are its [Stand].
-        "forest_day" to listOf("boulder", "boulder", "stone", "stump", "spruce_young", "spruce_young"),
+        // The Forest by day (J12, owner 2026-11-06; J14/J15 after the owner's photo): an old spruce
+        // stand against a low sun, rendered offline as a panorama ([ForestDay]); no sprites.
+        "forest_day" to emptyList(),
     )
 
     /** The setting's option names, in order. */
@@ -36,18 +36,13 @@ object FloraMix {
 
     /**
      * The [FloraCatalog] packs option [index] draws from: its species, its stand's trees and
-     * ground cover, and the floor texture by day (J13: what a wall downloads before showing it).
+     * ground cover; by day only the panorama (J13: what a wall downloads before showing it).
      */
     fun packs(index: Int): Set<String> {
         val stand = stand(index)
-        return (of(index) + stand.trees + stand.ground).toSet() + (if (stand.day) setOf(FloraCatalog.FLOOR) else emptySet())
+        if (stand.day) return setOf(FloraCatalog.PANO)
+        return (of(index) + stand.trees + stand.ground).toSet()
     }
-
-    /**
-     * Things that do not move in the wind or under a hand (owner: "rocks don't move in the wind").
-     * A mushroom is stiff too.
-     */
-    val RIGID: Set<String> = setOf("boulder", "stone", "stump", "agaric")
 
     /** The jungle's surroundings: exactly the constants every jungle entry used up to J9. */
     val JUNGLE = Stand(
@@ -55,18 +50,8 @@ object FloraMix {
         ground = listOf("fern_male"),
     )
 
-    /**
-     * The Forest by day: mature spruces and firs with a pine and a birch, close together (a stand
-     * is mostly trunks), bracken, polypody and fly agaric on a moss floor. Seen standing among
-     * the trees: the near trunks leave the top of the wall, the far ones fade into the bright
-     * haze of a forest by day.
-     */
-    val FOREST = Stand(
-        trees = listOf("spruce", "spruce", "spruce", "spruce", "fir", "pine", "birch"),
-        ground = listOf("bracken", "bracken", "polypody", "fern_male", "agaric"),
-        count = 40, fewCount = 0, treesPerMain = 4.5f, treeM = 4f, farM = 34f, mist = 2.5f,
-        horizon = 0.62f, fovDeg = 70f, maxLive = 52, maxFootM = 3f, soloTrees = true, day = true,
-    )
+    /** The Forest by day (J15): the offline panorama, shown by `ForestDayDraw`; it grows nothing itself. */
+    val FOREST = Stand(trees = emptyList(), ground = emptyList(), day = true)
 }
 
 /**
@@ -79,7 +64,7 @@ object FloraMix {
  *   (0 top .. 1 bottom); [fovDeg] the lens; [maxLive] the most sprites a wall draws.
  * - [maxFootM] caps the ground one plant keeps to itself (a spruce's crown is wide, its trunk
  *   is not); [soloTrees]: Amount `one` may show one of the trees too.
- * - [day]: drawn by daylight (sky, sunlit moss and sun patches) instead of the night rig.
+ * - [day]: the Forest by day, drawn by [ForestDay] / `ForestDayDraw` instead of the sprite layout.
  */
 data class Stand(
     val trees: List<String>,

@@ -81,6 +81,9 @@ def _max_temperature(t: dict[str, Any]) -> float | None:
     return max(both) if both else None
 
 
+ROOM_LIGHT_LEVELS = ["dark", "dim", "bright"]
+
+
 @dataclass(frozen=True, kw_only=True)
 class PolyoramaSensorDescription(SensorEntityDescription):
     value: Callable[[dict[str, Any]], Any]
@@ -210,6 +213,16 @@ SENSORS: tuple[PolyoramaSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         value=lambda t: _positive(_get(t, "kinect", "people", "count")),
     ),
+    PolyoramaSensorDescription(
+        key="room_light",
+        translation_key="room_light",
+        # The room's light, measured with the lamp off by a Kinect's colour camera or the HY450's
+        # own camera (plan lamp-light-gate v1). Levels, not lux: the attributes carry the raw value.
+        device_class=SensorDeviceClass.ENUM,
+        options=ROOM_LIGHT_LEVELS,
+        icon="mdi:brightness-6",
+        value=lambda t: _get(t, "room_light", "level") if _get(t, "room_light", "level") in ROOM_LIGHT_LEVELS else None,
+    ),
 )
 
 
@@ -285,3 +298,14 @@ class PolyoramaSensor(PolyoramaEntity, SensorEntity):
     @property
     def native_value(self) -> Any:
         return self.entity_description.value(self.telemetry)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        if self.entity_description.key != "room_light":
+            return None
+        r = self.telemetry.get("room_light")
+        if not isinstance(r, dict):
+            return None
+        # value: the source's own unit (not lux); age_s: the reading's age (only measured with the
+        # lamp off); blocks: presence would not light the lamp now (setting presence_max_light).
+        return {k: r.get(k) for k in ("value", "source", "unit", "age_s", "gate", "blocks")}

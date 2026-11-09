@@ -59,17 +59,20 @@ export function AppsSection({ toast, unit, wallName }) {
     try { await api(on(unit, '/api/launcher'), { method: 'POST', body: { apps: next.join(',') } }); toast(`${t('web_apps_saved')} · ${wallName}`) }
     catch (e) { setSlots(before); toast(e.message, true) }
   }
-  return html`${head}
-    <div class="slots">
+  return html`<div class="wide appswrap">${head}
+    <div class="applist">
       ${slots.map((pkg, i) => {
         const a = byPkg[pkg]
-        return html`<button class=${'slot' + (a ? '' : ' empty')} onClick=${() => setPicking(i)}>
-          <span class="ic">${a ? html`<${AppIcon} app=${a} unit=${unit} size=${40} />` : html`<span class="plus">+</span>`}</span>
-          <span class="nm">${a ? a.label : (pkg || t('card_add_app'))}</span>
-          <span class="idx">${t('web_app_slot', i + 1)}</span>
-        </button>`
+        return html`<div class=${'appitem' + (a ? '' : ' empty')}>
+          <button class="appitem-main" onClick=${() => setPicking(i)} title=${a ? a.label : t('card_add_app')}>
+            <span class="ic">${a ? html`<${AppIcon} app=${a} unit=${unit} size=${26} />` : html`<span class="plus">+</span>`}</span>
+            <span class="nm">${a ? a.label : t('card_add_app')}</span>
+            <span class="idx">${i + 1}</span>
+          </button>
+          ${a && html`<button class="appitem-rm" aria-label=${t('app_picker_remove')} title=${t('app_picker_remove')} onClick=${() => choose(i, '')}>×</button>`}
+        </div>`
       })}
-    </div>
+    </div></div>
     ${picking != null && html`<${AppPicker} apps=${apps} unit=${unit} current=${slots[picking]}
       onPick=${pkg => choose(picking, pkg)} onClose=${() => setPicking(null)} />`}`
 }

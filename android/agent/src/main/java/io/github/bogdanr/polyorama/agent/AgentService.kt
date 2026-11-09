@@ -86,6 +86,10 @@ class AgentService : Service() {
     lateinit var lamp: Lamp
         private set
 
+    /** The room's light (plan lamp-light-gate v1): keeps presence from lighting the lamp in a bright room. */
+    lateinit var roomLight: RoomLightHub
+        private set
+
     /** The action catalogue's runner (plan web-ui W3.1). */
     lateinit var actions: ActionRunner
         private set
@@ -322,6 +326,7 @@ class AgentService : Service() {
         bootMark("guard = Guard(power)")
         lamp = Lamp(this)
         bootMark("lamp = Lamp(this)")
+        roomLight = RoomLightHub(this)
         // Guard modes are gone (standby plan v3 1.1): drop the old preference.
         if (prefs().contains("guard_mode")) prefs().edit().remove("guard_mode").apply()
         bootMark("if (prefs().contains(guard_mode)) prefs(")
@@ -486,6 +491,7 @@ class AgentService : Service() {
         bootMark("kinect.start()")
         kinectFx.start()
         bootMark("kinectFx.start()")
+        roomLight.start()
         bluetooth.start()
         bootMark("bluetooth.start()")
         io.github.bogdanr.polyorama.agent.audio.Volume.start(this)

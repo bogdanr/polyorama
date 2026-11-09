@@ -115,6 +115,7 @@ class MemberView(private val svc: AgentService) {
                             val d = data.toString()
                             if (type in KEPT) l.last[type] = d
                             if (type == "kinect_presence") presence(l.unit, d)
+                            if (type == "room_light") svc.roomLight.heard(l.unit, d)
                             Events.publishCluster(l.unit, type, d)
                         }
                         type = "message"; data.setLength(0)

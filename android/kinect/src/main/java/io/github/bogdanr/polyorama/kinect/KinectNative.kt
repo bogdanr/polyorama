@@ -91,6 +91,8 @@ object KinectNative {
     @JvmStatic external fun nativeCalBit(axis: Int, bit: Int): Float
     /** Colour auto exposure + white balance; 0 = ok. */
     @JvmStatic external fun nativeCalAutoExposure(on: Boolean): Int
+    /** Room light: [ok, colour mean 0..255, exposure us, colour frames]; ok only while colour runs. */
+    @JvmStatic external fun nativeLight(): DoubleArray
     /** [CAL_FIELDS] floats per projector cell (px, py, u, v, d m, pixels); returns the count (< 0 error). */
     @JvmStatic external fun nativeCalCells(nx: Int, ny: Int, minCon: Float, minPx: Int, maxMoveMm: Int, out: FloatArray, stats: IntArray): Int
     /** Quick check: bright spots of slot 0 minus slot 1 (CAL_SPOT_FIELDS floats each: x, y colour cells, peak, area). */

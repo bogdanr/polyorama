@@ -53,6 +53,7 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
     private var vigProg = 0
     private var quadVao = 0
     private var uVigBox = 0
+    private var uVigK = 0
 
     private var uRes = 0
     private var uOrigin = 0
@@ -69,25 +70,10 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
     private var uHaze = 0
     private var uTint = 0
     private var uFade = 0
-    private var uDay = 0
-    private var uNoise = 0
-    private var uPatch = 0
-    private var uSunCol = 0
-    private var uHazeCol = 0
 
-    // The Forest by day (J12): a sky behind the trees, a sunlit moss floor, and the sun patches
-    // that fall through the canopy (a tileable noise texture, also used by the sprites).
-    private var skyProg = 0
-    private var uSkyBox = 0; private var uSkyHz = 0; private var uSkyHaze = 0; private var uSkyTop = 0; private var uSkyFade = 0
-    private var groundProg = 0
-    private var uGrBox = 0; private var uGrRes = 0; private var uGrF = 0; private var uGrEye = 0; private var uGrHz = 0
-    private var uGrView = 0; private var uGrTex = 0; private var uGrNoise = 0; private var uGrSun = 0; private var uGrHaze = 0; private var uGrFade = 0
-    private var noiseTex = 0
-    private var mossTex = 0
-    @Volatile private var mossBmp: Bitmap? = null
-    @Volatile private var mossLoading = false
-    /** The daylight behind the plants: 0 at night, eases to 1 by day (never in one frame). */
-    private var bgFade = 0f
+
+    /** The Forest by day (J14): its own renderer, after the owner's photo. */
+    private val forest = ForestDayDraw()
 
     private val textures = HashMap<String, Int>()
     private val queue = ConcurrentLinkedQueue<Triple<Sprite, Bitmap, IntArray>>()
@@ -173,29 +159,13 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
         uHaze = glGetUniformLocation(prog, "u_haze")
         uTint = glGetUniformLocation(prog, "u_tint")
         uFade = glGetUniformLocation(prog, "u_fade")
-        uDay = glGetUniformLocation(prog, "u_day")
-        uNoise = glGetUniformLocation(prog, "u_noise")
-        uPatch = glGetUniformLocation(prog, "u_patch")
-        uSunCol = glGetUniformLocation(prog, "u_sunCol")
-        uHazeCol = glGetUniformLocation(prog, "u_hazeCol")
 
         vigProg = Gl.program(BOX_VS, VIG_FS)
         uVigBox = glGetUniformLocation(vigProg, "u_box")
+        uVigK = glGetUniformLocation(vigProg, "u_k")
 
-        skyProg = Gl.program(BOX_VS, DAY_SKY_FS)
-        uSkyBox = glGetUniformLocation(skyProg, "u_box"); uSkyHz = glGetUniformLocation(skyProg, "u_hz")
-        uSkyHaze = glGetUniformLocation(skyProg, "u_hazeCol"); uSkyTop = glGetUniformLocation(skyProg, "u_skyCol")
-        uSkyFade = glGetUniformLocation(skyProg, "u_fade")
-        groundProg = Gl.program(BOX_VS, DAY_GROUND_FS)
-        uGrBox = glGetUniformLocation(groundProg, "u_box"); uGrRes = glGetUniformLocation(groundProg, "u_res")
-        uGrF = glGetUniformLocation(groundProg, "u_f"); uGrEye = glGetUniformLocation(groundProg, "u_eye")
-        uGrHz = glGetUniformLocation(groundProg, "u_hz"); uGrView = glGetUniformLocation(groundProg, "u_view")
-        uGrTex = glGetUniformLocation(groundProg, "u_tex"); uGrNoise = glGetUniformLocation(groundProg, "u_noise")
-        uGrSun = glGetUniformLocation(groundProg, "u_sunCol"); uGrHaze = glGetUniformLocation(groundProg, "u_hazeCol")
-        uGrFade = glGetUniformLocation(groundProg, "u_fade")
-        noiseTex = makeNoise()
-        mossTex = 0
 
+        forest.created()
         buildGrid()
         val ids = IntArray(1)
         glGenVertexArrays(1, ids, 0); quadVao = ids[0]
@@ -258,7 +228,8 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
         if (all.isEmpty()) return
         if (mixIdx != wantKey) {
             wantKey = mixIdx
-            val want = FloraMix.packs(mixIdx)
+            // The Forest by day decodes its own inputs (ForestDayDraw); none of the jungle's stay.
+            val want = if (FloraMix.stand(mixIdx).day) emptySet() else FloraMix.packs(mixIdx)
             wanted = want
             val drop = textures.keys.filter { id -> all.firstOrNull { it.id == id }?.species !in want }
             if (drop.isNotEmpty()) {
@@ -275,80 +246,6 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
         asked += missing.map { it.id }
         decoding = true
         Thread({ try { decode(missing) } finally { decoding = false } }, "flora-load").apply { isDaemon = true }.start()
-    }
-
-    /**
-     * The sun patches: a tileable value noise (three octaves), one channel, 128 px. The patches
-     * are where it is above ~0.55: soft-edged blobs, a few per tile, as light through a canopy.
-     */
-    private fun makeNoise(): Int {
-        val n = NOISE_PX
-        val rnd = java.util.Random(0x5017L)
-        val out = FloatArray(n * n)
-        var amp = 1f
-        for (cells in intArrayOf(8, 16, 32)) {
-            val lat = FloatArray(cells * cells) { rnd.nextFloat() }
-            val step = n / cells
-            for (y in 0 until n) for (x in 0 until n) {
-                val gx = x / step; val gy = y / step
-                var fx = (x % step).toFloat() / step; var fy = (y % step).toFloat() / step
-                fx = fx * fx * (3f - 2f * fx); fy = fy * fy * (3f - 2f * fy)
-                fun v(i: Int, j: Int) = lat[(j % cells) * cells + (i % cells)]
-                val a = v(gx, gy) + (v(gx + 1, gy) - v(gx, gy)) * fx
-                val b = v(gx, gy + 1) + (v(gx + 1, gy + 1) - v(gx, gy + 1)) * fx
-                out[y * n + x] += (a + (b - a) * fy) * amp
-            }
-            amp *= 0.7f
-        }
-        val lo = out.min(); val hi = out.max()
-        val buf = java.nio.ByteBuffer.allocateDirect(n * n)
-        for (v in out) buf.put(((v - lo) / (hi - lo) * 255f).toInt().coerceIn(0, 255).toByte())
-        buf.position(0)
-        val ids = IntArray(1)
-        glGenTextures(1, ids, 0)
-        glBindTexture(GL_TEXTURE_2D, ids[0])
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, n, n, 0, GL_RED, GL_UNSIGNED_BYTE, buf)
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 4)
-        glGenerateMipmap(GL_TEXTURE_2D)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT)
-        return ids[0]
-    }
-
-    /** The forest floor texture, decoded off the GL thread the first time the day needs it. */
-    private fun ensureMoss() {
-        val bmp = mossBmp
-        if (bmp != null) {
-            mossBmp = null
-            val ids = IntArray(1)
-            glGenTextures(1, ids, 0)
-            glBindTexture(GL_TEXTURE_2D, ids[0])
-            GLUtils.texImage2D(GL_TEXTURE_2D, 0, bmp, 0)
-            glGenerateMipmap(GL_TEXTURE_2D)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT)
-            bmp.recycle()
-            mossTex = ids[0]
-            return
-        }
-        if (mossTex != 0 || mossLoading) return
-        val store = SceneHost.current.flora ?: return
-        if (FloraCatalog.FLOOR !in store.installed) return
-        mossLoading = true
-        Thread({
-            try {
-                mossBmp = BitmapFactory.decodeFile(store.file(FloraCatalog.FLOOR, FloraCatalog.FLOOR_FILE).path)
-            } catch (e: Exception) {
-                SceneStats.err("flora: ${FloraCatalog.FLOOR_FILE} $e")
-            } finally {
-                mossLoading = false
-            }
-        }, "flora-moss").apply { isDaemon = true }.start()
     }
 
     /**
@@ -501,6 +398,15 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
 
         val amount = p.getOrElse(1) { FloraScene.FOREST }
         val windIdx = p.getOrElse(2) { 1 }
+        val tint = TINTS[(p.getOrElse(3) { 0 }).coerceIn(0, TINTS.size - 1)]
+
+        if (FloraMix.stand(mixIdx).day) {
+            placed = emptyList(); next = null; placedKey = ""
+            val n = forest.draw(s, tS, w, h, windIdx)
+            wantFps = forest.wantFps
+            vignette(thin = true)
+            return n
+        }
 
         // Every wall grows the same forest from the room's seed and looks at it in its own
         // direction (plan flora-jungle v4, P1), in the room's left-to-right order.
@@ -548,59 +454,16 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
             else -> 20
         }
 
-        val stand = FloraMix.stand(mixIdx)
-        val day = stand.day
-        val tintDay = TINTS[(p.getOrElse(3) { 0 }).coerceIn(0, TINTS.size - 1)]
-        val sunCol = floatArrayOf(DAY_SUN[0] * tintDay[0], DAY_SUN[1] * tintDay[1], DAY_SUN[2] * tintDay[2])
-        bgFade = if (day) (bgFade + dt / FADE_IN_S).coerceAtMost(1f) else (bgFade - dt / FADE_IN_S).coerceAtLeast(0f)
-        if (day) ensureMoss()
-        if (bgFade > 0f) {
-            // Forest by day: the bright haze between the trunks, lighter up towards the canopy
-            // gaps, then the sunlit floor below the horizon, fading into the same haze far off
-            // (so there is no line where they meet).
-            val bg = bgFade * bgFade * (3f - 2f * bgFade)
-            val hzY = 1f - stand.horizon
-            glDisable(GL_BLEND)
-            glUseProgram(skyProg)
-            glUniform1f(uSkyHz, hzY)
-            glUniform3f(uSkyHaze, DAY_HAZE[0], DAY_HAZE[1], DAY_HAZE[2]); glUniform3f(uSkyTop, DAY_SKY[0], DAY_SKY[1], DAY_SKY[2])
-            glUniform1f(uSkyFade, bg)
-            drawBox(skyProg, uSkyBox, 0f, if (mossTex != 0) hzY else 0f, 1f, 1f)
-            if (mossTex != 0) {
-                glUseProgram(groundProg)
-                glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, mossTex)
-                glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, noiseTex)
-                glActiveTexture(GL_TEXTURE0)
-                glUniform1i(uGrTex, 1); glUniform1i(uGrNoise, 2)
-                glUniform2f(uGrRes, w.toFloat(), h.toFloat())
-                glUniform1f(uGrF, FloraScene.focal(w, stand.fovDeg)); glUniform1f(uGrEye, FloraScene.EYE_M)
-                glUniform1f(uGrHz, h * stand.horizon)
-                // Each wall walks its own patch of ground (texture offset by its direction).
-                val view = FloraScene.viewDeg(s.strip, s.strips)
-                glUniform2f(uGrView, view * 0.37f, view * 0.11f)
-                glUniform3f(uGrSun, sunCol[0], sunCol[1], sunCol[2]); glUniform3f(uGrHaze, DAY_HAZE[0], DAY_HAZE[1], DAY_HAZE[2])
-                glUniform1f(uGrFade, bg)
-                drawBox(groundProg, uGrBox, 0f, 0f, 1f, hzY)
-            }
-        }
-
         glEnable(GL_BLEND)
         // Jungle v4: no glow pools and no moss mounds. The pools were the studio look (the design
         // system has no glows) and the mounds hid the cut stems of v3's potted models; together
         // they cost ~105 ms a frame at 1080p on p1 (2026-11-06). `glow` now only tints the light.
-        val tint = TINTS[(p.getOrElse(3) { 0 }).coerceIn(0, TINTS.size - 1)]
         val plantsOn = io.github.bogdanr.polyorama.agent.scene.GpuTimer.mark("jungle:plants")
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA) // straight-alpha sprites
 
         glUseProgram(prog)
         glUniform2f(uRes, w.toFloat(), h.toFloat())
         glUniform1i(uTex, 0)
-        glUniform1f(uDay, if (day) 1f else 0f)
-        if (day) {
-            glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, noiseTex)
-            glUniform1i(uNoise, 2)
-            glUniform3f(uSunCol, sunCol[0], sunCol[1], sunCol[2]); glUniform3f(uHazeCol, DAY_HAZE[0], DAY_HAZE[1], DAY_HAZE[2])
-        }
         glActiveTexture(GL_TEXTURE0)
         glBindVertexArray(vao)
 
@@ -615,12 +478,8 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
             // back tree's tan trunk read as a bright stick against the black wall.
             // Jungle v4 (P3): the night mist dims and cools with distance, continuously, instead
             // of v3's two tiers (heroes vs. a dim back layer): the forest has every depth now.
-            // By day the distance is a bright haze instead (aerial perspective), and the light is
-            // the sprite's own daylight render with the sun patches on it.
-            val haze = if (day) dayHaze(pl.depth) else FloraScene.haze(pl.depth)
-            val bright = if (day) 1f else 1f - haze
-            // Rocks, stumps and mushrooms do not move in the wind or under a hand (owner).
-            val rigid = pl.sprite.species in FloraMix.RIGID
+            val haze = FloraScene.haze(pl.depth)
+            val bright = 1f - haze
             val lod = (1f - pl.depth).coerceIn(0f, 1f) * 1.8f
             // The layout reserves SWAY of the sprite's width on both sides for wind and touch
             // (FloraScene.fit), so the renderer must never ask for more. The shader scales the
@@ -628,14 +487,14 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
             // from the width, not the height, so a narrow tall plant and a wide clump swing the
             // same fraction of their own width and both stay inside the reserve.
             val cap = pl.width * FloraScene.SWAY / 1.18f
-            val swayPx = if (rigid) 0f else cap * (0.25f + wind.toFloat()) / 1.25f
+            val swayPx = cap * (0.25f + wind.toFloat()) / 1.25f
             val phase = ((pl.seed ushr 7) and 0xffff).toFloat() / 65535f * 6.2832f
             // Kinect rustle: push the plant away from the nearest hand/body point, strongest when
             // it is right at the leaves. It shares the sway reserve with the wind, so the sum is
             // clamped below; alone it can use the whole envelope.
             var tx = 0f
             var ty = 0f
-            if (touchActive && !rigid) {
+            if (touchActive) {
                 val px = pl.cx
                 val py = pl.baseY - pl.height * 0.45f
                 var best = Float.MAX_VALUE
@@ -667,13 +526,7 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
             // A gust also presses the plant down a little: the leaves are pushed sideways and the
             // whole clump loses a percent of its height, which is what stops a sway from reading
             // as a rigid card rotating on its base.
-            glUniform1f(uSquash, if (rigid) 0f else 0.018f * wind.toFloat())
-            if (day) {
-                // Sun patches about PATCH_M across, fixed to the plant (they sway with it).
-                val hm = pl.sprite.metres
-                // Taller than wide: a high sun's light lies along a standing trunk.
-                glUniform2f(uPatch, hm * pl.sprite.aspect / (PATCH_M * NOISE_CELLS), hm * 0.55f / (PATCH_M * NOISE_CELLS))
-            }
+            glUniform1f(uSquash, 0.018f * wind.toFloat())
             glUniform1f(uTime, tS.toFloat())
             glUniform1f(uPhase, phase)
             glUniform1f(uLod, lod)
@@ -693,16 +546,27 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
         }
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo)
         glBindVertexArray(0)
-
-        // Vignette: multiply the frame down to true black at the edges (dst * src). It is exactly 1
-        // inside x 0.2..0.8, y 0.004..0.84 (VIG_FS), so only the border strips are drawn.
-        glBlendFunc(GL_ZERO, GL_SRC_COLOR)
-        drawBox(vigProg, uVigBox, 0f, 0f, 0.2f, 1f)
-        drawBox(vigProg, uVigBox, 0.8f, 0f, 1f, 1f)
-        drawBox(vigProg, uVigBox, 0.2f, 0f, 0.8f, 0.004f)
-        drawBox(vigProg, uVigBox, 0.2f, 0.84f, 0.8f, 1f)
-        glDisable(GL_BLEND)
+        vignette()
         return drawn
+    }
+
+    /**
+     * Multiplies the frame down to true black at the edges (dst * src). It is exactly 1 inside
+     * x 0.2..0.8, y 0.004..0.84 (VIG_FS), so only the border strips are drawn.
+     */
+    private fun vignette(thin: Boolean = false) {
+        glEnable(GL_BLEND)
+        glBlendFunc(GL_ZERO, GL_SRC_COLOR)
+        // The Forest by day is a photograph's frame (the owner's reference has no vignette): only a
+        // thin fade at the edges, so the wall still ends in black.
+        val k = if (thin) 0.3f else 1f
+        glUseProgram(vigProg)
+        glUniform1f(uVigK, k)
+        drawBox(vigProg, uVigBox, 0f, 0f, 0.2f * k, 1f)
+        drawBox(vigProg, uVigBox, 1f - 0.2f * k, 0f, 1f, 1f)
+        drawBox(vigProg, uVigBox, 0.2f * k, 0f, 1f - 0.2f * k, 0.004f)
+        drawBox(vigProg, uVigBox, 0.2f * k, 1f - 0.16f * k, 1f - 0.2f * k, 1f)
+        glDisable(GL_BLEND)
     }
 
     /** A quad over [x0]..[x1] x [y0]..[y1] of the frame (0..1, y up), clamped to it. */
@@ -775,7 +639,8 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
 
     override fun stopped() {
         // The next start fades in from black with a fresh layout.
-        placed = emptyList(); next = null; placedKey = ""; fade = 0f; lastT = -1.0; bgFade = 0f; msgSince = -1.0
+        placed = emptyList(); next = null; placedKey = ""; fade = 0f; lastT = -1.0; msgSince = -1.0
+        forest.stopped()
         asked.clear(); wantKey = -1
         if (msgTex != 0 && android.opengl.EGL14.eglGetCurrentContext() != android.opengl.EGL14.EGL_NO_CONTEXT) glDeleteTextures(1, intArrayOf(msgTex), 0)
         msgTex = 0; msgKey = ""
@@ -792,20 +657,9 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
         /** Texels a sampled mip level can spread alpha: level 5 (32 texels) and its bilinear tap. */
         const val MIP_REACH = 40
 
-        /** Forest by day: the sun (times the Glow tint), the haze between the trunks, the sky up in the canopy gaps. */
-        val DAY_SUN = floatArrayOf(1.00f, 0.95f, 0.84f)
-        val DAY_HAZE = floatArrayOf(0.50f, 0.58f, 0.54f)
-        val DAY_SKY = floatArrayOf(0.68f, 0.76f, 0.78f)
-        /** The sun-patch noise: its size in px, its coarsest lattice (blobs per tile side), a blob's size in metres. */
-        const val NOISE_PX = 128
-        const val NOISE_CELLS = 8f
-        const val PATCH_M = 0.8f
         /** The download line: shown after [MSG_DELAY_S] (a quick fetch shows nothing), faded in over [MSG_FADE_S]. */
         const val MSG_DELAY_S = 1.5
         const val MSG_FADE_S = 0.4
-
-        /** Aerial perspective by day: how much a plant at [depth] has sunk into the bright haze. */
-        fun dayHaze(depth: Float): Float = 0.72f * Math.pow((1f - depth.coerceIn(0f, 1f)).toDouble(), 1.3).toFloat()
 
         /** Light tints of the `glow` setting: warm, cool moonlight, green. */
         val TINTS = arrayOf(
@@ -852,30 +706,10 @@ uniform float u_bright;
 uniform float u_haze;
 uniform vec3 u_tint;
 uniform float u_fade;
-uniform float u_day;
-uniform sampler2D u_noise;
-uniform vec2 u_patch;
-uniform highp float u_phase;
-uniform vec3 u_sunCol;
-uniform vec3 u_hazeCol;
 out vec4 o;
 void main() {
     vec4 c = texture(u_tex, v_uv, u_lod);
     if (c.a < 0.004) discard;
-    if (u_day > 0.5) {
-        // The Forest by day (J12): the sprite is a daylight render already; a light grade, the
-        // sun patches through the canopy (fixed to the plant, so they sway with it), a soft
-        // highlight roll-off, then the bright haze of distance.
-        float ld = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-        vec3 cd = mix(vec3(ld), c.rgb, 1.12);
-        float n = texture(u_noise, vec2(v_uv.x, 1.0 - v_uv.y) * u_patch + vec2(u_phase * 0.37, u_phase * 0.61)).r;
-        float lit = smoothstep(0.54, 0.62, n);
-        cd *= mix(vec3(0.80), u_sunCol * 1.28, lit);
-        vec3 hd = max(cd - 0.80, 0.0);
-        cd = min(cd, vec3(0.80)) + 0.20 * (1.0 - exp(-hd / 0.20));
-        o = vec4(mix(cd, u_hazeCol, u_haze) * u_fade, c.a);
-        return;
-    }
     // A leaf that bends towards the light catches a little more of it.
     float k = u_bright * (1.0 + 0.22 * v_flex);
     // (v3 added a bottom-up gain here for its glow from below; the v4 night rig lights the
@@ -923,52 +757,6 @@ void main() {
     o = vec4(max(col, 0.0), c.a);
 }"""
 
-        /** [QUAD_VS] over part of the frame only: `u_box` = x0, y0, x1, y1 (0..1, y up); same `v_p`. */
-        /** Forest by day: the haze between the trunks, lighter towards the canopy gaps above. */
-        const val DAY_SKY_FS = """#version 300 es
-precision mediump float;
-in vec2 v_p;
-uniform float u_hz;
-uniform vec3 u_hazeCol;
-uniform vec3 u_skyCol;
-uniform float u_fade;
-out vec4 o;
-void main() {
-    float t = smoothstep(u_hz, 1.0, v_p.y);
-    o = vec4(mix(u_hazeCol, u_skyCol, t) * u_fade, 1.0);
-}"""
-
-        /**
-         * Forest by day: the floor in perspective (a photographed CC0 forest floor, greened towards
-         * moss), sun patches on it from the same noise as the plants, and far off it sinks into
-         * exactly the haze the sky starts with, so the horizon has no line.
-         */
-        const val DAY_GROUND_FS = """#version 300 es
-precision highp float;
-in vec2 v_p;
-uniform vec2 u_res;
-uniform float u_f;
-uniform float u_eye;
-uniform float u_hz;
-uniform vec2 u_view;
-uniform sampler2D u_tex;
-uniform sampler2D u_noise;
-uniform vec3 u_sunCol;
-uniform vec3 u_hazeCol;
-uniform float u_fade;
-out vec4 o;
-void main() {
-    float yb = max((1.0 - v_p.y) * u_res.y - u_hz, 0.5);
-    float d = u_f * u_eye / yb;
-    vec2 g = vec2((v_p.x - 0.5) * u_res.x * d / u_f, d) + u_view;
-    vec3 tex = texture(u_tex, g / 2.2).rgb;
-    vec3 moss = mix(tex, tex * vec3(0.72, 1.12, 0.55), 0.55);
-    float lit = smoothstep(0.54, 0.62, texture(u_noise, g / 6.0).r);
-    vec3 col = moss * mix(vec3(0.58), u_sunCol * 1.45, lit);
-    col = mix(col, u_hazeCol, smoothstep(2.5, 24.0, d));
-    o = vec4(col * u_fade, 1.0);
-}"""
-
         const val BOX_VS = """#version 300 es
 uniform vec4 u_box;
 out vec2 v_p;
@@ -1002,14 +790,15 @@ void main() {
         const val VIG_FS = """#version 300 es
 precision mediump float;
 in vec2 v_p;
+uniform float u_k;
 out vec4 o;
 void main() {
-    float ex = smoothstep(0.0, 0.20, min(v_p.x, 1.0 - v_p.x));
+    float ex = smoothstep(0.0, 0.20 * u_k, min(v_p.x, 1.0 - v_p.x));
     // Shorter at the bottom than at the top: the plants stand on the ground line and a deep
     // bottom fade cut their fronds off (v3_8/v3_9). 0.4 % is just enough to hide the sprite edge
     // while letting the moss mound reach the bottom of the wall, as in the owner's reference
     // (at 1.5 % the last 6 rows were pure black, v3_12).
-    float ey = smoothstep(0.0, 0.004, v_p.y) * smoothstep(0.0, 0.16, 1.0 - v_p.y);
+    float ey = smoothstep(0.0, 0.004, v_p.y) * smoothstep(0.0, 0.16 * u_k, 1.0 - v_p.y);
     o = vec4(vec3(ex * ey), 1.0);
 }"""
     }

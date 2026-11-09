@@ -10,7 +10,7 @@ Layout on the bucket (the Jungle keeps to its own prefix):
 
     flora/catalog.json                        what the walls read (core FloraCatalog)
     flora/packs/<id>/<hash>/<sprite>.webp     one pack version, never overwritten:
-                                              <id> = a species or `floor`, <hash> = sha256 of its files (12 hex)
+                                              <id> = a species, the floor texture or forest_pano, <hash> = sha256 of its files (12 hex)
 
 Credentials and the upload calls: tools/r2.py (shared by every publisher of the bucket).
 """
@@ -19,21 +19,26 @@ import hashlib, json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIBRARY = "/mnt/nvme0n1p6/hy300/flora/library"
 PREFIX = "flora"
-FLOOR, FLOOR_FILE = "floor", "forest_floor.webp"
+# Packs beside the species (core FloraCatalog): J12's floor texture, J15's Forest by day panorama + sway field
+# (forest_still.py --view pano, graded by forest_grade.py, cut by forest_pack.py into LIBRARY).
+TEXTURES = {
+    "floor": ["forest_floor.webp"],
+    "forest_pano": ["forest_pano.webp", "forest_sway.webp"],
+}
 
 sys.path.insert(0, os.path.dirname(HERE))  # tools/r2.py (python3 -I leaves the script dir out)
 import r2  # noqa: E402
 
 
 def packs(index_text):
-    """{pack id: [file names]} from the index: one pack per species, plus the floor."""
+    """{pack id: [file names]} from the index: one pack per species, plus the surface textures."""
     out = {}
     for line in index_text.splitlines():
         f = line.split(" ")
         if not line.strip() or line.startswith("#") or len(f) < 11:
             continue
         out.setdefault(f[1], []).append(f[9])
-    out[FLOOR] = [FLOOR_FILE]
+    out.update(TEXTURES)
     return {k: sorted(v) for k, v in sorted(out.items())}
 
 

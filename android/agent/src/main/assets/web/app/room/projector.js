@@ -17,13 +17,7 @@ export function ProjectorCalib({ w, toast }) {
   const [tick, setTick] = useState(0)
   const p = usePoll(on(unit, '/api/projector') + '#' + tick, 1000, !!w.online)
   const [busy, setBusy] = useState(false)
-  const imu = p?.imu || {}, k = p?.keystone || {}, f = p?.focus
-  const moving = imu.g != null && Math.abs(imu.g - 1) > 0.08
-  // The level line: roll is 0 level, ±90 on a side, ±180 upside down; the line shows the offset from the nearest of those.
-  const off = imu.roll == null ? 0 : ((imu.roll % 90) + 135) % 90 - 45
-  const level = Math.abs(off) < 0.5 && Math.abs(imu.elevation ?? 99) < 0.5
-  const pose = imu.pose && [t('pj_pose_' + imu.pose.kind), imu.pose.upside_down && t('pj_upside'), (imu.pose.rotation === 90 || imu.pose.rotation === 270) && t('pj_vertical')].filter(Boolean).join(' · ')
-
+  const k = p?.keystone || {}, f = p?.focus
   const ksOff = async () => {
     // The HY300 reloads its corners by restarting the display: say so first.
     if (p?.model === 'hy300' && k.on && !confirm(t('pj_ks_black'))) return
@@ -34,39 +28,86 @@ export function ProjectorCalib({ w, toast }) {
   // The HY300's corners belong to its own menu (on = null): only its auto keystone is known here.
   const ksText = k.synced ? (k.follows === 'tilt' ? 'pj_ks_tilt' : 'pj_ks_synced') : k.on ? 'pj_ks_on' : k.auto ? 'pj_ks_auto' : k.on === false ? 'pj_ks_off_state' : null
   return html`<section class="card projcalib">
-    <header class="pjhead"><h2>${w.name}</h2>${p && html`<${AutoAlign} unit=${unit} toast=${toast} onDone=${() => setTick(x => x + 1)} />`}</header>
     ${!p ? html`<p class="muted">–</p>` : html`<div class="pjgrid">
-      <div class="pjblock">
-        <h3>${t('pj_position')}</h3>
-        <div class="pjimu">
-          <svg viewBox="-50 -50 100 100" aria-hidden="true">
-            <circle class="ring" r="44" />
-            <line class="ref" x1="-44" y1="0" x2="44" y2="0" />
-            <line class=${'lvl' + (level ? ' ok' : '')} x1="-40" y1="0" x2="40" y2="0" transform=${`rotate(${(-off).toFixed(1)})`} />
-          </svg>
-          <dl class="pjnums">
-            <dt>${t('pj_tilt')}</dt><dd>${fmt(imu.elevation, 1)}°</dd>
-            <dt>${t('pj_roll')}</dt><dd>${fmt(off, 1)}°</dd>
-          </dl>
-        </div>
-        <p class="pjstate">${moving ? t('pj_moving') : level ? t('pj_level') : pose || '–'}</p>
-      </div>
       <div class="pjblock">
         <h3>${t('pj_picture')}</h3>
         <${AlignResult} unit=${unit} tick=${tick} />
         <${Compare} unit=${unit} tick=${tick} toast=${toast} />
         ${ksText && html`<p class="muted small">${t(ksText)}</p>`}
         ${(k.on || k.auto) && !k.synced && html`<button class="btn small" disabled=${busy} onClick=${ksOff}><${Icon} name="KEYSTONE" size=${16} />${t('pj_ks_off')}</button>`}
+        ${!f && w.online && html`<${AutoAlign} unit=${unit} toast=${toast} onDone=${() => setTick(x => x + 1)} />`}
       </div>
-      ${f && html`<div class="pjblock"><h3>${t('pj_focus')}</h3><${Focus} unit=${unit} f=${f} toast=${toast} /></div>`}
+      ${f && html`<div class="pjblock"><h3>${t('pj_focus')}</h3><${Focus} unit=${unit} f=${f} toast=${toast}
+        align=${w.online && html`<${AutoAlign} unit=${unit} toast=${toast} inline=${true} onDone=${() => setTick(x => x + 1)} />`} /></div>`}
     </div>`}
   </section>`
 }
 
-/** "Auto align": measure the wall, level by the room's lines, the largest level picture (POST /api/align/auto, ~20 s). */
-function AutoAlign({ unit, toast, onDone }) {
+/**
+ * Room setup's "Projector settings" first group, flat (no card): the alignment state (Auto align beside
+ * it only without a focus motor; else beside Auto focus), the keystone sentence as its hint, Yours/Auto, and on the HY450 a Focus row.
+ * Same calls as ProjectorCalib; the level gauge already sits beside the view tabs.
+ */
+export function ProjectorAlignRows({ w, alignment, toast, onDone }) {
+  const unit = w.unit_id
+  const [tick, setTick] = useState(0)
+  const p = usePoll(on(unit, '/api/projector') + '#' + tick, 1000, !!w.online)
+  const [busy, setBusy] = useState(false)
+  const k = p?.keystone || {}, f = p?.focus
+  const ksOff = async () => {
+    if (p?.model === 'hy300' && k.on && !confirm(t('pj_ks_black'))) return
+    setBusy(true)
+    try { const r = await post(on(unit, '/api/keystone/off')); if (r?.error) throw new Error(r.error); toast(t('pj_ks_done')); setTick(x => x + 1) }
+    catch (e) { toast(e.message, true) } finally { setBusy(false) }
+  }
+  const ksText = k.synced ? (k.follows === 'tilt' ? 'pj_ks_tilt' : 'pj_ks_synced') : k.on ? 'pj_ks_on' : k.auto ? 'pj_ks_auto' : k.on === false ? 'pj_ks_off_state' : null
+  const aligned = () => { setTick(x => x + 1); onDone?.() }
+  return html`<section class="psgroup psalign">
+    <h3>${t('ps_alignment')}</h3>
+    <div class="psrow"><div class="pslabel"><${AlignResult} unit=${unit} tick=${tick} flat=${true} byHand=${alignment === 'fine_tuned' || alignment === 'stale'} />
+      ${ksText && html`<small>${t(ksText)}</small>`}</div>
+      <div class="psctl">
+        ${(k.on || k.auto) && !k.synced && html`<button class="btn small" disabled=${busy} onClick=${ksOff}>${t('pj_ks_off')}</button>`}
+        ${w.online && !f && html`<${AutoAlign} unit=${unit} toast=${toast} onDone=${aligned} />`}</div></div>
+    <${Compare} unit=${unit} tick=${tick} toast=${toast} flat=${true} />
+    ${f && html`<${Focus} unit=${unit} f=${f} toast=${toast} flat=${true} align=${w.online && html`<${AutoAlign} unit=${unit} toast=${toast} inline=${true} onDone=${aligned} />`} />`}
+  </section>`
+}
+
+/** The live tilt/level gauge on its own, to sit beside the view tabs. Polls the wall's IMU. */
+export function ProjectorLevel({ unit }) {
+  const p = usePoll(on(unit, '/api/projector'), 1500, true)
+  const imu = p?.imu
+  if (!imu) return null
+  const moving = imu.g != null && Math.abs(imu.g - 1) > 0.08
+  // The level line: roll 0 is level, ±90 on a side, ±180 upside down; show the offset from the nearest.
+  const off = imu.roll == null ? 0 : ((imu.roll % 90) + 135) % 90 - 45
+  const level = Math.abs(off) < 0.5 && Math.abs(imu.elevation ?? 99) < 0.5
+  const pose = imu.pose && [t('pj_pose_' + imu.pose.kind), imu.pose.upside_down && t('pj_upside'), (imu.pose.rotation === 90 || imu.pose.rotation === 270) && t('pj_vertical')].filter(Boolean).join(' · ')
+  return html`<div class="pjlevel" title=${t('pj_position')}>
+    <div class="pjimu">
+      <svg viewBox="-50 -50 100 100" aria-hidden="true">
+        <circle class="ring" r="44" />
+        <line class="ref" x1="-44" y1="0" x2="44" y2="0" />
+        <line class=${'lvl' + (level ? ' ok' : '')} x1="-40" y1="0" x2="40" y2="0" transform=${`rotate(${(-off).toFixed(1)})`} />
+      </svg>
+      <dl class="pjnums">
+        <dt>${t('pj_tilt')}</dt><dd>${fmt(imu.elevation, 1)}°</dd>
+        <dt>${t('pj_roll')}</dt><dd>${fmt(off, 1)}°</dd>
+      </dl>
+    </div>
+    <span class=${'pjstate' + (level ? ' ok' : '')}>${moving ? t('pj_moving') : level ? t('pj_level') : pose || ''}</span>
+  </div>`
+}
+
+/** "Auto align": measure the wall, level by the room's lines, the largest level picture (POST /api/align/auto, ~20 s).
+ *  compact: a small button for the identity bar that hides itself unless the wall has a Kinect or camera.
+ *  inline: a small button beside Auto focus (owner 2026-11-09: the two belong together), its reason under it. */
+export function AutoAlign({ unit, toast, onDone, compact = false, inline = false }) {
   const st = usePoll(on(unit, '/api/align/auto'), 5000, true)
   const [busy, setBusy] = useState(false)
+  // In the identity bar, show nothing until we know a Kinect/camera makes auto align possible.
+  if (compact && !st?.available && !st?.running) return null
   const run = async () => {
     setBusy(true)
     try {
@@ -77,14 +118,14 @@ function AutoAlign({ unit, toast, onDone }) {
   }
   const why = st && !st.available ? (st.why_not === 'needs the Kinect for now' ? t('pj_align_kinect') : st.why_not === 'no projector camera' ? t('pj_align_nocam') : st.why_not) : null
   return html`<div class="pjalign">
-    <button class="btn primary" disabled=${busy || st?.running || !st?.available} title=${why || t('pj_align_hint')} onClick=${run}>
-      <${Icon} name="KEYSTONE" size=${18} />${busy || st?.running ? t('pj_aligning') : t('pj_auto_align')}</button>
-    ${why && html`<small class="muted">${why}</small>`}
+    <button class=${'btn ' + (compact || inline ? 'small' : 'primary')} disabled=${busy || st?.running || !st?.available} title=${why || t('pj_align_hint')} onClick=${run}>
+      <${Icon} name="KEYSTONE" size=${compact ? 16 : 18} />${busy || st?.running ? t('pj_aligning') : t('pj_auto_align')}</button>
+    ${!compact && why && html`<small class="muted">${why}</small>`}
   </div>`
 }
 
 /** Yours vs auto: puts either alignment on the wall to judge them (inside an open session it is a step of it). */
-function Compare({ unit, tick, toast }) {
+function Compare({ unit, tick, toast, flat = false }) {
   const [n, setN] = useState(0)
   const st = usePoll(on(unit, '/api/align/compare') + '#' + tick + '.' + n, 5000, true)
   const [busy, setBusy] = useState(false)
@@ -94,15 +135,18 @@ function Compare({ unit, tick, toast }) {
     try { const r = await post(on(unit, '/api/align/compare?' + q({ show: v }))); if (r?.error) throw new Error(r.error); setN(x => x + 1) }
     catch (e) { toast(e.message, true) } finally { setBusy(false) }
   }
+  if (flat) return html`<div class="psrow"><div class="pslabel"><span>${t('ps_compare')}</span><small>${t('ps_compare_hint')}</small></div>
+    <${Seg} small value=${st.showing} disabled=${busy} onChange=${show} options=${[['mine', t('pj_compare_mine')], ['auto', t('pj_compare_auto')]]} /></div>`
   return html`<div class="pjcompare"><span class="muted small">${t('pj_compare')}</span>
     <${Seg} small value=${st.showing} disabled=${busy} onChange=${show} options=${[['mine', t('pj_compare_mine')], ['auto', t('pj_compare_auto')]]} /></div>`
 }
 
 /** The last auto align's result on this unit: the picture's size and what it is level with. */
-function AlignResult({ unit, tick }) {
+function AlignResult({ unit, tick, flat = false, byHand = false }) {
   const st = usePoll(on(unit, '/api/align/auto') + '#' + tick, 10000, true)
   const r = st?.last
-  if (!r || r.error) return html`<p class="muted">${t('pj_align_none')}</p>`
+  // No auto align yet: a wall aligned by hand says so (the header's "Fine-tuned" must not contradict it).
+  if (!r || r.error) return flat ? html`<span>${t(byHand ? 'ps_by_hand' : 'ps_not_measured')}</span><small>${t(byHand ? 'ps_by_hand_hint' : 'ps_not_measured_hint')}</small>` : html`<p class="muted">${t('pj_align_none')}</p>`
   const when = r.at ? new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
   // Applied: the picture it made; measured only: the picture as it was.
   const s = r.applied ? r.after : { ...r.before, aspect: r.before.width_m / r.before.height_m }
@@ -113,7 +157,7 @@ function AlignResult({ unit, tick }) {
 }
 
 /** Focus − / +: a tap is one step, holding repeats at the firmware's own key-repeat pace. */
-function Focus({ unit, f, toast }) {
+function Focus({ unit, f, toast, flat = false, align = null }) {
   const timer = useRef(null)
   const [auto, setAuto] = useState(f.autofocus)
   const [afBusy, setAfBusy] = useState(false), [afTick, setAfTick] = useState(0)
@@ -140,10 +184,17 @@ function Focus({ unit, f, toast }) {
     catch (e) { toast(e.message, true) } finally { setAfBusy(false); setAfTick(x => x + 1) }
   }
   const last = st?.last
+  const lastText = last && !last.error && t('pj_af_last', fmt(last.end, 3), last.at ? new Date(last.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '')
+  // Room setup's flat list: two label | control rows (Focus, Refocus after moving).
+  if (flat) return html`<div class="psrow psfocus"><div class="pslabel"><span>${t('pj_focus')}</span><small>${t('pj_focus_hint')}${lastText ? ' · ' + lastText : ''}</small></div>
+      <div class="psctl">${btn('down', '−')}${btn('up', '+')}
+        <button class="btn small pjaf" disabled=${afBusy || st?.running || st?.available === false} title=${st?.why_not || t('pj_af_hint')} onClick=${autoFocus}>
+          ${afBusy || st?.running ? t('pj_af_running') : t('pj_af')}</button>${align}</div></div>
+    <div class="psrow"><div class="pslabel"><span>${t('pj_autofocus')}</span><small>${t('note_autofocus')}</small></div><${Switch} on=${auto} label=${t('pj_autofocus')} onChange=${setAf} /></div>`
   return html`<div class="pjfocus">
     <div class="row">${btn('down', '−')}${btn('up', '+')}
       <button class="btn small primary pjaf" disabled=${afBusy || st?.running || st?.available === false} title=${st?.why_not || t('pj_af_hint')} onClick=${autoFocus}>
-        ${afBusy || st?.running ? t('pj_af_running') : t('pj_af')}</button></div>
+        ${afBusy || st?.running ? t('pj_af_running') : t('pj_af')}</button>${align}</div>
     ${last && !last.error && html`<p class="muted small">${t('pj_af_last', fmt(last.end, 3), last.at ? new Date(last.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '')}</p>`}
     <p class="muted small">${t('pj_focus_hint')}</p>
     <label class="pjswitch"><span>${t('pj_autofocus')}<small class="muted">${t('note_autofocus')}</small></span><${Switch} on=${auto} label=${t('pj_autofocus')} onChange=${setAf} /></label>

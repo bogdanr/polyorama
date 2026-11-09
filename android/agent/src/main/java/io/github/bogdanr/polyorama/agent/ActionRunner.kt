@@ -187,8 +187,15 @@ class ActionRunner(private val svc: AgentService) {
         val p = svc.cluster.prefs
         when (d.id) {
             Actions.IDENTIFY -> {
-                val h = HomeActivity.current ?: return Result(false, "the launcher is not in front on this wall", conflict = true)
-                h.runOnUiThread { h.identify() }
+                // The accent frame + number show over whatever this wall is playing (its own overlay),
+                // so Identify works even when the launcher is not in front. Only where we may not draw
+                // over apps do we fall back to the launcher's own tag (which does need it in front).
+                if (IdentifyOverlay.can(svc)) {
+                    IdentifyOverlay.show(svc, p.wall + 1, "${p.name} · ${svc.ipv4() ?: "?"}", p.wall)
+                } else {
+                    val h = HomeActivity.current ?: return Result(false, "the launcher is not in front on this wall", conflict = true)
+                    h.runOnUiThread { h.identify() }
+                }
                 return Result(true, "ok")
             }
             Actions.GEOMETRY -> {

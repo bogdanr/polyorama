@@ -41,6 +41,8 @@ object KinectHost {
     private const val RETRY_MS = 30_000L
     private const val STALL_MS = 3_000L
     private const val STALL_RETRY_MS = 3_000L
+    /** Opens without a single depth frame before the Kinect's USB is re-enumerated (root). */
+    private const val DEAD_OPENS_RESET = 3
     private const val OTG_ROLE = "/sys/devices/platform/soc@2900000/soc@2900000:usbc0@0/otg_role"
     private const val T_CPU = "/sys/class/thermal/thermal_zone0/temp"
     /** Body pipeline rate: experiments only / with live subscribers (effects). */
@@ -66,6 +68,34 @@ object KinectHost {
     private const val MOTION_HOLD_MS = 8_000L
 
     val KNOWN_EXPERIMENTS = setOf("people", "posture")
+
+    /**
+     * Room light (plan lamp-light-gate v1): with the lamp off and presence on, a short colour burst
+     * every [LIGHT_EVERY_MS] (the first [LIGHT_FIRST_MS] after the lamp went off). The colour camera's
+     * auto exposure stays on; the reading is the frame's mean and the exposure it chose, taken once it
+     * settled ([LIGHT_SETTLE_MS]). Depth (and presence) keep running through it.
+     */
+    private const val LIGHT_EVERY_MS = 60_000L
+    /**
+     * Lamp off and SoC hot (`dark` 2): still a burst, but rarer. Skipping them while hot (p1 stays at
+     * 77-85 °C for long, 2026-11-09) let the reading pass RoomLight.VALID_MS and the gate never blocked.
+     */
+    private const val LIGHT_EVERY_HOT_MS = 5 * 60_000L
+    private const val LIGHT_FIRST_MS = 10_000L
+    private const val LIGHT_SETTLE_MS = 2_500L
+    /** A burst that got no colour by then (a viewer holds IR) is dropped until the next one. */
+    private const val LIGHT_GIVE_UP_MS = 8_000L
+    @Volatile private var lightAsked = 0L
+    @Volatile private var lightColourSince = 0L
+    @Volatile private var lightDue = 0L
+    @Volatile private var lightWasLit = true
+    @Volatile private var lightMean = -1.0
+    @Volatile private var lightExpUs = -1.0
+    /** Raw colour gain registers (0x2F global, 0x2B green1) at the reading: calibration only. */
+    @Volatile private var lightGain = -1.0
+    @Volatile private var lightGain1 = -1.0
+    @Volatile private var lightAt = 0L
+    @Volatile private var lightSeq = 0
 
     @Volatile var manual = false
     @Volatile var standbyOk = false
@@ -110,6 +140,9 @@ object KinectHost {
     /** Depth warm-up: until then the depth surfaces aren't to be trusted for checks or a calibration. */
     const val DEPTH_WARM_S = 60.0
     @Volatile var reopens = 0; private set
+    /** Opens in a row that gave no depth frame at all, and USB re-enumerations they caused. */
+    private var deadOpens = 0
+    @Volatile var usbResets = 0; private set
     @Volatile private var idleSince = 0L
     @Volatile private var accel = DoubleArray(6)
     @Volatile private var accelAt = 0L
@@ -280,7 +313,8 @@ object KinectHost {
         // A projector calibration capture (KinectCal) needs colour + depth, whatever else runs.
         val calOn = on && KinectCal.active
         val wantDepth = viewing || wantPeople || calOn
-        val wantVideo = if (calOn) "rgb" else if (streaming) streamKind else if (now < videoUntil) videoKind else "none"
+        val wantVideo = if (calOn) "rgb" else if (streaming) streamKind else if (now < videoUntil) videoKind
+            else if (lightAsked != 0L) "rgb" else "none"
         val videoCode = when (wantVideo) { "rgb" -> 1.0; "ir" -> 2.0; else -> 0.0 }
         N.nativeSetViewer(viewing)
         if (wantDepth) {
@@ -307,6 +341,13 @@ object KinectHost {
                 log("depth stalled (last frame ${n[5].toLong()} ms ago, ${n[3].toLong()} frames), reopening")
                 closeDevice()
                 reopens++
+                deadOpens = if (n[3] == 0.0) deadOpens + 1 else 0
+                // Not one frame in several opens: the bus is wedged (p1 2026-11-09, packet loss from boot,
+                // then nothing for 25 min). Reopening never cured it; re-enumerating the Kinect did.
+                if (deadOpens == DEAD_OPENS_RESET || deadOpens > DEAD_OPENS_RESET && deadOpens % 20 == 0) {
+                    log("depth: $deadOpens opens without a frame, resetting the Kinect's USB")
+                    if (KinectRoot.resetUsb()) usbResets++
+                }
                 retryMs = STALL_RETRY_MS
                 return fail(now, "depth stalled; reopening")
             }
@@ -315,6 +356,7 @@ object KinectHost {
                 accelAt = now
             }
             if (now - motionAt >= MOTION_MS) motionSample(now)
+            lightTick(now, on, calOn)
             N.nativeSetMount(pitchDeg().toFloat(), mountH.toFloat())
             N.nativeSetRoll(nativeRoll().toFloat())
             val presenceHz = if (dark >= 2) PRESENCE_HOT_HZ else PRESENCE_HZ
@@ -726,6 +768,7 @@ object KinectHost {
             put("video_fps", round1(n[8]))
             put("usb_errors", n[10].toLong())
             put("reopens", reopens)
+            put("usb_resets", usbResets)
             put("stages", stagesJson())
             put("viewer_s", ((viewUntil - now).coerceAtLeast(0) / 1000))
             put("feeds", feeds.size)
@@ -757,6 +800,7 @@ object KinectHost {
             }
             put("people", peopleJson())
             put("motion", motionJson())
+            lightJson(now)?.let { put("light", it) }
         }
     }
 
@@ -824,6 +868,40 @@ object KinectHost {
     private fun round2(v: Double) = (v * 100).roundToInt() / 100.0
     private fun r2(v: Float) = (v * 100).roundToInt() / 100.0
     private fun r3(v: Float) = (v * 1000).roundToInt() / 1000.0
+
+    // ---------------------------------------------------------------- room light
+
+    /** One step of the room-light burst (see [LIGHT_EVERY_MS]); runs only while depth streams. */
+    private fun lightTick(now: Long, on: Boolean, calOn: Boolean) {
+        if (on) lightWasLit = true
+        if (on || !presence || calOn) { lightAsked = 0; lightColourSince = 0; return }
+        if (lightWasLit) { lightWasLit = false; lightDue = now + LIGHT_FIRST_MS }
+        if (now < lightDue) return
+        if (lightAsked == 0L) { lightAsked = now; lightColourSince = 0 } // colour on (or the NVR's, if it runs)
+        val colour = N.nativeNumbers()[6] == 1.0
+        if (colour && lightColourSince == 0L) lightColourSince = now
+        if (colour && now - lightColourSince >= LIGHT_SETTLE_MS) {
+            val l = N.nativeLight()
+            if (l[0] == 1.0) {
+                lightMean = l[1]; lightExpUs = l[2]; lightGain = l[4]; lightGain1 = l[5]; lightAt = now; lightSeq++
+            } else log("room light: no reading (mean ${l[1]}, exposure ${l[2]} us)")
+            lightAsked = 0; lightColourSince = 0; lightDue = now + if (dark >= 2) LIGHT_EVERY_HOT_MS else LIGHT_EVERY_MS
+        } else if (now - lightAsked > LIGHT_GIVE_UP_MS) {
+            lightAsked = 0; lightColourSince = 0; lightDue = now + if (dark >= 2) LIGHT_EVERY_HOT_MS else LIGHT_EVERY_MS
+        }
+    }
+
+    /** The last room-light reading for the main process (`/state` `light`), null before the first. */
+    private fun lightJson(now: Long): JSONObject? = if (lightAt == 0L) null else JSONObject().apply {
+        put("seq", lightSeq)
+        put("mean", round1(lightMean))
+        put("exp_us", lightExpUs.roundToInt())
+        put("gain_raw", lightGain.roundToInt())
+        put("gain1_raw", lightGain1.roundToInt())
+        // Mean per millisecond of exposure: the source's own unit (RoomLight.KINECT thresholds).
+        put("value", round2(lightMean / (lightExpUs / 1000.0)))
+        put("age_ms", now - lightAt)
+    }
 
     // ---------------------------------------------------------------- frames
 

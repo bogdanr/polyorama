@@ -18,6 +18,7 @@ class FloraAssetsTest {
 
     private val library = File("../tools/flora/library")
     private val images = File("/mnt/nvme0n1p6/hy300/flora/library")
+    private val PANO = listOf("forest_pano.webp", "forest_sway.webp")
 
     /** Licences the plan allows (owner-generated sprites are marked `OWNER`). */
     private val allowed = setOf("CC0", "CC-BY", "CC-BY-SA", "OWNER")
@@ -29,7 +30,8 @@ class FloraAssetsTest {
         assertTrue(sprites.isNotEmpty(), "index.txt lists no sprites")
         for (s in sprites) assertTrue(s.licence in allowed, "${s.id} has licence '${s.licence}'")
         val credits = File(library, "CREDITS.md")
-        assertTrue(credits.isFile && credits.readText().contains("forest_floor.webp"), "CREDITS.md must credit the plants and the floor")
+        assertTrue(credits.isFile && listOf("forest_floor.webp", "forest_pano.webp", "forest_sway.webp").all { credits.readText().contains(it) },
+            "CREDITS.md must credit the plants and every surface texture")
     }
 
     @Test fun theApkCarriesNoPlantImages() {
@@ -42,9 +44,13 @@ class FloraAssetsTest {
         if (!images.isDirectory) return // CI: the images live on the dev host's DATA disk
         val sprites = FloraIndex.parse(File(library, "index.txt").readText())
         for (s in sprites) assertTrue(File(images, s.file).isFile, "${s.id}: missing ${s.file} in $images")
-        assertTrue(File(images, "forest_floor.webp").isFile, "missing the forest floor in $images")
-        val listed = sprites.map { it.file }.toSet() + "forest_floor.webp"
+        val surfaces = listOf("forest_floor.webp")
+        for (f in surfaces + PANO) assertTrue(File(images, f).isFile, "missing $f in $images")
+        val listed = sprites.map { it.file }.toSet() + surfaces
         val total = images.listFiles()!!.filter { it.name in listed }.sumOf { it.length() }
         assertTrue(total <= 12L * 1024 * 1024, "the plant library is ${total / 1024} KB, cap is 12 MB")
+        // The Forest by day's panorama: each wall downloads it whole and decodes only its window.
+        val pano = PANO.sumOf { File(images, it).length() }
+        assertTrue(pano <= 16L * 1024 * 1024, "the forest panorama is ${pano / 1024} KB, cap is 16 MB")
     }
 }

@@ -93,6 +93,9 @@ function App({ init }) {
   const [tool, setTool] = useState('select')
   const [aim, setAim] = useState(false)
   const [snap, setSnap] = useState(true)
+  // Casual by default: the drawing palette (walls, doors, furniture…) is hidden behind "Edit room".
+  const [editRoom, setEditRoom] = useState(false)
+  const toggleEdit = () => { const v = !editRoom; setEditRoom(v); if (!v) setTool('select') }
   const [tab, setTab] = useState(params.get('tab') || (init.room.corners.length < 3 ? 'room' : 'devices'))
   // Embedded: the shell can open a panel (#/room/plan?tab=results).
   useEffect(() => {
@@ -113,19 +116,24 @@ function App({ init }) {
     return s
   })
   const setShow = v => { setShowS(v); saveShow(v) }
+  // One switch for the diagnostic layers (overlaps + sensor cones + Kinect IR dots); off = the casual plan.
+  const advOn = show.overlaps || show.cones || show.dots
+  const toggleAdv = () => setShow({ ...show, overlaps: !advOn, cones: !advOn, dots: !advOn })
   const [showOpen, setShowOpen] = useState(false)
   const [res, setRes] = useState(null)
   const [busy, setBusy] = useState(false)
-  const [view, setView] = useState(params.get('view') || (innerWidth < 760 ? '3d' : 'split'))
+  // Embedded in Room Setup: open on the single big 2D plan, not the half-width split. The toggle still switches.
+  const [view, setView] = useState(params.get('view') || (EMBED ? 'plan' : innerWidth < 760 ? '3d' : 'split'))
   const [cam, setCam] = useState('orbit')
   const [tmode, setTmode] = useState('translate')
   const [lang, setL] = useState(getLang())
   const [no3d, setNo3d] = useState(false)
   const [models, setModels] = useState(null)       // {kind: projector|sensor|custom|edit, target: 'new'|id}
   const [fileOpen, setFileOpen] = useState(false)
-  // The side panel folds away for a bigger plan / 3D view (wide screens; remembered).
-  const [panelOff, setPanelOff] = useState(() => store.get('polyorama.planner.panel') === 'off')
-  const togglePanel = () => { const v = !panelOff; setPanelOff(v); store.set('polyorama.planner.panel', v ? 'off' : 'on'); requestAnimationFrame(() => { plan.current?.resize(); scene.current?.resize() }) }
+  // The side panel folds away for a bigger plan / 3D view (wide screens; remembered). Embedded in Room
+  // Setup it starts folded so the plan fills the frame, unless the user has chosen otherwise before.
+  const [panelOff, setPanelOff] = useState(() => { const sp = store.get('polyorama.planner.panel.v2'); return sp ? sp === 'off' : EMBED })
+  const togglePanel = () => { const v = !panelOff; setPanelOff(v); store.set('polyorama.planner.panel.v2', v ? 'off' : 'on'); requestAnimationFrame(() => { plan.current?.resize(); scene.current?.resize() }) }
   // Room link (L1-L5), loaded on first use: Apply dialog + "Open my room" from the unit.
   const [link, setLink] = useState(null)       // { mod, open: bool }
   const [onUnitOk, setOnUnitOk] = useState(false)
@@ -424,7 +432,6 @@ function App({ init }) {
     <header class="top">
       ${!EMBED && html`<a class="back" href="../index.html#/room/plan" title="Polyorama">‹ ${t('back')}</a>
       <h1>${t('title')}${doc.name ? html` <span class="dim">· ${doc.name}</span>` : ''}</h1>`}
-      ${EMBED && doc.name && html`<span class="docname">${doc.name}</span>`}
       <${SyncChip} />
       <div class="acts">
         ${identityRoom && html`<${Btn} kind="sm" onClick=${openMatching}>${t('match_title')}<//>`}
@@ -451,6 +458,7 @@ function App({ init }) {
     </header>
     <div class="views">
       <div class="vswitch"><${Seg} small value=${view} onChange=${setView} options=${[['plan', t('view_plan')], ['3d', t('view_3d')], ['split', t('view_split')]]} />
+        ${hasRoom && html`<${Btn} kind="sm" on=${advOn} title=${t('show_advanced_tip')} onClick=${toggleAdv}>${t('show_advanced')}<//>`}
         ${hasRoom && html`<${ShowMenu} show=${show} setShow=${setShow} open=${showOpen} setOpen=${setShowOpen} doc=${doc} />`}
         ${hasRoom && show.overlaps && liveOv && (liveOv.kinect.length + liveOv.image.length > 0) && html`<button type="button" class="ovpill" title=${t('ov_pill_tip')}
           onClick=${() => { const o = liveOv.kinect[0] || liveOv.image[0]; const typ = liveOv.kinect[0] ? 'sensor' : 'projector'; setSel({ type: typ, id: o.ids[0] }) }}>
@@ -459,9 +467,18 @@ function App({ init }) {
       </div>
       <section class="pane plan">
         <canvas ref=${planEl}></canvas>
+        ${hasRoom && html`<div class="planlegend" aria-label=${t('legend')}>
+          <span><i class="lg lg-proj"></i>${t('leg_projector')}</span>
+          <span><i class="lg lg-cov"></i>${t('leg_coverage')}</span>
+          <span><i class="lg lg-wall"></i>${t('leg_wall')}</span>
+          <span><i class="lg lg-door"></i>${t('leg_door')}</span>
+          ${advOn && html`<span><i class="lg lg-ovk"></i>${t('leg_ov_kinect')}</span><span><i class="lg lg-ovi"></i>${t('leg_ov_image')}</span>`}
+        </div>`}
         ${hasRoom || tool === 'draw' ? html`<div class="tools">
-          <span class="tg">${toolBtn('select', '↖')}${toolBtn('draw', '✎')}</span>
-          ${hasRoom && html`<span class="tg"><em>${t('grp_walls')}</em>${toolBtn('door', '🚪')}${toolBtn('window', '▭')}${toolBtn('passage', '⇢')}${toolBtn('zone', '⊘')}</span>
+          ${hasRoom && html`<${Btn} kind="tb" on=${editRoom} title=${t('plan_edit_room_tip')} onClick=${toggleEdit}>✎<span>${t('plan_edit_room')}</span><//>`}
+          <span class="tg">${toolBtn('select', '↖')}</span>
+          ${(editRoom || !hasRoom) && html`<span class="tg">${toolBtn('draw', '✎')}</span>`}
+          ${(editRoom || !hasRoom) && hasRoom && html`<span class="tg"><em>${t('grp_walls')}</em>${toolBtn('door', '🚪')}${toolBtn('window', '▭')}${toolBtn('passage', '⇢')}${toolBtn('zone', '⊘')}</span>
           <span class="tg"><em>${t('grp_floor')}</em>${toolBtn('pillar', '■')}${toolBtn('beam', '═')}${toolBtn('furniture', '▬')}${toolBtn('person', '☺')}</span>`}
           <span class="tg">
             ${devSel && html`<${Btn} kind="tb" on=${aim} title=${t('tool_aim') + ' (A)'} onClick=${() => setAim(!aim)}>⌖<span>${t('tool_aim')}</span><//>`}

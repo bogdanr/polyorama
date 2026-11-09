@@ -25,6 +25,10 @@ Every plant is a still rendered from a Sketchfab model (CC BY 4.0):
 - "Realistic fir trees pack (LODS, gameready)" by lolipop_1707 (https://sketchfab.com/3d-models/f58e8b6d733e4b0586e5b7db847b89e7), CC BY 4.0. Rendered as a still sprite.
 - "Fern bracken" by Tomhaj (https://sketchfab.com/3d-models/fde431886a1940bfa855a6042498a8fc), CC BY 4.0. Rendered as a still sprite.
 
-The forest floor is a photo texture (CC0):
+The surface textures and the Forest by day (CC0 sources):
 
 - forest_floor.webp: "Forest Leaves 02" by Poly Haven (https://polyhaven.com/a/forest_leaves_02), CC0.
+- forest_pano.webp, forest_sway.webp: the Forest by day, rendered by us (tools/flora/forest_still.py, Blender Cycles) with
+  "Pine Bark" by Poly Haven (https://polyhaven.com/a/pine_bark), CC0; "Moss 003" by ambientCG
+  (https://ambientcg.com/view?id=Moss003), CC0; "Forrest Ground 03" by Poly Haven (https://polyhaven.com/a/forrest_ground_03), CC0;
+  the spruce branches are drawn by tools/flora/spruce_branch.py.

@@ -215,6 +215,14 @@
       },
       "kinect_people": {
         "name": "People (Kinect)"
+      },
+      "room_light": {
+        "name": "Room light",
+        "state": {
+          "dark": "Dark",
+          "dim": "Dim",
+          "bright": "Bright"
+        }
       }
     },
     "switch": {
@@ -300,6 +308,9 @@
           "skin": "Skin light",
           "crescendo": "Crescendo"
         }
+      },
+      "set_presence_max_light": {
+        "name": "Wake only when the room is"
       }
     },
     "text": {

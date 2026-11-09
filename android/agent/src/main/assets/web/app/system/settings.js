@@ -1,14 +1,38 @@
 import { html, render, useState, useEffect, useRef, useCallback } from '../../vendor/preact-htm.js'
 import { SELF, api, on, post, q, summarize } from '../core/api.js'
-import { MinutesField, Sec, SettingCard, Slider, Stepper, Switch, TextField, useSave } from '../core/controls.js'
+import { checked } from '../play/media.js'
+import { MinutesField, SaveMark, Sec, SettingCard, Slider, Stepper, Switch, TextField, useSave } from '../core/controls.js'
 import { has, t } from '../core/i18n.js'
 import { Icon, Seg, accentVar, fmt } from '../core/ui.js'
 import { AppsSection } from './apps.js'
 import { tempOf } from './status.js'
 import { AdultPinCard, AdultNightCard } from '../core/adult.js'
 
+/** Rooms: add, rename and delete (empty) rooms. Lives here in Settings, not on the Room Setup page. */
+function RoomsManager({ toast, reload }) {
+  const [rooms, setRooms] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [name, setName] = useState('')
+  const load = () => api('/api/rooms').then(setRooms).catch(() => {})
+  useEffect(() => { load(); addEventListener('polyorama-room', load); return () => removeEventListener('polyorama-room', load) }, [])
+  const run = async task => { setBusy(true); try { await task(); load(); reload?.() } catch (e) { toast(e.message, true) } finally { setBusy(false) } }
+  return html`<section class="setuprooms"><h2>${t('setup_rooms')}</h2>
+    ${(rooms?.rooms || []).map(r => html`<${RoomRow} key=${r.id} room=${r} run=${run} busy=${busy} />`)}
+    <form class="row" onSubmit=${e => { e.preventDefault(); const nm = name.trim(); if (!nm) return; run(async () => { checked(await post('/api/rooms?' + q({ op: 'create', name: nm }))); setName('') }) }}>
+      <input aria-label=${t('web_new_room')} placeholder=${t('web_new_room')} value=${name} onInput=${e => setName(e.target.value)} />
+      <button class="btn small" disabled=${busy || !name.trim()}>${t('web_add')}</button></form></section>`
+}
+function RoomRow({ room, run, busy }) {
+  const [name, setName] = useState(room.name)
+  useEffect(() => setName(room.name), [room.name])
+  return html`<form class="row" onSubmit=${e => { e.preventDefault(); const nm = name.trim(); if (!nm || nm === room.name) return; run(async () => checked(await post('/api/rooms?' + q({ op: 'rename', id: room.id, name: nm })))) }}>
+    <input aria-label=${t('web_room_rename')} value=${name} onInput=${e => setName(e.target.value)} />
+    <button class="btn small" disabled=${busy || !name.trim() || name === room.name}>${t('web_save')}</button>
+    ${room.projectors === 0 && html`<button type="button" class="btn small danger" disabled=${busy} onClick=${() => { if (confirm(t('web_room_delete') + ': ' + room.name)) run(async () => checked(await post('/api/rooms?' + q({ op: 'delete', id: room.id })))) }}>${t('web_room_delete')}</button>`}</form>`
+}
+
 /** Temperature alarm: normal → warn → crit bands over the range, the current temperature, steppers. */
-export function AlarmBar({ warn, crit, now, lo, hi, onChange }) {
+export function AlarmBar({ warn, crit, now, lo, hi, onChange, labels = [t('web_warn'), t('web_crit')] }) {
   const pct = v => Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100))
   const n = now == null ? null : Math.round(now)
   return html`<div class="alarm">
@@ -22,9 +46,9 @@ export function AlarmBar({ warn, crit, now, lo, hi, onChange }) {
       ${n != null && html`<span class=${'now' + (n >= crit ? ' crit' : n >= warn ? ' warn' : '')}>${t('web_now')} <b>${n}°C</b></span>`}
       <span>${hi}°C</span></div>
     <div class="steppers">
-      <${Stepper} label=${t('web_warn')} color="var(--warn)" value=${warn} unit="°C" decOff=${warn <= lo} incOff=${warn >= crit - 1}
+      <${Stepper} label=${labels[0]} color="var(--warn)" value=${warn} unit="°C" decOff=${warn <= lo} incOff=${warn >= crit - 1}
         onDec=${() => onChange(warn - 1, crit)} onInc=${() => onChange(warn + 1, crit)} />
-      <${Stepper} label=${t('web_crit')} color="var(--alert)" value=${crit} unit="°C" decOff=${crit <= warn + 1} incOff=${crit >= hi}
+      <${Stepper} label=${labels[1]} color="var(--alert)" value=${crit} unit="°C" decOff=${crit <= warn + 1} incOff=${crit >= hi}
         onDec=${() => onChange(warn, crit - 1)} onInc=${() => onChange(warn, crit + 1)} />
     </div>
   </div>`
@@ -34,7 +58,7 @@ export function AlarmBar({ warn, crit, now, lo, hi, onChange }) {
  * The alarm pair is shared by the cluster with a per-wall override. The scope chip is that
  * choice: "All walls" edits the cluster value; "<wall> only" keeps an override on that wall.
  */
-export function AlarmCard({ sel, unit, wallName, now, setAt }) {
+export function AlarmCard({ sel, unit, wallName, now, setAt, flat = false }) {
   const wd = (sel?.settings || []).find(d => d.key === 'alarm_warn_c')
   const cd = (sel?.settings || []).find(d => d.key === 'alarm_crit_c')
   const own = wd?.source === 'override' || cd?.source === 'override'
@@ -59,6 +83,14 @@ export function AlarmCard({ sel, unit, wallName, now, setAt }) {
     if (scope === 'all') { setScope('wall'); run(() => send(warn, crit, 'wall')) }
     else { setScope('all'); run(() => setAt(unit, { 'override.alarm_warn_c': '', 'override.alarm_crit_c': '' })) }
   }
+  // Room setup's flat list: the scope is a plain switch row (on = the cluster's limits, off = this wall's own).
+  if (flat) return html`<div class="psalarm">
+    <p class="pshint">${t('web_alarm_hint')} <${SaveMark} state=${st} /></p>
+    <${AlarmBar} warn=${warn} crit=${crit} now=${now} lo=${wd.min ?? 50} hi=${wd.max ?? 110} onChange=${change} labels=${[t('web_warn_at'), t('web_crit_at')]} />
+    <div class="psrow"><div class="pslabel"><span>${t('web_same_limits')}</span>
+      <small>${scope === 'wall' ? t('web_alarm_own_hint', wd.cluster_value, cd.cluster_value) : t('web_same_limits_hint')}</small></div>
+      <${Switch} on=${scope === 'all'} label=${t('web_same_limits')} onChange=${toggle} /></div>
+  </div>`
   const chip = html`<button class=${'scope' + (scope === 'all' ? ' on' : ' own')} title=${t('web_scope_hint')} onClick=${toggle}>
     <${Icon} name=${scope === 'all' ? 'POWER_ALL' : 'POWER'} size=${14} />
     <span>${scope === 'all' ? t('web_all_walls') : t('web_only', wallName)}</span></button>`
@@ -231,6 +263,7 @@ export const UI = {
   idle_min: { icon: 'WAVES', title: 'set_idle_min', hint: 'set_idle_min_hint', minutes: true },
   standby_idle_min: { icon: 'POWER', title: 'web_standby_idle', minutes: true },
   presence_on: { icon: 'SUN' },
+  presence_max_light: { icon: 'SUN' },
   lang: { icon: 'GLOBE', title: 'web_language' },
   tz: { icon: 'CLOCK' },
   ntp_host: { icon: 'CLOCK', title: 'web_ntp', placeholder: 'web_ntp_placeholder' },
@@ -248,7 +281,7 @@ export const UI = {
   pong_bot: { icon: 'GRID' },
 }
 // Order of the cards; keys a newer registry adds go after these, keys an old member still reports are hidden.
-export const CLUSTER_ORDER = ['menu_bar', 'display', 'idle', 'idle_min', 'standby_idle_min', 'presence_on', 'lang', 'tz', 'ntp_host', 'cluster_name']
+export const CLUSTER_ORDER = ['menu_bar', 'display', 'idle', 'idle_min', 'standby_idle_min', 'presence_on', 'presence_max_light', 'lang', 'tz', 'ntp_host', 'cluster_name']
 export const UNIT_ORDER = ['name', 'power_on']
 export const PICTURE = ['brightness', 'contrast', 'saturation', 'hue', 'sharpness']
 // Retired settings an older member may still report (settings cleanup v1: ambient, remote).
@@ -295,12 +328,35 @@ export function DefCard({ d, value, onSet, disabled, render, wide }) {
   return html`<${SettingCard} icon=${UI[d.key]?.icon || 'GEAR'} title=${uiTitle(d)} hint=${uiHint(d)} state=${st} inline=${inline} wide=${wide}>${ctl}</${SettingCard}>`
 }
 
+/** One registry setting as a flat row: label + one-line hint on the left, the control on the right. */
+export function FlatRow({ d, value, onSet, disabled }) {
+  const [st, run] = useSave()
+  const [ctl] = control(d, value, v => run(() => onSet(v)), disabled)
+  const hint = uiHint(d)
+  return html`<div class="psrow"><div class="pslabel"><span>${uiTitle(d)} <${SaveMark} state=${st} /></span>${hint && html`<small>${hint}</small>`}</div>${ctl}</div>`
+}
+
 /** Picture adjustments in one card: a slider per value, colour temperature as a choice. */
-export function PictureCard({ defs, onSet }) {
+export function PictureCard({ defs, mode, onSet, flat = false }) {
   const [st, run] = useSave()
   const ct = defs.find(d => d.key === 'color_temp')
+  if (flat) {
+    // Custom is not picked: any slider change makes it. It is a state line; a mode tap goes back.
+    const custom = mode?.value === 'custom'
+    return html`<div class="pspic">
+      <p class="pshint">${t('web_pic_custom_hint')} <${SaveMark} state=${st} /></p>
+      ${mode && html`<div class="psrow"><div class="pslabel"><span>${label(mode)}</span>${custom && html`<small>${t('pic_custom_now')}</small>`}</div>
+        <${Seg} value=${mode.value} options=${(mode.options || []).filter(o => o !== 'custom').map(o => [o, optText(mode, o)])} onChange=${v => run(() => onSet(mode, v))} /></div>`}
+      <div class="pq">${defs.filter(d => PICTURE.includes(d.key)).map(d => html`<label class="pqrow"><span>${label(d)}</span>
+        <${Slider} value=${d.value == null ? null : +d.value} min=${d.min} max=${d.max} onSave=${v => run(() => onSet(d, v))} /></label>`)}</div>
+      ${ct && html`<div class="psrow"><div class="pslabel"><span>${t('web_color_temp')}</span></div>
+        <${Seg} value=${ct.value} disabled=${ct.value == null} options=${['0', '1', '2'].map(o => [o, optText(ct, o)])} onChange=${v => run(() => onSet(ct, v))} /></div>`}
+    </div>`
+  }
   return html`<${SettingCard} icon="SUN" title=${t('web_adjust')} hint=${t('web_pic_custom_hint')} state=${st} wide=${true}>
     <div class="pq">
+      ${mode && html`<div class="pqrow pqmode"><span>${label(mode)}</span>
+        <${Seg} value=${mode.value} options=${(mode.options || []).map(o => [o, optText(mode, o)])} onChange=${v => run(() => onSet(mode, v))} /></div>`}
       ${defs.filter(d => PICTURE.includes(d.key)).map(d => html`<label class="pqrow"><span>${label(d)}</span>
         <${Slider} value=${d.value == null ? null : +d.value} min=${d.min} max=${d.max} onSave=${v => run(() => onSet(d, v))} /></label>`)}
       ${ct && html`<div class="pqrow"><span>${t('web_color_temp')}</span>
@@ -310,13 +366,17 @@ export function PictureCard({ defs, onSet }) {
 }
 
 // Sections with a page of their own (System › Security, System › Projectors & rooms).
-const SKIP = ['access', 'members']
+const SKIP = ['access']
 // The wall's `screen:` tools that the web UI has a page for.
 const WEB_SCREEN = { camera: '#/room/sensors', calibrate: '#/room/sensors', nettest: '#/system/status', status: '#/system/status',
   logs: '#/system/status', pin: '#/system/security', tokens: '#/system/security', members: '#/system/units', about: '#/system/developer',
   bluetooth: '#/room/bluetooth' }
 
-export function Settings({ info, cluster, unit, pick, toast, tele, logout, reload, only = null, skip = SKIP, title = null, categories = null, embedded = false, excludeKeys = [] }) {
+// Room setup's flat list: group headings by section id (the registry label is the fallback).
+const FLAT_TITLE = { identity: 'ps_power', picture: 'pj_picture' }
+
+/** [flat] (with [only]): Room setup's projector list: plain group headings, label | control rows, no counts. */
+export function Settings({ info, cluster, unit, pick, toast, tele, logout, reload, only = null, skip = SKIP, title = null, categories = null, embedded = false, excludeKeys = [], flat = false }) {
   const [find, setFind] = useState('')
   const [own, setOwn] = useState(null)   // this page's unit: cluster values
   const [sel, setSel] = useState(null)   // the selected projector
@@ -359,7 +419,7 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
   const CAT_ICON = { room: 'ROOM', projectors: 'POWER', cameras: 'KINECT', connection: 'GLOBE', system: 'GEAR' }
   const accent = accentVar(wallNum)
   const soc = tempOf(tele)
-  const card = (d, onSet) => html`<${DefCard} d=${d} value=${d.value} onSet=${v => onSet(d, v)} />`
+  const card = (d, onSet) => flat ? html`<${FlatRow} d=${d} value=${d.value} onSet=${v => onSet(d, v)} />` : html`<${DefCard} d=${d} value=${d.value} onSet=${v => onSet(d, v)} />`
   const defFor = r => (r.scope === 'cluster' ? own?.settings : sel?.settings || []).find(d => d.key === r.id)
 
   /** A tool row: a POST for /api/… actions, otherwise a pointer to the wall's own screen. */
@@ -386,17 +446,17 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
     if (s.id === 'picture') {
       const defs = s.rows.map(defFor).filter(Boolean)
       const mode = defs.find(d => d.key === 'pic_mode')
-      return [mode && card(mode, setUnit), defs.length > 0 && html`<${PictureCard} defs=${defs} onSet=${setUnit} />`]
+      return [defs.length > 0 && html`<${PictureCard} defs=${defs} mode=${mode} onSet=${setUnit} flat=${flat} />`]
     }
-    if (s.id === 'safety') return [html`<${AlarmCard} sel=${sel} unit=${unit} wallName=${wallName} now=${soc} setAt=${setAt} />`]
+    if (s.id === 'safety') return [html`<${AlarmCard} sel=${sel} unit=${unit} wallName=${wallName} now=${soc} setAt=${setAt} flat=${flat} />`]
     if (s.id === 'apps') return [html`<${AppsSection} toast=${toast} unit=${unit} wallName=${wallName} />`]
     if (s.id === 'access') return [html`<${SecurityCard} info=${info} reload=${reload} toast=${toast} logout=${logout} />`]
-    if (s.id === 'members') return [html`<a class="btn" href="#/room/setup?manage=rooms">${t('setup_rooms')}</a><a class="btn" href="#/settings/connections">${t('setup_connections')}</a>`]
+    if (s.id === 'members') return [html`<${RoomsManager} toast=${toast} reload=${reload} />`, html`<a class="btn" href="#/settings/connections">${t('setup_connections')}</a>`]
     const out = []
     // 18+ (adult lock plan v3): the section is listed only while unlocked; its PIN goes first.
     if (s.id === 'adult') out.push(html`<${AdultPinCard} toast=${toast} Card=${SettingCard} />`, html`<${AdultNightCard} toast=${toast} Card=${SettingCard} cluster=${cluster} />`)
     for (const r of s.rows) {
-      if (r.kind === 'tool') { out.push(toolRow(tools.find(x => x.id === r.id) || r)); continue }
+      if (r.kind === 'tool') { if (excludeKeys.includes(r.id)) continue; out.push(toolRow(tools.find(x => x.id === r.id) || r)); continue }
       const d = defFor(r)
       if (d && excludeKeys.includes(d.key)) continue
       if (!d) continue
@@ -418,22 +478,19 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
     return out
   }
 
-  return html`
-    ${!embedded && html`<div class="top"><h1>${title || t('settings_title')}</h1></div>`}
+  if (flat && only) return html`<div class="psbody" style=${`--accent:${accent}`}>${!own ? html`<p class="muted">${t('ux_loading')}</p>`
+    : tree.flatMap(c => c.sections).sort((a, b) => only.indexOf(a.id) - only.indexOf(b.id)).map(s => html`<section class="psgroup" key=${s.id}>
+      <h3>${FLAT_TITLE[s.id] ? t(FLAT_TITLE[s.id]) : s.label}</h3>${sectionRows(s)}</section>`)}</div>`
 
-    ${!only && html`<div class="wallbadge" style=${`--accent:${accent}`}>
-      <span class="wbnum">${wallNum + 1}</span>
-      <div class="wbtext"><div class="wbname">${wallName}</div>
-        <div class="wbmeta">${t('web_this_unit_hint')}${wall?.addr ? ' · ' + wall.addr : ''}${wall?.version ? ' · ' + wall.version.replace(/^0\.1-agent-?/, '') : ''}</div></div>
-      ${walls.length > 1 && html`<${UnitPicker} cluster=${cluster} unit=${unit} pick=${pick} />`}
-    </div>`}
+  return html`
+    ${!embedded && title && html`<div class="top"><h1>${title}</h1></div>`}
 
     ${!only && html`<label class="searchfield"><span class="sr-only">${t('ux_tools_search')}</span><input type="search" placeholder=${t('ux_tools_search')} value=${find} onInput=${e => setFind(e.target.value)} /></label>`}
     ${!own ? html`<p class="muted">${t('ux_loading')}</p>` : tree.map(c => html`
       ${!only && html`<${Sec} icon=${CAT_ICON[c.id] || 'GEAR'} title=${c.label} />`}
       ${c.sections.filter(s => !find || (c.label + ' ' + s.label + ' ' + s.rows.map(r => { const d = defFor(r); return d ? uiTitle(d) : r.title || r.id }).join(' ')).toLocaleLowerCase().includes(find.toLocaleLowerCase())).map(s => html`
         <details class="settingsgroup" open=${!!only || !!find} key=${s.id}>
-          <summary>${embedded && s.id === 'identity' ? t('setup_startup') : s.label}<span class="muted">${s.rows.length || ''}</span></summary>
+          <summary>${s.id === 'members' ? t('setup_rooms') : embedded && s.id === 'identity' ? t('setup_startup') : s.label}<span class="muted">${s.id === 'members' ? '' : s.rows.length || ''}</span></summary>
           <div class="grid setgrid">${sectionRows(s)}</div></details>`)}`)}
 
     ${!only && html`<p class="muted" style="margin-top:28px;font-size:13px">${info?.app} · ${info?.version} · API v${info?.api_version}</p>`}`

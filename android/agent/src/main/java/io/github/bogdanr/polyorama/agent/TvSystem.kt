@@ -203,11 +203,58 @@ object TvSystem {
     private const val PANEL_MIRROR = 3
     private val PQ_IDS = setOf(1, 2, 3, 4, 5, 12)
 
-    fun getPq(id: Int): Int = transactInt(98, id)
+    fun getPq(id: Int): Int = if (dmPicture) dmGetPq(id) else transactInt(98, id)
     fun setPq(id: Int, v: Int): Int {
         require(id in PQ_IDS) { "pq id must be 1..5 or 12" }
         require(v in (if (id == 12) 0..2 else 0..100)) { "pq $id value out of range" }
-        return transactInt(97, id, v)
+        return if (dmPicture) dmSetPq(id, v) else transactInt(97, id, v)
+    }
+
+    // ---- HY450 picture through the vendor class --------------------------------------------------
+    // The HY450's tvserver interface has extra methods, so the raw codes 97..100 above land on other
+    // methods there: reads came back as 1 / no mode and writes did nothing (p1, 2026-11-08). The
+    // vendor class `com.softwinner.tv.AwTvDisplayManager` (same jar as [FW_CLASS]) resolves its own
+    // codes. Verified read-only on p1: getPictureModeName = standard, getBasicControl = 50 each,
+    // getColorTemp = STANDARD, while the raw path read 1. Enums from the HY450's com.softwinner.tv.jar.
+    private const val DM_CLASS = "com.softwinner.tv.AwTvDisplayManager"
+    private const val DM_TYPES = "com.softwinner.tv.common.AwTvDisplayTypes\$"
+    private val dmClass by lazy { runCatching { Class.forName(DM_CLASS) }.getOrNull() }
+    private val dmPicture: Boolean get() = Sys.HY450 && dmClass != null
+    private val dm: Any by lazy { dmClass!!.getMethod("getInstance").invoke(null) ?: error("AwTvDisplayManager.getInstance null") }
+    private fun dmType(name: String): Class<*> = Class.forName(DM_TYPES + name)
+    private fun dmConst(type: String, field: String): Any = dmType(type).getField(field).get(null)!!
+    private val PQ_BASIC = mapOf(1 to "BRIGHTNESS", 2 to "CONTRAST", 3 to "SATURATION", 4 to "HUE", 5 to "SHARPNESS")
+    /** Ours 0 cool, 1 neutral, 2 warm (the HY300's PQ 12) -> the vendor's colour temperature enum. */
+    private val CT_FW = listOf("E_AW_COLOR_TEMP_COOL", "E_AW_COLOR_TEMP_STANDARD", "E_AW_COLOR_TEMP_WARM")
+
+    private fun dmGetPq(id: Int): Int {
+        if (id == 12) {
+            val ct = dmClass!!.getMethod("getColorTemp").invoke(dm) as Enum<*>
+            return CT_FW.indexOf(ct.name).takeIf { it >= 0 } ?: error("colour temperature ${ct.name}")
+        }
+        val t = dmType("EnumPQBasicType")
+        val e = dmConst("EnumPQBasicType", "E_AW_PQ_BASIC_TYPE_" + (PQ_BASIC[id] ?: error("pq $id")))
+        return dmClass!!.getMethod("getBasicControl", t).invoke(dm, e) as Int
+    }
+
+    private fun dmSetPq(id: Int, v: Int): Int {
+        if (id == 12) {
+            val t = dmType("EnumColorTempMode")
+            return dmClass!!.getMethod("setColorTemp", t).invoke(dm, dmConst("EnumColorTempMode", CT_FW[v])) as Int
+        }
+        val t = dmType("EnumPQBasicType")
+        val e = dmConst("EnumPQBasicType", "E_AW_PQ_BASIC_TYPE_" + (PQ_BASIC[id] ?: error("pq $id")))
+        return dmClass!!.getMethod("setBasicControl", t, Int::class.javaPrimitiveType).invoke(dm, e, v) as Int
+    }
+
+    private fun dmGetPictureMode(): String {
+        val m = dmClass!!.getMethod("getPictureModeName").invoke(dm) ?: error("no picture mode")
+        return (m.javaClass.getMethod("getValue").invoke(m) as String).lowercase()
+    }
+
+    private fun dmSetPictureMode(name: String): Int {
+        val t = dmType("EnumPictureMode")
+        return dmClass!!.getMethod("setPictureModeByName", t).invoke(dm, dmConst("EnumPictureMode", "E_AW_PICTURE_MODE_" + name.uppercase())) as Int
     }
 
     // ---- Light source enable (lamp plan 2026-10-18, 2.1) -------------------------------------------
@@ -221,13 +268,25 @@ object TvSystem {
     fun getLight(): Int = transactInt(98, PQ_LIGHT)
     fun lightOn(): Int = transactInt(97, PQ_LIGHT, 1)
 
-    fun getPictureMode(): String = transact(100, emptyList()) { call(it, "readString") as String }.lowercase()
+    fun getPictureMode(): String =
+        if (dmPicture) dmGetPictureMode() else transact(100, emptyList()) { call(it, "readString") as String }.lowercase()
     fun setPictureMode(name: String): Int {
         require(name in PICTURE_MODES) { "mode must be ${PICTURE_MODES.joinToString("|")}" }
-        return transact(99, listOf(name)) { call(it, "readInt32") as Int }
+        return if (dmPicture) dmSetPictureMode(name) else transact(99, listOf(name)) { call(it, "readInt32") as Int }
     }
 
-    fun getMirror(): Int = transactInt(128, PANEL_MIRROR)
+    /**
+     * The HY450 (owner 2026-11-09: p2 hangs upside down and had no way to turn the picture): the same
+     * panel value (`E_AW_PANEL_CONFIG_MIRROR` = 3, values 0..3 as on the HY300), through the vendor
+     * class; the raw codes 127/128 land on other methods there. `setKeystoreAndMirrorValue` in the
+     * vendor jar is exactly `factorySetPanelValue(MIRROR, v)` + `setKeystoreValue(...)`.
+     */
+    private fun dmPanel(): Any = dmConst("EnumPanelConfigType", "E_AW_PANEL_CONFIG_MIRROR")
+    private fun dmGetMirror(): Int = dmClass!!.getMethod("factoryGetPanelValue", dmType("EnumPanelConfigType")).invoke(dm, dmPanel()) as Int
+    private fun dmSetMirror(v: Int): Int = dmClass!!.getMethod("factorySetPanelValue", dmType("EnumPanelConfigType"),
+        Int::class.javaPrimitiveType).invoke(dm, dmPanel(), v) as Int
+
+    fun getMirror(): Int = if (dmPicture) dmGetMirror() else transactInt(128, PANEL_MIRROR)
 
     /**
      * Mirror like the OEM Projection Mode screen: tvserver panel value plus
@@ -235,7 +294,7 @@ object TvSystem {
      */
     fun setMirror(v: Int): Int {
         require(v in 0..3) { "mirror must be 0..3" }
-        val rc = transactInt(127, PANEL_MIRROR, v)
+        val rc = if (dmPicture) dmSetMirror(v) else transactInt(127, PANEL_MIRROR, v)
         Sys.setprop("persist.sys.panelvalue", v.toString())
         return rc
     }

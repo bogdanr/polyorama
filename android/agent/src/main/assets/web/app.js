@@ -6,7 +6,7 @@
 // own module under app/, loaded the first time it is opened.
 import { html, render, useState, useEffect, useRef, useCallback } from './vendor/preact-htm.js'
 import { t, pickLang, setLang, setStr, LANG } from './app/core/i18n.js'
-import { api, on, q, session, setSession, setSelf, setOnUnauthorized, SELF, authHeaders, setApiContext } from './app/core/api.js'
+import { api, on, q, post, session, setSession, setSelf, setOnUnauthorized, SELF, authHeaders, setApiContext } from './app/core/api.js'
 import { isOffline, drafts, applyDraft, discardDraft, forgetRestricted } from './app/core/offline.js'
 import { Icon, Bars, accentVar } from './app/core/ui.js'
 import { Login } from './app/shell/login.js'
@@ -96,6 +96,12 @@ function App() {
   const [selectedRoom, setSelectedRoom] = useState(() => sessionStorage.getItem('polyorama.room') || '')
   const [moreOpen, setMoreOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
+  // Add a room straight from the room picker: choosing "＋ Add room" swaps the select for a name field.
+  const [addingRoom, setAddingRoom] = useState(false)
+  const [newRoomName, setNewRoomName] = useState('')
+  // Fold the sidebar to an icon rail for more room (desktop; remembered).
+  const [navMin, setNavMin] = useState(() => { try { return localStorage.getItem('polyorama.nav') === 'min' } catch (e) { return false } })
+  const toggleNav = () => setNavMin(v => { const n = !v; try { localStorage.setItem('polyorama.nav', n ? 'min' : 'full') } catch (e) {} return n })
   const [toolQuery, setToolQuery] = useState('')
   const [actions, setActions] = useState(null)
   const [presets, setPresets] = useState(null)
@@ -142,6 +148,17 @@ function App() {
     const next = (cluster?.walls || []).find(w => w.room === id && w.online)
     unitRef.current = next?.unit_id || ''; setUnit(next?.unit_id || '')
     sessionStorage.removeItem(UNIT_KEY)
+  }
+  const createRoom = async () => {
+    const nm = newRoomName.trim(); if (!nm) return
+    try {
+      await post('/api/rooms?' + q({ op: 'create', name: nm }))
+      const r = await api('/api/rooms'); setRooms(r)
+      setAddingRoom(false); setNewRoomName('')
+      const made = r.rooms.find(x => x.name === nm)
+      if (made) selectRoom(made.id)
+      toast(t('web_done'))
+    } catch (e) { toast(e.message, true) }
   }
 
 
@@ -308,29 +325,43 @@ function App() {
   // Pages that need a Kinect only when a member has one (or while one is open).
   const anyKinect = Object.values(kinects).some(kinectShown)
   const shown = s => s.pages.filter(p => !p[5]?.hidden && (!p[5]?.kinect || anyKinect || route.page === p))
-  const props = { toast, cluster: cluster && { ...cluster, walls: roomWalls }, reload, info, actions, presets, unit: cur, pick, tele, logout, kinects, teles, hists, live, nets, rooms, roomId, roomName }
+  const props = { toast, cluster: cluster && { ...cluster, walls: roomWalls }, reload, info, actions, presets, unit: cur, rawUnit: unit, pick, tele, logout, kinects, teles, hists, live, nets, rooms, roomId, roomName }
   const onPlan = route.path === 'room/plan'
   const onStudio = route.path === 'studio/workspace'
   const wide = onPlan || !!route.page[5]?.wide
   const focusable = route.path === 'room/setup' || wide || route.sec.id === 'studio' || (route.sec.id === 'library' && !['browse', 'scenes', 'apps', 'music'].includes(route.page[0]))
   if (focus && !focusable) setFocusS(false)
 
-  return html`<div class=${'shell section-' + route.sec.id + (wide ? ' wide' : '') + (focus && focusable ? ' focus' : '')}>
+  return html`<div class=${'shell section-' + route.sec.id + (wide ? ' wide' : '') + (focus && focusable ? ' focus' : '') + (navMin ? ' navmin' : '')}>
     <a class="skiplink" href="#workspace-main" onClick=${e => { e.preventDefault(); document.getElementById('workspace-main')?.focus() }}>${t('ux_skip')}</a>
     <header class="topbar">
       <a class="brand" href="#/${HOME}"><${Bars} /><span class="name">Polyorama</span></a>
-      ${roomName && html`<label class="roomname"><span class="sr-only">${t('ux_room_pick')}</span><select value=${roomId} onChange=${e => selectRoom(e.target.value)}>
-        ${rooms.rooms.map(r => html`<option value=${r.id}>${r.name}</option>`)}</select></label>`}
-      <button class="btn small toolsearch" aria-label=${t('ux_tools_search')} onClick=${() => setSearchOpen(true)}><${Icon} name="IDENTIFY" size=${18} /><span>${t('ux_tools_search')}</span></button>
+      ${addingRoom
+        ? html`<form class="roomadd" onSubmit=${e => { e.preventDefault(); createRoom() }}>
+            <input autofocus value=${newRoomName} maxlength="40" placeholder=${t('web_new_room')} aria-label=${t('web_new_room')}
+              onInput=${e => setNewRoomName(e.target.value)} onKeyDown=${e => { if (e.key === 'Escape') { setAddingRoom(false); setNewRoomName('') } }} />
+            <button class="btn small primary" disabled=${!newRoomName.trim()}>${t('web_add')}</button>
+            <button type="button" class="btn small" onClick=${() => { setAddingRoom(false); setNewRoomName('') }}>${t('web_cancel')}</button>
+          </form>`
+        : roomName && html`<label class="roomname"><span class="sr-only">${t('ux_room_pick')}</span><select value=${roomId}
+            onChange=${e => { if (e.target.value === '__add__') { setAddingRoom(true); setNewRoomName('') } else selectRoom(e.target.value) }}>
+          ${rooms.rooms.map(r => html`<option value=${r.id}>${r.name}</option>`)}
+          <option value="__add__">${t('setup_add_room')}</option></select></label>`}
+      ${['room', 'settings'].includes(route.sec.id) && !addingRoom && roomWalls.length > 0 && html`<div class="toppills" role="group" aria-label=${t('setup_projectors')}>
+        ${roomWalls.slice().sort((a, b) => a.wall - b.wall).map(w => html`<button class=${'toppill' + (w.unit_id === (unit || SELF) ? ' on' : '') + (w.online ? '' : ' off')}
+          aria-pressed=${w.unit_id === (unit || SELF)} title=${w.name} onClick=${() => pick(w.unit_id)} style=${'--c:' + accentVar(w.wall)}><b>${w.wall + 1}</b><span>${w.name}</span></button>`)}
+        <a class="toppill addpill" href="#/settings/connections" title=${t('web_add_unit')} aria-label=${t('web_add_unit')}>＋</a>
+      </div>`}
       <span class="grow" />
       <${AdultButton} toast=${toast} />
       ${focusable && html`<button class="btn small focusbtn" aria-pressed=${focus} title=${t(focus ? 'web_focus_exit' : 'web_focus_tip')}
         onClick=${() => setFocus(!focus)}>${focus ? '⤡ ' + t('web_focus_exit') : '⤢ ' + t('web_focus')}</button>`}
-      ${off ? html`<span class="live off" title=${t('web_offline_tip')}><i />${t('web_offline_mode')}</span>`
-        : html`<span class=${'live' + (live ? ' on' : '')}><i />${live ? t('web_live') : t('web_reconnecting')}</span>`}
+      <button class="btn small toolsearch" aria-label=${t('ux_tools_search')} title=${t('ux_tools_search')} onClick=${() => setSearchOpen(true)}><${Icon} name="IDENTIFY" size=${18} /><span>${t('ux_tools_search')}</span></button>
+      ${off && html`<span class="live off" title=${t('web_offline_tip')}><i />${t('web_offline_mode')}</span>`}
     </header>
     <nav class="nav" aria-label="Sections">
       <a class="brand navbrand" href="#/${HOME}"><${Bars} /><span class="name">Polyorama</span></a>
+      <button class="navfold" aria-label=${t(navMin ? 'nav_expand' : 'nav_collapse')} title=${t(navMin ? 'nav_expand' : 'nav_collapse')} onClick=${toggleNav}>${navMin ? '»' : '«'}</button>
       ${SECTIONS.map(s => html`<div class=${'navsec nav-' + s.id + (s === route.sec ? ' on' : '')}>
         <a class=${'tab' + (s === route.sec ? ' on' : '')} href=${'#/' + s.id + '/' + shown(s)[0][0]}
           aria-current=${s === route.sec ? 'true' : undefined}><${Icon} name=${s.icon} size=${24} /><span>${t(s.label)}</span></a>
@@ -354,7 +385,7 @@ function App() {
       ${route.path === 'room/setup' && !setupMod && html`<div class="muted">${setupError?.message || '…'}</div>`}
       ${!onStudio && route.path !== 'room/setup' && html`<${Page} route=${route} props=${props} />`}
     </main>
-    ${!focus && route.sec.id !== 'home' && !wide && html`<${NowPlaying} unit=${cur} roomName=${roomName} toast=${toast} />`}
+    ${!focus && !['home', 'room', 'remote', 'settings'].includes(route.sec.id) && !wide && html`<${NowPlaying} unit=${cur} roomName=${roomName} toast=${toast} />`}
     ${moreOpen && html`<${Dialog} title=${t('ux_more')} onClose=${() => setMoreOpen(false)}><div class="morelinks">${SECTIONS.slice(4).map(s => html`<a class="workspaceentry" href=${'#/' + s.id + '/' + s.pages[0][0]}><${Icon} name=${s.icon} size=${28} /><span>${t(s.label)}</span></a>`)}</div></${Dialog}>`}
     ${searchOpen && html`<${Dialog} title=${t('ux_tools_search')} onClose=${() => setSearchOpen(false)}>
       <input type="search" class="txt" aria-label=${t('ux_tools_search')} placeholder=${t('ux_tools_search')} value=${toolQuery} onInput=${e => setToolQuery(e.target.value)} />

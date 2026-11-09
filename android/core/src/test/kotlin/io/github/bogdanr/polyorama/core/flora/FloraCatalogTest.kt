@@ -51,16 +51,17 @@ class FloraCatalogTest {
         assertFailsWith<IllegalArgumentException> { FloraCatalog.parse("""{"format":"polyorama.flora","version":9}""") }
     }
 
-    @Test fun eachEntryNeedsItsOwnPacksAndTheDayAlsoTheFloor() {
+    @Test fun eachEntryNeedsItsOwnPacksAndTheDayOnlyItsPanorama() {
         val jungle = FloraMix.packs(0)
         assertEquals(setOf("alocasia", "banana", "schefflera", "palm", "canopy", "trunk", "fern_male"), jungle)
         val forest = FloraMix.packs(FloraMix.OPTIONS.indexOf("forest_day"))
-        assertTrue(FloraCatalog.FLOOR in forest && "spruce" in forest && "palm" !in forest)
-        assertTrue(FloraCatalog.FLOOR !in FloraMix.packs(FloraMix.OPTIONS.indexOf("ferns")))
+        assertEquals(setOf(FloraCatalog.PANO), forest)
+        assertTrue(FloraCatalog.PANO !in FloraMix.packs(FloraMix.OPTIONS.indexOf("ferns")))
     }
 
     @Test fun everyPackAnEntryNeedsIsInTheLibrary() {
-        val species = FloraIndex.parse(File("../tools/flora/library/index.txt").readText()).map { it.species }.toSet() + FloraCatalog.FLOOR
+        val species = FloraIndex.parse(File("../tools/flora/library/index.txt").readText()).map { it.species }.toSet() +
+            FloraCatalog.FLOOR + FloraCatalog.PANO
         for (i in FloraMix.OPTIONS.indices) {
             val missing = FloraMix.packs(i) - species
             assertTrue(missing.isEmpty(), "${FloraMix.OPTIONS[i]} needs $missing, which the library lacks")

@@ -4,11 +4,14 @@ import { Icon } from '../core/ui.js'
 import { t } from '../core/i18n.js'
 import { KinectPeople, usePoll } from './sensors.js'
 import { Status } from '../system/status.js'
+import { DiskUsage } from '../core/storage.js'
+import { useWallMedia } from '../play/media.js'
 
 const Entry = ({ href, icon, title, hint }) => html`<a class="workspaceentry" href=${href}><${Icon} name=${icon} size=${28} /><div><h3>${title}</h3><p>${hint}</p></div><span>›</span></a>`
 
 export function RoomWorkspace({ view = 'overview', roomId, roomName, cluster, unit, pick, kinects, toast }) {
   const [room, setRoom] = useState(null), [plan, setPlan] = useState(null), [error, setError] = useState('')
+  const { records: disks } = useWallMedia(view === 'devices' ? (cluster?.walls || []) : [], 'storage')
   const load = () => Promise.all([api('/api/room'), api('/api/room/plan').catch(e => { if (e.status === 404) return null; throw e })])
     .then(([r, p]) => { setRoom(r); setPlan(p); setError('') }).catch(e => setError(e.message))
   useEffect(() => { setRoom(null); setPlan(null); load(); addEventListener('polyorama-room', load); return () => removeEventListener('polyorama-room', load) }, [roomId])
@@ -29,7 +32,11 @@ export function RoomWorkspace({ view = 'overview', roomId, roomName, cluster, un
       <div class="workspacelinks"><${Entry} href="#/room/sensors" icon="KINECT" title=${t('web_pg_sensors')} hint=${t('ux_monitor_people')} />
         <${Entry} href="#/room/sound" icon="WAVES" title=${t('snd_title')} hint=${t('ux_speaker_hint')} />
         <${Entry} href="#/room/bluetooth" icon="BT" title=${t('bt_title')} hint=${t('setup_connected_hint')} />
-        <${Entry} href="#/room/muse" icon="HEADBAND" title=${t('muse_title')} hint=${t('setup_connected_hint')} /></div>`}
+        <${Entry} href="#/room/muse" icon="HEADBAND" title=${t('muse_title')} hint=${t('setup_connected_hint')} /></div>
+      <section class="devstorage"><h2>${t('ux_storage')}</h2>
+        <div class="devstoragegrid">${((cluster?.walls || []).slice().sort((a, b) => (a.wall ?? 99) - (b.wall ?? 99))).map(w => html`<div class="card devstoragecard" key=${w.unit_id}>
+          <h3>${w.name}</h3><${DiskUsage} storage=${disks[w.unit_id]?.storage} /></div>`)}</div>
+      </section>`}
 
   </div>`
 }

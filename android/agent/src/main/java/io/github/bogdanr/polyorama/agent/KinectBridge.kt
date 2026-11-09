@@ -363,6 +363,8 @@ class KinectBridge(private val svc: AgentService) {
             "cpu_pct" to opt("cpu_pct"), "cpu_c" to opt("cpu_c"),
             "experiments" to opt("experiments"),
             "mount" to opt("mount"), "coverage" to opt("coverage"),
+            // Room light (plan lamp-light-gate v1): the last colour burst, raw (mean, exposure, value).
+            "light" to opt("light"),
             // Depth motion (plan kinect-nvr-camera v4 3.1): the empty-room background comparison,
             // so projector light and darkness change nothing. `on` is what opens a Frigate event.
             "motion" to s.optJSONObject("motion")?.let {

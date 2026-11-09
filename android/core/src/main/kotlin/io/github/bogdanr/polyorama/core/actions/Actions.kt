@@ -62,6 +62,8 @@ data class ActionDef(
     val coming: Boolean = false,
     /** Draws on the wall: needs the launcher in front of an awake unit. */
     val needsLauncher: Boolean = false,
+    /** Shows on the wall over any app (its own overlay): needs an awake unit, but not the launcher in front. */
+    val needsAwake: Boolean = false,
     /** One-shot effects: how long they last on the wall (ms). */
     val durationMs: Long = 0,
 ) {
@@ -124,7 +126,7 @@ object Actions {
     private val fixed = listOf(
         ActionDef(WAKE, "act_wake", "SUN", Kind.POWER, Scope.WALL),
         ActionDef(STANDBY, "act_standby", "POWER", Kind.POWER, Scope.WALL),
-        ActionDef(IDENTIFY, "card_identify", "IDENTIFY", Kind.LAUNCHER, Scope.WALL, needsLauncher = true, durationMs = 6000),
+        ActionDef(IDENTIFY, "card_identify", "IDENTIFY", Kind.LAUNCHER, Scope.WALL, needsAwake = true, durationMs = 6000),
         ActionDef(GEOMETRY, "card_geometry", "KEYSTONE", Kind.LAUNCHER, Scope.WALL, needsLauncher = true),
         ActionDef(DISPLAY, "set_display", "GRID", Kind.LAUNCHER, Scope.WALL,
             listOf(enumParam("mode", "set_display", listOf("spotlight", "panorama"), "display_", 1, mapOf("mirror" to "panorama")))),
@@ -184,7 +186,7 @@ object Actions {
     fun availability(def: ActionDef, u: UnitState): Availability = when {
         def.coming -> Availability.COMING
         def.id == STANDBY && u.standbyProblem != null -> Availability.refused(u.standbyProblem)
-        def.needsLauncher && !u.interactive -> Availability.refused("this wall is in standby")
+        (def.needsLauncher || def.needsAwake) && !u.interactive -> Availability.refused("this wall is in standby")
         def.needsLauncher && !u.launcherInFront -> Availability.refused("the launcher is not in front on this wall")
         else -> Availability.AVAILABLE
     }

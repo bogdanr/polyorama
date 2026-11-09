@@ -60,6 +60,28 @@ object KinectRoot {
         return ok
     }
 
+    /**
+     * Re-enumerates the Kinect (its internal hub, parent of the camera 045e:02ae) by toggling
+     * `authorized`: what a replug does, without anyone at the wall. The process' device is closed
+     * first by the caller; the unlock keeper re-opens the new nodes. Blocks ~3 s. False without root.
+     */
+    @Synchronized fun resetUsb(): Boolean {
+        val su = su() ?: return false
+        val cmd = "for d in /sys/bus/usb/devices/*; do [ -f \$d/idProduct ] || continue; " +
+            "[ \"\$(cat \$d/idVendor)/\$(cat \$d/idProduct)\" = 045e/02ae ] || continue; " +
+            "n=\${d##*/}; h=/sys/bus/usb/devices/\${n%.*}; [ -f \$h/authorized ] || h=\$d; " +
+            "echo 0 > \$h/authorized; sleep 2; [ -f \$h/authorized ] && echo 1 > \$h/authorized; echo \$h; exit 0; done; exit 1"
+        val ok = runCatching {
+            val p = ProcessBuilder(su, "-c", io.github.bogdanr.polyorama.agent.MagiskQuiet.prefix() + cmd).redirectErrorStream(true).start()
+            p.outputStream.close()
+            val out = p.inputStream.bufferedReader().readText().trim()
+            val done = p.waitFor(10, TimeUnit.SECONDS) && p.exitValue() == 0
+            log("usb reset: ${if (done) "re-enumerated $out" else "failed ($out)"}")
+            done
+        }.getOrElse { log("usb reset: ${it.javaClass.simpleName}: ${it.message}"); false }
+        return ok
+    }
+
     private fun startKeeper(su: String) {
         if (keeper?.isAlive == true) return
         val pid = Process.myPid()

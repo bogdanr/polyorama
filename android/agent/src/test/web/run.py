@@ -231,7 +231,7 @@ def flow_tests(c, unit_port):
     return fails
 
 
-def workspace_tests(c, base):
+def workspace_tests(c, base, shots=None):
     """User-visible regressions: navigation is inert; commands are explicit and scoped."""
     fails = 0
 
@@ -306,6 +306,19 @@ def workspace_tests(c, base):
     check('projector hardware is disclosed progressively',c.eval("!document.querySelector('.setupmain>details.mediasettings').open"))
     c.eval("document.querySelector('.setupmain>details.mediasettings').open=true")
     check('app icons render with populated settings', c.wait_for("document.querySelector('.appic')?.naturalWidth > 0", 8))
+    PS = "document.querySelector('.setupmain>details.projsettings')"
+    check('projector settings: named, with the projector, one disclosure', c.eval(f"{PS}.querySelector('summary .pstitle').textContent==='Projector settings' && {PS}.querySelector('.psunit').textContent.includes('Left') && {PS}.querySelectorAll('details').length===0"))
+    check('projector settings: alignment first, plain groups, no counts', c.eval(f"{PS}.querySelector('.psgroup h3')?.textContent==='Alignment' && [...{PS}.querySelectorAll('.psgroup h3')].map(h=>h.textContent).join('|')==='Alignment|Power|Picture|Apps|Heat limits' && !{PS}.querySelector('.settingsgroup,.card.set')"))
+    check('projector settings: Custom is a state, not a choice, sliders take the projector colour', c.eval(f"![...{PS}.querySelectorAll('.pspic .seg button')].some(b=>b.textContent==='Custom') && {PS}.querySelector('.pspic .pslabel small')?.textContent.startsWith('Custom') && getComputedStyle({PS}.querySelector('.pq input[type=range]')).accentColor !== getComputedStyle(document.body).color"))
+    check('projector settings: heat scope is a switch row', c.eval(f"{PS}.querySelector('.psalarm [role=switch]')?.getAttribute('aria-checked')==='true' && !{PS}.querySelector('.scope')"))
+    mockunit.Unit.posts.clear(); c.eval(f"{PS}.querySelector('.psalarm [role=switch]').click()"); c.pump(.6)
+    check('projector settings: switching off gives this wall its own limits', any(p == '/api/settings' and any(k.startswith('override.alarm_') for k in (body or {})) for p, body in mockunit.Unit.posts))
+    check('projector settings: no all-caps text', c.eval(f"[...{PS}.querySelectorAll('*')].every(e=>getComputedStyle(e).textTransform!=='uppercase')"))
+    for width in (1280, 390):
+        c.open(base + '/#/room/projectors', width, 844, width < 500)
+        c.wait_for(f"!!{PS}", 8); c.eval(f"{PS}.open=true"); c.wait_for(f"!!{PS}.querySelector('.psgroup')", 6); c.pump(.6)
+        check(f'{width}px projector settings fit the viewport', c.eval('document.documentElement.scrollWidth <= innerWidth'))
+        if shots: c.eval(f"{PS}.scrollIntoView()"); c.pump(.2); c.shot(os.path.join(shots, f'{width}-projector-settings.png'))
 
     c.open(base + '/#/room/advanced', 1280, 800)
     c.wait_for("!!document.querySelector('.tuningworkspace .empty-state button:not([disabled])')", 8)
@@ -494,17 +507,17 @@ def setup_tests(c, base, shots=None):
     mockunit.Unit.state['/api/room/tuning'] = {'active':False,'session':None,'layout':'simple'}
     mockunit.Unit.posts.clear(); mockunit.Unit.requests.clear()
     c.open(base+'/#/room/setup',1280,1000)
-    c.wait_for("document.querySelectorAll('.setupprojector').length === 2",10); c.pump(.3)
+    c.wait_for("[...document.querySelectorAll('.toppill:not(.addpill)')].length === 2",10); c.pump(.3)
     check('opening setup starts no pattern or live change',not mockunit.Unit.posts)
     check('navigation has one setup destination',c.eval("[...document.querySelectorAll('.navsub[href=\"#/room/setup\"]')].filter(x=>x.getClientRects().length).length === 1 && ![...document.querySelectorAll('.navsub')].some(x=>['Simple layout','Detailed plan','Projectors and cameras','Projectors and rooms'].includes(x.textContent.trim()))"))
-    c.eval("document.querySelectorAll('.setupprojector')[1].click()")
-    click('Rename'); change('.setupname input','Reading light','input')
+    c.eval("[...document.querySelectorAll('.toppill:not(.addpill)')][1].click()"); c.wait_for("document.querySelector('.setupidname')?.value==='Right'",6)
+    c.eval("document.querySelector('.setupidname').focus()"); change('.setupidname','Reading light','input')
     check('typing a name sends nothing',not mockunit.Unit.posts)
-    click('Save','.setupname'); c.wait_for("document.querySelector('.setupidentity h2').innerText.includes('Reading light')",6)
+    c.eval("document.querySelector('.setupidname').dispatchEvent(new FocusEvent('blur'))"); c.wait_for("document.querySelector('.setupidname').value==='Reading light' && !!document.querySelector('.setupmetaundo')",6)
     check('rename is pinned to selected projector',mockunit.Unit.member_names.get('u2')=='Reading light' and any(p.startswith('/api/u/u2/api/settings?name=') for p,_,_ in mockunit.Unit.requests))
-    check('rename preserves number and destination',c.eval("document.querySelector('.setupidentity h2').innerText.startsWith('2') && document.querySelector('[aria-label=\"Picture projects onto\"]').value==='front'"))
+    check('rename preserves number and destination',c.eval("document.querySelector('.setupidnum').textContent.trim()==='2' && document.querySelector('[aria-label=\"Picture projects onto\"]').value==='front'"))
     click('Undo last name or room change')
-    c.wait_for("document.querySelector('.setupidentity h2').innerText.includes('Right')",5)
+    c.wait_for("document.querySelector('.setupidname').value==='Right'",5)
     check('rename can be undone safely',mockunit.Unit.member_names.get('u2')=='Right')
     mapped=json.loads(json.dumps(mockunit.ROOM)); mapped['workspace']={'active':'detailed'}
     for p in mapped['projectors']: p['alignment']='fine_tuned'
@@ -512,10 +525,10 @@ def setup_tests(c, base, shots=None):
     c.open(base+'/#/room/setup?unit=u1',1280,1000)
     c.wait_for("!!document.querySelector('[aria-label=\"Picture projects onto\"]')",8)
     change('[aria-label="Picture projects onto"]','back')
-    c.wait_for("document.querySelector('[aria-label=\"Picture projects onto\"]').value==='back' && document.querySelector('.setupprojector').innerText.includes('Needs alignment')",6)
+    c.wait_for("document.querySelector('[aria-label=\"Picture projects onto\"]').value==='back' && [...document.querySelectorAll('.setupmain>.medianotice')].some(x=>x.querySelector('button.primary'))",6)
     check('mapped picture moves to Back without a mode switch',mockunit.Unit.state['/api/room']['projectors'][0]['surface']=='back')
     check('other projector is not moved',mockunit.Unit.state['/api/room']['projectors'][1]['surface']=='front')
-    check('move keeps saved mapping and shows alignment status',mockunit.Unit.state['/api/room']['workspace']['active']=='detailed' and c.eval("document.querySelector('.setupprojector').innerText.includes('Needs alignment')"))
+    check('move keeps saved mapping and shows alignment status',mockunit.Unit.state['/api/room']['workspace']['active']=='detailed' and c.eval("[...document.querySelectorAll('.setupmain>.medianotice')].some(x=>x.querySelector('button.primary'))"))
     c.eval("document.querySelector('.setupmapheading button').click()")
     c.wait_for("document.querySelector('[aria-label=\"Picture projects onto\"]').value==='front'",5)
     check('Undo restores the preceding placement',mockunit.Unit.state['/api/room']['projectors'][0]['surface']=='front')
@@ -550,12 +563,12 @@ def setup_tests(c, base, shots=None):
     frame_eval(c,"window.__planner.commit({...window.__planner.doc(),room:{height:250,corners:[{x:0,y:0},{x:500,y:0},{x:500,y:400},{x:0,y:400}]},projectors:[{id:'linked1',unit:'u1',name:'Left',model:'hy300',x:100,y:100,height:120,yaw:0,pitch:0},{id:'linked2',unit:'u2',name:'Right',model:'hy300',x:200,y:100,height:120,yaw:0,pitch:0}]})")
     c.pump(1.5)
     check('physical edits do not move a picture to another surface',mockunit.Unit.state['/api/room']['projectors'][0]['surface']==before_placement)
-    c.eval("document.querySelectorAll('.setupprojector')[1].click()"); c.pump(.5)
+    c.eval("[...document.querySelectorAll('.toppill:not(.addpill)')][1].click()"); c.pump(.5)
     check('projector selection is shared with the physical plan',frame_eval(c,"window.__planner.selected()?.id === 'linked2'"))
     frame_eval(c,"window.__planner.select({type:'projector',id:'linked1'})"); c.pump(.4)
     check('selecting a linked marker updates setup selection',c.eval("location.hash.includes('unit=u1')"))
     click('Picture arrangement'); c.pump(.3)
-    check('returning to arrangement preserves selection',c.eval("document.querySelector('.setupprojector').getAttribute('aria-pressed')==='true'"))
+    check('returning to arrangement preserves selection',c.eval("document.querySelector('.toppill.on')?.textContent.includes('Left')"))
     for width in (1280,360):
         c.open(base+'/#/room/setup?unit=u1',width,844,width<500); c.pump(.8)
         check(str(width)+'px setup fits viewport',c.eval('document.documentElement.scrollWidth <= innerWidth'))
@@ -605,7 +618,7 @@ def main():
         if not only and not workspace_only:
             fails += flow_tests(c, unit_port)
         if not only and not media_only:
-            fails += workspace_tests(c, base)
+            fails += workspace_tests(c, base, shots)
         if not only and not (workspace_only and not media_only):
             fails += setup_tests(c, base, shots) if setup_only else storage_tests(c, base) if storage_only else media_tests(c, base, shots)
         if not only and not workspace_only:

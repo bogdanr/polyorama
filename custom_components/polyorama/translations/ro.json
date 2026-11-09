@@ -215,6 +215,14 @@
       },
       "kinect_people": {
         "name": "Persoane (Kinect)"
+      },
+      "room_light": {
+        "name": "Lumina din cameră",
+        "state": {
+          "dark": "Întuneric",
+          "dim": "Penumbră",
+          "bright": "Luminos"
+        }
       }
     },
     "switch": {
@@ -300,6 +308,9 @@
           "skin": "Lumină pe piele",
           "crescendo": "Crescendo"
         }
+      },
+      "set_presence_max_light": {
+        "name": "Pornește doar când camera e"
       }
     },
     "text": {

@@ -92,8 +92,19 @@ FIX['/api/video'] = MEDIA['u1']
 FIX['/api/room/tuning'] = {'active': False, 'session': None, 'layout': 'simple', 'room': 'main'}
 FIX['/api/adult'] = {'unlocked': False, 'pin_set': True}
 FIX['/api/apps'] = {'slots': [{'package': 'example.player'}], 'apps': [{'package': 'example.player', 'label': 'Player', 'icon': 'real'}]}
-FIX['/api/settings'] = {'settings': [{'key': 'name', 'label': 'Name', 'scope': 'unit', 'type': 'text', 'value': 'Left', 'max': 40}],
-    'tree': [{'id': 'projectors', 'label': 'Projectors', 'sections': [{'id': 'identity', 'label': 'Identity', 'rows': [{'id': 'name', 'kind': 'setting', 'scope': 'unit'}]}, {'id': 'apps', 'label': 'Apps', 'rows': []}]}], 'tools': []}
+PIC = [{'key': k, 'label': k.title(), 'scope': 'unit', 'type': 'int', 'min': 0, 'max': 100, 'value': str(v)} for k, v in
+       (('brightness', 50), ('contrast', 45), ('saturation', 45), ('hue', 50), ('sharpness', 40))]
+FIX['/api/settings'] = {'settings': [{'key': 'name', 'label': 'Name', 'scope': 'unit', 'type': 'text', 'value': 'Left', 'max': 40},
+    {'key': 'power_on', 'label': 'Power on', 'scope': 'unit', 'type': 'enum', 'options': ['standby', 'direct', 'memory'], 'value': 'direct'},
+    {'key': 'pic_mode', 'label': 'Picture mode', 'scope': 'unit', 'type': 'enum', 'options': ['standard', 'cinema', 'vivid', 'custom'], 'value': 'custom'},
+    *PIC, {'key': 'color_temp', 'label': 'Colour', 'scope': 'unit', 'type': 'int', 'min': 0, 'max': 2, 'value': '2'},
+    {'key': 'alarm_warn_c', 'label': 'Warning', 'scope': 'inherit', 'type': 'int', 'min': 50, 'max': 110, 'value': '78', 'cluster_value': '78', 'source': 'cluster'},
+    {'key': 'alarm_crit_c', 'label': 'Critical', 'scope': 'inherit', 'type': 'int', 'min': 50, 'max': 110, 'value': '85', 'cluster_value': '85', 'source': 'cluster'}],
+    'tree': [{'id': 'projectors', 'label': 'Projectors', 'sections': [
+        {'id': 'identity', 'label': 'Identity', 'rows': [{'id': 'name', 'kind': 'setting', 'scope': 'unit'}, {'id': 'power_on', 'kind': 'setting', 'scope': 'unit'}]},
+        {'id': 'picture', 'label': 'Picture', 'rows': [{'id': k, 'kind': 'setting', 'scope': 'unit'} for k in ('pic_mode', 'brightness', 'contrast', 'saturation', 'hue', 'sharpness', 'color_temp')]},
+        {'id': 'apps', 'label': 'Apps', 'rows': []},
+        {'id': 'safety', 'label': 'Heat limits', 'rows': [{'id': 'alarm_warn_c', 'kind': 'setting', 'scope': 'inherit'}, {'id': 'alarm_crit_c', 'kind': 'setting', 'scope': 'inherit'}]}]}], 'tools': []}
 
 SPEAKERS = [('FL', -30), ('FR', 30), ('C', 0), ('LFE', 0), ('RL', -110), ('RR', 110)]
 SOUND = {

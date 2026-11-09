@@ -179,7 +179,7 @@ export function Room({ toast, mode = 'easy', embedded = false, homeId = 'local',
 
   return html`<div class="roompage">
     ${problem && html`<div class="setupalert" role="alert"><p>${problem.message}</p>${problem.code === 'revision_conflict' && html`<button class="btn small" onClick=${() => edit(problem.args)}>${t('setup_retry')}</button>`}${problem.code === 'active_session' && html`<button class="btn small" disabled=${busy} onClick=${async()=>{if(await onResume?.())edit(problem.args)}}>${t('setup_resume_retry')}</button>`}</div>`}
-    ${embedded ? html`<div class="setupmapheading"><h3>${t('setup_pictures')}</h3><button class="btn small" disabled=${!undo.length || busy} onClick=${doUndo}>${t('room_undo')}</button></div>` : html`    <${Sec} icon="ROOM" title=${t('room_title')} sub=${t('room_hint')} right=${html`<div class="row">
+    ${embedded ? html`<div class="setupmapheading"><h3>${t('setup_drag_hint')}</h3><button class="btn small" disabled=${!undo.length || busy} onClick=${doUndo}>${t('room_undo')}</button></div>` : html`    <${Sec} icon="ROOM" title=${t('room_title')} sub=${t('room_hint')} right=${html`<div class="row">
       <a class="btn small" href="#/room/plan" title=${t('web_planner_hint')}>${t('web_pg_plan3d')} ›</a>
       <button class="btn small" disabled=${!undo.length || busy} onClick=${doUndo}>${t('room_undo')}</button>
       <button class="btn small danger" disabled=${busy} onClick=${() => confirm(t('room_reset') + '?') && edit({ op: 'reset' })}>${t('room_reset')}</button></div>`} />`}

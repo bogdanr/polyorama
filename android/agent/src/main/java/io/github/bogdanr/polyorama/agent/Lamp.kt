@@ -6,6 +6,7 @@ import android.media.session.PlaybackState
 import android.os.SystemClock
 import io.github.bogdanr.polyorama.agent.journey.MediaListener
 import io.github.bogdanr.polyorama.core.lamp.LampPolicy
+import io.github.bogdanr.polyorama.core.lamp.RoomLight
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -31,6 +32,10 @@ import kotlin.concurrent.thread
  */
 class Lamp(private val svc: AgentService) {
     companion object {
+        /** An agent started this soon after boot found the projector just powered up (not an update). */
+        private const val BOOT_WINDOW_MS = 5 * 60_000L
+        /** How long a boot waits for the room's light (Kinect opens, then its first burst ~13 s). */
+        private const val BOOT_CHECK_MS = 90_000L
         /** Keys act at once ([IrKeys], [LampOffActivity]) and presence pokes the loop ([report]). */
         private const val POLL_MS = 1000L
         /** Kinect units send their presence at least this often (freshness is [LampPolicy.FRESH_MS]). */
@@ -98,6 +103,9 @@ class Lamp(private val svc: AgentService) {
 
     fun start() {
         restoreClocks()
+        svc.roomLight.restore() // before the first arrival: an agent restart must not light a bright room
+        val now = SystemClock.elapsedRealtime()
+        if (now < BOOT_WINDOW_MS) { bootCheckUntil = now + BOOT_CHECK_MS; bootHumanMs = lastHumanMs }
         thread(name = "lamp", isDaemon = true) { loop() }
         irKeys.start()
     }
@@ -270,6 +278,62 @@ class Lamp(private val svc: AgentService) {
 
     fun room(now: Long = SystemClock.elapsedRealtime()): Boolean? = LampPolicy.room(reports.values, now)
 
+    /**
+     * Someone walked in, but the room is too bright for the picture (plan lamp-light-gate v1): the lamp
+     * stays off. Only this arrival is swallowed; a key or a command still turns it on.
+     */
+    /**
+     * The projector just booted (power back after an outage: nothing else boots it, the lamp-off keeps
+     * Android awake) and lit its lamp by itself. Too bright a room keeps it off, as for someone walking
+     * in (owner 2026-11-09: all walls stayed lit at noon after a power cut). A recent saved reading
+     * decides at once; otherwise the lamp goes off, the room is measured (only possible dark), and it
+     * comes back on unless the room is too bright, or after [BOOT_CHECK_MS] without any reading. A key
+     * or a command meanwhile ends the check.
+     */
+    @Volatile private var bootCheckUntil = 0L
+    private var bootHumanMs = 0L
+    private var bootOffAt = 0L
+
+    private fun bootCheck(now: Long) {
+        fun done() { bootCheckUntil = 0L }
+        if (lastHumanMs != bootHumanMs) { done(); return } // someone already decided
+        val gate = svc.roomLight.gate()
+        if (gate.max == null) { done(); return }
+        val r = svc.roomLight.current(now)
+        // A reading counts when it is from before the boot but still valid (short outage), or was measured
+        // after the lamp went off for this check.
+        val usable = r != null && (bootOffAt == 0L || RoomLight.age(r, now) <= now - bootOffAt)
+        if (usable) {
+            val blocks = RoomLight.blocks(gate, r, now)
+            if (blocks) {
+                if (lit) off("start: room ${r!!.level.id}", manual = false)
+                reason = "start: room ${r!!.level.id}"
+                AgentLog.add("lamp: start, room ${r.level.id} (${r.source.id}) -> lamp stays off (presence_max_light ${gate.id})")
+            } else if (bootOffAt != 0L && !lit) {
+                AgentLog.add("lamp: start, room ${r!!.level.id} -> ${on("start: room ${r.level.id}")}")
+            }
+            done(); publish(force = true); return
+        }
+        if (now >= bootCheckUntil) {
+            if (bootOffAt != 0L && !lit) AgentLog.add("lamp: start, no light reading -> ${on("start: no light reading")}")
+            done(); return
+        }
+        if (bootOffAt == 0L && lit) {
+            bootOffAt = now
+            AgentLog.add("lamp: start, measuring the room's light -> ${off("start: measuring the light", manual = false)}")
+        }
+    }
+
+    private fun brightRoom(now: Long): Boolean {
+        if (!svc.roomLight.blocksPresence(now)) return false
+        val r = svc.roomLight.current(now)
+        reason = "presence: room ${r?.level?.id ?: "?"}"
+        AgentLog.add("lamp: someone entered, room ${r?.level?.id} (${r?.source?.id} of ${r?.unit}) -> lamp stays off " +
+            "(presence_max_light ${svc.roomLight.gate().id})")
+        publish(force = true)
+        return true
+    }
+
     // ---- the loop ---------------------------------------------------------------------------------
 
     private fun loop() {
@@ -281,10 +345,12 @@ class Lamp(private val svc: AgentService) {
 
     private fun step() {
         val now = SystemClock.elapsedRealtime()
+        if (bootCheckUntil != 0L) bootCheck(now)
         if (now - playbackAt >= PLAYBACK_EVERY_MS) { playbackAt = now; readPlayback() }
         val room = room(now)
         val onArrival = LampPolicy.OnArrival.of(svc.settings.effective("presence_on"))
-        if (arrival.update(room, now, manualUntilMs, capOff) && onArrival != LampPolicy.OnArrival.OFF && !lit) {
+        if (arrival.update(room, now, manualUntilMs, capOff) && onArrival != LampPolicy.OnArrival.OFF && !lit &&
+            bootCheckUntil == 0L && !brightRoom(now)) {
             AgentLog.add("lamp: someone entered -> ${on("presence")}")
             if (onArrival == LampPolicy.OnArrival.LIGHT) {
                 val l = svc.cluster.view().state.light
@@ -449,6 +515,7 @@ class Lamp(private val svc: AgentService) {
             "dark" to Dark.level,
             "dark_resume_ms" to Dark.resumeMs.takeIf { it >= 0 },
             "fan_cooling" to fanCool.on,
+            "light" to svc.roomLight.json(),
         )
     }
 

@@ -252,10 +252,14 @@ class MoodLab private constructor(private val ctx: Context) {
 
     /**
      * A scene's frame at show time [tS] as PNG, drawn here offscreen (`GET /api/scene/frame`): any
-     * moment (mid-eruption, a phase), the lamp on or off, the wall untouched. One wall alone.
-     * [leadS] seconds of frames before [tS] let easing scenes settle.
+     * moment (mid-eruption, a phase), the lamp on or off, the wall untouched. One wall alone, or
+     * [wall] of a room of [walls] equal slices. [leadS] seconds of frames before [tS] let easing
+     * scenes settle.
      */
-    fun sceneFrame(def: io.github.bogdanr.polyorama.core.scene.SceneDef, params: List<Int>, tS: Double, seed: Long, w: Int, h: Int, leadS: Double): Result<ByteArray> = try {
+    fun sceneFrame(
+        def: io.github.bogdanr.polyorama.core.scene.SceneDef, params: List<Int>, tS: Double, seed: Long, w: Int, h: Int, leadS: Double,
+        wall: Int = 0, walls: Int = 1,
+    ): Result<ByteArray> = try {
         onLab(60) {
             val cw = w.coerceIn(16, 1920)
             val ch = h.coerceIn(16, 1080)
@@ -267,7 +271,7 @@ class MoodLab private constructor(private val ctx: Context) {
             }
             val d = labDraw ?: throw IllegalArgumentException("${def.id}: no offscreen frame for this scene")
             io.github.bogdanr.polyorama.agent.scene.Gl.target(fbo, cw, ch)
-            val snap = io.github.bogdanr.polyorama.agent.scene.SceneSnap(def, seed, 0L, params, 0, 1)
+            val snap = io.github.bogdanr.polyorama.agent.scene.SceneSnap(def, seed, 0L, params, wall, walls)
             val steps = (leadS * 10).toInt().coerceIn(0, 100)
             for (k in steps downTo 0) {
                 io.github.bogdanr.polyorama.agent.scene.Gl.bindTarget()

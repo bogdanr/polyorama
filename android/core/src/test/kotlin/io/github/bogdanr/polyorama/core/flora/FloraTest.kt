@@ -271,25 +271,13 @@ class FloraTest {
         }
     }
 
-    /** J12: the Forest by day is a spruce stand: its own plants only, mostly trees, by daylight. */
-    @Test fun theForestByDayIsAStandOfTreesWithItsOwnFloor() {
+    /** J15: the Forest by day is its own renderer's offline panorama: it grows no sprites. */
+    @Test fun theForestByDayIsItsOwnRenderersStand() {
         val stand = FloraMix.stand(forestDay)
         assertTrue(stand.day)
-        val mix = FloraMix.of(forestDay)
-        val allowed = (mix + stand.trees + stand.ground).toSet()
-        var trees = 0
-        for (seed in 0L until 8L) for (wall in 0 until 3) {
-            for (amount in 0..2) {
-                val v = FloraScene.layout(withForest, seed, FloraScene.viewDeg(wall, 3), 1280, 720, amount, mix, stand = stand)
-                assertTrue(v.isNotEmpty(), "seed $seed wall $wall amount $amount: empty")
-                assertTrue(v.all { it.sprite.species in allowed }, "seed $seed: ${v.map { it.sprite.species }.toSet()}")
-                assertTrue(v.size <= stand.maxLive)
-                if (amount == FloraScene.FOREST) trees += v.count { it.sprite.tier == "far" }
-            }
-        }
-        assertTrue(trees >= 24 * 6, "only $trees trees on 24 forest walls")
-        // Rocks, stumps and mushrooms never sway: they are the forest's own.
-        assertTrue(FloraMix.RIGID.all { it in allowed }, "${FloraMix.RIGID - allowed}")
+        assertTrue(FloraMix.of(forestDay).isEmpty())
+        assertTrue(stand.trees.isEmpty() && stand.ground.isEmpty())
+        assertEquals(setOf(FloraCatalog.PANO), FloraMix.packs(forestDay))
     }
 
     /** J12: every species the forest names has sprites in the shipped index. */

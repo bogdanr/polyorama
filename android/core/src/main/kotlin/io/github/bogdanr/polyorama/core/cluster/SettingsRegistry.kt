@@ -226,6 +226,11 @@ object SettingsRegistry {
         SettingDef("presence_on", C, E, "launcher", "resume",
             io.github.bogdanr.polyorama.core.lamp.LampPolicy.OnArrival.ids, note = "note_presence_on",
             category = R, section = Section.IDLE, order = 40),
+        // The brightest room in which presence still lights the lamp (lamp-light-gate v1, owner
+        // 2026-11-08): measured with the lamp off by a Kinect's colour camera or the HY450's camera.
+        SettingDef("presence_max_light", C, E, "launcher", "dim",
+            io.github.bogdanr.polyorama.core.lamp.RoomLight.Gate.ids, note = "note_presence_max_light",
+            category = R, section = Section.IDLE, order = 45),
         // The Sun/Moon used as a lamp (light-fixtures v7, owner 2026-10-12): the brightest look by
         // default, one value for every wall. Keys are `lamp_<scene>_<setting>` (Scenes.lampParams).
         SettingDef("lamp_sun_style", C, E, "light", "visible", listOf("visible", "h_alpha", "eclipse"),
@@ -439,7 +444,7 @@ object SettingsRegistry {
         // Room
         "cluster_name" to "Room name", "lang" to "Language", "display" to "Display layout",
         "menu_bar" to "Menu bar", "picture_h_cm" to "Picture height", "idle" to "When idle", "idle_min" to "Fade after",
-        "standby_idle_min" to "Lamp off after", "presence_on" to "On arrival",
+        "standby_idle_min" to "Lamp off after", "presence_on" to "On arrival", "presence_max_light" to "Arrival light",
         "lamp_sun_style" to "Sun look", "lamp_moon_phase" to "Moon phase",
         "pong_difficulty" to "Difficulty", "pong_points" to "Points to win",
         "pong_colors" to "Colours", "pong_bot" to "Auto-play", "music_favs" to "Favourites", "favourites" to "Favourites",

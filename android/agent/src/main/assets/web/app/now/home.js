@@ -23,7 +23,15 @@ export function useNow(unit) {
 
 export function NowPlaying({ unit, roomName, toast, expanded = false }) {
   const now = useNow(unit)
-  if (!now?.running || now.running === 'ambient') return null
+  const active = !!(now?.running && now.running !== 'ambient')
+  // The floating mini-player is fixed over the page; flag the shell so .main reserves space for it
+  // (otherwise it covers the bottom of the workspace — the drag map, "Add a projector", the toolbar).
+  useEffect(() => {
+    if (expanded) return
+    document.documentElement.classList.toggle('has-nowbar', active)
+    return () => document.documentElement.classList.remove('has-nowbar')
+  }, [expanded, active])
+  if (!active) return null
   const act = async path => {
     try { const r = await post(on(unit, path)); if (r?.ok === false) throw new Error(r.error || r.result); dispatchEvent(new Event('polyorama-playback')) }
     catch (e) { toast(e.message, true) }

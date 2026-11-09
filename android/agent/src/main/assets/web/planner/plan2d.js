@@ -95,7 +95,7 @@ export class Plan2D {
     const xs = pts.map(p => p.x), ys = pts.map(p => p.y)
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys)
     // Room for the toolbar (left on desktop, top on a phone) and the hint (bottom).
-    const phone = innerWidth <= 760, pl = phone ? 36 : 170, pr = 36, pt = phone ? 96 : 50, pb = 70
+    const phone = innerWidth <= 760, pl = phone ? 36 : 100, pr = 36, pt = phone ? 96 : 50, pb = 70
     this.k = Math.min((this.w - pl - pr) / Math.max(50, x1 - x0), (this.h - pt - pb) / Math.max(50, y1 - y0))
     this.ox = pl + (this.w - pl - pr) / 2 - (x0 + x1) / 2 * this.k; this.oy = pt + (this.h - pt - pb) / 2 + (y0 + y1) / 2 * this.k
     this.fitted = true

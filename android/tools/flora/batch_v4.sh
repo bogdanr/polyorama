@@ -101,7 +101,10 @@ for uid in used:
 with open(os.path.join(assets, "CREDITS.md"), "w") as f:
     f.write("# Jungle plant credits\n\nEvery plant is a still rendered from a Sketchfab model (CC BY 4.0):\n\n")
     f.write("\n".join(rows) + "\n")
-    f.write("\nThe forest floor is a photo texture (CC0):\n\n"
-            "- forest_floor.webp: \"Forest Leaves 02\" by Poly Haven (https://polyhaven.com/a/forest_leaves_02), CC0.\n")
+    f.write("\nThe surface textures are photo textures (CC0; tools/flora/prep_textures.py):\n\n"
+            "- forest_floor.webp: \"Forest Leaves 02\" by Poly Haven (https://polyhaven.com/a/forest_leaves_02), CC0.\n"
+            "- bark.webp, bark_h.webp: \"Bark Willow 02\" by Poly Haven (https://polyhaven.com/a/bark_willow_02), CC0.\n"
+            "- moss.webp, moss_h.webp: \"Moss 003\" by ambientCG (https://ambientcg.com/view?id=Moss003), CC0.\n"
+            "- litter.webp, litter_h.webp: \"Forrest Ground 03\" by Poly Haven (https://polyhaven.com/a/forrest_ground_03), CC0.\n")
 PY
 du -sh "$ASSETS"
