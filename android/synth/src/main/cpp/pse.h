@@ -68,6 +68,9 @@ int pse_midi_in(const uint8_t *bytes, int len); /* raw MIDI 1.0 bytes, parsed by
 
 /* Render frames of interleaved stereo int16 (offline mode, or by the output callback). */
 int pse_render(int16_t *out, int frames);
+/* Final PCM and routed stems only; taps and rendering are unchanged. */
+void pse_output_mute(int enabled);
+int pse_output_muted(void);
 
 uint64_t pse_clock_ms(void);               /* AMY time of the next block to be rendered */
 int64_t pse_ms_for_monotonic_ns(int64_t ns); /* AMY ms heard at CLOCK_MONOTONIC ns; -1 unknown */
@@ -76,6 +79,11 @@ int64_t pse_ms_for_monotonic_ns(int64_t ns); /* AMY ms heard at CLOCK_MONOTONIC 
  * *end_frame = output frame index just after the last sample (for timestamping). */
 int pse_tap_read(float *dst, int frames, int64_t *end_frame);
 
+/* Read-only light telemetry: 4 parts x 3 stages x (RMS + 64 waveform points).
+ * Stage0 includes native envelopes before root filter, stage1 after filter, stage2 post-FX. */
+void pse_light_enable(int enabled);
+uint64_t pse_light_silence_ms(void);
+int pse_light_read(float *dst, int count);
 void pse_stats(pse_stats_t *s);
 void pse_stats_reset(void);
 

@@ -25,6 +25,8 @@ class Handler(SimpleHTTPRequestHandler):
   if self.path.startswith('/instrument-preview/'):
    self.path=self.path.replace('/instrument-preview/','/instrument/',1)
   path=urlsplit(self.path).path
+  if path in ['/instrument/flow.js','/light/flow.js','/light/flow.html']:
+   data=(ROOT.parents[2]/'musicviz/src/main/assets/light'/path.rsplit('/',1)[1]).read_bytes();self.send_response(200);self.send_header('Content-Type','text/html' if path.endswith('.html') else 'text/javascript');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data);return
   if path=='/i18n.json': return self.out(strings)
   if path=='/api/instrument' and state.get('unavailable'): return self.out(dict(ok=False,error='room_unavailable'),503)
   if path=='/api/instrument': state['show_ms']=int(time.time()*1000); return self.out(state)
@@ -51,6 +53,11 @@ class Handler(SimpleHTTPRequestHandler):
    for d in state['controllers']:
     if d['follow']:d['part']=p
   elif action=='view': state['view']=q['view']
+  elif action=='visual_control':
+   cfg=state.setdefault('visual_state',dict(mode='spectacle',pinned=-1,screen=False))
+   if 'mode' in q: cfg['mode']=q['mode']
+   if 'pinned' in q: cfg['pinned']=int(q['pinned'])
+   if 'screen' in q: cfg['screen']=q['screen']=='1'
   elif action=='visual': s['visual']=q['visual']
   elif action=='parameter':
    s['parts'][p]['parameters'][q['parameter']]=float(q['value'])

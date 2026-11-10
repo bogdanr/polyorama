@@ -7,6 +7,9 @@ import io.github.bogdanr.polyorama.agent.ProjectorKeystone
 import io.github.bogdanr.polyorama.core.camkey.AutoAlign
 import io.github.bogdanr.polyorama.core.camkey.Hom
 import io.github.bogdanr.polyorama.core.camkey.RoomLines
+import io.github.bogdanr.polyorama.core.room.AutoKeystone
+import io.github.bogdanr.polyorama.core.room.Pt
+import io.github.bogdanr.polyorama.agent.TvSystem
 
 /**
  * "Auto align" (web, phone app, projector menu): measure the wall, find the room's horizontal, put the
@@ -21,20 +24,20 @@ object AutoAlignRun {
     private const val FILE = "autoalign_last.json"
     @Volatile var running = false; private set
 
-    /** Null = available; else why not (for the button's hint). */
+    /** Null = available; else why not (for the button's hint). Without a Kinect: the projector's own camera keystone. */
     fun unavailable(svc: AgentService): String? = when {
         !ProjectorCamera.present() -> "no projector camera"
-        !svc.kinect.present -> "needs the Kinect for now"
+        !svc.kinect.present && !FactoryKeystone.present(svc) -> "needs the Kinect for now"
         else -> null
     }
 
     @Synchronized
     fun run(svc: AgentService, apply: Boolean, who: String): Json.Obj {
         unavailable(svc)?.let { return Json.obj("error" to it) }
-        if (apply && svc.room.liveSessionId() != null) return Json.obj("error" to "a picture-adjustment session is open: keep or revert it first")
         running = true
         try {
             val t0 = System.currentTimeMillis()
+            if (!svc.kinect.present) return done(factory(svc, apply, who, t0))
             val cap = KinectRun.run(svc, 150)
             Json.write(cap).let { if (it.contains("\"error\":\"")) return done(cap) }
             val c = KinectRun.last ?: return done(Json.obj("error" to "no capture"))
@@ -65,7 +68,7 @@ object AutoAlignRun {
                 val cur = pin(svc)
                 val auto = quadFile(svc, AUTO)
                 if (cur != null && (quadFile(svc, MANUAL) == null || auto == null || !near(cur, auto))) saveQuad(svc, MANUAL, cur)
-                val e = svc.room.edit("corners", mapOf("unit" to svc.store.unitId, "c" to r.quad.joinToString(",") { "%.4f,%.4f".format(java.util.Locale.US, it.first, it.second) }), null, who)
+                val e = svc.room.edit("corners", corners(svc, r.quad), null, who)
                 applied = e.error
                 if (applied == null) saveQuad(svc, AUTO, r.quad)
             }
@@ -86,6 +89,65 @@ object AutoAlignRun {
     }
 
     private fun done(o: Json.Obj): Json.Obj { mem = o; return o }
+
+    /**
+     * No Kinect: the projector's own camera keystone (owner 2026-11-09: "like the projector does out of the
+     * box"), run once on demand, then kept as this wall's alignment like a Kinect result. It squares the
+     * picture by the tilt sensor and the camera; a result that is not a sane picture is put back.
+     */
+    /** The edit's arguments; inside an open adjustment session it is a step of it (Keep / Revert decide, owner 2026-11-09). */
+    private fun corners(svc: AgentService, q: List<Pair<Double, Double>>): Map<String, String> {
+        val a = mutableMapOf("unit" to svc.store.unitId, "c" to q.joinToString(",") { "%.4f,%.4f".format(java.util.Locale.US, it.first, it.second) })
+        svc.room.liveSessionId()?.let { a["session"] = it }
+        return a
+    }
+
+    /**
+     * The camera turns with the projector: hung from the ceiling its up is the room's down and its left
+     * the room's right (p1 2026-11-10: aimed 12.6° down by its tilt sensor, the camera said 10.6° up;
+     * the vendor's own corners were right for a second, then ours were the opposite). Upright: as read.
+     */
+    private fun facing(duY: Double, duR: Double, ceiling: Boolean, sensorElev: Double?): Pair<Double, Double> {
+        // The tilt sensor knows which way is down (p2 2026-11-10: its recovered firmware flips the picture in
+        // the keystone engine, so its camera read the opposite of p1's for the same mount). The camera gives
+        // the angle, the sensor the direction; the sideways angle turns with it. Too level to tell: the mount.
+        if (sensorElev != null && Math.abs(sensorElev) >= 2.0 && Math.abs(duY) >= 1.0)
+            return if (Math.signum(sensorElev) == Math.signum(duY)) Pair(duY, duR) else Pair(-duY, -duR)
+        return if (ceiling) Pair(-duY, -duR) else Pair(duY, duR)
+    }
+
+    /**
+     * No Kinect: the projector's own camera measures the wall (owner 2026-11-09: "like the projector does
+     * out of the box"). Only its camera angles are used: the vendor mixes in its tilt sensor, which on
+     * p2 reads the projector 90° off and turned the picture instead of squaring it. Our keystone model
+     * ([AutoKeystone.cornersFacing]) makes the corners, kept as this wall's alignment like a Kinect result.
+     */
+    private fun factory(svc: AgentService, apply: Boolean, who: String, t0: Long): Json.Obj {
+        if (!apply) return Json.obj("error" to "the projector's camera keystone only runs to apply")
+        val before = ProjectorKeystone.current()
+        val r = FactoryKeystone.run(svc)
+        ProjectorKeystone.write(svc, before) // its own corners (sensor mixed in) never stay
+        if (r.error != null) return Json.obj("error" to r.error)
+        val duY = r.pitch ?: return Json.obj("error" to "the projector's camera could not measure the wall")
+        val ceiling = runCatching { TvSystem.MIRRORS.getOrNull(TvSystem.getMirror()) }.getOrNull()?.endsWith("ceiling") == true
+        val elev = svc.room.sensorJson()["elevation"] as? Double
+        val (pitch, yaw) = facing(duY, r.yaw ?: 0.0, ceiling, elev)
+        val o = AutoKeystone.HY450.let { if (ceiling) it.copy(center = -it.center) else it }
+        val q = AutoKeystone.cornersFacing(pitch, yaw, o) ?: listOf(Pt(0.0, 0.0), Pt(1.0, 0.0), Pt(1.0, 1.0), Pt(0.0, 1.0))
+        val quad = q.map { Pair(it.x, it.y) }
+        val cur = pin(svc)
+        val auto = quadFile(svc, AUTO)
+        if (cur != null && (quadFile(svc, MANUAL) == null || auto == null || !near(cur, auto))) saveQuad(svc, MANUAL, cur)
+        val e = svc.room.edit("corners", corners(svc, quad), null, who)
+        if (e.error == null) saveQuad(svc, AUTO, quad)
+        fun r3(v: Double) = Math.round(v * 1000) / 1000.0
+        val out = Json.obj("ok" to (e.error == null), "error" to e.error, "applied" to (e.error == null), "source" to "projector camera",
+            "pitch_deg" to r3(pitch), "yaw_deg" to r3(yaw), "camera_deg" to r3(duY), "sensor_deg" to elev, "distance_m" to r.distMm?.let { r3(it / 1000) }, "ceiling" to ceiling,
+            "quad" to quad.map { listOf(r3(it.first), r3(it.second)) }, "ms" to System.currentTimeMillis() - t0, "at" to System.currentTimeMillis())
+        AgentLog.add("auto align (projector camera): ${e.error ?: "applied"}: wall %.1f° up/down, %.1f° sideways%s, in %d ms".format(pitch, yaw, if (ceiling) ", ceiling" else "", System.currentTimeMillis() - t0))
+        runCatching { java.io.File(svc.filesDir, FILE).writeText(Json.write(out)) }
+        return out
+    }
 
     // ---- Yours vs auto ------------------------------------------------------------------------
 

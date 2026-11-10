@@ -18,26 +18,28 @@ class InstrumentActivity: Activity() {
     private var local:LocalInstrument?=null
     private var origin=""
     private var disposed=false
-    private var roomConnected=true
-    private var roomBase=""
+    @Volatile private var roomConnected=true
+    @Volatile private var roomBase=""
     private val roomIo=java.util.concurrent.ThreadPoolExecutor(1,1,0L,java.util.concurrent.TimeUnit.MILLISECONDS,
         java.util.concurrent.ArrayBlockingQueue<Runnable>(16),{task -> Thread(task,"InstrumentRoom").apply { isDaemon=true } },java.util.concurrent.ThreadPoolExecutor.AbortPolicy())
-    private fun roomRequest(method:String,body:String):String {
-        val candidates=if(method=="GET")(listOf(roomBase)+Net.bases()).filter { it.isNotEmpty() }.distinct().take(2)
+    private val lightIo=java.util.concurrent.ThreadPoolExecutor(1,1,0L,java.util.concurrent.TimeUnit.MILLISECONDS,
+        java.util.concurrent.ArrayBlockingQueue<Runnable>(1),{task -> Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);task.run() },"InstrumentLight").apply { isDaemon=true } },java.util.concurrent.ThreadPoolExecutor.AbortPolicy())
+    private fun roomRequest(method:String,body:String,visual:Boolean=false):String {
+        val candidates=if(visual)listOf(roomBase.ifEmpty { Net.base }).filter { it.isNotEmpty() } else if(method=="GET")(listOf(roomBase)+Net.bases()).filter { it.isNotEmpty() }.distinct().take(2)
             else listOf(roomBase.ifEmpty { Net.base }).filter { it.isNotEmpty() }
         for(base in candidates) {
             var connection:java.net.HttpURLConnection?=null
             try {
                 connection=java.net.URL(base+"/api/instrument/preview"+if(body.isNotEmpty())"?$body" else "").openConnection() as java.net.HttpURLConnection
-                connection.requestMethod=method;connection.connectTimeout=500;connection.readTimeout=1000
+                connection.requestMethod=method;connection.connectTimeout=500;connection.readTimeout=if(visual)400 else 1000
                 if(Net.token.isNotEmpty())connection.setRequestProperty("Authorization","Bearer ${Net.token}")
                 if(method=="POST") { connection.doOutput=true;connection.setFixedLengthStreamingMode(0) }
                 val status=connection.responseCode
                 val stream=if(status in 200..299)connection.inputStream else connection.errorStream
                 val data=stream?.bufferedReader()?.use { JSONObject(it.readText()) } ?: JSONObject().put("ok",false).put("error","room_unavailable")
-                roomConnected=status==200;if(roomConnected)roomBase=base
+                if(!visual){roomConnected=status==200;if(roomConnected)roomBase=base}
                 return JSONObject().put("status",status).put("data",data).toString()
-            }catch(_:Exception) { roomConnected=false;if(method=="POST")break }
+            }catch(_:Exception) { if(!visual)roomConnected=false;if(method=="POST")break }
             finally { connection?.disconnect() }
         }
         return JSONObject().put("status",503).put("data",JSONObject().put("ok",false).put("error","room_unavailable")).toString()
@@ -81,17 +83,18 @@ class InstrumentActivity: Activity() {
             if(!webRemote)addJavascriptInterface(object {
                 @JavascriptInterface fun request(method:String,path:String,body:String):String {
                     if(!room)return local?.request(method,path,body) ?: "{}"
-                    if(path!="/api/instrument" || method !in listOf("GET","POST"))return "{}"
-                    val (code,data)=Net.execCode(method,"/api/instrument/preview"+if(method=="POST")"?$body" else "")
+                    if(path !in listOf("/api/instrument","/api/instrument?light=1") || method !in listOf("GET","POST"))return "{}"
+                    val (code,data)=Net.execCode(method,"/api/instrument/preview"+if(method=="POST")"?$body" else if(path.endsWith("?light=1"))"?light=1" else "")
                     return JSONObject().put("status",if(code==0)503 else code).put("data",data ?: JSONObject().put("ok",false).put("error","room_unavailable")).toString()
                 }
                 @JavascriptInterface fun asyncRoom()=room && preview
                 @JavascriptInterface fun requestAsync(id:String,method:String,path:String,body:String) {
-                    if(!room || !preview || path!="/api/instrument" || method !in listOf("GET","POST") || id.length>64)return
+                    if(!room || !preview || path !in listOf("/api/instrument","/api/instrument?light=1") || method !in listOf("GET","POST") || id.length>64)return
                     fun reply(result:String) { runOnUiThread { if(!disposed)web.evaluateJavascript("window.polyoramaReply && window.polyoramaReply(${JSONObject.quote(id)},$result)",null) } }
-                    try { roomIo.execute {
+                    val visual=method=="GET" && path.endsWith("?light=1")
+                    try { (if(visual)lightIo else roomIo).execute {
                         if(method=="POST" && !roomConnected)reply(JSONObject().put("status",503).put("data",JSONObject().put("ok",false).put("error","room_unavailable")).toString())
-                        else reply(roomRequest(method,body))
+                        else reply(roomRequest(method,if(visual)"light=1&$body" else body,visual))
                     } }catch(_:java.util.concurrent.RejectedExecutionException) { reply(JSONObject().put("status",503).put("data",JSONObject().put("ok",false).put("error","room_unavailable")).toString()) }
                 }
                 @JavascriptInterface fun scanMidi() { runOnUiThread { requestMidiScan() } }
@@ -127,7 +130,7 @@ class InstrumentActivity: Activity() {
                     if(webRemote)return null
                     val u=request.url
                     val path=u.path.orEmpty().removePrefix("/").let { if(it=="$page/")"$page/index.html" else it }
-                    val allowed=u.scheme=="https" && u.host=="appassets.androidplatform.net" && (path=="i18n.json" || path in listOf("$page/index.html","$page/app.js","$page/style.css"))
+                    val allowed=u.scheme=="https" && u.host=="appassets.androidplatform.net" && InstrumentAssets.allows(path,page)
                     if(allowed)try {
                         val mime=when(path.substringAfterLast('.')) { "html"->"text/html";"js"->"application/javascript";"css"->"text/css";else->"application/json" }
                         return WebResourceResponse(mime,"UTF-8",assets.open(path))
@@ -159,5 +162,5 @@ class InstrumentActivity: Activity() {
         local?.pause()
         super.onPause()
     }
-    override fun onDestroy() { disposed=true;roomIo.shutdownNow();local?.close();if(::web.isInitialized)web.destroy();super.onDestroy() }
+    override fun onDestroy() { disposed=true;roomIo.shutdownNow();lightIo.shutdownNow();local?.close();if(::web.isInitialized)web.destroy();super.onDestroy() }
 }

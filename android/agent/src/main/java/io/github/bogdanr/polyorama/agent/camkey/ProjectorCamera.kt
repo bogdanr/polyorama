@@ -70,6 +70,10 @@ object ProjectorCamera {
         }, "camera-idle").apply { isDaemon = true; start() }
     }
 
+    /** Lets go of the device now (the vendor's camera keystone opens it for its own run). */
+    @Synchronized
+    fun close() { if (handle > 0) { nClose(handle); handle = 0; exposureSet = null; AgentLog.add("camera: closed (handed over)") } }
+
     @Synchronized
     fun info(): String { open()?.let { return it }; lastUse = System.currentTimeMillis(); return nInfo(handle) }
 

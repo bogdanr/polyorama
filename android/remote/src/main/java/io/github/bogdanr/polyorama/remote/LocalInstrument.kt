@@ -40,6 +40,7 @@ class LocalInstrument(private val context:Context,private val preview:Boolean=tr
     private val auditionTimeline=Timeline()
     private var auditionCursor=0L
     private var auditionEnd=0L
+    private val lightTap=io.github.bogdanr.polyorama.synth.LightTap()
     private val samples=FloatArray(2048)
     private var peakRms=0.0
     private var recoveredOrigin:Session?=null
@@ -72,7 +73,7 @@ class LocalInstrument(private val context:Context,private val preview:Boolean=tr
         catch(e:Exception) { controllerFile.failWrite(stream);throw e }
     }
     fun scanMidi() { midi?.scan() }
-    private val worker=Executors.newSingleThreadScheduledExecutor { task -> Thread(task,"PhoneInstrument").apply { isDaemon=true } }
+    private val worker=Executors.newSingleThreadScheduledExecutor { task -> Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);task.run() },"PhoneInstrument").apply { isDaemon=true } }
     init { midi?.start();worker.scheduleAtFixedRate({ synchronized(this) {
         if(!closed)try {
             val now=SystemClock.elapsedRealtime()
@@ -119,6 +120,7 @@ class LocalInstrument(private val context:Context,private val preview:Boolean=tr
         check(audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { "Audio is in use by another app" }
         try {
             Synth.acquire(Synth.Config(defaultSynths=false))
+            Synth.observeLight(true)
             voices=InstrumentVoices { wire,at -> if(at<0)Synth.send(wire) else Synth.sendAt(at,wire) }
             voices!!.configure(audition ?: configured)
             peakRms=0.0
@@ -150,7 +152,7 @@ class LocalInstrument(private val context:Context,private val preview:Boolean=tr
     override fun release(atMs:Long) { voices?.release(atMs=engineAt(atMs)) }
     private fun stopAudio() {
         pending.clear()
-        if(voices!=null) { voices?.release();Synth.release();voices=null }
+        if(voices!=null) { voices?.release();Synth.observeLight(false);Synth.release();voices=null }
         audio.abandonAudioFocusRequest(focus)
     }
     private fun endAudition() { audition=null;auditionTimeline.stop();stopAudio() }
@@ -166,7 +168,7 @@ class LocalInstrument(private val context:Context,private val preview:Boolean=tr
     private fun previewCommand(action:String,args:Map<String,String>,now:Long) {
         error=""
         when(action) {
-            "focus" -> Unit
+            "focus" -> model.command(action,args,now)
             "controller_trigger" -> { controllers.trigger(args["id"].orEmpty(),args["stage"] ?: "learn");saveControllers() }
             "controller_action" -> { controllers.learnAction(args["id"].orEmpty(),args["control"]?.takeIf { it.isNotEmpty() });saveControllers() }
             "controller_assign" -> { controllers.assign(args["id"].orEmpty(),args["target"]?.toIntOrNull()?.takeIf { it>=0 });saveControllers() }
@@ -211,10 +213,21 @@ class LocalInstrument(private val context:Context,private val preview:Boolean=tr
             }
         }
     }
-    @Synchronized fun request(method:String,path:String,body:String):String {
+    fun request(method:String,path:String,body:String):String {
+        // Visual observation and JSON encoding do not hold the MIDI/sequencer monitor.
+        if(method=="GET" && path.endsWith("?light=1"))lightTap.snapshot(SystemClock.elapsedRealtime())
+        val reply=synchronized(this) { requestData(method,path,body) }
+        return MiniJson.write(reply)
+    }
+    private fun requestData(method:String,path:String,body:String):Map<String,Any?> {
         return try {
             check(!closed)
             require(path.substringBefore('?')=="/api/instrument")
+            if(method=="GET" && path.endsWith("?light=1")) {
+                val now=SystemClock.elapsedRealtime()
+                return mapOf("status" to 200,"data" to (model.snapshot(now)+mapOf(
+                    "voice_settings" to PreviewSong.settings(model.session),"visual_audio" to if(voices!=null)lightTap.cached() else emptyMap<String,Any?>())))
+            }
             if(method=="POST") {
                 val args=body.split('&').filter { it.isNotEmpty() }.associate { field ->
                     val pair=field.split('=',limit=2)
@@ -250,6 +263,7 @@ class LocalInstrument(private val context:Context,private val preview:Boolean=tr
                 }
             } else require(method=="GET")
             val snapshot=model.snapshot(SystemClock.elapsedRealtime()).toMutableMap()
+            snapshot["visual_audio"]=if(voices!=null)lightTap.cached() else emptyMap<String,Any?>()
             if(preview) {
                 snapshot["preview"]=true
                 snapshot["demos"]=library!!.demos()+PreviewJams.catalogue()
@@ -261,14 +275,14 @@ class LocalInstrument(private val context:Context,private val preview:Boolean=tr
                 snapshot["voice_settings"]=PreviewSong.settings(model.session)
                 snapshot["song_id"]=songId
                 snapshot["dirty"]=model.session!=savedSong
-                snapshot["capabilities"]=mapOf("reset_sound" to true,"room" to true,"midi" to true,"song_files" to true,"clear" to true,
+                snapshot["capabilities"]=mapOf("light_flow" to 1,"reset_sound" to true,"room" to true,"midi" to true,"song_files" to true,"clear" to true,
                     "glide_parts" to model.session.parts.mapIndexedNotNull { i,p -> if(i>0 && p.patch<128)i else null })
             }
             snapshot["takes"]=if(preview)emptyList<Any>() else takes().mapNotNull { f -> try { mapOf("id" to f.nameWithoutExtension,"name" to Session.decode(f.readText()).name.ifEmpty { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(java.util.Date(f.lastModified())) }) }catch(_:Exception) { null } }
             snapshot["error"]=error;snapshot["audition"]=audition!=null
             snapshot["audio_running"]=voices!=null;snapshot["audio_peak_rms"]=peakRms
             if(voices!=null) { val s=Synth.stats();snapshot["audio_blocks"]=s.blocks;snapshot["audio_xruns"]=s.xruns;snapshot["audio_oom"]=s.amyOom }
-            MiniJson.write(mapOf("status" to 200,"data" to snapshot))
-        }catch(e:Exception) { MiniJson.write(mapOf("status" to 400,"data" to mapOf("ok" to false,"error" to (e.message ?: "Instrument unavailable")))) }
+            mapOf("status" to 200,"data" to snapshot)
+        }catch(e:Exception) { mapOf("status" to 400,"data" to mapOf("ok" to false,"error" to (e.message ?: "Instrument unavailable"))) }
     }
 }

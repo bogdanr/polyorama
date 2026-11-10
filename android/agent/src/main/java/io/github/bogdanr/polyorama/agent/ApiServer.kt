@@ -127,6 +127,7 @@ import kotlin.concurrent.thread
  *   POST /api/settings?<key>=<v>&override.<key>=<v>   cluster keys -> every wall, unit keys -> this wall
  *   POST /api/keystone/correct               auto keystone: correct now from the tilt sensor (OEM broadcast;
  *                                             never touches the sensor's zero point)
+ *   GET/POST /api/projector/tilt[?undo=1]   HY450: the camera keystone's tilt reference; POST zeroes it to the pose now
  *   POST /api/keystone/off                   auto keystone off; HY450: corners flat too (calibrating by hand)
  *   GET  /api/projector                       tilt sensor + angles, keystone, focus (HY450) for the calibrate screens
  *   POST /api/focus?dir=up|down[&held=1]      HY450: one focus motor step (held = the press-and-hold step)
@@ -438,6 +439,12 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 if (why == null) ok(Json.write(svc.settings.projector()) + "\n") else err("409 Conflict", why)
             }
             m == "GET" && p == "/api/projector" -> ok(Json.write(svc.settings.projector()) + "\n")
+            // HY450: the camera keystone's tilt reference (GET shows it; POST zeroes it to the pose now, undo=1 puts the old one back).
+            m == "GET" && p == "/api/projector/tilt" -> ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.FactoryKeystone.tiltJson(svc)) + "\n")
+            m == "POST" && p == "/api/projector/tilt" -> {
+                val why = io.github.bogdanr.polyorama.agent.camkey.FactoryKeystone.zeroTilt(svc, q["undo"] == "1")
+                if (why == null) ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.FactoryKeystone.tiltJson(svc)) + "\n") else err("409 Conflict", why)
+            }
             m == "POST" && p == "/api/focus" -> {
                 val dir = q["dir"]
                 if (dir != "up" && dir != "down") return bad("dir=up|down")
@@ -660,6 +667,10 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             // Bring-up helpers for a wall with no adb (HY450, 2026-10-19). See Dev.kt.
             m == "GET" && p == "/api/dev/props" -> ok(Dev.props(q["keys"].orEmpty()))
             m == "POST" && p == "/api/dev/launch" -> ok(Dev.launch(svc, q["component"], q["action"], q["data"]))
+            p == "/api/dev/synth-mute" && (svc.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0 -> {
+                if(m=="POST")Synth.muteOutputForDiagnostics(q["on"]=="1")
+                ok("muted" to Synth.outputMutedForDiagnostics)
+            }
             m == "POST" && p == "/api/dev/shell" -> ok(Dev.shell(q["cmd"].orEmpty(), q["timeout_s"]?.toLongOrNull() ?: 10))
             m == "POST" && p == "/api/dev/dark" -> ok("result" to svc.lamp.trialDark(q["level"]?.toIntOrNull() ?: 1))
             m == "GET" && p == "/api/dev/grants" -> ok(Dev.grants(svc))
@@ -2247,6 +2258,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "latency_ms" to st.latencyMs,
             "xruns" to st.xruns,
             "load_avg" to st.loadAvg,
+            "load_max" to st.loadMax, "queue_drops" to st.queueDrops, "queue_deferred" to st.queueDeferred, "amy_oom" to st.amyOom,
+            "diagnostic_muted" to Synth.outputMutedForDiagnostics,
             // How far ahead of what is being heard the next block to render is: the real
             // write-to-speaker lag of the whole path (AAudio + AudioFlinger + the OEM HAL).
             "heard_lag_ms" to heardLagMs(),

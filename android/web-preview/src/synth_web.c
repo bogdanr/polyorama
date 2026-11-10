@@ -21,12 +21,36 @@ float amy_web_cv_1, amy_web_cv_2; /* CV inputs (unused) */
 static int16_t pcm[MAXF * 2];
 static float planar[MAXF * 2]; /* L[0..n) then R[0..n) */
 
-EMSCRIPTEN_KEEPALIVE int ps_start(int max_voices) {
+static int start_synth(int max_voices, int defaults) {
     pse_config c = pse_default_config();
     c.output = PSE_OUT_NONE;
+    c.default_synths = defaults;
+    pse_light_enable(!defaults);
     c.tap_frames = 0; /* the worklet posts the rendered PCM itself */
     if (max_voices > 0) c.max_voices = max_voices;
     return pse_start(&c);
+}
+
+EMSCRIPTEN_KEEPALIVE int ps_start(int max_voices) { return start_synth(max_voices, 1); }
+EMSCRIPTEN_KEEPALIVE int ps_start_raw(int max_voices) { return start_synth(max_voices, 0); }
+/* Existing stem capture routes the four real post-FX buses into browser analysers. */
+EMSCRIPTEN_KEEPALIVE int ps_start_stems(int max_voices) {
+    int result = start_synth(max_voices, 0);
+    if (!result) pse_bus_capture(1);
+    return result;
+}
+EMSCRIPTEN_KEEPALIVE float *ps_stem(int bus, int frames) {
+    static float values[4][MAXF];
+    static int64_t cursors[4];
+    if (bus < 0 || bus > 3 || frames < 1 || frames > MAXF) return 0;
+    int n = pse_bus_read(4 + bus, values[bus], frames, &cursors[bus]);
+    if (n < frames) memset(values[bus] + n, 0, (frames - n) * sizeof(float));
+    return values[bus];
+}
+/* Read-only native observation: no analyser or second synthesizer in the browser. */
+EMSCRIPTEN_KEEPALIVE float *ps_light(void) {
+    static float values[4 * 3 * 65];
+    return pse_light_read(values, 4 * 3 * 65) ? values : 0;
 }
 
 EMSCRIPTEN_KEEPALIVE int ps_send(const char *wire) { return pse_send(wire); }

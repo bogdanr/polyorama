@@ -134,3 +134,26 @@ JNIEXPORT jint JNICALL FN(busRead)(JNIEnv *env, jclass cls, jint bus, jfloatArra
     pos=at; (*env)->SetLongArrayRegion(env,cursor,0,1,&pos);
     return n;
 }
+
+JNIEXPORT void JNICALL FN(lightEnable)(JNIEnv *env, jclass cls, jboolean enabled) {
+    (void)env; (void)cls; pse_light_enable(enabled);
+}
+JNIEXPORT jint JNICALL FN(lightRead)(JNIEnv *env, jclass cls, jfloatArray dst) {
+    (void)cls;
+    int n=(*env)->GetArrayLength(env,dst);
+    jfloat *p=(*env)->GetFloatArrayElements(env,dst,NULL);
+    int read=pse_light_read(p,n);
+    (*env)->ReleaseFloatArrayElements(env,dst,p,0);
+    return read;
+}
+
+JNIEXPORT void JNICALL FN(outputMute)(JNIEnv *env, jclass cls, jboolean enabled) {
+    (void)env; (void)cls; pse_output_mute(enabled);
+}
+JNIEXPORT jboolean JNICALL FN(outputMuted)(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls; return pse_output_muted() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jlong JNICALL FN(lightSilenceMs)(JNIEnv *env, jclass cls) {
+    (void)env;(void)cls;return (jlong)pse_light_silence_ms();
+}

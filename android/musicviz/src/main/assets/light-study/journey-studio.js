@@ -1,0 +1,33 @@
+import {Atlas,noteName,clamp} from './signal.js';
+import {BassJourney} from './journey.js';
+import {StudyAudio} from './audio.js';
+const $=id=>document.getElementById(id),audio=new StudyAudio(),spec=await(await fetch('journey.json')).json(),catalog=await(await fetch('catalog.json')).json(),model=new Atlas(catalog);model.selected=1;
+// A visitor gets sound with the first deliberate note. Silent review is explicit.
+audio.audible=!new URLSearchParams(location.search).has('silent');$('monitor').textContent=audio.audible?'Sound on':'Sound off';$('monitor').setAttribute('aria-pressed',audio.audible);
+let mode='spectacle',stage=-1,three=false,diagrams=[],starting=null,last=0,held=new Set();
+const study=window.journeyStudy={model,audio,diagrams,spec,stats:{},error:''};
+const controls=[['level','Level',0,1],['attack','Attack',.005,5],['decay','Decay',.005,5],['sustain','Sustain',0,1],['release','Release',.005,5],['cutoff','Cutoff',40,18000],['resonance','Resonance',0,1],['drive','Drive',0,1],['chorus','Chorus',0,1],['delay','Delay',0,1],['time','Delay time',.03,1],['feedback','Feedback',0,1],['reverb','Reverb',0,1]];
+function error(e){study.error=e.message||String(e);$('failure').hidden=false;$('failure').textContent=study.error;}
+function format(key,v){return key==='cutoff'?(v/1000).toFixed(2)+' kHz':['attack','decay','release','time'].includes(key)?v<1?Math.round(v*1000)+' ms':v.toFixed(2)+' s':Math.round(v*100)+'%';}
+function values(){for(const [key,,min,max]of controls){const input=$('control-'+key),v=model.parts[1].p[key];input.value=min>0?Math.log(Math.max(min,v)/min)/Math.log(max/min):v;input.nextElementSibling.textContent=format(key,v);}}
+function change(key,value){model.set(key,value);values();}
+for(const [key,name,min,max]of controls){const div=document.createElement('div'),label=document.createElement('label'),input=document.createElement('input'),output=document.createElement('output');input.id='control-'+key;input.type='range';input.min=0;input.max=1;input.step=.001;label.htmlFor=input.id;label.textContent=name;input.oninput=()=>change(key,min>0?min*(max/min)**Number(input.value):Number(input.value));div.append(label,input,output);$('controls').append(div);}values();
+function rebuild(){const count=three?3:1;while($('scenes').children.length<count){const c=document.createElement('canvas');c.tabIndex=0;c.setAttribute('aria-label','Bass signal stage');$('scenes').append(c);}while($('scenes').children.length>count)$('scenes').lastChild.remove();diagrams=[...$('scenes').children].map(c=>new BassJourney(c,spec,change));study.diagrams=diagrams;}
+async function ensure(){if(audio.ready){await audio.context.resume();audio.setAudible(audio.audible);return;}if(!starting)starting=audio.enable(model).catch(e=>{starting=null;throw e;});await starting;audio.setAudible(audio.audible);}
+function on(pitch=36,velocity=.8){if(held.has(pitch))return;held.add(pitch);model.emit(1,pitch,true,model.now,velocity);$('note').classList.add('active');ensure().catch(error);}
+function off(pitch=36){held.delete(pitch);model.emit(1,pitch,false);if(!held.size)$('note').classList.remove('active');}
+function release(){for(const n of [...held])off(n);audio.silence();}
+$('note').onkeydown=e=>{if([' ','Enter'].includes(e.key)){e.preventDefault();if(!e.repeat)on();}};$('note').onkeyup=e=>{if([' ','Enter'].includes(e.key)){e.preventDefault();off();}};
+$('note').onpointerdown=e=>{e.currentTarget.setPointerCapture(e.pointerId);on();};for(const key of ['pointerup','pointercancel','lostpointercapture'])$('note').addEventListener(key,()=>off());
+window.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat&&!['INPUT','BUTTON'].includes(e.target.tagName)){e.preventDefault();on();}});window.addEventListener('keyup',e=>{if(e.code==='Space'){e.preventDefault();off();}});window.addEventListener('blur',release);document.addEventListener('visibilitychange',()=>{if(document.hidden)release();else audio.setAudible(audio.audible);});window.addEventListener('pagehide',release);
+$('monitor').onclick=async()=>{try{await ensure();audio.setAudible(!audio.audible);$('monitor').textContent=audio.audible?'Sound on':'Sound off';$('monitor').setAttribute('aria-pressed',audio.audible);}catch(e){error(e);}};
+for(const key of ['spectacle','explore'])$(key).onclick=()=>{mode=key;for(const k of ['spectacle','explore'])$(k).setAttribute('aria-pressed',k===mode);$('controls').hidden=mode!=='explore';};
+$('walls').onclick=()=>{three=!three;document.body.classList.toggle('three',three);$('walls').setAttribute('aria-pressed',three);rebuild();};document.querySelectorAll('[data-stage]').forEach(b=>b.onclick=()=>{stage=Number(b.dataset.stage);document.querySelectorAll('[data-stage]').forEach(n=>n.setAttribute('aria-pressed',n===b));});
+const initial={...model.parts[1].p};$('reset').onclick=()=>{for(const [k,v]of Object.entries(initial))model.set(k,v);values();};
+$('midi').onclick=async()=>{try{await ensure();if(!navigator.requestMIDIAccess)throw Error('Web MIDI requires a supported browser on localhost or HTTPS.');const access=await navigator.requestMIDIAccess({sysex:false});const bind=()=>{for(const input of access.inputs.values())input.onmidimessage=e=>{const [s,n,v]=e.data;if((s&240)===144&&v)on(n,v/127);else if((s&240)===128||(s&240)===144)off(n);};$('midi').textContent='MIDI · '+access.inputs.size;};access.onstatechange=()=>{release();bind();};bind();}catch(e){error(e);}};
+rebuild();const motion=matchMedia('(prefers-reduced-motion: reduce)');
+function tick(at){requestAnimationFrame(tick);if(document.hidden||at-last<50)return;last=at;try{model.update(at/1000);audio.sync(model);const reading=audio.readings[1];if(reading&&audio.observation){const raw=audio.observation.raw,base=195;reading.sourceWave=Array.from(raw.slice(base+1,base+65));reading.filterWave=Array.from(raw.slice(base+66,base+130));}
+ for(let i=0;i<diagrams.length;i++){const d=diagrams[i];d.layoutWidth=three&&innerWidth>=700?800:undefined;d.screen=three?i:stage<0&&innerWidth<700?0:stage;d.presentation=mode;d.reducedMotion=motion.matches;d.render(model,audio);}
+ const n=model.parts[1].notes.slice().reverse().find(n=>!n.stolen);$('noteName').textContent='Bass · '+noteName(n?.pitch??36);$('status').textContent=audio.ready?'AMY · '+(held.size?'held':'release / idle')+(audio.audible?' · sound on':' · silent monitor'):'Play a note to begin';$('hint').textContent=mode==='explore'?stage<0&&!three?'Select a stage to inspect and drag its handles.':'Drag the handles. Each change shapes this same sound.':'One sound. Follow it through the room.';study.stats={frames:(study.stats.frames||0)+1,scenes:diagrams.map(d=>d.state)};
+ }catch(e){error(e);}}
+requestAnimationFrame(tick);

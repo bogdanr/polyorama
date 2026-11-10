@@ -1,0 +1,22 @@
+--- a/src/amy.c
++++ b/src/amy.c
+@@ -2368 +2368,3 @@
+-SAMPLE render_osc_wave(uint16_t osc, uint8_t core, SAMPLE* buf) {
++// HY300 PATCH: passive instrument observation, never modifies the rendered buffer.
++void (*amy_light_observer)(uint16_t, uint8_t, const SAMPLE*, uint16_t) = NULL;
++static SAMPLE render_osc_observed(uint16_t osc, uint8_t core, SAMPLE* buf, int root) {
+@@ -2383 +2385 @@
+-                SAMPLE new_max_val = render_osc_wave(chained_osc, core, buf);
++                SAMPLE new_max_val = render_osc_observed(chained_osc, core, buf, 0);
+@@ -2425,0 +2428,2 @@
++        // HY300 PATCH: source includes AMY's native oscillator envelopes; it is not a dry oscillator tap.
++        if (root && amy_light_observer) amy_light_observer(synth[osc]->bus, 0, buf, AMY_BLOCK_SIZE);
+@@ -2458,0 +2463,2 @@
++        // HY300 PATCH: observe the complete chain once, after its oscillator filter.
++        if (root && amy_light_observer) amy_light_observer(synth[osc]->bus, 1, buf, AMY_BLOCK_SIZE);
+@@ -2465,0 +2472,5 @@
++}
++
++// HY300 PATCH: retain the public entry point and upstream call sites.
++SAMPLE render_osc_wave(uint16_t osc, uint8_t core, SAMPLE* buf) {
++    return render_osc_observed(osc, core, buf, 1);

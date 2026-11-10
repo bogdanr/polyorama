@@ -79,6 +79,7 @@ dependencies {
 abstract class WebAssets : DefaultTask() {
     @get:InputDirectory abstract val web: DirectoryProperty
     @get:InputDirectory abstract val res: DirectoryProperty
+    @get:InputFile abstract val lightScript: RegularFileProperty
     @get:InputDirectory abstract val instrumentRes: DirectoryProperty
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
@@ -119,7 +120,7 @@ abstract class WebAssets : DefaultTask() {
         }
         val src = web.get().asFile
         val files = src.walkTopDown().filter { it.isFile && !it.name.endsWith(".gz") }.map { it.relativeTo(src).path to it.readBytes() } +
-            sequenceOf("i18n.json" to json.toByteArray())
+            sequenceOf("i18n.json" to json.toByteArray(),"instrument/flow.js" to lightScript.get().asFile.readBytes())
         for ((rel, bytes) in files) {
             val gz = out.resolve(rel)
             gz.parentFile.mkdirs()
@@ -134,6 +135,8 @@ abstract class WebAssets : DefaultTask() {
 }
 
 val webAssets = tasks.register<WebAssets>("webAssets") {
+    dependsOn(":musicviz:signalAtlas")
+    lightScript.set(project(":musicviz").layout.buildDirectory.file("generated/signal/assets/light/flow.js"))
     web.set(layout.projectDirectory.dir("src/main/assets/web"))
     res.set(layout.projectDirectory.dir("src/main/res"))
     instrumentRes.set(project(":remote").layout.projectDirectory.dir("src/main/res"))

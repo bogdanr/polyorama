@@ -24,9 +24,6 @@ class InstrumentWall(ctx:Context):View(ctx) {
     private var shownView=""
     private var previousView=""
     private var viewChanged=0L
-    private var shownVisual=""
-    private var previousVisual=""
-    private var visualChanged=0L
     private val parts=intArrayOf(R.string.instrument_drums,R.string.instrument_bass,R.string.instrument_chords,R.string.instrument_lead)
     fun resume() { running=true; invalidate() }
     fun pause() { running=false }
@@ -69,18 +66,8 @@ class InstrumentWall(ctx:Context):View(ctx) {
                     val layer=canvas.saveLayerAlpha(0f,0f,1280f,720f,(blend*255).toInt())
                     controls(canvas,hub,s,snap,now,shownView);canvas.restoreToCount(layer)
                 } else controls(canvas,hub,s,snap,now,shownView)
-            } else {
-                if(shownVisual!=s.visual) { previousVisual=shownVisual; shownVisual=s.visual; visualChanged=wallNow }
-                val blend=((wallNow-visualChanged).toFloat()/Design.PAGE_MS).coerceIn(0f,1f)
-                if(previousVisual.isNotEmpty() && blend<1) {
-                    val layer=canvas.saveLayerAlpha(0f,0f,1280f,720f,((1-blend)*255).toInt())
-                    world(canvas,hub,s.copy(visual=previousVisual),now); canvas.restoreToCount(layer)
-                }
-                if(blend<1) {
-                    val layer=canvas.saveLayerAlpha(0f,0f,1280f,720f,(blend*255).toInt())
-                    world(canvas,hub,s,now);canvas.restoreToCount(layer)
-                } else world(canvas,hub,s,now)
             }
+
             errors=0
         } catch(e:Throwable) {
             CrashLog.caught("instrument wall",e); errors++
@@ -88,6 +75,7 @@ class InstrumentWall(ctx:Context):View(ctx) {
         } finally { canvas.restoreToCount(save); if(running)postInvalidateDelayed(if(hot)66 else 33) }
     }
     private fun controls(c:Canvas,hub:InstrumentHub,s:Session,snap:Map<String,Any?>,now:Long,viewName:String) {
+        button(c,context.getString(R.string.instrument_light_show),960f,620f,270f,false,mapOf("action" to "visual_control","screen" to "1"))
         val p=hub.selected;val accent=Design.accent(p);val editBar=hub.focusedBar.coerceAtMost(s.patterns[hub.timeline.pattern].bars-1)
         val page=viewName.substringBefore(':');val module=viewName.split(':').getOrNull(1) ?: hub.focusedModule;val effect=viewName.split(':').getOrNull(2) ?: hub.focusedEffect
         label(c,context.getString(parts[p]),48f,91f,Design.CLOCK,accent)
@@ -514,130 +502,6 @@ class InstrumentWall(ctx:Context):View(ctx) {
             label(c,"${(v*100).toInt()}%",x+55,545f,color=Design.accent(index))
             hits+=RectF(x-38,465f,x+235,565f) to mapOf("action" to "parameter","part" to "$index","parameter" to keys[i].name.lowercase(),"value" to "drag")
         }
-    }
-    private data class LiveDot(val part:Int,val pitch:Int,val at:Long,var released:Long=0)
-    private val live=HashMap<String,LiveDot>()
-    private fun amplitude(p:Part,age:Double,gate:Double):Double {
-        val a=Parameter.ATTACK.seconds(p.value(Parameter.ATTACK))
-        val d=Parameter.DECAY.seconds(p.value(Parameter.DECAY))
-        val sustain=p.value(Parameter.SUSTAIN)
-        fun held(t:Double):Double=when { t<a -> t/a; t<a+d -> 1-(1-sustain)*(t-a)/d; else -> sustain }
-        return if(age<=gate)held(age).coerceIn(0.0,1.0)
-        else (held(gate)*(1-(age-gate)/Parameter.RELEASE.seconds(p.value(Parameter.RELEASE)))).coerceIn(0.0,1.0)
-    }
-    private fun world(c:Canvas,hub:InstrumentHub,s:Session,now:Long) {
-        val slice=AgentService.instance?.room?.slice()
-        val total=(slice?.total ?: 1.0).toFloat()
-        val span=(slice?.span ?: 1.0).toFloat().coerceAtLeast(.01f)
-        val offset=(slice?.x0 ?: 0.0).toFloat()
-        fun wx(normalized:Float)=((normalized*total-offset)/span)*Design.W
-        val energy=hub.wallNotes().size.coerceAtMost(8)/8f
-        val phase=if(hub.timeline.running)hub.timeline.position(s,now)/BAR else 0.0
-        for(i in 0..3) {
-            val voice=s.parts[i]
-            if(voice.muted)continue
-            val radius=90f+i*43
-            val angle=voice.value(Parameter.AZIMUTH)*2*PI
-            paint.style=Paint.Style.STROKE;paint.strokeWidth=Design.STROKE
-            paint.color=Design.accent(i)
-            paint.alpha=if(hub.timeline.running || energy>0)220 else 130
-            when(s.visual) {
-                "strings" -> for(j in 0..5) {
-                    val a=.12f+(i*6+j)/24f*.76f
-                    val bend=(voice.value(Parameter.CUTOFF)-.5).toFloat()*90
-                    path.reset();path.moveTo(wx(a),100f)
-                    path.cubicTo(wx(a)+bend,250f,wx(a)-bend,470f,wx(a),620f)
-                    c.drawPath(path,paint)
-                }
-                "constellation" -> {
-                    val center=wx(.5f)
-                    c.drawArc(RectF(center-radius,360-radius*.72f,center+radius,360+radius*.72f),i*45f+15f,265f,false,paint)
-                    val theta=angle+phase*.08
-                    val xx=center+cos(theta).toFloat()*radius;val yy=360+sin(theta).toFloat()*radius*.72f
-                    c.drawCircle(xx,yy,8f+energy*12,paint)
-                    line(c,xx,yy,center,360f,Design.FAINT)
-                }
-                else -> for(j in 0..3) {
-                    val x=wx(.16f+i*.225f);val r=45f+j*12
-                    val spread=(voice.value(Parameter.ATTACK)*.7+.3).toFloat()
-                    path.reset()
-                    path.moveTo(x-r,390f)
-                    path.cubicTo(x-r*spread,175f,x+r*spread,175f,x+r,390f)
-                    path.cubicTo(x+r*spread,515f,x-r*spread,515f,x-r,390f)
-                    c.drawPath(path,paint)
-                }
-            }
-            paint.alpha=255
-        }
-        val pat=s.patterns[hub.timeline.pattern]
-        val pos=if(hub.timeline.running)hub.timeline.position(s,now) else 0.0
-        if(pos<0)return
-        var drawn=0
-        for(part in 0..3) {
-            val p=s.parts[part]; if(!s.audible(part))continue
-            for(n in pat.clips[part].notes) {
-                if(drawn>=(if(hot)24 else 64))break
-                val onset=s.noteTick(n,hub.timeline.pattern)
-                val age=((pos-onset)%pat.ticks+pat.ticks)%pat.ticks
-                val seconds=age*60/(s.bpm*PPQ); val length=n.length*60.0/(s.bpm*PPQ)
-                val release=Parameter.RELEASE.seconds(p.value(Parameter.RELEASE))
-                if(seconds>length+release || !hub.timeline.running)continue
-                val amount=amplitude(p,seconds,length)
-                if(amount<=0)continue
-                drawn++
-                val x=wx(.08f+onset.toFloat()/pat.ticks*.84f)
-                val y=570f-(n.pitch%48)/48f*420
-                paint.color=Design.accent(part); paint.alpha=(amount*220).toInt(); paint.style=Paint.Style.STROKE
-                when(s.visual) {
-                    "strings" -> {
-                        path.reset(); path.moveTo(x,580f)
-                        path.cubicTo(x-100,y+120,x+100,y-120,x,y)
-                        c.drawPath(path,paint); c.drawCircle(x,y,8f+(n.velocity*18).toFloat(),paint)
-                    }
-                    "constellation" -> {
-                        val angle=onset.toFloat()/pat.ticks*(2*PI).toFloat()
-                        val radius=100f+(n.pitch%24)*9
-                        val xx=wx(.5f+cos(angle)*radius/1280); val yy=360+sin(angle)*radius*.7f
-                        c.drawCircle(xx,yy,6f+(n.velocity*14).toFloat(),paint)
-                        c.drawLine(wx(.5f),360f,xx,yy,paint)
-                    }
-                    else -> {
-                        val w=maxOf(12f,n.length.toFloat()/pat.ticks*Design.W*total/span)
-                        c.drawRoundRect(RectF(x,y,x+w,y+24),5f,5f,paint)
-                        if(p.value(Parameter.DELAY)>0) {
-                            paint.alpha=(amount*p.value(Parameter.DELAY)*140).toInt()
-                            c.drawRoundRect(RectF(x+48,y+42,x+w+48,y+66),5f,5f,paint)
-                        }
-                    }
-                }
-                paint.alpha=255
-            }
-        }
-        val present=HashSet<String>()
-        for(note in hub.wallNotes()) {
-            val p=(note["part"] as? Number)?.toInt() ?: continue
-            val pitch=(note["pitch"] as? Number)?.toInt() ?: continue
-            val at=(note["at"] as? Number)?.toLong() ?: continue
-            val key="$p:$pitch:$at"; present+=key
-            if(key !in live)live[key]=LiveDot(p,pitch,at)
-        }
-        val iterator=live.iterator()
-        while(iterator.hasNext()) {
-            val (key,n)=iterator.next()
-            if(key !in present && n.released==0L)n.released=now
-            val p=s.parts[n.part]
-            val gate=if(n.released==0L)1e9 else (n.released-n.at)/1000.0
-            val level=amplitude(p,(now-n.at)/1000.0,gate)
-            if(n.released!=0L && level<=0) { iterator.remove(); continue }
-            paint.style=Paint.Style.STROKE; paint.color=Design.accent(n.part); paint.alpha=(level*230).toInt()
-            val x=wx(.08f+(n.pitch%24)/24f*.84f); val y=500f-n.part*95
-            c.drawCircle(x,y,15f+level.toFloat()*30,paint)
-            c.drawLine(x,y,x+40,y-level.toFloat()*100,paint); paint.alpha=255
-        }
-        val k=hub.wallSnapshot()["kinect"] as? Map<*,*>
-        if(k?.get("enabled")==true)kinect(c,k)
-        // Idle is quiet; only a small musical position marker remains lit.
-        if(hub.timeline.running)line(c,48f,660f,48f+((pos%pat.ticks)/pat.ticks*1184).toFloat(),660f,Design.DIM)
     }
     private fun kinect(c:Canvas,k:Map<*,*>) {
         val x=(k["x"] as? Number)?.toFloat() ?: .5f; val y=(k["y"] as? Number)?.toFloat() ?: .5f

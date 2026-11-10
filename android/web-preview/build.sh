@@ -16,11 +16,18 @@ mkdir -p "$HOME" "$out/cmake" "$out/site"
 . "$D/toolchain/emsdk/emsdk_env.sh" >/dev/null 2>&1
 
 emcmake cmake -S "$here" -B "$out/cmake" -G Ninja -DCMAKE_MAKE_PROGRAM="$(command -v ninja || echo "$D/toolchain/android-sdk/cmake/3.22.1/bin/ninja")" >/dev/null
-cmake --build "$out/cmake" -j "${JOBS:-4}" --target polysynth polymedia
+if [ "${SYNTH_ONLY:-0}" = 1 ]; then
+    cmake --build "$out/cmake" -j "${JOBS:-4}" --target polysynth
+else
+    cmake --build "$out/cmake" -j "${JOBS:-4}" --target polysynth polymedia
+fi
 
 s=$out/site
-cp "$here"/web/index.html "$here"/web/app.js "$here"/web/tap-worklet.js "$s/"
-cp "$out/cmake/polymedia.js" "$out/cmake/polymedia.wasm" "$out/cmake/polysynth.wasm" "$s/"
+cp "$out/cmake/polysynth.wasm" "$s/"
+if [ "${SYNTH_ONLY:-0}" != 1 ]; then
+    cp "$here"/web/index.html "$here"/web/app.js "$here"/web/tap-worklet.js "$s/"
+    cp "$out/cmake/polymedia.js" "$out/cmake/polymedia.wasm" "$s/"
+fi
 # The worklet scope can't import scripts: one file = polyfills + Emscripten glue + processor.
 {
     cat "$here/web/worklet-prelude.js"

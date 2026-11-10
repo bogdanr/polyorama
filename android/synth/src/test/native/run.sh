@@ -2,6 +2,7 @@
 # Host test of the synth engine (pse.c + vendored AMY), offline. Output goes to $TMPDIR.
 #   run.sh          correctness test
 #   run.sh bench    polyphony benchmark (host CPU; bench.sh runs it on a unit)
+#   run.sh light-bench  silent callback costs with visual observation off/on
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 amy=$here/../../../../third_party/amy/src

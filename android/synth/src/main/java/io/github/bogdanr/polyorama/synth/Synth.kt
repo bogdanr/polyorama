@@ -118,6 +118,14 @@ object Synth {
      * Newest [frames] samples of the mono mix (oldest first) into [dst]; returns the count.
      * [endFrame], if given, receives the output frame index just after the last sample.
      */
+    /** Observation only: does not redirect/mute any bus or create another audio engine. */
+    /** Silent diagnostics: mute final output/stems while retaining real render work and taps. */
+    fun muteOutputForDiagnostics(enabled:Boolean)=SynthNative.outputMute(enabled)
+    val outputMutedForDiagnostics:Boolean get()=SynthNative.outputMuted()
+    fun observeLight(enabled:Boolean) = SynthNative.lightEnable(enabled)
+    fun readLight(dst:FloatArray):Int = SynthNative.lightRead(dst)
+    fun lightSilenceMs():Long = SynthNative.lightSilenceMs()
+
     fun tap(dst: FloatArray, frames: Int = dst.size, endFrame: LongArray? = null): Int =
         SynthNative.tapRead(dst, frames, endFrame)
 

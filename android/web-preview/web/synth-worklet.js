@@ -7,13 +7,15 @@ class PolySynthProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
     this.M = null;
+    this.raw = !!options.processorOptions.raw;
+    this.stems = !!options.processorOptions.stems;
     this.pending = [];
     this.tap = new Float32Array(1024 * 2);
     this.tapFill = 0;
     this.port.onmessage = (e) => this.onMessage(e.data);
     try {
       createPolySynth({ wasmBinary: options.processorOptions.wasm }).then((M) => {
-        const r = M._ps_start(options.processorOptions.voices || 16);
+        const r = this.stems ? M._ps_start_stems(options.processorOptions.voices || 8) : this.raw ? M._ps_start_raw(options.processorOptions.voices || 8) : M._ps_start(options.processorOptions.voices || 16);
         if (r !== 0) { this.port.postMessage({ error: 'ps_start ' + r }); return; }
         this.M = M;
         this.wireBuf = M._malloc(4096);
@@ -50,15 +52,25 @@ class PolySynthProcessor extends AudioWorkletProcessor {
     const n = out[0].length;
     const p = M._ps_render(n) >> 2;
     const H = M.HEAPF32;
-    out[0].set(H.subarray(p, p + n));
-    if (out[1]) out[1].set(H.subarray(p + n, p + 2 * n));
+    if(this.stems) {
+      for(let bus=0;bus<4;bus++) {
+        const stem=M._ps_stem(bus,n)>>2;
+        outputs[bus]?.[0]?.set(H.subarray(stem,stem+n));
+      }
+    } else out[0].set(H.subarray(p, p + n));
+    if (!this.stems && out[1]) out[1].set(H.subarray(p + n, p + 2 * n));
     // Copy to the visualizer / analyser tap (interleaved stereo), post every 1024 frames.
     for (let i = 0; i < n; i++) {
       this.tap[this.tapFill * 2] = H[p + i];
       this.tap[this.tapFill * 2 + 1] = H[p + n + i];
       if (++this.tapFill === 1024) {
         const chunk = this.tap;
-        this.port.postMessage({ pcm: chunk }, [chunk.buffer]);
+        const message={pcm:chunk},transfer=[chunk.buffer];
+        if(this.raw && M._ps_light) {
+          const p=M._ps_light();
+          if(p){message.light=M.HEAPF32.slice(p>>2,(p>>2)+4*3*65);transfer.push(message.light.buffer);}
+        }
+        this.port.postMessage(message,transfer);
         this.tap = new Float32Array(1024 * 2);
         this.tapFill = 0;
       }

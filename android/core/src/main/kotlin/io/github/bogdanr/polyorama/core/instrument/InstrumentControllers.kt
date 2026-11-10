@@ -89,7 +89,7 @@ class InstrumentControllers(
         d.fixed=part;d.pots.clear()
     }
     fun learn(id:String,parameter:Parameter?) { (devices[id] ?: error("controller disconnected")).also { it.learn=parameter;it.learnAction=null } }
-    private val actionNames=setOf("play","record","undo","mute","solo","redo","next_part","previous_part","next_pattern","modifier")
+    private val actionNames=setOf("play","record","undo","mute","solo","redo","next_part","previous_part","next_pattern","visual_toggle","modifier")
     fun learnAction(id:String,action:String?) {
         require(action==null || action in actionNames)
         (devices[id] ?: error("controller disconnected")).also { it.learnAction=action;it.learn=null }

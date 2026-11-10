@@ -2365,7 +2365,9 @@ void mix_with_pan(SAMPLE *stereo_dest, SAMPLE *mono_src, float pan_start, float 
 // Test if the specified osc is in its release phase (i.e., note-off has been received).
 #define OSC_IN_RELEASE(osc)  (AMY_IS_SET(synth[osc]->note_off_clock))
 
-SAMPLE render_osc_wave(uint16_t osc, uint8_t core, SAMPLE* buf) {
+// HY300 PATCH: passive instrument observation, never modifies the rendered buffer.
+void (*amy_light_observer)(uint16_t, uint8_t, const SAMPLE*, uint16_t) = NULL;
+static SAMPLE render_osc_observed(uint16_t osc, uint8_t core, SAMPLE* buf, int root) {
     AMY_PROFILE_START(RENDER_OSC_WAVE)
     // Returns abs max of what it wrote.
         //if (osc < amy_global.config.max_oscs) // exclude chorus LFOs.
@@ -2380,7 +2382,7 @@ SAMPLE render_osc_wave(uint16_t osc, uint8_t core, SAMPLE* buf) {
             // Chained oscillators are rendered into the same buffer, starting with the last one in the chain; tail-recurse.
             uint16_t chained_osc = synth[osc]->chained_osc;
             if (synth[chained_osc] != NULL && synth[chained_osc]->status == SYNTH_AUDIBLE) {  // We have to recheck this since we're bypassing the skip in amy_render.
-                SAMPLE new_max_val = render_osc_wave(chained_osc, core, buf);
+                SAMPLE new_max_val = render_osc_observed(chained_osc, core, buf, 0);
                 if (new_max_val > max_val)  max_val = new_max_val;
             }
         }
@@ -2423,6 +2425,8 @@ SAMPLE render_osc_wave(uint16_t osc, uint8_t core, SAMPLE* buf) {
         // A SILENT osc supplies no waveform, and applies its envelope to summed waveform of the chain below it.
         if(synth[osc]->wave == SILENT) max_val = render_envelope(buf, osc);
         // Distortion and Filter *always* apply to the entire chain below.
+        // HY300 PATCH: source includes AMY's native oscillator envelopes; it is not a dry oscillator tap.
+        if (root && amy_light_observer) amy_light_observer(synth[osc]->bus, 0, buf, AMY_BLOCK_SIZE);
         // apply distortion to osc if set, pre-filter; returns its own max
         // (folding can amplify a quiet release tail).
         if (synth[osc]->dist != NULL && synth[osc]->dist->stages) {
@@ -2456,6 +2460,8 @@ SAMPLE render_osc_wave(uint16_t osc, uint8_t core, SAMPLE* buf) {
                 osc_to_stop = synth[osc_to_stop]->chained_osc;
             }
         }
+        // HY300 PATCH: observe the complete chain once, after its oscillator filter.
+        if (root && amy_light_observer) amy_light_observer(synth[osc]->bus, 1, buf, AMY_BLOCK_SIZE);
         //fprintf(stderr, "render_osc_wave: t=%.3f osc=%d max_val %.6f\n", amy_global.time, osc, S2F(max_val));
     }
     AMY_PROFILE_STOP(RENDER_OSC_WAVE)
@@ -2463,6 +2469,11 @@ SAMPLE render_osc_wave(uint16_t osc, uint8_t core, SAMPLE* buf) {
     //    amy_global.total_samples, core, buf, S2F(buf[0]), S2F(buf[1]), S2F(buf[2]), S2F(buf[3]),
     //    osc, synth[osc]->render_clock);
     return max_val;
+}
+
+// HY300 PATCH: retain the public entry point and upstream call sites.
+SAMPLE render_osc_wave(uint16_t osc, uint8_t core, SAMPLE* buf) {
+    return render_osc_observed(osc, core, buf, 1);
 }
 
 AMY_IRAM_ATTR void amy_render(uint16_t start, uint16_t end, uint8_t core) {

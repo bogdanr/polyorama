@@ -59,8 +59,18 @@ object AutoKeystone {
     private class Memo(val pitch: Double, val roll: Double, val o: Optics, val out: List<Pt>?)
     @Volatile private var memo: Memo? = null
 
-    private fun search(pitch: Double, roll: Double, o: Optics): List<Pt>? {
-        val q = wallQuad(pitch, roll, 0.0, o)
+    /**
+     * The corners for a wall measured by a camera (owner 2026-11-09: the HY450's own camera keystone
+     * without its tilt sensor): the lens [pitch] (deg, + up) and [yaw] (deg, + the wall turned to the
+     * right) against the wall, roll left out (the camera turns with the lens, it can't see it).
+     */
+    fun cornersFacing(pitch: Double, yaw: Double, o: Optics): List<Pt>? {
+        if (abs(pitch) < DEAD_DEG && abs(yaw) < DEAD_DEG) return null
+        return search(pitch, 0.0, o, yaw)
+    }
+
+    private fun search(pitch: Double, roll: Double, o: Optics, yaw: Double = 0.0): List<Pt>? {
+        val q = wallQuad(pitch, roll, yaw, o)
         if (!Homography.convex(q)) return null
         val back = Homography.inverse(q) ?: return null
         val rect = largestRect(q)

@@ -12,6 +12,8 @@ class PortableInstrument(initial:Session=Session(),private val output:Output,ori
     val session get()=history.session
     var soundOrigin=SoundReset.capture(origin);private set
     val timeline=Timeline()
+    var light=LightState();private set
+    var focusedModule="main";private set
     var recording=false; private set
     var selected=0; private set
     var view="jam"; private set
@@ -101,6 +103,9 @@ class PortableInstrument(initial:Session=Session(),private val output:Output,ori
                 }
             }
             "view" -> { val value=args["view"] ?: "jam";require(value in listOf("jam","compose","shape"));view=value }
+            "visual_toggle" -> { light=light.copy(screen=!light.screen) }
+            "visual_control" -> { light=light.command(args) }
+            "focus" -> { focusedModule=args["module"] ?: "main" }
             "visual" -> edit { it.copy(visual=args["visual"] ?: "structure") }
             "loop_range" -> { val a=int("from",0);val b=int("to",0);require(b==0 || b<=session.patterns[timeline.pattern].bars);timeline.requestLoop(a,b,maxOf(now,cursor),session.bpm);output.invalidate(emptySet());cursor=maxOf(now,timeline.startMs) }
             "pattern" -> timeline.request(int("pattern"),maxOf(now,cursor),session.bpm)
@@ -217,6 +222,7 @@ class PortableInstrument(initial:Session=Session(),private val output:Output,ori
     }
     fun snapshot(now:Long):Map<String,Any?> = mapOf("local" to true,"active" to true,"show_ms" to now,
         "bar_states" to timeline.barState(session,now),
+        "visual_state" to light.json(),"focused_module" to focusedModule,
         "can_undo" to history.canUndo,"can_redo" to history.canRedo,
         "loop" to timeline.loopState(),"revision" to revision,"session" to session.json(),"running" to timeline.running,"start_ms" to timeline.startMs,
         "pattern" to timeline.pattern,"pending" to timeline.pending,"recording" to recording,"selected" to selected,"view" to view,

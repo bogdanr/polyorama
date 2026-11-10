@@ -53,4 +53,22 @@ class AutoKeystoneTest {
             assertTrue(near(f.pitch, p, 0.1) && near(f.roll, r, 0.1) && abs(f.yaw) < 0.2 && f.error < 1e-6, "$p $r -> $f")
         }
     }
+
+    @Test fun cameraAnglesWithoutYawMatchTheTiltKeystone() {
+        val o = AutoKeystone.HY450
+        val a = assertNotNull(AutoKeystone.cornersFacing(-9.0, 0.0, o))
+        val b = assertNotNull(AutoKeystone.corners(-9.0, 0.0, o))
+        assertTrue(a.indices.all { abs(a[it].x - b[it].x) < 1e-9 && abs(a[it].y - b[it].y) < 1e-9 })
+    }
+
+    @Test fun yawSquaresOneSideMoreThanTheOther() {
+        // Turned to one side, one vertical edge of the light lands taller on the wall: the corners pull in
+        // vertically on that side (the camera keystone of p2, 2026-11-09: 3° sideways).
+        val q = assertNotNull(AutoKeystone.cornersFacing(0.0, 3.0, AutoKeystone.HY450))
+        val left = q[3].y - q[0].y; val right = q[2].y - q[1].y
+        assertTrue(abs(left - right) > 0.01, "left $left right $right")
+        assertTrue(q.all { it.x in 0.0..1.0 && it.y in 0.0..1.0 })
+        val f = AutoKeystone.implied(q, AutoKeystone.HY450)
+        assertTrue(abs(f.yaw - 3.0) < 0.3 && abs(f.pitch) < 0.3, "$f")
+    }
 }

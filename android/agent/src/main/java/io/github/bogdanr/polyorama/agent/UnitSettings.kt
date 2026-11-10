@@ -191,6 +191,8 @@ class UnitSettings(private val svc: AgentService) {
         "model" to if (Sys.HY450) "hy450" else "hy300",
         "imu" to svc.room.sensorJson(),
         "keystone" to keystone(),
+        // The panel orientation (front | rear | ceiling | rear_ceiling; null = unreadable): the room panel's Upside down.
+        "mirror" to unitValue("mirror"),
         "focus" to (if (!Sys.HY450) null else Json.obj(
             "position" to Hy450.focusPosition(),
             "autofocus" to (Sys.getprop(Hy450.AUTOFOCUS) == "1"),

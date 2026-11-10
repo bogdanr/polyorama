@@ -101,6 +101,9 @@ class RoomService(private val svc: AgentService) {
 
     fun stop() { running = false }
 
+    /** The accelerometer model (HY450 boards differ: [PoseSensor.chipAxes]); null = unknown. */
+    private val chip: Int? by lazy { runCatching { File(PoseSensor.TYPE_PATH).readText().trim().toInt() }.getOrNull() }
+
     private fun loop() {
         val f = File(PoseSensor.PATH)
         var logged = false
@@ -108,7 +111,7 @@ class RoomService(private val svc: AgentService) {
             try {
                 // The HY450's chip sits turned around the lens axis: upright it reads z +1 g, the
                 // HY300's -1 g (p4 upright read "upside down", 2026-11-02). Turn it to the HY300's axes.
-                val v = PoseFilter.parse(f.readText())?.let { if (Sys.HY450) doubleArrayOf(-it[0], it[1], -it[2]) else it }
+                val v = PoseFilter.parse(f.readText())?.let { if (Sys.HY450) PoseSensor.chipAxes(chip, doubleArrayOf(-it[0], it[1], -it[2])) else it }
                 if (v != null) {
                     raw = v
                     sensorError = null
@@ -1007,6 +1010,7 @@ class RoomService(private val svc: AgentService) {
     /** This unit's sensor, for `GET /api/room/sensor` (read only). */
     fun sensorJson(): Json.Obj = Json.obj(
         "path" to PoseSensor.PATH,
+        "chip" to chip,
         "xyz" to raw?.map { it.toInt() },
         // Live angles for the calibrate screens: lens elevation (+ up), roll around the lens, and
         // the reading's size in g (far from 1 = the projector is being moved).

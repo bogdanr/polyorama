@@ -58,7 +58,7 @@ static void on_error(AAudioStream *s, void *user, aaudio_result_t err) {
     if (err == AAUDIO_ERROR_DISCONNECTED) atomic_store(&reopen, 1);
 }
 
-static int open_stream(void) {
+static int open_stream_with_capacity(int retry_capacity) {
     AAudioStreamBuilder *b;
     aaudio_result_t r = AAudio_createStreamBuilder(&b);
     if (r != AAUDIO_OK) return r;
@@ -75,7 +75,7 @@ static int open_stream(void) {
     /* Room for the auto buffer to grow: Android's legacy path otherwise caps it at two bursts (964
      * frames on a 10 ms mixer, p4 2026-11-02: crackled at the cap). 40 ms; 100 ms made it pick
      * 960-frame bursts instead of 482. */
-    if (ocfg.buffer_bursts <= 0) AAudioStreamBuilder_setBufferCapacityInFrames(b, orate / 25);
+    if (ocfg.buffer_bursts <= 0) AAudioStreamBuilder_setBufferCapacityInFrames(b, retry_capacity > 0 ? retry_capacity : orate / 25);
     AAudioStreamBuilder_setDataCallback(b, on_data, NULL);
     AAudioStreamBuilder_setErrorCallback(b, on_error, NULL);
     r = AAudioStreamBuilder_openStream(b, &stream);
@@ -85,6 +85,16 @@ static int open_stream(void) {
         return r;
     }
     int32_t burst = AAudioStream_getFramesPerBurst(stream);
+    /* A coarse legacy callback can consume the entire two-burst capacity during one
+     * scheduling stall. Allow 60 ms on this fallback only; do not enlarge fast/MMAP
+     * streams or the 10 ms mixer path. This happens before starting playback. */
+    if (retry_capacity == 0 && ocfg.buffer_bursts <= 0 &&
+        AAudioStream_getPerformanceMode(stream) != AAUDIO_PERFORMANCE_MODE_LOW_LATENCY &&
+        burst >= orate / 50 && AAudioStream_getBufferCapacityInFrames(stream) <= burst * 2) {
+        AAudioStream_close(stream);stream=NULL;
+        aaudio_result_t retry=open_stream_with_capacity(orate * 3 / 50);
+        return retry == AAUDIO_OK ? retry : open_stream_with_capacity(-1);
+    }
     int bursts = ocfg.buffer_bursts > 0 ? ocfg.buffer_bursts : 1;
     int32_t want = burst * bursts;
     if (ocfg.buffer_bursts <= 0 && learned_frames > want) want = learned_frames;
@@ -117,6 +127,8 @@ static void close_stream(void) {
  * AAudio counts those in framesRead, so the mapping self-corrects at the next timestamp. */
 static int64_t frame_base;
 
+static aaudio_result_t open_stream(void) { return open_stream_with_capacity(0); }
+
 static void *monitor(void *arg) {
     (void)arg;
     while (atomic_load(&mon_run)) {
@@ -137,7 +149,7 @@ static void *monitor(void *arg) {
             int64_t t = mono_ns();
             int again = 0;
             if (x > seen_xruns && t - opened_ns > 1000000000LL) {
-                again = last_xrun_ns != 0 && t - last_xrun_ns < 30000000000LL;
+                again = 1; /* Learn from the first post-settle underrun, not a second audible gap. */
                 last_xrun_ns = t;
             }
             if (again) {

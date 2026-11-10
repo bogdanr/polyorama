@@ -1,5 +1,4 @@
 # Polyorama changelog
-
 The main things each update brings, newest first. One section per date (UTC, the date in the
 version name: `2026.11.06-g69f521ff`). Every user-visible change gets one short line in English
 and in Romanian:
@@ -11,7 +10,45 @@ and in Romanian:
 the update (the wall shows them when it asks, the web UI under System); the GitHub release uses
 the same text. Fixes nobody would notice don't need a line.
 
+## 2026-11-10
+
+- en: Bass has a continuous signal journey across sources, note envelope, filter and space, with direct graphic controls, overview and stage cameras, shared visual timing and honest observed output. Other instrument families keep their existing views.
+  ro: Basul are un traseu continuu prin surse, anvelopa notei, filtru și spațiu, cu manipulare directă, vedere de ansamblu și etape, timp vizual comun și ieșire măsurată. Celelalte instrumente își păstrează vizualizările.
+
+- en: Phone visuals have direct stage buttons and complete portrait diagrams; Explore shows readable detail, while Spectacle removes technical annotations. Visual sampling and encoding leave the music lock, with less callback analysis and drawing allocation.
+  ro: Vizualizările au butoane directe pentru etape și diagrame complete pe telefon; Explore arată detaliile, iar Spectacle elimină adnotările tehnice. Eșantionarea și codarea ies din lock-ul muzical, cu mai puțină analiză în callback și alocare la desen.
+
+- en: Lamp-off instruments stop drawing and suspend audio after quiet idle, retaining notes and effects settings; keys, playback or lamp-on resume the sound.
+  ro: Instrumentele cu lampa stinsă opresc desenul și suspendă audio după repaus liniștit, păstrând notele și efectele; clapele, redarea sau aprinderea reiau sunetul.
+
+- en: Coarse legacy audio outputs have room for an adaptive buffer and react to the first settled underrun; fast low-latency outputs keep their existing settings.
+  ro: Ieșirile audio vechi au loc pentru un buffer adaptiv și reacționează la prima întrerupere după stabilizare; ieșirile low-latency își păstrează setările.
+
+- en: Phone signal visuals use the portrait composition and a sharp canvas, with headers clear of the controls.
+  ro: Vizualizările telefonului folosesc compoziția portret și un canvas clar, cu titlurile separate de comenzi.
+
+- en: Projector vector paths use hardware Canvas while cached text bypasses the GPU glyph atlas.
+  ro: Traseele vectoriale folosesc Canvas accelerat hardware, iar textul memorat ocolește atlasul de glife al GPU-ului.
+
+- en: Visual state preparation and network encoding no longer block instrument drawing or hold the music lock; immutable note data is reused when sounds change.
+  ro: Pregătirea cadrelor și codarea răspunsurilor nu mai blochează desenul sau lock-ul muzical; datele notelor sunt reutilizate când se schimbă sunetul.
+
+- en: Instrument visuals reuse unchanged song data and draw at a bounded cadence, leaving more time for MIDI and audio; projector text is cached for stable rendering.
+  ro: Vizualizările reutilizează datele piesei și limitează ritmul de desen, lăsând mai mult timp pentru MIDI și audio; textul proiectoarelor este memorat pentru afișare stabilă.
+
+- en: Instrument selection reaches visual walls through the live channel; idle chord voices render safely.
+  ro: Selecția instrumentului ajunge la pereți prin canalul live; vocile de acorduri se afișează corect și fără note ținute.
+
+- en: Instrument projectors use a native vector renderer, follow pitch changes and observe sound from its synthesis wall.
+  ro: Proiectoarele instrumentului folosesc desen vectorial nativ, urmăresc schimbările de pitch și citesc semnalul de la peretele care îl sintetizează.
+
+- en: Auto align on a ceiling-mounted HY450 no longer turns the keystone the wrong way; HY450s with the newer tilt chip read their position right
+  ro: Alinierea automată pe un HY450 montat pe tavan nu mai corectează în sens invers; HY450 cu senzorul de înclinare mai nou își citesc corect poziția
+
 ## 2026-11-09
+
+- en: Replaced the instrument’s projector visuals with the vector signal atlas: live selected instrument, real preset structure, shared signal flow and distributed processing stages.
+  ro: Am înlocuit vizualizările instrumentului de pe proiectoare cu atlasul vectorial: instrumentul selectat în timp real, structura reală a timbrului, flux comun și etape distribuite între pereți.
 
 - en: In a bright room, someone walking in no longer turns the lamp on (setting "Wake only when the room is"); the room's light (dark, dim, bright) is measured by the Kinect with the lamp off and shown in Home Assistant
   ro: Într-o cameră luminoasă, cine intră nu mai aprinde lampa (setarea „Pornește doar când camera e”); lumina din cameră (întuneric, penumbră, luminos) e măsurată de Kinect cu lampa stinsă și apare în Home Assistant
@@ -25,6 +62,22 @@ the same text. Fixes nobody would notice don't need a line.
   ro: Alinierea automată stă lângă Focalizarea automată (Setări și cardul de calibrare)
 - en: The HY450 can turn its picture for a ceiling mount (setting "Orientation": front, rear, ceiling, rear ceiling)
   ro: HY450 își poate întoarce imaginea pentru montarea pe tavan (setarea „Orientare”: față, spate, tavan, spate tavan)
+- en: Auto align works without a Kinect on the HY450, with the projector's own camera; an "Upside down" button next to Turn
+  ro: Alinierea automată merge și fără Kinect pe HY450, cu camera proiectorului; buton „Cu susul în jos” lângă Rotește
+- en: The browser signal atlas connects its views with animated signal flow and adds clear visual responses for every sound control, including Drive, Chorus and Level.
+  ro: Atlasul de semnal din browser conectează ecranele printr-un flux animat și explică vizual fiecare control al sunetului, inclusiv Drive, Chorus și Level.
+
+- en: The browser signal atlas now adapts three vector views to drums, bass, chords and lead, using AMY preset/sample data and measured per-track audio output.
+  ro: Atlasul de semnal din browser adaptează trei ecrane vectoriale pentru tobe, bass, acorduri și lead, folosind datele presetărilor și sample-urilor AMY și ieșirea audio măsurată pe fiecare pistă.
+
+- en: Added a separate browser light study with interactive 3D oscillator fibres, filtering, envelopes and optional AMY sound.
+  ro: Am adăugat un studiu vizual separat în browser, cu fibre 3D interactive pentru oscilatoare, filtrare, anvelope și sunet AMY opțional.
+
+- en: Fixed Visuals failing to open in the phone instrument: the offline page now loads its bundled renderer.
+  ro: Vizualizarea se deschide acum în instrumentul de pe telefon: pagina offline încarcă rendererul inclus în aplicație.
+
+- en: Instrument light-flow visualization adds Spectacle and Explore, pinned instruments, passive audio observation and layouts for up to ten walls, also on phone and web.
+  ro: Vizualizarea instrumentului adaugă Spectacol și Explorare, fixarea instrumentului, observare audio pasivă și distribuție pe până la zece pereți, inclusiv pe telefon și web.
 
 ## 2026-11-08
 

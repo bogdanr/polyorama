@@ -413,4 +413,32 @@
     <string name="lib_entity_here">It is on %1$s now</string>
     <string name="lib_entity_summon_on">Summon on %1$s</string>
     <string name="lib_entity_dismiss">Send it away</string>
+
+    <string name="instrument_light_show">Visuals</string>
+    <string name="instrument_light_spectacle">Spectacle</string>
+    <string name="instrument_light_explore">Explore</string>
+    <string name="instrument_light_pin">Pin instrument</string>
+    <string name="instrument_light_back">Instrument</string>
+    <string name="instrument_light_source">Source</string>
+    <string name="instrument_light_effects">Effects</string>
+    <string name="instrument_light_space">Space</string>
+    <string name="instrument_light_observed">Live sound</string>
+    <string name="instrument_light_conceptual">Sound model</string>
+    <string name="instrument_light_percussion">Sampled percussion</string>
+    <string name="instrument_light_sample">Sampled instrument</string>
+    <string name="instrument_light_fm">FM synthesis</string>
+    <string name="instrument_light_synthesis">Synthesis</string>
+    <string name="instrument_light_unavailable">The visualization could not start. Instrument controls are available.</string>
+    <string name="instrument_visual_toggle">Toggle visualization</string>
+    <string name="instrument_light_shaping">Shaping</string>
+    <string name="instrument_light_journey">Journey</string>
+    <string name="instrument_journey_shaping">Shaping</string>
+    <string name="instrument_journey_space">Space</string>
+    <string name="instrument_journey_model">Preset model · live note gate · observed output</string>
+    <string name="instrument_journey_held">Held</string>
+    <string name="instrument_journey_release">Release</string>
+    <string name="instrument_journey_harmonics">Preset harmonics</string>
+    <string name="instrument_journey_native">Native output</string>
+    <string name="instrument_journey_unavailable">No observation</string>
+    <string name="instrument_journey_drag">Drag the rings to shape this sound.</string>
 </resources>

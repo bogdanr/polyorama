@@ -41,8 +41,13 @@ object SynthNative {
     @JvmStatic external fun midiIn(bytes: ByteArray, off: Int, len: Int): Int
     /** Offline mode only: render [frames] interleaved stereo frames into [out]. */
     @JvmStatic external fun render(out: ShortArray, frames: Int): Int
+    @JvmStatic external fun outputMute(enabled:Boolean)
+    @JvmStatic external fun outputMuted():Boolean
     @JvmStatic external fun clockMs(): Long
     @JvmStatic external fun msForMonotonicNs(ns: Long): Long
+    @JvmStatic external fun lightSilenceMs():Long
+    @JvmStatic external fun lightEnable(enabled:Boolean)
+    @JvmStatic external fun lightRead(dst:FloatArray):Int
     @JvmStatic external fun tapRead(dst: FloatArray, frames: Int, endFrame: LongArray?): Int
     @JvmStatic external fun busCapture(enabled: Boolean)
     @JvmStatic external fun busRead(bus: Int, dst: FloatArray, frames: Int, cursor: LongArray): Int

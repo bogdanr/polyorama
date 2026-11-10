@@ -10,6 +10,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <pthread.h>
+#include <stdatomic.h>
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL: " __VA_ARGS__); printf("\n"); } } while (0)
@@ -284,7 +286,101 @@ static int hit_shape_test(void){
     CHECK(bright>1e-5 && dark<bright*.5,"drum filter ineffective: %g -> %g",bright,dark);
     printf("drum shaping: tail %.6f -> %.6f, filter %.6f -> %.6f\n",original,short_hit,bright,dark);return fails?1:0;
 }
+/* A visual reader may stall arbitrarily; the audio producer never waits for it. */
+static _Atomic int reader_stop;
+static void *slow_light_reader(void *unused) {
+    (void)unused;float values[4*3*65];
+    while(!atomic_load(&reader_stop)) {
+        pse_light_read(values,4*3*65);
+        struct timespec pause={0,2000000};nanosleep(&pause,NULL);
+    }
+    return NULL;
+}
+static int light_reader_test(void) {
+    static int16_t reference[9600*2];pthread_t reader;
+    for(int pass=0;pass<2;pass++) {
+        start(512,64,0);pse_light_enable(1);atomic_store(&reader_stop,0);
+        if(pass)pthread_create(&reader,NULL,slow_light_reader,NULL);
+        pse_send("i20iv1K0y4Zi20n60l0.8Z");
+        for(int i=0;i<40;i++) {
+            pse_render(buf,9600);
+            if(i==0){if(!pass)memcpy(reference,buf,sizeof reference);else CHECK(memcmp(reference,buf,sizeof reference)==0,"concurrent visual reader changed PCM");}
+        }
+        CHECK(pse_clock_ms()>=8000,"slow visual reader stalled audio clock");
+        if(pass){atomic_store(&reader_stop,1);pthread_join(reader,NULL);}
+        pse_light_enable(0);pse_stop();
+    }
+    printf("slow visual reader: %s\n",fails?"FAILED":"independent audio clock and sample-identical PCM");return fails?1:0;
+}
+/* Passive observations must be sample-identical, never redirect/mute routing, and observe live buses. */
+static int light_test(void) {
+    static int16_t reference[9600*2];float light[4*3*65];
+    for(int pass=0;pass<2;pass++) {
+        start(512,64,0);pse_light_enable(pass);
+        pse_send("i20iv1K0y4Zi20v0F10000,0,0,0,0,0,0A5,1,20,0.8,100,0Zi20n60l0.8Z");
+        pse_render(buf,9600);
+        if(!pass)memcpy(reference,buf,sizeof reference);
+        else {
+            CHECK(memcmp(reference,buf,sizeof reference)==0,"light observation changed rendered PCM");
+            CHECK(pse_light_read(light,4*3*65)==4*3*65,"light snapshot unavailable");
+            CHECK(light[0]>0 && light[65]>0 && light[130]>0,"missing source/filter/output stage");
+            CHECK(pse_light_read(light,10)==0,"short light buffer was accepted");
+            CHECK(rms(buf,9600)>.001,"light analysis redirected local audio");
+            pse_bus_capture(1);pse_render(buf,9600);pse_render(buf,9600);
+            CHECK(rms(buf,9600)<.0001,"light analysis undid room routing");
+            CHECK(pse_light_read(light,4*3*65)>0 && light[130]>0,"routing hides observation");
+            pse_bus_capture(0);pse_send("i20n60l0Zi24iv1K7y8Zi24n72l0.8Z");pse_render(buf,9600);
+            CHECK(pse_light_read(light,4*3*65)>0 && light[130]>0,"live voices missing from observation");
+        }
+        pse_light_enable(0);pse_stop();
+    }
+    printf("passive light observation: %s\n",fails?"FAILED":"sample-identical PCM, independent routing and live voices");return fails?1:0;
+}
+static int output_mute_test(void) {
+    float light[4*3*65], stem[512], tap[512];int64_t cursor=-1;
+    start(512,64,0);pse_light_enable(1);pse_bus_capture(0);
+    pse_send("i20iv1K0y4Zi20v0F10000,0,0,0,0,0,0A5,1,20,0.8,100,0Zi20n60l0.8Z");
+    pse_render(buf,2400);pse_output_mute(1);uint64_t before=pse_clock_ms();pse_render(buf,4800);
+    CHECK(pse_output_muted() && rms(buf,4800)==0,"diagnostic mute leaks mixed PCM");
+    CHECK(pse_clock_ms()>before,"mute stopped synthesis clock");
+    pse_tap_read(tap,512,NULL);double energy=0;for(int i=0;i<512;i++)energy+=tap[i]*tap[i];
+    CHECK(energy>0,"mute destroyed analysis tap");
+    pse_bus_capture(1);pse_render(buf,1024);
+    int n=pse_bus_read(4,stem,512,&cursor);energy=0;for(int i=0;i<n;i++)energy+=stem[i]*stem[i];
+    CHECK(n>0 && energy==0,"diagnostic mute leaks routed stems");
+    pse_light_read(light,4*3*65);CHECK(light[0]>0,"mute destroyed visual source observation");
+    CHECK(pse_light_silence_ms()<50,"output gate hid live energy from idle tracking");
+    pse_output_mute(0);pse_bus_capture(0);pse_render(buf,4800);
+    CHECK(rms(buf,4800)>0,"unmute did not restore output");pse_light_enable(0);pse_stop();
+    printf("diagnostic output gate: %s\n",fails?"FAILED":"silent PCM/stems, live synthesis and observations");return fails?1:0;
+}
+/* Host/device diagnostic: report callback costs; no output, no acceptance threshold. */
+static int compare_double(const void *a,const void *b) {double x=*(const double*)a,y=*(const double*)b;return (x>y)-(x<y);}
+static int light_bench(void) {
+    static double costs[8000];
+    for(int enabled=0;enabled<2;enabled++) {
+        start(512,64,0);pse_light_enable(enabled);
+        pse_send("i20iv4K4y4Zi20n48l0.7Zi20n55l0.7Zi20n60l0.7Zi20n64l0.7Z");pse_render(buf,4800);
+        double begin=now_s();
+        for(int i=0;i<8000;i++){double t=now_s();pse_render(buf,AMY_BLOCK_SIZE);costs[i]=(now_s()-t)*1e6;}
+        double elapsed=now_s()-begin;qsort(costs,8000,sizeof(double),compare_double);
+        printf("{\"analysis\":%d,\"block_frames\":%d,\"total_ms\":%.3f,\"median_us\":%.3f,\"p95_us\":%.3f,\"p99_us\":%.3f,\"max_us\":%.3f}\n",enabled,AMY_BLOCK_SIZE,elapsed*1000,costs[4000],costs[7600],costs[7920],costs[7999]);
+        pse_light_enable(0);pse_stop();
+    }return 0;
+}
+static int light_fixture(void) {
+    float values[4*3*65];start(512,64,0);pse_light_enable(1);
+    pse_send("i21iv1K4y5Zi21v0F6000,0,0,0,0,0,0A5,1,20,0.8,100,0Zi21n48l0.8Z");pse_render(buf,9600);
+    if(pse_light_read(values,4*3*65)!=4*3*65)return 1;
+    printf("{\"source\":\"native_enveloped\",\"stages\":[");
+    for(int p=0;p<4;p++){printf("%s[",p?",":"");for(int stage=0;stage<3;stage++){
+        int base=(p*3+stage)*65;printf("%s{\"rms\":%.6f,\"wave\":[",stage?",":"",values[base]);
+        for(int i=0;i<64;i++)printf("%s%.6f",i?",":"",values[base+1+i]);printf("]}");
+    }printf("]");}printf("]}\n");pse_stop();return 0;
+}
 int main(int argc, char **argv) {
+    if(argc>1 && !strcmp(argv[1],"light-bench"))return light_bench();
+    if(argc>1 && !strcmp(argv[1],"light-fixture"))return light_fixture();
     if (argc > 2 && !strcmp(argv[1], "score")) return score_test(argv[2]);
     if (argc > 1 && !strcmp(argv[1], "bench")) return bench();
 #ifdef __ANDROID__
@@ -295,5 +391,5 @@ int main(int argc, char **argv) {
         return live(argc > 2 ? atoi(argv[2]) : 5, vel);
     }
 #endif
-    int r=test();r|=stems_test();r|=hit_shape_test();return glide_test() || r;
+    int r=test();r|=output_mute_test();r|=light_test();r|=light_reader_test();r|=stems_test();r|=hit_shape_test();return glide_test() || r;
 }

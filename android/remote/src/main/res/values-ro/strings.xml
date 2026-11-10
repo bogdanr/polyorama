@@ -411,4 +411,32 @@
     <string name="lib_entity_here">Acum e pe %1$s</string>
     <string name="lib_entity_summon_on">Cheamă-l pe %1$s</string>
     <string name="lib_entity_dismiss">Trimite-l înapoi</string>
+
+    <string name="instrument_light_show">Vizualizare</string>
+    <string name="instrument_light_spectacle">Spectacol</string>
+    <string name="instrument_light_explore">Explorare</string>
+    <string name="instrument_light_pin">Fixează instrumentul</string>
+    <string name="instrument_light_back">Instrument</string>
+    <string name="instrument_light_source">Sursă</string>
+    <string name="instrument_light_effects">Efecte</string>
+    <string name="instrument_light_space">Spațiu</string>
+    <string name="instrument_light_observed">Sunet în timp real</string>
+    <string name="instrument_light_conceptual">Model al sunetului</string>
+    <string name="instrument_light_percussion">Percuție din sample-uri</string>
+    <string name="instrument_light_sample">Instrument din sample-uri</string>
+    <string name="instrument_light_fm">Sinteză FM</string>
+    <string name="instrument_light_synthesis">Sinteză</string>
+    <string name="instrument_light_unavailable">Vizualizarea nu a putut porni. Controalele instrumentului sunt disponibile.</string>
+    <string name="instrument_visual_toggle">Comută vizualizarea</string>
+    <string name="instrument_light_shaping">Modelare</string>
+    <string name="instrument_light_journey">Traseu</string>
+    <string name="instrument_journey_shaping">Modelare</string>
+    <string name="instrument_journey_space">Spațiu</string>
+    <string name="instrument_journey_model">Model de preset · note live · ieșire măsurată</string>
+    <string name="instrument_journey_held">Menținut</string>
+    <string name="instrument_journey_release">Eliberare</string>
+    <string name="instrument_journey_harmonics">Armonicele presetului</string>
+    <string name="instrument_journey_native">Ieșire măsurată</string>
+    <string name="instrument_journey_unavailable">Fără măsurătoare</string>
+    <string name="instrument_journey_drag">Glisează pe inele pentru a modela sunetul.</string>
 </resources>

@@ -8,6 +8,9 @@ plugins {
 // owns the lamp/guard, so it must never run on a phone (Projector.isProjector refuses to).
 // The portable instrument also runs AMY locally on 32-bit and 64-bit ARM phones.
 android {
+    testOptions.unitTests.all {
+        it.systemProperty("instrument.webRoot",project(":agent").file("src/main/assets/web/instrument").absolutePath)
+    }
     namespace = "io.github.bogdanr.polyorama.remote"
     compileSdk = 34
 
@@ -54,12 +57,17 @@ dependencies {
 // One handwritten instrument UI, bundled for offline use; no room downloads at runtime.
 val instrumentAssets = layout.buildDirectory.dir("generated/instrumentAssets")
 val bundleInstrument by tasks.registering {
+    dependsOn(":musicviz:signalAtlas")
     inputs.dir(project(":agent").file("src/main/assets/web/instrument"))
     inputs.files(file("src/main/res/values/strings.xml"), file("src/main/res/values-ro/strings.xml"))
+    inputs.file(project(":musicviz").layout.buildDirectory.file("generated/signal/assets/light/flow.js").get().asFile)
     outputs.dir(instrumentAssets)
     doLast {
         val out = instrumentAssets.get().asFile
         delete(out)
+        for (dir in listOf("instrument","instrument-preview"))copy {
+            from(project(":musicviz").layout.buildDirectory.file("generated/signal/assets/light/flow.js").get().asFile);into(out.resolve(dir))
+        }
         copy { from(project(":agent").file("src/main/assets/web/instrument")); into(out.resolve("instrument")) }
         copy { from(project(":agent").file("src/main/assets/web/instrument")); into(out.resolve("instrument-preview")) }
         fun quote(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\""

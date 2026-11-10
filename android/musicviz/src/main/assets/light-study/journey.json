@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "world": {
+    "width": 4800,
+    "height": 900,
+    "baseline": 450,
+    "stageWidth": 1600,
+    "stroke": 5
+  },
+  "palette": {
+    "signal": "#3fd8e8",
+    "second": "#ffb54a",
+    "text": "#d9d9d9",
+    "dim": "#6e6e6e",
+    "faint": "#2e2e2e",
+    "shape": "#a6e86b"
+  },
+  "stages": [
+    {
+      "name": "Sources",
+      "start": 0
+    },
+    {
+      "name": "Shaping",
+      "start": 1600
+    },
+    {
+      "name": "Space",
+      "start": 3200
+    }
+  ],
+  "nodes": {
+    "mix": 1200,
+    "envelopeStart": 1710,
+    "envelopeEnd": 2310,
+    "filter": 2770,
+    "drive": 3320,
+    "chorus": 3540,
+    "delay": 3740,
+    "reverb": 4400,
+    "out": 4750
+  },
+  "motion": {
+    "speed": 420,
+    "spacing": 800,
+    "reverbPoints": 180
+  },
+  "contract": "Preset geometry is explanatory. Note gates are live. Native stage levels and output traces are observations. A shared slow transport clock is visual only. Palette mirrors launcher/Design. Output waveform has a fixed x8 visual gain; RMS is unscaled.",
+  "observationGain": 8
+}

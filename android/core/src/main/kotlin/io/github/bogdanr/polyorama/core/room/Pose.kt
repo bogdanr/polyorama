@@ -7,7 +7,8 @@ import kotlin.math.sqrt
 
 /**
  * How a projector sits, from its tilt sensor (room plan v7, T1). Pure maths, no I/O: the agent
- * feeds it `/sys/devices/platform/prj343x/xyz_data` (the only sensor file it ever opens).
+ * feeds it `/sys/devices/platform/prj343x/xyz_data` (the only sensor file it reads, besides the chip's
+ * type once: `sensor_type`).
  *
  * Sensor frame (`NOTES-hardware.md`, "Tilt sensor"): the reading is the "up" direction in the
  * projector's own axes, about [ONE_G] counts for 1 g.
@@ -47,11 +48,23 @@ data class Pose(
 }
 
 /**
- * The one sensor file Polyorama ever opens, read only. Never `sensor_offset` (any write re-zeroes
+ * The sensor files Polyorama ever opens, read only: the reading, and the chip type once. Never `sensor_offset` (any write re-zeroes
  * the tilt sensor and breaks auto keystone, README "Firmware facts and safety"). RoomTest pins it.
  */
 object PoseSensor {
     const val PATH = "/sys/devices/platform/prj343x/xyz_data"
+    /** Which accelerometer the kernel found (read only, once): 3 = LSM6DSR, 4 = LSM6DSV (later HY450 boards). */
+    const val TYPE_PATH = "/sys/devices/platform/prj343x/sensor_type"
+    const val LSM6DSV = 4
+
+    /**
+     * A HY450 reading ([v], already in the HY300's axes) turned to what the LSM6DSR boards read. The
+     * LSM6DSV board (p2) reads 90° off: hung upside down and 10° down like p1 it read
+     * (-7694, -40, 1350) where p1 read (48, -1789, 8036) (2026-11-10): its x is our -z, its z our -y.
+     * The third axis follows (a turn, not a mirror). Other chips are left as they are.
+     */
+    fun chipAxes(type: Int?, v: DoubleArray): DoubleArray =
+        if (type == LSM6DSV) doubleArrayOf(v[1], -v[2], -v[0]) else v
     /** Readings: every [AWAKE_MS] while awake, every [SLEEP_MS] asleep. */
     const val AWAKE_MS = 500L
     const val SLEEP_MS = 5_000L

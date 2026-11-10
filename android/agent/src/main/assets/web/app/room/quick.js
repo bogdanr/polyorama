@@ -1,5 +1,5 @@
 import { html, useState, useEffect, useRef, useCallback } from '../../vendor/preact-htm.js'
-import { api, post, postBackground, pinPath } from '../core/api.js'
+import { api, post, postBackground, pinPath, on, q } from '../core/api.js'
 import { Sec } from '../core/controls.js'
 import { t } from '../core/i18n.js'
 import { Seg, accentVar } from '../core/ui.js'
@@ -234,6 +234,31 @@ function PictureHeight({ toast }) {
  * appears only when you overrode the sensor (tap = automatic again). The "detect" switch is not
  * here: moving a tile already overrides the sensor; it lives in Settings and Home Assistant.
  */
+/**
+ * "Upside down" beside Turn (owner 2026-11-09): Turn rotates our picture by 90°; a projector hung from the
+ * ceiling needs the panel itself turned, so every app on it is the right way up. Toggles the unit's
+ * `mirror` setting front <-> ceiling (rear <-> rear_ceiling); hidden when the projector can't say.
+ */
+function UpsideDown({ unit, online, busy }) {
+  const [m, setM] = useState(null), [work, setWork] = useState(false), [err, setErr] = useState('')
+  useEffect(() => {
+    if (!online) return
+    let live = true
+    api(on(unit, '/api/projector')).then(r => { if (live) setM(r?.mirror ?? null) }).catch(() => {})
+    return () => { live = false }
+  }, [unit, online])
+  if (!m) return null
+  const up = m === 'ceiling' || m === 'rear_ceiling'
+  const want = m === 'front' ? 'ceiling' : m === 'ceiling' ? 'front' : m === 'rear' ? 'rear_ceiling' : 'rear'
+  const flip = async () => {
+    setWork(true); setErr('')
+    try { const r = await post(on(unit, '/api/settings?' + q({ mirror: want }))); if (r?.error) throw new Error(r.error); setM(want) }
+    catch (e) { setErr(e.message) } finally { setWork(false) }
+  }
+  return html`<button class=${'btn small' + (up ? ' on' : '')} aria-pressed=${up} title=${err || t('room_upside_hint')} disabled=${busy || work} onClick=${flip}>
+    <span class=${'turnicon flipicon' + (up ? ' u' : '')} />${t('room_upside')}</button>`
+}
+
 export function RoomDetails({ p, name, busy, edit }) {
   const vertical = p.rotation === 90 || p.rotation === 270
   const det = p.detected
@@ -250,6 +275,7 @@ export function RoomDetails({ p, name, busy, edit }) {
     <details class="setupdimensions"><summary>${t('setup_dimensions')}</summary><div class="row">
     <button class="btn small" disabled=${busy} onClick=${() => edit({ op: 'rotate', unit: p.unit_id })}>
       <span class=${'turnicon' + (vertical ? ' v' : '')} />${t('room_turn')}</button>
+    <${UpsideDown} unit=${p.unit_id} online=${p.online} busy=${busy} />
     <label class="roomwidth" title=${t('room_width_hint')}>${t('room_width')}
       <input type="number" min="0" max="1000" step="1" placeholder="—" value=${p.width_cm || ''} disabled=${busy}
         onChange=${e => { const v = Math.max(0, Math.min(1000, Math.round(+e.target.value || 0))); if (v !== (p.width_cm || 0)) edit({ op: 'width', unit: p.unit_id, width_cm: String(v) }) }} /> cm</label>

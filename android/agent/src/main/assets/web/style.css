@@ -517,6 +517,9 @@ h2 .seg { font-size: 14px; font-weight: 400; }
 .turnicon { display: inline-block; width: 18px; height: 11px; border: 2px solid currentColor; border-radius: 3px; margin-right: 8px;
   vertical-align: -1px; transition: transform .22s; }
 .turnicon.v { transform: rotate(90deg); }
+/* Upside down: a bar marks the picture's top edge, which drops to the bottom when the panel is turned. */
+.turnicon.u { transform: rotate(180deg); }
+.flipicon { border-top-width: 4px; }
 @media (prefers-reduced-motion: reduce) { .roomboard .proj, .turnicon { transition: none; } }
 
 /* ---- Room, Advanced (room plan v8/v9) ---- */

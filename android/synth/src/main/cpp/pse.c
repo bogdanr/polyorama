@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <math.h>
 
 #define QBYTES (64 * 1024)          /* pending wire/MIDI bytes */
 #define Q_WIRE 0
@@ -37,9 +38,79 @@ static _Atomic uint32_t bus_ring[4][BUS_RING];
 static _Atomic int64_t bus_written[4];
 static _Atomic int bus_capture;
 
+/* Light analysis is passive. Separate storage and enable flag from room redirect/capture.
+ * One render core on Android/host AMY; no allocation, JNI, locks or network on this path.
+ * Source tap is AFTER native envelopes, BEFORE the root filter/drive. */
+#define LIGHT_RING 1024
+#define LIGHT_POINTS 64
+static _Atomic int light_enabled;
+static float light_scratch[4][3][AMY_BLOCK_SIZE];
+/* Keep only display points; accumulate RMS uniformly per audio block instead of
+ * rescanning twelve 1024-sample windows in one callback. No reader handshake. */
+static float light_history[4][3][LIGHT_POINTS];
+static double light_energy[4][3];
+static unsigned light_cursor;
+static _Atomic uint32_t light_values[4 * 3 * (LIGHT_POINTS + 1)];
+static _Atomic unsigned light_sequence;
+static _Atomic uint64_t light_last_sound_ms;
+extern void (*amy_light_observer)(uint16_t, uint8_t, const SAMPLE*, uint16_t);
+
+void pse_light_enable(int enabled) {
+    if(enabled)atomic_store(&light_last_sound_ms,pse_clock_ms());
+    atomic_store(&light_enabled, enabled != 0);
+}
+uint64_t pse_light_silence_ms(void) {
+    uint64_t now=pse_clock_ms(),last=atomic_load(&light_last_sound_ms);
+    return now>=last?now-last:0;
+}
+static void observe_light(uint16_t bus, uint8_t stage, const SAMPLE *buf, uint16_t len) {
+    if (bus < 4 || bus > 11 || stage > 1 || !atomic_load_explicit(&light_enabled,memory_order_relaxed)) return;
+    float *dst=light_scratch[(bus-4)%4][stage];
+    for(int i=0;i<len;++i) dst[i]+=S2F(buf[i]);
+}
+static void light_publish(void) {
+    if(!atomic_load_explicit(&light_enabled,memory_order_relaxed))return;
+    for(int p=0;p<4;++p)for(int st=0;st<3;++st) {
+        const float *samples=light_scratch[p][st];double sum=0;
+        for(int i=0;i<AMY_BLOCK_SIZE;++i)sum+=(double)samples[i]*samples[i];
+        light_energy[p][st]+=sum;
+        for(int i=0;i<AMY_BLOCK_SIZE;i+=LIGHT_RING/LIGHT_POINTS)
+            light_history[p][st][((light_cursor+i)/(LIGHT_RING/LIGHT_POINTS))&(LIGHT_POINTS-1)]=samples[i];
+    }
+    light_cursor+=AMY_BLOCK_SIZE;
+    /* Publish every 8 blocks (~21 ms). Readers get independent, bounded snapshots. */
+    if(light_cursor % LIGHT_RING)return;
+    atomic_fetch_add_explicit(&light_sequence,1,memory_order_acq_rel);
+    for(int p=0;p<4;++p)for(int st=0;st<3;++st) {
+        float values[LIGHT_POINTS+1];
+        values[0]=(float)sqrt(light_energy[p][st]/LIGHT_RING);
+        light_energy[p][st]=0;
+        if(st==2 && values[0]>.00001f)atomic_store_explicit(&light_last_sound_ms,pse_clock_ms(),memory_order_relaxed);
+        for(int i=0;i<LIGHT_POINTS;++i)values[i+1]=light_history[p][st][i];
+        for(int i=0;i<=LIGHT_POINTS;++i) { uint32_t bits;memcpy(&bits,&values[i],sizeof bits);atomic_store_explicit(&light_values[(p*3+st)*(LIGHT_POINTS+1)+i],bits,memory_order_relaxed); }
+    }
+    atomic_fetch_add_explicit(&light_sequence,1,memory_order_release);
+}
+int pse_light_read(float *dst,int count) {
+    const int n=4*3*(LIGHT_POINTS+1);
+    if(count<n || !dst || !atomic_load(&light_enabled))return 0;
+    for(int tries=0;tries<3;++tries) {
+        unsigned before=atomic_load_explicit(&light_sequence,memory_order_acquire);if(before&1)continue;
+        for(int i=0;i<n;++i) { uint32_t bits=atomic_load_explicit(&light_values[i],memory_order_relaxed);memcpy(&dst[i],&bits,sizeof bits); }
+        if(before==atomic_load_explicit(&light_sequence,memory_order_acquire))return n;
+    }
+    return 0;
+}
+
+
 void pse_bus_capture(int enabled) { atomic_store(&bus_capture, enabled != 0); }
 
 static void capture_bus(uint16_t bus, SAMPLE *buf, uint16_t len) {
+    if(bus>=4 && bus<=11 && atomic_load_explicit(&light_enabled,memory_order_relaxed)) {
+        float *dst=light_scratch[(bus-4)%4][2];
+        float scale=0.1f*amy_global.volume[bus]/AMY_NCHANS;
+        for(int i=0;i<len;++i)for(int c=0;c<AMY_NCHANS;++c)dst[i]+=scale*S2F(buf[i+c*len]);
+    }
     if (bus < 4 || bus > 7 || !atomic_load_explicit(&bus_capture, memory_order_relaxed)) return;
     int b = bus - 4;
     int64_t w = atomic_load_explicit(&bus_written[b], memory_order_relaxed);
@@ -55,6 +126,11 @@ static void capture_bus(uint16_t bus, SAMPLE *buf, uint16_t len) {
     memset(buf, 0, sizeof(SAMPLE) * len * AMY_NCHANS);
 }
 
+/* Diagnostic output gate: synthesis, clocks and analysis stay live. */
+static _Atomic int output_muted;
+void pse_output_mute(int enabled) { atomic_store(&output_muted, enabled != 0); }
+int pse_output_muted(void) { return atomic_load(&output_muted); }
+
 int pse_bus_read(int bus, float *dst, int frames, int64_t *cursor) {
     if (bus < 4 || bus > 7 || frames <= 0 || !cursor || !dst) return 0;
     int b = bus - 4;
@@ -67,6 +143,7 @@ int pse_bus_read(int bus, float *dst, int frames, int64_t *cursor) {
         memcpy(&dst[i], &bits, sizeof bits);
     }
     *cursor = at+n;
+    if (pse_output_muted()) memset(dst, 0, (size_t)n * sizeof(float));
     return n;
 }
 
@@ -194,7 +271,9 @@ static void q_drain(void) {
 static void render_block(void) {
     q_drain();
     int64_t t0 = mono_ns();
+    if(atomic_load_explicit(&light_enabled,memory_order_relaxed))memset(light_scratch,0,sizeof light_scratch);
     int16_t *b = amy_simple_fill_buffer();
+    light_publish();
     double dt = (double)(mono_ns() - t0);
     double block_ns = 1e9 * AMY_BLOCK_SIZE / AMY_SAMPLE_RATE;
     double load = dt / block_ns;
@@ -231,6 +310,7 @@ int pse_render(int16_t *out, int frames) {
         left_pos += n;
         done += n;
     }
+    if (pse_output_muted()) memset(out, 0, sizeof(int16_t) * 2 * (size_t)frames);
     atomic_fetch_add(&st_frames, (uint64_t)frames);
     return frames;
 }
@@ -346,7 +426,11 @@ int pse_start(const pse_config *cfg) {
     c.features.echo = cfg->echo ? 1 : 0;
     c.features.default_synths = cfg->default_synths ? 1 : 0;
     c.features.startup_bleep = 0;
+    memset(light_scratch,0,sizeof light_scratch);memset(light_history,0,sizeof light_history);memset(light_energy,0,sizeof light_energy);light_cursor=0;
+    for(int i=0;i<4*3*(LIGHT_POINTS+1);++i)atomic_store(&light_values[i],0);
+    atomic_store(&light_sequence,0);
     c.amy_external_bus_postprocess_hook = capture_bus;
+    amy_light_observer = observe_light;
     for (int b=0; b<4; ++b) atomic_store(&bus_written[b], 0);
     /* Four instrument buses (4..7), isolated from existing apps on 0..3. */
     c.max_buses = 12;

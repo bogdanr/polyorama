@@ -113,7 +113,8 @@ export function AutoAlign({ unit, toast, onDone, compact = false, inline = false
     try {
       const r = await post(on(unit, '/api/align/auto?' + q({ apply: 1 })))
       if (r?.error) throw new Error(r.error)
-      toast(t('pj_align_done', `${fmt(r.after.width_m, 2)} × ${fmt(r.after.height_m, 2)} m`)); onDone?.()
+      // Without a Kinect the projector's own camera keystone squares it: no size measured then.
+      toast(r.after ? t('pj_align_done', `${fmt(r.after.width_m, 2)} × ${fmt(r.after.height_m, 2)} m`) : t('pj_align_done_cam')); onDone?.()
     } catch (e) { toast(e.message, true) } finally { setBusy(false) }
   }
   const why = st && !st.available ? (st.why_not === 'needs the Kinect for now' ? t('pj_align_kinect') : st.why_not === 'no projector camera' ? t('pj_align_nocam') : st.why_not) : null
@@ -149,6 +150,8 @@ function AlignResult({ unit, tick, flat = false, byHand = false }) {
   if (!r || r.error) return flat ? html`<span>${t(byHand ? 'ps_by_hand' : 'ps_not_measured')}</span><small>${t(byHand ? 'ps_by_hand_hint' : 'ps_not_measured_hint')}</small>` : html`<p class="muted">${t('pj_align_none')}</p>`
   const when = r.at ? new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
   // Applied: the picture it made; measured only: the picture as it was.
+  // The projector's own camera keystone (no Kinect) squares the picture without measuring its size.
+  if (!r.after && !r.before) return html`<div class="pjresult"><p class="muted small">${t('pj_align_done_cam')} · ${t('pj_align_applied', when)}</p></div>`
   const s = r.applied ? r.after : { ...r.before, aspect: r.before.width_m / r.before.height_m }
   return html`<div class="pjresult">
     <p class="pjsize">${fmt(s.width_m, 2)} × ${fmt(s.height_m, 2)} m <span class="muted">· ${fmt(s.aspect, 2)}</span></p>

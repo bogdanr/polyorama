@@ -41,3 +41,14 @@ dependencies {
     // ThermalPolicy / FramePacer (pure Kotlin): hy300-build :musicviz:testDebugUnitTest
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit:1.9.24")
 }
+
+// Offline standalone bundle of the same accepted vector scene; generated output stays on DATA.
+val signalAssets=layout.buildDirectory.dir("generated/signal/assets")
+val signalAtlas=tasks.register<Exec>("signalAtlas") {
+    inputs.dir(layout.projectDirectory.dir("src/main/assets/light-study"))
+    inputs.files(rootProject.file("tools/build_signal_atlas.py"),rootProject.file("web-preview/study_catalog.py"),rootProject.file("third_party/amy/src/patches.h"),rootProject.file("third_party/amy/src/pcm_tiny.h"),rootProject.file("third_party/amy/src/pcm_samples_tiny.h"))
+    outputs.dir(signalAssets)
+    commandLine("python3","-B",rootProject.file("tools/build_signal_atlas.py"),"--out",signalAssets.get().dir("light").asFile)
+}
+android.sourceSets["main"].assets.srcDir(signalAssets)
+tasks.named("preBuild").configure { dependsOn(signalAtlas) }

@@ -71,6 +71,9 @@ assert s.count(old) == 1, "AMY all_notes_off moved upstream; update this patch"
 open(p, "w").write(s.replace(old, new))
 EOF
 
+# HY300 PATCH: read-only pre/post-filter observation for instrument light-flow visuals.
+patch -d "$tp/amy" -p1 < "$here/tools/patches/amy-light-observer.patch"
+
 # --- projectM ---------------------------------------------------------------------------------
 fetch projectm https://github.com/projectM-visualizer/projectm "$PROJECTM_PIN"
 git -C "$work/projectm" submodule update -q --init

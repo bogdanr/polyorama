@@ -67,6 +67,17 @@ object TvSystem {
         }.onFailure { fwError = "getInstance: ${it.javaClass.simpleName}: ${it.message}" }.getOrNull()
     }
 
+    /** The vendor's secure storage (tvserver; survives a factory reset of the settings): null = unreadable. */
+    fun secureKey(ctx: Context, key: String): String? = runCatching {
+        val m = fwManager(ctx) ?: return null
+        m.javaClass.getMethod("getSecureStorageKey", String::class.java).invoke(m, key) as String?
+    }.getOrNull()
+
+    fun setSecureKey(ctx: Context, key: String, v: String): Boolean = runCatching {
+        val m = fwManager(ctx) ?: return false
+        m.javaClass.getMethod("setSecureStorageKey", String::class.java, String::class.java).invoke(m, key, v) as Boolean
+    }.getOrDefault(false)
+
     private fun fwEnumValue(v: Int): Any? {
         val e = fwEnum ?: return null
         val field = FW_FIELDS[v] ?: return null

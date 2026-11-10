@@ -300,6 +300,7 @@ class RoomTest {
     fun onlyTheXyzFileIsEverOpened() {
         assertEquals("/sys/devices/platform/prj343x/xyz_data", PoseSensor.PATH)
         assertFalse("sensor_offset" in PoseSensor.PATH)
+        assertEquals("/sys/devices/platform/prj343x/sensor_type", PoseSensor.TYPE_PATH)
         // No app code names the sensor directory itself (outside comments): the one path above
         // is the only way in. The test runs in android/core; the agent's sources are next to it.
         val roots = listOf("src/main", "../agent/src/main").map { java.io.File(it) }.filter { it.isDirectory }
@@ -307,6 +308,20 @@ class RoomTest {
         val offenders = roots.flatMap { r -> r.walk().filter { it.isFile && it.extension == "kt" && it.name != "Pose.kt" }.toList() }
             .filter { f -> f.readLines().any { l -> val code = l.substringBefore("//").trim(); !code.startsWith("*") && "prj343x" in code } }
         assertEquals(emptyList(), offenders.map { it.path })
+    }
+
+    @Test
+    fun lsm6dsvBoardReadsLikeTheOthers() {
+        // p1 (LSM6DSR) and p2 (LSM6DSV) hung the same way, upside down and ~10° down (2026-11-10).
+        val p1 = doubleArrayOf(48.0, -1789.0, 8036.0)
+        val p2 = PoseSensor.chipAxes(PoseSensor.LSM6DSV, doubleArrayOf(-7694.0, -40.0, 1350.0))
+        assertEquals(Pose(Kind.WALL, 0, true), PoseClassifier.classify(p1[0], p1[1], p1[2]))
+        assertEquals(Pose(Kind.WALL, 0, true), PoseClassifier.classify(p2[0], p2[1], p2[2]))
+        val e = PoseClassifier.elevation(p2[0], p2[1], p2[2])
+        assertTrue(e < -8 && e > -11, "p2 elevation $e")
+        // Other chips untouched.
+        assertTrue(PoseSensor.chipAxes(3, p1).contentEquals(p1))
+        assertTrue(PoseSensor.chipAxes(null, p1).contentEquals(p1))
     }
 
     @Test

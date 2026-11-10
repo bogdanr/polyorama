@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Polyorama · Instrument</title><link rel="stylesheet" href="style.css"></head><body>
 <main id="instrument">
-<header class="masthead"><button id="soundButton" class="sound-title"><span id="partHeading"></span><small id="soundName"></small></button><button id="setupButton" class="output-badge"></button><button id="resetAll" data-t="reset_all" hidden></button><button id="menuButton" data-t="menu"></button></header>
+<header class="masthead"><button id="soundButton" class="sound-title"><span id="partHeading"></span><small id="soundName"></small></button><button id="setupButton" class="output-badge"></button><button id="resetAll" data-t="reset_all" hidden></button><button id="lightButton" data-t="light_show"></button><button id="menuButton" data-t="menu"></button></header>
 <div class="session-status"><span id="connectionState"></span><button id="reconnect" data-t="retry" hidden></button><a id="loginLink" data-t="login_required" hidden></a></div><nav id="parts"></nav><div class="workspace-nav"><nav id="views"></nav><div class="jam-actions"><button id="demoButton" data-t="demo_jams"></button><button id="touchToggle" data-t="touch_keys"></button></div></div>
 <div id="notice" role="status" aria-live="polite"></div>
 <div id="commandLegend" hidden role="status"></div><section class="deck"><div class="mix-strip"><div class="play-status"><div id="controllerStatus"></div><div id="soloSummary"></div></div><div id="mixControls"></div></div>
@@ -8,4 +8,9 @@
 <div class="pattern-strip" hidden><span data-t="patterns"></span><div id="patterns"></div><button id="copyPattern" data-t="copy_pattern"></button></div></section>
 <section class="playing" hidden><div class="playing-head"><span id="playingLabel"></span><div class="playing-options"><button id="octaveDown">−</button><span id="playRange"></span><button id="octaveUp">+</button><button id="surfaceMode"></button><label><span data-t="velocity"></span><input id="velocity" type="range" min=".05" max="1" step=".01" value=".8"></label></div></div><div id="keys"></div></section>
 <footer class="transport"><span id="position">1:1</span><button id="undo" data-t="undo"></button><button id="redo" data-t="redo"></button><button id="record" data-t="record"></button><button id="play" data-t="play"></button></footer>
-</main><div id="modal" hidden></div><script src="app.js"></script></body></html>
+</main><section id="lightPanel" class="light-panel" hidden aria-label="Polyorama">
+<canvas id="lightCanvas" role="img"></canvas>
+<div class="light-toolbar"><div class="light-modes"><button id="lightSpectacle" data-t="light_spectacle"></button><button id="lightExplore" data-t="light_explore"></button></div><button id="lightPin" data-t="light_pin"></button><button id="lightBack" data-t="light_back"></button></div>
+<nav class="light-pages" aria-label="Signal"><button data-light-stage="-1" data-t="light_journey"></button><button data-light-stage="0" data-t="light_source"></button><button data-light-stage="1" data-t="light_shaping"></button><button data-light-stage="2" data-t="light_effects"></button></nav>
+<div class="light-heading"><span id="lightPart"></span><small id="lightKind"></small></div><div id="lightStages"></div><div id="lightTruth"></div>
+</section><div id="modal" hidden></div><script src="flow.js"></script><script src="app.js"></script></body></html>

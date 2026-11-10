@@ -24,6 +24,12 @@ data class Clip(val notes: List<Note> = emptyList(), val motions: List<Motion> =
 data class Pattern(val bars: Int = 2, val clips: List<Clip> = List(4) { Clip() }) {
     init { require(bars in 1..8 && clips.size == 4) }
     val ticks get() = bars * BAR
+    // Patterns are immutable: a knob edit must not rebuild thousands of note tuples.
+    internal val wire:Map<String,Any?> by lazy {
+        mapOf("bars" to bars,"clips" to clips.map { c -> mapOf(
+            "notes" to c.notes.map { listOf(it.tick,it.length,it.pitch,it.velocity) },
+            "motions" to c.motions.map { listOf(it.tick,it.parameter.name.lowercase(),it.value) }) })
+    }
 }
 data class Part(val patch: Int, val muted: Boolean = false, val solo: Boolean = false,
     val parameters: Map<Parameter, Double> = emptyMap(), val unit: String = "",
@@ -53,13 +59,13 @@ data class Session(val name: String = "", val bpm: Int = 110, val grid: Int = 24
     fun noteTick(note: Note, pattern: Int): Int = if (grid == 0) note.tick % patterns[pattern].ticks
         else ((note.tick.toDouble() / grid).roundToInt() * grid) % patterns[pattern].ticks
 
-    fun json(): Map<String, Any?> = linkedMapOf("format" to "polyorama.instrument", "version" to 1,
+    private val wire:Map<String,Any?> by lazy { linkedMapOf("format" to "polyorama.instrument", "version" to 1,
         "name" to name, "bpm" to bpm, "grid" to grid, "visual" to visual,
         "parts" to parts.map { p -> mapOf("patch" to p.patch, "muted" to p.muted, "solo" to p.solo,
             "unit" to p.unit, "parameters" to p.parameters.mapKeys { it.key.name.lowercase() }) },
-        "patterns" to patterns.map { p -> mapOf("bars" to p.bars, "clips" to p.clips.map { c ->
-            mapOf("notes" to c.notes.map { listOf(it.tick, it.length, it.pitch, it.velocity) },
-                "motions" to c.motions.map { listOf(it.tick, it.parameter.name.lowercase(), it.value) }) }) })
+        "patterns" to patterns.map { it.wire }) }
+    fun json():Map<String,Any?> = wire
+
     fun encode() = MiniJson.write(json())
 
     companion object {
