@@ -1,0 +1,14 @@
+# Polyorama Provisioner: injected into init.rc by magiskinit (ramdisk overlay.d).
+# Starts polyorama_boot.sh as root once /data is up; see that script for what it does.
+# magiskinit replaces ${MAGISKTMP} with Magisk's tmpfs (/debug_ramdisk on Android 11+),
+# where it also copies overlay.d/sbin/*.
+
+service polyorama_boot /system/bin/sh ${MAGISKTMP}/polyorama_boot.sh ${MAGISKTMP}
+    user root
+    group root
+    seclabel u:r:magisk:s0
+    oneshot
+    disabled
+
+on post-fs-data
+    start polyorama_boot

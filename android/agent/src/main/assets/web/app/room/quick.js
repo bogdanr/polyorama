@@ -199,7 +199,8 @@ export function Room({ toast, mode = 'easy', embedded = false, homeId = 'local',
         return html`<div class=${cls} style=${style({ ...pos, '--c': accentVar((p.number ?? 1) - 1) })}
           onPointerDown=${e => down(e, p)} title=${name(p)}>
           <b>${p.number}</b>${k * 9 > 46 && html`<small>${name(p)}</small>`}
-          ${pinned && html`<i class="pin" title=${t('room_pinned')}><${Pin} /></i>`}</div>`
+          ${pinned && html`<i class=${'pin' + (p.detect ? ' tap' : '')} title=${t(p.detect ? 'room_pinned' : 'room_set_by_you')}
+            onPointerDown=${e => e.stopPropagation()} onClick=${e => { e.stopPropagation(); if (p.detect && !busy) edit({ op: 'unpin', unit: p.unit_id }) }}><${Pin} /></i>`}</div>`
       })}
       ${hint?.bar && html`<div class="dropbar" style=${style(hint.bar.w ? { ...px(hint.bar), height: 4, top: px(hint.bar).top - 2 } : { ...px(hint.bar), width: 4, left: px(hint.bar).left - 2 })} />`}
     </div>
@@ -265,10 +266,14 @@ export function RoomDetails({ p, name, busy, edit }) {
   // Pinned somewhere the sensor disagrees with: offer to follow it (one tap).
   const suggest = det && p.pin_kind && det.kind !== surfKind(p.surface) ? KIND_SURF[det.kind] : null
   const pinned = (p.pin_kind || p.pin_rotation) && p.detect
+  // Who chose where it points (ceiling-floor plan v1, CF6): the tilt sensor, or you.
+  const source = p.pin_kind || p.pin_rotation ? t('room_set_by_you') : det && p.detect ? t('room_auto') : ''
+  const overhead = surfKind(p.surface) !== 'wall'
   return html`<div class="roomsel" style=${'--c:' + accentVar((p.number ?? 1) - 1)}>
     <span class="roomnum">${p.number}</span>
     <div class="roomwho"><b>${name}</b><span class="muted">${t(SURF_KEY[p.surface])} · ${t(vertical ? 'room_vertical' : 'room_horizontal')}${p.online ? '' : ' · ' + t('room_offline')}</span></div>
-    ${pinned && !suggest && html`<button class="btn small" title=${t('room_pinned')} disabled=${busy} onClick=${() => edit({ op: 'unpin', unit: p.unit_id })}><${Pin} /></button>`}
+    ${(source || overhead) && html`<p class="roompoint muted">${t(SURF_KEY[p.surface])}${source ? ' · ' + source : ''}${overhead ? html`<br />${t('room_overhead_hint')}` : ''}</p>`}
+    ${pinned && !suggest && html`<button class="btn small" disabled=${busy} onClick=${() => edit({ op: 'unpin', unit: p.unit_id })}>${t('room_follow_sensor')}</button>`}
     ${suggest && html`<button class="btn small primary" disabled=${busy} onClick=${() => edit({ op: 'unpin', unit: p.unit_id })}>${t('room_suggest', t(SURF_KEY[suggest]))} ${t('room_suggest_ok')}</button>`}
     <label class="f">${t('setup_target')}<select aria-label=${t('setup_target')} value=${p.surface} disabled=${busy} onChange=${e => edit({ op: 'place', unit: p.unit_id, surface: e.target.value, row: 0, col: 0 })}>${Object.keys(SURF_KEY).map(s => html`<option value=${s}>${t(SURF_KEY[s])}</option>`)}</select></label>
     <div class="setuporder">${[['left','←'],['right','→'],['up','↑'],['down','↓']].map(([dir,label]) => html`<button class="btn small" aria-label=${t('setup_move_' + dir)} disabled=${busy} onClick=${() => edit({ op: 'move', unit: p.unit_id, dir })}>${label}</button>`)}</div>

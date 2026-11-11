@@ -78,6 +78,10 @@ class Lamp(private val svc: AgentService) {
     private var noListenerLogged = false
     /** Since when the launcher shows the "Lamp off" idle (black), -1 = not showing it. */
     @Volatile private var blackIdleSinceMs = -1L
+    /** Since when this wall is a ceiling or floor with nothing to show (CF4), -1 = it isn't. */
+    @Volatile private var surfaceDarkSinceMs = -1L
+    /** The lamp is off because of [surfaceDarkSinceMs]: a scene with a picture here relights it. */
+    @Volatile private var surfaceOff = false
     /** Why the lamp is as it is (status, HA, logs). */
     @Volatile var reason = "start"; private set
     @Volatile var decision: LampPolicy.Decision? = null; private set
@@ -142,7 +146,11 @@ class Lamp(private val svc: AgentService) {
     @Synchronized
     fun off(why: String, manual: Boolean): String {
         if (!svc.power.interactive) return "already off (standby)"
-        if (off) { if (manual) manualUntilMs = SystemClock.elapsedRealtime() + LampPolicy.MANUAL_HOLD_MS; return "already off" }
+        if (off) {
+            // A person's off over a dark surface's: it stays off when a scene with a picture here starts.
+            if (manual) { manualUntilMs = SystemClock.elapsedRealtime() + LampPolicy.MANUAL_HOLD_MS; surfaceOff = false }
+            return "already off"
+        }
         if (manual) tooHotToTurnOff()?.let { return note(it) }
         val t0 = SystemClock.elapsedRealtime()
         if (!svc.guard.turnLampOff(why)) return offFailed(manual, "refused: ${svc.guard.lastEvent}")
@@ -157,7 +165,7 @@ class Lamp(private val svc: AgentService) {
         offFails = 0
         offRetryAtMs = 0
         offSinceMs = SystemClock.elapsedRealtime()
-        if (manual) manualUntilMs = offSinceMs + LampPolicy.MANUAL_HOLD_MS
+        if (manual) { manualUntilMs = offSinceMs + LampPolicy.MANUAL_HOLD_MS; surfaceOff = false }
         reason = "off: $why"
         darken()
         poke.offer(Unit)
@@ -204,6 +212,7 @@ class Lamp(private val svc: AgentService) {
         LampOffActivity.dismiss()
         litSinceMs = SystemClock.elapsedRealtime()
         offSinceMs = -1
+        surfaceOff = false
         reason = "on: $why"
         poke.offer(Unit)
         return note(rc.fold({ "lamp on ($why): pq19 rc=$it after ${litSinceMs - now} ms, bl_power=${Sys.read(Sys.BL)}" },
@@ -217,6 +226,9 @@ class Lamp(private val svc: AgentService) {
     @Synchronized
     fun keyOn(source: String) {
         if (lit) { touch(source); return }
+        // A ceiling or floor with nothing to show stays dark: the remote drives the walls, and every
+        // key would light it for nothing (CF4). Leaving the scene relights it ([surfaceDark]).
+        if (surfaceOff && surfaceDarkSinceMs >= 0) { touch(source); return }
         on(source)
         thread(name = "lamp-key-all") {
             val (r, _) = io.github.bogdanr.polyorama.core.actions.Actions.resolve(io.github.bogdanr.polyorama.core.actions.Actions.WAKE, emptyMap())
@@ -350,7 +362,7 @@ class Lamp(private val svc: AgentService) {
         val room = room(now)
         val onArrival = LampPolicy.OnArrival.of(svc.settings.effective("presence_on"))
         if (arrival.update(room, now, manualUntilMs, capOff) && onArrival != LampPolicy.OnArrival.OFF && !lit &&
-            bootCheckUntil == 0L && !brightRoom(now)) {
+            bootCheckUntil == 0L && surfaceDarkSinceMs < 0 && !brightRoom(now)) {
             AgentLog.add("lamp: someone entered -> ${on("presence")}")
             if (onArrival == LampPolicy.OnArrival.LIGHT) {
                 val l = svc.cluster.view().state.light
@@ -369,6 +381,7 @@ class Lamp(private val svc: AgentService) {
         ))
         decision = d
         if (!d.off && now >= offRetryAtMs && blackIdleOff(now, room)) AgentLog.add("lamp idle off: ${off("idle: lamp off", manual = false)}")
+        surfaceStep(now)
         if (d.off && now >= offRetryAtMs) {
             val r = off(d.reason, manual = false)
             if (d.cap && off) { capOff = true; saveClocks(now) }
@@ -447,6 +460,37 @@ class Lamp(private val svc: AgentService) {
         if (playing) touchQuiet("playing $playingWhat")
     }
 
+    /**
+     * This wall is a ceiling or floor and the room's scene has no picture for it ([on] = true), or
+     * it has one / no scene runs any more (ceiling-floor plan v1, CF4). Any thread: the lamp loop
+     * acts on it ([surfaceStep]).
+     */
+    fun surfaceDark(on: Boolean) {
+        val was = surfaceDarkSinceMs >= 0
+        if (on == was) return
+        surfaceDarkSinceMs = if (on) SystemClock.elapsedRealtime() else -1L
+        AgentLog.add("lamp: ${if (on) "nothing to show on this surface" else "this surface has a picture"}")
+        poke.offer(Unit)
+    }
+
+    /** Dark surface: lamp off after the wait; a picture again: back on if that was why it was off. */
+    private fun surfaceStep(now: Long) {
+        val since = surfaceDarkSinceMs
+        if (since < 0) {
+            if (surfaceOff) {
+                surfaceOff = false
+                if (off && !capOff) AgentLog.add("lamp: a picture for this surface -> ${on("surface content")}")
+            }
+            return
+        }
+        // Lit for the heat (HotDark): the heat rule darkens it again once cool.
+        if (!lit || now < offRetryAtMs || reason == "on: hot") return
+        if (!LampPolicy.surfaceDarkOff(now, since, litSinceMs, manualUntilMs)) return
+        val r = off("nothing to show on this surface", manual = false)
+        if (off) surfaceOff = true
+        AgentLog.add("lamp surface off: $r")
+    }
+
     /** The launcher shows (or stopped showing) the idle view set to "Lamp off". */
     fun blackIdle(showing: Boolean) {
         if (!showing) blackIdleSinceMs = -1
@@ -515,6 +559,7 @@ class Lamp(private val svc: AgentService) {
             "dark" to Dark.level,
             "dark_resume_ms" to Dark.resumeMs.takeIf { it >= 0 },
             "fan_cooling" to fanCool.on,
+            "surface_dark" to (surfaceDarkSinceMs >= 0),
             "light" to svc.roomLight.json(),
         )
     }

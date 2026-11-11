@@ -49,11 +49,32 @@ class RoomTest {
     fun hysteresisKeepsAHighWallProjectorOnTheWall() {
         val g = PoseClassifier.ONE_G
         fun at(deg: Double) = doubleArrayOf(0.0, g * Math.sin(Math.toRadians(deg)), -g * Math.cos(Math.toRadians(deg)))
-        assertEquals(Kind.WALL, pose(at(50.0))!!.kind)
-        assertEquals(Kind.CEILING, pose(at(60.0))!!.kind)
-        // Once on the ceiling, 50° keeps it there; 40° brings it back.
-        assertEquals(Kind.CEILING, pose(at(50.0), ceiling)!!.kind)
-        assertEquals(Kind.WALL, pose(at(40.0), ceiling)!!.kind)
+        // Ceiling = within 30° of straight up (owner, 2026-11-11).
+        assertEquals(Kind.WALL, pose(at(55.0))!!.kind)
+        assertEquals(Kind.CEILING, pose(at(62.0))!!.kind)
+        // Once on the ceiling, 52° keeps it there; 48° brings it back.
+        assertEquals(Kind.CEILING, pose(at(52.0), ceiling)!!.kind)
+        assertEquals(Kind.WALL, pose(at(48.0), ceiling)!!.kind)
+        // The same for the floor.
+        assertEquals(Kind.WALL, pose(at(-55.0))!!.kind)
+        assertEquals(Kind.FLOOR, pose(at(-62.0))!!.kind)
+        assertEquals(Kind.FLOOR, pose(at(-52.0), floor)!!.kind)
+        assertEquals(Kind.WALL, pose(at(-48.0), floor)!!.kind)
+    }
+
+    @Test
+    fun leaningSidewaysStaysOnTheCeilingOrFloor() {
+        val g = PoseClassifier.ONE_G
+        // Lens 25° off vertical towards one side: up is mostly +y (-y for the floor), a little x.
+        val off = Math.toRadians(25.0)
+        for (side in listOf(1.0, -1.0)) {
+            assertEquals(Kind.CEILING, pose(doubleArrayOf(side * g * Math.sin(off), g * Math.cos(off), 0.0))!!.kind)
+            assertEquals(Kind.FLOOR, pose(doubleArrayOf(side * g * Math.sin(off), -g * Math.cos(off), 0.0))!!.kind)
+            // Leaning 25° and also turned on the lens axis (z part): still the ceiling.
+            assertEquals(Kind.CEILING, pose(doubleArrayOf(side * g * Math.sin(off) * 0.7, g * Math.cos(off), -g * Math.sin(off) * 0.7))!!.kind)
+        }
+        // 40° off vertical (elevation 50°) is a high wall projector, not the ceiling.
+        assertEquals(Kind.WALL, pose(doubleArrayOf(g * Math.sin(Math.toRadians(40.0)), g * Math.cos(Math.toRadians(40.0)), 0.0))!!.kind)
     }
 
     @Test

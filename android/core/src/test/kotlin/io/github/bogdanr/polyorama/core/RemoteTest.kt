@@ -185,26 +185,26 @@ class NavTest {
     }
 
     @Test
-    fun whileRunningLeftRightStepTheMoodAndUpDownChangeTheEnergy() {
+    fun whileRunningLeftRightNeverChangeTheSceneAndUpDownChangeTheEnergy() {
         val amb = Nav.idle(home, 0)
         assertEquals(Overlay.AMBIENT to false, amb.overlay to amb.menu)
-        val right = press(amb, Key.RIGHT)
-        assertEquals(Effect.Start("ghosts"), right.effect)
-        assertEquals(1, right.state.focusOn(calm))
-        assertEquals(Effect.Start("constellation"), press(amb, Key.LEFT).effect) // round the whole catalogue, never Apps
+        // Owner 2026-11-11: the scene changes only from the menu; alone, Left/Right do nothing.
+        assertFalse(press(amb, Key.RIGHT).changed)
+        assertNull(press(amb, Key.LEFT).effect)
+        val moonAlone = UiState(overlay = Overlay.SCENE, scene = "moon", menu = false).sanitized(layout)
+        assertFalse(press(moonAlone, Key.RIGHT).changed)
+        // The phone's / web UI's next and previous: the carousel, round the whole catalogue, never Apps.
+        fun next(id: String, d: Int = 1) = Nav.quietStep(
+            UiState(overlay = Overlay.SCENE, scene = id, menu = false).sanitized(layout), layout, d)
+        assertEquals("ghosts", Nav.quietStep(amb, layout, 1))
+        assertEquals("constellation", Nav.quietStep(amb, layout, -1))
         // Past the end of a mood: the next mood's first item.
-        val cem = UiState(overlay = Overlay.SCENE, scene = "cemetery", menu = false).sanitized(layout)
-        assertEquals(Effect.Start("gallery"), press(cem, Key.RIGHT).effect)
-        val gal = UiState(overlay = Overlay.SCENE, scene = "gallery", menu = false).sanitized(layout)
-        assertEquals(Effect.Start("jungle"), press(gal, Key.RIGHT).effect)
-        val jun = UiState(overlay = Overlay.SCENE, scene = "jungle", menu = false).sanitized(layout)
-        assertEquals(Effect.Start("varmints"), press(jun, Key.RIGHT).effect)
-        val varmints = UiState(overlay = Overlay.SCENE, scene = "varmints", menu = false).sanitized(layout)
+        assertEquals("gallery", next("cemetery"))
+        assertEquals("jungle", next("gallery"))
+        assertEquals("varmints", next("jungle"))
         // Unwind (an app with the headband, not a scene) ends the Calm row
-        assertEquals(Effect.Start("relax"), press(varmints, Key.RIGHT).effect)
-        val sun = UiState(overlay = Overlay.SCENE, scene = "sun", menu = false).sanitized(layout)
-        assertEquals(Effect.Start("relax"), press(sun, Key.LEFT).effect)
-        assertNull(press(amb, Key.RIGHT, repeat = 1).effect) // held: never runs through items
+        assertEquals("relax", next("varmints"))
+        assertEquals("relax", next("sun", -1))
         val up = press(amb, Key.UP)
         assertEquals(Effect.Start("sun"), up.effect)
         assertEquals(discover, up.state.page)
@@ -217,10 +217,33 @@ class NavTest {
     }
 
     @Test
+    fun whileRunningOnSeveralWallsLeftRightMoveTheRemoteToTheNeighbour() {
+        val all = listOf(0, 1, 2)
+        val moon = UiState(overlay = Overlay.SCENE, scene = "moon", menu = false, target = 1).sanitized(layout)
+        val left = press(moon, Key.LEFT, writer = 1, live = all)
+        assertNull(left.effect) // the scene keeps running
+        assertEquals(Triple(0, "moon", false), Triple(left.state.target, left.state.scene, left.state.menu))
+        assertEquals(2, press(moon, Key.RIGHT, writer = 1, live = all).state.target)
+        // The ends stop, a held key never moves it.
+        assertFalse(press(moon.copy(target = 0), Key.LEFT, writer = 0, live = all).changed)
+        assertFalse(press(moon.copy(target = 2), Key.RIGHT, writer = 2, live = all).changed)
+        assertFalse(press(moon, Key.RIGHT, repeat = 1, writer = 1, live = all).changed)
+        // Wall order is the room's reading order, not the projector number.
+        val placed = Nav.reduce(moon, Press(0, 0, Key.RIGHT, 0, ++t), layout, 1, all, order = listOf(2, 1, 0))
+        assertEquals(0, placed.state.target)
+        // The empty room (Travellers) too; the menu keeps Left/Right for its items.
+        assertEquals(0, press(Nav.idle(home.copy(target = 1), 1), Key.LEFT, writer = 1, live = all).state.target)
+        assertEquals(1, press(home.copy(target = 1), Key.LEFT, writer = 1, live = all).state.target)
+        // A scene's settings strip keeps its arrows.
+        val strip = UiState(overlay = Overlay.SCENE, scene = "moon", menu = false, target = 1, strip = 1).sanitized(layout)
+        assertEquals(1, press(strip, Key.LEFT, writer = 1, live = all).state.target)
+    }
+
+    @Test
     fun itemsThatCantRunAreSkippedWhileRunning() {
         val l = layout(off = setOf("ghosts"))
         val amb = Nav.idle(UiState().sanitized(l), 0)
-        assertEquals(Effect.Start("cemetery"), press(amb, Key.RIGHT, l = l).effect)
+        assertEquals("cemetery", Nav.quietStep(amb, l, 1))
     }
 
     @Test

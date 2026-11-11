@@ -727,8 +727,12 @@
     <string name="room_undo">Anulează</string>
     <string name="room_reset">De la capăt</string>
     <string name="room_done">Gata</string>
-    <string name="room_auto">Detectat</string>
+    <string name="room_auto">Din senzorul de înclinare</string>
     <string name="room_pinned">Ales de tine · atinge pentru automat</string>
+    <string name="room_pinned_hold">Ales de tine · ține apăsat Menu pentru automat</string>
+    <string name="room_set_by_you">Ales de tine</string>
+    <string name="room_follow_sensor">Urmează senzorul</string>
+    <string name="room_overhead_hint">Arată cerul sau solul pădurii în scenele care le au; altfel rămâne întuneric, cu lampa stinsă.</string>
     <string name="room_suggest">Bate acum spre %1$s?</string>
     <string name="room_suggest_ok">Da, mută-l</string>
     <string name="room_offline">offline</string>
@@ -736,7 +740,7 @@
     <string name="room_horizontal">Orizontal</string>
     <string name="room_vertical">Vertical</string>
     <string name="room_tag">%1$s · %2$s</string>
-    <string name="room_remote_hint">OK  următorul proiector    ◀ ▶ ▲ ▼  mută    Menu  rotește    Back  gata</string>
+    <string name="room_remote_hint">OK  următorul proiector    ◀ ▶ ▲ ▼  mută    Menu  rotește (ține: automat)    Back  gata</string>
     <string name="tile_room">Cameră</string>
 
     <!-- Settings redesign (web settings v2): one card per setting, auto-saved. -->
@@ -2141,7 +2145,7 @@
     <string name="setup_needs_alignment">Necesită aliniere</string>
     <string name="setup_aligned">Aliniat</string>
     <string name="setup_basic">Încă nealiniat</string>
-    <string name="setup_drag_hint">Trage fiecare proiector pe peretele spre care țintește</string>
+    <string name="setup_drag_hint">Trage fiecare proiector pe peretele spre care țintește. Cele îndreptate spre tavan sau podea ajung acolo singure.</string>
     <string name="setup_shares_wall">împarte peretele</string>
     <string name="nav_collapse">Restrânge meniul</string>
     <string name="nav_expand">Extinde meniul</string>

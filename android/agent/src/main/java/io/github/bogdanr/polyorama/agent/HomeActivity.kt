@@ -392,6 +392,48 @@ class HomeActivity : Activity(), Cluster.Listener {
         }
     }
 
+    // ---- The remote's wall (owner 2026-11-11) ----------------------------------------------------
+
+    private var markView: io.github.bogdanr.polyorama.agent.launcher.WallMarkView? = null
+    private var markShown = false
+
+    /** Show projector [wall]'s number in the top-left corner (fades in), or hide it (-1, fades out). */
+    private fun wallMark(wall: Int, immediate: Boolean = false) {
+        val old = markView
+        if (wall < 0) {
+            if (old == null || (!markShown && !immediate)) return
+            markShown = false
+            val drop = { try { if (old.isAttachedToWindow) windowManager.removeViewImmediate(old) } catch (e: Exception) { /* gone */ }
+                if (markView === old) markView = null }
+            if (immediate) { old.animate().cancel(); drop() } else old.fade(false) { handler.post { if (!markShown) drop() } }
+            return
+        }
+        val v = old ?: run {
+            val token = window.decorView.windowToken ?: return
+            val dw = window.decorView.width.takeIf { it > 0 } ?: 1920
+            val dh = window.decorView.height.takeIf { it > 0 } ?: 1080
+            val lp = WindowManager.LayoutParams(
+                (dw * io.github.bogdanr.polyorama.agent.launcher.WallMarkView.CW / Design.W).toInt(),
+                (dh * io.github.bogdanr.polyorama.agent.launcher.WallMarkView.CH / Design.H).toInt(),
+                WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                this.token = token
+                title = "Polyorama remote wall"
+                gravity = Gravity.TOP or Gravity.LEFT
+            }
+            val n = io.github.bogdanr.polyorama.agent.launcher.WallMarkView(this)
+            try { windowManager.addView(n, lp) } catch (e: Exception) { AgentLog.add("wall mark: ${e.message}"); return }
+            markView = n
+            n
+        }
+        v.number = wall + 1
+        v.color = Design.accent(wall)
+        if (!markShown) { markShown = true; v.fade(true) }
+    }
+
     /** OK / Back while the full card shows: hide it on every wall until the next drop (plan 3.5). */
     private fun netDismissKey(e: KeyEvent): Boolean {
         if (netWin != "full" || netView == null) return false
@@ -484,6 +526,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         bodyWindow(false)
         handler.removeCallbacks(netTick)
         netWindow(null, immediate = true)
+        wallMark(-1, immediate = true)
         scene.onPause()
         if (launchedExternal) cluster?.setOverlay(Overlay.EXTERNAL)
         super.onPause()
@@ -678,6 +721,9 @@ class HomeActivity : Activity(), Cluster.Listener {
             menu.visibility = View.INVISIBLE
         }
         netRender() // the menu may take the corner hint over (or give it back)
+        // The remote's wall shows its number in a corner while the menu is closed (owner 2026-11-11).
+        wallMark(if (clustered && activeMe && v.live.size > 1 && resumed && !isFinishing && !menuHere && !picking &&
+            !setupOn && !showStatus && !lightOn && sceneTrial == null && netWin != "corner:tl") me else -1)
 
         // Idle content where the menu isn't shown (or behind the "Ambient" tile).
         idle.wall = me

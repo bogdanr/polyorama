@@ -1,6 +1,6 @@
 {
   "id": "hy450",
-  "name": "HY450 / HY450 Max (Allwinner H726, sun50iw15p1, Android 14)",
+  "name": "HY450 / HY450 Max / HY350 Max (Allwinner H726, sun50iw15p1, Android 14)",
   "status": "provisional",
   "measured_on": "p4, 2026-10-20 — package list only from the vendor app drawer, not yet verified against pm list",
   "match": {
@@ -10,14 +10,29 @@
   },
   "slot_switch": "misc",
   "patch_running_slot": false,
+  "blank_spare_slot": "patch_running",
+  "recovery_stick": true,
   "notes": [
+    "Two kinds of units ship with this firmware: p4 has both slots populated (root",
+    "goes to the spare slot, u-boot falls back after 7 failed boots); the HY350 Max p7",
+    "has slot B all zeros. There the Provisioner sees no ANDROID! header in boot_b /",
+    "init_boot_b and patches init_boot of the running slot in place (blank_spare_slot).",
+    "recovery_stick: proven on p7 2026-11-11, u-boot auto_update_check runs on every",
+    "boot (select_mode 1): FAT32 stick with update/auto_update.txt AND update/update.img",
+    "(placeholder, must exist). Files of an exact 8 MiB multiple are never written, so",
+    "the recovery image is cut by one (zero) byte.",
     "PROVISIONAL. The tool refuses to apply this profile without --force until",
     "it has been verified against a live pm list packages on p4.",
     "ro.product.* on this unit claim rk3566_rgo/rockchip; those are copied",
     "build.prop strings. ro.hardware and /proc/device-tree/compatible are the",
     "truth (sun50iw15p1 / allwinner,h726).",
     "com.softwinner.tv.factorymenu is the panel/picture calibration menu.",
-    "Never disable it: a wrong write there needs the OEM to fix."
+    "Never disable it: a wrong write there needs the OEM to fix.",
+    "HY350 Max (p7, firmware Projector_20251110, 2026-11-11) is the same platform and partition",
+    "map as p4, but its vendor apps use com.htc.* names (storeos, htcotaupdate) instead of",
+    "com.hy.*; both spellings are listed, an absent package is skipped.",
+    "Kept on purpose: com.htc.closedialog (power dialog), com.htc.htcbluetoothremotecontrol",
+    "(the remote), com.htc.htcsetup_wizard_d55, com.hysd.vafocus (focus, not measured yet)."
   ],
   "never_disable": [
     "android",
@@ -46,13 +61,22 @@
     "com.google.android.gms",
     "com.google.android.gsf",
     "com.hisilicon.explorer",
+    "com.htc.closedialog",
+    "com.htc.htcbluetoothremotecontrol",
+    "com.hysd.vafocus",
     "com.softwinner.tv.factorymenu",
+    "com.toofifi.lineserver",
     "io.github.bogdanr.polyorama.agent",
     "io.github.bogdanr.polyorama.probe"
   ],
   "disable": [
     {"package": "com.hy.storeos", "reason": "vendor app store"},
     {"package": "com.hy.hyotaupdate", "reason": "vendor OTA (we update through the agent)"},
+    {"package": "com.htc.storeos", "reason": "vendor app store (HY350 Max spelling)"},
+    {"package": "com.htc.htcotaupdate", "reason": "vendor OTA, HY350 Max spelling (we update through the agent)"},
+    {"package": "com.htc.hyk_test", "reason": "factory test app"},
+    {"package": "com.htc.eventuploadservice", "reason": "vendor telemetry uploader"},
+    {"package": "com.htc.screensaver", "reason": "vendor screensaver"},
     {"package": "com.android.vending", "reason": "Play Store (re-enable if a unit needs it)"}
   ],
   "post": {

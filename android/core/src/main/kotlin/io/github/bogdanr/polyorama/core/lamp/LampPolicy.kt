@@ -118,6 +118,22 @@ object LampPolicy {
     fun mayRelight(nowMs: Long, manualUntilMs: Long, capOff: Boolean): Boolean = !capOff && nowMs >= manualUntilMs
 
     /**
+     * A projector aimed at the ceiling or the floor whose scene has no picture for it shows black
+     * (ceiling-floor plan v1, CF4): its lamp goes off after this. The wait keeps a quick scene flip
+     * from switching the lamp off and on again.
+     */
+    const val SURFACE_DARK_MS = 20_000L
+
+    /**
+     * Turn the lamp off now for a dark surface? [darkSinceMs]: since when the surface is dark (-1 =
+     * it isn't). Counted from the later of that and the lamp coming on (a wake, a key, Home
+     * Assistant), and never during a person's manual hold. Playback and presence don't hold it:
+     * the media and the people are on the walls.
+     */
+    fun surfaceDarkOff(nowMs: Long, darkSinceMs: Long, litSinceMs: Long, manualUntilMs: Long): Boolean =
+        darkSinceMs >= 0 && nowMs >= manualUntilMs && nowMs - maxOf(darkSinceMs, litSinceMs) >= SURFACE_DARK_MS
+
+    /**
      * Arrival edge: the room turned occupied (from empty or unknown). One instance per unit; the
      * rule runs on every wall, so each wall turns itself on (no fan-out needed).
      */

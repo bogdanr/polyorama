@@ -2800,7 +2800,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             room.placedUnits().mapNotNull { u ->
                 room.placement(u, withMesh = false)?.let { p ->
                     u to Json.obj("x0" to p.x0, "span" to p.span, "total" to p.total, "hero" to p.hero,
-                        "hero_span" to p.heroSpan, "index" to p.index, "count" to p.count)
+                        "hero_span" to p.heroSpan, "index" to p.index, "count" to p.count, "surface" to p.surface.id)
                 }
             }
         } catch (e: Exception) { emptyList() }

@@ -176,10 +176,11 @@ class SceneStateTest {
     }
 
     @Test
-    fun leftRightWithTheStripClosedSwitchScenes() {
+    fun leftRightWithTheStripClosedNeverSwitchScenes() {
+        // Owner 2026-11-11: the scene changes only from the menu; alone, the arrows do nothing.
         val r = press(running, Key.RIGHT)
-        assertEquals(Effect.Start("cemetery"), r.effect) // the next item at the same mood
-        assertTrue(r.changed) // the effect only reaches the agent with a written state
+        assertNull(r.effect)
+        assertFalse(r.changed)
         assertEquals(Scenes.CEMETERY, Scenes.step("ghosts", 1))
         assertEquals(Scenes.all.last(), Scenes.step("ghosts", -1)) // wraps past the end
         assertEquals(Scenes.GHOSTS, Scenes.step("gone", 1))

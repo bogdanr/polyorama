@@ -227,4 +227,21 @@ class LampPolicyTest {
         assertEquals(null, f.update(false, 90_000, 78_000, 85_000))
         assertFalse(f.on)
     }
+
+    // ---- a ceiling or floor with nothing to show (ceiling-floor plan v1, CF4) --------------------
+
+    @Test
+    fun darkSurfaceTurnsTheLampOffAfterAWait() {
+        val wait = LampPolicy.SURFACE_DARK_MS
+        // Not dark: never.
+        assertFalse(LampPolicy.surfaceDarkOff(10 * min, -1, 0, 0))
+        // Dark since 60 s, lamp lit long before: off once the wait is over, not before.
+        assertFalse(LampPolicy.surfaceDarkOff(60_000 + wait - 1, 60_000, 0, 0))
+        assertTrue(LampPolicy.surfaceDarkOff(60_000 + wait, 60_000, 0, 0))
+        // Relit later (a wake, a key): the wait counts from the relight.
+        assertFalse(LampPolicy.surfaceDarkOff(60_000 + wait, 60_000, 70_000, 0))
+        assertTrue(LampPolicy.surfaceDarkOff(70_000 + wait, 60_000, 70_000, 0))
+        // A person's manual hold wins.
+        assertFalse(LampPolicy.surfaceDarkOff(10 * min, 0, 0, 11 * min))
+    }
 }

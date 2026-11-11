@@ -38,10 +38,15 @@ import java.util.concurrent.Executors
  * payload are staged into assets/ by build.gradle.kts from the host toolchain;
  * they are not in git.
  *
- * Headless (bin/hy300-provision, 2026-10-28): an intent with `action=survey|apply`
- * starts the run without a tap and finishes when it is over. The result is left in
+ * Headless (bin/hy300-provision, 2026-10-28): an intent with `action=survey|check|apply`
+ * starts the run without a tap and finishes when it is over. `check` does everything up to the
+ * flash (dump, patch, verify, recovery set) and writes nothing to the eMMC. The result is left in
  * files/provision/status.txt (`running <mode>` -> `ok <mode>` / `fail <rc>` /
  * `needs-confirm`) so the host can poll it over `run-as`.
+ *
+ * In-place route (HY350 Max, 2026-11-11): when the unit's spare slot is blank the script patches
+ * the running slot, after the confirmation dialog. It then also writes a USB recovery set; a
+ * mounted USB stick gets a copy in this app's folder on it (Android/data/<pkg>/files).
  *
  * Polyorama install (owner, 2026-11-05): Prepare first installs the agent bundled in
  * assets/polyorama/agent.apk (unless the same or a newer one is already there), through the
@@ -180,7 +185,7 @@ class MainActivity : Activity() {
      */
     private fun handleIntent(intent: Intent?) {
         val action = intent?.getStringExtra(EXTRA_ACTION) ?: return
-        if (action != "survey" && action != "apply") return
+        if (action != "survey" && action != "check" && action != "apply") return
         headless = true
         start(action, intent.getBooleanExtra(EXTRA_CONFIRM, false))
     }
@@ -246,6 +251,7 @@ class MainActivity : Activity() {
                 copyAssetDir("bin", File(assetsDir, "bin"))
                 copyAssetDir("magisk", File(assetsDir, "magisk"))
                 copyAssetDir("profiles", File(assetsDir, "profiles"))
+                copyAssetDir("boot", File(assetsDir, "boot"))
                 assets.open("provision.sh").use { input ->
                     script.outputStream().use { input.copyTo(it) }
                 }
@@ -259,6 +265,8 @@ class MainActivity : Activity() {
                 )
                 // Patching the running slot has no fallback image on the unit.
                 if (confirmRunningSlot) cmd += "--confirm-running-slot"
+                // Removable volumes (a USB stick): the script copies the recovery set there.
+                for (d in removableDirs()) cmd += listOf("--export", d.absolutePath)
 
                 val pb = ProcessBuilder(cmd)
                     .directory(dir)
@@ -298,6 +306,7 @@ class MainActivity : Activity() {
                 } else setStatus(
                     when {
                         mode == "survey" -> getString(R.string.survey_done)
+                        mode == "check" -> getString(R.string.check_done)
                         installedAgentVersion() != null -> getString(R.string.done_open_polyorama)
                         else -> getString(R.string.done_power_cycle)
                     }
@@ -539,6 +548,13 @@ class MainActivity : Activity() {
                 .show()
         }
     }
+
+    /** This app's own folder on every mounted removable volume (index 0 is internal storage). */
+    private fun removableDirs(): List<File> = runCatching {
+        getExternalFilesDirs(null).drop(1).filterNotNull().filter {
+            android.os.Environment.getExternalStorageState(it) == android.os.Environment.MEDIA_MOUNTED
+        }
+    }.getOrDefault(emptyList())
 
     // Copy an assets subtree (everything under assets/bin) into a real directory.
     private fun copyAssetDir(assetPath: String, target: File) {

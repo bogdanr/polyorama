@@ -6,11 +6,16 @@
 # which is what makes an unrooted APK able to patch its own boot slot.
 #
 # Usage:
-#   provision.sh --assets <dir> --mode survey|apply --out <dir> [--confirm-running-slot]
+#   provision.sh --assets <dir> --mode survey|check|apply --out <dir>
+#                [--confirm-running-slot] [--export <dir>]...
 #
-# <dir> is the app's files dir with bin/, magisk/, profiles/ copied in.
+# <dir> is the app's files dir with bin/, magisk/, profiles/, boot/ copied in.
+# survey: read-only facts. check: everything apply does up to the flash (dump,
+# patch, verify, recovery set) and writes nothing to the eMMC. apply: the real run.
+# --export: a directory (the app's own dir on a USB stick) that gets a copy of
+# the recovery set when the running slot is patched in place.
 # Exit codes: 0 ok, 1 usage, 2 unsupported device, 3 precondition, 4 step failed,
-#             5 the profile patches the running slot and --confirm-running-slot is missing.
+#             5 the run patches the running slot and --confirm-running-slot is missing.
 
 set -u
 
@@ -18,22 +23,26 @@ ASSETS=""
 MODE=""
 OUT=""
 CONFIRM_RUNNING=no
+EXPORTS=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --assets) ASSETS="$2"; shift 2 ;;
     --mode)   MODE="$2";   shift 2 ;;
     --out)    OUT="$2";    shift 2 ;;
+    --export) EXPORTS="$EXPORTS $2"; shift 2 ;;
     --confirm-running-slot) CONFIRM_RUNNING=yes; shift ;;
     *) echo "unknown argument: $1" >&2; exit 1 ;;
   esac
 done
-[ -n "$ASSETS" ] && [ -n "$MODE" ] && [ -n "$OUT" ] || { echo "usage: provision.sh --assets DIR --mode survey|apply --out DIR [--confirm-running-slot]" >&2; exit 1; }
+[ -n "$ASSETS" ] && [ -n "$MODE" ] && [ -n "$OUT" ] || { echo "usage: provision.sh --assets DIR --mode survey|check|apply --out DIR [--confirm-running-slot] [--export DIR]" >&2; exit 1; }
+case "$MODE" in survey|check|apply) ;; *) echo "unknown mode: $MODE" >&2; exit 1 ;; esac
 [ -d "$ASSETS" ] || { echo "assets dir missing: $ASSETS" >&2; exit 1; }
 mkdir -p "$OUT" || exit 1
 
 BIN="$ASSETS/bin"
 MAGISK="$ASSETS/magisk"
 PROFILES="$ASSETS/profiles"
+BOOT="$ASSETS/boot"
 BB="$BIN/busybox"
 MB="$BIN/magiskboot"
 BCAB="$BIN/bcab"
@@ -155,6 +164,22 @@ if [ "$PATCH_RUNNING" = true ] && [ "$SLOT_SWITCH" != none ]; then
   fail "profile $PROFILE_ID sets patch_running_slot=true but slot_switch=$SLOT_SWITCH (must be none)"
 fi
 
+# What to do when the spare slot turns out to be blank on this very unit (the
+# same firmware family ships both ways: p4's HY450 has two full slots, p7's
+# HY350 Max only slot A). "patch_running" = fall back to the in-place route;
+# anything else = refuse.
+json_str() { # key -> value of a flat "key": "value" pair, or empty
+  grep -o "\"$1\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$PROFILE" 2>/dev/null | sed 's/.*"\([^"]*\)"$/\1/'
+}
+BLANK_SPARE=$(json_str blank_spare_slot)
+[ -n "$BLANK_SPARE" ] || BLANK_SPARE=refuse
+say "blank_spare_slot=$BLANK_SPARE"
+# Whether this firmware's u-boot stick recovery (update/auto_update.txt +
+# update/update.img) was proven, so the in-place route can hand out a recovery set.
+RECOVERY_STICK=$(json_bool recovery_stick)
+[ -n "$RECOVERY_STICK" ] || RECOVERY_STICK=false
+say "recovery_stick=$RECOVERY_STICK"
+
 # The `post` object of the profile (flat: no nested braces), read best-effort.
 post_block() { sed -n '/"post"[[:space:]]*:/,/^[[:space:]]*}/p' "$PROFILE" 2>/dev/null; }
 post_disable() {
@@ -163,6 +188,21 @@ post_disable() {
 }
 post_standby_idle_min() {
   post_block | grep -o '"standby_idle_min"[[:space:]]*:[[:space:]]*[0-9]*' | grep -o '[0-9]*$'
+}
+# The array spans many lines in the profiles: take the range up to its `]`.
+never_disable() {
+  sed -n '/"never_disable"[[:space:]]*:/,/]/p' "$PROFILE" 2>/dev/null \
+    | grep -o '"[^"]*"' | tr -d '"' | grep -vx never_disable | tr '\n' ' '
+}
+# Every package the profile wants off (debloat list + post.disable), minus never_disable.
+debloat_list() {
+  local keep pkg
+  keep=" $(never_disable) "
+  { grep -o '"package"[[:space:]]*:[[:space:]]*"[^"]*"' "$PROFILE" | sed 's/.*"\([^"]*\)"$/\1/'; post_disable; } |
+  while read -r pkg; do
+    case "$keep" in *" $pkg "*) continue ;; esac
+    echo "$pkg"
+  done
 }
 
 # ---------------------------------------------------------------- preconditions
@@ -181,6 +221,42 @@ case "$SLOT" in
   _b) OTHER=_a; RUNNING=_b ;;
   *) fail "unexpected slot suffix: $SLOT" ;;
 esac
+
+# Is there anything in the spare slot at all? A factory that flashed only slot A
+# leaves boot_b / init_boot_b all zeros (HY350 Max p7, 2026-11-11: boot_b,
+# init_boot_b, vbmeta_b, vendor_boot_b, dtbo_b blank). Switching to such a slot
+# boots nothing, and patching it fails anyway (no image to unpack). Every boot
+# image starts with the magic "ANDROID!"; this reads one sector of each.
+slot_populated() { # suffix -> 0 when boot<suffix> (and init_boot<suffix>) carry a header
+  local n s magic seen=no
+  for n in boot init_boot; do
+    [ -e "/dev/block/by-name/$n$1" ] || continue
+    s=$(part_start "$n$1") || return 1
+    [ -n "$s" ] || return 1
+    raw_read "$s" 1 "$OUT/$n$1.head" || return 1
+    magic=$(bb head -c 8 "$OUT/$n$1.head" 2>/dev/null)
+    if [ "$magic" != "ANDROID!" ]; then
+      say "$n$1 has no boot image header (blank or foreign)"
+      return 1
+    fi
+    seen=yes
+  done
+  [ "$seen" = yes ]
+}
+
+if [ "$PATCH_RUNNING" != true ]; then
+  if slot_populated "$OTHER"; then
+    say "spare slot $OTHER holds boot images"
+  elif [ "$BLANK_SPARE" = patch_running ]; then
+    say "spare slot $OTHER is BLANK on this unit: switching to it would boot nothing"
+    say "the profile allows the in-place route, so the running slot is patched instead"
+    PATCH_RUNNING=true
+    SLOT_SWITCH=none
+  else
+    refuse "spare slot $OTHER is blank and profile $PROFILE_ID does not allow patching the running slot"
+  fi
+fi
+
 if [ "$PATCH_RUNNING" = true ]; then
   TARGET="$RUNNING"
   say "running slot=$RUNNING, patching it IN PLACE (this firmware has no bootable second slot)"
@@ -259,11 +335,10 @@ if [ "$MODE" = "survey" ]; then
   exit 0
 fi
 
-[ "$MODE" = "apply" ] || fail "unknown mode: $MODE"
-
 # Patching the running slot has no fallback, so it needs a deliberate second
-# confirmation (the UI asks for it and re-runs with the flag).
-if [ "$PATCH_RUNNING" = true ] && [ "$CONFIRM_RUNNING" != yes ]; then
+# confirmation (the UI asks for it and re-runs with the flag). check writes
+# nothing to the eMMC, so it needs none.
+if [ "$MODE" = apply ] && [ "$PATCH_RUNNING" = true ] && [ "$CONFIRM_RUNNING" != yes ]; then
   say "this profile patches the RUNNING slot $RUNNING ($PATCH_PART) in place."
   say "this firmware has no second bootable slot, so a bad patch leaves the unit"
   say "hanging at the logo; only a u-boot auto_update USB stick recovers it."
@@ -293,6 +368,72 @@ if [ "$PATCH_RUNNING" = true ]; then
     say "no adb-pull-able copy (needs a writable /data/local/tmp); the one above is enough"
   fi
   say "do not delete it until this unit has booted rooted at least once"
+fi
+
+# ---------------------------------------------------------------- recovery set
+# A u-boot auto_update stick that writes the stock image back. Proven on the
+# HY350 Max (p7, 2026-11-11) with this exact layout; its u-boot runs
+# auto_update_check on every boot, from the first FAT partition of the stick:
+#   update/auto_update.txt  one "sunxi_flash write update/<file> <partition>" per line
+#   update/update.img       must EXIST (content unused unless a line targets
+#                           "firmware", which we never do), or nothing happens
+# Vendor bug: a file whose size is an exact multiple of 8 MiB is loaded but
+# never written. sunxi_flash rounds the size up to whole sectors and the load
+# buffer is zeroed, so the image minus its last byte (a zero) writes back
+# byte-identical.
+make_recovery_set() { # stock_image partition
+  local rec="$OUT/recovery" img="$1" part="$2" sz last d
+  rm -rf "$rec"; mkdir -p "$rec/update" || return 1
+  sz=$(bb stat -c %s "$img")
+  if [ $((sz % 8388608)) -eq 0 ]; then
+    last=$(bb tail -c 1 "$img" | bb od -A n -t u1 | tr -d ' ')
+    if [ "$last" = 0 ]; then
+      bb head -c $((sz - 1)) "$img" > "$rec/update/$part.img" || return 1
+      say "recovery: $part.img cut to $((sz - 1)) bytes (u-boot skips exact 8 MiB multiples)"
+    else
+      say "recovery: WARNING $part is a multiple of 8 MiB and does not end in 0; u-boot may skip it"
+      cp -f "$img" "$rec/update/$part.img" || return 1
+    fi
+  else
+    cp -f "$img" "$rec/update/$part.img" || return 1
+  fi
+  printf 'sunxi_flash write update/%s.img %s\n' "$part" "$part" > "$rec/update/auto_update.txt"
+  printf 'placeholder: u-boot only checks that update/update.img exists\n' > "$rec/update/update.img"
+  cat > "$rec/HOW-TO-RECOVER.txt" <<EOF
+Polyorama Provisioner - recovery for $PATCH_PART ($(prop ro.product.model), $(date '+%Y-%m-%d %H:%M'))
+
+Only needed if the projector stops at the logo after the root restart.
+
+1. On a computer, copy the folder "update" from here to the ROOT of a
+   FAT32 USB stick (so the stick has update/auto_update.txt at its top).
+2. Unplug the projector, insert the stick, plug the power back in.
+   It writes the original $part image back and starts normally
+   (about 10 seconds slower).
+3. Take the stick out once Android is up: while it is in, it rewrites the
+   image on every start, which also undoes a root.
+
+stock $part sha256 $OSHA
+EOF
+  say "recovery set: $rec ($(ls "$rec/update" | tr '\n' ' '))"
+  for d in $EXPORTS; do
+    if mkdir -p "$d/polyorama-recovery" 2>/dev/null &&
+       cp -rf "$rec/." "$d/polyorama-recovery/" 2>/dev/null &&
+       cmp -s "$rec/update/$part.img" "$d/polyorama-recovery/update/$part.img"; then
+      say "recovery set copied to $d/polyorama-recovery (USB stick)"
+    else
+      say "recovery set NOT copied to $d"
+    fi
+  done
+  [ -n "$EXPORTS" ] || say "no USB stick mounted: the recovery set stays inside the app only"
+}
+
+if [ "$PATCH_RUNNING" = true ]; then
+  if [ "$RECOVERY_STICK" = true ]; then
+    step "recovery set for $PATCH_PART"
+    make_recovery_set "$ORIG" "$PATCH_PART" || say "WARNING: recovery set not created"
+  else
+    say "no proven stick recovery for $PROFILE_ID: keep $OUT/$PATCH_PART.stock.img"
+  fi
 fi
 
 # ---------------------------------------------------------------- patch
@@ -331,13 +472,31 @@ cp -f ramdisk.cpio ramdisk.cpio.orig || fail "cannot save original ramdisk"
 SHA1=$(bb sha1sum "$ORIG" 2>/dev/null | bb cut -d' ' -f1)
 printf 'KEEPVERITY=false\nKEEPFORCEENCRYPT=false\nRECOVERYMODE=false\nVENDORBOOT=false\nSHA1=%s\n' "$SHA1" > config
 
-"$MB" cpio ramdisk.cpio \
+# Our boot helper (assets/boot): magiskinit injects overlay.d/*.rc into init.rc
+# and moves overlay.d/sbin/* into its tmpfs (${MAGISKTMP}). At post-fs-data it
+# allows su for shell + Polyorama with no Magisk app (otherwise su hangs), and
+# on the first boot disables the profile's vendor apps as root (the app uid
+# can't). Optional: an asset set without boot/ patches exactly as before.
+HELPER=no
+if [ -f "$BOOT/polyorama.rc" ] && [ -f "$BOOT/polyorama_boot.sh" ]; then
+  HELPER=yes
+  debloat_list > polyorama_debloat.txt
+  say "boot helper: su for shell/agent/probe, first-boot debloat of $(grep -c . polyorama_debloat.txt) packages"
+fi
+set -- \
   "add 0750 init $BIN/magiskinit" \
   "mkdir 0750 overlay.d" \
   "mkdir 0750 overlay.d/sbin" \
   "add 0644 overlay.d/sbin/magisk.xz $MAGISK/magisk.xz" \
   "add 0644 overlay.d/sbin/stub.xz $MAGISK/stub.xz" \
-  "add 0644 overlay.d/sbin/init-ld.xz $MAGISK/init-ld.xz" \
+  "add 0644 overlay.d/sbin/init-ld.xz $MAGISK/init-ld.xz"
+if [ "$HELPER" = yes ]; then
+  set -- "$@" \
+    "add 0644 overlay.d/polyorama.rc $BOOT/polyorama.rc" \
+    "add 0755 overlay.d/sbin/polyorama_boot.sh $BOOT/polyorama_boot.sh" \
+    "add 0644 overlay.d/sbin/polyorama_debloat.txt $WORK/polyorama_debloat.txt"
+fi
+"$MB" cpio ramdisk.cpio "$@" \
   "patch" \
   "backup ramdisk.cpio.orig" \
   "mkdir 000 .backup" \
@@ -371,6 +530,11 @@ if ! "$MB" cpio ramdisk.cpio "exists .backup/init.xz" > /dev/null 2>&1 &&
   say "note: stock init is a symlink, magiskinit will hand off to /system/bin/init"
 fi
 "$MB" cpio ramdisk.cpio "exists overlay.d/sbin/magisk.xz" > /dev/null 2>&1 || fail "patched ramdisk has no overlay.d/sbin/magisk.xz"
+if [ "$HELPER" = yes ]; then
+  for e in overlay.d/polyorama.rc overlay.d/sbin/polyorama_boot.sh overlay.d/sbin/polyorama_debloat.txt; do
+    "$MB" cpio ramdisk.cpio "exists $e" > /dev/null 2>&1 || fail "patched ramdisk has no $e"
+  done
+fi
 say "patch verified: init replaced, original backed up, overlay.d present"
 
 "$MB" repack image.img "$OUT/$PATCH_PART.magisk.img" > repack.log 2>&1 || { cat repack.log | tee -a "$LOG"; fail "magiskboot repack failed"; }
@@ -381,6 +545,24 @@ NSHA=$(sha "$NEW")
 say "patched image $NSZ bytes sha256=$NSHA"
 
 fi   # end: patch only when not already patched
+
+# check stops here: everything up to the flash was done, nothing was written.
+if [ "$MODE" = check ]; then
+  step "check complete"
+  if [ "$ALREADY_PATCHED" = yes ]; then
+    say "$PATCH_PART is already patched; apply would only redo the slot switch and post steps"
+  else
+    say "patched image ready: $NEW"
+    if [ "$PATCH_RUNNING" = true ]; then
+      say "apply will write it over the RUNNING $PATCH_PART (no slot switch)"
+    else
+      say "apply will write it to $PATCH_PART and switch the active slot to $TARGET"
+    fi
+  fi
+  say "nothing was written to the eMMC"
+  post_log
+  exit 0
+fi
 
 # ---------------------------------------------------------------- flash
 step "flash $PATCH_PART"
@@ -475,9 +657,10 @@ fi
 
 # ---------------------------------------------------------------- debloat
 step "debloat ($PROFILE_ID)"
+[ "${HELPER:-no}" = yes ] && say "as the app uid this usually fails; the boot helper redoes it as root after the restart"
 DISABLED=0
 for pkg in $(grep -o '"package"[[:space:]]*:[[:space:]]*"[^"]*"' "$PROFILE" | sed 's/.*"\([^"]*\)"$/\1/'); do
-  case " $(grep -o '"never_disable"[^]]*]' "$PROFILE" | tr -d '[]" ' | tr ',' ' ') " in
+  case " $(never_disable) " in
     *" $pkg "*) say "keep $pkg (never_disable)"; continue ;;
   esac
   if pm list packages 2>/dev/null | grep -qx "package:$pkg"; then
@@ -511,7 +694,7 @@ fi
 # 2. post.disable: packages that break Polyorama or the boot experience.
 POST_DISABLED=0
 for pkg in $(post_disable); do
-  case " $(grep -o '"never_disable"[^]]*]' "$PROFILE" | tr -d '[]" ' | tr ',' ' ') " in
+  case " $(never_disable) " in
     *" $pkg "*) say "post: keep $pkg (never_disable)"; continue ;;
   esac
   if ! pm list packages 2>/dev/null | grep -qx "package:$pkg"; then
@@ -543,7 +726,11 @@ if [ "$PATCH_RUNNING" = true ]; then
   say "RUNNING slot $RUNNING patched in place; reboot to boot it"
   say "there is no fallback slot and no retry counter on this route"
   say "if it does not boot, the stock image is $OUT/$PATCH_PART.stock.img"
-  say "guaranteed recovery is a u-boot auto_update USB stick (see the resume plan)"
+  if [ "$RECOVERY_STICK" = true ]; then
+    say "recovery: $OUT/recovery/HOW-TO-RECOVER.txt (a FAT32 stick with its update/ folder)"
+  else
+    say "guaranteed recovery is a u-boot auto_update USB stick (see the resume plan)"
+  fi
 elif [ "$SLOT_SWITCH" = env ]; then
   say "slot $TARGET patched and active; reboot to boot it"
   say "the u-boot env now says slot_suffix=$TARGET; there is no retry counter on this route"

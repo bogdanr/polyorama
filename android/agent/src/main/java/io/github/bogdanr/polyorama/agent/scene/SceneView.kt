@@ -59,6 +59,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
             io.github.bogdanr.polyorama.agent.Perf.add("scene_play", s.def!!.id, (now - s.t0Ms).toDouble(), mapOf("t0" to s.t0Ms), show = now)
         }
         snap = s
+        surfaceDark(s.darkSurface)
         fitSurface(s)
         SceneAudio.play(s) // the Cimitir's sound; anything else silences it
         io.github.bogdanr.polyorama.agent.mood.MoodSound.play(s) // a mood's sound loop
@@ -66,6 +67,14 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
         // An ambient scene runs for hours: Android's screen timeout (5 min here) must not end it.
         // Standby (lockNow, the remote's power key) still overrides this.
         keepScreenOn = true
+    }
+
+    /**
+     * A ceiling or floor whose scene has no picture for it draws black ([SceneSnap.darkSurface]);
+     * the lamp goes off after a wait and comes back with a scene that has one (CF4, [io.github.bogdanr.polyorama.agent.Lamp.surfaceDark]).
+     */
+    private fun surfaceDark(on: Boolean) {
+        try { io.github.bogdanr.polyorama.agent.AgentService.instance?.lamp?.surfaceDark(on) } catch (e: Exception) { AgentLog.add("scene: surface dark: ${e.message}") }
     }
 
     /** The surface size in use: "layout" (the view's size) or a fixed "<w>x<h>". */
@@ -98,6 +107,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
      */
     fun cover(s: SceneSnap) {
         snap = s
+        surfaceDark(false) // the menu is on this wall: it needs the light
         SceneAudio.play(s)
         io.github.bogdanr.polyorama.agent.mood.MoodSound.play(s)
         keepScreenOn = true
@@ -121,6 +131,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
 
     fun stop() {
         snap = null
+        surfaceDark(false)
         SceneAudio.stop()
         io.github.bogdanr.polyorama.agent.mood.MoodSound.play(null)
         keepScreenOn = false
@@ -194,8 +205,19 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
     /** Every installed mood and Studio draft (content packs v5): one renderer for all of them. */
     private val moodDraw = io.github.bogdanr.polyorama.agent.mood.MoodDraw(ctx)
 
+    /**
+     * A ceiling or floor whose scene has no picture for it (ceiling-floor plan v1, CF3,
+     * [SceneSnap.darkSurface]): draws nothing, so the scene fades out to black like any switch and
+     * the wall drops to [BLANK_FPS]. The lamp follows (CF4, HomeActivity -> Lamp.surfaceDark).
+     */
+    private val darkDraw = object : SceneDraw {
+        override fun created() {}
+        override fun draw(s: SceneSnap, tS: Double, w: Int, h: Int) = 0
+    }
+
     private fun find(id: String?): SceneDraw? = when {
         id == null -> null
+        id == DARK -> darkDraw
         else -> draws[id] ?: if (io.github.bogdanr.polyorama.core.mood.MoodRegistry.isMood(id) || ScenePreview.draft(id) != null) moodDraw else null
     }
 
@@ -340,7 +362,7 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         moodDraw.hot = hot
         val s = snap()
         val light = s?.light != null && s.def == null
-        val id = if (light) "light" else s?.def?.id
+        val id = if (light) "light" else if (s?.darkSurface == true) DARK else s?.def?.id
         // Scene to scene (both pictures, not the lamp or the grid): crossfade (content packs v5).
         val crossfade = id != lastId && lastId != null && lastId != "light" && id != null && !light &&
             s?.pattern == 0 && lastSnap?.pattern == 0 && w > 0 && h > 0
@@ -386,7 +408,7 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         val showNs = AgentService.instance?.clock?.showNs(start) ?: (System.currentTimeMillis() * 1_000_000L)
         val tS = (showNs - s.t0Ms * 1_000_000L) / 1e9
         s.light?.let { lamp.update(it, s.lampT0Ms, showNs, start) }
-        val draw = drawFor(s.def?.id)
+        val draw = if (light) null else drawFor(id)
         GpuTimer.mark("scene:${id ?: "-"}")
         var n = if (s.pattern != 0) 1
             else if (light) lightDraw.also { setUp(it) }.draw(s, tS, Gl.targetW, Gl.targetH)
@@ -409,7 +431,7 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         GpuTimer.end()
         val end = System.nanoTime()
         SceneStats.frame(start, end, n)
-        perf(s, id, showNs, start, end, light || draw?.ready != false)
+        perf(s, id.takeIf { it != DARK }, showNs, start, end, light || draw?.ready != false)
         Dark.firstFrame(end) // drawn (the swap follows): the resume measurement, when one is pending
     }
 
@@ -446,6 +468,8 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         const val SLACK_NS = 2_000_000L
         /** An empty wall still looks for arrivals 5 times a second (they fade in anyway). */
         const val BLANK_FPS = 5
+        /** The id drawn on a ceiling or floor with nothing for it ([darkDraw]). */
+        const val DARK = "(dark surface)"
     }
 }
 

@@ -525,11 +525,11 @@ class RoomService(private val svc: AgentService) {
             Kind.CEILING -> {
                 // Its own world, as wide as its picture; the hero in the middle.
                 val span = g.room.spot(me)?.let { Geometry.span(it) } ?: 1.0
-                Placement(0.0, span, span, sl.rotation, span / 2, span, mesh)
+                Placement(0.0, span, span, sl.rotation, span / 2, span, mesh, surface = Kind.CEILING)
             }
             Kind.FLOOR -> {
                 val span = g.room.spot(me)?.let { Geometry.span(it) } ?: 1.0
-                Placement(0.0, span, span, sl.rotation, off, span, mesh)
+                Placement(0.0, span, span, sl.rotation, off, span, mesh, surface = Kind.FLOOR)
             }
             Kind.WALL -> {
                 // The middle wall picture holds the hero (unless the ceiling does); its centre in the strip.

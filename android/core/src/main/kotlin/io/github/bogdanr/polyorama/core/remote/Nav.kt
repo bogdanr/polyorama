@@ -130,12 +130,13 @@ sealed class Effect {
  *    inside the focused row (on the bar: change mood, the items follow at once);
  *  - menu, bar left/right: Up/Down change the mood, Left/Right the item; the bar never has focus;
  *  - OK starts the focused item; Back closes the menu at once, whatever runs keeps running;
- *  - running, no menu: Left/Right = previous/next item of the same mood, Up/Down = more/less
- *    energy (the same world first, never Apps), OK = the scene's settings strip, Back/Menu/Home =
- *    the menu, focused on what runs.
+ *  - running, no menu: Left/Right = the wall to the left/right takes the remote and the menu
+ *    (wall order, stops at the ends; owner 2026-11-11: arrows changing the scene was the wrong
+ *    scheme; the scene changes only from the menu); alone, nothing. Up/Down = more/less energy (the same world first,
+ *    never Apps), OK = the scene's settings strip, Back/Menu/Home = the menu, focused on what runs.
  *
- * The wall changes only on purpose: the wall picker (Up past the top of the menu, Left/Right, OK)
- * or the NEXT_WALL key. [live] = walls that can take the menu.
+ * The wall changes only on purpose: Left/Right while running, the wall picker (Up past the top of
+ * the menu, Left/Right, OK) or the NEXT_WALL key. [live] = walls that can take the menu.
  */
 object Nav {
     data class Result(val state: UiState, val effect: Effect? = null, val changed: Boolean = true)
@@ -194,7 +195,7 @@ object Nav {
                 if (s.overlay == Overlay.SCENE && Scenes.byId(s.scene) == null) {
                     return if (p.repeat == 0) Result(open(clean.copy(overlay = Overlay.MENU))) else none
                 }
-                if (!s.menu) return running(clean, p, layout, ::w) { Result(open()) }
+                if (!s.menu) return running(clean, p, layout, walls, writer, ::w) { Result(open()) }
             }
             Overlay.MENU -> {}
         }
@@ -291,10 +292,14 @@ object Nav {
     /**
      * Keys while something runs with the menu closed. A scene's settings strip (art plan v3) keeps
      * its keys while open: Left/Right pick a setting, Up/Down change it, OK/Menu/Back close it.
-     * Closed: Left/Right = next item at this mood, Up/Down = energy, OK = the strip (or the menu
-     * when there is none), Back/Menu/Home = the menu. A held key never runs through items.
+     * Closed: Left/Right = the neighbouring wall ([side]; alone: nothing), Up/Down = energy,
+     * OK = the strip (or the menu when there is none), Back/Menu/Home = the menu. A held key never
+     * runs through items or walls.
      */
-    private fun running(s: UiState, p: Press, layout: Layout, w: (UiState) -> UiState, menu: () -> Result): Result {
+    private fun running(
+        s: UiState, p: Press, layout: Layout, walls: List<Int>, writer: Int,
+        w: (UiState) -> UiState, menu: () -> Result,
+    ): Result {
         val none = Result(s, changed = false)
         val def = if (s.overlay == Overlay.SCENE) Scenes.byId(s.scene) else null
         if (s.overlay == Overlay.SCENE && def == null) return menu() // unknown scene: the menu
@@ -326,8 +331,8 @@ object Nav {
         return when (p.key) {
             Key.OK -> if (n > 0) Result(w(s.copy(strip = 0))) else menu()
             Key.BACK, Key.MENU -> menu()
-            Key.LEFT -> step(s, layout, -1, w)
-            Key.RIGHT -> step(s, layout, +1, w)
+            Key.LEFT -> side(s, walls, writer, -1, w)
+            Key.RIGHT -> side(s, walls, writer, +1, w)
             Key.UP -> energy(s, layout, +1, w)
             Key.DOWN -> energy(s, layout, -1, w)
             Key.PLAY_PAUSE, Key.NEXT_WALL, Key.HOME, Key.VOL_UP, Key.VOL_DOWN, Key.MUTE -> none
@@ -357,10 +362,14 @@ object Nav {
         return all[Math.floorMod(i + d, all.size)]
     }
 
-    /** Left/Right while running: the previous/next item ([next]). */
-    private fun step(s: UiState, layout: Layout, d: Int, w: (UiState) -> UiState): Result {
-        val (page, card, next) = next(s, layout, d) ?: return Result(s, changed = false)
-        return start(s, page, card, next, w)
+    /**
+     * Left/Right while running: the remote (and the menu, when it opens) moves to
+     * the wall beside this one in wall order. The ends stop: the room's left edge is not its right.
+     */
+    private fun side(s: UiState, walls: List<Int>, writer: Int, d: Int, w: (UiState) -> UiState): Result {
+        val i = walls.indexOf(writer)
+        val to = walls.getOrNull(if (i < 0) -1 else i + d) ?: return Result(s, changed = false)
+        return Result(w(s.copy(target = to)))
     }
 
     /**

@@ -74,10 +74,15 @@ object PoseClassifier {
     /** Counts for 1 g in `xyz_data` (STK8BA58 at ±4 g, after the driver's FIR). */
     const val ONE_G = 8192.0
 
-    /** Lens elevation beyond which the projector points at the ceiling / the floor... */
-    const val ENTER_UP_DEG = 55.0
+    /**
+     * Lens elevation beyond which the projector points at the ceiling / the floor: within 30° of
+     * straight up / down (owner, 2026-11-11). Elevation is the lens's angle above the horizon
+     * whichever way it leans (forward, back, left or right), so this is a 30° cone round vertical.
+     * Wall projectors on a table sit at ~21°, far below it...
+     */
+    const val ENTER_UP_DEG = 60.0
     /** ...and below which it is back on a wall (hysteresis: a projector aimed high never flickers). */
-    const val LEAVE_UP_DEG = 45.0
+    const val LEAVE_UP_DEG = 50.0
     /** Roll (around the lens) beyond which the projector is on its side, and back. */
     const val ENTER_SIDE_DEG = 55.0
     const val LEAVE_SIDE_DEG = 35.0

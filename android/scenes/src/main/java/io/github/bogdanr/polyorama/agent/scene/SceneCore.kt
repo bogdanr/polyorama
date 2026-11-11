@@ -58,7 +58,19 @@ class SceneSnap(
     val strips: Int = walls,
     /** The room's travel clock for a scene with a speed setting (plan travellers v1, T9). */
     val pace: io.github.bogdanr.polyorama.core.scene.PaceAnchor = io.github.bogdanr.polyorama.core.scene.PaceAnchor(),
+    /**
+     * What this projector points at (ceiling-floor plan v1, CF3). A scene without a picture for the
+     * ceiling or the floor ([io.github.bogdanr.polyorama.core.room.SurfaceScenes]) is not drawn there.
+     */
+    val surface: io.github.bogdanr.polyorama.core.room.Kind = io.github.bogdanr.polyorama.core.room.Kind.WALL,
 ) {
+    /**
+     * This is a scene on a ceiling or floor that has no picture for it: the renderer shows black
+     * (and the lamp goes off, CF4). Patterns, lamps and shape trials are always drawn.
+     */
+    val darkSurface: Boolean get() = def != null && light == null && pattern == 0 && trial == null &&
+        !io.github.bogdanr.polyorama.core.room.SurfaceScenes.shows(def.id, surface, params)
+
     /** World x (px) of this picture's left edge, for a world [wallW] px per wall. */
     fun left(wallW: Double) = x0 * wallW
     fun worldW(wallW: Double) = total * wallW
@@ -67,13 +79,15 @@ class SceneSnap(
 
     /** The same picture placed elsewhere in the room. */
     fun at(p: ScenePlacement?) = if (p == null) this else SceneSnap(def, seed, t0Ms, params, wall, walls, light, lampT0Ms,
-        p.x0, p.span, p.total, p.rotation, p.hero, p.heroSpan, trial, p.mesh, pattern, p.index, p.count, pace)
+        p.x0, p.span, p.total, p.rotation, p.hero, p.heroSpan, trial, p.mesh, pattern, p.index, p.count, pace, p.surface)
 }
 
 /** Where this projector's picture is (from the room); null = today's equal slices. */
 class ScenePlacement(
     val x0: Double, val span: Double, val total: Double, val rotation: Int, val hero: Double, val heroSpan: Double,
     val mesh: FloatArray? = null, val index: Int = 0, val count: Int = 1,
+    /** What the projector points at (CF3). */
+    val surface: io.github.bogdanr.polyorama.core.room.Kind = io.github.bogdanr.polyorama.core.room.Kind.WALL,
 )
 
 /** One scene's GL code. [created] runs on every new GL context, [draw] once per frame. */

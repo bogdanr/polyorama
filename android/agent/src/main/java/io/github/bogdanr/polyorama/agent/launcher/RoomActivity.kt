@@ -131,6 +131,9 @@ class RoomActivity : Activity() {
         board.invalidate()
     }
 
+    /** [unit]'s tilt sensor reports a pose with detection on: an unpinned spot follows it. */
+    private fun sensed(unit: String): Boolean = try { room?.poses()?.containsKey(unit) == true } catch (e: Exception) { false }
+
     private fun surfaceName(s: Surface) = getString(when (s) {
         Surface.LEFT -> R.string.room_s_left
         Surface.FRONT -> R.string.room_s_front
@@ -210,8 +213,14 @@ class RoomActivity : Activity() {
             // The selected projector, in words: where, which way, set by you or detected.
             g.room.spot(sel ?: "")?.let { sp ->
                 val way = getString(if (sp.vertical) R.string.room_vertical else R.string.room_horizontal)
-                val how = getString(if (sp.pinKind || sp.pinRotation) R.string.room_pinned else R.string.room_auto)
-                c.drawText("${(nums[sp.unitId] ?: 0) + 1}  ·  ${getString(R.string.room_tag, surfaceName(sp.surface), way)}  ·  $how",
+                // "From the tilt sensor" only when that unit's sensor really placed it (CF6).
+                val sensed = sensed(sp.unitId)
+                val how = when {
+                    sp.pinKind || sp.pinRotation -> getString(R.string.room_pinned_hold)
+                    sensed -> getString(R.string.room_auto)
+                    else -> null
+                }
+                c.drawText("${(nums[sp.unitId] ?: 0) + 1}  ·  ${getString(R.string.room_tag, surfaceName(sp.surface), way)}" + (how?.let { "  ·  $it" } ?: ""),
                     right, 112f, pInfo)
             }
             c.drawText(getString(R.string.room_remote_hint), left, Design.H - Design.SAFE - 16f, pHint)

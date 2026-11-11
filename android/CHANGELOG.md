@@ -10,6 +10,13 @@ and in Romanian:
 the update (the wall shows them when it asks, the web UI under System); the GitHub release uses
 the same text. Fixes nobody would notice don't need a line.
 
+## 2026-11-11
+
+- en: Projectors aimed at the ceiling or the floor (within 30° of straight up or down) place themselves. They show the sky (Sun, Moon) or the Jungle's canopy and ferns; in other scenes they go dark and their lamp turns off.
+  ro: Proiectoarele îndreptate spre tavan sau podea (la cel mult 30° de vertical) se așază singure. Arată cerul (Soare, Lună) sau coroanele și ferigile Junglei; în celelalte scene rămân întunecate și lampa li se stinge.
+- en: Left/Right on the remote no longer change the scene: with several projectors they move the controls and the menu to the projector beside it (its number shows small in its corner). Scenes are chosen from the menu.
+  ro: Stânga/Dreapta pe telecomandă nu mai schimbă scena: cu mai multe proiectoare mută controlul și meniul pe proiectorul de alături (numărul lui apare mic, în colț). Scena se alege din meniu.
+
 ## 2026-11-10
 
 - en: Bass has a continuous signal journey across sources, note envelope, filter and space, with direct graphic controls, overview and stage cameras, shared visual timing and honest observed output. Other instrument families keep their existing views.

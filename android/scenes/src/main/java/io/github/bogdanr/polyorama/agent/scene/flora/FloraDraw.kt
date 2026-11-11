@@ -14,11 +14,13 @@ import io.github.bogdanr.polyorama.agent.scene.SceneHost
 import io.github.bogdanr.polyorama.agent.scene.SceneSnap
 import io.github.bogdanr.polyorama.core.flora.FloraCatalog
 import io.github.bogdanr.polyorama.core.flora.FloraMix
+import io.github.bogdanr.polyorama.core.flora.FloraOverhead
 import io.github.bogdanr.polyorama.core.flora.FloraScene
 import io.github.bogdanr.polyorama.core.flora.Placed
 import io.github.bogdanr.polyorama.core.flora.Sprite
 import io.github.bogdanr.polyorama.core.kinect.BodyFrame
 import io.github.bogdanr.polyorama.core.kinect.BodySnap
+import io.github.bogdanr.polyorama.core.room.Kind
 import io.github.bogdanr.polyorama.core.scene.Wind
 import java.util.concurrent.ConcurrentLinkedQueue
 
@@ -53,7 +55,6 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
     private var vigProg = 0
     private var quadVao = 0
     private var uVigBox = 0
-    private var uVigK = 0
 
     private var uRes = 0
     private var uOrigin = 0
@@ -70,6 +71,8 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
     private var uHaze = 0
     private var uTint = 0
     private var uFade = 0
+    private var uRot = 0
+    private var uVigE = 0
 
 
     /** The Forest by day (J14): its own renderer, after the owner's photo. */
@@ -112,6 +115,12 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
 
     private var placed: List<Placed> = emptyList()
     private var placedKey = ""
+    /**
+     * Each plant's turn round its base (radians, 0 = upright), parallel to [placed]: only a
+     * ceiling or a floor turns them (ceiling-floor plan v1, CF5, [FloraOverhead]).
+     */
+    private var angles: FloatArray = FloatArray(0)
+    private var nextAngles: FloatArray = FloatArray(0)
 
     /**
      * A new layout never replaces the old one in a single frame (design: nothing changes state in
@@ -159,10 +168,11 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
         uHaze = glGetUniformLocation(prog, "u_haze")
         uTint = glGetUniformLocation(prog, "u_tint")
         uFade = glGetUniformLocation(prog, "u_fade")
+        uRot = glGetUniformLocation(prog, "u_rot")
 
         vigProg = Gl.program(BOX_VS, VIG_FS)
         uVigBox = glGetUniformLocation(vigProg, "u_box")
-        uVigK = glGetUniformLocation(vigProg, "u_k")
+        uVigE = glGetUniformLocation(vigProg, "u_e")
 
 
         forest.created()
@@ -400,8 +410,11 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
         val windIdx = p.getOrElse(2) { 1 }
         val tint = TINTS[(p.getOrElse(3) { 0 }).coerceIn(0, TINTS.size - 1)]
 
+        val overhead = s.surface != Kind.WALL
         if (FloraMix.stand(mixIdx).day) {
             placed = emptyList(); next = null; placedKey = ""
+            // A panorama of the horizon: nothing for a ceiling or a floor (SurfaceScenes keeps it dark).
+            if (overhead) return 0
             val n = forest.draw(s, tS, w, h, windIdx)
             wantFps = forest.wantFps
             vignette(thin = true)
@@ -410,8 +423,18 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
 
         // Every wall grows the same forest from the room's seed and looks at it in its own
         // direction (plan flora-jungle v4, P1), in the room's left-to-right order.
-        val key = "${s.seed}|$w|$h|$amount|$mixIdx|${s.strip}/${s.strips}"
-        if (key != placedKey) {
+        val key = "${s.seed}|$w|$h|$amount|$mixIdx|${s.strip}/${s.strips}|${s.surface}|${s.wall}"
+        if (key != placedKey && overhead) {
+            placedKey = key
+            // Looking up into the trees or down at the ferns (CF5): round pictures, no top or bottom.
+            // Two ceilings (or floors) differ by their wall number.
+            val stand = FloraMix.stand(mixIdx)
+            val seed = s.seed * 31 + s.wall
+            val r = if (s.surface == Kind.CEILING) FloraOverhead.canopy(all, seed, w, h, stand.trees)
+                else FloraOverhead.ground(all, seed, w, h, stand.ground)
+            next = r.map { it.placed }
+            nextAngles = FloatArray(r.size) { r[it].angle }
+        } else if (key != placedKey) {
             placedKey = key
             // One plant: a new scene or setting picks again, away from what this wall showed last;
             // a surface resize (same scene, same settings) keeps the pick.
@@ -423,6 +446,7 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
             next = FloraScene.layout(all, s.seed, FloraScene.viewDeg(s.strip, s.strips), w, h, amount, FloraMix.of(mixIdx),
                 avoid = if (amount == FloraScene.ONE) soloAvoid else null, stand = FloraMix.stand(mixIdx))
             if (amount == FloraScene.ONE) soloLast = next!!.singleOrNull()?.sprite?.id
+            nextAngles = FloatArray(next!!.size)
             android.util.Log.i("flora", "${w}x$h params=$p placed=" +
                 next!!.joinToString(" ") { "${it.sprite.id}@${it.cx.toInt()},${it.baseY.toInt()}h${it.height.toInt()}d${it.depth}" })
         }
@@ -434,6 +458,7 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
                 fade = (fade - dt / FADE_OUT_S).coerceAtLeast(0f)
             } else if (pending.all { textures.containsKey(it.sprite.id) }) {
                 placed = pending
+                angles = nextAngles
                 next = null
                 fade = 0f
             } else {
@@ -447,7 +472,8 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
         val worldX = s.left(w.toDouble())
         val wind = Wind.wind(s.seed, windIdx, tS, worldX + w / 2.0, worldW)
         val gusting = Wind.gustActive(s.seed, windIdx, tS, worldX, worldX + w, worldW)
-        readBodies(w, h)
+        // The Kinect sees the room's floor from a wall, not a picture on it: no rustle overhead.
+        if (overhead) { bodyN = 0; touchActive = false } else readBodies(w, h)
         wantFps = when {
             gusting || touchActive || fade < 1f || next != null -> 30
             windIdx == 0 -> 10
@@ -468,7 +494,8 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
         glBindVertexArray(vao)
 
         var drawn = 0
-        for (pl in placed) {
+        val turns = angles
+        for ((i, pl) in placed.withIndex()) {
             if (!plantsOn) break
             val tex = textures[pl.sprite.id] ?: continue
             // Depth reads through brightness and blur, not through size alone. The far plant was
@@ -534,6 +561,8 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
             glUniform1f(uHaze, haze)
             glUniform1f(uFade, fade * fade * (3f - 2f * fade))
             glUniform3f(uTint, tint[0], tint[1], tint[2])
+            val turn = turns.getOrElse(i) { 0f }
+            glUniform2f(uRot, kotlin.math.cos(turn), kotlin.math.sin(turn))
             val cells = cellIbo[pl.sprite.id]
             if (cells != null) {
                 glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, cells.first) // VAO state: rebound to the full grid below
@@ -546,7 +575,7 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
         }
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo)
         glBindVertexArray(0)
-        vignette()
+        if (overhead) vignette(OVERHEAD_EDGE, OVERHEAD_EDGE, OVERHEAD_EDGE) else vignette()
         return drawn
     }
 
@@ -555,17 +584,22 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
      * x 0.2..0.8, y 0.004..0.84 (VIG_FS), so only the border strips are drawn.
      */
     private fun vignette(thin: Boolean = false) {
-        glEnable(GL_BLEND)
-        glBlendFunc(GL_ZERO, GL_SRC_COLOR)
         // The Forest by day is a photograph's frame (the owner's reference has no vignette): only a
         // thin fade at the edges, so the wall still ends in black.
         val k = if (thin) 0.3f else 1f
+        vignette(0.2f * k, 0.004f, 0.16f * k)
+    }
+
+    /** The fade to black: [ex] of the width at both sides, [eb] of the height at the bottom, [et] at the top. */
+    private fun vignette(ex: Float, eb: Float, et: Float) {
+        glEnable(GL_BLEND)
+        glBlendFunc(GL_ZERO, GL_SRC_COLOR)
         glUseProgram(vigProg)
-        glUniform1f(uVigK, k)
-        drawBox(vigProg, uVigBox, 0f, 0f, 0.2f * k, 1f)
-        drawBox(vigProg, uVigBox, 1f - 0.2f * k, 0f, 1f, 1f)
-        drawBox(vigProg, uVigBox, 0.2f * k, 0f, 1f - 0.2f * k, 0.004f)
-        drawBox(vigProg, uVigBox, 0.2f * k, 1f - 0.16f * k, 1f - 0.2f * k, 1f)
+        glUniform3f(uVigE, ex, eb, et)
+        drawBox(vigProg, uVigBox, 0f, 0f, ex, 1f)
+        drawBox(vigProg, uVigBox, 1f - ex, 0f, 1f, 1f)
+        drawBox(vigProg, uVigBox, ex, 0f, 1f - ex, eb)
+        drawBox(vigProg, uVigBox, ex, 1f - et, 1f - ex, 1f)
         glDisable(GL_BLEND)
     }
 
@@ -656,6 +690,8 @@ class FloraDraw(private val ctx: Context) : SceneDraw {
         const val FADE_IN_S = 0.6f
         /** Texels a sampled mip level can spread alpha: level 5 (32 texels) and its bilinear tap. */
         const val MIP_REACH = 40
+        /** A ceiling or floor picture has no bottom: the same short fade to black on every edge. */
+        const val OVERHEAD_EDGE = 0.08f
 
         /** The download line: shown after [MSG_DELAY_S] (a quick fetch shows nothing), faded in over [MSG_FADE_S]. */
         const val MSG_DELAY_S = 1.5
@@ -679,6 +715,7 @@ uniform vec2 u_sway;
 uniform float u_squash;
 uniform float u_time;
 uniform float u_phase;
+uniform vec2 u_rot; // (cos, sin) of the turn round the base: a ceiling or floor picture (CF5)
 out vec2 v_uv;
 out float v_flex;
 void main() {
@@ -691,7 +728,8 @@ void main() {
     flex *= flex;
     float fl = sin(u_time * 2.1 + u_phase + a_uv.y * 5.0 + a_uv.x * 3.0) * 0.18;
     vec2 off = u_sway * (flex + fl * flex);
-    vec2 p = u_origin + rel + off;
+    vec2 q = rel + off;
+    vec2 p = u_origin + vec2(q.x * u_rot.x - q.y * u_rot.y, q.x * u_rot.y + q.y * u_rot.x);
     v_flex = flex;
     gl_Position = vec4(p.x / u_res.x * 2.0 - 1.0, 1.0 - p.y / u_res.y * 2.0, 0.0, 1.0);
 }"""
@@ -790,15 +828,15 @@ void main() {
         const val VIG_FS = """#version 300 es
 precision mediump float;
 in vec2 v_p;
-uniform float u_k;
+uniform vec3 u_e; // fade width: sides, bottom, top (fractions of the frame)
 out vec4 o;
 void main() {
-    float ex = smoothstep(0.0, 0.20 * u_k, min(v_p.x, 1.0 - v_p.x));
+    float ex = smoothstep(0.0, u_e.x, min(v_p.x, 1.0 - v_p.x));
     // Shorter at the bottom than at the top: the plants stand on the ground line and a deep
     // bottom fade cut their fronds off (v3_8/v3_9). 0.4 % is just enough to hide the sprite edge
     // while letting the moss mound reach the bottom of the wall, as in the owner's reference
     // (at 1.5 % the last 6 rows were pure black, v3_12).
-    float ey = smoothstep(0.0, 0.004, v_p.y) * smoothstep(0.0, 0.16 * u_k, 1.0 - v_p.y);
+    float ey = smoothstep(0.0, u_e.y, v_p.y) * smoothstep(0.0, u_e.z, 1.0 - v_p.y);
     o = vec4(vec3(ex * ey), 1.0);
 }"""
     }

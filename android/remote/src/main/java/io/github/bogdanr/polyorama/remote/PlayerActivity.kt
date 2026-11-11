@@ -1,5 +1,6 @@
 package io.github.bogdanr.polyorama.remote
 
+import io.github.bogdanr.polyorama.core.room.Kind
 import android.Manifest
 import android.animation.ObjectAnimator
 import android.app.Activity
@@ -467,7 +468,8 @@ class PlayerActivity : Activity() {
         val (unit, wallNo) = wallUnits.getOrElse(wall) { "" to wall }
         val place = pictures?.optJSONObject(unit)?.let { p ->
             ScenePlacement(p.optDouble("x0"), p.optDouble("span", 1.0), p.optDouble("total"), 0, p.optDouble("hero"),
-                p.optDouble("hero_span", 1.0), null, p.optInt("index"), p.optInt("count", 1))
+                p.optDouble("hero_span", 1.0), null, p.optInt("index"), p.optInt("count", 1),
+                Kind.byId(p.optString("surface")) ?: Kind.WALL)
         }
         snap = SceneSnap(d, seed, t0Ms, params, wallNo, maxOf(n, wallNo + 1)).at(place)
         subView.text = getString(if (matched) R.string.player_same_as_walls else R.string.player_on_phone)
@@ -532,7 +534,8 @@ class PlayerActivity : Activity() {
 
         override fun onDrawFrame(gl: GL10?) {
             val s = snap
-            val id = s?.def?.id
+            // A ceiling or floor wall with nothing for it (CF3): black, as on the wall.
+            val id = s?.takeIf { !it.darkSurface }?.def?.id
             val d = id?.let { drawFor(it) }
             if (id != lastId) { lastId?.let { draws[it]?.stopped() }; lastId = id }
             // The scene's own pace (a phone screen runs at 120 Hz; the walls draw 10-30 fps).

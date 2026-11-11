@@ -739,8 +739,12 @@
     <string name="room_undo">Undo</string>
     <string name="room_reset">Start over</string>
     <string name="room_done">Done</string>
-    <string name="room_auto">Detected</string>
+    <string name="room_auto">From the tilt sensor</string>
     <string name="room_pinned">Set by you · tap for automatic</string>
+    <string name="room_pinned_hold">Set by you · hold Menu for automatic</string>
+    <string name="room_set_by_you">Set by you</string>
+    <string name="room_follow_sensor">Follow the sensor</string>
+    <string name="room_overhead_hint">Shows the sky or the forest floor in scenes that have one; otherwise dark, lamp off.</string>
     <string name="room_suggest">Points at the %1$s now?</string>
     <string name="room_suggest_ok">Yes, move it</string>
     <string name="room_offline">offline</string>
@@ -748,7 +752,7 @@
     <string name="room_horizontal">Horizontal</string>
     <string name="room_vertical">Vertical</string>
     <string name="room_tag">%1$s · %2$s</string>
-    <string name="room_remote_hint">OK  next projector    ◀ ▶ ▲ ▼  move    Menu  turn    Back  done</string>
+    <string name="room_remote_hint">OK  next projector    ◀ ▶ ▲ ▼  move    Menu  turn (hold: automatic)    Back  done</string>
     <string name="tile_room">Room</string>
     <!-- Settings redesign (web settings v2): one card per setting, auto-saved. -->
     <string name="web_every_wall_hint">Shared by the whole cluster: a change reaches every wall at once.</string>
@@ -2155,7 +2159,7 @@
     <string name="setup_needs_alignment">Needs alignment</string>
     <string name="setup_aligned">Aligned</string>
     <string name="setup_basic">Not aligned yet</string>
-    <string name="setup_drag_hint">Drag each projector to the wall it points at</string>
+    <string name="setup_drag_hint">Drag each projector to the wall it points at. Projectors aimed at the ceiling or the floor go there by themselves.</string>
     <string name="setup_shares_wall">shares this wall</string>
     <string name="nav_collapse">Collapse menu</string>
     <string name="nav_expand">Expand menu</string>

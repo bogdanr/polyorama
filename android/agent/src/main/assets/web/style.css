@@ -499,6 +499,7 @@ h2 .seg { font-size: 14px; font-weight: 400; }
 .roomboard .proj b { font-size: clamp(14px, 3.4vw, 30px); line-height: 1; font-weight: 700; color: #000; }
 .roomboard .proj small { font-size: 11px; color: rgba(0, 0, 0, .75); max-width: 92%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .roomboard .proj .pin { position: absolute; right: 3px; top: 2px; color: rgba(0, 0, 0, .7); font-style: normal; line-height: 0; }
+.roomboard .proj .pin.tap { cursor: pointer; padding: 6px; margin: -6px; }
 .roomboard .proj.sel { border-color: #fff; box-shadow: 0 0 0 2px var(--c), 0 0 22px color-mix(in srgb, var(--c) 70%, transparent); }
 .roomboard .proj.drag { cursor: grabbing; transition: width .22s, height .22s; z-index: 5; opacity: .92;
   box-shadow: 0 10px 30px rgba(0, 0, 0, .7), 0 0 26px color-mix(in srgb, var(--c) 70%, transparent); }
@@ -512,6 +513,7 @@ h2 .seg { font-size: 14px; font-weight: 400; }
   color: #000; background: var(--c); flex: none; }
 .roomwho { flex: 1; min-width: 120px; display: flex; flex-direction: column; line-height: 1.25; }
 .roomwho .muted { font-size: 13px; }
+.roompoint { flex-basis: 100%; margin: 0; font-size: 13px; line-height: 1.5; }
 .roomsuggest { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 12px; padding: 10px 12px;
   border-radius: 12px; background: color-mix(in srgb, var(--warn) 14%, #000); border: 1px solid color-mix(in srgb, var(--warn) 50%, #000); }
 .turnicon { display: inline-block; width: 18px; height: 11px; border: 2px solid currentColor; border-radius: 3px; margin-right: 8px;
