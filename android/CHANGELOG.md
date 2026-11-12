@@ -10,6 +10,14 @@ and in Romanian:
 the update (the wall shows them when it asks, the web UI under System); the GitHub release uses
 the same text. Fixes nobody would notice don't need a line.
 
+## 2026-11-12
+- en: A projector set up with the Provisioner opens Polyorama and its boot splash from the very first start
+  ro: Un proiector pregătit cu Provisioner pornește direct în Polyorama, cu ecranul de pornire Polyorama, de la prima pornire
+- en: The lamp no longer stays off after a start when a command arrives while it measures the room's light
+  ro: Lampa nu mai rămâne stinsă la pornire dacă vine o comandă cât timp măsoară lumina din cameră
+- en: After a start the lamp no longer goes dark to measure the room's light: it measures with the lamp on while the menu or a dim scene shows
+  ro: După pornire lampa nu se mai stinge ca să măsoare lumina din cameră: măsoară cu lampa aprinsă cât timp se vede meniul sau o scenă întunecată
+
 ## 2026-11-11
 
 - en: Projectors aimed at the ceiling or the floor (within 30° of straight up or down) place themselves. They show the sky (Sun, Moon) or the Jungle's canopy and ferns; in other scenes they go dark and their lamp turns off.

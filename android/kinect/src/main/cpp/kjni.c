@@ -60,6 +60,11 @@ static int depth_on, video_kind; /* video_kind: 0 none, 1 colour (Bayer), 2 IR (
 static volatile int viewer;      /* copy raw frames for viewers */
 static volatile int cal_on;      /* projector calibration capture (kcal.c) */
 static volatile double video_mean = -1; /* colour frame mean 0..255, room light (plan lamp-light-gate v1) */
+/* The last LIGHT_RING colour frame means (lamp-light-gate v2: a reading averages frames and waits
+ * only until they agree, instead of a fixed settle). Under `frames`. */
+#define LIGHT_RING 8
+static double light_ring[LIGHT_RING];
+static long light_n; /* frame means pushed since the colour stream started */
 static freenect_registration kreg; /* factory depth->colour registration of the open device */
 static int kreg_ok;
 static volatile int body_hz;     /* 0 = body pipeline off */
@@ -189,6 +194,7 @@ static void video_cb(freenect_device *d, void *data, uint32_t ts) {
         uint32_t sum = 0, n = 0;
         for (int i = 0; i < video_s.bytes; i += 61) { sum += p[i]; n++; }
         video_mean = n ? (double)sum / n : -1;
+        if (n) light_ring[light_n++ % LIGHT_RING] = video_mean;
     }
     stream_count(&video_s, t0);
     pthread_mutex_unlock(&frames);
@@ -463,6 +469,7 @@ JNIEXPORT jstring JNICALL FN(nativeStart)(JNIEnv *env, jclass cls, jboolean dept
         if (r == 0) {
             stream_alloc(&video_s, m.width, m.height, m.bytes);
             video_mean = -1;
+            pthread_mutex_lock(&frames); light_n = 0; pthread_mutex_unlock(&frames);
             freenect_set_video_callback(fdev, video_cb);
             r = freenect_start_video(fdev);
         }
@@ -509,12 +516,14 @@ JNIEXPORT jdoubleArray JNICALL FN(nativeNumbers)(JNIEnv *env, jclass cls) {
 /* libfreenect's CMOS register read (flags.c, linked into this library). */
 uint16_t read_cmos_register(freenect_device *dev, uint16_t reg);
 
-/* Room light (plan lamp-light-gate v1): [ok, colour mean 0..255, exposure us chosen by the auto
- * exposure, colour frames since the stream started, raw global gain (0x2F), raw green1 gain (0x2B)].
+/* Room light (plan lamp-light-gate v1/v2): [ok, colour mean 0..255 (of the last LIGHT_AVG frames),
+ * exposure us chosen by the auto exposure, colour frames since the stream started, raw global gain
+ * (0x2F), raw green1 gain (0x2B), spread of those frames (max - min, 0..255), frames averaged].
  * Only while the colour stream runs. */
+#define LIGHT_AVG 4
 JNIEXPORT jdoubleArray JNICALL FN(nativeLight)(JNIEnv *env, jclass cls) {
     (void)cls;
-    jdouble v[6] = { 0, -1, -1, 0, -1, -1 };
+    jdouble v[8] = { 0, -1, -1, 0, -1, -1, -1, 0 };
     pthread_mutex_lock(&ctl);
     if (fdev && video_kind == 1) {
         int us = 0;
@@ -522,13 +531,23 @@ JNIEXPORT jdoubleArray JNICALL FN(nativeLight)(JNIEnv *env, jclass cls) {
         uint16_t g = read_cmos_register(fdev, 0x002F), g1 = read_cmos_register(fdev, 0x002B);
         if (g != UINT16_MAX) v[4] = g;
         if (g1 != UINT16_MAX) v[5] = g1;
-        v[1] = video_mean;
+        pthread_mutex_lock(&frames);
+        long k = light_n < LIGHT_AVG ? light_n : LIGHT_AVG;
+        if (k > 0) {
+            double sum = 0, lo = 1e9, hi = -1;
+            for (long i = 0; i < k; i++) {
+                double m = light_ring[(light_n - 1 - i) % LIGHT_RING];
+                sum += m; if (m < lo) lo = m; if (m > hi) hi = m;
+            }
+            v[1] = sum / k; v[6] = hi - lo; v[7] = (double)k;
+        }
         v[3] = (double)video_s.count;
+        pthread_mutex_unlock(&frames);
         v[0] = v[1] >= 0 && v[2] > 0;
     }
     pthread_mutex_unlock(&ctl);
-    jdoubleArray a = (*env)->NewDoubleArray(env, 6);
-    (*env)->SetDoubleArrayRegion(env, a, 0, 6, v);
+    jdoubleArray a = (*env)->NewDoubleArray(env, 8);
+    (*env)->SetDoubleArrayRegion(env, a, 0, 8, v);
     return a;
 }
 

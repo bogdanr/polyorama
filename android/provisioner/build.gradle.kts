@@ -1,3 +1,6 @@
+import java.io.ByteArrayOutputStream
+import javax.imageio.ImageIO
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -15,8 +18,7 @@ val stagedAssets = layout.buildDirectory.dir("generated/provisionerAssets")
 val stagedAgent = layout.buildDirectory.dir("generated/provisionerAgent")
 
 // Polyorama itself rides along (owner, 2026-11-05): Prepare installs the agent from
-// assets/polyorama/agent.apk before it roots, so one sideloaded APK sets up a unit. The probe
-// is a dev tool and is not bundled; it goes on over adb once the unit is rooted.
+// assets/polyorama/agent.apk before it roots, so one sideloaded APK sets up a unit.
 val stageAgentApk by tasks.registering(Sync::class) {
     dependsOn(":agent:assembleDebug")
     from(project(":agent").layout.buildDirectory.dir("outputs/apk/debug")) {
@@ -24,6 +26,73 @@ val stageAgentApk by tasks.registering(Sync::class) {
         rename { "agent.apk" }
     }
     into(stagedAgent.map { it.dir("polyorama") })
+}
+
+// The first-boot bundle (owner, 2026-11-12): the app copies assets/firstboot/ to its
+// device-protected storage before the root restart, and the boot helper (root, post-fs-data)
+// takes from there what an app uid could not do before the restart:
+//   magiskbin/          Magisk's /data/adb/magisk set (the Magisk app normally installs it;
+//                       without it magiskd loads no module: no splash, no low-latency audio)
+//   bootanimation.zip   the agent's own splash, the same bytes (its BootAnim then finds it "active")
+//   probe.apk           installed as root on the first boot (watchdog, run log), no extra tap
+//   bootlogo.bmp        the power-on logo u-boot shows before Android (HY450 family: /oem/bootlogo.bmp),
+//                       made here from the splash's first frame, so logo and animation are the same picture
+val stagedFirstBoot = layout.buildDirectory.dir("generated/provisionerFirstBoot")
+val stagedBootLogo = layout.buildDirectory.dir("generated/provisionerBootLogo")
+val bootLogoFrame = rootProject.file("agent/src/bootanim/part0/0000.png")
+
+// The power-on logo as the HY450's u-boot reads it: 24-bit BI_RGB BMP, BITMAPINFOHEADER, bottom-up,
+// 1920x1080, the same header as the vendor's own logos (p7 2026-11-12). Written by hand so no
+// image library picks another header variant.
+val makeBootLogo by tasks.registering {
+    inputs.file(bootLogoFrame).withPropertyName("frame")
+    outputs.dir(stagedBootLogo)
+    doLast {
+        val img = ImageIO.read(bootLogoFrame) ?: throw GradleException("cannot read $bootLogoFrame")
+        val w = img.width; val h = img.height
+        if (w != 1920 || h != 1080) throw GradleException("boot logo frame is ${w}x$h, u-boot wants 1920x1080")
+        val row = w * 3                       // 5760: already a multiple of 4, no padding
+        val data = row * h
+        val out = ByteArrayOutputStream(54 + data)
+        fun le(v: Int, n: Int) { for (i in 0 until n) out.write((v ushr (8 * i)) and 0xFF) }
+        out.write('B'.code); out.write('M'.code); le(54 + data, 4); le(0, 4); le(54, 4)
+        le(40, 4); le(w, 4); le(h, 4); le(1, 2); le(24, 2); le(0, 4); le(data, 4); le(3780, 4); le(3780, 4); le(0, 4); le(0, 4)
+        for (y in h - 1 downTo 0) for (x in 0 until w) {
+            val c = img.getRGB(x, y)
+            out.write(c and 0xFF); out.write((c shr 8) and 0xFF); out.write((c shr 16) and 0xFF)
+        }
+        val dir = File(stagedBootLogo.get().asFile, "firstboot").apply { deleteRecursively(); mkdirs() }
+        File(dir, "bootlogo.bmp").writeBytes(out.toByteArray())
+    }
+}
+val magiskBinFiles = listOf(
+    "busybox", "init-ld", "magisk", "magiskboot", "magiskinit", "magiskpolicy",
+    "stub.apk", "util_functions.sh", "boot_patch.sh", "addon.d.sh",
+)
+val stageFirstBoot by tasks.registering(Sync::class) {
+    dependsOn(":agent:assembleDebug", ":probe:assembleDebug", makeBootLogo)
+    doFirst {
+        // Copied from the Magisk APK's lib/armeabi-v7a (lib<name>.so) and assets/; fail loudly.
+        for (n in magiskBinFiles) if (!File(magiskDir, n).isFile) throw GradleException("missing build input: $magiskDir/$n")
+    }
+    from(magiskDir) {
+        include(magiskBinFiles)
+        into("firstboot/magiskbin")
+    }
+    from(project(":agent").layout.buildDirectory.dir("outputs/apk/debug").map { d ->
+        d.asFileTree.matching { include("*.apk") }.files.map { zipTree(it) }
+    }) {
+        include("assets/bootanimation.zip")
+        eachFile { path = "firstboot/bootanimation.zip" }
+        includeEmptyDirs = false
+    }
+    from(project(":probe").layout.buildDirectory.dir("outputs/apk/debug")) {
+        include("*.apk")
+        rename { "probe.apk" }
+        into("firstboot")
+    }
+    from(stagedBootLogo)
+    into(stagedFirstBoot)
 }
 
 val stageProvisionerAssets by tasks.registering {
@@ -89,6 +158,7 @@ android {
 
     sourceSets["main"].assets.srcDir(stagedAssets)
     sourceSets["main"].assets.srcDir(stagedAgent)
+    sourceSets["main"].assets.srcDir(stagedFirstBoot)
     // An APK is already a zip: store it as is, so it can be streamed straight into the installer.
     androidResources { noCompress += "apk" }
 
@@ -107,4 +177,4 @@ android {
     }
 }
 
-tasks.named("preBuild") { dependsOn(stageProvisionerAssets, stageAgentApk) }
+tasks.named("preBuild") { dependsOn(stageProvisionerAssets, stageAgentApk, stageFirstBoot) }

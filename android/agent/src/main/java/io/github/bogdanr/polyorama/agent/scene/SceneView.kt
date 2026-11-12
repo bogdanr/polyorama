@@ -280,6 +280,7 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         fade.created()
         rotation.created()
         warp.created()
+        WallMeter.created()
         SceneStats.gl = "${glGetString(GL_RENDERER)} / ${glGetString(GL_VERSION)}"
     }
 
@@ -422,6 +423,7 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
             n = maxOf(n, 1)
         }
         WallShot.take(Gl.target, Gl.targetW, Gl.targetH)
+        WallMeter.after(Gl.target, Gl.targetW, Gl.targetH, System.nanoTime())
         if (upright) GpuTimer.mark("present")
         when {
             mesh != null && upright -> warp.present(rotation.texture, mesh, s.pattern, w, h)

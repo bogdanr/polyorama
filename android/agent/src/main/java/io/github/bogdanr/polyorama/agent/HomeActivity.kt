@@ -35,6 +35,7 @@ import io.github.bogdanr.polyorama.agent.launcher.LauncherPrefs
 import io.github.bogdanr.polyorama.agent.launcher.MenuView
 import io.github.bogdanr.polyorama.agent.launcher.NetDiagView
 import io.github.bogdanr.polyorama.agent.launcher.NetText
+import io.github.bogdanr.polyorama.core.lamp.ScreenLight
 import io.github.bogdanr.polyorama.core.net.NetHealth
 import io.github.bogdanr.polyorama.agent.launcher.Peers
 import io.github.bogdanr.polyorama.agent.launcher.SettingsActivity
@@ -518,6 +519,7 @@ class HomeActivity : Activity(), Cluster.Listener {
 
     override fun onPause() {
         Dark.unlisten(darkListener)
+        WallScreen.kind(ScreenLight.Kind.OTHER) // another screen in front: unknown light
         if (current === this) current = null
         handler.removeCallbacks(minute)
         scene.stop()
@@ -753,7 +755,19 @@ class HomeActivity : Activity(), Cluster.Listener {
         val travellers = showIdle && !picking && !setupOn && idleMode == LauncherPrefs.Idle.AMBIENT
         idle.showClock = showIdle && !picking && !setupOn && idleMode == LauncherPrefs.Idle.CLOCK
         // "Lamp off" idle (lamp failsafes v1): an idle black wall needs no light; the lamp goes off ([Lamp.blackIdle]).
-        AgentService.instance?.lamp?.blackIdle(showIdle && !picking && !setupOn && idleMode == LauncherPrefs.Idle.BLACK)
+        val blackIdle = showIdle && !picking && !setupOn && idleMode == LauncherPrefs.Idle.BLACK
+        AgentService.instance?.lamp?.blackIdle(blackIdle)
+        // What the room's light meter may measure through (plan lamp-light-gate v2): the menu covers the
+        // scene (black around one row of cards), the clock and the black idle are dark by design; a
+        // drawn picture is judged by its meter ([WallScreen]); setup, status and the picker never count.
+        // Only while the launcher is in front: a render in the background says nothing about the wall.
+        if (current === this) WallScreen.kind(when {
+            setupOn || showStatus || picking -> ScreenLight.Kind.OTHER
+            menuHere -> ScreenLight.Kind.MENU
+            idle.showClock -> ScreenLight.Kind.CLOCK
+            blackIdle -> ScreenLight.Kind.BLACK
+            else -> ScreenLight.Kind.DRAWN
+        })
         idle.invalidate()
         CrashLog.context = "${s.overlay.name.lowercase()}:${s.scene}"
         // A scene that fails to start must not take the launcher down (and with it every unit

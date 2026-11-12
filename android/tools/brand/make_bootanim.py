@@ -4,7 +4,9 @@
     python3 -I make_bootanim.py [out_dir] [light.ttf]     (default out: ../../agent/src/bootanim)
 
 Design: black canvas, light wordmark, a crisp cyan sweep along a faint track; no flashes.
-Writes desc.txt + part0/ (fade-in, played once) + part1/ (sweep loop). The agent's Gradle task
+Writes desc.txt + part0/ (one full frame, played once) + part1/ (sweep loop). No fade-in: the
+power-on logo before Android (u-boot bootlogo.bmp) is this very frame, so the animation must take
+over from it without going dark first (owner 2026-11-12). The agent's Gradle task
 `bootAnim` packs them into assets/bootanimation.zip (entries stored, as the boot animation wants).
 """
 import os, sys
@@ -50,14 +52,10 @@ def base(alpha_word=1.0, alpha_track=1.0):
 def save(img, part, i):
     img.save(os.path.join(OUT,part,"%04d.png"%i), optimize=True)
 
-# part0: fade in word, then track (play once)
-N0=22
-for i in range(N0):
-    t=i/(N0-1)
-    aw=min(1.0, t*1.6)             # word fades in first
-    at=max(0.0, (t-0.5)*2.0)       # track fades in after
-    img,_=base(aw, at)
-    save(img,"part0",i)
+# part0: the wordmark and its track at full, the same frame as the power-on logo (play once)
+N0=1
+img,_=base(1.0, 1.0)
+save(img,"part0",0)
 
 # part1: cyan highlight sweeps along the track (loop)
 N1=48; SEG=120

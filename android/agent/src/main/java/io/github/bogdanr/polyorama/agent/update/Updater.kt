@@ -118,7 +118,7 @@ class Updater(private val svc: AgentService) {
     /** Root through su (Magisk), checked once per agent start. */
     fun rooted(): Boolean = rootCache ?: run {
         val ok = try {
-            val p = ProcessBuilder("su", "-c", MagiskQuiet.prefix() + "id -u").redirectErrorStream(true).start()
+            val p = ProcessBuilder(io.github.bogdanr.polyorama.agent.Sys.SU, "-c", MagiskQuiet.prefix() + "id -u").redirectErrorStream(true).start()
             p.waitFor(10, TimeUnit.SECONDS) && p.exitValue() == 0 && p.inputStream.bufferedReader().readText().trim().endsWith("0")
         } catch (_: Exception) { false }
         rootCache = ok
@@ -342,10 +342,10 @@ class Updater(private val svc: AgentService) {
             val tmp = "/data/local/tmp/polyorama-${apk.name}"
             val cmd = "cp '${apk.path}' $tmp && chmod 644 $tmp && pm install -r -i ${ctx.packageName} $tmp; s=\$?; rm -f $tmp; exit \$s"
             if (self) {
-                ProcessBuilder("su", "-c", MagiskQuiet.prefix() + "setsid sh -c \"$cmd\" > ${log.path} 2>&1 < /dev/null &").start().waitFor(10, TimeUnit.SECONDS)
+                ProcessBuilder(io.github.bogdanr.polyorama.agent.Sys.SU, "-c", MagiskQuiet.prefix() + "setsid sh -c \"$cmd\" > ${log.path} 2>&1 < /dev/null &").start().waitFor(10, TimeUnit.SECONDS)
                 return "started"
             }
-            val p = ProcessBuilder("su", "-c", MagiskQuiet.prefix() + cmd).redirectErrorStream(true).start()
+            val p = ProcessBuilder(io.github.bogdanr.polyorama.agent.Sys.SU, "-c", MagiskQuiet.prefix() + cmd).redirectErrorStream(true).start()
             val text = p.inputStream.bufferedReader().readText().trim()
             if (!p.waitFor(180, TimeUnit.SECONDS) || p.exitValue() != 0) throw IllegalStateException("pm install ${apk.name}: $text")
             return text

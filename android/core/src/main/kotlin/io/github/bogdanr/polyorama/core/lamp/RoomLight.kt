@@ -5,7 +5,9 @@ package io.github.bogdanr.polyorama.core.lamp
  * v1, owner 2026-11-08): in a bright room the picture is washed out, so someone walking in must not
  * wake the lamp. Keys, commands and Home Assistant still turn it on whatever the light.
  *
- * Measured only with the lamp off (the projector's own light would count otherwise), by:
+ * Measured with the lamp off, or with the lamp on while this wall's own picture is dark ([ScreenLight],
+ * plan lamp-light-gate v2: the menu, the clock, a dim scene; the lamp's share is taken off with
+ * [Thresholds.litOffset]), by:
  * - a Kinect's colour camera ([Source.KINECT], the eye that also sees the person): a short colour burst
  *   with auto exposure on; the value is the frame's mean over the exposure the camera chose;
  * - the HY450's own camera ([Source.CAMERA], fallback when no Kinect reports): it looks at the wall.
@@ -47,8 +49,12 @@ object RoomLight {
         }
     }
 
-    /** Where a level starts, in the source's own units; [down] of it is where it ends (hysteresis). */
-    data class Thresholds(val dimFrom: Double, val brightFrom: Double, val down: Double = 0.75)
+    /**
+     * Where a level starts, in the source's own units; [down] of it is where it ends (hysteresis).
+     * [litOffset]: what the lamp itself adds over a dark picture (its black level, the menu's cards),
+     * taken off a reading made with the lamp on ([corrected]). Measured back to back on a dark night.
+     */
+    data class Thresholds(val dimFrom: Double, val brightFrom: Double, val down: Double = 0.75, val litOffset: Double = 0.0)
 
     /**
      * Kinect colour: Bayer mean (0..255) per millisecond of exposure. Measured on p1 with the owner:
@@ -69,6 +75,9 @@ object RoomLight {
     val CAMERA = Thresholds(dimFrom = 15.0, brightFrom = Double.POSITIVE_INFINITY)
 
     fun thresholds(s: Source) = if (s == Source.KINECT) KINECT else CAMERA
+
+    /** A raw value as the room's light: a reading with the lamp on loses the lamp's own share. */
+    fun corrected(v: Double, t: Thresholds, lit: Boolean): Double = if (lit) (v - t.litOffset).coerceAtLeast(0.0) else v
 
     /** The level of a single value, without history. */
     fun level(v: Double, t: Thresholds): Level = when {
@@ -112,14 +121,16 @@ object RoomLight {
 
     /**
      * One unit's last word. [atMs] is when *this* unit heard it (its own clock); [ageMs] is how old
-     * the measurement itself was then (the source repeats its last value while the lamp is on).
+     * the measurement itself was then (the source repeats its last value until it measures again).
+     * [lit]: measured with the lamp on over a dark picture ([value] is already [corrected]).
      */
-    data class Reading(val unit: String, val source: Source, val level: Level, val value: Double, val atMs: Long, val ageMs: Long)
+    data class Reading(val unit: String, val source: Source, val level: Level, val value: Double, val atMs: Long, val ageMs: Long,
+                       val lit: Boolean = false)
 
     /** A unit that stopped repeating its reading for this long is gone. */
     const val FRESH_MS = 180_000L
 
-    /** A measurement older than this (the lamp was on for a long time) never blocks a wake. */
+    /** A measurement older than this (nothing dark enough to measure for a long time) never blocks a wake. */
     const val VALID_MS = 15 * 60_000L
 
     /** The room's reading: lowest unit id among fresh Kinect readings, else among fresh camera ones. */
@@ -129,19 +140,19 @@ object RoomLight {
             ?: fresh.filter { it.source == Source.CAMERA }.minByOrNull { it.unit }
     }
 
-    /** One saved own reading: `unit source level value wallMs` (agent restart). */
-    fun encode(r: Reading, wallMs: Long): String = "${r.unit} ${r.source.id} ${r.level.id} ${r.value} $wallMs"
+    /** One saved own reading: `unit source level value wallMs [lit]` (agent restart). */
+    fun encode(r: Reading, wallMs: Long): String = "${r.unit} ${r.source.id} ${r.level.id} ${r.value} $wallMs" + if (r.lit) " lit" else ""
 
     /** The saved reading, as heard now ([nowMs]), or null when unreadable or older than [VALID_MS]. */
     fun decode(line: String, nowMs: Long, wallNowMs: Long): Reading? {
         val p = line.trim().split(' ')
-        if (p.size != 5) return null
+        if (p.size != 5 && !(p.size == 6 && p[5] == "lit")) return null
         val src = Source.of(p[1]) ?: return null
         val level = Level.of(p[2]) ?: return null
         val v = p[3].toDoubleOrNull() ?: return null
         val age = wallNowMs - (p[4].toLongOrNull() ?: return null)
         if (age < 0 || age > VALID_MS) return null
-        return Reading(p[0], src, level, v, nowMs, age)
+        return Reading(p[0], src, level, v, nowMs, age, lit = p.size == 6)
     }
 
     /** How old the room's measurement is at [nowMs]. */

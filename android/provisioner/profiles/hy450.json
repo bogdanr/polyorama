@@ -12,6 +12,7 @@
   "patch_running_slot": false,
   "blank_spare_slot": "patch_running",
   "recovery_stick": true,
+  "boot_splash": true,
   "notes": [
     "Two kinds of units ship with this firmware: p4 has both slots populated (root",
     "goes to the spare slot, u-boot falls back after 7 failed boots); the HY350 Max p7",
@@ -21,6 +22,8 @@
     "boot (select_mode 1): FAT32 stick with update/auto_update.txt AND update/update.img",
     "(placeholder, must exist). Files of an exact 8 MiB multiple are never written, so",
     "the recovery image is cut by one (zero) byte.",
+    "boot_splash: the boot helper installs the agent's Polyorama bootanimation.zip",
+    "(1920x1080) on the first rooted boot, before the animation starts.",
     "PROVISIONAL. The tool refuses to apply this profile without --force until",
     "it has been verified against a live pm list packages on p4.",
     "ro.product.* on this unit claim rk3566_rgo/rockchip; those are copied",

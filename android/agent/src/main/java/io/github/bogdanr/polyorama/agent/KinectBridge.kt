@@ -113,6 +113,8 @@ class KinectBridge(private val svc: AgentService) {
 
     /** The probe's last `/kinect/state` (null = probe not reachable); for the on-wall screen. */
     val state: JSONObject? get() = last
+    /** When [state] was read (elapsedRealtime). */
+    val stateAt: Long get() = lastAt
 
     /** Status for the Settings row and the on-wall screen, as in [summary]. */
     val status: String get() = last.let { s ->
@@ -125,6 +127,7 @@ class KinectBridge(private val svc: AgentService) {
 
     fun start() {
         Dark.listen { poke() } // the :kinect process hears a lamp-off within one bridge round
+        WallScreen.listen { poke() } // and a dark picture coming or going
         link.bind(); rtsp.start(); frigate.start()
         thread(name = "kinect-bridge", isDaemon = true) { loop() }
     }
@@ -217,6 +220,9 @@ class KinectBridge(private val svc: AgentService) {
         if (s.optBoolean("camera") != cameraOn) args += "camera" to (if (cameraOn) 1 else 0)
         // The dark pause (plan dark-pause v1): presence only while the lamp is off.
         if (s.optInt("dark", -1) != Dark.level) args += "dark" to Dark.level
+        // Lamp on over a dark picture (plan lamp-light-gate v2): the room's light may be measured.
+        val screenDark = WallScreen.measurableLit
+        if (s.optBoolean("screen_dark") != screenDark) args += "screen_dark" to (if (screenDark) 1 else 0)
         if (args.isNotEmpty()) {
             val r = call("POST", "/lab?" + form(*args.toTypedArray()))
             if (!r.ok) AgentLog.add("kinect: lab settings refused: ${r.code} ${r.text.take(100)}")

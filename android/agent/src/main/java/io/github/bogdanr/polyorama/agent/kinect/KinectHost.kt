@@ -70,10 +70,13 @@ object KinectHost {
     val KNOWN_EXPERIMENTS = setOf("people", "posture")
 
     /**
-     * Room light (plan lamp-light-gate v1): with the lamp off and presence on, a short colour burst
-     * every [LIGHT_EVERY_MS] (the first [LIGHT_FIRST_MS] after the lamp went off). The colour camera's
-     * auto exposure stays on; the reading is the frame's mean and the exposure it chose, taken once it
-     * settled ([LIGHT_SETTLE_MS]). Depth (and presence) keep running through it.
+     * Room light (plan lamp-light-gate v1/v2): with presence on, a short colour burst every
+     * [LIGHT_EVERY_MS] while the light can be measured: the lamp off (first one [LIGHT_FIRST_MS] after
+     * it went off), or the lamp on over a dark picture ([screenDark], from the main process; first one
+     * [LIGHT_LIT_FIRST_MS] after it became dark). The colour camera's auto exposure stays on; the
+     * reading is the mean of the last frames and the exposure it chose, taken as soon as exposure, gain
+     * and frames agree (from [LIGHT_MIN_MS], at the latest [LIGHT_SETTLE_MS]). Depth (and presence) keep
+     * running through it. A burst whose conditions change before it ends is dropped.
      */
     private const val LIGHT_EVERY_MS = 60_000L
     /**
@@ -82,13 +85,26 @@ object KinectHost {
      */
     private const val LIGHT_EVERY_HOT_MS = 5 * 60_000L
     private const val LIGHT_FIRST_MS = 10_000L
+    private const val LIGHT_LIT_FIRST_MS = 1_500L
+    /** Entering a dark picture again soon after a burst waits this long since it (menu <-> scene). */
+    private const val LIGHT_LIT_GAP_MS = 20_000L
+    private const val LIGHT_MIN_MS = 500L
     private const val LIGHT_SETTLE_MS = 2_500L
+    /** Frames agree: their spread under this share of their mean, or under [LIGHT_SPREAD_ABS] (a dark room). */
+    private const val LIGHT_SPREAD = 0.03
+    private const val LIGHT_SPREAD_ABS = 0.5
     /** A burst that got no colour by then (a viewer holds IR) is dropped until the next one. */
     private const val LIGHT_GIVE_UP_MS = 8_000L
     @Volatile private var lightAsked = 0L
     @Volatile private var lightColourSince = 0L
     @Volatile private var lightDue = 0L
-    @Volatile private var lightWasLit = true
+    /** The measurable state the burst schedule last saw: 0 none, 1 lamp off, 2 lamp on over a dark picture. */
+    @Volatile private var lightMode = 0
+    @Volatile private var lightPrevExp = -1.0
+    @Volatile private var lightPrevGain = -1.0
+    @Volatile private var lightDurMs = 0L
+    @Volatile private var lightWasLitAt = false
+    @Volatile private var lightSettled = false
     @Volatile private var lightMean = -1.0
     @Volatile private var lightExpUs = -1.0
     /** Raw colour gain registers (0x2F global, 0x2B green1) at the reading: calibration only. */
@@ -111,6 +127,8 @@ object KinectHost {
      * Dark counts as standby here: presence only, no 30 Hz body pipeline, no video for effects.
      */
     @Volatile var dark = 0
+    /** The main process: the lamp is on over a dark picture, the room's light may be measured (lamp-light-gate v2). */
+    @Volatile var screenDark = false
     @Volatile private var streamClients = 0
     @Volatile private var streamKind = "rgb"
     @Volatile private var streamAt = 0L
@@ -783,6 +801,7 @@ object KinectHost {
             put("interactive", inter)
             put("standby_ok", standbyOk)
             put("dark", dark)
+            put("screen_dark", screenDark)
             put("presence", presence)
             put("experiments", JSONArray(experiments.sorted()))
             if (lastError.isNotEmpty()) put("error", lastError)
@@ -873,22 +892,36 @@ object KinectHost {
 
     /** One step of the room-light burst (see [LIGHT_EVERY_MS]); runs only while depth streams. */
     private fun lightTick(now: Long, on: Boolean, calOn: Boolean) {
-        if (on) lightWasLit = true
-        if (on || !presence || calOn) { lightAsked = 0; lightColourSince = 0; return }
-        if (lightWasLit) { lightWasLit = false; lightDue = now + LIGHT_FIRST_MS }
-        if (now < lightDue) return
-        if (lightAsked == 0L) { lightAsked = now; lightColourSince = 0 } // colour on (or the NVR's, if it runs)
+        val mode = if (calOn || !presence) 0 else if (!on) 1 else if (screenDark) 2 else 0
+        if (mode != lightMode) {
+            if (lightAsked != 0L) log("room light: burst dropped (${if (mode == 0) "picture no longer dark" else "lamp switched"})")
+            lightAsked = 0; lightColourSince = 0
+            lightMode = mode
+            if (mode == 1) lightDue = now + LIGHT_FIRST_MS
+            if (mode == 2) lightDue = maxOf(now + LIGHT_LIT_FIRST_MS, if (lightAt == 0L) 0L else lightAt + LIGHT_LIT_GAP_MS)
+        }
+        if (mode == 0 || now < lightDue) return
+        val every = if (dark >= 2) LIGHT_EVERY_HOT_MS else LIGHT_EVERY_MS
+        if (lightAsked == 0L) { lightAsked = now; lightColourSince = 0; lightPrevExp = -1.0; lightPrevGain = -1.0 } // colour on (or the NVR's, if it runs)
         val colour = N.nativeNumbers()[6] == 1.0
         if (colour && lightColourSince == 0L) lightColourSince = now
-        if (colour && now - lightColourSince >= LIGHT_SETTLE_MS) {
+        val since = if (colour) now - lightColourSince else -1L
+        if (since >= LIGHT_MIN_MS) {
             val l = N.nativeLight()
-            if (l[0] == 1.0) {
-                lightMean = l[1]; lightExpUs = l[2]; lightGain = l[4]; lightGain1 = l[5]; lightAt = now; lightSeq++
-            } else log("room light: no reading (mean ${l[1]}, exposure ${l[2]} us)")
-            lightAsked = 0; lightColourSince = 0; lightDue = now + if (dark >= 2) LIGHT_EVERY_HOT_MS else LIGHT_EVERY_MS
-        } else if (now - lightAsked > LIGHT_GIVE_UP_MS) {
-            lightAsked = 0; lightColourSince = 0; lightDue = now + if (dark >= 2) LIGHT_EVERY_HOT_MS else LIGHT_EVERY_MS
+            // Settled: the auto exposure holds still (exposure and gain as one tick ago) and the last frames agree.
+            val steady = l[0] == 1.0 && l[7] >= 4 && l[2] == lightPrevExp && l[4] == lightPrevGain &&
+                l[6] <= maxOf(LIGHT_SPREAD * l[1], LIGHT_SPREAD_ABS)
+            lightPrevExp = l[2]; lightPrevGain = l[4]
+            if (steady || since >= LIGHT_SETTLE_MS) {
+                if (l[0] == 1.0) {
+                    lightMean = l[1]; lightExpUs = l[2]; lightGain = l[4]; lightGain1 = l[5]; lightAt = now; lightSeq++
+                    lightDurMs = now - lightAsked; lightWasLitAt = mode == 2; lightSettled = steady
+                } else log("room light: no reading (mean ${l[1]}, exposure ${l[2]} us)")
+                lightAsked = 0; lightColourSince = 0; lightDue = now + every
+                return
+            }
         }
+        if (now - lightAsked > LIGHT_GIVE_UP_MS) { lightAsked = 0; lightColourSince = 0; lightDue = now + every }
     }
 
     /** The last room-light reading for the main process (`/state` `light`), null before the first. */
@@ -901,6 +934,11 @@ object KinectHost {
         // Mean per millisecond of exposure: the source's own unit (RoomLight.KINECT thresholds).
         put("value", round2(lightMean / (lightExpUs / 1000.0)))
         put("age_ms", now - lightAt)
+        // How long the burst took (colour asked -> reading), whether the lamp was on, and whether the
+        // frames agreed before the cap: the main process accepts it only if the wall stayed dark throughout.
+        put("dur_ms", lightDurMs)
+        put("lit", lightWasLitAt)
+        put("settled", lightSettled)
     }
 
     // ---------------------------------------------------------------- frames

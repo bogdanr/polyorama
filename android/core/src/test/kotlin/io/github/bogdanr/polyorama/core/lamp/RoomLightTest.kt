@@ -107,6 +107,21 @@ class RoomLightTest {
         assertNull(RoomLight.decode("garbage", 50, 1_000_000))
     }
 
+    @Test fun litReadingRoundTrips() {
+        val r = Reading("u1", Source.KINECT, Level.DIM, 2.5, 0, 0, lit = true)
+        val back = RoomLight.decode(RoomLight.encode(r, wallMs = 1_000_000), nowMs = 50, wallNowMs = 1_000_500)!!
+        assertTrue(back.lit)
+        assertFalse(RoomLight.decode("u1 kinect dim 2.5 1000000", 50, 1_000_500)!!.lit) // a v1 file
+        assertNull(RoomLight.decode("u1 kinect dim 2.5 1000000 x", 50, 1_000_500))
+    }
+
+    @Test fun litReadingLosesTheLampsShare() {
+        val o = t.copy(litOffset = 0.4)
+        assertEquals(1.6, RoomLight.corrected(2.0, o, lit = true), 1e-9)
+        assertEquals(2.0, RoomLight.corrected(2.0, o, lit = false), 1e-9)
+        assertEquals(0.0, RoomLight.corrected(0.1, o, lit = true), 1e-9)
+    }
+
     @Test fun seededClassifierKeepsItsLevel() {
         val c = Classifier(t)
         c.seed(Level.BRIGHT)

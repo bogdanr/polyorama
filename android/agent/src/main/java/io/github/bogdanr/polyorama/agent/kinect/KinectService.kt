@@ -504,6 +504,7 @@ class KinectService : Service() {
                 q["experiments"]?.let { H.setExperiments(it.split(',').map(String::trim).filter(String::isNotEmpty)) }
                 q["standby"]?.let { H.standbyOk = it == "1" || it == "true" }
                 q["dark"]?.toIntOrNull()?.let { H.dark = it.coerceIn(0, 2) }
+                q["screen_dark"]?.let { H.screenDark = it == "1" || it == "true" }
                 q["presence"]?.let { H.presence = it == "1" || it == "true" }
                 q["camera"]?.let { H.camera = it == "1" || it == "true" }
                 q["mount_h"]?.toDoubleOrNull()?.let { H.mountH = if (it in 0.5..5.0) it else 0.0 }

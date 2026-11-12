@@ -306,6 +306,7 @@ class PolyoramaSensor(PolyoramaEntity, SensorEntity):
         r = self.telemetry.get("room_light")
         if not isinstance(r, dict):
             return None
-        # value: the source's own unit (not lux); age_s: the reading's age (only measured with the
-        # lamp off); blocks: presence would not light the lamp now (setting presence_max_light).
-        return {k: r.get(k) for k in ("value", "source", "unit", "age_s", "gate", "blocks")}
+        # value: the source's own unit (not lux); age_s: the reading's age (measured with the lamp
+        # off, or on over a dark picture: lit); blocks: presence would not light the lamp now
+        # (setting presence_max_light).
+        return {k: r.get(k) for k in ("value", "source", "unit", "age_s", "lit", "gate", "blocks")}

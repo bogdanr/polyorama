@@ -23,6 +23,14 @@ object Sys {
      * HY300) plus the fan, which the projector class drives (`fan2power`, tach `fg_rpm` in `info`).
      */
     const val PRJ_FAN = "/sys/class/prj/fan2power"
+
+    /**
+     * The su to call. Magisk binds `su` into /system/bin only once its environment (/data/adb/magisk)
+     * is complete; on the first boot after the Provisioner it is not yet, and only /debug_ramdisk/su
+     * exists (p7 2026-11-12: a bare "su" made the updater think the wall had no root).
+     */
+    val SU: String get() = SU_PATHS.firstOrNull { java.io.File(it).exists() } ?: "su"
+    private val SU_PATHS = listOf("/system/bin/su", "/system/xbin/su", "/vendor/xbin/su", "/sbin/su", "/debug_ramdisk/su")
     const val PRJ_INFO = "/sys/class/prj/info"
     val HY450: Boolean by lazy { File(PRJ_FAN).exists() }
 

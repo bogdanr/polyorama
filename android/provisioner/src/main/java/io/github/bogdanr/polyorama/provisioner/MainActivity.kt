@@ -54,6 +54,12 @@ import java.util.concurrent.Executors
  * then does it root. When the root run succeeds it opens Polyorama once, so the agent leaves the
  * stopped state, makes itself HOME and comes back by itself after the power cycle. Headless runs
  * skip the install: the host installs over adb.
+ *
+ * First boot (2026-11-12): check/apply also stage assets/firstboot (Magisk's /data/adb/magisk
+ * set, the Polyorama splash, the probe) in device-protected storage. The boot helper in the
+ * patched ramdisk finishes from there as root on the first rooted boot: Magisk modules work,
+ * the splash shows at once, Polyorama is HOME before the vendor launcher opens, the probe is
+ * installed. Re-running apply on a rooted unit refreshes an older boot helper in place.
  */
 class MainActivity : Activity() {
 
@@ -267,6 +273,8 @@ class MainActivity : Activity() {
                 if (confirmRunningSlot) cmd += "--confirm-running-slot"
                 // Removable volumes (a USB stick): the script copies the recovery set there.
                 for (d in removableDirs()) cmd += listOf("--export", d.absolutePath)
+                // What the boot helper finishes as root on the first rooted boot.
+                if (mode != "survey") stageFirstBoot()?.let { cmd += listOf("--stage", it.absolutePath) }
 
                 val pb = ProcessBuilder(cmd)
                     .directory(dir)
@@ -548,6 +556,25 @@ class MainActivity : Activity() {
                 .show()
         }
     }
+
+    /**
+     * assets/firstboot (Magisk's /data/adb/magisk set, the splash, the probe) copied to this app's
+     * device-protected storage, where root can read it at post-fs-data, before any user unlock.
+     * The boot helper in the patched ramdisk takes it from there (see polyorama_boot.sh).
+     * Kept after the run: the helper reads it on the first boot, and again if a step failed.
+     */
+    private fun stageFirstBoot(): File? = runCatching {
+        if (assets.list("firstboot").isNullOrEmpty()) return null
+        val dir = File(createDeviceProtectedStorageContext().filesDir, "firstboot")
+        dir.deleteRecursively()
+        copyAssetDir("firstboot", dir)
+        // Root reads it anyway; world-readable keeps a plain `ls` from adb shell useful.
+        dir.walkTopDown().forEach { it.setReadable(true, false); if (it.isDirectory) it.setExecutable(true, false) }
+        var d: File? = dir
+        while (d != null && d.name != "user_de") { d.setExecutable(true, false); d = d.parentFile }
+        append("first-boot stage: ${dir.absolutePath}")
+        dir
+    }.getOrElse { append("first-boot stage failed: ${it.javaClass.simpleName}: ${it.message}"); null }
 
     /** This app's own folder on every mounted removable volume (index 0 is internal storage). */
     private fun removableDirs(): List<File> = runCatching {

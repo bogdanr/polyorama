@@ -124,7 +124,7 @@ object Hy450 {
     /** [k] uncounted steps (`motor_ctrl_no_limit`: 1 = up, 2 = down). The node is root-only: through su (Magisk). */
     private fun noLimit(up: Boolean, k: Int): String? = try {
         val cmd = List(k) { "echo ${if (up) 1 else 2} > ${MOTOR}_no_limit" }.joinToString("; sleep 0.15; ")
-        val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
+        val p = ProcessBuilder(Sys.SU, "-c", cmd).redirectErrorStream(true).start()
         if (!p.waitFor(5, TimeUnit.SECONDS)) { p.destroy(); "focus motor: su timed out" }
         else if (p.exitValue() != 0) "focus motor: ${p.inputStream.bufferedReader().readText().trim().ifEmpty { "su refused" }}"
         else null

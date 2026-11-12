@@ -35,7 +35,7 @@ object FactoryKeystone {
 
     /** The vendor's last camera measurement since [since] (logcat -T time), through su (its log is not ours to read). */
     private fun measured(since: String): Triple<Double, Double, Double>? {
-        val r = Sys.exec("su", "-c", "logcat -d -s FC:D -T '$since'", timeoutS = 10)
+        val r = Sys.exec(Sys.SU, "-c", "logcat -d -s FC:D -T '$since'", timeoutS = 10)
         val m = CAL.findAll(r.out).lastOrNull() ?: return null
         val (d, ur, uy) = m.destructured
         return Triple(d.toDouble(), ur.toDouble(), uy.toDouble())
@@ -45,17 +45,21 @@ object FactoryKeystone {
         Sys.HY450 && runCatching { svc.packageManager.getPackageInfo(PKG, 0) }.isSuccess
 
     private fun set(name: String, v: String): Boolean =
-        Sys.setprop(name, v) || Sys.exec("su", "-c", "setprop $name $v").ok && Sys.getprop(name) == v
+        Sys.setprop(name, v) || Sys.exec(Sys.SU, "-c", "setprop $name $v").ok && Sys.getprop(name) == v
 
     private fun start(svc: AgentService): String? {
         val ok = runCatching { svc.startService(Intent().setComponent(ComponentName(PKG, "$PKG.LocalService"))) != null }.getOrDefault(false)
         if (ok) return null
-        val r = Sys.exec("su", "-c", "am startservice -n $PKG/.LocalService", timeoutS = 10)
+        val r = Sys.exec(Sys.SU, "-c", "am startservice -n $PKG/.LocalService", timeoutS = 10)
         return if (r.ok) null else "could not start the projector's keystone service"
     }
 
+    /** A run holds the camera (the room-light meter keeps off it meanwhile). */
+    @Volatile var running = false; private set
+
     @Synchronized
     fun run(svc: AgentService): Result {
+        running = true
         val before = ProjectorKeystone.current()
         val mirror = runCatching { TvSystem.getMirror() }.getOrNull()
         val keep = listOf(XCRT, VAF).associateWith { Sys.getprop(it).ifEmpty { "0" } }
@@ -78,6 +82,7 @@ object FactoryKeystone {
             keep.forEach { (k, v) -> set(k, v) }
             set(RUN_ENABLE, "0")
             if (mirror != null) runCatching { if (TvSystem.getMirror() != mirror) TvSystem.setMirror(mirror) }
+            running = false
         }
     }
 

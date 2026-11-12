@@ -7,13 +7,16 @@
 #
 # Usage:
 #   provision.sh --assets <dir> --mode survey|check|apply --out <dir>
-#                [--confirm-running-slot] [--export <dir>]...
+#                [--confirm-running-slot] [--export <dir>]... [--stage <dir>]
 #
 # <dir> is the app's files dir with bin/, magisk/, profiles/, boot/ copied in.
 # survey: read-only facts. check: everything apply does up to the flash (dump,
 # patch, verify, recovery set) and writes nothing to the eMMC. apply: the real run.
 # --export: a directory (the app's own dir on a USB stick) that gets a copy of
 # the recovery set when the running slot is patched in place.
+# --stage: the app's first-boot bundle (device-protected storage, readable by root
+# at post-fs-data): magiskbin/ (Magisk's /data/adb/magisk set), bootanimation.zip,
+# probe.apk. The boot helper takes them from there on the first rooted boot.
 # Exit codes: 0 ok, 1 usage, 2 unsupported device, 3 precondition, 4 step failed,
 #             5 the run patches the running slot and --confirm-running-slot is missing.
 
@@ -24,12 +27,14 @@ MODE=""
 OUT=""
 CONFIRM_RUNNING=no
 EXPORTS=""
+STAGE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --assets) ASSETS="$2"; shift 2 ;;
     --mode)   MODE="$2";   shift 2 ;;
     --out)    OUT="$2";    shift 2 ;;
     --export) EXPORTS="$EXPORTS $2"; shift 2 ;;
+    --stage)  STAGE="$2";  shift 2 ;;
     --confirm-running-slot) CONFIRM_RUNNING=yes; shift ;;
     *) echo "unknown argument: $1" >&2; exit 1 ;;
   esac
@@ -179,6 +184,11 @@ say "blank_spare_slot=$BLANK_SPARE"
 RECOVERY_STICK=$(json_bool recovery_stick)
 [ -n "$RECOVERY_STICK" ] || RECOVERY_STICK=false
 say "recovery_stick=$RECOVERY_STICK"
+# Whether the boot helper puts the Polyorama splash in place on the first boot
+# (the bundled frames are 1920x1080: HY450 family only, as the agent's BootAnim).
+BOOT_SPLASH=$(json_bool boot_splash)
+[ -n "$BOOT_SPLASH" ] || BOOT_SPLASH=false
+say "boot_splash=$BOOT_SPLASH"
 
 # The `post` object of the profile (flat: no nested braces), read best-effort.
 post_block() { sed -n '/"post"[[:space:]]*:/,/^[[:space:]]*}/p' "$PROFILE" 2>/dev/null; }
@@ -436,6 +446,39 @@ if [ "$PATCH_RUNNING" = true ]; then
   fi
 fi
 
+# ---------------------------------------------------------------- boot helper
+# Our boot helper (assets/boot): magiskinit injects overlay.d/*.rc into init.rc
+# and moves overlay.d/sbin/* into its tmpfs (${MAGISKTMP}). See polyorama_boot.sh
+# for what it does as root at boot. Optional: an asset set without boot/
+# patches exactly as before. Its files are built in $WORK (cwd).
+HELPER=no
+HELPER_ENTRIES="overlay.d/polyorama.rc overlay.d/sbin/polyorama_boot.sh overlay.d/sbin/polyorama_debloat.txt overlay.d/sbin/polyorama_boot.conf"
+helper_src() {
+  case "$1" in
+    overlay.d/polyorama.rc) echo "$BOOT/polyorama.rc" ;;
+    overlay.d/sbin/polyorama_boot.sh) echo "$BOOT/polyorama_boot.sh" ;;
+    *) echo "$WORK/${1##*/}" ;;
+  esac
+}
+helper_mode() { case "$1" in *.sh) echo 0755 ;; *) echo 0644 ;; esac; }
+helper_prepare() {
+  [ -f "$BOOT/polyorama.rc" ] && [ -f "$BOOT/polyorama_boot.sh" ] || return 0
+  HELPER=yes
+  debloat_list > "$WORK/polyorama_debloat.txt"
+  local splash=0
+  [ "$BOOT_SPLASH" = true ] && splash=1
+  # No timestamps or run ids: the same inputs give the same file, so a re-run
+  # on an up-to-date unit finds nothing to flash.
+  { echo "stage=${STAGE:-}"; echo "splash=$splash"; } > "$WORK/polyorama_boot.conf"
+  say "boot helper: su for shell/agent/probe, first-boot debloat of $(grep -c . "$WORK/polyorama_debloat.txt") packages, splash=$splash"
+  if [ -n "$STAGE" ]; then
+    say "first-boot stage: $STAGE ($(ls "$STAGE" 2>/dev/null | tr '\n' ' '))"
+    [ -x "$STAGE/magiskbin/busybox" ] || say "WARNING: stage has no magiskbin/busybox: Magisk modules stay off until the Magisk app is set up"
+  else
+    say "WARNING: no first-boot stage: no Magisk environment, splash or probe from the helper"
+  fi
+}
+
 # ---------------------------------------------------------------- patch
 step "patch ramdisk"
 WORK="$OUT/work"
@@ -455,12 +498,39 @@ say "ramdisk.cpio $(bb stat -c %s ramdisk.cpio) bytes"
 # is backed up COMPRESSED as `.backup/init.xz`, so a check for `.backup/init`
 # alone misses an already-patched ramdisk and wrongly tries to patch it twice.
 ALREADY_PATCHED=no
+HELPER_UPDATE=no
 if "$MB" cpio ramdisk.cpio "exists .backup/.magisk" > /dev/null 2>&1 ||
    "$MB" cpio ramdisk.cpio "exists .backup/init.xz" > /dev/null 2>&1 ||
    "$MB" cpio ramdisk.cpio "exists .backup/init" > /dev/null 2>&1; then
   ALREADY_PATCHED=yes
   say "target $PATCH_PART is already Magisk-patched (.backup/.magisk present)"
-  say "skipping patch+flash, resuming at the slot switch"
+  say "not patching it again (that would nest .backup and lose the stock copy)"
+  # An older Provisioner may have put an older boot helper in it: bring the
+  # helper files up to date, nothing else in the ramdisk changes.
+  helper_prepare
+  if [ "$HELPER" = yes ]; then
+    for e in $HELPER_ENTRIES; do
+      rm -f "$WORK/cur.entry"
+      "$MB" cpio ramdisk.cpio "extract $e $WORK/cur.entry" > /dev/null 2>&1
+      if ! cmp -s "$WORK/cur.entry" "$(helper_src "$e")"; then HELPER_UPDATE=yes; say "boot helper: $e differs"; fi
+    done
+  fi
+  if [ "$HELPER_UPDATE" = yes ]; then
+    set --
+    for e in $HELPER_ENTRIES; do set -- "$@" "add $(helper_mode "$e") $e $(helper_src "$e")"; done
+    "$MB" cpio ramdisk.cpio "$@" > cpio.log 2>&1 || { cat cpio.log | tee -a "$LOG"; fail "magiskboot cpio (helper update) failed"; }
+    for e in $HELPER_ENTRIES; do
+      "$MB" cpio ramdisk.cpio "exists $e" > /dev/null 2>&1 || fail "updated ramdisk has no $e"
+    done
+    "$MB" repack image.img "$OUT/$PATCH_PART.magisk.img" > repack.log 2>&1 || { cat repack.log | tee -a "$LOG"; fail "magiskboot repack failed"; }
+    NEW="$OUT/$PATCH_PART.magisk.img"
+    NSZ=$(bb stat -c %s "$NEW" 2>/dev/null)
+    [ "$NSZ" = "$((PSIZE*512))" ] || fail "updated image size $NSZ != partition $((PSIZE*512))"
+    NSHA=$(sha "$NEW")
+    say "boot helper updated in the ramdisk: image $NSZ bytes sha256=$NSHA"
+  else
+    say "boot helper is current: nothing to flash"
+  fi
 fi
 
 if [ "$ALREADY_PATCHED" != yes ]; then
@@ -472,17 +542,7 @@ cp -f ramdisk.cpio ramdisk.cpio.orig || fail "cannot save original ramdisk"
 SHA1=$(bb sha1sum "$ORIG" 2>/dev/null | bb cut -d' ' -f1)
 printf 'KEEPVERITY=false\nKEEPFORCEENCRYPT=false\nRECOVERYMODE=false\nVENDORBOOT=false\nSHA1=%s\n' "$SHA1" > config
 
-# Our boot helper (assets/boot): magiskinit injects overlay.d/*.rc into init.rc
-# and moves overlay.d/sbin/* into its tmpfs (${MAGISKTMP}). At post-fs-data it
-# allows su for shell + Polyorama with no Magisk app (otherwise su hangs), and
-# on the first boot disables the profile's vendor apps as root (the app uid
-# can't). Optional: an asset set without boot/ patches exactly as before.
-HELPER=no
-if [ -f "$BOOT/polyorama.rc" ] && [ -f "$BOOT/polyorama_boot.sh" ]; then
-  HELPER=yes
-  debloat_list > polyorama_debloat.txt
-  say "boot helper: su for shell/agent/probe, first-boot debloat of $(grep -c . polyorama_debloat.txt) packages"
-fi
+helper_prepare
 set -- \
   "add 0750 init $BIN/magiskinit" \
   "mkdir 0750 overlay.d" \
@@ -491,10 +551,9 @@ set -- \
   "add 0644 overlay.d/sbin/stub.xz $MAGISK/stub.xz" \
   "add 0644 overlay.d/sbin/init-ld.xz $MAGISK/init-ld.xz"
 if [ "$HELPER" = yes ]; then
-  set -- "$@" \
-    "add 0644 overlay.d/polyorama.rc $BOOT/polyorama.rc" \
-    "add 0755 overlay.d/sbin/polyorama_boot.sh $BOOT/polyorama_boot.sh" \
-    "add 0644 overlay.d/sbin/polyorama_debloat.txt $WORK/polyorama_debloat.txt"
+  for e in $HELPER_ENTRIES; do
+    set -- "$@" "add $(helper_mode "$e") $e $(helper_src "$e")"
+  done
 fi
 "$MB" cpio ramdisk.cpio "$@" \
   "patch" \
@@ -531,7 +590,7 @@ if ! "$MB" cpio ramdisk.cpio "exists .backup/init.xz" > /dev/null 2>&1 &&
 fi
 "$MB" cpio ramdisk.cpio "exists overlay.d/sbin/magisk.xz" > /dev/null 2>&1 || fail "patched ramdisk has no overlay.d/sbin/magisk.xz"
 if [ "$HELPER" = yes ]; then
-  for e in overlay.d/polyorama.rc overlay.d/sbin/polyorama_boot.sh overlay.d/sbin/polyorama_debloat.txt; do
+  for e in $HELPER_ENTRIES; do
     "$MB" cpio ramdisk.cpio "exists $e" > /dev/null 2>&1 || fail "patched ramdisk has no $e"
   done
 fi
@@ -549,7 +608,9 @@ fi   # end: patch only when not already patched
 # check stops here: everything up to the flash was done, nothing was written.
 if [ "$MODE" = check ]; then
   step "check complete"
-  if [ "$ALREADY_PATCHED" = yes ]; then
+  if [ "$ALREADY_PATCHED" = yes ] && [ "$HELPER_UPDATE" = yes ]; then
+    say "$PATCH_PART is already patched; apply would write the updated boot helper: $NEW"
+  elif [ "$ALREADY_PATCHED" = yes ]; then
     say "$PATCH_PART is already patched; apply would only redo the slot switch and post steps"
   else
     say "patched image ready: $NEW"
@@ -566,7 +627,7 @@ fi
 
 # ---------------------------------------------------------------- flash
 step "flash $PATCH_PART"
-if [ "$ALREADY_PATCHED" = yes ]; then
+if [ "$ALREADY_PATCHED" = yes ] && [ "$HELPER_UPDATE" != yes ]; then
   say "already patched: leaving $PATCH_PART as it is, not rewriting"
 else
   raw_write "$NEW" "$PSTART" "$PSIZE" || fail "write failed"
