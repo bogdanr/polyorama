@@ -297,9 +297,6 @@
       "set_net_diag_corner": {
         "name": "Colțul alertei de conexiune"
       },
-      "set_wifi_keepalive": {
-        "name": "Wi-Fi mereu treaz"
-      },
       "adult_scene": {
         "name": "Scenă pentru adulți",
         "state": {

@@ -10,6 +10,18 @@ and in Romanian:
 the update (the wall shows them when it asks, the web UI under System); the GitHub release uses
 the same text. Fixes nobody would notice don't need a line.
 
+## 2026-11-13
+- en: Wi-Fi always stays fully awake; the "Keep Wi-Fi awake" setting is gone
+  ro: Wi-Fi-ul rămâne mereu complet treaz; setarea „Wi-Fi mereu treaz” a dispărut
+- en: Settings › Connection › Wi-Fi networks: every network once, the password typed with the remote, one join for all its access points
+  ro: Setări › Conexiune › Rețele Wi-Fi: fiecare rețea o singură dată, parola scrisă cu telecomanda, o conectare pentru toate punctele ei de acces
+- en: No more superuser notices on the wall
+  ro: Nu mai apar notificări de superuser pe perete
+- en: Set up on a HY450 roots the slot the projector runs from and never switches it to its second slot (that could leave it stuck at the logo)
+  ro: Configurarea pe un HY450 face root pe slotul din care rulează proiectorul și nu-l mai mută pe al doilea slot (asta îl putea bloca la logo)
+- en: Set up also replaces the power-on logo on projectors whose logo is 1280x720
+  ro: Configurarea înlocuiește logo-ul de pornire și pe proiectoarele cu logo de 1280x720
+
 ## 2026-11-12
 - en: A projector set up with the Provisioner opens Polyorama and its boot splash from the very first start
   ro: Un proiector pregătit cu Provisioner pornește direct în Polyorama, cu ecranul de pornire Polyorama, de la prima pornire

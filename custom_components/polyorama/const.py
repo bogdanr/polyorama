@@ -57,7 +57,7 @@ SETTINGS_TRANSLATED = {
     "alarm_warn_c", "alarm_crit_c", "name", "wall", "power_on", "pic_mode",
     "brightness", "contrast", "saturation", "hue", "sharpness", "color_temp", "mirror",
     "auto_keystone", "room_detect", "lamp_sun_style", "lamp_moon_phase",
-    "net_diag", "net_diag_corner", "wifi_keepalive",
+    "net_diag", "net_diag_corner",
 }
 
 KEY_EVENT_TYPES = [

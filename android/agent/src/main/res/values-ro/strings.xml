@@ -1187,10 +1187,8 @@
     <!-- Connection diagnostics (plan connection-diagnostics v1) -->
     <string name="cs_net_diag">Alerte de conexiune</string>
     <string name="cs_net_diag_corner">Colțul alertei</string>
-    <string name="cs_wifi_keepalive">Wi-Fi mereu treaz</string>
     <string name="cs_grp_network">Rețea</string>
     <string name="note_net_diag">Ce arată pereții când un proiector iese din rețea. Căderile se înregistrează în orice mod.</string>
-    <string name="note_wifi_keepalive">Ține Wi-Fi-ul în afara economiei de energie: legături mai stabile, puțin mai mult consum. Compară contoarele de căderi înainte și după.</string>
     <string name="net_diag_off">Oprit</string>
     <string name="net_diag_corner">Colț</string>
     <string name="net_diag_full">Tot ecranul</string>
@@ -1198,15 +1196,13 @@
     <string name="net_diag_corner_tr">Dreapta sus</string>
     <string name="net_diag_corner_bl">Stânga jos</string>
     <string name="net_diag_corner_br">Dreapta jos</string>
-    <string name="wifi_keepalive_never">Niciodată</string>
-    <string name="wifi_keepalive_auto">Cu lampa aprinsă</string>
-    <string name="wifi_keepalive_always">Mereu</string>
     <string name="set_net_diag_hint">Oprit lasă peretele căzut întunecat · Colț: un indiciu discret · Tot ecranul: pentru depanare</string>
     <string name="set_net_diag_here">%1$s (acest perete)</string>
     <string name="set_net_corner_hint">Unde stă indiciul de conexiune pe acest perete</string>
     <string name="set_net_try">Încearcă o alertă de conexiune</string>
+    <string name="set_wifi_networks">Rețele Wi-Fi</string>
+    <string name="set_wifi_networks_hint">Alege o rețea și scrie parola</string>
     <string name="set_net_try_hint">Un perete căzut de probă timp de 20 s, ca să vezi cum arată alerta</string>
-    <string name="set_wifi_keepalive_hint">Economia de energie a Wi-Fi-ului e principalul suspect al căderilor</string>
     <string name="net_wall">Peretele %1$d</string>
     <string name="net_no_wifi">Wi-Fi pierdut</string>
     <string name="net_no_ip">Fără adresă de rețea</string>
@@ -2563,4 +2559,20 @@
     <string name="instrument_journey_native">Ieșire măsurată</string>
     <string name="instrument_journey_unavailable">Fără măsurătoare</string>
     <string name="instrument_journey_drag">Glisează pe inele pentru a modela sunetul.</string>
+    <string name="wifi_title">Rețele Wi-Fi</string>
+    <string name="wifi_sub">Fiecare rețea o singură dată; o parolă ajunge la toate punctele ei de acces</string>
+    <string name="wifi_searching">Caut rețele…</string>
+    <string name="wifi_connected">Conectat</string>
+    <string name="wifi_enterprise">Nu merge aici</string>
+    <string name="wifi_open">Deschisă</string>
+    <string name="wifi_hint_list">OK ca să te conectezi · Înapoi ca să ieși</string>
+    <string name="wifi_password_for">Parola pentru %1$s</string>
+    <string name="wifi_hint_password">Scrie parola, apoi Gata · Înapoi ca să renunți</string>
+    <string name="wifi_joining">Mă conectez la %1$s…</string>
+    <string name="wifi_connected_to">Conectat la %1$s</string>
+    <string name="wifi_failed_password">%1$s nu s-a conectat. Parolă greșită?</string>
+    <string name="wifi_unsupported">%1$s cere o autentificare pe care proiectorul n-o poate face</string>
+    <string name="wifi_failed">Nu am putut salva %1$s</string>
+    <string name="wifi_hint_done">OK ca să închizi</string>
+    <string name="wifi_hint_retry">OK sau Înapoi ca să încerci din nou</string>
 </resources>

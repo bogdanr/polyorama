@@ -216,22 +216,30 @@ fi
 home   # after boot these calls are quick; idempotent
 
 # The power-on logo. /oem is the vendor's FAT partition (rw for everyone); u-boot reads
-# bootlogo.bmp from it (the MAGCUBIC logo; p7 2026-11-12). Only over a logo of the same
-# format (1920x1080, 24 bpp), written once, the vendor's kept. Shown from the next power-on.
+# bootlogo.bmp from it (the MAGCUBIC logo; p7 2026-11-12). Only over a logo of the very same
+# format: the stage holds the Polyorama logo at 1920x1080 and 1280x720 (24 bpp), and the one
+# whose header (width, height, planes, bpp) and size match the vendor's is written, once; the
+# vendor's is kept. A u-boot set up for 720p logos (p3 2026-11-13) never gets a 1080p one.
+# Shown from the next power-on.
 LOGO=/oem/bootlogo.bmp
 LOGO_ORIG=/data/adb/polyorama_bootlogo.orig.bmp
 bmp_head() { dd if="$1" bs=1 skip=18 count=12 2>/dev/null | od -An -tx1 | tr -d ' \n'; }
+bmp_size() { stat -c %s "$1" 2>/dev/null || wc -c < "$1"; }
 bootlogo() {
+  local mine="" f
   [ "$SPLASH" = 1 ] && [ -e /sys/class/prj/fan2power ] || return 0
-  [ -s "$STAGE/bootlogo.bmp" ] || return 0
   [ -f "$LOGO" ] || { log "logo: no $LOGO on this firmware, left alone"; return 0; }
-  cmp -s "$STAGE/bootlogo.bmp" "$LOGO" && return 0
-  if [ "$(bmp_head "$LOGO")" != "$(bmp_head "$STAGE/bootlogo.bmp")" ]; then
-    log "logo: $LOGO is not a 1920x1080 24-bit BMP, left alone"; return 0
-  fi
+  for f in "$STAGE"/bootlogo*.bmp; do
+    [ -s "$f" ] || continue
+    cmp -s "$f" "$LOGO" && return 0   # already ours
+    if [ "$(bmp_head "$LOGO")" = "$(bmp_head "$f")" ] && [ "$(bmp_size "$LOGO")" = "$(bmp_size "$f")" ]; then
+      mine=$f; break
+    fi
+  done
+  [ -n "$mine" ] || { log "logo: $LOGO has a format we have no logo for ($(bmp_head "$LOGO")), left alone"; return 0; }
   [ -f "$LOGO_ORIG" ] || cp "$LOGO" "$LOGO_ORIG" || { log "logo: vendor logo not saved, left alone"; return 0; }
-  if cp "$STAGE/bootlogo.bmp" "$LOGO.new" && mv -f "$LOGO.new" "$LOGO" && sync && cmp -s "$STAGE/bootlogo.bmp" "$LOGO"; then
-    log "logo: Polyorama power-on logo written (vendor's in $LOGO_ORIG)"
+  if cp "$mine" "$LOGO.new" && mv -f "$LOGO.new" "$LOGO" && sync && cmp -s "$mine" "$LOGO"; then
+    log "logo: Polyorama power-on logo written ($(basename "$mine"); vendor's in $LOGO_ORIG)"
   else
     rm -f "$LOGO.new"; log "logo: write failed"
   fi

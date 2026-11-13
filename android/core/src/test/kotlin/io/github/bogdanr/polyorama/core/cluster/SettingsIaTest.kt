@@ -104,7 +104,7 @@ class SettingsIaTest {
             "presence_on", "lamp_sun_style", "lamp_moon_phase", "alarm_warn_c", "alarm_crit_c",
             "name", "wall", "power_on", "mirror", "pic_mode", "brightness", "contrast",
             "saturation", "hue", "sharpness", "color_temp", "kinect_presence", "kinect_interactive",
-            "wifi_keepalive", "net_diag", "net_diag_corner", "tz", "ntp_host", "immich_url",
+            "net_diag", "net_diag_corner", "tz", "ntp_host", "immich_url",
         )
         val keys = SettingsRegistry.all.map { it.key }.toSet()
         val missing = required.filter { it !in keys }

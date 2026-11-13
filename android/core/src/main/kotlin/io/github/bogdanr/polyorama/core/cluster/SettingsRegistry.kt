@@ -155,7 +155,6 @@ object SettingsRegistry {
         const val INTERACTION = "interaction"
         const val ALIGNMENT = "alignment"
         // Connection
-        const val WIFI = "wifi"
         const val DROPS = "drops"
         const val TIME = "time"
         const val SERVERS = "servers"
@@ -170,7 +169,7 @@ object SettingsRegistry {
             Category.ROOM to listOf(IDENTITY, WALLS, ROOM_SOUND, IDLE, LAMP, GAMES, MUSIC, ADULT, ENTITY),
             Category.PROJECTORS to listOf(IDENTITY, PICTURE, SOUND, POSITION, APPS, DEVICES, SAFETY),
             Category.CAMERAS to listOf(PRESENCE, INTERACTION, ALIGNMENT),
-            Category.CONNECTION to listOf(WIFI, DROPS, TIME, SERVERS, DIAGNOSTICS),
+            Category.CONNECTION to listOf(DROPS, TIME, SERVERS, DIAGNOSTICS),
             Category.SYSTEM to listOf(ACCESS, MEMBERS, MAINTENANCE, ABOUT),
         )
 
@@ -180,7 +179,7 @@ object SettingsRegistry {
             LAMP to "Sun & Moon", GAMES to "Games", MUSIC to "Music", ADULT to "Adult", ROOM_SOUND to "Sound", ENTITY to "The entity",
             PICTURE to "Picture", SOUND to "Sound", POSITION to "Position", APPS to "Apps", DEVICES to "Bluetooth", SAFETY to "Heat limits",
             PRESENCE to "Presence", INTERACTION to "Interaction", ALIGNMENT to "Alignment",
-            WIFI to "Wi-Fi", DROPS to "When a wall drops", TIME to "Time", SERVERS to "Servers",
+            DROPS to "When a wall drops", TIME to "Time", SERVERS to "Servers",
             DIAGNOSTICS to "Diagnostics",
             ACCESS to "Access", MEMBERS to "Projectors in this room", MAINTENANCE to "Maintenance",
             ABOUT to "About",
@@ -360,10 +359,6 @@ object SettingsRegistry {
             category = K, section = Section.ALIGNMENT, order = 20),
 
         // ---- Connection ------------------------------------------------------------------------
-        // Phase 5: hold Wi-Fi out of power save (auto = while the lamp is on). Never by default, so
-        // the drop counters give a baseline before it is tried.
-        SettingDef("wifi_keepalive", I, E, "network", "never", listOf("never", "auto", "always"), note = "note_wifi_keepalive",
-            category = X, section = Section.WIFI, order = 10),
         // Connection diagnostics (plan connection-diagnostics v1, phase 2): what a wall shows when a
         // wall drops. Off by default (mood first); incidents are recorded in every mode.
         SettingDef("net_diag", I, E, "network", "off", listOf("off", "corner", "full"), note = "note_net_diag",
@@ -466,7 +461,7 @@ object SettingsRegistry {
         "kinect_tilt" to "Tilt", "kinect_calib_check" to "Check alignment",
         "kinect_camera" to "Camera for the NVR",
         // Connection
-        "wifi_keepalive" to "Wi-Fi keepalive", "net_diag" to "Show drop hint",
+        "net_diag" to "Show drop hint",
         "net_diag_corner" to "Hint corner", "tz" to "Time zone", "ntp_host" to "Time server",
         "immich_url" to "Photo server", "art_cache_mb" to "Offline art",
         "frigate_url" to "Frigate server", "frigate_camera" to "Frigate camera name", "fono_url" to "Voice server (fono)",

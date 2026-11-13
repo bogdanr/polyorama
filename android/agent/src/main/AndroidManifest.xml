@@ -154,6 +154,11 @@
             android:name=".launcher.BluetoothActivity"
             android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+        <activity
+            android:name=".launcher.WifiActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustNothing|stateHidden"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
         <!-- The on-wall Light menu (plan light-fixtures v3): the projector as a lamp. -->
         <activity

@@ -1,4 +1,6 @@
 import java.io.ByteArrayOutputStream
+import java.awt.Image
+import java.awt.image.BufferedImage
 import javax.imageio.ImageIO
 
 plugins {
@@ -35,34 +37,51 @@ val stageAgentApk by tasks.registering(Sync::class) {
 //                       without it magiskd loads no module: no splash, no low-latency audio)
 //   bootanimation.zip   the agent's own splash, the same bytes (its BootAnim then finds it "active")
 //   probe.apk           installed as root on the first boot (watchdog, run log), no extra tap
-//   bootlogo.bmp        the power-on logo u-boot shows before Android (HY450 family: /oem/bootlogo.bmp),
+//   bootlogo*.bmp       the power-on logo u-boot shows before Android (HY450 family: /oem/bootlogo.bmp), 1080p + 720p,
 //                       made here from the splash's first frame, so logo and animation are the same picture
 val stagedFirstBoot = layout.buildDirectory.dir("generated/provisionerFirstBoot")
 val stagedBootLogo = layout.buildDirectory.dir("generated/provisionerBootLogo")
 val bootLogoFrame = rootProject.file("agent/src/bootanim/part0/0000.png")
 
 // The power-on logo as the HY450's u-boot reads it: 24-bit BI_RGB BMP, BITMAPINFOHEADER, bottom-up,
-// 1920x1080, the same header as the vendor's own logos (p7 2026-11-12). Written by hand so no
-// image library picks another header variant.
+// the same header as the vendor's own logos. Written by hand so no image library picks another
+// header variant. Two sizes, because the vendor's logo comes in two (the boot helper only ever
+// replaces a logo with the one of the very same format): 1920x1080 (HY350 Max p7, 2026-11-12) and
+// 1280x720 (HY450 Max p3 after a reflash from the generic H726 image, whose u-boot is set up for
+// 720p logos, 2026-11-13).
 val makeBootLogo by tasks.registering {
     inputs.file(bootLogoFrame).withPropertyName("frame")
     outputs.dir(stagedBootLogo)
     doLast {
         val img = ImageIO.read(bootLogoFrame) ?: throw GradleException("cannot read $bootLogoFrame")
-        val w = img.width; val h = img.height
-        if (w != 1920 || h != 1080) throw GradleException("boot logo frame is ${w}x$h, u-boot wants 1920x1080")
-        val row = w * 3                       // 5760: already a multiple of 4, no padding
-        val data = row * h
-        val out = ByteArrayOutputStream(54 + data)
-        fun le(v: Int, n: Int) { for (i in 0 until n) out.write((v ushr (8 * i)) and 0xFF) }
-        out.write('B'.code); out.write('M'.code); le(54 + data, 4); le(0, 4); le(54, 4)
-        le(40, 4); le(w, 4); le(h, 4); le(1, 2); le(24, 2); le(0, 4); le(data, 4); le(3780, 4); le(3780, 4); le(0, 4); le(0, 4)
-        for (y in h - 1 downTo 0) for (x in 0 until w) {
-            val c = img.getRGB(x, y)
-            out.write(c and 0xFF); out.write((c shr 8) and 0xFF); out.write((c shr 16) and 0xFF)
+        if (img.width != 1920 || img.height != 1080) throw GradleException("boot logo frame is ${img.width}x${img.height}, want 1920x1080")
+        fun bmp(src: BufferedImage): ByteArray {
+            val w = src.width; val h = src.height
+            val row = (w * 3 + 3) and 3.inv()  // 5760 and 3840: multiples of 4, no padding
+            val data = row * h
+            val out = ByteArrayOutputStream(54 + data)
+            fun le(v: Int, n: Int) { for (i in 0 until n) out.write((v ushr (8 * i)) and 0xFF) }
+            out.write('B'.code); out.write('M'.code); le(54 + data, 4); le(0, 4); le(54, 4)
+            le(40, 4); le(w, 4); le(h, 4); le(1, 2); le(24, 2); le(0, 4); le(data, 4); le(3780, 4); le(3780, 4); le(0, 4); le(0, 4)
+            for (y in h - 1 downTo 0) {
+                for (x in 0 until w) {
+                    val c = src.getRGB(x, y)
+                    out.write(c and 0xFF); out.write((c shr 8) and 0xFF); out.write((c shr 16) and 0xFF)
+                }
+                repeat(row - w * 3) { out.write(0) }
+            }
+            return out.toByteArray()
+        }
+        fun scaled(w: Int, h: Int): BufferedImage {
+            val dst = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
+            val g = dst.createGraphics()
+            g.drawImage(img.getScaledInstance(w, h, Image.SCALE_AREA_AVERAGING), 0, 0, null)
+            g.dispose()
+            return dst
         }
         val dir = File(stagedBootLogo.get().asFile, "firstboot").apply { deleteRecursively(); mkdirs() }
-        File(dir, "bootlogo.bmp").writeBytes(out.toByteArray())
+        File(dir, "bootlogo.bmp").writeBytes(bmp(img))
+        File(dir, "bootlogo_1280x720.bmp").writeBytes(bmp(scaled(1280, 720)))
     }
 }
 val magiskBinFiles = listOf(

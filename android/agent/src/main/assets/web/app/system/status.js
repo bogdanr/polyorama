@@ -334,7 +334,7 @@ export function Connection({ rows, nets, toast }) {
           : html`<span class=${'pill ' + (bad ? 'alert' : p ? 'warn' : 'on')}>${who && html`<b style=${'color:' + accentVar(p.wall)}>${who}</b>`}${rest}</span>`}</div>
           ${n && html`<div class="meta"><span>${netNumbers(n)}</span>
             <span>${t('net_counts', (n.counters?.link_drops || 0) + (n.counters?.peer_drops || 0), n.counters?.blips || 0, n.counters?.cmd_fail || 0)}</span>
-            ${n.wifi_lock && html`<span>${t('cs_wifi_keepalive')}</span>`}</div>`}</div>
+            </div>`}</div>
       </div>`
     })}</div>
     <div class="card chartcard">

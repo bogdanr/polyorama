@@ -1202,10 +1202,8 @@
     <!-- Connection diagnostics (plan connection-diagnostics v1) -->
     <string name="cs_net_diag">Connection alerts</string>
     <string name="cs_net_diag_corner">Alert corner</string>
-    <string name="cs_wifi_keepalive">Keep Wi-Fi awake</string>
     <string name="cs_grp_network">Network</string>
     <string name="note_net_diag">What the walls show when a projector drops off the network. Drops are recorded in every mode.</string>
-    <string name="note_wifi_keepalive">Holds Wi-Fi out of power saving: steadier links for a little more power. Compare the drop counters before and after.</string>
     <string name="net_diag_off">Off</string>
     <string name="net_diag_corner">Corner</string>
     <string name="net_diag_full">Full screen</string>
@@ -1213,15 +1211,13 @@
     <string name="net_diag_corner_tr">Top right</string>
     <string name="net_diag_corner_bl">Bottom left</string>
     <string name="net_diag_corner_br">Bottom right</string>
-    <string name="wifi_keepalive_never">Never</string>
-    <string name="wifi_keepalive_auto">Lamp on</string>
-    <string name="wifi_keepalive_always">Always</string>
     <string name="set_net_diag_hint">Off keeps a dropped wall dark · Corner: a quiet hint · Full screen: for debugging</string>
     <string name="set_net_diag_here">%1$s (this wall)</string>
     <string name="set_net_corner_hint">Where the connection hint sits on this wall</string>
     <string name="set_net_try">Try a connection alert</string>
+    <string name="set_wifi_networks">Wi-Fi networks</string>
+    <string name="set_wifi_networks_hint">Pick a network and type its password</string>
     <string name="set_net_try_hint">A pretend dropped wall for 20 s, to see how the alert looks</string>
-    <string name="set_wifi_keepalive_hint">Wi-Fi power saving is the main suspect for drops</string>
     <string name="net_wall">Wall %1$d</string>
     <string name="net_no_wifi">Wi-Fi lost</string>
     <string name="net_no_ip">No network address</string>
@@ -2577,4 +2573,20 @@
     <string name="instrument_journey_native">Native output</string>
     <string name="instrument_journey_unavailable">No observation</string>
     <string name="instrument_journey_drag">Drag the rings to shape this sound.</string>
+    <string name="wifi_title">Wi-Fi networks</string>
+    <string name="wifi_sub">Each network once; one password reaches all its access points</string>
+    <string name="wifi_searching">Looking for networks…</string>
+    <string name="wifi_connected">Connected</string>
+    <string name="wifi_enterprise">Not supported here</string>
+    <string name="wifi_open">Open</string>
+    <string name="wifi_hint_list">OK to join · Back to leave</string>
+    <string name="wifi_password_for">Password for %1$s</string>
+    <string name="wifi_hint_password">Type the password, then Done · Back to cancel</string>
+    <string name="wifi_joining">Joining %1$s…</string>
+    <string name="wifi_connected_to">Connected to %1$s</string>
+    <string name="wifi_failed_password">%1$s didn\'t connect. Wrong password?</string>
+    <string name="wifi_unsupported">%1$s needs a login this projector can\'t do</string>
+    <string name="wifi_failed">Couldn\'t save %1$s</string>
+    <string name="wifi_hint_done">OK to close</string>
+    <string name="wifi_hint_retry">OK or Back to try again</string>
 </resources>

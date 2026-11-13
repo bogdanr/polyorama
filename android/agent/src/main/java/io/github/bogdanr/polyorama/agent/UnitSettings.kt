@@ -66,7 +66,7 @@ class UnitSettings(private val svc: AgentService) {
                 }
                 "alarm_warn_c", "alarm_crit_c" -> alarm = true
                 "standby_idle_min" -> applyIdleStandby(initial)
-                "net_diag", "wifi_keepalive" -> net = true
+                "net_diag" -> net = true
             }
         }
         if (alarm) applyAlarm()

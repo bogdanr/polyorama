@@ -146,20 +146,40 @@ class SettingsActivity : Activity() {
         }
         fun value(key: String, def: String) = AgentService.instance?.settings?.effective(key) ?: def
         fun text(key: String, v: String) = resources.getIdentifier("${key}_$v", "string", packageName).takeIf { it != 0 }?.let { getString(it) } ?: v
-        return listOf(
+        // The projector's own Wi-Fi screen (network list, password), owner 2026-11-13: the vendor
+        // launcher that had one is turned off. Only where the firmware has one.
+        val wifi = wifiScreen() ?: Intent(this, WifiActivity::class.java).takeIf { io.github.bogdanr.polyorama.agent.WifiJoin.canJoin() }
+        return listOfNotNull(
+            wifi?.let { i ->
+                Row(CONNECTION, getString(R.string.set_wifi_networks), { getString(R.string.set_do) },
+                    getString(R.string.set_wifi_networks_hint)) { d ->
+                    // Polyorama's own list (one entry per name) where root can save networks, else the firmware's.
+                    if (d > 0) runCatching { startActivity(if (io.github.bogdanr.polyorama.agent.WifiJoin.canJoin()) Intent(this, WifiActivity::class.java) else i) }
+                        .onFailure { io.github.bogdanr.polyorama.agent.AgentLog.add("settings: Wi-Fi screen: ${it.message}") }
+                }
+            },
             Row(CONNECTION, getString(R.string.cs_net_diag), {
                 val t = text("net_diag", value("net_diag", "off"))
                 if (AgentService.instance?.settings?.overridden("net_diag") == true) getString(R.string.set_net_diag_here, t) else t
             }, getString(R.string.set_net_diag_hint)) { setting("net_diag", listOf("off", "corner", "full"), it, here = true) },
             Row(CONNECTION, getString(R.string.cs_net_diag_corner), { text("net_diag_corner", value("net_diag_corner", "tr")) },
                 getString(R.string.set_net_corner_hint)) { setting("net_diag_corner", listOf("tl", "tr", "br", "bl"), it, here = false) },
-            Row(CONNECTION, getString(R.string.cs_wifi_keepalive), { text("wifi_keepalive", value("wifi_keepalive", "never")) },
-                getString(R.string.set_wifi_keepalive_hint)) { setting("wifi_keepalive", listOf("never", "auto", "always"), it, here = true) },
             Row(CONNECTION, getString(R.string.set_net_try), { getString(R.string.set_do) }, getString(R.string.set_net_try_hint)) { d ->
                 if (d > 0) { AgentService.instance?.netOrNull?.preview(20); finish() }
             },
         )
     }
+
+    /**
+     * An intent for the firmware's Wi-Fi screen, or null. HY450 (Android 14): Android TV Settings'
+     * NetworkActivity answers the Wi-Fi panel action (p3 2026-11-13); phone-style Settings answer
+     * WIFI_SETTINGS.
+     */
+    private fun wifiScreen(): Intent? = listOf(
+        Intent(android.provider.Settings.ACTION_WIFI_SETTINGS),
+        Intent("android.settings.panel.action.WIFI"),
+        Intent().setClassName("com.android.tv.settings", "com.android.tv.settings.connectivity.NetworkActivity"),
+    ).firstOrNull { it.resolveActivity(packageManager) != null }?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     private fun action(cat: String, label: Int, hint: Int, id: String) =
         Row(cat, getString(label), { getString(R.string.set_do) }, getString(hint)) { d ->

@@ -25,8 +25,8 @@ import kotlin.concurrent.thread
  * Connection diagnostics, the agent side (plan connection-diagnostics v1, phase 1 and 5): feeds
  * [NetHealth] with this unit's own link (network callback + Wi-Fi info), a router probe, the
  * Hellos the walls exchange anyway and the outcome of every call to another wall's agent; keeps
- * the incident log and counters on flash; publishes `net` events; holds the Wi-Fi lock of
- * `wifi_keepalive`. The launcher reads [view] once a second to draw the hint.
+ * the incident log and counters on flash; publishes `net` events; always holds a Wi-Fi low-latency
+ * lock ([setLock]). The launcher reads [view] once a second to draw the hint.
  *
  * Probes cost airtime and wake the radio, so the router is asked every 5 s while the screen is on
  * and every 60 s in standby. Everything else rides on traffic that flows anyway.
@@ -73,7 +73,6 @@ class NetMonitor(private val svc: AgentService) {
         private set
     @Volatile private var mode = "off"
     @Volatile private var corner = "tr"
-    @Volatile private var keepalive = "never"
     private var lowLatency: WifiManager.WifiLock? = null
     private var highPerf: WifiManager.WifiLock? = null
     @Volatile var lockHeld = false
@@ -121,14 +120,11 @@ class NetMonitor(private val svc: AgentService) {
         save()
     }
 
-    /** `net_diag`, `net_diag_corner` or `wifi_keepalive` changed (cluster, override or unit). */
+    /** `net_diag` or `net_diag_corner` changed (cluster, override or unit). */
     fun settingsChanged() {
         val s = svc.settings
         mode = s.effective("net_diag")?.takeIf { it in MODES } ?: "off"
         corner = s.effective("net_diag_corner") ?: "tr"
-        val k = s.effective("wifi_keepalive") ?: "never"
-        if (k != keepalive) AgentLog.add("net: wifi_keepalive $keepalive -> $k")
-        keepalive = k
         applyLock()
         wake.offer(Unit)
     }
@@ -316,11 +312,14 @@ class NetMonitor(private val svc: AgentService) {
 
     // ---- Wi-Fi lock (phase 5) -------------------------------------------------------------------
 
-    private fun applyLock() = setLock(when (keepalive) {
-        "always" -> true
-        "auto" -> svc.power.interactive
-        else -> false
-    })
+    /**
+     * Always held (owner 2026-11-13: no setting, Wi-Fi fully on all the time; the `wifi_keepalive`
+     * choice is gone). A projector runs on mains, so power saving buys nothing. What the lock does
+     * depends on the radio: on the HY450 (AIC8800) power save is already off and the low-latency mode
+     * measured as no change (HY450Radio, p4 2026-11-03); LOW_LATENCY only acts while the agent is in
+     * front with the screen on, HIGH_PERF is a no-op since Android 10. Harmless where it does nothing.
+     */
+    private fun applyLock() = setLock(true)
 
     @Suppress("DEPRECATION")
     @Synchronized
@@ -336,7 +335,7 @@ class NetMonitor(private val svc: AgentService) {
                 highPerf?.let { if (it.isHeld) it.release() }
             }
             lockHeld = on
-            AgentLog.add("net: Wi-Fi keep-awake lock ${if (on) "held" else "released"} ($keepalive)")
+            AgentLog.add("net: Wi-Fi keep-awake lock ${if (on) "held" else "released"}")
         } catch (e: Exception) {
             AgentLog.add("net: Wi-Fi lock: ${e.javaClass.simpleName}: ${e.message}")
         }
@@ -397,7 +396,7 @@ class NetMonitor(private val svc: AgentService) {
             },
             "walls_reached" to s.peers.count { it.state != io.github.bogdanr.polyorama.core.net.PeerState.SILENT && it.state != io.github.bogdanr.polyorama.core.net.PeerState.LOST && it.state != io.github.bogdanr.polyorama.core.net.PeerState.UNKNOWN },
             "walls_other" to s.peers.size,
-            "wifi_keepalive" to keepalive, "wifi_lock" to lockHeld,
+            "wifi_lock" to lockHeld,
             "counters" to countersJson(s.counters),
             "open" to s.open.map { incidentJson(it) },
             "simulating" to s.simulating,
