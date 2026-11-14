@@ -16,6 +16,8 @@ import java.io.ByteArrayInputStream
 class InstrumentActivity: Activity() {
     private lateinit var web:WebView
     private var local:LocalInstrument?=null
+    // the volume keys are the room's, unless the synth plays on this phone
+    override fun dispatchKeyEvent(e:android.view.KeyEvent):Boolean=RoomKeys.volume(this,e,own=local!=null) || super.dispatchKeyEvent(e)
     private var origin=""
     private var disposed=false
     @Volatile private var roomConnected=true

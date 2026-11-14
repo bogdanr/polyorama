@@ -874,8 +874,8 @@ class RoomService(private val svc: AgentService) {
     fun setWall(unit: String, wall: Int): String? {
         if (svc.store.member(unit) == null) return "unit: a member's unit id"
         val changes = Walls.assign(svc.store.members(), unit, wall)
+        // Our own prefs copy follows through the member listener (ClusterStore.followOwnNumber).
         for (mm in changes) svc.store.put(Keys.member(mm.unitId), mm.encode(), "wall: ${mm.unitId} -> ${mm.wall}")
-        if (changes.any { it.unitId == svc.store.unitId }) svc.cluster.prefs.wall = wall.coerceIn(0, Walls.MAX)
         if (changes.isNotEmpty()) {
             AgentLog.add("rooms: wall $unit -> $wall (${changes.size} changed)")
             svc.store.syncSoon()

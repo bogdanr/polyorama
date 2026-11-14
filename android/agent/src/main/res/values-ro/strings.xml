@@ -1002,6 +1002,47 @@
     <string name="mood_party">Petrecere</string>
     <string name="mood_apps">Aplicații</string>
     <string name="scene_travellers">Călători</string>
+    <string name="scene_vms">VMS-1</string>
+    <string name="item_vms_hint">Fă un ritm, modelează un bas și vezi din ce e făcut sunetul</string>
+    <string name="vms_bass">Bas</string>
+    <string name="vms_source">Sursă</string>
+    <string name="vms_envelope">Anvelopă</string>
+    <string name="vms_filter">Filtru</string>
+    <string name="vms_saw">Fierăstrău</string>
+    <string name="vms_square">Pătrat</string>
+    <string name="vms_sub">Sub</string>
+    <string name="vms_before">Înainte</string>
+    <string name="vms_after">După</string>
+    <string name="vms_key_held">Clapă ținută</string>
+    <string name="vms_wave">Undă</string>
+    <string name="vms_octave">Octavă</string>
+    <string name="vms_glide">Glisare</string>
+    <string name="vms_attack">Atac</string>
+    <string name="vms_decay">Cădere</string>
+    <string name="vms_sustain">Susținere</string>
+    <string name="vms_release">Eliberare</string>
+    <string name="vms_cutoff">Tăiere</string>
+    <string name="vms_resonance">Rezonanță</string>
+    <string name="vms_drive">Saturație</string>
+    <string name="vms_env_amount">Anvelopă pe filtru</string>
+    <string name="vms_drums">Tobe</string>
+    <string name="vms_voice">Voce</string>
+    <string name="vms_pattern">Ritm</string>
+    <string name="vms_tempo">Tempo</string>
+    <string name="vms_tune">Acord</string>
+    <string name="vms_tone">Timbru</string>
+    <string name="vms_level">Nivel</string>
+    <string name="vms_kick">Tobă mare</string>
+    <string name="vms_snare">Premier</string>
+    <string name="vms_hat">Fus</string>
+    <string name="vms_open_hat">Fus deschis</string>
+    <string name="vms_low_tom">Tom jos</string>
+    <string name="vms_high_tom">Tom sus</string>
+    <string name="vms_clap">Palme</string>
+    <string name="vms_perc">Percuție</string>
+    <string name="vms_accent">Accent</string>
+    <string name="vms_hint_record_playing">Cântă note, mișcă reglajele: ritmul le ține minte</string>
+    <string name="vms_hint_record_stopped">Cântă: ritmul pornește cu prima notă</string>
     <string name="item_travellers_hint">Puncte de lumină care trec de pe un perete pe altul</string>
     <string name="set_travellers_count">Câți</string>
     <string name="set_travellers_speed">Viteză</string>
@@ -2214,7 +2255,7 @@
     <string name="setup_identify_short">Identifică</string>
 
     <!-- Instrument v1: shared names for the wall, phone and touch surface. -->
-    <string name="instrument_title">Instrument</string>
+    <string name="instrument_title">Sintetizator experimental</string>
     <string name="instrument_card_hint">Cântă, modelează sunetul și compune în întreaga cameră</string>
     <string name="instrument_drums">Tobe</string>
     <string name="instrument_bass">Bas</string>
@@ -2575,4 +2616,5 @@
     <string name="wifi_failed">Nu am putut salva %1$s</string>
     <string name="wifi_hint_done">OK ca să închizi</string>
     <string name="wifi_hint_retry">OK sau Înapoi ca să încerci din nou</string>
+    <string name="wifi_system_screen">Setările Wi-Fi ale lui Android</string>
 </resources>

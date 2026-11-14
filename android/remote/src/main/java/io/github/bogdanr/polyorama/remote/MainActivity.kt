@@ -31,6 +31,8 @@ import org.json.JSONObject
  * when no wall answers. Tabs are built once and kept, so switching never loses scroll or state.
  */
 class MainActivity : Activity() {
+    override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean = RoomKeys.volume(this, e, own = false) || super.dispatchKeyEvent(e)
+
     private lateinit var store: Store
     private lateinit var host: FrameLayout
     private lateinit var snack: Snack

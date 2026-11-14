@@ -151,6 +151,37 @@ object Walls {
         val other = members.firstOrNull { it.room == me.room && it.unitId != unit && it.wall == w }
         return listOfNotNull(me.copy(wall = w), other?.copy(wall = me.wall))
     }
+
+    /** Who was in the home first: earlier [Member.joinedMs], then the unit id (the same answer on every unit). */
+    val SENIORITY: Comparator<Member> = compareBy({ it.joinedMs }, { it.unitId })
+
+    /**
+     * The number every member of [room] should hold (numbering clash plan). Two projectors with one
+     * number (a unit set up alone while the home was off, two members adopting newcomers while
+     * apart) resolve by themselves: the one that joined the home first keeps it, the others take
+     * the lowest free number in order of seniority, so two movers never pick the same one. A full
+     * room keeps the clash (nothing is free). Units of other rooms are not in the map.
+     */
+    fun resolved(members: List<Member>, room: String): Map<String, Int> {
+        val ms = members.filter { it.room == room }.sortedWith(SENIORITY)
+        val out = LinkedHashMap<String, Int>()
+        val taken = HashSet<Int>()
+        // The most senior holder of a number keeps it; everyone after it on that number moves.
+        val movers = ms.filter { m -> if (taken.add(m.wall)) { out[m.unitId] = m.wall; false } else true }
+        for (m in movers) {
+            val free = (0..MAX).firstOrNull { it !in taken }
+            if (free == null) { out[m.unitId] = m.wall; continue }
+            taken += free
+            out[m.unitId] = free
+        }
+        return out
+    }
+
+    /** The number [unit] should hold in its room ([resolved]); null when [unit] is not a member. */
+    fun resolve(members: List<Member>, unit: String): Int? {
+        val me = members.firstOrNull { it.unitId == unit } ?: return null
+        return resolved(members, me.room)[unit] ?: me.wall
+    }
 }
 
 /**

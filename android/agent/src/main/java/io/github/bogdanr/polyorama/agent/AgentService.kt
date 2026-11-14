@@ -417,10 +417,13 @@ class AgentService : Service() {
                 cluster.reconfigure()
                 netOrNull?.refreshMembers()
                 Events.publish("members", Json.write(Json.obj("members" to store.membersJson())))
+                // Our number may have been changed elsewhere (adopted, swapped, a clash fixed).
+                if (es.any { it.key == io.github.bogdanr.polyorama.core.cluster.Keys.member(store.unitId) }) store.followOwnNumber(show = true)
             }
             if (store.identity.clusterId != clusterId) { clusterId = store.identity.clusterId; readvertise() }
         }
         bootMark("store.onChange { es ->")
+        store.followOwnNumber(show = false)
         store.start()
         bootMark("store.start()")
         // Mood packs: the registry first (scene lists, state, actions see installed moods), the
@@ -526,6 +529,21 @@ class AgentService : Service() {
 
     /** The launcher settings changed (API, action): tell the event stream. */
     fun publishLauncher() { server?.publishLauncher() }
+
+    /**
+     * Show this wall's number, name and address for a few seconds (Identify): over whatever is
+     * playing where we may draw over apps, else on the launcher. False when neither is possible.
+     */
+    fun identifyHere(): Boolean {
+        val p = cluster.prefs
+        if (IdentifyOverlay.can(this)) {
+            IdentifyOverlay.show(this, p.wall + 1, "${p.name} · ${ipv4() ?: "?"}", p.wall)
+            return true
+        }
+        val h = HomeActivity.current ?: return false
+        h.runOnUiThread { h.identify() }
+        return true
+    }
 
     /** Name or wall changed: zeroconf carries them, advertise again (off the caller's thread). */
     fun readvertise() { thread(name = "nsd") { nsd?.restart() } }

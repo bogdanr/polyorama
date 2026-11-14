@@ -770,6 +770,9 @@ class HomeActivity : Activity(), Cluster.Listener {
         })
         idle.invalidate()
         CrashLog.context = "${s.overlay.name.lowercase()}:${s.scene}"
+        // VMS-1 plays only while it is what the room runs: Home stops it on every wall at once, and the menu's
+        // preview of it on the other walls is a still picture.
+        io.github.bogdanr.polyorama.agent.vms.VmsHost.live((sceneTrial?.def ?: sceneDef)?.id == Scenes.VMS.id)
         // A scene that fails to start must not take the launcher down (and with it every unit
         // sharing the state): record it, stop it, keep the menu.
         try {
@@ -1275,7 +1278,8 @@ class HomeActivity : Activity(), Cluster.Listener {
             is Effect.Activate -> menu.rows.getOrNull(e.page)?.getOrNull(e.card)?.let { act(it) }
             is Effect.Start -> startItem(e.id)
             is Effect.SceneKey -> {
-                io.github.bogdanr.polyorama.agent.archeology.ArchInput.key(e.key, e.repeat)
+                if (e.scene == Scenes.VMS.id) io.github.bogdanr.polyorama.agent.vms.VmsHost.key(e.key, e.repeat)
+                else io.github.bogdanr.polyorama.agent.archeology.ArchInput.key(e.key, e.repeat)
                 scene.wake() // the still artefact draws 5 frames a second: start the turn at once
             }
         }

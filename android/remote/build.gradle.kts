@@ -18,7 +18,7 @@ android {
         applicationId = "io.github.bogdanr.polyorama.remote"
         minSdk = 29
         targetSdk = 34
-        versionCode = (rootProject.extra["gitCommitCount"] as Int?) ?: 1
+        versionCode = (rootProject.extra["gitVersionCode"] as Int?) ?: 1
         versionName = (rootProject.extra["gitDescribe"] as String?) ?: "0.1-remote"
     }
 

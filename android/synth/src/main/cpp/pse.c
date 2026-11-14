@@ -54,6 +54,9 @@ static _Atomic uint32_t light_values[4 * 3 * (LIGHT_POINTS + 1)];
 static _Atomic unsigned light_sequence;
 static _Atomic uint64_t light_last_sound_ms;
 extern void (*amy_light_observer)(uint16_t, uint8_t, const SAMPLE*, uint16_t);
+/* VMS-1 taps (below): the watched bus, and this block's sound after the envelope and before the filter. */
+static _Atomic int taps_bus = -1;
+static float taps_env[AMY_BLOCK_SIZE];
 
 void pse_light_enable(int enabled) {
     if(enabled)atomic_store(&light_last_sound_ms,pse_clock_ms());
@@ -64,6 +67,8 @@ uint64_t pse_light_silence_ms(void) {
     return now>=last?now-last:0;
 }
 static void observe_light(uint16_t bus, uint8_t stage, const SAMPLE *buf, uint16_t len) {
+    if (stage == 0 && len <= AMY_BLOCK_SIZE && (int)bus == atomic_load_explicit(&taps_bus, memory_order_relaxed))
+        for (int i = 0; i < len; ++i) taps_env[i] += S2F(buf[i]);
     if (bus < 4 || bus > 11 || stage > 1 || !atomic_load_explicit(&light_enabled,memory_order_relaxed)) return;
     float *dst=light_scratch[(bus-4)%4][stage];
     for(int i=0;i<len;++i) dst[i]+=S2F(buf[i]);
@@ -145,6 +150,74 @@ int pse_bus_read(int bus, float *dst, int frames, int64_t *cursor) {
     *cursor = at+n;
     if (pse_output_muted()) memset(dst, 0, (size_t)n * sizeof(float));
     return n;
+}
+
+/* VMS-1 taps (plan VMS-1 v1, 6.4): the sound of one bus at five points of its way, as mono PCM.
+ * 0 the oscillators before the envelope (the chain sum of every SILENT root on the bus),
+ * 1 after envelope and filter (the bus before its effects), 2 after drive, 3 after echo, 4 after reverb,
+ * 5 after the envelope and before the filter (every voice on the bus).
+ * One writer (the render thread), any reader. The stages of a block are written first and the
+ * frame counter is published last, so a reader that sees the counter sees whole blocks. Passive:
+ * nothing here changes the audio (vms_tap_test.c). */
+#define TAPS_STAGES 6
+#define TAPS_RING 16384
+extern void (*amy_journey_observer)(uint16_t, uint8_t, const SAMPLE *, uint16_t);
+static _Atomic int64_t taps_written;
+static _Atomic uint32_t taps_ring[TAPS_STAGES][TAPS_RING];
+static float taps_osc[AMY_BLOCK_SIZE];      /* render thread: this block's oscillator sum */
+
+static void taps_put(int stage, int64_t w, const float *v, int len) {
+    for (int i = 0; i < len; ++i) {
+        uint32_t bits; memcpy(&bits, &v[i], sizeof bits);
+        atomic_store_explicit(&taps_ring[stage][(w + i) & (TAPS_RING - 1)], bits, memory_order_relaxed);
+    }
+}
+
+static void taps_observe(uint16_t bus, uint8_t stage, const SAMPLE *buf, uint16_t len) {
+    if ((int)bus != atomic_load_explicit(&taps_bus, memory_order_relaxed) || len > AMY_BLOCK_SIZE) return;
+    if (stage == 5) {                         /* one call per sounding voice, before the bus calls */
+        for (int i = 0; i < len; ++i) taps_osc[i] += S2F(buf[i]);
+        return;
+    }
+    if (stage == 2 || stage > 4) return;      /* after chorus: not shown */
+    /* Frames are the engine's own count (the block being made starts at total_blocks * block size), so a reader can
+     * place a note it sent for a known engine time, and the count stays true while no bus or another bus is watched.
+     * What the ring holds from before the watched bus was chosen is stale: the reader knows when it chose. */
+    static int64_t w;
+    float v[AMY_BLOCK_SIZE];
+    if (stage == 0) {
+        w = (int64_t)amy_global.total_blocks * AMY_BLOCK_SIZE;
+        taps_put(0, w, taps_osc, len); memset(taps_osc, 0, sizeof taps_osc);
+        taps_put(5, w, taps_env, len); memset(taps_env, 0, sizeof taps_env);
+    }
+    for (int i = 0; i < len; ++i) {
+        float x = 0.f;
+        for (int c = 0; c < AMY_NCHANS; ++c) x += S2F(buf[i + c * len]);
+        v[i] = x / AMY_NCHANS;
+    }
+    taps_put(stage == 0 ? 1 : stage == 1 ? 2 : stage, w, v, len);
+    if (stage == 4) atomic_store_explicit(&taps_written, w + len, memory_order_release);
+}
+
+void pse_taps_select(int bus) {
+    atomic_store(&taps_bus, bus >= 0 && bus < 12 ? bus : -1);
+}
+
+int pse_taps_read(int stage, float *dst, int frames, int64_t *end_frame) {
+    if (stage < 0 || stage >= TAPS_STAGES || !dst || frames <= 0) return 0;
+    if (frames > TAPS_RING / 2) frames = TAPS_RING / 2;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        int64_t end = atomic_load_explicit(&taps_written, memory_order_acquire);
+        int n = end < frames ? (int)end : frames;
+        for (int i = 0; i < n; ++i) {
+            uint32_t bits = atomic_load_explicit(&taps_ring[stage][(end - n + i) & (TAPS_RING - 1)], memory_order_relaxed);
+            memcpy(&dst[i], &bits, sizeof bits);
+        }
+        /* The writer may have lapped the oldest frames while we copied: then read again. */
+        int64_t now = atomic_load_explicit(&taps_written, memory_order_acquire);
+        if (now - (end - n) <= TAPS_RING - AMY_BLOCK_SIZE) { if (end_frame) *end_frame = end; return n; }
+    }
+    return 0;
 }
 
 static float *tap;
@@ -431,6 +504,8 @@ int pse_start(const pse_config *cfg) {
     atomic_store(&light_sequence,0);
     c.amy_external_bus_postprocess_hook = capture_bus;
     amy_light_observer = observe_light;
+    amy_journey_observer = taps_observe;
+    atomic_store(&taps_written, 0); memset(taps_osc, 0, sizeof taps_osc); memset(taps_env, 0, sizeof taps_env);
     for (int b=0; b<4; ++b) atomic_store(&bus_written[b], 0);
     /* Four instrument buses (4..7), isolated from existing apps on 0..3. */
     c.max_buses = 12;

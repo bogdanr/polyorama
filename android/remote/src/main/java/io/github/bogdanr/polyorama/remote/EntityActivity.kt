@@ -40,6 +40,8 @@ import org.json.JSONObject
  * when the conversation ends, when it is sent away, or with the close button.
  */
 class EntityActivity : Activity() {
+    override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean = RoomKeys.volume(this, e, own = false) || super.dispatchKeyEvent(e)
+
     companion object {
         const val AVATAR = "avatar"; const val ASK = "ask"
         private const val MIC_REQUEST = 42

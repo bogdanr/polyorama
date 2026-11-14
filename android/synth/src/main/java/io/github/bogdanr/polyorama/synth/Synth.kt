@@ -134,6 +134,27 @@ object Synth {
     fun readInstrumentBus(bus: Int, dst: FloatArray, cursor: LongArray): Int =
         SynthNative.busRead(bus, dst, dst.size, cursor)
 
+    /**
+     * VMS-1 taps (plan VMS-1 v1, 6.4): which bus to watch (4..11; -1 = none). Passive: the sound is unchanged.
+     */
+    fun tapsSelect(bus: Int) = SynthNative.tapsSelect(bus)
+
+    /**
+     * The last [frames] mono samples of the watched bus at [stage]: [TAP_OSC] the oscillators before the
+     * envelope, [TAP_ENV] after it, [TAP_FILTER] after envelope and filter, [TAP_DRIVE], [TAP_ECHO], [TAP_REVERB]. Reads of
+     * different stages that return the same [endFrame] cover the same moment.
+     */
+    fun tapsRead(stage: Int, dst: FloatArray, frames: Int = dst.size, endFrame: LongArray? = null): Int =
+        SynthNative.tapsRead(stage, dst, frames, endFrame)
+
+    const val TAP_OSC = 0
+    const val TAP_FILTER = 1
+    const val TAP_DRIVE = 2
+    const val TAP_ECHO = 3
+    const val TAP_REVERB = 4
+    /** After the envelope, before the filter. */
+    const val TAP_ENV = 5
+
     fun stats(reset: Boolean = false): Stats {
         val v = DoubleArray(SynthNative.ST_N)
         SynthNative.stats(v, reset)

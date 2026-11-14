@@ -122,6 +122,23 @@ JNIEXPORT void JNICALL FN(stats)(JNIEnv *env, jclass cls, jdoubleArray out, jboo
 JNIEXPORT void JNICALL FN(busCapture)(JNIEnv *env, jclass cls, jboolean enabled) {
     (void)env; (void)cls; pse_bus_capture(enabled);
 }
+JNIEXPORT void JNICALL FN(tapsSelect)(JNIEnv *env, jclass cls, jint bus) {
+    (void)env; (void)cls;
+    pse_taps_select(bus);
+}
+
+JNIEXPORT jint JNICALL FN(tapsRead)(JNIEnv *env, jclass cls, jint stage, jfloatArray dst, jint frames, jlongArray endFrame) {
+    (void)cls;
+    int cap = (*env)->GetArrayLength(env, dst); if (frames > cap) frames = cap;
+    if (frames < 1) return 0;
+    int64_t end = 0;
+    jfloat *p = (*env)->GetFloatArrayElements(env, dst, NULL);
+    int n = pse_taps_read(stage, p, frames, &end);
+    (*env)->ReleaseFloatArrayElements(env, dst, p, 0);
+    if (endFrame && (*env)->GetArrayLength(env, endFrame) > 0) { jlong e = end; (*env)->SetLongArrayRegion(env, endFrame, 0, 1, &e); }
+    return n;
+}
+
 JNIEXPORT jint JNICALL FN(busRead)(JNIEnv *env, jclass cls, jint bus, jfloatArray dst, jint frames, jlongArray cursor) {
     (void)cls;
     if (!cursor || (*env)->GetArrayLength(env,cursor)<1 || frames<1) return 0;

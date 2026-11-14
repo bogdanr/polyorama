@@ -1,0 +1,466 @@
+package io.github.bogdanr.polyorama.remote.vms
+
+import android.app.Activity
+import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.opengl.GLES30
+import android.opengl.GLSurfaceView
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import io.github.bogdanr.polyorama.agent.launcher.Design
+import io.github.bogdanr.polyorama.agent.scene.vms.VmsHandle
+import io.github.bogdanr.polyorama.agent.scene.vms.VmsLabel
+import io.github.bogdanr.polyorama.agent.scene.vms.VmsMetrics
+import io.github.bogdanr.polyorama.agent.scene.vms.VmsPicture
+import io.github.bogdanr.polyorama.agent.scene.vms.BassPicture
+import io.github.bogdanr.polyorama.core.vms.BassPattern
+import io.github.bogdanr.polyorama.core.vms.DrumEngine
+import io.github.bogdanr.polyorama.core.vms.DrumPattern
+import io.github.bogdanr.polyorama.core.vms.VmsFocus
+import io.github.bogdanr.polyorama.core.vms.VmsMachine
+import io.github.bogdanr.polyorama.core.vms.VmsView
+import io.github.bogdanr.polyorama.remote.R
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.hypot
+
+/**
+ * VMS-1 on the phone (plan VMS-1 v1): the drum machine and the bass, each with its pictures drawn from the live
+ * sound. The word beside Play says where the sound is and a touch changes it: this phone, or the room's walls, with
+ * the phone as their control surface (everything on this screen then plays the walls' instrument). On top: the machines, Play, Record, and the pictures of the machine on show. The handles on a picture are
+ * dragged directly (their names stand in a row; touching a name picks its handle). Both patterns are drawn with a
+ * finger. Drums: a touch is a hit, a stroke lays hits (or wipes, as its first step went) on whichever rows it passes,
+ * the row under the voices holds the accents, and a touch on a row's name switches it off and on. Bass: a touch is a note, a stroke a long note that slides wherever it
+ * climbs or falls. Below, the pads: the eight drum voices, or the bass's eight notes. With Record on, what the pads
+ * play and how a bass handle is moved is kept in the pattern. Upright the rows stack; sideways they share one row,
+ * so the picture keeps the height.
+ */
+class VmsActivity : Activity() {
+    private lateinit var engine: VmsEngine
+
+    // the volume keys are the room's while the walls play; on Phone the sound is made here and they are the phone's
+    override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean =
+        io.github.bogdanr.polyorama.remote.RoomKeys.volume(this, e, own = !::engine.isInitialized || !engine.room) || super.dispatchKeyEvent(e)
+    private var gl: GLSurfaceView? = null
+    private lateinit var overlay: Overlay
+    private lateinit var picture: VmsPicture
+    private lateinit var pads: Pads
+    private lateinit var play: PlayButton
+    private lateinit var record: RecordButton
+    private lateinit var where: TextView
+    private var chipRow: View? = null
+    private lateinit var tempo: TextView
+    private lateinit var words: Map<String, Int>
+    private val machines = ArrayList<TextView>()
+    private val tabs = ArrayList<TextView>()
+    private val chips = ArrayList<TextView>()
+    /** The picture each machine was last looked at, to come back to. */
+    private val lastView = arrayOf(VmsView.PATTERN, VmsView.LINE)
+    private var density = 1f
+    private var resumed = false
+    private var wide = false
+    // what the views on top last showed, so they are only touched when something changed
+    private var shownView: VmsView? = null
+    private var shownFocus: VmsFocus? = null
+    private var shownBpm = 0
+    private var shownPlaying = false
+    private var shownRecording = false
+    private var shownWhere = -1
+
+    private val vms get() = engine.vms
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        density = resources.displayMetrics.density
+        engine = VmsEngine(this)
+        vms.focus(VmsFocus.Grid)
+        if (intent?.getBooleanExtra(EXTRA_ROOM, false) == true) engine.room(true)
+        words = mapOf("Bass" to R.string.vms_bass, "Source" to R.string.vms_source, "Filter" to R.string.vms_filter,
+            "Saw" to R.string.vms_saw, "Square" to R.string.vms_square, "Sub" to R.string.vms_sub, "Before" to R.string.vms_before,
+            "After" to R.string.vms_after, "Key held" to R.string.vms_key_held, "Wave" to R.string.vms_wave, "Octave" to R.string.vms_octave,
+            "Glide" to R.string.vms_glide, "Attack" to R.string.vms_attack, "Decay" to R.string.vms_decay, "Sustain" to R.string.vms_sustain,
+            "Release" to R.string.vms_release, "Cutoff" to R.string.vms_cutoff, "Resonance" to R.string.vms_resonance,
+            "Envelope" to R.string.vms_envelope, "Drive" to R.string.vms_drive, "Env amount" to R.string.vms_env_amount,
+            "Drums" to R.string.vms_drums, "Voice" to R.string.vms_voice, "Pattern" to R.string.vms_pattern, "Tempo" to R.string.vms_tempo,
+            "Tune" to R.string.vms_tune, "Tone" to R.string.vms_tone, "Level" to R.string.vms_level, "Kick" to R.string.vms_kick,
+            "Snare" to R.string.vms_snare, "Hat" to R.string.vms_hat, "Open hat" to R.string.vms_open_hat, "Low tom" to R.string.vms_low_tom,
+            "High tom" to R.string.vms_high_tom, "Clap" to R.string.vms_clap, "Perc" to R.string.vms_perc, "Accent" to R.string.vms_accent,
+            BassPicture.HINT_PLAYING to R.string.vms_hint_record_playing, BassPicture.HINT_STOPPED to R.string.vms_hint_record_stopped)
+        build()
+    }
+
+    /** The phone was turned: the same instrument, laid out for the new shape. The sound carries on. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        gl?.onPause()
+        build()
+        if (resumed) gl?.onResume()
+    }
+
+    private fun word(w: String) = words[w]?.let { getString(it) } ?: w
+
+    private fun colorOf(m: VmsMachine) = Design.accent(if (m == VmsMachine.DRUMS) 1 else 0)
+
+    private fun build() {
+        wide = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val light = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        machines.clear(); tabs.clear(); chips.clear()
+        // a fresh picture for the fresh drawing surface
+        picture = VmsPicture().also { it.words = ::word }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Design.BLACK); fitsSystemWindows = true }
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(if (wide) 2 else 8), dp(12), 0) }
+        for (m in VmsMachine.values()) {
+            val t = TextView(this).apply {
+                text = word(m.label); textSize = 18f; typeface = light; setPadding(dp(8), dp(8), dp(8), dp(8))
+                setOnClickListener { vms.show(lastView[m.ordinal]) }
+            }
+            machines.add(t); bar.addView(t)
+        }
+        val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(if (wide) 10 else 8), 0, dp(8), 0) }
+        for (i in 0 until 4) {
+            val t = TextView(this).apply { textSize = 16f; typeface = light; setPadding(dp(8), dp(8), dp(10), dp(8)) }
+            tabs.add(t); tabRow.addView(t)
+        }
+        // what this picture's handles are called: touching a name picks its handle on the drawing
+        val chipRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(8), dp(2), dp(8), dp(2)) }
+        for (i in 0 until 4) {
+            val c = TextView(this).apply { textSize = 14f; typeface = light; gravity = Gravity.CENTER; setPadding(dp(4), dp(if (wide) 8 else 10), dp(4), dp(if (wide) 8 else 10)) }
+            chips.add(c); chipRow.addView(c, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        this.chipRow = chipRow
+        play = PlayButton(this)
+        record = RecordButton(this)
+        tempo = TextView(this).apply { textSize = 16f; typeface = light; setTextColor(Design.DIM); gravity = Gravity.CENTER_VERTICAL; minWidth = dp(34) }
+        // where the sound is: this phone, or the room's walls with the phone as their control surface. A touch changes it.
+        where = TextView(this).apply {
+            textSize = 15f; typeface = light; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(8), dp(8), dp(8))
+            setOnClickListener { engine.room(!engine.room); sync() }
+        }
+        if (wide) {
+            bar.addView(tabRow)
+            bar.addView(chipRow, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        } else bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        bar.addView(where)
+        bar.addView(play, LinearLayout.LayoutParams(dp(46), dp(40)))
+        bar.addView(record, LinearLayout.LayoutParams(dp(44), dp(40)))
+        bar.addView(tempo)
+        root.addView(bar)
+        if (!wide) root.addView(tabRow)
+
+        val surface = GLSurfaceView(this).apply {
+            setEGLContextClientVersion(3)
+            setRenderer(Renderer(picture))
+            renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+        }
+        gl = surface
+        overlay = Overlay(this)
+        val stage = FrameLayout(this)
+        stage.addView(surface, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        stage.addView(overlay, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        root.addView(stage, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        if (!wide) root.addView(chipRow)
+        pads = Pads(this)
+        root.addView(pads, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, padsHeight(vms.view.machine)))
+        setContentView(root)
+        shownView = null; shownWhere = -1
+        sync()
+    }
+
+    private fun dp(v: Int) = (v * density).toInt()
+
+    /** Upright, the eight drum pads stand in two rows of four, so each has room for its name. */
+    private fun padsHeight(m: VmsMachine) = dp(if (wide) 68 else if (m == VmsMachine.DRUMS) 136 else 104)
+
+    /** Brings the views on top in line with the instrument: it changes under a finger on the picture too. */
+    private fun sync() {
+        val v = vms
+        val view = v.view
+        val focus = v.focus
+        val bpm = v.clock.bpm.toInt()
+        val playing = v.clock.playing
+        val recording = v.clock.recording
+        if (view != shownView) {
+            val machine = view.machine
+            lastView[machine.ordinal] = view
+            machines.forEachIndexed { i, t -> t.setTextColor(if (i == machine.ordinal) colorOf(machine) else Design.DIM) }
+            val views = VmsView.of(machine)
+            tabs.forEachIndexed { i, t ->
+                if (i < views.size) {
+                    t.visibility = View.VISIBLE; t.text = word(views[i].label); t.setTextColor(if (views[i] == view) Design.TEXT else Design.DIM)
+                    t.setOnClickListener { vms.show(views[i]) }
+                } else t.visibility = View.GONE
+            }
+            val handles = view.handles
+            chips.forEachIndexed { i, c ->
+                if (i < handles.size) { c.visibility = View.VISIBLE; c.text = word(handles[i].second); c.setOnClickListener { vms.focus(handles[i].first) } }
+                else c.visibility = View.INVISIBLE
+            }
+            // a picture without handles of its own (the bass's pattern) gets the row's room, where the row has its own
+            if (!wide) chipRow?.visibility = if (handles.isEmpty()) View.GONE else View.VISIBLE
+            if (shownView?.machine != machine) { pads.layoutParams = pads.layoutParams.apply { height = padsHeight(machine) }; pads.reset() }
+            shownFocus = null
+        }
+        if (focus != shownFocus) view.handles.forEachIndexed { i, (f, _) -> chips[i].setTextColor(if (f == focus) Design.TEXT else Design.DIM) }
+        if (bpm != shownBpm) tempo.text = "$bpm"
+        // "Phone", or "Walls": dim while the room's instrument is still being looked for
+        val place = if (!engine.room) 0 else if (engine.linked) 2 else 1
+        if (place != shownWhere) {
+            shownWhere = place
+            where.text = getString(if (place == 0) R.string.vms_on_phone else R.string.vms_on_walls)
+            where.setTextColor(if (place == 2) Design.TEXT else Design.DIM)
+            where.alpha = if (place == 1) 0.5f else 1f
+        }
+        if (playing != shownPlaying || view != shownView) play.invalidate()
+        if (recording != shownRecording) record.invalidate()
+        shownView = view; shownFocus = focus; shownBpm = bpm; shownPlaying = playing; shownRecording = recording
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!engine.start()) { android.widget.Toast.makeText(this, R.string.vms_audio_busy, android.widget.Toast.LENGTH_LONG).show(); finish(); return }
+        resumed = true
+        gl?.onResume()
+    }
+
+    override fun onPause() {
+        resumed = false
+        gl?.onPause()
+        engine.stop()
+        super.onPause()
+    }
+
+    private inner class Renderer(private val pic: VmsPicture) : GLSurfaceView.Renderer {
+        private var w = 1
+        private var h = 1
+        private var fails = 0
+        override fun onSurfaceCreated(g: GL10?, c: EGLConfig?) { pic.created() }
+        override fun onSurfaceChanged(g: GL10?, width: Int, height: Int) { w = width; h = height; GLES30.glViewport(0, 0, width, height) }
+        override fun onDrawFrame(g: GL10?) {
+            GLES30.glClearColor(0f, 0f, 0f, 1f)
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+            try {
+                val now = engine.step()
+                pic.draw(vms, now, w, h, w / density, h / density, 0f, 0f, w / density, h / density, VmsMetrics.PHONE)
+                fails = 0
+                overlay.postInvalidateOnAnimation()
+            } catch (t: Throwable) {
+                // One bad frame is skipped; a run of them closes the screen instead of freezing it.
+                if (fails++ == 0) android.util.Log.e("vms", "frame", t)
+                if (fails == 120) runOnUiThread { finish() }
+            }
+        }
+    }
+
+    /** Play while stopped, Stop while playing: the button shows what a touch will do. */
+    private inner class PlayButton(ctx: Context) : View(ctx) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val path = Path()
+        init { setOnClickListener { vms.play(!vms.clock.playing); invalidate() } }
+        override fun onDraw(canvas: Canvas) {
+            val cx = width / 2f; val cy = height / 2f; val s = 9f * density
+            paint.color = colorOf(vms.view.machine)
+            if (vms.clock.playing) canvas.drawRoundRect(cx - s, cy - s, cx + s, cy + s, 2.5f * density, 2.5f * density, paint)
+            else { path.rewind(); path.moveTo(cx - s * 0.8f, cy - s * 1.1f); path.lineTo(cx + s * 1.1f, cy); path.lineTo(cx - s * 0.8f, cy + s * 1.1f); path.close(); canvas.drawPath(path, paint) }
+        }
+    }
+
+    /** Record: a ring while off, a lit disc while on. */
+    private inner class RecordButton(ctx: Context) : View(ctx) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        init { setOnClickListener { vms.record(!vms.clock.recording); invalidate() } }
+        override fun onDraw(canvas: Canvas) {
+            val on = vms.clock.recording
+            paint.color = if (on) Design.ALERT else Design.DIM
+            paint.style = if (on) Paint.Style.FILL else Paint.Style.STROKE
+            paint.strokeWidth = 2.5f * density
+            canvas.drawCircle(width / 2f, height / 2f, 9f * density, paint)
+        }
+    }
+
+    /** The picture's words, and the fingers on its handles, on a pattern's steps and on the clearing marks. */
+    private inner class Overlay(ctx: Context) : View(ctx) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-light", Typeface.NORMAL) }
+        private var held: VmsHandle? = null
+        private var startNorm = 0.0
+        private var downX = 0f
+        private var downY = 0f
+        private var drawing = false         // the finger is drawing on a pattern
+        private var clearing = false        // the finger is on a clearing mark
+        private var dragged = false         // the finger has moved the handle it holds: no longer a press
+        private var pressed: (() -> Unit)? = null   // what a press that ends here does: on a handle, a movement's lane, a drum voice's name
+
+        override fun onDraw(canvas: Canvas) {
+            sync()
+            for (l in picture.labels) {
+                paint.color = l.color
+                paint.textSize = l.size * density
+                paint.textAlign = when (l.align) { VmsLabel.CENTRE -> Paint.Align.CENTER; VmsLabel.RIGHT -> Paint.Align.RIGHT; else -> Paint.Align.LEFT }
+                canvas.drawText(l.text, l.x * density, l.y * density, paint)
+            }
+        }
+
+        override fun onTouchEvent(e: MotionEvent): Boolean {
+            val x = e.x / density
+            val y = e.y / density
+            val v = vms
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    release()
+                    downX = x; downY = y
+                    picture.targets.firstOrNull { it.hold && hypot(it.x - x, it.y - y) < MARK_REACH }?.let { v.clearHold(it.id); clearing = true; return true }
+                    // a pattern's steps, but only of the picture that is on show: another picture has none
+                    val g = picture.grid.takeIf { picture.gridView == v.view }
+                    val cell = g?.cellAt(x, y) ?: -1
+                    if (g != null && cell >= 0) {
+                        if (v.view == VmsView.PATTERN) { v.gridTouch(cell / DrumPattern.STEPS, cell % DrumPattern.STEPS); drawing = true; pads.invalidate() }
+                        else picture.gridNotes.getOrNull(cell / g.steps)?.let { note -> v.lineTouch(cell % g.steps, note); drawing = true }
+                        return true
+                    }
+                    // the handle under the cursor first (two may sit on one spot), else the nearest
+                    val handles = picture.handles
+                    val near = handles.firstOrNull { it.focus == v.focus && hypot(it.x - x, it.y - y) < REACH } ?: handles.minByOrNull { hypot(it.x - x, it.y - y) }?.takeIf { hypot(it.x - x, it.y - y) < REACH }
+                    near?.let { held = it; pressed = { vms.press(it.focus) }; v.focus(it.focus); v.hold(it.focus, true); startNorm = v.norm(it.focus) }
+                    // beside the handles, the picture's press areas: a movement's lane, a drum voice's name
+                    if (near == null) picture.targets.firstOrNull { !it.hold && Math.abs(it.x - x) <= it.halfW && Math.abs(it.y - y) <= it.halfH }
+                        ?.let { t -> pressed = { vms.pressId(t.id) } }
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (drawing) {
+                        val g = picture.grid.takeIf { picture.gridView == v.view } ?: return true
+                        if (v.view == VmsView.PATTERN) { v.gridDrag(g.nearRow(y), g.nearStep(x)); pads.invalidate() }
+                        else picture.gridNotes.getOrNull(g.nearRow(y))?.let { note -> v.lineDrag(g.nearStep(x), note) }
+                    } else {
+                        // a finger that stays where it landed is pressing, not dragging
+                        if (!dragged && hypot(x - downX, y - downY) > SLOP) dragged = true
+                        if (dragged) held?.let {
+                            val moved = if (it.horizontal) (x - downX) / it.span else (downY - y) / it.span
+                            v.set(it.focus, (startNorm + moved).coerceIn(0.0, 1.0))
+                        }
+                    }
+                }
+                MotionEvent.ACTION_UP -> { val p = pressed; val was = dragged; release(); if (p != null && !was) { p(); pads.invalidate() } }
+                MotionEvent.ACTION_CANCEL -> release()
+            }
+            return true
+        }
+
+        private fun release() {
+            held?.let { vms.hold(it.focus, false) }
+            if (clearing) vms.clearRelease()
+            held = null; drawing = false; clearing = false; dragged = false; pressed = null
+        }
+    }
+
+    /**
+     * The pads. Drums: the eight voices; a touch strikes one and makes it the voice the picture shows. Bass: eight notes
+     * of A minor from A1 (the rows of its pattern); the last pad touched sounds for as long as it is held, sliding from one to another glides.
+     */
+    private inner class Pads(ctx: Context) : View(ctx) {
+        private val notes = BassPattern.SCALE
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.5f * density }
+        private val name = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-light", Typeface.NORMAL); textAlign = Paint.Align.CENTER; textSize = 13f * density }
+        private val box = RectF()
+        private val down = LinkedHashMap<Int, Int>()      // pointer id -> pad, in the order they went down
+        private var sounding = -1
+        private val struck = LongArray(8)                 // when each drum pad was last touched, for its flash
+
+        private val drums get() = vms.view.machine == VmsMachine.DRUMS
+        private val cols get() = if (drums && !wide) 4 else 8
+        private val rows get() = if (drums && !wide) 2 else 1
+
+        /** The machine changed: nothing is held any more. */
+        fun reset() { down.clear(); sounding = -1; requestLayout(); invalidate() }
+
+        private fun pad(x: Float, y: Float): Int {
+            val c = (x / width * cols).toInt().coerceIn(0, cols - 1)
+            val r = (y / height * rows).toInt().coerceIn(0, rows - 1)
+            return r * cols + c
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val gap = 8 * density
+            val pw = (width - gap * (cols + 1)) / cols
+            val ph = (height - gap * (rows + 1)) / rows
+            val isDrums = drums
+            val color = colorOf(vms.view.machine)
+            val now = SystemClock.uptimeMillis()
+            var again = false
+            for (i in 0 until 8) {
+                val left = gap + (i % cols) * (pw + gap)
+                val top = gap * 0.5f + (i / cols) * (ph + gap)
+                box.set(left, top, left + pw, top + ph)
+                if (isDrums) {
+                    val v = DrumEngine.VOICES[i]
+                    val k = (1f - (now - struck[i]) / FLASH_MS).coerceIn(0f, 1f)
+                    if (k > 0f) { fill.color = Design.mix(Design.BLACK, color, k * k); canvas.drawRoundRect(box, 8 * density, 8 * density, fill); again = true }
+                    val selected = v == vms.drums.voice
+                    edge.color = if (selected) color else Design.FAINT
+                    canvas.drawRoundRect(box, 8 * density, 8 * density, edge)
+                    name.color = if (k > 0.5f) Design.BLACK else if (selected) Design.TEXT else Design.DIM
+                    canvas.drawText(word(v.label), box.centerX(), box.centerY() + name.textSize * 0.35f, name)
+                } else {
+                    edge.color = if (i == 0 || i == 7) Design.DIM else Design.FAINT
+                    fill.color = color
+                    if (i == sounding) canvas.drawRoundRect(box, 8 * density, 8 * density, fill) else canvas.drawRoundRect(box, 8 * density, 8 * density, edge)
+                }
+            }
+            if (again) postInvalidateOnAnimation()
+        }
+
+        override fun onTouchEvent(e: MotionEvent): Boolean {
+            if (drums) {
+                if (e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+                    val p = pad(e.getX(e.actionIndex), e.getY(e.actionIndex))
+                    vms.voice(DrumEngine.VOICES[p], strike = true)
+                    struck[p] = SystemClock.uptimeMillis()
+                    invalidate()
+                }
+                return true
+            }
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> play(e.getPointerId(e.actionIndex), pad(e.getX(e.actionIndex), 0f))
+                MotionEvent.ACTION_MOVE -> for (i in 0 until e.pointerCount) { val id = e.getPointerId(i); val p = pad(e.getX(i), 0f); if (down[id] != p) play(id, p) }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+                    down.remove(e.getPointerId(e.actionIndex))
+                    if (e.actionMasked != MotionEvent.ACTION_POINTER_UP) down.clear()
+                    val last = down.values.lastOrNull()
+                    if (last == null) { if (engine.running) vms.noteOff(); sounding = -1 } else if (last != sounding) { if (engine.running) vms.noteBack(notes[last]); sounding = last }
+                    invalidate()
+                }
+            }
+            return true
+        }
+
+        private fun play(pointer: Int, p: Int) {
+            down.remove(pointer); down[pointer] = p
+            if (p != sounding) { if (engine.running) vms.note(notes[p]); sounding = p; invalidate() }
+        }
+    }
+
+    companion object {
+        /** Start with the room's walls as the instrument, the phone as their control surface. */
+        const val EXTRA_ROOM = "room"
+        /** How near a finger must land to take a handle, in dp. */
+        const val REACH = 44f
+        /** The same for a clearing mark, which stands close to the last step. */
+        const val MARK_REACH = 24f
+        /** How far a finger may wander and still be pressing, in dp. */
+        const val SLOP = 8f
+        /** How long a struck pad stays lit. */
+        const val FLASH_MS = 160f
+    }
+}

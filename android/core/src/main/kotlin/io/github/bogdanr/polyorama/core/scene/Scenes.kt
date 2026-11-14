@@ -384,6 +384,16 @@ object Scenes {
         Setting("racers", listOf("off", "rare", "often"), default = 1),
     ), pace = Pace("speed", Travellers.PACES))
 
+    /**
+     * VMS-1, the instrument (plan VMS-1 v1). It has no settings of its own: its keys go to the
+     * instrument. Not in [builtIn] until it replaces the old Instrument (M2): nothing lists it, but
+     * it starts by id.
+     */
+    val VMS = SceneDef("vms", Section.PLAY, emptyList())
+
+    /** Scenes that start by id and are in no list yet. */
+    private val unlisted = listOf(VMS)
+
     /** The scenes compiled into this APK. */
     val builtIn = listOf(GHOSTS, CEMETERY, SUN, MOON, GALLERY, VIDEO, MUSIC, CONSTELLATION, JUNGLE, VARMINTS, TRAVELLERS, ARCHEOLOGY)
 
@@ -400,7 +410,9 @@ object Scenes {
      * Any scene, adult ones included (the replicated state must render). Every entry point that
      * *starts* a scene checks [SceneDef.adult] against the gate; [Cluster.startScene] refuses too.
      */
-    fun byId(id: String): SceneDef? = canonical(id).let { c -> all.firstOrNull { it.id == c } ?: adult.firstOrNull { it.id == c } }
+    fun byId(id: String): SceneDef? = canonical(id).let { c ->
+        all.firstOrNull { it.id == c } ?: adult.firstOrNull { it.id == c } ?: unlisted.firstOrNull { it.id == c }
+    }
 
     /** [byId] without the adult scenes (for callers that list or start ordinary content). */
     fun publicById(id: String): SceneDef? = byId(id)?.takeIf { !it.adult }

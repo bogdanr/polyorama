@@ -380,6 +380,7 @@ class LibraryTab(private val act: MainActivity) : TabView {
         val label = item.str("label", id)
         return when {
             id == "instrument" -> Intent(act, InstrumentActivity::class.java).putExtra("room", false)
+            id == VMS -> Intent(act, io.github.bogdanr.polyorama.remote.vms.VmsActivity::class.java)
             item.str("kind") == "entity" -> EntityActivity.intent(act, null, null)
             item.str("kind") == "scene" && PlayerActivity.canPlay(item) -> {
                 val chosen = HashMap<String, String>()
@@ -427,6 +428,8 @@ class LibraryTab(private val act: MainActivity) : TabView {
         if (RoomModel.offline) { onPhone(item)?.let { tile?.let { t -> pulse(t) }; act.startActivity(it) }; return }
         when {
             item.str("id") == "instrument" -> { tile?.let { pulse(it) }; act.instrumentOnWalls() }
+            // a touch plays VMS-1 on the phone itself; its sheet (and the word beside Play on its screen) puts it on the walls
+            item.str("id") == VMS -> { tile?.let { pulse(it) }; act.startActivity(Intent(act, io.github.bogdanr.polyorama.remote.vms.VmsActivity::class.java)) }
             item.str("kind") == "app" -> {
                 val u = RoomModel.targetUnit()?.takeIf { RoomModel.online(it) } ?: RoomModel.units().firstOrNull { RoomModel.online(it) }
                 if (u == null) act.say("No wall is online", alert = true) else { tile?.let { pulse(it) }; openApp(item, u) }
@@ -520,6 +523,9 @@ class LibraryTab(private val act: MainActivity) : TabView {
             if (RoomModel.offline && id == "instrument") secondaryButton(sheet, act.getString(R.string.lib_play_on_phone), Glyph.PHONE) {
                 act.startActivity(Intent(act, InstrumentActivity::class.java).putExtra("room", false))
             }
+            else if (RoomModel.offline && id == VMS) secondaryButton(sheet, act.getString(R.string.lib_play_on_phone), Glyph.PHONE) {
+                act.startActivity(Intent(act, io.github.bogdanr.polyorama.remote.vms.VmsActivity::class.java))
+            }
             else if (RoomModel.offline && kind != "entity") Unit
             else when {
                 id == "instrument" -> {
@@ -530,6 +536,14 @@ class LibraryTab(private val act: MainActivity) : TabView {
                     }
                     secondaryButton(sheet, act.getString(R.string.instrument_tests), Glyph.PULSE, K.Style.TEXT) {
                         act.startActivity(Intent(act, InstrumentActivity::class.java).putExtra("tests", true))
+                    }
+                }
+                // VMS-1, an instrument of its own (owner 2026-11-14): on this phone, or on the walls with the phone as their control surface
+                id == VMS -> {
+                    primaryButton(sheet, act.getString(R.string.lib_play_on_phone)) { act.startActivity(Intent(act, io.github.bogdanr.polyorama.remote.vms.VmsActivity::class.java)) }
+                    // on the walls: this phone opens as their control surface, and starts the instrument there if it is not up
+                    secondaryButton(sheet, act.getString(R.string.lib_play_on_walls), Glyph.PULSE) {
+                        act.startActivity(Intent(act, io.github.bogdanr.polyorama.remote.vms.VmsActivity::class.java).putExtra(io.github.bogdanr.polyorama.remote.vms.VmsActivity.EXTRA_ROOM, true))
                     }
                 }
                 kind == "app" -> appTargets(sheet, item)
@@ -929,6 +943,8 @@ class LibraryTab(private val act: MainActivity) : TabView {
     companion object {
         /** Favourites shown on "All" before "See all". */
         private const val FAV_PREVIEW = 6
+        /** VMS-1's id in the walls' catalogue. */
+        private const val VMS = "vms"
 
         /** Thumbnails and app icons, kept across re-renders (~8 MB). */
         private val cache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {

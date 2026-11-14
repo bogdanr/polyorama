@@ -120,7 +120,10 @@ class NavTest {
         val lastDiscover = UiState(page = discover, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[discover] = 4 }, menu = true).sanitized(layout)
         val instrument = press(lastDiscover, Key.RIGHT).state
         assertEquals(create to 0, instrument.let { it.page to it.focusOn(create) })
-        assertEquals(play to 0, press(instrument, Key.RIGHT).state.let { it.page to it.focusOn(play) })
+        // Create now holds two: the Instrument, then VMS-1 (plan VMS-1 v1), which goes on into Play
+        val vms = press(instrument, Key.RIGHT).state
+        assertEquals(create to 1, vms.let { it.page to it.focusOn(create) })
+        assertEquals(play to 0, press(vms, Key.RIGHT).state.let { it.page to it.focusOn(play) })
         val pong = UiState(page = play, focus = List(Mood.values().size) { 0 }.toMutableList(), menu = true).sanitized(layout)
         assertEquals(play to 1, press(pong, Key.RIGHT).state.let { it.page to it.focusOn(play) })
         val fight = UiState(page = play, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[play] = 1 }, menu = true).sanitized(layout)
@@ -174,6 +177,25 @@ class NavTest {
         assertEquals(Overlay.SCENE to "moon", back.overlay to back.scene)
         assertFalse(back.menu)
         assertFalse(press(back.copy(menu = true), Key.BACK, repeat = 1).changed)
+    }
+
+    @Test
+    fun homeIsTheMainMenuFromAnythingAndNothingRunsBehindIt() {
+        val moon = UiState(overlay = Overlay.SCENE, scene = "moon", menu = false).sanitized(layout)
+        // from a running scene, from its settings strip, from the menu opened over it, from the wall picker
+        for (from in listOf(moon, moon.copy(strip = 0), press(moon, Key.BACK).state, press(moon, Key.BACK).state.copy(picker = true, pick = 0))) {
+            val h = press(from, Key.HOME).state
+            assertEquals(Overlay.MENU to true, h.overlay to h.menu)
+            assertEquals(discover to 1, h.page to h.focusOn(discover))      // on the item that ran
+            assertEquals(Triple(false, -1, -1), Triple(h.picker, h.pick, h.strip))
+            assertFalse(press(h, Key.HOME).changed)                         // once there, Home changes nothing
+        }
+        // Back still opens the menu over what runs, and closes it again
+        val over = press(moon, Key.BACK).state
+        assertEquals(Overlay.SCENE to true, over.overlay to over.menu)
+        assertEquals(Overlay.SCENE to false, press(over, Key.BACK).state.let { it.overlay to it.menu })
+        // the empty room's field, and the lamp
+        assertEquals(Overlay.MENU to true, press(Nav.idle(home, 0), Key.HOME).state.let { it.overlay to it.menu })
     }
 
     @Test

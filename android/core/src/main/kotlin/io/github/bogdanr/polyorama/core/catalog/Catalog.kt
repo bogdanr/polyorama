@@ -75,6 +75,8 @@ object Catalog {
     /** The faces compiled into this APK. */
     val builtIn: List<Face> = listOf(
         Face(INSTRUMENT, "instrument", Mood.CREATE, kinect = Need.BETTER),
+        // VMS-1 (plan VMS-1 v1): the instrument that will replace the one above; next to it until then.
+        Face("vms", "instrument", Mood.CREATE),
         Face(TRAVELLERS, "travellers", Mood.CALM),
         // Halloween H2: the ghosts notice people when a Kinect sees them ("curious").
         Face("ghosts", "halloween", Mood.CALM, kinect = Need.BETTER),

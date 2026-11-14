@@ -158,6 +158,9 @@ class PlayerActivity : Activity() {
     private lateinit var veil: View
     private lateinit var status: TextView
     private var kind = SCENE
+
+    // the volume keys are the room's, except over a video, whose sound the phone itself plays
+    override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean = RoomKeys.volume(this, e, own = kind == VIDEO) || super.dispatchKeyEvent(e)
     private var title = ""
     private var itemId = ""
 

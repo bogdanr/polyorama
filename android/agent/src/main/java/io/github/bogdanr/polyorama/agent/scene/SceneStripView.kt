@@ -24,6 +24,7 @@ object SceneText {
 
     fun title(ctx: Context, d: SceneDef): String = mood(d.id)?.title(lang(ctx)) ?: when (d.id) {
         "travellers" -> ctx.getString(R.string.scene_travellers)
+        "vms" -> ctx.getString(R.string.scene_vms)
         "ghosts" -> ctx.getString(R.string.scene_ghosts)
         "cemetery" -> ctx.getString(R.string.scene_cemetery)
         "sun" -> ctx.getString(R.string.scene_sun)

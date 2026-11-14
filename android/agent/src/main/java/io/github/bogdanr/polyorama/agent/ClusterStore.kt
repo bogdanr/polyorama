@@ -262,11 +262,40 @@ class ClusterStore(private val svc: AgentService, val unitId: String) {
             old?.room?.takeIf { Rooms.valid(it) } ?: Keys.DEFAULT_ROOM)
     }
 
-    /** Name, wall, address or version changed: rewrite our member entry (only if it differs). */
+    /**
+     * Name, wall, address or version changed: rewrite our member entry (only if it differs). Also
+     * where a numbering clash heals (numbering clash plan): when a projector that joined the home
+     * first holds our number, we take the lowest free one. Each unit only ever moves itself, so
+     * two walls never race to renumber the same entry.
+     */
     fun touchSelf() {
         if (doc.entry(Keys.member(unitId))?.deleted == true) return // removed: wait for leave()
-        val me = selfMember()
-        if (member(unitId) != me) put(Keys.member(unitId), me.encode(), "member entry")
+        val cur = member(unitId)
+        var me = selfMember()
+        val fix = Walls.resolve(members(), unitId)
+        if (cur != null && fix != null && fix != cur.wall) {
+            AgentLog.add("cluster: number ${cur.wall + 1} is held by a projector that joined the home first; this one is now ${fix + 1}")
+            me = me.copy(wall = fix)
+        }
+        if (cur != me) put(Keys.member(unitId), me.encode(), "member entry")
+    }
+
+    /**
+     * This unit's own number follows its member entry, whoever wrote it (the member that adopted
+     * us, a swap made on another wall, a clash fix): the prefs copy feeds the number and colour on
+     * the wall, NSD and presets. [show]: the wall shows its new number for a few seconds.
+     */
+    fun followOwnNumber(show: Boolean) {
+        val w = member(unitId)?.wall ?: return
+        val prefs = svc.cluster.prefs
+        if (prefs.wall == w) return
+        val was = prefs.wall
+        prefs.wall = w
+        AgentLog.add("cluster: this projector is now number ${w + 1} (was ${was + 1})")
+        svc.cluster.reconfigure()
+        svc.publishLauncher()
+        svc.readvertise()
+        if (show) svc.identifyHere()
     }
 
     /** A unit announced itself over NSD: remember the address of a member (C2.3). */
@@ -302,7 +331,18 @@ class ClusterStore(private val svc: AgentService, val unitId: String) {
     @Synchronized
     fun adopt(id: Identity, theirs: ConfigDoc, why: String): Adopt.Result {
         val own = doc.copy()
-        val res = Adopt.join(own, theirs, selfMember(), hlc)
+        // Seniority is the time we entered *this* home, not our first boot alone (numbering clash
+        // plan): a unit unpacked months ago must not outrank the home's number 1. A home that
+        // already lists us (a re-join) keeps our date, number and room.
+        val known = Member.all(theirs).firstOrNull { it.unitId == unitId }
+        val self = selfMember().let { m ->
+            if (known != null) m.copy(wall = known.wall, joinedMs = known.joinedMs, room = known.room)
+            else {
+                val fresh = m.copy(joinedMs = System.currentTimeMillis(), room = Keys.DEFAULT_ROOM)
+                fresh.copy(wall = Walls.resolve(Member.all(theirs) + fresh, unitId) ?: fresh.wall)
+            }
+        }
+        val res = Adopt.join(own, theirs, self, hlc)
         identity = id
         saveIdentity()
         doc.clear()
@@ -400,9 +440,11 @@ class ClusterStore(private val svc: AgentService, val unitId: String) {
         seen[unit] = addr
         // A newcomer lands in the room of the wall that approved it (home + rooms v3), taking the
         // lowest free projector number there (wall-swap plan); the phone or web can move it after.
+        // Its seniority starts now (numbering clash plan); a member being re-added keeps its date.
         val room = svc.room.myRoom()
         val wall = Walls.nextFree(members(), room, except = unit)
-        put(Keys.member(unit), m.copy(addr = addr, room = room, wall = wall).encode(), "joined $unit")
+        val joined = member(unit)?.joinedMs ?: System.currentTimeMillis()
+        put(Keys.member(unit), m.copy(addr = addr, room = room, wall = wall, joinedMs = joined).encode(), "joined $unit")
         svc.cluster.reconfigure()
         wake.offer(Unit)
         val lost = o.optJSONArray("overwritten")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()

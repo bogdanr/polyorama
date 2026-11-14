@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # versionCode is the commit count, versionName the commit date + sha
+          fetch-depth: 0 # versionCode = newest commit time in the history, versionName the commit date + sha
 
       - uses: actions/setup-java@v4
         with:

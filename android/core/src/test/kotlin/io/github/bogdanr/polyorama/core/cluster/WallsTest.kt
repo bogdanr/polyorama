@@ -5,8 +5,8 @@ import kotlin.test.assertEquals
 
 /** Projector-number (identity) plan: per-room numbering, next-free for newcomers, swap when a number is taken. Placement is separate (see core/room/Room.kt). */
 class WallsTest {
-    private fun m(id: String, wall: Int, room: String = "main") =
-        Member(unitId = id, name = id, wall = wall, addr = "", joinedMs = 0, room = room)
+    private fun m(id: String, wall: Int, room: String = "main", joined: Long = 0) =
+        Member(unitId = id, name = id, wall = wall, addr = "", joinedMs = joined, room = room)
 
     @Test fun nextFreeSkipsUsedNumbers() {
         assertEquals(2, Walls.nextFree(listOf(m("a", 0), m("b", 1), m("c", 3)), "main"))
@@ -57,5 +57,50 @@ class WallsTest {
     @Test fun assignClampsOutOfRange() {
         val out = Walls.assign(listOf(m("a", 0)), "a", 99).single()
         assertEquals(Walls.MAX, out.wall)
+    }
+
+    // ---- Clashes: the projector that joined the home first keeps its number ----------------------
+
+    @Test fun clashTheSeniorKeepsItsNumber() {
+        // "home" has been number 1 for a month; "newbie" was set up alone (number 1) and joined today.
+        val ms = listOf(m("newbie", 0, joined = 2_000), m("home", 0, joined = 1_000), m("other", 1, joined = 1_500))
+        assertEquals(0, Walls.resolve(ms, "home"))
+        assertEquals(2, Walls.resolve(ms, "newbie"))
+        assertEquals(1, Walls.resolve(ms, "other"))
+    }
+
+    @Test fun clashThreeWayMoversNeverCollide() {
+        val ms = listOf(m("c", 0, joined = 3), m("a", 0, joined = 1), m("b", 0, joined = 2), m("d", 2, joined = 0))
+        assertEquals(mapOf("d" to 2, "a" to 0, "b" to 1, "c" to 3), Walls.resolved(ms, "main"))
+    }
+
+    @Test fun clashTieOnJoinTimeGoesByUnitId() {
+        val ms = listOf(m("b", 0, joined = 5), m("a", 0, joined = 5))
+        assertEquals(0, Walls.resolve(ms, "a"))
+        assertEquals(1, Walls.resolve(ms, "b"))
+        assertEquals(1, Walls.resolve(ms.reversed(), "b")) // same answer whichever unit computes it
+    }
+
+    @Test fun clashIsPerRoom() {
+        val ms = listOf(m("a", 0, "main", 1), m("b", 0, "den", 2), m("c", 0, "main", 3))
+        assertEquals(0, Walls.resolve(ms, "b")) // number 1 in another room is no clash
+        assertEquals(1, Walls.resolve(ms, "c"))
+        assertEquals(setOf("a", "c"), Walls.resolved(ms, "main").keys)
+    }
+
+    @Test fun noClashNothingMoves() {
+        val ms = listOf(m("a", 3, joined = 9), m("b", 0, joined = 1))
+        assertEquals(3, Walls.resolve(ms, "a"))
+        assertEquals(0, Walls.resolve(ms, "b"))
+    }
+
+    @Test fun clashInAFullRoomStays() {
+        val ms = (0..Walls.MAX).map { m("u$it", it, joined = it.toLong()) } + m("late", 0, joined = 99)
+        assertEquals(0, Walls.resolve(ms, "late"))
+        assertEquals(0, Walls.resolve(ms, "u0"))
+    }
+
+    @Test fun resolveUnknownUnitIsNull() {
+        assertEquals(null, Walls.resolve(listOf(m("a", 0)), "zzz"))
     }
 }

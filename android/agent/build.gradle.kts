@@ -21,7 +21,7 @@ android {
         minSdk = 30
         ndk { abiFilters += "armeabi-v7a" }
         targetSdk = 30 // the projector runs Android 11: target exactly its runtime behaviour
-        versionCode = (rootProject.extra["gitCommitCount"] as Int?) ?: 1
+        versionCode = (rootProject.extra["gitVersionCode"] as Int?) ?: 1
         versionName = (rootProject.extra["gitDescribe"] as String?) ?: "0.1-agent"
     }
 

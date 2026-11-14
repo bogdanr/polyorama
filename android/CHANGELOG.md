@@ -10,7 +10,41 @@ and in Romanian:
 the update (the wall shows them when it asks, the web UI under System); the GitHub release uses
 the same text. Fixes nobody would notice don't need a line.
 
+## 2026-11-14
+- en: Wi-Fi networks: if a password saved as WPA2 doesn't connect, the wall tries it as WPA3 too; the last row opens Android's own Wi-Fi screen
+  ro: Rețele Wi-Fi: dacă o parolă salvată ca WPA2 nu se conectează, peretele o încearcă și ca WPA3; ultimul rând deschide ecranul Wi-Fi al lui Android
+- en: Two projectors with the same number fix themselves: the one that was in the home first keeps it, the new one takes the next free number and shows it
+  ro: Două proiectoare cu același număr se corectează singure: cel care era deja în casă îl păstrează, cel nou ia următorul număr liber și îl arată
+- en: VMS-1 is much louder (four times the level): its mix only used a tenth of what the output can give
+  ro: VMS-1 se aude mult mai tare (nivel de patru ori mai mare): mixul lui folosea doar o zecime din cât poate da ieșirea
+- en: VMS-1 from the phone: what you draw on a pattern stays. A stroke used to reach the walls late and without its beginning, and the phone was then put back to what the walls had
+  ro: VMS-1 de pe telefon: ce desenezi în ritm rămâne. O trăsătură ajungea la pereți târziu și fără început, iar telefonul revenea apoi la ce aveau pereții
+- en: VMS-1: the bass has a pattern of its own. Draw its line with a finger or write it with the remote; with Record on, the notes and slides you play and the handles you move are kept and play back by themselves
+  ro: VMS-1: basul are propriul ritm. Desenează-i linia cu degetul sau scrie-o cu telecomanda; cu Înregistrare pornită, notele și glisările cântate și reglajele mișcate rămân în ritm și se repetă singure
+- en: VMS-1: the bass's pattern is drawn as strings; press a handle that moves by itself to switch its movement off and on; with Record on, the first note starts the beat and a held note is recorded for as long as it is held
+  ro: VMS-1: ritmul basului e desenat ca niște corzi; apasă un reglaj care se mișcă singur ca să-i oprești sau pornești mișcarea; cu Înregistrare pornită, prima notă pornește ritmul, iar o notă ținută se înregistrează cât e ținută
+- en: VMS-1 drums: draw hits across the pattern with one stroke of a finger, and press a voice's name to switch it off for a while
+  ro: VMS-1 tobe: desenează bătăi pe ritm dintr-o singură mișcare a degetului și apasă numele unei voci ca s-o oprești o vreme
+- en: VMS-1 drums: a step is a hit or silent, and a stroke paints whichever voices the finger passes; accents have a row of their own under the voices, where a step makes every hit on it harder
+  ro: VMS-1 tobe: un pas e bătaie sau liniște, iar o mișcare a degetului desenează pe vocile peste care trece; accentele au rândul lor sub voci, unde un pas face mai tari toate bătăile de pe el
+- en: VMS-1: the walls of a room are one instrument. One wall is heard (the one with the best sound output), each wall shows a picture of its own, and the remote's cursor goes from wall to wall
+  ro: VMS-1: pereții unei camere sunt un singur instrument. Un perete se aude (cel cu cea mai bună ieșire de sunet), fiecare perete arată propria imagine, iar cursorul telecomenzii trece de la un perete la altul
+- en: VMS-1 on the phone: the word beside Play (Phone / Walls) turns the phone into a control surface for the walls' instrument; everything on its screen then plays the room
+  ro: VMS-1 pe telefon: cuvântul de lângă Play (Telefon / Pereți) face din telefon o suprafață de control pentru instrumentul de pe pereți; tot ce e pe ecran cântă atunci în cameră
+- en: VMS-1 is an instrument of its own in the phone's library; the older instrument is now called Experimental synth
+  ro: VMS-1 e un instrument de sine stătător în biblioteca telefonului; instrumentul mai vechi se numește acum Sintetizator experimental
+- en: VMS-1 on the phone: a touch on the bass's pictures no longer changes the drum pattern
+  ro: VMS-1 pe telefon: o atingere pe imaginile basului nu mai schimbă ritmul tobelor
+- en: Home on the remote is the main menu from anything: whatever runs is left on every wall at once. Back still opens the menu over what runs
+  ro: Home de pe telecomandă duce la meniul principal de oriunde: ce rulează se oprește imediat pe toți pereții. Back deschide în continuare meniul peste ce rulează
+- en: VMS-1: the wall with the best sound output is the one heard, also when a sound card or speaker is connected later; among built-in speakers a HY450 comes before a HY300
+  ro: VMS-1: se aude peretele cu cea mai bună ieșire de sunet, și când o placă de sunet sau o boxă e conectată mai târziu; dintre difuzoarele proprii, HY450 e înaintea lui HY300
+- en: Phone: the volume keys turn the room up and down on every screen, except where the phone itself makes the sound
+  ro: Telefon: tastele de volum schimbă volumul camerei pe orice ecran, mai puțin acolo unde sunetul e făcut chiar de telefon
+
 ## 2026-11-13
+- en: VMS-1, a new instrument under Create: a drum machine (eight voices, a 16-step pattern) and a bass, each shown as its live sound; shape them on the picture, with the remote or on the phone
+  ro: VMS-1, un instrument nou la Creează: o mașină de tobe (opt voci, un ritm în 16 pași) și un bas, fiecare arătat prin sunetul lui viu; le modelezi pe imagine, cu telecomanda sau pe telefon
 - en: Wi-Fi always stays fully awake; the "Keep Wi-Fi awake" setting is gone
   ro: Wi-Fi-ul rămâne mereu complet treaz; setarea „Wi-Fi mereu treaz” a dispărut
 - en: Settings › Connection › Wi-Fi networks: every network once, the password typed with the remote, one join for all its access points

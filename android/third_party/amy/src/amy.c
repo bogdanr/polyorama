@@ -2367,6 +2367,10 @@ void mix_with_pan(SAMPLE *stereo_dest, SAMPLE *mono_src, float pan_start, float 
 
 // HY300 PATCH: passive instrument observation, never modifies the rendered buffer.
 void (*amy_light_observer)(uint16_t, uint8_t, const SAMPLE*, uint16_t) = NULL;
+// HY300 PATCH: opt-in immutable journey observation; stages0..4 are planar
+// bus PCM (preFX, drive, chorus, echo, reverb), stage5 is mono pre-root-envelope.
+// The observer cannot modify buffers; NULL in all ordinary/native builds.
+void (*amy_journey_observer)(uint16_t, uint8_t, const SAMPLE*, uint16_t) = NULL;
 static SAMPLE render_osc_observed(uint16_t osc, uint8_t core, SAMPLE* buf, int root) {
     AMY_PROFILE_START(RENDER_OSC_WAVE)
     // Returns abs max of what it wrote.
@@ -2423,6 +2427,9 @@ static SAMPLE render_osc_observed(uint16_t osc, uint8_t core, SAMPLE* buf, int r
             if(synth[osc]->wave == CUSTOM) max_val = render_custom(buf, osc);
         }
         // A SILENT osc supplies no waveform, and applies its envelope to summed waveform of the chain below it.
+        // HY300 PATCH: the chain sum before its root volume envelope.
+        if(root && synth[osc]->wave == SILENT && amy_journey_observer)
+            amy_journey_observer(synth[osc]->bus, 5, buf, AMY_BLOCK_SIZE);
         if(synth[osc]->wave == SILENT) max_val = render_envelope(buf, osc);
         // Distortion and Filter *always* apply to the entire chain below.
         // HY300 PATCH: source includes AMY's native oscillator envelopes; it is not a dry oscillator tap.
@@ -2677,10 +2684,14 @@ int16_t * amy_fill_buffer() {
     //if (max_val > 0) {      // NO - see #629
         // apply the eq filters if there is some signal and EQ is non-default.
     for (int bus=0; bus <= amy_global.highest_bus; ++bus) {
+        // HY300 PATCH: passive, selected-bus observation; never alters audio.
+        if(amy_journey_observer) amy_journey_observer(bus, 0, fbl[0][bus], AMY_BLOCK_SIZE);
         // Per-bus distortion, first so echo/reverb take clean tails.
         if (amy_global.bus[bus]->dist.stages) {
             dist_process_bus(bus, fbl[0][bus]);
         }
+        // HY300 PATCH: capture the actual distortion result.
+        if(amy_journey_observer) amy_journey_observer(bus, 1, fbl[0][bus], AMY_BLOCK_SIZE);
         // Per-bus EQ
         if (amy_global.bus[bus]->eq.eq[0] != F2S(1.0f) || amy_global.bus[bus]->eq.eq[1] != F2S(1.0f) || amy_global.bus[bus]->eq.eq[2] != F2S(1.0f)) {
             parametric_eq_process(bus, fbl[0][bus]);
@@ -2700,6 +2711,8 @@ int16_t * amy_fill_buffer() {
             }
         }
         //}
+        // HY300 PATCH: after actual chorus (including any upstream EQ).
+        if(amy_journey_observer) amy_journey_observer(bus, 2, fbl[0][bus], AMY_BLOCK_SIZE);
         if (AMY_HAS_ECHO) {
             // Apply per-bus echo.
             if (amy_global.bus[bus]->echo.level > 0 && amy_global.bus[bus]->echo.echo_delay_lines[0] != NULL ) {
@@ -2708,6 +2721,8 @@ int16_t * amy_fill_buffer() {
                 }
             }
         }
+        // HY300 PATCH: after actual echo; difference from stage2 is wet echo.
+        if(amy_journey_observer) amy_journey_observer(bus, 3, fbl[0][bus], AMY_BLOCK_SIZE);
         if(AMY_HAS_REVERB) {
             // apply per-bus reverb.
             if(amy_global.bus[bus]->reverb.level > 0 && amy_global.bus[bus]->reverb.rev != NULL && amy_global.bus[bus]->reverb.rev->delay_1 != NULL) {
@@ -2718,6 +2733,8 @@ int16_t * amy_fill_buffer() {
                 }
             }
         }
+        // HY300 PATCH: after actual reverb, before capture/routing hooks.
+        if(amy_journey_observer) amy_journey_observer(bus, 4, fbl[0][bus], AMY_BLOCK_SIZE);
         if(amy_global.config.amy_external_bus_postprocess_hook != NULL) {
             amy_global.config.amy_external_bus_postprocess_hook(bus, fbl[0][bus], AMY_BLOCK_SIZE);
         }

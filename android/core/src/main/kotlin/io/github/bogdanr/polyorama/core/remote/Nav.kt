@@ -118,7 +118,8 @@ sealed class Effect {
      * An arrow while a scene that handles its own arrows runs, strip closed (archaeology: turn
      * and zoom the artefact). [repeat] counts the auto-repeats of a held key. Changes no state.
      */
-    data class SceneKey(val key: Key, val repeat: Int) : Effect()
+    /** [scene]: whose key it is (empty = Archaeology, the first scene to take keys). */
+    data class SceneKey(val key: Key, val repeat: Int, val scene: String = "") : Effect()
 }
 
 /**
@@ -133,7 +134,10 @@ sealed class Effect {
  *  - running, no menu: Left/Right = the wall to the left/right takes the remote and the menu
  *    (wall order, stops at the ends; owner 2026-11-11: arrows changing the scene was the wrong
  *    scheme; the scene changes only from the menu); alone, nothing. Up/Down = more/less energy (the same world first,
- *    never Apps), OK = the scene's settings strip, Back/Menu/Home = the menu, focused on what runs.
+ *    never Apps), OK = the scene's settings strip, Back/Menu = the menu, focused on what runs;
+ *  - Home is the same everywhere and at once (owner 2026-11-14): whatever runs or is open (a scene, the ambient
+ *    field, an app in front, status, the lamp, a settings strip, the wall picker) is left, on every wall, and the
+ *    main menu is there, on the item that ran. Back and Menu open the menu over what runs; Home ends it.
  *
  * The wall changes only on purpose: Left/Right while running, the wall picker (Up past the top of
  * the menu, Left/Right, OK) or the NEXT_WALL key. [live] = walls that can take the menu.
@@ -177,6 +181,14 @@ object Nav {
         // Volume (plan v2): the room's, on every wall, over anything (an app in front, a scene, the
         // lamp); the menu and the overlay stay as they are.
         if (p.key in RoomVolume.KEYS) return s.vol.press(p.key, p.repeat, p.tMs)?.let { Result(w(s.copy(vol = it))) } ?: none
+
+        // Home: the main menu, from anything. The menu opens on what ran, and nothing runs behind it any more.
+        if (p.key == Key.HOME) {
+            val lit = s.overlay == Overlay.LIGHT
+            val there = open(clean).copy(overlay = Overlay.MENU, light = if (lit) s.light.copy(on = false) else clean.light, lightT0 = if (lit) 0 else clean.lightT0)
+            // (a held Home, or one more press on the menu itself, changes nothing)
+            return if (clean.menu && clean.overlay == Overlay.MENU && !clean.picker && clean.strip < 0 && !clean.bar) Result(clean, changed = false) else Result(there)
+        }
 
         when (s.overlay) {
             // An app is in front on the active wall: only Home brings the launcher back, menu open.
@@ -309,6 +321,9 @@ object Nav {
         if (def?.id == Scenes.ARCHEOLOGY.id && s.strip !in 0 until n &&
             (p.key == Key.LEFT || p.key == Key.RIGHT || p.key == Key.UP || p.key == Key.DOWN)
         ) return Result(s, Effect.SceneKey(p.key, p.repeat), changed = false)
+        // VMS-1 (plan VMS-1 v1): the arrows are its cursor and OK plays the note, held keys too. Back, Menu and Home stay the room's.
+        if (def?.id == Scenes.VMS.id && (p.key == Key.LEFT || p.key == Key.RIGHT || p.key == Key.UP || p.key == Key.DOWN || p.key == Key.OK))
+            return Result(s, Effect.SceneKey(p.key, p.repeat, def.id), changed = false)
         if (p.repeat != 0) return none
         if (def != null && s.strip in 0 until n) {
             val params = def.normalize(s.params)

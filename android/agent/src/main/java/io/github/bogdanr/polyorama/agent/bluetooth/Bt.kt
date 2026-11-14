@@ -754,7 +754,8 @@ class Bt(private val svc: AgentService) {
                 svc.instrument.labelSurface("midi:$addr",adapter?.getRemoteDevice(addr)?.name
                     ?: known[addr]?.let { it.nick.ifEmpty { it.name } }.orEmpty())
             }
-            val instrumentHandled = svc.instrument.midi("midi:$addr", st, d1, d2)
+            // VMS-1 on this wall takes the keyboard while its picture is up (plan VMS-1 v1).
+            val instrumentHandled = io.github.bogdanr.polyorama.agent.vms.VmsHost.midi(st, d1, d2) || svc.instrument.midi("midi:$addr", st, d1, d2)
             if (!instrumentHandled && st<0xf0 && now < midiToSynthUntil) {
                 midiToSynthUntil = now + 60_000
                 holdSynth(60_000)

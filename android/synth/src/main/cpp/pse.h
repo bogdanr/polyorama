@@ -59,6 +59,13 @@ const char *pse_last_error(void);
 void pse_bus_capture(int enabled);
 int pse_bus_read(int bus, float *dst, int frames, int64_t *cursor);
 
+/* VMS-1 taps: the last `frames` mono samples of one bus at a stage of its way (0 oscillators before
+ * the envelope, 1 after envelope and filter, 2 after drive, 3 after echo, 4 after reverb, 5 after the
+ * envelope and before the filter). All
+ * stages of one read end at the same frame, returned in end_frame. bus -1 = off. Passive. */
+void pse_taps_select(int bus);
+int pse_taps_read(int stage, float *dst, int frames, int64_t *end_frame);
+
 
 int pse_send(const char *wire);           /* AMY wire message(s), e.g. "i1n60l0.8Z"; 0 ok, -1 full */
 /* Same, played at engine time at_ms (pse_clock_ms() domain; past times play at once).

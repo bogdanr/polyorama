@@ -32,6 +32,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
     private val renderer = SceneRenderer(ctx) { snap }
 
     init {
+        io.github.bogdanr.polyorama.agent.vms.VmsHost.attach(context)
         SceneHost.current = AgentSceneHost // the drawers ask the wall (shared :scenes)
         setEGLContextClientVersion(3)
         // Depth 16 (archaeology draws its meshes straight into the wall's surface): on a tiled GPU it
@@ -148,7 +149,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
         /** The bench's render scale (snappy plan v1, `POST /api/perf?action=scale&k=`); null = automatic. */
         @Volatile var forceScale: Double? = null
         /** Scenes drawn at 1280x720 on a bigger panel ([fitSurface]). */
-        private val SCALED_720 = setOf("cemetery", "jungle")
+        private val SCALED_720 = setOf("cemetery", "jungle", "vms")
         /**
          * The bench keeps scenes drawing through a dark pause (`POST /api/perf?action=awake&on=1`):
          * GPU timing with the lamp off, nothing lit (the lamp and its black cover are untouched).
@@ -171,7 +172,9 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
             // Travellers: thin moving points step visibly at 20; 30 is cheap (one draw call).
             "travellers" to 30,
             // Archaeology: 30 while it turns; a still artefact asks for 5 (ArcheologyDraw.wantFps).
-            "archeology" to 30)
+            "archeology" to 30,
+            // VMS-1: every motion is designed for 30 (plan VMS-1 v1, 6.8).
+            "vms" to 30)
         const val HOT_C = 82
         const val BEHIND_ENTITY_FPS = 2
         const val THERMAL_EVERY_NS = 5_000_000_000L
@@ -188,6 +191,7 @@ internal fun labSceneDraw(ctx: Context, id: String): SceneDraw? = when (id) {
     "jungle" -> io.github.bogdanr.polyorama.agent.scene.flora.FloraDraw(ctx)
     "travellers" -> TravellersDraw()
     "archeology" -> ArcheologyDraw(ctx, sync = true)
+    "vms" -> io.github.bogdanr.polyorama.agent.scene.vms.VmsDraw()
     else -> null
 }
 
@@ -200,6 +204,7 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         "varmints" to VarmintsDraw(ctx),
         "travellers" to TravellersDraw(),
         "archeology" to ArcheologyDraw(ctx),
+        "vms" to io.github.bogdanr.polyorama.agent.scene.vms.VmsDraw(),
     ) + io.github.bogdanr.polyorama.agent.adult.AdultDraw().let { a -> mapOf("embers" to a, "skin" to a, "crescendo" to a) } +
         io.github.bogdanr.polyorama.agent.video.VideoDraw(ctx).let { v -> mapOf("video" to v) }
     /** Every installed mood and Studio draft (content packs v5): one renderer for all of them. */

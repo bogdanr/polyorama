@@ -652,15 +652,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "POST" && p == "/api/identify" -> {
                 // The accent frame + number show over any app (own overlay); the launcher tag is only
                 // the fallback where we may not draw over apps.
-                if (IdentifyOverlay.can(svc)) {
-                    val pr = svc.cluster.prefs
-                    IdentifyOverlay.show(svc, pr.wall + 1, "${pr.name} · ${svc.ipv4() ?: "?"}", pr.wall)
-                    ok("result" to "ok")
-                } else {
-                    val h = HomeActivity.current
-                    if (h == null) ok("result" to "launcher not in front")
-                    else { h.runOnUiThread { h.identify() }; ok("result" to "ok") }
-                }
+                ok("result" to if (svc.identifyHere()) "ok" else "launcher not in front")
             }
             m == "GET" && p == "/api/actions" -> ok(Json.write(svc.actions.catalogue()) + "\n")
             m == "POST" && p == "/api/actions/run" -> runAction(r, q["id"].orEmpty(), q["target"] ?: "self", caller!!)
@@ -750,6 +742,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "POST" && p == "/api/catalog/step" -> catalogStep(q, caller ?: "api")
             m == "GET" && p == "/api/remote/room" -> ok(Json.write(roomJson()) + "\n")
             m == "POST" && p == "/api/remote/key" -> remoteKey(q)
+            // VMS-1: a phone asks to play the walls' instrument (VmsHost.join says what it gets).
+            m == "POST" && p == "/api/vms/join" -> ok(*io.github.bogdanr.polyorama.agent.vms.VmsHost.join())
             m == "POST" && p == "/api/remote/target" -> remoteTarget(q)
             m == "GET" && p == "/api/scene" -> ok(scene())
             m == "POST" && p == "/api/scene" -> setScene(q)
@@ -2263,7 +2257,18 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             // How far ahead of what is being heard the next block to render is: the real
             // write-to-speaker lag of the whole path (AAudio + AudioFlinger + the OEM HAL).
             "heard_lag_ms" to heardLagMs(),
+            // The highest sample the engine made in its last 170 ms, 1 = full scale: how much of what the output
+            // can give a scene's sound uses (asked a few times in a row, it tells how loud its mix is).
+            "out_peak" to outPeak(),
         )
+    }
+
+    private val peakBuf = FloatArray(8192)
+    private fun outPeak(): Double = synchronized(peakBuf) {
+        val n = try { Synth.tap(peakBuf) } catch (e: Throwable) { 0 }
+        var m = 0f
+        for (i in 0 until n) { val v = Math.abs(peakBuf[i]); if (v > m) m = v }
+        Math.round(m * 1000.0) / 1000.0
     }
 
     /** Engine time still to be rendered minus the engine time heard now, in ms (-1 unknown). */
@@ -2897,6 +2902,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val params = ScenePrefs(svc).params(d).toMutableList()
         for ((k, v) in q) {
             if (k in setOf("id", "seed", "token", "t", "w", "h", "lead", "wall", "walls")) continue
+            if (d == Scenes.VMS && k in setOf("station", "note", "ms", "up", "voice", "accent", "play", "focus", "step", "rec", "motion")) continue
             if (d.dropped(k)) continue
             val i = d.index(k)
             if (i < 0) return bad("$k: settings are ${d.settings.joinToString(",") { it.key }}")
@@ -2905,10 +2911,15 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 ?: return bad("$k=${opts.joinToString("|")}")
         }
         val lab = io.github.bogdanr.polyorama.agent.mood.MoodLab.start(svc)
+        // VMS-1: a test frame of one picture with its sound going, silently (VmsHost.demo lists the keys).
+        // (always through VmsHost.demo: it also holds the place the frame is drawn for, so the wall's own picture is not disturbed)
+        val vms = d == Scenes.VMS
+        if (vms) io.github.bogdanr.polyorama.agent.vms.VmsHost.demo(q)
         val r = lab.sceneFrame(d, params, q["t"]?.toDoubleOrNull() ?: 10.0, q["seed"]?.toLongOrNull() ?: 7L,
             q["w"]?.toIntOrNull() ?: 1280, q["h"]?.toIntOrNull() ?: 720, q["lead"]?.toDoubleOrNull() ?: 0.0,
             (q["walls"]?.toIntOrNull() ?: 1).coerceIn(1, 8).let { n -> (q["wall"]?.toIntOrNull() ?: 0).coerceIn(0, n - 1) },
             (q["walls"]?.toIntOrNull() ?: 1).coerceIn(1, 8))
+        if (vms) io.github.bogdanr.polyorama.agent.vms.VmsHost.demoEnd()
         return r.fold({ Reply("200 OK", it, "image/png") }, { err("422 Unprocessable Entity", it.message ?: "could not draw") })
     }
 

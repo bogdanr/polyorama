@@ -36,6 +36,11 @@ import kotlin.concurrent.thread
 class WifiActivity : Activity() {
     private enum class Mode { LIST, PASSWORD, JOINING, RESULT }
 
+    private companion object {
+        /** The list's last row: Android's own Wi-Fi screen (p7, 2026-11-14: a way out when our join can't connect). */
+        const val SYSTEM_ROW = "\u0000android-wifi-screen"
+    }
+
     private lateinit var prefs: LauncherPrefs
     private lateinit var view: WifiView
     private lateinit var pass: EditText
@@ -75,7 +80,7 @@ class WifiActivity : Activity() {
             if (mode == Mode.LIST) {
                 val now = System.currentTimeMillis()
                 if (now - scannedAt > 10_000) { scannedAt = now; WifiJoin.scan(this@WifiActivity) }
-                nets = WifiJoin.nets(this@WifiActivity)
+                nets = WifiJoin.nets(this@WifiActivity) + WifiJoin.Net(SYSTEM_ROW, 0, "open", false)
                 if (sel >= nets.size) sel = (nets.size - 1).coerceAtLeast(0)
             }
             if (mode == Mode.JOINING && result != null) mode = Mode.RESULT
@@ -127,6 +132,7 @@ class WifiActivity : Activity() {
     }
 
     private fun choose(n: WifiJoin.Net) {
+        if (n.ssid == SYSTEM_ROW) { openSystemScreen(); return }
         if (n.connected) return  // already on it: nothing to type (owner 2026-11-13)
         target = n
         when {
@@ -244,7 +250,7 @@ class WifiActivity : Activity() {
 
         private fun list(c: Canvas) {
             c.drawText(context.getString(R.string.wifi_sub), left, 178f, pSub)
-            if (nets.isEmpty()) { c.drawText(context.getString(R.string.wifi_searching), left, 260f, pSub); return }
+            if (nets.size <= 1) c.drawText(context.getString(R.string.wifi_searching), left, 196f + 40f, pSub)
             val visible = 6
             val first = (sel - visible / 2).coerceIn(0, (nets.size - visible).coerceAtLeast(0))
             for ((i, n) in nets.withIndex().drop(first).take(visible)) {
@@ -256,6 +262,7 @@ class WifiActivity : Activity() {
                     c.drawRoundRect(r, 14f, 14f, pBar)
                 }
                 pLabel.color = if (on) Design.TEXT else Design.DIM
+                if (n.ssid == SYSTEM_ROW) { c.drawText(context.getString(R.string.wifi_system_screen), left, y, pLabel); continue }
                 c.drawText(n.ssid.take(34), left, y, pLabel)
                 pRight.color = if (n.connected) good else Design.DIM
                 val state = when {

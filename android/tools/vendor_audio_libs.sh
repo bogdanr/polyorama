@@ -73,6 +73,8 @@ EOF
 
 # HY300 PATCH: read-only pre/post-filter observation for instrument light-flow visuals.
 patch -d "$tp/amy" -p1 < "$here/tools/patches/amy-light-observer.patch"
+# HY300 PATCH: opt-in pre-root-envelope and per-bus effect-stage PCM observation.
+patch -d "$tp/amy" -p1 < "$here/tools/patches/amy-journey-observer.patch"
 
 # --- projectM ---------------------------------------------------------------------------------
 fetch projectm https://github.com/projectM-visualizer/projectm "$PROJECTM_PIN"

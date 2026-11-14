@@ -370,7 +370,8 @@ class UnitSettings(private val svc: AgentService) {
         return try {
             when (k) {
                 "name" -> { prefs.name = v; afterIdentity() }
-                "wall" -> { prefs.wall = v.toInt(); afterIdentity() }
+                // The number lives in the member entry (swap-aware, clash-free); prefs follow it.
+                "wall" -> svc.roomOrNull?.setWall(svc.store.unitId, v.toInt())?.let { return it }
                 "power_on" -> {
                     val mode = TvSystem.POWER_MODES.entries.first { it.value == v }.key
                     agent.edit().putInt("power_on_mode", mode).apply()

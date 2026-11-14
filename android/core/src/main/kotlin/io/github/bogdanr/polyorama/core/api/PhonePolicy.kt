@@ -41,7 +41,7 @@ object PhonePolicy {
     /** Writes a phone may make: content, apps, media, the lamp, the remote. Never the room. */
     val WRITES: Set<String> = setOf(
         "/api/instrument", "/api/instrument/preview", "/api/instrument/tests", "/api/remote/key", "/api/remote/target",
-        "/api/catalog/start", "/api/catalog/stop", "/api/catalog/step",
+        "/api/catalog/start", "/api/catalog/stop", "/api/catalog/step", "/api/vms/join",
         "/api/apps/launch", "/api/apps/close", "/api/media",
         "/api/scene", "/api/scene/trial", "/api/light", "/api/light/shape",
         "/api/power", "/api/identify", "/api/audio", "/api/volume",

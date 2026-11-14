@@ -1014,6 +1014,47 @@
     <string name="mood_party">Party</string>
     <string name="mood_apps">Apps</string>
     <string name="scene_travellers">Travellers</string>
+    <string name="scene_vms">VMS-1</string>
+    <string name="item_vms_hint">Build a beat, shape a bass, and see what the sound is made of</string>
+    <string name="vms_bass">Bass</string>
+    <string name="vms_source">Source</string>
+    <string name="vms_envelope">Envelope</string>
+    <string name="vms_filter">Filter</string>
+    <string name="vms_saw">Saw</string>
+    <string name="vms_square">Square</string>
+    <string name="vms_sub">Sub</string>
+    <string name="vms_before">Before</string>
+    <string name="vms_after">After</string>
+    <string name="vms_key_held">Key held</string>
+    <string name="vms_wave">Wave</string>
+    <string name="vms_octave">Octave</string>
+    <string name="vms_glide">Glide</string>
+    <string name="vms_attack">Attack</string>
+    <string name="vms_decay">Decay</string>
+    <string name="vms_sustain">Sustain</string>
+    <string name="vms_release">Release</string>
+    <string name="vms_cutoff">Cutoff</string>
+    <string name="vms_resonance">Resonance</string>
+    <string name="vms_drive">Drive</string>
+    <string name="vms_env_amount">Env amount</string>
+    <string name="vms_drums">Drums</string>
+    <string name="vms_voice">Voice</string>
+    <string name="vms_pattern">Pattern</string>
+    <string name="vms_tempo">Tempo</string>
+    <string name="vms_tune">Tune</string>
+    <string name="vms_tone">Tone</string>
+    <string name="vms_level">Level</string>
+    <string name="vms_kick">Kick</string>
+    <string name="vms_snare">Snare</string>
+    <string name="vms_hat">Hat</string>
+    <string name="vms_open_hat">Open hat</string>
+    <string name="vms_low_tom">Low tom</string>
+    <string name="vms_high_tom">High tom</string>
+    <string name="vms_clap">Clap</string>
+    <string name="vms_perc">Perc</string>
+    <string name="vms_accent">Accent</string>
+    <string name="vms_hint_record_playing">Play notes, move handles: the pattern keeps them</string>
+    <string name="vms_hint_record_stopped">Play: the beat starts with your first note</string>
     <string name="item_travellers_hint">Points of light drifting from wall to wall</string>
     <string name="set_travellers_count">How many</string>
     <string name="set_travellers_speed">Speed</string>
@@ -2228,7 +2269,7 @@
     <string name="setup_identify_short">Identify</string>
 
     <!-- Instrument v1: shared names for the wall, phone and touch surface. -->
-    <string name="instrument_title">Instrument</string>
+    <string name="instrument_title">Experimental synth</string>
     <string name="instrument_card_hint">Play, shape sound and compose around the room</string>
     <string name="instrument_drums">Drums</string>
     <string name="instrument_bass">Bass</string>
@@ -2589,4 +2630,5 @@
     <string name="wifi_failed">Couldn\'t save %1$s</string>
     <string name="wifi_hint_done">OK to close</string>
     <string name="wifi_hint_retry">OK or Back to try again</string>
+    <string name="wifi_system_screen">Android\'s own Wi-Fi settings</string>
 </resources>

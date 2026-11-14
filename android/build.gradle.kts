@@ -79,7 +79,7 @@ System.getenv("POLYORAMA_SIGNING")?.takeIf { it.isNotBlank() && file(it).isFile 
 
 // Version stamped from git, so every installed APK says which commit it was built from (plan
 // updates-v1): versionName = "<commit date yyyy.MM.dd, UTC>-g<sha8>[-dirty]" (2026.11.06-g69f521ff),
-// versionCode = commit count (only grows on main: the updater and Play compare on it).
+// versionCode = minutes from 2026-01-01 UTC to the newest commit time in HEAD's history (see gitVersionCode).
 // Outside a git checkout (e.g. a source tarball) both fall back to the module's defaults.
 fun gitVersionName(): String? {
     val sha = gitOut("rev-parse", "--short=8", "HEAD") ?: return null
@@ -94,4 +94,14 @@ fun gitVersionName(): String? {
     return "$date-g$sha" + if (dirty) "-dirty" else ""
 }
 extra["gitDescribe"] = gitVersionName()
-extra["gitCommitCount"] = gitOut("rev-list", "--count", "HEAD")?.toIntOrNull()
+// The updater, Android and Play refuse a lower versionCode, so it must only grow, whatever happens to
+// the history. A commit count doesn't: squashing VMS-1's 35 lane commits into one took main from the
+// lane build's 831 to 799 (2026-11-14), and every wall on 831 refused main. Commit times do: a squash,
+// rebase or cherry-pick makes new commits with new times, and the newest time in the whole history
+// (not only HEAD's) keeps a commit with an odd date from pulling it back. Minutes fit an Int (Play's
+// limit 2,100,000,000) for thousands of years; 2026-11-14 is about 458,000.
+fun gitVersionCode(): Int? {
+    val newest = gitOut("log", "--format=%ct", "HEAD")?.lineSequence()?.mapNotNull { it.trim().toLongOrNull() }?.maxOrNull() ?: return null
+    return ((newest - 1_767_225_600L) / 60).toInt().coerceAtLeast(1) // 1_767_225_600 = 2026-01-01T00:00:00Z
+}
+extra["gitVersionCode"] = gitVersionCode()
