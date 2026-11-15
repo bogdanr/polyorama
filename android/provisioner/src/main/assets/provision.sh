@@ -125,13 +125,42 @@ say "model=$(prop ro.product.model) build=$(prop ro.build.display.id)"
 # ---------------------------------------------------------------- profile
 step "profile"
 PROFILE=""
-for p in "$PROFILES"/*.json; do
-  [ -f "$p" ] || continue
-  # match on ro.hardware and sdk, both must appear in the profile's match block
-  if grep -q "\"$HW\"" "$p" 2>/dev/null && grep -q "\"$SDK\"" "$p" 2>/dev/null; then
-    PROFILE="$p"
-    break
+MODEL=$(prop ro.product.model)
+# One list of the profile's "match" block: match_list <file> <key> -> one value per line.
+match_list() { # the block is flattened first, so an array may span lines
+  sed -n '/"match"[[:space:]]*:/,/}/p' "$1" 2>/dev/null | tr '\n' ' ' \
+    | grep -o "\"$2\"[[:space:]]*:[[:space:]]*\[[^]]*\]" \
+    | sed 's/^[^[]*\[//; s/\].*$//' | grep -o '"[^"]*"' | tr -d '"' | grep -v '^$'
+}   # quoted strings, not comma splits: "allwinner,tv303" holds a comma
+in_list() { # value, list on stdin
+  local v
+  while IFS= read -r v; do [ "$v" = "$1" ] && return 0; done
+  return 1
+}
+# A profile matches when ro.hardware and the sdk are in its lists, every device-tree
+# compatible it lists is present, and, when it lists models, ro.product.model is one
+# of them. A profile that names models is more specific and wins over one that does
+# not: the H713 HY350 (p8, 2026-11-15) has the HY300's ro.hardware and sdk but another
+# board, so grep on hardware + sdk alone handed it the HY300 profile.
+profile_matches() { # file
+  local c
+  match_list "$1" ro.hardware | in_list "$HW" || return 1
+  match_list "$1" ro.build.version.sdk | in_list "$SDK" || return 1
+  for c in $(match_list "$1" device_tree_compatible_contains); do
+    case " $COMPAT " in *" $c "*) ;; *) return 1 ;; esac
+  done
+  if [ -n "$(match_list "$1" ro.product.model)" ]; then
+    match_list "$1" ro.product.model | in_list "$MODEL" || return 1
   fi
+  return 0
+}
+for pass in model generic; do
+  for p in "$PROFILES"/*.json; do
+    [ -f "$p" ] || continue
+    if [ $pass = model ]; then [ -n "$(match_list "$p" ro.product.model)" ] || continue
+    else [ -z "$(match_list "$p" ro.product.model)" ] || continue; fi
+    if profile_matches "$p"; then PROFILE="$p"; break 2; fi
+  done
 done
 if [ -z "$PROFILE" ]; then
   say "no profile matches this device"

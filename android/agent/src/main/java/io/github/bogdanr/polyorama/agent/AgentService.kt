@@ -515,6 +515,7 @@ class AgentService : Service() {
         io.github.bogdanr.polyorama.agent.brand.BootAnim.start(this) // Polyorama boot splash over the vendor logo (HY450, root only)
         HY450Radio.start(this) // snappy plan v1: Bluetooth-remote apps off, once per start (HY450, root only if needed)
         RootQuiet.start(this) // no superuser notice on the wall (once per agent version, root only)
+        WifiJoin.start(this) // a network saved as WPA3 only also reaches WPA2-only access points (Android 11, root only)
         bootMark("audio.LowLatencyAudio.start(this)")
         muse.start()
         bootMark("muse.start()")

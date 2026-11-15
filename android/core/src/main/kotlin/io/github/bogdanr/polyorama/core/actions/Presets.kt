@@ -43,7 +43,7 @@ object Presets {
     const val MAX_PRESETS = 32
     const val MAX_STEPS = 16
     const val MAX_DELAY_MS = 10 * 60_000L
-    const val MAX_WALLS = 6
+    const val MAX_WALLS = io.github.bogdanr.polyorama.core.cluster.Walls.MAX + 1
 
     /** Lead time of a run: every unit gets the call before the start, even in Wi-Fi power save. */
     const val LEAD_MS = 1500L

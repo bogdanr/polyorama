@@ -46,7 +46,13 @@ class Guard(private val hw: Hw) {
     enum class Rearm { REARMED, FAILED, WENT_ASLEEP, TURNED_OFF }
 
     companion object {
-        const val FAN_OK = 200
+        /**
+         * The fan counts as running from here. The vendor watchdog shuts down below 85 (PhoneWindowManager,
+         * same constant on the HY300 and the H713 HY350); this keeps a margin above it. Lit peaks: HY300
+         * 330-350, HY350 (p8) 130-147, off 0. It was 200, which the HY350's slower fan never reaches: the
+         * guard took a lit lamp for dark and ran its sleep/wake recovery into standby (p8 2026-11-15).
+         */
+        const val FAN_OK = 110
         const val SPINUP_TRIES = 12 // ~30 s of tach windows for the lamp + fan to come back
         const val MAX_RECOVER = 2
         const val DISARMED = "1"

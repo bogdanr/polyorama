@@ -285,7 +285,7 @@ object SettingsRegistry {
         // ---- Projectors (one wall at a time, chosen with the sticky selector) -------------------
         SettingDef("name", U, SettingDef.Type.TEXT, "unit", min = 1, max = 40,
             category = P, section = Section.IDENTITY, order = 10),
-        SettingDef("wall", U, N, "unit", "0", min = 0, max = 5,
+        SettingDef("wall", U, N, "unit", "0", min = 0, max = Walls.MAX,
             category = P, section = Section.IDENTITY, order = 20),
         SettingDef("power_on", U, E, "unit", "direct", listOf("standby", "direct", "memory"),
             category = P, section = Section.IDENTITY, order = 30),

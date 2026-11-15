@@ -1,0 +1,147 @@
+package io.github.bogdanr.polyorama.agent
+
+import android.content.Context
+import android.os.SystemClock
+import android.provider.Settings
+import java.io.File
+import java.io.FileInputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.concurrent.thread
+
+/**
+ * The Power key as the lamp switch (plan power-key v1, owner 2026-11-15): a short press turns the
+ * lamp off or on, Android stays awake; a long press still shuts the projector down (the framework's
+ * `LONG_PRESS_POWER_SHUT_OFF_NO_CONFIRM`), the way out when nothing else answers.
+ *
+ * The framework eats the key before any app sees it, so it is read from the input devices themselves,
+ * like [IrKeys]: on the HY300 family every `/dev/input/event*` is world-readable (p8, H713 Android 11),
+ * no root needed. Every device that declares KEY_POWER counts: the projector's own button
+ * (`sunxi-keyboard`), the IR remote (`sunxi-ir-uinput`) and a Bluetooth remote once it connects (the
+ * devices are scanned again every [RESCAN_MS]).
+ *
+ * Only while at least one is readable does Android's own short press go quiet
+ * (`power_button_short_press` = 0, "nothing"; the factory 6 opens a power menu or, on some channels,
+ * shuts down at once). The factory value is kept in [ORIG_FILE] and put back when no device can be
+ * read any more, so the button is never dead. Never 1 (sleep): on these units it broke the video
+ * pipeline (NOTES-hardware "Things that went wrong"). HY450 (Android 14): not yet, its framework and
+ * input permissions were not measured.
+ */
+class PowerKey(private val ctx: Context, private val onShortPress: () -> Unit) {
+    companion object {
+        private const val SETTING = "power_button_short_press"
+        private const val QUIET = 0
+        private const val ORIG_FILE = "power_short_press.orig"
+        private const val KEY_POWER = 116
+        private const val EV_KEY = 1
+        /** `struct input_event` on armeabi-v7a: timeval (2 x 32 bit), type u16, code u16, value s32. */
+        private const val EVENT_BYTES = 16
+        /** The framework's long press (getDeviceGlobalActionKeyTimeout, 500 ms) shuts down: never also toggle. */
+        const val LONG_MS = 450L
+        /** One press can arrive on two devices (IR decoder + its uinput twin): count it once. */
+        private const val DEBOUNCE_MS = 400L
+        private const val RESCAN_MS = 10_000L
+    }
+
+    /** Devices read now, by path -> name. */
+    private val reading = ConcurrentHashMap<String, String>()
+    @Volatile var active = false; private set
+    @Volatile var presses = 0; private set
+    private var lastPressAt = 0L
+
+    fun start() {
+        if (Sys.HY450) { AgentLog.add("power key: HY450 not supported yet, the framework keeps the key"); return }
+        thread(name = "power-key-scan", isDaemon = true) {
+            while (true) {
+                try { scan() } catch (e: Throwable) { AgentLog.add("power key: scan ${e.javaClass.simpleName}: ${e.message}") }
+                Thread.sleep(RESCAN_MS)
+            }
+        }
+    }
+
+    fun json(): Json.Obj = Json.obj("active" to active, "devices" to reading.values.sorted().joinToString(","), "presses" to presses)
+
+    private fun scan() {
+        File("/sys/class/input").listFiles { f -> f.name.startsWith("event") }?.forEach { e ->
+            val path = "/dev/input/${e.name}"
+            if (reading.containsKey(path) || !hasPowerKey(e)) return@forEach
+            val name = runCatching { File(e, "device/name").readText().trim() }.getOrDefault(e.name)
+            if (!File(path).canRead()) return@forEach
+            reading[path] = name
+            AgentLog.add("power key: reading $path ($name)")
+            thread(name = "power-key-${e.name}", isDaemon = true) { read(path, name) }
+        }
+        quietFramework(reading.isNotEmpty())
+    }
+
+    /** `capabilities/key`: hex words, most significant first, one `long` (32 bit here) each. */
+    private fun hasPowerKey(e: File): Boolean {
+        val words = runCatching { File(e, "device/capabilities/key").readText().trim().split(Regex("\\s+")) }.getOrNull() ?: return false
+        val bits = 32
+        val w = words.reversed().getOrNull(KEY_POWER / bits)?.toLongOrNull(16) ?: return false
+        return (w shr (KEY_POWER % bits)) and 1L == 1L
+    }
+
+    private fun read(path: String, name: String) {
+        var downAt = -1L
+        try {
+            FileInputStream(path).use { input ->
+                val buf = ByteArray(EVENT_BYTES)
+                val ev = ByteBuffer.wrap(buf).order(ByteOrder.LITTLE_ENDIAN)
+                while (true) {
+                    var n = 0
+                    while (n < EVENT_BYTES) {
+                        val r = input.read(buf, n, EVENT_BYTES - n)
+                        if (r < 0) throw java.io.EOFException("closed")
+                        n += r
+                    }
+                    val type = ev.getShort(8).toInt() and 0xffff
+                    val code = ev.getShort(10).toInt() and 0xffff
+                    if (type != EV_KEY || code != KEY_POWER) continue
+                    val now = SystemClock.elapsedRealtime()
+                    when (ev.getInt(12)) {
+                        1 -> downAt = now
+                        0 -> { if (downAt >= 0 && now - downAt < LONG_MS) press(name); downAt = -1 }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            AgentLog.add("power key: $path ($name) closed: ${e.javaClass.simpleName}: ${e.message}")
+        } finally {
+            reading.remove(path) // a Bluetooth remote that disconnects; the next scan picks it up again
+        }
+    }
+
+    @Synchronized
+    private fun press(device: String) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastPressAt < DEBOUNCE_MS) return
+        lastPressAt = now
+        presses++
+        AgentLog.add("power key: short press ($device)")
+        try { onShortPress() } catch (e: Throwable) { AgentLog.add("power key: ${e.javaClass.simpleName}: ${e.message}") }
+    }
+
+    /** [quiet]: Android's short press does nothing (we act); false: the factory value is back. */
+    private fun quietFramework(quiet: Boolean) {
+        val cr = ctx.contentResolver
+        val orig = File(ctx.filesDir, ORIG_FILE)
+        val cur = runCatching { Settings.Global.getInt(cr, SETTING) }.getOrNull()
+        if (quiet) {
+            if (cur == QUIET) { active = true; return }
+            if (cur != null && !orig.exists()) runCatching { orig.writeText("$cur\n") }
+            val ok = runCatching { Settings.Global.putInt(cr, SETTING, QUIET) }.getOrDefault(false)
+            active = ok
+            AgentLog.add(if (ok) "power key: short press is the lamp switch now ($SETTING $cur -> $QUIET; long press still shuts down)"
+                else "power key: $SETTING not writable (WRITE_SECURE_SETTINGS?), Android keeps the key")
+        } else {
+            active = false
+            val back = runCatching { orig.readText().trim().toInt() }.getOrNull() ?: return
+            if (cur == QUIET && runCatching { Settings.Global.putInt(cr, SETTING, back) }.getOrDefault(false)) {
+                orig.delete()
+                AgentLog.add("power key: no device readable, Android's own short press is back ($SETTING -> $back)")
+            }
+        }
+    }
+}

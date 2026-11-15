@@ -82,6 +82,9 @@ object WifiJoin {
         if (!canJoin()) return "no_root"
         fun q(s: String) = "'" + s.replace("'", "'\\''") + "'"
         val cmd = "cmd wifi connect-network ${q(net.ssid)} $sec" + if (sec == "open") "" else " ${q(password)}"
+        // Already on this name (the WPA3-only re-save): "connected" must mean the new saved network, not
+        // the old connection in its last second. So wait for another network id, or for a drop first.
+        val before = if (connectedSsid(ctx) == net.ssid) netId(ctx) else -1
         // The command goes to su's stdin, not its argv, so the password never shows in a process list.
         val p = ProcessBuilder(Sys.SU).redirectErrorStream(true).start()
         p.outputStream.bufferedWriter().use { it.write(cmd + "\nexit\n") }
@@ -90,9 +93,12 @@ object WifiJoin {
         if (p.exitValue() != 0 || out.contains("Exception") || out.contains("rror")) return "failed: ${out.take(120)}"
         AgentLog.add("wifi: joining \"${net.ssid}\" as $sec")
         val until = System.currentTimeMillis() + CONNECT_WAIT_MS
+        var moved = before == -1
         while (System.currentTimeMillis() < until) {
             Thread.sleep(1000)
-            if (connectedSsid(ctx) == net.ssid && hasIp(ctx)) { AgentLog.add("wifi: connected to \"${net.ssid}\""); return null }
+            val on = connectedSsid(ctx) == net.ssid
+            if (!on || netId(ctx) != before) moved = true
+            if (on && moved && hasIp(ctx)) { AgentLog.add("wifi: connected to \"${net.ssid}\""); return null }
         }
         AgentLog.add("wifi: \"${net.ssid}\" did not connect in ${CONNECT_WAIT_MS / 1000} s")
         return "timeout"
@@ -115,7 +121,8 @@ object WifiJoin {
 
     /**
      * The security types saved for [ssid], from `cmd wifi list-networks` ("Network Id  SSID  Security
-     * type", one line per type, `wpa3-sae^` marks the type Android may upgrade to). Empty = not saved.
+     * type", one line per type, `wpa3-sae^` marks the type Android may upgrade to; Android 11 prints
+     * plain `wpa2` / `wpa3`). Empty = not saved.
      */
     fun savedTypes(listNetworks: String, ssid: String): List<String> = listNetworks.lineSequence().mapNotNull { raw ->
         val l = raw.trim()
@@ -127,7 +134,26 @@ object WifiJoin {
 
     /** Save [ssid] again as WPA2? Only when it is saved, none of its entries is WPA2, and a WPA2-only access point is in range. */
     fun needsWpa2(saved: List<String>, caps: List<String>): Boolean =
-        saved.isNotEmpty() && saved.none { it.contains("psk") } && caps.any(::wpa2Only)
+        saved.isNotEmpty() && saved.none { it.startsWith("wpa2") } && caps.any(::wpa2Only)
+
+    /** An access point of a name in the scan: what it offers and how strong it is here (dBm). */
+    data class Ap(val ssid: String, val caps: String, val level: Int)
+
+    /** Weakest signal of a WPA2 access point worth a join: below it a handshake can time out, which Android takes for a wrong password. */
+    const val STRONG_DBM = -67
+
+    /** Is one of [aps] offering WPA2 strong enough here to join it right now? */
+    fun strongWpa2(aps: List<Ap>): Boolean = aps.any { it.caps.contains("PSK") && it.level >= STRONG_DBM }
+
+    /**
+     * The names worth checking against the saved networks, best first: the connected one, or with no
+     * connection (p8, 2026-11-15: in a room with only a WPA2-only access point it never got online)
+     * every name in range, strongest WPA2 access point first. Only names with a WPA2-only access point.
+     */
+    fun wpa3OnlyCandidates(aps: List<Ap>, connected: String?): List<String> =
+        (if (connected != null) listOf(connected)
+        else aps.filter { it.caps.contains("PSK") }.sortedByDescending { it.level }.map { it.ssid }.distinct())
+            .filter { n -> aps.any { it.ssid == n && wpa2Only(it.caps) } }
 
     /** The passphrase of [ssid]'s WPA3 entry in Android's WifiConfigStore.xml, or null. */
     fun savedPassphrase(storeXml: String, ssid: String): String? {
@@ -149,39 +175,55 @@ object WifiJoin {
     }
 
     /**
-     * The network this wall is on, saved as WPA3 only while some of its access points are WPA2-only:
-     * saves it again as WPA2 with the passphrase the wall already has (read as root from Android's own
-     * store; it stays in this process and never reaches a log or the network), so one entry reaches
-     * every access point (Android upgrades it to WPA3 where offered). Uses the last scan.
-     * Returns "ok", or why not: "no_root", "not_connected", "not_needed", "no_passphrase", or [join]'s.
+     * A network saved as WPA3 only while some of its access points are WPA2-only (the one this wall is
+     * on, or with no connection the strongest such name in range): saves it as WPA2 too, with the
+     * passphrase the wall already has (read as root from Android's own store; it stays in this process
+     * and never reaches a log or the network). Only when a WPA2 access point of the name is strong
+     * here ([STRONG_DBM]); a join that doesn't connect goes back to WPA3 ([join]). Uses the last scan.
+     * Returns "ok", or why not: "no_root", "not_needed", "weak", "no_passphrase", or [join]'s.
      */
     fun fixWpa3Only(ctx: Context): String {
         if (!canJoin()) return "no_root"
-        val ssid = connectedSsid(ctx) ?: return "not_connected"
-        val wm = ctx.getSystemService(WifiManager::class.java) ?: return "not_connected"
+        val wm = ctx.getSystemService(WifiManager::class.java) ?: return "not_needed"
         @Suppress("DEPRECATION")
-        val caps = runCatching { wm.scanResults }.getOrNull().orEmpty().filter { it.SSID == ssid }.map { it.capabilities.orEmpty() }
-        if (caps.none(::wpa2Only)) return "not_needed" // no root call when nothing could be gained
+        val aps = runCatching { wm.scanResults }.getOrNull().orEmpty().filter { !it.SSID.isNullOrBlank() }
+            .map { Ap(it.SSID, it.capabilities.orEmpty(), it.level) }
+        val here = connectedSsid(ctx)
+        val names = wpa3OnlyCandidates(aps, here)
+        if (names.isEmpty()) return "not_needed" // no root call when nothing could be gained
         val out = rootOut("cmd wifi list-networks; echo $SPLIT; cat $STORE 2>/dev/null || cat $STORE_OLD") ?: return "failed: su"
-        if (!needsWpa2(savedTypes(out.substringBefore(SPLIT), ssid), caps)) return "not_needed"
+        val saved = out.substringBefore(SPLIT)
+        val ssid = names.firstOrNull { n -> needsWpa2(savedTypes(saved, n), aps.filter { it.ssid == n }.map { it.caps }) } ?: return "not_needed"
+        if (!strongWpa2(aps.filter { it.ssid == ssid })) {
+            AgentLog.add("wifi: \"$ssid\" is saved as WPA3 only, but its WPA2 access points are too weak here to join safely: left as it is")
+            return "weak"
+        }
         val pw = savedPassphrase(out.substringAfter(SPLIT, ""), ssid) ?: return "no_passphrase"
-        AgentLog.add("wifi: \"$ssid\" was saved as WPA3 only and WPA2-only access points are in range: saving it as WPA2")
-        return join(ctx, Net(ssid, 0, "wpa2", true), pw) ?: "ok"
+        AgentLog.add("wifi: \"$ssid\" was saved as WPA3 only and WPA2-only access points are in range: saving it as WPA2 too")
+        // offersWpa3: it is saved as WPA3, so a WPA2 join that doesn't connect goes back to that.
+        return join(ctx, Net(ssid, 0, "wpa2", here == ssid, offersWpa3 = true), pw) ?: "ok"
     }
 
-    /** Once per agent start, when Wi-Fi is up and a scan is in: [fixWpa3Only]. Root only. */
+    /**
+     * Once per agent start, when a scan is in: [fixWpa3Only]. Root only, and only on Android 11 and
+     * older (HY300 family): there the WPA2 network is saved beside the WPA3 one, which stays as it is,
+     * so a join that fails loses nothing (tested on p8, 2026-11-15). Android 12+ merges both into one
+     * saved network, and p7 (2026-11-14) left the network for good after exactly this re-save, cause
+     * never proven: there it stays a thing done at the wall (Wi-Fi networks screen).
+     */
     fun start(ctx: Context) {
-        if (!canJoin()) return
+        if (!canJoin() || android.os.Build.VERSION.SDK_INT > android.os.Build.VERSION_CODES.R) return
         val app = ctx.applicationContext
         Thread({
             try {
                 Thread.sleep(45_000) // after the boot rush
+                // A wall with no connection is checked too (it may be offline because of this), a little later.
                 var waited = 0
-                while (connectedSsid(app) == null && waited < 600) { Thread.sleep(15_000); waited += 15 }
+                while (connectedSsid(app) == null && waited < 90) { Thread.sleep(15_000); waited += 15 }
                 scan(app); Thread.sleep(10_000)
                 val r = fixWpa3Only(app)
                 done(app)
-                if (r != "not_needed" && r != "not_connected") AgentLog.add("wifi: WPA3-only check: $r")
+                if (r != "not_needed") AgentLog.add("wifi: WPA3-only check: $r")
             } catch (e: Exception) { CrashLog.caught("wifi wpa3-only check", e) }
         }, "wifi-wpa3-check").apply { isDaemon = true }.start()
     }
@@ -193,6 +235,12 @@ object WifiJoin {
         val out = p.inputStream.bufferedReader().readText()
         if (!p.waitFor(20, TimeUnit.SECONDS)) { p.destroy(); null } else out.takeIf { p.exitValue() == 0 }
     }.getOrNull()
+
+    /** The saved network this wall is connected through, -1 = none. */
+    private fun netId(ctx: Context): Int {
+        @Suppress("DEPRECATION")
+        return runCatching { ctx.getSystemService(WifiManager::class.java)?.connectionInfo?.networkId }.getOrNull() ?: -1
+    }
 
     private fun hasIp(ctx: Context): Boolean {
         val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java) ?: return false

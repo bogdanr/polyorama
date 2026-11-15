@@ -26,8 +26,9 @@ import kotlin.concurrent.thread
  * kernel's IR decoder ([IrKeys]), so a key turns the lamp on even over an app the black screen could
  * not cover. Only decoded frames count: stray infrared (a Kinect's projector) never wakes a wall.
  *
- * Deep standby stays only as the guard's recovery and for a Power press (Android sleeps by itself;
- * the next Power press wakes it with the lamp).
+ * Deep standby stays only as the guard's recovery. A short Power press toggles the lamp where the
+ * agent can read the power key ([PowerKey]); elsewhere Android handles it (sleep or its power menu)
+ * and [screenOff] relights a lamp that was off.
  */
 class Lamp(private val svc: AgentService) {
     companion object {
@@ -95,6 +96,10 @@ class Lamp(private val svc: AgentService) {
     private val fanCool = LampPolicy.FanCool()
 
     private val irKeys = IrKeys(::remoteKey)
+    /** The Power key as the lamp switch (plan power-key v1). */
+    private val powerKey = PowerKey(svc, ::powerPress)
+    /** When a remote key last turned the lamp on (-1 = never): the same Power frame must not turn it off again. */
+    @Volatile private var litByKeyAtMs = -1L
 
     private val poke = LinkedBlockingQueue<Unit>()
     @Volatile private var running = true
@@ -105,6 +110,7 @@ class Lamp(private val svc: AgentService) {
         svc.roomLight.restore() // before the first arrival: an agent restart must not light a bright room
         thread(name = "lamp", isDaemon = true) { loop() }
         irKeys.start()
+        powerKey.start()
     }
 
     /**
@@ -225,9 +231,23 @@ class Lamp(private val svc: AgentService) {
         // key would light it for nothing (CF4). Leaving the scene relights it ([surfaceDark]).
         if (surfaceOff && surfaceDarkSinceMs >= 0) { touch(source); return }
         on(source)
+        if (source != "power key") litByKeyAtMs = SystemClock.elapsedRealtime()
         thread(name = "lamp-key-all") {
             val (r, _) = io.github.bogdanr.polyorama.core.actions.Actions.resolve(io.github.bogdanr.polyorama.core.actions.Actions.WAKE, emptyMap())
             if (r != null) svc.actions.runAll(r, exempt = true, who = "key", self = false)
+        }
+    }
+
+    /**
+     * A short Power press ([PowerKey]): the lamp toggles, Android stays awake. "On" is a key like any
+     * other (the room comes on); "off" is this wall only, and a manual off (presence waits 2 min).
+     */
+    @Synchronized
+    fun powerPress() {
+        when (LampPolicy.powerPress(svc.power.interactive, off, SystemClock.elapsedRealtime(), litByKeyAtMs)) {
+            LampPolicy.PowerPress.ON -> keyOn("power key")
+            LampPolicy.PowerPress.OFF -> AgentLog.add("lamp: Power -> ${off("power key", manual = true)}")
+            LampPolicy.PowerPress.NONE -> touch("power key")
         }
     }
 
@@ -512,6 +532,7 @@ class Lamp(private val svc: AgentService) {
             "off_retry_s" to ((offRetryAtMs - now) / 1000).takeIf { it > 0 },
             "manual_hold_s" to ((manualUntilMs - now) / 1000).coerceAtLeast(0),
             "ir" to irKeys.readable,
+            "power_key" to powerKey.json(),
             "dark" to Dark.level,
             "dark_resume_ms" to Dark.resumeMs.takeIf { it >= 0 },
             "fan_cooling" to fanCool.on,

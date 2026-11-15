@@ -100,6 +100,14 @@ class WallsTest {
         assertEquals(0, Walls.resolve(ms, "u0"))
     }
 
+    @Test fun sevenProjectorsInOneRoomAllGetANumber() {
+        // The owner's home on 2026-11-15: seven walls in one room, two of them number 1, numbers 2-6 taken.
+        val ms = listOf(m("p5", 0, joined = 1), m("p4", 1, joined = 2), m("p6", 2, joined = 3), m("p1", 3, joined = 4),
+            m("p2", 4, joined = 5), m("p7", 5, joined = 6), m("p3", 0, joined = 7))
+        assertEquals(0, Walls.resolve(ms, "p5"))
+        assertEquals(6, Walls.resolve(ms, "p3"))
+    }
+
     @Test fun resolveUnknownUnitIsNull() {
         assertEquals(null, Walls.resolve(listOf(m("a", 0)), "zzz"))
     }

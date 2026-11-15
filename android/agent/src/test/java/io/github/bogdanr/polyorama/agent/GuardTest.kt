@@ -23,13 +23,15 @@ private open class FakeHw(var asleepState: Boolean = false, var prop: String = "
     var wakes = 0
     /** Simulates the user putting the unit to sleep during a re-arm wait. */
     var sleepAfterWindows = -1
+    /** Tach peak of a lit lamp: HY300 ~300, the H713 HY350 ~140. */
+    var litFan = 300
 
     override fun asleep(): Boolean = asleepState
     override fun blPower(): String = if (asleepState) "5" else if (lampOn) "0" else "6"
     override fun fanPeak(): Int {
         windowsSinceWake++
         if (sleepAfterWindows >= 0 && windowsSinceWake >= sleepAfterWindows) goToSleep()
-        return if (!asleepState && lampOn && windowsSinceWake >= spinupWindows) 300 else 0
+        return if (!asleepState && lampOn && windowsSinceWake >= spinupWindows) litFan else 0
     }
     override fun guardProp() = prop
     override fun setGuardProp(value: String): Boolean { writes += value; prop = value; return true }
@@ -148,6 +150,29 @@ class GuardTest {
         repeat(3) { g.tick() }
         assertEquals(listOf("1"), hw.writes, "stays disarmed, no re-arm, no recovery")
         assertEquals(0, hw.wakes + hw.sleeps)
+    }
+
+    @Test fun hy350SlowFanStillReArmsAfterARelight() {
+        // H713 HY350 (p8 2026-11-15): lit tach peaks 130-147, never the HY300's 300+. Was a recovery loop into standby.
+        val hw = LampHw().apply { litFan = 137 }
+        val g = guard(hw)
+        g.turnLampOff("test")
+        hw.pq19()
+        g.lampOffEnded(relitWithPq = true)
+        g.tick()
+        assertEquals(listOf("1", "0"), hw.writes)
+        assertEquals(0, g.recoveries)
+    }
+
+    @Test fun fanBelowTheWatchdogLineIsNotReArmed() {
+        // Under the vendor watchdog's 85 a re-arm would shut the unit down: keep it disarmed, recover instead.
+        val hw = LampHw().apply { litFan = 80 }
+        val g = guard(hw)
+        g.turnLampOff("test")
+        hw.pq19()
+        g.lampOffEnded(relitWithPq = true)
+        g.tick()
+        assertFalse(hw.writes.contains("0"))
     }
 
     @Test fun relightWithPqReArmsAfterTheFanEvenAt6() {

@@ -130,7 +130,7 @@ export function PresetEditor({ preset, presets, byId, actions, onCancel, onSave,
               <input type="number" min="0" max="600" step="0.5" value=${s.delay_ms / 1000}
                 onInput=${e => set(i, { delay_ms: Math.round(Math.max(0, +e.target.value || 0) * 1000) })} /></label>
             <input placeholder=${t('web_every_wall')} style="width:120px" value=${s.walls.map(w => w + 1).join(',')}
-              onChange=${e => set(i, { walls: e.target.value.split(',').map(x => parseInt(x, 10) - 1).filter(x => x >= 0 && x < 6) })} />
+              onChange=${e => set(i, { walls: e.target.value.split(',').map(x => parseInt(x, 10) - 1).filter(x => x >= 0 && x < 12) })} />
           </div>
         </div>`
       })}</div>

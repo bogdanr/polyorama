@@ -117,6 +117,28 @@ object LampPolicy {
      */
     fun mayRelight(nowMs: Long, manualUntilMs: Long, capOff: Boolean): Boolean = !capOff && nowMs >= manualUntilMs
 
+    /** What a short Power press does on a wall whose agent reads the power key itself (plan power-key v1). */
+    enum class PowerPress { ON, OFF, NONE }
+
+    /**
+     * The remote's Power frame reaches the IR reader (any key: lamp on) and the power-key reader at
+     * the same moment. A lamp a remote key lit less than this ago was lit by this very press, so the
+     * press must not switch it straight off again.
+     */
+    const val POWER_SAME_PRESS_MS = 1_000L
+
+    /**
+     * Short Power press: the lamp toggles, Android stays awake. Asleep ([interactive] false): nothing,
+     * the framework's own wake relights it. [litByKeyAtMs]: when a remote key last turned the lamp on
+     * (-1 = never).
+     */
+    fun powerPress(interactive: Boolean, off: Boolean, nowMs: Long, litByKeyAtMs: Long): PowerPress = when {
+        !interactive -> PowerPress.NONE
+        off -> PowerPress.ON
+        litByKeyAtMs >= 0 && nowMs - litByKeyAtMs < POWER_SAME_PRESS_MS -> PowerPress.NONE
+        else -> PowerPress.OFF
+    }
+
     /**
      * A projector aimed at the ceiling or the floor whose scene has no picture for it shows black
      * (ceiling-floor plan v1, CF4): its lamp goes off after this. The wait keeps a quick scene flip

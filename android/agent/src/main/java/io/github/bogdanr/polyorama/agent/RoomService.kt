@@ -86,7 +86,7 @@ class RoomService(private val svc: AgentService) {
         }
         publishPose()
         // Built now (on the boot thread), so the launcher's first frame needs no wait (fast start).
-        try { mesh() } catch (e: Exception) { AgentLog.add("room: mesh: ${e.message}") }
+        try { heldByHand(geometry(myRoom())); mesh() } catch (e: Exception) { AgentLog.add("room: mesh: ${e.message}") }
         thread(name = "room-pose", isDaemon = true) { loop() }
         thread(name = "room-keystone", isDaemon = true) {
             while (running) { try { publishKeystone() } catch (_: Exception) {}; Thread.sleep(10_000) }
@@ -237,8 +237,20 @@ class RoomService(private val svc: AgentService) {
     /** What the projector's corners follow now: "alignment" (by hand), "tilt" (our auto keystone), or null (not ours). */
     fun keystoneSource(): String? {
         if (!keystoneOurs()) return null
-        val g = geometry(myRoom())
-        return if (squaring(g, g.room.mapping)) "tilt" else "alignment"
+        return if (heldByHand(geometry(myRoom()))) "alignment" else "tilt"
+    }
+
+    /**
+     * The corners the projector holds from us were a hand alignment's (not the tilt sensor's). Recorded
+     * when they are written: the room alone can't tell once that alignment is turned off or squared
+     * again, and corners taken for the tilt sensor's were left on the wall (owner, p1, 2026-11-15).
+     * Corners from before it was recorded: what the room says.
+     */
+    private fun heldByHand(g: Geometry): Boolean {
+        if (!keystoneOurs()) return false
+        val from = prefs.getString(PREF_KS_FROM, null)
+            ?: (if (squaring(g, g.room.mapping)) FROM_TILT else FROM_HAND).also { prefs.edit().putString(PREF_KS_FROM, it).apply() }
+        return from == FROM_HAND
     }
 
     /** No whole-picture pin of the owner's on this unit (faces only, or nothing): the tilt sensor squares the picture. */
@@ -263,14 +275,19 @@ class RoomService(private val svc: AgentService) {
     /** This unit's whole picture (with a corner being dragged) still fits inside the projector's corners; squared by the tilt sensor: its faces do. */
     private fun insideProjector(g: Geometry): Boolean {
         val me = svc.store.unitId
-        val mapping = preview?.takeIf { (at, _) -> android.os.SystemClock.elapsedRealtime() - at < PREVIEW_MS }?.second?.mapping ?: g.room.mapping
+        val mapping = liveMapping(g)
         val spot = g.room.spot(me) ?: return true
-        if (squaring(g, mapping)) return Warp.mayBeSquared(g, mapping, me, ProjectorKeystone.quad(ProjectorKeystone.current()), keystone().ifEmpty { null })
+        // A hand alignment's corners square nothing: with the alignment off they have to go.
+        if (squaring(g, mapping)) return !heldByHand(g) && Warp.mayBeSquared(g, mapping, me, ProjectorKeystone.quad(ProjectorKeystone.current()), keystone().ifEmpty { null })
         val c = mapping.calib(me)?.takeIf { it.tuned }?.pin(io.github.bogdanr.polyorama.core.room.Pin.WHOLE)
         val q = c?.corners ?: Warp.defaultCorners(spot.rotation)
         val undo = io.github.bogdanr.polyorama.core.room.Homography.inverse(ProjectorKeystone.quad(ProjectorKeystone.current())) ?: return false
         return q.map(undo).all { it.x in -INSIDE_EPS..1 + INSIDE_EPS && it.y in -INSIDE_EPS..1 + INSIDE_EPS }
     }
+
+    /** The room's mapping, or the corner drag being previewed. */
+    private fun liveMapping(g: Geometry) =
+        preview?.takeIf { (at, _) -> android.os.SystemClock.elapsedRealtime() - at < PREVIEW_MS }?.second?.mapping ?: g.room.mapping
 
     private var syncWant: String? = null
     private var syncSince = 0L
@@ -290,6 +307,8 @@ class RoomService(private val svc: AgentService) {
         val room = myRoom()
         val g = geometry(room)
         val ours = keystoneOurs()
+        // Read every tick, so corners written by an older build are told apart before the room changes.
+        val held = heldByHand(g)
         val now = ProjectorKeystone.current()
         val aligning = setupFocus(room) != null
         val manual = Warp.keystoneTarget(g, g.room.mapping, svc.store.unitId, keystone().ifEmpty { null })
@@ -301,13 +320,20 @@ class RoomService(private val svc: AgentService) {
                 // corners leave. A corner going beyond them (or "Square again") needs the whole panel back:
                 // flat at once. The projector takes the new corners after the screen closes.
                 if (!ours || insideProjector(g)) { syncWant = null; return }
-                null
+                // The hand alignment was turned off (or squared again) and the projector still holds it:
+                // straight to what the picture is without it, the tilt sensor's corners.
+                if (held && squaring(g, liveMapping(g))) autoTarget()?.takeIf { Warp.mayBeSquared(g, g.room.mapping, svc.store.unitId, it, keystone().ifEmpty { null }) }
+                else null
             }
+        val byHand = manual != null && target == manual
+        // A hand alignment that is no longer in use doesn't wait for a drag to rest: it leaves at once.
+        val handover = held && squaring(g, g.room.mapping)
         val want = ProjectorKeystone.native(target)
         if (want.contentEquals(now)) {
             syncWant = null
+            if (ours && target != null) (if (byHand) FROM_HAND else FROM_TILT).let { if (prefs.getString(PREF_KS_FROM, null) != it) { prefs.edit().putString(PREF_KS_FROM, it).apply(); changed() } }
             // Already holding a hand alignment from before A2: learn the sensor offset from it once.
-            if (manual != null && target == manual && tiltNow != null) learnTilt(manual)
+            if (byHand && tiltNow != null) learnTilt(manual!!)
             return
         }
         if (target == null && !ours) return // someone else's corners (or already flat): not ours to undo
@@ -315,23 +341,23 @@ class RoomService(private val svc: AgentService) {
         val t = android.os.SystemClock.elapsedRealtime()
         if (w != syncWant) { syncWant = w; syncSince = t; if (!soon) return }
         soon = false
-        val steady = if (aligning) SYNC_STEADY_ALIGN_MS else if (Sys.HY450) SYNC_STEADY_HY450_MS else SYNC_STEADY_MS
+        val steady = if (aligning || handover) SYNC_STEADY_ALIGN_MS else if (Sys.HY450) SYNC_STEADY_HY450_MS else SYNC_STEADY_MS
         if (t - syncSince < steady) return
         syncFailed?.let { (f, at) -> if (f == w && t - at < SYNC_RETRY_MS) return }
         // The digest the fine-tuning was made on, before our corners change the OEM props.
         if (!ours) prefs.edit().putString(PREF_KS_BASE, keystone()).apply()
-        prefs.edit().putString(PREF_KS_OURS, w).apply()
+        prefs.edit().putString(PREF_KS_OURS, w).putString(PREF_KS_FROM, if (byHand) FROM_HAND else FROM_TILT).apply()
         val why = ProjectorKeystone.write(svc, want)
         ks = null
         if (why != null) {
             syncFailed = w to t
             AgentLog.add("keystone: sync failed: $why")
-            if (!ProjectorKeystone.current().contentEquals(want)) prefs.edit().remove(PREF_KS_OURS).apply()
+            if (!ProjectorKeystone.current().contentEquals(want)) prefs.edit().remove(PREF_KS_OURS).remove(PREF_KS_FROM).apply()
         } else {
-            AgentLog.add("keystone: follows the ${if (manual != null && target == manual) "alignment" else "tilt sensor"} (${if (target == null) "flat" else w})")
-            if (manual != null && target == manual) learnTilt(manual)
+            AgentLog.add("keystone: follows the ${if (byHand) "alignment" else "tilt sensor"} (${if (target == null) "flat" else w})")
+            if (byHand) learnTilt(manual!!)
             if (!aligning) kinectCheckAfterKeystone() // mid-alignment the corners move again soon
-            if (target == null) prefs.edit().remove(PREF_KS_OURS).remove(PREF_KS_BASE).apply()
+            if (target == null) prefs.edit().remove(PREF_KS_OURS).remove(PREF_KS_BASE).remove(PREF_KS_FROM).apply()
         }
         syncWant = null
         Events.publish("settings", Json.write(Json.obj("keys" to listOf("keystone"), "scope" to "unit")))
@@ -396,7 +422,8 @@ class RoomService(private val svc: AgentService) {
         val pv = preview?.takeIf { (at, _) -> android.os.SystemClock.elapsedRealtime() - at < PREVIEW_MS }?.second
         val mapping = pv?.mapping ?: g.room.mapping
         // Corners from the tilt sensor square the picture by themselves: only faces are drawn through them.
-        val squared = squaring(g, mapping)
+        // A hand alignment's corners still on the projector (it was just turned off) are undone instead.
+        val squared = squaring(g, mapping) && !heldByHand(g)
         val hw = if (keystoneOurs()) ProjectorKeystone.current() else null
         if (mapping.empty && !align && hw == null) return null
         val ksNow = keystone().ifEmpty { null }
@@ -1051,6 +1078,10 @@ class RoomService(private val svc: AgentService) {
         private const val TILT_STEP = 0.2
         private const val PREF_KS_OURS = "keystone_ours"
         private const val PREF_KS_BASE = "keystone_base"
+        /** What the corners we wrote came from ([heldByHand]). */
+        private const val PREF_KS_FROM = "keystone_from"
+        private const val FROM_HAND = "alignment"
+        private const val FROM_TILT = "tilt"
         private const val SYNC_MS = 1_000L
         /** A drag on the phone pauses between moves: wait for the corners to rest. */
         private const val SYNC_STEADY_HY450_MS = 1_500L

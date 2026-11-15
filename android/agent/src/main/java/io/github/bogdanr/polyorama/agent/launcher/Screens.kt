@@ -65,7 +65,7 @@ class SettingsActivity : Activity() {
                 getString(R.string.set_wall_hint)) {
                     val svc = AgentService.instance
                     if (svc != null) {
-                        val next = Math.floorMod(p.wall + it, io.github.bogdanr.polyorama.core.room.Room.MAX)
+                        val next = Math.floorMod(p.wall + it, io.github.bogdanr.polyorama.core.cluster.Walls.MAX + 1)
                         svc.roomOrNull?.setWall(svc.store.unitId, next)
                     }
                 },

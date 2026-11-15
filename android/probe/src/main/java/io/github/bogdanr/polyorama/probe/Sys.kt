@@ -16,8 +16,8 @@ object Sys {
     /** 1 = fan watchdog disarmed (and init turns the lamp off). Only set to 1 while asleep. */
     const val PROP_GUARD = "sys.shutdown_backlight"
 
-    /** Lamp on and fan spinning: same threshold as the shell guard. */
-    const val FAN_OK = 200
+    /** Lamp on and fan spinning: the agent's Guard.FAN_OK (vendor watchdog trips below 85; HY350 peaks ~140). */
+    const val FAN_OK = 110
 
     fun read(path: String): String = try {
         File(path).readText().trim()

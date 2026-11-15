@@ -130,8 +130,12 @@ object Rooms {
  * written to the shared document, so an offline wall adopts its new number when it next syncs.
  */
 object Walls {
-    /** `Tiles.wall` is coerced to 0..5, so a room holds at most six walls. */
-    const val MAX = 5
+    /**
+     * Highest projector number (0-based): a room holds at most twelve. Was 5 (six walls) until a
+     * home of seven had two number 1s with no free number to move to. Colours repeat after six
+     * (`Design.accent` wraps); nothing encodes the number in fewer bits.
+     */
+    const val MAX = 11
 
     /** Lowest 0..[MAX] not used in [room], ignoring [except] (e.g. the unit being (re)assigned). */
     fun nextFree(members: List<Member>, room: String, except: String? = null): Int {

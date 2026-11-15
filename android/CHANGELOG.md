@@ -10,6 +10,18 @@ and in Romanian:
 the update (the wall shows them when it asks, the web UI under System); the GitHub release uses
 the same text. Fixes nobody would notice don't need a line.
 
+## 2026-11-15
+- en: Picture corners: "Turn off" and "Square again" now change the picture at once, without moving a corner first
+  ro: Colțurile imaginii: „Oprește” și „Din nou dreaptă” schimbă acum imaginea imediat, fără a muta întâi un colț
+- en: A rooted HY300 or HY350 that joined Wi-Fi as WPA3 only now also uses the home's WPA2-only access points
+  ro: Un HY300 sau HY350 cu root care a intrat în Wi-Fi doar ca WPA3 folosește acum și punctele de acces doar WPA2 ale casei
+- en: The Polyorama boot splash now also plays on rooted 1080p HY350 projectors
+  ro: Animația de pornire Polyorama rulează acum și pe proiectoarele HY350 1080p cu root
+- en: HY300-family projectors: a short press on Power (remote or projector button) turns the lamp off or on at once; hold it to shut down
+  ro: Proiectoarele din familia HY300: o apăsare scurtă pe Power (telecomandă sau butonul proiectorului) stinge sau aprinde lampa imediat; ține-l apăsat ca să oprești
+- en: A room can hold up to 12 projectors (was 6), so a seventh one gets its own number instead of a second number 1
+  ro: O cameră poate avea până la 12 proiectoare (erau 6), așa că al șaptelea primește un număr propriu în loc de un al doilea 1
+
 ## 2026-11-14
 - en: Wi-Fi networks: if a password saved as WPA2 doesn't connect, the wall tries it as WPA3 too; the last row opens Android's own Wi-Fi screen
   ro: Rețele Wi-Fi: dacă o parolă salvată ca WPA2 nu se conectează, peretele o încearcă și ca WPA3; ultimul rând deschide ecranul Wi-Fi al lui Android

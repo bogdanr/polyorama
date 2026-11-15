@@ -21,8 +21,10 @@ import kotlin.concurrent.thread
  * before the boot animation service starts. Nothing on /oem or /system is written.
  *
  * The animation is shown only at boot, so the module takes effect from the next boot on; the agent
- * just installs it once (and rewrites it if the bundled asset changes). Gated to the HY450 because
- * the bundled frames are 1920x1080; the HY300 panel is 1280x720 and keeps its own until a 720p asset.
+ * just installs it once (and rewrites it if the bundled asset changes). Gated to a 1920x1080 panel
+ * because the bundled frames are 1920x1080: the HY450 family and the H713 HY350 (p8, whose only
+ * animation is `/system/media/bootanimation.zip`); the HY300 panel is 1280x720 and keeps its own
+ * until a 720p asset.
  *
  * Undo: remove /data/adb/modules/polyorama-bootanim and reboot.
  */
@@ -50,7 +52,7 @@ object BootAnim {
     }
 
     private fun run(ctx: Context) {
-        if (!Sys.HY450) { state = "not this projector"; return }
+        if (!Sys.HY450 && !panel1080(ctx)) { state = "not this projector"; return }
         val su = SU.firstOrNull { File(it).exists() } ?: run { state = "no root"; return }
         if (!sh(su, "[ -d /data/adb/modules ]").first) { state = "no magisk"; return }
         val zip = ctx.assets.open(ASSET).use { it.readBytes() }
@@ -78,6 +80,13 @@ object BootAnim {
         state = if (ok) "applied" else "failed: $out"
         AgentLog.add(if (ok) "brand: Polyorama splash installed (Magisk module, md5 $md5)" else "brand: splash module not written: $out")
     }
+
+    /** The panel is 1920x1080 (the bundled frames' size), whatever the model. */
+    private fun panel1080(ctx: Context): Boolean = runCatching {
+        val m = ctx.getSystemService(android.hardware.display.DisplayManager::class.java)
+            .getDisplay(android.view.Display.DEFAULT_DISPLAY).mode
+        maxOf(m.physicalWidth, m.physicalHeight) == 1920 && minOf(m.physicalWidth, m.physicalHeight) == 1080
+    }.getOrDefault(false)
 
     private fun md5(b: ByteArray) = MessageDigest.getInstance("MD5").digest(b).joinToString("") { "%02x".format(it) }
 

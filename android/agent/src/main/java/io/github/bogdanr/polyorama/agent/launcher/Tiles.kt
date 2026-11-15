@@ -168,7 +168,7 @@ class LauncherPrefs(ctx: Context) {
 
     var wall: Int
         get() = p.getInt("wall", 0)
-        set(v) = p.edit().putInt("wall", v.coerceIn(0, 5)).apply()
+        set(v) = p.edit().putInt("wall", v.coerceIn(0, io.github.bogdanr.polyorama.core.cluster.Walls.MAX)).apply()
     var name: String
         get() = p.getString("name", null) ?: L10n.of(app, lang).getString(R.string.wall_default_name, wall + 1)
         set(v) = p.edit().putString("name", v.ifBlank { null }).apply()

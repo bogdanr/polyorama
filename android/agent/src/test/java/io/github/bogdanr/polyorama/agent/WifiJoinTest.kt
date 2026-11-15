@@ -46,6 +46,39 @@ class WifiJoinTest {
         assertFalse(WifiJoin.needsWpa2(emptyList(), listOf(wpa2OnlyAp)))
     }
 
+    // `cmd wifi list-networks` as p8 (Android 11) printed it, 2026-11-15: plain wpa2 / wpa3.
+    @Test fun savedTypesOnAndroid11() {
+        val r = """
+            Network Id      SSID                         Security type
+            0            Shop 2.4G                        wpa2
+            2            HouseWifi                        wpa3
+        """.trimIndent()
+        assertEquals(listOf("wpa3"), WifiJoin.savedTypes(r, "HouseWifi"))
+        assertTrue(WifiJoin.needsWpa2(WifiJoin.savedTypes(r, "HouseWifi"), listOf(transitionAp, wpa2OnlyAp)))
+        // After the fix: a second saved network beside the WPA3 one, nothing more to do.
+        assertFalse(WifiJoin.needsWpa2(WifiJoin.savedTypes(r + "\n3            HouseWifi                        wpa2", "HouseWifi"), listOf(wpa2OnlyAp)))
+        assertFalse(WifiJoin.needsWpa2(WifiJoin.savedTypes(r, "Shop 2.4G"), listOf(wpa2OnlyAp)))
+    }
+
+    @Test fun onlyWithAStrongWpa2AccessPoint() {
+        fun ap(caps: String, level: Int, ssid: String = "HouseWifi") = WifiJoin.Ap(ssid, caps, level)
+        assertTrue(WifiJoin.strongWpa2(listOf(ap(transitionAp, -80), ap(wpa2OnlyAp, -56))))
+        assertTrue(WifiJoin.strongWpa2(listOf(ap(transitionAp, -45), ap(wpa2OnlyAp, -87)))) // joins the WPA2/WPA3 one as WPA2
+        assertFalse(WifiJoin.strongWpa2(listOf(ap(wpa2OnlyAp, -72), ap(wpa3OnlyAp, -40))))
+        assertFalse(WifiJoin.strongWpa2(emptyList()))
+    }
+
+    @Test fun whichNamesToCheck() {
+        fun ap(ssid: String, caps: String, level: Int) = WifiJoin.Ap(ssid, caps, level)
+        val aps = listOf(ap("Far", wpa2OnlyAp, -80), ap("HouseWifi", transitionAp, -75), ap("HouseWifi", wpa2OnlyAp, -55),
+            ap("New", transitionAp, -40), ap("Guest", wpa2OnlyAp, -60))
+        // Connected: only that name, and only if one of its access points is WPA2-only.
+        assertEquals(listOf("HouseWifi"), WifiJoin.wpa3OnlyCandidates(aps, "HouseWifi"))
+        assertEquals(emptyList(), WifiJoin.wpa3OnlyCandidates(aps, "New"))
+        // No connection (p8 in the projector room): every name with a WPA2-only access point, strongest first.
+        assertEquals(listOf("HouseWifi", "Guest", "Far"), WifiJoin.wpa3OnlyCandidates(aps, null))
+    }
+
     @Test fun passphraseFromTheStore() {
         val store = """
             <Network>

@@ -95,7 +95,7 @@ class PresetsTest {
         assertNull(Presets.validate(ok.copy(steps = listOf(Step(Actions.VIDEO))))) // starts the video scene
         assertNotNull(Presets.validate(ok.copy(steps = listOf(Step(Actions.DISPLAY))))) // mode required
         assertNotNull(Presets.validate(ok.copy(steps = listOf(Step(Actions.WAKE, delayMs = -1)))))
-        assertNotNull(Presets.validate(ok.copy(steps = listOf(Step(Actions.WAKE, walls = listOf(7))))))
+        assertNotNull(Presets.validate(ok.copy(steps = listOf(Step(Actions.WAKE, walls = listOf(Presets.MAX_WALLS))))))
         assertNotNull(Presets.validate(listOf(ok, ok)))
     }
 
