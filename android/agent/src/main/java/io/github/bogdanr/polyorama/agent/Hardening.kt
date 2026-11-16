@@ -1,0 +1,188 @@
+package io.github.bogdanr.polyorama.agent
+
+import android.content.Context
+import android.os.Build
+import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+
+/**
+ * No vendor bloat and no factory backdoors on a rooted wall, re-checked at every agent start (owner
+ * 2026-11-16: "It's very important they don't run bloat or malware"; "make it automatic"). Before,
+ * only the provisioner's first boot debloated, so walls rooted another way (p1-p3 cloned, p4/p5
+ * never provisioned) kept the vendor app store, its updaters and their update prompts.
+ *
+ *  1. Root notices off ([RootQuiet]) first, so the su calls below stay silent.
+ *  2. Debloat: the provisioner's profile for this family (`assets/profiles/`, matched like
+ *     provision.sh: ro.hardware, sdk, device-tree compatible, a model-specific profile first). Every
+ *     package of its disable, uninstall and post.disable lists that is enabled is turned off with
+ *     `pm disable-user` (reversible: `pm enable`). A package the owner wants back stays on when it
+ *     is in the unit's keep list (`POST /api/hardening?keep=a,b`).
+ *  3. Backdoors (spike survey-2026-11-15-p8-hy350): a Magisk module `polyorama-hardening` puts idle
+ *     stand-ins over the factory `dbgserver` (a root TV-DSP debug server listening on the LAN, with
+ *     system()) and, on the H713, `qw` (a su daemon that gives root to every system-uid vendor app),
+ *     and blocks the vendor telemetry, remote-management and app-install hosts in /etc/hosts. Both
+ *     services are stopped at once (`ctl.stop`), the module keeps them off from the next boot on.
+ *     `qw` stays on the H726 until it is tested there (its vendor apps may need it); p8 (H713)
+ *     runs without it since 2026-11-15.
+ *
+ * Root only: without root the agent cannot disable packages; `hy300-install` does it over adb.
+ */
+object Hardening {
+    private const val MODULE = "/data/adb/modules/polyorama-hardening"
+    private const val KEEP = "debloat_keep.txt"
+    private const val BEGIN = "# Polyorama hardening begin"
+    private const val END = "# Polyorama hardening end"
+    /** Vendor telemetry, remote management, app install and casting-licence hosts (p8 survey). */
+    private val HOSTS = listOf(
+        "hmma.baidu.com", "dxp.baidu.com", "mtjsocket.baidu.com", "store-api.aodintech.com",
+        "ota.triplesai.com", "otaapi.triplesai.com", "api.bigbigcloud.cn", "ws.bigbigcloud.cn",
+        "server.mphotool.com", "develop.waxrain.com",
+    )
+    private const val STANDIN = "#!/system/bin/sh\n# Polyorama hardening: factory %s disarmed (see module.prop)\nexec sleep 2147483647\n"
+
+    @Volatile var profile = "not checked"; private set
+    @Volatile var debloat = "not checked"; private set
+    @Volatile var backdoors = "not checked"; private set
+
+    fun json(ctx: Context) = Json.obj("profile" to profile, "debloat" to debloat, "backdoors" to backdoors,
+        "root_notices" to RootQuiet.state, "keep" to keep(ctx).toList())
+
+    fun keep(ctx: Context): Set<String> =
+        runCatching { File(ctx.filesDir, KEEP).readLines().map { it.trim() }.filter { it.isNotEmpty() }.toSet() }.getOrDefault(emptySet())
+
+    fun setKeep(ctx: Context, pkgs: List<String>) {
+        File(ctx.filesDir, KEEP).writeText(pkgs.joinToString("\n") { it.trim() }.trim() + "\n")
+    }
+
+    /** Once per agent start, off the main thread. */
+    fun start(ctx: Context) {
+        val app = ctx.applicationContext
+        thread(name = "hardening", isDaemon = true) {
+            RootQuiet.run(app)
+            run(app)
+        }
+    }
+
+    /** Also from `POST /api/hardening` (apply again now). */
+    fun run(ctx: Context) {
+        val su = Sys.SU.takeIf { File(it).exists() }
+        if (su == null) { profile = "no root"; debloat = "no root (hy300-install debloats over adb)"; backdoors = "no root"; return }
+        val prof = try { matchProfile(ctx, su) } catch (e: Exception) { null.also { profile = "failed: ${e.message}" } }
+        if (prof != null) {
+            profile = prof.first
+            debloat = try { debloat(ctx, su, prof.second) } catch (e: Exception) { "failed: ${e.javaClass.simpleName}: ${e.message}" }
+        } else if (!profile.startsWith("failed")) { profile = "no profile for this projector"; debloat = "skipped" }
+        AgentLog.add("hardening: profile $profile, debloat $debloat")
+        backdoors = try { backdoors(ctx, su) } catch (e: Exception) { "failed: ${e.javaClass.simpleName}: ${e.message}" }
+        AgentLog.add("hardening: backdoors $backdoors")
+    }
+
+    // ---- profile
+
+    private fun list(o: JSONObject?, key: String): List<String> {
+        val a = o?.optJSONArray(key) ?: return emptyList()
+        return (0 until a.length()).map { a.get(it) }.map { if (it is JSONObject) it.optString("package") else it.toString() }.filter { it.isNotEmpty() }
+    }
+
+    private fun matchProfile(ctx: Context, su: String): Pair<String, JSONObject>? {
+        val hw = prop("ro.hardware")
+        val sdk = Build.VERSION.SDK_INT.toString()
+        val model = prop("ro.product.model")
+        val compat = (runCatching { File("/proc/device-tree/compatible").readText() }.getOrNull()
+            ?: sh(su, "cat /proc/device-tree/compatible").second).split('\u0000', ' ', '\n').filter { it.isNotEmpty() }.toSet()
+        val all = ctx.assets.list("profiles").orEmpty().filter { it.endsWith(".json") }.sorted().map { name ->
+            name.removeSuffix(".json") to JSONObject(ctx.assets.open("profiles/$name").bufferedReader().use { it.readText() })
+        }
+        fun matches(p: JSONObject): Boolean {
+            val m = p.getJSONObject("match")
+            if (hw !in list(m, "ro.hardware") || sdk !in list(m, "ro.build.version.sdk")) return false
+            if (!compat.containsAll(list(m, "device_tree_compatible_contains"))) return false
+            val models = list(m, "ro.product.model")
+            return models.isEmpty() || model in models
+        }
+        // A profile that names models is more specific and wins (the H713 HY350 has the HY300's hardware + sdk).
+        return all.filter { list(it.second.getJSONObject("match"), "ro.product.model").isNotEmpty() }.firstOrNull { matches(it.second) }
+            ?: all.filter { list(it.second.getJSONObject("match"), "ro.product.model").isEmpty() }.firstOrNull { matches(it.second) }
+    }
+
+    // ---- debloat
+
+    private fun debloat(ctx: Context, su: String, p: JSONObject): String {
+        val never = list(p, "never_disable").toSet() + keep(ctx)
+        val want = (list(p, "disable") + list(p, "uninstall") + list(p.optJSONObject("post"), "disable")).distinct().filter { it !in never }
+        val (ok, out) = sh(su, "pm list packages -e")
+        if (!ok) return "failed: pm list: ${out.take(80)}"
+        val enabled = out.lineSequence().map { it.removePrefix("package:").trim() }.toSet()
+        val todo = want.filter { it in enabled }
+        if (todo.isEmpty()) return "ok (${want.size} off)"
+        val script = todo.joinToString("; ") { "pm disable-user --user 0 $it >/dev/null 2>&1 && echo ok $it || echo fail $it" }
+        val res = sh(su, script, timeoutS = 120).second.lines()
+        val done = res.filter { it.startsWith("ok ") }.map { it.removePrefix("ok ") }
+        val failed = res.filter { it.startsWith("fail ") }.map { it.removePrefix("fail ") }
+        AgentLog.add("hardening: disabled ${done.joinToString(" ")}")
+        return if (failed.isEmpty()) "applied (${done.size} turned off)" else "applied (${done.size} off), failed: ${failed.joinToString(" ")}"
+    }
+
+    // ---- backdoors
+
+    private fun backdoors(ctx: Context, su: String): String {
+        if (!sh(su, "[ -d /data/adb/modules ]").first) return "no magisk modules dir"
+        val h713 = prop("ro.hardware") == "sun50iw12p1"
+        val files = linkedMapOf<String, String>()
+        val stop = mutableListOf<String>()
+        if (sh(su, "[ -f /vendor/bin/dbgserver ]").first) { files["system/vendor/bin/dbgserver"] = STANDIN.format("dbgserver"); stop += "dbgserver" }
+        if (h713 && sh(su, "[ -f /system/bin/qw ]").first) { files["system/bin/qw"] = STANDIN.format("qw"); stop += "qw" }
+        // The firmware's hosts (ours stripped if the module is already mounted over it) + the block list.
+        val base = sh(su, "cat /system/etc/hosts").second.lines()
+        val stock = base.takeWhile { it.trim() != BEGIN } + base.dropWhile { it.trim() != END }.drop(1)
+        files["system/etc/hosts"] = (stock.filter { it.isNotBlank() } + listOf(BEGIN) + HOSTS.map { "0.0.0.0 $it" } + listOf(END)).joinToString("\n") + "\n"
+        val prop = "id=polyorama-hardening\nname=Polyorama hardening\nversion=2\nversionCode=2\nauthor=Polyorama\n" +
+            "description=Disarms the factory LAN debug server (dbgserver)${if (h713) " and su daemon (qw)" else ""}, blocks vendor telemetry and remote-install hosts (written by Polyorama).\n"
+        files["module.prop"] = prop
+        val sig = md5(files.entries.joinToString("\u0000") { it.key + "\u0000" + it.value })
+        val have = sh(su, "cat $MODULE/polyorama.sig 2>/dev/null").second.trim()
+        val wrote = if (have != sig) {
+            val dir = File(ctx.filesDir, "hardening-module").apply { deleteRecursively(); mkdirs() }
+            files.forEach { (rel, body) -> File(dir, rel).apply { parentFile?.mkdirs(); writeText(body) } }
+            File(dir, "polyorama.sig").writeText(sig + "\n")
+            val exec = files.keys.filter { it.contains("/bin/") }.joinToString(" ") { "$MODULE/$it" }
+            val script = "rm -rf $MODULE && mkdir -p $MODULE && cp -r ${dir.path}/. $MODULE/ && chown -R 0:0 $MODULE" +
+                " && find $MODULE -type d -exec chmod 755 {} + && find $MODULE -type f -exec chmod 644 {} +" +
+                (if (exec.isNotEmpty()) " && chmod 755 $exec" else "") + " && restorecon -R $MODULE 2>/dev/null; true"
+            val (ok, out) = sh(su, script)
+            dir.deleteRecursively()
+            if (!ok) return "module not written: ${out.take(120)}"
+            AgentLog.add("hardening: module written (${files.keys.joinToString(" ")})")
+            true
+        } else false
+        // Mounted (a boot since the module was written): what runs is the idle stand-in. Otherwise
+        // the factory binary still runs: stop it now, the module keeps it off from the next boot on.
+        val mounted = !wrote && sh(su, "grep -q polyorama-hardening /proc/self/mountinfo").first
+        val stopped = if (mounted) emptyList() else stop.filter { sh(su, "getprop init.svc.$it").second.trim() == "running" }
+            .filter { sh(su, "setprop ctl.stop $it; sleep 1; [ \"\$(getprop init.svc.$it)\" != running ]").first }
+        return buildString {
+            append(if (mounted) "active" else if (wrote) "module written, active from the next boot" else "module in place, active from the next boot")
+            if (stopped.isNotEmpty()) append("; stopped now: ${stopped.joinToString(" ")}")
+            if (!h713) append("; qw left on (H726, untested)")
+        }
+    }
+
+    // ---- helpers
+
+    private fun prop(k: String) = runCatching {
+        ProcessBuilder("getprop", k).start().inputStream.bufferedReader().readText().trim()
+    }.getOrDefault("")
+
+    private fun md5(s: String) = MessageDigest.getInstance("MD5").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    private fun sh(su: String, script: String, timeoutS: Long = 30): Pair<Boolean, String> = runCatching {
+        val p = ProcessBuilder(su, "-mm", "-c", script).redirectErrorStream(true).start()
+        p.outputStream.close()
+        val out = p.inputStream.bufferedReader().readText().trim()
+        if (!p.waitFor(timeoutS, TimeUnit.SECONDS)) { p.destroy(); false to "timed out" } else (p.exitValue() == 0) to out
+    }.getOrElse { false to "${it.javaClass.simpleName}: ${it.message}" }
+
+}

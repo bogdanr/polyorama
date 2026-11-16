@@ -2,7 +2,7 @@ package io.github.bogdanr.polyorama.agent.camkey
 
 import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.agent.AgentService
-import io.github.bogdanr.polyorama.agent.Hy450
+import io.github.bogdanr.polyorama.agent.FocusMotor
 import io.github.bogdanr.polyorama.agent.Json
 import io.github.bogdanr.polyorama.agent.Sys
 import io.github.bogdanr.polyorama.core.camkey.Combined
@@ -28,7 +28,7 @@ object FocusRun {
     fun result(svc: AgentService): Any? = mem ?: runCatching { java.io.File(svc.filesDir, FILE).takeIf { it.isFile }?.readText()?.let { Json.Raw(it) } }.getOrNull()
 
     fun unavailable(): String? = when {
-        !Sys.HY450 -> "no focus motor"
+        !FocusMotor.present -> "no focus motor"
         !ProjectorCamera.present() -> "no projector camera"
         else -> null
     }
@@ -69,7 +69,7 @@ object FocusRun {
                 override fun move(up: Boolean, n: Int): Boolean {
                     repeat(n) {
                         if (steps >= MAX_STEPS) return false
-                        Hy450.focus(up, false)?.let { AgentLog.add("auto focus: motor: $it"); return false }
+                        FocusMotor.focus(up, false)?.let { AgentLog.add("auto focus: motor: $it"); return false }
                         steps++
                         Thread.sleep(60)
                     }

@@ -68,7 +68,7 @@ export function RoomPanel({ doc, commit, setTool, tool, plan }) {
 }
 
 /** The editor for whatever is selected (shown above every tab). */
-export function SelectionPanel({ doc, sel, setSel, commit, live, aim, setAim, res, openModels, identities, openMatching }) {
+export function SelectionPanel({ doc, sel, setSel, commit, live, aim, setAim, res, openModels, identities, openMatching, differ, follow }) {
   if (!sel) return null
   const set = fn => commit(edit(doc, fn))
   const close = html`<${Btn} kind="sm ghost" title="Esc" onClick=${() => setSel(null)}>✕<//>`
@@ -162,6 +162,6 @@ export function SelectionPanel({ doc, sel, setSel, commit, live, aim, setAim, re
       <${Sel} label=${t('material')} value=${doc.room[key]} options=${matOptions(doc)} onChange=${v => set(d => { d.room[key] = v })} />
     <//>`
   }
-  if (sel.type === 'projector' || sel.type === 'sensor') return html`<${DeviceEditor} ...${{ doc, sel, setSel, commit, live, aim, setAim, res, openModels, close, identities, openMatching }} />`
+  if (sel.type === 'projector' || sel.type === 'sensor') return html`<${DeviceEditor} ...${{ doc, sel, setSel, commit, live, aim, setAim, res, openModels, close, identities, openMatching, differ, follow }} />`
   return null
 }

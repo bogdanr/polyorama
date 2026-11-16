@@ -89,6 +89,8 @@ class HomeActivity : Activity(), Cluster.Listener {
         const val SYS_WAKE_ALL = "wake_all"
         const val SYS_GEOMETRY = "geometry"
         const val SYS_IDENTIFY = "identify"
+        /** White, red, green, blue, black on every wall of the room (plan colour-test v1). */
+        const val SYS_COLOUR_TEST = "colour_test"
         const val SYS_STATUS = "status"
         /** Unlock the adult section for this boot, or lock it (adult plan v2, 1.4). */
         const val SYS_ADULT = "adult"
@@ -617,6 +619,9 @@ class HomeActivity : Activity(), Cluster.Listener {
         for (e in effects) perform(e)
     }
 
+    /** Something outside the launcher covers or uncovers the wall (the colour test): say again what it shows. */
+    fun wallScreenChanged() = render()
+
     private fun render() {
         // A game screen in front (Pong, Stick Fight): cluster updates still arrive, but restarting
         // the scene here put its sound under the game (p1 2026-10-29). onResume renders again.
@@ -762,7 +767,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         // drawn picture is judged by its meter ([WallScreen]); setup, status and the picker never count.
         // Only while the launcher is in front: a render in the background says nothing about the wall.
         if (current === this) WallScreen.kind(when {
-            setupOn || showStatus || picking -> ScreenLight.Kind.OTHER
+            setupOn || showStatus || picking || ColourTestOverlay.showing != null -> ScreenLight.Kind.OTHER
             menuHere -> ScreenLight.Kind.MENU
             idle.showClock -> ScreenLight.Kind.CLOCK
             blackIdle -> ScreenLight.Kind.BLACK
@@ -1359,6 +1364,7 @@ class HomeActivity : Activity(), Cluster.Listener {
             }
             SYS_GEOMETRY -> openGeometry()
             SYS_IDENTIFY -> thread(name = "identify") { groupRun(Actions.IDENTIFY, self = true) }
+            SYS_COLOUR_TEST -> thread(name = "colour-test") { AgentService.instance?.colourTestRoom() }
             SYS_STATUS -> cluster?.setOverlay(Overlay.STATUS)
             SYS_ADULT -> {
                 val hub = AgentService.instance?.adultOrNull ?: return

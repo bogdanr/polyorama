@@ -1,5 +1,6 @@
 package io.github.bogdanr.polyorama.core.cluster
 
+import io.github.bogdanr.polyorama.core.colour.ColourGain
 import java.util.TimeZone
 
 /**
@@ -303,6 +304,14 @@ object SettingsRegistry {
             category = P, section = Section.PICTURE, order = 60),
         SettingDef("color_temp", U, N, "picture", min = 0, max = 2,
             category = P, section = Section.PICTURE, order = 70),
+        // Colour match (plan colour-test v1): how much of each channel this projector shows, in percent,
+        // so every wall of the room shows the same white. Ours (the system colour matrix), not a tvserver value.
+        SettingDef("gain_red", U, N, "picture", "100", min = ColourGain.MIN, max = ColourGain.MAX, note = "note_colour_gain",
+            category = P, section = Section.PICTURE, order = 80),
+        SettingDef("gain_green", U, N, "picture", "100", min = ColourGain.MIN, max = ColourGain.MAX,
+            category = P, section = Section.PICTURE, order = 90),
+        SettingDef("gain_blue", U, N, "picture", "100", min = ColourGain.MIN, max = ColourGain.MAX,
+            category = P, section = Section.PICTURE, order = 100),
         // The room's volume, 0-100 (volume plan v2): one level for every wall, the remote's volume
         // keys step it. The live value is the launcher state's; this keeps it across reboots.
         SettingDef("volume", C, N, "sound", "40", min = 0, max = 100,
@@ -450,7 +459,7 @@ object SettingsRegistry {
         "name" to "Name", "wall" to "Wall number", "power_on" to "Power on",
         "pic_mode" to "Picture mode", "volume" to "Volume", "volume_trim" to "Volume trim", "brightness" to "Brightness", "contrast" to "Contrast",
         "saturation" to "Saturation", "hue" to "Hue", "sharpness" to "Sharpness",
-        "color_temp" to "Colour temperature", "mirror" to "Orientation",
+        "color_temp" to "Colour temperature", "gain_red" to "Red", "gain_green" to "Green", "gain_blue" to "Blue", "mirror" to "Orientation",
         "auto_keystone" to "Auto keystone", "autofocus" to "Autofocus", "room_detect" to "Place from sensor",
         "alarm_warn_c" to "Warn above", "alarm_crit_c" to "Critical above",
         // Cameras

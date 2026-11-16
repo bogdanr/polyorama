@@ -37,7 +37,7 @@ object AutoAlignRun {
         running = true
         try {
             val t0 = System.currentTimeMillis()
-            if (!svc.kinect.present) return done(factory(svc, apply, who, t0))
+            if (!svc.kinect.present) return factory(svc, apply, who, t0).let { if (apply || Json.write(it).contains("\"error\":\"")) done(it) else it }
             val cap = KinectRun.run(svc, 150)
             Json.write(cap).let { if (it.contains("\"error\":\"")) return done(cap) }
             val c = KinectRun.last ?: return done(Json.obj("error" to "no capture"))
@@ -91,6 +91,43 @@ object AutoAlignRun {
     private fun done(o: Json.Obj): Json.Obj { mem = o; return o }
 
     /**
+     * Puts the corners back as they were before the vendor's run and sees that they stay: its service writes
+     * its own corners a few seconds after its measurement is in the log (p7 2026-11-15: a measure-only run
+     * put ours back first, then the vendor's landed and stayed on a wall that had none).
+     */
+    private fun restore(svc: AgentService, before: IntArray) {
+        var steady = 0
+        repeat(12) {
+            if (ProjectorKeystone.current().contentEquals(before)) steady++ else { steady = 0; ProjectorKeystone.write(svc, before) }
+            if (steady >= 4) return
+            Thread.sleep(600)
+        }
+        AgentLog.add("projector keystone: the corners did not settle back after the camera run")
+    }
+
+    /**
+     * After a measure-only run nothing else puts the corners back on a wall without an alignment, and with
+     * its autofocus on the vendor corrects once more when its settings are back (p7: its corners landed
+     * again after [restore] had seen them steady for 2 s). Watches for [WATCH_MS] and puts [before] back,
+     * a few times at most: someone setting corners by hand meanwhile is not fought.
+     */
+    private fun keepRestored(svc: AgentService, before: IntArray) {
+        Thread({
+            var puts = 0
+            val end = System.currentTimeMillis() + WATCH_MS
+            while (System.currentTimeMillis() < end && puts < 3) {
+                runCatching { Thread.sleep(1000) }
+                if (running || FactoryKeystone.running) return@Thread // another run owns the corners now
+                if (!ProjectorKeystone.current().contentEquals(before)) {
+                    ProjectorKeystone.write(svc, before); puts++
+                    AgentLog.add("projector keystone: the vendor set its corners again ${(WATCH_MS - (end - System.currentTimeMillis())) / 1000} s after the camera run: put back")
+                }
+            }
+        }, "keystone-restore").apply { isDaemon = true }.start()
+    }
+    private const val WATCH_MS = 40_000L
+
+    /**
      * No Kinect: the projector's own camera keystone (owner 2026-11-09: "like the projector does out of the
      * box"), run once on demand, then kept as this wall's alignment like a Kinect result. It squares the
      * picture by the tilt sensor and the camera; a result that is not a sane picture is put back.
@@ -103,56 +140,155 @@ object AutoAlignRun {
     }
 
     /**
-     * The camera turns with the projector: hung from the ceiling its up is the room's down and its left
-     * the room's right (p1 2026-11-10: aimed 12.6° down by its tilt sensor, the camera said 10.6° up;
-     * the vendor's own corners were right for a second, then ours were the opposite). Upright: as read.
+     * Which way the camera's up/down angle points: hung from the ceiling the camera's up is the room's down
+     * (p1 2026-11-10), and p2's recovered firmware flips it again. The tilt sensor knows which way is down;
+     * too level to tell: the mount.
      */
-    private fun facing(duY: Double, duR: Double, ceiling: Boolean, sensorElev: Double?): Pair<Double, Double> {
-        // The tilt sensor knows which way is down (p2 2026-11-10: its recovered firmware flips the picture in
-        // the keystone engine, so its camera read the opposite of p1's for the same mount). The camera gives
-        // the angle, the sensor the direction; the sideways angle turns with it. Too level to tell: the mount.
+    private fun cameraPitch(duY: Double, ceiling: Boolean, sensorElev: Double?): Double {
         if (sensorElev != null && Math.abs(sensorElev) >= 2.0 && Math.abs(duY) >= 1.0)
-            return if (Math.signum(sensorElev) == Math.signum(duY)) Pair(duY, duR) else Pair(-duY, -duR)
-        return if (ceiling) Pair(-duY, -duR) else Pair(duY, duR)
+            return if (Math.signum(sensorElev) == Math.signum(duY)) duY else -duY
+        return if (ceiling) -duY else duY
     }
 
     /**
      * No Kinect: the projector's own camera measures the wall (owner 2026-11-09: "like the projector does
-     * out of the box"). Only its camera angles are used: the vendor mixes in its tilt sensor, which on
-     * p2 reads the projector 90° off and turned the picture instead of squaring it. Our keystone model
-     * ([AutoKeystone.cornersFacing]) makes the corners, kept as this wall's alignment like a Kinect result.
+     * out of the box"), and our keystone model ([AutoKeystone.cornersFacing]) makes the corners, kept as
+     * this wall's alignment like a Kinect result.
+     *
+     * Pitch and roll come from the tilt sensor, only the sideways angle from the camera (room-auto RA2). The
+     * owner's tape on p1, p2 and p7 (2026-11-15, three camera runs each at the taped pose): the tilt sensor
+     * is within 1.7° of the tape; the camera's up/down angle repeats within 0.2° but is 6.6° too steep on p1,
+     * 4.3° too shallow on p2 and 1.7° on p7, and its distance 12 % long, 30 % short and 2 % short. Its
+     * sideways angle agrees with the tape in size and, as it reads it, in direction on all three (it used to
+     * be flipped together with the up/down angle, which turned p1's the wrong way). Not on a plain wall, or
+     * no steady tilt reading: the camera's up/down angle, as before.
+     *
+     * [apply] false only measures (RA1): the corners are back as they were and no alignment is written.
      */
     private fun factory(svc: AgentService, apply: Boolean, who: String, t0: Long): Json.Obj {
-        if (!apply) return Json.obj("error" to "the projector's camera keystone only runs to apply")
         val before = ProjectorKeystone.current()
         val r = FactoryKeystone.run(svc)
-        ProjectorKeystone.write(svc, before) // its own corners (sensor mixed in) never stay
+        restore(svc, before) // its own corners (sensor mixed in) never stay
         if (r.error != null) return Json.obj("error" to r.error)
         val duY = r.pitch ?: return Json.obj("error" to "the projector's camera could not measure the wall")
         val ceiling = runCatching { TvSystem.MIRRORS.getOrNull(TvSystem.getMirror()) }.getOrNull()?.endsWith("ceiling") == true
-        val elev = svc.room.sensorJson()["elevation"] as? Double
-        val (pitch, yaw) = facing(duY, r.yaw ?: 0.0, ceiling, elev)
-        val o = AutoKeystone.HY450.let { if (ceiling) it.copy(center = -it.center) else it }
-        val q = AutoKeystone.cornersFacing(pitch, yaw, o) ?: listOf(Pt(0.0, 0.0), Pt(1.0, 0.0), Pt(1.0, 1.0), Pt(0.0, 1.0))
+        val sensor = svc.room.sensorJson()
+        val elev = sensor["elevation"] as? Double
+        val camera = cameraPitch(duY, ceiling, elev)
+        val tilt = svc.room.tiltAngles()
+        val pitch = tilt?.first ?: camera
+        val roll = tilt?.second ?: 0.0
+        val yaw = r.yaw ?: 0.0
+        val o = svc.room.optics.let { if (ceiling) it.copy(center = -it.center) else it }
+        val q = AutoKeystone.cornersFacing(pitch, yaw, o, roll) ?: listOf(Pt(0.0, 0.0), Pt(1.0, 0.0), Pt(1.0, 1.0), Pt(0.0, 1.0))
         val quad = q.map { Pair(it.x, it.y) }
+        fun r3(v: Double) = Math.round(v * 1000) / 1000.0
+        fun out(ok: Boolean, error: String?, applied: Boolean) = Json.obj("ok" to ok, "error" to error, "applied" to applied, "source" to "projector camera",
+            "pitch_deg" to r3(pitch), "pitch_from" to (if (tilt != null) "tilt sensor" else "camera"), "roll_deg" to r3(roll), "yaw_deg" to r3(yaw),
+            "camera_deg" to r3(camera), "sensor_deg" to elev, "sensor_roll_deg" to (sensor["roll"] as? Double), "distance_m" to r.distMm?.let { r3(it / 1000) }, "ceiling" to ceiling,
+            "quad" to quad.map { listOf(r3(it.first), r3(it.second)) }, "ms" to System.currentTimeMillis() - t0, "at" to System.currentTimeMillis())
+        val line = "wall %.1f° up/down (%s; camera %.1f°), %.1f° sideways%s, %s m".format(pitch, if (tilt != null) "tilt sensor" else "camera", camera, yaw,
+            if (ceiling) ", ceiling" else "", r.distMm?.let { "%.2f".format(it / 1000) } ?: "-")
+        if (!apply) {
+            val o2 = out(true, null, false)
+            AgentLog.add("camera measure: $line")
+            remember(svc, o2)
+            rememberSide(svc, elev, yaw)
+            keepRestored(svc, before)
+            return o2
+        }
         val cur = pin(svc)
         val auto = quadFile(svc, AUTO)
         if (cur != null && (quadFile(svc, MANUAL) == null || auto == null || !near(cur, auto))) saveQuad(svc, MANUAL, cur)
         val e = svc.room.edit("corners", corners(svc, quad), null, who)
-        if (e.error == null) saveQuad(svc, AUTO, quad)
-        fun r3(v: Double) = Math.round(v * 1000) / 1000.0
-        val out = Json.obj("ok" to (e.error == null), "error" to e.error, "applied" to (e.error == null), "source" to "projector camera",
-            "pitch_deg" to r3(pitch), "yaw_deg" to r3(yaw), "camera_deg" to r3(duY), "sensor_deg" to elev, "distance_m" to r.distMm?.let { r3(it / 1000) }, "ceiling" to ceiling,
-            "quad" to quad.map { listOf(r3(it.first), r3(it.second)) }, "ms" to System.currentTimeMillis() - t0, "at" to System.currentTimeMillis())
-        AgentLog.add("auto align (projector camera): ${e.error ?: "applied"}: wall %.1f° up/down, %.1f° sideways%s, in %d ms".format(pitch, yaw, if (ceiling) ", ceiling" else "", System.currentTimeMillis() - t0))
-        runCatching { java.io.File(svc.filesDir, FILE).writeText(Json.write(out)) }
-        return out
+        if (e.error == null) { saveQuad(svc, AUTO, quad); saveQuad(svc, CAMERA, quad) }
+        val o2 = out(e.error == null, e.error, e.error == null)
+        AgentLog.add("auto align (projector camera): ${e.error ?: "applied"}: $line, in ${System.currentTimeMillis() - t0} ms")
+        runCatching { java.io.File(svc.filesDir, FILE).writeText(Json.write(o2)) }
+        return o2
     }
 
     // ---- Yours vs auto ------------------------------------------------------------------------
 
     private const val MANUAL = "align_manual.txt"
     private const val AUTO = "align_auto.txt"
+    /** The corners the projector camera's angles made (not the Kinect's): they must not teach the tilt sensor. */
+    private const val CAMERA = "align_camera.txt"
+    private const val MEASURES = "camera_measures.jsonl"
+    private const val MEASURES_KEPT = 20
+
+    /** [pins] (TL, TR, BR, BL) are what the projector camera's own angles made: no hand alignment. */
+    fun fromCamera(svc: AgentService, pins: List<Pt>): Boolean =
+        quadFile(svc, CAMERA)?.let { near(pins.map { p -> Pair(p.x, p.y) }, it) } == true
+
+    /** Measure-only runs, oldest first (the last [MEASURES_KEPT]): how well the camera repeats and how far it is from the tilt sensor. */
+    fun measures(svc: AgentService): Any = Json.Raw("[" + runCatching { java.io.File(svc.filesDir, MEASURES).readLines().filter { it.isNotBlank() } }.getOrDefault(emptyList()).joinToString(",") + "]")
+
+    /**
+     * The camera's sideways angle for the 3D plan (room-auto RA3): the median of the measure-only runs taken
+     * at the pose the projector has now (tilt within [SAME_POSE_DEG] of [elevation]; one run in five on p7 was
+     * 3° off, and runs from before a move say nothing). Null: no run at this pose. The camera's distance is
+     * left out on purpose: 12 % long on p1 and 30 % short on p2 against the tape (2026-11-15).
+     */
+    fun side(svc: AgentService, elevation: Double?): Json.Obj? {
+        elevation ?: return null
+        val runs = runCatching { java.io.File(svc.filesDir, SIDES).readLines() }.getOrDefault(emptyList())
+            .mapNotNull { l -> l.split(' ').mapNotNull { it.toDoubleOrNull() }.takeIf { it.size == 3 } }
+            .filter { Math.abs(it[1] - elevation) <= SAME_POSE_DEG }
+        if (runs.isEmpty()) return null
+        val yaws = runs.map { it[2] }.sorted()
+        val median = if (yaws.size % 2 == 1) yaws[yaws.size / 2] else (yaws[yaws.size / 2 - 1] + yaws[yaws.size / 2]) / 2
+        return Json.obj("yaw_deg" to Math.round(median * 10) / 10.0, "runs" to runs.size,
+            "spread_deg" to Math.round((yaws.last() - yaws.first()) * 10) / 10.0, "at" to runs.maxOf { it[0] }.toLong())
+    }
+    /**
+     * The 3D plan asks a camera unit for its sideways angle (room-auto RA3): up to [PLAN_RUNS] measure-only
+     * runs at the pose it has now, by themselves, one after the other (about 15 s of patterns each; the
+     * corners are put back, nothing is written). Refused, with the reason, when it can't or needn't.
+     */
+    fun measureForPlan(svc: AgentService, who: String): Json.Obj {
+        fun no(why: String) = Json.obj("started" to false, "why" to why)
+        unavailable(svc)?.let { return no(it) }
+        if (svc.kinect.present) return no("the Kinect measures this wall")
+        if (running || planRuns) return no("a measurement is running")
+        if (!svc.lamp.lit) return no("the lamp is off")
+        if (svc.room.tuningInUse()) return no("an alignment is open")
+        svc.room.tiltAngles() ?: return no("not on a plain wall")
+        val elev = svc.room.sensorJson()["elevation"] as? Double ?: return no("no tilt reading")
+        val have = (side(svc, elev)?.get("runs") as? Int) ?: 0
+        if (have >= PLAN_RUNS) return no("measured at this pose already")
+        planRuns = true
+        Thread({
+            try {
+                for (i in have until PLAN_RUNS) {
+                    if (!svc.lamp.lit || Json.write(run(svc, false, who)).contains("\"error\":\"")) break
+                    Thread.sleep(1500)
+                }
+            } catch (_: Exception) {
+            } finally { planRuns = false }
+        }, "plan-measure").apply { isDaemon = true }.start()
+        AgentLog.add("camera measure for the 3D plan: ${PLAN_RUNS - have} runs, asked by $who")
+        return Json.obj("started" to true, "runs" to PLAN_RUNS - have)
+    }
+    @Volatile private var planRuns = false
+    private const val PLAN_RUNS = 3
+    private const val SIDES = "camera_sides.txt"
+    /** p7's tilt sensor reads 1.3° steeper hot in the dark than with the lamp on (2026-11-15); a re-aim is more than this. */
+    private const val SAME_POSE_DEG = 2.0
+
+    /** One line per measure-only run: time, the tilt sensor's elevation then, the camera's sideways angle. */
+    private fun rememberSide(svc: AgentService, elevation: Double?, yaw: Double) = runCatching {
+        elevation ?: return@runCatching
+        val f = java.io.File(svc.filesDir, SIDES)
+        val old = if (f.isFile) f.readLines().filter { it.isNotBlank() } else emptyList()
+        f.writeText((old + "%d %.2f %.3f".format(java.util.Locale.US, System.currentTimeMillis(), elevation, yaw)).takeLast(MEASURES_KEPT).joinToString("\n") + "\n")
+    }
+
+    private fun remember(svc: AgentService, o: Json.Obj) = runCatching {
+        val f = java.io.File(svc.filesDir, MEASURES)
+        val old = if (f.isFile) f.readLines().filter { it.isNotBlank() } else emptyList()
+        f.writeText((old + Json.write(o)).takeLast(MEASURES_KEPT).joinToString("\n") + "\n")
+    }
 
     /** This unit's whole-picture pin, TL, TR, BR, BL (panel 0..1); null = none (square). */
     fun pin(svc: AgentService): List<Pair<Double, Double>>? {

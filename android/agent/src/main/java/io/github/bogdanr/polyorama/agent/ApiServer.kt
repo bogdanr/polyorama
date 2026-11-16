@@ -69,6 +69,9 @@ import kotlin.concurrent.thread
  *   POST /api/admin/remove                    deactivate the device admin (before uninstalling)
  *   GET  /api/log  GET /api/keys              recent events / remote keys (text)
  *   POST /api/identify                        big wall number + name on this wall (6 s)
+ *   GET  /api/colour                          the colour test showing here + this projector's colour match
+ *   POST /api/colour?red=&green=&blue=        colour match, 40..100 % each (missing = as it is); the quick
+ *                                             path for a slider being dragged (same values as the gain_* settings)
  *   GET  /api/launcher  POST /api/launcher?wall=&name=&peers=&display=&idle=&idle_min=&tz=&lang=&apps=
  *   GET  /api/apps                            launchable apps on this unit + the Apps page slots
  *                                             (apps plan v2, Phase B/C; POST apps=pkg,pkg,,pkg4)
@@ -256,9 +259,17 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             val remote = c.inetAddress?.hostAddress ?: ""
             val reply = try {
                 // A clip upload streams to disk instead of into memory (Http.Request.Sink).
-                val r = Request.read(c.getInputStream(), remote, Request.Sink { path, _, headers, args ->
-                    uploadTarget(remote, path, headers, args)
-                }) ?: return@use
+                val r = try {
+                    Request.read(c.getInputStream(), remote, Request.Sink { path, _, headers, args ->
+                        uploadTarget(remote, path, headers, args)
+                    })
+                } catch (e: IOException) {
+                    // No (whole) request came within the timeout: close without a word. A browser opens
+                    // spare connections ahead of need; the 500 "Read timed out" this used to write into
+                    // an idle one sat there until the browser sent its next request down it and took that
+                    // for the answer: the page itself came up as that JSON error (owner, 2026-11-16).
+                    return@use
+                } ?: return@use
                 val t0 = System.nanoTime()
                 route(r).also {
                     if (!r.path.startsWith("/api/perf")) Perf.add("http", "${r.method} ${r.path}", (System.nanoTime() - t0) / 1e6,
@@ -366,6 +377,14 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         if (m == "POST" && caller0?.startsWith("peer:") != true && r.header("X-Polyorama-Background") != "1") svc.lamp.touch("api $p")
         return when {
             m == "GET" && p == "/api/info" -> ok(info())
+            m == "GET" && p == "/api/hardening" -> ok(*Hardening.json(svc).pairs.toTypedArray())
+            m == "POST" && p == "/api/hardening" -> {
+                q["keep"]?.let { k -> Hardening.setKeep(svc, k.split(',').map { it.trim() }.filter { it.isNotEmpty() }) }
+                Thread({ Hardening.run(svc) }, "hardening-api").start()
+                ok("keep" to Hardening.keep(svc).toList(), "applying" to true)
+            }
+            m == "GET" && p == "/api/brand" -> ok("boot_anim" to io.github.bogdanr.polyorama.agent.brand.BootAnim.state,
+                "power_on_logo" to io.github.bogdanr.polyorama.agent.brand.BootLogo.state)
             m == "GET" && p == "/api/audio" -> ok("route" to AudioRoute.current(), "forced_speaker" to AudioRoute.forcedSpeaker,
                 "synth" to synthJson(), "low_latency" to io.github.bogdanr.polyorama.agent.audio.LowLatencyAudio.json())
             p == "/api/instrument/tests" && m == "GET" -> Reply("200 OK", svc.instrumentPreviews.json())
@@ -449,13 +468,17 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 val dir = q["dir"]
                 if (dir != "up" && dir != "down") return bad("dir=up|down")
                 val why = svc.settings.focus(dir == "up", q["held"] == "1")
-                if (why == null) ok("position" to Hy450.focusPosition()) else err("409 Conflict", why)
+                when (why) {
+                    null -> ok("position" to FocusMotor.position())
+                    FocusMotor.END -> ok("position" to FocusMotor.position(), "end" to true)
+                    else -> err("409 Conflict", why)
+                }
             }
             m == "GET" && p == "/api/room" -> ok(Json.write(svc.room.json()) + "\n")
             m == "GET" && p == "/api/room/tuning" -> {
                 val lead = svc.room.units().sorted().firstOrNull()
                 if (lead != null && lead != svc.store.unitId) fromUnit(lead, "/api/room/tuning")
-                else ok(Json.write(svc.room.tuningJson()) + "\n")
+                else { svc.room.closeIdleTuning(); ok(Json.write(svc.room.tuningJson()) + "\n") }
             }
             m == "POST" && p == "/api/room/tuning" -> {
                 val lead = svc.room.units().sorted().firstOrNull()
@@ -465,6 +488,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 else ok(Json.write(svc.room.tuningJson()) + "\n")
             }
             m == "GET" && p == "/api/room/sensor" -> ok(Json.write(svc.room.sensorJson()) + "\n")
+            m == "GET" && p == "/api/room/measured" -> ok(Json.write(svc.room.measuredJson()) + "\n")
+            m == "POST" && p == "/api/room/measure" -> ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.measureForPlan(svc, caller ?: "web")) + "\n")
             m == "GET" && p == "/api/room/history" -> ok(Json.write(svc.room.historyJson()) + "\n")
             // A dragged corner, shown on its projector only, unsaved (POST /api/room op=corner saves it).
             m == "POST" && p == "/api/room/preview" -> {
@@ -649,6 +674,12 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 android.os.Handler(android.os.Looper.getMainLooper()).post { val end = android.os.SystemClock.uptimeMillis() + ms; while (android.os.SystemClock.uptimeMillis() < end) {} }
                 ok("ok" to true, "ms" to ms)
             }
+            m == "GET" && p == "/api/colour" -> ok("test" to ColourTestOverlay.showing?.id, "gain" to ColourMatch.json(svc))
+            m == "POST" && p == "/api/colour" -> {
+                val why = ColourMatch.set(svc, q["red"], q["green"], q["blue"])
+                if (why != null) Reply(if (why.startsWith("colour:")) "400 Bad Request" else "409 Conflict", Json.of("error" to why, "gain" to ColourMatch.json(svc)))
+                else ok("test" to ColourTestOverlay.showing?.id, "gain" to ColourMatch.json(svc))
+            }
             m == "POST" && p == "/api/identify" -> {
                 // The accent frame + number show over any app (own overlay); the launcher tag is only
                 // the fallback where we may not draw over apps.
@@ -687,7 +718,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             // Auto align (web, phone app, projector menu): measure, level by the room's lines, largest level picture.
             m == "GET" && p == "/api/align/auto" -> ok(Json.write(Json.obj("available" to (io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.unavailable(svc) == null),
                 "why_not" to io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.unavailable(svc), "running" to io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.running,
-                "last" to io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.result(svc))) + "\n")
+                "last" to io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.result(svc),
+                "measures" to io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.measures(svc))) + "\n")
             m == "GET" && p == "/api/align/compare" -> ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.compareJson(svc)) + "\n")
             m == "POST" && p == "/api/align/compare" -> ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.compare(svc, q["show"].orEmpty(), caller ?: "web")) + "\n")
             // Auto focus (HY450): sharpness measured by the projector camera after every motor step.
@@ -2310,6 +2342,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 "forced_speaker" to AudioRoute.forcedSpeaker,
             ),
             "lamp" to svc.lamp.json(),
+            "colour" to Json.obj("test" to ColourTestOverlay.showing?.id, "gain" to ColourMatch.json(svc)),
             "radio" to HY450Radio.json(),
             "crashes" to CrashLog.summary(svc),
             "clock" to Json.obj(

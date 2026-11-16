@@ -96,6 +96,11 @@ export function normalize(input) {
       gain: Math.max(0, Math.min(1, num(p.gain, 1))),
       // Unit this projector stands for in the real cluster (Apply to my room, L1).
       ...(typeof p.unit === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(p.unit) ? { unit: p.unit } : {}),
+      // What its unit's own sensors filled in already, once per link (room-auto RA3, measured.js).
+      // `at`: where it was put by itself, from the wall its picture is on (RA5): a guess until it is moved.
+      ...(p.auto && typeof p.auto === 'object' && p.auto.unit === p.unit && (p.auto.tilt || p.auto.side || Array.isArray(p.auto.at))
+        ? { auto: { unit: p.unit, ...(p.auto.tilt ? { tilt: 1 } : {}), ...(p.auto.side ? { side: 1 } : {}),
+          ...(Array.isArray(p.auto.at) && p.auto.at.length === 2 && p.auto.at.every(v => typeof v === 'number' && isFinite(v)) ? { at: p.auto.at } : {}) } } : {}),
       // Image drag (plan image-drag 1.6): how a resize is made, digital zoom, optical throw.
       ...(p.resize === 'zoom' ? { resize: 'zoom' } : {}),
       ...(num(p.zoom, 1) < 1 ? { zoom: Math.max(0.25, num(p.zoom, 1)) } : {}),
@@ -119,6 +124,9 @@ export function normalize(input) {
   st.blend = Math.max(0, Math.min(30, num(st.blend, 0)))
   // Wall that is "front" for the Easy layout (index; null = the wall with most images).
   st.front = Number.isInteger(st.front) && st.front >= 0 ? st.front : null
+  // Real projectors that were given a marker by themselves once (room-auto RA5): one deleted on purpose stays deleted.
+  const placed = Array.isArray(st.placed) ? [...new Set(st.placed.filter(u => typeof u === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(u)))].slice(0, 64) : []
+  if (placed.length) st.placed = placed; else delete st.placed
   if (r.corners.length >= 3 && signedArea(r.corners) < 0) reverseOutline(d)
   return d
 }

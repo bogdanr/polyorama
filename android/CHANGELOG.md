@@ -10,9 +10,37 @@ and in Romanian:
 the update (the wall shows them when it asks, the web UI under System); the GitHub release uses
 the same text. Fixes nobody would notice don't need a line.
 
+## 2026-11-16
+- en: New: Colour test. Every wall of the room shows plain white, red, green, blue or black, to check a projector's picture (Settings › Projectors › Colour test on the wall, Left / Right change the colour on every wall; or Room › Checks › Check colours in the web page, for one projector or all)
+  ro: Nou: Test de culoare. Fiecare perete din cameră arată alb, roșu, verde, albastru sau negru simplu, ca să verifici imaginea unui proiector (Setări › Proiectoare › Test de culoare pe perete, Stânga / Dreapta schimbă culoarea pe toți pereții; sau Cameră › Verificări › Verifică culorile în pagina web, pentru un proiector sau toate)
+- en: New: Colour match. Each projector has Red, Green and Blue levels (Room › Checks › Check colours, or its Picture settings), so every wall can show the same white; rooted projectors only
+  ro: Nou: Potrivirea culorilor. Fiecare proiector are niveluri de Roșu, Verde și Albastru (Cameră › Verificări › Verifică culorile, sau setările lui de Imagine), ca toți pereții să arate același alb; doar pe proiectoarele cu root
+- en: HY350 projectors (the model without a camera) now have the Focus − / + buttons in Room setup; they also reach past the lens's factory limit
+  ro: Proiectoarele HY350 (modelul fără cameră) au acum butoanele Focalizare − / + în Configurarea camerei; trec și de limita din fabrică a lentilei
+- en: Fixed: the physical room plan started over (back in its 2D view) whenever another projector was picked, in the plan or on the top bar; it now also reopens in the view used last
+  ro: Reparat: planul fizic al camerei o lua de la capăt (înapoi în vederea 2D) ori de câte ori era ales alt proiector, în plan sau în bara de sus; acum se și redeschide în ultima vedere folosită
+- en: Room setup stops asking: a picture-adjustment session left open closes by itself after 30 minutes (kept as it is), the plan no longer asks "keep mine / take theirs" or what to do when Picture arrangement changed, and a projector whose place is still a guess simply follows
+  ro: Configurarea camerei nu mai întreabă: o sesiune de ajustare a imaginii lăsată deschisă se închide singură după 30 de minute (păstrată așa cum e), planul nu mai întreabă „ale mele / ale lor” și nici ce să facă atunci când s-a schimbat aranjarea imaginilor, iar un proiector al cărui loc e încă o estimare o urmează pur și simplu
+- en: Fixed: a page from a projector sometimes opened as the error text "Read timed out" until reloaded
+  ro: Reparat: o pagină de pe un proiector se deschidea uneori ca textul de eroare „Read timed out” până la reîncărcare
+- en: Rooted projectors switch the maker's app store, updaters and other bloat off by themselves at every start, close the factory backdoors, and never show superuser notices
+  ro: Proiectoarele cu root opresc singure, la fiecare pornire, magazinul de aplicații, actualizările și alte aplicații inutile ale producătorului, închid ușile din spate din fabrică și nu mai arată notificări de superuser
+- en: Every projector now starts with the Polyorama logo and boot animation instead of the maker's, rooted or not (HY300 included)
+  ro: Fiecare proiector pornește acum cu sigla și animația Polyorama în locul celor ale producătorului, cu sau fără root (inclusiv HY300)
+- en: The physical room plan shows the room's real projectors by itself: each gets its marker, with its own number, name and colour, in front of the wall its picture is on; you only drag it to where it really stands. "Match projectors" appears only when something is left to match
+  ro: Planul fizic al camerei arată singur proiectoarele reale ale camerei: fiecare își primește marcajul, cu numărul, numele și culoarea lui, în fața peretelui pe care îi este imaginea; îl tragi doar acolo unde stă de fapt. „Asociază proiectoarele” apare doar când a rămas ceva de asociat
+- en: The HY350 Max has its own measured lens (throw 1.0) for Auto align and in the 3D plan, where a linked HY350 Max is now drawn as one
+  ro: HY350 Max are propria lentilă măsurată (raport de proiecție 1,0) pentru alinierea automată și în planul 3D, unde un HY350 Max asociat este acum desenat ca atare
+
 ## 2026-11-15
 - en: Picture corners: "Turn off" and "Square again" now change the picture at once, without moving a corner first
   ro: Colțurile imaginii: „Oprește” și „Din nou dreaptă” schimbă acum imaginea imediat, fără a muta întâi un colț
+- en: The 3D plan fills in a linked projector's tilt and upside-down mounting from its tilt sensor, and with a camera its direction to the wall, once and by itself; the HY450 is drawn with its measured lens
+  ro: Planul 3D completează singur, o singură dată, înclinarea și montarea cu susul în jos a unui proiector asociat, din senzorul lui de înclinare, iar cu cameră și direcția față de perete; HY450 este desenat cu lentila măsurată
+- en: Auto align on a wall with only the projector's camera squares the picture by the tilt sensor; the camera only gives the sideways angle (its up/down angle was several degrees off)
+  ro: Alinierea automată pe un perete care are doar camera proiectorului îndreaptă imaginea după senzorul de înclinare; camera dă doar unghiul lateral (unghiul ei sus/jos era greșit cu câteva grade)
+- en: Auto align on the HY450 and HY350 uses the lens as measured (a wider picture, centred on the lens), so its corners fit the wall better
+  ro: Alinierea automată pe HY450 și HY350 folosește lentila așa cum a fost măsurată (imagine mai lată, centrată pe lentilă), deci colțurile se potrivesc mai bine pe perete
 - en: A rooted HY300 or HY350 that joined Wi-Fi as WPA3 only now also uses the home's WPA2-only access points
   ro: Un HY300 sau HY350 cu root care a intrat în Wi-Fi doar ca WPA3 folosește acum și punctele de acces doar WPA2 ale casei
 - en: The Polyorama boot splash now also plays on rooted 1080p HY350 projectors

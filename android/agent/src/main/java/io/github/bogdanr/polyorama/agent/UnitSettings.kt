@@ -147,6 +147,7 @@ class UnitSettings(private val svc: AgentService) {
         "room_detect" -> svc.room.detect.toString()
         "volume_trim" -> io.github.bogdanr.polyorama.agent.audio.Volume.trim(svc).toString()
         "net_diag_corner" -> agent.getString("net_diag_corner", null) ?: "tr"
+        in ColourMatch.KEYS -> ColourMatch.value(svc, key)
         in KinectBridge.KEYS -> svc.kinect.value(key)
         else -> SettingsRegistry.PICTURE_PQ[key]?.let { id -> runCatching { TvSystem.getPq(id).toString() }.getOrNull() }
     }
@@ -193,10 +194,11 @@ class UnitSettings(private val svc: AgentService) {
         "keystone" to keystone(),
         // The panel orientation (front | rear | ceiling | rear_ceiling; null = unreadable): the room panel's Upside down.
         "mirror" to unitValue("mirror"),
-        "focus" to (if (!Sys.HY450) null else Json.obj(
-            "position" to Hy450.focusPosition(),
-            "autofocus" to (Sys.getprop(Hy450.AUTOFOCUS) == "1"),
-            "repeat_ms" to Hy450.FOCUS_REPEAT_MS,
+        "focus" to (if (!FocusMotor.present) null else Json.obj(
+            "position" to FocusMotor.position(),
+            // The vendor's refocus after a move (camera): null where there is none (H713 HY350).
+            "autofocus" to (if (Sys.HY450) Sys.getprop(Hy450.AUTOFOCUS) == "1" else null),
+            "repeat_ms" to FocusMotor.repeatMs,
         )),
     )
 
@@ -394,6 +396,7 @@ class UnitSettings(private val svc: AgentService) {
                 "room_detect" -> svc.room.detect = v == "true"
                 "volume_trim" -> io.github.bogdanr.polyorama.agent.audio.Volume.setTrim(svc, v.toInt())
                 "net_diag_corner" -> { agent.edit().putString("net_diag_corner", v).apply(); svc.netOrNull?.settingsChanged() }
+                in ColourMatch.KEYS -> ColourMatch.set(svc, k, v.toInt())?.let { return it }
                 in KinectBridge.KEYS -> svc.kinect.apply(k, v)?.let { return it }
                 else -> {
                     val id = SettingsRegistry.PICTURE_PQ[k] ?: return "not settable here"
@@ -436,8 +439,8 @@ class UnitSettings(private val svc: AgentService) {
         return null
     }
 
-    /** One manual focus step (HY450): `up`, `held` = the press-and-hold repeat. */
-    fun focus(up: Boolean, held: Boolean): String? = Hy450.focus(up, held)
+    /** One manual focus step: `up`, `held` = the press-and-hold repeat. [FocusMotor.END] = no further that way. */
+    fun focus(up: Boolean, held: Boolean): String? = FocusMotor.focus(up, held)
 
     /** Name or wall changed: member entry, zeroconf and the launcher follow. */
     private fun afterIdentity() {

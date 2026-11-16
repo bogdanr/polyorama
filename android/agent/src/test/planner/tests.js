@@ -80,10 +80,10 @@ await test('light', () => {
   near('HY300 lux at 300 cm', p.luxAvg, 150 / (2.5 * 1.40625), 0.02)
   ok('all flux on the east wall', p.main === 'w1' && p.hitFrac > 0.97, `${p.main} ${p.hitFrac.toFixed(3)}`)
   near('image bottom on the axis (offset 100 %)', lowestLit(r, 'w1'), 60, 0.06)
-  // HY450 Max at 200 cm, 600 lm → ~267 lux.
+  // HY450 Max at 200 cm, 600 lm, measured throw 0.98 → a 204 × 115 cm picture, ~256 lux.
   const h = S.simulate(D.normalize({ room, projectors: [{ model: 'f450', x: 400, y: 300, height: 60, yaw: 0 }],
     custom_models: [{ ...C.PROJECTORS[1], id: 'f450', uniformity: 1, lumens: { claimed: 600, estimate: 600 } }] }), { step: 5 })
-  near('HY450 Max lux at 200 cm', h.projectors[0].luxAvg, 600 / (2 * 1.125), 0.02)
+  near('HY450 Max lux at 200 cm', h.projectors[0].luxAvg, 600 / ((2 / 0.98) * (2 / 0.98) * 9 / 16), 0.02)
   // Uniformity keeps the mean.
   const u = S.simulate(D.normalize({ room, projectors: [{ model: 'hy300', x: 300, y: 300, height: 60, yaw: 0 }] }), { step: 5 })
   near('uniformity keeps the mean lux', u.projectors[0].luxAvg, 150 / (2.5 * 1.40625), 0.02)
@@ -118,7 +118,7 @@ await test('owner rig (option C)', () => {
   near('perimeter ~42 %', r.room.perimeterPct, 0.417, 0.04)
   near('angle ~181° from the centre', r.room.angle, 181, 0.03)
   const fl = r.projectors.find(p => p.name === 'Floor')
-  near('floor image ~2.85 m²', fl.area, 2.85, 0.04)
+  near('floor image ~3.0 m² (measured HY450 lens: throw 0.98)', fl.area, 3.0, 0.04)
   ok('rig warns about v1 IR overlap or motor', r.warnings.some(w => w.key === 'w_motor'))
   ok('v1/v2 comparison present', r.compare.kinect_v1 && r.compare.kinect_v2 && r.compare.kinect_v2.floor >= r.compare.kinect_v1.floor)
   const t0 = performance.now(); S.simulate(D.example('rig')); const cachedMs = performance.now() - t0
@@ -162,7 +162,7 @@ await test('image drag', () => {
   const fl = d.projectors.find(p => p.name === 'Floor'), fr = PL.imageRect(d, ws, fl)
   ok('floor image on the floor', fr && fr.surface === 'floor')
   const f2 = PL.solvePose(d, ws, fl, PL.resized(fr, 200))
-  near('floor 200 wide → lens 200 cm high', f2.patch.height, 200, 0.01)
+  near('floor 200 wide → lens 196 cm high (throw 0.98)', f2.patch.height, 200 * 0.98, 0.01)
   const f3 = PL.solvePose(d, ws, fl, PL.resized(fr, 400))
   ok('floor too wide → capped below the ceiling', f3.clamped === 'ceiling' && f3.patch.height <= 250 + 1e-6, `${f3.clamped} ${f3.patch && f3.patch.height}`)
   // A tilted projector keeps its angles.
@@ -372,6 +372,140 @@ await test('room link', async () => {
   const rb = Object.fromEntries(round.map(x => [x.unit, x]))
   ok('reverse → same surfaces', rb.a?.surface === 'front' && rb.b?.surface === 'front' && rb.c?.surface === 'floor', JSON.stringify(round))
   ok('reverse → same order', rb.a?.col === 0 && rb.b?.col === 1, JSON.stringify(round))
+})
+
+await test('room auto: the room\'s real projectors appear in the plan by themselves', async () => {
+  const M = await import('/main/assets/web/planner/measured.js')
+  const G = await import(K + 'geom.js'), RL = await import('/main/assets/web/planner/roomlink.js')
+  // The owner's room (2026-11-16): the basement outline, front = the south wall (the door wall is to its
+  // right), eight projectors as Picture arrangement has them, the sample rig's markers gone.
+  const base = D.example('basement')
+  const d = D.normalize({ ...base, projectors: [], sensors: [], settings: { ...base.settings, front: 0 } })
+  const U = (unit_id, number, name, surface, row, col) => ({ unit_id, number, name, surface, row, col, rotation: 0, online: true })
+  const room = { projectors: [U('u1', 1, 'Stânga', 'left', 0, 1), U('u2', 2, 'Dreapta', 'right', 0, 0), U('u3', 3, 'Față', 'front', 0, 0), U('u4', 4, 'Dreapta', 'right', 0, 1),
+    U('u5', 5, 'Stânga', 'left', 0, 0), U('u6', 6, 'Spate', 'back', 1, 1), U('u7', 7, 'Wall 7', 'back', 1, 0), U('u8', 8, 'Spate', 'back', 0, 0)] }
+  const hung = unit => ({ unit, model: 'hy450', plan_model: 'hy450max', pose: { kind: 'wall', rotation: 0, upside_down: true }, tilt: { pitch_deg: -9.8, roll_deg: 0.2 }, lens: { throw_ratio: 0.98, center: 0 }, camera: { yaw_deg: 1.3, runs: 3 } })
+  const rec = { u1: hung('u1'), u2: hung('u2'), u7: { unit: 'u7', model: 'hy450', plan_model: 'hy350max', pose: { kind: 'wall', rotation: 0, upside_down: false }, tilt: { pitch_deg: -29, roll_deg: 0.4 }, camera: null } }
+  ok('eight lack a marker', M.lacking(d, room).length === 8)
+  const nofront = D.normalize({ ...d, settings: { ...d.settings, front: null } })
+  ok('front wall not known: nobody is placed by a guess', M.lacking(nofront, room).length === 0 && M.placeReal(nofront, room, rec) === nofront)
+  ok('no room drawn: nothing to place', M.placeReal(D.emptyDoc(), room, rec) === D.emptyDoc() || M.lacking(D.emptyDoc(), room).length === 0)
+  const t1 = M.applyMeasured(M.placeReal(d, room, rec), rec), by = Object.fromEntries(t1.projectors.map(p => [p.unit, p]))
+  ok('each real projector has its marker', t1.projectors.length === 8 && room.projectors.every(u => by[u.unit_id]))
+  const poly = d.room.corners
+  ok('all stand inside the room', t1.projectors.every(p => G.pointInPolygon(p, poly)), JSON.stringify(t1.projectors.map(p => [p.unit, p.x, p.y])))
+  const diff = RL.wallsDiffer(t1, room)
+  ok('the plan sends each picture where Picture arrangement has it', diff.length === 0, JSON.stringify(diff.map(x => [x.unit, x.now.surface, x.now.row, x.now.col, x.plan && [x.plan.surface, x.plan.row, x.plan.col]])))
+  const p1 = by.u1, p7 = by.u7, p3 = by.u3
+  ok('a hung HY450 Max: its model, upside down, its tilt, facing its wall (east = left)', p1.model === 'hy450max' && p1.flip && p1.mount === 'hang' && p1.pitch === -9.8 && Math.abs(p1.yaw - -1.3) < 0.01, JSON.stringify(p1))
+  ok('about where the tape found it: 2.5-2.9 m from its wall, lens 1.8-2.2 m up', 522 - p1.x > 250 && 522 - p1.x < 290 && p1.height > 180 && p1.height < 220, JSON.stringify([522 - p1.x, p1.height]))
+  ok('a HY350 Max looking 29° down sits high, below the ceiling', p7.model === 'hy350max' && !p7.flip && p7.pitch === -29 && p7.height > 150 && p7.height <= 230, JSON.stringify(p7))
+  ok('one that says nothing: a level HY300 facing the front wall (south)', p3.model === 'hy300' && p3.pitch === 0 && p3.yaw === -90 && p3.y > 100, JSON.stringify(p3))
+  ok('no two markers on one spot', t1.projectors.every(a => t1.projectors.every(b => a === b || Math.hypot(a.x - b.x, a.y - b.y) > 20)), JSON.stringify(t1.projectors.map(p => [p.unit, p.x, p.y])))
+  ok('marked as a guess until moved', M.isGuess(p1) && !M.isGuess({ ...p1, x: p1.x + 30 }))
+  ok('placed once: nothing more to do', M.lacking(t1, room).length === 0 && M.placeReal(t1, room, rec) === t1)
+  const gone = D.normalize({ ...t1, projectors: t1.projectors.filter(p => p.unit !== 'u3') })
+  ok('a marker deleted on purpose is not put back', M.lacking(gone, room).length === 0 && M.placeReal(gone, room, rec) === gone)
+  ok('a new projector joining the room gets its marker', M.placeReal(t1, { projectors: [...room.projectors, U('u9', 9, 'Nou', 'front', 0, 1)] }, rec).projectors.length === 9)
+})
+
+await test('room auto: nobody is asked whose plan wins or where a guessed projector goes', async () => {
+  const M = await import('/main/assets/web/planner/measured.js'), RL = await import('/main/assets/web/planner/roomlink.js')
+  const { PlanSync } = await import('/main/assets/web/planner/sync.js')
+  // -- Picture arrangement changes: a projector still standing where it was put by itself follows.
+  const base = D.example('basement')
+  const d = D.normalize({ ...base, projectors: [], sensors: [], settings: { ...base.settings, front: 0 } })
+  const U = (unit_id, number, name, surface, row, col) => ({ unit_id, number, name, surface, row, col, rotation: 0, online: true })
+  const room = { projectors: [U('u1', 1, 'Stânga', 'left', 0, 0), U('u2', 2, 'Dreapta', 'right', 0, 0), U('u3', 3, 'Față', 'front', 0, 0)] }
+  const rec = { u1: { unit: 'u1', model: 'hy450', plan_model: 'hy450max', pose: { kind: 'wall', rotation: 0, upside_down: true }, tilt: { pitch_deg: -9.8, roll_deg: 0.2 }, camera: { yaw_deg: 1.3, runs: 3 } } }
+  const t1 = M.applyMeasured(M.placeReal(d, room, rec), rec)
+  ok('nothing differs: the very same plan', M.followGuesses(t1, room, rec) === t1)
+  const moved = { projectors: [U('u1', 1, 'Stânga', 'back', 0, 0), room.projectors[1], room.projectors[2]] }
+  ok('the plan sees the difference', RL.wallsDiffer(t1, moved).some(x => x.unit === 'u1'))
+  const t2 = M.applyMeasured(M.followGuesses(t1, moved, rec), rec), q1 = t2.projectors.find(p => p.unit === 'u1')
+  ok('a guessed projector follows Picture arrangement by itself', RL.wallsDiffer(t2, moved).length === 0 && M.isGuess(q1), JSON.stringify(RL.wallsDiffer(t2, moved)))
+  ok('it keeps its model, tilt and mounting, and takes the sideways angle again', q1.model === 'hy450max' && q1.flip && q1.mount === 'hang' && q1.pitch === -9.8 && Math.abs(q1.yaw - 88.7) < 0.01 && q1.auto.side === 1, JSON.stringify(q1))
+  const hand = { ...t1, projectors: t1.projectors.map(p => p.unit === 'u1' ? { ...p, x: p.x - 40 } : p) }
+  ok('one placed by hand stays where it was put', M.followGuesses(hand, moved, rec) === hand)
+
+  // -- The plan's sync: the projectors' plan is the plan, no "keep mine / take theirs".
+  const realFetch = window.fetch
+  const unit = { rev: 5, doc: D.strip(t1), posts: [] }
+  window.fetch = async (path, init = {}) => {
+    const json = (status, data) => ({ status, ok: status === 200, json: async () => data })
+    if (!init.method || init.method === 'GET') return json(200, { rev: unit.rev, doc: unit.doc })
+    const b = JSON.parse(init.body); unit.posts.push(b)
+    if (b.rev != null && +b.rev !== unit.rev) return json(409, { error: 'changed', rev: unit.rev, doc: unit.doc })
+    unit.rev++; unit.doc = b.doc
+    return json(200, { ok: true, rev: unit.rev })
+  }
+  const wait = ms => new Promise(r => setTimeout(r, ms))
+  try {
+    const edit = (doc, dx) => D.normalize({ ...doc, projectors: doc.projectors.map((p, i) => i ? p : { ...p, x: p.x + dx }) })
+    // Unsaved changes from an earlier visit, and the plan was saved elsewhere since: theirs opens.
+    let s = new PlanSync(); s.dirty = true; s.rev = 3
+    let b = await s.boot(edit(t1, 7))
+    ok('a stale local copy gives way to the saved plan', s.state === 'saved' && b.from === 'unit' && b.doc.projectors[0].x === t1.projectors[0].x && s.rev === 5, s.state)
+    // Unsaved changes on top of what the projectors still have: they go up.
+    s = new PlanSync(); s.dirty = true; s.rev = 5
+    b = await s.boot(edit(t1, 7)); await s.flush()
+    ok('an offline draft on the same revision is saved', s.state === 'saved' && unit.rev === 6 && unit.doc.projectors[0].x === t1.projectors[0].x + 7, s.state + ' ' + unit.rev)
+    // The plan just opened is not saved back.
+    const n = unit.posts.length
+    s = new PlanSync(); b = await s.boot(null); s.queue(b.doc)
+    ok('opening the plan saves nothing', unit.posts.length === n && s.state === 'saved' && !s.pending)
+    // The page's own change collides with a save from elsewhere: it gives way, theirs opens.
+    let theirs = null; s.addEventListener('theirs', e => { theirs = e.doc })
+    s.queue(edit(b.doc, 3), undefined, { auto: true }); unit.rev++; unit.doc = D.strip(edit(b.doc, 50))
+    await s.flush()
+    ok('an automatic change gives way to a plan saved meanwhile', s.state === 'saved' && theirs && theirs.projectors[0].x === b.doc.projectors[0].x + 50 && s.rev === unit.rev, s.state)
+    // A change by hand collides: it is saved over.
+    const mine = edit(theirs, 11); s.queue(mine); unit.rev++; unit.doc = D.strip(edit(theirs, 60))
+    theirs = null; await s.flush(); await wait(20)
+    ok('a change made by hand is saved over it, nobody asked', s.state === 'saved' && !theirs && unit.doc.projectors[0].x === mine.projectors[0].x, s.state + ' ' + s.error)
+    // An open, clean page follows the plan.
+    unit.rev++; unit.doc = D.strip(edit(mine, 5)); await s.refresh()
+    ok('a clean open page follows a plan saved elsewhere', theirs && theirs.projectors[0].x === mine.projectors[0].x + 5 && s.rev === unit.rev)
+    theirs = null; s.queue(edit(mine, 9)); unit.rev++; unit.doc = D.strip(edit(mine, 70)); await s.refresh()
+    ok('but not while something is unsaved here', !theirs && !!s.pending)
+    clearTimeout(s.timer)
+    ok('no state ever asks whose copy wins', typeof s.keepMine === 'undefined' && s.state !== 'conflict')
+  } finally { window.fetch = realFetch }
+})
+
+await test('room auto: a linked projector takes its own measurements once', async () => {
+  const M = await import('/main/assets/web/planner/measured.js')
+  // A 500 x 400 room; the projector looks at the east wall (yaw 0), drawn standing and level as a HY300.
+  const d = box(500, 400, 250, { projectors: [{ id: 'a', x: 250, y: 200, height: 204, yaw: 0, unit: 'unit-1' }, { id: 'b', x: 250, y: 200, yaw: 90 }] })
+  const rec = { 'unit-1': { unit: 'unit-1', model: 'hy450', pose: { kind: 'wall', rotation: 0, upside_down: true },
+    tilt: { pitch_deg: -9.8, roll_deg: 0.3 }, lens: { throw_ratio: 0.98, center: 0 }, camera: null } }
+  ok('nothing measured: the very same document', M.applyMeasured(d, {}) === d)
+  ok('a mock answer ({}) changes nothing', M.applyMeasured(d, { 'unit-1': {} }) === d)
+  const t1 = M.applyMeasured(d, rec), a1 = t1.projectors[0]
+  ok('tilt, roll, hung and the HY450 lens are filled', a1.pitch === -9.8 && a1.roll === 0.3 && a1.flip === true && a1.mount === 'hang' && a1.model === 'hy450max')
+  ok('a HY350 Max becomes its own model', M.applyMeasured(d, { 'unit-1': { ...rec['unit-1'], plan_model: 'hy350max' } }).projectors[0].model === 'hy350max')
+  ok('a model this plan does not know: the family lens', M.applyMeasured(d, { 'unit-1': { ...rec['unit-1'], plan_model: 'hy999' } }).projectors[0].model === 'hy450max')
+  ok('the HY350 Max is drawn with throw 1.0 on the lens axis', C.projectorModel(d, 'hy350max').known && C.projectorModel(d, 'hy350max').throw_ratio === 1 && C.projectorModel(d, 'hy350max').offset === 0)
+  ok('place, height and direction stay as drawn', a1.x === 250 && a1.y === 200 && a1.height === 204 && a1.yaw === 0)
+  ok('the unlinked projector is untouched', t1.projectors[1] === d.projectors[1])
+  ok('the fill survives normalize', JSON.stringify(D.normalize(t1).projectors[0].auto) === JSON.stringify({ unit: 'unit-1', tilt: 1 }))
+  const byHand = { ...t1, projectors: [{ ...a1, pitch: -12 }, t1.projectors[1]] }
+  ok('a tilt changed by hand is not filled again', M.applyMeasured(byHand, rec) === byHand)
+  // The camera: aimed 1.5 deg to the right of square. Facing east, right is south: plan yaw turns left, so -1.5.
+  const cam = { 'unit-1': { ...rec['unit-1'], camera: { yaw_deg: 1.5, runs: 3 } } }
+  const t2 = M.applyMeasured(byHand, cam), a2 = t2.projectors[0]
+  ok('the sideways angle turns it off square, the right way', a2.yaw === -1.5 && a2.pitch === -12 && a2.auto.side === 1)
+  ok('and only once', M.applyMeasured({ ...t2, projectors: [{ ...a2, yaw: 3 }, t2.projectors[1]] }, cam).projectors[0].yaw === 3)
+  // Facing north (yaw 90) and drawn 5 deg off: square is 90, right of square is east, so 90 - 1.5.
+  const n = box(500, 400, 250, { projectors: [{ id: 'a', x: 250, y: 200, yaw: 95, unit: 'unit-1' }] })
+  ok('square is taken from the wall it looks at', M.applyMeasured(n, cam).projectors[0].yaw === 88.5)
+  const across = box(500, 400, 250, { projectors: [{ id: 'a', x: 250, y: 200, yaw: 45, unit: 'unit-1' }] })
+  const t3 = M.applyMeasured(across, cam)
+  ok('aimed across the room: the direction is left alone', t3.projectors[0].yaw === 45 && !t3.projectors[0].auto.side && t3.projectors[0].auto.tilt === 1)
+  const relinked = D.normalize({ ...t2, projectors: [{ ...a2, unit: 'unit-9' }] })
+  ok('another unit starts anew', !relinked.projectors[0].auto)
+  const side = { 'unit-1': { ...rec['unit-1'], pose: { kind: 'ceiling', rotation: 0, upside_down: false }, tilt: null } }
+  ok('aimed at the ceiling: the tilt sensor says nothing usable', M.applyMeasured(d, side) === d)
 })
 
 await test('stable real projector identities', async () => {

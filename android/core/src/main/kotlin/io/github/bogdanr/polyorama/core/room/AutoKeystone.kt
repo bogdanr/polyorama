@@ -19,9 +19,23 @@ object AutoKeystone {
     /** A projector model's lens: [throwRatio] = distance / picture width; [center] = the picture's middle above the lens axis, in picture heights (0.5 = bottom edge on the axis). */
     data class Optics(val throwRatio: Double, val center: Double)
 
-    /** HY300 / HY450: ~1.2 throw, picture above the lens (owner's walls fit it, 2026-10-31). */
+    /** HY300: ~1.2 throw, picture above the lens (owner's walls fit it, 2026-10-31; not measured). */
     val HY300 = Optics(1.2, 0.5)
-    val HY450 = Optics(1.2, 0.5)
+    /**
+     * HY450 Max: measured on two units (p1, p2), keystone off, 2026-11-15 (tape) and 2026-11-16 (laser
+     * widths): throw 0.980 and 0.980 from the picture's height, 0.982 and 0.985 from its width, all from
+     * the front of the lens. The picture is centred on the lens axis: its top and bottom edges sit the
+     * same angle either side of the tilt sensor's pitch, within 1.7°. The 1.2 / 0.5 used until then put
+     * the axis on the picture's edge, 16° away. (A nominal 1.0 would need the lens's projection centre
+     * 4-5 cm behind its front; one distance per unit can't tell.)
+     */
+    val HY450 = Optics(0.98, 0.0)
+    /**
+     * HY350 Max (p7, same days): 1.00 from the picture's height; from its width 1.00 if the laser line
+     * was the picture's own middle line, 1.02 if it was halfway between the edges on the wall (12 cm
+     * lower on that wall, tilted 28° down). Centred on the lens axis like the HY450.
+     */
+    val HY350 = Optics(1.0, 0.0)
 
     const val ASPECT = 16.0 / 9.0
     /** How far the wall picture may leave 16:9 to fill more of the light (owners fill the height). */
@@ -60,13 +74,14 @@ object AutoKeystone {
     @Volatile private var memo: Memo? = null
 
     /**
-     * The corners for a wall measured by a camera (owner 2026-11-09: the HY450's own camera keystone
-     * without its tilt sensor): the lens [pitch] (deg, + up) and [yaw] (deg, + the wall turned to the
-     * right) against the wall, roll left out (the camera turns with the lens, it can't see it).
+     * The corners for a wall whose sideways angle a camera measured: the lens [pitch] (deg, + up) and
+     * [yaw] (deg, + the lens aimed to the right of square, so the picture's right side lands farther and
+     * larger) against the wall, and the [roll] the tilt sensor reads (0 when only a camera measured: it
+     * turns with the lens and can't see roll).
      */
-    fun cornersFacing(pitch: Double, yaw: Double, o: Optics): List<Pt>? {
-        if (abs(pitch) < DEAD_DEG && abs(yaw) < DEAD_DEG) return null
-        return search(pitch, 0.0, o, yaw)
+    fun cornersFacing(pitch: Double, yaw: Double, o: Optics, roll: Double = 0.0): List<Pt>? {
+        if (abs(pitch) < DEAD_DEG && abs(yaw) < DEAD_DEG && abs(roll) < DEAD_DEG) return null
+        return search(pitch, roll, o, yaw)
     }
 
     private fun search(pitch: Double, roll: Double, o: Optics, yaw: Double = 0.0): List<Pt>? {

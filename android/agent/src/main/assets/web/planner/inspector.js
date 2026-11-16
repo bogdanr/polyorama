@@ -198,7 +198,7 @@ function ImageSection({ doc, dv, commit, m }) {
 
 // ---- inspector --------------------------------------------------------------------------------
 
-export function DeviceEditor({ doc, sel, setSel, commit, live, aim, setAim, res, openModels, close, identities = [], openMatching }) {
+export function DeviceEditor({ doc, sel, setSel, commit, live, aim, setAim, res, openModels, close, identities = [], openMatching, differ, follow }) {
   const isP = sel.type === 'projector', key = isP ? 'projectors' : 'sensors'
   const i = doc[key].findIndex(x => x.id === sel.id), dv = doc[key][i]
   if (!dv) return null
@@ -217,6 +217,10 @@ export function DeviceEditor({ doc, sel, setSel, commit, live, aim, setAim, res,
   const tiltWord = dv.pitch > 1 ? t('tilt_up', { d: Math.round(dv.pitch) }) : dv.pitch < -1 ? t('tilt_down', { d: Math.round(-dv.pitch) }) : t('tilt_level')
   return html`<${Card} cls="selc insp" title=${html`<span class="ttl">${isP ? html`<label class="swatch" title=${t('color')} style=${'background:' + color}><input type="color" disabled=${!!dv.unit} value=${color} onChange=${e => set(x => { x.color = e.target.value.toUpperCase() })} /></label>` : html`<i class="kicon"></i>`}${identity ? projectorLabel(identity) : dv.name}</span>`} actions=${close}>
     ${isP && openMatching && html`<p class="dim small">${t(dv.unit ? 'match_name_hint' : 'match_unassigned')}</p><${Btn} kind="sm" onClick=${openMatching}>${t('match_title')}<//>`}
+    ${isP && dv.unit && (differ?.diff || []).filter(x => x.unit === dv.unit).map(x => html`<p class="warn small">${t('walls_differ_one', { now: t('surf_' + x.now.surface), plan: x.plan ? t('surf_' + x.plan.surface) : '—' })} <a href="../index.html#/room/setup?view=pictures" target="_top">${t('match_picture_link')}</a></p>
+      <${Btn} kind="sm" onClick=${() => follow?.(dv.unit)}>${t('walls_follow_one')}<//>`)}
+    ${isP && dv.unit && dv.auto?.unit === dv.unit && dv.auto.at && Math.abs(dv.x - dv.auto.at[0]) < 1 && Math.abs(dv.y - dv.auto.at[1]) < 1 && html`<p class="warn small">${t('auto_note_place')}</p>`}
+    ${isP && dv.unit && dv.auto?.unit === dv.unit && (dv.auto.tilt || dv.auto.side) && html`<p class="dim small">${t(dv.auto.side ? 'auto_note_side' : 'auto_note')}</p>`}
     <button type="button" class="model" onClick=${() => openModels(isP ? 'projector' : 'sensor', dv.id)} title=${t('change_model')}>
       <span><b>${m.name}</b> <span class="dim">${isP ? specLine(m) : `${m.fov[0]}° × ${m.fov[1]}° · ${fmt(m.range[0] / 100, 1)}–${fmt(m.range[1] / 100, 1)} m`}</span></span>
       <em>${t('change')}</em>

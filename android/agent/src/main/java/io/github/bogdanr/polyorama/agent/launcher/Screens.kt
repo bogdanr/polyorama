@@ -122,6 +122,7 @@ class SettingsActivity : Activity() {
             action(ROOM, R.string.card_standby_all, R.string.card_standby_all_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_STANDBY_ALL),
             action(ROOM, R.string.card_wake_all, R.string.card_wake_all_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_WAKE_ALL),
             action(PROJECTORS, R.string.card_identify, R.string.card_identify_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_IDENTIFY),
+            action(PROJECTORS, R.string.card_colour_test, R.string.card_colour_test_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_COLOUR_TEST),
             action(PROJECTORS, R.string.card_geometry, R.string.card_geometry_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_GEOMETRY),
             action(CONNECTION, R.string.card_status, R.string.card_status_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_STATUS),
             // Adult plan v2, 1.4: unlock by hand for this boot (every unit), or lock again now.

@@ -58,7 +58,7 @@ object PhonePolicy {
      * to (network state, incidents, logs, crash reports, the action catalogue).
      */
     val MANAGE_READS: Set<String> = READS + setOf(
-        "/api/settings", "/api/net", "/api/net/incidents",
+        "/api/settings", "/api/colour", "/api/net", "/api/net/incidents",
         "/api/log", "/api/crashes", "/api/actions",
         // Bluetooth devices plan v1: the Devices screen (a remote-only phone sees nothing).
         "/api/bluetooth",
@@ -74,7 +74,7 @@ object PhonePolicy {
      * start a scene — not run an arbitrary action from the catalogue.
      */
     val MANAGE_WRITES: Set<String> = WRITES + setOf(
-        "/api/settings", "/api/keystone/correct", "/api/keystone/off", "/api/focus", "/api/actions/run",
+        "/api/settings", "/api/colour", "/api/keystone/correct", "/api/keystone/off", "/api/focus", "/api/actions/run",
         "/api/bluetooth/scan", "/api/bluetooth/pair", "/api/bluetooth/forget",
         "/api/bluetooth/rename", "/api/bluetooth/test",
         "/api/muse/record", "/api/muse/stop", "/api/muse/baseline", "/api/muse/open", "/api/muse/demo",
@@ -85,7 +85,7 @@ object PhonePolicy {
 
     /** The only action ids a phone may run through `POST /api/actions/run`. */
     val MANAGE_ACTIONS: Set<String> = setOf(
-        "wake", "standby", "identify", "menu", "show_ambient", "stop",
+        "wake", "standby", "identify", "colour_test", "menu", "show_ambient", "stop",
     )
 
     /**

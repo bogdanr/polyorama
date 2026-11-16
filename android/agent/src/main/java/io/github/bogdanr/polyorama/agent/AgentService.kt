@@ -512,9 +512,11 @@ class AgentService : Service() {
         }, "pad-model").start()
         bootMark("}, pad-model).start()")
         io.github.bogdanr.polyorama.agent.audio.LowLatencyAudio.start(this)
-        io.github.bogdanr.polyorama.agent.brand.BootAnim.start(this) // Polyorama boot splash over the vendor logo (HY450, root only)
+        io.github.bogdanr.polyorama.agent.brand.BootAnim.start(this) // Polyorama boot splash + power-on logo over the vendor's (every panel we know, root not needed)
         HY450Radio.start(this) // snappy plan v1: Bluetooth-remote apps off, once per start (HY450, root only if needed)
-        RootQuiet.start(this) // no superuser notice on the wall (once per agent version, root only)
+        ColourTestOverlay.onKey = ::colourKey
+        ColourMatch.start(this) // this projector's colour correction back on the wall (root only; nothing to do at 100, 100, 100)
+        Hardening.start(this) // silent root, the family's debloat profile, factory backdoors off (every start, root only)
         WifiJoin.start(this) // a network saved as WPA3 only also reaches WPA2-only access points (Android 11, root only)
         bootMark("audio.LowLatencyAudio.start(this)")
         muse.start()
@@ -530,6 +532,52 @@ class AgentService : Service() {
 
     /** The launcher settings changed (API, action): tell the event stream. */
     fun publishLauncher() { server?.publishLauncher() }
+
+    /**
+     * The colour test on this wall (plan colour-test v1): [option] is a [io.github.bogdanr.polyorama.core.colour.TestColour]
+     * id, or `off` to end it. False where we may not draw over apps.
+     */
+    fun colourTest(option: String): Boolean {
+        if (option == io.github.bogdanr.polyorama.core.colour.ColourTest.OFF) { ColourTestOverlay.hide(); return true }
+        val c = io.github.bogdanr.polyorama.core.colour.TestColour.byId(option) ?: return false
+        val l = io.github.bogdanr.polyorama.agent.launcher.L10n.wrap(this)
+        val name = l.getString(when (c) {
+            io.github.bogdanr.polyorama.core.colour.TestColour.WHITE -> R.string.colour_white
+            io.github.bogdanr.polyorama.core.colour.TestColour.RED -> R.string.colour_red
+            io.github.bogdanr.polyorama.core.colour.TestColour.GREEN -> R.string.colour_green
+            io.github.bogdanr.polyorama.core.colour.TestColour.BLUE -> R.string.colour_blue
+            io.github.bogdanr.polyorama.core.colour.TestColour.BLACK -> R.string.colour_black
+        })
+        return ColourTestOverlay.show(this, c, cluster.prefs.wall + 1, name, l.getString(R.string.colour_test_keys))
+    }
+
+    /**
+     * The colour test on every wall of this room, started at this wall's remote: this wall leads,
+     * so its Left / Right step all of them and any other key ends it everywhere.
+     */
+    fun colourTestRoom(option: String = io.github.bogdanr.polyorama.core.colour.TestColour.WHITE.id) {
+        val (r, err) = io.github.bogdanr.polyorama.core.actions.Actions.resolve(io.github.bogdanr.polyorama.core.actions.Actions.COLOUR_TEST, mapOf("colour" to option))
+        if (r == null) { AgentLog.add("colour test: $err"); return }
+        val off = option == io.github.bogdanr.polyorama.core.colour.ColourTest.OFF
+        if (!off) ColourTestOverlay.lead = true
+        val res = actions.runAll(r, exempt = true, who = "remote", only = room.units().toSet())
+        for ((u, x) in res) if (!x.ok) AgentLog.add("colour test on ${store.member(u)?.name ?: u}: ${x.result}")
+    }
+
+    /** A key on the test field: [step] -1 / +1 = the colour before / after, 0 = end. */
+    private fun colourKey(step: Int) {
+        val cur = ColourTestOverlay.showing ?: return
+        val option = if (step == 0) io.github.bogdanr.polyorama.core.colour.ColourTest.OFF else cur.step(step).id
+        Thread({
+            try {
+                if (ColourTestOverlay.lead) colourTestRoom(option)
+                else {
+                    lamp.touch("colour test key")
+                    colourTest(option)
+                }
+            } catch (e: Exception) { CrashLog.caught("colour test key", e) }
+        }, "colour-key").start()
+    }
 
     /**
      * Show this wall's number, name and address for a few seconds (Identify): over whatever is

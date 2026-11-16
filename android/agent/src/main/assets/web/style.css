@@ -1447,3 +1447,21 @@ h3 { margin:0; font-size:17px; font-weight:600; }
   .psalign .pjalign, .psfocus .pjfocus { align-items: flex-start; }
   .psrow > .seg, .psctl .seg { flex-wrap: wrap; }
 }
+
+/* Room checks: the colour test and each projector's colour match (plan colour-test v1). */
+.colourcheck { display:grid; gap:14px; }
+.colourcheck h3 { margin:10px 0 0; }
+.colourfields { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+.colourfield { display:inline-flex; align-items:center; gap:10px; min-height:48px; padding:8px 16px 8px 10px; border-radius:12px; border:2px solid var(--line); background:transparent; color:var(--text); font:inherit; cursor:pointer; }
+.colourfield i { width:28px; height:28px; border-radius:8px; border:1px solid var(--line); }
+.colourfield.on { border-color:var(--text); box-shadow:0 0 0 2px var(--text) inset; }
+.colourfield:disabled { opacity:.6; cursor:default; }
+.colourwalls { display:grid; gap:14px; grid-template-columns:repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+.colourwall { border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:12px; padding:12px 14px; display:grid; gap:6px; }
+.colourwallhead { display:flex; align-items:center; gap:10px; }
+.colourwallhead b { color:var(--accent); font-size:22px; font-weight:400; min-width:1.2em; }
+.colourwallhead span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.colourgain { display:grid; grid-template-columns:70px 1fr 36px; align-items:center; gap:10px; min-height:44px; font-size:14px; color:var(--dim); }
+.colourgain input[type=range] { width:100%; accent-color:var(--text); }
+.colourgain .sval { text-align:right; color:var(--text); font-variant-numeric:tabular-nums; }
+.colourproblem { color:var(--alert, #ff6b5e); font-size:14px; margin:0; }

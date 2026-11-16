@@ -1,8 +1,11 @@
+import java.awt.Image
+import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.util.zip.CRC32
 import java.util.zip.GZIPOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import javax.imageio.ImageIO
 import javax.xml.parsers.DocumentBuilderFactory
 
 plugins {
@@ -144,9 +147,11 @@ val webAssets = tasks.register<WebAssets>("webAssets") {
 
 /**
  * The boot splash (agent brand/BootAnim): `src/bootanim/` (desc.txt, part0/, part1/ PNG frames,
- * made by tools/brand/make_bootanim.py) packed as `assets/bootanimation.zip`. Built here, not
- * committed: zips never go into git (pre-commit hook). Entries are STORED, desc.txt first, as
- * Android's boot animation reads them.
+ * made by tools/brand/make_bootanim.py) packed as `assets/bootanimation.zip` (1920x1080), plus
+ * `assets/bootanimation_720.zip`, the same frames scaled here to 1280x720 for the HY300 panel (the
+ * boot animation draws a frame at its own size, centred, so a 1080p frame would be cropped there).
+ * Built here, not committed: zips never go into git (pre-commit hook). Entries are STORED,
+ * desc.txt first, as Android's boot animation reads them.
  */
 abstract class BootAnimZip : DefaultTask() {
     @get:InputDirectory abstract val frames: DirectoryProperty
@@ -159,14 +164,29 @@ abstract class BootAnimZip : DefaultTask() {
         outDir.deleteRecursively(); outDir.mkdirs()
         val files = listOf(root.resolve("desc.txt")) +
             listOf("part0", "part1").flatMap { p -> root.resolve(p).listFiles().orEmpty().filter { it.isFile }.sortedBy { it.name } }
-        ZipOutputStream(outDir.resolve("bootanimation.zip").outputStream()).use { z ->
-            for (f in files) {
-                val b = f.readBytes()
-                val e = ZipEntry(f.relativeTo(root).invariantSeparatorsPath)
-                e.method = ZipEntry.STORED; e.size = b.size.toLong(); e.compressedSize = b.size.toLong()
-                e.crc = CRC32().apply { update(b) }.value
-                e.time = 0L // the same bytes every build
-                z.putNextEntry(e); z.write(b); z.closeEntry()
+        fun pack(name: String, bytes: (File) -> ByteArray) =
+            ZipOutputStream(outDir.resolve(name).outputStream()).use { z ->
+                for (f in files) {
+                    val b = bytes(f)
+                    val e = ZipEntry(f.relativeTo(root).invariantSeparatorsPath)
+                    e.method = ZipEntry.STORED; e.size = b.size.toLong(); e.compressedSize = b.size.toLong()
+                    e.crc = CRC32().apply { update(b) }.value
+                    e.time = 0L // the same bytes every build
+                    z.putNextEntry(e); z.write(b); z.closeEntry()
+                }
+            }
+        pack("bootanimation.zip") { it.readBytes() }
+        val desc = root.resolve("desc.txt").readText()
+        if (!desc.startsWith("1920 1080 ")) throw GradleException("bootanim desc.txt is not 1920x1080: ${desc.lineSequence().first()}")
+        pack("bootanimation_720.zip") { f ->
+            if (f.name == "desc.txt") desc.replaceFirst("1920 1080 ", "1280 720 ").toByteArray()
+            else {
+                val src = ImageIO.read(f) ?: throw GradleException("cannot read $f")
+                val dst = BufferedImage(1280, 720, BufferedImage.TYPE_INT_RGB)
+                val g = dst.createGraphics()
+                g.drawImage(src.getScaledInstance(1280, 720, Image.SCALE_AREA_AVERAGING), 0, 0, null)
+                g.dispose()
+                ByteArrayOutputStream().also { ImageIO.write(dst, "png", it) }.toByteArray()
             }
         }
     }
@@ -176,9 +196,32 @@ val bootAnim = tasks.register<BootAnimZip>("bootAnim") {
     frames.set(layout.projectDirectory.dir("src/bootanim"))
 }
 
+/**
+ * The debloat profiles (agent Hardening): the provisioner's profile files (`provisioner/profiles`, one JSON per family), the one list of what
+ * each projector family runs without, copied into `assets/profiles/` so a rooted wall re-applies
+ * it at every start (owner 2026-11-16: "make it automatic").
+ */
+abstract class ProfileAssets : DefaultTask() {
+    @get:InputDirectory abstract val profiles: DirectoryProperty
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun run() {
+        val out = outputDir.get().asFile.resolve("profiles")
+        out.deleteRecursively(); out.mkdirs()
+        profiles.get().asFile.listFiles().orEmpty().filter { it.isFile && it.name.endsWith(".json") }
+            .forEach { it.copyTo(out.resolve(it.name)) }
+    }
+}
+
+val profileAssets = tasks.register<ProfileAssets>("profileAssets") {
+    profiles.set(rootProject.layout.projectDirectory.dir("provisioner/profiles"))
+}
+
 androidComponents {
     onVariants { v ->
         v.sources.assets?.addGeneratedSourceDirectory(webAssets, WebAssets::outputDir)
         v.sources.assets?.addGeneratedSourceDirectory(bootAnim, BootAnimZip::outputDir)
+        v.sources.assets?.addGeneratedSourceDirectory(profileAssets, ProfileAssets::outputDir)
     }
 }

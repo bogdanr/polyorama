@@ -33,6 +33,19 @@ object Sys {
     private val SU_PATHS = listOf("/system/bin/su", "/system/xbin/su", "/vendor/xbin/su", "/sbin/su", "/debug_ramdisk/su")
     const val PRJ_INFO = "/sys/class/prj/info"
     val HY450: Boolean by lazy { File(PRJ_FAN).exists() }
+    /**
+     * A HY350 Max: the same board and firmware family as the HY450 Max ([HY450] is true on it too) with
+     * another lens. The firmware's own model name tells them apart (/oem/customer.prop: HY350MAX on p7,
+     * HY450MAX on p1-p3); `ro.product.model` and `persist.sys.device_type` do not.
+     */
+    val HY350_MAX: Boolean by lazy { HY450 && listOf("ro.miracast.name", "persist.sys.modelName").any { getprop(it).trim().startsWith("HY350", ignoreCase = true) } }
+
+    /**
+     * HY350 on the H713 (Android 11, p8; not the HY350 Max, which is an [HY450] here). A HY300 in
+     * everything but the 1080p panel and a focus motor ([FocusMotor]); the HY300 has the same motor
+     * driver, node and device tree without a motor, so only the firmware's model name tells them apart.
+     */
+    val HY350: Boolean by lazy { !HY450 && getprop("ro.product.model").equals("HY350", ignoreCase = true) }
 
     /** `bl_power` after the property switched the lamp off. */
     val BL_OFF: String get() = if (HY450) "1" else "5"

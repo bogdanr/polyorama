@@ -106,6 +106,12 @@ class ActionRunner(private val svc: AgentService) {
      */
     fun runLocal(r: Resolved, atShowMs: Long?, exempt: Boolean, who: String): Result {
         val d = r.def
+        // Ending the colour test is tidying up (a page being left, a room-wide end): a wall whose lamp
+        // is off has no test any more and must not light up for it.
+        if (d.id == Actions.COLOUR_TEST && r.values["colour"] == io.github.bogdanr.polyorama.core.colour.ColourTest.OFF && (svc.lamp.off || !svc.power.interactive)) {
+            svc.colourTest(io.github.bogdanr.polyorama.core.colour.ColourTest.OFF)
+            return Result(true, "ok")
+        }
         // Any other action is someone using the wall (lamp plan 2026-10-18): the lamp comes on first.
         if (d.kind != Kind.POWER && (svc.lamp.off || !svc.power.interactive)) {
             svc.lamp.on("action ${d.id} by $who")
@@ -192,6 +198,10 @@ class ActionRunner(private val svc: AgentService) {
                 // over apps do we fall back to the launcher's own tag (which does need it in front).
                 return if (svc.identifyHere()) Result(true, "ok")
                 else Result(false, "the launcher is not in front on this wall", conflict = true)
+            }
+            Actions.COLOUR_TEST -> {
+                return if (svc.colourTest(v.getValue("colour"))) Result(true, "ok")
+                else Result(false, "this wall may not draw over other apps", conflict = true)
             }
             Actions.GEOMETRY -> {
                 val h = HomeActivity.current ?: return Result(false, "the launcher is not in front on this wall", conflict = true)

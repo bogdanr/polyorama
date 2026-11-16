@@ -440,7 +440,7 @@ export class Scene3D {
 
   // ---- devices ----
   projectorBody(model, col, isSel) {
-    const b = new THREE.Group(), big = model === 'hy450max'
+    const b = new THREE.Group(), big = model === 'hy450max' || model === 'hy350max'
     const L = big ? 24 : 17, W = big ? 21 : 13, Ht = big ? 11 : 14
     const shell = std(big ? '#3b3d42' : '#e9e9ec', { emissive: isSel ? '#333' : '#000' })
     const box = new THREE.Mesh(new THREE.BoxGeometry(L, W, Ht), shell); box.position.x = -L / 2 + 1; b.add(box)

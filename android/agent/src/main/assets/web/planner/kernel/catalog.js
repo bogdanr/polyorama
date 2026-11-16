@@ -22,9 +22,21 @@ export const PROJECTORS = [
     digital_zoom: 0.5, // unverified: the OEM menu's "zoom" range is on the measurement list
   },
   {
-    id: 'hy450max', kind: 'projector', name: 'HY450 Max', res: [1920, 1080], throw_ratio: 1.0, offset: 100,
+    // Lens measured by tape and laser on two units, keystone off, 2026-11-15/16 (the agent's
+    // AutoKeystone.HY450 has the same figures): 0.98 from the lens's front, the picture centred on the
+    // lens axis.
+    id: 'hy450max', kind: 'projector', name: 'HY450 Max', res: [1920, 1080], throw_ratio: 0.98, offset: 0,
     lumens: { claimed: 900, estimate: 600, measured: null }, uniformity: 0.75,
-    src: { throw_ratio: 'claimed', offset: 'estimate', lumens: 'estimate (claimed 800–1100)' },
+    src: { throw_ratio: 'measured', offset: 'measured', lumens: 'estimate (claimed 800–1100)' },
+    supports_kinect: 'unknown',
+    digital_zoom: 0.5, // unverified
+  },
+  {
+    // Lens measured on one unit the same days (AutoKeystone.HY350): 1.00, centred on the lens axis.
+    // Brightness not measured: the HY450 Max's figures until it is.
+    id: 'hy350max', kind: 'projector', name: 'HY350 Max', res: [1920, 1080], throw_ratio: 1.0, offset: 0,
+    lumens: { claimed: 900, estimate: 600, measured: null }, uniformity: 0.75,
+    src: { throw_ratio: 'measured', offset: 'measured', lumens: 'estimate (taken from the HY450 Max)' },
     supports_kinect: 'unknown',
     digital_zoom: 0.5, // unverified
   },

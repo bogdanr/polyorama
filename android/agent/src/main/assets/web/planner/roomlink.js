@@ -231,7 +231,7 @@ export function wallsDiffer(doc, room) {
  * walls (same room, same furniture), spread along the wall in column order, at a typical distance.
  * Projectors the walls don't mention stay as they are.
  */
-export function followWalls(doc, room, diff) {
+export function followWalls(doc, room, diff, seed = null) {
   if (!diff.length) return doc
   const ws = walls(doc.room)
   if (!ws.length) return doc
@@ -240,8 +240,13 @@ export function followWalls(doc, room, diff) {
   const units = room.projectors || []
   let projectors = doc.projectors.slice()
   const H = doc.room.height
+  // A surface's wall: the longest one that faces that way (an L-shaped room has two "back" walls).
+  const wallOf = s => surf.reduce((best, x, i) => x === s && (best < 0 || ws[i].length > ws[best].length) ? i : best, -1)
   for (const d of diff) {
-    const u = d.now, wi = surf.indexOf(u.surface)
+    const u = d.now, wi = wallOf(u.surface)
+    // `seed(u)`: what is known about this projector already (room-auto: its own sensors): `pose`
+    // fields to start from, the picture `width` to aim for and the height `v` of its middle.
+    const sd = seed?.(u, { H, rows: new Set(units.filter(x => x.surface === u.surface).map(x => x.row)).size }) || {}
     let p = projectors.find(x => x.unit === u.unit_id)
     if (!p) p = { id: D.newId('p'), name: u.name || ('P' + u.number), unit: u.unit_id, model: 'hy300', roll: 0, gain: 1, color: projectorColor(u.number), x: 0, y: 0, height: 100, mount: 'stand', flip: false, pitch: 0, yaw: 0 }
     p = { ...p, portrait: u.rotation === 90 || u.rotation === 270 }
@@ -249,9 +254,11 @@ export function followWalls(doc, room, diff) {
     const k = Math.max(0, same.findIndex(x => x.unit_id === u.unit_id)), n = Math.max(1, same.length)
     if (wi >= 0) {
       const w = ws[wi], ni = inward(w), mid = pointAlong(w, w.length / 2)
-      p = { ...p, x: Math.round(mid.x + ni.x * 250), y: Math.round(mid.y + ni.y * 250), height: Math.min(H - 20, 100), mount: 'stand', flip: false, pitch: 0, yaw: Math.round(deg(Math.atan2(-ni.y, -ni.x))) }
-      const width = Math.min(220, (w.length - 40) / n), u0 = w.length - (w.length - width * n) / 2 - width * (k + 0.5)
-      const res = solvePose({ ...doc, projectors: [p] }, ws, p, { surface: 'w' + wi, u: u0, v: Math.min(H - 60, 150 + 120 * u.row), width })
+      p = { ...p, x: Math.round(mid.x + ni.x * 250), y: Math.round(mid.y + ni.y * 250), height: Math.min(H - 20, 100), mount: 'stand', flip: false, pitch: 0, ...sd.pose, yaw: Math.round(deg(Math.atan2(-ni.y, -ni.x))) }
+      // Side by side around the wall's middle (`pack` < 1: overlapping a little).
+      const width = Math.min(sd.width || 220, (w.length - 40) / n), u0 = w.length / 2 + width * (sd.pack || 1) * ((n - 1) / 2 - k)
+      const v = sd.v ? sd.v(width) : Math.min(H - 60, 150 + 120 * u.row)
+      const res = solvePose({ ...doc, projectors: [p] }, ws, p, { surface: 'w' + wi, u: u0, v, width })
       if (res.patch) p = { ...p, ...res.patch }
     } else {
       const hang = u.surface === 'floor', cx = doc.room.corners.reduce((a, c) => a + c.x, 0) / doc.room.corners.length, cy = doc.room.corners.reduce((a, c) => a + c.y, 0) / doc.room.corners.length

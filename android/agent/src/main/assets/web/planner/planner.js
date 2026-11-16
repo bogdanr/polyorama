@@ -19,13 +19,16 @@ import { PlanSync } from './sync.js'
 import { MatchingPanel } from './matching.js'
 import { displayDoc, authoredDoc, displayWarnings } from './identity.js'
 
-const SAVE_KEY = plannerStorageKey('doc'), HINT_KEY = 'polyorama.planner.hints'
+const SAVE_KEY = plannerStorageKey('doc'), HINT_KEY = 'polyorama.planner.hints', VIEW_KEY = 'polyorama.planner.view'
 const store = { get: k => { try { return localStorage.getItem(k) } catch (e) { return null } }, set: (k, v) => { try { localStorage.setItem(k, v) } catch (e) { /* private mode */ } } }
 const params = new URLSearchParams(location.hash.slice(1))
 // Inside the web UI (Room › Plan / Projectors / Check): the shell has the navigation, the title and
 // the language; the Planner shows the panel the shell asks for (postMessage) and no header links.
 const EMBED = new URLSearchParams(location.search).get('embed') === '1'
 const sync = new PlanSync()
+/** Unit ids of the room's projectors without a marker that were never given one (measured.js `lacking`, without loading it). */
+const unplaced = (doc, room) => !room?.projectors?.length || doc.room.corners.length < 3 || doc.settings.front == null ? []
+  : room.projectors.filter(u => u.unit_id && !(doc.settings.placed || []).includes(u.unit_id) && !doc.projectors.some(p => p.unit === u.unit_id)).map(u => u.unit_id)
 
 async function initialDoc() {
   const h = location.hash.slice(1)
@@ -78,6 +81,8 @@ function App({ init }) {
         const m = await import('./roomlink.js'), room = await m.fetchRoom()
         if (!dead) { setIdentityRoom(room); setIdentityStale(false); store.set(plannerStorageKey('identities'), JSON.stringify(room)) }
       } catch (_) { if (!dead) setIdentityStale(true) }
+      // With nothing unsaved here, the page follows the plan the projectors have (sync.js).
+      if (!dead && !liveRef.current) sync.refresh()
     }
     refresh()
     const timer = setInterval(refresh, 12000)
@@ -123,7 +128,9 @@ function App({ init }) {
   const [res, setRes] = useState(null)
   const [busy, setBusy] = useState(false)
   // Embedded in Room Setup: open on the single big 2D plan, not the half-width split. The toggle still switches.
-  const [view, setView] = useState(params.get('view') || (EMBED ? 'plan' : innerWidth < 760 ? '3d' : 'split'))
+  // The view last used comes back after a reload (it always started in 2D inside Room setup).
+  const [view, setView] = useState(params.get('view') || (['plan', '3d', 'split'].includes(store.get(VIEW_KEY)) ? store.get(VIEW_KEY) : EMBED ? 'plan' : innerWidth < 760 ? '3d' : 'split'))
+  useEffect(() => { store.set(VIEW_KEY, view) }, [view])
   const [cam, setCam] = useState('orbit')
   const [tmode, setTmode] = useState('translate')
   const [lang, setL] = useState(getLang())
@@ -176,6 +183,47 @@ function App({ init }) {
     setDoc(next)
   }, [])
   const live = useCallback(next => { liveRef.current = true; setDoc(next) }, [])
+  // A change the page made by itself (room-auto), not the person: it gives way if the plan was saved elsewhere meanwhile.
+  const autoRef = useRef(false)
+  // The projectors' plan was saved from elsewhere and replaces this page's (sync.js): no undo step, nothing to save.
+  useEffect(() => {
+    const f = e => { liveRef.current = false; setDoc(e.doc); setSel(s => s && !['projectors', 'sensors', 'obstacles', 'openings'].some(k => e.doc[k].some(x => x.id === s.id)) ? null : s) }
+    sync.addEventListener('theirs', f)
+    return () => sync.removeEventListener('theirs', f)
+  }, [])
+  // Room auto (RA3): linked projectors take their tilt and sideways angle from their own unit, once,
+  // by themselves (measured.js). One undo step; nothing while a drag is live or the saved plan conflicts.
+  const autoKey = doc.projectors.map(p => p.unit ? `${p.unit}${p.auto?.unit === p.unit ? (p.auto.tilt ? 't' : '') + (p.auto.side ? 's' : '') : ''}` : '').join(',')
+  // RA5: in the plan the projectors keep (not a plain copy of the Planner), every projector of the room
+  // that has no marker gets one by itself, in front of the wall its picture is on.
+  const lackKey = unplaced(doc, identityRoom).join(',')
+  // Picture arrangement as the projectors have it: a change there moves the projectors that are still guesses.
+  const arrKey = (identityRoom?.projectors || []).map(u => `${u.unit_id}:${u.surface}:${u.row}:${u.col}:${u.rotation}`).join(',')
+  useEffect(() => {
+    if (!identityRoom || identityStale || !/[0-9a-zA-Z]/.test(autoKey + lackKey)) return
+    let dead = false, busy = false
+    const fill = async () => {
+      if (busy || document.hidden || liveRef.current || sync.state === 'conflict') return
+      busy = true
+      try {
+        const m = await import('./measured.js'), room = identityRef.current
+        const lack = sync.state === 'local' ? [] : m.lacking(docRef.current, room)
+        const records = await m.fetchMeasured(docRef.current, room?.projectors || [], lack)
+        if (dead || liveRef.current || sync.state === 'conflict') return
+        let next = lack.length && sync.state !== 'local' ? m.placeReal(docRef.current, room, records) : docRef.current
+        if (sync.state !== 'local') next = m.followGuesses(next, room, records)
+        next = m.applyMeasured(next, records)
+        if (next !== docRef.current) { autoRef.current = true; commit(next) }
+        checkWalls()
+      } catch (_) { /* best effort */ } finally { busy = false }
+    }
+    fill()
+    const timer = setInterval(fill, 60000)
+    // The plan turns out to be the projectors' (not a plain copy) only once they answered.
+    const synced = () => { if (lackKey) fill() }
+    sync.addEventListener('change', synced)
+    return () => { dead = true; clearInterval(timer); sync.removeEventListener('change', synced) }
+  }, [autoKey, lackKey, arrKey, !!identityRoom, identityStale])
   const canvasCommit = (next, before) => commit(authoredDoc(next, docRef.current), authoredDoc(before || docRef.current, docRef.current))
   const canvasLive = next => live(authoredDoc(next, docRef.current))
   const canvasCallbacks = useRef(null); canvasCallbacks.current = { commit: canvasCommit, live: canvasLive }
@@ -215,7 +263,8 @@ function App({ init }) {
   useEffect(() => {
     const h = setTimeout(() => store.set(SAVE_KEY, JSON.stringify(D.strip(doc))), 400)
     if (firstDoc.current) firstDoc.current = false
-    else if (!liveRef.current) sync.queue(doc)
+    else if (!liveRef.current) sync.queue(doc, undefined, { auto: autoRef.current })
+    autoRef.current = false
     return () => clearTimeout(h)
   }, [doc])
 
@@ -434,7 +483,7 @@ function App({ init }) {
       <h1>${t('title')}${doc.name ? html` <span class="dim">· ${doc.name}</span>` : ''}</h1>`}
       <${SyncChip} />
       <div class="acts">
-        ${identityRoom && html`<${Btn} kind="sm" onClick=${openMatching}>${t('match_title')}<//>`}
+        ${identityRoom && (doc.projectors.some(p => !p.unit) || (identityRoom.projectors || []).some(u => !doc.projectors.some(p => p.unit === u.unit_id))) && html`<${Btn} kind="sm" onClick=${openMatching}>${t('match_title')}<//>`}
         ${onUnitOk && hasRoom && html`<${Btn} kind="pri sm" title=${t('apply_tip_short')} onClick=${openApply}>${t('apply_walls_btn')}<//>`}
         <${Btn} kind="ic" title=${t('undo') + ' (Ctrl+Z)'} disabled=${!hist.current.past.length} onClick=${undo}>↶<//>
         <${Btn} kind="ic" title=${t('redo') + ' (Ctrl+Y)'} disabled=${!hist.current.future.length} onClick=${redo}>↷<//>
@@ -509,16 +558,10 @@ function App({ init }) {
     </div>
     <aside class="panel">
       <nav class="tabs"><${Seg} value=${tab} onChange=${setTab} options=${[['room', t('tab_room')], ['devices', t('tab_devices')], ['results', html`${t('tab_results')}${nWarn ? html` <b class="wcount">${nWarn} ⚠</b>` : ''}`]]} /></nav>
-      ${differ && html`<div class="conflict differ"><b>${t('walls_differ', { n: differ.diff.length })}</b>
-        <span class="dim small">${t('walls_differ_tip', { names: differ.diff.map(x => x.name || x.unit) })}</span><a class="btn sm" href="../index.html#/room/setup?view=pictures" target="_top">${t('match_picture_link')}</a>
-        <div class="btns"><${Btn} kind="sm" onClick=${() => setDiffer(null)}>${t('walls_keep_plan')}<//>
-        <${Btn} kind="pri sm" onClick=${() => { commit(differ.mod.followWalls(docRef.current, differ.room, differ.diff)); setDiffer(null) }}>${t('walls_follow')}<//></div></div>`}
-      ${sync.state === 'conflict' && html`<div class="conflict"><b>${t('sync_conflict')}</b><span class="dim small">${t('sync_conflict_tip')}</span>
-        <div class="btns"><${Btn} kind="sm" onClick=${() => sync.keepMine(docRef.current)}>${t('sync_keep_mine')}<//>
-        <${Btn} kind="pri sm" onClick=${() => loadDoc(sync.takeTheirs(), false)}>${t('sync_take_theirs')}<//></div></div>`}
+
       <div class="scroll">
         <${MatchingPanel} activeUnit=${focusedUnit} doc=${doc} room=${identityRoom} commit=${commit} sel=${sel} setSel=${setSel} place=${placeUnit} open=${matching} setOpen=${setMatching} disabled=${sync.state === 'conflict'} stale=${identityStale}/>
-        <${SelectionPanel} identities=${identityRoom?.projectors || []} openMatching=${openMatching} doc=${doc} sel=${sel} setSel=${setSel} commit=${commit} live=${live} aim=${aim} setAim=${setAim} res=${res} openModels=${openModels} />
+        <${SelectionPanel} identities=${identityRoom?.projectors || []} differ=${differ} follow=${unit => { const x = differ?.diff.filter(d => d.unit === unit); if (x?.length) { commit(differ.mod.followWalls(docRef.current, differ.room, x)); checkWalls() } }} openMatching=${openMatching} doc=${doc} sel=${sel} setSel=${setSel} commit=${commit} live=${live} aim=${aim} setAim=${setAim} res=${res} openModels=${openModels} />
         ${tab === 'room' && html`<${RoomPanel} doc=${doc} commit=${commit} tool=${tool} setTool=${setTool} plan=${plan.current} />`}
         ${tab === 'devices' && html`<${DevicesPanel} identities=${identityRoom?.projectors || []} doc=${doc} commit=${commit} sel=${sel} setSel=${setSel} openModels=${openModels} show=${show} setShow=${setShow} live=${liveOv} />`}
         ${tab === 'results' && html`<${ResultsPanel} doc=${viewDoc} res=${viewRes} busy=${busy} validation=${viewValidation} heat=${heat} setHeat=${setHeat} scale=${scale} setSel=${setSel} commit=${canvasCommit} />`}

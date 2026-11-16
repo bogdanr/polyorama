@@ -8,9 +8,10 @@ import { usePoll } from './sensors.js'
 
 /**
  * One wall's projector while it is being placed: position (tilt sensor live: tilt, roll, a level
- * line), picture (Auto align: measured size, what it is level with; the keystone state) and, on the
- * HY450, focus (the motor, press and hold; its count is relative and resets on reboot, so it is not
- * shown) and the vendor's refocus after a move. Three blocks side by side, stacked on a phone.
+ * line), picture (Auto align: measured size, what it is level with; the keystone state) and, on a
+ * wall with a focus motor (HY450 family, HY350), focus (press and hold; its count is relative and
+ * resets on reboot, so it is not shown) and, with a camera, Auto focus and the vendor's refocus after a
+ * move. Three blocks side by side, stacked on a phone.
  */
 export function ProjectorCalib({ w, toast }) {
   const unit = w.unit_id
@@ -45,7 +46,7 @@ export function ProjectorCalib({ w, toast }) {
 
 /**
  * Room setup's "Projector settings" first group, flat (no card): the alignment state (Auto align beside
- * it only without a focus motor; else beside Auto focus), the keystone sentence as its hint, Yours/Auto, and on the HY450 a Focus row.
+ * it only without a focus motor; else beside the focus buttons), the keystone sentence as its hint, Yours/Auto, and with a focus motor a Focus row.
  * Same calls as ProjectorCalib; the level gauge already sits beside the view tabs.
  */
 export function ProjectorAlignRows({ w, alignment, toast, onDone }) {
@@ -159,14 +160,23 @@ function AlignResult({ unit, tick, flat = false, byHand = false }) {
   </div>`
 }
 
-/** Focus − / +: a tap is one step, holding repeats at the firmware's own key-repeat pace. */
+/**
+ * Focus − / +: a tap is one step, holding repeats at the firmware's own key-repeat pace; at the end of
+ * the lens's travel the repeat stops and says so. Auto focus and Refocus after moving need the
+ * projector's camera (f.autofocus null = none, the H713 HY350): not shown without it.
+ */
 function Focus({ unit, f, toast, flat = false, align = null }) {
   const timer = useRef(null)
+  const cam = f.autofocus != null
   const [auto, setAuto] = useState(f.autofocus)
   const [afBusy, setAfBusy] = useState(false), [afTick, setAfTick] = useState(0)
   useEffect(() => setAuto(f.autofocus), [f.autofocus])
   const step = async (dir, held) => {
-    try { const r = await post(on(unit, '/api/focus?' + q({ dir, held: held ? 1 : 0 }))); if (r?.error) throw new Error(r.error);  }
+    try {
+      const r = await post(on(unit, '/api/focus?' + q({ dir, held: held ? 1 : 0 }))); if (r?.error) throw new Error(r.error)
+      // Only a running hold (or a tap) says it: the steps still on their way after the first answer stay quiet.
+      if (r?.end && (timer.current || !held)) { stop(); toast(t('pj_focus_end')) }
+    }
     catch (e) { stop(); toast(e.message, true) }
   }
   const stop = () => { clearInterval(timer.current); timer.current = null }
@@ -180,7 +190,7 @@ function Focus({ unit, f, toast, flat = false, align = null }) {
     try { const r = await post(on(unit, '/api/settings?' + q({ autofocus: v ? 'true' : 'false' }))); if (r?.error) throw new Error(r.error) }
     catch (e) { setAuto(!v); toast(e.message, true) }
   }
-  const st = usePoll(on(unit, '/api/focus/auto') + '#' + afTick, 10000, true)
+  const st = usePoll(on(unit, '/api/focus/auto') + '#' + afTick, 10000, cam)
   const autoFocus = async () => {
     setAfBusy(true)
     try { const r = await post(on(unit, '/api/focus/auto')); if (r?.error) throw new Error(r.error); toast(t('pj_af_done', fmt(r.gain_pct, 1) + ' %')) }
@@ -191,15 +201,15 @@ function Focus({ unit, f, toast, flat = false, align = null }) {
   // Room setup's flat list: two label | control rows (Focus, Refocus after moving).
   if (flat) return html`<div class="psrow psfocus"><div class="pslabel"><span>${t('pj_focus')}</span><small>${t('pj_focus_hint')}${lastText ? ' · ' + lastText : ''}</small></div>
       <div class="psctl">${btn('down', '−')}${btn('up', '+')}
-        <button class="btn small pjaf" disabled=${afBusy || st?.running || st?.available === false} title=${st?.why_not || t('pj_af_hint')} onClick=${autoFocus}>
-          ${afBusy || st?.running ? t('pj_af_running') : t('pj_af')}</button>${align}</div></div>
-    <div class="psrow"><div class="pslabel"><span>${t('pj_autofocus')}</span><small>${t('note_autofocus')}</small></div><${Switch} on=${auto} label=${t('pj_autofocus')} onChange=${setAf} /></div>`
+        ${cam && html`<button class="btn small pjaf" disabled=${afBusy || st?.running || st?.available === false} title=${st?.why_not || t('pj_af_hint')} onClick=${autoFocus}>
+          ${afBusy || st?.running ? t('pj_af_running') : t('pj_af')}</button>`}${align}</div></div>
+    ${cam && html`<div class="psrow"><div class="pslabel"><span>${t('pj_autofocus')}</span><small>${t('note_autofocus')}</small></div><${Switch} on=${auto} label=${t('pj_autofocus')} onChange=${setAf} /></div>`}`
   return html`<div class="pjfocus">
     <div class="row">${btn('down', '−')}${btn('up', '+')}
-      <button class="btn small primary pjaf" disabled=${afBusy || st?.running || st?.available === false} title=${st?.why_not || t('pj_af_hint')} onClick=${autoFocus}>
-        ${afBusy || st?.running ? t('pj_af_running') : t('pj_af')}</button>${align}</div>
+      ${cam && html`<button class="btn small primary pjaf" disabled=${afBusy || st?.running || st?.available === false} title=${st?.why_not || t('pj_af_hint')} onClick=${autoFocus}>
+        ${afBusy || st?.running ? t('pj_af_running') : t('pj_af')}</button>`}${align}</div>
     ${last && !last.error && html`<p class="muted small">${t('pj_af_last', fmt(last.end, 3), last.at ? new Date(last.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '')}</p>`}
     <p class="muted small">${t('pj_focus_hint')}</p>
-    <label class="pjswitch"><span>${t('pj_autofocus')}<small class="muted">${t('note_autofocus')}</small></span><${Switch} on=${auto} label=${t('pj_autofocus')} onChange=${setAf} /></label>
+    ${cam && html`<label class="pjswitch"><span>${t('pj_autofocus')}<small class="muted">${t('note_autofocus')}</small></span><${Switch} on=${auto} label=${t('pj_autofocus')} onChange=${setAf} /></label>`}
   </div>`
 }

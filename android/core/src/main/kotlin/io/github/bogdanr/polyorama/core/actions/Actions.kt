@@ -102,6 +102,8 @@ object Actions {
     const val WAKE = "wake"
     const val STANDBY = "standby"
     const val IDENTIFY = "identify"
+    /** One plain field over the whole panel, to look at the projector itself (plan colour-test v1). */
+    const val COLOUR_TEST = "colour_test"
     /** Opens the OEM keystone/projection screen on the wall (cluster plan C5.3: corners are not written by us). */
     const val GEOMETRY = "geometry"
     const val DISPLAY = "display"
@@ -127,6 +129,8 @@ object Actions {
         ActionDef(WAKE, "act_wake", "SUN", Kind.POWER, Scope.WALL),
         ActionDef(STANDBY, "act_standby", "POWER", Kind.POWER, Scope.WALL),
         ActionDef(IDENTIFY, "card_identify", "IDENTIFY", Kind.LAUNCHER, Scope.WALL, needsAwake = true, durationMs = 6000),
+        ActionDef(COLOUR_TEST, "card_colour_test", "SUN", Kind.LAUNCHER, Scope.WALL,
+            listOf(enumParam("colour", "card_colour_test", io.github.bogdanr.polyorama.core.colour.ColourTest.OPTIONS, "colour_", 0)), needsAwake = true),
         ActionDef(GEOMETRY, "card_geometry", "KEYSTONE", Kind.LAUNCHER, Scope.WALL, needsLauncher = true),
         ActionDef(DISPLAY, "set_display", "GRID", Kind.LAUNCHER, Scope.WALL,
             listOf(enumParam("mode", "set_display", listOf("spotlight", "panorama"), "display_", 1, mapOf("mirror" to "panorama")))),

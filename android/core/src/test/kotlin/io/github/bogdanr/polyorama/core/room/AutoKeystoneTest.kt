@@ -1,6 +1,7 @@
 package io.github.bogdanr.polyorama.core.room
 
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -70,5 +71,50 @@ class AutoKeystoneTest {
         assertTrue(q.all { it.x in 0.0..1.0 && it.y in 0.0..1.0 })
         val f = AutoKeystone.implied(q, AutoKeystone.HY450)
         assertTrue(abs(f.yaw - 3.0) < 0.3 && abs(f.pitch) < 0.3, "$f")
+    }
+
+    /**
+     * The owner's tape, keystone off, 2026-11-15: lens to wall, lens height, the picture's bottom and top
+     * edges above the floor, and its width at mid-height by laser the day after (cm). The pitch is the one
+     * the edges give for a lens on its axis (the tilt sensors read 9.8°, 9.8° and 29.0°). p1 and p2 (HY450
+     * Max) hang upside down; p7 is a HY350 Max.
+     */
+    @Test fun theMeasuredLensPutsThePictureWhereTheTapeFoundIt() {
+        class Wall(val name: String, val o: AutoKeystone.Optics, val dist: Double, val lens: Double, val pitch: Double, val width: Double, val bottom: Double, val top: Double)
+        for (w in listOf(Wall("p1", AutoKeystone.HY450, 265.0, 204.0, -8.1, 273.0, 85.6, 241.0), Wall("p2", AutoKeystone.HY450, 269.0, 204.0, -8.8, 277.0, 79.5, 238.0),
+            Wall("p7", AutoKeystone.HY350, 223.0, 230.0, -28.3, 254.0, 14.5, 180.0))) {
+            val (tl, tr, br, bl) = AutoKeystone.wallQuad(w.pitch, 0.0, 0.0, w.o)
+            val top = w.lens + w.dist * (tl.y + tr.y) / 2; val bottom = w.lens + w.dist * (bl.y + br.y) / 2
+            val width = w.dist * ((tr.x + br.x) / 2 - (tl.x + bl.x) / 2)
+            println("${w.name}: edges %.1f..%.1f (tape %.1f..%.1f), width %.1f (laser %.1f)".format(bottom, top, w.bottom, w.top, width, w.width))
+            assertTrue(abs(top - w.top) < 2 && abs(bottom - w.bottom) < 2, "${w.name}: edges $bottom..$top, tape ${w.bottom}..${w.top}")
+            // p7: 5 cm wider than the laser if its line was halfway up the wall picture, 1 cm if on the picture's own middle line.
+            assertTrue(abs(width - w.width) < (if (w.name == "p7") 6 else 2), "${w.name}: width $width, laser ${w.width}")
+        }
+    }
+
+    /**
+     * Auto align on a wall with only the projector's camera (room-auto RA2): pitch and roll from the tilt
+     * sensor, the sideways angle from the camera. The three taped walls (2026-11-15): what each sensor read,
+     * and where the tape put the lens. The picture those corners give must be square on the real wall. What
+     * the camera's own pitch gave before is far off on the same walls.
+     */
+    @Test fun tiltPitchAndCameraYawSquareTheTapedWalls() {
+        class Wall(val name: String, val o: AutoKeystone.Optics, val sensorPitch: Double, val cameraPitch: Double, val cameraYaw: Double, val truePitch: Double, val trueYaw: Double)
+        fun lean(w: Wall, pitch: Double, yaw: Double): Double {
+            val o = w.o
+            val q = assertNotNull(AutoKeystone.cornersFacing(pitch, yaw, o), w.name)
+            val h = Homography.square(AutoKeystone.wallQuad(w.truePitch, 0.0, w.trueYaw, o))
+            val (tl, tr, br, bl) = q.map { h.map(it.x, it.y) }
+            fun deg(dy: Double, dx: Double) = abs(Math.toDegrees(atan2(dy, dx)))
+            // Top and bottom edges off level, left and right edges off plumb: the worst of the four.
+            return maxOf(deg(tr.y - tl.y, tr.x - tl.x), deg(br.y - bl.y, br.x - bl.x), deg(tl.x - bl.x, tl.y - bl.y), deg(tr.x - br.x, tr.y - br.y))
+        }
+        for (w in listOf(Wall("p1", AutoKeystone.HY450, -9.8, -15.0, 1.5, -8.35, 1.5), Wall("p2", AutoKeystone.HY450, -9.9, -4.7, -1.6, -9.05, -1.8), Wall("p7", AutoKeystone.HY350, -28.7, -26.9, 0.3, -28.55, 0.2))) {
+            val now = lean(w, w.sensorPitch, w.cameraYaw); val before = lean(w, w.cameraPitch, w.cameraYaw)
+            println("${w.name}: worst edge %.2f° off (camera pitch: %.2f°)".format(now, before))
+            assertTrue(now < 1.0, "${w.name}: $now")
+            assertTrue(now <= before + 0.05, "${w.name}: $now, camera pitch $before")
+        }
     }
 }

@@ -168,6 +168,7 @@ class Lamp(private val svc: AgentService) {
         reason = "off: $why"
         darken()
         WallScreen.lamp(false)
+        ColourTestOverlay.hide() // a test field must not be what the wall shows when the lamp comes back
         poke.offer(Unit)
         return note("lamp off ($why) after ${offSinceMs - t0} ms")
     }

@@ -76,6 +76,7 @@
     {"package": "com.plexapp.android", "reason": "Plex client"},
     {"package": "com.htc.storeos", "reason": "vendor app store"},
     {"package": "com.htc.htcotaupdate", "reason": "vendor OTA (we update through the agent)"},
+    {"package": "android.rockchip.update.service", "reason": "Rockchip updater left in a system image of an Allwinner board (system uid; factory LAN endpoint)"},
     {"package": "com.softwinner.update", "reason": "vendor updater"},
     {"package": "com.htc.hyk_test", "reason": "factory test app"},
     {"package": "com.softwinner.agingdragonbox", "reason": "factory burn-in test"},

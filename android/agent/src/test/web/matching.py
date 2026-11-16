@@ -87,17 +87,20 @@ def main():
                 c.call('Input.dispatchMouseEvent',dict(type=typ,x=pt['x'],y=pt['y'],button='left',clickCount=1))
         c.pump(.5)
         check('tap places one linked marker without moving others',js("window.__planner.doc().projectors.length === 4 && window.__planner.doc().projectors[3].unit === 'u1' && window.__planner.doc().projectors[0].x === 250"))
-        # Real conflict response: do not overwrite remote plan or accept more identity edits.
+        # A plan saved from elsewhere meanwhile (409): nobody is asked whose copy wins (it was a "Changed
+        # elsewhere" notice with two buttons); a change made by hand a moment ago is saved over it.
         original_post=mockunit.Unit.do_POST
+        rejected=[]
         def reject_plan(self):
-            if '/api/room/plan' in self.path:
+            if '/api/room/plan' in self.path and not rejected:
+                rejected.append(1)
+                self.rfile.read(int(self.headers.get('Content-Length') or 0))
                 return self._json(mockunit.Unit.state['/api/room/plan'],409)
             return original_post(self)
         mockunit.Unit.do_POST=reject_plan
         choose(1,'m1'); button(1,'Match marker')
-        check('save conflict blocks further matching',c.wait_for("document.querySelector('.syncchip.conflict') && [...document.querySelectorAll('.matchrow select')].every(s=>s.disabled)",8))
+        check('a save that meets a newer plan asks nothing and goes through',c.wait_for("document.querySelector('.syncchip.saved') && !document.querySelector('.conflict')",8) and bool(rejected))
         mockunit.Unit.do_POST=original_post
-        js("[...document.querySelectorAll('.conflict button')].find(b=>b.textContent.trim()==='Take theirs')?.click()")
         c.pump(.5)
         # Embedded editor: both directions share selection, including refreshed identity data.
         c.open(base+'/#/room/setup?view=physical&unit=u3',1280,1000)
