@@ -28,9 +28,10 @@ class TelemetryTest {
         assertEquals(TempAlarm.Level.WARN, a.update(80_000))
         assertEquals(TempAlarm.Level.WARN, a.update(77_500)) // inside the 3 °C band
         assertEquals(TempAlarm.Level.OK, a.update(77_000))
-        assertEquals(TempAlarm.Level.CRITICAL, a.update(86_000))
-        assertEquals(TempAlarm.Level.CRITICAL, a.update(83_000))
-        assertEquals(TempAlarm.Level.WARN, a.update(82_000))
+        assertEquals(TempAlarm.Level.WARN, a.update(86_000)) // a dark wall's normal peak: not critical
+        assertEquals(TempAlarm.Level.CRITICAL, a.update(90_000))
+        assertEquals(TempAlarm.Level.CRITICAL, a.update(88_000))
+        assertEquals(TempAlarm.Level.WARN, a.update(87_000))
         assertEquals(TempAlarm.Level.WARN, a.update(-1)) // bad reading: unchanged
         assertEquals(TempAlarm.Level.OK, a.update(60_000))
     }

@@ -7,7 +7,8 @@ package io.github.bogdanr.polyorama.core.telemetry
  */
 class TempAlarm(
     var warnMc: Int = 80_000,
-    var critMc: Int = 85_000,
+    /** 90 °C since 2026-11-16 (owner; was 85): a dark HY300-family wall sits at 85-86 °C after a lit session, which is normal. */
+    var critMc: Int = 90_000,
     val hysteresisMc: Int = 3_000,
 ) {
     enum class Level { OK, WARN, CRITICAL }

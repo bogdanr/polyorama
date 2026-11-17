@@ -14,7 +14,6 @@ import io.github.bogdanr.polyorama.core.video.VideoFit
 import io.github.bogdanr.polyorama.core.video.VideoLook
 import io.github.bogdanr.polyorama.core.video.VideoPresets
 import io.github.bogdanr.polyorama.core.video.VideoTiming
-import kotlin.math.floor
 
 /**
  * The `video` scene (plan `2026-10-19-polyorama-curtain-shadows-v1`, Part B0): the ambient video
@@ -51,8 +50,6 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
      */
     private var snapT0 = Long.MIN_VALUE
     private var lastT = 0.0
-    private var lastLoop = -1
-    private var freeze = 0f
     private var audio: MediaPlayer? = null
     private var audioFile: String? = null
     private var diag = 0
@@ -80,7 +77,6 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
         if (s.t0Ms != snapT0) {
             snapT0 = s.t0Ms
             t0 = -1.0
-            lastLoop = -1
         }
         // The show clock can jump backwards (a ClockSync re-sync, a scene restarted under a new
         // t0Ms that arrived in the same frame). A t0 ahead of tS pins elapsed at 0 forever, which
@@ -95,21 +91,14 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
             return 0
         }
 
-        // Loop wrap: the frozen last frame fades out over the new stream (VideoTiming.freezeAlpha).
-        val loopIdx = if (len > 0.0) floor(elapsed / len).toInt() else 0
-        if (loopIdx != lastLoop) {
-            lastLoop = loopIdx
-            if (c.loop == LoopMode.FREEZE && c.look.fadeS > 0.0) freeze = 1f
-        }
-        val since = VideoTiming.sinceLoopS(elapsed, c, durS)
-        // Capture the last frame just before the wrap, while the wall still shows it.
-        if (len > 0.0 && c.loop == LoopMode.FREEZE && since > len - 0.6) gl.capture(w, h)
-
-        gl.play(VideoLibrary.path(ctx, c.file), c, durS)
+        gl.play(ctx, VideoLibrary.source(ctx, c.file), c, durS)
         gl.update()
 
         val look = effectiveLook(c, s)
-        val alpha = (VideoTiming.revealAlpha(elapsed, c, durS) * (1.0 - freeze)).toFloat()
+        // A loop (and a clip played once) fades up from black after the in-point and down to black
+        // before the out-point, by where the decoder is: the clip's clock runs ahead of the picture
+        // by every restart. A cut loop only fades in when the clip first starts.
+        val alpha = (if (c.loop == LoopMode.CUT) VideoTiming.revealAlpha(elapsed, c, durS) else VideoTiming.fadeAlpha(gl.shownS, c, durS)).toFloat()
         val quad = VideoFit.quad(c.crop.aspect(srcW, srcH), w.toDouble() / h.toDouble(), c.placement)
         if (diag++ == 0) AgentLog.add(
             "video: play ${c.file} ${srcW}x${srcH} dur=%.1f loop=${c.loop}".format(durS))
@@ -120,11 +109,6 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
             u1 = c.crop.x1.toFloat(), v1 = c.crop.y1.toFloat(),
             look = look, alpha = alpha,
         )
-        if (freeze > 0f) {
-            gl.drawFreeze(freeze)
-            val f = c.look.fadeS
-            freeze = if (f > 0.0) (freeze - (dt / f).toFloat()).coerceAtLeast(0f) else 0f
-        }
         return 1
     }
 
@@ -134,10 +118,10 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
         if (loadedGen == VideoLibrary.generation) return
         loadedGen = VideoLibrary.generation
         // Adult lock plan v3: while locked, 18+ clips don't exist for the player.
-        book = VideoLibrary.readBook(ctx).playable(::playable) ?: VideoBook.EMPTY
+        book = VideoEdits.apply(VideoLibrary.readBook(ctx)).playable(::playable) ?: VideoBook.EMPTY
         val cur = book.current()
-        // An edit from the web UI (crop, in/out, look, placement) rewrites the book but keeps the
-        // same file: take the new clip object without restarting the clock, or the wall would keep
+        // An edit from the web UI keeps the same file (the clip's shared edit changed in the
+        // document, or its placement in the book): take the new clip object without restarting the clock, or the wall would keep
         // playing the stale look until the scene was restarted.
         if (cur == null) {
             if (clip != null) pick(null, null)
@@ -154,19 +138,21 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
         val next = moved?.current()
         if (next == null) {
             clip = null
+            VideoCache.playing = null
             gl.stop()
             stopAudio()
             return
         }
         book = moved
         clip = next
+        // A clip from another projector streams; cache it here while there is room.
+        VideoCache.playing = next.file
+        if (VideoLibrary.file(ctx, next.file) == null) VideoFetch.fill(ctx, next.file) else VideoCache.markPlayed(ctx, next.file)
         durS = VideoLibrary.duration(ctx, next.file)
         val size = VideoLibrary.size(ctx, next.file)
         srcW = size.first
         srcH = size.second
         t0 = -1.0
-        lastLoop = -1
-        freeze = 0f
         startAudio(next, s)
     }
 
@@ -211,12 +197,13 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
     private fun startAudio(c: VideoClip, s: SceneSnap?) {
         val level = s?.def?.let { it.option(s.params, "sound") } ?: "off"
         if (!c.audio || level == "off") { stopAudio(); return }
-        val path = VideoLibrary.path(ctx, c.file)
+        val src = VideoLibrary.source(ctx, c.file)
+        val path = c.file
         if (path == audioFile && audio?.isPlaying == true) return
         stopAudio()
         try {
             val mp = MediaPlayer()
-            mp.setDataSource(path)
+            if (src.path != null) mp.setDataSource(src.path) else mp.setDataSource(VideoStream(ctx, c.file))
             mp.setVolume(if (level == "normal") 0.9f else 0.45f, if (level == "normal") 0.9f else 0.45f)
             mp.isLooping = c.loop != LoopMode.OFF
             mp.setOnPreparedListener { p ->
@@ -247,7 +234,7 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
         audioFile = null
     }
 
-    /** The GL target size, for the freeze capture (the renderer sets it before every draw). */
+    /** The GL target size (the renderer sets it before every draw). */
     @Suppress("unused")
     private fun targetW() = Gl.targetW
 }

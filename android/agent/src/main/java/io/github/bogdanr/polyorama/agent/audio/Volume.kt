@@ -28,7 +28,7 @@ import kotlin.math.roundToInt
  * remote's volume keys go through the cluster remote like any key ([io.github.bogdanr.polyorama.agent.gamepad.PadKeys]
  * takes them over any app), so one press heard by three projectors is one step, applied by the
  * active wall and on every wall within a datagram. Each projector plays it plus its own trim
- * (`volume_trim`, unit setting) on Android's media stream, and shows [VolumeOverlay].
+ * (`volume_trim`, unit setting) on Android's media stream; the active wall shows [VolumeOverlay].
  *
  * The state is the authority; the cluster setting `volume` is its saved copy: the projector that
  * made a change writes it [SAVE_MS] after the last press, and a fresh room starts from it. A
@@ -124,8 +124,8 @@ object Volume {
         val first = !room.known
         room = v
         apply(svc, v)
-        // A press or a web/HA change shows on every wall; a seed or an old state arriving does not.
-        if (v.tMs > 0 && svc.showMs() - v.tMs < 3_000) {
+        // A press or a web/HA change shows on the room's main wall (every wall plays it); a seed or an old state arriving does not.
+        if (v.tMs > 0 && svc.showMs() - v.tMs < 3_000 && shows(svc)) {
             if (VolumeOverlay.can(svc)) VolumeOverlay.show(svc, v.level, v.muted)
             else am(svc).adjustStreamVolume(STREAM, AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
         }
@@ -133,6 +133,12 @@ object Volume {
         if (s.writer == svc.cluster.prefs.wall && v.tMs > 0) { main.removeCallbacks(save); main.postDelayed(save, SAVE_MS) }
         if (!first) Events.publish("settings", Json.write(Json.obj("keys" to listOf("volume"), "scope" to "cluster", "volume" to v.level, "muted" to v.muted)))
     }
+
+    /**
+     * Whether the room's volume shows on this wall (owner 2026-11-17: "only on the main screen"; it was on every
+     * wall at once): on the wall the remote commands, the one the menu opens on. A wall by itself is that wall.
+     */
+    private fun shows(svc: AgentService): Boolean = svc.cluster.view().active.let { it < 0 || it == svc.cluster.prefs.wall }
 
     private val save = Runnable {
         val svc = AgentService.instance ?: return@Runnable

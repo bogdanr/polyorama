@@ -8,6 +8,7 @@ import android.os.SystemClock
 import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.agent.AgentService
 import io.github.bogdanr.polyorama.agent.R
+import io.github.bogdanr.polyorama.agent.launcher.Peers
 import io.github.bogdanr.polyorama.agent.scene.vms.BassPicture
 import io.github.bogdanr.polyorama.agent.scene.vms.VmsFeed
 import io.github.bogdanr.polyorama.core.vms.BassParam
@@ -46,6 +47,8 @@ object VmsHost : VmsFeed {
     private const val PUMP_MS = 15L
     /** How often the other walls' addresses are looked up. */
     private const val PEERS_MS = 2000L
+    /** How long another wall has to say whether it runs the instrument ([elsewhere]). */
+    private const val ELSEWHERE_MS = 1200
 
     private val port = object : SynthPort {
         override fun send(wire: String) { Synth.send(wire) }
@@ -195,10 +198,13 @@ object VmsHost : VmsFeed {
      * while the walls have not settled who it is: ask again), the link's port and its key. With those the phone
      * speaks to the host directly. `members` and `relayed` are for whoever looks into a link that misbehaves: how many
      * devices this wall, as host, sends to, and how many of their actions it has done.
+     *
+     * A wall that does not run it itself answers for the room ([elsewhere]), unless it is another wall that asks
+     * ([ask] false: `here=1`), so the question goes one wall far and no further.
      */
-    fun join(): Array<Pair<String, Any?>> {
+    fun join(ask: Boolean = true): Array<Pair<String, Any?>> {
         val l = link
-        if (!running || l == null) return arrayOf("running" to false)
+        if (!running || l == null) return (if (ask) elsewhere() else null) ?: arrayOf("running" to false)
         val host = when (l.role) {
             VmsLink.Role.HOST -> ""
             VmsLink.Role.MIRROR -> (l.hostAddr as? InetSocketAddress)?.address?.hostAddress
@@ -208,6 +214,35 @@ object VmsHost : VmsFeed {
         return arrayOf("running" to true, "host" to host, "port" to VmsLink.PORT, "role" to l.role.name.lowercase(), "output" to OUTPUTS[rank.coerceIn(0, VmsLink.BEST)],
             "members" to l.members, "relayed" to l.relayed,
             "key" to VmsLink.key(svc.store.identity.secret.toByteArray()).joinToString("") { "%02x".format(it) })
+    }
+
+    /** The wall of this room that last said it runs VMS-1: the first to be asked. */
+    @Volatile private var playsAt: String? = null
+
+    /**
+     * VMS-1 as the room's other walls run it, for a wall that does not: one whose lamp is off draws no picture, so
+     * its engine and its link never start, and a phone paired with it was told `running: false` for as long as it
+     * asked (it stayed silent and what was done on it reached no wall). The first wall that runs it answers; its
+     * "this very wall" is that wall's address here. Null = none does.
+     */
+    private fun elsewhere(): Array<Pair<String, Any?>>? {
+        val svc = AgentService.instance ?: return null
+        val room = svc.room.myRoom()
+        val walls = svc.store.others().filter { it.room == room && svc.store.online(it.unitId) }.mapNotNull { svc.store.addrOf(it.unitId) }
+        for (addr in walls.sortedBy { it != playsAt }) {
+            val res = Peers.request(addr, "POST", "/api/vms/join?here=1", ELSEWHERE_MS, ByteArray(0))
+            if (!res.ok) continue
+            val j = try { org.json.JSONObject(res.text) } catch (e: Exception) { continue }
+            if (!j.optBoolean("running")) continue
+            if (addr != playsAt) AgentLog.add("vms: not up on this wall; a phone is sent to the room's instrument at ${addr.substringBefore(':')}")
+            playsAt = addr
+            val host: String? = if (j.isNull("host")) null else j.optString("host").ifEmpty { addr.substringBefore(':') }
+            return arrayOf("running" to true, "host" to host, "port" to j.optInt("port", VmsLink.PORT), "role" to "away", "output" to j.optString("output"),
+                "members" to j.optInt("members"), "relayed" to j.optInt("relayed"),
+                "key" to VmsLink.key(svc.store.identity.secret.toByteArray()).joinToString("") { "%02x".format(it) })
+        }
+        playsAt = null
+        return null
     }
 
     override fun place(index: Int, count: Int) { val p = demoPlace; if (p != null) vms.place(p.first, p.second) else vms.place(index, count) }

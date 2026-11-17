@@ -35,7 +35,7 @@ export function ProjectorPicker({ cluster, unit, pick }) {
 }
 
 /** Accessible modal shared by content details and workspace confirmations. */
-export function Dialog({ title, onClose, children, className = '' }) {
+export function Dialog({ title, onClose, children, className = '', actions }) {
   const ref = useRef(null)
   useLayoutEffect(() => {
     const previous = document.activeElement, el = ref.current
@@ -56,7 +56,7 @@ export function Dialog({ title, onClose, children, className = '' }) {
   }, [])
   return html`<div class="sheet" onClick=${e => { if (e.target === e.currentTarget) onClose() }}>
     <section class=${'panel contentdialog ' + className} role="dialog" aria-modal="true" aria-label=${title} ref=${ref} tabindex="-1">
-      <header class="hd"><h2>${title}</h2><button class="btn small" aria-label=${t('ux_close')} onClick=${onClose}>×</button></header>
+      <header class="hd"><h2>${title}</h2>${actions && html`<div class="hdactions">${actions}</div>`}<button class="btn small" aria-label=${t('ux_close')} onClick=${onClose}>×</button></header>
       <div class="dialogbody">${children}</div>
     </section></div>`
 }

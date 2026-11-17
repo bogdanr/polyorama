@@ -94,6 +94,7 @@ object Tiles {
                     "moon" -> Triple(Icon.MOON, R.string.scene_moon, R.string.item_moon_hint)
                     "gallery" -> Triple(Icon.FRAME, R.string.scene_gallery, R.string.item_gallery_hint)
                     Catalog.ARCHEOLOGY -> Triple(Icon.AMPHORA, R.string.scene_archeology, R.string.item_archeology_hint)
+                    "solids" -> Triple(Icon.GRID, R.string.scene_solids, R.string.item_solids_hint)
                     Catalog.ENTITY -> Triple(Icon.ENTITY, R.string.item_entity, R.string.item_entity_hint)
                     "jungle" -> Triple(Icon.WAVES, R.string.scene_jungle, R.string.item_jungle_hint)
                     Catalog.INSTRUMENT -> Triple(Icon.PULSE, R.string.instrument_title, R.string.instrument_card_hint)

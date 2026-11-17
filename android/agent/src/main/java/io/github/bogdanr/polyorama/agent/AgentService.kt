@@ -426,6 +426,8 @@ class AgentService : Service() {
         store.followOwnNumber(show = false)
         store.start()
         bootMark("store.start()")
+        // Each clip's edit is the room's: read before the player or the API shows a playlist.
+        io.github.bogdanr.polyorama.agent.video.VideoEdits.start(this)
         // Mood packs: the registry first (scene lists, state, actions see installed moods), the
         // GL lab only on first use (its EGL context is made lazily).
         io.github.bogdanr.polyorama.agent.mood.MoodLab.start(applicationContext)
@@ -516,6 +518,7 @@ class AgentService : Service() {
         HY450Radio.start(this) // snappy plan v1: Bluetooth-remote apps off, once per start (HY450, root only if needed)
         ColourTestOverlay.onKey = ::colourKey
         ColourMatch.start(this) // this projector's colour correction back on the wall (root only; nothing to do at 100, 100, 100)
+        DarkCpu.start(this) // lowest CPU speed while the lamp is off (root only)
         Hardening.start(this) // silent root, the family's debloat profile, factory backdoors off (every start, root only)
         WifiJoin.start(this) // a network saved as WPA3 only also reaches WPA2-only access points (Android 11, root only)
         bootMark("audio.LowLatencyAudio.start(this)")

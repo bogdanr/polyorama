@@ -89,7 +89,7 @@ class UnitSettings(private val svc: AgentService) {
 
     private fun applyAlarm() {
         val w = effective("alarm_warn_c")?.toIntOrNull() ?: 80
-        val c = effective("alarm_crit_c")?.toIntOrNull() ?: 85
+        val c = effective("alarm_crit_c")?.toIntOrNull() ?: 90
         if (!svc.telemetry.setThresholds(w, c)) AgentLog.add("alarm: ignored thresholds warn $w crit $c")
     }
 

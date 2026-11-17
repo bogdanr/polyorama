@@ -391,11 +391,49 @@ object Scenes {
      */
     val VMS = SceneDef("vms", Section.PLAY, emptyList())
 
+    /**
+     * The test card for red-blue glasses (plan stereo-test-card v1): what this room, its projectors
+     * and a pair of glasses can do in 3D. Not in any menu: it starts by id (`POST /api/scene?id=stereo`)
+     * and every wall shows the same page, each with its own hidden numbers.
+     *
+     * `page`: filters (which colours each lens lets through), order (which eye has the red lens),
+     * numbers (digits hidden in random dots at ten depths). `eyes` and `colour` describe the glasses,
+     * `viewer` whose eyes (their distance apart), `answers` shows the hidden digits.
+     */
+    val STEREO = SceneDef("stereo", Section.EXPLORE, listOf(
+        Setting("page", listOf("glasses", "levels", "lines", "depth", "pendulum", "shapes", "secret", "glitter", "filters", "order", "numbers", "answers"), default = 0),
+        // From eyes to line: what the owner's pair needs, picked by him on the pages of numbered rings.
+        Setting("eyes", listOf("red_left", "red_right"), default = 1),
+        Setting("colour", listOf("cyan", "blue", "green"), default = 1),
+        Setting("red", listOf("20", "30", "40", "50", "60", "80", "100"), default = 4),
+        Setting("other", listOf("20", "30", "40", "50", "60", "80", "100"), default = 5),
+        Setting("line", listOf("3", "6", "12", "20", "32"), default = 3),
+        Setting("viewer", listOf("adult", "child"), default = 0),
+    ))
+
+    /**
+     * Solids (plan stereo-test-card v1, after the owner's session of 2026-11-16): shapes drawn in
+     * lines, half in front of the wall and half behind it, for red-blue glasses; "Anaglyph" in the
+     * menu. `shape`: all of them, every wall another one, changing one wall at a time
+     * ([io.github.bogdanr.polyorama.core.stereo.StereoRota]), or one that stays: the four-dimensional
+     * cube, a gyroscope of three rings, a knot whose line draws itself, a pyramid,
+     * a Möbius band, the solid of twelve pentagons, a line that never repeats, a doughnut of
+     * rings. `eyes`, `colour`, `red`, `other`: the pair of glasses, as picked on the test card
+     * (scene `stereo`), same options and defaults.
+     */
+    val SOLIDS = SceneDef("solids", Section.EXPLORE, listOf(
+        Setting("shape", listOf("all", "tesseract", "gyroscope", "knot", "pyramid", "moebius", "dodecahedron", "endless", "doughnut", "icosahedron"), default = 0),
+        Setting("eyes", listOf("red_left", "red_right"), default = 1),
+        Setting("colour", listOf("cyan", "blue", "green"), default = 1),
+        Setting("red", listOf("20", "30", "40", "50", "60", "80", "100"), default = 4),
+        Setting("other", listOf("20", "30", "40", "50", "60", "80", "100"), default = 5),
+    ))
+
     /** Scenes that start by id and are in no list yet. */
-    private val unlisted = listOf(VMS)
+    private val unlisted = listOf(VMS, STEREO)
 
     /** The scenes compiled into this APK. */
-    val builtIn = listOf(GHOSTS, CEMETERY, SUN, MOON, GALLERY, VIDEO, MUSIC, CONSTELLATION, JUNGLE, VARMINTS, TRAVELLERS, ARCHEOLOGY)
+    val builtIn = listOf(GHOSTS, CEMETERY, SUN, MOON, GALLERY, VIDEO, MUSIC, CONSTELLATION, JUNGLE, VARMINTS, TRAVELLERS, ARCHEOLOGY, SOLIDS)
 
     /** Built-in scenes, then the installed moods (content packs v5): new ones appear everywhere by themselves. */
     val all: List<SceneDef> get() = builtIn + io.github.bogdanr.polyorama.core.mood.MoodRegistry.scenes()

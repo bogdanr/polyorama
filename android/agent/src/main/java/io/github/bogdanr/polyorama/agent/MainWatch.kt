@@ -16,6 +16,8 @@ object MainWatch {
     /** One ping in flight at a time, the next [PING_MS] after the answer (snappy plan v1: 10 a second). */
     private const val PING_MS = 100L
     private const val TICK_MS = 50L
+    /** In the dark pause (lamp off, fan stopped: every wake-up is heat) one ping a second is enough. */
+    private const val DARK_TICK_MS = 1_000L
     /** Sample the main thread's stack once a ping waits this long, record the stall from [RECORD_MS]. */
     private const val SAMPLE_MS = 150L
     private const val RECORD_MS = 200L
@@ -47,7 +49,7 @@ object MainWatch {
                             if (len >= STALL_MS && (!reported || len >= REPORT_MS)) report(len, seen, ongoing = false)
                             sampling = false
                         }
-                        if (now - answeredAt >= PING_MS) { postedAt = now; pending = true; main.post(ping) }
+                        if (now - answeredAt >= (if (Dark.on) DARK_TICK_MS else PING_MS)) { postedAt = now; pending = true; main.post(ping) }
                     } else {
                         val quiet = now - postedAt
                         if (quiet >= SAMPLE_MS) {
@@ -57,7 +59,8 @@ object MainWatch {
                             if (!reported && quiet >= REPORT_MS) { report(quiet, seen, ongoing = true); reported = true }
                         }
                     }
-                    Thread.sleep(TICK_MS)
+                    // Stuck in the dark: sample at the normal pace, or the stall would have one sample a second.
+                    Thread.sleep(if (Dark.on && !pending) DARK_TICK_MS else TICK_MS)
                 } catch (_: InterruptedException) {
                     return@Thread
                 } catch (_: Throwable) {

@@ -1,7 +1,7 @@
 """A pretend projector for the web UI tests (one-app plan): the API answers a two-wall home needs to
 draw every page. Not a simulator: edits are accepted and change only what the tests look at
 (the room plan, presets). Stdlib only."""
-import http.server, json, threading, time, urllib.parse, base64
+import http.server, json, os, threading, time, urllib.parse, base64
 
 ROOM = {
     'rev': 3, 'encoded': 'v1;main', 'configured': True, 'room_id': 'main', 'room_name': 'Living room',
@@ -85,7 +85,15 @@ FIX['/api/music'] = {'visuals': [{'file': 'river.milk', 'title': 'River', 'mood'
 def video_fixture(file, extra):
     def clip(name):
         return {'file': name, 'name': name[:-4], 'title': name[:-4].replace('-', ' ').title(), 'duration': 120, 'start': 0, 'end': 0, 'loop': 'off', 'audio': False, 'width': 1920, 'height': 1080, 'crop': {'x0': 0, 'y0': 0, 'x1': 1, 'y1': 1}, 'look': {'desaturate': 0, 'contrast': 1, 'brightness': 1, 'gamma': 1, 'tint': 0, 'threshold': 0, 'vignette': 0, 'fade': 1}, 'placement': {'scale': 1}}
-    return {'clips': [clip(file)], 'files': [dict(clip(n), bytes=24000000) for n in [file, extra]], 'running': False, 'index': 0, 'shuffle': False, 'gap': 0}
+    return {'clips': [clip(file)], 'files': [dict(clip(n), bytes=24000000) for n in [file, extra]], 'running': False, 'index': 0, 'shuffle': False, 'gap': 0, 'edits_v': 1}
+
+# The clip the editor's player loads: 4 s of 160x90 VP8, a keyframe every second
+# (ffmpeg -f lavfi -i testsrc2=size=160x90:rate=15:duration=4 -c:v libvpx -b:v 60k -g 15 -an clip.webm).
+CLIP = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'clip.webm'), 'rb').read()
+# Its filmstrip, 60 tiles, 10 across (ffmpeg -i clip.webm -vf fps=15,scale=160:90,tile=10x6 -frames:v 1 -q:v 6 strip.jpg).
+STRIP = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'strip.jpg'), 'rb').read()
+EDIT0 = {'start': 0, 'end': 0, 'loop': 'freeze', 'audio': False, 'title': '', 'crop': {'x0': 0, 'y0': 0, 'x1': 1, 'y1': 1},
+         'look': {'desaturate': 0, 'contrast': 1, 'brightness': 1, 'gamma': 1, 'tint': 0, 'threshold': 0, 'invert': False, 'vignette': 0, 'fade': 0}}
 
 MEDIA = {'u1': video_fixture('forest-light.mp4', 'ocean-drift.mp4'), 'u2': video_fixture('night-sky.mp4', 'soft-rain.mp4')}
 FIX['/api/video'] = MEDIA['u1']
@@ -125,6 +133,7 @@ FIX['/api/audio/room'] = SOUND
 
 class Unit(http.server.BaseHTTPRequestHandler):
     state = {}
+    room_video_calls = 0
 
     def log_message(self, *a):
         pass
@@ -168,6 +177,32 @@ class Unit(http.server.BaseHTTPRequestHandler):
             for w in d.get(key,[]):
                 w['name'] = Unit.member_names.get(w['unit_id'],w['name']); w['room'] = Unit.member_rooms.get(w['unit_id'],w['room'])
             return self._json(d)
+        if p == '/api/video/room':
+            Unit.room_video_calls += 1
+            walls = {}
+            for u, free in (('u1', 4096), ('u2', 512)):
+                v = Unit.media.get(u, {})
+                walls[u] = ({'error': v['error']} if v.get('error') else {'data': v}) | {'storage': {'total_mb': 8192, 'free_mb': free}}
+            edits = [dict(e, file=f) for f, e in sorted(Unit.edits.items())]
+            return self._json({'walls': walls, 'edits': edits, 'scene': Unit.scene})
+        if p == '/api/video/file':
+            # The clip itself, with the byte range a player asks for.
+            name = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('name', [''])[0]
+            data = b'not a video at all' * 64 if Unit.video_broken == name else CLIP
+            a, b = 0, len(data) - 1
+            rng = self.headers.get('Range')
+            if rng and rng.startswith('bytes='):
+                x, _, y = rng[6:].partition('-')
+                a = int(x) if x else max(0, len(data) - int(y)); b = min(int(y), len(data) - 1) if x and y else len(data) - 1
+            Unit.file_reads.append((self.path, rng))
+            self.send_response(206 if rng else 200)
+            self.send_header('Content-Type', 'video/mp4'); self.send_header('Accept-Ranges', 'bytes')
+            self.send_header('Content-Length', str(b - a + 1))
+            if rng: self.send_header('Content-Range', f'bytes {a}-{b}/{len(data)}')
+            self.end_headers(); self.wfile.write(data[a:b + 1]); return
+        if p == '/api/video/strip':
+            if Unit.strip_making: return self._json({'making': True, 'done': 12, 'of': 60}, 202)
+            self.send_response(200); self.send_header('Content-Type', 'image/jpeg'); self.send_header('Content-Length', str(len(STRIP))); self.end_headers(); self.wfile.write(STRIP); return
         if p == '/api/video':
             value = Unit.media.get(unit, {})
             return self._json(value, 409 if value.get('error') else 200)
@@ -230,6 +265,26 @@ class Unit(http.server.BaseHTTPRequestHandler):
             action = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('action', [''])[0]
             Unit.game_open[(unit, p)] = action != 'close'
             return self._json({'ok': True})
+        if p == '/api/video/edit':
+            # A clip's edit for every projector: not a projector's playlist entry.
+            if Unit.video_error: return self._json({'error': 'Video change rejected'}, 409)
+            params = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, keep_blank_values=True).items()}
+            e = json.loads(json.dumps(Unit.edits.get(params['file'], EDIT0)))
+            for k, v in params.items():
+                if k in ('start', 'end'): e[k] = float(v)
+                elif k == 'loop': e[k] = v
+                elif k == 'audio': e[k] = v == '1'
+                elif k in ('x0', 'y0', 'x1', 'y1'): e['crop'][k] = float(v)
+                elif k == 'reset_crop': e['crop'] = dict(EDIT0['crop'])
+                elif k == 'invert': e['look'][k] = v == '1'
+                elif k in e['look']: e['look'][k] = float(v)
+            Unit.edit_n += 1
+            e['ver'] = f'{Unit.edit_n}.0.u1'
+            Unit.edits[params['file']] = e
+            for book in Unit.media.values():
+                for c in book.get('clips', []):
+                    if c['file'] == params['file']: c.update({k: e[k] for k in ('start', 'end', 'loop', 'audio', 'crop', 'look')})
+            return self._json({'ok': True, 'file': params['file'], 'ver': e['ver'], 'edit': e})
         if p in ('/api/video', '/api/video/clip'):
             unit = self.path.split('/')[3] if self.path.startswith('/api/u/') else 'u1'
             if Unit.video_error: return self._json({'error': 'Video change rejected'}, 409)
@@ -237,8 +292,49 @@ class Unit(http.server.BaseHTTPRequestHandler):
             params = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}
             action = params.get('action')
             if action == 'select': d['index'] = int(params['index'])
-            if action == 'add': d['clips'].append(next(dict(f) for f in d['files'] if f['file'] == params['file']))
+            if action == 'add':
+                local = next((dict(f) for f in d['files'] if f['file'] == params['file']), None)
+                if local is None and 'from' in params:
+                    local = dict(next(f for f in Unit.media[params['from']]['files'] if f['file'] == params['file']), where='stream', **{'from': params['from']})
+                d['clips'].append(local)
+            if action == 'solo':
+                local = next((dict(f) for f in d['files'] if f['file'] == params['file']), None)
+                if local is None and 'from' in params:
+                    local = dict(next(f for f in Unit.media[params['from']]['files'] if f['file'] == params['file']), where='stream', **{'from': params['from']})
+                d['clips'] = [local]; d['index'] = 0
             if action == 'remove': d['clips'] = [c for c in d['clips'] if c['file'] != params['file']]
+            if action == 'delete':
+                d['files'] = [f for f in d['files'] if f['file'] != params['file']]
+                d['clips'] = [c for c in d['clips'] if c['file'] != params['file']]
+                if params.get('everywhere') == '1': Unit.edits.pop(params['file'], None)
+            if action == 'trim':
+                # The file is cut down to the kept part, here; the clip's points move with it.
+                f = next(x for x in d['files'] if x['file'] == params['file'])
+                start, end = float(params.get('start', 0)), float(params.get('end', 0))
+                kept = (end if end > 0 else f['duration']) - start + 1
+                freed = int(f['bytes'] * (1 - kept / f['duration']))
+                f['bytes'] -= freed; f['duration'] = kept
+                e = json.loads(json.dumps(Unit.edits.get(params['file'], EDIT0)))
+                e['start'], e['end'] = 0, (end - start if end > 0 else 0)
+                Unit.edit_n += 1; e['ver'] = f'{Unit.edit_n}.0.{unit}'
+                Unit.edits[params['file']] = e
+                return self._json({'ok': True, 'file': params['file'], 'cut_from': start, 'duration': kept, 'bytes': f['bytes'], 'freed': freed, 'ver': e['ver'], 'edit': e})
+            if action == 'replace':
+                # Cut on another projector: this one's copy is of the old file.
+                src = next(x for x in Unit.media[params['from']]['files'] if x['file'] == params['file'])
+                for x in d['files'] + d['clips']:
+                    if x['file'] == params['file']: x['bytes'] = src['bytes']; x['duration'] = src['duration']
+            if action == 'keep':
+                for c in d['clips']:
+                    if c['file'] == params['file']: c['where'] = 'here'
+            if action == 'fetch':
+                src = next(f for f in Unit.media[params['from']]['files'] if f['file'] == params['file'])
+                if not any(f['file'] == src['file'] for f in d['files']): d['files'].append(dict(src))
+                if params.get('add') == '1' and not any(c['file'] == src['file'] for c in d['clips']): d['clips'].append(dict(src))
+            if action == 'rename':
+                if any(f['file'] == params['to'] for f in d['files']): return self._json({'error': 'a clip named ' + params['to'] + ' is already on this projector'}, 400)
+                for f in d['files'] + d['clips']:
+                    if f['file'] == params['file']: f['file'] = params['to']
             if action == 'move': d['clips'].insert(int(params['to']), d['clips'].pop(int(params['from'])))
             if action == 'edit':
                 if 'shuffle' in params: d['shuffle'] = params['shuffle'] == '1'
@@ -246,9 +342,13 @@ class Unit(http.server.BaseHTTPRequestHandler):
             if action in ('play', 'stop'):
                 for book in Unit.media.values(): book['running'] = action == 'play'
             if p == '/api/video/clip':
-                c = d['clips'][int(params.get('index', 0))]
+                c = next((x for x in d['clips'] if x['file'] == params.get('file')), None) or d['clips'][int(params.get('index', 0))]
                 for k in ('start', 'end'):
                     if k in params: c[k] = float(params[k])
+                # Where the clip sits on this projector's wall.
+                for k, name in (('scale', 'scale'), ('px', 'x'), ('py', 'y')):
+                    if k in params: c['placement'][name] = float(params[k])
+                if params.get('quiet') == '1': return self._json({'ok': True})
             return self._json(d)
         if p == '/api/room/tuning':
             cur = self.state.get(p) or FIX[p]
@@ -285,6 +385,12 @@ Unit.member_rooms = {}
 Unit.media = json.loads(json.dumps(MEDIA))
 Unit.breakdowns_enabled = True
 Unit.video_error = False
+Unit.video_broken = ''  # the name of a clip served as something no browser can play
+Unit.strip_making = False
+Unit.edits = {}
+Unit.edit_n = 0
+Unit.scene = {'look': 'colour', 'brightness': 'normal', 'vignette': 'off', 'fade': 'slow', 'sound': 'off'}
+Unit.file_reads = []
 Unit.game_open = {}
 Unit.camera_units = {'u2'}
 Unit.posts = []

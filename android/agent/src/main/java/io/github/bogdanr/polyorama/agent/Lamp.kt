@@ -398,7 +398,7 @@ class Lamp(private val svc: AgentService) {
         }
     }
 
-    /** HY450: the fan alone, between the alarm's critical level and 10 °C below its warning. */
+    /** HY450: the fan alone, between the alarm's critical level (85 °C at most) and 10 °C below its warning. */
     private fun coolInTheDark(mc: Int) {
         val a = svc.telemetry.alarm
         when (fanCool.update(off, mc, a.warnMc, a.critMc)) {
@@ -535,6 +535,7 @@ class Lamp(private val svc: AgentService) {
             "ir" to irKeys.readable,
             "power_key" to powerKey.json(),
             "dark" to Dark.level,
+            "cpu" to DarkCpu.state,
             "dark_resume_ms" to Dark.resumeMs.takeIf { it >= 0 },
             "fan_cooling" to fanCool.on,
             "surface_dark" to (surfaceDarkSinceMs >= 0),

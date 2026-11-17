@@ -333,7 +333,7 @@ object SettingsRegistry {
         // Shared, overridable per wall (a hot corner)
         SettingDef("alarm_warn_c", I, N, "alarm", "80", min = 50, max = 110,
             category = P, section = Section.SAFETY, order = 10),
-        SettingDef("alarm_crit_c", I, N, "alarm", "85", min = 50, max = 110,
+        SettingDef("alarm_crit_c", I, N, "alarm", "90", min = 50, max = 110,
             category = P, section = Section.SAFETY, order = 20),
 
         // ---- Cameras ---------------------------------------------------------------------------

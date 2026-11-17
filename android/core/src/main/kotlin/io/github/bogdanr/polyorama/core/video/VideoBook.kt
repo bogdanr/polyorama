@@ -85,6 +85,10 @@ data class VideoBook(
         return copy(clips = kept, index = index.coerceIn(0, maxOf(0, kept.size - 1)))
     }
 
+    /** The same playlist with every entry of [from] pointing at the file's new name [to]. */
+    fun renamed(from: String, to: String): VideoBook =
+        if (clips.none { it.file == from }) this else copy(clips = clips.map { if (it.file == from) it.copy(file = to) else it })
+
     fun moved(from: Int, to: Int): VideoBook {
         if (clips.isEmpty()) return this
         val a = Math.floorMod(from, clips.size)

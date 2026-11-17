@@ -142,7 +142,7 @@ class Telemetry(private val ctx: Context, private val svc: AgentService) {
     private val prefs get() = ctx.getSharedPreferences("agent", Context.MODE_PRIVATE)
 
     fun start() {
-        alarm.configure(prefs.getInt("alarm_warn_c", 80), prefs.getInt("alarm_crit_c", 85))
+        alarm.configure(prefs.getInt("alarm_warn_c", 80), prefs.getInt("alarm_crit_c", 90))
         meter.start(System.currentTimeMillis(), bootCount())
         thread(name = "telemetry", isDaemon = true) {
             loadHistory()

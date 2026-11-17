@@ -92,6 +92,8 @@ class ClusterStore(private val svc: AgentService, val unitId: String) {
         identity = id ?: Identity.create(rnd, oldClusterId())
         if (fresh) saveIdentity()
         Peers.signer = { m, t, b -> PeerAuth.header(identity.secret, unitId, m, t, b, svc.showMs(), rnd) }
+        io.github.bogdanr.polyorama.agent.video.VideoRemote.addrOf = { addrOf(it) }
+        io.github.bogdanr.polyorama.agent.video.VideoRemote.members = { others().map { it.unitId } }
     }
 
     /** Shared show time: signatures, sessions and versions compare across walls with it. */

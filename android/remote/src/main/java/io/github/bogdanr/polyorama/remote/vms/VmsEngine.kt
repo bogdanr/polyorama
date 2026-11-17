@@ -124,18 +124,29 @@ class VmsEngine(ctx: Context) {
             try {
                 val (code, j) = Net.execCode("POST", "/api/vms/join")
                 if (code == 200 && j != null && room) {
-                    if (!j.optBoolean("running")) {
-                        // VMS-1 is not up on the walls: start it there, once, and ask again
-                        if (!startedThere) { startedThere = true; Net.exec("POST", "/api/catalog/start?id=vms") }
-                    } else if (!j.isNull("host")) {
-                        val at = j.optString("host").ifEmpty { java.net.URI(Net.bases().firstOrNull().orEmpty()).host.orEmpty() }
-                        val key = j.optString("key")
-                        if (at.isNotEmpty() && key.length >= 32) follow(InetSocketAddress(InetAddress.getByName(at), j.optInt("port", VmsLink.PORT)), key)
+                    if (j.optBoolean("running")) heard(j, Net.bases().firstOrNull().orEmpty())
+                    // VMS-1 is not up on the walls: start it there, once, and ask again
+                    else if (!startedThere) { startedThere = true; Net.exec("POST", "/api/catalog/start?id=vms") }
+                    // Started, and the paired wall still does not run it: its lamp is off (it draws nothing, so its
+                    // instrument never starts) and it is on a build that does not ask the room for the phone. The
+                    // other walls this phone knows may run it.
+                    else for (wall in Net.bases().drop(1)) {
+                        if (!room) break
+                        val (c, o) = Net.execAt(wall, "POST", "/api/vms/join")
+                        if (c == 200 && o != null && o.optBoolean("running")) { heard(o, wall); break }
                     }
                 }
             } catch (e: Exception) { android.util.Log.w("vms", "join: ${e.message}") }
             asking = false
         }, "vms-join").apply { isDaemon = true; start() }
+    }
+
+    /** [wall] (its base address) said where the wall that is heard is ([j], its answer; an empty `host` = that very wall; none yet = ask again). */
+    private fun heard(j: org.json.JSONObject, wall: String) {
+        if (j.isNull("host")) return
+        val at = j.optString("host").ifEmpty { java.net.URI(wall).host.orEmpty() }
+        val key = j.optString("key")
+        if (at.isNotEmpty() && key.length >= 32) follow(InetSocketAddress(InetAddress.getByName(at), j.optInt("port", VmsLink.PORT)), key)
     }
 
     /** The wall that is heard is at [at]: a link to it, new each time (the wall may be another one now). */

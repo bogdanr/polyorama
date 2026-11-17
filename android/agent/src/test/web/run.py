@@ -8,7 +8,7 @@ the page draws something.
   run.py --shots DIR     also screenshots of every route
   run.py --only a/b      just one route (debugging), prints the console
 """
-import importlib.machinery, importlib.util, os, socket, subprocess, sys, tempfile, threading, shutil, time
+import importlib.machinery, json, urllib.parse, importlib.util, os, socket, subprocess, sys, tempfile, threading, shutil, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -396,7 +396,7 @@ def media_tests(c, base, shots=None):
     c.open(base + '/#/library/video', 1280, 1000)
     c.wait_for("document.querySelectorAll('.wallvideo').length === 2 && document.querySelector('.wallvideo').innerText.includes('4.0 GB free')", 10)
     check('each wall shows its own playlist and free space', c.eval("document.querySelectorAll('.wallvideo')[0].innerText.includes('Forest Light') && document.querySelectorAll('.wallvideo')[1].innerText.includes('Night Sky') && document.querySelectorAll('.wallvideo')[1].innerText.includes('512 MB free')"))
-    check('both members are explicitly addressed', all(any('/api/u/' + u + '/api/video' == p for p, _ in mockunit.Unit.reads) for u in ('u1', 'u2')))
+    check('every projector comes in one call, none relayed one by one', any(p == '/api/video/room' for p, _ in mockunit.Unit.reads) and not any(p in ('/api/u/u1/api/video', '/api/u/u2/api/video') for p, _ in mockunit.Unit.reads))
     mockunit.Unit.posts.clear()
     c.eval("{ const search=document.querySelector('[aria-label=\"Find video across walls\"]'); search.value='rain'; search.dispatchEvent(new Event('input',{bubbles:true})); }")
     c.pump(.2)
@@ -411,7 +411,7 @@ def media_tests(c, base, shots=None):
     c.eval("const input=document.querySelector('.mediafileinput'); Object.defineProperty(input, 'files', {configurable:true,value:[{name:'oversized.mp4',size:600*1048576}]}); input.dispatchEvent(new Event('change',{bubbles:true}))")
     c.pump(.2)
     check('oversized upload is rejected before sending bytes', len(mockunit.Unit.posts) == before_upload and c.eval("document.body.innerText.includes('512 MB or smaller')"))
-    check('advanced controls initially hidden', c.eval("!document.querySelector('.focusedclip')"))
+    check('the position control is closed until asked for', c.eval("!document.querySelector('.placement')"))
     click('+ Add to playlist')
     c.wait_for("document.querySelectorAll('.editqueue li').length === 2", 6)
     check('adding a clip only changes the chosen wall', len(mockunit.Unit.media['u2']['clips']) == 2 and len(mockunit.Unit.media['u1']['clips']) == 1)
@@ -419,16 +419,26 @@ def media_tests(c, base, shots=None):
     c.eval("document.querySelectorAll('.editqueue li')[1].querySelector('button').click()")
     c.wait_for("document.querySelectorAll('.editqueue li')[1].innerText.includes('Starting clip')", 6)
     check('starting clip changes on the intended wall', mockunit.Unit.media['u2']['index'] == 1 and mockunit.Unit.media['u1']['index'] == 0)
-    c.eval("[...document.querySelector('.editqueue').querySelectorAll('button')].find(b=>b.textContent==='Edit').click()")
-    c.wait_for("!!document.querySelector('.cropnumbers')", 5)
-    check('focused editor supports keyboard crop controls', c.eval("document.querySelectorAll('.cropnumbers input[type=number]').length === 4"))
-    mockunit.Unit.video_error = True
+    # A projector keeps only where the clip sits on its wall; the clip's own settings are not here.
+    click('Position', "document.querySelector('.editqueue')")
+    c.wait_for("!!document.querySelector('.placement')", 5)
+    check('a playlist row offers the position, not an editor', c.eval("!!document.querySelector('.placement .placeclip') && !document.querySelector('.focusedclip') && !document.querySelector('.editqueue input[type=number]') && [...document.querySelectorAll('.editqueue button')].some(b => b.textContent === 'Edit clip')"))
+    size = lambda v, kind: c.eval(f"{{ const i = document.querySelector('.placement input[type=range]'); i.value = '{v}'; i.dispatchEvent(new Event('{kind}', {{bubbles:true}})) }}")
     before = len(mockunit.Unit.requests)
-    click('Preview on this projector · 2 min')
-    c.pump(.8)
-    check('failed select cannot proceed to preview', not any('/api/scene/trial' in p for p, _, _ in mockunit.Unit.requests[before:]))
-    check('409 rejection stays visible and preserves editor', c.eval("!!document.querySelector('.focusedclip') && document.body.innerText.includes('Video change rejected')"))
+    size(1.5, 'input'); c.pump(.4); size(1.5, 'change'); c.pump(.6)
+    placed = [p for p, _, _ in mockunit.Unit.requests[before:] if '/api/video/clip?' in p]
+    check('a position change goes to that projector only', placed and all(p.startswith('/api/u/u2/api/video/clip?') and 'scale=1.5' in p and 'file=' in p for p in placed) and not any('start=' in p or 'x0=' in p for p in placed))
+    check('the wall follows the drag, the last change is kept', 'quiet=1' in placed[0] and 'quiet=1' not in placed[-1] and mockunit.Unit.media['u2']['clips'][0]['placement']['scale'] == 1.5 and mockunit.Unit.media['u1']['clips'][0]['placement']['scale'] == 1)
+    check('the row says where the clip sits', c.eval("document.querySelector('.editqueue li').innerText.includes('150 %')"))
+    mockunit.Unit.video_error = True
+    size(2, 'change'); c.pump(.8)
+    check('409 rejection stays visible and preserves the position control', c.eval("!!document.querySelector('.placement') && document.body.innerText.includes('Video change rejected')"))
     mockunit.Unit.video_error = False
+    click('Edit clip', "document.querySelector('.editqueue')")
+    c.wait_for("!!document.querySelector('.clipeditor')", 5)
+    check('Edit clip opens the clip editor over the manager', c.eval("!!document.querySelector('.clipeditor') && !!document.querySelector('.videomanager')"))
+    c.eval("document.querySelector('.clipeditor .hd > .btn').click()"); c.pump(.4)
+    check('closing the clip editor returns to the manager', c.eval("!document.querySelector('.clipeditor') && !!document.querySelector('.videomanager .placement')"))
     if shots: c.shot(os.path.join(shots, 'desktop-video-manager.png'))
     c.eval("document.querySelector('[role=dialog] .hd button').click()")
     c.pump(.4)
@@ -442,6 +452,133 @@ def media_tests(c, base, shots=None):
     click('Refresh'); c.pump(.6)
     check('empty wall offers a clear playlist starting point', c.eval("document.querySelectorAll('.wallvideo')[1].innerText.includes('Build this wall’s playlist')"))
     mockunit.Unit.media['u2'] = original
+    # Room video library: one row per clip, one switch per projector in the projector's colour.
+    click('Refresh'); c.wait_for("document.querySelectorAll('.roomclip').length === 4", 6)
+    row = lambda name: f"[...document.querySelectorAll('.roomclip')].find(r => r.innerText.includes({name!r}))"
+    chip = lambda name, i: f"{row(name)}?.querySelectorAll('.pchip')[{i}]"
+    check('room library lists every clip once', c.eval("[...document.querySelectorAll('.roomclipinfo > b')].map(b => b.textContent).join() === 'forest-light.mp4,night-sky.mp4,ocean-drift.mp4,soft-rain.mp4'"))
+    check('switches show plays / stored / missing per projector', c.eval(f"{chip('forest-light.mp4', 0)}.classList.contains('plays') && {chip('forest-light.mp4', 1)}.classList.contains('missing') && {chip('ocean-drift.mp4', 0)}.classList.contains('stored')"))
+    check('projectors keep their own colour', c.eval("(() => { const a = [...document.querySelectorAll('.wallvideo')].map(w => getComputedStyle(w).borderTopColor); const b = [...document.querySelectorAll('.roomclip')][0].querySelectorAll('.pchip'); return a.length === 2 && a[0] !== a[1] && getComputedStyle(b[0].querySelector('b')).color === a[0] && getComputedStyle(b[1].querySelector('b')).color === a[1] })()"))
+    before = len(mockunit.Unit.requests)
+    c.eval(f"{chip('forest-light.mp4', 1)}.click()")
+    c.wait_for(f"{chip('forest-light.mp4', 1)}?.classList.contains('plays')", 6)
+    check('a missing clip streams from the projector that has it', any(p.startswith('/api/u/u2/api/video?') and 'action=solo' in p and 'from=u1' in p and 'file=forest-light.mp4' in p for p, _, _ in mockunit.Unit.requests[before:]) and not any('action=fetch' in p or 'action=keep' in p for p, _, _ in mockunit.Unit.requests[before:]))
+    check('the streamed clip plays on the new projector only', any(c2['file'] == 'forest-light.mp4' for c2 in mockunit.Unit.media['u2']['clips']) and len(mockunit.Unit.media['u1']['clips']) == 1)
+    check('a streaming projector says so', c.eval(f"{chip('forest-light.mp4', 1)}.innerText.includes('Wi-Fi')"))
+    check('a picked clip starts the video at once', any(p.startswith('/api/u/u2/api/video?') and 'action=play' in p for p, _, _ in mockunit.Unit.requests[before:]))
+    c.eval(f"{chip('ocean-drift.mp4', 0)}.click()")
+    c.wait_for(f"{chip('ocean-drift.mp4', 0)}?.classList.contains('plays')", 6)
+    check('a picked clip replaces the one the projector played', c.eval(f"{chip('forest-light.mp4', 0)}.classList.contains('stored') && !{chip('forest-light.mp4', 0)}.classList.contains('plays')") and [c2['file'] for c2 in mockunit.Unit.media['u1']['clips']] == ['ocean-drift.mp4'])
+    c.eval(f"{chip('ocean-drift.mp4', 0)}.click()")
+    c.wait_for(f"{chip('ocean-drift.mp4', 0)}?.classList.contains('stored')", 6)
+    check('a playing clip switches off without deleting the file', not any(c2['file'] == 'ocean-drift.mp4' for c2 in mockunit.Unit.media['u1']['clips']) and any(f['file'] == 'ocean-drift.mp4' for f in mockunit.Unit.media['u1']['files']))
+    # The clip editor: one edit per clip, for every projector, with a real player.
+    ED = "document.querySelector('.clipeditor')"
+    mockunit.Unit.file_reads.clear(); mockunit.Unit.posts.clear()
+    c.eval(f"{row('ocean-drift.mp4')}.querySelector('.roomclipedit').click()")
+    ready = c.wait_for(f"{ED}?.querySelector('video')?.readyState >= 1 && {ED}.querySelector('video').duration > 3", 10)
+    check('Edit opens the clip in a player', ready and any(rng and rng.startswith('bytes=') for _, rng in mockunit.Unit.file_reads))
+    check('opening the editor changes nothing', not mockunit.Unit.posts)
+    check('the timeline shows the filmstrip', c.wait_for(f"{ED}.querySelectorAll('.vedstrip i').length >= 3 && getComputedStyle({ED}.querySelector('.vedstrip i')).backgroundImage.startsWith('url(\"blob:')", 6))
+    edits = lambda since=0: [urllib.parse.parse_qs(urllib.parse.urlsplit(p).query) for p, _, _ in mockunit.Unit.requests[since:] if '/api/video/edit?' in p]
+    pointer = lambda sel, kind, fx, fy=0.5, on='.vedtrack': c.eval(f"{{ const b = {ED}.querySelector('{on}').getBoundingClientRect(); {ED}.querySelector('{sel}').dispatchEvent(new PointerEvent('{kind}', {{bubbles:true, pointerId:7, button:0, clientX:b.left + b.width*{fx}, clientY:b.top + b.height*{fy}}})) }}")
+    before = len(mockunit.Unit.requests)
+    pointer('.vedhandle.out', 'pointerdown', 1.0); pointer('.vedtrack', 'pointermove', 0.8); pointer('.vedtrack', 'pointermove', 0.75); c.pump(.3)
+    check('dragging the end shows it at once and saves nothing yet', c.eval(f"{ED}.querySelector('.vedpoint.end b').textContent === '0:03.00'") and not edits(before))
+    pointer('.vedtrack', 'pointerup', 0.75); c.wait_for(f"{ED}.querySelector('.vedsaved').innerText.includes('Saved')", 5)
+    sent = edits(before)
+    check('letting go saves the end once, for the room', len(sent) == 1 and sent[0].get('file') == ['ocean-drift.mp4'] and abs(float(sent[0]['end'][0]) - 3.0) < 0.01 and not any('/api/video/clip' in p or 'action=' in p for p, _, _ in mockunit.Unit.requests[before:]) and abs(mockunit.Unit.edits['ocean-drift.mp4']['end'] - 3.0) < 0.01)
+    check('the picture is at the frame being chosen', c.wait_for(f"Math.abs({ED}.querySelector('video').currentTime - 3) < 0.08", 5))
+    # The look is drawn before it is saved, with the wall's own maths.
+    look = lambda k, v, kind: c.eval(f"{{ const i = {ED}.querySelector('.vedslider input[aria-label=\"{k}\"]'); i.value = '{v}'; i.dispatchEvent(new Event('{kind}', {{bubbles:true}})) }}")
+    before = len(mockunit.Unit.requests)
+    look('Contrast', 1.4, 'input'); c.pump(.2)
+    check('a look slider changes the picture before it is saved', c.eval(f"!!document.querySelector('#vedlook feColorMatrix') && {ED}.querySelector('.vedframe').style.filter.includes('vedlook')") and not edits(before))
+    look('Contrast', 1.4, 'change')
+    for k, v in (('Greyscale', 0.5), ('Gamma', 1.3), ('Brightness', 0.8), ('Warmth', 0.4)):
+        look(k, v, 'input'); look(k, v, 'change')
+    c.wait_for(f"{ED}.querySelector('.vedsaved').innerText.includes('Saved')", 5); c.pump(.3)
+    saved = mockunit.Unit.edits['ocean-drift.mp4']['look']
+    check('look changes are saved with the clip', abs(saved['contrast'] - 1.4) < 1e-6 and abs(saved['gamma'] - 1.3) < 1e-6 and abs(saved['tint'] - 0.4) < 1e-6)
+    off = c.eval("""import('/app/play/videolook.js').then(m => {
+      const look = {desaturate: 0.5, contrast: 1.4, brightness: 0.8, gamma: 1.3, tint: 0.4}
+      const cols = [[255,0,0],[0,255,0],[0,0,255],[200,120,40],[30,60,90],[128,128,128],[240,240,240],[12,12,12]]
+      const cv = document.createElement('canvas'); cv.width = cols.length * 4; cv.height = 4
+      const x = cv.getContext('2d'), src = document.createElement('canvas'); src.width = cv.width; src.height = 4
+      const sx = src.getContext('2d'); cols.forEach((c, i) => { sx.fillStyle = `rgb(${c})`; sx.fillRect(i * 4, 0, 4, 4) })
+      x.filter = 'url(#vedlook)'; x.drawImage(src, 0, 0)
+      let worst = 0
+      cols.forEach((c, i) => { const got = x.getImageData(i * 4 + 1, 1, 1, 1).data, want = m.shade(c.map(v => v / 255), look); for (let k = 0; k < 3; k++) worst = Math.max(worst, Math.abs(got[k] - want[k] * 255)) })
+      return worst })""")
+    check(f'the preview filter matches the wall shader (worst channel off by {off:.1f}/255)', off is not None and off <= 4)
+    click('Curtain shadow', ED); c.pump(.4)
+    check('silhouette swaps the filter for the matte', c.eval("!!document.querySelector('#vedlook feFuncR[type=table]')") and c.eval(f"!!{ED}.querySelector('.vedvig')"))
+    # Keyboard: I and O set the points at the playhead, Space plays.
+    key = lambda k: c.eval(f"{ED}.querySelector('.vedstage').dispatchEvent(new KeyboardEvent('keydown', {{key: {k!r}, bubbles: true}}))")
+    pointer('.vedtrack', 'pointerdown', 0.25); pointer('.vedtrack', 'pointerup', 0.25); c.pump(.3)
+    before = len(mockunit.Unit.requests)
+    key('i'); c.wait_for(f"{ED}.querySelector('.vedpoint b').textContent === '0:01.00'", 4); c.pump(.4)
+    check('I sets the start at the playhead', any(abs(float(e['start'][0]) - 1.0) < 0.02 for e in edits(before) if 'start' in e))
+    key(' ')
+    check('Space plays inside the kept part', c.wait_for(f"!{ED}.querySelector('video').paused && {ED}.querySelector('video').currentTime >= 0.95", 5))
+    key(' '); c.pump(.2)
+    check('Space pauses again', c.eval(f"{ED}.querySelector('video').paused"))
+    # Edited somewhere else: an idle editor takes it.
+    mockunit.Unit.edits['ocean-drift.mp4'] = dict(mockunit.Unit.edits['ocean-drift.mp4'], start=0.5, ver='999.0.u2')
+    c.eval("dispatchEvent(new Event('polyorama-video'))")
+    check('an edit made elsewhere reaches an open editor', c.wait_for(f"{ED}.querySelector('.vedpoint b').textContent === '0:00.50'", 6))
+    click('Revert', ED); c.wait_for(f"{ED}.querySelector('.vedpoint.end b').textContent === '0:04.00'", 5); c.pump(.5)
+    check('Revert puts back what the clip had when it was opened', mockunit.Unit.edits['ocean-drift.mp4']['end'] == 0 and mockunit.Unit.edits['ocean-drift.mp4']['look']['contrast'] == 1 and c.eval(f"!document.querySelector('#vedlook')"))
+    if shots: c.shot(os.path.join(shots, 'desktop-video-clip-editor.png'))
+    click('Rename…', ED)
+    RN = "document.querySelector('.renamefield').closest('[role=dialog]')"
+    c.wait_for("!!document.querySelector('.renamefield input')", 5)
+    c.eval("{ const i = document.querySelector('.renamefield input'); i.value = 'night-sky'; i.dispatchEvent(new Event('input', {bubbles:true})) }"); c.pump(.2)
+    check('rename refuses a name another clip has', c.eval(f"[...{RN}.querySelectorAll('button')].find(b => b.textContent === 'Rename').disabled && {RN}.innerText.includes('Another clip already has this name')"))
+    c.eval("{ const i = document.querySelector('.renamefield input'); i.value = 'sea at dawn'; i.dispatchEvent(new Event('input', {bubbles:true})) }"); c.pump(.2)
+    before = len(mockunit.Unit.requests)
+    click('Rename', RN)
+    c.wait_for(f"!document.querySelector('.renamefield') && !!{row('sea at dawn.mp4')}", 6)
+    check('rename renames the file on every projector that has it', any(p.startswith('/api/u/u1/api/video?') and 'action=rename' in p and urllib.parse.parse_qs(urllib.parse.urlsplit(p).query).get('to') == ['sea at dawn.mp4'] for p, _, _ in mockunit.Unit.requests[before:]) and not any(p.startswith('/api/u/u2/') and 'action=rename' in p for p, _, _ in mockunit.Unit.requests[before:]))
+    check('the editor follows the clip to its new name', c.wait_for(f"{ED}?.querySelector('.hd h2')?.textContent.includes('sea at dawn')", 6))
+    c.eval(f"{ED}.querySelector('.hd > .btn').click()"); c.pump(.4)
+    # A clip the browser can't decode is still edited, from still frames.
+    mockunit.Unit.video_broken = 'soft-rain.mp4'
+    c.eval(f"{row('soft-rain.mp4')}.querySelector('.roomclipedit').click()")
+    check('an undecodable clip falls back to still frames, with a notice', c.wait_for(f"!{ED}?.querySelector('video') && !!{ED}?.querySelector('.vedframe img') && {ED}.querySelector('.medianotice')?.innerText.includes('still frames')", 24))
+    mockunit.Unit.video_broken = ''
+    c.eval(f"{ED}.querySelector('.hd > .btn').click()"); c.pump(.4)
+    if shots: c.shot(os.path.join(shots, 'desktop-video-room-library.png'))
+    # Keep only this part: the file is cut on a projector that has it, the others read it again.
+    mockunit.Unit.edits = {}
+    c.eval(f"{row('forest-light.mp4')}.querySelector('.roomclipedit').click()")
+    c.wait_for(f"{ED}?.querySelector('video')?.readyState >= 1 && {ED}.querySelector('video').duration > 3", 10)
+    cutbtn = f"[...{ED}.querySelectorAll('.vedcut button')].find(b => b.textContent.includes('Cut the file'))"
+    check('nothing to cut until the clip is trimmed', c.eval(f"{cutbtn}.disabled"))
+    pointer('.vedhandle.out', 'pointerdown', 1.0); pointer('.vedtrack', 'pointermove', 0.5); pointer('.vedtrack', 'pointerup', 0.5)
+    c.wait_for(f"{ED}.querySelector('.vedsaved').innerText.includes('Saved') && !{cutbtn}.disabled", 5)
+    before = len(mockunit.Unit.requests); size0 = next(f['bytes'] for f in mockunit.Unit.media['u1']['files'] if f['file'] == 'forest-light.mp4')
+    c.eval(f"{cutbtn}.click()"); c.pump(.3)
+    check('cutting the file asks first, and says what goes', c.eval(f"{ED}.querySelector('.vedconfirm').innerText.includes('cannot be undone') && {ED}.querySelector('.vedconfirm').innerText.includes('0:02.00')") and not any('action=trim' in p for p, _, _ in mockunit.Unit.requests[before:]))
+    click('Delete the rest', ED)
+    c.wait_for(f"!{ED}.querySelector('.vedconfirm') && !{ED}.querySelector('.ved.busy') && document.body.innerText.includes('The file is cut')", 8)
+    sent = [p for p, _, _ in mockunit.Unit.requests[before:] if 'action=trim' in p or 'action=replace' in p]
+    check('the file is cut on the projector that has it, with the part to keep', len(sent) >= 1 and sent[0].startswith('/api/u/u1/api/video?') and 'action=trim' in sent[0] and 'start=0' in sent[0] and 'end=2' in sent[0])
+    check('a projector that streams it reads the cut file again', any(p.startswith('/api/u/u2/api/video?') and 'action=replace' in p and 'from=u1' in p for p in sent[1:]))
+    check('the cut file is smaller and the clip plays the same part', next(f['bytes'] for f in mockunit.Unit.media['u1']['files'] if f['file'] == 'forest-light.mp4') < size0 and mockunit.Unit.edits['forest-light.mp4']['end'] == 2 and c.eval(f"{ED}.querySelector('.vedpoint.end b').textContent === '0:02.00' && [...{ED}.querySelectorAll('.hd .btn')].find(b => b.textContent === 'Revert').disabled"))
+    c.eval(f"{ED}.querySelector('.hd > .btn').click()"); c.pump(.4)
+    # Delete a clip from the room: its file wherever it is, its place in every playlist.
+    before = len(mockunit.Unit.requests)
+    c.eval(f"{row('forest-light.mp4')}.querySelector('.roomclipdelete').click()"); c.pump(.3)
+    DL = "document.querySelector('.delgo').closest('[role=dialog]')"
+    check('deleting a clip asks first', c.eval(f"{DL}.innerText.includes('forest-light.mp4') && {DL}.innerText.includes('cannot be undone')") and not any('action=delete' in p for p, _, _ in mockunit.Unit.requests[before:]))
+    c.eval("document.querySelector('.delgo').click()")
+    c.wait_for(f"!document.querySelector('.delgo') && !{row('forest-light.mp4')}", 8)
+    sent = [p for p, _, _ in mockunit.Unit.requests[before:] if 'action=delete' in p or 'action=remove' in p]
+    check('the file goes from the projector that has it, the clip from the playlist that streamed it', any(p.startswith('/api/u/u1/api/video?') and 'action=delete' in p and 'everywhere=1' in p for p in sent) and any(p.startswith('/api/u/u2/api/video?') and 'action=remove' in p for p in sent) and len(sent) == 2)
+    check('the deleted clip is gone from the room, its edit with it', not any(f['file'] == 'forest-light.mp4' for u in ('u1', 'u2') for f in mockunit.Unit.media[u]['files'] + mockunit.Unit.media[u]['clips']) and 'forest-light.mp4' not in mockunit.Unit.edits and c.eval("document.querySelectorAll('.roomclip').length === 3"))
+    mockunit.Unit.edits = {}
+    mockunit.Unit.media = json.loads(json.dumps(mockunit.MEDIA))
     mockunit.Unit.posts.clear()
     c.open(base + '/#/library/games', 1280, 1000)
     c.wait_for("document.querySelector('.gamelaunch select')?.value === 'u2'", 8)
@@ -468,6 +605,11 @@ def media_tests(c, base, shots=None):
             click('Manage Right →'); c.wait_for("!!document.querySelector('.storedvideo')", 5)
             check('video manager fits phone', c.eval('document.documentElement.scrollWidth <= innerWidth && document.querySelector("[role=dialog]").scrollWidth <= innerWidth'))
             if shots: c.shot(os.path.join(shots, 'phone-video-manager.png'))
+            c.eval("document.querySelector('[role=dialog] .hd button').click()"); c.pump(.4)
+            c.eval("document.querySelector('.roomclipedit').click()")
+            c.wait_for("document.querySelector('.clipeditor video')?.readyState >= 1", 10); c.pump(.4)
+            check('the clip editor fills the phone and never scrolls sideways', c.eval("(() => { const d = document.querySelector('.clipeditor'), b = d.getBoundingClientRect(); return document.documentElement.scrollWidth <= innerWidth && d.scrollWidth <= innerWidth && Math.abs(b.height - innerHeight) < 2 && [...d.querySelectorAll('.vedmain *:not(.vedhandle):not(.vedhandle *)')].every(e => e.getBoundingClientRect().right <= innerWidth + 1 && e.getBoundingClientRect().left >= -1) })()") or print('   offenders', c.eval("JSON.stringify([...document.querySelectorAll('.clipeditor .vedmain *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1 || e.getBoundingClientRect().left < -1).map(e => e.className + ':' + Math.round(e.getBoundingClientRect().left) + '-' + Math.round(e.getBoundingClientRect().right)).slice(0, 8)) + ' ' + innerWidth + 'x' + innerHeight + ' ' + JSON.stringify(document.querySelector('.clipeditor').getBoundingClientRect())")))
+            if shots: c.shot(os.path.join(shots, 'phone-video-clip-editor.png'))
     check('media interactions produce no browser exceptions', not problems(c.log))
     return fails
 

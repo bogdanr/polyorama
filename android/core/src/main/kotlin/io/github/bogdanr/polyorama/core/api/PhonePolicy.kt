@@ -24,7 +24,7 @@ object PhonePolicy {
         // The 18+ lock (adult lock plan v3): its state, and unlock with the PIN / lock.
         "/api/adult",
         // The Library (phone-ui v5): room-wide favourites, art collections, the ambient clips.
-        "/api/favourites", "/api/art", "/api/video", "/api/video/poster",
+        "/api/favourites", "/api/art", "/api/video", "/api/video/poster", "/api/video/strip",
         // "Play on this phone" (phone-ui v5 round 2): a mood's pack, a clip, a work, a visual's preset.
         "/api/moods/pack", "/api/video/file", "/api/music/file",
         // The entity (plan entity-v1): whether it is set up and here.

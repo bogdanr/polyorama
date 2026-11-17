@@ -18,8 +18,8 @@ import io.github.bogdanr.polyorama.agent.R
 import io.github.bogdanr.polyorama.agent.launcher.Design
 
 /**
- * The room's volume on the wall (volume plan v2), in place of Android's bar: every wall shows it at
- * the same moment, over Polyorama and over any app (Plex, YouTube), from the overlay right the lamp
+ * The room's volume on the wall (volume plan v2), in place of Android's bar: the room's main wall shows
+ * it ([Volume]), over Polyorama and over any app (Plex, YouTube), from the overlay right the lamp
  * already uses (SYSTEM_ALERT_WINDOW). A black card at the bottom with a speaker, the level as a line
  * in the room's colour and the number in thin type; muted, the speaker is crossed out and the line dims.
  * Fades in (FOCUS_MS), the line glides to the new level, fades out after [SHOW_MS] without a change.

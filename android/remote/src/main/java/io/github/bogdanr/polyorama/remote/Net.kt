@@ -174,7 +174,8 @@ object Net {
         return null
     }
 
-    private fun execAt(at: String, method: String, path: String): Pair<Int, JSONObject?> {
+    /** One blocking call to the wall at [at] (one of [bases]) and no other; that wall does not become the paired one. */
+    fun execAt(at: String, method: String, path: String): Pair<Int, JSONObject?> {
         val c = open(at, method, path) ?: return 0 to null
         return try {
             val code = c.responseCode

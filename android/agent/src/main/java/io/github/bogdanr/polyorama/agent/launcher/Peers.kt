@@ -76,7 +76,7 @@ object Peers {
      * A signed GET whose body is read as it arrives (Kinect sound for the music visuals, M1.2):
      * the open connection on 200, else null. The caller reads `inputStream` and disconnects.
      */
-    fun openStream(addr: String, target: String, connectMs: Int = 2000, readMs: Int = 5000): HttpURLConnection? {
+    fun openStream(addr: String, target: String, connectMs: Int = 2000, readMs: Int = 5000, range: String? = null): HttpURLConnection? {
         val host = if (addr.contains(':')) addr else "$addr:${AgentService.PORT}"
         val c = URL("http://$host$target").openConnection() as HttpURLConnection
         return try {
@@ -85,9 +85,11 @@ object Peers {
             c.readTimeout = readMs
             c.useCaches = false
             signer?.invoke("GET", target, ByteArray(0))?.let { c.setRequestProperty(PeerAuth.HEADER, it) }
+            // A byte range (a streamed video clip): `bytes=a-b`, answered 206.
+            range?.let { c.setRequestProperty("Range", it) }
             val code = c.responseCode
             observe(addr, target, true)
-            if (code == 200) c else { c.disconnect(); null }
+            if (code == 200 || (range != null && code == 206)) c else { c.disconnect(); null }
         } catch (e: Exception) {
             observe(addr, target, false)
             c.disconnect()

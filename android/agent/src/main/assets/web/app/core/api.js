@@ -75,9 +75,23 @@ export function uploadFile(path, file, onProgress) {
       if (x.status >= 200 && x.status < 300) resolve(d)
       else reject(new Error(d?.error || `${x.status} ${x.statusText}`))
     }
-    x.onerror = () => reject(new Error('upload failed'))
+    x.onerror = () => reject(Object.assign(new Error('upload failed'), { network: true }))
     x.send(file)
   })
+}
+/**
+ * A clip upload to member [unit] at [addr]: straight to that projector when the page can reach it
+ * (the relay through the wall serving the page crossed the Wi-Fi twice, one leg after the other),
+ * else through the relay. [path] is the API path with its query.
+ */
+export async function uploadTo(unit, addr, path, file, onProgress) {
+  if (!unit || unit === SELF) return uploadFile(path, file, onProgress)
+  if (addr && location.protocol === 'http:') {
+    const host = addr.includes(':') ? addr : addr + (location.port ? ':' + location.port : '')
+    try { return await uploadFile('http://' + host + path, file, onProgress) }
+    catch (e) { if (!e.network) throw e; onProgress?.(0) } // a projector this page can't reach directly: the relay
+  }
+  return uploadFile('/api/u/' + encodeURIComponent(unit) + path, file, onProgress)
 }
 /** The same API path on member [unit] (relayed by the unit serving this page; itself = direct). */
 export let SELF = ''

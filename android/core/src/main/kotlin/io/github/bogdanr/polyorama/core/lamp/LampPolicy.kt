@@ -219,7 +219,12 @@ object LampPolicy {
         companion object {
             const val SHED_MC = 75_000
             const val COOL_MC = 70_000
-            const val RELIGHT_MC = 85_000
+            /**
+             * 90 °C since 2026-11-16 (owner; was 85): p8 peaks at ~86 °C after every lit session (the
+             * lamp's heat with the fan stopped) and settles near 78 °C, so 85 relit it every ~13 min.
+             * The kernel only throttles from 90 °C and shuts down at 115 °C.
+             */
+            const val RELIGHT_MC = 90_000
             const val RELIGHT_AFTER_MS = 60_000L
         }
     }
@@ -227,6 +232,8 @@ object LampPolicy {
     /**
      * The fan without the lamp (HY450 only: its fan has its own switch). In the dark the fan goes on
      * at the critical alarm and off again [OFF_BELOW_WARN_MC] below the warning (owner, 2026-10-29).
+     * Never later than [ON_MAX_MC]: the critical alarm went to 90 °C for the walls that can't cool in
+     * the dark (2026-11-16), and a wall that can has no reason to wait that long.
      * Lit, the fan runs with the lamp and this stays out of the way.
      */
     class FanCool {
@@ -236,13 +243,14 @@ object LampPolicy {
         fun update(dark: Boolean, mc: Int, warnMc: Int, critMc: Int): Boolean? {
             if (!dark) { on = false; return null }
             if (mc <= 0) return null
-            if (!on && mc >= critMc) { on = true; return true }
+            if (!on && mc >= minOf(critMc, ON_MAX_MC)) { on = true; return true }
             if (on && mc <= warnMc - OFF_BELOW_WARN_MC) { on = false; return false }
             return null
         }
 
         companion object {
             const val OFF_BELOW_WARN_MC = 10_000
+            const val ON_MAX_MC = 85_000
         }
     }
 }

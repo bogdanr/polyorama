@@ -171,14 +171,22 @@ class LampPolicyTest {
         assertEquals(LampPolicy.HotDark.Action.UNSHED, h.update(true, 69_000, 3000, 0))
     }
 
-    @Test fun hotDarkRelightsOnlyAfterAMinuteAt85() {
+    @Test fun hotDarkRelightsOnlyAfterAMinuteAt90() {
+        val h = LampPolicy.HotDark()
+        h.update(true, 91_000, 0, 0) // shed
+        assertEquals(LampPolicy.HotDark.Action.NONE, h.update(true, 91_000, 59_000, 0))
+        assertEquals(LampPolicy.HotDark.Action.NONE, h.update(true, 89_000, 60_000, 0)) // dipped: clock restarts
+        assertEquals(LampPolicy.HotDark.Action.NONE, h.update(true, 91_000, 61_000, 0))
+        assertEquals(LampPolicy.HotDark.Action.RELIGHT, h.update(true, 91_000, 121_000, 0))
+        assertTrue(h.relit)
+    }
+
+    /** p8's normal peak after a lit session (86 °C, 2026-11-16) must not light the lamp. */
+    @Test fun hotDarkStaysDarkAt86() {
         val h = LampPolicy.HotDark()
         h.update(true, 86_000, 0, 0) // shed
-        assertEquals(LampPolicy.HotDark.Action.NONE, h.update(true, 86_000, 59_000, 0))
-        assertEquals(LampPolicy.HotDark.Action.NONE, h.update(true, 84_000, 60_000, 0)) // dipped: clock restarts
-        assertEquals(LampPolicy.HotDark.Action.NONE, h.update(true, 86_000, 61_000, 0))
-        assertEquals(LampPolicy.HotDark.Action.RELIGHT, h.update(true, 86_000, 121_000, 0))
-        assertTrue(h.relit)
+        for (t in 1..60) assertEquals(LampPolicy.HotDark.Action.NONE, h.update(true, 86_000, t * 60_000L, 0))
+        assertFalse(h.relit)
     }
 
     @Test fun hotDarkRedarksWhenCoolUnlessUsed() {
@@ -219,6 +227,15 @@ class LampPolicyTest {
         assertEquals(null, f.update(true, 68_001, 78_000, 85_000))
         assertEquals(false, f.update(true, 68_000, 78_000, 85_000))
         assertEquals(null, f.update(true, 80_000, 78_000, 85_000)) // off until critical again
+    }
+
+    /** The critical alarm at 90 °C (the default since 2026-11-16) does not make the fan wait for 90. */
+    @Test fun fanCoolOnAt85AtTheLatest() {
+        val f = LampPolicy.FanCool()
+        assertEquals(null, f.update(true, 84_000, 78_000, 90_000))
+        assertEquals(true, f.update(true, 85_000, 78_000, 90_000))
+        val low = LampPolicy.FanCool() // a lower critical alarm still starts it earlier
+        assertEquals(true, low.update(true, 80_000, 70_000, 80_000))
     }
 
     @Test fun fanCoolStepsAsideWhenLit() {

@@ -78,6 +78,10 @@ dependencies {
  *  - `webgz/<file>`: a gzip copy of every web file (plus i18n.json, stored only there); the agent
  *    serves these with `Content-Encoding: gzip`. Not `web/<file>.gz`: AGP's asset merger takes
  *    `x.gz` for asset `x` and rejects the pair as duplicates.
+ *  - in that copy of `index.html`, a `modulepreload` for every module of the web UI and a preload of
+ *    i18n.json: the browser asks for them all at once instead of finding them one import at a time
+ *    (owner: 'more than 10 s to show me Clips in this room'; over p1's 2.4 GHz link each round of
+ *    imports cost a round trip, 13 s cold).
  */
 abstract class WebAssets : DefaultTask() {
     @get:InputDirectory abstract val web: DirectoryProperty
@@ -124,7 +128,17 @@ abstract class WebAssets : DefaultTask() {
         val src = web.get().asFile
         val files = src.walkTopDown().filter { it.isFile && !it.name.endsWith(".gz") }.map { it.relativeTo(src).path to it.readBytes() } +
             sequenceOf("i18n.json" to json.toByteArray(),"instrument/flow.js" to lightScript.get().asFile.readBytes())
-        for ((rel, bytes) in files) {
+        val modules = (listOf("vendor/preact-htm.js", "icons.js", "app.js") +
+            src.resolve("app").walkTopDown().filter { it.isFile && it.name.endsWith(".js") }.map { it.relativeTo(src).path.replace('\\', '/') }.sorted().toList())
+            .filter { src.resolve(it).isFile }
+        val preload = modules.joinToString("") { "<link rel=\"modulepreload\" href=\"$it\">\n" } +
+            "<link rel=\"preload\" href=\"i18n.json\" as=\"fetch\" crossorigin>\n"
+        for ((rel, raw) in files) {
+            val bytes = if (rel != "index.html") raw else {
+                val page = raw.toString(Charsets.UTF_8)
+                check("<script type=\"module\" src=\"app.js\"></script>" in page) { "index.html: the app.js script tag moved; the module preloads go before it" }
+                page.replace("<script type=\"module\" src=\"app.js\"></script>", preload + "<script type=\"module\" src=\"app.js\"></script>").toByteArray()
+            }
             val gz = out.resolve(rel)
             gz.parentFile.mkdirs()
             // No timestamp in the header: same input, same bytes (reproducible APK, stable ETag).

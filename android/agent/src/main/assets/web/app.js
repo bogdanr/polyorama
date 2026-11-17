@@ -265,6 +265,8 @@ function App() {
     ev('mood_session', d => dispatchEvent(new CustomEvent('polyorama-mood-session', { detail: d })))
     // 18+ locked, unlocked or a label changed: the lists change (adult lock plan v3).
     ev('adult', () => { forgetRestricted(); setActions(null); loadAdult().catch(() => {}); dispatchEvent(new Event('polyorama-adult')); soon() })
+    // A clip's shared edit changed (room video library): the video page and an open editor follow.
+    ev('video', d => dispatchEvent(new CustomEvent('polyorama-video', { detail: d })))
     for (const n of ['power', 'guard', 'action', 'status', 'member', 'members']) ev(n, soon)
     ev('alarm', (a, u) => {
       const w = (clusterRef.current?.walls || []).find(x => x.unit_id === u)

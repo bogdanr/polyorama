@@ -127,7 +127,8 @@ class RoomService(private val svc: AgentService) {
                 sensorError = "${e.javaClass.simpleName}: ${e.message}"
                 if (!logged) { AgentLog.add("room: sensor: $sensorError"); logged = true }
             }
-            Thread.sleep(if (svc.power.interactive) PoseSensor.AWAKE_MS else PoseSensor.SLEEP_MS)
+            // Lamp off (awake, fan stopped): as slow as asleep, every wake-up is heat (DarkCpu).
+            Thread.sleep(if (svc.power.interactive && !Dark.on) PoseSensor.AWAKE_MS else PoseSensor.SLEEP_MS)
         }
     }
 

@@ -12,6 +12,9 @@ import io.github.bogdanr.polyorama.agent.launcher.MusicLibrary
 import io.github.bogdanr.polyorama.agent.launcher.Peers
 import io.github.bogdanr.polyorama.agent.launcher.Tiles
 import io.github.bogdanr.polyorama.agent.video.VideoLibrary
+import io.github.bogdanr.polyorama.agent.video.VideoEdits
+import io.github.bogdanr.polyorama.agent.video.VideoFetch
+import io.github.bogdanr.polyorama.core.video.ClipEdit
 import io.github.bogdanr.polyorama.core.video.Crop
 import io.github.bogdanr.polyorama.core.video.LoopMode
 import io.github.bogdanr.polyorama.core.video.Placement
@@ -218,6 +221,11 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         const val GUARD_GONE = "the guard is always on: the launcher (agent) alone owns the lamp; its state is in GET /api/status"
         private const val PING_S = 15L
         private const val PROXY_PREFIX = "/api/u/"
+        /** Seconds an idle kept-alive connection waits for the next request (the browser is told so). */
+        private const val KEEP_ALIVE_S = 4
+        private const val KEEP_ALIVE_MAX = 200
+        /** How long the room clip list waits for a member before leaving it out. */
+        private const val ROOM_WAIT_MS = 2500
     }
 
     @Volatile private var server: ServerSocket? = null
@@ -253,52 +261,106 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
 
     fun close() { server?.close() }
 
+    /**
+     * One connection: requests one after the other while the client keeps it open (HTTP/1.1
+     * keep-alive). Every request used to open a new TCP connection, a round trip each over a slow
+     * Wi-Fi link before a byte of the answer (owner: 'more than 10 s to show me Clips in this room').
+     * A streamed answer (events, a clip, a camera) ends the connection, as does any error.
+     */
     private fun handle(client: Socket): Unit = client.use { c ->
         try {
-            c.soTimeout = 5000
-            val remote = c.inetAddress?.hostAddress ?: ""
-            val reply = try {
-                // A clip upload streams to disk instead of into memory (Http.Request.Sink).
-                val r = try {
-                    Request.read(c.getInputStream(), remote, Request.Sink { path, _, headers, args ->
-                        uploadTarget(remote, path, headers, args)
-                    })
-                } catch (e: IOException) {
-                    // No (whole) request came within the timeout: close without a word. A browser opens
-                    // spare connections ahead of need; the 500 "Read timed out" this used to write into
-                    // an idle one sat there until the browser sent its next request down it and took that
-                    // for the answer: the page itself came up as that JSON error (owner, 2026-11-16).
-                    return@use
-                } ?: return@use
-                val t0 = System.nanoTime()
-                route(r).also {
-                    if (!r.path.startsWith("/api/perf")) Perf.add("http", "${r.method} ${r.path}", (System.nanoTime() - t0) / 1e6,
-                        mapOf("status" to it.status.substringBefore(' ')))
-                }
-            } catch (e: Request.Bad) {
-                Reply(e.status, Json.of("error" to e.message))
-            } catch (e: Throwable) {
-                Reply("500 Internal Server Error", Json.of("error" to "${e.javaClass.simpleName}: ${e.message}"))
-            }
-            val out = c.getOutputStream()
-            val binary = reply.type.startsWith("image/") || reply.type.startsWith("application/octet-stream") || reply.type.startsWith("application/zip") ||
-                reply.type.startsWith("multipart/") || reply.type.startsWith("audio/") || reply.type.startsWith("video/") || reply.type.contains("charset")
-            val head = StringBuilder("HTTP/1.1 ${reply.status}\r\nContent-Type: ${reply.type}${if (binary) "" else "; charset=utf-8"}\r\n")
-            if (reply.stream == null) head.append("Content-Length: ${reply.body.size}\r\n")
-            for ((k, v) in reply.headers) head.append(k).append(": ").append(v).append("\r\n")
-            if (reply.headers.none { it.first == "Cache-Control" }) head.append("Cache-Control: no-store\r\n")
-            head.append("Connection: close\r\n\r\n")
-            out.write(head.toString().toByteArray())
-            if (reply.stream != null) {
-                c.soTimeout = 0
-                reply.stream.invoke(out)
-            } else {
-                out.write(reply.body)
-            }
-            out.flush()
+            c.tcpNoDelay = true
+            val input = java.io.BufferedInputStream(c.getInputStream())
+            val out = java.io.BufferedOutputStream(c.getOutputStream(), 64 * 1024)
+            var n = 0
+            while (serveOne(c, input, out, n == 0) && ++n < KEEP_ALIVE_MAX) { /* next request */ }
         } catch (e: Exception) {
             if (e !is java.net.SocketException) AgentLog.add("http: ${e.javaClass.simpleName}: ${e.message}")
         }
+    }
+
+    /** Answers one request on [c]; true when the connection stays open for the next one. */
+    private fun serveOne(c: Socket, input: java.io.InputStream, out: java.io.OutputStream, first: Boolean): Boolean {
+        // The first request comes at once; between two of them the browser may wait (keep-alive).
+        c.soTimeout = if (first) 5000 else KEEP_ALIVE_S * 1000 + 1000
+        val remote = c.inetAddress?.hostAddress ?: ""
+        var keep = true
+        val reply = try {
+            // A clip upload streams to disk instead of into memory (Http.Request.Sink).
+            val r = try {
+                Request.read(input, remote, Request.Sink { path, _, headers, args ->
+                    // A clip over Wi-Fi can pause for seconds (a phone's radio, a busy link): the
+                    // 5 s that ends an idle connection would cut it off half-way.
+                    uploadTarget(remote, path, headers, args)?.also { c.soTimeout = 60_000 }
+                })
+            } catch (e: IOException) {
+                // No (whole) request came within the timeout: close without a word. A browser opens
+                // spare connections ahead of need; the 500 "Read timed out" this used to write into
+                // an idle one sat there until the browser sent its next request down it and took that
+                // for the answer: the page itself came up as that JSON error (owner, 2026-11-16).
+                return false
+            } ?: return false
+            if (r.header("connection")?.contains("close", ignoreCase = true) == true) keep = false
+            val t0 = System.nanoTime()
+            (if (r.method == "OPTIONS") preflight(r) else withCors(r, route(r))).also {
+                if (!r.path.startsWith("/api/perf")) Perf.add("http", "${r.method} ${r.path}", (System.nanoTime() - t0) / 1e6,
+                    mapOf("status" to it.status.substringBefore(' ')))
+            }
+        } catch (e: Request.Bad) {
+            keep = false // the body may still be on the wire
+            Reply(e.status, Json.of("error" to e.message))
+        } catch (e: Throwable) {
+            keep = false
+            Reply("500 Internal Server Error", Json.of("error" to "${e.javaClass.simpleName}: ${e.message}"))
+        }
+        if (reply.stream != null) keep = false
+        val binary = reply.type.startsWith("image/") || reply.type.startsWith("application/octet-stream") || reply.type.startsWith("application/zip") ||
+            reply.type.startsWith("multipart/") || reply.type.startsWith("audio/") || reply.type.startsWith("video/") || reply.type.contains("charset")
+        val head = StringBuilder("HTTP/1.1 ${reply.status}\r\nContent-Type: ${reply.type}${if (binary) "" else "; charset=utf-8"}\r\n")
+        if (reply.stream == null) head.append("Content-Length: ${reply.body.size}\r\n")
+        for ((k, v) in reply.headers) head.append(k).append(": ").append(v).append("\r\n")
+        if (reply.headers.none { it.first == "Cache-Control" }) head.append("Cache-Control: no-store\r\n")
+        // The browser drops an idle connection before this side does, so it never sends into a closed one.
+        head.append(if (keep) "Connection: keep-alive\r\nKeep-Alive: timeout=$KEEP_ALIVE_S\r\n\r\n" else "Connection: close\r\n\r\n")
+        out.write(head.toString().toByteArray())
+        if (reply.stream != null) {
+            out.flush()
+            c.soTimeout = 0
+            // Unbuffered, as before: a stream writes as it goes (events, camera frames) and may not flush.
+            reply.stream.invoke(c.getOutputStream())
+        } else {
+            out.write(reply.body)
+        }
+        out.flush()
+        return keep
+    }
+
+    /**
+     * The web page uploads a clip straight to the projector it is for, not through the wall that
+     * served the page (that relay crossed the Wi-Fi twice, one leg after the other: owner 'upload is
+     * suspiciously slow'). That is a cross-origin POST, allowed for `/api/video/upload` only and only
+     * from a page served by a member of this home. Null: no CORS for this request.
+     */
+    private fun corsOrigin(r: Request): String? {
+        if (r.path != "/api/video/upload") return null
+        val origin = r.header("origin") ?: return null
+        val host = try { java.net.URI(origin).host } catch (e: Exception) { null } ?: return null
+        val st = svc.store
+        val ours = st.members().map { if (it.unitId == st.unitId) svc.ipv4() ?: it.addr else st.addrOf(it.unitId) ?: it.addr }
+            .map { it.substringBefore(':') }
+        return origin.takeIf { host in ours }
+    }
+
+    private fun preflight(r: Request): Reply {
+        val origin = corsOrigin(r) ?: return err("403 Forbidden", "no cross-origin calls here")
+        return Reply("204 No Content", ByteArray(0), "text/plain", headers = listOf(
+            "Access-Control-Allow-Origin" to origin, "Access-Control-Allow-Methods" to "POST",
+            "Access-Control-Allow-Headers" to "Authorization, Content-Type", "Access-Control-Max-Age" to "600", "Vary" to "Origin"))
+    }
+
+    private fun withCors(r: Request, reply: Reply): Reply {
+        val origin = corsOrigin(r) ?: return reply
+        return Reply(reply.status, reply.body, reply.type, reply.stream, reply.headers + listOf("Access-Control-Allow-Origin" to origin, "Vary" to "Origin"))
     }
 
     private fun ok(body: String) = Reply("200 OK", body)
@@ -320,13 +382,22 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             val who = try { svc.security.caller(Request("POST", path, headers, args, remote)) } catch (e: Exception) { null }
             return if (who == null) null else io.github.bogdanr.polyorama.agent.update.Restore.target(svc)
         }
-        if (path != "/api/video/upload") return null
+        // The web page sends every member call through the relay (`/api/u/<unit>/…`), this wall included.
+        val self = path == "/api/video/upload" || path == "$PROXY_PREFIX${svc.store.unitId}/api/video/upload"
+        val relayed = !self && path.startsWith(PROXY_PREFIX) && path.endsWith("/api/video/upload") &&
+            svc.store.isMember(path.removePrefix(PROXY_PREFIX).substringBefore('/'))
+        if (!self && !relayed) return null
         val caller = try {
             svc.security.caller(Request("POST", path, headers, args, remote))
         } catch (e: Exception) {
             null
         }
-        return if (caller == null) null else VideoLibrary.newUpload(svc)
+        if (caller == null) return null
+        // Cached copies of other projectors' clips give way to an upload (room video library).
+        val len = headers.entries.firstOrNull { it.key.equals("content-length", true) }?.value?.toLongOrNull() ?: 0L
+        // A relayed one only waits here until the member has pulled it ([relayUpload]).
+        if (len > 0) io.github.bogdanr.polyorama.agent.video.VideoCache.reclaim(svc, len, playlistToo = self)
+        return VideoLibrary.newUpload(svc)
     }
 
     private val openPosts = setOf("/api/pair/start", "/api/pair/finish", "/api/auth/login")
@@ -343,6 +414,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         io.github.bogdanr.polyorama.core.api.PhonePolicy.may(scope, method, path)
 
     private fun route(r: Request): Reply {
+        // A change to any projector's clips (here or relayed) makes the room list ask again.
+        if (r.method == "POST" && "/api/video" in r.path) roomVideo = null
         val caller0 = svc.security.caller(r)
         if (r.method == "POST" && r.path !in openPosts && caller0 == null) {
             return err("401 Unauthorized", "pair (POST /api/pair/start) or log in with the PIN first")
@@ -775,7 +848,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "GET" && p == "/api/remote/room" -> ok(Json.write(roomJson()) + "\n")
             m == "POST" && p == "/api/remote/key" -> remoteKey(q)
             // VMS-1: a phone asks to play the walls' instrument (VmsHost.join says what it gets).
-            m == "POST" && p == "/api/vms/join" -> ok(*io.github.bogdanr.polyorama.agent.vms.VmsHost.join())
+            // A wall that does not run it (its lamp is off) asks the room's other walls, with `here=1`: they answer for themselves only.
+            m == "POST" && p == "/api/vms/join" -> ok(*io.github.bogdanr.polyorama.agent.vms.VmsHost.join(ask = q["here"] != "1"))
             m == "POST" && p == "/api/remote/target" -> remoteTarget(q)
             m == "GET" && p == "/api/scene" -> ok(scene())
             m == "POST" && p == "/api/scene" -> setScene(q)
@@ -996,33 +1070,119 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
 
     /**
      * The `video` scene's library and playlist (the same player serves curtain shadows and any
-     * ambient clip). `GET /api/video` (files, playlist, what plays), `GET /api/video/poster?name=&at=`
-     * (a JPEG poster frame), `POST /api/video?action=play|stop|select|add|remove|move|edit|delete`,
-     * `POST /api/video/clip?index=|file=&crop/start/end/loop/look/placement...`,
-     * `POST /api/video/upload?name=<file>.mp4` (the body is the clip, streamed to disk).
+     * ambient clip). `GET /api/video` (files, playlist, what plays, copies in flight), `GET /api/video/poster?name=&at=`
+     * (a JPEG poster frame), `POST /api/video?action=trim&file=` (the file cut down to the part that plays; the other
+     * projectors then `action=replace&file=&from=`), `GET /api/video/strip?name=` (the editor's filmstrip; 202 while it is made),
+     * `POST /api/video?action=play|stop|select|add|solo|remove|move|edit|delete|rename|fetch|dismiss`,
+     * `POST /api/video/edit?file=&crop/start/end/loop/look...` (the clip's edit, for every projector),
+     * `POST /api/video/clip?index=|file=&scale=&px=&py=` (its place on this projector's wall),
+     * `POST /api/video/upload?name=<file>.mp4` (the body is the clip, streamed to disk; through the relay
+     * for another member it waits on the relaying wall, which that member pulls: `/api/video/pull`, `/api/video/staged`).
      */
     private fun video(r: Request, m: String, p: String, q: Map<String, String>, caller: String?): Reply {
         return when {
             m == "GET" && p == "/api/video" -> ok(videoJson())
+            m == "GET" && p == "/api/video/room" -> videoRoom()
             m == "GET" && p == "/api/video/poster" -> {
                 val name = q["name"].orEmpty()
                 if (AdultLabels.videoHidden(name)) return err("404 Not Found", "no poster for $name")
                 val at = q["at"]?.toDoubleOrNull() ?: 0.0
+                if (VideoLibrary.file(svc, name) == null) {
+                    // A clip that streams from another projector: that projector's poster.
+                    val meta = io.github.bogdanr.polyorama.agent.video.VideoRemote.meta(svc, name) ?: return err("404 Not Found", "no poster for $name")
+                    val addr = svc.store.addrOf(meta.unit) ?: return err("404 Not Found", "no poster for $name")
+                    val res = io.github.bogdanr.polyorama.agent.launcher.Peers.request(addr, "GET",
+                        "/api/video/poster?name=" + java.net.URLEncoder.encode(name, "UTF-8") + "&at=$at", 5000)
+                    return if (res.ok) Reply("200 OK", res.body, "image/jpeg", headers = listOf("Cache-Control" to "max-age=3600"))
+                    else err("404 Not Found", "no poster for $name")
+                }
                 val f = VideoLibrary.thumb(svc, name, at) ?: return err("404 Not Found", "no poster for $name")
                 Reply("200 OK", f.readBytes(), "image/jpeg", headers = listOf("Cache-Control" to "max-age=3600"))
             }
+            m == "GET" && p == "/api/video/strip" -> videoStrip(q["name"].orEmpty())
             m == "GET" && p == "/api/video/file" -> videoFile(r, q["name"].orEmpty())
             m == "POST" && p == "/api/video/upload" -> {
                 val tmp = r.upload ?: return bad("send the clip as the request body (Content-Length required)")
-                val why = VideoLibrary.acceptUpload(svc, tmp, q["name"].orEmpty())
-                // Adult lock plan v3: labelled 18+ as it arrives (only while unlocked).
-                if (why == null && q["r18"] == "1") svc.adult.setLabel(AdultLabels.video(q["name"].orEmpty().trim()), true, caller ?: "?")
-                if (why != null) bad(why) else ok(videoJson())
+                acceptClip(tmp, q, caller)
+            }
+            m == "GET" && p == "/api/video/staged" -> {
+                if (!svc.security.isPeer(r)) return err("403 Forbidden", "cluster members only")
+                val f = staged[q["id"].orEmpty()]?.takeIf { it.isFile } ?: return err("404 Not Found", "no such upload")
+                sendFile(r, f)
+            }
+            m == "POST" && p == "/api/video/pull" -> {
+                if (!svc.security.isPeer(r)) return err("403 Forbidden", "cluster members only")
+                videoPull(q, caller)
             }
             m == "POST" && p == "/api/video" -> videoPost(q, caller)
             m == "POST" && p == "/api/video/clip" -> videoClip(q, caller)
+            m == "POST" && p == "/api/video/edit" -> videoEdit(q, caller)
             else -> err("404 Not Found", "no such video endpoint: $m $p")
         }
+    }
+
+    /**
+     * `GET /api/video/strip?name=`: the clip's filmstrip ([VideoLibrary.strip]), a JPEG; `202
+     * {making, done, of}` while this projector (or the one the clip streams from) is making it.
+     */
+    private fun videoStrip(name: String): Reply {
+        val none = err("404 Not Found", "no filmstrip for $name")
+        if (AdultLabels.videoHidden(name)) return none
+        if (VideoLibrary.file(svc, name) == null) {
+            // A clip that streams from another projector: that projector's strip.
+            val meta = io.github.bogdanr.polyorama.agent.video.VideoRemote.meta(svc, name) ?: return none
+            val addr = svc.store.addrOf(meta.unit) ?: return none
+            val res = Peers.request(addr, "GET", "/api/video/strip?name=" + java.net.URLEncoder.encode(name, "UTF-8"), 5000)
+            return when {
+                res.code == 202 -> Reply("202 Accepted", res.body, "application/json")
+                res.ok -> Reply("200 OK", res.body, "image/jpeg", headers = listOf("Cache-Control" to "max-age=3600"))
+                else -> none
+            }
+        }
+        VideoLibrary.strip(svc, name)?.let { return Reply("200 OK", it.readBytes(), "image/jpeg", headers = listOf("Cache-Control" to "max-age=3600")) }
+        val done = VideoLibrary.stripProgress(name) ?: return none
+        return Reply("202 Accepted", Json.of("making" to true, "done" to done, "of" to VideoLibrary.STRIP_TILES))
+    }
+
+    /** A finished upload becomes a clip (an upload here, or one pulled from the wall it was sent through). */
+    private fun acceptClip(tmp: java.io.File, q: Map<String, String>, caller: String?): Reply {
+        val why = VideoLibrary.acceptUpload(svc, tmp, q["name"].orEmpty())
+        // Adult lock plan v3: labelled 18+ as it arrives (only while unlocked).
+        if (why == null && q["r18"] == "1") svc.adult.setLabel(AdultLabels.video(q["name"].orEmpty().trim()), true, caller ?: "?")
+        // Its filmstrip is ready by the time someone opens it in the editor.
+        if (why == null) VideoLibrary.strip(svc, q["name"].orEmpty().trim())
+        return if (why != null) bad(why) else ok(videoJson())
+    }
+
+    /**
+     * `POST /api/video/pull?from=<unit>&staged=<id>&name=&r18=` (members only): a clip uploaded through
+     * member `from` for this wall ([relayUpload]); read from there, then taken like an upload.
+     */
+    private fun videoPull(q: Map<String, String>, caller: String?): Reply {
+        VideoLibrary.nameProblem(q["name"].orEmpty().trim())?.let { return bad(it) }
+        val from = q["from"].orEmpty()
+        val addr = svc.store.addrOf(from) ?: return err("503 Service Unavailable", "no address for $from")
+        val tmp = VideoLibrary.newUpload(svc)
+        var whole = false
+        try {
+            val c = Peers.openStream(addr, "/api/video/staged?id=" + java.net.URLEncoder.encode(q["staged"].orEmpty(), "UTF-8"), 3000, 30_000)
+                ?: return err("502 Bad Gateway", "the upload could not be read from $from")
+            try {
+                val total = c.contentLengthLong
+                if (total > 0 && !io.github.bogdanr.polyorama.agent.video.VideoCache.reclaim(svc, total, playlistToo = true))
+                    return err("507 Insufficient Storage", "not enough free space for ${total / 1048576} MB")
+                c.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it, 64 * 1024) } }
+                if (total > 0 && tmp.length() != total) return err("502 Bad Gateway", "the upload stopped at ${tmp.length() / 1048576} of ${total / 1048576} MB")
+                whole = true
+            } finally {
+                c.disconnect()
+            }
+        } catch (e: Exception) {
+            return err("502 Bad Gateway", "the upload could not be read from $from: ${e.message}")
+        } finally {
+            if (!whole) tmp.delete()
+        }
+        return acceptClip(tmp, q, caller)
     }
 
     /**
@@ -1034,6 +1194,11 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         if (name.isEmpty() || '/' in name || '\\' in name || name.startsWith(".")) return bad("name: a clip's file name")
         if (AdultLabels.videoHidden(name)) return err("404 Not Found", "no clip $name")
         val f = VideoLibrary.file(svc, name)?.takeIf { it.isFile } ?: return err("404 Not Found", "no clip $name")
+        return sendFile(r, f)
+    }
+
+    /** [f] as `video/mp4`, honouring one `Range` span. */
+    private fun sendFile(r: Request, f: java.io.File): Reply {
         val size = f.length()
         val range = r.header("range")?.let { Regex("""bytes=(\d*)-(\d*)""").matchEntire(it.trim()) }
         var a = 0L; var b = size - 1
@@ -1057,6 +1222,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                     write(buf, 0, n)
                     left -= n
                 }
+                if (left > 0) throw IOException("${f.name} ended $left bytes short")
             }
         })
     }
@@ -1069,10 +1235,77 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
     private fun videoVisible(book: io.github.bogdanr.polyorama.core.video.VideoBook): List<Int> =
         book.clips.indices.filter { !AdultLabels.videoHidden(book.clips[it].file) }
 
+    /** The room's clip lists: when they were asked, and the walls part of the answer. */
+    @Volatile private var roomVideo: Pair<Long, Json.Obj>? = null
+    /** [VideoEdits.rev] the kept answer was built at: an edit to any clip since makes it stale. */
+    @Volatile private var roomVideoRev = -1L
+    private fun roomVideoKept() = roomVideo?.takeIf { roomVideoRev == VideoEdits.rev }
+    private val roomVideoLock = Any()
+    private val roomVideoRefreshing = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * `GET /api/video/room`: every projector's `GET /api/video` and storage in one answer
+     * (`walls: {unit_id: {data, storage} | {error, storage}}`), asked of the members at once, here.
+     * The page asked each projector twice through the relay, two Wi-Fi crossings per answer from
+     * the browser (owner: 'more than 10 s to show me Clips in this room'). Storage comes from the
+     * telemetry the member links already keep.
+     *
+     * An answer under 1.5 s old is given again; one under 30 s old is given at once with
+     * `stale: true` while a fresh one is asked for (the page asks again a moment later). Any change
+     * to clips drops it. A member that doesn't answer within [ROOM_WAIT_MS] is left out, so the page
+     * asks that one by itself instead of every projector waiting for it.
+     */
+    private fun videoRoom(): Reply {
+        roomVideoKept()?.let { (at, walls) ->
+            val age = System.currentTimeMillis() - at
+            if (age < 1500) return ok(Json.of("walls" to walls, "edits" to videoEditsJson(), "scene" to videoSceneJson()))
+            if (age < 30_000) {
+                if (roomVideoRefreshing.compareAndSet(false, true))
+                    thread(name = "video-room", isDaemon = true) { try { askRoomVideo() } finally { roomVideoRefreshing.set(false) } }
+                return ok(Json.of("walls" to walls, "edits" to videoEditsJson(), "scene" to videoSceneJson(), "stale" to true))
+            }
+        }
+        return ok(Json.of("walls" to askRoomVideo(), "edits" to videoEditsJson(), "scene" to videoSceneJson()))
+    }
+
+    private fun askRoomVideo(): Json.Obj = synchronized(roomVideoLock) {
+        roomVideoKept()?.let { (at, walls) -> if (System.currentTimeMillis() - at < 1500) return walls }
+        val rev = VideoEdits.rev
+        val st = svc.store
+        val others = st.others().filter { st.online(it.unitId) }
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(maxOf(1, others.size))
+        try {
+            val asked = others.mapNotNull { mb ->
+                val addr = st.addrOf(mb.unitId) ?: return@mapNotNull null
+                mb.unitId to pool.submit<Peers.Resp> { Peers.request(addr, "GET", "/api/video", ROOM_WAIT_MS) }
+            }
+            fun storageOf(unit: String): Any? = svc.memberView.state(unit)["telemetry"]?.let {
+                runCatching { org.json.JSONObject(it).optJSONObject("storage")?.toString()?.let { s -> Json.Raw(s) } }.getOrNull()
+            }
+            val walls = mutableListOf<Pair<String, Any?>>(
+                st.unitId to Json.obj("data" to Json.Raw(videoJson()), "storage" to svc.telemetry.snapshot?.let { Telemetry.json(it)["storage"] }))
+            val deadline = System.currentTimeMillis() + ROOM_WAIT_MS
+            for ((unit, f) in asked) {
+                val res = try { f.get(maxOf(1L, deadline - System.currentTimeMillis()), java.util.concurrent.TimeUnit.MILLISECONDS) } catch (e: Exception) { null }
+                // Not answering in time: left out, the page asks it by itself.
+                if (res == null || res.code < 0) continue
+                walls += unit to Json.obj(
+                    (if (res.ok) listOf("data" to Json.Raw(res.text)) else listOf("error" to "HTTP ${res.code}")) + ("storage" to storageOf(unit)))
+            }
+            val obj = Json.obj(walls)
+            roomVideoRev = rev
+            roomVideo = System.currentTimeMillis() to obj
+            obj
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
     private fun videoJson(): String {
         val st = svc.cluster.view().state
         val running = st.overlay == Overlay.SCENE && Scenes.byId(st.scene) == Scenes.VIDEO
-        val book = VideoLibrary.readBook(svc)
+        // As it plays: each clip's shared edit on this projector's placement.
+        val book = VideoEdits.apply(VideoLibrary.readBook(svc))
         val durs = VideoLibrary.durations(svc)
         val vis = videoVisible(book)
         val now = book.playable { !AdultLabels.videoHidden(it.file) }
@@ -1082,14 +1315,19 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "index" to (now?.let { vis.indexOf(Math.floorMod(it.index, maxOf(1, book.size))) }?.takeIf { it >= 0 } ?: 0),
             "shuffle" to book.shuffle,
             "gap" to book.gapS,
+            // This build shows each clip's shared edit (an older one keeps its own crop and look).
+            "edits_v" to 1,
             "gl" to Json.obj(
                 "frames" to VideoLibrary.glFrames,
                 "decoded" to VideoLibrary.glDecoded,
                 "new" to VideoLibrary.glNew,
                 "error" to VideoLibrary.glError,
             ),
-            "current" to (cur?.let { videoClipJson(it, durs[it.file] ?: 0.0) }),
-            "clips" to vis.map { book.clips[it] }.map { videoClipJson(it, durs[it.file] ?: 0.0) },
+            "current" to (cur?.let { videoClipJson(it, durs[it.file] ?: VideoLibrary.duration(svc, it.file)) }),
+            "clips" to vis.map { book.clips[it] }.map { videoClipJson(it, durs[it.file] ?: VideoLibrary.duration(svc, it.file)) },
+            "copies" to VideoFetch.list().filter { !AdultLabels.videoHidden(it.file) }.map { j ->
+                Json.obj("file" to j.file, "from" to j.from, "done" to j.done, "total" to j.total, "error" to j.error, "keep" to j.keep)
+            },
             "files" to VideoLibrary.files(svc).filter { !AdultLabels.videoHidden(it) }.map { f ->
                 val d = VideoLibrary.describe(svc, f)
                 Json.obj(
@@ -1100,15 +1338,71 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                     "height" to (d["height"] as? Int ?: 0),
                     "bytes" to (d["bytes"] as? Long ?: 0L),
                     "thumb" to (d["thumb"] as? Boolean ?: false),
+                    "cached" to (d["cached"] as? Boolean ?: false),
                 )
             },
         )
     }
 
+    /**
+     * Every clip's shared edit, read from this projector's document at each call (never the kept
+     * room answer: the editor reads back what it just saved). A list: any file name is a clip.
+     */
+    private fun videoEditsJson(): List<Json.Obj> = VideoEdits.all().entries
+        .filter { !AdultLabels.videoHidden(it.key) }.sortedBy { it.key }
+        .map { (file, s) -> Json.obj(listOf("file" to file, "ver" to s.ver) + editFields(s.edit)) }
+
+    private fun editFields(e: ClipEdit): List<Pair<String, Any?>> = listOf(
+        "start" to e.startS,
+        "end" to e.endS,
+        "loop" to e.loop.name.lowercase(),
+        "audio" to e.audio,
+        "title" to e.title,
+        "crop" to Json.obj("x0" to e.crop.x0, "y0" to e.crop.y0, "x1" to e.crop.x1, "y1" to e.crop.y1),
+        "look" to Json.obj(
+            "desaturate" to e.look.desaturate, "contrast" to e.look.contrast,
+            "brightness" to e.look.brightness, "gamma" to e.look.gamma,
+            "tint" to e.look.tint, "threshold" to e.look.threshold,
+            "invert" to e.look.invert, "vignette" to e.look.vignette, "fade" to e.look.fadeS,
+        ),
+    )
+
+    /** What the Video scene adds to every clip on the walls (the editor's preview shows it too). */
+    private fun videoSceneJson(): Json.Obj {
+        val st = svc.cluster.view().state
+        val running = st.overlay == Overlay.SCENE && Scenes.byId(st.scene) == Scenes.VIDEO
+        val params = if (running) Scenes.VIDEO.normalize(st.params) else ScenePrefs(svc).params(Scenes.VIDEO)
+        return Json.obj(listOf("look", "brightness", "vignette", "fade", "sound").map { it to Scenes.VIDEO.option(params, it) })
+    }
+
+    /**
+     * `POST /api/video/edit?file=`: changes [ClipEdit] fields of a clip for every projector (the
+     * room's document; any projector takes it, whether it has the file or not). `dur` is the
+     * clip's length for a projector that doesn't know it.
+     */
+    private fun videoEdit(q: Map<String, String>, caller: String?): Reply {
+        val file = q["file"].orEmpty()
+        VideoLibrary.nameProblem(file)?.let { return bad(it) }
+        if (AdultLabels.videoHidden(file)) return bad("no such clip: $file")
+        val old = VideoEdits.of(file)?.edit
+            ?: VideoLibrary.readBook(svc).clips.firstOrNull { it.file == file }?.edit()
+            ?: ClipEdit.NONE
+        val dur = VideoLibrary.duration(svc, file).takeIf { it > 0.0 } ?: q["dur"]?.toDoubleOrNull() ?: 0.0
+        val e = (editFrom(q, old) ?: return bad("crop (x0 y0 x1 y1), start, end, loop, audio, title, preset or a look value")).clamped(dur)
+        VideoEdits.put(file, e, caller)
+        return ok(Json.of("ok" to true, "file" to file, "ver" to VideoEdits.of(file)?.ver, "edit" to Json.obj(editFields(e))))
+    }
+
     private fun videoClipJson(c: VideoClip, durS: Double): Json.Obj {
         val (w, h) = VideoLibrary.size(svc, c.file)
+        val local = VideoLibrary.file(svc, c.file) != null
+        val remote = io.github.bogdanr.polyorama.agent.video.VideoRemote.meta(svc, c.file)
         return Json.obj(
             "file" to c.file,
+            // Room video library: read from this projector's own file, its cache, or over Wi-Fi.
+            "where" to (if (!local) "stream" else if (VideoLibrary.isCached(svc, c.file)) "cached" else "here"),
+            "from" to (if (!local) remote?.unit else null),
+            "no_room" to (!local && VideoFetch.noRoom(c.file)),
             "r18" to AdultLabels.labelled(AdultLabels.video(c.file)),
             "title" to c.title,
             "name" to c.name,
@@ -1132,6 +1426,21 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 "invert" to c.look.invert, "vignette" to c.look.vignette, "fade" to c.look.fadeS,
             ),
         )
+    }
+
+    /**
+     * Room video library: [file] isn't here but member `from` has it, so it plays from there over
+     * Wi-Fi (and is cached here in the background while there is room). Null when it can play.
+     */
+    private fun streamable(file: String, q: Map<String, String>): Reply? {
+        if (VideoLibrary.file(svc, file) != null) return null
+        val from = q["from"] ?: return bad("no such clip: $file")
+        VideoLibrary.nameProblem(file)?.let { return bad(it) }
+        if (!svc.store.isMember(from) || from == svc.store.unitId) return bad("from: another projector of the home")
+        val meta = io.github.bogdanr.polyorama.agent.video.VideoRemote.ask(from, file)
+            ?: return err("409 Conflict", "$file is not on that projector (or it can't be reached)")
+        io.github.bogdanr.polyorama.agent.video.VideoRemote.put(svc, meta)
+        return null
     }
 
     private fun videoPost(q: Map<String, String>, caller: String?): Reply {
@@ -1163,21 +1472,112 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             }
             "add" -> {
                 val file = q["file"].orEmpty()
-                if (VideoLibrary.file(svc, file) == null) return bad("no such clip: $file")
+                streamable(file, q)?.let { return it }
                 val clip = VideoClip(file = file, title = q["title"].orEmpty()).clamped(VideoLibrary.duration(svc, file))
                 VideoLibrary.writeBook(svc, book0.with(clip))
+                if (VideoLibrary.file(svc, file) == null) VideoFetch.fill(svc, file)
+                ok(videoJson())
+            }
+            "solo" -> {
+                // Room video library: this projector plays this clip and nothing else, from now (owner:
+                // 'stop the previous videos and start this new one immediately'). The clip keeps its
+                // look and window if it was in the playlist; the wall switches on its next frame.
+                val file = q["file"].orEmpty()
+                streamable(file, q)?.let { return it }
+                val clip = book0.clips.firstOrNull { it.file == file }
+                    ?: VideoClip(file = file, title = q["title"].orEmpty()).clamped(VideoLibrary.duration(svc, file))
+                VideoLibrary.writeBook(svc, book0.copy(clips = listOf(clip), index = 0))
+                // Streamed clips that left the playlist are nothing to this projector any more.
+                for (c in book0.clips) if (c.file != file && VideoLibrary.file(svc, c.file) == null && !VideoFetch.running(c.file))
+                    io.github.bogdanr.polyorama.agent.video.VideoRemote.forget(svc, c.file)
+                if (VideoLibrary.file(svc, file) == null) VideoFetch.fill(svc, file)
+                AgentLog.add("video: plays only $file now (by $caller)")
                 ok(videoJson())
             }
             "remove" -> {
-                VideoLibrary.writeBook(svc, book0.without(q["file"].orEmpty()))
+                val file = q["file"].orEmpty()
+                VideoLibrary.writeBook(svc, book0.without(file))
+                // A streamed clip out of the playlist is nothing to this projector any more.
+                if (VideoLibrary.file(svc, file) == null && !VideoFetch.running(file)) io.github.bogdanr.polyorama.agent.video.VideoRemote.forget(svc, file)
                 ok(videoJson())
             }
             "delete" -> {
                 // Off the unit, not just out of the playlist: the file, its posters and its entry.
                 val why = VideoLibrary.delete(svc, q["file"].orEmpty())
-                if (why == null) svc.adult.forget(AdultLabels.video(q["file"].orEmpty()))
+                if (why == null) io.github.bogdanr.polyorama.agent.video.VideoRemote.forget(svc, q["file"].orEmpty())
+                // The 18+ label is the room's: it stays while another projector still has the clip.
+                if (why == null && q["everywhere"] == "1") {
+                    svc.adult.forget(AdultLabels.video(q["file"].orEmpty()))
+                    VideoEdits.forget(q["file"].orEmpty())
+                }
                 if (why != null) bad(why) else ok(videoJson())
             }
+            "rename" -> {
+                // Room video library: the same clip keeps the same name on every projector, so the
+                // web UI renames it on each one that has it. The 18+ label follows the name.
+                val file = q["file"].orEmpty()
+                val to = q["to"].orEmpty().trim()
+                // A cache fill carries on under the new name (refusing it left the clip under its
+                // old name on that projector once the fill landed, p3 2026-11-17); a kept copy waits.
+                if (to.isNotEmpty() && to != file) VideoFetch.renamed(file, to)
+                if (VideoFetch.list().any { it.file == file && !it.finished }) return err("409 Conflict", "$file is still being copied")
+                VideoLibrary.rename(svc, file, to)?.let { return bad(it) }
+                // So does the clip's edit (the first projector renamed moves it for all).
+                VideoEdits.moved(file, to)
+                if (to != file && AdultLabels.labelled(AdultLabels.video(file))) {
+                    svc.adult.setLabel(AdultLabels.video(to), true, caller ?: "?")
+                    svc.adult.forget(AdultLabels.video(file))
+                }
+                ok(videoJson())
+            }
+            "trim" -> {
+                // The file is cut down to the part that plays, here; the clip's in and out points
+                // move with it, for every projector. The others then take the cut file from here
+                // (action=replace). `start` / `end`: the part to keep (default: the clip's own).
+                val file = q["file"].orEmpty()
+                if (VideoFetch.list().any { it.file == file && !it.finished }) return err("409 Conflict", "$file is still being copied")
+                val cur = VideoEdits.of(file)?.edit ?: book0.clips.firstOrNull { it.file == file }?.edit() ?: ClipEdit.NONE
+                val keep = cur.copy(startS = q["start"]?.toDoubleOrNull() ?: cur.startS, endS = q["end"]?.toDoubleOrNull() ?: cur.endS)
+                val (res, why) = io.github.bogdanr.polyorama.agent.video.VideoTrim.cut(svc, file, keep.startS, keep.endS)
+                if (res == null) return bad(why ?: "the clip could not be cut")
+                val edit = keep.afterCut(res.cutFromS, res.durationS)
+                VideoEdits.put(file, edit, caller)
+                // The playlist line too: a build without shared edits plays from it.
+                VideoLibrary.readBook(svc).let { b -> if (b.clips.any { it.file == file }) VideoLibrary.writeBook(svc, b.copy(clips = b.clips.map { if (it.file == file) it.with(edit) else it })) }
+                AgentLog.add("video: $file cut to its kept part by $caller (${res.freed / 1048576} MB freed)")
+                ok(Json.of("ok" to true, "file" to file, "cut_from" to res.cutFromS, "duration" to res.durationS, "bytes" to res.bytes,
+                    "freed" to res.freed, "ver" to VideoEdits.of(file)?.ver, "edit" to Json.obj(editFields(edit))))
+            }
+            "replace" -> {
+                // The clip's file was cut on member `from`: this projector's copy is of the old
+                // file. It goes; a copy of its own is fetched again, a cached one fills again while
+                // the clip streams. The playlist is untouched.
+                val file = q["file"].orEmpty()
+                val from = q["from"].orEmpty()
+                VideoLibrary.nameProblem(file)?.let { return bad(it) }
+                if (!svc.store.isMember(from) || from == svc.store.unitId) return bad("from: another projector of the home")
+                if (VideoFetch.running(file) || io.github.bogdanr.polyorama.agent.video.VideoTrim.running(file)) return err("409 Conflict", "$file is still being copied")
+                val own = file in VideoLibrary.originals(svc)
+                if (own && VideoFetch.list().count { !it.finished } >= 2) return err("409 Conflict", "two copies are already running on this projector")
+                val meta = io.github.bogdanr.polyorama.agent.video.VideoRemote.ask(from, file)
+                    ?: return err("409 Conflict", "$file is not on that projector (or it can't be reached)")
+                val inBook = book0.clips.any { it.file == file }
+                VideoLibrary.dropFile(svc, file)
+                if (own || inBook) io.github.bogdanr.polyorama.agent.video.VideoRemote.put(svc, meta)
+                else io.github.bogdanr.polyorama.agent.video.VideoRemote.forget(svc, file)
+                if (own) VideoFetch.keep(svc, from, file, add = false)?.let { return bad(it) }
+                else if (inBook) VideoFetch.fill(svc, file)
+                VideoLibrary.touch()
+                AgentLog.add("video: $file is read from $from again (it was cut there)")
+                ok(videoJson())
+            }
+            "fetch", "keep" -> {
+                // Keep a clip on this projector for good (copied from member `from`, or moved out of
+                // the cache); add=1 also puts it in the playlist. Kept clips never give way.
+                VideoFetch.keep(svc, q["from"].orEmpty(), q["file"].orEmpty(), q["add"] == "1")?.let { return bad(it) }
+                ok(videoJson())
+            }
+            "dismiss" -> { VideoFetch.dismiss(q["file"].orEmpty()); ok(videoJson()) }
             "move" -> {
                 val from = q["from"]?.toIntOrNull() ?: return bad("from=number")
                 val to = q["to"]?.toIntOrNull() ?: return bad("to=number")
@@ -1192,10 +1592,16 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 VideoLibrary.writeBook(svc, b)
                 ok(videoJson())
             }
-            else -> bad("action=play|stop|select|add|remove|delete|move|edit")
+            else -> bad("action=play|stop|select|add|solo|remove|delete|move|edit|rename|keep|dismiss|trim|replace")
         }
     }
 
+    /**
+     * `POST /api/video/clip?index=|file=`: where the clip sits on this projector's wall
+     * (`scale`, `px`, `py`). The clip's own settings (crop, in/out, loop, look, sound) are the
+     * room's ([VideoEdits], `POST /api/video/edit`): a page of an older build still sends them
+     * here, and they are saved for every projector. `quiet=1` answers `{ok}` (a drag in progress).
+     */
     private fun videoClip(q: Map<String, String>, caller: String?): Reply {
         val book = VideoLibrary.readBook(svc)
         val vis = videoVisible(book)
@@ -1209,62 +1615,72 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         }
         if (i !in vis) return bad("no such clip")
         val old = book.clips[i]
-        val dur = VideoLibrary.duration(svc, old.file)
-        var c = old
+        val shown = VideoEdits.apply(old).edit()
+        val edit = editFrom(q, shown)?.clamped(VideoLibrary.duration(svc, old.file))
+        val place = placementFrom(q, old.placement)
+        if (edit != null && edit != shown) VideoEdits.put(old.file, edit, caller)
+        // The line keeps the edit too: a build without shared edits plays from it.
+        val c = old.with(edit ?: shown).copy(placement = place ?: old.placement)
+        if (c != old) {
+            val clips = book.clips.toMutableList()
+            clips[i] = c
+            VideoLibrary.writeBook(svc, book.copy(clips = clips))
+        }
+        if (q["quiet"] == "1") return ok(Json.of("ok" to true))
+        AgentLog.add("video: clip ${c.file} ${if (edit != null) "edited" else "placed"} by $caller")
+        return ok(videoJson())
+    }
 
+    /** The placement in [q] over [old]; null when [q] has none. */
+    private fun placementFrom(q: Map<String, String>, old: Placement): Placement? {
+        if (listOf("scale", "px", "py", "mirror").none { q[it] != null }) return null
+        return Placement(
+            q["scale"]?.toDoubleOrNull() ?: old.scale,
+            q["px"]?.toDoubleOrNull() ?: old.x,
+            q["py"]?.toDoubleOrNull() ?: old.y,
+            q["mirror"]?.let { it == "1" || it == "true" } ?: old.mirror,
+        ).clamped()
+    }
+
+    private val editKeys = listOf("reset_crop", "x0", "y0", "x1", "y1", "start", "end", "loop", "audio", "title", "preset",
+        "desaturate", "contrast", "brightness", "gamma", "tint", "threshold", "invert", "vignette", "fade")
+
+    /** The clip settings in [q] over [old] (not clamped); null when [q] has none. */
+    private fun editFrom(q: Map<String, String>, old: ClipEdit): ClipEdit? {
+        if (editKeys.none { q[it] != null }) return null
+        var e = old
         // Crop (source-normalised). reset_crop returns to the full frame.
         if (q["reset_crop"] == "1") {
-            c = c.copy(crop = Crop.FULL)
+            e = e.copy(crop = Crop.FULL)
         } else if (listOf("x0", "y0", "x1", "y1").any { q[it] != null }) {
-            c = c.copy(crop = Crop(
+            e = e.copy(crop = Crop(
                 q["x0"]?.toDoubleOrNull() ?: old.crop.x0,
                 q["y0"]?.toDoubleOrNull() ?: old.crop.y0,
                 q["x1"]?.toDoubleOrNull() ?: old.crop.x1,
                 q["y1"]?.toDoubleOrNull() ?: old.crop.y1,
             ))
         }
-
-        // In/out and loop.
-        q["start"]?.toDoubleOrNull()?.let { c = c.copy(startS = it) }
-        q["end"]?.toDoubleOrNull()?.let { c = c.copy(endS = it) }
-        q["loop"]?.let { v -> LoopMode.values().firstOrNull { it.name.equals(v, true) }?.let { c = c.copy(loop = it) } }
-        q["audio"]?.let { c = c.copy(audio = it == "1" || it == "true") }
-        q["title"]?.let { c = c.copy(title = it) }
-
-        // Placement on the wall.
-        if (listOf("scale", "px", "py", "mirror").any { q[it] != null }) {
-            c = c.copy(placement = Placement(
-                q["scale"]?.toDoubleOrNull() ?: old.placement.scale,
-                q["px"]?.toDoubleOrNull() ?: old.placement.x,
-                q["py"]?.toDoubleOrNull() ?: old.placement.y,
-                q["mirror"]?.let { it == "1" || it == "true" } ?: old.placement.mirror,
-            ))
-        }
-
+        // In/out, loop, sound.
+        q["start"]?.toDoubleOrNull()?.let { e = e.copy(startS = it) }
+        q["end"]?.toDoubleOrNull()?.let { e = e.copy(endS = it) }
+        q["loop"]?.let { v -> LoopMode.values().firstOrNull { it.name.equals(v, true) }?.let { e = e.copy(loop = it) } }
+        q["audio"]?.let { e = e.copy(audio = it == "1" || it == "true") }
+        q["title"]?.let { e = e.copy(title = it) }
         // Look: a named preset first, then individual uniforms override it.
-        q["preset"]?.let { name -> VideoPresets.byName(name)?.let { c = c.copy(look = it) } }
-        if (listOf("desaturate", "contrast", "brightness", "gamma", "tint", "threshold", "invert", "vignette", "fade")
-                .any { q[it] != null }) {
-            val l = c.look
-            c = c.copy(look = l.copy(
-                desaturate = q["desaturate"]?.toDoubleOrNull() ?: l.desaturate,
-                contrast = q["contrast"]?.toDoubleOrNull() ?: l.contrast,
-                brightness = q["brightness"]?.toDoubleOrNull() ?: l.brightness,
-                gamma = q["gamma"]?.toDoubleOrNull() ?: l.gamma,
-                tint = q["tint"]?.toDoubleOrNull() ?: l.tint,
-                threshold = q["threshold"]?.toDoubleOrNull() ?: l.threshold,
-                invert = q["invert"]?.let { it == "1" || it == "true" } ?: l.invert,
-                vignette = q["vignette"]?.toDoubleOrNull() ?: l.vignette,
-                fadeS = q["fade"]?.toDoubleOrNull() ?: l.fadeS,
-            ))
-        }
-
-        c = c.clamped(dur)
-        val clips = book.clips.toMutableList()
-        clips[i] = c
-        VideoLibrary.writeBook(svc, book.copy(clips = clips))
-        AgentLog.add("video: clip ${c.file} edited by $caller")
-        return ok(videoJson())
+        q["preset"]?.let { name -> VideoPresets.byName(name)?.let { e = e.copy(look = it) } }
+        val l = e.look
+        e = e.copy(look = l.copy(
+            desaturate = q["desaturate"]?.toDoubleOrNull() ?: l.desaturate,
+            contrast = q["contrast"]?.toDoubleOrNull() ?: l.contrast,
+            brightness = q["brightness"]?.toDoubleOrNull() ?: l.brightness,
+            gamma = q["gamma"]?.toDoubleOrNull() ?: l.gamma,
+            tint = q["tint"]?.toDoubleOrNull() ?: l.tint,
+            threshold = q["threshold"]?.toDoubleOrNull() ?: l.threshold,
+            invert = q["invert"]?.let { it == "1" || it == "true" } ?: l.invert,
+            vignette = q["vignette"]?.toDoubleOrNull() ?: l.vignette,
+            fadeS = q["fade"]?.toDoubleOrNull() ?: l.fadeS,
+        ))
+        return e
     }
 
     // ---- Kinect lab ----------------------------------------------------------------------------
@@ -1934,7 +2350,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         }
         if (unit == svc.store.unitId) {
             val path = java.net.URLDecoder.decode(target.substringBefore('?'), "UTF-8").trimEnd('/')
-            return route(Request(r.method, path, r.headers, r.args, r.remote, target, r.body).also { it.auth = r.auth })
+            return route(Request(r.method, path, r.headers, r.args, r.remote, target, r.body, r.upload).also { it.auth = r.auth })
         }
         if (r.header(Security.HOP) != null) return err("508 Loop Detected", "already relayed once")
         // A camera stream is endless: relaying it would buffer forever. NVRs connect to the unit.
@@ -1949,16 +2365,78 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             // A phone's token says so (`#remote`): the member must not take it for Home Assistant.
             else -> caller + (svc.security.tokenScope(r)?.takeIf { it != io.github.bogdanr.polyorama.core.api.Credentials.SCOPE_FULL }?.let { "#$it" } ?: "")
         }
+        if (r.upload != null) return relayUpload(r.upload, unit, addr, target, hop)
+        if (r.method == "GET" && target.startsWith("/api/video/file")) return relayClip(r, unit, addr, target)
         val body = if (r.method == "GET") null else r.body
-        val res = Peers.request(addr, r.method, target, 10_000, body,
+        // Cutting a clip's file copies what is kept: longer than any other call.
+        val res = Peers.request(addr, r.method, target, if (r.method == "POST" && "action=trim" in target) 180_000 else 10_000, body,
             r.header("content-type") ?: "application/x-www-form-urlencoded", mapOf(Security.HOP to hop))
         if (res.code < 0) return err("502 Bad Gateway", "$unit at $addr: ${res.type}")
         val type = res.type.substringBefore(';').trim()
         return Reply("${res.code} ${reason(res.code)}", res.body, type, headers = listOf("X-Polyorama-Unit" to unit))
     }
 
+    /**
+     * A clip of member [unit] for the editor's player, passed on as it arrives with the byte range
+     * the browser asked for. The plain relay reads a whole answer into memory, within 10 s, and
+     * drops `Range`: a player could neither start nor seek through it.
+     */
+    private fun relayClip(r: Request, unit: String, addr: String, target: String): Reply {
+        val c = try {
+            Peers.openStream(addr, target, 3000, 15_000, r.header("range"))
+        } catch (e: Exception) {
+            return err("502 Bad Gateway", "$unit at $addr: ${e.javaClass.simpleName}")
+        } ?: return err("404 Not Found", "$unit has no such clip")
+        val headers = listOf("Content-Length", "Content-Range", "Accept-Ranges", "Cache-Control")
+            .mapNotNull { h -> c.getHeaderField(h)?.let { h to it } } + ("X-Polyorama-Unit" to unit)
+        var left = c.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
+        return Reply("${c.responseCode} ${reason(c.responseCode)}", ByteArray(0), "video/mp4", headers = headers, stream = {
+            try {
+                c.inputStream.use { input ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        write(buf, 0, n)
+                        left -= n
+                    }
+                }
+                // Short of what the header promised: the browser must see a broken answer, not a short clip.
+                if (left > 0) throw IOException("$unit stopped $left bytes short")
+            } finally {
+                c.disconnect()
+            }
+        })
+    }
+
+    /** Uploads relayed to another member, waiting here for it to pull them: id -> file. */
+    private val staged = java.util.concurrent.ConcurrentHashMap<String, java.io.File>()
+
+    /**
+     * A clip uploaded through this wall for member [unit]: a signed request carries no body bigger
+     * than memory and its signature covers the body, so the member pulls the file instead
+     * (`POST /api/video/pull`, which reads `GET /api/video/staged` here) and answers like an upload.
+     */
+    private fun relayUpload(tmp: java.io.File, unit: String, addr: String, target: String, hop: String): Reply {
+        val id = java.util.UUID.randomUUID().toString().replace("-", "")
+        staged[id] = tmp
+        try {
+            val query = target.substringAfter('?', "")
+            val pull = "/api/video/pull?from=" + java.net.URLEncoder.encode(svc.store.unitId, "UTF-8") + "&staged=$id" +
+                (if (query.isNotEmpty()) "&$query" else "")
+            // A big clip over Wi-Fi takes minutes; the browser waits for the member's answer.
+            val res = Peers.request(addr, "POST", pull, 20 * 60_000, ByteArray(0), headers = mapOf(Security.HOP to hop))
+            if (res.code < 0) return err("502 Bad Gateway", "$unit at $addr: ${res.type}")
+            if (res.code == 404) return err("502 Bad Gateway", "$unit runs an older version that can't take an upload through another projector; open its own page to upload there")
+            return Reply("${res.code} ${reason(res.code)}", res.body, res.type.substringBefore(';').trim(), headers = listOf("X-Polyorama-Unit" to unit))
+        } finally {
+            staged.remove(id)
+            tmp.delete()
+        }
+    }
+
     private fun reason(code: Int) = when (code) {
-        200 -> "OK"; 304 -> "Not Modified"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"
+        200 -> "OK"; 202 -> "Accepted"; 206 -> "Partial Content"; 304 -> "Not Modified"; 416 -> "Range Not Satisfiable"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"
         404 -> "Not Found"; 409 -> "Conflict"; 413 -> "Payload Too Large"; 429 -> "Too Many Requests"
         503 -> "Service Unavailable"; 500 -> "Internal Server Error"; 502 -> "Bad Gateway"; else -> if (code < 400) "OK" else "Error"
     }

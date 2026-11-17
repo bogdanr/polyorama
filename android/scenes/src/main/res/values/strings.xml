@@ -10,4 +10,20 @@
     <string name="entity_err_setup">I have no voice yet: set fono\'s address and key.</string>
     <string name="entity_err_fono">I can\'t reach fono right now.</string>
     <string name="entity_err_heard">I didn\'t catch that.</string>
+    <string name="solids_hint_glasses">Put on the red-blue glasses</string>
+    <string name="stereo_hint_glasses">Which one floats most clearly in front of its ring?</string>
+    <string name="stereo_hint_depth">Which ones are one clean ring, not two?</string>
+    <string name="stereo_hint_cleanest">Which one is the cleanest single ring?</string>
+    <string name="stereo_hint_pendulum">Which ones move in depth, towards you and away?</string>
+    <string name="stereo_hint_shapes">Which one bends as it turns?</string>
+    <string name="stereo_hint_secret">Read A to F without the glasses, then with one eye at a time</string>
+    <string name="stereo_hint_glitter">Which ones shimmer like metal?</string>
+    <string name="stereo_hint_filters">One lens at a time: a row you see through both lenses is no good for 3D</string>
+    <string name="stereo_hint_order">The disc floats in front of the ring. If it sinks behind it, the lenses are the other way round.</string>
+    <string name="stereo_hint_numbers">Stand 2.5 m from the wall and read the hidden numbers</string>
+    <string name="stereo_behind">%1$d cm behind</string>
+    <string name="stereo_front">%1$d cm in front</string>
+    <string name="stereo_behind_about">~%1$d cm behind</string>
+    <string name="stereo_front_about">~%1$d cm in front</string>
+    <string name="stereo_answers">Top row: %1$s  ·  Bottom row: %2$s</string>
 </resources>

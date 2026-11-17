@@ -10,4 +10,20 @@
     <string name="entity_err_setup">Încă nu am voce: setează adresa și cheia fono.</string>
     <string name="entity_err_fono">Nu pot ajunge la fono acum.</string>
     <string name="entity_err_heard">Nu am înțeles.</string>
+    <string name="solids_hint_glasses">Pune-ți ochelarii roșu-albaștri</string>
+    <string name="stereo_hint_glasses">Care plutește cel mai clar în fața inelului său?</string>
+    <string name="stereo_hint_depth">Care se văd ca un singur inel curat, nu două?</string>
+    <string name="stereo_hint_cleanest">Care e cel mai curat inel, unul singur?</string>
+    <string name="stereo_hint_pendulum">Care se mișcă în adâncime, spre tine și înapoi?</string>
+    <string name="stereo_hint_shapes">Care se îndoaie când se rotește?</string>
+    <string name="stereo_hint_secret">Citește de la A la F fără ochelari, apoi cu câte un ochi</string>
+    <string name="stereo_hint_glitter">Care sclipesc ca metalul?</string>
+    <string name="stereo_hint_filters">Pe rând prin fiecare lentilă: un rând văzut prin amândouă nu e bun pentru 3D</string>
+    <string name="stereo_hint_order">Discul plutește în fața inelului. Dacă pare în spatele lui, lentilele sunt invers.</string>
+    <string name="stereo_hint_numbers">Stai la 2,5 m de perete și citește numerele ascunse</string>
+    <string name="stereo_behind">%1$d cm în spate</string>
+    <string name="stereo_front">%1$d cm în față</string>
+    <string name="stereo_behind_about">~%1$d cm în spate</string>
+    <string name="stereo_front_about">~%1$d cm în față</string>
+    <string name="stereo_answers">Rândul de sus: %1$s  ·  Rândul de jos: %2$s</string>
 </resources>

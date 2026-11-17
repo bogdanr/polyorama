@@ -174,7 +174,11 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
             // Archaeology: 30 while it turns; a still artefact asks for 5 (ArcheologyDraw.wantFps).
             "archeology" to 30,
             // VMS-1: every motion is designed for 30 (plan VMS-1 v1, 6.8).
-            "vms" to 30)
+            "vms" to 30,
+            // The stereo test card (plan stereo-test-card v1): its swinging dots step visibly below 60.
+            "stereo" to 60,
+            // Solids: slow turning lines; 30 is smooth and cheap.
+            "solids" to 30)
         const val HOT_C = 82
         const val BEHIND_ENTITY_FPS = 2
         const val THERMAL_EVERY_NS = 5_000_000_000L
@@ -192,6 +196,8 @@ internal fun labSceneDraw(ctx: Context, id: String): SceneDraw? = when (id) {
     "travellers" -> TravellersDraw()
     "archeology" -> ArcheologyDraw(ctx, sync = true)
     "vms" -> io.github.bogdanr.polyorama.agent.scene.vms.VmsDraw()
+    "stereo" -> StereoDraw(ctx)
+    "solids" -> SolidsDraw(ctx)
     else -> null
 }
 
@@ -205,6 +211,8 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         "travellers" to TravellersDraw(),
         "archeology" to ArcheologyDraw(ctx),
         "vms" to io.github.bogdanr.polyorama.agent.scene.vms.VmsDraw(),
+        "stereo" to StereoDraw(ctx),
+        "solids" to SolidsDraw(ctx),
     ) + io.github.bogdanr.polyorama.agent.adult.AdultDraw().let { a -> mapOf("embers" to a, "skin" to a, "crescendo" to a) } +
         io.github.bogdanr.polyorama.agent.video.VideoDraw(ctx).let { v -> mapOf("video" to v) }
     /** Every installed mood and Studio draft (content packs v5): one renderer for all of them. */

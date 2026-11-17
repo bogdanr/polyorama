@@ -682,43 +682,21 @@ details.card summary { cursor: pointer; }
 /* Ambient video editor (plan curtain-shadows v1, B0.12) */
 .videoed .top { align-items: center; }
 .videoed h3 { margin: 18px 0 8px; font-size: 15px; color: var(--dim); font-weight: 600; }
-.vstrip { display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 10px; scroll-snap-type: x proximity; }
-.vthumb { flex: 0 0 150px; min-width: 0; display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--faint);
-  border-radius: 12px; background: transparent; cursor: pointer; text-align: left; scroll-snap-align: start; }
-.vthumb img { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border-radius: 8px; background: #000; display: block; opacity: .85; }
-.vthumb span { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vthumb small { font-size: 11px; color: var(--dim); }
-.vthumb.in { border-color: var(--a1); }
-.vthumb.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
-.vthumb.on img { opacity: 1; }
-.vclip { margin-top: 8px; }
-.vcrop { max-width: 560px; }
-/* inline-block so the box shrink-wraps the picture; the height cap keeps a portrait clip from
-   pushing the sliders a screen and a half down. The crop rect is % of this box, so it follows. */
-.vcropbox { position: relative; display: inline-block; max-width: 100%; border-radius: 10px; overflow: hidden; background: #000; touch-action: none; user-select: none; }
-.vcropbox img { display: block; max-width: 100%; max-height: 62vh; width: auto; height: auto; pointer-events: none; }
-.vrect { position: absolute; border: 2px solid var(--accent); box-shadow: 0 0 0 9999px rgba(0,0,0,.55); cursor: move; touch-action: none; }
-.vh { position: absolute; width: 22px; height: 22px; background: var(--accent); border-radius: 50%; }
+/* The crop rectangle of the clip editor: the outside dims, any edge or corner resizes. */
+.vrect { position: absolute; border: 2px solid var(--accent); cursor: move; touch-action: none; }
+.veddim { position: absolute; inset: 0; background: rgba(0,0,0,.6); pointer-events: none; }
+.vrect:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.vh { position: absolute; width: 22px; height: 22px; background: var(--accent); border-radius: 50%; touch-action: none; }
 .vh.nw { left: -11px; top: -11px; cursor: nwse-resize; }
 .vh.ne { right: -11px; top: -11px; cursor: nesw-resize; }
 .vh.sw { left: -11px; bottom: -11px; cursor: nesw-resize; }
 .vh.se { right: -11px; bottom: -11px; cursor: nwse-resize; }
-.vslider { display: block; margin: 10px 0; }
-.vslider span { display: flex; justify-content: space-between; font-size: 13px; color: var(--dim); }
-.vslider span b { color: var(--text); font-weight: 600; }
-.vslider input[type=range] { width: 100%; margin-top: 4px; accent-color: var(--accent); }
-.vinout { max-width: 560px; }
-.vpresets { flex-wrap: wrap; margin-bottom: 8px; }
+.vh.n, .vh.s { left: 50%; margin-left: -15px; width: 30px; height: 12px; border-radius: 6px; cursor: ns-resize; }
+.vh.e, .vh.w { top: 50%; margin-top: -15px; width: 12px; height: 30px; border-radius: 6px; cursor: ew-resize; }
+.vh.n { top: -7px; } .vh.s { bottom: -7px; } .vh.w { left: -7px; } .vh.e { right: -7px; }
+/* A finger needs more than the dot: the hit area reaches past it. */
+.vh::after { content: ""; position: absolute; inset: -11px; }
 
-/* Clip upload and delete in the video library (plan curtain-shadows v1, B0.13) */
-/* min-width:0 is load-bearing: a flex item's automatic minimum size is its content's min-content
-   width, and .vthumb span is nowrap, so one long file name stretched the tile to ~430px. */
-.vitem { position: relative; flex: 0 0 150px; width: 150px; min-width: 0; }
-.vitem .vthumb { flex: 1 1 auto; width: 100%; min-width: 0; }
-.vdel { position: absolute; top: 0; right: 0; width: 26px; height: 26px; padding: 0; line-height: 1;
-  border-radius: 50%; border: 1px solid var(--faint); background: rgba(0,0,0,.72); color: var(--text);
-  font-size: 16px; cursor: pointer; }
-.vdel:hover { border-color: var(--danger, #e05555); color: var(--danger, #e05555); }
 .videoed label.btn { display: inline-flex; align-items: center; }
 .videoed label.btn.disabled { opacity: .5; pointer-events: none; }
 
@@ -1174,7 +1152,7 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 .gamesession { display:grid; grid-template-columns:1fr 1fr; gap:40px; padding:32px; border:1px solid var(--line); border-radius:20px; background:var(--surface); }
 .gameintro h2 { font-size:30px; margin:9px 0 14px; }.gameintro p { line-height:1.65; color:var(--dim); max-width:48ch; }
 .gamefacts { display:flex; flex-wrap:wrap; gap:18px; margin-top:24px; color:var(--dim); font-size:12px; }.gamefacts span { display:flex; gap:8px; align-items:center; }
-.gamesession summary,.mediasettings summary,.vclip summary { cursor:pointer; padding:14px 0; min-height:44px; }
+.gamesession summary,.mediasettings summary { cursor:pointer; padding:14px 0; min-height:44px; }
 .gamelaunch { padding-left:30px; border-left:1px solid var(--line); }.gamelaunch select { width:100%; margin-top:8px; min-height:46px; }
 .gamelaunch .row { flex-wrap:wrap; gap:10px; }.matchscore { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:24px; }.matchscore>div { border-radius:12px; padding:14px; background:var(--bg); display:flex; flex-direction:column; gap:6px; font-size:12px; color:var(--dim); }.matchscore strong { font-size:38px; color:var(--text); font-variant-numeric:tabular-nums; }.matchscore strong small { font-size:14px; }
 .mediasettings { margin:22px 0; border-bottom:1px solid var(--line); }.mediasettings summary { display:flex; gap:12px; align-items:center; }.mediasettings summary::after { content:'+'; margin-left:auto; }.mediasettings[open] summary::after { content:'−'; }
@@ -1189,12 +1167,12 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 .wallqueue { border-top:1px solid var(--line); padding-top:16px; }.wallqueue>b { font-size:13px; display:flex; justify-content:space-between; }.wallqueue ol { margin:12px 0 0; padding-left:20px; color:var(--dim); font-size:12px; }.wallqueue li { padding:6px 0 6px 4px; }.wallqueue li>span { overflow-wrap:anywhere; }.wallqueue li small { font-size:10px; padding:2px 6px; border:1px solid var(--line); border-radius:4px; margin-left:8px; }
 .videoed { min-width:0; }.videoed .mediastorage { max-width:480px; margin:22px 0; }.mediaheading { display:flex; justify-content:space-between; align-items:center; gap:16px; margin:28px 0 16px; }.mediaheading h2 { font-size:18px; margin:0; }.mediaheading p { margin:8px 0 0; }.mediafileinput { position:absolute; width:1px; height:1px; opacity:0; }.mediaheading label:focus-within { outline:2px solid var(--a0); outline-offset:3px; }.mediaheading label { cursor:pointer; }
 .editqueue { padding:0; margin:0; list-style:none; }.editqueue li { display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:13px 0; border-bottom:1px solid var(--line); }.editqueue li.starting .queuenumber { color:var(--a0); }.queuenumber { color:var(--dim); font-size:12px; width:18px; text-align:center; }.editqueue img { width:76px; height:46px; object-fit:cover; border-radius:6px; background:var(--bg); }.queueinfo { flex:1; min-width:100px; overflow-wrap:anywhere; }.queueinfo>b { font-size:13px; }.queueinfo>small { display:block; font-size:11px; color:var(--dim); margin-top:5px; }.queueactions { display:flex; gap:6px; flex-wrap:wrap; }.queueactions .btn { min-height:38px; padding:6px 10px; }.playlistoptions { display:flex; flex-wrap:wrap; gap:16px; font-size:12px; color:var(--dim); align-items:center; margin-top:18px; }.playlistoptions input[type=number] { width:70px; margin-left:8px; }
-.mediatoolbar { display:flex; align-items:center; flex-wrap:wrap; gap:14px; margin:16px 0; }.mediatoolbar input[type=search] { min-width:180px; flex:1; min-height:44px; padding:10px 14px; border-radius:10px; border:1px solid var(--line); background:var(--bg); }.storedvideos { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:16px; }.storedvideo { border:1px solid var(--line); border-radius:12px; overflow:hidden; min-width:0; }.storedvideo>div { padding:14px; }.storedvideo b { font-size:13px; overflow-wrap:anywhere; }.storedpreview { display:block; padding:0; width:100%; aspect-ratio:16/9; position:relative; border:0; background:var(--bg); }.storedpreview img { width:100%; height:100%; object-fit:cover; }.storedpreview span { position:absolute; bottom:8px; right:8px; border-radius:4px; background:#000b; padding:3px 6px; color:#fff; font-size:11px; }.filedetails { display:flex; flex-direction:column; gap:10px; margin-top:14px; }.focusedclip { border:1px solid var(--line); border-radius:14px; padding:18px; margin:24px 0; background:var(--bg); }.focusedclip .mediaheading { margin-top:0; }.focusedclip .vclip { border:0; padding:0; }.cropnumbers { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin:12px 0; }.cropnumbers label { font-size:11px; color:var(--dim); }.cropnumbers input { width:100%; min-height:40px; margin-top:6px; }.videoed progress { width:100%; }
+.mediatoolbar { display:flex; align-items:center; flex-wrap:wrap; gap:14px; margin:16px 0; }.mediatoolbar input[type=search] { min-width:180px; flex:1; min-height:44px; padding:10px 14px; border-radius:10px; border:1px solid var(--line); background:var(--bg); }.storedvideos { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:16px; }.storedvideo { border:1px solid var(--line); border-radius:12px; overflow:hidden; min-width:0; }.storedvideo>div { padding:14px; }.storedvideo b { font-size:13px; overflow-wrap:anywhere; }.storedpreview { display:block; padding:0; width:100%; aspect-ratio:16/9; position:relative; border:0; background:var(--bg); }.storedpreview img { width:100%; height:100%; object-fit:cover; }.storedpreview span { position:absolute; bottom:8px; right:8px; border-radius:4px; background:#000b; padding:3px 6px; color:#fff; font-size:11px; }.filedetails { display:flex; flex-direction:column; gap:10px; margin-top:14px; }.videoed progress { width:100%; }
 @media(max-width:859px) {
   .gamegrid { gap:14px; }.gameart { height:175px; }.gamecardbody { padding:18px; }.gamecard h2 { font-size:24px; }.gamecardfoot { gap:12px; }.gamesession { padding:24px; gap:24px; }.gamelaunch { padding-left:24px; }.videoroom { padding:24px; flex-wrap:wrap; }.videoroomactions { width:100%; }.wallvideogrid { grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); }.queueactions { width:100%; padding-left:30px; }
 }
 @media(max-width:560px) {
-  .gamegrid,.gamesession { grid-template-columns:1fr; }.gameart { height:175px; }.gamelaunch { border-left:0; border-top:1px solid var(--line); padding:24px 0 0; }.gamegrid { margin:20px 0; }.gamecardbody { padding:18px; }.gamecardfoot { margin-top:16px; padding-top:14px; }.gameintro h2 { font-size:26px; }.mediasettings summary { flex-wrap:wrap; }.mediasettings summary .muted { width:100%; }.wallvideogrid { grid-template-columns:1fr; }.mediaheading { flex-wrap:wrap; }.cropnumbers { grid-template-columns:repeat(2,1fr); }.storedvideos { grid-template-columns:1fr; }.videoroom { padding:20px; }.medialibrary .top { gap:12px; }.queueactions { padding-left:0; }.queueactions .btn { min-height:44px; }.mediaheading .btn { min-height:44px; }
+  .gamegrid,.gamesession { grid-template-columns:1fr; }.gameart { height:175px; }.gamelaunch { border-left:0; border-top:1px solid var(--line); padding:24px 0 0; }.gamegrid { margin:20px 0; }.gamecardbody { padding:18px; }.gamecardfoot { margin-top:16px; padding-top:14px; }.gameintro h2 { font-size:26px; }.mediasettings summary { flex-wrap:wrap; }.mediasettings summary .muted { width:100%; }.wallvideogrid { grid-template-columns:1fr; }.mediaheading { flex-wrap:wrap; }.storedvideos { grid-template-columns:1fr; }.videoroom { padding:20px; }.medialibrary .top { gap:12px; }.queueactions { padding-left:0; }.queueactions .btn { min-height:44px; }.mediaheading .btn { min-height:44px; }
 }
 @media(prefers-reduced-motion:reduce) { .gamecard { transition:none; }.gamecard:hover { transform:none; } }
 
@@ -1465,3 +1443,174 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 .colourgain input[type=range] { width:100%; accent-color:var(--text); }
 .colourgain .sval { text-align:right; color:var(--text); font-variant-numeric:tabular-nums; }
 .colourproblem { color:var(--alert, #ff6b5e); font-size:14px; margin:0; }
+/* Room video library: one row per clip, a switch per projector in the projector's own colour. */
+.wallvideo { border-top:3px solid var(--accent); }.wallvideo .wallnum { display:inline-flex; align-items:center; gap:8px; color:var(--accent); }.wallvideo .wallnum i { width:10px; height:10px; border-radius:50%; background:var(--accent); }
+.videoed .medianotice { border-left-color:var(--accent); }
+.wallsheading { font-size:18px; margin:36px 0 0; }
+.roomclips { margin:8px 0 12px; }
+.roomcliplist { display:flex; flex-direction:column; border-top:1px solid var(--line); }
+.roomclip { display:flex; gap:16px; align-items:center; padding:14px 0; border-bottom:1px solid var(--line); min-width:0; }
+.roomclip>img { width:112px; height:63px; object-fit:cover; border-radius:8px; background:var(--surface); flex-shrink:0; }
+.roomclipinfo { flex:1; min-width:0; display:flex; flex-direction:column; gap:6px; }.roomclipinfo>b { overflow-wrap:anywhere; }
+.pchips { display:flex; flex-wrap:wrap; gap:8px; margin-top:4px; }
+.pchip { --c:var(--accent); display:inline-flex; align-items:center; gap:7px; min-height:36px; padding:4px 12px 4px 4px; border-radius:18px; border:2px solid var(--c); background:transparent; color:var(--text); font-size:13px; cursor:pointer; }
+.pchip b { display:grid; place-items:center; width:24px; height:24px; border-radius:50%; font-size:13px; font-weight:600; color:var(--c); border:2px solid var(--c); }
+.pchip.plays { background:var(--c); color:#000; }.pchip.plays b { background:#000; color:var(--c); border-color:#000; }
+.pchip.missing { border-style:dashed; border-color:color-mix(in srgb, var(--c) 55%, transparent); color:var(--dim); }.pchip.missing b { border-style:dashed; }
+.pchip.copying { border-style:dashed; color:var(--text); cursor:progress; }.pchip.copying small { color:var(--c); font-variant-numeric:tabular-nums; }
+.pchip.failed { border-color:var(--alert, #ff5a5a); color:var(--alert, #ff5a5a); }
+.pchip.off { opacity:.35; cursor:not-allowed; }
+.pchip:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+.pchip:disabled:not(.off):not(.copying) { opacity:.6; }
+.cliplegend { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; }.cliplegend .pchip { --c:var(--dim); min-height:0; padding:0; border:0; cursor:default; }.cliplegend .pchip.plays b { background:var(--text); color:#000; border-color:var(--text); }.cliplegend .pchip.stored b { color:var(--text); border-color:var(--text); }.cliplegend .pchip.missing b { color:var(--dim); border-color:var(--dim); }.cliplegend .pchip.plays,.cliplegend .pchip.stored,.cliplegend .pchip.missing { background:transparent; }
+.renamefield { display:flex; align-items:center; gap:8px; }.renamefield input { flex:1; min-width:0; }
+@media (max-width:640px) { .roomclip { flex-wrap:wrap; }.roomclip>img { width:96px; height:54px; }.pchip { min-height:44px; } }
+.pchip small { font-size:11px; font-variant-numeric:tabular-nums; opacity:.9; }.pchip.plays small { color:#000; font-weight:600; }.pchip.stored small { color:var(--dim); }
+.cliplegend i { font-style:normal; color:var(--text); }
+
+/* ---- Clip editor (room video library): one edit per clip, for every projector ------------------
+   A workspace, not a form: the player and the timeline keep the room they need, the settings sit
+   beside them (below on a phone). */
+.panel .hd .hdactions { display:flex; align-items:center; gap:12px; margin-left:auto; flex:none; }
+.contentdialog .hd h2 { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.contentdialog.clipeditor { display:flex; flex-direction:column; width:100%; max-width:min(1320px,100%); height:min(92dvh,900px); max-height:none; overflow:hidden; }
+.clipeditor .hd { flex:none; padding:12px 18px; }
+.clipeditor .hd h2 { font-size:19px; }
+.clipeditor .dialogbody { flex:1; min-height:0; padding:0; overflow:hidden; display:flex; }
+.vedsaved { display:inline-flex; align-items:center; gap:6px; color:var(--dim); font-size:13px; white-space:nowrap; }
+.vedsaved .short { display:none; }
+.ved { flex:1; min-width:0; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) 348px; grid-template-rows:minmax(0,1fr); }
+.vedmain { min-width:0; min-height:0; display:flex; flex-direction:column; gap:12px; padding:16px 18px 12px; overflow:hidden auto; }
+.vedside { min-height:0; overflow:auto; padding:6px 18px 18px; border-left:1px solid var(--line); background:var(--surface-raised); }
+
+/* The stage: the clip at up to 480 lines, whatever its shape, on black. */
+.vedstage { position:relative; flex:1 1 0; min-height:190px; max-height:504px; display:grid; place-items:center; border-radius:14px; background:#000; overflow:hidden; outline-offset:-2px; }
+.vedstage:focus-visible { outline:2px solid var(--accent); }
+.vedbox { position:relative; }
+.vedclip { position:absolute; inset:0; overflow:hidden; }
+.vedzoom { position:absolute; }
+.vedframe { position:absolute; inset:0; }
+.vedframe video,.vedframe img,.vedghost,.vedvig { position:absolute; inset:0; width:100%; height:100%; display:block; }
+.vedframe video,.vedframe img { object-fit:fill; background:#000; }
+.vedghost { background-repeat:no-repeat; image-rendering:auto; }
+.vedvig { background-size:100% 100%; pointer-events:none; }
+.vedcrop { position:absolute; inset:0; touch-action:none; user-select:none; }
+.vedtap { position:absolute; inset:0; border:0; background:none; }
+.vedwait { position:absolute; left:0; right:0; bottom:14px; margin:0; text-align:center; color:var(--dim); font-size:13px; }
+.vedsvg { position:absolute; width:0; height:0; overflow:hidden; }
+
+/* Transport */
+.vedbar { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.vedplay { width:52px; height:44px; padding:0; display:grid; place-items:center; border-radius:12px; background:var(--accent); border-color:var(--accent); color:#071015; }
+.vedplay:hover:not(:disabled) { color:#071015; filter:brightness(1.1); }
+.vedclock { color:var(--dim); font-size:14px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.vedclock b { color:var(--text); font-size:18px; font-weight:600; }
+.vedgrow { flex:1; }
+.vedmute { width:44px; padding:0; display:grid; place-items:center; }
+.vedmute[aria-pressed=true] { color:var(--accent); border-color:var(--accent); }
+
+/* Timeline: the filmstrip, the kept part between the two handles, the playhead. */
+.vedtl { position:relative; padding:6px 16px; }
+.vedtrack { position:relative; height:64px; border-radius:10px; background:var(--surface-raised); cursor:pointer; touch-action:none; user-select:none; }
+.vedstrip { position:absolute; inset:0; display:flex; border-radius:10px; overflow:hidden; }
+.vedstrip i { flex:1; background-repeat:no-repeat; }
+.vedshade { position:absolute; top:0; bottom:0; background:rgba(9,10,13,.74); pointer-events:none; }
+.vedshade.l { border-radius:10px 0 0 10px; }
+.vedshade.r { border-radius:0 10px 10px 0; }
+.vedkept { position:absolute; top:0; bottom:0; border-top:3px solid #fff; border-bottom:3px solid #fff; pointer-events:none; }
+.vedhead { position:absolute; top:-6px; bottom:-6px; width:0; pointer-events:none; }
+.vedhead i { position:absolute; top:0; bottom:0; left:-1px; width:2px; background:#fff; box-shadow:0 0 0 1px rgba(0,0,0,.6); }
+.vedhead::before { content:""; position:absolute; top:-2px; left:-6px; width:12px; height:8px; border-radius:2px 2px 6px 6px; background:#fff; }
+.vedhandle { position:absolute; top:0; bottom:0; width:44px; padding:0; border:0; background:none; cursor:ew-resize; touch-action:none; }
+.vedhandle.in { margin-left:-30px; }
+.vedhandle.out { margin-left:-14px; }
+.vedhandle i { position:absolute; top:0; bottom:0; width:14px; background:#fff; display:block; }
+.vedhandle.in i { right:14px; border-radius:8px 0 0 8px; }
+.vedhandle.out i { left:14px; border-radius:0 8px 8px 0; }
+.vedhandle i::after { content:""; position:absolute; top:50%; left:6px; width:2px; height:18px; margin-top:-9px; border-radius:1px; background:#071015; }
+.vedhandle:hover i,.vedhandle:focus-visible i { background:var(--accent); }
+.vedhandle:focus-visible { outline:none; }
+.vedhandle:focus-visible i { box-shadow:0 0 0 2px #fff; }
+.vedfine { position:absolute; right:16px; top:-18px; padding:1px 8px; border-radius:99px; background:var(--accent); color:#071015; font-size:12px; font-weight:650; }
+.vedtl.fine .vedtrack { box-shadow:0 0 0 1px var(--accent); }
+
+.vedtimes { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; font-variant-numeric:tabular-nums; }
+.vedpoint,.vedlen { display:flex; align-items:center; gap:8px; }
+.vedpoint span,.vedlen span { color:var(--dim); font-size:12px; text-transform:uppercase; letter-spacing:.07em; }
+.vedpoint b,.vedlen b { font-size:16px; font-weight:600; min-width:68px; }
+.vedpoint .btn { min-width:44px; justify-content:center; }
+.vedpoint .vedmark { min-width:0; }
+.vedkeys { margin:0; }
+
+/* Settings beside the stage */
+.vedtabs { display:none; }
+.vedgroup { padding:16px 0 18px; border-bottom:1px solid var(--line); }
+.vedgroup:last-child { border-bottom:0; }
+.vedgroup h3 { margin:0 0 12px; font-size:12px; font-weight:600; letter-spacing:.09em; text-transform:uppercase; color:var(--dim); }
+.vedpresets { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; }
+.vedpresets .btn.on { border-color:var(--accent); color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,transparent); }
+.vedlook { display:grid; grid-template-columns:1fr 1fr; gap:12px 18px; }
+.vedlook.one { grid-template-columns:1fr; margin:14px 0; }
+.vedslider { display:block; min-width:0; }
+.vedslider span { display:flex; justify-content:space-between; gap:8px; font-size:13px; color:var(--dim); }
+.vedslider b { color:var(--text); font-weight:600; font-variant-numeric:tabular-nums; }
+.vedslider input[type=range] { width:100%; height:28px; margin:2px 0 0; accent-color:var(--accent); }
+.vedswitch { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px; font-size:14px; }
+.vedlook .vedswitch { grid-column:1 / -1; }
+.vednote { margin:10px 0 0; color:var(--dim); font-size:12.5px; line-height:1.5; }
+.vedfile { margin:0 0 4px; font-weight:600; overflow-wrap:anywhere; }
+.vedcliprow { margin:14px 0 4px; gap:14px; flex-wrap:wrap; align-items:center; }
+.vedside .medianotice { margin-top:12px; }
+.vedcut { margin-top:18px; padding-top:16px; border-top:1px solid var(--line); }
+.vedcut h4 { margin:0 0 6px; font-size:14px; font-weight:600; }
+.vedcut .vednote { margin:0 0 12px; }
+.vedconfirm { padding:12px 14px; border:1px solid var(--alert); border-radius:12px; background:color-mix(in srgb,var(--alert) 8%,transparent); }
+.vedconfirm p { margin:0 0 12px; font-size:13px; line-height:1.5; }
+.vedconfirm .row { gap:8px; justify-content:flex-end; }
+.vedconfirm .btn.danger,.btn.delgo { border-color:color-mix(in srgb,var(--alert) 60%,var(--line)); color:var(--alert); }
+.ved.busy { opacity:.55; pointer-events:none; }
+.roomclipdelete { width:44px; padding:0; display:grid; place-items:center; flex-shrink:0; }
+.roomclipdelete:hover:not(:disabled) { border-color:var(--alert); color:var(--alert); }
+.delname { margin:0 0 10px; font-weight:600; overflow-wrap:anywhere; }
+
+@media (max-width:859px) {
+  .contentdialog.clipeditor { height:100dvh; max-width:none; border-radius:0; border:0; }
+  .clipeditor .hd { padding:8px 12px; }
+  .clipeditor .hd h2 { font-size:16px; }
+  .clipeditor .hd .hdactions { gap:8px; }
+  .vedsaved .long { display:none; } .vedsaved .short { display:inline; }
+  .ved { display:flex; flex-direction:column; }
+  .vedmain { flex:none; overflow:visible; padding:10px 12px 6px; gap:8px; }
+  .vedstage { flex:none; height:min(calc(56.25vw + 12px),34dvh); min-height:150px; border-radius:10px; }
+  .vedtrack { height:52px; }
+  .vedkeys { display:none; }
+  .vedbar { gap:8px; }
+  .vedmute { order:1; margin-left:auto; }
+  .vedgrow { order:2; flex:0 0 100%; height:0; }
+  .vedbar .seg { order:3; flex:1; display:flex; } .vedbar .seg button { flex:1; min-height:40px; }
+  .vedbar .seg ~ .btn { order:3; }
+  .vedtimes { display:grid; grid-template-columns:1fr; gap:6px; }
+  .vedlen { display:none; }
+  .vedpoint span { width:42px; font-size:11px; }
+  .vedpoint b { font-size:15px; min-width:62px; }
+  .vedpoint .vedmark { flex:1; }
+  .vedtl { padding:6px 14px; }
+  .vedside { flex:1; border-left:0; border-top:1px solid var(--line); padding:0 12px 20px; }
+  .vedtabs { display:block; position:sticky; top:0; z-index:1; padding:10px 0; background:var(--surface-raised); }
+  .vedtabs .seg { display:flex; } .vedtabs .seg button { flex:1; min-height:40px; }
+  .vedgroup { display:none; border-bottom:0; padding-top:6px; }
+  .vedgroup.on { display:block; }
+  .vedgroup h3 { display:none; }
+}
+@media (hover:none) { .vedkeys { display:none; } }
+
+/* Where a clip sits on one projector's wall (Manage): the only thing a projector keeps of a clip. */
+.placement { display:flex; gap:20px; flex-wrap:wrap; align-items:flex-start; width:100%; padding:4px 0 6px 30px; }
+.placewall { position:relative; flex:1 1 280px; max-width:440px; aspect-ratio:16/9; border:2px solid var(--accent); border-radius:8px; background:#000; overflow:hidden; touch-action:none; user-select:none; }
+.placeclip { position:absolute; background-size:cover; background-position:center; background-color:var(--surface-raised); outline:2px solid #fff; outline-offset:-2px; cursor:move; touch-action:none; }
+.placeclip:focus-visible { outline-color:var(--accent); }
+.placeclip i { position:absolute; right:-11px; bottom:-11px; width:22px; height:22px; border-radius:50%; background:#fff; cursor:nwse-resize; }
+.placeclip i::after { content:""; position:absolute; inset:-11px; }
+.placeside { flex:1 1 200px; min-width:0; display:flex; flex-direction:column; gap:10px; }
+.placeside .row { gap:8px; flex-wrap:wrap; }
+@media (max-width:560px) { .placement { padding-left:0; } }

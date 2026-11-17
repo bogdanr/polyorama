@@ -93,7 +93,11 @@ data class VideoLook(
 
 /** How the clip restarts when it reaches its out-point. */
 enum class LoopMode {
-    /** Freeze the last frame, seek back, fade the frozen frame out over the reveal. One decoder. */
+    /**
+     * Fade to black before the out-point, jump back, fade in again ([VideoTiming.fadeAlpha]). The
+     * name is from when the last frame was frozen and cross-faded into the start; the owner asked
+     * for 'just a simple fade to black', and stored clips keep the name.
+     */
     FREEZE,
 
     /** Jump straight back to the in-point. Only for clips whose ends already match. */
@@ -136,6 +140,13 @@ data class VideoClip(
         val b = if (endS <= 0.0 || endS >= durationS) 0.0 else endS.coerceIn(a + 0.1, durationS)
         return copy(crop = crop.clamped(), startS = a, endS = b, placement = placement.clamped(), look = look.clamped())
     }
+
+    /** The part of this clip that belongs to the clip itself, not to the wall it plays on. */
+    fun edit(): ClipEdit = ClipEdit(crop, startS, endS, loop, look, audio, title)
+
+    /** This playlist entry (file, placement) showing [e], the clip's shared edit. */
+    fun with(e: ClipEdit): VideoClip =
+        copy(crop = e.crop, startS = e.startS, endS = e.endS, loop = e.loop, look = e.look, audio = e.audio, title = e.title)
 
     // --- compact encoding: one line, settings/cluster friendly -------------------------------
 
@@ -222,6 +233,51 @@ data class VideoClip(
     }
 }
 
+/**
+ * What was done to a clip in the editor: the part of it that plays, its crop, look, loop and sound.
+ * One per clip for the whole home (cluster document, `video.<file>`): every projector that plays
+ * the clip shows the same edit, and keeps only where the picture sits on its own wall
+ * ([Placement], in its playlist).
+ */
+data class ClipEdit(
+    val crop: Crop = Crop.FULL,
+    val startS: Double = 0.0,
+    val endS: Double = 0.0,
+    val loop: LoopMode = LoopMode.FREEZE,
+    val look: VideoLook = VideoLook(),
+    val audio: Boolean = false,
+    val title: String = "",
+) {
+    /** Nothing was changed: not worth a place in the document. */
+    val untouched: Boolean get() = this == NONE
+
+    /** Kept inside the file ([durationS]; 0 = unknown: the in/out points are only put in order). */
+    fun clamped(durationS: Double): ClipEdit {
+        if (durationS > 0.0) return VideoClip("x").with(this).clamped(durationS).edit()
+        val a = maxOf(0.0, startS)
+        val b = if (endS <= 0.0) 0.0 else maxOf(endS, a + 0.1)
+        return copy(crop = crop.clamped(), startS = a, endS = b, look = look.clamped())
+    }
+
+    /**
+     * The same part of the picture after the clip's file was cut down to start at [cutFromS] of
+     * what it was and to last [newDurationS]: the in and out points move with it.
+     */
+    fun afterCut(cutFromS: Double, newDurationS: Double): ClipEdit =
+        copy(startS = maxOf(0.0, startS - cutFromS), endS = if (endS <= 0.0) 0.0 else maxOf(0.0, endS - cutFromS)).clamped(newDurationS)
+
+    /** The clip line without the file and the placement groups ([VideoClip.encode]). */
+    fun encode(): String = VideoClip("x").with(this).encode().split(';')
+        .filter { !it.startsWith("f=") && !it.startsWith("p=") }.joinToString(";")
+
+    companion object {
+        val NONE = ClipEdit()
+
+        /** Never null for text: a group that is missing or malformed keeps its default. */
+        fun decode(s: String?): ClipEdit? = if (s == null) null else VideoClip.decode("f=x;$s")?.edit()
+    }
+}
+
 /** Named one-tap looks. The player applies them; the UI offers them as buttons. */
 object VideoPresets {
     /** Grey figure behind fabric: the curtain shadow look. */
@@ -305,15 +361,19 @@ object VideoTiming {
     }
 
     /**
-     * Blend factor for the freeze-frame crossfade: 1.0 = the frozen last frame is fully visible,
-     * 0.0 = the live stream is fully visible. Zero when the clip is not looping with FREEZE.
+     * How much of the picture shows at [positionS] of the file: up from black after the in-point
+     * and down to black before the out-point, over the clip's fade (a third of the kept part at
+     * most, so a short clip is never all fade). 1.0 with no fade, and for [LoopMode.CUT], which
+     * jumps back with nothing in between.
      */
-    fun freezeAlpha(elapsedS: Double, clip: VideoClip, durationS: Double, fadeS: Double): Double {
-        if (clip.loop != LoopMode.FREEZE || fadeS <= 0.0) return 0.0
+    fun fadeAlpha(positionS: Double, clip: VideoClip, durationS: Double): Double {
+        val fade = clip.look.fadeS
+        if (fade <= 0.0 || clip.loop == LoopMode.CUT) return 1.0
         val len = clip.windowS(durationS)
-        if (len <= 0.0) return 0.0
-        val since = sinceLoopS(elapsedS, clip, durationS)
-        return if (since >= fadeS) 0.0 else 1.0 - since / fadeS
+        if (len <= 0.0) return 1.0
+        val f = minOf(fade, len / 3.0)
+        val t = (positionS - clip.startS.coerceIn(0.0, maxOf(0.0, durationS))).coerceIn(0.0, len)
+        return minOf(t / f, (len - t) / f).coerceIn(0.0, 1.0)
     }
 
     /**

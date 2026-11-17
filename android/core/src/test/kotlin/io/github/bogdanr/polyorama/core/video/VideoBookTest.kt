@@ -18,6 +18,19 @@ class VideoBookTest {
     }
 
     @Test
+    fun renameKeepsPositionEditsAndIndex() {
+        val b = VideoBook(listOf(clip("a.mp4"), clip("b.mp4", 2.0, 9.0), clip("c.mp4")), index = 1, shuffle = true)
+        val r = b.renamed("b.mp4", "beach.mp4")
+        assertEquals(listOf("a.mp4", "beach.mp4", "c.mp4"), r.clips.map { it.file })
+        assertEquals(2.0, r.clips[1].startS)
+        assertEquals(9.0, r.clips[1].endS)
+        assertEquals(1, r.index)
+        assertTrue(r.shuffle)
+        assertEquals(b, b.renamed("missing.mp4", "x.mp4"))
+        assertEquals(r, VideoBook.decode(r.encode()))
+    }
+
+    @Test
     fun indexWrapsInBothDirections() {
         val b = VideoBook(listOf(clip("a"), clip("b"), clip("c")), index = 0)
         assertEquals("a", b.current()?.file)

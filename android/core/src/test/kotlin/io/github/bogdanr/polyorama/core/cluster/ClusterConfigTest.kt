@@ -55,6 +55,30 @@ class ClusterConfigTest {
     }
 
     @Test
+    fun aClipsEditFollowsItsRenameAndASeededOneNeverBeatsARealOne() {
+        // Any file name is a key: the codec escapes it.
+        val name = "a b;c=é|100%.mp4"
+        val a = Node("aaaa", 1000); val b = Node("bbbb", 1000)
+        a.put(Keys.video(name), "c=0,0,1,1;t=2,9")
+        assertEquals("c=0,0,1,1;t=2,9", ConfigDoc.decode(a.doc.encode()).get("video.$name"))
+        b.receive(a)
+        // The rename is one write: the old key goes, the new one takes its value.
+        a.now = 2000
+        a.put(Keys.video(name), null); a.put(Keys.video("new.mp4"), "c=0,0,1,1;t=2,9")
+        b.receive(a); a.receive(b)
+        assertNull(b.doc.get(Keys.video(name)))
+        assertEquals("c=0,0,1,1;t=2,9", b.doc.get(Keys.video("new.mp4")))
+        assertEquals(a.doc.digest(), b.doc.digest())
+        // A projector upgraded later offers its old per-projector values: a real edit and a delete both win.
+        val late = ConfigDoc()
+        late.merge(Entry(Keys.video("new.mp4"), "t=0,0", seedVersion("cccc")))
+        late.merge(Entry(Keys.video(name), "t=0,0", seedVersion("cccc")))
+        a.doc.mergeAll(late.entries())
+        assertEquals("c=0,0,1,1;t=2,9", a.doc.get(Keys.video("new.mp4")))
+        assertNull(a.doc.get(Keys.video(name)))
+    }
+
+    @Test
     fun partitionHealsToOneDocument() {
         val nodes = listOf(Node("aaaa", 1000), Node("bbbb", 1000), Node("cccc", 1000))
         val (a, b, c) = nodes
