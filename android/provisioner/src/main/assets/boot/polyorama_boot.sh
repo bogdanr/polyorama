@@ -158,10 +158,15 @@ refresh() { ALL=" $(pm list packages 2>/dev/null | sed 's/^package://' | tr '\n'
 has() { case "$ALL" in *" $1 "*) return 0 ;; esac; return 1; }
 off() { case "$OFF" in *" $1 "*) return 0 ;; esac; return 1; }
 debloat() { # returns how many are still on
-  local pkg left=0
+  local pkg left=0 keep=""
+  # Without Polyorama the wall keeps the launcher it has: a list that names the vendor
+  # launcher (post.disable) would leave it with no HOME at all. home() turns it off
+  # after boot once Polyorama is there.
+  has $PKG.agent || keep=$(resolved_home | cut -d/ -f1)
   for pkg in $(cat "$LIST" 2>/dev/null); do
     has "$pkg" || continue
     off "$pkg" && continue
+    if [ -n "$keep" ] && [ "$pkg" = "$keep" ]; then log "debloat: $pkg kept, Polyorama is not installed"; continue; fi
     if pm disable-user --user 0 "$pkg" > /dev/null 2>&1; then log "debloat: disabled $pkg"; OFF="$OFF$pkg "
     else log "debloat: could not disable $pkg"; left=$((left + 1)); fi
   done
@@ -272,7 +277,9 @@ if has $A; then
               android.permission.ACCESS_FINE_LOCATION android.permission.WRITE_SECURE_SETTINGS; do
     pm grant $A $perm > /dev/null 2>&1
   done
-  for op in WRITE_SETTINGS RUN_IN_BACKGROUND SYSTEM_ALERT_WINDOW ACCESS_RESTRICTED_SETTINGS; do
+  # GET_USAGE_STATS: on Android 11 the granted PACKAGE_USAGE_STATS permission alone left the appop on
+  # "default" and the agent's check rejected (HY300 Pro+ 2026-11-18: /api/dev/grants usage=false).
+  for op in WRITE_SETTINGS RUN_IN_BACKGROUND SYSTEM_ALERT_WINDOW ACCESS_RESTRICTED_SETTINGS GET_USAGE_STATS; do
     appops set $A $op allow > /dev/null 2>&1
   done
   dumpsys deviceidle whitelist +$A > /dev/null 2>&1

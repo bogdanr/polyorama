@@ -1417,6 +1417,9 @@ class HomeActivity : Activity(), Cluster.Listener {
             menu.flash(getString(R.string.flash_standby_refused, it), 6000)
             return
         }
+        // HY300 Pro+: an Android sleep there is the firmware's own lamp-off, which no key undoes in half
+        // a second; the menu's Standby is the fast lamp-off, the same switch as the Power key.
+        if (Sys.HY300_PLUS) { thread(name = "standby") { AgentLog.add("launcher standby: ${svc.lamp.off("menu", manual = true)}") }; return }
         thread(name = "standby") { AgentLog.add("launcher standby: ${svc.power.standby()}") }
     }
 

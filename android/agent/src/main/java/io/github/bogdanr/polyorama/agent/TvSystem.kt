@@ -230,7 +230,7 @@ object TvSystem {
     private const val DM_CLASS = "com.softwinner.tv.AwTvDisplayManager"
     private const val DM_TYPES = "com.softwinner.tv.common.AwTvDisplayTypes\$"
     private val dmClass by lazy { runCatching { Class.forName(DM_CLASS) }.getOrNull() }
-    private val dmPicture: Boolean get() = Sys.HY450 && dmClass != null
+    private val dmPicture: Boolean get() = Sys.H726 && dmClass != null
     private val dm: Any by lazy { dmClass!!.getMethod("getInstance").invoke(null) ?: error("AwTvDisplayManager.getInstance null") }
     private fun dmType(name: String): Class<*> = Class.forName(DM_TYPES + name)
     private fun dmConst(type: String, field: String): Any = dmType(type).getField(field).get(null)!!

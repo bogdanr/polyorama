@@ -35,9 +35,10 @@ object Hardening {
     private const val KEEP = "debloat_keep.txt"
     private const val BEGIN = "# Polyorama hardening begin"
     private const val END = "# Polyorama hardening end"
-    /** Vendor telemetry, remote management, app install and casting-licence hosts (p8 survey). */
+    /** Vendor telemetry, remote management, app install, ad and casting-licence hosts (p8 and HY300 Pro+ surveys). */
     private val HOSTS = listOf(
         "hmma.baidu.com", "dxp.baidu.com", "mtjsocket.baidu.com", "store-api.aodintech.com",
+        "event-api.aodintech.com", "pb-api.aodintech.com", "api.ipdatacloud.com",
         "ota.triplesai.com", "otaapi.triplesai.com", "api.bigbigcloud.cn", "ws.bigbigcloud.cn",
         "server.mphotool.com", "develop.waxrain.com",
     )

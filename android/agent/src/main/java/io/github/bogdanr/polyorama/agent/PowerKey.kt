@@ -33,6 +33,9 @@ class PowerKey(private val ctx: Context, private val onShortPress: () -> Unit) {
         private const val SETTING = "power_button_short_press"
         private const val QUIET = 0
         private const val ORIG_FILE = "power_short_press.orig"
+        private const val DIALOG_PKG = "persist.sys.power_package"
+        private const val DIALOG_CLASS = "persist.sys.power_class"
+        private const val DIALOG_ORIG = "power_dialog.orig"
         private const val KEY_POWER = 116
         private const val EV_KEY = 1
         /** `struct input_event` on armeabi-v7a: timeval (2 x 32 bit), type u16, code u16, value s32. */
@@ -51,7 +54,8 @@ class PowerKey(private val ctx: Context, private val onShortPress: () -> Unit) {
     private var lastPressAt = 0L
 
     fun start() {
-        if (Sys.HY450) { AgentLog.add("power key: HY450 not supported yet, the framework keeps the key"); return }
+        // H726 only: the HY300 Pro+ ([Sys.HY450] too) has the HY300's keys and its vendor power dialog (short press 6).
+        if (Sys.FAN_ALONE) { AgentLog.add("power key: HY450 not supported yet, the framework keeps the key"); return }
         thread(name = "power-key-scan", isDaemon = true) {
             while (true) {
                 try { scan() } catch (e: Throwable) { AgentLog.add("power key: scan ${e.javaClass.simpleName}: ${e.message}") }
@@ -123,8 +127,40 @@ class PowerKey(private val ctx: Context, private val onShortPress: () -> Unit) {
         try { onShortPress() } catch (e: Throwable) { AgentLog.add("power key: ${e.javaClass.simpleName}: ${e.message}") }
     }
 
+    /**
+     * The vendor's own power dialog (HY300 Pro+, firmware projector.20250721). There the framework
+     * opens the activity named by these two properties on every Power release, before and instead
+     * of Android's power-key handling (so `power_button_short_press` is never looked at), and that
+     * dialog (`com.htc.closedialog` WeiMiMainActivity) shuts the projector down by itself after about
+     * 15 s (owner 2026-11-18: "That one should be disabled"). With either property empty the
+     * framework falls through to Android's handling, where the short press is ours. The factory
+     * values are kept in [DIALOG_ORIG] and put back with the short press.
+     */
+    private fun quietDialog(quiet: Boolean) {
+        val orig = File(ctx.filesDir, DIALOG_ORIG)
+        val pkg = Sys.getprop(DIALOG_PKG).trim()
+        val cls = Sys.getprop(DIALOG_CLASS).trim()
+        fun set(name: String, value: String): Boolean =
+            Sys.setprop(name, value) || (File(Sys.SU).exists() &&
+                Sys.exec(Sys.SU, "-c", MagiskQuiet.prefix() + "setprop $name '$value'").ok && Sys.getprop(name).trim() == value)
+        if (quiet) {
+            if (pkg.isEmpty() || cls.isEmpty()) return
+            if (!orig.exists()) runCatching { orig.writeText("$pkg\n$cls\n") }
+            // The class alone decides (either one empty is enough); the package stays as the factory set it.
+            AgentLog.add(if (set(DIALOG_CLASS, "")) "power key: the vendor's power dialog is off ($DIALOG_CLASS was $cls)"
+                else "power key: $DIALOG_CLASS not writable, the vendor's power dialog still opens")
+        } else {
+            val back = runCatching { orig.readLines() }.getOrNull()?.takeIf { it.size >= 2 } ?: return
+            if (cls.isEmpty() && set(DIALOG_CLASS, back[1].trim())) {
+                orig.delete()
+                AgentLog.add("power key: the vendor's power dialog is back")
+            }
+        }
+    }
+
     /** [quiet]: Android's short press does nothing (we act); false: the factory value is back. */
     private fun quietFramework(quiet: Boolean) {
+        quietDialog(quiet)
         val cr = ctx.contentResolver
         val orig = File(ctx.filesDir, ORIG_FILE)
         val cur = runCatching { Settings.Global.getInt(cr, SETTING) }.getOrNull()

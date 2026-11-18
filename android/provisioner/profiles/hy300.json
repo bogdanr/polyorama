@@ -10,6 +10,8 @@
   },
   "slot_switch": "none",
   "patch_running_slot": true,
+  "ramdisk_append": true,
+  "recovery_stick": true,
   "notes": [
     "Measured on p3. p1 and p2 report the same ro.hardware and compatible.",
     "Slot B does not boot on HY300, and the reason is NOT a missing system_b:",
@@ -24,7 +26,19 @@
     "Everything here is pm disable-user, reversible with pm enable.",
     "The IR remote stack (com.android.toofifi, com.toofifi.lineserver) and the",
     "vendor file manager (com.softwinner.TvdFileManager) are load-bearing: the",
-    "remote stops working and the unit cannot install APKs from a stick without them."
+    "remote stops working and the unit cannot install APKs from a stick without them.",
+    "ramdisk_append (2026-11-18): this u-boot's auto_update stick writes only the first 8 MiB of a file",
+    "(measured on p8, same SoC) and the ramdisk sits behind the kernel at ~21 MiB, so a boot_a repacked by",
+    "magiskboot cannot be put back from a stick. The image keeps the stock kernel and ramdisk bytes in place",
+    "and gets the patch as a second archive behind them; only ramdisk_size changes in the first 8 MiB, so the",
+    "stock image on a stick brings back a stock boot. That is what recovery_stick=true hands out.",
+    "HY300 Pro+ (survey spike/survey-2026-11-18-p9-hy300proplus, firmware projector.20250721, boot_a 4271c5cf):",
+    "same board family (h713_tuna_p3, adt3, 1280x720, 1 GB), slot B blank, but the vendor apps of the HY450",
+    "generation: launcher com.htc.magcubicos, file manager com.hisilicon.explorer (no TvdFileManager),",
+    "com.android.settings (no com.android.tv.settings), com.hysd.vafocus, com.htc.htcbluetoothremotecontrol,",
+    "com.htc.closedialog. Two more system-uid services phone home there: com.htc.eventuploadservice",
+    "(event-api.aodintech.com/report) and com.htc.expandsdk (pb-api.aodintech.com 'addialog' records, holds",
+    "INSTALL_PACKAGES and SYSTEM_ALERT_WINDOW: a remote ad/install channel). An absent package is skipped."
   ],
   "never_disable": [
     "android",
@@ -50,6 +64,7 @@
     "com.android.providers.settings",
     "com.android.providers.userdictionary",
     "com.android.se",
+    "com.android.settings",
     "com.android.settings.intelligence",
     "com.android.shell",
     "com.android.storagemanager",
@@ -63,7 +78,11 @@
     "com.google.android.gsf",
     "com.google.android.networkstack.tetheringconfig",
     "com.google.android.networkstackconfig",
+    "com.hisilicon.explorer",
     "com.hotack.writesn",
+    "com.htc.closedialog",
+    "com.htc.htcbluetoothremotecontrol",
+    "com.hysd.vafocus",
     "com.softwinner.TvdFileManager",
     "com.softwinner.awsource",
     "com.softwinner.tvvolume",
@@ -78,6 +97,8 @@
     {"package": "com.htc.htcotaupdate", "reason": "vendor OTA (we update through the agent)"},
     {"package": "android.rockchip.update.service", "reason": "Rockchip updater left in a system image of an Allwinner board (system uid; factory LAN endpoint)"},
     {"package": "com.softwinner.update", "reason": "vendor updater"},
+    {"package": "com.htc.eventuploadservice", "reason": "vendor telemetry uploader (event-api.aodintech.com), system uid; HY300 Pro+"},
+    {"package": "com.htc.expandsdk", "reason": "vendor ad dialog / remote install service (pb-api.aodintech.com, INSTALL_PACKAGES, overlay), system uid; HY300 Pro+"},
     {"package": "com.htc.hyk_test", "reason": "factory test app"},
     {"package": "com.softwinner.agingdragonbox", "reason": "factory burn-in test"},
     {"package": "com.softwinner.dragonbox", "reason": "factory test"},
@@ -112,9 +133,11 @@
     {"package": "com.android.vending", "reason": "Play Store (re-enable if a unit needs it)"}
   ],
   "post": {
-    "disable": [],
+    "disable": ["com.htc.magcubicos"],
     "notes": [
-      "No post.disable entries yet: the HY300 vendor launcher was not measured.",
+      "com.htc.magcubicos is the HY300 Pro+ launcher (Baidu analytics, store-api.aodintech.com app list); the",
+      "boot helper keeps it while Polyorama is not installed. Other HY300 launchers go off with the helper's",
+      "sweep of every other HOME app after boot.",
       "No post.standby_idle_min: HY300's auto-off has not been measured yet."
     ]
   },

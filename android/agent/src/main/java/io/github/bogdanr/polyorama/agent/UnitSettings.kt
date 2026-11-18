@@ -143,7 +143,7 @@ class UnitSettings(private val svc: AgentService) {
         "pic_mode" -> runCatching { TvSystem.getPictureMode() }.getOrNull()?.takeIf { it in TvSystem.PICTURE_MODES }
         "mirror" -> runCatching { TvSystem.MIRRORS.getOrNull(TvSystem.getMirror()) }.getOrNull()
         "auto_keystone" -> svc.room.autoKeystone.toString()
-        "autofocus" -> if (!Sys.HY450) null else when (Sys.getprop(Hy450.AUTOFOCUS)) { "1" -> "true"; "0" -> "false"; else -> null }
+        "autofocus" -> if (!Sys.H726) null else when (Sys.getprop(Hy450.AUTOFOCUS)) { "1" -> "true"; "0" -> "false"; else -> null }
         "room_detect" -> svc.room.detect.toString()
         "volume_trim" -> io.github.bogdanr.polyorama.agent.audio.Volume.trim(svc).toString()
         "net_diag_corner" -> agent.getString("net_diag_corner", null) ?: "tr"
@@ -160,20 +160,20 @@ class UnitSettings(private val svc: AgentService) {
     }
 
     /** The auto keystone switch: the tilt sensor's on the HY300, the camera's on the HY450 ([Hy450]). */
-    private fun autoKeystoneProp() = if (Sys.HY450) Hy450.AUTO_KEYSTONE else "persist.sys.tpryauto"
+    private fun autoKeystoneProp() = if (Sys.H726) Hy450.AUTO_KEYSTONE else "persist.sys.tpryauto"
     private fun setAutoKeystone(on: Boolean) =
-        if (Sys.HY450) Hy450.setBoth(Hy450.AUTO_KEYSTONE, on) else Sys.setprop(autoKeystoneProp(), if (on) "1" else "0")
+        if (Sys.H726) Hy450.setBoth(Hy450.AUTO_KEYSTONE, on) else Sys.setprop(autoKeystoneProp(), if (on) "1" else "0")
 
     /** Keystone as the unit has it now (C0.4). Corners in thousandths of the panel ([scale]). */
     fun keystone(): Json.Obj {
         fun p(n: String) = Sys.getprop(n).toIntOrNull()
         // The HY450 stores pixels of its panel: turn them into the HY300's thousandths.
-        val (w, h) = if (Sys.HY450) Hy450.panel() else 1000 to 1000
+        val (w, h) = if (Sys.H726) Hy450.panel() else 1000 to 1000
         val corners = listOf("lt", "rt", "rb", "lb").associateWith { c ->
             listOf(p("persist.display.keystone_${c}x")?.let { it * 1000 / w }, p("persist.display.keystone_${c}y")?.let { it * 1000 / h })
         }
         return Json.obj(
-            "model" to if (Sys.HY450) "hy450" else "hy300",
+            "model" to if (Sys.H726) "hy450" else "hy300",
             "auto" to svc.room.autoKeystone,
             "oem_auto" to (Sys.getprop(autoKeystoneProp()) == "1"),
             "tilt" to svc.room.autoJson(),
@@ -183,13 +183,13 @@ class UnitSettings(private val svc: AgentService) {
             // Corners that follow the alignment (A1) are ours, not the built-in correction.
             "synced" to svc.room.keystoneOurs(),
             "follows" to svc.room.keystoneSource(),
-            "on" to (!svc.room.keystoneOurs() && (if (Sys.HY450) Hy450.keystoneOn() else corners.values.flatten().any { (it ?: 0) != 0 })),
+            "on" to (!svc.room.keystoneOurs() && (if (Sys.H726) Hy450.keystoneOn() else corners.values.flatten().any { (it ?: 0) != 0 })),
         )
     }
 
     /** `GET /api/projector`: what the calibrate screens show live (tilt sensor, keystone, focus). */
     fun projector(): Json.Obj = Json.obj(
-        "model" to if (Sys.HY450) "hy450" else "hy300",
+        "model" to if (Sys.H726) "hy450" else "hy300",
         "imu" to svc.room.sensorJson(),
         "keystone" to keystone(),
         // The panel orientation (front | rear | ceiling | rear_ceiling; null = unreadable): the room panel's Upside down.
@@ -197,7 +197,7 @@ class UnitSettings(private val svc: AgentService) {
         "focus" to (if (!FocusMotor.present) null else Json.obj(
             "position" to FocusMotor.position(),
             // The vendor's refocus after a move (camera): null where there is none (H713 HY350).
-            "autofocus" to (if (Sys.HY450) Sys.getprop(Hy450.AUTOFOCUS) == "1" else null),
+            "autofocus" to (if (Sys.H726) Sys.getprop(Hy450.AUTOFOCUS) == "1" else null),
             "repeat_ms" to FocusMotor.repeatMs,
         )),
     )
@@ -390,7 +390,7 @@ class UnitSettings(private val svc: AgentService) {
                 // Ours (tilt sensor, A2); the OEM one stays off so the two never fight.
                 "auto_keystone" -> { if (!setAutoKeystone(false)) return "setprop refused"; svc.room.autoKeystone = v == "true" }
                 "autofocus" -> {
-                    if (!Sys.HY450) return "no autofocus on this projector"
+                    if (!Sys.H726) return "no autofocus on this projector"
                     if (!Hy450.setBoth(Hy450.AUTOFOCUS, v == "true")) return "setprop refused"
                 }
                 "room_detect" -> svc.room.detect = v == "true"

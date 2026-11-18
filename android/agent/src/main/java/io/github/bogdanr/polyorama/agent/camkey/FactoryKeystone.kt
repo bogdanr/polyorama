@@ -42,7 +42,7 @@ object FactoryKeystone {
     }
 
     fun present(svc: AgentService): Boolean =
-        Sys.HY450 && runCatching { svc.packageManager.getPackageInfo(PKG, 0) }.isSuccess
+        Sys.H726 && runCatching { svc.packageManager.getPackageInfo(PKG, 0) }.isSuccess
 
     private fun set(name: String, v: String): Boolean =
         Sys.setprop(name, v) || Sys.exec(Sys.SU, "-c", "setprop $name $v").ok && Sys.getprop(name) == v

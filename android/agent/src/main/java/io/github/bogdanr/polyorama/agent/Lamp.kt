@@ -92,7 +92,7 @@ class Lamp(private val svc: AgentService) {
     /** Kinect reports of every unit (this one too), stamped with this unit's clock. */
     private val reports = ConcurrentHashMap<String, LampPolicy.Report>()
     private val arrival = LampPolicy.Arrival()
-    private val hot = LampPolicy.HotDark(relight = !Sys.HY450)
+    private val hot = LampPolicy.HotDark(relight = !Sys.FAN_ALONE)
     private val fanCool = LampPolicy.FanCool()
 
     private val irKeys = IrKeys(::remoteKey)
@@ -137,7 +137,7 @@ class Lamp(private val svc: AgentService) {
      */
     fun tooHotToTurnOff(): String? {
         val mc = Sys.milliC(Sys.T_CPU)
-        if (Sys.HY450 || mc < HOT_MC) return null // HY450: the fan cools without the lamp
+        if (Sys.FAN_ALONE || mc < HOT_MC) return null // H726: the fan cools without the lamp
         return "refused: SoC ${mc / 1000} °C — the fan runs with the lamp, too hot to turn off"
     }
 
@@ -160,6 +160,12 @@ class Lamp(private val svc: AgentService) {
             svc.guard.lampOffEnded(relitWithPq = false)
             svc.pokeGuard()
             return offFailed(manual, note("lamp did not switch off (bl_power=$bl): watchdog given back"))
+        }
+        // HY300 Pro+: its firmware powers the projector off ~14 s after the fan stops. The lamp is dark
+        // already (the wait is not seen); if the vendor's handler cannot be stopped, light it again.
+        FanErrorGuard.disarm()?.let { why2 ->
+            on("fan-error guard")
+            return offFailed(manual, note("lamp off undone: $why2"))
         }
         offFails = 0
         offRetryAtMs = 0
@@ -211,6 +217,7 @@ class Lamp(private val svc: AgentService) {
         // PQ 19 failed: the guard's recovery (sleep, disarm, wake) relights it a little later.
         svc.guard.lampOffEnded(relitWithPq = rc.isSuccess)
         svc.pokeGuard()
+        FanErrorGuard.rearmLater()
         LampOffActivity.dismiss()
         litSinceMs = SystemClock.elapsedRealtime()
         offSinceMs = -1
@@ -380,7 +387,7 @@ class Lamp(private val svc: AgentService) {
     /** Fan stopped with the lamp (D2): shed first, light the lamp for the fan only as the last resort (HY450: the fan alone). */
     private fun hotInTheDark(now: Long) {
         val mc = Sys.milliC(Sys.T_CPU)
-        if (Sys.HY450) coolInTheDark(mc)
+        if (Sys.FAN_ALONE) coolInTheDark(mc)
         // A person's input keeps a hot relight lit; presence alone doesn't (it would hold it for good).
         when (hot.update(off, mc, now, lastHumanMs)) {
             LampPolicy.HotDark.Action.SHED -> { Dark.set(2); AgentLog.add("lamp: SoC ${mc / 1000} °C in the dark: shedding (Kinect presence slower)") }
@@ -536,6 +543,7 @@ class Lamp(private val svc: AgentService) {
             "power_key" to powerKey.json(),
             "dark" to Dark.level,
             "cpu" to DarkCpu.state,
+            "fan_error_guard" to FanErrorGuard.state,
             "dark_resume_ms" to Dark.resumeMs.takeIf { it >= 0 },
             "fan_cooling" to fanCool.on,
             "surface_dark" to (surfaceDarkSinceMs >= 0),

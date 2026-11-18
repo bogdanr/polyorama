@@ -47,8 +47,35 @@ object Sys {
      */
     val HY350: Boolean by lazy { !HY450 && getprop("ro.product.model").equals("HY350", ignoreCase = true) }
 
+    /**
+     * The H713 (HY300, HY350 and the HY300 Pro+). The Pro+ (firmware projector.20250721, 2026-11-18) is an
+     * H713 with the HY450 generation's projector class, so [HY450] is true on it: fan2power, the framework's
+     * setBacklightEnable and no fan watchdog are as on the HY450, but its init still switches the lamp
+     * the HY300 way (`bl_power 5`).
+     */
+    val H713: Boolean by lazy { getprop("ro.hardware") == "sun50iw12p1" }
+
+    /**
+     * The HY300 Pro+: an H713 with the projector class. One switch powers its lamp and its fan
+     * (`fan2power`: writing 1 lights the lamp too), and its firmware powers the unit off when the
+     * fan stops ([FanErrorGuard]).
+     */
+    val HY300_PLUS: Boolean by lazy { HY450 && H713 }
+
+    /**
+     * The H726 family proper (HY450, HY450 Max, HY350 Max; Android 14): the vendor keystone setter,
+     * its lens and 1080p panel, the focus motor's key codes, the display-manager picture API. [HY450]
+     * alone only says "this firmware has the projector class", which the HY300 Pro+ has too: that one
+     * shares the HY450's lamp path and sensor axes (measured 2026-11-18: lens up = +y, right side up =
+     * negative roll after the same turn), and everything else with the HY300.
+     */
+    val H726: Boolean by lazy { HY450 && !H713 }
+
+    /** The fan can run with the lamp off (H726). Everywhere else it stops with the lamp. */
+    val FAN_ALONE: Boolean get() = H726
+
     /** `bl_power` after the property switched the lamp off. */
-    val BL_OFF: String get() = if (HY450) "1" else "5"
+    val BL_OFF: String get() = if (FAN_ALONE) "1" else "5"
 
     /** HY450: fan on again after a lamp-off (init only ever switches it off). What the vendor's set_led_power(3, 1) does. */
     fun fanOn(): Boolean = try { File(PRJ_FAN).writeText("1"); read(PRJ_FAN) == "1" } catch (e: Exception) { false }

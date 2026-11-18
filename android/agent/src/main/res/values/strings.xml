@@ -734,7 +734,7 @@
     <string name="cs_opt_presence_max_light_dim">Dark or dim</string>
     <string name="cs_opt_presence_max_light_dark">Dark only</string>
     <string name="note_mirror">Front, rear, ceiling: how the projector is mounted.</string>
-    <string name="note_auto_keystone">Squares the picture from the tilt sensor whenever the projector moves; a hand alignment wins.</string>
+    <string name="note_auto_keystone">Squares the picture from the tilt sensor whenever the projector moves; a hand alignment wins until the projector is aimed elsewhere.</string>
     <string name="cs_room_detect">Detect position automatically</string>
     <string name="note_room_detect">The tilt sensor tells wall, ceiling or floor, and horizontal or vertical. What you set in Room always wins.</string>
     <!-- Room setup (room plan v7): one screen, web and remote. -->

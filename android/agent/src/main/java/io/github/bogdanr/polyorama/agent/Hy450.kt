@@ -62,7 +62,7 @@ object Hy450 {
      * into the agent.
      */
     fun setCorners(ctx: Context, n: IntArray): String? {
-        if (!Sys.HY450) return "not an HY450"
+        if (!Sys.H726) return "not an HY450"
         val v = ProjectorKeystone.NAMES.zip(n.toList()).toMap()
         val args = listOf("100.0", "100.0") + CORNERS.map { v.getValue(it).toString() }
         // The kept-open helper answers in ~0.12 s (a new app_process loads services.jar: ~1.9 s, plan

@@ -63,7 +63,7 @@ object LowLatencyAudio {
     }
 
     private fun run(ctx: Context) {
-        if (!Sys.HY450) { state = "not this projector"; return }
+        if (!Sys.H726) { state = "not this projector"; return }
         val su = SU.firstOrNull { File(it).exists() } ?: run { state = "no root"; return }
         val p = HY450
         // What /vendor shows to everyone (the global mount namespace), not this app's view.

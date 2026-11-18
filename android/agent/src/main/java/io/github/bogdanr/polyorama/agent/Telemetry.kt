@@ -192,7 +192,7 @@ class Telemetry(private val ctx: Context, private val svc: AgentService) {
         val bl = p.blPower()
         // Lit is `0`, and `6` on units whose firmware reports that while lit (p2/p3 on .20260417);
         // `5` is off (lamp plan 2026-10-18 bench).
-        val lampOn = interactive && (bl == "0" || (bl == "6" && !Sys.HY450))
+        val lampOn = interactive && (bl == "0" || (bl == "6" && !Sys.FAN_ALONE))
         val cpuMc = Sys.milliC(Sys.T_CPU)
         val gpuMc = Sys.milliC(Sys.T_GPU)
 

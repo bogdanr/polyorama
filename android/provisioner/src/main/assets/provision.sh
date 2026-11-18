@@ -218,6 +218,11 @@ say "recovery_stick=$RECOVERY_STICK"
 BOOT_SPLASH=$(json_bool boot_splash)
 [ -n "$BOOT_SPLASH" ] || BOOT_SPLASH=false
 say "boot_splash=$BOOT_SPLASH"
+# Whether the patched ramdisk is the stock one, byte for byte where it was, with
+# the patch appended as a second archive (see "appended layout" below). H713 only.
+RAMDISK_APPEND=$(json_bool ramdisk_append)
+[ -n "$RAMDISK_APPEND" ] || RAMDISK_APPEND=false
+say "ramdisk_append=$RAMDISK_APPEND"
 
 # The `post` object of the profile (flat: no nested braces), read best-effort.
 post_block() { sed -n '/"post"[[:space:]]*:/,/^[[:space:]]*}/p' "$PROFILE" 2>/dev/null; }
@@ -394,10 +399,23 @@ OSZ=$(bb stat -c %s "$ORIG" 2>/dev/null)
 OSHA=$(sha "$ORIG")
 say "dumped $OSZ bytes sha256=$OSHA"
 
+# A re-run on a unit that is already rooted dumps the PATCHED image: it must not
+# replace the stock backup and the recovery set the first run left.
+STOCK_DUMP=yes
+rm -rf "$OUT/probe"; mkdir -p "$OUT/probe" || fail "cannot create $OUT/probe"
+if ( cd "$OUT/probe" && "$MB" unpack "$ORIG" > /dev/null 2>&1 &&
+     { "$MB" cpio ramdisk.cpio "exists .backup/.magisk" > /dev/null 2>&1 ||
+       "$MB" cpio ramdisk.cpio "exists .backup/init.xz" > /dev/null 2>&1 ||
+       "$MB" cpio ramdisk.cpio "exists .backup/init" > /dev/null 2>&1; } ); then
+  STOCK_DUMP=no
+  say "$PATCH_PART is already patched: the stock backup and the recovery set of the first run are left as they are"
+fi
+rm -rf "$OUT/probe"
+
 # Patching the running slot has no fallback image on the unit, so keep the stock
 # dump somewhere that survives the app's data being cleared and that adb can pull
 # without root.
-if [ "$PATCH_RUNNING" = true ]; then
+if [ "$PATCH_RUNNING" = true ] && [ "$STOCK_DUMP" = yes ]; then
   step "keep a stock backup of $PATCH_PART"
   cp -f "$ORIG" "$OUT/$PATCH_PART.stock.img" || fail "cannot keep a backup copy"
   say "backup: $OUT/$PATCH_PART.stock.img"
@@ -437,23 +455,37 @@ make_recovery_set() { # stock_image partition
     cp -f "$img" "$rec/update/$part.img" || return 1
   fi
   printf 'sunxi_flash write update/%s.img %s\n' "$part" "$part" > "$rec/update/auto_update.txt"
-  printf 'placeholder: u-boot only checks that update/update.img exists\n' > "$rec/update/update.img"
+  local folders='the folder "update"' note=""
+  if [ "$RAMDISK_APPEND" = true ]; then
+    # H713 (HY300, HY350): the set proven on p8 (2026-11-15, rehearsed on boot_b) has the
+    # same line in scripts/auto_update.txt too (this u-boot looks in update/, then in
+    # scripts/) and no update.img.
+    mkdir -p "$rec/scripts" && cp -f "$rec/update/auto_update.txt" "$rec/scripts/auto_update.txt" || return 1
+    folders='the folders "update" and "scripts"'
+    note="This projector writes only the first 8 MiB of the file (the stock boot header) and
+shows no progress bar. That is enough: the rooted image keeps the stock kernel and
+ramdisk where they were, so the stock header alone starts the original system."
+  else
+    printf 'placeholder: u-boot only checks that update/update.img exists\n' > "$rec/update/update.img"
+  fi
   cat > "$rec/HOW-TO-RECOVER.txt" <<EOF
 Polyorama Provisioner - recovery for $PATCH_PART ($(prop ro.product.model), $(date '+%Y-%m-%d %H:%M'))
 
 Only needed if the projector stops at the logo after the root restart.
 
-1. On a computer, copy the folder "update" from here to the ROOT of a
+1. On a computer, copy $folders from here to the ROOT of a
    FAT32 USB stick (so the stick has update/auto_update.txt at its top).
-2. Unplug the projector, insert the stick, plug the power back in.
-   It writes the original $part image back and starts normally
-   (about 10 seconds slower).
-3. Take the stick out once Android is up: while it is in, it rewrites the
-   image on every start, which also undoes a root.
+2. Unplug the projector, insert the stick, plug the power back in (press the
+   power button if it does not start by itself). It writes the original $part
+   image back and starts normally (about 10 seconds slower).
+3. Take the stick out once Android is up and delete those folders from its top:
+   while they are there, it rewrites the image on every start of any projector
+   of this family it is plugged into, which also undoes a root.
+$note
 
 stock $part sha256 $OSHA
 EOF
-  say "recovery set: $rec ($(ls "$rec/update" | tr '\n' ' '))"
+  say "recovery set: $rec (update: $(ls "$rec/update" | tr '\n' ' ')$([ -d "$rec/scripts" ] && echo "+ scripts/auto_update.txt"))"
   for d in $EXPORTS; do
     if mkdir -p "$d/polyorama-recovery" 2>/dev/null &&
        cp -rf "$rec/." "$d/polyorama-recovery/" 2>/dev/null &&
@@ -466,7 +498,7 @@ EOF
   [ -n "$EXPORTS" ] || say "no USB stick mounted: the recovery set stays inside the app only"
 }
 
-if [ "$PATCH_RUNNING" = true ]; then
+if [ "$PATCH_RUNNING" = true ] && [ "$STOCK_DUMP" = yes ]; then
   if [ "$RECOVERY_STICK" = true ]; then
     step "recovery set for $PATCH_PART"
     make_recovery_set "$ORIG" "$PATCH_PART" || say "WARNING: recovery set not created"
@@ -506,6 +538,144 @@ helper_prepare() {
   else
     say "WARNING: no first-boot stage: no Magisk environment, splash or probe from the helper"
   fi
+}
+
+# ---------------------------------------------------------------- appended layout
+# The H713 u-boot (HY300, HY350) writes only the FIRST 8 MiB of a file from an
+# auto_update stick (p8, 2026-11-15) and the ramdisk starts at ~21 MiB, behind
+# the kernel. An image repacked by magiskboot has another ramdisk there and
+# another ramdisk_size in the header, so the stick's stock first 8 MiB leaves a
+# stock header over a foreign ramdisk: no boot, no way back without FEL.
+# ramdisk_append=true builds the image p8 was rooted with by hand instead:
+#   stock header, only ramdisk_size changed (bytes 12-15)
+#   stock kernel and stock ramdisk, every byte where it was
+#   a second lz4-legacy archive right behind the stock ramdisk, holding only the
+#   entries the patch adds or changes (the kernel unpacks both, the later wins)
+# Stock first 8 MiB from the stick = stock header = the stock ramdisk alone again.
+LZ4_LEGACY_MAGIC=407642370   # 0x184C2102, on disk 02 21 4c 18
+le32() { # file offset -> unsigned little-endian 32-bit value
+  bb od -A n -t u4 -j "$2" -N 4 "$1" 2>/dev/null | tr -d ' \n'
+}
+put_le32() { # file offset value
+  local v=$3
+  bb printf "$(bb printf '\\%03o\\%03o\\%03o\\%03o' $((v & 255)) $((v >> 8 & 255)) $((v >> 16 & 255)) $((v >> 24 & 255)))" |
+    bb dd of="$1" bs=1 seek="$2" conv=notrunc 2> /dev/null
+}
+# Header v3 only (4096-byte pages, kernel then ramdisk, nothing else): the layout
+# of every H713 firmware seen so far. Sets BI_KS, BI_RS, BI_ROFF.
+boot_layout() { # image
+  [ "$(bb head -c 8 "$1" 2>/dev/null)" = 'ANDROID!' ] || { say "appended layout: no boot image magic"; return 1; }
+  [ "$(le32 "$1" 40)" = 3 ] || { say "appended layout: boot header version $(le32 "$1" 40), only 3 is known"; return 1; }
+  BI_KS=$(le32 "$1" 8); BI_RS=$(le32 "$1" 12)
+  BI_ROFF=$(( 4096 + (BI_KS + 4095) / 4096 * 4096 ))
+  [ "$(le32 "$1" "$BI_ROFF")" = "$LZ4_LEGACY_MAGIC" ] || { say "appended layout: the ramdisk is not lz4-legacy"; return 1; }
+}
+# Where the first lz4-legacy archive of the ramdisk ends, relative to its start:
+# the blocks are walked (size, data, size, data...), nothing is searched, so
+# compressed data that happens to contain the magic cannot fool it. Equals the
+# ramdisk size on a stock or repacked image, less on an appended one.
+first_archive_size() { # image (after boot_layout)
+  local pos=$((BI_ROFF + 4)) end=$((BI_ROFF + BI_RS)) v
+  while [ "$pos" -lt "$end" ]; do
+    v=$(le32 "$1" "$pos")
+    [ -n "$v" ] || return 1
+    [ "$v" = "$LZ4_LEGACY_MAGIC" ] && break
+    pos=$((pos + 4 + v))
+  done
+  [ "$pos" -le "$end" ] || return 1
+  echo $((pos - BI_ROFF))
+}
+# extra.cpio = the entries of the patched archive that the stock one lacks or
+# has different, exactly as the patched archive holds them (type, mode, link
+# target): it starts as a copy of the patched archive and loses every entry that
+# is the same in both. "Same" comes from the two listings (name, type, mode,
+# owner, size); files the patch may rewrite at the same size (fstab) and
+# everything under Magisk's and our directories are compared byte by byte. The
+# result is not trusted: build_appended proves it against the patched archive.
+cpio_delta() { # stock.cpio patched.cpio extra.cpio
+  local orig=$1 new=$2 extra=$3 d="$WORK/delta" c name keep=0 tab
+  tab=$(bb printf '\t')
+  rm -rf "$d" "$extra"; mkdir -p "$d" || return 1
+  # Scratch copies: magiskboot's "extract" writes the archive it read back in its
+  # own canonical form, and the stock archive must stay as the image holds it.
+  cp "$orig" "$d/o.cpio" && cp "$new" "$d/n.cpio" || return 1
+  orig="$d/o.cpio"; new="$d/n.cpio"
+  "$MB" cpio "$orig" "ls -r" 2> /dev/null > "$d/orig.ls" || return 1
+  "$MB" cpio "$new" "ls -r" 2> /dev/null > "$d/new.ls" || return 1
+  [ -s "$d/orig.ls" ] && [ -s "$d/new.ls" ] || return 1
+  if grep -q ' [^'"$tab"']*$' "$d/new.ls"; then say "appended layout: an entry name has a space"; return 1; fi
+  # An appended archive can add and replace, never remove.
+  bb awk -F'\t' 'NR == FNR { n[$6] = 1; next } !($6 in n) { print $6 }' "$d/new.ls" "$d/orig.ls" > "$d/removed"
+  if [ -s "$d/removed" ]; then say "appended layout: the patch removes $(tr '\n' ' ' < "$d/removed")"; return 1; fi
+  bb awk -F'\t' '
+    NR == FNR { o[$6] = $0; next }
+    { c = "same"
+      if (!($6 in o)) c = "new"
+      else if (o[$6] != $0) c = "changed"
+      else if ($1 ~ /^-/ && ($6 ~ /fstab/ || $6 == "init" || $6 ~ /^overlay\.d\// || $6 ~ /^\.backup\//)) c = "maybe"
+      print c "\t" $6 }' "$d/orig.ls" "$d/new.ls" > "$d/cand"
+  set --
+  while IFS="$tab" read -r c name; do
+    if [ "$c" = maybe ]; then
+      rm -f "$d/n" "$d/o"
+      "$MB" cpio "$new" "extract $name $d/n" > /dev/null 2>&1 && chmod 600 "$d/n" || { say "appended layout: cannot read $name"; return 1; }
+      "$MB" cpio "$orig" "extract $name $d/o" > /dev/null 2>&1 && chmod 600 "$d/o"
+      cmp -s "$d/n" "$d/o" && c=same
+    fi
+    if [ "$c" = same ]; then set -- "$@" "rm $name"; else keep=$((keep + 1)); fi
+  done < "$d/cand"
+  [ "$keep" -gt 0 ] || { say "appended layout: the patch changes nothing"; return 1; }
+  mv "$new" "$extra" || return 1
+  rm -f "$orig"
+  if [ $# -gt 0 ]; then
+    "$MB" cpio "$extra" "$@" > "$d/cpio.log" 2>&1 || { bb tail -5 "$d/cpio.log" | tee -a "$LOG"; return 1; }
+  fi
+  say "appended archive: $keep entries ($(bb stat -c %s "$extra") bytes)"
+}
+# base.img: the image whose header, kernel and first archive stay (the stock
+# dump, or an already appended image whose boot helper is refreshed).
+# first: size of that first archive. stock.cpio: its content. patched.cpio: the
+# tree the unit must boot with. Proves three things before it returns 0:
+#   1. up to the end of the first archive only ramdisk_size differs from base
+#   2. the first archive alone still is the stock ramdisk (what the stock header
+#      selects after a stick recovery)
+#   3. magiskboot reads the new image back as exactly the patched tree
+build_appended() { # base.img first stock.cpio patched.cpio out.img
+  local base=$1 first=$2 orig=$3 new=$4 out=$5 xsz end psz v="$WORK/verify" bad
+  psz=$(bb stat -c %s "$base")
+  cpio_delta "$orig" "$new" "$WORK/extra.cpio" || return 1
+  rm -f "$WORK/extra.lz4"
+  "$MB" compress=lz4_legacy "$WORK/extra.cpio" "$WORK/extra.lz4" > /dev/null 2>&1 || { say "appended layout: lz4 failed"; return 1; }
+  xsz=$(bb stat -c %s "$WORK/extra.lz4")
+  end=$((BI_ROFF + first + xsz))
+  # the last page of the partition is the vendor's AVB footer: left alone
+  [ "$end" -le $((psz - 4096)) ] || { say "appended layout: no room ($end of $psz bytes)"; return 1; }
+  { bb head -c $((BI_ROFF + first)) "$base" && cat "$WORK/extra.lz4" && bb tail -c $((psz - end)) "$base"; } > "$out" || return 1
+  [ "$(bb stat -c %s "$out")" = "$psz" ] || { say "appended layout: size $(bb stat -c %s "$out") != $psz"; return 1; }
+  put_le32 "$out" 12 $((first + xsz)) || return 1
+  [ "$(le32 "$out" 12)" = "$((first + xsz))" ] || { say "appended layout: ramdisk_size not written"; return 1; }
+
+  # 1. nothing but ramdisk_size (bytes 13-16, counted from 1) differs up to the end of the first archive
+  bb head -c $((BI_ROFF + first)) "$base" > "$WORK/a.part"; bb head -c $((BI_ROFF + first)) "$out" > "$WORK/b.part"
+  bad=$(bb cmp -l "$WORK/a.part" "$WORK/b.part" 2> /dev/null | bb awk '$1 < 13 || $1 > 16' | bb wc -l)
+  rm -f "$WORK/a.part" "$WORK/b.part"
+  [ "$bad" = 0 ] || { say "appended layout: $bad bytes differ before the end of the stock ramdisk"; return 1; }
+  # 2. the first archive alone is the stock tree (what the header's old size selects)
+  rm -rf "$v"; mkdir -p "$v" || return 1
+  bb dd if="$out" bs=4096 skip=$((BI_ROFF / 4096)) 2> /dev/null | bb head -c "$first" > "$v/first.lz4"
+  "$MB" decompress "$v/first.lz4" "$v/first.cpio" > /dev/null 2>&1 || { say "appended layout: first archive does not decompress"; return 1; }
+  cmp -s "$v/first.cpio" "$orig" || { say "appended layout: first archive is not the stock ramdisk"; return 1; }
+  # 3. the whole image, read back, is the patched tree. Both archives go through
+  #    the same magiskboot rewrite (a mkdir of a directory both have), which
+  #    merges the two and writes one canonical archive.
+  ( cd "$v" && cp "$out" image.img && "$MB" unpack image.img > unpack.log 2>&1 ) || { say "appended layout: magiskboot cannot unpack the new image"; return 1; }
+  cp "$new" "$v/want.cpio" || return 1
+  "$MB" cpio "$v/ramdisk.cpio" "mkdir 0750 overlay.d" > /dev/null 2>&1 || return 1
+  "$MB" cpio "$v/want.cpio" "mkdir 0750 overlay.d" > /dev/null 2>&1 || return 1
+  cmp -s "$v/ramdisk.cpio" "$v/want.cpio" || { say "appended layout: the new image does not unpack to the patched ramdisk"; return 1; }
+  rm -rf "$v" "$WORK/delta"
+  say "appended layout: stock kernel and ramdisk in place (first archive $first bytes), patch appended ($xsz bytes), ramdisk_size $((first + xsz))"
+  say "appended layout verified: only ramdisk_size differs before byte $((BI_ROFF + first)); reads back as the patched ramdisk"
 }
 
 # ---------------------------------------------------------------- patch
@@ -551,7 +721,21 @@ if "$MB" cpio ramdisk.cpio "exists .backup/.magisk" > /dev/null 2>&1 ||
     for e in $HELPER_ENTRIES; do
       "$MB" cpio ramdisk.cpio "exists $e" > /dev/null 2>&1 || fail "updated ramdisk has no $e"
     done
-    "$MB" repack image.img "$OUT/$PATCH_PART.magisk.img" > repack.log 2>&1 || { cat repack.log | tee -a "$LOG"; fail "magiskboot repack failed"; }
+    # An image in the appended layout keeps it: the first archive stays where it
+    # is and only the appended one is rebuilt. A repack would merge the two and
+    # the unit could no longer be recovered from a stick. (An image that was
+    # repacked by an older Provisioner stays repacked: its stock ramdisk bytes are gone.)
+    FIRST=""
+    if [ "$RAMDISK_APPEND" = true ] && boot_layout "$ORIG"; then FIRST=$(first_archive_size "$ORIG"); fi
+    if [ -n "$FIRST" ] && [ "$FIRST" -lt "$BI_RS" ]; then
+      bb dd if="$ORIG" bs=4096 skip=$((BI_ROFF / 4096)) 2> /dev/null | bb head -c "$FIRST" > "$WORK/first.lz4"
+      "$MB" decompress "$WORK/first.lz4" "$WORK/stock.cpio" > /dev/null 2>&1 || fail "cannot read the stock ramdisk of the appended image"
+      rm -f "$WORK/first.lz4"
+      build_appended "$ORIG" "$FIRST" "$WORK/stock.cpio" ramdisk.cpio "$OUT/$PATCH_PART.magisk.img" || fail "appended layout failed"
+    else
+      [ "$RAMDISK_APPEND" = true ] && say "note: this image was repacked by an older Provisioner; it stays repacked (no stick recovery)"
+      "$MB" repack image.img "$OUT/$PATCH_PART.magisk.img" > repack.log 2>&1 || { cat repack.log | tee -a "$LOG"; fail "magiskboot repack failed"; }
+    fi
     NEW="$OUT/$PATCH_PART.magisk.img"
     NSZ=$(bb stat -c %s "$NEW" 2>/dev/null)
     [ "$NSZ" = "$((PSIZE*512))" ] || fail "updated image size $NSZ != partition $((PSIZE*512))"
@@ -625,7 +809,15 @@ if [ "$HELPER" = yes ]; then
 fi
 say "patch verified: init replaced, original backed up, overlay.d present"
 
-"$MB" repack image.img "$OUT/$PATCH_PART.magisk.img" > repack.log 2>&1 || { cat repack.log | tee -a "$LOG"; fail "magiskboot repack failed"; }
+if [ "$RAMDISK_APPEND" = true ]; then
+  # No fallback to a repack: the profile promises an image a stick can undo.
+  boot_layout "$ORIG" || fail "appended layout: unknown boot image"
+  FIRST=$(first_archive_size "$ORIG")
+  [ "$FIRST" = "$BI_RS" ] || fail "appended layout: the stock ramdisk is not one lz4-legacy archive ($FIRST of $BI_RS bytes)"
+  build_appended "$ORIG" "$BI_RS" ramdisk.cpio.orig ramdisk.cpio "$OUT/$PATCH_PART.magisk.img" || fail "appended layout failed"
+else
+  "$MB" repack image.img "$OUT/$PATCH_PART.magisk.img" > repack.log 2>&1 || { cat repack.log | tee -a "$LOG"; fail "magiskboot repack failed"; }
+fi
 NEW="$OUT/$PATCH_PART.magisk.img"
 NSZ=$(bb stat -c %s "$NEW" 2>/dev/null)
 [ "$NSZ" = "$((PSIZE*512))" ] || fail "patched image size $NSZ != partition $((PSIZE*512))"

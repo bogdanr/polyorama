@@ -722,7 +722,7 @@
     <string name="cs_opt_presence_max_light_dim">Întuneric sau penumbră</string>
     <string name="cs_opt_presence_max_light_dark">Doar întuneric</string>
     <string name="note_mirror">Față, spate, tavan: cum e montat proiectorul.</string>
-    <string name="note_auto_keystone">Îndreaptă imaginea după senzorul de înclinare când se mută proiectorul; alinierea manuală are prioritate.</string>
+    <string name="note_auto_keystone">Îndreaptă imaginea după senzorul de înclinare când se mută proiectorul; alinierea manuală are prioritate până când proiectorul e îndreptat în altă parte.</string>
     <string name="cs_room_detect">Detectează poziția automat</string>
     <string name="note_room_detect">Senzorul de înclinare spune perete, tavan sau podea, orizontal sau vertical. Ce alegi în Cameră are întâietate.</string>
     <!-- Room setup (room plan v7): one screen, web and remote. -->

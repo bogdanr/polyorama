@@ -10,6 +10,14 @@ and in Romanian:
 the update (the wall shows them when it asks, the web UI under System); the GitHub release uses
 the same text. Fixes nobody would notice don't need a line.
 
+## 2026-11-18
+- en: HY300 projectors: keystone changes now show at once, with no black screen and no restart (they used to restart the display for about 20 seconds, which sometimes switched the projector off). With Auto keystone on, a projector that is moved squares its picture again by itself within a few seconds, setting an older hand alignment aside
+  ro: Proiectoarele HY300: corecția trapezoidală se aplică acum imediat, fără ecran negru și fără repornire (înainte reporneau afișajul timp de aproape 20 de secunde, iar uneori proiectorul se oprea). Cu Keystone automat pornit, un proiector mutat își îndreaptă singur imaginea în câteva secunde și lasă deoparte o aliniere manuală mai veche
+- en: HY300 Pro+ projectors: the lamp now switches off and on in a fraction of a second like on the other walls. Its firmware used to power the whole projector off 20 seconds after the lamp went dark.
+  ro: Proiectoarele HY300 Pro+: lampa se stinge și se aprinde acum într-o fracțiune de secundă, ca pe celelalte proiectoare. Firmware-ul lor oprea complet proiectorul la 20 de secunde după stingerea lămpii.
+- en: Security: on HY300 Pro+ projectors two more factory services that report to the vendor (a usage uploader and an ad pop-up service that could install apps) are switched off, and their servers are blocked on every rooted wall.
+  ro: Securitate: pe proiectoarele HY300 Pro+ sunt oprite încă două servicii din fabrică ce raportează producătorului (unul de statistici și unul de reclame, care putea instala aplicații), iar serverele lor sunt blocate pe toate proiectoarele cu root.
+
 ## 2026-11-17
 - en: Video: a clip is now edited once for the whole room. Edit on a clip in "Clips in this room" opens a new editor with a real player: drag the two handles on the filmstrip to set where the clip starts and ends and the picture follows your finger; crop on the picture; looks, loop and sound beside it. Changes show at once and are saved for every projector. Each projector keeps only where the clip sits on its wall (Manage › Position)
   ro: Video: un clip se editează acum o singură dată pentru toată camera. „Editează” pe un clip din „Clipuri în această cameră” deschide un editor nou cu un player adevărat: trage cele două mânere de pe banda de cadre ca să alegi unde începe și unde se termină clipul, iar imaginea îți urmează degetul; decupezi direct pe imagine; aspectul, bucla și sunetul sunt alături. Schimbările se văd imediat și se salvează pentru toate proiectoarele. Fiecare proiector păstrează doar locul clipului pe peretele lui (Administrează › Poziție)

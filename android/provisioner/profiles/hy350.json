@@ -16,11 +16,11 @@
     "(h713_tuna_p3), but its own board: 2 GB RAM, 1920x1080 panel, Bluetooth remote, model HY350.",
     "NOT the HY350 Max, which is an H726 on Android 14 (profile hy450). Matched by ro.product.model.",
     "Slot B is blank (boot_b, vendor_boot_b, env_b all zeros): boot_a is patched in place, never a slot switch.",
-    "recovery_stick=false: this u-boot's auto_update writes only the FIRST 8 MiB of a file (p8 2026-11-15), so",
-    "a stick cannot restore a 64 MiB boot_a patched by magiskboot repack. p8 was rooted by hand with the stock",
-    "ramdisk kept in place and Magisk appended as a second cpio (only ramdisk_size changes in the first 8 MiB),",
-    "so the stock first 8 MiB from a stick restores it. The Provisioner must build that layout before this",
-    "profile (and hy300) can offer a stick recovery. Summary: spike/survey-2026-11-15-p8-hy350.",
+    "ramdisk_append: this u-boot's auto_update writes only the FIRST 8 MiB of a file (p8 2026-11-15), so a",
+    "stick cannot restore a 64 MiB boot_a patched by magiskboot repack. The image keeps the stock kernel and",
+    "ramdisk in place and gets Magisk as a second cpio behind them (only ramdisk_size changes in the first",
+    "8 MiB), so the stock first 8 MiB from a stick restores it: p8 was rooted that way by hand, the",
+    "Provisioner builds the same layout since 2026-11-18. Summary: spike/survey-2026-11-15-p8-hy350.",
     "Factory backdoors on this firmware (not packages, so not in the lists below): /system/bin/qw, a Koush",
     "su daemon that gives root to every system-uid app, and /vendor/bin/dbgserver, a root TV-DSP debug server",
     "listening on the LAN. The vendor's own remote stack (com.android.toofifi, com.toofifi.lineserver,",
@@ -126,5 +126,6 @@
     {"package": "com.softwinner.dragonatt", "reason": "factory test"},
     {"package": "com.htc.hyk_test", "reason": "factory test app"}
   ],
-  "recovery_stick": false
+  "ramdisk_append": true,
+  "recovery_stick": true
 }

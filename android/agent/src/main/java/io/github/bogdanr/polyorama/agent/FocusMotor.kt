@@ -20,10 +20,10 @@ import java.util.concurrent.TimeUnit
 object FocusMotor {
     const val NODE = "/sys/devices/platform/motor_ctr/motor_ctrl"
 
-    val present: Boolean get() = Sys.HY450 || Sys.HY350
+    val present: Boolean get() = Sys.H726 || Sys.HY350
 
     /** How often a held − / + repeats (the HY450 firmware's own key repeat; the H713's is faster still). */
-    val repeatMs: Int get() = if (Sys.HY450) 400 else 150
+    val repeatMs: Int get() = if (Sys.H726) 400 else 150
 
     /** HY450 key codes (keycode 317 = up, 318 = down): first press, then the bigger step while held. */
     private const val UP_450 = 2049
@@ -55,7 +55,7 @@ object FocusMotor {
     /** One focus step ([held] = the bigger step of a held key). Null = done, [END], or what failed. */
     @Synchronized
     fun focus(up: Boolean, held: Boolean): String? = when {
-        Sys.HY450 -> focus450(up, held)
+        Sys.H726 -> focus450(up, held)
         Sys.HY350 -> focus713(up, held)
         else -> "no focus motor on this projector"
     }

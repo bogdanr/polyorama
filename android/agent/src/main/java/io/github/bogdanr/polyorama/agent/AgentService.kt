@@ -261,6 +261,10 @@ class AgentService : Service() {
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hy300agent:guard").acquire(15_000)
             AgentLog.add(if (i.action == Intent.ACTION_SCREEN_OFF) "screen off" else "screen on")
             awakeSinceElapsed = if (i.action == Intent.ACTION_SCREEN_ON) SystemClock.elapsedRealtime() else -1L
+            // HY300 Pro+: whatever put Android to sleep, the fan stops with it and the firmware would power off.
+            if (FanErrorGuard.needed) kotlin.concurrent.thread(name = "fan-error-screen") {
+                if (i.action == Intent.ACTION_SCREEN_OFF) FanErrorGuard.disarm()?.let { AgentLog.add(it) } else FanErrorGuard.rearmLater()
+            }
             if (i.action == Intent.ACTION_SCREEN_OFF && ::lamp.isInitialized) lamp.screenOff()
             poke.offer(Unit)
             telemetry.poke()
@@ -519,6 +523,7 @@ class AgentService : Service() {
         ColourTestOverlay.onKey = ::colourKey
         ColourMatch.start(this) // this projector's colour correction back on the wall (root only; nothing to do at 100, 100, 100)
         DarkCpu.start(this) // lowest CPU speed while the lamp is off (root only)
+        FanErrorGuard.start(this) // HY300 Pro+: the firmware's fan-error shutdown held off while the lamp is off (root only)
         Hardening.start(this) // silent root, the family's debloat profile, factory backdoors off (every start, root only)
         WifiJoin.start(this) // a network saved as WPA3 only also reaches WPA2-only access points (Android 11, root only)
         bootMark("audio.LowLatencyAudio.start(this)")
