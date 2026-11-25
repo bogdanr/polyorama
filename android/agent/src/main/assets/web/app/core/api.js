@@ -87,7 +87,7 @@ export function uploadFile(path, file, onProgress) {
 export async function uploadTo(unit, addr, path, file, onProgress) {
   if (!unit || unit === SELF) return uploadFile(path, file, onProgress)
   if (addr && location.protocol === 'http:') {
-    const host = addr.includes(':') ? addr : addr + (location.port ? ':' + location.port : '')
+    const host = addr.includes(':') ? addr : addr + ':' + (location.port || 8400) // a page opened on port 80 has no port: the other projectors are on 8400
     try { return await uploadFile('http://' + host + path, file, onProgress) }
     catch (e) { if (!e.network) throw e; onProgress?.(0) } // a projector this page can't reach directly: the relay
   }

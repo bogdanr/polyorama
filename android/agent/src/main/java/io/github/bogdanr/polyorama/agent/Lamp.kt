@@ -167,6 +167,8 @@ class Lamp(private val svc: AgentService) {
             on("fan-error guard")
             return offFailed(manual, note("lamp off undone: $why2"))
         }
+        // HY450C: init's fan2power stops nothing there; the fan's own pin does (and dark cooling brings it back).
+        if (Sys.HY450C && !Sys.fanOff()) AgentLog.add("lamp off: HY450C fan did not switch off (${FanPin.state})")
         offFails = 0
         offRetryAtMs = 0
         offSinceMs = SystemClock.elapsedRealtime()
@@ -357,6 +359,8 @@ class Lamp(private val svc: AgentService) {
         // Only the way back is reconciled here: a lamp-off sets the dark level itself (darken).
         if (!off && Dark.on && !trialDark) Dark.set(0)
         hotInTheDark(now)
+        fanWithTheLamp(now)
+        if (off && now - cpuCheckedAtMs >= 60_000) { cpuCheckedAtMs = now; DarkCpu.recheck() }
         val d = LampPolicy.autoOff(LampPolicy.Input(
             nowMs = now, lit = lit, litSinceMs = litSinceMs, lastActivityMs = lastActivityMs,
             room = room, playing = playing,
@@ -383,6 +387,30 @@ class Lamp(private val svc: AgentService) {
         Dark.set(level.coerceIn(0, 2))
         return "dark ${Dark.level} (lamp untouched)"
     }
+
+    /**
+     * HY450C: only we switch its fan ([FanPin]). A lamp lit by anything else (the remote's Power, the
+     * vendor's wake) must not run without it, and a lamp that was off before we started (the bootloader
+     * leaves the fan on) must not keep it running.
+     */
+    private fun fanWithTheLamp(now: Long) {
+        if (!Sys.HY450C || now - fanForcedAtMs < 5000) return
+        val bl = Sys.read(Sys.BL)
+        if (bl == "0") {
+            darkFanTried = false
+            // A fan just switched on with the lamp reads 0 while it spins up.
+            if (!FanPin.low && (now - litSinceMs < 5000 || Sys.fanRpm() != 0)) return
+            fanForcedAtMs = now
+            AgentLog.add("lamp: lit with the fan stopped -> fan on (${if (Sys.fanOn()) "ok" else "FAILED: ${FanPin.state}"})")
+        } else if (off && bl == Sys.BL_OFF && !fanCool.on && !FanPin.low && !darkFanTried && (Sys.fanRpm() ?: 0) > 0) {
+            darkFanTried = true // once per lamp-off: without root it cannot be stopped
+            fanForcedAtMs = now
+            AgentLog.add("lamp: off with the fan running -> fan off (${if (Sys.fanOff()) "ok" else "FAILED: ${FanPin.state}"})")
+        }
+    }
+    private var fanForcedAtMs = -5000L
+    private var cpuCheckedAtMs = 0L
+    private var darkFanTried = false
 
     /** Fan stopped with the lamp (D2): shed first, light the lamp for the fan only as the last resort (HY450: the fan alone). */
     private fun hotInTheDark(now: Long) {
@@ -546,6 +574,7 @@ class Lamp(private val svc: AgentService) {
             "fan_error_guard" to FanErrorGuard.state,
             "dark_resume_ms" to Dark.resumeMs.takeIf { it >= 0 },
             "fan_cooling" to fanCool.on,
+            "fan_pin" to (if (Sys.HY450C) FanPin.state else null),
             "surface_dark" to (surfaceDarkSinceMs >= 0),
             "light" to svc.roomLight.json(),
             "screen" to WallScreen.json(),

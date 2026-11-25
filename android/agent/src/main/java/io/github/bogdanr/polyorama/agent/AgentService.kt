@@ -148,6 +148,7 @@ class AgentService : Service() {
 
     /** Advertises and browses `_polyorama._tcp` (plan web-ui W6, cluster plan C2.3). */
     var nsd: Discovery? = null
+    var localName: LocalName? = null
         private set
 
     /** Immich: key, client, photo collections (photo gallery plan v1 phase 1, v3). */
@@ -495,6 +496,7 @@ class AgentService : Service() {
         server = ApiServer(this, PORT).also { it.start() }
         bootMark("server = ApiServer(this, PORT).also { it")
         nsd = Discovery(this).also { it.start() }
+        localName = LocalName(this).also { it.start() } // http://polyorama.local/
         bootMark("nsd = Discovery(this).also { it.start() ")
         kinect.start()
         bootMark("kinect.start()")
@@ -525,6 +527,7 @@ class AgentService : Service() {
         DarkCpu.start(this) // lowest CPU speed while the lamp is off (root only)
         FanErrorGuard.start(this) // HY300 Pro+: the firmware's fan-error shutdown held off while the lamp is off (root only)
         Hardening.start(this) // silent root, the family's debloat profile, factory backdoors off (every start, root only)
+        Port80.start() // http://<projector>/ with no port: the kernel hands port 80 to the API port (every start, root only)
         WifiJoin.start(this) // a network saved as WPA3 only also reaches WPA2-only access points (Android 11, root only)
         bootMark("audio.LowLatencyAudio.start(this)")
         muse.start()
@@ -692,6 +695,7 @@ class AgentService : Service() {
         lamp.stop()
         adultOrNull?.stop()
         nsd?.stop()
+        localName?.stop()
         netOrNull?.stop()
         memberView.stop()
         kinect.stop()

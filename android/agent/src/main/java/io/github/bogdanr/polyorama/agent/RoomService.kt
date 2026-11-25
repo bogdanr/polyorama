@@ -186,7 +186,7 @@ class RoomService(private val svc: AgentService) {
         set(v) { prefs.edit().putBoolean(PREF_AUTO_KS, v).apply(); syncWant = null }
 
     /** This projector's lens. */
-    val optics get() = io.github.bogdanr.polyorama.core.room.AutoKeystone.let { if (Sys.HY350_MAX) it.HY350 else if (Sys.H726) it.HY450 else it.HY300 }
+    val optics get() = io.github.bogdanr.polyorama.core.room.AutoKeystone.let { if (Sys.HY350_MAX) it.HY350 else if (Sys.HY450C) it.HY450C else if (Sys.H726) it.HY450 else it.HY300 }
 
     /** Smoothed lens pitch and roll (deg; roll off its upright / upside-down zero), null until read. */
     @Volatile private var tiltNow: Pair<Double, Double>? = null

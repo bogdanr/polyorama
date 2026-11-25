@@ -36,6 +36,8 @@ object AutoKeystone {
      * lower on that wall, tilted 28° down). Centred on the lens axis like the HY450.
      */
     val HY350 = Optics(1.0, 0.0)
+    /** HY450C (p11): the short lens, 0.6 by the owner's figure (2026-11-24); not measured, the centre taken as the HY450's. */
+    val HY450C = Optics(0.6, 0.0)
 
     const val ASPECT = 16.0 / 9.0
     /** How far the wall picture may leave 16:9 to fill more of the light (owners fill the height). */

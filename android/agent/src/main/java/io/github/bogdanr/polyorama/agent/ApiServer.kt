@@ -217,6 +217,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
     companion object {
         /** 2: cluster (settings, proxy, members, signed peers). */
         const val API_VERSION = 2
+        /** The names a wall answers to ([LocalName]): the home's and one per projector number. */
+        private val LOCAL_NAME = Regex("polyorama(-\\d+)?\\.local")
         /** Answer to `/api/guard` and the old `guard` setting (standby plan v3 1.2). */
         const val GUARD_GONE = "the guard is always on: the launcher (agent) alone owns the lamp; its state is in GET /api/status"
         private const val PING_S = 15L
@@ -348,7 +350,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val st = svc.store
         val ours = st.members().map { if (it.unitId == st.unitId) svc.ipv4() ?: it.addr else st.addrOf(it.unitId) ?: it.addr }
             .map { it.substringBefore(':') }
-        return origin.takeIf { host in ours }
+        // A page opened by name (http://polyorama.local/, [LocalName]) is served by a wall as well.
+        return origin.takeIf { host in ours || LOCAL_NAME.matches(host.lowercase()) }
     }
 
     private fun preflight(r: Request): Reply {
@@ -2734,6 +2737,11 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "manufacturer" to Build.MANUFACTURER,
             "app" to svc.packageName,
             "version" to pkg.versionName,
+            // Whether http://<projector>/ answers without a port ([Port80]): active | no root | off: <why>.
+            "port80" to Port80.state,
+            // The names this wall answers to on the local network ([LocalName]) and whether it listens.
+            "local_names" to listOf(LocalName.SHARED, svc.localName?.own() ?: ""),
+            "local_name_state" to (svc.localName?.state ?: "off"),
             "auth" to Json.obj("pin_set" to svc.security.creds.pinSet, "pairing" to (HomeActivity.current != null)),
         )
     }

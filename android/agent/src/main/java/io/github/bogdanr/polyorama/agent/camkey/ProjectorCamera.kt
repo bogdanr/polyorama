@@ -94,7 +94,8 @@ object ProjectorCamera {
     @Synchronized
     fun exposure(value: Int): String? {
         if (handle > 0 && exposureSet == value) return null
-        fun once() = set(AUTO_EXPOSURE, 1) ?: set(EXPOSURE, value)
+        // HY450C (Realtek 0bda:5803): the mode itself cannot be set (EACCES); the time still may.
+        fun once() = set(AUTO_EXPOSURE, 1)?.takeUnless { it.endsWith("errno 13") } ?: set(EXPOSURE, value)
         val why = once()?.let { Thread.sleep(40); once() }
         exposureSet = if (why == null) value else null
         return why

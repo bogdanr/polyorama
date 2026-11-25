@@ -42,6 +42,26 @@ object DarkCpu {
         if (capped || Dark.on) worker.execute(::sync)
     }
 
+    /**
+     * The cap again if something took it away. Called now and then while dark; a file read when the
+     * cap is still there.
+     *
+     * The H726 walls have Allwinner's power service (`android.hardware.power-service.aw-v2`): on every
+     * boost it is asked for (an app launch, Wi-Fi) it writes `performance` and then `schedutil` into
+     * the governor, over `powersave` (p11, 2026-11-25: a 1.5 s launch boost did it; 2026-11-24: 85 °C
+     * in the dark with the fan stopped). So the cap is also the speed ceiling, which that service does
+     * not write: 480 MHz through a boost, whatever the governor. Its own switch
+     * (`persist.vendor.power.disable`) is no use: it leaves the CPU on `performance` from boot.
+     */
+    fun recheck() {
+        if (!capped || !Dark.on) return
+        val held = File("/sys/devices/system/cpu/cpufreq").listFiles { f -> f.name.startsWith("policy") }.orEmpty().all {
+            val max = Sys.read("${it.path}/scaling_max_freq")
+            max.isNotEmpty() && max == Sys.read("${it.path}/cpuinfo_min_freq")
+        }
+        if (!held) worker.execute { runCatching { svc?.let { if (capped && Dark.on && !it.kinect.present) cap(it) } } }
+    }
+
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /** Brings the governor in line with [Dark.on] as it is now (several quick changes collapse into the last). */
@@ -63,7 +83,7 @@ object DarkCpu {
 
     private fun cap(ctx: Context) {
         val r = Sys.exec(Sys.SU, "-c", MagiskQuiet.prefix() +
-            "for p in $POLICIES; do g=\$(cat \$p/scaling_governor); echo \"\$p \$g\"; " +
+            "for p in $POLICIES; do g=\$(cat \$p/scaling_governor); echo \"\$p \$g\"; cat \$p/cpuinfo_min_freq > \$p/scaling_max_freq; " +
             "if [ \"\$g\" != $CAP ] && grep -qw $CAP \$p/scaling_available_governors; then echo $CAP > \$p/scaling_governor; fi; done")
         if (!r.ok) { state = "su: ${r.err.ifEmpty { r.out }.take(120)}"; AgentLog.add("dark cpu: $state"); return }
         val e = prefs(ctx).edit()
@@ -75,8 +95,10 @@ object DarkCpu {
             was += governor
         }
         e.putBoolean("capped", true).apply()
+        val again = capped
         capped = true
         state = "capped"
+        if (again) { AgentLog.add("dark cpu: the cap was gone, put back"); return }
         AgentLog.add("dark cpu: $CAP (was ${was.distinct().joinToString(", ").ifEmpty { "already $CAP" }})")
     }
 
@@ -84,7 +106,7 @@ object DarkCpu {
         val saved = prefs(ctx).all.filter { it.key.startsWith("/sys/") && it.value is String && Regex("[a-z_]+").matches(it.value as String) }
         val known = saved.entries.joinToString("") { "[ \"\$(cat ${it.key}/scaling_governor)\" = $CAP ] && echo ${it.value} > ${it.key}/scaling_governor; " }
         // A policy still capped with nothing saved for it: the first governor it has from the usual ones.
-        val rest = "for p in $POLICIES; do if [ \"\$(cat \$p/scaling_governor)\" = $CAP ]; then " +
+        val rest = "for p in $POLICIES; do cat \$p/cpuinfo_max_freq > \$p/scaling_max_freq; if [ \"\$(cat \$p/scaling_governor)\" = $CAP ]; then " +
             "for g in $FALLBACK; do if grep -qw \$g \$p/scaling_available_governors; then echo \$g > \$p/scaling_governor; break; fi; done; fi; " +
             "cat \$p/scaling_governor; done"
         val r = Sys.exec(Sys.SU, "-c", MagiskQuiet.prefix() + known + rest)

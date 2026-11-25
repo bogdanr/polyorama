@@ -10,6 +10,10 @@ and in Romanian:
 the update (the wall shows them when it asks, the web UI under System); the GitHub release uses
 the same text. Fixes nobody would notice don't need a line.
 
+## 2026-11-25
+- en: The web page now has a name: open http://polyorama.local/ from a phone or computer on the same network, with no address to remember. Any projector that is on answers, and polyorama-2.local reaches projector 2. A rooted projector also opens without the port (http://<projector>/); where no projector is rooted, use http://polyorama.local:8400/. The phone app and Home Assistant work as before.
+  ro: Pagina web are acum un nume: deschide http://polyorama.local/ de pe un telefon sau calculator din aceeași rețea, fără să ții minte o adresă. Răspunde orice proiector pornit, iar polyorama-2.local ajunge la proiectorul 2. Un proiector cu root se deschide și fără port (http://<proiector>/); unde niciun proiector nu are root, folosește http://polyorama.local:8400/. Aplicația de telefon și Home Assistant merg ca înainte.
+
 ## 2026-11-18
 - en: HY300 projectors: keystone changes now show at once, with no black screen and no restart (they used to restart the display for about 20 seconds, which sometimes switched the projector off). With Auto keystone on, a projector that is moved squares its picture again by itself within a few seconds, setting an older hand alignment aside
   ro: Proiectoarele HY300: corecția trapezoidală se aplică acum imediat, fără ecran negru și fără repornire (înainte reporneau afișajul timp de aproape 20 de secunde, iar uneori proiectorul se oprea). Cu Keystone automat pornit, un proiector mutat își îndreaptă singur imaginea în câteva secunde și lasă deoparte o aliniere manuală mai veche

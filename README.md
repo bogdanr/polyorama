@@ -102,7 +102,7 @@ That's it. The agent starts at boot, becomes HOME, and begins guarding the lamp.
 
 ## The web UI
 
-Every wall serves the same app on port `8400`, so one address controls the installation without an account or cloud service. Select a room in the header; commands retain that destination. Desktop has six workspaces in its sidebar. Mobile keeps Home, Library, Room and Studio in the bottom bar, with Remote and Settings under More.
+Every wall serves the same app on port `8400`, so one address controls the installation without an account or cloud service. A rooted wall also answers on port 80, so `http://<projector>/` is enough in a browser (`port80` in `GET /api/info` says whether it does); programs keep using `8400`, which every wall has. The walls also answer to a name on the local network: `http://polyorama.local/` opens whichever wall is on (`http://polyorama.local:8400/` when none is rooted), and `polyorama-<number>.local` is one projector by the number it shows (numbers are per room, so two rooms can share one). Select a room in the header; commands retain that destination. Desktop has six workspaces in its sidebar. Mobile keeps Home, Library, Room and Studio in the bottom bar, with Remote and Settings under More.
 
 - **Home** shows the current room, running content, projector state, power controls, calibration shortcuts and quick effects.
 - **Library** browses scenes, music visuals, panoramic video, art, photos, stories, games, light, saved shows and projector apps. Search also finds collections and individual visuals. Opening a card shows details; Play is explicit. Music filters do not change playback.

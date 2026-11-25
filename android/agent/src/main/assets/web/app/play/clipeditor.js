@@ -85,7 +85,7 @@ export function ClipEditor({ clip, walls, records, edits, scene, toast, onClose,
     for (const w of holders) {
       if (w.unit_id !== SELF && w.addr && location.protocol === 'http:') {
         // Straight from the projector that has it, as uploads go; else through the relay.
-        const host = w.addr.includes(':') ? w.addr : w.addr + (location.port ? ':' + location.port : '')
+        const host = w.addr.includes(':') ? w.addr : w.addr + ':' + (location.port || 8400)
         out.push('http://' + host + name)
       }
       out.push(memberPath(w.unit_id, name))

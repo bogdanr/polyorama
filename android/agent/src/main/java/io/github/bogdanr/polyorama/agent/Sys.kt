@@ -71,6 +71,12 @@ object Sys {
      */
     val H726: Boolean by lazy { HY450 && !H713 }
 
+    /**
+     * HY450C (p11, 2026-11-24): a HY450 with a 0.6 lens, and a fan the firmware cannot switch: its
+     * own pin does ([FanPin]).
+     */
+    val HY450C: Boolean by lazy { H726 && listOf("ro.miracast.name", "persist.sys.modelName").any { getprop(it).trim().startsWith("HY450C", ignoreCase = true) } }
+
     /** The fan can run with the lamp off (H726). Everywhere else it stops with the lamp. */
     val FAN_ALONE: Boolean get() = H726
 
@@ -78,10 +84,19 @@ object Sys {
     val BL_OFF: String get() = if (FAN_ALONE) "1" else "5"
 
     /** HY450: fan on again after a lamp-off (init only ever switches it off). What the vendor's set_led_power(3, 1) does. */
-    fun fanOn(): Boolean = try { File(PRJ_FAN).writeText("1"); read(PRJ_FAN) == "1" } catch (e: Exception) { false }
+    fun fanOn(): Boolean {
+        val pin = !HY450C || FanPin.set(true)
+        return (try { File(PRJ_FAN).writeText("1"); read(PRJ_FAN) == "1" } catch (e: Exception) { false }) && pin
+    }
 
     /** HY450: fan off (the dark-cooling hysteresis, [LampPolicy.FanCool]). */
-    fun fanOff(): Boolean = try { File(PRJ_FAN).writeText("0"); read(PRJ_FAN) == "0" } catch (e: Exception) { false }
+    fun fanOff(): Boolean {
+        val pin = !HY450C || FanPin.set(false)
+        return (try { File(PRJ_FAN).writeText("0"); read(PRJ_FAN) == "0" } catch (e: Exception) { false }) && pin
+    }
+
+    /** HY450: the fan's speed now (rpm), null when unreadable. */
+    fun fanRpm(): Int? = if (HY450) fanNow() else null
 
     /** Fan speed now: HY300 tach count, HY450 rpm. */
     private fun fanNow(): Int? =
