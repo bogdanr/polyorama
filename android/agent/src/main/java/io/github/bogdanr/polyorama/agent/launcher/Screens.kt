@@ -71,6 +71,11 @@ class SettingsActivity : Activity() {
                 },
             Row(ROOM, getString(R.string.room_title), { getString(R.string.set_light_value, getString(R.string.room_title)) },
                 getString(R.string.room_hint)) { d -> if (d > 0) startActivity(Intent(this, RoomActivity::class.java)) },
+            // 3D glasses (plan 3d-glasses v1): both calibrations in one place, each on every wall.
+            Row(ROOM, getString(R.string.set_glasses_red_blue), { getString(R.string.set_do) },
+                getString(R.string.set_glasses_red_blue_hint)) { d -> if (d > 0) calibrate(io.github.bogdanr.polyorama.core.stereo.Glasses.SCENE_RED_BLUE) },
+            Row(ROOM, getString(R.string.set_glasses_chroma), { getString(R.string.set_do) },
+                getString(R.string.set_glasses_chroma_hint)) { d -> if (d > 0) calibrate(io.github.bogdanr.polyorama.core.stereo.Glasses.SCENE_CHROMA) },
             // Apps (apps plan v2, Phase C): one row opens the picker, where ◀▶ moves between slots.
             Row(PROJECTORS, getString(R.string.set_apps), { getString(R.string.set_apps_value, p.apps.size, Tiles.APPS_MAX) },
                 getString(R.string.set_apps_hint)) { d -> if (d > 0) startActivity(Intent(this, AppPickerActivity::class.java)) },
@@ -181,6 +186,13 @@ class SettingsActivity : Activity() {
         Intent("android.settings.panel.action.WIFI"),
         Intent().setClassName("com.android.tv.settings", "com.android.tv.settings.connectivity.NetworkActivity"),
     ).firstOrNull { it.resolveActivity(packageManager) != null }?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    /** Starts a glasses calibration on every wall, from the room's values (ScenePrefs seeds them), and gets out of its way. */
+    private fun calibrate(id: String) {
+        val r = AgentService.instance?.catalog?.start(id, who = "remote", quiet = false)
+        if (r?.ok == true) finish()
+        else android.widget.Toast.makeText(this, r?.error ?: id, android.widget.Toast.LENGTH_LONG).show()
+    }
 
     private fun action(cat: String, label: Int, hint: Int, id: String) =
         Row(cat, getString(label), { getString(R.string.set_do) }, getString(hint)) { d ->

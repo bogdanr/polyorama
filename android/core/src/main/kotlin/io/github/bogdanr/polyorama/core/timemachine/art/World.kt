@@ -1,0 +1,55 @@
+package io.github.bogdanr.polyorama.core.timemachine.art
+
+import io.github.bogdanr.polyorama.core.timemachine.TimeMachine
+
+/**
+ * One time's world around the room (plan time-machine v1): a sky and a stack of painted layers,
+ * far to near, like the planes of a multiplane camera. Each wall paints its own stretch of every
+ * layer ([paint]); the walls' GPU puts them together with the sky, the haze between them and the
+ * creatures.
+ */
+interface World {
+    val era: TimeMachine.Era
+    val sky: Sky
+    /** Far to near; at most [MAX_LAYERS]. */
+    val layers: List<Layer>
+    /** Paints layer [layer] for the stretch of the room that [s] covers. Any thread. */
+    fun paint(layer: Int, p: Painter, s: Slice)
+    /** Who lives here ([Stage]). */
+    val cast: List<Role> get() = emptyList()
+    /** The height of the ground a walker of [lane] stands on at world x (heights). */
+    fun ground(lane: Lane, s: Slice, x: Double): Double = 0.0
+
+    companion object {
+        const val MAX_LAYERS = 5
+        fun of(era: TimeMachine.Era): World = when (era) {
+            TimeMachine.Era.HOME -> Home
+            TimeMachine.Era.FUTURE -> Future
+            TimeMachine.Era.ICE -> IceAge
+            TimeMachine.Era.EGYPT -> Egypt
+            TimeMachine.Era.CASTLE -> Castle
+            else -> Dinosaurs
+        }
+    }
+}
+
+/**
+ * A painted layer. [depth] 0 = at the horizon (it barely moves when the view does), 1 = right in
+ * front of the room. [haze] = the air in front of it: that colour (ARGB) is mixed over it by
+ * [hazeAmount] at the layer's foot ([hazeFoot], height 0..1) fading out [hazeRise] above.
+ * [detail] = its picture's size against the wall's (a far, soft layer needs fewer pixels).
+ */
+class Layer(val depth: Double, val haze: Int, val hazeAmount: Double, val hazeFoot: Double, val hazeRise: Double, val detail: Double = 1.0)
+
+/**
+ * The sky: colours (ARGB) from the top of the wall down to the horizon at height [horizon]; the
+ * sun (or moon) at [sunAt] of the way around the room from the hero wall's middle (−0.5..0.5) and
+ * height [sunY], [sunSize] heights across, with a glow of [glow]; [stars] 0..1. A lake lies between
+ * the heights [waterFar] and [waterNear], in front of layer 2 and behind layer 3 (0 = none).
+ */
+class Sky(
+    val top: Int, val mid: Int, val low: Int, val horizonColor: Int, val horizon: Double,
+    val sunAt: Double, val sunY: Double, val sunSize: Double, val sun: Int, val glow: Int,
+    val stars: Double, val cloud: Int,
+    val waterFar: Double = 0.0, val waterNear: Double = 0.0,
+)

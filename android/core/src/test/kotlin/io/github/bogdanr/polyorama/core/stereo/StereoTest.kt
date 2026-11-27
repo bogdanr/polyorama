@@ -96,7 +96,8 @@ class StereoTest {
     @Test fun `the card is a scene that starts by id and is in no list`() {
         val d = assertNotNull(Scenes.byId("stereo"))
         assertTrue(Scenes.builtIn.none { it.id == "stereo" })
-        assertEquals("glasses", d.option(d.defaults(), "page"))
+        // the calibration starts with which eye has the red lens (plan 3d-glasses v1)
+        assertEquals("order", d.option(d.defaults(), "page"))
         assertTrue(d.settings.size <= 7)
     }
 

@@ -52,6 +52,8 @@ class SettingsTab(private val act: MainActivity, private val store: Store) : Tab
     private var unitNames: Map<Int, String> = emptyMap()
     /** The wall this phone is paired with; a unit row on it needs no relay. */
     private var selfUnit: String = ""
+    /** Sections whose "More" rows are unfolded (owner 2026-11-27: Picture was a long scroll). */
+    private val unfolded = HashSet<String>()
 
     init {
         val (box, field) = K.searchField(act, "Search settings") { q -> query = q; render() }
@@ -251,9 +253,38 @@ class SettingsTab(private val act: MainActivity, private val store: Store) : Tab
                 letterSpacing = 0.1f
                 setPadding(T.dp(act, 4f), T.dp(act, 22f), 0, T.dp(act, 8f))
             })
-            val views = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.map { rowView(it) }
+            val all = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.let { if (s.str("id") == "position") keystoneRows(it) else it }
+            // A wall older than 2026-11-27 doesn't mark the rows: Picture folds all but its mode anyway.
+            val marked = all.any { it.has("more") }
+            fun folded(r: JSONObject) = if (marked) r.optBoolean("more", false)
+                else s.str("id") == "picture" && r.str("kind") != "tool" && r.str("key") != "pic_mode"
+            val more = all.filter(::folded)
+            val id = "$open/${s.str("id")}"
+            val open = id in unfolded
+            val views = all.filter { open || !folded(it) }.map { rowView(it) }.toMutableList()
+            if (more.isNotEmpty()) views += K.listRow(act,
+                if (open) "Fewer ${s.str("label", "settings").lowercase()} settings" else "More ${s.str("label", "settings").lowercase()} settings",
+                if (open) null else more.take(3).joinToString(" · ") { it.str("title", title(it.str("id"))) } + if (more.size > 3) " …" else "",
+                chevron = false, trailing = if (open) "−" else "+") {
+                if (!unfolded.remove(id)) unfolded += id
+                render()
+            }
             body.addView(K.group(act, views))
         }
+    }
+
+    /**
+     * A wall older than 2026-11-27 still lists the Auto keystone switch, "Correct keystone" and
+     * "Keystone off": the phone shows its one Keystone row in their place all the same.
+     */
+    private fun keystoneRows(rows: List<JSONObject>): List<JSONObject> {
+        if (rows.any { it.str("action") == "screen:keystone" }) return rows
+        val old = rows.filter { it.str("key") == "auto_keystone" || it.str("id") == "keystone" || it.str("id") == "keystone_off" }
+        if (old.isEmpty()) return rows
+        val at = rows.indexOf(old.first())
+        val one = JSONObject().put("kind", "tool").put("id", "keystone").put("title", "Keystone")
+            .put("action", "screen:keystone").put("unit", true)
+        return rows.toMutableList().apply { removeAll(old); add(at.coerceAtMost(size), one) }
     }
 
     private fun renderSearch(t: JSONArray, q: String) {
@@ -333,6 +364,42 @@ class SettingsTab(private val act: MainActivity, private val store: Store) : Tab
                 val sw = K.switch(act, value == "true") { v -> save(r, if (v) "true" else "false") }
                 c.addView(header(sw))
                 c.setOnClickListener { sw.isChecked = !sw.isChecked }
+            }
+            // A range around 0 (the volume trim): − and + in its steps, 0 in the middle reads as
+            // "no change" (a slider's half-full track read as 50 %, owner 2026-11-27).
+            type == "int" && r.num("min") < 0 -> {
+                // An older wall sends the trim as -30..30 without a step: five volume steps either way.
+                val oldTrim = key == "volume_trim" && !r.has("step")
+                val step = if (oldTrim) 5 else r.optInt("step", 1).coerceAtLeast(1)
+                val min = if (oldTrim) -5 * step else r.num("min"); val max = if (oldTrim) 5 * step else r.num("max")
+                var cur = (value.toIntOrNull() ?: 0).coerceIn(min, max)
+                fun shown(v: Int) = when { v > 0 -> "+${v / step}"; v < 0 -> "−${-v / step}"; else -> "0" } +
+                    if (step > 1 && v != 0) " step${if (Math.abs(v) / step == 1) "" else "s"}" else ""
+                val out = K.text(act, shown(cur), T.BODY, T.TEXT, T.MEDIUM, lines = 1).apply { gravity = Gravity.CENTER }
+                lateinit var dec: View
+                lateinit var inc: View
+                val pending = Runnable { save(r, cur.toString()) }
+                fun move(d: Int) {
+                    val v = (cur + d * step).coerceIn(min, max)
+                    if (v == cur) return
+                    cur = v
+                    out.text = shown(cur)
+                    dec.alpha = if (cur <= min) 0.35f else 1f
+                    inc.alpha = if (cur >= max) 0.35f else 1f
+                    // A few taps make one change.
+                    out.removeCallbacks(pending)
+                    out.postDelayed(pending, 600)
+                }
+                dec = K.iconButton(act, Glyph.MINUS, "Less", T.TEXT, fill = T.S3, sizeDp = 44f, iconDp = 20f) { move(-1) }
+                inc = K.iconButton(act, Glyph.PLUS, "More", T.TEXT, fill = T.S3, sizeDp = 44f, iconDp = 20f) { move(1) }
+                dec.alpha = if (cur <= min) 0.35f else 1f
+                inc.alpha = if (cur >= max) 0.35f else 1f
+                c.addView(header(K.row(act).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(dec)
+                    addView(out, LinearLayout.LayoutParams(T.dp(act, 76f), LinearLayout.LayoutParams.WRAP_CONTENT))
+                    addView(inc)
+                }))
             }
             type == "int" -> {
                 val min = r.num("min"); val max = r.num("max")
@@ -416,6 +483,9 @@ class SettingsTab(private val act: MainActivity, private val store: Store) : Tab
                     }
                 }
                 action == "screen:bluetooth" -> DevicesScreen(act, units, unitNames).show()
+                action == "screen:keystone" -> units[wall]?.let { u ->
+                    KeystoneScreen(act, u, unitNames[wall].orEmpty().ifEmpty { "Wall ${wall + 1}" }, T.accent(wall)).show()
+                } ?: act.say("This projector isn't in the room", alert = true)
                 action == "screen:logs" -> showInfo("Logs", "/api/log")
                 action == "screen:status" -> showInfo("Status", "/api/status")
                 action == "screen:nettest" -> {

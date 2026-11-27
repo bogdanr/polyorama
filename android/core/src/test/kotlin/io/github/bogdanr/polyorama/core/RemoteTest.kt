@@ -61,7 +61,7 @@ class InputPoolTest {
 
 /**
  * Menu plan v6-v8 on the real catalogue: Calm = ambient, ghosts, cemetery, gallery; Discover = sun,
- * moon; Create = instrument; Play = pong, fight, paint; Party = music (Kinect); Apps = youtube, system.
+ * moon; Create = instrument; Play = time machine, pong, fight, paint; Party = music (Kinect); Apps = youtube, system.
  */
 class NavTest {
     private fun layout(bar: Bar = Bar.BOTTOM, off: Set<String> = emptySet()) =
@@ -124,11 +124,14 @@ class NavTest {
         val vms = press(instrument, Key.RIGHT).state
         assertEquals(create to 1, vms.let { it.page to it.focusOn(create) })
         assertEquals(play to 0, press(vms, Key.RIGHT).state.let { it.page to it.focusOn(play) })
-        val pong = UiState(page = play, focus = List(Mood.values().size) { 0 }.toMutableList(), menu = true).sanitized(layout)
-        assertEquals(play to 1, press(pong, Key.RIGHT).state.let { it.page to it.focusOn(play) })
-        val fight = UiState(page = play, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[play] = 1 }, menu = true).sanitized(layout)
-        assertEquals(play to 2, press(fight, Key.RIGHT).state.let { it.page to it.focusOn(play) }) // Light painting
-        val paint = UiState(page = play, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[play] = 2 }, menu = true).sanitized(layout)
+        // Play: the time machine (no camera needed) first, then Pong, Stick Fight, Light painting
+        val machine = UiState(page = play, focus = List(Mood.values().size) { 0 }.toMutableList(), menu = true).sanitized(layout)
+        assertEquals(play to 1, press(machine, Key.RIGHT).state.let { it.page to it.focusOn(play) }) // Pong
+        val pong = UiState(page = play, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[play] = 1 }, menu = true).sanitized(layout)
+        assertEquals(play to 2, press(pong, Key.RIGHT).state.let { it.page to it.focusOn(play) })
+        val fight = UiState(page = play, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[play] = 2 }, menu = true).sanitized(layout)
+        assertEquals(play to 3, press(fight, Key.RIGHT).state.let { it.page to it.focusOn(play) }) // Light painting
+        val paint = UiState(page = play, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[play] = 3 }, menu = true).sanitized(layout)
         assertEquals(party to 0, press(paint, Key.RIGHT).state.let { it.page to it.focusOn(party) })
         val music = UiState(page = party, focus = List(Mood.values().size) { 0 }.toMutableList(), menu = true).sanitized(layout)
         assertEquals(party to 1, press(music, Key.RIGHT).state.let { it.page to it.focusOn(party) }) // Constellation
@@ -372,7 +375,10 @@ class CatalogTest {
 
     @Test
     fun pongIsTheFirstGameAndNeverStartsByItself() {
-        assertEquals(listOf(Catalog.PONG, Catalog.FIGHT, Catalog.PAINT), Catalog.rows(floor = false, apps = emptyList())[Mood.PLAY.ordinal])
+        // The time machine (plan time-machine v1) needs no camera, so it leads the row; the camera games follow.
+        assertEquals(listOf("timemachine", Catalog.PONG, Catalog.FIGHT, Catalog.PAINT), Catalog.rows(floor = false, apps = emptyList())[Mood.PLAY.ordinal])
+        assertTrue("timemachine" !in Catalog.off(kinect = false))
+        assertTrue(Catalog.bootItem("timemachine", 20, 20, floor = false, kinect = true) != "timemachine")
         assertEquals(Need.REQUIRED, Catalog.face(Catalog.PONG)!!.kinect)
         assertTrue(Catalog.bootItem(Catalog.PONG, 20, 20, floor = false, kinect = true) != Catalog.PONG)
         // Stick Fight (plan kinect-stick-fight v4, 4.1): second in Play, camera required, never at power-on

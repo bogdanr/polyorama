@@ -27,6 +27,8 @@ object SceneText {
         "vms" -> ctx.getString(R.string.scene_vms)
         "stereo" -> ctx.getString(R.string.scene_stereo)
         "solids" -> ctx.getString(R.string.scene_solids)
+        "chroma" -> ctx.getString(R.string.scene_chroma)
+        "timemachine" -> ctx.getString(R.string.scene_timemachine)
         "ghosts" -> ctx.getString(R.string.scene_ghosts)
         "cemetery" -> ctx.getString(R.string.scene_cemetery)
         "sun" -> ctx.getString(R.string.scene_sun)
@@ -95,10 +97,14 @@ object SceneText {
         "varmints.size" -> ctx.getString(R.string.set_varmints_size)
         "varmints.brightness" -> ctx.getString(R.string.set_ghosts_brightness)
         "solids.shape" -> ctx.getString(R.string.set_solids_shape)
-        "solids.eyes" -> ctx.getString(R.string.set_stereo_eyes)
-        "solids.colour" -> ctx.getString(R.string.set_stereo_colour)
-        "solids.red" -> ctx.getString(R.string.set_stereo_red)
-        "solids.other" -> ctx.getString(R.string.set_stereo_other)
+        "timemachine.destination" -> ctx.getString(R.string.set_timemachine_destination)
+        "timemachine.journey" -> ctx.getString(R.string.set_timemachine_journey)
+        "timemachine.lang" -> ctx.getString(R.string.set_gallery_lang)
+        "timemachine.brightness" -> ctx.getString(R.string.set_ghosts_brightness)
+        "chroma.page" -> ctx.getString(R.string.set_stereo_page)
+        "chroma.left" -> ctx.getString(R.string.set_chroma_left)
+        "chroma.right" -> ctx.getString(R.string.set_chroma_right)
+        "chroma.green" -> ctx.getString(R.string.set_chroma_green)
         "stereo.page" -> ctx.getString(R.string.set_stereo_page)
         "stereo.eyes" -> ctx.getString(R.string.set_stereo_eyes)
         "stereo.colour" -> ctx.getString(R.string.set_stereo_colour)
@@ -154,6 +160,18 @@ object SceneText {
     fun option(ctx: Context, d: SceneDef, o: String): String = mood(d.id)?.let { m ->
         m.settings.firstNotNullOfOrNull { s -> s.options.indexOf(o).takeIf { it >= 0 }?.let { s.optionTitle(lang(ctx), it) } }
     } ?: when ("${d.id}.$o") {
+        "chroma.left" -> ctx.getString(R.string.opt_red_left)
+        "chroma.right" -> ctx.getString(R.string.opt_red_right)
+        "chroma.green" -> ctx.getString(R.string.opt_green)
+        "chroma.ramp" -> ctx.getString(R.string.opt_chroma_ramp)
+        "timemachine.dinosaurs" -> ctx.getString(R.string.opt_tm_dinosaurs)
+        "timemachine.ice" -> ctx.getString(R.string.opt_tm_ice)
+        "timemachine.egypt" -> ctx.getString(R.string.opt_tm_egypt)
+        "timemachine.castle" -> ctx.getString(R.string.opt_tm_castle)
+        "timemachine.home" -> ctx.getString(R.string.opt_tm_home)
+        "timemachine.future" -> ctx.getString(R.string.opt_tm_future)
+        "timemachine.short" -> ctx.getString(R.string.opt_tm_short)
+        "timemachine.long" -> ctx.getString(R.string.opt_tm_long)
         "cemetery.low" -> ctx.getString(R.string.opt_fog_low)
         "cemetery.normal" -> ctx.getString(R.string.opt_graves_normal)
         "gallery.all" -> ctx.getString(R.string.opt_gallery_all)
@@ -259,17 +277,30 @@ object SceneText {
  * name (`style=scary,count=3`), so adding or reordering settings keeps the others; unknown keys
  * and options fall back to the defaults.
  */
-class ScenePrefs(ctx: Context) {
+class ScenePrefs(private val ctx: Context) {
     private val p = ctx.getSharedPreferences("scenes", Context.MODE_PRIVATE)
+
+    /**
+     * The gallery's remembered photo collection on a unit with no photo server key: forgotten, so
+     * the gallery opens on an exhibition, not on "the photo server is not set up" (owner
+     * 2026-11-27; the old default was `c1`, and every unit that ran the gallery once remembers it).
+     */
+    private fun stale(d: SceneDef, s: io.github.bogdanr.polyorama.core.scene.Setting, v: String?) =
+        d.id == io.github.bogdanr.polyorama.core.scene.Scenes.GALLERY.id && v != null && v in s.last &&
+            !io.github.bogdanr.polyorama.agent.photos.ImmichKey(ctx).isSet
 
     fun params(d: SceneDef): List<Int> {
         val saved = p.getString("settings_${d.id}", "")!!.split(',').mapNotNull { kv ->
             kv.split('=').takeIf { it.size == 2 }?.let { it[0] to it[1] }
         }.toMap()
-        return d.settings.map { s ->
-            val v = saved[s.key] ?: d.oldKey(s.key)?.let { saved[it] }
+        val remembered = d.settings.map { s ->
+            val v = (saved[s.key] ?: d.oldKey(s.key)?.let { saved[it] }).takeIf { !stale(d, s, it) }
             s.options.indexOf(v).takeIf { it >= 0 } ?: s.default
         }
+        // A calibration of 3D glasses starts from what the room knows (plan 3d-glasses v1), not
+        // from what this unit's strip showed last: the room's settings are the truth.
+        val settings = io.github.bogdanr.polyorama.agent.AgentService.instance?.settings ?: return remembered
+        return io.github.bogdanr.polyorama.core.stereo.Glasses.seeded(d, remembered) { settings.effective(it) }
     }
 
     fun save(d: SceneDef, params: List<Int>) {

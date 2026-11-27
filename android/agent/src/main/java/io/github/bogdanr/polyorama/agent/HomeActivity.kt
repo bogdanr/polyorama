@@ -1013,6 +1013,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         }
         val params = def.normalize(s.params)
         scenePrefs.save(def, params)
+        if (activeMe && !preview) glassesToRoom(def, params)
         // Archaeology: this wall's own artefact (ArchWalls); the strip keeps the active wall's.
         val shown = if (def.id == io.github.bogdanr.polyorama.core.scene.Scenes.ARCHEOLOGY.id)
             io.github.bogdanr.polyorama.core.archeology.ArchWalls.paramsFor(params, s.picks, me) else params
@@ -1040,6 +1041,27 @@ class HomeActivity : Activity(), Cluster.Listener {
         }
         stripWindow(activeMe && !s.menu && strip.wanted())
         strip.invalidate()
+    }
+
+    /** What [glassesToRoom] saw last: it writes only when the strip changed something. */
+    private var glassesSeen: Pair<String, List<Int>>? = null
+
+    /**
+     * A calibration of 3D glasses on the strip (plan 3d-glasses v1): the active wall writes what
+     * changed into the room's settings, so every 3D scene draws for the pair just found. Only when
+     * the strip moved: a value typed into Settings meanwhile is not written back over.
+     */
+    private fun glassesToRoom(def: io.github.bogdanr.polyorama.core.scene.SceneDef, params: List<Int>) {
+        if (io.github.bogdanr.polyorama.core.stereo.Glasses.binding(def.id) == null) return
+        val seen = def.id to params
+        if (seen == glassesSeen) return
+        glassesSeen = seen
+        val svc = AgentService.instance ?: return
+        val changes = io.github.bogdanr.polyorama.core.stereo.Glasses.toSettings(def, params) { svc.settings.effective(it) }
+        if (changes.isEmpty()) return
+        thread(name = "glasses") {
+            svc.settings.set(changes, "glasses").error?.let { AgentLog.add("glasses: $it") }
+        }
     }
 
     private var stripShown = false

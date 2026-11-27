@@ -72,13 +72,15 @@ export function TextField({ value, max, placeholder, disabled, onSave }) {
 }
 
 /** A range slider that saves on release; the number follows the thumb. */
-export function Slider({ value, min, max, disabled, onSave }) {
+export function Slider({ value, min, max, step = 1, disabled, onSave }) {
   const [v, setV] = useState(value)
   useEffect(() => setV(value), [value])
+  // A range around 0 (a trim) shows its sign, so 0 reads as "no change", not as half way.
+  const shown = v == null ? '–' : min < 0 && v > 0 ? '+' + v : v
   return html`<div class="slider">
-    <input type="range" min=${min} max=${max} value=${v ?? min} disabled=${disabled || value == null}
+    <input type="range" min=${min} max=${max} step=${step} value=${v ?? min} disabled=${disabled || value == null}
       onInput=${e => setV(+e.target.value)} onChange=${e => onSave(e.target.value)} />
-    <span class="sval">${v ?? '–'}</span></div>`
+    <span class="sval">${shown}</span></div>`
 }
 
 /** Minutes with sensible steps; 0 = never. Saved after a short pause, so a few taps make one change. */

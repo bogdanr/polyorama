@@ -36,7 +36,7 @@ import javax.microedition.khronos.egl.EGLDisplay
 /**
  * The entity's stage (plan entity-v1, E1): centre stage over whatever the wall shows, from the
  * overlay right the volume card and the lamp already use. Two windows over every app:
- * - the avatar: a translucent GL surface that draws the veil (the wall dims to a quarter) and the
+ * - the avatar: a translucent GL surface that draws the veil (full black: nothing of the wall shows behind) and the
  *   avatar: Mercury, the chrome ring of Unwind ([FerroRing] `CHROME` through [FerroRenderer]), or a
  *   drawn one ([AvatarRenderer]: Red Eye, Abyss), chosen at each summon;
  * - the caption: one line at the bottom, what it heard (dim) or what it says (text colour),

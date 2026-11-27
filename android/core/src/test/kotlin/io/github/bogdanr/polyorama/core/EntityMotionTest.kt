@@ -47,6 +47,13 @@ class EntityMotionTest {
         assertTrue(!m.step(2.06).beat)
     }
 
+    @Test fun theWallIsFullyBlackBehindIt() {
+        val m = EntityMotion(); m.set(EntityState.SUMMON, 0.0)
+        assertEquals(1f, run(m, 0.0, 2.0).veil)
+        m.set(EntityState.LISTEN, 2.0); assertEquals(1f, run(m, 2.0, 3.0).veil)
+        m.set(EntityState.SPEAK, 3.0); assertEquals(1f, run(m, 3.0, 4.0).veil)
+    }
+
     @Test fun dismissEndsHiddenAndSummonWorksAgain() {
         val m = EntityMotion(); m.set(EntityState.SUMMON, 0.0); run(m, 0.0, 2.0)
         m.set(EntityState.DISMISS, 2.0)

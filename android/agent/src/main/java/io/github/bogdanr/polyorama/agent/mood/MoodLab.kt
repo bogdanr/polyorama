@@ -259,6 +259,7 @@ class MoodLab private constructor(private val ctx: Context) {
     fun sceneFrame(
         def: io.github.bogdanr.polyorama.core.scene.SceneDef, params: List<Int>, tS: Double, seed: Long, w: Int, h: Int, leadS: Double,
         wall: Int = 0, walls: Int = 1,
+        surface: io.github.bogdanr.polyorama.core.room.Kind = io.github.bogdanr.polyorama.core.room.Kind.WALL,
     ): Result<ByteArray> = try {
         onLab(60) {
             val cw = w.coerceIn(16, 1920)
@@ -271,7 +272,12 @@ class MoodLab private constructor(private val ctx: Context) {
             }
             val d = labDraw ?: throw IllegalArgumentException("${def.id}: no offscreen frame for this scene")
             io.github.bogdanr.polyorama.agent.scene.Gl.target(fbo, cw, ch)
-            val snap = io.github.bogdanr.polyorama.agent.scene.SceneSnap(def, seed, 0L, params, wall, walls)
+            val snap = io.github.bogdanr.polyorama.agent.scene.SceneSnap(def, seed, 0L, params, wall, walls).let {
+                // a ceiling or a floor: its own world, one picture over the middle of the room
+                if (surface == io.github.bogdanr.polyorama.core.room.Kind.WALL) it
+                else it.at(io.github.bogdanr.polyorama.agent.scene.ScenePlacement(0.0, 1.0, 1.0, 0, 0.5, 1.0, surface = surface))
+            }
+            if (snap.darkSurface) throw IllegalArgumentException("${def.id}: no picture for the ${surface.id}")
             val steps = (leadS * 10).toInt().coerceIn(0, 100)
             for (k in steps downTo 0) {
                 io.github.bogdanr.polyorama.agent.scene.Gl.bindTarget()

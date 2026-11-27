@@ -213,6 +213,7 @@ class UnitSettings(private val svc: AgentService) {
                 "min" to (if (d.type == SettingDef.Type.INT || d.type == SettingDef.Type.TEXT) d.min else null),
                 "max" to (if (d.type == SettingDef.Type.INT || d.type == SettingDef.Type.TEXT) d.max else null),
                 "note" to d.note,
+                "step" to (if (d.type == SettingDef.Type.INT && d.step != 1) d.step else null),
                 "value" to effective(d.key),
                 "cluster_value" to (if (d.scope == SettingScope.INHERIT) svc.store.effectiveCluster(d.key) else null),
                 "source" to source(d),
@@ -259,6 +260,8 @@ class UnitSettings(private val svc: AgentService) {
         "min" to (if (d.type == SettingDef.Type.INT || d.type == SettingDef.Type.TEXT) d.min else null),
         "max" to (if (d.type == SettingDef.Type.INT || d.type == SettingDef.Type.TEXT) d.max else null),
         "note" to d.note, "order" to d.order,
+        "step" to (if (d.type == SettingDef.Type.INT && d.step != 1) d.step else null),
+        "more" to (if (d.more) true else null),
         // The words, not the keys: the phone has no copy of strings.xml. `note` stays the key
         // for the web UI's own i18n table.
         "note_text" to d.note?.let(::string),

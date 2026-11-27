@@ -1,0 +1,217 @@
+package io.github.bogdanr.polyorama.core.stereo
+
+import io.github.bogdanr.polyorama.core.scene.SceneDef
+import kotlin.math.abs
+import kotlin.math.pow
+
+/**
+ * The room's 3D glasses (plan 3d-glasses v1): what the two calibrations found, kept as room
+ * settings so every scene draws for the same pair and none carries a copy.
+ *
+ * A calibration is a scene with pages ("stereo" for red-blue glasses, "chroma" for ChromaDepth).
+ * Its strip changes scene options; [toSettings] says which room settings the active wall writes
+ * for them, and [seeded] starts a calibration from what the room already knows.
+ */
+object Glasses {
+    /** Which eye the red lens is on. Standard pairs: the left. */
+    const val EYES = "glasses_eyes"
+    /** The light of the other eye's picture: cyan, or blue or green alone when green or blue leaks through the red lens. */
+    const val COLOUR = "glasses_colour"
+    /** How bright each eye's picture is drawn, in percent of full: a leaking lens asks for less. */
+    const val RED = "glasses_red"
+    const val OTHER = "glasses_other"
+
+    val EYES_OPTIONS = listOf("red_left", "red_right")
+    val COLOUR_OPTIONS = listOf("cyan", "blue", "green")
+    val LEVELS = listOf("20", "30", "40", "50", "60", "80", "100")
+
+    /** The scene that calibrates red-blue glasses, and the one for ChromaDepth glasses. */
+    const val SCENE_RED_BLUE = "stereo"
+    const val SCENE_CHROMA = "chroma"
+
+    private val RED_BLUE = mapOf("eyes" to EYES, "colour" to COLOUR, "red" to RED, "other" to OTHER)
+    private val CHROMA = mapOf("left" to Chroma.LEFT, "right" to Chroma.RIGHT, "green" to Chroma.GREEN)
+
+    /** Scene option key to room setting key, for a scene that calibrates; null for any other scene. */
+    fun binding(sceneId: String): Map<String, String>? = when (sceneId) {
+        SCENE_RED_BLUE -> RED_BLUE
+        SCENE_CHROMA -> CHROMA
+        else -> null
+    }
+
+    /**
+     * The room settings to write for [def] showing [params]: the bound options whose value is not
+     * what the room has ([value] = a setting's effective value). Empty for a scene that calibrates
+     * nothing, and when nothing differs.
+     */
+    fun toSettings(def: SceneDef, params: List<Int>, value: (String) -> String?): Map<String, String> {
+        val bound = binding(def.id) ?: return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        for ((option, key) in bound) {
+            if (def.index(option) < 0) continue
+            val v = def.option(params, option)
+            if (value(key) != v) out[key] = v
+        }
+        return out
+    }
+
+    /**
+     * [params] of [def] with the bound options set from the room's settings: a number the strip
+     * has no step for lands on the nearest one. Options the room knows nothing about stay.
+     */
+    fun seeded(def: SceneDef, params: List<Int>, value: (String) -> String?): List<Int> {
+        val bound = binding(def.id) ?: return def.normalize(params)
+        val out = def.normalize(params).toMutableList()
+        for ((option, key) in bound) {
+            val i = def.index(option)
+            val v = value(key) ?: continue
+            if (i < 0) continue
+            val opts = def.settings[i].options
+            val exact = opts.indexOf(v)
+            val n = v.toIntOrNull()
+            out[i] = when {
+                exact >= 0 -> exact
+                n != null -> opts.indices.filter { opts[it].toIntOrNull() != null }.minByOrNull { abs(opts[it].toInt() - n) } ?: out[i]
+                else -> out[i]
+            }
+        }
+        return out
+    }
+
+    /** A pair of red-blue glasses: where the red lens is and the light of each eye's picture, percent of full. */
+    class RedBlue(val redLeft: Boolean, val red: Int, val green: Int, val blue: Int)
+
+    /** The room's red-blue pair; what [value] does not know is the standard pair (red on the left, cyan, full light). */
+    fun redBlue(value: (String) -> String?): RedBlue {
+        val colour = value(COLOUR)?.takeIf { it in COLOUR_OPTIONS } ?: "cyan"
+        val other = value(OTHER)?.toIntOrNull()?.coerceIn(0, 100) ?: 100
+        return RedBlue(
+            redLeft = value(EYES) != "red_right",
+            red = value(RED)?.toIntOrNull()?.coerceIn(0, 100) ?: 100,
+            green = StereoCard.green(colour, other),
+            blue = StereoCard.blue(colour, other),
+        )
+    }
+}
+
+/**
+ * ChromaDepth glasses (plans 3d-glasses v1, chromadepth v1): each lens bends light sideways, red
+ * more than blue, the two eyes in opposite directions. One picture is enough: a red thing reaches
+ * the two eyes a little crossed against a blue one and floats in front of it.
+ *
+ * Shifts are millimetres on the wall seen from [Stereo.VIEW_CM] (really an angle: someone farther
+ * away sees more depth). A depth is a place on the ramp from 0 (far: blue) to 1 (near: red).
+ */
+object Chroma {
+    /** Where the left eye sees a blue line against a red one drawn at the same place, mm, + = to the right. */
+    const val LEFT = "chroma_left"
+    /** The same for the right eye. */
+    const val RIGHT = "chroma_right"
+    /** The same for a green line against a red one, through the eye whose blue shifts more ([mainIsLeft]). */
+    const val GREEN = "chroma_green"
+
+    const val MAX_MM = 60
+    /** One step of the calibration's strip, mm: about one pixel of a 2.5 m wide picture at 720p. */
+    const val STEP_MM = 2
+    /** Before any calibration: a guess, so the pages start near the answer and the ramp runs the right way. */
+    const val DEFAULT_LEFT = -10
+    const val DEFAULT_RIGHT = 10
+    const val DEFAULT_GREEN = 6
+    /** Where green sits between blue (0) and red (1) when it cannot be told: about where its wavelength puts it. */
+    const val GREEN_PLACE = 0.45
+
+    /** What the calibration measured. */
+    class Lens(val leftMm: Int, val rightMm: Int, val greenMm: Int) {
+        /** How far apart the two eyes see red against blue, cm on the wall; positive = crossed, red in front. */
+        val disparityCm: Double get() = (rightMm - leftMm) / 10.0
+
+        /** The eye the green line is measured through: the one whose blue shifts more (the right one when equal). */
+        val mainIsLeft: Boolean get() = abs(leftMm) > abs(rightMm)
+
+        /** Where green sits on the ramp, between blue (0) and red (1). */
+        val greenPlace: Double get() {
+            val blue = if (mainIsLeft) leftMm else rightMm
+            if (blue == 0) return GREEN_PLACE
+            return (1.0 - greenMm.toDouble() / blue).coerceIn(0.1, 0.9)
+        }
+
+        /**
+         * How far red floats in front of blue, cm, for eyes [eyesCm] apart, [viewCm] from the wall:
+         * blue as far behind the wall as red is in front of it. Negative: the glasses are the
+         * wrong way round, blue comes forward.
+         */
+        fun reliefCm(eyesCm: Double = Stereo.EYES_ADULT_CM, viewCm: Double = Stereo.VIEW_CM): Double {
+            // the same angle is a wider offset on the wall from farther away
+            val half = disparityCm / 2 * viewCm / Stereo.VIEW_CM
+            return Stereo.depthCm(half, eyesCm, viewCm) - Stereo.depthCm(-half, eyesCm, viewCm)
+        }
+    }
+
+    /** The room's lens; what [value] does not know is the guess. */
+    fun lens(value: (String) -> String?): Lens = Lens(
+        value(LEFT)?.toIntOrNull()?.coerceIn(-MAX_MM, MAX_MM) ?: DEFAULT_LEFT,
+        value(RIGHT)?.toIntOrNull()?.coerceIn(-MAX_MM, MAX_MM) ?: DEFAULT_RIGHT,
+        value(GREEN)?.toIntOrNull()?.coerceIn(-MAX_MM, MAX_MM) ?: DEFAULT_GREEN,
+    )
+
+    /**
+     * How much each primary counts when the eyes fuse two of them into one depth: by how bright it
+     * looks. Blue counts little, so a little green pulls a blue thing a long way forward.
+     */
+    private const val W_RED = 0.30
+    private const val W_GREEN = 0.59
+    private const val W_BLUE = 0.11
+    private const val GAMMA = 2.2
+
+    /**
+     * The colour for depth [t] (0 = far, 1 = near) as red, green, blue in 0..1, for a projector
+     * whose green sits at [green] on the ramp ([Lens.greenPlace]).
+     *
+     * A projector has three colours of light, each at its own depth: blue 0, green [green], red 1.
+     * Anything between two of them is a mix, which the eyes put at the middle of the two weighted
+     * by brightness. The mix is chosen so that equal steps of [t] are equal steps of depth; one of
+     * the two is always at full, so the colours stay saturated. Never red with blue (they are the
+     * farthest apart and tear), never all three (white has no depth of its own).
+     */
+    fun rgb(t: Double, green: Double = GREEN_PLACE): FloatArray {
+        val g = green.coerceIn(0.1, 0.9)
+        val x = t.coerceIn(0.0, 1.0)
+        return if (x <= g) {
+            val m = mix(x / g, W_BLUE, W_GREEN)
+            floatArrayOf(0f, m[1], m[0])
+        } else {
+            val m = mix((x - g) / (1 - g), W_GREEN, W_RED)
+            floatArrayOf(m[1], m[0], 0f)
+        }
+    }
+
+    /** [rgb] as an opaque ARGB colour. */
+    fun argb(t: Double, green: Double = GREEN_PLACE): Int {
+        val c = rgb(t, green)
+        return (0xFF shl 24) or (Math.round(c[0] * 255) shl 16) or (Math.round(c[1] * 255) shl 8) or Math.round(c[2] * 255)
+    }
+
+    /**
+     * The levels (0..1, as sent to the panel) of a far light weighing [wFar] and a near one
+     * weighing [wNear] whose mix is seen [u] of the way from the far one to the near one.
+     */
+    private fun mix(u: Double, wFar: Double, wNear: Double): FloatArray {
+        if (u <= 0.0) return floatArrayOf(1f, 0f)
+        if (u >= 1.0) return floatArrayOf(0f, 1f)
+        // light of the near one for each unit of the far one
+        val r = u / (1 - u) * wFar / wNear
+        val far = if (r <= 1) 1.0 else 1 / r
+        val near = if (r <= 1) r else 1.0
+        return floatArrayOf(far.pow(1 / GAMMA).toFloat(), near.pow(1 / GAMMA).toFloat())
+    }
+
+    /** The depth [rgb] is seen at, by the same rule: the inverse of the ramp, and what a test checks it against. */
+    fun place(rgb: FloatArray, green: Double = GREEN_PLACE): Double {
+        val g = green.coerceIn(0.1, 0.9)
+        val r = W_RED * rgb[0].toDouble().pow(GAMMA)
+        val gr = W_GREEN * rgb[1].toDouble().pow(GAMMA)
+        val b = W_BLUE * rgb[2].toDouble().pow(GAMMA)
+        val sum = r + gr + b
+        return if (sum <= 0.0) 0.0 else (r * 1.0 + gr * g) / sum
+    }
+}

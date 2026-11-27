@@ -329,9 +329,10 @@ object Nav {
             val params = def.normalize(s.params)
             fun change(d: Int): Result {
                 val st = def.settings[s.strip]
-                var v = params[s.strip]
-                do v += d while (v in st.options.indices && Scenes.skipOption(def, st.key, st.options[v], params))
-                if (v !in st.options.indices) return none
+                // In menu order ([Setting.order]), not index order.
+                var k = st.order.indexOf(params[s.strip])
+                do k += d while (k in st.order.indices && Scenes.skipOption(def, st.key, st.options[st.order[k]], params))
+                val v = st.order.getOrNull(k) ?: return none
                 return if (v == params[s.strip]) none else Result(w(paced(s, def, params.toMutableList().also { it[s.strip] = v }, p.tMs)))
             }
             return when (p.key) {
@@ -410,11 +411,20 @@ object Nav {
         return none
     }
 
-    /** Start [def] on every wall, from shared show time [t0Ms]; the menu closes. */
-    fun startScene(s: UiState, writer: Int, def: SceneDef, params: List<Int>, seed: Long, t0Ms: Long) = s.copy(
-        rev = s.rev + 1, writer = writer, overlay = Overlay.SCENE, scene = def.id, seed = seed, sceneT0 = t0Ms,
-        params = def.normalize(params), strip = -1, picker = false, menu = false, bar = false, pace = PaceAnchor(),
-    )
+    /**
+     * Start [def] on every wall, from shared show time [t0Ms]; the menu closes. A scene with a
+     * journey ([SceneDef.trip], the time machine) that is already running is not started again:
+     * the new settings are a trip from where it is (owner 2026-11-27: "Întoarcerea acasă nu face
+     * călătoria prin timp": picking Home started the scene anew, and a new scene begins at home).
+     */
+    fun startScene(s: UiState, writer: Int, def: SceneDef, params: List<Int>, seed: Long, t0Ms: Long): UiState {
+        if (def.trip != null && s.overlay == Overlay.SCENE && s.scene == def.id && s.sceneT0 != 0L)
+            return paced(s, def, params, t0Ms).copy(rev = s.rev + 1, writer = writer, strip = -1, picker = false, menu = false, bar = false)
+        return s.copy(
+            rev = s.rev + 1, writer = writer, overlay = Overlay.SCENE, scene = def.id, seed = seed, sceneT0 = t0Ms,
+            params = def.normalize(params), strip = -1, picker = false, menu = false, bar = false, pace = PaceAnchor(),
+        )
+    }
 
     /** New settings for the running scene (web UI / API). */
     fun sceneParams(s: UiState, writer: Int, def: SceneDef, params: List<Int>, nowMs: Long) =
@@ -426,6 +436,13 @@ object Nav {
      */
     fun paced(s: UiState, def: SceneDef, params: List<Int>, nowMs: Long): UiState {
         val next = def.normalize(params)
+        // A journey (plan time-machine v1): the anchor says when the destination changed and from where.
+        def.trip?.let { key ->
+            val i = def.index(key)
+            val old = def.normalize(s.params)[i]
+            if (next[i] == old || s.sceneT0 == 0L) return s.copy(params = next)
+            return s.copy(params = next, pace = io.github.bogdanr.polyorama.core.timemachine.TimeMachine.changed(def, s.params, s.sceneT0, s.pace, nowMs, old))
+        }
         val pace = def.pace ?: return s.copy(params = next)
         val old = pace.rate(def, s.params)
         if (pace.rate(def, next) == old || s.sceneT0 == 0L) return s.copy(params = next)

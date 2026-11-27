@@ -89,7 +89,7 @@ val sceneAssets = layout.buildDirectory.dir("generated/sceneAssets")
 val bundleScenes by tasks.registering(Copy::class) {
     val agentAssets = project(":agent").file("src/main/assets")
     from(agentAssets) {
-        include("sky/**", "cemetery/**", "flora/**", "varmints/**", "shapes/**", "web/engine/**", "web/fonts/**", "entity/**")
+        include("sky/**", "cemetery/**", "flora/**", "varmints/**", "shapes/**", "web/engine/**", "web/fonts/**", "entity/**", "timemachine/**")
     }
     into(sceneAssets)
 }

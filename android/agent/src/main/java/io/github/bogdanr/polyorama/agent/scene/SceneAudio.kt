@@ -62,6 +62,7 @@ object SceneAudio {
         return when (def.id) {
             "cemetery" -> true
             "ghosts" -> def.option(s.params, "passes") != "never"
+            "timemachine" -> true
             else -> false
         }
     }
@@ -155,6 +156,8 @@ object SceneAudio {
             val pcm = ShortArray(BLOCK)
             var synth: CemeterySynth? = null
             var ghosts: GhostAudio? = null
+            // The time machine (plan time-machine v1): its own synth, on the same clock and track.
+            var machine: io.github.bogdanr.polyorama.core.timemachine.TimeMachineSynth? = null
             var key = ""
             var last: SceneSnap? = null
             var pos = 0L
@@ -173,7 +176,7 @@ object SceneAudio {
                 val playing = s != null && awake
                 if (s != null) last = s
                 val cur = last ?: break
-                if (s != null && !awake && (ghosts?.silent ?: synth?.silent ?: true)) {
+                if (s != null && !awake && (machine?.silent ?: ghosts?.silent ?: synth?.silent ?: true)) {
                     // Standby: faded out; park the track (no CPU, the output may sleep) until the
                     // screen comes back, then resync to the show clock.
                     if (state != "standby") {
@@ -200,9 +203,11 @@ object SceneAudio {
                 val queued = (written.toInt() - track.playbackHeadPosition).coerceAtLeast(0)
                 latencyMs = queued * 1000.0 / RATE
                 val target = showS(cur) + queued.toDouble() / RATE
-                if (k != key || (if (isGhosts) ghosts == null else synth == null)) {
-                    if (isGhosts) { ghosts = ghostAudio; synth = null }
-                    else { synth = CemeterySynth(Cemetery.layout(cur.seed), cur.wall); ghosts = null }
+                val isMachine = cur.def?.id == "timemachine"
+                if (k != key || (if (isMachine) machine == null else if (isGhosts) ghosts == null else synth == null)) {
+                    if (isMachine) { machine = machine ?: io.github.bogdanr.polyorama.core.timemachine.TimeMachineSynth(RATE); ghosts = null; synth = null }
+                    else if (isGhosts) { ghosts = ghostAudio; synth = null; machine = null }
+                    else { synth = CemeterySynth(Cemetery.layout(cur.seed), cur.wall); ghosts = null; machine = null }
                     key = k
                     pos = (target * RATE).roundToLong(); err = 0.0; resyncs++
                 } else {
@@ -220,7 +225,20 @@ object SceneAudio {
                 val t0 = System.nanoTime()
                 val g = ghosts
                 val c = synth
-                if (g != null) {
+                val tm = machine
+                if (tm != null) {
+                    val def = cur.def!!
+                    val trip = io.github.bogdanr.polyorama.core.timemachine.TimeMachine.trip(def, cur.params, cur.t0Ms, cur.pace)
+                    if (playing) TimeMachineVoice.feed(tm, cur, trip, pos.toDouble() / RATE, RATE)
+                    tm.render(buf, BLOCK, pos, trip, cur.t0Ms, java.util.Calendar.getInstance().get(java.util.Calendar.YEAR), cur.seed,
+                        cur.x0 + cur.span / 2, cur.total,
+                        // the walls carry the sound; a ceiling or a floor (its own world, not the walls' strip) would place it wrong
+                        if (cur.surface == io.github.bogdanr.polyorama.core.room.Kind.WALL) io.github.bogdanr.polyorama.core.timemachine.TimeMachineSynth.LEVELS[idx(cur, "sound").coerceIn(0, 3)] else 0.0, playing,
+                        // how much this wall faces the way ahead: what flies through the room passes the front walls first
+                        cur.cabin?.takeIf { it.pitch == 0 }?.let { kotlin.math.cos(it.yaw) } ?: 0.0)
+                    voices = tm.voiceCount
+                    rms = tm.rms(buf, BLOCK)
+                } else if (g != null) {
                     val style = idx(cur, "style")
                     if (g.bankStyle != style) buildVoices(g, style)
                     g.render(buf, BLOCK, pos, cur.seed, style, idx(cur, "sound"), idx(cur, "passes"),
@@ -261,7 +279,7 @@ object SceneAudio {
                     underruns = track.underrunCount
                     busyNs = 0; spanStart = now
                 }
-                if (!playing && (ghosts?.silent ?: synth?.silent ?: true)) {
+                if (!playing && (machine?.silent ?: ghosts?.silent ?: synth?.silent ?: true)) {
                     synchronized(lock) {
                         if (snap == null) { thread = null; state = "off"; return }
                     }

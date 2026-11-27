@@ -36,7 +36,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+    kotlinOptions {
+        jvmTarget = "17"
+        // gplayapi 4 (app sync AS3) is built with Kotlin 2.3; our 1.9 compiler reads its API this way.
+        freeCompilerArgs += "-Xskip-metadata-version-check"
+    }
 
     lint { targetSdk = 30; abortOnError = false }
 
@@ -68,6 +72,9 @@ dependencies {
     implementation(project(":musicviz"))
     // AMY synth: Pong's hit / miss / end-of-game sounds (plan kinect-pong-game-v4 Phase 8).
     implementation(project(":synth"))
+    // Google Play, account-free (app sync plan v1, AS3). GPL-3.0-or-later, like us.
+    implementation("com.auroraoss:gplayapi:4.0.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0") // its calls are suspend functions
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit:1.9.24")
 }
 

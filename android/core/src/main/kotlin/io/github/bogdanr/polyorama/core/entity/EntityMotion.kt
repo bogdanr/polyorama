@@ -1,5 +1,6 @@
 package io.github.bogdanr.polyorama.core.entity
 
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
@@ -149,6 +150,7 @@ class EntityMotion {
         if (beat) lastBeat = t
         presence = ease(presence, wPresence, dt, if (wPresence > presence) FADE_IN_S else FADE_OUT_S)
         veil = ease(veil, wVeil, dt, if (wVeil > veil) VEIL_IN_S else VEIL_OUT_S)
+        if (abs(wVeil - veil) < 0.004) veil = wVeil // the ease never arrives: the last 1 % of the wall would stay
         zoom = ease(zoom, wZoom, dt, if (wZoom > zoom) FADE_IN_S else FADE_OUT_S)
         // voice: fast up, slower down (no visible lag, no flicker)
         breath = ease(breath, wBreath, dt, if (wBreath > breath) 0.05 else 0.22)
@@ -172,7 +174,8 @@ class EntityMotion {
         const val DISMISS_S = 1.2
         const val FADE_IN_S = 0.32
         const val FADE_OUT_S = 0.28
-        const val VEIL = 0.88
+        /** Full black: nothing of the wall (a menu, a scene) shows behind the entity. */
+        const val VEIL = 1.0
         const val VEIL_IN_S = 0.25
         const val VEIL_OUT_S = 0.35
         const val ZOOM_FROM = 0.55

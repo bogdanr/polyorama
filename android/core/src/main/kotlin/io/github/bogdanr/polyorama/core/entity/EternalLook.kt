@@ -228,7 +228,7 @@ class EternalLook(model: GodModel) : RigLook(model, 0) {
         const val RING_PX = 330.0
         const val WAVE_S = 1.3
         const val WIDTH = 1000.0
-        const val VEIL = 0.97
+        const val VEIL = 1.0
         const val CREDIT = "The Eternal by Meleagors, after Léa Chevret, CC BY 4.0"
         private fun frac(x: Double) = x - kotlin.math.floor(x)
     }

@@ -115,7 +115,26 @@ class SettingsIaTest {
     @Test
     fun unitToolsAreMarked() {
         val unitTools = SettingsRegistry.tools.filter { it.unit }.map { it.id }.toSet()
-        assertEquals(setOf("identify", "apps", "bluetooth", "keystone", "keystone_off", "kinect_view", "calibrate"), unitTools)
+        assertEquals(setOf("identify", "apps", "bluetooth", "keystone", "kinect_view", "calibrate"), unitTools)
+    }
+
+    /** Keystone is one row (owner 2026-11-27): no Auto keystone switch, no "Correct" or "Off" rows beside it. */
+    @Test
+    fun keystoneIsOneRow() {
+        val rows = SettingsRegistry.rows(SettingsRegistry.Category.PROJECTORS, SettingsRegistry.Section.POSITION)
+        val ids = rows.map { (it as? SettingDef)?.key ?: (it as ToolDef).id }
+        assertTrue("keystone" in ids && "auto_keystone" !in ids && "keystone_off" !in ids, "position rows: $ids")
+        assertEquals("screen:keystone", SettingsRegistry.tools.first { it.id == "keystone" }.action)
+    }
+
+    /** Picture shows only its mode until "More" is opened; the trim is five volume steps either way. */
+    @Test
+    fun pictureFoldsAndTrimSteps() {
+        val pic = SettingsRegistry.rows(SettingsRegistry.Category.PROJECTORS, SettingsRegistry.Section.PICTURE).filterIsInstance<SettingDef>()
+        assertEquals(listOf("pic_mode"), pic.filter { !it.more }.map { it.key })
+        val trim = SettingsRegistry.byKey("volume_trim")!!
+        assertEquals(io.github.bogdanr.polyorama.core.remote.RoomVolume.STEP, trim.step)
+        assertEquals(-5 * trim.step to 5 * trim.step, trim.min to trim.max)
     }
 
     @Test

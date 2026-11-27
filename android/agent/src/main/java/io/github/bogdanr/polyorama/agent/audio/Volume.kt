@@ -1,5 +1,6 @@
 package io.github.bogdanr.polyorama.agent.audio
 
+import io.github.bogdanr.polyorama.core.cluster.SettingsRegistry
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -65,10 +66,13 @@ object Volume {
         return (a.getStreamVolume(STREAM) * 100.0 / max).roundToInt()
     }
 
-    fun trim(ctx: Context): Int = prefs(ctx).getInt("volume_trim", 0)
+    /** The saved trim, inside today's ±5 steps (a wall trimmed ±30 before 2026-11-27 reads as ±25). */
+    fun trim(ctx: Context): Int = clampTrim(prefs(ctx).getInt("volume_trim", 0))
+
+    private fun clampTrim(v: Int): Int = SettingsRegistry.TRIM_MAX.let { v.coerceIn(-it, it) }
 
     fun setTrim(ctx: Context, v: Int) {
-        prefs(ctx).edit().putInt("volume_trim", v.coerceIn(-30, 30)).apply()
+        prefs(ctx).edit().putInt("volume_trim", clampTrim(v)).apply()
         main.post { apply(ctx, room); if (room.known) VolumeOverlay.show(ctx, RoomVolume.heard(room, trim(ctx)), room.muted) }
     }
 

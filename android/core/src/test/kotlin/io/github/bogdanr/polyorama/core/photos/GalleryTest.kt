@@ -8,9 +8,11 @@ import kotlin.test.assertTrue
 
 class GalleryTest {
     @Test
-    fun sceneDefaultsToTheFirstCollection() {
+    fun sceneDefaultsToTheFirstExhibitionAndListsThePhotoServerLast() {
         val d = Scenes.GALLERY
-        assertEquals("c1", d.option(d.defaults(), "collection"))
+        assertEquals("a1", d.option(d.defaults(), "collection"))
+        val c = d.settings[d.index("collection")]
+        assertEquals(io.github.bogdanr.polyorama.core.gallery.ArtShelf.SLOTS + Gallery.ALL + PhotoBook.SLOTS, c.order.map { c.options[it] })
         assertEquals(listOf(Gallery.ALL) + PhotoBook.SLOTS + io.github.bogdanr.polyorama.core.gallery.ArtShelf.SLOTS, d.settings[d.index("collection")].options)
         assertEquals(25_000L, Gallery.intervalMs(d.option(d.defaults(), "pace")))
         assertEquals(5, Gallery.frameCount(d.option(d.defaults(), "frames")))

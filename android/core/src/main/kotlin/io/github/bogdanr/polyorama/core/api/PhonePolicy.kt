@@ -81,6 +81,9 @@ object PhonePolicy {
         // Muse plan v2: Unwind's profiles, managed and started from the phone.
         "/api/muse/profiles/add", "/api/muse/profiles/rename", "/api/muse/profiles/delete", "/api/muse/profiles/set",
         "/api/muse/relax",
+        // Keystone by hand on the phone (owner 2026-11-27): the wall shows the alignment grid, a dragged
+        // corner is previewed, then saved with `POST /api/room op=corner|tune|corners_reset`.
+        "/api/room", "/api/room/setup", "/api/room/preview",
     )
 
     /** The only action ids a phone may run through `POST /api/actions/run`. */

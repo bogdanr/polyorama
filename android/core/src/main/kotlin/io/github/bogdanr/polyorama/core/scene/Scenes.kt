@@ -7,8 +7,18 @@ package io.github.bogdanr.polyorama.core.scene
  * A setting is a short list of options; the state carries the selected option's index. Options
  * are keys: the agent maps them to localized labels ([Setting.numeric] ones are shown as-is).
  */
-data class Setting(val key: String, val options: List<String>, val default: Int, val numeric: Boolean = false) {
+data class Setting(
+    val key: String, val options: List<String>, val default: Int, val numeric: Boolean = false,
+    /** Options the menus list after the others (the gallery's photo server ones). */
+    val last: Set<String> = emptySet(),
+) {
     init { require(default in options.indices) }
+
+    /**
+     * The option indexes in the order the menus show and step through them: [last] at the end.
+     * States store option indexes, so [options] itself can never be reordered.
+     */
+    val order: List<Int> = options.indices.filter { options[it] !in last } + options.indices.filter { options[it] in last }
 }
 
 data class SceneDef(
@@ -39,6 +49,12 @@ data class SceneDef(
      * follow the room's travel clock ([PaceAnchor]), so a new speed never makes them jump.
      */
     val pace: Pace? = null,
+    /**
+     * A setting whose change is a journey (plan time-machine v1): the room remembers when it
+     * changed and what it was ([io.github.bogdanr.polyorama.core.timemachine.TimeMachine.changed],
+     * kept in the same replicated anchor as [pace]; a scene has one or the other).
+     */
+    val trip: String? = null,
 ) {
     init { require(id.isNotEmpty() && ' ' !in id && ',' !in id) }
 
@@ -91,6 +107,10 @@ data class SceneDef(
 enum class Section { AMBIENT, SHOWS, EXPLORE, LIGHT_STUDIO, PLAY, ADULT }
 
 object Scenes {
+    private val GLASSES = io.github.bogdanr.polyorama.core.stereo.Glasses
+    /** A ChromaDepth lens' shift, mm on the wall, in steps of [io.github.bogdanr.polyorama.core.stereo.Chroma.STEP_MM] (about a pixel). */
+    private val CHROMA_MM = (-io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM..io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM step io.github.bogdanr.polyorama.core.stereo.Chroma.STEP_MM).map { "$it" }
+
     /** Halloween H2 "Fantome": translucent ghosts drifting through the room, wall to wall. */
     val GHOSTS = SceneDef("ghosts", Section.AMBIENT, listOf(
         Setting("style", listOf("cute", "scary"), default = 0),
@@ -161,10 +181,16 @@ object Scenes {
      * ([io.github.bogdanr.polyorama.core.gallery.ArtShelf]): their frame, works per wall and labels
      * come from the collection, so `frame` and `frames` apply to Immich only. `size` (appended)
      * hangs works at their real size where the room knows the picture's width.
+     *
+     * A new projector opens on the first built-in exhibition (`a1`), and the menus list the art
+     * first and the photo server's options last (owner 2026-11-27: the first thing a new
+     * projector showed was "Immich is not configured").
      */
     val GALLERY = SceneDef("gallery", Section.AMBIENT, listOf(
-        Setting("collection", listOf(io.github.bogdanr.polyorama.core.photos.Gallery.ALL) +
-            io.github.bogdanr.polyorama.core.photos.PhotoBook.SLOTS + io.github.bogdanr.polyorama.core.gallery.ArtShelf.SLOTS, default = 1),
+        (listOf(io.github.bogdanr.polyorama.core.photos.Gallery.ALL) + io.github.bogdanr.polyorama.core.photos.PhotoBook.SLOTS).let { photos ->
+            Setting("collection", photos + io.github.bogdanr.polyorama.core.gallery.ArtShelf.SLOTS,
+                default = photos.size, last = photos.toSet())
+        },
         Setting("frame", listOf("black", "oak", "white", "gold"), default = 0),
         Setting("pace", listOf("rare", "normal", "often"), default = 1),
         Setting("frames", listOf("few", "normal", "many"), default = 1),
@@ -239,7 +265,7 @@ object Scenes {
         if (!io.github.bogdanr.polyorama.core.adult.AdultLabels.galleryHidden(slot)) return params
         val i = def.index("collection")
         val s = def.settings[i]
-        val ok = s.options.indices.firstOrNull { !skipOption(def, s.key, s.options[it]) } ?: 0
+        val ok = s.order.firstOrNull { !skipOption(def, s.key, s.options[it]) } ?: 0
         return def.normalize(params).toMutableList().also { it[i] = ok }
     }
 
@@ -392,23 +418,43 @@ object Scenes {
     val VMS = SceneDef("vms", Section.PLAY, emptyList())
 
     /**
-     * The test card for red-blue glasses (plan stereo-test-card v1): what this room, its projectors
-     * and a pair of glasses can do in 3D. Not in any menu: it starts by id (`POST /api/scene?id=stereo`)
-     * and every wall shows the same page, each with its own hidden numbers.
+     * The calibration of red-blue glasses (plans stereo-test-card v1, 3d-glasses v1): what this room,
+     * its projectors and a pair of glasses can do in 3D. Opened from Settings, Room, 3D glasses (or
+     * by id); every wall shows the same page, each with its own hidden numbers.
      *
-     * `page`: filters (which colours each lens lets through), order (which eye has the red lens),
-     * numbers (digits hidden in random dots at ten depths). `eyes` and `colour` describe the glasses,
-     * `viewer` whose eyes (their distance apart), `answers` shows the hidden digits.
+     * `page`, in the order to go through them: order (which eye has the red lens), glasses (which
+     * mix of light the pair shows best), levels (how bright each eye's picture may be), depth (how
+     * far from the wall a thing still holds together); then the pages that only test. `eyes`,
+     * `colour`, `red`, `other` describe the pair and are the room's settings
+     * ([io.github.bogdanr.polyorama.core.stereo.Glasses]: the active wall writes them as they change);
+     * `line` and `viewer` are the card's own. Not in any menu, so the order of `page` could change.
      */
     val STEREO = SceneDef("stereo", Section.EXPLORE, listOf(
-        Setting("page", listOf("glasses", "levels", "lines", "depth", "pendulum", "shapes", "secret", "glitter", "filters", "order", "numbers", "answers"), default = 0),
-        // From eyes to line: what the owner's pair needs, picked by him on the pages of numbered rings.
-        Setting("eyes", listOf("red_left", "red_right"), default = 1),
-        Setting("colour", listOf("cyan", "blue", "green"), default = 1),
-        Setting("red", listOf("20", "30", "40", "50", "60", "80", "100"), default = 4),
-        Setting("other", listOf("20", "30", "40", "50", "60", "80", "100"), default = 5),
-        Setting("line", listOf("3", "6", "12", "20", "32"), default = 3),
+        Setting("page", listOf("order", "glasses", "levels", "depth", "lines", "numbers", "answers", "filters", "shapes", "pendulum", "secret", "glitter"), default = 0),
+        Setting("eyes", GLASSES.EYES_OPTIONS, default = 0),
+        Setting("colour", GLASSES.COLOUR_OPTIONS, default = 0),
+        // numbers on the strip as they are (a shared "20" label reads as an angle)
+        Setting("red", GLASSES.LEVELS, default = GLASSES.LEVELS.size - 1, numeric = true),
+        Setting("other", GLASSES.LEVELS, default = GLASSES.LEVELS.size - 1, numeric = true),
+        Setting("line", listOf("3", "6", "12", "20", "32"), default = 3, numeric = true),
         Setting("viewer", listOf("adult", "child"), default = 0),
+    ))
+
+    /**
+     * The calibration of ChromaDepth glasses (plan 3d-glasses v1): lenses that bend red more than
+     * blue, so one picture has depth by its colours. Opened from Settings, Room, 3D glasses.
+     *
+     * `page`: order (red must float in front of blue), left and right (one eye at a time: a blue
+     * line is moved under a red one until they stand in one line), green (the same with a green
+     * line), ramp (the proof: colours from far to near in even steps). `left`, `right`, `green`:
+     * what the lens does, in mm on the wall, the room's settings
+     * ([io.github.bogdanr.polyorama.core.stereo.Chroma]).
+     */
+    val CHROMA = SceneDef("chroma", Section.EXPLORE, listOf(
+        Setting("page", listOf("order", "left", "right", "green", "ramp"), default = 0),
+        Setting("left", CHROMA_MM, default = CHROMA_MM.indexOf("${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_LEFT}"), numeric = true),
+        Setting("right", CHROMA_MM, default = CHROMA_MM.indexOf("${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_RIGHT}"), numeric = true),
+        Setting("green", CHROMA_MM, default = CHROMA_MM.indexOf("${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_GREEN}"), numeric = true),
     ))
 
     /**
@@ -418,22 +464,35 @@ object Scenes {
      * ([io.github.bogdanr.polyorama.core.stereo.StereoRota]), or one that stays: the four-dimensional
      * cube, a gyroscope of three rings, a knot whose line draws itself, a pyramid,
      * a Möbius band, the solid of twelve pentagons, a line that never repeats, a doughnut of
-     * rings. `eyes`, `colour`, `red`, `other`: the pair of glasses, as picked on the test card
-     * (scene `stereo`), same options and defaults.
+     * rings. The pair of glasses is the room's (plan 3d-glasses v1): the copy this scene had on its
+     * strip (`eyes`, `colour`, `red`, `other`) is gone.
      */
     val SOLIDS = SceneDef("solids", Section.EXPLORE, listOf(
         Setting("shape", listOf("all", "tesseract", "gyroscope", "knot", "pyramid", "moebius", "dodecahedron", "endless", "doughnut", "icosahedron"), default = 0),
-        Setting("eyes", listOf("red_left", "red_right"), default = 1),
-        Setting("colour", listOf("cyan", "blue", "green"), default = 1),
-        Setting("red", listOf("20", "30", "40", "50", "60", "80", "100"), default = 4),
-        Setting("other", listOf("20", "30", "40", "50", "60", "80", "100"), default = 5),
-    ))
+    ), retired = linkedMapOf("eyes" to 1, "colour" to 1, "red" to 1, "other" to 1),
+        renamed = mapOf("eyes" to null, "colour" to null, "red" to null, "other" to null))
+
+    /**
+     * "Time machine" (plan time-machine v1): the room is the cabin of a machine that flies through
+     * time. `destination` is where it is, or is going: changing it counts down, launches, flies the
+     * tunnel with the years rolling by, and arrives in that time's world, all around the room.
+     * `journey` = how long the flight takes.
+     */
+    val TIMEMACHINE = SceneDef("timemachine", Section.EXPLORE, listOf(
+        Setting(io.github.bogdanr.polyorama.core.timemachine.TimeMachine.DESTINATION,
+            io.github.bogdanr.polyorama.core.timemachine.TimeMachine.KEYS, default = 0),
+        Setting(io.github.bogdanr.polyorama.core.timemachine.TimeMachine.JOURNEY, listOf("short", "long"), default = 0),
+        Setting("sound", listOf("off", "quiet", "normal", "loud"), default = 2),
+        Setting("brightness", listOf("low", "normal", "high"), default = 1),
+        // The narrator's language and the words on the walls: the launcher's, or one of its own (as the gallery).
+        Setting("lang", listOf("auto", "en", "ro"), default = 0),
+    ), trip = io.github.bogdanr.polyorama.core.timemachine.TimeMachine.DESTINATION)
 
     /** Scenes that start by id and are in no list yet. */
-    private val unlisted = listOf(VMS, STEREO)
+    private val unlisted = listOf(VMS, STEREO, CHROMA)
 
     /** The scenes compiled into this APK. */
-    val builtIn = listOf(GHOSTS, CEMETERY, SUN, MOON, GALLERY, VIDEO, MUSIC, CONSTELLATION, JUNGLE, VARMINTS, TRAVELLERS, ARCHEOLOGY, SOLIDS)
+    val builtIn = listOf(GHOSTS, CEMETERY, SUN, MOON, GALLERY, VIDEO, MUSIC, CONSTELLATION, JUNGLE, VARMINTS, TRAVELLERS, ARCHEOLOGY, SOLIDS, TIMEMACHINE)
 
     /** Built-in scenes, then the installed moods (content packs v5): new ones appear everywhere by themselves. */
     val all: List<SceneDef> get() = builtIn + io.github.bogdanr.polyorama.core.mood.MoodRegistry.scenes()

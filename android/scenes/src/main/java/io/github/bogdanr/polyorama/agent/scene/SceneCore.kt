@@ -63,6 +63,11 @@ class SceneSnap(
      * ceiling or the floor ([io.github.bogdanr.polyorama.core.room.SurfaceScenes]) is not drawn there.
      */
     val surface: io.github.bogdanr.polyorama.core.room.Kind = io.github.bogdanr.polyorama.core.room.Kind.WALL,
+    /**
+     * Where this picture really is in the room, seen from its middle (plan time-machine v1); null =
+     * not known (the lab, a room that is not set up): scenes then take the pictures as a ring of walls.
+     */
+    val cabin: io.github.bogdanr.polyorama.core.room.Cabin.View? = null,
 ) {
     /**
      * This is a scene on a ceiling or floor that has no picture for it: the renderer shows black
@@ -79,7 +84,7 @@ class SceneSnap(
 
     /** The same picture placed elsewhere in the room. */
     fun at(p: ScenePlacement?) = if (p == null) this else SceneSnap(def, seed, t0Ms, params, wall, walls, light, lampT0Ms,
-        p.x0, p.span, p.total, p.rotation, p.hero, p.heroSpan, trial, p.mesh, pattern, p.index, p.count, pace, p.surface)
+        p.x0, p.span, p.total, p.rotation, p.hero, p.heroSpan, trial, p.mesh, pattern, p.index, p.count, pace, p.surface, p.cabin)
 }
 
 /** Where this projector's picture is (from the room); null = today's equal slices. */
@@ -88,6 +93,8 @@ class ScenePlacement(
     val mesh: FloatArray? = null, val index: Int = 0, val count: Int = 1,
     /** What the projector points at (CF3). */
     val surface: io.github.bogdanr.polyorama.core.room.Kind = io.github.bogdanr.polyorama.core.room.Kind.WALL,
+    /** The picture's real place in the room ([SceneSnap.cabin]). */
+    val cabin: io.github.bogdanr.polyorama.core.room.Cabin.View? = null,
 )
 
 /** One scene's GL code. [created] runs on every new GL context, [draw] once per frame. */

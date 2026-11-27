@@ -667,22 +667,29 @@ class RoomService(private val svc: AgentService) {
         val hasCeiling = g.tiles.any { it.spot.surface.kind == Kind.CEILING }
         val off = -100.0 // a hero far outside this world: not drawn
         val mesh = if (!withMesh) null else try { mesh() } catch (e: Exception) { AgentLog.add("room: mesh: ${e.message}"); null }
+        // The middle wall picture holds the hero (unless the ceiling does); its centre in the strip.
+        val walls = g.tiles.mapNotNull { t -> g.slice(t.spot.unitId)?.takeIf { it.kind == Kind.WALL } }.sortedBy { it.index }
+        val mid = walls.getOrNull((walls.size - 1).coerceAtLeast(0) / 2)
+        // The picture's real place in the room (plan time-machine v1): the way ahead goes through the
+        // middle of the front wall (null hero), or the middle wall picture in a room without one (the
+        // strip's middle is not ahead when the pictures go all round: in the living room it is on the
+        // right wall); the ceiling and the floor look up and down from the same eye.
+        val heroUnit = if (g.tiles.any { it.spot.surface == io.github.bogdanr.polyorama.core.room.Surface.FRONT }) null
+            else mid?.let { m -> g.tiles.firstOrNull { t -> g.slice(t.spot.unitId)?.let { it.kind == Kind.WALL && it.index == m.index } == true }?.spot?.unitId }
+        val cabin = try { io.github.bogdanr.polyorama.core.room.Cabin.views(g, heroUnit)[me] } catch (e: Exception) { null }
         return when (sl.kind) {
             Kind.CEILING -> {
                 // Its own world, as wide as its picture; the hero in the middle.
                 val span = g.room.spot(me)?.let { Geometry.span(it) } ?: 1.0
-                Placement(0.0, span, span, sl.rotation, span / 2, span, mesh, surface = Kind.CEILING)
+                Placement(0.0, span, span, sl.rotation, span / 2, span, mesh, surface = Kind.CEILING, cabin = cabin)
             }
             Kind.FLOOR -> {
                 val span = g.room.spot(me)?.let { Geometry.span(it) } ?: 1.0
-                Placement(0.0, span, span, sl.rotation, off, span, mesh, surface = Kind.FLOOR)
+                Placement(0.0, span, span, sl.rotation, off, span, mesh, surface = Kind.FLOOR, cabin = cabin)
             }
             Kind.WALL -> {
-                // The middle wall picture holds the hero (unless the ceiling does); its centre in the strip.
-                val walls = g.tiles.mapNotNull { t -> g.slice(t.spot.unitId)?.takeIf { it.kind == Kind.WALL } }.sortedBy { it.index }
-                val mid = walls.getOrNull((walls.size - 1).coerceAtLeast(0) / 2)
                 val hero = if (hasCeiling || mid == null) off else mid.x0 + mid.span / 2
-                Placement(sl.x0, sl.span, sl.total, sl.rotation, hero, mid?.span ?: 1.0, mesh, sl.index, sl.count)
+                Placement(sl.x0, sl.span, sl.total, sl.rotation, hero, mid?.span ?: 1.0, mesh, sl.index, sl.count, cabin = cabin)
             }
         }
     }

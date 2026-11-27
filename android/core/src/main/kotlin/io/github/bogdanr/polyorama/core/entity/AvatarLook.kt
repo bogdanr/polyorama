@@ -174,7 +174,7 @@ class WatcherLook : AvatarLook {
 
     companion object {
         const val OPEN = 0.82
-        const val VEIL = 0.97
+        const val VEIL = 1.0
         const val DETENT = 2 * Math.PI / 44
         const val DETENT_IDLE_S = 3.5
         const val DETENT_THINK_S = 0.32

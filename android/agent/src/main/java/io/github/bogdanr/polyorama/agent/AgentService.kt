@@ -176,6 +176,8 @@ class AgentService : Service() {
     /** Archaeology packs on this unit (plan archeology v1). */
     lateinit var arch: io.github.bogdanr.polyorama.agent.archeology.AgentArchStore
     lateinit var updater: io.github.bogdanr.polyorama.agent.update.Updater
+    /** The same apps on every wall (app sync plan v1). */
+    lateinit var appSync: io.github.bogdanr.polyorama.agent.apps.AppSyncer
         private set
     /** The Jungle's plant packs on this unit (plan flora-jungle v4, J13). */
     lateinit var flora: io.github.bogdanr.polyorama.agent.scene.flora.FloraStore
@@ -442,6 +444,7 @@ class AgentService : Service() {
         art = io.github.bogdanr.polyorama.agent.gallery.ArtStore(this).also { it.start() }
         arch = io.github.bogdanr.polyorama.agent.archeology.AgentArchStore(this).also { it.start() }
         updater = io.github.bogdanr.polyorama.agent.update.Updater(this).also { it.start() }
+        appSync = io.github.bogdanr.polyorama.agent.apps.AppSyncer(this).also { it.start() }
         flora = io.github.bogdanr.polyorama.agent.scene.flora.FloraStore(this).also { it.start() }
         // the entity's model gods: the chosen avatar's pack, ahead of the first summon (plan entity-v1, E5b)
         io.github.bogdanr.polyorama.agent.entity.EntityModels.start(this) {
@@ -529,6 +532,7 @@ class AgentService : Service() {
         Hardening.start(this) // silent root, the family's debloat profile, factory backdoors off (every start, root only)
         Port80.start() // http://<projector>/ with no port: the kernel hands port 80 to the API port (every start, root only)
         WifiJoin.start(this) // a network saved as WPA3 only also reaches WPA2-only access points (Android 11, root only)
+        WifiWatchdog.start(this) // offline with a saved network in range: Wi-Fi restarted, as a power-cycle would (root only)
         bootMark("audio.LowLatencyAudio.start(this)")
         muse.start()
         bootMark("muse.start()")

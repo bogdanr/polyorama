@@ -5,6 +5,7 @@ import android.graphics.Color
 import io.github.bogdanr.polyorama.agent.launcher.Design
 import io.github.bogdanr.polyorama.agent.scene.gfx2d.LineBatch
 import io.github.bogdanr.polyorama.agent.scene.gfx2d.TextPainter
+import io.github.bogdanr.polyorama.core.stereo.Glasses
 import io.github.bogdanr.polyorama.core.stereo.Stereo
 import io.github.bogdanr.polyorama.core.stereo.StereoCard
 import io.github.bogdanr.polyorama.core.stereo.StereoRota
@@ -57,10 +58,10 @@ class SolidsDraw(private val ctx: Context) : SceneDraw {
         val def = s.def ?: return 0
         val p = def.normalize(s.params)
         view.fit(w, h, Design.W, Design.H)
-        val colour = def.option(p, "colour")
-        val red = def.option(p, "red").toIntOrNull() ?: 100
-        val other = def.option(p, "other").toIntOrNull() ?: 100
-        val redLeft = def.option(p, "eyes") == "red_left"
+        // The pair of glasses is the room's (plan 3d-glasses v1), found by the calibration in Settings.
+        val pair = Glasses.redBlue(SceneHost.current::setting)
+        val red = pair.red
+        val redLeft = pair.redLeft
         val measured = SceneHost.current.pictureWidthCm()
         val pxPerCm = Design.W / (if (measured > 0) measured else Stereo.DEFAULT_WIDTH_CM)
 
@@ -90,8 +91,8 @@ class SolidsDraw(private val ctx: Context) : SceneDraw {
 
         val cx = Design.W / 2
         val cy = Design.H / 2
-        val green = StereoCard.green(colour, other)
-        val blue = StereoCard.blue(colour, other)
+        val green = pair.green
+        val blue = pair.blue
         lines.begin()
         for (leftEye in booleanArrayOf(true, false)) {
             val eye = if (leftEye) -Stereo.EYES_ADULT_CM / 2 else Stereo.EYES_ADULT_CM / 2

@@ -22,6 +22,9 @@ dependencies {
 
 tasks.test {
     useJUnit()
+    // The time machine's world dumps (plan time-machine v1): -Ptm.dump=<dir> [-Ptm.era= -Ptm.walls= -Ptm.h= -Ptm.seed=].
+    systemProperty("java.awt.headless", "true")
+    for (k in listOf("tm.dump", "tm.era", "tm.walls", "tm.h", "tm.seed")) (project.findProperty(k) as String?)?.let { systemProperty(k, it) }
     testLogging {
         events("failed")
         showStandardStreams = true // the simulator test prints its summary

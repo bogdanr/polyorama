@@ -4,7 +4,7 @@ import { t, has } from '../core/i18n.js'
 import { Icon, Dialog, ProjectorPicker } from '../core/ui.js'
 import { readView, saveView } from '../core/context.js'
 import { optLabel } from '../play/show.js'
-import { optShown } from './art.js'
+import { optList } from './art.js'
 import { useAdult, R18, R18Toggle } from '../core/adult.js'
 
 export const CATEGORIES = [
@@ -129,7 +129,7 @@ function ItemDetails({ item, actions, roomName, busy, run, onClose, toast }) {
       const p = a?.params?.find(p => p.key === s.key) || { ...s, labels: s.options.map(() => ''), label: 'set_' + item.id + '_' + s.key }
       const label = has(p.label) ? t(p.label) : s.key.replace(/_/g, ' ')
       return html`<label class="f">${label}<select value=${values[s.key]} onChange=${e => setValues({ ...values, [s.key]: e.target.value })}>
-        ${s.options.filter(o => optShown(p, o)).map(o => html`<option value=${o}>${optLabel(p, o)}</option>`)}</select></label>`
+        ${optList(p).map(o => html`<option value=${o}>${optLabel(p, o)}</option>`)}</select></label>`
     })}</div>
     ${item.kind === 'scene' && html`<${R18Toggle} k=${'scene:' + item.id} on=${item.r18} toast=${toast} />`}
     ${item.detailPath && html`<a class="btn" href=${'#/' + item.detailPath}>${t('ux_options')} ›</a>`}

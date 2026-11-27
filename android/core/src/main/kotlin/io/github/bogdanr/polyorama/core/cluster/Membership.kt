@@ -52,11 +52,15 @@ object Keys {
     /** `bt.use.<BT address>`: which projector uses a room Bluetooth device ([io.github.bogdanr.polyorama.core.bluetooth.BtUse]). */
     const val BT_USE = "bt.use."
 
+    /** `app.<package>`: install this app on every wall of these rooms (`*` or room ids, [io.github.bogdanr.polyorama.core.apps.AppSync]). */
+    const val APP = "app."
+
     /** `video.<file>`: what the editor did to a clip, for every projector ([io.github.bogdanr.polyorama.core.video.ClipEdit]). */
     const val VIDEO = "video."
 
     fun set(key: String) = SET + key
     fun video(file: String) = VIDEO + file
+    fun app(pkg: String) = APP + pkg
     fun mood(id: String) = MOOD + id
     fun art(id: String) = ART + id
     fun member(unitId: String) = MEMBER + unitId

@@ -149,7 +149,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
         /** The bench's render scale (snappy plan v1, `POST /api/perf?action=scale&k=`); null = automatic. */
         @Volatile var forceScale: Double? = null
         /** Scenes drawn at 1280x720 on a bigger panel ([fitSurface]). */
-        private val SCALED_720 = setOf("cemetery", "jungle", "vms")
+        private val SCALED_720 = setOf("cemetery", "jungle", "vms", "timemachine")
         /**
          * The bench keeps scenes drawing through a dark pause (`POST /api/perf?action=awake&on=1`):
          * GPU timing with the lamp off, nothing lit (the lamp and its black cover are untouched).
@@ -178,7 +178,11 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
             // The stereo test card (plan stereo-test-card v1): its swinging dots step visibly below 60.
             "stereo" to 60,
             // Solids: slow turning lines; 30 is smooth and cheap.
-            "solids" to 30)
+            "solids" to 30,
+            // ChromaDepth calibration (plan 3d-glasses v1): one slow hoop.
+            "chroma" to 30,
+            // The time machine: the tunnel and the counter move fast; 30 throughout.
+            "timemachine" to 30)
         const val HOT_C = 82
         const val BEHIND_ENTITY_FPS = 2
         const val THERMAL_EVERY_NS = 5_000_000_000L
@@ -198,6 +202,8 @@ internal fun labSceneDraw(ctx: Context, id: String): SceneDraw? = when (id) {
     "vms" -> io.github.bogdanr.polyorama.agent.scene.vms.VmsDraw()
     "stereo" -> StereoDraw(ctx)
     "solids" -> SolidsDraw(ctx)
+    "chroma" -> ChromaDraw(ctx)
+    "timemachine" -> TimeMachineDraw(ctx)
     else -> null
 }
 
@@ -213,6 +219,8 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         "vms" to io.github.bogdanr.polyorama.agent.scene.vms.VmsDraw(),
         "stereo" to StereoDraw(ctx),
         "solids" to SolidsDraw(ctx),
+        "chroma" to ChromaDraw(ctx),
+        "timemachine" to TimeMachineDraw(ctx),
     ) + io.github.bogdanr.polyorama.agent.adult.AdultDraw().let { a -> mapOf("embers" to a, "skin" to a, "crescendo" to a) } +
         io.github.bogdanr.polyorama.agent.video.VideoDraw(ctx).let { v -> mapOf("video" to v) }
     /** Every installed mood and Studio draft (content packs v5): one renderer for all of them. */

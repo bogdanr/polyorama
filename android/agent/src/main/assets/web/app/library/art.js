@@ -19,6 +19,11 @@ export const loadArts = () => api('/api/art').then(r => {
 })
 /** Empty art slots are not offered in the scene's collection list. */
 export const optShown = (p, o) => !(p.key === 'collection' && /^a\d+$/.test(o) && !ARTS[o])
+/** The options a setting offers, in menu order: the gallery lists the art first, the photo server's last (Scenes.GALLERY). */
+export const optList = p => {
+  const o = p.options.filter(o => optShown(p, o)); const art = x => /^a\d+$/.test(x)
+  return p.key === 'collection' ? [...o.filter(art), ...o.filter(x => !art(x))] : o
+}
 
 /** The frames the editor offers, in the order a curator thinks of them (the shader's order is FRAME_STYLES). */
 export const ART_STYLES = ['period', 'black', 'white', 'oak', 'walnut', 'gold', 'baroque', 'cassetta', 'ebony', 'whitegold', 'silver', 'shadowbox', 'flat', 'none', 'vignette']

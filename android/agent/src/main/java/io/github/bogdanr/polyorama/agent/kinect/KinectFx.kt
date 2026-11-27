@@ -654,7 +654,22 @@ class KinectFx(private val svc: AgentService) {
 
     // ---- gestures (8.1) --------------------------------------------------------------------------
 
+    /**
+     * Something on this wall reads the body itself (owner 2026-11-27): Pong, Fight, Paint, Învățăm (a jump answers,
+     * a step picks a lane), the instrument (its own dwell targets, or this unit's Kinect playing it). Then nobody
+     * engages the gesture menu: a raised arm or a sideways step there must not also change the scene.
+     */
+    private fun bodyInUse(): Boolean = svc.pong.open || svc.fight.open || svc.paint.open ||
+        runCatching { svc.learn.wall.open }.getOrDefault(false) ||
+        io.github.bogdanr.polyorama.agent.instrument.InstrumentActivity.current != null ||
+        svc.instrumentIfBuilt?.kinectOn == true
+
     private fun gesture(f: BodyFrame, now: Long) {
+        if (bodyInUse()) {
+            // Whoever was engaged lets go quietly; no hand mark, no gesture events while the activity runs.
+            if (gestures.engaged >= 0) { gestures.reset(); engaged = -1; led(1) }
+            return
+        }
         val g = gestures.update(f.people, now) ?: return
         engaged = gestures.engaged
         lastGesture = g.name.lowercase()
@@ -673,8 +688,7 @@ class KinectFx(private val svc: AgentService) {
             Gestures.G.DISENGAGE -> led(1) // green: camera active
             else -> {}
         }
-        // Pong (plan v4 2.3): players raise their arms to play; that must not change the scene.
-        if (key != null && !svc.pong.open && !svc.fight.open && !svc.paint.open) svc.cluster.local(key, 0, false)
+        if (key != null) svc.cluster.local(key, 0, false)
     }
 
     private fun led(n: Int) = thread(name = "kinect-led") { svc.kinect.link.call("POST", "/led?n=$n", 2000) }

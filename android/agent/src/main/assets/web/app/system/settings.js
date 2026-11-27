@@ -315,7 +315,7 @@ export function control(d, value, save, disabled) {
         const opts = Array.from({ length: d.max - d.min + 1 }, (_, i) => String(d.min + i))
         return [html`<${Seg} value=${value} disabled=${off} options=${opts.map(o => [o, optText(d, o)])} onChange=${save} />`, false]
       }
-      return [html`<${Slider} value=${value == null ? null : +value} min=${d.min} max=${d.max} disabled=${off} onSave=${save} />`, false]
+      return [html`<${Slider} value=${value == null ? null : +value} min=${d.min} max=${d.max} step=${d.step || 1} disabled=${off} onSave=${save} />`, false]
     default: return [html`<${TextField} value=${value} onSave=${save} />`, true]
   }
 }
@@ -370,7 +370,7 @@ const SKIP = ['access']
 // The wall's `screen:` tools that the web UI has a page for.
 const WEB_SCREEN = { camera: '#/room/sensors', calibrate: '#/room/sensors', nettest: '#/system/status', status: '#/system/status',
   logs: '#/system/status', pin: '#/system/security', tokens: '#/system/security', members: '#/system/units', about: '#/system/developer',
-  bluetooth: '#/room/bluetooth' }
+  bluetooth: '#/room/bluetooth', keystone: '#/room/setup?view=align' }
 
 // Room setup's flat list: group headings by section id (the registry label is the fallback).
 const FLAT_TITLE = { identity: 'ps_power', picture: 'pj_picture' }

@@ -25,5 +25,22 @@
     <string name="stereo_front">%1$d cm in front</string>
     <string name="stereo_behind_about">~%1$d cm behind</string>
     <string name="stereo_front_about">~%1$d cm in front</string>
+    <string name="chroma_hint_order">Red comes forward, blue sinks back. If not, turn the glasses round.</string>
+    <string name="chroma_hint_left">Right eye closed: change Left eye until the two lines are one</string>
+    <string name="chroma_hint_right">Left eye closed: change Right eye until the two lines are one</string>
+    <string name="chroma_hint_green_left">Right eye closed: change Green until the two lines are one</string>
+    <string name="chroma_hint_green_right">Left eye closed: change Green until the two lines are one</string>
+    <string name="chroma_hint_ramp">Red about %1$d cm in front of blue. Even steps, a round hoop: done.</string>
+    <string name="chroma_hint_ramp_reversed">Blue comes forward: Left eye and Right eye are swapped</string>
     <string name="stereo_answers">Top row: %1$s  ·  Bottom row: %2$s</string>
+    <string name="tm_era_dinosaurs">The age of dinosaurs</string>
+    <string name="tm_era_ice">The ice age</string>
+    <string name="tm_era_egypt">Ancient Egypt</string>
+    <string name="tm_era_castle">The Middle Ages</string>
+    <string name="tm_era_home">Home</string>
+    <string name="tm_era_future">The future</string>
+    <string name="tm_years_past">years into the past</string>
+    <string name="tm_years_future">years into the future</string>
+    <!-- Time machine: the heading over a fact on the wall ahead (plan time-machine v2) -->
+    <string name="tm_did_you_know">Did you know?</string>
 </resources>

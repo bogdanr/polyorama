@@ -250,7 +250,7 @@ class VisitorLook(model: GodModel) : RigLook(model, 0) {
         const val HEIGHT = 510.0
         /** How far it comes forward while it speaks, px (it grows about 7 %). */
         const val LOOM = 150.0
-        const val VEIL = 0.97
+        const val VEIL = 1.0
         /** The summon: [WALK_S] of full stride, then it slows to a stand over [SLOW_S]. */
         const val WALK_S = 3.3
         const val SLOW_S = 1.4

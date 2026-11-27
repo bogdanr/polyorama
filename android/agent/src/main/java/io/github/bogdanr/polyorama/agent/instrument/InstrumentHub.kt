@@ -118,6 +118,8 @@ class InstrumentHub(private val svc: AgentService) {
     private val busy = java.util.concurrent.ConcurrentHashMap<String, AtomicBoolean>()
     private val syncing = AtomicBoolean()
     private val kinect = InstrumentKinect(this, svc)
+    /** This unit's Kinect is playing the instrument. */
+    val kinectOn get() = kinect.on
     private val usb = InstrumentMidi(svc, this)
     private var timerStarted = false
     private var timerPeriod=0L

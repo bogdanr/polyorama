@@ -212,7 +212,7 @@ class FireflyLook(private val pack: ModelPack) : AvatarLook {
         /** How near it comes while it speaks, px (it grows about 3 %; it already fills the wall). */
         const val LOOM = 50.0
         const val SNOW = 90
-        const val VEIL = 0.97
+        const val VEIL = 1.0
         /** Credit shown with the avatar (CC BY-NC 4.0). */
         const val CREDIT = "Firefly squid (glowing) by misaooo, CC BY-NC 4.0"
     }

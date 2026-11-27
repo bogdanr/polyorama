@@ -29,6 +29,10 @@ object WifiJoin {
 
     fun canJoin(): Boolean = File(Sys.SU).exists()
 
+    /** A join is running ([join]): [WifiWatchdog] leaves Wi-Fi alone meanwhile. */
+    @Volatile var joining = false
+        private set
+
     /** The security a name is saved with: WPA2 if any access point offers it, else WPA3, else open; enterprise = null. */
     fun securityOf(caps: List<String>): String? = when {
         caps.any { it.contains("PSK") } -> "wpa2"
@@ -67,6 +71,11 @@ object WifiJoin {
      * connected, else why not: "no_root", "unsupported", "failed: …", "timeout".
      */
     fun join(ctx: Context, net: Net, password: String): String? {
+        joining = true
+        try { return joinTry(ctx, net, password) } finally { joining = false }
+    }
+
+    private fun joinTry(ctx: Context, net: Net, password: String): String? {
         val sec = net.security ?: return "unsupported"
         val r = joinAs(ctx, net, sec, password)
         // p7, 2026-11-14: re-saved as WPA2 it left the network and never came back, even next to a

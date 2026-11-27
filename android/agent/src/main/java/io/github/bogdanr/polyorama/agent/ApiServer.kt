@@ -835,6 +835,27 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "POST" && p == "/api/cluster" -> runAction(r, q["action"].orEmpty(), "all", caller!!)
             m == "GET" && p == "/api/launcher" -> ok(launcher())
             m == "POST" && p == "/api/launcher" -> setLauncher(q, caller!!)
+            // App sync (plan app-sync v1): the wanted list, its state here, and our copies for the peers.
+            m == "GET" && p == "/api/apps/sync" -> ok(Json.write(svc.appSync.json()) + "\n")
+            m == "POST" && p == "/api/apps/sync" -> { svc.appSync.soon(); ok("started" to true) }
+            m == "POST" && p == "/api/apps/wanted" -> {
+                val pkg = q["package"].orEmpty()
+                if (!io.github.bogdanr.polyorama.core.apps.AppSync.packageOk(pkg)) return bad("package=<android package name>")
+                val on = q["on"] != "0"
+                val rooms = q["rooms"].orEmpty().split(',').filter { it.isNotBlank() && it != "*" }
+                svc.appSync.setWanted(pkg, on, rooms, caller ?: "api")
+                ok(Json.write(svc.appSync.json()) + "\n")
+            }
+            m == "GET" && p == "/api/apps/have" -> {
+                if (!svc.security.isPeer(r)) return err("403 Forbidden", "cluster members only")
+                val o = svc.appSync.have(q["package"].orEmpty()) ?: return err("404 Not Found", "not installed here")
+                ok(Json.write(o) + "\n")
+            }
+            m == "GET" && p == "/api/apps/part" -> {
+                if (!svc.security.isPeer(r)) return err("403 Forbidden", "cluster members only")
+                val f = svc.appSync.parts(q["package"].orEmpty())[q["part"].orEmpty()] ?: return err("404 Not Found", "no such part")
+                apkFile(f)
+            }
             m == "GET" && p == "/api/apps" -> ok(Json.write(appsJson()) + "\n")
             m == "GET" && p == "/api/apps/icon" -> appIcon(q["package"].orEmpty())
             m == "POST" && p == "/api/apps/launch" -> appsLaunch(q, caller ?: "api")
@@ -1201,6 +1222,15 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
     }
 
     /** [f] as `video/mp4`, honouring one `Range` span. */
+    /** An installed app's APK file for a peer (app sync): whole file, streamed. */
+    private fun apkFile(f: java.io.File): Reply {
+        val len = f.length()
+        return Reply("200 OK", ByteArray(0), "application/octet-stream", headers = listOf("Content-Length" to len.toString()), stream = {
+            f.inputStream().use { it.copyTo(this, 1 shl 16) }
+            flush()
+        })
+    }
+
     private fun sendFile(r: Request, f: java.io.File): Reply {
         val size = f.length()
         val range = r.header("range")?.let { Regex("""bytes=(\d*)-(\d*)""").matchEntire(it.trim()) }
@@ -2999,7 +3029,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
      * the phone lists what the chosen collection has (phone-ui v5 round 2, owner 2026-11-08).
      */
     private fun settingJson(words: android.content.Context, def: SceneDef, s: io.github.bogdanr.polyorama.core.scene.Setting, value: String): Json.Obj {
-        val shown = s.options.filter { !Scenes.skipOption(def, s.key, it) && !emptySlot(def, s.key, it) }
+        val shown = s.order.map { s.options[it] }.filter { !Scenes.skipOption(def, s.key, it) && !emptySlot(def, s.key, it) }
         val within = if (def.id == Scenes.ARCHEOLOGY.id && s.key == "item") {
             val slotOf = io.github.bogdanr.polyorama.core.archeology.Artefacts.catalog.collections.associate { it.id to "k${it.slot}" }
             Json.obj("key" to "collection", "of" to shown.associateWith { o ->
@@ -3409,9 +3439,10 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
     }
 
     /**
-     * `GET /api/scene/frame?id=<scene>&t=<show s>&seed=&w=&h=&lead=<s>&wall=&walls=&<setting>=<value>`:
+     * `GET /api/scene/frame?id=<scene>&t=<show s>&seed=&w=&h=&lead=<s>&wall=&walls=&surface=&<setting>=<value>`:
      * one frame of a scene drawn offscreen in the lab (PNG), one wall alone (or wall `wall` of a
-     * room of `walls` equal slices, 0-based: a scene's view from each wall). Any moment of its
+     * room of `walls` equal slices, 0-based: a scene's view from each wall; `surface=ceiling|floor`:
+     * a projector aimed there, over the middle of the room). Any moment of its
      * timeline (an eruption at second 40 of its cycle), the lamp on or off, nothing on the wall
      * changes and nothing is saved. For looking at scenes from a desk (agents, the owner).
      */
@@ -3420,7 +3451,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         if (d.r18) return err("403 Forbidden", AdultGate.LOCKED)
         val params = ScenePrefs(svc).params(d).toMutableList()
         for ((k, v) in q) {
-            if (k in setOf("id", "seed", "token", "t", "w", "h", "lead", "wall", "walls")) continue
+            if (k in setOf("id", "seed", "token", "t", "w", "h", "lead", "wall", "walls", "surface")) continue
             if (d == Scenes.VMS && k in setOf("station", "note", "ms", "up", "voice", "accent", "play", "focus", "step", "rec", "motion")) continue
             if (d.dropped(k)) continue
             val i = d.index(k)
@@ -3437,7 +3468,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val r = lab.sceneFrame(d, params, q["t"]?.toDoubleOrNull() ?: 10.0, q["seed"]?.toLongOrNull() ?: 7L,
             q["w"]?.toIntOrNull() ?: 1280, q["h"]?.toIntOrNull() ?: 720, q["lead"]?.toDoubleOrNull() ?: 0.0,
             (q["walls"]?.toIntOrNull() ?: 1).coerceIn(1, 8).let { n -> (q["wall"]?.toIntOrNull() ?: 0).coerceIn(0, n - 1) },
-            (q["walls"]?.toIntOrNull() ?: 1).coerceIn(1, 8))
+            (q["walls"]?.toIntOrNull() ?: 1).coerceIn(1, 8),
+            io.github.bogdanr.polyorama.core.room.Kind.values().firstOrNull { it.id == q["surface"] } ?: io.github.bogdanr.polyorama.core.room.Kind.WALL)
         if (vms) io.github.bogdanr.polyorama.agent.vms.VmsHost.demoEnd()
         return r.fold({ Reply("200 OK", it, "image/png") }, { err("422 Unprocessable Entity", it.message ?: "could not draw") })
     }

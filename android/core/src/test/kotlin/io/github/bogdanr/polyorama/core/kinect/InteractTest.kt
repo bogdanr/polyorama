@@ -98,6 +98,37 @@ class InteractTest {
         assertEquals(Gestures.G.SWIPE_RIGHT, got)
     }
 
+    @Test fun gestureEngageNeedsStandingStill() {
+        // Someone walks across the wall waving (owner 2026-11-27): a hand above the head for 3 s,
+        // the body moving ~0.4 m/s, never takes control.
+        val g = Gestures(engageMs = 1000)
+        val up = floatArrayOf(0.5f, 0.05f, 1.8f, 0.6f)
+        var t = 0L
+        var u = 0.2f
+        while (t <= 3000) {
+            assertNull(g.update(listOf(person(1, u, handR = up)), t))
+            t += 33; u += 0.006f
+        }
+        assertEquals(-1, g.engaged)
+        // They stop where they are, hand still up: within 1 s of standing still they are engaged.
+        val stopAt = t
+        var got: Gestures.G? = null
+        while (t <= stopAt + 1000 && got == null) { got = g.update(listOf(person(1, u, handR = up)), t); t += 33 }
+        assertEquals(Gestures.G.ENGAGE, got)
+    }
+
+    @Test fun gestureEngageToleratesSway() {
+        // Standing and waving moves the body's floor point by a few cm: still standing still.
+        val g = Gestures(engageMs = 1000)
+        val up = floatArrayOf(0.5f, 0.05f, 1.8f, 0.6f)
+        var got: Gestures.G? = null
+        for (i in 0..31) {
+            val u = 0.5f + (if (i % 2 == 0) 0.01f else -0.01f)
+            got = got ?: g.update(listOf(person(1, u, handR = up)), i * 33L)
+        }
+        assertEquals(Gestures.G.ENGAGE, got)
+    }
+
     @Test fun gesturePushAndDisengage() {
         val g = Gestures(engageMs = 1000, idleMs = 5000)
         val up = floatArrayOf(0.5f, 0.05f, 1.8f, 0.6f)

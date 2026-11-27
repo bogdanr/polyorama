@@ -42,6 +42,10 @@ class SettingDef(
     val order: Int = 0,
     /** Internal value set by a picker, not a form: kept in the registry, not shown in Settings. */
     val hidden: Boolean = false,
+    /** INT only: values move in steps of this size (the phone's −/+ and the web slider). */
+    val step: Int = 1,
+    /** Folded under "More" in its section by default (owner 2026-11-27: the Picture list was a long scroll). */
+    val more: Boolean = false,
 ) {
     enum class Type { ENUM, INT, TEXT, TZ, BOOL, HOST, URLS }
 
@@ -107,6 +111,9 @@ class ToolDef(
  * category (both are one box of hardware, picked with the sticky wall selector).
  */
 object SettingsRegistry {
+    /** How far `volume_trim` goes either way: five volume-key steps. */
+    const val TRIM_MAX = 5 * io.github.bogdanr.polyorama.core.remote.RoomVolume.STEP
+
     private val C = SettingScope.CLUSTER
     private val U = SettingScope.UNIT
     private val I = SettingScope.INHERIT
@@ -137,6 +144,8 @@ object SettingsRegistry {
         // Room
         const val IDENTITY = "identity"
         const val WALLS = "walls"
+        /** 3D glasses (plan 3d-glasses v1): the two calibrations and what they found. */
+        const val GLASSES = "glasses"
         const val IDLE = "idle"
         const val LAMP = "lamp"
         const val GAMES = "games"
@@ -167,7 +176,7 @@ object SettingsRegistry {
         const val ABOUT = "about"
 
         val order: Map<String, List<String>> = mapOf(
-            Category.ROOM to listOf(IDENTITY, WALLS, ROOM_SOUND, IDLE, LAMP, GAMES, MUSIC, ADULT, ENTITY),
+            Category.ROOM to listOf(IDENTITY, WALLS, GLASSES, ROOM_SOUND, IDLE, LAMP, GAMES, MUSIC, ADULT, ENTITY),
             Category.PROJECTORS to listOf(IDENTITY, PICTURE, SOUND, POSITION, APPS, DEVICES, SAFETY),
             Category.CAMERAS to listOf(PRESENCE, INTERACTION, ALIGNMENT),
             Category.CONNECTION to listOf(DROPS, TIME, SERVERS, DIAGNOSTICS),
@@ -176,7 +185,7 @@ object SettingsRegistry {
 
         /** Section headings, in the same one source (settings-ia plan v1). */
         val label: Map<String, String> = mapOf(
-            IDENTITY to "Name & language", WALLS to "Walls & layout", IDLE to "When idle",
+            IDENTITY to "Name & language", WALLS to "Walls & layout", GLASSES to "3D glasses", IDLE to "When idle",
             LAMP to "Sun & Moon", GAMES to "Games", MUSIC to "Music", ADULT to "Adult", ROOM_SOUND to "Sound", ENTITY to "The entity",
             PICTURE to "Picture", SOUND to "Sound", POSITION to "Position", APPS to "Apps", DEVICES to "Bluetooth", SAFETY to "Heat limits",
             PRESENCE to "Presence", INTERACTION to "Interaction", ALIGNMENT to "Alignment",
@@ -209,6 +218,25 @@ object SettingsRegistry {
         // sized from their real size against it; owner, 2026-10-29). Measured pictures win.
         SettingDef("picture_h_cm", C, N, "launcher", "150", min = 60, max = 400, note = "note_picture_h_cm",
             category = R, section = Section.WALLS, order = 30),
+        // 3D glasses (plan 3d-glasses v1): one pair of each kind for the room; every 3D scene draws for it.
+        // Red-blue: which eye has the red lens, the light of the other eye's picture, how bright each
+        // picture is. Set by the calibration (scene `stereo`), standard pair by default.
+        SettingDef(io.github.bogdanr.polyorama.core.stereo.Glasses.EYES, C, E, "glasses", "red_left", io.github.bogdanr.polyorama.core.stereo.Glasses.EYES_OPTIONS,
+            category = R, section = Section.GLASSES, order = 30),
+        SettingDef(io.github.bogdanr.polyorama.core.stereo.Glasses.COLOUR, C, E, "glasses", "cyan", io.github.bogdanr.polyorama.core.stereo.Glasses.COLOUR_OPTIONS,
+            category = R, section = Section.GLASSES, order = 40),
+        SettingDef(io.github.bogdanr.polyorama.core.stereo.Glasses.RED, C, E, "glasses", "100", io.github.bogdanr.polyorama.core.stereo.Glasses.LEVELS,
+            category = R, section = Section.GLASSES, order = 50, more = true),
+        SettingDef(io.github.bogdanr.polyorama.core.stereo.Glasses.OTHER, C, E, "glasses", "100", io.github.bogdanr.polyorama.core.stereo.Glasses.LEVELS,
+            category = R, section = Section.GLASSES, order = 60, more = true),
+        // ChromaDepth: how far each lens moves blue (and green) against red, mm on the wall from 2.5 m.
+        // Set by the calibration (scene `chroma`); a guess until then.
+        SettingDef(io.github.bogdanr.polyorama.core.stereo.Chroma.LEFT, C, N, "glasses", "${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_LEFT}", min = -io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM, max = io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM, step = io.github.bogdanr.polyorama.core.stereo.Chroma.STEP_MM, note = "note_chroma_shift",
+            category = R, section = Section.GLASSES, order = 70, more = true),
+        SettingDef(io.github.bogdanr.polyorama.core.stereo.Chroma.RIGHT, C, N, "glasses", "${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_RIGHT}", min = -io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM, max = io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM, step = io.github.bogdanr.polyorama.core.stereo.Chroma.STEP_MM,
+            category = R, section = Section.GLASSES, order = 80, more = true),
+        SettingDef(io.github.bogdanr.polyorama.core.stereo.Chroma.GREEN, C, N, "glasses", "${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_GREEN}", min = -io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM, max = io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM, step = io.github.bogdanr.polyorama.core.stereo.Chroma.STEP_MM,
+            category = R, section = Section.GLASSES, order = 90, more = true),
         SettingDef("idle", C, E, "launcher", "ambient", listOf("ambient", "clock", "black"),
             category = R, section = Section.IDLE, order = 10),
         SettingDef("idle_min", C, N, "launcher", "5", min = 0, max = 120,
@@ -293,36 +321,38 @@ object SettingsRegistry {
         SettingDef("pic_mode", U, E, "picture", options = listOf("standard", "cinema", "vivid", "custom"),
             category = P, section = Section.PICTURE, order = 10),
         SettingDef("brightness", U, N, "picture", min = 0, max = 100,
-            category = P, section = Section.PICTURE, order = 20),
+            category = P, section = Section.PICTURE, order = 20, more = true),
         SettingDef("contrast", U, N, "picture", min = 0, max = 100,
-            category = P, section = Section.PICTURE, order = 30),
+            category = P, section = Section.PICTURE, order = 30, more = true),
         SettingDef("saturation", U, N, "picture", min = 0, max = 100,
-            category = P, section = Section.PICTURE, order = 40),
+            category = P, section = Section.PICTURE, order = 40, more = true),
         SettingDef("hue", U, N, "picture", min = 0, max = 100,
-            category = P, section = Section.PICTURE, order = 50),
+            category = P, section = Section.PICTURE, order = 50, more = true),
         SettingDef("sharpness", U, N, "picture", min = 0, max = 100,
-            category = P, section = Section.PICTURE, order = 60),
+            category = P, section = Section.PICTURE, order = 60, more = true),
         SettingDef("color_temp", U, N, "picture", min = 0, max = 2,
-            category = P, section = Section.PICTURE, order = 70),
+            category = P, section = Section.PICTURE, order = 70, more = true),
         // Colour match (plan colour-test v1): how much of each channel this projector shows, in percent,
         // so every wall of the room shows the same white. Ours (the system colour matrix), not a tvserver value.
         SettingDef("gain_red", U, N, "picture", "100", min = ColourGain.MIN, max = ColourGain.MAX, note = "note_colour_gain",
-            category = P, section = Section.PICTURE, order = 80),
+            category = P, section = Section.PICTURE, order = 80, more = true),
         SettingDef("gain_green", U, N, "picture", "100", min = ColourGain.MIN, max = ColourGain.MAX,
-            category = P, section = Section.PICTURE, order = 90),
+            category = P, section = Section.PICTURE, order = 90, more = true),
         SettingDef("gain_blue", U, N, "picture", "100", min = ColourGain.MIN, max = ColourGain.MAX,
-            category = P, section = Section.PICTURE, order = 100),
+            category = P, section = Section.PICTURE, order = 100, more = true),
         // The room's volume, 0-100 (volume plan v2): one level for every wall, the remote's volume
         // keys step it. The live value is the launcher state's; this keeps it across reboots.
         SettingDef("volume", C, N, "sound", "40", min = 0, max = 100,
             category = R, section = Section.ROOM_SOUND, order = 10),
-        // This projector against the room's volume, in the same 0-100 points: a loud wall -10.
-        SettingDef("volume_trim", U, N, "sound", "0", min = -30, max = 30, note = "note_volume_trim",
+        // This projector against the room's volume, in the same 0-100 points: a loud wall -10. Five
+        // volume-key steps either way, one step at a time (owner 2026-11-27).
+        SettingDef("volume_trim", U, N, "sound", "0", min = -TRIM_MAX, max = TRIM_MAX, step = io.github.bogdanr.polyorama.core.remote.RoomVolume.STEP, note = "note_volume_trim",
             category = P, section = Section.SOUND, order = 10),
         SettingDef("mirror", U, E, "geometry", options = listOf("front", "rear", "ceiling", "rear_ceiling"), note = "note_mirror",
             category = P, section = Section.POSITION, order = 10),
+        // Not a row of its own (owner 2026-11-27): the Keystone screen's "Automatic" sets it. Kept for HA and the API.
         SettingDef("auto_keystone", U, SettingDef.Type.BOOL, "geometry", note = "note_auto_keystone",
-            category = P, section = Section.POSITION, order = 20),
+            category = P, section = Section.POSITION, order = 20, hidden = true),
         // HY450 only (keystone-off plan v1): the camera refocuses after a move. No value elsewhere.
         SettingDef("autofocus", U, SettingDef.Type.BOOL, "geometry", note = "note_autofocus",
             category = P, section = Section.POSITION, order = 25),
@@ -419,12 +449,16 @@ object SettingsRegistry {
      * client opens; [ToolDef.unit] rows act on the wall chosen in the sticky selector.
      */
     val tools: List<ToolDef> = listOf(
+        // 3D glasses (plan 3d-glasses v1): each starts its calibration on every wall, from the room's values.
+        ToolDef("glasses_red_blue", R, Section.GLASSES, 10, "/api/scene?id=stereo", title = "Calibrate red-blue glasses"),
+        ToolDef("glasses_chroma", R, Section.GLASSES, 20, "/api/scene?id=chroma", title = "Calibrate ChromaDepth glasses"),
         ToolDef("identify", P, Section.IDENTITY, 40, "/api/identify", unit = true, title = "Identify"),
         ToolDef("apps", P, Section.APPS, 10, "screen:apps", unit = true, title = "Choose apps"),
         // Bluetooth devices plan v1: speakers, pads, MIDI keyboards, headbands (pairing is per projector).
         ToolDef("bluetooth", P, Section.DEVICES, 10, "screen:bluetooth", unit = true, title = "Bluetooth devices"),
-        ToolDef("keystone", P, Section.POSITION, 40, "/api/keystone/correct", unit = true, title = "Correct keystone"),
-        ToolDef("keystone_off", P, Section.POSITION, 45, "/api/keystone/off", unit = true, title = "Keystone off"),
+        // One place for keystone (owner 2026-11-27): Automatic, By hand (the four corners) or Off. It
+        // replaces the Auto keystone switch, "Correct keystone" and "Keystone off" rows.
+        ToolDef("keystone", P, Section.POSITION, 15, "screen:keystone", unit = true, title = "Keystone"),
         ToolDef("kinect_view", K, Section.ALIGNMENT, 30, "screen:camera", unit = true, title = "Live camera"),
         ToolDef("calibrate", K, Section.ALIGNMENT, 40, "screen:calibrate", unit = true, title = "Calibrate"),
         ToolDef("net_test", X, Section.DIAGNOSTICS, 10, "screen:nettest", title = "Network test"),
@@ -454,6 +488,8 @@ object SettingsRegistry {
         "pong_colors" to "Colours", "pong_bot" to "Auto-play", "music_favs" to "Favourites", "favourites" to "Favourites",
         "adult_presence" to "Start on arrival", "adult_presence_min_people" to "Adults needed",
         "adult_presence_window" to "Hours", "adult_ha_unlock" to "Home Assistant may unlock", "adult_tease" to "Tease",
+        "glasses_eyes" to "Red lens", "glasses_colour" to "Other lens", "glasses_red" to "Red picture (%)", "glasses_other" to "Other picture (%)",
+        "chroma_left" to "ChromaDepth left eye (mm)", "chroma_right" to "ChromaDepth right eye (mm)", "chroma_green" to "ChromaDepth green (mm)",
         "fight_rounds" to "Stick Fight rounds", "fight_bot" to "Stick Fight dummy", "fight_contact_m" to "Stick Fight reach (m)",
         // Projectors
         "name" to "Name", "wall" to "Wall number", "power_on" to "Power on",

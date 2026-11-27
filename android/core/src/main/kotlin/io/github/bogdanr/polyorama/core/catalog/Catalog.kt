@@ -106,6 +106,9 @@ object Catalog {
         // Constellation (plan life-journey v4): a story of people's lives to one song, every
         // wall. From the menu it replays the last story; new stories start from the phone.
         Face(CONSTELLATION, "photos", Mood.PARTY),
+        // Time machine (plan time-machine v1, owner 2026-11-27: "available at games"): the room flies
+        // through time to the world of another age. Needs no camera, so Play is there in every room.
+        Face("timemachine", "timemachine", Mood.PLAY),
         // Pong (owner 2026-10-17): the first game, so the Play row appears.
         Face(PONG, "pong", Mood.PLAY, kinect = Need.REQUIRED),
         Face(FIGHT, "fight", Mood.PLAY, kinect = Need.REQUIRED),

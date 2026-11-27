@@ -2,7 +2,7 @@ import { html, useState, useMemo } from '../../vendor/preact-htm.js'
 import { post, q, summarize } from '../core/api.js'
 import { has, t } from '../core/i18n.js'
 import { Icon, Tile } from '../core/ui.js'
-import { ARTS, optShown } from '../library/art.js'
+import { ARTS, optList } from '../library/art.js'
 import { COLLS } from '../library/photos.js'
 import { VideoEditor } from './video.js'
 import { useEditorDraft } from '../core/editor-draft.js'
@@ -91,7 +91,7 @@ export function SceneCard({ a, run, toast }) {
     <${R18Toggle} k=${key} on=${isR18(key)} toast=${toast} />
     <div class="form" style="margin:12px 0">${a.params.map(p => html`<label class="f">${t(p.label)}
       <select value=${vals[p.key]} onChange=${e => setVals({ ...vals, [p.key]: e.target.value })}>
-        ${p.options.filter(o => optShown(p, o)).map(o => html`<option value=${o}>${optLabel(p, o)}</option>`)}</select></label>`)}</div>
+        ${optList(p).map(o => html`<option value=${o}>${optLabel(p, o)}</option>`)}</select></label>`)}</div>
     <div class="row"><button class="btn primary small" onClick=${() => run(a.id, vals)}>${t('web_run')}</button>
       <button class="btn small" onClick=${() => run('menu')}>${t('act_menu')}</button></div>
   </div>`
@@ -125,7 +125,7 @@ export function PresetEditor({ preset, presets, byId, actions, onCancel, onSave,
           <div class="opts">
             ${(a?.params || []).map(p => html`<select value=${s.params[p.key] ?? ''} onChange=${e => set(i, { params: { ...s.params, [p.key]: e.target.value } })}>
               ${!p.required && html`<option value="">${t(p.label)}: –</option>`}
-              ${p.options.filter(o => optShown(p, o)).map(o => html`<option value=${o}>${t(p.label)}: ${optLabel(p, o)}</option>`)}</select>`)}
+              ${optList(p).map(o => html`<option value=${o}>${t(p.label)}: ${optLabel(p, o)}</option>`)}</select>`)}
             <label class="muted" style="font-size:13px">${t('web_after_s', '')}
               <input type="number" min="0" max="600" step="0.5" value=${s.delay_ms / 1000}
                 onInput=${e => set(i, { delay_ms: Math.round(Math.max(0, +e.target.value || 0) * 1000) })} /></label>

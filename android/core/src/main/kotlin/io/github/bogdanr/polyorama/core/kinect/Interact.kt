@@ -1,6 +1,7 @@
 package io.github.bogdanr.polyorama.core.kinect
 
 import kotlin.math.abs
+import kotlin.math.hypot
 
 /**
  * Interactive Kinect logic shared by the agent (plan `2026-10-14-polyorama-kinect-interactive-v1`,
@@ -165,7 +166,9 @@ class Costumes(private val holdMs: Long = 1000, private val toggleMs: Long = 700
 }
 
 /**
- * Gesture menu (plan D7, 8.1): one hand above the head for [engageMs] engages the person; while
+ * Gesture menu (plan D7, 8.1): one hand above the head for [engageMs], standing still all that time
+ * (the body's floor point stays within [STILL_M]; owner 2026-11-27: someone walking past and waving
+ * must not take the wall), engages the person; while
  * engaged (until [idleMs] without a hand) a swipe, a push or both hands up is one gesture. Sides
  * are the wall's (mirror): moving the hand to your own right is a swipe right.
  */
@@ -177,7 +180,9 @@ class Gestures(private val engageMs: Long = 1000, private val idleMs: Long = 500
 
     var engaged = -1
         private set
-    private val raiseSince = HashMap<Int, Long>()
+    /** Since when a person's hand is up while they stand still, and where they stood then. */
+    private class Hold(val since: Long, val x: Float, val z: Float)
+    private val raiseSince = HashMap<Int, Hold>()
     private var lastHand = 0L
     private var cooldownUntil = 0L
     private var bothSince = -1L
@@ -193,8 +198,12 @@ class Gestures(private val engageMs: Long = 1000, private val idleMs: Long = 500
             for (p in people) {
                 seen += p.id
                 if (p.hasHead && (0..1).any { p.hasHand(it) && p.hands[it].y > p.head.y + RAISE }) {
-                    val s = raiseSince.getOrPut(p.id) { tMs }
-                    if (tMs - s >= engageMs) got = p
+                    var h = raiseSince[p.id]
+                    // Moved: the wait starts again from where they are now.
+                    if (h == null || hypot(p.x - h.x, p.z - h.z) > STILL_M) {
+                        h = Hold(tMs, p.x, p.z); raiseSince[p.id] = h
+                    }
+                    if (tMs - h.since >= engageMs) got = p
                 } else raiseSince.remove(p.id)
             }
             raiseSince.keys.retainAll(seen)
@@ -250,6 +259,8 @@ class Gestures(private val engageMs: Long = 1000, private val idleMs: Long = 500
 
     companion object {
         const val RAISE = 0.12f
+        /** How far (m, on the floor) the body may drift while the hand is up and still count as standing still. */
+        const val STILL_M = 0.20f
         const val WINDOW_MS = 450
         const val SWIPE_M = 0.30f
         const val PUSH_M = 0.25f

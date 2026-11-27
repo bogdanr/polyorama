@@ -18,6 +18,8 @@ class InstrumentKinect(private val hub: InstrumentHub, private val svc: AgentSer
     private var person=-1
     private var mode=1 // 0 play, 1 expression, 2 commands
     private var x=.5f; private var y=.5f
+    /** This unit's Kinect plays the instrument (the gesture menu stays off meanwhile). */
+    val on get()=enabled
     fun start() { enabled=true }
     fun pause() { hub.disconnect(source); engaged=false; lastPitch=-1 }
     fun stop() { if(!enabled)return; hub.disconnect(source); enabled=false; engaged=false; lastPitch=-1; person=-1 }

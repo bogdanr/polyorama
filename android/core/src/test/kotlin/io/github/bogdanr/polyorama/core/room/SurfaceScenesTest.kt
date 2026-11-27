@@ -16,6 +16,9 @@ class SurfaceScenesTest {
         assertTrue(SurfaceScenes.shows("moon", Kind.CEILING))
         assertTrue(SurfaceScenes.shows("jungle", Kind.CEILING))
         assertTrue(SurfaceScenes.shows("jungle", Kind.FLOOR))
+        // The time machine (plan time-machine v1): the tunnel all round, each age's sky above and ground below.
+        assertTrue(SurfaceScenes.shows("timemachine", Kind.CEILING))
+        assertTrue(SurfaceScenes.shows("timemachine", Kind.FLOOR))
         // No sun or moon underfoot.
         assertFalse(SurfaceScenes.shows("sun", Kind.FLOOR))
         assertFalse(SurfaceScenes.shows("moon", Kind.FLOOR))

@@ -28,7 +28,7 @@ enum class Glyph(val filled: Boolean = false) {
     // ---- The phone's UI set ----
     HOME, LIBRARY, REMOTE, PLAY_TRI(true), PAUSE(true), STOP(true), PREV(true), NEXT(true),
     SEARCH, STAR, STAR_FILLED(true), CHECK, CLOSE, MORE(true), CHEVRON_RIGHT, CHEVRON_LEFT, CHEVRON_DOWN,
-    BACK, MENU, TOUCHPAD, DPAD, WARNING, WIFI, PHONE, INFO, PLUS, MUSIC, UNDO;
+    BACK, MENU, TOUCHPAD, DPAD, WARNING, WIFI, PHONE, INFO, PLUS, MUSIC, UNDO, MINUS, CHEVRON_UP;
 
     fun draw(c: Canvas, r: RectF, paint: Paint) {
         val s = r.width() / 100f
@@ -342,6 +342,8 @@ enum class Glyph(val filled: Boolean = false) {
             CHEVRON_RIGHT -> { path.moveTo(38f, 22f); path.lineTo(66f, 50f); path.lineTo(38f, 78f); c.drawPath(path, p) }
             CHEVRON_LEFT -> { path.moveTo(62f, 22f); path.lineTo(34f, 50f); path.lineTo(62f, 78f); c.drawPath(path, p) }
             CHEVRON_DOWN -> { path.moveTo(22f, 38f); path.lineTo(50f, 66f); path.lineTo(78f, 38f); c.drawPath(path, p) }
+            CHEVRON_UP -> { path.moveTo(22f, 62f); path.lineTo(50f, 34f); path.lineTo(78f, 62f); c.drawPath(path, p) }
+            MINUS -> c.drawLine(20f, 50f, 80f, 50f, p)
             BACK -> {
                 // A U-turn arrow: the TV remote's "back".
                 path.moveTo(36f, 22f); path.lineTo(18f, 40f); path.lineTo(36f, 58f)

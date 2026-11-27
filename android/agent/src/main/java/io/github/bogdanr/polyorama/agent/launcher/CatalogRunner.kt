@@ -104,6 +104,7 @@ class CatalogRunner(private val svc: AgentService) {
         val prefs = ScenePrefs(svc)
         val params = prefs.params(d).toMutableList()
         for ((k, v) in settings) {
+            if (d.dropped(k)) continue
             val i = d.index(k)
             if (i < 0) return Result(false, "$k: settings are ${d.settings.joinToString(",") { it.key }}")
             val opts = d.settings[i].options
