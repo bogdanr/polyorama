@@ -211,7 +211,7 @@ class BluetoothActivity : Activity() {
     }
 
     private inner class BtView(ctx: Context) : View(ctx) {
-        private val accent get() = Design.accent(prefs.wall)
+        private val accent get() = Design.wall(prefs.wall)
         private val good = Design.accent(3)
         private val warn = Design.accent(1)
         private val left = Design.SAFE + 40f

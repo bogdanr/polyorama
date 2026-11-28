@@ -59,7 +59,8 @@ class UnitSettings(private val svc: AgentService) {
                 "display", "menu_bar", "idle", "lang", "idle_min" -> { prefs.applyShared(k, v); launcher = true }
                 "tz" -> { prefs.applyShared(k, v); applyTz(v, initial); launcher = true }
                 // A lit Sun/Moon lamp redraws with the new look (HomeActivity reads them on render).
-                "lamp_sun_style", "lamp_moon_phase" -> launcher = true
+                "lamp_sun_style", "lamp_moon_phase", "light_edge" -> launcher = true
+                LightPicture.KEY -> LightPicture.refresh(svc)
                 "ntp_host" -> {
                     val cur = agent.getString("ntp_host", null).orEmpty()
                     if (cur != v) agent.edit().apply { if (v.isEmpty()) remove("ntp_host") else putString("ntp_host", v) }.apply()
@@ -237,6 +238,8 @@ class UnitSettings(private val svc: AgentService) {
                 Json.obj(
                     "id" to s.id,
                     "label" to SettingsRegistry.Section.label[s.id],
+                    // One line under the heading where the rows need it (the 3D glasses), in the wall's language.
+                    "hint" to (string("sec_hint_${s.id}") ?: SettingsRegistry.Section.hint[s.id]),
                     "rows" to s.rows.map { row ->
                         when (row) {
                             is SettingDef -> settingRow(row)
@@ -363,11 +366,33 @@ class UnitSettings(private val svc: AgentService) {
             svc.store.put(cluster.mapKeys { Keys.set(it.key) }, "settings by $who")
             changed += cluster.keys
         }
+        // A value of the room's 3D glasses changed in Settings while its calibration runs: the walls
+        // show it at once. Not for what the calibration's own strip wrote ("glasses"): it shows that already.
+        if (who != GLASSES_STRIP) cluster.keys.lastOrNull { it in io.github.bogdanr.polyorama.core.stereo.Glasses.KEYS }?.let(::glassesToScene)
         AgentLog.add("settings by $who: ${changed.joinToString(",")}")
         if (unit.isNotEmpty() || overrides.isNotEmpty()) {
             Events.publish("settings", Json.write(Json.obj("keys" to (unit.keys + overrides.keys.map { "override.$it" }).toList(), "scope" to "unit")))
         }
         return Outcome(null, changed = changed)
+    }
+
+    /**
+     * The running calibration of 3D glasses, if any, moved to the room's values (on every wall), on
+     * the page that shows [key], the one just changed.
+     */
+    private fun glassesToScene(key: String) {
+        try {
+            val st = svc.cluster.view().state
+            if (st.overlay != io.github.bogdanr.polyorama.core.remote.Overlay.SCENE) return
+            val def = io.github.bogdanr.polyorama.core.scene.Scenes.byId(st.scene) ?: return
+            if (io.github.bogdanr.polyorama.core.stereo.Glasses.binding(def.id) == null) return
+            val now = def.normalize(st.params)
+            val seeded = io.github.bogdanr.polyorama.core.stereo.Glasses.seeded(def, now, ::effective)
+            val want = io.github.bogdanr.polyorama.core.stereo.Glasses.showing(def, seeded, key)
+            if (want != now) svc.cluster.setSceneParams(def, want)
+        } catch (e: Exception) {
+            AgentLog.add("glasses: ${e.message}")
+        }
     }
 
     /** One unit key; null = done, else why not. */
@@ -383,7 +408,7 @@ class UnitSettings(private val svc: AgentService) {
                     TvSystem.ensurePowerMode(svc, mode)
                     if (TvSystem.readPowerMode(svc) != mode) return "tvserver did not take it"
                 }
-                "pic_mode" -> TvSystem.setPictureMode(v)
+                "pic_mode" -> { LightPicture.forget(svc); TvSystem.setPictureMode(v) }
                 "mirror" -> {
                     TvSystem.setMirror(TvSystem.MIRRORS.indexOf(v))
                     svc.room.pinMirror() // chosen by the user: the tilt sensor leaves it alone (room plan v7)
@@ -403,6 +428,7 @@ class UnitSettings(private val svc: AgentService) {
                 in KinectBridge.KEYS -> svc.kinect.apply(k, v)?.let { return it }
                 else -> {
                     val id = SettingsRegistry.PICTURE_PQ[k] ?: return "not settable here"
+                    LightPicture.forget(svc) // the owner's picture now: a room light won't put the old one back
                     // The OEM menu only changes these values in mode "custom": do the same.
                     if (TvSystem.getPictureMode() != "custom") TvSystem.setPictureMode("custom")
                     TvSystem.setPq(id, v.toInt())
@@ -454,6 +480,8 @@ class UnitSettings(private val svc: AgentService) {
     }
 
     companion object {
+        /** Who the calibration's strip writes the room's glasses as ([HomeActivity]). */
+        const val GLASSES_STRIP = "glasses"
         /** Transport, and `confirm_guard` from callers older than standby plan v3 (no guard setting now). */
         private val IGNORED = setOf("token", "confirm_guard")
 

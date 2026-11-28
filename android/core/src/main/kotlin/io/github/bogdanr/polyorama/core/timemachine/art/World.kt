@@ -15,6 +15,21 @@ interface World {
     val layers: List<Layer>
     /** Paints layer [layer] for the stretch of the room that [s] covers. Any thread. */
     fun paint(layer: Int, p: Painter, s: Slice)
+    /**
+     * The world by night (owner 2026-11-28: light on a black wall): [paint] already paints through
+     * it; whoever paints the creatures' sheet ([Sheet.paint]) puts it in front of that too.
+     */
+    val night: Night? get() = null
+    /**
+     * The creatures by night: lit more kindly than the land (a film's characters have their own
+     * light), so they read against it; whoever paints the creatures' sheet paints through it.
+     */
+    val beasts: Night? get() = night?.let { Night(gain = minOf(0.95, it.gain * 1.35), power = maxOf(1.6, it.power - 1.2), moon = it.moon, cool = it.cool) }
+    /**
+     * Fireworks over this world now and then (2026-11-28: the castle's night, a storybook's
+     * moment): where round the room they go up (0..1 of the way, like a landmark), null = none.
+     */
+    val fireworks: Double? get() = null
     /** Who lives here ([Stage]). */
     val cast: List<Role> get() = emptyList()
     /** The height of the ground a walker of [lane] stands on at world x (heights). */
@@ -23,9 +38,11 @@ interface World {
     companion object {
         const val MAX_LAYERS = 5
         fun of(era: TimeMachine.Era): World = when (era) {
+            TimeMachine.Era.INTERWAR -> Interwar
             TimeMachine.Era.HOME -> Home
             TimeMachine.Era.FUTURE -> Future
             TimeMachine.Era.ICE -> IceAge
+            TimeMachine.Era.STONE -> StoneAge
             TimeMachine.Era.EGYPT -> Egypt
             TimeMachine.Era.CASTLE -> Castle
             else -> Dinosaurs

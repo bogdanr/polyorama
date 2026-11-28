@@ -3,6 +3,7 @@ package io.github.bogdanr.polyorama.remote
 import android.os.Handler
 import android.os.Looper
 import org.json.JSONObject
+import io.github.bogdanr.polyorama.remote.ui.T
 
 /**
  * The room as the phone sees it (phone UI plan v4): one poller shared by every tab, so the tabs
@@ -99,6 +100,7 @@ object RoomModel {
             connected = true
             loaded = true
             room = r
+            T.setWalls(units().associate { u -> u.num("wall", 0) to T.parse(u.str("accent"), u.num("wall", 0)) })
             ticks++
             val now = System.currentTimeMillis()
             val run = r.str("running").ifEmpty { null }

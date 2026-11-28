@@ -1,5 +1,5 @@
 // Play › Light, the preview (light offline plan): what one wall shows for a lamp setting, drawn in
-// the browser with the projector's own shaders (agent/scene/LightDraw.kt for glow, wash, beam,
+// the browser with the projector's own shaders (agent/scene/LightDraw.kt for flood, wash, beam,
 // panel and image masks; agent/scene/ShapeDraw.kt for the animated shapes, assets/shapes/*.glsl),
 // so the lamp can be designed with the projectors off. "Play" runs the entrance transition.
 import { html, useEffect, useRef, useState } from '../../vendor/preact-htm.js'
@@ -7,14 +7,13 @@ import { SHAPES } from '../../studio/library.js'
 
 /** What the lamp offers when no projector says it (core/light/Masks.kt, Transitions.kt, LightState.kt). */
 export const OFFLINE_LIGHT = {
-  on: true, brightness: 200, rgb: 0xFFB54A, mask: 'glow', fade_ms: 1200, transition: 'fade', content: '',
+  on: true, brightness: 255, rgb: 0xFFFFFF, mask: 'flood', fade_ms: 1200, transition: 'fade', content: '', edge: 3,
   masks: [
-    { id: 'glow', name: 'Glow', kind: 'procedural' }, { id: 'wash', name: 'Wash', kind: 'procedural' },
-    { id: 'beam', name: 'Beam', kind: 'procedural' }, { id: 'panel', name: 'Panel', kind: 'procedural' },
-    { id: 'honeycomb', name: 'Honeycomb', kind: 'image' },
+    { id: 'flood', name: 'Flood', kind: 'procedural' }, { id: 'wash', name: 'Wash', kind: 'procedural' },
+    { id: 'panel', name: 'Panel', kind: 'procedural' },
     ...SHAPES.map(s => ({ id: s.id, name: s.name, kind: 'shader', animated: true })),
   ],
-  transitions: ['fade', 'sweep', 'wave'], max_fade_ms: 5000, scenes: ['sun', 'moon'],
+  transitions: ['fade', 'sweep'], max_fade_ms: 5000, scenes: ['sun', 'moon'],
 }
 
 const VS = `#version 300 es
@@ -25,7 +24,7 @@ void main() {
     gl_Position = vec4(c * 2.0 - 1.0, 0.0, 1.0);
 }`
 
-// LightDraw.FS, unchanged.
+// LightDraw.FS, unchanged (but the image mask's channel).
 const LAMP_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -35,6 +34,8 @@ uniform float u_alpha;
 uniform int u_kind;
 uniform int u_trans;
 uniform float u_wipe;
+uniform float u_edge;
+uniform vec2 u_res;
 uniform sampler2D u_mask;
 out vec4 o;
 float ell(vec2 p, vec2 c, vec2 r) { return length((p - c) / r); }
@@ -46,22 +47,19 @@ void main() {
     vec2 p = v_uv;
     float m;
     if (u_kind == 0) {
-        m = pow(smoothstep(1.0, 0.0, ell(p, vec2(0.5, 0.5), vec2(0.42, 0.42))), 1.4);
+        vec2 px = p * u_res;
+        float e = max(u_edge, 1.0);
+        float d = -rrect(px, u_res * 0.5, u_res * 0.5, e);
+        m = smoothstep(0.0, 1.0, clamp(d / e, 0.0, 1.0));
     } else if (u_kind == 1) {
         m = 0.1 + 0.9 * smoothstep(0.0, 1.0, 1.0 - p.y);
-    } else if (u_kind == 2) {
-        m = smoothstep(0.0, 1.4, p.x * 0.7 + (1.0 - p.y) * 0.7);
     } else if (u_kind == 3) {
         m = smoothstep(0.02, -0.02, rrect(p, vec2(0.5, 0.5), vec2(0.44, 0.42), 0.12));
     } else {
         m = texture(u_mask, vec2(p.x, 1.0 - p.y)).a;
     }
     float wipe = 1.0;
-    if (u_trans == 1) wipe = 1.0 - smoothstep(u_wipe - 0.06, u_wipe + 0.06, p.x);
-    else if (u_trans == 2) {
-        float x = p.x + 0.12 * sin(p.y * 12.0);
-        wipe = 1.0 - smoothstep(u_wipe - 0.08, u_wipe + 0.08, x);
-    }
+    if (u_trans == 1) wipe = 1.0 - smoothstep(u_wipe - 0.06, u_wipe + 0.06, p.x); // one wall: the preview
     float a = m * u_level * u_alpha * wipe;
     o = vec4(u_color * a, 1.0);
 }`
@@ -124,11 +122,7 @@ out vec4 o;
 void main() {
     vec3 m = texture(u_tex, v_uv).rgb;
     float wipe = 1.0;
-    if (u_trans == 1) wipe = 1.0 - smoothstep(u_wipe - 0.06, u_wipe + 0.06, v_uv.x);
-    else if (u_trans == 2) {
-        float x = v_uv.x + 0.12 * sin(v_uv.y * 12.0);
-        wipe = 1.0 - smoothstep(u_wipe - 0.08, u_wipe + 0.08, x);
-    }
+    if (u_trans == 1) wipe = 1.0 - smoothstep(u_wipe - 0.06, u_wipe + 0.06, v_uv.x); // one wall: the preview
     float a = u_level * u_alpha * wipe;
     o = vec4(u_color * m * a, 1.0);
 }`
@@ -179,7 +173,7 @@ function makeGL(canvas) {
   return {
     async shape(id) { if (!shapes[id]) shapes[id] = prog(SHAPE_PRELUDE + (await loadShapeSrc(id)) + '\n' + SHAPE_MAIN); return shapes[id] },
     setMask(img) { mask = tex(img.width, img.height, img) },
-    draw({ kind, shape, rgb, level, alpha, trans, wipe, t }) {
+    draw({ kind, shape, rgb, level, alpha, trans, wipe, t, edge = 3 }) {
       const c = [(rgb >> 16 & 255) / 255, (rgb >> 8 & 255) / 255, (rgb & 255) / 255]
       gl.bindVertexArray(vao)
       if (shape) {
@@ -199,13 +193,18 @@ function makeGL(canvas) {
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, kind === 4 && mask ? mask : empty); gl.uniform1i(lamp.u.u_mask, 0)
         gl.uniform3f(lamp.u.u_color, ...c); gl.uniform1f(lamp.u.u_level, level); gl.uniform1f(lamp.u.u_alpha, alpha)
         gl.uniform1i(lamp.u.u_kind, kind); gl.uniform1i(lamp.u.u_trans, trans); gl.uniform1f(lamp.u.u_wipe, wipe)
+        gl.uniform2f(lamp.u.u_res, canvas.width, canvas.height)
+        gl.uniform1f(lamp.u.u_edge, edge / 100 * Math.min(canvas.width, canvas.height))
       }
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
     },
   }
 }
 
-const KIND = { glow: 0, wash: 1, beam: 2, panel: 3 }
+const KIND = { flood: 0, wash: 1, panel: 3 }
+
+/** LightState.drive: the pixel level that puts [level] of the most light on the wall (gamma 2.2). */
+const drive = level => Math.pow(Math.max(0, Math.min(1, level)), 1 / 2.2)
 
 /**
  * One wall, 16:9. [l]: the lamp state as /api/light has it. [play]: bumped to run the entrance
@@ -222,9 +221,6 @@ export function LightPreview({ l, play = 0, offLabel }) {
     let g
     try { g = makeGL(canvas) } catch (e) { setErr(e.message); return }
     if (!g) { setErr('WebGL 2 is not available in this browser'); return }
-    const img = new Image()
-    img.onload = () => g.setMask(img)
-    img.src = new URL('../../masks/honeycomb.png', import.meta.url).href
     let raf = 0, alive = true, cur = null
     const t0 = performance.now()
     const loop = async now => {
@@ -241,8 +237,8 @@ export function LightPreview({ l, play = 0, offLabel }) {
       const r = Math.max(canvas.clientWidth, 1) * Math.min(2, devicePixelRatio || 1)
       if (canvas.width !== Math.round(r)) { canvas.width = Math.round(r); canvas.height = Math.round(r * 9 / 16) }
       g.draw({
-        kind: KIND[L.mask] ?? (def?.kind === 'image' ? 4 : 0), shape, rgb: L.rgb, level: (L.brightness ?? 200) / 255 * (L.on ? 1 : 0.35),
-        alpha: wiped ? 1 : k, trans: wiped ? (L.transition === 'sweep' ? 1 : 2) : 0, wipe: wiped ? k : 1, t: (now - t0) / 1000,
+        kind: KIND[L.mask] ?? (def?.kind === 'image' ? 4 : 0), shape, rgb: L.rgb, level: drive((L.brightness ?? 255) / 255) * (L.on ? 1 : 0.35), edge: L.edge ?? 3,
+        alpha: wiped ? 1 : k, trans: wiped ? 1 : 0, wipe: wiped ? k : 1, t: (now - t0) / 1000,
       })
       raf = requestAnimationFrame(loop)
     }

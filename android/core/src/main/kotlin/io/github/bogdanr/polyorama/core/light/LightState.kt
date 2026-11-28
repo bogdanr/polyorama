@@ -13,10 +13,10 @@ package io.github.bogdanr.polyorama.core.light
  */
 data class LightState(
     val on: Boolean = false,
-    /** 0..255. */
-    val brightness: Int = 200,
-    /** 0xRRGGBB, used when [colorTempK] is 0. */
-    val rgb: Int = 0xFFB54A,
+    /** 0..255, proportional to the light on the wall ([drive]). */
+    val brightness: Int = 255,
+    /** 0xRRGGBB, used when [colorTempK] is 0. White: every subpixel open, the most light there is. */
+    val rgb: Int = 0xFFFFFF,
     /** 0 = use [rgb]; 2000..6500 K = a white point. */
     val colorTempK: Int = 0,
     val mask: String = Masks.DEFAULT,
@@ -31,7 +31,7 @@ data class LightState(
         brightness = brightness.coerceIn(0, 255),
         rgb = rgb and 0xFFFFFF,
         colorTempK = colorTempK.coerceIn(0, 6500),
-        mask = if (Masks.byId(mask) != null) mask else Masks.DEFAULT,
+        mask = Masks.canonical(mask).let { if (Masks.byId(it) != null) it else Masks.DEFAULT },
         fadeMs = Transition.clamp(fadeMs),
         // A retired scene id (e.g. "planets", now the Moon) from an older peer, preset or automation.
         content = io.github.bogdanr.polyorama.core.scene.Scenes.canonical(content),
@@ -52,6 +52,16 @@ data class LightState(
     companion object {
         fun parse(s: String): LightState? = runCatching {
             val f = s.split(':')
+            // The old default lamp, never changed by anyone: an amber glow at 200 becomes today's
+            // default (white flood at full). A colour or brightness someone chose is kept.
+            if (f[4] == "glow" && f[1] == "200" && f[2] == OLD_RGB.toString() && f[3] == "0") {
+                return@runCatching LightState(
+                    on = f[0] == "1",
+                    fadeMs = f[5].toInt(),
+                    transition = Transition.byName(f[6]) ?: Transition.FADE,
+                    content = f[7].let { if (it == "-") "" else it },
+                ).normalized()
+            }
             LightState(
                 on = f[0] == "1",
                 brightness = f[1].toInt(),
@@ -64,8 +74,20 @@ data class LightState(
             ).normalized()
         }.getOrNull()
 
+        /** The default colour before 2026-11-28 (an amber that left out most of the blue). */
+        const val OLD_RGB = 0xFFB54A
+
         /** 0..1 brightness as a float. */
         fun level(brightness: Int): Float = brightness.coerceIn(0, 255) / 255f
+
+        /**
+         * The pixel level that puts [level] (0..1, a share of the most light) on the wall: the panel
+         * turns a pixel value v into about v^2.2 of its light, so half the brightness in Home
+         * Assistant is half the lumens, like a bulb, not a fifth. 1 stays 1.
+         */
+        fun drive(level: Float): Float = Math.pow(level.coerceIn(0f, 1f).toDouble(), 1 / GAMMA).toFloat()
+
+        const val GAMMA = 2.2
 
         /**
          * A rough blackbody colour for a white point (Tanner Helland's approximation), enough to

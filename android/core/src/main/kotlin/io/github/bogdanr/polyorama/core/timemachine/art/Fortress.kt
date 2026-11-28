@@ -54,8 +54,7 @@ object Fortress {
             val ww = w * 0.13f; val wh = ww * 2.1f
             val on = d.chance(lit)
             val win = Shape().moveTo(x - ww / 2, wy + wh).lineTo(x - ww / 2, wy + ww / 2).quadTo(x - ww / 2, wy, x, wy).quadTo(x + ww / 2, wy, x + ww / 2, wy + ww / 2).lineTo(x + ww / 2, wy + wh).close()
-            p.fill(win, Ink.Solid(if (on) LAMP else WINDOW))
-            if (on) Land.glow(p, x, wy + wh / 2, ww * 2.2f, LAMP, 0.25)
+            if (on) p.lights { p.fill(win, Ink.Solid(LAMP)) } else p.fill(win, Ink.Solid(WINDOW))
             p.stroke(Shape().moveTo(x - ww / 2 - 1, wy + wh).lineTo(x + ww / 2 + 1, wy + wh), Ink.Solid(STONE_LIT), maxOf(1f, w * 0.02f))
         }
         // a corbelled gallery, then the roof or the battlements
@@ -160,8 +159,9 @@ object Fortress {
             while (y > top) { p.stroke(Shape().moveTo(x - w / 2, y).lineTo(x + w / 2, y), Ink.Solid(0x26402A18), maxOf(0.5f, w * 0.008f)); y -= course }
             for (k in 0 until 3) {
                 val wy = top + h * (0.15f + 0.27f * k); val ww = w * 0.12f
-                val on = d.chance(0.4)
-                p.fill(Shape().polygon(x - w * 0.22f, wy, x - w * 0.22f + ww, wy, x - w * 0.22f + ww, wy + ww * 1.8f, x - w * 0.22f, wy + ww * 1.8f), Ink.Solid(if (on) LAMP else WINDOW))
+                val on = d.chance(0.55)
+                val win = Shape().polygon(x - w * 0.22f, wy, x - w * 0.22f + ww, wy, x - w * 0.22f + ww, wy + ww * 1.8f, x - w * 0.22f, wy + ww * 1.8f)
+                if (on) p.lights { p.fill(win, Ink.Solid(LAMP)) } else p.fill(win, Ink.Solid(WINDOW))
             }
         }
         // the roof: a lit face and a shaded one
@@ -220,7 +220,8 @@ object Fortress {
                 p.stroke(Shape().moveTo(fx, fy).lineTo(fx + u * d.range(-0.04, 0.04).toFloat(), fy + u * 0.12f), Ink.Solid(0x40201810), maxOf(0.6f, u * 0.004f))
             }
             Skin.mottle(p, d, cx - u * 0.5f, gy - u * 0.05f, cx + u * 0.5f, gy + u * 0.2f, 30, u * 0.015f, 0x60507A38)
-            p.fill(rock, Ink.Linear(0f, gy, 0f, gy + u * 0.14f, intArrayOf(0x005E8A58, 0xFF5E8A58.toInt()), floatArrayOf(0f, 1f)))
+            // its foot goes into the dark of the hill (the floodlights are on the castle, not on the hillside)
+            p.fill(rock, Ink.Linear(0f, gy - u * 0.04f, 0f, gy + u * 0.14f, intArrayOf(0x00141A12, 0xFF141A12.toInt()), floatArrayOf(0f, 1f)))
         }
         val base = gy - u * 0.08f
         // behind: the far curtain wall and its towers
@@ -239,7 +240,8 @@ object Fortress {
         val gw = u * 0.07f; val gh = u * 0.11f; val gx = cx - u * 0.02f
         val gate = Shape().moveTo(gx - gw / 2, base).lineTo(gx - gw / 2, base - gh * 0.6f).quadTo(gx - gw / 2, base - gh, gx, base - gh)
             .quadTo(gx + gw / 2, base - gh, gx + gw / 2, base - gh * 0.6f).lineTo(gx + gw / 2, base).close()
-        p.fill(gate, Ink.Solid(0xFF1E1610.toInt()))
+        // the courtyard's torches behind the portcullis
+        p.lights { p.fill(gate, Ink.Linear(0f, base - gh, 0f, base, intArrayOf(0xFF5A2A08.toInt(), 0xFFE08A30.toInt()), floatArrayOf(0f, 1f))) }
         p.clip(gate) {
             for (k in 1 until 5) p.stroke(Shape().moveTo(gx - gw / 2 + gw * k / 5, base - gh).lineTo(gx - gw / 2 + gw * k / 5, base), Ink.Solid(0xFF5A4A3A.toInt()), maxOf(0.8f, gw * 0.05f))
             for (k in 1 until 6) p.stroke(Shape().moveTo(gx - gw, base - gh * k / 6).lineTo(gx + gw, base - gh * k / 6), Ink.Solid(0xFF5A4A3A.toInt()), maxOf(0.8f, gw * 0.04f))

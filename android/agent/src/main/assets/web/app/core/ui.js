@@ -5,7 +5,13 @@ import { t } from './i18n.js'
 // ---- Small pieces --------------------------------------------------------------------------------
 
 export const Icon = ({ name, size = 28, stroke = 6 }) => html`<span style="display:inline-flex" dangerouslySetInnerHTML=${{ __html: iconSvg(name, size, stroke) }} />`
-export const accentVar = wall => `var(--a${((wall % 6) + 6) % 6})`
+// A projector's own colour by number (owner 2026-11-15, core ProjectorColors): wall projectors take
+// eight computed colours in number order, ceiling and floor ones are white. The agent sends the
+// room's table with /api/cluster (`colors`); until then, the eight by number.
+const WALL_COLORS = ['#ff00b4', '#00a52d', '#ff5a00', '#00c3ff', '#f0b42d', '#d2ff00', '#7878e1', '#1ef0d2']
+let wallColors = {}
+export const setWallColors = c => { wallColors = c && typeof c === 'object' ? c : {} }
+export const accentVar = wall => wallColors[wall] || WALL_COLORS[(((wall | 0) % 8) + 8) % 8]
 export const fmt = (v, d = 0) => v == null || Number.isNaN(v) ? '–' : Number(v).toFixed(d)
 export const dur = s => {
   if (s == null || s < 0) return '–'
@@ -27,7 +33,7 @@ export function Seg({ value, options, onChange, disabled, small }) {
   return html`<div class=${'seg' + (small ? ' small' : '')}>${options.map(([v, l]) => html`<button class=${v === value ? 'on' : ''} disabled=${disabled}
     aria-pressed=${v === value} onClick=${() => v !== value && onChange(v)}>${l}</button>`)}</div>`
 }
-export const Bars = () => html`<span class="bars">${[0, 1, 2].map(i => html`<i style=${`background:${accentVar(i)}`} />`)}</span>`
+export const Bars = () => html`<span class="bars">${[0, 1, 2].map(i => html`<i style=${`background:var(--a${i})`} />`)}</span>`
 
 export function ProjectorPicker({ cluster, unit, pick }) {
   return html`<label class="projectortarget"><span>${t('ux_destination')}</span><select value=${unit} onChange=${e => pick(e.target.value)}>

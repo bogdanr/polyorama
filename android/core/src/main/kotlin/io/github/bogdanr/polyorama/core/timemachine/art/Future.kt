@@ -14,15 +14,17 @@ import kotlin.math.sin
 object Future : World {
     override val era = TimeMachine.Era.FUTURE
 
+    // night (owner 2026-11-28: light on a black wall): a city of light, cyan and amber, the ring a line across the stars
     override val sky = Sky(
-        top = 0xFF1E3E80.toInt(), mid = 0xFF5E9CD4.toInt(), low = 0xFFF6D8BC.toInt(), horizonColor = 0xFFFFE6C4.toInt(),
-        horizon = 0.33, sunAt = 0.12, sunY = 0.46, sunSize = 0.09, sun = 0xFFFFF8E8.toInt(), glow = 0xFFFFC880.toInt(),
-        stars = 0.12, cloud = 0xFFFFF0E4.toInt(), waterFar = 0.205, waterNear = 0.10,
+        top = 0xFF010208.toInt(), mid = 0xFF04102A.toInt(), low = 0xFF082040.toInt(), horizonColor = 0xFF0C2A48.toInt(),
+        horizon = 0.33, sunAt = 0.12, sunY = 0.74, sunSize = 0.045, sun = 0xFFE8F4FF.toInt(), glow = 0xFF102848.toInt(),
+        stars = 0.9, cloud = 0xFF0C1830.toInt(), waterFar = 0.205, waterNear = 0.10,
     )
+    override val night = Night(gain = 0.55, power = 3.0, moon = 0xFFA8D0F0.toInt(), cool = 0.50)
 
-    private const val HAZE = 0xFFE4E8F0.toInt()
-    /** The windows: glass that mirrors the sky, and a few still lit warm from inside. */
-    private const val CYAN = 0xFF5A8EC4.toInt()
+    private const val HAZE = 0xFF0A1830.toInt()
+    /** The windows: cool light, and a few warm. */
+    private const val CYAN = 0xFF6AD4FF.toInt()
     private const val AMBER = 0xFFFFD08A.toInt()
     /** The light inside the garden domes. */
     private const val PINK = 0xFFFFE0A8.toInt()
@@ -30,9 +32,9 @@ object Future : World {
     override val layers = listOf(
         Layer(depth = 0.04, haze = HAZE, hazeAmount = 0.34, hazeFoot = 0.33, hazeRise = 0.35, detail = 0.5),
         Layer(depth = 0.12, haze = HAZE, hazeAmount = 0.24, hazeFoot = 0.28, hazeRise = 0.30, detail = 0.75),
-        Layer(depth = 0.26, haze = 0xFFD8E0EC.toInt(), hazeAmount = 0.14, hazeFoot = 0.20, hazeRise = 0.25),
-        Layer(depth = 0.55, haze = 0xFFA8B8C8.toInt(), hazeAmount = 0.06, hazeFoot = 0.07, hazeRise = 0.25),
-        Layer(depth = 1.0, haze = 0xFF203040.toInt(), hazeAmount = 0.0, hazeFoot = 0.0, hazeRise = 0.2),
+        Layer(depth = 0.26, haze = 0xFF081428.toInt(), hazeAmount = 0.14, hazeFoot = 0.20, hazeRise = 0.25),
+        Layer(depth = 0.55, haze = 0xFF050A16.toInt(), hazeAmount = 0.06, hazeFoot = 0.07, hazeRise = 0.25),
+        Layer(depth = 1.0, haze = 0xFF02040A.toInt(), hazeAmount = 0.0, hazeFoot = 0.0, hazeRise = 0.2),
     )
 
     /** Craft on three lanes between the towers, each lane its own way and speed. */
@@ -40,7 +42,9 @@ object Future : World {
         (0 until 4).map { Role(Skiff, Lane.SKY, 0.016, -0.085, start = it * 0.25 + 0.11, y = 0.47, color = 0xFFFFE0B0.toInt()) } +
         (0 until 3).map { Role(Skiff, Lane.SKY, 0.030, 0.15, start = it * 0.33 + 0.2, y = 0.68, color = 0xFFC8F0FF.toInt()) }
 
-    override fun paint(layer: Int, p: Painter, s: Slice) = when (layer) {
+    override fun paint(layer: Int, p: Painter, s: Slice) = day(layer, night.on(p), s)
+
+    private fun day(layer: Int, p: Painter, s: Slice) = when (layer) {
         0 -> far(p, s)
         1 -> towers(p, s, 0.300, 0.085, 0.24, 0.62, 0xFFB8C6D8.toInt(), 0xFF7E8EA8.toInt(), 61, 0.9)
         2 -> towers(p, s, 0.205, 0.14, 0.20, 0.50, 0xFFC4CCD8.toInt(), 0xFF5E6C84.toInt(), 71, 1.6)
@@ -66,8 +70,8 @@ object Future : World {
         i = top.size - 2
         while (i >= 0) { ring.lineTo(top[i], top[i + 1] + 0.006f * s.unit); i -= 2 }
         ring.close()
-        p.fill(ring, Ink.Solid(0xB0FFFFFF.toInt()))
-        Land.clouds(p, s, 74, 0.62, 0.86, 0.7, 0xFFFFF0E0.toInt(), 0xFFE8E0E8.toInt(), 0xFFB0B8D0.toInt())
+        p.lights { p.fill(ring, Ink.Solid(0x90B8E8FF.toInt())) }
+        Land.nightClouds(p, s, 74, 0.62, 0.86, 0.5, 0xFF3A5A80.toInt())
         val sh = Land.ground(s, 3) { 0.335 + 0.02 * s.fbm(it, 0.8, 11, 3) }
         val lit = Shape()
         s.cells(0.075, 0.2) { i, x, cell ->
@@ -78,8 +82,10 @@ object Future : World {
         val up = Shape()
         Landmarks.at(s, s.totalH * 0.12, 0.3) { x -> Landmarks.elevator(sh, up, s.px(x), s.py(0.335) + 2f, s.unit * 0.10f, 0f) }
         Land.lit(p, sh, Land.grade(s, 0xFF9AAECA.toInt(), 0xFFC4D0DE.toInt(), 0.75, 0.33), 0xFFFFF4E8.toInt(), 0xFFB4C4D8.toInt(), s.unit * 0.003f)
-        p.fill(up, Ink.Solid(0xFFF0FAFF.toInt()))
-        p.fill(lit, Ink.Solid(0x80E8F4FF.toInt()))
+        p.lights {
+            p.fill(up, Ink.Solid(0xFFF0FAFF.toInt()))
+            p.fill(lit, Ink.Solid(0xA0A8E0FF.toInt()))
+        }
     }
 
     /** A tower: a slender body that narrows in steps, a mast with a light, bands of windows. */
@@ -150,10 +156,12 @@ object Future : World {
         // the side away from the sunrise in shade: a band down each tower's right
         Land.lit(p, sh, Land.grade(s, top, foot, base + hi, base - 0.04), 0xFFFFF8EC.toInt(), Hue.mix(top, 0xFFFFFFFF.toInt(), 0.4), s.unit * 0.003f,
             shade = Hue.mix(Hue.shade(foot, 0.75), 0xFF203060.toInt(), 0.25), band = (s.unit * 0.012 * scale).toFloat())
-        p.fill(glass, Ink.Solid(0x8098E0F0.toInt()))
-        for (g in glows) Land.glow(p, g[0], g[1], g[2], PINK, 0.45)
-        p.fill(cool, Ink.Solid(CYAN))
-        p.fill(warm, Ink.Solid(AMBER))
+        p.lights {
+            p.fill(glass, Ink.Solid(0x6050C0E0))
+            for (g in glows) Land.glow(p, g[0], g[1], g[2], PINK, 0.35)
+            p.fill(cool, Ink.Solid(CYAN))
+            p.fill(warm, Ink.Solid(AMBER))
+        }
         Land.lit(p, green, Ink.Solid(0xFF3E7A48.toInt()), 0xFFD8EC9A.toInt(), 0xFF6A9A58.toInt(), s.unit * 0.003f)
     }
 
@@ -186,9 +194,11 @@ object Future : World {
         }
         Land.lit(p, sh, Land.grade(s, 0xFF8A949E.toInt(), 0xFF4E5862.toInt(), 0.2, 0.05), 0xFFF4F0E8.toInt(), 0xFFAAB2BA.toInt(), s.unit * 0.0035f)
         Land.lit(p, trees, Land.grade(s, 0xFF4A8A50.toInt(), 0xFF2E6038.toInt(), 0.5, 0.1), 0xFFE0F0A0.toInt(), 0xFF78A860.toInt(), s.unit * 0.004f)
-        for (l in lights) {
-            if (l[3] == 0f) continue
-            else { Land.glow(p, l[0], l[1], l[2], CYAN, 0.75); p.fill(Shape().ellipse(l[0], l[1], 3.2f, 3.2f), Ink.Solid(0xFFE8FFFF.toInt())) }
+        p.lights {
+            for (l in lights) {
+                if (l[3] == 0f) continue
+                else { Land.glow(p, l[0], l[1], l[2], CYAN, 0.5); p.fill(Shape().ellipse(l[0], l[1], 3.2f, 3.2f), Ink.Solid(0xFFE8FFFF.toInt())) }
+            }
         }
         // the rail's line of light along the water
         val rail = Shape()
@@ -200,7 +210,7 @@ object Future : World {
         while (i < pts.size) { rail.lineTo(pts[i], pts[i + 1]); i += 2 }
         i = pts.size - 2
         while (i >= 0) { rail.lineTo(pts[i], pts[i + 1] + 2.2f); i -= 2 }
-        p.fill(rail.close(), Ink.Solid(0xC0E8F8FF.toInt()))
+        p.lights { p.fill(rail.close(), Ink.Solid(0xC0A8E8FF.toInt())) }
     }
 
     private fun front(p: Painter, s: Slice) {
@@ -219,8 +229,10 @@ object Future : World {
 /** A craft of the future city: a small bright hull and the line of light it leaves. */
 object Skiff : Puppet("skiff") {
     override val height = 1.0
-    private val trail = part(Shape().moveTo(-0.4f, 0.10f).lineTo(-9.0f, 0.0f).lineTo(-0.4f, -0.10f).close())
-    private val hull = part(blob(-0.9, 0.0, -0.5, 0.42, 0.6, 0.36, 1.4, 0.05, 0.9, -0.30, -0.4, -0.36))
+    // its own light: not dimmed by the night
+    private fun glowing(sh: Shape) = part(sh) { p -> p.lights { p.fill(sh, Ink.Solid(-1)) } }
+    private val trail = glowing(Shape().moveTo(-0.4f, 0.10f).lineTo(-9.0f, 0.0f).lineTo(-0.4f, -0.10f).close())
+    private val hull = glowing(blob(-0.9, 0.0, -0.5, 0.42, 0.6, 0.36, 1.4, 0.05, 0.9, -0.30, -0.4, -0.36))
 
     override fun pose(phase: Double, t: Double, mood: Double, out: Pose) {
         out.clear()

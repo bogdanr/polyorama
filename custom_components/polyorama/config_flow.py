@@ -285,7 +285,7 @@ class PolyoramaOptionsFlow(OptionsFlow):
         coordinator = self.config_entry.runtime_data
         light = (coordinator.data or {}).get("light") or {}
         masks = [str(m.get("id")) for m in light.get("masks") or []] or [DEFAULT_LIGHT_MASK]
-        transitions = [str(t) for t in light.get("transitions") or []] or ["fade", "sweep", "wave"]
+        transitions = [str(t) for t in light.get("transitions") or []] or ["fade", "sweep"]
         scenes = [str(s) for s in light.get("scenes") or []]
         opts = self.config_entry.options
 
@@ -315,7 +315,8 @@ class PolyoramaOptionsFlow(OptionsFlow):
                     )
                 ),
                 vol.Optional(
-                    CONF_LIGHT_MASK, default=opts.get(CONF_LIGHT_MASK, DEFAULT_LIGHT_MASK)
+                    # A retired mask kept in the options ("glow", the old pool of light): the default.
+                    CONF_LIGHT_MASK, default=(lambda m: m if m in masks else DEFAULT_LIGHT_MASK)(opts.get(CONF_LIGHT_MASK, DEFAULT_LIGHT_MASK))
                 ): selector.SelectSelector(
                     selector.SelectSelectorConfig(options=masks, mode=selector.SelectSelectorMode.DROPDOWN)
                 ),

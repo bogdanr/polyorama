@@ -5,7 +5,7 @@ package io.github.bogdanr.polyorama.core.light
  * none. The light's colour is applied at render time, so a mask carries no colour — that keeps it
  * small, fast and format-agnostic (the same trick as the launcher's grain, an ALPHA_8 bitmap).
  *
- *  - [Kind.PROCEDURAL]: drawn in GL, no asset, resolution-independent (glow, wash, beam, panel).
+ *  - [Kind.PROCEDURAL]: drawn in GL, no asset, resolution-independent (flood, wash, beam, panel).
  *  - [Kind.IMAGE]: a PNG/WebP under the APK's `assets/`; the alpha channel is the mask (the
  *    luminance is used when the image is opaque). Any resolution: the loader downscales to the
  *    panel and letterboxes with black.
@@ -37,15 +37,16 @@ data class MaskDef(
 }
 
 object Masks {
-    const val DEFAULT = "glow"
+    const val DEFAULT = "flood"
 
-    val GLOW = MaskDef("glow", "Glow", MaskDef.Kind.PROCEDURAL)
+    /**
+     * The room light (owner 2026-11-28: 'Un punct portocaliu face foarte puțină lumină ... 99% din ce
+     * poate proiectorul să scoată pe perete și doar să facem un pic de softing la margini'): the whole
+     * picture at full level, only a narrow band at its edges ([EDGE_KEY]) rolls off.
+     */
+    val FLOOD = MaskDef("flood", "Flood", MaskDef.Kind.PROCEDURAL)
     val WASH = MaskDef("wash", "Wash", MaskDef.Kind.PROCEDURAL)
-    val BEAM = MaskDef("beam", "Beam", MaskDef.Kind.PROCEDURAL)
     val PANEL = MaskDef("panel", "Panel", MaskDef.Kind.PROCEDURAL)
-
-    /** Decorative: a honeycomb lattice, shipped as an alpha PNG (any resolution). */
-    val HONEYCOMB = MaskDef("honeycomb", "Honeycomb", MaskDef.Kind.IMAGE, "masks/honeycomb.png")
 
     private fun shape(id: String, name: String, fps: Int, author: String = "polyorama") =
         MaskDef(id, name, MaskDef.Kind.SHADER, "shapes/$id.glsl", fps, author)
@@ -54,8 +55,6 @@ object Masks {
     val SHAPES = listOf(
         shape("breathe", "Breathe", 15),
         shape("drift", "Drift", 15),
-        shape("candle", "Candle", 20),
-        shape("caustics", "Caustics", 20),
         shape("aurora", "Aurora", 20),
         shape("rays", "Rays", 20),
         shape("leaves", "Leaves", 20),
@@ -67,17 +66,32 @@ object Masks {
         shape("glass", "Stained glass", 10),
         shape("fireflies", "Fireflies", 20),
         shape("warp", "Warp", 30),
-        shape("laser", "Laser scan", 30),
         shape("crt", "CRT", 20),
     )
 
-    val all = listOf(GLOW, WASH, BEAM, PANEL, HONEYCOMB) + SHAPES
+    val all = listOf(FLOOD, WASH, PANEL) + SHAPES
 
-    fun byId(id: String): MaskDef? = all.firstOrNull { it.id == id }
+    /**
+     * Retired ids still sent by older peers, presets and Home Assistant automations: "glow", the
+     * small soft ellipse that was the default lamp (about a fifth of the light the panel can give),
+     * and the shapes the owner found ugly (2026-11-28: 'beam, honeycomb, laser scan, caustics, candle').
+     */
+    private val RETIRED = listOf("glow", "beam", "honeycomb", "laser", "caustics", "candle").associateWith { DEFAULT }
+
+    /** [id] with a retired mask replaced by its successor. */
+    fun canonical(id: String): String = RETIRED[id] ?: id
+
+    fun byId(id: String): MaskDef? = canonical(id).let { c -> all.firstOrNull { it.id == c } }
+
+    /** The cluster setting for [FLOOD]'s soft edge: percent of the picture's shorter side. */
+    const val EDGE_KEY = "light_edge"
+    const val EDGE_DEFAULT = 3
+    const val EDGE_MAX = 10
 
     /** The mask [dir] steps after [id], wrapping around (unknown id: the first). */
     fun step(id: String, dir: Int): MaskDef {
-        val i = all.indexOfFirst { it.id == id }
+        val c = canonical(id)
+        val i = all.indexOfFirst { it.id == c }
         if (i < 0) return all.first()
         return all[Math.floorMod(i + dir, all.size)]
     }

@@ -48,7 +48,7 @@ FIX = {
                    'accents': ['#3FD8E8', '#FFB54A', '#FF5CA8', '#A6E86B', '#A88BFF', '#5A9BFF']},
     '/api/light': {'on': True, 'brightness': 200, 'rgb': 0xFFB54A, 'mask': 'rays', 'fade_ms': 1200, 'transition': 'fade', 'content': '',
                    'masks': [{'id': 'glow', 'name': 'Glow', 'kind': 'procedural'}, {'id': 'rays', 'name': 'Rays', 'kind': 'shader', 'animated': True}],
-                   'transitions': ['fade', 'sweep', 'wave'], 'max_fade_ms': 5000, 'scenes': ['sun', 'moon']},
+                   'transitions': ['fade', 'sweep'], 'max_fade_ms': 5000, 'scenes': ['sun', 'moon']},
     '/api/remote/room': {'walls': [], 'target': 'u1'},
     '/api/media': {},
     '/api/net': {},

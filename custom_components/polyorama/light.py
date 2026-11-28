@@ -17,15 +17,20 @@ projector) in standby.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from homeassistant.components.light import (
     ATTR_BRIGHTNESS,
     ATTR_COLOR_TEMP_KELVIN,
+    ATTR_EFFECT,
+    ATTR_FLASH,
     ATTR_RGB_COLOR,
     ATTR_TRANSITION,
+    FLASH_LONG,
     ColorMode,
     LightEntity,
+    LightEntityFeature,
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -46,6 +51,7 @@ from .const import (
     DEFAULT_LIGHT_RGB,
     DEFAULT_LIGHT_TRANSITION,
     MAX_FADE_MS,
+    OLD_LIGHT_RGB,
 )
 from .coordinator import PolyoramaConfigEntry, PolyoramaCoordinator
 from .entity import ClusterEntity, PolyoramaEntity, add_dynamic, per_member
@@ -54,6 +60,10 @@ from .entity import ClusterEntity, PolyoramaEntity, add_dynamic, per_member
 ATTR_MASK = "mask"
 ATTR_CONTENT = "content"
 ATTR_FADE_MS = "fade_ms"
+
+# Flash (light.turn_on flash: short | long): full white light for this long, then the light as it was.
+FLASH_SHORT_S = 0.4
+FLASH_LONG_S = 2.0
 
 
 async def async_setup_entry(
@@ -74,9 +84,13 @@ class _LampMixin:
     coordinator: PolyoramaCoordinator
 
     _attr_translation_key = "light"
+    # HA converts hs/xy/white requests to RGB itself, so the colour wheel and scenes all work.
     _attr_supported_color_modes = {ColorMode.RGB, ColorMode.COLOR_TEMP}
     _attr_min_color_temp_kelvin = 2000
     _attr_max_color_temp_kelvin = 6500
+    # Without TRANSITION Home Assistant drops `transition` before it reaches us (and hides it in the
+    # UI); EFFECT = the light's shape (Flood, the animated shapes) or a scene as light (Sun, Moon).
+    _attr_supported_features = LightEntityFeature.TRANSITION | LightEntityFeature.EFFECT | LightEntityFeature.FLASH
 
     @property
     def _light(self) -> dict[str, Any]:
@@ -113,6 +127,26 @@ class _LampMixin:
         temp = int(self._light.get("color_temp_k") or 0)
         return temp or None
 
+    def _effects(self) -> dict[str, tuple[str, str]]:
+        """Effect name -> ("mask" | "content", id): the agent's masks, then its light-capable scenes."""
+        out: dict[str, tuple[str, str]] = {}
+        for m in self._light.get("masks") or [{"id": DEFAULT_LIGHT_MASK, "name": "Flood"}]:
+            out[str(m.get("name") or m.get("id"))] = ("mask", str(m.get("id")))
+        for scene in self._light.get("scenes") or []:
+            name = str(scene).replace("_", " ").capitalize()
+            out.setdefault(name, ("content", str(scene)))
+        return out
+
+    @property
+    def effect_list(self) -> list[str] | None:
+        return list(self._effects())
+
+    @property
+    def effect(self) -> str | None:
+        content = self._light.get("content") or ""
+        want = ("content", content) if content else ("mask", str(self._light.get("mask") or ""))
+        return next((name for name, v in self._effects().items() if v == want), None)
+
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         return {
@@ -123,7 +157,18 @@ class _LampMixin:
         }
 
     def _options(self) -> dict[str, Any]:
-        return dict(self.coordinator.config_entry.options)
+        opts = dict(self.coordinator.config_entry.options)
+        # The old default lamp kept in the options (an amber glow at 200, 2026-11-28 retired): today's
+        # default, the whole wall in white at full. Anything the owner picked stays.
+        if (
+            opts.get(CONF_LIGHT_MASK) == "glow"
+            and int(opts.get(CONF_LIGHT_BRIGHTNESS, 200)) == 200
+            and self._rgb_int(opts.get(CONF_LIGHT_RGB, OLD_LIGHT_RGB), OLD_LIGHT_RGB) == OLD_LIGHT_RGB
+            and not int(opts.get(CONF_LIGHT_TEMP, 0) or 0)
+        ):
+            for key in (CONF_LIGHT_MASK, CONF_LIGHT_BRIGHTNESS, CONF_LIGHT_RGB):
+                opts.pop(key, None)
+        return opts
 
     @staticmethod
     def _rgb_int(value: Any, fallback: int) -> int:
@@ -167,6 +212,15 @@ class _LampMixin:
             content = opts.get(CONF_LIGHT_CONTENT, "") if on_behavior == "content" else ""
         fields["content"] = str(content or "")
 
+        # An effect picks the shape, or a scene as the light (and wins over the options above).
+        if ATTR_EFFECT in kwargs:
+            kind, ident = self._effects().get(str(kwargs[ATTR_EFFECT]), (None, None))
+            if kind == "mask":
+                fields["mask"] = ident
+                fields["content"] = ""
+            elif kind == "content":
+                fields["content"] = ident
+
         # Fade: an explicit fade_ms, else HA's transition (seconds), else the option.
         if ATTR_FADE_MS in kwargs:
             fade = int(kwargs[ATTR_FADE_MS])
@@ -179,7 +233,32 @@ class _LampMixin:
             kwargs.get("transition_name") or opts.get(CONF_LIGHT_TRANSITION, DEFAULT_LIGHT_TRANSITION)
         )
 
+        if ATTR_FLASH in kwargs:
+            # A bare flash gives back the light exactly as it was; with other values, those.
+            asked = (ATTR_BRIGHTNESS, ATTR_RGB_COLOR, ATTR_COLOR_TEMP_KELVIN, ATTR_EFFECT, ATTR_MASK, ATTR_CONTENT)
+            after = fields if any(k in kwargs for k in asked) else self._as_it_is()
+            await self._flash(kwargs[ATTR_FLASH], after)
+            return
         await self._call(self.coordinator.set_light(fields))
+
+    def _as_it_is(self) -> dict[str, Any]:
+        l = self._light
+        return {"on": True, "brightness": l.get("brightness"), "rgb": l.get("rgb"), "temp": l.get("color_temp_k"),
+                "mask": l.get("mask"), "content": l.get("content") or ""}
+
+    async def _flash(self, kind: str, after: dict[str, Any]) -> None:
+        """Full white for a moment, then [after]. Only on a lit lamp: from off, a flash would wake
+        every projector and put them back in standby a second later (seconds each, hard on the lamp)."""
+        if not self.is_on:
+            return
+        await self._call(self.coordinator.set_light(
+            {"on": True, "brightness": 255, "temp": 0, "rgb": 0xFFFFFF, "fade": 0, "transition": "fade",
+             "mask": after.get("mask"), "content": ""}
+        ))
+        await asyncio.sleep(FLASH_LONG_S if kind == FLASH_LONG else FLASH_SHORT_S)
+        back = dict(after)
+        back["fade"] = 0
+        await self._call(self.coordinator.set_light(back))
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the lamp off: a dark wall, or standby (lamp off) if configured so."""

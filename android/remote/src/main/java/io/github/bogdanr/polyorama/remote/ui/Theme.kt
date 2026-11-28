@@ -19,7 +19,8 @@ object T {
     val OUTLINE = Color.rgb(0x2A, 0x2A, 0x30)
 
     // Text.
-    val TEXT = Color.rgb(0xEC, 0xEC, 0xEC)
+    /** Bright white (owner 2026-11-15), like the wall's Design.TEXT. Was #ECECEC. */
+    val TEXT = Color.WHITE
     val TEXT2 = Color.rgb(0x9A, 0x9A, 0xA2)
     val TEXT3 = Color.rgb(0x5E, 0x5E, 0x66)
     val ALERT = Color.rgb(0xFF, 0x5A, 0x4A)
@@ -48,15 +49,23 @@ object T {
 
     fun accent(wall: Int): Int = ACCENTS[Math.floorMod(wall, ACCENTS.size)]
 
+    /** Projector number -> its own colour, from the room ([setWalls]); see core ProjectorColors. */
+    @Volatile private var walls: Map<Int, Int> = emptyMap()
+
+    fun setWalls(byNumber: Map<Int, Int>) { walls = byNumber }
+
+    /** Projector number [n]'s own colour: wall projectors by number, ceiling and floor white. */
+    fun wall(n: Int): Int = walls[n] ?: (io.github.bogdanr.polyorama.core.room.ProjectorColors.fallback(n) or 0xFF000000.toInt())
+
     /** [c] at [a] (0..1) alpha: the tonal fill behind an accent icon or a selected chip. */
     fun alpha(c: Int, a: Float): Int = Color.argb((a * 255).toInt().coerceIn(0, 255), Color.red(c), Color.green(c), Color.blue(c))
 
     fun tonal(c: Int): Int = alpha(c, 0.16f)
 
-    /** A wall's accent from the API (`#3fd8e8`), or the table's colour for its number. */
+    /** A projector's colour from the API (`#ff00b4`), or the room table's colour for its number. */
     fun parse(s: String?, wall: Int): Int = try {
-        if (s.isNullOrEmpty()) accent(wall) else Color.parseColor(s)
-    } catch (e: Exception) { accent(wall) }
+        if (s.isNullOrEmpty()) wall(wall) else Color.parseColor(s)
+    } catch (e: Exception) { wall(wall) }
 
     // Type scale (sp).
     const val DISPLAY = 30f

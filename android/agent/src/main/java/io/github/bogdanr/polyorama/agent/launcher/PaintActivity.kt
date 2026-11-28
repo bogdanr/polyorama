@@ -225,18 +225,24 @@ private class PaintHud(ctx: Context, private val game: () -> PaintGame?) : View(
         var busy = false
 
         // Undo, the eraser and the brushes (on the rail): crisp icons, grey at rest, lighter when a
-        // hand is near, white while someone holds it.
+        // hand is near, white with a white rim while someone holds it.
         var near = false
         for (i in Palette.COLORS.size until Pots.count) {
             val x = Pots.cx(i, aspect) * h; val y = Pots.cy(i) * h
             val held = holders.any { it.first == i }
-            val col = if (held) Design.BRIGHT else Design.mix(Design.DIM, Design.TEXT, glow[i] / 0.6f)
+            val col = if (held) Design.BRIGHT else Design.mix(Design.DIM, Design.LIT, glow[i] / 0.6f)
             if (glow[i] > 0f) near = true
             when (i) {
                 Pots.UNDO -> drawUndo(c, x, y, Pots.R * h, col, k)
                 else -> drawBrush(c, if (i == Pots.ERASER) Brush.ERASER else Pots.brush(i)!!, x, y, Pots.R * h * 0.85f, col, k, ways)
             }
             if (music && i == Pots.of(Brush.MUSIC)) drawLoopMark(c, x + Pots.R * h * 1.05f, y - Pots.R * h * 0.75f, Pots.R * h * 0.32f, col, playing)
+            // Held: a white rim, as a held colour has. White next to light grey alone is lost in a
+            // room that isn't dark (owner 2026-11-15).
+            if (held) {
+                line.strokeWidth = Design.STROKE * k; line.color = Design.BRIGHT
+                c.drawCircle(x, y, Pots.R * h + 3f * k + Design.STROKE * k / 2, line)
+            }
         }
 
         // Music's loop: the playhead (dim, thin) and the beads ringing as they sound. Not during

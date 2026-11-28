@@ -64,6 +64,7 @@ class ShapeDraw(private val ctx: Context) {
     private var cAlpha = 0
     private var cTrans = 0
     private var cWipe = 0
+    private var cRoom = 0
     private var vao = 0
     private var fbo = 0
     private var tex = 0
@@ -84,6 +85,7 @@ class ShapeDraw(private val ctx: Context) {
         cAlpha = glGetUniformLocation(comp, "u_alpha")
         cTrans = glGetUniformLocation(comp, "u_trans")
         cWipe = glGetUniformLocation(comp, "u_wipe")
+        cRoom = glGetUniformLocation(comp, "u_room")
         val ids = IntArray(1)
         glGenVertexArrays(1, ids, 0); vao = ids[0]
         glGenFramebuffers(1, ids, 0); fbo = ids[0]
@@ -142,7 +144,7 @@ class ShapeDraw(private val ctx: Context) {
      * waits for the GPU, so `draw_ms` measures the real cost (trials only).
      */
     fun draw(key: String, s: SceneSnap, tS: Double, w: Int, h: Int, lamp: Lamp,
-             alpha: Float, trans: Int, wipe: Float, finish: Boolean): Int {
+             alpha: Float, trans: Int, wipe: Float, room: FloatArray, finish: Boolean): Int {
         val p = progs[key] ?: return 0
         scale = s.trial?.scale ?: SCALE
         ensureTarget(w, h)
@@ -158,18 +160,21 @@ class ShapeDraw(private val ctx: Context) {
         glUniform2f(p.uWall, s.wall.toFloat(), maxOf(s.walls, 1).toFloat())
         glBindVertexArray(vao)
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
-        glBindFramebuffer(GL_FRAMEBUFFER, 0)
-        glViewport(0, 0, w, h)
+        // Onto the scene's target, not the screen: on a warped or turned wall the target is the
+        // upright buffer the warp puts on the panel, and a shape drawn on the screen was wiped by
+        // it (owner 2026-11-28: 'Some of the shapes only show on one of the walls').
+        Gl.bindTarget()
 
         glUseProgram(comp)
         glActiveTexture(GL_TEXTURE0)
         glBindTexture(GL_TEXTURE_2D, tex)
         glUniform1i(cTex, 0)
         glUniform3f(cColor, lamp.rgb[0], lamp.rgb[1], lamp.rgb[2])
-        glUniform1f(cLevel, lamp.bright)
+        glUniform1f(cLevel, LightState.drive(lamp.bright)) // in light, like the plain lamp
         glUniform1f(cAlpha, alpha)
         glUniform1i(cTrans, trans)
         glUniform1f(cWipe, wipe)
+        glUniform2f(cRoom, room[0], room[1])
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
         glBindVertexArray(0)
         if (finish) glFinish()
@@ -308,14 +313,17 @@ uniform float u_level;
 uniform float u_alpha;
 uniform int u_trans;
 uniform float u_wipe;
+uniform vec2 u_room;
 out vec4 o;
 void main() {
     vec3 m = texture(u_tex, v_uv).rgb;
+    // LightDraw's sweep: across the whole room, this picture is [u_room.x, + u_room.y].
     float wipe = 1.0;
-    if (u_trans == 1) wipe = 1.0 - smoothstep(u_wipe - 0.06, u_wipe + 0.06, v_uv.x);
-    else if (u_trans == 2) {
-        float x = v_uv.x + 0.12 * sin(v_uv.y * 12.0);
-        wipe = 1.0 - smoothstep(u_wipe - 0.08, u_wipe + 0.08, x);
+    if (u_trans == 1) {
+        float x = u_room.x + v_uv.x * u_room.y;
+        float b = max(0.08 * u_room.y, 0.01);
+        float e = -b + u_wipe * (1.0 + 2.0 * b);
+        wipe = 1.0 - smoothstep(e - b, e + b, x);
     }
     float a = u_level * u_alpha * wipe;
     vec3 c = u_color * m * a;

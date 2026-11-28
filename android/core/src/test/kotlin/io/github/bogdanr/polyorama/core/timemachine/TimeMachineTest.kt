@@ -168,7 +168,9 @@ class TimeMachineTest {
         val year = 2026
         for (era in TimeMachine.ERAS) if (era != TimeMachine.Era.HOME) {
             val trip = tm.trip(def, params(era, tm.LONG), 0L, PaceAnchor(), year)
-            assertTrue(trip.long && trip.flightS in 120.0..300.0, "${era.key}: ${trip.flightS} s")
+            // (a trip of under 200 years, to 1930, is shorter: a year a second at first, then faster)
+            val least = if (abs(era.ago(year)) < 200) 60.0 else 120.0
+            assertTrue(trip.long && trip.flightS in least..300.0, "${era.key}: ${trip.flightS} s")
             // the counter goes from today to the destination and never back; the tunnel never runs back
             var ago = 0.0; var tr = 0.0
             var u = -1.0

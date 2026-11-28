@@ -99,7 +99,7 @@ object IdentifyOverlay {
         private val r = RectF()
 
         fun set(n: Int, lbl: String, accentIndex: Int) {
-            number = n.toString(); label = lbl; accent = Design.accent(accentIndex); invalidate()
+            number = n.toString(); label = lbl; accent = Design.wall(accentIndex); invalidate()
         }
 
         override fun onDraw(c: Canvas) {

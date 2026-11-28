@@ -602,11 +602,16 @@ class ClusterStore(private val svc: AgentService, val unitId: String) {
         return (if (raw != null && d != null) d.normalize(raw) else raw) ?: d?.takeIf { it.scope != SettingScope.UNIT }?.default
     }
 
-    fun membersJson(): List<Json.Obj> = members().map { m ->
+    fun membersJson(): List<Json.Obj> {
+        val colors = members().map { it.room }.distinct().associateWith { r -> runCatching { svc.roomOrNull?.colors(r) }.getOrNull().orEmpty() }
+        return members().map { m -> memberJson(m, colors[m.room]?.get(m.wall)) }
+    }
+
+    private fun memberJson(m: Member, color: Int?): Json.Obj =
         Json.obj("unit_id" to m.unitId, "name" to m.name, "wall" to m.wall, "room" to m.room, "addr" to (addrOf(m.unitId) ?: m.addr),
+            "color" to io.github.bogdanr.polyorama.core.room.ProjectorColors.hex(color ?: io.github.bogdanr.polyorama.core.room.ProjectorColors.fallback(m.wall)),
             "self" to (m.unitId == unitId), "online" to online(m.unitId), "version" to m.version, "joined_ms" to m.joinedMs,
             "last_seen_ms" to (if (m.unitId == unitId) svc.showMs() else lastSeen[m.unitId] ?: svc.memberView.lastSeen(m.unitId)))
-    }
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 }

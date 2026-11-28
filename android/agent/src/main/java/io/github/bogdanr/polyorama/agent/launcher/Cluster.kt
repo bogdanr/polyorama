@@ -248,7 +248,7 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
     fun setVolume(v: io.github.bogdanr.polyorama.core.remote.RoomVolume) = exec { node.setVolume(v, showMs()) }
 
     /** The projector as a lamp (plan light-fixtures v3): from HA, the web UI or the on-wall menu. */
-    fun setLight(l: LightState) = exec { node.setLight(l, showMs()) }
+    fun setLight(l: LightState, replay: Boolean = false) = exec { node.setLight(l, showMs(), replay) }
 
     /** [layout]: this unit's menu, the one [state] indexes. */
     data class View(val state: UiState, val live: List<Int>, val active: Int, val clustered: Boolean, val layout: Layout)

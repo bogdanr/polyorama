@@ -368,7 +368,7 @@ class BodyLayer(ctx: Context, private val fx: KinectFx, private val hub: BodyHub
             popups.add(Popup(e.personId, cm, now, rec))
         }
         popups.removeAll { now - it.at > 2500 }
-        val acc = Design.accent(wall())
+        val acc = Design.wall(wall())
         if (have) for (i in 0 until snap.n) {
             val p = snap.people[i]
             val at = if (pxOk[i][Staples.HEAD]) Staples.HEAD else if (pxOk[i][Staples.PELVIS]) Staples.PELVIS else continue

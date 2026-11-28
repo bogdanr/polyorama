@@ -3,24 +3,28 @@ package io.github.bogdanr.polyorama.core.light
 /**
  * How a light (or a scene) comes in and goes out (plan light-fixtures v3). The duration is the
  * light's own `fade_ms` (0..[MAX_FADE_MS]); 0 = instant. Named transitions wrap light on/off and
- * scene switching, so the "entrance animation" (fade in, light from the side, a wave) is a
+ * scene switching, so the "entrance animation" (fade in, light sweeping across the room) is a
  * property of switching, not a separate menu.
  */
 enum class Transition {
     /** Cross-fade through black. */
     FADE,
 
-    /** The light sweeps in from one side. */
-    SWEEP,
-
-    /** The light rises as a wave. */
-    WAVE;
+    /**
+     * The light sweeps in across the whole room, wall after wall, from the first picture of the
+     * room's strip to the last (owner 2026-11-28: 'sweep should sweep the room, not a wall').
+     */
+    SWEEP;
 
     companion object {
         /** Longest fade the UI offers (0-5 s, owner 2026-10-12). */
         const val MAX_FADE_MS = 5000
 
-        fun byName(s: String?): Transition? = values().firstOrNull { it.name.equals(s, ignoreCase = true) }
+        fun byName(s: String?): Transition? =
+            values().firstOrNull { it.name.equals(RETIRED[s?.lowercase()] ?: s, ignoreCase = true) }
+
+        /** Retired names still sent by older peers, presets and automations (owner 2026-11-28: 'Wave sucks'). */
+        private val RETIRED = mapOf("wave" to "sweep")
 
         /** Clamped to the range the UI and the renderer assume. */
         fun clamp(ms: Int): Int = ms.coerceIn(0, MAX_FADE_MS)

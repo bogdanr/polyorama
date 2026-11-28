@@ -11,10 +11,10 @@
 const SHAPES_BASE = new URL('../../shapes/', import.meta.url).href
 
 export const SHAPES = [
-  ['breathe', 'Breathe', 15], ['drift', 'Drift', 15], ['candle', 'Candle', 20], ['caustics', 'Caustics', 20],
+  ['breathe', 'Breathe', 15], ['drift', 'Drift', 15],
   ['aurora', 'Aurora', 20], ['rays', 'Rays', 20], ['leaves', 'Leaves', 20], ['fire', 'Fire', 30],
   ['lava', 'Lava lamp', 20], ['nebula', 'Nebula', 15], ['disco', 'Disco', 20], ['kaleido', 'Kaleidoscope', 20],
-  ['glass', 'Stained glass', 10], ['fireflies', 'Fireflies', 20], ['warp', 'Warp', 30], ['laser', 'Laser scan', 30],
+  ['glass', 'Stained glass', 10], ['fireflies', 'Fireflies', 20], ['warp', 'Warp', 30],
   ['crt', 'CRT', 20],
 ].map(([id, name, fps]) => ({ id, name, fps }))
 

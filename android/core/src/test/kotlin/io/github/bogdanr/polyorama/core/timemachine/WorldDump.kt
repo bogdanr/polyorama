@@ -161,7 +161,15 @@ class PuppetDump {
             io.github.bogdanr.polyorama.core.timemachine.art.Tyrant, io.github.bogdanr.polyorama.core.timemachine.art.Sauropod,
             io.github.bogdanr.polyorama.core.timemachine.art.Triceratops, io.github.bogdanr.polyorama.core.timemachine.art.Pterosaur,
             io.github.bogdanr.polyorama.core.timemachine.art.Mammoth, io.github.bogdanr.polyorama.core.timemachine.art.Donkey,
-            io.github.bogdanr.polyorama.core.timemachine.art.Rider, io.github.bogdanr.polyorama.core.timemachine.art.Felucca)
+            io.github.bogdanr.polyorama.core.timemachine.art.Rider, io.github.bogdanr.polyorama.core.timemachine.art.Felucca,
+            io.github.bogdanr.polyorama.core.timemachine.art.Wolf, io.github.bogdanr.polyorama.core.timemachine.art.RestingWolf,
+            io.github.bogdanr.polyorama.core.timemachine.art.Hunter, io.github.bogdanr.polyorama.core.timemachine.art.Gatherer,
+            io.github.bogdanr.polyorama.core.timemachine.art.RockPainter, io.github.bogdanr.polyorama.core.timemachine.art.TorchChild,
+            io.github.bogdanr.polyorama.core.timemachine.art.Storyteller, io.github.bogdanr.polyorama.core.timemachine.art.Knapper,
+            io.github.bogdanr.polyorama.core.timemachine.art.Listener, io.github.bogdanr.polyorama.core.timemachine.art.Campfire,
+            io.github.bogdanr.polyorama.core.timemachine.art.AurochsCow, io.github.bogdanr.polyorama.core.timemachine.art.Dugout,
+            io.github.bogdanr.polyorama.core.timemachine.art.ToolRack, io.github.bogdanr.polyorama.core.timemachine.art.NightWalk)
+        .filter { only == null || only == "stone" && it.name !in setOf("tyrant", "sauropod", "triceratops", "pterosaur", "mammoth", "donkey", "rider", "felucca") || only != "stone" }
         val pose = io.github.bogdanr.polyorama.core.timemachine.art.Puppet.Pose()
         for (p in puppets) {
             // every pose fills, every part has a body, and a walking puppet's parts stay near it
@@ -221,6 +229,8 @@ class RoomShot {
     private val era = System.getProperty("tm.era") ?: "castle"
     private val walls = (System.getProperty("tm.walls") ?: "4").toInt()
     private val tSec = (System.getProperty("tm.seed") ?: "120").toDouble()
+    /** Walls to turn the room by (0.5 = the strip's middle, where the hero is, in the middle of a wall). */
+    private val turn = (System.getProperty("tm.turn") ?: "0").toDouble()
 
     private fun smooth(a: Double, b: Double, x: Double): Double { val t = ((x - a) / (b - a)).coerceIn(0.0, 1.0); return t * t * (3 - 2 * t) }
     private fun r(c: Int) = ((c ushr 16) and 255) / 255.0
@@ -244,18 +254,29 @@ class RoomShot {
         val sky = world.sky
         val row = BufferedImage(W * walls / 2, H / 2, BufferedImage.TYPE_INT_RGB)
         for (wall in 0 until walls) {
-            val x0 = wall * wallH
+            val x0 = (wall + turn) * wallH
             // the layers, painted as the wall paints them
             val pics = world.layers.indices.map { i ->
                 val ph = Math.round(H * world.layers[i].detail).toInt()
                 val s = Slice(x0 - margin * wallH, (1 + 2 * margin) * wallH, totalH, Math.round((1 + 2 * margin) * wallH * ph).toInt(), ph, 7L + TimeMachine.ERAS.indexOf(world.era) * 1000L)
                 AwtPainter(s.pxW, s.pxH).also { world.paint(i, it, s) }.image
             }
+            // bilinear, as the wall's GL_LINEAR (premultiplied, so edges do not darken)
             fun sample(i: Int, xh: Double, y: Double): Int {
                 val img = pics[i]
-                val px = ((xh - (x0 - margin * wallH)) / ((1 + 2 * margin) * wallH) * img.width).toInt().coerceIn(0, img.width - 1)
-                val py = ((1 - y) * img.height).toInt().coerceIn(0, img.height - 1)
-                return img.getRGB(px, py)
+                val fx = (xh - (x0 - margin * wallH)) / ((1 + 2 * margin) * wallH) * img.width - 0.5
+                val fy = (1 - y) * img.height - 0.5
+                val ix = Math.floor(fx).toInt(); val iy = Math.floor(fy).toInt()
+                val tx = fx - ix; val ty = fy - iy
+                val acc = DoubleArray(4)
+                for ((dx, dy, wgt) in listOf(Triple(0, 0, (1 - tx) * (1 - ty)), Triple(1, 0, tx * (1 - ty)), Triple(0, 1, (1 - tx) * ty), Triple(1, 1, tx * ty))) {
+                    val c = img.getRGB((ix + dx).coerceIn(0, img.width - 1), (iy + dy).coerceIn(0, img.height - 1))
+                    val a = (c ushr 24) / 255.0
+                    acc[0] += a * wgt; acc[1] += ((c ushr 16) and 255) * a * wgt; acc[2] += ((c ushr 8) and 255) * a * wgt; acc[3] += (c and 255) * a * wgt
+                }
+                if (acc[0] <= 1e-6) return 0
+                fun ch(v: Double) = (v / acc[0]).toInt().coerceIn(0, 255)
+                return ((acc[0] * 255).toInt().coerceIn(0, 255) shl 24) or (ch(acc[1]) shl 16) or (ch(acc[2]) shl 8) or ch(acc[3])
             }
             val heroH = totalH / 2
             val sunX = heroH + sky.sunAt * totalH
@@ -322,15 +343,22 @@ class RoomShot {
                     wat[0] += r(sky.glow) * road; wat[1] += g(sky.glow) * road; wat[2] += b(sky.glow) * road
                     // the reflection (plate.glsl)
                     val ym = 2 * sky.waterFar - y
-                    val rip = (noise(xh * 3.0, y * 220.0, 11) - 0.5) * 0.010 * (0.4 + dpt) * wallH
+                    val rip = (noise(xh * 1.3 + 7.0, y * 38.0, 11) - 0.5) * 0.004 * (0.5 + dpt) * wallH
+                    val streak = smooth(0.25, 0.70, noise(xh * 0.9, y * 70.0, 12))
                     val refl = DoubleArray(3); var ra = 0.0
-                    for (i in 2 downTo 0) {
-                        val c = sample(i, xh + rip, ym); val a = (c ushr 24) / 255.0
-                        val keep = 1 - ra
-                        refl[0] += r(c) * a * keep; refl[1] += g(c) * a * keep; refl[2] += b(c) * a * keep
-                        ra = 1 - (1 - ra) * (1 - a)
+                    for (tap in 0..1) {
+                        val yy = ym + tap * 0.012 * (0.3 + dpt)
+                        var ta = 0.0; val tr = DoubleArray(3)
+                        for (i in 2 downTo 0) {
+                            val c = sample(i, xh + rip, yy); val a = (c ushr 24) / 255.0
+                            val keep = 1 - ta
+                            tr[0] += r(c) * a * keep; tr[1] += g(c) * a * keep; tr[2] += b(c) * a * keep
+                            ta = 1 - (1 - ta) * (1 - a)
+                        }
+                        for (q in 0..2) refl[q] += tr[q] * 0.5
+                        ra += ta * 0.5
                     }
-                    val rk = 0.75 * (1 - 0.55 * dpt)
+                    val rk = 0.75 * (1 - 0.55 * dpt) * (0.55 + 0.45 * streak)
                     for (q in 0..2) { val m = wat[q] + (refl[q] * 0.78 + wat[q] * 0.12 - wat[q]) * ra; wat[q] += (m - wat[q]) * rk }
                     val k = smooth(sky.waterFar, sky.waterFar - 0.004, y)
                     for (q in 0..2) col[q] += (wat[q] - col[q]) * k
@@ -351,12 +379,13 @@ class RoomShot {
                     val pz = Puppet.Pose()
                     a.role.puppet.pose(a.phase, a.t, a.mood, pz)
                     val sc = (a.role.size / a.role.puppet.height * H).toFloat()
-                    val dirX = if (a.role.speed < 0) -1f else 1f
+                    val dirX = a.role.dir.toFloat()
                     val layer = AwtPainter(W, H)
+                    val lp: io.github.bogdanr.polyorama.core.timemachine.art.Painter = world.beasts?.on(layer) ?: layer
                     val ox = ((x - x0) / wallH * W).toFloat(); val oy = ((1 - a.y) * H).toFloat()
                     for (i in 0 until pz.n) {
                         val o = i * 6; val m = pz.m
-                        a.role.puppet.parts[pz.part[i]].paint(MappedPainter(layer, dirX * m[o] * sc, -m[o + 1] * sc, dirX * m[o + 2] * sc, -m[o + 3] * sc, ox + dirX * m[o + 4] * sc, oy - m[o + 5] * sc))
+                        a.role.puppet.parts[pz.part[i]].paint(MappedPainter(lp, dirX * m[o] * sc, -m[o + 1] * sc, dirX * m[o + 2] * sc, -m[o + 3] * sc, ox + dirX * m[o + 4] * sc, oy - m[o + 5] * sc))
                     }
                     val li = a.role.color; val hz = a.role.haze; val ha = a.role.hazeAmount; val al = a.alpha
                     val im = layer.image
@@ -393,6 +422,15 @@ class RoomShot {
             creatures(true)
             near(4)
             g2.dispose()
+            // the design system's budget: how much of the picture is noticeably lit (AGENTS.md: dark first)
+            var litPx = 0; var dark = 0
+            for (py in 0 until H) for (px in 0 until W) {
+                val c = img.getRGB(px, py)
+                val l = 0.2126 * r(c) + 0.7152 * g(c) + 0.0722 * b(c)
+                if (l > 0.16) litPx++
+                if (l < 0.06) dark++
+            }
+            println("roomshot $era wall $wall: lit ${100 * litPx / (W * H)} %, near black ${100 * dark / (W * H)} %")
             ImageIO.write(img, "png", File(dir, "$era-shot-w$wall.png"))
             row.createGraphics().apply {
                 setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)

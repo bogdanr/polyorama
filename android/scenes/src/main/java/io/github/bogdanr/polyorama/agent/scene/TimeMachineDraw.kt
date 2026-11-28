@@ -350,7 +350,8 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
         if (sheet != null) set.jobs += painter.submit {
             try {
                 val bmp = Bitmap.createBitmap(sheet.width, sheet.height.coerceIn(8, 4096), Bitmap.Config.ARGB_8888)
-                sheet.paint(AndroidPainter(bmp))
+                val ap = AndroidPainter(bmp)
+                sheet.paint(wd.beasts?.on(ap) ?: ap)
                 set.sheetBitmap.getAndSet(bmp)?.recycle()
             } catch (t: Throwable) {
                 SceneHost.current.caught("time machine sheet", t)
@@ -501,7 +502,7 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
             x += totalH * Math.round((mid - x) / totalH)
             val scale = a.role.size / a.role.puppet.height
             if (abs(x - mid) > s.span * hpw / 2 * zoom + a.role.size * 4 + 0.3) return
-            val dir = if (a.role.speed < 0) -1.0 else 1.0
+            val dir = a.role.dir
             a.role.puppet.pose(a.phase, a.t, a.mood, pose)
             // the light on its own colours, and the air in front of it (the sheet is premultiplied)
             val c = a.role.color; val hz = a.role.haze; val ha = a.role.hazeAmount.toFloat()
@@ -603,6 +604,20 @@ void main() {
      * Where this picture is in the cabin: from the room when it is set up, else the pictures are
      * taken as a ring of walls around the viewer (a quarter turn apart up to four of them).
      */
+    /**
+     * The ceiling's and the floor's age (sky.glsl, ground.glsl know six: 0 dinosaurs, 1 ice, 2 egypt,
+     * 3 castle, 4 home, 5 future): the stone age's summer night has the castle's sky and grass,
+     * between the wars has home's.
+     */
+    private fun skyAge(e: TimeMachine.Era): Int = when (e) {
+        TimeMachine.Era.DINOSAURS -> 0
+        TimeMachine.Era.ICE -> 1
+        TimeMachine.Era.EGYPT -> 2
+        TimeMachine.Era.STONE, TimeMachine.Era.CASTLE -> 3
+        TimeMachine.Era.INTERWAR, TimeMachine.Era.HOME -> 4
+        TimeMachine.Era.FUTURE -> 5
+    }
+
     private fun cabin(s: SceneSnap): io.github.bogdanr.polyorama.core.room.Cabin.View = s.cabin ?: run {
         // a ceiling or a floor the room has not placed: straight above or below the eye, the front ahead
         when (s.surface) {
@@ -650,6 +665,8 @@ void main() {
         glUniform1f(loc(p, "u_strip"), s.total.toFloat())
         glUniform1f(loc(p, "u_alpha"), alpha)
         glUniform1f(loc(p, "u_bright"), bright)
+        val fw = wd.fireworks
+        glUniform2f(loc(p, "u_fw"), ((fw ?: 0.0) * s.total).toFloat(), if (fw != null) 1f else 0f)
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
 
         // who is about: behind the grove first
@@ -744,7 +761,7 @@ void main() {
             val el = kotlin.math.atan((sk.sunY - sk.horizon) * Design.H / Design.W / 0.7)
             glUniform3f(loc(p, "u_sunDir"), (sin(az) * cos(el)).toFloat(), sin(el).toFloat(), (cos(az) * cos(el)).toFloat())
             glUniform1f(loc(p, "u_stars"), sk.stars.toFloat())
-            glUniform1f(loc(p, "u_era"), era.toFloat())
+            glUniform1f(loc(p, "u_era"), skyAge(TimeMachine.ERAS[era]).toFloat())
             glUniform1f(loc(p, "u_alpha"), a.toFloat())
             glUniform1f(loc(p, "u_bright"), bright)
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
@@ -821,8 +838,10 @@ void main() {
     private fun eraName(era: Int, lang: String) = words(lang).getString(when (TimeMachine.ERAS[era]) {
         TimeMachine.Era.DINOSAURS -> R.string.tm_era_dinosaurs
         TimeMachine.Era.ICE -> R.string.tm_era_ice
+        TimeMachine.Era.STONE -> R.string.tm_era_stone
         TimeMachine.Era.EGYPT -> R.string.tm_era_egypt
         TimeMachine.Era.CASTLE -> R.string.tm_era_castle
+        TimeMachine.Era.INTERWAR -> R.string.tm_era_interwar
         TimeMachine.Era.HOME -> R.string.tm_era_home
         TimeMachine.Era.FUTURE -> R.string.tm_era_future
     })

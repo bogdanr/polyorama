@@ -34,7 +34,17 @@ class Role(
     val every: Double = 0.0, val reach: Double = 0.0,
     /** Flyers: how much they rise and fall as they go (1 = a bird; a boat barely does). */
     val sway: Double = 1.0,
-)
+    /**
+     * Heights added to [start] (2026-11-28, the stone age's camp): a group that stands together
+     * (a fire and the people round it) keeps its spacing in any room, whatever its size.
+     */
+    val shift: Double = 0.0,
+    /** It faces the other way (a puppet faces +x): someone sitting on the far side of a fire. */
+    val flip: Boolean = false,
+) {
+    /** Which way it faces along the room: +1 = +x. */
+    val dir: Double get() = (if (speed < 0) -1.0 else 1.0) * (if (flip) -1.0 else 1.0)
+}
 
 /** Where in the picture a creature goes: behind the grove in the sky or on the far shore, or in front of the grove. */
 enum class Lane { SKY, SHORE, NEAR }
@@ -61,7 +71,7 @@ object Stage {
             val walks = r.puppet.stride > 0
             if (r.every <= 0) {
                 val travelled = r.speed * t
-                val x = wrap(r.start * s.totalH + travelled, s.totalH)
+                val x = wrap(r.start * s.totalH + r.shift + travelled, s.totalH)
                 if (walks) {
                     // now and then it stops walking to look around (the phase rests with it: no sliding feet)
                     out += Actor(r, x, world.ground(r.lane, s, x), abs(travelled) / (r.puppet.stride * scale), t + i * 7.3,

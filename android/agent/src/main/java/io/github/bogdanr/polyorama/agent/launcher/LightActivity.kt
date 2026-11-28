@@ -47,6 +47,7 @@ class LightActivity : Activity() {
 
     /** The palette the on-wall menu offers (rgb; HA can also set a colour temperature). */
     private val palette = listOf(
+        R.string.color_white to 0xFFFFFF, // the default: the most light the panel gives
         R.string.color_warm to 0xFFB54A,
         R.string.color_candle to 0xFF9A3C,
         R.string.color_daylight to 0xFFF2E6C8.toInt(),
@@ -98,16 +99,13 @@ class LightActivity : Activity() {
 
     private fun maskName(id: String): String = when (Masks.byId(id)?.id ?: Masks.DEFAULT) {
         "wash" -> getString(R.string.mask_wash)
-        "beam" -> getString(R.string.mask_beam)
         "panel" -> getString(R.string.mask_panel)
-        "honeycomb" -> getString(R.string.mask_honeycomb)
-        Masks.DEFAULT -> getString(R.string.mask_glow)
-        else -> Masks.byId(id)?.name ?: getString(R.string.mask_glow) // animated shapes: catalogue name
+        Masks.DEFAULT -> getString(R.string.mask_flood)
+        else -> Masks.byId(id)?.name ?: getString(R.string.mask_flood) // animated shapes: catalogue name
     }
 
     private fun transName(t: Transition): String = when (t) {
         Transition.SWEEP -> getString(R.string.trans_sweep)
-        Transition.WAVE -> getString(R.string.trans_wave)
         else -> getString(R.string.trans_fade)
     }
 
@@ -176,7 +174,7 @@ class LightActivity : Activity() {
 
     private inner class ListView(ctx: Context) : View(ctx) {
         var sel = 0
-        private val accent get() = Design.accent(prefs.wall)
+        private val accent get() = Design.wall(prefs.wall)
         private val pTitle = paint(Design.TITLE, Design.TEXT, "sans-serif-light")
         private val pLabel = paint(Design.LABEL, Design.DIM, "sans-serif-light")
         private val pValue = paint(Design.LABEL, Design.DIM, "sans-serif", Paint.Align.RIGHT)

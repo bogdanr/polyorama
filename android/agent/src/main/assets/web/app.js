@@ -8,7 +8,7 @@ import { html, render, useState, useEffect, useRef, useCallback } from './vendor
 import { t, pickLang, setLang, setStr, LANG } from './app/core/i18n.js'
 import { api, on, q, post, session, setSession, setSelf, setOnUnauthorized, SELF, authHeaders, setApiContext } from './app/core/api.js'
 import { isOffline, drafts, applyDraft, discardDraft, forgetRestricted } from './app/core/offline.js'
-import { Icon, Bars, accentVar } from './app/core/ui.js'
+import { Icon, Bars, accentVar, setWallColors } from './app/core/ui.js'
 import { Login } from './app/shell/login.js'
 import { normHistory } from './app/system/status.js'
 import { loadColls } from './app/library/photos.js'
@@ -91,7 +91,8 @@ function App() {
   const [needLogin, setNeedLogin] = useState(false)
   const [route, setRoute] = useState(parseRoute)
   const [info, setInfo] = useState(null)
-  const [cluster, setCluster] = useState(null)
+  const [cluster, setCluster0] = useState(null)
+  const setCluster = c => { if (c) setWallColors(c.colors); setCluster0(c) }
   const [rooms, setRooms] = useState(null)
   const [selectedRoom, setSelectedRoom] = useState(() => sessionStorage.getItem('polyorama.room') || '')
   const [moreOpen, setMoreOpen] = useState(false)

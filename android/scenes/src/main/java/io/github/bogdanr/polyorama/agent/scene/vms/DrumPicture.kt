@@ -246,7 +246,7 @@ class DrumPicture(private val c: VmsCanvas) {
             val x = g.cx(i)
             if (!d.pattern.accent(i)) c.rects.disc(x, ay, 2.6f * u, if (i == at) Design.TEXT else if (i % 4 == 0) Design.DIM else Design.FAINT)
             else if (!d.accents) c.rects.box(x, ay, cw, bar + 3f * u, 3f * u, struck, 3f * u)
-            else c.rects.box(x, ay, cw, bar, bar / 2, if (i == at) Design.mix(Design.TEXT, Design.BRIGHT, k) else Design.TEXT)
+            else c.rects.box(x, ay, cw, bar, bar / 2, if (i == at) Design.mix(Design.LIT, Design.BRIGHT, k) else Design.LIT)
         }
         if (at >= 0) {
             c.rects.box(g.cx(at), top - 4f * u, cw, 3.5f * u, 1.75f * u, Design.TEXT)

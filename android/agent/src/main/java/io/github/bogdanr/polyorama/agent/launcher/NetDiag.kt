@@ -257,7 +257,7 @@ class NetDiagView(ctx: Context) : View(ctx) {
         if (p != null && textA > 0f) {
             val (who, rest) = NetText.headline(context, p)
             val head = Design.mix(Design.DIM, Design.TEXT, 0.4f)
-            val wc = if (who != null) Design.accent(p.wall) else head
+            val wc = if (who != null) Design.wall(p.wall) else head
             val tw = (who?.let { pHead.measureText(it) } ?: 0f) + pHead.measureText(rest)
             var x = if (right) w - Design.SAFE - tw else Design.SAFE
             pHead.textAlign = Paint.Align.LEFT
@@ -289,7 +289,7 @@ class NetDiagView(ctx: Context) : View(ctx) {
         var breathing = false
         var x = x0
         for (w in order) {
-            val col = Design.accent(w)
+            val col = Design.wall(w)
             val st = if (w == s.selfWall) null else s.peers.firstOrNull { it.wall == w }?.state
             pDot.clearShadowLayer()
             when {
@@ -344,7 +344,7 @@ class NetDiagView(ctx: Context) : View(ctx) {
         if (p != null) {
             val (who, rest) = NetText.headline(context, p)
             if (who != null) {
-                pTitle.color = Design.accent(p.wall); pTitle.alpha = alpha
+                pTitle.color = Design.wall(p.wall); pTitle.alpha = alpha
                 c.drawText(who, tx, 112f, pTitle)
                 tx += pTitle.measureText(who)
             }
@@ -352,7 +352,7 @@ class NetDiagView(ctx: Context) : View(ctx) {
             c.drawText(rest, tx, 112f, pTitle)
         }
         pDot.style = Paint.Style.FILL
-        pDot.color = Design.withAlpha(if (p != null && p.wall != s.selfWall) Design.accent(p.wall) else m.accentSelf, a)
+        pDot.color = Design.withAlpha(if (p != null && p.wall != s.selfWall) Design.wall(p.wall) else m.accentSelf, a)
         c.drawRect(x, 132f, x + 56f, 136f, pDot)
         // This wall's number, as on the Status page: which card is on which wall.
         pBig.color = m.accentSelf; pBig.alpha = alpha
@@ -370,7 +370,7 @@ class NetDiagView(ctx: Context) : View(ctx) {
         val selfDown = s.self != SelfState.OK && s.self != SelfState.SLOW
         rows.forEachIndexed { i, w ->
             val y = 252f + i * 44f
-            val col = Design.accent(w)
+            val col = Design.wall(w)
             val pv = s.peers.firstOrNull { it.wall == w }
             val name = v.names[w]?.takeIf { it.isNotEmpty() }
             val gone = (w == s.selfWall && selfDown) || pv?.state == PeerState.SILENT || pv?.state == PeerState.LOST || (w != s.selfWall && selfDown)
@@ -418,7 +418,7 @@ class NetDiagView(ctx: Context) : View(ctx) {
         val recent = (s.open + v.recent).take(5)
         if (recent.isEmpty()) c.drawText(context.getString(R.string.net_full_none), col2, 496f, pV)
         recent.forEachIndexed { i, inc ->
-            pV.color = if (inc.open) Design.accent(if (inc.self) s.selfWall else inc.wall) else Design.TEXT; pV.alpha = alpha
+            pV.color = if (inc.open) Design.wall(if (inc.self) s.selfWall else inc.wall) else Design.TEXT; pV.alpha = alpha
             c.drawText(NetText.incident(context, inc, v.tz, m.showMs), col2, 496f + i * 40f, pV)
         }
         pV.color = Design.TEXT

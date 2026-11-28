@@ -24,8 +24,12 @@ object TimeMachine {
     enum class Era(val key: String, val year: Int) {
         DINOSAURS("dinosaurs", -66_000_000),
         ICE("ice", -20_000),
+        /** The stone age by a lake: the camp, the painted rock, the first temple (owner 2026-11-28). */
+        STONE("stone", -10_000),
         EGYPT("egypt", -2560),
         CASTLE("castle", 1350),
+        /** Between the wars: Bucharest, "little Paris" (owner 2026-11-28: the old home looked like 1940). */
+        INTERWAR("interwar", 1930),
         /** Today: [year] is not used, the wall's own year is. */
         HOME("home", 0),
         FUTURE("future", 2350);

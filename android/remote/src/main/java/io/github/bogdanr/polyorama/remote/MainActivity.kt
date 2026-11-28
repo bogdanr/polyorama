@@ -249,7 +249,7 @@ class MainActivity : Activity() {
     private fun followAccent() {
         if (!shell || !RoomModel.loaded) return
         val u = RoomModel.targetUnit()
-        val next = u?.let { T.parse(it.str("accent"), it.num("wall")) } ?: T.accent(0)
+        val next = u?.let { T.parse(it.str("accent"), it.num("wall")) } ?: T.wall(0)
         val from = T.PRIMARY
         if (!T.setPrimary(next)) return
         store.accent = T.PRIMARY

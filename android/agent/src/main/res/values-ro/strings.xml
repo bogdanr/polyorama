@@ -418,6 +418,7 @@
     <string name="light_plain">Lumină simplă</string>
     <string name="light_hint">▲▼ rând  ·  ◀▶ schimbă  ·  Back închide</string>
     <string name="light_fade_instant">Instantaneu</string>
+    <string name="color_white">Albă</string>
     <string name="color_warm">Caldă</string>
     <string name="color_candle">Lumânare</string>
     <string name="color_daylight">Lumina zilei</string>
@@ -425,14 +426,11 @@
     <string name="color_red">Roșu</string>
     <string name="color_green">Verde</string>
     <string name="color_blue">Albastru</string>
-    <string name="mask_glow">Aură</string>
+    <string name="mask_flood">Plină (tot cadrul)</string>
     <string name="mask_wash">Spălare</string>
-    <string name="mask_beam">Rază</string>
     <string name="mask_panel">Panou</string>
-    <string name="mask_honeycomb">Fagure</string>
     <string name="trans_fade">Estompare</string>
     <string name="trans_sweep">Baleiere</string>
-    <string name="trans_wave">Val</string>
 
     <!-- Acțiuni și efecte (planul web-ui W3). -->
     <string name="act_wake">Trezește</string>
@@ -578,7 +576,7 @@
     <string name="web_draft_fav">Favorit</string>
     <string name="web_draft_mood">Starea vizualizării</string>
     <string name="web_light_preview">Cum arată un perete cu aceste setări</string>
-    <string name="web_light_play">Redă intrarea</string>
+    <string name="web_light_play">Redă intrarea (aici și pe pereți)</string>
     <string name="web_light_preview_only">Niciun proiector nu răspunde: aceasta e o previzualizare. Proiectează lampa aici; aspectele comune (Soare, Lună) rămân ca ciorne. Aprinderea sau stingerea lămpii are nevoie de un proiector.</string>
     <string name="web_draft_settings">Setări</string>
     <string name="web_pg_plan3d">Plan 3D</string>
@@ -665,7 +663,9 @@
     <string name="cs_grp_unit">Proiector</string>
     <string name="cs_grp_picture">Imagine</string>
     <string name="cs_grp_geometry">Geometrie</string>
-    <string name="cs_grp_light">Lampă (Soarele și Luna ca lumină)</string>
+    <string name="cs_grp_light">Lumina camerei (și Soarele și Luna ca lumină)</string>
+    <string name="cs_light_edge">Lumina camerei: margine moale (%)</string>
+    <string name="cs_light_boost">Lumina camerei: imaginea cea mai luminoasă</string>
     <string name="cs_lamp_sun_style">Soarele ca lampă: stil</string>
     <string name="cs_lamp_moon_phase">Luna ca lampă: fază</string>
     <string name="cs_opt_lamp_sun_style_visible">Lumină vizibilă (cea mai luminoasă)</string>
@@ -717,6 +717,8 @@
     <string name="cs_opt_presence_on_resume">Lampa aprinsă, ca înainte</string>
     <string name="cs_opt_presence_on_light">Lampa aprinsă ca lumină</string>
     <string name="cs_presence_max_light">Pornește doar când camera e</string>
+    <string name="note_light_boost">Cât timp pereții sunt lumina camerei, proiectorul trece pe imaginea cea mai luminoasă (contrast maxim, alb rece); setările tale de imagine revin când se stinge lumina. O setare de imagine schimbată cât e aprinsă lumina rămâne cum ai pus-o.</string>
+    <string name="note_light_edge">Cât de lat se stinge lumina camerei la marginile cadrului, în procente din latura mai scurtă. 0 = margine tăiată, cea mai multă lumină; 3 = o margine moale care ascunde cadrul.</string>
     <string name="note_presence_max_light">Măsurat cu lampa stinsă de un Kinect (sau de camera proiectorului). Într-o cameră mai luminoasă, cine intră sau pornirea după o pană de curent lasă lampa stinsă; o tastă sau Home Assistant o aprind oricum.</string>
     <string name="cs_opt_presence_max_light_any">Orice lumină</string>
     <string name="cs_opt_presence_max_light_dim">Întuneric sau penumbră</string>
@@ -848,7 +850,11 @@
     <string name="adv_drag_hint">Trage o formă ca s-o muți. Trage punctele ei pe colțurile reale.</string>
     <string name="adv_none">Încă nu e nimic mapat pe această imagine. Adaugă o suprafață sau o cutie.</string>
     <string name="adv_tune">Colțurile imaginii</string>
-    <string name="adv_tune_hint">Trage cele 4 colțuri până când grila de pe perete stă dreaptă pe suprafața reală.</string>
+    <string name="adv_tune_hint">Trage cele 4 colțuri până când grila de pe perete stă dreaptă pe suprafața reală; săgețile de lângă fiecare colț îl mută cu un pixel sau doi (ține apăsat ca să continue).</string>
+    <string name="adv_nudge_3">Colțul din dreapta jos</string>
+    <string name="adv_nudge_2">Colțul din stânga jos</string>
+    <string name="adv_nudge_1">Colțul din dreapta sus</string>
+    <string name="adv_nudge_0">Colțul din stânga sus</string>
     <!-- Kinect lab (plan kinect-lab v1) -->
     <string name="kinect_title">Kinect</string>
     <string name="kinect_hint">Camerele de adâncime conectate la proiectoare. Imaginile rămân pe unitate și se văd aici doar după autentificare.</string>
@@ -2234,13 +2240,15 @@
     <string name="pj_position">Poziție</string>
     <string name="pj_picture">Imagine</string>
     <string name="pj_auto_align">Aliniere automată</string>
-    <string name="pj_aligning">Se măsoară… (cam 20 s)</string>
+    <string name="pj_aligning">Se măsoară…</string>
     <string name="pj_align_hint">Măsoară peretele și face imaginea cel mai mare dreptunghi drept pe care îl poate lumina proiectorul.</string>
     <string name="pj_align_kinect">Deocamdată are nevoie de Kinect; doar cu camera proiectorului după o calibrare unică.</string>
     <string name="pj_align_nocam">Proiectorul acesta nu are cameră.</string>
     <string name="pj_align_done">Imagine aliniată: %1$s</string>
     <string name="pj_align_done_cam">Imagine îndreptată de camera proiectorului</string>
+    <string name="pj_align_done_tilt">Laturile făcute verticale după senzorul de înclinare</string>
     <string name="pj_align_none">Nemăsurată încă. Alinierea automată o măsoară.</string>
+    <string name="pj_align_failed">Alinierea automată nu a putut măsura: %1$s</string>
     <string name="pj_level_room">Dreaptă după liniile camerei</string>
     <string name="pj_level_gravity">Dreaptă după gravitație</string>
     <string name="pj_align_applied">aliniată la %1$s</string>
@@ -2758,19 +2766,22 @@
     <string name="set_chroma_right">Ochiul drept, mm</string>
     <string name="set_chroma_green">Verde, mm</string>
     <string name="opt_chroma_ramp">Proba</string>
+    <string name="web_calibration_running">Rulează acum pe toți pereții. Alege o pagină:</string>
+    <string name="opt_chroma_soft">Margini moi</string>
+    <string name="opt_chroma_cloud">Nebuloasă</string>
     <string name="set_glasses_red_blue">Ochelari roșu-albaștri</string>
     <string name="set_glasses_red_blue_hint">Calibrare pe toți pereții: ce ochi are roșul, ce culori, cât de adânc</string>
     <string name="set_glasses_chroma">Ochelari ChromaDepth</string>
     <string name="set_glasses_chroma_hint">Calibrare pe toți pereții: cât mută fiecare lentilă culorile</string>
-    <string name="cs_glasses_eyes">Ochelari roșu-albaștri: lentila roșie</string>
+    <string name="cs_glasses_eyes">Lentila roșie e pe</string>
     <string name="cs_opt_glasses_eyes_red_left">Ochiul stâng</string>
     <string name="cs_opt_glasses_eyes_red_right">Ochiul drept</string>
-    <string name="cs_glasses_colour">Ochelari roșu-albaștri: cealaltă lentilă</string>
+    <string name="cs_glasses_colour">Cealaltă lentilă</string>
     <string name="cs_opt_glasses_colour_cyan">Cyan</string>
     <string name="cs_opt_glasses_colour_blue">Albastru</string>
     <string name="cs_opt_glasses_colour_green">Verde</string>
-    <string name="cs_glasses_red">Ochelari roșu-albaștri: imaginea roșie, %</string>
-    <string name="cs_glasses_other">Ochelari roșu-albaștri: cealaltă imagine, %</string>
+    <string name="cs_glasses_red">Luminozitatea imaginii roșii</string>
+    <string name="cs_glasses_other">Luminozitatea celeilalte imagini</string>
     <string name="cs_opt_glasses_red_20">20 %</string>
     <string name="cs_opt_glasses_red_30">30 %</string>
     <string name="cs_opt_glasses_red_40">40 %</string>
@@ -2785,10 +2796,18 @@
     <string name="cs_opt_glasses_other_60">60 %</string>
     <string name="cs_opt_glasses_other_80">80 %</string>
     <string name="cs_opt_glasses_other_100">100 %</string>
-    <string name="cs_chroma_left">ChromaDepth: ochiul stâng, mm</string>
-    <string name="cs_chroma_right">ChromaDepth: ochiul drept, mm</string>
-    <string name="cs_chroma_green">ChromaDepth: verde, mm</string>
-    <string name="note_chroma_shift">Găsit de calibrarea ChromaDepth: cât de mult vede fiecare ochi albastrul mutat față de roșu, în mm pe perete, privit de la 2,5 m</string>
+    <string name="cs_chroma_left">Deplasare ochiul stâng (mm)</string>
+    <string name="cs_chroma_right">Deplasare ochiul drept (mm)</string>
+    <string name="cs_chroma_green">Deplasarea verdelui (mm)</string>
+    <string name="sec_hint_chromadepth">Ochelari cu lentile transparente cu prisme, care transformă culoarea în adâncime: roșul vine în față, albastrul se duce în spate. Calibrarea măsoară cât de mult mută perechea ta culorile pentru fiecare ochi; scenele făcute pentru acești ochelari își iau culorile din aceste numere. Cât rulează calibrarea, o schimbare aici se vede imediat pe pereți.</string>
+    <string name="sec_hint_red_blue">Ochelari cu o lentilă roșie și una albastră sau cyan. Calibrarea află pe ce ochi e lentila roșie și cât de luminoasă poate fi imaginea fiecărui ochi până să se vadă prin cealaltă lentilă. Anaglyph și celelalte scene roșu-albastru desenează cu aceste valori.</string>
+    <string name="note_chroma_green">La fel pentru verde, prin ochiul care mută albastrul mai mult: spune unde stă verdele între roșul din față și albastrul din spate. Măsurat pe pagina Verde</string>
+    <string name="note_chroma_right">La fel pentru lentila dreaptă, măsurat pe pagina Ochiul drept</string>
+    <string name="note_chroma_left">Cât mută lentila stângă albastrul în lateral față de roșu, în mm pe perete privit de la 2,5 m (minus: spre stânga). Calibrarea o măsoară pe pagina Ochiul stâng</string>
+    <string name="note_glasses_other">Coboar-o dacă cealaltă imagine se vede slab prin lentila roșie</string>
+    <string name="note_glasses_red">Coboar-o dacă imaginea roșie se vede slab prin cealaltă lentilă</string>
+    <string name="note_glasses_colour">Culoarea lentilei care nu e roșie</string>
+    <string name="note_glasses_eyes">Ochiul care se uită prin lentila roșie</string>
     <string name="opt_adult">Adult</string>
     <string name="opt_child">Copil</string>
     <string name="scene_timemachine">Mașina timpului</string>
@@ -2797,8 +2816,10 @@
     <string name="set_timemachine_journey">Zbor</string>
     <string name="opt_tm_dinosaurs">Dinozauri</string>
     <string name="opt_tm_ice">Epoca de gheață</string>
+    <string name="opt_tm_stone">Epoca de piatră</string>
     <string name="opt_tm_egypt">Egiptul antic</string>
     <string name="opt_tm_castle">Evul Mediu</string>
+    <string name="opt_tm_interwar">Interbelic</string>
     <string name="opt_tm_home">Acasă</string>
     <string name="opt_tm_future">Viitorul</string>
     <string name="opt_tm_short">Scurt</string>

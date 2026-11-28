@@ -152,9 +152,9 @@ class KeystoneScreen(
     private fun renderHand() {
         board = Board(act, accent, onPreview = { i, x, y -> preview(i, x, y) }, onSave = { i, x, y -> saveCorner(i, x, y) })
         Net.get("/api/room") { r -> if (r != null && !closed) takeRoom(r) }
-        body.addView(K.text(act, "Drag a corner, or pick one and nudge it with the arrows. The walls show the alignment grid while this is open.",
+        body.addView(K.text(act, "Drag a corner, or nudge it with the small arrows beside it (hold to keep moving). The walls show the alignment grid while this is open.",
             T.CAPTION, T.TEXT2), K.margins(K.lp(), act, b = 10f))
-        body.addView(board, K.lp(h = T.dp(act, 200f)))
+        body.addView(board, K.lp(h = T.dp(act, 240f)))
         val pad = K.row(act).apply { gravity = Gravity.CENTER }
         fun nudge(g: Glyph, desc: String, dx: Int, dy: Int) = repeatButton(g, desc) { board.nudge(dx * NUDGE, dy * NUDGE) }
         pad.addView(nudge(Glyph.CHEVRON_LEFT, "Left", -1, 0))
@@ -289,7 +289,9 @@ class KeystoneScreen(
     /**
      * The projector's panel (16:9, with a margin: corners may go a little outside it) and the
      * picture's four corners on it. Touch picks the nearest corner and moves it by the finger's
-     * travel (not to the finger), so a small correction stays small.
+     * travel (not to the finger), so a small correction stays small. Beside each corner, on the
+     * picture's side, four small arrows nudge that corner one step, repeating while held (owner
+     * 2026-11-28: "buttons on the corners where I could do fine adjustments").
      */
     @SuppressLint("ViewConstructor")
     private class Board(
@@ -310,7 +312,60 @@ class KeystoneScreen(
         private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = accent; strokeWidth = T.dpf(ctx, 3f) }
         private val bg = K.surface(ctx, T.S2, T.R_MEDIUM)
 
+        private val padFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = T.alpha(accent, 0.28f) }
+        private val padOn = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = accent }
+        private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = T.TEXT }
+        /** The arrow being held: corner, dx, dy. */
+        private var held: Triple<Int, Int, Int>? = null
+        private val again = object : Runnable {
+            override fun run() { held?.let { (_, dx, dy) -> nudge(dx * NUDGE, dy * NUDGE); postDelayed(this, 70) } }
+        }
+
         init { background = bg; contentDescription = "The picture's corners" }
+
+        // One corner's arrow pad: a 3 × 3 grid (up, left, right, down) inside the picture, next to the corner.
+        private fun cell() = T.dpf(context, 21f)
+        private fun padOrigin(f: FloatArray, i: Int): FloatArray {
+            val c = cell(); val size = 3 * c; val off = T.dpf(context, 11f)
+            val x = sx(f, pts[i][0]); val y = sy(f, pts[i][1])
+            val right = i == 0 || i == 2   // pin order TL, TR, BL, BR: the pad sits toward the picture
+            val below = i == 0 || i == 1
+            return floatArrayOf(if (right) x + off else x - off - size, if (below) y + off else y - off - size)
+        }
+        private val dirs = listOf(Triple(1, 0, 0 to -1), Triple(0, 1, -1 to 0), Triple(2, 1, 1 to 0), Triple(1, 2, 0 to 1))
+
+        private fun arrowAt(f: FloatArray, px: Float, py: Float): Triple<Int, Int, Int>? {
+            val c = cell()
+            for (i in 0 until 4) {
+                val o = padOrigin(f, i)
+                for ((cx, cy, d) in dirs) {
+                    val l = o[0] + cx * c; val t = o[1] + cy * c
+                    if (px >= l && px < l + c && py >= t && py < t + c) return Triple(i, d.first, d.second)
+                }
+            }
+            return null
+        }
+
+        private fun drawPads(cv: Canvas, f: FloatArray) {
+            val c = cell(); val inset = T.dpf(context, 1.5f); val r = T.dpf(context, 5f)
+            for (i in 0 until 4) {
+                val o = padOrigin(f, i)
+                for ((cx, cy, d) in dirs) {
+                    val l = o[0] + cx * c + inset; val t = o[1] + cy * c + inset; val w = c - 2 * inset
+                    val on = held?.let { it.first == i && it.second == d.first && it.third == d.second } == true
+                    cv.drawRoundRect(l, t, l + w, t + w, r, r, if (on) padOn else padFill)
+                    val mx = l + w / 2; val my = t + w / 2; val a = w * 0.22f
+                    val tri = Path()
+                    when {
+                        d.second < 0 -> { tri.moveTo(mx, my - a); tri.lineTo(mx - a, my + a * 0.7f); tri.lineTo(mx + a, my + a * 0.7f) }
+                        d.second > 0 -> { tri.moveTo(mx, my + a); tri.lineTo(mx - a, my - a * 0.7f); tri.lineTo(mx + a, my - a * 0.7f) }
+                        d.first < 0 -> { tri.moveTo(mx - a, my); tri.lineTo(mx + a * 0.7f, my - a); tri.lineTo(mx + a * 0.7f, my + a) }
+                        else -> { tri.moveTo(mx + a, my); tri.lineTo(mx - a * 0.7f, my - a); tri.lineTo(mx - a * 0.7f, my + a) }
+                    }
+                    tri.close(); cv.drawPath(tri, arrowPaint)
+                }
+            }
+        }
 
         fun set(p: Array<DoubleArray>) { if (!dragging) { pts = p.map { it.clone() }.toTypedArray(); invalidate() } }
 
@@ -345,6 +400,7 @@ class KeystoneScreen(
             path.close()
             c.drawPath(path, fill)
             c.drawPath(path, line)
+            drawPads(c, f)
             for (i in 0 until 4) {
                 val x = sx(f, pts[i][0]); val y = sy(f, pts[i][1])
                 c.drawCircle(x, y, T.dpf(context, if (i == sel) 7f else 5f), dot)
@@ -358,6 +414,12 @@ class KeystoneScreen(
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     parent?.requestDisallowInterceptTouchEvent(true)
+                    arrowAt(f, e.x, e.y)?.let { a ->
+                        sel = a.first; held = a
+                        nudge(a.second * NUDGE, a.third * NUDGE)
+                        postDelayed(again, 400)
+                        return true
+                    }
                     sel = (0 until 4).minByOrNull { i ->
                         val dx = sx(f, pts[i][0]) - e.x; val dy = sy(f, pts[i][1]) - e.y; dx * dx + dy * dy
                     } ?: 0
@@ -365,6 +427,7 @@ class KeystoneScreen(
                     invalidate()
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    if (held != null) return true
                     val p = pts[sel]
                     p[0] = (p[0] + (e.x - lastX) / f[2]).coerceIn(-0.5, 1.5)
                     p[1] = (p[1] + (e.y - lastY) / f[3]).coerceIn(-0.5, 1.5)
@@ -373,6 +436,11 @@ class KeystoneScreen(
                     onPreview(sel, p[0], p[1])
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (held != null) {
+                        held = null; removeCallbacks(again); invalidate()
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                        return true
+                    }
                     dragging = false
                     parent?.requestDisallowInterceptTouchEvent(false)
                     onSave(sel, pts[sel][0], pts[sel][1])

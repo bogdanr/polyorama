@@ -89,14 +89,22 @@ void main() {
         wat += u_glowCol * exp(-sx * sx / (0.006 + 0.05 * dpt * dpt)) * 0.22;
         // the far shore, the hills and what stands on them upside down in the water (plan time-machine v3),
         // broken by ripples into streaks, darker and fading towards the room
+        // (2026-11-28: a gentle sway and rows of calm and rippled water, not a zigzag; two taps down the
+        // mirrored line stretch the lights into streaks, as lights on water at night are)
         float ym = 2.0 * u_water.x - y;
-        float rip = (vnoise(vec2(xh * 3.0, y * 220.0)) - 0.5) * 0.010 * (0.4 + dpt);
-        vec4 r2 = layer(u_l2, xs + rip, ym);
-        vec4 r1 = layer(u_l1, xs + rip, ym);
-        vec4 r0 = layer(u_l0, xs + rip, ym);
-        vec3 refl = r2.rgb + (r1.rgb + r0.rgb * (1.0 - r1.a)) * (1.0 - r2.a);
-        float ra = 1.0 - (1.0 - r2.a) * (1.0 - r1.a) * (1.0 - r0.a);
-        wat = mix(wat, mix(wat, refl * 0.78 + wat * 0.12, ra), 0.75 * (1.0 - 0.55 * dpt));
+        float rip = (vnoise(vec2(xh * 1.3 + 7.0, y * 38.0)) - 0.5) * 0.004 * (0.5 + dpt);
+        float streak = smoothstep(0.25, 0.70, vnoise(vec2(xh * 0.9, y * 70.0)));
+        vec3 refl = vec3(0.0);
+        float ra = 0.0;
+        for (int tap = 0; tap < 2; tap++) {
+            float yy = ym + float(tap) * 0.012 * (0.3 + dpt);
+            vec4 r2 = layer(u_l2, xs + rip, yy);
+            vec4 r1 = layer(u_l1, xs + rip, yy);
+            vec4 r0 = layer(u_l0, xs + rip, yy);
+            refl += 0.5 * (r2.rgb + (r1.rgb + r0.rgb * (1.0 - r1.a)) * (1.0 - r2.a));
+            ra += 0.5 * (1.0 - (1.0 - r2.a) * (1.0 - r1.a) * (1.0 - r0.a));
+        }
+        wat = mix(wat, mix(wat, refl * 0.78 + wat * 0.12, ra), 0.75 * (1.0 - 0.55 * dpt) * (0.55 + 0.45 * streak));
         col = mix(col, wat, smoothstep(u_water.x, u_water.x - 0.004, y));
     }
 

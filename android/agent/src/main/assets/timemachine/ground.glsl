@@ -48,7 +48,8 @@ void main() {
     vec2 g = d.xz / max(-d.y, 0.08) * u_wall.x;
     // the light that falls on it: the sky's, warmer towards the sun (no direction straight down)
     float sunward = dot(normalize(d.xz + 1e-4), normalize(u_sunDir.xz + 1e-4)) * min(1.0, length(d.xz) * 3.0);
-    vec3 light = mix(vec3(0.85), mix(u_skyLow, u_glowCol, 0.4) * 1.3, 0.35) * (1.0 + 0.12 * sunward);
+    // by night (2026-11-28, Polyorama is light on black): the ground under the moon, dim and cool
+    vec3 light = vec3(0.16, 0.19, 0.27) * (1.0 + 0.25 * sunward);
     vec2 sunXZ = normalize(u_sunDir.xz + 1e-4);
     float era = u_era;
     vec3 col;
@@ -89,7 +90,7 @@ void main() {
         float glint = step(0.975, r.x) * exp(-dot(f, f) * 50.0) * face;
         float ph = fract(r.y + u_time * (0.07 + 0.07 * r.z));
         col += vec3(0.95, 0.97, 1.0) * glint * smoothstep(0.0, 0.5, ph) * smoothstep(1.0, 0.5, ph) * 1.2;
-        light = mix(light, vec3(0.80, 0.85, 1.0), 0.5);
+        light = mix(light, vec3(0.20, 0.24, 0.34), 0.5);
     } else if (era < 2.5) {
         // Egypt: sand in wind ripples (a gentle face and a steep one), grains, and a drift running over it
         vec2 w = rot(-0.25) * g;
@@ -114,7 +115,7 @@ void main() {
             col = mix(col, flower, petal * 0.9);
             col *= light * 1.25;
         } else {
-            col *= mix(light, vec3(0.55, 0.70, 1.0), 0.6) * 1.2;
+            col *= mix(light, vec3(0.10, 0.14, 0.24), 0.6) * 1.2;
             // fireflies drifting just above the lawn, each glowing up and down slowly
             vec3 dc = roomRay(vec2(0.5));
             vec2 mid = dc.xz / max(-dc.y, 0.08) * u_wall.x;

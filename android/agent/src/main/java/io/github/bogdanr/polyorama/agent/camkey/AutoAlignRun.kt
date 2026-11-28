@@ -14,8 +14,8 @@ import io.github.bogdanr.polyorama.agent.TvSystem
 /**
  * "Auto align" (web, phone app, projector menu): measure the wall, find the room's horizontal, put the
  * largest level rectangle on it as the whole-picture alignment (one edit = one history entry; the
- * projector's keystone follows it). Kinect-assisted for now (plan camera-keystone-focus CK8); the
- * projector camera alone after its one-time calibration (CK4).
+ * projector's keystone follows it). The projector's own camera first where it has one (owner
+ * 2026-11-28); the Kinect (plan camera-keystone-focus CK8) when the camera can't measure or isn't there.
  */
 object AutoAlignRun {
     /** The last run's answer (kept in a file: the card shows it after a restart too). */
@@ -37,11 +37,39 @@ object AutoAlignRun {
         running = true
         try {
             val t0 = System.currentTimeMillis()
-            if (!svc.kinect.present) return factory(svc, apply, who, t0).let { if (apply || Json.write(it).contains("\"error\":\"")) done(it) else it }
+            fun failed(o: Json.Obj) = Json.write(o).contains("\"error\":\"")
+            // The projector's own camera goes first where it has one (owner 2026-11-28: "the built in camera
+            // should have priority on keystone and focus corrections"): it sees its own picture wherever the
+            // projector points, while a Kinect may be aimed elsewhere (p3 2026-11-28: tilted 22° down, it saw
+            // 25 of the 40 dots and could name none, so Auto align changed nothing). The Kinect is the
+            // fallback when the camera can't measure, and the only way on a wall without the camera keystone.
+            // Applying on a plain wall: the tilt sensor's sides-vertical corners at once, no pattern (owner
+            // 2026-11-28: "Trebuie să dureze 1 secundă ... în 0.1 s alinierea cu senzorul de înclinare și apoi
+            // să verifici cu camera"; the camera, then the Kinect, then the sensor took ~45 s and three sets of
+            // flashes on p3). Then one short camera pass in the background adds the sideways angle when it can
+            // measure it. Measuring only (the 3D plan's sideways angle) keeps the cameras first.
+            if (apply && svc.room.tiltAngles() != null) {
+                val o = verticals(svc, true, who, t0, null)
+                if (!failed(o)) {
+                    done(o)
+                    // No vendor camera run after it (owner 2026-11-28: its flash and its seconds were the problem);
+                    // the check with our own dots and the projector camera's factory calibration comes next.
+                    return o
+                }
+            }
+            var cameraWhy: String? = null
+            if (FactoryKeystone.present(svc)) {
+                val o = factory(svc, apply, who, t0)
+                if (!failed(o)) return if (apply) done(o) else o
+                cameraWhy = o["error"]?.toString()
+                if (!svc.kinect.present) return done(verticals(svc, apply, who, t0, "the projector camera: $cameraWhy"))
+                AgentLog.add("auto align: the projector camera could not measure ($cameraWhy): trying the Kinect")
+            }
+            fun kinectFailed(why: String) = done(verticals(svc, apply, who, t0, (cameraWhy?.let { "the projector camera: $it; " } ?: "") + "the Kinect: $why"))
             val cap = KinectRun.run(svc, 150)
-            Json.write(cap).let { if (it.contains("\"error\":\"")) return done(cap) }
-            val c = KinectRun.last ?: return done(Json.obj("error" to "no capture"))
-            if (c.dots.size < 12) return done(Json.obj("error" to "only ${c.dots.size} dots on the wall"))
+            if (failed(cap)) return kinectFailed(cap["error"]?.toString() ?: "capture failed")
+            val c = KinectRun.last ?: return kinectFailed("no capture")
+            if (c.dots.size < 12) return kinectFailed("it placed only ${c.dots.size} of the pattern's dots: is the whole picture in its view?")
             val wall = AutoAlign.onPlane(c.dots.map { it.second })
             val f = AutoAlign.frame(wall)
             // The room's lines above the picture (the projector camera's lit frame).
@@ -61,7 +89,7 @@ object AutoAlignRun {
             val ref = RoomLines.reference(lines)
             val ks = ProjectorKeystone.quad(ProjectorKeystone.current()).map { Pair(it.x, it.y) }
             val r = AutoAlign.solve(c.dots.map { it.first }, wall, c.w, c.h, ks, refDeg = ref ?: 0.0)
-                ?: return done(Json.obj("error" to "could not solve the picture"))
+                ?: return kinectFailed("could not solve the picture")
             var applied: String? = null
             if (apply) {
                 // "Yours": the alignment before the first auto align (or one changed by hand since the last).
@@ -70,7 +98,7 @@ object AutoAlignRun {
                 if (cur != null && (quadFile(svc, MANUAL) == null || auto == null || !near(cur, auto))) saveQuad(svc, MANUAL, cur)
                 val e = svc.room.edit("corners", corners(svc, r.quad), null, who)
                 applied = e.error
-                if (applied == null) saveQuad(svc, AUTO, r.quad)
+                if (applied == null) { saveQuad(svc, AUTO, r.quad); takeOver(); svc.room.syncSoon() }
             }
             fun r3(v: Double) = Math.round(v * 1000) / 1000.0
             val out = Json.obj("ok" to (applied == null), "error" to applied, "applied" to (apply && applied == null),
@@ -89,6 +117,44 @@ object AutoAlignRun {
     }
 
     private fun done(o: Json.Obj): Json.Obj { mem = o; return o }
+
+    /**
+     * After the sides-vertical corners: the projector's camera once (its pattern ~1.5 s; a run that can't
+     * measure ends when the vendor does, not after the full wait), and with its sideways angle the corners
+     * square the top and bottom too. Nothing measured: the sensor's corners stay. [running] meanwhile, so
+     * the button says it is still measuring and no second run starts.
+     */
+    private fun refineLater(svc: AgentService, who: String) {
+        Thread({
+            synchronized(this) { // after run() has returned and let go
+                running = true
+                try {
+                    val o = factory(svc, true, who, System.currentTimeMillis(), putBack = false)
+                    if (Json.write(o).contains("\"error\":\"")) {
+                        AgentLog.add("auto align: the camera check could not measure (${o["error"]}): the tilt sensor's corners stay")
+                        mem?.let { mem = it + Json.obj("camera_check" to o["error"]?.toString()) }
+                        mem?.let { m -> runCatching { java.io.File(svc.filesDir, FILE).writeText(Json.write(m)) } }
+                    } else done(o + Json.obj("camera_check" to "sideways angle added"))
+                } catch (e: Exception) {
+                    AgentLog.add("auto align: the camera check failed: ${e.message}")
+                } finally { running = false }
+            }
+        }, "align-camera-check").apply { isDaemon = true }.start()
+    }
+
+    /**
+     * An applied Auto align is this wall's alignment: the OEM auto keystone (the HY450's camera one, the
+     * HY300's tilt one) is turned off, or the agent leaves the projector's corners alone and the result
+     * never reaches the picture (p3 2026-11-28: `persist.sys.tpryxcrt` was 1, its own camera run gave up,
+     * and the corners stayed flat whatever was aligned).
+     */
+    private fun takeOver() {
+        val prop = if (io.github.bogdanr.polyorama.agent.Sys.H726) io.github.bogdanr.polyorama.agent.Hy450.AUTO_KEYSTONE else "persist.sys.tpryauto"
+        if (io.github.bogdanr.polyorama.agent.Sys.getprop(prop) != "1") return
+        if (io.github.bogdanr.polyorama.agent.Sys.H726) io.github.bogdanr.polyorama.agent.Hy450.setBoth(prop, false)
+        else io.github.bogdanr.polyorama.agent.Sys.setprop(prop, "0")
+        AgentLog.add("auto align: the projector's own auto keystone turned off (the alignment is ours now)")
+    }
 
     /**
      * Puts the corners back as they were before the vendor's run and sees that they stay: its service writes
@@ -165,10 +231,13 @@ object AutoAlignRun {
      *
      * [apply] false only measures (RA1): the corners are back as they were and no alignment is written.
      */
-    private fun factory(svc: AgentService, apply: Boolean, who: String, t0: Long): Json.Obj {
+    private fun factory(svc: AgentService, apply: Boolean, who: String, t0: Long, putBack: Boolean = true): Json.Obj {
         val before = ProjectorKeystone.current()
         val r = FactoryKeystone.run(svc)
-        restore(svc, before) // its own corners (sensor mixed in) never stay
+        // Its own corners (sensor mixed in) never stay. After Auto align's sensor corners the keystone sync
+        // puts the alignment back by itself ([putBack] false): restoring the corners from before the run
+        // fought it for 7 s on p3 ("did not settle back", 2026-11-28).
+        if (putBack) restore(svc, before)
         if (r.error != null) return Json.obj("error" to r.error)
         val duY = r.pitch ?: return Json.obj("error" to "the projector's camera could not measure the wall")
         val ceiling = runCatching { TvSystem.MIRRORS.getOrNull(TvSystem.getMirror()) }.getOrNull()?.endsWith("ceiling") == true
@@ -201,11 +270,45 @@ object AutoAlignRun {
         val auto = quadFile(svc, AUTO)
         if (cur != null && (quadFile(svc, MANUAL) == null || auto == null || !near(cur, auto))) saveQuad(svc, MANUAL, cur)
         val e = svc.room.edit("corners", corners(svc, quad), null, who)
-        if (e.error == null) { saveQuad(svc, AUTO, quad); saveQuad(svc, CAMERA, quad) }
+        if (e.error == null) { saveQuad(svc, AUTO, quad); saveQuad(svc, CAMERA, quad); takeOver(); svc.room.syncSoon() }
         val o2 = out(e.error == null, e.error, e.error == null)
         AgentLog.add("auto align (projector camera): ${e.error ?: "applied"}: $line, in ${System.currentTimeMillis() - t0} ms")
         runCatching { java.io.File(svc.filesDir, FILE).writeText(Json.write(o2)) }
         return o2
+    }
+
+    /**
+     * The last resort when no camera could measure the wall (owner 2026-11-28: "for keystone we only need
+     * left and right to be two parallel lines; that is the most important thing"): the tilt sensor alone
+     * makes the picture's left and right edges vertical. A panel edge lands vertical on a vertical surface
+     * when the plane of its rays holds the vertical, and that depends only on gravity and the lens, not on
+     * the wall: so it holds across a corner, a fold or several planes, where the dots disagree (p3: the
+     * vendor gave up with "NearStatus_noCamImg", the Kinect saw half the pattern). The sideways angle is not
+     * known, so the top and bottom edges may still slope a little. [why] = why the cameras failed (null:
+     * not tried, the fast path).
+     */
+    private fun verticals(svc: AgentService, apply: Boolean, who: String, t0: Long, why: String?): Json.Obj {
+        val tilt = svc.room.tiltAngles() ?: return Json.obj("error" to (why?.let { "$it; " } ?: "") + "the tilt sensor: not on a plain wall or no steady reading")
+        // The same corners the tilt auto keystone uses, already searched by the sync thread (memoised).
+        val quad = (svc.room.sidesVertical()
+            ?: listOf(Pt(0.0, 0.0), Pt(1.0, 0.0), Pt(1.0, 1.0), Pt(0.0, 1.0))).map { Pair(it.x, it.y) }
+        fun r3(v: Double) = Math.round(v * 1000) / 1000.0
+        var error: String? = null
+        val tq = System.currentTimeMillis()
+        if (apply) {
+            val cur = pin(svc)
+            val auto = quadFile(svc, AUTO)
+            if (cur != null && (quadFile(svc, MANUAL) == null || auto == null || !near(cur, auto))) saveQuad(svc, MANUAL, cur)
+            error = svc.room.edit("corners", corners(svc, quad), null, who).error
+            if (error == null) { saveQuad(svc, AUTO, quad); saveQuad(svc, CAMERA, quad); takeOver(); svc.room.syncSoon() }
+        }
+        val out = Json.obj("ok" to (error == null), "error" to error, "applied" to (apply && error == null), "source" to "tilt sensor",
+            "edges" to "left and right vertical", "cameras" to why, "pitch_deg" to r3(tilt.first), "roll_deg" to r3(tilt.second),
+            "quad" to quad.map { listOf(r3(it.first), r3(it.second)) }, "ms" to System.currentTimeMillis() - t0, "at" to System.currentTimeMillis())
+        AgentLog.add("auto align (tilt sensor, sides vertical): ${error ?: if (apply) "applied" else "measured"}: %.1f° up/down, %.1f° roll, corners %d ms, edit %d ms%s".format(
+            tilt.first, tilt.second, tq - t0, System.currentTimeMillis() - tq, why?.let { "; cameras: $it" } ?: ""))
+        if (apply) runCatching { java.io.File(svc.filesDir, FILE).writeText(Json.write(out)) }
+        return out
     }
 
     // ---- Yours vs auto ------------------------------------------------------------------------
@@ -249,7 +352,7 @@ object AutoAlignRun {
     fun measureForPlan(svc: AgentService, who: String): Json.Obj {
         fun no(why: String) = Json.obj("started" to false, "why" to why)
         unavailable(svc)?.let { return no(it) }
-        if (svc.kinect.present) return no("the Kinect measures this wall")
+        if (!FactoryKeystone.present(svc)) return no("the Kinect measures this wall")
         if (running || planRuns) return no("a measurement is running")
         if (!svc.lamp.lit) return no("the lamp is off")
         if (svc.room.tuningInUse()) return no("an alignment is open")

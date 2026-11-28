@@ -273,6 +273,8 @@ export const UI = {
   mirror: { icon: 'KEYSTONE' },
   autofocus: { icon: 'IDENTIFY', title: 'pj_autofocus', hint: 'note_autofocus' },
   keystone_off: { icon: 'KEYSTONE' },
+  light_edge: { icon: 'LAMP' },
+  light_boost: { icon: 'LAMP' },
   lamp_sun_style: { icon: 'SUN' },
   lamp_moon_phase: { icon: 'MOON' },
   pong_difficulty: { icon: 'PONG' },
@@ -292,6 +294,8 @@ export const label = d => has('cs_' + d.key) ? t('cs_' + d.key) : d.key
 export const optText = (d, o) => has(`cs_opt_${d.key}_${o}`) ? t(`cs_opt_${d.key}_${o}`) : has(`${d.key}_${o}`) ? t(`${d.key}_${o}`) : o
 export let ZONES = null
 export const zones = () => ZONES || (ZONES = (Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : []))
+/** The line under a section's heading (the 3D glasses sections), in the page's language. */
+export const secHint = s => has('sec_hint_' + s.id) ? t('sec_hint_' + s.id) : (s.hint || '')
 export const uiTitle = d => { const k = UI[d.key]?.title; return k && has(k) ? t(k) : label(d) }
 export const uiHint = d => { const k = UI[d.key]?.hint; return k && has(k) ? t(k) : d.note && has(d.note) ? t(d.note) : '' }
 
@@ -363,6 +367,37 @@ export function PictureCard({ defs, mode, onSet, flat = false }) {
         <${Seg} value=${ct.value} disabled=${ct.value == null} options=${['0', '1', '2'].map(o => [o, optText(ct, o)])} onChange=${v => run(() => onSet(ct, v))} /></div>`}
     </div>
   </${SettingCard}>`
+}
+
+// The 3D glasses sections and the scene that calibrates each (plan 3d-glasses v1).
+const CALIBRATION = { red_blue: 'stereo', chromadepth: 'chroma' }
+
+/**
+ * While a glasses calibration runs: which page the walls show, picked here (owner 2026-11-28: "zi-mi
+ * de unde selectez toate astea din interfața web"), and Stop. Nothing while it doesn't run.
+ */
+function CalibrationCard({ scene, toast }) {
+  const [now, setNow] = useState(null)
+  const load = useCallback(() => api('/api/scene').then(setNow).catch(() => {}), [])
+  useEffect(() => {
+    load()
+    const every = setInterval(load, 4000)
+    addEventListener('polyorama-settings', load)
+    return () => { clearInterval(every); removeEventListener('polyorama-settings', load) }
+  }, [load])
+  if (!now?.running || now.scene !== scene) return null
+  const page = (now.described || []).find(s => s.key === 'page')
+  if (!page) return null
+  const pick = async v => {
+    try { const r = await post('/api/scene?' + q({ if_scene: scene, page: v })); if (r?.error) throw new Error(r.error); load() }
+    catch (e) { toast(e.message, true) }
+  }
+  const stop = async () => { try { await post('/api/scene?stop=1'); load() } catch (e) { toast(e.message, true) } }
+  return html`<div class="calcard">
+    <div class="pslabel"><span>${page.name}</span><small>${t('web_calibration_running')}</small></div>
+    <div class="calpages">${page.shown.map(o => html`<button class=${'btn small' + (o === page.value ? ' primary' : '')}
+      aria-pressed=${o === page.value} onClick=${() => pick(o)}>${page.labels?.[o] || o}</button>`)}</div>
+    <button class="btn small" onClick=${stop}>${t('ux_stop')}</button></div>`
 }
 
 // Sections with a page of their own (System › Security, System › Projectors & rooms).
@@ -456,7 +491,12 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
     // 18+ (adult lock plan v3): the section is listed only while unlocked; its PIN goes first.
     if (s.id === 'adult') out.push(html`<${AdultPinCard} toast=${toast} Card=${SettingCard} />`, html`<${AdultNightCard} toast=${toast} Card=${SettingCard} cluster=${cluster} />`)
     for (const r of s.rows) {
-      if (r.kind === 'tool') { if (excludeKeys.includes(r.id)) continue; out.push(toolRow(tools.find(x => x.id === r.id) || r)); continue }
+      if (r.kind === 'tool') {
+        if (excludeKeys.includes(r.id)) continue
+        out.push(toolRow(tools.find(x => x.id === r.id) || r))
+        if (CALIBRATION[s.id]) out.push(html`<${CalibrationCard} scene=${CALIBRATION[s.id]} toast=${toast} />`)
+        continue
+      }
       const d = defFor(r)
       if (d && excludeKeys.includes(d.key)) continue
       if (!d) continue
@@ -480,7 +520,7 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
 
   if (flat && only) return html`<div class="psbody" style=${`--accent:${accent}`}>${!own ? html`<p class="muted">${t('ux_loading')}</p>`
     : tree.flatMap(c => c.sections).sort((a, b) => only.indexOf(a.id) - only.indexOf(b.id)).map(s => html`<section class="psgroup" key=${s.id}>
-      <h3>${FLAT_TITLE[s.id] ? t(FLAT_TITLE[s.id]) : s.label}</h3>${sectionRows(s)}</section>`)}</div>`
+      <h3>${FLAT_TITLE[s.id] ? t(FLAT_TITLE[s.id]) : s.label}</h3>${secHint(s) && html`<p class="pshint">${secHint(s)}</p>`}${sectionRows(s)}</section>`)}</div>`
 
   return html`
     ${!embedded && title && html`<div class="top"><h1>${title}</h1></div>`}
@@ -491,6 +531,7 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
       ${c.sections.filter(s => !find || (c.label + ' ' + s.label + ' ' + s.rows.map(r => { const d = defFor(r); return d ? uiTitle(d) : r.title || r.id }).join(' ')).toLocaleLowerCase().includes(find.toLocaleLowerCase())).map(s => html`
         <details class="settingsgroup" open=${!!only || !!find} key=${s.id}>
           <summary>${s.id === 'members' ? t('setup_rooms') : embedded && s.id === 'identity' ? t('setup_startup') : s.label}<span class="muted">${s.id === 'members' ? '' : s.rows.length || ''}</span></summary>
+          ${secHint(s) && html`<p class="sechint">${secHint(s)}</p>`}
           <div class="grid setgrid">${sectionRows(s)}</div></details>`)}`)}
 
     ${!only && html`<p class="muted" style="margin-top:28px;font-size:13px">${info?.app} · ${info?.version} · API v${info?.api_version}</p>`}`

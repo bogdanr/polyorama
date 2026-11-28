@@ -109,7 +109,7 @@ class ControllerActivity : Activity() {
     private fun attach(): PadLink? {
         link?.let { return it }
         val l = AgentService.instance?.pads ?: return null
-        l.lightRgb = Design.accent(prefs.wall) and 0xFFFFFF
+        l.lightRgb = Design.wall(prefs.wall) and 0xFFFFFF
         l.hold()
         link = l
         return l
@@ -218,7 +218,7 @@ class ControllerActivity : Activity() {
         private val tmp = FloatArray(3)
         private val p2 = FloatArray(2)
 
-        private val accent get() = Design.accent(prefs.wall)
+        private val accent get() = Design.wall(prefs.wall)
         private val accent2 get() = Design.accent(prefs.wall + 1)
         private val good = Design.accent(3)
 

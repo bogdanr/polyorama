@@ -258,10 +258,10 @@ The light source wears with every hour it burns, so a wall turns its lamp off wh
 
 A light has **on/off, colour, brightness, a shape and a transition**:
 
-- **Never a bare rectangle.** The light is rendered through a **shape** (a mask), so a warm glow, a feathered wash, a beam from the side, or a decorative pattern (stained glass, a window, a honeycomb) fills the wall instead of a flat panel. Simple shapes are generated on the GPU; decorative ones are small alpha images.
+- **A room light first.** The default shape, **flood**, lights the whole picture at full with only a soft band at its edges: the most light the projectors can put on the walls. Other shapes (a feathered wash, a panel, animated ones such as aurora, fire or stained glass) are generated on the GPU and span every wall of the room; a contributed shape can also be a small alpha image. The entrance is a fade or a **sweep** across the whole room, wall after wall.
 - **A scene can be a light.** Sun, Planets and a warm wash are tagged *light-capable*, so `light.turn_on` can play them — the same object, two entry points.
 - **One scene spans every wall.** There are no per-wall roles: a scene renders one shared world across however many projectors there are, using each wall's index and the total count. Adding a projector extends the world.
-- **A fade of 0–5 s** wraps light on/off and scene changes, so entering a room can fade in from the side or arrive as a wave rather than a hard switch.
+- **A fade of 0–5 s** wraps light on/off and scene changes, so entering a room can fade in or sweep across every wall rather than a hard switch.
 - **Configurable from both sides.** Home Assistant is the primary control; the wall's own Light menu writes the *same* state through the *same* endpoint, so the two can never disagree.
 
 ## Home Assistant

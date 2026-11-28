@@ -60,14 +60,14 @@ class VmsPicture {
         val u = c.m.stroke
         val s = 11f * u
         val on = focus == VmsFocus.Transport
-        val color = if (now.step >= 0) Design.BRIGHT else if (on) Design.TEXT else Design.DIM
+        val color = if (now.step >= 0) Design.BRIGHT else if (on) Design.LIT else Design.DIM
         c.line(x - s * 0.7f, y - s, x - s * 0.7f, y + s, 3.2f, color)
         c.line(x - s * 0.7f, y - s, x + s, y, 3.2f, color)
         c.line(x - s * 0.7f, y + s, x + s, y, 3.2f, color)
         if (on) c.rects.ring(x, y, s * 2.1f, 3f * u, Design.BRIGHT)
         val rx = x + s * 3.9f
         val rec = focus == VmsFocus.Record
-        if (vms.clock.recording) c.rects.disc(rx, y, s * 0.9f, Design.ALERT) else c.rects.ring(rx, y, s * 0.9f, 3f * u, if (rec) Design.TEXT else Design.DIM)
+        if (vms.clock.recording) c.rects.disc(rx, y, s * 0.9f, Design.ALERT) else c.rects.ring(rx, y, s * 0.9f, 3f * u, if (rec) Design.LIT else Design.DIM)
         if (rec) c.rects.ring(rx, y, s * 2.1f, 3f * u, Design.BRIGHT)
         val beat = if (now.step >= 0) (now.step.toLong() / 4 % 4).toInt() else -1
         for (b in 0..3) c.rects.disc(x + s * 7.2f + b * s * 1.5f, y, 3.2f * u, if (b == beat) Design.accent(if (vms.shown.machine == VmsMachine.DRUMS) 1 else 0) else Design.FAINT)

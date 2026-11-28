@@ -170,7 +170,7 @@ class RoomActivity : Activity() {
             val g = rs.geometry()
             val nums = rs.numbers()
             if (sel !in g.order) sel = g.order.firstOrNull()
-            pFill.color = Design.accent(nums[sel] ?: 0)
+            pFill.color = Design.wall(nums[sel] ?: 0)
             c.drawRect(left, 132f, left + 56f, 136f, pFill)
 
             // Fit the unfolded room in the board area, centred.
@@ -195,7 +195,7 @@ class RoomActivity : Activity() {
             }
             for (t in g.tiles) {
                 val u = t.spot.unitId
-                val col = Design.accent(nums[u] ?: 0)
+                val col = Design.wall(nums[u] ?: 0)
                 val on = u == sel
                 rect(t.net, 3f)
                 if (on) { pFill.color = Design.withAlpha(col, 0.35f); c.drawRoundRect(RectF(r.left - 8f, r.top - 8f, r.right + 8f, r.bottom + 8f), 14f, 14f, pFill) }

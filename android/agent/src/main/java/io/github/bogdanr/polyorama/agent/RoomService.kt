@@ -1,5 +1,7 @@
 package io.github.bogdanr.polyorama.agent
 
+import io.github.bogdanr.polyorama.core.room.ProjectorColors
+import io.github.bogdanr.polyorama.agent.launcher.Design
 import android.content.Context
 import io.github.bogdanr.polyorama.agent.scene.ScenePlacement as Placement
 import io.github.bogdanr.polyorama.core.cluster.Keys
@@ -85,6 +87,7 @@ class RoomService(private val svc: AgentService) {
             if (es.any { it.key.startsWith(Keys.ROOM) || it.key.startsWith(Keys.POSE) || it.key.startsWith(Keys.MEMBER) || it.key.startsWith(Keys.ROOM_KEYSTONE) || it.key == Keys.ROOMS }) changed()
         }
         publishPose()
+        publishColors()
         // Built now (on the boot thread), so the launcher's first frame needs no wait (fast start).
         try { heldByHand(geometry(myRoom())); mesh() } catch (e: Exception) { AgentLog.add("room: mesh: ${e.message}") }
         thread(name = "room-pose", isDaemon = true) { loop() }
@@ -210,9 +213,15 @@ class RoomService(private val svc: AgentService) {
     }
 
     /** The corners our auto keystone wants now (null = flat or not for this pose), the sensor offset learned from a hand alignment taken off. */
-    private fun autoTarget(): List<Pt>? {
+    private fun autoTarget(): List<Pt>? = if (autoKeystone) sidesVertical() else null
+
+    /**
+     * The tilt sensor's corners (left and right edges vertical on a vertical surface), whatever the auto
+     * keystone switch says; null = flat, or not on a plain wall. Memoised by [AutoKeystone.corners], and
+     * kept warm every sync tick, so Auto align answers at once (it took 2.2 s of search on p3, 2026-11-28).
+     */
+    fun sidesVertical(): List<Pt>? {
         forgetOldLens()
-        if (!autoKeystone) return null
         val pose = pose ?: return null
         if (pose.kind != Kind.WALL || pose.rotation != 0) return null
         val (p, r) = tiltNow ?: return null
@@ -418,7 +427,8 @@ class RoomService(private val svc: AgentService) {
     private fun syncKeystone() {
         // The OEM auto keystone would fight ours: someone turned it on in the OEM menu, leave it all alone.
         val oemAuto = Sys.getprop(if (Sys.H726) Hy450.AUTO_KEYSTONE else "persist.sys.tpryauto") == "1"
-        if (oemAuto) return
+        // The tilt is read anyway: Auto align's last resort needs it on a wall whose OEM auto is on (p3 2026-11-28).
+        if (oemAuto) { tilt(); runCatching { sidesVertical() }; return }
         val room = myRoom()
         val g = geometry(room)
         val ours = keystoneOurs()
@@ -428,6 +438,7 @@ class RoomService(private val svc: AgentService) {
         val aligning = setupFocus(room) != null
         val manual = Warp.keystoneTarget(g, g.room.mapping, svc.store.unitId, keystone().ifEmpty { null })
         tilt()
+        runCatching { sidesVertical() } // warm for Auto align (memoised: free while the tilt holds)
         if (!aligning && manual != null && setAsideIfReaimed(room, g, manual)) return // next tick: the room without it
         // Faces the owner placed (boxes) keep their spot: squared only while they all stay inside the picture.
         val target = if (!aligning) manual ?: autoTarget()?.takeIf { Warp.mayBeSquared(g, g.room.mapping, svc.store.unitId, it, keystone().ifEmpty { null }) }
@@ -1093,7 +1104,16 @@ class RoomService(private val svc: AgentService) {
         return f.getOrNull(1)?.takeIf { it != "-" }.orEmpty()
     }
 
+    /** Projector number -> its own colour in [room] (wall projectors by number, ceiling/floor white). */
+    fun colors(room: String = myRoom()): Map<Int, Int> = ProjectorColors.byNumber(geometry(room).room, numbers(room))
+
+    /** Hands this room's projector colours to [Design.wall] (identity drawn on the wall). */
+    private fun publishColors() {
+        try { Design.setWalls(colors()) } catch (e: Exception) { AgentLog.add("room: colours: ${e.message}") }
+    }
+
     private fun changed() {
+        publishColors()
         val room = myRoom()
         Events.publish("room", Json.write(Json.obj("rev" to stored(room).rev, "room" to room, "setup" to setupFocus(room), "align" to aligning(room))))
         for (l in listeners) try { l() } catch (e: Throwable) { AgentLog.add("room listener: ${e.javaClass.simpleName}: ${e.message}") }

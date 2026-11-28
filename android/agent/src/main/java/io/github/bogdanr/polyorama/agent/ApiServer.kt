@@ -111,7 +111,7 @@ import kotlin.concurrent.thread
  * the same light; Home Assistant, the web UI and the on-wall menu all write it through one surface:
  *   GET  /api/light                           on, brightness, rgb/temp, mask, fade, transition, content
  *                                             + the mask catalogue, transitions and light-capable scenes
- *   POST /api/light?on=&brightness=&rgb=&temp=&mask=&fade=&transition=&content=   set the light
+ *   POST /api/light?on=&brightness=&rgb=&temp=&mask=&fade=&transition=&content=[&replay=1]   set the light (replay: entrance again)
  *   GET  /api/light/shape                     a shape on trial on this wall: compile result, frame cost
  *   POST /api/light/shape  (GLSL text/plain body | mask=<shape>)[&fps=&brightness=&rgb=&temp=&ttl=&name=&scale=]
  *                                             try a light shape on this wall only (plan light-shapes v2)
@@ -2305,6 +2305,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "cluster_id" to st.identity.clusterId,
             "live" to v.live, "active" to v.active, "clustered" to v.clustered,
             "walls" to walls,
+            // Projector number -> its own colour in this room (web: wallColor / accentVar).
+            "colors" to Json.obj(svc.room.colors().map { (n, c) -> n.toString() to io.github.bogdanr.polyorama.core.room.ProjectorColors.hex(c) }),
         )
     }
 
@@ -3233,7 +3235,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             val lamp = if (here) Json.write(svc.lamp.json()) else svc.memberView.state(m.unitId)["lamp"]
             Json.obj(
                 "unit" to m.unitId, "name" to m.name, "wall" to m.wall,
-                "accent" to String.format(Locale.ROOT, "#%06x", 0xFFFFFF and Design.accent(m.wall)),
+                "accent" to String.format(Locale.ROOT, "#%06x", 0xFFFFFF and Design.wall(m.wall)),
                 "online" to (here || m.wall in v.live),
                 "active" to (m.wall == v.active), "target" to (m.wall == v.state.target),
                 "lamp" to lamp?.let { Json.Raw(it) },
@@ -3369,6 +3371,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "seed" to s.seed,
             "t0_ms" to s.sceneT0,
             "settings" to (d?.let { def -> Json.obj(def.settings.map { it.key to def.option(s.params, it.key) }) }),
+            // Each setting in the wall's words with its options (the web's glasses calibration picks pages from it).
+            "described" to (d?.takeIf { s.overlay == Overlay.SCENE }?.let { def -> def.settings.map { settingJson(svc, def, it, def.option(s.params, it.key)) } }),
             "strip" to s.strip,
             // The cluster settings the shared drawers read (SceneHost.setting): the phone's player
             // draws with the room's own (plan phone-ui v5 round 2).
@@ -3526,6 +3530,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "fade_ms" to l.fadeMs,
             "transition" to l.transition.name.lowercase(),
             "content" to l.content,
+            // The flood's soft edge (% of the shorter side), a cluster setting: for the previews.
+            "edge" to (svc.settings.effective(Masks.EDGE_KEY)?.toIntOrNull() ?: Masks.EDGE_DEFAULT),
             "masks" to Masks.all.map {
                 Json.obj("id" to it.id, "name" to it.name, "kind" to it.kind.name.lowercase(), "animated" to it.animated)
             },
@@ -3552,7 +3558,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             return bad("content= or a light-capable scene (${visibleScenes().filter { it.canBeLight }.joinToString("|") { it.id }})")
         }
         if (q["content"] != null && content.isNotEmpty() && AdultLabels.sceneHidden(content)) return err("403 Forbidden", AdultGate.LOCKED)
-        svc.cluster.setLight(LightState(on, brightness, rgb, temp, mask, fade, transition, content).normalized())
+        // replay=1: the entrance plays again on every wall (the web's ▶, to see it on the walls).
+        svc.cluster.setLight(LightState(on, brightness, rgb, temp, mask, fade, transition, content).normalized(), replay = q["replay"] == "1")
         // The light is the lamps (lamp plan 2026-10-18): on lights every wall, off turns every lamp
         // off (a black wall would burn the lamp for nothing). Only on a change, not on every dim.
         val lampAction = when {

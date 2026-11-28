@@ -19,35 +19,60 @@ private inline fun landmark(s: Slice, c: Double, reach: Double, draw: (Double) -
  */
 object IceAge : World {
     override val era = TimeMachine.Era.ICE
+    // a winter night under the northern lights: the moon on the snow, a fire at the camp
     override val sky = Sky(
-        top = 0xFF1E3E80.toInt(), mid = 0xFF5A8CC8.toInt(), low = 0xFFE8D4D8.toInt(), horizonColor = 0xFFFFE4CC.toInt(),
-        horizon = 0.36, sunAt = -0.08, sunY = 0.58, sunSize = 0.085, sun = 0xFFFFF8EC.toInt(), glow = 0xFFFFC8B0.toInt(),
-        stars = 0.0, cloud = 0xFFF4ECF0.toInt(), waterFar = 0.225, waterNear = 0.10,
+        top = 0xFF010308.toInt(), mid = 0xFF05102A.toInt(), low = 0xFF0A2238.toInt(), horizonColor = 0xFF103044.toInt(),
+        horizon = 0.36, sunAt = -0.08, sunY = 0.80, sunSize = 0.05, sun = 0xFFF2F4FF.toInt(), glow = 0xFF183052.toInt(),
+        stars = 1.0, cloud = 0xFF101C30.toInt(), waterFar = 0.225, waterNear = 0.10,
     )
-    private const val HAZE = 0xFFE4E4F0.toInt()
+    override val night = Night(gain = 0.34, power = 4.0, moon = 0xFFA8C0F0.toInt(), cool = 0.55)
+    private const val HAZE = 0xFF0C1A2E.toInt()
     override val layers = listOf(
-        Layer(0.04, HAZE, 0.30, 0.36, 0.30, 0.5),
-        Layer(0.12, HAZE, 0.24, 0.30, 0.22, 0.75),
-        Layer(0.26, 0xFFC8D4E8.toInt(), 0.18, 0.22, 0.22),
-        Layer(0.55, 0xFF98AACC.toInt(), 0.08, 0.07, 0.28),
-        Layer(1.0, 0xFF283850.toInt(), 0.0, 0.0, 0.2),
+        Layer(0.04, HAZE, 0.28, 0.36, 0.30, 0.5),
+        Layer(0.12, HAZE, 0.22, 0.30, 0.22, 0.75),
+        Layer(0.26, 0xFF0A1628.toInt(), 0.16, 0.22, 0.22),
+        Layer(0.55, 0xFF060C18.toInt(), 0.08, 0.07, 0.28),
+        Layer(1.0, 0xFF02040A.toInt(), 0.0, 0.0, 0.2),
     )
     override val cast: List<Role> = listOf(0.00 to 0.140, 0.04 to 0.120, 0.085 to 0.145, 0.12 to 0.080, 0.15 to 0.125, 0.52 to 0.135, 0.56 to 0.085).map { (at, size) ->
-        Role(Mammoth, Lane.SHORE, size, 0.0105, start = at, color = 0xFFFFF0E8.toInt(), haze = 0xFFC8D4E8.toInt(), hazeAmount = 0.24)
-    } + listOf(
-        Role(Bird, Lane.SKY, 0.034, 0.036, start = 0.30, y = 0.72, color = 0xFF182448.toInt()),
-        Role(Bird, Lane.SKY, 0.030, 0.035, start = 0.315, y = 0.75, color = 0xFF182448.toInt()),
-        Role(Bird, Lane.SKY, 0.032, -0.030, start = 0.75, y = 0.80, color = 0xFF182448.toInt()),
-    )
+        Role(Mammoth, Lane.SHORE, size, 0.0105, start = at, color = 0xFFE0E8FF.toInt(), haze = 0xFF0A1628.toInt(), hazeAmount = 0.16)
+    }
     override fun ground(lane: Lane, s: Slice, x: Double) = if (lane == Lane.SHORE) sky.waterFar - 0.004 else 0.045
 
     /** Ice peaks: sharp where two slopes meet. */
     private fun peakY(s: Slice, x: Double, salt: Long, base: Double, amp: Double) =
         base + amp * Math.pow(1 - abs(2 * s.fbm(x, 0.9, salt, 2) - 1), 1.6) + 0.05 * (1 - abs(2 * s.noise(x, 3.5, salt + 9) - 1)) + 0.02 * (1 - abs(2 * s.noise(x, 9.0, salt + 19) - 1))
 
-    override fun paint(layer: Int, p: Painter, s: Slice) {
+    override fun paint(layer: Int, p: Painter, s: Slice) = day(layer, night.on(p), s)
+
+    /**
+     * The northern lights (2026-11-28): curtains of green light hanging over the peaks, folding as
+     * they go round the room, bright and sharp at their lower hem, rays fading upwards, teal at the top.
+     */
+    private fun aurora(p: Painter, s: Slice) = p.lights {
+        val step = maxOf(1, s.pxW / 900)
+        var x = 0
+        while (x < s.pxW) {
+            val wx = s.x0 + x.toDouble() / s.pxH
+            for (band in 0 until 2) {
+                val salt = 61L + band * 7
+                val on = s.noise(wx, 0.9, salt) * s.noise(wx, 0.35, salt + 3)
+                if (on < 0.12) continue
+                val hem = 0.60 + 0.10 * band + 0.08 * s.fbm(wx, 1.4, salt + 1, 3)
+                val tall = 0.10 + 0.16 * s.noise(wx, 2.2, salt + 5)
+                val k = ((on - 0.12) / 0.5).coerceIn(0.0, 1.0) * (0.55 + 0.45 * s.noise(wx, 18.0, salt + 9))
+                val y0 = s.py(hem); val y1 = s.py(hem + tall)
+                p.stroke(Shape().moveTo(x.toFloat(), y0).lineTo(x.toFloat(), y1), Ink.Linear(0f, y0, 0f, y1,
+                    intArrayOf(Hue.alpha(0xFF8CFFC0.toInt(), 0.75 * k), Hue.alpha(0xFF40E0A0.toInt(), 0.45 * k), Hue.alpha(0xFF2A90C8.toInt(), 0.0)), floatArrayOf(0f, 0.25f, 1f)), step * 1.2f)
+            }
+            x += step
+        }
+    }
+
+    private fun day(layer: Int, p: Painter, s: Slice) {
         when (layer) {
             0 -> {
+                aurora(p, s)
                 // snow peaks: pink where the low sun reaches, blue in the shade, rock showing on the steepest
                 val far = Land.ground(s, 3) { peakY(s, it, 11, 0.40, 0.30) }
                 Land.lit(p, far, Land.grade(s, 0xFFD8E0F4.toInt(), 0xFFE0D4E0.toInt(), 0.75, 0.38), 0xFFFFF4F0.toInt(), 0xFFF0E4EC.toInt(), s.unit * 0.004f)
@@ -63,9 +88,22 @@ object IceAge : World {
                 val ice = Shape(); val rock = Shape()
                 Landmarks.at(s, s.totalH * 0.50, 0.5) { x -> Landmarks.cave(rock, null, s.px(x), s.py(y(x)) + 3f, s.unit * 0.20f) }
                 Landmarks.at(s, s.totalH * 0.08, 1.0) { x -> glacier(p, s.dice(77, 1), s.px(x), s.py(y(x)) + 3f, s.unit * 1.3f, s.unit * 0.27f) }
-                Land.lit(p, rock, Land.grade(s, 0xFF6A6470.toInt(), 0xFF4A4658.toInt(), 0.55, 0.33), 0xFFFFFFFF.toInt(), 0xFFB0B0C0.toInt(), s.unit * 0.005f)
+                Land.lit(p, rock, Land.grade(s, 0xFF7A7484.toInt(), 0xFF4A4658.toInt(), 0.55, 0.33), 0xFFFFFFFF.toInt(), 0xFFB0B0C0.toInt(), s.unit * 0.005f)
+                // the rock's broken faces lit by the moon, and snow lying on its ledges
+                p.clip(rock) {
+                    val d = s.dice(79, 1)
+                    Landmarks.at(s, s.totalH * 0.50, 0.5) { x ->
+                        val cx = s.px(x); val gy = s.py(y(x)); val hh = s.unit * 0.20f
+                        for (k in 0 until 9) {
+                            val fx = cx + hh * d.range(-1.3, 1.2).toFloat(); val fy = gy - hh * d.range(0.25, 1.05).toFloat()
+                            val fw = hh * d.range(0.15, 0.35).toFloat()
+                            p.fill(Shape().polygon(fx, fy, fx + fw, fy - fw * 0.25f, fx + fw * 0.7f, fy + fw * 0.7f, fx - fw * 0.15f, fy + fw * 0.5f), Ink.Solid(if (k % 3 == 0) 0x40000010 else 0x60C8D0E0))
+                            if (k % 2 == 0) p.fill(Shape().ellipse(fx + fw * 0.3f, fy - fw * 0.05f, fw * 0.55f, fw * 0.14f), Ink.Solid(0xFFF4F8FF.toInt()))
+                        }
+                    }
+                }
                 Landmarks.at(s, s.totalH * 0.50, 0.5) { x -> val f = Shape(); Landmarks.cave(Shape(), f, s.px(x), s.py(y(x)) + 3f, s.unit * 0.20f)
-                    p.fill(f, Ink.Solid(0xFF2A1810.toInt())); Land.glow(p, s.px(x), s.py(y(x)) - s.unit * 0.02f, s.unit * 0.12f, 0xFFFF9A40.toInt(), 0.7) }
+                    p.lights { p.fill(f, Ink.Linear(0f, s.py(y(x) + 0.06), 0f, s.py(y(x)), intArrayOf(0xFF3A1808.toInt(), 0xFFE07828.toInt()), floatArrayOf(0f, 1f))) } }
             }
             2 -> {
                 val y = { x: Double -> 0.235 + 0.06 * s.fbm(x, 1.3, 31, 4) }
@@ -77,8 +115,10 @@ object IceAge : World {
                 Landmarks.at(s, s.totalH * 0.70, 0.5) { x -> boneHut(p, s.px(x), s.py(y(x)) + 3f, s.unit * 0.15f) }
                 Land.lit(p, hide, Land.grade(s, 0xFF8A6A48.toInt(), 0xFF5A4430.toInt(), 0.40, 0.22), 0xFFF4E8D8.toInt(), 0xFFB89870.toInt(), s.unit * 0.004f)
                 Land.lit(p, bone, Land.grade(s, 0xFFC8B898.toInt(), 0xFF8A7C68.toInt(), 0.40, 0.22), 0xFFFFFFFF.toInt(), 0xFFE0D4BC.toInt(), s.unit * 0.004f)
-                Landmarks.at(s, s.totalH * 0.30, 0.5) { x -> Land.glow(p, s.px(x), s.py(y(x)) - s.unit * 0.01f, s.unit * 0.16f, 0xFFFF9040.toInt(), 0.8) }
-                p.fill(fire, Ink.Solid(0xFFFFC060.toInt()))
+                p.lights {
+                    Landmarks.at(s, s.totalH * 0.30, 0.5) { x -> Land.glow(p, s.px(x), s.py(y(x)) - s.unit * 0.01f, s.unit * 0.10f, 0xFFFF8030.toInt(), 0.55) }
+                    p.fill(fire, Ink.Solid(0xFFFFB048.toInt()))
+                }
             }
             3 -> forest(p, s, { 0.075 + 0.07 * s.fbm(it, 1.1, 41, 3) }, 0.30, 0.30, 0.66, 0xFF24404A.toInt(), 0xFFC8D4E6.toInt(), 301, clearings = true,
                 groves = doubleArrayOf(0.20, 0.44, 0.63, 0.90)) { _, _ -> }
@@ -118,40 +158,56 @@ object IceAge : World {
      * seracs along its top, cut by crevasses, deep blue at its foot, its sunny faces almost white.
      */
     private fun glacier(p: Painter, d: Dice, x: Float, gy: Float, w: Float, h: Float) {
+        // (2026-11-28, by night: it read as a grey block with even stripes.) Seracs of every height
+        // and width leaning together, each a lit face towards the moon (left) and a blue face in
+        // shade, deep crevasses between them, a cap of snow on each, the aurora's green caught high
+        // on the ice.
         val left = x - w / 2
-        val top = ArrayList<Float>()
+        val back = Shape().moveTo(left, gy)
+        val seracs = ArrayList<FloatArray>()
         var cx = left
-        val front = Shape().moveTo(left, gy)
+        var i = 0
         while (cx < left + w) {
-            val step = w * d.range(0.025, 0.06).toFloat()
-            val ty = gy - h * (0.78f + 0.22f * kotlin.math.sin(Math.PI * (cx - left) / w).toFloat()) * d.range(0.85, 1.05).toFloat()
-            front.lineTo(cx, ty).lineTo(cx + step * 0.4f, ty - h * d.range(0.02, 0.08).toFloat()).lineTo(cx + step, ty + h * 0.02f)
-            top += cx; top += ty
-            cx += step
+            val sw = w * d.range(0.035, 0.11).toFloat()
+            val bell = kotlin.math.sin(Math.PI * ((cx + sw / 2 - left) / w).coerceIn(0f, 1f)).toFloat()
+            val th = h * (0.35f + 0.65f * bell) * d.range(0.70, 1.10).toFloat()
+            val tilt = sw * d.range(-0.35, 0.35).toFloat()
+            seracs += floatArrayOf(cx, sw, th, tilt, d.range(0.25, 0.6).toFloat())
+            back.lineTo(cx, gy - th * 0.9f).lineTo(cx + sw, gy - th * 0.9f)
+            cx += sw * d.range(0.82, 0.98).toFloat()
+            i++
         }
-        front.lineTo(left + w, gy).close()
-        p.fill(front, Ink.Linear(0f, gy - h, 0f, gy, intArrayOf(0xFFE4F4FF.toInt(), 0xFF9CCAEC.toInt(), 0xFF4A86C4.toInt(), 0xFF2E5C98.toInt()), floatArrayOf(0f, 0.35f, 0.75f, 1f)))
-        p.clip(front) {
-            // crevasses and the blue of deep ice in them; lighter faces between
-            var k = 0
-            while (k + 1 < top.size) {
-                val fx = top[k]; val fy = top[k + 1]
-                val cw = w * d.range(0.004, 0.012).toFloat()
-                p.fill(Shape().polygon(fx - cw, fy, fx + cw, fy, fx + cw * 0.4f, gy, fx - cw * 0.4f, gy), Ink.Linear(0f, fy, 0f, gy, intArrayOf(0xA0285CA0.toInt(), 0x60204880), floatArrayOf(0f, 1f)))
-                p.fill(Shape().polygon(fx + cw, fy, fx + cw + w * 0.02f, fy - 2, fx + cw + w * 0.015f, gy, fx + cw, gy), Ink.Linear(0f, fy, 0f, gy, intArrayOf(0x70FFFFFF, 0x00FFFFFF), floatArrayOf(0f, 1f)))
-                k += 4
+        back.lineTo(left + w, gy).close()
+        // the ice behind, in shade: the crevasses are what shows of it
+        p.fill(back, Ink.Linear(0f, gy - h, 0f, gy, intArrayOf(0xFF2A4C80.toInt(), 0xFF142848.toInt()), floatArrayOf(0f, 1f)))
+        val caps = Shape(); val lit = Shape(); val aurora = Shape()
+        for (sr in seracs) {
+            val (x0, sw, th, tilt, split) = sr.let { arrayOf(it[0], it[1], it[2], it[3], it[4]) }
+            val top = gy - th
+            // the top: broken, higher on one side
+            val tl = top + th * d.range(0.0, 0.12).toFloat(); val tr = top + th * d.range(0.0, 0.12).toFloat()
+            val peak = x0 + sw * d.range(0.3, 0.7).toFloat() + tilt
+            val body = Shape().moveTo(x0 + sw * 0.05f, gy).lineTo(x0 + tilt * 0.6f, tl).lineTo(peak, top).lineTo(x0 + sw + tilt * 0.6f, tr).lineTo(x0 + sw * 0.95f, gy).close()
+            p.fill(body, Ink.Linear(0f, top, 0f, gy, intArrayOf(0xFF8CB8E4.toInt(), 0xFF4A7CB8.toInt(), 0xFF22477C.toInt()), floatArrayOf(0f, 0.5f, 1f)))
+            // the face towards the moon
+            val fx = x0 + sw * split
+            val face = Shape().moveTo(x0 + sw * 0.05f, gy).lineTo(x0 + tilt * 0.6f, tl).lineTo(peak, top).lineTo(fx + tilt * 0.3f, top + th * 0.25f).lineTo(fx, gy).close()
+            lit.append(face)
+            p.fill(face, Ink.Linear(0f, top, 0f, gy, intArrayOf(0xFFF4FAFF.toInt(), 0xFFB8D8F4.toInt(), 0xFF5A8CC4.toInt()), floatArrayOf(0f, 0.45f, 1f)))
+            // a crack or two down the face
+            for (k in 0 until 1 + d.pick(2)) {
+                val kx = x0 + sw * d.range(0.15, 0.85).toFloat()
+                p.stroke(Shape().moveTo(kx, top + th * d.range(0.1, 0.3).toFloat()).lineTo(kx + sw * d.range(-0.1, 0.1).toFloat(), gy - th * d.range(0.0, 0.3).toFloat()),
+                    Ink.Solid(0xA0183460.toInt()), maxOf(1f, sw * 0.04f))
             }
-            // the layers of old snow in the ice
-            var ly = gy - h * 0.2f
-            while (ly > gy - h) { p.stroke(Shape().moveTo(left, ly).quadTo(x, ly - h * 0.05f, left + w, ly + h * 0.02f), Ink.Solid(0x30FFFFFF), maxOf(1f, h * 0.008f)); ly -= h * d.range(0.08, 0.16).toFloat() }
+            caps.moveTo(x0 + tilt * 0.6f - sw * 0.04f, tl + 1).lineTo(peak, top - th * 0.02f).lineTo(x0 + sw + tilt * 0.6f + sw * 0.03f, tr + 1)
+                .lineTo(x0 + sw * 0.8f + tilt * 0.5f, tr + th * d.range(0.05, 0.10).toFloat()).lineTo(peak, top + th * 0.07f)
+                .lineTo(x0 + sw * 0.15f + tilt * 0.5f, tl + th * d.range(0.05, 0.12).toFloat()).close()
+            aurora.append(body)
         }
-        // the snow cap along the top
-        val cap = Shape().moveTo(top[0], top[1])
-        var k = 2
-        while (k + 1 < top.size) { cap.lineTo(top[k], top[k + 1] - h * 0.03f); k += 2 }
-        k = top.size - 2
-        while (k >= 0) { cap.lineTo(top[k], top[k + 1] + h * d.range(0.04, 0.10).toFloat()); k -= 2 }
-        p.fill(cap.close(), Ink.Solid(0xFFFAFDFF.toInt()))
+        p.fill(caps, Ink.Solid(0xFFFAFDFF.toInt()))
+        // the northern lights' green on the high ice, faint
+        p.lights { p.clip(aurora) { p.fill(aurora, Ink.Linear(0f, gy - h, 0f, gy - h * 0.4f, intArrayOf(0x4060E0A0, 0x0040C090), floatArrayOf(0f, 1f))) } }
     }
 
     /** A hut of mammoth bones (plan time-machine v3): a dome of hides, tusks arching over it, jaws stacked round its foot, smoke from its top. */
@@ -222,40 +278,52 @@ object IceAge : World {
  */
 object Egypt : World {
     override val era = TimeMachine.Era.EGYPT
+    // a clear desert night: the full moon over the pyramids, their white faces catching it, fires at the temple
     override val sky = Sky(
-        top = 0xFF2A5698.toInt(), mid = 0xFF7AA4CC.toInt(), low = 0xFFF2D2A0.toInt(), horizonColor = 0xFFFFD890.toInt(),
-        horizon = 0.35, sunAt = 0.07, sunY = 0.68, sunSize = 0.085, sun = 0xFFFFF6D8.toInt(), glow = 0xFFD89848.toInt(),
-        stars = 0.0, cloud = 0xFFFFEAD0.toInt(), waterFar = 0.225, waterNear = 0.10,
+        top = 0xFF02030A.toInt(), mid = 0xFF090E28.toInt(), low = 0xFF181C3C.toInt(), horizonColor = 0xFF262A46.toInt(),
+        horizon = 0.35, sunAt = 0.07, sunY = 0.74, sunSize = 0.06, sun = 0xFFFFF2D8.toInt(), glow = 0xFF242A4A.toInt(),
+        stars = 1.0, cloud = 0xFF141830.toInt(), waterFar = 0.225, waterNear = 0.10,
     )
-    private const val HAZE = 0xFFF4DCB0.toInt()
+    override val night = Night(gain = 0.76, power = 2.8, moon = 0xFFC8CCE8.toInt(), cool = 0.30)
+    private const val HAZE = 0xFF121626.toInt()
     override val layers = listOf(
-        Layer(0.04, HAZE, 0.22, 0.35, 0.32, 0.5),
-        Layer(0.12, HAZE, 0.15, 0.30, 0.22, 0.75),
-        Layer(0.26, 0xFFE8D0A8.toInt(), 0.10, 0.22, 0.24),
-        Layer(0.55, 0xFFB09870.toInt(), 0.05, 0.07, 0.30),
-        Layer(1.0, 0xFF302418.toInt(), 0.0, 0.0, 0.2),
+        Layer(0.04, HAZE, 0.24, 0.35, 0.32, 0.5),
+        Layer(0.12, HAZE, 0.42, 0.30, 0.24, 0.75),
+        Layer(0.26, 0xFF0E1220.toInt(), 0.10, 0.22, 0.24),
+        Layer(0.55, 0xFF080A12.toInt(), 0.05, 0.07, 0.30),
+        Layer(1.0, 0xFF040406.toInt(), 0.0, 0.0, 0.2),
     )
-    private const val SUNLIT = 0xFFFFF0DC.toInt()
+    private const val SUNLIT = 0xFFE4EAFF.toInt()
+    private const val FIRE = 0xFFFFB040.toInt()
     // a line of donkeys with their packs coming home along the far shore (no camels: they came to Egypt much later)
     override val cast: List<Role> = (0 until 6).map {
-        Role(Donkey, Lane.SHORE, 0.065 + 0.008 * (it % 3), 0.011, start = 0.30 + it * 0.026, color = SUNLIT, haze = 0xFFE8D0A8.toInt(), hazeAmount = 0.24)
+        Role(Donkey, Lane.SHORE, 0.065 + 0.008 * (it % 3), 0.011, start = 0.30 + it * 0.026, color = SUNLIT, haze = 0xFF0E1220.toInt(), hazeAmount = 0.14)
     } + listOf(0.70 to 0.011, 0.72 to 0.011, 0.15 to -0.009, 0.48 to 0.010).map { (at, v) ->
-        Role(Fellah, Lane.SHORE, 0.060, v, start = at, color = SUNLIT, haze = 0xFFE8D0A8.toInt(), hazeAmount = 0.22)
+        Role(Fellah, Lane.SHORE, 0.060, v, start = at, color = SUNLIT, haze = 0xFF0E1220.toInt(), hazeAmount = 0.12)
     } + listOf(
-        Role(Felucca, Lane.SKY, 0.085, 0.016, start = 0.05, y = 0.178, color = SUNLIT, haze = 0xFFE8D0A8.toInt(), hazeAmount = 0.14, sway = 0.04),
-        Role(Felucca, Lane.SKY, 0.060, -0.011, start = 0.55, y = 0.200, color = SUNLIT, haze = 0xFFE8D0A8.toInt(), hazeAmount = 0.26, sway = 0.04),
-        Role(Bird, Lane.SKY, 0.034, 0.038, start = 0.20, y = 0.70, color = 0xFF2A1838.toInt()),
-        Role(Bird, Lane.SKY, 0.030, 0.037, start = 0.214, y = 0.73, color = 0xFF2A1838.toInt()),
-        Role(Bird, Lane.SKY, 0.032, 0.039, start = 0.19, y = 0.67, color = 0xFF2A1838.toInt()),
+        Role(Felucca, Lane.SKY, 0.085, 0.016, start = 0.05, y = 0.178, color = SUNLIT, haze = 0xFF0E1220.toInt(), hazeAmount = 0.08, sway = 0.04),
+        Role(Felucca, Lane.SKY, 0.060, -0.011, start = 0.55, y = 0.200, color = SUNLIT, haze = 0xFF0E1220.toInt(), hazeAmount = 0.14, sway = 0.04),
     )
     override fun ground(lane: Lane, s: Slice, x: Double) = if (lane == Lane.SHORE) sky.waterFar + 0.012 else 0.045
 
     private fun duneY(s: Slice, x: Double, salt: Long, base: Double, amp: Double) = base + amp * s.fbm(x, 0.6, salt, 2)
 
-    override fun paint(layer: Int, p: Painter, s: Slice) {
+    override fun paint(layer: Int, p: Painter, s: Slice) = day(layer, night.on(p), s)
+
+    /** A brazier's flame on a stand, [h] px tall, its foot at ([x], [gy]). */
+    private fun brazier(p: Painter, x: Float, gy: Float, h: Float) {
+        p.fill(Shape().polygon(x - h * 0.05f, gy, x - h * 0.02f, gy - h * 0.55f, x + h * 0.02f, gy - h * 0.55f, x + h * 0.05f, gy), Ink.Solid(0xFF3A2A1A.toInt()))
+        p.fill(Shape().polygon(x - h * 0.16f, gy - h * 0.55f, x + h * 0.16f, gy - h * 0.55f, x + h * 0.10f, gy - h * 0.66f, x - h * 0.10f, gy - h * 0.66f), Ink.Solid(0xFF4A3420.toInt()))
+        p.lights {
+            p.fill(Shape().moveTo(x - h * 0.13f, gy - h * 0.64f).quadTo(x - h * 0.12f, gy - h * 0.85f, x - h * 0.02f, gy - h * 1.0f)
+                .quadTo(x + h * 0.02f, gy - h * 0.86f, x + h * 0.06f, gy - h * 0.92f).quadTo(x + h * 0.14f, gy - h * 0.78f, x + h * 0.13f, gy - h * 0.64f).close(),
+                Ink.Linear(0f, gy - h, 0f, gy - h * 0.64f, intArrayOf(0xFFFFE6A0.toInt(), FIRE, 0xFFE0601C.toInt()), floatArrayOf(0f, 0.5f, 1f)))
+        }
+    }
+
+    private fun day(layer: Int, p: Painter, s: Slice) {
         when (layer) {
             0 -> {
-                Land.clouds(p, s, 72, 0.80, 0.95, 0.5, 0xFFFFFAF0.toInt(), 0xFFF8EEDC.toInt(), 0xFFE0D0B8.toInt())
                 val dunes = Land.ground(s, 3) { duneY(s, it, 11, 0.37, 0.07) }
                 Land.lit(p, dunes, Land.grade(s, 0xFFE0B888.toInt(), 0xFFF0D0A0.toInt(), 0.5, 0.35), 0xFFFFF0D0.toInt(), 0xFFF4D8A8.toInt(), s.unit * 0.004f)
                 Land.slopes(p, s, dunes, 0.05, 0x60FFF0D0, 0x50A07858, 0.15) { duneY(s, it, 11, 0.37, 0.07) }
@@ -263,15 +331,13 @@ object Egypt : World {
                 val at = s.totalH * 0.36
                 for ((k, sz) in listOf(0.0 to 0.34, 0.62 to 0.27, 1.12 to 0.16).withIndex()) landmark(s, at + sz.first, 0.6) { x ->
                     val base = s.py(0.365); val h = (sz.second * s.unit).toFloat(); val half = h * 0.80f; val cx = s.px(x)
-                    val cut = if (k == 2) 0.26f else 0f
+                    val cut = if (k == 2) 0.12f else 0f
                     p.fill(Shape().polygon(cx - half, base, cx - half * cut, base - h * (1 - cut), cx + half * cut, base - h * (1 - cut), cx + half, base),
                         Land.grade(s, 0xFFB08868.toInt(), 0xFFC89A70.toInt(), 0.365 + sz.second, 0.365))
                     // the face the sun reaches: white limestone casing, gleaming
                     val face = Shape().polygon(cx + half * 0.12f, base, cx - half * cut + half * 0.05f, base - h * (1 - cut), cx + half * cut, base - h * (1 - cut), cx + half, base)
                     p.fill(face, Land.grade(s, 0xFFFFF0D4.toInt(), 0xFFF4D4A4.toInt(), 0.365 + sz.second, 0.365))
                     p.clip(face) { var yy = base; while (yy > base - h) { p.stroke(Shape().moveTo(cx - half, yy).lineTo(cx + half, yy), Ink.Solid(0x18805030), 1f); yy -= maxOf(2f, h * 0.035f) } }
-                    if (k == 2) p.fill(Shape().polygon(cx - half * 2.2f, base, cx - half * cut, base - h * (1 - cut), cx - half * cut, base - h * (1 - cut) + 4f, cx - half * 1.9f, base),
-                        Ink.Solid(0xFFC0986C.toInt()))
                 }
             }
             1 -> {
@@ -295,6 +361,9 @@ object Egypt : World {
                 Land.lit(p, sh, Land.grade(s, 0xFFC89462.toInt(), 0xFFD8AC78.toInt(), 0.5, 0.29), 0xFFFFE8C0.toInt(), 0xFFE8C090.toInt(), s.unit * 0.004f,
                     shade = 0xFF9A6A48.toInt(), band = s.unit * 0.010f)
                 Land.slopes(p, s, sh, 0.03, 0x50FFF0D0, 0x40906040, 0.15) { duneY(s, it, 21, 0.315, 0.05) }
+                // fires before the temple and at the Sphinx's paws
+                landmark(s, s.totalH * 0.78, 0.8) { x -> for (o in intArrayOf(-1, 1)) brazier(p, s.px(x) + o * 0.33f * s.unit, s.py(0.325), 0.07f * s.unit) }
+                Landmarks.at(s, s.totalH * 0.50, 0.6) { x -> brazier(p, s.px(x) - 0.12f * s.unit, dy(x), 0.06f * s.unit) }
             }
             2 -> {
                 val y = { x: Double -> 0.235 + 0.035 * s.fbm(x, 1.0, 31, 3) }
@@ -317,7 +386,7 @@ object Egypt : World {
                 Landmarks.at(s, s.totalH * 0.90, 0.5) { x -> Landmarks.ship(sh, s.px(x), s.py(y(x)) + 4f, s.unit * 0.27f) }
                 // the bank green with fields, the mud-brick houses and boats warm, the palms green with gold on their fronds
                 Land.lit(p, sh, Land.grade(s, 0xFFB88A5C.toInt(), 0xFF7A8A48.toInt(), 0.32, 0.20), 0xFFFFE0B0.toInt(), 0xFFD8A878.toInt(), s.unit * 0.004f)
-                p.fill(lit, Ink.Solid(0xFF3A2414.toInt()))
+                p.lights { p.fill(lit, Ink.Solid(FIRE)) }
                 Land.lit(p, green, Land.grade(s, 0xFF4A6A34.toInt(), 0xFF5A5A30.toInt(), 0.45, 0.22), 0xFFE8D080.toInt(), 0xFF7A8A48.toInt(), s.unit * 0.0035f)
             }
             3 -> {
@@ -382,39 +451,48 @@ object Egypt : World {
  */
 object Castle : World {
     override val era = TimeMachine.Era.CASTLE
+    // a clear night under the moon: the castle pale on its crag, its windows and the village's lit
     override val sky = Sky(
-        top = 0xFF3A6CB4.toInt(), mid = 0xFF8AB6E2.toInt(), low = 0xFFF0E6D0.toInt(), horizonColor = 0xFFFFF0D4.toInt(),
-        horizon = 0.35, sunAt = -0.06, sunY = 0.60, sunSize = 0.085, sun = 0xFFFFFCF0.toInt(), glow = 0xFFFFE0A8.toInt(),
-        stars = 0.0, cloud = 0xFFFFFFFF.toInt(), waterFar = 0.215, waterNear = 0.10,
+        top = 0xFF020309.toInt(), mid = 0xFF081028.toInt(), low = 0xFF142448.toInt(), horizonColor = 0xFF22325A.toInt(),
+        horizon = 0.35, sunAt = -0.06, sunY = 0.74, sunSize = 0.055, sun = 0xFFF6F2E4.toInt(), glow = 0xFF22345E.toInt(),
+        stars = 1.0, cloud = 0xFF1A2440.toInt(), waterFar = 0.215, waterNear = 0.10,
     )
-    private const val HAZE = 0xFFE8ECE4.toInt()
+    override val night = Night(gain = 0.62, power = 3.0, moon = 0xFFB4C6F0.toInt(), cool = 0.40)
+    override val fireworks = 0.62
+    private const val HAZE = 0xFF0E1830.toInt()
     override val layers = listOf(
-        Layer(0.04, HAZE, 0.36, 0.35, 0.30, 0.5),
-        Layer(0.12, HAZE, 0.14, 0.29, 0.26, 0.75),
-        Layer(0.26, 0xFFD8E0D0.toInt(), 0.18, 0.21, 0.22),
-        Layer(0.55, 0xFFA8B8A0.toInt(), 0.08, 0.07, 0.28),
-        Layer(1.0, 0xFF203020.toInt(), 0.0, 0.0, 0.2),
+        Layer(0.04, HAZE, 0.32, 0.35, 0.30, 0.5),
+        Layer(0.12, HAZE, 0.25, 0.29, 0.26, 0.75),
+        Layer(0.26, 0xFF0A1226.toInt(), 0.18, 0.21, 0.22),
+        Layer(0.55, 0xFF060A14.toInt(), 0.08, 0.07, 0.28),
+        Layer(1.0, 0xFF020406.toInt(), 0.0, 0.0, 0.2),
     )
-    override val cast: List<Role> = (0 until 4).map {
-        Role(Rider, Lane.SHORE, 0.110 + 0.008 * (it % 2), 0.020, start = 0.12 + it * 0.045, color = 0xFFFFF8F0.toInt(), haze = 0xFFD8E0D0.toInt(), hazeAmount = 0.20)
+    /** The moon's light on whoever is out: [night] grades their colours, this cools them a little more. */
+    private const val MOONLIT = 0xFFE4EAFF.toInt()
+    /** The castle in floodlight: warm, its colours kept, its shadows still deep. */
+    private val FLOOD = Night(gain = 0.72, power = 1.7, moon = 0xFFFFE0B0.toInt(), cool = 0.25)
+    /** Candle and hearth light in a window. */
+    private const val LAMP = 0xFFFFC46A.toInt()
+    // three knights riding apart, each a little different in size and pace (not a row of copies)
+    override val cast: List<Role> = listOf(0.12, 0.19, 0.58).mapIndexed { i, at ->
+        Role(Rider, Lane.SHORE, 0.085 + 0.010 * i, 0.020 - 0.002 * i, start = at, color = MOONLIT, haze = 0xFF0A1226.toInt(), hazeAmount = 0.12)
     } + listOf(0.40 to 0.008, 0.43 to -0.007, 0.80 to 0.009).map { (at, v) ->
-        Role(Villager, Lane.SHORE, 0.062, v, start = at, color = 0xFFFFF8F0.toInt(), haze = 0xFFD8E0D0.toInt(), hazeAmount = 0.20)
+        Role(Villager, Lane.SHORE, 0.062, v, start = at, color = MOONLIT, haze = 0xFF0A1226.toInt(), hazeAmount = 0.12)
     } + listOf(
-        Role(Bird, Lane.SKY, 0.032, 0.040, start = 0.40, y = 0.72, color = 0xFF283040.toInt()),
-        Role(Bird, Lane.SKY, 0.028, 0.039, start = 0.413, y = 0.75, color = 0xFF283040.toInt()),
-        Role(Bird, Lane.SKY, 0.030, -0.033, start = 0.80, y = 0.78, color = 0xFF283040.toInt()),
-        // far off and seldom, something with great wings crosses the sky: the children will know what it is
-        Role(Pterosaur, Lane.SKY, 0.13, 0.085, y = 0.76, color = 0xFF8A94A8.toInt(), haze = 0xFFD8E4F0.toInt(), hazeAmount = 0.35, every = 95.0, reach = 8.0),
+        // far off and seldom, something with great wings crosses the moonlit sky: the children will know what it is
+        Role(Pterosaur, Lane.SKY, 0.13, 0.085, y = 0.76, color = 0xFF6A7898.toInt(), haze = HAZE, hazeAmount = 0.35, every = 95.0, reach = 8.0),
     )
     override fun ground(lane: Lane, s: Slice, x: Double) = if (lane == Lane.SHORE) sky.waterFar + 0.010 else 0.045
 
     private fun crag(s: Slice, x: Double): Double { val d = apart(s, x, s.totalH * 0.62); return 0.12 * exp(-d * d / 0.10) }
     private fun hillY(s: Slice, x: Double) = 0.31 + 0.07 * s.fbm(x, 0.8, 21, 4) + crag(s, x)
 
-    override fun paint(layer: Int, p: Painter, s: Slice) {
+    override fun paint(layer: Int, p: Painter, s: Slice) = day(layer, night.on(p), s)
+
+    private fun day(layer: Int, p: Painter, s: Slice) {
         when (layer) {
             0 -> {
-                Land.clouds(p, s, 71, 0.50, 0.86, 1.8, 0xFFFFFFFF.toInt(), 0xFFE8EEF6.toInt(), 0xFFB8C4D8.toInt())
+                Land.nightClouds(p, s, 71, 0.55, 0.86, 0.9, 0xFF56688E.toInt())
                 val far = Land.ground(s, 3) { 0.38 + 0.16 * s.fbm(it, 0.5, 11, 4) }
                 Land.lit(p, far, Land.grade(s, 0xFF8AA0C0.toInt(), 0xFFC8D0D0.toInt(), 0.6, 0.36), 0xFFF4F0E8.toInt(), 0xFFB8C4D4.toInt(), s.unit * 0.004f)
                 p.clip(far) { Land.faces(p, s, 0.10, 0x80E8ECEC.toInt(), 0x70607898) { 0.38 + 0.16 * s.fbm(it, 0.5, 11, 4) } }
@@ -459,9 +537,10 @@ object Castle : World {
                 // the castle's grey stone lit on its left faces, its roofs red
                 Land.lit(p, stone, Land.grade(s, 0xFFA8A49C.toInt(), 0xFF7A7870.toInt(), 0.65, 0.40), 0xFFFFF8EC.toInt(), 0xFFD0CCC0.toInt(), s.unit * 0.004f)
                 Land.lit(p, roofs, Land.grade(s, 0xFFB04A38.toInt(), 0xFF7A3024.toInt(), 0.65, 0.45), 0xFFFFC8A8.toInt(), 0xFFD06A50.toInt(), s.unit * 0.004f)
-                p.fill(lit, Ink.Solid(0xFF3A3430.toInt()))
+                p.lights { p.fill(lit, Ink.Solid(LAMP)) }
                 // the castle on its crag, the room's landmark (Fortress)
-                landmark(s, s.totalH * 0.62, 1.2) { x -> Fortress.paint(p, s.dice(621, 1), s.px(x), s.py(hillY(s, x)) + 4f, s.unit * 0.46f) }
+                // floodlit, warm, the night's one bright thing: the picture's centre
+                landmark(s, s.totalH * 0.62, 1.2) { x -> p.lights { Fortress.paint(FLOOD.on(p), s.dice(621, 1), s.px(x), s.py(hillY(s, x)) + 4f, s.unit * 0.46f) } }
             }
             2 -> {
                 val y = { x: Double -> 0.225 + 0.03 * s.fbm(x, 1.0, 31, 3) }
@@ -492,7 +571,7 @@ object Castle : World {
                 Landmarks.at(s, s.totalH * 0.47, 0.6) { x -> Landmarks.tournament(walls, flags, s.px(x), s.py(y(x)) + 3f, s.unit * 0.17f) }
                 Land.lit(p, sh, Land.grade(s, 0xFF5A8A50.toInt(), 0xFF7A9A58.toInt(), 0.3, 0.19), 0xFFE8F0B0.toInt(), 0xFF8AAA68.toInt(), s.unit * 0.004f)
                 Land.lit(p, trees, Land.grade(s, 0xFF3A6438.toInt(), 0xFF2E5030.toInt(), 0.4, 0.2), 0xFFD8E890.toInt(), 0xFF6A8E50.toInt(), s.unit * 0.004f)
-                Land.crowns(p, trees, tl, ts, 0x58B8D878, 0x40102010)
+                Land.crowns(p, trees, tl, ts, 0x58B8D090, 0x40102010)
                 Land.lit(p, stone, Land.grade(s, 0xFFA09C94.toInt(), 0xFF7A766E.toInt(), 0.4, 0.2), 0xFFFFF8EC.toInt(), 0xFFC8C4B8.toInt(), s.unit * 0.004f)
                 Land.lit(p, walls, Land.grade(s, 0xFFE8E0D0.toInt(), 0xFFB8B0A0.toInt(), 0.4, 0.2), 0xFFFFFFFF.toInt(), 0xFFF4EEE0.toInt(), s.unit * 0.004f)
                 p.clip(walls) {
@@ -509,7 +588,7 @@ object Castle : World {
                 Land.lit(p, roofs, Land.grade(s, 0xFFA84A34.toInt(), 0xFF7A3424.toInt(), 0.4, 0.2), 0xFFFFC0A0.toInt(), 0xFFC86048.toInt(), s.unit * 0.004f)
                 Land.lit(p, brown, Land.grade(s, 0xFF7A5038.toInt(), 0xFF4A3020.toInt(), 0.4, 0.2), 0xFFE8B890.toInt(), 0xFF9A6A48.toInt(), s.unit * 0.004f)
                 p.fill(flags, Ink.Solid(0xFFC83A38.toInt()))
-                p.fill(lit, Ink.Solid(0xFF3A3430.toInt()))
+                p.lights { p.fill(lit, Ink.Solid(LAMP)) }
             }
             3 -> {
                 val y = { x: Double -> 0.075 + 0.06 * s.fbm(x, 1.1, 41, 3) }
@@ -538,7 +617,7 @@ object Castle : World {
                 p.clip(Land.ground(s, 3, y)) { Land.meadow(p, s, s.dice(305, 1), 0.15, 0.0, (s.w * 10).toInt(), 0x38E8F0A0, tufts, (s.w * 40).toInt(), s.unit * 0.03f) }
                 Land.lit(p, tufts, Ink.Solid(0xFF3A6030.toInt()), 0xFFB8D078.toInt(), 0xFF5A7A40.toInt(), s.unit * 0.003f)
                 Land.lit(p, trees, Land.grade(s, 0xFF2E5430.toInt(), 0xFF24402A.toInt(), 0.7, 0.1), 0xFFC8DC80.toInt(), 0xFF5A8048.toInt(), s.unit * 0.0045f)
-                Land.crowns(p, trees, tl, ts, 0x60A8D068, 0x50102010)
+                Land.crowns(p, trees, tl, ts, 0x58B8D090, 0x50102010)
                 Land.lit(p, hay, Land.grade(s, 0xFFD8B058.toInt(), 0xFF8A6428.toInt(), 0.2, 0.05), 0xFFFFF0B8.toInt(), 0xFFE8C878.toInt(), s.unit * 0.004f)
                 p.clip(hay) {
                     val d = s.dice(306, 1)

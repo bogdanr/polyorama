@@ -2,7 +2,7 @@ blueprint:
   name: Polyorama – light fixture (motion)
   description: >-
     Use a Polyorama projector as a light fixture: when motion (or a person) is detected, turn
-    the lamp on with a chosen shape and a gentle fade-in — a warm glow, a honeycomb, a wash —
+    the lamp on with a chosen shape and a gentle fade-in — the whole wall lit (flood), a wash, an animated shape —
     instead of a special scene. Turn it off again after the room has been quiet for a while.
     The light is the projector behaving like a lamp (colour, brightness, shape), configured in
     Home Assistant; the same lamp is also on the projector's own Light menu.
@@ -26,7 +26,7 @@ blueprint:
               domain: light
     brightness:
       name: Brightness
-      default: 200
+      default: 255
       selector:
         number:
           min: 0
@@ -35,8 +35,8 @@ blueprint:
     shape:
       name: Shape (mask id, optional)
       description: >-
-        Leave empty for the light's configured shape. Examples: glow, wash, beam, panel,
-        honeycomb. A contributed mask id works here too.
+        Leave empty for the light's configured shape. Examples: flood (the whole picture, the most light), wash, panel,
+        aurora, fire. A contributed mask id works here too.
       default: ""
       selector:
         text:

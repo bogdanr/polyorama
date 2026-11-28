@@ -1,7 +1,7 @@
 import { html, useState, useEffect } from '../../vendor/preact-htm.js'
 import { api, on, post, q } from '../core/api.js'
 import { roomAction, report } from '../core/context.js'
-import { Icon } from '../core/ui.js'
+import { Icon, accentVar } from '../core/ui.js'
 import { t } from '../core/i18n.js'
 import { MediaBar } from './remote.js'
 
@@ -62,7 +62,7 @@ export function Home({ cluster, roomId, roomName, unit, pick, toast, actions, re
     <div class="sectionheading"><h2>${t('ux_devices')}</h2><a href="#/room/devices">${t('ux_configuration')} ›</a></div>
     <div class="devicegrid">${walls.map(w => {
       const l = lamp(w.unit_id)
-      return html`<article class=${'devicecard' + (w.online ? '' : ' off')} style=${'--device-accent:var(--a' + ((w.wall || 0) % 6) + ')'}>
+      return html`<article class=${'devicecard' + (w.online ? '' : ' off')} style=${'--device-accent:' + accentVar(w.wall || 0)}>
         <span class="devicenumber">${(w.wall || 0) + 1}</span><h3>${w.name}</h3><p>${!w.online ? t('ux_offline') : l ? t(l.on ? 'ux_lights_on' : 'ux_lights_off') : t('ux_status_unknown')}</p>
         <div class="row"><button class="btn small" disabled=${!w.online} onClick=${() => pick(w.unit_id, '#/remote/control')}>${t('ux_remote')}</button>
           <button class="btn small" disabled=${busy || !w.online || !l} onClick=${() => run(l?.on ? 'standby' : 'wake', w.unit_id)}><${Icon} name="POWER" size=${18} /><span class="sr-only">${t('ux_options')} ${w.name}</span></button></div>

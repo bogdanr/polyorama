@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
+import io.github.bogdanr.polyorama.core.room.ProjectorColors
 import kotlin.random.Random
 
 /**
@@ -24,14 +25,21 @@ object Design {
     const val SAFE = 48f
 
     const val BLACK = Color.BLACK
-    val TEXT = Color.rgb(0xD9, 0xD9, 0xD9)
+    /** Bright white (owner 2026-11-15): grey text read muddy on our projectors. Was #D9D9D9. */
+    val TEXT = Color.WHITE
     /** Pure white, only for a small mark that must stand out from [TEXT]: light painting's selected tool (owner 2026-11-04). */
     val BRIGHT = Color.WHITE
+    /**
+     * Light grey for a graphic that is on but not selected, so [BRIGHT] still stands out next to it
+     * (light painting's tool under a hand, VMS's focused play button, the drum accents). Never for
+     * text: text is [TEXT] (owner 2026-11-15: grey is fine for shapes, not for words).
+     */
+    val LIT = Color.rgb(0xD9, 0xD9, 0xD9)
     val DIM = Color.rgb(0x6E, 0x6E, 0x6E)
     val FAINT = Color.rgb(0x2E, 0x2E, 0x2E)
     val ALERT = Color.rgb(0xFF, 0x5A, 0x4A)
 
-    /** One accent per projector number (0-based), the same colour as "Identify" shows on it. */
+    /** The six accents: palettes of games, instruments, Learn. A projector's own colour is [wall]. */
     private val ACCENTS = intArrayOf(
         Color.rgb(0x3F, 0xD8, 0xE8), // cyan
         Color.rgb(0xFF, 0xB5, 0x4A), // amber
@@ -42,6 +50,19 @@ object Design {
     )
 
     fun accent(wall: Int): Int = ACCENTS[Math.floorMod(wall, ACCENTS.size)]
+
+    /** Projector number -> its own colour in this room ([setWalls]); see [ProjectorColors]. */
+    @Volatile private var walls: Map<Int, Int> = emptyMap()
+
+    /** The agent sets this whenever the room's projectors, numbers or surfaces change. */
+    fun setWalls(byNumber: Map<Int, Int>) { walls = byNumber }
+
+    /**
+     * Projector number [n]'s own colour: wall projectors take the eight [ProjectorColors.WALLS] in
+     * number order, ceiling and floor ones are white. For identity only (Identify, the corner number,
+     * the menu's wall marks, the controller light); palettes of games and instruments use [accent].
+     */
+    fun wall(n: Int): Int = (walls[n] ?: ProjectorColors.fallback(n)) or 0xFF000000.toInt()
 
     // Type scale (px on the 1280x720 canvas).
     const val CLOCK = 64f

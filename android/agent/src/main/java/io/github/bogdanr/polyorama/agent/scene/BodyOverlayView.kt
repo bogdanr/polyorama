@@ -208,7 +208,7 @@ class BodyOverlayView(ctx: Context, private val fx: KinectFx, private val wall: 
         rect.set((w - bw) / 2, y0, (w + bw) / 2, y0 + bh)
         fill.color = withAlpha(0xFF101418.toInt(), (215 * a).toInt())
         c.drawRoundRect(rect, 22f, 22f, fill)
-        stroke.color = withAlpha(Design.accent(wall()), (255 * a).toInt()); stroke.strokeWidth = 4f
+        stroke.color = withAlpha(Design.wall(wall()), (255 * a).toInt()); stroke.strokeWidth = 4f
         c.drawRoundRect(rect, 22f, 22f, stroke)
         text.color = Color.WHITE; text.alpha = (255 * a).toInt()
         text.textSize = 34f; c.drawText(title, w / 2f, y0 + 46f, text)
@@ -227,7 +227,7 @@ class BodyOverlayView(ctx: Context, private val fx: KinectFx, private val wall: 
             a.onDrawn(pat.id)
             return
         }
-        val acc = Design.accent(wall())
+        val acc = Design.wall(wall())
         val age = (now - a.phaseAt) / 1000f
         c.drawColor(Color.BLACK)
         text.color = Color.WHITE
@@ -478,7 +478,7 @@ class BodyOverlayView(ctx: Context, private val fx: KinectFx, private val wall: 
 
     private fun drawSparks(c: Canvas, dt: Float): Boolean {
         var j = 0
-        val acc = Design.accent(wall())
+        val acc = Design.wall(wall())
         for (k in 0 until nSparks) {
             val i = k * 6
             val life = sparks[i + 4] - dt
@@ -502,7 +502,7 @@ class BodyOverlayView(ctx: Context, private val fx: KinectFx, private val wall: 
         // A hand mark top right; the last gesture's name for a moment.
         val x = w - 80f; val y = 80f
         fill.color = 0xAA000000.toInt(); c.drawCircle(x, y, 44f, fill)
-        stroke.color = Design.accent(wall()); stroke.strokeWidth = 6f
+        stroke.color = Design.wall(wall()); stroke.strokeWidth = 6f
         val pulse = (sin(now / 300.0 * PI) * 4).toFloat()
         c.drawCircle(x, y, 36f + pulse, stroke)
         text.textSize = 40f; c.drawText("✋", x, y + 14f, text)

@@ -253,7 +253,10 @@ export function AdvFace({ f, face, send, setFace, remove }) {
   </div>`
 }
 
-/** The whole picture's 4 corners on the panel (pin order TL, TR, BL, BR). */
+/** One arrow step, in panel widths (about two pixels of a 1920-wide panel; vertical steps are as long). */
+const STEP = 0.001
+
+/** The whole picture's 4 corners on the panel (pin order TL, TR, BL, BR), dragged or nudged with the arrows beside each. */
 export function AdvTune({ adv, p, send }) {
   const ref = useRef(null)
   const [drag, setDrag] = useState(null) // { i, pt }
@@ -264,7 +267,17 @@ export function AdvTune({ adv, p, send }) {
   const all = pin ? pin.pts : [c0[0], c0[1], c0[3], c0[2]]
   const n = pin ? pin.cols : 1
   const corners = [all[0], all[n], all[all.length - 1 - n], all[all.length - 1]]
-  const pts = corners.map((q, i) => drag?.i === i ? drag.pt : q)
+  // A corner nudged with its arrows: shown from here until the saved corner comes back from the room.
+  const [held, setHeld] = useState(null) // { i, pt }
+  useEffect(() => {
+    if (!held || nudge.current.saveTm) return
+    if (near([corners[held.i]], [held.pt])) { setHeld(null); return }
+    const tm = setTimeout(() => setHeld(null), 2000)
+    return () => clearTimeout(tm)
+  }, [adv, held])
+  const pts = corners.map((q, i) => drag?.i === i ? drag.pt : held?.i === i ? held.pt : q)
+  const ptsRef = useRef(pts)
+  ptsRef.current = pts
   // The board shows the panel (16:9) with a margin: corners may go a little outside it.
   const M = 0.12
   const toPanel = e => { const r = ref.current.getBoundingClientRect(); return [((e.clientX - r.left) / r.width) * (1 + 2 * M) - M, ((e.clientY - r.top) / r.height) * (1 + 2 * M) - M] }
@@ -289,6 +302,28 @@ export function AdvTune({ adv, p, send }) {
   }
   const up = () => { if (drag) send(op(drag)); setDrag(null) }
   const outline = [pts[0], pts[1], pts[3], pts[2]]
+  // Fine adjustment (owner 2026-11-28): arrows beside each corner. A tap moves it one step (about two
+  // of the panel's pixels), holding keeps moving; the projector follows live and the corner is saved
+  // once the arrows rest for half a second (one history entry, not one per step).
+  const nudge = useRef({ rep: null, saveTm: null, last: null })
+  const step = (i, dx, dy) => {
+    const q = ptsRef.current[i]
+    const d = { i, pt: [Math.max(-0.5, Math.min(1.5, q[0] + dx * STEP)), Math.max(-0.5, Math.min(1.5, q[1] + dy * STEP * 16 / 9))] }
+    ptsRef.current = ptsRef.current.map((x, k) => k === i ? d.pt : x)
+    setHeld(d); preview(d)
+    const n = nudge.current
+    n.last = d; clearTimeout(n.saveTm)
+    n.saveTm = setTimeout(() => { n.saveTm = null; send(op(n.last)) }, 500)
+  }
+  const stopRep = () => { clearTimeout(nudge.current.rep); clearInterval(nudge.current.rep); nudge.current.rep = null }
+  const startRep = (e, i, dx, dy) => {
+    e.preventDefault(); e.stopPropagation(); stopRep(); step(i, dx, dy)
+    nudge.current.rep = setTimeout(() => { nudge.current.rep = setInterval(() => step(i, dx, dy), 70) }, 400)
+  }
+  useEffect(() => () => { stopRep(); const n = nudge.current; if (n.saveTm) { clearTimeout(n.saveTm); send(op(n.last)) } }, [])
+  const arrow = (i, dx, dy, cls, glyph, label) => html`<button type="button" class=${'nb ' + cls} aria-label=${label}
+    onPointerDown=${e => startRep(e, i, dx, dy)} onPointerUp=${stopRep} onPointerLeave=${stopRep} onPointerCancel=${stopRep}
+    onKeyDown=${e => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) startRep(e, i, dx, dy) }} onKeyUp=${stopRep}>${glyph}</button>`
 
   return html`<div>
     <div class="row advtunebar">
@@ -305,6 +340,10 @@ export function AdvTune({ adv, p, send }) {
       </svg>
       ${pts.map((q, i) => { const s = S(q); return html`<i class=${'pt' + (drag?.i === i ? ' on' : '')} style=${`left:${s[0] * 100}%;top:${s[1] * 100}%`}
         onPointerDown=${e => down(e, i)} />` })}
+      ${pts.map((q, i) => { const s = S(q); return html`<div class=${'nudge n' + i} style=${`left:${s[0] * 100}%;top:${s[1] * 100}%`}
+        onPointerDown=${e => e.stopPropagation()} role="group" aria-label=${t('adv_nudge_' + i)}>
+        ${arrow(i, 0, -1, 'u', '▲', t('adv_nudge_' + i) + ' ↑')}${arrow(i, -1, 0, 'l', '◀', t('adv_nudge_' + i) + ' ←')}
+        ${arrow(i, 1, 0, 'r', '▶', t('adv_nudge_' + i) + ' →')}${arrow(i, 0, 1, 'd', '▼', t('adv_nudge_' + i) + ' ↓')}</div>` })}
     </div>
     <div class="muted small">${t('adv_tune_hint')}</div>
   </div>`

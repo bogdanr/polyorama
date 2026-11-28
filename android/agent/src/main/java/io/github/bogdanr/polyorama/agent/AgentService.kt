@@ -379,6 +379,7 @@ class AgentService : Service() {
                     "transition" to l.transition.name.lowercase(), "content" to l.content,
                 )))
             }
+            LightPicture.refresh(this) // the panel's brightest picture while it is a room light
         }
         bootMark("cluster.addListener { state, _ ->")
         telemetry = Telemetry(applicationContext, this).also { it.start() }
@@ -526,6 +527,7 @@ class AgentService : Service() {
         io.github.bogdanr.polyorama.agent.brand.BootAnim.start(this) // Polyorama boot splash + power-on logo over the vendor's (every panel we know, root not needed)
         HY450Radio.start(this) // snappy plan v1: Bluetooth-remote apps off, once per start (HY450, root only if needed)
         ColourTestOverlay.onKey = ::colourKey
+        LightPicture.refresh(this) // a room light's picture left on by a crash or restart goes back
         ColourMatch.start(this) // this projector's colour correction back on the wall (root only; nothing to do at 100, 100, 100)
         DarkCpu.start(this) // lowest CPU speed while the lamp is off (root only)
         FanErrorGuard.start(this) // HY300 Pro+: the firmware's fan-error shutdown held off while the lamp is off (root only)

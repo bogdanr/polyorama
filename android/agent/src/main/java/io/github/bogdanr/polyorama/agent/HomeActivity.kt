@@ -345,14 +345,14 @@ class HomeActivity : Activity(), Cluster.Listener {
         val nums = if (menuTakes && v != null) NetText.numbers(this, v.snap, p) else null
         if (menu.netRest != rest || menu.netNumbers != nums || menu.netWho != who) {
             menu.netWho = who; menu.netRest = rest; menu.netNumbers = nums
-            menu.netWallColor = if (p != null) Design.accent(p.wall) else 0
+            menu.netWallColor = if (p != null) Design.wall(p.wall) else 0
             menu.invalidate()
         }
         if (menuTakes) want = null
         if (want != netWin && netWin != null && want != null) netWindow(null, immediate = true)
         if (want == null) { netView?.set(null); return }
         if (netWin == null) netWindow(want)
-        netView?.set(NetDiagView.Model(v!!, want == "full", Design.accent(prefs.wall), showMs()))
+        netView?.set(NetDiagView.Model(v!!, want == "full", Design.wall(prefs.wall), showMs()))
     }
 
     /** Attach the hint's window for [kind] (fades in), or drop it ([immediate]: no fade). */
@@ -433,7 +433,7 @@ class HomeActivity : Activity(), Cluster.Listener {
             n
         }
         v.number = wall + 1
-        v.color = Design.accent(wall)
+        v.color = Design.wall(wall)
         if (!markShown) { markShown = true; v.fade(true) }
     }
 
@@ -693,13 +693,13 @@ class HomeActivity : Activity(), Cluster.Listener {
         if (previewing && rest < PREVIEW_MS) handler.postDelayed(::render, PREVIEW_MS - rest + 30)
         val preview = if (previewing && rest >= PREVIEW_MS) focusedId else null
 
-        menu.accent = Design.accent(me)
+        menu.accent = Design.wall(me)
         menu.wallName = prefs.name
         // Members of the cluster (cluster plan C2), not the old hand-written peers list.
         val peers = cluster?.peerSource?.invoke() ?: emptyList()
         val walls = peers.size + 1
         menu.dots = if (peers.isEmpty()) emptyList() else (0 until walls).map { w ->
-            when (w) { v.active -> Design.accent(w); in v.live -> Design.DIM; else -> 0 }
+            when (w) { v.active -> Design.wall(w); in v.live -> Design.DIM; else -> 0 }
         }
         // Same alarm state as the API and Home Assistant (Telemetry, with hysteresis).
         val snap = AgentService.instance?.telemetry?.snapshot
@@ -805,10 +805,10 @@ class HomeActivity : Activity(), Cluster.Listener {
         if (clustered && lastActive >= 0 && v.active >= 0 && v.active != lastActive) {
             if (lastActive == me) {
                 val right = v.active > me
-                comet.fly(Design.W / 2, if (right) Design.W + 420f else -420f, 410f, Design.accent(v.active))
+                comet.fly(Design.W / 2, if (right) Design.W + 420f else -420f, 410f, Design.wall(v.active))
             } else if (v.active == me) {
                 val fromRight = lastActive > me
-                comet.fly(if (fromRight) Design.W + 420f else -420f, Design.W / 2, 410f, Design.accent(me))
+                comet.fly(if (fromRight) Design.W + 420f else -420f, Design.W / 2, 410f, Design.wall(me))
             }
         }
         lastActive = v.active
@@ -873,7 +873,7 @@ class HomeActivity : Activity(), Cluster.Listener {
             // own warp, so a drag on the phone moves lines on the real wall.
             val aligning = try { AgentService.instance?.roomOrNull?.aligning() == true } catch (e: Exception) { false }
             if (aligning) {
-                scene.play(placed(SceneSnap(null, 0L, 0L, emptyList(), me, wallsN, pattern = Design.accent(me) or 0xFF000000.toInt())))
+                scene.play(placed(SceneSnap(null, 0L, 0L, emptyList(), me, wallsN, pattern = Design.wall(me) or 0xFF000000.toInt())))
                 stripWindow(false)
                 sceneShown = 0L
                 return
@@ -920,7 +920,7 @@ class HomeActivity : Activity(), Cluster.Listener {
             strip.def = adultDef
             strip.params = params
             strip.selected = if (activeMe) s.strip else -1
-            strip.accent = Design.accent(me)
+            strip.accent = Design.wall(me)
             if (sceneShown != s.sceneT0) {
                 sceneShown = s.sceneT0
                 if (activeMe) { strip.hint(HINT_MS); handler.postDelayed(::render, HINT_MS + 100) }
@@ -1013,7 +1013,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         }
         val params = def.normalize(s.params)
         scenePrefs.save(def, params)
-        if (activeMe && !preview) glassesToRoom(def, params)
+        if (activeMe && !preview) glassesToRoom(def, params, s.strip)
         // Archaeology: this wall's own artefact (ArchWalls); the strip keeps the active wall's.
         val shown = if (def.id == io.github.bogdanr.polyorama.core.scene.Scenes.ARCHEOLOGY.id)
             io.github.bogdanr.polyorama.core.archeology.ArchWalls.paramsFor(params, s.picks, me) else params
@@ -1031,7 +1031,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         // active by another one dropping out shows its own before its first press).
         strip.params = shown
         strip.selected = if (activeMe) s.strip else -1
-        strip.accent = Design.accent(me)
+        strip.accent = Design.wall(me)
         if (sceneShown != s.sceneT0) {
             sceneShown = s.sceneT0
             if (activeMe) {
@@ -1043,24 +1043,23 @@ class HomeActivity : Activity(), Cluster.Listener {
         strip.invalidate()
     }
 
-    /** What [glassesToRoom] saw last: it writes only when the strip changed something. */
+    /** The calibration and its params [glassesToRoom] saw last. */
     private var glassesSeen: Pair<String, List<Int>>? = null
 
     /**
-     * A calibration of 3D glasses on the strip (plan 3d-glasses v1): the active wall writes what
-     * changed into the room's settings, so every 3D scene draws for the pair just found. Only when
-     * the strip moved: a value typed into Settings meanwhile is not written back over.
+     * A calibration of 3D glasses on the strip (plan 3d-glasses v1): the active wall writes the value
+     * the strip just moved into the room's settings, so every 3D scene draws for the pair just found.
+     * Only a strip press ([Glasses.pressed]): a value changed in Settings reaches the scene through
+     * the room and is never written back.
      */
-    private fun glassesToRoom(def: io.github.bogdanr.polyorama.core.scene.SceneDef, params: List<Int>) {
-        if (io.github.bogdanr.polyorama.core.stereo.Glasses.binding(def.id) == null) return
-        val seen = def.id to params
-        if (seen == glassesSeen) return
-        glassesSeen = seen
+    private fun glassesToRoom(def: io.github.bogdanr.polyorama.core.scene.SceneDef, params: List<Int>, strip: Int) {
+        if (io.github.bogdanr.polyorama.core.stereo.Glasses.binding(def.id) == null) { glassesSeen = null; return }
+        val before = glassesSeen?.takeIf { it.first == def.id }?.second
+        glassesSeen = def.id to params
         val svc = AgentService.instance ?: return
-        val changes = io.github.bogdanr.polyorama.core.stereo.Glasses.toSettings(def, params) { svc.settings.effective(it) }
-        if (changes.isEmpty()) return
+        val (key, v) = io.github.bogdanr.polyorama.core.stereo.Glasses.pressed(def, before, params, strip) { svc.settings.effective(it) } ?: return
         thread(name = "glasses") {
-            svc.settings.set(changes, "glasses").error?.let { AgentLog.add("glasses: $it") }
+            svc.settings.set(mapOf(key to v), UnitSettings.GLASSES_STRIP).error?.let { AgentLog.add("glasses: $it") }
         }
     }
 
@@ -1130,7 +1129,7 @@ class HomeActivity : Activity(), Cluster.Listener {
     private fun wakeSweep() {
         val now = showMs()
         val start = ((now + 400) / 1000 + 1) * 1000 + prefs.wall * 350L
-        comet.fly(-420f, Design.W + 420f, Design.H / 2, Design.accent(prefs.wall), delayMs = start - now, ms = 700)
+        comet.fly(-420f, Design.W + 420f, Design.H / 2, Design.wall(prefs.wall), delayMs = start - now, ms = 700)
     }
 
     /**
@@ -1139,7 +1138,7 @@ class HomeActivity : Activity(), Cluster.Listener {
      */
     fun effect(id: String, delayMs: Long) {
         val chain = delayMs + prefs.wall * 350L
-        val accent = Design.accent(prefs.wall)
+        val accent = Design.wall(prefs.wall)
         when (id) {
             io.github.bogdanr.polyorama.core.actions.Actions.SWEEP ->
                 comet.fly(-420f, Design.W + 420f, Design.H / 2, accent, delayMs = chain, ms = 700)
@@ -1194,7 +1193,7 @@ class HomeActivity : Activity(), Cluster.Listener {
                 // Fully opaque: even 2 % transparency let the scene's own start hint
                 // ("Gathering the photos…") show through the code.
                 setColor(Color.BLACK)
-                setStroke(3, Design.accent(prefs.wall))
+                setStroke(3, Design.wall(prefs.wall))
             }
         }
         // A fixed width: a wrap-content dialog is as narrow as the platform likes and the label
@@ -1265,7 +1264,7 @@ class HomeActivity : Activity(), Cluster.Listener {
             background = GradientDrawable().apply {
                 cornerRadius = 24f
                 setColor(Color.BLACK)
-                setStroke(3, Design.accent(prefs.wall))
+                setStroke(3, Design.wall(prefs.wall))
             }
         }
         try {
@@ -1398,7 +1397,7 @@ class HomeActivity : Activity(), Cluster.Listener {
                     return
                 }
                 // Adult lock plan v3: the PIN on the wall too (the first one chosen here sets it).
-                io.github.bogdanr.polyorama.agent.launcher.PinPad(this, Design.accent(prefs.wall), create = !hub.pinSet) { pin, done ->
+                io.github.bogdanr.polyorama.agent.launcher.PinPad(this, Design.wall(prefs.wall), create = !hub.pinSet) { pin, done ->
                     thread(name = "adult-gate") {
                         val why = hub.unlockWithPin(pin, "remote")
                         handler.post {

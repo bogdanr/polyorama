@@ -21,6 +21,8 @@ interface Painter {
     fun stroke(shape: Shape, ink: Ink, width: Float)
     /** Paints what [draw] paints only inside [shape] (texture on a body, light on one side of it). */
     fun clip(shape: Shape, draw: () -> Unit)
+    /** What [draw] paints gives its own light (a window, a fire): a [Night] leaves its colours alone. */
+    fun lights(draw: () -> Unit) = draw()
 }
 
 /**
@@ -43,6 +45,7 @@ class MappedPainter(private val base: Painter, val a: Float, val b: Float, val c
     override fun fill(shape: Shape, ink: Ink) = base.fill(map(shape), map(ink))
     override fun stroke(shape: Shape, ink: Ink, width: Float) = base.stroke(map(shape), map(ink), width * k)
     override fun clip(shape: Shape, draw: () -> Unit) = base.clip(map(shape), draw)
+    override fun lights(draw: () -> Unit) = base.lights(draw)
 }
 
 sealed class Ink {

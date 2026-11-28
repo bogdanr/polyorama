@@ -184,7 +184,7 @@ class WifiActivity : Activity() {
     }
 
     private inner class WifiView(ctx: Context) : View(ctx) {
-        private val accent get() = Design.accent(prefs.wall)
+        private val accent get() = Design.wall(prefs.wall)
         private val good = Design.accent(3)
         private val left = Design.SAFE + 40f
         private val right = Design.W - Design.SAFE - 40f

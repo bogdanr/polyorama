@@ -5,6 +5,7 @@ import io.github.bogdanr.polyorama.core.timemachine.art.Lane
 import io.github.bogdanr.polyorama.core.timemachine.art.Slice
 import io.github.bogdanr.polyorama.core.timemachine.art.Stage
 import io.github.bogdanr.polyorama.core.timemachine.art.Tyrant
+import io.github.bogdanr.polyorama.core.timemachine.art.StoneAge
 import io.github.bogdanr.polyorama.core.timemachine.art.World
 import kotlin.math.PI
 import kotlin.math.abs
@@ -579,6 +580,13 @@ class TimeMachineSynth(val rate: Int = RATE) {
                     wind2C = coef(900.0 + 500 * sin(t * 0.13 + ph)); wind2G = 0.018 * gust * gust
                     hissC = coef(3000.0); hissG = 0.010 * gust
                 }
+                TimeMachine.Era.STONE -> {
+                    room = 0.78; damp = 0.40
+                    // a still summer night by the lake: crickets, the water lapping, a breath of wind in the birches
+                    windC = coef(900.0 + 300 * gust); windQ = 1.3; windG = 0.012 * gust * gust
+                    waterC = coef(420.0); waterG = 0.030 * (0.6 + 0.4 * sin(t * 0.5 + ph) * sin(t * 0.17))
+                    crickG = 0.032 * smooth(sin(tw * 0.06) + 0.7, 0.0, 1.0)
+                }
                 TimeMachine.Era.EGYPT -> {
                     room = 0.62; damp = 0.25
                     windC = coef(700.0 + 200 * gust); windQ = 1.2; windG = 0.022 * gust
@@ -592,11 +600,18 @@ class TimeMachineSynth(val rate: Int = RATE) {
                     windC = coef(1300.0 + 500 * gust); windQ = 1.4; windG = 0.022 * gust * gust
                     wind2C = coef(260.0); wind2G = 0.010 * gust
                 }
-                TimeMachine.Era.HOME -> {
+                TimeMachine.Era.INTERWAR -> {
                     room = 0.74; damp = 0.4
-                    // the town far off, and crickets in the grass
-                    windC = coef(160.0); windQ = 1.0; windG = 0.030
+                    // the town of 1930 far off, quieter than ours, and crickets in the grass
+                    windC = coef(160.0); windQ = 1.0; windG = 0.024
                     crickG = 0.030 * smooth(sin(tw * 0.07) + 0.6, 0.0, 1.0)
+                }
+                TimeMachine.Era.HOME -> {
+                    room = 0.76; damp = 0.35
+                    // a big city at night: the hum of its traffic, a cricket now and then
+                    windC = coef(130.0 + 30 * gust); windQ = 0.9; windG = 0.040
+                    wind2C = coef(600.0); wind2G = 0.008
+                    crickG = 0.014 * smooth(sin(tw * 0.07) + 0.3, 0.0, 1.0)
                 }
                 TimeMachine.Era.FUTURE -> {
                     room = 0.86; damp = 0.2; wetBed = 0.5
@@ -714,6 +729,42 @@ class TimeMachineSynth(val rate: Int = RATE) {
                 // a bone flute, a few notes of a minor pentatonic
                 everywhere(84, 52.0) { r, _ -> flute(0.06, doubleArrayOf(587.3, 698.5, 784.0, 880.0, 1046.5, 1174.7, 1396.9), r, 5) }
             }
+            TimeMachine.Era.STONE -> {
+                // the fires crackle: the camp's loud near it, the small one at the painted rock softer
+                for ((kind, at, loud) in listOf(Triple(140, StoneAge.CAMP, 1.0), Triple(141, StoneAge.SHELTER, 0.6))) {
+                    val g = near(at * total) * loud
+                    if (g < 0.07) continue
+                    for (e in Events.between(seed, kind, 0.32, tS, t1S)) {
+                        // a snap of the wood (bright, very short), now and then a softer pop of resin
+                        if (e.r2 < 0.75) add(Breath(0.16 * g * (0.4 + 0.6 * e.r1), 0.012 + 0.02 * e.r1, 3800.0 + 2500 * e.r2, 2200.0, 1.2, 0.05), wet = 0.25)
+                        else add(Breath(0.12 * g, 0.05, 900.0 + 400 * e.r1, 500.0, 0.9, 0.1, 160.0 + 60 * e.r1, 120.0, 0.3), wet = 0.3)
+                    }
+                    // the fire's breath under the crackle: a soft roar that swells and settles
+                    for (e in Events.between(seed, kind + 10, 2.2, tS, t1S)) add(Breath(0.05 * g, 1.8 + e.r1, 700.0, 420.0, 0.6, 0.45), wet = 0.2)
+                }
+                // an owl in the birches: hoo ... hoo-hoo
+                each(142, 31.0) { _, r, g ->
+                    val hz = 360.0 + 40 * r
+                    for ((k, at) in doubleArrayOf(0.0, 0.85, 1.15).withIndex()) add(Call(0.10 * g, if (k == 0) 0.55 else 0.26, doubleArrayOf(0.0, hz * 1.04, 0.3, hz, 1.0, hz * 0.94),
+                        breath = 0.12, f1 = 520.0, q = 0.5, attack = 0.25, release = 0.45), at, wet = 0.6)
+                }
+                // a frame drum by the fire, slow and soft, a heartbeat the whole camp hears
+                everywhere(143, 47.0) { r, _ ->
+                    for (k in 0 until 12) {
+                        val strong = k % 4 == 0
+                        add(Call(if (strong) 0.16 else 0.09, 0.32, doubleArrayOf(0.0, if (strong) 92.0 else 118.0, 1.0, if (strong) 64.0 else 84.0), drive = 0.6,
+                            f1 = 260.0, q = 0.6, attack = 0.02, release = 0.9, sub = 0.5), k * 0.62 + (if (k % 2 == 1) 0.04 * r else 0.0), wet = 0.45)
+                    }
+                }
+                // a bone flute answers it, a few notes of a pentatonic
+                everywhere(144, 58.0) { r, _ -> flute(0.06, doubleArrayOf(523.3, 587.3, 659.3, 784.0, 880.0, 1046.5, 1174.7), r, 6) }
+                // far over the hills, a wild wolf howls once; nobody at the camp minds
+                everywhere(145, 83.0) { r, _ -> add(Call(0.035, 3.0, doubleArrayOf(0.0, 400.0, 0.25, 560.0 + 60 * r, 0.8, 520.0, 1.0, 360.0), vibHz = 5.5, vibDepth = 0.015,
+                    breath = 0.1, attack = 0.25, release = 0.4), wet = 0.9) }
+                // frogs along the shore, now and then
+                each(146, 6.0) { _, r, g -> add(Call(0.05 * g, 0.25 + 0.2 * r, doubleArrayOf(0.0, 180.0 + 60 * r, 1.0, 160.0 + 40 * r), drive = 1.2,
+                    f1 = 900.0 + 300 * r, f2 = 1800.0, q = 0.35, pulseHz = 28.0 + 8 * r, attack = 0.05, release = 0.2), wet = 0.25) }
+            }
             TimeMachine.Era.EGYPT -> {
                 // the Nile: bubbles rising and bursting in the current
                 each(90, 0.35) { _, r, g -> val hz = 400.0 + 900 * r; add(Call(0.05 * g, 0.05 + 0.04 * r, doubleArrayOf(0.0, hz, 1.0, hz * 1.9), attack = 0.1, release = 0.6), wet = 0.2) }
@@ -768,12 +819,34 @@ class TimeMachineSynth(val rate: Int = RATE) {
                     }
                 }
             }
+            TimeMachine.Era.INTERWAR -> {
+                // a carriage's horse on the cobbles
+                each(131, 26.0) { _, r, g ->
+                    for (k in 0 until 12) {
+                        val at = k * 0.34 + (if (k % 2 == 1) 0.11 else 0.0)
+                        add(Breath(0.20 * g * (0.6 + 0.4 * ((k * 0.37) % 1.0)), 0.05, 2000.0 + 300 * r, 1000.0, 0.7, 0.04, 240.0, 150.0, 0.2), at, wet = 0.35)
+                    }
+                }
+                // a waltz from a gramophone in an open window: one-two-three
+                everywhere(133, 36.0) { r, _ ->
+                    val scale = doubleArrayOf(261.6, 293.7, 329.6, 349.2, 392.0, 440.0, 493.9, 523.3, 587.3, 659.3)
+                    var idx = 4 + (r * 3).toInt()
+                    var at = 0.0
+                    for (bar in 0 until 4) {
+                        add(Pluck(scale[maxOf(0, idx - 4)] / 2, 0.10, 1.6, 0.5), at, wet = 0.5)
+                        for (beat in 0 until 3) {
+                            idx = (idx + listOf(1, 1, -2, 2, -1, 0, 1, -3, 2, -1, 1, 0)[(bar * 3 + beat + (r * 7).toInt()) % 12]).coerceIn(0, scale.size - 1)
+                            add(Pluck(scale[idx], 0.12, 1.4, 0.7), at + beat * 0.42, wet = 0.55)
+                        }
+                        at += 1.26
+                    }
+                }
+                // a blackbird's evening song
+                each(134, 13.0) { _, r, g -> song(0.05 * g, 1800.0 + 900 * r, 5 + (r * 4).toInt(), r) }
+            }
             TimeMachine.Era.HOME -> {
                 // a car passes on the far road
                 each(110, 13.0) { _, r, g -> add(Breath(0.16 * g, 4.0, 1100.0, 450.0, 0.9, 0.5, 95.0 + 20 * r, 70.0, 0.4), wet = 0.4) }
-                // a dog, far off
-                each(111, 37.0) { _, r, g -> for (k in 0 until 2 + (r * 2).toInt()) add(Call(0.10 * g, 0.16, doubleArrayOf(0.0, 520.0, 0.3, 700.0, 1.0, 450.0), drive = 1.6,
-                    breath = 0.35, f1 = 900.0, f2 = 1800.0, q = 0.35, attack = 0.04, release = 0.5), 0.32 * k, wet = 0.75) }
                 // wind chimes
                 each(112, 16.0) { _, r, g ->
                     val notes = doubleArrayOf(1318.5, 1568.0, 1760.0, 2093.0, 2349.3)

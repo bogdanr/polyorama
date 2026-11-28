@@ -176,7 +176,7 @@ class SettingsTab(private val act: MainActivity, private val store: Store) : Tab
         else -> Glyph.TAG
     }
 
-    private fun categoryAccent(i: Int) = T.accent(i)
+    private fun categoryAccent(i: Int) = T.wall(i)
 
     private fun renderRoot(t: JSONArray) {
         val rows = ArrayList<View>()
@@ -317,7 +317,7 @@ class SettingsTab(private val act: MainActivity, private val store: Store) : Tab
         val c = K.col(act)
         c.addView(K.text(act, "Projector", T.LABEL, T.TEXT2), K.margins(K.lp(), act, l = 4f, b = 8f))
         val opts = units.keys.sorted().map { "$it" to "${it + 1} · ${unitNames[it].orEmpty().ifEmpty { "Wall" }}" }
-        if (opts.size <= 3) c.addView(K.segmented(act, opts, "$wall", T.accent(wall)) { wall = it.toInt(); render() })
+        if (opts.size <= 3) c.addView(K.segmented(act, opts, "$wall", T.wall(wall)) { wall = it.toInt(); render() })
         else {
             val (strip, row) = K.chipStrip(act)
             for ((id, label) in opts) row.addView(K.chip(act, label, id == "$wall", T.accent(id.toInt())) { wall = id.toInt(); render() }, K.chipLp(act))
@@ -328,8 +328,8 @@ class SettingsTab(private val act: MainActivity, private val store: Store) : Tab
 
     private fun scopeLabel(scope: String): Pair<String, Int> = when (scope) {
         "cluster" -> "All walls" to T.TEXT3
-        "override" -> "${unitNames[wall].orEmpty().ifEmpty { "Wall ${wall + 1}" }} only" to T.accent(wall)
-        else -> (unitNames[wall].orEmpty().ifEmpty { "Wall ${wall + 1}" }) to T.accent(wall)
+        "override" -> "${unitNames[wall].orEmpty().ifEmpty { "Wall ${wall + 1}" }} only" to T.wall(wall)
+        else -> (unitNames[wall].orEmpty().ifEmpty { "Wall ${wall + 1}" }) to T.wall(wall)
     }
 
     private fun rowView(r: JSONObject): View {

@@ -510,12 +510,15 @@ object Nav {
      * (fade in), a new content (its timelines start over), on→off (fade out over the menu). A
      * colour or brightness change on a lit lamp keeps it: no flash through black, and the Sun's
      * rotation and eruptions run on. Off→off keeps 0: nothing to fade.
+     *
+     * A new entrance on a lit lamp, or [replay], plays the entrance again on every wall (owner
+     * 2026-11-28: 'when I click it so I can see it on walls how it behaves').
      */
-    fun light(s: UiState, writer: Int, l: LightState, t0Ms: Long): UiState {
+    fun light(s: UiState, writer: Int, l: LightState, t0Ms: Long, replay: Boolean = false): UiState {
         val n = l.normalized()
         val wasOn = s.overlay == Overlay.LIGHT && s.light.on
         val t0 = when {
-            n.on && wasOn && n.content == s.light.content -> s.lightT0
+            n.on && wasOn && n.content == s.light.content && n.transition == s.light.transition && !replay -> s.lightT0
             n.on -> t0Ms
             wasOn -> t0Ms
             else -> 0L

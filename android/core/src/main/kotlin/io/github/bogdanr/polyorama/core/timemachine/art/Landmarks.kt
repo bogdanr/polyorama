@@ -262,8 +262,10 @@ object Landmarks {
 
     /** A cave in a rock face, the fire inside lighting its mouth ([glow]). */
     fun cave(into: Shape, glow: Shape?, x: Float, gy: Float, h: Float) {
-        into.polygon(x - h * 1.3f, gy, x - h * 1.1f, gy - h * 0.7f, x - h * 0.6f, gy - h * 1.0f, x + h * 0.1f, gy - h * 1.08f, x + h * 0.8f, gy - h * 0.86f,
-            x + h * 1.3f, gy - h * 0.4f, x + h * 1.45f, gy)
+        // a broken crag, not a dome: steps and a leaning top
+        into.polygon(x - h * 1.3f, gy, x - h * 1.22f, gy - h * 0.38f, x - h * 1.02f, gy - h * 0.46f, x - h * 0.92f, gy - h * 0.82f, x - h * 0.62f, gy - h * 0.90f,
+            x - h * 0.48f, gy - h * 1.22f, x - h * 0.18f, gy - h * 1.30f, x + h * 0.05f, gy - h * 1.06f, x + h * 0.38f, gy - h * 1.02f, x + h * 0.55f, gy - h * 0.72f,
+            x + h * 0.92f, gy - h * 0.66f, x + h * 1.05f, gy - h * 0.34f, x + h * 1.32f, gy - h * 0.22f, x + h * 1.45f, gy)
         glow?.let { it.moveTo(x - h * 0.32f, gy).quadTo(x - h * 0.30f, gy - h * 0.5f, x, gy - h * 0.52f).quadTo(x + h * 0.30f, gy - h * 0.5f, x + h * 0.34f, gy).close() }
     }
 

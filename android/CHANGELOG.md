@@ -10,6 +10,30 @@ and in Romanian:
 the update (the wall shows them when it asks, the web UI under System); the GitHub release uses
 the same text. Fixes nobody would notice don't need a line.
 
+## 2026-11-28
+- en: Every projector on a wall has its own colour (eight, chosen to stay apart even on a dim projector); ceiling and floor projectors are white. Text is bright white
+  ro: Fiecare proiector de pe perete are culoarea lui (opt, alese să se distingă și pe un proiector slab); proiectoarele de pe tavan și podea sunt albe. Textul e alb strălucitor
+- en: Time machine: a new age, the Stone Age ten thousand years ago: a camp by a lake where an elder tells a story at the fire, children listen, a flint knapper works and a tame wolf rests; a rock painted with horses, aurochs and hands, painted by torchlight; the fishermen's village of Lepenski Vir by the Iron Gates; the stone circle of Göbekli Tepe; aurochs on the shore, hunters coming home with their wolves, dugouts fishing by torchlight; fifteen things to learn and its own sounds (the fire crackling, an owl, a drum, a bone flute)
+  ro: Mașina timpului: o epocă nouă, epoca de piatră, acum zece mii de ani: o tabără lângă un lac unde un bătrân spune o poveste la foc, copiii ascultă, un meșter cioplește cremene și un lup îmblânzit se odihnește; o stâncă pictată cu cai, bouri și mâini, la lumina torței; satul pescarilor de la Lepenski Vir, lângă Porțile de Fier; cercul de piatră de la Göbekli Tepe; bouri pe mal, vânători care se întorc cu lupii lor, pirogi la pescuit cu torțe; cincisprezece lucruri de învățat și sunetele ei (focul care trosnește, o bufniță, o tobă, un fluier de os)
+- en: Settings, Room, 3D glasses (web): while a calibration runs, its pages are buttons right under it, with Stop
+  ro: Setări, Cameră, ochelari 3D (web): cât rulează o calibrare, paginile ei sunt butoane chiar sub ea, cu Stop
+- en: Time machine: every world is now at night, light on a black wall: a floodlit castle above a village of lit windows, the northern lights over the ice age, the moon on the pyramids, the volcano's fire, a town of lamps and a big wheel, a future city of light. Lakes mirror the lights in calm streaks.
+  ro: Mașina timpului: toate lumile sunt acum noaptea, lumină pe un perete negru: un castel luminat deasupra unui sat cu ferestre aprinse, aurora boreală peste epoca de gheață, luna pe piramide, focul vulcanului, un oraș cu felinare și o roată mare, un oraș al viitorului făcut din lumini. Lacurile oglindesc luminile în dâre liniștite.
+- en: ChromaDepth glasses: two new pages to find what looks good through them (soft edges, a nebula), no words on the wall, shifts from -10 to 10 mm in 1 mm steps
+  ro: Ochelari ChromaDepth: două pagini noi ca să aflăm ce arată bine prin ei (margini moi, o nebuloasă), fără text pe perete, deplasări de la -10 la 10 mm, din 1 în 1
+- en: Time machine: a new age, between the wars: Bucharest in 1930 with trams, the Telephone Palace, the Arch of Triumph and the Athenaeum. Home is now Bucharest in 2026: blocks of flats and glass towers full of lit windows, Sky Tower, the floodlit Palace of the Parliament, cars along the river. Fireworks over the castle now and then; a glacier of ice towers under the northern lights.
+  ro: Mașina timpului: o epocă nouă, perioada interbelică: Bucureștiul din 1930, cu tramvaie, Palatul Telefoanelor, Arcul de Triumf și Ateneul. Acasă e acum Bucureștiul din 2026: blocuri și turnuri de sticlă pline de ferestre aprinse, Sky Tower, Palatul Parlamentului luminat, mașini de-a lungul râului. Din când în când, artificii deasupra castelului; un ghețar de turnuri de gheață sub aurora boreală.
+- en: An applied Auto align turns off the projector's own auto keystone, which used to keep the result off the picture
+  ro: O aliniere automată aplicată oprește auto keystone-ul propriu al proiectorului, care înainte împiedica rezultatul să ajungă pe imagine
+- en: Auto align on a wall takes about a second and shows no pattern: the tilt sensor makes the picture's left and right edges vertical, even across a corner or several surfaces
+  ro: Alinierea automată pe perete durează cam o secundă și nu mai arată niciun model: senzorul de înclinare face verticale marginile din stânga și dreapta, chiar și peste un colț sau mai multe suprafețe
+- en: A failed Auto align says why beside the button
+  ro: O aliniere automată eșuată spune de ce, lângă buton
+- en: Picture corners (web and phone): small arrows beside each corner move it a pixel or two at a time, hold to keep moving
+  ro: Colțurile imaginii (web și telefon): săgeți mici lângă fiecare colț îl mută cu un pixel sau doi, ține apăsat ca să continue
+- en: Settings, Room: red-blue and ChromaDepth glasses each have their own section, explained, calibration first; changing a ChromaDepth value shows on the walls at once
+  ro: Setări, Cameră: ochelarii roșu-albaștri și ChromaDepth au fiecare secțiunea lor, explicată, cu calibrarea primă; o valoare ChromaDepth schimbată se vede imediat pe pereți
+
 ## 2026-11-27
 - en: 3D glasses in Settings, Room: calibrate red-blue glasses and ChromaDepth glasses there, on every wall at once. What a calibration finds is the room's, so every 3D scene draws for that pair; Anaglyph has no glasses options of its own any more, and out of the box it is set for a standard pair (red on the left eye, cyan on the right)
   ro: Ochelari 3D în Setări, Cameră: acolo se calibrează ochelarii roșu-albaștri și ochelarii ChromaDepth, pe toți pereții deodată. Ce găsește calibrarea rămâne al camerei, așa că fiecare scenă 3D desenează pentru perechea aceea; Anaglyph nu mai are opțiuni proprii pentru ochelari și pornește setat pentru o pereche obișnuită (roșu la ochiul stâng, cyan la dreptul)

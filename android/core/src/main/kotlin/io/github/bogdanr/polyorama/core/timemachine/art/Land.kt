@@ -195,13 +195,13 @@ object Land {
      * room between the heights [yLo] and [yHi], each a heap of puffs on a flat foot, [light] on the
      * tops towards the upper left, [shade] underneath, soft at the edges ([air] at the foot).
      */
-    fun clouds(p: Painter, s: Slice, salt: Long, yLo: Double, yHi: Double, perH: Double, light: Int, mid: Int, shade: Int) {
+    fun clouds(p: Painter, s: Slice, salt: Long, yLo: Double, yHi: Double, perH: Double, light: Int, mid: Int, shade: Int, scale: Double = 1.0) {
         s.cells(1.0 / perH, 0.6) { i, x, size ->
             val d = s.dice(salt, i.toLong())
             if (!d.chance(0.75)) return@cells
             val cx = x + d.next() * size
             val cy = d.range(yLo, yHi)
-            val w = d.range(0.22, 0.55) * (1.2 - 0.5 * (cy - yLo) / (yHi - yLo + 1e-9))
+            val w = scale * d.range(0.22, 0.55) * (1.2 - 0.5 * (cy - yLo) / (yHi - yLo + 1e-9))
             val h = w * d.range(0.28, 0.45)
             val heap = Shape(); val tops = Shape()
             val n = 5 + d.pick(5)
@@ -223,6 +223,14 @@ object Land {
             }
         }
     }
+
+    /**
+     * Clouds by night (2026-11-28): dark heaps that hide the stars, their tops towards the moon
+     * edged with [rim]; painted as they are (not graded by the world's [Night]).
+     */
+    fun nightClouds(p: Painter, s: Slice, salt: Long, yLo: Double, yHi: Double, perH: Double, rim: Int, body: Int = 0xFF0A1022.toInt()) =
+        // few and small: a night sky is mostly stars (large mid-blue heaps would lift the black)
+        p.lights { clouds(p, s, salt, yLo, yHi, perH * 0.6, Hue.mix(rim, body, 0.25), body, Hue.shade(body, 0.6), scale = 0.45) }
 
     /** A light's pool: [color] at full strength in the middle, gone at [r] px. */
     fun glow(p: Painter, x: Float, y: Float, r: Float, color: Int, strength: Double = 0.8) {

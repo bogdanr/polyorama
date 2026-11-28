@@ -113,9 +113,10 @@ export function AutoAlign({ unit, toast, onDone, compact = false, inline = false
     setBusy(true)
     try {
       const r = await post(on(unit, '/api/align/auto?' + q({ apply: 1 })))
-      if (r?.error) throw new Error(r.error)
+      if (r?.error) throw new Error(t('pj_align_failed', r.error))
       // Without a Kinect the projector's own camera keystone squares it: no size measured then.
-      toast(r.after ? t('pj_align_done', `${fmt(r.after.width_m, 2)} × ${fmt(r.after.height_m, 2)} m`) : t('pj_align_done_cam')); onDone?.()
+      // No camera could measure: the tilt sensor made the sides vertical (owner 2026-11-28), said as such.
+      toast(r.after ? t('pj_align_done', `${fmt(r.after.width_m, 2)} × ${fmt(r.after.height_m, 2)} m`) : t(r.source === 'tilt sensor' ? 'pj_align_done_tilt' : 'pj_align_done_cam')); onDone?.()
     } catch (e) { toast(e.message, true) } finally { setBusy(false) }
   }
   const why = st && !st.available ? (st.why_not === 'needs the Kinect for now' ? t('pj_align_kinect') : st.why_not === 'no projector camera' ? t('pj_align_nocam') : st.why_not) : null
@@ -147,12 +148,18 @@ function Compare({ unit, tick, toast, flat = false }) {
 function AlignResult({ unit, tick, flat = false, byHand = false }) {
   const st = usePoll(on(unit, '/api/align/auto') + '#' + tick, 10000, true)
   const r = st?.last
+  // The last run failed: say why, where the button is (a toast alone was missed, owner 2026-11-28 on p3).
+  if (r?.error) return flat ? html`<span>${t(byHand ? 'ps_by_hand' : 'ps_not_measured')}</span><small class="err-text">${t('pj_align_failed', r.error)}</small>`
+    : html`<p class="err-text small">${t('pj_align_failed', r.error)}</p>`
   // No auto align yet: a wall aligned by hand says so (the header's "Fine-tuned" must not contradict it).
-  if (!r || r.error) return flat ? html`<span>${t(byHand ? 'ps_by_hand' : 'ps_not_measured')}</span><small>${t(byHand ? 'ps_by_hand_hint' : 'ps_not_measured_hint')}</small>` : html`<p class="muted">${t('pj_align_none')}</p>`
+  if (!r) return flat ? html`<span>${t(byHand ? 'ps_by_hand' : 'ps_not_measured')}</span><small>${t(byHand ? 'ps_by_hand_hint' : 'ps_not_measured_hint')}</small>` : html`<p class="muted">${t('pj_align_none')}</p>`
   const when = r.at ? new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
   // Applied: the picture it made; measured only: the picture as it was.
   // The projector's own camera keystone (no Kinect) squares the picture without measuring its size.
-  if (!r.after && !r.before) return html`<div class="pjresult"><p class="muted small">${t('pj_align_done_cam')} · ${t('pj_align_applied', when)}</p></div>`
+  if (!r.after && !r.before) {
+    const what = t(r.source === 'tilt sensor' ? 'pj_align_done_tilt' : 'pj_align_done_cam')
+    return flat ? html`<span>${what}</span><small>${t('pj_align_applied', when)}</small>` : html`<div class="pjresult"><p class="muted small">${what} · ${t('pj_align_applied', when)}</p></div>`
+  }
   const s = r.applied ? r.after : { ...r.before, aspect: r.before.width_m / r.before.height_m }
   return html`<div class="pjresult">
     <p class="pjsize">${fmt(s.width_m, 2)} × ${fmt(s.height_m, 2)} m <span class="muted">· ${fmt(s.aspect, 2)}</span></p>

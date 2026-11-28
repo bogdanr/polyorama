@@ -14,39 +14,41 @@ import kotlin.math.exp
 object Dinosaurs : World {
     override val era = TimeMachine.Era.DINOSAURS
 
+    // night (owner 2026-11-28: light on a black wall): the moon over the valley, the volcano's fire the one warm light
     override val sky = Sky(
-        top = 0xFF2E64A8.toInt(), mid = 0xFF7FAED6.toInt(), low = 0xFFE9DDB4.toInt(), horizonColor = 0xFFFFE3A6.toInt(),
-        horizon = 0.36, sunAt = 0.06, sunY = 0.64, sunSize = 0.085, sun = 0xFFFFF8E2.toInt(), glow = 0xFFFFD27A.toInt(),
-        stars = 0.0, cloud = 0xFFFFF4E4.toInt(), waterFar = 0.232, waterNear = 0.10,
+        top = 0xFF010206.toInt(), mid = 0xFF08102A.toInt(), low = 0xFF141C36.toInt(), horizonColor = 0xFF2A2228.toInt(),
+        horizon = 0.36, sunAt = 0.06, sunY = 0.78, sunSize = 0.055, sun = 0xFFF6F2E4.toInt(), glow = 0xFF1C2848.toInt(),
+        stars = 1.0, cloud = 0xFF141A2C.toInt(), waterFar = 0.232, waterNear = 0.10,
     )
+    override val night = Night(gain = 0.74, power = 2.6, moon = 0xFFB4C6F0.toInt(), cool = 0.40)
 
-    private const val HAZE = 0xFFE6E0CC.toInt()
+    private const val HAZE = 0xFF0E1426.toInt()
 
     override val layers = listOf(
-        Layer(depth = 0.04, haze = HAZE, hazeAmount = 0.34, hazeFoot = 0.36, hazeRise = 0.30, detail = 0.5),
-        Layer(depth = 0.12, haze = 0xFFD8DCC0.toInt(), hazeAmount = 0.24, hazeFoot = 0.30, hazeRise = 0.22, detail = 0.75),
-        Layer(depth = 0.26, haze = 0xFFC8D0B0.toInt(), hazeAmount = 0.16, hazeFoot = 0.22, hazeRise = 0.26),
-        Layer(depth = 0.55, haze = 0xFF9AAA88.toInt(), hazeAmount = 0.07, hazeFoot = 0.07, hazeRise = 0.30),
-        Layer(depth = 1.0, haze = 0xFF30402A.toInt(), hazeAmount = 0.0, hazeFoot = 0.0, hazeRise = 0.2),
+        Layer(depth = 0.04, haze = HAZE, hazeAmount = 0.30, hazeFoot = 0.36, hazeRise = 0.30, detail = 0.5),
+        Layer(depth = 0.12, haze = HAZE, hazeAmount = 0.24, hazeFoot = 0.30, hazeRise = 0.22, detail = 0.75),
+        Layer(depth = 0.26, haze = 0xFF0A1020.toInt(), hazeAmount = 0.16, hazeFoot = 0.22, hazeRise = 0.26),
+        Layer(depth = 0.55, haze = 0xFF060A14.toInt(), hazeAmount = 0.07, hazeFoot = 0.07, hazeRise = 0.30),
+        Layer(depth = 1.0, haze = 0xFF020406.toInt(), hazeAmount = 0.0, hazeFoot = 0.0, hazeRise = 0.2),
     )
 
-    /** The afternoon's light on the creatures: warm near, paler and hazier far off. */
-    private const val SUNLIT = 0xFFFFF4E2.toInt()
+    /** The moon's light on the creatures ([night] already grades their colours). */
+    private const val SUNLIT = 0xFFE4EAFF.toInt()
 
     /**
      * A herd of long-necks wading along the far shore with a few horned ones among them, flyers over
      * the valley, now and then a family of Triceratops along the near bank and, seldom, the tyrant.
      */
     override val cast: List<Role> = listOf(0.00 to 0.240, 0.035 to 0.200, 0.075 to 0.260, 0.10 to 0.150, 0.145 to 0.220, 0.55 to 0.235, 0.60 to 0.190).map { (at, size) ->
-        Role(Sauropod, Lane.SHORE, size, 0.0115, start = at, color = SUNLIT, haze = 0xFFC8D0B0.toInt(), hazeAmount = 0.16)
+        Role(Sauropod, Lane.SHORE, size, 0.0115, start = at, color = SUNLIT, haze = 0xFF0A1020.toInt(), hazeAmount = 0.12)
     } + listOf(0.30 to 0.060, 0.33 to 0.050, 0.80 to 0.062).map { (at, size) ->
-        Role(Triceratops, Lane.SHORE, size, 0.0135, start = at, color = SUNLIT, haze = 0xFFC8D0B0.toInt(), hazeAmount = 0.30)
+        Role(Triceratops, Lane.SHORE, size, 0.0135, start = at, color = SUNLIT, haze = 0xFF0A1020.toInt(), hazeAmount = 0.20)
     } + listOf(
-        Role(Pterosaur, Lane.SKY, 0.075, -0.050, start = 0.10, y = 0.74, color = SUNLIT, haze = 0xFFB8C8D8.toInt(), hazeAmount = 0.25),
-        Role(Pterosaur, Lane.SKY, 0.055, -0.046, start = 0.13, y = 0.80, color = SUNLIT, haze = 0xFFB8C8D8.toInt(), hazeAmount = 0.32),
-        Role(Pterosaur, Lane.SKY, 0.060, -0.048, start = 0.07, y = 0.69, color = SUNLIT, haze = 0xFFB8C8D8.toInt(), hazeAmount = 0.30),
-        Role(Pterosaur, Lane.SKY, 0.110, 0.062, start = 0.60, y = 0.66, color = SUNLIT, haze = 0xFFB8C8D8.toInt(), hazeAmount = 0.12),
-        Role(Pterosaur, Lane.SKY, 0.040, 0.030, start = 0.85, y = 0.86, color = SUNLIT, haze = 0xFFB8C8D8.toInt(), hazeAmount = 0.40),
+        Role(Pterosaur, Lane.SKY, 0.075, -0.050, start = 0.10, y = 0.74, color = SUNLIT, haze = HAZE, hazeAmount = 0.25),
+        Role(Pterosaur, Lane.SKY, 0.055, -0.046, start = 0.13, y = 0.80, color = SUNLIT, haze = HAZE, hazeAmount = 0.32),
+        Role(Pterosaur, Lane.SKY, 0.060, -0.048, start = 0.07, y = 0.69, color = SUNLIT, haze = HAZE, hazeAmount = 0.30),
+        Role(Pterosaur, Lane.SKY, 0.110, 0.062, start = 0.60, y = 0.66, color = SUNLIT, haze = HAZE, hazeAmount = 0.12),
+        Role(Pterosaur, Lane.SKY, 0.040, 0.030, start = 0.85, y = 0.86, color = SUNLIT, haze = HAZE, hazeAmount = 0.40),
         Role(Triceratops, Lane.NEAR, 0.30, -0.10, color = SUNLIT, every = 70.0, reach = 6.0),
         Role(Triceratops, Lane.NEAR, 0.20, -0.10, color = SUNLIT, every = 70.0, reach = 6.0),
         Role(Tyrant, Lane.NEAR, 0.60, 0.20, color = SUNLIT, every = 110.0, reach = 7.0),
@@ -58,7 +60,9 @@ object Dinosaurs : World {
         else -> 0.0
     }
 
-    override fun paint(layer: Int, p: Painter, s: Slice) = when (layer) {
+    override fun paint(layer: Int, p: Painter, s: Slice) = day(layer, night.on(p), s)
+
+    private fun day(layer: Int, p: Painter, s: Slice) = when (layer) {
         0 -> mountains(p, s)
         1 -> hills(p, s)
         2 -> shore(p, s)
@@ -93,12 +97,12 @@ object Dinosaurs : World {
     private fun rangeY(s: Slice, x: Double) = 0.36 + 0.10 * s.fbm(x, 0.8, 15, 4) + 0.02 * s.noise(x, 7.0, 16)
 
     private fun mountains(p: Painter, s: Slice) {
-        Land.clouds(p, s, 71, 0.56, 0.88, 1.4, 0xFFFFFFFF.toInt(), 0xFFF0F0EC.toInt(), 0xFFC8CCD4.toInt())
+        Land.nightClouds(p, s, 71, 0.60, 0.88, 0.8, 0xFF4E5E80.toInt())
         val far = ground(s, 3) { mountainY(s, it) }
         Land.lit(p, far, grade(s, 0xFF8496B8.toInt(), 0xFFB8C2CC.toInt(), 0.80, 0.36), 0xFFE8E2D4.toInt(), 0xFFB4BECC.toInt(), s.unit * 0.004f)
         p.clip(far) { Land.faces(p, s, 0.14, 0xB0E4E2E0.toInt(), 0x9058688C.toInt()) { mountainY(s, it) } }
         smoke(p, s)
-        lava(p, s)
+        p.lights { lava(p, s) }
         val near = ground(s, 3) { rangeY(s, it) }
         Land.lit(p, near, grade(s, 0xFF6E8AA0.toInt(), 0xFFA8B8B8.toInt(), 0.52, 0.34), 0xFFD4D8CC.toInt(), 0xFF98AEB8.toInt(), s.unit * 0.004f)
         p.clip(near) { Land.faces(p, s, 0.08, 0x90D8DCD4.toInt(), 0x80486078.toInt()) { rangeY(s, it) } }
@@ -121,6 +125,12 @@ object Dinosaurs : World {
                 p.fill(Shape().ellipse(s.px(px), s.py(py), (r * s.unit).toFloat(), (r * 0.8 * s.unit).toFloat()),
                     Ink.Radial(s.px(px - r * 0.3), s.py(py + r * 0.3), (r * 1.3 * s.unit).toFloat(),
                         intArrayOf(Hue.alpha(0xFFF2ECE4.toInt(), a), Hue.alpha(0xFFB0A8B0.toInt(), a * 0.8), Hue.alpha(0xFF8A8494.toInt(), 0.0)), floatArrayOf(0f, 0.55f, 1f)))
+                // the fire in the crater lights the plume's underside, less and less as it rises
+                if (t < 0.45) p.lights {
+                    val k = (1 - t / 0.45) * a
+                    p.fill(Shape().ellipse(s.px(px), s.py(py - r * 0.2), (r * 0.9 * s.unit).toFloat(), (r * 0.6 * s.unit).toFloat()),
+                        Ink.Radial(s.px(px), s.py(py - r * 0.4), (r * s.unit).toFloat(), intArrayOf(Hue.alpha(0xFFE0582A.toInt(), 0.55 * k), Hue.alpha(0xFF9A2A10.toInt(), 0.0)), floatArrayOf(0f, 1f)))
+                }
             }
         }
     }
@@ -183,6 +193,9 @@ object Dinosaurs : World {
         // red sandstone: the cliff of the falls and the arch, lit on top, with its layers
         Land.lit(p, rock, grade(s, 0xFFB07A5A.toInt(), 0xFF7A5A50.toInt(), 0.75, 0.30), 0xFFF2D4A8.toInt(), 0xFFC89070.toInt(), s.unit * 0.004f)
         p.clip(rock) {
+            // the moon on the rock's left faces, fading into shade on the right (by night it read as a flat brown shape)
+            Landmarks.at(s, s.totalH * 0.06, 0.7) { x -> p.fill(rock, Ink.Linear(s.px(x) - s.unit * 0.30f, 0f, s.px(x) + s.unit * 0.12f, 0f, intArrayOf(0xA0FFE8D0.toInt(), 0x30FFE0C0, 0x00FFE0C0), floatArrayOf(0f, 0.55f, 1f))) }
+            Landmarks.at(s, s.totalH * 0.74, 0.6) { x -> p.fill(rock, Ink.Linear(s.px(x) - s.unit * 0.18f, 0f, s.px(x) + s.unit * 0.10f, 0f, intArrayOf(0xA0FFE8D0.toInt(), 0x30FFE0C0, 0x00FFE0C0), floatArrayOf(0f, 0.55f, 1f))) }
             var y = 0.30
             val d = s.dice(111, 1)
             while (y < 0.75) { p.stroke(Shape().moveTo(0f, s.py(y)).lineTo(s.pxW.toFloat(), s.py(y + d.range(-0.01, 0.01))), Ink.Solid(0x305A3020), s.unit * 0.003f); y += d.range(0.012, 0.03) }

@@ -144,8 +144,13 @@ object SettingsRegistry {
         // Room
         const val IDENTITY = "identity"
         const val WALLS = "walls"
-        /** 3D glasses (plan 3d-glasses v1): the two calibrations and what they found. */
-        const val GLASSES = "glasses"
+        /**
+         * 3D glasses (plan 3d-glasses v1): one section per kind of glasses, each with its
+         * calibration and what it found. Two kinds that work nothing alike never share a section
+         * (owner 2026-11-28: "Amesteci tipurile de ochelari").
+         */
+        const val RED_BLUE = "red_blue"
+        const val CHROMA = "chromadepth"
         const val IDLE = "idle"
         const val LAMP = "lamp"
         const val GAMES = "games"
@@ -176,7 +181,7 @@ object SettingsRegistry {
         const val ABOUT = "about"
 
         val order: Map<String, List<String>> = mapOf(
-            Category.ROOM to listOf(IDENTITY, WALLS, GLASSES, ROOM_SOUND, IDLE, LAMP, GAMES, MUSIC, ADULT, ENTITY),
+            Category.ROOM to listOf(IDENTITY, WALLS, RED_BLUE, CHROMA, ROOM_SOUND, IDLE, LAMP, GAMES, MUSIC, ADULT, ENTITY),
             Category.PROJECTORS to listOf(IDENTITY, PICTURE, SOUND, POSITION, APPS, DEVICES, SAFETY),
             Category.CAMERAS to listOf(PRESENCE, INTERACTION, ALIGNMENT),
             Category.CONNECTION to listOf(DROPS, TIME, SERVERS, DIAGNOSTICS),
@@ -185,14 +190,27 @@ object SettingsRegistry {
 
         /** Section headings, in the same one source (settings-ia plan v1). */
         val label: Map<String, String> = mapOf(
-            IDENTITY to "Name & language", WALLS to "Walls & layout", GLASSES to "3D glasses", IDLE to "When idle",
-            LAMP to "Sun & Moon", GAMES to "Games", MUSIC to "Music", ADULT to "Adult", ROOM_SOUND to "Sound", ENTITY to "The entity",
+            IDENTITY to "Name & language", WALLS to "Walls & layout", RED_BLUE to "Red-blue glasses", CHROMA to "ChromaDepth glasses", IDLE to "When idle",
+            LAMP to "Room light", GAMES to "Games", MUSIC to "Music", ADULT to "Adult", ROOM_SOUND to "Sound", ENTITY to "The entity",
             PICTURE to "Picture", SOUND to "Sound", POSITION to "Position", APPS to "Apps", DEVICES to "Bluetooth", SAFETY to "Heat limits",
             PRESENCE to "Presence", INTERACTION to "Interaction", ALIGNMENT to "Alignment",
             DROPS to "When a wall drops", TIME to "Time", SERVERS to "Servers",
             DIAGNOSTICS to "Diagnostics",
             ACCESS to "Access", MEMBERS to "Projectors in this room", MAINTENANCE to "Maintenance",
             ABOUT to "About",
+        )
+
+        /**
+         * One line under a section's heading, for a section whose rows mean nothing without it.
+         * English; a screen shows the wall's `sec_hint_<id>` string in its language when there is one.
+         */
+        val hint: Map<String, String> = mapOf(
+            RED_BLUE to "Glasses with one red and one blue or cyan lens. The calibration finds which eye has the red " +
+                "lens and how bright each eye's picture can be before it shows through the other lens. Anaglyph " +
+                "and the other red-blue scenes draw with these values.",
+            CHROMA to "Glasses with clear prism lenses that turn colour into depth: red comes forward, blue sinks back. " +
+                "The calibration measures how far your pair moves the colours for each eye; scenes made for these " +
+                "glasses take their colours from these numbers. While the calibration runs, a change here shows on the walls at once.",
         )
     }
 
@@ -221,22 +239,22 @@ object SettingsRegistry {
         // 3D glasses (plan 3d-glasses v1): one pair of each kind for the room; every 3D scene draws for it.
         // Red-blue: which eye has the red lens, the light of the other eye's picture, how bright each
         // picture is. Set by the calibration (scene `stereo`), standard pair by default.
-        SettingDef(io.github.bogdanr.polyorama.core.stereo.Glasses.EYES, C, E, "glasses", "red_left", io.github.bogdanr.polyorama.core.stereo.Glasses.EYES_OPTIONS,
-            category = R, section = Section.GLASSES, order = 30),
-        SettingDef(io.github.bogdanr.polyorama.core.stereo.Glasses.COLOUR, C, E, "glasses", "cyan", io.github.bogdanr.polyorama.core.stereo.Glasses.COLOUR_OPTIONS,
-            category = R, section = Section.GLASSES, order = 40),
-        SettingDef(io.github.bogdanr.polyorama.core.stereo.Glasses.RED, C, E, "glasses", "100", io.github.bogdanr.polyorama.core.stereo.Glasses.LEVELS,
-            category = R, section = Section.GLASSES, order = 50, more = true),
-        SettingDef(io.github.bogdanr.polyorama.core.stereo.Glasses.OTHER, C, E, "glasses", "100", io.github.bogdanr.polyorama.core.stereo.Glasses.LEVELS,
-            category = R, section = Section.GLASSES, order = 60, more = true),
+        SettingDef(io.github.bogdanr.polyorama.core.stereo.Glasses.EYES, C, E, "glasses", "red_left", io.github.bogdanr.polyorama.core.stereo.Glasses.EYES_OPTIONS, note = "note_glasses_eyes",
+            category = R, section = Section.RED_BLUE, order = 30),
+        SettingDef(io.github.bogdanr.polyorama.core.stereo.Glasses.COLOUR, C, E, "glasses", "cyan", io.github.bogdanr.polyorama.core.stereo.Glasses.COLOUR_OPTIONS, note = "note_glasses_colour",
+            category = R, section = Section.RED_BLUE, order = 40),
+        SettingDef(io.github.bogdanr.polyorama.core.stereo.Glasses.RED, C, E, "glasses", "100", io.github.bogdanr.polyorama.core.stereo.Glasses.LEVELS, note = "note_glasses_red",
+            category = R, section = Section.RED_BLUE, order = 50, more = true),
+        SettingDef(io.github.bogdanr.polyorama.core.stereo.Glasses.OTHER, C, E, "glasses", "100", io.github.bogdanr.polyorama.core.stereo.Glasses.LEVELS, note = "note_glasses_other",
+            category = R, section = Section.RED_BLUE, order = 60, more = true),
         // ChromaDepth: how far each lens moves blue (and green) against red, mm on the wall from 2.5 m.
         // Set by the calibration (scene `chroma`); a guess until then.
-        SettingDef(io.github.bogdanr.polyorama.core.stereo.Chroma.LEFT, C, N, "glasses", "${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_LEFT}", min = -io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM, max = io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM, step = io.github.bogdanr.polyorama.core.stereo.Chroma.STEP_MM, note = "note_chroma_shift",
-            category = R, section = Section.GLASSES, order = 70, more = true),
-        SettingDef(io.github.bogdanr.polyorama.core.stereo.Chroma.RIGHT, C, N, "glasses", "${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_RIGHT}", min = -io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM, max = io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM, step = io.github.bogdanr.polyorama.core.stereo.Chroma.STEP_MM,
-            category = R, section = Section.GLASSES, order = 80, more = true),
-        SettingDef(io.github.bogdanr.polyorama.core.stereo.Chroma.GREEN, C, N, "glasses", "${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_GREEN}", min = -io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM, max = io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM, step = io.github.bogdanr.polyorama.core.stereo.Chroma.STEP_MM,
-            category = R, section = Section.GLASSES, order = 90, more = true),
+        SettingDef(io.github.bogdanr.polyorama.core.stereo.Chroma.LEFT, C, N, "glasses", "${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_LEFT}", min = -io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM, max = io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM, step = io.github.bogdanr.polyorama.core.stereo.Chroma.STEP_MM, note = "note_chroma_left",
+            category = R, section = Section.CHROMA, order = 70, more = true),
+        SettingDef(io.github.bogdanr.polyorama.core.stereo.Chroma.RIGHT, C, N, "glasses", "${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_RIGHT}", min = -io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM, max = io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM, step = io.github.bogdanr.polyorama.core.stereo.Chroma.STEP_MM, note = "note_chroma_right",
+            category = R, section = Section.CHROMA, order = 80, more = true),
+        SettingDef(io.github.bogdanr.polyorama.core.stereo.Chroma.GREEN, C, N, "glasses", "${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_GREEN}", min = -io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM, max = io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM, step = io.github.bogdanr.polyorama.core.stereo.Chroma.STEP_MM, note = "note_chroma_green",
+            category = R, section = Section.CHROMA, order = 90, more = true),
         SettingDef("idle", C, E, "launcher", "ambient", listOf("ambient", "clock", "black"),
             category = R, section = Section.IDLE, order = 10),
         SettingDef("idle_min", C, N, "launcher", "5", min = 0, max = 120,
@@ -259,6 +277,15 @@ object SettingsRegistry {
         SettingDef("presence_max_light", C, E, "launcher", "dim",
             io.github.bogdanr.polyorama.core.lamp.RoomLight.Gate.ids, note = "note_presence_max_light",
             category = R, section = Section.IDLE, order = 45),
+        // The room light's soft edge (owner 2026-11-28: '99% din ce poate proiectorul să scoată pe perete
+        // și doar să facem un pic de softing la margini'): percent of the picture's shorter side.
+        SettingDef(io.github.bogdanr.polyorama.core.light.Masks.EDGE_KEY, C, N, "light",
+            "${io.github.bogdanr.polyorama.core.light.Masks.EDGE_DEFAULT}", min = 0,
+            max = io.github.bogdanr.polyorama.core.light.Masks.EDGE_MAX, note = "note_light_edge",
+            category = R, section = Section.LAMP, order = 5),
+        // While the walls are a room light, the panel's brightest picture; the owner's comes back after.
+        SettingDef("light_boost", C, SettingDef.Type.BOOL, "light", "true", note = "note_light_boost",
+            category = R, section = Section.LAMP, order = 7),
         // The Sun/Moon used as a lamp (light-fixtures v7, owner 2026-10-12): the brightest look by
         // default, one value for every wall. Keys are `lamp_<scene>_<setting>` (Scenes.lampParams).
         SettingDef("lamp_sun_style", C, E, "light", "visible", listOf("visible", "h_alpha", "eclipse"),
@@ -450,8 +477,8 @@ object SettingsRegistry {
      */
     val tools: List<ToolDef> = listOf(
         // 3D glasses (plan 3d-glasses v1): each starts its calibration on every wall, from the room's values.
-        ToolDef("glasses_red_blue", R, Section.GLASSES, 10, "/api/scene?id=stereo", title = "Calibrate red-blue glasses"),
-        ToolDef("glasses_chroma", R, Section.GLASSES, 20, "/api/scene?id=chroma", title = "Calibrate ChromaDepth glasses"),
+        ToolDef("glasses_red_blue", R, Section.RED_BLUE, 10, "/api/scene?id=stereo", title = "Calibrate red-blue glasses"),
+        ToolDef("glasses_chroma", R, Section.CHROMA, 10, "/api/scene?id=chroma", title = "Calibrate ChromaDepth glasses"),
         ToolDef("identify", P, Section.IDENTITY, 40, "/api/identify", unit = true, title = "Identify"),
         ToolDef("apps", P, Section.APPS, 10, "screen:apps", unit = true, title = "Choose apps"),
         // Bluetooth devices plan v1: speakers, pads, MIDI keyboards, headbands (pairing is per projector).
@@ -483,13 +510,13 @@ object SettingsRegistry {
         "cluster_name" to "Room name", "lang" to "Language", "display" to "Display layout",
         "menu_bar" to "Menu bar", "picture_h_cm" to "Picture height", "idle" to "When idle", "idle_min" to "Fade after",
         "standby_idle_min" to "Lamp off after", "presence_on" to "On arrival", "presence_max_light" to "Arrival light",
-        "lamp_sun_style" to "Sun look", "lamp_moon_phase" to "Moon phase",
+        "light_edge" to "Soft edge (%)", "light_boost" to "Brightest picture", "lamp_sun_style" to "Sun look", "lamp_moon_phase" to "Moon phase",
         "pong_difficulty" to "Difficulty", "pong_points" to "Points to win",
         "pong_colors" to "Colours", "pong_bot" to "Auto-play", "music_favs" to "Favourites", "favourites" to "Favourites",
         "adult_presence" to "Start on arrival", "adult_presence_min_people" to "Adults needed",
         "adult_presence_window" to "Hours", "adult_ha_unlock" to "Home Assistant may unlock", "adult_tease" to "Tease",
-        "glasses_eyes" to "Red lens", "glasses_colour" to "Other lens", "glasses_red" to "Red picture (%)", "glasses_other" to "Other picture (%)",
-        "chroma_left" to "ChromaDepth left eye (mm)", "chroma_right" to "ChromaDepth right eye (mm)", "chroma_green" to "ChromaDepth green (mm)",
+        "glasses_eyes" to "Red lens on", "glasses_colour" to "Other lens", "glasses_red" to "Red picture brightness", "glasses_other" to "Other picture brightness",
+        "chroma_left" to "Left eye shift (mm)", "chroma_right" to "Right eye shift (mm)", "chroma_green" to "Green shift (mm)",
         "fight_rounds" to "Stick Fight rounds", "fight_bot" to "Stick Fight dummy", "fight_contact_m" to "Stick Fight reach (m)",
         // Projectors
         "name" to "Name", "wall" to "Wall number", "power_on" to "Power on",
@@ -517,10 +544,15 @@ object SettingsRegistry {
 
     fun byKey(key: String): SettingDef? = byKey[key]
 
-    /** Rows of one section, in display order: settings (not hidden) then tools. */
-    fun rows(category: String, section: String): List<Any> =
-        all.filter { it.category == category && it.section == section && !it.hidden }.sortedBy { it.order } +
-            tools.filter { it.category == category && it.section == section }.sortedBy { it.order }
+    /** Rows of one section, in display order: settings (not hidden) then tools; [TOOLS_FIRST] the other way round. */
+    fun rows(category: String, section: String): List<Any> {
+        val settings = all.filter { it.category == category && it.section == section && !it.hidden }.sortedBy { it.order }
+        val actions = tools.filter { it.category == category && it.section == section }.sortedBy { it.order }
+        return if (section in TOOLS_FIRST) actions + settings else settings + actions
+    }
+
+    /** Sections whose values come from their tool (a calibration): the tool leads, the values follow. */
+    private val TOOLS_FIRST = setOf(Section.RED_BLUE, Section.CHROMA)
 
     /** Sections of [category] that actually have a row (no empty sections are ever shown). */
     fun sections(category: String): List<String> =

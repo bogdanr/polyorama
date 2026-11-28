@@ -3,120 +3,151 @@ package io.github.bogdanr.polyorama.core.timemachine.art
 import io.github.bogdanr.polyorama.core.timemachine.TimeMachine
 
 /**
- * Today, at the blue hour: a small town under the first stars, its windows lit, the moon up, a
- * river through it. Where the machine stands before it leaves and where it comes home to.
+ * Home, 2026 (owner 2026-11-28: "acasă suntem în 2026 ... să faci un acasă care arată a 2026 în o
+ * capitală Europeană gen București"): a big city by night along its river. Far off the towers of
+ * glass and Sky Tower with its crown of light; the blocks of flats with thousands of windows, warm
+ * and cool; the Palace of the Parliament floodlit on its hill; by the river the Athenaeum and the
+ * Arch of Triumph, LED lamps along the embankment, cars with their lights on the far road.
  */
 object Home : World {
     override val era = TimeMachine.Era.HOME
 
     override val sky = Sky(
-        top = 0xFF0C1640.toInt(), mid = 0xFF243E80.toInt(), low = 0xFF6A84C0.toInt(), horizonColor = 0xFFFFC08A.toInt(),
-        horizon = 0.34, sunAt = -0.10, sunY = 0.72, sunSize = 0.085, sun = 0xFFFFF6DC.toInt(), glow = 0xFF5C78C8.toInt(),
-        stars = 0.9, cloud = 0xFF6F7FB8.toInt(), waterFar = 0.200, waterNear = 0.10,
+        top = 0xFF010208.toInt(), mid = 0xFF060C24.toInt(), low = 0xFF101A3A.toInt(), horizonColor = 0xFF2A2638.toInt(),
+        horizon = 0.34, sunAt = -0.10, sunY = 0.78, sunSize = 0.045, sun = 0xFFF6F4E8.toInt(), glow = 0xFF1E2C50.toInt(),
+        stars = 0.5, cloud = 0xFF141C34.toInt(), waterFar = 0.200, waterNear = 0.10,
     )
+    override val night = Night(gain = 0.85, power = 2.4, moon = 0xFFB0C4F0.toInt(), cool = 0.40)
 
-    private const val HAZE = 0xFF8FA3D8.toInt()
-    private const val LIGHT = 0xFFFFD98A.toInt()
+    private const val HAZE = 0xFF121A30.toInt()
+    private const val WARM = 0xFFFFD08A.toInt()
+    private const val COOL = 0xFFE4EEFF.toInt()
+    private const val LED = 0xFFF0F4FF.toInt()
+    /** The floodlights on the great buildings: warm, their colours kept. */
+    private val FLOOD = Night(gain = 0.70, power = 1.8, moon = 0xFFFFE2B8.toInt(), cool = 0.25)
 
     override val layers = listOf(
-        Layer(depth = 0.04, haze = HAZE, hazeAmount = 0.55, hazeFoot = 0.34, hazeRise = 0.25, detail = 0.5),
-        Layer(depth = 0.12, haze = HAZE, hazeAmount = 0.40, hazeFoot = 0.28, hazeRise = 0.20, detail = 0.75),
-        Layer(depth = 0.26, haze = 0xFF6F86C8.toInt(), hazeAmount = 0.28, hazeFoot = 0.20, hazeRise = 0.20),
-        Layer(depth = 0.55, haze = 0xFF3A4C8A.toInt(), hazeAmount = 0.22, hazeFoot = 0.07, hazeRise = 0.25),
-        Layer(depth = 1.0, haze = 0xFF101830.toInt(), hazeAmount = 0.0, hazeFoot = 0.0, hazeRise = 0.2),
+        Layer(depth = 0.04, haze = HAZE, hazeAmount = 0.40, hazeFoot = 0.34, hazeRise = 0.25, detail = 0.5),
+        Layer(depth = 0.12, haze = HAZE, hazeAmount = 0.26, hazeFoot = 0.28, hazeRise = 0.20, detail = 0.75),
+        Layer(depth = 0.26, haze = 0xFF0C1530.toInt(), hazeAmount = 0.16, hazeFoot = 0.20, hazeRise = 0.20),
+        Layer(depth = 0.55, haze = 0xFF080E20.toInt(), hazeAmount = 0.12, hazeFoot = 0.07, hazeRise = 0.25),
+        Layer(depth = 1.0, haze = 0xFF040810.toInt(), hazeAmount = 0.0, hazeFoot = 0.0, hazeRise = 0.2),
     )
 
-    override val cast: List<Role> = listOf(
-        Role(Bird, Lane.SKY, 0.030, 0.040, start = 0.20, y = 0.70, color = 0xFF0C1230.toInt()),
-        Role(Bird, Lane.SKY, 0.026, 0.038, start = 0.215, y = 0.73, color = 0xFF0C1230.toInt()),
-        Role(Bird, Lane.SKY, 0.028, 0.041, start = 0.19, y = 0.67, color = 0xFF0C1230.toInt()),
-        Role(Bird, Lane.SKY, 0.034, -0.032, start = 0.70, y = 0.80, color = 0xFF0C1230.toInt()),
-    )
+    /** Cars along the far road, both ways, their lights on. */
+    override val cast: List<Role> = listOf(0.02, 0.09, 0.21, 0.33, 0.47, 0.60, 0.74, 0.88).mapIndexed { i, at ->
+        Role(Car, Lane.SKY, 0.018, if (i % 2 == 0) 0.11 + 0.01 * (i % 3) else -0.10 - 0.01 * (i % 3), start = at, y = 0.204, color = 0xFFE8EEFF.toInt(), sway = 0.0)
+    }
 
-    override fun paint(layer: Int, p: Painter, s: Slice) = when (layer) {
-        0 -> hills(p, s)
-        1 -> town(p, s, 0.300, 0.05, 0.9, 0xFF1B2C5E.toInt(), 0xFF3F5490.toInt(), 61)
-        2 -> town(p, s, 0.215, 0.085, 1.5, 0xFF111D46.toInt(), 0xFF27386E.toInt(), 71)
+    override fun paint(layer: Int, p: Painter, s: Slice) = day(layer, night.on(p), s)
+
+    private fun day(layer: Int, p: Painter, s: Slice) = when (layer) {
+        0 -> skyline(p, s)
+        1 -> city(p, s)
+        2 -> riverside(p, s)
         3 -> garden(p, s)
         else -> front(p, s)
     }
 
-    private fun hills(p: Painter, s: Slice) {
-        // the last clouds of the day, their undersides still lit by the sun gone down
-        Land.clouds(p, s, 73, 0.52, 0.80, 0.9, 0xFFFFC898.toInt(), 0xFF7A80B8.toInt(), 0xFF3A4A88.toInt())
-        val ridge = { x: Double -> 0.36 + 0.10 * s.fbm(x, 0.5, 11, 3) }
-        val far = Land.ground(s, 3, ridge)
-        // wind turbines along the far ridge
-        for (k in 0 until 4) Landmarks.at(s, s.totalH * (0.52 + 0.025 * k), 0.3) { x -> Landmarks.turbine(far, s.px(x), s.py(ridge(x)) + 2f, s.unit * (0.21f - 0.02f * k), 0.4 + k * 1.3) }
-        Land.lit(p, far, Land.grade(s, 0xFF2A3F7C.toInt(), 0xFF6F86B8.toInt(), 0.5, 0.34), 0xFFB8C8F0.toInt(), 0xFF4A62A0.toInt(), s.unit * 0.003f)
-        Land.lit(p, Land.ground(s, 3) { 0.335 + 0.05 * s.fbm(it, 0.9, 15, 3) }, Land.grade(s, 0xFF22366E.toInt(), 0xFF5A72A8.toInt(), 0.42, 0.32), 0xFFA0B4E8.toInt(), 0xFF3A5290.toInt(), s.unit * 0.003f)
+    private fun apart(s: Slice, x: Double, c: Double): Double { val d = kotlin.math.abs(x - c) % s.totalH; return minOf(d, s.totalH - d) }
+
+    /** The far city: towers of glass and blocks in the haze, Sky Tower above them all. */
+    private fun skyline(p: Painter, s: Slice) {
+        Land.nightClouds(p, s, 73, 0.60, 0.86, 0.5, 0xFF3A4A70.toInt())
+        val base = 0.335
+        val sh = Land.ground(s, 3) { base + 0.004 * s.noise(it, 1.0, 11) }
+        val warm = Shape(); val cool = Shape(); val red = Shape()
+        s.cells(0.05, 0.12) { i, x, cell ->
+            val d = s.dice(110, i.toLong())
+            val gy = s.py(base) + 2f
+            val px = s.px(x + d.next() * cell * 0.3)
+            val k = s.noise(x, 0.8, 12)
+            if (d.chance(0.35 + 0.4 * k)) Bucharest.glassTower(sh, cool, red, d, px, gy, (cell * d.range(0.4, 0.7) * s.unit).toFloat(), (d.range(0.06, 0.18) * (0.6 + k) * s.unit).toFloat())
+            else Bucharest.block(sh, warm, cool, d, px, gy, (cell * d.range(0.7, 1.0) * s.unit).toFloat(), (d.range(0.04, 0.07) * s.unit).toFloat(), 8, 0.25)
+        }
+        Land.lit(p, sh, Land.grade(s, 0xFF4A5468.toInt(), 0xFF3A4458.toInt(), 0.55, 0.33), 0xFFB8C4D8.toInt(), 0xFF5A6478.toInt(), s.unit * 0.002f)
+        p.lights {
+            p.fill(warm, Ink.Solid(Hue.alpha(WARM, 0.8)))
+            p.fill(cool, Ink.Solid(Hue.alpha(COOL, 0.7)))
+            p.fill(red, Ink.Solid(0xFFFF3020.toInt()))
+        }
     }
 
-    /** A row of the town: houses with pitched roofs, now and then a block, a church, trees between; windows lit. */
-    private fun town(p: Painter, s: Slice, base: Double, size: Double, scale: Double, top: Int, foot: Int, salt: Long) {
-        val sh = Land.ground(s, 3) { base + 0.012 * s.noise(it, 1.2, salt) }
-        val lit = Shape()
-        val red = Shape()
-        // the town in its own colours at dusk: walls of three paints, dark roofs, trees (plan time-machine v3)
-        val walls = arrayOf(Shape(), Shape(), Shape())
-        val roofs = Shape(); val trees = Shape()
-        s.cells(size * 1.15, size * 2) { i, x, cell ->
-            val d = s.dice(salt * 10, i.toLong())
-            val gy = s.py(base + 0.012 * s.noise(x, 1.2, salt)) + 2f
-            val w = (cell * d.range(0.62, 0.95) * s.unit).toFloat()
-            val px = s.px(x)
-            val wall = walls[d.pick(3)]
-            when (d.pick(9).let { k -> if (k == 2 && !d.chance(0.3)) 5 else k }) {
-                0 -> Land.broadleaf(trees, d, px + w / 2, gy, (size * d.range(1.0, 1.7) * s.unit).toFloat())
-                1 -> {                                          // a block of flats
-                    val h = (size * d.range(1.6, 2.6) * s.unit).toFloat()
-                    Land.box(wall, px, gy, w, h)
-                    Land.windows(lit, d, px + w * 0.08f, gy - h * 0.06f, w * 0.84f, h * 0.86f, maxOf(2, (3 * scale).toInt()), maxOf(3, (h / (size * s.unit) * 2.4).toInt()), 0.42)
+    /** The city: blocks of flats, office towers, Sky Tower and the Palace of the Parliament. */
+    private fun city(p: Painter, s: Slice) {
+        val base = 0.290
+        val sh = Land.ground(s, 3) { base + 0.006 * s.noise(it, 1.2, 21) }
+        val warm = Shape(); val cool = Shape(); val red = Shape(); val tv = Shape()
+        val palace = s.totalH * 0.62; val sky = s.totalH * 0.30
+        s.cells(0.11, 0.2) { i, x, cell ->
+            val d = s.dice(120, i.toLong())
+            if (apart(s, x + cell / 2, palace) < 0.62 || apart(s, x + cell / 2, sky) < 0.10) return@cells
+            val gy = s.py(base) + 2f
+            val px = s.px(x + d.next() * cell * 0.15)
+            when (d.pick(5)) {
+                0, 1, 2 -> {
+                    // a block of flats, ten storeys, its windows: mostly warm, some cool, a few blue with a television
+                    val w = (cell * d.range(0.75, 0.98) * s.unit).toFloat(); val h = (d.range(0.09, 0.15) * s.unit).toFloat()
+                    Bucharest.block(sh, warm, cool, d, px, gy, w, h, 10, 0.32)
+                    if (d.chance(0.5)) { val tx = px + w * d.range(0.1, 0.8).toFloat(); tv.polygon(tx, gy - h * 0.5f, tx + w * 0.04f, gy - h * 0.5f, tx + w * 0.04f, gy - h * 0.46f, tx, gy - h * 0.46f) }
                 }
-                2 -> {                                          // the church: a nave and a spire
-                    val h = (size * 1.2 * s.unit).toFloat()
-                    Land.box(walls[0], px, gy, w, h)
-                    val tw = w * 0.34f
-                    Land.box(walls[0], px + w * 0.05f, gy, tw, h * 1.9f)
-                    roofs.polygon(px + w * 0.05f - tw * 0.1f, gy - h * 1.9f, px + w * 0.05f + tw / 2, gy - h * 3.1f, px + w * 0.05f + tw * 1.1f, gy - h * 1.9f)
-                    lit.ellipse(px + w * 0.05f + tw / 2, gy - h * 1.55f, tw * 0.22f, tw * 0.30f)
-                    roofs.polygon(px + w * 0.36f, gy - h, px + w * 0.68f, gy - h * 1.5f, px + w, gy - h)
-                }
-                else -> {                                       // a house: walls, a pitched roof, a chimney
-                    val h = (size * d.range(0.75, 1.15) * s.unit).toFloat()
-                    val roof = h * d.range(0.45, 0.75).toFloat()
-                    Land.box(wall, px, gy, w, h)
-                    roofs.polygon(px - w * 0.06f, gy - h, px + w / 2, gy - h - roof, px + w * 1.06f, gy - h)
-                    if (d.chance(0.6)) Land.box(wall, px + w * 0.68f, gy - h, w * 0.10f, roof * 0.9f)
-                    Land.windows(lit, d, px + w * 0.10f, gy - h * 0.12f, w * 0.80f, h * 0.72f, maxOf(2, (2.4 * scale).toInt()), 2, 0.55, tall = 0.5f)
-                }
+                else -> Bucharest.glassTower(sh, cool, red, d, px, gy, (cell * d.range(0.35, 0.55) * s.unit).toFloat(), (d.range(0.14, 0.26) * s.unit).toFloat())
             }
         }
-        val gy = { x: Double -> s.py(base) + 3f }
-        if (salt == 61L) {
-            // the fair's big wheel, and the radio mast on the hill
-            Landmarks.at(s, s.totalH * 0.40, 0.5) { x -> Landmarks.ferrisWheel(sh, lit, s.px(x), gy(x), s.unit * 0.32f) }
-            Landmarks.at(s, s.totalH * 0.72, 0.3) { x -> Landmarks.mast(sh, red, s.px(x), gy(x), s.unit * 0.42f) }
-        } else {
-            // the bridge over the river with its lamps, and the old church
-            Landmarks.at(s, s.totalH * 0.06, 0.6) { x -> Landmarks.bridge(sh, s.px(x), gy(x) + 4f, s.unit * 0.80f, s.unit * 0.07f, 5)
-                for (k in 0 until 6) lit.ellipse(s.px(x) - s.unit * 0.36f + k * s.unit * 0.145f, gy(x) - s.unit * 0.10f, s.unit * 0.008f, s.unit * 0.008f) }
-            Landmarks.at(s, s.totalH * 0.88, 0.4) { x -> Landmarks.church(sh, lit, s.px(x), gy(x), s.unit * 0.26f) }
+        Landmarks.at(s, sky, 0.3) { x -> Bucharest.skyTower(sh, cool, red, s.dice(121, 1), s.px(x), s.py(base) + 2f, s.unit * 0.50f) }
+        Land.lit(p, sh, Land.grade(s, 0xFF5A6070.toInt(), 0xFF3A4050.toInt(), 0.55, 0.28), 0xFFC8D0E0.toInt(), 0xFF6A7488.toInt(), s.unit * 0.0025f,
+            shade = 0xFF2A3040.toInt(), band = s.unit * 0.008f)
+        // the Palace of the Parliament, floodlit warm: the night's centre
+        val pal = Shape(); val palLit = Shape(); val palDark = Shape(); val palEdge = Shape()
+        Landmarks.at(s, palace, 0.8) { x -> Bucharest.parliament(pal, palLit, palDark, palEdge, s.dice(122, 1), s.px(x), s.py(base) + 2f, s.unit * 1.05f, s.unit * 0.36f) }
+        p.lights {
+            val f = FLOOD.on(p)
+            f.fill(pal, Land.grade(s, 0xFFE0D4BC.toInt(), 0xFFF4E8D0.toInt(), base + 0.36, base))
+            // the floodlights from below: brightest at its foot; dark windows in their bays, the cornices lit
+            f.fill(pal, Ink.Linear(0f, s.py(base + 0.36), 0f, s.py(base), intArrayOf(0x00000000, 0x30FFE8C0), floatArrayOf(0f, 1f)))
+            f.fill(palDark, Ink.Solid(0xB0302418.toInt()))
+            f.fill(palEdge, Ink.Solid(0xFFFFF4E0.toInt()))
+            p.fill(palLit, Ink.Solid(WARM))
+            p.fill(warm, Ink.Solid(WARM))
+            p.fill(cool, Ink.Solid(COOL))
+            p.fill(tv, Ink.Solid(0xFF8AB4FF.toInt()))
+            p.fill(red, Ink.Solid(0xFFFF3020.toInt()))
         }
-        // the ground, the trees, the walls (cream, brick, blue-grey) and the roofs catch the last of the sky's light on their
-        // tops and left sides; the farther row is bluer (the air), the windows are warm
-        val far = if (salt == 61L) 0.45 else 0.2
-        fun dusk(c: Int) = Hue.mix(Hue.shade(c, 0.72), top, far)
-        Land.lit(p, sh, Land.grade(s, top, foot, base + size * 3, base - 0.05), Hue.mix(foot, 0xFFE8D8F0.toInt(), 0.55), Hue.mix(top, foot, 0.7), s.unit * 0.003f,
-            shade = Hue.shade(top, 0.75), band = (s.unit * 0.008 * scale).toFloat())
-        Land.lit(p, trees, Ink.Solid(dusk(0xFF2E5A48.toInt())), Hue.mix(dusk(0xFF2E5A48.toInt()), 0xFFC8D8F0.toInt(), 0.4), dusk(0xFF3A6A58.toInt()), s.unit * 0.003f)
-        for ((k, c) in intArrayOf(0xFFE8DCC0.toInt(), 0xFFB86A50.toInt(), 0xFF8A9AB8.toInt()).withIndex())
-            Land.lit(p, walls[k], Land.grade(s, dusk(c), Hue.shade(dusk(c), 0.8), base + size * 2, base), Hue.mix(dusk(c), 0xFFF0E0F0.toInt(), 0.45), dusk(c), s.unit * 0.003f,
-                shade = Hue.shade(dusk(c), 0.62), band = (s.unit * 0.008 * scale).toFloat())
-        Land.lit(p, roofs, Ink.Solid(dusk(0xFF6A3A34.toInt())), Hue.mix(dusk(0xFF6A3A34.toInt()), 0xFFE0C8E0.toInt(), 0.45), dusk(0xFF7A4A40.toInt()), s.unit * 0.003f)
-        // the lit windows glow a little into the dusk around them
-        p.fill(lit, Ink.Solid(LIGHT))
-        p.fill(red, Ink.Solid(0xFFFF5040.toInt()))
+    }
+
+    /** By the river: older houses and blocks, the Athenaeum and the Arch of Triumph floodlit, lamps on the embankment. */
+    private fun riverside(p: Painter, s: Slice) {
+        val base = 0.212
+        val sh = Land.ground(s, 3) { base + 0.004 * s.noise(it, 1.2, 31) }
+        val warm = Shape(); val cool = Shape(); val lamps = Shape()
+        val palace = s.totalH * 0.62
+        val athen = s.totalH * 0.86; val arch = s.totalH * 0.12
+        s.cells(0.09, 0.2) { i, x, cell ->
+            val d = s.dice(130, i.toLong())
+            val gy = s.py(base) + 2f
+            val px = s.px(x + d.next() * cell * 0.1)
+            // low in front of the palace, the arch and the Athenaeum: they must show
+            val low = apart(s, x + cell / 2, palace) < 0.55 || apart(s, x + cell / 2, athen) < 0.30 || apart(s, x + cell / 2, arch) < 0.25
+            val w = (cell * d.range(0.8, 0.98) * s.unit).toFloat()
+            val h = ((if (low) d.range(0.025, 0.04) else d.range(0.05, 0.09)) * s.unit).toFloat()
+            Bucharest.block(sh, warm, cool, d, px, gy, w, h, maxOf(2, (h / (s.unit * 0.012f)).toInt()), 0.38)
+            // a cornice along the old houses' tops
+            Land.box(sh, px - w * 0.02f, gy - h, w * 1.04f, maxOf(1.5f, h * 0.06f))
+        }
+        // LED lamps along the embankment
+        s.cells(0.12, 0.05) { _, x, _ -> lamps.ellipse(s.px(x), s.py(base - 0.004), 1.8f, 1.8f) }
+        Land.lit(p, sh, Land.grade(s, 0xFF6A6458.toInt(), 0xFF4A4640.toInt(), 0.32, 0.20), 0xFFE0D8C8.toInt(), 0xFF7A7468.toInt(), s.unit * 0.003f,
+            shade = 0xFF2A2824.toInt(), band = s.unit * 0.010f)
+        val flood = Shape(); val floodLit = Shape()
+        Landmarks.at(s, athen, 0.4) { x -> Bucharest.athenaeum(flood, floodLit, s.px(x), s.py(base) + 2f, s.unit * 0.24f) }
+        Landmarks.at(s, arch, 0.3) { x -> Bucharest.triumphArch(flood, s.px(x), s.py(base) + 2f, s.unit * 0.20f) }
+        p.lights {
+            FLOOD.on(p).fill(flood, Land.grade(s, 0xFFF0E6D0.toInt(), 0xFFC0B090.toInt(), base + 0.24, base))
+            p.fill(floodLit, Ink.Solid(WARM))
+            p.fill(warm, Ink.Solid(WARM))
+            p.fill(cool, Ink.Solid(COOL))
+            p.fill(lamps, Ink.Solid(LED))
+        }
     }
 
     private fun gardenY(s: Slice, x: Double) = 0.075 + 0.05 * s.fbm(x, 1.1, 41, 3)
@@ -129,11 +160,13 @@ object Home : World {
         s.cells(0.50, 0.7) { i, x, size ->
             val d = s.dice(301, i.toLong())
             val open = s.noise(x, 0.45, 43)
-            if (open > 0.45) {
+            // never in front of the palace, the Athenaeum or the arch
+            val clear = apart(s, x + size / 2, s.totalH * 0.62) > 0.62 && apart(s, x + size / 2, s.totalH * 0.86) > 0.35 && apart(s, x + size / 2, s.totalH * 0.12) > 0.30
+            if (open > 0.45 && clear) {
                 val tx = x + d.next() * size
                 Land.broadleaf(trees, d, s.px(tx), s.py(gardenY(s, tx)) + 4f, (d.range(0.34, 0.60) * s.unit).toFloat(), tl, ts)
             } else if (d.chance(0.8)) {
-                // a street lamp: a thin post, a small head, its light
+                // a street lamp: a thin post, a small LED head, its white light
                 val lx = x + d.next() * size
                 val gy = s.py(gardenY(s, lx)) + 3f
                 val h = 0.16f * s.unit
@@ -161,14 +194,16 @@ object Home : World {
         Land.lit(p, sh, Land.grade(s, 0xFF0E1E3A.toInt(), 0xFF182A50.toInt(), 0.7, 0.05), 0xFF6A88C0.toInt(), 0xFF22365E.toInt(), s.unit * 0.0035f)
         // the trees by the river: dark green, the moon on their crowns
         Land.lit(p, trees, Land.grade(s, 0xFF1E3A34.toInt(), 0xFF142A28.toInt(), 0.6, 0.1), 0xFF8AA8C8.toInt(), 0xFF2E4E50.toInt(), s.unit * 0.004f)
-        Land.crowns(p, trees, tl, ts, 0x40809CC0, 0x50000810)
+        Land.crowns(p, trees, tl, ts, 0x4890A8C8, 0x50000810)
         // each lamp's light: a soft pool around a bright heart (an ellipse is 26 numbers, its first point is its right edge)
-        var i = 0
-        while (i + 25 < lamps.n) {
-            Land.glow(p, lamps.pts[i] - 4.5f, lamps.pts[i + 1], 0.045f * s.unit, LIGHT)
-            i += 26
+        p.lights {
+            var i = 0
+            while (i + 25 < lamps.n) {
+                Land.glow(p, lamps.pts[i] - 4.5f, lamps.pts[i + 1], 0.045f * s.unit, LED, 0.45)
+                i += 26
+            }
+            p.fill(lamps, Ink.Solid(0xFFF4F8FF.toInt()))
         }
-        p.fill(lamps, Ink.Solid(0xFFFFF0C0.toInt()))
     }
 
     private fun front(p: Painter, s: Slice) {
@@ -183,19 +218,5 @@ object Home : World {
             sh.moveTo(gx - 2.2f, gy).quadTo(gx + lean * 0.4f, gy - h * 0.6f, gx + lean, gy - h).quadTo(gx + lean * 0.5f, gy - h * 0.5f, gx + 2.2f, gy).close()
         }
         Land.lit(p, sh, Land.grade(s, 0xFF081422.toInt(), 0xFF0A1428.toInt(), 1.0, 0.0), 0xFF4A6A9A.toInt(), 0xFF142844.toInt(), s.unit * 0.0035f)
-    }
-}
-
-/** A small bird far off: two wings and nothing else, the way they are drawn against an evening sky. */
-object Bird : Puppet("bird") {
-    override val height = 1.0
-    private val wing = part(Shape().moveTo(0f, 0.05f).quadTo(0.45f, 0.30f, 1.0f, 0.02f).quadTo(0.50f, 0.14f, 0f, -0.07f).close())
-    private val body = part(blob(-0.10, 0.06, 0.10, 0.06, 0.16, 0.0, 0.0, -0.12, -0.16, 0.0))
-
-    override fun pose(phase: Double, t: Double, mood: Double, out: Pose) {
-        out.clear()
-        val a = 0.10 + (0.25 + 0.45 * mood) * kotlin.math.sin(phase * 2 * Math.PI * 2.2)
-        for (side in intArrayOf(-1, 1)) out.add(wing, Frame.ROOT.scale(side.toDouble(), 1.0).turn(a))
-        out.add(body, Frame.ROOT)
     }
 }

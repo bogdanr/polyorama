@@ -174,7 +174,7 @@ class KinectActivity : Activity() {
             val right = Design.W - Design.SAFE - 40f
             val wall = AgentService.instance?.cluster?.prefs?.wall ?: 0
             c.drawText(getString(R.string.kinect_title), left, 112f, pTitle)
-            pFill.color = Design.accent(wall)
+            pFill.color = Design.wall(wall)
             c.drawRect(left, 132f, left + 56f, 136f, pFill)
 
             val b = bridge

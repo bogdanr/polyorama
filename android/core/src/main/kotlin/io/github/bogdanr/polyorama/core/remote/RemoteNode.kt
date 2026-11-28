@@ -155,8 +155,8 @@ class RemoteNode(
      * The projector as a lamp (plan light-fixtures v3): from Home Assistant or the on-wall menu.
      * Like a scene, the state is newer either way and the active wall adopts it.
      */
-    fun setLight(l: LightState, nowMs: Long): Out =
-        write(Nav.light(if (isActive(nowMs)) mine() else state, wall, l, nowMs))
+    fun setLight(l: LightState, nowMs: Long, replay: Boolean = false): Out =
+        write(Nav.light(if (isActive(nowMs)) mine() else state, wall, l, nowMs, replay))
 
     /**
      * The room's volume (volume plan v2) from any wall: the web UI, the phone, HA, or the seed at start.

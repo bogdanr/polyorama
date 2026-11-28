@@ -42,6 +42,12 @@ export function Light({ toast }) {
       setL(r)
     } catch (e) { toast(e.message, true) }
   }
+  // ▶ plays the entrance here and, with the projectors on, on every wall of the room (replay=1).
+  const replay = async () => {
+    setPlay(x => x + 1)
+    if (preview || !l.on) return
+    try { setL(await post('/api/light?replay=1')) } catch (e) { toast(e.message, true) }
+  }
   return html`
     <div class="top"><h1>${t('light_title')}</h1>
       <span class=${'live' + (l.on ? ' on' : '')}><i />${l.on ? t('light_on') : t('light_off')}</span></div>
@@ -49,7 +55,7 @@ export function Light({ toast }) {
     ${preview && html`<div class="planhint">${t('web_light_preview_only')}</div>`}
     <div class="lightlayout">
     <div class="lpcol"><${LightPreview} l=${l} play=${play} offLabel=${t('light_off')} />
-      <div class="row" style="margin-top:8px;gap:8px"><button class="btn small" onClick=${() => setPlay(x => x + 1)}>▶ ${t('web_light_play')}</button>
+      <div class="row" style="margin-top:8px;gap:8px"><button class="btn small" onClick=${replay}>▶ ${t('web_light_play')}</button>
         <span class="muted" style="font-size:13px">${t('web_light_preview')}</span></div></div>
     <div class="card"><div class="form">
       <label class="f">${t('light_on')}

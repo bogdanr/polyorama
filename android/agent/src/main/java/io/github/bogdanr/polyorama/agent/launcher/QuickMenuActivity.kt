@@ -99,7 +99,7 @@ class QuickMenuActivity : Activity() {
     }
 
     private inner class MenuView(ctx: Context) : View(ctx) {
-        private val accent get() = Design.accent(prefs.wall)
+        private val accent get() = Design.wall(prefs.wall)
         private val pTitle = paint(Design.LABEL, Design.TEXT, "sans-serif-light")
         private val pItem = paint(Design.LABEL, Design.DIM, "sans-serif-light")
         private val pHint = paint(Design.BODY, Design.DIM, "sans-serif-light")

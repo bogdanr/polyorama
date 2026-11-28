@@ -17,7 +17,7 @@ class LightStateTest {
     fun wireRoundTripsThroughTheCluster() {
         val l = LightState(
             on = true, brightness = 123, rgb = 0x3366FF, colorTempK = 0,
-            mask = "honeycomb", fadeMs = 2500, transition = Transition.WAVE, content = "moon",
+            mask = "aurora", fadeMs = 2500, transition = Transition.SWEEP, content = "moon",
         )
         assertEquals(l, LightState.parse(l.wire()))
     }
@@ -63,6 +63,42 @@ class LightStateTest {
     }
 
     @Test
+    fun theDefaultLampIsTheMostLight() {
+        val d = LightState()
+        assertEquals(255, d.brightness)
+        assertEquals(0xFFFFFF, d.color())
+        assertEquals("flood", d.mask)
+    }
+
+    @Test
+    fun theOldDefaultLampBecomesTheNewOne() {
+        // An older peer's (or the stored) amber glow at 200 that nobody changed.
+        val old = "1:200:${LightState.OLD_RGB}:0:glow:800:SWEEP:-"
+        val l = LightState.parse(old)!!
+        assertEquals(LightState(on = true, fadeMs = 800, transition = Transition.SWEEP), l)
+    }
+
+    @Test
+    fun aChosenLampKeepsItsColourAndOnlyLosesTheGlow() {
+        val l = LightState.parse("1:120:${0x3366FF}:0:glow:1200:FADE:-")!!
+        assertEquals(120, l.brightness)
+        assertEquals(0x3366FF, l.rgb)
+        assertEquals("flood", l.mask)
+        assertEquals("flood", LightState(mask = "glow").normalized().mask)
+        // An amber chosen at another brightness is a choice too.
+        assertEquals(LightState.OLD_RGB, LightState.parse("1:90:${LightState.OLD_RGB}:0:glow:1200:FADE:-")!!.rgb)
+    }
+
+    @Test
+    fun driveIsInLightNotPixels() {
+        assertEquals(0f, LightState.drive(0f))
+        assertEquals(1f, LightState.drive(1f))
+        assertEquals(1f, LightState.drive(2f)) // clamped
+        // Half the light needs ~73% of the pixel level (gamma 2.2).
+        assertEquals(0.73f, LightState.drive(0.5f), 0.01f)
+    }
+
+    @Test
     fun levelMapsBrightnessToZeroOne() {
         assertEquals(0f, LightState.level(0))
         assertEquals(1f, LightState.level(255))
@@ -83,6 +119,9 @@ class TransitionTest {
         assertEquals(Transition.FADE, Transition.byName("fade"))
         assertEquals(Transition.SWEEP, Transition.byName("SWEEP"))
         assertNull(Transition.byName("zoom"))
+        // Wave is retired (owner 2026-11-28): what still sends it gets the sweep.
+        assertEquals(Transition.SWEEP, Transition.byName("wave"))
+        assertEquals(listOf(Transition.FADE, Transition.SWEEP), Transition.values().toList())
     }
 }
 
@@ -125,15 +164,36 @@ class MaskFitTest {
 class MasksTest {
     @Test
     fun byIdAndStepWrapAround() {
-        assertEquals(Masks.GLOW, Masks.byId("glow"))
+        assertEquals(Masks.FLOOD, Masks.byId("flood"))
         assertNull(Masks.byId("nope"))
-        assertEquals(Masks.GLOW, Masks.step(Masks.all.last().id, 1)) // wraps past the end
-        assertEquals(Masks.all.last(), Masks.step("glow", -1))
+        assertEquals(Masks.FLOOD, Masks.step(Masks.all.last().id, 1)) // wraps past the end
+        assertEquals(Masks.all.last(), Masks.step("flood", -1))
+    }
+
+    /** The room light is the whole picture (owner 2026-11-28): the old pool of light is gone. */
+    @Test
+    fun theRetiredGlowIsTheFlood() {
+        assertEquals("flood", Masks.DEFAULT)
+        assertEquals(Masks.FLOOD, Masks.all.first())
+        assertTrue(Masks.all.none { it.id == "glow" })
+        assertEquals(Masks.FLOOD, Masks.byId("glow"))
+        assertEquals("flood", Masks.canonical("glow"))
+        assertEquals("wash", Masks.canonical("wash"))
+        assertEquals(Masks.all[1], Masks.step("glow", 1))
+    }
+
+    /** The shapes the owner found ugly (2026-11-28) are gone; what still asks for them gets the flood. */
+    @Test
+    fun theUglyShapesAreRetired() {
+        for (id in listOf("beam", "honeycomb", "laser", "caustics", "candle")) {
+            assertTrue(Masks.all.none { it.id == id }, id)
+            assertEquals(Masks.FLOOD, Masks.byId(id), id)
+            assertEquals("flood", LightState(mask = id).normalized().mask, id)
+        }
     }
 
     @Test
     fun imageMasksCarryAnAsset() {
-        assertTrue(Masks.HONEYCOMB.asset.isNotEmpty())
         assertTrue(Masks.all.all { it.kind == io.github.bogdanr.polyorama.core.light.MaskDef.Kind.PROCEDURAL || it.asset.isNotEmpty() })
     }
 
@@ -141,7 +201,7 @@ class MasksTest {
     fun idsAreUniqueAndShapesAnimate() {
         assertEquals(Masks.all.size, Masks.all.map { it.id }.toSet().size)
         assertTrue(Masks.SHAPES.all { it.animated && it.fps in 1..30 && it.asset == "shapes/${it.id}.glsl" })
-        assertFalse(Masks.GLOW.animated)
+        assertFalse(Masks.FLOOD.animated)
     }
 }
 
@@ -230,6 +290,18 @@ class LampTimingTest {
         // A retired id is the same content as its successor: no restart.
         val m = nav.light(base, 0, on("moon"), 10_000)
         assertEquals(10_000L, nav.light(m, 0, on("planets"), 50_000).lightT0)
+    }
+
+    /** Owner 2026-11-28: a click on an entrance plays it on the walls at once. */
+    @Test
+    fun aNewEntranceOrAReplayPlaysItAgain() {
+        val s1 = nav.light(base, 0, on(), 10_000)
+        assertEquals(50_000L, nav.light(s1, 0, on().copy(transition = Transition.SWEEP), 50_000).lightT0)
+        assertEquals(50_000L, nav.light(s1, 0, on(), 50_000, replay = true).lightT0)
+        assertEquals(10_000L, nav.light(s1, 0, on(), 50_000).lightT0)
+        // A replay of a lamp that is off does nothing.
+        val off = nav.light(base, 0, on().copy(on = false), 10_000, replay = true)
+        assertEquals(0L, off.lightT0)
     }
 
     @Test

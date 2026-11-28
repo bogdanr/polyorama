@@ -9,11 +9,13 @@ import io.github.bogdanr.polyorama.core.light.Transition
 
 /**
  * The projector as a lamp (plan light-fixtures v3): a full-screen wash rendered *through a mask*
- * (never a bare rectangle), coloured by the light's [LightState]. Procedural masks (glow, wash,
- * beam, panel) are computed in the shader; image masks are an ALPHA_8 field from [MaskLoader].
+ * (never a bare rectangle), coloured by the light's [LightState]. Procedural masks (flood, wash,
+ * panel) are computed in the shader; image masks are an ALPHA_8 field from [MaskLoader].
+ * The brightness is driven in light, not in pixel values ([LightState.drive]).
  *
- * The on/off fade and the entrance transition (fade / sweep / wave) are a property of switching:
- * the alpha or a directional wipe ramps over `fade_ms` (0 = instant) from the shared start time.
+ * The on/off fade and the entrance transition (fade / sweep) are a property of switching: the
+ * alpha, or a wipe across the whole room ([room]), ramps over `fade_ms` (0 = instant) from the
+ * shared start time.
  * Cheap on this SoC: one full-screen quad, no per-object work.
  */
 class LightDraw(private val ctx: Context) : SceneDraw {
@@ -26,6 +28,8 @@ class LightDraw(private val ctx: Context) : SceneDraw {
     private var uKind = 0
     private var uTrans = 0
     private var uWipe = 0
+    private var uEdge = 0
+    private var uRoom = 0
     private var uMask = 0
     private var tex = 0
     private var texFor = ""
@@ -45,6 +49,8 @@ class LightDraw(private val ctx: Context) : SceneDraw {
         uKind = glGetUniformLocation(prog, "u_kind")
         uTrans = glGetUniformLocation(prog, "u_trans")
         uWipe = glGetUniformLocation(prog, "u_wipe")
+        uEdge = glGetUniformLocation(prog, "u_edge")
+        uRoom = glGetUniformLocation(prog, "u_room")
         uMask = glGetUniformLocation(prog, "u_mask")
         val ids = IntArray(1)
         glGenVertexArrays(1, ids, 0); vao = ids[0]
@@ -53,15 +59,16 @@ class LightDraw(private val ctx: Context) : SceneDraw {
 
     override fun draw(s: SceneSnap, tS: Double, w: Int, h: Int): Int {
         val l = s.light ?: return 0
-        val def = Masks.byId(l.mask) ?: Masks.GLOW
+        val def = Masks.byId(l.mask) ?: Masks.FLOOD
         // The replicated envelope and the eased colour/brightness (plan light-fixtures v7, 5.1/5.2).
         val lamp = Lamp.current
         val fade = lamp.envelope.toDouble()
-        // Fade ramps the alpha; sweep/wave ramp a directional wipe on the way in. Out is always a fade.
-        val wiped = l.on && l.transition != Transition.FADE
+        // Fade ramps the alpha; sweep ramps a wipe across the room on the way in. Out is always a fade.
+        val wiped = l.on && l.transition == Transition.SWEEP
         val alpha = if (wiped) 1.0 else fade
         val wipe = if (wiped) fade else 1.0
-        val trans = if (!wiped) 0 else if (l.transition == Transition.SWEEP) 1 else 2
+        val trans = if (wiped) 1 else 0
+        val room = room(s)
 
         // An animated shape (plan light-shapes v2): a trial pushed to this wall, or a catalogue
         // shape. One that doesn't compile falls through to the plain glow below.
@@ -70,15 +77,14 @@ class LightDraw(private val ctx: Context) : SceneDraw {
             else if (def.kind == MaskDef.Kind.SHADER) shapes.forMask(def) else null
         if (key != null) {
             shapeFps = trial?.fps ?: def.fps
-            return shapes.draw(key, s, tS, w, h, lamp, alpha.toFloat(), trans, wipe.toFloat(), finish = trial != null)
+            return shapes.draw(key, s, tS, w, h, lamp, alpha.toFloat(), trans, wipe.toFloat(), room, finish = trial != null)
         }
         shapeFps = 0
 
         val kind = when (def.id) {
             "wash" -> 1
-            "beam" -> 2
             "panel" -> 3
-            else -> if (def.kind == MaskDef.Kind.IMAGE) 4 else 0 // a broken shape: the glow
+            else -> if (def.kind == MaskDef.Kind.IMAGE) 4 else 0 // a broken shape: the flood
         }
         if (kind == 4) uploadMask(def, w, h)
 
@@ -87,11 +93,13 @@ class LightDraw(private val ctx: Context) : SceneDraw {
         glUseProgram(prog)
         glUniform2f(uRes, w.toFloat(), h.toFloat())
         glUniform3f(uColor, lamp.rgb[0], lamp.rgb[1], lamp.rgb[2])
-        glUniform1f(uLevel, lamp.bright)
+        glUniform1f(uLevel, LightState.drive(lamp.bright))
         glUniform1f(uAlpha, alpha.toFloat())
         glUniform1i(uKind, kind)
         glUniform1i(uTrans, trans)
         glUniform1f(uWipe, wipe.toFloat())
+        glUniform1f(uEdge, edge() * minOf(w, h))
+        glUniform2f(uRoom, room[0], room[1])
         glActiveTexture(GL_TEXTURE0)
         glBindTexture(GL_TEXTURE_2D, tex)
         glUniform1i(uMask, 0)
@@ -100,6 +108,18 @@ class LightDraw(private val ctx: Context) : SceneDraw {
         glBindVertexArray(0)
         glDisable(GL_BLEND)
         return 1
+    }
+
+    /** This picture in the room's strip, 0..1: where it starts and how wide it is (the sweep's path). */
+    private fun room(s: SceneSnap): FloatArray {
+        val total = if (s.total > 0) s.total else maxOf(s.walls, 1).toDouble()
+        return floatArrayOf((s.x0 / total).toFloat(), (s.span / total).toFloat())
+    }
+
+    /** The flood's soft edge in this frame's pixels: [Masks.EDGE_KEY] percent of the shorter side. */
+    private fun edge(): Float {
+        val pct = SceneHost.current.setting(Masks.EDGE_KEY)?.toIntOrNull() ?: Masks.EDGE_DEFAULT
+        return pct.coerceIn(0, Masks.EDGE_MAX) / 100f
     }
 
     /** Upload the panel-sized ALPHA_8 field as a single-channel (R8) texture, once per mask. */
@@ -134,6 +154,9 @@ uniform float u_alpha;
 uniform int u_kind;
 uniform int u_trans;
 uniform float u_wipe;
+uniform float u_edge;
+uniform vec2 u_room;
+uniform vec2 u_res;
 uniform sampler2D u_mask;
 out vec4 o;
 
@@ -145,23 +168,26 @@ float rrect(vec2 p, vec2 c, vec2 h, float r) {
 void main() {
     vec2 p = v_uv;
     float m;
-    if (u_kind == 0) {          // glow: a soft ellipse, the default pool of light
-        m = pow(smoothstep(1.0, 0.0, ell(p, vec2(0.5, 0.5), vec2(0.42, 0.42))), 1.4);
+    if (u_kind == 0) {          // flood: the whole picture at full level, a soft band at its edges
+        vec2 px = p * u_res;
+        float e = max(u_edge, 1.0);
+        // Distance inside a rectangle whose corners are rounded by the band: 0 at the frame, e inside.
+        float d = -rrect(px, u_res * 0.5, u_res * 0.5, e);
+        m = smoothstep(0.0, 1.0, clamp(d / e, 0.0, 1.0));
     } else if (u_kind == 1) {   // wash: a vertical gradient, brighter at the floor
         m = 0.1 + 0.9 * smoothstep(0.0, 1.0, 1.0 - p.y);
-    } else if (u_kind == 2) {   // beam: light entering from the top-left corner
-        m = smoothstep(0.0, 1.4, p.x * 0.7 + (1.0 - p.y) * 0.7);
     } else if (u_kind == 3) {   // panel: a soft rounded rectangle
         m = smoothstep(0.02, -0.02, rrect(p, vec2(0.5, 0.5), vec2(0.44, 0.42), 0.12));
     } else {                    // image: the alpha field (black margins are 0)
         m = texture(u_mask, vec2(p.x, 1.0 - p.y)).r;
     }
-    // Entrance transition: a soft directional wipe (sweep across, wave with a gentle ripple).
+    // Entrance: a soft edge sweeping across the whole room, from before the first wall to past the last.
     float wipe = 1.0;
-    if (u_trans == 1) wipe = 1.0 - smoothstep(u_wipe - 0.06, u_wipe + 0.06, p.x);
-    else if (u_trans == 2) {
-        float x = p.x + 0.12 * sin(p.y * 12.0);
-        wipe = 1.0 - smoothstep(u_wipe - 0.08, u_wipe + 0.08, x);
+    if (u_trans == 1) {
+        float x = u_room.x + p.x * u_room.y;
+        float b = max(0.08 * u_room.y, 0.01);
+        float e = -b + u_wipe * (1.0 + 2.0 * b);
+        wipe = 1.0 - smoothstep(e - b, e + b, x);
     }
     float a = m * u_level * u_alpha * wipe;
     o = vec4(u_color * a, a);

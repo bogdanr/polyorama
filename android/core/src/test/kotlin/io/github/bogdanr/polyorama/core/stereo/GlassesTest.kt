@@ -48,25 +48,25 @@ class GlassesTest {
         p[stereo.index("page")] = 3
         assertEquals(mapOf(Glasses.EYES to "red_right"), Glasses.toSettings(stereo, p, ::defaults))
         val q = chroma.defaults().toMutableList()
-        q[chroma.index("left")] = chroma.settings[chroma.index("left")].options.indexOf("-14")
-        assertEquals(mapOf(Chroma.LEFT to "-14"), Glasses.toSettings(chroma, q, ::defaults))
+        q[chroma.index("left")] = chroma.settings[chroma.index("left")].options.indexOf("-7")
+        assertEquals(mapOf(Chroma.LEFT to "-7"), Glasses.toSettings(chroma, q, ::defaults))
         assertTrue(Glasses.toSettings(Scenes.SOLIDS, Scenes.SOLIDS.defaults(), ::defaults).isEmpty())
     }
 
     @Test fun `a calibration starts from what the room knows`() {
         val room = mapOf(Glasses.EYES to "red_right", Glasses.COLOUR to "blue", Glasses.RED to "60", Glasses.OTHER to "80",
-            Chroma.LEFT to "-22", Chroma.RIGHT to "0", Chroma.GREEN to "-8")
+            Chroma.LEFT to "-6", Chroma.RIGHT to "0", Chroma.GREEN to "-3")
         val p = Glasses.seeded(stereo, stereo.defaults(), room::get)
         assertEquals(listOf("red_right", "blue", "60", "80"), listOf("eyes", "colour", "red", "other").map { stereo.option(p, it) })
         assertEquals(stereo.option(stereo.defaults(), "page"), stereo.option(p, "page"))
         val q = Glasses.seeded(chroma, chroma.defaults(), room::get)
-        assertEquals(listOf("-22", "0", "-8"), listOf("left", "right", "green").map { chroma.option(q, it) })
+        assertEquals(listOf("-6", "0", "-3"), listOf("left", "right", "green").map { chroma.option(q, it) })
         assertTrue(Glasses.toSettings(chroma, q, room::get).isEmpty())
         // a value typed into Settings that the strip has no step for: the nearest step
         val odd = Glasses.seeded(stereo, stereo.defaults()) { if (it == Glasses.RED) "55" else null }
         assertTrue(stereo.option(odd, "red") in listOf("50", "60"))
         val oddMm = Glasses.seeded(chroma, chroma.defaults()) { if (it == Chroma.LEFT) "-21" else null }
-        assertTrue(chroma.option(oddMm, "left") in listOf("-22", "-20"))
+        assertEquals("-10", chroma.option(oddMm, "left"))
         val pair = Glasses.redBlue(room::get)
         assertTrue(!pair.redLeft && pair.red == 60 && pair.green == 0 && pair.blue == 80)
     }
@@ -77,6 +77,52 @@ class GlassesTest {
         // a state from before: shape, eyes, colour, red, other
         assertEquals(listOf(3), d.normalize(listOf(3, 1, 1, 4, 5)))
         for (k in listOf("eyes", "colour", "red", "other")) assertTrue(d.dropped(k), k)
+    }
+
+    @Test fun `each kind of glasses has its own section, calibration first, explained`() {
+        val S = SettingsRegistry.Section
+        val room = SettingsRegistry.Category.ROOM
+        val redBlue = SettingsRegistry.rows(room, S.RED_BLUE)
+        val chromaRows = SettingsRegistry.rows(room, S.CHROMA)
+        assertEquals("glasses_red_blue", (redBlue.first() as io.github.bogdanr.polyorama.core.cluster.ToolDef).id)
+        assertEquals("glasses_chroma", (chromaRows.first() as io.github.bogdanr.polyorama.core.cluster.ToolDef).id)
+        val keys = { rows: List<Any> -> rows.filterIsInstance<io.github.bogdanr.polyorama.core.cluster.SettingDef>().map { it.key }.toSet() }
+        assertEquals(Glasses.binding(Glasses.SCENE_RED_BLUE)!!.values.toSet(), keys(redBlue))
+        assertEquals(Glasses.binding(Glasses.SCENE_CHROMA)!!.values.toSet(), keys(chromaRows))
+        for (s in listOf(S.RED_BLUE, S.CHROMA)) {
+            assertTrue(!SettingsRegistry.Section.hint[s].isNullOrBlank(), s)
+            assertTrue(s in SettingsRegistry.sections(room), s)
+        }
+        // every value says what it is
+        for (k in Glasses.KEYS) assertNotNull(SettingsRegistry.all.first { it.key == k }.note, k)
+    }
+
+    @Test fun `a slider in Settings turns the calibration to the page that shows it`() {
+        val p = chroma.defaults()
+        assertEquals("order", chroma.option(p, "page"))
+        assertEquals("left", chroma.option(Glasses.showing(chroma, p, Chroma.LEFT), "page"))
+        val onLeft = Glasses.showing(chroma, p, Chroma.LEFT)
+        assertEquals("green", chroma.option(Glasses.showing(chroma, onLeft, Chroma.GREEN), "page"))
+        val proof = p.toMutableList().also { it[chroma.index("page")] = chroma.settings[chroma.index("page")].options.indexOf("ramp") }
+        assertEquals(proof, Glasses.showing(chroma, proof, Chroma.RIGHT))
+        assertEquals(stereo.defaults(), Glasses.showing(stereo, stereo.defaults(), Glasses.EYES))
+    }
+
+    @Test fun `only a press on the strip is written to the room, never a change that came from Settings`() {
+        val i = chroma.index("left")
+        val opts = chroma.settings[i].options
+        val before = chroma.defaults()
+        val after = before.toMutableList().also { it[i] = opts.indexOf("-7") }
+        // the strip on "left" moved it: written
+        assertEquals(Chroma.LEFT to "-7", Glasses.pressed(chroma, before, after, i, ::defaults))
+        // the same change with the strip closed or on another option: it came from Settings
+        assertNull(Glasses.pressed(chroma, before, after, -1, ::defaults))
+        assertNull(Glasses.pressed(chroma, before, after, chroma.index("right"), ::defaults))
+        // the room already has it, or the first frame of a calibration: nothing
+        assertNull(Glasses.pressed(chroma, before, after, i) { if (it == Chroma.LEFT) "-7" else null })
+        assertNull(Glasses.pressed(chroma, null, after, i, ::defaults))
+        // a scene that calibrates nothing
+        assertNull(Glasses.pressed(Scenes.SOLIDS, Scenes.SOLIDS.defaults(), Scenes.SOLIDS.defaults(), 0, ::defaults))
     }
 
     @Test fun `the ramp runs blue, green, red, pure at each of them`() {
@@ -101,12 +147,12 @@ class GlassesTest {
 
     @Test fun `the lens turns two shifts into a depth`() {
         val guess = Chroma.lens { null }
-        assertEquals(2.0, guess.disparityCm, 1e-9)
+        assertEquals(0.8, guess.disparityCm, 1e-9)
         assertTrue(!guess.mainIsLeft)
-        assertEquals(0.4, guess.greenPlace, 1e-9)
-        // 2 cm apart on the wall from 2.5 m: red about 80 cm in front of blue
+        assertEquals(0.5, guess.greenPlace, 1e-9)
+        // 8 mm apart on the wall from 2.5 m (the owner's pair): red about 30 cm in front of blue
         val relief = guess.reliefCm()
-        assertTrue(relief > 60 && relief < 100, "relief $relief")
+        assertTrue(relief > 20 && relief < 45, "relief $relief")
         // farther from the wall the same glasses show more depth
         assertTrue(guess.reliefCm(viewCm = 400.0) > relief)
         // a child's eyes are closer together: more depth from the same shift

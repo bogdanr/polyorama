@@ -101,7 +101,7 @@ class SettingsIaTest {
     fun criticalSettingsSurviveTheReorganisation() {
         val required = listOf(
             "cluster_name", "lang", "display", "menu_bar", "idle", "idle_min", "standby_idle_min",
-            "presence_on", "lamp_sun_style", "lamp_moon_phase", "alarm_warn_c", "alarm_crit_c",
+            "presence_on", "light_edge", "light_boost", "lamp_sun_style", "lamp_moon_phase", "alarm_warn_c", "alarm_crit_c",
             "name", "wall", "power_on", "mirror", "pic_mode", "brightness", "contrast",
             "saturation", "hue", "sharpness", "color_temp", "kinect_presence", "kinect_interactive",
             "net_diag", "net_diag_corner", "tz", "ntp_host", "immich_url",

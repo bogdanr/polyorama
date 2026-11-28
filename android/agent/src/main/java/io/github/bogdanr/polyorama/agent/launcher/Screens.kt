@@ -304,7 +304,7 @@ class SettingsActivity : Activity() {
 
     private inner class ListView(ctx: Context) : View(ctx) {
         var sel = 0
-        private val accent get() = Design.accent(prefs.wall)
+        private val accent get() = Design.wall(prefs.wall)
         private val pTitle = paint(Design.TITLE, Design.TEXT, "sans-serif-light")
         private val pLabel = paint(Design.LABEL, Design.DIM, "sans-serif-light")
         private val pValue = paint(Design.LABEL, Design.DIM, "sans-serif", Paint.Align.RIGHT)
@@ -450,7 +450,7 @@ class AppPickerActivity : Activity() {
 
     private inner class PickerView(ctx: Context) : View(ctx) {
         var sel = 0
-        private val accent get() = Design.accent(prefs.wall)
+        private val accent get() = Design.wall(prefs.wall)
         private val apps: List<Apps.App> = Apps.installedApps(packageManager, packageName)
         private val removable get() = prefs.apps.getOrNull(slot)?.packageName?.isNotEmpty() == true
         private val count get() = apps.size + if (removable) 1 else 0
@@ -595,7 +595,7 @@ class StatusView(ctx: Context) : View(ctx) {
             c.scale(width / Design.W, height / Design.H)
             val x = Design.SAFE + 40f
             val p = AgentService.instance?.cluster?.prefs
-            val accent = Design.accent(p?.wall ?: 0)
+            val accent = Design.wall(p?.wall ?: 0)
             c.drawText(context.getString(R.string.status_title), x, 112f, pTitle)
             pBar.color = accent
             c.drawRect(x, 132f, x + 56f, 136f, pBar)

@@ -36,10 +36,18 @@ object FactoryKeystone {
     /** The vendor's last camera measurement since [since] (logcat -T time), through su (its log is not ours to read). */
     private fun measured(since: String): Triple<Double, Double, Double>? {
         val r = Sys.exec(Sys.SU, "-c", "logcat -d -s FC:D -T '$since'", timeoutS = 10)
+        gaveUp = r.out.contains(DONE)
         val m = CAL.findAll(r.out).lastOrNull() ?: return null
         val (d, ur, uy) = m.destructured
         return Triple(d.toDouble(), ur.toDouble(), uy.toDouble())
     }
+
+    /**
+     * Its run is over (it logs this last, measured or not): without a measurement by then it gave up
+     * (p3 2026-11-28: "NearStatus_noCamImg", "tDuR=1000", done in 1.3 s while we waited the whole 12 s).
+     */
+    private const val DONE = "global holding time"
+    @Volatile private var gaveUp = false
 
     fun present(svc: AgentService): Boolean =
         Sys.H726 && runCatching { svc.packageManager.getPackageInfo(PKG, 0) }.isSuccess
@@ -73,7 +81,11 @@ object FactoryKeystone {
             // alone ended the wait 0.5 s too early on p2, 2026-11-09).
             val t0 = System.currentTimeMillis()
             var m: Triple<Double, Double, Double>? = null
-            while (m == null && System.currentTimeMillis() - t0 < WAIT_MS) { Thread.sleep(500); m = measured(logFrom) }
+            gaveUp = false
+            var overFor = 0 // polls since its run ended: one more, in case its measurement line comes late
+            while (m == null && System.currentTimeMillis() - t0 < WAIT_MS && overFor < 2) {
+                Thread.sleep(500); m = measured(logFrom); if (gaveUp) overFor++
+            }
             Thread.sleep(800) // its corners land right after: they are put back by the caller anyway
             val last = ProjectorKeystone.current()
             AgentLog.add("projector keystone: camera: ${m?.let { "%.0f mm, up/down %.1f°, sideways %.1f°".format(it.first, it.third, it.second) } ?: "nothing measured"} in ${System.currentTimeMillis() - t0} ms")

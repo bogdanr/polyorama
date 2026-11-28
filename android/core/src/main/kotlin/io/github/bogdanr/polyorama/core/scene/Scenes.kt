@@ -451,7 +451,7 @@ object Scenes {
      * ([io.github.bogdanr.polyorama.core.stereo.Chroma]).
      */
     val CHROMA = SceneDef("chroma", Section.EXPLORE, listOf(
-        Setting("page", listOf("order", "left", "right", "green", "ramp"), default = 0),
+        Setting("page", listOf("order", "soft", "cloud", "left", "right", "green", "ramp"), default = 0),
         Setting("left", CHROMA_MM, default = CHROMA_MM.indexOf("${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_LEFT}"), numeric = true),
         Setting("right", CHROMA_MM, default = CHROMA_MM.indexOf("${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_RIGHT}"), numeric = true),
         Setting("green", CHROMA_MM, default = CHROMA_MM.indexOf("${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_GREEN}"), numeric = true),

@@ -76,7 +76,7 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
                 val slot = K.col(act)
                 body.addView(slot)
                 Net.get(Net.relay(unit, "/api/bluetooth")) { j ->
-                    slot.addView(K.text(act, wallName(w), T.LABEL, T.accent(w), T.MEDIUM), K.margins(K.lp(), act, t = 12f, b = 8f))
+                    slot.addView(K.text(act, wallName(w), T.LABEL, T.wall(w), T.MEDIUM), K.margins(K.lp(), act, t = 12f, b = 8f))
                     val devs = j?.optJSONArray("devices")
                     val rows = mutableListOf<View>()
                     if (j == null) rows += K.listRow(act, "No answer", "This projector is offline", Glyph.WARNING, accent = T.ALERT)
@@ -88,7 +88,7 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
                             val d = devs!!.getJSONObject(i)
                             val st = stateText(d).first
                             rows += K.listRow(act, d.optString("name"), st, glyph(d.optString("kind")),
-                                accent = if (d.optBoolean("connected")) T.accent(w) else T.TEXT3, chevron = true) {
+                                accent = if (d.optBoolean("connected")) T.wall(w) else T.TEXT3, chevron = true) {
                                 actions(unit, w, d) { load() }
                             }
                         }
@@ -245,7 +245,7 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
                 val cur = f.target?.let { f.rssi[it] }
                 if (cur == null || f.rssi[best]!! - cur >= 6) f.target = best
                 val tw = wallOf(f.target!!)
-                K.listRow(act, f.name, (if (f.known) "Paired before · " else "") + "Closest: ${wallName(tw)} · hold to choose", glyph(f.kind), accent = T.accent(tw), chevron = true) {
+                K.listRow(act, f.name, (if (f.known) "Paired before · " else "") + "Closest: ${wallName(tw)} · hold to choose", glyph(f.kind), accent = T.wall(tw), chevron = true) {
                     open = false; s.dismiss(); pair(f.target!!, f.addr, f.name, if (f.kind == "other") kind else f.kind)
                 }.also { row ->
                     row.setOnLongClickListener {
@@ -290,7 +290,7 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
     private fun pair(unit: String, addr: String, name: String, kind: String) {
         val w = wallOf(unit)
         val s = Sheet(act, name, "→ ${wallName(w)}")
-        val icon = K.icon(act, glyph(kind), T.accent(w), 64f, 2.4f)
+        val icon = K.icon(act, glyph(kind), T.wall(w), 64f, 2.4f)
         val st = K.text(act, "Pairing…", T.HEADLINE, T.TEXT).apply { gravity = Gravity.CENTER }
         val detail = K.text(act, "", T.BODY, T.TEXT2).apply { gravity = Gravity.CENTER }
         val box = K.col(act).apply { gravity = Gravity.CENTER_HORIZONTAL }

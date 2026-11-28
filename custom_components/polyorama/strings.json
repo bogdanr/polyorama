@@ -148,6 +148,9 @@
       },
       "set_color_temp": {
         "name": "Colour temperature"
+      },
+      "set_light_edge": {
+        "name": "Room light: soft edge (%)"
       }
     },
     "sensor": {
@@ -237,6 +240,9 @@
       },
       "adult": {
         "name": "Adult section"
+      },
+      "set_light_boost": {
+        "name": "Room light: brightest picture"
       }
     },
     "select": {

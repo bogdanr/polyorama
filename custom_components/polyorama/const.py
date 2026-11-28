@@ -56,7 +56,7 @@ SETTINGS_TRANSLATED = {
     "cluster_name", "tz", "ntp_host", "lang", "display", "menu_bar", "idle", "idle_min", "standby_idle_min", "presence_on", "presence_max_light",
     "alarm_warn_c", "alarm_crit_c", "name", "wall", "power_on", "pic_mode",
     "brightness", "contrast", "saturation", "hue", "sharpness", "color_temp", "mirror",
-    "auto_keystone", "room_detect", "lamp_sun_style", "lamp_moon_phase",
+    "auto_keystone", "room_detect", "light_edge", "light_boost", "lamp_sun_style", "lamp_moon_phase",
     "net_diag", "net_diag_corner",
 }
 
@@ -91,9 +91,10 @@ LIGHT_ON_BEHAVIORS = ["light", "content"]
 LIGHT_OFF_BEHAVIORS = ["black", "standby"]
 
 # Mirrors of the agent's defaults (core/light/LightState.kt), used when an option is unset.
-DEFAULT_LIGHT_BRIGHTNESS = 200
-DEFAULT_LIGHT_RGB = 0xFFB54A
-DEFAULT_LIGHT_MASK = "glow"
+DEFAULT_LIGHT_BRIGHTNESS = 255
+DEFAULT_LIGHT_RGB = 0xFFFFFF
+OLD_LIGHT_RGB = 0xFFB54A  # the default before 2026-11-28 (an amber glow at 200)
+DEFAULT_LIGHT_MASK = "flood"
 DEFAULT_LIGHT_FADE_MS = 1200
 DEFAULT_LIGHT_TRANSITION = "fade"
 MAX_FADE_MS = 5000

@@ -32,6 +32,9 @@ object Glasses {
     private val RED_BLUE = mapOf("eyes" to EYES, "colour" to COLOUR, "red" to RED, "other" to OTHER)
     private val CHROMA = mapOf("left" to Chroma.LEFT, "right" to Chroma.RIGHT, "green" to Chroma.GREEN)
 
+    /** Every room setting a calibration writes. */
+    val KEYS: Set<String> get() = (RED_BLUE.values + CHROMA.values).toSet()
+
     /** Scene option key to room setting key, for a scene that calibrates; null for any other scene. */
     fun binding(sceneId: String): Map<String, String>? = when (sceneId) {
         SCENE_RED_BLUE -> RED_BLUE
@@ -78,6 +81,38 @@ object Glasses {
         return out
     }
 
+    /**
+     * [params] of the ChromaDepth calibration turned to the page that shows room setting [key],
+     * just changed in Settings (owner 2026-11-28: "Sliderele tot nu par să facă ceva": the first
+     * page does not use the numbers at all). The proof page shows all three and stays. Any other
+     * scene or key: [params] as they are.
+     */
+    fun showing(def: SceneDef, params: List<Int>, key: String): List<Int> {
+        if (def.id != SCENE_CHROMA) return params
+        val option = CHROMA.entries.firstOrNull { it.value == key }?.key ?: return params
+        val i = def.index("page")
+        if (i < 0 || def.option(params, "page") == "ramp") return params
+        val to = def.settings[i].options.indexOf(option)
+        return if (to < 0) params else params.toMutableList().also { it[i] = to }
+    }
+
+    /**
+     * The room setting to write for a press on the calibration's strip, or null: only the option
+     * the strip has selected ([strip]), only when it moved since [before], only when the room has
+     * something else. A change that came from Settings (the strip did not move it) is never written
+     * back: an active wall that saw the scene change before the setting did wrote the old value over
+     * the new one (2026-11-28, the sliders fought the wall).
+     */
+    fun pressed(def: SceneDef, before: List<Int>?, after: List<Int>, strip: Int, value: (String) -> String?): Pair<String, String>? {
+        val bound = binding(def.id) ?: return null
+        if (before == null || strip !in def.settings.indices || strip !in before.indices || strip !in after.indices) return null
+        if (before[strip] == after[strip]) return null
+        val option = def.settings[strip].key
+        val key = bound[option] ?: return null
+        val v = def.option(after, option)
+        return if (value(key) == v) null else key to v
+    }
+
     /** A pair of red-blue glasses: where the red lens is and the light of each eye's picture, percent of full. */
     class RedBlue(val redLeft: Boolean, val red: Int, val green: Int, val blue: Int)
 
@@ -110,13 +145,14 @@ object Chroma {
     /** The same for a green line against a red one, through the eye whose blue shifts more ([mainIsLeft]). */
     const val GREEN = "chroma_green"
 
-    const val MAX_MM = 60
-    /** One step of the calibration's strip, mm: about one pixel of a 2.5 m wide picture at 720p. */
-    const val STEP_MM = 2
+    /** The owner's pair measured 4 mm each way (2026-11-28): ten is plenty (owner: "ar trebui să meargă până la +/- 10"). */
+    const val MAX_MM = 10
+    /** One step of the calibration's strip, mm: about half a pixel of a 2.5 m wide picture at 720p. */
+    const val STEP_MM = 1
     /** Before any calibration: a guess, so the pages start near the answer and the ramp runs the right way. */
-    const val DEFAULT_LEFT = -10
-    const val DEFAULT_RIGHT = 10
-    const val DEFAULT_GREEN = 6
+    const val DEFAULT_LEFT = -4
+    const val DEFAULT_RIGHT = 4
+    const val DEFAULT_GREEN = 2
     /** Where green sits between blue (0) and red (1) when it cannot be told: about where its wavelength puts it. */
     const val GREEN_PLACE = 0.45
 

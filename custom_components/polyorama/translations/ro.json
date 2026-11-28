@@ -148,6 +148,9 @@
       },
       "set_color_temp": {
         "name": "Temperatura culorii"
+      },
+      "set_light_edge": {
+        "name": "Lumina camerei: margine moale (%)"
       }
     },
     "sensor": {
@@ -237,6 +240,9 @@
       },
       "adult": {
         "name": "Secțiunea pentru adulți"
+      },
+      "set_light_boost": {
+        "name": "Lumina camerei: imaginea cea mai luminoasă"
       }
     },
     "select": {

@@ -412,7 +412,7 @@ class IdleView(ctx: Context) : View(ctx) {
         } else if (picker) {
             drawPicker(c)
         } else if (identifying) {
-            pBig.color = Design.accent(wall)
+            pBig.color = Design.wall(wall)
             c.drawText(identifyText, Design.W / 2, 430f, pBig)
             c.drawText(identifySub, Design.W / 2, 540f, pIdSub)
         } else if (showClock) {
@@ -424,7 +424,7 @@ class IdleView(ctx: Context) : View(ctx) {
 
     /** The setup tag: a ring and the number in this projector's colour, its spot under it. */
     private fun drawSetup(c: Canvas, tag: SetupTag) {
-        val accent = Design.accent(tag.number - 1)
+        val accent = Design.wall(tag.number - 1)
         c.save()
         if (setupRotation == 90 || setupRotation == 270) {
             // Upright on a vertical projector: turned, and shrunk so the 1280-wide layout fits
@@ -449,7 +449,7 @@ class IdleView(ctx: Context) : View(ctx) {
 
     private fun drawPicker(c: Canvas) {
         val me = pick == wall
-        pBig.color = if (me) Design.accent(wall) else Color.rgb(0x30, 0x30, 0x30)
+        pBig.color = if (me) Design.wall(wall) else Color.rgb(0x30, 0x30, 0x30)
         c.drawText("${wall + 1}", Design.W / 2, 400f, pBig)
         pIdSub.color = if (me) Design.TEXT else Design.DIM
         c.drawText(if (me) context.getString(R.string.picker_here) else wallName, Design.W / 2, 486f, pIdSub)
@@ -461,9 +461,9 @@ class IdleView(ctx: Context) : View(ctx) {
             val sel = w == pick
             pChip.style = if (sel) Paint.Style.FILL else Paint.Style.STROKE
             pChip.strokeWidth = 3f
-            pChip.color = if (sel) Design.accent(w) else Design.withAlpha(Design.accent(w), 0.55f)
+            pChip.color = if (sel) Design.wall(w) else Design.withAlpha(Design.wall(w), 0.55f)
             c.drawCircle(x, 572f, if (sel) 30f else 24f, pChip)
-            pChipText.color = if (sel) Color.BLACK else Design.withAlpha(Design.accent(w), 0.8f)
+            pChipText.color = if (sel) Color.BLACK else Design.withAlpha(Design.wall(w), 0.8f)
             c.drawText("${w + 1}", x, 572f + 12f, pChipText)
             if (w == pickFrom) c.drawCircle(x, 620f, 4f, pChip.apply { style = Paint.Style.FILL; color = Design.DIM })
             x += gap
