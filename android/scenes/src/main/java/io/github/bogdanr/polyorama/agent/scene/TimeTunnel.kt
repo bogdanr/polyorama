@@ -167,7 +167,7 @@ class TimeTunnel {
     class Gate(val tex: Int, val aspect: Float, val z: Float)
 
     fun draw(f: TimeMachine.Frame, tS: Double, dir: Int, view: io.github.bogdanr.polyorama.core.room.Cabin.View, span: Double, w: Int, h: Int, hot: FloatArray, warm: FloatArray, power: Float,
-             gates: List<Gate> = emptyList(), chroma: Float = 1f) {
+             gates: List<Gate> = emptyList(), chroma: Float = 1f, light: FloatArray = FULL) {
         if (streaks == 0 || power <= 0.003f) return
         val basis = FloatArray(9) { view.basis()[it].toFloat() }
         // How far in front of this picture a dial at z is, at the least (its points are within a radius
@@ -179,6 +179,10 @@ class TimeTunnel {
         val speed = f.speed.toFloat()
         glEnable(GL_BLEND)
         glBlendFunc(GL_ONE, GL_ONE)
+        // In depth colours no pixel gets more light than the glasses take ([light]): where lines cross,
+        // the brighter one shows instead of their sum.
+        val depth = chroma > 0.5f
+        if (depth) glBlendEquation(GL_MAX)
 
         fun common(p: Int) {
             glUseProgram(p)
@@ -189,11 +193,15 @@ class TimeTunnel {
             glUniform3f(loc(p, "u_warm"), warm[0], warm[1], warm[2])
             glUniform1f(loc(p, "u_power"), power)
             glUniform1f(loc(p, "u_chroma"), chroma)
+            glUniform3f(loc(p, "u_light"), light[0], light[1], light[2])
         }
 
         common(streaks)
         glUniform1f(loc(streaks, "u_travel"), travel)
         glUniform1f(loc(streaks, "u_speed"), speed)
+        // In depth colours: fewer and shorter strands, apart on black (through the glasses separate
+        // things on black have depth, a mesh of long lines has none).
+        glUniform2f(loc(streaks, "u_thin"), if (depth) DEPTH_KEEP else 1f, if (depth) DEPTH_LENGTH else 1f)
         glBindVertexArray(vaoStreaks)
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, STREAKS)
 
@@ -256,6 +264,7 @@ class TimeTunnel {
             glActiveTexture(GL_TEXTURE0)
         }
         glBindVertexArray(0)
+        glBlendEquation(GL_FUNC_ADD)
         glDisable(GL_BLEND)
     }
 
@@ -275,25 +284,32 @@ class TimeTunnel {
         const val STREAKS = STRANDS + 700
         const val RING_SEGS = 96
         const val LINE_STRIDE = 6
+        val FULL = floatArrayOf(1f, 1f, 1f)
+        /** In depth colours: the part of the strands that is drawn, and their length against the plain tunnel's. */
+        const val DEPTH_KEEP = 0.5f
+        const val DEPTH_LENGTH = 0.35f
 
         /**
-         * The colour of a thing by how far it is from the eye (owner 2026-11-27: "Avem ochelari
-         * ChromaDepth"): ChromaDepth glasses show red nearest, then orange, yellow, green, cyan, and
-         * blue farthest, strongest on black. The tunnel is coloured so: deep blue far down it, green
-         * and yellow on the way, red as it rushes past the room. Without the glasses it is a rainbow
-         * tunnel, and the colour still says how near a thing is. Saturated, never white (white sits in
-         * the middle and fringes), never magenta (it splits in two).
+         * The colour of a thing by how far it is from the eye, for ChromaDepth glasses (owner
+         * 2026-11-27: "Avem ochelari ChromaDepth"), inside what the owner's pair measured (plan
+         * 3d-glasses v1, 2026-11-28): the five colours the glasses put in order, each pure, red
+         * nearest, then yellow, green, cyan, and blue farthest (the mixes between them read as
+         * brown, not as depth, so a thing is between two only briefly); never white (it fringes),
+         * never red with blue (it splits in two); and no light above the room's u_light
+         * ([io.github.bogdanr.polyorama.core.stereo.Chroma.Light]): above it the lens film repeats
+         * every bright edge in a row of fainter copies. Without the glasses it is a rainbow tunnel,
+         * and the colour still says how near a thing is.
          */
         const val CHROMA = """
+uniform vec3 u_light;
 vec3 chroma(float d) {
-    float t = clamp(log(max(d, 1.0)) / log(34.0), 0.0, 1.0);
-    vec3 c;
-    if (t < 0.18) c = mix(vec3(1.00, 0.04, 0.02), vec3(1.00, 0.40, 0.00), t / 0.18);
-    else if (t < 0.36) c = mix(vec3(1.00, 0.40, 0.00), vec3(1.00, 0.88, 0.00), (t - 0.18) / 0.18);
-    else if (t < 0.56) c = mix(vec3(1.00, 0.88, 0.00), vec3(0.15, 1.00, 0.10), (t - 0.36) / 0.20);
-    else if (t < 0.76) c = mix(vec3(0.15, 1.00, 0.10), vec3(0.00, 0.80, 1.00), (t - 0.56) / 0.20);
-    else c = mix(vec3(0.00, 0.80, 1.00), vec3(0.08, 0.20, 1.00), (t - 0.76) / 0.24);
-    return c;
+    // 0 = as near as the tube's wall, 4 = twenty times as far
+    float t = clamp(log(max(d / 1.2, 1.0)) / log(20.0), 0.0, 1.0) * 4.0;
+    float i = min(floor(t), 3.0);
+    float f = smoothstep(0.35, 0.65, t - i);
+    vec3 a = i < 0.5 ? vec3(1.0, 0.0, 0.0) : i < 1.5 ? vec3(1.0, 1.0, 0.0) : i < 2.5 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 1.0, 1.0);
+    vec3 b = i < 0.5 ? vec3(1.0, 1.0, 0.0) : i < 1.5 ? vec3(0.0, 1.0, 0.0) : i < 2.5 ? vec3(0.0, 1.0, 1.0) : vec3(0.0, 0.0, 1.0);
+    return mix(a, b, f) * u_light;
 }
 """
 
@@ -313,6 +329,7 @@ layout(location = 0) in vec4 a_a;   // around (0..1), along, length, radius
 layout(location = 1) in vec4 a_b;   // half width (radians), speed, heat, strength
 uniform float u_travel;
 uniform float u_speed;
+uniform vec2 u_thin;   // the part of the strands that is drawn, their length (sparks: all, as they are)
 $PROJECT
 out vec3 v_st;     // across (-1..1), along (0 = head, 1 = tail), heat
 out float v_a;
@@ -321,7 +338,8 @@ void main() {
     float side = float(gl_VertexID & 1) * 2.0 - 1.0;
     float end = float((gl_VertexID >> 1) & 1);
     float z = mod(a_a.y - u_travel * a_b.y, 64.0) - 20.0;
-    float zz = z + end * a_a.z * mix(0.10, 1.0, u_speed);
+    bool strand = gl_InstanceID < $STRANDS;
+    float zz = z + end * a_a.z * mix(0.10, 1.0, u_speed) * (strand ? u_thin.y : 1.0);
     // Far away a strand is thinner than a pixel: there it is drawn wider and fainter instead (it would flicker).
     float far = 1.0 + 0.07 * max(zz, 0.0);
     float phi = (a_a.x + 0.0035 * zz) * 6.2831853 + side * a_b.x * far;
@@ -330,6 +348,7 @@ void main() {
     v_d = length(q);
     v_st = vec3(side, end, a_b.z);
     v_a = a_b.w * smoothstep(44.0, 26.0, z) * smoothstep(-20.0, -10.0, z) / far;
+    if (strand && fract(float(gl_InstanceID) * 0.6180340) >= u_thin.x) v_a = 0.0;
 }"""
 
         const val STREAK_FS = """#version 300 es
@@ -349,7 +368,7 @@ void main() {
     float a = across * along * sqrt(along) * v_a * u_power;
     // hot in the middle of the line, its colour towards the edges; or the colour of its depth (a spark a little paler)
     vec3 c = mix(u_warm, u_hot, clamp(v_st.z + across * across * 0.6, 0.0, 1.0));
-    c = mix(c, mix(chroma(v_d), vec3(1.0), 0.18 * v_st.z * across), u_chroma);
+    c = mix(c, chroma(v_d), u_chroma);
     // the colours are the panel's own; only the strength is light (so a faint line keeps its colour)
     o = vec4(c * sqrt(a), 1.0);
 }"""

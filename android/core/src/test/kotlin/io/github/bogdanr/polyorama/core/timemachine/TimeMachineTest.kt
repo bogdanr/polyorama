@@ -19,22 +19,172 @@ class TimeMachineTest {
         Nav.startScene(UiState(), 0, def, params(era), 7L, t0)
     private fun UiState.trip() = tm.trip(def, params, sceneT0, pace)
 
-    @Test fun `the scene is in the catalogue with at most seven settings and a home to start from`() {
+    @Test fun `the scene is in the catalogue with at most seven settings, a home and a laboratory to start from`() {
         assertEquals(def, Scenes.byId("timemachine"))
         assertTrue(def.settings.size <= 7)
         assertEquals(tm.KEYS, def.settings[0].options)
         assertEquals("home", tm.ERAS[tm.HOME].key)
-        assertEquals(tm.ERAS.sortedBy { if (it == TimeMachine.Era.HOME) 2026 else it.year }, tm.ERAS)
+        // the times in the order of the years; the laboratory after them all, so no kept destination moved
+        val times = tm.ERAS - TimeMachine.Era.LAB
+        assertEquals(times.sortedBy { if (it == TimeMachine.Era.HOME) 2026 else it.year }, times)
+        assertEquals(TimeMachine.Era.LAB, tm.ERAS.last())
+        assertEquals(listOf("dinosaurs", "ice", "stone", "egypt", "castle", "interwar", "home", "future"), tm.KEYS.take(8))
+        assertEquals(LabTour.KEYS, def.settings[def.index(LabTour.MECHANISM)].options)
     }
 
-    @Test fun `starting the scene is a trip from home, and starting it at home is no trip`() {
+    @Test fun `starting the scene is a trip from the laboratory, and starting it in the laboratory is no trip`() {
         val t = started(TimeMachine.Era.DINOSAURS).trip()
-        assertEquals(tm.HOME, t.from)
+        assertEquals(tm.LAB, t.from)
         assertEquals(TimeMachine.Era.DINOSAURS.ordinal, t.to)
         assertEquals(10_000L, t.startMs)
         assertEquals(-1, t.dir)
-        assertTrue(started(TimeMachine.Era.HOME).trip().still)
+        assertTrue(started(TimeMachine.Era.LAB).trip().still)
+        // the laboratory is today: the future is ahead of it, every other time behind
         assertEquals(1, started(TimeMachine.Era.FUTURE).trip().dir)
+        assertEquals(-1, started(TimeMachine.Era.INTERWAR).trip().dir)
+        // the machine winds up before it leaves (the laboratory's wheels spin up with it), smoothly
+        assertEquals(0.0, tm.at(t, 0.0, 2026).charge, 1e-9)
+        assertTrue(tm.at(t, tm.LAUNCH_S - 0.05, 2026).charge > 0.95)
+        assertEquals(0.0, tm.at(t, tm.LAUNCH_S + 3, 2026).charge, 1e-9)
+        var prev = 0.0
+        var s = 0.0
+        while (s < tm.LAUNCH_S + 3) { val c = tm.at(t, s, 2026).charge; assertTrue(abs(c - prev) < 0.05, "charge jumps at $s"); prev = c; s += 1.0 / 30 }
+    }
+
+    @Test fun `home and the laboratory are the same day, a few steps apart, no flight`() {
+        val t = started(TimeMachine.Era.HOME).trip()
+        assertTrue(t.walk && !t.still && !t.flying)
+        assertEquals(tm.WALK_S, t.arriveS, 1e-9)
+        // from a time far away the laboratory is a flight like home: the years run back to today
+        val back = Nav.sceneParams(started(TimeMachine.Era.DINOSAURS), 0, def, params(TimeMachine.Era.LAB), 200_000L).trip()
+        assertTrue(!back.walk && back.dir == 1)
+        assertEquals(0.0, tm.at(back, back.arriveS, 2026).ago, 1e-6)
+        // and from home it is a walk too, whenever it is asked for
+        val s = Nav.sceneParams(started(TimeMachine.Era.HOME), 0, def, params(TimeMachine.Era.LAB), 300_000L)
+        assertTrue(s.trip().walk)
+        assertEquals(tm.HOME, s.trip().from)
+        // no countdown, no tunnel, no counter; the one world goes dark and the other comes up, nothing jumps
+        var prev = tm.at(t, 0.0, 2026)
+        assertTrue(prev.fromWorld > 0.99)
+        var x = 1.0 / 30
+        while (x < 20) {
+            val f = tm.at(t, x, 2026)
+            assertTrue(f.tunnel == 0.0 && f.count == 0 && f.counter == 0.0 && f.charge == 0.0 && f.shake == 0.0)
+            assertTrue(abs(f.fromWorld - prev.fromWorld) < 0.12 && abs(f.toWorld - prev.toWorld) < 0.12 && abs(f.title - prev.title) < 0.12, "jump at $x")
+            assertTrue(f.fromWorld < 0.01 || f.toWorld < 0.01)
+            prev = f
+            x += 1.0 / 30
+        }
+        assertEquals(1.0, prev.toWorld, 1e-9)
+        // the narrator only says where we are
+        assertEquals(1, TimeMachineScript.lines(t, "ro").size)
+    }
+
+    @Test fun `the laboratory's tour goes round its mechanisms, three steps each, and can be kept at one`() {
+        assertEquals(LabTour.STATIONS.size * LabTour.STEPS, LabTour.LESSONS.size)
+        // every bench has its own place round the room, and none stands where the machine does
+        val places = LabTour.STATIONS.map { it.at } + LabTour.MACHINE_AT
+        for (a in places) for (b in places) if (a != b) assertTrue(minOf(abs(a - b), 1 - abs(a - b)) > 0.15)
+        val trip = Nav.sceneParams(started(TimeMachine.Era.DINOSAURS), 0, def, params(TimeMachine.Era.LAB), 200_000L).trip()
+        val shown = TimeMachineFacts.between(trip, 7L, "ro", 0.0, trip.arriveS + 26 + 2 * 5 * LabTour.STATION_S)
+        // not before the world is there and named; then every lesson in order, a step at a time, never two at once
+        assertTrue(shown.first().atS >= trip.arriveS + 20)
+        assertEquals((0 until 15).toList() + (0 until 15).toList(), shown.map { it.index })
+        assertEquals((0 until 15).map { it / 3 }, shown.take(15).map { it.station })
+        for ((a, b) in shown.zipWithNext()) assertTrue(a.atS + a.lenS < b.atS)
+        // a step's sentence can be said in the time it is up
+        for (f in LabTour.LESSONS) for (lang in listOf("ro", "en")) assertTrue(TimeMachineScript.duration(f.text(lang)) + 1.2 < LabTour.SHOWN_S, f.text(lang))
+        // kept at one mechanism: only its three steps, round and round
+        val power = 1 + LabTour.Station.POWER.ordinal
+        val one = TimeMachineFacts.between(trip, 7L, "ro", 0.0, trip.arriveS + 400, power)
+        assertTrue(one.size >= 9 && one.all { it.station == LabTour.Station.POWER.ordinal })
+        // the mechanisms' cue: before the tour none is lit; in a station's turn its lamp is up and the steps follow each other
+        assertEquals(0.0, LabTour.lit(LabTour.cue(0, -5.0), 0), 1e-9)
+        val mid = LabTour.cue(0, LabTour.STATION_S + LabTour.INTRO_S + LabTour.STEP_S + 4.0)
+        assertEquals(1, LabTour.at(mid)!!.station)
+        assertEquals(1, LabTour.at(mid)!!.step)
+        assertEquals(4.0, LabTour.step(mid, 1, 1), 1e-9)
+        assertEquals(-1.0, LabTour.step(mid, 0, 1), 1e-9)
+        assertEquals(1.0, LabTour.lit(mid, 1), 1e-9)
+        assertEquals(0.0, LabTour.lit(mid, 2), 1e-9)
+        assertEquals(power - 1, LabTour.at(LabTour.cue(power, 1000.0))!!.station)
+        // a lamp never comes on or goes off at once
+        var prev = 0.0
+        var c = 0.0
+        while (c < 2 * LabTour.STATION_S) { val l = LabTour.lit(c, 0); assertTrue(abs(l - prev) < 0.05); prev = l; c += 1.0 / 30 }
+        // the wall a bench stands at has its lesson: one picture of the room, whatever the room
+        for (walls in 1..12) {
+            val at = (0..LabTour.MACHINE).map { LabTour.place(it, walls.toDouble()) }
+            for (p in at) assertEquals(1, (0 until walls).count { tm.holds(it.toDouble(), 1.0, walls.toDouble(), p) }, "$walls walls")
+            // in a small room the benches share places: at every moment of the tour what is there stands clear of the rest,
+            // the bench whose lesson it is is there in full while its steps are told, and none comes or goes at once
+            if (walls < 4) {
+                var c = -5.0
+                val prev = DoubleArray(LabTour.STATIONS.size) { LabTour.shown(it, walls.toDouble(), c) }
+                while (c < 2 * LabTour.STATIONS.size * LabTour.STATION_S) {
+                    val k = (0..LabTour.MACHINE).map { LabTour.shown(it, walls.toDouble(), c) }
+                    for (i in LabTour.STATIONS.indices) { assertTrue(abs(k[i] - prev[i]) < 0.06, "$walls walls: bench $i pops at $c"); prev[i] = k[i] }
+                    for (i in 0..LabTour.MACHINE) for (j in 0 until i) if (k[i] > 0.02 && k[j] > 0.02)
+                        assertTrue(minOf(abs(at[i] - at[j]), 1 - abs(at[i] - at[j])) * walls > 0.44, "$walls walls: $i on $j at $c")
+                    LabTour.at(c)?.let { if (it.step >= 0) assertEquals(1.0, k[it.station], 1e-9) }
+                    for (i in 0..LabTour.MACHINE) if (k[i] > 0.02) { val inWall = at[i] * walls - Math.floor(at[i] * walls + 1e-9); assertTrue(inWall in 0.2..0.8, "$walls walls: item $i at $inWall") }
+                    c += 1.0 / 30
+                }
+            }
+            // from four walls on nothing stands across a corner (a bench is 0.39 of a wall wide, the machine half of one), nor on another
+            if (walls >= 4) {
+                for ((i, p) in at.withIndex()) {
+                    val inWall = p * walls - Math.floor(p * walls + 1e-9)
+                    assertTrue(inWall in 0.25..0.75, "$walls walls: item $i at $inWall of its wall")
+                    for ((j, q) in at.withIndex()) if (i != j) assertTrue(minOf(abs(p - q), 1 - abs(p - q)) * walls > 0.45, "$walls walls: $i and $j")
+                }
+                // the machine is ahead: in the picture the strip's middle is in (or begins)
+                assertTrue(tm.holds(Math.floor(walls / 2.0), 1.0, walls.toDouble(), at[LabTour.MACHINE]))
+            }
+        }
+    }
+
+    @Test fun `every world's puppets fit one texture on a wall of any size`() {
+        // 2026-12-01, the laboratory on the walls: its sheet was taller than a texture, and every part came from the wrong place
+        for (era in tm.ERAS) for (h in listOf(720, 1080)) {
+            val world = io.github.bogdanr.polyorama.core.timemachine.art.World.of(era)
+            val sizes = LinkedHashMap<io.github.bogdanr.polyorama.core.timemachine.art.Puppet, Double>()
+            for (r in world.cast) sizes[r.puppet] = maxOf(sizes[r.puppet] ?: 0.0, r.size * h / r.puppet.height)
+            if (sizes.isEmpty()) continue
+            val sheet = io.github.bogdanr.polyorama.core.timemachine.art.Sheet.fit(sizes.map { it.key to it.value.coerceAtMost(260.0) })
+            assertTrue(sheet.height <= io.github.bogdanr.polyorama.core.timemachine.art.Sheet.MAX && sheet.fits, "${era.key} at $h: ${sheet.width} x ${sheet.height}")
+            println("sheet ${era.key} at $h px: ${sheet.width} x ${sheet.height}")
+        }
+    }
+
+    @Test fun `the laboratory's mechanisms move by their real laws and never jump`() {
+        // a metre of pendulum: two seconds there and back; a quarter of it: one
+        assertEquals(2.0, 2 * Math.PI * Math.sqrt(1.0 / 9.81), 0.01)
+        assertEquals(1.0, 2 * Math.PI * Math.sqrt(0.25 / 9.81), 0.01)
+        // every bench's parts stay where they were a thirtieth of a second ago, to within a small step, all through the tour and a launch
+        val benches = listOf(io.github.bogdanr.polyorama.core.timemachine.art.ClockBench, io.github.bogdanr.polyorama.core.timemachine.art.PowerBench,
+            io.github.bogdanr.polyorama.core.timemachine.art.AtomicBench, io.github.bogdanr.polyorama.core.timemachine.art.DatingBench,
+            io.github.bogdanr.polyorama.core.timemachine.art.GyroBench, io.github.bogdanr.polyorama.core.timemachine.art.LabMachine)
+        for (b in benches) {
+            val a = io.github.bogdanr.polyorama.core.timemachine.art.Puppet.Pose(); val z = io.github.bogdanr.polyorama.core.timemachine.art.Puppet.Pose()
+            var t = 100.0
+            b.pose(0.0, t, LabTour.cue(0, t - 110.0), a)
+            while (t < 100.0 + 10 + 5 * LabTour.STATION_S + 5) {
+                t += 1.0 / 30
+                // the tour begins at 110 s; a launch winds up over the last seconds
+                val charge = ((t - (100.0 + 5 * LabTour.STATION_S + 8)) / 7.0).coerceIn(0.0, 1.0)
+                b.pose(charge, t, LabTour.cue(0, t - 110.0), z)
+                // (a light that is counted or a ring lit comes and goes as a part: compare the parts both moments have)
+                if (a.n == z.n && (0 until a.n).all { a.part[it] == z.part[it] }) for (i in 0 until a.n) {
+                    val o = i * 6
+                    // (what is not there may be put back at its start: a light on its way from the star)
+                    if (a.k[i] > 0.06f || z.k[i] > 0.06f) assertTrue(abs(a.m[o + 4] - z.m[o + 4]) < 0.16 && abs(a.m[o + 5] - z.m[o + 5]) < 0.16, "${b.name} part $i jumps at $t")
+                    assertTrue(abs(a.k[i] - z.k[i]) < 0.2, "${b.name} part $i fades at once at $t: ${a.k[i]} -> ${z.k[i]}")
+                }
+                a.n = z.n
+                System.arraycopy(z.part, 0, a.part, 0, z.n); System.arraycopy(z.m, 0, a.m, 0, z.n * 6); System.arraycopy(z.k, 0, a.k, 0, z.n)
+            }
+        }
     }
 
     @Test fun `a new destination after the arrival starts a trip from where the machine is`() {
@@ -62,14 +212,14 @@ class TimeMachineTest {
         assertTrue(tm.at(t, tm.LAUNCH_S + 3.0, 2026).tunnel > 0.9)
         // a different scene before it: a fresh start, from home
         val other = Nav.startScene(s, 0, Scenes.SOLIDS, Scenes.SOLIDS.defaults(), 5L, later)
-        assertTrue(Nav.startScene(other, 0, def, params(TimeMachine.Era.HOME), 6L, later + 1000).trip().still)
+        assertTrue(Nav.startScene(other, 0, def, params(TimeMachine.Era.LAB), 6L, later + 1000).trip().still)
     }
 
     @Test fun `the dial can be turned while the machine counts down, the trip stays`() {
         val s = started(TimeMachine.Era.DINOSAURS)
         val a = Nav.sceneParams(s, 0, def, params(TimeMachine.Era.ICE), s.sceneT0 + 1_500)
         val b = Nav.sceneParams(a, 0, def, params(TimeMachine.Era.EGYPT), s.sceneT0 + 5_000)
-        assertEquals(TimeMachine.Trip(tm.HOME, TimeMachine.Era.EGYPT.ordinal, s.sceneT0, tm.FLIGHTS[0], false), b.trip())
+        assertEquals(TimeMachine.Trip(tm.LAB, TimeMachine.Era.EGYPT.ordinal, s.sceneT0, tm.FLIGHTS[0], false), b.trip())
         // and the same during a later trip's countdown: it still leaves from where it stood
         val there = Nav.sceneParams(s, 0, def, params(TimeMachine.Era.CASTLE), s.sceneT0 + 200_000)
         val redial = Nav.sceneParams(there, 0, def, params(TimeMachine.Era.FUTURE), s.sceneT0 + 202_000)
@@ -166,7 +316,7 @@ class TimeMachineTest {
             last = y; lastRate = rate
         }
         val year = 2026
-        for (era in TimeMachine.ERAS) if (era != TimeMachine.Era.HOME) {
+        for (era in TimeMachine.ERAS) if (!era.now) {
             val trip = tm.trip(def, params(era, tm.LONG), 0L, PaceAnchor(), year)
             // (a trip of under 200 years, to 1930, is shorter: a year a second at first, then faster)
             val least = if (abs(era.ago(year)) < 200) 60.0 else 120.0

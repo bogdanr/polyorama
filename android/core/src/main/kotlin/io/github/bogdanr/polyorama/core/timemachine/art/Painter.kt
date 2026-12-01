@@ -23,6 +23,15 @@ interface Painter {
     fun clip(shape: Shape, draw: () -> Unit)
     /** What [draw] paints gives its own light (a window, a fire): a [Night] leaves its colours alone. */
     fun lights(draw: () -> Unit) = draw()
+    /** The language of the words painted ([text]): "ro" or "en". */
+    val lang: String get() = "en"
+    /**
+     * Words (2026-12-01, the laboratory's name plates and the numbers on its instruments): [s] in
+     * a plain light sans-serif (the design system's), [size] px tall, its baseline at [y], centred
+     * on [x] ([align] 0), starting there (-1) or ending there (1). Upright only: a painter that
+     * turns what it paints keeps the words level. The design system asks for 28 px on a 720 px wall.
+     */
+    fun text(s: String, x: Float, y: Float, size: Float, ink: Ink, align: Int = 0, bold: Boolean = false) {}
 }
 
 /**
@@ -46,6 +55,9 @@ class MappedPainter(private val base: Painter, val a: Float, val b: Float, val c
     override fun stroke(shape: Shape, ink: Ink, width: Float) = base.stroke(map(shape), map(ink), width * k)
     override fun clip(shape: Shape, draw: () -> Unit) = base.clip(map(shape), draw)
     override fun lights(draw: () -> Unit) = base.lights(draw)
+    override val lang get() = base.lang
+    /** Words stay level and readable: placed where the map puts them, never turned or mirrored. */
+    override fun text(s: String, x: Float, y: Float, size: Float, ink: Ink, align: Int, bold: Boolean) = base.text(s, mx(x, y), my(x, y), size * k, map(ink), align, bold)
 }
 
 sealed class Ink {

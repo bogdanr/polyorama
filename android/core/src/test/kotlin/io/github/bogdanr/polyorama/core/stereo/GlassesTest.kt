@@ -55,12 +55,13 @@ class GlassesTest {
 
     @Test fun `a calibration starts from what the room knows`() {
         val room = mapOf(Glasses.EYES to "red_right", Glasses.COLOUR to "blue", Glasses.RED to "60", Glasses.OTHER to "80",
-            Chroma.LEFT to "-6", Chroma.RIGHT to "0", Chroma.GREEN to "-3")
+            Chroma.LEFT to "-6", Chroma.RIGHT to "0", Chroma.GREEN to "-3",
+            Chroma.RED_LIGHT to "45", Chroma.GREEN_LIGHT to "70", Chroma.BLUE_LIGHT to "100")
         val p = Glasses.seeded(stereo, stereo.defaults(), room::get)
         assertEquals(listOf("red_right", "blue", "60", "80"), listOf("eyes", "colour", "red", "other").map { stereo.option(p, it) })
         assertEquals(stereo.option(stereo.defaults(), "page"), stereo.option(p, "page"))
         val q = Glasses.seeded(chroma, chroma.defaults(), room::get)
-        assertEquals(listOf("-6", "0", "-3"), listOf("left", "right", "green").map { chroma.option(q, it) })
+        assertEquals(listOf("-6", "0", "-3", "45", "70", "100"), listOf("left", "right", "green", "red_light", "green_light", "blue_light").map { chroma.option(q, it) })
         assertTrue(Glasses.toSettings(chroma, q, room::get).isEmpty())
         // a value typed into Settings that the strip has no step for: the nearest step
         val odd = Glasses.seeded(stereo, stereo.defaults()) { if (it == Glasses.RED) "55" else null }
@@ -99,13 +100,35 @@ class GlassesTest {
 
     @Test fun `a slider in Settings turns the calibration to the page that shows it`() {
         val p = chroma.defaults()
-        assertEquals("order", chroma.option(p, "page"))
+        assertEquals("pairs", chroma.option(p, "page"))
         assertEquals("left", chroma.option(Glasses.showing(chroma, p, Chroma.LEFT), "page"))
         val onLeft = Glasses.showing(chroma, p, Chroma.LEFT)
         assertEquals("green", chroma.option(Glasses.showing(chroma, onLeft, Chroma.GREEN), "page"))
-        val proof = p.toMutableList().also { it[chroma.index("page")] = chroma.settings[chroma.index("page")].options.indexOf("ramp") }
-        assertEquals(proof, Glasses.showing(chroma, proof, Chroma.RIGHT))
+        val edges = p.toMutableList().also { it[chroma.index("page")] = chroma.settings[chroma.index("page")].options.indexOf("edges") }
+        assertEquals("right", chroma.option(Glasses.showing(chroma, edges, Chroma.RIGHT), "page"))
         assertEquals(stereo.defaults(), Glasses.showing(stereo, stereo.defaults(), Glasses.EYES))
+    }
+
+    @Test fun `new calibration pages go last so walls on an older build keep reading the page index`() {
+        val pages = chroma.settings[chroma.index("page")].options
+        assertEquals(listOf("pairs", "bright", "edges", "left", "right", "green"), pages.take(6))
+        assertEquals(listOf("mix", "field", "light"), pages.drop(6))
+    }
+
+    @Test fun `the light of each colour is a room setting the calibration shows on its light page`() {
+        val p = chroma.defaults()
+        for (k in listOf(Chroma.RED_LIGHT, Chroma.GREEN_LIGHT, Chroma.BLUE_LIGHT)) {
+            assertEquals("light", chroma.option(Glasses.showing(chroma, p, k), "page"), k)
+            val def = SettingsRegistry.all.first { it.key == k }
+            assertEquals(Chroma.LIGHT_MIN, def.min, k)
+        }
+        assertEquals("60", chroma.option(Glasses.seeded(chroma, p) { if (it == Chroma.GREEN_LIGHT) "60" else null }, "green_light"))
+        assertEquals("100", chroma.option(Glasses.seeded(chroma, p) { if (it == Chroma.BLUE_LIGHT) "100" else null }, "blue_light"))
+        val l = Chroma.light { mapOf(Chroma.RED_LIGHT to "50", Chroma.GREEN_LIGHT to "5")[it] }
+        assertEquals(0.5f, l.red)
+        assertEquals(Chroma.LIGHT_MIN / 100f, l.green)
+        assertEquals(Chroma.DEFAULT_BLUE_LIGHT / 100f, l.blue)
+        assertEquals(0xFF80_3300.toInt(), Chroma.Light(0.5f, 0.2f, 1f).argb(0xFFFF_FF00.toInt()))
     }
 
     @Test fun `only a press on the strip is written to the room, never a change that came from Settings`() {

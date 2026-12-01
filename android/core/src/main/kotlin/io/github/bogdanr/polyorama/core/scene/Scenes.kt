@@ -109,6 +109,7 @@ enum class Section { AMBIENT, SHOWS, EXPLORE, LIGHT_STUDIO, PLAY, ADULT }
 object Scenes {
     private val GLASSES = io.github.bogdanr.polyorama.core.stereo.Glasses
     /** A ChromaDepth lens' shift, mm on the wall, in steps of [io.github.bogdanr.polyorama.core.stereo.Chroma.STEP_MM] (about a pixel). */
+    private val CHROMA_LIGHT = (io.github.bogdanr.polyorama.core.stereo.Chroma.LIGHT_MIN..100 step io.github.bogdanr.polyorama.core.stereo.Chroma.LIGHT_STEP).map { "$it" }
     private val CHROMA_MM = (-io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM..io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM step io.github.bogdanr.polyorama.core.stereo.Chroma.STEP_MM).map { "$it" }
 
     /** Halloween H2 "Fantome": translucent ghosts drifting through the room, wall to wall. */
@@ -444,17 +445,23 @@ object Scenes {
      * The calibration of ChromaDepth glasses (plan 3d-glasses v1): lenses that bend red more than
      * blue, so one picture has depth by its colours. Opened from Settings, Room, 3D glasses.
      *
-     * `page`: order (red must float in front of blue), left and right (one eye at a time: a blue
-     * line is moved under a red one until they stand in one line), green (the same with a green
-     * line), ramp (the proof: colours from far to near in even steps). `left`, `right`, `green`:
+     * `page`: the pair's limits, each a grid read by row and column (pairs: which lights have depth;
+     * bright: how dim before the copies go; edges: how soft before they run together; mix: green
+     * dimmer and a little soft; field: green on a faint blue background), then left and right (one
+     * eye at a time: a blue line is moved under a red one until they stand in one line) and green
+     * (the same with a green line), light (each light sharp at the most the pair takes; `red_light`,
+     * `green_light`, `blue_light`, percent, the room's settings). New pages go last: walls on an older build read the index. `left`, `right`, `green`:
      * what the lens does, in mm on the wall, the room's settings
      * ([io.github.bogdanr.polyorama.core.stereo.Chroma]).
      */
     val CHROMA = SceneDef("chroma", Section.EXPLORE, listOf(
-        Setting("page", listOf("order", "soft", "cloud", "left", "right", "green", "ramp"), default = 0),
+        Setting("page", listOf("pairs", "bright", "edges", "left", "right", "green", "mix", "field", "light"), default = 0),
         Setting("left", CHROMA_MM, default = CHROMA_MM.indexOf("${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_LEFT}"), numeric = true),
         Setting("right", CHROMA_MM, default = CHROMA_MM.indexOf("${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_RIGHT}"), numeric = true),
         Setting("green", CHROMA_MM, default = CHROMA_MM.indexOf("${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_GREEN}"), numeric = true),
+        Setting("red_light", CHROMA_LIGHT, default = CHROMA_LIGHT.indexOf("${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_RED_LIGHT}"), numeric = true),
+        Setting("green_light", CHROMA_LIGHT, default = CHROMA_LIGHT.indexOf("${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_GREEN_LIGHT}"), numeric = true),
+        Setting("blue_light", CHROMA_LIGHT, default = CHROMA_LIGHT.indexOf("${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_BLUE_LIGHT}"), numeric = true),
     ))
 
     /**
@@ -473,6 +480,18 @@ object Scenes {
         renamed = mapOf("eyes" to null, "colour" to null, "red" to null, "other" to null))
 
     /**
+     * Prism (owner 2026-11-28: "o scenă cu adevărat spectaculoasă care să pună în evidență
+     * capabilitatea ochelarilor"): shapes of beads turning in space for ChromaDepth glasses, each
+     * bead's colour its depth, within the room's measured limits (plan 3d-glasses v1). `shape`: swarm
+     * (one swarm for the whole room, flying from wall to wall, over the ceiling and the floor and
+     * in and out through the walls: [io.github.bogdanr.polyorama.core.stereo.Swarm]), all (every
+     * wall another shape, changing together) or one: a globe, a double helix, a ring, a galaxy, a wave.
+     */
+    val PRISM = SceneDef("prism", Section.EXPLORE, listOf(
+        Setting("shape", listOf("swarm", "all", "globe", "helix", "torus", "galaxy", "wave"), default = 0),
+    ))
+
+    /**
      * "Time machine" (plan time-machine v1): the room is the cabin of a machine that flies through
      * time. `destination` is where it is, or is going: changing it counts down, launches, flies the
      * tunnel with the years rolling by, and arrives in that time's world, all around the room.
@@ -486,13 +505,15 @@ object Scenes {
         Setting("brightness", listOf("low", "normal", "high"), default = 1),
         // The narrator's language and the words on the walls: the launcher's, or one of its own (as the gallery).
         Setting("lang", listOf("auto", "en", "ro"), default = 0),
+        // In the laboratory: the tour of all the mechanisms, or one of them (LabTour).
+        Setting(io.github.bogdanr.polyorama.core.timemachine.LabTour.MECHANISM, io.github.bogdanr.polyorama.core.timemachine.LabTour.KEYS, default = 0),
     ), trip = io.github.bogdanr.polyorama.core.timemachine.TimeMachine.DESTINATION)
 
     /** Scenes that start by id and are in no list yet. */
     private val unlisted = listOf(VMS, STEREO, CHROMA)
 
     /** The scenes compiled into this APK. */
-    val builtIn = listOf(GHOSTS, CEMETERY, SUN, MOON, GALLERY, VIDEO, MUSIC, CONSTELLATION, JUNGLE, VARMINTS, TRAVELLERS, ARCHEOLOGY, SOLIDS, TIMEMACHINE)
+    val builtIn = listOf(GHOSTS, CEMETERY, SUN, MOON, GALLERY, VIDEO, MUSIC, CONSTELLATION, JUNGLE, VARMINTS, TRAVELLERS, ARCHEOLOGY, SOLIDS, PRISM, TIMEMACHINE)
 
     /** Built-in scenes, then the installed moods (content packs v5): new ones appear everywhere by themselves. */
     val all: List<SceneDef> get() = builtIn + io.github.bogdanr.polyorama.core.mood.MoodRegistry.scenes()

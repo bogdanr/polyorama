@@ -23,7 +23,7 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 
 /** The worlds' painter on the host: Java2D into an image (the wall uses Android's Canvas). */
-class AwtPainter(override val width: Int, override val height: Int) : Painter {
+class AwtPainter(override val width: Int, override val height: Int, override val lang: String = System.getProperty("tm.lang") ?: "ro") : Painter {
     val image = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
     private val g: Graphics2D = image.createGraphics().apply {
         setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
@@ -56,6 +56,13 @@ class AwtPainter(override val width: Int, override val height: Int) : Painter {
     override fun stroke(shape: Shape, ink: Ink, width: Float) {
         if (shape.empty) return
         ink(ink); g.stroke = BasicStroke(width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND); g.draw(path(shape))
+    }
+    override fun text(s: String, x: Float, y: Float, size: Float, ink: Ink, align: Int, bold: Boolean) {
+        ink(ink)
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+        g.font = java.awt.Font("SansSerif", if (bold) java.awt.Font.BOLD else java.awt.Font.PLAIN, 1).deriveFont(size)
+        val w = g.fontMetrics.stringWidth(s)
+        g.drawString(s, x - (if (align == 0) w / 2f else if (align > 0) w.toFloat() else 0f), y)
     }
     override fun clip(shape: Shape, draw: () -> Unit) {
         if (shape.empty) return
@@ -168,8 +175,16 @@ class PuppetDump {
             io.github.bogdanr.polyorama.core.timemachine.art.Storyteller, io.github.bogdanr.polyorama.core.timemachine.art.Knapper,
             io.github.bogdanr.polyorama.core.timemachine.art.Listener, io.github.bogdanr.polyorama.core.timemachine.art.Campfire,
             io.github.bogdanr.polyorama.core.timemachine.art.AurochsCow, io.github.bogdanr.polyorama.core.timemachine.art.Dugout,
-            io.github.bogdanr.polyorama.core.timemachine.art.ToolRack, io.github.bogdanr.polyorama.core.timemachine.art.NightWalk)
-        .filter { only == null || only == "stone" && it.name !in setOf("tyrant", "sauropod", "triceratops", "pterosaur", "mammoth", "donkey", "rider", "felucca") || only != "stone" }
+            io.github.bogdanr.polyorama.core.timemachine.art.ToolRack, io.github.bogdanr.polyorama.core.timemachine.art.NightWalk,
+            // the old worlds' live props (2026-12-01)
+            io.github.bogdanr.polyorama.core.timemachine.art.Volcano, io.github.bogdanr.polyorama.core.timemachine.art.Falls, io.github.bogdanr.polyorama.core.timemachine.art.Aurora, io.github.bogdanr.polyorama.core.timemachine.art.HutSmoke, io.github.bogdanr.polyorama.core.timemachine.art.HearthSmoke, io.github.bogdanr.polyorama.core.timemachine.art.Sails, io.github.bogdanr.polyorama.core.timemachine.art.WaterWheel, io.github.bogdanr.polyorama.core.timemachine.art.Pennants, io.github.bogdanr.polyorama.core.timemachine.art.CastleLife, io.github.bogdanr.polyorama.core.timemachine.art.Brazier, io.github.bogdanr.polyorama.core.timemachine.art.Barque,
+            // the garden city's live things (2026-12-01)
+            io.github.bogdanr.polyorama.core.timemachine.art.Glider, io.github.bogdanr.polyorama.core.timemachine.art.AirSkiff, io.github.bogdanr.polyorama.core.timemachine.art.LanternBoat, io.github.bogdanr.polyorama.core.timemachine.art.ThreadCar, io.github.bogdanr.polyorama.core.timemachine.art.GardenLantern,
+            // the laboratory's benches and the machine (2026-12-01)
+            io.github.bogdanr.polyorama.core.timemachine.art.ClockBench, io.github.bogdanr.polyorama.core.timemachine.art.PowerBench, io.github.bogdanr.polyorama.core.timemachine.art.AtomicBench, io.github.bogdanr.polyorama.core.timemachine.art.DatingBench, io.github.bogdanr.polyorama.core.timemachine.art.GyroBench, io.github.bogdanr.polyorama.core.timemachine.art.LabMachine,
+            // the towns' people, vehicles and lights (2026-12-01)
+            io.github.bogdanr.polyorama.core.timemachine.art.Gentleman, io.github.bogdanr.polyorama.core.timemachine.art.Gentleman2, io.github.bogdanr.polyorama.core.timemachine.art.Lady, io.github.bogdanr.polyorama.core.timemachine.art.NewsBoy, io.github.bogdanr.polyorama.core.timemachine.art.HoopBoy, io.github.bogdanr.polyorama.core.timemachine.art.Couple1930, io.github.bogdanr.polyorama.core.timemachine.art.BalloonGirl, io.github.bogdanr.polyorama.core.timemachine.art.Cab, io.github.bogdanr.polyorama.core.timemachine.art.BigWheel, io.github.bogdanr.polyorama.core.timemachine.art.Biplane, io.github.bogdanr.polyorama.core.timemachine.art.PhoneWalker, io.github.bogdanr.polyorama.core.timemachine.art.Jogger, io.github.bogdanr.polyorama.core.timemachine.art.Couple2026, io.github.bogdanr.polyorama.core.timemachine.art.GlobeKid, io.github.bogdanr.polyorama.core.timemachine.art.DogWalker, io.github.bogdanr.polyorama.core.timemachine.art.Cyclist, io.github.bogdanr.polyorama.core.timemachine.art.ScooterRider, io.github.bogdanr.polyorama.core.timemachine.art.Airliner, io.github.bogdanr.polyorama.core.timemachine.art.DroneShow, io.github.bogdanr.polyorama.core.timemachine.art.Futurian, io.github.bogdanr.polyorama.core.timemachine.art.Futurian2, io.github.bogdanr.polyorama.core.timemachine.art.OrbChild, io.github.bogdanr.polyorama.core.timemachine.art.HoverRider, io.github.bogdanr.polyorama.core.timemachine.art.Maglev, io.github.bogdanr.polyorama.core.timemachine.art.WindTurbine, io.github.bogdanr.polyorama.core.timemachine.art.Climber, io.github.bogdanr.polyorama.core.timemachine.art.RocketLaunch, io.github.bogdanr.polyorama.core.timemachine.art.GasLamp, io.github.bogdanr.polyorama.core.timemachine.art.LedLamp, io.github.bogdanr.polyorama.core.timemachine.art.RingLamp, io.github.bogdanr.polyorama.core.timemachine.art.TownSmoke)
+        .filter { only == null || only == "stone" && it.name !in setOf("tyrant", "sauropod", "triceratops", "pterosaur", "mammoth", "donkey", "rider", "felucca") && !it.name.startsWith("lab-") || only == "lab" && it.name.startsWith("lab-") || only != "stone" && only != "lab" }
         val pose = io.github.bogdanr.polyorama.core.timemachine.art.Puppet.Pose()
         for (p in puppets) {
             // every pose fills, every part has a body, and a walking puppet's parts stay near it
@@ -253,7 +268,10 @@ class RoomShot {
         val margin = WorldDump.MARGIN
         val sky = world.sky
         val row = BufferedImage(W * walls / 2, H / 2, BufferedImage.TYPE_INT_RGB)
+        val only = System.getProperty("tm.wall")?.toInt()
+        val tag = System.getProperty("tm.tag")?.let { "-$it" } ?: ""
         for (wall in 0 until walls) {
+            if (only != null && wall != only) continue
             val x0 = (wall + turn) * wallH
             // the layers, painted as the wall paints them
             val pics = world.layers.indices.map { i ->
@@ -368,7 +386,8 @@ class RoomShot {
             // creatures and the near layers
             val g2 = img.createGraphics()
             val sl = Slice(x0 - margin * wallH, (1 + 2 * margin) * wallH, totalH, 16, 16, 7L + TimeMachine.ERAS.indexOf(world.era) * 1000L)
-            val actors = Stage.actors(world, 7L, tSec, sl)
+            // the laboratory's tour runs on the show's clock here (tm.seed = its cue); tm.charge = the machine winding up
+            val actors = Stage.actors(world, 7L, tSec, sl, (System.getProperty("tm.charge") ?: "0").toDouble(), tSec)
             fun creatures(near: Boolean) {
                 for (a in actors) {
                     if ((a.role.lane == Lane.NEAR) != near) continue
@@ -380,24 +399,54 @@ class RoomShot {
                     a.role.puppet.pose(a.phase, a.t, a.mood, pz)
                     val sc = (a.role.size / a.role.puppet.height * H).toFloat()
                     val dirX = a.role.dir.toFloat()
-                    val layer = AwtPainter(W, H)
-                    val lp: io.github.bogdanr.polyorama.core.timemachine.art.Painter = world.beasts?.on(layer) ?: layer
                     val ox = ((x - x0) / wallH * W).toFloat(); val oy = ((1 - a.y) * H).toFloat()
+                    val li = a.role.color; val hz = a.role.haze; val ha = a.role.hazeAmount
+                    // parts that cover are painted together; a part that is light, or only half there, goes on by itself
+                    var layer: AwtPainter? = null
+                    fun flush(k: Double, light: Boolean) {
+                        val im = (layer ?: return).image
+                        layer = null
+                        val al = a.alpha * k
+                        for (yy in 0 until H) for (xx in 0 until W) {
+                            val c = im.getRGB(xx, yy); val ca = ((c ushr 24) / 255.0) * al
+                            if (ca <= 0.0) continue
+                            val bg = img.getRGB(xx, yy)
+                            fun ch(s: Int, l: Double, h: Double): Int {
+                                val v = ((c ushr s) and 255) / 255.0 * l * (1 - ha) + h * ha
+                                return ((((bg ushr s) and 255) / 255.0 * (if (light) 1.0 else 1 - ca) + v * ca).coerceIn(0.0, 1.0) * 255).toInt()
+                            }
+                            img.setRGB(xx, yy, (0xFF shl 24) or (ch(16, r(li), r(hz)) shl 16) or (ch(8, g(li), g(hz)) shl 8) or ch(0, b(li), b(hz)))
+                        }
+                    }
                     for (i in 0 until pz.n) {
                         val o = i * 6; val m = pz.m
-                        a.role.puppet.parts[pz.part[i]].paint(MappedPainter(lp, dirX * m[o] * sc, -m[o + 1] * sc, dirX * m[o + 2] * sc, -m[o + 3] * sc, ox + dirX * m[o + 4] * sc, oy - m[o + 5] * sc))
+                        val part = a.role.puppet.parts[pz.part[i]]
+                        val alone = part.light || pz.k[i] < 0.999f
+                        if (alone) flush(1.0, false)
+                        if (pz.k[i] <= 0.004f) continue
+                        val l = layer ?: AwtPainter(W, H).also { layer = it }
+                        val lp: io.github.bogdanr.polyorama.core.timemachine.art.Painter = world.beasts?.on(l) ?: l
+                        part.paint(MappedPainter(lp, dirX * m[o] * sc, -m[o + 1] * sc, dirX * m[o + 2] * sc, -m[o + 3] * sc, ox + dirX * m[o + 4] * sc, oy - m[o + 5] * sc))
+                        if (alone) flush(pz.k[i].toDouble(), part.light)
                     }
-                    val li = a.role.color; val hz = a.role.haze; val ha = a.role.hazeAmount; val al = a.alpha
-                    val im = layer.image
-                    for (yy in 0 until H) for (xx in 0 until W) {
-                        val c = im.getRGB(xx, yy); val ca = ((c ushr 24) / 255.0) * al
-                        if (ca <= 0.0) continue
+                    flush(1.0, false)
+                }
+            }
+            val air = io.github.bogdanr.polyorama.core.timemachine.art.Motes()
+            fun motes(front: Boolean) {
+                air.clear()
+                io.github.bogdanr.polyorama.core.timemachine.art.Air.motes(world, 7L, tSec, sl, front, air)
+                for (i in 0 until air.n) {
+                    val o = i * 6
+                    val cx = (air.v[o] - x0) / wallH * W; val cy = (1 - air.v[o + 1]) * H
+                    val rad = maxOf(air.v[o + 2] * H / 2.0, 1.5)
+                    for (yy in Math.floor(cy - rad - 1).toInt()..Math.ceil(cy + rad + 1).toInt()) for (xx in Math.floor(cx - rad - 1).toInt()..Math.ceil(cx + rad + 1).toInt()) {
+                        if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue
+                        val cov = (rad + 0.5 - Math.hypot(xx + 0.5 - cx, yy + 0.5 - cy)).coerceIn(0.0, 1.0)
+                        if (cov <= 0.0) continue
                         val bg = img.getRGB(xx, yy)
-                        fun ch(s: Int, l: Double, h: Double): Int {
-                            val v = ((c ushr s) and 255) / 255.0 * l * (1 - ha) + h * ha
-                            return ((((bg ushr s) and 255) / 255.0 * (1 - ca) + v * ca).coerceIn(0.0, 1.0) * 255).toInt()
-                        }
-                        img.setRGB(xx, yy, (0xFF shl 24) or (ch(16, r(li), r(hz)) shl 16) or (ch(8, g(li), g(hz)) shl 8) or ch(0, b(li), b(hz)))
+                        fun ch(s: Int, v: Float) = ((((bg ushr s) and 255) / 255.0 + v * cov).coerceIn(0.0, 1.0) * 255).toInt()
+                        img.setRGB(xx, yy, (0xFF shl 24) or (ch(16, air.v[o + 3]) shl 16) or (ch(8, air.v[o + 4]) shl 8) or ch(0, air.v[o + 5]))
                     }
                 }
             }
@@ -420,7 +469,9 @@ class RoomShot {
             creatures(false)
             near(3)
             creatures(true)
+            motes(false)
             near(4)
+            motes(true)
             g2.dispose()
             // the design system's budget: how much of the picture is noticeably lit (AGENTS.md: dark first)
             var litPx = 0; var dark = 0
@@ -431,12 +482,13 @@ class RoomShot {
                 if (l < 0.06) dark++
             }
             println("roomshot $era wall $wall: lit ${100 * litPx / (W * H)} %, near black ${100 * dark / (W * H)} %")
-            ImageIO.write(img, "png", File(dir, "$era-shot-w$wall.png"))
+            File(dir, "lit.txt").appendText("$era$tag t=$tSec wall $wall: lit ${100 * litPx / (W * H)} %, near black ${100 * dark / (W * H)} %\n")
+            ImageIO.write(img, "png", File(dir, "$era-shot-w$wall$tag.png"))
             row.createGraphics().apply {
                 setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
                 drawImage(img, wall * W / 2, 0, W / 2, H / 2, null); dispose()
             }
         }
-        ImageIO.write(row, "png", File(dir, "$era-shots.png"))
+        if (only == null) ImageIO.write(row, "png", File(dir, "$era-shots$tag.png"))
     }
 }

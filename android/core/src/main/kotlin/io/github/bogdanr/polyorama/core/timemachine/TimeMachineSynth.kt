@@ -9,6 +9,7 @@ import io.github.bogdanr.polyorama.core.timemachine.art.StoneAge
 import io.github.bogdanr.polyorama.core.timemachine.art.World
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.pow
@@ -382,7 +383,7 @@ class TimeMachineSynth(val rate: Int = RATE) {
         val past = trip.dir < 0
         val near = { at: Double -> nearness(at, wallX, total) }
 
-        if (steady && playing && !trip.still) machineEvents(trip, f0, f1, sec, sec1, u0, u1, past, facing, nowYear)
+        if (steady && playing && !trip.still && !trip.walk) machineEvents(trip, f0, f1, sec, sec1, u0, u1, past, facing, nowYear)
 
         // ---- the world's own voices
         val here = maxOf(f0.toWorld, f0.fromWorld)
@@ -393,14 +394,14 @@ class TimeMachineSynth(val rate: Int = RATE) {
         // ---- sample by sample, at half the output rate (what changes slowly is worked out here, once for the block)
         val want = if (playing) level else 0.0
         val w = here
-        val chargeOf = { x: Double -> if (trip.still || trip.flying) 0.0 else smooth(x, 0.3, TimeMachine.LAUNCH_S) * (1 - smooth(x, TimeMachine.LAUNCH_S, TimeMachine.LAUNCH_S + 0.5)) }
+        val chargeOf = { x: Double -> if (trip.still || trip.flying || trip.walk) 0.0 else smooth(x, 0.3, TimeMachine.LAUNCH_S) * (1 - smooth(x, TimeMachine.LAUNCH_S, TimeMachine.LAUNCH_S + 0.5)) }
         val charge0 = chargeOf(sec); val charge1 = chargeOf(sec1)
         if (charge0 > 0.001 || charge1 > 0.001) {
             val c = (sec / TimeMachine.LAUNCH_S).coerceIn(0.0, 1.2)
             val hz = 110.0 * 2.0.pow(2.2 * c * c)
             charge[0].tune(hz); charge[1].tune(hz * 1.5); charge[2].tune(hz * 2.0)
         }
-        val padOf = { a: Double -> if (trip.still || a < -1.2 || a > 10.0) 0.0 else smooth(a, -1.2, 0.8) * (1 - smooth(a, 2.0, 10.0)) }
+        val padOf = { a: Double -> if (trip.still || trip.walk || a < -1.2 || a > 10.0) 0.0 else smooth(a, -1.2, 0.8) * (1 - smooth(a, 2.0, 10.0)) }
         val pad0 = padOf(f0.sinceArrival); val pad1 = padOf(f1.sinceArrival)
         val flying = f0.tunnel > 0.001 || f1.tunnel > 0.001
         if (flying) { val hz = 55.0 + 60.0 * f0.speed; eng[0].tune(hz); eng[1].tune(hz * 1.5) }
@@ -612,6 +613,14 @@ class TimeMachineSynth(val rate: Int = RATE) {
                     windC = coef(130.0 + 30 * gust); windQ = 0.9; windG = 0.040
                     wind2C = coef(600.0); wind2G = 0.008
                     crickG = 0.014 * smooth(sin(tw * 0.07) + 0.3, 0.0, 1.0)
+                }
+                TimeMachine.Era.LAB -> {
+                    room = 0.70; damp = 0.5; wetBed = 0.2
+                    // a workshop at night: the machine's low hum, hardly there, and the air in the pipes
+                    droneG = 0.008
+                    val chord = doubleArrayOf(55.0, 82.5, 110.0, 165.0)
+                    for (k in 0 until 4) drone[k].tune(chord[k] * (1 + 0.002 * sin(t * (0.11 + k * 0.05))))
+                    hissC = coef(3200.0); hissG = 0.0025
                 }
                 TimeMachine.Era.FUTURE -> {
                     room = 0.86; damp = 0.2; wetBed = 0.5
@@ -854,6 +863,22 @@ class TimeMachineSynth(val rate: Int = RATE) {
                 }
                 // a blackbird's evening song
                 each(113, 11.0) { _, r, g -> song(0.05 * g, 1800.0 + 900 * r, 5 + (r * 4).toInt(), r) }
+            }
+            TimeMachine.Era.LAB -> {
+                // the clockwork's pendulum, at its real beat (a metre: a second a swing), heard only near its bench: tick ... tock
+                val beat = PI / sqrt(9.81)
+                val g = near(LabTour.place(LabTour.Station.CLOCK.ordinal, total) * total)
+                if (g > 0.15) {
+                    var k = ceil(tS / beat).toLong()
+                    while (k * beat < t1S) {
+                        add(Bell(if (k % 2 == 0L) 1900.0 else 1500.0, 0.030 * g, 0.03, 0.5, TICK), wet = 0.2)
+                        k++
+                    }
+                }
+                // a valve lets off a breath of steam somewhere, now and then
+                each(150, 23.0) { _, r, g2 -> add(Breath(0.05 * g2, 1.2 + r, 3200.0, 1400.0, 0.7, 0.35), wet = 0.4) }
+                // a glass chime from the shelves, rarely
+                each(151, 37.0) { _, r, g2 -> for (k in 0 until 2 + (r * 2).toInt()) add(Bell(1568.0 + 392 * k, 0.03 * g2, 1.4, 0.5), 0.3 * k, wet = 0.6) }
             }
             TimeMachine.Era.FUTURE -> {
                 // craft passing overhead: a tone falling as it goes by, its air with it

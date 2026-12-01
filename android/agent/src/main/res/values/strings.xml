@@ -2742,6 +2742,14 @@
     <string name="scene_solids">Anaglyph</string>
     <string name="item_solids_hint">Shapes in 3D, for red-blue glasses</string>
     <string name="set_solids_shape">Shape</string>
+    <string name="scene_prism">Prism</string>
+    <string name="item_prism_hint">A swarm of beads round the whole room, for ChromaDepth glasses</string>
+    <string name="opt_swarm">Swarm round the room</string>
+    <string name="opt_globe">Globe</string>
+    <string name="opt_helix">Double helix</string>
+    <string name="opt_torus">Ring</string>
+    <string name="opt_galaxy">Galaxy</string>
+    <string name="opt_wave">Wave</string>
     <string name="opt_tesseract">Four-dimensional cube</string>
     <string name="opt_pyramid">Pyramid</string>
     <string name="opt_dodecahedron">Twelve pentagons</string>
@@ -2779,12 +2787,18 @@
     <!-- 3D glasses (plan 3d-glasses v1): both calibrations in Settings, Room -->
     <string name="scene_chroma">ChromaDepth glasses</string>
     <string name="set_chroma_left">Left eye, mm</string>
+    <string name="set_chroma_red_light">Red light, %</string>
+    <string name="set_chroma_green_light">Green light, %</string>
+    <string name="set_chroma_blue_light">Blue light, %</string>
     <string name="set_chroma_right">Right eye, mm</string>
     <string name="set_chroma_green">Green, mm</string>
-    <string name="opt_chroma_ramp">Proof</string>
+    <string name="opt_chroma_pairs">Colour pairs</string>
+    <string name="opt_chroma_bright">Brightness</string>
+    <string name="opt_chroma_edges">Edges</string>
+    <string name="opt_chroma_mix">Soft and dim green</string>
+    <string name="opt_chroma_field">Green on a blue background</string>
+    <string name="opt_chroma_light">Light of each colour</string>
     <string name="web_calibration_running">Showing on every wall now. Pick a page:</string>
-    <string name="opt_chroma_soft">Soft edges</string>
-    <string name="opt_chroma_cloud">Nebula</string>
     <string name="set_glasses_red_blue">Red-blue glasses</string>
     <string name="set_glasses_red_blue_hint">Calibrate on every wall: which eye has red, which colours, how deep</string>
     <string name="set_glasses_chroma">ChromaDepth glasses</string>
@@ -2813,6 +2827,9 @@
     <string name="cs_opt_glasses_other_80">80 %</string>
     <string name="cs_opt_glasses_other_100">100 %</string>
     <string name="cs_chroma_left">Left eye shift (mm)</string>
+    <string name="cs_chroma_red_light">Red light (%)</string>
+    <string name="cs_chroma_green_light">Green light (%)</string>
+    <string name="cs_chroma_blue_light">Blue light (%)</string>
     <string name="cs_chroma_right">Right eye shift (mm)</string>
     <string name="cs_chroma_green">Green shift (mm)</string>
     <string name="sec_hint_chromadepth">Glasses with clear prism lenses that turn colour into depth: red comes forward, blue sinks back. The calibration measures how far your pair moves the colours for each eye; scenes made for these glasses take their colours from these numbers. While the calibration runs, a change here shows on the walls at once.</string>
@@ -2820,6 +2837,9 @@
     <string name="note_chroma_green">The same for green, through the eye that moves blue more: it says where green sits between near red and far blue. Measured on the Green page</string>
     <string name="note_chroma_right">The same for the right lens, measured on the Right eye page</string>
     <string name="note_chroma_left">How far the left lens moves blue sideways against red, in mm on the wall seen from 2.5 m (minus: to the left). The calibration measures it on its Left eye page</string>
+    <string name="note_chroma_red_light">The most red light scenes give these glasses, in percent of full: the lenses repeat a bright edge in fainter copies, and below this they are not seen. Lower it on the calibration\'s Light of each colour page until the red disc and bar show no copies</string>
+    <string name="note_chroma_green_light">The most green light scenes give these glasses, in percent of full: the lenses repeat a bright edge in fainter copies, and below this they are not seen. Lower it on the calibration\'s Light of each colour page until the green disc and bar show no copies</string>
+    <string name="note_chroma_blue_light">The most blue light scenes give these glasses, in percent of full: the lenses repeat a bright edge in fainter copies, and below this they are not seen. Lower it on the calibration\'s Light of each colour page until the blue disc and bar show no copies</string>
     <string name="note_glasses_other">Lower it if the other picture shows faintly through the red lens</string>
     <string name="note_glasses_red">Lower it if the red picture shows faintly through the other lens</string>
     <string name="note_glasses_colour">The colour of the lens that is not red</string>
@@ -2836,6 +2856,14 @@
     <string name="opt_tm_interwar">Between the wars</string>
     <string name="opt_tm_home">Home</string>
     <string name="opt_tm_future">The future</string>
+    <string name="opt_tm_lab">Laboratory</string>
+    <string name="set_timemachine_mechanism">Mechanism</string>
+    <string name="opt_tm_tour">Guided tour</string>
+    <string name="opt_tm_clock">Clockwork</string>
+    <string name="opt_tm_power">Generator</string>
+    <string name="opt_tm_atomic">Atomic clock</string>
+    <string name="opt_tm_dating">How old is it?</string>
+    <string name="opt_tm_gyro">Gyroscope</string>
     <string name="opt_tm_short">Short</string>
     <string name="opt_tm_long">Long</string>
 </resources>

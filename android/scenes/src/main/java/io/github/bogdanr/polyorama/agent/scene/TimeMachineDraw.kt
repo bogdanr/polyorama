@@ -17,6 +17,7 @@ import io.github.bogdanr.polyorama.agent.launcher.Design
 import io.github.bogdanr.polyorama.agent.mood.MoodEngine
 import io.github.bogdanr.polyorama.core.scene.Scenes
 import io.github.bogdanr.polyorama.core.timemachine.TimeMachine
+import io.github.bogdanr.polyorama.core.timemachine.LabTour
 import io.github.bogdanr.polyorama.core.timemachine.TimeMachineFacts
 import io.github.bogdanr.polyorama.core.timemachine.TimeWords
 import io.github.bogdanr.polyorama.core.timemachine.art.Actor
@@ -41,7 +42,7 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /** The worlds' painter on the wall: Android's Canvas into a bitmap (the host tests use Java2D). */
-class AndroidPainter(val bitmap: Bitmap) : Painter {
+class AndroidPainter(val bitmap: Bitmap, override val lang: String = "en") : Painter {
     override val width get() = bitmap.width
     override val height get() = bitmap.height
     private val canvas = Canvas(bitmap)
@@ -88,6 +89,18 @@ class AndroidPainter(val bitmap: Bitmap) : Painter {
         canvas.drawPath(path, paint)
     }
 
+    private val light by lazy { android.graphics.Typeface.create("sans-serif-light", android.graphics.Typeface.NORMAL) }
+    private val medium by lazy { android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL) }
+
+    override fun text(s: String, x: Float, y: Float, size: Float, ink: Ink, align: Int, bold: Boolean) {
+        ink(ink)
+        paint.style = Paint.Style.FILL
+        paint.typeface = if (bold) medium else light
+        paint.textSize = size
+        paint.textAlign = if (align == 0) Paint.Align.CENTER else if (align > 0) Paint.Align.RIGHT else Paint.Align.LEFT
+        canvas.drawText(s, x, y, paint)
+    }
+
     override fun clip(shape: Shape, draw: () -> Unit) {
         if (shape.empty) return
         set(shape)
@@ -122,6 +135,8 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
     private var sky = 0
     private var ground = 0
     private val puppets = PuppetBatch()
+    private val air = MoteBatch()
+    private val motes = io.github.bogdanr.polyorama.core.timemachine.art.Motes()
     private val tunnel = TimeTunnel()
     private var vao = 0
     private var noise = 0
@@ -210,6 +225,7 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
         sky = pass("sky")
         ground = pass("ground")
         puppets.created(::program)
+        air.created(::program)
         tunnel.created(::program)
     }
 
@@ -284,8 +300,10 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
         var drawn = 0
         val fromA = if (from != null && from.ready) f.fromWorld * from.shown else 0.0
         val toA = if (to.ready) f.toWorld * to.shown else 0.0
-        if (fromA > 0.003) { world(from!!, s, tS, fromA.toFloat() , bright, 1.0, f.shake); drawn++ }
-        else if (toA > 0.003) { world(to, s, tS, toA.toFloat(), bright, f.settle, f.shake); drawn++ }
+        // The laboratory's machines: winding up before a launch from it; on its tour once the machine has arrived in it.
+        val cue = LabTour.cue(def.normalize(s.params)[def.index(LabTour.MECHANISM)], f.sinceArrival - LabTour.FIRST_S)
+        if (fromA > 0.003) { world(from!!, s, tS, fromA.toFloat() , bright, 1.0, f.shake, f.charge, -1.0); drawn++ }
+        else if (toA > 0.003) { world(to, s, tS, toA.toFloat(), bright, f.settle, f.shake, 0.0, cue); drawn++ }
         if (f.tunnel > 0.003) {
             if (drawn > 0) { glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE) }
             tunnel(s, tS, f, trip, bright, w, h)
@@ -302,7 +320,9 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
 
     /** The layer set of [era] for this wall, asked of the painter if it is not there (or the wall changed). */
     private fun want(era: Int, s: SceneSnap, w: Int, h: Int): LayerSet {
-        val key = "$era|${s.x0}|${s.span}|${s.total}|$w|$h"
+        // the laboratory has words painted in it (name plates, the numbers on its instruments)
+        val lang = if (TimeMachine.ERAS[era] == TimeMachine.Era.LAB) lang(def.normalize(s.params)) else "en"
+        val key = "$era|${s.x0}|${s.span}|${s.total}|$w|$h" + (if (lang == "en") "" else "|$lang")
         sets[era]?.let { if (it.key == key) return it else release(it) }
         val wd = World.of(TimeMachine.ERAS[era])
         val set = LayerSet(era, key, wd)
@@ -316,7 +336,7 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
         // The puppets' parts, each at the biggest size any of its roles shows it at on this wall.
         val sizes = LinkedHashMap<io.github.bogdanr.polyorama.core.timemachine.art.Puppet, Double>()
         for (r in wd.cast) sizes[r.puppet] = maxOf(sizes[r.puppet] ?: 0.0, r.size * h / r.puppet.height)
-        val sheet = if (sizes.isEmpty()) null else Sheet(sizes.map { it.key to it.value.coerceAtMost(260.0) })
+        val sheet = if (sizes.isEmpty()) null else Sheet.fit(sizes.map { it.key to it.value.coerceAtMost(260.0) })
         set.sheet = sheet
         // Files of older builds are of no use any more.
         if (!cleaned) {
@@ -333,7 +353,7 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
                     val pw = Math.round(wide * ph).toInt().coerceIn(16, 4096)
                     bmp = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
                     // The same place on every visit: the world's seed is its era, not the scene's start.
-                    wd.paint(i, AndroidPainter(bmp), Slice(x0, wide, total, pw, ph, 7L + era * 1000L))
+                    wd.paint(i, AndroidPainter(bmp, lang), Slice(x0, wide, total, pw, ph, 7L + era * 1000L))
                     val ms = (System.nanoTime() - t0) / 1_000_000
                     if (ms > 400) SceneHost.current.log("time machine: ${wd.era.key} layer $i painted in $ms ms (${pw}x$ph)")
                     try {
@@ -349,8 +369,8 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
         }
         if (sheet != null) set.jobs += painter.submit {
             try {
-                val bmp = Bitmap.createBitmap(sheet.width, sheet.height.coerceIn(8, 4096), Bitmap.Config.ARGB_8888)
-                val ap = AndroidPainter(bmp)
+                val bmp = Bitmap.createBitmap(sheet.width, sheet.height.coerceAtLeast(8), Bitmap.Config.ARGB_8888)
+                val ap = AndroidPainter(bmp, lang)
                 sheet.paint(wd.beasts?.on(ap) ?: ap)
                 set.sheetBitmap.getAndSet(bmp)?.recycle()
             } catch (t: Throwable) {
@@ -516,6 +536,10 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
                 val cell = cells[pose.part[i]]
                 val o = i * 6
                 val m = pose.m
+                // how much of this part is there; light is added to the wall (premultiplied with no cover)
+                val pk = pose.k[i]
+                if (pk <= 0.004f) continue
+                val cover = if (a.role.puppet.parts[pose.part[i]].light) 0f else al * pk
                 fun put(px: Float, py: Float) {
                     val u = (px - cell.ox) / cell.scale
                     val v = (cell.oy - py) / cell.scale
@@ -525,8 +549,8 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
                     val ys = horizon + (wy - horizon) * zoom
                     buf.put(((xs - s.x0) / s.span * 2 - 1).toFloat()).put((ys * 2 - 1).toFloat())
                     buf.put((cell.x + px) / sw).put((cell.y + py) / sh)
-                    buf.put(r).put(g).put(b).put(al)
-                    buf.put(hr).put(hg).put(hb).put(0f)
+                    buf.put(r * pk).put(g * pk).put(b * pk).put(cover)
+                    buf.put(hr * pk).put(hg * pk).put(hb * pk).put(0f)
                 }
                 val cw = cell.w.toFloat(); val ch = cell.h.toFloat()
                 put(0f, 0f); put(cw, 0f); put(0f, ch)
@@ -582,6 +606,89 @@ void main() {
         }
     }
 
+    /**
+     * The motes of a world's air ([Air]): each a small crisp disc of light added to the wall (a
+     * quad whose shader cuts the disc with a one pixel edge), all in one draw call.
+     */
+    private class MoteBatch {
+        private var prog = 0
+        private var vao = 0
+        private var vbo = 0
+        private val buf = ByteBuffer.allocateDirect(MAX * 6 * STRIDE * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+
+        fun created(program: (String, String) -> Int) {
+            prog = program(MVS, MFS)
+            val ids = IntArray(2)
+            glGenVertexArrays(1, ids, 0); glGenBuffers(1, ids, 1)
+            vao = ids[0]; vbo = ids[1]
+            glBindVertexArray(vao)
+            glBindBuffer(GL_ARRAY_BUFFER, vbo)
+            glBufferData(GL_ARRAY_BUFFER, MAX * 6 * STRIDE * 4, null, GL_STREAM_DRAW)
+            glEnableVertexAttribArray(0); glVertexAttribPointer(0, 4, GL_FLOAT, false, STRIDE * 4, 0)
+            glEnableVertexAttribArray(1); glVertexAttribPointer(1, 4, GL_FLOAT, false, STRIDE * 4, 16)
+            glBindVertexArray(0)
+        }
+
+        fun draw(m: io.github.bogdanr.polyorama.core.timemachine.art.Motes, s: SceneSnap, w: Int, h: Int, horizon: Double, pan: Double, zoom: Double, k: Float) {
+            if (prog == 0 || m.n == 0) return
+            val hpw = w.toDouble() / h / s.span
+            val cx = s.x0 + s.span / 2
+            buf.clear()
+            var n = 0
+            for (i in 0 until minOf(m.n, MAX)) {
+                val o = i * 6
+                val xs = cx + (m.v[o] / hpw - pan - cx) * zoom
+                val ys = horizon + (m.v[o + 1] - horizon) * zoom
+                val px = ((xs - s.x0) / s.span * w).toFloat(); val py = (ys * h).toFloat()
+                // never thinner than the design system's line: a point of 3 px keeps through keystone
+                val r = maxOf(m.v[o + 2] * h * zoom.toFloat() / 2f, 1.5f) + 1f
+                if (px < -r || px > w + r || py < -r || py > h + r) continue
+                val cr = m.v[o + 3] * k; val cg = m.v[o + 4] * k; val cb = m.v[o + 5] * k
+                fun put(dx: Float, dy: Float) {
+                    buf.put((px + dx * r) / w * 2 - 1).put((py + dy * r) / h * 2 - 1).put(dx * r).put(dy * r)
+                    buf.put(cr).put(cg).put(cb).put(r - 1f)
+                }
+                put(-1f, -1f); put(1f, -1f); put(-1f, 1f)
+                put(1f, -1f); put(1f, 1f); put(-1f, 1f)
+                n++
+            }
+            if (n == 0) return
+            buf.flip()
+            glUseProgram(prog)
+            glEnable(GL_BLEND)
+            glBlendFunc(GL_ONE, GL_ONE)
+            glBindVertexArray(vao)
+            glBindBuffer(GL_ARRAY_BUFFER, vbo)
+            glBufferSubData(GL_ARRAY_BUFFER, 0, n * 6 * STRIDE * 4, buf)
+            glDrawArrays(GL_TRIANGLES, 0, n * 6)
+            glBindVertexArray(0)
+        }
+
+        private companion object {
+            const val MAX = 320
+            const val STRIDE = 8
+            const val MVS = """#version 300 es
+layout(location = 0) in vec4 a_p;   // clip x, y; px from the mote's middle
+layout(location = 1) in vec4 a_c;   // its light, its radius in px
+out vec2 v_d;
+out vec4 v_c;
+void main() {
+    v_d = a_p.zw;
+    v_c = a_c;
+    gl_Position = vec4(a_p.xy, 0.0, 1.0);
+}"""
+            const val MFS = """#version 300 es
+precision mediump float;
+in vec2 v_d;
+in vec4 v_c;
+out vec4 o;
+void main() {
+    float a = clamp(v_c.a + 0.5 - length(v_d), 0.0, 1.0);
+    o = vec4(v_c.rgb * a, 0.0);
+}"""
+        }
+    }
+
     private fun rgb(p: Int, name: String, argb: Int) =
         glUniform3f(loc(p, name), Color.red(argb) / 255f, Color.green(argb) / 255f, Color.blue(argb) / 255f)
 
@@ -605,17 +712,19 @@ void main() {
      * taken as a ring of walls around the viewer (a quarter turn apart up to four of them).
      */
     /**
-     * The ceiling's and the floor's age (sky.glsl, ground.glsl know six: 0 dinosaurs, 1 ice, 2 egypt,
-     * 3 castle, 4 home, 5 future): the stone age's summer night has the castle's sky and grass,
-     * between the wars has home's.
+     * The ceiling's and the floor's age (sky.glsl, ground.glsl: 0 dinosaurs, 1 ice, 2 egypt, 3 castle,
+     * 4 home, 5 future, and since 2026-12-01 their own 6 stone age, 7 Bucharest of 1930, 8 the laboratory).
      */
     private fun skyAge(e: TimeMachine.Era): Int = when (e) {
         TimeMachine.Era.DINOSAURS -> 0
         TimeMachine.Era.ICE -> 1
         TimeMachine.Era.EGYPT -> 2
-        TimeMachine.Era.STONE, TimeMachine.Era.CASTLE -> 3
-        TimeMachine.Era.INTERWAR, TimeMachine.Era.HOME -> 4
+        TimeMachine.Era.CASTLE -> 3
+        TimeMachine.Era.HOME -> 4
         TimeMachine.Era.FUTURE -> 5
+        TimeMachine.Era.STONE -> 6
+        TimeMachine.Era.INTERWAR -> 7
+        TimeMachine.Era.LAB -> 8
     }
 
     private fun cabin(s: SceneSnap): io.github.bogdanr.polyorama.core.room.Cabin.View = s.cabin ?: run {
@@ -635,7 +744,7 @@ void main() {
 
     private fun yaw(s: SceneSnap): Double = cabin(s).yaw
 
-    private fun world(set: LayerSet, s: SceneSnap, tS: Double, alpha: Float, bright: Float, settle: Double, shake: Double) {
+    private fun world(set: LayerSet, s: SceneSnap, tS: Double, alpha: Float, bright: Float, settle: Double, shake: Double, charge: Double, cue: Double) {
         val wd = set.world
         val sky = wd.sky
         // The view: a slow sway of the whole room, the machine's last drift as it comes to rest
@@ -670,7 +779,7 @@ void main() {
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
 
         // who is about: behind the grove first
-        val actors = if (set.sheetTex != 0 && set.slice != null) Stage.actors(wd, s.seed, tS, set.slice!!) else emptyList()
+        val actors = if (set.sheetTex != 0 && set.slice != null) Stage.actors(wd, s.seed, tS, set.slice!!, charge, cue) else emptyList()
         val k = alpha * bright
         if (actors.isNotEmpty()) {
             puppets.begin(set.sheet!!, s, Gl.targetW, Gl.targetH, sky.horizon)
@@ -699,14 +808,36 @@ void main() {
                 glBindVertexArray(vao)
                 glUseProgram(p)
             }
+            if (i == wd.layers.size - 1) {
+                // what is in the air between the grove and the foreground: sparks, fireflies, far snow
+                motes(set, s, tS, false, k, ::pan, ::zoom)
+                glBindVertexArray(vao); glUseProgram(p)
+                glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+            }
             glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, set.tex[i])
+            glUniform2f(loc(p, "u_wind"), l.wind.toFloat(), l.windFoot.toFloat())
             view(p, "u_v", l.depth, s.x0 - MARGIN * s.span, s.span * (1 + 2 * MARGIN))
             glUniform4f(loc(p, "u_haze"), Color.red(l.haze) / 255f, Color.green(l.haze) / 255f, Color.blue(l.haze) / 255f, l.hazeAmount.toFloat())
             glUniform2f(loc(p, "u_hazeY"), l.hazeFoot.toFloat(), l.hazeRise.toFloat())
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
         }
+        // and what is nearest the room, in front of everything painted
+        motes(set, s, tS, true, k, ::pan, ::zoom)
+        glBindVertexArray(vao)
         glDisable(GL_BLEND)
         glActiveTexture(GL_TEXTURE0)
+    }
+
+    /** The world's air ([Air]): the motes of the back or the [front], through the view of their own depth. */
+    private fun motes(set: LayerSet, s: SceneSnap, tS: Double, front: Boolean, k: Float, pan: (Double) -> Double, zoom: (Double) -> Double) {
+        val wd = set.world
+        val sl = set.slice ?: return
+        if (wd.air.none { it.front == front }) return
+        motes.clear()
+        io.github.bogdanr.polyorama.core.timemachine.art.Air.motes(wd, s.seed, tS, sl, front, motes)
+        if (motes.n == 0) return
+        val d = wd.air.first { it.front == front }.depth
+        air.draw(motes, s, Gl.targetW, Gl.targetH, wd.sky.horizon, pan(d), zoom(d), k)
     }
 
     private fun tunnel(s: SceneSnap, tS: Double, f: TimeMachine.Frame, trip: TimeMachine.Trip, bright: Float, w: Int, h: Int) {
@@ -727,7 +858,10 @@ void main() {
         glUniform1f(loc(p, "u_power"), power)
         glUniform1f(loc(p, "u_core"), f.core.toFloat())
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
-        tunnel.draw(f, tS, trip.dir, cabin(s), s.span, w, h, hot, warm, power, gates(s, trip, f, w, h))
+        // no light above what ChromaDepth glasses take without copies (the room's, Settings, Room)
+        val most = io.github.bogdanr.polyorama.core.stereo.Chroma.light(SceneHost.current::setting)
+        tunnel.draw(f, tS, trip.dir, cabin(s), s.span, w, h, hot, warm, power, gates(s, trip, f, w, h),
+            light = floatArrayOf(most.red, most.green, most.blue))
         glBindVertexArray(vao)
     }
 
@@ -844,6 +978,7 @@ void main() {
         TimeMachine.Era.INTERWAR -> R.string.tm_era_interwar
         TimeMachine.Era.HOME -> R.string.tm_era_home
         TimeMachine.Era.FUTURE -> R.string.tm_era_future
+        TimeMachine.Era.LAB -> R.string.tm_era_lab
     })
 
     private fun words(s: SceneSnap, f: TimeMachine.Frame, trip: TimeMachine.Trip, w: Int, h: Int): Int {
@@ -898,16 +1033,23 @@ void main() {
      */
     private fun fact(s: SceneSnap, f: TimeMachine.Frame, trip: TimeMachine.Trip, w: Int, h: Int): Int {
         if (f.toWorld < 0.99 || f.title > 0.01) return 0
-        if (!cabin(s).words || !TimeMachine.ahead(s.cabin, s.x0, s.span, s.total, s.hero)) return 0
-        val lang = lang(def.normalize(s.params))
-        val shown = TimeMachineFacts.at(trip, s.seed, lang, f.s) ?: return 0
+        val prm = def.normalize(s.params)
+        val lang = lang(prm)
+        val shown = TimeMachineFacts.at(trip, s.seed, lang, f.s, prm[def.index(LabTour.MECHANISM)]) ?: return 0
+        if (shown.station >= 0) {
+            // a step of the laboratory's tour: on the picture its bench stands in (once in the room, so one picture has it)
+            if (!holds(s, LabTour.place(shown.station, s.total))) return 0
+        } else if (!cabin(s).words || !TimeMachine.ahead(s.cabin, s.x0, s.span, s.total, s.hero)) return 0
         val t = f.s - shown.atS
         val a = (minOf(t / 1.2, (shown.lenS - t) / 1.6)).coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) }.toFloat()
         if (a <= 0.004f) return 0
-        val header = words(lang).getString(R.string.tm_did_you_know)
+        val header = if (shown.station >= 0) LabTour.STATIONS[shown.station].title(lang) else words(lang).getString(R.string.tm_did_you_know)
         card.draw(header, shown.fact.text(lang), w, h, a, (0.4 + 0.6 * a).toFloat())
         return 1
     }
+
+    /** Is the landmark [at] (0..1 round the room, as a world places its sights) in this picture? */
+    private fun holds(s: SceneSnap, at: Double): Boolean = TimeMachine.holds(s.x0, s.span, s.total, at)
 
     /**
      * A fact's card: a small amber heading and the words in two to four lines, drawn once into a
@@ -1118,9 +1260,13 @@ void main() {
     }
 
     private companion object {
-        /** The counter's colours: the nearest of all through ChromaDepth glasses (red, then orange). */
-        const val NEAR_RED = 0xFFFF3A1E.toInt()
-        const val NEAR_ORANGE = 0xFFFF8A20.toInt()
+        /**
+         * The counter's colour: the nearest of all through ChromaDepth glasses, and red light alone
+         * (a letter with some green or blue in it is seen two or three times, side by side; owner
+         * 2026-11-28: the text was "extremely tiring to read"). Its caption is the same red.
+         */
+        const val NEAR_RED = 0xFFFF0000.toInt()
+        const val NEAR_ORANGE = NEAR_RED
         /** How far each layer's picture reaches beyond its wall, in wall widths: room for the view to move. */
         const val MARGIN = 0.14
         /** Layers 0 until this are far: drawn once into the back plate. The two after it are drawn every frame. */

@@ -111,6 +111,9 @@ object TimeMachineVoice {
         val lang = s.def?.takeIf { it.index("lang") >= 0 }?.option(s.params, "lang")?.takeIf { it != "auto" } ?: sceneLang(svc)
         val off = (trip.startMs - s.t0Ms) / 1000.0
         val sec = tS - off
+        // the laboratory's tour: all the mechanisms in turn, or the one the scene is set to
+        val mechanism = s.def?.takeIf { it.index(io.github.bogdanr.polyorama.core.timemachine.LabTour.MECHANISM) >= 0 }
+            ?.let { it.normalize(s.params)[it.index(io.github.bogdanr.polyorama.core.timemachine.LabTour.MECHANISM)] } ?: 0
         // The trip's lines, and the facts of its world around now (they go on for as long as the world is up).
         val tripKey = "${trip.startMs}/${trip.from}/${trip.to}/${trip.long}/$lang"
         if (tripKey != scriptKey) { scriptKey = tripKey; script = TimeMachineScript.lines(trip, lang) }
@@ -120,7 +123,7 @@ object TimeMachineVoice {
             talkUntil = sec + 90
             val w = ArrayList<Double>()
             for (l in script) { w += off + l.atS; w += off + l.atS + TimeMachineScript.duration(l.text) }
-            for (f in TimeMachineFacts.between(trip, s.seed, lang, sec - 30, talkUntil)) {
+            for (f in TimeMachineFacts.between(trip, s.seed, lang, sec - 30, talkUntil, mechanism)) {
                 val t = f.fact.text(lang)
                 w += off + f.atS + FACT_DELAY_S; w += off + f.atS + FACT_DELAY_S + TimeMachineScript.duration(t)
             }
@@ -128,9 +131,16 @@ object TimeMachineVoice {
         }
         // the narrator's wall: the one the machine flies towards (never the ceiling or the floor)
         if (s.surface != io.github.bogdanr.polyorama.core.room.Kind.WALL) return
-        if (!ahead(s)) return
+        // (in the laboratory each bench's lesson is told from the wall the bench stands at)
+        val ahead = ahead(s)
         val era = TimeMachine.ERAS[trip.to]
-        if (warmed != "$lang/$era") {
+        fun mine(station: Int) = if (station < 0) ahead
+            else TimeMachine.holds(s.x0, s.span, s.total, io.github.bogdanr.polyorama.core.timemachine.LabTour.place(station, s.total))
+        if (!ahead && era != TimeMachine.Era.LAB) return
+        if (!ahead) {
+            // a wall of the laboratory that is not ahead: only the lessons of the benches it has
+            for (f in TimeMachineFacts.between(trip, s.seed, lang, sec - 2, sec + 40, mechanism)) if (mine(f.station)) clip(svc, lang, f.fact.text(lang), rate)
+        } else if (warmed != "$lang/$era") {
             // what is needed first, first: this trip's lines, then this world's facts, then the rest
             warmed = "$lang/$era"
             // only this world's recordings stay in memory
@@ -143,9 +153,9 @@ object TimeMachineVoice {
             for (t in TimeMachineScript.all(lang)) if (t !in need) clip(svc, lang, t, rate, keep = false)
         }
         val due = ArrayList<Pair<String, TimeMachineScript.Line>>()
-        for ((i, line) in script.withIndex()) due += "${trip.startMs}/${trip.to}/$i" to line
+        if (ahead) for ((i, line) in script.withIndex()) due += "${trip.startMs}/${trip.to}/$i" to line
         // a fact is said a moment after its card appears (the eyes go to it first)
-        for (f in TimeMachineFacts.between(trip, s.seed, lang, sec - 2, sec + 2))
+        for (f in TimeMachineFacts.between(trip, s.seed, lang, sec - 2, sec + 2, mechanism)) if (mine(f.station))
             due += "${trip.startMs}/f/${f.round}/${f.index}" to TimeMachineScript.Line(f.atS + FACT_DELAY_S, f.fact.text(lang), 6.0)
         for ((key, line) in due) {
             if (done.containsKey(key) || sec < line.atS - 1.0) continue

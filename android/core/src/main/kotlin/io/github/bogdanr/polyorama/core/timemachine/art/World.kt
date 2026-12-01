@@ -30,6 +30,8 @@ interface World {
      * moment): where round the room they go up (0..1 of the way, like a landmark), null = none.
      */
     val fireworks: Double? get() = null
+    /** What is in the air here ([Air]): snow, sparks, fireflies, a shooting star. */
+    val air: List<Swarm> get() = emptyList()
     /** Who lives here ([Stage]). */
     val cast: List<Role> get() = emptyList()
     /** The height of the ground a walker of [lane] stands on at world x (heights). */
@@ -45,6 +47,7 @@ interface World {
             TimeMachine.Era.STONE -> StoneAge
             TimeMachine.Era.EGYPT -> Egypt
             TimeMachine.Era.CASTLE -> Castle
+            TimeMachine.Era.LAB -> Lab
             else -> Dinosaurs
         }
     }
@@ -56,7 +59,15 @@ interface World {
  * [hazeAmount] at the layer's foot ([hazeFoot], height 0..1) fading out [hazeRise] above.
  * [detail] = its picture's size against the wall's (a far, soft layer needs fewer pixels).
  */
-class Layer(val depth: Double, val haze: Int, val hazeAmount: Double, val hazeFoot: Double, val hazeRise: Double, val detail: Double = 1.0)
+class Layer(
+    val depth: Double, val haze: Int, val hazeAmount: Double, val hazeFoot: Double, val hazeRise: Double, val detail: Double = 1.0,
+    /**
+     * The wind in what is painted on it (2026-12-01; the two nearest layers only): how far its tops
+     * lean, in heights (0.004 = 3 px), growing from nothing at [windFoot] over a third of the wall.
+     * 0 for a layer with anything built on it: a wall must not sway.
+     */
+    val wind: Double = 0.0, val windFoot: Double = 0.0,
+)
 
 /**
  * The sky: colours (ARGB) from the top of the wall down to the horizon at height [horizon]; the

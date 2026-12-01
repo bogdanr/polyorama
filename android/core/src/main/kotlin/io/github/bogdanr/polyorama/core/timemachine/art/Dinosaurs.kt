@@ -23,13 +23,44 @@ object Dinosaurs : World {
     override val night = Night(gain = 0.74, power = 2.6, moon = 0xFFB4C6F0.toInt(), cool = 0.40)
 
     private const val HAZE = 0xFF0E1426.toInt()
+    // the land and its plants under the moon, as they land on the wall (2026-12-01)
+    private val PEAKS = Tones(0xFF090C1A.toInt(), 0xFF11172C.toInt(), 0xFF475080.toInt(), 0xFF8C94BC.toInt())
+    private val RANGE = Tones(0xFF0A1422.toInt(), 0xFF132836.toInt(), 0xFF365468.toInt(), 0xFF7C9CAC.toInt())
+    private val HILLS = Tones(0xFF081618.toInt(), 0xFF112E2A.toInt(), 0xFF326250.toInt(), 0xFF88B490.toInt())
+    private val SHORE = Tones(0xFF061210.toInt(), 0xFF0E2A20.toInt(), 0xFF2C5E42.toInt(), 0xFF86B484.toInt())
+    private val BANK = Tones(0xFF030A08.toInt(), 0xFF0A2016.toInt(), 0xFF28583A.toInt(), 0xFF84B078.toInt())
+    private val LEAF = Tones(0xFF06160E.toInt(), 0xFF0E2C1C.toInt(), 0xFF2E6A44.toInt(), 0xFF9CCC80.toInt())
+    private val FERN = Tones(0xFF051410.toInt(), 0xFF0C2A22.toInt(), 0xFF2A6450.toInt(), 0xFF8CC8A0.toInt())
+    private val NEEDLE = Tones(0xFF051212.toInt(), 0xFF0C2826.toInt(), 0xFF2A5C54.toInt(), 0xFF88BCA8.toInt())
+    private val BARK = Tones(0xFF080605.toInt(), 0xFF1C1610.toInt(), 0xFF463C2C.toInt(), 0xFF807460.toInt())
+    private val REDROCK = Tones(0xFF140A08.toInt(), 0xFF2C1A14.toInt(), 0xFF7A4E38.toInt(), 0xFFC89878.toInt())
+    private val STONE = Tones(0xFF0A0C10.toInt(), 0xFF1E2228.toInt(), 0xFF5A6470.toInt(), 0xFFA8B4C0.toInt())
 
     override val layers = listOf(
         Layer(depth = 0.04, haze = HAZE, hazeAmount = 0.30, hazeFoot = 0.36, hazeRise = 0.30, detail = 0.5),
         Layer(depth = 0.12, haze = HAZE, hazeAmount = 0.24, hazeFoot = 0.30, hazeRise = 0.22, detail = 0.75),
         Layer(depth = 0.26, haze = 0xFF0A1020.toInt(), hazeAmount = 0.16, hazeFoot = 0.22, hazeRise = 0.26),
-        Layer(depth = 0.55, haze = 0xFF060A14.toInt(), hazeAmount = 0.07, hazeFoot = 0.07, hazeRise = 0.30),
-        Layer(depth = 1.0, haze = 0xFF020406.toInt(), hazeAmount = 0.0, hazeFoot = 0.0, hazeRise = 0.2),
+        // trees, ferns and cycads only on the two near layers: they sway (the nest on its rock is below where the wind starts)
+        Layer(depth = 0.55, haze = 0xFF060A14.toInt(), hazeAmount = 0.07, hazeFoot = 0.07, hazeRise = 0.30, wind = 0.004, windFoot = 0.24),
+        Layer(depth = 1.0, haze = 0xFF020406.toInt(), hazeAmount = 0.0, hazeFoot = 0.0, hazeRise = 0.2, wind = 0.005, windFoot = 0.03),
+    )
+
+    /** Where round the room the volcano and the falls are, and the heights their living parts ([Volcano], [Falls]) stand at. */
+    private const val VOLCANO = 0.30
+    private const val FALLS = 0.06
+    private const val RIM_Y = 0.770
+    private const val FALLS_Y = 0.361
+
+    /**
+     * The valley's air: ash and pollen drifting, sparks over the crater, and shooting stars often
+     * (two swarms of them: this sky is restless).
+     */
+    override val air = listOf(
+        Swarm(Swarm.Kind.DRIFT, 2.6, 0xFFB4C4A0.toInt(), 0.0042, 0.06, 0.66, depth = 0.6),
+        Swarm(Swarm.Kind.DRIFT, 0.9, 0xFFC8D0B8.toInt(), 0.0060, 0.03, 0.50, front = true, depth = 1.0),
+        Swarm(Swarm.Kind.EMBER, 10.0, 0xFFFFC870.toInt(), 0.0046, RIM_Y, RIM_Y + 0.26, source = VOLCANO, spread = 0.07, depth = 0.12, speed = 0.6),
+        Swarm(Swarm.Kind.METEOR, 1.0, 0xFFF4F6FF.toInt(), 0.0055, 0.62, 0.97, depth = 0.05, every = 38.0),
+        Swarm(Swarm.Kind.METEOR, 1.0, 0xFFFFE8C0.toInt(), 0.0065, 0.66, 0.97, depth = 0.05, every = 61.0),
     )
 
     /** The moon's light on the creatures ([night] already grades their colours). */
@@ -39,7 +70,11 @@ object Dinosaurs : World {
      * A herd of long-necks wading along the far shore with a few horned ones among them, flyers over
      * the valley, now and then a family of Triceratops along the near bank and, seldom, the tyrant.
      */
-    override val cast: List<Role> = listOf(0.00 to 0.240, 0.035 to 0.200, 0.075 to 0.260, 0.10 to 0.150, 0.145 to 0.220, 0.55 to 0.235, 0.60 to 0.190).map { (at, size) ->
+    override val cast: List<Role> = listOf(
+        // the volcano's plume, glow and lava, and the falls' water and mist (2026-12-01: they live)
+        Role(Volcano, Lane.SKY, 0.42, 0.0, start = VOLCANO, y = RIM_Y - 0.006, color = -1, sway = 0.0),
+        Role(Falls, Lane.SKY, 0.34, 0.0, start = FALLS, y = FALLS_Y, color = -1, sway = 0.0),
+    ) + listOf(0.00 to 0.240, 0.035 to 0.200, 0.075 to 0.260, 0.10 to 0.150, 0.145 to 0.220, 0.55 to 0.235, 0.60 to 0.190).map { (at, size) ->
         Role(Sauropod, Lane.SHORE, size, 0.0115, start = at, color = SUNLIT, haze = 0xFF0A1020.toInt(), hazeAmount = 0.12)
     } + listOf(0.30 to 0.060, 0.33 to 0.050, 0.80 to 0.062).map { (at, size) ->
         Role(Triceratops, Lane.SHORE, size, 0.0135, start = at, color = SUNLIT, haze = 0xFF0A1020.toInt(), hazeAmount = 0.20)
@@ -76,12 +111,13 @@ object Dinosaurs : World {
     // ---- 0: the mountains and the volcano -----------------------------------------------------
 
     /** Where the volcano stands (one in the room) and how the ground rises to it. */
-    private fun volcanoX(s: Slice) = s.totalH * 0.30
+    private fun volcanoX(s: Slice) = s.totalH * VOLCANO
     private fun cone(s: Slice, x: Double): Double {
         val c = volcanoX(s)
         var d = abs(x - c)
         d = minOf(d, s.totalH - d)                      // the short way round the room
-        val h = 0.36 * exp(-d * d / 0.06) + 0.10 * exp(-d * d / 1.2)
+        // a cone with hollow flanks, steepest at the top (a wide bell read as a table mountain once its rim was level)
+        val h = 0.36 * exp(-d / 0.25) + 0.06 * exp(-d * d / 1.2)
         // the crater: the tip is cut off, a little lower in the middle
         val cut = 0.33 - 0.015 * exp(-d * d / 0.0015)
         return minOf(h, cut)
@@ -90,7 +126,8 @@ object Dinosaurs : World {
     /** Ridges: folded noise, sharp at the crests. */
     private fun mountainY(s: Slice, x: Double): Double {
         val r = 1 - kotlin.math.abs(2 * s.fbm(x, 0.9, 11, 5) - 1)
-        return 0.37 + 0.16 * r * r + 0.03 * s.noise(x, 6.0, 12) + cone(s, x)
+        // under the volcano the ridge is level: its rim is at RIM_Y in any room, where its fire (Volcano) stands
+        return 0.37 + Pin.level(s, x, 0.16 * r * r + 0.03 * s.noise(x, 6.0, 12), RIM_Y - 0.37 - 0.33, 0.30, 0.50, volcanoX(s)) + cone(s, x)
     }
 
     /** A nearer, lower range in front of the mountains. */
@@ -98,124 +135,50 @@ object Dinosaurs : World {
 
     private fun mountains(p: Painter, s: Slice) {
         Land.nightClouds(p, s, 71, 0.60, 0.88, 0.8, 0xFF4E5E80.toInt())
-        val far = ground(s, 3) { mountainY(s, it) }
-        Land.lit(p, far, grade(s, 0xFF8496B8.toInt(), 0xFFB8C2CC.toInt(), 0.80, 0.36), 0xFFE8E2D4.toInt(), 0xFFB4BECC.toInt(), s.unit * 0.004f)
-        p.clip(far) { Land.faces(p, s, 0.14, 0xB0E4E2E0.toInt(), 0x9058688C.toInt()) { mountainY(s, it) } }
-        smoke(p, s)
-        p.lights { lava(p, s) }
-        val near = ground(s, 3) { rangeY(s, it) }
-        Land.lit(p, near, grade(s, 0xFF6E8AA0.toInt(), 0xFFA8B8B8.toInt(), 0.52, 0.34), 0xFFD4D8CC.toInt(), 0xFF98AEB8.toInt(), s.unit * 0.004f)
-        p.clip(near) { Land.faces(p, s, 0.08, 0x90D8DCD4.toInt(), 0x80486078.toInt()) { rangeY(s, it) } }
-    }
-
-    /** The volcano's plume: soft puffs rising and leaning with the wind, lit on the sun's side. */
-    private fun smoke(p: Painter, s: Slice) {
-        val cx = volcanoX(s)
-        for (shift in doubleArrayOf(-s.totalH, 0.0, s.totalH)) {
-            val x = cx + shift
-            if (x < s.x0 - 0.8 || x > s.x1 + 0.8) continue
-            val d = s.dice(79, 0)
-            val y0 = mountainY(s, cx)
-            for (k in 0 until 26) {
-                val t = k / 25.0
-                val px = x + 0.42 * t * t + d.range(-0.02, 0.02) * (1 + 3 * t)
-                val py = y0 + 0.02 + 0.40 * t
-                val r = (0.025 + 0.07 * t) * d.range(0.8, 1.2)
-                val a = 0.55 * (1 - t * 0.7)
-                p.fill(Shape().ellipse(s.px(px), s.py(py), (r * s.unit).toFloat(), (r * 0.8 * s.unit).toFloat()),
-                    Ink.Radial(s.px(px - r * 0.3), s.py(py + r * 0.3), (r * 1.3 * s.unit).toFloat(),
-                        intArrayOf(Hue.alpha(0xFFF2ECE4.toInt(), a), Hue.alpha(0xFFB0A8B0.toInt(), a * 0.8), Hue.alpha(0xFF8A8494.toInt(), 0.0)), floatArrayOf(0f, 0.55f, 1f)))
-                // the fire in the crater lights the plume's underside, less and less as it rises
-                if (t < 0.45) p.lights {
-                    val k = (1 - t / 0.45) * a
-                    p.fill(Shape().ellipse(s.px(px), s.py(py - r * 0.2), (r * 0.9 * s.unit).toFloat(), (r * 0.6 * s.unit).toFloat()),
-                        Ink.Radial(s.px(px), s.py(py - r * 0.4), (r * s.unit).toFloat(), intArrayOf(Hue.alpha(0xFFE0582A.toInt(), 0.55 * k), Hue.alpha(0xFF9A2A10.toInt(), 0.0)), floatArrayOf(0f, 1f)))
-                }
-            }
-        }
-    }
-
-    /** Thin rivers of fire down the cone from the crater, and the fire's light on its rim. */
-    private fun lava(p: Painter, s: Slice) {
-        // the crater's glow: a warm lip where the fire inside lights the rim
-        val cx = volcanoX(s)
-        for (shift in doubleArrayOf(-s.totalH, 0.0, s.totalH)) {
-            val x = cx + shift
-            if (x < s.x0 - 0.5 || x > s.x1 + 0.5) continue
-            val y = mountainY(s, cx)
-            val d = s.dice(77, 0)
-            for (k in 0 until 4) {
-                // each stream wanders down the slope, thinning out
-                val sh = Shape()
-                var lx = x + d.range(-0.035, 0.035)
-                var ly = y - 0.004
-                val drift = d.range(-0.5, 0.5)
-                val len = d.range(0.09, 0.20)
-                sh.moveTo(s.px(lx), s.py(ly))
-                var t = 0.0
-                while (t < len) {
-                    t += 0.012
-                    lx += 0.012 * (drift + 0.7 * (s.noise(t * 3 + k * 9.0, 3.0, 78) - 0.5))
-                    ly = minOf(ly - 0.010, mountainY(s, lx) - 0.006)
-                    sh.lineTo(s.px(lx), s.py(ly))
-                }
-                p.stroke(sh, Ink.Linear(0f, s.py(y), 0f, s.py(y - len), intArrayOf(0xF0FFC870.toInt(), 0xB0FF7030.toInt(), 0x00D04020), floatArrayOf(0f, 0.5f, 1f)), 0.0045f * s.unit)
-            }
-            val r = 0.06f * s.unit
-            p.fill(Shape().ellipse(s.px(x), s.py(y + 0.004), r, r * 0.4f),
-                Ink.Radial(s.px(x), s.py(y + 0.004), r, intArrayOf(0xE0FFD080.toInt(), 0x60FF7A30, 0x00FF5020), floatArrayOf(0f, 0.4f, 1f)))
-        }
+        Terrain.range(p, s, PEAKS, 0.72, 0.34, 13, drop = 0.12) { mountainY(s, it) }
+        // (the plume, the crater's glow and the lava are alive: Volcano, in the cast)
+        Terrain.range(p, s, RANGE, 0.48, 0.32, 17, grid = 0.025, window = 3, drop = 0.06) { rangeY(s, it) }
     }
 
     // ---- 1: hills with a far tree line --------------------------------------------------------
 
-    private fun hillY(s: Slice, x: Double) = 0.33 + 0.085 * s.fbm(x, 0.9, 21, 4)
+    /** Level at the falls' foot: their water and mist ([Falls]) stand there. */
+    private fun hillY(s: Slice, x: Double) = Pin.level(s, x, 0.33 + 0.085 * s.fbm(x, 0.9, 21, 4), FALLS_Y + 0.004, 0.40, 0.40, s.totalH * FALLS)
 
     private fun hills(p: Painter, s: Slice) {
-        val ink = grade(s, 0xFF5E8466.toInt(), 0xFF7E9A7C.toInt(), 0.55, 0.28)
-        val sh = ground(s, 3) { hillY(s, it) }
+        Terrain.hill(p, s, HILLS, 0.46, 0.24, 0.06) { hillY(s, it) }
+        val wood = Flora.Line()
         s.cells(0.035, 0.1) { i, x, size ->
             val d = s.dice(101, i.toLong())
             if (d.chance(0.82)) {
                 val tx = x + d.next() * size
                 val h = d.range(0.030, 0.085) * (0.6 + 0.8 * s.noise(tx, 1.3, 23))
-                if (d.chance(0.35)) Plants.araucaria(sh, d, s.px(tx), s.py(hillY(s, tx)) + 2f, (h * 1.5 * s.unit).toFloat())
-                else Plants.spire(sh, d, s.px(tx), s.py(hillY(s, tx)) + 2f, (h * s.unit).toFloat())
+                if (d.chance(0.35)) Flora.araucaria(p, d, s.px(tx), s.py(hillY(s, tx)) + 2f, (h * 1.5 * s.unit).toFloat(), NEEDLE.far(HAZE, 0.25), BARK)
+                else Flora.farSpire(wood, d, s.px(tx), s.py(hillY(s, tx)) + 2f, (h * s.unit).toFloat())
             }
         }
-        // a cliff with a waterfall, and an arch of red rock
+        Flora.paint(p, wood, HILLS, BARK, s.unit * 0.022f, NEEDLE.far(HAZE, 0.25))
+        // a cliff with a waterfall, and an arch of red rock: columns of sandstone lit from the left, in beds
         val water = Shape()
         val rock = Shape()
-        Landmarks.at(s, s.totalH * 0.06, 0.7) { x -> Landmarks.waterfall(rock, water, s.px(x), s.py(hillY(s, x)) + 3f, s.unit * 0.34f) }
+        Landmarks.at(s, s.totalH * FALLS, 0.7) { x -> Landmarks.waterfall(rock, water, s.px(x), s.py(FALLS_Y), s.unit * 0.34f) }
         Landmarks.at(s, s.totalH * 0.74, 0.6) { x -> Landmarks.arch(rock, s.px(x), s.py(hillY(s, x)) + 3f, s.unit * 0.22f) }
-        Land.lit(p, sh, ink, 0xFFB8C8A0.toInt(), 0xFF84A084.toInt(), s.unit * 0.003f)
-        Land.slopes(p, s, sh, 0.05, 0x50F0F0B0, 0x30304A38) { hillY(s, it) }
-        // red sandstone: the cliff of the falls and the arch, lit on top, with its layers
-        Land.lit(p, rock, grade(s, 0xFFB07A5A.toInt(), 0xFF7A5A50.toInt(), 0.75, 0.30), 0xFFF2D4A8.toInt(), 0xFFC89070.toInt(), s.unit * 0.004f)
-        p.clip(rock) {
-            // the moon on the rock's left faces, fading into shade on the right (by night it read as a flat brown shape)
-            Landmarks.at(s, s.totalH * 0.06, 0.7) { x -> p.fill(rock, Ink.Linear(s.px(x) - s.unit * 0.30f, 0f, s.px(x) + s.unit * 0.12f, 0f, intArrayOf(0xA0FFE8D0.toInt(), 0x30FFE0C0, 0x00FFE0C0), floatArrayOf(0f, 0.55f, 1f))) }
-            Landmarks.at(s, s.totalH * 0.74, 0.6) { x -> p.fill(rock, Ink.Linear(s.px(x) - s.unit * 0.18f, 0f, s.px(x) + s.unit * 0.10f, 0f, intArrayOf(0xA0FFE8D0.toInt(), 0x30FFE0C0, 0x00FFE0C0), floatArrayOf(0f, 0.55f, 1f))) }
-            var y = 0.30
-            val d = s.dice(111, 1)
-            while (y < 0.75) { p.stroke(Shape().moveTo(0f, s.py(y)).lineTo(s.pxW.toFloat(), s.py(y + d.range(-0.01, 0.01))), Ink.Solid(0x305A3020), s.unit * 0.003f); y += d.range(0.012, 0.03) }
-            p.fill(Shape().polygon(0f, s.py(0.36), s.pxW.toFloat(), s.py(0.36), s.pxW.toFloat(), s.pxH.toFloat(), 0f, s.pxH.toFloat()), Ink.Linear(0f, s.py(0.40), 0f, s.py(0.30), intArrayOf(0x002A4A30, 0xCC3A5A3A.toInt()), floatArrayOf(0f, 1f)))
+        if (!rock.empty) {
+            Terrain.facets(p, s.dice(113, 1), rock, REDROCK, 8, 0.06f)
+            p.clip(rock) {
+                Terrain.strata(p, s, s.dice(111, 1), s.x0 - 0.1, s.x1 + 0.1, 0.36, 0.72, 9, REDROCK)
+                // moss and ferns creeping up its foot
+                p.lights { p.fill(Shape().polygon(0f, s.py(0.42), s.pxW.toFloat(), s.py(0.42), s.pxW.toFloat(), s.pxH.toFloat(), 0f, s.pxH.toFloat()),
+                    Ink.Linear(0f, s.py(0.42), 0f, s.py(0.33), intArrayOf(Hue.alpha(HILLS.mid, 0.0), HILLS.mid), floatArrayOf(0f, 1f))) }
+            }
         }
-        // the falls: white water in streaks, a cloud of spray at their foot
-        p.fill(water, grade(s, 0xFFF4FAFF.toInt(), 0xFFC8E0F0.toInt(), 0.55, 0.33))
+        // the falls: the body of the water, dim (what falls and the mist at the foot are alive: Falls, in the cast)
+        p.fill(water, grade(s, 0xFFC8D8E8.toInt(), 0xFFA0B8D0.toInt(), 0.55, 0.33))
         p.clip(water) {
             val d = s.dice(112, 1)
             for (k in 0 until (s.pxW / 2).coerceAtMost(600)) {
                 val x = d.next().toFloat() * s.pxW
                 p.stroke(Shape().moveTo(x, s.py(0.75)).lineTo(x + d.range(-2.0, 2.0).toFloat(), s.pxH.toFloat()), Ink.Solid(if (d.chance(0.5)) 0x407AA0C8 else 0x60FFFFFF), maxOf(1f, s.unit * 0.002f))
-            }
-        }
-        Landmarks.at(s, s.totalH * 0.06, 0.7) { x ->
-            val d = s.dice(113, 1)
-            for (k in 0 until 9) {
-                val mx = s.px(x + d.range(-0.10, 0.10)); val my = s.py(hillY(s, x) + d.range(0.0, 0.06))
-                val r = (d.range(0.03, 0.07) * s.unit).toFloat()
-                p.fill(Shape().ellipse(mx, my, r, r * 0.8f), Ink.Radial(mx, my, r, intArrayOf(0x90FFFFFF.toInt(), 0x30FFFFFF, 0x00FFFFFF), floatArrayOf(0f, 0.5f, 1f)))
             }
         }
     }
@@ -225,8 +188,13 @@ object Dinosaurs : World {
     private fun shoreY(s: Slice, x: Double) = 0.235 + 0.07 * s.fbm(x, 1.3, 31, 4)
 
     private fun shore(p: Painter, s: Slice) {
-        val ink = grade(s, 0xFF3C6440.toInt(), 0xFF56704A.toInt(), 0.60, 0.18)
-        val sh = ground(s, 3) { shoreY(s, it) }
+        Terrain.hill(p, s, SHORE, 0.31, 0.18, 0.04) { shoreY(s, it) }
+        // dead trunks standing in the swamp
+        val snags = Shape()
+        Landmarks.at(s, s.totalH * 0.50, 0.5) { x -> Landmarks.snags(snags, s.dice(203, 1), s.px(x), s.py(shoreY(s, x)) + 3f, s.unit * 0.18f) }
+        Flora.form(p, snags, BARK, s.unit * 0.012f, 1f, 0.3f)
+        Terrain.boulders(p, s, 207, 0.18, 0.4, 0.012, 0.03, STONE, sink = 1f) { sky.waterFar + 0.004 }
+        val far = LEAF.far(HAZE, 0.18); val farFern = FERN.far(HAZE, 0.18); val farNeedle = NEEDLE.far(HAZE, 0.18)
         s.cells(0.11, 0.35) { i, x, size ->
             val d = s.dice(201, i.toLong())
             val grove = s.noise(x, 0.8, 33)               // trees gather in groves, with clearings between
@@ -234,18 +202,19 @@ object Dinosaurs : World {
                 val tx = x + d.next() * size
                 val gy = s.py(shoreY(s, tx)) + 3f
                 when (d.pick(5)) {
-                    0, 1 -> Plants.araucaria(sh, d, s.px(tx), gy, (d.range(0.16, 0.30) * s.unit).toFloat())
-                    2, 3 -> Plants.treeFern(sh, d, s.px(tx), gy, (d.range(0.07, 0.13) * s.unit).toFloat(), (d.range(0.06, 0.09) * s.unit).toFloat())
-                    else -> Plants.cycad(sh, d, s.px(tx), gy, (d.range(0.05, 0.08) * s.unit).toFloat())
+                    0, 1 -> Flora.araucaria(p, d, s.px(tx), gy, (d.range(0.16, 0.30) * s.unit).toFloat(), farNeedle, BARK)
+                    2, 3 -> Flora.treeFern(p, d, s.px(tx), gy, (d.range(0.07, 0.13) * s.unit).toFloat(), (d.range(0.06, 0.09) * s.unit).toFloat(), farFern, BARK)
+                    else -> Flora.cycad(p, d, s.px(tx), gy, (d.range(0.05, 0.08) * s.unit).toFloat(), far, BARK)
                 }
             }
         }
-        // dead trunks standing in the swamp
-        Landmarks.at(s, s.totalH * 0.50, 0.5) { x -> Landmarks.snags(sh, s.dice(203, 1), s.px(x), s.py(shoreY(s, x)) + 3f, s.unit * 0.18f) }
-        Land.lit(p, sh, ink, 0xFFB4C880.toInt(), 0xFF5E7E4C.toInt(), s.unit * 0.003f)
-        val tufts = Shape()
-        p.clip(ground(s, 3) { shoreY(s, it) }) { Land.meadow(p, s, s.dice(205, 1), 0.27, 0.0, (s.w * 14).toInt(), 0x40D8E890, tufts, (s.w * 60).toInt(), s.unit * 0.012f) }
-        p.fill(tufts, Ink.Solid(0xFF4E6E3E.toInt()))
+        val reeds = Shape()
+        s.cells(0.04, 0.03) { i, x, size ->
+            val d = s.dice(205, i.toLong())
+            if (s.noise(x, 1.8, 35) < 0.5 || !d.chance(0.7)) return@cells
+            Flora.blades(reeds, d, s.px(x + d.next() * size), s.py(sky.waterFar + 0.002), (d.range(0.016, 0.03) * s.unit).toFloat(), 4, s.unit * 0.022f)
+        }
+        p.lights { p.fill(reeds, Flora.bladeInk(SHORE, s.py(sky.waterFar + 0.032), s.py(sky.waterFar))) }
     }
 
     // ---- 3: the grove: the big trees --------------------------------------------------------------
@@ -253,9 +222,11 @@ object Dinosaurs : World {
     private fun groveY(s: Slice, x: Double) = 0.075 + 0.07 * s.fbm(x, 1.1, 41, 3)
 
     private fun grove(p: Painter, s: Slice) {
-        // The trees behind are a shade lighter than the ground and the trees in front of them.
-        val back = Shape()
-        val front = ground(s, 3) { groveY(s, it) }
+        val bank = Terrain.hill(p, s, BANK, 0.15, 0.0, 0.035) { groveY(s, it) }
+        Terrain.boulders(p, s, 307, 0.24, 0.5, 0.02, 0.05, STONE) { groveY(s, it) }
+        // the trees behind are a shade paler than those in front of them
+        val back = ArrayList<() -> Unit>(); val front = ArrayList<() -> Unit>()
+        val far = LEAF.far(0xFF0A1420.toInt(), 0.22); val farFern = FERN.far(0xFF0A1420.toInt(), 0.22); val farNeedle = NEEDLE.far(0xFF0A1420.toInt(), 0.22)
         s.cells(0.42, 0.9) { i, x, size ->
             val d = s.dice(301, i.toLong())
             val open = s.noise(x, 0.45, 43)               // wide clearings: the valley must stay in view
@@ -263,27 +234,33 @@ object Dinosaurs : World {
             for (k in 0 until n) {
                 val tx = x + (k + d.next()) * size / n
                 val gy = s.py(groveY(s, tx)) + 4f
-                val to = if (d.chance(0.45)) back else front
-                when (d.pick(6)) {
-                    0, 1 -> Plants.araucaria(to, d, s.px(tx), gy, (d.range(0.50, 0.80) * s.unit).toFloat())
-                    2, 3, 4 -> Plants.treeFern(to, d, s.px(tx), gy, (d.range(0.20, 0.36) * s.unit).toFloat(), (d.range(0.16, 0.24) * s.unit).toFloat())
-                    else -> Plants.cycad(to, d, s.px(tx), gy, (d.range(0.12, 0.17) * s.unit).toFloat())
+                val behind = d.chance(0.45)
+                val kind = d.pick(6)
+                val h1 = d.next(); val h2 = d.next()
+                val td = s.dice(303, i * 4L + k)
+                val list = if (behind) back else front
+                list += {
+                    when (kind) {
+                        0, 1 -> Flora.araucaria(p, td, s.px(tx), gy, ((0.50 + 0.30 * h1) * s.unit).toFloat(), if (behind) farNeedle else NEEDLE, BARK)
+                        2, 3, 4 -> Flora.treeFern(p, td, s.px(tx), gy, ((0.20 + 0.16 * h1) * s.unit).toFloat(), ((0.16 + 0.08 * h2) * s.unit).toFloat(), if (behind) farFern else FERN, BARK)
+                        else -> Flora.cycad(p, td, s.px(tx), gy, ((0.12 + 0.05 * h1) * s.unit).toFloat(), if (behind) far else LEAF, BARK)
+                    }
                 }
             }
             if (d.chance(0.7)) {
                 val fx = x + d.next() * size
-                Plants.ferns(front, d, s.px(fx), s.py(groveY(s, fx)) + 4f, (d.range(0.05, 0.09) * s.unit).toFloat())
+                val fd = s.dice(304, i.toLong())
+                val fs = d.range(0.05, 0.09)
+                front += { Flora.fern(p, fd, s.px(fx), s.py(groveY(s, fx)) + 4f, (fs * s.unit).toFloat(), FERN) }
             }
         }
+        for (f in back) f()
+        for (f in front) f()
         // a nest on a rock, with three eggs in it
-        val eggs = Shape()
-        Landmarks.at(s, s.totalH * 0.88, 0.5) { x -> Landmarks.nest(front, eggs, s.px(x), s.py(groveY(s, x)) + 4f, s.unit * 0.11f) }
-        Land.lit(p, back, grade(s, 0xFF2A4A30.toInt(), 0xFF34482E.toInt(), 0.9, 0.12), 0xFF98B468.toInt(), 0xFF4A6A3C.toInt(), s.unit * 0.003f)
-        Land.lit(p, front, grade(s, 0xFF183020.toInt(), 0xFF283A22.toInt(), 0.9, 0.05), 0xFF88A858.toInt(), 0xFF3A5A2E.toInt(), s.unit * 0.0032f)
-        val tufts = Shape()
-        p.clip(ground(s, 3) { groveY(s, it) }) { Land.meadow(p, s, s.dice(305, 1), 0.15, 0.0, (s.w * 10).toInt(), 0x38C8E070, tufts, (s.w * 40).toInt(), s.unit * 0.03f) }
-        Land.lit(p, tufts, Ink.Solid(0xFF2E4A26.toInt()), 0xFF8AAA58.toInt(), 0xFF3E5E30.toInt(), s.unit * 0.003f)
-        p.fill(eggs, Ink.Linear(0f, 0f, 0f, s.unit * 0.02f, intArrayOf(0xFFF4ECDA.toInt(), 0xFFC8B898.toInt()), floatArrayOf(0f, 1f)))
+        val eggs = Shape(); val nest = Shape()
+        Landmarks.at(s, s.totalH * 0.88, 0.5) { x -> Landmarks.nest(nest, eggs, s.px(x), s.py(groveY(s, x)) + 4f, s.unit * 0.11f) }
+        Flora.form(p, nest, STONE, s.unit * 0.05f)
+        p.lights { p.fill(eggs, Ink.Linear(0f, 0f, 0f, s.unit * 0.02f, intArrayOf(0xFFC8C0B0.toInt(), 0xFF8A8270.toInt()), floatArrayOf(0f, 1f))) }
     }
 
     // ---- 4: right in front of the room -------------------------------------------------------------
@@ -292,19 +269,27 @@ object Dinosaurs : World {
 
     private fun foreground(p: Painter, s: Slice) {
         val sh = ground(s, 3) { frontY(s, it) }
+        p.lights { p.fill(sh, Ink.Linear(0f, s.py(0.06), 0f, s.py(0.0), intArrayOf(BANK.mid, BANK.dark, 0xFF010403.toInt()), floatArrayOf(0f, 0.5f, 1f))) }
+        val moss = Shape()
+        s.cells(0.06, 0.06) { i, x, size ->
+            val d = s.dice(407, i.toLong())
+            Flora.blades(moss, d, s.px(x + d.next() * size), s.py(frontY(s, x)) + 4f, (d.range(0.018, 0.04) * s.unit).toFloat(), 4, s.unit * 0.05f)
+        }
+        p.lights { p.fill(moss, Flora.bladeInk(BANK, s.py(0.09), s.py(0.01))) }
         s.cells(0.30, 0.6) { i, x, size ->
             val d = s.dice(401, i.toLong())
             val tx = x + d.next() * size
             val gy = s.py(frontY(s, tx)) + 5f
             // a frame, not a wall: the creatures that come close must stay in view behind it
             when (d.pick(7)) {
-                0, 1 -> Plants.ferns(sh, d, s.px(tx), gy, (d.range(0.13, 0.24) * s.unit).toFloat())
-                2 -> Plants.cycad(sh, d, s.px(tx), gy, (d.range(0.18, 0.28) * s.unit).toFloat())
+                0, 1 -> Flora.fern(p, d, s.px(tx), gy, (d.range(0.13, 0.22) * s.unit).toFloat(), FERN)
+                2 -> Flora.cycad(p, d, s.px(tx), gy, (d.range(0.16, 0.24) * s.unit).toFloat(), LEAF, BARK)
+                3 -> for (k in 0 until 3) Flora.horsetail(p, d, s.px(tx + (k - 1) * 0.035), gy, (d.range(0.09, 0.16) * s.unit).toFloat(), LEAF)
+                4 -> Terrain.rock(p, d, s.px(tx), gy, (d.range(0.06, 0.10) * s.unit).toFloat(), (d.range(0.03, 0.05) * s.unit).toFloat(), STONE)
                 else -> {}
             }
-            if (d.chance(0.55)) Plants.ferns(sh, d, s.px(x + d.next() * size), s.py(frontY(s, x)) + 5f, (d.range(0.07, 0.12) * s.unit).toFloat())
+            if (d.chance(0.55)) { val fx = x + d.next() * size; Flora.fern(p, d, s.px(fx), s.py(frontY(s, fx)) + 5f, (d.range(0.07, 0.11) * s.unit).toFloat(), FERN) }
         }
-        Land.lit(p, sh, grade(s, 0xFF0C1C12.toInt(), 0xFF142012.toInt(), 1.0, 0.0), 0xFF6A9040.toInt(), 0xFF22401E.toInt(), s.unit * 0.0035f)
         // the first flowering plants were here already: a few small ones, warm against the ferns
         Land.flowers(p, s, s.dice(403, 1), 0.04, 0.0, (s.w * 10).toInt(), intArrayOf(0xFFF08A20.toInt(), 0xFFE8D040.toInt(), 0xFFF4ECE0.toInt()), s.unit * 0.010f, 0xFF2E4A22.toInt())
     }

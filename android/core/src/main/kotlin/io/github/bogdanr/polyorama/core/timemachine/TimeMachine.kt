@@ -17,7 +17,7 @@ import kotlin.math.tan
  *
  * Everything is f(scene start, anchor, settings, show time), like every scene: the walls agree
  * without messages. The trip's start and where it left from ride in the room's replicated
- * [PaceAnchor] ([anchor]); a scene start is a trip from [Era.HOME].
+ * [PaceAnchor] ([anchor]); a scene start is a trip from the laboratory ([Era.LAB]).
  */
 object TimeMachine {
     /** The times the machine knows, oldest first (the order of the `destination` options). */
@@ -32,18 +32,28 @@ object TimeMachine {
         INTERWAR("interwar", 1930),
         /** Today: [year] is not used, the wall's own year is. */
         HOME("home", 0),
-        FUTURE("future", 2350);
+        FUTURE("future", 2350),
+        /**
+         * The laboratory where the machine is built and looked after (owner 2026-12-01: "o scenă
+         * laborator în care lucrăm efectiv la mașina timpului"): today, like [HOME], and where the
+         * scene starts. Last, outside the order of the years, so no kept `destination` moves.
+         */
+        LAB("lab", 0);
+
+        /** In our own time (home and the laboratory): no years lie between two of these. */
+        val now: Boolean get() = this == HOME || this == LAB
 
         /**
          * How many years before [nowYear] (negative = after it). A time told in round thousands or
          * millions of years is that long ago, whatever the year on the wall's clock.
          */
-        fun ago(nowYear: Int): Int = if (this == HOME) 0 else if (year <= -10_000) -year else nowYear - year
+        fun ago(nowYear: Int): Int = if (now) 0 else if (year <= -10_000) -year else nowYear - year
     }
 
     val ERAS = Era.values().toList()
     val KEYS = ERAS.map { it.key }
     val HOME = Era.HOME.ordinal
+    val LAB = Era.LAB.ordinal
 
     /** Flight length per `journey` option, seconds: short. The long journey's depends on the years ([longFlight]). */
     val FLIGHTS = listOf(9.0, 15.0)
@@ -71,6 +81,8 @@ object TimeMachine {
     const val LAUNCH_S = ARM_S + COUNT
     /** A destination changed in the middle of a flight: the machine turns to it without stopping. */
     const val REROUTE_S = 6.0
+    /** From home to the laboratory or back: no flight (they are the same day), the lights go down there and come up here. */
+    const val WALK_S = 2.2
     /** The world comes out of the light, and its layers come to rest. */
     const val REVEAL_S = 2.2
     const val SETTLE_S = 6.0
@@ -85,17 +97,20 @@ object TimeMachine {
 
     /**
      * One trip. [flying] = it began in the tunnel (the destination changed in mid flight): no
-     * countdown, a short flight on. [from] == [to] = no trip (the scene started at home): the
+     * countdown, a short flight on. [from] == [to] = no trip (the scene started in the laboratory): the
      * world is simply there.
      */
     data class Trip(val from: Int, val to: Int, val startMs: Long, val flightS: Double, val flying: Boolean,
                     /** The long journey: the years at [K]'s pace ([longYears]); the tunnel speeds up over the whole flight. */
                     val long: Boolean = false) {
         val still: Boolean get() = from == to && !flying
-        val launchS: Double get() = if (flying) 0.0 else LAUNCH_S
-        val arriveS: Double get() = if (still) 0.0 else launchS + flightS
-        /** -1 = towards the past, +1 = towards the future. */
-        val dir: Int get() = if (to < from) -1 else 1
+        /** Between home and the laboratory: a few steps, not a flight ([WALK_S]). */
+        val walk: Boolean get() = !flying && from != to && ERAS[from].now && ERAS[to].now
+        val launchS: Double get() = if (flying || walk) 0.0 else LAUNCH_S
+        val arriveS: Double get() = if (still) 0.0 else if (walk) WALK_S else launchS + flightS
+        /** -1 = towards the past, +1 = towards the future (the laboratory is where home is in time). */
+        val dir: Int get() = if (rank(to) < rank(from)) -1 else 1
+        private fun rank(era: Int) = if (era == LAB) HOME else era
     }
 
     /** What the walls show at one moment of a trip ([at]). All 0..1 unless said. */
@@ -116,6 +131,8 @@ object TimeMachine {
         val ago: Double,
         /** How hard the cabin shakes. */
         val shake: Double,
+        /** The machine gathering itself before the launch (the laboratory's wheels spin up with it), gone as it goes. */
+        val charge: Double = 0.0,
     )
 
     private fun ramp(x: Double, a: Double, b: Double): Double {
@@ -208,9 +225,15 @@ object TimeMachine {
     fun at(trip: Trip, s: Double, nowYear: Int): Frame {
         val toAgo = ERAS[trip.to].ago(nowYear)
         if (trip.still) {
-            // The scene started at home: the machine wakes up where it stands.
+            // The scene started in the laboratory: the machine wakes up where it stands.
             return Frame(s, s, 0.0, ramp(s, 0.0, 1.5), 0.0, 0.0, 0.0, 0.0, 1.0, 0, 0.0, 0.0, 0.0,
                 ramp(s, TITLE_AT_S, TITLE_AT_S + 1.0) * (1 - ramp(s, TITLE_AT_S + TITLE_S - 1.5, TITLE_AT_S + TITLE_S)), toAgo.toDouble(), 0.0)
+        }
+        if (trip.walk) {
+            // Home and the laboratory are the same day: the lights go down in one and come up in the other.
+            val w = s - WALK_S
+            return Frame(s, w, 1 - ramp(s, 0.0, WALK_S - 0.2), ramp(w, 0.0, REVEAL_S), 0.0, 0.0, 0.0, 0.0, 1.0, 0, 0.0, 0.0, 0.0,
+                ramp(w, TITLE_AT_S, TITLE_AT_S + 1.0) * (1 - ramp(w, TITLE_AT_S + TITLE_S - 1.5, TITLE_AT_S + TITLE_S)), 0.0, 0.0)
         }
         val launch = trip.launchS
         val arrive = trip.arriveS
@@ -243,6 +266,7 @@ object TimeMachine {
                 else counter(fromAgo, toAgo, ramp(u, 0.6, trip.flightS - 0.4).let { 0.5 * it + 0.5 * ((u - 0.6) / (trip.flightS - 1.0)).coerceIn(0.0, 1.0) }),
             // The launch kicks, the flight hums, the braking shudders.
             shake = (ramp(u, -0.1, 0.4) * (1 - ramp(u, 0.6, 3.0)) + 0.15 * tunnel + 0.6 * ramp(a, -BRAKE_S, -0.4) * (1 - ramp(a, -0.2, 1.0))).coerceIn(0.0, 1.0),
+            charge = if (trip.flying) 0.0 else ramp(s, 0.3, LAUNCH_S) * (1 - ramp(u, 0.0, 1.2)),
         )
     }
 
@@ -257,9 +281,10 @@ object TimeMachine {
         val journey = def.normalize(params)[def.index(JOURNEY)]
         val long = journey == LONG
         fun flight(from: Int): Double =
-            if (long) longFlight((ERAS[to].ago(nowYear) - ERAS[from].ago(nowYear)).toDouble()).coerceAtLeast(FLIGHTS[0])
+            if (ERAS[from].now && ERAS[to].now) WALK_S
+            else if (long) longFlight((ERAS[to].ago(nowYear) - ERAS[from].ago(nowYear)).toDouble()).coerceAtLeast(FLIGHTS[0])
             else FLIGHTS.getOrElse(journey) { FLIGHTS[0] }
-        if (anchor.none) return Trip(HOME, to, t0Ms, flight(HOME), flying = false, long = long)
+        if (anchor.none) return Trip(LAB, to, t0Ms, flight(LAB), flying = false, long = long)
         val flying = anchor.fromPermille == FLYING
         val from = anchor.baseMs.toInt().coerceIn(0, ERAS.size - 1)
         return Trip(from, to, anchor.tMs, if (flying) REROUTE_S else flight(from), flying, long)
@@ -282,6 +307,19 @@ object TimeMachine {
         return x >= -span / 2 && x < span / 2 && -cabin.rise >= -half && -cabin.rise < half
     }
 
+    /**
+     * Is the sight at [at] of the way round the room (0..1 of the strip, as the worlds place their
+     * landmarks) in the picture that covers [x0] to [x0] + [span] of a strip [total] long (wall
+     * widths)? Left edge in, right edge out: one picture of the room has it. The laboratory's lessons
+     * are shown, and told, on the wall their bench stands at.
+     */
+    fun holds(x0: Double, span: Double, total: Double, at: Double): Boolean {
+        if (total <= 0) return false
+        val d = at * total - x0
+        val w = d - total * floor(d / total)
+        return w < span
+    }
+
     /** The year on this machine's clock (every wall has the same one, but for a moment at New Year). */
     fun thisYear(): Int = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
 
@@ -299,7 +337,7 @@ object TimeMachine {
         val now = trip(def, oldParams, t0Ms, anchor)
         val s = (nowMs - now.startMs) / 1000.0
         return when {
-            now.still -> PaceAnchor(maxOf(1L, nowMs), oldTo.toLong(), 0)
+            now.still || now.walk -> PaceAnchor(maxOf(1L, nowMs), oldTo.toLong(), 0)
             !now.flying && s < LAUNCH_S - 0.3 -> anchor
             s < now.arriveS - 0.5 -> PaceAnchor(maxOf(1L, nowMs), now.from.toLong(), FLYING)
             else -> PaceAnchor(maxOf(1L, nowMs), oldTo.toLong(), 0)

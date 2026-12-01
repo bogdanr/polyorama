@@ -18,9 +18,11 @@ abstract class Puppet(val name: String) {
     /**
      * One stiff part, around its own pivot (0, 0), in puppet units, y up: its outline, and how it is
      * painted inside it ([look], in the same units, staying inside [shape]; none = white, which the
-     * wall tints: a silhouette).
+     * wall tints: a silhouette). A [light] part is light thrown on what is behind it (a fire's glow
+     * on a tent, a lamp's pool): the wall adds it to the picture instead of covering with it, so it
+     * can breathe with its flame ([Frame.fade]) without hiding anything.
      */
-    class Part(val shape: Shape, val look: ((Painter) -> Unit)? = null) {
+    class Part(val shape: Shape, val look: ((Painter) -> Unit)? = null, val light: Boolean = false) {
         /** left, bottom, right, top */
         val box: FloatArray = shape.bounds()
         /** Paints the part through [p] (puppet units, y up). */
@@ -33,6 +35,8 @@ abstract class Puppet(val name: String) {
     open val stride: Double = 0.0
 
     protected fun part(s: Shape, look: ((Painter) -> Unit)? = null): Int { parts += Part(s, look); return parts.size - 1 }
+    /** A part that is light ([Part.light]): added to the picture, never covering it. */
+    protected fun light(s: Shape, look: (Painter) -> Unit): Int { parts += Part(s, look, light = true); return parts.size - 1 }
 
     /**
      * Where every part is: [phase] = cycles of its walk or wingbeat (it may be any number), [t] =
@@ -42,9 +46,11 @@ abstract class Puppet(val name: String) {
     abstract fun pose(phase: Double, t: Double, mood: Double, out: Pose)
 
     /** A pose: for each part drawn, its index and where its pivot and axes are (a, b, c, d, tx, ty). */
-    class Pose(max: Int = 48) {
+    class Pose(max: Int = 96) {
         val part = IntArray(max)
         val m = FloatArray(max * 6)
+        /** How much of each part is there, 0..1 ([Frame.fade]). */
+        val k = FloatArray(max)
         var n = 0
         fun clear() { n = 0 }
         fun add(p: Int, f: Frame) {
@@ -52,18 +58,21 @@ abstract class Puppet(val name: String) {
             part[n] = p
             val o = n * 6
             m[o] = f.a; m[o + 1] = f.b; m[o + 2] = f.c; m[o + 3] = f.d; m[o + 4] = f.tx; m[o + 5] = f.ty
+            k[n] = f.k
             n++
         }
     }
 
-    /** A place and a direction: where a part hangs. [at] moves along it, [turn] turns it (radians, anticlockwise). */
-    class Frame(val a: Float, val b: Float, val c: Float, val d: Float, val tx: Float, val ty: Float) {
-        fun at(x: Double, y: Double) = Frame(a, b, c, d, (a * x + c * y + tx).toFloat(), (b * x + d * y + ty).toFloat())
+    /** A place and a direction: where a part hangs, and how much of it is there ([k]). [at] moves along it, [turn] turns it (radians, anticlockwise). */
+    class Frame(val a: Float, val b: Float, val c: Float, val d: Float, val tx: Float, val ty: Float, val k: Float = 1f) {
+        fun at(x: Double, y: Double) = Frame(a, b, c, d, (a * x + c * y + tx).toFloat(), (b * x + d * y + ty).toFloat(), k)
+        /** What hangs here is only [by] there (0..1): smoke thinning out, a window going dark, a light breathing. */
+        fun fade(by: Double) = Frame(a, b, c, d, tx, ty, (k * by.coerceIn(0.0, 1.0)).toFloat())
         fun turn(r: Double): Frame {
             val co = cos(r).toFloat(); val si = sin(r).toFloat()
-            return Frame(a * co + c * si, b * co + d * si, -a * si + c * co, -b * si + d * co, tx, ty)
+            return Frame(a * co + c * si, b * co + d * si, -a * si + c * co, -b * si + d * co, tx, ty, k)
         }
-        fun scale(sx: Double, sy: Double) = Frame((a * sx).toFloat(), (b * sx).toFloat(), (c * sy).toFloat(), (d * sy).toFloat(), tx, ty)
+        fun scale(sx: Double, sy: Double) = Frame((a * sx).toFloat(), (b * sx).toFloat(), (c * sy).toFloat(), (d * sy).toFloat(), tx, ty, k)
         companion object { val ROOT = Frame(1f, 0f, 0f, 1f, 0f, 0f) }
     }
 

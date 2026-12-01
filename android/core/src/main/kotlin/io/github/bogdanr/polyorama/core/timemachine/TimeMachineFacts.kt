@@ -236,10 +236,15 @@ object TimeMachineFacts {
             f("Orașele viitorului ar putea avea copaci pe clădiri, ca să răcorească aerul.",
                 "Future cities might have trees growing on their buildings, to keep the air cool."),
         ),
+        // the laboratory teaches by its tour ([LabTour]): a lesson of three steps at each mechanism
+        TimeMachine.Era.LAB to LabTour.LESSONS,
     )
 
-    /** A fact on the wall: which, from when (seconds into the trip) and for how long. */
-    class Shown(val fact: Fact, val atS: Double, val lenS: Double, val round: Long, val index: Int)
+    /**
+     * A fact on the wall: which, from when (seconds into the trip) and for how long. [station] = the
+     * laboratory's mechanism it is about ([LabTour]: its words go on that station's wall), -1 = the wall ahead.
+     */
+    class Shown(val fact: Fact, val atS: Double, val lenS: Double, val round: Long, val index: Int, val station: Int = -1)
 
     /** One fact a slot, this long; the first starts this long after the arrival (the title and the narrator's welcome first). */
     const val SLOT_S = 58.0
@@ -262,8 +267,9 @@ object TimeMachineFacts {
     }
 
     /** The facts shown between [fromS] and [toS] seconds into [trip] (in its world, after the arrival); [seed] = the scene's. */
-    fun between(trip: TimeMachine.Trip, seed: Long, lang: String, fromS: Double, toS: Double): List<Shown> {
+    fun between(trip: TimeMachine.Trip, seed: Long, lang: String, fromS: Double, toS: Double, mechanism: Int = 0): List<Shown> {
         val era = TimeMachine.ERAS[trip.to]
+        if (era == TimeMachine.Era.LAB) return LabTour.between(trip, mechanism, fromS, toS)
         val start = trip.arriveS + FIRST_S
         if (toS < start) return emptyList()
         val mix = seed xor trip.startMs
@@ -283,8 +289,8 @@ object TimeMachineFacts {
     }
 
     /** The fact up at [s] seconds into [trip], or null. */
-    fun at(trip: TimeMachine.Trip, seed: Long, lang: String, s: Double): Shown? =
-        between(trip, seed, lang, s, s).firstOrNull { s >= it.atS && s < it.atS + it.lenS }
+    fun at(trip: TimeMachine.Trip, seed: Long, lang: String, s: Double, mechanism: Int = 0): Shown? =
+        between(trip, seed, lang, s, s, mechanism).firstOrNull { s >= it.atS && s < it.atS + it.lenS }
 
     /** Every fact's words in [lang] (the narrator records them ahead). */
     fun all(lang: String): List<String> = BY_ERA.values.flatten().map { it.text(lang) }

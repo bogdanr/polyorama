@@ -102,6 +102,104 @@ object Bucharest {
         red.ellipse(x, gy - h * 1.0f, maxOf(1.5f, h * 0.008f), maxOf(1.5f, h * 0.008f))
     }
 
+    // ---- houses whose windows live (2026-12-01) -----------------------------------------------------------
+
+    /** A hotel of little Paris under its mansard roof; a block of flats of the thirties; a corner house under a slate dome. */
+    val HOTEL = Front(0.24, 0.215, 5, 3, -0.105, 0.052, 0.21, 0.108, 0.42, 0.64)
+    val FLATS = Front(0.17, 0.26, 4, 6, -0.072, 0.040, 0.144, 0.186, 0.46, 0.56)
+    val CORNER = Front(0.21, 0.245, 4, 3, -0.090, 0.050, 0.18, 0.100, 0.42, 0.64)
+    /** A block of flats of 2026: ten floors of windows. */
+    val BLOCK = Front(0.15, 0.185, 7, 10, -0.068, 0.012, 0.136, 0.160, 0.52, 0.50)
+    fun front(style: Int): Front = when (style) { 0 -> HOTEL; 1 -> FLATS; else -> CORNER }
+    /** Where the smoke leaves the house of [style] (heights from the middle of its foot), if it has a chimney. */
+    fun chimney(style: Int): Pair<Double, Double>? = when (style) { 0 -> Pair(0.072, 0.233); 2 -> Pair(-0.078, 0.214); else -> null }
+
+    /**
+     * A house of little Paris, its foot's middle at ([x], [gy]) px, [u] px to a height: [style] 0 = a
+     * hotel with shop windows under awnings, balconies and a mansard roof with dormers; 1 = an art deco
+     * block of flats, piers up its face, stepping in at the top under a mast; 2 = a corner house with
+     * an arcade of shops under a slate dome and its lantern. Walls into [wall], roofs and awnings into
+     * [roof], stone (cornices, balconies, piers) into [trim], what is always lit (shops, doors) into
+     * [lit]; with [windows], lit windows too (a house without live [Panes]).
+     */
+    fun townHouse(wall: Shape, roof: Shape, trim: Shape, lit: Shape, d: Dice, x: Float, gy: Float, u: Float, style: Int, windows: Boolean) {
+        val f = front(style)
+        fun px(v: Double) = x + (v * u).toFloat()
+        fun py(v: Double) = gy - (v * u).toFloat()
+        fun rect(into: Shape, x0: Double, y0: Double, x1: Double, y1: Double) { into.polygon(px(x0), py(y0), px(x1), py(y0), px(x1), py(y1), px(x0), py(y1)) }
+        val hw = f.w / 2
+        /** The cornice line. */
+        val top = f.bottom + f.gh + 0.010
+        rect(wall, -hw, -0.004, hw, top)
+        rect(trim, -hw - 0.006, top, hw + 0.006, top + 0.007)
+        rect(trim, -hw, f.bottom - 0.009, hw, f.bottom - 0.005)
+        when (style) {
+            0 -> {
+                roof.polygon(px(-hw), py(top + 0.007), px(-hw + 0.014), py(f.h - 0.004), px(hw - 0.014), py(f.h - 0.004), px(hw), py(top + 0.007))
+                rect(trim, -hw + 0.012, f.h - 0.006, hw - 0.012, f.h - 0.002)
+                rect(wall, 0.062, f.h - 0.02, 0.082, f.h + 0.016); rect(wall, -0.086, f.h - 0.02, -0.070, f.h + 0.010)
+                // a dormer over every window
+                for (c in 0 until f.cols) {
+                    val w = f.pane(c, 0); val cx = w[0] + w[2] / 2
+                    rect(wall, cx - 0.011, top + 0.007, cx + 0.011, top + 0.030)
+                    roof.polygon(px(cx - 0.015), py(top + 0.030), px(cx), py(top + 0.041), px(cx + 0.015), py(top + 0.030))
+                    if (windows && d.chance(0.4)) rect(lit, cx - 0.005, top + 0.011, cx + 0.005, top + 0.026)
+                }
+                // shop windows under their awnings either side of the lit door
+                for (k in 0 until 3) {
+                    val cx = -0.075 + k * 0.075
+                    if (k == 1) rect(lit, cx - 0.010, 0.003, cx + 0.010, 0.036)
+                    else { rect(lit, cx - 0.026, 0.006, cx + 0.026, 0.031); roof.polygon(px(cx - 0.030), py(0.041), px(cx + 0.030), py(0.041), px(cx + 0.037), py(0.032), px(cx - 0.037), py(0.032)) }
+                }
+                // a balcony under each window of the first floor
+                for (c in 0 until f.cols) { val w = f.pane(c, 0); rect(trim, w[0] - 0.005, w[1] - 0.007, w[0] + w[2] + 0.005, w[1] - 0.002) }
+            }
+            1 -> {
+                val sw = hw * 0.62
+                rect(wall, -sw, top, sw, f.h - 0.012)
+                rect(trim, -sw - 0.004, f.h - 0.012, sw + 0.004, f.h - 0.007)
+                wall.polygon(px(-0.0025), py(f.h - 0.007), px(0.0), py(f.h + 0.032), px(0.0025), py(f.h - 0.007))
+                for (c in 0..f.cols) { val v = f.left + c * f.gw / f.cols; rect(trim, v - 0.0022, f.bottom - 0.005, v + 0.0022, top) }
+                rect(lit, -0.014, 0.003, 0.014, 0.027); rect(trim, -0.030, 0.029, 0.030, 0.034)
+                if (windows && d.chance(0.6)) rect(lit, -0.005, top + 0.008, 0.005, f.h - 0.020)
+            }
+            else -> {
+                roof.polygon(px(-hw), py(top + 0.007), px(-hw + 0.012), py(top + 0.030), px(hw - 0.012), py(top + 0.030), px(hw), py(top + 0.007))
+                rect(wall, -0.086, top + 0.02, -0.070, top + 0.052)
+                val dw = 0.052
+                rect(wall, -dw, top + 0.007, dw, top + 0.034)
+                rect(trim, -dw - 0.004, top + 0.034, dw + 0.004, top + 0.039)
+                roof.moveTo(px(-dw), py(top + 0.039)).cubicTo(px(-dw), py(top + 0.086), px(dw), py(top + 0.086), px(dw), py(top + 0.039)).close()
+                rect(wall, -0.008, top + 0.070, 0.008, top + 0.084)
+                roof.polygon(px(-0.011), py(top + 0.084), px(0.0), py(f.h + 0.012), px(0.011), py(top + 0.084))
+                lit.ellipse(px(0.0), py(top + 0.021), 0.007f * u, 0.008f * u)
+                // an arcade of shops, one long balcony over it
+                for (k in 0 until 4) {
+                    val cx = -0.0675 + k * 0.045
+                    lit.moveTo(px(cx - 0.014), py(0.004)).lineTo(px(cx - 0.014), py(0.022)).quadTo(px(cx - 0.014), py(0.037), px(cx), py(0.037))
+                        .quadTo(px(cx + 0.014), py(0.037), px(cx + 0.014), py(0.022)).lineTo(px(cx + 0.014), py(0.004)).close()
+                }
+                val w = f.pane(0, 0)
+                rect(trim, f.left, w[1] - 0.007, f.left + f.gw, w[1] - 0.002)
+            }
+        }
+        if (windows) for (r in 0 until f.rows) for (c in 0 until f.cols) if (d.chance(0.42)) { val w = f.pane(c, r); rect(lit, w[0], w[1], w[0] + w[2], w[1] + w[3]) }
+    }
+
+    /** A block of flats of 2026 whose windows live ([BLOCK]): the slab, its parapet, the lift's house and an aerial on the roof, the lit stair door. */
+    fun slab(into: Shape, trim: Shape, lit: Shape, x: Float, gy: Float, u: Float) {
+        val f = BLOCK
+        fun px(v: Double) = x + (v * u).toFloat()
+        fun py(v: Double) = gy - (v * u).toFloat()
+        fun rect(s: Shape, x0: Double, y0: Double, x1: Double, y1: Double) { s.polygon(px(x0), py(y0), px(x1), py(y0), px(x1), py(y1), px(x0), py(y1)) }
+        val hw = f.w / 2
+        rect(into, -hw, -0.004, hw, f.h - 0.008)
+        rect(into, 0.018, f.h - 0.008, 0.050, f.h + 0.004)
+        into.polygon(px(-0.032), py(f.h - 0.008), px(-0.030), py(f.h + 0.030), px(-0.028), py(f.h - 0.008))
+        rect(trim, -hw - 0.002, f.h - 0.012, hw + 0.002, f.h - 0.008)
+        rect(lit, -0.006, 0.0, 0.006, 0.009)
+    }
+
     /** A block of flats: a long slab of [floors] storeys, lit windows in rows. */
     fun block(into: Shape, warm: Shape, cool: Shape, d: Dice, x: Float, gy: Float, w: Float, h: Float, floors: Int, litChance: Double) {
         Land.box(into, x, gy, w, h)
@@ -153,15 +251,30 @@ object Tram : Puppet("tram") {
     private val body = part(bodyShape) { p -> p.fill(bodyShape, Ink.Linear(0f, 0.92f, 0f, 0.1f, intArrayOf(0xFFC8B070.toInt(), 0xFF8A6A30.toInt()), floatArrayOf(0f, 1f))) }
     private val windowsShape = Shape().also { s -> for (k in 0 until 7) s.polygon(-2.1f + k * 0.62f, 0.45f, -1.72f + k * 0.62f, 0.45f, -1.72f + k * 0.62f, 0.82f, -2.1f + k * 0.62f, 0.82f) }
     private val windows = part(windowsShape) { p -> p.lights { p.fill(windowsShape, Ink.Solid(0xFFFFD088.toInt())) } }
-    private val poleShape = Shape().moveTo(0.2f, 0.92f).lineTo(1.6f, 1.9f).lineTo(1.66f, 1.86f).lineTo(0.32f, 0.92f).close()
+    /** The pole from its foot on the roof (0, 0) up to the wire. */
+    private val poleShape = Shape().moveTo(-0.06f, 0f).lineTo(1.34f, 0.98f).lineTo(1.40f, 0.94f).lineTo(0.06f, 0f).close()
     private val pole = part(poleShape) { p -> p.fill(poleShape, Ink.Solid(0xFF2A2A2A.toInt())) }
     private val wheelsShape = Shape().ellipse(-1.5f, 0.10f, 0.16f, 0.16f).ellipse(1.5f, 0.10f, 0.16f, 0.16f)
     private val wheels = part(wheelsShape) { p -> p.fill(wheelsShape, Ink.Solid(0xFF1A1A1A.toInt())) }
-    private val spark = part(Shape().ellipse(1.63f, 1.9f, 0.06f, 0.06f)) { p -> p.lights { p.fill(Shape().ellipse(1.63f, 1.9f, 0.06f, 0.06f), Ink.Solid(0xFFB8E0FF.toInt())) } }
+    /** The glow where the pole runs along the wire: light that comes and goes slowly (never a flash). */
+    private val sparkShape = Shape().ellipse(0f, 0f, 0.16f, 0.16f)
+    private val spark = light(sparkShape) { p -> p.lights { p.fill(sparkShape, Ink.Radial(0f, 0f, 0.16f, intArrayOf(0xFFD8ECFF.toInt(), 0x70B8E0FF, 0x00B8E0FF), floatArrayOf(0f, 0.4f, 1f))) } }
+    /** Its lamp, and the light it throws along the rails. */
+    private val lampShape = Shape().ellipse(2.44f, 0.36f, 0.09f, 0.09f)
+    private val lamp = part(lampShape) { p -> p.lights { p.fill(lampShape, Ink.Solid(0xFFFFF0C0.toInt())) } }
+    private val beamShape = Shape().polygon(2.48f, 0.42f, 5.2f, 0.34f, 5.2f, 0.02f, 2.48f, 0.30f)
+    private val beam = light(beamShape) { p -> p.lights { p.fill(beamShape, Ink.Linear(2.48f, 0f, 5.2f, 0f, intArrayOf(0x50FFE8B0, 0x00FFE8B0), floatArrayOf(0f, 1f))) } }
 
     override fun pose(phase: Double, t: Double, mood: Double, out: Pose) {
         out.clear()
-        out.add(pole, Frame.ROOT); out.add(body, Frame.ROOT); out.add(windows, Frame.ROOT); out.add(wheels, Frame.ROOT)
-        if (kotlin.math.sin(t * 7.3) > 0.97) out.add(spark, Frame.ROOT)
+        // the body rocks on its springs over the rail joints (the wheels stay on the rails); the pole leans after it, its head on the wire
+        fun sin(x: Double) = kotlin.math.sin(x)
+        val rock = 0.010 * sin(t * 2.3) + 0.005 * sin(t * 3.7 + 1.0)
+        val root = Frame.ROOT.at(0.0, 0.006 * sin(t * 4.6 + 0.4)).turn(rock)
+        val arm = root.at(0.26, 0.92).turn(-rock + 0.030 * sin(t * 2.3 - 0.9) + 0.012 * sin(t * 5.3))
+        out.add(beam, root.fade(0.88 + 0.12 * sin(t * 1.1)))
+        out.add(pole, arm); out.add(wheels, Frame.ROOT); out.add(body, root); out.add(windows, root.fade(0.93 + 0.07 * sin(t * 0.9 + 1.3))); out.add(lamp, root)
+        val u = t / 7.0 - Math.floor(t / 7.0)
+        out.add(spark, arm.at(1.37, 0.98).fade(0.25 + 0.75 * Ease.pulse(u, 0.0, 0.20, 0.30, 0.55)))
     }
 }

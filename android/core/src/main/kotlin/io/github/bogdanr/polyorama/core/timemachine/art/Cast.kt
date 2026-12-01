@@ -41,6 +41,16 @@ class Role(
     val shift: Double = 0.0,
     /** It faces the other way (a puppet faces +x): someone sitting on the far side of a fire. */
     val flip: Boolean = false,
+    /**
+     * A machine that stands in its place and runs on the show's own clock (2026-12-01, the
+     * laboratory): its puppet's pose gets phase = the time machine's charge (0..1, the wheels spin
+     * up before a launch), t = show seconds exactly, mood = the tour's cue ([Stage.actors]).
+     */
+    val prop: Boolean = false,
+    /** A prop whose place depends on the room: from the strip's length (heights) to where it stands (heights along it). */
+    val where: ((totalH: Double) -> Double)? = null,
+    /** A prop that is not always there: from the strip's length (heights) and the tour's cue to how much of it is (0..1). */
+    val shown: ((totalH: Double, cue: Double) -> Double)? = null,
 ) {
     /** Which way it faces along the room: +1 = +x. */
     val dir: Double get() = (if (speed < 0) -1.0 else 1.0) * (if (flip) -1.0 else 1.0)
@@ -64,12 +74,15 @@ object Stage {
      * Everyone of [world]'s cast who is somewhere in the room at show second [t]. x is given
      * within one turn of the room (0..totalH); the caller draws a creature near each of its walls.
      */
-    fun actors(world: World, seed: Long, t: Double, s: Slice): List<Actor> {
+    fun actors(world: World, seed: Long, t: Double, s: Slice, charge: Double = 0.0, cue: Double = -1.0): List<Actor> {
         val out = ArrayList<Actor>()
         for ((i, r) in world.cast.withIndex()) {
             val scale = r.size / r.puppet.height
             val walks = r.puppet.stride > 0
-            if (r.every <= 0) {
+            if (r.prop) {
+                val x = wrap(r.where?.invoke(s.totalH) ?: (r.start * s.totalH + r.shift), s.totalH)
+                out += Actor(r, x, if (r.y != 0.0) r.y else world.ground(r.lane, s, x), charge, t, cue, r.shown?.invoke(s.totalH, cue) ?: 1.0)
+            } else if (r.every <= 0) {
                 val travelled = r.speed * t
                 val x = wrap(r.start * s.totalH + r.shift + travelled, s.totalH)
                 if (walks) {
@@ -88,7 +101,7 @@ object Stage {
                 val x = wrap(e.r1 * s.totalH + r.speed * u, s.totalH)
                 // it comes out of the dusk and goes back into it; half way it stops caring about anything and roars
                 val alpha = pulse(u, 0.0, 3.0, dur - 3.0, dur)
-                if (walks) out += Actor(r, x, world.ground(r.lane, s, x), r.speed * u / (r.puppet.stride * scale), t, pulse(u, dur * 0.42, dur * 0.47, dur * 0.52, dur * 0.60), alpha)
+                if (walks) out += Actor(r, x, world.ground(r.lane, s, x), abs(r.speed * u) / (r.puppet.stride * scale), t, pulse(u, dur * 0.42, dur * 0.47, dur * 0.52, dur * 0.60), alpha)
                 // a flyer that only passes: it beats its wings all the way
                 else out += Actor(r, x, r.y + r.sway * 0.05 * sin(u * 0.35), u * 0.5, t, 1.0, alpha)
             }
@@ -107,32 +120,64 @@ class Sheet(puppets: List<Pair<Puppet, Double>>, val width: Int = 1024) {
 
     val cells = HashMap<Puppet, List<Cell>>()
     val height: Int
+    /** No part is wider than the sheet. */
+    val fits: Boolean
 
     init {
-        var x = 0; var y = 0; var row = 0
+        // Every part once (benches of one make share their table and their lamp: the same Part in several
+        // puppets has one place), the tallest first, in rows: parts of a height lie together and little is wasted.
+        class Slot(val part: Puppet.Part, val scale: Float, val w: Int, val h: Int) { var cell: Cell? = null }
+        val slots = LinkedHashMap<Pair<Puppet.Part, Float>, Slot>()
         for ((p, pxPerUnit) in puppets) {
             val s = pxPerUnit.toFloat()
-            cells[p] = p.parts.map { part ->
+            for (part in p.parts) slots.getOrPut(part to s) {
                 val b = part.box
-                val w = ceil((b[2] - b[0]) * s).toInt() + 2 * PAD
-                val h = ceil((b[3] - b[1]) * s).toInt() + 2 * PAD
-                if (x + w > width) { x = 0; y += row; row = 0 }
-                val c = Cell(x, y, w, h, PAD - b[0] * s, PAD + b[3] * s, s)
-                x += w; row = maxOf(row, h)
-                c
+                Slot(part, s, ceil((b[2] - b[0]) * s).toInt() + 2 * PAD, ceil((b[3] - b[1]) * s).toInt() + 2 * PAD)
             }
         }
+        var x = 0; var y = 0; var row = 0
+        for (sl in slots.values.sortedByDescending { it.h }) {
+            if (x + sl.w > width) { x = 0; y += row; row = 0 }
+            val b = sl.part.box
+            sl.cell = Cell(x, y, sl.w, sl.h, PAD - b[0] * sl.scale, PAD + b[3] * sl.scale, sl.scale)
+            x += sl.w; row = maxOf(row, sl.h)
+        }
+        for ((p, pxPerUnit) in puppets) cells[p] = p.parts.map { slots.getValue(it to pxPerUnit.toFloat()).cell!! }
         height = y + row
+        fits = cells.values.all { list -> list.all { it.x + it.w <= width } }
     }
 
-    /** Paints every part in its colours (premultiplied by the wall's bitmap), each into its cell. */
+    /** Paints every part in its colours (premultiplied by the wall's bitmap), each into its cell (once, however many puppets share it). */
     fun paint(p: Painter) {
+        val done = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Cell, Boolean>())
         for ((puppet, list) in cells) for ((i, c) in list.withIndex()) {
+            if (!done.add(c)) continue
             // puppet units (y up) -> sheet pixels (y down), kept to the cell
             val cell = Shape().polygon(c.x.toFloat(), c.y.toFloat(), (c.x + c.w).toFloat(), c.y.toFloat(), (c.x + c.w).toFloat(), (c.y + c.h).toFloat(), c.x.toFloat(), (c.y + c.h).toFloat())
             p.clip(cell) { puppet.parts[i].paint(MappedPainter(p, c.scale, 0f, 0f, -c.scale, c.x + c.ox, c.y + c.oy)) }
         }
     }
 
-    companion object { const val PAD = 3 }
+    companion object {
+        const val PAD = 3
+        /** The tallest sheet a wall's GPU takes as one texture (and the widest). */
+        const val MAX = 4096
+
+        /**
+         * A sheet for [puppets] (each with its pixels per unit) that fits a texture (2026-12-01: the
+         * laboratory's benches needed more than 4096 rows of a 1024 wide sheet; the wall cut the
+         * sheet off there and then took every part from the wrong place). First a wider sheet, then
+         * every part a little smaller, until it fits.
+         */
+        fun fit(puppets: List<Pair<Puppet, Double>>): Sheet {
+            Sheet(puppets, 1024).let { if (it.height <= MAX && it.fits) return it }
+            // (a wide sheet no taller than it is wide: 16 MB at most, what a small projector can still hold)
+            var k = 1.0
+            while (true) {
+                val s = Sheet(puppets.map { it.first to it.second * k }, 2048)
+                if (s.height <= 2048 && s.fits || k < 0.2) return s
+                k *= 0.92
+            }
+        }
+    }
 }

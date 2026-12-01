@@ -249,7 +249,8 @@ object Land {
         val cy = groundY - h * 0.66f
         val r = h * 0.30f
         fun lump(lx: Float, ly: Float, rx: Float, ry: Float) {
-            into.ellipse(lx, ly, rx, ry)
+            // (2026-12-01: a scalloped mass of leaves, not a disc)
+            into.append(Flora.pad(d, lx, ly + ry * 0.25f, rx * 2.1f, ry * 1.25f))
             light?.ellipse(lx - rx * 0.22f, ly - ry * 0.28f, rx * 0.70f, ry * 0.62f)
             shade?.ellipse(lx + rx * 0.10f, ly + ry * 0.45f, rx * 0.95f, ry * 0.55f)
         }

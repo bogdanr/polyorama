@@ -21,6 +21,7 @@ object TimeMachineScript {
         TimeMachine.Era.INTERWAR -> "Destinația: perioada interbelică. Bucureștiul anului o mie nouă sute treizeci."
         TimeMachine.Era.HOME -> "Destinația: acasă. Ne întoarcem în zilele noastre."
         TimeMachine.Era.FUTURE -> "Destinația: viitorul. Anul două mii trei sute cincizeci."
+        TimeMachine.Era.LAB -> "Destinația: laboratorul. Ne întoarcem în atelierul mașinii timpului."
     } else when (era) {
         TimeMachine.Era.DINOSAURS -> "Destination: the age of dinosaurs. Sixty-six million years ago."
         TimeMachine.Era.ICE -> "Destination: the ice age. Twenty thousand years ago."
@@ -30,6 +31,7 @@ object TimeMachineScript {
         TimeMachine.Era.INTERWAR -> "Destination: between the wars. Bucharest in the year nineteen thirty."
         TimeMachine.Era.HOME -> "Destination: home. We are going back to our own time."
         TimeMachine.Era.FUTURE -> "Destination: the future. The year twenty-three fifty."
+        TimeMachine.Era.LAB -> "Destination: the laboratory. We are going back to the time machine's workshop."
     }
 
     /** What the narrator says when the world has come out of the light: where we are and what to look for. */
@@ -42,6 +44,7 @@ object TimeMachineScript {
         TimeMachine.Era.INTERWAR -> "Am ajuns în anul o mie nouă sute treizeci, la București, căruia i se spunea Micul Paris. Pe bulevarde trec tramvaie și primele automobile, iar ferestrele se aprind una câte una."
         TimeMachine.Era.HOME -> "Am ajuns acasă, în zilele noastre: un oraș mare, cu turnuri de sticlă, metrou și mii de lumini. Bine ați revenit, călători prin timp!"
         TimeMachine.Era.FUTURE -> "Am ajuns în viitor. Orașul e numai lumini, navele zboară printre turnuri, iar pe cer se vede inelul din jurul Pământului."
+        TimeMachine.Era.LAB -> "Bine ați venit în laboratorul mașinii timpului! Nimeni n-a construit încă o mașină a timpului adevărată, dar tot ce vedeți aici e știință adevărată. Haideți să vedem cum merge fiecare mecanism."
     } else when (era) {
         TimeMachine.Era.DINOSAURS -> "We have arrived! Welcome to the age of dinosaurs. Look across the lake: a herd of long-necked sauropods. And keep your eyes open, the tyrannosaur comes this way too."
         TimeMachine.Era.ICE -> "We have arrived in the ice age. It is winter all year here, and woolly mammoths walk along the lake with their great tusks."
@@ -51,6 +54,7 @@ object TimeMachineScript {
         TimeMachine.Era.INTERWAR -> "We have arrived in the year nineteen thirty, in Bucharest, which people called Little Paris. Trams and the first motor cars go along the boulevards, and the windows light up one by one."
         TimeMachine.Era.HOME -> "We are home, in our own time: a big city of glass towers, a metro and thousands of lights. Welcome back, time travellers!"
         TimeMachine.Era.FUTURE -> "We have arrived in the future. The city is all lights, craft fly between the towers, and the ring around the Earth crosses the sky."
+        TimeMachine.Era.LAB -> "Welcome to the time machine's laboratory! Nobody has built a real time machine yet, but everything you see here is real science. Let us see how each mechanism works."
     }
 
     fun count(n: Int, lang: String): String = if (ro(lang)) listOf("Unu!", "Doi!", "Trei!")[n - 1] else listOf("One!", "Two!", "Three!")[n - 1]
@@ -59,8 +63,8 @@ object TimeMachineScript {
         if (past) "Țineți-vă bine! Zburăm înapoi în timp." else "Țineți-vă bine! Zburăm înainte, spre viitor."
     } else if (past) "Hold on tight! We are flying back in time." else "Hold on tight! We are flying forward, into the future."
     fun reroute(era: TimeMachine.Era, lang: String) = (if (ro(lang)) "Schimbăm cursul. " else "Changing course. ") + destination(era, lang)
-    fun welcome(lang: String) = if (ro(lang)) "Bun venit la bordul mașinii timpului. Alegeți o destinație și pornim."
-        else "Welcome aboard the time machine. Choose a destination and off we go."
+    fun welcome(lang: String) = if (ro(lang)) "Bun venit în laboratorul mașinii timpului. Priviți mecanismele, apoi alegeți o destinație și pornim."
+        else "Welcome to the time machine's laboratory. Look at the mechanisms, then choose a destination and off we go."
 
     /**
      * What the long journey passes on its way (owner 2026-11-27: the long journey is minutes long):
@@ -96,6 +100,7 @@ object TimeMachineScript {
     fun lines(trip: TimeMachine.Trip, lang: String, nowYear: Int = TimeMachine.thisYear()): List<Line> {
         val to = TimeMachine.ERAS[trip.to]
         if (trip.still) return listOf(Line(1.5, welcome(lang), 6.0))
+        if (trip.walk) return listOf(Line(trip.arriveS + 1.4, arrival(to, lang), 8.0))
         if (trip.flying) return listOf(Line(0.2, reroute(to, lang), 1.5), Line(trip.arriveS + 1.4, arrival(to, lang), 8.0))
         val out = ArrayList<Line>()
         out += Line(0.25, destination(to, lang), 1.2)

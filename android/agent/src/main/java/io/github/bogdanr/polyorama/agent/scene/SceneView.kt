@@ -181,6 +181,8 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
             "solids" to 30,
             // ChromaDepth calibration (plan 3d-glasses v1): one slow hoop.
             "chroma" to 30,
+            // Prism: beads turning in depth; at 30 their turn steps visibly.
+            "prism" to 60,
             // The time machine: the tunnel and the counter move fast; 30 throughout.
             "timemachine" to 30)
         const val HOT_C = 82
@@ -203,6 +205,7 @@ internal fun labSceneDraw(ctx: Context, id: String): SceneDraw? = when (id) {
     "stereo" -> StereoDraw(ctx)
     "solids" -> SolidsDraw(ctx)
     "chroma" -> ChromaDraw(ctx)
+    "prism" -> PrismDraw()
     "timemachine" -> TimeMachineDraw(ctx)
     else -> null
 }
@@ -220,6 +223,7 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         "stereo" to StereoDraw(ctx),
         "solids" to SolidsDraw(ctx),
         "chroma" to ChromaDraw(ctx),
+        "prism" to PrismDraw(),
         "timemachine" to TimeMachineDraw(ctx),
     ) + io.github.bogdanr.polyorama.agent.adult.AdultDraw().let { a -> mapOf("embers" to a, "skin" to a, "crescendo" to a) } +
         io.github.bogdanr.polyorama.agent.video.VideoDraw(ctx).let { v -> mapOf("video" to v) }

@@ -57,7 +57,12 @@ class GlowBatch(private val max: Int) {
         count++
     }
 
-    fun draw(v: LineBatch.View) {
+    /**
+     * [over] = false: MAX blending, as [RectBatch]. [over] = true: each one painted over what is
+     * already there (premultiplied), so a near thing drawn after a far one hides it: the caller
+     * sorts far to near.
+     */
+    fun draw(v: LineBatch.View, over: Boolean = false) {
         if (count == 0 || prog == 0) return
         buf.flip()
         glUseProgram(prog)
@@ -68,8 +73,8 @@ class GlowBatch(private val max: Int) {
         glBufferData(GL_ARRAY_BUFFER, max * STRIDE, null, GL_STREAM_DRAW)
         glBufferSubData(GL_ARRAY_BUFFER, 0, count * STRIDE, buf)
         glEnable(GL_BLEND)
-        glBlendEquation(GL_MAX)
-        glBlendFunc(GL_ONE, GL_ONE)
+        if (over) { glBlendEquation(GL_FUNC_ADD); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA) }
+        else { glBlendEquation(GL_MAX); glBlendFunc(GL_ONE, GL_ONE) }
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, count)
         glBlendEquation(GL_FUNC_ADD)
         glDisable(GL_BLEND)

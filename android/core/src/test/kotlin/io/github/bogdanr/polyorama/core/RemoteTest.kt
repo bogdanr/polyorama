@@ -116,8 +116,8 @@ class NavTest {
         val back = press(s, Key.LEFT).state
         assertEquals(calm to 6, back.page to back.focusOn(calm))
         assertFalse(press(home, Key.LEFT).changed) // the very first item: nothing before it
-        // Discover's last item (Muse Live, after Sun, Moon, Archaeology, Anaglyph, the entity) goes on into Play (Pong, Stick Fight, Light painting), Play's into Party, Party's into Apps; Apps' last item (System) stops.
-        val lastDiscover = UiState(page = discover, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[discover] = 5 }, menu = true).sanitized(layout)
+        // Discover's last item (Muse Live, after Sun, Moon, Archaeology, Anaglyph, Prism, the entity) goes on into Play (Pong, Stick Fight, Light painting), Play's into Party, Party's into Apps; Apps' last item (System) stops.
+        val lastDiscover = UiState(page = discover, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[discover] = 6 }, menu = true).sanitized(layout)
         val instrument = press(lastDiscover, Key.RIGHT).state
         assertEquals(create to 0, instrument.let { it.page to it.focusOn(create) })
         // Create now holds two: the Instrument, then VMS-1 (plan VMS-1 v1), which goes on into Play

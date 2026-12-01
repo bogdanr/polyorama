@@ -2728,6 +2728,14 @@
     <string name="scene_solids">Anaglif</string>
     <string name="item_solids_hint">Forme în 3D, pentru ochelari roșu-albaștri</string>
     <string name="set_solids_shape">Formă</string>
+    <string name="scene_prism">Prismă</string>
+    <string name="item_prism_hint">Un roi de mărgele în jurul întregii camere, pentru ochelari ChromaDepth</string>
+    <string name="opt_swarm">Roi în jurul camerei</string>
+    <string name="opt_globe">Glob</string>
+    <string name="opt_helix">Spirală dublă</string>
+    <string name="opt_torus">Inel</string>
+    <string name="opt_galaxy">Galaxie</string>
+    <string name="opt_wave">Val</string>
     <string name="opt_tesseract">Cub cu patru dimensiuni</string>
     <string name="opt_pyramid">Piramidă</string>
     <string name="opt_dodecahedron">Douăsprezece pentagoane</string>
@@ -2763,12 +2771,18 @@
     <!-- Ochelari 3D (plan 3d-glasses v1): ambele calibrări în Setări, Cameră -->
     <string name="scene_chroma">Ochelari ChromaDepth</string>
     <string name="set_chroma_left">Ochiul stâng, mm</string>
+    <string name="set_chroma_red_light">Lumină roșie, %</string>
+    <string name="set_chroma_green_light">Lumină verde, %</string>
+    <string name="set_chroma_blue_light">Lumină albastră, %</string>
     <string name="set_chroma_right">Ochiul drept, mm</string>
     <string name="set_chroma_green">Verde, mm</string>
-    <string name="opt_chroma_ramp">Proba</string>
+    <string name="opt_chroma_pairs">Perechi de culori</string>
+    <string name="opt_chroma_bright">Luminozitate</string>
+    <string name="opt_chroma_edges">Margini</string>
+    <string name="opt_chroma_mix">Verde moale și stins</string>
+    <string name="opt_chroma_field">Verde pe fundal albastru</string>
+    <string name="opt_chroma_light">Lumina fiecărei culori</string>
     <string name="web_calibration_running">Rulează acum pe toți pereții. Alege o pagină:</string>
-    <string name="opt_chroma_soft">Margini moi</string>
-    <string name="opt_chroma_cloud">Nebuloasă</string>
     <string name="set_glasses_red_blue">Ochelari roșu-albaștri</string>
     <string name="set_glasses_red_blue_hint">Calibrare pe toți pereții: ce ochi are roșul, ce culori, cât de adânc</string>
     <string name="set_glasses_chroma">Ochelari ChromaDepth</string>
@@ -2797,6 +2811,9 @@
     <string name="cs_opt_glasses_other_80">80 %</string>
     <string name="cs_opt_glasses_other_100">100 %</string>
     <string name="cs_chroma_left">Deplasare ochiul stâng (mm)</string>
+    <string name="cs_chroma_red_light">Lumină roșie (%)</string>
+    <string name="cs_chroma_green_light">Lumină verde (%)</string>
+    <string name="cs_chroma_blue_light">Lumină albastră (%)</string>
     <string name="cs_chroma_right">Deplasare ochiul drept (mm)</string>
     <string name="cs_chroma_green">Deplasarea verdelui (mm)</string>
     <string name="sec_hint_chromadepth">Ochelari cu lentile transparente cu prisme, care transformă culoarea în adâncime: roșul vine în față, albastrul se duce în spate. Calibrarea măsoară cât de mult mută perechea ta culorile pentru fiecare ochi; scenele făcute pentru acești ochelari își iau culorile din aceste numere. Cât rulează calibrarea, o schimbare aici se vede imediat pe pereți.</string>
@@ -2804,6 +2821,9 @@
     <string name="note_chroma_green">La fel pentru verde, prin ochiul care mută albastrul mai mult: spune unde stă verdele între roșul din față și albastrul din spate. Măsurat pe pagina Verde</string>
     <string name="note_chroma_right">La fel pentru lentila dreaptă, măsurat pe pagina Ochiul drept</string>
     <string name="note_chroma_left">Cât mută lentila stângă albastrul în lateral față de roșu, în mm pe perete privit de la 2,5 m (minus: spre stânga). Calibrarea o măsoară pe pagina Ochiul stâng</string>
+    <string name="note_chroma_red_light">Cea mai multă lumină roșie pe care o dau scenele pentru acești ochelari, în procente: lentilele repetă o margine luminoasă în copii mai slabe, iar sub valoarea asta nu se mai văd. Coboar-o pe pagina Lumina fiecărei culori din calibrare până când discul și bara roșii nu mai au copii</string>
+    <string name="note_chroma_green_light">Cea mai multă lumină verde pe care o dau scenele pentru acești ochelari, în procente: lentilele repetă o margine luminoasă în copii mai slabe, iar sub valoarea asta nu se mai văd. Coboar-o pe pagina Lumina fiecărei culori din calibrare până când discul și bara verzi nu mai au copii</string>
+    <string name="note_chroma_blue_light">Cea mai multă lumină albastră pe care o dau scenele pentru acești ochelari, în procente: lentilele repetă o margine luminoasă în copii mai slabe, iar sub valoarea asta nu se mai văd. Coboar-o pe pagina Lumina fiecărei culori din calibrare până când discul și bara albastre nu mai au copii</string>
     <string name="note_glasses_other">Coboar-o dacă cealaltă imagine se vede slab prin lentila roșie</string>
     <string name="note_glasses_red">Coboar-o dacă imaginea roșie se vede slab prin cealaltă lentilă</string>
     <string name="note_glasses_colour">Culoarea lentilei care nu e roșie</string>
@@ -2822,6 +2842,14 @@
     <string name="opt_tm_interwar">Interbelic</string>
     <string name="opt_tm_home">Acasă</string>
     <string name="opt_tm_future">Viitorul</string>
+    <string name="opt_tm_lab">Laborator</string>
+    <string name="set_timemachine_mechanism">Mecanism</string>
+    <string name="opt_tm_tour">Tur ghidat</string>
+    <string name="opt_tm_clock">Ceasornic</string>
+    <string name="opt_tm_power">Generator</string>
+    <string name="opt_tm_atomic">Ceas atomic</string>
+    <string name="opt_tm_dating">Vârsta lucrurilor</string>
+    <string name="opt_tm_gyro">Giroscop</string>
     <string name="opt_tm_short">Scurt</string>
     <string name="opt_tm_long">Lung</string>
 </resources>

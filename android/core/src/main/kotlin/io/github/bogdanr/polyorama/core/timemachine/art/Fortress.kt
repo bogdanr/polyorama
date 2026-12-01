@@ -20,11 +20,28 @@ object Fortress {
     private const val ROOF_SHADE = 0xFF6E2618.toInt()
     private const val TILE_GOLD = 0xFFE8B850.toInt()
     private const val WINDOW = 0xFF2A1E18.toInt()
-    private const val LAMP = 0xFFFFD27A.toInt()
-    private const val BANNER = 0xFFC8302A.toInt()
+
+    /**
+     * Where the castle's living things are (2026-12-01: its banners fly and its windows waver, as
+     * puppets: [CastleLife]), in the castle's own units (1 = its width) from the middle of its foot,
+     * y up: the top of every banner's pole (x, y, the banner's length), every window (x of its middle, y of its sill,
+     * width, height, 1 = arched, 1 = lit most of the evening), the gate (x, y of its sill, width,
+     * height), the torches (x, y).
+     */
+    class Plan {
+        val flags = ArrayList<FloatArray>()
+        val windows = ArrayList<FloatArray>()
+        var gate = FloatArray(4)
+        val torches = ArrayList<FloatArray>()
+    }
+
+    /** The castle's [Plan]: the painting walked through once with nothing painted. */
+    val plan: Plan by lazy { Plan().also { paint(Blank, Dice(621, 1, 1), 0f, 0f, 1f, it) } }
+    /** Every banner is this long (castle units): long enough to be seen flying from across the room. */
+    private const val FLAG = 0.085f
 
     /** A round tower: a cylinder [w] wide from [base] up [h], a ring of battlements or a cone of a roof [roof] tall. */
-    private fun round(p: Painter, d: Dice, x: Float, base: Float, w: Float, h: Float, roof: Float, flag: Boolean, lit: Double) {
+    private fun round(p: Painter, d: Dice, x: Float, base: Float, w: Float, h: Float, roof: Float, flag: Boolean, lit: Double, plan: Plan?) {
         val top = base - h
         val body = Shape().moveTo(x - w / 2, base).lineTo(x - w / 2, top).lineTo(x + w / 2, top).lineTo(x + w / 2, base)
             .quadTo(x, base + w * 0.12f, x - w / 2, base).close()
@@ -54,7 +71,9 @@ object Fortress {
             val ww = w * 0.13f; val wh = ww * 2.1f
             val on = d.chance(lit)
             val win = Shape().moveTo(x - ww / 2, wy + wh).lineTo(x - ww / 2, wy + ww / 2).quadTo(x - ww / 2, wy, x, wy).quadTo(x + ww / 2, wy, x + ww / 2, wy + ww / 2).lineTo(x + ww / 2, wy + wh).close()
-            if (on) p.lights { p.fill(win, Ink.Solid(LAMP)) } else p.fill(win, Ink.Solid(WINDOW))
+            // dark glass: the candle behind it is CastleLife's, so that it can waver and go out
+            p.fill(win, Ink.Solid(WINDOW))
+            plan?.windows?.add(floatArrayOf(x, -(wy + wh), ww, wh, 1f, if (on) 1f else 0f))
             p.stroke(Shape().moveTo(x - ww / 2 - 1, wy + wh).lineTo(x + ww / 2 + 1, wy + wh), Ink.Solid(STONE_LIT), maxOf(1f, w * 0.02f))
         }
         // a corbelled gallery, then the roof or the battlements
@@ -67,12 +86,12 @@ object Fortress {
             for (k in 0 until 7) { val bx = x - gal / 2 + gal * (k + 0.5f) / 7; p.fill(Shape().ellipse(bx, top - galH * 0.35f, gal * 0.03f, galH * 0.22f), Ink.Solid(WINDOW)) }
         }
         val rtop = top - galH
-        if (roof > 0) cone(p, d, x, rtop, gal * 1.04f, roof, flag)
-        else crenels(p, x - gal / 2, rtop, gal, w * 0.12f, flag)
+        if (roof > 0) cone(p, d, x, rtop, gal * 1.04f, roof, flag, plan)
+        else crenels(p, x - gal / 2, rtop, gal, w * 0.12f, flag, plan)
     }
 
     /** A steep cone of glazed tiles over [x], its eaves [w] wide at [base], [h] tall, a spire and maybe a banner. */
-    private fun cone(p: Painter, d: Dice, x: Float, base: Float, w: Float, h: Float, flag: Boolean) {
+    private fun cone(p: Painter, d: Dice, x: Float, base: Float, w: Float, h: Float, flag: Boolean, plan: Plan?) {
         val tip = base - h
         val sh = Shape().moveTo(x - w / 2 - w * 0.05f, base + w * 0.04f).quadTo(x - w * 0.22f, base - h * 0.45f, x, tip)
             .quadTo(x + w * 0.22f, base - h * 0.45f, x + w / 2 + w * 0.05f, base + w * 0.04f).quadTo(x, base + w * 0.12f, x - w / 2 - w * 0.05f, base + w * 0.04f).close()
@@ -96,22 +115,19 @@ object Fortress {
             }
         }
         // the spire, its ball, a banner on the tallest
-        p.stroke(Shape().moveTo(x, tip).lineTo(x, tip - h * 0.16f), Ink.Solid(0xFF3A3028.toInt()), maxOf(1f, w * 0.03f))
+        p.stroke(Shape().moveTo(x, tip).lineTo(x, tip - h * 0.20f), Ink.Solid(0xFF3A3028.toInt()), maxOf(1f, w * 0.03f))
         p.fill(Shape().ellipse(x, tip - h * 0.05f, w * 0.035f, w * 0.035f), Ink.Solid(TILE_GOLD))
-        if (flag) banner(p, x, tip - h * 0.16f, h * 0.22f, d)
+        if (flag) banner(x, tip - h * 0.20f, d, plan)
     }
 
-    private fun banner(p: Painter, x: Float, top: Float, len: Float, d: Dice) {
-        val wave = d.range(0.6, 1.0).toFloat()
-        val sh = Shape().moveTo(x, top).quadTo(x + len * 0.5f, top - len * 0.08f * wave, x + len, top + len * 0.06f)
-            .lineTo(x + len * 0.86f, top + len * 0.14f).lineTo(x + len, top + len * 0.22f)
-            .quadTo(x + len * 0.5f, top + len * 0.20f * wave + len * 0.1f, x, top + len * 0.28f).close()
-        p.fill(sh, Ink.Linear(x, 0f, x + len, 0f, intArrayOf(BANNER, 0xFFE84A3A.toInt(), 0xFF8A1E18.toInt()), floatArrayOf(0f, 0.5f, 1f)))
-        p.fill(Shape().polygon(x, top + len * 0.10f, x + len * 0.7f, top + len * 0.11f, x + len * 0.7f, top + len * 0.15f, x, top + len * 0.17f), Ink.Solid(TILE_GOLD))
+    /** A banner flies from the pole's top at ([x], [top]): the cloth itself is [CastleLife]'s, here is only where. */
+    private fun banner(x: Float, top: Float, d: Dice, plan: Plan?) {
+        d.range(0.6, 1.0)                                   // (the painted banner's wave: the dice go on as they did)
+        plan?.flags?.add(floatArrayOf(x, -top, FLAG))
     }
 
     /** Battlements along [w] px from [x] at [y]: merlons [m] px. */
-    private fun crenels(p: Painter, x: Float, y: Float, w: Float, m: Float, flag: Boolean) {
+    private fun crenels(p: Painter, x: Float, y: Float, w: Float, m: Float, flag: Boolean, plan: Plan? = null) {
         val n = maxOf(2, (w / (m * 1.8f)).toInt())
         val step = w / n
         for (k in 0 until n) {
@@ -119,8 +135,8 @@ object Fortress {
             val sh = Shape().polygon(mx, y + 1, mx, y - m, mx + step * 0.6f, y - m, mx + step * 0.6f, y + 1)
             p.fill(sh, Ink.Linear(mx, 0f, mx + step * 0.6f, 0f, intArrayOf(STONE_LIT, STONE_SHADE), floatArrayOf(0.2f, 1f)))
         }
-        if (flag) banner(p, x + w / 2, y - m - w * 0.5f, w * 0.45f, Dice(3, 3, 3))
-        if (flag) p.stroke(Shape().moveTo(x + w / 2, y - m).lineTo(x + w / 2, y - m - w * 0.5f), Ink.Solid(0xFF3A3028.toInt()), maxOf(1f, w * 0.03f))
+        if (flag) banner(x + w / 2, y - m - w * 0.62f, Dice(3, 3, 3), plan)
+        if (flag) p.stroke(Shape().moveTo(x + w / 2, y - m).lineTo(x + w / 2, y - m - w * 0.62f), Ink.Solid(0xFF3A3028.toInt()), maxOf(1f, w * 0.03f))
     }
 
     /** A flat curtain wall from [x0] to [x1], [h] tall from [base], with its walkway's battlements; [front] = in sun. */
@@ -146,7 +162,7 @@ object Fortress {
     }
 
     /** A square tower with a roof shaped like a pyramid, [w] wide. */
-    private fun square(p: Painter, d: Dice, x: Float, base: Float, w: Float, h: Float, roof: Float, flag: Boolean) {
+    private fun square(p: Painter, d: Dice, x: Float, base: Float, w: Float, h: Float, roof: Float, flag: Boolean, plan: Plan?) {
         val top = base - h
         val left = Shape().polygon(x - w / 2, base, x - w / 2, top, x + w * 0.12f, top, x + w * 0.12f, base)
         val right = Shape().polygon(x + w * 0.12f, base, x + w * 0.12f, top, x + w / 2, top, x + w / 2, base)
@@ -161,7 +177,8 @@ object Fortress {
                 val wy = top + h * (0.15f + 0.27f * k); val ww = w * 0.12f
                 val on = d.chance(0.55)
                 val win = Shape().polygon(x - w * 0.22f, wy, x - w * 0.22f + ww, wy, x - w * 0.22f + ww, wy + ww * 1.8f, x - w * 0.22f, wy + ww * 1.8f)
-                if (on) p.lights { p.fill(win, Ink.Solid(LAMP)) } else p.fill(win, Ink.Solid(WINDOW))
+                p.fill(win, Ink.Solid(WINDOW))
+                plan?.windows?.add(floatArrayOf(x - w * 0.22f + ww / 2, -(wy + ww * 1.8f), ww, ww * 1.8f, 0f, if (on) 1f else 0f))
             }
         }
         // the roof: a lit face and a shaded one
@@ -174,8 +191,8 @@ object Fortress {
             val rows = (roof / maxOf(2.5f, w * 0.06f)).toInt().coerceIn(5, 40)
             for (k in 1 until rows) { val y = tip + roof * k / rows; p.stroke(Shape().moveTo(x - w, y).lineTo(x + w, y), Ink.Solid(0x40300C06), maxOf(0.5f, w * 0.01f)) }
         }
-        p.stroke(Shape().moveTo(x + w * 0.12f, tip).lineTo(x + w * 0.12f, tip - roof * 0.15f), Ink.Solid(0xFF3A3028.toInt()), maxOf(1f, w * 0.03f))
-        if (flag) banner(p, x + w * 0.12f, tip - roof * 0.15f, roof * 0.25f, d)
+        p.stroke(Shape().moveTo(x + w * 0.12f, tip).lineTo(x + w * 0.12f, tip - roof * 0.22f), Ink.Solid(0xFF3A3028.toInt()), maxOf(1f, w * 0.03f))
+        if (flag) banner(x + w * 0.12f, tip - roof * 0.22f, d, plan)
     }
 
     /** The bridge on tall piers from the left up to the gate: arches, its parapet lit. */
@@ -200,7 +217,7 @@ object Fortress {
     }
 
     /** The whole castle: [u] px wide, its foot's middle at ([cx], [gy]); [d] decides its windows. */
-    fun paint(p: Painter, d: Dice, cx: Float, gy: Float, u: Float) {
+    fun paint(p: Painter, d: Dice, cx: Float, gy: Float, u: Float, plan: Plan? = null) {
         // the crag it stands on: grey rock in broken faces, lit on the left, its foot lost in the hill's grass
         val rock = Shape().moveTo(cx - u * 0.52f, gy + u * 0.20f).lineTo(cx - u * 0.50f, gy + u * 0.08f).lineTo(cx - u * 0.44f, gy + u * 0.03f)
             .lineTo(cx - u * 0.45f, gy - u * 0.04f).lineTo(cx - u * 0.38f, gy - u * 0.10f).lineTo(cx + u * 0.36f, gy - u * 0.11f)
@@ -226,28 +243,38 @@ object Fortress {
         val base = gy - u * 0.08f
         // behind: the far curtain wall and its towers
         wall(p, d, cx - u * 0.30f, cx + u * 0.30f, base, u * 0.30f, false)
-        round(p, d, cx - u * 0.10f, base - u * 0.20f, u * 0.075f, u * 0.25f, u * 0.20f, true, 0.3)
-        square(p, d, cx + u * 0.16f, base - u * 0.16f, u * 0.10f, u * 0.28f, u * 0.17f, false)
+        round(p, d, cx - u * 0.10f, base - u * 0.20f, u * 0.075f, u * 0.25f, u * 0.20f, true, 0.3, plan)
+        square(p, d, cx + u * 0.16f, base - u * 0.16f, u * 0.10f, u * 0.28f, u * 0.17f, false, plan)
         // the keep: tall, square, the banner highest of all
-        square(p, d, cx + u * 0.02f, base, u * 0.16f, u * 0.62f, u * 0.24f, true)
+        square(p, d, cx + u * 0.02f, base, u * 0.16f, u * 0.62f, u * 0.24f, true, plan)
         // the front: a lower wall between two round towers, the gate tower
         wall(p, d, cx - u * 0.36f, cx + u * 0.34f, base, u * 0.18f, true)
-        round(p, d, cx - u * 0.36f, base, u * 0.12f, u * 0.36f, u * 0.26f, true, 0.4)
-        round(p, d, cx + u * 0.34f, base, u * 0.13f, u * 0.32f, u * 0.24f, false, 0.4)
-        round(p, d, cx - u * 0.16f, base, u * 0.10f, u * 0.44f, u * 0.30f, true, 0.5)
-        round(p, d, cx + u * 0.18f, base, u * 0.09f, u * 0.27f, 0f, true, 0.3)
+        round(p, d, cx - u * 0.36f, base, u * 0.12f, u * 0.36f, u * 0.26f, true, 0.4, plan)
+        round(p, d, cx + u * 0.34f, base, u * 0.13f, u * 0.32f, u * 0.24f, false, 0.4, plan)
+        round(p, d, cx - u * 0.16f, base, u * 0.10f, u * 0.44f, u * 0.30f, true, 0.5, plan)
+        round(p, d, cx + u * 0.18f, base, u * 0.09f, u * 0.27f, 0f, true, 0.3, plan)
         // the gate: a pointed arch with its portcullis
         val gw = u * 0.07f; val gh = u * 0.11f; val gx = cx - u * 0.02f
         val gate = Shape().moveTo(gx - gw / 2, base).lineTo(gx - gw / 2, base - gh * 0.6f).quadTo(gx - gw / 2, base - gh, gx, base - gh)
             .quadTo(gx + gw / 2, base - gh, gx + gw / 2, base - gh * 0.6f).lineTo(gx + gw / 2, base).close()
         // the courtyard's torches behind the portcullis
-        p.lights { p.fill(gate, Ink.Linear(0f, base - gh, 0f, base, intArrayOf(0xFF5A2A08.toInt(), 0xFFE08A30.toInt()), floatArrayOf(0f, 1f))) }
+        // (their steady part; what flickers of it is CastleLife's)
+        p.lights { p.fill(gate, Ink.Linear(0f, base - gh, 0f, base, intArrayOf(0xFF2E1604.toInt(), 0xFF8A5218.toInt()), floatArrayOf(0f, 1f))) }
+        plan?.let {
+            it.gate = floatArrayOf(gx, -base, gw, gh)
+            it.torches += floatArrayOf(gx - gw * 0.95f, -(base - gh * 0.80f))
+            it.torches += floatArrayOf(gx + gw * 0.95f, -(base - gh * 0.80f))
+            // ... and two on the bridge's parapet
+            val parapet = base - gh * 0.02f - (gy + u * 0.34f - (base - gh * 0.02f)) * 0.05f
+            it.torches += floatArrayOf(cx - u * 0.62f, -parapet)
+            it.torches += floatArrayOf(cx - u * 0.34f, -parapet)
+        }
         p.clip(gate) {
             for (k in 1 until 5) p.stroke(Shape().moveTo(gx - gw / 2 + gw * k / 5, base - gh).lineTo(gx - gw / 2 + gw * k / 5, base), Ink.Solid(0xFF5A4A3A.toInt()), maxOf(0.8f, gw * 0.05f))
             for (k in 1 until 6) p.stroke(Shape().moveTo(gx - gw, base - gh * k / 6).lineTo(gx + gw, base - gh * k / 6), Ink.Solid(0xFF5A4A3A.toInt()), maxOf(0.8f, gw * 0.04f))
         }
         // the bridge on tall piers from the gate across the gorge to a gate tower on the hillside
         bridge(p, cx - u * 0.80f, gx - gw / 2, base - gh * 0.02f, gy + u * 0.34f, 4)
-        round(p, d, cx - u * 0.82f, gy + u * 0.34f, u * 0.10f, u * 0.40f, u * 0.20f, false, 0.3)
+        round(p, d, cx - u * 0.82f, gy + u * 0.34f, u * 0.10f, u * 0.40f, u * 0.20f, false, 0.3, plan)
     }
 }

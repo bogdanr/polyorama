@@ -63,4 +63,6 @@ private class NightPainter(private val base: Painter, private val night: Night) 
         lit++
         try { draw() } finally { lit-- }
     }
+    override val lang get() = base.lang
+    override fun text(s: String, x: Float, y: Float, size: Float, ink: Ink, align: Int, bold: Boolean) = base.text(s, x, y, size, ink(ink), align, bold)
 }

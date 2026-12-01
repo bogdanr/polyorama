@@ -10,35 +10,41 @@ import io.github.bogdanr.polyorama.core.stereo.Chroma
 import io.github.bogdanr.polyorama.core.stereo.Stereo
 
 /**
- * ChromaDepth glasses (plan 3d-glasses v1): their lenses bend red light more than blue, the two
- * eyes in opposite directions, so a single picture has depth by its colours: red floats in front,
- * blue sinks behind. Nothing is drawn twice; every page is plain colour on black, with no words
- * (owner 2026-11-28: the text was "extremely tiring to read" through the glasses).
+ * The calibration of ChromaDepth glasses (plan 3d-glasses v1): what this pair can and cannot do on
+ * these projectors, so scenes are drawn within it (owner 2026-11-28: "Vreau să faci un ecran de
+ * calibrare cu care să aflăm clar care sunt limitele ochelarilor").
  *
- * What the owner found in the room (2026-11-28): each lens moves blue about 4 mm against red on
- * the wall from 2.5 m, and its film acts as a diffraction grating: a sharp edge comes as a row of
- * up to 7 fainter copies. So pages "soft" and "cloud" look for how to draw for these glasses: soft
- * edges wider than the copies' spacing, so the copies run together into one blur.
+ * Their lenses bend red more than blue, the two eyes in opposite directions: one picture gets
+ * depth by its colours. Their film also repeats every edge sideways in fainter copies. Every page
+ * is a grid read by row and column; no words on the wall (they fray into copies).
  *
- * Pages: "order" (which way round), "soft" (the same target at four softnesses, full and dim),
- * "cloud" (a nebula of soft sparks flying out of the wall, coloured by depth), "left", "right",
- * "green" (one eye at a time, a blue line moved under a red one until they stand in one line:
- * the room's [Chroma] values), "ramp" (colours from far to near).
+ * - "pairs": a disc of one colour inside a ring of another, eight pairs. Which disc floats in
+ *   front, which sinks, which stays flat: which lights have a depth of their own, and mixes.
+ * - "bright": a sharp disc in red, green and blue (rows) at six brightnesses (columns, bright to
+ *   dim): where the copies stop being seen.
+ * - "edges": the same at full light with softer and softer edges: where the copies run together.
+ * - "mix": green only (it doubles most), rows a little softness ([MIX_FEATHERS]), columns the
+ *   brightnesses of "bright": whether a soft edge lets a light stay brighter before its copies go.
+ * - "field": green only, sharp, columns the same brightnesses, each row on a faint blue background
+ *   ([FIELDS]; blue sits farthest): whether a dim far field hides the copies instead of a dim picture.
+ * - "light": red, green and blue each as a sharp disc and bar at the most light the room's settings
+ *   give it ([Chroma.Light]): a slider is lowered until its colour shows no copies.
+ * - "left", "right", "green": one eye at a time, a line moved under a red one until they stand in
+ *   one line: how far each lens moves blue (and green) against red, the room's [Chroma] values.
  *
  * A shift is in millimetres on the wall seen from [Stereo.VIEW_CM], turned into this picture's
  * pixels from its measured width ([SceneHost.pictureWidthCm]).
  */
 class ChromaDraw(@Suppress("unused") private val ctx: Context) : SceneDraw {
     private val rects = RectBatch(64)
-    private val lines = LineBatch(HOOP_SEGMENTS + 8)
-    private val glows = GlowBatch(SPARKS + CLOUDS + 32)
+    private val glows = GlowBatch(32)
     private val view = LineBatch.View()
     private var fails = 0
 
-    override fun created() { rects.created(); lines.created(); glows.created() }
+    override fun created() { rects.created(); glows.created() }
 
     override fun draw(s: SceneSnap, tS: Double, w: Int, h: Int): Int = try {
-        val n = frame(s, tS, w, h)
+        val n = frame(s, w, h)
         fails = 0
         n
     } catch (t: Throwable) {
@@ -47,7 +53,7 @@ class ChromaDraw(@Suppress("unused") private val ctx: Context) : SceneDraw {
         0
     }
 
-    private fun frame(s: SceneSnap, tS: Double, w: Int, h: Int): Int {
+    private fun frame(s: SceneSnap, w: Int, h: Int): Int {
         val def = s.def ?: return 0
         val p = def.normalize(s.params)
         view.fit(w, h, Design.W, Design.H)
@@ -60,86 +66,90 @@ class ChromaDraw(@Suppress("unused") private val ctx: Context) : SceneDraw {
         val measured = SceneHost.current.pictureWidthCm()
         val pxPerMm = Design.W / (if (measured > 0) measured else Stereo.DEFAULT_WIDTH_CM) / 10f
         return when (def.option(p, "page")) {
-            "soft" -> soft(lens)
-            "cloud" -> cloud(lens, tS)
+            "bright" -> bright()
+            "edges" -> edges()
+            "mix" -> mix()
+            "field" -> field()
+            "light" -> light(Chroma.Light(
+                pc(def.option(p, "red_light"), Chroma.DEFAULT_RED_LIGHT),
+                pc(def.option(p, "green_light"), Chroma.DEFAULT_GREEN_LIGHT),
+                pc(def.option(p, "blue_light"), Chroma.DEFAULT_BLUE_LIGHT)))
             "left" -> align(lens.leftMm * pxPerMm, BLUE)
             "right" -> align(lens.rightMm * pxPerMm, BLUE)
             "green" -> align(lens.greenMm * pxPerMm, GREEN)
-            "ramp" -> ramp(lens, tS)
-            else -> order()
+            else -> pairs()
         }
     }
 
-    /**
-     * Page "order": a red disc inside a green ring inside a blue ring, all on the wall. With the
-     * glasses the right way round the disc comes forward and the blue ring sinks back, like
-     * looking into a funnel; the other way round it is a cone pointing away.
-     */
-    private fun order(): Int {
-        val cx = Design.W / 2
+    /** Page "pairs": [PAIRS], two rows of four, each a disc inside a ring with a black gap between. */
+    private fun pairs(): Int {
+        val cellW = Design.W / 4
         rects.begin()
-        rects.ring(cx, ORDER_Y, ORDER_BLUE, ORDER_STROKE, BLUE)
-        rects.ring(cx, ORDER_Y, ORDER_GREEN, ORDER_STROKE, GREEN)
-        rects.disc(cx, ORDER_Y, ORDER_RED, RED)
+        for ((k, pair) in PAIRS.withIndex()) {
+            val cx = cellW * (k % 4 + 0.5f)
+            val cy = Design.H / 4 * (1 + 2 * (k / 4))
+            rects.ring(cx, cy, PAIR_RING, PAIR_STROKE, pair.second)
+            rects.disc(cx, cy, PAIR_DISC, pair.first)
+        }
         rects.draw(view)
         return rects.count
     }
 
-    /**
-     * Page "soft": the order target eight times. Left to right its edges get softer ([FEATHERS]);
-     * the top row is at full light, the bottom row at [DIM]. The one that looks single and deep
-     * through the glasses says how every scene for them should be drawn.
-     */
-    private fun soft(lens: Chroma.Lens): Int {
-        val g = lens.greenPlace
-        val cellW = Design.W / FEATHERS.size
+    /** Page "bright": rows red, green, blue; columns [LEVELS] of full light, sharp edges. */
+    private fun bright(): Int {
+        rects.begin()
+        grid { row, col, cx, cy -> rects.disc(cx, cy, GRID_DISC, dim(LIGHTS[row], LEVELS[col])) }
+        rects.draw(view)
+        return rects.count
+    }
+
+    /** Page "edges": rows red, green, blue at full light; columns [FEATHERS] of edge softness. */
+    private fun edges(): Int {
         glows.begin()
-        for (row in 0..1) {
-            val cy = Design.H / 4 * (1 + 2 * row)
-            val a = if (row == 0) 1f else DIM
-            for ((i, f) in FEATHERS.withIndex()) {
-                val cx = cellW * (i + 0.5f)
-                glows.glow(cx, cy, SOFT_BLUE, f, dim(Chroma.argb(0.0, g), a), SOFT_STROKE)
-                glows.glow(cx, cy, SOFT_GREEN, f, dim(Chroma.argb(g, g), a), SOFT_STROKE)
-                glows.glow(cx, cy, SOFT_RED, f, dim(Chroma.argb(1.0, g), a))
-            }
-        }
+        grid { row, col, cx, cy -> glows.glow(cx, cy, GRID_DISC, FEATHERS[col], LIGHTS[row]) }
         glows.draw(view)
         return glows.count
     }
 
-    /**
-     * Page "cloud": what the glasses are for. Soft sparks are born far behind the wall (blue), fly
-     * out through green and cross into the room red, spreading as they come, over a few big faint
-     * blue and green clouds deep behind. Without the glasses: a coloured starfield.
-     */
-    private fun cloud(lens: Chroma.Lens, tS: Double): Int {
-        val g = lens.greenPlace
-        val cx = Design.W / 2
-        val cy = Design.H / 2
+    /** Page "mix": green; rows [MIX_FEATHERS] of edge softness; columns [LEVELS] of full light. */
+    private fun mix(): Int {
         glows.begin()
-        for (k in 0 until CLOUDS) {
-            val drift = ((tS / CLOUD_DRIFT_S + k * 0.37) % 1.0).toFloat()
-            val x = (hash(k, 1) * 1.2f - 0.1f) * Design.W + (drift - 0.5f) * 120f
-            val y = (hash(k, 2) * 0.8f + 0.1f) * Design.H
-            val depth = if (k % 3 == 0) g * 0.6 else 0.0
-            glows.glow(x, y, CLOUD_R, CLOUD_FEATHER, dim(Chroma.argb(depth, g), CLOUD_LIGHT))
-        }
-        for (k in 0 until SPARKS) {
-            // 0 = far behind the wall, 1 = in the room
-            val z = (tS / SPARK_FLIGHT_S + hash(k, 3)) % 1.0
-            val spread = (0.25 + 1.1 * z * z).toFloat()
-            val ang = hash(k, 4) * 2 * Math.PI
-            val rad = 0.15f + 0.85f * hash(k, 5)
-            val x = cx + (Math.cos(ang) * rad).toFloat() * Design.W * 0.55f * spread
-            val y = cy + (Math.sin(ang) * rad).toFloat() * Design.H * 0.55f * spread
-            val r = SPARK_R * (0.8f + 1.4f * z.toFloat())
-            // fades in at the far end, out as it leaves
-            val light = (minOf(z * 25.0, 1.0) * minOf((1.0 - z) * 8.0, 1.0)).toFloat()
-            glows.glow(x, y, r, r * SPARK_SOFT, dim(Chroma.argb(z, g), light))
-        }
+        grid { row, col, cx, cy -> glows.glow(cx, cy, GRID_DISC, MIX_FEATHERS[row], dim(GREEN, LEVELS[col])) }
         glows.draw(view)
         return glows.count
+    }
+
+    /** Page "field": green, sharp; each row on a band of blue at [FIELDS]; columns [LEVELS]. */
+    private fun field(): Int {
+        val bandH = Design.H / FIELDS.size
+        rects.begin()
+        for ((row, a) in FIELDS.withIndex()) rects.rect(0f, bandH * row, Design.W, bandH, 0f, dim(BLUE, a))
+        // MAX blending: a disc keeps its green and takes the band's faint blue, as it would in a scene
+        grid { _, col, cx, cy -> rects.disc(cx, cy, GRID_DISC, dim(GREEN, LEVELS[col])) }
+        rects.draw(view)
+        return rects.count
+    }
+
+    /** Page "light": a column each for red, green, blue: a sharp disc over a sharp bar, at [light]. */
+    private fun light(light: Chroma.Light): Int {
+        val colW = Design.W / LIGHTS.size
+        rects.begin()
+        for ((k, c) in LIGHTS.withIndex()) {
+            val cx = colW * (k + 0.5f)
+            val argb = light.argb(c)
+            rects.disc(cx, LIGHT_DISC_Y, LIGHT_DISC, argb)
+            rects.rect(cx - LIGHT_BAR_W / 2, LIGHT_BAR_TOP, LIGHT_BAR_W, LIGHT_BAR_H, 0f, argb)
+        }
+        rects.draw(view)
+        return rects.count
+    }
+
+    /** Three rows of six cells over the frame. */
+    private inline fun grid(cell: (row: Int, col: Int, cx: Float, cy: Float) -> Unit) {
+        val cellW = Design.W / GRID_COLS
+        val cellH = Design.H / LIGHTS.size
+        for (row in LIGHTS.indices) for (col in 0 until GRID_COLS)
+            cell(row, col, cellW * (col + 0.5f), cellH * (row + 0.5f))
     }
 
     /**
@@ -157,39 +167,46 @@ class ChromaDraw(@Suppress("unused") private val ctx: Context) : SceneDraw {
         return rects.count
     }
 
-    /**
-     * Page "ramp", the proof: seven discs in the colours of seven even steps from far to near, and
-     * a hoop turning about its upright axis, every bit of it in the colour of its depth. With good
-     * numbers the discs are a flight of even steps and the hoop is round all the way.
-     */
-    private fun ramp(lens: Chroma.Lens, tS: Double): Int {
-        val g = lens.greenPlace
-        val cx = Design.W / 2
-        rects.begin()
-        for (i in 0 until STEPS)
-            rects.disc(STEP_X0 + i * (Design.W - 2 * STEP_X0) / (STEPS - 1), STEP_Y, STEP_R, Chroma.argb(i / (STEPS - 1.0), g))
-        rects.draw(view)
-        val turn = 2 * Math.PI * tS / HOOP_TURN_S
-        lines.begin()
-        var ax = 0f; var ay = 0f; var az = 0.0
-        for (k in 0..HOOP_SEGMENTS) {
-            val a = 2 * Math.PI * k / HOOP_SEGMENTS
-            val x = cx + (HOOP_R * Math.cos(a) * Math.cos(turn)).toFloat()
-            val y = HOOP_Y - (HOOP_R * Math.sin(a)).toFloat()
-            // towards the viewer is +1, away is -1
-            val z = Math.cos(a) * Math.sin(turn)
-            if (k > 0) lines.seg(ax, ay, 0f, x, y, 0f, HOOP_LINE, Chroma.argb(0.5 + 0.25 * (az + z), g))
-            ax = x; ay = y; az = z
-        }
-        lines.draw(view)
-        return rects.count + lines.count
-    }
-
     companion object {
         // The projector's own three lights, each alone: the only colours with one depth each.
         val RED = Color.rgb(255, 0, 0)
         val GREEN = Color.rgb(0, 255, 0)
         val BLUE = Color.rgb(0, 0, 255)
+        val YELLOW = Color.rgb(255, 255, 0)
+        val CYAN = Color.rgb(0, 255, 255)
+
+        /** Disc and ring of each cell of page "pairs", left to right, top row then bottom row. */
+        val PAIRS = listOf(
+            RED to BLUE, RED to GREEN, GREEN to BLUE, YELLOW to BLUE,
+            BLUE to RED, GREEN to RED, BLUE to GREEN, CYAN to RED,
+        )
+        const val PAIR_RING = 110f
+        const val PAIR_STROKE = 36f
+        const val PAIR_DISC = 52f
+
+        /** Rows of pages "bright" and "edges". */
+        val LIGHTS = listOf(RED, GREEN, BLUE)
+        const val GRID_COLS = 6
+        const val GRID_DISC = 45f
+        /** Columns of page "bright": part of full light. */
+        val LEVELS = floatArrayOf(1f, 0.7f, 0.5f, 0.35f, 0.25f, 0.15f)
+        /** Columns of page "edges": soft edge, design px (the picture is 1280 wide). */
+        val FEATHERS = floatArrayOf(0f, 4f, 8f, 14f, 24f, 40f)
+
+        /** Rows of page "mix": soft edge, design px (below "edges"' merging point for green). */
+        val MIX_FEATHERS = floatArrayOf(0f, 4f, 8f)
+        /** Rows of page "field": part of full blue under the discs. */
+        val FIELDS = floatArrayOf(0.05f, 0.1f, 0.2f)
+
+        // page "light"
+        const val LIGHT_DISC = 90f
+        const val LIGHT_DISC_Y = 200f
+        const val LIGHT_BAR_W = 24f
+        const val LIGHT_BAR_TOP = 350f
+        const val LIGHT_BAR_H = 280f
+
+        /** A strip value in percent as 0..1, [d] when it is not a number. */
+        fun pc(v: String, d: Int): Float = (v.toIntOrNull() ?: d).coerceIn(0, 100) / 100f
 
         /** [argb] at [a] of its light (0..1). */
         fun dim(argb: Int, a: Float): Int {
@@ -197,58 +214,10 @@ class ChromaDraw(@Suppress("unused") private val ctx: Context) : SceneDraw {
             return Color.rgb(Math.round(Color.red(argb) * k), Math.round(Color.green(argb) * k), Math.round(Color.blue(argb) * k))
         }
 
-        /** A fixed pseudo-random number in 0..1 for spark [k], channel [c]. */
-        fun hash(k: Int, c: Int): Float {
-            var x = k * 374761393 + c * 668265263
-            x = (x xor (x ushr 13)) * 1274126177
-            x = x xor (x ushr 16)
-            return (x and 0xFFFFFF) / 16777216f
-        }
-
-        // page "order"
-        const val ORDER_Y = 360f
-        const val ORDER_BLUE = 250f
-        const val ORDER_GREEN = 160f
-        const val ORDER_RED = 70f
-        const val ORDER_STROKE = 30f
-
-        // page "soft": edge softness of each column, design px (the picture is 1280 wide)
-        val FEATHERS = floatArrayOf(0f, 12f, 28f, 56f)
-        const val DIM = 0.4f
-        const val SOFT_BLUE = 118f
-        const val SOFT_GREEN = 70f
-        const val SOFT_RED = 26f
-        const val SOFT_STROKE = 18f
-
-        // page "cloud"
-        const val SPARKS = 110
-        const val SPARK_R = 6f
-        /** A spark's soft edge, in its own radii. */
-        const val SPARK_SOFT = 2.5f
-        /** Seconds from far behind the wall to the room. */
-        const val SPARK_FLIGHT_S = 14.0
-        const val CLOUDS = 7
-        const val CLOUD_R = 90f
-        const val CLOUD_FEATHER = 220f
-        const val CLOUD_LIGHT = 0.3f
-        const val CLOUD_DRIFT_S = 90.0
-
         // pages "left", "right", "green": two lines end to end, a small gap between them
         const val ALIGN_TOP = 120f
         const val ALIGN_LEN = 230f
         const val ALIGN_GAP = 6f
         const val ALIGN_LINE = 8f
-
-        // page "ramp"
-        const val STEPS = 7
-        const val STEP_X0 = 200f
-        const val STEP_Y = 140f
-        const val STEP_R = 46f
-        const val HOOP_Y = 440f
-        const val HOOP_R = 190f
-        const val HOOP_LINE = 12f
-        const val HOOP_SEGMENTS = 120
-        /** One turn of the hoop, seconds. */
-        const val HOOP_TURN_S = 12.0
     }
 }

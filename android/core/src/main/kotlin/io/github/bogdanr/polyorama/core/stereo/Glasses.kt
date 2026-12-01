@@ -30,7 +30,12 @@ object Glasses {
     const val SCENE_CHROMA = "chroma"
 
     private val RED_BLUE = mapOf("eyes" to EYES, "colour" to COLOUR, "red" to RED, "other" to OTHER)
-    private val CHROMA = mapOf("left" to Chroma.LEFT, "right" to Chroma.RIGHT, "green" to Chroma.GREEN)
+    private val CHROMA = mapOf(
+        "left" to Chroma.LEFT, "right" to Chroma.RIGHT, "green" to Chroma.GREEN,
+        "red_light" to Chroma.RED_LIGHT, "green_light" to Chroma.GREEN_LIGHT, "blue_light" to Chroma.BLUE_LIGHT,
+    )
+    /** The calibration page that shows a bound option, where it is not the option's own name. */
+    private val CHROMA_PAGE = mapOf("red_light" to "light", "green_light" to "light", "blue_light" to "light")
 
     /** Every room setting a calibration writes. */
     val KEYS: Set<String> get() = (RED_BLUE.values + CHROMA.values).toSet()
@@ -84,15 +89,15 @@ object Glasses {
     /**
      * [params] of the ChromaDepth calibration turned to the page that shows room setting [key],
      * just changed in Settings (owner 2026-11-28: "Sliderele tot nu par să facă ceva": the first
-     * page does not use the numbers at all). The proof page shows all three and stays. Any other
+     * page does not use the numbers at all). Any other
      * scene or key: [params] as they are.
      */
     fun showing(def: SceneDef, params: List<Int>, key: String): List<Int> {
         if (def.id != SCENE_CHROMA) return params
         val option = CHROMA.entries.firstOrNull { it.value == key }?.key ?: return params
         val i = def.index("page")
-        if (i < 0 || def.option(params, "page") == "ramp") return params
-        val to = def.settings[i].options.indexOf(option)
+        if (i < 0) return params
+        val to = def.settings[i].options.indexOf(CHROMA_PAGE[option] ?: option)
         return if (to < 0) params else params.toMutableList().also { it[i] = to }
     }
 
@@ -145,6 +150,21 @@ object Chroma {
     /** The same for a green line against a red one, through the eye whose blue shifts more ([mainIsLeft]). */
     const val GREEN = "chroma_green"
 
+    /**
+     * The most light of red, green and blue a scene gives these glasses, percent of full: the lens
+     * film repeats a bright edge in fainter copies, and below this they are not seen (owner's pair,
+     * 2026-11-28: green sharp clean at 50-70 %, red at 35-50 %, blue fine at full). Set on the
+     * calibration's page "light".
+     */
+    const val RED_LIGHT = "chroma_red_light"
+    const val GREEN_LIGHT = "chroma_green_light"
+    const val BLUE_LIGHT = "chroma_blue_light"
+    const val LIGHT_MIN = 20
+    const val LIGHT_STEP = 5
+    const val DEFAULT_RED_LIGHT = 50
+    const val DEFAULT_GREEN_LIGHT = 60
+    const val DEFAULT_BLUE_LIGHT = 70
+
     /** The owner's pair measured 4 mm each way (2026-11-28): ten is plenty (owner: "ar trebui să meargă până la +/- 10"). */
     const val MAX_MM = 10
     /** One step of the calibration's strip, mm: about half a pixel of a 2.5 m wide picture at 720p. */
@@ -181,6 +201,23 @@ object Chroma {
             val half = disparityCm / 2 * viewCm / Stereo.VIEW_CM
             return Stereo.depthCm(half, eyesCm, viewCm) - Stereo.depthCm(-half, eyesCm, viewCm)
         }
+    }
+
+    /** How much of each light a scene gives, 0..1 ([RED_LIGHT] ...). */
+    class Light(val red: Float, val green: Float, val blue: Float) {
+        /** [argb] with each of its lights scaled by this pair's most. */
+        fun argb(argb: Int): Int {
+            val r = Math.round(((argb shr 16) and 0xFF) * red)
+            val g = Math.round(((argb shr 8) and 0xFF) * green)
+            val b = Math.round((argb and 0xFF) * blue)
+            return (argb and 0xFF000000.toInt()) or (r shl 16) or (g shl 8) or b
+        }
+    }
+
+    /** The room's [Light]; what [value] does not know is the default. */
+    fun light(value: (String) -> String?): Light {
+        fun pc(key: String, d: Int) = (value(key)?.toIntOrNull()?.coerceIn(LIGHT_MIN, 100) ?: d) / 100f
+        return Light(pc(RED_LIGHT, DEFAULT_RED_LIGHT), pc(GREEN_LIGHT, DEFAULT_GREEN_LIGHT), pc(BLUE_LIGHT, DEFAULT_BLUE_LIGHT))
     }
 
     /** The room's lens; what [value] does not know is the guess. */

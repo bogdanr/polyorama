@@ -34,6 +34,7 @@
     <string name="tm_era_interwar">Perioada interbelică</string>
     <string name="tm_era_home">Acasă</string>
     <string name="tm_era_future">Viitorul</string>
+    <string name="tm_era_lab">Laboratorul</string>
     <string name="tm_years_past">ani în trecut</string>
     <string name="tm_years_future">ani în viitor</string>
     <!-- Time machine: the heading over a fact on the wall ahead (plan time-machine v2) -->

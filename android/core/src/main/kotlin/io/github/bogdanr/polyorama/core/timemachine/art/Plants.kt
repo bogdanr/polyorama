@@ -16,42 +16,9 @@ object Plants {
      * down by [droop] (radians over its length) under its own weight, with [pairs] leaflets on each
      * side, the longest [blade] px, lying back along the spine. Added to [into].
      */
-    fun frond(into: Shape, x: Float, y: Float, len: Float, angle: Double, droop: Double, pairs: Int, blade: Float, sweep: Double = 0.95) {
-        // The spine in points: the direction turns from the start angle towards the ground.
-        val n = pairs + 2
-        val sx = FloatArray(n + 1); val sy = FloatArray(n + 1); val sa = DoubleArray(n + 1)
-        var cx = x; var cy = y
-        val side = if (cos(angle) >= 0) -1.0 else 1.0     // which way "down" turns it
-        for (i in 0..n) {
-            val t = i.toDouble() / n
-            val a = angle + side * droop * t * t
-            sx[i] = cx; sy[i] = cy; sa[i] = a
-            cx += (len / n * cos(a)).toFloat()
-            cy -= (len / n * sin(a)).toFloat()
-        }
-        // The spine itself: a thin wedge.
-        val w0 = maxOf(1.2f, len * 0.012f)
-        into.moveTo(sx[0] - (w0 * sin(sa[0])).toFloat(), sy[0] - (w0 * cos(sa[0])).toFloat())
-        for (i in 1..n) into.lineTo(sx[i], sy[i])
-        into.lineTo(sx[0] + (w0 * sin(sa[0])).toFloat(), sy[0] + (w0 * cos(sa[0])).toFloat())
-        into.close()
-        // Leaflets: short near the stem, longest a third of the way, tapering to the tip.
-        for (i in 1..pairs) {
-            val t = i.toDouble() / (pairs + 1)
-            val l = blade * (sin(PI * t.pow(0.75)).pow(0.8) * 0.92 + 0.08).toFloat()
-            val bw = maxOf(1.1f, len / n * 0.36f)
-            for (s in intArrayOf(-1, 1)) {
-                val a = sa[i] + s * sweep * (1.0 - 0.25 * t)   // lying back more towards the tip
-                val tx = sx[i] + (l * cos(a)).toFloat()
-                val ty = sy[i] - (l * sin(a)).toFloat() + l * 0.10f // the blade's own little droop
-                val bx = (bw * cos(sa[i])).toFloat(); val by = (bw * sin(sa[i])).toFloat()
-                into.moveTo(sx[i] - bx, sy[i] + by)
-                into.quadTo((sx[i] + tx) / 2 - by * 0.6f * s, (sy[i] + ty) / 2 - bx * 0.6f * s, tx, ty)
-                into.lineTo(sx[i] + bx, sy[i] - by)
-                into.close()
-            }
-        }
-    }
+    fun frond(into: Shape, x: Float, y: Float, len: Float, angle: Double, droop: Double, pairs: Int, blade: Float, sweep: Double = 0.95) =
+        // (2026-12-01: its leaflets are cut into one outline, a few broad teeth a side: [pairs] hairline leaflets shimmered on the wall)
+        Flora.feather(into, null, x, y, len, angle, droop, blade * 1.25f, (len / 8f).toInt().coerceIn(4, minOf(12, maxOf(4, pairs))), sweep)
 
     /** A trunk from ([x], [groundY]) up [h] px, [w] px wide at the foot, leaning by [lean] px at the top; returns the top. */
     fun trunk(into: Shape, x: Float, groundY: Float, h: Float, w: Float, lean: Float, taper: Float = 0.45f): Pair<Float, Float> {

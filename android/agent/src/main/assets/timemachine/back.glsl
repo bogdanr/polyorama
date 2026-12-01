@@ -78,6 +78,11 @@ void main() {
     float xs = u_place.x + v_uv.x * u_place.y;
     float y = v_uv.y;
     vec2 pq = view(u_pv, xs, y);
+    // the lake is never still: what it mirrors shivers a little, more towards the room
+    if (pq.y < u_water.x && pq.y > u_water.y - 0.03) {
+        float dp = (u_water.x - pq.y) / (u_water.x - u_water.y);
+        pq.x += (0.0006 + 0.0022 * dp) * sin(pq.y * 420.0 / (0.6 + dp) - u_time * 1.9 + xs * 9.0) * u_pv.w;
+    }
     vec3 col = texture(u_plate, pq).rgb;
 
     if (pq.y < u_water.x && pq.y > u_water.y - 0.03) {

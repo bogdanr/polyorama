@@ -1,0 +1,1 @@
+stone-a t=120.0 wall 1: lit 18 %, near black 21 %

@@ -42,14 +42,35 @@ object StoneAge : World {
     /** What a fire or a torch lights: warm, its colours kept, its shadows deep. */
     private val FIRELIT = Night(gain = 0.78, power = 1.7, moon = 0xFFFFC890.toInt(), cool = 0.35)
     private const val HAZE = 0xFF0E1830
+    // the land and what grows on it under the moon, as it lands on the wall (2026-12-01)
+    private val PEAKS = Tones(0xFF080E1E.toInt(), 0xFF0F1830.toInt(), 0xFF46598E.toInt(), 0xFF8094C4.toInt())
+    private val DOWNS = Tones(0xFF0A1826.toInt(), 0xFF132C3A.toInt(), 0xFF36596C.toInt(), 0xFF7A9CAC.toInt())
+    private val HILLS = Tones(0xFF08161C.toInt(), 0xFF112E32.toInt(), 0xFF336458.toInt(), 0xFF88B49C.toInt())
+    private val SHORE = Tones(0xFF061214.toInt(), 0xFF0E2A28.toInt(), 0xFF2C5C4C.toInt(), 0xFF84B090.toInt())
+    private val BANK = Tones(0xFF030A0A.toInt(), 0xFF0A1E1A.toInt(), 0xFF28563E.toInt(), 0xFF80AC80.toInt())
+    private val LEAF = Tones(0xFF071814.toInt(), 0xFF0F2C22.toInt(), 0xFF2E664C.toInt(), 0xFF9CCC98.toInt())
+    private val BIRCH_LEAF = Tones(0xFF0A1A14.toInt(), 0xFF142E20.toInt(), 0xFF3E7050.toInt(), 0xFFB4D8A0.toInt())
+    private val BIRCH_BARK = Tones(0xFF2A2C30.toInt(), 0xFF5A5E66.toInt(), 0xFFA8ACB4.toInt(), 0xFFE4E8F0.toInt())
+    private val BARK = Tones(0xFF080605.toInt(), 0xFF1A1510.toInt(), 0xFF40392E.toInt(), 0xFF7A7262.toInt())
+    private val ROCK = Tones(0xFF0A0C12.toInt(), 0xFF1C2028.toInt(), 0xFF5A6474.toInt(), 0xFFAAB4C4.toInt())
 
     override val layers = listOf(
         Layer(0.04, HAZE.toInt(), 0.30, 0.36, 0.30, 0.5),
         Layer(0.12, HAZE.toInt(), 0.24, 0.30, 0.24, 0.75),
         Layer(0.26, 0xFF0A1226.toInt(), 0.14, 0.22, 0.22),
         Layer(0.55, 0xFF060A14.toInt(), 0.05, 0.07, 0.28),
-        Layer(1.0, 0xFF020406.toInt(), 0.0, 0.0, 0.2),
+        Layer(1.0, 0xFF020406.toInt(), 0.0, 0.0, 0.2, wind = 0.005),
     )
+
+    /** The summer night's air: sparks off both fires, fireflies over the grass, a shooting star now and then. */
+    override val air get() = AIR
+    private val AIR by lazy { listOf(
+        Swarm(Swarm.Kind.EMBER, 16.0, FIRE_HOT, 0.0050, 0.17, 0.66, source = CAMP, spread = 0.07),
+        Swarm(Swarm.Kind.EMBER, 7.0, FIRE_HOT, 0.0042, 0.10, 0.34, source = SHELTER, shift = 0.02, spread = 0.03),
+        Swarm(Swarm.Kind.FIREFLY, 2.4, 0xFFD6FF6A.toInt(), 0.0056, 0.05, 0.30, depth = 0.8),
+        Swarm(Swarm.Kind.FIREFLY, 1.2, 0xFFD6FF6A.toInt(), 0.0075, 0.03, 0.22, front = true, depth = 1.0),
+        Swarm(Swarm.Kind.METEOR, 1.0, 0xFFF4F6FF.toInt(), 0.0055, 0.62, 0.96, depth = 0.05, every = 55.0),
+    ) }
 
     /** Where round the room (0..1 of it) each sight is. The camp is ahead (the middle of the strip, where the room has no hero). */
     const val VILLAGE = 0.02
@@ -129,12 +150,21 @@ object StoneAge : World {
     private fun ranges(p: Painter, s: Slice) {
         Land.nightClouds(p, s, 81, 0.58, 0.86, 0.8, 0xFF54668E.toInt())
         val ridge = { x: Double -> 0.37 + 0.12 * s.fbm(x, 0.5, 11, 4) + gorge(s, x) }
-        val far = Land.ground(s, 3, ridge)
-        Land.lit(p, far, Land.grade(s, 0xFF6A7EA0.toInt(), 0xFF8A98B0.toInt(), 0.6, 0.36), 0xFFF0F2F8.toInt(), 0xFFA8B4CC.toInt(), s.unit * 0.004f)
-        p.clip(far) { Land.faces(p, s, 0.12, 0x80E8ECF4.toInt(), 0x80405478.toInt(), 0.30, 0.02, ridge) }
+        // mountains with their faces to the moon; the gorge's cliffs in beds of limestone; wooded downs before them
+        val far = Terrain.range(p, s, PEAKS, 0.56, 0.34, 13, drop = 0.08) { ridge(it) + 0.035 * (1 - abs(2 * s.noise(it, 2.3, 12) - 1)) }
+        p.clip(far) { Landmarks.at(s, s.totalH * VILLAGE, 1.2) { cx -> Terrain.strata(p, s, s.dice(85, 1), cx - 1.1, cx + 1.1, 0.37, 0.55, 5, PEAKS) } }
         val hill = { x: Double -> 0.345 + 0.06 * s.fbm(x, 0.9, 15, 4) + 0.5 * gorge(s, x) }
-        val near = Land.ground(s, 3, hill)
-        Land.lit(p, near, Land.grade(s, 0xFF34506A.toInt(), 0xFF425E70.toInt(), 0.5, 0.34), 0xFFC8D4E4.toInt(), 0xFF5A7088.toInt(), s.unit * 0.004f)
+        val near = Terrain.hill(p, s, DOWNS, 0.46, 0.32, 0.05, height = hill)
+        p.clip(near) { Landmarks.at(s, s.totalH * VILLAGE, 1.2) { cx -> Terrain.strata(p, s, s.dice(86, 1), cx - 1.0, cx + 1.0, 0.345, 0.44, 3, DOWNS) } }
+        val wood = Flora.Line()
+        s.cells(0.03, 0.08) { i, x, size ->
+            val d = s.dice(87, i.toLong())
+            if (s.noise(x, 1.0, 88) < 0.45 || !d.chance(0.8)) return@cells
+            val tx = x + d.next() * size
+            if (d.chance(0.5)) Flora.farSpire(wood, d, s.px(tx), s.py(hill(tx)) + 1f, (d.range(0.016, 0.032) * s.unit).toFloat())
+            else Flora.far(wood, d, s.px(tx), s.py(hill(tx)) + 1f, (d.range(0.014, 0.024) * s.unit).toFloat())
+        }
+        Flora.paint(p, wood, DOWNS, DOWNS, s.unit * 0.012f)
         // far off, the fires of other camps on the hillsides
         p.lights {
             s.cells(1.1, 0.1) { i, x, size ->
@@ -150,20 +180,18 @@ object StoneAge : World {
 
     private fun hills(p: Painter, s: Slice) {
         val y = { x: Double -> 0.300 + 0.045 * s.fbm(x, 0.9, 21, 4) + 0.55 * gorge(s, x) }
-        val sh = Land.ground(s, 3, y)
-        val trees = Shape(); val tl = Shape(); val ts = Shape()
+        Terrain.hill(p, s, HILLS, 0.44, 0.22, 0.05, height = y)
+        val wood = Flora.Line()
         s.cells(0.045, 0.12) { i, x, size ->
             val d = s.dice(211, i.toLong())
             val grove = s.noise(x, 0.6, 23)
             if (!d.chance(0.25 + 0.65 * grove)) return@cells
             val tx = x + d.next() * size
             val h = (d.range(0.045, 0.085) * s.unit).toFloat()
-            if (d.chance(0.45)) Plants.spire(sh, d, s.px(tx), s.py(y(tx)) + 2f, h * 1.2f)
-            else Land.broadleaf(trees, d, s.px(tx), s.py(y(tx)) + 2f, h, tl, ts)
+            if (d.chance(0.45)) Flora.farSpire(wood, d, s.px(tx), s.py(y(tx)) + 2f, h * 1.2f)
+            else Flora.far(wood, d, s.px(tx), s.py(y(tx)) + 2f, h, if (d.chance(0.5)) Habit.LINDEN else Habit.OAK)
         }
-        Land.lit(p, sh, Land.grade(s, 0xFF203A48.toInt(), 0xFF1A2E3C.toInt(), 0.42, 0.25), 0xFFA8BCD4.toInt(), 0xFF3A5468.toInt(), s.unit * 0.0035f)
-        Land.lit(p, trees, Land.grade(s, 0xFF3E6A5A.toInt(), 0xFF2C4C42.toInt(), 0.42, 0.25), 0xFFB8CCE0.toInt(), 0xFF587C80.toInt(), s.unit * 0.0035f)
-        Land.crowns(p, trees, tl, ts, 0x60A0B8D0, 0x50000810)
+        Flora.paint(p, wood, HILLS, BARK, s.unit * 0.024f)
         // smoke from the village's hearths, rising straight in the still night, warm at its foot
         p.lights {
             Landmarks.at(s, s.totalH * VILLAGE, 0.6) { cx ->
@@ -193,28 +221,24 @@ object StoneAge : World {
 
     private fun farShore(p: Painter, s: Slice) {
         val y = { x: Double -> shoreY(s, x) }
-        val sh = Land.ground(s, 3, y)
-        val trees = Shape(); val tl = Shape(); val ts = Shape()
-        val trunks = Shape()
+        Terrain.hill(p, s, SHORE, 0.30, 0.20, 0.025, height = y)
         s.cells(0.10, 0.2) { i, x, size ->
             val d = s.dice(311, i.toLong())
             if (away(s, x, s.totalH * VILLAGE) < 0.75 || away(s, x, s.totalH * TEMPLE) < 0.45) return@cells
             if (!d.chance(0.45)) return@cells
             val tx = x + d.next() * size
             val h = (d.range(0.07, 0.13) * s.unit).toFloat()
-            if (d.chance(0.5)) birch(trunks, trees, tl, ts, d, s.px(tx), s.py(y(tx)) + 2f, h)
-            else Land.broadleaf(trees, d, s.px(tx), s.py(y(tx)) + 2f, h, tl, ts)
+            if (d.chance(0.5)) Flora.tree(p, d, s.px(tx), s.py(y(tx)) + 2f, h * 1.15f, BIRCH_LEAF, BIRCH_BARK, Habit.BIRCH)
+            else Flora.tree(p, d, s.px(tx), s.py(y(tx)) + 2f, h, LEAF, BARK, if (d.chance(0.4)) Habit.LINDEN else Habit.OAK)
         }
-        // reeds along the water
+        Terrain.boulders(p, s, 317, 0.16, 0.45, 0.010, 0.024, ROCK, sink = 1f) { sky.waterFar + 0.006 }
+        // reeds along the water, in beds
         val reeds = Shape()
-        s.cells(0.012, 0.02) { i, x, _ ->
+        s.cells(0.035, 0.03) { i, x, size ->
             val d = s.dice(313, i.toLong())
             if (s.noise(x, 2.0, 37) < 0.45 || !d.chance(0.7)) return@cells
-            val gx = s.px(x); val gy = s.py(sky.waterFar + 0.004)
-            val h = (d.range(0.012, 0.03) * s.unit).toFloat()
-            reeds.moveTo(gx - 1f, gy).quadTo(gx + h * 0.1f, gy - h * 0.6f, gx + (d.range(-0.3, 0.3) * h).toFloat(), gy - h).lineTo(gx + 1f, gy).close()
+            Flora.blades(reeds, d, s.px(x + d.next() * size), s.py(sky.waterFar + 0.004), (d.range(0.016, 0.032) * s.unit).toFloat(), 4, s.unit * 0.02f)
         }
-        Land.lit(p, sh, Land.grade(s, 0xFF2A3E44.toInt(), 0xFF22343C.toInt(), 0.30, 0.215), 0xFFB0C4D8.toInt(), 0xFF3E5664.toInt(), s.unit * 0.003f)
         // a pale beach of pebbles where the water laps: the shore's people and beasts stand out against it
         val beach = Shape()
         run {
@@ -224,28 +248,9 @@ object StoneAge : World {
             beach.lineTo(s.pxW + 4f, s.py(sky.waterFar - 0.002)); beach.close()
         }
         p.fill(beach, Land.grade(s, 0xFFA8A49A.toInt(), 0xFF8A887E.toInt(), sky.waterFar + 0.016, sky.waterFar))
-        Land.lit(p, reeds, Ink.Solid(0xFF2E4434.toInt()), 0xFF9AB0B8.toInt(), 0xFF3A5040.toInt(), s.unit * 0.002f)
-        Land.lit(p, trunks, Ink.Solid(0xFFD8D8D0.toInt()), 0xFFFFFFFF.toInt(), 0xFFE8E8E0.toInt(), s.unit * 0.002f)
-        Land.lit(p, trees, Land.grade(s, 0xFF4A7A64.toInt(), 0xFF365A4A.toInt(), 0.38, 0.22), 0xFFC8DCE8.toInt(), 0xFF6A9090.toInt(), s.unit * 0.003f)
-        Land.crowns(p, trees, tl, ts, 0x70B0C8D8, 0x60000810)
+        p.lights { p.fill(reeds, Flora.bladeInk(SHORE, s.py(sky.waterFar + 0.034), s.py(sky.waterFar))) }
         Landmarks.at(s, s.totalH * VILLAGE, 0.9) { cx -> village(p, s, cx) }
         Landmarks.at(s, s.totalH * TEMPLE, 0.6) { cx -> temple(p, s, cx) }
-    }
-
-    /** A birch: a white trunk with black marks, a light crown hanging in small lumps. */
-    private fun birch(trunks: Shape, crowns: Shape, light: Shape, shade: Shape, d: Dice, x: Float, gy: Float, h: Float) {
-        val w = maxOf(1.6f, h * 0.035f)
-        val lean = (d.range(-0.05, 0.05) * h).toFloat()
-        Plants.trunk(trunks, x, gy, h * 0.92f, w, lean, 0.45f)
-        val cx = x + lean * 0.8f; val cy = gy - h * 0.66f
-        for (k in 0 until 8) {
-            val a = d.range(0.0, TAU)
-            val rx = h * d.range(0.07, 0.12).toFloat(); val ry = rx * 1.35f
-            val lx = cx + (h * 0.16 * cos(a)).toFloat(); val ly = cy - (h * 0.22 * sin(a)).toFloat()
-            crowns.ellipse(lx, ly, rx, ry)
-            light.ellipse(lx - rx * 0.25f, ly - ry * 0.30f, rx * 0.65f, ry * 0.55f)
-            shade.ellipse(lx + rx * 0.10f, ly + ry * 0.45f, rx * 0.9f, ry * 0.5f)
-        }
     }
 
     /**
@@ -415,8 +420,15 @@ object StoneAge : World {
 
     private fun nearBank(p: Painter, s: Slice) {
         val y = { x: Double -> bankY(s, x) }
-        val sh = Land.ground(s, 3, y)
-        val trees = Shape(); val tl = Shape(); val ts = Shape(); val trunks = Shape()
+        val sh = Terrain.hill(p, s, BANK, 0.15, 0.0, 0.03, height = y)
+        Terrain.boulders(p, s, 417, 0.22, 0.5, 0.02, 0.05, ROCK) { y(it) }
+        s.cells(0.10, 0.1) { i, x, size ->
+            val d = s.dice(419, i.toLong())
+            if (s.noise(x, 1.3, 49) < 0.45 || away(s, x, s.totalH * CAMP) < 1.3 || away(s, x, s.totalH * SHELTER) < 0.75) return@cells
+            val tx = x + d.next() * size
+            if (d.chance(0.65)) Flora.rushes(p, d, s.px(tx), s.py(y(tx)) + 3f, (d.range(0.05, 0.09) * s.unit).toFloat(), BANK)
+            else Flora.bush(p, d, s.px(tx), s.py(y(tx)) + 3f, (d.range(0.05, 0.10) * s.unit).toFloat(), LEAF)
+        }
         // groves between the sights, frames for each wall; the sights across the lake stay in view
         fun open(x: Double) = minOf(away(s, x, s.totalH * CAMP) - 1.25, away(s, x, s.totalH * SHELTER) - 0.70,
             away(s, x, s.totalH * VILLAGE) - 0.62, away(s, x, s.totalH * TEMPLE) - 0.55)
@@ -425,8 +437,8 @@ object StoneAge : World {
             if (open(x) < 0 || s.noise(x, 0.45, 43) < 0.42 || !d.chance(0.85)) return@cells
             val tx = x + d.next() * size
             val h = (d.range(0.30, 0.50) * s.unit).toFloat()
-            if (d.chance(0.6)) birch(trunks, trees, tl, ts, d, s.px(tx), s.py(y(tx)) + 4f, h)
-            else Land.broadleaf(trees, d, s.px(tx), s.py(y(tx)) + 4f, h, tl, ts)
+            if (d.chance(0.6)) Flora.tree(p, d, s.px(tx), s.py(y(tx)) + 4f, h * 1.15f, BIRCH_LEAF, BIRCH_BARK, Habit.BIRCH)
+            else Flora.tree(p, d, s.px(tx), s.py(y(tx)) + 4f, h, LEAF, BARK, Habit.OAK)
         }
         // a pair of birches either side of the village and of the stone circle: a frame for each
         for ((g, c) in doubleArrayOf(VILLAGE - 0.08, VILLAGE + 0.08, TEMPLE - 0.07, TEMPLE + 0.07).withIndex()) Landmarks.at(s, s.totalH * c, 0.5) { gx ->
@@ -435,7 +447,7 @@ object StoneAge : World {
             for (k in 0 until 2) {
                 val tx = gx + side * (0.05 + k * 0.16) + d.range(-0.03, 0.03)
                 if (open(tx) < -0.1) continue
-                birch(trunks, trees, tl, ts, d, s.px(tx), s.py(y(tx)) + 4f, (d.range(0.38, 0.55) * s.unit * (1 - 0.2 * k)).toFloat())
+                Flora.tree(p, d, s.px(tx), s.py(y(tx)) + 4f, (d.range(0.42, 0.60) * s.unit * (1 - 0.2 * k)).toFloat(), BIRCH_LEAF, BIRCH_BARK, Habit.BIRCH)
             }
         }
         // a dugout drawn up on this bank below the stone circle, its paddle across it
@@ -445,19 +457,6 @@ object StoneAge : World {
             boat.moveTo(x - l / 2, g - l * 0.04f).quadTo(x, g + l * 0.07f, x + l / 2, g - l * 0.05f).lineTo(x + l * 0.45f, g - l * 0.09f).lineTo(x - l * 0.45f, g - l * 0.08f).close()
             Landmarks.band(boat, x - l * 0.30f, g - l * 0.10f, x, g - l * 0.13f, x + l * 0.36f, g - l * 0.10f, maxOf(1.5f, l * 0.012f))
         }
-        Land.lit(p, sh, Land.grade(s, 0xFF1A2C34.toInt(), 0xFF142028.toInt(), 0.16, 0.0), 0xFF8AA4BC.toInt(), 0xFF2A4250.toInt(), s.unit * 0.0035f)
-        Land.lit(p, trunks, Ink.Linear(0f, s.py(0.6), 0f, s.py(0.1), intArrayOf(0xFFF0F0E8.toInt(), 0xFFC8C8C0.toInt()), floatArrayOf(0f, 1f)), 0xFFFFFFFF.toInt(), 0xFFF4F4EC.toInt(), s.unit * 0.003f)
-        // the birches' black marks
-        p.clip(trunks) {
-            val d = s.dice(413, 1)
-            for (j in 0 until (s.w * 260).toInt()) {
-                val x = s.px(s.x0 + d.next() * s.w); val yy = s.py(d.range(0.08, 0.6))
-                p.fill(Shape().ellipse(x, yy, s.unit * 0.006f, s.unit * 0.0016f), Ink.Solid(0xFF1A1A18.toInt()))
-            }
-        }
-        // the leaves in the moonlight: a cool green, light on the crowns' tops, dark beneath
-        Land.lit(p, trees, Land.grade(s, 0xFF5A8A74.toInt(), 0xFF3A6050.toInt(), 0.6, 0.2), 0xFFD8E8F0.toInt(), 0xFF7AA0A0.toInt(), s.unit * 0.004f)
-        Land.crowns(p, trees, tl, ts, 0x80B8D0E0.toInt(), 0x70000810)
         Land.lit(p, boat, Ink.Solid(0xFF5A4028.toInt()), 0xFFD8C8A8.toInt(), 0xFF7A5A3A.toInt(), s.unit * 0.003f)
         Landmarks.at(s, s.totalH * SHELTER, 1.0) { cx -> shelter(p, s, cx, y(cx)) }
         Landmarks.at(s, s.totalH * CAMP, 1.4) { cx -> camp(p, s, cx, y(cx)) }
@@ -515,10 +514,10 @@ object StoneAge : World {
             .quadTo(X(-0.70), Y(0.20), X(-0.58), Y(0.34)).lineTo(X(-0.50), Y(0.33)).quadTo(X(-0.44), Y(0.46), X(-0.30), Y(0.50))
             .lineTo(X(-0.18), Y(0.48)).quadTo(X(0.02), Y(0.60), X(0.24), Y(0.55)).lineTo(X(0.34), Y(0.58)).quadTo(X(0.52), Y(0.56), X(0.60), Y(0.46))
             .lineTo(X(0.66), Y(0.47)).quadTo(X(0.76), Y(0.30), X(0.72), Y(0.14)).quadTo(X(0.80), Y(0.04), X(0.76), Y(-0.01)).close()
-        Land.lit(p, rock, Land.grade(s, 0xFF8A8A88.toInt(), 0xFF5A5A5C.toInt(), gy + 0.55, gy), 0xFFFFFFFF.toInt(), 0xFFC8CCD8.toInt(), u * 0.004f)
+        Terrain.facets(p, s.dice(435, 1), rock, ROCK, 9)
         p.clip(rock) {
-            // the crag's broken faces and its beds of stone
-            Land.faces(p, s, 0.10 * k, 0x50FFFFFF, 0x60202838) { x -> gy + (0.5 - 0.1 * abs(x - cx) / k - 0.04 * s.noise(x, 8.0, 47)) * k }
+            // the crag's beds of stone
+            Terrain.strata(p, s, s.dice(437, 1), cx - 0.8 * k, cx + 0.85 * k, gy + 0.04 * k, gy + 0.56 * k, 5, ROCK)
             val d = s.dice(431, 1)
             for (j in 0 until 9) {
                 val yy = gy + 0.06 + j * 0.055 + d.range(-0.01, 0.01)
@@ -631,20 +630,31 @@ object StoneAge : World {
     private fun front(p: Painter, s: Slice) {
         val gy = { x: Double -> 0.012 + 0.032 * s.fbm(x, 1.6, 51, 3) }
         val sh = Land.ground(s, 3, gy)
-        val ferns = Shape()
-        s.cells(0.032, 0.08) { i, x, size ->
+        p.lights { p.fill(sh, Ink.Linear(0f, s.py(0.05), 0f, s.py(0.0), intArrayOf(BANK.mid, BANK.dark, 0xFF010404.toInt()), floatArrayOf(0f, 0.5f, 1f))) }
+        val grass = Shape()
+        s.cells(0.045, 0.08) { i, x, size ->
             val d = s.dice(501, i.toLong())
             // the fires' clearings: only short grass there, nothing to hide the people
             val clear = minOf(away(s, x, s.totalH * CAMP) / 1.25, away(s, x, s.totalH * SHELTER) / 0.45).coerceIn(0.0, 1.0)
             val gx = s.px(x + d.next() * size)
-            val g = s.py(gy(x)) + 3f
-            val h = (d.range(0.02, 0.09) * s.unit * (0.25 + 0.75 * clear)).toFloat()
-            val lean = (d.range(-0.4, 0.4) * h).toFloat()
-            sh.moveTo(gx - 2.2f, g).quadTo(gx + lean * 0.4f, g - h * 0.6f, gx + lean, g - h).quadTo(gx + lean * 0.5f, g - h * 0.5f, gx + 2.2f, g).close()
-            if (clear > 0.9 && d.chance(0.10)) Plants.ferns(ferns, d, gx, g, (d.range(0.08, 0.14) * s.unit).toFloat())
+            val g = s.py(gy(x)) + 4f
+            Flora.blades(grass, d, gx, g, (d.range(0.03, 0.075) * s.unit * (0.3 + 0.7 * clear)).toFloat(), 5, s.unit * 0.045f)
         }
-        Land.lit(p, sh, Land.grade(s, 0xFF0A1622.toInt(), 0xFF0A1424.toInt(), 0.12, 0.0), 0xFF4A6A8A.toInt(), 0xFF142840.toInt(), s.unit * 0.0035f)
-        Land.lit(p, ferns, Ink.Solid(0xFF0E2018.toInt()), 0xFF5A7A8A.toInt(), 0xFF1A3028.toInt(), s.unit * 0.003f)
+        p.lights { p.fill(grass, Flora.bladeInk(BANK, s.py(0.10), s.py(0.01))) }
+        s.cells(0.26, 0.2) { i, x, size ->
+            val d = s.dice(503, i.toLong())
+            val tx = x + d.next() * size
+            val clear = minOf(away(s, tx, s.totalH * CAMP) / 1.25, away(s, tx, s.totalH * SHELTER) / 0.45)
+            if (clear < 1.0) return@cells
+            val g = s.py(gy(tx)) + 5f
+            when (d.pick(5)) {
+                0, 1 -> Flora.fern(p, d, s.px(tx), g, (d.range(0.09, 0.15) * s.unit).toFloat(), LEAF)
+                2 -> Flora.leaves(p, d, s.px(tx), g, (d.range(0.06, 0.09) * s.unit).toFloat(), LEAF)
+                3 -> Flora.rushes(p, d, s.px(tx), g, (d.range(0.10, 0.16) * s.unit).toFloat(), BANK)
+                else -> Terrain.rock(p, d, s.px(tx), g, (d.range(0.05, 0.09) * s.unit).toFloat(), (d.range(0.025, 0.04) * s.unit).toFloat(), ROCK)
+            }
+        }
+        Land.flowers(p, s, s.dice(505, 1), 0.04, 0.0, (s.w * 7).toInt(), intArrayOf(0xFFF4F0E4.toInt(), 0xFFE8D860.toInt(), 0xFF9AA8F0.toInt()), s.unit * 0.011f, 0xFF3A5A2A.toInt())
         // the fires' light on the grass at their feet
         p.lights {
             for ((c, r) in listOf(CAMP to 0.95, SHELTER to 0.32)) Landmarks.at(s, s.totalH * c, r) { x ->

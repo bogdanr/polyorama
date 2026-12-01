@@ -255,6 +255,13 @@ object SettingsRegistry {
             category = R, section = Section.CHROMA, order = 80, more = true),
         SettingDef(io.github.bogdanr.polyorama.core.stereo.Chroma.GREEN, C, N, "glasses", "${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_GREEN}", min = -io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM, max = io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM, step = io.github.bogdanr.polyorama.core.stereo.Chroma.STEP_MM, note = "note_chroma_green",
             category = R, section = Section.CHROMA, order = 90, more = true),
+        // ChromaDepth: the most light of each colour before the lens film's copies show, percent.
+        SettingDef(io.github.bogdanr.polyorama.core.stereo.Chroma.RED_LIGHT, C, N, "glasses", "${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_RED_LIGHT}", min = io.github.bogdanr.polyorama.core.stereo.Chroma.LIGHT_MIN, max = 100, step = io.github.bogdanr.polyorama.core.stereo.Chroma.LIGHT_STEP, note = "note_chroma_red_light",
+            category = R, section = Section.CHROMA, order = 40),
+        SettingDef(io.github.bogdanr.polyorama.core.stereo.Chroma.GREEN_LIGHT, C, N, "glasses", "${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_GREEN_LIGHT}", min = io.github.bogdanr.polyorama.core.stereo.Chroma.LIGHT_MIN, max = 100, step = io.github.bogdanr.polyorama.core.stereo.Chroma.LIGHT_STEP, note = "note_chroma_green_light",
+            category = R, section = Section.CHROMA, order = 50),
+        SettingDef(io.github.bogdanr.polyorama.core.stereo.Chroma.BLUE_LIGHT, C, N, "glasses", "${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_BLUE_LIGHT}", min = io.github.bogdanr.polyorama.core.stereo.Chroma.LIGHT_MIN, max = 100, step = io.github.bogdanr.polyorama.core.stereo.Chroma.LIGHT_STEP, note = "note_chroma_blue_light",
+            category = R, section = Section.CHROMA, order = 60),
         SettingDef("idle", C, E, "launcher", "ambient", listOf("ambient", "clock", "black"),
             category = R, section = Section.IDLE, order = 10),
         SettingDef("idle_min", C, N, "launcher", "5", min = 0, max = 120,
@@ -517,6 +524,7 @@ object SettingsRegistry {
         "adult_presence_window" to "Hours", "adult_ha_unlock" to "Home Assistant may unlock", "adult_tease" to "Tease",
         "glasses_eyes" to "Red lens on", "glasses_colour" to "Other lens", "glasses_red" to "Red picture brightness", "glasses_other" to "Other picture brightness",
         "chroma_left" to "Left eye shift (mm)", "chroma_right" to "Right eye shift (mm)", "chroma_green" to "Green shift (mm)",
+        "chroma_red_light" to "Red light (%)", "chroma_green_light" to "Green light (%)", "chroma_blue_light" to "Blue light (%)",
         "fight_rounds" to "Stick Fight rounds", "fight_bot" to "Stick Fight dummy", "fight_contact_m" to "Stick Fight reach (m)",
         // Projectors
         "name" to "Name", "wall" to "Wall number", "power_on" to "Power on",

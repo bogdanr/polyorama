@@ -34,6 +34,7 @@
     <string name="tm_era_interwar">Between the wars</string>
     <string name="tm_era_home">Home</string>
     <string name="tm_era_future">The future</string>
+    <string name="tm_era_lab">The laboratory</string>
     <string name="tm_years_past">years into the past</string>
     <string name="tm_years_future">years into the future</string>
     <!-- Time machine: the heading over a fact on the wall ahead (plan time-machine v2) -->

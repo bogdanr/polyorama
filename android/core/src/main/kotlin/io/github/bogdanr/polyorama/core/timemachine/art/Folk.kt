@@ -34,6 +34,10 @@ internal fun fireLit(p: Painter, shape: Shape, x1: Float, y1: Float, x0: Float, 
     }
 }
 
+/** How bright a fire is at [t], 0.55..1: slow swells and a quick flutter, never a jump. */
+internal fun flicker(t: Double): Double =
+    0.78 + 0.10 * sin(t * 2.1) + 0.07 * sin(t * 5.3 + 1.0) + 0.05 * sin(t * 11.7 + 0.4)
+
 /** A flame's tongue from its foot (0, 0) up to its tip at (lean, [h]), [w] wide at the bottom. */
 internal fun tongue(w: Float, h: Float, lean: Float): Shape = Shape()
     .moveTo(-w / 2, 0f)
@@ -60,11 +64,11 @@ object Campfire : Puppet("campfire") {
     override val height = 1.0
 
     private val glowShape = Shape().ellipse(0f, 0.30f, 2.6f, 1.55f)
-    private val glow = part(glowShape) { p ->
+    private val glow = light(glowShape) { p ->
         p.lights { p.fill(glowShape, Ink.Radial(0f, 0.30f, 2.6f, intArrayOf(0x4CFF9A40, 0x24FF7A28, 0x0AFF6020, 0x00FF6020), floatArrayOf(0f, 0.30f, 0.65f, 1f))) }
     }
     private val poolShape = Shape().ellipse(0f, 0.0f, 1.7f, 0.26f)
-    private val pool = part(poolShape) { p ->
+    private val pool = light(poolShape) { p ->
         p.lights { p.fill(poolShape, Ink.Radial(0f, 0f, 1.7f, intArrayOf(0x90FFA048.toInt(), 0x40FF7A28, 0x00FF6020), floatArrayOf(0f, 0.4f, 1f))) }
     }
     private val logsShape = Shape().also { s ->
@@ -134,8 +138,10 @@ object Campfire : Puppet("campfire") {
         val root = Frame.ROOT
         // the light breathes with the flames
         val breathe = 1 + 0.05 * sin(t * 5.3) + 0.03 * sin(t * 11.7 + 1.0)
-        out.add(glow, root.at(0.0, 0.30).scale(breathe, breathe).at(0.0, -0.30))
-        out.add(pool, root.scale(breathe, 1.0))
+        // ... and so does all it lights: a fire never gives the same light twice (slow swells, a quick flutter)
+        val flick = flicker(t)
+        out.add(glow, root.at(0.0, 0.30).scale(breathe, breathe).at(0.0, -0.30).fade(flick))
+        out.add(pool, root.scale(breathe, 1.0).fade(flick))
         for ((k, x) in doubleArrayOf(-0.30, 0.30).withIndex()) out.add(stone, root.at(x * 1.4, 0.0).scale(1.0 + 0.1 * k, 0.9))
         out.add(spit, root)
         out.add(bed, root)
@@ -165,122 +171,17 @@ object Campfire : Puppet("campfire") {
 // ---- people -----------------------------------------------------------------------------------------
 
 /** What someone of the stone age wears: a hide tunic, maybe a fur cloak, the skin, the hair. */
-internal class Garb(val tunic: Int, val cloak: Int?, val skin: Int, val hair: Int, val beard: Boolean, val beads: Boolean)
+internal class Garb(val tunic: Int, val cloak: Int?, val skin: Int, val hair: Int, val beard: Boolean, val beads: Boolean, val child: Boolean = false, val woman: Boolean = false) {
+    /** As a [Figure]'s outfit: bare arms and thighs, hide wraps round the calves and feet; [lit] = by a fire or a torch ahead. */
+    fun outfit(lit: Boolean) = Outfit(top = tunic, legs = skin, shoes = Hue.shade(tunic, 0.82), skin = skin, hair = hair, cloth = Cloth.HIDE, shoe = Shoe.WRAP,
+        skirt = 0.17, shin = Hue.mix(skin, tunic, 0.75), sleeve = skin, belt = 0xFF4A3018.toInt(), cloak = cloak ?: 0, beard = beard, beads = beads,
+        hairLen = 2, child = child, woman = woman, key = FIRE_HOT, lit = if (lit) 0.60 else 0.0, ahead = true)
+}
 
 internal val HUNTER = Garb(0xFF8A6440.toInt(), 0xFF6E5238.toInt(), 0xFFB47A52.toInt(), 0xFF24160E.toInt(), beard = true, beads = false)
 internal val ELDER = Garb(0xFF7A5A3C.toInt(), 0xFF8A8478.toInt(), 0xFFA8704C.toInt(), 0xFFB8B0A4.toInt(), beard = true, beads = true)
-internal val WOMAN = Garb(0xFF9A7450.toInt(), null, 0xFFBC8460.toInt(), 0xFF2A1810.toInt(), beard = false, beads = true)
-internal val CHILD = Garb(0xFFA88458.toInt(), null, 0xFFC48C64.toInt(), 0xFF3A2414.toInt(), beard = false, beads = false)
-
-/** The parts of one person, from [Garb]: tunic, cloak, head, arms and legs, each painted (and lit by a fire ahead when [lit]). */
-internal class Kin(val owner: Puppet, val g: Garb, val lit: Boolean, seed: Long, val register: (Shape, ((Painter) -> Unit)?) -> Int) {
-    private val hide = g.tunic
-    private fun light(c: Int) = Hue.mix(c, 0xFFFFFFFF.toInt(), 0.14)
-    private fun dark(c: Int) = Hue.shade(c, 0.76)
-
-    /** The tunic from the hips (0, 0) up to the shoulders (0, 0.58), a fringed hem below the hips. */
-    val torsoShape: Shape = Shape.of(
-        // a body, not a box: the round of the back and the shoulders, the chest, the waist, the hips
-        Body.outline(-0.09, 0.62, 0.03, 0.67, 0.15, 0.57, 0.17, 0.36, 0.14, 0.16, 0.19, -0.06, 0.0, -0.09, -0.19, -0.06, -0.15, 0.18, -0.17, 0.44),
-        // the hem cut in a fringe
-        Shape().moveTo(-0.19f, -0.03f).lineTo(-0.17f, -0.16f).lineTo(-0.13f, -0.06f).lineTo(-0.09f, -0.18f).lineTo(-0.05f, -0.07f).lineTo(-0.01f, -0.19f)
-            .lineTo(0.03f, -0.07f).lineTo(0.07f, -0.18f).lineTo(0.11f, -0.06f).lineTo(0.15f, -0.16f).lineTo(0.19f, -0.03f).close())
-    val torso = register(torsoShape) { p ->
-        p.fill(torsoShape, Ink.Linear(-0.2f, 0f, 0.2f, 0f, intArrayOf(dark(hide), hide, light(hide)), floatArrayOf(0f, 0.55f, 1f)))
-        p.clip(torsoShape) {
-            val d = Dice(seed, 11, 1)
-            // the stitches down the front, the hide's grain, a belt of rawhide
-            p.stroke(Shape().moveTo(0.12f, 0.52f).quadTo(0.15f, 0.25f, 0.13f, -0.05f), Ink.Solid(0x60301808), 0.012f)
-            Skin.mottle(p, d, -0.18f, -0.15f, 0.18f, 0.55f, 18, 0.03f, 0x20FFF0D8)
-            Skin.folds(p, d, -0.15f, 0.05f, 0.15f, 0.50f, 8, 0.10f, 0.008f, 0x40301808, PI / 2)
-            p.fill(Shape().polygon(-0.22f, 0.10f, 0.22f, 0.12f, 0.22f, 0.06f, -0.22f, 0.04f), Ink.Solid(0xFF4A3018.toInt()))
-            if (g.beads) for (k in 0 until 7) p.fill(Shape().ellipse(0.02f + k * 0.018f, 0.52f - k * 0.022f, 0.012f, 0.012f), Ink.Solid(if (k % 2 == 0) 0xFFE8D8B0.toInt() else 0xFFB04A28.toInt()))
-            if (lit) fireLit(p, torsoShape, 0.20f, 0.10f, -0.12f, 0.30f)
-        }
-    }
-    /** A fur cloak over the shoulders, its long hair hanging. */
-    val cloakShape: Shape = Shape()
-        .moveTo(-0.16f, 0.62f).quadTo(0.02f, 0.70f, 0.16f, 0.60f).lineTo(0.12f, 0.40f).lineTo(0.06f, 0.46f).lineTo(0.00f, 0.32f)
-        .lineTo(-0.06f, 0.40f).lineTo(-0.12f, 0.18f).lineTo(-0.17f, 0.30f).lineTo(-0.22f, 0.16f).quadTo(-0.24f, 0.45f, -0.16f, 0.62f).close()
-    val cloak = g.cloak?.let { c ->
-        register(cloakShape) { p ->
-            p.fill(cloakShape, Ink.Linear(0f, 0.7f, 0f, 0.15f, intArrayOf(light(c), c, dark(c)), floatArrayOf(0f, 0.4f, 1f)))
-            p.clip(cloakShape) {
-                Skin.fur(p, Dice(seed, 12, 1), -0.24f, 0.18f, 0.16f, 0.68f, 120, 0.07f, 0.010f, intArrayOf(Hue.alpha(light(c), 0.8), Hue.alpha(dark(c), 0.8), 0x60201008), -PI / 2)
-                if (lit) fireLit(p, cloakShape, 0.18f, 0.45f, -0.10f, 0.55f)
-            }
-        }
-    }
-    /** The fur or hide over the near shoulder, drawn over the arm's root so the joint does not show. */
-    val capShape: Shape = if (g.cloak != null) Shape().moveTo(-0.07f, 0.06f).quadTo(0.02f, 0.11f, 0.08f, 0.04f).lineTo(0.08f, -0.06f).lineTo(0.05f, -0.03f).lineTo(0.02f, -0.09f)
-        .lineTo(-0.01f, -0.04f).lineTo(-0.04f, -0.10f).lineTo(-0.07f, -0.04f).close()
-        else Body.outline(-0.06, 0.05, 0.02, 0.08, 0.07, 0.03, 0.06, -0.05, 0.0, -0.06, -0.06, -0.03)
-    val cap = register(capShape) { p ->
-        val c = g.cloak ?: hide
-        p.fill(capShape, Ink.Linear(0f, 0.10f, 0f, -0.10f, intArrayOf(light(c), c, dark(c)), floatArrayOf(0f, 0.5f, 1f)))
-        if (g.cloak != null) p.clip(capShape) { Skin.fur(p, Dice(seed, 14, 1), -0.08f, -0.10f, 0.08f, 0.10f, 30, 0.05f, 0.008f, intArrayOf(Hue.alpha(light(c), 0.8), Hue.alpha(dark(c), 0.8)), -PI / 2) }
-        if (lit) fireLit(p, capShape, 0.09f, 0f, -0.06f, 0.05f)
-    }
-    /** The head, its pivot on the neck (0, 0): a profile facing +x, hair long and tied, a beard on the men. */
-    val headShape: Shape = Body.outline(-0.07, 0.00, -0.10, 0.12, -0.06, 0.24, 0.04, 0.27, 0.11, 0.20, 0.13, 0.13, 0.15, 0.10, 0.12, 0.06, 0.11, 0.01, 0.04, -0.03)
-    /** The hair: over the crown and falling behind to the shoulders, more of it than the head. */
-    private val hairShape: Shape = Shape().moveTo(0.11f, 0.22f).quadTo(0.08f, 0.32f, -0.03f, 0.31f).quadTo(-0.14f, 0.28f, -0.14f, 0.12f)
-        .quadTo(-0.15f, -0.02f, -0.12f, -0.13f).quadTo(-0.08f, -0.10f, -0.04f, -0.12f).quadTo(-0.05f, 0.0f, -0.03f, 0.10f)
-        .quadTo(0.02f, 0.18f, 0.11f, 0.22f).close()
-    private val beardShape: Shape = Shape().moveTo(0.135f, 0.075f).quadTo(0.16f, -0.02f, 0.10f, -0.07f).quadTo(0.02f, -0.09f, -0.03f, -0.02f)
-        .quadTo(-0.02f, 0.06f, 0.0f, 0.09f).quadTo(0.05f, 0.05f, 0.135f, 0.075f).close()
-    val head = register(Shape.of(headShape, hairShape, Shape().ellipse(0f, -0.02f, 0.045f, 0.05f)).also { if (g.beard) it.append(beardShape) }) { p ->
-        p.fill(Shape().ellipse(0f, -0.02f, 0.045f, 0.05f), Ink.Solid(Hue.shade(g.skin, 0.8)))
-        p.fill(headShape, Ink.Linear(-0.1f, 0f, 0.15f, 0f, intArrayOf(dark(g.skin), g.skin, light(g.skin)), floatArrayOf(0f, 0.55f, 1f)))
-        p.clip(headShape) {
-            // the brow, the eye (a calm dark eye with its spark), a touch of colour on the cheek
-            p.stroke(Shape().moveTo(0.06f, 0.155f).quadTo(0.09f, 0.168f, 0.125f, 0.152f), Ink.Solid(0x70201008), 0.013f)
-            p.fill(Shape().ellipse(0.088f, 0.131f, 0.017f, 0.013f), Ink.Solid(0xFF1A100A.toInt()))
-            p.fill(Shape().ellipse(0.093f, 0.135f, 0.005f, 0.004f), Ink.Solid(0xD0FFFFFF.toInt()))
-            p.fill(Shape().ellipse(0.08f, 0.07f, 0.03f, 0.02f), Ink.Radial(0.08f, 0.07f, 0.03f, intArrayOf(0x30C04030, 0x00C04030), floatArrayOf(0f, 1f)))
-            if (lit) fireLit(p, headShape, 0.16f, 0.06f, -0.06f, 0.16f, 0.7)
-        }
-        val hl = Hue.mix(g.hair, 0xFFFFFFFF.toInt(), 0.18)
-        p.fill(hairShape, Ink.Linear(0f, 0.32f, 0f, -0.12f, intArrayOf(hl, g.hair, Hue.shade(g.hair, 0.8)), floatArrayOf(0f, 0.4f, 1f)))
-        p.clip(hairShape) {
-            Skin.fur(p, Dice(seed, 13, 1), -0.15f, -0.12f, 0.10f, 0.31f, 70, 0.09f, 0.006f, intArrayOf(Hue.mix(g.hair, 0xFFFFFFFF.toInt(), 0.32), Hue.shade(g.hair, 0.7)), -PI / 2 - 0.5)
-            if (lit) fireLit(p, hairShape, 0.11f, 0.22f, -0.06f, 0.22f, 0.5)
-        }
-        if (g.beard) {
-            p.fill(beardShape, Ink.Linear(0f, 0.08f, 0f, -0.08f, intArrayOf(g.hair, Hue.shade(g.hair, 0.8)), floatArrayOf(0f, 1f)))
-            p.clip(beardShape) {
-                Skin.fur(p, Dice(seed, 15, 1), -0.03f, -0.09f, 0.16f, 0.08f, 40, 0.05f, 0.006f, intArrayOf(Hue.mix(g.hair, 0xFFFFFFFF.toInt(), 0.3), Hue.shade(g.hair, 0.7)), -PI / 2 + 0.3)
-                if (lit) fireLit(p, beardShape, 0.16f, 0f, 0f, 0.05f, 0.5)
-            }
-        }
-        // the ear, in front of the hair
-        p.fill(Shape().ellipse(-0.005f, 0.11f, 0.022f, 0.032f), Ink.Solid(Hue.shade(g.skin, 0.82)))
-    }
-    private fun limbPart(len: Double, w0: Double, w1: Double, c: Int, hand: Boolean, foot: Boolean, litFromY: Boolean): Int {
-        val sh = Body.limb(len, w0, w1)
-        val all = Shape.of(sh).also {
-            if (hand) it.ellipse((len + w1 * 0.4).toFloat(), 0f, (w1 * 0.75).toFloat(), (w1 * 0.62).toFloat())
-            if (foot) it.ellipse(len.toFloat(), (w1 * 0.8).toFloat(), (w1 * 0.55).toFloat(), (w1 * 1.35).toFloat())
-        }
-        return register(all) { p ->
-            p.fill(all, Ink.Linear(0f, (w0 * 0.5).toFloat(), 0f, (-w0 * 0.5).toFloat(), intArrayOf(light(c), c, dark(c)), floatArrayOf(0f, 0.5f, 1f)))
-            if (lit) {
-                // the side that faces the fire: +y on a limb that hangs (its +y is forward), its far end on one held out
-                if (litFromY) fireLit(p, all, 0f, (w0 * 0.7).toFloat(), 0f, (-w0 * 0.5).toFloat(), 0.6)
-                else fireLit(p, all, (len + w1).toFloat(), 0f, 0f, 0f, 0.6)
-            }
-        }
-    }
-    private fun wraps(c: Int) = Hue.mix(c, hide, 0.7)
-    val upperArm = limbPart(0.30, 0.10, 0.08, g.skin, false, false, true)
-    val foreArm = limbPart(0.27, 0.08, 0.06, g.skin, true, false, true)
-    val farUpperArm = limbPart(0.30, 0.10, 0.08, Hue.shade(g.skin, 0.72), false, false, true)
-    val farForeArm = limbPart(0.27, 0.08, 0.06, Hue.shade(g.skin, 0.72), true, false, true)
-    val thigh = limbPart(0.46, 0.15, 0.11, wraps(g.skin), false, false, false)
-    val shin = limbPart(0.44, 0.10, 0.07, wraps(g.skin), false, true, true)
-    val farThigh = limbPart(0.46, 0.15, 0.11, Hue.shade(wraps(g.skin), 0.7), false, false, false)
-    val farShin = limbPart(0.44, 0.10, 0.07, Hue.shade(wraps(g.skin), 0.7), false, true, true)
-}
+internal val WOMAN = Garb(0xFF9A7450.toInt(), null, 0xFFBC8460.toInt(), 0xFF2A1810.toInt(), beard = false, beads = true, woman = true)
+internal val CHILD = Garb(0xFFA88458.toInt(), null, 0xFFC48C64.toInt(), 0xFF3A2414.toInt(), beard = false, beads = false, child = true)
 
 /** A torch: a stick with a bundle of resin-soaked bark at its top, the flame and its light added by the puppet. */
 internal object Torch {
@@ -301,6 +202,11 @@ internal object Torch {
  * Someone of the stone age on foot: a hunter with his flint-tipped spear, a torch-bearer, a
  * woman with her basket of berries and roots on her back, or the painter at the rock (standing,
  * an arm up to the stone, a bowl of ochre in the other hand). [lit] = by a fire or a torch ahead.
+ *
+ * Each has a way of going (2026-12-01): the hunter leans into his stride, his spear riding level a
+ * beat behind his step; the gatherer bends under her basket, a hand on its strap, and the basket
+ * bobs after her; the painter dips her fingers in the ochre, reaches up, strokes, steps back to
+ * look, and goes again; the child shifts from foot to foot under the torch and looks up at the wall.
  */
 internal class Forager(name: String, private val garb: Garb, val carry: Carry, lit: Boolean, private val still: Boolean = carry == Carry.PAINT) : Puppet(name) {
     enum class Carry { SPEAR, TORCH, BASKET, PAINT }
@@ -308,7 +214,13 @@ internal class Forager(name: String, private val garb: Garb, val carry: Carry, l
     override val height = 1.85
     override val stride = if (still) 0.0 else 0.80
 
-    private val k = Kin(this, garb, lit || carry == Carry.TORCH || carry == Carry.PAINT, name.hashCode().toLong()) { s, l -> part(s, l) }
+    private val salt = name.hashCode().toLong()
+    private val fig = Figure(garb.outfit(lit || carry == Carry.TORCH || carry == Carry.PAINT), salt) { s, l -> part(s, l) }
+    private val gait = when (carry) {
+        Carry.SPEAR -> Gait(stride = 0.80, lean = 0.085, swing = 0.34, bounce = 0.024, poke = 0.025, chin = 0.03, salt = salt)
+        Carry.BASKET -> Gait(stride = 0.80, lean = 0.12, swing = 0.36, bounce = 0.018, lift = 0.075, poke = 0.03, salt = salt)
+        else -> Gait(stride = 0.80, lean = 0.05, swing = 0.38, chin = 0.05, salt = salt)
+    }
 
     private val spearShape = Shape().also { s ->
         Land.box(s, -0.6f, 0.018f, 2.0f, 0.036f)
@@ -342,71 +254,65 @@ internal class Forager(name: String, private val garb: Garb, val carry: Carry, l
     private val tFlame = part(Torch.flameShape, Torch.flame)
     private val tCore = part(Torch.coreShape, Torch.core)
 
-    /** Children: the same body with a bigger head. */
-    private val headScale = if (garb === CHILD) 1.18 else 1.0
-
     override fun pose(phase: Double, t: Double, mood: Double, out: Pose) {
         out.clear()
-        val sw = if (still) 0.0 else sin(phase * 2 * PI)
-        val root = Frame.ROOT.at(0.0, if (still) 0.0 else 0.025 * abs(sw))
-        val hip = root.at(0.0, 0.88)
-        // the torch's light first, behind everyone
-        val torch = carry == Carry.TORCH
-        val nearShoulder = hip.at(-0.01, 0.50)
-        val neck = hip.at(0.025, 0.585)
-        if (still) {
-            out.add(k.farThigh, hip.turn(-PI / 2 - 0.10)); out.add(k.farShin, hip.turn(-PI / 2 - 0.10).at(0.46, 0.0).turn(0.05))
-        } else walkLeg(out, k.farThigh, k.farShin, hip, phase + 0.5, 0.46, 0.34, 0.60, 0.65)
-        // the far arm: swinging, or holding the bowl of ochre
-        val farArm = nearShoulder.turn(-PI / 2 + if (still) 0.55 else -0.30 * sw)
-        out.add(k.farUpperArm, farArm)
-        val farHand = farArm.at(0.30, 0.0).turn(if (still) 1.0 else 0.25)
-        out.add(k.farForeArm, farHand)
-        if (carry == Carry.PAINT) out.add(bowl, farHand.at(0.30, 0.0))
-        if (carry == Carry.BASKET) out.add(basket, hip.at(-0.24, 0.30).turn(0.18))
-        out.add(k.torso, hip)
-        k.cloak?.let { out.add(it, hip) }
-        if (still) {
-            out.add(k.thigh, hip.turn(-PI / 2 + 0.12)); out.add(k.shin, hip.turn(-PI / 2 + 0.12).at(0.46, 0.0).turn(-0.05))
-        } else walkLeg(out, k.thigh, k.shin, hip, phase, 0.46, 0.34, 0.60, 0.65)
-        out.add(k.head, neck.turn(0.03 * sin(t * 0.7) + (if (still) 0.18 else 0.0)).scale(headScale, headScale))
-        // the near arm: what it carries
+        val s = Stance()
+        val u = 2 * PI * phase
+        if (still) fig.stand(s, t, salt) else fig.walk(s, phase, t, mood, gait)
         when (carry) {
             Carry.SPEAR -> {
-                // the spear held low at his side, its flint point ahead
-                val a = nearShoulder.turn(-PI / 2 + 0.22 + 0.08 * sw)
-                out.add(k.upperArm, a)
-                val f = a.at(0.30, 0.0).turn(0.95)
-                out.add(spear, f.at(0.28, 0.0).turn(0.55 + 0.03 * sw))
-                out.add(k.foreArm, f)
+                // the spear held low at his side: the arm gives with each step, and lifts it as he looks up
+                s.armN = -0.12 + 0.06 * cos(u - 0.5); s.elbowN = 0.60 + 0.05 * sin(2 * u - 1.2) + 0.25 * Ease.smooth(0.7, 0.96, mood); s.wristN = 0.0
             }
             Carry.TORCH -> {
-                val a = nearShoulder.turn(-PI / 2 + 0.85 + 0.04 * sw)
-                out.add(k.upperArm, a)
-                val f = a.at(0.30, 0.0).turn(1.0)
-                val hand = f.at(0.30, 0.0)
-                // the torch stands straight up from the hand whatever the arm does
-                val up = Frame(1f, 0f, 0f, 1f, hand.tx, hand.ty)
-                val flick = 1.0 + 0.12 * sin(t * 9.1) + 0.06 * sin(t * 15.3)
-                out.add(tGlow, up.at(0.0, 0.70).scale(flick, flick))
-                out.add(stick, up.at(0.0, -0.10))
-                out.add(tFlame, up.at(0.0, 0.56).turn(-0.12 * sin(t * 1.7)).scale(1.0, flick))
-                out.add(tCore, up.at(0.0, 0.56).scale(1.0, 2.0 - flick))
-                out.add(k.foreArm, f)
-            }
-            Carry.PAINT -> {
-                // up to the stone, the fingers moving in small strokes
-                val a = nearShoulder.turn(-PI / 2 + 2.05 + 0.10 * sin(t * 0.8))
-                out.add(k.upperArm, a)
-                out.add(k.foreArm, a.at(0.30, 0.0).turn(-0.55 + 0.22 * sin(t * 2.6) + 0.08 * sin(t * 5.1)))
+                // the torch held up and forward; a child's arm tires, sinks, and is put up again
+                val tire = if (still) Rig.nowAndThen(t, 13.0, 5.0, salt + 21, 0.5) else 0.0
+                s.armN = 1.02 - 0.30 * tire + 0.03 * sin(2 * u - 0.8) + 0.03 * Rig.drift(t, 2.7, salt + 22); s.elbowN = 0.95 + 0.25 * tire; s.wristN = 0.0
+                if (still) { s.head += 0.20 - 0.26 * Rig.nowAndThen(t, 17.0, 3.0, salt + 23); s.armF = -0.05; s.elbowF = 0.25 }
             }
             Carry.BASKET -> {
-                val a = nearShoulder.turn(-PI / 2 + 0.30 * sw)
-                out.add(k.upperArm, a)
-                out.add(k.foreArm, a.at(0.30, 0.0).turn(0.30))
+                // a hand on the strap at her shoulder
+                s.armN = -0.42; s.elbowN = 2.30 + 0.04 * sin(2 * u - 1.0); s.wristN = 0.2
+            }
+            Carry.PAINT -> {
+                // dip, reach, stroke the stone, step back and look, a last touch: the same care each time, never the same strokes
+                val c = Rig.frac(t / 14.0 + 0.2)
+                val strokes = Ease.pulse(c, 0.20, 0.24, 0.50, 0.54) + Ease.pulse(c, 0.80, 0.83, 0.90, 0.93)
+                s.handNx = Ease.keys(c, 0.02, 0.36, 0.09, 0.36, 0.20, 0.52, 0.52, 0.52, 0.61, 0.34, 0.74, 0.34, 0.81, 0.50, 0.92, 0.50) + strokes * 0.012 * sin(t * 4.7)
+                s.handNy = Ease.keys(c, 0.02, 1.22, 0.09, 1.20, 0.20, 1.62, 0.52, 1.36, 0.61, 1.14, 0.74, 1.14, 0.81, 1.70, 0.92, 1.64) + strokes * (0.045 * sin(t * 3.1) + 0.02 * sin(t * 7.3))
+                s.lean = Ease.keys(c, 0.05, 0.04, 0.22, 0.09, 0.52, 0.07, 0.62, -0.05, 0.74, -0.05, 0.82, 0.10, 0.92, 0.08)
+                s.x = Ease.keys(c, 0.05, 0.0, 0.22, 0.03, 0.52, 0.03, 0.62, -0.04, 0.74, -0.04, 0.82, 0.03, 0.92, 0.03)
+                s.head = Ease.keys(c, 0.03, -0.22, 0.09, -0.20, 0.20, 0.20, 0.52, 0.06, 0.62, 0.24, 0.74, 0.22, 0.82, 0.30, 0.92, 0.26)
+                s.wristN = 0.35 + 0.25 * strokes * sin(t * 3.1 + 0.8)
+                // the bowl of ochre held ready in the other hand
+                s.armF = 0.50 + 0.03 * sin(t * 0.7); s.elbowF = 1.05; s.wristF = -0.15
             }
         }
-        out.add(k.cap, nearShoulder.at(0.0, 0.0))
+        val j = fig.solve(Frame.ROOT, s)
+        val torch = carry == Carry.TORCH
+        val up = j.upright(j.handN.at(0.05, 0.0))
+        val flick = 1.0 + 0.12 * sin(t * 9.1) + 0.06 * sin(t * 15.3)
+        // the torch's light first, behind everyone
+        if (torch) out.add(tGlow, up.at(0.0, 0.60).scale(flick, flick))
+        fig.drawFar(out, j)
+        if (carry == Carry.PAINT) out.add(bowl, j.upright(j.handF.at(0.07, 0.0)).at(0.0, 0.03))
+        // the basket rides on her back and settles a beat after each step
+        if (carry == Carry.BASKET) out.add(basket, j.chest.at(-0.275, 0.06 + 0.012 * sin(2 * u - 2.2)).turn(0.12 + 0.03 * sin(2 * u - 2.6)))
+        fig.drawBody(out, j)
+        when (carry) {
+            Carry.SPEAR -> out.add(spear, up.turn(0.09 + 0.035 * sin(2 * u - 1.8) + 0.10 * Ease.smooth(0.7, 0.96, mood)))
+            Carry.TORCH -> {
+                // the torch leans the way the arm does, a little; its flame streams behind a walker
+                val lean = -0.10 + 0.5 * (s.armN - 1.02)
+                val tip = up.turn(lean)
+                out.add(stick, tip.at(0.0, -0.20))
+                val back = if (still) 0.0 else 0.35
+                out.add(tFlame, tip.at(0.0, 0.46).turn(-lean + back + 0.12 * sin(t * 1.7)).scale(1.0, flick))
+                out.add(tCore, tip.at(0.0, 0.46).turn(-lean + back * 0.6).scale(1.0, 2.0 - flick))
+            }
+            else -> {}
+        }
+        fig.drawNear(out, j)
     }
 }
 
@@ -446,15 +352,18 @@ object TorchChild : Puppet("torch-child") {
 }
 
 /**
- * Someone sitting by the fire on a log, facing it: the storyteller (his hands tell the story), the
- * flint knapper (a hammerstone in one hand, a flint core on his knee: flakes fly off at each blow),
- * or a child listening, arms round the knees.
+ * Someone sitting by the fire, facing it: the storyteller on his log (his hands tell the story:
+ * they rise with the beast, spread wide, point at the stars, come down to a whisper), the flint
+ * knapper (a slow lift, a quick blow, flakes flying; now and then he holds the core up to the
+ * fire to read it), or a child on the ground, arms round the knees, rocking, looking up, leaning
+ * in at the best part.
  */
 internal class Sitter(name: String, garb: Garb, val kind: Kind) : Puppet(name) {
     enum class Kind { STORY, KNAP, LISTEN }
 
     override val height = 1.36
-    private val k = Kin(this, garb, true, name.hashCode().toLong()) { s, l -> part(s, l) }
+    private val salt = name.hashCode().toLong()
+    private val fig = Figure(garb.outfit(true), salt) { s, l -> part(s, l) }
 
     private val logShape = Shape().also { it.ellipse(-0.04f, 0.17f, 0.28f, 0.17f) }
     private val log = part(logShape) { p ->
@@ -477,76 +386,75 @@ internal class Sitter(name: String, garb: Garb, val kind: Kind) : Puppet(name) {
     private val flake = part(flakeShape) { p -> p.lights { p.fill(flakeShape, Ink.Solid(0xFFE8E0D0.toInt())) } }
 
     private val child = kind == Kind.LISTEN
-    private val headScale = if (child) 1.20 else 1.0
 
     override fun pose(phase: Double, t: Double, mood: Double, out: Pose) {
         out.clear()
         val root = Frame.ROOT
-        val sway = 0.02 * sin(t * 0.6)
-        // a grown-up sits on a log, knees forward; a child on the ground, knees up
-        val hip = root.at(0.0, if (child) 0.15 else 0.36)
-        if (!child) out.add(log, root)
-        val farThigh = hip.turn(if (child) 0.80 else 0.08)
-        out.add(k.farThigh, farThigh)
-        out.add(k.farShin, farThigh.at(0.46, 0.0).turn(if (child) -PI / 2 - 0.80 else -PI / 2 + 0.45))
-        // leaning to the fire: the knapper over his work, the child to the story
-        val lean = when (kind) { Kind.KNAP -> -0.18; Kind.LISTEN -> -0.12; Kind.STORY -> -0.04 + 0.04 * sin(t * 0.45) }
-        val back = hip.turn(lean + sway)
-        val shoulder = back.at(-0.01, 0.50)
-        val neck = back.at(0.025, 0.585)
-        // the far arm
-        when (kind) {
-            Kind.KNAP -> { val a = shoulder.turn(-PI / 2 + 0.75); out.add(k.farUpperArm, a); out.add(k.farForeArm, a.at(0.30, 0.0).turn(0.25)) }
-            Kind.LISTEN -> { val a = shoulder.turn(-PI / 2 + 1.10); out.add(k.farUpperArm, a); out.add(k.farForeArm, a.at(0.30, 0.0).turn(-0.90)) }
-            Kind.STORY -> { val a = shoulder.turn(-PI / 2 + 0.55 + 0.25 * sin(t * 0.7 + 1.0)); out.add(k.farUpperArm, a); out.add(k.farForeArm, a.at(0.30, 0.0).turn(0.9 + 0.3 * sin(t * 1.1))) }
-        }
-        out.add(k.torso, back)
-        k.cloak?.let { out.add(it, back) }
-        val nearThigh = hip.at(0.02, -0.01).turn(if (child) 0.76 else 0.12)
-        out.add(k.thigh, nearThigh)
-        out.add(k.shin, nearThigh.at(0.46, 0.0).turn(if (child) -PI / 2 - 0.62 else -PI / 2 + 0.33))
-        // the head: the storyteller looks round his listeners and nods; the child looks up at him; the knapper at his work
-        val look = when (kind) {
-            Kind.STORY -> 0.08 + 0.06 * sin(t * 0.5) + 0.04 * sin(t * 1.9)
-            Kind.LISTEN -> 0.30 + 0.08 * sin(t * 0.35)
-            Kind.KNAP -> -0.30
-        }
-        out.add(k.head, neck.turn(look - lean * 0.5).scale(headScale, headScale))
+        val s = Stance()
+        s.breath = Rig.breath(t, 3.8, salt); s.blink = Rig.blink(t, salt + 6)
+        s.hair = 0.03 * Rig.drift(t, 2.9, salt + 7); s.cloak = 0.02 * sin(t * 0.9)
+        // a grown-up sits on a log, knees forward; a child on the ground, knees up; the tunic's fringe lies along the thighs
+        s.x = 0.0; s.hip = if (child) 0.135 else 0.40
+        s.footNx = if (child) 0.36 else 0.47; s.footFx = if (child) 0.30 else 0.37
+        s.skirt = -1.20; s.tilt = -0.10
+        var flakes = -1.0; var coreAtX = 0.0; var coreAtY = 0.0
         when (kind) {
             Kind.STORY -> {
-                // the hand tells the story: up, out, round, down again
-                val g = 0.55 * sin(t * 0.9) + 0.25 * sin(t * 2.3 + 0.5)
-                val a = shoulder.turn(-PI / 2 + 1.05 + g)
-                out.add(k.upperArm, a)
-                out.add(k.foreArm, a.at(0.30, 0.0).turn(0.55 + 0.35 * sin(t * 1.7)))
+                // a tale in six beats, 16 s round: rest, the beast rises, how big it was, the stars, the whisper, the laugh
+                val c = Rig.frac(t / 16.0)
+                val live = 0.02 * sin(t * 2.3) + 0.012 * sin(t * 5.1)
+                s.handNx = Ease.keys(c, 0.00, 0.40, 0.08, 0.36, 0.16, 0.42, 0.30, 0.50, 0.36, 0.62, 0.46, 0.60, 0.54, 0.36, 0.66, 0.34, 0.74, 0.52, 0.86, 0.50, 0.94, 0.40) + live
+                s.handNy = Ease.keys(c, 0.00, 0.52, 0.08, 0.46, 0.16, 1.22, 0.30, 1.30, 0.36, 0.92, 0.46, 0.96, 0.54, 1.42, 0.66, 1.46, 0.74, 0.66, 0.86, 0.64, 0.94, 0.52) + live
+                s.handFx = Ease.keys(c, 0.00, 0.34, 0.12, 0.34, 0.20, 0.36, 0.32, 0.30, 0.38, 0.10, 0.48, 0.12, 0.56, 0.34, 0.70, 0.34, 0.78, 0.46, 0.88, 0.44, 0.96, 0.34)
+                s.handFy = Ease.keys(c, 0.00, 0.50, 0.12, 0.50, 0.20, 1.02, 0.32, 1.08, 0.38, 0.98, 0.48, 1.00, 0.56, 0.52, 0.70, 0.52, 0.78, 0.60, 0.88, 0.60, 0.96, 0.50)
+                s.lean = Ease.keys(c, 0.00, 0.04, 0.08, 0.10, 0.16, -0.06, 0.30, -0.08, 0.38, 0.02, 0.48, 0.0, 0.56, -0.12, 0.66, -0.12, 0.76, 0.24, 0.88, 0.22, 0.95, 0.04) + 0.012 * sin(t * 0.9)
+                s.head = Ease.keys(c, 0.00, 0.04, 0.08, -0.08, 0.16, 0.22, 0.30, 0.18, 0.38, 0.06, 0.48, 0.10, 0.56, 0.42, 0.66, 0.40, 0.76, -0.06, 0.88, -0.02, 0.95, 0.10) + 0.03 * sin(t * 1.9) + 0.05 * Ease.pulse(c, 0.93, 0.95, 0.985, 1.0) * sin(t * 9.0)
+                s.wristN = Ease.keys(c, 0.0, 0.0, 0.16, 0.5, 0.30, 0.3, 0.40, -0.3, 0.54, 0.7, 0.66, 0.6, 0.76, -0.2, 0.9, 0.0) + 0.10 * sin(t * 2.9)
+                s.wristF = 0.2 + 0.10 * sin(t * 2.1)
+                s.shrug = 0.02 * Ease.pulse(c, 0.36, 0.40, 0.46, 0.52)
             }
             Kind.KNAP -> {
-                // the blow: a slow lift, a quick strike, a rest; flakes spring off the core at the strike
-                val cyc = (t / 1.3) % 1.0
-                val lift = if (cyc < 0.55) cyc / 0.55 else if (cyc < 0.66) 1 - (cyc - 0.55) / 0.11 else 0.0
-                val e = lift * lift * (3 - 2 * lift)
-                val farA = shoulder.turn(-PI / 2 + 0.75)
-                val coreAt = farA.at(0.30, 0.0).turn(0.25).at(0.32, 0.0)
-                val a = shoulder.turn(-PI / 2 + 0.60 + 0.95 * e)
-                out.add(k.upperArm, a)
-                val f = a.at(0.30, 0.0).turn(0.50 + 0.70 * e)
-                out.add(core, Frame(1f, 0f, 0f, 1f, coreAt.tx, coreAt.ty + 0.02f))
-                out.add(hammer, f.at(0.32, 0.0))
-                out.add(k.foreArm, f)
-                val since = (cyc - 0.66) * 1.3
-                if (since in 0.0..0.45) for (j in 0 until 3) {
-                    val vx = 0.5 + 0.3 * j; val vy = 0.6 + 0.25 * j
-                    out.add(flake, Frame(1f, 0f, 0f, 1f, (coreAt.tx + vx * since).toFloat(), (coreAt.ty + 0.05 + vy * since - 2.4 * since * since).toFloat()).turn(since * 20 + j))
-                }
+                // the blow: a slow lift (and a breath in), a quick strike, a rest; now and then he stops to read the core by the fire
+                val read = Rig.nowAndThen(t, 14.0, 4.5, salt + 31, 0.5)
+                val cyc = Rig.frac(t / 1.5)
+                val lift = (if (cyc < 0.52) Ease.inOut(cyc / 0.52) else if (cyc < 0.62) 1 - Ease.into((cyc - 0.52) / 0.10) else 0.0) * (1 - read)
+                val hit = Ease.pulse(cyc, 0.60, 0.63, 0.66, 0.80) * (1 - read)
+                coreAtX = 0.46 + 0.02 * read; coreAtY = 0.60 + 0.42 * read - 0.012 * hit
+                s.handFx = coreAtX - 0.03; s.handFy = coreAtY - 0.03
+                s.handNx = 0.44 - 0.16 * lift + 0.04 * read; s.handNy = 0.70 + 0.42 * lift - 0.012 * hit - 0.14 * read
+                s.wristN = 0.2 + 0.9 * lift
+                s.lean = 0.26 - 0.08 * lift + 0.03 * hit - 0.16 * read
+                s.head = -0.34 + 0.06 * lift - 0.04 * hit + 0.42 * read
+                s.shrug = 0.015 * lift
+                if (read < 0.05) flakes = (cyc - 0.62) * 1.5
             }
             Kind.LISTEN -> {
-                // arms round the knees
-                val a = shoulder.turn(-PI / 2 + 1.18)
-                out.add(k.upperArm, a)
-                out.add(k.foreArm, a.at(0.30, 0.0).turn(-0.94))
+                // arms round the knees, rocking a little; leaning in at the best part, looking up at the teller, at the sparks
+                val inn = Rig.nowAndThen(t, 12.0, 5.0, salt + 41, 0.6)
+                val rock = sin(t * 0.9 + salt)
+                s.lean = 0.10 + 0.03 * rock + 0.16 * inn
+                s.tilt = -0.20 + 0.03 * rock + 0.10 * inn
+                s.handNx = 0.31 + 0.03 * inn; s.handNy = 0.35 - 0.01 * rock
+                s.handFx = 0.27 + 0.03 * inn; s.handFy = 0.37 - 0.01 * rock
+                s.wristN = -0.5; s.wristF = -0.5
+                s.head = 0.30 + 0.06 * Rig.drift(t, 3.1, salt + 42) - 0.10 * inn + 0.30 * Rig.nowAndThen(t, 19.0, 3.0, salt + 43)
+                // toes wriggling by the fire
+                s.pitchN = 0.20 + 0.10 * sin(t * 1.7 + salt); s.pitchF = 0.15 + 0.10 * sin(t * 1.3)
             }
         }
-        out.add(k.cap, shoulder)
+        val j = fig.solve(root, s)
+        if (!child) out.add(log, root)
+        fig.drawFar(out, j)
+        fig.drawBody(out, j)
+        if (kind == Kind.KNAP) {
+            out.add(core, root.at(coreAtX, coreAtY))
+            out.add(hammer, j.handN.at(0.07, 0.0))
+            if (flakes in 0.0..0.5) for (k in 0 until 3) {
+                val vx = 0.5 + 0.3 * k; val vy = 0.6 + 0.25 * k
+                out.add(flake, root.at(coreAtX + vx * flakes, coreAtY + 0.05 + vy * flakes - 2.4 * flakes * flakes).turn(flakes * 20 + k).fade(1 - Ease.smooth(0.3, 0.5, flakes)))
+            }
+        }
+        fig.drawNear(out, j)
     }
 }
 
@@ -584,151 +492,285 @@ object Listener2 : Puppet("listener2") {
 
 // ---- the tame wolf ------------------------------------------------------------------------------------
 
-/** A wolf's coat: grey with a darker saddle, a pale throat, belly and mask; moonlit on the back. */
-private val WOLF = Hide(0xFFC4BCB0.toInt(), 0xFF8E8478.toInt(), 0xFFD8CEC0.toInt(), 0x50302820, 0x40FFF8F0)
-private val WOLF_FAR = WOLF.shaded(0.66)
-private val WOLF_STRANDS = intArrayOf(0x90E0D8CC.toInt(), 0x80706860.toInt(), 0x70403830, 0x80B0A898.toInt())
+/** A wolf's coat: grey with a darker saddle, a pale throat, belly and mask; the moon along its back. */
+private val WOLF = Coat(0xFF8C8274.toInt(), 0xFF4E463E.toInt(), 0xFFEEE9DF.toInt(), 0xFFAEA696.toInt())
+private const val WOLF_PALE = 0xFFECE4D6.toInt()
+private const val WOLF_DARK = 0xFF2A2420.toInt()
+private val WOLF_TAIL = doubleArrayOf(0.20, 0.20, 0.18)
 
-/** The wolf's head on its neck, pivot at the neck's root, the muzzle to +x: shared by the walking and the resting wolf. */
-private fun wolfHead(reg: (Shape, ((Painter) -> Unit)?) -> Int, lit: Boolean): Pair<Int, Int> {
-    val sh = Body.outline(-0.10, -0.10, -0.08, 0.14, 0.08, 0.27, 0.22, 0.30, 0.30, 0.25, 0.42, 0.19, 0.50, 0.15, 0.50, 0.10, 0.44, 0.07, 0.30, 0.04, 0.18, -0.02, 0.06, -0.14)
+/** What the walking and the resting wolf share: the head, its lower jaw (and tongue), an ear, an eyelid, the ruff of the neck, the tail's links. */
+private class WolfHead(val head: Int, val jaw: Int, val ear: Int, val lid: Int, val ruff: Int, val tail: IntArray)
+
+/**
+ * The wolf's head from the back of its skull (0, 0), the muzzle along +x: a brow, a stop, a long
+ * muzzle with a black nose, the cheek's ruff; an amber eye. [lit] = by a fire ahead of it.
+ */
+private fun wolfHead(reg: (Shape, ((Painter) -> Unit)?) -> Int, lit: Boolean, c: Coat = WOLF): WolfHead {
+    val sh = Shape().moveTo(-0.10f, -0.03f).quadTo(-0.12f, 0.14f, 0.0f, 0.185f).quadTo(0.10f, 0.20f, 0.16f, 0.14f).quadTo(0.19f, 0.105f, 0.24f, 0.10f)
+        .lineTo(0.33f, 0.078f).quadTo(0.375f, 0.055f, 0.355f, 0.005f).lineTo(0.25f, -0.032f).quadTo(0.18f, -0.04f, 0.13f, -0.07f)
+        .quadTo(0.10f, -0.17f, 0.0f, -0.14f).quadTo(-0.09f, -0.13f, -0.10f, -0.03f).close()
     val head = reg(sh) { p ->
-        Skin.hide(p, sh, WOLF.back, WOLF.flank, WOLF.belly, 0.30f, -0.10f) {
-            val d = Dice(961, 1, 1)
-            Skin.fur(p, d, -0.10f, -0.10f, 0.25f, 0.28f, 90, 0.07f, 0.010f, WOLF_STRANDS, -PI / 2 - 0.9)
-            // the pale mask round the muzzle and the cheek, the dark line of the lips, the nose, the eye
-            p.fill(Shape().moveTo(0.50f, 0.10f).quadTo(0.38f, 0.02f, 0.16f, 0.06f).quadTo(0.20f, 0.16f, 0.36f, 0.16f).quadTo(0.46f, 0.15f, 0.50f, 0.10f).close(), Ink.Solid(0xE0ECE4D8.toInt()))
-            p.stroke(Shape().moveTo(0.48f, 0.09f).quadTo(0.40f, 0.06f, 0.30f, 0.07f), Ink.Solid(0xFF2A2420.toInt()), 0.012f)
-            p.fill(Shape().ellipse(0.495f, 0.135f, 0.028f, 0.022f), Ink.Solid(0xFF181412.toInt()))
-            Skin.eye(p, 0.29f, 0.20f, 0.020f, 0xFFC8902A.toInt(), WOLF.back)
-            if (lit) fireLit(p, sh, 0.50f, 0.10f, 0.05f, 0.20f, 0.65)
+        Beast.tone(p, sh, c, 0.20, 0.98, 0.034, 0.024) {
+            // the pale mask: the muzzle's side, the cheek, the throat
+            p.fill(Beast.path(0.36, 0.03, 0.30, 0.05, 0.23, 0.045, 0.17, 0.03, 0.11, 0.05, 0.02, 0.02, -0.03, -0.07, -0.02, -0.17, 0.15, -0.12, 0.25, -0.07, 0.36, -0.03, 0.38, 0.0, 0.36, 0.03), Ink.Solid(WOLF_PALE))
+            p.stroke(Beast.curve(0.345, 0.0, 0.25, -0.026, 0.15, -0.058), Ink.Solid(WOLF_DARK), 0.012f)
+            p.fill(Beast.oval(0.352, 0.042, 0.028, 0.026), Ink.Solid(0xFF14100E.toInt()))
+            // the eye: amber, dark-rimmed, a spark in it; the pale spot of the brow over it
+            p.fill(Beast.oval(0.160, 0.150, 0.026, 0.015), Ink.Solid(WOLF_PALE))
+            p.fill(Beast.oval(0.165, 0.096, 0.040, 0.034), Ink.Solid(WOLF_DARK))
+            p.fill(Beast.oval(0.167, 0.096, 0.030, 0.026), Ink.Solid(0xFFF0B030.toInt()))
+            p.fill(Beast.oval(0.173, 0.096, 0.013, 0.019), Ink.Solid(0xFF0A0806.toInt()))
+            p.fill(Beast.oval(0.179, 0.106, 0.008), Ink.Solid(-1))
+        }
+        Beast.heal(p, sh, -0.08, -0.03, 0.11, c.mid)
+        if (lit) fireLit(p, sh, 0.38f, 0.02f, 0.0f, 0.10f, 0.60)
+    }
+    // the lower jaw from the corner of the mouth (0, 0): it drops to pant and to yawn, the tongue in it
+    val jawSh = Beast.path(-0.03, 0.0, 0.09, 0.02, 0.20, 0.02, 0.235, 0.004, 0.205, -0.024, 0.10, -0.062, -0.02, -0.058, -0.05, -0.03, -0.03, 0.0)
+    val tongue = Beast.path(0.03, 0.0, 0.10, 0.036, 0.18, 0.028, 0.21, 0.012, 0.17, 0.0, 0.10, -0.01, 0.03, 0.0)
+    val jaw = reg(Shape.of(jawSh, tongue)) { p ->
+        p.fill(tongue, Ink.Solid(0xFFE8848A.toInt()))
+        Beast.tone(p, jawSh, Coat(WOLF_PALE, Hue.shade(WOLF_PALE, 0.62), WOLF_PALE), 0.20, 0.98, 0.022, 0.0)
+        if (lit) fireLit(p, jawSh, 0.27f, 0f, 0f, 0f, 0.5)
+    }
+    val earSh = Beast.path(-0.050, 0.0, -0.040, 0.14, 0.017, 0.22, 0.07, 0.115, 0.07, 0.0, 0.0, -0.035, -0.050, 0.0)
+    val ear = reg(earSh) { p ->
+        Beast.tone(p, earSh, Coat(Hue.mix(c.mid, c.lo, 0.3), c.lo, c.hi), 0.5, 0.85, 0.02, 0.016) {
+            p.fill(Beast.path(-0.017, 0.025, -0.012, 0.115, 0.02, 0.165, 0.046, 0.10, 0.04, 0.025, 0.012, 0.0, -0.017, 0.025), Ink.Solid(0xFFD8BCA8.toInt()))
+        }
+        if (lit) fireLit(p, earSh, 0.08f, 0.09f, -0.05f, 0.09f, 0.5)
+    }
+    val lidSh = Beast.oval(0.165, 0.097, 0.043, 0.037)
+    val lid = reg(lidSh) { p ->
+        p.fill(lidSh, Ink.Solid(c.mid))
+        p.stroke(Beast.curve(0.130, 0.090, 0.165, 0.074, 0.202, 0.092), Ink.Solid(WOLF_DARK), 0.010f)
+    }
+    // the ruff of the neck from the shoulders (0, 0) along +x, its fur in points under the throat
+    val ruffSh = Shape().moveTo(-0.08f, 0.13f).quadTo(0.10f, 0.15f, 0.26f, 0.115f).quadTo(0.31f, 0.0f, 0.26f, -0.10f).lineTo(0.20f, -0.16f).lineTo(0.15f, -0.115f)
+        .lineTo(0.09f, -0.175f).lineTo(0.03f, -0.125f).quadTo(-0.06f, -0.16f, -0.10f, -0.08f).quadTo(-0.14f, 0.03f, -0.08f, 0.13f).close()
+    val ruff = reg(ruffSh) { p ->
+        Beast.tone(p, ruffSh, c, 0.30, 0.95, 0.04, 0.026) {
+            p.fill(Beast.path(0.28, -0.02, 0.18, -0.03, 0.06, -0.08, -0.02, -0.11, -0.08, -0.18, 0.10, -0.22, 0.28, -0.14, 0.32, -0.08, 0.28, -0.02), Ink.Solid(WOLF_PALE))
+        }
+        Beast.heal(p, ruffSh, -0.05, 0.0, 0.15, c.mid)
+        if (lit) fireLit(p, ruffSh, 0.30f, -0.05f, -0.05f, 0.05f, 0.55)
+    }
+    // the tail: bushy in the middle, a dark tip; the light lies along its top (it points back: -y is up)
+    val tail = IntArray(3) { i ->
+        val w0 = doubleArrayOf(0.09, 0.17, 0.165)[i]; val w1 = doubleArrayOf(0.17, 0.165, 0.035)[i]
+        val tsh = Beast.link(WOLF_TAIL[i], w0, w1)
+        reg(tsh) { p ->
+            Beast.tone(p, tsh, c, 0.0, -1.0, 0.04, 0.026) { if (i == 2) p.fill(Beast.oval(0.19, 0.0, 0.09, 0.08), Ink.Solid(WOLF_DARK)) }
         }
     }
-    val ear = Shape().polygon(-0.05f, 0f, 0.02f, 0.17f, 0.07f, 0.0f)
-    val earPart = reg(ear) { p ->
-        p.fill(ear, Ink.Linear(0f, 0.17f, 0f, 0f, intArrayOf(0xFF6A625A.toInt(), WOLF.flank), floatArrayOf(0f, 1f)))
-        p.fill(Shape().polygon(-0.02f, 0.02f, 0.02f, 0.12f, 0.04f, 0.02f), Ink.Solid(0x80D8C8B8.toInt()))
-        if (lit) fireLit(p, ear, 0.07f, 0.05f, -0.05f, 0.05f, 0.5)
-    }
-    return head to earPart
+    return WolfHead(head, jaw, ear, lid, ruff, tail)
 }
 
-/** A tame wolf trotting at its people's heels: the first dogs. Grey, a darker saddle, a bushy tail held low, ears up. */
-object Wolf : Puppet("wolf") {
+/**
+ * A tame wolf trotting at its people's heels: the first dogs. Light and springy: the diagonal legs
+ * land together, a moment in the air between them, the body gathering over each pair and stretching
+ * off it; the head carried level a beat behind the bounce, the mouth open and the tongue showing,
+ * the tail streaming and following through; now and then the nose goes down to the trail.
+ */
+internal class WolfTrot(name: String, private val lit: Boolean) : Puppet(name) {
     override val height = 0.95
     override val stride = 0.95
+    private val STANCE = 0.42
+    private val PAW = 0.05
+    private val XF = 0.33
+    private val XH = -0.33
+    private val JYF = 0.465
+    private val JYH = 0.49
+    private val RIM = 0.026
+    private val SALT = 0x301FL
+    /** By torchlight the rim along its back is warm. */
+    private val C = if (lit) Coat(Hue.shade(WOLF.mid, 0.9), Hue.shade(WOLF.lo, 0.9), 0xFFFFDCA8.toInt(), Hue.mix(WOLF.band, 0xFFFFC880.toInt(), 0.35)) else WOLF
+    private val CFAR = C.far(0.62)
+    private fun glow(p: Painter, sh: Shape, x1: Double, y1: Double, x0: Double, y0: Double, k: Double) { if (lit) fireLit(p, sh, x1.toFloat(), y1.toFloat(), x0.toFloat(), y0.toFloat(), k) }
 
-    private val bodyShape = Body.outline(-0.56, 0.42, -0.64, 0.58, -0.46, 0.70, 0.00, 0.66, 0.34, 0.72, 0.56, 0.64, 0.64, 0.48, 0.48, 0.36, 0.04, 0.38, -0.40, 0.38)
-    private val body = part(bodyShape) { p ->
-        Skin.hide(p, bodyShape, WOLF.back, WOLF.flank, WOLF.belly, 0.72f, 0.36f, 0.30f, 0.62f, 0.25f, 0.015f) {
-            val d = Dice(962, 1, 1)
-            // the dark saddle over the back, then the coat
-            p.fill(Shape().moveTo(-0.50f, 0.66f).quadTo(-0.05f, 0.80f, 0.30f, 0.70f).quadTo(0.0f, 0.56f, -0.50f, 0.58f).close(), Ink.Solid(0x70403830))
-            Skin.fur(p, d, -0.62f, 0.36f, 0.62f, 0.72f, 260, 0.09f, 0.012f, WOLF_STRANDS, -PI / 2 - 0.5)
-            p.fill(Shape().ellipse(0.52f, 0.48f, 0.12f, 0.12f), Ink.Solid(0x60ECE4D8))
+    /** The loins and haunch, on the ground's own measure: the croup, the rump, the tucked belly. */
+    private val haunchShape = Shape().moveTo(0.05f, 0.715f).quadTo(-0.20f, 0.70f, -0.40f, 0.71f).quadTo(-0.58f, 0.70f, -0.58f, 0.56f).quadTo(-0.57f, 0.45f, -0.44f, 0.44f)
+        .quadTo(-0.25f, 0.47f, -0.08f, 0.50f).quadTo(0.12f, 0.48f, 0.12f, 0.60f).quadTo(0.12f, 0.71f, 0.05f, 0.715f).close()
+    private val haunch = part(haunchShape) { p ->
+        Beast.tone(p, haunchShape, C, 0.0, 1.0, 0.05, RIM, 0.04) {
+            p.stroke(Beast.curve(-0.50, 0.665, -0.22, 0.655, 0.08, 0.675), Ink.Solid(0x66403830), 0.055f)
+            p.fill(Beast.oval(-0.20, 0.47, 0.24, 0.045), Ink.Solid(Hue.alpha(WOLF_PALE, 0.7)))
         }
+        glow(p, haunchShape, -0.45, 0.74, -0.10, 0.50, 0.30)
     }
-    private val tailLen = doubleArrayOf(0.22, 0.24)
-    private val tail = IntArray(2) { i ->
-        val sh = Body.link(tailLen[i] + 0.04, 0.12 + 0.04 * i, 0.16 - 0.10 * i)
-        part(sh) { p ->
-            p.fill(sh, Ink.Linear(0f, 0.1f, 0f, -0.1f, intArrayOf(WOLF.back, WOLF.flank), floatArrayOf(0f, 1f)))
-            p.clip(sh) {
-                Skin.fur(p, Dice(963, i.toLong(), 1), 0f, -0.08f, 0.26f, 0.08f, 50, 0.07f, 0.012f, WOLF_STRANDS, 0.0)
-                if (i == 1) p.fill(Shape().ellipse(0.26f, 0f, 0.07f, 0.06f), Ink.Solid(0xFF2A2420.toInt()))
-            }
+    /** The chest: the withers, the deep ribs, the breast, fur in points under the brisket. */
+    private val chestShape = Shape().moveTo(0.42f, 0.75f).quadTo(0.18f, 0.755f, -0.08f, 0.71f).quadTo(-0.22f, 0.58f, -0.10f, 0.46f)
+        .quadTo(0.02f, 0.41f, 0.12f, 0.41f).lineTo(0.16f, 0.365f).lineTo(0.22f, 0.41f).lineTo(0.28f, 0.36f).lineTo(0.33f, 0.41f).quadTo(0.50f, 0.42f, 0.54f, 0.55f).quadTo(0.56f, 0.68f, 0.42f, 0.75f).close()
+    private val chest = part(chestShape) { p ->
+        Beast.tone(p, chestShape, C, 0.0, 1.0, 0.05, RIM, 0.04) {
+            p.stroke(Beast.curve(-0.08, 0.67, 0.18, 0.71, 0.40, 0.70), Ink.Solid(0x66403830), 0.055f)
+            p.fill(Beast.oval(0.48, 0.53, 0.10, 0.13), Ink.Radial(0.48f, 0.53f, 0.13f, intArrayOf(WOLF_PALE, WOLF_PALE, Hue.alpha(WOLF_PALE, 0.0)), floatArrayOf(0f, 0.5f, 1f)))
+            p.fill(Beast.oval(0.18, 0.41, 0.22, 0.04), Ink.Solid(Hue.alpha(WOLF_PALE, 0.7)))
         }
+        glow(p, chestShape, -0.10, 0.78, 0.30, 0.50, 0.26)
     }
-    private val hd = wolfHead({ s, l -> part(s, l) }, false)
-    private class Leg(val upper: Int, val lower: Int)
-    private fun leg(h: Hide, seed: Long): Leg {
-        val up = Body.limb(0.25, 0.14, 0.08, 1.1)
-        val lo = Body.limb(0.26, 0.065, 0.055)
-        val loAll = Shape.of(lo, Shape().ellipse(0.26f, 0.03f, 0.035f, 0.05f))
-        return Leg(part(up, limbLook(up, h, 0.14, 0.25, seed, along = true, folds = false)), part(loAll) { p ->
-            p.fill(loAll, Ink.Linear(0f, 0f, 0.30f, 0f, intArrayOf(h.flank, Hue.mix(h.flank, h.belly, 0.5), h.belly), floatArrayOf(0f, 0.6f, 1f)))
-        })
+    private val hd = wolfHead({ s, l -> part(s, l) }, false, C)
+
+    private fun leg(c: Coat, hind: Boolean, near: Boolean): Beast.Leg {
+        val l1 = if (hind) 0.28 else 0.27; val l2 = if (hind) 0.26 else 0.22
+        val w = if (hind) 0.21 else 0.14
+        val up = Body.limb(l1 + 0.02, w, 0.068, if (hind) 1.15 else 1.08, if (hind) 0.015 else 0.0)
+        val lo = Body.limb(l2, 0.062, 0.052)
+        val paw = Beast.path(-0.030, 0.030, -0.045, -0.02, -0.035, -PAW, 0.085, -PAW, 0.085, -PAW, 0.105, -0.015, 0.035, 0.030, 0.0, 0.045, -0.030, 0.030)
+        val rim = if (near) RIM * 0.7 else RIM * 0.35
+        val sock = Coat(Hue.mix(c.mid, WOLF_PALE, if (near) 0.32 else 0.15), c.lo, c.hi)
+        return Beast.Leg(part(up, Beast.limb(up, c, w * 0.7, rim, if (near) l1 * 0.6 else 0.0)), part(lo, Beast.limb(lo, sock, 0.06, rim)), part(paw) { p ->
+            Beast.tone(p, paw, sock, 0.4, 0.9, 0.018, rim * 0.8)
+            for (k in 0 until 2) p.stroke(Beast.line(0.045 + k * 0.025, -PAW + 0.004, 0.050 + k * 0.025, -PAW + 0.026), Ink.Solid(Hue.alpha(c.lo, 0.8)), 0.006f)
+        }, l1, l2, PAW)
     }
-    private val farFront = leg(WOLF_FAR, 971); private val farHind = leg(WOLF_FAR, 972)
-    private val nearFront = leg(WOLF, 973); private val nearHind = leg(WOLF, 974)
+    private val farFront = leg(CFAR, false, false); private val farHind = leg(CFAR, true, false)
+    private val nearFront = leg(C, false, true); private val nearHind = leg(C, true, true)
+    private val TAIL_REST = doubleArrayOf(0.0, -0.20, -0.22)
 
     /** Adds the wolf's parts at [root] (its feet), trotting at [phase]. */
-    fun put(out: Pose, root: Frame, phase: Double, t: Double) {
-        // a trot: the diagonal legs step together
-        val r = root.at(0.0, 0.018 * sin(phase * 4 * PI))
-        walkLeg(out, farFront.upper, farFront.lower, r.at(0.44, 0.52), phase + 0.5, 0.25, 0.42, 0.55, 0.9)
-        walkLeg(out, farHind.upper, farHind.lower, r.at(-0.44, 0.52), phase, 0.25, 0.42, 0.55, 0.9)
-        chain(out, r.at(-0.60, 0.60).turn(PI + 0.55), tail, tailLen) { i -> -0.25 * i + 0.10 * sin(t * 2.2 - i) }
-        out.add(body, r)
-        val neck = r.at(0.50, 0.62).turn(0.25 + 0.04 * sin(phase * 4 * PI) + 0.05 * sin(t * 0.6))
-        out.add(hd.second, neck.at(0.12, 0.24).turn(0.12 + 0.08 * sin(t * 1.3)))
-        out.add(hd.first, neck)
-        out.add(hd.second, neck.at(0.17, 0.24).turn(-0.10 + 0.06 * sin(t * 1.1)))
-        walkLeg(out, nearFront.upper, nearFront.lower, r.at(0.48, 0.50), phase, 0.25, 0.42, 0.55, 0.9)
-        walkLeg(out, nearHind.upper, nearHind.lower, r.at(-0.40, 0.50), phase + 0.5, 0.25, 0.42, 0.55, 0.9)
+    fun put(out: Pose, root: Frame, phase: Double, t: Double, mood: Double = 0.0) {
+        val sw = 4 * PI * phase
+        // a trot: the body sinks over each diagonal pair and springs off it, gathered on the ground, long in the air
+        val q = cos(sw - 4 * PI * (STANCE / 2 + 0.02))
+        val body = root.at(0.0, 0.56 - 0.022 * q).scale(1.0 - 0.028 * q, 1.0 + 0.030 * q).at(0.0, -0.56)
+        // now and then the nose goes down to the trail; when the mood takes it the head comes up to look
+        val look = Ease.smooth(0.72, 0.97, mood)
+        val sniff = Beast.act(Rig.now(t, 13.0, 3.6, SALT + 1), 0.30, 0.30) * (1 - look)
+        val flex = 0.030 * sin(sw - 0.6)
+        val back = Beast.about(body, -0.05, 0.58, -flex + 0.03 * sniff)
+        val front = Beast.about(body, 0.0, 0.58, flex - 0.07 * sniff)
+
+        fun leg(l: Beast.Leg, fr: Frame, x: Double, jy: Double, c: Double, bend: Double) {
+            val (jx, jw) = Beast.at(root, fr.at(x, jy))
+            Beast.step(out, l, root, jx, jw, x, c, stride, bend, STANCE, if (bend > 0) 0.10 else 0.085, 1.0)
+        }
+        leg(farFront, front, XF - 0.03, JYF, phase, 1.0)
+        leg(farHind, back, XH - 0.03, JYH, phase + 0.5, -1.0)
+        // the tail streams behind: each link a beat after the one before; a happy wag now and then
+        val wag = Beast.shake(Rig.now(t, 9.0, 1.6, SALT + 5), 4.0)
+        chain(out, back.at(-0.53, 0.65).turn(PI + 0.78 - 0.25 * look), hd.tail, WOLF_TAIL) { i -> TAIL_REST[i] + 0.11 * sin(sw - 1.0 - i * 0.9) + (0.20 + 0.15 * i) * wag }
+        out.add(haunch, back)
+        out.add(chest, front)
+        leg(nearHind, back, XH + 0.03, JYH, phase, -1.0)
+        leg(nearFront, front, XF + 0.03, JYF, phase + 0.5, 1.0)
+        // the neck gives against the bounce a beat late, the head later still: it rides nearly level
+        val neck = front.at(0.41, 0.65).turn(0.62 + 0.05 * cos(sw - 1.9) - 1.05 * sniff + 0.22 * look)
+        out.add(hd.ruff, neck)
+        val h = neck.at(0.21, 0.0).turn(-0.72 + 0.045 * cos(sw - 2.7) + 0.38 * sniff + 0.10 * look + 0.04 * Rig.drift(t, 3.0, SALT + 2)).scale(0.86, 0.86)
+        val flickN = Ease.bell(Rig.now(t, 3.9, 0.40, SALT + 3).coerceAtLeast(0.0)); val flickF = Ease.bell(Rig.now(t, 5.3, 0.40, SALT + 4).coerceAtLeast(0.0))
+        val flat = 0.35 * sniff.coerceAtLeast(0.0)
+        out.add(hd.ear, h.at(0.040, 0.150).turn(-0.18 + 0.35 * flickF + flat + 0.05 * cos(sw - 3.3)))
+        out.add(hd.jaw, h.at(0.12, -0.055).turn(0.02 - 0.05 * sin(t * 6.5) + 0.10 * sniff.coerceAtLeast(0.0)))
+        out.add(hd.head, h)
+        val blink = Rig.blink(t, SALT + 6)
+        if (blink > 0.02) out.add(hd.lid, h.fade(blink))
+        out.add(hd.ear, h.at(-0.005, 0.145).turn(0.10 - 0.40 * flickN + flat + 0.06 * cos(sw - 3.3)))
     }
 
     override fun pose(phase: Double, t: Double, mood: Double, out: Pose) {
         out.clear()
-        put(out, Frame.ROOT, phase, t)
+        put(out, Frame.ROOT, phase, t, mood)
     }
 }
 
-/** A tame wolf lying by the fire, head up, ears turning at every sound; it breathes and its tail sweeps now and then. */
+/** The tame wolf of the far shore, by moonlight. */
+object Wolf : Puppet("wolf") {
+    private val w = WolfTrot("wolf-t", false)
+    override val height get() = w.height
+    override val stride get() = w.stride
+    init { parts.addAll(w.parts) }
+    override fun pose(phase: Double, t: Double, mood: Double, out: Pose) = w.pose(phase, t, mood, out)
+}
+
+/**
+ * A tame wolf lying by the fire, head up, watching it. It breathes through the whole of its body,
+ * and sighs; at a sound in the dark its ears go up first, then the head lifts and turns to it,
+ * holds, and settles; each ear turns on its own; the tail thumps the ground now and then; it yawns
+ * (the head tips up, the jaw drops, the eyes shut, the ears go back); and when nothing happens for
+ * a while it lays its chin on its paws and half shuts its eyes.
+ */
 object RestingWolf : Puppet("resting-wolf") {
     override val height = 0.62
+    private const val SALT = 0x5EEDL
+    private val LIT = Coat(0xFF7C7266.toInt(), 0xFF443C34.toInt(), 0xFFFFE0B0.toInt(), 0xFF9C9080.toInt())
 
-    private val bodyShape = Body.outline(-0.58, 0.02, -0.66, 0.18, -0.50, 0.34, -0.10, 0.36, 0.26, 0.40, 0.46, 0.30, 0.48, 0.10, 0.20, 0.0, -0.20, -0.01)
-    private val body = part(bodyShape) { p ->
-        Skin.hide(p, bodyShape, WOLF.back, WOLF.flank, WOLF.belly, 0.40f, 0.0f, 0.0f, 0.30f, 0.25f, 0.015f) {
-            val d = Dice(964, 1, 1)
-            p.fill(Shape().moveTo(-0.55f, 0.28f).quadTo(-0.10f, 0.44f, 0.26f, 0.38f).quadTo(-0.10f, 0.24f, -0.55f, 0.22f).close(), Ink.Solid(0x70403830))
-            Skin.fur(p, d, -0.66f, 0.0f, 0.48f, 0.40f, 240, 0.09f, 0.012f, WOLF_STRANDS, -PI / 2 - 0.6)
-            // the hind leg folded under it
-            p.stroke(Shape().moveTo(-0.46f, 0.26f).quadTo(-0.20f, 0.18f, -0.30f, 0.04f), Ink.Solid(0x50302820), 0.02f)
-            fireLit(p, bodyShape, 0.48f, 0.15f, -0.20f, 0.30f, 0.6)
+    private val haunchShape = Beast.path(-0.10, 0.30, -0.34, 0.39, -0.52, 0.30, -0.69, 0.20, -0.65, 0.06, -0.62, -0.01, -0.40, 0.0, -0.20, 0.0, 0.0, 0.0, 0.06, 0.16, -0.10, 0.30)
+    private val haunch = part(haunchShape) { p ->
+        Beast.tone(p, haunchShape, LIT, 0.45, 0.89, 0.05, 0.03, 0.04) {
+            p.stroke(Beast.curve(-0.56, 0.24, -0.34, 0.34, -0.10, 0.27), Ink.Solid(0x66403830), 0.06f)
+            // the hind leg folded under it: the thigh's round, the hock
+            p.stroke(Beast.curve(-0.50, 0.24, -0.22, 0.26, -0.20, 0.06), Ink.Solid(Hue.alpha(WOLF.lo, 0.7)), 0.022f)
         }
+        fireLit(p, haunchShape, 0.10f, 0.15f, -0.45f, 0.20f, 0.35)
     }
-    private val pawsShape = Shape.of(Body.limb(0.30, 0.08, 0.06), Shape().ellipse(0.31f, 0.0f, 0.06f, 0.035f))
-    private val paws = part(pawsShape) { p ->
-        p.fill(pawsShape, Ink.Linear(0f, 0.05f, 0f, -0.05f, intArrayOf(WOLF.flank, WOLF.belly), floatArrayOf(0f, 1f)))
-        fireLit(p, pawsShape, 0.36f, 0f, 0f, 0f, 0.7)
-    }
-    private val tailLen = doubleArrayOf(0.24, 0.24)
-    private val tail = IntArray(2) { i ->
-        val sh = Body.link(tailLen[i] + 0.04, 0.13 + 0.03 * i, 0.16 - 0.10 * i)
-        part(sh) { p ->
-            p.fill(sh, Ink.Linear(0f, 0.1f, 0f, -0.1f, intArrayOf(WOLF.back, WOLF.flank), floatArrayOf(0f, 1f)))
-            p.clip(sh) {
-                Skin.fur(p, Dice(965, i.toLong(), 1), 0f, -0.08f, 0.26f, 0.08f, 50, 0.07f, 0.012f, WOLF_STRANDS, 0.0)
-                if (i == 1) p.fill(Shape().ellipse(0.26f, 0f, 0.07f, 0.06f), Ink.Solid(0xFF2A2420.toInt()))
-            }
+    private val chestShape = Beast.path(-0.24, 0.29, 0.05, 0.37, 0.28, 0.40, 0.47, 0.41, 0.51, 0.26, 0.53, 0.10, 0.40, 0.02, 0.12, 0.0, -0.16, 0.0, -0.32, 0.12, -0.24, 0.29)
+    private val chest = part(chestShape) { p ->
+        Beast.tone(p, chestShape, LIT, 0.45, 0.89, 0.05, 0.03, 0.04) {
+            p.stroke(Beast.curve(-0.20, 0.26, 0.05, 0.33, 0.30, 0.355), Ink.Solid(0x66403830), 0.06f)
+            p.fill(Beast.oval(0.46, 0.16, 0.10, 0.14), Ink.Radial(0.46f, 0.16f, 0.14f, intArrayOf(WOLF_PALE, WOLF_PALE, Hue.alpha(WOLF_PALE, 0.0)), floatArrayOf(0f, 0.5f, 1f)))
         }
+        Beast.heal(p, chestShape, -0.24, 0.15, 0.14, LIT.mid)
+        fireLit(p, chestShape, 0.53f, 0.18f, -0.10f, 0.26f, 0.70)
     }
-    private val hd = wolfHead({ s, l -> part(s, l) }, true)
+    private val sock = Coat(Hue.mix(LIT.mid, WOLF_PALE, 0.35), LIT.lo, 0xFFFFE8C4.toInt())
+    /** A foreleg lying forward from the elbow (0, 0), its paw at the end. */
+    private val foreShape = Shape.of(Body.limb(0.30, 0.090, 0.066), Beast.oval(0.325, -0.004, 0.062, 0.042))
+    private fun fore(c: Coat, lit: Double) = part(foreShape) { p ->
+        Beast.tone(p, foreShape, c, 0.30, 0.95, 0.022, 0.016) {
+            for (k in 0 until 2) p.stroke(Beast.line(0.345 + k * 0.022, -0.04, 0.352 + k * 0.022, -0.005), Ink.Solid(Hue.alpha(WOLF.lo, 0.8)), 0.007f)
+        }
+        fireLit(p, foreShape, 0.39f, 0f, 0.05f, 0f, lit)
+    }
+    private val foreFar = fore(sock.far(0.7), 0.35); private val foreNear = fore(sock, 0.65)
+    /** The hind foot showing from under the haunch, from the hock (0, 0). */
+    private val hindShape = Shape.of(Body.link(0.22, 0.070, 0.058), Beast.oval(0.25, -0.004, 0.058, 0.040))
+    private val hind = part(hindShape) { p -> Beast.tone(p, hindShape, sock, 0.30, 0.95, 0.02, 0.014); fireLit(p, hindShape, 0.3f, 0f, 0f, 0f, 0.45) }
+    private val hd = wolfHead({ s, l -> part(s, l) }, true, LIT)
 
     override fun pose(phase: Double, t: Double, mood: Double, out: Pose) {
         out.clear()
-        val root = Frame.ROOT
-        // the tail lies round its feet and sweeps once in a while
-        val wag = (t % 9.0).let { if (it < 1.6) sin(it / 1.6 * PI * 3) * 0.25 else 0.0 }
-        chain(out, root.at(-0.60, 0.06).turn(PI - 0.15 + wag), tail, tailLen) { i -> 0.35 * i }
-        out.add(paws, root.at(0.30, 0.04).turn(0.02))
-        val breath = 1 + 0.025 * sin(t * 1.7)
-        out.add(body, root.scale(1.0, breath))
-        // it looks at the fire, then at the children, then at the dark beyond
-        val look = 0.10 * sin(t * 0.23) + 0.06 * sin(t * 0.61 + 1.0)
-        val neck = root.at(0.34, 0.30).turn(0.55 + look)
-        out.add(hd.second, neck.at(0.12, 0.24).turn(0.15 + 0.20 * pulse(t, 5.0, 1)))
-        out.add(hd.first, neck)
-        out.add(hd.second, neck.at(0.17, 0.24).turn(-0.10 - 0.25 * pulse(t, 7.0, 2)))
-        out.add(paws, root.at(0.36, 0.0))
-    }
+        val g = Frame.ROOT
+        // a sigh now and then: a deep breath in, held a moment, let go long
+        val su = Rig.now(t, 23.0, 5.0, SALT + 1)
+        val sigh = if (su < 0) 0.0 else Ease.keys(su, 0.0, 0.0, 0.30, 1.0, 0.42, 1.0, 0.95, 0.0)
+        val quiet = if (su < 0) 1.0 else 1 - Ease.pulse(su, 0.0, 0.12, 0.88, 1.0)
+        val br = quiet * Rig.breath(t, 3.4, SALT) + 1.7 * sigh
+        val brLate = quiet * Rig.breath(t - 0.30, 3.4, SALT) + 1.7 * sigh
+        // a sound in the dark: the ears first, then the head comes up to it (a small dip before), holds, settles
+        val prick = Ease.smooth(0.0, 0.30, mood)
+        val alert = Ease.anticipate(Ease.smooth(0.10, 1.0, mood), 0.10, 0.07)
+        val awake = alert.coerceIn(0.0, 1.0)
+        // nothing happening: the chin goes down on the paws for a while
+        val doze = Rig.nowAndThen(t, 61.0, 21.0, SALT + 2, 0.76) * (1 - awake)
+        // a yawn: the head tips up, the jaw drops (the lips press first), the eyes shut
+        val yu = if (doze > 0.05) -1.0 else Rig.now(t, 37.0, 3.8, SALT + 3)
+        val yawn = if (yu < 0) 0.0 else Ease.keys(yu, 0.0, 0.0, 0.10, -0.05, 0.42, 1.0, 0.60, 1.0, 0.86, 0.0, 0.97, 0.0)
+        val tip = if (yu < 0) 0.0 else Ease.keys(yu, 0.0, 0.0, 0.38, 1.0, 0.62, 1.0, 0.94, 0.0)
+        // the tail thumps the ground a few times
+        val tu = Rig.now(t, 17.0, 2.4, SALT + 4)
+        fun thump(lag: Double): Double { val u = tu - lag; return if (tu < 0 || u <= 0 || u >= 1) 0.0 else abs(sin(3 * PI * u)) * Ease.pulse(u, 0.0, 0.2, 0.8, 1.0) }
 
-    /** A quick twitch now and then (an ear turning to a sound): 0 most of the time, up to 1 for a moment. */
-    private fun pulse(t: Double, every: Double, salt: Int): Double {
-        val u = (t + salt * 1.7) % every
-        return if (u < 0.5) sin(u / 0.5 * PI) else 0.0
+        chain(out, g.at(-0.60, 0.085).turn(PI - 0.02), hd.tail, WOLF_TAIL) { i -> doubleArrayOf(0.02, -0.04, -0.08)[i] - (0.26 - 0.04 * i) * thump(0.05 * i) + 0.012 * sin(t * 0.7 + i) }
+        out.add(foreFar, g.at(0.37, 0.085).turn(-0.05))
+        out.add(haunch, g.scale(1.0, 1.0 + 0.030 * brLate))
+        out.add(hind, g.at(-0.32, 0.040))
+        out.add(chest, g.scale(1.0 + 0.010 * br, 1.0 + 0.055 * br))
+        out.add(foreNear, g.at(0.31, 0.046).turn(0.0))
+        // the neck and the head: up to watch the fire, higher at a sound, down on the paws to doze
+        val watch = 0.05 * Rig.drift(t, 5.5, SALT + 5)
+        val neck = g.at(0.36, 0.30 * (1 + 0.055 * br)).turn(0.92 + watch + 0.20 * alert - 1.42 * doze + 0.10 * tip - 0.07 * sigh * (1 - doze))
+        out.add(hd.ruff, neck)
+        val h = neck.at(0.21, 0.0).turn(-0.98 - 0.6 * watch + 0.05 * Rig.drift(t, 3.1, SALT + 6) + 0.12 * alert + 1.33 * doze + 0.42 * tip).scale(0.86, 0.86)
+        // each ear on its own clock; both up at a sound; back for a yawn, slack in a doze
+        val eN = Ease.bell(Rig.now(t, 4.3, 0.50, SALT + 7).coerceAtLeast(0.0)); val eF = Ease.bell(Rig.now(t, 6.7, 0.55, SALT + 8).coerceAtLeast(0.0))
+        val slack = 0.30 * doze + 0.50 * tip
+        out.add(hd.ear, h.at(0.040, 0.150).turn(-0.16 - 0.14 * prick + 0.40 * eF + slack))
+        out.add(hd.jaw, h.at(0.12, -0.055).turn(0.24 - 1.1 * yawn))
+        out.add(hd.head, h)
+        val shut = maxOf(Rig.blink(t, SALT + 9), tip, 0.75 * doze)
+        if (shut > 0.02) out.add(hd.lid, h.fade(shut))
+        out.add(hd.ear, h.at(-0.005, 0.145).turn(0.12 - 0.16 * prick - 0.45 * eN + slack))
     }
 }
 
@@ -741,26 +783,27 @@ object NightWalk : Puppet("night-walk") {
     override val height = man.height
     override val stride = man.stride
     init { parts.addAll(man.parts) }
+    private val wolf = WolfTrot("night-walk-w", true)
     private val wolfFrom = parts.size
-    init { parts.addAll(Wolf.parts) }
+    init { parts.addAll(wolf.parts) }
     /** The wolf's size against the man's units, and how far ahead of him it trots. */
-    private const val WOLF_SCALE = 0.62
-    private const val AHEAD = 0.80
+    private const val WOLF_SCALE = 0.85
+    private const val AHEAD = 0.95
     private val tmp = Pose()
 
     override fun pose(phase: Double, t: Double, mood: Double, out: Pose) {
         out.clear()
         // the wolf first (it is on his far side); it trots, so its legs go round faster than his to cover the same ground
-        Wolf.pose(phase * man.stride / (Wolf.stride * WOLF_SCALE) + 0.3, t, mood, tmp)
+        wolf.pose(phase * man.stride / (wolf.stride * WOLF_SCALE) + 0.3, t, mood, tmp)
         for (i in 0 until tmp.n) {
             val o = i * 6; val m = tmp.m
             out.add(wolfFrom + tmp.part[i], Frame((m[o] * WOLF_SCALE).toFloat(), (m[o + 1] * WOLF_SCALE).toFloat(), (m[o + 2] * WOLF_SCALE).toFloat(),
-                (m[o + 3] * WOLF_SCALE).toFloat(), (m[o + 4] * WOLF_SCALE + AHEAD).toFloat(), (m[o + 5] * WOLF_SCALE).toFloat()))
+                (m[o + 3] * WOLF_SCALE).toFloat(), (m[o + 4] * WOLF_SCALE + AHEAD).toFloat(), (m[o + 5] * WOLF_SCALE).toFloat(), tmp.k[i]))
         }
         man.pose(phase, t, mood, tmp)
         for (i in 0 until tmp.n) {
             val o = i * 6; val m = tmp.m
-            out.add(tmp.part[i], Frame(m[o], m[o + 1], m[o + 2], m[o + 3], m[o + 4], m[o + 5]))
+            out.add(tmp.part[i], Frame(m[o], m[o + 1], m[o + 2], m[o + 3], m[o + 4], m[o + 5], tmp.k[i]))
         }
     }
 }
@@ -768,90 +811,152 @@ object NightWalk : Puppet("night-walk") {
 // ---- the aurochs ---------------------------------------------------------------------------------------
 
 /**
- * An aurochs, the wild ox of Europe (the one on the cave walls and on Moldavia's old arms): a deep
- * chest and a high shoulder, lyre-shaped horns pale with dark tips, a pale stripe along the back and
- * a pale ring round the muzzle. Cows red-brown, the bull near black.
+ * An aurochs, the wild ox of Europe (the one on the cave walls and on Moldavia's old arms): massive
+ * in front (a high shoulder, a deep chest, a thick neck) and light behind, lyre-shaped horns pale
+ * with dark tips, a pale stripe along the back and a pale ring round the muzzle. Cows red-brown,
+ * the bull near black. It walks heavily on its fore feet and lightly on its hind ones, the head
+ * swinging low a beat after the shoulders; now and then it puts its head down to graze as it goes.
  */
-internal class Aurochs(name: String, hide: Hide) : Puppet(name) {
+internal class Aurochs(name: String, private val coat: Coat) : Puppet(name) {
     override val height = 1.95
     override val stride = 1.25
 
-    private val far = hide.shaded(0.62)
-    private val bodyShape = Body.outline(-0.95, 1.05, -0.92, 1.38, -0.40, 1.42, 0.20, 1.55, 0.62, 1.62, 0.92, 1.40, 0.95, 1.00, 0.70, 0.80, 0.0, 0.84, -0.70, 0.88)
-    private val body = part(bodyShape) { p ->
-        Skin.hide(p, bodyShape, hide.back, hide.flank, hide.belly, 1.62f, 0.80f, 0.3f, 1.35f, 0.6f, 0.02f) {
-            val d = Dice(name.hashCode().toLong(), 3, 1)
-            Skin.fur(p, d, -0.95f, 0.85f, 0.95f, 1.6f, 160, 0.07f, 0.014f, intArrayOf(Hue.alpha(hide.light, 1.0), hide.dark), -PI / 2 - 0.3)
+    private val salt = name.hashCode().toLong()
+    private val far = coat.far(0.60)
+    private val shank = Coat(Hue.shade(coat.mid, 0.72), Hue.shade(coat.lo, 0.8), coat.hi)
+    private val FOOT = 0.10
+    private val STANCE = 0.64
+    private val XF = 0.62
+    private val XH = -0.62
+    private val AF = 0.055
+    private val AH = 0.040
+    private val RIM = 0.055
+    private val JYF = FOOT + Beast.ride(0.90, 1.25, STANCE, AF)
+    private val JYH = FOOT + Beast.ride(0.96, 1.25, STANCE, AH)
+    private val PALE = 0xFFEADCC4.toInt()
+
+    /** The hindquarters: the level back, the croup, the rump, the belly rising to the flank. */
+    private val hindShape = Beast.path(0.0, 1.53, -0.40, 1.44, -0.75, 1.47, -1.02, 1.47, -1.03, 1.22, -1.03, 0.98, -0.82, 0.95, -0.40, 1.00, 0.0, 0.89, 0.22, 0.90, 0.22, 1.20, 0.22, 1.52, 0.0, 1.53)
+    private val hind = part(hindShape) { p ->
+        Beast.tone(p, hindShape, coat, 0.0, 1.0, 0.09, RIM, 0.08) {
             // the pale eel stripe along the spine
-            p.stroke(Shape().moveTo(-0.90f, 1.36f).quadTo(-0.20f, 1.48f, 0.60f, 1.60f), Ink.Solid(0xA0D8C4A0.toInt()), 0.045f)
-            Skin.shade(p, 0.70f, 1.0f, 0.28f, 0.36f, 0.3); Skin.shade(p, -0.62f, 1.0f, 0.28f, 0.36f, 0.3)
+            p.stroke(Beast.curve(-0.95, 1.40, -0.45, 1.36, 0.10, 1.45), Ink.Solid(Hue.alpha(PALE, 0.75)), 0.04f)
         }
     }
-    private val neckShape = Body.link(0.42, 0.52, 0.32)
-    private val neck = part(neckShape) { p -> Skin.hide(p, neckShape, hide.back, hide.flank, hide.belly, 0.30f, -0.30f) }
-    /** The head hanging from the neck's end: the poll at (0, 0.10), the muzzle down at (0.42, -0.30). */
-    private val headShape = Body.outline(-0.08, 0.10, 0.08, 0.14, 0.22, 0.04, 0.38, -0.18, 0.46, -0.32, 0.38, -0.38, 0.24, -0.30, 0.04, -0.12)
+    /** The forehand: the hump of the withers, the deep chest, the brisket. */
+    private val foreShape = Beast.path(0.95, 1.50, 0.70, 1.73, 0.40, 1.70, 0.05, 1.66, -0.25, 1.50, -0.40, 1.20, -0.25, 0.92, 0.20, 0.77, 0.60, 0.80, 0.95, 0.84, 1.02, 1.10, 1.08, 1.35, 0.95, 1.50)
+    private val fore = part(foreShape) { p ->
+        Beast.tone(p, foreShape, coat, 0.0, 1.0, 0.09, RIM, 0.08) {
+            p.stroke(Beast.curve(-0.22, 1.42, 0.25, 1.62, 0.85, 1.47), Ink.Solid(Hue.alpha(PALE, 0.75)), 0.04f)
+            // the shaggy dark coat of the neck and shoulder, in broad locks
+            Skin.fur(p, Dice(salt, 3, 1), 0.25f, 1.05f, 1.0f, 1.50f, 12, 0.22f, 0.05f, intArrayOf(Hue.alpha(coat.lo, 0.55), Hue.alpha(coat.lo, 0.4)), -PI / 2 - 0.35, 0.15f)
+        }
+    }
+    private val neckShape = Beast.link(0.50, 0.56, 0.40)
+    private val neck = part(neckShape) { p ->
+        Beast.tone(p, neckShape, coat, 0.06, 1.0, 0.09, RIM)
+        Beast.heal(p, neckShape, -0.08, -0.02, 0.40, coat.mid)
+    }
+    /** The head from the poll (0, 0), the muzzle along +x: a broad brow, a pale ring round the nose. */
+    private val headShape = Body.outline(-0.10, 0.0, -0.06, 0.17, 0.10, 0.19, 0.30, 0.13, 0.48, 0.09, 0.57, 0.0, 0.55, -0.11, 0.42, -0.15, 0.24, -0.14, 0.08, -0.20, -0.07, -0.15)
     private val head = part(headShape) { p ->
-        Skin.hide(p, headShape, hide.back, hide.flank, hide.belly, 0.20f, -0.22f) {
-            // the pale muzzle, the nostril, the eye, the curly forelock
-            p.fill(Shape().ellipse(0.40f, -0.32f, 0.08f, 0.08f), Ink.Radial(0.40f, -0.32f, 0.10f, intArrayOf(0xFFE8DCC8.toInt(), 0x00E8DCC8), floatArrayOf(0.4f, 1f)))
-            p.fill(Shape().ellipse(0.43f, -0.33f, 0.013f, 0.010f), Ink.Solid(0xFF1A120C.toInt()))
-            Skin.eye(p, 0.17f, -0.02f, 0.024f, 0xFF3A2414.toInt(), hide.back)
-            Skin.fur(p, Dice(name.hashCode().toLong(), 4, 1), -0.06f, 0.0f, 0.16f, 0.14f, 30, 0.05f, 0.012f, intArrayOf(hide.light, Hue.shade(hide.back, 0.6)), -PI / 2)
+        Beast.tone(p, headShape, coat, -0.49, 0.87, 0.05, 0.045) {
+            p.fill(Beast.oval(0.52, -0.03, 0.17, 0.15), Ink.Radial(0.52f, -0.03f, 0.17f, intArrayOf(PALE, PALE, Hue.alpha(PALE, 0.0)), floatArrayOf(0f, 0.5f, 1f)))
+            p.fill(Beast.oval(0.515, -0.005, 0.022, 0.015), Ink.Solid(0xFF1A120C.toInt()))
+            p.stroke(Beast.curve(0.53, -0.075, 0.46, -0.095, 0.38, -0.08), Ink.Solid(0xC01A120C.toInt()), 0.012f)
+            // the eye: dark and mild, a spark in it, a pale lid over it
+            p.fill(Beast.oval(0.165, 0.050, 0.044, 0.038), Ink.Solid(0xFF140C08.toInt()))
+            p.fill(Beast.oval(0.178, 0.064, 0.014), Ink.Solid(-1))
+            p.stroke(Beast.curve(0.10, 0.092, 0.165, 0.118, 0.23, 0.088), Ink.Solid(coat.band), 0.018f)
         }
+        Beast.heal(p, headShape, -0.07, -0.03, 0.15, coat.mid)
+        // the curly forelock between the horns
+        p.fill(Beast.path(-0.08, 0.10, -0.02, 0.24, 0.10, 0.22, 0.18, 0.18, 0.14, 0.10, 0.06, 0.13, -0.02, 0.06, -0.08, 0.04, -0.08, 0.10), Ink.Solid(coat.lo))
     }
-    /** A horn from its root at the poll: out forward and up, the tip turning up and in (the aurochs' lyre). */
-    private val hornShape = Shape().moveTo(-0.02f, 0.04f).quadTo(0.22f, 0.10f, 0.30f, 0.30f).quadTo(0.34f, 0.44f, 0.24f, 0.52f)
-        .quadTo(0.27f, 0.40f, 0.23f, 0.31f).quadTo(0.16f, 0.12f, 0.0f, -0.04f).close()
-    private val horn = part(hornShape) { p ->
-        p.fill(hornShape, Ink.Linear(0f, 0f, 0.26f, 0.52f, intArrayOf(0xFFB8A888.toInt(), 0xFFF4ECD8.toInt(), 0xFF2A2018.toInt()), floatArrayOf(0f, 0.6f, 0.9f)))
+    /** A horn from its root at the poll (0, 0): out forward and up, the tip turning up and in (the aurochs' lyre). */
+    private val hornShape = Beast.path(-0.04, 0.06, 0.28, 0.08, 0.40, 0.32, 0.46, 0.52, 0.30, 0.66, 0.36, 0.50, 0.29, 0.36, 0.18, 0.16, 0.0, -0.07)
+    private fun horn(k: Double) = part(hornShape) { p ->
+        p.fill(hornShape, Ink.Linear(0f, 0f, 0.28f, 0.60f, intArrayOf(Hue.shade(0xFFD8CCB0.toInt(), k), Hue.shade(0xFFFFFAEA.toInt(), k), Hue.shade(0xFFFFFAEA.toInt(), k), 0xFF2A2018.toInt()), floatArrayOf(0f, 0.3f, 0.72f, 0.92f)))
     }
-    private val earShape = Body.link(0.16, 0.08, 0.06)
-    private val ear = part(earShape) { p -> p.fill(earShape, Ink.Solid(hide.flank)) }
-    private class Leg(val upper: Int, val lower: Int)
-    private fun leg(h: Hide, seed: Long): Leg {
-        val up = Body.limb(0.46, 0.30, 0.15, 1.1)
-        val lo = Body.limb(0.44, 0.13, 0.11)
-        val loAll = Shape.of(lo, Shape().ellipse(0.46f, 0.02f, 0.05f, 0.08f))
-        return Leg(part(up, limbLook(up, h, 0.30, 0.46, seed, along = true, folds = false)), part(loAll) { p ->
-            p.fill(loAll, Ink.Linear(0f, 0f, 0.5f, 0f, intArrayOf(h.flank, Hue.shade(h.back, 0.6), 0xFF1A140E.toInt()), floatArrayOf(0f, 0.75f, 0.92f)))
-        })
+    private val hornFar = horn(0.66); private val hornNear = horn(1.0)
+    private val earShape = Beast.path(0.0, -0.04, 0.10, -0.07, 0.21, 0.0, 0.10, 0.07, 0.0, 0.04, -0.03, 0.0, 0.0, -0.04)
+    private val ear = part(earShape) { p -> Beast.tone(p, earShape, coat, 0.0, -1.0, 0.025, 0.02) { p.stroke(Beast.line(0.04, 0.0, 0.16, 0.0), Ink.Solid(Hue.alpha(PALE, 0.7)), 0.03f) } }
+
+    private fun leg(c: Coat, hindLeg: Boolean, near: Boolean): Beast.Leg {
+        val l1 = 0.50; val l2 = if (hindLeg) 0.46 else 0.40
+        val w = if (hindLeg) 0.48 else 0.38
+        val up = Body.limb(l1 + 0.03, w, 0.19, if (hindLeg) 1.12 else 1.06, if (hindLeg) 0.03 else 0.0)
+        val lo = Body.limb(l2, 0.165, 0.14)
+        val (ball, horn) = Beast.hoof(FOOT, 0.21)
+        val rim = if (near) RIM * 0.75 else RIM * 0.4
+        val sh = if (near) shank else shank.far(0.62)
+        return Beast.Leg(part(up, Beast.limb(up, c, w * 0.7, rim, if (near) l1 * 0.6 else 0.0)), part(lo, Beast.limb(lo, sh, 0.15, rim * 0.9)),
+            part(Shape.of(ball, horn)) { p ->
+                Beast.hoofLook(ball, horn, sh, FOOT, 0.21, 0xFF1A140E.toInt(), near)(p)
+                // cloven
+                p.stroke(Beast.line(0.035, -0.03, 0.045, -FOOT), Ink.Solid(0xFF0A0806.toInt()), 0.010f)
+            }, l1, l2, FOOT)
     }
-    private val farFront = leg(far, 981); private val farHind = leg(far, 982)
-    private val nearFront = leg(hide, 983); private val nearHind = leg(hide, 984)
-    private val tailShape = Body.limb(0.62, 0.06, 0.05)
-    private val tail = part(Shape.of(tailShape, Shape().ellipse(0.64f, 0f, 0.06f, 0.10f))) { p ->
-        p.fill(tailShape, Ink.Solid(hide.flank)); p.fill(Shape().ellipse(0.64f, 0f, 0.06f, 0.10f), Ink.Solid(0xFF1A140E.toInt()))
+    private val farFront = leg(far, false, false); private val farHind = leg(far, true, false)
+    private val nearFront = leg(coat, false, true); private val nearHind = leg(coat, true, true)
+    private val tailLen = doubleArrayOf(0.34, 0.32)
+    private val tail = IntArray(2) { i ->
+        val tuft = Beast.path(0.24, 0.035, 0.36, 0.10, 0.50, 0.0, 0.36, -0.10, 0.24, -0.035)
+        val sh = if (i == 0) Beast.link(0.34, 0.065, 0.052) else Shape.of(Beast.link(0.30, 0.052, 0.044), tuft)
+        part(sh) { p ->
+            Beast.limb(sh, coat, 0.07, 0.022, 0.0, -1.0)(p)
+            if (i == 1) p.fill(tuft, Ink.Solid(0xFF1A140E.toInt()))
+        }
     }
 
     override fun pose(phase: Double, t: Double, mood: Double, out: Pose) {
         out.clear()
-        val root = Frame.ROOT.at(0.0, 0.02 * sin(phase * 4 * PI))
-        walkLeg(out, farFront.upper, farFront.lower, root.at(0.62, 0.92), phase + 0.75, 0.46, 0.30, 0.66, 0.6)
-        walkLeg(out, farHind.upper, farHind.lower, root.at(-0.62, 0.94), phase + 0.50, 0.46, 0.30, 0.66, 0.6)
-        out.add(tail, root.at(-0.92, 1.30).turn(-PI / 2 - 0.15 + 0.12 * sin(t * 1.2)))
-        out.add(body, root)
-        // the head low and forward, grazing now and then
-        // the neck forward from the high shoulder, the head hanging from it; grazing now and then
-        val nk = root.at(0.80, 1.36).turn(-0.20 - 0.55 * mood + 0.04 * sin(phase * 4 * PI))
+        val g = Frame.ROOT
+        val sw = 4 * PI * phase
+        // the walk: near hind, near fore, far hind, far fore; heavy in front, light behind
+        val cH = phase; val cF = phase - 0.25
+        val upF = AF * Rig.vault(cF); val upH = AH * Rig.vault(cH)
+        val pitch = kotlin.math.atan2(upF - upH, XF - XH)
+        val body = Beast.carry(g, XF, XH, 0.96, upF, upH, 0.010 * sin(sw - PI * 1.4))
+        // the spine gives a little between the forehand and the quarters
+        val front = Beast.about(body, XF, JYF, 0.20 * pitch)
+        val back = Beast.about(body, XH, JYH, -0.20 * pitch)
+        // now and then the head goes down to the grass as it walks, and comes up chewing
+        val graze = Beast.both(Beast.act(Rig.now(t, 27.0, 8.0, salt + 1), 0.24, 0.24), Ease.smooth(0.72, 0.97, mood))
+        val breathe = Rig.breath(t, 4.4, salt)
+
+        fun leg(l: Beast.Leg, fr: Frame, x: Double, jy: Double, c: Double, bend: Double) {
+            val (jx, jw) = Beast.at(g, fr.at(x, jy))
+            Beast.step(out, l, g, jx, jw, x, c, stride, bend, STANCE, if (bend > 0) 0.11 else 0.15, 0.9)
+        }
+        leg(farFront, front, XF - 0.04, JYF, cF - 0.5, 1.0)
+        leg(farHind, back, XH - 0.04, JYH, cH - 0.5, -1.0)
+        val swish = Beast.shake(Rig.now(t, 7.0, 1.6, salt + 3), 2.0)
+        chain(out, back.at(-1.01, 1.38).turn(-PI / 2 - 0.10 - pitch), tail, tailLen) { i -> (if (i == 0) 0.0 else 0.08) + 0.08 * sin(sw - 1.5 - i * 0.9) + (0.28 + 0.25 * i) * swish }
+        out.add(hind, back.scale(1.0, 1.0 + 0.006 * breathe))
+        out.add(fore, front.scale(1.0, 1.0 + 0.008 * breathe))
+        leg(nearHind, back, XH + 0.04, JYH, cH, -1.0)
+        leg(nearFront, front, XF + 0.04, JYF, cF, 1.0)
+        // the neck forward from the high shoulder, the head hanging from it: they swing a beat after the shoulders
+        val bobN = Rig.vault(cF - 0.09); val bobH = Rig.vault(cF - 0.18)
+        val nk = front.at(0.86, 1.36).turn(-0.22 + 0.05 * bobN - 0.95 * graze)
         out.add(neck, nk)
-        val h = nk.at(0.42, 0.0).turn(0.05 * sin(t * 0.6) + 0.20 * mood)
-        // the horns keep upright whatever the head does: they grow from the poll
-        val poll = h.at(0.02, 0.10)
-        val up = Frame(1f, 0f, 0f, 1f, poll.tx, poll.ty).turn(0.25 * mood)
-        out.add(horn, up.at(-0.03, 0.01).scale(0.92, 0.92))
-        out.add(ear, h.at(-0.02, 0.06).turn(2.7))
+        val chew = 0.03 * sin(t * 5.0) * graze.coerceIn(0.0, 1.0)
+        val h = nk.at(0.48, 0.0).turn(-0.58 - 0.045 * bobH + 0.22 * graze + chew + 0.03 * Rig.drift(t, 5.0, salt + 4)).scale(1.25, 1.25)
+        // the horns stay nearly upright as the head goes down
+        val up = 0.80 + 0.35 * graze
+        val flick = Ease.bell(Rig.now(t, 5.1, 0.5, salt + 5).coerceAtLeast(0.0))
+        out.add(hornFar, h.at(0.11, 0.13).turn(up - 0.16).scale(0.60, 0.60))
+        out.add(ear, h.at(-0.03, 0.09).turn(2.55 + 0.45 * flick + 0.10 * bobH))
         out.add(head, h)
-        out.add(horn, up)
-        walkLeg(out, nearFront.upper, nearFront.lower, root.at(0.70, 0.90), phase + 0.25, 0.46, 0.30, 0.66, 0.6)
-        walkLeg(out, nearHind.upper, nearHind.lower, root.at(-0.54, 0.92), phase, 0.46, 0.30, 0.66, 0.6)
+        out.add(hornNear, h.at(0.02, 0.15).turn(up).scale(0.66, 0.66))
     }
 }
 
 /** The cows: red-brown, moonlit backs. */
-internal val AurochsCow = Aurochs("aurochs-cow", Hide(0xFFC0905C.toInt(), 0xFF8A5432.toInt(), 0xFF3E2414.toInt(), 0x40201008, 0x30FFE0C0))
+internal val AurochsCow = Aurochs("aurochs-cow", Coat(0xFF9A5E36.toInt(), 0xFF522C18.toInt(), 0xFFFFE8C4.toInt(), 0xFFC0824E.toInt()))
 /** The bull: near black, his pale stripe shows. */
-internal val AurochsBull = Aurochs("aurochs-bull", Hide(0xFF7A6A5C.toInt(), 0xFF3A2E26.toInt(), 0xFF1E1812.toInt(), 0x40100804, 0x28FFE8D0))
+internal val AurochsBull = Aurochs("aurochs-bull", Coat(0xFF4E4036.toInt(), 0xFF241C16.toInt(), 0xFFF2E6D6.toInt(), 0xFF6E5E50.toInt()))
 
 // ---- a dugout -------------------------------------------------------------------------------------------
 
@@ -875,7 +980,7 @@ object Dugout : Puppet("dugout") {
             fireLit(p, hullShape, 1.2f, 0.18f, -0.2f, 0.10f, 0.7)
         }
     }
-    private val k = Kin(this, HUNTER, true, 991) { s, l -> part(s, l) }
+    private val fig = Figure(HUNTER.outfit(true), 991) { s, l -> part(s, l) }
     private val paddleShape = Shape().also { Land.box(it, 0f, 0.02f, 0.78f, 0.04f); it.ellipse(0.88f, 0f, 0.15f, 0.055f) }
     private val paddle = part(paddleShape) { p -> p.fill(paddleShape, Ink.Solid(0xFF5A4028.toInt())) }
     private val pole = part(Shape().also { Land.box(it, -0.02f, 0f, 0.04f, -0.80f) }) { p -> p.fill(Shape().also { Land.box(it, -0.02f, 0f, 0.04f, -0.80f) }, Ink.Solid(0xFF3A2818.toInt())) }
@@ -892,19 +997,27 @@ object Dugout : Puppet("dugout") {
         val top = root.at(1.0, 0.16).turn(-0.25).at(0.0, 0.80)
         out.add(tGlow, Frame(1f, 0f, 0f, 1f, top.tx, top.ty).at(0.0, 0.18).scale(flick, flick))
         out.add(pole, root.at(1.0, 0.16).turn(-0.25))
-        // the paddler, kneeling: his torso low in the hull, the paddle going round
-        val hip = root.at(-0.55, 0.12)
-        val stroke = t * 0.7
-        out.add(k.farThigh, hip.turn(-0.1))
-        out.add(k.torso, hip.turn(0.25 + 0.10 * sin(stroke * 2 * PI)))
-        val sh = hip.turn(0.25 + 0.10 * sin(stroke * 2 * PI)).at(0.0, 0.56)
-        out.add(k.head, sh.at(0.02, 0.02).turn(-0.1))
-        val a = sh.turn(-PI / 2 + 0.6 + 0.5 * sin(stroke * 2 * PI))
-        val f = a.at(0.30, 0.0).turn(0.9)
-        val hand = f.at(0.30, 0.0)
-        out.add(paddle, Frame(1f, 0f, 0f, 1f, hand.tx, hand.ty).turn(-2.05 + 0.35 * sin(stroke * 2 * PI)).at(-0.25, 0.0))
-        out.add(k.upperArm, a)
-        out.add(k.foreArm, f)
+        // the paddler, kneeling in the stern: he reaches forward, plants the blade, pulls it past him leaning back, lifts it out and swings it forward again
+        val c = Rig.frac(t * 0.42)
+        val pull = Ease.keys(c, 0.0, 0.0, 0.50, 1.0, 0.62, 1.0, 0.95, 0.0)
+        val dip = Ease.keys(c, 0.0, 1.0, 0.45, 1.0, 0.60, 0.0, 0.90, 0.0)
+        val s = Stance()
+        s.x = -0.55; s.hip = 0.34; s.tilt = -0.05
+        s.footNx = -0.86; s.footNy = 0.16; s.pitchN = -1.3; s.footFx = -0.80; s.footFy = 0.16; s.pitchF = -1.3
+        s.lean = 0.30 - 0.34 * pull; s.head = 0.05 + 0.10 * pull; s.skirt = -0.6
+        s.breath = Rig.breath(t, 2.4, 991); s.blink = Rig.blink(t, 997)
+        s.hair = 0.10 - 0.25 * pull; s.cloak = 0.05 - 0.15 * pull
+        // the lower hand on the shaft, the upper on its top; the blade goes down into the water ahead and comes out behind
+        val bx = -0.05 - 0.55 * pull; val by = 0.02 - 0.20 * dip + 0.25 * (1 - dip)
+        val tx = -0.38 - 0.10 * pull; val ty = 1.02 + 0.06 * dip
+        val dx = bx - tx; val dy = by - ty; val len = kotlin.math.hypot(dx, dy)
+        s.handNx = tx + dx * 0.55; s.handNy = ty + dy * 0.55
+        s.handFx = tx + 0.02; s.handFy = ty
+        val j = fig.solve(root, s)
+        fig.drawFar(out, j)
+        fig.drawBody(out, j)
+        out.add(paddle, root.at(tx, ty).turn(kotlin.math.atan2(dy, dx)).scale(len / 1.03, 1.0))
+        fig.drawNear(out, j)
         out.add(hull, root)
         out.add(tFlame, Frame(1f, 0f, 0f, 1f, top.tx, top.ty).turn(-0.15 * sin(t * 1.9)).scale(1.0, flick))
         out.add(tCore, Frame(1f, 0f, 0f, 1f, top.tx, top.ty).scale(1.0, 2.0 - flick))

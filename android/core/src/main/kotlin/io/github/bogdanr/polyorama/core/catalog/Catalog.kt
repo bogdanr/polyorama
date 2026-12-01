@@ -94,6 +94,8 @@ object Catalog {
         Face(ARCHEOLOGY, "museum", Mood.DISCOVER, kinect = Need.BETTER),
         // Anaglyph (plan stereo-test-card v1): shapes in lines, half in front of the wall, for red-blue glasses.
         Face("solids", "anaglyph", Mood.DISCOVER),
+        // Prism (plan 3d-glasses v1): shapes of beads in depth, for ChromaDepth glasses.
+        Face("prism", "chromadepth", Mood.DISCOVER),
         // The entity (plan entity-v1): ask anything, it answers aloud over whatever the wall shows.
         Face(ENTITY, "entity", Mood.DISCOVER),
         // Muse Live (Muse plan v1): your own brain waves, heart and head motion on the wall.
