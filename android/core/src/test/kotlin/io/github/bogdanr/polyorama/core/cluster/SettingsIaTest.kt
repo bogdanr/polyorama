@@ -115,7 +115,25 @@ class SettingsIaTest {
     @Test
     fun unitToolsAreMarked() {
         val unitTools = SettingsRegistry.tools.filter { it.unit }.map { it.id }.toSet()
-        assertEquals(setOf("identify", "apps", "bluetooth", "keystone", "kinect_view", "calibrate"), unitTools)
+        assertEquals(setOf("identify", "apps", "keystone", "kinect_view", "calibrate"), unitTools)
+    }
+
+    /**
+     * Connections (owner 2026-12-03) is what the room is connected to: devices, services, network.
+     * Bluetooth is there and not under Projectors; the time zone is in System, not there.
+     */
+    @Test
+    fun connectionsHoldsDevicesAndServicesAndNoClock() {
+        assertEquals("Connections", C.label[C.CONNECTION])
+        assertEquals(listOf(S.DEVICES, S.SERVERS, S.DROPS, S.DIAGNOSTICS), SettingsRegistry.sections(C.CONNECTION))
+        assertEquals(C.CONNECTION, SettingsRegistry.tools.first { it.id == "bluetooth" }.category)
+        assertTrue(S.DEVICES !in SettingsRegistry.sections(C.PROJECTORS))
+        for (k in listOf("tz", "ntp_host")) {
+            val d = SettingsRegistry.byKey(k)!!
+            assertEquals(C.SYSTEM to S.TIME, d.category to d.section, k)
+        }
+        val servers = SettingsRegistry.rows(C.CONNECTION, S.SERVERS).map { (it as SettingDef).key }
+        assertEquals(listOf("immich_url", "frigate_url", "fono_url"), servers, "one address per service, nothing else")
     }
 
     /** Keystone is one row (owner 2026-11-27): no Auto keystone switch, no "Correct" or "Off" rows beside it. */

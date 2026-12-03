@@ -16,7 +16,7 @@ export const SECTIONS = [
     ['learn', 'SPARK', 'ux_learn', 'learn/learn.js', 'Learn'],
     ['light', 'SUN', 'light_title', 'play/light.js', 'Light'],
     ['shows', 'CLOCK', 'ux_shows', 'play/show.js', 'Show', { presetsOnly: true }],
-    ['apps', 'APP', 'ux_apps', 'library/browse.js', 'Library', { category: 'app' }],
+    ['apps', 'APP', 'ux_apps', 'library/apps.js', 'Apps', { pills: true }],
   ] },
   { id: 'room', icon: 'ROOM', label: 'ux_room', pages: [
     ['overview', 'ROOM', 'ux_overview', 'room/workspace.js', 'RoomWorkspace'],
@@ -27,7 +27,6 @@ export const SECTIONS = [
     ['advanced', 'KEYSTONE', 'ux_alignment', 'room/tuning.js', 'Tuning', { hidden: true }],
     ['sensors', 'KINECT', 'web_pg_sensors', 'room/sensors.js', 'Kinect', { hidden: true, searchable: true }],
     ['sound', 'WAVES', 'snd_title', 'room/sound.js', 'Sound', { hidden: true, searchable: true }],
-    ['bluetooth', 'BT', 'bt_title', 'room/bluetooth.js', 'Bluetooth', { hidden: true, searchable: true }],
     ['muse', 'HEADBAND', 'muse_title', 'room/muse.js', 'Muse', { searchable: true }],
     ['members', 'IDENTIFY', 'web_pg_units', 'system/members.js', 'Members', { hidden: true }],
     ['projectors', 'GEAR', 'ux_projectors', 'system/settings.js', 'Settings', { hidden: true, categories: ['projectors', 'cameras'] }],
@@ -40,8 +39,8 @@ export const SECTIONS = [
     ['control', 'PLAY', 'web_nav_remote', 'now/remote.js', 'Remote'],
   ] },
   { id: 'settings', icon: 'GEAR', label: 'settings_title', pages: [
-    ['preferences', 'GEAR', 'settings_title', 'system/settings.js', 'Settings', { categories: ['room', 'connection', 'system'] }],
-    ['connections', 'GLOBE', 'ux_connections', 'system/connections.js', 'Connections'],
+    ['preferences', 'GEAR', 'settings_title', 'system/settings.js', 'Settings', { categories: ['room', 'system'] }],
+    ['connections', 'GLOBE', 'ux_connections', 'system/connections.js', 'Connections', { searchKey: 'conn_search' }],
     ['security', 'LOCK', 'web_pg_security', 'system/settings.js', 'Settings', { only: ['access'], titleKey: 'web_pg_security' }],
     ['developer', 'APP', 'web_pg_developer', 'system/developer.js', 'Developer'],
   ] },
@@ -58,6 +57,7 @@ export const LEGACY = {
   'room/easy': 'room/layout', 'room/finetune': 'room/advanced', 'room/check': 'room/plan?tab=results',
   'system/status': 'room/monitor', 'system/units': 'room/members', 'system/settings': 'settings/preferences',
   'system/security': 'settings/security', 'system/developer': 'settings/developer',
+  'room/bluetooth': 'settings/connections',
 }
 export function parseRoute() {
   const raw = location.hash.replace(/^#\/?/, ''), [path, query = ''] = raw.split('?')

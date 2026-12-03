@@ -63,6 +63,25 @@ object AppSync {
         return lampOff || idleMs >= IDLE_MS
     }
 
+    /** One app of a projector's Apps row; [shared]: it is there because every projector has it. */
+    data class Slot(val pkg: String, val label: String, val shared: Boolean)
+
+    /**
+     * A projector's apps (owner 2026-12-03: one place says which apps are on every projector and
+     * which on this one): the [shared] ones by name, then its [own] in the order they were added.
+     * [label] gives an installed app's name and null for one that is not there: such an app is
+     * left out. An app is listed once.
+     */
+    fun row(shared: Collection<String>, own: List<String>, label: (String) -> String?): List<Slot> {
+        val first = shared.distinct().mapNotNull { p -> label(p)?.let { Slot(p, it, true) } }
+            .sortedWith(compareBy({ it.label.lowercase() }, { it.pkg }))
+        val rest = own.distinct().filter { it !in shared }.mapNotNull { p -> label(p)?.let { Slot(p, it, false) } }
+        return first + rest
+    }
+
+    /** The apps the "Add app" list offers before any projector has them: package to name. */
+    val SUGGESTED = listOf("com.plexapp.android" to "Plex", "com.google.android.youtube.tv" to "YouTube")
+
     /** After a failed install, wait this long before trying the same version again. */
     const val RETRY_MS = 6 * 3600_000L
 }

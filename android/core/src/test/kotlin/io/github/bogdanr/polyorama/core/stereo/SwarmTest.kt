@@ -16,7 +16,7 @@ class SwarmTest {
     private val b = DoubleArray(3)
 
     @Test fun `a bead's depth stays within the glasses' range`() {
-        for (t in listOf(0.0, 17.3, 41.0, 44.0, 79.9, 83.5, 125.0, 4000.7)) for (i in 0 until Swarm.N step 7) {
+        for (t in listOf(0.0, 17.3, 31.0, 44.0, 59.9, 83.5, 90.0, 125.0, 150.0, 4000.7)) for (i in 0 until Swarm.N step 7) {
             Swarm.bead(i, t, b)
             assertTrue(b[Swarm.RHO] >= ln(Swarm.NEAREST) - 1e-9 && b[Swarm.RHO] <= ln(Swarm.RANGE) + 0.2 + 1e-9, "depth ${b[Swarm.RHO]}")
         }
@@ -24,9 +24,9 @@ class SwarmTest {
 
     @Test fun `no bead of the walls jumps, in a form or on the flight between two`() {
         val a = DoubleArray(3)
-        // across the end of a form (40 s, 80 s) and through a flight
-        var t = 38.0
-        while (t < 90.0) {
+        // every form and every flight, the one back to the first form too
+        var t = Swarm.HOLD_S - 2
+        while (t < Swarm.HOLD_S * (Swarm.FORMS.size + 1.5)) {
             for (i in 0 until Swarm.N step 13) {
                 Swarm.bead(i, t, a); Swarm.bead(i, t + 1 / 60.0, b)
                 if (abs(a[Swarm.V]) > 0.4) continue
@@ -36,6 +36,33 @@ class SwarmTest {
             }
             t += 0.37
         }
+    }
+
+    @Test fun `every form is a red layer and a blue one, on the picture`() {
+        for (k in Swarm.FORMS.indices) for (dt in listOf(3.0, 14.0, 27.0)) {
+            val t = k * Swarm.HOLD_S + Swarm.MORPH_S + dt
+            var near = 0; var far = 0; var walls = 0
+            for (i in 0 until Swarm.N) {
+                Swarm.bead(i, t, b)
+                if (abs(b[Swarm.V]) > 0.3) continue
+                walls++
+                assertTrue(abs(b[Swarm.V]) <= 0.27, "${Swarm.FORMS[k]}: bead $i is ${b[Swarm.V]} high, off a 16:9 picture")
+                if (Swarm.depth(b[Swarm.RHO]) > 0.75) near++
+                if (Swarm.depth(b[Swarm.RHO]) < 0.25) far++
+            }
+            assertTrue(walls > 1000, "${Swarm.FORMS[k]}: $walls beads on the walls")
+            assertTrue(near > walls / 5 && far > walls / 5, "${Swarm.FORMS[k]} at $t s: $near near and $far far of $walls")
+            assertTrue(near + far > walls * 0.55, "${Swarm.FORMS[k]} at $t s: ${walls - near - far} of $walls beads between the layers")
+        }
+        // overhead and underfoot too
+        var between = 0; var caps = 0
+        for (i in 0 until Swarm.N) {
+            Swarm.bead(i, 20.0, b)
+            if (abs(b[Swarm.V]) < 0.35) continue
+            caps++
+            if (Swarm.depth(b[Swarm.RHO]) in 0.25..0.75) between++
+        }
+        assertTrue(caps > 1000 && between == 0, "$between of $caps beads over the ceiling and under the floor between the layers")
     }
 
     @Test fun `the forms come in turn and the first one is there at once`() {
@@ -84,9 +111,9 @@ class SwarmTest {
         }
         for (dist in listOf(0.5, 1.0)) for (yaw in listOf(0.0, PI / 2, PI, -PI / 2)) {
             val wall = Swarm.Window(Cabin.View(yaw, dist, 0.0, 0.0))
-            for (k in Swarm.FORMS.indices) for (j in 1..6) {
-                val n = seen(wall, k * Swarm.HOLD_S + 10 + 4.0 * j)
-                assertTrue(n >= 40, "${Swarm.FORMS[k]} at ${10 + 4 * j} s, wall $dist away turned $yaw: $n beads")
+            for (k in Swarm.FORMS.indices) for (j in 1..5) {
+                val n = seen(wall, k * Swarm.HOLD_S + Swarm.MORPH_S + 4.0 * j)
+                assertTrue(n >= 40, "${Swarm.FORMS[k]} at ${Swarm.MORPH_S + 4 * j} s, wall $dist away turned $yaw: $n beads")
             }
         }
         for (t in listOf(20.0, 60.0, 100.0)) {

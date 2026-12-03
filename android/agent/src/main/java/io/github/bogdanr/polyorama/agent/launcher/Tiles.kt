@@ -32,8 +32,8 @@ object Tiles {
 
     /** The Apps row ids: this unit's apps, Light, Video, "Add app", and System always last. */
     fun appIds(prefs: LauncherPrefs): List<String> =
-        prefs.apps.indices.map { "$APP$it" } + listOf(LIGHT, VIDEO) +
-            (if (prefs.apps.size < APPS_MAX) listOf(ADD_APP) else emptyList()) + SYSTEM
+        prefs.row.let { row -> row.indices.map { "$APP$it" } + listOf(LIGHT, VIDEO) +
+            (if (row.size < APPS_MAX) listOf(ADD_APP) else emptyList()) + SYSTEM }
 
     /**
      * This unit's menu: the catalogue for this room ([floor]), its apps, the bar, camera items dimmed.
@@ -55,7 +55,7 @@ object Tiles {
 
     /** The cards of every position of [layout], in its order. */
     fun rows(ctx: Context, prefs: LauncherPrefs, layout: Layout): List<List<Card>> {
-        val apps = prefs.apps
+        val apps = prefs.row
         return layout.rows.map { row -> row.map { id -> badge(card(ctx, apps, id, id in layout.off)) } }
     }
 
@@ -67,13 +67,13 @@ object Tiles {
         if (c.action != Action.ITEM || !io.github.bogdanr.polyorama.core.adult.AdultLabels.labelled(io.github.bogdanr.polyorama.core.adult.AdultLabels.scene(c.id))) c
         else Card(c.id, c.art, "18+ · " + c.label, c.hint, c.action, c.slot, c.off)
 
-    private fun card(ctx: Context, apps: List<LauncherPrefs.AppSlot>, id: String, off: Boolean): Card {
+    private fun card(ctx: Context, apps: List<io.github.bogdanr.polyorama.core.apps.AppSync.Slot>, id: String, off: Boolean): Card {
         fun s(r: Int) = ctx.getString(r)
         if (id.startsWith(APP)) {
             val i = id.removePrefix(APP).toIntOrNull() ?: -1
             val a = apps.getOrNull(i)
             return if (a == null) Card(id, Art.Line(Icon.APP), s(R.string.card_add_app), s(R.string.card_add_app_hint), Action.ADD_APP)
-            else Card(id, Apps.art(ctx.packageManager, a.packageName), a.label.ifEmpty { a.packageName }, s(R.string.card_app_hint), Action.APP_SLOT, i)
+            else Card(id, Apps.art(ctx.packageManager, a.pkg), a.label, s(R.string.card_app_hint), Action.APP_SLOT, i)
         }
         val hint = if (off) s(if (id == Catalog.MUSE || id == Catalog.RELAX) R.string.card_needs_headband else R.string.card_needs_camera) else null
         return when (id) {
@@ -187,8 +187,11 @@ class LauncherPrefs(ctx: Context) {
     /** One app in the Apps row (apps plan v2; menu plan v8: as many as the owner wants). */
     class AppSlot(val packageName: String, val label: String)
 
+    /** The Apps row as it is shown: the shared apps, then [apps] ([Apps.row]). */
+    val row: List<io.github.bogdanr.polyorama.core.apps.AppSync.Slot> get() = Apps.row(app.packageManager, apps.map { it.packageName })
+
     /**
-     * The apps in the Apps row, in order, per unit (never empty entries). First access seeds them
+     * This unit's own apps, in the order added (never empty entries). First access seeds them
      * from the known apps this unit actually has (apps plan v2, Phase D). Older 4-slot lists with
      * empty slots read back without the gaps.
      */

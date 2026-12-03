@@ -31,8 +31,7 @@ export function RoomWorkspace({ view = 'overview', roomId, roomName, cluster, un
     ${view === 'devices' && html`<p class="medianotice">${t('setup_devices_hint')} <a href="#/room/setup">${t('setup_title')} →</a></p>
       <div class="workspacelinks"><${Entry} href="#/room/sensors" icon="KINECT" title=${t('web_pg_sensors')} hint=${t('ux_monitor_people')} />
         <${Entry} href="#/room/sound" icon="WAVES" title=${t('snd_title')} hint=${t('ux_speaker_hint')} />
-        <${Entry} href="#/room/bluetooth" icon="BT" title=${t('bt_title')} hint=${t('setup_connected_hint')} />
-        <${Entry} href="#/room/muse" icon="HEADBAND" title=${t('muse_title')} hint=${t('setup_connected_hint')} /></div>
+        <${Entry} href="#/room/muse" icon="HEADBAND" title=${t('muse_title')} hint=${t('muse_sub')} /></div>
       <section class="devstorage"><h2>${t('ux_storage')}</h2>
         <div class="devstoragegrid">${((cluster?.walls || []).slice().sort((a, b) => (a.wall ?? 99) - (b.wall ?? 99))).map(w => html`<div class="card devstoragecard" key=${w.unit_id}>
           <h3>${w.name}</h3><${DiskUsage} storage=${disks[w.unit_id]?.storage} /></div>`)}</div>

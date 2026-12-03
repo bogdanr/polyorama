@@ -292,6 +292,59 @@ class MoodLab private constructor(private val ctx: Context) {
         Result.failure(e)
     }
 
+    /**
+     * How fast a scene draws on this unit, the lamp on or off (`GET /api/scene/frame?bench=<n>`,
+     * owner 2026-12-03: "You need to measure the framerate every time you make a scene"): [frames]
+     * frames at 30 a second from [tS], offscreen at [w] x [h] (the wall's own size by default),
+     * each waited for to the end of the GPU's work. The wall also composes its frame and runs
+     * the room, so a scene should keep well under its frame's time ([budget]).
+     */
+    fun sceneBench(
+        def: io.github.bogdanr.polyorama.core.scene.SceneDef, params: List<Int>, tS: Double, seed: Long, w: Int, h: Int, frames: Int,
+        wall: Int = 0, walls: Int = 1,
+        surface: io.github.bogdanr.polyorama.core.room.Kind = io.github.bogdanr.polyorama.core.room.Kind.WALL,
+    ): Result<io.github.bogdanr.polyorama.agent.Json.Obj> = try {
+        onLab(120) {
+            val cw = w.coerceIn(16, 1920)
+            val ch = h.coerceIn(16, 1080)
+            target(cw, ch)
+            if (labDrawId != def.id) {
+                labDraw?.stopped()
+                labDraw = io.github.bogdanr.polyorama.agent.scene.labSceneDraw(ctx, def.id)?.also { it.created() }
+                labDrawId = def.id
+            }
+            val d = labDraw ?: throw IllegalArgumentException("${def.id}: no offscreen frame for this scene")
+            io.github.bogdanr.polyorama.agent.scene.Gl.target(fbo, cw, ch)
+            val snap = io.github.bogdanr.polyorama.agent.scene.SceneSnap(def, seed, 0L, params, wall, walls).let {
+                if (surface == io.github.bogdanr.polyorama.core.room.Kind.WALL) it
+                else it.at(io.github.bogdanr.polyorama.agent.scene.ScenePlacement(0.0, 1.0, 1.0, 0, 0.5, 1.0, surface = surface))
+            }
+            if (snap.darkSurface) throw IllegalArgumentException("${def.id}: no picture for the ${surface.id}")
+            val ms = DoubleArray(frames)
+            var drawn = 0
+            for (k in -3 until frames) {
+                val t0 = System.nanoTime()
+                io.github.bogdanr.polyorama.agent.scene.Gl.bindTarget()
+                glClearColor(0f, 0f, 0f, 1f)
+                glClear(GL_COLOR_BUFFER_BIT)
+                drawn = d.draw(snap, tS + k / 30.0, cw, ch)
+                glFinish()
+                if (k >= 0) ms[k] = (System.nanoTime() - t0) / 1e6
+            }
+            ms.sort()
+            val mean = ms.average()
+            Result.success(io.github.bogdanr.polyorama.agent.Json.obj(
+                "scene" to def.id, "w" to cw, "h" to ch, "frames" to frames, "objects" to drawn,
+                "mean_ms" to Math.round(mean * 100) / 100.0,
+                "p95_ms" to Math.round(ms[(frames * 95 / 100).coerceAtMost(frames - 1)] * 100) / 100.0,
+                "max_ms" to Math.round(ms[frames - 1] * 100) / 100.0,
+                "fps_possible" to Math.round(1000.0 / mean * 10) / 10.0,
+            ))
+        }
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
     /** Reads the bound target into a PNG (rows flipped: GL is bottom-up). */
     private fun png(w: Int, h: Int): ByteArray {
         glBindFramebuffer(GL_FRAMEBUFFER, fbo)

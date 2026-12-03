@@ -267,7 +267,15 @@ class LibraryTab(private val act: MainActivity) : TabView {
                 else { body.addView(K.spacer(act, 12f)); body.addView(grid(favs)) }
             }
             "games" -> section(null, items.filter { it.str("kind") == "game" })
-            "apps" -> section(null, items.filter { inApps(it) })
+            "apps" -> {
+                // The apps every projector has, then this one's own (owner 2026-12-03), as on the walls and the web.
+                val (all, own) = items.filter { it.str("kind") == "app" }.partition { appShared(it) }
+                if (all.isNotEmpty()) section(act.getString(R.string.lib_apps_everywhere), all)
+                if (own.isNotEmpty()) section(act.getString(R.string.lib_apps_only, homeWall()), own)
+                items.filter { it.str("kind") == "video" }.let { if (it.isNotEmpty()) section(act.getString(R.string.lib_apps_video), it) }
+                if (!RoomModel.offline) body.addView(K.group(act, listOf(K.listRow(act, act.getString(R.string.lib_app_add), g = Glyph.PLUS, chevron = true) { addApp() })),
+                    K.margins(K.lp(), act, t = 20f))
+            }
             "art" -> if (arts().isEmpty()) body.addView(K.emptyState(act, Glyph.FRAME, "No art collections",
                 "Add collections on the wall's web page: Library → Art.")) else { body.addView(K.spacer(act, 12f)); body.addView(artGrid(arts())) }
             "visuals" -> renderVisuals()
@@ -546,7 +554,7 @@ class LibraryTab(private val act: MainActivity) : TabView {
                         act.startActivity(Intent(act, io.github.bogdanr.polyorama.remote.vms.VmsActivity::class.java).putExtra(io.github.bogdanr.polyorama.remote.vms.VmsActivity.EXTRA_ROOM, true))
                     }
                 }
-                kind == "app" -> appTargets(sheet, item)
+                kind == "app" -> { appTargets(sheet, item); appPlace(sheet, item) }
                 kind == "entity" -> entityTargets(sheet, item)
                 kind == "video" -> primaryButton(sheet, act.getString(R.string.lib_play_on_walls)) { videoThen(item) { start(item, changed(), null) } }
                 else -> primaryButton(sheet, act.getString(R.string.lib_play_on_walls)) { start(item, changed(), null) }
@@ -656,6 +664,95 @@ class LibraryTab(private val act: MainActivity) : TabView {
             if (o.num("slot", -2) == slot) return o.str("package").ifEmpty { null }
         }
         return null
+    }
+
+    /** On every projector (true) or only on the paired one: the catalogue's `apps[].shared`. */
+    private fun appShared(item: JSONObject): Boolean {
+        val slot = item.num("slot", -1)
+        val a = RoomModel.catalog?.optJSONArray("apps") ?: return false
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.any { it.num("slot", -2) == slot && it.optBoolean("shared") }
+    }
+
+    /** The paired projector's name: the one whose apps the phone lists. */
+    private fun homeWall() = RoomModel.units().firstOrNull { it.str("unit") == RoomModel.selfUnit() }?.let { wallName(it) } ?: "this projector"
+
+    private fun appsChanged(r: JSONObject?, done: String) {
+        if (r == null) act.say(act.getString(R.string.lib_app_failed), alert = true) else act.say(done)
+        RoomModel.refresh(catalogToo = true)
+    }
+
+    /** On every projector: the room's list, then each projector installs without waiting to be idle. */
+    private fun appEverywhere(pkg: String, label: String) = Net.post("/api/apps/wanted?package=${enc(pkg)}") { r ->
+        if (r != null) for (u in RoomModel.units().filter { RoomModel.online(it) }) Net.post(Net.relay(RoomModel.relayFor(u.str("unit")), "/api/apps/sync?now=1"))
+        appsChanged(r, act.getString(R.string.lib_app_everywhere_done, label))
+    }
+
+    /** Off the shared list (when [shared]), and on the paired projector's own list or off it. */
+    private fun appHere(pkg: String, shared: Boolean, keep: Boolean, done: String) {
+        val own = { Net.post("/api/launcher?${if (keep) "app_add" else "app_remove"}=${enc(pkg)}") { appsChanged(it, done) } }
+        if (shared) Net.post("/api/apps/wanted?package=${enc(pkg)}&on=0") { r -> if (r == null) appsChanged(null, done) else own() } else own()
+    }
+
+    /** Where an app is, under its "open on" rows: every projector or only this one, or off the list. */
+    private fun appPlace(sheet: Sheet, item: JSONObject) {
+        val pkg = appPackage(item) ?: return
+        val label = item.str("label", pkg)
+        val shared = appShared(item)
+        sheet.content.addView(K.group(act, listOf(
+            if (shared) K.listRow(act, act.getString(R.string.lib_app_keep_only, homeWall()), g = Glyph.MINUS) {
+                sheet.dismiss(); appHere(pkg, true, true, act.getString(R.string.lib_app_only_done, label, homeWall()))
+            } else K.listRow(act, act.getString(R.string.lib_app_put_everywhere), act.getString(R.string.lib_app_everywhere_hint), Glyph.PLUS) {
+                sheet.dismiss(); appEverywhere(pkg, label)
+            },
+            K.listRow(act, act.getString(R.string.lib_app_remove), act.getString(R.string.lib_app_remove_hint), Glyph.CLOSE) {
+                sheet.dismiss(); appHere(pkg, shared, false, act.getString(R.string.lib_app_removed, label))
+            },
+        )), K.margins(K.lp(), act, t = 22f))
+    }
+
+    /** The one place to add an app: for every projector (suggestions, what any projector has) or for the paired one. */
+    private fun addApp() {
+        val sheet = Sheet(act, act.getString(R.string.lib_app_add))
+        var all = true
+        var here: JSONObject? = null
+        val others = ArrayList<JSONObject>()
+        val done = HashSet<String>()
+        val list = K.col(act)
+        fun apps(o: JSONObject?, key: String): List<JSONObject> = o?.optJSONArray(key)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+        fun draw() {
+            list.removeAllViews()
+            list.addView(K.segmented(act, listOf("all" to act.getString(R.string.lib_apps_scope_all), "one" to act.getString(R.string.lib_apps_scope_one, homeWall())),
+                if (all) "all" else "one") { all = it == "all"; draw() })
+            list.addView(K.text(act, act.getString(if (all) R.string.lib_app_everywhere_hint else R.string.lib_app_only_hint), T.CAPTION + 1f, T.TEXT2, lines = 3), K.margins(K.lp(), act, t = 10f))
+            val d = here ?: return
+            val listed = (apps(d, "row") + apps(d, "pending")).map { it.str("package") }.toSet()
+            val have = apps(d, "apps").map { it.str("package") }.toSet()
+            val suggested = apps(d, "suggested").filter { it.str("package") !in listed && it.str("package") !in have }
+            val taken = listed + have + suggested.map { it.str("package") }
+            val elsewhere = others.filter { !it.optBoolean("system") && it.str("package") !in taken }.distinctBy { it.str("package") }.sortedBy { it.str("label").lowercase() }
+            fun rows(title: Int, items: List<JSONObject>) {
+                if (items.isEmpty()) return
+                list.addView(K.text(act, act.getString(title), T.LABEL, T.TEXT2, T.MEDIUM), K.margins(K.lp(), act, t = 22f, b = 8f))
+                list.addView(K.group(act, items.map { a ->
+                    val pkg = a.str("package")
+                    val label = a.str("label", pkg)
+                    if (pkg in done) K.listRow(act, label, act.getString(R.string.lib_app_added), Glyph.CHECK, accent = T.PRIMARY)
+                    else K.listRow(act, label, g = Glyph.PLUS) {
+                        done += pkg; draw()
+                        if (all) appEverywhere(pkg, label) else appHere(pkg, false, true, act.getString(R.string.lib_app_only_done, label, homeWall()))
+                    }
+                }))
+            }
+            if (all) rows(R.string.lib_apps_suggested, suggested)
+            rows(R.string.lib_apps_here, apps(d, "apps").filter { it.str("package") !in listed })
+            if (all) rows(R.string.lib_apps_elsewhere, elsewhere)
+        }
+        draw()
+        sheet.content.addView(list)
+        Net.get("/api/apps") { d -> here = d; if (d == null) act.say(act.getString(R.string.lib_app_failed), alert = true); draw() }
+        for (u in RoomModel.units().filter { RoomModel.online(it) && RoomModel.relayFor(it.str("unit")).isNotEmpty() })
+            Net.get(Net.relay(u.str("unit"), "/api/apps")) { o -> others += apps(o, "apps"); draw() }
+        sheet.show()
     }
 
     /** The app's real launcher icon from the wall, a line icon until it arrives. */

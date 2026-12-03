@@ -385,6 +385,16 @@ class FrigateBridge(private val svc: AgentService, private val bridge: KinectBri
         }
     }
 
+    /**
+     * Ask Frigate now (Connections: "Test"): the HTTP status of its version call, or -1 and why.
+     * 401 or 403 means it answers and turns the key down.
+     */
+    fun probe(): Pair<Int, String> {
+        val r = call("GET", "/api/version", null)
+        if (r.first in 200..299) { lastOkAt = SystemClock.elapsedRealtime(); lastError = null }
+        return r
+    }
+
     // ---- state ------------------------------------------------------------------------------
 
     /** For `/api/kinect` and the web card: is the bridge working, and what is open right now. */

@@ -77,12 +77,14 @@ class SettingsActivity : Activity() {
             Row(ROOM, getString(R.string.set_glasses_chroma), { getString(R.string.set_do) },
                 getString(R.string.set_glasses_chroma_hint)) { d -> if (d > 0) calibrate(io.github.bogdanr.polyorama.core.stereo.Glasses.SCENE_CHROMA) },
             // Apps (apps plan v2, Phase C): one row opens the picker, where ◀▶ moves between slots.
-            Row(PROJECTORS, getString(R.string.set_apps), { getString(R.string.set_apps_value, p.apps.size, Tiles.APPS_MAX) },
+            Row(PROJECTORS, getString(R.string.set_apps), { getString(R.string.set_apps_value, p.row.size, Tiles.APPS_MAX) },
                 getString(R.string.set_apps_hint)) { d -> if (d > 0) startActivity(Intent(this, AppPickerActivity::class.java)) },
-            // Bluetooth devices plan v1: speakers, pads, MIDI keyboards, headbands on this projector.
-            Row(PROJECTORS, getString(R.string.bt_title), {
-                getString(R.string.bt_wall_row_value, AgentService.instance?.bluetooth?.devices()?.count { it.connected } ?: 0)
-            }, getString(R.string.bt_sub)) { d -> if (d > 0) startActivity(Intent(this, BluetoothActivity::class.java)) },
+            // Connections (owner 2026-12-03): the home's Bluetooth devices are one list, here as on the
+            // phone and the web; the row counts them all, whichever projector they are on.
+            Row(CONNECTION, getString(R.string.bt_title), {
+                val (all, up) = io.github.bogdanr.polyorama.core.connections.Connections.count(AgentService.instance?.connections?.devices() ?: emptyList())
+                if (all == 0) getString(R.string.conn_wall_none) else getString(R.string.conn_wall_devices, all, up)
+            }, getString(R.string.conn_wall_bt_hint)) { d -> if (d > 0) startActivity(Intent(this, BluetoothActivity::class.java)) },
             // The on-wall Light menu (plan light-fixtures v3): the lamp without Home Assistant.
             Row(ROOM, getString(R.string.set_light), { getString(R.string.set_light_value, getString(R.string.light_title)) },
                 getString(R.string.set_light_hint)) { d -> if (d > 0) startActivity(Intent(this, LightActivity::class.java)) },
@@ -120,7 +122,7 @@ class SettingsActivity : Activity() {
                 p.lang = cycle(p.lang, it)
                 recreate() // labels are read once per instance: rebuild them in the new language
             },
-        ) + netRows() + listOf(
+        ) + serviceRows() + netRows() + listOf(
             // The old "Projector" page (menu plan v8: System holds what is rarely used). OK runs
             // the action on the launcher, which comes back in front for it.
             action(PROJECTORS, R.string.card_standby_wall, R.string.card_standby_wall_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_STANDBY_WALL),
@@ -130,11 +132,36 @@ class SettingsActivity : Activity() {
             action(PROJECTORS, R.string.card_colour_test, R.string.card_colour_test_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_COLOUR_TEST),
             action(PROJECTORS, R.string.card_geometry, R.string.card_geometry_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_GEOMETRY),
             action(CONNECTION, R.string.card_status, R.string.card_status_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_STATUS),
+            // The time zone is the home's (System, as on the phone and the web); a wall shows it.
+            Row(SYSTEM, getString(R.string.cs_tz), { AgentService.instance?.settings?.effective("tz").orEmpty() }, getString(R.string.conn_wall_tz_hint)) { },
             // Adult plan v2, 1.4: unlock by hand for this boot (every unit), or lock again now.
             if (AgentService.instance?.adultOrNull?.unlocked == true)
                 action(ROOM, R.string.adult_lock, R.string.adult_lock_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_ADULT)
             else action(ROOM, R.string.adult_unlock, R.string.adult_unlock_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_ADULT),
         )
+    }
+
+    /**
+     * The services the home uses (photos, cameras, voice), each with its state for the whole home
+     * (core Connections, the same words as the phone and the web). OK asks every projector again;
+     * an address or a key is typed on the phone or the web, not with a remote.
+     */
+    private fun serviceRows(): List<Row> = io.github.bogdanr.polyorama.core.connections.Connections.SERVICES.map { s ->
+        fun word(name: String) = resources.getIdentifier(name, "string", packageName).takeIf { it != 0 }?.let { getString(it) } ?: name
+        Row(CONNECTION, "${word("conn_svc_${s.id}")} · ${s.product}", {
+            val room = AgentService.instance?.connections?.serviceStates()?.firstOrNull { it.first.id == s.id }?.second
+            if (room == null) "" else word("conn_st_${room.state.id}") +
+                if (room.of > 1 && room.count < room.of && room.state.id !in setOf("connected", "checking")) " · " + getString(R.string.conn_some, room.count, room.of) else ""
+        }, getString(R.string.conn_wall_service_hint)) { d ->
+            val svc = AgentService.instance
+            if (d > 0 && svc != null) {
+                android.widget.Toast.makeText(this, getString(R.string.conn_testing), android.widget.Toast.LENGTH_SHORT).show()
+                kotlin.concurrent.thread(name = "connections-wall", isDaemon = true) {
+                    runCatching { svc.connections.handle("POST", "/api/connections/test", mapOf("service" to s.id), "wall") }
+                    runOnUiThread { view.refresh() }
+                }
+            }
+        }
     }
 
     /**
@@ -291,15 +318,23 @@ class SettingsActivity : Activity() {
     }
 
     override fun onPause() {
+        view.removeCallbacks(follow)
         KeyBus.detach(this)
         AgentService.instance?.cluster?.reconfigure() // apply on leaving, once
         super.onPause()
+    }
+
+    // Connections' rows come from every projector: the answer arrives a moment after the screen opens.
+    private val follow = object : Runnable {
+        override fun run() { if (cat == CONNECTION || cat == null) view.refresh(); view.postDelayed(this, 1500) }
     }
 
     override fun onResume() {
         super.onResume()
         KeyBus.attach(this) // the phone's D-pad drives this screen while it is in front
         view.refresh() // the Apps row's count may have changed in the picker
+        AgentService.instance?.connections?.peek()
+        view.postDelayed(follow, 1500)
     }
 
     private inner class ListView(ctx: Context) : View(ctx) {

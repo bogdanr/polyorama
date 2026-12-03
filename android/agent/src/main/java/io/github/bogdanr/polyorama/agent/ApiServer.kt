@@ -76,8 +76,13 @@ import kotlin.concurrent.thread
  *   POST /api/colour?red=&green=&blue=        colour match, 40..100 % each (missing = as it is); the quick
  *                                             path for a slider being dragged (same values as the gain_* settings)
  *   GET  /api/launcher  POST /api/launcher?wall=&name=&peers=&display=&idle=&idle_min=&tz=&lang=&apps=
- *   GET  /api/apps                            launchable apps on this unit + the Apps page slots
- *                                             (apps plan v2, Phase B/C; POST apps=pkg,pkg,,pkg4)
+ *   GET  /api/apps                            this unit's Apps page: row (shared apps, then its own),
+ *                                             pending (shared, not installed yet), apps (every launchable
+ *                                             app here), suggested, open. Its own apps: POST /api/launcher
+ *                                             app_add=<pkg> | app_remove=<pkg> (or apps=pkg,pkg for all)
+ *   GET  /api/apps/sync                       the apps every projector has (app sync plan v1) and their state here
+ *   POST /api/apps/wanted?package=&on=1|0[&rooms=a,b]   put an app on every projector (of those rooms), or stop
+ *   POST /api/apps/sync[?now=1]               sync soon; now=1: don't wait for an idle projector (never while it plays)
  *   GET  /api/apps/icon?package=<pkg>         an app's real icon (PNG, brightness-capped like the wall)
  *
  * The phone remote (plan phone-remote v2, S1): quiet commands that change the room without opening
@@ -508,6 +513,10 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 else ok("route" to now)
             }
             m == "GET" && (p == "/api/status" || (p == "/" && !Assets.has(svc, "index.html"))) -> ok(status())
+            // Connections (owner 2026-12-03): every projector's devices as one list, each service's state.
+            p == "/api/connections" || p.startsWith("/api/connections/") -> svc.connections.handle(m, p, q, caller).let { o ->
+                Reply("${o.code} ${reason(o.code)}", o.body)
+            }
             m == "GET" && p == "/api/clock" -> {
                 val mono = System.nanoTime()
                 val show = svc.clock.showNs(mono)
@@ -837,7 +846,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "POST" && p == "/api/launcher" -> setLauncher(q, caller!!)
             // App sync (plan app-sync v1): the wanted list, its state here, and our copies for the peers.
             m == "GET" && p == "/api/apps/sync" -> ok(Json.write(svc.appSync.json()) + "\n")
-            m == "POST" && p == "/api/apps/sync" -> { svc.appSync.soon(); ok("started" to true) }
+            m == "POST" && p == "/api/apps/sync" -> { svc.appSync.soon(q["now"] == "1"); ok("started" to true) }
             m == "POST" && p == "/api/apps/wanted" -> {
                 val pkg = q["package"].orEmpty()
                 if (!io.github.bogdanr.polyorama.core.apps.AppSync.packageOk(pkg)) return bad("package=<android package name>")
@@ -2907,7 +2916,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "app" to CatalogRunner.lastApp, "app_label" to CatalogRunner.lastAppLabel,
             "idle" to p.idle.name.lowercase(), "idle_min" to p.idleMin, "tz" to p.tz,
             "lang" to p.lang.name.lowercase(),
-            "apps" to p.apps.map { Json.obj("package" to it.packageName, "label" to it.label) },
+            "apps" to p.row.map { Json.obj("package" to it.pkg, "label" to it.label, "shared" to it.shared) },
             "cluster" to Json.obj(
                 "clustered" to v.clustered, "live" to v.live.joinToString(","), "active" to v.active,
                 "bar" to v.layout.bar.id, "on_bar" to v.state.bar, "page" to v.state.page,
@@ -2947,6 +2956,16 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 .map { pkg -> LauncherPrefs.AppSlot(pkg, Apps.label(svc.packageManager, pkg) ?: pkg) }
             HomeActivity.current?.runOnUiThread { HomeActivity.current?.refreshPages() }
         }
+        // One of this unit's own apps added at the end, or taken off (the Apps page; owner 2026-12-03).
+        val add = d["app_add"].orEmpty()
+        val remove = d["app_remove"].orEmpty()
+        if (add.isNotEmpty() || remove.isNotEmpty()) {
+            val p = svc.cluster.prefs
+            if (add.isNotEmpty() && !Apps.installed(svc.packageManager, add)) return bad("not installed: $add")
+            val list = p.apps.filter { it.packageName != remove && it.packageName != add }
+            p.apps = (if (add.isEmpty()) list else list + LauncherPrefs.AppSlot(add, Apps.label(svc.packageManager, add) ?: add)).take(Tiles.APPS_MAX)
+            HomeActivity.current?.runOnUiThread { HomeActivity.current?.refreshPages() }
+        }
         val body = launcherObj()
         Events.publish("launcher", Json.write(body))
         return ok(Json.write(body) + "\n")
@@ -2954,17 +2973,28 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
 
     fun publishLauncher() = Events.publish("launcher", Json.write(launcherObj()))
 
-    /** Launchable apps on this unit + the current Apps page slots (apps plan v2, Phase B/C). */
+    /**
+     * The Apps page of this unit (owner 2026-12-03): `row`, its apps as the wall shows them (the
+     * shared ones, then its own); `pending`, shared apps that are not installed here yet; `apps`,
+     * every launchable app here (what can be added); `suggested`; `open`, the app in front.
+     */
     private fun appsJson(): Json.Obj {
         val pm = svc.packageManager
+        fun icon(pkg: String) = Apps.knownIcon(pkg)?.name?.lowercase() ?: "real"
+        val names = io.github.bogdanr.polyorama.core.apps.AppSync.SUGGESTED.toMap()
         val list = Apps.installedApps(pm, svc.packageName).map { a ->
-            Json.obj(
-                "package" to a.packageName, "label" to a.label, "system" to a.system, "leanback" to a.leanback,
-                "icon" to (Apps.knownIcon(a.packageName)?.name?.lowercase() ?: "real"),
-            )
+            Json.obj("package" to a.packageName, "label" to a.label, "system" to a.system, "leanback" to a.leanback, "icon" to icon(a.packageName))
         }
-        val slots = svc.cluster.prefs.apps.map { Json.obj("package" to it.packageName, "label" to it.label) }
-        return Json.obj("apps" to list, "slots" to slots, "count" to Tiles.APPS_MAX)
+        val shared = svc.appSync.wantedHere()
+        return Json.obj(
+            "apps" to list,
+            "row" to svc.cluster.prefs.row.map { Json.obj("package" to it.pkg, "label" to it.label, "icon" to icon(it.pkg), "shared" to it.shared) },
+            "pending" to shared.filter { !Apps.installed(pm, it) }.map { it to (names[it] ?: it) }.sortedBy { it.second.lowercase() }.map { (pkg, label) ->
+                Json.obj("package" to pkg, "label" to label, "icon" to icon(pkg), "state" to svc.appSync.pendingState(pkg))
+            },
+            "suggested" to names.filter { it.key !in shared }.map { Json.obj("package" to it.key, "label" to it.value, "icon" to icon(it.key)) },
+            "open" to CatalogRunner.lastApp,
+        )
     }
 
     /**
@@ -3013,7 +3043,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "running" to running, "target" to v.state.target, "overlay" to v.state.overlay.name.lowercase(),
             "menu" to v.state.menu,
             "favourites" to favouritesList(),
-            "apps" to prefs.apps.mapIndexed { i, a -> Json.obj("slot" to i, "package" to a.packageName, "label" to a.label) },
+            "apps" to prefs.row.mapIndexed { i, a -> Json.obj("slot" to i, "package" to a.pkg, "label" to a.label, "shared" to a.shared) },
         )
     }
 
@@ -3239,7 +3269,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 "online" to (here || m.wall in v.live),
                 "active" to (m.wall == v.active), "target" to (m.wall == v.state.target),
                 "lamp" to lamp?.let { Json.Raw(it) },
-                "apps" to (if (here) c.prefs.apps.size else null),
+                "apps" to (if (here) c.prefs.row.size else null),
                 // The launcher is in front (not an app, Pong or the music screen): per wall, because an
                 // app opens on one projector while the room content keeps running on the others.
                 "front" to (if (here) HomeActivity.current != null else frontOf(svc.memberView.state(m.unitId)["launcher"])),
@@ -3443,7 +3473,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
     }
 
     /**
-     * `GET /api/scene/frame?id=<scene>&t=<show s>&seed=&w=&h=&lead=<s>&wall=&walls=&surface=&<setting>=<value>`:
+     * `GET /api/scene/frame?id=<scene>&t=<show s>&seed=&w=&h=&lead=<s>&wall=&walls=&surface=&<setting>=<value>`
+     * (`bench=<frames>`: no picture but how long each of that many frames took to draw, JSON):
      * one frame of a scene drawn offscreen in the lab (PNG), one wall alone (or wall `wall` of a
      * room of `walls` equal slices, 0-based: a scene's view from each wall; `surface=ceiling|floor`:
      * a projector aimed there, over the middle of the room). Any moment of its
@@ -3455,7 +3486,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         if (d.r18) return err("403 Forbidden", AdultGate.LOCKED)
         val params = ScenePrefs(svc).params(d).toMutableList()
         for ((k, v) in q) {
-            if (k in setOf("id", "seed", "token", "t", "w", "h", "lead", "wall", "walls", "surface")) continue
+            if (k in setOf("id", "seed", "token", "t", "w", "h", "lead", "wall", "walls", "surface", "bench")) continue
             if (d == Scenes.VMS && k in setOf("station", "note", "ms", "up", "voice", "accent", "play", "focus", "step", "rec", "motion")) continue
             if (d.dropped(k)) continue
             val i = d.index(k)
@@ -3469,6 +3500,16 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         // (always through VmsHost.demo: it also holds the place the frame is drawn for, so the wall's own picture is not disturbed)
         val vms = d == Scenes.VMS
         if (vms) io.github.bogdanr.polyorama.agent.vms.VmsHost.demo(q)
+        val bench = q["bench"]?.toIntOrNull()
+        if (bench != null) {
+            // bench=<frames>: time that many frames at 30 a second from t, at the wall's own size, the lamp on or off
+            val b = lab.sceneBench(d, params, q["t"]?.toDoubleOrNull() ?: 10.0, q["seed"]?.toLongOrNull() ?: 7L,
+                q["w"]?.toIntOrNull() ?: 1920, q["h"]?.toIntOrNull() ?: 1080, bench.coerceIn(5, 600),
+                (q["walls"]?.toIntOrNull() ?: 1).coerceIn(1, 8).let { n -> (q["wall"]?.toIntOrNull() ?: 0).coerceIn(0, n - 1) },
+                (q["walls"]?.toIntOrNull() ?: 1).coerceIn(1, 8),
+                io.github.bogdanr.polyorama.core.room.Kind.values().firstOrNull { it.id == q["surface"] } ?: io.github.bogdanr.polyorama.core.room.Kind.WALL)
+            return b.fold({ ok(Json.write(it) + "\n") }, { err("422 Unprocessable Entity", it.message ?: "could not draw") })
+        }
         val r = lab.sceneFrame(d, params, q["t"]?.toDoubleOrNull() ?: 10.0, q["seed"]?.toLongOrNull() ?: 7L,
             q["w"]?.toIntOrNull() ?: 1280, q["h"]?.toIntOrNull() ?: 720, q["lead"]?.toDoubleOrNull() ?: 0.0,
             (q["walls"]?.toIntOrNull() ?: 1).coerceIn(1, 8).let { n -> (q["wall"]?.toIntOrNull() ?: 0).coerceIn(0, n - 1) },

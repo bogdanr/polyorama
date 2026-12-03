@@ -4,7 +4,6 @@ import { checked } from '../play/media.js'
 import { MinutesField, SaveMark, Sec, SettingCard, Slider, Stepper, Switch, TextField, useSave } from '../core/controls.js'
 import { has, t } from '../core/i18n.js'
 import { Icon, Seg, accentVar, fmt } from '../core/ui.js'
-import { AppsSection } from './apps.js'
 import { tempOf } from './status.js'
 import { AdultPinCard, AdultNightCard } from '../core/adult.js'
 
@@ -405,7 +404,7 @@ const SKIP = ['access']
 // The wall's `screen:` tools that the web UI has a page for.
 const WEB_SCREEN = { camera: '#/room/sensors', calibrate: '#/room/sensors', nettest: '#/system/status', status: '#/system/status',
   logs: '#/system/status', pin: '#/system/security', tokens: '#/system/security', members: '#/system/units', about: '#/system/developer',
-  bluetooth: '#/room/bluetooth', keystone: '#/room/setup?view=align' }
+  bluetooth: '#/settings/connections', keystone: '#/room/setup?view=align' }
 
 // Room setup's flat list: group headings by section id (the registry label is the fallback).
 const FLAT_TITLE = { identity: 'ps_power', picture: 'pj_picture' }
@@ -484,7 +483,7 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
       return [defs.length > 0 && html`<${PictureCard} defs=${defs} mode=${mode} onSet=${setUnit} flat=${flat} />`]
     }
     if (s.id === 'safety') return [html`<${AlarmCard} sel=${sel} unit=${unit} wallName=${wallName} now=${soc} setAt=${setAt} flat=${flat} />`]
-    if (s.id === 'apps') return [html`<${AppsSection} toast=${toast} unit=${unit} wallName=${wallName} />`]
+    if (s.id === 'apps') return [html`<p class="muted" style="margin:0 0 10px;font-size:13px">${t('apps_settings_hint')}</p>`, html`<a class="btn" href="#/library/apps">${t('ux_apps')} ›</a>`]
     if (s.id === 'access') return [html`<${SecurityCard} info=${info} reload=${reload} toast=${toast} logout=${logout} />`]
     if (s.id === 'members') return [html`<${RoomsManager} toast=${toast} reload=${reload} />`, html`<a class="btn" href="#/settings/connections">${t('setup_connections')}</a>`]
     const out = []
@@ -537,8 +536,3 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
     ${!only && html`<p class="muted" style="margin-top:28px;font-size:13px">${info?.app} · ${info?.version} · API v${info?.api_version}</p>`}`
 }
 
-export function UnitPicker({ cluster, unit, pick }) {
-  const walls = (cluster?.walls || []).slice().sort((a, b) => (a.wall ?? 99) - (b.wall ?? 99))
-  return html`<span class="seg">${walls.map(w => html`<button class=${w.unit_id === unit ? 'on' : ''} disabled=${!w.online}
-    style=${`--accent:${accentVar(w.wall ?? 0)}`} onClick=${() => pick(w.unit_id)}>${(w.wall ?? 0) + 1} · ${w.name || w.addr}</button>`)}</span>`
-}

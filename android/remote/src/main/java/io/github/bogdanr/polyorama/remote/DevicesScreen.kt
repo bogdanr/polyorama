@@ -13,9 +13,11 @@ import org.json.JSONObject
 import java.net.URLEncoder
 
 /**
- * Settings › Projectors › Bluetooth devices on the phone (Bluetooth devices plan v1, BT4): every
- * wall's devices, and "Add a device" in the same four steps as the web UI. The phone has no event
- * stream, so the sheets poll while they are open (1.5 s while finding or pairing).
+ * Settings › Connections on the phone (owner 2026-12-03): the home's Bluetooth devices as one list,
+ * each with the projector it is on, and its services with their state, as the web and the wall
+ * show them ([connections], from `GET /api/connections`, core Connections). "Add a device" is the
+ * same four steps as the web UI (Bluetooth devices plan v1, BT4). The phone has no event stream,
+ * so the sheets poll while they are open (1.5 s while finding or pairing).
  */
 class DevicesScreen(private val act: MainActivity, private val units: Map<Int, String>, private val names: Map<Int, String>) {
     private val main = Handler(Looper.getMainLooper())
@@ -60,7 +62,178 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
         }
     }
 
-    // ---- The list --------------------------------------------------------------------------------
+    // ---- Connections: one list of devices, the services ---------------------------------------------
+
+    private class Projector(val unit: String, val wall: Int, val name: String, val online: Boolean, val bluetooth: String)
+
+    private val deviceWords = mapOf("connected" to "Connected", "waiting" to "Press its Bluetooth button", "pairing" to "Pairing…",
+        "connecting" to "Connecting…", "failed" to "Didn't connect", "off" to "Paired, not connected", "away" to "Not connected")
+    private val serviceWords = mapOf("connected" to "Connected", "checking" to "Checking…", "unreachable" to "Can't reach it",
+        "key_refused" to "Key refused", "no_key" to "Key missing", "not_set" to "Not set up", "unused" to "No camera is on")
+    private val serviceNames = mapOf("photos" to "Photos", "cameras" to "Cameras", "voice" to "Voice")
+    private fun serviceGlyph(id: String) = when (id) { "photos" -> Glyph.FRAME; "cameras" -> Glyph.CAMERA; else -> Glyph.WAVES }
+    private fun serviceTone(state: String) = when (state) {
+        "connected" -> T.OK
+        "unreachable", "key_refused", "no_key" -> T.ALERT
+        else -> T.TEXT3
+    }
+
+    private fun serviceLine(s: JSONObject): String {
+        val state = s.optString("state")
+        val some = s.optInt("of") > 1 && s.optInt("count") < s.optInt("of") && state !in setOf("connected", "checking")
+        return serviceWords[state].orEmpty() + if (some) " · ${s.optInt("count")} of ${s.optInt("of")} projectors" else ""
+    }
+
+    /**
+     * The Devices and Services groups of Settings › Connections, drawn into [into] under headings
+     * made by [heading]. A wall from before Connections has no such answer: it gets the old row
+     * that opens every wall's list.
+     */
+    fun connections(into: LinearLayout, heading: (String) -> View) {
+        val slot = K.col(act)
+        into.addView(slot)
+        fun load(fresh: Boolean = false) {
+            Net.get("/api/connections" + if (fresh) "?fresh=1" else "") { j ->
+                slot.removeAllViews()
+                val devs = j?.optJSONArray("devices")
+                if (j == null || devs == null) {
+                    slot.addView(heading("Devices"))
+                    slot.addView(K.group(act, listOf(K.listRow(act, "Bluetooth devices", "Speakers, controllers, MIDI keyboards and headbands", Glyph.BT, chevron = true) { show() })))
+                    return@get
+                }
+                val ps = j.optJSONArray("projectors")
+                val projectors = (0 until (ps?.length() ?: 0)).map { ps!!.getJSONObject(it) }.map {
+                    Projector(it.optString("unit"), it.optInt("wall"), it.optString("name"), it.optBoolean("online"), it.optString("bluetooth"))
+                }
+                val by = projectors.associateBy { it.unit }
+                fun label(unit: String) = by[unit]?.let { "${it.wall + 1} · ${it.name}" } ?: unit
+
+                slot.addView(heading("Devices"))
+                val rows = (0 until devs.length()).map { devs.getJSONObject(it) }.map { d ->
+                    val on = by[d.optString("unit")]
+                    K.listRow(act, d.optString("name"), deviceWords[d.optString("state")] ?: "Not connected", glyph(d.optString("kind")),
+                        trailing = label(d.optString("unit")), chevron = true,
+                        accent = when { d.optString("state") == "failed" -> T.ALERT; d.optBoolean("connected") -> T.wall(on?.wall ?: 0); else -> T.TEXT3 }) {
+                        device(d, projectors) { load(true) }
+                    }
+                }
+                slot.addView(K.group(act, rows.ifEmpty { listOf(K.listRow(act, "No devices yet", "Speakers, headphones, controllers, MIDI keyboards and headbands show here once.", Glyph.BT)) }))
+                for (p in projectors) {
+                    val why = if (!p.online) "${p.name} is off: its devices show as not connected." else if (p.bluetooth == "off") "Bluetooth is off on ${p.name}." else continue
+                    slot.addView(K.text(act, why, T.CAPTION, T.TEXT2), K.margins(K.lp(), act, l = 4f, t = 8f))
+                }
+                slot.addView(K.button(act, "Add a device", Glyph.PLUS, K.Style.TONAL) { add() }, K.margins(K.lp(), act, t = 12f))
+
+                slot.addView(heading("Services"))
+                val ss = j.optJSONArray("services")
+                slot.addView(K.group(act, (0 until (ss?.length() ?: 0)).map { ss!!.getJSONObject(it) }.map { s ->
+                    val id = s.optString("id")
+                    val what = listOf(s.optString("product"), s.optString("version").takeIf { it.isNotEmpty() && it != "null" }).filterNotNull().joinToString(" ")
+                    K.listRow(act, serviceNames[id] ?: id, "$what · ${serviceLine(s)}", serviceGlyph(id), chevron = true, accent = serviceTone(s.optString("state"))) {
+                        service(s, ::label) { load(true) }
+                    }
+                }))
+            }
+        }
+        load()
+    }
+
+    /** One device: where it is used, a test, forgetting it. A change is the device's, on every projector that has it. */
+    private fun device(d: JSONObject, projectors: List<Projector>, reload: () -> Unit) {
+        val addr = d.optString("addr")
+        val unit = d.optString("unit")
+        val kind = d.optString("kind")
+        val by = projectors.associateBy { it.unit }
+        val w = by[unit]?.wall ?: 0
+        val also = d.optJSONArray("also")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
+        val having = (listOf(unit) + also).filter { by[it]?.online == true }
+        val opts = mutableListOf<Pair<String, String>>()
+        if (d.optBoolean("connected") && kind in setOf("speaker", "headphones", "midi")) opts += "test" to (if (kind == "midi") "Play sounds" else "Test")
+        // A room device is used on one projector at a time: move it from here.
+        if (d.optBoolean("roams")) for (p in projectors) {
+            if (p.online && p.bluetooth != "none" && (p.unit != unit || d.optString("state") == "failed"))
+                opts += "use:${p.unit}" to (if (p.unit == unit) "Try again on" else "Use on") + " ${p.wall + 1} · ${p.name}"
+        }
+        if (kind == "headband") { opts += "unwind" to "Start Unwind"; opts += "profiles" to "Unwind profiles"; opts += "live" to "Muse Live" }
+        if (!d.optBoolean("protected") && having.isNotEmpty()) opts += "forget" to "Forget"
+        if (opts.isEmpty()) { act.say(if (d.optBoolean("protected")) "Paired before Polyorama; it stays" else "Its projector is off"); return }
+        Sheet.pick(act, d.optString("name"), opts, null) { o ->
+            when {
+                o == "test" -> Net.post(Net.relay(unit, "/api/bluetooth/test?addr=${enc(addr)}")) { r ->
+                    if (r == null || r.has("error")) act.say("Not connected yet. Try again in a few seconds, or switch it off and on.", alert = true)
+                    else act.say(if (kind == "midi") "Play some keys: the projector plays them for a minute" else "Playing…")
+                }
+                o.startsWith("use:") -> o.removePrefix("use:").let { to ->
+                    Net.post(Net.relay(to, "/api/bluetooth/use?addr=${enc(addr)}&unit=${enc(to)}")) { r ->
+                        if (r == null || r.has("error")) act.say(r?.optString("error") ?: "No answer", alert = true)
+                        else { act.say("${d.optString("name")} → ${by[to]?.name ?: to}"); main.postDelayed(reload, 600) }
+                    }
+                }
+                o == "unwind" -> profiles(unit, w, startOnly = true)
+                o == "profiles" -> profiles(unit, w)
+                o == "live" -> Net.post(Net.relay(unit, "/api/muse/open")) { r -> act.say(if (r == null) "No answer" else "On the wall") }
+                o == "forget" -> {
+                    var left = having.size
+                    var failed: String? = null
+                    for (u in having) Net.post(Net.relay(u, "/api/bluetooth/forget?addr=${enc(addr)}")) { r ->
+                        if (r == null || r.has("error")) failed = r?.optString("error") ?: "No answer"
+                        if (--left == 0) { if (failed != null) act.say(failed!!, alert = true) else act.say("Forgotten"); reload() }
+                    }
+                }
+            }
+        }
+    }
+
+    /** One service: is it connected (and where not), its address, asking it again. Its key is the web's to set. */
+    private fun service(s: JSONObject, label: (String) -> String, reload: () -> Unit) {
+        val id = s.optString("id")
+        val state = s.optString("state")
+        val sheet = Sheet(act, serviceNames[id] ?: id, "${s.optString("product")} · ${serviceLine(s)}")
+        val units = s.optJSONObject("units")
+        val rows = mutableListOf<View>()
+        val states = HashSet<String>()
+        for (u in units?.keys()?.asSequence()?.toList().orEmpty()) {
+            val x = units!!.getJSONObject(u)
+            val st = x.optString("state")
+            if (st == "unused") continue
+            states += st
+            rows += K.listRow(act, label(u), listOf(serviceWords[st].orEmpty(), x.optString("error").takeIf { it.isNotEmpty() && it != "null" }).filterNotNull().joinToString(" · "),
+                serviceGlyph(id), accent = serviceTone(st))
+        }
+        // Each projector's own answer only when they differ, or when one says why.
+        if (states.size > 1 || state == "unreachable") sheet.content.addView(K.group(act, rows), K.margins(K.lp(), act, b = 14f))
+        sheet.content.addView(K.text(act, "Address", T.LABEL, T.TEXT2, T.MEDIUM), K.margins(K.lp(), act, b = 6f))
+        val field = K.field(act, "http://192.168.…", s.optString("address"))
+        sheet.content.addView(field)
+        val keyLine = when {
+            s.optBoolean("key_set") -> "Key set (${s.optString("key_hint")})."
+            s.optBoolean("key_needed") -> "No key yet."
+            else -> "It takes no key without sign-in."
+        }
+        sheet.content.addView(K.text(act, "$keyLine A key is set in the web interface: Settings, Connections.", T.CAPTION, T.TEXT2), K.margins(K.lp(), act, t = 10f))
+        val r = K.row(act)
+        r.addView(K.button(act, "Test", style = K.Style.OUTLINE, accent = T.TEXT) {
+            act.say("Asking every projector…")
+            Net.post("/api/connections/test?service=${enc(id)}") { res ->
+                val now = res?.optJSONArray("services")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) }.firstOrNull { it.optString("id") == id } }
+                if (now == null) act.say("No answer", alert = true) else act.say("${serviceNames[id]}: ${serviceLine(now)}", alert = serviceTone(now.optString("state")) == T.ALERT)
+                sheet.dismiss(); reload()
+            }
+        }, K.lp(w = 0, weight = 1f))
+        r.addView(View(act), LinearLayout.LayoutParams(T.dp(act, 10f), 1))
+        r.addView(K.button(act, "Save address", style = K.Style.FILLED) {
+            val v = field.text.toString().trim()
+            Net.post("/api/settings?${enc(s.optString("setting"))}=${enc(v)}") { res ->
+                val why = res?.optString("error", "").orEmpty()
+                if (res == null) act.say("The room didn't answer", alert = true) else if (why.isNotEmpty()) act.say(why, alert = true) else act.say("Saved · every projector")
+                sheet.dismiss(); main.postDelayed(reload, 400)
+            }
+        }, K.lp(w = 0, weight = 1f))
+        sheet.footer.addView(r, K.margins(K.lp(), act, t = 8f))
+        sheet.show()
+    }
+
+    // ---- Every wall's list (a wall from before Connections) -------------------------------------------
 
     fun show() {
         val s = Sheet(act, "Bluetooth", "Speakers, controllers, MIDI keyboards and headbands")

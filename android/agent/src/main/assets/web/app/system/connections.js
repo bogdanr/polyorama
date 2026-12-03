@@ -1,18 +1,193 @@
+import { html, useState, useEffect, useRef } from '../../vendor/preact-htm.js'
+import { api, post, on } from '../core/api.js'
+import { t, has } from '../core/i18n.js'
+import { Icon, Dialog, accentVar } from '../core/ui.js'
+import { TextField } from '../core/controls.js'
+import { AddDevice, icon, useBtEvents, useTest } from '../room/bluetooth.js'
 import { Members } from './members.js'
-import { html, useState, useEffect } from '../../vendor/preact-htm.js'
-import { api } from '../core/api.js'
-import { t } from '../core/i18n.js'
-import { ImmichServerCard } from '../library/photos.js'
 import { Settings } from './settings.js'
 
+// ---- Settings › Connections: what the room is connected to (owner 2026-12-03) ----------------------
+// One rule on the web, the phone and the wall (core Connections, GET /api/connections): the home's
+// Bluetooth devices are one list, each with the projector it is on; a service (photos, cameras,
+// voice) always says whether it is connected. A tap on a row opens its one sheet. Nothing here is
+// chosen per projector first: the projector is part of each row.
+
+const SERVICE_ICON = { photos: 'FRAME', cameras: 'KINECT', voice: 'ENTITY' }
+/** State: [mark, tone]. The mark has its own shape, so a state never rests on a colour alone. */
+const DEVICE_MARK = { connected: ['dot', 'good'], waiting: ['ring', 'busy'], pairing: ['ring', 'busy'], connecting: ['ring', 'busy'], failed: ['bang', 'bad'], off: ['hollow', ''], away: ['hollow', ''] }
+const SERVICE_MARK = { connected: ['dot', 'good'], checking: ['ring', 'busy'], unreachable: ['bang', 'bad'], key_refused: ['bang', 'bad'], no_key: ['bang', 'warn'], not_set: ['dash', ''], unused: ['hollow', ''] }
+
+const State = ({ mark, text }) => html`<span class=${'connstate ' + mark[1]}><i class=${'connmark ' + mark[0]} aria-hidden="true" />${text}</span>`
+
+/** A projector, as the room knows it: its number in its own colour, and its name. */
+const Chip = ({ p, unit }) => html`<span class=${'unitchip' + (p && !p.online ? ' off' : '')} style=${'--c:' + accentVar(p?.wall ?? 0)}><b>${p ? p.wall + 1 : '?'}</b><span>${p?.name || unit}</span></span>`
+
+const deviceText = d => d.state === 'failed' ? t('conn_st_failed') : t({ connected: 'bt_st_connected', waiting: 'bt_st_waiting', pairing: 'bt_st_pairing', connecting: 'bt_st_connecting', off: 'bt_st_paired_off', away: 'bt_st_away' }[d.state] || 'bt_st_away')
+const serviceText = s => t('conn_st_' + s.state) + (s.of > 1 && s.count < s.of && !['connected', 'checking'].includes(s.state) ? ' · ' + t('conn_some', s.count, s.of) : '')
+
 export function Connections(props) {
-  const [server, setServer] = useState(null), [url, setUrl] = useState(null)
-  const load = async () => {
-    try { const [s, defs] = await Promise.all([api('/api/immich'), api('/api/settings')]); setServer(s); setUrl(defs?.settings?.find(d => d.key === 'immich_url')) }
-    catch (e) { props.toast(e.message, true) }
+  const { cluster, toast } = props
+  const [data, setData] = useState(null), [error, setError] = useState('')
+  const [open, setOpen] = useState(null)       // { device: addr } | { service: id }
+  const [adding, setAdding] = useState(false)
+  const version = useRef(0)
+  const load = async fresh => {
+    const generation = ++version.current
+    try { const d = await api('/api/connections' + (fresh ? '?fresh=1' : '')); if (generation === version.current) { setData(d); setError('') } }
+    catch (e) { if (generation === version.current) setError(e.message) }
   }
-  useEffect(() => { load() }, [])
-  return html`<div class="top"><div><h1>${t('ux_connections')}</h1><p class="sub">${t('photos_server')}</p></div></div>
-    <div class="grid setgrid"><${ImmichServerCard} st=${server} urlDef=${url} reload=${load} toast=${props.toast} /></div>
-    <${Settings} ...${props} categories=${['connection']} skip=${['servers']} /><details class="mediasettings"><summary>${t('setup_connections')}</summary><${Members} ...${props} connectionsOnly=${true}/></details>`
+  useEffect(() => { load(); const id = setInterval(() => load(), 15_000); return () => { clearInterval(id); version.current++ } }, [])
+  // A kept answer comes at once and a new one is on its way: take it a moment later.
+  useEffect(() => { if (!data?.stale) return; const id = setTimeout(() => load(), 1200); return () => clearTimeout(id) }, [data])
+  useEffect(() => { if (data) requestAnimationFrame(() => dispatchEvent(new Event('polyorama-page-ready'))) }, [!data])
+  const soon = useRef(0)
+  const later = () => { clearTimeout(soon.current); soon.current = setTimeout(() => load(true), 400) }
+  useBtEvents(d => {
+    if (d.what === 'found' || d.what === 'key' || d.what === 'ctl' || d.what === 'scan') return
+    later()
+    if (d.what === 'link' && d.device) toast(`${d.device.name}: ${t(d.up ? 'bt_st_connected' : 'bt_st_away')}`)
+  })
+  useEffect(() => { addEventListener('polyorama-connections', later); addEventListener('polyorama-settings', later); return () => { clearTimeout(soon.current); removeEventListener('polyorama-connections', later); removeEventListener('polyorama-settings', later) } }, [])
+  // A link from elsewhere (Photos: "Immich server") opens that service.
+  useEffect(() => { const s = new URLSearchParams(location.hash.split('?')[1] || '').get('service'); if (s) setOpen({ service: s }) }, [])
+
+  const projectors = data?.projectors || [], byUnit = Object.fromEntries(projectors.map(p => [p.unit, p]))
+  const devices = data?.devices || [], services = data?.services || []
+  const device = open?.device && devices.find(d => d.addr === open.device)
+  const service = open?.service && services.find(s => s.id === open.service)
+  // What stands between a projector and its devices: it is off, or its Bluetooth is.
+  const notes = projectors.flatMap(p => !p.online ? [[p, t('conn_unit_off')]] : !p.answered ? [[p, t('conn_unit_silent')]]
+    : p.bluetooth === 'off' ? [[p, t('conn_bt_off')]] : [])
+  const walls = (cluster?.walls || [])
+  const units = Object.fromEntries(projectors.map(p => [p.unit, { devices: devices.filter(d => d.unit === p.unit) }]))
+
+  return html`<div class="connpage">
+    <div class="top"><div><h1>${t('ux_connections')}</h1><p class="sub">${t('conn_sub')}</p></div>
+      <button class="btn primary adddevice" disabled=${!data} onClick=${() => setAdding(true)}>＋ ${t('bt_add')}</button></div>
+    ${error && !data ? html`<div class="empty-state" role="status"><p>${error}</p><button class="btn" onClick=${() => load()}>${t('ux_retry')}</button></div>` : html`
+      <section class="conngroup devices" aria-busy=${!data}><h2>${t('conn_devices')}</h2>
+        ${!data ? html`<div class="connlist" aria-label=${t('ux_loading')}>${[0, 1, 2].map(() => html`<div class="connrow skeleton" />`)}</div>`
+          : !devices.length ? html`<div class="connempty"><${Icon} name="BT" size=${34} /><div><h3>${t('conn_no_devices')}</h3><p>${t('conn_no_devices_hint')}</p></div>
+              <button class="btn primary" onClick=${() => setAdding(true)}>＋ ${t('bt_add')}</button></div>`
+          : html`<div class="connlist">${devices.map(d => html`<${DeviceRow} key=${d.addr} d=${d} p=${byUnit[d.unit]} onOpen=${() => setOpen({ device: d.addr })} />`)}</div>`}
+        ${notes.map(([p, text]) => html`<p class="connnote" key=${p.unit}><${Chip} p=${p} unit=${p.unit} />${text}</p>`)}
+      </section>
+      <section class="conngroup services" aria-busy=${!data}><h2>${t('conn_services')}</h2>
+        <div class="connlist">${!data ? [0, 1, 2].map(() => html`<div class="connrow skeleton" />`) : services.map(s => html`<button class=${'connrow service ' + s.state} key=${s.id} onClick=${() => setOpen({ service: s.id })}>
+          <span class="connic"><${Icon} name=${SERVICE_ICON[s.id] || 'GLOBE'} size=${24} /></span>
+          <span class="connname">${t('conn_svc_' + s.id)}<small>${s.product}${s.version ? ' ' + s.version : ''}</small></span>
+          <${State} mark=${SERVICE_MARK[s.state] || SERVICE_MARK.checking} text=${serviceText(s)} />
+          <span class="connmore" aria-hidden="true">›</span></button>`)}</div>
+      </section>
+      <section class="conngroup network"><h2>${t('conn_network')}</h2>
+        <details class="settingsgroup members"><summary>${t('conn_projectors')}<span class="muted">${data ? t('conn_online', projectors.filter(p => p.online).length, projectors.length) : ''}</span></summary>
+          <${Members} ...${props} connectionsOnly=${true} /></details>
+        <${Settings} ...${props} categories=${['connection']} only=${['drops', 'diagnostics']} embedded=${true} />
+      </section>`}
+    ${device && html`<${DeviceSheet} d=${device} projectors=${projectors} byUnit=${byUnit} toast=${toast} reload=${() => load(true)} onClose=${() => setOpen(null)} />`}
+    ${service && html`<${ServiceSheet} s=${service} byUnit=${byUnit} toast=${toast} setData=${setData} reload=${() => load(true)} onClose=${() => setOpen(null)} />`}
+    ${adding && html`<${AddDevice} walls=${walls} units=${units} close=${() => { setAdding(false); load(true) }} />`}
+  </div>`
+}
+
+const TESTABLE = ['speaker', 'headphones', 'midi']
+
+/**
+ * One device in the list. The row opens its sheet; a connected speaker or keyboard has its test
+ * on the row (owner 2026-12-03: "We used to have a button to test audio on the projector ... it
+ * was showing the midi messages that it was receiving. We need both"), and what a keyboard sends
+ * (note, knob, bend) shows next to its state as it plays.
+ */
+function DeviceRow({ d, p, onOpen }) {
+  const [test, runTest] = useTest(d, d.unit)
+  const can = d.state === 'connected' && TESTABLE.includes(d.kind)
+  const label = t(d.kind === 'midi' ? 'bt_play_sounds' : 'bt_test')
+  const live = test === 'playing' ? t('bt_playing') : test === 'keys' ? t('bt_play_keys') : test === 'err' ? t('bt_not_playing') : test
+  return html`<div class=${'connrow device ' + d.state} onClick=${onOpen}>
+    <span class="connic"><${Icon} name=${icon(d.kind)} size=${24} /></span>
+    <button class="connname connopen">${d.name}</button>
+    <span class="connstatus"><${State} mark=${DEVICE_MARK[d.state] || DEVICE_MARK.away} text=${deviceText(d)} />
+      ${live && html`<span class=${'connlive' + (test === 'err' ? ' bad' : '')} aria-live="polite">${live}</span>`}</span>
+    ${can && html`<button class="conntry" title=${label} aria-label=${`${label}: ${d.name}`} onClick=${e => { e.stopPropagation(); runTest() }}><${Icon} name="WAVES" size=${20} /></button>`}
+    <${Chip} p=${p} unit=${d.unit} /><span class="connmore" aria-hidden="true">›</span></div>`
+}
+
+/** One device: where it is used, a test, its name, forgetting it. Every change is saved on the tap. */
+function DeviceSheet({ d, projectors, byUnit, toast, reload, onClose }) {
+  const [busy, setBusy] = useState(''), [forgetting, setForgetting] = useState(false)
+  const [test, runTest] = useTest(d, d.unit)
+  const here = byUnit[d.unit]
+  // Every projector that has it: a name or a "forget" is the device's, not one projector's.
+  const having = [d.unit, ...d.also].filter(u => byUnit[u]?.online)
+  const act = async (id, f, done) => {
+    setBusy(id)
+    try { const r = await f(); if (r?.error) throw new Error(r.error); if (done) toast(done); await reload(); return true }
+    catch (e) { toast(e.message, true); return false } finally { setBusy('') }
+  }
+  const useOn = to => act('use', () => post(on(to, '/api/bluetooth/use'), { addr: d.addr, unit: to }), `${d.name} → ${byUnit[to]?.name || to}`)
+  const rename = name => act('name', () => Promise.all(having.map(u => post(on(u, '/api/bluetooth/rename'), { addr: d.addr, name }))).then(() => null))
+  const forget = async () => { if (await act('forget', () => Promise.all(having.map(u => post(on(u, '/api/bluetooth/forget'), { addr: d.addr }))).then(() => null), t('bt_forgotten'))) onClose() }
+  const testLine = test === 'playing' ? t('bt_playing') : test === 'keys' ? t('bt_play_keys') : test === 'err' ? t('bt_not_playing') : test
+  const others = projectors.filter(p => p.bluetooth !== 'none')
+  return html`<${Dialog} title=${d.name} onClose=${onClose} className="conndialog devicedialog">
+    <div class="connhead"><span class=${'connic big ' + d.state}><${Icon} name=${icon(d.kind)} size=${40} /></span>
+      <div><${State} mark=${DEVICE_MARK[d.state] || DEVICE_MARK.away} text=${deviceText(d)} />
+        <p class="muted">${d.state === 'failed' && d.detail ? d.detail : d.state === 'waiting' ? t('bt_use_pairing') : t('bt_kind_' + d.kind)}</p></div></div>
+    ${d.roams && others.length > 1 && html`<div class="connfield"><h3>${t('bt_use_on')}</h3>
+      <div class="unitpick" role="group" aria-label=${t('bt_use_on')}>${others.map(p => html`<button class=${'unitchip pick' + (p.unit === d.unit ? ' on' : '')} key=${p.unit} aria-pressed=${p.unit === d.unit}
+        disabled=${!!busy || !p.online || (p.unit === d.unit && d.state !== 'failed')} style=${'--c:' + accentVar(p.wall)} onClick=${() => useOn(p.unit)}><b>${p.wall + 1}</b><span>${p.name}</span></button>`)}</div>
+      <p class="muted">${d.state === 'failed' ? t('conn_use_retry', here?.name || d.unit) : t('conn_use_hint')}</p></div>`}
+    ${!d.roams && html`<div class="connfield"><h3>${t('conn_on')}</h3><${Chip} p=${here} unit=${d.unit} />
+      ${d.also.length > 0 && html`<p class="muted">${t('conn_also', d.also.map(u => byUnit[u]?.name || u).join(', '))}</p>`}</div>`}
+    <label class="connfield"><h3>${t('bt_rename_prompt')}</h3><${TextField} value=${d.name} max=${40} disabled=${!!busy || !having.length} onSave=${rename} /></label>
+    ${testLine && html`<p class=${'conntest' + (test === 'err' ? ' bad' : '')} aria-live="polite">${testLine}</p>`}
+    ${forgetting ? html`<div class="connconfirm" role="alert"><p>${t('bt_forget_confirm', d.name)}</p>
+        <div class="row end"><button class="btn" onClick=${() => setForgetting(false)}>${t('conn_keep')}</button>
+          <button class="btn danger forgetnow" disabled=${!!busy} onClick=${forget}>${t('bt_forget')}</button></div></div>`
+      : html`<div class="row end">
+        ${d.state === 'connected' && ['speaker', 'headphones', 'midi'].includes(d.kind) && html`<button class="btn testdevice" disabled=${!!busy} onClick=${runTest}>${t(d.kind === 'midi' ? 'bt_play_sounds' : 'bt_test')}</button>`}
+        <button class="btn danger forgetdevice" disabled=${!!busy || d.protected || !having.length} title=${d.protected ? t('bt_protected_hint') : ''} onClick=${() => setForgetting(true)}>${t('bt_forget')}</button></div>`}
+    ${d.protected && html`<p class="muted">${t('bt_protected_hint')}</p>`}
+  </${Dialog}>`
+}
+
+/** One service: is it connected (and where not), its address, its key, asking it again. */
+function ServiceSheet({ s, byUnit, toast, setData, reload, onClose }) {
+  const [busy, setBusy] = useState(''), [key, setKey] = useState('')
+  const act = async (id, f, done) => {
+    setBusy(id)
+    try { const r = await f(); if (r?.error) throw new Error(r.error); if (done) toast(done); return r }
+    catch (e) { toast(e.message, true); return null } finally { setBusy('') }
+  }
+  const saveAddress = v => act('address', () => post('/api/settings', { [s.setting]: v }), t('web_saved_all')).then(reload)
+  const test = () => act('test', () => post('/api/connections/test', { service: s.id })).then(r => { if (r?.services) setData(r) })
+  const storeKey = clear => act('key', () => post('/api/connections/key', clear ? { service: s.id, clear: 1 } : { service: s.id, key: key.trim() })).then(r => {
+    if (!r) return
+    setKey('')
+    const bad = Object.entries(r.units || {}).filter(([, v]) => v !== 'set' && v !== 'cleared')
+    toast(bad.length ? bad.map(([u, v]) => `${byUnit[u]?.name || u}: ${v}`).join(' · ') : t(clear ? 'conn_key_cleared' : 'conn_key_saved'), bad.length > 0)
+    return test()
+  })
+  const units = Object.entries(s.units || {}).filter(([, u]) => u.state !== 'unused')
+  const mixed = new Set(units.map(([, u]) => u.state)).size > 1 || units.some(([, u]) => u.error)
+  const hint = 'note_' + s.setting
+  return html`<${Dialog} title=${t('conn_svc_' + s.id)} onClose=${onClose} className="conndialog servicedialog">
+    <div class="connhead"><span class=${'connic big ' + s.state}><${Icon} name=${SERVICE_ICON[s.id] || 'GLOBE'} size=${40} /></span>
+      <div><${State} mark=${SERVICE_MARK[s.state] || SERVICE_MARK.checking} text=${serviceText(s)} />
+        <p class="muted">${s.product}${s.version ? ' ' + s.version : ''} · ${t('conn_what_' + s.id)}</p></div></div>
+    ${mixed && html`<ul class="connunits">${units.map(([u, x]) => html`<li key=${u}><${Chip} p=${byUnit[u]} unit=${u} />
+      <${State} mark=${SERVICE_MARK[x.state] || SERVICE_MARK.checking} text=${t('conn_st_' + x.state)} />${x.error && html`<small>${x.error}</small>`}</li>`)}</ul>`}
+    ${!mixed && s.detail && html`<p class="conntest bad">${s.detail}</p>`}
+    <label class="connfield"><h3>${t('conn_address')}</h3>
+      <${TextField} value=${s.address || ''} max=${400} placeholder="http://192.168.…" disabled=${busy === 'address'} onSave=${saveAddress} />
+      ${has(hint) && html`<p class="muted">${t(hint)}</p>`}</label>
+    <div class="connfield"><h3>${t('photos_key')} · <span class="muted">${s.key_set ? t('photos_key_set', s.key_hint || '') : t(s.key_needed ? 'photos_key_none' : 'conn_key_optional')}</span></h3>
+      <div class="row"><input class="txt connkey" type="password" autocomplete="off" spellcheck="false" value=${key} aria-label=${t('photos_key')}
+          placeholder=${t('photos_key_placeholder')} onInput=${e => setKey(e.target.value)} />
+        <button class="btn primary savekey" disabled=${!!busy || key.trim().length < 8} onClick=${() => storeKey(false)}>${t('photos_key_save')}</button>
+        ${s.key_set && html`<button class="btn danger clearkey" disabled=${!!busy} onClick=${() => storeKey(true)}>${t('photos_key_clear')}</button>`}</div>
+      <p class="muted">${t('conn_key_hint')}</p></div>
+    <div class="row end"><button class="btn testservice" disabled=${!!busy || s.state === 'not_set'} onClick=${test}>${busy === 'test' ? t('conn_testing') : t('conn_test')}</button></div>
+  </${Dialog}>`
 }

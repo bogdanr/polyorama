@@ -443,6 +443,7 @@ export function ClipEditor({ clip, walls, records, edits, scene, toast, onClose,
           <div class="vedlook one">${slider('fade', t('video_fade'), 0, 30, 0.5, v => (+v).toFixed(1) + ' s')}</div>
           <label class="vedswitch"><span>${t('video_audio')}</span><${Switch} on=${draft.audio} label=${t('video_audio')} onChange=${v => { put({ ...dr.current, audio: v }); commit({ audio: v ? 1 : 0 }) }}/></label>
           ${draft.audio && scene?.sound === 'off' && html`<p class="vednote">${t('video_ed_sound_scene_off')}</p>`}
+          ${!draft.audio && scene?.sound && scene.sound !== 'off' && html`<p class="vednote">${t('video_ed_sound_clip_off')}</p>`}
         </section>
         <section class=${'vedgroup' + (tab === 'clip' ? ' on' : '')}>
           <h3>${t('video_ed_group_clip')}</h3>

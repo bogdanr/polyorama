@@ -52,6 +52,10 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
     private var lastT = 0.0
     private var audio: MediaPlayer? = null
     private var audioFile: String? = null
+    /** The scene's `sound` the playing audio was set for (its volume). */
+    private var audioLevel: String? = null
+    /** A file whose audio would not open: not tried again every frame, only for the next clip. */
+    private var audioFailed: String? = null
     private var diag = 0
 
     override fun created() {
@@ -69,7 +73,7 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
     override fun draw(s: SceneSnap, tS: Double, w: Int, h: Int): Int {
         gl.created()
         reloadIfNeeded()
-        val c = clip ?: run { pick(null, s); clip } ?: return 0
+        val c = clip ?: run { pick(null); clip } ?: return 0
         if (w <= 0 || h <= 0) return 0
 
         val dt = if (lastT <= 0.0) 0.0 else (tS - lastT).coerceIn(0.0, 0.5)
@@ -84,10 +88,12 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
         if (t0 < 0.0 || tS < t0 - 0.5) t0 = tS
         val elapsed = (tS - t0).coerceAtLeast(0.0)
         val len = c.windowS(durS)
+        // Every frame: the scene's sound and the clip's own switch apply while the clip plays.
+        syncAudio(c, s, elapsed, len)
 
         // A clip that plays once hands over to the next one in the book.
         if (c.loop == LoopMode.OFF && len > 0.0 && elapsed >= len) {
-            pick(c, s)
+            pick(c)
             return 0
         }
 
@@ -124,16 +130,16 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
         // document, or its placement in the book): take the new clip object without restarting the clock, or the wall would keep
         // playing the stale look until the scene was restarted.
         if (cur == null) {
-            if (clip != null) pick(null, null)
+            if (clip != null) pick(null)
         } else if (clip == null || cur.file != clip?.file) {
-            pick(null, null)
+            pick(null)
         } else {
             clip = cur
         }
     }
 
     /** Load [c] (or the book's current clip) and start its clock. */
-    private fun pick(c: VideoClip?, s: SceneSnap?) {
+    private fun pick(c: VideoClip?) {
         val moved = if (c == null) book else book.advanced(::playable)
         val next = moved?.current()
         if (next == null) {
@@ -153,7 +159,9 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
         srcW = size.first
         srcH = size.second
         t0 = -1.0
-        startAudio(next, s)
+        // The next draw starts its audio (syncAudio): a new clip's sound starts from its in-point.
+        stopAudio()
+        audioFailed = null
     }
 
     private fun playable(c: VideoClip) = !io.github.bogdanr.polyorama.core.adult.AdultLabels.videoHidden(c.file)
@@ -194,37 +202,55 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
 
     // --- audio ----------------------------------------------------------------------------
 
-    private fun startAudio(c: VideoClip, s: SceneSnap?) {
-        val level = s?.def?.let { it.option(s.params, "sound") } ?: "off"
-        if (!c.audio || level == "off") { stopAudio(); return }
-        val src = VideoLibrary.source(ctx, c.file)
-        val path = c.file
-        if (path == audioFile && audio?.isPlaying == true) return
+    /**
+     * The clip's audio follows the scene's `sound` and the clip's own switch at every frame: it
+     * starts (at the picture's place in the clip) when both are on, stops when either goes off,
+     * and changes volume with the level, without waiting for the next clip.
+     */
+    private fun syncAudio(c: VideoClip, s: SceneSnap, elapsed: Double, len: Double) {
+        val level = s.def?.option(s.params, "sound") ?: "off"
+        if (!c.audio || level == "off") { if (audio != null) stopAudio(); return }
+        if (audioFailed == c.file) return
+        val mp = audio
+        if (mp != null && audioFile == c.file) {
+            if (level != audioLevel) { setVolume(mp, level); audioLevel = level }
+            return
+        }
         stopAudio()
+        val src = VideoLibrary.source(ctx, c.file)
         try {
-            val mp = MediaPlayer()
-            if (src.path != null) mp.setDataSource(src.path) else mp.setDataSource(VideoStream(ctx, c.file))
-            mp.setVolume(if (level == "normal") 0.9f else 0.45f, if (level == "normal") 0.9f else 0.45f)
-            mp.isLooping = c.loop != LoopMode.OFF
-            mp.setOnPreparedListener { p ->
+            val p = MediaPlayer()
+            if (src.path != null) p.setDataSource(src.path) else p.setDataSource(VideoStream(ctx, c.file))
+            setVolume(p, level)
+            p.isLooping = c.loop != LoopMode.OFF
+            // Where the picture is now: a sound turned on mid-clip joins it, not the in-point.
+            val at = c.startS + if (len > 0.0 && c.loop != LoopMode.OFF) elapsed % len else elapsed
+            p.setOnPreparedListener { m ->
                 try {
-                    if (c.startS > 0.0) p.seekTo((c.startS * 1000).toInt())
-                    p.start()
+                    if (at > 0.0) m.seekTo((at * 1000).toInt())
+                    m.start()
                 } catch (e: Exception) {
                     AgentLog.add("video: audio start failed: ${e.message}")
                 }
             }
-            mp.setOnErrorListener { _, what, extra ->
+            p.setOnErrorListener { _, what, extra ->
                 AgentLog.add("video: audio error $what/$extra")
                 true
             }
-            mp.prepareAsync()
-            audio = mp
-            audioFile = path
+            p.prepareAsync()
+            audio = p
+            audioFile = c.file
+            audioLevel = level
         } catch (e: Exception) {
             AgentLog.add("video: audio unavailable: ${e.message}")
             stopAudio()
+            audioFailed = c.file
         }
+    }
+
+    private fun setVolume(mp: MediaPlayer, level: String) {
+        val v = if (level == "normal") 0.9f else 0.45f
+        mp.setVolume(v, v)
     }
 
     private fun stopAudio() {
@@ -232,6 +258,7 @@ internal class VideoDraw(private val ctx: Context) : SceneDraw {
         try { audio?.release() } catch (_: Exception) {}
         audio = null
         audioFile = null
+        audioLevel = null
     }
 
     /** The GL target size (the renderer sets it before every draw). */

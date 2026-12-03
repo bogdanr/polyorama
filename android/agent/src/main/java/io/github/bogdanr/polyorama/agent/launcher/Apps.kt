@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import io.github.bogdanr.polyorama.core.apps.AppSync
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
 
@@ -38,6 +39,16 @@ object Apps {
     )
 
     private val artCache = ConcurrentHashMap<String, Art>()
+
+    /** The packages every projector of this room has ([io.github.bogdanr.polyorama.agent.apps.AppSyncer] sets it). */
+    @Volatile var shared: () -> Collection<String> = { emptyList() }
+
+    /**
+     * This unit's apps, as the wall, the web page and the phone show them (owner 2026-12-03): the
+     * shared ones it has, then its own ([AppSync.row]); names are read now, not when the app was added.
+     */
+    fun row(pm: PackageManager, own: List<String>): List<AppSync.Slot> =
+        AppSync.row(shared(), own) { label(pm, it) }.take(Tiles.APPS_MAX)
 
     /** The line icon we draw for [pkg], or null when we would fall back to its real icon. */
     fun knownIcon(pkg: String): Icon? = KNOWN[pkg]

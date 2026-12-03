@@ -26,7 +26,9 @@ class SwarmDump {
         val views = listOf(Triple(Cabin.View(0.0, Cabin.CEILING, 0.0, 0.0, Cabin.UP), 1, 0)) +
             walls.mapIndexed { i, v -> Triple(v, i, 1) } + listOf(Triple(Cabin.View(0.0, Cabin.FLOOR, 0.0, 0.0, Cabin.DOWN), 1, 2))
         val b = DoubleArray(3); val o = DoubleArray(2)
-        for (t in listOf(20.0, 44.0, 60.0, 66.0, 84.0, 100.0, 106.0)) {
+        // each form twice, and the middle of the flight to it
+        val times = Swarm.FORMS.indices.flatMap { k -> listOf(k * Swarm.HOLD_S + Swarm.MORPH_S / 2, k * Swarm.HOLD_S + 12, k * Swarm.HOLD_S + 20) }
+        for (t in times) {
             val img = BufferedImage(4 * w + 6, 3 * h + 4, BufferedImage.TYPE_INT_RGB)
             val g = img.createGraphics()
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)

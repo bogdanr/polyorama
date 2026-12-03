@@ -485,10 +485,12 @@ object Scenes {
      * bead's colour its depth, within the room's measured limits (plan 3d-glasses v1). `shape`: swarm
      * (one swarm for the whole room, flying from wall to wall, over the ceiling and the floor and
      * in and out through the walls: [io.github.bogdanr.polyorama.core.stereo.Swarm]), all (every
-     * wall another shape, changing together) or one: a globe, a double helix, a ring, a galaxy, a wave.
+     * wall another shape, changing together) or one: a globe, a double helix, a ring, a galaxy, a wave;
+     * or a flight through a world in five solid layers of depth: hills, a canyon, a city at night, a
+     * coral reef ([io.github.bogdanr.polyorama.core.stereo.Layers]).
      */
     val PRISM = SceneDef("prism", Section.EXPLORE, listOf(
-        Setting("shape", listOf("swarm", "all", "globe", "helix", "torus", "galaxy", "wave"), default = 0),
+        Setting("shape", listOf("swarm", "all", "globe", "helix", "torus", "galaxy", "wave", "layers", "canyon", "city", "reef"), default = 0),
     ))
 
     /**

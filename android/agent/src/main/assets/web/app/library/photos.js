@@ -1,6 +1,6 @@
 import { html, useState, useEffect, useCallback } from '../../vendor/preact-htm.js'
 import { session, api, post, q, summarize } from '../core/api.js'
-import { SaveMark, Sec, SettingCard, Switch, TextField, useSave } from '../core/controls.js'
+import { SaveMark, Sec, Switch, useSave } from '../core/controls.js'
 import { t } from '../core/i18n.js'
 import { useEditorDraft } from '../core/editor-draft.js'
 import { Icon, Seg } from '../core/ui.js'
@@ -20,53 +20,6 @@ export const faceUrl = id => '/api/immich/person.jpg?' + q({ id, token: session 
 export function Face({ p, on: isOn, onClick, small }) {
   return html`<button class=${'face' + (isOn ? ' on' : '') + (small ? ' small' : '')} onClick=${onClick} title=${p.name} aria-pressed=${!!isOn}>
     <img src=${faceUrl(p.id)} loading="lazy" alt="" /><span>${p.name}</span></button>`
-}
-
-export function ImmichServerCard({ st, urlDef, reload, toast }) {
-  const [urlSt, saveUrl] = useSave()
-  const [keySt, saveKey] = useSave()
-  const [key, setKey] = useState('')
-  const [all, setAll] = useState(true)
-  const [tests, setTests] = useState(null)
-  const [testing, setTesting] = useState(false)
-  const setUrl = v => saveUrl(async () => {
-    try { const r = await post('/api/settings', { immich_url: v }); if (r?.error) throw new Error(r.error); reload() }
-    catch (e) { toast(e.message, true); throw e }
-  })
-  const storeKey = clear => saveKey(async () => {
-    try {
-      const r = await post('/api/immich/key', clear ? { clear: '1', target: all ? 'all' : 'self' } : { key: key.trim(), target: all ? 'all' : 'self' })
-      setKey('')
-      const bad = Object.entries(r?.units || {}).filter(([, v]) => v !== 'set' && v !== 'cleared')
-      toast(bad.length ? bad.map(([u, v]) => `${u}: ${v}`).join(' · ') : t('web_done'), bad.length > 0)
-      reload()
-    } catch (e) { toast(e.message, true); throw e }
-  })
-  const test = async () => {
-    setTesting(true)
-    try { setTests((await post('/api/immich/test'))?.results || []) } catch (e) { toast(e.message, true) } finally { setTesting(false) }
-  }
-  return html`<${SettingCard} icon="GLOBE" title=${t('photos_server')} hint=${t('photos_url_hint')} state=${urlSt || keySt} wide=${true}>
-    <div class="form" style="grid-template-columns:1fr">
-      <label class="f">${t('cs_immich_url')}
-        <${TextField} value=${urlDef?.value || ''} max=${urlDef?.max || 400} placeholder="http://… https://…" onSave=${setUrl} /></label>
-      <label class="f">${t('photos_key')} · ${st?.key_set ? t('photos_key_set', st.key_hint || '') : t('photos_key_none')}
-        <div class="row">
-          <input class="txt" type="password" autocomplete="off" spellcheck="false" style="flex:1;min-width:200px" value=${key}
-            placeholder=${t('photos_key_placeholder')} onInput=${e => setKey(e.target.value)} />
-          <button class="btn small primary" disabled=${key.trim().length < 20} onClick=${() => storeKey(false)}>${t('photos_key_save')}</button>
-          ${st?.key_set && html`<button class="btn small danger" onClick=${() => storeKey(true)}>${t('photos_key_clear')}</button>`}
-        </div></label>
-      <div class="row muted" style="font-size:13px">
-        <${Switch} on=${all} onChange=${setAll} label=${t('photos_key_all')} />${t('photos_key_all')}</div>
-      <div class="muted" style="font-size:12px">${t('photos_key_hint')}</div>
-      <div class="row">
-        <button class="btn small" disabled=${testing} onClick=${test}>${t('photos_test')}</button>
-        ${tests && tests.map(r => html`<span class=${'pill ' + (r.ok && r.key_ok ? 'on' : 'alert')}>${r.url}: ${
-          r.ok && r.key_ok ? t('photos_test_ok', r.version || '?', r.ms ?? 0) : r.ok ? t('photos_test_nokey') : (r.error || '?')}</span>`)}
-      </div>
-    </div>
-  </${SettingCard}>`
 }
 
 export function CollectionEditor({ c, people, onCancel, onSave }) {
@@ -170,7 +123,7 @@ export function Photos({ toast, query }) {
   return html`
     <div class="top"><h1>${t('photos_title')}</h1></div>
     <p class="muted">${t('photos_hint')}</p>
-    <a class="btn small" href="#/settings/connections">${t('photos_server')} ›</a>
+    <a class="btn small" href="#/settings/connections?service=photos">${t('photos_server')} ›</a>
 
     <${Sec} icon="FRAME" title=${t('photos_collections')} sub=${t('photos_collections_hint')} />
     ${!ready ? html`<p class="muted">${t('photos_not_ready')}</p>` : html`

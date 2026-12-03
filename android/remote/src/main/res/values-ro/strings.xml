@@ -363,6 +363,26 @@
     <string name="lib_play_on_phone">Cântă pe acest telefon</string>
     <string name="lib_open_on">Deschide pe %1$s</string>
     <string name="lib_other_walls">Sau deschide-l pe</string>
+    <string name="lib_apps_everywhere">Pe toate proiectoarele</string>
+    <string name="lib_apps_only">Doar pe %1$s</string>
+    <string name="lib_apps_video">Video</string>
+    <string name="lib_apps_scope_all">Toate proiectoarele</string>
+    <string name="lib_apps_scope_one">Doar %1$s</string>
+    <string name="lib_apps_suggested">Sugerate</string>
+    <string name="lib_apps_here">Pe acest proiector</string>
+    <string name="lib_apps_elsewhere">Pe alte proiectoare</string>
+    <string name="lib_app_add">Adaugă aplicație</string>
+    <string name="lib_app_added">Adăugată</string>
+    <string name="lib_app_put_everywhere">Pune pe toate proiectoarele</string>
+    <string name="lib_app_keep_only">Păstrează doar pe %1$s</string>
+    <string name="lib_app_everywhere_hint">Fiecare proiector o instalează singur, niciodată cât timp rulează ceva pe el.</string>
+    <string name="lib_app_only_hint">Apare doar pe acest proiector.</string>
+    <string name="lib_app_remove">Scoate din listă</string>
+    <string name="lib_app_remove_hint">Aplicația rămâne instalată</string>
+    <string name="lib_app_everywhere_done">%1$s e pe toate proiectoarele</string>
+    <string name="lib_app_only_done">%1$s e doar pe %2$s</string>
+    <string name="lib_app_removed">%1$s nu mai e în listă</string>
+    <string name="lib_app_failed">Nu am ajuns la proiector</string>
     <string name="lib_on">Pornit</string>
     <!-- Play on this phone (phone-ui v5 round 2) -->
     <string name="lib_watch_on_phone">Pornește pe acest telefon</string>

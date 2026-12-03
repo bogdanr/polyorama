@@ -38,12 +38,24 @@ class AppSyncer(private val svc: AgentService) {
     private val failed = ConcurrentHashMap<String, Long>()
 
     fun start() {
-        svc.store.onChange { es -> if (es.any { it.key.startsWith(Keys.APP) }) soon() }
+        io.github.bogdanr.polyorama.agent.launcher.Apps.shared = { wantedHere() }
+        svc.store.onChange { es -> if (es.any { it.key.startsWith(Keys.APP) }) { rowChanged(); soon() } }
         // First look a few minutes after start (boot is busy), then every 2 h.
         pool.scheduleWithFixedDelay({ safeRun() }, 3, 120, TimeUnit.MINUTES)
     }
 
-    fun soon() { pool.execute { safeRun() } }
+    /** Sync soon; [now]: someone asked for it, so for ten minutes installs don't wait for an idle wall. */
+    fun soon(now: Boolean = false) {
+        if (now) nowUntil = SystemClock.elapsedRealtime() + 10 * 60_000L
+        pool.execute { safeRun() }
+    }
+    @Volatile private var nowUntil = 0L
+
+    /** The Apps row follows the list and what is installed: the wall's menu and the launcher event. */
+    private fun rowChanged() {
+        io.github.bogdanr.polyorama.agent.HomeActivity.current?.let { a -> a.runOnUiThread { a.refreshPages() } }
+        svc.publishLauncher()
+    }
 
     private fun safeRun() = try { sync() } catch (e: Throwable) { AgentLog.add("apps sync: ${e.javaClass.simpleName}: ${e.message}") }
 
@@ -52,6 +64,24 @@ class AppSyncer(private val svc: AgentService) {
     /** package -> rooms value, live entries only. */
     fun wanted(): Map<String, String> =
         svc.store.doc.live(Keys.APP).associate { it.key.removePrefix(Keys.APP) to it.value.orEmpty() }
+
+    /** The packages wanted in this unit's room: its shared apps. */
+    fun wantedHere(): Set<String> = myRoom().let { room -> wanted().filter { AppSync.wantedIn(it.value, room) }.keys }
+
+    /**
+     * Where a shared app that is not here yet stands, for the Apps page: installing, busy (the
+     * projector is in use), unavailable (no projector and not Google Play has it), failed, waiting.
+     */
+    fun pendingState(pkg: String): String {
+        val s = (states[pkg]?.get("state") as? String).orEmpty()
+        return when {
+            s == "downloading" || s == "installing" -> "installing"
+            s.startsWith("waiting: the projector is in use") -> "busy"
+            s.startsWith("waiting: no wall") -> "unavailable"
+            s.startsWith("failed") || s.startsWith("waiting: this projector is not rooted") -> "failed"
+            else -> "waiting"
+        }
+    }
 
     private fun myRoom() = svc.store.member(svc.store.unitId)?.room ?: Keys.DEFAULT_ROOM
 
@@ -179,6 +209,7 @@ class AppSyncer(private val svc: AgentService) {
             state(pkg, "ok", "version_code" to now.versionCode, "from" to best.unit)
             AgentLog.add("apps: $pkg ${best.versionName} (${best.versionCode}) installed from ${best.unit}${if (local == null) "" else ", was ${local.versionCode}"}")
             failed.remove(key)
+            rowChanged()
         } catch (e: Exception) {
             failed[key] = SystemClock.elapsedRealtime()
             state(pkg, "failed: ${e.message}", "from" to best.unit, "version_code" to best.versionCode)
@@ -205,6 +236,7 @@ class AppSyncer(private val svc: AgentService) {
             state(pkg, "ok", "version_code" to now.versionCode, "from" to "play")
             AgentLog.add("apps: $pkg ${offer.versionName} (${offer.versionCode}) installed from Google Play${if (local == null) "" else ", was ${local.versionCode}"}")
             failed.remove(key)
+            rowChanged()
         } catch (e: Exception) {
             failed[key] = SystemClock.elapsedRealtime()
             state(pkg, "failed: ${e.message}", "from" to "play", "version_code" to offer.versionCode)
@@ -217,7 +249,8 @@ class AppSyncer(private val svc: AgentService) {
     /** Nobody uses the wall, and [pkg] isn't on it (AS4). */
     private fun free(pkg: String): Boolean {
         val l = svc.lamp
-        return AppSync.mayInstall(l.off, l.playing, SystemClock.elapsedRealtime() - l.lastActivityMs, foreground(), pkg)
+        val t = SystemClock.elapsedRealtime()
+        return AppSync.mayInstall(l.off, l.playing, if (t < nowUntil) AppSync.IDLE_MS else t - l.lastActivityMs, foreground(), pkg)
     }
 
     /** The app whose screen is in front now (usage events), or null when unknown. */

@@ -105,10 +105,15 @@ class ToolDef(
  * layout are shared. Alarm thresholds are shared with a per-wall override (a hot corner).
  *
  * The information architecture (settings-ia plan v1) is five categories chosen by intent — Room,
- * Projectors, Cameras, Connection, System — each split into sections. A category must cover at
+ * Projectors, Cameras, Connections, System — each split into sections. A category must cover at
  * least three distinct user goals; that rule is why there is no `Clock` or `Light` category (time
- * lives in Connection, the lamp look in Room) and why "this projector" and "picture" are one
+ * lives in System, the lamp look in Room) and why "this projector" and "picture" are one
  * category (both are one box of hardware, picked with the sticky wall selector).
+ *
+ * Connections (owner 2026-12-03: "the servers and bluetooth stuff belongs to Connections ... And
+ * for sure the time zone doesn't belong to connections") is what the room is connected to: its
+ * Bluetooth devices, its services, its network. The screens draw the first two from
+ * `GET /api/connections` (core `Connections`), so those two sections are not drawn as plain rows.
  */
 object SettingsRegistry {
     /** How far `volume_trim` goes either way: five volume-key steps. */
@@ -135,7 +140,7 @@ object SettingsRegistry {
         /** Display names (settings-ia plan v1). One source for the phone, the web UI and the wall. */
         val label = mapOf(
             ROOM to "Room", PROJECTORS to "Projectors", CAMERAS to "Cameras",
-            CONNECTION to "Connection", SYSTEM to "System",
+            CONNECTION to "Connections", SYSTEM to "System",
         )
     }
 
@@ -164,37 +169,37 @@ object SettingsRegistry {
         const val POSITION = "position"
         const val APPS = "apps"
         const val SAFETY = "safety"
-        const val DEVICES = "devices"
         // Cameras
         const val PRESENCE = "presence"
         const val INTERACTION = "interaction"
         const val ALIGNMENT = "alignment"
-        // Connection
-        const val DROPS = "drops"
-        const val TIME = "time"
+        // Connections
+        const val DEVICES = "devices"
         const val SERVERS = "servers"
+        const val DROPS = "drops"
         const val DIAGNOSTICS = "diagnostics"
         // System
         const val ACCESS = "access"
         const val MEMBERS = "members"
+        const val TIME = "time"
         const val MAINTENANCE = "maintenance"
         const val ABOUT = "about"
 
         val order: Map<String, List<String>> = mapOf(
             Category.ROOM to listOf(IDENTITY, WALLS, RED_BLUE, CHROMA, ROOM_SOUND, IDLE, LAMP, GAMES, MUSIC, ADULT, ENTITY),
-            Category.PROJECTORS to listOf(IDENTITY, PICTURE, SOUND, POSITION, APPS, DEVICES, SAFETY),
+            Category.PROJECTORS to listOf(IDENTITY, PICTURE, SOUND, POSITION, APPS, SAFETY),
             Category.CAMERAS to listOf(PRESENCE, INTERACTION, ALIGNMENT),
-            Category.CONNECTION to listOf(DROPS, TIME, SERVERS, DIAGNOSTICS),
-            Category.SYSTEM to listOf(ACCESS, MEMBERS, MAINTENANCE, ABOUT),
+            Category.CONNECTION to listOf(DEVICES, SERVERS, DROPS, DIAGNOSTICS),
+            Category.SYSTEM to listOf(ACCESS, MEMBERS, TIME, MAINTENANCE, ABOUT),
         )
 
         /** Section headings, in the same one source (settings-ia plan v1). */
         val label: Map<String, String> = mapOf(
             IDENTITY to "Name & language", WALLS to "Walls & layout", RED_BLUE to "Red-blue glasses", CHROMA to "ChromaDepth glasses", IDLE to "When idle",
             LAMP to "Room light", GAMES to "Games", MUSIC to "Music", ADULT to "Adult", ROOM_SOUND to "Sound", ENTITY to "The entity",
-            PICTURE to "Picture", SOUND to "Sound", POSITION to "Position", APPS to "Apps", DEVICES to "Bluetooth", SAFETY to "Heat limits",
+            PICTURE to "Picture", SOUND to "Sound", POSITION to "Position", APPS to "Apps", SAFETY to "Heat limits",
             PRESENCE to "Presence", INTERACTION to "Interaction", ALIGNMENT to "Alignment",
-            DROPS to "When a wall drops", TIME to "Time", SERVERS to "Servers",
+            DEVICES to "Devices", SERVERS to "Services", DROPS to "When a wall drops", TIME to "Time",
             DIAGNOSTICS to "Diagnostics",
             ACCESS to "Access", MEMBERS to "Projectors in this room", MAINTENANCE to "Maintenance",
             ABOUT to "About",
@@ -440,9 +445,9 @@ object SettingsRegistry {
         SettingDef("net_diag_corner", U, E, "network", "tr", listOf("tl", "tr", "bl", "br"),
             category = X, section = Section.DROPS, order = 20),
         SettingDef("tz", C, SettingDef.Type.TZ, "clock", "Europe/Bucharest", note = "note_tz",
-            category = X, section = Section.TIME, order = 10),
+            category = S, section = Section.TIME, order = 10),
         SettingDef("ntp_host", C, SettingDef.Type.HOST, "clock", "", note = "note_ntp",
-            category = X, section = Section.TIME, order = 20),
+            category = S, section = Section.TIME, order = 20),
         // Photo server (photo gallery plan v3 C1): Immich addresses, home network first. Empty by
         // default: no address is ever built in. The API key is NOT a setting (per-unit secret file).
         SettingDef("immich_url", C, SettingDef.Type.URLS, "photos", "", note = "note_immich_url",
@@ -450,7 +455,7 @@ object SettingsRegistry {
         // Art collections (art gallery plan): how much storage each wall gives the small offline
         // copies of the works (~300 KB each), so a show starts at once and runs without internet.
         SettingDef("art_cache_mb", C, SettingDef.Type.INT, "photos", "300", min = 50, max = 4000, note = "note_art_cache_mb",
-            category = X, section = Section.SERVERS, order = 20),
+            category = S, section = Section.MAINTENANCE, order = 30),
         // NVR (plan kinect-nvr-camera v4, 3.5): where Frigate is, and the camera name this wall uses
         // there. Empty address = no events are sent (the stream still works). The API key is NOT a
         // setting (per-unit secret file, like the Immich key).
@@ -458,7 +463,7 @@ object SettingsRegistry {
             category = X, section = Section.SERVERS, order = 30),
         // A camera name in Frigate (`kinect_p1`), not an address: TEXT, not HOST.
         SettingDef("frigate_camera", U, SettingDef.Type.TEXT, "nvr", "", note = "note_frigate_camera",
-            category = X, section = Section.SERVERS, order = 40, min = 0, max = 64),
+            category = K, section = Section.PRESENCE, order = 35, min = 0, max = 64),
         // The entity (plan entity-v1): where fono runs (speech to text, the assistant, text to speech),
         // home network first. Empty = no voice assistant. The key is NOT a setting (per-unit secret file).
         SettingDef("fono_url", C, SettingDef.Type.URLS, "entity", "", note = "note_fono_url",
@@ -488,8 +493,9 @@ object SettingsRegistry {
         ToolDef("glasses_chroma", R, Section.CHROMA, 10, "/api/scene?id=chroma", title = "Calibrate ChromaDepth glasses"),
         ToolDef("identify", P, Section.IDENTITY, 40, "/api/identify", unit = true, title = "Identify"),
         ToolDef("apps", P, Section.APPS, 10, "screen:apps", unit = true, title = "Choose apps"),
-        // Bluetooth devices plan v1: speakers, pads, MIDI keyboards, headbands (pairing is per projector).
-        ToolDef("bluetooth", P, Section.DEVICES, 10, "screen:bluetooth", unit = true, title = "Bluetooth devices"),
+        // Bluetooth devices plan v1: speakers, pads, MIDI keyboards, headbands. The room's devices are
+        // one list (core Connections.devices), so this is not a row of one projector.
+        ToolDef("bluetooth", X, Section.DEVICES, 10, "screen:bluetooth", title = "Bluetooth devices"),
         // One place for keystone (owner 2026-11-27): Automatic, By hand (the four corners) or Off. It
         // replaces the Auto keystone switch, "Correct keystone" and "Keystone off" rows.
         ToolDef("keystone", P, Section.POSITION, 15, "screen:keystone", unit = true, title = "Keystone"),
@@ -543,8 +549,8 @@ object SettingsRegistry {
         // Connection
         "net_diag" to "Show drop hint",
         "net_diag_corner" to "Hint corner", "tz" to "Time zone", "ntp_host" to "Time server",
-        "immich_url" to "Photo server", "art_cache_mb" to "Offline art",
-        "frigate_url" to "Frigate server", "frigate_camera" to "Frigate camera name", "fono_url" to "Voice server (fono)",
+        "immich_url" to "Photos (Immich)", "art_cache_mb" to "Offline art",
+        "frigate_url" to "Cameras (Frigate)", "frigate_camera" to "Frigate camera name", "fono_url" to "Voice (fono)",
         "entity_avatar" to "Avatar",
         // System
         "cluster_auto_join" to "Join automatically", "updates" to "Automatic updates",

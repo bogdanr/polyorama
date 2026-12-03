@@ -69,6 +69,9 @@ button, input, select { font: inherit; color: inherit; }
 .toppill span { overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
 .toppill.on { border-color: var(--c, var(--a0)); box-shadow: 0 0 0 1px var(--c, var(--a0)); }
 .toppill.off { opacity: .5; }
+/* A room of many projectors: numbers alone, the name only on the chosen one (the others say it on hover). */
+.toppills:has(.toppill:nth-child(8)) .toppill:not(.on):not(.addpill) { padding-right: 6px; }
+.toppills:has(.toppill:nth-child(8)) .toppill:not(.on):not(.addpill) span { display: none; }
 .toppill.addpill { justify-content: center; padding: 6px 11px; color: var(--dim); font-size: 17px; line-height: 1; }
 
 .nav {
@@ -126,7 +129,8 @@ button, input, select { font: inherit; color: inherit; }
 }
 
 @media (min-width: 860px) {
-  .shell { display: grid; grid-template-columns: var(--side) 1fr; grid-template-rows: var(--top) auto 1fr; }
+  /* minmax(0, 1fr): a top bar with many projector pills scrolls inside itself and never widens the page (owner 2026-12-03). */
+  .shell { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); grid-template-rows: var(--top) auto 1fr; }
   .topbar { grid-column: 2; grid-row: 1; padding: 0 36px; }
   .topbar .brand { display: none; }
   .topbar .roomname { border-left: 0; padding-left: 0; font-size: 15px; color: var(--text); }
@@ -375,26 +379,6 @@ h2 .seg { font-size: 14px; font-weight: 400; }
 .tokens summary { cursor: pointer; font-size: 12px; color: var(--dim); }
 .tokens .tok { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
 
-/* ---- Apps page slots (Settings) -------------------------------------------------------------- */
-
-.slots { display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
-.slot {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-height: 124px; text-align: left;
-  border: 1px solid var(--line); background: #070707; border-radius: var(--radius); padding: 16px; cursor: pointer; color: var(--text);
-  transition: transform .22s, background .22s, border-color .22s;
-}
-.slot:hover, .slot:focus-visible {
-  outline: none; transform: scale(1.03); border-color: transparent;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 38%, #000), color-mix(in srgb, var(--accent) 10%, #000));
-}
-.slot .ic { display: flex; align-items: center; height: 40px; color: var(--text); }
-.slot:hover .ic, .slot:focus-visible .ic { color: var(--accent); }
-.slot .nm { font-size: 16px; line-height: 1.25; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.slot .idx { font-size: 12px; color: var(--dim); margin-top: auto; }
-.slot .plus { font-size: 36px; line-height: 40px; }
-.slot.empty { border-style: dashed; border-color: var(--faint); }
-.slot.empty .nm, .slot.empty .plus { color: var(--dim); }
-.slot:hover .plus { color: var(--accent); }
 .appic { border-radius: 9px; display: block; object-fit: contain; }
 
 /* App picker sheet. No backdrop-filter: on the software-rendered WebView it broke the compositing
@@ -411,7 +395,6 @@ h2 .seg { font-size: 14px; font-weight: 400; }
 .approw:hover, .approw:focus-visible { outline: none; background: #141414; }
 .approw.on { background: color-mix(in srgb, var(--accent) 22%, #000); }
 .approw .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.approw .rm { color: var(--alert); flex: none; width: 28px; text-align: center; font-size: 22px; line-height: 28px; }
 .approw svg { flex: none; }
 
 /* ---- Charts ----------------------------------------------------------------------------------- */
@@ -1133,8 +1116,6 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 .projectorpower { display:grid; place-items:center; min-width:44px; min-height:44px; background:none; border:0; border-left:1px solid var(--line); color:var(--dim); }
 .contentvisual>img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
 .contentvisual>img+span { display:none !important; }
-.projectortarget { display:flex; align-items:center; flex-wrap:wrap; gap:12px; color:var(--dim); font-size:13px; margin:0 0 20px; }
-.projectortarget select { min-height:44px; border:1px solid var(--line); background:var(--surface); border-radius:12px; padding:8px 12px; color:var(--text); }
 @media(max-width:859px) { .topbar>.grow { display:none; } }
 
 /* Media library: overview first, local edits only on an explicit destination. */
@@ -1197,22 +1178,12 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 .wallcapacity { padding:0 20px 18px; }.wallpreview { aspect-ratio:16/7; min-height:140px; max-height:190px; }.gamesession { scroll-margin-top:76px; }
 .diskusage { margin:10px 0 16px; font-size:11px; color:var(--dim); }.diskcaption { display:flex; justify-content:space-between; gap:10px; }.disksegments { display:flex; height:6px; overflow:hidden; border-radius:5px; margin:9px 0; background:#292e38; }.disksegments i { height:100%; flex-shrink:0; }.disklegend { display:flex; flex-wrap:wrap; gap:5px 12px; line-height:1.5; }.disklegend span { display:inline-flex; align-items:center; gap:5px; }.disklegend i { width:6px; height:6px; border-radius:2px; }.diskusage>small { display:block; margin-top:5px; }
 
-/* ---- Room › Bluetooth (Bluetooth devices plan v1) ---------------------------------------------- */
-.btwalls { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
-.btwall { gap: 8px; overflow: visible; }  /* the ⋯ menu hangs out of the card */
-.btwall .head { margin-bottom: 4px; }
+/* ---- Adding a Bluetooth device (Bluetooth devices plan v1; the list is Settings › Connections) ---- */
 .btrow { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
 .btrow:first-of-type { border-top: 0; }
 .btic { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; border: 1px solid var(--faint); color: var(--dim); }
-.btrow.up .btic { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 25%, transparent); }
 .btname { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
 .btname b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-.btacts { position: relative; display: flex; gap: 6px; }
-.btmenu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; display: grid; min-width: 150px; background: #0d0d0d; border: 1px solid var(--faint); border-radius: 12px; overflow: hidden; }
-.btmenu button { background: none; border: 0; color: var(--text); text-align: left; padding: 12px 14px; font: inherit; cursor: pointer; min-height: 44px; }
-.btmenu button:hover:not(:disabled) { background: var(--line); }
-.btmenu button.danger:hover:not(:disabled) { color: var(--alert); }
-.btmenu button:disabled { color: var(--dim); cursor: default; }
 .btprob { color: var(--warn); font-size: 14px; margin: 4px 0; }
 .btnone { padding: 10px 0; }
 .btsteps { display: flex; gap: 8px; list-style: none; padding: 0; margin: 0 0 18px; counter-reset: s; flex-wrap: wrap; }
@@ -1316,19 +1287,6 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 .pjlevel .pjstate.ok { color: var(--a3); }
 @media (max-width: 640px) { .pjlevel { margin-left: 0; } }
 
-/* Apps: a compact list with a direct remove, instead of big tiles full of dead space */
-.applist { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
-.appitem { display: flex; align-items: stretch; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); overflow: hidden; }
-.appitem.empty { border-style: dashed; border-color: var(--faint); background: transparent; }
-.appitem-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: none; border: 0; color: var(--text); cursor: pointer; text-align: left; min-height: 48px; }
-.appitem-main:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
-.appitem-main .ic { display: flex; align-items: center; color: var(--text); flex: none; }
-.appitem-main .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
-.appitem.empty .nm { color: var(--dim); }
-.appitem-main .idx { font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
-.appitem-main .plus { font-size: 22px; line-height: 1; color: var(--dim); width: 24px; text-align: center; }
-.appitem-rm { flex: none; width: 40px; background: none; border: 0; border-left: 1px solid var(--line); color: var(--dim); font-size: 20px; cursor: pointer; }
-.appitem-rm:hover { color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
 
 /* Devices: per-projector storage */
 .devstorage { margin-top: 24px; }
@@ -1394,7 +1352,7 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 @media (min-width: 860px) {
   .navfold { display: flex; align-items: center; justify-content: center; width: 100%; margin: 2px 0 10px; padding: 8px; background: none; border: 1px solid var(--line); border-radius: 10px; color: var(--dim); cursor: pointer; font-size: 17px; line-height: 1; }
   .navfold:hover { color: var(--text); border-color: var(--faint); }
-  .shell.navmin { grid-template-columns: var(--side-min) 1fr; }
+  .shell.navmin { grid-template-columns: var(--side-min) minmax(0, 1fr); }
   .shell.navmin .nav { padding: 14px 8px; align-items: stretch; }
   .shell.navmin .nav .navbrand { padding: 6px 0 14px; justify-content: center; }
   .shell.navmin .nav .navbrand .name { display: none; }
@@ -1428,9 +1386,6 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 .psbody .pq { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 4px 32px; margin: 4px 0; }
 .psbody .pqrow { min-height: 44px; }
 .psbody .pq input[type=range] { accent-color: var(--accent); }
-.psbody .appswrap > p { margin-top: 0 !important; }
-.psbody .applist { grid-template-columns: 1fr; gap: 6px; }
-.psbody .appitem-main .idx { order: -1; font-size: 13px; color: var(--dim); min-width: 2ch; text-align: right; }
 .psalarm .alarm { margin: 4px 0 6px; }
 .psalarm .stepper .slbl { font-size: 13px; }
 .psalarm .steppers { gap: 24px; }
@@ -1630,3 +1585,147 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 .placeside { flex:1 1 200px; min-width:0; display:flex; flex-direction:column; gap:10px; }
 .placeside .row { gap:8px; flex-wrap:wrap; }
 @media (max-width:560px) { .placement { padding-left:0; } }
+
+/* ---- Apps (Library): what the chosen projector opens. The apps every projector has, then its own
+   (owner 2026-12-03). One click on a tile opens the app; the tile's "⋯" says where the app is. ---- */
+.appspage .top { justify-content: flex-start; align-items: center; gap: 28px; }
+.appsection { margin-top: 28px; }
+.appsection h2 { margin: 0 0 12px; font-size: 15px; font-weight: 600; color: var(--dim); text-transform: none; letter-spacing: 0; }
+.appgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 14px; }
+.apptile { position: relative; display: flex; flex-direction: column; min-height: 168px; background: var(--surface); border: 1px solid var(--line); border-radius: 20px; transition: border-color .18s ease-out, transform .18s ease-out; }
+.apptile:hover { border-color: var(--faint); transform: translateY(-2px); }
+.apptile.open { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
+.appopen { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; width: 100%; min-width: 0; padding: 26px 12px 16px; background: none; border: 0; border-radius: 20px; color: var(--text); font: inherit; cursor: pointer; text-align: center; }
+.appopen:active:not(:disabled) .appart { transform: scale(.94); }
+.appopen:focus-visible, .appmore:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.appart { display: grid; place-items: center; flex: none; width: 76px; height: 76px; border-radius: 20px; background: var(--surface-raised); color: var(--text); transition: transform .12s ease-out; }
+.appart .appic { border-radius: 14px; }
+.appname { max-width: 100%; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.appnote { font-size: 12px; line-height: 1.3; color: var(--dim); }
+.appnote.on { color: var(--text); }
+.apptile.pending .appart, .apptile.pending .appname { opacity: .45; }
+.appclose { margin: 0 12px 12px; }
+.appmore { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; display: grid; place-items: center; background: none; border: 0; border-radius: 14px; color: var(--dim); font-size: 22px; line-height: 1; cursor: pointer; }
+.appmore:hover { color: var(--text); background: #ffffff10; }
+.apptile.skeleton { min-height: 168px; }
+.appwhere { display: flex; gap: 18px; align-items: flex-start; margin-bottom: 22px; }
+.appwhere p { margin: 10px 0 0; font-size: 13px; }
+.addappdialog .dialogbody > .muted { margin: 10px 0 0; font-size: 13px; }
+.addappdialog h3 { margin: 22px 0 6px; font-size: 13px; font-weight: 600; color: var(--dim); }
+.addappdialog .apps { padding: 0; gap: 2px; }
+.approw { font: inherit; }
+.approw .mark { flex: none; width: 28px; text-align: center; font-size: 18px; color: var(--dim); }
+.approw.on .mark { color: var(--text); }
+.approw:disabled { cursor: default; }
+.approw:disabled:not(.on) { opacity: .5; }
+@media (max-width: 600px) {
+  .appgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .apptile { min-height: 150px; } .appopen { padding: 22px 6px 12px; gap: 10px; } .appname { font-size: 14px; }
+  .appart { width: 64px; height: 64px; border-radius: 18px; } .appart .appic, .appart svg { width: 50px; height: 50px; }
+  .appwhere { gap: 14px; }
+}
+/* A laptop: the tool search keeps its icon, so the projector pills have the room. */
+@media (max-width: 1180px) { .toolsearch span:last-child { display: none; } .toolsearch { padding: 8px; } }
+
+/* ---- Settings › Connections (owner 2026-12-03): devices, services, network ----------------------
+   One list per group on one raised surface; a row is the whole target. A state is a mark with its
+   own shape and a word; a projector is its number in its own colour and its name. */
+.connpage { max-width: 900px; }
+.connpage .top { justify-content: space-between; align-items: center; gap: 28px; }
+.conngroup { margin-top: 30px; }
+.conngroup > h2 { margin: 0 0 10px 4px; font-size: 15px; font-weight: 600; color: var(--dim); text-transform: none; letter-spacing: 0; }
+.connlist { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.connrow { display: grid; grid-template-columns: 44px minmax(0, 1fr) 250px 44px 150px 14px; grid-template-areas: "ic name state try chip more"; align-items: center; gap: 4px 16px;
+  width: 100%; min-height: 68px; padding: 12px 18px; background: none; border: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; position: relative; transition: background 160ms ease-out; }
+.connrow + .connrow::before { content: ""; position: absolute; top: 0; left: 78px; right: 0; height: 1px; background: var(--line); }
+.connrow:hover { background: var(--surface-raised); }
+.connrow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius); }
+.connrow.skeleton { min-height: 68px; border-radius: 0; cursor: default; }
+.connic { grid-area: ic; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; border: 1px solid var(--faint); color: var(--dim); }
+.connrow.connected .connic, .connic.big.connected { color: var(--text); border-color: var(--dim); }
+.connic.big { width: 72px; height: 72px; border-radius: 20px; flex: none; }
+.connname { grid-area: name; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 500; letter-spacing: -.01em; }
+.connname small { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--dim); }
+.connmore { grid-area: more; color: var(--dim); font-size: 20px; line-height: 1; }
+.connrow > .connstate, .connstatus { grid-area: state; }
+/* A device's row: its name is the button that opens it (it covers the row), its test sits on top. */
+.connopen { background: none; border: 0; padding: 0; color: inherit; font: inherit; font-size: 17px; font-weight: 500; letter-spacing: -.01em; text-align: left; cursor: pointer; }
+.connopen::after { content: ""; position: absolute; inset: 0; }
+.connopen:focus-visible { outline: none; }
+.connopen:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius); }
+.connstatus { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.connstatus .connstate { flex: none; }
+.connlive { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 9px; border: 1px solid var(--faint); border-radius: 999px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text); }
+.connlive.bad { color: var(--alert); border-color: var(--alert); }
+.conntry { grid-area: try; position: relative; z-index: 1; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: #ffffff06; color: var(--text); cursor: pointer; transition: background 160ms ease-out, border-color 160ms ease-out; }
+.conntry:hover { background: #ffffff14; border-color: var(--faint); }
+.conntry:active { transform: scale(.96); }
+.conntry:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.connrow > .unitchip { grid-area: chip; }
+
+.connstate { display: inline-flex; align-items: center; gap: 9px; min-width: 0; font-size: 15px; color: var(--dim); }
+.connstate.good { color: var(--text); }
+.connstate.busy, .connstate.warn { color: var(--warn); }
+.connstate.bad { color: var(--alert); }
+/* Every mark sits in the same 16 px, so the words of a column start on one line. */
+.connmark { flex: none; width: 10px; height: 10px; margin: 0 3px; border-radius: 50%; box-sizing: border-box; }
+.connmark.dot { background: var(--a3); }
+.connmark.hollow { border: 1.5px solid var(--dim); }
+.connmark.dash { height: 2px; border-radius: 1px; background: var(--dim); }
+.connmark.ring { border: 2px solid currentColor; border-right-color: transparent; animation: connspin 900ms linear infinite; }
+.connmark.bang { width: 16px; height: 16px; margin: 0; display: grid; place-items: center; border: 1.5px solid currentColor; }
+.connmark.bang::before { content: "!"; font-size: 11px; font-weight: 700; font-style: normal; line-height: 1; }
+@keyframes connspin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .connmark.ring { animation: none; border-right-color: currentColor; border-style: dotted; } .connrow { transition: none; } }
+
+.unitchip { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; font-size: 14px; color: var(--text); white-space: nowrap; }
+.unitchip b { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 8px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--c, var(--accent)); border: 1px solid var(--c, var(--accent)); }
+.unitchip span { overflow: hidden; text-overflow: ellipsis; }
+.unitchip.off { color: var(--dim); }
+.unitchip.off b { opacity: .55; }
+.unitpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.unitchip.pick { width: auto; min-height: 44px; padding: 6px 14px 6px 9px; border: 1px solid var(--line); border-radius: 14px; background: #ffffff06; font: inherit; font-size: 15px; cursor: pointer; transition: background 160ms ease-out, border-color 160ms ease-out; }
+.unitchip.pick:hover:not(:disabled):not(.on) { background: #ffffff0f; border-color: var(--faint); }
+.unitchip.pick.on { border-color: var(--c, var(--accent)); box-shadow: 0 0 0 1px var(--c, var(--accent)); background: #ffffff14; }
+.unitchip.pick.on b { background: var(--c, var(--accent)); color: #000; }
+.unitchip.pick:disabled:not(.on) { opacity: .4; cursor: default; }
+.unitchip.pick.on:disabled { cursor: default; }
+.unitchip.pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.connnote { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: 12px 4px 0; font-size: 14px; color: var(--dim); }
+.connempty { display: flex; align-items: center; flex-wrap: wrap; gap: 16px 20px; padding: 22px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); color: var(--dim); }
+.connempty > div { flex: 1 1 260px; }
+.connempty h3 { margin: 0 0 4px; font-size: 17px; font-weight: 500; color: var(--text); }
+.connempty p { margin: 0; max-width: 56ch; }
+.conngroup.network h2 { margin: 22px 0 10px; font-size: 15px; font-weight: 600; text-transform: none; letter-spacing: 0; }
+.conngroup.network .settingsgroup { max-width: none; }
+.conngroup.network .settingsgroup.members { border-top: 1px solid var(--line); }
+
+.conndialog .dialogbody { display: grid; gap: 22px; }
+.connhead { display: flex; align-items: center; gap: 18px; }
+.connhead .connstate { font-size: 18px; }
+.connhead p { margin: 4px 0 0; max-width: 52ch; }
+.connfield { display: block; min-width: 0; }
+.connfield h3 { margin: 0 0 9px; font-size: 13px; font-weight: 600; color: var(--dim); text-transform: none; letter-spacing: 0; }
+.connfield .txt { width: 100%; min-height: 44px; }
+.connfield .row .txt { flex: 1 1 200px; width: auto; }
+.connfield p { margin: 9px 0 0; font-size: 13px; line-height: 1.45; max-width: 62ch; }
+.connunits { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.connunits li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; align-items: center; padding: 10px 14px; }
+.connunits li + li { border-top: 1px solid var(--line); }
+.connunits small { grid-column: 1 / -1; color: var(--dim); font-size: 12px; overflow-wrap: anywhere; }
+.conntest { margin: 0; font-size: 14px; color: var(--text); overflow-wrap: anywhere; }
+.conntest.bad { color: var(--alert); }
+.connconfirm { padding: 16px; border: 1px solid color-mix(in srgb, var(--alert) 45%, transparent); border-radius: 14px; }
+.connconfirm p { margin: 0 0 14px; }
+.conndialog .btn { min-height: 44px; }
+
+@media (max-width: 860px) {
+  .connrow { grid-template-columns: 44px minmax(0, 1fr) auto auto 12px; grid-template-areas: "ic name try chip more" "ic state try chip more"; gap: 2px 12px; padding: 12px 14px; }
+  .connstatus { flex-wrap: wrap; gap: 2px 8px; }
+  .connrow + .connrow::before { left: 70px; }
+  .connrow > .connstate, .connstatus .connstate { font-size: 14px; }
+  .connrow > .unitchip span { max-width: 84px; }
+  .connpage .top { gap: 14px; }
+  .connhead { align-items: flex-start; }
+}

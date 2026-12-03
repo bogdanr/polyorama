@@ -262,6 +262,8 @@ function App() {
     ev('pong', (d, u) => dispatchEvent(new CustomEvent('polyorama-pong', { detail: { data: d, unit: u } })))
     ev('net', (d, u) => setNets(m => ({ ...m, [u]: d })))
     ev('bluetooth', (d, u) => dispatchEvent(new CustomEvent('polyorama-bluetooth', { detail: { data: d, unit: u } })))
+    // A projector asked a service again (Connections): its state may have changed.
+    ev('connections', () => dispatchEvent(new Event('polyorama-connections')))
     ev('net_incident', () => dispatchEvent(new Event('polyorama-net-incident')))
     ev('mood_session', d => dispatchEvent(new CustomEvent('polyorama-mood-session', { detail: d })))
     // 18+ locked, unlocked or a label changed: the lists change (adult lock plan v3).
@@ -350,7 +352,7 @@ function App() {
             onChange=${e => { if (e.target.value === '__add__') { setAddingRoom(true); setNewRoomName('') } else selectRoom(e.target.value) }}>
           ${rooms.rooms.map(r => html`<option value=${r.id}>${r.name}</option>`)}
           <option value="__add__">${t('setup_add_room')}</option></select></label>`}
-      ${['room', 'settings'].includes(route.sec.id) && !addingRoom && roomWalls.length > 0 && html`<div class="toppills" role="group" aria-label=${t('setup_projectors')}>
+      ${(['room', 'settings'].includes(route.sec.id) || route.page[5]?.pills) && !addingRoom && roomWalls.length > 0 && html`<div class="toppills" role="group" aria-label=${t('setup_projectors')}>
         ${roomWalls.slice().sort((a, b) => a.wall - b.wall).map(w => html`<button class=${'toppill' + (w.unit_id === (unit || SELF) ? ' on' : '') + (w.online ? '' : ' off')}
           aria-pressed=${w.unit_id === (unit || SELF)} title=${w.name} onClick=${() => pick(w.unit_id)} style=${'--c:' + accentVar(w.wall)}><b>${w.wall + 1}</b><span>${w.name}</span></button>`)}
         <a class="toppill addpill" href="#/settings/connections" title=${t('web_add_unit')} aria-label=${t('web_add_unit')}>＋</a>

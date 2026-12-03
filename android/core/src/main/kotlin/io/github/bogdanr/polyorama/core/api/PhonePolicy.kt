@@ -62,6 +62,8 @@ object PhonePolicy {
         "/api/log", "/api/crashes", "/api/actions",
         // Bluetooth devices plan v1: the Devices screen (a remote-only phone sees nothing).
         "/api/bluetooth",
+        // Connections (owner 2026-12-03): the home's devices as one list and each service's state.
+        "/api/connections",
         // Muse plan v1: the headband's readings and the live mirror.
         "/api/muse", "/api/muse/stream", "/api/muse/profiles", "/api/muse/sessions",
         // The calibrate card (keystone-off plan v1): tilt sensor, keystone, focus.
@@ -76,7 +78,9 @@ object PhonePolicy {
     val MANAGE_WRITES: Set<String> = WRITES + setOf(
         "/api/settings", "/api/colour", "/api/keystone/correct", "/api/keystone/off", "/api/focus", "/api/actions/run",
         "/api/bluetooth/scan", "/api/bluetooth/pair", "/api/bluetooth/forget",
-        "/api/bluetooth/rename", "/api/bluetooth/test",
+        "/api/bluetooth/rename", "/api/bluetooth/test", "/api/bluetooth/use",
+        // Asking a service again is a phone's business; its key is not (like the entity's and Immich's).
+        "/api/connections/test",
         "/api/muse/record", "/api/muse/stop", "/api/muse/baseline", "/api/muse/open", "/api/muse/demo",
         // Muse plan v2: Unwind's profiles, managed and started from the phone.
         "/api/muse/profiles/add", "/api/muse/profiles/rename", "/api/muse/profiles/delete", "/api/muse/profiles/set",

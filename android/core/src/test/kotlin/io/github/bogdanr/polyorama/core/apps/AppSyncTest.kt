@@ -56,4 +56,14 @@ class AppSyncTest {
         assertTrue(AppSync.mayInstall(lampOff = true, playing = false, idleMs = 0, foreground = null, pkg = "x.y"))
         assertFalse(AppSync.mayInstall(lampOff = true, playing = false, idleMs = 0, foreground = "x.y", pkg = "x.y"))
     }
+
+    @Test fun rowSharedFirstThenOwn() {
+        val names = mapOf("a.plex" to "Plex", "a.tube" to "YouTube", "b.files" to "Files", "b.web" to "Browser")
+        val row = AppSync.row(listOf("a.tube", "a.plex", "a.missing"), listOf("b.web", "a.plex", "b.gone", "b.files", "b.web")) { names[it] }
+        // Shared by name, own in the order added; an app that is not installed is left out, none is listed twice.
+        assertEquals(listOf("a.plex", "a.tube", "b.web", "b.files"), row.map { it.pkg })
+        assertEquals(listOf(true, true, false, false), row.map { it.shared })
+        assertEquals("Plex", row[0].label)
+        assertTrue(AppSync.row(emptyList(), emptyList()) { it }.isEmpty())
+    }
 }

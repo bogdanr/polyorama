@@ -1,11 +1,13 @@
 package io.github.bogdanr.polyorama.agent.scene
 
 import io.github.bogdanr.polyorama.agent.launcher.Design
+import io.github.bogdanr.polyorama.agent.scene.gfx2d.FillBatch
 import io.github.bogdanr.polyorama.agent.scene.gfx2d.GlowBatch
 import io.github.bogdanr.polyorama.agent.scene.gfx2d.LineBatch
 import io.github.bogdanr.polyorama.core.room.Cabin
 import io.github.bogdanr.polyorama.core.room.Kind
 import io.github.bogdanr.polyorama.core.stereo.Chroma
+import io.github.bogdanr.polyorama.core.stereo.Layers
 import io.github.bogdanr.polyorama.core.stereo.Swarm
 import kotlin.math.PI
 import kotlin.math.cos
@@ -35,6 +37,7 @@ import kotlin.math.sqrt
  */
 class PrismDraw : SceneDraw {
     private val beads = GlowBatch(2 * maxOf(N, Swarm.N))
+    private val land = FillBatch(Layers.RINGS * 4 * (2 * (COLUMNS + 1) + 2))
     private val view = LineBatch.View()
     private var fails = 0
 
@@ -57,7 +60,14 @@ class PrismDraw : SceneDraw {
     private val bead = DoubleArray(3)
     private val spot = DoubleArray(2)
 
-    override fun created() { beads.created() }
+    override fun created() { beads.created(); land.created() }
+
+    /**
+     * The layered flights ask for 30 frames a second: they move slowly, and on a HY300 they could
+     * not keep 60 (2026-12-03, measured with `GET /api/scene/frame?bench=`); the swarm keeps 60.
+     */
+    override val wantFps: Int get() = if (layered) LAYERS_FPS else 0
+    private var layered = false
 
     override fun draw(s: SceneSnap, tS: Double, w: Int, h: Int): Int = try {
         val n = frame(s, tS, w, h)
@@ -78,6 +88,8 @@ class PrismDraw : SceneDraw {
 
         // which shape, and how far into the flight to the next one
         val asked = def.option(p, "shape")
+        layered = asked in Layers.SCENES
+        if (layered) return layers(asked, s, tS, light)
         if (asked == "swarm") return swarm(s, tS, light)
         val fixed = SHAPES.indexOf(asked)
         val cycle = Math.floor(tS / HOLD_S).toInt()
@@ -173,6 +185,163 @@ class PrismDraw : SceneDraw {
         return beads.count
     }
 
+    // each layer's outlines on this picture (design px, y down), and what the nearer layers leave of it
+    private val lowY = Array(Layers.RINGS) { FloatArray(COLUMNS + 1) }
+    private val highY = Array(Layers.RINGS) { FloatArray(COLUMNS + 1) }
+    private val occLow = Array(Layers.RINGS) { FloatArray(COLUMNS + 1) }
+    private val occHigh = Array(Layers.RINGS) { FloatArray(COLUMNS + 1) }
+    private val fishAt = DoubleArray(5)
+    // the city: each layer's window column and roof height in each column of the picture
+    private val winCol = Array(Layers.RINGS) { LongArray(COLUMNS + 2) }
+    private val winRoof = Array(Layers.RINGS) { DoubleArray(COLUMNS + 2) }
+
+    /**
+     * A flight through [scene] in solid layers ([Layers]) through this picture, far to near. Each
+     * layer paints only what the nearer ones leave of it, so every pixel is painted about once
+     * (2026-12-03: 26 ridges each painted down to the picture's bottom, twice, ran at 5 frames a
+     * second on a HY300). A layer is a dim face of its one colour (a big bright area shows the lens
+     * film's copies) with a thin black edge, bright beads along its outline and in two rows down
+     * its face; the city has lit windows instead of the rows, the reef has fish.
+     */
+    private fun layers(scene: String, s: SceneSnap, tS: Double, light: Chroma.Light): Int {
+        val cab = cabin(s)
+        if (cab.pitch != 0) return 0
+        val unit = (view.targetW / s.span / view.scale).toFloat()
+        val cx = (view.targetW / 2f - view.offX) / view.scale
+        val cy = (view.targetH / 2f - view.offY) / view.scale
+        val halfW = view.targetW / 2f / view.scale
+        val top = cy - view.targetH / 2f / view.scale - 4f
+        val bottom = cy + view.targetH / 2f / view.scale + 4f
+        val dx = 2 * halfW / COLUMNS
+        val n = Layers.RINGS
+        fun y(h: Double) = cy - ((h - cab.rise) * unit).toFloat()
+        val p0 = Layers.path0(tS); val z0 = Layers.along0(tS)
+        val city = scene == "city"
+        val radius = Layers.RADIUS
+        for (i in 0..COLUMNS) {
+            // the ray through this column of the picture, worked out once for every layer
+            val az = cab.yaw + Math.atan2((i * dx - halfW) / unit + cab.across, cab.dist)
+            val sa = Math.sin(az); val ca = Math.cos(az)
+            for (j in 0 until n) {
+                val x = p0 + radius[j] * sa; val z = z0 + radius[j] * ca
+                lowY[j][i] = y(Layers.lowAt(scene, j, x, z)).coerceIn(top, bottom)
+                highY[j][i] = y(Layers.highAt(scene, j, x, z)).coerceIn(top, bottom)
+                if (city) { winCol[j][i] = Layers.column(x, z); winRoof[j][i] = Layers.roof(x, z) }
+            }
+            // near to far: what the layers in front of each one cover
+            var lo = bottom; var hi = top
+            for (j in n - 1 downTo 0) {
+                occLow[j][i] = lo; occHigh[j][i] = hi
+                lo = minOf(lo, lowY[j][i]); hi = maxOf(hi, highY[j][i])
+            }
+        }
+        fun xAt(i: Int) = cx - halfW + i * dx
+        colX0 = cx - halfW; colDx = dx
+        // all the solid areas in one draw, far to near, then all the beads in one (each bead is
+        // where the nearer layers leave it seen, so it can come after every area)
+        land.begin()
+        beads.begin()
+        for (j in 0 until n) {
+            val bright = light.argb(STEPS[j])
+            val face = dim(bright, LAND)
+            val ly = lowY[j]; val ol = occLow[j]; val hy = highY[j]; val oh = occHigh[j]
+            // from below: the black edge (over the layer behind), then the face down to the nearer layers
+            land.next()
+            for (i in 0..COLUMNS) { val b = ol[i]; land.point(xAt(i), minOf(ly[i] - EDGE, b), BLACK); land.point(xAt(i), minOf(ly[i], b), BLACK) }
+            land.next()
+            for (i in 0..COLUMNS) { val b = ol[i]; land.point(xAt(i), minOf(ly[i], b), face); land.point(xAt(i), b, face) }
+            if (scene == "canyon") {
+                // from above: the face down from the nearer layers' stone, then the black edge
+                land.next()
+                for (i in 0..COLUMNS) { val a = oh[i]; land.point(xAt(i), a, face); land.point(xAt(i), maxOf(hy[i], a), face) }
+                land.next()
+                for (i in 0..COLUMNS) { val a = oh[i]; land.point(xAt(i), maxOf(hy[i], a), BLACK); land.point(xAt(i), maxOf(hy[i] + EDGE, a), BLACK) }
+            }
+            val r = RIDGE_BEAD * (0.55f + 0.9f * j / (n - 1f))
+            val every = maxOf(1, Math.round(r * 3.2f / dx))
+            for (row in 0..2) {
+                if (row > 0 && city) break
+                var i = (row * every) / 3
+                while (i <= COLUMNS) {
+                    val crest = ly[i]; val foot = ol[i]
+                    if (crest < foot - r) {
+                        val y = crest + (foot - crest) * row / 3f + (if (row == 0) r * 0.2f else 0f)
+                        if (row == 0 || foot - crest > 5 * r) beads.glow(xAt(i), y, if (row == 0) r else r * 0.7f, SHARP, bright)
+                    }
+                    if (row == 0 && scene == "canyon" && hy[i] > oh[i] + r && hy[i] < bottom) beads.glow(xAt(i), hy[i] - r * 0.2f, r, SHARP, bright)
+                    i += every
+                }
+            }
+            if (city) windows(j, ::y, ly, ol, r * 0.75f, bright)
+            if (scene == "reef") fish(j, tS, cab, unit, cx, cy, light)
+        }
+        land.draw(view)
+        beads.draw(view, over = true)
+        return land.count / 2 + beads.count
+    }
+
+    /** The city's lit windows on layer [j]: a bead in the middle of each, where the nearer layers leave it seen. */
+    private inline fun windows(j: Int, y: (Double) -> Float, ly: FloatArray, ol: FloatArray, r: Float, argb: Int) {
+        val col = winCol[j]; val roof = winRoof[j]
+        col[COLUMNS + 1] = -1
+        var lowest = 0f
+        for (v in ol) lowest = maxOf(lowest, v)
+        for (fl in 1..MAX_STOREYS) {
+            val wy = y(Layers.onWall(j, fl * Layers.STOREY - 0.12))
+            if (wy < 0 || wy > lowest) continue
+            var start = -1; var id = -1L
+            for (i in 0..COLUMNS + 1) {
+                val k = col[i]
+                if (k != id) {
+                    if (id >= 0 && start >= 0) {
+                        val mid = (start + i - 1) / 2
+                        if (Layers.lit(id, fl, roof[mid]) && wy > ly[mid] + r && wy < ol[mid] - r) beads.glow(xOf(mid), wy, r, SHARP, argb)
+                    }
+                    start = i; id = k
+                }
+            }
+        }
+    }
+    private var colX0 = 0f
+    private var colDx = 1f
+    private fun xOf(i: Int) = colX0 + i * colDx
+
+    /** The reef's fish that swim at layer [j], drawn just after it: a body of beads and a tail, facing the way it swims. */
+    private fun fish(j: Int, tS: Double, cab: Cabin.View, unit: Float, cx: Float, cy: Float, light: Chroma.Light) {
+        val window = Swarm.Window(cab)
+        for (f in 0 until Layers.FISH) {
+            Layers.fish(f, tS, fishAt)
+            if (fishAt[2].toInt() != j) continue
+            if (!window.meets(fishAt[0], fishAt[1], spot)) continue
+            val x = cx + (spot[0] * unit).toFloat(); val yy = cy - (spot[1] * unit).toFloat()
+            // behind the coral of a nearer layer: not seen
+            val col = ((x - colX0) / colDx).toInt()
+            if (col in 0..COLUMNS && yy > occLow[j][col]) continue
+            val size = (FISH_SIZE * fishAt[4] * (0.5 + 0.5 * j / (Layers.RINGS - 1.0))).toFloat()
+            val way = fishAt[3].toFloat()
+            val argb = light.argb(STEPS[j])
+            val wag = (0.25 * Math.sin(6.0 * tS + f)).toFloat()
+            // the body, nose first, then the tail's two lobes
+            for (k in 0..4) {
+                val bx = x + way * size * (1.2f - 0.6f * k)
+                val br = size * (0.55f - 0.07f * k)
+                beads.glow(bx, yy, br + RIM, 1f, BLACK)
+                beads.glow(bx, yy, br, SHARP, argb)
+            }
+            for (side in listOf(-1f, 1f)) {
+                val tx = x - way * size * 1.9f
+                val ty = yy + side * size * (0.45f + wag)
+                beads.glow(tx, ty, size * 0.28f + RIM, 1f, BLACK)
+                beads.glow(tx, ty, size * 0.28f, SHARP, argb)
+            }
+        }
+    }
+
+    /** [argb] at [k] of its light. */
+    private fun dim(argb: Int, k: Float): Int =
+        (argb and 0xFF000000.toInt()) or (Math.round(((argb shr 16) and 0xFF) * k) shl 16) or
+            (Math.round(((argb shr 8) and 0xFF) * k) shl 8) or Math.round((argb and 0xFF) * k)
+
     /**
      * Where this picture is in the room: from the room when it is set up, else the pictures are
      * taken as a ring of walls round the viewer (a quarter turn apart up to four of them), the
@@ -187,10 +356,17 @@ class PrismDraw : SceneDraw {
         }
     }
 
-    /** The colour of depth [t] (0 far .. 1 near): one of [STEPS], blending only near the middle between two. */
+    /**
+     * The colour of depth [t] (0 far .. 1 near): one of [STEPS], blending only near the middle
+     * between two. The steps are not equally far apart through the glasses ([PLACES]), so [t] is
+     * first turned into a place among them: equal steps of [t] look like equal steps of depth.
+     */
     private fun step(t: Double): Int {
-        val u = t * (STEPS.size - 1)
-        val i = Math.floor(u).toInt().coerceAtMost(STEPS.size - 2)
+        val x = t.coerceIn(0.0, 1.0)
+        var k = 0
+        while (k < PLACES.size - 2 && x > PLACES[k + 1]) k++
+        val u = k + (x - PLACES[k]) / (PLACES[k + 1] - PLACES[k])
+        val i = Math.floor(u).toInt().coerceIn(0, STEPS.size - 2)
         val f = smooth(((u - i - 0.35) / 0.3).coerceIn(0.0, 1.0)).toFloat()
         val c0 = STEPS[i]; val c1 = STEPS[i + 1]
         fun ch(sh: Int) = Math.round(((c0 shr sh) and 0xFF) * (1 - f) + ((c1 shr sh) and 0xFF) * f)
@@ -314,6 +490,22 @@ class PrismDraw : SceneDraw {
         const val N = 420
         /** Far to near: the projector's lights alone and their neighbours' mixes, as the glasses order them. */
         val STEPS = intArrayOf(0xFF0000FF.toInt(), 0xFF00FFFF.toInt(), 0xFF00FF00.toInt(), 0xFFFFFF00.toInt(), 0xFFFF0000.toInt())
+        /** The layered scenes: columns across the picture, how much of its colour's light the land has, its black edge and a bead on the wall, design px. */
+        const val COLUMNS = 320
+        const val LAND = 0.5f
+        const val EDGE = 3f
+        const val RIDGE_BEAD = 5f
+        /** The most storeys of the city looked at for windows, and a fish's size at the nearest layer, design px. */
+        const val MAX_STOREYS = 12
+        const val LAYERS_FPS = 30
+        const val FISH_SIZE = 16f
+        /**
+         * How far along the depth each of [STEPS] looks through the owner's pair, 0 = blue .. 1 = red
+         * (owner 2026-12-03 on the mountain flight: red to yellow about 20 cm at 1.5 m, yellow to
+         * green about half that, green to blue about double; read here as 40, 10, 20 and the whole
+         * 70; cyan was not judged and is put half way between blue and green).
+         */
+        val PLACES = doubleArrayOf(0.0, 0.29, 0.57, 0.71, 1.0)
         val SHAPES = listOf("globe", "helix", "torus", "galaxy", "wave")
         /** How long a shape stays, and how long the flight to the next one takes, s. */
         const val HOLD_S = 40.0

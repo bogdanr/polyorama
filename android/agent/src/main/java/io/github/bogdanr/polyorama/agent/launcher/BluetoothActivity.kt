@@ -115,8 +115,26 @@ class BluetoothActivity : Activity() {
         startedMs = System.currentTimeMillis()
     }
 
+    /**
+     * The home's devices that are on another projector and unknown to this one (a controller, a
+     * keyboard): listed so the device is found here too (owner 2026-12-03), changed on its own
+     * projector. A room device (speaker, headband) is already in this projector's list, with "Use here".
+     */
+    /** The projector a room device is used on, as its number and name: two walls may share a name. */
+    private fun onWhere(d: Bt.Dev): String {
+        val c = AgentService.instance?.connections ?: return d.onName.orEmpty()
+        val unit = c.devices().firstOrNull { it.addr == d.addr }?.unit
+        return c.projectors()[unit]?.let { "${it.first + 1} ${it.second}" } ?: d.onName.orEmpty()
+    }
+
+    private fun elsewhere(): List<io.github.bogdanr.polyorama.core.connections.Connections.Device> {
+        val svc = AgentService.instance ?: return emptyList()
+        val mine = bt?.devices()?.map { it.addr }?.toSet() ?: emptySet()
+        return svc.connections.devices().filter { it.unit != svc.store.unitId && it.addr !in mine }
+    }
+
     private fun count(): Int = when (mode) {
-        Mode.LIST -> 1 + (bt?.devices()?.size ?: 0)
+        Mode.LIST -> 1 + (bt?.devices()?.size ?: 0) + elsewhere().size
         Mode.ACTIONS -> actions().size
         Mode.KIND -> kinds.size
         Mode.FIND -> found().size
@@ -284,7 +302,7 @@ class BluetoothActivity : Activity() {
             c.drawText(context.getString(R.string.bt_add), left + 66f, y, pLabel)
             if (probs.isNotEmpty()) { pRight.color = warn; c.drawText(str("bt_prob_" + probs[0]).take(60), right, y, pRight) }
             val visible = 6
-            val first = (sel - 1 - visible / 2).coerceIn(0, (devs.size - visible).coerceAtLeast(0))
+            val first = (sel - 1 - visible / 2).coerceIn(0, (devs.size + elsewhere().size - visible).coerceAtLeast(0))
             for ((i, d) in devs.withIndex().drop(first).take(visible)) {
                 y = 250f + (i - first + 1) * 64f
                 val on = sel == i + 1
@@ -298,12 +316,29 @@ class BluetoothActivity : Activity() {
                     d.state == "bonding" -> R.string.bt_st_pairing
                     d.state == "connecting" -> R.string.bt_st_connecting
                     d.connected -> R.string.bt_st_connected
-                    d.state?.startsWith("failed") == true -> R.string.bt_st_failed
+                    d.state?.startsWith("failed") == true -> R.string.conn_st_failed
                     d.onName != null -> 0
                     else -> R.string.bt_st_away
-                }.let { if (it == 0) context.getString(R.string.bt_on_unit, d.onName) else context.getString(it) }) + if (d.protected) " · " + context.getString(R.string.bt_protected) else "", right, y, pRight)
+                }.let { if (it == 0) context.getString(R.string.bt_on_unit, onWhere(d)) else context.getString(it) }) + if (d.protected) " · " + context.getString(R.string.bt_protected) else "", right, y, pRight)
             }
-            if (devs.isEmpty()) c.drawText(context.getString(R.string.bt_none), left + 66f, 314f, pSub)
+            // The other projectors' devices, after this one's: name, state, and which projector.
+            val others = elsewhere()
+            val names = AgentService.instance?.connections?.projectors().orEmpty()
+            for ((k, d) in others.withIndex()) {
+                val i = devs.size + k
+                if (i < first || i >= first + visible) continue
+                y = 250f + (i - first + 1) * 64f
+                val on = sel == i + 1
+                row(c, y, on)
+                icon(c, BtKind.of(d.kind)?.let { iconOf(it) } ?: Icon.BT, left + 22f, y - 12f, 44f, Design.DIM)
+                pLabel.color = if (on) Design.TEXT else Design.DIM
+                c.drawText(d.name.take(36), left + 66f, y, pLabel)
+                val at = names[d.unit]
+                pRight.color = at?.let { Design.wall(it.first) } ?: Design.DIM
+                c.drawText(str(when (d.state.id) { "off" -> "bt_st_paired_off"; "failed" -> "conn_st_failed"; else -> "bt_st_" + d.state.id }) + "  ·  " +
+                    (at?.let { "${it.first + 1} ${it.second}" } ?: d.unit), right, y, pRight)
+            }
+            if (devs.isEmpty() && others.isEmpty()) c.drawText(context.getString(R.string.bt_none), left + 66f, 314f, pSub)
             hint(c, R.string.bt_wall_hint_list)
         }
 

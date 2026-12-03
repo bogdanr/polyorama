@@ -21,7 +21,7 @@ import java.util.TimeZone
  *   Room          Polyorama · panorama
  *   Projectors    Centre · cinema
  *   Cameras       on · off
- *   Connection    Europe/Bucharest
+ *   Connections   Devices · Services · When a wall drops
  *   System        PIN set · 3 phones
  *   This phone    paired with proiector1 · control only
  *
@@ -246,13 +246,20 @@ class SettingsTab(private val act: MainActivity, private val store: Store) : Tab
             }
         }
         val sections = c.optJSONArray("sections") ?: return
+        fun heading(label: String): View = K.text(act, label.uppercase(), T.CAPTION, T.TEXT2, T.MEDIUM).apply {
+            letterSpacing = 0.1f
+            setPadding(T.dp(act, 4f), T.dp(act, 22f), 0, T.dp(act, 8f))
+        }
+        // Connections (owner 2026-12-03): the home's devices are one list and a service says whether it
+        // is connected, as on the web and the wall. Those two sections are drawn from /api/connections;
+        // a wall from before that has no "devices" section here and keeps its plain rows.
+        val live = id == "connection" && (0 until sections.length()).any { sections.optJSONObject(it)?.str("id") == "devices" }
+        if (live) DevicesScreen(act, units, unitNames).connections(body, ::heading)
         for (i in 0 until sections.length()) {
             val s = sections.optJSONObject(i) ?: continue
             val rows = s.optJSONArray("rows") ?: continue
-            body.addView(K.text(act, s.str("label", title(s.str("id"))).uppercase(), T.CAPTION, T.TEXT2, T.MEDIUM).apply {
-                letterSpacing = 0.1f
-                setPadding(T.dp(act, 4f), T.dp(act, 22f), 0, T.dp(act, 8f))
-            })
+            if (live && s.str("id") in setOf("devices", "servers")) continue
+            body.addView(heading(s.str("label", title(s.str("id")))))
             val all = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.let { if (s.str("id") == "position") keystoneRows(it) else it }
             // A wall older than 2026-11-27 doesn't mark the rows: Picture folds all but its mode anyway.
             val marked = all.any { it.has("more") }

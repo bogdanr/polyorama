@@ -1,14 +1,15 @@
 import { html, useState, useEffect, useRef, useCallback } from '../../vendor/preact-htm.js'
 import { api, post, on } from '../core/api.js'
 import { t } from '../core/i18n.js'
-import { Icon, Dialog, accentVar } from '../core/ui.js'
+import { Icon, Dialog } from '../core/ui.js'
 
-// ---- Room › Bluetooth (Bluetooth devices plan v1, BT2) --------------------------------------------
+// ---- Adding a Bluetooth device (Bluetooth devices plan v1, BT2) -----------------------------------
 //
-// Every projector's Bluetooth devices in one place, and a guided "Add a device": pick what it is,
-// put it in pairing mode, every projector listens at once and the closest one is suggested, one
-// tap pairs it, then a test (a chime, a key). Live through the cluster event stream (`bluetooth`
-// events, relayed by app.js as `polyorama-bluetooth`), with slow polling as the fallback.
+// The guided "Add a device" of Settings › Connections (app/system/connections.js, where the room's
+// devices are listed): pick what it is, put it in pairing mode, every projector listens at once and
+// the closest one is suggested, one tap pairs it, then a test (a chime, a key). Live through the
+// cluster event stream (`bluetooth` events, relayed by app.js as `polyorama-bluetooth`), with slow
+// polling as the fallback.
 
 const KINDS = {
   speaker: 'SPEAKER', headphones: 'HEADPHONES', gamepad: 'GAMEPAD', midi: 'KEYS',
@@ -18,7 +19,7 @@ const KINDS = {
 const PICK = ['speaker', 'gamepad', 'midi', 'headband']
 const NOTES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B']
 const noteName = n => NOTES[n % 12] + (Math.floor(n / 12) - 1)
-const icon = k => KINDS[k] || 'BT'
+export const icon = k => KINDS[k] || 'BT'
 
 /** Same rule as core BtKinds.closestUnit: the strongest, but keep the current one unless beaten by 6 dB. */
 function closest(rssi, current) {
@@ -33,7 +34,7 @@ const bars = rssi => rssi >= -60 ? 3 : rssi >= -75 ? 2 : 1
 const Signal = ({ rssi }) => html`<span class="btsig" title=${rssi + ' dBm'}>${[1, 2, 3].map(i => html`<i class=${i <= bars(rssi) ? 'on' : ''} style=${`height:${4 + i * 4}px`} />`)}</span>`
 
 /** Live `bluetooth` events: f(data, unit). */
-function useBtEvents(f) {
+export function useBtEvents(f) {
   const ref = useRef(f)
   ref.current = f
   useEffect(() => {
@@ -43,21 +44,11 @@ function useBtEvents(f) {
   }, [])
 }
 
-function stateLine(d) {
-  if (d.state === 'waiting') return [t('bt_st_waiting'), 'warn']
-  if (d.state === 'bonding') return [t('bt_st_pairing'), 'warn']
-  if (d.state === 'connecting') return [t('bt_st_connecting'), 'warn']
-  if (d.state?.startsWith('failed')) return [t('bt_st_failed'), 'alert']
-  if (d.connected) return [t('bt_st_connected'), 'on']
-  if (d.state === 'paired') return [t('bt_st_paired_off'), '']
-  return [t('bt_st_away'), '']
-}
-
 /**
  * Test in place. Audio: the chime. MIDI: "Play sounds" lets the device play the projector's synth
  * until it has been quiet for a minute; the row always shows what the device sends (notes, pads, knobs).
  */
-function useTest(d, unit) {
+export function useTest(d, unit) {
   const [test, setTest] = useState(null)   // null | 'playing' | 'keys' | 'err' | note name
   const timer = useRef(0)
   const until = (v, ms) => { setTest(v); clearTimeout(timer.current); timer.current = setTimeout(() => setTest(null), ms) }
@@ -72,62 +63,6 @@ function useTest(d, unit) {
     post(on(unit, '/api/bluetooth/test'), { addr: d.addr }).catch(() => until('err', 8000))
   }
   return [test, run]
-}
-
-function DeviceRow({ d, unit, walls, toast, reload }) {
-  const [menu, setMenu] = useState(false)
-  const [test, runTest] = useTest(d, unit)
-  const [line, cls] = stateLine(d)
-  const testLine = test === 'playing' ? t('bt_playing') : test === 'keys' ? t('bt_play_keys') : test === 'err' ? null : test
-  const rename = async () => {
-    setMenu(false)
-    const name = prompt(t('bt_rename_prompt'), d.name)
-    if (name == null) return
-    try { await post(on(unit, '/api/bluetooth/rename'), { addr: d.addr, name }); reload() } catch (e) { toast(e.message, true) }
-  }
-  const forget = async () => {
-    setMenu(false)
-    if (!confirm(t('bt_forget_confirm', d.name))) return
-    try { await post(on(unit, '/api/bluetooth/forget'), { addr: d.addr }); toast(t('bt_forgotten')); reload() } catch (e) { toast(e.message, true) }
-  }
-  // Room devices (speakers, headband) are used on one projector at a time: move it from here.
-  const useOn = async to => {
-    try { await post(on(unit, '/api/bluetooth/use'), { addr: d.addr, unit: to }); toast(`${d.name} → ${walls.find(w => w.unit_id === to)?.name || to}`); reload() } catch (e) { toast(e.message, true) }
-  }
-  return html`<div class=${'btrow' + (d.connected ? ' up' : '')}>
-    <span class="btic"><${Icon} name=${icon(d.kind)} size=${26} /></span>
-    <div class="btname"><b>${d.name}</b><span class=${'pill ' + cls}>${line}</span>
-      ${d.protected && html`<span class="pill" title=${t('bt_protected_hint')}>${t('bt_protected')}</span>`}
-      ${testLine && html`<span class="pill on" aria-live="polite">${testLine}</span>`}
-      ${test === 'err' && html`<span class="bterr">${t('bt_not_playing')}</span>`}
-      ${d.roams && walls.length > 1 && html`<label class="btto">${t('bt_use_on')}<select value=${d.on || unit} onChange=${e => useOn(e.target.value)}>
-        ${walls.map(w => html`<option value=${w.unit_id} disabled=${!w.online}>${(w.wall ?? 0) + 1} · ${w.name}</option>`)}</select></label>`}
-      ${d.roams && d.state === 'waiting' && html`<span class="bterr">${t('bt_use_pairing')}</span>`}
-      ${d.roams && d.on === unit && d.state?.startsWith('failed') && html`<button class="btn small" onClick=${() => useOn(unit)}>${t('bt_try_again')}</button>`}</div>
-    <div class="btacts">
-      ${d.connected && ['speaker', 'headphones', 'midi'].includes(d.kind) && html`<button class="btn small" onClick=${runTest}>${t(d.kind === 'midi' ? 'bt_play_sounds' : 'bt_test')}</button>`}
-      <button class="btn small" aria-label=${t('bt_more')} aria-expanded=${menu} onClick=${() => setMenu(!menu)}>⋯</button>
-      ${menu && html`<div class="btmenu" role="menu">
-        <button role="menuitem" onClick=${rename}>${t('bt_rename')}</button>
-        <button role="menuitem" class="danger" disabled=${d.protected} title=${d.protected ? t('bt_protected_hint') : ''} onClick=${forget}>${t('bt_forget')}</button>
-      </div>`}
-    </div>
-  </div>`
-}
-
-function WallCard({ w, walls, data, toast, reload }) {
-  // A room device shows on the card of the projector that uses it (or wherever it is, undecided).
-  const devs = (data?.devices || []).filter(d => !d.roams || (d.on ? d.on === w.unit_id : d.here))
-  const probs = (data?.problems || []).map(p => p.split(':')[0])
-  return html`<div class=${'card wall btwall' + (w.online ? '' : ' off')} style=${`--accent:${accentVar(w.wall ?? 0)}`}>
-    <div class="head"><div class="num">${(w.wall ?? 0) + 1}</div>
-      <div><div class="title">${w.name}</div>
-        <div class="meta">${!w.online ? t('ux_offline') : data?.error ? data.error
-          : html`${t('bt_sound_out')}: <b>${t(data?.audio_out === 'bluetooth' ? 'bt_out_bt' : 'bt_out_builtin')}</b>`}</div></div></div>
-    ${probs.map(p => html`<div class="btprob">${t('bt_prob_' + p)}</div>`)}
-    ${devs.length ? devs.map(d => html`<${DeviceRow} key=${d.addr} d=${d} unit=${w.unit_id} walls=${walls} toast=${toast} reload=${reload} />`)
-      : w.online && data && !data.error && html`<div class="muted btnone">${t('bt_none')}</div>`}
-  </div>`
 }
 
 // ---- Add a device ----------------------------------------------------------------------------------
@@ -268,7 +203,7 @@ function TryIt({ dev, wallName, close }) {
   </div>`
 }
 
-function AddDevice({ walls, units, close }) {
+export function AddDevice({ walls, units, close }) {
   const [kind, setKind] = useState(null)
   const [dev, setDev] = useState(null)
   const [phase, setPhase] = useState('what')
@@ -282,29 +217,4 @@ function AddDevice({ walls, units, close }) {
     ${phase === 'pair' && html`<${Pairing} dev=${dev} wallName=${wallName(dev.unit)} done=${() => setPhase('try')} retry=${() => setPhase('find')} />`}
     ${phase === 'try' && html`<${TryIt} dev=${dev} wallName=${wallName(dev.unit)} close=${close} />`}
   </${Dialog}>`
-}
-
-// ---- Page ------------------------------------------------------------------------------------------
-
-export function Bluetooth({ toast, cluster }) {
-  const walls = cluster?.walls || []
-  const [units, setUnits] = useState({})
-  const [adding, setAdding] = useState(null)
-  const load = useCallback(() => Promise.all(walls.filter(w => w.online).map(w =>
-    api(on(w.unit_id, '/api/bluetooth')).then(r => [w.unit_id, r]).catch(e => [w.unit_id, { error: e.message }])))
-    .then(xs => setUnits(u => ({ ...u, ...Object.fromEntries(xs) }))), [walls.map(w => w.unit_id + w.online).join()])
-  useEffect(() => { load(); const iv = setInterval(load, 15_000); return () => clearInterval(iv) }, [load])
-  const soon = useRef(0)
-  useBtEvents(d => {
-    if (d.what === 'found' || d.what === 'key' || d.what === 'scan') return
-    clearTimeout(soon.current); soon.current = setTimeout(load, 400)
-    if (d.what === 'link' && d.device) toast(`${d.device.name}: ${t(d.up ? 'bt_st_connected' : 'bt_st_away')}`)
-  })
-
-  return html`<div class="btpage">
-    <div class="top"><div><h1>${t('bt_title')}</h1><p class="sub">${t('bt_sub')}</p></div>
-      <button class="btn primary" onClick=${() => setAdding({})}><${Icon} name="BT" size=${18} /> ${t('bt_add')}</button></div>
-    <div class="grid btwalls">${walls.map(w => html`<${WallCard} key=${w.unit_id} w=${w} walls=${walls} data=${units[w.unit_id]} toast=${toast} reload=${load} />`)}</div>
-    ${adding && html`<${AddDevice} walls=${walls} units=${units} close=${() => { setAdding(null); load() }} />`}
-  </div>`
 }

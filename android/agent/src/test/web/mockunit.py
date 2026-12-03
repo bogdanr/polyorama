@@ -99,7 +99,26 @@ MEDIA = {'u1': video_fixture('forest-light.mp4', 'ocean-drift.mp4'), 'u2': video
 FIX['/api/video'] = MEDIA['u1']
 FIX['/api/room/tuning'] = {'active': False, 'session': None, 'layout': 'simple', 'room': 'main'}
 FIX['/api/adult'] = {'unlocked': False, 'pin_set': True}
-FIX['/api/apps'] = {'slots': [{'package': 'example.player'}], 'apps': [{'package': 'example.player', 'label': 'Player', 'icon': 'real'}]}
+# The Apps page: what each projector has installed, its own apps, and the apps every projector has.
+APP_NAMES = {'example.player': 'Player', 'example.films': 'Films', 'example.files': 'Files', 'example.browser': 'Browser', 'example.cartoons': 'Cartoons',
+             'com.plexapp.android': 'Plex', 'com.google.android.youtube.tv': 'YouTube'}
+APP_ICONS = {'example.browser': 'globe', 'com.plexapp.android': 'plex', 'com.google.android.youtube.tv': 'play'}
+SUGGESTED = ['com.plexapp.android', 'com.google.android.youtube.tv']
+
+
+def fresh_apps():
+    return {'installed': {'u1': ['example.browser', 'example.files', 'example.films', 'example.player'], 'u2': ['example.cartoons', 'example.player']},
+            'own': {'u1': ['example.browser'], 'u2': []}, 'wanted': ['example.player', 'com.plexapp.android'], 'open': {}}
+
+
+def apps_json(unit):
+    a = Unit.apps; have = a['installed'].get(unit, [])
+    item = lambda p, **more: dict({'package': p, 'label': APP_NAMES.get(p, p), 'icon': APP_ICONS.get(p, 'real')}, **more)
+    shared = sorted((p for p in a['wanted'] if p in have), key=lambda p: APP_NAMES.get(p, p).lower())
+    return {'apps': [item(p) for p in have],
+            'row': [item(p, shared=True) for p in shared] + [item(p, shared=False) for p in a['own'].get(unit, []) if p in have and p not in a['wanted']],
+            'pending': [item(p, state='busy') for p in sorted(a['wanted'], key=lambda p: APP_NAMES.get(p, p).lower()) if p not in have],
+            'suggested': [item(p) for p in SUGGESTED if p not in a['wanted']], 'open': a['open'].get(unit, '')}
 PIC = [{'key': k, 'label': k.title(), 'scope': 'unit', 'type': 'int', 'min': 0, 'max': 100, 'value': str(v)} for k, v in
        (('brightness', 50), ('contrast', 45), ('saturation', 45), ('hue', 50), ('sharpness', 40))]
 FIX['/api/settings'] = {'settings': [{'key': 'name', 'label': 'Name', 'scope': 'unit', 'type': 'text', 'value': 'Left', 'max': 40},
@@ -112,7 +131,52 @@ FIX['/api/settings'] = {'settings': [{'key': 'name', 'label': 'Name', 'scope': '
         {'id': 'identity', 'label': 'Identity', 'rows': [{'id': 'name', 'kind': 'setting', 'scope': 'unit'}, {'id': 'power_on', 'kind': 'setting', 'scope': 'unit'}]},
         {'id': 'picture', 'label': 'Picture', 'rows': [{'id': k, 'kind': 'setting', 'scope': 'unit'} for k in ('pic_mode', 'brightness', 'contrast', 'saturation', 'hue', 'sharpness', 'color_temp')]},
         {'id': 'apps', 'label': 'Apps', 'rows': []},
-        {'id': 'safety', 'label': 'Heat limits', 'rows': [{'id': 'alarm_warn_c', 'kind': 'setting', 'scope': 'inherit'}, {'id': 'alarm_crit_c', 'kind': 'setting', 'scope': 'inherit'}]}]}], 'tools': []}
+        {'id': 'safety', 'label': 'Heat limits', 'rows': [{'id': 'alarm_warn_c', 'kind': 'setting', 'scope': 'inherit'}, {'id': 'alarm_crit_c', 'kind': 'setting', 'scope': 'inherit'}]}]},
+      # Connections: its devices and services are drawn from /api/connections, the rest are rows.
+      {'id': 'connection', 'label': 'Connections', 'sections': [
+        {'id': 'devices', 'label': 'Devices', 'rows': [{'id': 'bluetooth', 'kind': 'tool', 'action': 'screen:bluetooth', 'title': 'Bluetooth devices'}]},
+        {'id': 'servers', 'label': 'Services', 'rows': [{'id': 'immich_url', 'kind': 'setting', 'scope': 'cluster'}]},
+        {'id': 'drops', 'label': 'When a wall drops', 'rows': [{'id': 'net_diag', 'kind': 'setting', 'scope': 'inherit'}]},
+        {'id': 'diagnostics', 'label': 'Diagnostics', 'rows': [{'id': 'net_test', 'kind': 'tool', 'action': 'screen:nettest', 'title': 'Network test'}]}]},
+      {'id': 'system', 'label': 'System', 'sections': [
+        {'id': 'time', 'label': 'Time', 'rows': [{'id': 'tz', 'kind': 'setting', 'scope': 'cluster'}]}]}], 'tools': []}
+FIX['/api/settings']['settings'] += [
+    {'key': 'net_diag', 'label': 'Show drop hint', 'scope': 'inherit', 'type': 'enum', 'options': ['off', 'corner', 'full'], 'value': 'off', 'cluster_value': 'off', 'source': 'cluster'},
+    {'key': 'tz', 'label': 'Time zone', 'scope': 'cluster', 'type': 'tz', 'value': 'Europe/Bucharest'},
+    {'key': 'immich_url', 'label': 'Photos (Immich)', 'scope': 'cluster', 'type': 'urls', 'value': 'http://192.168.0.10:2283', 'max': 400}]
+
+
+# Connections: the home's Bluetooth devices as one list and its services, as GET /api/connections gives them.
+def fresh_conn():
+    dev = lambda n, name, kind, state, unit, also=(), roams=True, detail=None: {
+        'addr': 'AA:00:00:00:00:%02d' % n, 'name': name, 'kind': kind, 'state': state, 'detail': detail, 'connected': state == 'connected',
+        'unit': unit, 'also': list(also), 'roams': roams, 'protected': False}
+    return {'devices': [dev(1, 'JBL Flip 6', 'speaker', 'connected', 'u2', ['u1']), dev(2, 'Wireless Controller', 'gamepad', 'connected', 'u1', roams=False),
+                        dev(3, 'microKEY Air', 'midi', 'failed', 'u2', detail='no answer (is it on?)'), dev(4, 'Muse S', 'headband', 'off', 'u1')],
+            'address': {'photos': 'http://192.168.0.10:2283', 'cameras': 'http://192.168.0.18:5000', 'voice': ''},
+            'key': {'photos': True, 'cameras': False, 'voice': False},
+            'units': {'photos': {'u1': 'connected', 'u2': 'connected'}, 'cameras': {'u1': 'connected', 'u2': 'unreachable'}, 'voice': {'u1': 'not_set', 'u2': 'not_set'}}}
+
+
+CONN_ORDER = ['connected', 'waiting', 'pairing', 'connecting', 'failed', 'off', 'away']
+WORST = ['not_set', 'key_refused', 'no_key', 'unreachable', 'checking', 'connected']
+
+
+def conn_json():
+    c = Unit.conn
+    services = []
+    for sid, product, setting, needed in (('photos', 'Immich', 'immich_url', True), ('cameras', 'Frigate', 'frigate_url', False), ('voice', 'fono', 'fono_url', True)):
+        units = c['units'][sid]; state = next(x for x in WORST if x in units.values())
+        services.append({'id': sid, 'product': product, 'setting': setting, 'key_needed': needed, 'address': c['address'][sid], 'state': state,
+                         'count': list(units.values()).count(state), 'of': len(units), 'version': '1.119.0' if sid == 'photos' else None,
+                         'detail': 'ConnectException: Connection refused' if state == 'unreachable' else None,
+                         'key_set': c['key'][sid], 'key_hint': '…ab12' if c['key'][sid] else None,
+                         'units': {u: {'state': st, 'error': 'ConnectException: Connection refused' if st == 'unreachable' else None, 'key_set': c['key'][sid]} for u, st in units.items()}})
+    rank = lambda d: (CONN_ORDER.index(d['state']), d['name'].lower())
+    return {'devices': sorted(c['devices'], key=rank),
+            'projectors': [{'unit': w['unit_id'], 'name': w['name'], 'wall': w['wall'], 'room': 'main', 'online': True, 'answered': True,
+                            'bluetooth': 'on', 'audio_out': 'builtin', 'problems': []} for w in WALLS],
+            'services': services}
 
 SPEAKERS = [('FL', -30), ('FR', 30), ('C', 0), ('LFE', 0), ('RL', -110), ('RR', 110)]
 SOUND = {
@@ -214,6 +278,8 @@ class Unit(http.server.BaseHTTPRequestHandler):
             return self._json({'storage': storage})
         if p.startswith('/api/games/'):
             return self._json({'here': unit in Unit.camera_units, 'open': Unit.game_open.get((unit, p), False), 'phase': 'fight' if p.endswith('fight') else 'play', 'score': [3, 2], 'life': [90, 70], 'round': 1, 'seconds_left': 45, 'sides': [{'player': 'person-a'}, {'bot': True}]})
+        if p == '/api/apps': return self._json(apps_json(unit))
+        if p == '/api/connections': return self._json(conn_json())
         if p in self.state:
             return self._json(self.state[p])
         if p == '/api/room/plan':
@@ -232,10 +298,51 @@ class Unit(http.server.BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(n) or b'{}') if n else {}
         Unit.posts.append((p, body))
         Unit.requests.append((self.path, body, self.headers.get('Authorization')))
+        unit = self.path.split('/')[3] if self.path.startswith('/api/u/') else 'u1'
+        if p in ('/api/apps/wanted', '/api/apps/launch', '/api/apps/close', '/api/launcher'):
+            params = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}
+            a = Unit.apps; pkg = params.get('package', '')
+            if p == '/api/apps/wanted':
+                a['wanted'] = [x for x in a['wanted'] if x != pkg] + ([pkg] if params.get('on') != '0' else [])
+                # A projector that lacks a wanted app another one has copies it (at once, here).
+                if any(pkg in v for v in a['installed'].values()) and pkg in a['wanted']:
+                    for v in a['installed'].values():
+                        if pkg not in v: v.append(pkg)
+            elif p == '/api/apps/launch':
+                if pkg not in a['installed'].get(unit, []): return self._json({'error': 'not installed: ' + pkg}, 400)
+                a['open'][unit] = pkg
+            elif p == '/api/apps/close': a['open'].pop(unit, None)
+            else:
+                add, remove = params.get('app_add', ''), params.get('app_remove', '')
+                a['own'][unit] = [x for x in a['own'].get(unit, []) if x not in (add, remove)] + ([add] if add else [])
+            return self._json({'ok': True})
+        if p.startswith('/api/bluetooth/') or p.startswith('/api/connections/'):
+            params = dict({k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}, **{k: str(v) for k, v in body.items()})
+            c = Unit.conn; d = next((x for x in c['devices'] if x['addr'] == params.get('addr')), None); sid = params.get('service')
+            if p == '/api/bluetooth/use' and d:
+                d.update(also=[u for u in sorted(set(d['also'] + [d['unit']])) if u != params['unit']], unit=params['unit'], state='connected', connected=True, detail=None)
+            elif p == '/api/bluetooth/rename' and d: d['name'] = params.get('name', d['name'])
+            elif p == '/api/bluetooth/forget' and d:
+                # Forgotten on one projector, it is still paired with the others.
+                if unit in d['also']: d['also'].remove(unit)
+                elif d['also']: d.update(unit=d['also'].pop(0), state='off', connected=False)
+                else: c['devices'].remove(d)
+            elif p == '/api/connections/test':
+                c['units'][sid] = {u: 'connected' if st in ('unreachable', 'checking') else st for u, st in c['units'][sid].items()}
+                return self._json(conn_json())
+            elif p == '/api/connections/key':
+                c['key'][sid] = 'clear' not in params
+                c['units'][sid] = {u: ('checking' if c['key'][sid] else 'no_key') if st in ('no_key', 'checking', 'connected', 'key_refused') else st for u, st in c['units'][sid].items()}
+                return self._json({'ok': True, 'units': {u: 'cleared' if 'clear' in params else 'set' for u in c['units'][sid]}})
+            return self._json({'ok': True})
         if p == '/api/settings':
-            unit = self.path.split('/')[3] if self.path.startswith('/api/u/') else 'u1'
             params = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             if 'name' in params: Unit.member_names[unit] = params['name'][0]
+            for sid, key in (('photos', 'immich_url'), ('cameras', 'frigate_url'), ('voice', 'fono_url')):
+                if key in params or key in body:
+                    v = (params.get(key) or [body.get(key, '')])[0] if key in params else body.get(key, '')
+                    Unit.conn['address'][sid] = v
+                    Unit.conn['units'][sid] = {u: 'not_set' if not v else 'connected' if Unit.conn['key'][sid] or sid == 'cameras' else 'no_key' for u in Unit.conn['units'][sid]}
             return self._json({'ok': True})
         if p == '/api/rooms':
             params = {k:v[0] for k,v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}
@@ -393,6 +500,8 @@ Unit.scene = {'look': 'colour', 'brightness': 'normal', 'vignette': 'off', 'fade
 Unit.file_reads = []
 Unit.game_open = {}
 Unit.camera_units = {'u2'}
+Unit.apps = fresh_apps()
+Unit.conn = fresh_conn()
 Unit.posts = []
 Unit.requests = []
 Unit.reads = []

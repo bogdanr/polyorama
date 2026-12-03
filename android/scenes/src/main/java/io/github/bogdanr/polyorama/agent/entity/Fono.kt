@@ -57,6 +57,32 @@ class Fono(private val urls: () -> List<String>, private val key: () -> String?)
 
     val configured get() = urls().isNotEmpty() && key() != null
 
+    val hasAddress get() = urls().isNotEmpty()
+
+    /** [ok]: an address answered. [keyOk]: it took the key (false: refused; null: it did not say). */
+    class Probe(val url: String?, val ok: Boolean, val keyOk: Boolean?, val error: String?)
+
+    /**
+     * Does fono answer, and does it take the key (Connections: "Test")? One small GET per address,
+     * first answer wins. Any HTTP answer means it is there; 401 or 403 means the key is refused.
+     */
+    fun probe(): Probe {
+        val k = key()
+        var last: String? = null
+        for (u in urls()) {
+            val c = (URL(u.trimEnd('/') + "/v1/models").openConnection() as HttpURLConnection)
+            try {
+                c.connectTimeout = 2500; c.readTimeout = 4000
+                if (k != null) c.setRequestProperty("Authorization", "Bearer $k")
+                val code = c.responseCode
+                return Probe(u, true, when (code) { 200 -> true; 401, 403 -> false; else -> null }, null)
+            } catch (e: IOException) {
+                last = "${e.javaClass.simpleName}: ${e.message}"
+            } finally { c.disconnect() }
+        }
+        return Probe(null, false, null, last ?: "no fono address")
+    }
+
     /** Text of 16 kHz mono [pcm]; [language] null = fono detects it. */
     fun transcribe(pcm: ShortArray, n: Int, rate: Int, language: String?): String {
         val wav = wav(pcm, n, rate)

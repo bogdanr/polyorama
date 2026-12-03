@@ -365,6 +365,26 @@
     <string name="lib_play_on_phone">Play on this phone</string>
     <string name="lib_open_on">Open on %1$s</string>
     <string name="lib_other_walls">Or open it on</string>
+    <string name="lib_apps_everywhere">On every projector</string>
+    <string name="lib_apps_only">Only on %1$s</string>
+    <string name="lib_apps_video">Video</string>
+    <string name="lib_apps_scope_all">Every projector</string>
+    <string name="lib_apps_scope_one">Only %1$s</string>
+    <string name="lib_apps_suggested">Suggested</string>
+    <string name="lib_apps_here">On this projector</string>
+    <string name="lib_apps_elsewhere">On other projectors</string>
+    <string name="lib_app_add">Add app</string>
+    <string name="lib_app_added">Added</string>
+    <string name="lib_app_put_everywhere">Put on every projector</string>
+    <string name="lib_app_keep_only">Keep only on %1$s</string>
+    <string name="lib_app_everywhere_hint">Each projector installs it by itself, never while something plays on it.</string>
+    <string name="lib_app_only_hint">Shown on this projector only.</string>
+    <string name="lib_app_remove">Remove from the list</string>
+    <string name="lib_app_remove_hint">The app stays installed</string>
+    <string name="lib_app_everywhere_done">%1$s is on every projector</string>
+    <string name="lib_app_only_done">%1$s is only on %2$s</string>
+    <string name="lib_app_removed">%1$s is off the list</string>
+    <string name="lib_app_failed">Couldn\'t reach the projector</string>
     <string name="lib_on">On</string>
     <!-- Play on this phone (phone-ui v5 round 2) -->
     <string name="lib_watch_on_phone">Play on this phone</string>

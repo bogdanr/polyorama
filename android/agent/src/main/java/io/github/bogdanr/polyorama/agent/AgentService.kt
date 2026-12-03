@@ -196,6 +196,8 @@ class AgentService : Service() {
     val roomAudio by lazy { io.github.bogdanr.polyorama.agent.audio.RoomAudio(this) }
     /** Bluetooth speakers, pads, MIDI keyboards, headbands (Bluetooth devices plan v1). */
     val bluetooth by lazy { io.github.bogdanr.polyorama.agent.bluetooth.Bt(this) }
+    /** The home's Bluetooth devices as one list and its services' state (owner 2026-12-03). */
+    val connections by lazy { RoomConnections(this) }
     /** The Muse S headband's streams for screens and toys (Muse plan v1). */
     val muse by lazy { io.github.bogdanr.polyorama.agent.muse.MuseHub(this) }
     /** A DualShock 4's raw reports for Controller Live (Controller Live plan, CL1). */

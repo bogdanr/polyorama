@@ -35,11 +35,6 @@ export function Seg({ value, options, onChange, disabled, small }) {
 }
 export const Bars = () => html`<span class="bars">${[0, 1, 2].map(i => html`<i style=${`background:var(--a${i})`} />`)}</span>`
 
-export function ProjectorPicker({ cluster, unit, pick }) {
-  return html`<label class="projectortarget"><span>${t('ux_destination')}</span><select value=${unit} onChange=${e => pick(e.target.value)}>
-    ${(cluster?.walls || []).map(w => html`<option value=${w.unit_id} disabled=${!w.online}>${(w.wall ?? 0) + 1} · ${w.name}${w.online ? '' : ' · ' + t('ux_offline')}</option>`)}</select></label>`
-}
-
 /** Accessible modal shared by content details and workspace confirmations. */
 export function Dialog({ title, onClose, children, className = '', actions }) {
   const ref = useRef(null)

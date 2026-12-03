@@ -1,7 +1,7 @@
 import { html, useState, useEffect, useRef } from '../../vendor/preact-htm.js'
 import { api, post, q, session, contextPath, apiContext } from '../core/api.js'
 import { t, has } from '../core/i18n.js'
-import { Icon, Dialog, ProjectorPicker } from '../core/ui.js'
+import { Icon, Dialog } from '../core/ui.js'
 import { readView, saveView } from '../core/context.js'
 import { optLabel } from '../play/show.js'
 import { optList } from './art.js'
@@ -12,13 +12,13 @@ export const CATEGORIES = [
   ['art', 'EASEL', 'art_title_page'], ['photos', 'FRAME', 'photos_title'], ['stories', 'SPARK', 'ux_stories'],
   ['games', 'PONG', 'web_games_title'], ['light', 'SUN', 'light_title'], ['shows', 'CLOCK', 'ux_shows'], ['apps', 'APP', 'ux_apps'],
 ]
-const categoryLabel = i => ({ scene: 'ux_scenes', ambient: 'ux_scenes', game: 'web_games_title', app: 'ux_apps', art: 'art_title_page', photos: 'photos_title', visual: 'scene_music', video: 'card_video', story: 'ux_stories', show: 'ux_shows', instrument: 'instrument_library' }[i.kind] || 'ux_scenes')
+const categoryLabel = i => ({ scene: 'ux_scenes', ambient: 'ux_scenes', game: 'web_games_title', art: 'art_title_page', photos: 'photos_title', visual: 'scene_music', video: 'card_video', story: 'ux_stories', show: 'ux_shows', instrument: 'instrument_library' }[i.kind] || 'ux_scenes')
 const itemKind = i => ['pong', 'fight', 'paint'].includes(i.id) ? 'game' : i.kind
-const playable = i => !['system', 'add_app'].includes(i.id) && ['scene', 'ambient', 'game', 'app', 'instrument'].includes(itemKind(i))
+const playable = i => !['system', 'add_app'].includes(i.id) && ['scene', 'ambient', 'game', 'instrument'].includes(itemKind(i))
 const itemPath = i => i.detailPath || (i.id === 'music' ? 'library/music' : i.id === 'gallery' ? 'library/photos'
   : i.id === 'constellation' ? 'library/stories' : i.kind === 'video' ? 'library/video' : null)
 
-export function Library({ category, actions, roomId, roomName, unit, toast, query, presets, cluster, pick }) {
+export function Library({ category, actions, roomId, roomName, unit, toast, query, presets }) {
   const viewKey = `${roomId || 'local'}.library.${category || 'all'}`
   const [find, setFind] = useState(() => readView(viewKey, '').find || '')
   const [mood, setMood] = useState(() => readView(viewKey, {}).mood || 'all')
@@ -71,8 +71,7 @@ export function Library({ category, actions, roomId, roomName, unit, toast, quer
       }
       const path = itemPath(item)
       if (path) { location.hash = '#/' + path; return }
-      const id = item.kind === 'app' ? 'app:' + (catalog.apps || []).find(a => a.slot === item.slot)?.package : item.id
-      if (!id || id === 'app:undefined') throw new Error(t('ux_unavailable'))
+      const id = item.id
       const r = await post('/api/catalog/start?' + q({ id, ...params }))
       if (r?.ok === false || r?.error) throw new Error(r.error || r.result)
       if (id === 'instrument') { location.href = '/instrument/?unit=' + encodeURIComponent(apiContext().unit || ''); return }
@@ -81,10 +80,9 @@ export function Library({ category, actions, roomId, roomName, unit, toast, quer
   }
   const moods = (catalog?.moods || []).filter(m => m.items?.some(id => items.some(i => i.id === id)))
   return html`<div class="librarypage">
-    <div class="top"><div><p class="eyebrow">${roomName || t('ux_library')}</p><h1>${t(category === 'app' ? 'ux_apps' : category ? 'ux_scenes' : 'ux_library')}</h1>
+    <div class="top"><div><p class="eyebrow">${roomName || t('ux_library')}</p><h1>${t(category ? 'ux_scenes' : 'ux_library')}</h1>
       <p class="sub">${t('ux_browse_hint')}</p></div><a class="btn" href="#/studio/workspace"><${Icon} name="APP" size=${18} />${t('ux_create')}</a></div>
-    ${category === 'app' && html`<${ProjectorPicker} cluster=${cluster} unit=${unit} pick=${pick} />`}
-    <label class="mobilecategories"><span class="sr-only">${t('ux_library')}</span><select value=${category === 'scene' ? 'scenes' : category === 'app' ? 'apps' : 'browse'} onChange=${e => { location.hash = '#/library/' + e.target.value }}>
+    <label class="mobilecategories"><span class="sr-only">${t('ux_library')}</span><select value=${category === 'scene' ? 'scenes' : 'browse'} onChange=${e => { location.hash = '#/library/' + e.target.value }}>
       <option value="browse">${t('ux_all')}</option>${CATEGORIES.map(([id, icon, label]) => html`<option value=${id}>${t(label)}</option>`)}</select></label>
     ${!category && html`<div class="categorygrid">${CATEGORIES.map(([id, icon, label]) => html`<a class="categorylink" href=${'#/library/' + id}>
       <${Icon} name=${icon} size=${23} /><span>${t(label)}</span><span class="chevron">›</span></a>`)}</div>`}

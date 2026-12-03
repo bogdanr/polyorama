@@ -7,6 +7,7 @@ the page draws something.
   run.py                 every route, desktop + phone; exit 1 on any failure
   run.py --shots DIR     also screenshots of every route
   run.py --only a/b      just one route (debugging), prints the console
+  run.py --apps-flows    just the Library > Apps flows
 """
 import importlib.machinery, json, urllib.parse, importlib.util, os, socket, subprocess, sys, tempfile, threading, shutil, time
 
@@ -276,7 +277,7 @@ def workspace_tests(c, base, shots=None):
 
     c.open(base + '/#/library/photos', 390, 844, True)
     check('populated photo collection renders', c.wait_for("document.querySelector('.face img')?.complete && document.querySelector('.face img')?.naturalWidth > 0", 10))
-    check('server setup is outside photo browsing', c.eval("!document.querySelector('input[type=password]') && !!document.querySelector('a[href=\"#/settings/connections\"]')"))
+    check('server setup is outside photo browsing', c.eval("!document.querySelector('input[type=password]') && !!document.querySelector('a[href=\"#/settings/connections?service=photos\"]')"))
     authenticated = c.eval("import('/app/core/api.js').then(async a => { a.setSession('test-session'); const p = await import('/app/library/photos.js'); const u = p.faceUrl('person-test'); a.setSession(''); return new URL(u, location.origin).searchParams.get('token') === 'test-session' })")
     check('face URL reads the current session', authenticated)
 
@@ -305,7 +306,7 @@ def workspace_tests(c, base, shots=None):
     c.wait_for("!!document.querySelector('.setupmain>details.mediasettings')",8)
     check('projector hardware is disclosed progressively',c.eval("!document.querySelector('.setupmain>details.mediasettings').open"))
     c.eval("document.querySelector('.setupmain>details.mediasettings').open=true")
-    check('app icons render with populated settings', c.wait_for("document.querySelector('.appic')?.naturalWidth > 0", 8))
+    check('projector settings send apps to the one Apps page', c.wait_for("!!document.querySelector('.setupmain a[href=\"#/library/apps\"]')", 8))
     PS = "document.querySelector('.setupmain>details.projsettings')"
     check('projector settings: named, with the projector, one disclosure', c.eval(f"{PS}.querySelector('summary .pstitle').textContent==='Projector settings' && {PS}.querySelector('.psunit').textContent.includes('Left') && {PS}.querySelectorAll('details').length===0"))
     check('projector settings: alignment first, plain groups, no counts', c.eval(f"{PS}.querySelector('.psgroup h3')?.textContent==='Alignment' && [...{PS}.querySelectorAll('.psgroup h3')].map(h=>h.textContent).join('|')==='Alignment|Power|Picture|Apps|Heat limits' && !{PS}.querySelector('.settingsgroup,.card.set')"))
@@ -381,6 +382,210 @@ def workspace_tests(c, base, shots=None):
     finally:
         mockunit.FIX['/api/cluster']['walls'] = original_walls
         mockunit.FIX['/api/rooms'] = original_rooms
+    return fails
+
+
+def apps_tests(c, base, shots=None):
+    """Library > Apps (owner 2026-12-03): one click opens an app on the projector chosen in the top bar;
+    the apps every projector has and a projector's own are told apart, added and removed in one place."""
+    fails = 0
+
+    def check(name, ok, detail=''):
+        nonlocal fails
+        print(('ok  ' if ok else 'FAIL') + ' APPS    ' + name + (' — ' + str(detail) if detail else ''))
+        fails += not ok
+
+    def posted(path, **params):
+        for full, _, _ in mockunit.Unit.requests:
+            got = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(full).query).items()}
+            if full.split('?')[0].endswith(path) and all(got.get(k) == v for k, v in params.items()): return full
+        return None
+
+    names = lambda sel: c.eval(f"[...document.querySelectorAll('{sel} .appname')].map(e => e.textContent)")
+    click_text = lambda sel, text: c.eval(f"[...document.querySelectorAll('{sel}')].find(e => e.textContent.includes('{text}')).click()")
+    mockunit.Unit.apps = mockunit.fresh_apps(); mockunit.Unit.requests.clear()
+    c.open(base + '/#/library/apps', 1280, 800)
+    c.wait_for("document.querySelectorAll('.apptile:not(.skeleton)').length >= 3", 10)
+    check('shared apps first, then this projector\'s own', names('.appsection.shared') == ['Player', 'Plex'] and names('.appsection.mine') == ['Browser'], (names('.appsection.shared'), names('.appsection.mine')))
+    check('real icons are loaded from the projector', c.wait_for("document.querySelector('.apptile .appic')?.naturalWidth > 0", 8))
+    check('no search, filters, destination picker or details dialog', c.eval("!document.querySelector('.searchfield,.filterchips,.projectortarget,[role=dialog]')"))
+    check('the projector is chosen in the top bar', c.eval("document.querySelectorAll('.topbar .toppill:not(.addpill)').length === 2 && document.querySelector('.topbar .toppill.on').textContent.includes('Left')"))
+    check('a shared app that is not installed yet says why', c.eval("document.querySelector('.apptile.pending .appnote')?.textContent === 'Installs when nothing plays'"))
+    if shots: c.shot(os.path.join(shots, 'desktop-apps.png'))
+
+    c.eval("document.querySelector('.apptile:not(.pending) .appopen').click()")
+    check('one click opens the app on that projector', c.wait_for("document.querySelector('.apptile.open .appname')?.textContent === 'Player'", 5) and bool(posted('/api/apps/launch', package='example.player')))
+    c.eval("document.querySelector('.appclose').click()")
+    check('the open app can be closed', c.wait_for("!document.querySelector('.apptile.open')", 5) and bool(posted('/api/apps/close')))
+
+    # Only on this projector -> on every projector, and back off the list.
+    c.eval("document.querySelector('.appsection.mine .appmore').click()")
+    c.wait_for("!!document.querySelector('[role=dialog] .seg')", 5)
+    if shots: c.shot(os.path.join(shots, 'desktop-apps-manage.png'))
+    click_text('[role=dialog] .seg button', 'Every projector')
+    check('an own app goes on every projector in two clicks', c.wait_for("[...document.querySelectorAll('.appsection.shared .appname')].some(e => e.textContent === 'Browser')", 5) and bool(posted('/api/apps/wanted', package='example.browser'))
+          and bool(posted('/api/u/u2/api/apps/sync', now='1')), names('.appsection.shared'))
+    c.eval("document.querySelector('[role=dialog] .removeapp').click()")
+    check('Remove takes it off the list', c.wait_for("![...document.querySelectorAll('.appname')].some(e => e.textContent === 'Browser')", 5) and bool(posted('/api/apps/wanted', package='example.browser', on='0')) and bool(posted('/api/launcher', app_remove='example.browser')))
+
+    # Add app: one sheet, every projector first.
+    mockunit.Unit.requests.clear()
+    c.eval("document.querySelector('.addapp').click()")
+    c.wait_for("document.querySelectorAll('[role=dialog] .elsewhere .approw').length === 1", 6)
+    check('the add sheet offers suggestions, this projector\'s apps and the others\'', c.eval("[...document.querySelectorAll('[role=dialog] h3')].map(e => e.textContent).join('|')") == 'Suggested|On this projector|On other projectors'
+          and c.eval("[...document.querySelectorAll('[role=dialog] .approw .nm')].map(e => e.textContent).join('|')") == 'YouTube|Browser|Files|Films|Cartoons')
+    if shots: c.shot(os.path.join(shots, 'desktop-apps-add.png'))
+    click_text('[role=dialog] .approw', 'YouTube')
+    check('a suggestion is added to every projector with one tap and stays ticked', c.wait_for("document.querySelector('[role=dialog] .suggested .approw.on')?.disabled === true", 5) and bool(posted('/api/apps/wanted', package='com.google.android.youtube.tv')))
+    click_text('[role=dialog] .approw', 'Cartoons')
+    c.wait_for("document.querySelectorAll('[role=dialog] .approw.on').length === 2", 5)
+    click_text('[role=dialog] .seg button', 'Only Left')
+    check('for one projector the sheet lists only what it has', c.wait_for("[...document.querySelectorAll('[role=dialog] h3')].map(e => e.textContent).join('|') === 'On this projector'", 5))
+    click_text('[role=dialog] .approw', 'Files')
+    check('an app is added to this projector alone', c.wait_for("document.querySelectorAll('[role=dialog] .approw.on').length === 1", 5) and bool(posted('/api/launcher', app_add='example.files')))
+    c.call('Input.dispatchKeyEvent', {'type': 'keyDown', 'key': 'Escape', 'code': 'Escape'})
+    c.wait_for("!document.querySelector('[role=dialog]')", 5)
+    check('the page shows what was added', names('.appsection.shared') == ['Cartoons', 'Player', 'Plex', 'YouTube'] and names('.appsection.mine') == ['Files'], (names('.appsection.shared'), names('.appsection.mine')))
+
+    # The other projector, from the top bar.
+    c.eval("[...document.querySelectorAll('.topbar .toppill')].find(e => e.textContent.includes('Right')).click()")
+    check('the top bar changes the projector', c.wait_for("document.querySelector('.sub')?.textContent.includes('Right') && !!document.querySelector('.appsection.shared .apptile') && !document.querySelector('.appsection.mine')", 6) and names('.appsection.shared') == ['Cartoons', 'Player', 'Plex', 'YouTube'])
+    c.eval("document.querySelector('.apptile:not(.pending) .appopen').click()"); c.pump(.5)
+    check('an app opens on the chosen projector', bool(posted('/api/u/u2/api/apps/launch', package='example.cartoons')))
+    check('no all-caps text', c.eval("[...document.querySelectorAll('.appspage *')].every(e => getComputedStyle(e).textTransform !== 'uppercase')"))
+
+    c.open(base + '/#/library/apps', 390, 844, True)
+    c.wait_for("document.querySelectorAll('.apptile:not(.skeleton)').length >= 3", 10)
+    check('390px: fits the viewport, pills in the top bar', c.eval("document.documentElement.scrollWidth <= innerWidth && document.querySelectorAll('.topbar .toppill:not(.addpill)').length === 2"))
+    check('390px: touch targets are at least 44px', c.eval("[...document.querySelectorAll('.appmore,.addapp')].every(e => e.getBoundingClientRect().height >= 44)"))
+    if shots: c.shot(os.path.join(shots, 'phone-apps.png'))
+    c.eval("document.querySelector('.addapp').click()"); c.wait_for("!!document.querySelector('[role=dialog] .approw')", 5); c.pump(.3)
+    check('390px: the add sheet fits', c.eval('document.documentElement.scrollWidth <= innerWidth'))
+    if shots: c.shot(os.path.join(shots, 'phone-apps-add.png'))
+    mockunit.Unit.apps = mockunit.fresh_apps()
+    c.eval("sessionStorage.removeItem('polyorama.unit')")
+    return fails
+
+
+def connections_tests(c, base, shots=None):
+    """Settings > Connections (owner 2026-12-03): the home's Bluetooth devices are one list, each with its
+    projector; a service says whether it is connected without a test; the time zone is not there."""
+    fails = 0
+
+    def check(name, ok, detail=''):
+        nonlocal fails
+        print(('ok  ' if ok else 'FAIL') + ' CONN    ' + name + (' — ' + str(detail) if detail else ''))
+        fails += not ok
+
+    def posted(path, **params):
+        for full, body, _ in mockunit.Unit.requests:
+            got = dict({k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(full).query).items()}, **{k: str(v) for k, v in (body or {}).items()})
+            if full.split('?')[0].endswith(path) and all(got.get(k) == v for k, v in params.items()): return full
+        return None
+
+    texts = lambda sel: c.eval(f"[...document.querySelectorAll('{sel}')].map(e => e.textContent.trim())")
+    row = lambda name: f"[...document.querySelectorAll('.connrow')].find(e => e.querySelector('.connname').textContent.startsWith('{name}'))"
+    close = lambda: (c.call('Input.dispatchKeyEvent', {'type': 'keyDown', 'key': 'Escape', 'code': 'Escape'}), c.wait_for("!document.querySelector('[role=dialog]')", 5))
+    mockunit.Unit.conn = mockunit.fresh_conn(); mockunit.Unit.requests.clear()
+    c.open(base + '/#/settings/connections', 1280, 800)
+    c.wait_for("document.querySelectorAll('.connrow.device').length === 4", 10)
+    check('every device once, connected first', texts('.connrow.device .connname') == ['JBL Flip 6', 'Wireless Controller', 'microKEY Air', 'Muse S'], texts('.connrow.device .connname'))
+    check('each device says which projector it is on', texts('.connrow.device .unitchip') == ['2Right', '1Left', '2Right', '1Left'], texts('.connrow.device .unitchip'))
+    check('each device says its state in words', texts('.connrow.device .connstate') == ['Connected', 'Connected', "Didn't connect", 'Paired, not connected'], texts('.connrow.device .connstate'))
+    check('a service says whether it is connected, with no test', texts('.connrow.service .connstate') == ['Connected', "Can't reach it · 1 of 2 projectors", 'Not set up'], texts('.connrow.service .connstate'))
+    check('a service is named for what it gives', texts('.connrow.service .connname') == ['PhotosImmich 1.119.0', 'CamerasFrigate', 'Voicefono'], texts('.connrow.service .connname'))
+    check('three groups: devices, services, network', texts('.conngroup > h2') == ['Devices', 'Services', 'Network'], texts('.conngroup > h2'))
+    check('Immich is there once, and no time zone', c.eval("document.querySelector('.connpage').textContent.split('Immich').length === 2 && !document.querySelector('.connpage').textContent.includes('Time zone')"))
+    check('no projector to choose first, no search', c.eval("!document.querySelector('.connpage .searchfield, .connpage select')"))
+    check('a state is a mark and a word, not a colour alone', c.eval("[...document.querySelectorAll('.connrow .connstate')].every(e => e.querySelector('.connmark') && e.textContent.trim().length > 3)"))
+    if shots: c.shot(os.path.join(shots, 'desktop-connections.png'))
+
+    # The test is on the row (owner 2026-12-03: "We used to have a button to test audio"), and so is what a keyboard sends.
+    check('only a connected speaker or keyboard has a test on its row', c.eval("document.querySelectorAll('.connrow .conntry').length === 1 && !!" + row('JBL') + ".querySelector('.conntry')"))
+    c.eval(row('JBL') + ".querySelector('.conntry').click()")
+    check('the test plays on the projector the device is on, without opening the sheet', c.wait_for("!!document.querySelector('.connlive')", 4)
+          and bool(posted('/api/u/u2/api/bluetooth/test', addr='AA:00:00:00:00:01')) and c.eval("!document.querySelector('[role=dialog]')"), [r[0] for r in mockunit.Unit.requests if 'bluetooth' in r[0]])
+    c.eval("dispatchEvent(new CustomEvent('polyorama-bluetooth', { detail: { unit: 'u2', data: { what: 'key', addr: 'AA:00:00:00:00:01', note: 60 } } }))")
+    check('a note the device sends shows on its row', c.wait_for(row('JBL') + ".querySelector('.connlive')?.textContent.trim() === 'C4'", 4), texts('.connlive'))
+    c.eval("dispatchEvent(new CustomEvent('polyorama-bluetooth', { detail: { unit: 'u2', data: { what: 'ctl', addr: 'AA:00:00:00:00:01', cc: 7, value: 64 } } }))")
+    check('and so does a knob', c.wait_for(row('JBL') + ".querySelector('.connlive')?.textContent.includes('7 · 64')", 4), texts('.connlive'))
+    check('the state still reads Connected', c.eval(row('JBL') + ".querySelector('.connstate').textContent.trim() === 'Connected'"))
+    if shots: c.shot(os.path.join(shots, 'desktop-connections-test.png'))
+
+    # A device: where it is used, and forgetting it, in its one sheet.
+    c.eval(row('JBL') + '.click()')
+    c.wait_for("document.querySelectorAll('[role=dialog] .unitchip.pick').length === 2", 5)
+    check('the sheet shows where the device is used', c.eval("document.querySelector('[role=dialog] .unitchip.pick.on').textContent") == '2Right')
+    if shots: c.shot(os.path.join(shots, 'desktop-connections-device.png'))
+    c.eval("[...document.querySelectorAll('[role=dialog] .unitchip.pick')].find(e => e.textContent.includes('Left')).click()")
+    check('one tap moves it to another projector', c.wait_for(row('JBL') + ".querySelector('.unitchip').textContent === '1Left'", 5) and bool(posted('/api/bluetooth/use', addr='AA:00:00:00:00:01', unit='u1')))
+    c.eval("document.querySelector('[role=dialog] .forgetdevice').click()")
+    check('forgetting asks in the sheet', c.wait_for("!!document.querySelector('[role=dialog] .connconfirm .forgetnow')", 5))
+    c.eval("document.querySelector('[role=dialog] .forgetnow').click()")
+    check('a forgotten device is forgotten on every projector that had it', c.wait_for("document.querySelectorAll('.connrow.device').length === 3 && !document.querySelector('[role=dialog]')", 6)
+          and sorted(full for full, _, _ in mockunit.Unit.requests if full.endswith('/api/bluetooth/forget')) == ['/api/bluetooth/forget', '/api/u/u2/api/bluetooth/forget'],
+          [full for full, _, _ in mockunit.Unit.requests if 'forget' in full])
+    c.eval(row('Wireless') + '.click()')
+    c.wait_for("!!document.querySelector('[role=dialog] .connfield')", 5)
+    check('a controller belongs to one projector: nothing to move', c.eval("!document.querySelector('[role=dialog] .unitpick') && document.querySelector('[role=dialog] .unitchip').textContent === '1Left'"))
+    close()
+
+    # A service: where it fails, asking again, its address and key.
+    c.eval(row('Cameras') + '.click()')
+    c.wait_for("document.querySelectorAll('[role=dialog] .connunits li').length === 2", 5)
+    check('the sheet says which projector cannot reach it, and why', c.eval("document.querySelector('[role=dialog] .connunits').textContent.includes('Connection refused')"))
+    if shots: c.shot(os.path.join(shots, 'desktop-connections-service.png'))
+    c.eval("document.querySelector('[role=dialog] .testservice').click()")
+    check('Test asks every projector and shows the answer', c.wait_for(row('Cameras') + ".querySelector('.connstate').textContent.trim() === 'Connected'", 6) and bool(posted('/api/connections/test', service='cameras')))
+    close()
+    c.eval(row('Voice') + '.click()')
+    c.wait_for("!!document.querySelector('[role=dialog] .connfield .txt')", 5); c.pump(.4)   # the field takes its saved value a frame after it appears
+    c.eval("(() => { const i = document.querySelector('[role=dialog] .connfield .txt'); i.value = 'http://192.168.0.10:11434'; i.dispatchEvent(new Event('input', { bubbles: true })) })()")
+    c.pump(.3); c.eval("document.querySelector('[role=dialog] .connfield .txt').dispatchEvent(new FocusEvent('blur'))")
+    check('an address is the room setting of the service', c.wait_for(row('Voice') + ".querySelector('.connstate').textContent.trim() === 'Key missing'", 6) and bool(posted('/api/settings', fono_url='http://192.168.0.10:11434')))
+    c.eval("(() => { const i = document.querySelector('[role=dialog] .connkey'); i.value = 'fono-key-0123456789abcdef'; i.dispatchEvent(new Event('input', { bubbles: true })) })()")
+    c.wait_for("!document.querySelector('[role=dialog] .savekey').disabled", 3)
+    c.eval("document.querySelector('[role=dialog] .savekey').click()")
+    check('a key goes to every projector and is asked about at once', c.wait_for(row('Voice') + ".querySelector('.connstate').textContent.trim() === 'Connected'", 6)
+          and bool(posted('/api/connections/key', service='voice', key='fono-key-0123456789abcdef')) and bool(posted('/api/connections/test', service='voice')))
+    check('the key is never shown', c.eval("document.querySelector('[role=dialog] .connkey').value === '' && !document.querySelector('[role=dialog]').textContent.includes('fono-key')"))
+    close()
+
+    c.eval("document.querySelector('.adddevice').click()")
+    check('Add a device is the guided flow', c.wait_for("document.querySelectorAll('[role=dialog] .btsteps li').length === 4 && document.querySelectorAll('[role=dialog] .btkinds .tile').length === 4", 5))
+    close()
+    check('no all-caps text', c.eval("[...document.querySelectorAll('.connpage *')].every(e => getComputedStyle(e).textTransform !== 'uppercase')"),
+          c.eval("[...document.querySelectorAll('.connpage *')].filter(e => getComputedStyle(e).textTransform === 'uppercase').map(e => e.tagName + '.' + e.className + ':' + e.textContent.slice(0, 30)).slice(0, 6)"))
+
+    # Empty: said plainly, with the way out.
+    mockunit.Unit.conn['devices'] = []
+    c.open(base + '/#/settings/connections', 1280, 800)
+    check('no devices: says so and offers to add one', c.wait_for("!!document.querySelector('.connempty .btn.primary') && document.querySelector('.connempty h3').textContent === 'No devices yet'", 8))
+    mockunit.Unit.conn = mockunit.fresh_conn()
+
+    # Nothing left behind in the old places.
+    c.open(base + '/#/room/devices', 1280, 800)
+    c.wait_for("document.querySelectorAll('.workspaceentry').length >= 3", 8)
+    check('Room > Devices has no Bluetooth entry', c.eval("![...document.querySelectorAll('.workspaceentry')].some(e => e.textContent.includes('Bluetooth'))"), texts('.workspaceentry h3'))
+    c.open(base + '/#/room/bluetooth', 1280, 800)
+    check('the old Bluetooth address lands on Connections', c.wait_for("location.hash === '#/settings/connections' && !!document.querySelector('.connpage')", 8))
+    c.open(base + '/#/settings/preferences', 1280, 800)
+    c.wait_for("document.querySelectorAll('.settingsgroup').length >= 1", 8)
+    check('Preferences has the time zone under System and no servers', c.eval("[...document.querySelectorAll('.settingsgroup summary')].some(e => e.textContent.startsWith('Time')) && !document.querySelector('main').textContent.includes('Immich')"), texts('.settingsgroup summary'))
+
+    c.open(base + '/#/settings/connections?service=photos', 1280, 800)
+    check('a link to a service opens its sheet', c.wait_for("document.querySelector('[role=dialog]')?.getAttribute('aria-label') === 'Photos'", 8))
+
+    c.open(base + '/#/settings/connections', 390, 844, True)
+    c.wait_for("document.querySelectorAll('.connrow.device').length === 4", 10)
+    check('390px: fits the viewport', c.eval("document.documentElement.scrollWidth <= innerWidth"), c.eval("document.documentElement.scrollWidth"))
+    check('390px: rows and the add button are at least 44px', c.eval("[...document.querySelectorAll('.connrow,.adddevice')].every(e => e.getBoundingClientRect().height >= 44)"))
+    check('390px: nothing is cut off inside a row', c.eval("[...document.querySelectorAll('.connrow')].every(e => e.scrollWidth <= e.clientWidth)"))
+    if shots: c.shot(os.path.join(shots, 'phone-connections.png'))
+    c.eval(row('JBL') + '.click()'); c.wait_for("!!document.querySelector('[role=dialog] .unitpick')", 5); c.pump(.3)
+    check('390px: the device sheet fits', c.eval('document.documentElement.scrollWidth <= innerWidth'))
+    if shots: c.shot(os.path.join(shots, 'phone-connections-device.png'))
+    mockunit.Unit.conn = mockunit.fresh_conn()
     return fails
 
 
@@ -766,6 +971,11 @@ def main():
         storage_only = '--storage-flows' in args or setup_only
         media_only = '--media-flows' in args or storage_only
         workspace_only = '--workspace-flows' in args or media_only
+        apps_only = '--apps-flows' in args
+        if apps_only or '--connections-flows' in args:
+            fails = apps_tests(c, base, shots) if apps_only else connections_tests(c, base, shots)
+            print('FAILED' if fails else 'all passed', f'({fails} failures)' if fails else '')
+            sys.exit(1 if fails else 0)
         routes = [] if workspace_only or '--all-flows' in args else [only] if only else ROUTES
         for (w, h, mobile, tag) in ((1280, 800, False, 'desktop'), (390, 844, True, 'phone')):
             for r in routes:
@@ -784,6 +994,8 @@ def main():
             fails += flow_tests(c, unit_port)
         if not only and not media_only:
             fails += workspace_tests(c, base, shots)
+            fails += apps_tests(c, base, shots)
+            fails += connections_tests(c, base, shots)
         if not only and not (workspace_only and not media_only):
             fails += setup_tests(c, base, shots) if setup_only else storage_tests(c, base) if storage_only else media_tests(c, base, shots)
         if not only and not workspace_only:
