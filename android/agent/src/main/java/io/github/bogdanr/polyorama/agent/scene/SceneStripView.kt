@@ -170,7 +170,6 @@ object SceneText {
         "chroma.bright" -> ctx.getString(R.string.opt_chroma_bright)
         "chroma.edges" -> ctx.getString(R.string.opt_chroma_edges)
         "chroma.mix" -> ctx.getString(R.string.opt_chroma_mix)
-        "chroma.field" -> ctx.getString(R.string.opt_chroma_field)
         "chroma.light" -> ctx.getString(R.string.opt_chroma_light)
         "chroma.left" -> ctx.getString(R.string.opt_red_left)
         "chroma.right" -> ctx.getString(R.string.opt_red_right)
@@ -355,7 +354,26 @@ class SceneStripView(ctx: Context) : View(ctx) {
     var params: List<Int> = emptyList()
     var selected = -1
     var accent = Design.accent(0)
+    /** Walls in the room: with more than one, Left/Right hand the remote to the neighbour (the start hint says so). */
+    var walls = 1
+    /**
+     * Set while a scene for ChromaDepth glasses plays ([Scenes.FOR_CHROMADEPTH]): no white or grey,
+     * white looks doubled through the glasses (owner 2026-12-04). Every text is red, the names a
+     * dimmer red (owner the same day: "Let's make the text in te menu red"; red is the nearest
+     * colour through the glasses, so the menu floats in front of the scene). Red and yellow
+     * letters on dark blue, at the glasses' light caps, had been tried first: "impossible to read
+     * ... seriously uggly".
+     */
+    var noWhite = false
     private var hintUntil = 0L
+
+    private val GLASSES_RED = Color.rgb(255, 40, 30)
+
+    /** [Design.TEXT], or red when there must be no white. */
+    private val text get() = if (noWhite) GLASSES_RED else Design.TEXT
+    /** [Design.DIM], or a dimmer red. */
+    private val dimText get() = if (noWhite) dimmed(GLASSES_RED) else Design.DIM
+    private fun dimmed(c: Int) = Color.rgb(Color.red(c) * 11 / 20, Color.green(c) * 11 / 20, Color.blue(c) * 11 / 20)
 
     private fun paint(size: Float, color: Int, face: String = "sans-serif", align: Paint.Align = Paint.Align.LEFT) =
         Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; this.color = color; textAlign = align; typeface = Typeface.create(face, Typeface.NORMAL) }
@@ -409,15 +427,26 @@ class SceneStripView(ctx: Context) : View(ctx) {
         c.scale(k, k)
         if (selected !in d.settings.indices) {
             if (hinting()) {
-                c.drawText("${SceneText.title(context, d)}  ·  ${context.getString(R.string.scene_start_hint)}", Design.W / 2, Design.H - 52f, pHintC)
+                pHintC.color = dimText
+                // Up/Down are the scene's (owner 2026-12-04): no hint names them. Archaeology and VMS-1 keep Left/Right too.
+                val side = walls > 1 && d.id != Scenes.ARCHEOLOGY.id && d.id != Scenes.VMS.id
+                val shape = d.id in Scenes.UP_DOWN_SHAPE
+                val keys = context.getString(when {
+                    side && shape -> R.string.scene_start_hint_walls_shape
+                    shape -> R.string.scene_start_hint_shape
+                    side -> R.string.scene_start_hint_walls
+                    else -> R.string.scene_start_hint
+                })
+                c.drawText("${SceneText.title(context, d)}  ·  $keys", Design.W / 2, Design.H - 52f, pHintC)
             }
             c.restore()
             return
         }
         band.set(Design.SAFE - 16f, 540f, Design.W - Design.SAFE + 16f, Design.H - 24f)
         c.drawRoundRect(band, 22f, 22f, pBand)
-        pTitle.color = accent
+        pTitle.color = if (noWhite) GLASSES_RED else accent
         c.drawText(SceneText.title(context, d), Design.SAFE + 8f, 584f, pTitle)
+        pHint.color = dimText
         c.drawText(context.getString(R.string.scene_strip_hint), Design.W - Design.SAFE - 8f, 584f, pHint)
         val p = d.normalize(params)
         val cols = columns(d, p)
@@ -428,13 +457,13 @@ class SceneStripView(ctx: Context) : View(ctx) {
             val x = left + colW / 2
             left += colW
             val sel = i == selected
-            pLabel.color = if (sel) Design.TEXT else Design.DIM
+            pLabel.color = if (sel) text else dimText
             c.drawText(fit(SceneText.setting(context, d, s.key), pLabel, maxW), x, 628f, pLabel)
             val v = s.options[p[i]]
-            pValue.color = if (sel) accent else Design.TEXT
+            pValue.color = if (sel && !noWhite) accent else text
             c.drawText(if (s.numeric) v else fit(SceneText.option(context, d, v), pValue, maxW), x, 674f, pValue)
             if (sel) {
-                pMark.color = accent
+                pMark.color = if (noWhite) GLASSES_RED else accent
                 c.drawRoundRect(x - 54f, 684f, x + 54f, 689f, 3f, 3f, pMark)
             }
         }

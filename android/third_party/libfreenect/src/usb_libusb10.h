@@ -77,6 +77,12 @@ typedef struct {
 	int len;
 	int dead;
 	int dead_xfers;
+	/* HY300 PATCH (sip): while [hold] is set a completed transfer is parked in [park] instead of
+	 * resubmitted, so the bus goes quiet without a stop (which turns the Kinect's IR projector off);
+	 * fnusb_iso_release() resubmits parked ones. Event thread only. */
+	int hold;
+	int parked;
+	struct libusb_transfer **park;
 } fnusb_isoc_stream;
 
 int fnusb_num_devices(freenect_context *ctx);
@@ -92,6 +98,7 @@ int fnusb_close_subdevices(freenect_device *dev);
 
 int fnusb_start_iso(fnusb_dev *dev, fnusb_isoc_stream *strm, fnusb_iso_cb cb, unsigned char endpoint, int xfers, int pkts, int len);
 int fnusb_stop_iso(fnusb_dev *dev, fnusb_isoc_stream *strm);
+int fnusb_iso_release(fnusb_isoc_stream *strm, int n); /* HY300 PATCH (sip) */
 int fnusb_get_max_iso_packet_size(fnusb_dev *dev, unsigned char endpoint, int default_size);
 
 int fnusb_control(fnusb_dev *dev, uint8_t bmRequestType, uint8_t bRequest, uint16_t wValue, uint16_t wIndex, uint8_t *data, uint16_t wLength);

@@ -321,7 +321,7 @@ class VmsLineTest {
             if (done == 0 && now >= at(4) - 40) { e.play(DrumVoice.SNARE, accent = true); done = 1 }       // a little early: step 4
             if (done == 1 && now >= at(6) + 30) { e.play(DrumVoice.HAT); done = 2 }
         }
-        assertEquals(DrumPattern.HIT, e.pattern[DrumVoice.SNARE, 4]); assertTrue(e.pattern.accent(4), "a hard hit leaves its accent"); assertEquals(DrumPattern.HIT, e.pattern[DrumVoice.HAT, 6]); assertFalse(e.pattern.accent(6))
+        assertEquals(DrumPattern.ACCENT, e.pattern[DrumVoice.SNARE, 4], "a hard hit leaves the voice's own accent"); assertFalse(e.pattern.accent(4), "not the kit's"); assertEquals(DrumPattern.HIT, e.pattern[DrumVoice.HAT, 6]); assertFalse(e.pattern.accent(6))
         val snare = port.sent.filter { it.second == "i41l1.00Z" }.map { it.first }
         assertEquals(2, snare.size, "heard when struck, then once on every round: $snare")
         assertEquals(at(16 + 4), snare[1])

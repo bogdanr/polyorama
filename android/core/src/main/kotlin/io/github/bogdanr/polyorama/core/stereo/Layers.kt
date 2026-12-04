@@ -3,7 +3,6 @@ package io.github.bogdanr.polyorama.core.stereo
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.sin
@@ -25,12 +24,12 @@ import kotlin.math.sin
  *
  * Scenes ([SCENES]):
  * - "layers": the first flight, five bands of hills;
- * - "canyon": a winding canyon, its walls going up out of the picture, stone arches passing over;
- * - "city": a street at night, blocks of every height, their lit windows ([window]);
+ * (The city is drawn differently, in true perspective: [City]. A canyon was tried and removed,
+ * owner 2026-12-04: "Remove canyon flight".)
  * - "reef": rounded coral heads and fish swimming through the room in front of them ([fish]).
  */
 object Layers {
-    val SCENES = listOf("layers", "canyon", "city", "reef")
+    val SCENES = listOf("layers", "reef")
     const val RINGS = 5
     /** How far each layer is, far to near, in the world's units. */
     val RADIUS = doubleArrayOf(15.0, 8.0, 4.6, 2.7, 1.6)
@@ -77,17 +76,15 @@ object Layers {
     /** [low] at the world's point ([x], [z]) of layer [j]. */
     fun lowAt(scene: String, j: Int, x: Double, z: Double): Double {
         val h = when (scene) {
-            "canyon" -> canyonFloor(x, z)
-            "city" -> building(x, z)
             "reef" -> coral(x, z)
             else -> hills(x, z)
         }
         return onWall(j, h).coerceIn(-NONE, NONE)
     }
 
-    /** [high] at the world's point ([x], [z]) of layer [j]. */
-    fun highAt(scene: String, j: Int, x: Double, z: Double): Double =
-        if (scene != "canyon") NONE else onWall(j, arch(x, z)).coerceIn(-NONE, NONE)
+    /** [high] at the world's point ([x], [z]) of layer [j]: nothing hangs down in these worlds. */
+    @Suppress("UNUSED_PARAMETER")
+    fun highAt(scene: String, j: Int, x: Double, z: Double): Double = NONE
 
     /** Where the flight's middle is (to the right) at [z]. */
     fun path(z: Double): Double = 1.6 * sin(0.11 * z) + 0.7 * sin(0.23 * z + 1.0)
@@ -108,70 +105,6 @@ object Layers {
             0.10 * ridge(4.1 * x + 3.3 * z)
         return h * (0.12 + 0.88 * out(x, z, 1.5))
     }
-
-    /** The canyon: a floor with stones, walls rising steeply out of the picture where it ends. */
-    private fun canyonFloor(x: Double, z: Double): Double {
-        val half = 0.85 + 0.3 * sin(0.13 * z)
-        val off = abs(x - path(z)) - half
-        val wall = if (off <= 0) 0.0 else { val u = minOf(off / 0.75, 1.0); u * u * (3 - 2 * u) }
-        val rough = 0.5 * ridge(0.9 * z + 0.4 * x) + 0.3 * ridge(2.1 * z - 1.3 * x + 1.0)
-        return 0.12 * ridge(1.7 * x + 2.3 * z) + wall * (3.6 + rough)
-    }
-
-    /** An arch over the canyon every [ARCH] units along it: the bottom of its stone; very high where there is none. */
-    private fun arch(x: Double, z: Double): Double {
-        val a = (z / ARCH) - floor(z / ARCH) - 0.5
-        val near = exp(-(a / 0.14) * (a / 0.14))
-        val ragged = 0.25 * ridge(3.1 * x + 1.7 * z)
-        return 1.55 - ragged + (1 - near) * 8.0
-    }
-    private const val ARCH = 7.0
-
-    /** The city: a street along the flight, blocks [LOT] wide in rows, alleys between, every block its own height. */
-    private fun building(x: Double, z: Double): Double {
-        if (abs(x - path(z)) < STREET) return 0.0
-        val fx = x / LOT - floor(x / LOT); val fz = z / LOT - floor(z / LOT)
-        if (fx < 0.14 || fz < 0.14) return 0.0
-        val h = hash(floor(x / LOT).toInt(), floor(z / LOT).toInt())
-        return 0.5 + 3.2 * h * h
-    }
-    private const val LOT = 1.1
-    private const val STREET = 1.25
-    /** The height of one storey, and the lit windows' share of all. */
-    const val STOREY = 0.36
-    private const val LIT = 0.55
-
-    /**
-     * The city's window at layer [j], azimuth [az], storey [floorN] (1 = the first above the
-     * street): a number for the window (the same while it is the same window, so its middle can be
-     * found), or -1 for none (between windows, an alley, above the roof, an unlit one).
-     */
-    fun window(j: Int, az: Double, tS: Double, floorN: Int): Long {
-        val x = x(j, az, tS); val z = z(j, az, tS)
-        val c = column(x, z)
-        return if (c < 0 || !lit(c, floorN, building(x, z))) -1 else c
-    }
-
-    /**
-     * The city's column of windows at the world's point ([x], [z]): a number for it (the same
-     * along the whole window, so its middle can be found), or -1 between windows or off a block.
-     * The windows run along the blocks' faces both ways, three to a unit.
-     */
-    fun column(x: Double, z: Double): Long {
-        if (building(x, z) <= 0) return -1
-        val u = (x + z) * 3.0
-        val f = u - floor(u)
-        if (f < 0.3 || f > 0.7) return -1
-        val lot = floor(x / LOT).toLong() * 7919 + floor(z / LOT).toLong()
-        return floor(u).toLong() * 1_000_003 + lot
-    }
-
-    /** The city's block height at ([x], [z]) (0 on the street and in the alleys). */
-    fun roof(x: Double, z: Double): Double = building(x, z)
-
-    /** Whether window [column] of storey [floorN] (1 = the first above the street) is lit, on a block [roof] high. */
-    fun lit(column: Long, floorN: Int, roof: Double): Boolean =
-        floorN * STOREY <= roof - 0.15 && hash((column % 1_000_003 * 31 + floorN).toInt(), (column / 1_000_003).toInt()) <= LIT
 
     /** The reef: rounded coral heads, a sandy lane along the flight. */
     private fun coral(x: Double, z: Double): Double {

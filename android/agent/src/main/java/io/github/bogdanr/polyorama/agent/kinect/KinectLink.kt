@@ -22,7 +22,18 @@ import kotlin.concurrent.thread
  * body feed for effects ([body], [listen]).
  */
 class KinectLink(private val ctx: Context) {
-    companion object { private const val TAG = "polyorama-kinect" }
+    companion object {
+        private const val TAG = "polyorama-kinect"
+        /** The body pipeline's rates in the Kinect process (its `LIVE_HZ` and `PRESENCE_HZ`): everything, and people counted only. */
+        const val FULL_HZ = 30
+        const val PRESENCE_HZ = 5
+        /**
+         * People counted under a video app (its `PRESENCE_HOT_HZ`): the rate presence already has in a hot dark pause.
+         * The Kinect process then reads only these frames off the USB (kjni.c sip; owner 2026-12-04: "In these
+         * videoplayer apps the kinect needs to use way less CPU").
+         */
+        const val VIDEO_HZ = 2
+    }
 
     class Resp(val code: Int, val type: String, val body: ByteArray) {
         val ok get() = code in 200..299
@@ -45,6 +56,11 @@ class KinectLink(private val ctx: Context) {
 
     fun bind() {
         ctx.bindService(Intent(ctx, KinectService::class.java), conn, Context.BIND_AUTO_CREATE)
+        // Bound again after the Kinect was unplugged (KinectBridge.plug): consumers that stayed get their feed back.
+        if (listeners.isNotEmpty() && !feedRunning) {
+            feedRunning = true
+            thread(name = "kinect-feed", isDaemon = true) { feed() }
+        }
     }
 
     fun unbind() { runCatching { ctx.unbindService(conn) }; bound = false; feedRunning = false }
@@ -88,15 +104,20 @@ class KinectLink(private val ctx: Context) {
     @Volatile var bodyAt = 0L; private set
     @Volatile private var feedRunning = false
     private val listeners = java.util.concurrent.CopyOnWriteArrayList<(BodyFrame) -> Unit>()
+    /** The rate each consumer needs now ([listen]). */
+    private val rates = java.util.concurrent.ConcurrentHashMap<(BodyFrame) -> Unit, () -> Int>()
 
     /** Feed rate over the last few seconds (Hz), for the state and latency checks. */
     @Volatile var feedHz = 0.0; private set
 
     /**
      * Adds a live consumer. While at least one is registered the feed runs (and the Kinect process
-     * keeps the body pipeline at 30 Hz while the unit is awake); [unlisten] the last one to stop it.
+     * keeps the body pipeline at [wantHz] while the unit is awake); [unlisten] the last one to stop it.
+     * [hz] is the rate this consumer needs, asked again each time the rate is passed on: [FULL_HZ] for
+     * anything drawn or played, [PRESENCE_HZ] when it only counts people.
      */
-    fun listen(l: (BodyFrame) -> Unit) {
+    fun listen(l: (BodyFrame) -> Unit, hz: () -> Int = { FULL_HZ }) {
+        rates[l] = hz
         listeners.add(l)
         if (!feedRunning) {
             feedRunning = true
@@ -106,8 +127,15 @@ class KinectLink(private val ctx: Context) {
 
     fun unlisten(l: (BodyFrame) -> Unit) {
         listeners.remove(l)
+        rates.remove(l)
         if (listeners.isEmpty()) feedRunning = false
     }
+
+    /**
+     * The body rate the consumers need now (Hz): the highest any of them asks, [FULL_HZ] without one.
+     * [io.github.bogdanr.polyorama.agent.KinectBridge] hands it to the Kinect process.
+     */
+    val wantHz: Int get() = listeners.maxOfOrNull { l -> runCatching { rates[l]?.invoke() }.getOrNull() ?: FULL_HZ } ?: FULL_HZ
 
     private fun feed() {
         // KBF1 + KBX2 is up to ~8 KB (KinectNative.REC2_MAX; not referenced here: that would load

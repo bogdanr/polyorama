@@ -50,6 +50,23 @@ object Apps {
     fun row(pm: PackageManager, own: List<String>): List<AppSync.Slot> =
         AppSync.row(shared(), own) { label(pm, it) }.take(Tiles.APPS_MAX)
 
+    /** The app whose screen is in front now (usage events over [windowMs]), or null when unknown. */
+    fun front(ctx: android.content.Context, windowMs: Long = 24 * 3600_000L): String? {
+        val usm = ctx.getSystemService(android.app.usage.UsageStatsManager::class.java) ?: return null
+        val now = System.currentTimeMillis()
+        val ev = try { usm.queryEvents(now - windowMs, now) } catch (_: Exception) { return null }
+        var front: String? = null
+        val e = android.app.usage.UsageEvents.Event()
+        while (ev.hasNextEvent()) {
+            ev.getNextEvent(e)
+            when (e.eventType) {
+                android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED -> front = e.packageName
+                android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED -> if (e.packageName == front) front = null
+            }
+        }
+        return front
+    }
+
     /** The line icon we draw for [pkg], or null when we would fall back to its real icon. */
     fun knownIcon(pkg: String): Icon? = KNOWN[pkg]
 

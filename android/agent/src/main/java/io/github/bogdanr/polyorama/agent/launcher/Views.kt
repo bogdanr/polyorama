@@ -76,6 +76,9 @@ class MenuView(ctx: Context) : View(ctx) {
     var netWallColor = 0
     var netRest: String? = null
     var netNumbers: String? = null
+    /** The focused card's place in design units, as last drawn (a lesson rings it, SMC-PAD plan PD8); null off the cards. */
+    @Volatile var focusBox: RectF? = null
+
     /** Several walls: remind that Up past the menu opens the wall picker. */
     var wallHint = false
 
@@ -287,6 +290,7 @@ class MenuView(ctx: Context) : View(ctx) {
                 pLine.pathEffect = null
             }
             drawCard(c, row[i], cx, cy, prog.getOrElse(i) { 0f })
+            if (i == focus) focusBox = if (showFocus && !onBar) RectF(cx - BIG / 2, cy - BIG / 2, cx + BIG / 2, cy + BIG / 2) else null
         }
         // More items beyond the edges.
         if (first > 0) c.drawText("‹", left - 18f, cy + 16f, pMore)
@@ -387,6 +391,8 @@ class IdleView(ctx: Context) : View(ctx) {
     var pickWalls: List<Int> = emptyList()
     var pick = -1
     var pickFrom = -1
+    /** The picker over an app (Up held there): OK moves the remote, not the menu. */
+    var pickOverApp = false
     private val pChip = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pChipText = textPaint(Design.LABEL, Color.BLACK, "sans-serif-medium", Paint.Align.CENTER)
     private val pPickHint = textPaint(Design.BODY, Design.DIM, "sans-serif-light", Paint.Align.CENTER)
@@ -452,7 +458,7 @@ class IdleView(ctx: Context) : View(ctx) {
         pBig.color = if (me) Design.wall(wall) else Color.rgb(0x30, 0x30, 0x30)
         c.drawText("${wall + 1}", Design.W / 2, 400f, pBig)
         pIdSub.color = if (me) Design.TEXT else Design.DIM
-        c.drawText(if (me) context.getString(R.string.picker_here) else wallName, Design.W / 2, 486f, pIdSub)
+        c.drawText(if (me) context.getString(if (pickOverApp) R.string.picker_here_app else R.string.picker_here) else wallName, Design.W / 2, 486f, pIdSub)
         pIdSub.color = Design.TEXT
         // One chip per live wall, left to right, the candidate filled in its accent.
         val gap = 92f
@@ -468,7 +474,7 @@ class IdleView(ctx: Context) : View(ctx) {
             if (w == pickFrom) c.drawCircle(x, 620f, 4f, pChip.apply { style = Paint.Style.FILL; color = Design.DIM })
             x += gap
         }
-        c.drawText(context.getString(R.string.picker_hint), Design.W / 2, 672f, pPickHint)
+        c.drawText(context.getString(if (pickOverApp) R.string.picker_hint_app else R.string.picker_hint), Design.W / 2, 672f, pPickHint)
     }
 }
 

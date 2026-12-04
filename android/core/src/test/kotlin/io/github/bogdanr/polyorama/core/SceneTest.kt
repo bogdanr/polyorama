@@ -123,8 +123,9 @@ class SceneStateTest {
 
     @Test
     fun theStripChangesSettingsOneStepPerPress() {
-        // Strip closed: Up/Down change the energy (menu plan v6), Calm ghosts -> Discover.
-        assertEquals(Effect.Start("sun"), press(running, Key.UP).effect)
+        // Strip closed: Up/Down are the scene's, never another mood's item (owner 2026-12-04).
+        assertFalse(press(running, Key.UP).changed)
+        assertNull(press(running, Key.DOWN).effect)
         var s = press(running, Key.OK).state
         assertEquals(0, s.strip)
         s = press(s, Key.UP).state

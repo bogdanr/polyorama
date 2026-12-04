@@ -196,6 +196,13 @@ class AgentService : Service() {
     val roomAudio by lazy { io.github.bogdanr.polyorama.agent.audio.RoomAudio(this) }
     /** Bluetooth speakers, pads, MIDI keyboards, headbands (Bluetooth devices plan v1). */
     val bluetooth by lazy { io.github.bogdanr.polyorama.agent.bluetooth.Bt(this) }
+    /** Every MIDI device, Bluetooth, USB or injected (SMC-PAD plan PD0). */
+    val midi by lazy { io.github.bogdanr.polyorama.agent.midi.MidiHub(this) }
+    /** Lessons, tips and their progress on this wall (SMC-PAD plan PD8). */
+    val tutorial by lazy { io.github.bogdanr.polyorama.agent.tutorial.Tutorials(this) }
+    @Volatile private var tutorialUp = false
+    /** [tutorial] once it started, else null (the MIDI and key paths must not start it themselves). */
+    val tutorialOrNull get() = if (tutorialUp) tutorial else null
     /** The home's Bluetooth devices as one list and its services' state (owner 2026-12-03). */
     val connections by lazy { RoomConnections(this) }
     /** The Muse S headband's streams for screens and toys (Muse plan v1). */
@@ -511,8 +518,12 @@ class AgentService : Service() {
         roomLight.start()
         bluetooth.start()
         bootMark("bluetooth.start()")
+        midi.start()
+        try { tutorial.start(); tutorialUp = true } catch (e: Exception) { CrashLog.caught("tutorial start", e) }
+        bootMark("midi.start()")
         io.github.bogdanr.polyorama.agent.audio.Volume.start(this)
         bootMark("audio.Volume.start(this)")
+        io.github.bogdanr.polyorama.agent.launcher.PickerOverlay.watch(this)
         // A pad's PS button goes home / opens the quick menu over any app (Controller Live plan, CL2).
         io.github.bogdanr.polyorama.agent.gamepad.PadKeys.ensureEnabled(this)
         bootMark("gamepad.PadKeys.ensureEnabled(this)")
@@ -710,6 +721,8 @@ class AgentService : Service() {
         instrument.shutdown()
         muse.stop()
         bluetooth.stop()
+        midi.stop()
+        tutorialOrNull?.stop()
         room.stop()
         store.stop()
         presets.stop()

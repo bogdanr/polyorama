@@ -127,6 +127,27 @@ class VmsCanvas {
         } else rects.disc(x, y, 7f * u, Design.TEXT)
     }
 
+    /**
+     * Dims everything drawn so far in this frame (shapes and words) to [k] of its brightness: the picture made quiet under
+     * a pad's cheat sheet. What is drawn after stays as bright as it is.
+     */
+    fun dimSoFar(k: Float) {
+        if (k >= 1f) return
+        lines.dim(lines.count, k); rects.dim(rects.count, k)
+        labelsNow = ArrayList(labelsNow.map { VmsLabel(it.text, it.x, it.y, it.size, scale(it.color, k), it.align) })
+    }
+
+    /** [argb]'s colour at [k] of its brightness (the blend keeps the brightest: fading is dimming). */
+    fun scale(argb: Int, k: Float): Int {
+        val f = k.coerceIn(0f, 1f)
+        return (argb and 0xFF000000.toInt()) or (((argb shr 16 and 255) * f).toInt() shl 16) or (((argb shr 8 and 255) * f).toInt() shl 8) or ((argb and 255) * f).toInt()
+    }
+
+    /** A word as it is, not looked up again (it is already in the viewer's language). */
+    fun text(text: String, x: Float, y: Float, color: Int, align: Int = VmsLabel.LEFT, size: Float = m.text) {
+        labelsNow.add(VmsLabel(text, x, y, size, color, align))
+    }
+
     fun target(id: Int, x: Float, y: Float) { targetsNow.add(VmsTarget(id, x, y)) }
     fun pressArea(id: Int, cx: Float, cy: Float, halfW: Float, halfH: Float) { targetsNow.add(VmsTarget(id, cx, cy, false, halfW, halfH)) }
 

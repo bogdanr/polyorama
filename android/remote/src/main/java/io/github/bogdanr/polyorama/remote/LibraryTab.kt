@@ -50,6 +50,8 @@ class LibraryTab(private val act: MainActivity) : TabView {
     private var art: JSONObject? = null
     private var artAtMs = 0L
     private var sig = ""
+    /** The paired projector's Apps page (GET /api/apps): what waits to install, what can be added. */
+    private var appsInfo: JSONObject? = null
     private val listener: () -> Unit = { render() }
 
     init {
@@ -79,6 +81,7 @@ class LibraryTab(private val act: MainActivity) : TabView {
         loadMusic()
         loadArt()
         AdultLock.refresh { render(force = true) }
+        if (filter == "apps") loadApps()
         render(force = true)
     }
 
@@ -95,8 +98,21 @@ class LibraryTab(private val act: MainActivity) : TabView {
 
     override fun onDestroy() = RoomModel.unlisten(listener)
 
+    private fun loadApps() { if (!RoomModel.offline) Net.get("/api/apps") { d -> if (d != null) { appsInfo = d; render() } } }
+
+    private fun jsons(o: JSONObject?, key: String): List<JSONObject> = o?.optJSONArray(key)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+
+    private fun pendingText(state: String) = when (state) {
+        "installing" -> R.string.lib_app_state_installing
+        "busy" -> R.string.lib_app_state_busy
+        "unavailable" -> R.string.lib_app_state_unavailable
+        "failed" -> R.string.lib_app_state_failed
+        else -> R.string.lib_app_state_waiting
+    }
+
     private fun setFilter(f: String) {
         filter = f
+        if (f == "apps") loadApps()
         scroll.scrollTo(0, 0)
         render(force = true)
         if (f == "visuals" || f == "favs") loadMusic()
@@ -223,7 +239,7 @@ class LibraryTab(private val act: MainActivity) : TabView {
         if (view.visibility != View.VISIBLE) return   // hidden tabs render when shown
         val running = RoomModel.runningId()
         val s = "$filter|$query|$running|${T.PRIMARY}|${RoomModel.favourites()}|${RoomModel.catalog?.toString()?.hashCode()}|" +
-            "${music?.toString()?.hashCode()}|${art?.toString()?.hashCode()}|${AdultLock.unlocked}${AdultLock.known}|${RoomModel.loaded}"
+            "${music?.toString()?.hashCode()}|${art?.toString()?.hashCode()}|${appsInfo?.toString()?.hashCode()}|${AdultLock.unlocked}${AdultLock.known}|${RoomModel.loaded}"
         if (!force && s == sig) return
         sig = s
         renderChips()
@@ -253,7 +269,13 @@ class LibraryTab(private val act: MainActivity) : TabView {
                     body.addView(K.sectionHeader(act, "Art", act.getString(R.string.lib_see_all, ac.size)) { setFilter("art") })
                     body.addView(artGrid(ac.take(4)))
                 }
-                section("Apps and video", items.filter { inApps(it) })
+                items.filter { inApps(it) }.let { apps ->
+                    if (RoomModel.offline) section("Apps and video", apps)
+                    else {
+                        body.addView(K.sectionHeader(act, "Apps and video", act.getString(R.string.lib_app_add)) { addApp() })
+                        if (apps.isNotEmpty()) body.addView(grid(apps.map { tile(it) }))
+                    }
+                }
                 val vs = visuals()
                 if (vs.isNotEmpty()) {
                     body.addView(K.sectionHeader(act, "Music visuals", act.getString(R.string.lib_see_all, vs.size)) { setFilter("visuals") })
@@ -270,11 +292,22 @@ class LibraryTab(private val act: MainActivity) : TabView {
             "apps" -> {
                 // The apps every projector has, then this one's own (owner 2026-12-03), as on the walls and the web.
                 val (all, own) = items.filter { it.str("kind") == "app" }.partition { appShared(it) }
-                if (all.isNotEmpty()) section(act.getString(R.string.lib_apps_everywhere), all)
+                val waiting = if (RoomModel.offline) emptyList() else jsons(appsInfo, "pending")
+                if (!RoomModel.offline) body.addView(K.button(act, act.getString(R.string.lib_app_add), Glyph.PLUS, K.Style.FILLED, heightDp = 48f) { addApp() },
+                    K.margins(K.lp(), act, t = 12f))
+                if (all.isNotEmpty() || waiting.isNotEmpty()) {
+                    body.addView(K.sectionHeader(act, act.getString(R.string.lib_apps_everywhere)))
+                    if (all.isNotEmpty()) body.addView(grid(all.map { tile(it) }))
+                    // Shared apps on their way to this projector: why they wait; a tap installs now.
+                    if (waiting.isNotEmpty()) body.addView(K.group(act, waiting.map { a ->
+                        K.listRow(act, a.str("label", a.str("package")), act.getString(pendingText(a.str("state"))), Glyph.APP,
+                            trailing = if (a.str("state") == "installing") null else act.getString(R.string.lib_app_install_now)) {
+                            Net.post("/api/apps/sync?now=1") { r -> appsChanged(r, act.getString(R.string.lib_app_state_installing)) }
+                        }
+                    }), K.margins(K.lp(), act, t = if (all.isEmpty()) 0f else 10f))
+                }
                 if (own.isNotEmpty()) section(act.getString(R.string.lib_apps_only, homeWall()), own)
                 items.filter { it.str("kind") == "video" }.let { if (it.isNotEmpty()) section(act.getString(R.string.lib_apps_video), it) }
-                if (!RoomModel.offline) body.addView(K.group(act, listOf(K.listRow(act, act.getString(R.string.lib_app_add), g = Glyph.PLUS, chevron = true) { addApp() })),
-                    K.margins(K.lp(), act, t = 20f))
             }
             "art" -> if (arts().isEmpty()) body.addView(K.emptyState(act, Glyph.FRAME, "No art collections",
                 "Add collections on the wall's web page: Library → Art.")) else { body.addView(K.spacer(act, 12f)); body.addView(artGrid(arts())) }
@@ -679,6 +712,7 @@ class LibraryTab(private val act: MainActivity) : TabView {
     private fun appsChanged(r: JSONObject?, done: String) {
         if (r == null) act.say(act.getString(R.string.lib_app_failed), alert = true) else act.say(done)
         RoomModel.refresh(catalogToo = true)
+        loadApps()
     }
 
     /** On every projector: the room's list, then each projector installs without waiting to be idle. */
@@ -698,16 +732,38 @@ class LibraryTab(private val act: MainActivity) : TabView {
         val pkg = appPackage(item) ?: return
         val label = item.str("label", pkg)
         val shared = appShared(item)
-        sheet.content.addView(K.group(act, listOf(
-            if (shared) K.listRow(act, act.getString(R.string.lib_app_keep_only, homeWall()), g = Glyph.MINUS) {
-                sheet.dismiss(); appHere(pkg, true, true, act.getString(R.string.lib_app_only_done, label, homeWall()))
-            } else K.listRow(act, act.getString(R.string.lib_app_put_everywhere), act.getString(R.string.lib_app_everywhere_hint), Glyph.PLUS) {
-                sheet.dismiss(); appEverywhere(pkg, label)
-            },
-            K.listRow(act, act.getString(R.string.lib_app_remove), act.getString(R.string.lib_app_remove_hint), Glyph.CLOSE) {
-                sheet.dismiss(); appHere(pkg, shared, false, act.getString(R.string.lib_app_removed, label))
-            },
-        )), K.margins(K.lp(), act, t = 22f))
+        sheet.content.addView(K.text(act, act.getString(R.string.lib_app_where), T.LABEL, T.TEXT2, T.MEDIUM), K.margins(K.lp(), act, t = 22f, b = 8f))
+        sheet.content.addView(K.segmented(act, listOf("all" to act.getString(R.string.lib_apps_scope_all), "one" to act.getString(R.string.lib_apps_scope_one, homeWall())),
+            if (shared) "all" else "one") { pick ->
+            if ((pick == "all") != shared) {
+                sheet.dismiss()
+                if (pick == "all") appEverywhere(pkg, label) else appHere(pkg, true, true, act.getString(R.string.lib_app_only_done, label, homeWall()))
+            }
+        })
+        sheet.content.addView(K.group(act, listOf(K.listRow(act, act.getString(R.string.lib_app_remove), act.getString(R.string.lib_app_remove_hint), Glyph.CLOSE) {
+            sheet.dismiss(); appHere(pkg, shared, false, act.getString(R.string.lib_app_removed, label))
+        })), K.margins(K.lp(), act, t = 12f))
+    }
+
+    /** A row of the add sheet: the app's own icon (from the projector that has it), its name, + or a tick. */
+    private fun appRow(a: JSONObject, added: Boolean, onTap: () -> Unit): View {
+        val pkg = a.str("package")
+        val r = K.row(act).apply {
+            minimumHeight = T.dp(act, 56f)
+            setPadding(T.dp(act, 16f), T.dp(act, 10f), T.dp(act, 14f), T.dp(act, 10f))
+        }
+        val art = FrameLayout(act).apply { background = K.surface(act, T.S2, 10f); clipToOutline = true }
+        val fallback = K.icon(act, Glyph.of(a.str("icon")) ?: Glyph.APP, T.TEXT, 20f, 2f)
+        val img = ImageView(act).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+        art.addView(fallback, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        art.addView(img, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        if (a.str("icon") == "real") image(Net.relay(a.str("from"), "/api/apps/icon?package=${enc(pkg)}")) { bmp -> img.setImageBitmap(bmp); fallback.visibility = View.GONE }
+        r.addView(art, K.margins(LinearLayout.LayoutParams(T.dp(act, 36f), T.dp(act, 36f)), act, r = 14f))
+        r.addView(K.text(act, a.str("label", pkg), T.BODY, T.TEXT, T.REGULAR, lines = 1), K.lp(w = 0, weight = 1f))
+        r.addView(K.icon(act, if (added) Glyph.CHECK else Glyph.PLUS, if (added) T.PRIMARY else T.TEXT2, 20f, 2.2f), K.margins(K.wrap(), act, l = 8f))
+        r.contentDescription = a.str("label", pkg) + if (added) ", " + act.getString(R.string.lib_app_added) else ""
+        if (!added) { K.pressable(r, 0f, scale = false); K.onTap(r, onTap) }
+        return r
     }
 
     /** The one place to add an app: for every projector (suggestions, what any projector has) or for the paired one. */
@@ -736,8 +792,7 @@ class LibraryTab(private val act: MainActivity) : TabView {
                 list.addView(K.group(act, items.map { a ->
                     val pkg = a.str("package")
                     val label = a.str("label", pkg)
-                    if (pkg in done) K.listRow(act, label, act.getString(R.string.lib_app_added), Glyph.CHECK, accent = T.PRIMARY)
-                    else K.listRow(act, label, g = Glyph.PLUS) {
+                    appRow(a, pkg in done) {
                         done += pkg; draw()
                         if (all) appEverywhere(pkg, label) else appHere(pkg, false, true, act.getString(R.string.lib_app_only_done, label, homeWall()))
                     }
@@ -751,7 +806,7 @@ class LibraryTab(private val act: MainActivity) : TabView {
         sheet.content.addView(list)
         Net.get("/api/apps") { d -> here = d; if (d == null) act.say(act.getString(R.string.lib_app_failed), alert = true); draw() }
         for (u in RoomModel.units().filter { RoomModel.online(it) && RoomModel.relayFor(it.str("unit")).isNotEmpty() })
-            Net.get(Net.relay(u.str("unit"), "/api/apps")) { o -> others += apps(o, "apps"); draw() }
+            Net.get(Net.relay(u.str("unit"), "/api/apps")) { o -> others += apps(o, "apps").onEach { it.put("from", u.str("unit")) }; draw() }
         sheet.show()
     }
 

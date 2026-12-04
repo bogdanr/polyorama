@@ -10,6 +10,7 @@ import io.github.bogdanr.polyorama.agent.AgentService
 import io.github.bogdanr.polyorama.agent.R
 import io.github.bogdanr.polyorama.agent.launcher.Peers
 import io.github.bogdanr.polyorama.agent.scene.vms.BassPicture
+import io.github.bogdanr.polyorama.agent.scene.vms.VmsPicture
 import io.github.bogdanr.polyorama.agent.scene.vms.VmsFeed
 import io.github.bogdanr.polyorama.core.vms.BassParam
 import io.github.bogdanr.polyorama.core.vms.BassPattern
@@ -22,6 +23,8 @@ import io.github.bogdanr.polyorama.core.vms.VmsLink
 import io.github.bogdanr.polyorama.core.vms.VmsSocket
 import io.github.bogdanr.polyorama.core.vms.VmsMachine
 import io.github.bogdanr.polyorama.core.vms.VmsMoment
+import io.github.bogdanr.polyorama.core.vms.VmsAutosave
+import io.github.bogdanr.polyorama.core.vms.VmsSession
 import io.github.bogdanr.polyorama.core.vms.VmsView
 import io.github.bogdanr.polyorama.synth.Synth
 import java.net.InetAddress
@@ -39,6 +42,11 @@ import java.net.SocketAddress
  *
  * The remote's arrows and OK and a MIDI keyboard's notes go to the instrument while it is up, on whichever wall
  * they arrive: the link takes them to the wall that is heard and to all the others.
+ *
+ * The session (sounds, tempo, swing, every slot of both machines) is kept in `files/vms/session.json` (SMC-PAD plan
+ * PD3): read when the instrument first starts, written a couple of seconds after it last changed ([VmsAutosave]) and
+ * when it stops. Every wall keeps its own copy of the room's session, the followers too, so whichever wall is heard
+ * next time starts from it.
  */
 object VmsHost : VmsFeed {
     /** The engine is let go this long after the last frame was asked for. */
@@ -79,6 +87,32 @@ object VmsHost : VmsFeed {
      * menu's preview on the other walls) is a still one and makes no sound.
      */
     @Volatile private var live: Boolean? = null
+    /** The session file has been read into the instrument (once per run of the agent). */
+    @Volatile private var loaded = false
+    private val saver = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "vms-save").apply { isDaemon = true } }
+    private val autosave = VmsAutosave({ text -> saver.execute { writeSession(text) } })
+
+    private fun sessionFile(): java.io.File? = ctx?.let { java.io.File(java.io.File(it.filesDir, "vms"), "session.json") }
+
+    /** Reads the saved session into [v] (on a freshly started engine: what changed is sent to it, nothing is struck). */
+    private fun loadSession(v: VmsInstrument) {
+        val f = sessionFile() ?: return
+        try {
+            if (f.isFile && VmsSession.load(v, f.readText())) AgentLog.add("vms: session loaded (${f.length()} bytes)")
+            else if (f.isFile) AgentLog.add("vms: ${f.name} could not be read; a new session")
+        } catch (e: Exception) { AgentLog.add("vms: session not loaded: ${e.message}") }
+        autosave.loaded(v)
+    }
+
+    private fun writeSession(text: String) {
+        val f = sessionFile() ?: return
+        try {
+            f.parentFile?.mkdirs()
+            val tmp = java.io.File(f.parentFile, f.name + ".tmp")
+            tmp.writeText(text)
+            if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+        } catch (e: Exception) { android.util.Log.w("vms", "session not saved: ${e.message}") }
+    }
 
     /** The launcher, on every change of what the room runs: [on] = VMS-1 is what runs. Leaving it stops the sound at once. */
     fun live(on: Boolean) {
@@ -97,11 +131,34 @@ object VmsHost : VmsFeed {
         "Tune" to R.string.vms_tune, "Tone" to R.string.vms_tone, "Level" to R.string.vms_level, "Kick" to R.string.vms_kick,
         "Snare" to R.string.vms_snare, "Hat" to R.string.vms_hat, "Open hat" to R.string.vms_open_hat, "Low tom" to R.string.vms_low_tom,
         "High tom" to R.string.vms_high_tom, "Clap" to R.string.vms_clap, "Perc" to R.string.vms_perc, "Accent" to R.string.vms_accent,
-        BassPicture.HINT_PLAYING to R.string.vms_hint_record_playing, BassPicture.HINT_STOPPED to R.string.vms_hint_record_stopped)
+        BassPicture.HINT_PLAYING to R.string.vms_hint_record_playing, BassPicture.HINT_STOPPED to R.string.vms_hint_record_stopped,
+            "Swing" to R.string.vms_swing, VmsPicture.HINT_SLOT_PLAYING to R.string.vms_hint_slot_playing,
+            VmsPicture.HINT_SLOT_STOPPED to R.string.vms_hint_slot_stopped, VmsPicture.HINT_SLOT_EMPTY to R.string.vms_hint_slot_empty)
 
     fun attach(c: Context) { ctx = c.applicationContext; VmsFeed.current = this }
 
     override fun word(english: String): String = words[english]?.let { id -> ctx?.getString(id) } ?: english
+
+    private val strings = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** A surface's string key (`pad_v_drums`, `vms_cutoff`) in the wall's language; the key itself when there is none. */
+    override fun string(key: String): String {
+        if (key.isEmpty()) return ""
+        val c = ctx ?: return key
+        return strings.getOrPut(key) { c.resources.getIdentifier(key, "string", c.packageName).takeIf { it != 0 }?.let { c.getString(it) } ?: key }
+    }
+
+    /** A lesson, its offer or a tip, drawn in the picture's band (SMC-PAD plan PD8). */
+    override fun lesson(): io.github.bogdanr.polyorama.core.tutorial.TutorialState.View? =
+        try { AgentService.instance?.tutorialOrNull?.sceneView() } catch (e: Exception) { null }
+
+    /**
+     * The SMC-PAD (any pad with a surface) playing VMS-1 on this wall, for the picture's pad HUD (SMC-PAD plan PD4). The
+     * hub keeps the views, built off the MIDI input's lock at most every 40 ms (sooner after a hit), so this is read
+     * each frame and never holds the input up.
+     */
+    override fun pad(): io.github.bogdanr.polyorama.core.midi.SurfaceView? =
+        try { AgentService.instance?.midi?.surfaceFor(io.github.bogdanr.polyorama.core.vms.VmsSurfaceTarget.ID, hud = true) } catch (e: Exception) { null }
 
     /** True while the picture is up: the remote's arrows and a keyboard's notes belong to the instrument. */
     val active: Boolean get() = running
@@ -111,7 +168,7 @@ object VmsHost : VmsFeed {
         Synth.acquire(Synth.Config(defaultSynths = false))
         // a new instrument for the started synth (its rate is known now), with everything made so far
         val old = vms
-        vms = VmsInstrument(port).also { it.adopt(old); it.init() }
+        vms = VmsInstrument(port).also { it.adopt(old); it.init(); if (!loaded) { loaded = true; loadSession(it) } }
         connect()
         running = true
         Thread({
@@ -119,6 +176,7 @@ object VmsHost : VmsFeed {
             while (running) {
                 try { vms.pump() } catch (t: Throwable) { android.util.Log.e("vms", "pump", t) }
                 try { greet(); link?.tick() } catch (t: Throwable) { android.util.Log.e("vms", "link", t) }
+                try { if (!testing) autosave.tick(vms) } catch (t: Throwable) { android.util.Log.e("vms", "save", t) }
                 if (live != true && SystemClock.elapsedRealtime() - lastFrame > IDLE_MS) { stop(); break }
                 try { Thread.sleep(PUMP_MS) } catch (e: InterruptedException) { break }
             }
@@ -128,6 +186,7 @@ object VmsHost : VmsFeed {
     private fun stop() = synchronized(lock) {
         if (!running) return@synchronized
         running = false
+        try { if (!testing) autosave.tick(vms, force = true) } catch (t: Throwable) { android.util.Log.e("vms", "save", t) }
         vms.leave()
         link?.vms = null; link = null
         socket?.close(); socket = null
@@ -144,14 +203,14 @@ object VmsHost : VmsFeed {
         try {
             val sock = VmsSocket(VmsLink.PORT) { from, data, n -> link?.receive(from, data, n) }
             val unit = svc.store.unitId
-            val l = VmsLink(unit.hashCode().let { if (it == 0) 1 else it }, VmsLink.key(svc.store.identity.secret.toByteArray()), { rank }, port, sock::send, { peers })
+            val l = VmsLink(unit.hashCode().let { if (it == 0) 1 else it }, VmsLink.key(svc.store.identity.secret.toByteArray()), { rank }, port, sock::send, { peers }, player = { player })
             l.onRole = { r ->
                 // only the host is heard; a wall still looking for one keeps quiet too
                 Synth.muteOutputForDiagnostics(r != VmsLink.Role.HOST)
-                AgentLog.add("vms: this wall is ${r.name.lowercase()} (host ${l.hostAddr ?: "here"}; own output ${OUTPUTS[rank.coerceIn(0, VmsLink.BEST)]})")
+                AgentLog.add("vms: this wall is ${r.name.lowercase()} (host ${l.hostAddr ?: "here"}; own output ${OUTPUTS[rank.coerceIn(0, VmsLink.BEST)]}${if (player) ", played here" else ""})")
             }
             Synth.muteOutputForDiagnostics(true)
-            rank = outputRank()
+            rank = outputRank(); player = playedHere()
             l.vms = vms
             peersAt = 0
             socket = sock; link = l
@@ -167,6 +226,7 @@ object VmsHost : VmsFeed {
         if (link == null || t - peersAt < PEERS_MS) return
         peersAt = t
         rank = outputRank()       // a card plugged in or a speaker switched on since: the link moves the sound there
+        player = playedHere()     // a pad or a keyboard here: the sound comes here (VmsLink.claim)
         val svc = AgentService.instance ?: return
         val room = svc.room.myRoom()
         peers = svc.store.others().filter { it.room == room }.mapNotNull { m ->
@@ -185,11 +245,19 @@ object VmsHost : VmsFeed {
         when {
             outs.any { it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET } -> 3
             outs.any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP } -> 2
-            io.github.bogdanr.polyorama.agent.Sys.HY450 -> 1
+            // the HY450's own (H726, RK3566); a HY300 Pro+ has the HY450's projector class on the H713, whose output is
+            // the HY300's: half a second late (p9 was heard on 2026-12-04 while the HY450s kept quiet)
+            io.github.bogdanr.polyorama.agent.Sys.HY450 && !io.github.bogdanr.polyorama.agent.Sys.H713 -> 1
             else -> 0
         }
     } catch (e: Exception) { 0 }
     @Volatile private var rank = 0
+    @Volatile private var player = false
+
+    /** A MIDI pad or keyboard is connected to this wall: whoever plays VMS-1 plays it here. */
+    private fun playedHere(): Boolean = try {
+        AgentService.instance?.midi?.devices()?.any { it.connected } == true
+    } catch (e: Exception) { false }
     private val OUTPUTS = arrayOf("loudspeaker", "loudspeaker (HY450)", "bluetooth speaker", "sound card")
 
     /**
@@ -257,7 +325,7 @@ object VmsHost : VmsFeed {
     fun key(k: Key, repeat: Int) { if (running) vms.key(k, repeat) }
 
     /** A MIDI message from a keyboard; true = the instrument took it. */
-    fun midi(status: Int, d1: Int, d2: Int): Boolean = running && vms.midi(status, d1, d2)
+    fun midi(status: Int, d1: Int, d2: Int, chromaticDrums: Boolean = false): Boolean = running && vms.midi(status, d1, d2, chromaticDrums)
 
     /**
      * For a test frame (`GET /api/scene/frame?id=vms&station=…`), silently: the engine's output is gated, synthesis
@@ -266,7 +334,9 @@ object VmsHost : VmsFeed {
      * Bass: `note` held for `ms`, then released for `up`; with `play=1` its pattern plays for `ms` instead. On Line the
      * pattern plays (`play=0`: stopped); `rec=1` shows it with Record on, `motion=2` with two handles' movements (0-4).
      * Drums: `voice` (kick, snare, hat, open_hat, low_tom, high_tom, clap, perc) struck once (`accent=1`), or on
-     * Pattern the beat played for `ms` (`play=0`: stopped). [demoEnd] puts the sound back and takes the movements away.
+     * Pattern the beat played for `ms` (`play=0`: stopped). `swing` = a swing in percent (50-75); `slots=1` fills a few
+     * slots of both machines and queues one, `focus=slot&cell=` puts the cursor on a slot cell (0-15). [demoEnd] puts
+     * everything back as it was (sounds, patterns, slots, tempo and swing).
      */
     fun demo(q: Map<String, String>) {
         val ms = (q["ms"]?.toIntOrNull() ?: 400).coerceIn(20, 9000)
@@ -285,7 +355,14 @@ object VmsHost : VmsFeed {
         link?.paused = true
         demoPlace = 0 to 1
         staged = true
+        demoSnap = v.snapshot(); demoSlots = v.drums.slot to v.bass.slot
         v.show(view)
+        q["swing"]?.toDoubleOrNull()?.let { v.swing(it / 100) }
+        if (q["slots"] == "1") {
+            v.pickSlot(io.github.bogdanr.polyorama.core.vms.VmsMachine.DRUMS, 0)
+            v.copySlot(io.github.bogdanr.polyorama.core.vms.VmsMachine.DRUMS, 0, 1); v.copySlot(io.github.bogdanr.polyorama.core.vms.VmsMachine.DRUMS, 0, 3)
+            v.copySlot(io.github.bogdanr.polyorama.core.vms.VmsMachine.BASS, 0, 2)
+        }
         Synth.muteOutputForDiagnostics(true)
         if (view == VmsView.LINE || (view.machine == VmsMachine.BASS && q["play"] == "1")) {
             v.record(q["rec"] == "1")
@@ -309,7 +386,11 @@ object VmsHost : VmsFeed {
             if (up > 0) { v.bass.noteOff(); wait(up) }
         } else {
             DrumVoice.values().firstOrNull { it.name.equals(q["voice"], ignoreCase = true) }?.let { v.voice(it) }
-            if (view == VmsView.PATTERN) { if (q["play"] != "0") v.play(true); wait(ms) }
+            if (view == VmsView.PATTERN) {
+                if (q["play"] != "0") v.play(true)
+                if (q["slots"] == "1") v.pickSlot(io.github.bogdanr.polyorama.core.vms.VmsMachine.DRUMS, 3)
+                wait(ms)
+            }
             else { wait(120); v.drums.hit(v.drums.voice, q["accent"] == "1"); wait(ms) }
             AgentLog.add("vms test frame: ${v.drums.describe()}")
         }
@@ -321,6 +402,7 @@ object VmsHost : VmsFeed {
             "lane", "clear" -> v.focus(VmsFocus.Lane)
             "grid" -> { v.focus(VmsFocus.Grid); q["step"]?.toIntOrNull()?.let { s -> v.set(VmsFocus.Grid, s / 15.0) } }
             "voice" -> v.focus(VmsFocus.Voice)
+            "slot" -> { v.focus(VmsFocus.Slot); q["cell"]?.toIntOrNull()?.let { c -> v.set(VmsFocus.Slot, c / 15.0) } }
             else -> VmsView.values().flatMap { it.handles }.firstOrNull { it.second.lowercase().replace(" ", "_") == f }?.let { v.focus(it.first) }
         }
     }
@@ -331,6 +413,8 @@ object VmsHost : VmsFeed {
     }
 
     private val demoMotions = ArrayList<BassParam>()
+    private var demoSnap: ByteArray? = null
+    private var demoSlots = 0 to 0
 
     private var staged = false
 
@@ -341,8 +425,9 @@ object VmsHost : VmsFeed {
         staged = false
         vms.play(false)
         vms.record(false)
-        for (p in demoMotions) { vms.bass.clearMotion(p); vms.bass.set(p, p.norm(p.default)) }
         demoMotions.clear()
+        demoSnap?.let { vms.unsnapshot(it); vms.drums.putPick(demoSlots.first, -1); vms.bass.putPick(demoSlots.second, -1) }
+        demoSnap = null
         vms.bass.noteOff()
         Thread.sleep(80)
         val l = link

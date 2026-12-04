@@ -61,7 +61,7 @@ class InstrumentControllers(
     }
     fun connect(id:String,label:String) {
         require(id.length in 1..72)
-        val d=devices[id] ?: Device(id,label.take(80)).also { if(label.contains("smc",true)&&label.contains("pad",true))it.fixed=0;devices[id]=it;applyProfile(it) }
+        val d=devices[id] ?: Device(id,label.take(80)).also { devices[id]=it;applyProfile(it) }  // no pin to drums for an SMC-PAD any more: its surface (SMC-PAD plan PD5) picks parts
         d.connected=true;d.label=label.take(80)
     }
     private fun send(d:Device,ch:Int,pitch:Int,velocity:Double,part:Int) {
@@ -190,4 +190,39 @@ class InstrumentControllers(
         "trigger_progress" to if(d.triggerSince<0)0.0 else ((clock()-d.triggerSince)/500.0).coerceIn(0.0,1.0),
         "actions" to d.actions.toMap(),"modifier" to d.modifier,"shifted" to d.shifted,"cc" to d.controls.mapKeys { it.key.toString() }.mapValues { it.value.name.lowercase() },"trigger" to d.trigger,"actions" to d.actions.toMap(),"modifier" to d.modifier,"shift_cc" to d.shiftControls.mapKeys { it.key.toString() }.mapValues { it.value.name.lowercase() }) }
     fun profiles()=profiles.entries.associate { it.key.toString() to it.value }+devices.values.associate { d -> d.id to mapOf("part" to d.fixed,"cc" to d.controls.mapKeys { it.key.toString() }.mapValues { it.value.name.lowercase() },"trigger" to d.trigger,"actions" to d.actions.toMap(),"modifier" to d.modifier,"shift_cc" to d.shiftControls.mapKeys { it.key.toString() }.mapValues { it.value.name.lowercase() }) }
+
+    /**
+     * What device [id] learned, in the form [snapshot] gives it (cc, shift_cc, actions, modifier, trigger), plus whether
+     * its modifier is held and what it is learning now; null when it has learned nothing here. For [covers].
+     */
+    fun rules(id:String):Map<String,Any?>? {
+        val d=devices[id] ?: return (profiles[id] as? Map<*,*>)?.entries?.associate { it.key.toString() to it.value }
+        return mapOf("cc" to d.controls.mapKeys { it.key.toString() },"shift_cc" to d.shiftControls.mapKeys { it.key.toString() },
+            "actions" to d.actions,"modifier" to d.modifier,"trigger" to d.trigger,"shifted" to d.shifted,
+            "learning" to (d.learnAction ?: d.learn?.name?.lowercase()),"trigger_stage" to d.triggerStage)
+    }
+
+    companion object {
+        private val ACTIONS=setOf("play","record","undo","mute","solo","redo","next_part","previous_part","next_pattern","visual_toggle","modifier")
+
+        /**
+         * True when a device's learned [rules] (from [rules] or a host's snapshot) own the MIDI message [status] [a]:
+         * a learned knob or button, the modifier (and what it shifts while held), the command trigger's notes, or
+         * any message while it is learning one (SMC-PAD plan PD5: "learned profiles still win" over the pad's surface).
+         */
+        fun covers(rules:Map<*,*>?,status:Int,a:Int):Boolean {
+            if(rules==null)return false
+            val kind=status and 0xf0;val note=kind==0x90 || kind==0x80;val cc=kind==0xb0
+            if(!note && !cc)return false
+            (rules["learning"] as? String)?.takeIf { it.isNotEmpty() }?.let { return it in ACTIONS || cc }
+            if(note && (rules["trigger_stage"] as? String).orEmpty().isNotEmpty())return true
+            val control="${if(note)"note" else "cc"}:${status and 15}:$a"
+            val actions=rules["actions"] as? Map<*,*>
+            if(actions?.containsKey(control)==true || rules["modifier"]==control)return true
+            val shifted=rules["shifted"]==true
+            if(shifted && actions?.containsKey("shift:$control")==true)return true
+            if(cc && ((rules["cc"] as? Map<*,*>)?.containsKey("$a")==true || (shifted && (rules["shift_cc"] as? Map<*,*>)?.containsKey("$a")==true)))return true
+            return note && (rules["trigger"] as? List<*>)?.any { (it as? Number)?.toInt()==a }==true
+        }
+    }
 }

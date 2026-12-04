@@ -14,7 +14,7 @@ export function Members({ toast, reload, connectionsOnly = false }) {
   const [newRoom, setNewRoom] = useState('')
   const [busy, setBusy] = useState(false)
   const load = useCallback(() => api('/api/cluster/members').then(setM).catch(e => toast(e.message, true)), [])
-  useEffect(() => { load(); const i = setInterval(load, 10_000); return () => clearInterval(i) }, [])
+  useEffect(() => { load(); const i = setInterval(() => { if (!document.hidden) load() }, 10_000); return () => clearInterval(i) }, [])
   const busyDo = async f => { setBusy(true); try { await f() } catch (e) { toast(e.message, true) } finally { setBusy(false) } }
   const createRoom = () => busyDo(async () => {
     const r = await post('/api/rooms?' + q({ op: 'create', name: newRoom }))

@@ -30,8 +30,29 @@ export function contextPath(path, method = 'GET') {
   return path
 }
 
+// ---- Walls that are off (web load plan WL2) ------------------------------------------------------
+// The shell keeps the cluster's list of walls that are off. A call relayed to one of them is answered
+// here at once (no request: pollers on a switched-off wall used to wait 1-2 s for each 502), and a
+// relay that finds a wall gone says so (`X-Polyorama-Unit-Off`): either way the error says the wall
+// is off, the page stays online, and the shell's toast shows it calmly.
+const OFF = new Set(), CALM = new Set()
+/** [all]: the off walls' ids (replaces the list); or one [unit] going [off] / coming back. */
+export function setUnitsOff(all, unit, off) {
+  if (all) { OFF.clear(); for (const u of all) OFF.add(u) }
+  if (unit) off ? OFF.add(unit) : OFF.delete(unit)
+}
+export const isUnitOff = unit => !!unit && OFF.has(unit)
+/** A message that only says a wall is off. */
+export const isCalm = msg => CALM.has(msg)
+export class UnitOffError extends Error {
+  constructor(unit, name) { super(t('web_unit_is_off', name || unit)); this.unitOff = true; this.unit = unit; CALM.add(this.message) }
+}
+const relayed = path => /^\/api\/u\/([^/?]+)\//.exec(path)?.[1]
+
 export async function api(path, { method = 'GET', body, text, background = false } = {}) {
   path = contextPath(path, method)
+  const target = relayed(path)
+  if (target && OFF.has(decodeURIComponent(target))) throw new UnitOffError(decodeURIComponent(target), nameOf(target))
   if (method === 'POST' && tuningSession && /\/api\/room(?:\?|$)/.test(path)) {
     path += (path.includes('?') ? '&' : '?') + q({ session: tuningSession })
   }
@@ -46,6 +67,8 @@ export async function api(path, { method = 'GET', body, text, background = false
   catch (e) { return unanswered(path, method, text ?? body, e.message) }
   let data = null
   try { data = await r.json() } catch (e) { /* text or empty */ }
+  const off = r.headers.get('X-Polyorama-Unit-Off')
+  if (off) { OFF.add(off); throw new UnitOffError(off, data?.name) }
   if (noUnit(r, data)) return unanswered(path, method, text ?? body, data?.error)
   if (r.headers.get('X-Polyorama-Offline')) { devAnswer(); return data }
   answered(path, method, r.status, data)
@@ -93,6 +116,27 @@ export async function uploadTo(unit, addr, path, file, onProgress) {
   }
   return uploadFile('/api/u/' + encodeURIComponent(unit) + path, file, onProgress)
 }
+/**
+ * A small POST to member [unit] at [addr], straight to that projector when the page can reach it, else
+ * through the relay (a hand-alignment drag: each relayed step crossed the Wi-Fi twice, 0.1-0.65 s
+ * against 20-30 ms direct on p11). A projector that didn't answer directly is relayed from then on.
+ */
+const unreachable = new Set()
+export async function postTo(unit, addr, path, body = {}) {
+  if (!unit || unit === SELF || !addr || unreachable.has(addr) || location.protocol !== 'http:') return post(on(unit, path), body)
+  const host = addr.includes(':') ? addr : addr + ':' + (location.port || 8400) // a page opened on port 80: the projectors are on 8400
+  const headers = { 'Content-Type': 'application/json' }
+  if (session) headers.Authorization = 'Bearer ' + session
+  let r
+  try { r = await fetch('http://' + host + path, { method: 'POST', headers, body: JSON.stringify(body) }) }
+  catch (e) { unreachable.add(addr); return post(on(unit, path), body) }
+  // An older build there (no CORS for this path, no route) or a login it doesn't take: the relay.
+  if ([401, 403, 404].includes(r.status)) { unreachable.add(addr); return post(on(unit, path), body) }
+  let data = null
+  try { data = await r.json() } catch (e) { /* empty */ }
+  if (!r.ok) throw Object.assign(new Error(data?.error || `${r.status} ${r.statusText}`), { status: r.status, data })
+  return data
+}
 /** The same API path on member [unit] (relayed by the unit serving this page; itself = direct). */
 export let SELF = ''
 export const on = (unit, path) => !unit || unit === SELF ? path : `/api/u/${unit}${path}`
@@ -113,3 +157,11 @@ export const setSelf = u => { SELF = u || '' }
 export const setOnUnauthorized = f => { onUnauthorized = f }
 /** Headers of an API call made outside api() (drafts, the Planner). */
 export const authHeaders = () => session ? { Authorization: 'Bearer ' + session } : {}
+
+/** A wall's name for messages, from the shell's last cluster answer (core/ui.js keeps the colours only). */
+let NAMES = {}
+export const setUnitNames = walls => { NAMES = Object.fromEntries((walls || []).map(w => [w.unit_id, w.name])) }
+const nameOf = u => NAMES[decodeURIComponent(u)] || ''
+
+/** An answer that says it failed, as an error. */
+export const checked = d => { if (!d || d.error || d.ok === false) throw new Error(d?.error || 'The projector could not complete this change.'); return d }

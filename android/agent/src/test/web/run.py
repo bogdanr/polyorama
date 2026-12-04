@@ -8,8 +8,10 @@ the page draws something.
   run.py --shots DIR     also screenshots of every route
   run.py --only a/b      just one route (debugging), prints the console
   run.py --apps-flows    just the Library > Apps flows
+  run.py --midilive-flows  just Pad Live on the web (Connections, a MIDI device)
+  run.py --help-flows      just the How to play pages (lessons, the pad's cheat sheets, Start on the wall)
 """
-import importlib.machinery, json, urllib.parse, importlib.util, os, socket, subprocess, sys, tempfile, threading, shutil, time
+import importlib.machinery, json, urllib.parse, importlib.util, os, socket, subprocess, sys, tempfile, threading, shutil, time, re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -27,7 +29,7 @@ planner_run = _load('planner_run', os.path.join(HERE, '..', 'planner', 'run.py')
 
 POLY = os.path.abspath(os.path.join(HERE, '..', '..', '..', '..', 'tools', 'poly'))
 
-ROUTES = ['home/overview', 'library/browse', 'library/scenes', 'library/music', 'library/instruments', 'library/video', 'library/art', 'library/photos', 'library/stories', 'library/games', 'library/learn', 'library/light', 'library/shows', 'library/apps',
+ROUTES = ['home/overview', 'library/browse', 'library/scenes', 'library/music', 'library/instruments', 'library/video', 'library/art', 'library/photos', 'library/stories', 'library/games', 'library/learn', 'library/light', 'library/shows', 'library/apps', 'library/help',
           'room/overview', 'room/layout', 'room/plan', 'room/devices', 'room/calibrate', 'room/monitor', 'room/advanced', 'room/sensors', 'room/sound', 'room/members', 'room/projectors',
           'studio/workspace', 'studio/organize', 'remote/control', 'settings/preferences', 'settings/connections', 'settings/security', 'settings/developer']
 # Browser noise that is not the page's fault (the pretend unit has no images, no WebGL on some hosts).
@@ -486,9 +488,16 @@ def connections_tests(c, base, shots=None):
     texts = lambda sel: c.eval(f"[...document.querySelectorAll('{sel}')].map(e => e.textContent.trim())")
     row = lambda name: f"[...document.querySelectorAll('.connrow')].find(e => e.querySelector('.connname').textContent.startsWith('{name}'))"
     close = lambda: (c.call('Input.dispatchKeyEvent', {'type': 'keyDown', 'key': 'Escape', 'code': 'Escape'}), c.wait_for("!document.querySelector('[role=dialog]')", 5))
-    mockunit.Unit.conn = mockunit.fresh_conn(); mockunit.Unit.requests.clear()
-    c.open(base + '/#/settings/connections', 1280, 800)
+    mockunit.Unit.conn = mockunit.fresh_conn(); mockunit.Unit.requests.clear(); mockunit.Unit.reads.clear(); mockunit.Unit.event_streams.clear()
+    c.open(base + '/?fresh=1#/settings/connections', 1280, 800)   # a new page, not a hash change
     c.wait_for("document.querySelectorAll('.connrow.device').length === 4", 10)
+    # Web load plan WL2: only what the page shows is fetched and streamed.
+    reads = [p for p, _ in mockunit.Unit.reads]
+    check('load: the closed Projectors group asks nothing', not any(p.startswith('/api/cluster/members') for p in reads))
+    check('load: this wall\'s settings fetched once', sum(p.split('?')[0] == '/api/settings' for p in reads) == 1, [p for p in reads if 'settings' in p])
+    ev = [p for p in mockunit.Unit.event_streams if 'scope=cluster' in p]
+    check('load: the stream takes only what the shell uses (no net, no kinect here)', bool(ev) and 'only=' in ev[-1] and 'net%2C' not in ev[-1] and 'kinect%2C' not in ev[-1] and 'lamp' not in ev[-1], ev[-1:] )
+    check('load: no page module of another section', not c.eval("performance.getEntriesByType('resource').some(e => /app\\/(library|play|studio|learn|help)\\//.test(e.name))"))
     check('every device once, connected first', texts('.connrow.device .connname') == ['JBL Flip 6', 'Wireless Controller', 'microKEY Air', 'Muse S'], texts('.connrow.device .connname'))
     check('each device says which projector it is on', texts('.connrow.device .unitchip') == ['2Right', '1Left', '2Right', '1Left'], texts('.connrow.device .unitchip'))
     check('each device says its state in words', texts('.connrow.device .connstate') == ['Connected', 'Connected', "Didn't connect", 'Paired, not connected'], texts('.connrow.device .connstate'))
@@ -586,6 +595,195 @@ def connections_tests(c, base, shots=None):
     check('390px: the device sheet fits', c.eval('document.documentElement.scrollWidth <= innerWidth'))
     if shots: c.shot(os.path.join(shots, 'phone-connections-device.png'))
     mockunit.Unit.conn = mockunit.fresh_conn()
+    return fails
+
+
+def midilive_tests(c, base, shots=None):
+    """Pad Live on the web (SMC-PAD plan PD6): a MIDI device's row and sheet open its live view, drawn from its profile
+    like the wall's Pad Live; it can be shown on the wall; "Use as remote" is in its sheet; the CN8 pill stays."""
+    fails = 0
+
+    def check(name, ok, detail=''):
+        nonlocal fails
+        print(('ok  ' if ok else 'FAIL') + ' MIDI    ' + name + (' — ' + str(detail) if detail else ''))
+        fails += not ok
+
+    def posted(path, **params):
+        for full, body, _ in mockunit.Unit.requests:
+            got = dict({k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(full).query).items()}, **{k: str(v) for k, v in (body or {}).items()})
+            if full.split('?')[0].endswith(path) and all(got.get(k) == v for k, v in params.items()): return full
+        return None
+
+    A = mockunit.PAD_ADDR
+    def midi(element, kind, num, value, ch=10, bank=0, hexs=None, addr=A, unit='u1'):
+        data = {'addr': addr, 'kind': kind, 'ch': ch, 'num': num, 'value': value, 'element': element, 'bank': bank}
+        if hexs: data['hex'] = hexs
+        c.eval(f"dispatchEvent(new CustomEvent('polyorama-midi', {{ detail: {{ unit: {json.dumps(unit)}, data: {json.dumps(data)} }} }}))")
+    texts = lambda sel: c.eval(f"[...document.querySelectorAll('{sel}')].map(e => e.textContent.trim())")
+    row = lambda name: f"[...document.querySelectorAll('.connrow')].find(e => e.querySelector('.connname').textContent.startsWith('{name}'))"
+    el = lambda i: f"document.querySelector('.mlsvg [data-id={i}]')"
+    count = lambda: c.eval("document.querySelector('.mlcount')?.textContent")
+    close = lambda: (c.call('Input.dispatchKeyEvent', {'type': 'keyDown', 'key': 'Escape', 'code': 'Escape'}), c.wait_for("!document.querySelector('[role=dialog]')", 5))
+    no_hscroll = "document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('[role=dialog] *')].every(e => e.getBoundingClientRect().right <= innerWidth + 0.5)"
+
+    def setup():
+        mockunit.Unit.conn = mockunit.fresh_conn(); mockunit.Unit.midi = mockunit.fresh_midi()
+        mockunit.Unit.conn['devices'].append({'addr': A, 'name': 'SMC-PAD', 'kind': 'midi', 'state': 'connected', 'detail': None, 'connected': True,
+                                              'unit': 'u1', 'also': [], 'roams': True, 'protected': False})
+        mockunit.Unit.requests.clear()
+
+    setup()
+    c.open(base + '/#/settings/connections', 1440, 900)
+    c.wait_for("document.querySelectorAll('.connrow.device').length === 5", 10)
+    check('a connected MIDI device has its live view on its row', c.eval(row('SMC-PAD') + ".querySelector('.conntry')?.getAttribute('aria-label') === 'Live view: SMC-PAD'"))
+    c.eval(row('SMC-PAD') + ".querySelector('.conntry').click()")
+    check('it opens as a sheet, and the wall is left alone', c.wait_for("document.querySelectorAll('.mldialog .mlsvg [data-id]').length === 34", 6)
+          and not posted('/api/bluetooth/test') and not posted('/api/midi/live'), [r[0] for r in mockunit.Unit.requests])
+    check('drawn from the profile: 16 pads, 8 knobs, 10 buttons', c.eval("[document.querySelectorAll('.mlsvg .mlpad').length, document.querySelectorAll('.mlsvg .mlknob').length, document.querySelectorAll('.mlsvg .mlbtn').length].join()") == '16,8,10')
+    # PD1 (owner 2026-12-04, "make it look like a SMC-PAD"): as the photos show it
+    check('as the photos: the case, knobs left, buttons right of the pads, the printed words', c.eval(f"(() => {{ const k1 = {el('k1')}.getBBox(), k7 = {el('k7')}.getBBox(), k8 = {el('k8')}.getBBox(), p1 = {el('pad1')}.getBBox(), p4 = {el('pad4')}.getBBox(), st = {el('stop')}.getBBox(); return !!document.querySelector('.mlsvg .mlplate rect') && document.querySelector('.mlsvg .mlplate text').textContent === 'SMC-PAD' && k1.y > k7.y && k8.x > k7.x && k8.x + k8.width < p1.x && st.x > p4.x + p4.width && document.querySelectorAll('.mlsvg [data-id=stop] rect[fill]').length === 2 }})()")
+          and texts('.mlcaption text') == ['RATE', 'SWING', 'TEMPO', 'LATCH'] and texts('.mlpad[data-id=pad16] .mlprint')[:2] == ['OCTAVE+', 'TAP TEMPO']
+          and texts('.mlbtn[data-id=repeat] tspan') == ['NOTE', 'REPEAT'] and texts('.mlbtn[data-id=shift] tspan') == ['SHIFT'], texts('.mlcaption text'))
+    check('pad 1 is bottom-left, pad 13 top-left, as the panel is printed', c.eval(f"(() => {{ const a = {el('pad1')}.getBBox(), b = {el('pad13')}.getBBox(), d = {el('pad4')}.getBBox(); return a.y > b.y && Math.abs(a.x - b.x) < 1 && d.x > a.x }})()"))
+    check('the pads show their notes, the knob the hub knows its value', texts('.mlpad[data-id=pad1] text')[:1] == ['36'] and texts('.mlknob[data-id=k1] text') == ['64'] and texts('.mlknob[data-id=k2] text') == ['2'])
+    check('the checklist starts at the sheet, as on the wall', count() == 'Try every pad, knob and button' and c.eval("document.querySelectorAll('.mldots i').length") == 29, count())
+    check('the pad lights say they are off', c.eval("document.querySelector('.mllights').textContent") == 'Pad lights: off')
+    check('it names the help: < and > together (PD8)', c.eval("document.querySelector('.mlhelp')?.textContent") == '< and > together: what each pad does here')
+    check('the log has the last messages, newest first, decoded and in hex', texts('.mllog li .mltext') == ['Pad 1 · note 36 · vel 90 · ch 10', 'Knob 1 · CC 30 = 64 · ch 1'] and texts('.mllog li code') == ['99 24 5A', 'B0 1E 40'], texts('.mllog li'))
+    check('where it is: its projector and its link', c.eval("document.querySelector('.mlwhere').textContent.includes('Left') && document.querySelector('.mlsub').textContent === 'Bluetooth · bank A'"), c.eval("document.querySelector('.mlwhere').textContent"))
+    if shots: c.shot(os.path.join(shots, 'desktop-midilive-open.png'))
+
+    # Live: a pad fills to its velocity and fades, a knob turns, a button lights while held.
+    midi('pad9', 'note_on', 44, 100, hexs='99 2C 64')
+    check('a pad hit fills it to its velocity, with the velocity on it', c.wait_for(f"{el('pad9')}.classList.contains('down') && getComputedStyle({el('pad9')}.querySelector('.mlfill')).opacity === '1'", 3)
+          and '100' in texts('.mlpad[data-id=pad9] text'))
+    check('the row colour of pads 9-12 is magenta', c.eval(f"{el('pad9')}.querySelector('.mlfill rect[fill]').getAttribute('fill')") == 'var(--a2)')
+    check('one of 29 tested', c.wait_for("document.querySelector('.mlcount').textContent === '1 of 29 tested'", 3), count())
+    midi('pad9', 'note_off', 44, 0, hexs='89 2C 00'); c.pump(.9)
+    check('released, it fades out', c.eval(f"!{el('pad9')}.classList.contains('down') && getComputedStyle({el('pad9')}.querySelector('.mlfill')).opacity === '0'"))
+    midi('k3', 'cc', 32, 110, ch=1, hexs='B0 20 6E')
+    check('a knob shows its value and its arc', c.wait_for(f"{el('k3')}.textContent.trim() === '110' && !!{el('k3')}.querySelector('.mlarc')", 3))
+    midi('play', 'cc', 27, 127, ch=1, hexs='B0 1B 7F')
+    check('a button lights while held', c.wait_for(f"{el('play')}.classList.contains('down')", 3))
+    midi('play', 'cc', 27, 0, ch=1, hexs='B0 1B 00')
+    check('and goes out when let go', c.wait_for(f"!{el('play')}.classList.contains('down')", 3))
+    midi(None, 'cc', 99, 1, ch=1, hexs='B0 63 01')
+    check('an unknown message is in the alert colour, counted', c.wait_for("document.querySelector('.mllog li.bad .mltext')?.textContent === 'Unknown · CC 99 = 1 · ch 1' && document.querySelector('.mlunknown')?.textContent === 'Unknown: 1'", 3), texts('.mllog li'))
+    midi('pad1', 'note_on', 52, 80, bank=1, hexs='99 34 50')
+    check('a bank B pad shows B, the bank button and the line too', c.wait_for(f"[...{el('pad1')}.querySelectorAll('text')].some(t => t.textContent === 'B') && {el('bank')}.textContent.trim() === 'B' && document.querySelector('.mlsub').textContent.endsWith('bank B')", 3)
+          and '52' in texts('.mlpad[data-id=pad1] text'))
+    midi('k8', 'cc', 37, 5, ch=1, addr='AA:00:00:00:00:99')
+    midi('k8', 'cc', 37, 5, ch=1, unit='u2')
+    check('another device, or the same address on another projector, changes nothing', c.eval(f"{el('k8')}.textContent.trim() === '8'"))
+    c.pump(.2)
+    check('the log keeps six lines', c.eval("document.querySelectorAll('.mllog li').length") == 6, texts('.mllog li'))
+    if shots:
+        midi('pad6', 'note_on', 41, 120, hexs='99 29 78'); midi('k5', 'cc', 34, 40, ch=1, hexs='B0 22 28'); c.pump(.15)
+        c.shot(os.path.join(shots, 'desktop-midilive.png'))
+        midi('pad6', 'note_off', 41, 0, hexs='89 29 00')
+    for e in mockunit.fresh_midi()['devices'][0]['layout']['elements']:
+        if e['type'] == 'none': continue
+        n = e['num'][0] if isinstance(e['num'], list) else e['num']
+        if e['kind'] == 'pad': midi(e['id'], 'note_on', n, 64); midi(e['id'], 'note_off', n, 0)
+        elif e['kind'] == 'button': midi(e['id'], 'cc', n, 127, ch=1); midi(e['id'], 'cc', n, 0, ch=1)
+        else: midi(e['id'], 'cc', n, 64, ch=1)
+    check('every element tried: all work', c.wait_for("document.querySelector('.mlcount').textContent === 'All 29 work' && document.querySelectorAll('.mldots i.on').length === 29", 4), count())
+    check('fits 1440 px: no sideways scroll', c.eval(no_hscroll))
+    # PD7: the lights' status follows the wall's (reloaded every 5 s), the reason in words
+    mockunit.Unit.midi['devices'][0]['led'] = {'status': 'unavailable', 'reason': 'no_answer'}
+    check('unavailable lights say why', c.wait_for("document.querySelector('.mllights').textContent === 'Pad lights: unavailable (the pad did not answer)'", 8),
+          c.eval("document.querySelector('.mllights').textContent"))
+    mockunit.Unit.midi['devices'][0]['led'] = {'status': 'on', 'reason': ''}
+    check('and say on once lit', c.wait_for("document.querySelector('.mllights').textContent === 'Pad lights: on'", 8))
+    mockunit.Unit.midi['devices'][0]['led'] = {'status': 'off', 'reason': 'setting'}
+    check('lights turned off in Settings say so', c.wait_for("document.querySelector('.mllights').textContent === 'Pad lights: off in Settings'", 8),
+          c.eval("document.querySelector('.mllights').textContent"))
+    mockunit.Unit.midi['devices'][0]['led'] = {'status': 'off', 'reason': ''}
+    check('and off again', c.wait_for("document.querySelector('.mllights').textContent === 'Pad lights: off'", 8))
+    if shots: c.pump(.8); c.shot(os.path.join(shots, 'desktop-midilive-all.png'))
+
+    # Show on the wall, and close it there.
+    c.eval("document.querySelector('.mlshow').click()")
+    check('Show on the wall opens Pad Live on its projector', c.wait_for("document.querySelector('.mlonwall')?.textContent === 'On the wall' && !!document.querySelector('.mlclose')", 5)
+          and bool(posted('/api/midi/live', addr=A)), [r[0] for r in mockunit.Unit.requests if 'midi' in r[0]])
+    if shots: c.shot(os.path.join(shots, 'desktop-midilive-wall.png'))
+    c.eval("document.querySelector('.mlclose').click()")
+    check('and closes it there', c.wait_for("!!document.querySelector('.mlshow')", 5) and bool(posted('/api/midi/live', open='0')))
+    close()
+
+    # The CN8 pill stays on the row; the sheet has Live view and Use as remote.
+    c.eval(f"dispatchEvent(new CustomEvent('polyorama-bluetooth', {{ detail: {{ unit: 'u1', data: {{ what: 'key', addr: '{A}', note: 36 }} }} }}))")
+    check('what it sends still shows on its row', c.wait_for(row('SMC-PAD') + ".querySelector('.connlive')?.textContent.trim() === 'C2'", 4), texts('.connlive'))
+    c.eval(row('SMC-PAD') + '.click()')
+    check('its sheet has Use as remote, on', c.wait_for("document.querySelector('[role=dialog] .mlremote [role=switch]')?.getAttribute('aria-checked') === 'true'", 5)
+          and c.eval("document.querySelector('[role=dialog] .mlremote .mlswitch span').textContent") == 'Use as remote')
+    if shots: c.shot(os.path.join(shots, 'desktop-midilive-device.png'))
+    c.eval("document.querySelector('[role=dialog] .mlremote [role=switch]').click()")
+    c.wait_for("document.querySelector('[role=dialog] .mlremote [role=switch]').getAttribute('aria-checked') === 'false'", 4); c.pump(.5)
+    check('turning it off is the projector\'s setting', c.wait_for("document.querySelector('[role=dialog] .mlremote [role=switch]').getAttribute('aria-checked') === 'false'", 4)
+          and bool(posted('/api/settings', midi_remote='false')) and mockunit.Unit.midi['midi_remote'] is False)
+    lights_sw = "document.querySelectorAll('[role=dialog] .mlremote [role=switch]')[1]"
+    check('an SMC-PAD\'s sheet has Pad lights, on', c.eval(f"{lights_sw}?.getAttribute('aria-checked')") == 'true'
+          and c.eval("document.querySelector('#mlpadlights')?.textContent") == 'Pad lights')
+    c.eval(f"{lights_sw}.click()")
+    check('turning the lights off is the projector\'s setting', c.wait_for(f"{lights_sw}.getAttribute('aria-checked') === 'false'", 4)
+          and bool(posted('/api/settings', pad_lights='false')) and mockunit.Unit.midi['pad_lights'] is False)
+    check('no Play sounds: Live view instead', c.eval("!document.querySelector('[role=dialog] .testdevice') && !!document.querySelector('[role=dialog] .liveview')"))
+    c.eval("document.querySelector('[role=dialog] .liveview').click()")
+    check('Live view in the sheet opens the live view', c.wait_for("!!document.querySelector('.mldialog .mlsvg') && document.querySelectorAll('[role=dialog]').length === 1", 5))
+    close()
+    c.eval(row('JBL') + '.click()')
+    c.wait_for("!!document.querySelector('[role=dialog] .connfield')", 5); c.pump(.4)
+    check('a speaker has no Use as remote', c.eval("!document.querySelector('[role=dialog] .mlremote') && !!document.querySelector('[role=dialog] .testdevice')"))
+    close()
+    check('no all-caps text', c.eval("[...document.querySelectorAll('.connpage *')].every(e => getComputedStyle(e).textTransform !== 'uppercase')"))
+
+    # A projector that knows nothing of the device yet: says what to do, then draws it once it plays.
+    mockunit.Unit.midi['devices'] = []
+    c.eval(row('SMC-PAD') + ".querySelector('.conntry').click()")
+    check('a device the projector has not heard says to play it', c.wait_for("document.querySelector('.mlwait')?.textContent === 'Play a key or turn a knob: it shows here'", 5))
+    mockunit.Unit.midi = mockunit.fresh_midi()
+    midi('pad2', 'note_on', 37, 70)
+    check('and draws it when it plays', c.wait_for("document.querySelectorAll('.mlsvg .mlpad').length === 16", 5))
+    close()
+
+    # A keyboard with no written profile: drawn from what it sent (keys, knobs above), as the wall does.
+    keys, ccs = [60, 62, 64, 65, 67, 69, 71, 72], [1, 74]
+    gen = {'id': 'midi:' + A, 'name': 'SMC-PAD', 'banks': ['A'], 'size': [80, 37], 'generic': True, 'surface': False,
+           'elements': [{'id': f'cc{n}', 'kind': 'knob', 'type': 'cc', 'ch': 0, 'num': n, 'x': i * 10 + 1, 'y': 1, 'w': 8, 'h': 8, 'label': f'CC {n}', 'slot': i, 'mode': 'absolute'} for i, n in enumerate(ccs)]
+                       + [{'id': f'n{n}', 'kind': 'key', 'type': 'note', 'ch': 0, 'num': n, 'x': i * 10 + 1, 'y': 12, 'w': 8, 'h': 24, 'label': '', 'slot': i} for i, n in enumerate(keys)]}
+    mockunit.Unit.midi['devices'][0].update(layout=gen, generic=True, values={}, touched=[])
+    mockunit.Unit.midi['log'] = []
+    c.eval(row('SMC-PAD') + ".querySelector('.conntry').click()")
+    c.wait_for("document.querySelectorAll('.mlsvg [data-id]').length === 10", 6)
+    midi('n64', 'note_on', 64, 100, ch=1); midi('cc74', 'cc', 74, 90, ch=1); midi(None, 'bend', -1, 9000, ch=1); c.pump(.2)
+    check('a keyboard: keys and knobs, side by side with the list below', c.eval("document.querySelector('.mlbody.wide') && document.querySelectorAll('.mlsvg .mlpad').length === 8")
+          and c.eval("document.querySelector('.mlcount').textContent") == '8 keys and 2 knobs so far' and c.eval("!document.querySelector('.mllights')"))
+    check('a keyboard\'s bend is no unknown', c.eval("!document.querySelector('.mlunknown') && document.querySelector('.mllog li .mltext').textContent === 'bend +808 · ch 1'"), texts('.mllog li .mltext'))
+    if shots: c.shot(os.path.join(shots, 'desktop-midilive-keys.png'))
+    close()
+    mockunit.Unit.midi = mockunit.fresh_midi()
+
+    # A phone.
+    setup()
+    c.open(base + '/#/settings/connections', 390, 844, True)
+    c.wait_for("document.querySelectorAll('.connrow.device').length === 5", 10)
+    c.eval(row('SMC-PAD') + ".querySelector('.conntry').click()")
+    c.wait_for("document.querySelectorAll('.mlsvg [data-id]').length === 34", 6); c.pump(.3)
+    midi('pad6', 'note_on', 41, 120, hexs='99 29 78'); midi('k5', 'cc', 34, 40, ch=1, hexs='B0 22 28'); midi(None, 'cc', 99, 1, ch=1, hexs='B0 63 01'); c.pump(.2)
+    check('390px: fits the viewport, no sideways scroll', c.eval(no_hscroll), c.eval("document.documentElement.scrollWidth"))
+    check('390px: the drawing uses the width and keeps its shape', c.eval("(() => { const r = document.querySelector('.mlsvg').getBoundingClientRect(); return r.width >= 300 && r.width <= 390 && Math.abs(r.width / r.height - 157 / 102) < 0.05 })()"),
+          c.eval("JSON.stringify(document.querySelector('.mlsvg').getBoundingClientRect())"))
+    check('390px: Show on the wall is at least 44px', c.eval("document.querySelector('.mlshow').getBoundingClientRect().height >= 44"))
+    if shots: c.shot(os.path.join(shots, 'phone-midilive.png'))
+    c.eval("document.querySelector('[role=dialog]').scrollTop = 9999"); c.pump(.3)
+    if shots: c.shot(os.path.join(shots, 'phone-midilive-log.png'))
+    close()
+    c.eval(row('SMC-PAD') + '.click()'); c.wait_for("!!document.querySelector('[role=dialog] .mlremote')", 5); c.pump(.3)
+    check('390px: the device sheet with Use as remote fits', c.eval(no_hscroll))
+    if shots: c.shot(os.path.join(shots, 'phone-midilive-device.png'))
+    close()
+    mockunit.Unit.conn = mockunit.fresh_conn(); mockunit.Unit.midi = mockunit.fresh_midi()
     return fails
 
 
@@ -840,7 +1038,7 @@ def storage_tests(c, base):
 
 
 def setup_tests(c, base, shots=None):
-    import json
+    import json, re
     failures = 0
     def check(label, result):
         nonlocal failures
@@ -955,6 +1153,58 @@ def setup_tests(c, base, shots=None):
     return failures
 
 
+def help_tests(c, base, shots=None):
+    """How to play (SMC-PAD plan PD8): a page per thing to play, each with its lesson's lines per input, the pad's
+    cheat sheet for every mode (the wall's own views), "Start the lesson on the wall", the lessons list; the Library's
+    VMS-1 and synth doors link to it. Nothing posts but the button."""
+    fails = 0
+
+    def check(name, ok, detail=''):
+        nonlocal fails
+        print(('ok  ' if ok else 'FAIL') + ' HELP    ' + name + (' — ' + str(detail) if detail else ''))
+        fails += not ok
+
+    def posted(path):
+        return [r[0] for r in mockunit.Unit.requests if r[0].split('?')[0].endswith(path)]
+    texts = lambda sel: c.eval(f"[...document.querySelectorAll('{sel}')].map(e => e.textContent.trim())")
+    no_hscroll = "document.documentElement.scrollWidth <= innerWidth"
+    UP = re.search(r'<string name="pad_r_up">([^<]*)<', open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'main', 'res', 'values', 'strings.xml')).read()).group(1)
+
+    for (w, h, tag) in ((1440, 900, 'desktop'), (390, 844, 'phone')):
+        mockunit.Unit.tutorial = mockunit.fresh_tutorial(); mockunit.Unit.requests.clear()
+        c.open(base + '/#/library/help?topic=menu', w, h)
+        check(f'{tag}: the menu page shows its lesson', c.wait_for("!!document.querySelector('[data-lesson=menu] .helpsteps li')", 10))
+        check(f'{tag}: done lessons have their check', c.eval("!!document.querySelector('[data-lesson=menu] .helpdone')"))
+        steps = texts('[data-lesson=menu] .helpsteps li')
+        check(f'{tag}: the remote\'s lines, in words (7 with walls)', len(steps) == 7 and all(not x.startswith('tut_') for x in steps), steps)
+        c.eval("[...document.querySelectorAll('[data-lesson=menu] .filterchip')].find(b => b.textContent.includes('SMC-PAD')).click()")
+        check(f'{tag}: the pad\'s own lines', c.wait_for("[...document.querySelectorAll('[data-lesson=menu] .helpsteps li')].some(e => /pad/i.test(e.textContent))", 4), texts('[data-lesson=menu] .helpsteps li'))
+        check(f'{tag}: the remote and DualShock keys', len(texts('.helpkeys p')) == 2)
+        check(f'{tag}: nothing was posted by looking', not posted('/api/tutorial/start'), posted('/api/tutorial/start'))
+        if shots: c.shot(os.path.join(shots, f'help-{tag}-menu.png'))
+        c.open(base + '/#/library/help?topic=pad', w, h)
+        check(f'{tag}: the pad\'s help is named (< and > together)', c.wait_for("document.querySelector('.helppadhelp')?.textContent === '< and > together: what each pad does here'", 10))
+        check(f'{tag}: the pad remote\'s cheat sheet: 16 pads, Up on pad 14', c.wait_for("document.querySelectorAll('.helpsheet .helppad').length === 16", 10)
+              and texts('.helpsheet .helppad')[1] == UP and 'pad_r_' not in ' '.join(texts('.helpsheet')), texts('.helpsheet .helppad'))
+        c.open(base + '/#/library/help?topic=vms', w, h)
+        check(f'{tag}: VMS-1: both lessons, every mode\'s sheet', c.wait_for("document.querySelectorAll('.helplesson').length === 2 && document.querySelectorAll('.helpsheet').length === 5", 10),
+              (len(texts('.helplesson')), len(texts('.helpsheet'))))
+        check(f'{tag}: a lesson left halfway shows where', 'Step 3' in ' '.join(texts('.helplist li')) or 'Pasul 3' in ' '.join(texts('.helplist li')), texts('.helplist li'))
+        check(f'{tag}: no sideways scroll', c.eval(no_hscroll))
+        if shots: c.shot(os.path.join(shots, f'help-{tag}-vms.png'))
+        if shots: c.eval("document.querySelector('.helpsheets').scrollIntoView()"); time.sleep(0.3); c.shot(os.path.join(shots, f'help-{tag}-vms-sheets.png'))
+        c.eval("document.querySelector('[data-lesson=vms_first_beat] .helpstart').click()")
+        got = c.wait_for("document.querySelector('.toast') && document.querySelector('.toast').textContent", 5)
+        sent = posted('/api/tutorial/start')
+        check(f'{tag}: Start the lesson on the wall opens VMS-1 there and starts it', len(sent) == 1 and 'id=vms_first_beat' in sent[0] and 'open=1' in sent[0], (sent, got))
+        c.open(base + '/#/library/help?topic=synth', w, h)
+        check(f'{tag}: the synth: its lesson (pad only) and four modes', c.wait_for("document.querySelectorAll('.helpsheet').length === 4 && !!document.querySelector('[data-lesson=synth_first_song]')", 10)
+              and not c.eval("document.querySelector('[data-lesson=synth_first_song] .filterchip')"))
+    c.open(base + '/#/library/instruments', 1440, 900)
+    check('the synth\'s door links to its page', c.wait_for("document.querySelector('.helplink')?.getAttribute('href') === '#/library/help?topic=synth'", 8))
+    return fails
+
+
 def main():
     args = sys.argv[1:]
     shots = args[args.index('--shots') + 1] if '--shots' in args else None
@@ -972,6 +1222,14 @@ def main():
         media_only = '--media-flows' in args or storage_only
         workspace_only = '--workspace-flows' in args or media_only
         apps_only = '--apps-flows' in args
+        if '--help-flows' in args:
+            fails = help_tests(c, base, shots)
+            print('FAILED' if fails else 'all passed', f'({fails} failures)' if fails else '')
+            sys.exit(1 if fails else 0)
+        if '--midilive-flows' in args:
+            fails = midilive_tests(c, base, shots)
+            print('FAILED' if fails else 'all passed', f'({fails} failures)' if fails else '')
+            sys.exit(1 if fails else 0)
         if apps_only or '--connections-flows' in args:
             fails = apps_tests(c, base, shots) if apps_only else connections_tests(c, base, shots)
             print('FAILED' if fails else 'all passed', f'({fails} failures)' if fails else '')
@@ -996,6 +1254,8 @@ def main():
             fails += workspace_tests(c, base, shots)
             fails += apps_tests(c, base, shots)
             fails += connections_tests(c, base, shots)
+            fails += midilive_tests(c, base, shots)
+            fails += help_tests(c, base, shots)
         if not only and not (workspace_only and not media_only):
             fails += setup_tests(c, base, shots) if setup_only else storage_tests(c, base) if storage_only else media_tests(c, base, shots)
         if not only and not workspace_only:

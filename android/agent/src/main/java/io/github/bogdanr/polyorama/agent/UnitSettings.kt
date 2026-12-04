@@ -148,6 +148,12 @@ class UnitSettings(private val svc: AgentService) {
         "room_detect" -> svc.room.detect.toString()
         "volume_trim" -> io.github.bogdanr.polyorama.agent.audio.Volume.trim(svc).toString()
         "net_diag_corner" -> agent.getString("net_diag_corner", null) ?: "tr"
+        // SMC-PAD plan: a pad with a profile drives the menu when nothing musical is in front (PD2)
+        "midi_remote" -> agent.getString("midi_remote", null) ?: "true"
+        // SMC-PAD plan PD7: the pad's own lights
+        "pad_lights" -> agent.getString("pad_lights", null) ?: "true"
+        // SMC-PAD plan PD8: lesson offers and tips on this wall
+        "tips" -> agent.getString("tips", null) ?: "true"
         in ColourMatch.KEYS -> ColourMatch.value(svc, key)
         in KinectBridge.KEYS -> svc.kinect.value(key)
         else -> SettingsRegistry.PICTURE_PQ[key]?.let { id -> runCatching { TvSystem.getPq(id).toString() }.getOrNull() }
@@ -204,7 +210,24 @@ class UnitSettings(private val svc: AgentService) {
     )
 
     /** `GET /api/settings`: schema + effective value + source of every setting (adult ones only while unlocked). */
-    fun json(): Json.Obj = Json.obj(
+    /**
+     * `GET /api/settings`. Each value is read once per answer (the list and the tree both carry it;
+     * picture values are binder calls to the TV service) and the words come from [string]'s cache
+     * (web load plan WL1: 0.7-1.3 s on a HY300 before).
+     */
+    fun json(): Json.Obj {
+        val memo = HashMap<String, String?>()
+        val value = { k: String ->
+            if (memo.containsKey(k)) memo[k] else {
+                val t0 = System.nanoTime()
+                effective(k).also { memo[k] = it; slow("value $k", t0) }
+            }
+        }
+        val t0 = System.nanoTime()
+        val tree = tree(value).also { slow("tree", t0) }
+        val t1 = System.nanoTime()
+        val ks = keystone().also { slow("keystone", t1) }
+        return Json.obj(
         "unit_id" to svc.store.unitId,
         "cluster_id" to svc.store.identity.clusterId,
         "settings" to SettingsRegistry.all.filter { it.group != SettingsRegistry.ADULT_GROUP || adultOpen() }.map { d ->
@@ -215,7 +238,7 @@ class UnitSettings(private val svc: AgentService) {
                 "max" to (if (d.type == SettingDef.Type.INT || d.type == SettingDef.Type.TEXT) d.max else null),
                 "note" to d.note,
                 "step" to (if (d.type == SettingDef.Type.INT && d.step != 1) d.step else null),
-                "value" to effective(d.key),
+                "value" to value(d.key),
                 "cluster_value" to (if (d.scope == SettingScope.INHERIT) svc.store.effectiveCluster(d.key) else null),
                 "source" to source(d),
                 "category" to d.category, "section" to d.section, "order" to d.order,
@@ -225,11 +248,18 @@ class UnitSettings(private val svc: AgentService) {
         // The information architecture (settings-ia plan v1): categories → sections → rows, with
         // action rows (identify, calibrate, logs, …) in place. The phone, the web UI and the wall's
         // own Settings all render this one payload, so the three screens cannot drift apart.
-        "tree" to tree(),
-        "keystone" to keystone(),
-    )
+        "tree" to tree,
+        "keystone" to ks,
+        )
+    }
 
-    private fun tree(): List<Json.Obj> = SettingsRegistry.layout().map { c ->
+    /** A part of the answer that took long, for `GET /api/perf` (kind `settings`). */
+    private fun slow(what: String, t0: Long) {
+        val ms = (System.nanoTime() - t0) / 1e6
+        if (ms >= 15) Perf.add("settings", what, ms)
+    }
+
+    private fun tree(value: (String) -> String?): List<Json.Obj> = SettingsRegistry.layout().map { c ->
         Json.obj(
             "id" to c.id,
             "label" to SettingsRegistry.Category.label[c.id],
@@ -242,7 +272,7 @@ class UnitSettings(private val svc: AgentService) {
                     "hint" to (string("sec_hint_${s.id}") ?: SettingsRegistry.Section.hint[s.id]),
                     "rows" to s.rows.map { row ->
                         when (row) {
-                            is SettingDef -> settingRow(row)
+                            is SettingDef -> settingRow(row, value)
                             is ToolDef -> Json.obj(
                                 "kind" to "tool", "id" to row.id, "title" to row.title,
                                 "action" to row.action, "unit" to row.unit, "order" to row.order,
@@ -255,7 +285,7 @@ class UnitSettings(private val svc: AgentService) {
         )
     }
 
-    private fun settingRow(d: SettingDef): Json.Obj = Json.obj(
+    private fun settingRow(d: SettingDef, value: (String) -> String?): Json.Obj = Json.obj(
         "kind" to "setting", "id" to d.key, "key" to d.key,
         "title" to title(d.key),
         "scope" to d.scope.name.lowercase(), "type" to d.type.name.lowercase(),
@@ -269,15 +299,22 @@ class UnitSettings(private val svc: AgentService) {
         // for the web UI's own i18n table.
         "note_text" to d.note?.let(::string),
         "option_labels" to d.options.takeIf { it.isNotEmpty() }?.let { o -> Json.obj(o.map { it to optionLabel(d.key, it) }) },
-        "value" to effective(d.key),
+        "value" to value(d.key),
         "cluster_value" to (if (d.scope == SettingScope.INHERIT) svc.store.effectiveCluster(d.key) else null),
         "source" to source(d),
     )
 
     // ---- Words ----------------------------------------------------------------------------------
 
-    private fun string(name: String): String? =
-        svc.resources.getIdentifier(name, "string", svc.packageName).takeIf { it != 0 }?.let { svc.getString(it) }
+    /** Words by resource name, per language: `getIdentifier` is a slow lookup and one answer made hundreds. */
+    private val words = java.util.concurrent.ConcurrentHashMap<String, java.util.Optional<String>>()
+
+    private fun string(name: String): String? {
+        val lang = svc.resources.configuration.locales[0].toLanguageTag()
+        return words.getOrPut("$lang|$name") {
+            java.util.Optional.ofNullable(svc.resources.getIdentifier(name, "string", svc.packageName).takeIf { it != 0 }?.let { svc.getString(it) })
+        }.orElse(null)
+    }
 
     /** The registry's short title, else the wall's `cs_<key>` string, else the key in words. */
     private fun title(key: String): String =
@@ -424,6 +461,9 @@ class UnitSettings(private val svc: AgentService) {
                 "room_detect" -> svc.room.detect = v == "true"
                 "volume_trim" -> io.github.bogdanr.polyorama.agent.audio.Volume.setTrim(svc, v.toInt())
                 "net_diag_corner" -> { agent.edit().putString("net_diag_corner", v).apply(); svc.netOrNull?.settingsChanged() }
+                "midi_remote" -> agent.edit().putString("midi_remote", v).apply()
+                "pad_lights" -> agent.edit().putString("pad_lights", v).apply()
+                "tips" -> agent.edit().putString("tips", v).apply()
                 in ColourMatch.KEYS -> ColourMatch.set(svc, k, v.toInt())?.let { return it }
                 in KinectBridge.KEYS -> svc.kinect.apply(k, v)?.let { return it }
                 else -> {
@@ -469,7 +509,8 @@ class UnitSettings(private val svc: AgentService) {
     }
 
     /** One manual focus step: `up`, `held` = the press-and-hold repeat. [FocusMotor.END] = no further that way. */
-    fun focus(up: Boolean, held: Boolean): String? = FocusMotor.focus(up, held)
+    fun focus(up: Boolean, held: Boolean, coarse: Boolean = false): String? =
+        if (coarse) FocusMotor.focusMany(up, held, FocusMotor.COARSE) else FocusMotor.focus(up, held)
 
     /** Name or wall changed: member entry, zeroconf and the launcher follow. */
     private fun afterIdentity() {

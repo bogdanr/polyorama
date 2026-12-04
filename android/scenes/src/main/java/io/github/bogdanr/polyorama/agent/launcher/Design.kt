@@ -147,7 +147,11 @@ enum class Icon {
     // Archaeology (plan archeology v1): an amphora (web icons.js, same geometry).
     AMPHORA,
     // The entity (plan entity-v1): its open ring and the droplet coming to close it (web icons.js).
-    ENTITY;
+    ENTITY,
+    // ChromaDepth (owner 2026-12-04: "a propper icon"): a beam into a prism, fanning out (web icons.js).
+    PRISM,
+    // Anaglyph (the same day): a pair of 3D glasses, the left lens hatched (web icons.js).
+    ANAGLYPH;
 
     fun draw(c: Canvas, r: RectF, paint: Paint) {
         val s = r.width() / 100f
@@ -326,6 +330,25 @@ enum class Icon {
             ENTITY -> {
                 c.drawArc(RectF(18f, 18f, 82f, 82f), -30f, 300f, false, p)
                 c.drawCircle(70f, 15.4f, 5f, p)
+            }
+            PRISM -> {
+                path.moveTo(42f, 20f); path.lineTo(72f, 76f); path.lineTo(12f, 76f); path.close()
+                c.drawPath(path, p)
+                c.drawLine(4f, 58f, 27f, 48f, p)
+                c.drawLine(27f, 48f, 59f, 52f, p)
+                c.drawLine(59f, 52f, 96f, 30f, p)
+                c.drawLine(59f, 52f, 96f, 52f, p)
+                c.drawLine(59f, 52f, 96f, 74f, p)
+            }
+            ANAGLYPH -> {
+                c.drawRoundRect(RectF(10f, 36f, 44f, 64f), 10f, 10f, p)
+                c.drawRoundRect(RectF(56f, 36f, 90f, 64f), 10f, 10f, p)
+                path.moveTo(44f, 46f); path.quadTo(50f, 38f, 56f, 46f)
+                c.drawPath(path, p)
+                c.drawLine(10f, 42f, 4f, 30f, p)
+                c.drawLine(90f, 42f, 96f, 30f, p)
+                c.drawLine(18f, 58f, 34f, 42f, p)
+                c.drawLine(26f, 60f, 38f, 48f, p)
             }
             AMPHORA -> {
                 c.drawLine(37f, 9f, 63f, 9f, p)

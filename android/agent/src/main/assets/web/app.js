@@ -5,29 +5,44 @@
 // System), hash routes `#/<section>/<page>`, the header and the event stream. Each page is its
 // own module under app/, loaded the first time it is opened.
 import { html, render, useState, useEffect, useRef, useCallback } from './vendor/preact-htm.js'
-import { t, pickLang, setLang, setStr, LANG } from './app/core/i18n.js'
-import { api, on, q, post, session, setSession, setSelf, setOnUnauthorized, SELF, authHeaders, setApiContext } from './app/core/api.js'
+import { t, pickLang, setLang, setStr, LANG, STR } from './app/core/i18n.js'
+import { api, on, q, post, session, setSession, setSelf, setOnUnauthorized, SELF, authHeaders, setApiContext, setUnitsOff, setUnitNames, isCalm } from './app/core/api.js'
 import { isOffline, drafts, applyDraft, discardDraft, forgetRestricted } from './app/core/offline.js'
 import { Icon, Bars, accentVar, setWallColors } from './app/core/ui.js'
 import { Login } from './app/shell/login.js'
-import { normHistory } from './app/system/status.js'
-import { loadColls } from './app/library/photos.js'
-import { loadArts } from './app/library/art.js'
-import { kinectShown } from './app/room/sensors.js'
 import { AdultButton, loadAdult } from './app/core/adult.js'
+// Only the shell and the open page are loaded (web load plan WL3): each page's module comes with its
+// own imports, preloaded together (preloadPage below; the first page by index.html's inline script).
+const kinectShown = k => !!k?.present
 
 // ---- Routes ------------------------------------------------------------------------------------
 // One entry per page: [id, icon, label key, module, export, extra props]. `kinect: true` pages only
 // show when some member has a Kinect.
 
 import { SECTIONS, LEGACY, HOME, parseRoute } from './app/shell/routes.js'
-import { NowPlaying } from './app/now/home.js'
 import { Dialog } from './app/core/ui.js'
 export const go = path => { location.hash = '#/' + path }
 const OFFLINE_OK = ['room/plan', 'room/setup', 'studio/workspace', 'studio/organize', 'library/browse', 'library/scenes', 'library/art', 'library/shows', 'library/light', 'library/music', 'library/instruments', 'settings/developer']
 
-// Page modules, loaded on first visit and kept.
-const MODS = {}
+// Page modules, loaded on first visit and kept. The build's module graph (index.html, `window.POLY_DEPS`:
+// module -> its static imports) lets every module of a page be asked for at once, not one import
+// level after the other (a round trip each over a 2.4 GHz link).
+const MODS = {}, PRELOADED = new Set()
+function preloadPage(file) {
+  const deps = window.POLY_DEPS
+  if (!deps || !file) return
+  const want = ['app/' + file], seen = new Set()
+  while (want.length) {
+    const f = want.pop()
+    if (seen.has(f)) continue
+    seen.add(f); want.push(...(deps[f] || []))
+  }
+  for (const f of seen) {
+    if (PRELOADED.has(f)) continue
+    PRELOADED.add(f)
+    const l = document.createElement('link'); l.rel = 'modulepreload'; l.href = f; document.head.appendChild(l)
+  }
+}
 function usePageModule(file) {
   const [mod, setMod] = useState(MODS[file] || null)
   const [err, setErr] = useState(null)
@@ -36,6 +51,7 @@ function usePageModule(file) {
     if (MODS[file]) { setMod(MODS[file]); return }
     setMod(null); setErr(null)
     let dead = false
+    preloadPage(file)
     import('./app/' + file).then(m => { MODS[file] = m; if (!dead) setMod(m) }).catch(e => { console.error(e); if (!dead) setErr(e) })
     return () => { dead = true }
   }, [file])
@@ -51,6 +67,14 @@ function Page({ route, props }) {
   const C = mod[name]
   const { kinect, titleKey, wide, ...rest } = extra
   return html`<${C} key=${route.path + ":" + props.roomId} ...${props} ...${rest} title=${titleKey ? t(titleKey) : undefined} query=${route.query} />`
+}
+
+/** One language's words; a server too old for that has only i18n.json (both). */
+async function loadWords(lang) {
+  for (const f of ['i18n-' + lang + '.json', 'i18n.json']) {
+    try { const r = await fetch(f); if (r.ok) return await r.json() } catch (e) { /* keys as text */ }
+  }
+  return null
 }
 
 // ---- Offline: what you see, and what waits for a projector (core/offline.js) ---------------------
@@ -92,7 +116,8 @@ function App() {
   const [route, setRoute] = useState(parseRoute)
   const [info, setInfo] = useState(null)
   const [cluster, setCluster0] = useState(null)
-  const setCluster = c => { if (c) setWallColors(c.colors); setCluster0(c) }
+  // The walls the cluster sees as off: calls to them are answered here at once (core/api.js).
+  const setCluster = c => { if (c) { setWallColors(c.colors); setUnitsOff((c.walls || []).filter(w => !w.online).map(w => w.unit_id)); setUnitNames(c.walls) } setCluster0(c) }
   const [rooms, setRooms] = useState(null)
   const [selectedRoom, setSelectedRoom] = useState(() => sessionStorage.getItem('polyorama.room') || '')
   const [moreOpen, setMoreOpen] = useState(false)
@@ -164,21 +189,33 @@ function App() {
 
 
   const toast = useCallback((msg, err = false) => {
+    // A wall that is off is a state, not an error: said calmly (its pill already reads "off").
+    if (err && isCalm(msg)) err = false
     clearTimeout(toastTimer.current)
     setToast({ msg, err })
     toastTimer.current = setTimeout(() => setToast(null), err ? 7000 : 3500)
   }, [])
 
-  // The page speaks the walls' language; "auto" there = this browser's language.
+  // The page speaks the walls' language; "auto" there = this browser's language. Its words come one
+  // language at a time (i18n-<lang>.json); another language is fetched when the walls switch to it.
   setLang(pickLang(launcher?.lang))
   document.documentElement.lang = LANG
+  const [, setWords] = useState(0)
+  useEffect(() => {
+    try { localStorage.setItem('polyorama.lang.seen', LANG) } catch (e) { /* private mode */ }
+    if (!ready || STR[LANG]) return
+    loadWords(LANG).then(w => { if (w) { setStr({ ...STR, ...w }); setWords(n => n + 1) } })
+  }, [LANG, ready])
 
   const reload = useCallback(async () => {
     const safe = p => p.catch(e => { console.warn(e); return null })
-    const [i, c, a, p, r] = await Promise.all([api('/api/info'), safe(api('/api/cluster')), safe(api('/api/actions')), safe(api('/api/presets')), safe(api('/api/rooms'))])
-    setInfo(i); if (c) setCluster(c); if (a) setActions(a); if (p) setPresets(p); if (r) setRooms(r)
-    loadColls().catch(() => {}) // collection names for the gallery's scene options
-    loadArts().catch(() => {}) // and the art collections' titles
+    // The scene list and the presets come when they come: the page does not wait for them (the
+    // actions are the slowest answer of the boot).
+    safe(api('/api/actions')).then(a => { if (a) setActions(a) })
+    safe(api('/api/presets')).then(p => { if (p) setPresets(p) })
+    const [i, c, r] = await Promise.all([api('/api/info'), safe(api('/api/cluster')), safe(api('/api/rooms'))])
+    setInfo(i); if (c) setCluster(c); if (r) setRooms(r)
+    // The gallery's collection names come with the pages that label scene options (core/names.js).
     loadAdult().catch(() => {}) // the 18+ lock (adult lock plan v3)
     setSelf(i?.unit_id)
     // A stored choice that left the cluster: back to this unit.
@@ -189,6 +226,8 @@ function App() {
   // Per-unit data of the selected projector (through the relay when it isn't this one).
   const loadUnit = useCallback(async () => {
     const u = unitRef.current
+    // A wall that is off has nothing to say: its pill reads "off", the page keeps what it had.
+    if (u && clusterRef.current?.walls?.some(w => w.unit_id === u && !w.online)) return
     const [l, tl] = await Promise.all([api(on(u, '/api/launcher')).catch(() => null), api(on(u, '/api/telemetry')).catch(() => null)])
     if (u !== unitRef.current) return
     setLauncher(l); setTele(tl)
@@ -198,7 +237,7 @@ function App() {
   // relay. A member that doesn't answer keeps what it had (its lines end where it went away).
   const loadStatus = useCallback(async () => {
     if (document.hidden) return
-    const st = await api('/api/cluster/state').catch(() => null)
+    const [st, { normHistory }] = await Promise.all([api('/api/cluster/state').catch(() => null), import('./app/system/status.js')])
     if (!st) return
     const ms = st.members || []
     setTeles(m => { const o = { ...m }; for (const x of ms) if (x.telemetry) o[x.unit_id] = x.telemetry; return o })
@@ -230,7 +269,8 @@ function App() {
   useEffect(() => {
     setOnUnauthorized(() => { setSession(''); setNeedLogin(true) })
     ;(async () => {
-      try { setStr(await (await fetch('i18n.json')).json()) } catch (e) { /* keys as text */ }
+      const w = await loadWords(window.POLY_LANG || pickLang())
+      if (w) setStr(w)
       const i = await api('/api/info').catch(() => null)
       if (i?.auth?.pin_set) {
         const ok = session && await api('/api/auth').then(() => true).catch(() => false)
@@ -244,40 +284,81 @@ function App() {
   }, [])
 
   // Live: one cluster-wide event stream ({unit_id, data}); reconnects by itself (retry: 5000).
+  // Only the event types this page uses come (`only=`): `net` on Room › Monitor only, `kinect` in the
+  // Room section only (web load plan WL2: 11.5 KB/s, mostly `net` and `kinect` nobody here read).
+  // The stream first replays every wall's state, then says `ready`: a replayed event updates what is
+  // shown but reloads nothing (it used to reload the shell, Settings and Connections on each connect).
+  const wantNet = route.path === 'room/monitor', wantKinect = route.sec.id === 'room'
   useEffect(() => {
     if (!ready || needLogin) return
-    const es = new EventSource('/api/events?' + q({ scope: 'cluster', token: session }))
-    es.onopen = () => setLive(true)
-    es.onerror = () => setLive(false)
     const mine = u => u === (unitRef.current || SELF)
-    const ev = (name, f) => es.addEventListener(name, e => { try { const m = JSON.parse(e.data); f(m.data, m.unit_id) } catch (x) { console.warn(x) } })
+    let primed = false, opened = false, primeTimer = 0
+    // What a change can have changed, fetched together a moment later (not the whole shell).
+    const want = new Set()
     let pending = 0
-    const soon = () => { clearTimeout(pending); pending = setTimeout(() => reload().catch(() => {}), 600) }
-    ev('telemetry', (d, u) => { if (mine(u)) setTele(d); setTeles(m => ({ ...m, [u]: d })) })
-    ev('launcher', (d, u) => { if (mine(u)) setLauncher(d); soon() })
-    ev('presets', d => setPresets(d))
-    ev('settings', () => { dispatchEvent(new Event('polyorama-settings')); soon() })
-    ev('room', () => dispatchEvent(new Event('polyorama-room')))
-    ev('kinect', (d, u) => setKinects(m => ({ ...m, [u]: d })))
-    ev('pong', (d, u) => dispatchEvent(new CustomEvent('polyorama-pong', { detail: { data: d, unit: u } })))
-    ev('net', (d, u) => setNets(m => ({ ...m, [u]: d })))
-    ev('bluetooth', (d, u) => dispatchEvent(new CustomEvent('polyorama-bluetooth', { detail: { data: d, unit: u } })))
-    // A projector asked a service again (Connections): its state may have changed.
-    ev('connections', () => dispatchEvent(new Event('polyorama-connections')))
-    ev('net_incident', () => dispatchEvent(new Event('polyorama-net-incident')))
-    ev('mood_session', d => dispatchEvent(new CustomEvent('polyorama-mood-session', { detail: d })))
-    // 18+ locked, unlocked or a label changed: the lists change (adult lock plan v3).
-    ev('adult', () => { forgetRestricted(); setActions(null); loadAdult().catch(() => {}); dispatchEvent(new Event('polyorama-adult')); soon() })
-    // A clip's shared edit changed (room video library): the video page and an open editor follow.
-    ev('video', d => dispatchEvent(new CustomEvent('polyorama-video', { detail: d })))
-    for (const n of ['power', 'guard', 'action', 'status', 'member', 'members']) ev(n, soon)
-    ev('alarm', (a, u) => {
-      const w = (clusterRef.current?.walls || []).find(x => x.unit_id === u)
-      if (a.level && a.level !== 'ok') toast(`${w?.name || u}: ${t('web_alarm')}: ${a.level}`, true)
-    })
-    const clus = setInterval(() => api('/api/cluster').then(setCluster).catch(() => {}), 20_000)
-    return () => { es.close(); clearInterval(clus); clearTimeout(pending) }
-  }, [ready, needLogin])
+    const run = () => {
+      const w = new Set(want); want.clear()
+      if (w.has('info')) api('/api/info').then(i => { setInfo(i); setSelf(i?.unit_id) }).catch(() => {})
+      if (w.has('cluster')) api('/api/cluster').then(setCluster).catch(() => {})
+      if (w.has('actions')) api('/api/actions').then(setActions).catch(() => {})
+      if (w.has('presets')) api('/api/presets').then(setPresets).catch(() => {})
+      if (w.has('rooms')) api('/api/rooms').then(setRooms).catch(() => {})
+    }
+    const soon = (...what) => { if (!primed) return; for (const x of what) want.add(x); clearTimeout(pending); pending = setTimeout(run, 600) }
+    const say = (name, detail) => { if (primed) dispatchEvent(detail === undefined ? new Event(name) : new CustomEvent(name, { detail })) }
+    // Settings that change nothing in the lists the shell keeps (a wall's own picture, volume, pad).
+    const UNIT_ONLY = ['volume', 'keystone', 'auto_keystone', 'pad_lights', 'midi_remote', 'tips', 'net_diag_corner']
+    const on = {
+      telemetry: (d, u) => { if (mine(u)) setTele(d); setTeles(m => ({ ...m, [u]: d })) },
+      launcher: (d, u) => { if (mine(u)) setLauncher(d); soon('cluster') },
+      presets: d => setPresets(d),
+      settings: (d, u) => {
+        say('polyorama-settings', { unit: u, keys: d?.keys || [], scope: d?.scope })
+        const keys = d?.keys || []
+        soon(...(d?.scope === 'cluster' && keys.some(k => !UNIT_ONLY.includes(k)) ? ['cluster', 'actions', 'presets'] : ['cluster']))
+      },
+      room: () => say('polyorama-room'),
+      kinect: (d, u) => setKinects(m => ({ ...m, [u]: d })),
+      pong: (d, u) => say('polyorama-pong', { data: d, unit: u }),
+      net: (d, u) => setNets(m => ({ ...m, [u]: d })),
+      bluetooth: (d, u) => say('polyorama-bluetooth', { data: d, unit: u }),
+      // A MIDI device sent something (SMC-PAD plan): the live view in Connections draws it.
+      midi: (d, u) => say('polyorama-midi', { data: d, unit: u }),
+      // A projector asked a service again (Connections): its state may have changed.
+      connections: (d, u) => say('polyorama-connections', { service: d?.service, unit: u }),
+      net_incident: () => say('polyorama-net-incident'),
+      mood_session: d => say('polyorama-mood-session', d),
+      // 18+ locked, unlocked or a label changed: the lists change (adult lock plan v3).
+      adult: () => { if (!primed) return; forgetRestricted(); setActions(null); loadAdult().catch(() => {}); say('polyorama-adult'); soon('actions') },
+      // A clip's shared edit changed (room video library): the video page and an open editor follow.
+      video: d => say('polyorama-video', d),
+      power: () => soon('cluster'), guard: () => soon('cluster'), action: () => soon('cluster', 'actions'), status: () => soon('cluster'),
+      // A wall came or went: calls to it are refused here at once while it is off (core/api.js).
+      member: d => { if (d?.unit_id) setUnitsOff(null, d.unit_id, !d.online); soon('cluster') },
+      members: () => soon('cluster', 'info', 'rooms'),
+      alarm: (a, u) => {
+        if (!primed) return
+        const w = (clusterRef.current?.walls || []).find(x => x.unit_id === u)
+        if (a.level && a.level !== 'ok') toast(`${w?.name || u}: ${t('web_alarm')}: ${a.level}`, true)
+      },
+    }
+    if (!wantNet) delete on.net
+    if (!wantKinect) delete on.kinect
+    const es = new EventSource('/api/events?' + q({ scope: 'cluster', only: Object.keys(on).join(','), token: session }))
+    es.onopen = () => {
+      setLive(true)
+      // A reconnect: what changed meanwhile was missed; the replay brings the state, this the lists.
+      if (opened) reload().catch(() => {})
+      opened = true; primed = false
+      clearTimeout(primeTimer); primeTimer = setTimeout(() => { primed = true }, 3000) // a wall too old to say `ready`
+    }
+    es.onerror = () => setLive(false)
+    es.addEventListener('ready', () => { clearTimeout(primeTimer); primed = true })
+    for (const [name, f] of Object.entries(on)) es.addEventListener(name, e => { try { const m = JSON.parse(e.data); f(m.data, m.unit_id) } catch (x) { console.warn(x) } })
+    // The walls' list (names, on/off) now and then, while the page is in view.
+    const clus = setInterval(() => { if (!document.hidden) api('/api/cluster').then(setCluster).catch(() => {}) }, 20_000)
+    return () => { es.close(); clearInterval(clus); clearTimeout(pending); clearTimeout(primeTimer) }
+  }, [ready, needLogin, wantNet, wantKinect])
 
   // Offline and back: the pages reload from the projectors, the drafts wait for "Apply".
   useEffect(() => {
@@ -312,6 +393,10 @@ function App() {
   if (route.path === 'room/plan') seenPlan.current = true
   if (route.path === 'studio/workspace') seenStudio.current = true
   const [planMod] = usePageModule(ready && seenPlan.current ? 'room/plan.js' : null)
+  // The now-playing bar under the Library pages (now/home.js), loaded with the first of them.
+  const wideNow = route.path === 'room/plan' || !!route.page[5]?.wide
+  const nowBar = !focus && !['home', 'room', 'remote', 'settings'].includes(route.sec.id) && !wideNow
+  const [homeMod] = usePageModule(ready && nowBar ? 'now/home.js' : null)
   const [setupMod, setupError] = usePageModule(ready && seenSetup.current ? 'room/setup.js' : null)
   const [studioMod] = usePageModule(ready && seenStudio.current ? 'library/moods.js' : null)
   const scrolls = useRef({})
@@ -390,7 +475,7 @@ function App() {
       ${route.path === 'room/setup' && !setupMod && html`<div class="muted">${setupError?.message || '…'}</div>`}
       ${!onStudio && route.path !== 'room/setup' && html`<${Page} route=${route} props=${props} />`}
     </main>
-    ${!focus && !['home', 'room', 'remote', 'settings'].includes(route.sec.id) && !wide && html`<${NowPlaying} unit=${cur} roomName=${roomName} toast=${toast} />`}
+    ${nowBar && homeMod && html`<${homeMod.NowPlaying} unit=${cur} roomName=${roomName} toast=${toast} />`}
     ${moreOpen && html`<${Dialog} title=${t('ux_more')} onClose=${() => setMoreOpen(false)}><div class="morelinks">${SECTIONS.slice(4).map(s => html`<a class="workspaceentry" href=${'#/' + s.id + '/' + s.pages[0][0]}><${Icon} name=${s.icon} size=${28} /><span>${t(s.label)}</span></a>`)}</div></${Dialog}>`}
     ${searchOpen && html`<${Dialog} title=${t('ux_tools_search')} onClose=${() => setSearchOpen(false)}>
       <input type="search" class="txt" aria-label=${t('ux_tools_search')} placeholder=${t('ux_tools_search')} value=${toolQuery} onInput=${e => setToolQuery(e.target.value)} />

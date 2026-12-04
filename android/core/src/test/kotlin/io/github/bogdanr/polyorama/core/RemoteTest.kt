@@ -210,7 +210,7 @@ class NavTest {
     }
 
     @Test
-    fun whileRunningLeftRightNeverChangeTheSceneAndUpDownChangeTheEnergy() {
+    fun whileRunningNoArrowChangesTheScene() {
         val amb = Nav.idle(home, 0)
         assertEquals(Overlay.AMBIENT to false, amb.overlay to amb.menu)
         // Owner 2026-11-11: the scene changes only from the menu; alone, Left/Right do nothing.
@@ -230,15 +230,40 @@ class NavTest {
         // Unwind (an app with the headband, not a scene) ends the Calm row
         assertEquals("relax", next("varmints"))
         assertEquals("relax", next("sun", -1))
-        val up = press(amb, Key.UP)
-        assertEquals(Effect.Start("sun"), up.effect)
-        assertEquals(discover, up.state.page)
-        // More energy past Discover: Play (Pong), then Party; Apps is never an energy step.
-        val moon = UiState(overlay = Overlay.SCENE, scene = "moon", menu = false).sanitized(layout)
-        assertEquals(Effect.Start(Catalog.INSTRUMENT), press(moon, Key.UP).effect)
-        // no Kinect: Pong, Stick Fight, Light painting and music are skipped, Constellation (no camera needed) is above
-        assertEquals(Effect.Start(Catalog.INSTRUMENT), press(moon, Key.UP, l = layout(off = setOf("pong", "fight", "paint", "music"))).effect)
-        assertEquals(Effect.Start("travellers"), press(moon, Key.DOWN).effect)
+        // Owner 2026-12-04: Up/Down are the scene's; they never start another mood's item (art, ghosts and the
+        // cemetery jumped to Discover). Alone or with several walls, held or not, nothing changes.
+        val all = listOf(0, 1, 2)
+        for (id in listOf("gallery", "ghosts", "cemetery", "moon", "sun", "jungle")) {
+            val running = UiState(overlay = Overlay.SCENE, scene = id, menu = false, target = 1).sanitized(layout)
+            for (k in listOf(Key.UP, Key.DOWN)) for (r in listOf(0, 1)) {
+                val alone = press(running, k, repeat = r)
+                assertFalse(alone.changed, "$id $k alone")
+                assertNull(alone.effect, "$id $k alone")
+                val room = press(running, k, repeat = r, writer = 1, live = all)
+                assertFalse(room.changed, "$id $k with three walls")
+                assertNull(room.effect, "$id $k with three walls")
+            }
+        }
+        for (k in listOf(Key.UP, Key.DOWN)) assertNull(press(amb, k).effect) // the empty room (Travellers)
+    }
+
+    @Test
+    fun upDownStepTheShapeInAnaglyphAndChromaDepth() {
+        // Owner 2026-12-04: "up/down should change the shape in Anaglyph and CromaDepth scenes".
+        for (def in listOf(io.github.bogdanr.polyorama.core.scene.Scenes.PRISM, io.github.bogdanr.polyorama.core.scene.Scenes.SOLIDS)) {
+            val i = def.index("shape")
+            val order = def.settings[i].order
+            fun at(k: Int) = UiState(overlay = Overlay.SCENE, scene = def.id, menu = false,
+                params = def.normalize(emptyList()).toMutableList().also { it[i] = order[k] }).sanitized(layout)
+            fun shapeOf(st: UiState) = def.normalize(st.params)[i]
+            assertEquals(order[1], shapeOf(press(at(0), Key.UP).state), "${def.id} up")
+            assertEquals(order[0], shapeOf(press(at(1), Key.DOWN).state), "${def.id} down")
+            // round: past the last shape, the first; before the first, the last
+            assertEquals(order[0], shapeOf(press(at(order.size - 1), Key.UP).state), "${def.id} wraps up")
+            assertEquals(order[order.size - 1], shapeOf(press(at(0), Key.DOWN).state), "${def.id} wraps down")
+            // held: nothing
+            assertFalse(press(at(0), Key.UP, repeat = 1).changed, "${def.id} held")
+        }
     }
 
     @Test
@@ -290,6 +315,36 @@ class NavTest {
         assertFalse(press(home, Key.UP).changed)
         assertEquals(0, press(home.copy(target = 2), Key.NEXT_WALL, writer = 2, live = all).state.target)
         assertEquals(2, press(home.copy(target = 0), Key.NEXT_WALL, writer = 0, live = listOf(0, 2)).state.target)
+    }
+
+    @Test
+    fun thePickerOverAnAppMovesOnlyTheRemote() {
+        val all = listOf(0, 1, 2)
+        val app = Nav.overlay(home.copy(target = 1), 1, Overlay.EXTERNAL)
+        assertFalse(press(app, Key.UP, writer = 1, live = all).changed) // a short Up is the app's
+        assertNull(Nav.pickOver(app, 1, listOf(1))) // alone: no picker
+        var s = Nav.pickOver(app, 1, all)!!.sanitized(layout)
+        assertEquals(Triple(true, 1, false), Triple(s.picker, s.pick, s.menu))
+        assertNull(Nav.pickOver(s, 1, all)) // already open
+        s = press(s, Key.RIGHT, writer = 1, live = all).state
+        assertEquals(2, s.pick)
+        assertFalse(press(s, Key.RIGHT, writer = 1, live = all).changed) // the right end stops
+        assertFalse(press(s, Key.LEFT, repeat = 1, writer = 1, live = all).changed) // held
+        val ok = press(s, Key.OK, writer = 1, live = all)
+        assertNull(ok.effect)
+        // The remote moves; the app on the old wall runs on, no menu opens anywhere.
+        assertEquals(listOf<Any>(2, false, false, Overlay.EXTERNAL),
+            listOf(ok.state.target, ok.state.picker, ok.state.menu, ok.state.overlay))
+        val back = press(s, Key.BACK, writer = 1, live = all).state
+        assertEquals(1 to false, back.target to back.picker)
+        assertFalse(press(s, Key.UP, writer = 1, live = all).state.picker)
+        // Home from the picker: the main menu, as from anything.
+        val h = press(s, Key.HOME, writer = 1, live = all).state
+        assertEquals(Triple(false, true, Overlay.MENU), Triple(h.picker, h.menu, h.overlay))
+        // Over a running scene (menu closed) it is the same picker, the scene goes on.
+        val moon = Nav.pickOver(UiState(overlay = Overlay.SCENE, scene = "moon", menu = false).sanitized(layout), 0, all)!!
+        val moved = press(press(moon, Key.RIGHT, live = all).state, Key.OK, live = all).state
+        assertEquals(Triple(1, Overlay.SCENE, false), Triple(moved.target, moved.overlay, moved.menu))
     }
 
     @Test

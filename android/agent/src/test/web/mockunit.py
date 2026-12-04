@@ -158,6 +158,51 @@ def fresh_conn():
             'units': {'photos': {'u1': 'connected', 'u2': 'connected'}, 'cameras': {'u1': 'connected', 'u2': 'unreachable'}, 'voice': {'u1': 'not_set', 'u2': 'not_set'}}}
 
 
+# A MIDI pad (SMC-PAD plan PD6): GET /api/midi/state as the hub gives it, from the agent's own profile asset.
+PAD_ADDR = 'AA:00:00:00:00:05'
+
+
+def pad_layout():
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'main', 'assets', 'midi', 'smc-pad.json')) as f:
+        p = json.load(f)
+    count = {}
+    for e in p['elements']:   # ControllerProfile.toJson: each element's place among its kind
+        e['slot'] = count.get(e['kind'], 0); count[e['kind']] = e['slot'] + 1
+    p.pop('_note', None)
+    return dict(p, generic=False)
+
+
+# Lessons and the pad's cheat sheets (SMC-PAD plan PD8): written by core's SheetsTest from the real code.
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tutorial.json')) as f:
+    TUTORIAL = json.load(f)
+
+
+def fresh_tutorial():
+    lessons = json.loads(json.dumps(TUTORIAL['lessons']))
+    for l in lessons:
+        if l['id'] == 'menu': l['done'] = True
+        if l['id'] == 'vms_first_beat': l['at'] = 2; l['step'] = 3
+    return {'lessons': lessons, 'showing': None}
+
+
+def fresh_midi():
+    lay = pad_layout()
+    testable = [e['id'] for e in lay['elements'] if e['type'] != 'none']
+    return {'midi_remote': True, 'pad_lights': True, 'live': None,
+            'devices': [{'addr': PAD_ADDR, 'source': 'midi:' + PAD_ADDR, 'live': False, 'name': 'SMC-PAD', 'transport': 'ble', 'connected': True,
+                         'profile': 'smc-pad', 'generic': False, 'layout': lay, 'values': {'k1': 64, 'pad1': 0}, 'touched': ['k1', 'pad1'],
+                         'tested': 2, 'testable': len(testable), 'bank': 0, 'bank_name': 'A', 'count': 9, 'last_ms': 0, 'unknown': 0,
+                         'surface': None, 'led': {'status': 'off', 'reason': ''}}],
+            'log': [{'ms': 1, 'kind': 'cc', 'ch': 1, 'num': 30, 'value': 64, 'hex': 'B0 1E 40', 'text': 'cc 30 = 64 ch 1', 'element': 'k1', 'bank': 0},
+                    {'ms': 2, 'kind': 'note_on', 'ch': 10, 'num': 36, 'value': 90, 'hex': '99 24 5A', 'text': 'note on 36 (C2) vel 90 ch 10', 'element': 'pad1', 'bank': 0}]}
+
+
+def midi_state(addr=None):
+    m = Unit.midi
+    return {'devices': [d for d in m['devices'] if not addr or d['addr'] == addr], 'profiles': [{'id': 'smc-pad', 'name': 'M-VAVE SMC-PAD', 'override': False}],
+            'midi_remote': m['midi_remote'], 'pad_lights': m['pad_lights'], 'live': m['live'], 'latency': {}}
+
+
 CONN_ORDER = ['connected', 'waiting', 'pairing', 'connecting', 'failed', 'off', 'away']
 WORST = ['not_set', 'key_refused', 'no_key', 'unreachable', 'checking', 'connected']
 
@@ -198,6 +243,7 @@ FIX['/api/audio/room'] = SOUND
 class Unit(http.server.BaseHTTPRequestHandler):
     state = {}
     room_video_calls = 0
+    event_streams = []
 
     def log_message(self, *a):
         pass
@@ -231,7 +277,10 @@ class Unit(http.server.BaseHTTPRequestHandler):
             self.send_header('Content-Type', 'text/event-stream')
             self.end_headers()
             self.wfile.write(b'retry: 5000\n\n')
+            # The replay is over (a unit's `ready`, web load plan WL2): the page reacts to events from here.
+            self.wfile.write(b'event: ready\ndata: {"unit_id":"u1","data":{}}\n\n')
             self.wfile.flush()
+            Unit.event_streams.append(self.path)
             time.sleep(1)
             return
         unit = self.path.split('/')[3] if self.path.startswith('/api/u/') else 'u1'
@@ -279,7 +328,15 @@ class Unit(http.server.BaseHTTPRequestHandler):
         if p.startswith('/api/games/'):
             return self._json({'here': unit in Unit.camera_units, 'open': Unit.game_open.get((unit, p), False), 'phase': 'fight' if p.endswith('fight') else 'play', 'score': [3, 2], 'life': [90, 70], 'round': 1, 'seconds_left': 45, 'sides': [{'player': 'person-a'}, {'bot': True}]})
         if p == '/api/apps': return self._json(apps_json(unit))
+        if p in ('/api/midi/state', '/api/midi/log'):
+            addr = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('addr', [None])[0]
+            if unit != 'u1': return self._json({'devices': [], 'profiles': [], 'midi_remote': True, 'live': None} if p.endswith('state') else {'error': 'no such device'}, 200 if p.endswith('state') else 404)
+            if p.endswith('state'): return self._json(midi_state(addr))
+            d = next((x for x in Unit.midi['devices'] if x['addr'] == addr), None)
+            return self._json({'addr': addr, 'name': d['name'], 'count': d['count'], 'lines': Unit.midi['log']} if d else {'error': 'no such device'}, 200 if d else 404)
         if p == '/api/connections': return self._json(conn_json())
+        if p == '/api/tutorial': return self._json({'enabled': True, 'showing': Unit.tutorial['showing'], 'lessons': Unit.tutorial['lessons']})
+        if p == '/api/tutorial/sheets': return self._json({'profile': TUTORIAL['profile'], 'sheets': TUTORIAL['sheets']})
         if p in self.state:
             return self._json(self.state[p])
         if p == '/api/room/plan':
@@ -316,6 +373,14 @@ class Unit(http.server.BaseHTTPRequestHandler):
                 add, remove = params.get('app_add', ''), params.get('app_remove', '')
                 a['own'][unit] = [x for x in a['own'].get(unit, []) if x not in (add, remove)] + ([add] if add else [])
             return self._json({'ok': True})
+        if p.startswith('/api/tutorial/'):
+            params = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}
+            if p == '/api/tutorial/reset': return self._json({'ok': True})
+            l = next((x for x in Unit.tutorial['lessons'] if x['id'] == params.get('id')), None)
+            if p == '/api/tutorial/start' and l:
+                Unit.tutorial['showing'] = {'kind': 'step', 'lesson': l['id'], 'text': l['lines'][params.get('input') or l['inputs'][0]][0], 'step': 0}
+                return self._json({'ok': True, 'id': l['id']})
+            return self._json({'error': 'id: one of ' + '|'.join(x['id'] for x in Unit.tutorial['lessons'])}, 400)
         if p.startswith('/api/bluetooth/') or p.startswith('/api/connections/'):
             params = dict({k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}, **{k: str(v) for k, v in body.items()})
             c = Unit.conn; d = next((x for x in c['devices'] if x['addr'] == params.get('addr')), None); sid = params.get('service')
@@ -335,9 +400,17 @@ class Unit(http.server.BaseHTTPRequestHandler):
                 c['units'][sid] = {u: ('checking' if c['key'][sid] else 'no_key') if st in ('no_key', 'checking', 'connected', 'key_refused') else st for u, st in c['units'][sid].items()}
                 return self._json({'ok': True, 'units': {u: 'cleared' if 'clear' in params else 'set' for u in c['units'][sid]}})
             return self._json({'ok': True})
+        if p == '/api/midi/live':
+            params = dict({k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}, **{k: str(v) for k, v in body.items()})
+            m = Unit.midi; opening = params.get('open') != '0'
+            for d in m['devices']: d['live'] = opening and d['addr'] == params.get('addr')
+            m['live'] = {'addr': params.get('addr'), 'tested': 0, 'testable': 29} if opening else None
+            return self._json({'open': opening, 'addr': params.get('addr')} if opening else {'open': False, 'closed': True})
         if p == '/api/settings':
             params = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             if 'name' in params: Unit.member_names[unit] = params['name'][0]
+            if 'midi_remote' in body or 'midi_remote' in params: Unit.midi['midi_remote'] = str(body.get('midi_remote', (params.get('midi_remote') or [''])[0])) != 'false'
+            if 'pad_lights' in body or 'pad_lights' in params: Unit.midi['pad_lights'] = str(body.get('pad_lights', (params.get('pad_lights') or [''])[0])) != 'false'
             for sid, key in (('photos', 'immich_url'), ('cameras', 'frigate_url'), ('voice', 'fono_url')):
                 if key in params or key in body:
                     v = (params.get(key) or [body.get(key, '')])[0] if key in params else body.get(key, '')
@@ -502,6 +575,8 @@ Unit.game_open = {}
 Unit.camera_units = {'u2'}
 Unit.apps = fresh_apps()
 Unit.conn = fresh_conn()
+Unit.midi = fresh_midi()
+Unit.tutorial = fresh_tutorial()
 Unit.posts = []
 Unit.requests = []
 Unit.reads = []

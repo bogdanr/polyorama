@@ -4,6 +4,7 @@ import { t, has } from '../core/i18n.js'
 import { Icon, Dialog, accentVar } from '../core/ui.js'
 import { TextField } from '../core/controls.js'
 import { AddDevice, icon, useBtEvents, useTest } from '../room/bluetooth.js'
+import { MidiLive, MidiRemote } from './midilive.js'
 import { Members } from './members.js'
 import { Settings } from './settings.js'
 
@@ -14,6 +15,8 @@ import { Settings } from './settings.js'
 // chosen per projector first: the projector is part of each row.
 
 const SERVICE_ICON = { photos: 'FRAME', cameras: 'KINECT', voice: 'ENTITY' }
+/** Settings besides the services' addresses that change what this page shows. */
+const CONN_KEYS = ['kinect_camera', 'frigate_camera', 'midi_remote', 'pad_lights']
 /** State: [mark, tone]. The mark has its own shape, so a state never rests on a colour alone. */
 const DEVICE_MARK = { connected: ['dot', 'good'], waiting: ['ring', 'busy'], pairing: ['ring', 'busy'], connecting: ['ring', 'busy'], failed: ['bang', 'bad'], off: ['hollow', ''], away: ['hollow', ''] }
 const SERVICE_MARK = { connected: ['dot', 'good'], checking: ['ring', 'busy'], unreachable: ['bang', 'bad'], key_refused: ['bang', 'bad'], no_key: ['bang', 'warn'], not_set: ['dash', ''], unused: ['hollow', ''] }
@@ -29,7 +32,7 @@ const serviceText = s => t('conn_st_' + s.state) + (s.of > 1 && s.count < s.of &
 export function Connections(props) {
   const { cluster, toast } = props
   const [data, setData] = useState(null), [error, setError] = useState('')
-  const [open, setOpen] = useState(null)       // { device: addr } | { service: id }
+  const [open, setOpen] = useState(null)       // { device: addr } | { live: addr } | { service: id }
   const [adding, setAdding] = useState(false)
   const version = useRef(0)
   const load = async fresh => {
@@ -37,18 +40,45 @@ export function Connections(props) {
     try { const d = await api('/api/connections' + (fresh ? '?fresh=1' : '')); if (generation === version.current) { setData(d); setError('') } }
     catch (e) { if (generation === version.current) setError(e.message) }
   }
-  useEffect(() => { load(); const id = setInterval(() => load(), 15_000); return () => { clearInterval(id); version.current++ } }, [])
-  // A kept answer comes at once and a new one is on its way: take it a moment later.
-  useEffect(() => { if (!data?.stale) return; const id = setTimeout(() => load(), 1200); return () => clearTimeout(id) }, [data])
+  // Every 15 s while the page is in view (web load plan WL2: it polled hidden too); at once when it comes back.
+  useEffect(() => {
+    load()
+    const id = setInterval(() => { if (!document.hidden) load() }, 15_000)
+    const back = () => { if (!document.hidden) load() }
+    document.addEventListener('visibilitychange', back)
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', back); version.current++ }
+  }, [])
+  // A kept answer comes at once and a new one is on its way: take it a moment later (twice at most).
+  const staleTries = useRef(0)
+  useEffect(() => {
+    if (!data?.stale) { staleTries.current = 0; return }
+    if (++staleTries.current > 2) return
+    const id = setTimeout(() => load(), 1500); return () => clearTimeout(id)
+  }, [data])
   useEffect(() => { if (data) requestAnimationFrame(() => dispatchEvent(new Event('polyorama-page-ready'))) }, [!data])
+  // A change somewhere: every projector asked again, once for a burst of changes.
   const soon = useRef(0)
-  const later = () => { clearTimeout(soon.current); soon.current = setTimeout(() => load(true), 400) }
+  const later = (ms = 400) => { clearTimeout(soon.current); soon.current = setTimeout(() => load(true), ms) }
   useBtEvents(d => {
     if (d.what === 'found' || d.what === 'key' || d.what === 'ctl' || d.what === 'scan') return
     later()
     if (d.what === 'link' && d.device) toast(`${d.device.name}: ${t(d.up ? 'bt_st_connected' : 'bt_st_away')}`)
   })
-  useEffect(() => { addEventListener('polyorama-connections', later); addEventListener('polyorama-settings', later); return () => { clearTimeout(soon.current); removeEventListener('polyorama-connections', later); removeEventListener('polyorama-settings', later) } }, [])
+  const servicesRef = useRef([])
+  servicesRef.current = data?.services || []
+  useEffect(() => {
+    // Each projector asks its services every 5 minutes and says so: one fresh answer for the lot.
+    const asked = () => later(1500)
+    // Only a setting this page shows (a service's address, the Kinect as a camera, the pad) changes it.
+    const set = e => {
+      const keys = e.detail?.keys || []
+      const mine = [...servicesRef.current.map(x => x.setting), ...CONN_KEYS]
+      if (!e.detail || keys.some(k => mine.includes(k.replace(/^override\./, '')))) later()
+    }
+    addEventListener('polyorama-connections', asked); addEventListener('polyorama-settings', set)
+    return () => { clearTimeout(soon.current); removeEventListener('polyorama-connections', asked); removeEventListener('polyorama-settings', set) }
+  }, [])
+  const [membersOpen, setMembersOpen] = useState(false)
   // A link from elsewhere (Photos: "Immich server") opens that service.
   useEffect(() => { const s = new URLSearchParams(location.hash.split('?')[1] || '').get('service'); if (s) setOpen({ service: s }) }, [])
 
@@ -56,6 +86,7 @@ export function Connections(props) {
   const devices = data?.devices || [], services = data?.services || []
   const device = open?.device && devices.find(d => d.addr === open.device)
   const service = open?.service && services.find(s => s.id === open.service)
+  const live = open?.live && devices.find(d => d.addr === open.live)
   // What stands between a projector and its devices: it is off, or its Bluetooth is.
   const notes = projectors.flatMap(p => !p.online ? [[p, t('conn_unit_off')]] : !p.answered ? [[p, t('conn_unit_silent')]]
     : p.bluetooth === 'off' ? [[p, t('conn_bt_off')]] : [])
@@ -70,7 +101,7 @@ export function Connections(props) {
         ${!data ? html`<div class="connlist" aria-label=${t('ux_loading')}>${[0, 1, 2].map(() => html`<div class="connrow skeleton" />`)}</div>`
           : !devices.length ? html`<div class="connempty"><${Icon} name="BT" size=${34} /><div><h3>${t('conn_no_devices')}</h3><p>${t('conn_no_devices_hint')}</p></div>
               <button class="btn primary" onClick=${() => setAdding(true)}>＋ ${t('bt_add')}</button></div>`
-          : html`<div class="connlist">${devices.map(d => html`<${DeviceRow} key=${d.addr} d=${d} p=${byUnit[d.unit]} onOpen=${() => setOpen({ device: d.addr })} />`)}</div>`}
+          : html`<div class="connlist">${devices.map(d => html`<${DeviceRow} key=${d.addr} d=${d} p=${byUnit[d.unit]} onOpen=${() => setOpen({ device: d.addr })} onLive=${() => setOpen({ live: d.addr })} />`)}</div>`}
         ${notes.map(([p, text]) => html`<p class="connnote" key=${p.unit}><${Chip} p=${p} unit=${p.unit} />${text}</p>`)}
       </section>
       <section class="conngroup services" aria-busy=${!data}><h2>${t('conn_services')}</h2>
@@ -81,11 +112,12 @@ export function Connections(props) {
           <span class="connmore" aria-hidden="true">›</span></button>`)}</div>
       </section>
       <section class="conngroup network"><h2>${t('conn_network')}</h2>
-        <details class="settingsgroup members"><summary>${t('conn_projectors')}<span class="muted">${data ? t('conn_online', projectors.filter(p => p.online).length, projectors.length) : ''}</span></summary>
-          <${Members} ...${props} connectionsOnly=${true} /></details>
+        <details class="settingsgroup members" onToggle=${e => setMembersOpen(e.currentTarget.open)}><summary>${t('conn_projectors')}<span class="muted">${data ? t('conn_online', projectors.filter(p => p.online).length, projectors.length) : ''}</span></summary>
+          ${membersOpen && html`<${Members} ...${props} connectionsOnly=${true} />`}</details>
         <${Settings} ...${props} categories=${['connection']} only=${['drops', 'diagnostics']} embedded=${true} />
       </section>`}
-    ${device && html`<${DeviceSheet} d=${device} projectors=${projectors} byUnit=${byUnit} toast=${toast} reload=${() => load(true)} onClose=${() => setOpen(null)} />`}
+    ${device && html`<${DeviceSheet} d=${device} projectors=${projectors} byUnit=${byUnit} toast=${toast} reload=${() => load(true)} onLive=${() => setOpen({ live: device.addr })} onClose=${() => setOpen(null)} />`}
+    ${live && html`<${MidiLive} d=${live} p=${byUnit[live.unit]} chip=${html`<${Chip} p=${byUnit[live.unit]} unit=${live.unit} />`} toast=${toast} onClose=${() => setOpen(null)} />`}
     ${service && html`<${ServiceSheet} s=${service} byUnit=${byUnit} toast=${toast} setData=${setData} reload=${() => load(true)} onClose=${() => setOpen(null)} />`}
     ${adding && html`<${AddDevice} walls=${walls} units=${units} close=${() => { setAdding(false); load(true) }} />`}
   </div>`
@@ -97,24 +129,26 @@ const TESTABLE = ['speaker', 'headphones', 'midi']
  * One device in the list. The row opens its sheet; a connected speaker or keyboard has its test
  * on the row (owner 2026-12-03: "We used to have a button to test audio on the projector ... it
  * was showing the midi messages that it was receiving. We need both"), and what a keyboard sends
- * (note, knob, bend) shows next to its state as it plays.
+ * (note, knob, bend) shows next to its state as it plays. A MIDI device's button opens its live view
+ * (SMC-PAD plan PD6), from where it can be shown on the wall.
  */
-function DeviceRow({ d, p, onOpen }) {
+function DeviceRow({ d, p, onOpen, onLive }) {
   const [test, runTest] = useTest(d, d.unit)
   const can = d.state === 'connected' && TESTABLE.includes(d.kind)
-  const label = t(d.kind === 'midi' ? 'bt_play_sounds' : 'bt_test')
+  const midi = d.kind === 'midi'
+  const label = t(midi ? 'midilive_view' : 'bt_test')
   const live = test === 'playing' ? t('bt_playing') : test === 'keys' ? t('bt_play_keys') : test === 'err' ? t('bt_not_playing') : test
   return html`<div class=${'connrow device ' + d.state} onClick=${onOpen}>
     <span class="connic"><${Icon} name=${icon(d.kind)} size=${24} /></span>
     <button class="connname connopen">${d.name}</button>
     <span class="connstatus"><${State} mark=${DEVICE_MARK[d.state] || DEVICE_MARK.away} text=${deviceText(d)} />
       ${live && html`<span class=${'connlive' + (test === 'err' ? ' bad' : '')} aria-live="polite">${live}</span>`}</span>
-    ${can && html`<button class="conntry" title=${label} aria-label=${`${label}: ${d.name}`} onClick=${e => { e.stopPropagation(); runTest() }}><${Icon} name="WAVES" size=${20} /></button>`}
+    ${can && html`<button class="conntry" title=${label} aria-label=${`${label}: ${d.name}`} onClick=${e => { e.stopPropagation(); midi ? onLive() : runTest() }}><${Icon} name=${midi ? 'PULSE' : 'WAVES'} size=${20} /></button>`}
     <${Chip} p=${p} unit=${d.unit} /><span class="connmore" aria-hidden="true">›</span></div>`
 }
 
 /** One device: where it is used, a test, its name, forgetting it. Every change is saved on the tap. */
-function DeviceSheet({ d, projectors, byUnit, toast, reload, onClose }) {
+function DeviceSheet({ d, projectors, byUnit, toast, reload, onLive, onClose }) {
   const [busy, setBusy] = useState(''), [forgetting, setForgetting] = useState(false)
   const [test, runTest] = useTest(d, d.unit)
   const here = byUnit[d.unit]
@@ -140,13 +174,15 @@ function DeviceSheet({ d, projectors, byUnit, toast, reload, onClose }) {
       <p class="muted">${d.state === 'failed' ? t('conn_use_retry', here?.name || d.unit) : t('conn_use_hint')}</p></div>`}
     ${!d.roams && html`<div class="connfield"><h3>${t('conn_on')}</h3><${Chip} p=${here} unit=${d.unit} />
       ${d.also.length > 0 && html`<p class="muted">${t('conn_also', d.also.map(u => byUnit[u]?.name || u).join(', '))}</p>`}</div>`}
+    ${d.kind === 'midi' && html`<${MidiRemote} d=${d} toast=${toast} />`}
     <label class="connfield"><h3>${t('bt_rename_prompt')}</h3><${TextField} value=${d.name} max=${40} disabled=${!!busy || !having.length} onSave=${rename} /></label>
     ${testLine && html`<p class=${'conntest' + (test === 'err' ? ' bad' : '')} aria-live="polite">${testLine}</p>`}
     ${forgetting ? html`<div class="connconfirm" role="alert"><p>${t('bt_forget_confirm', d.name)}</p>
         <div class="row end"><button class="btn" onClick=${() => setForgetting(false)}>${t('conn_keep')}</button>
           <button class="btn danger forgetnow" disabled=${!!busy} onClick=${forget}>${t('bt_forget')}</button></div></div>`
       : html`<div class="row end">
-        ${d.state === 'connected' && ['speaker', 'headphones', 'midi'].includes(d.kind) && html`<button class="btn testdevice" disabled=${!!busy} onClick=${runTest}>${t(d.kind === 'midi' ? 'bt_play_sounds' : 'bt_test')}</button>`}
+        ${d.state === 'connected' && d.kind === 'midi' && html`<button class="btn liveview" disabled=${!!busy} onClick=${onLive}>${t('midilive_view')}</button>`}
+        ${d.state === 'connected' && ['speaker', 'headphones'].includes(d.kind) && html`<button class="btn testdevice" disabled=${!!busy} onClick=${runTest}>${t('bt_test')}</button>`}
         <button class="btn danger forgetdevice" disabled=${!!busy || d.protected || !having.length} title=${d.protected ? t('bt_protected_hint') : ''} onClick=${() => setForgetting(true)}>${t('bt_forget')}</button></div>`}
     ${d.protected && html`<p class="muted">${t('bt_protected_hint')}</p>`}
   </${Dialog}>`

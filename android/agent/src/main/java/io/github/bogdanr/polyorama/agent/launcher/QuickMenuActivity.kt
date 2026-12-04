@@ -52,12 +52,14 @@ class QuickMenuActivity : Activity() {
         current = WeakReference(this)
         open = true
         KeyBus.attach(this)
+        AgentService.instance?.tutorialOrNull?.event("quick.open")   // SMC-PAD plan PD8: the menu lesson's quick menu step
         view.postInvalidateOnAnimation()
     }
 
     override fun onPause() {
         KeyBus.detach(this)
         open = false
+        AgentService.instance?.tutorialOrNull?.event("quick.close")
         super.onPause()
         // Not in front any more (an app came up, home): it has done its job.
         if (!isFinishing) finish()
@@ -87,10 +89,22 @@ class QuickMenuActivity : Activity() {
             }
             R.string.quick_volume -> Volume.step(true, "quick menu")
             R.string.quick_controller -> {
-                startActivity(Intent(this, ControllerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                // a game controller first; with none on, a MIDI pad or keyboard that is (Pad Live, SMC-PAD plan PD1)
+                val midi = if (gamepadOn()) null else AgentService.instance?.midi?.pickLive()
+                if (midi != null) MidiLiveActivity.open(this, midi.addr)
+                else startActivity(Intent(this, ControllerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
                 finish()
             }
         }
+    }
+
+    /** A game controller is on (Android knows one; a DualShock on Bluetooth or USB is one too). */
+    private fun gamepadOn(): Boolean {
+        for (id in android.view.InputDevice.getDeviceIds()) {
+            val d = android.view.InputDevice.getDevice(id) ?: continue
+            if (d.supportsSource(android.view.InputDevice.SOURCE_GAMEPAD) && !d.isVirtual) return true
+        }
+        return false
     }
 
     override fun finish() {

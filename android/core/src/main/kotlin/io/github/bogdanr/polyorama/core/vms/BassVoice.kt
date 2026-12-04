@@ -31,6 +31,14 @@ object BassVoice {
 
     /** A struck note. Glide is switched off first: AMY's glide memory is not initialised. */
     fun noteOn(note: Int, accent: Boolean = false) = "i48m0Zi48n${note}l${num(if (accent) ACCENT else VELOCITY, 2)}Z"
+    /** The same at [level] (the engine's velocity: [VELOCITY] plain to [ACCENT]; it opens the filter too). */
+    fun noteOn(note: Int, level: Double) = "i48m0Zi48n${note}l${num(level.coerceIn(0.01, 1.0), 2)}Z"
+    /**
+     * The level of a note struck with MIDI [velocity] (1..127): between a plain note ([VELOCITY], up to 64) and an
+     * accent ([ACCENT], from [VmsInstrument.ACCENT_VELOCITY] on). 0 (no velocity known) is a plain note.
+     */
+    fun levelOf(velocity: Int): Double =
+        if (velocity <= 0) VELOCITY else VELOCITY + (ACCENT - VELOCITY) * ((velocity - 64) / (VmsInstrument.ACCENT_VELOCITY - 64.0)).coerceIn(0.0, 1.0)
     /** The sounding note moves to [note] over about [glideMs]; the envelopes keep running. */
     fun slide(note: Int, glideMs: Int) = "i48m${glideMs}Zi48n${note}Z"
     const val NOTE_OFF = "i48l0Z"

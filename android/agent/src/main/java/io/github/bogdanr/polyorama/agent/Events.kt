@@ -19,14 +19,24 @@ import java.util.concurrent.atomic.AtomicLong
  * Two scopes (cluster plan v1 C4.3): `local` clients get this unit's events with their data as
  * is; `cluster` clients (`?scope=cluster`) get this unit's events and every member's (relayed by
  * [MemberView]) as `{"unit_id":"…","data":{…}}`, plus `member` events (online/offline).
+ *
+ * On connect a client first gets the current state (status, telemetry, kinect; in the cluster scope
+ * every member's kept state), then `ready`: what comes after it is a change (web load plan WL1: the
+ * web reloaded everything for the replayed events). `?skip=net,kinect` leaves types out,
+ * `?only=status,telemetry` takes just those.
  */
 object Events {
     private const val QUEUE = 128
     const val MAX_CLIENTS = 12
 
-    class Sub(val cluster: Boolean) {
+    /**
+     * [only]: the event types this client takes (null = all); [skip]: types it leaves out
+     * (`?only=status,telemetry` / `?skip=net,kinect`, web load plan WL1). `ready` always comes.
+     */
+    class Sub(val cluster: Boolean, val skip: Set<String> = emptySet(), val only: Set<String>? = null) {
         val q = LinkedBlockingQueue<String>(QUEUE)
         @Volatile var dropped = false
+        fun wants(type: String) = type == "ready" || ((only == null || type in only) && type !in skip)
     }
 
     private val subs = CopyOnWriteArrayList<Sub>()
@@ -37,10 +47,14 @@ object Events {
 
     val clients get() = subs.size
 
-    fun subscribe(cluster: Boolean = false): Sub? {
+    fun subscribe(cluster: Boolean = false, skip: Set<String> = emptySet(), only: Set<String>? = null): Sub? {
         if (subs.size >= MAX_CLIENTS) return null
-        return Sub(cluster).also { subs += it }
+        return Sub(cluster, skip, only).also { subs += it }
     }
+
+    /** `net,kinect` -> the set (only plain type names); null when the argument is absent. */
+    fun typesOf(q: String?): Set<String>? =
+        q?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() && it.all { c -> c.isLetterOrDigit() || c == '_' } }?.toSet()
 
     fun unsubscribe(s: Sub) { subs -= s }
 
@@ -54,6 +68,7 @@ object Events {
         var local: String? = null
         var wrapped: String? = null
         for (s in subs) {
+            if (!s.wants(type)) continue
             if (s.cluster) offer(s, wrapped ?: frame(type, wrap(selfUnit, data)).also { wrapped = it })
             else offer(s, local ?: frame(type, data).also { local = it })
         }
@@ -63,7 +78,7 @@ object Events {
     fun publishCluster(unit: String, type: String, data: String) {
         if (subs.none { it.cluster }) return
         val f = frame(type, wrap(unit, data))
-        for (s in subs) if (s.cluster) offer(s, f)
+        for (s in subs) if (s.cluster && s.wants(type)) offer(s, f)
     }
 
     fun wrap(unit: String, data: String) = "{\"unit_id\":${Json.quote(unit)},\"data\":${data.ifEmpty { "null" }}}"

@@ -112,7 +112,7 @@ class GlassesTest {
     @Test fun `new calibration pages go last so walls on an older build keep reading the page index`() {
         val pages = chroma.settings[chroma.index("page")].options
         assertEquals(listOf("pairs", "bright", "edges", "left", "right", "green"), pages.take(6))
-        assertEquals(listOf("mix", "field", "light"), pages.drop(6))
+        assertEquals(listOf("mix", "light"), pages.drop(6))
     }
 
     @Test fun `the light of each colour is a room setting the calibration shows on its light page`() {

@@ -383,6 +383,26 @@ static double hy300_ms(void) {
 	return t.tv_sec * 1000.0 + t.tv_nsec / 1e6;
 }
 
+/* HY300 PATCH (sip, kjni.c): the depth stream's USB reading paused and resumed while the stream (and
+ * the IR projector) keeps running. Event thread only. hold: completed transfers park from now on.
+ * release: resubmits up to [n] parked transfers and drops packets until the next frame start (the
+ * sequence numbers jumped: no "lost packets" resync noise). Both return the transfers parked, -1 = no
+ * depth stream. */
+int freenect_android_depth_hold(freenect_device *dev)
+{
+	if (!dev->depth.running || !dev->depth_isoc.park) return -1;
+	dev->depth_isoc.hold = 1;
+	return dev->depth_isoc.parked;
+}
+
+int freenect_android_depth_release(freenect_device *dev, int n)
+{
+	if (!dev->depth.running || !dev->depth_isoc.park) return -1;
+	if (dev->depth_isoc.parked > 0) dev->depth.synced = 0;
+	fnusb_iso_release(&dev->depth_isoc, n);
+	return dev->depth_isoc.parked;
+}
+
 static void depth_process(freenect_device *dev, uint8_t *pkt, int len)
 {
 	freenect_context *ctx = dev->parent;

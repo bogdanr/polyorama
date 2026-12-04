@@ -493,6 +493,10 @@ class HomeActivity : Activity(), Cluster.Listener {
         super.onPause()
     }
 
+    /** A lesson's ring on the launcher (SMC-PAD plan PD8): the focused card while the menu shows, design units. */
+    fun lessonAnchor(a: io.github.bogdanr.polyorama.core.tutorial.Anchor): android.graphics.RectF? =
+        if (a.kind == "card" && menu.visibility == android.view.View.VISIBLE && menu.alpha > 0.5f) menu.focusBox?.let { android.graphics.RectF(it) } else null
+
     private fun showMs(): Long = AgentService.instance?.showMs() ?: System.currentTimeMillis()
 
     /** A shape trial started or ended on this wall (plan light-shapes v2, S2): redraw now, and at its end. */
@@ -551,6 +555,14 @@ class HomeActivity : Activity(), Cluster.Listener {
         }
         if (k == null) return super.dispatchKeyEvent(e) // volume, Power, PRJ_*: the system's
         val c = cluster ?: return true
+        // lessons (SMC-PAD plan PD8): a game pad's keys come with its source, the rest are the IR remote's
+        val input = if (e.isFromSource(android.view.InputDevice.SOURCE_GAMEPAD) || e.isFromSource(android.view.InputDevice.SOURCE_JOYSTICK))
+            io.github.bogdanr.polyorama.core.tutorial.Input.DS4 else io.github.bogdanr.polyorama.core.tutorial.Input.REMOTE
+        // the pad's help (PD8): Back closes it, OK held starts its lesson
+        if (e.action == KeyEvent.ACTION_DOWN && AgentService.instance?.midi?.helpKey(k, e.repeatCount) == true) return true
+        val tut = AgentService.instance?.tutorialOrNull
+        if (e.action == KeyEvent.ACTION_UP) tut?.key(k, 0, input, up = true)
+        if (e.action == KeyEvent.ACTION_DOWN && tut?.key(k, e.repeatCount, input) == true) return true
         if (e.action == KeyEvent.ACTION_DOWN) c.local(k, e.repeatCount, e.isLongPress, e.eventTime)
         return true
     }
@@ -625,8 +637,12 @@ class HomeActivity : Activity(), Cluster.Listener {
         // Menu plan v6-v8: the menu is drawn on the active wall only, over what runs (which goes
         // on behind it); the other walls keep what runs, or preview the item the focus rests on.
         val menuOpen = s.menu && s.overlay in setOf(Overlay.MENU, Overlay.SCENE, Overlay.AMBIENT)
-        // The wall picker opens from the menu, also over a running scene or the ambient field.
-        val picking = clustered && s.picker && menuOpen
+        // The wall picker opens from the menu, also over a running scene or the ambient field, or
+        // over an app (Up held there, menu closed): then every wall shows it, this one included.
+        val picking = clustered && s.picker && (menuOpen || !s.menu)
+        // The remote just moved here from an app on another wall (the picker over an app): the
+        // launcher is in front here, so the menu is what the remote drives now.
+        if (activeMe && resumed && s.overlay == Overlay.EXTERNAL) cluster?.setOverlay(Overlay.MENU)
         // Status: every wall shows its own, whatever the display mode.
         val showStatus = s.overlay == Overlay.STATUS
         val lightOn = s.overlay == Overlay.LIGHT
@@ -699,6 +715,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         }
         idle.wallName = prefs.name
         idle.picker = picking
+        idle.pickOverApp = picking && !s.menu
         idle.pickWalls = v.live
         idle.pick = s.pick
         idle.pickFrom = v.active
@@ -875,6 +892,8 @@ class HomeActivity : Activity(), Cluster.Listener {
             strip.params = params
             strip.selected = if (activeMe) s.strip else -1
             strip.accent = Design.wall(me)
+            strip.walls = wallsN
+            strip.noWhite = false
             if (sceneShown != s.sceneT0) {
                 sceneShown = s.sceneT0
                 if (activeMe) { strip.hint(HINT_MS); handler.postDelayed(::render, HINT_MS + 100) }
@@ -986,6 +1005,8 @@ class HomeActivity : Activity(), Cluster.Listener {
         strip.params = shown
         strip.selected = if (activeMe) s.strip else -1
         strip.accent = Design.wall(me)
+        strip.walls = wallsN
+        strip.noWhite = def.id in Scenes.FOR_CHROMADEPTH
         if (sceneShown != s.sceneT0) {
             sceneShown = s.sceneT0
             if (activeMe) {

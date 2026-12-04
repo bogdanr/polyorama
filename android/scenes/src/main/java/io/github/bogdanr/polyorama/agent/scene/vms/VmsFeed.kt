@@ -16,6 +16,15 @@ interface VmsFeed {
     fun place(index: Int, count: Int) {}
     /** One of the picture's words in the viewer's language. */
     fun word(english: String): String = english
+    /**
+     * A controller's surface playing VMS-1 on this wall (SMC-PAD plan PD4), what its pads, knobs and buttons do now, for
+     * the wall's pad HUD ([VmsPadHud]); null with none.
+     */
+    fun pad(): io.github.bogdanr.polyorama.core.midi.SurfaceView? = null
+    /** A lesson, its offer, a tip or its last line on this wall now (SMC-PAD plan PD8, drawn by [VmsLessonCard]); null with none. */
+    fun lesson(): io.github.bogdanr.polyorama.core.tutorial.TutorialState.View? = null
+    /** A string key of the surface's ("pad_v_drums") or of a lesson's in the viewer's language. */
+    fun string(key: String): String = key
 
     companion object {
         /** Set once by the app that has an engine (the wall's agent). */

@@ -36,6 +36,7 @@ class MoodLab private constructor(private val ctx: Context) {
     private var renderer: MoodRenderer? = null
     private var fbo = 0
     private var tex = 0
+    private var depth = 0
     private var fw = 0
     private var fh = 0
 
@@ -102,6 +103,11 @@ class MoodLab private constructor(private val ctx: Context) {
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
             glBindFramebuffer(GL_FRAMEBUFFER, fbo)
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0)
+            // a depth buffer as the walls' own (16 bits): scenes that draw in depth (Prism's city) need one
+            if (depth == 0) depth = IntArray(1).also { glGenRenderbuffers(1, it, 0) }[0]
+            glBindRenderbuffer(GL_RENDERBUFFER, depth)
+            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, w, h)
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth)
             fw = w; fh = h
         }
     }
@@ -110,7 +116,8 @@ class MoodLab private constructor(private val ctx: Context) {
     private fun idle() {
         renderer?.trim()
         if (fbo != 0) { glDeleteFramebuffers(1, intArrayOf(fbo), 0); glDeleteTextures(1, intArrayOf(tex), 0) }
-        fbo = 0; tex = 0; fw = 0; fh = 0
+        if (depth != 0) glDeleteRenderbuffers(1, intArrayOf(depth), 0)
+        fbo = 0; tex = 0; fw = 0; fh = 0; depth = 0
     }
 
     /** Compiles every program of [p] on this GPU (and caches the binaries). */
@@ -250,6 +257,11 @@ class MoodLab private constructor(private val ctx: Context) {
     private var labDraw: io.github.bogdanr.polyorama.agent.scene.SceneDraw? = null
     private var labDrawId: String? = null
 
+    /** Where unit [unit] of this room shows a scene (its slice, its view from the room's middle). */
+    private fun placeOf(unit: String) =
+        io.github.bogdanr.polyorama.agent.AgentService.instance?.roomOrNull?.placement(unit, withMesh = false)
+            ?: throw IllegalArgumentException("unit $unit: not in this room")
+
     /**
      * A scene's frame at show time [tS] as PNG, drawn here offscreen (`GET /api/scene/frame`): any
      * moment (mid-eruption, a phase), the lamp on or off, the wall untouched. One wall alone, or
@@ -260,6 +272,7 @@ class MoodLab private constructor(private val ctx: Context) {
         def: io.github.bogdanr.polyorama.core.scene.SceneDef, params: List<Int>, tS: Double, seed: Long, w: Int, h: Int, leadS: Double,
         wall: Int = 0, walls: Int = 1,
         surface: io.github.bogdanr.polyorama.core.room.Kind = io.github.bogdanr.polyorama.core.room.Kind.WALL,
+        unit: String? = null,
     ): Result<ByteArray> = try {
         onLab(60) {
             val cw = w.coerceIn(16, 1920)
@@ -273,8 +286,10 @@ class MoodLab private constructor(private val ctx: Context) {
             val d = labDraw ?: throw IllegalArgumentException("${def.id}: no offscreen frame for this scene")
             io.github.bogdanr.polyorama.agent.scene.Gl.target(fbo, cw, ch)
             val snap = io.github.bogdanr.polyorama.agent.scene.SceneSnap(def, seed, 0L, params, wall, walls).let {
+                // [unit]: that unit's own place in this room, as its wall shows it (to see the room from a desk)
+                if (unit != null) it.at(placeOf(unit))
                 // a ceiling or a floor: its own world, one picture over the middle of the room
-                if (surface == io.github.bogdanr.polyorama.core.room.Kind.WALL) it
+                else if (surface == io.github.bogdanr.polyorama.core.room.Kind.WALL) it
                 else it.at(io.github.bogdanr.polyorama.agent.scene.ScenePlacement(0.0, 1.0, 1.0, 0, 0.5, 1.0, surface = surface))
             }
             if (snap.darkSurface) throw IllegalArgumentException("${def.id}: no picture for the ${surface.id}")
@@ -303,6 +318,7 @@ class MoodLab private constructor(private val ctx: Context) {
         def: io.github.bogdanr.polyorama.core.scene.SceneDef, params: List<Int>, tS: Double, seed: Long, w: Int, h: Int, frames: Int,
         wall: Int = 0, walls: Int = 1,
         surface: io.github.bogdanr.polyorama.core.room.Kind = io.github.bogdanr.polyorama.core.room.Kind.WALL,
+        unit: String? = null,
     ): Result<io.github.bogdanr.polyorama.agent.Json.Obj> = try {
         onLab(120) {
             val cw = w.coerceIn(16, 1920)
@@ -316,7 +332,8 @@ class MoodLab private constructor(private val ctx: Context) {
             val d = labDraw ?: throw IllegalArgumentException("${def.id}: no offscreen frame for this scene")
             io.github.bogdanr.polyorama.agent.scene.Gl.target(fbo, cw, ch)
             val snap = io.github.bogdanr.polyorama.agent.scene.SceneSnap(def, seed, 0L, params, wall, walls).let {
-                if (surface == io.github.bogdanr.polyorama.core.room.Kind.WALL) it
+                if (unit != null) it.at(placeOf(unit))
+                else if (surface == io.github.bogdanr.polyorama.core.room.Kind.WALL) it
                 else it.at(io.github.bogdanr.polyorama.agent.scene.ScenePlacement(0.0, 1.0, 1.0, 0, 0.5, 1.0, surface = surface))
             }
             if (snap.darkSurface) throw IllegalArgumentException("${def.id}: no picture for the ${surface.id}")

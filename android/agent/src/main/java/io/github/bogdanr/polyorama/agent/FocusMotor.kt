@@ -60,6 +60,18 @@ object FocusMotor {
         else -> "no focus motor on this projector"
     }
 
+    /** A coarse press: [COARSE] times the step of [focus] (owner 2026-12-04), stopping at the end of travel. */
+    const val COARSE = 10
+
+    /** [n] steps one after the other; null = all done, else [END] or what failed (the steps before it were taken). */
+    fun focusMany(up: Boolean, held: Boolean, n: Int): String? {
+        for (k in 0 until n) {
+            focus(up, held)?.let { return it }
+            if (k < n - 1) Thread.sleep(if (Sys.H726) 40L else 20L)
+        }
+        return null
+    }
+
     private fun focus450(up: Boolean, held: Boolean): String? {
         val n = if (held) 2 else 1
         val f = Sys.read(NODE).split('.')

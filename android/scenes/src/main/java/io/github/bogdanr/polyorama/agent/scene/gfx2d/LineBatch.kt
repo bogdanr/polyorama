@@ -74,6 +74,19 @@ class LineBatch(private val maxSegments: Int) {
 
     fun begin() { buf.clear(); count = 0 }
 
+    /**
+     * Dims the colours of the first [n] shapes added since [begin] to [k] of their brightness (0..1): a picture made quieter
+     * under something drawn over it (the blend keeps the brightest, so a dark card cannot cover it).
+     */
+    fun dim(n: Int, k: Float) {
+        val f = k.coerceIn(0f, 1f)
+        if (f >= 1f) return
+        for (i in 0 until minOf(n, count)) {
+            val o = i * STRIDE + 28
+            for (c in 0 until 3) buf.put(o + c, ((buf.get(o + c).toInt() and 255) * f).toInt().toByte())
+        }
+    }
+
     /** One segment from a to b, [width] design px wide, in [argb]. Dropped when the batch is full. */
     fun seg(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, width: Float, argb: Int) {
         if (count >= maxSegments) return

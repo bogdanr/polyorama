@@ -127,6 +127,22 @@ object Net {
         }
     }
 
+    /** A POST to the wall at [at] alone (`http://ip:port`), no failover; the callback gets the status (0 = no answer). */
+    fun postAt(at: String, path: String, cb: (Int, JSONObject?) -> Unit) {
+        io.execute {
+            // A short connect: a wall the phone can't reach falls back to the relay without a long stall.
+            val (code, out) = try { execAt(at, "POST", path, connectMs = 800) } catch (e: Exception) { 0 to null }
+            main.post { cb(code, out) }
+        }
+    }
+
+    /** [addr] (an IP, no port) on the port the paired wall answers on: how the phone reaches another wall directly. */
+    fun wallAt(addr: String): String? {
+        if (addr.isEmpty()) return null
+        val port = try { URL(base).port.takeIf { it > 0 } } catch (e: Exception) { null } ?: 8400
+        return "http://$addr:$port"
+    }
+
     private fun call(method: String, path: String, cb: (JSONObject?) -> Unit) {
         io.execute {
             val out = try { exec(method, path) } catch (e: Exception) { null }
@@ -175,8 +191,8 @@ object Net {
     }
 
     /** One blocking call to the wall at [at] (one of [bases]) and no other; that wall does not become the paired one. */
-    fun execAt(at: String, method: String, path: String): Pair<Int, JSONObject?> {
-        val c = open(at, method, path) ?: return 0 to null
+    fun execAt(at: String, method: String, path: String, connectMs: Int = 4000): Pair<Int, JSONObject?> {
+        val c = open(at, method, path, connectMs) ?: return 0 to null
         return try {
             val code = c.responseCode
             val stream = if (code in 200..299) c.inputStream else c.errorStream
@@ -198,12 +214,12 @@ object Net {
         onPromote?.invoke(at)
     }
 
-    private fun open(at: String, method: String, path: String): HttpURLConnection? {
+    private fun open(at: String, method: String, path: String, connectMs: Int = 4000): HttpURLConnection? {
         if (at.isEmpty()) return null
         return try {
             val c = URL(at + path).openConnection() as HttpURLConnection
             c.requestMethod = method
-            c.connectTimeout = 4000
+            c.connectTimeout = connectMs
             c.readTimeout = 8000
             if (token.isNotEmpty()) c.setRequestProperty("Authorization", "Bearer $token")
             if (method == "POST") {

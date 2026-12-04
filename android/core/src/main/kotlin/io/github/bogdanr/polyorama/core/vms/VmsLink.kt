@@ -34,6 +34,11 @@ import javax.crypto.spec.SecretKeySpec
  *   plugged in, or it joined a room already playing) takes the sound over once it has the host's state, and the
  *   others follow it. Of two hosts the one with the better output stays; alike, the one that has been host longer
  *   (so the music does not jump when a wall joins). A phone is never host.
+ * - **The sound follows the player.** Between walls of the same output, the one a person plays on ([player]: a pad
+ *   or a keyboard held there) is the one heard: its notes then sound from its own engine at once instead of crossing
+ *   the Wi-Fi to another wall first (owner 2026-12-04: "the latency when pressing some random pads is absolutely
+ *   horrible"; the pad on p3, heard on p9 or p2, every hit one hop away, 150 ms more for each one lost). A better
+ *   output still wins: what is compared is the [claim], the output first, the player second.
  *
  * Packets are datagrams, each closed with eight bytes of an HMAC over the rest under the link's key, so only
  * devices that were given the key take part. A mirror counts what is done on it and sends every action again until
@@ -54,6 +59,8 @@ class VmsLink(
     /** The devices this one greets: for a wall the other walls of its room, for a phone the wall it was told is the host. */
     private val peers: () -> List<SocketAddress>,
     private val uptime: () -> Long = { System.nanoTime() / 1_000_000 },
+    /** Someone plays this device's instrument with something held here (a pad, a keyboard): see [claim]. */
+    private val player: () -> Boolean = { false },
 ) {
     enum class Role { SEEKING, HOST, MIRROR }
 
@@ -103,16 +110,23 @@ class VmsLink(
     private var stateAt = 0L
     private var stateTried = 0L
     private var lastState = ByteArray(0)
+    private var spare = 0                               // host: the slot that does not play sent with the next state
     private var lastHeard = Long.MIN_VALUE
     private val gaps = LongArray(SYNC) { Long.MAX_VALUE }
     private var gapN = 0
-    private var hostRank = 0                            // mirror: how good its host's output is
+    private var hostRank = 0                            // mirror: its host's [claim]
     private var betterSince = 0L                        // mirror: since when its own has been better; 0 = it is not
     private var taken = false                           // mirror: it has the host's state
     private val rank: Int get() = try { output().coerceIn(-1, BEST) } catch (e: Exception) { 0 }
+    /**
+     * What this device's claim to be heard is, as greetings and states carry it: twice its output, plus one while
+     * someone plays here ([player]); negative for a phone. So of two walls alike, the one played on; a better output
+     * always first.
+     */
+    val claim: Int get() { val r = rank; return if (r < 0) -1 else r * 2 + (if (try { player() } catch (e: Exception) { false }) 1 else 0) }
 
     /** How long a wall listens for a host before it makes itself one: the better its output the shorter, and never two alike. */
-    private fun seekMs(first: Boolean) = (if (first) 700L else 150L) + (BEST - rank.coerceIn(0, BEST)) * 200L + Math.floorMod(id, 180)
+    private fun seekMs(first: Boolean) = (if (first) 700L else 150L) + (CLAIM_MAX - claim.coerceIn(0, CLAIM_MAX)) * 100L + Math.floorMod(id, 180)
 
     // ---- packets ---------------------------------------------------------------------------------
 
@@ -128,7 +142,7 @@ class VmsLink(
     }
 
     private fun hello(): ByteArray = packet(HELLO) { o ->
-        o.writeByte(role.ordinal); o.writeByte(rank); o.writeInt(if (role == Role.HOST) (uptime() - hostSince).toInt() else 0)
+        o.writeByte(role.ordinal); o.writeByte(claim); o.writeInt(if (role == Role.HOST) (uptime() - hostSince).toInt() else 0)
     }
 
     private fun actions(): ByteArray = packet(ACTIONS) { o ->
@@ -170,9 +184,15 @@ class VmsLink(
 
     /**
      * Often. Greets the others, keeps the host's state going out, and looks after who is host: a wall that has heard
-     * none for long enough makes itself one.
+     * none for long enough makes itself one. The host's state is built outside the link's lock ([state]): a hit on
+     * this device ([local]) never waits for the session to be written out.
      */
-    @Synchronized fun tick() {
+    fun tick() {
+        if (synchronized(this) { ticked() }) state(uptime())
+    }
+
+    /** [tick]'s part under the lock; true when the host's state is due. */
+    private fun ticked(): Boolean {
         val now = uptime()
         if (now - helloAt >= HELLO_MS) {
             helloAt = now
@@ -189,7 +209,7 @@ class VmsLink(
                 else {
                     if (seq > acked && now - sentAt >= RESEND_MS) { sentAt = now; hostAddr?.let { send(it, actions()) } }
                     // this wall's output is the better one, and has been for a moment: it is the one to be heard
-                    if (taken && !paused && rank > hostRank) {
+                    if (taken && !paused && claim > hostRank) {
                         if (betterSince == 0L) betterSince = now
                         else if (now - betterSince >= TAKE_MS) { become(Role.HOST, now); helloAt = 0 }
                     } else betterSince = 0
@@ -198,9 +218,10 @@ class VmsLink(
             Role.HOST -> {
                 val gone = others.filterValues { now - it.seen > GONE_MS }.keys
                 if (gone.isNotEmpty()) { for (g in gone) others.remove(g); vms?.letGo() }
-                if (now - stateTried >= STATE_MS) { stateTried = now; state(now) }
+                if (now - stateTried >= STATE_MS) { stateTried = now; return true }
             }
         }
+        return false
     }
 
     private fun become(r: Role, now: Long) {
@@ -220,17 +241,33 @@ class VmsLink(
         become(Role.MIRROR, now)
     }
 
-    /** The host's state goes out when it has changed, and now and then anyway. */
+    /**
+     * The host's state goes out when it has changed, and now and then anyway. Each one carries one of the slots that
+     * do not play as well, a different one each time ([VmsInstrument.save]'s spare), so a mirror has all eight of both
+     * machines within a few states; whether the state changed is told without it.
+     */
     private fun state(now: Long) {
-        val v = vms ?: return
-        if (others.isEmpty()) return
-        val bytes = ByteArrayOutputStream(1200)
-        v.save(DataOutputStream(bytes))
+        // (written out without the link's lock, as it stood at [rev]: the instrument's own ops already run beside its save)
+        var at = 0
+        val v = synchronized(this) { at = rev; vms?.takeIf { role == Role.HOST && others.isNotEmpty() } } ?: return
+        val core = ByteArrayOutputStream(1200)
+        v.save(DataOutputStream(core))
+        val plain = core.toByteArray()
+        val sp = synchronized(this) {
+            if (now - stateAt < KEEP_MS && plain.contentEquals(lastState)) return
+            lastState = plain; stateAt = now
+            spare.also { spare = (it + 1) % DrumEngine.SLOTS }
+        }
+        val bytes = ByteArrayOutputStream(2400)
+        v.save(DataOutputStream(bytes), sp)
         val blob = bytes.toByteArray()
-        if (now - stateAt < KEEP_MS && blob.contentEquals(lastState)) return
-        lastState = blob; stateAt = now
+        synchronized(this) { if (role == Role.HOST && vms === v) sent(now, at, blob) }
+    }
+
+    /** The state packet with [blob], to everyone this host has. Under the lock. */
+    private fun sent(now: Long, at: Int, blob: ByteArray) {
         toAll(packet(STATE) { o ->
-            o.writeLong(port.heardMs()); o.writeInt(rev); o.writeInt((now - hostSince).toInt()); o.writeByte(rank)
+            o.writeLong(port.heardMs()); o.writeInt(at); o.writeInt((now - hostSince).toInt()); o.writeByte(claim)
             o.writeByte(others.size)
             for ((who, m) in others) { o.writeInt(who); o.writeInt(m.life); o.writeInt(m.seq) }
             o.write(blob)
@@ -307,7 +344,8 @@ class VmsLink(
             Role.HOST -> {
                 // the better output stays; alike, the one that has been host longer; begun together, the lower number
                 val mine = now - hostSince
-                val stay = if (rank != theirRank) rank > theirRank else if (Math.abs(mine - age) > TOGETHER_MS) mine > age else id < who
+                val mineClaim = claim
+                val stay = if (mineClaim != theirRank) mineClaim > theirRank else if (Math.abs(mine - age) > TOGETHER_MS) mine > age else id < who
                 if (!stay) follow(who, theirLife, from, theirRank, now)
             }
         }
@@ -342,7 +380,8 @@ class VmsLink(
 
     companion object {
         const val PORT = 8402
-        private const val VERSION = 2
+        /** 3: slots, swing, velocity, undo (SMC-PAD plan PD3; [VmsInstrument.STATE_VERSION] 2). 4: the rank byte is the [claim]. */
+        private const val VERSION = 4
         private const val HELLO = 1
         private const val ACTIONS = 2
         private const val STATE = 3
@@ -367,6 +406,8 @@ class VmsLink(
         const val TAKE_MS = 1200L
         /** The best output there is: a sound card. See [output]. */
         const val BEST = 3
+        /** The highest [claim]: the best output with someone playing there. */
+        const val CLAIM_MAX = BEST * 2 + 1
         /** How many of the last actions each of the host's packets repeats. */
         private const val REPEAT = 6
         /** How many unconfirmed actions one of a mirror's packets carries (under a kilobyte), and how many a mirror keeps. */
@@ -398,7 +439,7 @@ class VmsSocket(port: Int, private val receive: (from: SocketAddress, data: Byte
 
     init {
         Thread({
-            val buf = ByteArray(2048)
+            val buf = ByteArray(8192)              // a state with a spare slot of both machines is up to about 2 kB
             val p = DatagramPacket(buf, buf.size)
             while (open) {
                 try { p.length = buf.size; socket.receive(p); receive(p.socketAddress, buf, p.length) }

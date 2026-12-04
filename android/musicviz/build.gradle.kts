@@ -32,14 +32,13 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
 
     lint { abortOnError = false }
 }
 
 dependencies {
     // ThermalPolicy / FramePacer (pure Kotlin): hy300-build :musicviz:testDebugUnitTest
-    testImplementation("org.jetbrains.kotlin:kotlin-test-junit:1.9.24")
+    testImplementation("org.jetbrains.kotlin:kotlin-test-junit:2.3.21")
 }
 
 // Offline standalone bundle of the same accepted vector scene; generated output stays on DATA.

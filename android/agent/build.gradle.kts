@@ -36,11 +36,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-        // gplayapi 4 (app sync AS3) is built with Kotlin 2.3; our 1.9 compiler reads its API this way.
-        freeCompilerArgs += "-Xskip-metadata-version-check"
-    }
 
     lint { targetSdk = 30; abortOnError = false }
 
@@ -75,7 +70,7 @@ dependencies {
     // Google Play, account-free (app sync plan v1, AS3). GPL-3.0-or-later, like us.
     implementation("com.auroraoss:gplayapi:4.0.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0") // its calls are suspend functions
-    testImplementation("org.jetbrains.kotlin:kotlin-test-junit:1.9.24")
+    testImplementation("org.jetbrains.kotlin:kotlin-test-junit:2.3.21")
 }
 
 /**
@@ -85,10 +80,13 @@ dependencies {
  *  - `webgz/<file>`: a gzip copy of every web file (plus i18n.json, stored only there); the agent
  *    serves these with `Content-Encoding: gzip`. Not `web/<file>.gz`: AGP's asset merger takes
  *    `x.gz` for asset `x` and rejects the pair as duplicates.
- *  - in that copy of `index.html`, a `modulepreload` for every module of the web UI and a preload of
- *    i18n.json: the browser asks for them all at once instead of finding them one import at a time
- *    (owner: 'more than 10 s to show me Clips in this room'; over p1's 2.4 GHz link each round of
- *    imports cost a round trip, 13 s cold).
+ *  - in that copy of `index.html`, the web UI's module graph (`window.POLY_DEPS`: module -> its static
+ *    imports) and its routes, and a small script that preloads the shell's modules and the opened
+ *    page's (with all their imports) plus i18n.json: the browser asks for them at once instead of
+ *    finding them one import at a time (owner: 'more than 10 s to show me Clips in this room'; over
+ *    p1's 2.4 GHz link each round of imports cost a round trip, 13 s cold). Every page's modules were
+ *    preloaded until web load plan WL3 (58 files, ~350 KB for any page); app.js preloads a page's
+ *    modules the same way when it is opened.
  */
 abstract class WebAssets : DefaultTask() {
     @get:InputDirectory abstract val web: DirectoryProperty
@@ -115,7 +113,7 @@ abstract class WebAssets : DefaultTask() {
             .filter { it.name == "values" || Regex("values-[a-z]{2}").matches(it.name) }
             .filter { it.resolve("strings.xml").exists() }
             .sortedBy { it.name }
-        val json = langs.joinToString(",\n", "{\n", "\n}\n") { dir ->
+        val perLang = langs.map { dir ->
             val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(dir.resolve("strings.xml"))
             val instrumentDoc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(instrumentRes.get().asFile.resolve("${dir.name}/strings.xml").takeIf { it.exists() } ?: instrumentRes.get().asFile.resolve("values/strings.xml"))
             val instrumentNodes=instrumentDoc.getElementsByTagName("string")
@@ -127,19 +125,62 @@ abstract class WebAssets : DefaultTask() {
                 // Android escapes: \' \" \n \uXXXX; the rest is plain text.
                 val v = e.textContent.replace("\\'", "'").replace("\\\"", "\"").replace("\\n", "\n")
                     .replace(Regex("\\\\u([0-9a-fA-F]{4})")) { it.groupValues[1].toInt(16).toChar().toString() }
-                "${quote(e.getAttribute("name"))}:${quote(v)}"
+                e.getAttribute("name") to v
             }
             val lang = if (dir.name == "values") "en" else dir.name.removePrefix("values-")
-            "${quote(lang)}:{" + entries.joinToString(",") + "}"
+            lang to entries
+        }
+        fun langJson(lang: String, entries: List<Pair<String, String>>) = "${quote(lang)}:{" + entries.joinToString(",") { (k, v) -> "${quote(k)}:${quote(v)}" } + "}"
+        val json = perLang.joinToString(",\n", "{\n", "\n}\n") { (l, e) -> langJson(l, e) }
+        // One language per file for the web UI (web load plan WL3: both together were 100 KB gzipped),
+        // each whole: a word the language lacks is the English one.
+        val en = perLang.first { it.first == "en" }.second
+        val oneLang = perLang.map { (l, e) ->
+            val have = e.map { it.first }.toSet()
+            "i18n-$l.json" to ("{" + langJson(l, e + en.filter { it.first !in have }) + "}\n").toByteArray()
         }
         val src = web.get().asFile
         val files = src.walkTopDown().filter { it.isFile && !it.name.endsWith(".gz") }.map { it.relativeTo(src).path to it.readBytes() } +
-            sequenceOf("i18n.json" to json.toByteArray(),"instrument/flow.js" to lightScript.get().asFile.readBytes())
-        val modules = (listOf("vendor/preact-htm.js", "icons.js", "app.js") +
-            src.resolve("app").walkTopDown().filter { it.isFile && it.name.endsWith(".js") }.map { it.relativeTo(src).path.replace('\\', '/') }.sorted().toList())
-            .filter { src.resolve(it).isFile }
-        val preload = modules.joinToString("") { "<link rel=\"modulepreload\" href=\"$it\">\n" } +
-            "<link rel=\"preload\" href=\"i18n.json\" as=\"fetch\" crossorigin>\n"
+            sequenceOf("i18n.json" to json.toByteArray(),"instrument/flow.js" to lightScript.get().asFile.readBytes()) + oneLang
+        // The module graph: every static import (`import … from './x.js'`, `export … from`) of the
+        // shell and its pages, followed through to vendor/ and the Planner.
+        val importRe = Regex("""(?:^|\n)[ \t]*(?:import|export)\s[^'";]*?from\s*['"](\.[^'"]+)['"]|(?:^|\n)[ \t]*import\s*['"](\.[^'"]+)['"]""")
+        val deps = sortedMapOf<String, List<String>>()
+        val todo = ArrayDeque(listOf("app.js") + src.resolve("app").walkTopDown().filter { it.isFile && it.name.endsWith(".js") }
+            .map { it.relativeTo(src).path.replace('\\', '/') }.sorted())
+        while (todo.isNotEmpty()) {
+            val f = todo.removeFirst()
+            if (f in deps || !src.resolve(f).isFile) continue
+            val dir = src.resolve(f).parentFile
+            val list = importRe.findAll(src.resolve(f).readText()).map { m -> m.groupValues[1].ifEmpty { m.groupValues[2] } }
+                .map { dir.resolve(it).normalize().relativeTo(src).path.replace('\\', '/') }.distinct().toList()
+            deps[f] = list
+            todo.addAll(list)
+        }
+        // Routes from app/shell/routes.js: `{ id: 'section', … pages: [ ['page', 'ICON', 'label', 'file.js', …] …`.
+        val routes = linkedMapOf<String, String>()
+        var section = ""
+        for (line in src.resolve("app/shell/routes.js").readLines()) {
+            Regex("""\{\s*id:\s*'(\w+)'""").find(line)?.let { section = it.groupValues[1] }
+            Regex("""^\s*\['(\w+)',\s*'\w+',\s*'\w+',\s*'([\w/]+\.js)'""").find(line)?.let { m ->
+                routes.putIfAbsent(section, m.groupValues[2])
+                routes["$section/${m.groupValues[1]}"] = m.groupValues[2]
+            }
+        }
+        check(routes.size > 10 && "home" in routes) { "app/shell/routes.js: the route table moved; the page preload reads it" }
+        routes[""] = routes.getValue("home")
+        fun jsMap(m: Map<String, Any>) = m.entries.joinToString(",", "{", "}") { (k, v) ->
+            quote(k) + ":" + if (v is List<*>) v.joinToString(",", "[", "]") { quote(it.toString()) } else quote(v.toString())
+        }
+        // The words in the language the page used last (app.js remembers it), else the browser's.
+        val preload = "<script>(function(){var l;try{l=localStorage.getItem('polyorama.lang.seen')}catch(e){}" +
+            "if(l!=='en'&&l!=='ro')l=(navigator.language||'en').toLowerCase().indexOf('ro')===0?'ro':'en';window.POLY_LANG=l;" +
+            "var k=document.createElement('link');k.rel='preload';k.as='fetch';k.crossOrigin='anonymous';k.href='i18n-'+l+'.json';document.head.appendChild(k)})()</script>\n" +
+            "<script>window.POLY_DEPS=" +
+            jsMap(deps.filterValues { it.isNotEmpty() }) + ";(function(){var R=" + jsMap(routes) + ",D=window.POLY_DEPS," +
+            "h=location.hash.replace(/^#\\/?/,'').split('?')[0],f=R[h]||R[h.split('/')[0]],w=['app.js'],s={};" +
+            "if(f)w.push('app/'+f);while(w.length){var m=w.pop();if(s[m])continue;s[m]=1;w.push.apply(w,D[m]||[]);" +
+            "var l=document.createElement('link');l.rel='modulepreload';l.href=m;document.head.appendChild(l)}})()</script>\n"
         for ((rel, raw) in files) {
             val bytes = if (rel != "index.html") raw else {
                 val page = raw.toString(Charsets.UTF_8)

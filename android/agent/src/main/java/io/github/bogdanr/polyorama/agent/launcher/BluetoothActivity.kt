@@ -104,6 +104,12 @@ class BluetoothActivity : Activity() {
 
     private fun toTry() {
         val t = target ?: return
+        if (t.kind == BtKind.MIDI) {
+            // a keyboard or pad shows itself too: Pad Live (SMC-PAD plan PD1)
+            mode = Mode.LIST; sel = 0
+            MidiLiveActivity.open(this, t.addr)
+            return
+        }
         if (t.kind == BtKind.GAMEPAD) {
             // the pad shows itself: Controller Live; back here it is in the list
             mode = Mode.LIST; sel = 0
@@ -111,7 +117,7 @@ class BluetoothActivity : Activity() {
             return
         }
         mode = Mode.TRY
-        if (t.kind in setOf(BtKind.SPEAKER, BtKind.HEADPHONES, BtKind.MIDI)) bt?.testDevice(t.addr)
+        if (t.kind in setOf(BtKind.SPEAKER, BtKind.HEADPHONES)) bt?.testDevice(t.addr)
         startedMs = System.currentTimeMillis()
     }
 

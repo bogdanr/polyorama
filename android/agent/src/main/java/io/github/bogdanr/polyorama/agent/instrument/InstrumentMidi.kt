@@ -1,63 +1,41 @@
 package io.github.bogdanr.polyorama.agent.instrument
 
-import android.media.midi.*
-import android.os.Handler
-import android.os.Looper
 import io.github.bogdanr.polyorama.agent.AgentService
-import io.github.bogdanr.polyorama.core.bluetooth.MidiFrames
 
-/** USB MIDI joins the same action path as BLE; Bluetooth's existing owner remains authoritative. */
-class InstrumentMidi(private val svc:AgentService,private val hub:InstrumentHub) {
-    private val main=Handler(Looper.getMainLooper())
-    private val manager=svc.getSystemService(MidiManager::class.java)
-    private val devices=HashMap<Int,MidiDevice>()
-    private val identities=HashMap<Int,String>()
-    private var started=false
-    private var generation=0L
-    private var sequence=0L
-    private val opening=HashMap<Int,Long>()
-    private val callback=object:MidiManager.DeviceCallback() {
-        override fun onDeviceAdded(info:MidiDeviceInfo)=open(info)
-        override fun onDeviceRemoved(info:MidiDeviceInfo) {
-            opening.remove(info.id);devices.remove(info.id)?.close(); for(port in 0 until info.outputPortCount)hub.disconnect(source(info)+":$port");identities.remove(info.id)
-        }
-    }
-    private fun source(info:MidiDeviceInfo):String {
-        val p=info.properties
-        val identity=listOf(p.getString(MidiDeviceInfo.PROPERTY_MANUFACTURER),p.getString(MidiDeviceInfo.PROPERTY_PRODUCT),p.getString("serial_number")).joinToString(":")
-        val hash=java.security.MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).take(10).joinToString("") { "%02x".format(it) }
-        return identities.getOrPut(info.id) { val base="midi:usb:$hash";if(base in identities.values)"$base:${info.id}" else base }
-    }
-    fun start() { main.post {
-        if(started)return@post
-        started=true;generation++; manager?.registerDeviceCallback(callback,main)
-        manager?.devices?.forEach(::open)
-    } }
-    private fun open(info:MidiDeviceInfo) {
-        if(!started || info.type!=MidiDeviceInfo.TYPE_USB || devices.containsKey(info.id) || opening.containsKey(info.id))return
-        val token=generation;val request=++sequence;opening[info.id]=request
-        manager?.openDevice(info,{ dev ->
-            if(opening[info.id]!=request) { dev?.close();return@openDevice }
-            opening.remove(info.id)
-            if(dev==null)return@openDevice
-            if(!started || generation!=token || devices.containsKey(info.id)) { dev.close(); return@openDevice }
-            devices[info.id]=dev
+/**
+ * The Experimental synth's door for MIDI from the [io.github.bogdanr.polyorama.agent.midi.MidiHub] (SMC-PAD plan PD0):
+ * Bluetooth, USB and injected devices reach [InstrumentHub.midi] through here, in the hub's third place (after Pad
+ * Live and a surface, after VMS-1). USB devices are opened by the hub's `UsbMidi` all the time now; this only names
+ * them to the instrument while it is up ([start]) and lets go of their notes when it closes ([stop]). The source ids
+ * are unchanged: `midi:<bluetooth address>` and `midi:usb:<sha>:<port>`.
+ */
+class InstrumentMidi(private val svc: AgentService, private val hub: InstrumentHub) {
+    @Volatile private var started = false
 
-            for(port in 0 until info.outputPortCount) {
-                val framer=MidiFrames(transport=true)
-                val id=source(info)+":$port"
-                hub.labelSurface(id,info.properties.getString(MidiDeviceInfo.PROPERTY_PRODUCT).orEmpty(),"midi:usb:"+info.properties.getString(MidiDeviceInfo.PROPERTY_MANUFACTURER).orEmpty()+":"+info.properties.getString(MidiDeviceInfo.PROPERTY_PRODUCT).orEmpty())
-                dev.openOutputPort(port)?.connect(object:MidiReceiver() {
-                    override fun onSend(msg:ByteArray,offset:Int,count:Int,timestamp:Long) {
-                        synchronized(framer) { framer.feed(msg,offset,count) { st,a,b -> hub.midi(id,st,a,b) } }
-                    }
-                })
-            }
-        },main)
+    /** A message for the instrument; true = taken (it is up and played it). */
+    fun midi(source: String, label: String, legacy: String?, status: Int, a: Int, b: Int): Boolean {
+        // the instrument is down most of the time: no lock taken on the hub for every message then (PD1 latency)
+        if (!hub.active) return false
+        // A projector the keyboard was moved to may not know its name yet: the device's name then.
+        if (label.isNotBlank() && hub.needsSurfaceLabel(source)) runCatching { hub.labelSurface(source, label, legacy) }
+        return hub.midi(source, status, a, b)
     }
-    fun stop() { main.post {
-        if(started)manager?.unregisterDeviceCallback(callback)
-        started=false;generation++;opening.clear()
-        devices.values.forEach { device -> for(port in 0 until device.info.outputPortCount)hub.disconnect(source(device.info)+":$port");device.close() }; devices.clear();identities.clear()
-    } }
+
+    /** A USB device was plugged in: named at once while the instrument is up, as before. */
+    fun attached(source: String, label: String, legacy: String?) {
+        if (started) hub.labelSurface(source, label, legacy)
+    }
+
+    private fun usbDevices() = svc.midi.devices().filter { it.transport == "usb" && it.connected }
+
+    fun start() {
+        started = true
+        for (d in usbDevices()) hub.labelSurface(d.source, d.name.substringBefore(" · "), d.legacy)
+    }
+
+    fun stop() {
+        if (!started) return
+        started = false
+        for (d in usbDevices()) hub.disconnect(d.source)
+    }
 }

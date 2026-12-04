@@ -120,7 +120,8 @@ class InstrumentHub(private val svc: AgentService) {
     private val kinect = InstrumentKinect(this, svc)
     /** This unit's Kinect is playing the instrument. */
     val kinectOn get() = kinect.on
-    private val usb = InstrumentMidi(svc, this)
+    /** MIDI from the hub (SMC-PAD plan PD0): every device, Bluetooth and USB. */
+    val input = InstrumentMidi(svc, this)
     private var timerStarted = false
     private var timerPeriod=0L
     private var ticker:java.util.concurrent.ScheduledFuture<*>? = null
@@ -173,6 +174,7 @@ class InstrumentHub(private val svc: AgentService) {
     private fun publishWall(now:Long,force:Boolean=false) {
         if(!force && now-lastWallAt<33)return
         lastWallAt=now
+        if(coordinator==svc.store.unitId) { canUndo=history.canUndo; canRedo=history.canRedo }
         wallFrame=session to mapOf("held" to (if(coordinator==svc.store.unitId)liveData() else remoteHeld),
             "controllers" to (if(coordinator==svc.store.unitId)controllers.snapshot() else remoteControllerRules.values.toList()),
             "kinect" to kinect.json(),"bar_states" to if(view=="compose")timeline.barState(session,now) else emptyList<Any>())
@@ -253,7 +255,7 @@ class InstrumentHub(private val svc: AgentService) {
         if (active) return
         require(!closed)
         active = true; idleAudio.reset();coordinator = svc.store.unitId; controlWall = coordinator
-        sound.start(); sound.configure(session); attachRoomOutput(); usb.start();svc.bluetooth.instrumentInputs().forEach { (id,label) ->labelSurface(id,label) }; startTimer();
+        sound.start(); sound.configure(session); attachRoomOutput(); input.start();svc.bluetooth.instrumentInputs().forEach { (id,label) ->labelSurface(id,label) }; startTimer();
     }
     @Synchronized fun open(preview:Boolean=true) {
         if(active && coordinator!=svc.store.unitId && previewContext!=preview) {
@@ -272,7 +274,7 @@ class InstrumentHub(private val svc: AgentService) {
     /** This wall stops following: sound, inputs and the screen go; the next host snapshot can bring it back. */
     private fun leave() {
         timeline.stop(); active=false; stopAt=svc.showMs()+2000; recording=false; showScreens=false; shownEpoch=-1
-        usb.stop(); kinect.stop(); sound.stop(); svc.roomAudio.instrumentFeed(null); Synth.captureInstrumentBuses(false)
+        input.stop(); kinect.stop(); sound.stop(); svc.roomAudio.instrumentFeed(null); Synth.captureInstrumentBuses(false)
         main.post { InstrumentActivity.current?.finish() }
     }
     /**
@@ -295,7 +297,7 @@ class InstrumentHub(private val svc: AgentService) {
     }
     @Synchronized fun shutdown() {
         if (closed) return
-        closed = true; usb.stop(); active = false; timeline.stop(); kinect.stop(); svc.roomAudio.instrumentFeed(null); Synth.captureInstrumentBuses(false); sound.stop(); clock.shutdownNow(); inputIo.shutdownNow();wallIo.shutdownNow(); liveIo.shutdownNow(); io.shutdownNow()
+        closed = true; input.stop(); active = false; timeline.stop(); kinect.stop(); svc.roomAudio.instrumentFeed(null); Synth.captureInstrumentBuses(false); sound.stop(); clock.shutdownNow(); inputIo.shutdownNow();wallIo.shutdownNow(); liveIo.shutdownNow(); io.shutdownNow()
         persist()
     }
     private fun edit(group: String? = null, f: (Session) -> Session) {
@@ -362,6 +364,48 @@ class InstrumentHub(private val svc: AgentService) {
         if (audible(key)) sound.note(s.part, pitch, velocity, live = true)
         broadcastLive()
     }
+    /**
+     * A pad of a controller surface (SMC-PAD plan PD5, `ExpSynthSurfaceTarget`): the surface says the [part], not the
+     * selection (Drums play part 1 whatever is selected). On a wall that follows the host the note sounds here at once
+     * and the host only records it, as [echo] does for a keyboard: a pad hit must not wait for a peer call.
+     */
+    @Synchronized fun padNote(source: String, part: Int, pitch: Int, velocity: Double) {
+        if (!active || part !in 0..3 || pitch !in 0..127 || !velocity.isFinite()) return
+        val v = velocity.coerceIn(0.0, 1.0)
+        val s = surface(source); s.seenMs = svc.showMs()
+        if (coordinator != svc.store.unitId) {
+            s.held.remove(pitch)?.let { sound.note(it.first, pitch, 0.0, live = true) }
+            if (v > 0) { s.held[pitch] = part to pitch; sound.note(part, pitch, v, live = true) }
+            forwardAsync(mapOf("action" to "note", "source" to source, "part" to "$part", "pitch" to "$pitch", "velocity" to "$v",
+                "heard" to svc.store.unitId, "at" to "${svc.showMs()}"))
+            return
+        }
+        s.part = part
+        note(source, pitch, v)
+    }
+
+    /** A knob of a controller surface (PD5) on [part]; other controllers' knobs on that sound pick it up again. */
+    @Synchronized fun padParameter(source: String, part: Int, p: Parameter, value: Double) {
+        if (!active || part !in 0..3 || !value.isFinite()) return
+        surface(source).part = part
+        setParameter(source, p, value)
+        if (previewContext && coordinator == svc.store.unitId) controllers.parameterChanged(p)
+    }
+
+    /**
+     * True when a control [source] learned here owns this message (PD5: "learned profiles still win"), or it is
+     * learning one now: the hub then plays it on the old path ([midi]). The host's rules, or the ones its snapshot brought.
+     */
+    @Synchronized fun padYields(source: String, status: Int, a: Int): Boolean {
+        if (!active || !previewContext) return false
+        val rules = if (coordinator == svc.store.unitId) controllers.rules(source) else remoteControllerRules[source]
+        return InstrumentControllers.covers(rules, status, a)
+    }
+
+    /** Whether undo/redo would do something, without the hub's lock (the pad's Stop button, PD5). */
+    @Volatile var canUndo = false; private set
+    @Volatile var canRedo = false; private set
+
     private var parameterGroup = ""
     private var parameterAt = 0L
     private var gesture = 0L
@@ -604,11 +648,15 @@ class InstrumentHub(private val svc: AgentService) {
                 if(previewContext && previewCommand(action,q,p))return@synchronized Reply(200,snapshot()+mapOf("ok" to true))
                 when(action) {
                     "open" -> open(previewContext)
-                    "close" -> { transportStop(); showScreens=false; active=false; stopAt=svc.showMs()+2000; svc.roomAudio.instrumentFeed(null); Synth.captureInstrumentBuses(false); sound.stop(); kinect.stop(); usb.stop(); main.post { InstrumentActivity.current?.finish() } }
+                    "close" -> { transportStop(); showScreens=false; active=false; stopAt=svc.showMs()+2000; svc.roomAudio.instrumentFeed(null); Synth.captureInstrumentBuses(false); sound.stop(); kinect.stop(); input.stop(); main.post { InstrumentActivity.current?.finish() } }
                     "start" -> if(!timeline.running) { timeline.start(svc.showMs()+180);cursor=timeline.startMs }
                     "play" -> if (timeline.running) transportStop() else { timeline.start(svc.showMs()+300); cursor=timeline.startMs }
                     "record" -> toggleRecord()
-                    "note" -> { s.part=p; note(source,integer("pitch"),number("velocity",.8)) }
+                    "note" -> {
+                        // a pad on a wall that follows sounded there already (padNote): recorded here, not sounded twice
+                        q["heard"]?.takeIf { it != svc.store.unitId && svc.store.isMember(it) }?.let { heardOn[source] = it } ?: heardOn.remove(source)
+                        keyAt = q["at"]?.toLongOrNull() ?: -1L
+                        try { s.part=p; note(source,integer("pitch"),number("velocity",.8)) } finally { keyAt = -1L } }
                     "disconnect" -> disconnect(source)
                     "midi" -> { q["heard"]?.takeIf { it != svc.store.unitId && svc.store.isMember(it) }?.let { heardOn[source] = it } ?: heardOn.remove(source)
                         q["label"]?.let { surface(source).label=it.take(80) }
@@ -774,7 +822,7 @@ class InstrumentHub(private val svc: AgentService) {
             return
         }
         val joining=!active
-        if(!active) { sound.start(); sound.configure(new); active=true; attachRoomOutput(); usb.start(); startTimer();  }
+        if(!active) { sound.start(); sound.configure(new); active=true; attachRoomOutput(); input.start(); startTimer();  }
         coordinator=leader; lastLeaderSeen=svc.showMs(); error=""
         if(joining)svc.bluetooth.instrumentInputs().forEach { (id,label) ->labelSurface(id,label) }
         controlWall=o["control_wall"] as? String ?: leader
@@ -802,6 +850,7 @@ class InstrumentHub(private val svc: AgentService) {
             val id=d["id"] as? String ?: return@mapNotNull null; val part=(d["part"] as? Number)?.toInt() ?: return@mapNotNull null;id to part
         }?.toMap().orEmpty()
         recording=o["recording"]==true
+        canUndo=o["can_undo"]==true; canRedo=o["can_redo"]==true
         showScreens=o["screens"]==true; screenEpoch=(o["epoch"] as? Number)?.toLong() ?:0
         if(showScreens)openScreen() else main.post { InstrumentActivity.current?.finish() }
         revision=(o["revision"] as? Number)?.toLong() ?:0

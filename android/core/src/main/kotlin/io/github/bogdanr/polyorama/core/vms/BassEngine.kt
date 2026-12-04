@@ -34,10 +34,9 @@ class BassMoment(
     val note: Int,
     /** True when that note was struck with an accent. */
     val accent: Boolean = false,
-) {
-    /** How hard the note was struck, as the engine counts it. */
-    val velocity: Double get() = if (accent) BassVoice.ACCENT else BassVoice.VELOCITY
-}
+    /** How hard the note was struck, as the engine counts it ([BassVoice.VELOCITY] plain, [BassVoice.ACCENT] an accent). */
+    val velocity: Double = if (accent) BassVoice.ACCENT else BassVoice.VELOCITY,
+)
 
 /**
  * The bass as it is played (plan VMS-1 v1): notes, settings, its pattern, and the measured signal for the pictures.
@@ -58,7 +57,15 @@ class BassMoment(
  */
 class BassEngine(private val port: SynthPort, private val clock: VmsClock = VmsClock()) {
     val settings = BassSettings()
-    val pattern = BassPattern.house()
+    /** The machine's patterns (as the drums': [DrumEngine.slots]); the first is the house line, the rest are empty. */
+    val slots = Array(DrumEngine.SLOTS) { if (it == 0) BassPattern.house() else BassPattern() }
+    /** The slot that plays; the slot that takes over at the next bar (-1 = none). */
+    @Volatile var slot = 0
+        private set
+    @Volatile var queued = -1
+        private set
+    /** The pattern that plays, and that every edit goes to. */
+    val pattern: BassPattern get() = slots[slot]
     val signal = VmsSignal()
     private val rate = port.sampleRate.takeIf { it > 0 } ?: 48000
     private val analyser = VmsAnalyser(rate)
@@ -93,10 +100,11 @@ class BassEngine(private val port: SynthPort, private val clock: VmsClock = VmsC
     private val grabbed = BooleanArray(PARAMS.size) // a finger is on the handle
 
     // what the pictures are told, once the engine gets there
-    private class Event(val frame: Long, val kind: Int, val note: Int)
+    private class Event(val frame: Long, val kind: Int, val note: Int, val level: Double)
     private val events = ArrayDeque<Event>()
     private var heard = 33
     private var heardAccent = false
+    private var heardLevel = BassVoice.VELOCITY
     private var onFrame = -1L
     private var offFrame = -1L
     private var lastEnd = 0L
@@ -110,15 +118,15 @@ class BassEngine(private val port: SynthPort, private val clock: VmsClock = VmsC
 
     // ---- messages (all under the lock) -------------------------------------------------------
 
-    private fun mark(atMs: Long, kind: Int, n: Int) {
+    private fun mark(atMs: Long, kind: Int, n: Int, level: Double = BassVoice.VELOCITY) {
         if (atMs > busyUntil) busyUntil = atMs
         if (events.size >= 48) events.removeFirst()
-        events.addLast(Event(atMs * rate / 1000, kind, n))
+        events.addLast(Event(atMs * rate / 1000, kind, n, level))
     }
 
-    private fun strike(atMs: Long, n: Int, accent: Boolean) {
-        port.sendAt(atMs, BassVoice.noteOn(n, accent))
-        mark(atMs, if (accent) BassPattern.ACCENT else BassPattern.NOTE, n)
+    private fun strike(atMs: Long, n: Int, accent: Boolean, level: Double = if (accent) BassVoice.ACCENT else BassVoice.VELOCITY) {
+        port.sendAt(atMs, if (level == BassVoice.VELOCITY || level == BassVoice.ACCENT) BassVoice.noteOn(n, accent) else BassVoice.noteOn(n, level))
+        mark(atMs, if (accent) BassPattern.ACCENT else BassPattern.NOTE, n, level)
         note = n; sounding = true
     }
 
@@ -140,11 +148,17 @@ class BassEngine(private val port: SynthPort, private val clock: VmsClock = VmsC
 
     // ---- played by hand ----------------------------------------------------------------------
 
-    /** A key goes down. With another still down the note slides there instead of being struck again. */
-    fun noteOn(n: Int, accent: Boolean = false) = synchronized(lock) {
+    /**
+     * A key goes down. With another still down the note slides there instead of being struck again. [velocity]
+     * (MIDI, 1..127; 0 = not known) sets how hard ([BassVoice.levelOf]); at least [VmsInstrument.ACCENT_VELOCITY],
+     * or with [accent], it is an accent, and is kept as one.
+     */
+    fun noteOn(n: Int, accent: Boolean = false, velocity: Int = 0) = synchronized(lock) {
+        val level = if (accent) BassVoice.ACCENT else BassVoice.levelOf(velocity)
+        @Suppress("NAME_SHADOWING") val accent = level >= BassVoice.ACCENT
         val t = handTime()
         val legato = live
-        if (legato) slide(t, n) else strike(t, n, accent)
+        if (legato) slide(t, n) else strike(t, n, accent, level)
         live = true; fromPattern = false; offDue = 0
         if (clock.recording) {
             val pos = clock.position(t)
@@ -217,6 +231,7 @@ class BassEngine(private val port: SynthPort, private val clock: VmsClock = VmsC
     /** The bass as it stands, for a device that follows this one: settings, pattern, and whether a hand holds a note. */
     fun save(o: java.io.DataOutputStream) {
         for (p in PARAMS) o.writeFloat(settings.norm(p).toFloat())
+        o.writeByte(slot); o.writeByte(queued + 1)
         pattern.save(o)
         o.writeBoolean(live); o.writeByte(note)
     }
@@ -226,14 +241,46 @@ class BassEngine(private val port: SynthPort, private val clock: VmsClock = VmsC
      * the pattern is replaced. A note a hand holds there and not here is taken up; one held here and not there is let go.
      */
     fun restore(i: java.io.DataInputStream) {
-        synchronized(lock) { for (p in PARAMS) put(p, i.readFloat().toDouble()) }
-        pattern.restore(i)
+        synchronized(lock) {
+            for (p in PARAMS) put(p, i.readFloat().toDouble())
+            slot = i.readUnsignedByte().coerceIn(0, slots.size - 1); queued = (i.readUnsignedByte() - 1).coerceIn(-1, slots.size - 1)
+            pattern.restore(i)
+        }
         val theirs = i.readBoolean(); val n = i.readUnsignedByte()
         if (theirs && !live) noteOn(n) else if (!theirs && live) noteOff()
     }
 
     /** The settings, the pattern and the note of [o], for an engine that takes its place. */
-    fun adopt(o: BassEngine) { for (p in PARAMS) settings.setNorm(p, o.settings.norm(p)); pattern.copyFrom(o.pattern); note = o.note; motionAt = o.motionAt }
+    fun adopt(o: BassEngine) {
+        for (p in PARAMS) settings.setNorm(p, o.settings.norm(p))
+        for (k in slots.indices) slots[k].copyFrom(o.slots[k]); slot = o.slot; queued = o.queued
+        note = o.note; motionAt = o.motionAt
+    }
+
+    /** Settings and every slot, for undo and the saved session. */
+    fun snapshot(o: java.io.DataOutputStream) {
+        for (p in PARAMS) o.writeFloat(settings.norm(p).toFloat())
+        for (k in slots.indices) slots[k].save(o)
+    }
+
+    /** Takes back what [snapshot] wrote: a changed setting goes to the engine. */
+    fun unsnapshot(i: java.io.DataInputStream) = synchronized(lock) {
+        for (p in PARAMS) put(p, i.readFloat().toDouble())
+        for (k in slots.indices) slots[k].restore(i)
+    }
+
+    // ---- slots (as the drums': DrumEngine.pick) ------------------------------------------------
+
+    fun pick(k: Int) {
+        if (k !in slots.indices) return
+        synchronized(lock) { if (!clock.playing) { slot = k; queued = -1 } else queued = if (k == slot) -1 else k }
+    }
+    fun copySlot(from: Int, to: Int) { synchronized(lock) { if (from in slots.indices && to in slots.indices && from != to) slots[to].copyFrom(slots[from]) } }
+    fun clearSlot(k: Int) { synchronized(lock) { slots.getOrNull(k)?.let { it.clearNotes(); for (p in PARAMS) it.clearMotion(p) } } }
+    fun firstEmpty(): Int { for (d in 1 until slots.size) { val k = (slot + d) % slots.size; if (slots[k].empty) return k }; return -1 }
+    /** Puts the playing and the queued slot back as they were (a press that picked one turned out to be held). */
+    fun putPick(playing: Int, queued: Int) { synchronized(lock) { slot = playing.coerceIn(0, slots.size - 1); this.queued = queued.coerceIn(-1, slots.size - 1) } }
+    private fun turn() { val q = queued; if (q >= 0) { slot = q; queued = -1 } }
 
     // ---- the pattern -------------------------------------------------------------------------
 
@@ -241,6 +288,7 @@ class BassEngine(private val port: SynthPort, private val clock: VmsClock = VmsC
     fun pump() = synchronized(lock) {
         val now = port.nowMs()
         if (!clock.playing) {
+            turn()
             if (fromPattern) { if (sounding && !live) rest(handTime()); fromPattern = false }
             offDue = 0; skipTo = -1; recStep = -1; recKeyed = -1; motionPos = -1.0
             return
@@ -271,6 +319,7 @@ class BassEngine(private val port: SynthPort, private val clock: VmsClock = VmsC
     private fun play(step: Long, atMs: Long, now: Long) {
         if (offDue != 0L) owed(now)
         val s = (step % BassPattern.STEPS).toInt()
+        if (s == 0) turn()
         if (live) {
             // the hand plays: what the pattern had under it goes, while recording
             if (clock.recording && step > recStep) pattern.clear(s)
@@ -306,7 +355,7 @@ class BassEngine(private val port: SynthPort, private val clock: VmsClock = VmsC
             when (ev.kind) {
                 BassPattern.OFF -> offFrame = ev.frame
                 BassPattern.JOIN -> heard = ev.note
-                else -> { analyser.noteOn(signal, ev.frame); onFrame = ev.frame; offFrame = -1; heard = ev.note; heardAccent = ev.kind == BassPattern.ACCENT }
+                else -> { analyser.noteOn(signal, ev.frame); onFrame = ev.frame; offFrame = -1; heard = ev.note; heardAccent = ev.kind == BassPattern.ACCENT; heardLevel = ev.level }
             }
         }
         if (n >= TAP && end[0] - TAP >= validFrom) {
@@ -317,11 +366,11 @@ class BassEngine(private val port: SynthPort, private val clock: VmsClock = VmsC
         val off = offFrame
         val since = if (on < 0) -1.0 else ((lastEnd - on) * 1000.0 / rate).coerceAtLeast(0.0)
         val held = if (on < 0 || off < 0 || off > lastEnd) -1.0 else ((off - on) * 1000.0 / rate).coerceAtLeast(1.0)
-        return BassMoment(since, held, heard, heardAccent)
+        return BassMoment(since, held, heard, heardAccent, heardLevel)
     }
 
     /** The moment without reading the taps: for a frame that shows another machine. */
-    fun moment() = BassMoment(-1.0, -1.0, heard, heardAccent)
+    fun moment() = BassMoment(-1.0, -1.0, heard, heardAccent, heardLevel)
 
     companion object {
         const val TAP = 8192

@@ -14,6 +14,8 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketAddress
 import io.github.bogdanr.polyorama.core.vms.VmsMoment
+import io.github.bogdanr.polyorama.core.vms.VmsAutosave
+import io.github.bogdanr.polyorama.core.vms.VmsSession
 import io.github.bogdanr.polyorama.synth.Synth
 
 /**
@@ -24,6 +26,9 @@ import io.github.bogdanr.polyorama.synth.Synth
  * instrument. Its engine goes on, silent, as a mirror of the wall that is heard ([VmsLink]), so its pictures show
  * the room's sound and every touch is done on the walls too. It asks the wall it is paired with where that wall is
  * (`POST /api/vms/join`; if VMS-1 is not up on the walls it starts it there), and asks again whenever it loses it.
+ *
+ * The session is kept in the phone's own `files/vms/session.json`, as a wall keeps its own ([VmsAutosave]): what was
+ * made on the phone alone, or the room's session it last followed, is there next time.
  */
 class VmsEngine(ctx: Context) {
     private val port = object : SynthPort {
@@ -39,6 +44,19 @@ class VmsEngine(ctx: Context) {
     @Volatile var vms = VmsInstrument(port)
         private set
     private val audio = ctx.getSystemService(AudioManager::class.java)
+    private val file = java.io.File(java.io.File(ctx.filesDir, "vms"), "session.json")
+    private var loaded = false
+    private val saver = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "vms-save").apply { isDaemon = true } }
+    private val autosave = VmsAutosave({ text -> saver.execute { save(text) } })
+
+    private fun save(text: String) {
+        try {
+            file.parentFile?.mkdirs()
+            val tmp = java.io.File(file.parentFile, file.name + ".tmp")
+            tmp.writeText(text)
+            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        } catch (e: Exception) { android.util.Log.w("vms", "session not saved: ${e.message}") }
+    }
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
         .setOnAudioFocusChangeListener { if (it != AudioManager.AUDIOFOCUS_GAIN && running) vms.silence() }.build()
@@ -63,7 +81,10 @@ class VmsEngine(ctx: Context) {
         Synth.acquire(Synth.Config(defaultSynths = false))
         // a new instrument for the started synth (its rate is known now), with everything made so far
         val old = vms
-        vms = VmsInstrument(port).also { it.adopt(old); it.init() }
+        vms = VmsInstrument(port).also {
+            it.adopt(old); it.init()
+            if (!loaded) { loaded = true; try { if (file.isFile) VmsSession.load(it, file.readText()) } catch (e: Exception) { android.util.Log.w("vms", "session: ${e.message}") }; autosave.loaded(it) }
+        }
         running = true
         // (the engine's silence outlives the engine: say each time whether this phone is to be heard)
         Synth.muteOutputForDiagnostics(false)
@@ -73,6 +94,7 @@ class VmsEngine(ctx: Context) {
             while (running) {
                 try { vms.pump() } catch (t: Throwable) { android.util.Log.e("vms", "pump", t) }
                 try { if (room) { link?.tick(); if (!linked) ask() } } catch (t: Throwable) { android.util.Log.e("vms", "link", t) }
+                try { autosave.tick(vms) } catch (t: Throwable) { android.util.Log.e("vms", "save", t) }
                 try { Thread.sleep(PUMP_MS) } catch (e: InterruptedException) { break }
             }
         }, "vms-pump").apply { isDaemon = true; start() }
@@ -82,6 +104,7 @@ class VmsEngine(ctx: Context) {
     fun stop() {
         if (!running) return
         running = false
+        try { autosave.tick(vms, force = true) } catch (t: Throwable) { android.util.Log.e("vms", "save", t) }
         disconnect()
         vms.leave()
         Synth.tapsSelect(-1)

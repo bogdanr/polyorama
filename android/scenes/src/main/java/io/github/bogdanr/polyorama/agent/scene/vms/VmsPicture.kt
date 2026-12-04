@@ -1,6 +1,7 @@
 package io.github.bogdanr.polyorama.agent.scene.vms
 
 import io.github.bogdanr.polyorama.agent.launcher.Design
+import io.github.bogdanr.polyorama.core.vms.DrumEngine
 import io.github.bogdanr.polyorama.core.vms.VmsFocus
 import io.github.bogdanr.polyorama.core.vms.VmsInstrument
 import io.github.bogdanr.polyorama.core.vms.VmsMoment
@@ -34,12 +35,15 @@ class VmsPicture {
     /**
      * Draws what [vms] has on show into a [wPx] x [hPx] target that holds a [frameW] x [frameH] frame of design
      * units; the picture takes the [w] x [h] part of that frame that starts at ([ox], [oy]). Labels and handles are
-     * in the picture's own units. With [railY] (the picture's units, so above it: negative) the transport is drawn
-     * there too: Play, the beat's four dots, the tempo.
+     * in the picture's own units. With [railY] (the picture's units, so above it: negative) the rail is drawn there
+     * too ([rail]): the machines with their slots, the transport, and the machine's pictures ([railTall]: on a line of
+     * their own, [RAIL_LINE2] lower). [dim] < 1 makes the picture (not the rail) quieter; [overlay] draws last, over all of it.
      */
     fun draw(vms: VmsInstrument, now: VmsMoment, wPx: Int, hPx: Int, frameW: Float, frameH: Float, ox: Float, oy: Float, w: Float, h: Float,
-             metrics: VmsMetrics, railX: Float = 0f, railY: Float = Float.NaN) {
+             metrics: VmsMetrics, railX: Float = 0f, railY: Float = Float.NaN, railTall: Boolean = false,
+             dim: Float = 1f, overlay: ((VmsCanvas) -> Unit)? = null) {
         c.begin(wPx, hPx, frameW, frameH, ox, oy, metrics)
+        lastRailX = railX; lastRailY = railY
         // (with several walls: this wall's own picture, and the cursor only while it is in it)
         val focus = vms.cursor
         val view = vms.shown
@@ -51,8 +55,92 @@ class VmsPicture {
         }
         grid = when (view) { VmsView.PATTERN -> drums.grid; VmsView.LINE -> bass.grid; else -> null }
         gridView = view
-        if (!railY.isNaN()) transport(vms, now, focus, railX, railY)
+        // (under a pad's cheat sheet the picture goes quiet; the rail stays)
+        c.dimSoFar(dim)
+        if (!railY.isNaN()) rail(vms, now, focus, railX, railY, railTall, w, h)
+        overlay?.invoke(c)
         c.end()
+    }
+
+    /**
+     * The rail over the picture (plan VMS-1 v1, section 3): the machines, the one on show in its colour, each with its
+     * eight pattern slots under its name; the transport (Play, Record, the beat's four dots, the tempo); and on the
+     * right the pictures of the machine on show, the current one white and larger. The cursor reaches the slots and
+     * the transport; on a slot, one hint line at the foot says what OK does there.
+     */
+    private fun rail(vms: VmsInstrument, now: VmsMoment, focus: VmsFocus?, x: Float, y: Float, tall: Boolean, w: Float, h: Float) {
+        val base = y + RAIL_ICON_TO_TEXT
+        val shown = vms.shown
+        for ((i, mc) in VmsMachine.values().withIndex()) {
+            val mx = RAIL_SAFE + i * RAIL_MACHINE
+            c.label(mc.label, mx, base, if (mc == shown.machine) colorOf(mc) else Design.DIM, VmsLabel.LEFT, c.m.text)
+            slots(vms, mc, mx, base + SLOT_DROP, focus)
+        }
+        transport(vms, now, focus, x, y)
+        val views = VmsView.of(shown.machine)
+        var vx = w - RAIL_SAFE
+        val line = if (tall) base + RAIL_LINE2 else base
+        val slot = if (views.size > 3) RAIL_VIEW_NARROW else RAIL_VIEW
+        for (v in views.reversed()) {
+            val on = v == shown
+            c.label(v.label, vx, line, if (on) Design.TEXT else Design.DIM, VmsLabel.RIGHT, if (on) Design.LABEL.toFloat() else c.m.text)
+            vx -= slot
+        }
+        if (focus == VmsFocus.Slot) {
+            val m = VmsMachine.values()[vms.slotCell / DrumEngine.SLOTS]
+            val k = vms.slotCell % DrumEngine.SLOTS
+            val hint = when {
+                vms.slotState(m, k) == VmsInstrument.SLOT_EMPTY -> HINT_SLOT_EMPTY
+                vms.clock.playing -> HINT_SLOT_PLAYING
+                else -> HINT_SLOT_STOPPED
+            }
+            // (low in the margin: the pictures keep handles along their foot)
+            c.label(hint, c.m.pad, h - 2f, Design.DIM)
+        }
+    }
+
+    private fun colorOf(m: VmsMachine) = Design.accent(if (m == VmsMachine.DRUMS) 1 else 0)
+
+    /**
+     * Machine [m]'s eight slots from [x0], centred on [y]: an empty one is a faint outline, one with a pattern a dim
+     * square, the one playing a square in the machine's colour; a queued one is outlined in that colour and fills up
+     * as the bar line nears. The cursor's slot is ringed; held to be emptied, the ring closes round it.
+     */
+    private fun slots(vms: VmsInstrument, m: VmsMachine, x0: Float, y: Float, focus: VmsFocus?) {
+        val col = colorOf(m)
+        val left = vms.barLeft().toFloat()
+        for (k in 0 until DrumEngine.SLOTS) {
+            val cx = x0 + SLOT_CELL / 2 + k * SLOT_PITCH
+            when (vms.slotState(m, k)) {
+                VmsInstrument.SLOT_EMPTY -> c.rects.box(cx, y, SLOT_CELL, SLOT_CELL, 2f, Design.FAINT, 3f)
+                VmsInstrument.SLOT_FULL -> c.rects.box(cx, y, SLOT_CELL, SLOT_CELL, 2f, Design.DIM)
+                VmsInstrument.SLOT_PLAYING -> c.rects.box(cx, y, SLOT_CELL, SLOT_CELL, 2f, col)
+                VmsInstrument.SLOT_QUEUED -> {
+                    c.rects.box(cx, y, SLOT_CELL, SLOT_CELL, 2f, col, 3f)
+                    val inner = (SLOT_CELL - 6f) * (1f - left)
+                    if (inner > 1f) c.rects.box(cx, y, inner, inner, 1f, col)
+                }
+            }
+            val cell = m.ordinal * DrumEngine.SLOTS + k
+            if (focus == VmsFocus.Slot && vms.slotCell == cell) {
+                val clearing = vms.clearing == VmsInstrument.SLOT_MARK + cell
+                c.rects.box(cx, y, SLOT_CELL + 9f, SLOT_CELL + 9f, 4f, if (clearing) Design.FAINT else Design.BRIGHT, 3f)
+                if (clearing) closing(cx, y, SLOT_CELL / 2 + 8f, vms.clearProgress)
+            }
+        }
+    }
+
+    /** A ring that closes round ([x], [y]) as a held press goes on, [progress] 0..1. */
+    private fun closing(x: Float, y: Float, r: Float, progress: Float) {
+        if (progress <= 0f) return
+        val parts = Math.ceil(progress * 32.0).toInt()
+        var px = x; var py = y - r
+        for (i in 1..parts) {
+            val a = 2 * Math.PI * minOf(i / 32.0, progress.toDouble())
+            val qx = x + r * Math.sin(a).toFloat(); val qy = y - r * Math.cos(a).toFloat()
+            c.line(px, py, qx, qy, 3f, Design.BRIGHT)
+            px = qx; py = qy
+        }
     }
 
     /** Play as a triangle (bright while playing), Record as a disc (lit while on), the beat as four dots, the tempo as a number. */
@@ -72,5 +160,61 @@ class VmsPicture {
         val beat = if (now.step >= 0) (now.step.toLong() / 4 % 4).toInt() else -1
         for (b in 0..3) c.rects.disc(x + s * 7.2f + b * s * 1.5f, y, 3.2f * u, if (b == beat) Design.accent(if (vms.shown.machine == VmsMachine.DRUMS) 1 else 0) else Design.FAINT)
         c.label("${vms.clock.bpm.toInt()}", x + s * 13.2f, y + c.m.text * 0.36f, if (on || rec) Design.TEXT else Design.DIM)
+    }
+
+    private var lastRailX = 0f
+    private var lastRailY = Float.NaN
+
+    /**
+     * Where a lesson's anchor `vms:<id>` lies in the last frame (SMC-PAD plan PD8), in the picture's units, as centre and
+     * half sizes (cx, cy, hw, hh), or null when it is not in this wall's picture: `transport`, `record`, `slot` (the drum
+     * slots) on the rail; `grid` / `line` the pattern on show; `level`, `cutoff`, `swing`, `voice` a handle drawn.
+     */
+    fun anchor(id: String, vms: VmsInstrument): FloatArray? {
+        val u = c.m.stroke
+        val s = 11f * u
+        val railOk = !lastRailY.isNaN()
+        return when (id) {
+            "transport" -> if (railOk) floatArrayOf(lastRailX, lastRailY, s * 2.4f, s * 2.4f) else null
+            "record" -> if (railOk) floatArrayOf(lastRailX + s * 3.9f, lastRailY, s * 2.4f, s * 2.4f) else null
+            "slot" -> if (railOk) floatArrayOf(RAIL_SAFE + 4 * SLOT_PITCH, lastRailY + RAIL_ICON_TO_TEXT + SLOT_DROP, 4 * SLOT_PITCH + 8f, SLOT_CELL / 2 + 8f) else null
+            "grid", "line" -> {
+                val g = grid ?: return null
+                if ((id == "grid") != (gridView == VmsView.PATTERN)) return null
+                val x1 = g.cx(g.steps - 1) + g.pitch / 2; val x0 = g.cx(0) - g.pitch / 2
+                val y0 = g.top; val y1 = g.top + g.rowH * g.rows
+                floatArrayOf((x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2 + 10f, (y1 - y0) / 2 + 10f)
+            }
+            else -> {
+                val f = when (id) {
+                    "level" -> VmsFocus.drum(io.github.bogdanr.polyorama.core.vms.DrumParam.LEVEL)
+                    "cutoff" -> VmsFocus.bass(io.github.bogdanr.polyorama.core.vms.BassParam.CUTOFF)
+                    "swing" -> VmsFocus.Swing
+                    "voice" -> VmsFocus.Voice
+                    else -> return null
+                }
+                c.handles.firstOrNull { it.focus === f }?.let { floatArrayOf(it.x, it.y, 22f * u, 22f * u) }
+            }
+        }
+    }
+
+    companion object {
+        /** The rail's layout, in design units (a 1280 x 720 frame): its margin, the room each machine's name and slots take. */
+        const val RAIL_SAFE = 48f
+        const val RAIL_MACHINE = 150f
+        /** From the transport's middle down to the names' baseline. */
+        const val RAIL_ICON_TO_TEXT = 10f
+        /** On an upright wall the pictures' names stand on a second line, this much lower. */
+        const val RAIL_LINE2 = 64f
+        const val RAIL_VIEW = 190f
+        const val RAIL_VIEW_NARROW = 160f
+        /** The slots: from the names' baseline down to their middle; their size, and the step from one to the next. */
+        const val SLOT_DROP = 24f
+        const val SLOT_CELL = 14f
+        const val SLOT_PITCH = 17f
+        /** What OK does on a slot, in one line (plan VMS-1 v1, section 5: the rail's slots). */
+        const val HINT_SLOT_PLAYING = "OK plays this pattern from the next bar. Hold OK to empty it"
+        const val HINT_SLOT_STOPPED = "OK plays this pattern. Hold OK to empty it"
+        const val HINT_SLOT_EMPTY = "OK copies the pattern playing here, and plays it"
     }
 }

@@ -14,6 +14,8 @@ class InstrumentActivity : Activity() {
     companion object { @Volatile var current: InstrumentActivity?=null; private set }
     private lateinit var wall: InstrumentWall
     private lateinit var flow:io.github.bogdanr.polyorama.musicviz.LightFlowView
+    /** The SMC-PAD's cheat sheet and corner chip (SMC-PAD plan PD5), over the screen and the light show alike. */
+    private lateinit var padHud:SynthPadHud
     private val handler=android.os.Handler(android.os.Looper.getMainLooper())
     private val thermal=io.github.bogdanr.polyorama.musicviz.ThermalPolicy(io.github.bogdanr.polyorama.musicviz.Visualizer.Thermal())
     private var thermalAt=0L
@@ -97,10 +99,12 @@ class InstrumentActivity : Activity() {
         val container=android.widget.FrameLayout(this)
         container.addView(wall,android.widget.FrameLayout.LayoutParams(-1,-1))
         container.addView(flow,android.widget.FrameLayout.LayoutParams(-1,-1))
+        padHud=SynthPadHud(this)
+        container.addView(padHud,android.widget.FrameLayout.LayoutParams(-1,-1))
         setContentView(container)
     }
-    override fun onResume() { super.onResume(); KeyBus.attach(this); wall.resume();flow.onResume();handler.post(tick) }
-    override fun onPause() { KeyBus.detach(this); AgentService.instance?.instrument?.pauseWall(); wall.pause();handler.removeCallbacks(tick);flow.onPause(); super.onPause() }
+    override fun onResume() { super.onResume(); KeyBus.attach(this); wall.resume();padHud.resume();flow.onResume();handler.post(tick) }
+    override fun onPause() { KeyBus.detach(this); AgentService.instance?.instrument?.pauseWall(); wall.pause();padHud.pause();handler.removeCallbacks(tick);flow.onPause(); super.onPause() }
     override fun onDestroy() { if(current===this)current=null;frameIo.shutdownNow();latestFrame=emptyMap();flow.dispose(); super.onDestroy() }
     override fun onKeyDown(code:Int,e:KeyEvent):Boolean {
         val hub=AgentService.instance?.instrument ?: return super.onKeyDown(code,e)

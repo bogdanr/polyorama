@@ -37,7 +37,11 @@ import kotlin.math.sqrt
  */
 class PrismDraw : SceneDraw {
     private val beads = GlowBatch(2 * maxOf(N, Swarm.N))
-    private val land = FillBatch(Layers.RINGS * 4 * (2 * (COLUMNS + 1) + 2))
+    private val land = FillBatch(maxOf(Layers.RINGS * 4 * (2 * (COLUMNS + 1) + 2), CityDraw.POINTS))
+    private val city = CityDraw(land)
+    private val cityGl = CityGl()
+    private val kelpFill = FillBatch(KELP_POINTS)
+    private val kelp = KelpDraw(kelpFill)
     private val view = LineBatch.View()
     private var fails = 0
 
@@ -60,7 +64,8 @@ class PrismDraw : SceneDraw {
     private val bead = DoubleArray(3)
     private val spot = DoubleArray(2)
 
-    override fun created() { beads.created(); land.created() }
+    override fun created() { beads.created(); land.created(); cityGl.created(); kelpFill.created() }
+    override fun stopped() { cityGl.release() }
 
     /**
      * The layered flights ask for 30 frames a second: they move slowly, and on a HY300 they could
@@ -88,7 +93,10 @@ class PrismDraw : SceneDraw {
 
         // which shape, and how far into the flight to the next one
         val asked = def.option(p, "shape")
-        layered = asked in Layers.SCENES
+        layered = asked in Layers.SCENES || asked == CITY || asked == KELP
+        if (asked == CITY) return city(s, tS, light)
+        cityGl.release()
+        if (asked == KELP) return kelp(s, tS, light)
         if (layered) return layers(asked, s, tS, light)
         if (asked == "swarm") return swarm(s, tS, light)
         val fixed = SHAPES.indexOf(asked)
@@ -185,15 +193,40 @@ class PrismDraw : SceneDraw {
         return beads.count
     }
 
+    /** The kelp forest ([KelpDraw]) on the walls (level pictures only). */
+    private fun kelp(s: SceneSnap, tS: Double, light: Chroma.Light): Int {
+        val cab = cabin(s)
+        if (cab.pitch != 0) return 0
+        val unit = (view.targetW / s.span / view.scale).toFloat()
+        val cx = (view.targetW / 2f - view.offX) / view.scale
+        val cy = (view.targetH / 2f - view.offY) / view.scale
+        return kelp.draw(tS, cab, unit, cx, cy, view.targetW / 2f / view.scale, view.targetH / 2f / view.scale, light, view)
+    }
+
+    /** The city at night ([CityDraw]) on every surface: the floor looks down on its streets. */
+    private fun city(s: SceneSnap, tS: Double, light: Chroma.Light): Int {
+        val cab = cabin(s)
+        val unit = (view.targetW / s.span / view.scale).toFloat()
+        val cx = (view.targetW / 2f - view.offX) / view.scale
+        val cy = (view.targetH / 2f - view.offY) / view.scale
+        val skyOn = GpuTimer.mark("city:sky")
+        land.begin()
+        city.sky(tS, cab, unit, cx, cy, view.targetW / 2f / view.scale, view.targetH / 2f / view.scale, light)
+        if (skyOn) land.draw(view)
+        val built = if (GpuTimer.mark("city:buildings")) cityGl.draw(tS, cab, unit, cx, cy, view, light) else 0
+        val streetOn = GpuTimer.mark("city:street")
+        land.begin()
+        city.street()
+        if (streetOn) land.draw(view)
+        return land.count / 4 + built
+    }
+
     // each layer's outlines on this picture (design px, y down), and what the nearer layers leave of it
     private val lowY = Array(Layers.RINGS) { FloatArray(COLUMNS + 1) }
     private val highY = Array(Layers.RINGS) { FloatArray(COLUMNS + 1) }
     private val occLow = Array(Layers.RINGS) { FloatArray(COLUMNS + 1) }
     private val occHigh = Array(Layers.RINGS) { FloatArray(COLUMNS + 1) }
     private val fishAt = DoubleArray(5)
-    // the city: each layer's window column and roof height in each column of the picture
-    private val winCol = Array(Layers.RINGS) { LongArray(COLUMNS + 2) }
-    private val winRoof = Array(Layers.RINGS) { DoubleArray(COLUMNS + 2) }
 
     /**
      * A flight through [scene] in solid layers ([Layers]) through this picture, far to near. Each
@@ -216,7 +249,6 @@ class PrismDraw : SceneDraw {
         val n = Layers.RINGS
         fun y(h: Double) = cy - ((h - cab.rise) * unit).toFloat()
         val p0 = Layers.path0(tS); val z0 = Layers.along0(tS)
-        val city = scene == "city"
         val radius = Layers.RADIUS
         for (i in 0..COLUMNS) {
             // the ray through this column of the picture, worked out once for every layer
@@ -226,7 +258,6 @@ class PrismDraw : SceneDraw {
                 val x = p0 + radius[j] * sa; val z = z0 + radius[j] * ca
                 lowY[j][i] = y(Layers.lowAt(scene, j, x, z)).coerceIn(top, bottom)
                 highY[j][i] = y(Layers.highAt(scene, j, x, z)).coerceIn(top, bottom)
-                if (city) { winCol[j][i] = Layers.column(x, z); winRoof[j][i] = Layers.roof(x, z) }
             }
             // near to far: what the layers in front of each one cover
             var lo = bottom; var hi = top
@@ -244,23 +275,15 @@ class PrismDraw : SceneDraw {
         for (j in 0 until n) {
             val bright = light.argb(STEPS[j])
             val face = dim(bright, LAND)
-            val ly = lowY[j]; val ol = occLow[j]; val hy = highY[j]; val oh = occHigh[j]
+            val ly = lowY[j]; val ol = occLow[j]
             // from below: the black edge (over the layer behind), then the face down to the nearer layers
             land.next()
             for (i in 0..COLUMNS) { val b = ol[i]; land.point(xAt(i), minOf(ly[i] - EDGE, b), BLACK); land.point(xAt(i), minOf(ly[i], b), BLACK) }
             land.next()
             for (i in 0..COLUMNS) { val b = ol[i]; land.point(xAt(i), minOf(ly[i], b), face); land.point(xAt(i), b, face) }
-            if (scene == "canyon") {
-                // from above: the face down from the nearer layers' stone, then the black edge
-                land.next()
-                for (i in 0..COLUMNS) { val a = oh[i]; land.point(xAt(i), a, face); land.point(xAt(i), maxOf(hy[i], a), face) }
-                land.next()
-                for (i in 0..COLUMNS) { val a = oh[i]; land.point(xAt(i), maxOf(hy[i], a), BLACK); land.point(xAt(i), maxOf(hy[i] + EDGE, a), BLACK) }
-            }
             val r = RIDGE_BEAD * (0.55f + 0.9f * j / (n - 1f))
             val every = maxOf(1, Math.round(r * 3.2f / dx))
             for (row in 0..2) {
-                if (row > 0 && city) break
                 var i = (row * every) / 3
                 while (i <= COLUMNS) {
                     val crest = ly[i]; val foot = ol[i]
@@ -268,11 +291,9 @@ class PrismDraw : SceneDraw {
                         val y = crest + (foot - crest) * row / 3f + (if (row == 0) r * 0.2f else 0f)
                         if (row == 0 || foot - crest > 5 * r) beads.glow(xAt(i), y, if (row == 0) r else r * 0.7f, SHARP, bright)
                     }
-                    if (row == 0 && scene == "canyon" && hy[i] > oh[i] + r && hy[i] < bottom) beads.glow(xAt(i), hy[i] - r * 0.2f, r, SHARP, bright)
                     i += every
                 }
             }
-            if (city) windows(j, ::y, ly, ol, r * 0.75f, bright)
             if (scene == "reef") fish(j, tS, cab, unit, cx, cy, light)
         }
         land.draw(view)
@@ -280,28 +301,6 @@ class PrismDraw : SceneDraw {
         return land.count / 2 + beads.count
     }
 
-    /** The city's lit windows on layer [j]: a bead in the middle of each, where the nearer layers leave it seen. */
-    private inline fun windows(j: Int, y: (Double) -> Float, ly: FloatArray, ol: FloatArray, r: Float, argb: Int) {
-        val col = winCol[j]; val roof = winRoof[j]
-        col[COLUMNS + 1] = -1
-        var lowest = 0f
-        for (v in ol) lowest = maxOf(lowest, v)
-        for (fl in 1..MAX_STOREYS) {
-            val wy = y(Layers.onWall(j, fl * Layers.STOREY - 0.12))
-            if (wy < 0 || wy > lowest) continue
-            var start = -1; var id = -1L
-            for (i in 0..COLUMNS + 1) {
-                val k = col[i]
-                if (k != id) {
-                    if (id >= 0 && start >= 0) {
-                        val mid = (start + i - 1) / 2
-                        if (Layers.lit(id, fl, roof[mid]) && wy > ly[mid] + r && wy < ol[mid] - r) beads.glow(xOf(mid), wy, r, SHARP, argb)
-                    }
-                    start = i; id = k
-                }
-            }
-        }
-    }
     private var colX0 = 0f
     private var colDx = 1f
     private fun xOf(i: Int) = colX0 + i * colDx
@@ -496,7 +495,9 @@ class PrismDraw : SceneDraw {
         const val EDGE = 3f
         const val RIDGE_BEAD = 5f
         /** The most storeys of the city looked at for windows, and a fish's size at the nearest layer, design px. */
-        const val MAX_STOREYS = 12
+        const val CITY = "city"
+        const val KELP = "kelp"
+        const val KELP_POINTS = 60000
         const val LAYERS_FPS = 30
         const val FISH_SIZE = 16f
         /**

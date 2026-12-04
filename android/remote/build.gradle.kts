@@ -39,7 +39,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
 
     lint { abortOnError = false }
 }
@@ -51,7 +50,7 @@ dependencies {
     // "Play on this phone" (phone-ui v5 round 2): the walls' own scene drawers and music visuals.
     implementation(project(":scenes"))
     implementation(project(":musicviz"))
-    testImplementation("org.jetbrains.kotlin:kotlin-test-junit:1.9.24")
+    testImplementation("org.jetbrains.kotlin:kotlin-test-junit:2.3.21")
 }
 
 // One handwritten instrument UI, bundled for offline use; no room downloads at runtime.

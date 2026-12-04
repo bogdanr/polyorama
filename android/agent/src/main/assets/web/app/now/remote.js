@@ -17,7 +17,7 @@ export const CHEV = { up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', left: 'M15 6l-6
 export function MediaBar({ toast, unit }) {
   const [m, setM] = useState(null)
   const load = () => api(on(unit, '/api/media')).then(setM).catch(() => setM(null))
-  useEffect(() => { load(); const id = setInterval(load, 5000); return () => clearInterval(id) }, [unit])
+  useEffect(() => { load(); const id = setInterval(() => { if (!document.hidden) load() }, 5000); return () => clearInterval(id) }, [unit])
   if (!m?.access) return null
   const s = (m.sessions || [])[0]
   if (!s) return null
@@ -46,7 +46,7 @@ export function VolumeBar({ toast, unit }) {
   const [v, setV] = useState(null)
   const drag = useRef(false)
   const load = () => unit && api(on(unit, '/api/volume')).then(r => { if (!drag.current) setV(r.volume) }).catch(() => setV(null))
-  useEffect(() => { setV(null); load(); const id = setInterval(load, 4000); return () => clearInterval(id) }, [unit])
+  useEffect(() => { setV(null); load(); const id = setInterval(() => { if (!document.hidden) load() }, 4000); return () => clearInterval(id) }, [unit])
   const send = async query => {
     try { const r = await post(on(unit, '/api/volume?' + q(query))); setV(r.volume) } catch (e) { toast(e.message, true) }
   }
@@ -78,7 +78,7 @@ export function Remote({ toast }) {
   const load = () => api('/api/remote/room').then(setRoom).catch(() => {})
   useEffect(() => {
     load()
-    const id = setInterval(load, 4000)
+    const id = setInterval(() => { if (!document.hidden) load() }, 4000)
     const f = () => load()
     addEventListener('polyorama-room', f)
     return () => { clearInterval(id); removeEventListener('polyorama-room', f) }

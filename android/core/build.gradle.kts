@@ -1,5 +1,3 @@
-import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
-
 // Shared logic of the installation (plan v3 Part 4): SNTP + clock filter, timeline maths, the
 // video sync controller and an N-projector simulator. Plain Kotlin/JVM, no Android classes, so
 // it is unit-tested on the host (`hy300-build :core:test`) and used as-is by the agent APK.
@@ -12,12 +10,8 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
-tasks.withType<KotlinCompile>().configureEach {
-    kotlinOptions.jvmTarget = "17"
-}
-
 dependencies {
-    testImplementation("org.jetbrains.kotlin:kotlin-test-junit:1.9.24")
+    testImplementation("org.jetbrains.kotlin:kotlin-test-junit:2.3.21")
 }
 
 tasks.test {

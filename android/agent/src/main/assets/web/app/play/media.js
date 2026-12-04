@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from '../../vendor/preact-htm.js'
-import { api, session, q } from '../core/api.js'
+import { api, session, q, checked } from '../core/api.js'
 
 // Always pin the member, including the serving member: room context must not redirect it.
 export const memberPath = (id, path) => '/api/u/' + encodeURIComponent(id) + path
@@ -7,7 +7,7 @@ export const memberPath = (id, path) => '/api/u/' + encodeURIComponent(id) + pat
 export const mediaPoster = (id, file, at = 0, v) => memberPath(id, '/api/video/poster?' + q({ name: file, at, v: v || undefined, token: session || undefined }))
 export const bytes = n => n == null || !Number.isFinite(n) ? 'Unknown' : n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB'
 export const wallLabel = w => `Wall ${(w.wall ?? 0) + 1} · ${w.name || 'Projector'}`
-export const checked = d => { if (!d || d.error || d.ok === false) throw new Error(d?.error || 'The projector could not complete this change.'); return d }
+export { checked }
 
 /** Independent answers per member. Failed and offline members never borrow another wall's data. */
 export function useWallMedia(walls, kind) {

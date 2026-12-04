@@ -51,6 +51,10 @@ export const ICONS = {
   AMPHORA: '<path d="M37 9H63M41 9V22C41 28 23 31 23 50C23 70 39 79 44 86H56C61 79 77 70 77 50C77 31 59 28 59 22V9M44 86V92H56V86M41 14C27 13 19 24 28 37M59 14C73 13 81 24 72 37"/>',
   // The entity (same as the launcher's ENTITY): an open ring and a droplet at its opening.
   ENTITY: '<path d="M77.7 34A32 32 0 1 1 50 18"/><circle cx="70" cy="15.4" r="5"/>',
+  // ChromaDepth (same as the launcher's PRISM): a beam into a prism, fanning out.
+  PRISM: '<path d="M42 20L72 76H12ZM4 58L27 48L59 52M59 52L96 30M59 52L96 52M59 52L96 74"/>',
+  // Anaglyph (same as the launcher's ANAGLYPH): a pair of 3D glasses, the left lens hatched.
+  ANAGLYPH: '<rect x="10" y="36" width="34" height="28" rx="10"/><rect x="56" y="36" width="34" height="28" rx="10"/><path d="M44 46Q50 38 56 46M10 42L4 30M90 42L96 30M18 58L34 42M26 60L38 48"/>',
   // A framed picture (same as the launcher's FRAME): frame, mat, a hill and the sun.
   FRAME: `<rect x="14" y="20" width="72" height="60"/><rect x="24" y="30" width="52" height="40"/><path d="M24 70L42 50L54 62L62 54L76 70"/><circle cx="64" cy="40" r="4"/>`,
   // Art collections: an easel holding a canvas.

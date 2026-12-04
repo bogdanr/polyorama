@@ -89,6 +89,13 @@ class KinectService : Service() {
         running = false
         runCatching { server?.close() }
         super.onDestroy()
+        // Unbound: the Kinect left the USB (KinectBridge.plug) or the agent stops. A cached process would
+        // keep the supervisor, the native buffers and the root keeper loop; the next plug starts a new one.
+        Log.i(TAG, "unbound: kinect process exits")
+        thread(name = "kinect-exit", isDaemon = true) {
+            android.os.SystemClock.sleep(500)
+            Process.killProcess(Process.myPid())
+        }
     }
 
     class Reply(val code: Int, val type: String, val body: ByteArray) {
@@ -507,6 +514,7 @@ class KinectService : Service() {
                 q["screen_dark"]?.let { H.screenDark = it == "1" || it == "true" }
                 q["presence"]?.let { H.presence = it == "1" || it == "true" }
                 q["camera"]?.let { H.camera = it == "1" || it == "true" }
+                q["feed_hz"]?.toIntOrNull()?.let { H.feedHz = it }
                 q["mount_h"]?.toDoubleOrNull()?.let { H.mountH = if (it in 0.5..5.0) it else 0.0 }
                 H.poke()
                 json(H.state())

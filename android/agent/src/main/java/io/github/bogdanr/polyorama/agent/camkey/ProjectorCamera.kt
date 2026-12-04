@@ -96,7 +96,9 @@ object ProjectorCamera {
         if (handle > 0 && exposureSet == value) return null
         // HY450C (Realtek 0bda:5803): the mode itself cannot be set (EACCES); the time still may.
         fun once() = set(AUTO_EXPOSURE, 1)?.takeUnless { it.endsWith("errno 13") } ?: set(EXPOSURE, value)
-        val why = once()?.let { Thread.sleep(40); once() }
+        // A failed write can leave the camera stalled (p3 2026-12-04: EOVERFLOW, then EPIPE on every retry on the
+        // same handle): the retry goes to a freshly opened one.
+        val why = once()?.let { close(); Thread.sleep(40); once() }
         exposureSet = if (why == null) value else null
         return why
     }

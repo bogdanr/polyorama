@@ -20,8 +20,8 @@ class LayersTest {
         for (s in Layers.SCENES) assertTrue(s in shapes, s)
     }
 
-    @Test fun `the hills, the canyon and the reef flow without jumps`() {
-        for (scene in listOf("layers", "canyon", "reef")) for (j in 0 until Layers.RINGS) {
+    @Test fun `the hills and the reef flow without jumps`() {
+        for (scene in Layers.SCENES) for (j in 0 until Layers.RINGS) {
             var t = 0.0
             while (t < 300.0) {
                 for (k in 0 until 64) {
@@ -48,21 +48,14 @@ class LayersTest {
                     if (Layers.low(scene, Layers.RINGS - 2, az, t) > Layers.low(scene, 0, az, t)) nearAbove++
                 }
                 farAll += farSeen
-                // the canyon's walls hide the far layer to the sides: it is seen ahead and behind
-                if (scene != "canyon") assertTrue(farSeen >= 20, "$scene, wall $wall at $t s: the far layer in only $farSeen of 41 points")
+                assertTrue(farSeen >= 20, "$scene, wall $wall at $t s: the far layer in only $farSeen of 41 points")
             }
             assertTrue(farAll >= 30, "$scene at $t s: the far layer in only $farAll of 164 points")
             assertTrue(nearAbove >= 10, "$scene at $t s: the near layers rise above the far one in only $nearAbove points")
         }
     }
 
-    @Test fun `the canyon has arches, the city lit windows, the reef fish in front`() {
-        var arches = 0
-        for (t in 0 until 120) if (Layers.high("canyon", 2, 0.0, t.toDouble()) < 0.27) arches++
-        assertTrue(arches in 2..40, "an arch over the way ahead in $arches of 120 seconds")
-        var lit = 0
-        for (k in 0..200) for (fl in 1..4) if (Layers.window(1, -PI / 2 + PI * k / 200, 30.0, fl) >= 0) lit++
-        assertTrue(lit > 40, "$lit lit windows on the left and ahead")
+    @Test fun `the reef's fish swim in front`() {
         val f = DoubleArray(5)
         for (i in 0 until Layers.FISH) {
             Layers.fish(i, 50.0, f)
@@ -90,10 +83,6 @@ class LayersTest {
                     val hi = (h / 2 - Layers.high(scene, j, az, t) * w).toInt().coerceIn(0, h - 1)
                     g.drawLine(x0 + x, lo, x0 + x, h - 1)
                     if (hi > 0) g.drawLine(x0 + x, 0, x0 + x, hi)
-                    if (scene == "city") for (fl in 1..8) if (Layers.window(j, az, t, fl) >= 0) {
-                        val y = (h / 2 - Layers.onWall(j, fl * Layers.STOREY - 0.1) * w).toInt()
-                        if (y in 0 until h) img.setRGB(x0 + x, y, c)
-                    }
                 }
             }
             if (scene == "reef") {

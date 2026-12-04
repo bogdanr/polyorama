@@ -87,7 +87,10 @@ class KeystoneScreen(
     private fun takeRoom(room: JSONObject) {
         rev = room.optLong("rev", rev)
         val ps = room.optJSONArray("projectors")
-        for (i in 0 until (ps?.length() ?: 0)) ps?.optJSONObject(i)?.takeIf { it.optString("unit_id") == unit }?.let { rotation = it.optInt("rotation") }
+        for (i in 0 until (ps?.length() ?: 0)) ps?.optJSONObject(i)?.takeIf { it.optString("unit_id") == unit }?.let {
+            rotation = it.optInt("rotation")
+            if (direct == null && !directFailed) direct = Net.wallAt(it.optString("addr"))
+        }
         if (::board.isInitialized) board.set(corners(room))
     }
 
@@ -236,14 +239,25 @@ class KeystoneScreen(
 
     private var previewBusy = false
     private var previewNext: Triple<Int, Double, Double>? = null
+    /** This projector's own address: a drag step goes straight there (through the paired wall it crossed the Wi-Fi twice). */
+    private var direct: String? = null
+    private var directFailed = false
 
     /** A corner being moved, shown on its projector at once and unsaved; the newest always lands. */
     private fun preview(i: Int, x: Double, y: Double) {
         if (previewBusy) { previewNext = Triple(i, x, y); return }
         previewBusy = true
-        Net.post(Net.relay(unit, "/api/room/preview?unit=${enc(unit)}&index=$i&x=${f4(x)}&y=${f4(y)}")) {
+        val path = "/api/room/preview?unit=${enc(unit)}&index=$i&x=${f4(x)}&y=${f4(y)}"
+        val next = {
             previewBusy = false
             previewNext?.let { (a, b, c) -> previewNext = null; preview(a, b, c) }
+        }
+        val at = direct?.takeIf { !directFailed }
+        if (at == null) { Net.post(Net.relay(unit, path)) { next() }; return }
+        Net.postAt(at, path) { code, _ ->
+            // Not reachable from the phone, or an older build there: the relay from now on.
+            if (code == 0 || code == 401 || code == 403 || code == 404) { directFailed = true; Net.post(Net.relay(unit, path)) { next() } }
+            else next()
         }
     }
 

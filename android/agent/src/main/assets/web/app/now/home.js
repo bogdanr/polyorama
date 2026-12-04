@@ -9,9 +9,18 @@ export function useNow(unit) {
   const [now, setNow] = useState(null)
   useEffect(() => {
     let dead = false
+    // The catalogue (30 KB) only when what plays changes, not with every 5 s look (web load plan WL2).
+    let known = { id: undefined, item: undefined }
     const load = async () => {
       if (document.hidden) return
-      try { const [room, catalog] = await Promise.all([api(on(unit, '/api/remote/room')), api(on(unit, '/api/catalog'))]); if (!dead) setNow({ ...room, item: catalog?.items?.find(i => i.id === room?.running) }) } catch (_) { /* retain last known state */ }
+      try {
+        const room = await api(on(unit, '/api/remote/room'))
+        if (room?.running !== known.id) {
+          const catalog = room?.running ? await api(on(unit, '/api/catalog')) : null
+          known = { id: room?.running, item: catalog?.items?.find(i => i.id === room?.running) }
+        }
+        if (!dead) setNow({ ...room, item: known.item })
+      } catch (_) { /* retain last known state */ }
     }
     setNow(null); load()
     const timer = setInterval(load, 5000)

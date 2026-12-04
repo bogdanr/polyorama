@@ -41,6 +41,8 @@ class NetMonitor(private val svc: AgentService) {
         private const val LINK_SLOW_MS = 15_000L
         private const val MEMBERS_MS = 10_000L
         private const val SAVE_MS = 60_000L
+        /** A problem younger than this is repeated every 5 s (its numbers still move). */
+        private const val LIVE_PROBLEM_MS = 120_000L
         private val RTT = Regex("time[=<]([0-9.]+) ?ms")
 
         /** What the on-wall hint/card shows: never, a corner hint, the full card. */
@@ -364,11 +366,16 @@ class NetMonitor(private val svc: AgentService) {
 
     private fun who(i: Incident) = if (i.self) "this wall" else "wall ${i.wall + 1}"
 
-    /** A `net` event when the diagnosis changes, and every 5 s while something is wrong. */
+    /**
+     * A `net` event when the diagnosis changes, every 5 s while a problem is new (its numbers move),
+     * else once a minute. A wall switched off for an hour is a settled fact: repeating it every 5 s
+     * from every wall was most of the cluster event stream (web load plan WL1, 3.2 KB x 7 walls / 5 s).
+     */
     private fun publish(now: Long) {
         val s = health.snapshot(now)
         val sig = s.self.id + "|" + s.peers.joinToString(",") { "${it.wall}:${it.state.id}" } + "|" + (s.problem?.kind?.id ?: "")
-        if (sig == lastSig && (s.problem == null || now - lastPublish < 5_000) && now - lastPublish < 60_000) return
+        val fresh = s.problems.any { it.forMs < LIVE_PROBLEM_MS }
+        if (sig == lastSig && (!fresh || now - lastPublish < 5_000) && now - lastPublish < 60_000) return
         lastSig = sig
         lastPublish = now
         Events.publish("net", Json.write(json(s)))

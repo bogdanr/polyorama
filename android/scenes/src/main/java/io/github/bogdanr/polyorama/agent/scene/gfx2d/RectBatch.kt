@@ -46,6 +46,19 @@ class RectBatch(private val max: Int) {
 
     fun begin() { buf.clear(); count = 0 }
 
+    /**
+     * Dims the colours of the first [n] shapes added since [begin] to [k] of their brightness (0..1): a picture made quieter
+     * under something drawn over it (the blend keeps the brightest, so a dark card cannot cover it).
+     */
+    fun dim(n: Int, k: Float) {
+        val f = k.coerceIn(0f, 1f)
+        if (f >= 1f) return
+        for (i in 0 until minOf(n, count)) {
+            val o = i * STRIDE + 24
+            for (c in 0 until 3) buf.put(o + c, ((buf.get(o + c).toInt() and 255) * f).toInt().toByte())
+        }
+    }
+
     /** A box centred at (cx, cy), [w] by [h] design px, corners rounded by [radius]; [stroke] > 0 draws only its outline. */
     fun box(cx: Float, cy: Float, w: Float, h: Float, radius: Float, argb: Int, stroke: Float = 0f) {
         if (count >= max) return

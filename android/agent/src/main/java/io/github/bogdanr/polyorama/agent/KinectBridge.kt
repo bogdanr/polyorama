@@ -11,6 +11,7 @@ import org.json.JSONObject
 import io.github.bogdanr.polyorama.agent.kinect.BodyHub
 import io.github.bogdanr.polyorama.agent.kinect.FrigateBridge
 import io.github.bogdanr.polyorama.agent.kinect.KinectLink
+import io.github.bogdanr.polyorama.agent.kinect.KinectParts
 import io.github.bogdanr.polyorama.agent.kinect.RtspServer
 import kotlin.concurrent.thread
 import kotlin.math.abs
@@ -48,6 +49,11 @@ class KinectBridge(private val svc: AgentService) {
         private const val MOUNT_MOVED_DEG = 3.0f
         /** No clear floor in view: the next height measure waits this long. */
         private const val MOUNT_RETRY_MS = 60_000L
+        /**
+         * Gone from the USB this long: the `:kinect` process stops. Covers the Kinect's own re-enumerations
+         * (its audio part after the firmware upload, a root USB reset after a stall: ~3 s).
+         */
+        private const val UNPLUG_MS = 60_000L
     }
 
     /** The `:kinect` process (plan kinect-interactive 2.2-2.4); also the live body feed for effects. */
@@ -108,6 +114,17 @@ class KinectBridge(private val svc: AgentService) {
      */
     @Volatile var present = false; private set
 
+    /**
+     * A Kinect part is on the USB ([KinectParts], sysfs): only then does the `:kinect` process run (owner
+     * 2026-12-04: "the kinect process should not start when the kinect is not present. But of course you
+     * should be capable to detect when a kinect is connected and use it"). Without one it cost the 1 GB
+     * walls (p4-p6, p9) ~14 MB and, where root works, a shell loop each second. A plug is seen at once
+     * through the USB broadcast, or at the next bridge round (10 s); an unplug after [UNPLUG_MS].
+     */
+    @Volatile var plugged = false; private set
+    private var unpluggedAt = 0L
+    private var usbReceiver: android.content.BroadcastReceiver? = null
+
     /** The camera export is on: the stream routes answer, and a connected client keeps the Kinect open. */
     val cameraOn get() = enabled && prefs.getBoolean(CAMERA, false)
 
@@ -119,7 +136,7 @@ class KinectBridge(private val svc: AgentService) {
     /** Status for the Settings row and the on-wall screen, as in [summary]. */
     val status: String get() = last.let { s ->
         when {
-            s == null -> "no_service"
+            s == null -> if (plugged) "no_service" else "none"
             !enabled && s.optBoolean("present") -> "disabled"
             else -> s.optString("status", "none")
         }
@@ -128,11 +145,56 @@ class KinectBridge(private val svc: AgentService) {
     fun start() {
         Dark.listen { poke() } // the :kinect process hears a lamp-off within one bridge round
         WallScreen.listen { poke() } // and a dark picture coming or going
-        link.bind(); rtsp.start(); frigate.start()
+        // Our screen back in front of an app: the full body rate at once, not at the next poll (KinectFx.feedHz).
+        io.github.bogdanr.polyorama.agent.apps.AppKeys.onForward { poke() }
+        rtsp.start(); frigate.start()
+        listenUsb()
         thread(name = "kinect-bridge", isDaemon = true) { loop() }
     }
 
-    fun stop() { running = false; frigate.stop(); rtsp.shutdown(); link.unbind(); poke() }
+    fun stop() {
+        running = false; frigate.stop(); rtsp.shutdown()
+        usbReceiver?.let { r -> runCatching { svc.unregisterReceiver(r) } }; usbReceiver = null
+        if (plugged) { plugged = false; link.unbind() }
+        poke()
+    }
+
+    /** Any USB device coming or going: look for the Kinect now, not at the next round. */
+    private fun listenUsb() {
+        val r = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: android.content.Intent) { poke() }
+        }
+        val f = android.content.IntentFilter().apply {
+            addAction(android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED)
+            addAction(android.hardware.usb.UsbManager.ACTION_USB_DEVICE_DETACHED)
+        }
+        runCatching { svc.registerReceiver(r, f) }
+            .onSuccess { usbReceiver = r }
+            .onFailure { AgentLog.add("kinect: USB broadcasts: ${it.javaClass.simpleName}: ${it.message}") }
+    }
+
+    /** Starts the `:kinect` process when a Kinect part shows up, stops it [UNPLUG_MS] after the last one went. */
+    private fun plug() {
+        val parts = KinectParts.scan(if (plugged) 2_000L else 0L) // looking for a plug: always fresh
+        val now = SystemClock.elapsedRealtime()
+        if (parts.any) {
+            unpluggedAt = 0L
+            if (!plugged && running) {
+                plugged = true
+                AgentLog.add("kinect: on the USB (${listOfNotNull(parts.camera, parts.motor, parts.audio).joinToString("/")}), starting its process")
+                link.bind()
+                hotUntil = now + HOT_MS // read its state each second while it comes up
+            }
+        } else if (plugged) {
+            if (unpluggedAt == 0L) unpluggedAt = now
+            else if (now - unpluggedAt >= UNPLUG_MS) {
+                plugged = false
+                unpluggedAt = 0L
+                AgentLog.add("kinect: off the USB for ${UNPLUG_MS / 1000} s, stopping its process")
+                link.unbind()
+            }
+        }
+    }
 
     @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
     private fun poke() = synchronized(wake) { (wake as java.lang.Object).notifyAll() }
@@ -223,6 +285,9 @@ class KinectBridge(private val svc: AgentService) {
         // Lamp on over a dark picture (plan lamp-light-gate v2): the room's light may be measured.
         val screenDark = WallScreen.measurableLit
         if (s.optBoolean("screen_dark") != screenDark) args += "screen_dark" to (if (screenDark) 1 else 0)
+        // The body rate the feed's consumers need (KinectFx: presence alone under another app, 2026-12-04).
+        val feedHz = link.wantHz
+        if (s.optInt("feed_hz", -1) != feedHz) args += "feed_hz" to feedHz
         if (args.isNotEmpty()) {
             val r = call("POST", "/lab?" + form(*args.toTypedArray()))
             if (!r.ok) AgentLog.add("kinect: lab settings refused: ${r.code} ${r.text.take(100)}")
@@ -281,11 +346,14 @@ class KinectBridge(private val svc: AgentService) {
         while (running) {
             var busy = false
             try {
-                val r = call("GET", "/state", 3000)
-                val s = if (r.ok) runCatching { JSONObject(r.text) }.getOrNull() else null
+                plug()
+                val r = if (plugged) call("GET", "/state", 3000) else null
+                val s = if (r?.ok == true) runCatching { JSONObject(r.text) }.getOrNull() else null
                 last = s; lastAt = SystemClock.elapsedRealtime()
-                if (s != null && s.optBoolean("present") != present) {
-                    present = s.optBoolean("present")
+                // Kept while a running process doesn't answer; off the USB it is gone.
+                val nowPresent = if (s != null) s.optBoolean("present") else if (!plugged) false else present
+                if (nowPresent != present) {
+                    present = nowPresent
                     AgentLog.add("kinect: ${if (present) "connected" else "not connected"}")
                     try { svc.kinectFx.settingsChanged(); if (present) svc.kinectFx.kinectConnected() } catch (_: UninitializedPropertyAccessException) {} // fx.start() reads it
                 }
@@ -306,14 +374,18 @@ class KinectBridge(private val svc: AgentService) {
     private fun publishIfChanged() {
         val o = summary()
         val sum = Json.write(o)
-        // Significant fields at once; fps/CPU/mount drift at most every 5 s.
+        // Significant fields at once; fps/CPU/mount drift at most every 5 s (every minute without a
+        // Kinect: only the CPU temperature moves there).
         val key = Json.write(Json.obj(listOf("present", "status", "enabled", "model", "usb_role", "error", "video",
             "experiments", "people", "settings", "spot", "room", "near", "presence",
+            "camera", "stream_clients").map { it to o[it] } +
             // Camera export (plan kinect-nvr-camera v4 3.3): a motion edge or the NVR dropping must
-            // reach Home Assistant at once, not up to 5 s later.
-            "motion", "camera", "stream_clients").map { it to o[it] }))
+            // reach Home Assistant at once, not up to 5 s later. The edge, not the moving-cell count:
+            // that changes every second and made p3 publish 1.6 KB a second (web load plan WL1).
+            ("motion" to (o["motion"] as? Json.Obj)?.let { m -> Json.obj("on" to m["on"], "background" to m["background"]) })))
         val now = SystemClock.elapsedRealtime()
-        if (key != lastKey || (sum != lastSummary && now - publishedAt > 5000)) {
+        val drift = if (o["present"] == true) 5000L else 60_000L
+        if (key != lastKey || (sum != lastSummary && now - publishedAt > drift)) {
             lastSummary = sum
             lastKey = key
             publishedAt = now
@@ -327,7 +399,7 @@ class KinectBridge(private val svc: AgentService) {
      */
     fun summary(): Json.Obj {
         val s = last
-        if (s == null) return Json.obj("present" to false, "status" to "no_service", "enabled" to enabled, "settings" to settingsObj())
+        if (s == null) return Json.obj("present" to false, "status" to (if (plugged) "no_service" else "none"), "enabled" to enabled, "settings" to settingsObj())
         fun opt(k: String): Any? = if (!s.has(k) || s.isNull(k)) null else when (val v = s.get(k)) {
             is Number -> v.toDouble()
             is Boolean -> v
@@ -346,7 +418,7 @@ class KinectBridge(private val svc: AgentService) {
             // "fd" (UsbManager permission + libusb_wrap_sys_device, Android 14). Without this the
             // fallback is invisible and a unit that silently switched modes looks identical.
             "open" to opt("open"), "open_mode" to opt("open_mode"),
-            "depth_fps" to opt("depth_fps"), "video" to opt("video"), "video_fps" to opt("video_fps"),
+            "depth_fps" to opt("depth_fps"), "sip" to opt("sip"), "video" to opt("video"), "video_fps" to opt("video_fps"),
             "usb_errors" to opt("usb_errors"), "reopens" to opt("reopens"), "viewer_s" to opt("viewer_s"),
             // Camera export health (plan kinect-nvr-camera v4 1.1): is an NVR connected, and when
             // did it last get a frame? A dropped stream during an event is lost footage.

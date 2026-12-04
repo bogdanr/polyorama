@@ -9,7 +9,7 @@ import android.media.midi.*
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
-import io.github.bogdanr.polyorama.core.bluetooth.MidiFrames
+import io.github.bogdanr.polyorama.core.midi.MidiFrames
 import java.util.UUID
 
 /** Native MIDI goes directly to the instrument, never through WebView polling or HTTP. */

@@ -31,20 +31,48 @@ import io.github.bogdanr.polyorama.core.remote.Key
  * other key goes on untouched: Circle is Back, Cross OK, Options Polyorama's menu, as Android
  * already maps them. Controller Live tests the PS button itself, so the filter lets it through there.
  *
+ * The same filter keeps the IR remote to one projector over apps (owner 2026-12-04: with YouTube
+ * on several projectors OK played one and paused another). Every projector's receiver hears every
+ * press; our own screens already apply it only on the active wall, but an app in front (YouTube,
+ * Plex) took it everywhere. Now a projector that isn't the active wall keeps the remote's keys from
+ * the app in front ([remote]); the active wall's app gets them as before. Up held there opens the
+ * wall picker over the app on every wall (then Left/Right/OK are the room's, as in the menu), so the
+ * remote moves to another projector without leaving the app. Home stays room-wide (owner
+ * 2026-11-14): every wall leaves its app, as before.
+ *
  * Enabled by the agent itself ([ensureEnabled], it holds WRITE_SECURE_SETTINGS on our units).
  */
 class PadKeys : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
+        service = this
         AgentLog.add("pad: PS key filter on")
     }
 
+    override fun onUnbind(intent: Intent?): Boolean {
+        if (service === this) service = null
+        return super.onUnbind(intent)
+    }
+
     override fun onKeyEvent(e: KeyEvent): Boolean {
-        val taken = (!passThrough || e.keyCode in VOLUME) && key(this, e)
-        // A release always goes on (but PS's, whose press never does): Android drops a release it never
-        // saw pressed, while a press that went on and lost its release repeats for ever (Cross on p3 kept
-        // "down" for 7 minutes, 2026-11-02, when the remote's wall changed between press and release).
-        return taken && (e.action != KeyEvent.ACTION_UP || e.keyCode == KeyEvent.KEYCODE_BUTTON_MODE)
+        val taken = ((!passThrough || e.keyCode in VOLUME) && key(this, e)) || remote(e)
+        // A release goes where its press went, whatever changed in between. A press that went on and
+        // lost its release repeats for ever (Cross on p3 kept "down" for 7 minutes, 2026-11-02, when
+        // the remote's wall changed between press and release); a release whose press was kept still
+        // acts in an app that acts on releases: YouTube for Android TV played/paused and moved on a
+        // wall that wasn't the remote's (p6, 2026-12-04, every key logged as kept). PS: as decided.
+        val id = (e.keyCode.toLong() shl 48) xor e.downTime
+        return when (e.action) {
+            KeyEvent.ACTION_DOWN -> synchronized(presses) { presses.getOrPut(id) { taken } }.let { first -> taken || first }
+            KeyEvent.ACTION_UP -> if (e.keyCode == KeyEvent.KEYCODE_BUTTON_MODE) taken
+                else synchronized(presses) { presses.remove(id) } ?: false
+            else -> taken
+        }
+    }
+
+    /** Whether each recent press (key code, downTime) was kept on its first down: its release follows it. */
+    private val presses = object : LinkedHashMap<Long, Boolean>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Boolean>?) = size > 64
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
@@ -54,8 +82,93 @@ class PadKeys : AccessibilityService() {
         const val HOLD_MS = 600L
         /** Controller Live is in front: PS is being tested, not pressed for home. */
         @Volatile var passThrough = false
+        /** The filter while Android runs it: its global Back reaches an app in front ([io.github.bogdanr.polyorama.agent.apps.AppKeys]). */
+        @Volatile var service: PadKeys? = null
 
         private val main = Handler(Looper.getMainLooper())
+        /**
+         * The remote's keys an app acts on. Power (the lamp, [io.github.bogdanr.polyorama.agent.PowerKey]),
+         * volume (the room's, [VOLUME]), Home (room-wide: every wall leaves its app) and the
+         * projector's own OEM keys (focus, keystone) are not here.
+         */
+        private val APP_KEYS = setOf(
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_MENU,
+            KeyEvent.KEYCODE_SEARCH, KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN,
+            KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN,
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE,
+            KeyEvent.KEYCODE_MEDIA_STOP, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_REWIND,
+        )
+
+        /** Our screens that are resumed (main thread): while one is, the key is ours and our screen decides. */
+        private val ours = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Activity, Boolean>())
+        private var keptDown = 0L
+
+        /** A screen of ours is in front (the launcher, settings, the black screen): no app is. */
+        fun oursInFront(): Boolean = synchronized(ours) { ours.isNotEmpty() }
+        /** The press fed to the room while the picker is open, and how often it repeated. */
+        private var fedDown = -1L
+        private var fedRepeat = 0
+        /** The Up being held on the active wall (its downTime), for [UP_HOLD_MS]. */
+        private var upDown = -1L
+        private const val UP_HOLD_MS = 600L
+        private val upHeld = Runnable {
+            val svc = AgentService.instance ?: return@Runnable
+            KeyLog.note(System.currentTimeMillis(), "remote Up held over an app: wall picker")
+            svc.cluster.pickOver()
+            main.postDelayed({ svc.lamp.nudge() }, 250) // walls dark for this video light at once (VideoRoom), once the picker is in the state
+        }
+
+        /**
+         * A remote key while an app is in front (main or key thread; true = the app doesn't get it).
+         * Our own screens get every key as before (the cluster pools them, the launcher draws the
+         * picker). No cluster, no active wall yet, or alone: the key goes on, so a projector by
+         * itself is never deaf.
+         *  - The wall picker is open: the key is the room's, from every wall (the pool counts one
+         *    IR press heard by three projectors once), and no app gets it.
+         *  - The active wall: the app gets it, but Up held [UP_HOLD_MS] opens the picker (the first
+         *    Up still reaches the app; its repeats don't, so holding doesn't scroll the app).
+         *  - Another wall: the app doesn't get it.
+         */
+        private fun remote(e: KeyEvent): Boolean {
+            if (e.keyCode !in APP_KEYS || synchronized(ours) { ours.isNotEmpty() }) return false
+            val svc = AgentService.instance ?: return false
+            val v = runCatching { svc.cluster.view() }.getOrNull() ?: return false
+            if (v.active < 0) return false
+            val here = v.active == svc.cluster.prefs.wall
+            if (v.clustered && v.state.picker) {
+                main.removeCallbacks(upHeld)
+                val k = KeyLog.map(e.keyCode)
+                if (k != null && e.action == KeyEvent.ACTION_DOWN) {
+                    if (e.downTime == fedDown) fedRepeat++ else { fedDown = e.downTime; fedRepeat = 0 }
+                    // The Up that opened the picker is still held: its repeats are not a second press.
+                    val repeat = if (e.downTime == upDown) 1 else maxOf(fedRepeat, e.repeatCount)
+                    svc.cluster.local(k, repeat, e.isLongPress, e.eventTime)
+                }
+                return true
+            }
+            if (here) {
+                if (e.keyCode != KeyEvent.KEYCODE_DPAD_UP || !v.clustered || v.live.size < 2) return false
+                when (e.action) {
+                    KeyEvent.ACTION_DOWN -> {
+                        if (e.downTime == upDown) return true // held: repeats stay here
+                        upDown = e.downTime
+                        main.removeCallbacks(upHeld)
+                        main.postDelayed(upHeld, UP_HOLD_MS)
+                    }
+                    KeyEvent.ACTION_UP -> if (e.downTime == upDown) main.removeCallbacks(upHeld)
+                }
+                return false
+            }
+            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 && e.downTime != keptDown) {
+                keptDown = e.downTime
+                KeyLog.note(System.currentTimeMillis(), "remote ${KeyEvent.keyCodeToString(e.keyCode)} kept from the app: wall ${v.active + 1} is active")
+            }
+            return true
+        }
+
         /** Pad keys for another wall, in order, off the key thread (each one is a peer call). */
         private val relay = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "pad-relay") }
         /** The last relayed down (downTime, repeat) and PS up, so a late filter call isn't sent twice. */
@@ -95,7 +208,7 @@ class PadKeys : AccessibilityService() {
             val repeat = if (mode) 0 else e.repeatCount
             val long = e.isLongPress
             relay.execute {
-                val why = try { svc.server?.padKey(k, repeat, long) ?: return@execute } catch (ex: Exception) { ex.message }
+                val why = try { svc.server?.padKey(k, repeat, long, io.github.bogdanr.polyorama.core.tutorial.Input.DS4) ?: return@execute } catch (ex: Exception) { ex.message }
                 AgentLog.add("pad: ${k.name.lowercase()} for wall ${v.active + 1} not sent: $why")
             }
             return true
@@ -190,16 +303,21 @@ class PadKeys : AccessibilityService() {
 
         private val screens = object : Application.ActivityLifecycleCallbacks {
             override fun onActivityResumed(a: Activity) {
+                synchronized(ours) { ours.add(a) }
+                io.github.bogdanr.polyorama.agent.apps.AppKeys.resumed(a)
                 val w = a.window ?: return
                 val cb = w.callback ?: return
                 if (cb !is PsWindow) w.callback = PsWindow(a, cb)
             }
             override fun onActivityCreated(a: Activity, b: Bundle?) {}
             override fun onActivityStarted(a: Activity) {}
-            override fun onActivityPaused(a: Activity) {}
+            override fun onActivityPaused(a: Activity) {
+                synchronized(ours) { ours.remove(a) }
+                io.github.bogdanr.polyorama.agent.apps.AppKeys.paused(a)
+            }
             override fun onActivityStopped(a: Activity) {}
             override fun onActivitySaveInstanceState(a: Activity, b: Bundle) {}
-            override fun onActivityDestroyed(a: Activity) {}
+            override fun onActivityDestroyed(a: Activity) { synchronized(ours) { ours.remove(a) } }
         }
 
         private class PsWindow(private val a: Activity, private val inner: Window.Callback) : Window.Callback by inner {
@@ -212,6 +330,12 @@ class PadKeys : AccessibilityService() {
         /** When we last put the filter back (main thread only); [REFUSED_MAX] in a minute = Android refuses it. */
         private val writes = ArrayList<Long>()
         private var gaveUp = false
+        /**
+         * After giving up, try again this much later: a burst of drops passes (p7, ADT-3, 2026-12-04:
+         * dropped five times in 7 s while its Wi-Fi went away, then left off, and every remote volume
+         * key there went to Android and drew Android's own bar beside the room's).
+         */
+        private const val RETRY_MS = 5 * 60_000L
 
         /**
          * Turns the filter on in Android's accessibility settings when we may write them. Checked again
@@ -247,7 +371,10 @@ class PadKeys : AccessibilityService() {
                 val now = SystemClock.elapsedRealtime()
                 writes.removeAll { now - it > REFUSED_WINDOW_MS }
                 if (writes.size >= REFUSED_MAX) {
-                    if (!gaveUp) AgentLog.add("pad: Android keeps turning the PS key filter off; stopped (appops ACCESS_RESTRICTED_SETTINGS allow?)")
+                    if (!gaveUp) {
+                        AgentLog.add("pad: Android keeps turning the PS key filter off; trying again in ${RETRY_MS / 60_000} min (appops ACCESS_RESTRICTED_SETTINGS allow?)")
+                        Handler(Looper.getMainLooper()).postDelayed({ writes.clear(); gaveUp = false; enableNow(ctx) }, RETRY_MS)
+                    }
                     gaveUp = true
                     return
                 }

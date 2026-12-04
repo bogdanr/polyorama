@@ -67,13 +67,25 @@ object AutoKeystone {
     fun corners(pitch: Double, roll: Double, o: Optics): List<Pt>? {
         if (abs(pitch) < DEAD_DEG && abs(roll) < DEAD_DEG) return null
         // The keystone sync asks every second with the same (rounded) angles: the search below took
-        // half a core of a HY450 doing it again each time (2026-11-03, while painting).
-        memo?.let { if (it.pitch == pitch && it.roll == roll && it.o == o) return it.out }
-        return search(pitch, roll, o).also { memo = Memo(pitch, roll, o, it) }
+        // half a core of a HY450 doing it again each time (2026-11-03, while painting). Several answers
+        // are kept: a reading that sits on a rounding edge alternates between two angles from tick to
+        // tick, and with one answer kept every tick searched again (p3 2026-12-04, pitch -10.1 on the
+        // 0.2 grid: the sync thread took a third of a core behind YouTube).
+        val key = Memo(pitch, roll, o)
+        synchronized(memo) { if (memo.containsKey(key)) return memo[key] }
+        val out = search(pitch, roll, o)
+        synchronized(memo) { searches++; memo[key] = out }
+        return out
     }
 
-    private class Memo(val pitch: Double, val roll: Double, val o: Optics, val out: List<Pt>?)
-    @Volatile private var memo: Memo? = null
+    private data class Memo(val pitch: Double, val roll: Double, val o: Optics)
+    private const val MEMO_SIZE = 8
+    /** The last [MEMO_SIZE] answers, the least recently used dropped first. */
+    private val memo = object : LinkedHashMap<Memo, List<Pt>?>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Memo, List<Pt>?>?) = size > MEMO_SIZE
+    }
+    /** Searches [corners] really ran (the others came from the memo); for tests. */
+    @Volatile var searches = 0L; private set
 
     /**
      * The corners for a wall whose sideways angle a camera measured: the lens [pitch] (deg, + up) and
@@ -104,11 +116,14 @@ object AutoKeystone {
         for (k in -4..4) {
             val a = ASPECT * (1 + ASPECT_SLACK * k / 4)
             var cx = (xs.min() + xs.max()) / 2; var cy = (ys.min() + ys.max()) / 2
+            // Nothing is allocated in here: it runs ~10^5 times a search, and the boxed corner lists it
+            // made were most of the keystone sync's garbage. Same corners, same order, same answer.
             fun width(cx: Double, cy: Double): Double {
                 var lo = 0.0; var hi = span
                 repeat(40) {
                     val m = (lo + hi) / 2; val hw = m / 2; val hh = hw / a
-                    if (listOf(-1, 1).all { sx -> listOf(-1, 1).all { sy -> inside(q, Pt(cx + sx * hw, cy + sy * hh)) } }) lo = m else hi = m
+                    if (inside(q, cx - hw, cy - hh) && inside(q, cx - hw, cy + hh) &&
+                        inside(q, cx + hw, cy - hh) && inside(q, cx + hw, cy + hh)) lo = m else hi = m
                 }
                 return lo
             }
@@ -116,7 +131,9 @@ object AutoKeystone {
             var step = span / 4
             while (step > 1e-6) {
                 var moved = false
-                for ((dx, dy) in listOf(step to 0.0, -step to 0.0, 0.0 to step, 0.0 to -step)) {
+                for (d in 0 until 4) {
+                    val dx = when (d) { 0 -> step; 1 -> -step; else -> 0.0 }
+                    val dy = when (d) { 2 -> step; 3 -> -step; else -> 0.0 }
                     val ww = width(cx + dx, cy + dy)
                     if (ww > w + 1e-12) { w = ww; cx += dx; cy += dy; moved = true }
                 }
@@ -131,11 +148,11 @@ object AutoKeystone {
         return best
     }
 
-    private fun inside(q: List<Pt>, p: Pt): Boolean {
+    private fun inside(q: List<Pt>, px: Double, py: Double): Boolean {
         var sign = 0
         for (i in 0 until 4) {
             val a = q[i]; val b = q[(i + 1) % 4]
-            val z = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
+            val z = (b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x)
             val s = if (z > 0) 1 else -1
             if (sign == 0) sign = s else if (s != sign && abs(z) > 1e-12) return false
         }

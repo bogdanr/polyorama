@@ -48,6 +48,7 @@ class VmsLinkTest {
 
     /** A wall (rank 0 or more) or a phone (rank below 0) with its engine, its instrument and its place on the link. */
     private class Dev(val net: Net, val n: Int, @Volatile var rank: Int, engineStart: Long, key: ByteArray = KEY) {
+        @Volatile var plays = false
         val addr: SocketAddress = InetSocketAddress("10.0.0.$n", VmsLink.PORT)
         val port = Fake(engineStart)
         val vms = VmsInstrument(port).also { it.init() }
@@ -55,7 +56,7 @@ class VmsLinkTest {
         var told: SocketAddress? = null
         val roles = ArrayList<VmsLink.Role>()
         val link: VmsLink = VmsLink(n, key, { rank }, port, { to, data -> net.deliver(this, to, data) },
-            { if (rank < 0) listOfNotNull(told) else net.devices.values.filter { it !== this && it.walls }.map { it.addr } }, { net.time })
+            { if (rank < 0) listOfNotNull(told) else net.devices.values.filter { it !== this && it.walls }.map { it.addr } }, { net.time }, { plays })
         val walls = rank >= 0
         init { link.vms = vms; link.onRole = { roles.add(it) }; net.devices[addr] = this }
     }
@@ -117,6 +118,35 @@ class VmsLinkTest {
         net.run(4000)
         assertEquals(listOf(late), (d + late).filter { it.link.role == VmsLink.Role.HOST })
         assertTrue((d + late).all { it.link.hostId == 9 && it.vms.clock.bpm == 130.0 && it.vms.clock.playing })
+    }
+
+    @Test fun theSoundFollowsThePlayerButNeverToAWorseOutput() {
+        // three HY450s alike: the pad is switched on at the second; a moment later the second is heard, all follow it
+        val (net, d) = room(1, 1, 1)
+        net.run(3000)
+        val first = d.single { it.link.role == VmsLink.Role.HOST }
+        first.vms.set(VmsFocus.Tempo, 0.5); first.vms.play(true)
+        net.run(600)
+        val pad = d.first { it !== first }
+        pad.plays = true
+        net.run(3000)
+        assertEquals(listOf(pad), d.filter { it.link.role == VmsLink.Role.HOST })
+        assertTrue(d.all { it.link.hostId == pad.n && it.vms.clock.bpm == 130.0 && it.vms.clock.playing })
+        // the pad goes: nothing moves (alike again, the host stays)
+        pad.plays = false
+        net.run(3000)
+        assertEquals(listOf(pad), d.filter { it.link.role == VmsLink.Role.HOST })
+        // a pad on a wall whose loudspeaker is worse (a HY300, half a second late) does not take the sound there
+        val (net2, e) = room(1, 0)
+        e[1].plays = true
+        net2.run(4000)
+        assertEquals(listOf(e[0]), e.filter { it.link.role == VmsLink.Role.HOST })
+        // with the pad played on a wall from the start, that wall is heard first
+        val (net3, f) = room(1, 1, 1)
+        f[2].plays = true
+        net3.run(3000)
+        assertEquals(listOf(f[2]), f.filter { it.link.role == VmsLink.Role.HOST })
+        assertEquals(listOf(VmsLink.Role.HOST), f[2].roles, "no other wall was heard on the way")
     }
 
     @Test fun aWallAloneIsItsOwnHostAtOnce() {

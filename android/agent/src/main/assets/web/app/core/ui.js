@@ -61,3 +61,11 @@ export function Dialog({ title, onClose, children, className = '', actions }) {
       <div class="dialogbody">${children}</div>
     </section></div>`
 }
+
+/** A wall's temperature from its telemetry (SoC, else the hotter of CPU and GPU), or null. */
+export const tempOf = tl => {
+  const c = tl?.temp?.c
+  if (c != null && c > 0) return c
+  const v = Math.max(tl?.temp?.cpu_c ?? -1, tl?.temp?.gpu_c ?? -1)
+  return v > 0 ? v : null
+}

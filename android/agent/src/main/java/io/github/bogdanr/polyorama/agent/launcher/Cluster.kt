@@ -191,6 +191,9 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
             .put("active", node.activeWall(showMs())))
     }
 
+    /** Up held over an app on the active wall: the wall picker over what runs. */
+    fun pickOver() = exec { node.pickOver(showMs()) }
+
     /** The active wall's launcher left the front for an app, or came back. */
     fun setOverlay(o: Overlay) = exec { node.setOverlay(o, showMs()) }
 

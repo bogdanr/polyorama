@@ -10,11 +10,9 @@ import { R18, R18Toggle } from '../core/adult.js'
 // The key is write-only here: the unit answers with a hint (…ab12), never the key. People names
 // come live from Immich; the cluster stores only their ids and the collection's own name.
 
-/** Collection names by slot, for the gallery's scene option labels (loaded by App and Photos). */
-export let COLLS = {}
-export const loadColls = () => api('/api/immich/collections').then(r => {
-  COLLS = Object.fromEntries((r?.collections || []).map(c => [c.slot, c.name])); return r
-})
+// Collection names by slot, for the gallery's scene option labels: core/names.js.
+import { loadColls, setColls } from '../core/names.js'
+export { COLLS, loadColls } from '../core/names.js'
 export const faceUrl = id => '/api/immich/person.jpg?' + q({ id, token: session })
 
 export function Face({ p, on: isOn, onClick, small }) {
@@ -104,7 +102,7 @@ export function Photos({ toast, query }) {
   const colls = (book?.collections || []).filter(c => !query?.get('collection') || c.slot === query.get('collection'))
   const freeSlot = (book?.slots || ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8']).find(s => !(book?.collections || []).some(c => c.slot === s))
   const saveColl = async body => {
-    try { const r = await post('/api/immich/collections', body); COLLS = Object.fromEntries((r?.collections || []).map(c => [c.slot, c.name])); setBook(r); setEditing(null); toast(t('web_done')); return true }
+    try { const r = await post('/api/immich/collections', body); setColls(r); setBook(r); setEditing(null); toast(t('web_done')); return true }
     catch (e) { toast(e.message, true); return false }
   }
   const del = async c => {

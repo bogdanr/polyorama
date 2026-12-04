@@ -231,7 +231,7 @@ class DrumPicture(private val c: VmsCanvas) {
             for (i in 0 until DrumPattern.STEPS) {
                 val x = g.cx(i)
                 if (d.pattern[v, i] == DrumPattern.OFF) { c.rects.disc(x, cy, 2.6f * u, if (i == at) Design.TEXT else if (i % 4 == 0) Design.DIM else Design.FAINT); continue }
-                val accent = d.accented(i)
+                val accent = d.accented(v, i)
                 val base = if (accent) col else hitColor
                 val lit = i == at
                 if (off) c.rects.box(x, cy, cw, if (accent) ch else ch * 0.72f, 4f * u, if (accent) Design.DIM else struck, 3f * u)
@@ -258,10 +258,30 @@ class DrumPicture(private val c: VmsCanvas) {
         }
         // Tempo: a handle on a line under the grid
         val ty = h - foot * 0.42f
-        val span = (gx1 - gx0) * 0.5f
+        val span = (gx1 - gx0) * 0.42f
         val tempoOn = focus == VmsFocus.Tempo
         if (tempoOn) { c.line(gx0, ty, gx0 + span, ty, 2.5f, Design.DIM); c.line(gx0, ty - 6f, gx0, ty + 6f, 2.5f, Design.DIM); c.line(gx0 + span, ty - 6f, gx0 + span, ty + 6f, 2.5f, Design.DIM) }
         c.handle(VmsFocus.Tempo, gx0 + span * clock.tempoNorm.toFloat(), ty, true, span, tempoOn, "Tempo", "${clock.bpm.toInt()}", w)
+        swing(clock, gx0 + (gx1 - gx0) * 0.54f, gx1, ty, focus == VmsFocus.Swing, w)
+    }
+
+    /**
+     * Swing, drawn as what it is: two beats ([a] and [b], an eighth note apart) and the sixteenth between them, the
+     * handle. Straight it stands half way (a faint mark keeps that place); swung it falls later, up to three quarters
+     * of the way. The beats and the mark show while the cursor is on it.
+     */
+    private fun swing(clock: VmsClock, a: Float, b: Float, y: Float, on: Boolean, w: Float) {
+        val u = c.m.stroke
+        val x = a + (b - a) * clock.swing.toFloat()
+        if (on) {
+            c.line(a, y - 12f * u, a, y + 12f * u, 3.5f, Design.TEXT)
+            c.line(b, y - 12f * u, b, y + 12f * u, 3.5f, Design.TEXT)
+            val mid = (a + b) / 2
+            c.line(mid, y - 6f * u, mid, y + 6f * u, 2.5f, Design.DIM)
+            c.line(mid, y, a + (b - a) * VmsClock.MAX_SWING.toFloat(), y, 2.5f, Design.DIM)
+        }
+        // (a finger drags it over the whole pair: the place it can take is a quarter of it, too short to aim at)
+        c.handle(VmsFocus.Swing, x, y, true, (b - a) * 0.6f, on, "Swing", clock.swingText, w)
     }
 
     companion object {

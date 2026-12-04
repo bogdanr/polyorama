@@ -272,6 +272,8 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
     private val fade = SceneFade()
     /** The last snap drawn: the outgoing scene draws one more frame from it into the fade buffer. */
     private var lastSnap: SceneSnap? = null
+    /** The warp mesh of the last frame drawn (a new one is reported: an alignment drag step reached the light). */
+    private var lastMesh: FloatArray? = null
     /** The scene drawn last, told when it is replaced or stopped ([SceneDraw.stopped]). */
     private var lastId: String? = null
 
@@ -426,6 +428,7 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         // (which already holds the turn) puts it on the panel.
         val rot = s?.rotation ?: 0
         val mesh = s?.mesh
+        if (mesh !== lastMesh) { lastMesh = mesh; AgentService.instance?.roomOrNull?.meshDrawn(mesh) }
         val upright = (rot != 0 || mesh != null) && w > 0 && h > 0
         if (upright) rotation.target(w, h, rot != 0) else Gl.target(0, w, h)
         Gl.bindTarget()

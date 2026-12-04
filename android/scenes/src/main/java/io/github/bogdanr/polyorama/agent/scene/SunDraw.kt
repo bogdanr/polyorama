@@ -225,7 +225,7 @@ class SunDraw(private val ctx: android.content.Context) : SceneDraw {
             glUniform4fv(ub["u_box"]!!, SLOTS, boxes, 0)
             glUniform1fv(ub["u_pb"]!!, SLOTS, pbright, 0)
             glUniform1i(ub["u_nProm"]!!, n)
-            if (false && e != null && e.flare > 0.0) {
+            if (e != null && false && e.flare > 0.0) {   // (off; K2 smart-casts e only before the constant)
                 val a = e.curtain.a; val b = e.curtain.b
                 glUniform4f(ub["u_flare"]!!, a.x.toFloat(), a.y.toFloat(), b.x.toFloat(), b.y.toFloat())
                 glUniform2f(ub["u_flareK"]!!, e.flare.toFloat(), (0.015 + 0.05 * ((e.tS - Sun.FLARE_S) / 20.0).coerceIn(0.0, 1.0)).toFloat())

@@ -3,7 +3,6 @@ package io.github.bogdanr.polyorama.agent.update
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.os.SystemClock
@@ -113,7 +112,7 @@ class Updater(private val svc: AgentService) {
         pm.getInstallSourceInfo(svc.packageName).installingPackageName == "com.android.vending"
     } catch (_: Exception) { false }
 
-    private fun debugBuild(): Boolean = (svc.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    private fun debugBuild(): Boolean = io.github.bogdanr.polyorama.agent.Sys.devBuild(svc)
 
     /** Root through su (Magisk), checked once per agent start. */
     fun rooted(): Boolean = rootCache ?: run {

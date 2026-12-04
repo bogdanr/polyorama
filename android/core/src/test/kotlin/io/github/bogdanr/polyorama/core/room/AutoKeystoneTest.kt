@@ -3,6 +3,7 @@ package io.github.bogdanr.polyorama.core.room
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -116,5 +117,75 @@ class AutoKeystoneTest {
             assertTrue(now < 1.0, "${w.name}: $now")
             assertTrue(now <= before + 0.05, "${w.name}: $now, camera pitch $before")
         }
+    }
+    /**
+     * A tilt reading on a rounding edge (p3 2026-12-04: pitch -10.1 and roll 0.1 on the sync's 0.2 grid)
+     * alternates between neighbouring angles every sync tick: each one is searched once, then remembered.
+     */
+    @Test fun anglesThatFlickerAreSearchedOnce() {
+        val o = AutoKeystone.HY450
+        val angles = listOf(-10.0 to 0.0, -10.2 to 0.0, -10.0 to 0.2, -10.2 to 0.2)
+        val first = angles.map { (p, r) -> AutoKeystone.corners(p, r, o) }
+        val before = AutoKeystone.searches
+        repeat(50) { i -> val (p, r) = angles[i % angles.size]; assertEquals(first[i % angles.size], AutoKeystone.corners(p, r, o)) }
+        assertEquals(before, AutoKeystone.searches, "flickering angles searched again")
+        // Level: flat at once, nothing searched.
+        assertNull(AutoKeystone.corners(0.05, 0.0, o))
+        assertEquals(before, AutoKeystone.searches)
+    }
+
+    /** The allocation-free search finds exactly the corners the old one did (same steps, same order). */
+    @Test fun theLeanerSearchKeepsItsAnswers() {
+        for (o in listOf(AutoKeystone.HY300, AutoKeystone.HY450, AutoKeystone.HY350, AutoKeystone.HY450C))
+            for ((p, r, y) in listOf(Triple(-13.0, 0.0, 0.0), Triple(-10.2, 0.2, 0.0), Triple(8.0, -2.4, 0.0), Triple(-28.6, 1.0, 3.0), Triple(0.4, 6.0, -2.0))) {
+                val q = AutoKeystone.wallQuad(p, r, y, o)
+                assertEquals(oldLargestRect(q), AutoKeystone.largestRect(q), "$o $p $r $y")
+            }
+    }
+
+    /** [AutoKeystone.largestRect] as it was before 2026-12-04 (boxed corner lists in the inner loop). */
+    private fun oldLargestRect(q: List<Pt>): List<Pt> {
+        fun inside(p: Pt): Boolean {
+            var sign = 0
+            for (i in 0 until 4) {
+                val a = q[i]; val b = q[(i + 1) % 4]
+                val z = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
+                val s = if (z > 0) 1 else -1
+                if (sign == 0) sign = s else if (s != sign && abs(z) > 1e-12) return false
+            }
+            return true
+        }
+        val xs = q.map { it.x }; val ys = q.map { it.y }
+        val span = xs.max() - xs.min()
+        var best: List<Pt> = q
+        var bestArea = -1.0
+        for (k in -4..4) {
+            val a = AutoKeystone.ASPECT * (1 + AutoKeystone.ASPECT_SLACK * k / 4)
+            var cx = (xs.min() + xs.max()) / 2; var cy = (ys.min() + ys.max()) / 2
+            fun width(cx: Double, cy: Double): Double {
+                var lo = 0.0; var hi = span
+                repeat(40) {
+                    val m = (lo + hi) / 2; val hw = m / 2; val hh = hw / a
+                    if (listOf(-1, 1).all { sx -> listOf(-1, 1).all { sy -> inside(Pt(cx + sx * hw, cy + sy * hh)) } }) lo = m else hi = m
+                }
+                return lo
+            }
+            var w = width(cx, cy)
+            var step = span / 4
+            while (step > 1e-6) {
+                var moved = false
+                for ((dx, dy) in listOf(step to 0.0, -step to 0.0, 0.0 to step, 0.0 to -step)) {
+                    val ww = width(cx + dx, cy + dy)
+                    if (ww > w + 1e-12) { w = ww; cx += dx; cy += dy; moved = true }
+                }
+                if (!moved) step /= 2
+            }
+            val hw = w / 2; val hh = hw / a
+            if (w * (w / a) > bestArea) {
+                bestArea = w * (w / a)
+                best = listOf(Pt(cx - hw, cy + hh), Pt(cx + hw, cy + hh), Pt(cx + hw, cy - hh), Pt(cx - hw, cy - hh))
+            }
+        }
+        return best
     }
 }

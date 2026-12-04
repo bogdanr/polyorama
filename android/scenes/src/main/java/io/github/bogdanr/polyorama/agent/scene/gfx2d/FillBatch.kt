@@ -84,8 +84,9 @@ class FillBatch(private val max: Int) {
         glUniform3f(uView, v.scale, v.offX, v.offY)
         glBindVertexArray(vao)
         glBindBuffer(GL_ARRAY_BUFFER, vbo)
-        glBufferData(GL_ARRAY_BUFFER, max * STRIDE, null, GL_STREAM_DRAW)
-        glBufferSubData(GL_ARRAY_BUFFER, 0, count * STRIDE, buf)
+        // a new store of just this size (the old one stays with the GPU until drawn): no 2 MB
+        // orphan each draw, and a scene may draw several batches a frame (Prism's city: two)
+        glBufferData(GL_ARRAY_BUFFER, count * STRIDE, buf, GL_STREAM_DRAW)
         glDisable(GL_BLEND)
         glDrawArrays(GL_TRIANGLE_STRIP, 0, count)
         glBindVertexArray(0)

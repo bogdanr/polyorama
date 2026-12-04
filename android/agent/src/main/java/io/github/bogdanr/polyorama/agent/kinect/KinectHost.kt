@@ -129,6 +129,14 @@ object KinectHost {
     @Volatile var dark = 0
     /** The main process: the lamp is on over a dark picture, the room's light may be measured (lamp-light-gate v2). */
     @Volatile var screenDark = false
+    /**
+     * The body rate the main process' feed consumers need while the wall is lit ([KinectLink.wantHz]): [LIVE_HZ]
+     * for anything drawn, [PRESENCE_HZ] when only presence counts people under another app, [PRESENCE_HOT_HZ] under a
+     * video app (2026-12-04).
+     * Forgotten on a restart of this process: the bridge puts it back, as the other lab settings.
+     */
+    @Volatile var feedHz = LIVE_HZ
+        set(v) { field = v.coerceIn(PRESENCE_HOT_HZ, LIVE_HZ) }
     @Volatile private var streamClients = 0
     @Volatile private var streamKind = "rgb"
     @Volatile private var streamAt = 0L
@@ -215,34 +223,17 @@ object KinectHost {
 
     // ---------------------------------------------------------------- discovery
 
-    data class Parts(val camera: String?, val motor: String?, val audio: String?) {
-        val present get() = camera != null
-        val model get() = when {
-            camera == "02bf" -> "K4W (1517)"
-            camera != null && motor == "02b0" -> "1414"
-            camera != null -> "1473"
-            else -> null
-        }
-    }
-
     /** Kinect subdevices from sysfs (no permission needed). Stale while the port is in device mode. */
-    fun parts(): Parts {
-        var cam: String? = null
-        var mot: String? = null
-        var aud: String? = null
-        File("/sys/bus/usb/devices").listFiles()?.forEach { d ->
-            val vid = runCatching { File(d, "idVendor").readText().trim() }.getOrNull() ?: return@forEach
-            if (vid != "045e") return@forEach
-            when (val pid = runCatching { File(d, "idProduct").readText().trim() }.getOrDefault("")) {
-                "02ae", "02bf" -> cam = pid
-                "02b0", "02c2" -> mot = pid
-                "02ad", "02be", "02bb", "02c3" -> aud = pid
-            }
-        }
-        return Parts(cam, mot, aud)
-    }
+    fun parts(): KinectParts.Parts = KinectParts.scan()
 
-    private fun read(path: String): String? = runCatching { File(path).readText().trim() }.getOrNull()
+    /** A short sysfs value; `readText` allocated a 4 KB+ buffer per read, and `/state` reads these each second. */
+    private fun read(path: String): String? = try {
+        java.io.FileInputStream(path).use { s ->
+            val b = ByteArray(64)
+            val n = s.read(b)
+            if (n > 0) String(b, 0, n, Charsets.US_ASCII).trim() else null
+        }
+    } catch (_: java.io.IOException) { null }
 
     fun otgRole(): String = read(OTG_ROLE) ?: "unknown"
 
@@ -378,9 +369,18 @@ object KinectHost {
             N.nativeSetMount(pitchDeg().toFloat(), mountH.toFloat())
             N.nativeSetRoll(nativeRoll().toFloat())
             val presenceHz = if (dark >= 2) PRESENCE_HOT_HZ else PRESENCE_HZ
-            N.nativeBodyRate(if (!wantPeople) 0 else if (live) LIVE_HZ else if (presenceOnly || (streaming && !on)) presenceHz else LAB_HZ)
+            // Live at the rate the main process' consumers ask ([feedHz]: presence alone under another app gets
+            // the screen-off rate); a viewer, a camera client, experiments, learning or a calibration still get it all.
+            val full = viewing || calOn || experiments.isNotEmpty() || learning
+            val liveHz = if (full) LIVE_HZ else feedHz
+            val bodyHz = if (!wantPeople) 0 else if (live) liveHz else if (presenceOnly || (streaming && !on)) presenceHz else LAB_HZ
+            N.nativeBodyRate(bodyHz)
+            // At the presence rate nothing else wants the other frames: read only those the body pipeline
+            // takes (the stream runs on, the USB goes quiet in between; kjni.c sip). Motion samples at 5 Hz.
+            N.nativeSip(if (!full && bodyHz in 1..PRESENCE_HZ) bodyHz else 0)
         } else if (isOpen) {
             N.nativeBodyRate(0)
+            N.nativeSip(0)
             body = null
             val n = N.nativeNumbers()
             if (n[2] == 1.0 || n[6] != 0.0) {
@@ -782,6 +782,10 @@ object KinectHost {
             put("manual", manual)
             put("depth_on", n[2] == 1.0)
             put("depth_fps", round1(n[4]))
+            N.nativeSipStats().let { sp -> if (sp[0] > 0) put("sip", JSONObject().apply {
+                put("hz", sp[0].toInt()); put("window_ms", round1(sp[1])); put("lead_ms", round1(sp[2]))
+                put("frames", sp[3].toLong()); put("misses", sp[4].toLong())
+            }) }
             put("video", when (n[6].toInt()) { 1 -> "rgb"; 2 -> "ir"; else -> "none" })
             put("video_fps", round1(n[8]))
             put("usb_errors", n[10].toLong())
@@ -802,6 +806,7 @@ object KinectHost {
             put("standby_ok", standbyOk)
             put("dark", dark)
             put("screen_dark", screenDark)
+            put("feed_hz", feedHz)
             put("presence", presence)
             put("experiments", JSONArray(experiments.sorted()))
             if (lastError.isNotEmpty()) put("error", lastError)
@@ -1046,6 +1051,7 @@ object KinectHost {
     fun manualStart(depth: Boolean, video: String): String {
         manual = true
         N.nativeSetViewer(true)
+        N.nativeSip(0)
         val r = N.nativeStart(depth, when (video) { "rgb" -> 1; "ir" -> 2; else -> 0 })
         if (depth) N.nativeBodyRate(LAB_HZ)
         return r

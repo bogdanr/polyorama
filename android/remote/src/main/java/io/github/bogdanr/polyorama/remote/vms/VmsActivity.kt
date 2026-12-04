@@ -31,6 +31,7 @@ import io.github.bogdanr.polyorama.core.vms.DrumPattern
 import io.github.bogdanr.polyorama.core.vms.VmsFocus
 import io.github.bogdanr.polyorama.core.vms.VmsMachine
 import io.github.bogdanr.polyorama.core.vms.VmsView
+import io.github.bogdanr.polyorama.remote.Net
 import io.github.bogdanr.polyorama.remote.R
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
@@ -46,6 +47,10 @@ import kotlin.math.hypot
  * climbs or falls. Below, the pads: the eight drum voices, or the bass's eight notes. With Record on, what the pads
  * play and how a bass handle is moved is kept in the pattern. Upright the rows stack; sideways they share one row,
  * so the picture keeps the height.
+ *
+ * Over the pads, the machine's eight pattern slots and Undo and Redo ([SlotRow], SMC-PAD plan PD3): a touch on a slot
+ * plays it (from the next bar while the beat runs; an empty one first gets a copy of the pattern playing), a long touch
+ * empties it. Swing is a handle beside Tempo on the drums' pattern.
  */
 class VmsActivity : Activity() {
     private lateinit var engine: VmsEngine
@@ -57,6 +62,7 @@ class VmsActivity : Activity() {
     private lateinit var overlay: Overlay
     private lateinit var picture: VmsPicture
     private lateinit var pads: Pads
+    private lateinit var slotRow: SlotRow
     private lateinit var play: PlayButton
     private lateinit var record: RecordButton
     private lateinit var where: TextView
@@ -98,7 +104,9 @@ class VmsActivity : Activity() {
             "Tune" to R.string.vms_tune, "Tone" to R.string.vms_tone, "Level" to R.string.vms_level, "Kick" to R.string.vms_kick,
             "Snare" to R.string.vms_snare, "Hat" to R.string.vms_hat, "Open hat" to R.string.vms_open_hat, "Low tom" to R.string.vms_low_tom,
             "High tom" to R.string.vms_high_tom, "Clap" to R.string.vms_clap, "Perc" to R.string.vms_perc, "Accent" to R.string.vms_accent,
-            BassPicture.HINT_PLAYING to R.string.vms_hint_record_playing, BassPicture.HINT_STOPPED to R.string.vms_hint_record_stopped)
+            BassPicture.HINT_PLAYING to R.string.vms_hint_record_playing, BassPicture.HINT_STOPPED to R.string.vms_hint_record_stopped,
+            "Swing" to R.string.vms_swing, VmsPicture.HINT_SLOT_PLAYING to R.string.vms_hint_slot_playing,
+            VmsPicture.HINT_SLOT_STOPPED to R.string.vms_hint_slot_stopped, VmsPicture.HINT_SLOT_EMPTY to R.string.vms_hint_slot_empty)
         build()
     }
 
@@ -157,6 +165,21 @@ class VmsActivity : Activity() {
         bar.addView(play, LinearLayout.LayoutParams(dp(46), dp(40)))
         bar.addView(record, LinearLayout.LayoutParams(dp(44), dp(40)))
         bar.addView(tempo)
+        // SMC-PAD plan PD8: "?" starts VMS-1's first lesson on the walls (VMS-1 opens there if it is not on); the
+        // phone's own touches then move it on, since the walls' instrument is what changes (room sound on)
+        bar.addView(TextView(this).apply {
+            text = "?"; textSize = 20f; typeface = light; gravity = Gravity.CENTER; setTextColor(Design.DIM)
+            contentDescription = getString(R.string.vms_lesson)
+            setOnClickListener {
+                if (!engine.room) { engine.room(true); sync() }
+                Net.post("/api/tutorial/start?id=vms_first_beat&input=phone&open=1") { r ->
+                    runOnUiThread {
+                        val ok = r?.optBoolean("ok") == true
+                        android.widget.Toast.makeText(this@VmsActivity, if (ok) R.string.vms_lesson_started else R.string.vms_lesson_failed, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }, LinearLayout.LayoutParams(dp(40), dp(40)))
         root.addView(bar)
         if (!wide) root.addView(tabRow)
 
@@ -172,6 +195,8 @@ class VmsActivity : Activity() {
         stage.addView(overlay, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         root.addView(stage, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         if (!wide) root.addView(chipRow)
+        slotRow = SlotRow(this)
+        root.addView(slotRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(if (wide) 38 else 44)))
         pads = Pads(this)
         root.addView(pads, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, padsHeight(vms.view.machine)))
         setContentView(root)
@@ -224,6 +249,7 @@ class VmsActivity : Activity() {
             where.alpha = if (place == 1) 0.5f else 1f
         }
         if (playing != shownPlaying || view != shownView) play.invalidate()
+        slotRow.check()
         if (recording != shownRecording) record.invalidate()
         shownView = view; shownFocus = focus; shownBpm = bpm; shownPlaying = playing; shownRecording = recording
     }
@@ -365,6 +391,126 @@ class VmsActivity : Activity() {
     }
 
     /**
+     * The machine's eight pattern slots, then Undo and Redo. A slot is a numbered square: faint while empty, outlined
+     * when it holds a pattern, filled in the machine's colour while it plays; one queued for the next bar is outlined
+     * in that colour and fills up as the bar line nears. A touch plays a slot, a long touch empties it (Undo brings it back).
+     */
+    private inner class SlotRow(ctx: Context) : View(ctx) {
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * density }
+        private val num = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-light", Typeface.NORMAL); textAlign = Paint.Align.CENTER; textSize = 14f * density }
+        private val arrow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.2f * density; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+        private val box = RectF()
+        private val path = Path()
+        private var shown = ""
+        private var downAt = 0L
+        private var downOn = -1
+        private var longDone = false
+        private val long = Runnable { longPress() }
+
+        init { isHapticFeedbackEnabled = true }
+
+        private val machine get() = vms.view.machine
+        private val iconW get() = 44f * density
+        private val slotsW get() = width - 2 * iconW - 12f * density
+        private val pitch get() = slotsW / DrumEngine.SLOTS
+
+        /** Redrawn only when something it shows changed, or while a slot waits for its bar. */
+        fun check() {
+            val m = machine
+            val key = buildString {
+                append(m.ordinal); for (k in 0 until DrumEngine.SLOTS) append(vms.slotState(m, k))
+                append(vms.history.canUndo); append(vms.history.canRedo)
+            }
+            val waiting = (0 until DrumEngine.SLOTS).any { vms.slotState(m, it) == io.github.bogdanr.polyorama.core.vms.VmsInstrument.SLOT_QUEUED }
+            if (key != shown || waiting) { shown = key; invalidate() }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val m = machine
+            val color = colorOf(m)
+            val left = vms.barLeft().toFloat()
+            val gap = 6f * density
+            val side = minOf(pitch - gap, height - 10f * density)
+            val cy = height / 2f
+            val r = 5f * density
+            for (k in 0 until DrumEngine.SLOTS) {
+                val cx = 8f * density + pitch * (k + 0.5f)
+                box.set(cx - side / 2, cy - side / 2, cx + side / 2, cy + side / 2)
+                val state = vms.slotState(m, k)
+                when (state) {
+                    io.github.bogdanr.polyorama.core.vms.VmsInstrument.SLOT_PLAYING -> { fill.color = color; canvas.drawRoundRect(box, r, r, fill); num.color = Design.BLACK }
+                    io.github.bogdanr.polyorama.core.vms.VmsInstrument.SLOT_QUEUED -> {
+                        edge.color = color; canvas.drawRoundRect(box, r, r, edge)
+                        val inner = (side - 8f * density) * (1f - left)
+                        if (inner > 1f) { fill.color = Design.mix(Design.BLACK, color, 0.55f); canvas.drawRoundRect(cx - inner / 2, cy - inner / 2, cx + inner / 2, cy + inner / 2, r / 2, r / 2, fill) }
+                        num.color = Design.TEXT
+                    }
+                    io.github.bogdanr.polyorama.core.vms.VmsInstrument.SLOT_FULL -> { edge.color = Design.DIM; canvas.drawRoundRect(box, r, r, edge); num.color = Design.TEXT }
+                    else -> { edge.color = Design.FAINT; canvas.drawRoundRect(box, r, r, edge); num.color = Design.DIM }
+                }
+                canvas.drawText("${k + 1}", cx, cy + num.textSize * 0.35f, num)
+            }
+            // Undo, Redo: an arrow curling back, and one curling on
+            val can = arrayOf(vms.history.canUndo, vms.history.canRedo)
+            for (i in 0..1) {
+                val cx = width - iconW * (if (i == 0) 1.5f else 0.5f) - 4f * density
+                val s = 8f * density
+                val dir = if (i == 0) -1f else 1f
+                arrow.color = if (can[i]) Design.TEXT else Design.FAINT
+                path.rewind()
+                path.moveTo(cx + dir * s, cy + s * 0.8f)
+                path.cubicTo(cx + dir * s * 1.2f, cy - s * 0.6f, cx - dir * s * 0.2f, cy - s * 0.9f, cx - dir * s, cy - s * 0.3f)
+                canvas.drawPath(path, arrow)
+                path.rewind()
+                path.moveTo(cx - dir * s * 0.25f, cy - s * 0.95f); path.lineTo(cx - dir * s, cy - s * 0.3f); path.lineTo(cx - dir * s * 0.2f, cy + s * 0.25f)
+                canvas.drawPath(path, arrow)
+            }
+            if ((0 until DrumEngine.SLOTS).any { vms.slotState(m, it) == io.github.bogdanr.polyorama.core.vms.VmsInstrument.SLOT_QUEUED }) postInvalidateOnAnimation()
+        }
+
+        /** What a finger at [x] is on: a slot 0-7, [UNDO], [REDO], or -1. */
+        private fun at(x: Float): Int = when {
+            x >= width - iconW - 4f * density -> REDO
+            x >= width - 2 * iconW - 4f * density -> UNDO
+            x >= 8f * density && x < 8f * density + slotsW -> ((x - 8f * density) / pitch).toInt().coerceIn(0, DrumEngine.SLOTS - 1)
+            else -> -1
+        }
+
+        override fun onTouchEvent(e: MotionEvent): Boolean {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downOn = at(e.x); downAt = SystemClock.uptimeMillis(); longDone = false
+                    if (downOn in 0 until DrumEngine.SLOTS) postDelayed(long, LONG_MS)
+                }
+                MotionEvent.ACTION_MOVE -> if (at(e.x) != downOn) { removeCallbacks(long); downOn = -1 }
+                MotionEvent.ACTION_UP -> {
+                    removeCallbacks(long)
+                    if (!longDone) when (val on = downOn) {
+                        UNDO -> vms.undo()
+                        REDO -> vms.redo()
+                        in 0 until DrumEngine.SLOTS -> vms.pickSlot(machine, on)
+                    }
+                    downOn = -1; shown = ""; invalidate(); pads.invalidate()
+                }
+                MotionEvent.ACTION_CANCEL -> { removeCallbacks(long); downOn = -1 }
+            }
+            return true
+        }
+
+        /** A long touch on a slot that holds something empties it. */
+        private fun longPress() {
+            val k = downOn
+            if (k !in 0 until DrumEngine.SLOTS || vms.slotState(machine, k) == io.github.bogdanr.polyorama.core.vms.VmsInstrument.SLOT_EMPTY) return
+            longDone = true
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            vms.clearSlot(machine, k)
+            android.widget.Toast.makeText(this@VmsActivity, getString(R.string.vms_slot_emptied, k + 1), android.widget.Toast.LENGTH_SHORT).show()
+            shown = ""; invalidate()
+        }
+    }
+
+    /**
      * The pads. Drums: the eight voices; a touch strikes one and makes it the voice the picture shows. Bass: eight notes
      * of A minor from A1 (the rows of its pattern); the last pad touched sounds for as long as it is held, sliding from one to another glides.
      */
@@ -462,5 +608,9 @@ class VmsActivity : Activity() {
         const val SLOP = 8f
         /** How long a struck pad stays lit. */
         const val FLASH_MS = 160f
+        /** How long a touch on a slot is held to empty it. */
+        const val LONG_MS = 550L
+        private const val UNDO = 100
+        private const val REDO = 101
     }
 }

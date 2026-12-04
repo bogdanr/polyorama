@@ -44,6 +44,8 @@ class BassPattern {
     }
 
     val silent: Boolean get() = kinds.all { it.toInt() == OFF }
+    /** True when nothing at all is in the pattern: no note, no movement. An empty slot. */
+    val empty: Boolean get() = silent && motions == 0
     @Synchronized fun clearNotes() { kinds.fill(OFF.toByte()) }
 
     // ---- movements of handles ----------------------------------------------------------------
@@ -95,6 +97,15 @@ class BassPattern {
     }
 
     @Synchronized fun clearMotion(p: BassParam) { lanes[p.ordinal] = null; offsets[p.ordinal] = 0f; off[p.ordinal] = false }
+
+    /** [p]'s movement as it is kept: its [POINTS] places before the shift, the shift, and whether it plays. Null without one. */
+    fun motion(p: BassParam): Triple<FloatArray, Float, Boolean>? = lanes[p.ordinal]?.let { Triple(it.copyOf(), offsets[p.ordinal], !off[p.ordinal]) }
+
+    /** Gives [p] a movement as [motion] gave it (a saved session). */
+    @Synchronized fun setMotion(p: BassParam, points: FloatArray, offset: Float, on: Boolean) {
+        lanes[p.ordinal] = FloatArray(POINTS) { points.getOrElse(it) { points.lastOrNull() ?: 0f }.coerceIn(0f, 1f) }
+        offsets[p.ordinal] = offset.coerceIn(-1f, 1f); off[p.ordinal] = !on
+    }
 
     @Synchronized fun copyFrom(o: BassPattern) {
         System.arraycopy(o.kinds, 0, kinds, 0, STEPS); System.arraycopy(o.notes, 0, notes, 0, STEPS)

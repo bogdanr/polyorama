@@ -1,0 +1,64 @@
+{
+ "id": "smc-pad",
+ "name": "M-VAVE SMC-PAD",
+ "_note": "Factory map (spectalive/smc-pad, QLC+ PR #2168): pads ch 10, bank A notes 36-51, bank B 52-67 (SHIFT + OCTAVE or TRANSPOSE moves every pad by 16 notes: 20, 4, 68, 84, 100, 116 play as bank A), PAD1 bottom-left; knobs CC 30-37 ch 1 (absolute), KNOB BANK 2 = CC 38-45 (the press itself sends nothing); channel pressure on ch 10 = aftertouch; < > CC 25/26; Play Stop Rec CC 27/28/29; SHIFT and PAD BANK send nothing. Override: POST /api/midi/profile with this JSON changed. BT, KNOB BANK and NOTE REPEAT: what they send is not known (type none, the checklist skips them).",
+ "match": {
+  "name": [
+   "SMC-PAD",
+   "SMC PAD"
+  ],
+  "usb_ports": [
+   "Master",
+   "Private"
+  ]
+ },
+ "banks": [
+  "A",
+  "B"
+ ],
+ "size": [
+  155,
+  100
+ ],
+ "body": {"radius": 5, "label": "SMC-PAD"},
+ "vms_drums": "chromatic",
+ "surface": true,
+ "aftertouch": "channel",
+ "_layout_note": "Laid out from the shop photos of the black unit (2026-12-04, units = 0.3155 of a photo pixel, body 491 x 317 px): the 8 knobs on the left in 2 columns x 4 rows, numbered from the BOTTOM as printed (1 2 / 3 4 / 5 6 / 7 8: k1 = CC 30 bottom-left, k7 top-left, k8 top-right), RATE SWING TEMPO LATCH printed under knobs 1-4; the 4x4 pads in the middle, PAD1 bottom-left, each with its two printed SHIFT lines; one column of 10 small buttons on the RIGHT of the pads (BT, PAD BANK, KNOB BANK, <, >, Play, Stop (printed as two bars), Rec, SHIFT, NOTE REPEAT from the top; the top one is read as BT, not certain). Fix with POST /api/midi/profile.",
+ "elements": [
+  {"id": "k1", "kind": "knob", "type": "cc", "ch": 1, "num": [30, 38], "mode": "absolute", "x": 6, "y": 78.2, "w": 12, "h": 12, "label": "1", "caption": "RATE"},
+  {"id": "k2", "kind": "knob", "type": "cc", "ch": 1, "num": [31, 39], "mode": "absolute", "x": 26.8, "y": 78.2, "w": 12, "h": 12, "label": "2", "caption": "SWING"},
+  {"id": "k3", "kind": "knob", "type": "cc", "ch": 1, "num": [32, 40], "mode": "absolute", "x": 6, "y": 55.5, "w": 12, "h": 12, "label": "3", "caption": "TEMPO"},
+  {"id": "k4", "kind": "knob", "type": "cc", "ch": 1, "num": [33, 41], "mode": "absolute", "x": 26.8, "y": 55.5, "w": 12, "h": 12, "label": "4", "caption": "LATCH"},
+  {"id": "k5", "kind": "knob", "type": "cc", "ch": 1, "num": [34, 42], "mode": "absolute", "x": 6, "y": 32.8, "w": 12, "h": 12, "label": "5"},
+  {"id": "k6", "kind": "knob", "type": "cc", "ch": 1, "num": [35, 43], "mode": "absolute", "x": 26.8, "y": 32.8, "w": 12, "h": 12, "label": "6"},
+  {"id": "k7", "kind": "knob", "type": "cc", "ch": 1, "num": [36, 44], "mode": "absolute", "x": 6, "y": 9.5, "w": 12, "h": 12, "label": "7"},
+  {"id": "k8", "kind": "knob", "type": "cc", "ch": 1, "num": [37, 45], "mode": "absolute", "x": 26.8, "y": 9.5, "w": 12, "h": 12, "label": "8"},
+  {"id": "bt", "kind": "button", "type": "none", "ch": 1, "x": 139.1, "y": 6.9, "w": 8.8, "h": 6.3, "label": "BT", "role": "bluetooth"},
+  {"id": "bank", "kind": "button", "type": "none", "ch": 1, "x": 139.1, "y": 15.9, "w": 8.8, "h": 6.3, "label": "PAD BANK", "role": "bank"},
+  {"id": "knob_bank", "kind": "button", "type": "none", "ch": 1, "x": 139.1, "y": 24.8, "w": 8.8, "h": 6.3, "label": "KNOB BANK", "role": "knob_bank"},
+  {"id": "prev", "kind": "button", "type": "cc", "ch": 1, "x": 139.1, "y": 33.7, "w": 8.8, "h": 6.3, "label": "<", "role": "prev", "num": 25},
+  {"id": "next", "kind": "button", "type": "cc", "ch": 1, "x": 139.1, "y": 42.6, "w": 8.8, "h": 6.3, "label": ">", "role": "next", "num": 26},
+  {"id": "play", "kind": "button", "type": "cc", "ch": 1, "x": 139.1, "y": 51.6, "w": 8.8, "h": 6.3, "label": "Play", "role": "play", "num": 27},
+  {"id": "stop", "kind": "button", "type": "cc", "ch": 1, "x": 139.1, "y": 60.5, "w": 8.8, "h": 6.3, "label": "Stop", "role": "stop", "num": 28},
+  {"id": "record", "kind": "button", "type": "cc", "ch": 1, "x": 139.1, "y": 69.4, "w": 8.8, "h": 6.3, "label": "Rec", "role": "record", "num": 29},
+  {"id": "shift", "kind": "button", "type": "none", "ch": 1, "x": 139.1, "y": 78.4, "w": 8.8, "h": 6.3, "label": "SHIFT", "role": "shift"},
+  {"id": "repeat", "kind": "button", "type": "none", "ch": 1, "x": 139.1, "y": 87.3, "w": 8.8, "h": 6.3, "label": "NOTE REPEAT", "role": "repeat"},
+  {"id": "pad1", "kind": "pad", "type": "note", "ch": 10, "num": [36, 52, 20, 4, 68, 84, 100, 116], "x": 45.1, "y": 74.8, "w": 19.2, "h": 19.2, "label": "1", "print": ["PRESETS 1", "1/4"]},
+  {"id": "pad2", "kind": "pad", "type": "note", "ch": 10, "num": [37, 53, 21, 5, 69, 85, 101, 117], "x": 68.1, "y": 74.8, "w": 19.2, "h": 19.2, "label": "2", "print": ["PRESETS 2", "1/4T"]},
+  {"id": "pad3", "kind": "pad", "type": "note", "ch": 10, "num": [38, 54, 22, 6, 70, 86, 102, 118], "x": 90.9, "y": 74.8, "w": 19.2, "h": 19.2, "label": "3", "print": ["PRESETS 3", "1/8"]},
+  {"id": "pad4", "kind": "pad", "type": "note", "ch": 10, "num": [39, 55, 23, 7, 71, 87, 103, 119], "x": 113.6, "y": 74.8, "w": 19.2, "h": 19.2, "label": "4", "print": ["PRESETS 4", "1/8T"]},
+  {"id": "pad5", "kind": "pad", "type": "note", "ch": 10, "num": [40, 56, 24, 8, 72, 88, 104, 120], "x": 45.1, "y": 52.1, "w": 19.2, "h": 19.2, "label": "5", "print": ["PRESETS 5", "1/16"]},
+  {"id": "pad6", "kind": "pad", "type": "note", "ch": 10, "num": [41, 57, 25, 9, 73, 89, 105, 121], "x": 68.1, "y": 52.1, "w": 19.2, "h": 19.2, "label": "6", "print": ["PRESETS 6", "1/16T"]},
+  {"id": "pad7", "kind": "pad", "type": "note", "ch": 10, "num": [42, 58, 26, 10, 74, 90, 106, 122], "x": 90.9, "y": 52.1, "w": 19.2, "h": 19.2, "label": "7", "print": ["PRESETS 7", "1/32"]},
+  {"id": "pad8", "kind": "pad", "type": "note", "ch": 10, "num": [43, 59, 27, 11, 75, 91, 107, 123], "x": 113.6, "y": 52.1, "w": 19.2, "h": 19.2, "label": "8", "print": ["PRESETS 8", "1/32T"]},
+  {"id": "pad9", "kind": "pad", "type": "note", "ch": 10, "num": [44, 60, 28, 12, 76, 92, 108, 124], "x": 45.1, "y": 29.3, "w": 19.2, "h": 19.2, "label": "9", "print": ["VELOCITY 1", "SWING OFF"]},
+  {"id": "pad10", "kind": "pad", "type": "note", "ch": 10, "num": [45, 61, 29, 13, 77, 93, 109, 125], "x": 68.1, "y": 29.3, "w": 19.2, "h": 19.2, "label": "10", "print": ["VELOCITY 2", "SWING 1"]},
+  {"id": "pad11", "kind": "pad", "type": "note", "ch": 10, "num": [46, 62, 30, 14, 78, 94, 110, 126], "x": 90.9, "y": 29.3, "w": 19.2, "h": 19.2, "label": "11", "print": ["VELOCITY 3", "SWING 2"]},
+  {"id": "pad12", "kind": "pad", "type": "note", "ch": 10, "num": [47, 63, 31, 15, 79, 95, 111, 127], "x": 113.6, "y": 29.3, "w": 19.2, "h": 19.2, "label": "12", "print": ["VELOCITY 4", "SWING 3"]},
+  {"id": "pad13", "kind": "pad", "type": "note", "ch": 10, "num": [48, 64, 32, 16, 80, 96, 112], "x": 45.1, "y": 6.9, "w": 19.2, "h": 19.2, "label": "13", "print": ["TRANSPOSE-", "SWING 4"]},
+  {"id": "pad14", "kind": "pad", "type": "note", "ch": 10, "num": [49, 65, 33, 17, 81, 97, 113], "x": 68.1, "y": 6.9, "w": 19.2, "h": 19.2, "label": "14", "print": ["TRANSPOSE+", "LATCH"]},
+  {"id": "pad15", "kind": "pad", "type": "note", "ch": 10, "num": [50, 66, 34, 18, 82, 98, 114], "x": 90.9, "y": 6.9, "w": 19.2, "h": 19.2, "label": "15", "print": ["OCTAVE-", "SYNC"]},
+  {"id": "pad16", "kind": "pad", "type": "note", "ch": 10, "num": [51, 67, 35, 19, 83, 99, 115], "x": 113.6, "y": 6.9, "w": 19.2, "h": 19.2, "label": "16", "print": ["OCTAVE+", "TAP TEMPO"]}
+ ]
+}

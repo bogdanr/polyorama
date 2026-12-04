@@ -113,6 +113,10 @@ class RemoteNode(
         return out
     }
 
+    /** Up held over an app on this (active) wall: every wall's number over what runs ([Nav.pickOver]). */
+    fun pickOver(nowMs: Long): Out =
+        if (!isActive(nowMs)) Out() else mine().let { m -> Nav.pickOver(m, wall, live(nowMs))?.let { write(it, m) } } ?: Out()
+
     /** The active wall's launcher left the front for an app (EXTERNAL) or came back (MENU). */
     fun setOverlay(o: Overlay, nowMs: Long): Out =
         if (isActive(nowMs) && state.overlay != o) write(Nav.overlay(mine(), wall, o)) else Out()

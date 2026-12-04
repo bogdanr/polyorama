@@ -462,14 +462,17 @@ class Dev(http.server.SimpleHTTPRequestHandler):
             return
         if path == '/i18n.json':
             return self._i18n()
+        if re.fullmatch(r'/i18n-[a-z]{2}\.json', path):
+            return self._i18n(path[6:8])
         if self.path.startswith('/shapes/'):
             return self._shape()
         if self.path.startswith('/masks/'):
             return self._mask()
         super().do_GET()
 
-    def _i18n(self):
-        """The launcher's strings.xml as the web UI's i18n.json, built per request (the APK's build does it in Gradle)."""
+    def _i18n(self, lang=None):
+        """The launcher's strings.xml as the web UI's i18n.json, built per request (the APK's build does it in Gradle).
+        [lang]: i18n-<lang>.json, that language alone, with English for the words it lacks."""
         out = {}
         for d in sorted(os.listdir(RES)):
             f = os.path.join(RES, d, 'strings.xml')
@@ -480,6 +483,10 @@ class Dev(http.server.SimpleHTTPRequestHandler):
                 v = ''.join(e.itertext()).replace("\\'", "'").replace('\\"', '"').replace('\\n', '\n')
                 strs[e.get('name')] = re.sub(r'\\u([0-9a-fA-F]{4})', lambda m: chr(int(m.group(1), 16)), v)
             out['en' if d == 'values' else d[len('values-'):]] = strs
+        if lang:
+            if lang not in out:
+                return self.send_error(404)
+            out = {lang: {**out['en'], **out[lang]}}
         data = json.dumps(out, ensure_ascii=False).encode()
         self.send_response(200)
         self.send_header('Content-Type', 'application/json; charset=utf-8')

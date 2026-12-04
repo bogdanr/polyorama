@@ -88,6 +88,8 @@ enum class DrumVoice(
     }
 
     fun hit(accent: Boolean): String = "i${synth}l${if (accent) "1.00" else "0.60"}Z"
+    /** A hit at [level] (the engine's velocity, 0..1): [levelOf] a MIDI velocity. */
+    fun hit(level: Double): String = "i${synth}l${num(level.coerceIn(0.01, 1.0), 2)}Z"
     /** Moves the voice to [bus] while it runs. */
     fun toBus(bus: Int): String = "i${synth}y${bus}Z"
     /** Stops the voice (a closed hat chokes the open one; a voice that has rung out is told so, or it keeps costing CPU). */
@@ -96,6 +98,17 @@ enum class DrumVoice(
     companion object {
         const val VELOCITY = 0.6
         const val LEVEL_MAX = 1.2
+        /**
+         * The level of a hit struck with MIDI [velocity] (1..127): a plain hit (0.6) at 100, softer below it down to
+         * ghost notes, rising to an accent (1.0) at [VmsInstrument.ACCENT_VELOCITY] (110) and above, as before.
+         * 0 (no velocity known) is a plain hit.
+         */
+        fun levelOf(velocity: Int): Double = when {
+            velocity <= 0 -> VELOCITY
+            velocity >= VmsInstrument.ACCENT_VELOCITY -> 1.0
+            velocity >= 100 -> VELOCITY + (1.0 - VELOCITY) * (velocity - 100) / (VmsInstrument.ACCENT_VELOCITY - 100.0)
+            else -> maxOf(0.05, VELOCITY * velocity / 100.0)
+        }
         const val BUS = 4
         /** The voice being looked at plays on a bus of its own, so its picture shows that voice and nothing else. */
         const val FOCUS_BUS = 7
@@ -107,17 +120,27 @@ enum class DrumVoice(
 }
 
 /**
- * A pattern: eight voices by sixteen steps, each step of a voice a hit or silent, and one more row for the
- * whole kit: the accents. On a step that has an accent every voice that plays is struck harder (as on a TR-808).
+ * A pattern: eight voices by sixteen steps, each step of a voice silent, a hit or an accented hit, and one more row
+ * for the whole kit: the accents. On a step that has an accent every voice that plays is struck harder (as on a
+ * TR-808); a voice's own accent (a pad struck hard while recording, or a step taken through hit and accent) is
+ * struck harder alone.
  */
 class DrumPattern {
     private val cells = ByteArray(DrumVoice.values().size * STEPS)
     private val accents = BooleanArray(STEPS)
 
     operator fun get(v: DrumVoice, step: Int): Int = cells[v.ordinal * STEPS + step].toInt()
-    operator fun set(v: DrumVoice, step: Int, value: Int) { cells[v.ordinal * STEPS + step] = value.coerceIn(OFF, HIT).toByte() }
+    operator fun set(v: DrumVoice, step: Int, value: Int) { cells[v.ordinal * STEPS + step] = value.coerceIn(OFF, ACCENT).toByte() }
     /** One press on a step: a hit, or silent again. */
     fun toggle(v: DrumVoice, step: Int): Int { val n = if (this[v, step] == OFF) HIT else OFF; this[v, step] = n; return n }
+    /** One press on a step that knows accents: silent, hit, accented hit, silent again. */
+    fun cycle(v: DrumVoice, step: Int): Int { val n = (this[v, step] + 1) % 3; this[v, step] = n; return n }
+
+    /** True when nothing at all is in the pattern: no hit, no accent. An empty slot. */
+    val empty: Boolean get() { for (c in cells) if (c.toInt() != OFF) return false; for (a in accents) if (a) return false; return true }
+
+    /** Everything taken out. */
+    fun clear() { cells.fill(0); accents.fill(false) }
 
     /** True when [step] has an accent. */
     fun accent(step: Int): Boolean = accents[step]
@@ -130,19 +153,20 @@ class DrumPattern {
 
     /** Everything in one row of bytes (the voices' steps, then the accents), and back: for a copy sent to another device. */
     fun bytes(): ByteArray = ByteArray(cells.size + STEPS).also { System.arraycopy(cells, 0, it, 0, cells.size); for (s in 0 until STEPS) it[cells.size + s] = if (accents[s]) 1 else 0 }
-    fun load(b: ByteArray, from: Int) { for (i in cells.indices) cells[i] = if (b[from + i].toInt() != 0) 1 else 0; for (s in 0 until STEPS) accents[s] = b[from + cells.size + s].toInt() != 0 }
+    fun load(b: ByteArray, from: Int) { for (i in cells.indices) cells[i] = b[from + i].toInt().coerceIn(OFF, ACCENT).toByte(); for (s in 0 until STEPS) accents[s] = b[from + cells.size + s].toInt() != 0 }
 
-    /** Fills the pattern from one line per voice (`.` silent, `x` hit) and, after the voices, one for the accents. */
+    /** Fills the pattern from one line per voice (`.` silent, `x` hit, `X` accented hit) and, after the voices, one for the accents. */
     fun load(vararg rows: String) {
         val voices = DrumVoice.values().size
         for ((r, row) in rows.withIndex()) for (s in 0 until minOf(STEPS, row.length))
-            if (r < voices) cells[r * STEPS + s] = (if (row[s] == 'x') HIT else OFF).toByte() else if (r == voices) accents[s] = row[s] == 'x'
+            if (r < voices) cells[r * STEPS + s] = (when (row[s]) { 'x' -> HIT; 'X' -> ACCENT; else -> OFF }).toByte() else if (r == voices) accents[s] = row[s] == 'x'
     }
 
     companion object {
         const val STEPS = 16
         const val OFF = 0
         const val HIT = 1
+        const val ACCENT = 2
         /** How many bytes [bytes] gives. */
         val BYTES = DrumVoice.values().size * STEPS + STEPS
         /** The groove a new session starts with, so Play does something at once. */

@@ -6,6 +6,9 @@ import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.agent.AgentService
 import io.github.bogdanr.polyorama.agent.Events
 import io.github.bogdanr.polyorama.agent.Json
+import io.github.bogdanr.polyorama.agent.apps.AppKeys
+import io.github.bogdanr.polyorama.agent.apps.FrontApp
+import io.github.bogdanr.polyorama.core.lamp.VideoDark
 import io.github.bogdanr.polyorama.core.kinect.AutoCalFit
 import io.github.bogdanr.polyorama.core.kinect.BodyFrame
 import io.github.bogdanr.polyorama.core.kinect.Costume
@@ -245,7 +248,7 @@ class KinectFx(private val svc: AgentService) {
         if (mode != InteractiveMode.OFF && wasMode == InteractiveMode.OFF && stale && cal != null) notice()
         wasMode = mode
         val want = mode != InteractiveMode.OFF || gesturesOn || presenceOn || calibrating
-        if (want && !listening) { k.link.listen(listener); listening = true }
+        if (want && !listening) { k.link.listen(listener, ::feedHz); listening = true }
         if (!want && listening) { k.link.unlisten(listener); listening = false; frame = null }
         if (!presenceOn) presence.reset()
         if (!gesturesOn) { gestures.reset(); engaged = -1 }
@@ -254,6 +257,25 @@ class KinectFx(private val svc: AgentService) {
     }
 
     private var wasMode = InteractiveMode.OFF
+
+    /**
+     * The body rate this needs now (owner 2026-12-04, YouTube stuttering on p3: "optimize the CPU usage when other
+     * apps are in focus ... make sure that we don't lose important functionality"). Another app covering the wall
+     * hides the body layer, so presence gets the rate it has with the screen off ([KinectLink.PRESENCE_HZ]: its
+     * 1 s / 30 s hysteresis is in time, not frames):
+     * - under a video app ([VideoDark.APPS]: YouTube, Plex, HBO Max, Netflix, Disney+, Prime Video; owner: "for sure
+     *   it should apply to Plex, Youtube and HBO ... and maybe netflix too") whatever else is on, at
+     *   [KinectLink.VIDEO_HZ] (owner: "In these videoplayer apps the kinect needs to use way less CPU"): the effects
+     *   can't be seen and gestures drive our menu behind it, not the app;
+     * - under any other app only when nothing but presence reads the body (no effect, no gestures).
+     * Our own screen in front, a calibration or a check: [KinectLink.FULL_HZ] (coming back raises it at once,
+     * [AppKeys.onForward]).
+     */
+    fun feedHz(): Int {
+        if (calibrating || checking || !AppKeys.foreign) return KinectLink.FULL_HZ
+        if (FrontApp.now(svc) in VideoDark.APPS) return KinectLink.VIDEO_HZ
+        return if (mode == InteractiveMode.OFF && !gesturesOn) KinectLink.PRESENCE_HZ else KinectLink.FULL_HZ
+    }
 
     private fun notice() {
         noticeUntil = SystemClock.elapsedRealtime() + NOTICE_MS

@@ -183,6 +183,7 @@ object SettingsRegistry {
         const val MEMBERS = "members"
         const val TIME = "time"
         const val MAINTENANCE = "maintenance"
+        const val HELP = "help"
         const val ABOUT = "about"
 
         val order: Map<String, List<String>> = mapOf(
@@ -190,7 +191,7 @@ object SettingsRegistry {
             Category.PROJECTORS to listOf(IDENTITY, PICTURE, SOUND, POSITION, APPS, SAFETY),
             Category.CAMERAS to listOf(PRESENCE, INTERACTION, ALIGNMENT),
             Category.CONNECTION to listOf(DEVICES, SERVERS, DROPS, DIAGNOSTICS),
-            Category.SYSTEM to listOf(ACCESS, MEMBERS, TIME, MAINTENANCE, ABOUT),
+            Category.SYSTEM to listOf(ACCESS, MEMBERS, TIME, MAINTENANCE, HELP, ABOUT),
         )
 
         /** Section headings, in the same one source (settings-ia plan v1). */
@@ -202,7 +203,7 @@ object SettingsRegistry {
             DEVICES to "Devices", SERVERS to "Services", DROPS to "When a wall drops", TIME to "Time",
             DIAGNOSTICS to "Diagnostics",
             ACCESS to "Access", MEMBERS to "Projectors in this room", MAINTENANCE to "Maintenance",
-            ABOUT to "About",
+            HELP to "Help", ABOUT to "About",
         )
 
         /**
@@ -437,6 +438,13 @@ object SettingsRegistry {
             category = K, section = Section.ALIGNMENT, order = 20),
 
         // ---- Connection ------------------------------------------------------------------------
+        // SMC-PAD plan: a MIDI pad with a profile (the SMC-PAD) drives the menu like a remote when nothing
+        // musical is in front of it (PD2). Per wall: the pad belongs to the projector it is connected to.
+        SettingDef("midi_remote", U, SettingDef.Type.BOOL, "midi", "true", note = "note_midi_remote",
+            category = X, section = Section.DEVICES, order = 20),
+        // SMC-PAD plan PD7: the pad's own lights in Polyorama's colours; off = the pad keeps its own colours. Per wall, as above.
+        SettingDef("pad_lights", U, SettingDef.Type.BOOL, "midi", "true", note = "note_pad_lights",
+            category = X, section = Section.DEVICES, order = 21),
         // Connection diagnostics (plan connection-diagnostics v1, phase 2): what a wall shows when a
         // wall drops. Off by default (mood first); incidents are recorded in every mode.
         SettingDef("net_diag", I, E, "network", "off", listOf("off", "corner", "full"), note = "note_net_diag",
@@ -481,6 +489,12 @@ object SettingsRegistry {
         // install by themselves (beta 24 h, prod 7 days after publishing, when idle); others ask.
         SettingDef("updates", C, E, "updates", "prod", listOf("prod", "beta", "off"), note = "note_updates",
             category = S, section = Section.MAINTENANCE, order = 20),
+        // SMC-PAD plan PD8: lessons are offered once and tips come now and then (this wall), never while
+        // the room is an Exhibit (the whole room). A lesson asked for (Help > Lessons, the web, the phone) still runs.
+        SettingDef("tips", U, SettingDef.Type.BOOL, "help", "true", note = "note_tips",
+            category = S, section = Section.HELP, order = 20),
+        SettingDef("exhibit", C, SettingDef.Type.BOOL, "help", "false", note = "note_exhibit",
+            category = S, section = Section.HELP, order = 30),
     )
 
     /**
@@ -508,6 +522,7 @@ object SettingsRegistry {
         ToolDef("tokens", S, Section.ACCESS, 20, "screen:tokens", title = "Phones & tokens"),
         ToolDef("members", S, Section.MEMBERS, 10, "screen:members", title = "Projectors"),
         ToolDef("maintenance", S, Section.MAINTENANCE, 10, "screen:maintenance", title = "Restart & clean up"),
+        ToolDef("lessons", S, Section.HELP, 10, "screen:lessons", title = "Lessons"),
         ToolDef("about", S, Section.ABOUT, 10, "screen:about", title = "Version"),
     )
 
@@ -547,13 +562,14 @@ object SettingsRegistry {
         "kinect_tilt" to "Tilt", "kinect_calib_check" to "Check alignment",
         "kinect_camera" to "Camera for the NVR",
         // Connection
-        "net_diag" to "Show drop hint",
+        "net_diag" to "Show drop hint", "midi_remote" to "Pad as a remote", "pad_lights" to "Pad lights",
         "net_diag_corner" to "Hint corner", "tz" to "Time zone", "ntp_host" to "Time server",
         "immich_url" to "Photos (Immich)", "art_cache_mb" to "Offline art",
         "frigate_url" to "Cameras (Frigate)", "frigate_camera" to "Frigate camera name", "fono_url" to "Voice (fono)",
         "entity_avatar" to "Avatar",
         // System
         "cluster_auto_join" to "Join automatically", "updates" to "Automatic updates",
+        "tips" to "Tips", "exhibit" to "Exhibit",
     )
 
     fun byKey(key: String): SettingDef? = byKey[key]

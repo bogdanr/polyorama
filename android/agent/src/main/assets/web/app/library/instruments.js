@@ -22,7 +22,8 @@ export function Instruments({ toast }) {
       </g>`)}
     </svg>
     <div class="instrument-entry-footer"><div><p>${t('instrument_web_hint')}</p><small>${t('instrument_room_surface')}</small></div>
-      <button class="btn primary" onClick=${open} disabled=${busy}>${busy ? '…' : t('instrument_open')} ↗</button></div>
+      <div class="row"><a class="btn helplink" href="#/library/help?topic=synth">${t('help_lesson_link')}</a>
+      <button class="btn primary" onClick=${open} disabled=${busy}>${busy ? '…' : t('instrument_open')} ↗</button></div></div>
     <div class="instrument-entry-modes">${['jam', 'compose', 'shape'].map((mode, i) => html`<div><small>0${i + 1}</small><h2>${t('instrument_' + mode)}</h2><p>${t('instrument_' + ['capture_hint', 'editable_notes', 'dial_hint'][i])}</p></div>`)}</div>
   </div>`
 }

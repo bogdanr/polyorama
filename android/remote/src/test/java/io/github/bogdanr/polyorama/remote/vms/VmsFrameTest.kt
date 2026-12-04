@@ -5,6 +5,12 @@ import io.github.bogdanr.polyorama.agent.scene.gfx2d.RectBatch
 import io.github.bogdanr.polyorama.agent.scene.vms.VmsCanvas
 import io.github.bogdanr.polyorama.agent.scene.vms.VmsLabel
 import io.github.bogdanr.polyorama.agent.scene.vms.VmsMetrics
+import io.github.bogdanr.polyorama.agent.scene.vms.VmsPadHud
+import io.github.bogdanr.polyorama.core.midi.ControllerProfile
+import io.github.bogdanr.polyorama.core.midi.MidiMsg
+import io.github.bogdanr.polyorama.core.midi.Surface
+import io.github.bogdanr.polyorama.core.midi.SurfaceView
+import io.github.bogdanr.polyorama.core.vms.VmsSurfaceTarget
 import io.github.bogdanr.polyorama.agent.scene.vms.VmsPicture
 import io.github.bogdanr.polyorama.core.vms.BassParam
 import io.github.bogdanr.polyorama.core.vms.BassPattern
@@ -16,6 +22,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -105,11 +112,22 @@ class VmsFrameTest {
     }
 
     /** Draws what [vms] has on show as a device would, and paints it. [k]: pixels per design unit; [oy]: the rail's height above the picture. */
-    private fun frame(vms: VmsInstrument, name: String, frameW: Float, frameH: Float, oy: Float, metrics: VmsMetrics, k: Float) {
+    private fun frame(vms: VmsInstrument, name: String, frameW: Float, frameH: Float, oy: Float, metrics: VmsMetrics, k: Float,
+                      hud: VmsPadHud? = null, pad: SurfaceView? = null, cursorHere: Boolean = true,
+                      lesson: io.github.bogdanr.polyorama.core.tutorial.TutorialState.View? = null, now: Long = 0L) {
         val pic = VmsPicture()
+        pic.words = { it }
         val wPx = Math.round(frameW * k); val hPx = Math.round(frameH * k)
-        val h = frameH - oy - (if (metrics === VmsMetrics.WALL) 24f else 0f)
-        pic.draw(vms, vms.step(), wPx, hPx, frameW, frameH, 0f, oy, frameW, h, metrics, 348f, if (oy > 0) 78f - oy else Float.NaN)
+        // (a pad playing: the picture leaves the HUD its strip, as VmsDraw does)
+        val band = if (lesson != null) io.github.bogdanr.polyorama.agent.scene.vms.VmsLessonCard.BAND else 0f
+        val h = frameH - oy - (if (metrics === VmsMetrics.WALL) 24f else 0f) - (if (pad != null) VmsPadHud.STRIP else 0f) - band
+        val card = io.github.bogdanr.polyorama.agent.scene.vms.VmsLessonCard().apply { strings = { k -> this@VmsFrameTest.strings[k] ?: k } }
+        pic.draw(vms, vms.step(), wPx, hPx, frameW, frameH, 0f, oy, frameW, h, metrics, io.github.bogdanr.polyorama.agent.scene.vms.VmsDraw.TRANSPORT_X,
+            if (oy > 0) io.github.bogdanr.polyorama.agent.scene.vms.VmsDraw.LINE - 10f - oy else Float.NaN, frameH > frameW,
+            dim = hud?.dim ?: 1f, overlay = if ((hud != null && pad != null) || lesson != null) { c ->
+                if (hud != null && pad != null) hud.draw(c, pad, frameW, h + band, h + band, cursorHere)
+                if (lesson != null) card.draw(c, lesson, frameW, h + band, pic, vms, pad, h + band, now)
+            } else null)
         val c: VmsCanvas = field(pic, "c")
         val img = Raster(wPx, hPx)
         fun rgb(b: ByteBuffer, at: Int) = ((b.get(at).toInt() and 255) shl 16) or ((b.get(at + 1).toInt() and 255) shl 8) or (b.get(at + 2).toInt() and 255)
@@ -179,6 +197,131 @@ class VmsFrameTest {
         val d = instrument(VmsView.PATTERN, 6.3)
         d.mute(io.github.bogdanr.polyorama.core.vms.DrumVoice.HAT)       // one voice switched off
         frame(d, "wall-drums", 1280f, 720f, 118f, VmsMetrics.WALL, 1f)
+    }
+
+    /** The rail's slots in every state, swing beside the tempo, and the cursor on a slot with its hint (SMC-PAD plan PD3). */
+    @Test fun slotsAndSwingOnAWall() {
+        val d = instrument(VmsView.PATTERN, -1.0, focus = VmsFocus.Swing)
+        d.swing(0.62)
+        d.copySlot(io.github.bogdanr.polyorama.core.vms.VmsMachine.DRUMS, 0, 2); d.copySlot(io.github.bogdanr.polyorama.core.vms.VmsMachine.BASS, 0, 4)
+        d.drums.pattern[io.github.bogdanr.polyorama.core.vms.DrumVoice.KICK, 3] = io.github.bogdanr.polyorama.core.vms.DrumPattern.ACCENT
+        frame(d, "wall-drums-swing", 1280f, 720f, 118f, VmsMetrics.WALL, 1f)
+        // playing, a slot queued for the next bar, the cursor on another
+        val q = instrument(VmsView.PATTERN, 5.2, focus = VmsFocus.Slot)
+        q.copySlot(io.github.bogdanr.polyorama.core.vms.VmsMachine.DRUMS, 0, 1); q.copySlot(io.github.bogdanr.polyorama.core.vms.VmsMachine.DRUMS, 0, 5)
+        q.pickSlot(io.github.bogdanr.polyorama.core.vms.VmsMachine.DRUMS, 5)
+        q.set(VmsFocus.Slot, 1 / 15.0)
+        frame(q, "wall-slots-queued", 1280f, 720f, 118f, VmsMetrics.WALL, 1f)
+        val b = instrument(VmsView.LINE, 3.0, focus = VmsFocus.Slot)
+        b.set(VmsFocus.Slot, 12 / 15.0)
+        frame(b, "wall-slots-bass-empty", 1280f, 720f, 118f, VmsMetrics.WALL, 1f)
+        val u = instrument(VmsView.PATTERN, -1.0, focus = VmsFocus.Slot)
+        frame(u, "wall-slots-upright", 720f, 1280f, 182f, VmsMetrics.WALL, 1f)
+        val f = instrument(VmsView.FILTER, -1.0, focus = VmsFocus.bass(BassParam.CUTOFF))
+        frame(f, "wall-filter-rail", 1280f, 720f, 118f, VmsMetrics.WALL, 1f)
+    }
+
+    /** The wall's English words for the surface's string keys, from the agent's own table. */
+    private val strings: Map<String, String> by lazy {
+        Regex("<string name=\"([^\"]+)\">([^<]*)</string>").findAll(File("../agent/src/main/res/values/strings.xml").readText())
+            .associate { it.groupValues[1] to it.groupValues[2].replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").replace("\\'", "'") }
+    }
+
+    /**
+     * The SMC-PAD playing VMS-1 (SMC-PAD plan PD4), as its wall shows it: the cheat sheet on a mode change over the quiet
+     * picture, then the strip at the picture's foot (the pad mirror, the mode, a knob's ring and value, a flash line).
+     */
+    @Test fun aPadPlayingVmsOnAWall() {
+        val profile = ControllerProfile.parse(File("../agent/src/main/assets/midi/smc-pad.json").readText())
+        var now = 100_000L
+        val v = instrument(VmsView.PATTERN, 6.3)
+        val port: Fake = field(v, "port")
+        val target = VmsSurfaceTarget({ v }) { now }
+        val s = Surface(profile) { now }.also { it.target = target }
+        fun cc(role: String, value: Int) = s.input(MidiMsg(0xB0, profile.role(role)!!.num(0), value))
+        fun next() { cc("next", 127); cc("next", 0) }
+        fun tap(i: Int, bank: Int = 0) { s.input(MidiMsg(0x99, 36 + 16 * bank + i, 100)); s.input(MidiMsg(0x89, 36 + 16 * bank + i, 0)) }
+        fun beat(ms: Long) { val until = port.clock + ms; while (port.clock < until) { port.clock += 15; v.pump(); v.step() } }
+        val hud = VmsPadHud().apply { strings = { k -> this@VmsFrameTest.strings[k] ?: k } }
+        fun look(ms: Long = 0) { now += ms; hud.update(s.view(), now) }
+        look(); now += 100
+        // Drum steps: the cheat sheet over the quiet pattern, the playhead white on its pad
+        next(); look(600)
+        assertTrue(hud.sheet > 0.99f)
+        frame(v, "wall-pad-sheet-drum-steps", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view())
+        // after it: the strip; K2 (the kick's Decay) turning shows its ring and value
+        look(3000)
+        assertTrue(hud.sheet == 0f)
+        s.input(MidiMsg(0xB0, 31, 40)); look(30)
+        for (x in 41..70) s.input(MidiMsg(0xB0, 31, x))
+        look(30)
+        frame(v, "wall-pad-strip-knob", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view())
+        // the same on a wall whose picture is not the cursor's: the strip says the knob's name and value, with its ring
+        frame(v, "wall-pad-strip-knob-elsewhere", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view(), cursorHere = false)
+        // Session: a tap on an empty drum slot copies the playing one into it and queues it; the strip says so
+        next(); next(); next(); look(3000)
+        val slot = (0 until 16).first { VmsSurfaceTarget.sessionSlot(it) == io.github.bogdanr.polyorama.core.vms.VmsMachine.DRUMS to 2 }
+        tap(slot); beat(200); look(40)
+        assertTrue(hud.sheet == 0f, "a mode seen late shows no sheet")
+        frame(v, "wall-pad-session", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view())
+        // Bass steps on bank B: the layer's cheat sheet (the pen's notes, the bass's slots)
+        next(); next(); next(); next(); look(3000)
+        tap(15, bank = 1); look(40); look(500)
+        assertTrue(hud.sheet > 0.99f, "the other bank's layer shows its sheet")
+        frame(v, "wall-pad-sheet-bass-steps-b", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view())
+        // Bass keys on an upright wall, with the strip
+        cc("prev", 127); cc("prev", 0); tap(2); look(3000)
+        frame(v, "wall-pad-upright", 720f, 1280f, 182f, VmsMetrics.WALL, 1f, hud, s.view())
+    }
+
+    /**
+     * A lesson in VMS-1's picture (SMC-PAD plan PD8): its band above the pad's strip, the line, the step dots, the
+     * skip hint on the first step; the ring on the pads to hit (in the strip's mirror) or on the rail's station.
+     */
+    @Test fun aLessonOnAWall() {
+        val profile = ControllerProfile.parse(File("../agent/src/main/assets/midi/smc-pad.json").readText())
+        var now = 100_000L
+        val v = instrument(VmsView.PATTERN, 6.3)
+        val target = VmsSurfaceTarget({ v }) { now }
+        val s = Surface(profile) { now }.also { it.target = target }
+        val hud = VmsPadHud().apply { strings = { k -> this@VmsFrameTest.strings[k] ?: k } }
+        val tut = io.github.bogdanr.polyorama.core.tutorial.TutorialState()
+        val Lessons = io.github.bogdanr.polyorama.core.tutorial.Lessons
+        val pad = io.github.bogdanr.polyorama.core.tutorial.Input.PAD
+        val remote = io.github.bogdanr.polyorama.core.tutorial.Input.REMOTE
+        fun ev(kind: String, arg: String = "", i: io.github.bogdanr.polyorama.core.tutorial.Input = pad) =
+            tut.event(io.github.bogdanr.polyorama.core.tutorial.TutorialEvent(kind, arg, i), now)
+        // the pad, first step: hit the drum pads; the line, the dots, the skip hint, the eight drum pads ringed
+        assertTrue(tut.start(Lessons.VMS_FIRST_BEAT.id, pad, emptySet(), now))
+        s.jump(VmsSurfaceTarget.ID, Lessons.VMS_FIRST_BEAT.padMode)
+        hud.update(s.view(), now); now += 3000; hud.update(s.view(), now)
+        frame(v, "wall-lesson-pad-hit", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view(), lesson = tut.view(now), now = now)
+        // the beat step in Drum steps: the four steps ringed in the mirror (and pulsing on the pad itself)
+        ev("vms.hit"); ev("vms.hit"); ev("pad.mode", "pad_v_drum_steps")
+        s.jump(VmsSurfaceTarget.ID, "pad_v_drum_steps"); now += 3000; hud.update(s.view(), now)
+        assertEquals("tut_vms_beat_pad", tut.view(now)!!.text)
+        frame(v, "wall-lesson-pad-beat", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view(), lesson = tut.view(now), now = now)
+        // the remote: no pad strip, the ring on the pattern's grid
+        val r = io.github.bogdanr.polyorama.core.tutorial.TutorialState()
+        r.start(Lessons.VMS_FIRST_BEAT.id, remote, emptySet(), now)
+        r.event(io.github.bogdanr.polyorama.core.tutorial.TutorialEvent("vms.cursor", "", remote), now)
+        r.event(io.github.bogdanr.polyorama.core.tutorial.TutorialEvent("vms.cursor", "", remote), now)
+        r.event(io.github.bogdanr.polyorama.core.tutorial.TutorialEvent("vms.hit", "", remote), now)
+        r.event(io.github.bogdanr.polyorama.core.tutorial.TutorialEvent("vms.hit", "", remote), now)
+        assertEquals("tut_vms_beat", r.view(now)!!.text)
+        now += 1000
+        frame(v, "wall-lesson-remote-grid", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, lesson = r.view(now), now = now)
+        // on an upright wall, the transport ringed
+        repeat(4) { r.event(io.github.bogdanr.polyorama.core.tutorial.TutorialEvent("vms.step", "", remote), now) }
+        assertEquals("tut_vms_play", r.view(now)!!.text)
+        now += 1000
+        frame(v, "wall-lesson-remote-upright", 720f, 1280f, 182f, VmsMetrics.WALL, 1f, lesson = r.view(now), now = now)
+    }
+
+    @Test fun swingOnAPhone() {
+        val d = instrument(VmsView.PATTERN, 4.4, focus = VmsFocus.Swing)
+        d.swing(0.66)
+        frame(d, "phone-drums-swing", 393f, 600f, 0f, VmsMetrics.PHONE, 2.75f)
     }
 
     @Test fun theBassPatternOnAPhone() {

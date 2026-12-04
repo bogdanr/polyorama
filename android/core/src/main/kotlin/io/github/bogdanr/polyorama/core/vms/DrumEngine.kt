@@ -9,9 +9,17 @@ import kotlin.math.log10
  * The beat every machine follows (plan VMS-1 v1, 6.5): sixteenth-note steps on the engine's clock.
  * Steps are handed out a little before they sound, so each is sent to the engine for its exact time
  * however unevenly the thread that asks comes round.
+ *
+ * Swing ([swing], 50-75 %) delays every second sixteenth (the offbeats: steps 1, 3, 5… of the bar): at 50 % they
+ * fall half way between the beats around them, at 75 % three quarters of the way, a full shuffle. Only the times the
+ * steps are sent for move; where the beat is ([position]) still runs evenly, so the playhead glides and a pad struck
+ * by hand is kept on the nearest step.
  */
 class VmsClock {
     @Volatile var bpm = 120.0
+        private set
+    /** Where each second sixteenth falls between the beats around it, 0.5 (straight) to 0.75 (a full shuffle); whole percents. */
+    @Volatile var swing = 0.5
         private set
     @Volatile var playing = false
         private set
@@ -34,14 +42,25 @@ class VmsClock {
     /** A new tempo from the next step on; the steps already handed out keep their times. */
     @Synchronized fun tempo(value: Double) {
         val b = Math.rint(value).coerceIn(MIN_BPM, MAX_BPM)
-        if (playing) { anchorMs = timeOf(handed); anchorStep = handed }
+        if (playing) { anchorMs = evenTime(handed); anchorStep = handed }
         bpm = b
     }
 
     val tempoNorm: Double get() = (bpm - MIN_BPM) / (MAX_BPM - MIN_BPM)
     fun tempoOf(norm: Double) = MIN_BPM + (MAX_BPM - MIN_BPM) * norm.coerceIn(0.0, 1.0)
 
-    private fun timeOf(step: Long) = anchorMs + Math.round((step - anchorStep) * stepMs)
+    /** A new swing (0.5..0.75, whole percents) from the next step that was not handed out yet. */
+    fun swing(value: Double) { swing = Math.rint(value.coerceIn(MIN_SWING, MAX_SWING) * 100) / 100 }
+    /** Swing as a handle stands: 0 = straight, 1 = the full shuffle. */
+    val swingNorm: Double get() = (swing - MIN_SWING) / (MAX_SWING - MIN_SWING)
+    fun swingOf(norm: Double) = MIN_SWING + (MAX_SWING - MIN_SWING) * norm.coerceIn(0.0, 1.0)
+    /** Swing as a person reads it: "58 %". */
+    val swingText: String get() = "${Math.round(swing * 100)} %"
+
+    /** When [step] would fall with no swing. */
+    private fun evenTime(step: Long) = anchorMs + Math.round((step - anchorStep) * stepMs)
+    /** When [step] sounds: an offbeat sixteenth later by the swing. */
+    private fun timeOf(step: Long) = evenTime(step) + if (step and 1L == 1L) Math.round((2 * swing - 1) * stepMs) else 0L
 
     /** Where the beat is at engine time [ms], in steps since Play; -1 when stopped. */
     @Synchronized fun position(ms: Long): Double = if (!playing) -1.0 else (anchorStep + (ms - anchorMs) / stepMs).coerceAtLeast(0.0)
@@ -64,7 +83,7 @@ class VmsClock {
 
     /** The beat as it stands, for a device that follows this one. */
     @Synchronized fun save(o: java.io.DataOutputStream) {
-        o.writeShort(bpm.toInt()); o.writeBoolean(playing); o.writeBoolean(recording); o.writeInt(run); o.writeLong(anchorMs); o.writeLong(anchorStep)
+        o.writeShort(bpm.toInt()); o.writeByte(Math.round(swing * 100).toInt()); o.writeBoolean(playing); o.writeBoolean(recording); o.writeInt(run); o.writeLong(anchorMs); o.writeLong(anchorStep)
     }
 
     private var followed = Int.MIN_VALUE    // the Play of the followed device this beat is a copy of
@@ -75,6 +94,7 @@ class VmsClock {
      */
     @Synchronized fun restore(i: java.io.DataInputStream, offset: Long) {
         val b = i.readUnsignedShort().toDouble().coerceIn(MIN_BPM, MAX_BPM)
+        swing(i.readUnsignedByte() / 100.0)
         val on = i.readBoolean(); recording = i.readBoolean()
         val theirRun = i.readInt(); val aMs = i.readLong() + offset; val aStep = i.readLong()
         if (!on) { playing = false; bpm = b; return }
@@ -91,6 +111,8 @@ class VmsClock {
     companion object {
         const val MIN_BPM = 60.0
         const val MAX_BPM = 200.0
+        const val MIN_SWING = 0.5
+        const val MAX_SWING = 0.75
         /** How far ahead of the sound a step is sent to the engine. */
         const val AHEAD_MS = 120L
         /** Play starts this long after the press: time for the first step to reach the engine. */
@@ -288,10 +310,23 @@ class DrumMoment(
  * The drum machine as it is played (plan VMS-1 v1): eight voices, a sixteen-step pattern with a row of accents
  * for the whole kit, and the measured hit of the one voice being looked at. That voice plays on a bus of its own, so the taps hold it alone while
  * the rest of the kit plays on. Everything is timed on the engine's clock.
+ *
+ * The machine keeps [SLOTS] patterns ([slots]); the one that plays, and that everything edits, is [pattern] (slot
+ * [slot]). Another is picked with [pick]: while the beat runs it is [queued] and takes over on the next bar's first
+ * step, stopped it takes over at once.
  */
 class DrumEngine(private val port: SynthPort, private val clock: VmsClock) {
     val settings = DrumSettings()
-    val pattern = DrumPattern.house()
+    /** The machine's patterns: the first is the house groove a new session starts with, the rest are empty. */
+    val slots = Array(SLOTS) { if (it == 0) DrumPattern.house() else DrumPattern() }
+    /** The slot that plays. */
+    @Volatile var slot = 0
+        private set
+    /** The slot that takes over at the next bar; -1 = none. */
+    @Volatile var queued = -1
+        private set
+    /** The pattern that plays, and that every edit goes to. */
+    val pattern: DrumPattern get() = slots[slot]
     val signal = DrumSignal()
     private val rate = port.sampleRate.takeIf { it > 0 } ?: 48000
     private val analyser = DrumAnalyser(rate)
@@ -304,6 +339,9 @@ class DrumEngine(private val port: SynthPort, private val clock: VmsClock) {
     private val offAt = LongArray(VOICES.size)                     // engine ms at which a rung-out voice is told so; 0 = nothing owed
     private val lastHit = LongArray(VOICES.size) { Long.MIN_VALUE / 2 }
     private class Hit(val frame: Long, val accent: Boolean, val windowMs: Double)
+    /** The level of the last hit struck by hand, 0..1 ([DrumVoice.levelOf]): for a picture of how hard. */
+    @Volatile var lastLevel = DrumVoice.VELOCITY
+        private set
     private val pending = ArrayDeque<Hit>()                        // hits of the looked-at voice the engine has not reached yet
     private val reader = VmsClock.Reader()
     private val muted = BooleanArray(VOICES.size)               // voices switched off for now: the pattern leaves them out
@@ -322,13 +360,43 @@ class DrumEngine(private val port: SynthPort, private val clock: VmsClock) {
     }
 
     /** The settings, pattern and voice of [o], for an engine that takes its place. */
-    fun adopt(o: DrumEngine) { settings.copyFrom(o.settings); pattern.copyFrom(o.pattern); voice = o.voice; System.arraycopy(o.muted, 0, muted, 0, muted.size); accents = o.accents }
+    fun adopt(o: DrumEngine) {
+        settings.copyFrom(o.settings); for (k in slots.indices) slots[k].copyFrom(o.slots[k]); slot = o.slot; queued = o.queued
+        voice = o.voice; System.arraycopy(o.muted, 0, muted, 0, muted.size); accents = o.accents
+    }
+
+    // ---- slots -------------------------------------------------------------------------------
+
+    /**
+     * Picks slot [k] to play: stopped, at once; while the beat runs, it is queued for the next bar (the one playing
+     * picked again takes the queue back).
+     */
+    fun pick(k: Int) {
+        if (k !in slots.indices) return
+        synchronized(lock) { if (!clock.playing) { slot = k; queued = -1 } else queued = if (k == slot) -1 else k }
+    }
+
+    /** Copies slot [from] into slot [to] (the patterns only). */
+    fun copySlot(from: Int, to: Int) { synchronized(lock) { if (from in slots.indices && to in slots.indices && from != to) slots[to].copyFrom(slots[from]) } }
+
+    /** Empties slot [k]. The one that plays falls silent, and goes on playing nothing. */
+    fun clearSlot(k: Int) { synchronized(lock) { slots.getOrNull(k)?.clear() } }
+
+    /** The first slot after the playing one that holds nothing, or -1. */
+    fun firstEmpty(): Int { for (d in 1 until SLOTS) { val k = (slot + d) % SLOTS; if (slots[k].empty) return k }; return -1 }
+
+    /** Puts the playing and the queued slot back as they were (a press that picked one turned out to be held). */
+    fun putPick(playing: Int, queued: Int) { synchronized(lock) { slot = playing.coerceIn(0, slots.size - 1); this.queued = queued.coerceIn(-1, slots.size - 1) } }
+    /** The queued slot takes over: at a bar's first step, while the beat runs. */
+    private fun turn() { val q = queued; if (q >= 0) { slot = q; queued = -1 } }
 
     /** Switches the accents off for now, or on again; true = they are on now. */
     fun toggleAccents(): Boolean { accents = !accents; return accents }
 
     /** True when a hit on [step] is an accented one. */
     fun accented(step: Int): Boolean = accents && pattern.accent(step)
+    /** True when [v]'s hit on [step] is struck harder: its own accent, or the kit's (while accents are on). */
+    fun accented(v: DrumVoice, step: Int): Boolean = accents && (pattern.accent(step) || pattern[v, step] == DrumPattern.ACCENT)
 
     /** The kit as it stands, for a device that follows this one: the looked-at voice, what is switched off, the settings, the pattern. */
     fun save(o: java.io.DataOutputStream) {
@@ -336,6 +404,7 @@ class DrumEngine(private val port: SynthPort, private val clock: VmsClock) {
         var m = 0; for (v in VOICES) if (muted[v.ordinal]) m = m or (1 shl v.ordinal)
         o.writeByte(m); o.writeBoolean(accents)
         for (v in VOICES) for (p in DrumSettings.PARAMS) o.writeFloat(settings.norm(v, p).toFloat())
+        o.writeByte(slot); o.writeByte(queued + 1)
         o.write(pattern.bytes())
     }
 
@@ -344,8 +413,23 @@ class DrumEngine(private val port: SynthPort, private val clock: VmsClock) {
         val looked = VOICES.getOrNull(i.readUnsignedByte()) ?: voice
         val m = i.readUnsignedByte(); accents = i.readBoolean()
         for (v in VOICES) { muted[v.ordinal] = m and (1 shl v.ordinal) != 0; for (p in DrumSettings.PARAMS) settings.setNorm(v, p, i.readFloat().toDouble())?.let { port.send(it) } }
-        val b = ByteArray(DrumPattern.BYTES); i.readFully(b); pattern.load(b, 0)
+        val k = i.readUnsignedByte().coerceIn(0, SLOTS - 1); val q = i.readUnsignedByte() - 1
+        val b = ByteArray(DrumPattern.BYTES); i.readFully(b)
+        synchronized(lock) { slot = k; queued = q.coerceIn(-1, SLOTS - 1); slots[k].load(b, 0) }
         select(looked)
+    }
+
+    /** Settings and every slot, for undo and the saved session (not the voice looked at, nor what is switched off). */
+    fun snapshot(o: java.io.DataOutputStream) {
+        for (v in VOICES) for (p in DrumSettings.PARAMS) o.writeFloat(settings.norm(v, p).toFloat())
+        for (k in slots.indices) o.write(slots[k].bytes())
+    }
+
+    /** Takes back what [snapshot] wrote: a changed setting goes to the engine. */
+    fun unsnapshot(i: java.io.DataInputStream) {
+        for (v in VOICES) for (p in DrumSettings.PARAMS) settings.setNorm(v, p, i.readFloat().toDouble())?.let { port.send(it) }
+        val b = ByteArray(DrumPattern.BYTES)
+        for (k in slots.indices) { i.readFully(b); synchronized(lock) { slots[k].load(b, 0) } }
     }
 
     /** True while [v] is switched off: its steps stay in the pattern but are not played. A pad struck by hand still sounds. */
@@ -371,25 +455,32 @@ class DrumEngine(private val port: SynthPort, private val clock: VmsClock) {
     /** The voice is struck. */
     fun hit(v: DrumVoice, accent: Boolean = false) = synchronized(lock) { strike(v, port.nowMs(), accent) }
 
-    /** A pad or a key is struck by hand: heard at once and, with Record on while the beat runs, kept on the nearest step. */
-    fun play(v: DrumVoice, accent: Boolean = false) {
+    /**
+     * A pad or a key is struck by hand: heard at once and, with Record on while the beat runs, kept on the nearest
+     * step. [velocity] (MIDI, 1..127; 0 = not known) sets how loud ([DrumVoice.levelOf]); struck at least
+     * [VmsInstrument.ACCENT_VELOCITY] hard, or with [accent], it is an accent, and is kept as one.
+     */
+    fun play(v: DrumVoice, accent: Boolean = false, velocity: Int = 0) {
         val now = port.nowMs()
         val pos = if (clock.recording) clock.position(now) else -1.0
+        val level = if (accent) 1.0 else DrumVoice.levelOf(velocity)
+        val hard = level >= 1.0
+        lastLevel = level
         synchronized(lock) {
             if (pos >= 0) {
                 val step = Math.round(pos)
                 val s = (step % DrumPattern.STEPS).toInt()
-                pattern[v, s] = DrumPattern.HIT
-                if (accent) pattern.accent(s, true)
+                // (a hard hit is this voice's accent; a soft one over an accent it had keeps the accent)
+                if (hard) pattern[v, s] = DrumPattern.ACCENT else if (pattern[v, s] == DrumPattern.OFF) pattern[v, s] = DrumPattern.HIT
                 played[v.ordinal] = step
             }
-            strike(v, now, accent)
+            strike(v, now, hard, level)
         }
     }
 
-    private fun strike(v: DrumVoice, atMs: Long, accent: Boolean) {
+    private fun strike(v: DrumVoice, atMs: Long, accent: Boolean, level: Double = if (accent) 1.0 else DrumVoice.VELOCITY) {
         if (v == DrumVoice.HAT) { port.sendAt(atMs, DrumVoice.OPEN_HAT.off); offAt[DrumVoice.OPEN_HAT.ordinal] = 0 }   // the closed hat chokes the open one
-        port.sendAt(atMs, v.hit(accent))
+        port.sendAt(atMs, if (level == DrumVoice.VELOCITY || level == 1.0) v.hit(accent) else v.hit(level))
         val decay = settings[v, DrumParam.DECAY]
         offAt[v.ordinal] = atMs + decay.toLong() + OFF_MS
         lastHit[v.ordinal] = atMs
@@ -413,6 +504,19 @@ class DrumEngine(private val port: SynthPort, private val clock: VmsClock) {
         return now
     }
 
+    /** One press on a step of [v] that knows accents: silent, hit, accent, silent again; the new state. Stopped, a hit is heard at once. */
+    fun cycle(v: DrumVoice, step: Int): Int {
+        val now = pattern.cycle(v, step)
+        if (now != DrumPattern.OFF && !clock.playing) hit(v, now == DrumPattern.ACCENT || accented(step))
+        return now
+    }
+
+    /** When [v] was last struck (engine ms; a step sent ahead counts from when it sounds); far in the past when never. */
+    fun lastHitAt(v: DrumVoice): Long = lastHit[v.ordinal]
+
+    /** Every step of [v] in the playing pattern goes silent (its own accents with them). */
+    fun clearVoice(v: DrumVoice) { synchronized(lock) { for (s in 0 until DrumPattern.STEPS) pattern[v, s] = DrumPattern.OFF } }
+
     /** Lays a hit of [v] on [step], or takes it away, without a sound: for a finger painting on. */
     fun lay(v: DrumVoice, step: Int, on: Boolean) { pattern[v, step] = if (on) DrumPattern.HIT else DrumPattern.OFF }
 
@@ -428,10 +532,13 @@ class DrumEngine(private val port: SynthPort, private val clock: VmsClock) {
     fun pump() {
         val now = port.nowMs()
         if (!clock.playing) played.fill(-1)
+        if (!clock.playing) turn()
         clock.advance(reader, now, VmsClock.AHEAD_MS) { step, at ->
             val s = (step % DrumPattern.STEPS).toInt()
-            val accent = accented(s)
-            synchronized(lock) { for (v in VOICES) if (pattern[v, s] != DrumPattern.OFF && !muted[v.ordinal] && played[v.ordinal] != step) strike(v, at, accent) }
+            synchronized(lock) {
+                if (s == 0) turn()
+                for (v in VOICES) if (pattern[v, s] != DrumPattern.OFF && !muted[v.ordinal] && played[v.ordinal] != step) strike(v, at, accented(v, s))
+            }
         }
         synchronized(lock) {
             for (v in VOICES) { val t = offAt[v.ordinal]; if (t in 1..now) { port.send(v.off); offAt[v.ordinal] = 0 } }
@@ -473,6 +580,8 @@ class DrumEngine(private val port: SynthPort, private val clock: VmsClock) {
     companion object {
         const val TAP = 8192
         val VOICES = DrumVoice.values()
+        /** Patterns a machine keeps. */
+        const val SLOTS = 8
         /** A voice is told to rest this long after its decay has run out. */
         const val OFF_MS = 40L
         /** A handle being moved strikes its voice at most this often. */

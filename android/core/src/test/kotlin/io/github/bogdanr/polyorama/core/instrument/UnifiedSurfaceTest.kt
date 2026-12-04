@@ -43,7 +43,7 @@ class UnifiedSurfaceTest {
     @Test fun modifierKnobBankAndTransportAreIndependentOfMusicalNotes() {
         val actions=ArrayList<Pair<String,Map<String,String>>>()
         val c=InstrumentControllers({1},{_,_->.5},{a,q->actions+=a to q},{0L});c.connect("pad","SMC PAD")
-        assertEquals(0,c.snapshot().single()["part"])
+        assertEquals(1,c.snapshot().single()["part"],"an SMC-PAD follows the selected part (SMC-PAD plan PD0: no pin to drums)")
         c.learnAction("pad","modifier");c.midi("pad",0xb0,30,127);c.midi("pad",0xb0,30,0)
         c.midi("pad",0xb0,30,127);c.learn("pad",Parameter.REVERB);c.midi("pad",0xb0,20,64)
         assertEquals("reverb",actions.last().second["parameter"])
@@ -65,7 +65,7 @@ class UnifiedSurfaceTest {
     }
     @Test fun transportFramingIsOptInAndDoesNotBreakRunningStatus() {
         val messages=ArrayList<Triple<Int,Int,Int>>();val bytes=byteArrayOf(0x90.toByte(),60,100,0xfa.toByte(),62,90,0xfc.toByte())
-        io.github.bogdanr.polyorama.core.bluetooth.MidiFrames(transport=true).feed(bytes,0,bytes.size) { a,b,c -> messages+=Triple(a,b,c) }
+        io.github.bogdanr.polyorama.core.midi.MidiFrames(transport=true).feed(bytes,0,bytes.size) { a,b,c -> messages+=Triple(a,b,c) }
         assertEquals(listOf(0x90,0xfa,0x90,0xfc),messages.map { it.first });assertEquals(62,messages[2].second)
     }
 

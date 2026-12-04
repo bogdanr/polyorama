@@ -147,7 +147,7 @@ object Perf {
     // ---- Thread sampler (the bench: where does a thread spend its time?) -------------------------
 
     /** Samples the thread whose name starts with [prefix] every [everyMs] for [ms]; top stacks by share. */
-    fun sample(prefix: String, ms: Long, everyMs: Long = 5, depth: Int = 6): String {
+    fun sample(prefix: String, ms: Long, everyMs: Long = 5, depth: Int = 6, top: Int = 25): String {
         val t = Thread.getAllStackTraces().keys.firstOrNull { it.name.startsWith(prefix) } ?: return "{\"error\":\"no thread $prefix\"}\n"
         val seen = HashMap<String, Int>()
         var n = 0
@@ -160,7 +160,7 @@ object Perf {
             Thread.sleep(everyMs)
         }
         val a = JSONArray()
-        for ((k, v) in seen.entries.sortedByDescending { it.value }.take(25)) a.put(JSONObject().put("pct", Math.round(1000.0 * v / n) / 10.0).put("stack", k))
+        for ((k, v) in seen.entries.sortedByDescending { it.value }.take(top.coerceIn(1, 500))) a.put(JSONObject().put("pct", Math.round(1000.0 * v / n) / 10.0).put("stack", k))
         return JSONObject().put("thread", t.name).put("samples", n).put("top", a).toString(1) + "\n"
     }
 

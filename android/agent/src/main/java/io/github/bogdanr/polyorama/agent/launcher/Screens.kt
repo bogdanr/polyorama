@@ -134,6 +134,20 @@ class SettingsActivity : Activity() {
             action(CONNECTION, R.string.card_status, R.string.card_status_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_STATUS),
             // The time zone is the home's (System, as on the phone and the web); a wall shows it.
             Row(SYSTEM, getString(R.string.cs_tz), { AgentService.instance?.settings?.effective("tz").orEmpty() }, getString(R.string.conn_wall_tz_hint)) { },
+            // SMC-PAD plan PD8: System > Help. Lessons opens the list (a lesson started there closes Settings too, so
+            // it plays where it belongs); Tips is this wall's lesson offers and tips (the Exhibit room switch is on the web).
+            Row(SYSTEM, getString(R.string.help_lessons), { getString(R.string.set_do) }, getString(R.string.help_lessons_hint)) { d ->
+                if (d > 0) startActivityForResult(Intent(this, LessonsActivity::class.java), LESSONS)
+            },
+            Row(SYSTEM, getString(R.string.cs_tips), {
+                getString(if (AgentService.instance?.settings?.effective("tips") == "false") R.string.light_off else R.string.light_on)
+            }, getString(R.string.note_tips)) { _ ->
+                val svc = AgentService.instance
+                if (svc != null) {
+                    val next = if (svc.settings.effective("tips") == "false") "true" else "false"
+                    svc.settings.set(mapOf("tips" to next), "remote").error?.let { io.github.bogdanr.polyorama.agent.AgentLog.add("settings by remote: $it") }
+                }
+            },
             // Adult plan v2, 1.4: unlock by hand for this boot (every unit), or lock again now.
             if (AgentService.instance?.adultOrNull?.unlocked == true)
                 action(ROOM, R.string.adult_lock, R.string.adult_lock_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_ADULT)
@@ -278,6 +292,12 @@ class SettingsActivity : Activity() {
         view.refresh()
     }
 
+    @Deprecated("Activity result API: one plain screen")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == LESSONS && resultCode == RESULT_OK) finish() // a lesson started: out of its way
+    }
+
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
         out.putInt("sel", view.sel) // stay on the Language row across recreate()
@@ -420,6 +440,7 @@ class SettingsActivity : Activity() {
         const val CAMERAS = "cameras"
         const val CONNECTION = "connection"
         const val SYSTEM = "system"
+        const val LESSONS = 7
     }
 }
 

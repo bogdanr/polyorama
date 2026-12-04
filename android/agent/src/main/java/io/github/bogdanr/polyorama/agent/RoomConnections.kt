@@ -141,7 +141,11 @@ class RoomConnections(private val svc: AgentService) {
 
     // ---- Every projector ---------------------------------------------------------------------------
 
-    /** Under 1.5 s old: given again. Under 30 s: given at once as `stale` while a new one is asked for. */
+    /**
+     * Under 1.5 s old: given again. Under [STALE_MS] (10 min): given at once as `stale` while a new one
+     * is asked for (web load plan WL5: a page opened after 30 s waited for every projector, 1.7 s and
+     * more, behind a skeleton; it now draws the last answer and takes the new one a moment later).
+     */
     fun roomJson(): Json.Obj {
         kept?.let { (at, o) ->
             val age = System.currentTimeMillis() - at
@@ -345,7 +349,7 @@ class RoomConnections(private val svc: AgentService) {
 
     private companion object {
         const val FRESH_MS = 1500L
-        const val STALE_MS = 30_000L
+        const val STALE_MS = 10 * 60_000L
         const val WAIT_MS = 2500
         const val TEST_MS = 12_000
         const val PEEK_MS = 5000L

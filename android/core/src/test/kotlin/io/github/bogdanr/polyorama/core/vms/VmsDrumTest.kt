@@ -246,7 +246,8 @@ class VmsDrumTest {
         v.key(Key.OK, 1); assertTrue(v.clock.playing, "held, it does not stop again")
         v.key(Key.UP, 0); assertEquals(121.0, v.clock.bpm, 0.0)
         v.key(Key.OK, 0); assertFalse(v.clock.playing)
-        v.key(Key.LEFT, 0); assertEquals(VmsFocus.Transport, v.focus, "nothing before the transport")
+        v.key(Key.LEFT, 0); assertEquals(VmsFocus.Slot, v.focus, "before the transport only the slots (SMC-PAD plan PD3)")
+        v.key(Key.RIGHT, 0); assertEquals(VmsFocus.Transport, v.focus)
         v.key(Key.RIGHT, 0); assertEquals(VmsFocus.Record, v.focus); assertEquals(VmsView.PATTERN, v.view, "Record is on the rail too")
         v.key(Key.OK, 0); assertTrue(v.clock.recording); v.key(Key.OK, 0); assertFalse(v.clock.recording)
         v.key(Key.RIGHT, 0); assertEquals(VmsFocus.Voice, v.focus); assertEquals(VmsView.VOICE, v.view)
@@ -267,7 +268,8 @@ class VmsDrumTest {
         repeat(14) { v.key(Key.RIGHT, 0) }
         assertEquals(VmsFocus.Tempo, v.focus)
         v.key(Key.LEFT, 0); assertEquals(VmsFocus.Grid, v.focus); assertEquals(15, v.gridStep, "back into the grid at its near end")
-        v.key(Key.RIGHT, 0); v.key(Key.RIGHT, 0)
+        v.key(Key.RIGHT, 0); v.key(Key.RIGHT, 0); assertEquals(VmsFocus.Swing, v.focus, "swing beside the tempo")
+        v.key(Key.RIGHT, 0)
         assertEquals(VmsFocus.bass(BassParam.WAVE), v.focus); assertEquals(VmsView.SOURCE, v.view); assertEquals(BassVoice.BUS, port.watched, "the taps follow the machine on show")
         repeat(11) { v.key(Key.RIGHT, 0) }
         assertEquals(VmsFocus.bass(BassParam.DRIVE), v.focus); assertEquals(VmsView.FILTER, v.view)
@@ -293,10 +295,25 @@ class VmsDrumTest {
         assertTrue(v.midi(0x80, 40, 0)); assertFalse(v.midi(0xB0, 1, 64))
         v.midi(0x99, 36, 127); assertEquals(port.clock to "i40l1.00Z", port.sent.last(), "a hard hit is an accent")
         v.show(VmsView.FILTER); port.sent.clear()
-        v.midi(0x90, 45, 90); assertEquals(port.clock to BassVoice.noteOn(45), port.sent.last())
+        v.midi(0x90, 45, 90); assertEquals(port.clock to BassVoice.noteOn(45, BassVoice.levelOf(90)), port.sent.last(), "as hard as it was struck (SMC-PAD plan PD3)")
         v.midi(0x90, 48, 90); assertTrue(port.sent.last().second.startsWith("i48m"), "a second key glides")
         v.midi(0x80, 48, 0); assertEquals(45, v.bass.note)
         v.midi(0x80, 45, 0); assertFalse(v.bass.sounding)
+    }
+
+    /** SMC-PAD plan PD0: a pad's notes all play drums, 36-43 = voices 1-8 and again from 44, on the wall that hears them too. */
+    @Test fun aPadPlaysTheDrumsChromatically() {
+        for (n in 36..67) assertEquals(DrumEngine.VOICES[(n - 36) % 8], VmsInstrument.drumOf(n, chromatic = true), "note $n")
+        assertNull(VmsInstrument.drumOf(37), "a keyboard keeps the white keys")
+        val v = VmsInstrument(Fake()); v.init()
+        val mirror = VmsInstrument(Fake()); mirror.init()
+        v.sink = { op, a, b, x -> mirror.perform(op, a, b, x) }
+        assertTrue(v.midi(0x99, 37, 100, chromaticDrums = true))
+        assertEquals(DrumEngine.VOICES[1], v.drums.voice); assertEquals(DrumEngine.VOICES[1], mirror.drums.voice)
+        v.midi(0x99, 51, 100, chromaticDrums = true)
+        assertEquals(DrumEngine.VOICES[7], v.drums.voice); assertEquals(DrumEngine.VOICES[7], mirror.drums.voice)
+        v.midi(0x99, 42, 100)
+        assertEquals(DrumEngine.VOICES[7], v.drums.voice, "a black key from a keyboard plays nothing")
     }
 
     @Test fun aNewEngineTakesOverWhatWasMade() {

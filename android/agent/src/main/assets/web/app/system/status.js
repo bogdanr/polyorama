@@ -13,13 +13,8 @@ export const SPAN_MIN = 10 * MIN_MS, SPAN_MAX = 24 * 60 * MIN_MS
 export const BRIDGE = 2
 export const HIST_KEYS = ['temp_c', 'cpu_pct', 'mem_avail_mb', 'fan', 'wifi_dbm', 'lamp', 'alarm', 'gw_ms', 'peer_loss']
 
-/** The projector's temperature: the agent's `temp.c` (hotter of CPU and GPU); older agents send only both. */
-export const tempOf = tl => {
-  const c = tl?.temp?.c
-  if (c != null && c > 0) return c
-  const v = Math.max(tl?.temp?.cpu_c ?? -1, tl?.temp?.gpu_c ?? -1)
-  return v > 0 ? v : null
-}
+import { tempOf } from '../core/ui.js'
+export { tempOf }
 
 /**
  * One unit's /api/history on this browser's clock ([offMs] = browser − unit clock), leading empty

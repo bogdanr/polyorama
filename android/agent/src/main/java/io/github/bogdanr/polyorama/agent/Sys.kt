@@ -15,6 +15,15 @@ object Sys {
     const val PROP_GUARD = "sys.shutdown_backlight"
 
     /**
+     * A development build: the debug one, or the `dev` build type (root build.gradle.kts: compiled like a release, so
+     * it runs at full speed, but it is a build from the dev host, not a published release). The updater leaves it
+     * alone unless the channel was set by hand, and the dev endpoints answer.
+     */
+    fun devBuild(ctx: android.content.Context): Boolean =
+        (ctx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 ||
+            ctx.resources.getIdentifier("polyorama_dev_build", "bool", ctx.packageName).let { it != 0 && ctx.resources.getBoolean(it) }
+
+    /**
      * HY450 (H726, Android 14, p4; dark-pause D3, 2026-10-28). The same lamp switch as the HY300
      * (`sys.shutdown_backlight=1`: init writes `bl_power=1` and `fan2power=0`), but nothing in its
      * framework watches the fan or ever switches either back on (only ShutdownThread sets the

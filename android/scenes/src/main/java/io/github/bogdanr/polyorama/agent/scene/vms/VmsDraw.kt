@@ -5,8 +5,6 @@ import io.github.bogdanr.polyorama.agent.scene.SceneDraw
 import io.github.bogdanr.polyorama.agent.scene.SceneHost
 import io.github.bogdanr.polyorama.agent.scene.SceneSnap
 import io.github.bogdanr.polyorama.agent.scene.gfx2d.TextPainter
-import io.github.bogdanr.polyorama.core.vms.VmsMachine
-import io.github.bogdanr.polyorama.core.vms.VmsView
 
 /**
  * VMS-1 on a wall (plan VMS-1 v1): one picture of one machine at a time, under a rail that names the machines
@@ -16,6 +14,8 @@ import io.github.bogdanr.polyorama.core.vms.VmsView
  */
 class VmsDraw : SceneDraw {
     private val picture = VmsPicture()
+    private val hud = VmsPadHud()
+    private val card = VmsLessonCard()
     private val text = TextPainter()
     private var fails = 0
 
@@ -43,42 +43,36 @@ class VmsDraw : SceneDraw {
         val fw = if (tall) Design.H else Design.W
         val fh = if (tall) Design.W else Design.H
         val top = if (tall) RAIL + LINE2 else RAIL
-        picture.draw(vms, now, w, h, fw, fh, 0f, top, fw, fh - top - Design.SAFE * 0.5f, VmsMetrics.WALL, TRANSPORT_X, LINE - 10f - top)
+        // a pad playing VMS-1 here (SMC-PAD plan PD4): the picture leaves it a strip at its foot, and goes quiet under its cheat sheet
+        val pad = feed.pad()
+        hud.strings = feed::string; hud.words = feed::word
+        hud.update(pad, System.currentTimeMillis())
+        // a lesson (SMC-PAD plan PD8): the picture leaves it a band of its own above the pad's strip
+        val lesson = feed.lesson()
+        card.strings = feed::string
+        val band = if (lesson != null) VmsLessonCard.BAND else 0f
+        val ph = fh - top - Design.SAFE * 0.5f - (if (pad != null) VmsPadHud.STRIP else 0f) - band
+        val t = System.currentTimeMillis()
+        // the rail (the machines and their slots, the transport, the machine's pictures) is the picture's own: its words come with the picture's
+        picture.draw(vms, now, w, h, fw, fh, 0f, top, fw, ph, VmsMetrics.WALL, TRANSPORT_X, LINE - 10f - top, tall,
+            dim = hud.dim, overlay = if (pad == null && lesson == null) null else { c ->
+                if (pad != null) hud.draw(c, pad, fw, ph + band, ph + band, cursorHere = vms.cursor != null)
+                if (lesson != null) card.draw(c, lesson, fw, ph + band, picture, vms, pad, ph + band, t)
+            })
         val k = minOf(w / fw, h / fh)
         val ox = (w - fw * k) / 2
         val oy = (h - fh * k) / 2
-        // the rail: the machines, the one on show in its colour; then that machine's pictures, the current one white
-        val shown = vms.shown
-        val machine = shown.machine
-        var x = Design.SAFE
-        for (mc in VmsMachine.values()) {
-            text.draw(feed.word(mc.label), ox + x * k, oy + LINE * k, Math.round(Design.BODY * k), if (mc == machine) Design.accent(if (mc == VmsMachine.DRUMS) 1 else 0) else Design.DIM, 0, w, h)
-            x += MACHINE_SLOT
-        }
-        val views = VmsView.of(machine)
-        x = fw - Design.SAFE
-        val line = if (tall) LINE + LINE2 else LINE
-        val slot = if (views.size > 3) SLOT_NARROW else SLOT
-        for (v in views.reversed()) {
-            val on = v == shown
-            text.draw(feed.word(v.label), ox + x * k, oy + line * k, Math.round((if (on) Design.LABEL else Design.BODY) * k), if (on) Design.TEXT else Design.DIM, 2, w, h)
-            x -= slot
-        }
         for (l in picture.labels) text.draw(l.text, ox + l.x * k, oy + (l.y + top) * k, Math.round(l.size * k), l.color, l.align, w, h)
         return picture.labels.size
     }
 
     companion object {
-        /** Height of the rail on top, its text's baseline, and the room each name gets on it, in design px. */
+        /** Height of the rail on top and its text's baseline, in design px (the rest of its layout: [VmsPicture]'s RAIL_ constants). */
         const val RAIL = 118f
         const val LINE = 88f
         /** On an upright wall the pictures' names stand on a second line, this much lower. */
-        const val LINE2 = 64f
-        const val SLOT = 190f
-        /** The same when a machine has four pictures. */
-        const val SLOT_NARROW = 160f
-        const val MACHINE_SLOT = 130f
-        /** Where the transport's Play stands on the rail. */
-        const val TRANSPORT_X = 48f + 2 * 130f + 40f
+        const val LINE2 = VmsPicture.RAIL_LINE2
+        /** Where the transport's Play stands on the rail: after the two machines and their slots. */
+        const val TRANSPORT_X = VmsPicture.RAIL_SAFE + 2 * VmsPicture.RAIL_MACHINE + 40f
     }
 }

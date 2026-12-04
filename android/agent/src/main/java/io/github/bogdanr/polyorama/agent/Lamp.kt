@@ -47,6 +47,7 @@ class Lamp(private val svc: AgentService) {
         /** A failed automatic lamp-off is tried again after these (then the last one, repeated). */
         private val OFF_RETRY_MS = longArrayOf(30_000L, 60_000L, 120_000L)
         private const val CLOCK_FILE = "lamp_clock.txt"
+        private val VIDEO_OPEN = setOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_PAUSED, PlaybackState.STATE_BUFFERING)
     }
 
     /** The lamp is off by our own lamp-off (Android awake). */
@@ -87,6 +88,22 @@ class Lamp(private val svc: AgentService) {
 
     @Volatile var playing = false; private set
     @Volatile var playingWhat: String? = null; private set
+    /** A video app's media session is playing or paused ([io.github.bogdanr.polyorama.core.lamp.VideoDark.APPS]). */
+    @Volatile var videoOpen = false; private set
+
+    /**
+     * Dark for a video on another wall ([io.github.bogdanr.polyorama.core.lamp.VideoDark], owner
+     * 2026-12-04): until this time (elapsedRealtime) remote keys and presence don't relight this wall;
+     * the video's wall renews it, and it runs out by itself if that wall goes quiet. 0 = not dark for a video.
+     */
+    @Volatile private var videoDarkUntilMs = 0L
+    @Volatile private var videoDarkFrom = -1
+    val videoDark: Boolean get() = SystemClock.elapsedRealtime() < videoDarkUntilMs
+    /** The wall whose video keeps this one dark, or -1. */
+    val videoDarkWall: Int get() = if (videoDark) videoDarkFrom else -1
+    private var videoKeyLogged = 0L
+    /** The active wall's side: darkens and lights the other walls ([VideoRoom]). */
+    private val videoRoom = VideoRoom(svc)
     private var playbackAt = 0L
 
     /** Kinect reports of every unit (this one too), stamped with this unit's clock. */
@@ -127,6 +144,30 @@ class Lamp(private val svc: AgentService) {
         darken()
     }
     fun stop() { running = false; poke.offer(Unit) }
+    /** Run a step now (the wall picker opened: the dark walls light at once). */
+    fun nudge() { poke.offer(Unit) }
+
+    /**
+     * A video wall's word ([VideoRoom]): dark = lamp off and keys ignored, hold = still dark,
+     * wake = lit again (only when it was the video that darkened it).
+     */
+    fun videoDark(what: io.github.bogdanr.polyorama.core.lamp.VideoDark.Step, fromWall: Int): String {
+        val now = SystemClock.elapsedRealtime()
+        val lease = io.github.bogdanr.polyorama.core.lamp.VideoDark.LEASE_MS
+        return when (what) {
+            io.github.bogdanr.polyorama.core.lamp.VideoDark.Step.DARKEN -> {
+                videoDarkUntilMs = now + lease; videoDarkFrom = fromWall
+                if (lit) off("video on wall ${fromWall + 1}", manual = false) else "already dark"
+            }
+            io.github.bogdanr.polyorama.core.lamp.VideoDark.Step.HOLD ->
+                if (videoDark) { videoDarkUntilMs = now + lease; "held" } else "not dark for a video"
+            io.github.bogdanr.polyorama.core.lamp.VideoDark.Step.WAKE -> if (videoDark) {
+                videoDarkUntilMs = 0
+                if (off) on("video on wall ${fromWall + 1} ended") else "already lit"
+            } else "not dark for a video"
+            io.github.bogdanr.polyorama.core.lamp.VideoDark.Step.NONE -> "dark|hold|wake"
+        }
+    }
 
     // ---- the switch -------------------------------------------------------------------------------
 
@@ -195,6 +236,9 @@ class Lamp(private val svc: AgentService) {
     @Synchronized
     fun on(why: String): String {
         val now = SystemClock.elapsedRealtime()
+        // Any other light (a person on the phone or web, Power, a wake fanned out by a key on the
+        // video's wall) ends a video's dark; heat relights for safety and keeps it.
+        if (why != "hot") videoDarkUntilMs = 0
         // Presence and heat light the lamp by themselves: only the idle clock, not a person's input.
         if (why == "presence" || why == "hot") touchQuiet(why) else touch(why)
         if (!svc.power.interactive) {
@@ -237,6 +281,13 @@ class Lamp(private val svc: AgentService) {
     @Synchronized
     fun keyOn(source: String) {
         if (lit) { touch(source); return }
+        // Dark for a video on another wall: the remote is driving that video (OK = pause), not this
+        // wall. Up held there lights the room; Power still lights this wall.
+        if (videoDark && source != "power key") {
+            val now = SystemClock.elapsedRealtime()
+            if (now - videoKeyLogged > 60_000) { videoKeyLogged = now; AgentLog.add("lamp: $source ignored, dark for the video on wall ${videoDarkFrom + 1}") }
+            return
+        }
         // A ceiling or floor with nothing to show stays dark: the remote drives the walls, and every
         // key would light it for nothing (CF4). Leaving the scene relights it ([surfaceDark]).
         if (surfaceOff && surfaceDarkSinceMs >= 0) { touch(source); return }
@@ -347,7 +398,7 @@ class Lamp(private val svc: AgentService) {
         if (now - playbackAt >= PLAYBACK_EVERY_MS) { playbackAt = now; readPlayback() }
         val room = room(now)
         val onArrival = LampPolicy.OnArrival.of(svc.settings.effective("presence_on"))
-        if (arrival.update(room, now, manualUntilMs, capOff) && onArrival != LampPolicy.OnArrival.OFF && !lit &&
+        if (arrival.update(room, now, manualUntilMs, capOff) && onArrival != LampPolicy.OnArrival.OFF && !lit && !videoDark &&
             surfaceDarkSinceMs < 0 && !brightRoom(now)) {
             AgentLog.add("lamp: someone entered -> ${on("presence")}")
             if (onArrival == LampPolicy.OnArrival.LIGHT) {
@@ -360,6 +411,7 @@ class Lamp(private val svc: AgentService) {
         if (!off && Dark.on && !trialDark) Dark.set(0)
         hotInTheDark(now)
         fanWithTheLamp(now)
+        videoRoom.step(this, now)
         if (off && now - cpuCheckedAtMs >= 60_000) { cpuCheckedAtMs = now; DarkCpu.recheck() }
         val d = LampPolicy.autoOff(LampPolicy.Input(
             nowMs = now, lit = lit, litSinceMs = litSinceMs, lastActivityMs = lastActivityMs,
@@ -459,6 +511,9 @@ class Lamp(private val svc: AgentService) {
                 .getActiveSessions(ComponentName(svc, MediaListener::class.java))
         } catch (e: Exception) { null }
         val p = sessions?.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+        videoOpen = sessions?.any {
+            it.packageName in io.github.bogdanr.polyorama.core.lamp.VideoDark.APPS && it.playbackState?.state in VIDEO_OPEN
+        } == true
         // Without listener access nothing counts as playing: audio output alone also hears this
         // wall's own sound (ambient scenes, synth), which kept the lamp on for good (lamp failsafes v1).
         if (sessions == null && !noListenerLogged) {
@@ -558,6 +613,7 @@ class Lamp(private val svc: AgentService) {
         return Json.obj(
             "on" to lit, "off" to off, "standby" to !svc.power.interactive,
             "reason" to reason,
+            "video_dark" to videoDark, "video_dark_from" to if (videoDark) videoDarkFrom else null,
             "auto_off" to d?.reason, "auto_off_in_s" to d?.secondsLeft,
             "room" to room(now), "people" to LampPolicy.count(reports.values, now),
             "kinects" to reports.count { now - it.value.atMs <= LampPolicy.FRESH_MS },

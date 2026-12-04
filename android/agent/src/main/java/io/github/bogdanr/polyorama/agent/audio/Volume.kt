@@ -47,12 +47,20 @@ object Volume {
     private const val SAVE_MS = 1_000L
     private const val RAMP_MS = 1_200L
     private val main = Handler(Looper.getMainLooper())
+    /**
+     * Android's media volume is read and set here, never on the main thread: setStreamVolume took
+     * seconds on p3 (HY450, 2026-12-04: main thread stuck 2.4-5.9 s in [set] while a held key
+     * stepped the room), the key filter ([io.github.bogdanr.polyorama.agent.gamepad.PadKeys]) runs on
+     * the main thread, Android gives it 500 ms, and the volume keys then went on to Android: its own
+     * bar on that wall, and a "room N by Android" change for every wall.
+     */
+    private val audio = Handler(android.os.HandlerThread("volume").apply { start() }.looper)
 
     /** The room's volume as this unit last saw it (main thread writes). */
     @Volatile var room = RoomVolume(); private set
-    /** The stream index we last set, and until when Android's own changes are expected (output switch). */
-    private var applied = -1
-    private var quietUntil = 0L
+    /** The stream index we last set, and until when Android's own changes are expected (output switch). [audio] thread. */
+    @Volatile private var applied = -1
+    @Volatile private var quietUntil = 0L
     private var started = false
     private var ramped = false
 
@@ -109,7 +117,7 @@ object Volume {
         }, main)
         svc.registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
-                if (i.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1) == STREAM) foreign(svc)
+                if (i.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1) == STREAM) audio.post { foreign(svc) }
             }
         }, IntentFilter("android.media.VOLUME_CHANGED_ACTION"))
     }
@@ -150,14 +158,22 @@ object Volume {
         if (room.known && svc.store.effectiveCluster("volume") != lv.toString()) svc.store.put(Keys.set("volume"), lv.toString(), "volume")
     }
 
-    /** This unit plays [v]: room level + trim on the media stream; the first time, a ramp from below. */
+    /** This unit plays [v]: room level + trim on the media stream; the first time, a ramp from below. Any thread. */
     private fun apply(ctx: Context, v: RoomVolume) {
         if (!v.known) return
+        // Only the newest level counts: a held key's steps don't queue up behind a slow audio HAL.
+        audio.removeCallbacksAndMessages(APPLY)
+        audio.postAtTime({ applyNow(ctx, v) }, APPLY, SystemClock.uptimeMillis())
+    }
+
+    private val APPLY = Any()
+
+    private fun applyNow(ctx: Context, v: RoomVolume) {
         val a = am(ctx)
         val max = a.getStreamMaxVolume(STREAM)
         val want = (RoomVolume.heard(v, trim(ctx)) * max / 100.0).roundToInt()
         val cur = a.getStreamVolume(STREAM)
-        main.removeCallbacks(rampStep)
+        audio.removeCallbacks(rampStep)
         if (!ramped && want > cur) { ramped = true; ramp(ctx, cur, want); return }
         ramped = true
         set(a, want)
@@ -174,10 +190,10 @@ object Volume {
             override fun run() {
                 at++
                 set(a, at)
-                if (at < to) main.postDelayed(this, every)
+                if (at < to) audio.postDelayed(this, every)
             }
         }
-        main.postDelayed(rampStep, every)
+        audio.postDelayed(rampStep, every)
     }
 
     private fun set(a: AudioManager, index: Int) {
@@ -195,6 +211,7 @@ object Volume {
     /**
      * Android's media volume moved and we didn't move it: Android took a volume key itself (the key
      * filter is off) or an app changed it. That is the room's new level, so the walls stay together.
+     * [audio] thread.
      */
     private fun foreign(svc: AgentService) {
         val a = am(svc)
@@ -203,7 +220,7 @@ object Volume {
         val max = a.getStreamMaxVolume(STREAM).coerceAtLeast(1)
         val lv = ((idx * 100.0 / max).roundToInt() - trim(svc)).coerceIn(0, RoomVolume.MAX)
         applied = idx
-        if (lv != room.level || room.muted) setRoom(svc, RoomVolume(lv), "Android")
+        if (lv != room.level || room.muted) main.post { setRoom(svc, RoomVolume(lv), "Android") }
     }
 
     fun json(ctx: Context, v: RoomVolume = room): Json.Obj {

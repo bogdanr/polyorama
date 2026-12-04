@@ -2,8 +2,7 @@ import { html, useState, useMemo } from '../../vendor/preact-htm.js'
 import { post, q, summarize } from '../core/api.js'
 import { has, t } from '../core/i18n.js'
 import { Icon, Tile } from '../core/ui.js'
-import { ARTS, optList } from '../library/art.js'
-import { COLLS } from '../library/photos.js'
+import { ARTS, COLLS, optList, useNames } from '../core/names.js'
 import { VideoEditor } from './video.js'
 import { useEditorDraft } from '../core/editor-draft.js'
 import { R18, R18Toggle, adultState, useAdult } from '../core/adult.js'
@@ -83,6 +82,7 @@ export function stepText(s, byId) {
 }
 
 export function SceneCard({ a, run, toast }) {
+  useNames()
   const [vals, setVals] = useState(Object.fromEntries(a.params.map(p => [p.key, p.default])))
   useAdult() // re-render on lock and label changes
   const key = 'scene:' + a.id.replace(/^scene\./, '')
@@ -98,6 +98,7 @@ export function SceneCard({ a, run, toast }) {
 }
 
 export function PresetEditor({ preset, presets, byId, actions, onCancel, onSave, toast }) {
+  useNames()
   const [draft, setDraft, clearDraft] = useEditorDraft('show', preset.id || 'new', { name: preset.name || '', steps: preset.steps.map(s => ({ ...s, params: { ...(s.params || {}) }, walls: [...(s.walls || [])] })) })
   const { name, steps } = draft
   const setName = name => setDraft(d => ({ ...d, name }))

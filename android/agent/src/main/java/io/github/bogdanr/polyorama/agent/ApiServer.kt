@@ -99,7 +99,11 @@ import kotlin.concurrent.thread
  *   POST /api/media?action=play|pause|toggle|next|prev|stop[&package=][&unit=]
  *                                             one transport button on that projector's session
  *   GET  /api/remote/room                     the projector rail: units, accent, online, lamp, target
- *   POST /api/remote/key?key=&repeat=&long=   one remote key, as if the IR receiver heard it
+ *   POST /api/remote/key?key=&repeat=&long=[&src=remote|ds4|pad|phone]   one remote key, as if the IR receiver heard it
+ *   GET  /api/tutorial                        lessons (done, where put away), what shows now, tips on (SMC-PAD plan PD8)
+ *   GET  /api/tutorial/sheets                 the SMC-PAD's cheat sheets, every mode of the remote, VMS-1 and the synth
+ *   POST /api/tutorial/start?id=&input=&open= starts a lesson on this wall (open=1: its instrument first); ?skip=1 (or /api/tutorial/skip) puts it away
+ *   POST /api/tutorial/reset                  every lesson offered again (what was learnt stays)
  *   POST /api/remote/target?wall=             move the remote to a wall, no menu
  *
  *   GET  /api/telemetry                       latest sample, temperature alarm, lifetime counters
@@ -141,7 +145,9 @@ import kotlin.concurrent.thread
  *   GET/POST /api/projector/tilt[?undo=1]   HY450: the camera keystone's tilt reference; POST zeroes it to the pose now
  *   POST /api/keystone/off                   auto keystone off; HY450: corners flat too (calibrating by hand)
  *   GET  /api/projector                       tilt sensor + angles, keystone, focus (HY450) for the calibrate screens
- *   POST /api/focus?dir=up|down[&held=1]      HY450: one focus motor step (held = the press-and-hold step)
+ *   POST /api/focus?dir=up|down[&held=1][&coarse=1]  HY450: one focus motor step (held = the press-and-hold step, coarse = 10 of them); 409 while auto focus runs
+ *   POST /api/focus/auto[?wait=1]              HY450 + camera: auto focus, in the background (wait=1: answers with the result)
+ *   POST /api/focus/auto/stop                  ends a running auto focus where it is (GET /api/focus/auto: running, progress, last)
  *   GET  /api/room                            where every projector points (room plan v7), resolved
  *   POST /api/room?op=place|move|rotate|unpin|swap|width|reset|restore&unit=&rev=[&surface=&row=&col=&new_row=1|dir=|rotation=|other=|width_cm=|bottom_cm=|room=]
  *                                             one edit (409 + the current room if rev is stale)
@@ -185,6 +191,7 @@ import kotlin.concurrent.thread
  *   GET  /api/cluster/members                 members (+ NSD candidates not in the cluster)
  *   GET  /api/cluster/state                   every member's status, telemetry, launcher, guard (cached live)
  *   GET  /api/events?scope=cluster            every member's events as {"unit_id","data"}
+ *        &only=a,b | &skip=a,b                just these event types / all but these; `ready` ends the replay
  *   POST /api/cluster/join?addr=[&code=|pin=] add the unit at addr (no code/pin: it shows one on its wall)
  *   POST /api/cluster/remove?unit=            remove a member (then a new secret, if all others answer)
  *   POST /api/cluster/rekey                   new cluster secret on every member
@@ -224,6 +231,12 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         const val API_VERSION = 2
         /** The names a wall answers to ([LocalName]): the home's and one per projector number. */
         private val LOCAL_NAME = Regex("polyorama(-\\d+)?\\.local")
+        /**
+         * Cross-origin POSTs a page served by another wall may make straight to this one: the clip
+         * upload, and a hand-alignment drag (each relayed step crossed the Wi-Fi twice, 0.1-0.65 s on
+         * p11 against 20-30 ms direct, owner 2026-11-28: "the latency is too big").
+         */
+        private val CORS_PATHS = setOf("/api/video/upload", "/api/room/preview")
         /** Answer to `/api/guard` and the old `guard` setting (standby plan v3 1.2). */
         const val GUARD_GONE = "the guard is always on: the launcher (agent) alone owns the lamp; its state is in GET /api/status"
         private const val PING_S = 15L
@@ -231,6 +244,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         /** Seconds an idle kept-alive connection waits for the next request (the browser is told so). */
         private const val KEEP_ALIVE_S = 4
         private const val KEEP_ALIVE_MAX = 200
+        /** JSON answers this big or more go gzip-compressed to clients that accept it. */
+        private const val GZIP_MIN = 2048
         /** How long the room clip list waits for a member before leaving it out. */
         private const val ROOM_WAIT_MS = 2500
     }
@@ -292,6 +307,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         c.soTimeout = if (first) 5000 else KEEP_ALIVE_S * 1000 + 1000
         val remote = c.inetAddress?.hostAddress ?: ""
         var keep = true
+        var gzipOk = false
         val reply = try {
             // A clip upload streams to disk instead of into memory (Http.Request.Sink).
             val r = try {
@@ -308,6 +324,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 return false
             } ?: return false
             if (r.header("connection")?.contains("close", ignoreCase = true) == true) keep = false
+            gzipOk = r.header("accept-encoding")?.contains("gzip", ignoreCase = true) == true
             val t0 = System.nanoTime()
             (if (r.method == "OPTIONS") preflight(r) else withCors(r, route(r))).also {
                 if (!r.path.startsWith("/api/perf")) Perf.add("http", "${r.method} ${r.path}", (System.nanoTime() - t0) / 1e6,
@@ -321,10 +338,15 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             Reply("500 Internal Server Error", Json.of("error" to "${e.javaClass.simpleName}: ${e.message}"))
         }
         if (reply.stream != null) keep = false
+        // A JSON answer of some size goes compressed to a client that takes gzip (web load plan WL1:
+        // settings 64 KB, actions 45 KB, cluster state 67 KB went as plain text over a 2.4 GHz link).
+        val body = if (gzipOk && reply.stream == null && reply.body.size >= GZIP_MIN && reply.headers.none { it.first == "Content-Encoding" } &&
+            (reply.type.startsWith("application/json") || reply.type.startsWith("text/plain"))) gzip(reply.body) else null
         val binary = reply.type.startsWith("image/") || reply.type.startsWith("application/octet-stream") || reply.type.startsWith("application/zip") ||
             reply.type.startsWith("multipart/") || reply.type.startsWith("audio/") || reply.type.startsWith("video/") || reply.type.contains("charset")
         val head = StringBuilder("HTTP/1.1 ${reply.status}\r\nContent-Type: ${reply.type}${if (binary) "" else "; charset=utf-8"}\r\n")
-        if (reply.stream == null) head.append("Content-Length: ${reply.body.size}\r\n")
+        if (reply.stream == null) head.append("Content-Length: ${(body ?: reply.body).size}\r\n")
+        if (body != null) head.append("Content-Encoding: gzip\r\nVary: Accept-Encoding\r\n")
         for ((k, v) in reply.headers) head.append(k).append(": ").append(v).append("\r\n")
         if (reply.headers.none { it.first == "Cache-Control" }) head.append("Cache-Control: no-store\r\n")
         // The browser drops an idle connection before this side does, so it never sends into a closed one.
@@ -336,7 +358,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             // Unbuffered, as before: a stream writes as it goes (events, camera frames) and may not flush.
             reply.stream.invoke(c.getOutputStream())
         } else {
-            out.write(reply.body)
+            out.write(body ?: reply.body)
         }
         out.flush()
         return keep
@@ -345,11 +367,11 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
     /**
      * The web page uploads a clip straight to the projector it is for, not through the wall that
      * served the page (that relay crossed the Wi-Fi twice, one leg after the other: owner 'upload is
-     * suspiciously slow'). That is a cross-origin POST, allowed for `/api/video/upload` only and only
+     * suspiciously slow'). That is a cross-origin POST, allowed for [CORS_PATHS] only and only
      * from a page served by a member of this home. Null: no CORS for this request.
      */
     private fun corsOrigin(r: Request): String? {
-        if (r.path != "/api/video/upload") return null
+        if (r.path !in CORS_PATHS) return null
         val origin = r.header("origin") ?: return null
         val host = try { java.net.URI(origin).host } catch (e: Exception) { null } ?: return null
         val st = svc.store
@@ -369,6 +391,22 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
     private fun withCors(r: Request, reply: Reply): Reply {
         val origin = corsOrigin(r) ?: return reply
         return Reply(reply.status, reply.body, reply.type, reply.stream, reply.headers + listOf("Access-Control-Allow-Origin" to origin, "Vary" to "Origin"))
+    }
+
+    private fun gzip(b: ByteArray): ByteArray {
+        val bo = java.io.ByteArrayOutputStream(b.size / 4 + 64)
+        object : java.util.zip.GZIPOutputStream(bo, 8192) { init { def.setLevel(5) } }.use { it.write(b) }
+        return bo.toByteArray()
+    }
+
+    /** A GET answer with an ETag: the same answer again is a 304 without a body. */
+    private fun tagged(r: Request, body: String): Reply {
+        val bytes = body.toByteArray()
+        val d = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+        val tag = "\"" + d.take(8).joinToString("") { "%02x".format(it) } + "\""
+        val headers = listOf("ETag" to tag, "Cache-Control" to "no-cache")
+        if (r.header("if-none-match")?.split(',')?.any { it.trim() == tag } == true) return Reply("304 Not Modified", ByteArray(0), headers = headers)
+        return Reply("200 OK", bytes, headers = headers)
     }
 
     private fun ok(body: String) = Reply("200 OK", body)
@@ -503,6 +541,12 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             p == "/api/volume" -> io.github.bogdanr.polyorama.agent.audio.Volume.handle(svc, m, q, caller ?: "anon").let { (code, body) ->
                 Reply("$code ${reason(code)}", body)
             }
+            // MIDI devices (SMC-PAD plan PD0): state, log, profiles; inject only from a dev build ([Sys.devBuild]) or a member.
+            p == "/api/tutorial" || p.startsWith("/api/tutorial/") -> svc.tutorial.handle(m, p, q).let { o -> Reply("${o.code} ${reason(o.code)}", o.body) }
+            p.startsWith("/api/midi/") -> svc.midi.handle(m, p, q, r.body,
+                Sys.devBuild(svc) || caller0?.startsWith("peer:") == true).let { o ->
+                Reply("${o.code} ${reason(o.code)}", o.body)
+            }
             // Bluetooth devices (Bluetooth devices plan v1): scan, pair, test, forget.
             p == "/api/bluetooth" || p.startsWith("/api/bluetooth/") -> svc.bluetooth.handle(m, p, q, caller ?: "anon").let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body)
@@ -522,8 +566,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 val show = svc.clock.showNs(mono)
                 ok("synced" to svc.clock.status(mono).synced, "mono_to_show_ns" to (show?.minus(mono) ?: 0L), "has_time" to (show != null))
             }
-            m == "GET" && p == "/api/events" -> events(q["scope"] == "cluster")
-            m == "GET" && p == "/api/settings" -> ok(Json.write(svc.settings.json()) + "\n")
+            m == "GET" && p == "/api/events" -> events(q["scope"] == "cluster", Events.typesOf(q["skip"]).orEmpty(), Events.typesOf(q["only"]))
+            m == "GET" && p == "/api/settings" -> tagged(r, Json.write(svc.settings.json()) + "\n")
             m == "POST" && p == "/api/settings" -> {
                 q["wall"]?.toIntOrNull()?.let { svc.room.setWall(svc.store.unitId, it) }
                 val o = svc.settings.set(q.filterKeys { it != "wall" }, caller!!)
@@ -552,7 +596,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "POST" && p == "/api/focus" -> {
                 val dir = q["dir"]
                 if (dir != "up" && dir != "down") return bad("dir=up|down")
-                val why = svc.settings.focus(dir == "up", q["held"] == "1")
+                // Auto focus moves the lens itself: a press meanwhile would only confuse its readings.
+                if (io.github.bogdanr.polyorama.agent.camkey.FocusRun.running) return err("409 Conflict", "auto focus is running")
+                val why = svc.settings.focus(dir == "up", q["held"] == "1", q["coarse"] == "1")
                 when (why) {
                     null -> ok("position" to FocusMotor.position())
                     FocusMotor.END -> ok("position" to FocusMotor.position(), "end" to true)
@@ -722,6 +768,12 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             }
             m == "POST" && p == "/api/power" -> power(r, q["state"])
             m == "GET" && p == "/api/lamp" -> ok(Json.write(svc.lamp.json()))
+            // A video plays on another wall of the room (VideoRoom): dark | hold | wake, cluster members only.
+            m == "POST" && p == "/api/lamp/video" -> {
+                if (!svc.security.isPeer(r)) return err("403 Forbidden", "cluster members only")
+                val what = io.github.bogdanr.polyorama.core.lamp.VideoDark.Step.of(q["do"]) ?: return bad("do=dark|hold|wake")
+                ok("ok" to true, "result" to svc.lamp.videoDark(what, q["from"]?.toIntOrNull() ?: -1))
+            }
             // Standby plan v3 1.2: no guard modes. The guard always runs while the agent runs.
             p == "/api/guard" -> err("410 Gone", GUARD_GONE)
             m == "POST" && p == "/api/admin/remove" -> ok("result" to svc.power.removeAdmin())
@@ -750,7 +802,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 ok("awake" to io.github.bogdanr.polyorama.agent.scene.SceneView.benchAwake)
             }
             m == "POST" && p == "/api/perf" && q["action"] == "sample" ->
-                Reply("200 OK", Perf.sample(q["thread"] ?: "GLThread", q["ms"]?.toLongOrNull() ?: 3000, q["every"]?.toLongOrNull() ?: 5, q["depth"]?.toIntOrNull() ?: 6))
+                Reply("200 OK", Perf.sample(q["thread"] ?: "GLThread", q["ms"]?.toLongOrNull() ?: 3000, q["every"]?.toLongOrNull() ?: 5, q["depth"]?.toIntOrNull() ?: 6, q["top"]?.toIntOrNull() ?: 25))
             m == "GET" && p == "/api/perf/gpu" -> ok(Json.write(Json.obj("on" to io.github.bogdanr.polyorama.agent.scene.GpuTimer.on,
                 "sections" to io.github.bogdanr.polyorama.agent.scene.GpuTimer.json())) + "\n")
             m == "POST" && p == "/api/dev/perf/busy" -> {
@@ -775,7 +827,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             // Bring-up helpers for a wall with no adb (HY450, 2026-10-19). See Dev.kt.
             m == "GET" && p == "/api/dev/props" -> ok(Dev.props(q["keys"].orEmpty()))
             m == "POST" && p == "/api/dev/launch" -> ok(Dev.launch(svc, q["component"], q["action"], q["data"]))
-            p == "/api/dev/synth-mute" && (svc.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0 -> {
+            p == "/api/dev/synth-mute" && Sys.devBuild(svc) -> {
                 if(m=="POST")Synth.muteOutputForDiagnostics(q["on"]=="1")
                 ok("muted" to Synth.outputMutedForDiagnostics)
             }
@@ -810,8 +862,11 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             // Auto focus (HY450): sharpness measured by the projector camera after every motor step.
             m == "GET" && p == "/api/focus/auto" -> ok(Json.write(Json.obj("available" to (io.github.bogdanr.polyorama.agent.camkey.FocusRun.unavailable() == null),
                 "why_not" to io.github.bogdanr.polyorama.agent.camkey.FocusRun.unavailable(), "running" to io.github.bogdanr.polyorama.agent.camkey.FocusRun.running,
+                "progress" to io.github.bogdanr.polyorama.agent.camkey.FocusRun.progress,
                 "last" to io.github.bogdanr.polyorama.agent.camkey.FocusRun.result(svc))) + "\n")
-            m == "POST" && p == "/api/focus/auto" -> ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.FocusRun.run(svc, caller ?: "web")) + "\n")
+            m == "POST" && p == "/api/focus/auto" -> if (q["wait"] == "1") ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.FocusRun.run(svc, caller ?: "web")) + "\n")
+                else io.github.bogdanr.polyorama.agent.camkey.FocusRun.start(svc, caller ?: "web")?.let { err("409 Conflict", it) } ?: ok("started" to true)
+            m == "POST" && p == "/api/focus/auto/stop" -> ok("stopped" to io.github.bogdanr.polyorama.agent.camkey.FocusRun.stop())
             m == "POST" && p == "/api/align/auto" -> ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.run(svc, q["apply"] != "0", caller ?: "web")) + "\n")
             m == "GET" && p == "/api/dev/camera/frame" -> io.github.bogdanr.polyorama.agent.camkey.CamDev.frame(svc, q["name"].orEmpty())
                 ?.let { Reply("200 OK", it, "image/x-portable-graymap") } ?: err("404 Not Found", "no such frame")
@@ -887,6 +942,14 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "GET" && p == "/api/scene" -> ok(scene())
             m == "POST" && p == "/api/scene" -> setScene(q)
             m == "GET" && p == "/api/scene/frame" -> sceneFrame(q)
+            // where each picture of this room looks (its Cabin.View), for drawing scenes that fit the room
+            m == "GET" && p == "/api/scene/cabins" -> {
+                val rs = svc.roomOrNull
+                val rows = rs?.units()?.mapNotNull { u -> rs.placement(u, withMesh = false)?.cabin?.let { c ->
+                    Json.obj("unit" to u, "yaw_deg" to Math.toDegrees(c.yaw), "dist" to c.dist, "across" to c.across, "rise" to c.rise, "pitch" to c.pitch,
+                        "span" to rs.placement(u, withMesh = false)?.span) } }.orEmpty()
+                ok(Json.write(Json.obj("cabins" to rows)) + "\n")
+            }
             m == "GET" && p == "/api/scene/trial" -> ok(sceneTrial())
             m == "POST" && p == "/api/scene/trial" -> setSceneTrial(q)
             m == "GET" && p == "/api/light" -> ok(light())
@@ -2402,7 +2465,10 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             return bad("a camera stream connects to the unit directly, not through /api/u/")
         if (!svc.store.isMember(unit)) return err("404 Not Found", "no member $unit")
         if (target.startsWith("/api/events")) return bad("events of every wall: GET /api/events?scope=cluster")
-        val addr = svc.store.addrOf(unit) ?: return err("503 Service Unavailable", "no address for $unit yet")
+        val addr = svc.store.addrOf(unit) ?: return unitOff(unit, "503 Service Unavailable", "no address for $unit yet")
+        // Switched off (the cluster has not heard from it): say so at once, not after a connect
+        // timeout, and never as "no projector answers" (the web went offline for any 502).
+        if (!svc.store.online(unit)) return unitOff(unit, "503 Service Unavailable", null)
         val hop = when {
             caller == null -> "anon"
             caller.startsWith("peer") -> "local" // a person at a wall
@@ -2415,9 +2481,19 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         // Cutting a clip's file copies what is kept: longer than any other call.
         val res = Peers.request(addr, r.method, target, if (r.method == "POST" && "action=trim" in target) 180_000 else 10_000, body,
             r.header("content-type") ?: "application/x-www-form-urlencoded", mapOf(Security.HOP to hop))
-        if (res.code < 0) return err("502 Bad Gateway", "$unit at $addr: ${res.type}")
+        if (res.code < 0) return unitOff(unit, "502 Bad Gateway", "$unit at $addr: ${res.type}")
         val type = res.type.substringBefore(';').trim()
         return Reply("${res.code} ${reason(res.code)}", res.body, type, headers = listOf("X-Polyorama-Unit" to unit))
+    }
+
+    /**
+     * Member [unit] can't be reached through the relay (web load plan WL1): `{"offline":true}` and
+     * the `X-Polyorama-Unit-Off` header, so a page shows that wall as off instead of going offline.
+     */
+    private fun unitOff(unit: String, status: String, why: String?): Reply {
+        val name = svc.store.member(unit)?.name?.ifEmpty { null } ?: unit
+        return Reply(status, Json.of("ok" to false, "offline" to true, "unit" to unit, "name" to name,
+            "error" to (why ?: "$name is off")).toByteArray(), headers = listOf("X-Polyorama-Unit-Off" to unit, "X-Polyorama-Unit" to unit))
     }
 
     /**
@@ -2487,13 +2563,17 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
 
     // ---- Events (SSE) --------------------------------------------------------------------------
 
-    private fun events(cluster: Boolean): Reply {
-        val sub = Events.subscribe(cluster) ?: return err("503 Service Unavailable", "too many event clients (${Events.MAX_CLIENTS})")
+    private fun events(cluster: Boolean, skip: Set<String> = emptySet(), only: Set<String>? = null): Reply {
+        val sub = Events.subscribe(cluster, skip, only) ?: return err("503 Service Unavailable", "too many event clients (${Events.MAX_CLIENTS})")
         return Reply("200 OK", ByteArray(0), "text/event-stream", stream = {
             try {
                 write("retry: 5000\n".toByteArray())
-                fun first(unit: String, type: String, data: String) =
+                fun first(unit: String, type: String, data: String) {
+                    // A kept `settings` is a change that already happened, not a state: replayed, the
+                    // web reloaded every settings screen on each connect (web load plan WL1).
+                    if (!sub.wants(type) || type == "settings") return
                     write(Events.frame(type, if (cluster) Events.wrap(unit, data) else data).toByteArray())
+                }
                 val me = svc.store.unitId
                 first(me, "status", Json.write(statusObj()))
                 svc.telemetry.snapshot?.let { first(me, "telemetry", Json.write(Telemetry.json(it))) }
@@ -2505,6 +2585,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                         for ((t, d) in svc.memberView.state(o.unitId)) first(o.unitId, t, d)
                     }
                 }
+                // The replay is over: what follows is a change.
+                write(Events.frame("ready", if (cluster) Events.wrap(me, "{}") else "{}").toByteArray())
                 flush()
                 while (!sub.dropped) {
                     val f = sub.q.poll(PING_S, TimeUnit.SECONDS)
@@ -3311,7 +3393,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             ?: return bad("key=${Key.values().joinToString("|") { it.name.lowercase() }}")
         val repeat = q["repeat"]?.toIntOrNull()?.coerceIn(0, 20) ?: 0
         val long = q["long"] == "1" || q["long"] == "true"
-        return pressAt(svc.cluster.view().state.target, k, repeat, long, wait = false)
+        // who pressed (lessons, SMC-PAD plan PD8): a relayed key says it (`src`), else it is the phone's
+        val input = io.github.bogdanr.polyorama.core.tutorial.Input.parse(q["src"]) ?: io.github.bogdanr.polyorama.core.tutorial.Input.PHONE
+        return pressAt(svc.cluster.view().state.target, k, repeat, long, wait = false, input = input)
     }
 
     /**
@@ -3326,15 +3410,58 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
      * remote, so its key goes to the wall the remote commands now, like the phone's. Blocking (a peer
      * call): off the key thread. Null when it went, else the failed call's status.
      */
-    fun padKey(k: Key, repeat: Int, long: Boolean): String? =
-        pressAt(svc.cluster.view().active, k, repeat, long).status.takeUnless { it.startsWith("200") }
+    fun padKey(k: Key, repeat: Int, long: Boolean,
+               input: io.github.bogdanr.polyorama.core.tutorial.Input = io.github.bogdanr.polyorama.core.tutorial.Input.PAD): String? =
+        pressAt(padWall(), k, repeat, long, input = input).status.takeUnless { it.startsWith("200") }
 
-    private fun pressAt(target: Int, k: Key, repeat: Int, long: Boolean, wait: Boolean = true): Reply {
+    /**
+     * A key from this projector's pad pressed on this wall, whatever wall the remote commands (PD9: `<` held while VMS-1 or
+     * the synth plays here: Home is this wall's). Blocking. Null when it went, else its status.
+     */
+    fun hereKey(k: Key, input: io.github.bogdanr.polyorama.core.tutorial.Input = io.github.bogdanr.polyorama.core.tutorial.Input.PAD): String? =
+        pressAt(svc.cluster.prefs.wall, k, 0, false, input = input).status.takeUnless { it.startsWith("200") }
+
+    /**
+     * Where the pad's keys go: the wall the remote commands; but while this wall is dark for a video on another one (VD1),
+     * that wall, whatever this wall's view of the remote says (owner 2026-12-04 21:45: YouTube on wall 3, p1 holding the
+     * pad and dark for it, every press lost: "It worked for a few seconds then after 1 minute break it stopped working").
+     */
+    fun padWall(): Int {
+        val active = svc.cluster.view().active
+        val video = svc.lamp.videoDarkWall
+        return if (video >= 0 && video != svc.cluster.prefs.wall) video else active
+    }
+
+    /** The unit of the wall the remote commands when that is another wall of this room; null = this one (or nobody). */
+    fun activeUnit(): String? {
+        val active = padWall()
+        if (active < 0 || active == svc.cluster.prefs.wall) return null
+        return svc.store.members().firstOrNull { it.wall == active && it.room == svc.room.myRoom() }?.unitId?.takeIf { it != svc.store.unitId }
+    }
+
+    /**
+     * A signed POST to the wall the remote commands (the pad's chip and quick menu show where its keys go, SMC-PAD plan
+     * PD2). Blocking: off the MIDI thread. Null = that wall is this one; false = it did not take it (an older build).
+     */
+    fun onWall(wall: Int, path: String): Boolean? {
+        if (wall < 0 || wall == svc.cluster.prefs.wall) return null
+        val unit = svc.store.members().firstOrNull { it.wall == wall && it.room == svc.room.myRoom() }?.unitId?.takeIf { it != svc.store.unitId }
+            ?: return null
+        return onUnit(unit, path).status.startsWith("200")
+    }
+
+    fun onActive(path: String): Boolean? {
+        val unit = activeUnit() ?: return null
+        return onUnit(unit, path).status.startsWith("200")
+    }
+
+    private fun pressAt(target: Int, k: Key, repeat: Int, long: Boolean, wait: Boolean = true,
+                        input: io.github.bogdanr.polyorama.core.tutorial.Input = io.github.bogdanr.polyorama.core.tutorial.Input.PHONE): Reply {
         val here = svc.cluster.prefs.wall
         if (target >= 0 && target != here) {
             val unit = svc.store.members().firstOrNull { it.wall == target && it.room == svc.room.myRoom() }?.unitId
             if (unit != null && unit != svc.store.unitId) {
-                val path = "/api/remote/key?key=${k.name.lowercase()}&repeat=$repeat&long=${if (long) 1 else 0}"
+                val path = "/api/remote/key?key=${k.name.lowercase()}&repeat=$repeat&long=${if (long) 1 else 0}&src=${input.id}"
                 if (!wait) {
                     keyRelay.execute {
                         val r = onUnit(unit, path)
@@ -3346,6 +3473,10 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 return if (r.status.startsWith("200")) ok("ok" to true, "key" to k.name.lowercase(), "wall" to target) else r
             }
         }
+        // the pad's help (PD8): Back closes it, OK held starts its lesson
+        if (svc.midi.helpKey(k, repeat, held = false)) return ok("ok" to true, "key" to k.name.lowercase(), "wall" to here, "help" to true)
+        // a lesson's offer takes its OK; every key is a lesson's event (SMC-PAD plan PD8)
+        if (svc.tutorialOrNull?.key(k, repeat, input) == true) return ok("ok" to true, "key" to k.name.lowercase(), "wall" to here, "lesson" to true)
         // A wall screen other than the launcher is in front (Settings, Room, Kinect, Light,
         // Music, app picker): it gets the key, not the launcher's reducer behind it.
         if (KeyBus.press(k)) return ok("ok" to true, "key" to k.name.lowercase(), "wall" to here, "screen" to "wall")
@@ -3355,6 +3486,10 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 .setPackage(svc.packageName).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             return ok("ok" to true, "key" to "home", "wall" to here, "screen" to "launcher")
         }
+        // The pad's (and a relayed DualShock's) arrows, OK, Back and play/pause go into that app, as this projector's own
+        // remote's do (SMC-PAD plan PD2). The phone's keys keep their old way (lane app-front has its own for them).
+        if (input != io.github.bogdanr.polyorama.core.tutorial.Input.PHONE && io.github.bogdanr.polyorama.agent.apps.AppKeys.press(k))
+            return ok("ok" to true, "key" to k.name.lowercase(), "wall" to here, "screen" to "app")
         svc.cluster.local(k, repeat, long)
         return ok("ok" to true, "key" to k.name.lowercase(), "wall" to here)
     }
@@ -3477,7 +3612,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
      * (`bench=<frames>`: no picture but how long each of that many frames took to draw, JSON):
      * one frame of a scene drawn offscreen in the lab (PNG), one wall alone (or wall `wall` of a
      * room of `walls` equal slices, 0-based: a scene's view from each wall; `surface=ceiling|floor`:
-     * a projector aimed there, over the middle of the room). Any moment of its
+     * a projector aimed there, over the middle of the room; `unit=<id>`: as that unit of this room
+     * shows it, its real place and view, so a whole room can be looked at from one unit). Any moment of its
      * timeline (an eruption at second 40 of its cycle), the lamp on or off, nothing on the wall
      * changes and nothing is saved. For looking at scenes from a desk (agents, the owner).
      */
@@ -3486,7 +3622,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         if (d.r18) return err("403 Forbidden", AdultGate.LOCKED)
         val params = ScenePrefs(svc).params(d).toMutableList()
         for ((k, v) in q) {
-            if (k in setOf("id", "seed", "token", "t", "w", "h", "lead", "wall", "walls", "surface", "bench")) continue
+            if (k in setOf("id", "seed", "token", "t", "w", "h", "lead", "wall", "walls", "surface", "bench", "unit")) continue
             if (d == Scenes.VMS && k in setOf("station", "note", "ms", "up", "voice", "accent", "play", "focus", "step", "rec", "motion")) continue
             if (d.dropped(k)) continue
             val i = d.index(k)
@@ -3507,14 +3643,16 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 q["w"]?.toIntOrNull() ?: 1920, q["h"]?.toIntOrNull() ?: 1080, bench.coerceIn(5, 600),
                 (q["walls"]?.toIntOrNull() ?: 1).coerceIn(1, 8).let { n -> (q["wall"]?.toIntOrNull() ?: 0).coerceIn(0, n - 1) },
                 (q["walls"]?.toIntOrNull() ?: 1).coerceIn(1, 8),
-                io.github.bogdanr.polyorama.core.room.Kind.values().firstOrNull { it.id == q["surface"] } ?: io.github.bogdanr.polyorama.core.room.Kind.WALL)
+                io.github.bogdanr.polyorama.core.room.Kind.values().firstOrNull { it.id == q["surface"] } ?: io.github.bogdanr.polyorama.core.room.Kind.WALL,
+                q["unit"])
             return b.fold({ ok(Json.write(it) + "\n") }, { err("422 Unprocessable Entity", it.message ?: "could not draw") })
         }
         val r = lab.sceneFrame(d, params, q["t"]?.toDoubleOrNull() ?: 10.0, q["seed"]?.toLongOrNull() ?: 7L,
             q["w"]?.toIntOrNull() ?: 1280, q["h"]?.toIntOrNull() ?: 720, q["lead"]?.toDoubleOrNull() ?: 0.0,
             (q["walls"]?.toIntOrNull() ?: 1).coerceIn(1, 8).let { n -> (q["wall"]?.toIntOrNull() ?: 0).coerceIn(0, n - 1) },
             (q["walls"]?.toIntOrNull() ?: 1).coerceIn(1, 8),
-            io.github.bogdanr.polyorama.core.room.Kind.values().firstOrNull { it.id == q["surface"] } ?: io.github.bogdanr.polyorama.core.room.Kind.WALL)
+            io.github.bogdanr.polyorama.core.room.Kind.values().firstOrNull { it.id == q["surface"] } ?: io.github.bogdanr.polyorama.core.room.Kind.WALL,
+            q["unit"])
         if (vms) io.github.bogdanr.polyorama.agent.vms.VmsHost.demoEnd()
         return r.fold({ Reply("200 OK", it, "image/png") }, { err("422 Unprocessable Entity", it.message ?: "could not draw") })
     }

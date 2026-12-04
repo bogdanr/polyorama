@@ -143,6 +143,7 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
         val addr = d.optString("addr")
         val unit = d.optString("unit")
         val kind = d.optString("kind")
+        if (kind == "midi" && d.optBoolean("connected")) { midi(d, projectors, reload); return }
         val by = projectors.associateBy { it.unit }
         val w = by[unit]?.wall ?: 0
         val also = d.optJSONArray("also")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
@@ -181,6 +182,136 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * A connected MIDI device (SMC-PAD plan PD6): "Show on the wall" opens Pad Live on its projector (`POST /api/midi/live`),
+     * where every pad, knob and button is drawn and its pads play; the pill shows what it sends, as on the web's row (CN8).
+     * The phone has no event stream: while the sheet is open it asks for the last message twice a second.
+     */
+    private fun midi(d: JSONObject, projectors: List<Projector>, reload: () -> Unit) {
+        val addr = d.optString("addr")
+        val unit = d.optString("unit")
+        val by = projectors.associateBy { it.unit }
+        val here = by[unit]
+        val also = d.optJSONArray("also")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
+        val having = (listOf(unit) + also).filter { by[it]?.online == true }
+        val s = Sheet(act, d.optString("name"), listOfNotNull(here?.let { "${it.wall + 1} · ${it.name}" }, act.getString(R.string.midi_connected)).joinToString(" · "))
+        val accent = T.wall(here?.wall ?: 0)
+
+        // what it sends: a pill, as on the web's row
+        val dot = K.dot(act, T.TEXT3, 10f)
+        val pill = K.text(act, act.getString(R.string.midi_wait), T.BODY, T.TEXT2, lines = 1)
+        val pillRow = K.row(act).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = K.surface(act, T.S2, 100f)
+            setPadding(T.dp(act, 16f), T.dp(act, 12f), T.dp(act, 18f), T.dp(act, 12f))
+            addView(dot, K.margins(LinearLayout.LayoutParams(T.dp(act, 10f), T.dp(act, 10f)), act, r = 12f))
+            addView(pill, K.lp(w = 0, weight = 1f))
+        }
+        s.content.addView(pillRow, K.margins(K.lp(), act, b = 16f))
+
+        // Pad Live on the wall, or not
+        val wallLine = K.text(act, act.getString(R.string.midi_wall_hint), T.CAPTION + 1f, T.TEXT2)
+        s.content.addView(wallLine, K.margins(K.lp(), act, l = 4f, b = 10f))
+        val slot = K.col(act)
+        s.content.addView(slot)
+        var live = d.optBoolean("live")
+        var layout: JSONObject? = null
+        var closed = false
+        fun showButton() {
+            slot.removeAllViews()
+            wallLine.text = act.getString(if (live) R.string.midi_on_wall else R.string.midi_wall_hint)
+            wallLine.setTextColor(if (live) T.OK else T.TEXT2)
+            slot.addView(if (live) K.button(act, act.getString(R.string.midi_close_wall), style = K.Style.OUTLINE, accent = T.TEXT) {
+                Net.post(Net.relay(unit, "/api/midi/live?open=0")) { r -> if (r == null) act.say(act.getString(R.string.midi_no_answer), alert = true) else { live = false; showButton() } }
+            } else K.button(act, act.getString(R.string.midi_show_wall), Glyph.PULSE, K.Style.FILLED, accent = accent) {
+                Net.post(Net.relay(unit, "/api/midi/live?addr=${enc(addr)}")) { r ->
+                    if (r == null || r.has("error")) act.say(r?.optString("error")?.takeIf { it.isNotEmpty() } ?: act.getString(R.string.midi_no_answer), alert = true)
+                    else { live = true; showButton(); act.say(act.getString(R.string.midi_on_wall)) }
+                }
+            })
+        }
+        showButton()
+
+        // where it is used, forgetting it: the same as any device
+        val rows = mutableListOf<View>()
+        if (d.optBoolean("roams")) for (p in projectors) {
+            if (p.online && p.bluetooth != "none" && p.unit != unit)
+                rows += K.listRow(act, act.getString(R.string.midi_use_on, "${p.wall + 1} · ${p.name}"), null, Glyph.BT, chevron = true) {
+                    Net.post(Net.relay(p.unit, "/api/bluetooth/use?addr=${enc(addr)}&unit=${enc(p.unit)}")) { r ->
+                        if (r == null || r.has("error")) act.say(r?.optString("error") ?: act.getString(R.string.midi_no_answer), alert = true)
+                        else { act.say("${d.optString("name")} → ${p.name}"); s.dismiss(); main.postDelayed(reload, 600) }
+                    }
+                }
+        }
+        if (!d.optBoolean("protected") && having.isNotEmpty()) rows += K.listRow(act, act.getString(R.string.midi_forget), null, Glyph.BT, accent = T.ALERT) {
+            var left = having.size
+            var failed: String? = null
+            for (u in having) Net.post(Net.relay(u, "/api/bluetooth/forget?addr=${enc(addr)}")) { r ->
+                if (r == null || r.has("error")) failed = r?.optString("error") ?: act.getString(R.string.midi_no_answer)
+                if (--left == 0) { if (failed != null) act.say(failed!!, alert = true) else act.say(act.getString(R.string.midi_forgotten)); s.dismiss(); reload() }
+            }
+        }
+        if (rows.isNotEmpty()) s.content.addView(K.group(act, rows), K.margins(K.lp(), act, t = 18f))
+
+        // the last message, twice a second; the wall's Pad Live and the layout every few seconds
+        var lastMs = -1L
+        var n = 0
+        val poll = object : Runnable {
+            override fun run() {
+                if (closed) return
+                if (n++ % 6 == 0) Net.get(Net.relay(unit, "/api/midi/state?addr=${enc(addr)}")) { j ->
+                    val dev = j?.optJSONArray("devices")?.optJSONObject(0) ?: return@get
+                    layout = dev.optJSONObject("layout")
+                    val now = dev.optBoolean("live")
+                    if (now != live && !closed) { live = now; showButton() }
+                }
+                Net.get(Net.relay(unit, "/api/midi/log?addr=${enc(addr)}&n=1")) { j ->
+                    val line = j?.optJSONArray("lines")?.optJSONObject(0) ?: return@get
+                    val ms = line.optLong("ms")
+                    if (ms == lastMs || closed) return@get
+                    val first = lastMs < 0
+                    lastMs = ms
+                    if (first) return@get   // what it sent before the sheet opened is not news
+                    val (text, colour) = midiLine(line, layout, accent)
+                    pill.text = text; pill.setTextColor(if (colour == T.ALERT) T.ALERT else T.TEXT)
+                    dot.background = K.oval(colour)
+                }
+                main.postDelayed(this, 500)
+            }
+        }
+        s.onDismiss = { closed = true; main.removeCallbacks(poll) }
+        main.post(poll)
+        s.show()
+    }
+
+    /** A logged message as the pill says it: "Pad 5 · 100", "Knob 3 · 64", "Play", "C4", "Unknown · B0 63 01"; and its colour. */
+    private fun midiLine(l: JSONObject, layout: JSONObject?, wall: Int): Pair<String, Int> {
+        val kind = l.optString("kind")
+        val num = l.optInt("num")
+        val value = l.optInt("value")
+        val id = l.optString("element").takeIf { it.isNotEmpty() && it != "null" }
+        val els = layout?.optJSONArray("elements")
+        val e = id?.let { want -> (0 until (els?.length() ?: 0)).map { els!!.getJSONObject(it) }.firstOrNull { it.optString("id") == want } }
+        val slot = e?.optInt("slot") ?: 0
+        val names = arrayOf("C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B")
+        fun note(n: Int) = names[n % 12] + (n / 12 - 1)
+        return when {
+            e == null && layout?.optBoolean("generic") == false && kind != "sysex" ->
+                act.getString(R.string.midi_unknown, l.optString("hex")) to T.ALERT
+            e?.optString("kind") == "pad" -> act.getString(R.string.midi_pad, slot + 1, value) to T.accent(slot / 4)   // the row's accent, as on the wall (D12)
+            e?.optString("kind") == "knob" -> act.getString(R.string.midi_knob, slot + 1, value) to wall
+            e?.optString("kind") == "button" -> when (e.optString("role")) {
+                "prev" -> act.getString(R.string.midi_b_prev); "next" -> act.getString(R.string.midi_b_next)
+                "play" -> act.getString(R.string.midi_b_play); "stop" -> act.getString(R.string.midi_b_stop)
+                "record" -> act.getString(R.string.midi_b_record); else -> e.optString("label")
+            } to wall
+            kind == "note_on" || kind == "note_off" -> note(num) to wall
+            kind == "cc" -> act.getString(R.string.midi_cc, num, value) to wall
+            kind == "bend" -> act.getString(R.string.midi_bend, (value - 8192).let { if (it > 0) "+$it" else "$it" }) to wall
+            else -> (l.optString("text").ifEmpty { kind }) to wall
         }
     }
 

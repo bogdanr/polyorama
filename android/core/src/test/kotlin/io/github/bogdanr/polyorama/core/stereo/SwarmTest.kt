@@ -124,11 +124,15 @@ class SwarmTest {
 
     @Test fun `Prism's swarm has a picture for the ceiling and the floor, its wall shapes have none`() {
         val def = Scenes.PRISM
-        val swarm = def.normalize(emptyList())
-        assertEquals("swarm", def.option(swarm, "shape"))
+        val shapes = def.settings[def.index("shape")].options
+        // Prism opens on the kelp forest (owner 2026-12-04), a wall scene
+        val first = def.normalize(emptyList())
+        assertEquals("kelp", def.option(first, "shape"))
+        assertFalse(SurfaceScenes.shows("prism", Kind.CEILING, first))
+        val swarm = first.toMutableList().also { it[def.index("shape")] = shapes.indexOf("swarm") }
         assertTrue(SurfaceScenes.shows("prism", Kind.CEILING, swarm))
         assertTrue(SurfaceScenes.shows("prism", Kind.FLOOR, swarm))
-        val globe = swarm.toMutableList().also { it[def.index("shape")] = def.settings[def.index("shape")].options.indexOf("globe") }
+        val globe = swarm.toMutableList().also { it[def.index("shape")] = shapes.indexOf("globe") }
         assertFalse(SurfaceScenes.shows("prism", Kind.CEILING, globe))
         assertTrue(SurfaceScenes.shows("prism", Kind.WALL, globe))
     }

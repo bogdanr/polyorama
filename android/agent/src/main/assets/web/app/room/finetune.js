@@ -1,5 +1,5 @@
 import { html, useState, useEffect, useRef, useCallback } from '../../vendor/preact-htm.js'
-import { api, post, on } from '../core/api.js'
+import { api, post, postTo } from '../core/api.js'
 import { Switch } from '../core/controls.js'
 import { t } from '../core/i18n.js'
 import { Seg, accentVar } from '../core/ui.js'
@@ -284,14 +284,14 @@ export function AdvTune({ adv, p, send }) {
   const S = q => [((q[0] + M) / (1 + 2 * M)), ((q[1] + M) / (1 + 2 * M))]
   const down = (e, i) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setDrag({ i, pt: pts[i] }) }
   const op = d => ({ op: 'corner', unit: p.unit_id, index: d.i, x: d.pt[0].toFixed(4), y: d.pt[1].toFixed(4) })
-  // While dragging, only that projector redraws (unsaved, one request at a time, the newest wins);
-  // letting go saves the corner once.
+  // While dragging, only that projector redraws (unsaved, one request at a time, the newest wins,
+  // straight to it when the page can reach it); letting go saves the corner once.
   const pv = useRef({ busy: false, next: null })
   const preview = async d => {
     const s = pv.current
     if (s.busy) { s.next = d; return }
     s.busy = true
-    try { await post(on(p.unit_id, '/api/room/preview'), { unit: p.unit_id, index: d.i, x: d.pt[0].toFixed(4), y: d.pt[1].toFixed(4) }) } catch (e) {}
+    try { await postTo(p.unit_id, p.addr, '/api/room/preview', { unit: p.unit_id, index: d.i, x: d.pt[0].toFixed(4), y: d.pt[1].toFixed(4) }) } catch (e) {}
     s.busy = false
     if (s.next) { const n = s.next; s.next = null; preview(n) }
   }

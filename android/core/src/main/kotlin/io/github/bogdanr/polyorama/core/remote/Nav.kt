@@ -133,8 +133,9 @@ sealed class Effect {
  *  - OK starts the focused item; Back closes the menu at once, whatever runs keeps running;
  *  - running, no menu: Left/Right = the wall to the left/right takes the remote and the menu
  *    (wall order, stops at the ends; owner 2026-11-11: arrows changing the scene was the wrong
- *    scheme; the scene changes only from the menu); alone, nothing. Up/Down = more/less energy (the same world first,
- *    never Apps), OK = the scene's settings strip, Back/Menu = the menu, focused on what runs;
+ *    scheme; the scene changes only from the menu); alone, nothing. Up/Down belong to the scene (owner 2026-12-04:
+ *    they jumped to another mood's item, a mistake): Archaeology and VMS-1 take them, elsewhere they do nothing.
+ *    OK = the scene's settings strip, Back/Menu = the menu, focused on what runs;
  *  - Home is the same everywhere and at once (owner 2026-11-14): whatever runs or is open (a scene, the ambient
  *    field, an app in front, status, the lamp, a settings strip, the wall picker) is left, on every wall, and the
  *    main menu is there, on the item that ran. Back and Menu open the menu over what runs; Home ends it.
@@ -190,6 +191,11 @@ object Nav {
             return if (clean.menu && clean.overlay == Overlay.MENU && !clean.picker && clean.strip < 0 && !clean.bar) Result(clean, changed = false) else Result(there)
         }
 
+        // The wall picker over an app (owner 2026-12-04): Up held over YouTube or Plex on the active
+        // wall shows every wall's number over what runs, with the menu closed. Left/Right pick,
+        // OK moves the remote there (its app, or its launcher, gets the keys), Back/Up cancel.
+        if (clean.picker && !clean.menu) return pickOver(clean, p, walls, writer, ::w)
+
         when (s.overlay) {
             // An app is in front on the active wall: only Home brings the launcher back, menu open.
             Overlay.EXTERNAL -> return if (p.key == Key.HOME) Result(open(clean.copy(overlay = Overlay.MENU))) else none
@@ -207,12 +213,36 @@ object Nav {
                 if (s.overlay == Overlay.SCENE && Scenes.byId(s.scene) == null) {
                     return if (p.repeat == 0) Result(open(clean.copy(overlay = Overlay.MENU))) else none
                 }
-                if (!s.menu) return running(clean, p, layout, walls, writer, ::w) { Result(open()) }
+                if (!s.menu) return running(clean, p, walls, writer, ::w) { Result(open()) }
             }
             Overlay.MENU -> {}
         }
         return menu(clean, p, layout, walls, writer, ::w, ::at, ::open)
     }
+
+    private fun pickOver(clean: UiState, p: Press, walls: List<Int>, writer: Int, w: (UiState) -> UiState): Result {
+        val none = Result(clean, changed = false)
+        if (p.repeat != 0) return none
+        val i = walls.indexOf(clean.pick).let { if (it < 0) walls.indexOf(writer).coerceAtLeast(0) else it }
+        fun pickAt(j: Int) = Result(w(clean.copy(pick = walls[j])))
+        fun close(target: Int = clean.target) = Result(w(clean.copy(picker = false, pick = -1, target = target)))
+        return when (p.key) {
+            Key.LEFT -> if (i > 0) pickAt(i - 1) else none
+            Key.RIGHT -> if (i < walls.size - 1) pickAt(i + 1) else none
+            Key.NEXT_WALL -> pickAt((i + 1) % walls.size)
+            Key.OK, Key.DOWN -> close(walls.getOrElse(i) { writer })
+            Key.BACK, Key.UP, Key.MENU -> close()
+            Key.PLAY_PAUSE, Key.HOME, Key.VOL_UP, Key.VOL_DOWN, Key.MUTE -> none
+        }
+    }
+
+    /**
+     * Open the wall picker over what runs, the menu closed (Up held over an app on the active
+     * wall). Alone, or with the picker already open, nothing changes (null).
+     */
+    fun pickOver(s: UiState, writer: Int, live: List<Int>): UiState? =
+        if (live.size < 2 || s.picker) null
+        else s.copy(rev = s.rev + 1, writer = writer, picker = true, pick = writer, menu = false, bar = false, strip = -1)
 
     private fun menu(
         clean: UiState, p: Press, layout: Layout, walls: List<Int>, writer: Int,
@@ -304,12 +334,13 @@ object Nav {
     /**
      * Keys while something runs with the menu closed. A scene's settings strip (art plan v3) keeps
      * its keys while open: Left/Right pick a setting, Up/Down change it, OK/Menu/Back close it.
-     * Closed: Left/Right = the neighbouring wall ([side]; alone: nothing), Up/Down = energy,
+     * Closed: Left/Right = the neighbouring wall ([side]; alone: nothing), Up/Down = the scene's own
+     * (Archaeology, VMS-1; nothing elsewhere: never another scene or mood, owner 2026-12-04),
      * OK = the strip (or the menu when there is none), Back/Menu/Home = the menu. A held key never
      * runs through items or walls.
      */
     private fun running(
-        s: UiState, p: Press, layout: Layout, walls: List<Int>, writer: Int,
+        s: UiState, p: Press, walls: List<Int>, writer: Int,
         w: (UiState) -> UiState, menu: () -> Result,
     ): Result {
         val none = Result(s, changed = false)
@@ -349,21 +380,29 @@ object Nav {
             Key.BACK, Key.MENU -> menu()
             Key.LEFT -> side(s, walls, writer, -1, w)
             Key.RIGHT -> side(s, walls, writer, +1, w)
-            Key.UP -> energy(s, layout, +1, w)
-            Key.DOWN -> energy(s, layout, -1, w)
+            // Reserved for what happens inside the scene (owner 2026-12-04); they used to start another mood's item.
+            // Anaglyph and ChromaDepth: the next / previous shape, round in menu order (owner the same day).
+            Key.UP, Key.DOWN -> if (def != null && def.id in Scenes.UP_DOWN_SHAPE) shape(s, def, if (p.key == Key.UP) 1 else -1, p.tMs, w) else none
             Key.PLAY_PAUSE, Key.NEXT_WALL, Key.HOME, Key.VOL_UP, Key.VOL_DOWN, Key.MUTE -> none
         }
+    }
+
+    /** Scene [def]'s `shape` [d] steps on in menu order, round from the last to the first ([Scenes.UP_DOWN_SHAPE]). */
+    private fun shape(s: UiState, def: SceneDef, d: Int, tMs: Long, w: (UiState) -> UiState): Result {
+        val i = def.index("shape")
+        if (i < 0) return Result(s, changed = false)
+        val params = def.normalize(s.params)
+        val st = def.settings[i]
+        var k = st.order.indexOf(params[i]).coerceAtLeast(0)
+        var left = st.order.size
+        do { k = Math.floorMod(k + d, st.order.size); left-- } while (left > 0 && Scenes.skipOption(def, st.key, st.options[st.order[k]], params))
+        val v = st.order[k]
+        return if (v == params[i]) Result(s, changed = false) else Result(w(paced(s, def, params.toMutableList().also { it[i] = v }, tMs)))
     }
 
     /** The usable items of mood row [page]: (index in the row, id), camera items left out without one. */
     private fun usable(layout: Layout, page: Int) =
         layout.rows[page].withIndex().filter { it.value !in layout.off }.map { it.index to it.value }
-
-    /** Start [id] at ([page], [card]); the menu remembers it as that mood's item. */
-    private fun start(s: UiState, page: Int, card: Int, id: String, w: (UiState) -> UiState) = Result(
-        w(s.copy(page = page, focus = s.focus.toMutableList().also { it[page] = card }, bar = false)),
-        Effect.Start(id),
-    )
 
     /**
      * The previous/next item of the running carousel, as (page, card, id): past the end of a mood,
@@ -386,29 +425,6 @@ object Nav {
         val i = walls.indexOf(writer)
         val to = walls.getOrNull(if (i < 0) -1 else i + d) ?: return Result(s, changed = false)
         return Result(w(s.copy(target = to)))
-    }
-
-    /**
-     * Up/Down while running: the next mood with something to run in direction [d] (+1 = more
-     * energy), never Apps: the same world's face there first, else that mood's remembered item.
-     */
-    private fun energy(s: UiState, layout: Layout, d: Int, w: (UiState) -> UiState): Result {
-        val none = Result(s, changed = false)
-        val id = runningId(s) ?: return none
-        val (page, _) = layout.find(id) ?: return none
-        val world = Catalog.face(id)?.world
-        var m = page + d
-        while (m in 0 until APPS) {
-            val row = usable(layout, m)
-            if (row.isNotEmpty()) {
-                val pick = row.firstOrNull { world != null && Catalog.face(it.second)?.world == world }
-                    ?: row.firstOrNull { it.first == s.focusOn(m) }
-                    ?: row.first()
-                return start(s, m, pick.first, pick.second, w)
-            }
-            m += d
-        }
-        return none
     }
 
     /**

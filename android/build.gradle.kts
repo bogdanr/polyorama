@@ -1,8 +1,8 @@
 plugins {
     id("com.android.application") version "8.5.2" apply false
     id("com.android.library") version "8.5.2" apply false
-    id("org.jetbrains.kotlin.android") version "1.9.24" apply false
-    id("org.jetbrains.kotlin.jvm") version "1.9.24" apply false
+    id("org.jetbrains.kotlin.android") version "2.3.21" apply false
+    id("org.jetbrains.kotlin.jvm") version "2.3.21" apply false
 }
 
 fun gitOut(vararg args: String): String? = try {
@@ -32,6 +32,40 @@ extra["hy300BuildDir"] = hy300BuildDir
 hy300BuildDir?.let { dir ->
     allprojects {
         layout.buildDirectory.set(file("$dir/${project.name}"))
+    }
+}
+
+// The `dev` build type (2026-12-04, owner: 'iterate quickly ... but also have the apps working well'): what the
+// dev host puts on the walls. Built as fast as debug (no shrinking) but not debuggable, so ART compiles it and its
+// libraries like a release: the debug build runs the boot classpath interpreted (p3, VMS-1 profiled: 38% of all CPU
+// in core-oj.jar). Libraries fall back to their release variant (optimized native code: the synth). It says it is a
+// dev build (the bool resource polyorama_dev_build, Sys.devBuild), so the updater still leaves it alone and the dev
+// endpoints answer. `hy300-build :agent:assembleDev`.
+subprojects {
+    plugins.withId("com.android.application") {
+        extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
+            // (a build that isn't debuggable runs lint's "vital" checks first: a minute, and they never stop a build here)
+            lint { checkReleaseBuilds = false }
+            defaultConfig { resValue("bool", "polyorama_dev_build", "false") }
+            buildTypes {
+                getByName("debug") { resValue("bool", "polyorama_dev_build", "true") }
+                create("dev") {
+                    initWith(getByName("debug"))
+                    isDebuggable = false
+                    isJniDebuggable = false
+                    isMinifyEnabled = false
+                    matchingFallbacks += listOf("release")
+                    resValue("bool", "polyorama_dev_build", "true")
+                }
+            }
+        }
+    }
+}
+
+// Kotlin 2 (2026-12-04): JVM 17 bytecode for every module (was each module's kotlinOptions).
+subprojects {
+    tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+        compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
     }
 }
 

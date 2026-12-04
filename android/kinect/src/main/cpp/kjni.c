@@ -36,6 +36,8 @@
 void freenect_android_set_usb_fds(int camera_fd, int motor_fd, int audio_fd);
 void freenect_android_set_mic_fd(int fd); /* HY300 PATCH, usb_libusb10.c */
 extern volatile double hy300_depth_convert_ms, hy300_video_convert_ms; /* HY300 PATCH, cameras.c */
+int freenect_android_depth_hold(freenect_device *dev);            /* HY300 PATCH (sip), cameras.c */
+int freenect_android_depth_release(freenect_device *dev, int n);
 
 static pthread_mutex_t ctl = PTHREAD_MUTEX_INITIALIZER;    /* open/close/start/stop, motor */
 static pthread_mutex_t frames = PTHREAD_MUTEX_INITIALIZER; /* view buffers + counters */
@@ -68,6 +70,27 @@ static long light_n; /* frame means pushed since the colour stream started */
 static freenect_registration kreg; /* factory depth->colour registration of the open device */
 static int kreg_ok;
 static volatile int body_hz;     /* 0 = body pipeline off */
+
+/* ---- sip (2026-12-04) ----
+ * The Kinect sends depth at a fixed 30 fps, and reading it costs the same whatever the body pipeline
+ * takes: on p3 under YouTube the :kinect process used a quarter of a core at a 5 Hz body rate, two
+ * thirds of it in the kernel's and libusb's USB work and the per-frame grid sampling. Stopping the
+ * depth stream between frames is no answer: it turns the IR projector off, and depth then wanders for
+ * minutes (nativeStart). So while [sip_hz] is set the stream keeps running on the Kinect, and the
+ * host only reads one frame each 1000 / sip_hz ms: after a frame the depth transfers are held (they
+ * park as they complete, the bus goes quiet), and shortly before the frame wanted starts SIP_XFERS of
+ * them go out again. Event thread only, except sip_hz and the stats. */
+static volatile int sip_hz;        /* 0 = read every frame */
+static int sip_held;               /* the depth transfers are held (parked as they complete) */
+static int sip_trimmed;            /* fewer transfers than the stream's in flight: give them all back at 0 */
+static double sip_due;             /* now_ms() to release at */
+static double sip_open_at;         /* when they went out, 0 = no window open */
+static double sip_lead = 6;        /* ms released before the expected frame start; grows on a miss */
+static volatile double sip_window; /* EMA ms from release to the frame */
+static volatile long sip_frames, sip_misses;
+#define SIP_XFERS 6                /* 6 x 32 packets: 24 ms of queue while sipping (the stream has 96) */
+#define SIP_FRAME_MS (1000.0 / 30)
+#define SIP_TX_MS 31.0             /* a depth frame's ~242 packets, one per 125 us microframe */
 
 typedef struct {
     uint8_t *buf;
@@ -180,6 +203,23 @@ static void depth_cb(freenect_device *d, void *data, uint32_t ts) {
     stream_count(&depth_s, t0);
     pthread_mutex_unlock(&frames);
     EMA(t_depth_cb, now_ms() - t0);
+    int hz = sip_hz;
+    if (hz > 0 && !viewer && !cal_on && !dr_on) {
+        if (sip_open_at > 0) {
+            double w = t0 - sip_open_at;
+            EMA(sip_window, w);
+            /* more than one frame time from release to the end of the frame: its start was missed */
+            if (w > SIP_FRAME_MS + SIP_TX_MS - 4) { sip_misses++; sip_lead = sip_lead + 4 > 30 ? 30 : sip_lead + 4; }
+            else if (sip_lead > 3) sip_lead -= 0.25;
+            sip_open_at = 0;
+            sip_frames++;
+        }
+        /* the frame k frames on starts ~SIP_TX_MS before it ends */
+        int k = (int)(1000.0 / hz / SIP_FRAME_MS + 0.5);
+        if (k < 1) k = 1;
+        sip_due = t0 + k * SIP_FRAME_MS - SIP_TX_MS - sip_lead;
+        if (freenect_android_depth_hold(d) >= 0) sip_held = 1;
+    }
 }
 
 static void video_cb(freenect_device *d, void *data, uint32_t ts) {
@@ -201,6 +241,29 @@ static void video_cb(freenect_device *d, void *data, uint32_t ts) {
     EMA(t_video_cb, now_ms() - t0);
 }
 
+/* Event thread: releases held depth transfers when the next frame is due (all of them when sipping
+ * stopped), and shortens the event wait to that moment. Never blocks on ctl (a stop holds it). */
+static void sip_gate(struct timeval *tv) {
+    int hz = sip_hz;
+    double w = now_ms();
+    int all = hz <= 0 || viewer || cal_on || dr_on;
+    if (!all && sip_held && w < sip_due) {
+        double us = (sip_due - w) * 1000;
+        if (us < tv->tv_usec) tv->tv_usec = (long)us;
+        return;
+    }
+    if (!all && !sip_held) return;
+    if (pthread_mutex_trylock(&ctl) != 0) { if (tv->tv_usec > 2000) tv->tv_usec = 2000; return; }
+    if (fdev && depth_on) {
+        freenect_android_depth_release(fdev, all ? 1000 : SIP_XFERS);
+        if (!all) sip_open_at = w;
+    }
+    sip_held = 0;
+    sip_trimmed = !all && fdev && depth_on;
+    if (all) sip_open_at = 0;
+    pthread_mutex_unlock(&ctl);
+}
+
 static void *ev_loop(void *arg) {
     (void)arg;
     /* Iso completions must be reaped quickly or packets are lost (13.1: nice -16). */
@@ -215,6 +278,7 @@ static void *ev_loop(void *arg) {
             w0 = w; c0 = c;
         }
         struct timeval tv = { 0, 100000 };
+        if (sip_held || sip_trimmed) sip_gate(&tv);
         int r = freenect_process_events_timeout(fctx, &tv);
         if (r < 0 && r != LIBUSB_ERROR_INTERRUPTED) {
             if (ev_errors++ < 20) logf_("process_events: %s", libusb_error_name(r));
@@ -457,6 +521,8 @@ JNIEXPORT jstring JNICALL FN(nativeStart)(JNIEnv *env, jclass cls, jboolean dept
         if (r == 0) {
             stream_alloc(&depth_s, m.width, m.height, m.bytes);
             freenect_set_depth_callback(fdev, depth_cb);
+            sip_held = sip_trimmed = 0; /* a new stream submits all its transfers */
+            sip_open_at = 0;
             r = freenect_start_depth(fdev);
         }
         depth_on = r == 0;
@@ -779,6 +845,21 @@ JNIEXPORT jint JNICALL FN(nativeCalSpotDepth)(JNIEnv *env, jclass cls, jfloatArr
 JNIEXPORT void JNICALL FN(nativeBodyRate)(JNIEnv *env, jclass cls, jint hz) {
     (void)env; (void)cls;
     body_hz = hz < 0 ? 0 : hz > 30 ? 30 : hz;
+}
+
+/* Depth read at [hz] frames a second while the stream runs on (sip above); 0 = every frame. */
+JNIEXPORT void JNICALL FN(nativeSip)(JNIEnv *env, jclass cls, jint hz) {
+    (void)env; (void)cls;
+    sip_hz = hz < 0 ? 0 : hz > 15 ? 15 : hz;
+}
+
+/* [sipHz, windowMs (release to frame, EMA), leadMs, frames, misses] */
+JNIEXPORT jdoubleArray JNICALL FN(nativeSipStats)(JNIEnv *env, jclass cls) {
+    (void)cls;
+    jdouble v[5] = { sip_hz, sip_window, sip_lead, (double)sip_frames, (double)sip_misses };
+    jdoubleArray a = (*env)->NewDoubleArray(env, 5);
+    (*env)->SetDoubleArrayRegion(env, a, 0, 5, v);
+    return a;
 }
 
 JNIEXPORT void JNICALL FN(nativeSetMount)(JNIEnv *env, jclass cls, jfloat pitch, jfloat mount) {

@@ -162,6 +162,12 @@
             android:windowSoftInputMode="adjustNothing|stateHidden"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
+        <!-- System > Help > Lessons (SMC-PAD plan PD8): start or replay a lesson on this wall. -->
+        <activity
+            android:name=".launcher.LessonsActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
         <!-- The on-wall Light menu (plan light-fixtures v3): the projector as a lamp. -->
         <activity
             android:name=".launcher.LightActivity"
@@ -196,6 +202,13 @@
         <!-- Controller Live (Controller Live plan, CL1): a game controller on the wall, live. -->
         <activity
             android:name=".launcher.ControllerActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
+        <!-- Pad Live (SMC-PAD plan PD1): a MIDI controller on the wall, live. -->
+        <activity
+            android:name=".launcher.MidiLiveActivity"
             android:exported="false"
             android:launchMode="singleTop"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />

@@ -25,8 +25,6 @@ import io.github.bogdanr.polyorama.core.stereo.Stereo
  * - "edges": the same at full light with softer and softer edges: where the copies run together.
  * - "mix": green only (it doubles most), rows a little softness ([MIX_FEATHERS]), columns the
  *   brightnesses of "bright": whether a soft edge lets a light stay brighter before its copies go.
- * - "field": green only, sharp, columns the same brightnesses, each row on a faint blue background
- *   ([FIELDS]; blue sits farthest): whether a dim far field hides the copies instead of a dim picture.
  * - "light": red, green and blue each as a sharp disc and bar at the most light the room's settings
  *   give it ([Chroma.Light]): a slider is lowered until its colour shows no copies.
  * - "left", "right", "green": one eye at a time, a line moved under a red one until they stand in
@@ -69,7 +67,6 @@ class ChromaDraw(@Suppress("unused") private val ctx: Context) : SceneDraw {
             "bright" -> bright()
             "edges" -> edges()
             "mix" -> mix()
-            "field" -> field()
             "light" -> light(Chroma.Light(
                 pc(def.option(p, "red_light"), Chroma.DEFAULT_RED_LIGHT),
                 pc(def.option(p, "green_light"), Chroma.DEFAULT_GREEN_LIGHT),
@@ -117,17 +114,6 @@ class ChromaDraw(@Suppress("unused") private val ctx: Context) : SceneDraw {
         grid { row, col, cx, cy -> glows.glow(cx, cy, GRID_DISC, MIX_FEATHERS[row], dim(GREEN, LEVELS[col])) }
         glows.draw(view)
         return glows.count
-    }
-
-    /** Page "field": green, sharp; each row on a band of blue at [FIELDS]; columns [LEVELS]. */
-    private fun field(): Int {
-        val bandH = Design.H / FIELDS.size
-        rects.begin()
-        for ((row, a) in FIELDS.withIndex()) rects.rect(0f, bandH * row, Design.W, bandH, 0f, dim(BLUE, a))
-        // MAX blending: a disc keeps its green and takes the band's faint blue, as it would in a scene
-        grid { _, col, cx, cy -> rects.disc(cx, cy, GRID_DISC, dim(GREEN, LEVELS[col])) }
-        rects.draw(view)
-        return rects.count
     }
 
     /** Page "light": a column each for red, green, blue: a sharp disc over a sharp bar, at [light]. */
@@ -195,8 +181,6 @@ class ChromaDraw(@Suppress("unused") private val ctx: Context) : SceneDraw {
 
         /** Rows of page "mix": soft edge, design px (below "edges"' merging point for green). */
         val MIX_FEATHERS = floatArrayOf(0f, 4f, 8f)
-        /** Rows of page "field": part of full blue under the discs. */
-        val FIELDS = floatArrayOf(0.05f, 0.1f, 0.2f)
 
         // page "light"
         const val LIGHT_DISC = 90f

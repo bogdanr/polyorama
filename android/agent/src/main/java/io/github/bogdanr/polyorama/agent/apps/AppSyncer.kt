@@ -254,21 +254,7 @@ class AppSyncer(private val svc: AgentService) {
     }
 
     /** The app whose screen is in front now (usage events), or null when unknown. */
-    private fun foreground(): String? {
-        val usm = svc.getSystemService(android.app.usage.UsageStatsManager::class.java) ?: return null
-        val now = System.currentTimeMillis()
-        val ev = try { usm.queryEvents(now - 24 * 3600_000L, now) } catch (_: Exception) { return null }
-        var front: String? = null
-        val e = android.app.usage.UsageEvents.Event()
-        while (ev.hasNextEvent()) {
-            ev.getNextEvent(e)
-            when (e.eventType) {
-                android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED -> front = e.packageName
-                android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED -> if (e.packageName == front) front = null
-            }
-        }
-        return front
-    }
+    private fun foreground(): String? = io.github.bogdanr.polyorama.agent.launcher.Apps.front(svc)
 
     /** Root `pm install -r` of all the parts as one app. Copies first: root's pm reads /data/local/tmp. */
     private fun install(pkg: String, files: List<File>) {

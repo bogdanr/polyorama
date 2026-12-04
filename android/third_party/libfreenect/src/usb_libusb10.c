@@ -916,6 +916,7 @@ static void LIBUSB_CALL iso_callback(struct libusb_transfer *xfer)
 				strm->cb(strm->parent->parent, buf, xfer->iso_packet_desc[i].actual_length);
 				buf += strm->len;
 			}
+			if (strm->hold) { strm->park[strm->parked++] = xfer; break; } /* HY300 PATCH (sip) */
 			int res;
 			res = libusb_submit_transfer(xfer);
 			if (res != 0) {
@@ -964,6 +965,7 @@ static void LIBUSB_CALL iso_callback(struct libusb_transfer *xfer)
 			// the transfers, eventually all of them die and then we don't get
 			// any more data from the Kinect.
 			FN_WARNING("Isochronous transfer error: %d\n", xfer->status);
+			if (strm->hold) { strm->park[strm->parked++] = xfer; break; } /* HY300 PATCH (sip) */
 			int res;
 			res = libusb_submit_transfer(xfer);
 			if (res != 0) {
@@ -1004,6 +1006,9 @@ FN_INTERNAL int fnusb_start_iso(fnusb_dev *dev, fnusb_isoc_stream *strm, fnusb_i
 	strm->xfers = (struct libusb_transfer**)malloc(sizeof(struct libusb_transfer*) * xfers);
 	strm->dead = 0;
 	strm->dead_xfers = 0;
+	strm->hold = 0; /* HY300 PATCH (sip) */
+	strm->parked = 0;
+	strm->park = (struct libusb_transfer**)malloc(sizeof(struct libusb_transfer*) * xfers);
 
 	int i;
 	uint8_t *bufp = strm->buffer;
@@ -1050,7 +1055,8 @@ FN_INTERNAL int fnusb_stop_iso(fnusb_dev *dev, fnusb_isoc_stream *strm)
 		libusb_cancel_transfer(strm->xfers[i]);
 	FN_FLOOD("fnusb_stop_iso() cancelled all transfers\n");
 
-	while (strm->dead_xfers < strm->num_xfers) {
+	/* HY300 PATCH (sip): a parked transfer is not in flight and never completes */
+	while (strm->dead_xfers + strm->parked < strm->num_xfers) {
 		FN_FLOOD("fnusb_stop_iso() dead = %d\tnum = %d\n", strm->dead_xfers, strm->num_xfers);
 		libusb_handle_events(ctx->usb.ctx);
 	}
@@ -1061,10 +1067,34 @@ FN_INTERNAL int fnusb_stop_iso(fnusb_dev *dev, fnusb_isoc_stream *strm)
 
 	free(strm->buffer);
 	free(strm->xfers);
+	free(strm->park); /* HY300 PATCH (sip) */
+	strm->park = NULL;
+	strm->parked = 0;
+	strm->hold = 0;
 
 	FN_FLOOD("fnusb_stop_iso() freed buffers and stream\n");
 	FN_FLOOD("fnusb_stop_iso() done\n");
 	return 0;
+}
+
+/* HY300 PATCH (sip): resubmits up to [n] parked transfers (stops holding); returns how many went. */
+FN_INTERNAL int fnusb_iso_release(fnusb_isoc_stream *strm, int n)
+{
+	freenect_context *ctx = strm->parent->parent->parent;
+	int sent = 0;
+	strm->hold = 0;
+	while (!strm->dead && sent < n && strm->parked > 0) {
+		struct libusb_transfer *xfer = strm->park[--strm->parked];
+		int res = libusb_submit_transfer(xfer);
+		if (res != 0) {
+			FN_ERROR("fnusb_iso_release(): failed to resubmit transfer: %s\n", libusb_error_name(res));
+			strm->dead_xfers++;
+			if (res == LIBUSB_ERROR_NO_DEVICE) strm->parent->device_dead = 1;
+			continue;
+		}
+		sent++;
+	}
+	return sent;
 }
 
 /*

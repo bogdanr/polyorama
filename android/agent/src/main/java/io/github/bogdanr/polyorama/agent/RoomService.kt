@@ -97,6 +97,7 @@ class RoomService(private val svc: AgentService) {
         thread(name = "room-keystone-sync", isDaemon = true) {
             while (running) {
                 try { syncKeystone() } catch (e: Exception) { CrashLog.caught("keystone sync", e) }
+                try { alignInFront() } catch (e: Exception) { CrashLog.caught("align in front", e) }
                 Thread.sleep(if (ProjectorKeystone.live && svc.power.interactive && !Dark.on) SYNC_LIVE_MS else SYNC_MS)
             }
         }
@@ -557,14 +558,19 @@ class RoomService(private val svc: AgentService) {
         val hw = if (keystoneOurs()) ProjectorKeystone.current() else null
         if (mapping.empty && !align && hw == null) return null
         val ksNow = keystone().ifEmpty { null }
-        val key = svc.store.doc.get(Keys.room(room)).orEmpty() + "|" + units(room) + "|" + poses(room) + "|" + ksNow + "|" + align + "|" + hw?.joinToString(",") + "|" + squared + "|" + pv?.encode()?.hashCode()
+        val key = svc.store.doc.get(Keys.room(room)).orEmpty() + "|" + units(room) + "|" + poses(room) + "|" + ksNow + "|" + align + "|" + hw?.joinToString(",") + "|" + squared + "|" + (if (pv != null) previewKey else null)
         meshCache?.let { (k, m) -> if (k == key) return m }
-        val compute = { Warp.mesh(g, mapping, svc.store.unitId, PANEL_W, PANEL_H, ksNow, force = align, projector = hw?.let(ProjectorKeystone::quad), squared = squared) }
+        val compute = {
+            val t = System.nanoTime()
+            Warp.mesh(g, mapping, svc.store.unitId, PANEL_W, PANEL_H, ksNow, force = align, projector = hw?.let(ProjectorKeystone::quad), squared = squared)
+                .also { meshNs = System.nanoTime() - t }
+        }
         // On the main thread (the launcher's render) the mesh is built in the background: it took
         // seconds there on p4 at a cold start and at each keystone change (fast start). The last
         // mesh stays on the wall meanwhile; the listeners re-render when the new one is ready.
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
-            if (meshPending != key) {
+            // A drag step being built now ([buildSteps]) brings its own redraw: no second build beside it.
+            if (meshPending != key && !building) {
                 meshPending = key
                 meshPool.execute {
                     try {
@@ -586,29 +592,116 @@ class RoomService(private val svc: AgentService) {
     private val meshPool = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "room-mesh").apply { isDaemon = true } }
 
     @Volatile private var meshCache: Pair<String, FloatArray?>? = null
+    /** How long the last mesh's own maths took (ns): the drag log tells it from the rest of [mesh]. */
+    @Volatile private var meshNs = 0L
+
+    /**
+     * The wall being aligned by hand shows the drag: the drag is drawn by our warp, which an app in front
+     * hides (owner 2026-11-28, p11 under YouTube: "doesn't work at all"). Its launcher comes forward
+     * when the alignment opens; the app it covered comes back when the alignment closes, now through
+     * the projector's new corners. Polled by the sync loop: the session also ends by running out.
+     */
+    private fun alignInFront() {
+        val room = myRoom()
+        val on = aligning(room) && setupFocus(room) == svc.store.unitId
+        if (on == alignOn) return
+        alignOn = on
+        if (on) {
+            if (HomeActivity.current != null) return
+            alignApp = io.github.bogdanr.polyorama.agent.launcher.Apps.front(svc)?.takeIf { it != svc.packageName }
+            val r = svc.catalog.closeApp("alignment")
+            AgentLog.add("room: aligning here: launcher in front${alignApp?.let { " (over $it)" } ?: ""}${r.error?.let { ": $it" } ?: ""}")
+        } else {
+            val app = alignApp ?: return
+            alignApp = null
+            // Only if nothing else took the wall meanwhile (a scene, another app).
+            if (HomeActivity.current == null) return
+            val r = svc.catalog.launchApp(app, "alignment")
+            AgentLog.add("room: alignment closed: $app back${r.error?.let { " failed: $it" } ?: ""}")
+        }
+    }
+    private var alignOn = false
+    private var alignApp: String? = null
 
     /** A corner being dragged on this unit: the room it would make, unsaved, and when (elapsedRealtime). */
     @Volatile private var preview: Pair<Long, Room>? = null
+    /** [preview]'s part of the mesh key, made once per drag step (encoding the room on every frame stalled the main thread). */
+    @Volatile private var previewKey = 0
+    /** Each drag step's cost on this wall: arrival to its mesh ready, the edit, the mesh's own maths (ms); logged when the drag rests. */
+    private val dragMs = java.util.concurrent.ConcurrentLinkedQueue<LongArray>()
 
     /**
      * `POST /api/room/preview`: while a corner is dragged, this unit alone redraws with it at once,
      * nothing saved, pushed or recorded (a full edit took ~0.6 s: the lead, the store's fsync on
      * every unit, the whole room back). Letting go sends the real `corner` edit, which lands on
-     * the same pins. Null = shown, else why not.
+     * the same pins. Null = shown, else why not. Answered as soon as the corner is checked: the mesh
+     * is built by one worker that always takes the newest step, so the phone's next step travels
+     * while this one is built (owner 2026-11-28: "the latency is too big").
      */
     fun preview(index: Int, at: Pt): String? {
+        val t0 = System.nanoTime()
         val room = myRoom()
         val g = geometry(room)
         val me = svc.store.unitId
         if (g.room.spot(me) == null) return "not in the room"
         val next = try { Advanced.moveCorner(g.room, g, me, index, at, keystone()) } catch (e: Exception) { return e.message ?: "corner" }
-        preview = android.os.SystemClock.elapsedRealtime() to next
-        for (l in listeners) try { l() } catch (_: Throwable) {}
-        // When it runs out, the saved room (with the final edit) takes over.
-        previewEnd.removeCallbacksAndMessages(null)
-        previewEnd.postDelayed({ preview = null; for (l in listeners) try { l() } catch (_: Throwable) {} }, PREVIEW_MS + 50)
+        val t1 = System.nanoTime()
+        // A newer step replaces one not yet built: only the newest is worth drawing.
+        if (stepWant.getAndSet(Step(next, t0, t1)) == null) previewPool.execute(::buildSteps)
         return null
     }
+
+    private class Step(val room: Room, val t0: Long, val t1: Long)
+    @Volatile private var building = false
+    private val stepWant = java.util.concurrent.atomic.AtomicReference<Step?>(null)
+    private val previewPool = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "room-drag").apply { isDaemon = true } }
+
+    /** The drag worker: builds the newest step's mesh, off the main thread, so the launcher's one redraw finds it ready. */
+    private fun buildSteps() {
+        while (true) {
+            val st = stepWant.getAndSet(null) ?: return
+            building = true
+            try { synchronized(previewLock) {
+                previewKey = st.room.encode().hashCode()
+                preview = android.os.SystemClock.elapsedRealtime() to st.room
+                meshNs = 0
+                val m = try { mesh() } catch (e: Exception) { AgentLog.add("room: mesh: ${e.message}"); null }
+                if (m != null) toDraw = m to st.t0
+            } } finally { building = false }
+            val t2 = System.nanoTime()
+            dragMs.add(longArrayOf((t2 - st.t0) / 1_000_000, (st.t1 - st.t0) / 1_000_000, meshNs / 1_000_000))
+            for (l in listeners) try { l() } catch (_: Throwable) {}
+            // When it runs out, the saved room (with the final edit) takes over.
+            previewEnd.removeCallbacksAndMessages(null)
+            previewEnd.postDelayed({ preview = null; for (l in listeners) try { l() } catch (_: Throwable) {} }, PREVIEW_MS + 50)
+            previewRest.removeCallbacksAndMessages(null)
+            previewRest.postDelayed(::logDrag, DRAG_REST_MS)
+        }
+    }
+
+    /** One line per drag (when it rests): how many steps reached this wall and what each cost it. */
+    private fun logDrag() {
+        val steps = generateSequence { dragMs.poll() }.toList()
+        if (steps.isEmpty()) return
+        fun med(i: Int) = steps.map { it[i] }.sorted()[steps.size / 2]
+        val drawn = generateSequence { drawnMs.poll() }.toList().sorted()
+        AgentLog.add("room: drag shown here: ${steps.size} steps built, %d ms median (the edit %d, the warp maths %d), %d ms max; drawn %d, %s".format(
+            med(0), med(1), med(2), steps.maxOf { it[0] }, drawn.size,
+            if (drawn.isEmpty()) "none" else "%d ms median, %d ms max from arrival".format(drawn[drawn.size / 2], drawn.last())))
+    }
+    private val previewLock = Any()
+    /** The last drag step's mesh and its arrival (nanoTime), until a frame draws it ([meshDrawn]). */
+    @Volatile private var toDraw: Pair<FloatArray, Long>? = null
+    private val drawnMs = java.util.concurrent.ConcurrentLinkedQueue<Long>()
+
+    /** The scene drew a frame with [mesh] (GL thread): a drag step reached the wall's light. */
+    fun meshDrawn(mesh: FloatArray?) {
+        val (m, t0) = toDraw ?: return
+        if (m !== mesh) return
+        toDraw = null
+        drawnMs.add((System.nanoTime() - t0) / 1_000_000)
+    }
+    private val previewRest = android.os.Handler(android.os.Looper.getMainLooper())
 
     private val previewEnd = android.os.Handler(android.os.Looper.getMainLooper())
 
@@ -1151,6 +1244,8 @@ class RoomService(private val svc: AgentService) {
                 Json.obj(
                     "unit_id" to u, "number" to (nums[u]?.plus(1)), "name" to members[u]?.name,
                     "online" to svc.store.online(u),
+                    // Where to reach it directly: an alignment drag goes straight there, not through the relay.
+                    "addr" to (if (u == svc.store.unitId) svc.ipv4() else svc.store.addrOf(u))?.substringBefore(':'),
                     "surface" to t.spot.surface.id, "row" to t.spot.row, "col" to t.spot.col,
                     "rotation" to t.spot.rotation, "pin_kind" to t.spot.pinKind, "pin_rotation" to t.spot.pinRotation, "width_cm" to t.spot.widthCm, "bottom_cm" to t.spot.bottomCm,
                     "detect" to detectOn(u),
@@ -1244,6 +1339,8 @@ class RoomService(private val svc: AgentService) {
         /** The DLP panel (outline widths are in its pixels). */
         /** How long a dragged corner stays shown without a newer one (the final edit lands well before). */
         private const val PREVIEW_MS = 4_000L
+        /** A drag that sent nothing for this long has rested ([logDrag]). */
+        private const val DRAG_REST_MS = 1_500L
         private const val PREF_AUTO_KS = "keystone_auto"
         private const val PREF_TILT_P0 = "keystone_tilt_p0"
         private const val PREF_TILT_R0 = "keystone_tilt_r0"

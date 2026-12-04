@@ -447,15 +447,17 @@ object Scenes {
      *
      * `page`: the pair's limits, each a grid read by row and column (pairs: which lights have depth;
      * bright: how dim before the copies go; edges: how soft before they run together; mix: green
-     * dimmer and a little soft; field: green on a faint blue background), then left and right (one
+     * dimmer and a little soft), then left and right (one
      * eye at a time: a blue line is moved under a red one until they stand in one line) and green
      * (the same with a green line), light (each light sharp at the most the pair takes; `red_light`,
-     * `green_light`, `blue_light`, percent, the room's settings). New pages go last: walls on an older build read the index. `left`, `right`, `green`:
+     * `green_light`, `blue_light`, percent, the room's settings). The pages field (green on faint
+     * blue) and lines (which lenses) were removed 2026-12-04 (owner: thin lines seen fine from 4 m).
+     * New pages go last: walls on an older build read the index. `left`, `right`, `green`:
      * what the lens does, in mm on the wall, the room's settings
      * ([io.github.bogdanr.polyorama.core.stereo.Chroma]).
      */
     val CHROMA = SceneDef("chroma", Section.EXPLORE, listOf(
-        Setting("page", listOf("pairs", "bright", "edges", "left", "right", "green", "mix", "field", "light"), default = 0),
+        Setting("page", listOf("pairs", "bright", "edges", "left", "right", "green", "mix", "light"), default = 0),
         Setting("left", CHROMA_MM, default = CHROMA_MM.indexOf("${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_LEFT}"), numeric = true),
         Setting("right", CHROMA_MM, default = CHROMA_MM.indexOf("${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_RIGHT}"), numeric = true),
         Setting("green", CHROMA_MM, default = CHROMA_MM.indexOf("${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_GREEN}"), numeric = true),
@@ -480,17 +482,19 @@ object Scenes {
         renamed = mapOf("eyes" to null, "colour" to null, "red" to null, "other" to null))
 
     /**
-     * Prism (owner 2026-11-28: "o scenă cu adevărat spectaculoasă care să pună în evidență
+     * ChromaDepth in the menu (id `prism`; owner 2026-12-04: "rename Prism to CromaDepth"). Prism (owner 2026-11-28: "o scenă cu adevărat spectaculoasă care să pună în evidență
      * capabilitatea ochelarilor"): shapes of beads turning in space for ChromaDepth glasses, each
      * bead's colour its depth, within the room's measured limits (plan 3d-glasses v1). `shape`: swarm
      * (one swarm for the whole room, flying from wall to wall, over the ceiling and the floor and
      * in and out through the walls: [io.github.bogdanr.polyorama.core.stereo.Swarm]), all (every
      * wall another shape, changing together) or one: a globe, a double helix, a ring, a galaxy, a wave;
-     * or a flight through a world in five solid layers of depth: hills, a canyon, a city at night, a
-     * coral reef ([io.github.bogdanr.polyorama.core.stereo.Layers]).
+     * or a flight through a world in five solid layers of depth: hills or a coral reef
+     * ([io.github.bogdanr.polyorama.core.stereo.Layers]), or down a city's street at night
+     * ([io.github.bogdanr.polyorama.core.stereo.City]), or drifting through a kelp forest
+     * ([io.github.bogdanr.polyorama.core.stereo.Kelp]).
      */
     val PRISM = SceneDef("prism", Section.EXPLORE, listOf(
-        Setting("shape", listOf("swarm", "all", "globe", "helix", "torus", "galaxy", "wave", "layers", "canyon", "city", "reef"), default = 0),
+        Setting("shape", listOf("swarm", "all", "globe", "helix", "torus", "galaxy", "wave", "layers", "city", "reef", "kelp"), default = 10),
     ))
 
     /**
@@ -510,6 +514,16 @@ object Scenes {
         // In the laboratory: the tour of all the mechanisms, or one of them (LabTour).
         Setting(io.github.bogdanr.polyorama.core.timemachine.LabTour.MECHANISM, io.github.bogdanr.polyorama.core.timemachine.LabTour.KEYS, default = 0),
     ), trip = io.github.bogdanr.polyorama.core.timemachine.TimeMachine.DESTINATION)
+
+    /**
+     * Scenes drawn for ChromaDepth glasses: while one plays, the wall's settings strip is drawn for
+     * the glasses too (owner 2026-12-04: "make the background of the overlay one color and the text
+     * other colors which work and make the text 3D. White only looks doubled").
+     */
+    val FOR_CHROMADEPTH = setOf("prism", "chroma")
+
+    /** Scenes whose Up/Down step through `shape` while they run (owner 2026-12-04: "up/down should change the shape in Anaglyph and CromaDepth scenes"). */
+    val UP_DOWN_SHAPE = setOf("prism", "solids")
 
     /** Scenes that start by id and are in no list yet. */
     private val unlisted = listOf(VMS, STEREO, CHROMA)

@@ -168,55 +168,116 @@ function AlignResult({ unit, tick, flat = false, byHand = false }) {
 }
 
 /**
- * Focus − / +: a tap is one step, holding repeats at the firmware's own key-repeat pace; at the end of
- * the lens's travel the repeat stops and says so. Auto focus and Refocus after moving need the
- * projector's camera (f.autofocus null = none, the H713 HY350): not shown without it.
+ * The Focus card (plan focus-v1 FX4, owner 2026-12-04: one row « − + », coarse outside, Auto focus to the right
+ * with Auto align beside it, a status line, the hint, the vendor's refocus under More).
+ * − / + are one motor step, « » ten (coarse=1); holding repeats, one request at a time, at the firmware's
+ * key-repeat pace. The motor's count is relative and resets at reboot, so it is never shown. Auto focus runs on
+ * the projector in the background: the status line follows it (GET /api/focus/auto progress) with a Stop, then
+ * says what the last run did. Without a camera (f.autofocus null, the H713 HY350) only the buttons show.
  */
 function Focus({ unit, f, toast, flat = false, align = null }) {
-  const timer = useRef(null)
+  const held = useRef(null)
+  // The button being pressed is drawn pressed (the pointer handlers prevent the browser's own :active), for
+  // at least PRESS_MS so a quick tap is seen too.
+  const [down, setDown] = useState(null)
+  const downAt = useRef(0)
+  const release = key => setTimeout(() => setDown(d => d === key ? null : d), Math.max(0, PRESS_MS - (Date.now() - downAt.current)))
   const cam = f.autofocus != null
   const [auto, setAuto] = useState(f.autofocus)
   const [afBusy, setAfBusy] = useState(false), [afTick, setAfTick] = useState(0)
   useEffect(() => setAuto(f.autofocus), [f.autofocus])
-  const step = async (dir, held) => {
-    try {
-      const r = await post(on(unit, '/api/focus?' + q({ dir, held: held ? 1 : 0 }))); if (r?.error) throw new Error(r.error)
-      // Only a running hold (or a tap) says it: the steps still on their way after the first answer stay quiet.
-      if (r?.end && (timer.current || !held)) { stop(); toast(t('pj_focus_end')) }
-    }
-    catch (e) { stop(); toast(e.message, true) }
+  const [fast, setFast] = useState(false)
+  const st = usePoll(on(unit, '/api/focus/auto') + '#' + afTick, fast || afBusy ? 700 : 10000, cam)
+  const running = !!st?.running
+  useEffect(() => setFast(running), [running])
+  // The run's end: say what it did, once.
+  const wasRunning = useRef(false)
+  useEffect(() => {
+    if (running) { wasRunning.current = true; setAfBusy(false); return }
+    if (!wasRunning.current || !st?.last) return
+    wasRunning.current = false
+    const l = st.last
+    if (l.ok) toast(l.gain_pct > 1 ? t('pj_af_done', fmt(l.gain_pct, 0) + ' %') : t('pj_af_same'))
+    else if (l.error !== 'stopped') toast(t('pj_af_failed', l.error || '?'), true)
+  }, [running, st?.last?.at])
+  const step = async (dir, coarse, isHeld) => {
+    const r = await post(on(unit, '/api/focus?' + q({ dir, held: isHeld ? 1 : 0, coarse: coarse ? 1 : 0 })))
+    if (r?.error) throw new Error(r.error)
+    return r
   }
-  const stop = () => { clearInterval(timer.current); timer.current = null }
-  const start = dir => { stop(); step(dir, false); timer.current = setInterval(() => step(dir, true), f.repeat_ms || 400) }
+  // Press and hold: one request at a time (a coarse step takes ~0.5 s), the next as soon as the last is done.
+  const start = async (dir, coarse) => {
+    const me = {}; held.current = me
+    const key = dir + (coarse ? 'c' : ''); setDown(key); downAt.current = Date.now()
+    let first = true
+    try {
+      while (held.current === me) {
+        const t0 = Date.now()
+        const r = await step(dir, coarse, !first)
+        if (r?.end) { toast(t('pj_focus_end')); break }
+        if (first) { first = false; await sleep(Math.max(0, 350 - (Date.now() - t0))); continue }
+        await sleep(Math.max(0, (f.repeat_ms || 400) - (Date.now() - t0)))
+      }
+    } catch (e) { toast(e.message, true) }
+    if (held.current === me) held.current = null
+    release(key)
+  }
+  const stop = () => { held.current = null }
   useEffect(() => stop, [])
-  const btn = (dir, label) => html`<button class="btn focusbtn" aria-label=${t('pj_focus') + ' ' + label}
-    onPointerDown=${e => { e.preventDefault(); start(dir) }} onPointerUp=${stop} onPointerLeave=${stop} onPointerCancel=${stop}
-    onKeyDown=${e => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) start(dir) }} onKeyUp=${stop}>${label}</button>`
+  const btn = (dir, coarse) => {
+    const label = t(coarse ? (dir === 'up' ? 'pj_focus_coarse_up' : 'pj_focus_coarse_down') : (dir === 'up' ? 'pj_focus_fine_up' : 'pj_focus_fine_down'))
+    return html`<button class=${'btn focusbtn' + (coarse ? ' coarse' : '') + (down === dir + (coarse ? 'c' : '') ? ' pressed' : '')} aria-pressed=${down === dir + (coarse ? 'c' : '')} aria-label=${label} title=${label} disabled=${running}
+      onPointerDown=${e => { e.preventDefault(); e.currentTarget.setPointerCapture?.(e.pointerId); start(dir, coarse) }}
+      onPointerUp=${stop} onPointerCancel=${stop} onLostPointerCapture=${stop}
+      onKeyDown=${e => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); start(dir, coarse) } }} onKeyUp=${stop}>
+      ${coarse ? html`<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d=${dir === 'up' ? 'M5 6l6 6-6 6M12 6l6 6-6 6' : 'M19 6l-6 6 6 6M12 6l-6 6 6 6'} fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+        : dir === 'up' ? '+' : '−'}</button>`
+  }
   const setAf = async v => {
     setAuto(v)
     try { const r = await post(on(unit, '/api/settings?' + q({ autofocus: v ? 'true' : 'false' }))); if (r?.error) throw new Error(r.error) }
     catch (e) { setAuto(!v); toast(e.message, true) }
   }
-  const st = usePoll(on(unit, '/api/focus/auto') + '#' + afTick, 10000, cam)
   const autoFocus = async () => {
     setAfBusy(true)
-    try { const r = await post(on(unit, '/api/focus/auto')); if (r?.error) throw new Error(r.error); toast(t('pj_af_done', fmt(r.gain_pct, 1) + ' %')) }
-    catch (e) { toast(e.message, true) } finally { setAfBusy(false); setAfTick(x => x + 1) }
+    try { const r = await post(on(unit, '/api/focus/auto')); if (r?.error) throw new Error(r.error); setAfTick(x => x + 1) }
+    catch (e) { setAfBusy(false); toast(e.message, true) }
   }
-  const last = st?.last
-  const lastText = last && !last.error && t('pj_af_last', fmt(last.end, 3), last.at ? new Date(last.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '')
-  // Room setup's flat list: two label | control rows (Focus, Refocus after moving).
-  if (flat) return html`<div class="psrow psfocus"><div class="pslabel"><span>${t('pj_focus')}</span><small>${t('pj_focus_hint')}${lastText ? ' · ' + lastText : ''}</small></div>
-      <div class="psctl">${btn('down', '−')}${btn('up', '+')}
-        ${cam && html`<button class="btn small pjaf" disabled=${afBusy || st?.running || st?.available === false} title=${st?.why_not || t('pj_af_hint')} onClick=${autoFocus}>
-          ${afBusy || st?.running ? t('pj_af_running') : t('pj_af')}</button>`}${align}</div></div>
-    ${cam && html`<div class="psrow"><div class="pslabel"><span>${t('pj_autofocus')}</span><small>${t('note_autofocus')}</small></div><${Switch} on=${auto} label=${t('pj_autofocus')} onChange=${setAf} /></div>`}`
-  return html`<div class="pjfocus">
-    <div class="row">${btn('down', '−')}${btn('up', '+')}
-      ${cam && html`<button class="btn small primary pjaf" disabled=${afBusy || st?.running || st?.available === false} title=${st?.why_not || t('pj_af_hint')} onClick=${autoFocus}>
-        ${afBusy || st?.running ? t('pj_af_running') : t('pj_af')}</button>`}${align}</div>
-    ${last && !last.error && html`<p class="muted small">${t('pj_af_last', fmt(last.end, 3), last.at ? new Date(last.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '')}</p>`}
+  const stopAf = async () => { try { await post(on(unit, '/api/focus/auto/stop')) } catch (e) { toast(e.message, true) } setAfTick(x => x + 1) }
+  return html`<div class=${'pjfocus' + (flat ? ' flat' : '')}>
+    ${flat && html`<div class="pslabel"><span>${t('pj_focus')}</span></div>`}
+    <div class="pjfocusrow">
+      <div class="focuspad" role="group" aria-label=${t('pj_focus')}>${btn('down', true)}${btn('down', false)}${btn('up', false)}${btn('up', true)}</div>
+      ${(cam || align) && html`<div class="focusauto">
+        ${cam && html`<button class="btn small primary pjaf" disabled=${afBusy || running || st?.available === false} title=${st?.why_not || t('pj_af_hint')} onClick=${autoFocus}>${t('pj_af')}</button>`}
+        ${align}</div>`}
+    </div>
+    ${cam && html`<${AfStatus} st=${st} busy=${afBusy} onStop=${stopAf} />`}
     <p class="muted small">${t('pj_focus_hint')}</p>
-    ${cam && html`<label class="pjswitch"><span>${t('pj_autofocus')}<small class="muted">${t('note_autofocus')}</small></span><${Switch} on=${auto} label=${t('pj_autofocus')} onChange=${setAf} /></label>`}
+    ${cam && html`<details class="pjmore"><summary>${t('adv_more')}</summary>
+      <label class="pjswitch"><span>${t('pj_autofocus')}<small class="muted">${t('note_autofocus')}</small></span><${Switch} on=${auto} label=${t('pj_autofocus')} onChange=${setAf} /></label>
+    </details>`}
   </div>`
+}
+
+const PRESS_MS = 180
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+
+/** The status line under the focus buttons: the run's progress with Stop, else what the last run did. */
+function AfStatus({ st, busy, onStop }) {
+  const p = st?.progress
+  if (st?.running || busy) {
+    const gain = p && p.start > 0 ? (p.best / p.start - 1) * 100 : 0
+    const text = !p || p.phase === 'start' ? t('pj_af_p_start')
+      : p.phase === 'search' ? t('pj_af_p_search', p.steps)
+      : t(p.phase === 'fine' ? 'pj_af_p_fine' : 'pj_af_p_walk', fmt(Math.max(0, gain), 0) + ' %', p.steps)
+    return html`<div class="afstatus live" role="status"><span class="afdot" aria-hidden="true"></span><span>${text}</span>
+      <button class="btn small" onClick=${onStop}>${t('pj_af_stop')}</button></div>`
+  }
+  const l = st?.last
+  if (!l || !l.at) return null
+  const when = new Date(l.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const text = l.ok ? (l.gain_pct > 1 ? t('pj_af_last_ok', when, fmt(l.gain_pct, 0) + ' %') : t('pj_af_last_same', when))
+    : l.error === 'stopped' ? t('pj_af_last_stopped', when) : t('pj_af_last_fail', when, l.error || '?')
+  return html`<div class=${'afstatus' + (l.ok ? ' ok' : ' bad')} role="status"><span>${text}</span></div>`
 }

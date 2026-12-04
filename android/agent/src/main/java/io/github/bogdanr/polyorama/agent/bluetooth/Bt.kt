@@ -1,6 +1,7 @@
 package io.github.bogdanr.polyorama.agent.bluetooth
 
 import android.annotation.SuppressLint
+import java.util.UUID
 import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothClass
@@ -34,7 +35,6 @@ import io.github.bogdanr.polyorama.core.bluetooth.BtKinds
 import io.github.bogdanr.polyorama.core.bluetooth.BtLink
 import io.github.bogdanr.polyorama.core.bluetooth.BtUse
 import io.github.bogdanr.polyorama.core.cluster.Keys
-import io.github.bogdanr.polyorama.core.bluetooth.MidiFrames
 import io.github.bogdanr.polyorama.core.mood.MiniJson
 import io.github.bogdanr.polyorama.synth.Synth
 import java.io.File
@@ -95,6 +95,14 @@ class Bt(private val svc: AgentService) {
     private val forgotten = ConcurrentHashMap<String, Known>()
 
     private companion object {
+        /** A MIDI device back within moments of dropping is opened this long after the drop (Android's MIDI service closing its old one). */
+        const val REOPEN_AFTER_DROP_MS = 3_000L
+        /** The standard Bluetooth LE MIDI service and its data characteristic. */
+        val BLE_MIDI_SERVICE: UUID = UUID.fromString("03b80e5a-ede8-4b33-a751-6ce34ec4c700")
+        val BLE_MIDI_CHAR: UUID = UUID.fromString("7772e5db-3868-4112-a1a9-f2669d106bf3")
+        /** MIDI heard over the air but not through Android's MIDI service this long = its input is dead. */
+        const val MIDI_DEAD_MS = 1_500L
+        const val MIDI_REVIVE_GAP_MS = 15_000L
         const val FORGOTTEN_MAX = 8
         const val KNOWN_RSSI = -99  // sorts after everything the scan hears
         const val HID_HOST = 4      // BluetoothProfile.HID_HOST, hidden on Android 11
@@ -132,12 +140,19 @@ class Bt(private val svc: AgentService) {
         fun onWritten(uuid: String, status: Int) {}
     }
 
-    /** Hands [addr]'s link to [user] (replacing any other); [GattUser.onReady] at once if it is up. */
+    /**
+     * Hands [addr]'s link to [user] (replacing any other); [GattUser.onReady] at once if it is up. A MIDI device's link
+     * is its watcher ([watchMidi], PD7: the SMC-PAD's lights), whose services are discovered only once someone asks.
+     */
     fun gattUse(addr: String, user: GattUser) {
         gattUsers[addr] = user
-        val g = gatt[addr]
+        val g = gatt[addr] ?: midiWatch[addr]
         if (g != null && addr in gattReady) user.onReady(g)
+        else if (g != null && g === midiWatch[addr] && addr in midiLinked) runCatching { g.discoverServices() }
     }
+
+    /** True when [addr] has a GATT link of ours to talk over (a GATT device's, or a MIDI device's watcher). */
+    fun gattLink(addr: String) = gatt.containsKey(addr) || midiWatch.containsKey(addr)
 
     fun gattRelease(addr: String, user: GattUser) { gattUsers.remove(addr, user) }
 
@@ -407,8 +422,10 @@ class Bt(private val svc: AgentService) {
     private fun classify(d: BluetoothDevice, cls: BluetoothClass?, uuids: List<String> = emptyList()): BtKind =
         BtKinds.classify((cls ?: d.bluetoothClass)?.hashCode(), uuids + d.uuids.orEmpty().map { it.toString() }, d.name)
 
-    private fun publish(what: String, vararg pairs: Pair<String, Any?>) =
+    private fun publish(what: String, vararg pairs: Pair<String, Any?>) {
+        if (Events.clients == 0) return   // nobody listens: no JSON written (MIDI keys come here for every note)
         Events.publish("bluetooth", Json.write(Json.obj(listOf("what" to what) + pairs)))
+    }
 
     private fun setState(addr: String, state: String?) {
         if (state == null) pairing.remove(addr) else pairing[addr] = state
@@ -651,6 +668,7 @@ class Bt(private val svc: AgentService) {
             }
             midi[d.address] = dev
             if (leUp(d.address)) midiLinked += d.address
+            svc.midi.attach(d.address, "ble", d.name ?: midiName(d.address))
             svc.instrument.labelSurface("midi:${d.address}",d.name.orEmpty())
             dev.openOutputPort(0)?.connect(object : MidiReceiver() {
                 override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) = onMidi(d.address, msg, offset, count)
@@ -667,6 +685,9 @@ class Bt(private val svc: AgentService) {
     private val midiAsked = ConcurrentHashMap.newKeySet<String>()
 
     private fun holdsMidi(addr: String) = known.containsKey(addr) && elsewhere(addr) == null && adapter?.isEnabled == true
+
+    /** When each MIDI device's link last dropped (elapsedRealtime): its next open waits [REOPEN_AFTER_DROP_MS] from then. */
+    private val droppedAt = ConcurrentHashMap<String, Long>()
 
     /** MIDI devices whose radio link is up now (a watcher saw it, or the MIDI open found it up). */
     private val midiLinked = ConcurrentHashMap.newKeySet<String>()
@@ -689,13 +710,55 @@ class Bt(private val svc: AgentService) {
                     if (midiWatch[addr] !== g) return@post
                     if (newState == BluetoothProfile.STATE_CONNECTED) {
                         if (midiLinked.add(addr)) { AgentLog.add("bt: MIDI ${d.name ?: addr} on"); tellWall(addr, "up") }
-                        if (!midi.containsKey(addr) && holdsMidi(addr)) openMidi(d, quiet = true)
+                        // Back within moments of dropping (p1 2026-12-04 17:38: off and on in 1 s): Android's MIDI service is
+                        // still closing its old device, and opening now got that one: the lights (our own link) worked, not a
+                        // single press came in. Give it [REOPEN_AFTER_DROP_MS] first.
+                        val wait = (droppedAt[addr] ?: 0L).let { t -> if (t == 0L) 0L else (REOPEN_AFTER_DROP_MS - (android.os.SystemClock.elapsedRealtime() - t)).coerceAtLeast(0L) }
+                        if (wait == 0L) { if (!midi.containsKey(addr) && holdsMidi(addr)) openMidi(d, quiet = true) }
+                        else h.postDelayed({ if (midiLinked.contains(addr) && !midi.containsKey(addr) && holdsMidi(addr)) openMidi(d, quiet = true) }, wait)
+                        // PD7: a user of this link (the SMC-PAD's lights) gets it once its services are known
+                        if (gattUsers.containsKey(addr)) runCatching { g.discoverServices() }
                     } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                         if (midiLinked.remove(addr)) { AgentLog.add("bt: MIDI ${d.name ?: addr} off"); tellWall(addr, "down") }
+                        if (gattReady.remove(addr)) gattUsers[addr]?.let { u -> runCatching { u.onLost() } }
+                        // The radio link is gone, so the MIDI device we opened is dead even when Android's MIDI service
+                        // doesn't drop it (p3 2026-12-04: the SMC-PAD ran flat, came back "connected" and every press went
+                        // nowhere, because [openMidi] saw the old device and never opened the new link). Let it go now:
+                        // the next "on" above opens it again.
+                        if (midi.containsKey(addr)) { AgentLog.add("bt: MIDI ${d.name ?: addr} closed with its link"); closeMidi(addr) }
+                        droppedAt[addr] = android.os.SystemClock.elapsedRealtime()
                         // Back to waiting in the background for the next time it comes on.
                         runCatching { g.connect() }
                     }
                 }
+            }
+
+            // PD7: the watcher is this device's one GATT link of ours; a GattUser (the SMC-PAD's lights on AE40)
+            // talks over it beside Android's own MIDI link, as the headband's user does over [openGatt]'s.
+            override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+                if (midiWatch[addr] !== g) return
+                if (status != BluetoothGatt.GATT_SUCCESS) { AgentLog.add("bt: MIDI ${d.name ?: addr} service discovery failed ($status)"); return }
+                gattReady += addr
+                // Hear the pad's own MIDI notifications too (only locally: Android's MIDI service already asked the device
+                // for them), to notice an input that went dead ([midiAir])
+                runCatching { g.getService(BLE_MIDI_SERVICE)?.getCharacteristic(BLE_MIDI_CHAR)?.let { c -> g.setCharacteristicNotification(c, true) } }
+                gattUsers[addr]?.let { u -> runCatching { u.onReady(g) }.onFailure { AgentLog.add("bt: gatt user: ${it.message}") } }
+            }
+
+            @Deprecated("Android 13 adds an overload with the value; this one is what Android 11 calls")
+            override fun onCharacteristicChanged(g: BluetoothGatt, c: android.bluetooth.BluetoothGattCharacteristic) {
+                if (midiWatch[addr] !== g) return
+                if (c.uuid == BLE_MIDI_CHAR) { midiAir(addr); return }
+                val v = c.value ?: return
+                gattUsers[addr]?.onChanged(c.uuid.toString(), v.copyOf())
+            }
+
+            override fun onCharacteristicWrite(g: BluetoothGatt, c: android.bluetooth.BluetoothGattCharacteristic, status: Int) {
+                if (midiWatch[addr] === g) gattUsers[addr]?.onWritten(c.uuid.toString(), status)
+            }
+
+            override fun onDescriptorWrite(g: BluetoothGatt, desc: android.bluetooth.BluetoothGattDescriptor, status: Int) {
+                if (midiWatch[addr] === g) gattUsers[addr]?.onWritten(desc.uuid.toString(), status)
             }
         }
         val g = runCatching { d.connectGatt(svc, true, cb, BluetoothDevice.TRANSPORT_LE) }.getOrNull()
@@ -703,14 +766,59 @@ class Bt(private val svc: AgentService) {
         midiWatch[addr] = g
     }
 
+    /** When MIDI last came in through Android's MIDI service, per device (elapsedRealtime). */
+    private val midiHeardAt = ConcurrentHashMap<String, Long>()
+    /** When a dead input was last reopened, per device. */
+    private val midiRevivedAt = ConcurrentHashMap<String, Long>()
+    private val midiAirCheck = ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * The pad sent MIDI over the air (our watcher heard the notification). If Android's MIDI service hands us nothing of
+     * it within [MIDI_DEAD_MS], its input is dead: close it and open it again (owner 2026-12-04 19:46, p1: after the
+     * agent was reinstalled with the pad on, the lights worked and not one press came in until the pad was switched
+     * off and on).
+     */
+    private fun midiAir(addr: String) {
+        val at = android.os.SystemClock.elapsedRealtime()
+        if (!midi.containsKey(addr) || !midiAirCheck.add(addr)) return
+        h.postDelayed({
+            midiAirCheck.remove(addr)
+            val heard = midiHeardAt[addr] ?: 0L
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (heard >= at - 50 || !midi.containsKey(addr)) return@postDelayed
+            if (now - (midiRevivedAt[addr] ?: 0L) < MIDI_REVIVE_GAP_MS) return@postDelayed
+            midiRevivedAt[addr] = now
+            val bd = adapter?.getRemoteDevice(addr) ?: return@postDelayed
+            AgentLog.add("bt: MIDI ${bd.name ?: addr} sends but nothing comes in: opening it again")
+            closeMidi(addr)
+            h.postDelayed({ if (midiLinked.contains(addr) && !midi.containsKey(addr) && holdsMidi(addr)) openMidi(bd, quiet = true) }, REOPEN_AFTER_DROP_MS)
+        }, MIDI_DEAD_MS)
+    }
+
     private fun unwatchMidi(addr: String) {
         midiWatch.remove(addr)?.let { g -> runCatching { g.disconnect(); g.close() } }
         midiLinked -= addr
+        if (gattReady.remove(addr)) gattUsers[addr]?.let { u -> runCatching { u.onLost() } }
+    }
+
+    /** Input ports (to the device) opened for [sendMidi], one per MIDI device held here. */
+    private val midiIn = ConcurrentHashMap<String, android.media.midi.MidiInputPort>()
+
+    /**
+     * MIDI bytes to a Bluetooth MIDI device we hold (its input port, opened on first use): the SMC-PAD's buttons are
+     * lit by their own message sent back, as most pads do (owner 2026-12-04: Play, Pause, Rec lit in the synth). False
+     * when the device isn't open here.
+     */
+    fun sendMidi(addr: String, bytes: ByteArray): Boolean {
+        val dev = midi[addr] ?: return false
+        val port = midiIn[addr] ?: (runCatching { dev.openInputPort(0) }.getOrNull() ?: return false).also { midiIn[addr] = it }
+        return runCatching { port.send(bytes, 0, bytes.size); true }.getOrElse { midiIn.remove(addr); false }
     }
 
     private fun closeMidi(addr: String) {
+        midiIn.remove(addr)?.let { runCatching { it.close() } }
         svc.instrument.disconnect("midi:$addr")
-        framers.remove(addr)
+        svc.midi.detach(addr)
         midi.remove(addr)?.let { try { it.close() } catch (_: Exception) {} }
     }
 
@@ -725,6 +833,13 @@ class Bt(private val svc: AgentService) {
             val addr = bd.address
             if (midi[addr]?.info?.id != info.id) return
             closeMidi(addr)
+            // The device we hold was removed while the radio link is up (an old one going, after a quick off-and-on):
+            // open it again, or every press goes nowhere until the next off.
+            if (midiLinked.contains(addr)) {
+                AgentLog.add("bt: MIDI ${bd.name ?: addr} removed while its link is up: opening it again")
+                h.postDelayed({ if (midiLinked.contains(addr) && !midi.containsKey(addr) && holdsMidi(addr)) openMidi(bd, quiet = true) }, REOPEN_AFTER_DROP_MS)
+                return
+            }
             publish("state", "addr" to addr, "state" to pairing[addr], "device" to deviceJson(addr, a2dpBonded(addr)))
             // Android 14 lists a switched-off keyboard while it tries, then drops it 30 s later: only a
             // link that was up is news (p4 told the wall "SMC-PAD disconnected" every minute, 2026-11-02).
@@ -735,49 +850,54 @@ class Bt(private val svc: AgentService) {
     }
 
     /**
-     * MIDI bytes from a keyboard or pad (one call per BLE packet: several messages, running status).
-     * While a test runs they play the synth, and playing keeps the test going: it ends a minute after
-     * the last message. Notes and knobs are echoed to the UI.
+     * MIDI bytes from a keyboard or pad (one call per BLE packet: several messages, running status). They go to the
+     * MIDI hub (SMC-PAD plan PD0), which frames them and routes each message: Pad Live, a surface, or today's paths
+     * (VMS-1, the Experimental synth, then [midiTest]). The hub calls [midiSeen] for each message.
      */
     private fun onMidi(addr: String, msg: ByteArray, off: Int, count: Int) {
         // BT0: the first packets per run in logcat (tag hy300bt), to see what an odd device sends.
+        midiHeardAt[addr] = android.os.SystemClock.elapsedRealtime()
         if (rawLogged++ < 200) android.util.Log.d("hy300bt", "midi $addr " + (off until off + count).joinToString(" ") { "%02x".format(msg[it]) })
-        val framer = framers.getOrPut(addr) { MidiFrames(transport=true) }
-        synchronized(framer) { feedFramer(addr, framer, msg, off, count) }
+        svc.midi.feed(addr, "ble", msg, off, count)
     }
 
-    private fun feedFramer(addr: String, framer: MidiFrames, msg: ByteArray, off: Int, count: Int) {
-        framer.feed(msg, off, count) { st, d1, d2 ->
-            val now = System.currentTimeMillis()
-            if(svc.instrument.needsSurfaceLabel("midi:$addr"))runCatching {
-                // A projector the keyboard was moved to may not know its name yet: the room's name then.
-                svc.instrument.labelSurface("midi:$addr",adapter?.getRemoteDevice(addr)?.name
-                    ?: known[addr]?.let { it.nick.ifEmpty { it.name } }.orEmpty())
+    /** A MIDI device's name for profiles and the instruments: its own, else the room's name for it. */
+    fun midiName(addr: String): String = runCatching {
+        // A projector the keyboard was moved to may not know its name yet: the room's name then.
+        adapter?.getRemoteDevice(addr)?.name ?: known[addr]?.let { it.nick.ifEmpty { it.name } }.orEmpty()
+    }.getOrDefault("")
+
+    /**
+     * While a test runs, a message nothing else took plays the synth, and playing keeps the test going: it ends a
+     * minute after the last message. True = played.
+     */
+    fun midiTest(st: Int, d1: Int, d2: Int): Boolean {
+        val now = System.currentTimeMillis()
+        if (st >= 0xf0 || now >= midiToSynthUntil) return false
+        midiToSynthUntil = now + 60_000
+        holdSynth(60_000)
+        val one = byteArrayOf(st.toByte(), d1.toByte(), d2.toByte())  // per call: two keyboards, two threads
+        Synth.midiIn(one, 0, if ((st and 0xF0) == 0xC0 || (st and 0xF0) == 0xD0) 2 else 3)
+        return true
+    }
+
+    /** Notes and knobs are echoed to the UI (CN8's pill in Connections): `bluetooth` key/ctl events. */
+    fun midiSeen(addr: String, st: Int, d1: Int, d2: Int) {
+        val now = System.currentTimeMillis()
+        when (st and 0xF0) {
+            0x90 -> if (d2 > 0) {
+                lastNote = addr to d1
+                lastNoteMs = now
+                publish("key", "addr" to addr, "note" to d1, "ch" to (st and 0x0F) + 1)
             }
-            // VMS-1 on this wall takes the keyboard while its picture is up (plan VMS-1 v1).
-            val instrumentHandled = io.github.bogdanr.polyorama.agent.vms.VmsHost.midi(st, d1, d2) || svc.instrument.midi("midi:$addr", st, d1, d2)
-            if (!instrumentHandled && st<0xf0 && now < midiToSynthUntil) {
-                midiToSynthUntil = now + 60_000
-                holdSynth(60_000)
-                val one = byteArrayOf(st.toByte(), d1.toByte(), d2.toByte())  // per call: two keyboards, two threads
-                Synth.midiIn(one, 0, if ((st and 0xF0) == 0xC0 || (st and 0xF0) == 0xD0) 2 else 3)
-            }
-            when (st and 0xF0) {
-                0x90 -> if (d2 > 0) {
-                    lastNote = addr to d1
-                    lastNoteMs = now
-                    publish("key", "addr" to addr, "note" to d1, "ch" to (st and 0x0F) + 1)
-                }
-                // Knobs and faders: at most ~12 events a second per device, the last value wins.
-                0xB0, 0xE0 -> if (now - (ctlMs[addr] ?: 0L) >= 80) {
-                    ctlMs[addr] = now
-                    publish("ctl", "addr" to addr, "cc" to (if ((st and 0xF0) == 0xE0) -1 else d1),
-                        "value" to d2)
-                }
+            // Knobs and faders: at most ~12 events a second per device, the last value wins.
+            0xB0, 0xE0 -> if (st < 0xF0 && now - (ctlMs[addr] ?: 0L) >= 80) {
+                ctlMs[addr] = now
+                publish("ctl", "addr" to addr, "cc" to (if ((st and 0xF0) == 0xE0) -1 else d1),
+                    "value" to d2)
             }
         }
     }
-    private val framers = ConcurrentHashMap<String, MidiFrames>()
     private val ctlMs = ConcurrentHashMap<String, Long>()
     @Volatile private var rawLogged = 0
 
@@ -895,10 +1015,11 @@ class Bt(private val svc: AgentService) {
                 chime()
                 ok(Json.obj("test" to "chime", "audio_out" to audioOut()))
             }
+            // A keyboard or pad: Pad Live on this wall (SMC-PAD plan PD1), where it plays the test drums. The web's and the
+            // phone's "Play sounds" land here too, so "keys" stays the answer they know.
             BtKind.MIDI -> {
-                holdSynth(60_000)
-                midiToSynthUntil = System.currentTimeMillis() + 60_000
-                ok(Json.obj("test" to "keys", "s" to 60))
+                io.github.bogdanr.polyorama.agent.launcher.MidiLiveActivity.open(svc, addr)
+                ok(Json.obj("test" to "keys", "s" to 60, "live" to true))
             }
             // A pad: Controller Live on this wall (the web's and the phone's Test land here too).
             BtKind.GAMEPAD -> {

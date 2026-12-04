@@ -48,6 +48,13 @@ object KinectNative {
     @JvmStatic external fun nativeFrameNv12(kind: Int, step: Int, out: ByteArray): Int
 
     @JvmStatic external fun nativeBodyRate(hz: Int)
+    /**
+     * Depth read at [hz] frames a second while the stream (and the IR projector) runs on; 0 = every frame
+     * (kjni.c sip). Ignored while a viewer, a calibration capture or the depth recorder needs every frame.
+     */
+    @JvmStatic external fun nativeSip(hz: Int)
+    /** [sipHz, windowMs (release to frame, EMA), leadMs, frames, misses] */
+    @JvmStatic external fun nativeSipStats(): DoubleArray
     @JvmStatic external fun nativeSetMount(pitchDeg: Float, mountH: Float)
     /** Camera roll, deg (0 = level, 180 = upside down); body tracking v2 1.1. */
     @JvmStatic external fun nativeSetRoll(rollDeg: Float)

@@ -4,7 +4,7 @@ import { t, has } from '../core/i18n.js'
 import { Icon, Dialog } from '../core/ui.js'
 import { readView, saveView } from '../core/context.js'
 import { optLabel } from '../play/show.js'
-import { optList } from './art.js'
+import { optList, useNames } from '../core/names.js'
 import { useAdult, R18, R18Toggle } from '../core/adult.js'
 
 export const CATEGORIES = [
@@ -12,6 +12,8 @@ export const CATEGORIES = [
   ['art', 'EASEL', 'art_title_page'], ['photos', 'FRAME', 'photos_title'], ['stories', 'SPARK', 'ux_stories'],
   ['games', 'PONG', 'web_games_title'], ['light', 'SUN', 'light_title'], ['shows', 'CLOCK', 'ux_shows'], ['apps', 'APP', 'ux_apps'],
 ]
+/** Library items with a How to play page (SMC-PAD plan PD8). */
+const HELP = { vms: 'vms', instrument: 'synth' }
 const categoryLabel = i => ({ scene: 'ux_scenes', ambient: 'ux_scenes', game: 'web_games_title', art: 'art_title_page', photos: 'photos_title', visual: 'scene_music', video: 'card_video', story: 'ux_stories', show: 'ux_shows', instrument: 'instrument_library' }[i.kind] || 'ux_scenes')
 const itemKind = i => ['pong', 'fight', 'paint'].includes(i.id) ? 'game' : i.kind
 const playable = i => !['system', 'add_app'].includes(i.id) && ['scene', 'ambient', 'game', 'instrument'].includes(itemKind(i))
@@ -111,6 +113,7 @@ export function Library({ category, actions, roomId, roomName, unit, toast, quer
 }
 
 function ItemDetails({ item, actions, roomName, busy, run, onClose, toast }) {
+  useNames()
   const a = actions?.actions?.find(a => a.id === 'scene.' + item.id)
   const [values, setValues] = useState(Object.fromEntries((item.settings || []).map(s => [s.key, s.value])))
   const [applying, setApplying] = useState(false)
@@ -131,6 +134,7 @@ function ItemDetails({ item, actions, roomName, busy, run, onClose, toast }) {
     })}</div>
     ${item.kind === 'scene' && html`<${R18Toggle} k=${'scene:' + item.id} on=${item.r18} toast=${toast} />`}
     ${item.detailPath && html`<a class="btn" href=${'#/' + item.detailPath}>${t('ux_options')} ›</a>`}
+    ${HELP[item.id] && html`<a class="btn helplink" href=${'#/library/help?topic=' + HELP[item.id]}>${t('help_lesson_link')} ›</a>`}
     <div class="row end">${item.running && item.settings?.length > 0 && html`<button class="btn applyitem" disabled=${applying || busy} onClick=${apply}>${t('ux_apply_live')}</button>`}<button class="btn" onClick=${onClose}>${t('ux_close')}</button>
       <button class="btn primary" disabled=${item.off || busy} onClick=${() => run(values)}>${t(itemPath(item) && !item.playRequest ? 'ux_options' : 'ux_play')}</button></div>
   </${Dialog}>`

@@ -1,10 +1,8 @@
 import { html, render, useState, useEffect, useRef, useCallback } from '../../vendor/preact-htm.js'
-import { SELF, api, on, post, q, summarize } from '../core/api.js'
-import { checked } from '../play/media.js'
+import { SELF, api, on, post, q, summarize, isUnitOff, checked } from '../core/api.js'
 import { MinutesField, SaveMark, Sec, SettingCard, Slider, Stepper, Switch, TextField, useSave } from '../core/controls.js'
 import { has, t } from '../core/i18n.js'
-import { Icon, Seg, accentVar, fmt } from '../core/ui.js'
-import { tempOf } from './status.js'
+import { Icon, Seg, accentVar, fmt, tempOf } from '../core/ui.js'
 import { AdultPinCard, AdultNightCard } from '../core/adult.js'
 
 /** Rooms: add, rename and delete (empty) rooms. Lives here in Settings, not on the Room Setup page. */
@@ -414,13 +412,33 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
   const [find, setFind] = useState('')
   const [own, setOwn] = useState(null)   // this page's unit: cluster values
   const [sel, setSel] = useState(null)   // the selected projector
+  // This wall's answer serves both when the page shows this wall (it was fetched twice, 64 KB each);
+  // a wall that is off is not asked (it reads "off" below, not as an error).
+  const shownRef = useRef(null)   // the setting keys this page shows
+  const self = !unit || unit === SELF
+  const off = !self && isUnitOff(unit)
   const load = useCallback(async () => {
-    const [o, s] = await Promise.all([api('/api/settings').catch(() => null), api(on(unit, '/api/settings')).catch(e => { toast(e.message, true); return null })])
-    setOwn(o); setSel(s)
+    const [o, s] = await Promise.all([api('/api/settings').catch(() => null),
+      self || isUnitOff(unit) ? null : api(on(unit, '/api/settings')).catch(e => { if (!e.unitOff) toast(e.message, true); return null })])
+    setOwn(o); setSel(self ? o : s)
   }, [unit])
   useEffect(() => { setSel(null); load() }, [unit])
-  // Settings changed anywhere (event from any wall): reload quietly.
-  useEffect(() => { const f = () => load(); addEventListener('polyorama-settings', f); addEventListener('polyorama-adult', f); return () => { removeEventListener('polyorama-settings', f); removeEventListener('polyorama-adult', f) } }, [load])
+  // Settings changed (event from any wall): reload quietly, once for a burst, and only for a change
+  // that shows here (a shared setting, or one of the wall this page is about).
+  useEffect(() => {
+    let id = 0
+    const later = () => { clearTimeout(id); id = setTimeout(load, 500) }
+    const f = e => {
+      const d = e.detail
+      if (d && d.scope !== 'cluster' && d.unit !== (unit || SELF) && d.unit !== SELF) return
+      // Only a key this page shows (a volume knob turning sent a few a second: 64 KB each time).
+      const keys = (d?.keys || []).map(k => k.replace(/^override\./, ''))
+      if (keys.length && shownRef.current && !keys.some(k => shownRef.current.has(k))) return
+      later()
+    }
+    addEventListener('polyorama-settings', f); addEventListener('polyorama-adult', later)
+    return () => { clearTimeout(id); removeEventListener('polyorama-settings', f); removeEventListener('polyorama-adult', later) }
+  }, [load])
 
   const walls = (cluster?.walls || []).slice().sort((a, b) => (a.wall ?? 99) - (b.wall ?? 99))
   const wall = walls.find(w => w.unit_id === unit)
@@ -450,6 +468,7 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
   // phone, the web and the wall's own Settings all show the same tree.
   const tree = (own?.tree || []).filter(c => !categories || categories.includes(c.id)).map(c => ({ ...c, sections: c.sections.filter(s => only ? only.includes(s.id) : !skip.includes(s.id)) })).filter(c => c.sections.length)
   const tools = own?.tools || []
+  shownRef.current = own ? new Set(tree.flatMap(c => c.sections.flatMap(s => s.rows.map(r => r.id))).concat(['keystone', 'auto_keystone'])) : null
   const CAT_ICON = { room: 'ROOM', projectors: 'POWER', cameras: 'KINECT', connection: 'GLOBE', system: 'GEAR' }
   const accent = accentVar(wallNum)
   const soc = tempOf(tele)
@@ -524,6 +543,7 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
   return html`
     ${!embedded && title && html`<div class="top"><h1>${title}</h1></div>`}
 
+    ${off && html`<p class="muted unitoff" role="status">${t('web_unit_is_off', wallName)}</p>`}
     ${!only && html`<label class="searchfield"><span class="sr-only">${t('ux_tools_search')}</span><input type="search" placeholder=${t('ux_tools_search')} value=${find} onInput=${e => setFind(e.target.value)} /></label>`}
     ${!own ? html`<p class="muted">${t('ux_loading')}</p>` : tree.map(c => html`
       ${!only && html`<${Sec} icon=${CAT_ICON[c.id] || 'GEAR'} title=${c.label} />`}

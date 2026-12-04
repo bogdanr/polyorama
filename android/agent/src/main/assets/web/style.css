@@ -1264,7 +1264,6 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 .pjstate { color: var(--dim); font-size: 13px; }
 .pjsize { font-size: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pjcompare { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.pjfocus .pjaf { margin-left: auto; min-height: 44px; }
 .pjswitch { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; }
 .pjswitch small { display: block; font-size: 11px; line-height: 1.4; margin-top: 2px; }
 .pjimu { display: flex; gap: 14px; align-items: center; }
@@ -1293,9 +1292,38 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 .devstorage h2 { font-size: 16px; text-transform: none; letter-spacing: 0; margin: 0 0 12px; }
 .devstoragegrid { display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
 .devstoragecard h3 { margin: 0 0 10px; font-size: 14px; }
-.pjfocus { display: flex; flex-direction: column; gap: 8px; }
-.pjfocus .row { display: flex; align-items: center; gap: 10px; }
-.pjfocus .focusbtn { min-width: 48px; font-size: 22px; touch-action: none; user-select: none; }
+/* Focus card (plan focus-v1 FX4): « − + » as one pad, Auto focus + Auto align to the right, status, hint, More. */
+.pjfocus { display: flex; flex-direction: column; gap: 10px; }
+.pjfocus.flat { padding: 6px 0; }
+/* The pad and the two auto buttons are one block, as wide as its widest row; the buttons share it equally. */
+.pjfocusrow { display: inline-grid; grid-template-columns: minmax(0, 1fr); gap: 10px; max-width: 100%; }
+.focuspad { display: flex; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.focuspad .focusbtn { flex: 1 1 0; min-width: 52px; min-height: 48px; padding: 0 12px; border: 0; border-radius: 0; font-size: 24px; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none; }
+.focuspad .focusbtn + .focusbtn { border-left: 1px solid var(--line); }
+.focuspad .focusbtn.coarse { color: var(--dim); background: var(--surface); }
+.focuspad .focusbtn { transition: background-color .08s, color .08s; }
+.focuspad .focusbtn > svg { transition: transform .08s; }
+.focuspad .focusbtn.pressed:not(:disabled), .focuspad .focusbtn:active:not(:disabled) { background: var(--a0); color: #111; box-shadow: inset 0 2px 6px #0006; }
+.focuspad .focusbtn.pressed:not(:disabled) > svg, .focuspad .focusbtn:active:not(:disabled) > svg { transform: scale(.88); }
+@media (hover: hover) { .focuspad .focusbtn:hover:not(:disabled):not(.pressed) { background: var(--surface-2, #ffffff10); color: var(--text); } }
+@media (prefers-reduced-motion: reduce) { .focuspad .focusbtn, .focuspad .focusbtn > svg { transition: none; } }
+.focuspad .focusbtn:disabled { opacity: .45; }
+.focusauto { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.focusauto > .pjaf, .focusauto > .pjalign, .focusauto .pjalign .btn { width: 100%; min-height: 48px; justify-content: center; white-space: nowrap; }
+.focusauto .pjalign { align-items: stretch; }
+.focusauto > .pjaf { font-size: 14px; padding: 0 14px; }
+.afstatus { display: flex; align-items: center; gap: 10px; min-height: 32px; font-size: 13px; color: var(--dim); }
+.afstatus.ok span { color: var(--text); }
+.afstatus.bad span { color: var(--warn, #e8a33d); }
+.afstatus.live span { color: var(--text); }
+.afstatus .btn { margin-left: auto; }
+.afdot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; animation: afpulse 1s ease-in-out infinite; }
+@keyframes afpulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .afdot { animation: none; } }
+.pjfocus > p.small { margin: 0; }
+.pjmore summary { cursor: pointer; font-size: 13px; color: var(--dim); padding: 4px 0; }
+.pjmore[open] summary { margin-bottom: 6px; }
 /* One selected projector across arrangement, physical plan and picture adjustment. */
 .setupworkspace { max-width:1440px; margin:auto; }.setupgrid { display:grid; grid-template-columns:220px minmax(0,1fr); gap:24px; align-items:start; }.setupprojectors { position:sticky; top:76px; display:flex; flex-direction:column; gap:9px; }.setupprojector { display:flex; gap:12px; align-items:flex-start; text-align:left; padding:15px 12px; border:1px solid var(--line); border-radius:13px; background:var(--surface); color:var(--text); min-width:0; }.setupprojector.on { border-color:var(--a0); background:linear-gradient(100deg,#25434a40,transparent),var(--surface); }.setupprojector .devicenumber { flex-shrink:0; }.setupprojector strong { display:block; font-size:14px; overflow-wrap:anywhere; }.setupprojector small { display:block; color:var(--dim); font-size:11px; line-height:1.6; margin-top:4px; }.setupmain { min-width:0; }.setupidentity { border:1px solid var(--line); background:var(--surface); border-radius:17px; padding:16px 18px; margin-bottom:16px; }.setupidentity .mediaheading { margin:0 0 12px; }.setuplive { margin:2px 0 12px; }.setupidentity h2 { margin:0; text-transform:none; letter-spacing:0; color:var(--text); font-size:23px; }.setupname { display:flex; gap:9px; align-items:flex-end; flex-wrap:wrap; }.setupname .f { flex:1; min-width:145px; margin:0; }.setupname .f:last-child { flex:0 1 170px; }.setupworkspace input,.setupworkspace select,.checkprocedure select { min-height:44px; border:1px solid var(--line); border-radius:9px; background:var(--bg); padding:9px 12px; color:var(--text); max-width:100%; }.setupworkspace .f input,.setupworkspace .f select { width:100%; margin-top:7px; }.setupname>.btn { min-height:44px; }.setupplacement { margin:20px 0 12px; }.setupplacement .roomsel { display:flex; align-items:flex-end; gap:12px; flex-wrap:wrap; padding:18px; border-radius:13px; }.setupplacement .roomwho,.setupplacement .roomnum { display:none; }.setupplacement .f { flex:1; min-width:190px; margin:0; }.setuporder { display:flex; gap:4px; }.setuporder .btn { min-height:44px; min-width:40px; }.setupmapheading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:20px 0 12px; }.setupmapheading h3 { text-transform:none; color:var(--text); font-size:14px; letter-spacing:0; margin:0; }.setupmap .roomboard { border-radius:16px; overflow:hidden; }.setupalert { border:1px solid #b7955960; padding:15px; margin:15px 0; border-radius:12px; background:#b7955910; color:var(--text); }.setupalert p { margin:0 0 10px; }.setuprooms { border:1px solid var(--line); border-radius:15px; padding:20px; margin-bottom:20px; }.setuprooms h2 { font-size:18px; text-transform:none; }.setuprooms .row { margin:12px 0; flex-wrap:wrap; }.setupphysical .plannerwrap { height:75vh; min-height:600px; margin-top:16px; }.setupphysical .plannerframe { width:100%; height:100%; border:1px solid var(--line); border-radius:13px; }.setupworkspace .tuningbanner { flex-wrap:wrap; margin:16px 0; }.setupworkspace .tuningbanner .row { flex-wrap:wrap; gap:8px; }.tuningworkspace.embedded>.top,.tuningworkspace.embedded>.tuningbanner { display:none; }.setupmain>.seg { flex-wrap:wrap; }.setupmain .projcalib { margin-top:16px; }.setupmain .projcalib h2 { text-transform:none; font-size:20px; color:var(--text); }.checktasks { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }.checktask { text-align:left; padding:24px; background:var(--surface); color:var(--text); border:1px solid var(--line); border-radius:17px; }.checktask.on { border-color:var(--a0); }.checktask h2 { font-size:20px; text-transform:none; letter-spacing:0; color:var(--text); margin:15px 0 10px; }.checktask p { color:var(--dim); font-size:13px; line-height:1.6; }.checktask>span:last-child { display:block; font-size:12px; color:var(--a0); margin-top:18px; }.checkprocedure { padding:24px; border:1px solid var(--line); border-radius:16px; margin:24px 0; }.checkprocedure .mediaheading { margin-top:0; }.checkprocedure>.f { max-width:360px; }.checkprocedure .row { flex-wrap:wrap; gap:12px; margin:16px 0; }
 @media(max-width:1000px) { .setupgrid { grid-template-columns:180px minmax(0,1fr); gap:16px; }.setupidentity { padding:16px; } }
@@ -1382,7 +1410,6 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 .pshint { margin: 0 0 8px; font-size: 12px; color: var(--dim); line-height: 1.4; }
 .psalign .pjalign { align-items: flex-end; }
 .psalign .pjcompare { padding: 4px 0; }
-.psfocus .pjfocus { align-items: flex-end; max-width: 360px; }
 .psbody .pq { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 4px 32px; margin: 4px 0; }
 .psbody .pqrow { min-height: 44px; }
 .psbody .pq input[type=range] { accent-color: var(--accent); }
@@ -1393,7 +1420,7 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 @media (max-width: 759px) {
   .psrow { flex-direction: column; align-items: stretch; gap: 8px; }
   .psctl { justify-content: flex-start; }
-  .psalign .pjalign, .psfocus .pjfocus { align-items: flex-start; }
+  .psalign .pjalign { align-items: flex-start; }
   .psrow > .seg, .psctl .seg { flex-wrap: wrap; }
 }
 
@@ -1729,3 +1756,99 @@ h3 { margin:0; font-size:17px; font-weight:600; }
   .connpage .top { gap: 14px; }
   .connhead { align-items: flex-start; }
 }
+
+/* ---- Pad Live on the web (SMC-PAD plan PD6): the wall's Pad Live, in a sheet ---------------------- */
+.contentdialog.mldialog { max-width: min(1040px, 100%); }
+.mldialog { --lit: color-mix(in srgb, var(--text) 72%, var(--dim)); --rest: color-mix(in srgb, var(--dim) 55%, var(--faint));
+  --plate: #050506; --plate-edge: #34373f; --padrest: #17191e; --cap: #1d1f25; --printed: color-mix(in srgb, var(--dim) 80%, transparent); }
+.mldialog .dialogbody { display: grid; gap: 20px; }
+.mlbar { display: flex; align-items: center; justify-content: space-between; gap: 12px 18px; flex-wrap: wrap; }
+.mlwhere { display: flex; align-items: center; gap: 14px; min-width: 0; flex-wrap: wrap; }
+.mlsub { color: var(--dim); font-size: 15px; }
+.mlsub.bad { color: var(--alert); }
+.mlactions { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.mlactions .btn { min-height: 44px; }
+.mlonwall { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; color: var(--text); white-space: nowrap; }
+.mlonwall i { width: 9px; height: 9px; border-radius: 50%; background: var(--a3); }
+.mlbody { display: grid; grid-template-columns: minmax(240px, 400px) minmax(0, 1fr); gap: 20px 40px; align-items: start; }
+.mlbody.wide { grid-template-columns: minmax(0, 1fr); }
+.mlbody.side { grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr); gap: 20px 32px; }
+.mldev { min-width: 0; }
+.mldev.skeleton { min-height: 420px; border-radius: 14px; }
+.mlsvg { display: block; width: 100%; height: auto; max-height: min(560px, calc(85vh - 210px)); overflow: visible; font-family: inherit; }
+.mlbody.wide .mlsvg { max-height: 260px; }
+.mlsvg text { font-weight: 400; font-variant-numeric: tabular-nums; pointer-events: none; }
+.mlsvg .mlline { fill: none; stroke-width: 2.5px; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; transition: stroke 160ms ease-out; }
+.mlsvg .mlline.thin { stroke-width: 2px; }
+.mlsvg .mlknob.moving .mlarc { stroke-width: 4px; }
+/* the device's own look (PD1, as the SMC-PAD's photos): a dark plate, solid pads, dark knob caps, printed words faint */
+.mlsvg .mlplate rect { fill: var(--plate); stroke: var(--plate-edge); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.mlsvg .mlplate text { fill: var(--dim); }
+.mlsvg .mlpadrest, .mlsvg .mlbtnrest { fill: var(--padrest); }
+.mlsvg .mlcap { fill: var(--cap); }
+.mlsvg .mlcaption rect { fill: none; stroke: var(--printed); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.mlsvg .mlcaption text { fill: var(--printed); }
+.mlside { display: grid; gap: 22px; min-width: 0; align-content: start; }
+.mlcount { margin: 0 0 12px; font-size: 20px; letter-spacing: -.01em; }
+.mlcheck.all .mlcount { color: var(--a3); }
+.mldots { display: flex; flex-wrap: wrap; gap: 10px 18px; }
+.mldots span { display: flex; flex-wrap: wrap; gap: 7px; }
+.mldots i { width: 11px; height: 11px; border-radius: 50%; background: var(--faint); transition: background 160ms ease-out; }
+.mldots i.on { background: var(--text); }
+.mlcheck.all .mldots i.on { background: var(--a3); }
+.mllights { margin: 0; color: var(--dim); font-size: 15px; }
+.mllog h3 { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--dim); text-transform: none; letter-spacing: 0; }
+.mlunknown { color: var(--alert); font-weight: 600; }
+.mllog ol { list-style: none; margin: 0; padding: 0; }
+.mllog li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 34px; font-size: 15px; color: var(--dim); }
+.mllog li + li { border-top: 1px solid var(--line); }
+.mllog li.new { color: var(--text); }
+.mllog li.bad { color: var(--alert); }
+.mllog li i { width: 10px; height: 10px; border-radius: 50%; }
+.mltext { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mllog code { font: 14px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: inherit; white-space: nowrap; }
+.mlempty { margin: 6px 0 0; font-size: 14px; }
+.mlwait { display: grid; place-items: center; min-height: 260px; border: 1px dashed var(--faint); border-radius: 14px; color: var(--dim); text-align: center; padding: 20px; }
+.mlwait p { margin: 0; max-width: 34ch; }
+.mlerror { padding: 14px 0; }
+.mlremote .mlswitch { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 16px; }
+.mlremote .muted + .mlswitch { margin-top: 18px; }
+.mlremote p { margin: 6px 0 0; font-size: 13px; line-height: 1.45; max-width: 62ch; }
+@media (max-width: 860px) {
+  .mlbody { grid-template-columns: minmax(0, 1fr); }
+  .mldev { justify-self: center; width: min(100%, 360px); }
+  .mlsvg { max-height: 56vh; }
+  .mlbody.side { grid-template-columns: minmax(0, 1fr); }
+  .mlbody.side .mldev { width: 100%; }
+  .mlsvg .mlprint { display: none; }
+  .mlactions { margin-left: 0; }
+  .mllog li { font-size: 14px; gap: 10px; }
+  .mllog code { font-size: 13px; }
+}
+
+/* How to play (SMC-PAD plan PD8): a lesson's steps, the pad's cheat sheets as the wall draws them. */
+.helppage { max-width: 1100px; }
+.helptopics { margin-bottom: 20px; }
+.helplesson { margin-bottom: 18px; padding: 18px 20px; }
+.helplessonhead { display: flex; gap: 16px; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; }
+.helplessonhead h2 { margin: 0 0 4px; font-size: 22px; font-weight: 300; }
+.helpdone { color: var(--accent); }
+.helpsteps { margin: 14px 0 0; padding-left: 22px; line-height: 1.7; }
+.helpkeys p { margin: 6px 0; }
+.helph { font-weight: 300; font-size: 20px; margin: 28px 0 8px; }
+.helpsheets { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+.helpsheet { border: 1px solid var(--faint); border-radius: 14px; padding: 14px; min-width: 0; }
+.helpsheet h3 { margin: 0 0 4px; font-weight: 400; font-size: 17px; }
+.helpsheet p { margin: 0 0 10px; font-size: 13px; }
+.helppads { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.helppad { min-height: 44px; border-radius: 9px; border: 2px solid var(--faint); display: grid; place-items: center; text-align: center;
+  font-size: 11px; padding: 3px; color: var(--dim); overflow: hidden; overflow-wrap: anywhere; }
+.helppad.lit { border-color: var(--c, var(--faint)); color: var(--text); }
+.helppad.bright { background: var(--c, var(--text)); border-color: var(--c, var(--text)); color: #000; }
+.helpknobs, .helpbuttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 10px; margin-top: 10px; font-size: 12px; }
+.helpknobs { grid-template-columns: minmax(0, 1fr); }
+.helpknobs b, .helpbuttons b { color: var(--dim); font-weight: 400; display: inline-block; min-width: 24px; }
+.helpknobs .faint { color: var(--faint); }
+.helplist { list-style: none; padding: 0; margin: 0 0 14px; }
+.helplist li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--faint); }
+@media(max-width:700px) { .helplessonhead .btn { width: 100%; } }

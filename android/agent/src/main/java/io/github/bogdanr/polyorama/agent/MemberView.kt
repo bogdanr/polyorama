@@ -111,7 +111,8 @@ class MemberView(private val svc: AgentService) {
                 svc.store.lastSeen[l.unit] = l.lastMs
                 when {
                     line.isEmpty() -> {
-                        if (data.isNotEmpty()) {
+                        // `ready` ends the member's own replay: this wall sends its own to its clients.
+                        if (data.isNotEmpty() && type != "ready") {
                             val d = data.toString()
                             if (type in KEPT) l.last[type] = d
                             if (type == "kinect_presence") presence(l.unit, d)
