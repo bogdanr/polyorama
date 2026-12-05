@@ -1,8 +1,13 @@
 // Polyorama Studio: Connections (content packs v5). One card per outside service: its key
-// field(s), what it unlocks, and the tools it gives the AI. Keys live only in this browser
-// (localStorage of the projector's page), never in the cluster settings. Calls go straight from
-// the browser; a service that refuses browser calls (CORS) goes through the projector's relay,
-// which forwards one request and keeps nothing.
+// field(s), what it unlocks, and the tools it gives the AI.
+//
+// The brain (the model that designs moods) is the ROOM's assistant, chosen once in the web UI's
+// Settings › Connections (plan studio-inputs v1, A): its key lives on the projectors and never
+// reaches this page; chats go through the projector, which adds the key. Only without a projector
+// (`poly serve` on a computer) does a brain's key live in this browser, as the asset services'
+// keys still do (localStorage of this page, never in the cluster settings). Those calls go
+// straight from the browser; a service that refuses browser calls (CORS) goes through the
+// projector's relay, which forwards one request and keeps nothing.
 //
 // Adding a service = one entry in SERVICES + its tools (name, description, JSON schema, run).
 
@@ -14,12 +19,24 @@ const KEYS = 'polyorama.studio.keys'
 export function loadKeys() { try { return JSON.parse(localStorage.getItem(KEYS) || '{}') } catch (e) { return {} } }
 export function saveKeys(k) { localStorage.setItem(KEYS, JSON.stringify(k)) }
 
+// ---- The room's assistant ------------------------------------------------------------------------
+
+let room = null
+/** Asks the projector which assistant the room has; null without a projector. */
+export async function loadRoom(projector) { room = projector ? await projector.assistantInfo() : null; return room }
+/** What the projector last said: {provider, name, format, model, model_default, ready, key_needed, key_set, host}, or null. */
+export const roomInfo = () => room
+/** The room's assistant when a chat can be sent to it now, else null. */
+export const roomBrain = () => (room && room.ready ? room : null)
+
 /**
  * Model ids, in one place. Use a provider's moving "-latest" alias where one exists, so the Studio
  * follows new releases without an update; otherwise the provider's current recommended model.
  * Checked against each provider's model docs on 2026-10-26:
  *   OpenRouter: default DeepSeek V4.1 Flash 1017 (fast, cheap, tools + image input so it can see its
  *     renders); "~vendor/family-latest" aliases are offered as suggestions.
+ *   Groq (2026-12-05): default Qwen 3.8 27B (the owner's choice: tools and pictures, very fast); its
+ *     free plan allows about 8000 tokens a minute for each of these models.
  *   Anthropic: no -latest alias; default Sonnet 5.5 (fast); Opus 5.5 / Fable 5.1 for the hardest work.
  *   OpenAI: gpt-6-astra is the flagship (no chat alias with tools; chat-latest is the ChatGPT model).
  *   Gemini: gemini-flash-latest, the moving fast alias; gemini-4-argon is the flagship.
@@ -27,6 +44,7 @@ export function saveKeys(k) { localStorage.setItem(KEYS, JSON.stringify(k)) }
  */
 export const MODELS = {
   openrouter: ['deepseek/deepseek-v4.1-flash-1017', '~anthropic/claude-sonnet-latest', '~anthropic/claude-opus-latest', '~anthropic/claude-fable-latest', '~openai/gpt-astra-latest', '~google/gemini-pro-latest', '~openai/gpt-sol-latest', '~google/gemini-flash-latest', '~x-ai/grok-latest', '~moonshotai/kimi-latest'],
+  groq: ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b', 'minimaxai/minimax-m2.7', 'openai/gpt-oss-20b'],
   anthropic: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-1', 'claude-haiku-5-5'],
   openai: ['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6-luna'],
   gemini: ['gemini-flash-latest', 'gemini-4-argon'],
@@ -43,6 +61,7 @@ export const modelOf = (id, keys) => keys?.[id]?.model || MODELS[id]?.[0]
 /** Brains: the model that designs moods. Exactly one is used at a time. */
 export const BRAINS = [
   { id: 'openrouter', name: 'OpenRouter', what: 'One key for Claude, GPT, Gemini, Grok and more', fields: [{ key: 'key', label: 'API key', secret: true, placeholder: 'sk-or-…' }, { key: 'model', label: 'Model', models: MODELS.openrouter }], url: 'https://openrouter.ai/settings/keys' },
+  { id: 'groq', name: 'Groq', what: 'Very fast open models (Qwen, GPT-OSS); has a free plan', fields: [{ key: 'key', label: 'API key', secret: true, placeholder: 'gsk_…' }, { key: 'model', label: 'Model', models: MODELS.groq }], url: 'https://console.groq.com/keys' },
   { id: 'anthropic', name: 'Anthropic Claude', fields: [{ key: 'key', label: 'API key', secret: true, placeholder: 'sk-ant-…' }, { key: 'model', label: 'Model', models: MODELS.anthropic }], url: 'https://console.anthropic.com/settings/keys' },
   { id: 'openai', name: 'OpenAI', fields: [{ key: 'key', label: 'API key', secret: true, placeholder: 'sk-…' }, { key: 'model', label: 'Model', models: MODELS.openai }], url: 'https://platform.openai.com/api-keys' },
   { id: 'gemini', name: 'Google Gemini', fields: [{ key: 'key', label: 'API key', secret: true, placeholder: 'AIza…' }, { key: 'model', label: 'Model', models: MODELS.gemini }], url: 'https://aistudio.google.com/apikey' },
@@ -65,13 +84,16 @@ export const SERVICES = [
 export function connected(id, keys) {
   const s = SERVICES.find(x => x.id === id) || BRAINS.find(x => x.id === id)
   if (!s) return false
-  if (s.uses) return !!keys[s.uses]?.key
+  // A tool that borrows the brain's account (images, voice): this browser's key, or the room's.
+  if (s.uses) return !!keys[s.uses]?.key || roomBrain()?.provider === s.uses
   if (s.id === 'ollama') return !!keys.ollama?.model
   if (s.free && !s.fields.length) return keys[s.id]?.off !== true
   return s.fields.filter(f => f.secret).every(f => !!keys[s.id]?.[f.key])
 }
 
+/** 'room' = the room's assistant (through the projector); else a brain whose key is in this browser. */
 export function activeBrain(keys) {
+  if (roomBrain()) return 'room'
   const pref = keys._brain
   if (pref && connected(pref, keys)) return pref
   return BRAINS.map(b => b.id).find(id => connected(id, keys)) || null
@@ -84,6 +106,15 @@ export function activeBrain(keys) {
  * [ctx.projector] may be null (dev server without a projector): then direct only.
  */
 export async function call(ctx, url, { method = 'GET', headers = {}, body, binary = false, signal } = {}) {
+  // The brain's own host and no key for it in this browser: the key is the room's, so the projector
+  // makes the call and adds it (headers that would carry a key are left out; it ignores them anyway).
+  const r = roomBrain()
+  if (r?.host && ctx.projector && new URL(url).host === r.host && !ctx.keys?.[r.provider]?.key) {
+    const req = { url, method, headers: Object.fromEntries(Object.entries(headers).filter(([k]) => !/^(authorization|x-api-key|x-goog-api-key)$/i.test(k))) }
+    if (body instanceof Uint8Array || body instanceof ArrayBuffer) req.body_base64 = b64(new Uint8Array(body))
+    else if (body != null) req.body = body
+    return ctx.projector.assistantRelay(req, signal)
+  }
   try {
     const r = await fetch(url, { method, headers, body, signal })
     return r
@@ -220,7 +251,7 @@ export const SERVICE_TOOLS = {
     async run(a, ctx) {
       const model = ctx.keys.openrouter_images?.model || MODELS.openrouter_image[0]
       const body = JSON.stringify({ model, prompt: a.prompt, aspect_ratio: a.aspect || '1:1', n: 1 })
-      const j = await okJson(await call(ctx, 'https://openrouter.ai/api/v1/images', { method: 'POST', headers: { Authorization: `Bearer ${ctx.keys.openrouter.key}`, 'Content-Type': 'application/json', 'X-Title': 'Polyorama Studio' }, body }), 'OpenRouter images')
+      const j = await okJson(await call(ctx, 'https://openrouter.ai/api/v1/images', { method: 'POST', headers: { Authorization: `Bearer ${ctx.keys.openrouter?.key}`, 'Content-Type': 'application/json', 'X-Title': 'Polyorama Studio' }, body }), 'OpenRouter images')
       const d = j.data?.[0] || {}
       const bin = d.b64_json ? Uint8Array.from(atob(d.b64_json), c => c.charCodeAt(0)) : d.url ? await okBytes(await call(ctx, d.url), 'OpenRouter image') : null
       if (!bin) throw new Error('OpenRouter returned no image')
@@ -238,7 +269,7 @@ export const SERVICE_TOOLS = {
     schema: { type: 'object', properties: { prompt: { type: 'string' }, name: { type: 'string' }, transparent: { type: 'boolean' }, size: { type: 'string', enum: ['1024x1024', '1536x1024', '1024x1536'] }, max: { type: 'integer', description: 'max side after resize (default 1024)' } }, required: ['prompt'] },
     async run(a, ctx) {
       const body = JSON.stringify({ model: MODELS.openai_image, prompt: a.prompt, size: a.size || '1024x1024', n: 1, background: a.transparent ? 'transparent' : 'opaque', output_format: 'png' })
-      const j = await okJson(await call(ctx, 'https://api.openai.com/v1/images/generations', { method: 'POST', headers: { Authorization: `Bearer ${ctx.keys.openai.key}`, 'Content-Type': 'application/json' }, body }), 'OpenAI images')
+      const j = await okJson(await call(ctx, 'https://api.openai.com/v1/images/generations', { method: 'POST', headers: { Authorization: `Bearer ${ctx.keys.openai?.key}`, 'Content-Type': 'application/json' }, body }), 'OpenAI images')
       const bin = Uint8Array.from(atob(j.data[0].b64_json), c => c.charCodeAt(0))
       const f = await imageToFile(bin, { max: a.max || 1024 })
       const name = safeName(a.name || a.prompt.split(' ').slice(0, 4).join(' '), 'webp')
@@ -297,7 +328,7 @@ export const SERVICE_TOOLS = {
     schema: { type: 'object', properties: { text: { type: 'string' }, voice: { type: 'string', enum: ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'onyx', 'nova', 'sage', 'shimmer'] }, instructions: { type: 'string' }, name: { type: 'string' } }, required: ['text'] },
     async run(a, ctx) {
       const body = JSON.stringify({ model: MODELS.openai_tts, input: a.text, voice: a.voice || 'fable', instructions: a.instructions || '', response_format: 'mp3' })
-      const bytes = await okBytes(await call(ctx, 'https://api.openai.com/v1/audio/speech', { method: 'POST', headers: { Authorization: `Bearer ${ctx.keys.openai.key}`, 'Content-Type': 'application/json' }, body }), 'OpenAI voice')
+      const bytes = await okBytes(await call(ctx, 'https://api.openai.com/v1/audio/speech', { method: 'POST', headers: { Authorization: `Bearer ${ctx.keys.openai?.key}`, 'Content-Type': 'application/json' }, body }), 'OpenAI voice')
       const name = safeName(a.name || 'voice', 'mp3')
       ctx.ws.addFile(name, bytes, credit(name, 'generated: OpenAI TTS', 'AI', 'generated', a.text))
       ctx.ws.card({ kind: 'audio', name, src: URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' })), source: 'OpenAI voice', license: 'generated' })

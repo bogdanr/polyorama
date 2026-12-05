@@ -11,7 +11,7 @@ import { Workspace, blankPack } from './ws.js'
 import { examplesIndex, packFromExample, zip, readDropped } from './pack.js'
 import { GRADES, title } from './engine.js'
 import { runTurn } from './agent.js'
-import { BRAINS, SERVICES, loadKeys, saveKeys, connected, activeBrain, reusableOnly } from './services.js'
+import { BRAINS, SERVICES, loadKeys, saveKeys, connected, activeBrain, reusableOnly, loadRoom, roomInfo, roomBrain } from './services.js'
 import { previewUrl } from './assets.js'
 import { WallView, RoomView, LiveView, useClock, fmtT } from './ui-stage.js'
 import { loadShapes, loadShape, builtinScenes, playBuiltin } from './library.js'
@@ -36,6 +36,16 @@ function toast(msg, bad = false) {
   el.hidden = false
   clearTimeout(toastT)
   toastT = setTimeout(() => { el.hidden = true }, bad ? 6000 : 3000)
+}
+
+/**
+ * Settings › Connections › Assistant in the web UI: where the room's AI is chosen (plan studio-inputs
+ * v1, A). The Studio is a frame of that UI (Library › Moods), or its own page on the projector.
+ */
+function openAssistant() {
+  const hash = '#/settings/connections?service=assistant'
+  try { if (EMBED && window.top !== window) { window.top.location.hash = hash; return } } catch (e) { /* another origin: open it apart */ }
+  window.open('../index.html' + hash, '_blank')
 }
 
 // ---- Start ---------------------------------------------------------------------------------------
@@ -92,7 +102,9 @@ function Start({ ws, keys, onStart, onFollow, openConnections, onResume }) {
     <div class="hero">
       <h1>What should your room feel like?</h1>
       <p>Describe a mood. The Studio designs it for every wall, checks it on your projectors, and lets you shape it.</p>
-      ${!brain ? html`<div class="warnbar">Connect an AI brain to create from a sentence. You can still open an example or start blank.<button class="btn small" onClick=${openConnections}>Connect</button></div>` : null}
+      ${!brain ? (roomInfo()
+        ? html`<div class="warnbar">Choose the room's assistant to create from a sentence. You can still open an example or start blank.<button class="btn small" data-assistant onClick=${openAssistant}>Settings › Connections</button></div>`
+        : html`<div class="warnbar">Connect an AI brain to create from a sentence. You can still open an example or start blank.<button class="btn small" onClick=${openConnections}>Connect</button></div>`) : null}
       <div class=${'prompt' + (drop ? ' drag' : '')} onDragOver=${e => { e.preventDefault(); setDrop(true) }} onDragLeave=${() => setDrop(false)} onDrop=${onDrop}>
         <textarea autofocus placeholder="A bioluminescent forest at night, fireflies drifting from wall to wall…" value=${text}
           onInput=${e => setText(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter' && !e.shiftKey && text.trim() && brain) { e.preventDefault(); go(text) } }}></textarea>
@@ -111,11 +123,14 @@ function Start({ ws, keys, onStart, onFollow, openConnections, onResume }) {
       ${!ws.empty && onResume ? html`<h2>Continue</h2><div class="grid"><${Card} files=${ws.files} name=${ws.name} tag="draft" sub="Where you left off, kept in this browser" onClick=${onResume} /></div>` : null}
       ${live.length ? html`<h2>Live sessions</h2><p class="lede">Moods an AI tool is making on this projector right now. Follow one to watch it take shape, and change it together.</p><div class="grid">${live.map(s => html`<div class="card static" key=${s.id}><div class="thumb glyph">◉</div><div class="meta"><b>${s.label}<span class="tag" style="color:var(--ok)">live</span></b><span>${who(s.by)} · ${ago(s.updated_ms)}</span>
         <div class="acts"><button class="btn small" onClick=${() => onFollow(s.id)}>Follow live</button></div></div></div>`)}</div>` : null}
-      ${installed.length ? html`<h2>Installed moods</h2><p class="lede">On your projectors now. Open one to change it, then install the new version.</p><div class="grid">${installed.map(m => html`<${Card} key=${m.id} name=${title(m, ws.lang)} tag="installed" sub=${'v' + m.version}
+      ${installed.length ? html`<h2>Installed moods</h2><p class="lede">On your projectors now, and in the Library. Open one to change it, then install the new version; Remove takes it off every projector.</p><div class="grid">${installed.map(m => html`<${Card} key=${m.id} name=${title(m, ws.lang)} tag="installed" sub=${'v' + m.version}
         onClick=${async () => { try { go('', (await ws.projector.load(m.id)).files) } catch (e) { toast(e.message, true) } }}
         acts=${html`<button class="btn small" onClick=${() => tryInstalled(m)}>▶ Try on walls</button>
           <a class="btn small ghost" href=${'/api/moods/' + encodeURIComponent(m.id) + '/pack'} download=${m.id + '.polypack'} onClick=${e => downloadPack(e, m)}>Download</a>
           <button class="btn small ghost danger" onClick=${() => removeInstalled(m)}>Remove</button>`} />`)}</div>` : null}
+      <h2 class="examples">Start from an example</h2>
+      <p class="lede">Ready-made moods. Open one to see it on your walls, change it, and install it as your own. They are not on the projectors until you install one.</p>
+      <div class="grid">${examples.map(e => html`<${Card} key=${e.id} files=${e.files} name=${nameOf(e.files, ws.lang) || e.id} tag="example" sub=${hintOf(e.files, ws.lang)} onClick=${() => go('', e.files)} />`)}</div>
       <h2>Light shapes</h2>
       <p class="lede">The lamp's animated shapes. Open one to watch it on 1–6 walls, tune it, or turn it into a full mood.</p>
       <div class="grid">${shapes.map(s => html`<${Card} key=${s.id} files=${s.files} name=${s.name} tag="shape" sub=${s.hint} onClick=${() => go('', s.files)} />`)}</div>
@@ -123,9 +138,6 @@ function Start({ ws, keys, onStart, onFollow, openConnections, onResume }) {
       <p class="lede">${ws.projector && !ws.needLogin ? 'Compiled into the app, so they can\'t be previewed or edited here. Play them on your walls to compare.' : 'Compiled into the app, so they can\'t be previewed in a browser. Open the Studio from a projector to play them on your walls.'}</p>
       <div class="grid">${scenes.map(s => html`<div class="card static" key=${s.id}><div class="thumb glyph">▣</div><div class="meta"><b>${s.name}${s.running ? html`<span class="tag" style="color:var(--ok)">playing</span>` : html`<span class="tag">built-in</span>`}</b><span>${s.hint}</span>
         ${ws.projector && !ws.needLogin ? html`<div class="acts"><button class="btn small" disabled=${s.off} onClick=${() => playScene(s)}>▶ Play on walls</button></div>` : null}</div></div>`)}</div>
-      <h2>Examples</h2>
-      <p class="lede">Small moods that show the contract: backgrounds, sprites, knobs, raw shaders.</p>
-      <div class="grid">${examples.map(e => html`<${Card} key=${e.id} files=${e.files} name=${nameOf(e.files, ws.lang) || e.id} tag="example" sub=${hintOf(e.files, ws.lang)} onClick=${() => go('', e.files)} />`)}</div>
     </div>
   </div>`
 }
@@ -191,7 +203,7 @@ function Chat({ ws, keys, items, setItems, history, setHistory, busy, setBusy, o
   const send = async (msg, attachments = []) => {
     msg = (msg || '').trim()
     if (!msg || busy) return
-    if (!brain) { openConnections(); return }
+    if (!brain) { roomInfo() ? openAssistant() : openConnections(); return }
     setText('')
     setItems(x => [...x, { kind: 'user', text: msg, images: attachments.map(a => a.url) }])
     setBusy(true)
@@ -201,13 +213,16 @@ function Chat({ ws, keys, items, setItems, history, setHistory, busy, setBusy, o
         // Streaming: one live bubble per model step, replaced as words arrive, then made final.
         if (k === 'delta') setItems(x => { const y = [...x], l = y[y.length - 1]; if (l?.kind === 'ai' && l.live) y[y.length - 1] = { ...l, text: d.text }; else y.push({ kind: 'ai', text: d.text, live: true }); return y })
         if (k === 'say') setItems(x => { const y = [...x], l = y[y.length - 1]; if (l?.kind === 'ai' && l.live) y[y.length - 1] = { kind: 'ai', text: d.text }; else y.push({ kind: 'ai', text: d.text }); return y })
+        // The provider asked for a pause (its rate limit): say so once, with the latest wait, and carry on.
+        if (k === 'wait') setItems(x => [...x.filter(i => !i.waiting), { kind: 'note', waiting: true, text: `The assistant is busy (its rate limit). Trying again in ${d.seconds} s…` }])
+        if (k === 'paused') setItems(x => [...x, { kind: 'note', text: `The assistant paused after ${d.steps} steps. What it made so far is kept: say “continue” to let it go on.` }])
         if (k === 'stopped') setItems(x => [...x.map(i => i.live ? { kind: 'ai', text: i.text } : i), { kind: 'note', text: 'Stopped. What was done so far is kept; the AI remembers it.' }])
         if (k === 'tool') setItems(x => [...x, { kind: 'step', name: d.name, text: (TOOL_WORDS[d.name] || (() => d.name))(d.input || {}), pending: true }])
         if (k === 'result') setItems(x => {
           const y = [...x]
           for (let i = y.length - 1; i >= 0; i--) if (y[i].kind === 'step' && y[i].name === d.name && y[i].pending) {
             const errs = d.result?.errors?.length
-            y[i] = { ...y[i], pending: false, bad: d.error || errs > 0 || d.result?.ok === false, note: d.error ? d.result.error : errs ? `${errs} error${errs > 1 ? 's' : ''} to fix` : d.result?.bench ? d.result.bench.verdict + ' · ' + d.result.bench.mean_ms + ' ms' : '', image: d.images?.[0] }
+            y[i] = { ...y[i], pending: false, bad: d.error || errs > 0 || d.result?.ok === false, note: d.error ? d.result.error : errs ? `${errs} error${errs > 1 ? 's' : ''} to fix` : d.result?.bench ? d.result.bench.verdict + ' · ' + (d.result.bench.verdict === 'refuse' && d.result.bench.fps === 0 ? 'too heavy to measure' : d.result.bench.mean_ms + ' ms') : '', image: d.images?.[0] }
             break
           }
           return y
@@ -229,7 +244,9 @@ function Chat({ ws, keys, items, setItems, history, setHistory, busy, setBusy, o
   return html`<aside class="chat">
     <div class="msgs" ref=${box}>
       ${!items.length ? html`<div class="empty-chat">${brain ? 'Tell the Studio what to change: “more fireflies near the floor”, “add soft rain sound”, “make it feel like 3 am”.' : ''}</div>` : null}
-      ${!brain ? html`<div class="connect-card"><b>Connect an AI brain</b> (OpenRouter, Claude, GPT, Gemini or a local Ollama) to describe moods in words. Your key stays in this browser.<div style="margin-top:8px"><button class="btn small" onClick=${openConnections}>Connections</button></div></div>` : null}
+      ${!brain ? (roomInfo()
+        ? html`<div class="connect-card"><b>Choose the room's assistant</b> to describe moods in words: fono in one tap when the voice is connected, or OpenRouter, Groq, Claude, GPT, Gemini, Ollama. It is set once for the whole home; its key stays on the projectors.<div style="margin-top:8px"><button class="btn small" data-assistant onClick=${openAssistant}>Settings › Connections</button></div></div>`
+        : html`<div class="connect-card"><b>Connect an AI brain</b> (OpenRouter, Groq, Claude, GPT, Gemini or a local Ollama) to describe moods in words. Your key stays in this browser.<div style="margin-top:8px"><button class="btn small" onClick=${openConnections}>Connections</button></div></div>`) : null}
       ${items.map(i => i.kind === 'user' ? html`<div class="msg user">${i.text}${(i.images || []).map(u => html`<img src=${u} style="display:block;max-width:100%;border-radius:8px;margin-top:6px" />`)}</div>`
         : i.kind === 'ai' ? html`<div class="msg ai">${i.text}</div>`
         : i.kind === 'err' ? html`<div class="msg err">${i.text}</div>`
@@ -241,7 +258,7 @@ function Chat({ ws, keys, items, setItems, history, setHistory, busy, setBusy, o
     <div class="compose">
       ${!ws.empty ? html`<div class="make">${MAKE_IT.map(w => html`<button class="chip" disabled=${busy} onClick=${() => send('Make it ' + w + '.')}>${w}</button>`)}</div>` : null}
       <div class="box">
-        <textarea rows="1" placeholder=${brain ? 'Ask for a change…' : 'Connect an AI brain first'} value=${text} onInput=${e => { setText(e.target.value); e.target.style.height = 'auto'; e.target.style.height = e.target.scrollHeight + 'px' }}
+        <textarea rows="1" placeholder=${brain ? 'Ask for a change…' : roomInfo() ? 'Choose the room\'s assistant first' : 'Connect an AI brain first'} value=${text} onInput=${e => { setText(e.target.value); e.target.style.height = 'auto'; e.target.style.height = e.target.scrollHeight + 'px' }}
           onKeyDown=${e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(text) } }}></textarea>
         ${busy ? html`<button class="btn small" onClick=${() => abort.current?.abort()}>Stop</button>` : html`<button class="btn small primary" disabled=${!text.trim()} onClick=${() => send(text)}>Send</button>`}
       </div>
@@ -287,7 +304,7 @@ function Knobs({ ws, fps, onCode }) {
       <div><span>Compiles</span>${errs.length ? html`<b style="color:var(--alert)">${errs.length} error${errs.length > 1 ? 's' : ''}</b>` : m ? html`<b style="color:var(--ok)">yes</b>` : html`<b>—</b>`}</div>
       ${warns.length ? html`<div><span>Advice</span><b style="color:var(--warn);cursor:pointer" onClick=${onCode}>${warns.length} note${warns.length > 1 ? 's' : ''}</b></div>` : null}
       <div><span>Preview</span><b>${fps ? fps + ' fps' : '—'}</b></div>
-      ${ws.projector ? html`<div><span>On the projector</span>${ck?.pending ? html`<b>measuring…</b>` : ck?.bench ? html`<b style=${{ color: ck.bench.verdict === 'ok' ? 'var(--ok)' : ck.bench.verdict === 'reduced' ? 'var(--warn)' : 'var(--alert)' }}>${ck.bench.verdict} · ${ck.bench.mean_ms} ms</b>` : ck?.error ? html`<b style="color:var(--alert)" title=${ck.error}>failed</b>` : html`<button class="btn small" disabled=${!m || errs.length} onClick=${() => ws.projectorCheck()}>Measure</button>`}</div>` : null}
+      ${ws.projector ? html`<div><span>On the projector</span>${ck?.pending ? html`<b>measuring…</b>` : ck?.bench ? html`<b title=${ck.bench.why || ''} style=${{ color: ck.bench.verdict === 'ok' ? 'var(--ok)' : ck.bench.verdict === 'lower' && !ck.bench.slow && !ck.bench.poor ? 'var(--warn)' : 'var(--alert)' }}>${ck.bench.verdict === 'ok' ? 'fits' : ck.bench.verdict === 'refuse' ? 'too slow' : ck.bench.slow ? 'slow' : ck.bench.poor ? 'soft' : 'reduced'} · ${ck.bench.mean_ms} ms</b>` : ck?.error ? html`<b style="color:var(--alert)" title=${ck.error}>failed</b>` : html`<button class="btn small" disabled=${!m || errs.length} onClick=${() => ws.projectorCheck()}>Measure</button>`}</div>` : null}
       ${ck?.bench ? html`<div><span>Plays at</span><b>${Math.round(ck.bench.scale * 100)}% · ${ck.bench.fps} fps</b></div>` : null}
     </div>
     ${ws.binaryFiles().length ? html`<h3>Assets</h3><div class="files">${ws.binaryFiles().map(n => html`<${AssetRow} key=${n} name=${n} v=${ws.files[n]} onRemove=${() => ws.deleteFile(n)} />`)}</div>` : null}
@@ -342,6 +359,25 @@ function Connections({ keys, setKeys, close, ws }) {
   const only = reusableOnly(keys)
   const setOnly = v => { const n = { ...keys, _prefs: { ...(keys._prefs || {}), anyLicence: !v } }; setKeys(n); saveKeys(n) }
   const brain = activeBrain(keys)
+  // Null without a projector (`poly serve` alone) and on a projector too old to have a room assistant:
+  // the brain is then a key kept in this browser, as it always was.
+  const info = roomInfo()
+  // Brain keys typed in this browser before the room had an assistant: they still work from here,
+  // and one tap makes one the room's (it then lives on the projectors, not in this browser).
+  const legacy = BRAINS.filter(b => connected(b.id, keys))
+  const homeReach = b => b.id !== 'ollama' || (!!keys.ollama?.url && !/localhost|127\.0\.0\.1|\[::1\]/.test(keys.ollama.url))
+  const adopt = async b => {
+    try {
+      const k = keys[b.id] || {}
+      await ws.projector.assistantAdopt(b.id, k.key, k.model, k.url)
+      await loadRoom(ws.projector)
+      const n = { ...keys }
+      delete n[b.id]
+      if (n._brain === b.id) delete n._brain
+      setKeys(n); saveKeys(n)
+      toast(`${b.name} is now the room's assistant`)
+    } catch (e) { toast(e.message, true) }
+  }
   const host = location.host || '<projector>:8400'
   // Model fields: empty = the default (first suggestion, shown as placeholder); any id can be typed.
   const Field = ({ s, f }) => html`<div class="f"><label>${f.label}${f.models?.length ? html` <small>(empty = ${f.models[0]})</small>` : null}</label><input type=${f.secret ? 'password' : 'text'} autocomplete="off" list=${f.models ? 'dl-' + s.id + f.key : null} placeholder=${f.placeholder || f.models?.[0] || ''} value=${keys[s.id]?.[f.key] || ''} onChange=${e => set(s.id, f.key, e.target.value.trim())} />
@@ -349,6 +385,22 @@ function Connections({ keys, setKeys, close, ws }) {
   return html`<div class="scrim" onClick=${close}></div><div class="drawer">
     <header><h2>Connections</h2><button class="btn icon ghost" onClick=${close}>✕</button></header>
     <div class="body">
+      ${info ? html`
+      <p class="lead">The AI is the room's assistant: chosen once in Settings › Connections, used by every phone and computer of the home. Its key stays on the projectors. The asset keys below stay in this browser.</p>
+      <h3 style="font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim);font-weight:500">Assistant</h3>
+      <div class=${'svc roombrain' + (roomBrain() ? ' on' : '')}>
+        <div class="h"><span class=${'dot' + (roomBrain() ? ' on' : '')}></span><b>${info && info.provider !== 'none' ? info.name : 'No assistant yet'}</b>
+          <button class=${'btn small' + (roomBrain() ? '' : ' lit')} data-assistant onClick=${openAssistant}>${info && info.provider !== 'none' ? 'Change' : 'Choose'}</button></div>
+        <p>${roomBrain() ? `In use for this room${info.model || info.model_default ? ' · ' + (info.model || info.model_default) : ''}.`
+          : info && info.provider !== 'none' ? (info.key_needed && !info.key_set ? 'Its key is missing: add it in Settings › Connections.' : 'Not ready yet: check it in Settings › Connections.')
+          : 'Choose one in Settings › Connections: fono in one tap when the voice is connected, or a key from OpenRouter, Groq, Claude, GPT or Gemini, or your own Ollama.'}</p>
+      </div>
+      ${legacy.map(b => html`<div class="svc on legacybrain">
+        <div class="h"><span class="dot on"></span><b>${b.name}</b>
+          ${homeReach(b) ? html`<button class="btn small lit" data-adopt=${b.id} onClick=${() => adopt(b)}>Use for the whole home</button>` : null}</div>
+        <p>${homeReach(b) ? `A ${b.name} key is saved in this browser only. One tap makes it the room's assistant: it moves to the projectors and leaves this browser.` : 'Ollama on this computer: the projectors cannot reach it, so it stays a connection of this browser.'}
+          ${roomBrain() ? '' : ' Until then the Studio uses it from here.'}</p>
+      </div>`)}` : html`
       <p class="lead">Keys stay in this browser. They are never saved on the projectors or shared with the cluster. The AI only uses what is connected here.</p>
       <h3 style="font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim);font-weight:500">Brain · pick one</h3>
       ${BRAINS.map(s => { const on = connected(s.id, keys); return html`<div class=${'svc' + (on ? ' on' : '')}>
@@ -356,7 +408,7 @@ function Connections({ keys, setKeys, close, ws }) {
           ${on ? html`<button class=${'btn small' + (brain === s.id ? ' lit' : '')} onClick=${() => pick(s.id)}>${brain === s.id ? 'In use' : 'Use'}</button>` : html`<a href=${s.url} target="_blank" rel="noopener" class="btn small ghost">Get a key ↗</a>`}</div>
         ${s.what ? html`<p>${s.what}</p>` : null}
         ${s.fields.map(f => html`<${Field} s=${s} f=${f} />`)}
-      </div>` })}
+      </div>` })}`}
       <h3 style="font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim);font-weight:500;margin-top:22px">Assets</h3>
       <div class=${'svc licence' + (only ? ' on' : '')}>
         <div class="h"><span class=${'dot' + (only ? ' on' : '')}></span><b>Only reusable licences</b>
@@ -366,7 +418,7 @@ function Connections({ keys, setKeys, close, ws }) {
       ${SERVICES.map(s => { const on = connected(s.id, keys); return html`<div class=${'svc' + (on ? ' on' : '')}>
         <div class="h"><span class=${'dot' + (on ? ' on' : '')}></span><b>${s.name}</b>${s.free ? html`<span class="free">free</span>` : null}
           ${s.free && !s.fields.length ? html`<button class="btn small" onClick=${() => set(s.id, 'off', on)}>${on ? 'On' : 'Off'}</button>` : !on ? html`<a href=${s.url} target="_blank" rel="noopener" class="btn small ghost">Get a key ↗</a>` : null}</div>
-        <p>${s.what}${s.uses ? ` · uses your ${BRAINS.find(b => b.id === s.uses)?.name} key` : ''}</p>
+        <p>${s.what}${s.uses ? (roomBrain()?.provider === s.uses && !keys[s.uses]?.key ? ` · uses the room's ${BRAINS.find(b => b.id === s.uses)?.name} account` : ` · uses your ${BRAINS.find(b => b.id === s.uses)?.name} key`) : ''}</p>
         ${s.fields.map(f => html`<${Field} s=${s} f=${f} />`)}
       </div>` })}
       <h3 style="font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim);font-weight:500;margin-top:22px">Use your own AI tool (MCP)</h3>
@@ -413,6 +465,22 @@ function App({ ws, deep = {} }) {
     ws.addEventListener('change', f); ws.addEventListener('compiled', f)
     return () => { ws.removeEventListener('change', f); ws.removeEventListener('compiled', f) }
   }, [])
+  // The room's assistant (Settings › Connections): asked at the start, and again when the web UI
+  // around this frame says a setting or a connection changed, or this page gets the focus back.
+  useEffect(() => {
+    if (!ws.projector) return
+    let gone = false
+    const load = () => loadRoom(ws.projector).then(() => { if (!gone) setRev(r => r + 1) })
+    // Shown again after a visit to another page of the web UI (the frame stays alive, hidden): ask again.
+    // The first sight of the page is such a moment too, so this is also the first question.
+    const seen = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) load() })
+    if (seen) seen.observe(document.documentElement); else load()
+    const wins = [window]
+    try { if (window.top !== window && window.top.location.host === location.host) wins.push(window.top) } catch (e) { /* another origin */ }
+    const evs = ['polyorama-settings', 'polyorama-connections', 'focus']
+    for (const w of wins) for (const e of evs) w.addEventListener(e, load)
+    return () => { gone = true; seen?.disconnect(); for (const w of wins) for (const e of evs) w.removeEventListener(e, load) }
+  }, [ws.projector, ws.needLogin])
   useEffect(() => {
     const k = e => {
       if (e.target.closest?.('textarea,input')) return

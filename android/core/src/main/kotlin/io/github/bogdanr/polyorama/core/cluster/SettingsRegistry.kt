@@ -476,6 +476,23 @@ object SettingsRegistry {
         // home network first. Empty = no voice assistant. The key is NOT a setting (per-unit secret file).
         SettingDef("fono_url", C, SettingDef.Type.URLS, "entity", "", note = "note_fono_url",
             category = X, section = Section.SERVERS, order = 50),
+        // The room's assistant (plan studio-inputs v1, A): which AI service the home uses (the Studio,
+        // and whatever asks next), the model, and where a local one runs. Chosen on the Connections
+        // page (a picker with its key and a test), not a row in Settings. The key is NOT a setting.
+        SettingDef(io.github.bogdanr.polyorama.core.assistant.Assistant.SETTING, C, E, "assistant",
+            io.github.bogdanr.polyorama.core.assistant.Assistant.NONE, io.github.bogdanr.polyorama.core.assistant.Assistant.IDS,
+            category = X, section = Section.SERVERS, order = 60, hidden = true),
+        // The model: one setting a provider (assistant_model_groq, ...), empty = the provider's usual one.
+        *io.github.bogdanr.polyorama.core.assistant.Assistant.MODEL_KEYS.map { k ->
+            SettingDef(k, C, SettingDef.Type.TEXT, "assistant", "", min = 0, max = 120,
+                category = X, section = Section.SERVERS, order = 61, hidden = true)
+        }.toTypedArray(),
+        SettingDef(io.github.bogdanr.polyorama.core.assistant.Assistant.URL, C, SettingDef.Type.URLS, "assistant", "",
+            category = X, section = Section.SERVERS, order = 62, hidden = true),
+        // What that provider and model can do (call tools, see pictures): found out once by the first
+        // page that used it, kept for every phone and computer of the home (core Assistant.Can).
+        SettingDef(io.github.bogdanr.polyorama.core.assistant.Assistant.CAN, C, SettingDef.Type.TEXT, "assistant", "", min = 0, max = 200,
+            category = X, section = Section.SERVERS, order = 63, hidden = true),
         // Who appears when it is summoned (plan entity-v1, E5): the same in every room of the cluster.
         SettingDef("entity_avatar", C, E, "entity", "mercury", io.github.bogdanr.polyorama.core.entity.EntityAvatar.ids,
             note = "note_entity_avatar", category = R, section = Section.ENTITY, order = 10),
@@ -574,6 +591,16 @@ object SettingsRegistry {
 
     fun byKey(key: String): SettingDef? = byKey[key]
 
+    /**
+     * What the cluster document keeps for setting [key] set to [value] (already normalized): null
+     * (the entry is deleted) when the value is empty and so is the setting's default, as an address
+     * or a list that was cleared is. A deleted entry reads as the default everywhere, and every
+     * version of the app passes a deletion on; an entry holding "" was dropped by the document's
+     * text form (see `ConfigDoc.decodeEntries`), still is by the walls that run an older build,
+     * and the value it replaced came back.
+     */
+    fun stored(key: String, value: String): String? = if (value.isEmpty() && byKey(key)?.default.orEmpty().isEmpty()) null else value
+
     /** Rows of one section, in display order: settings (not hidden) then tools; [TOOLS_FIRST] the other way round. */
     fun rows(category: String, section: String): List<Any> {
         val settings = all.filter { it.category == category && it.section == section && !it.hidden }.sortedBy { it.order }
@@ -613,7 +640,9 @@ object SettingsRegistry {
      * Lamp plan 2026-10-18: `kinect_presence_wake` and `kinect_presence_off_min` became the
      * cluster's `presence_on` and `standby_idle_min` (one timer, every Kinect).
      */
-    val RETIRED = setOf("ambient", "remote", "kinect_presence_wake", "kinect_presence_off_min")
+    val RETIRED = setOf("ambient", "remote", "kinect_presence_wake", "kinect_presence_off_min",
+        // One model for whichever provider was chosen: each provider keeps its own now (Assistant.modelKey).
+        io.github.bogdanr.polyorama.core.assistant.Assistant.MODEL_RETIRED)
 
     /** Picture values the OEM menu only lets you change in mode "custom" (C0.5). */
     val PICTURE_PQ = mapOf("brightness" to 1, "contrast" to 2, "saturation" to 3, "hue" to 4, "sharpness" to 5, "color_temp" to 12)

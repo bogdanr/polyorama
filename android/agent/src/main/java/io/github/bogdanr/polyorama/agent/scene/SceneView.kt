@@ -91,7 +91,16 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
     private fun fitSurface(s: SceneSnap) {
         val w = width; val h = height
         if (w <= 0 || h <= 0) return
-        val auto = if (s.def?.id in SCALED_720) kotlin.math.sqrt(1280.0 * 720.0 / (w.toLong() * h)) else 1.0
+        val id = s.def?.id
+        val auto = when {
+            id in SCALED_720 -> kotlin.math.sqrt(1280.0 * 720.0 / (w.toLong() * h))
+            // A mood (installed, or a Studio draft on trial) is drawn with 1280x720 pixels at most: at
+            // 1920x1080 none reached 20 frames a second on the Mali-G31 (core MoodBench.SURFACE_PIXELS;
+            // the mood lab benches at the same size).
+            id != null && (io.github.bogdanr.polyorama.core.mood.MoodRegistry.isMood(id) || ScenePreview.draft(id) != null) ->
+                io.github.bogdanr.polyorama.core.mood.MoodBench.surfaceScale(w, h)
+            else -> 1.0
+        }
         val k = forceScale ?: auto
         // Above 1 only from the bench: a 720p wall renders 1080p to time the HY450's load.
         val key = if (k < 0.999 || k > 1.001) "${(w * k).toInt()}x${(h * k).toInt()}" else "layout"
@@ -107,6 +116,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
      * comes back on the same timeline with the next [play].
      */
     fun cover(s: SceneSnap) {
+        release() // the surface is about to go or to change: the GL thread must not be held (hold)
         snap = s
         surfaceDark(false) // the menu is on this wall: it needs the light
         SceneAudio.play(s)
@@ -122,6 +132,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
      * own timeline (scenes draw from the show clock). Any thread.
      */
     fun dark(wanted: Boolean) {
+        release() // the surface is about to go or to change: the GL thread must not be held (hold)
         darkWanted = wanted
         val on = wanted && !benchAwake
         renderer.dark = on
@@ -131,6 +142,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
     }
 
     fun stop() {
+        release() // the surface is about to go or to change: the GL thread must not be held (hold)
         snap = null
         surfaceDark(false)
         SceneAudio.stop()
@@ -154,6 +166,17 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
          * The bench keeps scenes drawing through a dark pause (`POST /api/perf?action=awake&on=1`):
          * GPU timing with the lamp off, nothing lit (the lamp and its black cover are untouched).
          */
+        /**
+         * The mood lab is timing a pack on this GPU ([hold]): the wall keeps the frame it shows
+         * until then. The lab shares the GPU with the wall's own picture, and its figure must be
+         * the pack's alone, because the pack will play instead of that picture, not beside it
+         * (seen on p1, 2026-12-05, with Ghosts playing: a mood of 21 ms was timed at 110 to 155 ms,
+         * the same mood between 105 and 181 from one check to the next, and refused each time).
+         */
+        @Volatile var holdUntilNs = 0L
+        /** Holds the wall's picture for [ms] at most; [release] ends it sooner. Any thread. */
+        fun hold(ms: Long) { holdUntilNs = System.nanoTime() + ms * 1_000_000L }
+        fun release() { holdUntilNs = 0L }
         @Volatile var benchAwake = false
             set(v) { field = v; live?.get()?.let { sv -> sv.post { sv.dark(sv.darkWanted) } } }
         @Volatile private var live: java.lang.ref.WeakReference<SceneView>? = null
@@ -374,7 +397,12 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
     private var woken = false
 
     /** The state changed (a scene started or stopped): draw the next frame now, not at the old slot. */
-    fun wake() = synchronized(paceLock) { woken = true; paceLock.notifyAll() }
+    fun wake() {
+        // A scene starting or stopping does not wait for the mood lab: its hold ends here (the lab's
+        // figure may then be a little high; a wall that does not answer a key would be worse).
+        SceneView.release()
+        synchronized(paceLock) { woken = true; paceLock.notifyAll() }
+    }
 
     override fun onDrawFrame(gl: GL10?) {
         entryNs = System.nanoTime()
@@ -386,6 +414,17 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
             return
         }
         if (wasDark) { wasDark = false; nextNs = 0L } // first live frame: no pacing wait
+        // The mood lab is timing a pack (SceneView.hold): nothing is drawn here until it is done.
+        if (SceneView.holdUntilNs != 0L) {
+            var held = false
+            while (true) {
+                val left = SceneView.holdUntilNs - System.nanoTime()
+                if (left <= 0L) break
+                held = true
+                try { Thread.sleep(minOf(20L, left / 1_000_000L + 1)) } catch (e: InterruptedException) { break }
+            }
+            if (held) nextNs = 0L // the next frame now, on the scene's own clock
+        }
         thermal(System.nanoTime())
         moodDraw.hot = hot
         val s = snap()

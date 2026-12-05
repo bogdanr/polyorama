@@ -1,12 +1,12 @@
 // Studio engine tests (headless Chromium, software WebGL2): run by run.py.
 // Every example compiles, draws something, flows across walls; the shader assembly and the
 // manifest parser agree with the projector's rules; compile errors name the pack's own lines.
-import { loadEngine, MoodGL, assemble, lintPack, parseManifest, noiseBytes, place, logIssues } from '../../main/assets/web/studio/engine.js'
+import { loadEngine, MoodGL, assemble, lintPack, parseManifest, noiseBytes, place, logIssues, lookCut } from '../../main/assets/web/studio/engine.js'
 import { packFromExample, EXAMPLES } from '../../main/assets/web/studio/pack.js'
-import { Workspace } from '../../main/assets/web/studio/ws.js'
-import { runTurn, loadToolDefs, STUDIO_IMPL } from '../../main/assets/web/studio/agent.js'
+import { Workspace, sheetNumbers } from '../../main/assets/web/studio/ws.js'
+import { runTurn, loadToolDefs, STUDIO_IMPL, retryAfterMs } from '../../main/assets/web/studio/agent.js'
 import { loadShapes, SHAPES, BUILTIN } from '../../main/assets/web/studio/library.js'
-import { BRAINS, MODELS, licenceOk, reusableOnly } from '../../main/assets/web/studio/services.js'
+import { BRAINS, MODELS, licenceOk, reusableOnly, loadRoom, activeBrain, connected } from '../../main/assets/web/studio/services.js'
 
 const lines = []
 let passed = 0, failed = 0
@@ -66,6 +66,22 @@ async function main() {
       sums.push(h)
     }
     ok(`${id}: walls differ`, new Set(sums).size === 3 || id === 'ink-garden', sums.join(','))
+    // The look answers a pixel that ends black at once (look.glsl): the picture is the same to the
+    // last bit as when it does all its work for every pixel, at every moment and on every wall.
+    // (Not for a raw.glsl pack: it draws from its own last frame, so two draws are never the same.)
+    if (!pk.files['raw.glsl']) {
+      let diff = 0, skipped = 0, total = 0
+      const shot = (t, i, n) => { eng.draw({ t, seed: 7, ...place(i, n) }); const px = new Uint8Array(cv.width * cv.height * 4); gl.readPixels(0, 0, cv.width, cv.height, gl.RGBA, gl.UNSIGNED_BYTE, px); return px }
+      for (const [t, i, n] of [[5, 0, 1], [60, 1, 3], [600, 2, 3], [30, 0, 6]]) {
+        eng.lookCut = false; const full = shot(t, i, n)
+        eng.lookCut = true; const fast = shot(t, i, n)
+        for (let k = 0; k < full.length; k++) diff += full[k] !== fast[k]
+        for (let k = 0; k < fast.length; k += 4) { total++; if (!fast[k] && !fast[k + 1] && !fast[k + 2]) skipped++ }
+      }
+      eng.lookCut = true
+      ok(`${id}: the look's shortcut for black pixels changes nothing`, diff === 0, `${diff} bytes differ`)
+      lines.push(`     ${id}: ${Math.round(skipped / total * 100)} % of the picture is black`)
+    }
     // Determinism: the same inputs draw the same picture (what keeps 6 walls in step).
     if (!pk.files['raw.glsl']) {
       const grab = () => { eng.draw({ t: 42.5, seed: 3, ...place(1, 3) }); const px = new Uint8Array(cv.width * cv.height * 4); gl.readPixels(0, 0, cv.width, cv.height, gl.RGBA, gl.UNSIGNED_BYTE, px); return px }
@@ -86,6 +102,8 @@ async function main() {
     for (const t of [3, 40]) for (const [i, n] of [[0, 1], [2, 6]]) { eng.draw({ t, seed: 7, ...place(i, n) }); any = Math.max(any, lit(gl, cv.width, cv.height).frac) }
     ok(`shape ${s.id}: draws light`, any > 0.002, any.toFixed(4))
   }
+  ok('look: the cut is the grade\'s black level over the most it can raise a colour, a little under', Math.abs(lookCut([1, 1, 1], [1, 1, 1], 1, 1, 0.005) - 0.0049) < 1e-9
+    && Math.abs(lookCut([1.25, 0.8, 0.55], [1.08, 0.98, 0.85], 1.1, 0.85, 0.005) - 0.005 / (1.1 * 1.25 * 0.85) * 0.98) < 1e-9 && lookCut([1, 1, 1], [1, 1, 1], 1, 0, 0.005) === 0 && lookCut([1, 1, 1], [1, 1, 1], 1, 1, 0) === 0)
   ok('library: built-in scenes listed', BUILTIN.length >= 9 && BUILTIN.every(b => b.id && b.name && b.hint))
   ok('brains: OpenRouter is offered', !!BRAINS.openrouter || (Array.isArray(BRAINS) && BRAINS.some(b => b.id === 'openrouter')))
   ok('assembly starts like MoodShaders', assemble('BG', parseManifest('{"id":"ab","settings":[{"key":"k","options":["a","b"]}]}').m, 'x').startsWith('#version 300 es\nprecision highp float;\nprecision highp int;\n#define POLY_BG\nin vec2 v_uv;\nout vec4 o_frag;\n'))
@@ -143,6 +161,10 @@ async function agentLoop() {
     ok('agent: edit_file fixes it', fixed.ok === true, JSON.stringify(fixed).slice(0, 200))
     const shot = seen[3].messages.at(-1).content[0].content
     ok('agent: the render goes back as an image', shot.some(c => c.type === 'image' && c.source.data.length > 1000), JSON.stringify(shot).slice(0, 200))
+    const num = JSON.parse(shot.find(c => c.type === 'text').text)
+    ok('agent: and in numbers: each moment, each wall, its colours, how much it moves', num.numbers?.moments?.length === 2 && num.numbers.moments.every(m => m.walls.length === 2 && m.light > 0.03 && m.light < 0.7)
+      && num.numbers.moments.every(m => m.colours.length && m.colours.every(c => /^(green|cyan|blue) \d+%$/.test(c))) && num.numbers.moves_in_1s > 0
+      && num.advice.some(a => a.includes('Bright for a dark room')), JSON.stringify(num).slice(0, 600))
     ok('agent: the workspace holds the result', ws.files['bg.glsl'].includes('sin(t)') && ws.result.ok)
     ok('agent: each round that changed files is a version (renders are not)', ws.versions.length === 2, ws.versions.length)
     ok('agent: history ends with the answer', h.at(-1).role === 'assistant')
@@ -151,6 +173,9 @@ async function agentLoop() {
   } finally {
     window.fetch = realFetch
   }
+
+  await pictureNumbers()
+  await roomAssistant(ws)
 
   // ---- tools.json: one definition for the Studio and the projector's MCP server
   try {
@@ -167,6 +192,7 @@ async function agentLoop() {
   ok('licence: on by default', reusableOnly({}) === true && reusableOnly({ _prefs: { anyLicence: true } }) === false)
   ok('licence: CC0 / CC-BY / CC-BY-SA pass', ['cc0', 'by', 'by-sa', 'Creative Commons 0', 'Attribution', 'http://creativecommons.org/licenses/by/4.0/'].every(licenceOk))
   ok('licence: NC / ND / standard / editorial are refused', !['by-nc', 'by-nd', 'by-nc-sa', 'by-nc-nd', 'st', 'ed', 'Attribution NonCommercial', 'http://creativecommons.org/licenses/by-nc/4.0/', ''].some(licenceOk))
+  ok('brains: Groq is offered, asking for qwen/qwen3.8-27b unless told otherwise', BRAINS.some(b => b.id === 'groq' && b.fields.some(f => f.secret)) && MODELS.groq[0] === 'qwen/qwen3.8-27b', JSON.stringify(MODELS.groq))
   ok('models: requested defaults', MODELS.anthropic[0] === 'claude-sonnet-5-5' && MODELS.gemini[0] === 'gemini-flash-latest' && MODELS.openrouter[0] === 'deepseek/deepseek-v4.1-flash-1017', JSON.stringify([MODELS.anthropic[0], MODELS.gemini[0], MODELS.openrouter[0]]))
 
   // ---- streaming + stop keeps the turn
@@ -202,6 +228,14 @@ async function agentLoop() {
         ui: { step: (k, i) => seen.push(k === 'result' ? 'result:' + (i.error ? 'err' : 'ok') : k), done: t => { answer = t } } })
       ok('stream: OpenRouter tool call assembled from pieces', seen.includes('result:ok') && answer === 'Done.', seen.join(','))
       ok('stream: history has the call and its result', h.some(m => m.parts.some(p => p.type === 'tool_call' && p.input.name === 'mood.json')) && h.some(m => m.parts.some(p => p.type === 'tool_result')))
+      // Groq without a projector: its key in this browser, Groq's own address, the same format.
+      {
+        let groq = null
+        const f0 = window.fetch
+        window.fetch = async (url, init) => String(url).startsWith('https://api.groq.com/') ? (groq = { url: String(url), auth: init.headers.Authorization, body: JSON.parse(init.body) }, sse([{ choices: [{ delta: { content: 'Hi.' } }] }])) : f0(url, init)
+        try { await runTurn({ brain: 'groq', keys: { groq: { key: 'gsk_k' } }, history: [], userParts: [{ type: 'text', text: 'hi' }], ctx: { ws: ws2, keys: {} }, contract: '', ui: { step: () => {}, done: t => { answer = t } } }) } finally { window.fetch = f0 }
+        ok('groq: a key in this browser calls Groq itself, for its usual model', groq?.url === 'https://api.groq.com/openai/v1/chat/completions' && groq.auth === 'Bearer gsk_k' && groq.body.model === 'qwen/qwen3.8-27b' && groq.body.stream === true && answer === 'Hi.', JSON.stringify(groq).slice(0, 200))
+      }
 
       // Stop during a tool: the turn is kept, every call gets a result, the model is told.
       const ctl = new AbortController()
@@ -316,6 +350,166 @@ async function sessionFollow() {
     ws.replace(ex, 'Other')
     ok('session: opening something else stops following', ws.live === null)
   } catch (e) { ok('session follow', false, e.stack || e) }
+}
+
+/** A render in numbers (plan studio-inputs v1, A6): what plain code can say about a picture. */
+async function pictureNumbers() {
+  try {
+    const W = 96, H = 54
+    const pic = (n, f) => { const px = new Uint8ClampedArray(W * n * H * 4); for (let y = 0; y < H; y++) for (let x = 0; x < W * n; x++) { const c = f(x, y, Math.floor(x / W)); px.set([c[0], c[1], c[2], 255], (y * W * n + x) * 4) } return px }
+    const says = (r, word) => r.advice.some(a => a.includes(word))
+    const black = pic(2, () => [0, 0, 0])
+    let r = sheetNumbers([{ t: 5, px: black }, { t: 60, px: black }], black, 2)
+    ok('numbers: a black picture is said to be black', r.numbers.moments[0].light === 0 && r.numbers.moments[0].black === 1 && says(r, 'black at every moment'), JSON.stringify(r))
+    // Wall 1 a soft blue with a few bright red dots, wall 2 empty; a second later the dots have moved.
+    const scene = shift => pic(2, (x, y, wall) => wall === 1 ? [0, 0, 0] : ((x + shift) % 16 < 2 && y % 16 < 2) ? [255, 30, 20] : [10, 20, 90])
+    r = sheetNumbers([{ t: 5, px: scene(0) }, { t: 60, px: scene(7) }], scene(3), 2)
+    const m = r.numbers.moments[0]
+    ok('numbers: the colours are named, the main one first', m.colours[0].startsWith('blue') && m.colours.some(c => c.startsWith('red')), m.colours.join(', '))
+    ok('numbers: each wall has its own light, and an empty wall is pointed out', m.walls[0] > 0.03 && m.walls[1] === 0 && says(r, 'Wall 2 is almost empty'), JSON.stringify(m.walls) + ' ' + r.advice.join(' | '))
+    ok('numbers: it moves, a little', r.numbers.moves_in_1s > 0.0015 && r.numbers.moves_in_1s < 0.12 && !says(r, 'Nothing moves') && !says(r, 'changes a lot'), r.numbers.moves_in_1s)
+    r = sheetNumbers([{ t: 5, px: scene(0) }, { t: 60, px: scene(0) }], scene(0), 2)
+    ok('numbers: a still picture is said to be still, now and after minutes', says(r, 'Nothing moves within one second') && says(r, 'looks the same after minutes'), r.advice.join(' | '))
+    const white = pic(1, () => [255, 255, 255])
+    r = sheetNumbers([{ t: 5, px: white }], white, 1)
+    ok('numbers: a white wash is too bright for a dark room, and blown out', says(r, 'Bright for a dark room') && says(r, 'blown-out') && r.numbers.moments[0].colours[0].startsWith('white') && r.numbers.changes_over_time === null, r.advice.join(' | '))
+    const good = shift => pic(3, (x, y) => ((x * 7 + y * 13 + shift) % 97 < 2) ? [255, 200, 80] : [0, 0, 0])
+    r = sheetNumbers([{ t: 5, px: good(0) }, { t: 60, px: good(31) }, { t: 600, px: good(53) }], good(2), 3)
+    ok('numbers: small bright lights on black, moving, on every wall: no advice', r.advice.length === 0, r.advice.join(' | ') + ' ' + JSON.stringify(r.numbers.moments[0]))
+  } catch (e) { ok('picture numbers', false, e.stack || e) }
+}
+
+/**
+ * The room's assistant (plan studio-inputs v1, A): the brain is the projector's, asked through it
+ * in the provider's format, with no key in this page. It is asked once what it can do; one that
+ * cannot see pictures is sent none and told to work from the numbers.
+ */
+async function roomAssistant(ws) {
+  const chats = [], settings = []
+  let blind = true
+  const reply = msg => new Response(JSON.stringify({ choices: [{ message: msg }] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  const script = []
+  const proj = {
+    info: { provider: 'openrouter', name: 'OpenRouter', format: 'openai', model: 'm1', ready: true, key_needed: true, key_set: true, host: 'openrouter.ai', can: null },
+    async assistantInfo() { return this.info },
+    async json(path, { body } = {}) {
+      if (path === '/api/settings' && body?.assistant_can) { settings.push(body.assistant_can); const p = body.assistant_can.split('|'); if (p[0] === this.info.provider && p[1] === this.info.model) this.info = { ...this.info, can: { tools: p[2] === '1', sees: p[3] === '1' ? true : p[3] === '0' ? false : null } } }
+      return { status: 200, data: { ok: true } }
+    },
+    async assistantChat(body, { model } = {}) {
+      const b = JSON.parse(body)
+      chats.push({ ...b, _pathModel: model })
+      if (b.tools.some(t => t.function.name === 'report_colour')) {
+        const seen = JSON.stringify(b.messages).includes('image_url')
+        return reply({ content: null, tool_calls: [{ id: 'p', type: 'function', function: { name: 'report_colour', arguments: JSON.stringify({ colour: seen ? (blind ? 'red' : 'blue') : 'green' }) } }] })
+      }
+      return reply(script.shift() || { content: 'done' })
+    },
+  }
+  const realFetch = window.fetch
+  const outside = []
+  window.fetch = async (url, init) => { if (/^https:\/\/(openrouter\.ai|api\.)/.test(String(url))) { outside.push(String(url)); throw new TypeError('no network in tests') } return realFetch(url, init) }
+  try {
+    ok('room: no assistant known yet, no brain', activeBrain({}) === null)
+    await loadRoom(proj)
+    ok('room: the room\'s assistant is the brain, with no key in the page', activeBrain({}) === 'room' && activeBrain({ anthropic: { key: 'k' }, _brain: 'anthropic' }) === 'room')
+    ok('room: a tool that borrows the brain\'s account is connected through the room', connected('openrouter_images', {}) && !connected('openai_images', {}))
+    // 1. A model that cannot see.
+    script.push({ content: null, tool_calls: [{ id: 'r1', type: 'function', function: { name: 'render_mood', arguments: '{"times":[5],"walls":2}' } }] }, { content: 'A soft glow.' })
+    const steps = []
+    let answer = ''
+    const h = await runTurn({ brain: 'room', keys: {}, history: [], userParts: [{ type: 'text', text: 'softer' }, { type: 'image', url: 'data:image/png;base64,AAAA' }],
+      ctx: { ws, projector: proj, keys: {} }, contract: '(contract)', ui: { step: (k, i) => steps.push([k, i]), done: t => { answer = t } } })
+    ok('room: it is asked once what it can do, before the first chat', chats[0].tools.length === 1 && chats[0].tools[0].function.name === 'report_colour' && JSON.stringify(chats[0].messages).includes('image_url'), JSON.stringify(chats[0]).slice(0, 200))
+    ok('room: the home keeps the answer for this provider and model', settings.length === 1 && settings[0] === 'openrouter|m1|1|0', settings.join(','))
+    const turn = chats.slice(1)
+    ok('room: the chat is in the provider\'s format with the room\'s model', turn.length === 2 && turn[0].model === 'm1' && turn[0].stream === true && turn[0].messages[0].role === 'system' && turn[0].tools.some(t => t.function.name === 'render_mood'), JSON.stringify(turn.map(t => t.model)))
+    ok('room: one that cannot see is told to work from the numbers', turn[0].messages[0].content.includes('you cannot see pictures') && turn[0].messages[0].content.includes('(contract)'))
+    ok('room: and is sent no picture: not the render, not the reference', !JSON.stringify(turn).includes('image_url') && JSON.stringify(turn[0].messages).includes('cannot see pictures'), JSON.stringify(turn[1].messages.slice(-2)).slice(0, 300))
+    const res = JSON.parse(turn[1].messages.find(m => m.role === 'tool').content)
+    ok('room: it gets the render in numbers instead', res.ok && res.numbers.moments.length === 1 && Array.isArray(res.advice) && res.image.includes('cannot see pictures'), JSON.stringify(res).slice(0, 300))
+    ok('room: the person still sees the picture', steps.some(([k, i]) => k === 'result' && i.name === 'render_mood' && i.images.length === 1 && i.images[0].startsWith('data:image/jpeg')))
+    ok('room: it answers', answer === 'A soft glow.' && h.at(-1).role === 'assistant', answer)
+    // 2. The next sentence asks nothing again.
+    script.push({ content: 'Slower now.' })
+    const n = chats.length
+    await runTurn({ brain: 'room', keys: {}, history: h, userParts: [{ type: 'text', text: 'slower' }], ctx: { ws, projector: proj, keys: {} }, contract: '', ui: { step: () => {}, done: () => {} } })
+    ok('room: the next sentence asks nothing again', chats.length === n + 1 && !chats.at(-1).tools.some(t => t.function.name === 'report_colour'), chats.length - n)
+    // 3. Another model, one that sees: asked once, then sent the picture.
+    blind = false
+    proj.info = { ...proj.info, model: 'm2', can: null }
+    await loadRoom(proj)
+    script.push({ content: null, tool_calls: [{ id: 'r2', type: 'function', function: { name: 'render_mood', arguments: '{"times":[5],"walls":1}' } }] }, { content: 'Looks right.' })
+    const n2 = chats.length
+    await runTurn({ brain: 'room', keys: {}, history: [], userParts: [{ type: 'text', text: 'look at it' }], ctx: { ws, projector: proj, keys: {} }, contract: '', ui: { step: () => {}, done: () => {} } })
+    ok('room: another model is asked again, once', settings.at(-1) === 'openrouter|m2|1|1' && chats.slice(n2).filter(c => c.tools.some(t => t.function.name === 'report_colour')).length === 1, settings.join(','))
+    ok('room: one that sees is sent the render', JSON.stringify(chats.at(-1).messages).includes('image_url') && !chats.at(-2).messages[0].content.includes('you cannot see pictures'))
+    // 4. One that calls no tool cannot build moods: said plainly.
+    proj.info = { ...proj.info, model: 'm3', can: null }
+    await loadRoom(proj)
+    const keep = proj.assistantChat
+    proj.assistantChat = async body => { chats.push(JSON.parse(body)); return reply({ content: 'I am just a chat model.' }) }
+    let err = ''
+    try { await runTurn({ brain: 'room', keys: {}, history: [], userParts: [{ type: 'text', text: 'hi' }], ctx: { ws, projector: proj, keys: {} }, contract: '', ui: { step: () => {}, done: () => {} } }) } catch (e) { err = e.message }
+    proj.assistantChat = keep
+    ok('room: one that calls no tool is refused in plain words', /did not call a tool/.test(err) && /Settings › Connections/.test(err) && settings.at(-1).startsWith('openrouter|m3|0|'), err + ' ' + settings.at(-1))
+    // 5. A busy provider is waited for, not failed on (the owner's fono, 2026-12-05).
+    ok('wait: a provider says how long in a header or in its own words', retryAfterMs('12', '') === 12000 && retryAfterMs(null, 'Limit 7000, Used 2600, Requested 5852. Please try again in 12.445714285s. Need more') === 12446
+      && retryAfterMs(null, 'try again in 1m3.2s') === 63200 && retryAfterMs(null, 'Please try again in 850ms.') === 850 && retryAfterMs('', 'try again in 2h') === 7200000
+      && retryAfterMs(null, 'Rate limit reached') === null && retryAfterMs(undefined, '') === null, [retryAfterMs(null, 'Please try again in 12.445714285s.'), retryAfterMs(null, 'try again in 1m3.2s'), retryAfterMs(null, 'Please try again in 850ms.')].join(','))
+    proj.info = { ...proj.info, model: 'm2', can: { tools: true, sees: true } }
+    await loadRoom(proj)
+    let busyLeft = 2
+    const waits = []
+    proj.assistantChat = async body => {
+      chats.push(JSON.parse(body))
+      if (busyLeft-- > 0) return new Response(JSON.stringify({ error: { message: 'Rate limit reached. Please try again in 30ms.' } }), { status: 429, headers: { 'Content-Type': 'application/json' } })
+      return reply({ content: 'Here now.' })
+    }
+    let said = ''
+    const n5 = chats.length
+    await runTurn({ brain: 'room', keys: {}, history: [], userParts: [{ type: 'text', text: 'hi' }], ctx: { ws, projector: proj, keys: {} }, contract: '', ui: { step: (k, i) => { if (k === 'wait') waits.push(i.seconds) }, done: t => { said = t } } })
+    ok('wait: "too many requests" is waited for and asked again, and the person is told', said === 'Here now.' && chats.length === n5 + 3 && waits.length === 2 && waits.every(s => s === 1), `${said} ${chats.length - n5} ${waits}`)
+    proj.assistantChat = async () => new Response(JSON.stringify({ error: { message: 'Rate limit reached. Please try again in 9m30s.' } }), { status: 429, headers: { 'Content-Type': 'application/json' } })
+    let err5 = ''
+    const t5 = performance.now()
+    try { await runTurn({ brain: 'room', keys: {}, history: [], userParts: [{ type: 'text', text: 'hi' }], ctx: { ws, projector: proj, keys: {} }, contract: '', ui: { step: () => {}, done: () => {} } }) } catch (e) { err5 = e.message }
+    ok('wait: asked to wait for minutes, it says so at once instead of hanging', /429/.test(err5) && /9m30s/.test(err5) && performance.now() - t5 < 3000, err5)
+    proj.assistantChat = async () => new Response(JSON.stringify({ error: { message: 'Request too large for model `m`: Limit 7000, Requested 7038, please reduce your message size and try again.' } }), { status: 413, headers: { 'Content-Type': 'application/json' } })
+    let err6 = ''
+    try { await runTurn({ brain: 'room', keys: {}, history: [], userParts: [{ type: 'text', text: 'hi' }], ctx: { ws, projector: proj, keys: {} }, contract: '', ui: { step: () => {}, done: () => {} } }) } catch (e) { err6 = e.message }
+    ok('too big: a request the provider cannot take at all says what can help', /Limit 7000, Requested 7038/.test(err6) && /choose another model or assistant in Settings › Connections/.test(err6), err6)
+    proj.assistantChat = keep
+    // 7. Groq as the room's assistant, and each provider's own model (owner 2026-12-05).
+    proj.info = { provider: 'groq', name: 'Groq', format: 'openai', model: '', model_default: 'qwen/qwen3.8-27b', ready: true, key_needed: true, key_set: true, host: 'api.groq.com', can: { tools: true, sees: true } }
+    await loadRoom(proj)
+    script.length = 0
+    script.push({ content: 'Fireflies.' })
+    const n7 = chats.length
+    let said7 = ''
+    await runTurn({ brain: 'room', keys: {}, history: [], userParts: [{ type: 'text', text: 'fireflies' }], ctx: { ws, projector: proj, keys: {} }, contract: '', ui: { step: () => {}, done: t => { said7 = t } } })
+    const g = chats.at(-1)
+    ok('groq: the room\'s Groq is asked for its usual model when the home chose none', chats.length === n7 + 1 && g.model === 'qwen/qwen3.8-27b' && g.stream === true && said7 === 'Fireflies.', `${chats.length - n7} ${g.model} ${said7}`)
+    ok('groq: words alone go as plain text', g.messages.at(-1).role === 'user' && g.messages.at(-1).content === 'fireflies', JSON.stringify(g.messages.at(-1)))
+    proj.info = { ...proj.info, model: 'openai/gpt-oss-120b' }
+    await loadRoom(proj)
+    script.push({ content: 'I see it.' })
+    await runTurn({ brain: 'room', keys: {}, history: [], userParts: [{ type: 'text', text: 'like this' }, { type: 'image', url: 'data:image/png;base64,AAAA' }], ctx: { ws, projector: proj, keys: {} }, contract: '', ui: { step: () => {}, done: () => {} } })
+    const g2 = chats.at(-1)
+    ok('groq: the model the home chose for Groq is the one asked for, and a picture still goes as a picture', g2.model === 'openai/gpt-oss-120b' && Array.isArray(g2.messages.at(-1).content) && g2.messages.at(-1).content.some(c => c.type === 'image_url'), JSON.stringify(g2.messages.at(-1)).slice(0, 200))
+    // 8. A turn that never ends in words pauses, and says so (p1, 2026-12-05: it ended on a tool step, silently).
+    proj.assistantChat = async body => { chats.push(JSON.parse(body)); return reply({ content: null, tool_calls: [{ id: 'l' + chats.length, type: 'function', function: { name: 'list_files', arguments: '{}' } }] }) }
+    const kinds = []
+    const h8 = await runTurn({ brain: 'room', keys: {}, history: [], userParts: [{ type: 'text', text: 'go' }], ctx: { ws, projector: proj, keys: {} }, contract: '', ui: { step: (k, i) => kinds.push(k === 'paused' ? 'paused:' + i.steps : k), done: () => {} } })
+    ok('paused: after many steps the turn stops and says so', kinds.at(-1) === 'paused:24' && kinds.filter(k => k === 'tool').length === 24 && h8.at(-1).role === 'user', kinds.slice(-3).join(','))
+    proj.assistantChat = keep
+    ok('room: nothing went from this page to a provider', outside.length === 0, outside.join(','))
+  } catch (e) {
+    ok('room assistant', false, e.stack || e)
+  } finally {
+    window.fetch = realFetch
+    await loadRoom(null)
+  }
 }
 
 main().catch(e => { lines.push('FAIL exception ' + (e.stack || e)); failed++; window.__report = { lines, passed, failed }; window.__done = true })

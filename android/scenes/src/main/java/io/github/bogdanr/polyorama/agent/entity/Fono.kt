@@ -59,17 +59,21 @@ class Fono(private val urls: () -> List<String>, private val key: () -> String?)
 
     val hasAddress get() = urls().isNotEmpty()
 
+    /** The addresses in the order they are tried: the one that last answered first. */
+    fun addresses(): List<String> = urls().let { l -> inUse?.takeIf { it in l }?.let { listOf(it) + (l - it) } ?: l }
+
     /** [ok]: an address answered. [keyOk]: it took the key (false: refused; null: it did not say). */
     class Probe(val url: String?, val ok: Boolean, val keyOk: Boolean?, val error: String?)
 
     /**
      * Does fono answer, and does it take the key (Connections: "Test")? One small GET per address,
      * first answer wins. Any HTTP answer means it is there; 401 or 403 means the key is refused.
+     * [at]: other addresses than the voice's own (fono's API beside a fono found over Wyoming).
      */
-    fun probe(): Probe {
+    fun probe(at: List<String> = urls()): Probe {
         val k = key()
         var last: String? = null
-        for (u in urls()) {
+        for (u in at) {
             val c = (URL(u.trimEnd('/') + "/v1/models").openConnection() as HttpURLConnection)
             try {
                 c.connectTimeout = 2500; c.readTimeout = 4000
@@ -137,7 +141,7 @@ class Fono(private val urls: () -> List<String>, private val key: () -> String?)
 
     private fun request(path: String, body: ByteArray, type: String, timeoutMs: Int, read: (HttpURLConnection) -> Unit) {
         val k = key() ?: throw FonoError("no fono key")
-        val list = urls().let { l -> inUse?.takeIf { it in l }?.let { listOf(it) + (l - it) } ?: l }
+        val list = addresses()
         if (list.isEmpty()) throw FonoError("no fono address")
         var last: Exception? = null
         for (u in list) {

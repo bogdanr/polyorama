@@ -13,6 +13,17 @@ const ROWS = ['calm', 'discover', 'create', 'play', 'party']
 
 let shared = null
 /** The engine's shared files, fetched once (relative to this module). */
+/**
+ * The level under which a colour ends black in the look's grade whatever its hue (u_look_cut):
+ * the same rule as the projector's MoodShaders.lookCut (core), where the reasoning is.
+ */
+export function lookCut(shadow, high, sat, exposure, black) {
+  const tint = Math.max(...shadow, ...high)
+  const grow = Math.max(1, sat) * tint * exposure
+  if (!(grow > 0) || !(black > 0) || sat < 0 || !isFinite(grow)) return 0
+  return black / grow * 0.98
+}
+
 export async function loadEngine(base = new URL('../engine/', import.meta.url).href) {
   if (shared) return shared
   const get = async n => { const r = await fetch(base + n, { cache: 'no-cache' }); if (!r.ok) throw new Error(`${n}: HTTP ${r.status}`); return r.text() }
@@ -43,7 +54,7 @@ export function parseManifest(text) {
   let row = String(o.row ?? 'calm').toLowerCase()
   if (!ROWS.includes(row)) { warn(`"row": one of ${ROWS.join(', ')}; using calm`); row = 'calm' }
   let fps = typeof o.fps === 'number' ? Math.trunc(o.fps) : 20
-  if (fps < 5 || fps > 30) { warn(`"fps": ${fps} is outside 5..30`); fps = Math.min(30, Math.max(5, fps)) }
+  if (fps < 5 || fps > 60) { warn(`"fps": ${fps} is outside 5..60`); fps = Math.min(60, Math.max(5, fps)) }
   const settings = []
   ;(Array.isArray(o.settings) ? o.settings : []).forEach((x, i) => {
     if (!x || typeof x !== 'object') return err(`settings[${i}]: an object {"key", "options", …}`)
@@ -415,6 +426,8 @@ export class MoodGL {
     gl.uniform3fv(this._loc(this.final, 'u_look_shadow'), g.shadow)
     gl.uniform3fv(this._loc(this.final, 'u_look_high'), g.high)
     gl.uniform3f(this._loc(this.final, 'u_look_sat'), g.sat, look.exposure, g.black)
+    // Pixels that end black are answered at once (look.glsl). `lookCut = false` (tests) does all the work for every pixel.
+    gl.uniform1f(this._loc(this.final, 'u_look_cut'), this.lookCut === false ? -1 : lookCut(g.shadow, g.high, g.sat, look.exposure, g.black))
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
     gl.bindVertexArray(null)
     gl.activeTexture(gl.TEXTURE0)

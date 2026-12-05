@@ -189,9 +189,10 @@ export class Workspace extends EventTarget {
 
   /**
    * A contact sheet: rows = times, columns = walls side by side (with a dark seam), each wall
-   * [w] px wide. Rendered with a separate renderer so the stage keeps playing. A JPEG data URL.
+   * [w] px wide. Rendered with a separate renderer so the stage keeps playing. A JPEG data URL;
+   * with [numbers], `{url, numbers, advice}`: the same picture measured ([sheetNumbers]).
    */
-  async sheet({ times = [5, 60, 600], walls, settings, w = 384 } = {}) {
+  async sheet({ times = [5, 60, 600], walls, settings, w = 384, numbers = false } = {}) {
     const n = Math.min(6, Math.max(1, walls || this.walls))
     const h = Math.round(w * 9 / 16)
     if (!this._sheetCanvas) { this._sheetCanvas = document.createElement('canvas'); this._sheetGL = new MoodGL(this._sheetCanvas) }
@@ -207,13 +208,22 @@ export class Workspace extends EventTarget {
     g.fillStyle = '#000'; g.fillRect(0, 0, out.width, out.height)
     g.font = '12px system-ui, sans-serif'
     const params = this.paramArray(r.m, settings)
+    const rows = []
+    // Small copies to measure: the picture at each moment, and the first one a second later (does it move?).
+    const mw = MEASURE_W * n, mh = MEASURE_H
+    const small = numbers ? Object.assign(document.createElement('canvas'), { width: mw, height: mh }).getContext('2d', { willReadFrequently: true }) : null
+    const grab = () => { small.drawImage(cv, 0, 0, w * n, h, 0, 0, mw, mh); return small.getImageData(0, 0, mw, mh).data }
     times.forEach((t, row) => {
       for (let i = 0; i < n; i++) this._sheetGL.draw({ t, seed: this.seed, params, ...place(i, n), viewport: [i * w, 0, w, h] })
       for (let i = 0; i < n; i++) g.drawImage(cv, i * w, 0, w, h, i * (w + gap), row * (h + pad) + pad, w, h)
+      if (small) rows.push({ t, px: grab() })
       g.fillStyle = '#8a8a92'
       g.fillText(`t = ${t}s`, 4, row * (h + pad) + 13)
     })
-    return out.toDataURL('image/jpeg', 0.85)
+    const url = out.toDataURL('image/jpeg', 0.85)
+    if (!numbers) return url
+    for (let i = 0; i < n; i++) this._sheetGL.draw({ t: times[0] + 1, seed: this.seed, params, ...place(i, n), viewport: [i * w, 0, w, h] })
+    return { url, ...sheetNumbers(rows, grab(), n) }
   }
 
   /** A rough frame cost in this browser (ms at 1280x720, one wall). */
@@ -397,3 +407,79 @@ export function blankPack(id = 'my-mood') {
 }
 
 export { parseManifest }
+
+// ---- A render in numbers ---------------------------------------------------------------------------
+// What a contact sheet shows, measured (plan studio-inputs v1, A6): a model that cannot see pictures
+// works from these, and one that can gets a second opinion that does not depend on its eyes. Plain
+// code says what plain code can decide: too dark to see, too bright for a dark room, blown out,
+// an empty wall, nothing moving.
+
+/** One wall of the copy a render is measured on, in pixels. */
+const MEASURE_W = 96, MEASURE_H = 54
+
+const HUES = [[15, 'red'], [45, 'orange'], [70, 'yellow'], [160, 'green'], [200, 'cyan'], [255, 'blue'], [290, 'violet'], [345, 'magenta'], [361, 'red']]
+
+/** One picture (RGBA bytes, [n] walls side by side): its light, how much is black or blown out, its colours, each wall's light. */
+function pictureNumbers(px, n) {
+  const count = px.length / 4, perWall = count / n
+  let sum = 0, black = 0, bright = 0, lit = 0
+  const wallSum = new Array(n).fill(0), hue = {}
+  const cols = MEASURE_W * n, wallCols = MEASURE_W
+  for (let i = 0, p = 0; i < px.length; i += 4, p++) {
+    const r = px[i] / 255, g = px[i + 1] / 255, b = px[i + 2] / 255
+    const l = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    sum += l
+    wallSum[Math.min(n - 1, Math.floor((p % cols) / wallCols))] += l
+    if (l < 0.04) { black++; continue }
+    if (l > 0.8) bright++
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn
+    let name = 'white'
+    if (mx > 0 && d / mx >= 0.18) {
+      let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4
+      h = (h * 60 + 360) % 360
+      name = HUES.find(([to]) => h < to)[1]
+    }
+    hue[name] = (hue[name] || 0) + mx
+    lit += mx
+  }
+  const r2 = x => Math.round(x * 100) / 100
+  return {
+    light: r2(sum / count), black: r2(black / count), blown_out: r2(bright / count),
+    // By light, not by area: a few bright accents on a dark wall are what a mood is made of, so they are named too.
+    colours: Object.entries(hue).map(([k, v]) => [k, v / (lit || 1)]).filter(([, v]) => v >= 0.03).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${k} ${Math.round(v * 100)}%`),
+    walls: wallSum.map(v => r2(v / perWall)),
+  }
+}
+
+/** Mean difference of two pictures' light, 0..1. */
+function difference(a, b) {
+  let d = 0
+  for (let i = 0; i < a.length; i += 4) d += Math.abs((0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2]) - (0.2126 * b[i] + 0.7152 * b[i + 1] + 0.0722 * b[i + 2])) / 255
+  return d / (a.length / 4)
+}
+
+/**
+ * [rows]: {t, px} per moment; [later]: the first moment one second on. Returns
+ * {numbers: {moments: [{t, light, black, blown_out, colours, walls}], moves_in_1s, changes_over_time}, advice: [...]}.
+ * light = mean brightness 0..1; black / blown_out = share of the picture; walls = each wall's light.
+ */
+export function sheetNumbers(rows, later, n) {
+  const moments = rows.map(r => ({ t: r.t, ...pictureNumbers(r.px, n) }))
+  const r3 = x => Math.round(x * 1000) / 1000
+  const moves = r3(difference(rows[0].px, later))
+  const changes = rows.length > 1 ? r3(Math.max(...rows.slice(1).map(r => difference(rows[0].px, r.px)))) : null
+  const advice = []
+  const first = moments[0], light = moments.reduce((s, m) => s + m.light, 0) / moments.length
+  if (moments.every(m => m.light < 0.004)) advice.push('The picture is black at every moment: nothing can be seen. Check that the shader returns light (values above ~0.05) and that sprites have a size.')
+  else if (light < 0.012) advice.push('Very dark: only a trace of light. A dark room wants small bright accents; raise the brightest parts to 0.6-1.0.')
+  if (light > 0.35) advice.push(`Bright for a dark room (mean light ${Math.round(light * 100)}%): a full wash reads as a screen, not a place. Keep most of the wall near black.`)
+  if (moments.some(m => m.blown_out > 0.06)) advice.push('Large blown-out areas (over 6% of the picture at full brightness): surfaces should stay under ~0.8; keep full brightness for small lights.')
+  if (n > 1 && first.light > 0.012) {
+    const empty = first.walls.map((v, i) => (v < first.light * 0.08 ? i + 1 : 0)).filter(Boolean)
+    if (empty.length && empty.length < n) advice.push(`Wall ${empty.join(', ')} is almost empty while the others are lit: draw in world coordinates (w) so the whole room is used.`)
+  }
+  if (first.light >= 0.012 && moves < 0.0015) advice.push('Nothing moves within one second: it will look like a still picture. Add slow motion driven by t.')
+  if (moves > 0.12) advice.push('It changes a lot within one second: fast motion feels like a screensaver. Slow it down.')
+  if (changes !== null && first.light >= 0.012 && changes < 0.003) advice.push('It looks the same after minutes: add slow variation over time (drift, seasons of the scene) so it stays alive.')
+  return { numbers: { moments, moves_in_1s: moves, changes_over_time: changes }, advice }
+}

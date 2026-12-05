@@ -1,12 +1,19 @@
 // Embedded editors keep native fetch but share the shell's explicit destination.
 const params = new URLSearchParams(location.search)
-const unit = params.get('unit') || '', room = params.get('room') || '', home = params.get('home') || ''
+let unit = params.get('unit') || '', unavailable = params.get('unavailable') === '1'
+const room = params.get('room') || '', home = params.get('home') || ''
+// A frame that stays (the Studio) is told when its room's projector changes, instead of being loaded
+// again: a reload loses the chat and the assistant's turn in progress.
+window.addEventListener('message', e => {
+  if (e.origin !== location.origin || e.source !== window.parent || e.data?.polyorama !== 'context') return
+  unit = e.data.unit || ''; unavailable = !!e.data.unavailable
+})
 const contextual = /^\/api\/(room|catalog|remote|scene|light|video|music|kinect|audio|journey)(?:[/?]|$)/
 const originalFetch = window.fetch.bind(window)
 if (params.get('embed') === '1') window.fetch = (input, init) => {
   const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url, location.href)
   if (url.origin === location.origin && contextual.test(url.pathname)) {
-    if (params.get('unavailable') === '1') return Promise.resolve(new Response('{"error":"no projector in this room"}', { status: 503, headers: { 'Content-Type': 'application/json' } }))
+    if (unavailable) return Promise.resolve(new Response('{"error":"no projector in this room"}', { status: 503, headers: { 'Content-Type': 'application/json' } }))
     if (unit) url.pathname = '/api/u/' + encodeURIComponent(unit) + url.pathname
     input = input instanceof Request ? new Request(url, input) : url
   }

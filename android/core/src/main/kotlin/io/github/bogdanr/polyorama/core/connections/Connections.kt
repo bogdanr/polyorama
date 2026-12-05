@@ -119,12 +119,17 @@ object Connections {
     const val PHOTOS = "photos"
     const val CAMERAS = "cameras"
     const val VOICE = "voice"
+    const val ASSISTANT = "assistant"
 
     val SERVICES = listOf(
         Service(PHOTOS, "Immich", "immich_url", keyNeeded = true),
         // Frigate without sign-in takes no key.
         Service(CAMERAS, "Frigate", "frigate_url", keyNeeded = false),
         Service(VOICE, "fono", "fono_url", keyNeeded = true),
+        // The room's assistant (plan studio-inputs v1, A; core Assistant): which service it is, is
+        // the room setting `assistant`, so the product and whether a key is needed are the chosen
+        // provider's (the agent says so); the address is only a local server's (Ollama).
+        Service(ASSISTANT, "AI", "assistant_url", keyNeeded = false),
     )
 
     fun service(id: String?): Service? = SERVICES.firstOrNull { it.id == id }
@@ -159,15 +164,60 @@ object Connections {
         val error: String? = null,
     )
 
-    fun state(s: Service, f: Fact): ServiceState = when {
+    /** [keyNeeded]: the service's own rule, or what the chosen provider says (the assistant). */
+    fun state(s: Service, f: Fact, keyNeeded: Boolean = s.keyNeeded): ServiceState = when {
         !f.address -> ServiceState.NOT_SET
         !f.used -> ServiceState.UNUSED
-        s.keyNeeded && !f.keySet -> ServiceState.NO_KEY
+        keyNeeded && !f.keySet -> ServiceState.NO_KEY
         f.keyOk == false -> ServiceState.KEY_REFUSED
         f.ok == true -> ServiceState.CONNECTED
         f.ok == false -> ServiceState.UNREACHABLE
         else -> ServiceState.CHECKING
     }
+
+    // ---- Where a service is reached, and what it said about the key -------------------------------
+
+    /**
+     * Where a service is reached, as the screens write it (owner 2026-12-05: "I can't see what IP
+     * address it's connected to"): the host and the port of [url], nothing else.
+     * `http://192.168.0.20:11434/v1` and `tcp://192.168.0.20:10300` give `192.168.0.20:11434`
+     * and `192.168.0.20:10300`. Null for nothing.
+     */
+    fun where(url: String?): String? = url?.trim()?.substringAfter("://")?.substringBefore('/')?.substringAfterLast('@')?.ifEmpty { null }
+
+    /** [url] is fono's voice protocol (Wyoming, `tcp://`): speech only, and it takes no key. */
+    fun wyoming(url: String?): Boolean = url?.trim()?.startsWith("tcp://") == true
+
+    /**
+     * What the service said about the key a projector keeps (owner 2026-12-05: "say audio works
+     * without the key and if the key works or not for other things"). Apart from the service's
+     * state: fono's speech over Wyoming is connected whatever its API says about the key.
+     */
+    enum class KeyState(val id: String) {
+        OK("ok"), REFUSED("refused"),
+        /** Nobody could say: nothing that takes the key answered. */
+        UNKNOWN("unknown");
+
+        companion object {
+            fun of(id: String?) = entries.firstOrNull { it.id == id }
+        }
+    }
+
+    /** Null without a key. [verdict]: true taken, false refused, null nothing said so. */
+    fun keyState(keySet: Boolean, verdict: Boolean?): KeyState? = when {
+        !keySet -> null
+        verdict == true -> KeyState.OK
+        verdict == false -> KeyState.REFUSED
+        else -> KeyState.UNKNOWN
+    }
+
+    /** The room's word on the key: one projector whose key is refused outweighs the ones where it works. */
+    fun roomKey(states: Collection<KeyState?>): KeyState? =
+        listOf(KeyState.REFUSED, KeyState.UNKNOWN, KeyState.OK).firstOrNull { it in states }
+
+    /** What most projectors say (the first of them on a tie); null when none says anything. */
+    fun <T : Any> common(values: Collection<T?>): T? =
+        values.filterNotNull().groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
 
     /** The room's state of a service: [state], and how many of the projectors that use it are in it. */
     data class Room(val state: ServiceState, val count: Int, val of: Int)

@@ -59,6 +59,14 @@ class Entity(private val ctx: Context, private val host: EntityHost) {
             WyomingLink(Wyoming(hp[0], hp.getOrNull(1)?.toIntOrNull() ?: 10300))
         }
     }
+
+    /**
+     * fono's own API beside a fono found only by its voice protocol (the same host, its port): the
+     * one place that can say whether the key kept here works, since Wyoming never asks for it
+     * (owner 2026-12-05: "say audio works without the key and if the key works or not for other things").
+     */
+    fun apiBeside(): List<String> = finder.wyoming().mapNotNull(io.github.bogdanr.polyorama.core.assistant.Assistant::fonoBeside).distinct()
+
     private val voice = EntityVoice(ctx)
     private val busy = AtomicBoolean(false)
     @Volatile private var stopAsked = false

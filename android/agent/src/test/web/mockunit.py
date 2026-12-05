@@ -155,7 +155,52 @@ def fresh_conn():
                         dev(3, 'microKEY Air', 'midi', 'failed', 'u2', detail='no answer (is it on?)'), dev(4, 'Muse S', 'headband', 'off', 'u1')],
             'address': {'photos': 'http://192.168.0.10:2283', 'cameras': 'http://192.168.0.18:5000', 'voice': ''},
             'key': {'photos': True, 'cameras': False, 'voice': False},
-            'units': {'photos': {'u1': 'connected', 'u2': 'connected'}, 'cameras': {'u1': 'connected', 'u2': 'unreachable'}, 'voice': {'u1': 'not_set', 'u2': 'not_set'}}}
+            'units': {'photos': {'u1': 'connected', 'u2': 'connected'}, 'cameras': {'u1': 'connected', 'u2': 'unreachable'}, 'voice': {'u1': 'not_set', 'u2': 'not_set'}},
+            # fono found on the network by its voice protocol, no address set (the Home Assistant add-on): speech with no
+            # key; the value is what fono's own API beside it said about the key kept here (ok | refused | unknown).
+            'wyoming': None,
+            # The room's assistant (plan studio-inputs v1, A): the provider is a room setting, the key a file on each projector.
+            # blind: a model that cannot see (it calls the tool with the wrong colour); can: what a page found out.
+            # models: each provider keeps its own (the room settings assistant_model_<provider>).
+            # keys: the providers whose key is kept (one file a provider on a real projector: a key is only ever its own provider's).
+            'assistant': {'provider': 'none', 'models': {}, 'url': '', 'keys': set(), 'blind': False, 'can': ''}}
+
+
+# The assistant's providers as core Assistant.PROVIDERS gives them (id, name, has a key of its own, has an address).
+ASSISTANTS = [('fono', 'fono', False, False), ('openrouter', 'OpenRouter', True, False), ('groq', 'Groq', True, False), ('anthropic', 'Anthropic Claude', True, False),
+              ('openai', 'OpenAI', True, False), ('gemini', 'Google Gemini', True, False), ('ollama', 'Ollama', False, True)]
+ASSISTANT_HOST = {'openrouter': 'openrouter.ai', 'groq': 'api.groq.com', 'anthropic': 'api.anthropic.com', 'openai': 'api.openai.com', 'gemini': 'generativelanguage.googleapis.com'}
+ASSISTANT_FORMAT = {'fono': 'openai', 'openrouter': 'openai', 'groq': 'openai', 'openai': 'openai', 'anthropic': 'anthropic', 'gemini': 'gemini', 'ollama': 'ollama'}
+# The model each asks for when the home chose none (core Assistant.Provider.model).
+ASSISTANT_MODEL = {'openrouter': 'deepseek/deepseek-v4.1-flash-1017', 'groq': 'qwen/qwen3.8-27b', 'anthropic': 'claude-sonnet-5-5', 'openai': 'gpt-6-astra', 'gemini': 'gemini-flash-latest'}
+
+
+def assistant_model(p=None):
+    a = Unit.conn['assistant']
+    return a['models'].get(a['provider'] if p is None else p, '')
+
+
+def assistant_key():
+    a = Unit.conn['assistant']
+    return a['provider'] in a['keys']
+
+
+def assistant_state():
+    c = Unit.conn; a = c['assistant']; p = a['provider']
+    voice = set(c['units']['voice'].values()) == {'connected'}
+    if p == 'none': return 'not_set'
+    if p == 'fono': return 'connected' if voice else 'not_set' if not c['address']['voice'] else 'no_key'
+    if p == 'ollama': return 'connected' if a['url'] else 'not_set'
+    return 'connected' if assistant_key() else 'no_key'
+
+
+def assistant_json():
+    a = Unit.conn['assistant']; p = a['provider']; name = next((n for i, n, _, _ in ASSISTANTS if i == p), None)
+    own = any(i == p and k for i, _, k, _ in ASSISTANTS)
+    can = a['can'].split('|') if a['can'].startswith(f"{p}|{assistant_model()}|") else None
+    return {'can': {'tools': can[2] == '1', 'sees': {'1': True, '0': False}.get(can[3])} if can else None,
+            'provider': p, 'name': name, 'format': ASSISTANT_FORMAT.get(p), 'model': assistant_model(), 'model_default': ASSISTANT_MODEL.get(p, ''), 'ready': assistant_state() == 'connected',
+            'key_needed': own or p == 'fono', 'key_set': assistant_key() if own else Unit.conn['key']['voice'] if p == 'fono' else False, 'host': ASSISTANT_HOST.get(p)}
 
 
 # A MIDI pad (SMC-PAD plan PD6): GET /api/midi/state as the hub gives it, from the agent's own profile asset.
@@ -211,12 +256,29 @@ def conn_json():
     c = Unit.conn
     services = []
     for sid, product, setting, needed in (('photos', 'Immich', 'immich_url', True), ('cameras', 'Frigate', 'frigate_url', False), ('voice', 'fono', 'fono_url', True)):
-        units = c['units'][sid]; state = next(x for x in WORST if x in units.values())
+        units = c['units'][sid]
+        wy = sid == 'voice' and c.get('wyoming') and not c['address'][sid]
+        if wy: units = {u: 'connected' for u in units}
+        state = next(x for x in WORST if x in units.values())
+        # Where it answers (core Connections.where: host and port) and what was said about the key.
+        at = '192.168.0.20:10300' if wy else urllib.parse.urlsplit(c['address'][sid].split(' ')[0]).netloc or None
+        said = (c['wyoming'] if wy else 'ok' if state == 'connected' else None) if c['key'][sid] else None
         services.append({'id': sid, 'product': product, 'setting': setting, 'key_needed': needed, 'address': c['address'][sid], 'state': state,
                          'count': list(units.values()).count(state), 'of': len(units), 'version': '1.119.0' if sid == 'photos' else None,
                          'detail': 'ConnectException: Connection refused' if state == 'unreachable' else None,
-                         'key_set': c['key'][sid], 'key_hint': '…ab12' if c['key'][sid] else None,
-                         'units': {u: {'state': st, 'error': 'ConnectException: Connection refused' if st == 'unreachable' else None, 'key_set': c['key'][sid]} for u, st in units.items()}})
+                         'key_set': c['key'][sid] or bool(wy), 'key_hint': '…ab12' if c['key'][sid] else None,
+                         'in_use': at if 'connected' in units.values() else None, 'via': 'wyoming' if wy else None, 'found': bool(wy),
+                         'key_state': said, 'key_at': '192.168.0.20:11434' if wy and said in ('ok', 'refused') else None,
+                         'units': {u: {'state': st, 'error': 'ConnectException: Connection refused' if st == 'unreachable' else None, 'key_set': c['key'][sid],
+                                       'in_use': at if st == 'connected' else None, 'key_state': said} for u, st in units.items()}})
+    a = c['assistant']; st = assistant_state(); own = any(i == a['provider'] and k for i, _, k, _ in ASSISTANTS)
+    services.append({'id': 'assistant', 'product': next((n for i, n, _, _ in ASSISTANTS if i == a['provider']), 'AI'), 'setting': 'assistant_url', 'key_needed': own,
+                     'address': a['url'], 'state': st, 'count': 2, 'of': 2, 'version': None, 'detail': None,
+                     'key_set': assistant_key() if own else c['key']['voice'] if a['provider'] == 'fono' else False, 'key_hint': '…cd34' if own and assistant_key() else None,
+                     'units': {u: {'state': st, 'error': None, 'key_set': assistant_key()} for u in c['units']['voice']},
+                     'provider': a['provider'], 'model': assistant_model(), 'can': assistant_json()['can'],
+                     'providers': [{'id': i, 'name': n, 'key': k, 'address': addr, 'model_setting': None if i == 'fono' else 'assistant_model_' + i,
+                                    'model': assistant_model(i), 'model_default': ASSISTANT_MODEL.get(i, '')} for i, n, k, addr in ASSISTANTS]})
     rank = lambda d: (CONN_ORDER.index(d['state']), d['name'].lower())
     return {'devices': sorted(c['devices'], key=rank),
             'projectors': [{'unit': w['unit_id'], 'name': w['name'], 'wall': w['wall'], 'room': 'main', 'online': True, 'answered': True,
@@ -244,6 +306,7 @@ class Unit(http.server.BaseHTTPRequestHandler):
     state = {}
     room_video_calls = 0
     event_streams = []
+    chats = []   # POST /api/assistant/chat: (path, body, Authorization)
 
     def log_message(self, *a):
         pass
@@ -335,6 +398,7 @@ class Unit(http.server.BaseHTTPRequestHandler):
             d = next((x for x in Unit.midi['devices'] if x['addr'] == addr), None)
             return self._json({'addr': addr, 'name': d['name'], 'count': d['count'], 'lines': Unit.midi['log']} if d else {'error': 'no such device'}, 200 if d else 404)
         if p == '/api/connections': return self._json(conn_json())
+        if p == '/api/assistant': return self._json(assistant_json())
         if p == '/api/tutorial': return self._json({'enabled': True, 'showing': Unit.tutorial['showing'], 'lessons': Unit.tutorial['lessons']})
         if p == '/api/tutorial/sheets': return self._json({'profile': TUTORIAL['profile'], 'sheets': TUTORIAL['sheets']})
         if p in self.state:
@@ -392,6 +456,12 @@ class Unit(http.server.BaseHTTPRequestHandler):
                 if unit in d['also']: d['also'].remove(unit)
                 elif d['also']: d.update(unit=d['also'].pop(0), state='off', connected=False)
                 else: c['devices'].remove(d)
+            elif sid == 'assistant':
+                # Its state follows the provider, the key and (for fono) the voice connection.
+                if p == '/api/connections/key':
+                    (c['assistant']['keys'].discard if 'clear' in params else c['assistant']['keys'].add)(c['assistant']['provider'])
+                    return self._json({'ok': True, 'units': {u: 'cleared' if 'clear' in params else 'set' for u in c['units']['voice']}})
+                return self._json(conn_json())
             elif p == '/api/connections/test':
                 c['units'][sid] = {u: 'connected' if st in ('unreachable', 'checking') else st for u, st in c['units'][sid].items()}
                 return self._json(conn_json())
@@ -416,7 +486,26 @@ class Unit(http.server.BaseHTTPRequestHandler):
                     v = (params.get(key) or [body.get(key, '')])[0] if key in params else body.get(key, '')
                     Unit.conn['address'][sid] = v
                     Unit.conn['units'][sid] = {u: 'not_set' if not v else 'connected' if Unit.conn['key'][sid] or sid == 'cameras' else 'no_key' for u in Unit.conn['units'][sid]}
+            for key, field in (('assistant', 'provider'), ('assistant_url', 'url'), ('assistant_can', 'can')):
+                if key in params or key in body:
+                    Unit.conn['assistant'][field] = (params.get(key) or [body.get(key, '')])[0] if key in params else body.get(key, '')
+            for key in [k for k in list(params) + list(body) if k.startswith('assistant_model_')]:
+                Unit.conn['assistant']['models'][key[len('assistant_model_'):]] = (params.get(key) or [body.get(key, '')])[0] if key in params else body.get(key, '')
             return self._json({'ok': True})
+        if p == '/api/assistant/chat':
+            # One streamed reply in OpenAI's format (fono, OpenRouter, OpenAI), as the provider would write it.
+            Unit.chats.append((self.path, body, self.headers.get('Authorization')))
+            if not assistant_json()['ready']: return self._json({'error': 'no assistant is connected: choose one in Settings › Connections'}, 409)
+            sse = lambda *deltas: b''.join(b'data: ' + json.dumps({'choices': [{'delta': d}]}).encode() + b'\n\n' for d in deltas) + b'data: [DONE]\n\n'
+            if any(t.get('function', {}).get('name') == 'report_colour' for t in body.get('tools') or []):
+                # The capability question: it calls the tool; one that cannot see names the wrong colour of the picture.
+                seen = 'image_url' in json.dumps(body.get('messages'))
+                colour = ('red' if Unit.conn['assistant']['blind'] else 'blue') if seen else 'green'
+                data = sse({'tool_calls': [{'index': 0, 'id': 'probe1', 'function': {'name': 'report_colour', 'arguments': json.dumps({'colour': colour})}}]})
+            else:
+                data = sse({'content': 'A calm '}, {'content': 'night sky.'})
+            self.send_response(200); self.send_header('Content-Type', 'text/event-stream'); self.send_header('Content-Length', str(len(data))); self.end_headers()
+            self.wfile.write(data); return
         if p == '/api/rooms':
             params = {k:v[0] for k,v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}
             if params.get('op') == 'assign': Unit.member_rooms[params['unit']] = params['room']

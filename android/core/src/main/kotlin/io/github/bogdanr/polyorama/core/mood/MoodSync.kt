@@ -33,6 +33,18 @@ object MoodSync {
         return Plan(fetch, delete)
     }
 
+    /**
+     * A pack that could not be fetched is asked for again: after 30 s, 2 min and 10 min, then not
+     * until the document changes or the app starts. It was asked for once, when the app started
+     * or the document changed, and never again: after every wall of a home was updated at the
+     * same moment (2026-12-05) three of eight had no wall to fetch from yet ("no wall had it"), or
+     * measured the pack while still starting and refused it, and stayed without the home's moods.
+     * [tries]: how many times it failed so far (1 = the first). Null: no more.
+     */
+    fun retryInS(tries: Int): Long? = RETRY_S.getOrNull(tries - 1)
+
+    private val RETRY_S = listOf(30L, 120L, 600L)
+
     /** Local moods the document doesn't list at all (neither live nor tombstone): to announce. */
     fun unannounced(wanted: Map<String, String>, deleted: Set<String>, local: Map<String, String>): List<String> =
         local.keys.filter { it !in wanted && it !in deleted }.sorted()

@@ -148,6 +148,30 @@ export class Projector {
   }
   /** A call to an AI/asset service through the projector (services that refuse browsers). */
   relay(req) { return fetch(this.base + '/api/moods/relay', { method: 'POST', headers: this.headers({ 'Content-Type': 'application/json' }), body: JSON.stringify(req) }) }
+
+  // ---- the room's assistant (Settings › Connections; plan studio-inputs v1, A) ----
+
+  /** Which AI service the room uses and whether it is ready ({provider, name, format, model, model_default, ready, host}); no secrets. Null: none here. */
+  assistantInfo() { return this.json('/api/assistant').then(r => (r.status === 200 ? r.data : null)).catch(() => null) }
+  /** A chat in the provider's own format: the projector adds the address and the key, and streams the answer. */
+  assistantChat(body, { model, signal } = {}) {
+    return fetch(this.base + '/api/assistant/chat' + (model ? '?model=' + encodeURIComponent(model) : ''), { method: 'POST', headers: this.headers({ 'Content-Type': 'application/json' }), body, signal })
+  }
+  /** Another call to the assistant's own host with the room's key (the image and voice tools of the same account). */
+  assistantRelay(req, signal) { return fetch(this.base + '/api/assistant/relay', { method: 'POST', headers: this.headers({ 'Content-Type': 'application/json' }), body: JSON.stringify(req), signal }) }
+  /** Makes a key typed in this browser the room's assistant (one tap; the key then lives on the projectors). */
+  async assistantAdopt(provider, key, model, url) {
+    // Each provider keeps its own model (assistant_model_<provider>).
+    const set = { assistant: provider, ['assistant_model_' + provider]: model || '' }
+    if (url) set.assistant_url = url
+    let r = await this.json('/api/settings', { method: 'POST', body: set })
+    if (r.status !== 200) throw new Error(r.data?.error || `settings: HTTP ${r.status}`)
+    if (key) {
+      r = await this.json('/api/connections/key', { method: 'POST', body: { service: 'assistant', key } })
+      if (r.status !== 200) throw new Error(r.data?.error || `key: HTTP ${r.status}`)
+    }
+    return this.assistantInfo()
+  }
   room() { return this.json('/api/room').then(r => r.data).catch(() => null) }
 
   // ---- mood sessions: a draft kept on the projector between calls (an MCP agent works on one) ----

@@ -121,9 +121,19 @@ class ConfigDoc {
             }
         }
 
-        /** Entries of [text]; malformed lines are skipped (a bad line can't poison the rest). */
+        /**
+         * Entries of [text]; malformed lines are skipped (a bad line can't poison the rest).
+         *
+         * An empty value is a value: its line ends with the space after the version. It used to be
+         * trimmed away with the line's white space, which left three fields and a skipped line, so
+         * an entry set to "" was lost when the file was read again and never reached a peer, and the
+         * value it replaced came back from them (seen 2026-12-05: two settings emptied on p1 read
+         * their old values again after its next start).
+         */
         fun decodeEntries(text: String): List<Entry> = io.github.bogdanr.polyorama.core.text.FastText.lines(text).mapNotNull { line ->
-            val f = line.trim().split(' ')
+            val all = line.trimStart().trimEnd('\r', '\n', '\t').split(' ')
+            // White space after the value is still nothing; the value itself may be empty.
+            val f = if (all.size > 4 && all.drop(4).all { it.isEmpty() }) all.take(4) else all
             if (f.size != 4 || f[0] != "e") return@mapNotNull null
             val ver = Version.decode(f[2]) ?: return@mapNotNull null
             try {

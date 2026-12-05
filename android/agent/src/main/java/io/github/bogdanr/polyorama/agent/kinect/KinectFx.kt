@@ -18,6 +18,7 @@ import io.github.bogdanr.polyorama.core.kinect.InteractiveMode
 import io.github.bogdanr.polyorama.core.kinect.Presence
 import io.github.bogdanr.polyorama.core.kinect.ProjCal
 import io.github.bogdanr.polyorama.core.kinect.RoomFrame
+import io.github.bogdanr.polyorama.core.kinect.Trust
 import io.github.bogdanr.polyorama.core.remote.Key
 import kotlin.concurrent.thread
 
@@ -604,12 +605,13 @@ class KinectFx(private val svc: AgentService) {
         // A "person" as big as the wall is the empty-room model not fitting any more (the Kinect was moved
         // since it was learned: p1 2026-11-06, a 4.6 m x 2.3 m 'person' at the wall, the body lab drew it and
         // presence kept the room 'occupied'). Not counted; seen alone for a while, the room is learned again.
-        val real = f.people.count { !ghost(it) }
+        // And something that never moves is the room too, whatever its size ([Trust]; p3 2026-12-05).
+        val real = trust.update(f.people.filter { !ghost(it) }.map { Trust.Blob(it.id, it.x, it.z) }, now)
         if (real > 0) lastBodyAt = now
         ghostCheck(f, real, now)
         frame = f
         frameAt = now
-        if (presenceOn) presence(f, now)
+        if (presenceOn) presence(f, real, now)
         if (!svc.power.interactive) return
         if (calibrating) { onUpdate?.invoke(); return }
         maybeWallCheck(now)
@@ -627,6 +629,7 @@ class KinectFx(private val svc: AgentService) {
     // ---- presence (7.1 / 7.2) --------------------------------------------------------------------
 
     private var lastCount = -1
+    private val trust = Trust()
 
     /** Wider or bigger than anyone with arms spread (~1.8 m, ~1 m²), or two people side by side (~1.5 m²). */
     private fun ghost(p: BodyFrame.Person) = p.width > GHOST_WIDTH_M || p.area > GHOST_AREA_M2
@@ -653,10 +656,10 @@ class KinectFx(private val svc: AgentService) {
         thread(name = "kinect-relearn", isDaemon = true) { runCatching { svc.kinect.learn() } }
     }
 
-    private fun presence(f: BodyFrame, now: Long) {
-        val people = f.people.count { !ghost(it) }
+    private fun presence(f: BodyFrame, people: Int, now: Long) {
         val changed = presence.update(people, now)
-        if (changed) AgentLog.add("kinect presence: ${if (presence.present) "someone in the room" else "room empty"} ($people)")
+        if (changed) AgentLog.add("kinect presence: ${if (presence.present) "someone in the room" else "room empty"} ($people of ${f.people.size}" +
+            f.people.joinToString("") { " [%.1f m wide at x %.1f z %.1f]".format(it.width, it.x, it.z) } + ")")
         val count = if (presence.present) people else 0
         val beat = now - presenceSentAt >= io.github.bogdanr.polyorama.agent.Lamp.PRESENCE_EVERY_MS
         if (changed || beat || (presence.present && count != lastCount)) {
@@ -731,8 +734,12 @@ class KinectFx(private val svc: AgentService) {
          */
         const val GHOST_WIDTH_M = 2.2f
         const val GHOST_AREA_M2 = 2f
-        /** Seen alone this long: learn the empty room again (at most every [GHOST_RELEARN_MS]). */
-        const val GHOST_MS = 10_000L
+        /**
+         * Seen alone this long: learn the empty room again (at most every [GHOST_RELEARN_MS]). "Alone" is
+         * also a blob of any size that never moved ([Trust]), so someone who stands still from the first
+         * frame gets a minute to move before the room is learned with them in it.
+         */
+        const val GHOST_MS = 60_000L
         const val GHOST_RELEARN_MS = 10 * 60_000L
         const val RELEARN_EMPTY_MS = 30_000L
         const val WALL_FIRST_MS = 20_000L

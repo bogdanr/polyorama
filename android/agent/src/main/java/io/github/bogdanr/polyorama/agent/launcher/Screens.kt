@@ -162,10 +162,15 @@ class SettingsActivity : Activity() {
      */
     private fun serviceRows(): List<Row> = io.github.bogdanr.polyorama.core.connections.Connections.SERVICES.map { s ->
         fun word(name: String) = resources.getIdentifier(name, "string", packageName).takeIf { it != 0 }?.let { getString(it) } ?: name
-        Row(CONNECTION, "${word("conn_svc_${s.id}")} · ${s.product}", {
+        Row(CONNECTION, "${word("conn_svc_${s.id}")} · ${AgentService.instance?.connections?.product(s) ?: s.product}", {
             val room = AgentService.instance?.connections?.serviceStates()?.firstOrNull { it.first.id == s.id }?.second
+            // Where it answers, and a key that is refused while the service itself works (fono's speech
+            // over Wyoming), in the web's and the phone's words (owner 2026-12-05).
+            val (at, key) = AgentService.instance?.connections?.serviceReach(s.id) ?: (null to null)
             if (room == null) "" else word("conn_st_${room.state.id}") +
-                if (room.of > 1 && room.count < room.of && room.state.id !in setOf("connected", "checking")) " · " + getString(R.string.conn_some, room.count, room.of) else ""
+                (if (room.of > 1 && room.count < room.of && room.state.id !in setOf("connected", "checking")) " · " + getString(R.string.conn_some, room.count, room.of) else "") +
+                (if (room.state.id == "connected" && key == io.github.bogdanr.polyorama.core.connections.Connections.KeyState.REFUSED) " · " + getString(R.string.conn_key_bad) else "") +
+                (if (at != null) " · $at" else "")
         }, getString(R.string.conn_wall_service_hint)) { d ->
             val svc = AgentService.instance
             if (d > 0 && svc != null) {

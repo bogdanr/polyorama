@@ -1743,6 +1743,11 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 .connunits small { grid-column: 1 / -1; color: var(--dim); font-size: 12px; overflow-wrap: anywhere; }
 .conntest { margin: 0; font-size: 14px; color: var(--text); overflow-wrap: anywhere; }
 .conntest.bad { color: var(--alert); }
+/* Where a service answers, and what was said about its key (owner 2026-12-05). */
+.connhead p.connwhere { color: var(--text); font-size: 14px; overflow-wrap: anywhere; }
+.connkeysaid { font-weight: 400; color: var(--dim); }
+.connkeysaid.refused { color: var(--alert); }
+.connkeynote { margin: 0 0 8px; font-size: 14px; color: var(--text); }
 .connconfirm { padding: 16px; border: 1px solid color-mix(in srgb, var(--alert) 45%, transparent); border-radius: 14px; }
 .connconfirm p { margin: 0 0 14px; }
 .conndialog .btn { min-height: 44px; }

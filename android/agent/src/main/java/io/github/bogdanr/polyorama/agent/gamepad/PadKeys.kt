@@ -133,8 +133,12 @@ class PadKeys : AccessibilityService() {
          *  - Another wall: the app doesn't get it.
          */
         private fun remote(e: KeyEvent): Boolean {
-            if (e.keyCode !in APP_KEYS || synchronized(ours) { ours.isNotEmpty() }) return false
+            if (synchronized(ours) { ours.isNotEmpty() }) return false
             val svc = AgentService.instance ?: return false
+            // A key into an app is a person at this wall: without this, walls with no IR decoder
+            // (H726) counted down to the lamp-off while someone browsed Plex (plan lamp-trust v1, F4).
+            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 && svc.lamp.lit) svc.lamp.touch("remote key")
+            if (e.keyCode !in APP_KEYS) return false
             val v = runCatching { svc.cluster.view() }.getOrNull() ?: return false
             if (v.active < 0) return false
             val here = v.active == svc.cluster.prefs.wall

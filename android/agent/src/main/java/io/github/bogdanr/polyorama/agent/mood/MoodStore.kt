@@ -29,6 +29,11 @@ class MoodStore(private val svc: AgentService) {
     /** Last benchmark per id (from install or a later `bench`). */
     private val benches = java.util.concurrent.ConcurrentHashMap<String, MoodLab.Bench>()
 
+    /** Asks again for the packs that could not be fetched (core MoodSync.retryInS). */
+    private val retry = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "mood-retry").apply { isDaemon = true } }
+    /** How many times fetching a pack failed, by id and sha. */
+    private val failed = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
     fun start() {
         reload()
         svc.store.onChange { es -> if (es.any { it.key.startsWith(Keys.MOOD) }) fetchPool.execute { sync() } }
@@ -51,7 +56,7 @@ class MoodStore(private val svc: AgentService) {
     class Tuning(val scale: Float, val fps: Int)
 
     fun tuning(id: String): Tuning? {
-        benches[id]?.let { if (it.verdict != MoodLab.Verdict.REFUSE) return Tuning(it.scale, it.fps) }
+        benches[id]?.let { if (it.verdict != io.github.bogdanr.polyorama.core.mood.MoodBench.Verdict.REFUSE) return Tuning(it.scale, it.fps) }
         val f = File(File(dir, id), TUNING)
         val p = (if (f.exists()) f.readText().trim().split(' ') else return null)
         val s = p.getOrNull(0)?.toFloatOrNull() ?: return null
@@ -101,7 +106,7 @@ class MoodStore(private val svc: AgentService) {
         val b = lab.bench(p)
         return when {
             b == null -> Result(true, p, issues, null)
-            b.verdict == MoodLab.Verdict.REFUSE -> Result(false, p, issues, b, b.why)
+            b.verdict == io.github.bogdanr.polyorama.core.mood.MoodBench.Verdict.REFUSE -> Result(false, p, issues, b, b.why)
             else -> Result(true, p, issues, b)
         }
     }
@@ -115,7 +120,7 @@ class MoodStore(private val svc: AgentService) {
         val tmp = File(dir, ".$id.tmp").apply { deleteRecursively(); mkdirs() }
         for ((n, b) in p.files) File(tmp, n).writeBytes(b)
         File(tmp, SHA).writeText(p.sha)
-        r.bench?.takeIf { it.verdict != MoodLab.Verdict.REFUSE }?.let { File(tmp, TUNING).writeText("${it.scale} ${it.fps}") }
+        r.bench?.takeIf { it.verdict != io.github.bogdanr.polyorama.core.mood.MoodBench.Verdict.REFUSE }?.let { File(tmp, TUNING).writeText("${it.scale} ${it.fps}") }
         val d = File(dir, id)
         d.deleteRecursively()
         if (!tmp.renameTo(d)) return Result(false, p, r.issues, r.bench, "could not store the pack")
@@ -147,14 +152,25 @@ class MoodStore(private val svc: AgentService) {
         val local = local()
         val plan = MoodSync.plan(wanted, deleted, local)
         for (id in plan.delete) delete(id, announce = false)
-        for (w in plan.fetch) fetch(w)
+        var again: Long? = null
+        for (w in plan.fetch) {
+            val key = "${w.id} ${w.sha}"
+            if (fetch(w)) { failed.remove(key); continue }
+            val n = (failed[key] ?: 0) + 1
+            failed[key] = n
+            MoodSync.retryInS(n)?.let { s -> again = minOf(again ?: s, s) }
+        }
+        again?.let { s ->
+            AgentLog.add("moods: asking again in $s s")
+            retry.schedule({ fetchPool.execute { sync() } }, s, java.util.concurrent.TimeUnit.SECONDS)
+        }
         for (id in MoodSync.unannounced(wanted, deleted, local)) {
             svc.store.put(Keys.mood(id), MoodSync.encode(local.getValue(id), svc.store.unitId), "mood $id found here")
         }
     }
 
-    /** Fetches [w] from its source, else from any wall that has it; checks the hash. */
-    private fun fetch(w: MoodSync.Want) {
+    /** Fetches [w] from its source, else from any wall that has it; checks the hash. True when it is installed here now. */
+    private fun fetch(w: MoodSync.Want): Boolean {
         val addrs = (listOfNotNull(svc.store.addrOf(w.source)) + svc.store.peerAddrs()).distinct()
         for (a in addrs) {
             val r = Peers.request(a, "GET", "/api/moods/${w.id}/pack?sha=${w.sha}", 20_000)
@@ -163,9 +179,10 @@ class MoodStore(private val svc: AgentService) {
             if (p.sha != w.sha) continue
             val res = install(p, announce = false)
             if (!res.ok) AgentLog.add("moods: ${w.id} from $a refused here: ${res.error}")
-            return
+            return res.ok
         }
         AgentLog.add("moods: ${w.id} ${w.sha}: no wall had it")
+        return false
     }
 
     fun json(): List<Json.Obj> = MoodRegistry.all().filter { !AdultLabels.sceneHidden(it.manifest.id) }.map { e ->

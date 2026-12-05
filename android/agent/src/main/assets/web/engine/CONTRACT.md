@@ -120,7 +120,9 @@ Uniforms: `u_time u_res u_seed u_place` and one `float s_<key>` per setting.
 
 - `id`: a–z, 0–9, `-`; 2–32 characters. It must not clash with a built-in scene.
 - `row`: `calm`, `discover`, `create`, `play` or `party` (where it appears in the launcher).
-- `fps`: 5–30. Slow ambient moods look great at 15–20 and keep the projector cool.
+- `fps`: 5–60, in practice 20, 30 or 60 (whole numbers of the panel's 60 Hz refreshes; 24 would judder).
+  Slow ambient moods look great at 15–20 and keep the projector cool; 30 suits fast motion; ask for 60
+  only when the mood answers a key, a clap or a person at once, and keep such a shader light.
 - `settings`: each becomes `uniform float s_<key>`. The value is the `values` entry, else the
   option itself if it is a number, else its index. Users change them with the remote, the web UI,
   Home Assistant and the Studio's knobs.
@@ -151,7 +153,12 @@ After your shader, the engine applies one shared finish so every mood looks good
 
 ## Performance (Mali-G31, the slowest projector)
 
-At 20 fps a mood gets about 35 ms per frame (70 % of the slot); at 30 fps about 23 ms. The check
+At 20 fps a mood gets about 35 ms per frame (70 % of the slot); at 30 fps about 23 ms; at 60 fps
+about 12 ms. When a mood does not fit, the projector draws its background smaller (50 %, then 35 %,
+then 25 % of the panel) before it lowers the frame rate, and it never lowers the rate under 20 fps
+while a smaller background can still save it. So the check's answer has three warnings to act on:
+`"poor": true` (the background is down to 25 %: it plays, and looks soft), `"slow": true` (it plays
+under 20 fps: simplify it) and the verdict `refuse` (not even 10 fps: it cannot be installed). The check
 tells you what it measured. Rules of thumb:
 - `fbm` costs 4 texture fetches. 2–3 `fbm` calls in `bg` are fine, 10 are not.
 - Fixed-length loops are fine; up to ~32 iterations in `bg` is fine at half resolution.

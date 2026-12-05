@@ -137,6 +137,9 @@ def flow_tests(c, unit_port):
     c.eval("document.querySelector('.focusbtn').click()"); c.pump(0.3)
     # The nested Planner uses a stacked panel below 761px; exercise its wide layout.
     c.call('Emulation.setDeviceMetricsOverride', {'width':1800,'height':1000,'deviceScaleFactor':1,'mobile':False}); c.pump(.5)
+    # The embedded Planner starts with its panel folded (planner.js panelOff = EMBED): open it first, then fold.
+    if frame_eval(c, "document.querySelector('.app').classList.contains('nopanel')"):
+        frame_eval(c, "document.querySelector('.paneltoggle').click()"); c.pump(0.5)
     w0 = frame_eval(c, "document.querySelector('.views').getBoundingClientRect().width")
     frame_eval(c, "document.querySelector('.paneltoggle').click()"); c.pump(0.5)
     w1 = frame_eval(c, "document.querySelector('.views').getBoundingClientRect().width")
@@ -353,6 +356,21 @@ def workspace_tests(c, base, shots=None):
     c.eval("document.querySelector('.studioframe').contentWindow.__workspaceSentinel = 42; location.hash = '#/library/browse'")
     c.pump(0.6); c.eval("location.hash = '#/studio/workspace'"); c.pump(0.6)
     check('Studio survives navigation', c.eval("document.querySelector('.studioframe')?.contentWindow.__workspaceSentinel === 42"))
+    # The Studio is not loaded again by what the shell learns later (p1, 2026-12-05: it started over 20 s after
+    # the page opened, in the middle of a mood being made): its address is its room's, known before it is shown...
+    src = c.eval("document.querySelector('.studioframe').getAttribute('src')")
+    check('the Studio opens once the shell knows its room', 'room=main' in src and 'home=c-test' in src and 'unavailable=0' in src, src)
+    # ...and another projector answering for the room is told to it, not a new address.
+    c.eval("document.querySelector('.studioframe').contentWindow.postMessage({ polyorama: 'context', unit: 'u2', unavailable: false }, location.origin)")
+    c.pump(0.3)
+    n0 = len(mockunit.Unit.reads)
+    c.eval("document.querySelector('.studioframe').contentWindow.fetch('/api/room').then(() => 1).catch(() => 0)")
+    c.pump(0.6)
+    via = [r[0] for r in mockunit.Unit.reads[n0:] if '/api/room' in r[0]]
+    check('told of another projector, its calls go through it, and it was not loaded again', any(p.startswith('/api/u/u2/api/room') for p in via)
+          and c.eval("document.querySelector('.studioframe').contentWindow.__workspaceSentinel === 42 && document.querySelector('.studioframe').getAttribute('src')") == src, via)
+    c.eval("document.querySelector('.studioframe').contentWindow.postMessage({ polyorama: 'context', unit: '', unavailable: false }, location.origin)")
+    c.pump(0.2)
     key = frame_eval(c, "import('/app/core/frame-context.js').then(m => m.plannerStorageKey('doc'))")
     check('editor storage uses home and room identity', bool(key and key.startswith('polyorama.planner.doc.') and 'c-test' in key and 'main' in key), key)
     isolated = c.eval("""import('/app/core/offline.js').then(m => {
@@ -501,8 +519,8 @@ def connections_tests(c, base, shots=None):
     check('every device once, connected first', texts('.connrow.device .connname') == ['JBL Flip 6', 'Wireless Controller', 'microKEY Air', 'Muse S'], texts('.connrow.device .connname'))
     check('each device says which projector it is on', texts('.connrow.device .unitchip') == ['2Right', '1Left', '2Right', '1Left'], texts('.connrow.device .unitchip'))
     check('each device says its state in words', texts('.connrow.device .connstate') == ['Connected', 'Connected', "Didn't connect", 'Paired, not connected'], texts('.connrow.device .connstate'))
-    check('a service says whether it is connected, with no test', texts('.connrow.service .connstate') == ['Connected', "Can't reach it · 1 of 2 projectors", 'Not set up'], texts('.connrow.service .connstate'))
-    check('a service is named for what it gives', texts('.connrow.service .connname') == ['PhotosImmich 1.119.0', 'CamerasFrigate', 'Voicefono'], texts('.connrow.service .connname'))
+    check('a service says whether it is connected, with no test', texts('.connrow.service .connstate') == ['Connected', "Can't reach it · 1 of 2 projectors", 'Not set up', 'Not set up'], texts('.connrow.service .connstate'))
+    check('a service is named for what it gives, and says where it answers', texts('.connrow.service .connname') == ['PhotosImmich 1.119.0 · 192.168.0.10:2283', 'CamerasFrigate · 192.168.0.18:5000', 'Voicefono', 'AssistantAI'], texts('.connrow.service .connname'))
     check('three groups: devices, services, network', texts('.conngroup > h2') == ['Devices', 'Services', 'Network'], texts('.conngroup > h2'))
     check('Immich is there once, and no time zone', c.eval("document.querySelector('.connpage').textContent.split('Immich').length === 2 && !document.querySelector('.connpage').textContent.includes('Time zone')"))
     check('no projector to choose first, no search', c.eval("!document.querySelector('.connpage .searchfield, .connpage select')"))
@@ -547,6 +565,30 @@ def connections_tests(c, base, shots=None):
     c.eval("document.querySelector('[role=dialog] .testservice').click()")
     check('Test asks every projector and shows the answer', c.wait_for(row('Cameras') + ".querySelector('.connstate').textContent.trim() === 'Connected'", 6) and bool(posted('/api/connections/test', service='cameras')))
     close()
+
+    # fono found on the network by its voice protocol (owner 2026-12-05: "I can't see what IP address it's connected to",
+    # "say audio works without the key and if the key works or not for other things").
+    dialog = lambda sel: c.eval(f"document.querySelector('[role=dialog] {sel}')?.textContent.trim() ?? null")
+    again = lambda: c.eval("dispatchEvent(new Event('polyorama-connections'))")
+    mockunit.Unit.conn['wyoming'] = 'refused'; mockunit.Unit.conn['key']['voice'] = True; again()
+    check('found over Wyoming: the row says where, connected, and that the key is refused', c.wait_for(row('Voice') + ".querySelector('.connstate').textContent.trim() === 'Connected · key refused'", 6)
+          and c.eval(row('Voice') + ".querySelector('.connname').textContent") == 'Voicefono · 192.168.0.20:10300', texts('.connrow.service'))
+    c.eval(row('Voice') + '.click()')
+    c.wait_for("!!document.querySelector('[role=dialog] .connwhere')", 5)
+    check('the sheet says the address, the protocol, and that nobody typed it', dialog('.connwhere') == 'Answers at 192.168.0.20:10300 · Wyoming: speech only · found on the network, no address set', dialog('.connwhere'))
+    check('the key has its own word: who refused it', dialog('.connkeysaid.refused') == 'refused by 192.168.0.20:11434', dialog('.connkeysaid'))
+    check('and what works without it', (dialog('.connkeynote') or '').startswith('Speech works without a key here'), dialog('.connkeynote'))
+    check('the address field stays empty: nothing was set', c.eval("document.querySelector('[role=dialog] .connfield .txt').value === ''"))
+    if shots: c.shot(os.path.join(shots, 'desktop-connections-voice-wyoming.png'))
+    mockunit.Unit.conn['wyoming'] = 'ok'; again()
+    check('a key fono takes says so, and the row is plain Connected', c.wait_for("document.querySelector('[role=dialog] .connkeysaid.ok')?.textContent.trim() === 'accepted by 192.168.0.20:11434'", 6)
+          and c.eval(row('Voice') + ".querySelector('.connstate').textContent.trim()") == 'Connected', dialog('.connkeysaid'))
+    mockunit.Unit.conn['key']['voice'] = False; again()
+    check('no key: speech still connected, nothing said about a key, none to remove', c.wait_for("document.querySelector('[role=dialog] h3 .muted')?.textContent.trim() === 'Not set'", 6)
+          and c.eval("!document.querySelector('[role=dialog] .connkeysaid') && !document.querySelector('[role=dialog] .clearkey') && !!document.querySelector('[role=dialog] .connkeynote')"), dialog('h3'))
+    close()
+    mockunit.Unit.conn['wyoming'] = None; again()
+    c.wait_for(row('Voice') + ".querySelector('.connstate').textContent.trim() === 'Not set up'", 6)
     c.eval(row('Voice') + '.click()')
     c.wait_for("!!document.querySelector('[role=dialog] .connfield .txt')", 5); c.pump(.4)   # the field takes its saved value a frame after it appears
     c.eval("(() => { const i = document.querySelector('[role=dialog] .connfield .txt'); i.value = 'http://192.168.0.10:11434'; i.dispatchEvent(new Event('input', { bubbles: true })) })()")
@@ -559,6 +601,119 @@ def connections_tests(c, base, shots=None):
           and bool(posted('/api/connections/key', service='voice', key='fono-key-0123456789abcdef')) and bool(posted('/api/connections/test', service='voice')))
     check('the key is never shown', c.eval("document.querySelector('[role=dialog] .connkey').value === '' && !document.querySelector('[role=dialog]').textContent.includes('fono-key')"))
     close()
+
+    # The room's assistant (plan studio-inputs v1, A): chosen once here, fono in one tap when the voice is connected.
+    seg = lambda label: f"[...document.querySelectorAll('[role=dialog] .seg button')].find(b => b.textContent.trim() === '{label}')"
+    c.eval(row('Assistant') + '.click()')
+    check('the assistant has its own sheet: a choice, not an address form', c.wait_for("!!document.querySelector('[role=dialog] .seg')", 5)
+          and c.eval("!document.querySelector('[role=dialog] .connkey') && !document.querySelector('[role=dialog] .connfield .txt')"))
+    check('fono is offered in one tap, because the voice is connected', c.eval("!!document.querySelector('[role=dialog] .usefonobtn')") and c.eval("!!" + seg('fono')))
+    if shots: c.shot(os.path.join(shots, 'desktop-connections-assistant.png'))
+    c.eval("document.querySelector('[role=dialog] .usefonobtn').click()")
+    check('one tap: fono is the room\'s assistant, connected, no key asked', c.wait_for(row('Assistant') + ".querySelector('.connstate').textContent.trim() === 'Connected'", 6)
+          and bool(posted('/api/settings', assistant='fono')) and c.eval("!document.querySelector('[role=dialog] .connkey') && !document.querySelector('[role=dialog] .usefonobtn')"),
+          texts('.connrow.service .connstate'))
+    check('the row names the provider', c.eval(row('Assistant') + ".querySelector('.connname').textContent") == 'Assistantfono', c.eval(row('Assistant') + ".querySelector('.connname').textContent"))
+    check('the projector says it is ready, and gives no key', mockunit.assistant_json()['ready'] and 'key' not in [k for k in mockunit.assistant_json() if k not in ('key_needed', 'key_set')])
+    c.eval(seg('OpenRouter') + '.click()')
+    check('another provider asks for its key', c.wait_for("!!document.querySelector('[role=dialog] .connkey')", 6) and c.wait_for(row('Assistant') + ".querySelector('.connstate').textContent.trim() === 'Key missing'", 6)
+          and bool(posted('/api/settings', assistant='openrouter')))
+    check('it says the chats are paid and where a key comes from', c.eval("document.querySelector('[role=dialog]').textContent.includes('spending limit') && !!document.querySelector('[role=dialog] a[href*=\"openrouter.ai\"]')"))
+    c.eval("(() => { const i = document.querySelector('[role=dialog] .connkey'); i.value = 'sk-or-v1-0123456789abcdef0123'; i.dispatchEvent(new Event('input', { bubbles: true })) })()")
+    c.wait_for("!document.querySelector('[role=dialog] .savekey').disabled", 3)
+    c.eval("document.querySelector('[role=dialog] .savekey').click()")
+    check('its key goes to every projector as the assistant\'s', c.wait_for(row('Assistant') + ".querySelector('.connstate').textContent.trim() === 'Connected'", 6)
+          and bool(posted('/api/connections/key', service='assistant', key='sk-or-v1-0123456789abcdef0123')))
+    check('the assistant\'s key is never shown', c.eval("document.querySelector('[role=dialog] .connkey').value === '' && !document.querySelector('[role=dialog]').textContent.includes('sk-or-v1')"))
+    # Each provider keeps its own model (owner 2026-12-05: "the model should be specific per provider"), and Groq is one of them.
+    model = "document.querySelector('[role=dialog] .assistmodel .txt')"
+    def set_model(v):
+        # Typed, then left: the field saves what it holds when it loses the focus.
+        c.eval("(() => { const i = %s; i.focus(); i.value = %s; i.dispatchEvent(new Event('input', { bubbles: true })) })()" % (model, json.dumps(v)))
+        c.pump(.3)
+        c.eval(model + ".blur()")
+    def kept(provider, v):
+        # The field shows what was typed at once; the home has it when the projector was told.
+        for _ in range(30):
+            if mockunit.Unit.conn['assistant']['models'].get(provider) == v: return True
+            c.pump(.2)
+        return False
+    # The sheet takes one change at a time: wait until the last one is done before the next tap.
+    idle = lambda: c.wait_for("!document.querySelector('[role=dialog] .testservice').disabled", 8)
+    check('the model field shows the provider\'s usual model until one is chosen', c.eval(model + ".value") == '' and c.eval(model + ".placeholder") == 'deepseek/deepseek-v4.1-flash-1017',
+          [c.eval(model + ".value"), c.eval(model + ".placeholder")])
+    set_model('qwen/qwen4-35b-a3b')
+    check('a model typed for OpenRouter is kept as OpenRouter\'s', kept('openrouter', 'qwen/qwen4-35b-a3b') and c.wait_for("%s.value === 'qwen/qwen4-35b-a3b'" % model, 6)
+          and bool(posted('/api/settings', assistant_model_openrouter='qwen/qwen4-35b-a3b')) and mockunit.assistant_json()['model'] == 'qwen/qwen4-35b-a3b')
+    idle(); c.eval(seg('Groq') + '.click()')
+    check('Groq is a provider with a key of its own', c.wait_for(row('Assistant') + ".querySelector('.connstate').textContent.trim() === 'Key missing'", 6) and bool(posted('/api/settings', assistant='groq'))
+          and c.wait_for("!!document.querySelector('[role=dialog] a[href*=\"console.groq.com/keys\"]')", 4), texts('.connrow.service .connstate'))
+    check('Groq does not inherit OpenRouter\'s model: its own usual one is qwen/qwen3.8-27b', c.wait_for("%s && %s.value === '' && %s.placeholder === 'qwen/qwen3.8-27b'" % (model, model, model), 6)
+          and mockunit.assistant_json()['model'] == '' and mockunit.assistant_json()['model_default'] == 'qwen/qwen3.8-27b', [c.eval(model + ".value"), c.eval(model + ".placeholder")])
+    if shots: c.shot(os.path.join(shots, 'desktop-connections-assistant-groq.png'))
+    set_model('openai/gpt-oss-120b')
+    check('a model typed for Groq is kept as Groq\'s', kept('groq', 'openai/gpt-oss-120b') and c.wait_for("%s.value === 'openai/gpt-oss-120b'" % model, 6)
+          and bool(posted('/api/settings', assistant_model_groq='openai/gpt-oss-120b')) and mockunit.Unit.conn['assistant']['models'].get('openrouter') == 'qwen/qwen4-35b-a3b', mockunit.Unit.conn['assistant']['models'])
+    idle(); c.eval(seg('OpenRouter') + '.click()')
+    check('back on OpenRouter its own model is still there, and its key', c.wait_for("%s && %s.value === 'qwen/qwen4-35b-a3b'" % (model, model), 6) and mockunit.assistant_json()['model'] == 'qwen/qwen4-35b-a3b'
+          and c.wait_for(row('Assistant') + ".querySelector('.connstate').textContent.trim() === 'Connected'", 6), c.eval(model + ".value"))
+    idle(); c.eval(seg('fono') + '.click()')
+    check('fono serves its own model: there is none to choose', c.wait_for("!document.querySelector('[role=dialog] .assistmodel') && !document.querySelector('[role=dialog] .connkey')", 6))
+    c.eval(seg('None') + '.click()')
+    check('None turns it off', c.wait_for(row('Assistant') + ".querySelector('.connstate').textContent.trim() === 'Not set up'", 6) and bool(posted('/api/settings', assistant='none')))
+    close()
+
+    # The Studio uses the room's assistant: no key is typed there, and none is kept in the browser.
+    sd = lambda expr: c.eval(f"(() => {{ const d = document.querySelector('.studioframe')?.contentDocument; return d ? ({expr}) : null }})()")
+    sdw = lambda expr, t=8: c.wait_for(f"(() => {{ const d = document.querySelector('.studioframe')?.contentDocument; return !!(d && ({expr})) }})()", t)
+    mockunit.Unit.chats.clear()
+    c.open(base + '/?fresh=1#/studio/workspace', 1280, 800)
+    c.wait_for("!!document.querySelector('.studioframe')?.contentDocument?.querySelector('.start')", 15)
+    check('Studio, no assistant: it points to Settings > Connections and has no key field of its own',
+          sdw("d.querySelector('.warnbar [data-assistant]')") and sd("!d.querySelector('input[type=password]') && d.querySelector('.prompt .btn.primary').disabled"))
+    sd("d.querySelector('.warnbar [data-assistant]').click()")
+    check('its button opens the assistant\'s sheet in the web UI', c.wait_for("location.hash === '#/settings/connections?service=assistant' && !!document.querySelector('[role=dialog] .usefonobtn')", 8), c.eval('location.hash'))
+    c.eval("document.querySelector('[role=dialog] .usefonobtn').click()")
+    c.wait_for(row('Assistant') + ".querySelector('.connstate').textContent.trim() === 'Connected'", 6)
+    close()
+    c.eval("location.hash = '#/studio/workspace'")
+    check('back in the Studio: it has heard, with nothing reloaded and nothing typed', sdw("!d.querySelector('.warnbar [data-assistant]')", 10) and sd("!!d.querySelector('.start')"))
+    sd("(() => { const t = d.querySelector('.prompt textarea'); t.value = 'A calm night sky'; t.dispatchEvent(new Event('input', { bubbles: true })); return true })()")
+    sdw("!d.querySelector('.prompt .btn.primary').disabled", 4)
+    sd("d.querySelector('.prompt .btn.primary').click()")
+    check('a sentence becomes a chat with the room\'s assistant, answered as it is written', sdw("[...d.querySelectorAll('.msg.ai')].some(e => e.textContent.includes('A calm night sky.'))", 20),
+          sd("[...d.querySelectorAll('.msg')].map(e => e.className + ': ' + e.textContent.slice(0, 80))"))
+    chat = mockunit.Unit.chats[-1] if mockunit.Unit.chats else (None, {}, None)
+    check('the chat goes through the projector in the provider\'s format, with the tools', bool(chat[0]) and chat[0].split('?')[0].endswith('/api/assistant/chat')
+          and chat[1].get('stream') is True and len(chat[1].get('tools') or []) > 10 and chat[1].get('messages', [{}])[0].get('role') == 'system', chat[0])
+    probes = [x for x in mockunit.Unit.chats if 'report_colour' in json.dumps(x[1].get('tools'))]
+    check('before the first chat it was asked once what it can do, and the home keeps the answer', len(probes) == 1 and bool(posted('/api/settings', assistant_can='fono||1|1'))
+          and mockunit.assistant_json()['can'] == {'tools': True, 'sees': True}, [len(probes), mockunit.Unit.conn['assistant']['can']])
+    check('the page sent no provider key, and keeps none', 'sk-' not in json.dumps(chat[1])[:2000] and not (chat[2] or '').startswith('Bearer sk-')
+          and sd("!/\"key\"/.test(localStorage.getItem('polyorama.studio.keys') || '')"))
+    if shots: c.shot(os.path.join(shots, 'desktop-studio-room-assistant.png'))
+    # A second sentence: nothing is asked again. Then a model that cannot see: it is told so, and works from numbers.
+    def say():
+        sd("(() => { const t = d.querySelector('.chat textarea'); t.value = 'slower'; t.dispatchEvent(new Event('input', { bubbles: true })); return true })()")
+        sdw("!d.querySelector('.chat .compose .btn.primary').disabled", 4)
+        sd("d.querySelector('.chat .compose .btn.primary').click()")
+    sd("(() => { const b = [...d.querySelectorAll('.btn')].find(x => x.textContent.trim() === 'Chat'); if (b && !d.querySelector('.chat')) b.click(); return true })()")
+    sdw("d.querySelector('.chat textarea')", 5)
+    n0 = len(mockunit.Unit.chats); say()
+    check('the next sentence asks nothing again', sdw("d.querySelectorAll('.msg.ai').length >= 2", 15)
+          and len([x for x in mockunit.Unit.chats[n0:] if 'report_colour' in json.dumps(x[1].get('tools'))]) == 0, len(mockunit.Unit.chats) - n0)
+    mockunit.Unit.conn['assistant']['models'][mockunit.Unit.conn['assistant']['provider']] = 'tiny-blind'
+    mockunit.Unit.conn['assistant']['blind'] = True
+    c.eval("document.querySelector('.studioframe').contentWindow.dispatchEvent(new Event('polyorama-settings'))"); c.pump(.6)
+    n0 = len(mockunit.Unit.chats); say()
+    sdw("d.querySelectorAll('.msg.ai').length >= 3", 15)
+    after = mockunit.Unit.chats[n0:]
+    check('another model is asked once what it can do; one that cannot see is told to work from the numbers',
+          len([x for x in after if 'report_colour' in json.dumps(x[1].get('tools'))]) == 1 and mockunit.assistant_json()['can'] == {'tools': True, 'sees': False}
+          and 'you cannot see pictures' in (after[-1][1].get('messages') or [{}])[0].get('content', ''), [len(after), mockunit.Unit.conn['assistant']['can']])
+    mockunit.Unit.conn = mockunit.fresh_conn()
+    c.open(base + '/?fresh=1#/settings/connections', 1280, 800)
+    c.wait_for("document.querySelectorAll('.connrow.device').length === 4", 10)
 
     c.eval("document.querySelector('.adddevice').click()")
     check('Add a device is the guided flow', c.wait_for("document.querySelectorAll('[role=dialog] .btsteps li').length === 4 && document.querySelectorAll('[role=dialog] .btkinds .tile').length === 4", 5))
@@ -1263,8 +1418,10 @@ def main():
         # Old addresses land on their new pages.
         for old, new in (() if only or workspace_only else (('#room', '#/room/setup?view=pictures'), ('#/room/check', '#/room/setup?tab=results&view=physical'), ('#members', '#/room/setup?view=pictures'), ('#kinect', '#/room/sensors'), ('', '#/home/overview'))):
             c.open(f'{base}/{old}', 1280, 800)
-            got = c.wait_for(f"location.hash === '{new}' && location.hash", 8)
-            print(('ok  ' if got else 'FAIL') + f' legacy  {old or "(none)":18} -> {got}')
+            # The page and the parameters asked for; the page may add its own (Room setup keeps the chosen projector as unit=).
+            got = c.wait_for("(() => { const [p, q = ''] = location.hash.split('?'), [wp, wq = ''] = '%s'.split('?'); if (p !== wp) return false;"
+                             " const have = new URLSearchParams(q); for (const [k, v] of new URLSearchParams(wq)) if (have.get(k) !== v) return false; return location.hash })()" % new, 8)
+            print(('ok  ' if got else 'FAIL') + f' legacy  {old or "(none)":18} -> {got or "landed on " + str(c.eval("location.hash")) + ", wanted " + new}')
             fails += not got
     finally:
         proc.kill()

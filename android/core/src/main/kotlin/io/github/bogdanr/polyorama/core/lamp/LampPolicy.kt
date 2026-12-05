@@ -56,14 +56,16 @@ object LampPolicy {
      * holds the lamp on and never turns it off by itself.
      */
     fun room(reports: Collection<Report>, nowMs: Long, freshMs: Long = FRESH_MS): Boolean? {
-        val fresh = reports.filter { nowMs - it.atMs in 0..freshMs }
+        // A report stamped after the caller read its clock is fresh too: dropped, the room read
+        // "unknown" for one step and the next step lit the lamp as an arrival (2026-12-05).
+        val fresh = reports.filter { nowMs - it.atMs <= freshMs }
         if (fresh.isEmpty()) return null
         return fresh.any { it.present }
     }
 
     /** People seen by the fresh reports (Kinects may see the same person: an upper bound). */
     fun count(reports: Collection<Report>, nowMs: Long, freshMs: Long = FRESH_MS): Int =
-        reports.filter { nowMs - it.atMs in 0..freshMs && it.present }.sumOf { it.count }
+        reports.filter { nowMs - it.atMs <= freshMs && it.present }.sumOf { it.count }
 
     data class Input(
         val nowMs: Long,
@@ -156,18 +158,59 @@ object LampPolicy {
         darkSinceMs >= 0 && nowMs >= manualUntilMs && nowMs - maxOf(darkSinceMs, litSinceMs) >= SURFACE_DARK_MS
 
     /**
-     * Arrival edge: the room turned occupied (from empty or unknown). One instance per unit; the
-     * rule runs on every wall, so each wall turns itself on (no fan-out needed).
+     * Arrival edge: the room was seen empty and is now occupied. One instance per unit; the rule
+     * runs on every wall, so each wall turns itself on (no fan-out needed). Unknown is not empty: a
+     * Kinect that went quiet for a moment (a stalled feed, a member's link, an agent start) and
+     * comes back with "someone here" is no arrival unless the last thing it said was "empty".
      */
     class Arrival {
-        private var last: Boolean? = null
+        /** The last word that wasn't "unknown". */
+        private var known: Boolean? = null
 
         /** True once per arrival; [manualUntilMs] swallows arrivals right after a manual off, [capOff] all of them. */
         fun update(room: Boolean?, nowMs: Long, manualUntilMs: Long, capOff: Boolean = false): Boolean {
-            val prev = last
-            last = room
-            if (room != true || prev == true) return false
+            val was = known
+            if (room != null) known = room
+            if (room != true || was != false) return false
             return mayRelight(nowMs, manualUntilMs, capOff)
+        }
+    }
+
+    /**
+     * The lamp is never lit without the fan (owner 2026-12-05; the fan alone in the dark is fine,
+     * [FanCool]). Walls with a fan switch only: the lamp-on switches the fan on once, and anything
+     * that switched it off afterwards (p2 2026-12-05: a bench script, 1 h 40 min lit at 81-94 °C with
+     * the fan at 0) went unseen. Every step the switch is read; every [checkMs] the tach too. A fan
+     * still under [MIN_RPM] one check after it was switched on again: lamp off.
+     */
+    class LitFan(private val graceMs: Long = 5_000L, private val checkMs: Long = 10_000L, private val minRpm: Int = MIN_RPM) {
+        enum class Action { NONE, FAN_ON, LAMP_OFF }
+        companion object {
+            /**
+             * Under this the fan is not doing its work (owner 2026-12-05: "make sure the fan actually
+             * still works"). The walls with a switch (p1, p2, p3, p7) turn at 1800-2600 with the lamp
+             * lit, and 1725 was the lowest in the second a switched-off fan took to come back.
+             */
+            const val MIN_RPM = 500
+        }
+        private var checkedAt = 0L
+        /** When a stopped fan was switched on again, -1 = it turns. */
+        private var stoppedAt = -1L
+
+        /** [switchOn]: the fan switch reads on; [rpm]: the tach, read only when a check is due (null = unreadable). */
+        fun update(lit: Boolean, litSinceMs: Long, switchOn: Boolean, nowMs: Long, rpm: () -> Int?): Action {
+            if (!lit) { stoppedAt = -1; return Action.NONE }
+            if (nowMs - litSinceMs < graceMs) return Action.NONE // the lamp starts at once, the fan spins up
+            if (!switchOn) {
+                if (stoppedAt < 0) { stoppedAt = nowMs; checkedAt = nowMs }
+                return Action.FAN_ON
+            }
+            if (nowMs - checkedAt < checkMs) return Action.NONE
+            checkedAt = nowMs
+            if ((rpm() ?: return Action.NONE) >= minRpm) { stoppedAt = -1; return Action.NONE }
+            if (stoppedAt >= 0) { stoppedAt = -1; return Action.LAMP_OFF }
+            stoppedAt = nowMs
+            return Action.FAN_ON
         }
     }
 

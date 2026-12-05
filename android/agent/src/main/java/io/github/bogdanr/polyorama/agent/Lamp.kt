@@ -428,8 +428,10 @@ class Lamp(private val svc: AgentService) {
             AgentLog.add("lamp auto-off: $r")
         }
         if (now - savedAt >= SAVE_EVERY_MS) saveClocks(now)
+        if (lit != loggedLit) { loggedLit = lit; LampLog.add(svc, lit, reason, room, LampPolicy.count(reports.values, now), lastActivity, (now - lastHumanMs) / 1000) }
         publish(force = false)
     }
+    private var loggedLit: Boolean? = null
 
     /** Dev: pause in the dark at [level] (0 ends it) without touching the lamp. */
     @Synchronized
@@ -446,6 +448,7 @@ class Lamp(private val svc: AgentService) {
      * leaves the fan on) must not keep it running.
      */
     private fun fanWithTheLamp(now: Long) {
+        litFan(now)
         if (!Sys.HY450C || now - fanForcedAtMs < 5000) return
         val bl = Sys.read(Sys.BL)
         if (bl == "0") {
@@ -460,6 +463,25 @@ class Lamp(private val svc: AgentService) {
             AgentLog.add("lamp: off with the fan running -> fan off (${if (Sys.fanOff()) "ok" else "FAILED: ${FanPin.state}"})")
         }
     }
+    /** Every wall with a fan switch: lit means the fan runs ([LampPolicy.LitFan]). */
+    private fun litFan(now: Long) {
+        if (!Sys.HY450) return
+        when (litFan.update(lit, litSinceMs, !lit || Sys.read(Sys.PRJ_FAN) != "0", now) { Sys.fanRpm() }) {
+            LampPolicy.LitFan.Action.NONE -> {}
+            LampPolicy.LitFan.Action.FAN_ON -> {
+                val r = "lamp: lit with the fan stopped (switch ${Sys.read(Sys.PRJ_FAN)}, ${Sys.fanRpm()} rpm) -> fan on (${if (Sys.fanOn()) "ok" else "FAILED"})"
+                AgentLog.add(r)
+                Events.publish("alarm", Json.write(Json.obj("what" to "lit_fan_stopped", "detail" to r)))
+            }
+            LampPolicy.LitFan.Action.LAMP_OFF -> {
+                val r = off("the fan does not turn", manual = false)
+                if (off) { capOff = true; saveClocks(now) } // presence must not light it again: a person looks first
+                AgentLog.add("lamp: the fan does not turn with the lamp lit (${Sys.fanRpm()} rpm, under ${LampPolicy.LitFan.MIN_RPM}) -> $r")
+                Events.publish("alarm", Json.write(Json.obj("what" to "lit_fan_dead", "detail" to r)))
+            }
+        }
+    }
+    private val litFan = LampPolicy.LitFan()
     private var fanForcedAtMs = -5000L
     private var cpuCheckedAtMs = 0L
     private var darkFanTried = false

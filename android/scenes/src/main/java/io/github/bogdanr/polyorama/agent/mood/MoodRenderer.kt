@@ -344,6 +344,8 @@ class MoodRenderer(ctx: Context) {
         glUniform3fv(loc(p, "u_look_shadow"), 1, g.shadow, 0)
         glUniform3fv(loc(p, "u_look_high"), 1, g.high, 0)
         glUniform3f(loc(p, "u_look_sat"), g.sat, look.exposure.toFloat(), g.black)
+        // Pixels that end black are answered at once (most of a mood): see look.glsl, MoodShaders.lookCut.
+        glUniform1f(loc(p, "u_look_cut"), MoodShaders.lookCut(g.shadow, g.high, g.sat, look.exposure.toFloat(), g.black))
     }
 
     /** Frees the buffers (big at 1080p) when no mood runs; programs stay in the cache. */

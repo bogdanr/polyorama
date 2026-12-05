@@ -67,7 +67,7 @@
     },
     {
       "name": "check_mood", "on": ["studio", "mcp"],
-      "description": "Ask the real projector to compile and time the mood on its GPU (Mali-G31). Returns its verdict (ok / reduced / too slow), the background scale and fps it would pick, and ms per frame. Nothing is installed.",
+      "description": "Ask the real projector to compile and time the mood on its GPU (Mali-G31). Returns bench: its verdict (ok = as asked; lower = it plays with a smaller background or a lower frame rate; refuse = too slow to install), the background scale and fps it would pick, ms per frame, and two warnings to act on: slow (it would play under 20 fps: simplify the shader until it does not) and poor (its background is drawn at a quarter of the panel and looks soft: simplify to keep it sharp). Nothing is installed.",
       "input_schema": { "type": "object", "properties": { "session": { "type": "string" } } }
     },
     {

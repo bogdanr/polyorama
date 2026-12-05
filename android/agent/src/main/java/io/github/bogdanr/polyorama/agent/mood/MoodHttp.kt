@@ -93,7 +93,9 @@ class MoodHttp(private val svc: AgentService) {
             "engine" to ENGINE,
             "unit" to svc.store.unitId,
             "panel" to lab?.panel?.let { "${it.first}x${it.second}" },
-            "budget_ms" to Json.obj("30" to MoodLab.budget(30), "20" to MoodLab.budget(20), "15" to MoodLab.budget(15)),
+            "budget_ms" to Json.obj("60" to MoodLab.budget(60), "30" to MoodLab.budget(30), "20" to MoodLab.budget(20), "15" to MoodLab.budget(15)),
+            // No mood is slowed under this by the projector while a smaller background can save it (core MoodBench).
+            "floor_fps" to io.github.bogdanr.polyorama.core.mood.MoodBench.FLOOR_FPS,
             "limits" to Json.obj("files" to MoodPack.MAX_FILES, "bytes" to MoodPack.MAX_BYTES, "atlas_bytes" to MoodLab.ATLAS_MAX, "types" to MoodPack.TYPES.sorted()),
             "trial" to ScenePreview.active(svc.showMs())?.let { t -> Json.obj("id" to t.def.id, "draft" to (t.pack != null), "left_s" to (t.untilMs - svc.showMs()) / 1000) },
             "moods" to store.json(),

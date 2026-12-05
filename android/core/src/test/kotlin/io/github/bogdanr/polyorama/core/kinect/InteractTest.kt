@@ -183,4 +183,68 @@ class InteractTest {
         for (i in 0..10) got = got ?: p.update(listOf(person(1, 0.5f, handR = floatArrayOf(0.5f, 0.4f, 1.4f + i * 0.04f, 0f))), 3000 + i * 33L)
         assertEquals(Gestures.G.PUSH, got)
     }
+
+    // ---- who is a person (lamp-trust v1) -----------------------------------------------------------
+
+    private fun blob(id: Int, x: Float, z: Float) = Trust.Blob(id, x, z)
+
+    @Test fun somethingThatNeverMovesIsNotAPerson() {
+        // p3 2026-12-05: a 1 m wide "person" at x -1.88 z 3.5, moving 2 cm, kept every wall lit all night.
+        val t = Trust()
+        var now = 0L
+        repeat(5 * 3600) { i -> assertEquals(0, t.update(listOf(blob(7, -1.88f + (i % 3) * 0.01f, 3.5f)), now)); now += 200 }
+    }
+
+    @Test fun someoneWhoWalksInCountsAndKeepsCountingSeated() {
+        val t = Trust()
+        assertEquals(0, t.update(listOf(blob(1, 2.0f, 3.0f)), 0))
+        assertEquals(0, t.update(listOf(blob(1, 1.5f, 3.0f)), 200)) // one frame is not enough
+        assertEquals(1, t.update(listOf(blob(1, 1.2f, 3.0f)), 400))
+        // Sits down and stays: still a person 29 minutes later, not after 31.
+        assertEquals(1, t.update(listOf(blob(1, 1.2f, 3.0f)), 600))
+        var now = 600L
+        while (now < 29 * 60_000L) { now += 1000; assertEquals(1, t.update(listOf(blob(1, 1.2f, 3.0f)), now)) }
+        while (now < 31 * 60_000L) { now += 1000; t.update(listOf(blob(1, 1.2f, 3.0f)), now) }
+        assertEquals(0, t.update(listOf(blob(1, 1.2f, 3.0f)), now + 1000))
+    }
+
+    @Test fun aTornFrameDoesNotMakeAPerson() {
+        val t = Trust()
+        t.update(listOf(blob(7, -1.9f, 3.5f)), 0)
+        assertEquals(0, t.update(listOf(blob(7, 0.5f, 2.0f)), 200))
+        assertEquals(0, t.update(listOf(blob(7, -1.9f, 3.5f)), 400))
+        assertEquals(0, t.update(listOf(blob(7, 0.5f, 2.0f)), 600))
+        assertEquals(0, t.update(listOf(blob(7, -1.9f, 3.5f)), 800))
+    }
+
+    @Test fun aSeatedPersonFoundAgainUnderANewIdStillCounts() {
+        val t = Trust()
+        t.update(listOf(blob(1, 2.0f, 3.0f)), 0); t.update(listOf(blob(1, 1.5f, 3.0f)), 200)
+        assertEquals(1, t.update(listOf(blob(1, 1.0f, 3.0f)), 400))
+        assertEquals(0, t.update(emptyList(), 600)) // the tracker lost them
+        assertEquals(1, t.update(listOf(blob(2, 1.1f, 3.1f)), 20_000))
+        // Somewhere else, or too late, it is a new thing that has to move first.
+        assertEquals(0, t.update(emptyList(), 20_200))
+        assertEquals(0, t.update(listOf(blob(3, -1.5f, 2.0f)), 21_000))
+        assertEquals(0, t.update(emptyList(), 21_200))
+        assertEquals(0, t.update(listOf(blob(4, 1.1f, 3.1f)), 90_000))
+    }
+
+    @Test fun theChairBesideAPersonStaysAChair() {
+        val t = Trust()
+        var now = 0L
+        var x = 2.0f
+        var n = 0
+        repeat(10) { x -= 0.3f; n = t.update(listOf(blob(7, -1.9f, 3.5f), blob(8, x, 3.0f)), now); now += 200 }
+        assertEquals(1, n)
+        assertEquals(0, t.update(listOf(blob(7, -1.9f, 3.5f)), now))
+    }
+
+    @Test fun aFeedGapStartsTracksAgain() {
+        // The Kinect process restarted and numbers from 1 again: id 1 somewhere else is not id 1 having moved.
+        val t = Trust()
+        t.update(listOf(blob(1, -1.9f, 3.5f)), 0)
+        assertEquals(0, t.update(listOf(blob(1, 1.0f, 2.0f)), 10_000))
+        assertEquals(0, t.update(listOf(blob(1, 1.0f, 2.0f)), 10_200))
+    }
 }

@@ -132,10 +132,67 @@ class LampPolicyTest {
         assertTrue(a.update(true, 4000, 0))
     }
 
-    @Test fun arrivalFromUnknownCounts() {
+    @Test fun unknownIsNotEmpty() {
+        // An agent start, or a Kinect that was never heard: "someone here" is no arrival.
         val a = LampPolicy.Arrival()
         assertFalse(a.update(null, 0, 0))
-        assertTrue(a.update(true, 1000, 0))
+        assertFalse(a.update(true, 1000, 0))
+        // The feed dropped for a moment while someone was seen (p1-p4 2026-12-05: relit 30-50 times a night).
+        assertFalse(a.update(null, 2000, 0))
+        assertFalse(a.update(true, 3000, 0))
+        // Empty, then quiet, then someone: that is an arrival.
+        assertFalse(a.update(false, 4000, 0))
+        assertFalse(a.update(null, 5000, 0))
+        assertTrue(a.update(true, 6000, 0))
+    }
+
+    @Test fun aReportNewerThanTheClockReadIsFresh() {
+        // The lamp loop reads its clock, then spends time elsewhere; a report written meanwhile is newer.
+        val now = 100_000L
+        assertEquals(true, LampPolicy.room(listOf(Report(true, 1, now + 40)), now))
+        assertEquals(1, LampPolicy.count(listOf(Report(true, 1, now + 40)), now))
+    }
+
+    @Test fun pausedVideoGoesDarkLikeAnythingElse() {
+        // Nothing playing (a paused film, a browse screen), nobody seen: the idle time, no more.
+        assertFalse(LampPolicy.autoOff(input(now = 9 * min, room = false)).off)
+        assertTrue(LampPolicy.autoOff(input(now = 10 * min, room = false)).off)
+        assertFalse(LampPolicy.autoOff(input(now = 60 * min, room = false, playing = true)).off)
+    }
+
+    // ---- the lamp never without the fan ----------------------------------------------------------
+
+    @Test fun litFanSwitchedOffIsSwitchedOnAtOnce() {
+        val f = LampPolicy.LitFan()
+        assertEquals(LampPolicy.LitFan.Action.NONE, f.update(true, 0, false, 3000) { 0 }) // the lamp just came on
+        assertEquals(LampPolicy.LitFan.Action.FAN_ON, f.update(true, 0, false, 6000) { 0 })
+        assertEquals(LampPolicy.LitFan.Action.NONE, f.update(true, 0, true, 7000) { error("no tach read between checks") })
+        assertEquals(LampPolicy.LitFan.Action.NONE, f.update(true, 0, true, 16_000) { 2400 })
+    }
+
+    @Test fun litFanThatDoesNotTurnEndsTheLamp() {
+        val f = LampPolicy.LitFan()
+        assertEquals(LampPolicy.LitFan.Action.NONE, f.update(true, 0, true, 10_000) { 2400 })
+        assertEquals(LampPolicy.LitFan.Action.FAN_ON, f.update(true, 0, true, 20_000) { 0 })
+        assertEquals(LampPolicy.LitFan.Action.NONE, f.update(true, 0, true, 25_000) { error("not yet") })
+        assertEquals(LampPolicy.LitFan.Action.LAMP_OFF, f.update(true, 0, true, 30_000) { 0 })
+    }
+
+    @Test fun litFanBarelyTurningIsAStoppedFan() {
+        val f = LampPolicy.LitFan()
+        assertEquals(LampPolicy.LitFan.Action.NONE, f.update(true, 0, true, 10_000) { 1725 })
+        assertEquals(LampPolicy.LitFan.Action.FAN_ON, f.update(true, 0, true, 20_000) { 300 })
+        assertEquals(LampPolicy.LitFan.Action.LAMP_OFF, f.update(true, 0, true, 30_000) { 499 })
+        assertEquals(LampPolicy.LitFan.Action.NONE, f.update(true, 0, true, 40_000) { 500 })
+    }
+
+    @Test fun litFanLeavesTheDarkFanAlone() {
+        // Lamp off: the fan is the dark-cooling rule's, stopped or running.
+        val f = LampPolicy.LitFan()
+        assertEquals(LampPolicy.LitFan.Action.NONE, f.update(false, 0, false, 60_000) { 0 })
+        assertEquals(LampPolicy.LitFan.Action.NONE, f.update(false, 0, true, 120_000) { 2400 })
+        // An unreadable tach is not a stopped fan.
+        assertEquals(LampPolicy.LitFan.Action.NONE, f.update(true, 0, true, 200_000) { null })
     }
 
     @Test fun manualOffSwallowsArrivals() {

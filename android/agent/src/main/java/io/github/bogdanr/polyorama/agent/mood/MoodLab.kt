@@ -12,6 +12,7 @@ import android.opengl.GLES30.*
 import android.view.Display
 import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.agent.Json
+import io.github.bogdanr.polyorama.core.mood.MoodBench
 import io.github.bogdanr.polyorama.core.mood.MoodIssue
 import io.github.bogdanr.polyorama.core.mood.MoodPack
 import java.io.ByteArrayOutputStream
@@ -50,19 +51,26 @@ class MoodLab private constructor(private val ctx: Context) {
         w to h
     }
 
+    /** The size moods are drawn at here (a panel larger than 720p draws them at 1280x720): what is benched. */
+    val drawn: Pair<Int, Int> by lazy { MoodBench.surface(panel.first, panel.second) }
+
     class Compile(val ok: Boolean, val issues: List<MoodIssue>, val ms: Long)
 
-    enum class Verdict { OK, LOWER, REFUSE }
-
-    /** What this projector will do with a mood: its background scale and frame rate here. */
+    /**
+     * What this projector will do with a mood: its background scale and frame rate here (the rule
+     * is core [MoodBench]). [slow]: it plays under [MoodBench.FLOOR_FPS] and should be simplified;
+     * [poor]: its background is drawn very small and looks soft.
+     */
     class Bench(
-        val verdict: Verdict, val scale: Float, val fps: Int, val meanMs: Double, val maxMs: Double,
+        val verdict: MoodBench.Verdict, val scale: Float, val fps: Int, val meanMs: Double, val maxMs: Double,
         val w: Int, val h: Int, val why: String, val tries: List<Pair<Float, Double>>,
+        val slow: Boolean = false, val poor: Boolean = false,
     ) {
         fun json(): Json.Obj = Json.obj(
             "verdict" to verdict.name.lowercase(), "scale" to scale, "fps" to fps,
             "mean_ms" to Math.round(meanMs * 10) / 10.0, "max_ms" to Math.round(maxMs * 10) / 10.0,
-            "panel" to "${w}x$h", "why" to why,
+            "slow" to slow, "poor" to poor, "floor_fps" to MoodBench.FLOOR_FPS,
+            "panel" to "${w}x$h", "why" to why, // the size the mood is drawn at here (1280x720 at most)
             "tries" to tries.map { Json.obj("scale" to it.first, "mean_ms" to Math.round(it.second * 10) / 10.0) },
         )
         fun summary() = "${verdict.name.lowercase()} ${(scale * 100).toInt()}% @${fps}fps ${"%.1f".format(meanMs)} ms"
@@ -156,16 +164,24 @@ class MoodLab private constructor(private val ctx: Context) {
     }
 
     /**
-     * Measures [p] at this panel's size: its background at 50 %, then lower if it doesn't fit
-     * its frame time (with headroom for the system's own composition). A frame above
-     * [RUNAWAY_MS] stops at once (a runaway shader can reset a Mali GPU).
+     * Measures [p] at the size it is drawn at on this panel ([drawn]): its background at 50 %,
+     * then lower if it doesn't fit its frame time (with headroom for the system's own
+     * composition). A frame above [RUNAWAY_MS] stops at once (a runaway shader can reset a Mali GPU).
+     *
+     * The wall keeps the frame it shows while this measures (`SceneView.hold`: a second or so, up
+     * to about three for a mood tried at every background size): the lab shares the GPU with the
+     * wall's own picture, and the pack will play instead of it, not beside it.
      */
     fun bench(p: MoodPack, params: List<Int> = emptyList()): Bench? = try {
         onLab(30) {
-            val (w, h) = panel
+            val (w, h) = drawn
             target(w, h)
             val mp = renderer!!.load(p)
-            try { benchLoaded(p, mp, params, w, h) } finally {
+            try {
+                io.github.bogdanr.polyorama.agent.scene.SceneView.hold(HOLD_MS)
+                benchLoaded(p, mp, params, w, h)
+            } finally {
+                io.github.bogdanr.polyorama.agent.scene.SceneView.release()
                 mp.release()
                 idle()
             }
@@ -176,49 +192,119 @@ class MoodLab private constructor(private val ctx: Context) {
     }
 
     private fun benchLoaded(p: MoodPack, mp: MoodProgram, params: List<Int>, w: Int, h: Int): Bench {
-        if (!mp.ok) return Bench(Verdict.REFUSE, 0f, 0, 0.0, 0.0, w, h, "does not compile", emptyList())
+        if (!mp.ok) return Bench(MoodBench.Verdict.REFUSE, 0f, 0, 0.0, 0.0, w, h, "does not compile", emptyList())
         val m = p.manifest!!
         val want = m.fps.coerceIn(5, 60)
-        val tries = mutableListOf<Pair<Float, Double>>()
-        var worst = 0.0
-        for (scale in SCALES) {
-            val r = measure(mp, params, w, h, scale)
-                ?: return Bench(Verdict.REFUSE, scale, 0, RUNAWAY_MS, RUNAWAY_MS, w, h,
-                    "one frame took over ${RUNAWAY_MS.toInt()} ms on this GPU (stopped to protect it)", tries)
-            val mean = r.first
-            val max = r.second
-            tries += scale to mean
-            worst = maxOf(worst, max)
-            for (fps in listOf(want, 20, 15, 10).filter { it <= want }.distinct()) {
-                if (mean <= budget(fps)) {
-                    val v = if (scale == SCALES[0] && fps == want) Verdict.OK else Verdict.LOWER
-                    val why = if (v == Verdict.OK) "fits" else "runs here with the background at ${(scale * 100).toInt()} % and $fps fps"
-                    return Bench(v, scale, fps, mean, max, w, h, why, tries)
-                }
-            }
-            if (m.scale != null) break // the pack fixed its own scale: the engine won't change it
-            if (mp.bg == 0 && mp.raw == 0) break // only sprites: the scale changes nothing
+        val background = mp.bg != 0 || mp.raw != 0
+        // The pack fixed its own scale: the engine won't change it. Only sprites: the scale changes nothing.
+        val scales = when {
+            m.scale != null -> listOf(m.scale!!.toFloat())
+            !background -> listOf(MoodBench.SCALES[0])
+            else -> MoodBench.SCALES.toList()
         }
-        val last = tries.lastOrNull()?.second ?: 0.0
-        return Bench(Verdict.REFUSE, SCALES.last(), 10, last, worst, w, h,
-            "too slow here: ${"%.0f".format(last)} ms a frame even at the lowest quality (10 fps needs under ${budget(10).toInt()} ms)", tries)
+        var worst = 0.0
+        stopped = null; fixedMs = 0.0
+        val c = MoodBench.choose(want, scales, background) { scale ->
+            measure(mp, params, w, h, scale)?.also { worst = maxOf(worst, it.second) }?.first
+        }
+        val runaway = c.verdict == MoodBench.Verdict.REFUSE && c.fps == 0
+        // The numbers behind a stop, or which part of the mood is heavy: so the next change shows.
+        val why = when {
+            runaway -> stopped ?: c.why
+            c.verdict != MoodBench.Verdict.OK || c.slow || c.poor -> listOfNotNull(c.why, MoodBench.where(c.tries, fixedMs)).joinToString(". ")
+            else -> c.why
+        }
+        return Bench(c.verdict, c.scale, c.fps, c.meanMs, if (runaway) MoodBench.RUNAWAY_MS else worst, w, h, why, c.tries, c.slow, c.poor)
     }
 
-    /** Mean and max ms of a few frames (glFinish each); null on a runaway frame. */
-    private fun measure(mp: MoodProgram, params: List<Int>, w: Int, h: Int, scale: Float): Pair<Double, Double>? {
-        val r = renderer!!
-        // Warm up (first use of the buffers, driver work), then time.
-        r.draw(mp, MoodFrame(1.0, 7, params, 0.0, 1.0, 1.0), fbo, w, h, scale)
+    /** The last bench on the lab thread: why its small frames stopped it, and the part of a frame that did not shrink with it. */
+    private var stopped: String? = null
+    private var fixedMs = 0.0
+
+    /** One frame at [fw] x [fh], timed to the end of the GPU's work (glFinish). */
+    private fun frameMs(mp: MoodProgram, params: List<Int>, tS: Double, fw: Int, fh: Int, scale: Float): Double {
+        val t0 = System.nanoTime()
+        renderer!!.draw(mp, MoodFrame(tS, 7, params, 0.0, 1.0, 1.0), fbo, fw, fh, scale)
         glFinish()
+        return (System.nanoTime() - t0) / 1e6
+    }
+
+    /**
+     * Mean and max ms of a few frames (glFinish each); null on a runaway frame.
+     *
+     * The figure comes from warm frames only: one full frame is drawn and thrown away (first use
+     * of the buffers), then up to 40 are timed over about a second, at moments spread over the
+     * mood's first ten minutes ([MOMENTS]: a mood may cost more once its sprites have spread or
+     * its scene has changed), and the slowest tenth is dropped (the system's, not the pack's).
+     *
+     * A small frame first (plan studio-inputs v1, P4): the first full-size frame of a runaway
+     * shader could hold the GPU for seconds before the [MoodBench.RUNAWAY_MS] check saw it (a
+     * raymarcher pasted from the web: many times the budget). So a frame at 1/64 of the panel is
+     * drawn first, and when it says "far too slow", one at 1/16 to be sure; a full frame is only
+     * drawn when neither does. These are a safety check, not the measurement, and one sample can
+     * be wrong both ways (owner 2026-12-05: "Maybe the first frame takes longer because it's
+     * cold"): the first small frame is thrown away (the driver finishes a program at its first
+     * use), and the fastest of three counts, so a hiccup of the wall's own picture, which shares
+     * the GPU, is not taken for the pack's cost.
+     */
+    private fun measure(mp: MoodProgram, params: List<Int>, w: Int, h: Int, scale: Float): Pair<Double, Double>? {
+        val sw = maxOf(16, w / 8)
+        val sh = maxOf(9, h / 8)
+        fun best(n: Int, fw: Int, fh: Int): Double {
+            var b = Double.MAX_VALUE
+            for (i in 0 until n) {
+                b = minOf(b, frameMs(mp, params, MOMENTS[i % MOMENTS.size], fw, fh, scale))
+                if (b <= 1.0) break // plainly light: no need to look again
+            }
+            return b
+        }
+        // Small frames until they are warm: the first ones are not the pack's cost. The driver finishes
+        // a program at its first uses, and the GPU's clock comes up only after some work (seen on p1,
+        // 2026-12-05, with one thrown away and the best of three: 39 ms for 1/64 of the panel, then
+        // 5 ms for 1/16). At least four, then until WARM_NS has passed, sixteen at most; the best of
+        // the last three counts.
+        val warm = ArrayDeque<Double>()
+        val t0 = System.nanoTime()
+        var n = 0
+        while (n < 16 && (n < 4 || System.nanoTime() - t0 < WARM_NS)) {
+            val ms = frameMs(mp, params, if (n == 0) 1.0 else MOMENTS[n % MOMENTS.size], sw, sh, scale)
+            // Even 1/64 of a frame far over the limit: nothing more is drawn.
+            if (ms > MoodBench.RUNAWAY_MS * 4) return null
+            warm += ms
+            if (warm.size > 3) warm.removeFirst()
+            n++
+        }
+        var small = warm.min()
+        if (small > MoodBench.RUNAWAY_MS) return null
+        val smallShare = (sw.toDouble() * sh) / (w.toDouble() * h)
+        if (MoodBench.runawayGuess(small, smallShare)) {
+            val mw = maxOf(32, w / 4)
+            val mh = maxOf(18, h / 4)
+            frameMs(mp, params, 1.0, mw, mh, scale) // this size's buffers
+            val mid = best(2, mw, mh)
+            val midShare = (mw.toDouble() * mh) / (w.toDouble() * h)
+            // The smaller frame no faster than the larger one: look at it once more, now that more has been drawn.
+            if (small > mid * 0.8) small = minOf(small, best(2, sw, sh))
+            // The two sizes together: a cost that grows with the picture is a runaway; one that does not
+            // (the sprites' own work) is only heavy, and is measured like any other (MoodBench.fullGuess).
+            val full = MoodBench.fullGuess(small, smallShare, mid, midShare)
+            if (mid > MoodBench.RUNAWAY_MS || MoodBench.runawayGuess(small, smallShare, mid, midShare)) {
+                AgentLog.add("moods: bench stopped before a full frame: ${"%.1f".format(small)} ms at 1/64 of the panel, ${"%.1f".format(mid)} ms at 1/16, a full one about ${"%.0f".format(full)} ms")
+                stopped = MoodBench.runawayWhy(small, mid, full)
+                return null
+            }
+            val fixed = MoodBench.parts(small, smallShare, mid, midShare).fixedMs
+            fixedMs = maxOf(fixedMs, fixed)
+            AgentLog.add("moods: bench: ${"%.1f".format(small)} ms at 1/64 of the panel and ${"%.1f".format(mid)} ms at 1/16 (${"%.0f".format(fixed)} ms at any size): not a runaway, measuring in full")
+        }
+        // Warm up at full size (first use of the buffers), then time.
+        if (frameMs(mp, params, 1.0, w, h, scale) > MoodBench.RUNAWAY_MS * 4) return null
         val times = mutableListOf<Double>()
         val deadline = System.nanoTime() + MEASURE_NS
         var i = 0
         while (i < 40 && (i < 6 || System.nanoTime() < deadline)) {
-            val t0 = System.nanoTime()
-            r.draw(mp, MoodFrame(2.0 + i * 0.37, 7, params, 0.0, 1.0, 1.0), fbo, w, h, scale)
-            glFinish()
-            val ms = (System.nanoTime() - t0) / 1e6
-            if (ms > RUNAWAY_MS) return null
+            val ms = frameMs(mp, params, MOMENTS[i % MOMENTS.size] + (i / MOMENTS.size) * 0.37, w, h, scale)
+            if (ms > MoodBench.RUNAWAY_MS) return null
             times += ms
             i++
         }
@@ -393,17 +479,18 @@ class MoodLab private constructor(private val ctx: Context) {
 
         fun start(ctx: Context): MoodLab = instance ?: synchronized(this) { instance ?: MoodLab(ctx.applicationContext).also { instance = it } }
 
-        /** Background scales tried, best first. */
-        val SCALES = floatArrayOf(0.5f, 0.35f, 0.25f)
-        const val RUNAWAY_MS = 200.0
-        const val MEASURE_NS = 900_000_000L
+        /** Time given to the timed frames at one background size (at least six frames, forty at most). */
+        const val MEASURE_NS = 500_000_000L
+        /** The longest the wall's picture is held for one bench, whatever happens in it. */
+        const val HOLD_MS = 6_000L
+        /** How long small frames are drawn before one is believed (the GPU's clock, the driver's first uses). */
+        const val WARM_NS = 200_000_000L
+        /** Show seconds the bench draws at: the start, the first minutes, ten minutes in. */
+        val MOMENTS = doubleArrayOf(2.0, 11.0, 61.0, 181.0, 421.0, 601.0)
         const val ATLAS_MAX = 48L * 1024 * 1024
         const val ATLAS_WARN = 16L * 1024 * 1024
 
-        /**
-         * Frame time a mood may use at [fps]: 70 % of the slot (the wall also composes the frame
-         * and runs the cluster). Advice for agents and the Studio's meter too.
-         */
-        fun budget(fps: Int) = 1000.0 / fps * 0.7
+        /** Frame time a mood may use at [fps] (core [MoodBench.budget]). */
+        fun budget(fps: Int) = MoodBench.budget(fps)
     }
 }

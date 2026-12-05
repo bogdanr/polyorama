@@ -14,7 +14,7 @@ import kotlin.concurrent.thread
  * decoder stays silent (2026-10-28). This sees every key, also over apps the black screen can't
  * cover and while the lamp is on.
  *
- * Blocking reads: no polling, no work while nobody presses anything. No decoder (HY450): [readable]
+ * Blocking reads: no polling, no work while nobody presses anything. No decoder: [readable]
  * stays false and the black screen ([LampOffActivity]) still turns the lamp on.
  */
 class IrKeys(private val onKey: () -> Unit) {
@@ -32,6 +32,7 @@ class IrKeys(private val onKey: () -> Unit) {
 
     @Volatile var readable: Boolean? = null; private set
     private var lastKeyAt = 0L
+    private var opened = false
 
     fun start() { thread(name = "ir-keys", isDaemon = true) { loop() } }
 
@@ -67,6 +68,15 @@ class IrKeys(private val onKey: () -> Unit) {
                     }
                 }
             } catch (e: Exception) {
+                // Android 14 walls (H726): the node is 0660 system:input, an app can't open it, and the
+                // lamp never heard a remote key there (seen on p1, p2, p3, p7, 2026-12-05). Root opens it
+                // for reading, once per boot (the node is made again at every boot).
+                if (!opened && e.message?.contains("EACCES") == true && File(Sys.SU).exists()) {
+                    opened = true
+                    val r = Sys.exec(Sys.SU, "-c", MagiskQuiet.prefix() + "chmod a+r ${dev.path}")
+                    AgentLog.add("lamp: IR decoder ${dev.path} not readable -> chmod a+r by root: ${if (r.code == 0) "ok" else "rc ${r.code} ${r.err}"}")
+                    continue
+                }
                 if (readable != false) AgentLog.add("lamp: IR decoder not readable (${e.javaClass.simpleName}: ${e.message})")
                 readable = false
             }

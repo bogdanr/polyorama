@@ -470,7 +470,7 @@ function App() {
       ${planMod ? html`<${planMod.PlannerFrame} hidden=${!onPlan} roomId=${roomId} frameUnit=${roomUnit === SELF ? '' : roomUnit} homeId=${info?.cluster_id} unavailable=${!roomUnit} tab=${onPlan ? route.query.get('tab') : null} />` : null}
       ${off && !OFFLINE_OK.includes(route.path) && html`<div class="card needsunit" role="status">
         <b>${t('web_needs_unit')}</b><p class="muted">${t('web_needs_unit_tip')}</p></div>`}
-      ${studioMod && html`<div class="plannerwrap studiowrap" hidden=${!onStudio}><${studioMod.Moods} roomId=${roomId} frameUnit=${roomUnit === SELF ? '' : roomUnit} homeId=${info?.cluster_id} unavailable=${!roomUnit} query=${onStudio ? route.query : undefined} /></div>`}
+      ${studioMod && html`<div class="plannerwrap studiowrap" hidden=${!onStudio}><${studioMod.Moods} roomId=${roomId} frameUnit=${roomUnit === SELF ? '' : roomUnit} homeId=${info?.cluster_id} unavailable=${!roomUnit} ready=${!!rooms && !!info} query=${onStudio ? route.query : undefined} /></div>`}
       ${setupMod && html`<${setupMod.Setup} key=${roomId} ...${props} query=${setupQuery.current} visible=${route.path === 'room/setup'} />`}
       ${route.path === 'room/setup' && !setupMod && html`<div class="muted">${setupError?.message || '…'}</div>`}
       ${!onStudio && route.path !== 'room/setup' && html`<${Page} route=${route} props=${props} />`}

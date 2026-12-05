@@ -64,7 +64,9 @@ class MoodTest {
         // Unknown grade, odd fps: warnings, the mood still installs.
         val (m, w) = MoodManifest.parse("""{"id": "x-1", "fps": 90, "look": {"grade": "pink"}}""")
         assertNotNull(m)
-        assertEquals(30, m.fps)
+        assertEquals(60, m.fps) // 5..60 since plan studio-inputs v1, P3 (the bench decides what the wall keeps)
+        assertEquals(60, MoodManifest.parse("""{"id": "x-1", "fps": 60}""").first!!.fps)
+        assertEquals(5, MoodManifest.parse("""{"id": "x-1", "fps": 1}""").first!!.fps)
         assertEquals("neutral", m.look.grade)
         assertTrue(w.all { it.level == MoodIssue.Level.WARN } && w.size >= 2, w.toString())
         // A bad id or a default that isn't an option: errors.
@@ -121,6 +123,9 @@ class MoodTest {
     @Test fun syncPlan() {
         val wanted = mapOf("a" to "s1 u1", "b" to "s2 u2", "c" to "broken")
         val local = mapOf("a" to "s1", "b" to "old", "d" to "s4", "e" to "s5")
+        // A pack that could not be fetched is asked for again, three times, further and further apart.
+        assertEquals(listOf(30L, 120L, 600L, null, null), (1..5).map { MoodSync.retryInS(it) })
+        assertEquals(null, MoodSync.retryInS(0))
         val p = MoodSync.plan(wanted, deleted = setOf("d"), local = local)
         assertEquals(listOf("b"), p.fetch.map { it.id })
         assertEquals("u2", p.fetch[0].source)

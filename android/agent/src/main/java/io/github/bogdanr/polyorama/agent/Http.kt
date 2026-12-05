@@ -118,7 +118,8 @@ class Request(
 
             // Mood packs and the Studio's relay carry images and sound (content packs v5); an art
             // collection file is up to 1 MB (art gallery plan).
-            val bigPath = target.startsWith("/api/moods") || target.startsWith("/mcp") || target.startsWith("/api/art")
+            // A chat for the room's assistant carries the renders the model looks at (plan studio-inputs v1, A).
+            val bigPath = target.startsWith("/api/moods") || target.startsWith("/mcp") || target.startsWith("/api/art") || target.startsWith("/api/assistant/")
             val max = when {
                 bigPath -> MAX_MOOD_BODY.toLong()
                 target.startsWith("/api/room/plan") -> MAX_PLAN_BODY.toLong()

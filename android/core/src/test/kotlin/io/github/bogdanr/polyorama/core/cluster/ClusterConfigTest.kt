@@ -114,6 +114,56 @@ class ClusterConfigTest {
     }
 
     @Test
+    fun anEmptyValueIsAValueOnDiskAndBetweenPeers() {
+        // p1, 2026-12-05: `assistant_model` set, then emptied; after the next start it read the old value again.
+        val a = Node("aaaa", 1000); val b = Node("bbbb", 1000)
+        a.put("set.fono_url", "http://192.168.0.10:11434")
+        b.receive(a)
+        a.now = 2000
+        a.put("set.fono_url", "")
+        assertEquals("", a.doc.get("set.fono_url"))
+        // The peer hears it through the text form...
+        b.doc.mergeAll(ConfigDoc.decodeEntries(a.doc.encode()))
+        assertEquals("", b.doc.get("set.fono_url"), "the emptied value reached the peer")
+        // ...and the writer still has it after reading its own file again.
+        val again = ConfigDoc.decode(a.doc.encode())
+        assertEquals("", again.get("set.fono_url"))
+        assertEquals(a.doc.digest(), again.digest())
+        assertEquals(a.doc.digest(), b.doc.digest())
+        // So the old value has nowhere to come back from.
+        again.mergeAll(b.doc.entries())
+        assertEquals("", again.get("set.fono_url"))
+    }
+
+    @Test
+    fun whiteSpaceAfterALineIsNotPartOfIt() {
+        val v = Version(1000, 0, "aaaa").encode()
+        val got = ConfigDoc.decodeEntries("e set.tz $v Europe%2FBucharest  \r\n  e set.lang $v ro\t\ne set.fono_url $v \ne set.immich_url $v   \ne set.x $v a b\ne set.gone $v ~\n")
+        assertEquals(listOf("set.tz" to "Europe/Bucharest", "set.lang" to "ro", "set.fono_url" to "", "set.immich_url" to "", "set.gone" to null), got.map { it.key to it.value })
+    }
+
+    @Test
+    fun aSettingClearedToItsEmptyDefaultIsADeletion() {
+        // What every version of the app passes on: a deletion. An entry holding "" is dropped by older builds.
+        for (k in listOf("fono_url", "immich_url", "frigate_url", "frigate_camera", "ntp_host", "music_favs", "favourites", "assistant_model_groq", "assistant_model_openrouter", "assistant_url", "assistant_can")) {
+            assertNull(SettingsRegistry.stored(k, ""), k)
+            assertEquals("", SettingsRegistry.byKey(k)!!.normalize(""), "$k may be emptied")
+        }
+        assertEquals("http://192.168.0.10:2283", SettingsRegistry.stored("immich_url", "http://192.168.0.10:2283"))
+        assertEquals("ro", SettingsRegistry.stored("lang", "ro"))
+        // No setting can be both empty and different from its default: a deletion never changes a meaning.
+        for (d in SettingsRegistry.all) if (d.normalize("") == "") assertEquals("", d.default.orEmpty(), "${d.key} can be emptied, so its default must be empty")
+        // A deleted entry reads as the default through the text form too.
+        val a = Node("aaaa", 1000)
+        a.put("set.fono_url", "http://192.168.0.10:11434")
+        a.now = 2000
+        a.put("set.fono_url", SettingsRegistry.stored("fono_url", ""))
+        val back = ConfigDoc.decode(a.doc.encode())
+        assertNull(back.get("set.fono_url"))
+        assertTrue(back.entry("set.fono_url")!!.deleted)
+    }
+
+    @Test
     fun codecRoundTripsAndSkipsBadLines() {
         val n = Node("aaaa", 42)
         n.put("set.cluster_name", "Sală mare & hol\nlinia 2")
@@ -147,7 +197,7 @@ class ClusterConfigTest {
         assertNull(SettingsRegistry.byKey("ambient"))
         assertNull(SettingsRegistry.byKey("remote"))
         // Lamp plan 2026-10-18: the Kinect's own wake/off timer became the cluster's lamp rule.
-        assertEquals(setOf("ambient", "remote", "kinect_presence_wake", "kinect_presence_off_min"), SettingsRegistry.RETIRED)
+        assertEquals(setOf("ambient", "remote", "kinect_presence_wake", "kinect_presence_off_min", "assistant_model"), SettingsRegistry.RETIRED)
         assertNull(SettingsRegistry.byKey("kinect_presence_off_min"))
         assertEquals("10", SettingsRegistry.byKey("standby_idle_min")!!.default)
         val arrival = SettingsRegistry.byKey("presence_on")!!

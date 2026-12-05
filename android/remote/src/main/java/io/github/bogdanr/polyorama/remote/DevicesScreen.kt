@@ -70,7 +70,7 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
         "connecting" to "Connecting…", "failed" to "Didn't connect", "off" to "Paired, not connected", "away" to "Not connected")
     private val serviceWords = mapOf("connected" to "Connected", "checking" to "Checking…", "unreachable" to "Can't reach it",
         "key_refused" to "Key refused", "no_key" to "Key missing", "not_set" to "Not set up", "unused" to "No camera is on")
-    private val serviceNames = mapOf("photos" to "Photos", "cameras" to "Cameras", "voice" to "Voice")
+    private val serviceNames = mapOf("photos" to "Photos", "cameras" to "Cameras", "voice" to "Voice", "assistant" to "Assistant")
     private fun serviceGlyph(id: String) = when (id) { "photos" -> Glyph.FRAME; "cameras" -> Glyph.CAMERA; else -> Glyph.WAVES }
     private fun serviceTone(state: String) = when (state) {
         "connected" -> T.OK
@@ -81,7 +81,28 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
     private fun serviceLine(s: JSONObject): String {
         val state = s.optString("state")
         val some = s.optInt("of") > 1 && s.optInt("count") < s.optInt("of") && state !in setOf("connected", "checking")
-        return serviceWords[state].orEmpty() + if (some) " · ${s.optInt("count")} of ${s.optInt("of")} projectors" else ""
+        return serviceWords[state].orEmpty() + (if (some) " · ${s.optInt("count")} of ${s.optInt("of")} projectors" else "") +
+            // It works without the key (fono's speech over Wyoming), and the key kept for the rest is refused.
+            if (state == "connected" && s.optString("key_state") == "refused") " · key refused" else ""
+    }
+
+    /** A string of [k], or null: optString gives the word "null" for a JSON null. */
+    private fun JSONObject.word(k: String): String? = if (isNull(k)) null else optString(k).ifEmpty { null }
+
+    /** Where a service answers and how it got there, as the web says it (owner 2026-12-05: "I can't see what IP address it's connected to"). */
+    private fun whereLine(s: JSONObject): String? = s.word("in_use")?.let { at ->
+        listOfNotNull("Answers at $at", "Wyoming: speech only".takeIf { s.word("via") == "wyoming" }, "found on the network, no address set".takeIf { s.optBoolean("found") }).joinToString(" · ")
+    }
+
+    /** What was said about the key, and by whom; null when nobody was asked. */
+    private fun keySaid(s: JSONObject): String? {
+        val at = s.word("key_at") ?: s.word("in_use") ?: s.optString("product")
+        return when (s.word("key_state")) {
+            "ok" -> "accepted by $at"
+            "refused" -> "refused by $at"
+            "unknown" -> "not checked: fono's own API did not answer".takeIf { s.word("via") == "wyoming" }
+            else -> null
+        }
     }
 
     /**
@@ -129,7 +150,7 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
                 slot.addView(K.group(act, (0 until (ss?.length() ?: 0)).map { ss!!.getJSONObject(it) }.map { s ->
                     val id = s.optString("id")
                     val what = listOf(s.optString("product"), s.optString("version").takeIf { it.isNotEmpty() && it != "null" }).filterNotNull().joinToString(" ")
-                    K.listRow(act, serviceNames[id] ?: id, "$what · ${serviceLine(s)}", serviceGlyph(id), chevron = true, accent = serviceTone(s.optString("state"))) {
+                    K.listRow(act, serviceNames[id] ?: id, listOfNotNull(what, s.word("in_use"), serviceLine(s)).joinToString(" · "), serviceGlyph(id), chevron = true, accent = serviceTone(s.optString("state"))) {
                         service(s, ::label) { load(true) }
                     }
                 }))
@@ -323,24 +344,30 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
         val units = s.optJSONObject("units")
         val rows = mutableListOf<View>()
         val states = HashSet<String>()
+        val reached = HashSet<String>()
         for (u in units?.keys()?.asSequence()?.toList().orEmpty()) {
             val x = units!!.getJSONObject(u)
             val st = x.optString("state")
             if (st == "unused") continue
             states += st
-            rows += K.listRow(act, label(u), listOf(serviceWords[st].orEmpty(), x.optString("error").takeIf { it.isNotEmpty() && it != "null" }).filterNotNull().joinToString(" · "),
+            reached += x.word("in_use").orEmpty()
+            rows += K.listRow(act, label(u), listOfNotNull(serviceWords[st].orEmpty(), x.word("error") ?: x.word("in_use"), "key refused".takeIf { x.word("key_state") == "refused" }).joinToString(" · "),
                 serviceGlyph(id), accent = serviceTone(st))
         }
-        // Each projector's own answer only when they differ, or when one says why.
-        if (states.size > 1 || state == "unreachable") sheet.content.addView(K.group(act, rows), K.margins(K.lp(), act, b = 14f))
+        whereLine(s)?.let { sheet.content.addView(K.text(act, it, T.CAPTION, T.TEXT), K.margins(K.lp(), act, b = 14f)) }
+        // Each projector's own answer only when they differ (in state, in where they reach it), or when one says why.
+        if (states.size > 1 || state == "unreachable" || (reached - "").size > 1) sheet.content.addView(K.group(act, rows), K.margins(K.lp(), act, b = 14f))
         sheet.content.addView(K.text(act, "Address", T.LABEL, T.TEXT2, T.MEDIUM), K.margins(K.lp(), act, b = 6f))
         val field = K.field(act, "http://192.168.…", s.optString("address"))
         sheet.content.addView(field)
+        val wyoming = s.word("via") == "wyoming"
         val keyLine = when {
-            s.optBoolean("key_set") -> "Key set (${s.optString("key_hint")})."
+            s.word("key_hint") != null -> "Key set (${s.word("key_hint")})${keySaid(s)?.let { ": $it" }.orEmpty()}."
+            wyoming -> "No key yet."
+            s.optBoolean("key_set") -> "Key set."
             s.optBoolean("key_needed") -> "No key yet."
             else -> "It takes no key without sign-in."
-        }
+        } + if (wyoming) " Speech works without a key here. The key is for fono's own API, which the assistant uses." else ""
         sheet.content.addView(K.text(act, "$keyLine A key is set in the web interface: Settings, Connections.", T.CAPTION, T.TEXT2), K.margins(K.lp(), act, t = 10f))
         val r = K.row(act)
         r.addView(K.button(act, "Test", style = K.Style.OUTLINE, accent = T.TEXT) {

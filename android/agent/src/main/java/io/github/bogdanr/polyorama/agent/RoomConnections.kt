@@ -1,6 +1,7 @@
 package io.github.bogdanr.polyorama.agent
 
 import io.github.bogdanr.polyorama.agent.launcher.Peers
+import io.github.bogdanr.polyorama.core.assistant.Assistant
 import io.github.bogdanr.polyorama.core.connections.Connections
 import io.github.bogdanr.polyorama.core.connections.Connections.ServiceState
 import org.json.JSONObject
@@ -17,19 +18,35 @@ import kotlin.concurrent.thread
  * this asks every projector and keeps the answer for a moment.
  *
  *   GET  /api/connections                      devices[], projectors[], services[]  (every projector asked;
- *                                              fresh=1: asked now, after a change, not a kept answer)
+ *                                              fresh=1: asked now, after a change, not a kept answer).
+ *                                              A service says where it answers (`in_use`: host:port; `via`:
+ *                                              "wyoming" = fono's voice protocol, speech only, no key; `found`:
+ *                                              on the network, no address set) and what was said about the key
+ *                                              kept here (`key_state`: ok | refused | unknown; `key_at`: where
+ *                                              it was asked, when that is not `in_use`)
  *   GET  /api/connections?local=1              this projector's part (what the others ask for)
  *   POST /api/connections/test?service=        every projector asks the service now; answers like the GET
- *   POST /api/connections/key?service=&key=    the key, on every projector (clear=1 forgets it)
+ *   POST /api/connections/key?service=&key=    the key, on every projector (clear=1 forgets it; the
+ *                                              assistant's is its provider's: provider= says which)
  *
  * A device is changed with the `/api/bluetooth/...` calls of the projector it is on; an address
- * is the room setting of the service (`immich_url`, `frigate_url`, `fono_url`).
+ * is the room setting of the service (`immich_url`, `frigate_url`, `fono_url`). The assistant (plan
+ * studio-inputs v1, A) is one more service: which provider it is, is the room setting `assistant`,
+ * so its product and whether it needs a key come from that choice ([RoomAssistant]).
  */
 class RoomConnections(private val svc: AgentService) {
     class Out(val code: Int, val body: String)
 
-    /** What this projector found when it last asked a service. [about]: the address and key it asked with. */
-    private class Probe(val at: Long, val about: String, val ok: Boolean, val keyOk: Boolean?, val version: String?, val error: String?)
+    /**
+     * What this projector found when it last asked a service. [about]: the address and key it asked with.
+     * [where]: the address that answered. [keySaid]: what something that takes the key said about it
+     * ([keyAt]: where, when that is not [where]); it is [keyOk] unless the service works without the
+     * key (fono's speech over Wyoming) and the key was asked about beside it.
+     */
+    private class Probe(
+        val at: Long, val about: String, val ok: Boolean, val keyOk: Boolean?, val version: String?, val error: String?,
+        val where: String? = null, val keyAt: String? = null, val keySaid: Boolean? = keyOk,
+    )
 
     private val probes = ConcurrentHashMap<String, Probe>()
     private val probing = ConcurrentHashMap.newKeySet<String>()
@@ -58,7 +75,8 @@ class RoomConnections(private val svc: AgentService) {
 
     private fun address(s: Connections.Service): String = svc.store.effectiveCluster(s.urlKey).orEmpty().trim()
 
-    private class Local(val address: Boolean, val keySet: Boolean, val keyHint: String?, val used: Boolean, val about: String)
+    /** [keyNeeded]: null = the service's own rule ([Connections.Service.keyNeeded]). */
+    private class Local(val address: Boolean, val keySet: Boolean, val keyHint: String?, val used: Boolean, val about: String, val keyNeeded: Boolean? = null)
 
     private fun local(s: Connections.Service): Local {
         val url = address(s)
@@ -72,10 +90,14 @@ class RoomConnections(private val svc: AgentService) {
                 // Only a projector whose Kinect is a camera for the NVR sends anything to Frigate.
                 Local(url.isNotEmpty(), f.isSet, f.hint, svc.settings.effective("kinect_camera") == "true", url + "|" + f.hint)
             }
+            Connections.ASSISTANT -> svc.assistant.local().let { a ->
+                Local(a.address, a.keySet, a.keyHint, true, a.about, a.keyNeeded)
+            }
             else -> {
                 val e = svc.entity
                 // fono found on the network counts as an address (the setting may stay empty).
-                Local(e.fono.hasAddress || e.link() != null, e.key.isSet || (!e.fono.configured && e.link() != null), e.key.hint, true, url + "|" + e.key.hint)
+                Local(e.fono.hasAddress || e.link() != null, e.key.isSet || (!e.fono.configured && e.link() != null), e.key.hint, true,
+                    url + "|" + e.key.hint + "|" + e.finder.wyoming().firstOrNull().orEmpty())
             }
         }
     }
@@ -89,18 +111,25 @@ class RoomConnections(private val svc: AgentService) {
                 Connections.PHOTOS -> {
                     val all = svc.immich.client.test()
                     val good = all.firstOrNull { it.ok }
-                    Probe(now, l.about, good != null, good?.auth, good?.version, if (good == null) all.firstOrNull()?.error ?: "no address" else null)
+                    Probe(now, l.about, good != null, good?.auth, good?.version, if (good == null) all.firstOrNull()?.error ?: "no address" else null, where = good?.url)
                 }
                 Connections.CAMERAS -> {
                     val (code, text) = svc.kinect.frigate.probe()
                     val version = text.trim().takeIf { code in 200..299 && it.length in 1..40 && '<' !in it }
                     Probe(now, l.about, code > 0, if (code == 401 || code == 403) false else null, version,
-                        if (code < 0) text else if (code in 200..299 || code == 401 || code == 403) null else "HTTP $code")
+                        if (code < 0) text else if (code in 200..299 || code == 401 || code == 403) null else "HTTP $code",
+                        where = address(s).substringBefore(' ').takeIf { code > 0 })
                 }
+                Connections.ASSISTANT -> svc.assistant.probe().let { Probe(now, l.about, it.ok, it.keyOk, null, it.error) }
                 else -> {
                     val e = svc.entity
-                    if (!e.fono.configured && e.link() != null) Probe(now, l.about, true, null, null, null) // Wyoming, found on the network
-                    else e.fono.probe().let { Probe(now, l.about, it.ok, it.keyOk, null, it.error) }
+                    val link = e.link()
+                    if (!e.fono.configured && link != null) {
+                        // Wyoming, found on the network: speech asks for no key, so it is connected whatever
+                        // the key is. Whether the key kept here works is asked of fono's own API beside it.
+                        val beside = if (e.key.isSet) e.fono.probe(e.apiBeside()) else null
+                        Probe(now, l.about, true, null, null, null, where = link.where, keyAt = beside?.url, keySaid = beside?.keyOk)
+                    } else e.fono.probe().let { Probe(now, l.about, it.ok, it.keyOk, null, it.error, where = it.url) }
                 }
             }
         } catch (e: Exception) {
@@ -114,7 +143,7 @@ class RoomConnections(private val svc: AgentService) {
     private fun known(s: Connections.Service, l: Local): Probe? {
         val p = probes[s.id]?.takeIf { it.about == l.about }
         val due = p == null || System.currentTimeMillis() - p.at > RECHECK_MS
-        if (due && l.address && l.used && (l.keySet || !s.keyNeeded) && probing.add(s.id)) {
+        if (due && l.address && l.used && (l.keySet || !(l.keyNeeded ?: s.keyNeeded)) && probing.add(s.id)) {
             thread(name = "connections-${s.id}", isDaemon = true) {
                 try { probe(s); changed(); Events.publish("connections", Json.write(Json.obj("service" to s.id))) } catch (_: Exception) {} finally { probing.remove(s.id) }
             }
@@ -125,9 +154,16 @@ class RoomConnections(private val svc: AgentService) {
     private fun serviceJson(s: Connections.Service): Json.Obj {
         val l = runCatching { local(s) }.getOrElse { Local(address(s).isNotEmpty(), false, null, false, "") }
         val p = known(s, l)
-        val state = Connections.state(s, Connections.Fact(l.address, l.keySet, l.used, p?.ok, p?.keyOk, p?.error))
+        val state = Connections.state(s, Connections.Fact(l.address, l.keySet, l.used, p?.ok, p?.keyOk, p?.error), l.keyNeeded ?: s.keyNeeded)
+        // Where it answered, and what was said about the key (owner 2026-12-05: "I can't see what IP
+        // address it's connected to", "say audio works without the key and if the key works or not").
+        val reached = p?.where?.takeIf { p.ok }
+        val key = if (p == null) null else Connections.keyState(l.keyHint != null, p.keySaid)
         return Json.obj("id" to s.id, "state" to state.id, "key_set" to l.keySet, "key_hint" to l.keyHint,
-            "version" to p?.version, "error" to p?.error.takeIf { state == ServiceState.UNREACHABLE })
+            "version" to p?.version, "error" to p?.error.takeIf { state == ServiceState.UNREACHABLE },
+            "in_use" to Connections.where(reached), "via" to "wyoming".takeIf { Connections.wyoming(reached) },
+            "found" to (reached != null && address(s).isEmpty()),
+            "key_state" to key?.id, "key_at" to Connections.where(p?.keyAt))
     }
 
     fun localJson(): Json.Obj {
@@ -197,6 +233,13 @@ class RoomConnections(private val svc: AgentService) {
             Triple(s, Connections.Room(ServiceState.of(j?.optString("state")) ?: ServiceState.CHECKING, j?.optInt("count") ?: 0, j?.optInt("of") ?: 0),
                 j?.str("version"))
         }
+    }
+
+    /** Where the room reaches service [id] and the room's word on its key, for the wall's Settings (same process). */
+    fun serviceReach(id: String): Pair<String?, Connections.KeyState?> {
+        val a = peek()?.optJSONArray("services") ?: return null to null
+        val j = (0 until a.length()).map { a.getJSONObject(it) }.firstOrNull { it.optString("id") == id } ?: return null to null
+        return j.str("in_use") to Connections.KeyState.of(j.str("key_state"))
     }
 
     private fun ask(now: Boolean = false): Json.Obj = synchronized(lock) {
@@ -272,16 +315,42 @@ class RoomConnections(private val svc: AgentService) {
             val room = Connections.room(states.values)
             val using = units.filterKeys { states[it] != ServiceState.UNUSED }.values
             val first = units.entries.firstOrNull { states[it.key] == room.state }?.value
-            Json.obj("id" to s.id, "product" to s.product, "setting" to s.urlKey, "key_needed" to s.keyNeeded,
+            // One address for the room when the projectors agree; each one's own is in `units`.
+            val reached = Connections.common(using.map { it.str("in_use") })
+            val at = using.firstOrNull { reached != null && it.str("in_use") == reached }
+            val roomKey = Connections.roomKey(using.map { Connections.KeyState.of(it.str("key_state")) })
+            Json.obj("id" to s.id, "product" to product(s), "setting" to s.urlKey, "key_needed" to keyNeeded(s),
                 "address" to address(s), "state" to room.state.id, "count" to room.count, "of" to room.of,
                 "version" to units.values.firstNotNullOfOrNull { it.str("version") },
                 "detail" to first?.str("error"),
                 "key_set" to (using.isNotEmpty() && using.all { it.optBoolean("key_set") }),
                 "key_hint" to using.firstNotNullOfOrNull { it.str("key_hint") },
-                "units" to Json.obj(units.map { (u, j) -> u to Json.obj("state" to states[u]!!.id, "error" to j.str("error"), "key_set" to j.optBoolean("key_set")) }))
+                "in_use" to reached, "via" to at?.str("via"), "found" to (at?.optBoolean("found") ?: false),
+                "key_state" to roomKey?.id, "key_at" to using.firstOrNull { roomKey != null && it.str("key_state") == roomKey.id }?.str("key_at"),
+                "units" to Json.obj(units.map { (u, j) -> u to Json.obj("state" to states[u]!!.id, "error" to j.str("error"), "key_set" to j.optBoolean("key_set"),
+                    "in_use" to j.str("in_use"), "key_state" to j.str("key_state")) })) +
+                if (s.id == Connections.ASSISTANT) assistantChoice() else Json.obj()
         }
         return Json.obj("devices" to devices, "projectors" to projectors, "services" to services)
     }
+
+    /** What the service is called: its own product, or the provider the room chose (the assistant). */
+    fun product(s: Connections.Service): String = if (s.id == Connections.ASSISTANT) svc.assistant.provider()?.name ?: s.product else s.product
+
+    private fun keyNeeded(s: Connections.Service): Boolean =
+        if (s.id == Connections.ASSISTANT) svc.assistant.provider()?.let { it.ownKey } ?: false else s.keyNeeded
+
+    /** The assistant's choice, for the one sheet that makes it: the provider, the model, what there is to pick. */
+    private fun assistantChoice(): Json.Obj = Json.obj(
+        "provider" to (svc.assistant.provider()?.id ?: Assistant.NONE),
+        "model" to svc.assistant.model(),
+        "can" to svc.assistant.can()?.let { Json.obj("tools" to it.tools, "sees" to it.sees) },
+        "providers" to Assistant.PROVIDERS.map { p ->
+            // model_setting: where its model is kept (null: nothing to choose); model: the home's choice for it
+            Json.obj("id" to p.id, "name" to p.name, "key" to p.ownKey, "address" to (p === Assistant.OLLAMA),
+                "model_setting" to p.modelSetting, "model" to svc.assistant.modelOf(p), "model_default" to p.model)
+        },
+    )
 
     // ---- Test, key ---------------------------------------------------------------------------------
 
@@ -304,7 +373,7 @@ class RoomConnections(private val svc: AgentService) {
     }
 
     private fun test(q: Map<String, String>): Out {
-        val s = Connections.service(q["service"]) ?: return bad("service=photos|cameras|voice")
+        val s = Connections.service(q["service"]) ?: return bad("service=photos|cameras|voice|assistant")
         if (q["local"] == "1") { probe(s); changed(); return ok(localJson()) }
         val mine = thread(name = "connections-test", isDaemon = true) { probe(s) }
         everyMember("/api/connections/test?service=${s.id}&local=1", null, TEST_MS)
@@ -314,28 +383,34 @@ class RoomConnections(private val svc: AgentService) {
     }
 
     private fun key(q: Map<String, String>, caller: String): Out {
-        val s = Connections.service(q["service"]) ?: return bad("service=photos|cameras|voice")
+        val s = Connections.service(q["service"]) ?: return bad("service=photos|cameras|voice|assistant")
         val clear = q["clear"] == "1"
         val k = q["key"]?.trim().orEmpty()
         if (!clear && k.isEmpty()) return bad("key=<the key> or clear=1")
+        // The assistant's key belongs to one provider: the one asked for (a member passing it on says
+        // which), else the one the room has now. A provider without a key of its own takes none.
+        val pid = if (s.id != Connections.ASSISTANT) null else
+            (Assistant.provider(q["provider"]) ?: svc.assistant.provider())?.takeIf { it.ownKey }?.id
+                ?: return bad("choose a provider that takes a key first (fono uses the voice connection's key, Ollama none)")
         val here = try {
             when (s.id) {
                 // Through the photo service: it also drops the photo lists the old key fetched.
                 Connections.PHOTOS -> svc.immich.handle("POST", "/api/immich/key",
                     (if (clear) mapOf("clear" to "1") else mapOf("key" to k)) + ("target" to "self"), caller)?.code == 200
                 Connections.CAMERAS -> if (clear) svc.kinect.frigate.clearKey() else svc.kinect.frigate.setKey(k)
+                Connections.ASSISTANT -> if (clear) { svc.assistant.keyFor(pid!!).clear(); true } else svc.assistant.keyFor(pid!!).set(k)
                 else -> if (clear) { svc.entity.key.clear(); true } else svc.entity.key.set(k)
             }
         } catch (e: Exception) { false }
-        if (!here) return bad("this does not look like a ${s.product} key")
-        AgentLog.add("connections: ${s.product} key ${if (clear) "cleared" else "set"} by $caller")
+        if (!here) return bad("this does not look like a ${product(s)} key")
+        AgentLog.add("connections: ${product(s)} key ${if (clear) "cleared" else "set"} by $caller")
         probes.remove(s.id)
         changed()
         val units = LinkedHashMap<String, Any?>()
         units[svc.store.unitId] = if (clear) "cleared" else "set"
         // A member relaying this only sets itself.
         if (q["local"] != "1" && !caller.startsWith("peer")) {
-            val body = "service=${s.id}&local=1&" + if (clear) "clear=1" else "key=" + URLEncoder.encode(k, "UTF-8")
+            val body = "service=${s.id}&local=1&" + (if (pid != null) "provider=$pid&" else "") + if (clear) "clear=1" else "key=" + URLEncoder.encode(k, "UTF-8")
             for ((unit, r) in everyMember("/api/connections/key", body, 5000)) units[unit] = when {
                 r == null || r.code < 0 -> "unreachable"
                 r.ok -> if (clear) "cleared" else "set"

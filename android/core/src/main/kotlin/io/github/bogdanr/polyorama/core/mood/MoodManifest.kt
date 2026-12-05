@@ -20,7 +20,11 @@ data class MoodManifest(
     val hint: Map<String, String>,
     /** Launcher row: calm, discover, create, play, party. */
     val row: String,
-    /** Frame rate this mood asks for (5..30); the engine lowers it when hot. */
+    /**
+     * Frame rate this mood asks for (5..60); the engine lowers it when hot, and to what the
+     * projector's bench found it can keep ([MoodBench]). 20 suits ambient moods, 30 fast motion,
+     * 60 only a mood that answers a key, a clap or a person at once.
+     */
     val fps: Int,
     val settings: List<MoodSetting>,
     val look: MoodLook,
@@ -70,7 +74,7 @@ data class MoodManifest(
             val row = (o["row"] as? String ?: "calm").lowercase()
             if (row !in ROWS) warn("\"row\": one of ${ROWS.joinToString()}; using calm")
             val fps = (o["fps"] as? Double)?.toInt() ?: 20
-            if (fps !in 5..30) warn("\"fps\": $fps is outside 5..30; using ${fps.coerceIn(5, 30)}")
+            if (fps !in 5..60) warn("\"fps\": $fps is outside 5..60; using ${fps.coerceIn(5, 60)}")
             val settings = (o["settings"] as? List<*>).orEmpty().mapIndexedNotNull { i, x -> setting(i, x, ::err, ::warn) }
             if (settings.map { it.key }.distinct().size != settings.size) err("\"settings\": two settings share a key")
             if (settings.size > 12) warn("${settings.size} settings: more than ~8 is hard to use with a remote")
@@ -87,7 +91,7 @@ data class MoodManifest(
             return MoodManifest(
                 id = id!!, engine = engine, version = o["version"] as? String ?: "1",
                 name = name, hint = texts(o["hint"]),
-                row = if (row in ROWS) row else "calm", fps = fps.coerceIn(5, 30),
+                row = if (row in ROWS) row else "calm", fps = fps.coerceIn(5, 60),
                 settings = settings, look = look, sprites = sprites, audio = audio, scale = scale,
                 credits = credits, raw = o,
             ) to issues

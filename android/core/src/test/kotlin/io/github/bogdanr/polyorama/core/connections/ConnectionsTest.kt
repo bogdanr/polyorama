@@ -106,6 +106,47 @@ class ConnectionsTest {
         assertEquals(ServiceState.CHECKING, Connections.room(emptyList()).state)
     }
 
+    /** Owner 2026-12-05: "I can't see what IP address it's connected to". */
+    @Test
+    fun whereAServiceIsReachedIsItsHostAndPort() {
+        assertEquals("192.168.0.20:10300", Connections.where("tcp://192.168.0.20:10300"))
+        assertEquals("192.168.0.20:11434", Connections.where("http://192.168.0.20:11434/v1/models"))
+        assertEquals("photos.example.org", Connections.where(" https://photos.example.org/ "))
+        assertEquals("nvr:5000", Connections.where("http://user:secret@nvr:5000"), "never a password")
+        assertEquals("192.168.0.10:2283", Connections.where("192.168.0.10:2283"))
+        assertNull(Connections.where(""))
+        assertNull(Connections.where(null))
+        assertEquals(true, Connections.wyoming("tcp://192.168.0.20:10300"))
+        assertEquals(false, Connections.wyoming("http://192.168.0.20:11434"))
+        assertEquals(false, Connections.wyoming(null))
+    }
+
+    /** Owner 2026-12-05: "say audio works without the key and if the key works or not for other things". */
+    @Test
+    fun theKeyHasItsOwnWordApartFromTheState() {
+        assertNull(Connections.keyState(keySet = false, verdict = false), "no key: nothing to say about it")
+        assertEquals(Connections.KeyState.OK, Connections.keyState(true, true))
+        assertEquals(Connections.KeyState.REFUSED, Connections.keyState(true, false))
+        assertEquals(Connections.KeyState.UNKNOWN, Connections.keyState(true, null))
+        // fono over Wyoming: speech is connected, and its API turned the key down.
+        val voice = Connections.service(Connections.VOICE)!!
+        assertEquals(ServiceState.CONNECTED, Connections.state(voice, Fact(address = true, keySet = true, ok = true, keyOk = null)))
+        val ok = Connections.KeyState.OK
+        assertEquals(Connections.KeyState.REFUSED, Connections.roomKey(listOf(ok, Connections.KeyState.REFUSED, null)))
+        assertEquals(Connections.KeyState.UNKNOWN, Connections.roomKey(listOf(ok, Connections.KeyState.UNKNOWN)))
+        assertEquals(ok, Connections.roomKey(listOf(ok, null, ok)))
+        assertNull(Connections.roomKey(listOf(null, null)))
+        for (k in Connections.KeyState.entries) assertEquals(k, Connections.KeyState.of(k.id))
+    }
+
+    @Test
+    fun theRoomShowsTheAddressMostProjectorsUse() {
+        assertEquals("a:1", Connections.common(listOf("a:1", "b:2", "a:1", null)))
+        assertEquals("a:1", Connections.common(listOf("a:1", "b:2")), "a tie: the first")
+        assertNull(Connections.common(listOf<String?>(null, null)))
+        assertNull(Connections.common(emptyList<String?>()))
+    }
+
     @Test
     fun everyServiceHasItsAddressSetting() {
         for (s in Connections.SERVICES) {

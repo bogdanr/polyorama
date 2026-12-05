@@ -400,7 +400,8 @@ class UnitSettings(private val svc: AgentService) {
             changed += "volume"
         }
         if (cluster.isNotEmpty()) {
-            svc.store.put(cluster.mapKeys { Keys.set(it.key) }, "settings by $who")
+            // A setting cleared to its empty default is a deletion in the document (SettingsRegistry.stored).
+            svc.store.put(cluster.entries.associate { (k, v) -> Keys.set(k) to SettingsRegistry.stored(k, v) }, "settings by $who")
             changed += cluster.keys
         }
         // A value of the room's 3D glasses changed in Settings while its calibration runs: the walls

@@ -96,6 +96,61 @@ class Presence(private val enterMs: Long = 1000, private val leaveMs: Long = 30_
     fun reset() { present = false; count = 0; since = -1 }
 }
 
+/**
+ * Who is a person (plan lamp-trust v1, F2): something that never moves is the room, whatever its
+ * size. A blob counts for [keepMs] after it last moved [moveM] from where it stood (two frames in a row), so a chair the
+ * empty-room model doesn't know (the Kinect was moved: p3 2026-12-05, a 1 m wide "person" in the
+ * corner kept every wall lit) never counts, and one that got its count from a person walking through
+ * it loses it again. A new track within [nearM] of where a counted one vanished less than [lostMs]
+ * ago is the same person (seated, dropped by the tracker and found again).
+ */
+class Trust(
+    private val moveM: Float = 0.4f, private val nearM: Float = 0.5f,
+    private val keepMs: Long = 30 * 60_000L, private val lostMs: Long = 60_000L,
+) {
+    class Blob(val id: Int, val x: Float, val z: Float)
+
+    private class Track(var ax: Float, var az: Float, var movedAt: Long, var x: Float, var z: Float, var seen: Long, var far: Int = 0)
+    private val tracks = HashMap<Int, Track>()
+    private val lost = ArrayList<Track>()
+
+    private fun counts(t: Track, tMs: Long) = t.movedAt != NEVER && tMs - t.movedAt <= keepMs
+
+    /** Feeds one frame's blobs (camera metres); returns how many of them count as people. */
+    fun update(blobs: List<Blob>, tMs: Long): Int {
+        var n = 0
+        for (b in blobs) {
+            var t = tracks[b.id]
+            // The feed stopped meanwhile (a restart numbers its tracks from 1 again): not the same thing.
+            if (t != null && tMs - t.seen > GAP_MS) { tracks.remove(b.id); if (counts(t, t.seen)) lost.add(t); t = null }
+            if (t == null) {
+                val from = lost.filter { tMs - it.seen <= lostMs && dist(it.x - b.x, it.z - b.z) <= nearM }
+                    .minByOrNull { dist(it.x - b.x, it.z - b.z) }
+                if (from != null) lost.remove(from)
+                t = Track(from?.ax ?: b.x, from?.az ?: b.z, from?.movedAt ?: NEVER, b.x, b.z, tMs)
+                tracks[b.id] = t
+            }
+            // Two frames in a row: one torn depth frame can throw a blob's middle across the room.
+            if (dist(b.x - t.ax, b.z - t.az) < moveM) t.far = 0
+            else if (++t.far >= 2) { t.ax = b.x; t.az = b.z; t.movedAt = tMs; t.far = 0 }
+            t.x = b.x; t.z = b.z; t.seen = tMs
+            if (counts(t, tMs)) n++
+        }
+        if (tracks.size > blobs.size) {
+            val it = tracks.values.iterator()
+            while (it.hasNext()) { val t = it.next(); if (t.seen != tMs) { it.remove(); if (counts(t, tMs)) lost.add(t) } }
+        }
+        if (lost.isNotEmpty()) lost.removeAll { tMs - it.seen > lostMs }
+        return n
+    }
+
+    fun reset() { tracks.clear(); lost.clear() }
+
+    private fun dist(dx: Float, dz: Float) = kotlin.math.sqrt(dx * dx + dz * dz)
+
+    private companion object { const val NEVER = Long.MIN_VALUE; const val GAP_MS = 2_000L }
+}
+
 enum class Costume { ANGEL, DEVIL }
 
 /**

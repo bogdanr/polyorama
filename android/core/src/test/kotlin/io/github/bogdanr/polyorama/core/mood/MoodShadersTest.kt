@@ -64,6 +64,55 @@ class MoodShadersTest {
         }
     }
 
+    /** look_grade's last steps as look.glsl writes them, on the CPU. */
+    private fun grade(c: FloatArray, shadow: FloatArray, high: FloatArray, sat: Float, exposure: Float, black: Float): FloatArray {
+        val l = 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2]
+        val t = (l / 0.5f).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
+        return FloatArray(3) { i ->
+            val s = maxOf(l + (c[i] - l) * sat, 0f)
+            val tint = shadow[i] + (high[i] - shadow[i]) * t
+            maxOf(s * tint * exposure - black, 0f) / (1 - black)
+        }
+    }
+
+    @Test fun underTheLooksCutEveryColourEndsBlack() {
+        // Every grade the engine ships, every exposure it names, and some a pack could ask for.
+        val grades = io.github.bogdanr.polyorama.core.mood.MiniJson.obj(File(engine, "grades.json").readText()).filterKeys { !it.startsWith("_") }
+        assertTrue(grades.size >= 5)
+        val rnd = java.util.Random(7)
+        var checked = 0
+        for ((name, v) in grades) {
+            val g = v as Map<*, *>
+            fun vec(k: String) = (g[k] as List<*>).map { (it as Double).toFloat() }.toFloatArray()
+            val shadow = vec("shadow"); val high = vec("high")
+            val sat = (g["sat"] as Double).toFloat(); val black = (g["black"] as Double).toFloat()
+            for (exposure in floatArrayOf(0.3f, 0.6f, 0.85f, 1f, 1.2f, 2f)) {
+                val cut = MoodShaders.lookCut(shadow, high, sat, exposure, black)
+                assertTrue(cut > 0f && cut < black * 4, "$name: cut $cut")
+                repeat(4000) {
+                    // Any hue with its brightest channel at or under the cut: pure primaries too.
+                    val m = cut * (if (it % 5 == 0) 1f else rnd.nextFloat())
+                    val c = floatArrayOf(rnd.nextFloat(), rnd.nextFloat(), rnd.nextFloat())
+                    if (it % 7 == 0) { c[rnd.nextInt(3)] = 0f; c[rnd.nextInt(3)] = 0f }
+                    val top = maxOf(c[0], maxOf(c[1], c[2])).takeIf { x -> x > 0f } ?: 1f
+                    for (i in 0..2) c[i] = c[i] / top * m
+                    val out = grade(c, shadow, high, sat, exposure, black)
+                    assertTrue(out.all { x -> x == 0f }, "$name exposure $exposure: ${c.toList()} under the cut $cut came out ${out.toList()}")
+                    checked++
+                }
+                // And it is not uselessly low: a grey just above twice the cut is lit somewhere.
+                val above = grade(FloatArray(3) { cut * 2.2f * maxOf(1f, 1f / minOf(shadow.min(), high.min())) }, shadow, high, sat, exposure, black)
+                assertTrue(above.any { x -> x > 0f }, "$name exposure $exposure: the cut is far lower than it needs to be")
+            }
+        }
+        assertTrue(checked > 100_000)
+        // What can't be bounded skips only true black.
+        assertEquals(0f, MoodShaders.lookCut(floatArrayOf(1f, 1f, 1f), floatArrayOf(1f, 1f, 1f), 1f, 0f, 0.005f))
+        assertEquals(0f, MoodShaders.lookCut(floatArrayOf(1f, 1f, 1f), floatArrayOf(1f, 1f, 1f), 1f, 1f, 0f))
+        assertEquals(0f, MoodShaders.lookCut(floatArrayOf(1f, 1f, 1f), floatArrayOf(1f, 1f, 1f), -1f, 1f, 0.005f))
+        assertEquals(0.005f * 0.98f, MoodShaders.lookCut(floatArrayOf(1f, 1f, 1f), floatArrayOf(1f, 1f, 1f), 1f, 1f, 0.005f), 1e-7f)
+    }
+
     @Test fun customLookCompiles() {
         val look = sprites + "\nvec4 look(vec2 q, Sprite s) { float d = length(q); return vec4(s.color.rgb, smoothstep(1.0, 0.3, d)); }"
         val s = sh.source(MoodShaders.Pass.SPRITE, m, look)

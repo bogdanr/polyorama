@@ -16,6 +16,12 @@ dependencies {
 
 tasks.test {
     useJUnit()
+    // The suites run in several JVMs at once (2026-12-05: 1603 tests took 29 s in one, on every change to core).
+    // Each test class still runs alone in its JVM, so tests share nothing more than before.
+    maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
+    // -Pquick: the inner loop's run, without the two suites that simulate whole nights and take most of the time
+    // (AdultMuseTest 10-20 s, VarmintsMotionTest 2-6 s). The run before a merge is always the full one.
+    if (project.hasProperty("quick")) filter { excludeTestsMatching("*AdultMuseTest"); excludeTestsMatching("*VarmintsMotionTest") }
     // The time machine's world dumps (plan time-machine v1): -Ptm.dump=<dir> [-Ptm.era= -Ptm.walls= -Ptm.h= -Ptm.seed=].
     systemProperty("java.awt.headless", "true")
     for (k in listOf("tm.dump", "tm.era", "tm.walls", "tm.h", "tm.seed", "tm.turn", "tm.lang", "tm.charge", "tm.wall", "tm.tag")) (project.findProperty(k) as String?)?.let { systemProperty(k, it) }

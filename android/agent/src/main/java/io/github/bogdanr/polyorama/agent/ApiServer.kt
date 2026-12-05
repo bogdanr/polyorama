@@ -561,6 +561,10 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             p == "/api/connections" || p.startsWith("/api/connections/") -> svc.connections.handle(m, p, q, caller).let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body)
             }
+            // The room's assistant (plan studio-inputs v1, A): a chat goes out with the room's key.
+            p == "/api/assistant" || p.startsWith("/api/assistant/") -> svc.assistant.handle(m, p, q, r.body, caller).let { o ->
+                Reply("${o.code} ${reason(o.code)}", o.body, o.type, o.stream, o.headers)
+            }
             m == "GET" && p == "/api/clock" -> {
                 val mono = System.nanoTime()
                 val show = svc.clock.showNs(mono)
@@ -768,6 +772,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             }
             m == "POST" && p == "/api/power" -> power(r, q["state"])
             m == "GET" && p == "/api/lamp" -> ok(Json.write(svc.lamp.json()))
+            // Every lamp on/off with its reason, kept across reboots (JSON lines, newest last).
+            m == "GET" && p == "/api/lamp/log" -> Reply("200 OK", LampLog.dump(svc, q["last"]?.toIntOrNull() ?: 200), "text/plain")
             // A video plays on another wall of the room (VideoRoom): dark | hold | wake, cluster members only.
             m == "POST" && p == "/api/lamp/video" -> {
                 if (!svc.security.isPeer(r)) return err("403 Forbidden", "cluster members only")
