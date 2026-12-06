@@ -75,6 +75,96 @@ class MoodShaders(private val prelude: String, private val look: String, private
 
         const val SAFETY = 0.98f
 
+        /** Entries along each side of the look's table ([lookLut]). */
+        const val LUT_N = 32
+
+        /**
+         * The look for one linear colour [c] (r, g, b): grade, true black, shoulder, gamma; the
+         * panel's value, 0..1. This is the look's definition (look.glsl says it in words). The
+         * shader works out the saturation and the black level and reads the rest from [lookLut];
+         * [lookFast] is that, on the CPU.
+         */
+        fun lookColour(c: DoubleArray, shadow: FloatArray, high: FloatArray, sat: Float, exposure: Float, black: Float): DoubleArray {
+            val l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+            val t = (l / 0.5).coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) }
+            return DoubleArray(3) { i ->
+                val x = maxOf(l + (c[i] - l) * sat, 0.0) * (shadow[i] + (high[i] - shadow[i]) * t) * exposure
+                panel(maxOf(x - black, 0.0) / (1.0 - black))
+            }
+        }
+
+        /** Shoulder and gamma: a graded linear value -> the panel's, 0..1. */
+        private fun panel(v: Double): Double {
+            val x = if (v >= 0.7) 0.7 + 0.3 * (1.0 - kotlin.math.exp(-(v - 0.7) / 0.3)) else v
+            return Math.pow(x, 1.0 / 2.2).coerceIn(0.0, 1.0)
+        }
+
+        /**
+         * The black level where each channel meets it (the shader's `u_look_black.rgb`): the grade
+         * takes [black] off after the tint and the exposure, and where it is dark the tint is
+         * [shadow], so a channel is black up to black / (its shadow tint * exposure).
+         */
+        fun lookBlack(shadow: FloatArray, exposure: Float, black: Float): FloatArray =
+            FloatArray(3) { val k = shadow[it] * exposure; if (k > 0f && black > 0f) black / k else 0f }
+
+        /**
+         * The most a colour can be when it reaches the table: the buffers hold up to 1, bloom
+         * ([bloom] = its strength, 0 without) adds its light, and a saturation over 1 pushes a
+         * channel further from the grey.
+         */
+        fun lookMax(sat: Float, bloom: Float): Float = (1f + maxOf(0f, bloom)) * maxOf(1f, sat)
+
+        /**
+         * The smooth part of the look as a table for the GPU: [n]^3 RGBA8 entries, red fastest,
+         * then green, then blue. Entry (i, j, k) is the panel's value for the colour, past its
+         * saturation and black level ([lookBlack]), ((i, j, k) / (n - 1))^2 * [max]. A channel at
+         * 0 there is black, whatever the others are.
+         */
+        fun lookLut(shadow: FloatArray, high: FloatArray, exposure: Float, black: Float, max: Float, n: Int = LUT_N): ByteArray {
+            val out = ByteArray(n * n * n * 4)
+            val lin = DoubleArray(n) { val u = it.toDouble() / (n - 1); u * u * max }
+            val b = lookBlack(shadow, exposure, black)
+            val c = DoubleArray(3)
+            var o = 0
+            for (k in 0 until n) for (j in 0 until n) for (i in 0 until n) {
+                c[0] = lin[i]; c[1] = lin[j]; c[2] = lin[k]
+                // The luminance the tint goes by is the colour's before its black level came off.
+                val l = 0.2126 * (c[0] + b[0]) + 0.7152 * (c[1] + b[1]) + 0.0722 * (c[2] + b[2])
+                val t = (l / 0.5).coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) }
+                for (q in 0..2) {
+                    val tint = shadow[q] + (high[q] - shadow[q]) * t
+                    // Graded, it is (c + b) * tint * exposure - black: b was worked out for the shadow tint, the rest is here.
+                    val x = if (c[q] <= 0.0) 0.0 else maxOf(c[q] * tint * exposure + (if (shadow[q] > 0f) black * (tint / shadow[q] - 1.0) else 0.0), 0.0) / (1.0 - black)
+                    out[o++] = Math.round(panel(x) * 255).toInt().toByte()
+                }
+                out[o++] = -1
+            }
+            return out
+        }
+
+        /** The shader's `u_look_at` for a table of [n] entries over colours up to [max]. */
+        fun lookAt(max: Float, n: Int = LUT_N): FloatArray = floatArrayOf(1f / max, (n - 1f) / n, 0.5f / n)
+
+        /**
+         * What the shader gives for the linear colour [c] with the table [lut] ([lookLut] for the
+         * same grade): the saturation and black level worked out, the table read with linear
+         * filtering. 0..1, before the dither. For the tests that hold it to [lookColour].
+         */
+        fun lookFast(c: DoubleArray, lut: ByteArray, shadow: FloatArray, sat: Float, exposure: Float, black: Float, max: Float, n: Int = LUT_N): DoubleArray {
+            val l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+            val b = lookBlack(shadow, exposure, black)
+            val x = DoubleArray(3) { kotlin.math.sqrt(maxOf(l + (c[it] - l) * sat - b[it], 0.0) / max).coerceIn(0.0, 1.0) * (n - 1) }
+            val i0 = IntArray(3) { minOf(x[it].toInt(), n - 2) }
+            val f = DoubleArray(3) { x[it] - i0[it] }
+            val out = DoubleArray(3)
+            for (dz in 0..1) for (dy in 0..1) for (dx in 0..1) {
+                val w = (if (dx == 1) f[0] else 1 - f[0]) * (if (dy == 1) f[1] else 1 - f[1]) * (if (dz == 1) f[2] else 1 - f[2])
+                val o = (((i0[2] + dz) * n + i0[1] + dy) * n + i0[0] + dx) * 4
+                for (q in 0..2) out[q] += w * (lut[o + q].toInt() and 0xFF) / 255.0
+            }
+            return out
+        }
+
         /** GLSL ES allows ASCII only (even in comments on some drivers): the rest becomes spaces. */
         fun ascii(s: String) = buildString(s.length) { for (c in s) append(if (c == '\n' || c == '\t' || c.code in 32..126) c else ' ') }
 

@@ -24,6 +24,46 @@ export function lookCut(shadow, high, sat, exposure, black) {
   return black / grow * 0.98
 }
 
+/** Entries along each side of the look's table, and the looks kept as tables at once (MoodShaders.LUT_N, MoodRenderer.LUTS). */
+export const LUT_N = 32
+const LUTS = 6
+const panel = v => { const x = v >= 0.7 ? 0.7 + 0.3 * (1 - Math.exp(-(v - 0.7) / 0.3)) : v; return Math.min(1, Math.max(0, Math.pow(x, 1 / 2.2))) }
+/**
+ * The look for one linear colour: grade, true black, shoulder, gamma; the panel's value, 0..1. The
+ * look's definition, as the projector's MoodShaders.lookColour (core) has it; the shader works out
+ * the saturation and the black level and reads the rest from lookLut.
+ */
+export function lookColour(c, shadow, high, sat, exposure, black) {
+  const l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+  let t = Math.min(1, Math.max(0, l / 0.5)); t = t * t * (3 - 2 * t)
+  return [0, 1, 2].map(i => panel(Math.max(Math.max(l + (c[i] - l) * sat, 0) * (shadow[i] + (high[i] - shadow[i]) * t) * exposure - black, 0) / (1 - black)))
+}
+/** The black level where each channel meets it (u_look_black.rgb): MoodShaders.lookBlack. */
+export const lookBlack = (shadow, exposure, black) => shadow.map(s => s * exposure > 0 && black > 0 ? black / (s * exposure) : 0)
+/** The most a colour can be when it reaches the table: MoodShaders.lookMax. */
+export const lookMax = (sat, bloom) => (1 + Math.max(0, bloom)) * Math.max(1, sat)
+/** The shader's u_look_at for a table of n entries over colours up to max. */
+export const lookAt = (max, n = LUT_N) => [1 / max, (n - 1) / n, 0.5 / n]
+/** The smooth part of the look as a table for the GPU: n^3 RGBA8 entries, red fastest (MoodShaders.lookLut, the same bytes). */
+export function lookLut(shadow, high, exposure, black, max, n = LUT_N) {
+  const out = new Uint8Array(n * n * n * 4)
+  const lin = Array.from({ length: n }, (_, i) => (i / (n - 1)) ** 2 * max)
+  const b = lookBlack(shadow, exposure, black)
+  let o = 0
+  for (let k = 0; k < n; k++) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const c = [lin[i], lin[j], lin[k]]
+    const l = 0.2126 * (c[0] + b[0]) + 0.7152 * (c[1] + b[1]) + 0.0722 * (c[2] + b[2])
+    let t = Math.min(1, Math.max(0, l / 0.5)); t = t * t * (3 - 2 * t)
+    for (let q = 0; q < 3; q++) {
+      const tint = shadow[q] + (high[q] - shadow[q]) * t
+      const x = c[q] <= 0 ? 0 : Math.max(c[q] * tint * exposure + (shadow[q] > 0 ? black * (tint / shadow[q] - 1) : 0), 0) / (1 - black)
+      out[o++] = Math.round(panel(x) * 255)
+    }
+    out[o++] = 255
+  }
+  return out
+}
+
 export async function loadEngine(base = new URL('../engine/', import.meta.url).href) {
   if (shared) return shared
   const get = async n => { const r = await fetch(base + n, { cache: 'no-cache' }); if (!r.ok) throw new Error(`${n}: HTTP ${r.status}`); return r.text() }
@@ -85,7 +125,6 @@ export function parseManifest(text) {
   let sprites = null
   if (o.sprites && typeof o.sprites === 'object') {
     const n = typeof o.sprites.count === 'number' ? Math.trunc(o.sprites.count) : 32
-    if (n > 512) warn(`sprites.count ${n}: many overlapping sprites cost fill rate on the Mali-G31 (measured at install)`)
     const grid = Array.isArray(o.sprites.grid) ? o.sprites.grid : []
     const blend = String(o.sprites.blend ?? 'add').toLowerCase()
     if (!['add', 'alpha'].includes(blend)) warn('sprites.blend: add or alpha')
@@ -107,6 +146,9 @@ export const defaults = m => (m?.settings || []).map(s => s.default)
 
 const BG_ENTRY = /\bvec3\s+bg\s*\(\s*vec2\s+\w+\s*,\s*vec2\s+\w+\s*,\s*vec2\s+\w+\s*,\s*float\s+\w+\s*\)/
 const SPRITE_ENTRY = /\bSprite\s+sprite\s*\(\s*int\s+\w+\s*,\s*float\s+\w+\s*\)/
+/** sprites.glsl calls behind(...): its sprites show the background through them (MoodLint.BEHIND). */
+export const BEHIND = /\bbehind\s*\(/
+const noComments = s => String(s || '').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
 export const LOOK_ENTRY = /\bvec4\s+look\s*\(\s*vec2\s+\w+\s*,\s*Sprite\s+\w+\s*\)/
 const MAIN = /\bvoid\s+main\s*\(\s*\)/
 
@@ -125,11 +167,19 @@ export function lintPack(files) {
   if (raw && bg) issues.push({ level: 'warn', file: 'bg.glsl', message: 'raw.glsl replaces bg.glsl; bg.glsl is ignored' })
   for (const [n, s] of [['bg.glsl', bg], ['sprites.glsl', sp], ['raw.glsl', raw]]) {
     if (!s) continue
-    if (/\bwhile\b/.test(s)) issues.push({ level: 'warn', file: n, message: 'while loops can hang the Mali GPU if they never end; prefer a fixed for loop' })
+    // The code alone: a comment that says "a while" has no loop in it (seen 2026-12-06, in every result of a session).
+    const code = s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
+    // smoothstep's edges the wrong way round: undefined in GLSL. The projector's GPU draws it as meant, a browser's
+    // may draw blocks (2026-12-06: an example that was right on the wall and bricks in the preview).
+    const edges = [...code.matchAll(/\bsmoothstep\(\s*(-?\d*\.?\d+)\s*,\s*(-?\d*\.?\d+)\s*,/g)].filter(e => +e[1] >= +e[2]).length
+      + [...code.matchAll(/\bsmoothstep\(\s*(\w+)\s*,\s*\1\s*\*\s*(0?\.\d+)\s*,/g)].length
+    if (edges) issues.push({ level: 'warn', file: n, message: `smoothstep(a, b, x) needs a < b, ${edges} here ${edges > 1 ? 'have' : 'has'} them the other way round: undefined, some GPUs draw blocks. For a falling edge write 1.0 - smoothstep(b, a, x)` })
+    if (/\bwhile\b/.test(code)) issues.push({ level: 'warn', file: n, message: 'while loops can hang the Mali GPU if they never end; prefer a fixed for loop' })
     if (s.length > 16384) issues.push({ level: 'warn', file: n, message: `${(s.length / 1024).toFixed(0)} KB of GLSL: long shaders compile slowly on the projector` })
     const fb = (s.match(/\bfbm\s*\(/g) || []).length
     if (fb > 4) issues.push({ level: 'warn', file: n, message: `${fb} fbm() calls: each is 4 texture fetches per pixel; 2-3 is comfortable on the Mali-G31` })
   }
+  if (sp && !bg && !raw && BEHIND.test(noComments(sp))) issues.push({ level: 'error', file: 'sprites.glsl', message: 'behind() shows the background through a sprite: add bg.glsl for it to show' })
   if (m?.sprites && !sp) issues.push({ level: 'warn', file: 'mood.json', message: '"sprites" is set but there is no sprites.glsl' })
   if (m?.sprites?.atlas && files[m.sprites.atlas] == null) issues.push({ level: 'warn', file: 'mood.json', message: `sprites.atlas "${m.sprites.atlas}" is not in the pack: drawing soft glows` })
   if (m?.audio?.loop && files[m.audio.loop] == null) issues.push({ level: 'warn', file: 'mood.json', message: `audio.loop "${m.audio.loop}" is not in the pack` })
@@ -198,6 +248,7 @@ export class MoodGL {
     this.bgFront = {}
     this.mp = null
     this.bloomOn = true
+    this.luts = new Map()
     this.vao = gl.createVertexArray()
     this.noise = gl.createTexture()
     gl.bindTexture(gl.TEXTURE_2D, this.noise)
@@ -271,7 +322,7 @@ export class MoodGL {
     if (!m || issues.some(i => i.level === 'error')) return { ok: false, issues, m }
     const t0 = performance.now()
     const vsFull = assemble('VS_FULL')
-    const mp = { m, bg: null, raw: null, sprite: null, atlas: null, frameAspect: 1 }
+    const mp = { m, bg: null, raw: null, sprite: null, atlas: null, frameAspect: 1, behind: typeof files['sprites.glsl'] === 'string' && BEHIND.test(files['sprites.glsl']) }
     const prog = (vs, fs, file) => { const r = this._prog(vs, fs, file); issues.push(...r.issues); return r.prog }
     if (files['raw.glsl']) mp.raw = prog(vsFull, assemble('RAW', m, files['raw.glsl']), 'raw.glsl')
     else if (files['bg.glsl']) mp.bg = prog(vsFull, assemble('BG', m, files['bg.glsl']), 'bg.glsl')
@@ -335,8 +386,11 @@ export class MoodGL {
     const bgProg = mp.raw || mp.bg
     const scale = Math.min(1, Math.max(0.2, m.scale ?? f.bgScale ?? BG_SCALE))
     const full = scale >= 0.999
-    const sceneDirect = bgProg && full && !mp.raw
-    const scene = this._fbo('scene', w, h)
+    const sceneDirect = bgProg && full && !mp.raw && !mp.behind
+    // With nothing drawn over it, a background in its own buffer goes to the look from there (MoodRenderer).
+    const bgOnly = bgProg && !mp.sprite && !sceneDirect
+    const scene = bgOnly ? null : this._fbo('scene', w, h)
+    let picture = scene?.tex, back = null
     // raw.glsl feedback: each wall keeps its own previous frame (as each projector does).
     const wk = mp.raw ? 'w' + (f.x0 ?? 0) + '/' : ''
     if (bgProg) {
@@ -355,7 +409,9 @@ export class MoodGL {
         this._bind(target)
       }
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
-      if (!sceneDirect) {
+      if (!sceneDirect) back = target.tex
+      if (bgOnly) picture = target.tex
+      else if (!sceneDirect) {
         this._bind(scene)
         gl.useProgram(this.copy)
         gl.activeTexture(gl.TEXTURE0)
@@ -382,6 +438,12 @@ export class MoodGL {
         gl.bindTexture(gl.TEXTURE_2D, mp.atlas)
         gl.uniform1i(this._loc(mp.sprite, 'u_atlas'), 1)
       }
+      if (mp.behind) {
+        // What the sprites show through them: the background in its own buffer (texture unit 4).
+        gl.activeTexture(gl.TEXTURE4)
+        gl.bindTexture(gl.TEXTURE_2D, back)
+        gl.uniform1i(this._loc(mp.sprite, 'u_back'), 4)
+      }
       gl.uniform3f(this._loc(mp.sprite, 'u_grid'), sp?.cols ?? 1, sp?.rows ?? 1, mp.atlas ? mp.frameAspect : 1)
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n)
       gl.disable(gl.BLEND)
@@ -395,7 +457,7 @@ export class MoodGL {
       this._bind(bloomA)
       gl.useProgram(this.bright)
       gl.activeTexture(gl.TEXTURE0)
-      gl.bindTexture(gl.TEXTURE_2D, scene.tex)
+      gl.bindTexture(gl.TEXTURE_2D, picture)
       gl.uniform1i(this._loc(this.bright, 'u_src'), 0)
       gl.uniform2f(this._loc(this.bright, 'u_texel'), 2 / w, 2 / h)
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
@@ -414,18 +476,23 @@ export class MoodGL {
     gl.viewport(vx, vy, w, h)
     gl.useProgram(this.final)
     gl.activeTexture(gl.TEXTURE0)
-    gl.bindTexture(gl.TEXTURE_2D, scene.tex)
+    gl.bindTexture(gl.TEXTURE_2D, picture)
     gl.uniform1i(this._loc(this.final, 'u_src'), 0)
     gl.activeTexture(gl.TEXTURE1)
-    gl.bindTexture(gl.TEXTURE_2D, bloomA ? bloomA.tex : scene.tex)
+    gl.bindTexture(gl.TEXTURE_2D, bloomA ? bloomA.tex : picture)
     gl.uniform1i(this._loc(this.final, 'u_bloom'), 1)
     gl.uniform1f(this._loc(this.final, 'u_bloom_k'), bloomK)
     gl.uniform1f(this._loc(this.final, 'u_alpha'), Math.min(1, Math.max(0, f.alpha ?? 1)))
     const g = this._grade(look.grade)
     gl.uniform1i(this._loc(this.final, 'u_look_on'), look.off ? 0 : 1)
-    gl.uniform3fv(this._loc(this.final, 'u_look_shadow'), g.shadow)
-    gl.uniform3fv(this._loc(this.final, 'u_look_high'), g.high)
-    gl.uniform3f(this._loc(this.final, 'u_look_sat'), g.sat, look.exposure, g.black)
+    // The look's smooth part is a table on texture unit 3 (look.glsl).
+    const max = lookMax(g.sat, bloomK)
+    gl.activeTexture(gl.TEXTURE3)
+    gl.bindTexture(gl.TEXTURE_3D, this._lut(look.grade, g, look.exposure, max))
+    gl.uniform1i(this._loc(this.final, 'u_look_lut'), 3)
+    gl.uniform3fv(this._loc(this.final, 'u_look_at'), lookAt(max))
+    gl.uniform4f(this._loc(this.final, 'u_look_black'), ...lookBlack(g.shadow, look.exposure, g.black), g.sat)
+    gl.uniform2f(this._loc(this.final, 'u_look_dither'), 0.7548776662 * w, 0.56984029 * h)
     // Pixels that end black are answered at once (look.glsl). `lookCut = false` (tests) does all the work for every pixel.
     gl.uniform1f(this._loc(this.final, 'u_look_cut'), this.lookCut === false ? -1 : lookCut(g.shadow, g.high, g.sat, look.exposure, g.black))
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
@@ -435,6 +502,23 @@ export class MoodGL {
   }
 
   _grade(name) { const G = shared.grades; return G[name] || G.neutral }
+
+  /** The look's table for a grade at an exposure, for colours up to max: made once, the last few kept (MoodRenderer.lut). */
+  _lut(name, g, exposure, max) {
+    const gl = this.gl
+    const key = `${name}|${exposure}|${max}`
+    let t = this.luts.get(key)
+    if (t) { this.luts.delete(key); this.luts.set(key, t); return t }
+    if (this.luts.size >= LUTS) { const [old, tex] = this.luts.entries().next().value; gl.deleteTexture(tex); this.luts.delete(old) }
+    t = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_3D, t)
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, LUT_N, LUT_N, LUT_N, 0, gl.RGBA, gl.UNSIGNED_BYTE, lookLut(g.shadow, g.high, exposure, g.black, max))
+    for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_3D, p, gl.LINEAR)
+    for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, p, gl.CLAMP_TO_EDGE)
+    this.luts.set(key, t)
+    return t
+  }
 
   _common(mp, p, f, rw, rh) {
     const gl = this.gl

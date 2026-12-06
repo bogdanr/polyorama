@@ -80,6 +80,8 @@ class MoodProgram(val sha: String, val pack: MoodPack) {
     var sprite = 0; private set
     var atlas = 0; private set
     var issues: List<MoodIssue> = emptyList(); private set
+    /** Its sprites show the background through them (`behind()`): the background keeps a buffer of its own. */
+    val behind: Boolean = pack.sprites?.let { io.github.bogdanr.polyorama.core.mood.MoodLint.BEHIND.containsMatchIn(it) } == true
     /** One atlas frame's width / height (1 without an atlas). */
     var frameAspect = 1f; private set
     val ok get() = issues.none { it.level == MoodIssue.Level.ERROR } && (bg != 0 || raw != 0 || sprite != 0)
@@ -157,7 +159,8 @@ class MoodProgram(val sha: String, val pack: MoodPack) {
  * look, into the current draw target. One per GL context (the wall's, the lab's).
  *
  * Buffers: background (scale of the panel, two for raw.glsl's previous frame), scene (panel
- * size, only when there are sprites or the background is reduced), two bloom buffers (1/8).
+ * size, only when there are sprites, or a background drawn at full size), two bloom buffers (1/8).
+ * The look is a small 3D table per grade and exposure ([lut]).
  */
 class MoodRenderer(ctx: Context) {
     val engine = MoodEngine.get(ctx)
@@ -175,6 +178,8 @@ class MoodRenderer(ctx: Context) {
     private val bloomA = Fbo()
     private val bloomB = Fbo()
     private val engLocs = HashMap<Int, HashMap<String, Int>>()
+    /** The look's tables in this context, by what they were made from; the last few used (a crossfade draws two looks a frame). */
+    private val luts = LinkedHashMap<String, Int>(8, 0.75f, true)
 
     /** Turn bloom off (hot SoC): the look stays, the glow goes. */
     @Volatile var bloomOn = true
@@ -183,6 +188,7 @@ class MoodRenderer(ctx: Context) {
     fun created() {
         bgBuf.forEach { it.reset() }; scene.reset(); bloomA.reset(); bloomB.reset()
         engLocs.clear()
+        luts.clear()
         vao = IntArray(1).also { glGenVertexArrays(1, it, 0) }[0]
         noise = IntArray(1).also { glGenTextures(1, it, 0) }[0]
         glBindTexture(GL_TEXTURE_2D, noise)
@@ -228,8 +234,13 @@ class MoodRenderer(ctx: Context) {
         val scale = (m.scale?.toFloat() ?: bgScale).coerceIn(0.2f, 1f)
         val full = scale >= 0.999f
         // Background straight into the scene buffer when nothing would be gained by a copy.
-        val sceneDirect = bgProg != 0 && full && mp.raw == 0
-        scene.ensure(w, h)
+        val sceneDirect = bgProg != 0 && full && mp.raw == 0 && !mp.behind
+        // With nothing drawn over it, a background in its own buffer goes to the look from there: no copy
+        // to a panel-sized buffer first (2.3 ms of a frame on a Mali-G31 at 1280x720, and the buffer itself).
+        val bgOnly = bgProg != 0 && !sprites && !sceneDirect
+        if (!bgOnly) scene.ensure(w, h)
+        var picture = scene.tex
+        var back = 0
         if (bgProg != 0) {
             val bw = if (full) w else maxOf(1, (w * scale).toInt())
             val bh = if (full) h else maxOf(1, (h * scale).toInt())
@@ -248,7 +259,9 @@ class MoodRenderer(ctx: Context) {
                 glUniform1i(mp.loc(bgProg, "u_prev"), 2)
             }
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
-            if (!sceneDirect) {
+            if (!sceneDirect) back = target.tex
+            if (bgOnly) picture = target.tex
+            else if (!sceneDirect) {
                 scene.bind()
                 glUseProgram(copy)
                 glActiveTexture(GL_TEXTURE0)
@@ -275,6 +288,12 @@ class MoodRenderer(ctx: Context) {
                 glBindTexture(GL_TEXTURE_2D, mp.atlas)
                 glUniform1i(mp.loc(mp.sprite, "u_atlas"), 1)
             }
+            if (mp.behind) {
+                // What the sprites show through them: the background in its own buffer (texture unit 4), never the buffer being drawn to.
+                glActiveTexture(GL_TEXTURE4)
+                glBindTexture(GL_TEXTURE_2D, back)
+                glUniform1i(mp.loc(mp.sprite, "u_back"), 4)
+            }
             val cols = sp?.cols ?: 1
             val rows = sp?.rows ?: 1
             glUniform3f(mp.loc(mp.sprite, "u_grid"), cols.toFloat(), rows.toFloat(), if (mp.atlas != 0) mp.frameAspect else 1f)
@@ -290,7 +309,7 @@ class MoodRenderer(ctx: Context) {
             bloomA.bind()
             glUseProgram(bright)
             glActiveTexture(GL_TEXTURE0)
-            glBindTexture(GL_TEXTURE_2D, scene.tex)
+            glBindTexture(GL_TEXTURE_2D, picture)
             glUniform1i(eloc(bright, "u_src"), 0)
             glUniform2f(eloc(bright, "u_texel"), 2f / w, 2f / h)
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
@@ -310,14 +329,14 @@ class MoodRenderer(ctx: Context) {
         glViewport(0, 0, w, h)
         glUseProgram(final)
         glActiveTexture(GL_TEXTURE0)
-        glBindTexture(GL_TEXTURE_2D, scene.tex)
+        glBindTexture(GL_TEXTURE_2D, picture)
         glUniform1i(eloc(final, "u_src"), 0)
         glActiveTexture(GL_TEXTURE1)
-        glBindTexture(GL_TEXTURE_2D, if (bloomK > 0f) bloomA.tex else scene.tex)
+        glBindTexture(GL_TEXTURE_2D, if (bloomK > 0f) bloomA.tex else picture)
         glUniform1i(eloc(final, "u_bloom"), 1)
         glUniform1f(eloc(final, "u_bloom_k"), bloomK)
         glUniform1f(eloc(final, "u_alpha"), f.alpha.coerceIn(0f, 1f))
-        lookUniforms(final, look) { p, n -> eloc(p, n) }
+        lookUniforms(final, look, bloomK, w, h)
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
         glBindVertexArray(0)
         glActiveTexture(GL_TEXTURE0)
@@ -338,19 +357,58 @@ class MoodRenderer(ctx: Context) {
         for ((name, v) in mp.m.uniforms(f.params)) glUniform1f(mp.loc(p, name), v)
     }
 
-    private fun lookUniforms(p: Int, look: MoodLook, loc: (Int, String) -> Int) {
+    /** The look for the last pass [p]: where black starts, the saturation, and its table ([lut]) on texture unit 3. */
+    private fun lookUniforms(p: Int, look: MoodLook, bloomK: Float, w: Int, h: Int) {
         val g = engine.grade(look.grade)
-        glUniform1i(loc(p, "u_look_on"), if (look.off) 0 else 1)
-        glUniform3fv(loc(p, "u_look_shadow"), 1, g.shadow, 0)
-        glUniform3fv(loc(p, "u_look_high"), 1, g.high, 0)
-        glUniform3f(loc(p, "u_look_sat"), g.sat, look.exposure.toFloat(), g.black)
+        val exposure = look.exposure.toFloat()
+        val max = MoodShaders.lookMax(g.sat, bloomK)
+        glUniform1i(eloc(p, "u_look_on"), if (look.off) 0 else 1)
+        glActiveTexture(GL_TEXTURE3)
+        glBindTexture(GL_TEXTURE_3D, lut(look.grade, g, exposure, max))
+        glUniform1i(eloc(p, "u_look_lut"), 3)
+        glUniform3fv(eloc(p, "u_look_at"), 1, MoodShaders.lookAt(max), 0)
+        val b = MoodShaders.lookBlack(g.shadow, exposure, g.black)
+        glUniform4f(eloc(p, "u_look_black"), b[0], b[1], b[2], g.sat)
+        glUniform2f(eloc(p, "u_look_dither"), 0.7548776662f * w, 0.56984029f * h)
         // Pixels that end black are answered at once (most of a mood): see look.glsl, MoodShaders.lookCut.
-        glUniform1f(loc(p, "u_look_cut"), MoodShaders.lookCut(g.shadow, g.high, g.sat, look.exposure.toFloat(), g.black))
+        glUniform1f(eloc(p, "u_look_cut"), MoodShaders.lookCut(g.shadow, g.high, g.sat, exposure, g.black))
+    }
+
+    /**
+     * The look's table for a grade at an exposure, for colours up to [max] ([MoodShaders.lookLut]):
+     * made the first time it is asked for in this context (32^3 entries, a few ms), then kept;
+     * [LUTS] of them, the least recently used goes first.
+     */
+    private fun lut(name: String, g: MoodEngine.Grade, exposure: Float, max: Float): Int {
+        val key = "$name|$exposure|$max"
+        luts[key]?.let { return it }
+        if (luts.size >= LUTS) {
+            val old = luts.entries.first()
+            glDeleteTextures(1, intArrayOf(old.value), 0)
+            luts.remove(old.key)
+        }
+        val n = MoodShaders.LUT_N
+        val bytes = MoodShaders.lookLut(g.shadow, g.high, exposure, g.black, max, n)
+        val buf = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder())
+        buf.put(bytes).position(0)
+        val t = IntArray(1).also { glGenTextures(1, it, 0) }[0]
+        glBindTexture(GL_TEXTURE_3D, t)
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
+        glTexImage3D(GL_TEXTURE_3D, 0, GL_RGBA8, n, n, n, 0, GL_RGBA, GL_UNSIGNED_BYTE, buf)
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE)
+        luts[key] = t
+        return t
     }
 
     /** Frees the buffers (big at 1080p) when no mood runs; programs stay in the cache. */
     fun trim() {
         bgBuf.forEach { it.free() }; scene.free(); bloomA.free(); bloomB.free()
+        for (t in luts.values) glDeleteTextures(1, intArrayOf(t), 0)
+        luts.clear()
     }
 
     fun clearCache() = cache.clear()
@@ -388,6 +446,8 @@ class MoodRenderer(ctx: Context) {
     companion object {
         /** Show time wraps (float precision on the GPU): 6 h, as the prelude says. */
         const val WRAP_S = 21600.0
+        /** The looks kept as tables at once. */
+        const val LUTS = 6
         /** Background share of the panel by default (like the light shapes). */
         const val BG_SCALE = 0.5f
     }

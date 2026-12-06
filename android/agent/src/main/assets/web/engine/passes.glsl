@@ -5,7 +5,7 @@
 //   POLY_BG       bg.glsl  -> background buffer               (fragment, after the pack)
 //   POLY_RAW      raw.glsl -> background buffer, pack's main  (fragment, after the pack)
 //   POLY_VS_SPRITE / POLY_SPRITE  sprites.glsl, instanced     (vertex / fragment, after the pack)
-//   POLY_COPY     background buffer -> scene buffer           (fragment)
+//   POLY_COPY     background buffer -> scene buffer           (fragment; only when sprites are drawn over it)
 //   POLY_BRIGHT   scene -> small bloom buffer (bright parts)  (fragment)
 //   POLY_BLUR     9-tap blur of the bloom buffer, u_dir       (fragment)
 //   POLY_FINAL    scene + bloom -> panel, the Polyorama look  (fragment, after look.glsl)
@@ -123,6 +123,6 @@ uniform float u_alpha;   // fade in/out of the whole picture
 void main() {
     vec3 c = dec(texture(u_src, v_uv).rgb);
     if (u_bloom_k > 0.0) c += dec(texture(u_bloom, v_uv).rgb) * u_bloom_k;
-    o_frag = vec4(look_finish(c, gl_FragCoord.xy) * u_alpha, 1.0);
+    o_frag = vec4(look_finish(c, v_uv) * u_alpha, 1.0);
 }
 #endif

@@ -221,6 +221,29 @@ class SmcPadProtocolTest {
     }
 
     @Test
+    fun theGlobalBlockSaysWhichPresetAndBankThePadShows() {
+        // the owner's pad, 2026-12-04: factory bank A (notes 36-51) is bank 2; OCTAVE down shows bank 0; SHIFT + pad 4 preset 3
+        val g = ByteArray(SmcPadProtocol.GLOBAL_LEN)
+        g[SmcPadProtocol.GLOBAL_BANK] = 2
+        assertEquals(SmcPadProtocol.Shown(preset = 0, bank = SmcPadProtocol.BANK_A), SmcPadProtocol.shown(g))
+        g[SmcPadProtocol.GLOBAL_BANK] = 0; g[SmcPadProtocol.GLOBAL_PRESET] = 3
+        assertEquals(SmcPadProtocol.Shown(preset = 3, bank = 0), SmcPadProtocol.shown(g))
+        g[SmcPadProtocol.GLOBAL_PRESET] = 8
+        assertNull(SmcPadProtocol.shown(g), "no such preset")
+        assertNull(SmcPadProtocol.shown(ByteArray(8)), "too short")
+    }
+
+    @Test
+    fun aBanksPadIsItsRecordInThePresetShown() {
+        assertEquals(0x418, SmcPadProtocol.bankPadAddress(SmcPadProtocol.BANK_A, 0, 0))   // note 36, pad 1
+        assertEquals(0x5B8, SmcPadProtocol.bankPadAddress(SmcPadProtocol.BANK_B, 0, 0))   // note 52
+        assertEquals(SmcPadProtocol.padAddress(19), SmcPadProtocol.bankPadAddress(0, 15, 0))  // after OCTAVE down: 4-19
+        assertEquals(3 * SmcPadProtocol.PROFILE_BYTES + 0x418, SmcPadProtocol.bankPadAddress(SmcPadProtocol.BANK_A, 0, 3))
+        assertTrue(SmcPadProtocol.isPadRgb(SmcPadProtocol.bankPadAddress(7, 15, 7)))      // the last record of the last preset
+        assertFailsWith<IllegalArgumentException> { SmcPadProtocol.bankPadAddress(0, 16, 0) }
+    }
+
+    @Test
     fun onlyPadColourRecordsCanBeWritten() {
         assertFailsWith<IllegalArgumentException> { SmcPadProtocol.colour(0, 1, 2, 3) }            // region start: not a pad
         assertFailsWith<IllegalArgumentException> { SmcPadProtocol.colour(0x419, 1, 2, 3) }        // inside a record

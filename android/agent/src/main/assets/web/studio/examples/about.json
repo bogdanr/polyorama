@@ -3,6 +3,6 @@
   "northern-lights": "layered fbm curtains in world coords, stars as sprites",
   "deep-sea": "god rays, drifting particles, jellyfish drawn by look()",
   "starfield": "parallax star sprites, slow nebula",
-  "rainy-window": "alpha-blended drops, bokeh city lights",
+  "rainy-window": "glass: drops are sprites that show the background through them with behind() (lenses, sharp at full size), over out-of-focus city lights (bokeh)",
   "ink-garden": "raw.glsl with prev() feedback"
 }

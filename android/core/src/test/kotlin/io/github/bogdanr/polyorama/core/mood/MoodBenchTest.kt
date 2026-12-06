@@ -9,19 +9,68 @@ import kotlin.test.assertTrue
 
 class MoodBenchTest {
     private val all = MoodBench.SCALES.toList()
+    /** The sizes from the first one measured down. */
+    private val down = all.filter { it <= MoodBench.BASE_SCALE }
 
     /** A mood whose frame costs [half] ms at half size and shrinks with the background's area (plus [fixed] ms that don't). */
     private fun cost(half: Double, fixed: Double = 2.0): (Float) -> Double? = { s -> fixed + (half - fixed) * (s * s) / 0.25 }
 
     @Test
-    fun aMoodThatFitsIsLeftAlone() {
+    fun aMoodThatFitsWithNoTimeToSpareIsLeftAtHalfSize() {
+        // 25.9 ms at half size, nearly all of it the background: at 70 % it would be 49 ms.
         val asked = ArrayList<Float>()
-        val c = MoodBench.choose(20, all) { asked += it; 25.9 }
+        val c = MoodBench.choose(20, all) { asked += it; cost(25.9)(it) }
         assertEquals(Verdict.OK, c.verdict)
         assertEquals(0.5f to 20, c.scale to c.fps)
         assertEquals("fits", c.why)
         assertFalse(c.slow || c.poor)
-        assertEquals(listOf(0.5f), asked, "one size measured, no more")
+        assertEquals(listOf(0.5f, 0.7f), asked, "the next size up is tried once, and no more")
+        assertEquals(listOf(0.7f, 0.5f), c.tries.map { it.first }, "largest first")
+    }
+
+    @Test
+    fun timeToSpareGoesToALargerBackground() {
+        assertEquals(listOf(1f, 0.7f, 0.5f, 0.35f, 0.25f), all)
+        assertEquals(0.5f, MoodBench.BASE_SCALE)
+        // Fireflies on p1 with the look as a table: 12 ms at half size, 10 of it there at any size.
+        val asked = ArrayList<Float>()
+        val c = MoodBench.choose(20, all) { asked += it; cost(12.0, fixed = 10.0)(it) }
+        assertEquals(Verdict.OK, c.verdict)
+        assertEquals(1f to 20, c.scale to c.fps, c.why)
+        assertEquals(18.0, c.meanMs, 1e-6)
+        assertEquals("fits", c.why)
+        assertEquals(listOf(0.5f, 0.7f, 1f), asked)
+        // 16 ms at half size, 6 of it fixed: 25.6 ms at 70 %, and full size would be 46: not drawn.
+        asked.clear()
+        val d = MoodBench.choose(20, all) { asked += it; cost(16.0, fixed = 6.0)(it) }
+        assertEquals(0.7f to 20, d.scale to d.fps, d.why)
+        assertEquals(Verdict.OK, d.verdict)
+        assertEquals(listOf(0.5f, 0.7f), asked, "two sizes say what the third would cost")
+        // The guess is not trusted to say yes: a full size guessed to fit is measured, and here does not.
+        asked.clear()
+        val e = MoodBench.choose(20, all) { asked += it; if (it == 1f) 40.0 else cost(12.0, fixed = 10.0)(it) }
+        assertEquals(0.7f to 20, e.scale to e.fps)
+        assertEquals(listOf(0.5f, 0.7f, 1f, 1f), asked, "a little over: looked at twice, then believed")
+        // A reading a little over is looked at once more, and the lower one counts (the wall shares the GPU).
+        asked.clear()
+        var first = true
+        val h = MoodBench.choose(20, all) { asked += it; if (it == 0.7f && first) { first = false; 38.3 } else cost(22.0, fixed = 13.0)(it) }
+        assertEquals(0.7f to 20, h.scale to h.fps, h.why)
+        assertEquals(30.64, h.meanMs, 1e-6)
+        assertEquals(listOf(0.5f, 0.7f, 0.7f), asked, "70 % twice; full size is guessed at 49 ms and not drawn")
+        assertEquals(listOf(0.7f, 0.5f), h.tries.map { it.first })
+        // Far over is believed at once.
+        asked.clear()
+        MoodBench.choose(20, all) { asked += it; cost(25.9)(it) }
+        assertEquals(listOf(0.5f, 0.7f), asked)
+        // A frame too long at a larger size only means "not larger".
+        val f = MoodBench.choose(20, all) { if (it > 0.5f) null else 20.0 }
+        assertEquals(Verdict.OK, f.verdict)
+        assertEquals(0.5f to 20, f.scale to f.fps)
+        // The rate asked for comes first: 30 fps (23.3 ms) kept at half size is not traded for a larger picture at 20.
+        val g = MoodBench.choose(30, all, measure = cost(20.0, fixed = 8.0))
+        assertEquals(0.5f to 30, g.scale to g.fps, g.why)
+        assertEquals(Verdict.OK, g.verdict)
     }
 
     @Test
@@ -74,7 +123,7 @@ class MoodBenchTest {
         val c = MoodBench.choose(20, all, measure = cost(500.0))
         assertEquals(Verdict.REFUSE, c.verdict)
         assertTrue("even at the lowest quality" in c.why, c.why)
-        assertEquals(all, c.tries.map { it.first })
+        assertEquals(down, c.tries.map { it.first })
     }
 
     @Test

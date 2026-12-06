@@ -26,7 +26,7 @@ own slice of the room. Nothing is sent between walls. So:
 
 - Draw in **`w`** (world coordinates) and motion flows from one wall to the next, with 1 or 6 walls.
 - Use **`t`** (shared seconds) and **`rnd(i)`** (seeded random): never state that builds up.
-- Don't assume a resolution. 720p and 1080p projectors sit side by side; each renders at its own.
+- Don't assume a resolution: a projector draws a mood with 1280×720 pixels at most, some with fewer.
 
 ## Coordinates
 
@@ -73,6 +73,7 @@ Sprite sprite(int i, float t) {
 `Sprite` fields: `pos` (world), `size` (half height), `rot` (radians), `color` (linear rgb + alpha),
 `frame` (atlas frame, row-major from the top left).
 
+<!-- more -->
 How a sprite is filled:
 1. If you write `vec4 look(vec2 q, Sprite s)`, it is called per pixel with `q` in −1..1 (y up). Return linear rgb + alpha.
 2. Else, with an atlas: `atlas(q, s.frame) * s.color`.
@@ -80,13 +81,39 @@ How a sprite is filled:
 
 `"blend": "add"` (default) suits light (fireflies, sparks, stars); `"alpha"` suits solid things
 (leaves, fish, silhouettes). With an atlas, set `"grid": [cols, rows]`.
+<!-- /more -->
 
+A sprite with no `look()` and no atlas is a soft round glow in `s.color`; `"blend": "add"` (the default) suits light, `"alpha"` solid things.
+
+**Glass.** In a sprite's `look()`, `behind(d)` is the background's colour behind this pixel, moved `d` to
+the side (world units; needs `bg.glsl` and `"blend": "alpha"`). A drop, a lens, a bubble, hot air are
+sprites that bend the background: `behind(-q * (0.12 + 0.26 * dot(q, q))) * 1.9` is the view upside down,
+gathered small, as a drop shows it; add a glint and fade the alpha at the edge.
+<!-- more -->
+
+```glsl
+vec4 look(vec2 q, Sprite s) {                       // q: -1..1 inside the sprite
+    float r = length(q);
+    if (r >= 1.0) return vec4(0.0);
+    vec3 c = behind(-q * (0.12 + 0.26 * r * r)) * 1.9;
+    c += vec3(0.8) * (1.0 - smoothstep(0.0, 0.22, length(q - vec2(-0.36, 0.40))));   // a glint
+    return vec4(c, 1.0 - smoothstep(0.86, 1.0, r));
+}
+```
+<!-- /more -->
+
+Sprites are drawn at full size and cost only the pixels they cover. What must be sharp (edges, glints,
+small bright things) goes in sprites; what is soft (glow, haze) in the background. Many small things
+(drops, stars, flakes) are sprites, never a per-pixel grid in `bg.glsl`.
+
+<!-- more -->
 ## raw.glsl (the escape hatch)
 
 Write your own `main()`. You get `v_uv`, you write `o_frag = vec4(enc(linearColour), 1.0)`.
 `prev(uv)` is the last frame (linear), for trails, feedback and reaction–diffusion. Use `toP(uv)`
 and `toW(uv)` for the coordinates above. Note: `prev` only knows *this* wall's last frame, so
 feedback effects don't cross seams exactly. Keep them soft.
+<!-- /more -->
 
 ## Helpers (always available)
 
@@ -95,6 +122,12 @@ noise (one texture fetch) · `fbm(vec2)` 4 octaves · `rnd4(cell)` · `rot(a)` 2
 `sat(x)` · `frame(uv, k)` fade at picture edges · `pal(x)` the mood's palette ·
 `worldLeft() worldRight()` · `toP(uv) toW(uv)` · `atlas(q, frame)` · `enc/dec` · `prev(uv)` (raw).
 Uniforms: `u_time u_res u_seed u_place` and one `float s_<key>` per setting.
+
+The shaders are GLSL ES 3.00, which is strict: write floats as floats (`1.0`, never `1` where a float is
+meant; `float(i)` for an int), use `mod` (there is no `fmod`, and no `%` on floats), give `smoothstep(a, b, x)` a < b (a falling edge is
+`1.0 - smoothstep(a, b, x)`; edges the other way round are undefined and draw blocks on some GPUs), declare a function
+above the place it is called, give loops a constant bound, and do not reuse a helper's name (`pal`, `rnd`,
+`fbm`, `rot`, `sat`, `frame`) for your own variable or function.
 
 ## mood.json
 
@@ -112,23 +145,29 @@ Uniforms: `u_time u_res u_seed u_place` and one `float s_<key>` per setting.
     {"key": "wind",  "label": {"en": "Wind"}, "options": ["still", "breeze"], "default": 0}
   ],
   "look": {"grade": "ember", "bloom": 0.6, "exposure": "dim"},
-  "sprites": {"count": 600, "blend": "add"},
-  "audio": {"loop": "night.ogg", "volume": 0.5, "spread": "all"},
-  "credits": [{"file": "night.ogg", "source": "freesound.org/s/12345", "author": "…", "license": "CC0"}]
+  "sprites": {"count": 600, "blend": "add"}
 }
 ```
 
+<!-- more -->
+Sound and credits, when the pack has them:
+`"audio": {"loop": "night.ogg", "volume": 0.5, "spread": "all"}` (`spread`: `all` = every wall plays it, in sync; `center` = only the middle wall) and
+`"credits": [{"file": "night.ogg", "source": "freesound.org/s/12345", "author": "…", "license": "CC0"}]`.
+<!-- /more -->
+
 - `id`: a–z, 0–9, `-`; 2–32 characters. It must not clash with a built-in scene.
 - `row`: `calm`, `discover`, `create`, `play` or `party` (where it appears in the launcher).
-- `fps`: 5–60, in practice 20, 30 or 60 (whole numbers of the panel's 60 Hz refreshes; 24 would judder).
-  Slow ambient moods look great at 15–20 and keep the projector cool; 30 suits fast motion; ask for 60
-  only when the mood answers a key, a clap or a person at once, and keep such a shader light.
+- `fps`: 20, 30 or 60 (24 would judder at the panel's 60 Hz). Slow ambient moods look great at 20 and keep
+  the projector cool; 30 suits fast motion; 60 only for a mood that answers a key or a person at once, with
+  a light shader.
 - `settings`: each becomes `uniform float s_<key>`. The value is the `values` entry, else the
   option itself if it is a number, else its index. Users change them with the remote, the web UI,
-  Home Assistant and the Studio's knobs.
+  Home Assistant and the Studio's knobs. At least two options, each one word: no spaces, no commas
+  (`"low-mist"`, not `"low mist"`); a `key` is a-z, 0-9 and `_`.
 - `sprites.count` is the most you draw. Hide extras with `size = 0` (e.g. `if (float(i) >= s_count) return sprite0();`).
+<!-- more -->
 - `scale` (optional, 0.25–1): fix the background resolution yourself instead of letting the projector pick.
-- `audio.spread`: `all` (every wall plays it, in sync) or `center` (only the middle wall).
+<!-- /more -->
 
 ## The Polyorama look
 
@@ -141,6 +180,7 @@ After your shader, the engine applies one shared finish so every mood looks good
 
 `"look": "none"` turns it all off; your colours go out as they are.
 
+<!-- more -->
 ## Making it look stunning
 
 - Dark rooms: mostly black, with small bright accents. Projectors show black as dark grey, so a
@@ -150,20 +190,30 @@ After your shader, the engine applies one shared finish so every mood looks good
 - Use the whole room: things that travel from wall to wall are the magic of Polyorama.
 - Vary with `rnd(i)`: size, speed, phase, colour. No two fireflies alike.
 - Linear colours above ~0.8 bloom; use that for lights, not for surfaces.
+<!-- /more -->
 
 ## Performance (Mali-G31, the slowest projector)
 
-At 20 fps a mood gets about 35 ms per frame (70 % of the slot); at 30 fps about 23 ms; at 60 fps
-about 12 ms. When a mood does not fit, the projector draws its background smaller (50 %, then 35 %,
-then 25 % of the panel) before it lowers the frame rate, and it never lowers the rate under 20 fps
-while a smaller background can still save it. So the check's answer has three warnings to act on:
-`"poor": true` (the background is down to 25 %: it plays, and looks soft), `"slow": true` (it plays
-under 20 fps: simplify it) and the verdict `refuse` (not even 10 fps: it cannot be installed). The check
-tells you what it measured. Rules of thumb:
-- `fbm` costs 4 texture fetches. 2–3 `fbm` calls in `bg` are fine, 10 are not.
-- Fixed-length loops are fine; up to ~32 iterations in `bg` is fine at half resolution.
-- Hundreds of small sprites are cheap; a few dozen *huge* overlapping ones are not (fill rate).
-- The projector lowers the background resolution and the frame rate by itself if needed.
+A frame at 20 fps gets 35 ms (23 ms at 30 fps, 12 ms at 60). Measured on the projector (2026-12-06), so
+you can add up a mood before you write it:
+
+- An empty mood costs **8 ms** where the picture is black and **13 ms** where it is lit (the look, bloom and
+  the passes). That leaves about **22 ms** for everything you draw at 20 fps.
+- Background at half size: each `fbm` **2.5 ms**, each `vnoise` **0.5 ms**, each `sin`/`exp`/`smoothstep`
+  inside a per-pixel loop about 0.5 ms (a 32-step loop: 20 ms; avoid). **The projector draws the background
+  as large as still fits: half size, 70 % (it costs twice as much) or full size (four times).** A light
+  background is a sharp one: 2 `fbm` and a few `vnoise` play at half size, half of that at 70 %.
+- Sprites: **7.6 ms x count x size^2** (size as you set it, half height). 600 at size 0.02: 1.8 ms.
+  300 at size 0.06: 8 ms. 700 at size 0.07: 26 ms, far too much. Keep **count x size^2 under 0.6**; big soft
+  things must be few (40 at size 0.12), small ones may be many. A `look()` of your own adds a third.
+
+When a mood does not fit at half size, the projector draws its background smaller (35 %, then 25 %) before
+it lowers the frame rate. Its answer: `ok` with the size it plays at, or `lower` (it plays at 20 fps with the
+background at 35 %: soft, still fine), and three things to act on: `"poor": true` (background at 25 %: soft), `"slow": true` (under 20 fps) and
+the verdict `refuse` (it cannot be installed). It names the heavy part; cut that part by the milliseconds it
+is over, using the figures above.
+
+<!-- The Studio's own agent is given the text above this line (studio/agent.js agentContract): what follows is for people and outside tools. -->
 
 ## The loop (Studio, `poly` CLI or MCP tools)
 

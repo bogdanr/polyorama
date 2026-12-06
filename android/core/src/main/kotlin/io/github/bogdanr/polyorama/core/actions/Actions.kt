@@ -68,7 +68,11 @@ data class ActionDef(
     val durationMs: Long = 0,
 ) {
     init {
-        require(id.matches(Regex("[a-z0-9_.]+"))) { "action id $id" }
+        // With "-": a mood's id may have one (`firefly-meadow`; the contract: a-z, 0-9, -), and its action is
+        // `scene.<id>`. Without it the first such mood installed made every catalogue of the home fail
+        // (`GET /api/actions`: 500 "IllegalArgumentException: action id scene.firefly-meadow", on every wall,
+        // 2026-12-05: the remote's and Home Assistant's list of what can be run).
+        require(id.matches(Regex("[a-z0-9_.-]+"))) { "action id $id" }
     }
 
     fun param(key: String) = params.firstOrNull { it.key == key }

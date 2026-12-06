@@ -122,11 +122,13 @@ object MoodLint {
     private val BG_ENTRY = Regex("""\bvec3\s+bg\s*\(\s*vec2\s+\w+\s*,\s*vec2\s+\w+\s*,\s*vec2\s+\w+\s*,\s*float\s+\w+\s*\)""")
     private val SPRITE_ENTRY = Regex("""\bSprite\s+sprite\s*\(\s*int\s+\w+\s*,\s*float\s+\w+\s*\)""")
     val LOOK_ENTRY = Regex("""\bvec4\s+look\s*\(\s*vec2\s+\w+\s*,\s*Sprite\s+\w+\s*\)""")
+    /** sprites.glsl calls `behind(...)`: its sprites show the background through them, so it is kept in a buffer of its own. */
+    val BEHIND = Regex("""\bbehind\s*\(""")
     private val MAIN = Regex("""\bvoid\s+main\s*\(\s*\)""")
     private val TEX = Regex("""\btexture\s*\(""")
     private val WHILE = Regex("""\bwhile\b""")
     /** Names the engine declares; a pack that declares them again doesn't compile. */
-    private val RESERVED = listOf("u_res", "u_time", "u_place", "u_seed", "u_noise", "u_atlas", "u_grid", "u_prev", "o_frag", "v_uv")
+    private val RESERVED = listOf("u_res", "u_time", "u_place", "u_seed", "u_noise", "u_atlas", "u_grid", "u_prev", "u_back", "o_frag", "v_uv")
 
     fun check(p: MoodPack): List<MoodIssue> {
         val out = mutableListOf<MoodIssue>()
@@ -142,6 +144,9 @@ object MoodLint {
             out += shader(MoodPack.SPRITES, it, SPRITE_ENTRY, "Sprite sprite(int i, float t)")
             if (p.manifest != null && p.manifest.sprites == null) {
                 out += MoodIssue.warn(MoodManifest.FILE, "no \"sprites\": {\"count\": N}; drawing 32")
+            }
+            if (bg == null && raw == null && BEHIND.containsMatchIn(ShapeLint.stripComments(it))) {
+                out += MoodIssue.error(MoodPack.SPRITES, "behind() shows the background through a sprite: add ${MoodPack.BG} for it to show")
             }
         }
         raw?.let { out += shader(MoodPack.RAW, it, MAIN, "void main()") }

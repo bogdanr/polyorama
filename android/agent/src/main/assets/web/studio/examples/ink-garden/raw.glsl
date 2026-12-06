@@ -24,7 +24,7 @@ void main() {
         float age = t - slot * 3.0;
         float r = 0.02 + 0.03 * age;
         float d = length(w - at);
-        c += pal(rnd(id + 0.25)) * 0.05 * smoothstep(r, r * 0.3, d) * step(age, 1.2);
+        c += pal(rnd(id + 0.25)) * 0.05 * (1.0 - smoothstep(r * 0.3, r, d)) * step(age, 1.2);
     }
     o_frag = vec4(enc(min(c, vec3(0.9))), 1.0);
 }

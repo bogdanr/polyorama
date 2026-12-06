@@ -9,6 +9,6 @@ vec3 bg(vec2 uv, vec2 p, vec2 w, float t) {
     // Caustics near the top.
     vec2 q = w * 6.0 + vec2(t * 0.1, t * 0.07);
     float ca = abs(vnoise(q) - vnoise(q * 1.3 + 3.0));
-    c += vec3(0.4, 0.8, 1.0) * smoothstep(0.08, 0.0, ca) * 0.05 * light * smoothstep(0.1, 0.5, w.y);
+    c += vec3(0.4, 0.8, 1.0) * (1.0 - smoothstep(0.0, 0.08, ca)) * 0.05 * light * smoothstep(0.1, 0.5, w.y);
     return c;
 }

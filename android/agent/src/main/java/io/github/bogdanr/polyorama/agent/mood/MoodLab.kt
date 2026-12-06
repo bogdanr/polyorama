@@ -199,14 +199,16 @@ class MoodLab private constructor(private val ctx: Context) {
         // The pack fixed its own scale: the engine won't change it. Only sprites: the scale changes nothing.
         val scales = when {
             m.scale != null -> listOf(m.scale!!.toFloat())
-            !background -> listOf(MoodBench.SCALES[0])
+            !background -> listOf(MoodBench.BASE_SCALE)
             else -> MoodBench.SCALES.toList()
         }
-        var worst = 0.0
+        // The slowest frame at each size measured: the one reported is the chosen size's.
+        val worstAt = HashMap<Float, Double>()
         stopped = null; fixedMs = 0.0
         val c = MoodBench.choose(want, scales, background) { scale ->
-            measure(mp, params, w, h, scale)?.also { worst = maxOf(worst, it.second) }?.first
+            measure(mp, params, w, h, scale)?.also { worstAt[scale] = it.second }?.first
         }
+        val worst = worstAt[c.scale] ?: worstAt.values.maxOrNull() ?: 0.0
         val runaway = c.verdict == MoodBench.Verdict.REFUSE && c.fps == 0
         // The numbers behind a stop, or which part of the mood is heavy: so the next change shows.
         val why = when {

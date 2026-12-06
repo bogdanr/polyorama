@@ -33,13 +33,18 @@
       "input_schema": { "type": "object", "properties": { "session": { "type": "string" }, "name": { "type": "string" } }, "required": ["name"] }
     },
     {
+      "name": "write_mood", "on": ["studio"],
+      "description": "Write the whole mood in one call: every text file at once. Use it to create a mood, and again when most of it changes.",
+      "input_schema": { "type": "object", "properties": { "files": { "type": "object", "description": "name -> text: mood.json, bg.glsl, sprites.glsl", "additionalProperties": { "type": "string" } } }, "required": ["files"] }
+    },
+    {
       "name": "write_file", "on": ["studio", "mcp"],
-      "description": "Create or replace a text file (mood.json, bg.glsl, sprites.glsl, raw.glsl). It is compiled at once; the answer has the errors with your line numbers, and advice.",
+      "description": "Create or replace a text file (mood.json, bg.glsl, sprites.glsl, raw.glsl). Compiled at once: the answer has the errors with your line numbers, and advice.",
       "input_schema": { "type": "object", "properties": { "session": { "type": "string" }, "name": { "type": "string" }, "text": { "type": "string" } }, "required": ["name", "text"] }
     },
     {
       "name": "edit_file", "on": ["studio", "mcp"],
-      "description": "Replace one exact snippet in a text file (small fixes without resending the whole file). Compiled at once.",
+      "description": "Replace one exact snippet in a text file (a small fix without resending the file). Compiled at once.",
       "input_schema": { "type": "object", "properties": { "session": { "type": "string" }, "name": { "type": "string" }, "find": { "type": "string" }, "replace": { "type": "string" } }, "required": ["name", "find", "replace"] }
     },
     {
@@ -49,30 +54,30 @@
     },
     {
       "name": "add_asset", "on": ["studio", "mcp"],
-      "description": "Put an image or sound from an https URL into the pack (webp, png, jpg, ogg, mp3, wav), credited in mood.json. For a file on your own computer, upload it instead: POST its bytes to the upload_url that open_session gave you.",
+      "description": "Put an image or sound from an https URL into the pack (webp, png, jpg, ogg, mp3, wav), credited in mood.json. Over MCP a file of your own computer is uploaded instead: POST its bytes to open_session's upload_url.",
       "input_schema": { "type": "object", "properties": {
-        "session": { "type": "string" }, "name": { "type": "string", "description": "file name in the pack, e.g. owl.webp" },
+        "session": { "type": "string" }, "name": { "type": "string", "description": "name in the pack, e.g. owl.webp" },
         "url": { "type": "string" }, "author": { "type": "string" }, "license": { "type": "string", "description": "e.g. CC0, CC-BY-4.0" }, "source": { "type": "string", "description": "page to credit" }
       }, "required": ["name", "url"] }
     },
     {
       "name": "render_mood", "on": ["studio", "mcp"],
-      "description": "Render the mood with the projector's exact shaders and look and return ONE contact sheet image: rows = moments t, columns = walls side by side. LOOK at it: is it beautiful, dark-room friendly, does motion cross the seams, is anything broken or too bright? (Studio: drawn in the browser; MCP: drawn on the projector's GPU.)",
+      "description": "Render the mood with the projector's exact shaders and look: ONE contact sheet (rows = moments t, columns = walls side by side), with its numbers and advice. LOOK at it: beautiful, dark-room friendly, motion crossing the seams, nothing broken or too bright?",
       "input_schema": { "type": "object", "properties": {
         "session": { "type": "string" },
         "times": { "type": "array", "items": { "type": "number" }, "description": "seconds (default [5, 60, 600])" },
-        "walls": { "type": "integer", "description": "1-6 (default: the stage's count, 3 over MCP)" },
-        "settings": { "type": "object", "additionalProperties": { "type": "string" }, "description": "setting values by key for this render" }
+        "walls": { "type": "integer", "description": "1-6 (default: the stage's)" },
+        "settings": { "type": "object", "additionalProperties": { "type": "string" }, "description": "setting values by key" }
       } }
     },
     {
       "name": "check_mood", "on": ["studio", "mcp"],
-      "description": "Ask the real projector to compile and time the mood on its GPU (Mali-G31). Returns bench: its verdict (ok = as asked; lower = it plays with a smaller background or a lower frame rate; refuse = too slow to install), the background scale and fps it would pick, ms per frame, and two warnings to act on: slow (it would play under 20 fps: simplify the shader until it does not) and poor (its background is drawn at a quarter of the panel and looks soft: simplify to keep it sharp). Nothing is installed.",
+      "description": "Ask the real projector to compile and time the mood on its GPU. Returns bench: verdict (ok, lower = smaller background or lower frame rate, refuse = too slow to install), the scale and fps it would pick, ms per frame, why, and the warnings slow and poor. Nothing is installed.",
       "input_schema": { "type": "object", "properties": { "session": { "type": "string" } } }
     },
     {
       "name": "set_knobs", "on": ["studio", "mcp"],
-      "description": "Set the preview's setting values (what the user sees) and, optionally, the look: {\"settings\": {\"count\": \"many\"}, \"look\": {\"grade\": \"ember\", \"bloom\": 0.6, \"exposure\": \"dim\"}}. The look is written into mood.json.",
+      "description": "Set the preview's setting values and, optionally, the look (written into mood.json): {\"settings\": {\"count\": \"many\"}, \"look\": {\"grade\": \"ember\", \"bloom\": 0.6, \"exposure\": \"dim\"}}.",
       "input_schema": { "type": "object", "properties": {
         "session": { "type": "string" },
         "settings": { "type": "object", "additionalProperties": { "type": "string" } },
@@ -82,7 +87,7 @@
     {
       "name": "try_mood", "on": ["studio", "mcp"],
       "description": "Show the draft on the real walls now (not installed; it ends by itself). Use once it looks good in renders.",
-      "input_schema": { "type": "object", "properties": { "session": { "type": "string" }, "all_walls": { "type": "boolean", "description": "every wall (default) or only this one" }, "minutes": { "type": "number", "description": "how long (default 15)" } } }
+      "input_schema": { "type": "object", "properties": { "session": { "type": "string" }, "all_walls": { "type": "boolean", "description": "default true" }, "minutes": { "type": "number", "description": "default 15" } } }
     },
     {
       "name": "stop_trial", "on": ["studio", "mcp"],
@@ -91,22 +96,22 @@
     },
     {
       "name": "wall_photo", "on": ["studio", "mcp"],
-      "description": "The frame a real wall shows right now (after try_mood): see it as the projector draws it.",
-      "input_schema": { "type": "object", "properties": { "unit": { "type": "string", "description": "unit id (default: this one)" } } }
+      "description": "The frame a real wall shows right now (after try_mood).",
+      "input_schema": { "type": "object", "properties": { "unit": { "type": "string", "description": "default: this one" } } }
     },
     {
       "name": "list_moods", "on": ["studio", "mcp"],
-      "description": "Installed moods, this projector's panel and its frame-time budgets.",
+      "description": "Installed moods, this projector's panel and frame-time budgets.",
       "input_schema": { "type": "object", "properties": {} }
     },
     {
       "name": "get_mood_file", "on": ["studio", "mcp"],
-      "description": "One text file of an installed mood (to learn from it or remix it).",
+      "description": "One text file of an installed mood (to learn from or remix).",
       "input_schema": { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string", "description": "e.g. bg.glsl" } }, "required": ["id", "name"] }
     },
     {
       "name": "list_examples", "on": ["studio", "mcp"],
-      "description": "The example moods (ids and what technique each shows).",
+      "description": "The example moods: ids and the technique each shows.",
       "input_schema": { "type": "object", "properties": {} }
     },
     {

@@ -81,5 +81,22 @@ vec4 atlas(vec2 q, float frame) {
     vec2 t = (cell + vec2(q.x * 0.5 + 0.5, 0.5 - q.y * 0.5)) / u_grid.xy;
     return texture(u_atlas, t);
 }
+#ifdef POLY_SPRITE
+uniform sampler2D u_back; // sprites.glsl look(): the background as it was drawn (behind())
+/**
+ * sprites.glsl look(): the background's linear colour behind this pixel, moved [d] to the side (world
+ * units, like w and a sprite's size; vec2(0.0) = straight through). What glass shows: a drop or a
+ * lens (behind(-q * s.size * k): the view upside down), a bubble, hot air, ripples. The sprite is
+ * drawn at full size whatever size the background is, so its edges are sharp.
+ */
+vec3 behind(vec2 d) {
+    vec3 e = texture(u_back, gl_FragCoord.xy / u_res + d * vec2(1.0 / (u_place.y * WALL_ASPECT), 1.0)).rgb;
+    return e * e;
+}
+#endif
+#ifdef POLY_VS_SPRITE
+// sprites.glsl is in the vertex shader too (sprite() runs there); its look() is only called per pixel.
+vec3 behind(vec2 d) { return vec3(0.0); }
+#endif
 /** raw.glsl: the previous frame's linear colour at uv (buffers store sqrt(linear)). */
 vec3 prev(vec2 uv) { vec3 e = texture(u_prev, uv).rgb; return e * e; }

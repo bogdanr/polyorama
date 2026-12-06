@@ -12,7 +12,7 @@ Sprite sprite(int i, float t) {
     s.pos = vec2(x, y);
     // Blink: mostly dark, a slow pulse now and then.
     float ph = fract(t * (0.08 + 0.12 * rnd(i + 13)) + r);
-    float blink = smoothstep(0.0, 0.15, ph) * smoothstep(0.45, 0.2, ph);
+    float blink = smoothstep(0.0, 0.15, ph) * (1.0 - smoothstep(0.2, 0.45, ph));
     s.size = 0.006 + 0.008 * rnd(i + 17);
     s.color = vec4(mix(vec3(1.0, 0.85, 0.3), vec3(0.6, 1.0, 0.3), rnd(i + 19)) * 2.2, blink);
     return s;

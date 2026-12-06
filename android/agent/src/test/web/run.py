@@ -10,6 +10,9 @@ the page draws something.
   run.py --apps-flows    just the Library > Apps flows
   run.py --midilive-flows  just Pad Live on the web (Connections, a MIDI device)
   run.py --help-flows      just the How to play pages (lessons, the pad's cheat sheets, Start on the wall)
+  run.py --jobs 4          the whole suite in parts, 4 at a time, each in its own browser (minutes instead of 7)
+  run.py --part a,b        some parts: desktop, phone, flow, workspace, apps, connections, midilive, help, media,
+                           setup, legacy
 """
 import importlib.machinery, json, urllib.parse, importlib.util, os, socket, subprocess, sys, tempfile, threading, shutil, time, re
 
@@ -530,8 +533,16 @@ def connections_tests(c, base, shots=None):
     # The test is on the row (owner 2026-12-03: "We used to have a button to test audio"), and so is what a keyboard sends.
     check('only a connected speaker or keyboard has a test on its row', c.eval("document.querySelectorAll('.connrow .conntry').length === 1 && !!" + row('JBL') + ".querySelector('.conntry')"))
     c.eval(row('JBL') + ".querySelector('.conntry').click()")
-    check('the test plays on the projector the device is on, without opening the sheet', c.wait_for("!!document.querySelector('.connlive')", 4)
-          and bool(posted('/api/u/u2/api/bluetooth/test', addr='AA:00:00:00:00:01')) and c.eval("!document.querySelector('[role=dialog]')"), [r[0] for r in mockunit.Unit.requests if 'bluetooth' in r[0]])
+    # The row says "playing" as soon as it is pressed; the call may still be on its way to the projector (seen once in
+    # the whole suite, 2026-12-06: the row was live and no call recorded yet). Give the call the same 4 s.
+    live = c.wait_for("!!document.querySelector('.connlive')", 4)
+    sent = None
+    for _ in range(20):
+        sent = posted('/api/u/u2/api/bluetooth/test', addr='AA:00:00:00:00:01')
+        if sent: break
+        c.pump(0.2)
+    check('the test plays on the projector the device is on, without opening the sheet', live
+          and bool(sent) and c.eval("!document.querySelector('[role=dialog]')"), [r[0] for r in mockunit.Unit.requests if 'bluetooth' in r[0]] or 'no call to the projector within 4 s')
     c.eval("dispatchEvent(new CustomEvent('polyorama-bluetooth', { detail: { unit: 'u2', data: { what: 'key', addr: 'AA:00:00:00:00:01', note: 60 } } }))")
     check('a note the device sends shows on its row', c.wait_for(row('JBL') + ".querySelector('.connlive')?.textContent.trim() === 'C4'", 4), texts('.connlive'))
     c.eval("dispatchEvent(new CustomEvent('polyorama-bluetooth', { detail: { unit: 'u2', data: { what: 'ctl', addr: 'AA:00:00:00:00:01', cc: 7, value: 64 } } }))")
@@ -814,8 +825,9 @@ def midilive_tests(c, base, shots=None):
           and '100' in texts('.mlpad[data-id=pad9] text'))
     check('the row colour of pads 9-12 is magenta', c.eval(f"{el('pad9')}.querySelector('.mlfill rect[fill]').getAttribute('fill')") == 'var(--a2)')
     check('one of 29 tested', c.wait_for("document.querySelector('.mlcount').textContent === '1 of 29 tested'", 3), count())
+    # The fade is a transition: wait for its end instead of a fixed 0.9 s (too short once on a busy host, 2026-12-06).
     midi('pad9', 'note_off', 44, 0, hexs='89 2C 00'); c.pump(.9)
-    check('released, it fades out', c.eval(f"!{el('pad9')}.classList.contains('down') && getComputedStyle({el('pad9')}.querySelector('.mlfill')).opacity === '0'"))
+    check('released, it fades out', c.wait_for(f"!{el('pad9')}.classList.contains('down') && getComputedStyle({el('pad9')}.querySelector('.mlfill')).opacity === '0'", 3))
     midi('k3', 'cc', 32, 110, ch=1, hexs='B0 20 6E')
     check('a knob shows its value and its arc', c.wait_for(f"{el('k3')}.textContent.trim() === '110' && !!{el('k3')}.querySelector('.mlarc')", 3))
     midi('play', 'cc', 27, 127, ch=1, hexs='B0 1B 7F')
@@ -1360,10 +1372,91 @@ def help_tests(c, base, shots=None):
     return fails
 
 
+LEGACY_ROUTES = (('#room', '#/room/setup?view=pictures'), ('#/room/check', '#/room/setup?tab=results&view=physical'), ('#members', '#/room/setup?view=pictures'), ('#kinect', '#/room/sensors'), ('', '#/home/overview'))
+SIZES = {'desktop': (1280, 800, False), 'phone': (390, 844, True)}
+
+
+def route_tests(c, base, shots, tags, routes, only=None):
+    """Every page opens: no exception, no console error, and it draws something."""
+    fails = 0
+    for tag in tags:
+        w, h, mobile = SIZES[tag]
+        for r in routes:
+            info, bad = visit(c, base, r, w, h, mobile)
+            ok = info and (info['text'] > 0 or info['frames'] > 0) and info['nav'] == 7 and not bad
+            print(('ok  ' if ok else 'FAIL') + f' {tag:7} {r:18} {info}')
+            for b in bad:
+                print('     ' + b)
+            if only:
+                for l in c.log:
+                    print('   · ' + l)
+            if shots:
+                c.shot(os.path.join(shots, f'{tag}-{r.replace("/", "-")}.png'))
+            fails += not ok
+    return fails
+
+
+def legacy_tests(c, base):
+    """Old addresses land on their new pages."""
+    fails = 0
+    for old, new in LEGACY_ROUTES:
+        c.open(f'{base}/{old}', 1280, 800)
+        # The page and the parameters asked for; the page may add its own (Room setup keeps the chosen projector as unit=).
+        got = c.wait_for("(() => { const [p, q = ''] = location.hash.split('?'), [wp, wq = ''] = '%s'.split('?'); if (p !== wp) return false;"
+                         " const have = new URLSearchParams(q); for (const [k, v] of new URLSearchParams(wq)) if (have.get(k) !== v) return false; return location.hash })()" % new, 8)
+        print(('ok  ' if got else 'FAIL') + f' legacy  {old or "(none)":18} -> {got or "landed on " + str(c.eval("location.hash")) + ", wanted " + new}')
+        fails += not got
+    return fails
+
+
+# The suite in parts that each start from a fresh browser and a fresh pretend projector, in the order the whole run
+# takes them. `--part a,b` runs some; `--jobs N` runs them all, N at a time (the whole suite is 7 min in one browser).
+PARTS = {
+    'desktop': lambda c, base, shots, port: route_tests(c, base, shots, ['desktop'], ROUTES),
+    'phone': lambda c, base, shots, port: route_tests(c, base, shots, ['phone'], ROUTES),
+    'flow': lambda c, base, shots, port: flow_tests(c, port),
+    'workspace': lambda c, base, shots, port: workspace_tests(c, base, shots),
+    'apps': lambda c, base, shots, port: apps_tests(c, base, shots),
+    'connections': lambda c, base, shots, port: connections_tests(c, base, shots),
+    'midilive': lambda c, base, shots, port: midilive_tests(c, base, shots),
+    'help': lambda c, base, shots, port: help_tests(c, base, shots),
+    'media': lambda c, base, shots, port: media_tests(c, base, shots),
+    'setup': lambda c, base, shots, port: setup_tests(c, base, shots),
+    'legacy': lambda c, base, shots, port: legacy_tests(c, base),
+}
+
+
+def run_jobs(n, shots):
+    """Every part in its own process, n at a time; their output in the suite's order; one verdict."""
+    import concurrent.futures
+    def one(part):
+        t = time.time()
+        cmd = [sys.executable, os.path.abspath(__file__), '--part', part] + (['--shots', shots] if shots else [])
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        return part, r.returncode, r.stdout, r.stderr, time.time() - t
+    fails, took = 0, []
+    with concurrent.futures.ThreadPoolExecutor(n) as pool:
+        for part, rc, out, err, s in pool.map(one, list(PARTS)):
+            lines = out.splitlines()
+            verdict = lines[-1] if lines and (lines[-1].startswith('all passed') or lines[-1].startswith('FAILED')) else None
+            print('\n'.join(lines[:-1] if verdict else lines))
+            took.append(f'{part} {s:.0f} s')
+            n_fail = sum(l.startswith('FAIL') for l in lines)
+            if rc != 0 and not n_fail:                      # the part died before it could say what failed
+                print(f'FAIL {part:7} did not finish (exit {rc}): {err.strip().splitlines()[-1][:200] if err.strip() else "no output"}')
+                n_fail = 1
+            fails += n_fail
+    print('parts: ' + ', '.join(took))
+    print('FAILED' if fails else 'all passed', f'({fails} failures)' if fails else '')
+    return 1 if fails else 0
+
+
 def main():
     args = sys.argv[1:]
     shots = args[args.index('--shots') + 1] if '--shots' in args else None
     only = args[args.index('--only') + 1] if '--only' in args else None
+    if '--jobs' in args:
+        sys.exit(run_jobs(int(args[args.index('--jobs') + 1]), shots))
     unit_port = planner_run.free_port()
     mockunit.start(unit_port)
     base = serve_ui(f'http://127.0.0.1:{unit_port}')
@@ -1372,6 +1465,11 @@ def main():
     try:
         if shots:
             os.makedirs(shots, exist_ok=True)
+        if '--part' in args:
+            for part in args[args.index('--part') + 1].split(','):
+                fails += PARTS[part](c, base, shots, unit_port)
+            print('FAILED' if fails else 'all passed', f'({fails} failures)' if fails else '')
+            sys.exit(1 if fails else 0)
         setup_only = '--setup-flows' in args
         storage_only = '--storage-flows' in args or setup_only
         media_only = '--media-flows' in args or storage_only
@@ -1390,19 +1488,7 @@ def main():
             print('FAILED' if fails else 'all passed', f'({fails} failures)' if fails else '')
             sys.exit(1 if fails else 0)
         routes = [] if workspace_only or '--all-flows' in args else [only] if only else ROUTES
-        for (w, h, mobile, tag) in ((1280, 800, False, 'desktop'), (390, 844, True, 'phone')):
-            for r in routes:
-                info, bad = visit(c, base, r, w, h, mobile)
-                ok = info and (info['text'] > 0 or info['frames'] > 0) and info['nav'] == 7 and not bad
-                print(('ok  ' if ok else 'FAIL') + f' {tag:7} {r:18} {info}')
-                for b in bad:
-                    print('     ' + b)
-                if only:
-                    for l in c.log:
-                        print('   · ' + l)
-                if shots:
-                    c.shot(os.path.join(shots, f'{tag}-{r.replace("/", "-")}.png'))
-                fails += not ok
+        fails += route_tests(c, base, shots, ['desktop', 'phone'], routes, only)
         if not only and not workspace_only:
             fails += flow_tests(c, unit_port)
         if not only and not media_only:
@@ -1415,14 +1501,8 @@ def main():
             fails += setup_tests(c, base, shots) if setup_only else storage_tests(c, base) if storage_only else media_tests(c, base, shots)
         if not only and not workspace_only:
             fails += setup_tests(c, base, shots)
-        # Old addresses land on their new pages.
-        for old, new in (() if only or workspace_only else (('#room', '#/room/setup?view=pictures'), ('#/room/check', '#/room/setup?tab=results&view=physical'), ('#members', '#/room/setup?view=pictures'), ('#kinect', '#/room/sensors'), ('', '#/home/overview'))):
-            c.open(f'{base}/{old}', 1280, 800)
-            # The page and the parameters asked for; the page may add its own (Room setup keeps the chosen projector as unit=).
-            got = c.wait_for("(() => { const [p, q = ''] = location.hash.split('?'), [wp, wq = ''] = '%s'.split('?'); if (p !== wp) return false;"
-                             " const have = new URLSearchParams(q); for (const [k, v] of new URLSearchParams(wq)) if (have.get(k) !== v) return false; return location.hash })()" % new, 8)
-            print(('ok  ' if got else 'FAIL') + f' legacy  {old or "(none)":18} -> {got or "landed on " + str(c.eval("location.hash")) + ", wanted " + new}')
-            fails += not got
+        if not only and not workspace_only:
+            fails += legacy_tests(c, base)
     finally:
         proc.kill()
         shutil.rmtree(prof, ignore_errors=True)

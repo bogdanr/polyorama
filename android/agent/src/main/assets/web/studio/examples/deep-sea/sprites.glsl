@@ -37,13 +37,13 @@ vec4 look(vec2 q, Sprite s) {
     vec2 b = q - vec2(0.0, 0.35);
     b.x *= 1.0 + 0.15 * pulse;
     float bell = length(b * vec2(1.0, 1.5));
-    float dome = smoothstep(0.55, 0.45, bell) * step(-0.05, b.y);
-    float rim = smoothstep(0.08, 0.0, abs(bell - 0.5)) * step(-0.05, b.y);
+    float dome = (1.0 - smoothstep(0.45, 0.55, bell)) * step(-0.05, b.y);
+    float rim = (1.0 - smoothstep(0.0, 0.08, abs(bell - 0.5))) * step(-0.05, b.y);
     float ten = 0.0;
     for (int k = 0; k < 5; k++) {
         float fk = float(k) - 2.0;
         float x = fk * 0.1 + 0.04 * sin(q.y * 8.0 + pulse * 3.0 + fk);
-        ten += smoothstep(0.025, 0.0, abs(q.x - x)) * smoothstep(0.3, -0.9, q.y) * step(q.y, 0.3);
+        ten += (1.0 - smoothstep(0.0, 0.025, abs(q.x - x))) * (1.0 - smoothstep(-0.9, 0.3, q.y)) * step(q.y, 0.3);
     }
     float a = dome * 0.35 + rim * 0.9 + ten * 0.35;
     return vec4(s.color.rgb, a * s.color.a);

@@ -52,6 +52,16 @@ object SmcPadProtocol {
     const val RGB_AT = 5
     /** Record 0's note in the factory map. */
     const val FIRST_NOTE = 4
+    /**
+     * In the global block: the bank the pad shows (0-7, 16 records each; PAD BANK, OCTAVE and TRANSPOSE move it) and its
+     * preset (0-7, SHIFT + a pad). Measured 2026-12-04 on the owner's pad: bank 2 = notes 36-51, 0 after OCTAVE down;
+     * the preset byte moved when the preset was switched. The pad lights a pad from that preset's and bank's record only.
+     */
+    const val GLOBAL_BANK = 6
+    const val GLOBAL_PRESET = 10
+    /** The factory PAD BANK pair: A = notes 36-51 (bank 2), B = 52-67 (bank 3). */
+    const val BANK_A = 2
+    const val BANK_B = 3
 
     const val SERVICE = "0000ae40-0000-1000-8000-00805f9b34fb"
     const val WRITE_CHAR = "0000ae41-0000-1000-8000-00805f9b34fb"
@@ -167,6 +177,22 @@ object SmcPadProtocol {
     fun padAddress(note: Int, profile: Int = 0): Int {
         require(note in FIRST_NOTE until FIRST_NOTE + PAD_RECORDS && profile in 0..7)
         return profile * PROFILE_BYTES + PADS_AT + (note - FIRST_NOTE) * PAD_BYTES + RGB_AT
+    }
+
+    /** The R address of pad [slot] (0-15, pad 1 first) in [bank] (0-7) of user [profile]: record bank × 16 + slot. */
+    fun bankPadAddress(bank: Int, slot: Int, profile: Int): Int {
+        require(bank in 0..7 && slot in 0..15)
+        return padAddress(FIRST_NOTE + bank * 16 + slot, profile)
+    }
+
+    /** The preset (0-7) and the bank (0-7) the pad shows, from its global block ([GLOBAL_PRESET], [GLOBAL_BANK]). */
+    data class Shown(val preset: Int, val bank: Int)
+
+    /** [global] (a read of region [REGION_GLOBAL]) as [Shown]; null when it is short or a byte is out of range. */
+    fun shown(global: ByteArray): Shown? {
+        val preset = (global.getOrNull(GLOBAL_PRESET) ?: return null).toInt() and 0xFF
+        val bank = (global.getOrNull(GLOBAL_BANK) ?: return null).toInt() and 0xFF
+        return if (preset in 0..7 && bank in 0..7) Shown(preset, bank) else null
     }
 
     // ---- USB: 7-bit SysEx ------------------------------------------------------------------------------

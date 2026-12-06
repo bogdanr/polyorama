@@ -36,8 +36,9 @@ import java.util.concurrent.TimeUnit
  *   never sent. The protocol's own evidence says a colour write is volatile (Save is a separate command), so the
  *   lights follow every change ([POLICY], the plan's decision DL3); [SmcPadPainter.Policy.ON_MODE] is there if that
  *   proves wrong.
- * - **Output:** 32 lights (bank A and bank B, the pad shows the bank it is on), only the changed ones, at most
- *   [PER_SECOND] a second ([SmcPadPainter]), our palette as LED RGB ([SmcPadColours]).
+ * - **Output:** the 16 lights the pad shows (bank A or B, in the preset and bank its global block names, polled), only
+ *   the changed ones, at most [PER_SECOND] a second ([SmcPadPainter]), our palette as LED RGB ([SmcPadColours]). A
+ *   preset or bank painted before keeps our colours on the pad: going back to it sends nothing.
  * - **Stops** when the device goes, or when its surface has nothing to show (then the pad's own colours, read in the
  *   handshake, are put back first).
  * - **Off in Settings** (unit setting `pad_lights`): the pad's own colours back, the poll stops, the link is let go and
@@ -310,7 +311,7 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
 
         private fun beginHandshake() {
             phase = Phase.HANDSHAKE; step = 0; waiting = null; tries = 0; answered = 0; handshakes++
-            config = SmcPadProtocol.Config(); address.fill(-1); originals.fill(-1)
+            config = SmcPadProtocol.Config(); address.fill(-1); originals.fill(-1); onPad.clear()
             btnNumber.fill(-1); btnNow.fill(-1); btnLit.fill(null)
             painter.forget(); parser.reset(); replies.clear()
             lastHeard = SystemClock.elapsedRealtime()
@@ -351,8 +352,17 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
             }
         }
 
+        /** The pad's global block as last polled (hex), and what it says the pad shows (null before the first read). */
+        var global = ""
+        private var shownNow: SmcPadProtocol.Shown? = null
+
         private fun onReply(r: SmcPadProtocol.Reply, now: Long) {
             val w = waiting
+            if (r.region == SmcPadProtocol.REGION_GLOBAL) {
+                val g = r.payload.joinToString(" ") { "%02X".format(it) }
+                if (g != global) { if (global.isNotEmpty()) AgentLog.add("pad lights: $key global $global -> $g"); global = g }
+                shownNow = SmcPadProtocol.shown(r.payload)
+            }
             if (phase == Phase.HANDSHAKE && w != null && r.answers(w)) {
                 if (r.region == SmcPadProtocol.REGION_CONFIG) { config.put(r); lastConfig = config }
                 answered++; step++; waiting = null; tries = 0
@@ -373,7 +383,7 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
                     gateBack = back
                     if (back == gateRgb && gateOk != false) {
                         gateResult = "passed"
-                        painter.sent(gateSlot, gateRgb)
+                        painter.sent(gateSlot, gateRgb); onPad[address[gateSlot]] = gateRgb
                         phase = Phase.RUNNING; retries = 0
                         AgentLog.add("pad lights: $key on (read back %06X at 0x%X)".format(back, address[gateSlot]))
                         // first light since the pad came on (a retry within [INTRO_AGAIN_MS] is the same power-on)
@@ -410,7 +420,7 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
         private fun afterHandshake(now: Long) {
             if (answered < 2) { fail("no_answer"); return }
             AgentLog.add("pad lights: $key handshake done ($answered of ${hs.size} answered, config ${config.filled} of ${SmcPadProtocol.CONFIG_LEN})")
-            locate()
+            followShown(first = true)
             lastKeep = now
             val d = device
             val want = d?.let { desired(this, it, now) }
@@ -422,9 +432,10 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
         /** Where each light's colour lives and what it was before us. */
         private fun locate() {
             val p = device?.profile ?: return
-            // the buttons: a record whose number is the profile's for that role (user profile 0, as the pads)
+            btnNumber.fill(-1); btnLit.fill(null)
+            // the buttons: a record whose number is the profile's for that role, in the preset the pad is on
             if (key.startsWith("ble:")) for ((i, role) in SmcPadButtons.ROLES.withIndex()) {
-                val at = i * SmcPadProtocol.BUTTON_BYTES
+                val at = preset * SmcPadProtocol.PROFILE_BYTES + i * SmcPadProtocol.BUTTON_BYTES
                 if (!config.has(at, SmcPadProtocol.BUTTON_BYTES)) continue
                 val num = config.bytes[at + SmcPadButtons.NUMBER_AT].toInt() and 0xFF
                 val e = p.elements.firstOrNull { it.role == role } ?: continue
@@ -435,13 +446,13 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
                 // ours left from before (the agent restarted with the pad on): the pad's own is the factory value
                 btnOriginal[i] = if (tail == num) SmcPadButtons.FACTORY else tail
             }
+            // the pads: the records of the bank the pad shows (A) and of PAD BANK's other one (B), in that preset; a
+            // record's place in its bank is the pad's (pad 1 first)
             for (e in p.pads) {
                 if (e.slot >= 16) continue
-                for (bank in 0..1) {
-                    val note = e.num(bank)
-                    if (note !in SmcPadProtocol.FIRST_NOTE until SmcPadProtocol.FIRST_NOTE + SmcPadProtocol.PAD_RECORDS) continue
+                for ((bank, idx) in listOf(0 to bankA, 1 to SmcPadProtocol.BANK_B)) {
                     val slot = bank * 16 + e.slot
-                    address[slot] = config.addressOf(note)
+                    address[slot] = SmcPadProtocol.bankPadAddress(idx, e.slot, preset)
                     originals[slot] = config.colourAt(address[slot]) ?: -1
                 }
             }
@@ -498,7 +509,7 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
                 want != null -> {
                     if (phase == Phase.RESTORING) { phase = Phase.RUNNING; publish() }
                     painter.policy = POLICY
-                    painter.want(want.first, want.second)
+                    painter.want(shownOnly(want.first, d), want.second)
                 }
             }
             send(now, d)
@@ -506,6 +517,49 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
         }
 
         private var lastWant = 0L
+
+        /**
+         * The preset, and the bank (0-7) bank A's lights are painted on. The pad lights a pad from the record of the preset
+         * and bank it shows, so on another preset, or after SHIFT + OCTAVE or TRANSPOSE (notes 4-19, 20-35 …), our colours
+         * on preset 1's 36-51 were not shown (owner 2026-12-04: "the nice colors that indicate how to use my pad, with that
+         * blue cross are not displayed anymore"; the pad was on another preset): follow it.
+         */
+        var preset = 0
+        var bankA = SmcPadProtocol.BANK_A
+
+        /** The preset and bank from the pad's global block ([SmcPadProtocol.shown]); paints them when they changed. */
+        private fun followShown(first: Boolean = false) {
+            val s = shownNow ?: run { if (first) locate(); return }
+            val pr = s.preset
+            val a = if (s.bank == SmcPadProtocol.BANK_B) bankA else s.bank
+            if (pr == preset && a == bankA && !first) return
+            val moved = pr != preset || a != bankA
+            preset = pr; bankA = a
+            locate()
+            if (first && !moved) return
+            painter.forget()
+            known()
+            paintFrom = SystemClock.elapsedRealtime(); paintWrites = writes
+            AgentLog.add("pad lights: $key painting preset ${pr + 1}, bank ${a + 1}")
+        }
+
+        /**
+         * The pad keeps each preset's and bank's colours until it is switched off, ours included: a preset or bank we
+         * painted before shows our colours again at once when the pad goes back to it (owner 2026-12-04). So after a
+         * switch only the lights whose record does not already hold the colour are sent: none on a return, the changed
+         * ones on a first visit (was: all 32 every time, 2-3 s over Bluetooth, the pad's battery for nothing).
+         */
+        private fun known() {
+            for (s in 0 until SmcPadPainter.SLOTS) {
+                val a = address[s]
+                if (a < 0) continue
+                val c = onPad[a] ?: originals[s]
+                if (c >= 0) painter.sent(s, c)
+            }
+        }
+
+        /** Colours we wrote since the handshake, by record address (the pad holds them until it is switched off). */
+        private val onPad = HashMap<Int, Int>()
 
         private fun buttonsBack() = (btnNumber.indices).all { btnNumber[it] < 0 || btnNow[it] == btnOriginal[it] }
 
@@ -524,7 +578,8 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
                 if (btnNumber[i] < 0) continue
                 val byte = if (want[i] == null) btnOriginal[i] else btnNumber[i]
                 if (btnNow[i] == byte) continue
-                if (!send(SmcPadProtocol.buttonFeedback(0, i, byte))) return false
+                if (!send(SmcPadProtocol.buttonFeedback(preset, i, byte))) return false
+                config.bytes[preset * SmcPadProtocol.PROFILE_BYTES + i * SmcPadProtocol.BUTTON_BYTES + SmcPadButtons.FEEDBACK_AT] = byte.toByte()
                 btnNow[i] = byte; btnLit[i] = null; btnWrites++
                 return true
             }
@@ -540,16 +595,38 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
         /** The changed lights, within the budget. */
         private fun send(now: Long, d: MidiHub.Device) {
             if (phase == Phase.IDLE || phase == Phase.GATE) return
+            if (phase == Phase.RUNNING) followShown()
             if (link.busy()) return
             if (buttons(now, d)) return
-            for (s in painter.take(now, d.bank)) {
+            for (s in painter.take(now, shownBank(d))) {
                 val a = address[s]
                 val rgb = painter.wanted(s)
                 if (a < 0 || rgb < 0) { painter.sent(s, rgb); continue }
                 if (!send(SmcPadProtocol.colour(a, rgb shr 16 and 0xFF, rgb shr 8 and 0xFF, rgb and 0xFF))) break
-                painter.sent(s, rgb); writes++
+                painter.sent(s, rgb); onPad[a] = rgb; writes++
+            }
+            if (paintFrom > 0 && painter.pending() == 0) {
+                AgentLog.add("pad lights: $key painted ${writes - paintWrites} in ${now - paintFrom} ms")
+                paintFrom = 0L
             }
         }
+
+        /** The bank the pad shows (its global block: 1 = PAD BANK's B), else the one it last played in. */
+        private fun shownBank(d: MidiHub.Device) =
+            shownNow?.let { if (it.bank == SmcPadProtocol.BANK_B) 1 else 0 } ?: d.bank
+
+        /**
+         * Only the 16 pads the pad shows are painted; the other bank's 16 wait until PAD BANK shows them (the poll sees
+         * it). Was: both, 32 writes a switch, half of them for pads nobody sees (owner 2026-12-04: "We have 16 pads").
+         */
+        private fun shownOnly(c: IntArray, d: MidiHub.Device): IntArray {
+            val from = shownBank(d) * 16
+            return IntArray(c.size) { if (it in from until from + 16) c[it] else -1 }
+        }
+
+        /** When a preset or bank switch started a repaint, and the writes count then: for the "painted" log line. */
+        private var paintFrom = 0L
+        private var paintWrites = 0L
 
         var lastInfo = 0L
 
@@ -574,7 +651,7 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
                 "handshake" to linkedMapOf("answered" to answered, "of" to hs.size, "config" to config.filled, "times" to handshakes),
                 "writes" to writes, "buttons" to SmcPadButtons.ROLES.indices.associate { SmcPadButtons.ROLES[it] to
                     when { btnNumber[it] < 0 -> "unknown"; btnNow[it] != btnNumber[it] -> "pad"; btnLit[it] == true -> "on"; else -> "off" } },
-                "button_writes" to btnWrites, "refused" to refused, "polls" to keeps, "pending" to painter.pending(), "bad" to parser.bad,
+                "button_writes" to btnWrites, "global" to global, "preset" to preset + 1, "bank_shown" to bankA + 1, "refused" to refused, "polls" to keeps, "pending" to painter.pending(), "bad" to parser.bad,
             ))
         }
     }
@@ -712,10 +789,13 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
         const val PROFILE = "smc-pad"
         /** DL3: colour writes are volatile (the editor's Save is a separate command), so every change is followed. */
         val POLICY = SmcPadPainter.Policy.FULL
+        /** Colour writes a second at most. Over Bluetooth the link itself carries only 10-15 a second (p1 2026-12-04:
+         *  32 in 2.2-3.4 s with 40 allowed), so a higher budget buys nothing. */
         const val PER_SECOND = 20
         const val TICK_MS = 50L
         const val WANT_MS = 100L
-        /** The editor's poll, about twice a second. */
+        /** The editor's poll, about twice a second; it also shows us a preset or bank switch. Kept at the editor's rate
+         *  (owner 2026-12-04: don't spend the pad's battery or the wall's CPU on a faster one). */
         const val KEEP_MS = 500L
         /** Nothing from the pad this long while lit: connect again. */
         const val LOST_MS = 10_000L

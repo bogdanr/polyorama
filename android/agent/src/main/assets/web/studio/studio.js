@@ -10,7 +10,7 @@ import { html, render, useEffect, useRef, useState, useMemo } from '../vendor/pr
 import { Workspace, blankPack } from './ws.js'
 import { examplesIndex, packFromExample, zip, readDropped } from './pack.js'
 import { GRADES, title } from './engine.js'
-import { runTurn } from './agent.js'
+import { runTurn, errorCount } from './agent.js'
 import { BRAINS, SERVICES, loadKeys, saveKeys, connected, activeBrain, reusableOnly, loadRoom, roomInfo, roomBrain } from './services.js'
 import { previewUrl } from './assets.js'
 import { WallView, RoomView, LiveView, useClock, fmtT } from './ui-stage.js'
@@ -174,6 +174,7 @@ let thumbWs = null
 
 const TOOL_WORDS = {
   write_file: a => `Writing ${a.name}`, edit_file: a => `Refining ${a.name}`, read_file: a => `Reading ${a.name}`, delete_file: a => `Removing ${a.name}`,
+  write_mood: a => `Writing the mood (${Object.keys(a.files || {}).join(', ') || 'files'})`, report: () => 'Looking at it on the walls',
   render_mood: () => 'Looking at the walls', check_mood: () => 'Asking the projector how fast it runs', set_knobs: () => 'Tuning the knobs',
   try_mood: () => 'Playing it on your walls', wall_photo: () => 'Taking a photo of the wall', list_examples: () => 'Browsing examples', read_example: a => `Studying the ${a.id} example`,
   polyhaven_search: a => `Searching Poly Haven for “${a.query}”`, polyhaven_get: a => `Downloading ${a.id}`,
@@ -214,14 +215,14 @@ function Chat({ ws, keys, items, setItems, history, setHistory, busy, setBusy, o
         if (k === 'delta') setItems(x => { const y = [...x], l = y[y.length - 1]; if (l?.kind === 'ai' && l.live) y[y.length - 1] = { ...l, text: d.text }; else y.push({ kind: 'ai', text: d.text, live: true }); return y })
         if (k === 'say') setItems(x => { const y = [...x], l = y[y.length - 1]; if (l?.kind === 'ai' && l.live) y[y.length - 1] = { kind: 'ai', text: d.text }; else y.push({ kind: 'ai', text: d.text }); return y })
         // The provider asked for a pause (its rate limit): say so once, with the latest wait, and carry on.
-        if (k === 'wait') setItems(x => [...x.filter(i => !i.waiting), { kind: 'note', waiting: true, text: `The assistant is busy (its rate limit). Trying again in ${d.seconds} s…` }])
+        if (k === 'wait') setItems(x => [...x.filter(i => !i.waiting), { kind: 'note', waiting: true, text: `${d.who || 'The assistant'} ${d.limit ? `allows ${d.limit}` : d.busy ? 'is busy' : 'asked for a pause'}. Trying again in ${d.seconds} s…` }])
         if (k === 'paused') setItems(x => [...x, { kind: 'note', text: `The assistant paused after ${d.steps} steps. What it made so far is kept: say “continue” to let it go on.` }])
         if (k === 'stopped') setItems(x => [...x.map(i => i.live ? { kind: 'ai', text: i.text } : i), { kind: 'note', text: 'Stopped. What was done so far is kept; the AI remembers it.' }])
         if (k === 'tool') setItems(x => [...x, { kind: 'step', name: d.name, text: (TOOL_WORDS[d.name] || (() => d.name))(d.input || {}), pending: true }])
         if (k === 'result') setItems(x => {
           const y = [...x]
           for (let i = y.length - 1; i >= 0; i--) if (y[i].kind === 'step' && y[i].name === d.name && y[i].pending) {
-            const errs = d.result?.errors?.length
+            const errs = errorCount(d.result?.errors)
             y[i] = { ...y[i], pending: false, bad: d.error || errs > 0 || d.result?.ok === false, note: d.error ? d.result.error : errs ? `${errs} error${errs > 1 ? 's' : ''} to fix` : d.result?.bench ? d.result.bench.verdict + ' · ' + (d.result.bench.verdict === 'refuse' && d.result.bench.fps === 0 ? 'too heavy to measure' : d.result.bench.mean_ms + ' ms') : '', image: d.images?.[0] }
             break
           }
@@ -552,7 +553,7 @@ function App({ ws, deep = {} }) {
         <button class="btn small hide-narrow" onClick=${download}>Download</button>
         ${ws.projector ? html`<button class="btn small primary" disabled=${!ws.result.ok} onClick=${install}>Install</button>` : null}` : null}
       <button class="btn small ghost" onClick=${() => setDrawer('connections')} title="Connections">
-        <span class=${'dot' + (activeBrain(keys) ? ' on' : '')}></span><span class="hide-narrow">Connections</span></button>
+        <span class=${'dot' + (activeBrain(keys) ? ' on' : '')}></span><span class="hide-narrow">${roomBrain() ? roomInfo().name : 'Connections'}</span></button>
       <div class="unit">${ws.projector ? html`<span class=${'dot' + (ws.needLogin ? ' warn' : ' on')}></span><span>${ws.needLogin ? 'sign in' : ws.info?.unit || 'projector'}</span>` : html`<span class="dot"></span><span>dev</span>`}</div>
     </header>
     ${ws.needLogin ? html`<div class="warnbar" style="position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:21">Sign in to the projector to try and install moods. <a class="btn small" href="/" target="_top">Open the web UI</a></div>` : null}

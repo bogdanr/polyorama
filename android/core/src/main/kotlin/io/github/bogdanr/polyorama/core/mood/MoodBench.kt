@@ -16,8 +16,20 @@ package io.github.bogdanr.polyorama.core.mood
  * numbers of the panel's 60 Hz refreshes: 24 would judder (`SceneView.fpsFor`).
  */
 object MoodBench {
-    /** Background sizes tried, best first (the share of the panel's width and height). */
-    val SCALES = floatArrayOf(0.5f, 0.35f, 0.25f)
+    /** Background sizes a mood may be given, best first (the share of the picture's width and height). */
+    val SCALES = floatArrayOf(1f, 0.7f, 0.5f, 0.35f, 0.25f)
+
+    /**
+     * The size measured first. A mood that keeps its frame rate at it "fits"; one with time to
+     * spare is then given a larger background, as large as still keeps that rate (owner
+     * 2026-12-06: "The half resolution is not good enough ... at 1080p the pixels are visible up
+     * close"). Half size was all a mood could have while the look's last pass took 15 ms of every
+     * frame; it takes 6 now (look.glsl), and that time goes to the picture.
+     */
+    const val BASE_SCALE = 0.5f
+
+    /** A larger size that reads over the budget by no more than this factor is measured a second time. */
+    const val AGAIN = 1.3
 
     /** No mood is slowed under this by the projector while it can be helped. */
     const val FLOOR_FPS = 20
@@ -60,7 +72,7 @@ object MoodBench {
     /**
      * [slow]: it plays under the floor (nothing smaller was left to try): to be simplified.
      * [poor]: its background is drawn very small: it plays, and looks soft.
-     * [tries]: every background size measured, with its mean frame time.
+     * [tries]: every background size measured, with its mean frame time, largest first.
      */
     class Choice(
         val verdict: Verdict, val scale: Float, val fps: Int, val meanMs: Double,
@@ -72,12 +84,18 @@ object MoodBench {
 
     /**
      * Chooses the background size and frame rate for a mood that asks for [want] frames a second.
-     * [scales]: the sizes that may be tried (one when the pack fixed its own, or has no background).
+     * [scales]: the sizes that may be tried, best first (one when the pack fixed its own, or has no background).
      * [measure]: the mean frame time at a size, or null for a runaway frame (nothing more is tried).
-     * It is called at most once per size, in order, and only as far as needed.
+     * It is called once per size (twice for a larger size that reads a little over: [AGAIN]), and only as far as needed: [BASE_SCALE] first; when that
+     * keeps the rate asked for, the larger sizes while they keep it too; when it does not, the smaller ones.
      */
     fun choose(want: Int, scales: List<Float>, hasBackground: Boolean = true, measure: (Float) -> Double?): Choice {
         require(scales.isNotEmpty())
+        val all = scales
+        // The size measured first, the larger ones (smallest first) and the ladder down from it.
+        val base = all.firstOrNull { it <= BASE_SCALE + 1e-4f } ?: all.last()
+        val larger = all.filter { it > base }.sorted()
+        @Suppress("NAME_SHADOWING") val scales = all.filter { it <= base }
         val floor = minOf(want, FLOOR_FPS)
         val tries = ArrayList<Pair<Float, Double>>()
         val known = HashMap<Float, Double>()
@@ -92,7 +110,7 @@ object MoodBench {
         }
         fun pct(s: Float) = (s * 100).toInt()
         fun at(s: Float, fps: Int, m: Double): Choice {
-            val first = s == scales[0] && fps == want
+            val first = s >= scales[0] && fps == want
             val poor = hasBackground && s <= POOR_SCALE && !first
             val slow = fps < floor
             val why = when {
@@ -101,7 +119,31 @@ object MoodBench {
                 poor -> "runs here at $fps fps, but only with the background at ${pct(s)} %, which looks soft. Simplify the shader to keep it sharp"
                 else -> "runs here with the background at ${pct(s)} % and $fps fps"
             }
-            return Choice(if (first) Verdict.OK else Verdict.LOWER, s, fps, m, slow, poor, why, tries)
+            return Choice(if (first) Verdict.OK else Verdict.LOWER, s, fps, m, slow, poor, why, tries.sortedByDescending { it.first })
+        }
+        // Time to spare at the first size: a larger background while the rate asked for is kept. Two
+        // sizes measured say what a larger one would cost (the part of a frame that grows with the
+        // picture, and the part that does not), so one that cannot fit is not drawn at all.
+        fun larger(m0: Double): Choice {
+            var best = base to m0
+            var before: Pair<Float, Double>? = null
+            for (s in larger) {
+                val b = before
+                if (b != null) {
+                    val perArea = maxOf(0.0, (best.second - b.second) / (best.first * best.first - b.first * b.first))
+                    if (best.second + perArea * (s * s - best.first * best.first) > budget(want) * 1.08) break
+                }
+                // Not through mean(): a frame too long at a larger size only means "not larger".
+                var m = measure(s) ?: break
+                // A little over: looked at once more, and the lower reading counts. The wall's own work shares
+                // the GPU, and now and then a reading is a quarter high (p1, 2026-12-06: the same mood at 70 %
+                // read 30.8, 30.8 and 38.3 ms): without this a mood would be given a softer picture by chance.
+                if (m > budget(want) && m <= budget(want) * AGAIN) m = minOf(m, measure(s) ?: m)
+                tries += s to m
+                if (m > budget(want)) break
+                before = best; best = s to m
+            }
+            return at(best.first, want, best.second)
         }
         // 1. A background that is still sharp, at the best rate it reaches: a smaller one before a slower one.
         val sharp = scales.filter { !hasBackground || it > POOR_SCALE }
@@ -109,7 +151,7 @@ object MoodBench {
         val wanted = rates(want)
         for (fps in wanted) for (s in sharp) {
             val m = mean(s) ?: return refuseRunaway(s, tries)
-            if (m <= budget(fps)) return at(s, fps, m)
+            if (m <= budget(fps)) return if (s == base && fps == want && larger.isNotEmpty()) larger(m) else at(s, fps, m)
         }
         // 2. A soft background rather than a slow picture.
         for (fps in wanted) for (s in soft) {

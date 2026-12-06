@@ -4,6 +4,7 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -113,11 +114,87 @@ class MoodShadersTest {
         assertEquals(0.005f * 0.98f, MoodShaders.lookCut(floatArrayOf(1f, 1f, 1f), floatArrayOf(1f, 1f, 1f), 1f, 1f, 0.005f), 1e-7f)
     }
 
+    /**
+     * The shader works out the saturation and the black level and reads the rest of the look from
+     * a table ([MoodShaders.lookLut]). Held here to the look's definition ([MoodShaders.lookColour])
+     * for every grade the engine ships, the exposures it names and some a pack could ask for, with
+     * and without bloom, on the colours the buffers can hold (8-bit sqrt(linear)), most of them dark.
+     */
+    @Test fun theLooksTableGivesTheLook() {
+        val grades = io.github.bogdanr.polyorama.core.mood.MiniJson.obj(File(engine, "grades.json").readText()).filterKeys { !it.startsWith("_") }
+        val rnd = java.util.Random(11)
+        var n = 0; var sum = 0.0; var worstDark = 0.0; var worstBlack = 0.0; var worstShare = 0.0
+        for ((name, v) in grades) {
+            val g = v as Map<*, *>
+            fun vec(k: String) = (g[k] as List<*>).map { (it as Double).toFloat() }.toFloatArray()
+            val shadow = vec("shadow"); val high = vec("high")
+            val sat = (g["sat"] as Double).toFloat(); val black = (g["black"] as Double).toFloat()
+            for (exposure in floatArrayOf(0.3f, 0.6f, 0.85f, 1f, 1.2f, 2f)) for (bloom in floatArrayOf(0f, 0.5f)) {
+                val max = MoodShaders.lookMax(sat, bloom)
+                val lut = MoodShaders.lookLut(shadow, high, exposure, black, max)
+                assertEquals(MoodShaders.LUT_N * MoodShaders.LUT_N * MoodShaders.LUT_N * 4, lut.size)
+                assertTrue(lut[0].toInt() == 0 && lut[1].toInt() == 0 && lut[2].toInt() == 0, "$name: the table's first entry is black")
+                repeat(3000) {
+                    val e = when (it % 4) {
+                        0, 1 -> IntArray(3) { rnd.nextInt(256) }
+                        2 -> rnd.nextInt(80).let { b -> IntArray(3) { (b + rnd.nextInt(25) - 12).coerceIn(0, 255) } }
+                        else -> IntArray(3) { rnd.nextInt(64) }
+                    }
+                    if (it % 9 == 0) e[rnd.nextInt(3)] = 0
+                    val c = DoubleArray(3) { q -> (e[q] / 255.0).let { x -> x * x } * (1 + bloom) }
+                    val exact = MoodShaders.lookColour(c, shadow, high, sat, exposure, black)
+                    val fast = MoodShaders.lookFast(c, lut, shadow, sat, exposure, black, max)
+                    val top = exact.max() * 255
+                    val err = (0..2).maxOf { q -> kotlin.math.abs(fast[q] - exact[q]) } * 255
+                    n++; sum += err
+                    // Black is black: a colour the look ends black comes out under half a step, which the panel rounds to 0.
+                    if (top == 0.0) worstBlack = maxOf(worstBlack, fast.max() * 255)
+                    // In the dark, where moods live and steps show: the same value to a few steps.
+                    if (top < 40) worstDark = maxOf(worstDark, err)
+                    // Anywhere: never off by more than a small share of the pixel's own brightness.
+                    worstShare = maxOf(worstShare, err / (top + 16))
+                }
+            }
+        }
+        val mean = sum / n
+        println("look table: $n colours, mean error ${"%.2f".format(mean)}/255, worst in the dark ${"%.1f".format(worstDark)}/255, worst where it should be black ${"%.2f".format(worstBlack)}/255, worst share ${"%.3f".format(worstShare)}")
+        assertTrue(n > 150_000)
+        assertTrue(mean < 1.0, "mean error $mean/255")
+        assertTrue(worstBlack < 0.5, "black came out $worstBlack/255")
+        assertTrue(worstDark < 5.0, "dark colours are off by up to $worstDark/255")
+        // (The most is the weak channel of a bright, saturated colour under a grade whose bright tint is far from its shadow tint.)
+        assertTrue(worstShare < 0.2, "a colour is off by ${"%.0f".format(worstShare * 100)} % of its brightness")
+        // What the shader is told: black per channel is the grade's over that channel's shadow tint and the exposure.
+        assertEquals(0.006f / (1.25f * 0.85f), MoodShaders.lookBlack(floatArrayOf(0.75f, 0.88f, 1.25f), 0.85f, 0.006f)[2], 1e-7f)
+        assertEquals(1.5f * 1.2f, MoodShaders.lookMax(1.2f, 0.5f), 1e-6f)
+        assertEquals(1f, MoodShaders.lookMax(0.75f, 0f), 1e-6f)
+        val at = MoodShaders.lookAt(2f, 32)
+        assertEquals(0.5f, at[0], 1e-7f); assertEquals(31f / 32f, at[1], 1e-7f); assertEquals(0.5f / 32f, at[2], 1e-7f)
+    }
+
     @Test fun customLookCompiles() {
         val look = sprites + "\nvec4 look(vec2 q, Sprite s) { float d = length(q); return vec4(s.color.rgb, smoothstep(1.0, 0.3, d)); }"
         val s = sh.source(MoodShaders.Pass.SPRITE, m, look)
         assertTrue("POLY_HAS_LOOK" in s.text)
         assertEquals("", compile(s.text, false))
+    }
+
+    /** A sprite that shows the background through it: `behind()` is there for a sprite's look(), and only there. */
+    @Test fun aSpriteCanShowWhatIsBehindIt() {
+        val drop = sprites + "\nvec4 look(vec2 q, Sprite s) { float d = length(q); return vec4(behind(-q * s.size * 1.6) * 1.3, 1.0 - smoothstep(0.9, 1.0, d)); }"
+        assertTrue(MoodLint.BEHIND.containsMatchIn(drop))
+        assertFalse(MoodLint.BEHIND.containsMatchIn(sprites))
+        assertEquals("", compile(sh.source(MoodShaders.Pass.SPRITE, m, drop).text, false))
+        assertEquals("", compile(sh.source(MoodShaders.Pass.VS_SPRITE, m, drop).text, true), "the vertex half has the pack's look() too, and still compiles")
+        val files = { sp: String, bg: Boolean -> buildMap<String, ByteArray> {
+            put("mood.json", """{"id": "t-drop", "engine": 1, "sprites": {"count": 8, "blend": "alpha"}}""".toByteArray())
+            put("sprites.glsl", sp.toByteArray())
+            if (bg) put("bg.glsl", "vec3 bg(vec2 uv, vec2 p, vec2 w, float t) { return vec3(0.1); }".toByteArray())
+        } }
+        // Nothing behind it: said before the projector is asked.
+        assertTrue(MoodLint.check(MoodPack(files(drop, false))).any { it.level == MoodIssue.Level.ERROR && "behind()" in it.message })
+        assertTrue(MoodLint.check(MoodPack(files(drop, true))).none { it.level == MoodIssue.Level.ERROR })
+        assertTrue(MoodLint.check(MoodPack(files(sprites, false))).none { "behind()" in it.message })
     }
 
     @Test fun errorsNameThePackLine() {

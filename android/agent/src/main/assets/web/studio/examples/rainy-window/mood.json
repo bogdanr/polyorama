@@ -1,14 +1,16 @@
 {
   "id": "rainy-window",
   "engine": 1,
-  "version": "1",
-  "name": {"en": "Rainy evening", "ro": "Seară ploioasă"},
-  "hint": {"en": "City lights blur behind a window; drops run down the glass"},
+  "version": "3",
+  "name": {"en": "Rain on the window", "ro": "Ploaie pe geam"},
+  "hint": {"en": "A city at night through wet glass: every drop is a small lens"},
   "row": "calm",
   "fps": 20,
   "settings": [
-    {"key": "rain", "label": {"en": "Rain", "ro": "Ploaie"}, "options": ["drizzle", "rain", "downpour"], "values": [60, 200, 500], "default": "rain"}
+    {"key": "rain", "label": {"en": "Rain", "ro": "Ploaie"}, "options": ["drizzle", "rain", "downpour"], "values": [0.5, 1.0, 1.7], "default": "rain"},
+    {"key": "city", "label": {"en": "City lights", "ro": "Luminile orașului"}, "options": ["few", "many"], "values": [0.38, 0.7], "default": "many"},
+    {"key": "mist", "label": {"en": "Glass", "ro": "Geam"}, "options": ["clear", "misted"], "values": [0.0, 1.0], "default": "misted"}
   ],
-  "look": {"grade": "moonlight", "bloom": 0.9, "exposure": "dim"},
-  "sprites": {"count": 500, "blend": "add"}
+  "look": {"grade": "neutral", "bloom": 0.55, "exposure": "normal"},
+  "sprites": {"count": 2400, "blend": "alpha"}
 }

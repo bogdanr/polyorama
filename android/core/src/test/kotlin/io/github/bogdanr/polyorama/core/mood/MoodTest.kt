@@ -118,6 +118,15 @@ class MoodTest {
         MoodRegistry.set(emptyList(), Catalog.reserved)
         assertNull(Scenes.byId("underwater"))
         assertEquals(before, Actions.revision)
+        // A mood's id may have a "-" (every example has one): the catalogue of actions takes it. It did not:
+        // the first one installed on the owner's home made GET /api/actions fail on every wall (2026-12-05).
+        val dashed = MoodManifest.parse(manifest.replace("\"underwater\"", "\"firefly-meadow\"")).first!!
+        MoodRegistry.set(listOf(MoodRegistry.Entry(dashed, "abc")), Catalog.reserved)
+        try {
+            assertNotNull(Actions.byId("scene.firefly-meadow"))
+            assertTrue(Actions.all.any { it.id == "scene.firefly-meadow" }, "the whole catalogue builds")
+            for (id in listOf("ab", "a-b", "night-sky-2", "x".repeat(32))) assertNotNull(Actions.sceneAction(dashed.sceneDef().copy(id = id)), id)
+        } finally { MoodRegistry.set(emptyList(), Catalog.reserved) }
     }
 
     @Test fun syncPlan() {

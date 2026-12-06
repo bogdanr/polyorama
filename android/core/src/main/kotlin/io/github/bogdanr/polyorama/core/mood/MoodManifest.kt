@@ -186,7 +186,7 @@ data class MoodSprites(val count: Int, val atlas: String?, val cols: Int, val ro
         fun parse(v: Any?, warn: (String) -> Unit): MoodSprites? {
             val o = v as? Map<*, *> ?: return null
             val n = (o["count"] as? Double)?.toInt() ?: 32
-            if (n > 512) warn("sprites.count $n: many overlapping sprites cost fill rate on the Mali-G31 (measured at install)")
+            // No word about a large count: what sprites cost is count x size^2, and the projector measures it.
             val grid = (o["grid"] as? List<*>)?.mapNotNull { (it as? Double)?.toInt() }
             val blend = (o["blend"] as? String ?: "add").lowercase()
             if (blend !in setOf("add", "alpha")) warn("sprites.blend: add or alpha")
