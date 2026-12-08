@@ -268,7 +268,6 @@ export const UI = {
   power_on: { icon: 'POWER', hint: 'web_power_on_hint' },
   pic_mode: { icon: 'SUN' },
   mirror: { icon: 'KEYSTONE' },
-  autofocus: { icon: 'IDENTIFY', title: 'pj_autofocus', hint: 'note_autofocus' },
   keystone_off: { icon: 'KEYSTONE' },
   light_edge: { icon: 'LAMP' },
   light_boost: { icon: 'LAMP' },
@@ -518,7 +517,6 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
       const d = defFor(r)
       if (d && excludeKeys.includes(d.key)) continue
       if (!d) continue
-      if (d.key === 'autofocus' && d.value == null) continue   // HY450 only
       if (d.key === 'wall') continue   // the number is identity, not placement: edit it in Room Setup, not here
       if (d.key === 'ntp_host') { out.push(html`<${NtpCard} d=${d} walls=${walls} onSet=${setShared} />`); continue }
       if (d.scope === 'inherit') {

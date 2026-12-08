@@ -969,6 +969,7 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 .art-sun .contentvisual,.detailvisual.art-sun { color:#ffcf86; background:radial-gradient(ellipse at 60% 20%,#69472a,transparent 65%),#211812; }
 .art-moon .contentvisual,.detailvisual.art-moon { color:#d1d7f3; background:radial-gradient(ellipse at 65% 0%,#424c70,transparent 65%),#121622; }
 .art-jungle .contentvisual,.detailvisual.art-jungle { color:#b3d8a2; background:radial-gradient(ellipse at 65% 0%,#3c5637,transparent 65%),#111e19; }
+.art-snowglobe .contentvisual,.detailvisual.art-snowglobe { color:#ffd9a0; background:radial-gradient(ellipse at 50% 20%,#4a3a26,transparent 62%),radial-gradient(ellipse at 20% 90%,#1d2a3c,transparent 70%),#0d1119; }
 .contentcopy { padding:17px 18px 10px; }
 .contentcopy h2 { font-size:18px; color:var(--text); text-transform:none; letter-spacing:-.02em; margin:0 0 6px; }
 .contentcopy p { margin:0; color:var(--dim); font-size:13px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }

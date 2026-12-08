@@ -1572,6 +1572,18 @@
     <string name="video_del_partly">Nu s-a șters de pe %1$s</string>
 
     <!-- Jungle (plan flora-jungle-night v3: photographic plants) -->
+    <string name="scene_snowglobe">Globul de zăpadă</string>
+    <string name="item_snowglobe_hint">Un sat românesc de iarnă într-un glob de zăpadă: lumini, colinde și sania lui Moș Crăciun</string>
+    <string name="set_snowglobe_occasion">Sărbătoare</string>
+    <string name="set_snowglobe_snow">Ninsoare</string>
+    <string name="set_snowglobe_moments">Spectacole</string>
+    <string name="opt_by_date">După dată</string>
+    <string name="opt_christmas">Crăciun</string>
+    <string name="opt_new_year">Anul Nou</string>
+    <string name="opt_snow_light">Ușoară</string>
+    <string name="opt_blizzard">Viscol</string>
+    <string name="opt_ambience">Doar ambianță</string>
+    <string name="opt_sound_full">Complet</string>
     <string name="scene_jungle">Jungla</string>
     <string name="item_jungle_hint">Plante tropicale fotografice în întuneric, mișcate de vânt</string>
     <string name="set_jungle_mix">Plante</string>
@@ -2320,7 +2332,6 @@
     <string name="relax_col_when">când</string>
     <string name="relax_col_min">minute</string>
     <!-- HY450 keystone off, projector position, focus (plan hy450-keystone-off-v1) -->
-    <string name="note_autofocus">Focalizarea automată proprie a proiectorului, după ce e mutat.</string>
     <string name="pj_title">Poziția proiectorului</string>
     <string name="pj_hint">Mută proiectorul până când imaginea umple peretele. Înclinarea și rotirea se actualizează pe loc.</string>
     <string name="pj_tilt">Înclinare</string>
@@ -2343,7 +2354,6 @@
     <string name="pj_focus">Focalizare</string>
     <string name="pj_focus_hint">Apasă pentru un pas, ține apăsat ca să continue. « » mută de zece ori mai mult.</string>
     <string name="pj_focus_end">Lentila a ajuns la capăt. Încearcă în sensul celălalt.</string>
-    <string name="pj_autofocus">Refocalizare după mutare</string>
     <string name="pj_position">Poziție</string>
     <string name="pj_picture">Imagine</string>
     <string name="pj_auto_align">Aliniere automată</string>
@@ -2374,9 +2384,8 @@
     <string name="pj_af_failed">Focalizarea automată nu s-a terminat: %1$s</string>
     <string name="pj_af_stop">Oprește</string>
     <string name="pj_af_p_start">Focalizare automată: pregătire…</string>
-    <string name="pj_af_p_search">Foarte neclar: caută mai departe… %1$s pași</string>
-    <string name="pj_af_p_walk">Tot mai clar: %1$s · %2$s pași</string>
-    <string name="pj_af_p_fine">Reglaj fin: cu %1$s mai clar · %2$s pași</string>
+    <string name="pj_af_p_sweep">Focalizare automată: caută punctul cel mai clar… cu %1$s mai clar</string>
+    <string name="pj_af_p_back">Focalizare automată: înapoi la punctul cel mai clar (cu %1$s mai clar)…</string>
     <string name="pj_af_last_ok">Ultima focalizare automată %1$s: cu %2$s mai clar</string>
     <string name="pj_af_last_same">Ultima focalizare automată %1$s: deja clar</string>
     <string name="pj_af_last_fail">Ultima focalizare automată %1$s nu s-a terminat: %2$s</string>

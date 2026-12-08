@@ -516,6 +516,20 @@ object Scenes {
     ), trip = io.github.bogdanr.polyorama.core.timemachine.TimeMachine.DESTINATION)
 
     /**
+     * "Snow Globe" / "Globul de zăpadă" (plan snow-globe v1): the room is inside a snow globe holding
+     * a Romanian winter village at night, one side of its square on every wall. Christmas and New
+     * Year are two occasions of the same village (`auto` follows the date). `snow` is how hard it
+     * snows, `moments` how often a spectacle plays (the lighting, Santa's sleigh, carolers, fireworks),
+     * `sound` the village's sound and its music (owner 2026-12-07: four options, no brightness).
+     */
+    val SNOWGLOBE = SceneDef("snowglobe", Section.AMBIENT, listOf(
+        Setting("occasion", io.github.bogdanr.polyorama.core.snowglobe.SnowGlobe.OCCASIONS, default = 0),
+        Setting("snow", io.github.bogdanr.polyorama.core.snowglobe.SnowGlobe.SNOWS, default = 0),
+        Setting("moments", io.github.bogdanr.polyorama.core.snowglobe.SnowGlobe.MOMENT_RATES, default = 0),
+        Setting("sound", io.github.bogdanr.polyorama.core.snowglobe.SnowGlobe.SOUNDS, default = 3),
+    ))
+
+    /**
      * Scenes drawn for ChromaDepth glasses: while one plays, the wall's settings strip is drawn for
      * the glasses too (owner 2026-12-04: "make the background of the overlay one color and the text
      * other colors which work and make the text 3D. White only looks doubled").
@@ -529,7 +543,7 @@ object Scenes {
     private val unlisted = listOf(VMS, STEREO, CHROMA)
 
     /** The scenes compiled into this APK. */
-    val builtIn = listOf(GHOSTS, CEMETERY, SUN, MOON, GALLERY, VIDEO, MUSIC, CONSTELLATION, JUNGLE, VARMINTS, TRAVELLERS, ARCHEOLOGY, SOLIDS, PRISM, TIMEMACHINE)
+    val builtIn = listOf(GHOSTS, CEMETERY, SUN, MOON, GALLERY, VIDEO, MUSIC, CONSTELLATION, JUNGLE, VARMINTS, TRAVELLERS, ARCHEOLOGY, SOLIDS, PRISM, TIMEMACHINE, SNOWGLOBE)
 
     /** Built-in scenes, then the installed moods (content packs v5): new ones appear everywhere by themselves. */
     val all: List<SceneDef> get() = builtIn + io.github.bogdanr.polyorama.core.mood.MoodRegistry.scenes()

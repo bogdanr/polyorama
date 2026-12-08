@@ -19,6 +19,9 @@ class SurfaceScenesTest {
         // The time machine (plan time-machine v1): the tunnel all round, each age's sky above and ground below.
         assertTrue(SurfaceScenes.shows("timemachine", Kind.CEILING))
         assertTrue(SurfaceScenes.shows("timemachine", Kind.FLOOR))
+        // The Snow Globe (owner 2026-12-08: ceiling and floor projectors for the holidays): the sky and the snow.
+        assertTrue(SurfaceScenes.shows("snowglobe", Kind.CEILING))
+        assertTrue(SurfaceScenes.shows("snowglobe", Kind.FLOOR))
         // No sun or moon underfoot.
         assertFalse(SurfaceScenes.shows("sun", Kind.FLOOR))
         assertFalse(SurfaceScenes.shows("moon", Kind.FLOOR))

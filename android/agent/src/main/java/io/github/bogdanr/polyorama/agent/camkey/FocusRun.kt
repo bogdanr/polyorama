@@ -2,33 +2,29 @@ package io.github.bogdanr.polyorama.agent.camkey
 
 import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.agent.AgentService
+import io.github.bogdanr.polyorama.agent.FocusGuard
 import io.github.bogdanr.polyorama.agent.FocusMotor
 import io.github.bogdanr.polyorama.agent.Json
-import io.github.bogdanr.polyorama.core.camkey.Combined
-import io.github.bogdanr.polyorama.core.camkey.FocusSearch
+import io.github.bogdanr.polyorama.core.camkey.FocusMeter
+import io.github.bogdanr.polyorama.core.camkey.FocusScan
 import io.github.bogdanr.polyorama.core.camkey.Patterns
-import io.github.bogdanr.polyorama.core.camkey.Sharpness
 
 /**
- * "Auto focus" (HY450): the projector camera measures sharpness after every move; the lens is moved by
- * measurement only, never by the motor's count (relative, reset at every reboot, and steps are lost at the
- * lens's ends: plan camera-keystone-focus, owner 2026-11-04 and 2026-12-04).
- *
- * The combined pattern stays on the wall; each reading is [Sharpness.gradient] of four averaged frames
- * minus a frame of black (plan focus-v1 FX2: no dot matching, so it reads a picture far out of focus too).
- * The search is [FocusSearch]: it reaches out until the picture changes, walks while it gets sharper and
- * closes in on the peak; it stops only when no step either way is sharper. Live state in [progress],
- * [stop] ends a run where it is.
+ * "Auto focus" (HY450, plan focus-v2 FX9): [Patterns.focus] on the wall, the lens swept while the camera streams
+ * and every frame read ([FocusMeter], [FocusScan]); the lens is placed by the picture only, never by the motor's
+ * count (relative, reset at every reboot, running on at the ends, steps lost going down: p3 2026-12-08).
+ * A run of 2026-12-08 00:00 with the old search took 506 s on p3; this one takes seconds (the motor does ~50
+ * steps a second, so a lens far out takes longer). Live state in [progress], [stop] ends a run where it is.
  */
 object FocusRun {
     @Volatile var running = false; private set
     @Volatile private var mem: Json.Obj? = null
     @Volatile private var cancel = false
-    /** While a run is on: phase, steps, start/now/best sharpness and the gain so far. */
+    /** While a run is on: phase, ms, start/now/best sharpness and the gain so far. */
     @Volatile var progress: Json.Obj? = null; private set
     private const val FILE = "autofocus_last.json"
-    /** Between single motor steps (the driver's own pace for a tap). */
-    private const val STEP_MS = 60L
+    /** The way back to the last good focus is tried first when the lens has moved at least this far since. */
+    private const val HINT_STEPS = 15
 
     fun result(svc: AgentService): Any? = mem ?: runCatching { java.io.File(svc.filesDir, FILE).takeIf { it.isFile }?.readText()?.let { Json.Raw(it) } }.getOrNull()
 
@@ -38,10 +34,7 @@ object FocusRun {
         else -> null
     }
 
-    /**
-     * Starts a run in the background (a long one takes minutes, longer than a relayed request waits: the
-     * 05:12 run on p3 came back to the web as a SocketTimeoutException). Null = started, else why not.
-     */
+    /** Starts a run in the background. Null = started, else why not. */
     fun start(svc: AgentService, who: String): String? {
         unavailable()?.let { return it }
         if (running) return "auto focus is already running"
@@ -49,7 +42,7 @@ object FocusRun {
         return null
     }
 
-    /** Ends a run at its next step or reading; false = none running. */
+    /** Ends a run at its next frame; false = none running. */
     fun stop(): Boolean { if (!running) return false; cancel = true; return true }
 
     fun run(svc: AgentService, who: String): Json.Obj {
@@ -59,68 +52,72 @@ object FocusRun {
             running = true; cancel = false
         }
         val t0 = System.currentTimeMillis()
-        var steps = 0
-        progress = Json.obj("phase" to "start", "steps" to 0)
+        progress = Json.obj("phase" to "start", "ms" to 0)
+        val drive = LensDrive()
+        val c0 = FocusMotor.count()
         try {
+            // The camera sees nothing on a dark wall: whoever asks for focus wants to see the picture anyway.
+            if (!svc.lamp.lit) AgentLog.add("auto focus: " + svc.lamp.on("auto focus by $who"))
             val (w, h) = PatternOverlay.panel(svc)
-            val pat = Combined(w, h)
-            val dark = PatternOverlay.bitmap(Patterns.solid(w, h, 0), w, h)
-            val comb = PatternOverlay.bitmap(pat.draw(), w, h)
-            // A held exposure keeps the readings comparable; a camera that refuses it (p3's 9876:abcd, 2026-12-04)
-            // still focuses, the gradient is divided by the level anyway.
-            ProjectorCamera.exposure(150)?.let { AgentLog.add("auto focus: exposure not held ($it), going on") }
-            PatternOverlay.show(svc, dark) ?: return done(svc, who, t0, Json.obj("error" to "overlay not allowed"))
+            ProjectorCamera.exposure(EXPOSURE)?.let { AgentLog.add("auto focus: exposure not held ($it), going on") }
+            PatternOverlay.show(svc, PatternOverlay.bitmap(Patterns.solid(w, h, 0), w, h)) ?: return done(svc, who, t0, Json.obj("error" to "overlay not allowed"))
             ProjectorCamera.flush()
-            val df = ProjectorCamera.grabSettled().getOrElse { return done(svc, who, t0, Json.obj("error" to it.message)) }
-            PatternOverlay.show(svc, comb)
+            val dark = ProjectorCamera.grabSettled().getOrElse { return done(svc, who, t0, Json.obj("error" to it.message)) }
+            PatternOverlay.show(svc, PatternOverlay.bitmap(Patterns.focus(w, h), w, h))
             ProjectorCamera.flush()
             ProjectorCamera.grabSettled().getOrElse { return done(svc, who, t0, Json.obj("error" to it.message)) }
-            fun measure(): Double? {
-                ProjectorCamera.flush()
-                // Four frames averaged: one frame's sharpness is noisy by a few %.
-                val f = ProjectorCamera.grab(2, 4).getOrNull() ?: return null
-                val d = FloatArray(f.luma.size) { val v = f.luma[it] - df.luma[it]; if (v > 0) v else 0f }
-                return Sharpness.gradient(d, f.w, f.h)
-            }
-            measure() ?: return done(svc, who, t0, Json.obj("error" to "the camera can't see the picture"))
-            val lens = object : FocusSearch.Lens {
-                override fun move(up: Boolean, n: Int): Int {
-                    val p0 = FocusMotor.position()
-                    var took = 0
-                    for (k in 0 until n) {
-                        if (cancel) break
-                        if (FocusMotor.focus(up, false) != null) break // END or a failure: the lens is as far as it goes
-                        took++; steps++
-                        Thread.sleep(STEP_MS)
-                    }
-                    // The HY450 driver flags no end: its count stops moving instead (it lags a little behind a write).
-                    if (took >= 4) {
-                        Thread.sleep(150)
-                        val p1 = FocusMotor.position()
-                        if (p0 != null && p1 != null) { val moved = Math.abs(p1 - p0); if (moved < took / 2) took = moved }
-                    }
-                    return took
+            val meter = FocusMeter(dark.w, dark.h, dark.luma)
+            val buf = FloatArray(dark.w * dark.h)
+            val readyMs = System.currentTimeMillis() - t0
+            val rig = object : FocusScan.Rig {
+                override fun move(up: Boolean, steps: Int, chunk: Int) = drive.go(up, steps, chunk)
+                // Frames taken while it stopped wait in the camera's queue: dropped, so the next one is new.
+                override fun halt() { drive.halt(); ProjectorCamera.flush() }
+                override fun finish() { drive.await(); ProjectorCamera.flush() }
+                override fun moving() = !drive.done
+                override fun refused() = drive.refused
+                override fun read(): FocusScan.Reading? {
+                    val f = ProjectorCamera.next(buf).getOrNull() ?: return null
+                    val (fine, coarse) = meter.read(f.luma) ?: return null
+                    return FocusScan.Reading(fine, coarse)
                 }
-                override fun sharpness() = measure()
+                override fun nowMs() = android.os.SystemClock.elapsedRealtime()
                 override fun cancelled() = cancel
             }
-            val r = FocusSearch(lens, onProgress = { p ->
-                progress = Json.obj("phase" to p.phase, "steps" to p.steps, "start" to r4(p.start), "now" to r4(p.now), "best" to r4(p.best),
-                    "gain_pct" to r1(if (p.start > 0) (p.now / p.start - 1) * 100 else 0.0), "ms" to System.currentTimeMillis() - t0)
-            }).run()
+            // The way back first: the lens moved this far (by the count) since the last good focus.
+            val hint = FocusGuard.fromGoodNow()
+            val firstUp = if (hint != null && Math.abs(hint) >= HINT_STEPS) hint < 0 else true
+            // Not moved since a good run, and as sharp as then: nothing to do (the common case: a check).
+            val known = lastBest(svc)?.takeIf { hint != null && Math.abs(hint) < HINT_STEPS }
+            val r = FocusScan(rig, firstUp, known) { p ->
+                progress = Json.obj("phase" to p.phase, "ms" to System.currentTimeMillis() - t0, "start" to r4(p.start), "now" to r4(p.now),
+                    "best" to r4(p.best), "gain_pct" to r1(if (p.start > 0) (p.best / p.start - 1) * 100 else 0.0))
+            }.run()
+            if (r.ok) FocusGuard.markGood()
             return done(svc, who, t0, Json.obj("ok" to r.ok, "error" to r.error,
                 "start" to r4(r.start), "best" to r4(r.best), "end" to r4(r.end),
-                "gain_pct" to r1(if (r.start > 0) (r.end / r.start - 1) * 100 else 0.0), "steps" to r.steps,
-                "trace" to r.trace.takeLast(120)))
+                "gain_pct" to r1(if (r.start > 0) (r.end / r.start - 1) * 100 else 0.0), "at_end" to r.atEnd,
+                "ready_ms" to readyMs, "scan_ms" to r.ms, "frames" to r.frames, "first" to if (firstUp) "up" else "down", "hint" to hint,
+                "count" to listOf(c0, FocusMotor.count()),
+                "trace" to r.trace.filterNot { FRAME.containsMatchIn(it) }, "frames_trace" to r.trace.filter { FRAME.containsMatchIn(it) }.takeLast(400)))
         } catch (e: Exception) {
-            return done(svc, who, t0, Json.obj("error" to "${e.javaClass.simpleName}: ${e.message}", "steps" to steps))
+            return done(svc, who, t0, Json.obj("error" to "${e.javaClass.simpleName}: ${e.message}"))
         } finally {
+            drive.halt()
             PatternOverlay.hide()
             progress = null
             running = false
         }
     }
 
+    private val FRAME = Regex("^[a-z] \\d")
+
+    /** The best sharpness of the last good run (same picture and exposure, so comparable), null = none. */
+    private fun lastBest(svc: AgentService): Double? = runCatching {
+        val o = org.json.JSONObject(Json.write(result(svc) ?: return null))
+        if (o.optBoolean("ok")) o.optDouble("best").takeIf { it > 0 && !it.isNaN() } else null
+    }.getOrNull()
+    private const val EXPOSURE = 150
     private fun r1(v: Double) = Math.round(v * 10) / 10.0
     private fun r4(v: Double) = Math.round(v * 10000) / 10000.0
 
@@ -130,7 +127,7 @@ object FocusRun {
         mem = out
         runCatching { java.io.File(svc.filesDir, FILE).writeText(Json.write(out)) }
         AgentLog.add("auto focus by $who: " + (o["error"]?.let { "failed: $it" } ?: "sharpness %s -> %s, ok".format(o["start"], o["end"])) +
-            " (${o["steps"] ?: 0} steps, ${ms / 1000} s)")
+            " (${"%.1f".format(ms / 1000.0)} s${if (o["at_end"] == true) ", sharpest at the end of travel" else ""})")
         return out
     }
 }

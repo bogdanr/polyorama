@@ -780,7 +780,9 @@ class RoomService(private val svc: AgentService) {
         // right wall); the ceiling and the floor look up and down from the same eye.
         val heroUnit = if (g.tiles.any { it.spot.surface == io.github.bogdanr.polyorama.core.room.Surface.FRONT }) null
             else mid?.let { m -> g.tiles.firstOrNull { t -> g.slice(t.spot.unitId)?.let { it.kind == Kind.WALL && it.index == m.index } == true }?.spot?.unitId }
-        val cabin = try { io.github.bogdanr.polyorama.core.room.Cabin.views(g, heroUnit)[me] } catch (e: Exception) { null }
+        // Which pictures show now (a projector off or away: the Snow Globe fits each wall to the ones that are on).
+        val on = g.tiles.map { it.spot.unitId }.filter { svc.store.online(it) }.toSet()
+        val cabin = try { io.github.bogdanr.polyorama.core.room.Cabin.views(g, heroUnit, on)[me] } catch (e: Exception) { null }
         return when (sl.kind) {
             Kind.CEILING -> {
                 // Its own world, as wide as its picture; the hero in the middle.

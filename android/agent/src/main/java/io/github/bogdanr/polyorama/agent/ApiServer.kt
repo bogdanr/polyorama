@@ -147,7 +147,8 @@ import kotlin.concurrent.thread
  *   GET  /api/projector                       tilt sensor + angles, keystone, focus (HY450) for the calibrate screens
  *   POST /api/focus?dir=up|down[&held=1][&coarse=1]  HY450: one focus motor step (held = the press-and-hold step, coarse = 10 of them); 409 while auto focus runs
  *   POST /api/focus/auto[?wait=1]              HY450 + camera: auto focus, in the background (wait=1: answers with the result)
- *   POST /api/focus/auto/stop                  ends a running auto focus where it is (GET /api/focus/auto: running, progress, last)
+ *   POST /api/focus/auto/stop                  ends a running auto focus where it is (GET /api/focus/auto: running, progress, last, moved, from_good)
+ *   POST /api/dev/focus/sweep?pattern=&dir=&steps=[&cycle=][&exposure=]  dev: the lens swept while the camera streams, every frame's sharpness (focus-v2 FX8)
  *   GET  /api/room                            where every projector points (room plan v7), resolved
  *   POST /api/room?op=place|move|rotate|unpin|swap|width|reset|restore&unit=&rev=[&surface=&row=&col=&new_row=1|dir=|rotation=|other=|width_cm=|bottom_cm=|room=]
  *                                             one edit (409 + the current room if rev is stale)
@@ -728,6 +729,18 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             p == "/api/flora" || p.startsWith("/api/flora/") -> svc.flora.handle(m, p).let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body)
             }
+            // A cue for every wall (plan snow-globe v1, SG8): what the pad and the Kinect do, from a script or the lab.
+            // kind = shake | sleigh | star | firework | sparkle; value = strength or azimuth (thousandths of a turn).
+            m == "POST" && p == "/api/snowglobe/cue" -> {
+                val cue = io.github.bogdanr.polyorama.core.snowglobe.SnowGlobe.Cue.of(q["kind"].orEmpty())
+                if (cue == null) Reply("400 Bad Request", Json.of("error" to "kind: shake, sleigh, star, firework or sparkle"))
+                else if (svc.cluster.view().state.scene != "snowglobe") Reply("409 Conflict", Json.of("error" to "the snow globe is not running"))
+                else Reply("200 OK", Json.of("ok" to io.github.bogdanr.polyorama.agent.scene.SnowGlobeInput.cue(cue, q["value"]?.toIntOrNull()?.coerceIn(0, 1000) ?: 0)))
+            }
+            // The Snow Globe's pictures (plan snow-globe v1, SG4).
+            p == "/api/snowglobe" || p.startsWith("/api/snowglobe/") -> svc.snowglobe.handle(m, p).let { o ->
+                Reply("${o.code} ${reason(o.code)}", o.body)
+            }
             // Art collections (art gallery plan).
             p == "/api/art" || p.startsWith("/api/art/") -> artHttp.handle(m, p, q, r.body).let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body, o.type)
@@ -856,6 +869,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 q["exposure"]?.toIntOrNull(), q["keep"] == "1")) + "\n")
             m == "POST" && p == "/api/dev/camera/measure" -> ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.CamDev.measure(svc,
                 (q["skip"]?.toIntOrNull() ?: 0).coerceIn(0, 30), (q["n"]?.toIntOrNull() ?: 1).coerceIn(1, 30), q["exposure"]?.toIntOrNull(), q["keep"] == "1")) + "\n")
+            m == "POST" && p == "/api/dev/focus/sweep" -> ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.FocusSweep.run(svc,
+                q["pattern"] ?: "combined", q["dir"] == "up", (q["steps"]?.toIntOrNull() ?: 200).coerceIn(1, 3000),
+                q["cycle"]?.toIntOrNull()?.coerceIn(1, 4), (q["exposure"]?.toIntOrNull() ?: 150).coerceIn(1, 2000), q["fast"]?.toIntOrNull()?.coerceIn(1, 4))) + "\n")
             m == "POST" && p == "/api/dev/room-light/camera" -> ok(Json.write(svc.roomLight.probeCamera()) + "\n")
             m == "POST" && p == "/api/dev/camera/kinect" -> ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.KinectRun.run(svc, q["exposure"]?.toIntOrNull())) + "\n")
             // Auto align (web, phone app, projector menu): measure, level by the room's lines, largest level picture.
@@ -869,7 +885,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "GET" && p == "/api/focus/auto" -> ok(Json.write(Json.obj("available" to (io.github.bogdanr.polyorama.agent.camkey.FocusRun.unavailable() == null),
                 "why_not" to io.github.bogdanr.polyorama.agent.camkey.FocusRun.unavailable(), "running" to io.github.bogdanr.polyorama.agent.camkey.FocusRun.running,
                 "progress" to io.github.bogdanr.polyorama.agent.camkey.FocusRun.progress,
-                "last" to io.github.bogdanr.polyorama.agent.camkey.FocusRun.result(svc))) + "\n")
+                "last" to io.github.bogdanr.polyorama.agent.camkey.FocusRun.result(svc),
+                // Lens moves nobody asked Polyorama for, and the steps since the last good focus (FocusGuard, focus-v2 FX7).
+                "moved" to FocusGuard.moved(), "from_good" to FocusGuard.fromGood)) + "\n")
             m == "POST" && p == "/api/focus/auto" -> if (q["wait"] == "1") ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.FocusRun.run(svc, caller ?: "web")) + "\n")
                 else io.github.bogdanr.polyorama.agent.camkey.FocusRun.start(svc, caller ?: "web")?.let { err("409 Conflict", it) } ?: ok("started" to true)
             m == "POST" && p == "/api/focus/auto/stop" -> ok("stopped" to io.github.bogdanr.polyorama.agent.camkey.FocusRun.stop())
@@ -3628,7 +3646,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         if (d.r18) return err("403 Forbidden", AdultGate.LOCKED)
         val params = ScenePrefs(svc).params(d).toMutableList()
         for ((k, v) in q) {
-            if (k in setOf("id", "seed", "token", "t", "w", "h", "lead", "wall", "walls", "surface", "bench", "unit")) continue
+            if (k in setOf("id", "seed", "token", "t", "w", "h", "lead", "wall", "walls", "surface", "bench", "unit", "cue", "cue_at", "cue_value")) continue
             if (d == Scenes.VMS && k in setOf("station", "note", "ms", "up", "voice", "accent", "play", "focus", "step", "rec", "motion")) continue
             if (d.dropped(k)) continue
             val i = d.index(k)
@@ -3642,6 +3660,11 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         // (always through VmsHost.demo: it also holds the place the frame is drawn for, so the wall's own picture is not disturbed)
         val vms = d == Scenes.VMS
         if (vms) io.github.bogdanr.polyorama.agent.vms.VmsHost.demo(q)
+        // A Snow Globe cue at scene second cue_at (what the pad or the Kinect would send): cue=shake&cue_at=20.
+        val pace = io.github.bogdanr.polyorama.core.snowglobe.SnowGlobe.Cue.of(q["cue"].orEmpty())?.let { c ->
+            io.github.bogdanr.polyorama.core.scene.PaceAnchor(((q["cue_at"]?.toDoubleOrNull() ?: 1.0).coerceAtLeast(0.001) * 1000).toLong(),
+                c.code.toLong(), q["cue_value"]?.toIntOrNull()?.coerceIn(0, 1000) ?: 0)
+        } ?: io.github.bogdanr.polyorama.core.scene.PaceAnchor()
         val bench = q["bench"]?.toIntOrNull()
         if (bench != null) {
             // bench=<frames>: time that many frames at 30 a second from t, at the wall's own size, the lamp on or off
@@ -3650,7 +3673,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 (q["walls"]?.toIntOrNull() ?: 1).coerceIn(1, 8).let { n -> (q["wall"]?.toIntOrNull() ?: 0).coerceIn(0, n - 1) },
                 (q["walls"]?.toIntOrNull() ?: 1).coerceIn(1, 8),
                 io.github.bogdanr.polyorama.core.room.Kind.values().firstOrNull { it.id == q["surface"] } ?: io.github.bogdanr.polyorama.core.room.Kind.WALL,
-                q["unit"])
+                q["unit"], pace)
             return b.fold({ ok(Json.write(it) + "\n") }, { err("422 Unprocessable Entity", it.message ?: "could not draw") })
         }
         val r = lab.sceneFrame(d, params, q["t"]?.toDoubleOrNull() ?: 10.0, q["seed"]?.toLongOrNull() ?: 7L,
@@ -3658,7 +3681,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             (q["walls"]?.toIntOrNull() ?: 1).coerceIn(1, 8).let { n -> (q["wall"]?.toIntOrNull() ?: 0).coerceIn(0, n - 1) },
             (q["walls"]?.toIntOrNull() ?: 1).coerceIn(1, 8),
             io.github.bogdanr.polyorama.core.room.Kind.values().firstOrNull { it.id == q["surface"] } ?: io.github.bogdanr.polyorama.core.room.Kind.WALL,
-            q["unit"])
+            q["unit"], pace)
         if (vms) io.github.bogdanr.polyorama.agent.vms.VmsHost.demoEnd()
         return r.fold({ Reply("200 OK", it, "image/png") }, { err("422 Unprocessable Entity", it.message ?: "could not draw") })
     }

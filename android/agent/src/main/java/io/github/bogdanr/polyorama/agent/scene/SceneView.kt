@@ -63,6 +63,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
         surfaceDark(s.darkSurface)
         fitSurface(s)
         SceneAudio.play(s) // the Cimitir's sound; anything else silences it
+        SnowGlobeInput.play(s) // the Snow Globe's pad and Kinect cues (only while it runs)
         io.github.bogdanr.polyorama.agent.mood.MoodSound.play(s) // a mood's sound loop
         if (visibility != VISIBLE) visibility = VISIBLE
         // An ambient scene runs for hours: Android's screen timeout (5 min here) must not end it.
@@ -146,6 +147,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
         snap = null
         surfaceDark(false)
         SceneAudio.stop()
+        SnowGlobeInput.stop()
         io.github.bogdanr.polyorama.agent.mood.MoodSound.play(null)
         keepScreenOn = false
         // Before the surface goes: the GL thread runs queued events ahead of losing it, so the
@@ -161,7 +163,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
         /** The bench's render scale (snappy plan v1, `POST /api/perf?action=scale&k=`); null = automatic. */
         @Volatile var forceScale: Double? = null
         /** Scenes drawn at 1280x720 on a bigger panel ([fitSurface]). */
-        private val SCALED_720 = setOf("cemetery", "jungle", "vms", "timemachine")
+        private val SCALED_720 = setOf("cemetery", "jungle", "vms", "timemachine", "snowglobe")
         /**
          * The bench keeps scenes drawing through a dark pause (`POST /api/perf?action=awake&on=1`):
          * GPU timing with the lamp off, nothing lit (the lamp and its black cover are untouched).
@@ -207,7 +209,9 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
             // Prism: beads turning in depth; at 30 their turn steps visibly.
             "prism" to 60,
             // The time machine: the tunnel and the counter move fast; 30 throughout.
-            "timemachine" to 30)
+            "timemachine" to 30,
+            // Snow Globe: snow falls everywhere all the time; every motion is designed for 30 (plan snow-globe v1).
+            "snowglobe" to 30)
         const val HOT_C = 82
         const val BEHIND_ENTITY_FPS = 2
         const val THERMAL_EVERY_NS = 5_000_000_000L
@@ -230,6 +234,7 @@ internal fun labSceneDraw(ctx: Context, id: String): SceneDraw? = when (id) {
     "chroma" -> ChromaDraw(ctx)
     "prism" -> PrismDraw()
     "timemachine" -> TimeMachineDraw(ctx)
+    "snowglobe" -> io.github.bogdanr.polyorama.agent.scene.snowglobe.SnowGlobeDraw(ctx)
     else -> null
 }
 
@@ -248,6 +253,7 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         "chroma" to ChromaDraw(ctx),
         "prism" to PrismDraw(),
         "timemachine" to TimeMachineDraw(ctx),
+        "snowglobe" to io.github.bogdanr.polyorama.agent.scene.snowglobe.SnowGlobeDraw(ctx),
     ) + io.github.bogdanr.polyorama.agent.adult.AdultDraw().let { a -> mapOf("embers" to a, "skin" to a, "crescendo" to a) } +
         io.github.bogdanr.polyorama.agent.video.VideoDraw(ctx).let { v -> mapOf("video" to v) }
     /** Every installed mood and Studio draft (content packs v5): one renderer for all of them. */

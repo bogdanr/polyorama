@@ -109,14 +109,50 @@ object FocusMotor {
         return write(if (up) (if (held) UP_713_HELD else UP_713) else (if (held) DOWN_713_HELD else DOWN_713))
     }
 
-    private fun write(v: Int): String? =
-        try { File(NODE).writeText(v.toString()); null } catch (e: Exception) { "focus motor: ${e.message}" }
+    /** The driver's own count (400 at boot; it goes on counting where the lens has stopped, p3 2026-12-08). */
+    fun count(): Int? = Sys.read(NODE).split('.').getOrNull(1)?.trim()?.toIntOrNull()
+
+    /** Most steps one write takes on the HY450 (a bigger number is cut to it; p3 2026-12-08). */
+    const val CHUNK = 18
+
+    /**
+     * Starts [n] (1..[CHUNK]) counted steps in one write and returns at once: the driver steps at its own pace
+     * (~18 ms a step at its defaults) and drops a write that comes while it moves (plan focus-v2 FX8). HY450 only.
+     */
+    @Synchronized
+    fun start(up: Boolean, n: Int): String? =
+        if (!Sys.H726) "not an HY450" else write(((if (up) 8 else 9) shl 8) or n.coerceIn(1, CHUNK))
+
+    /** The driver's pace: `motor_cycle` (2 at boot = ~18 ms a step, 1 = ~8 ms; p3 2026-12-08). Root to change. */
+    private const val CYCLE = "/sys/devices/platform/motor_ctr/motor_cycle"
+    fun cycle(): Int? = Sys.read(CYCLE).trim().toIntOrNull()
+    /** Writable by the agent itself after one chmod as root (a su call costs ~100 ms: too long mid-move). */
+    fun cycleWritable(): Boolean {
+        val f = File(CYCLE)
+        if (!f.canWrite()) Sys.exec(Sys.SU, "-c", "chmod 666 $CYCLE")
+        return f.canWrite()
+    }
+    fun setCycle(v: Int): Boolean {
+        if (cycle() == v) return true
+        val f = File(CYCLE)
+        cycleWritable()
+        return (runCatching { f.writeText(v.toString()) }.isSuccess || Sys.exec(Sys.SU, "-c", "echo $v > $CYCLE").ok) && cycle() == v
+    }
+
+    /** When Polyorama last wrote to the motor ([android.os.SystemClock.elapsedRealtime]): [FocusGuard] tells its moves from others'. */
+    @Volatile var lastWriteMs = 0L; private set
+
+    private fun write(v: Int): String? {
+        lastWriteMs = android.os.SystemClock.elapsedRealtime()
+        return try { File(NODE).writeText(v.toString()); null } catch (e: Exception) { "focus motor: ${e.message}" }
+    }
 
     /**
      * [k] uncounted steps (`motor_ctrl_no_limit`: 1 = up, 2 = down; the write returns when the step is
      * done). The node is open to everyone on the H713 and root-only on the HY450: there through su (Magisk).
      */
     private fun noLimit(up: Boolean, k: Int): String? = try {
+        lastWriteMs = android.os.SystemClock.elapsedRealtime() + k * 150L
         val node = File(NODE + "_no_limit")
         val v = if (up) "1" else "2"
         if (node.canWrite()) { repeat(k) { node.writeText(v) }; null } else {

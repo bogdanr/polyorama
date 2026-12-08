@@ -81,7 +81,7 @@ class NavTest {
     @Test
     fun theBarShowsOnlyMoodsWithItemsThenApps() {
         assertEquals(listOf(calm, discover, create, play, party, apps), layout.shown)
-        assertEquals(listOf("travellers", "ghosts", "cemetery", "gallery", "jungle", "varmints", "relax"), layout.rows[calm])
+        assertEquals(listOf("travellers", "snowglobe", "ghosts", "cemetery", "gallery", "jungle", "varmints", "relax"), layout.rows[calm])
         assertEquals("system", layout.rows[apps].last())
         assertEquals(calm to 0, home.page to home.focusOn(calm))
         assertTrue(home.menu); assertFalse(home.bar)
@@ -109,12 +109,12 @@ class NavTest {
 
     @Test
     fun leftRightPastTheEndOfARowGoOnToTheNextMood() {
-        val lastCalm = press(press(press(press(press(press(home, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state
-        assertEquals(6, lastCalm.focusOn(calm)) // Unwind
+        val lastCalm = press(press(press(press(press(press(press(home, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state
+        assertEquals(7, lastCalm.focusOn(calm)) // Unwind
         val s = press(lastCalm, Key.RIGHT).state
         assertEquals(Triple(discover, 0, false), Triple(s.page, s.focusOn(discover), s.bar))
         val back = press(s, Key.LEFT).state
-        assertEquals(calm to 6, back.page to back.focusOn(calm))
+        assertEquals(calm to 7, back.page to back.focusOn(calm))
         assertFalse(press(home, Key.LEFT).changed) // the very first item: nothing before it
         // Discover's last item (Muse Live, after Sun, Moon, Archaeology, Anaglyph, Prism, the entity) goes on into Play (Pong, Stick Fight, Light painting), Play's into Party, Party's into Apps; Apps' last item (System) stops.
         val lastDiscover = UiState(page = discover, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[discover] = 6 }, menu = true).sanitized(layout)
@@ -221,7 +221,7 @@ class NavTest {
         // The phone's / web UI's next and previous: the carousel, round the whole catalogue, never Apps.
         fun next(id: String, d: Int = 1) = Nav.quietStep(
             UiState(overlay = Overlay.SCENE, scene = id, menu = false).sanitized(layout), layout, d)
-        assertEquals("ghosts", Nav.quietStep(amb, layout, 1))
+        assertEquals("snowglobe", Nav.quietStep(amb, layout, 1))
         assertEquals("constellation", Nav.quietStep(amb, layout, -1))
         // Past the end of a mood: the next mood's first item.
         assertEquals("gallery", next("cemetery"))
@@ -291,7 +291,7 @@ class NavTest {
 
     @Test
     fun itemsThatCantRunAreSkippedWhileRunning() {
-        val l = layout(off = setOf("ghosts"))
+        val l = layout(off = setOf("snowglobe", "ghosts"))
         val amb = Nav.idle(UiState().sanitized(l), 0)
         assertEquals("cemetery", Nav.quietStep(amb, l, 1))
     }

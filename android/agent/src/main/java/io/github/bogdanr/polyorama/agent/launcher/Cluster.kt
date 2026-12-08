@@ -228,6 +228,10 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
 
     fun stopScene() = exec { node.stopScene() }
 
+    /** A cue for the running scene, now on the show clock, on every wall (the Snow Globe, plan snow-globe v1 SG8). */
+    fun sceneCue(sceneId: String, kind: Long, value: Int) =
+        exec { node.sceneCue(sceneId, io.github.bogdanr.polyorama.core.scene.PaceAnchor(showMs(), kind, value)) }
+
     // ---- Silent commands (phone-remote plan v2, S1.2) -------------------------------------------
     // The phone and the web UI change the room without opening the menu on any wall.
 

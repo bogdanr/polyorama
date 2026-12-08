@@ -128,6 +128,10 @@ class RemoteNode(
     fun startScene(def: SceneDef, params: List<Int>, seed: Long, nowMs: Long): Out =
         write(Nav.startScene(if (isActive(nowMs)) mine() else state, wall, def, params, seed, nowMs))
 
+    /** A cue for the running scene (see [Nav.sceneCue]); no-op if [sceneId] is not what runs. */
+    fun sceneCue(sceneId: String, cue: io.github.bogdanr.polyorama.core.scene.PaceAnchor): Out =
+        if (state.scene == sceneId && state.overlay == Overlay.SCENE) write(Nav.sceneCue(state, wall, sceneId, cue)) else Out()
+
     /** Change the running scene's settings; no-op if [def] is not the scene in the state. */
     fun setSceneParams(def: SceneDef, params: List<Int>, nowMs: Long): Out =
         if (state.scene == def.id) write(Nav.sceneParams(state, wall, def, params, nowMs)) else Out()

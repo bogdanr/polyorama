@@ -442,6 +442,13 @@ object Nav {
         )
     }
 
+    /**
+     * A cue for the running scene [sceneId] (the Snow Globe, plan snow-globe v1 SG8: someone shook the pad, jumped...):
+     * it rides in [UiState.pace], stamped with the shared show ms it happened, so every wall plays it at once.
+     */
+    fun sceneCue(s: UiState, writer: Int, sceneId: String, cue: PaceAnchor): UiState =
+        if (s.overlay != Overlay.SCENE || s.scene != sceneId) s else s.copy(rev = s.rev + 1, writer = writer, pace = cue)
+
     /** New settings for the running scene (web UI / API). */
     fun sceneParams(s: UiState, writer: Int, def: SceneDef, params: List<Int>, nowMs: Long) =
         paced(s, def, params, nowMs).copy(rev = s.rev + 1, writer = writer)

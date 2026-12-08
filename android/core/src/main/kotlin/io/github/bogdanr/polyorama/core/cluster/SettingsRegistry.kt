@@ -393,9 +393,6 @@ object SettingsRegistry {
         // Not a row of its own (owner 2026-11-27): the Keystone screen's "Automatic" sets it. Kept for HA and the API.
         SettingDef("auto_keystone", U, SettingDef.Type.BOOL, "geometry", note = "note_auto_keystone",
             category = P, section = Section.POSITION, order = 20, hidden = true),
-        // HY450 only (keystone-off plan v1): the camera refocuses after a move. No value elsewhere.
-        SettingDef("autofocus", U, SettingDef.Type.BOOL, "geometry", note = "note_autofocus",
-            category = P, section = Section.POSITION, order = 25),
         // Room plan v7 (T5): the tilt sensor places this projector in the room (wall/ceiling/floor,
         // horizontal/vertical). Off = only what the user chose counts.
         SettingDef("room_detect", U, SettingDef.Type.BOOL, "geometry", "true", note = "note_room_detect",
@@ -569,7 +566,7 @@ object SettingsRegistry {
         "pic_mode" to "Picture mode", "volume" to "Volume", "volume_trim" to "Volume trim", "brightness" to "Brightness", "contrast" to "Contrast",
         "saturation" to "Saturation", "hue" to "Hue", "sharpness" to "Sharpness",
         "color_temp" to "Colour temperature", "gain_red" to "Red", "gain_green" to "Green", "gain_blue" to "Blue", "mirror" to "Orientation",
-        "auto_keystone" to "Auto keystone", "autofocus" to "Autofocus", "room_detect" to "Place from sensor",
+        "auto_keystone" to "Auto keystone", "room_detect" to "Place from sensor",
         "alarm_warn_c" to "Warn above", "alarm_crit_c" to "Critical above",
         // Cameras
         "kinect_enabled" to "Kinect", "kinect_presence" to "Presence",

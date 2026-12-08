@@ -63,6 +63,7 @@ object SceneAudio {
             "cemetery" -> true
             "ghosts" -> def.option(s.params, "passes") != "never"
             "timemachine" -> true
+            "snowglobe" -> true
             else -> false
         }
     }
@@ -103,6 +104,29 @@ object SceneAudio {
     fun stop() { snap = null }
 
     private fun r1(x: Double) = Math.round(x * 10) / 10.0
+
+    /** The Snow Globe's mix for scene time [tS] on this wall. */
+    private fun globeMix(s: SceneSnap, tS: Double): io.github.bogdanr.polyorama.core.snowglobe.SnowGlobeSynth.Mix {
+        val g = io.github.bogdanr.polyorama.core.snowglobe.SnowGlobe
+        val def = s.def!!
+        val tz = java.util.TimeZone.getDefault()
+        val epochMs = s.t0Ms + (tS * 1000).toLong()
+        val occ = g.occasion(def.option(s.params, "occasion"), epochMs, tz)
+        val snow = idx(s, "snow").coerceIn(0, 1)
+        val yaw = s.cabin?.takeIf { it.pitch == 0 }?.yaw ?: io.github.bogdanr.polyorama.core.snowglobe.GlobeLayout.yaw(
+            io.github.bogdanr.polyorama.core.snowglobe.GlobeLayout.ringSide(s.strip))
+        val since = g.sinceNewYearS(epochMs, tz).let { if (it > 60 * 86400.0) -g.toNewYearS(epochMs, tz) else it }
+        // What someone asked for (the pad, the Kinect, SG8); a shaken globe whirls the wind up like a flurry.
+        val cue = g.cued(s.pace, s.t0Ms, tS)
+        var flurry = g.flurry(s.seed, snow, tS, s.x0 + s.span / 2, maxOf(s.total, 1.0))
+        if (cue?.cue == io.github.bogdanr.polyorama.core.snowglobe.SnowGlobe.Cue.SHAKE) {
+            val d = cue.p * cue.cue.durS
+            flurry = maxOf(flurry, (cue.value / 1000.0).coerceIn(0.3, 1.0) * (1 - kotlin.math.exp(-d * 5.0)) * kotlin.math.exp(-d / 2.5))
+        }
+        return io.github.bogdanr.polyorama.core.snowglobe.SnowGlobeSynth.Mix(
+            s.seed, occ, idx(s, "sound").coerceIn(0, 3), snow, yaw, flurry,
+            epochMs, tz.getOffset(epochMs).toLong(), idx(s, "moments").coerceIn(0, 1), since, cue)
+    }
 
     fun stats(): List<Pair<String, Any?>> = listOf(
         "state" to state,
@@ -158,6 +182,8 @@ object SceneAudio {
             var ghosts: GhostAudio? = null
             // The time machine (plan time-machine v1): its own synth, on the same clock and track.
             var machine: io.github.bogdanr.polyorama.core.timemachine.TimeMachineSynth? = null
+            // The Snow Globe (plan snow-globe v1, SG6): its own synth, on the same clock and track.
+            var globe: io.github.bogdanr.polyorama.core.snowglobe.SnowGlobeSynth? = null
             var key = ""
             var last: SceneSnap? = null
             var pos = 0L
@@ -176,7 +202,7 @@ object SceneAudio {
                 val playing = s != null && awake
                 if (s != null) last = s
                 val cur = last ?: break
-                if (s != null && !awake && (machine?.silent ?: ghosts?.silent ?: synth?.silent ?: true)) {
+                if (s != null && !awake && (globe?.silent ?: machine?.silent ?: ghosts?.silent ?: synth?.silent ?: true)) {
                     // Standby: faded out; park the track (no CPU, the output may sleep) until the
                     // screen comes back, then resync to the show clock.
                     if (state != "standby") {
@@ -204,10 +230,12 @@ object SceneAudio {
                 latencyMs = queued * 1000.0 / RATE
                 val target = showS(cur) + queued.toDouble() / RATE
                 val isMachine = cur.def?.id == "timemachine"
-                if (k != key || (if (isMachine) machine == null else if (isGhosts) ghosts == null else synth == null)) {
-                    if (isMachine) { machine = machine ?: io.github.bogdanr.polyorama.core.timemachine.TimeMachineSynth(RATE); ghosts = null; synth = null }
-                    else if (isGhosts) { ghosts = ghostAudio; synth = null; machine = null }
-                    else { synth = CemeterySynth(Cemetery.layout(cur.seed), cur.wall); ghosts = null; machine = null }
+                val isGlobe = cur.def?.id == "snowglobe"
+                if (k != key || (if (isGlobe) globe == null else if (isMachine) machine == null else if (isGhosts) ghosts == null else synth == null)) {
+                    if (isGlobe) { globe = globe ?: io.github.bogdanr.polyorama.core.snowglobe.SnowGlobeSynth(RATE); machine = null; ghosts = null; synth = null }
+                    else if (isMachine) { machine = machine ?: io.github.bogdanr.polyorama.core.timemachine.TimeMachineSynth(RATE); ghosts = null; synth = null; globe = null }
+                    else if (isGhosts) { ghosts = ghostAudio; synth = null; machine = null; globe = null }
+                    else { synth = CemeterySynth(Cemetery.layout(cur.seed), cur.wall); ghosts = null; machine = null; globe = null }
                     key = k
                     pos = (target * RATE).roundToLong(); err = 0.0; resyncs++
                 } else {
@@ -226,7 +254,13 @@ object SceneAudio {
                 val g = ghosts
                 val c = synth
                 val tm = machine
-                if (tm != null) {
+                val sg = globe
+                if (sg != null) {
+                    val tS = pos.toDouble() / RATE
+                    sg.render(buf, BLOCK, pos, globeMix(cur, tS), playing && cur.surface == io.github.bogdanr.polyorama.core.room.Kind.WALL)
+                    voices = sg.voices
+                    rms = sg.rms(buf, BLOCK)
+                } else if (tm != null) {
                     val def = cur.def!!
                     val trip = io.github.bogdanr.polyorama.core.timemachine.TimeMachine.trip(def, cur.params, cur.t0Ms, cur.pace)
                     if (playing) TimeMachineVoice.feed(tm, cur, trip, pos.toDouble() / RATE, RATE)
@@ -279,7 +313,7 @@ object SceneAudio {
                     underruns = track.underrunCount
                     busyNs = 0; spanStart = now
                 }
-                if (!playing && (machine?.silent ?: ghosts?.silent ?: synth?.silent ?: true)) {
+                if (!playing && (globe?.silent ?: machine?.silent ?: ghosts?.silent ?: synth?.silent ?: true)) {
                     synchronized(lock) {
                         if (snap == null) { thread = null; state = "off"; return }
                     }

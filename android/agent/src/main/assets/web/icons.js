@@ -52,6 +52,7 @@ export const ICONS = {
   // The entity (same as the launcher's ENTITY): an open ring and a droplet at its opening.
   ENTITY: '<path d="M77.7 34A32 32 0 1 1 50 18"/><circle cx="70" cy="15.4" r="5"/>',
   // ChromaDepth (same as the launcher's PRISM): a beam into a prism, fanning out.
+  SNOWFLAKE: '<path d="M50.0 50.0L50.0 8.0M50.0 30.0L40.8 20.8M50.0 30.0L59.2 20.8M50.0 18.0L44.3 12.3M50.0 18.0L55.7 12.3M50.0 50.0L86.4 29.0M67.3 40.0L70.7 27.4M67.3 40.0L79.9 43.4M77.7 34.0L79.8 26.3M77.7 34.0L85.4 36.1M50.0 50.0L86.4 71.0M67.3 60.0L79.9 56.6M67.3 60.0L70.7 72.6M77.7 66.0L85.4 63.9M77.7 66.0L79.8 73.7M50.0 50.0L50.0 92.0M50.0 70.0L59.2 79.2M50.0 70.0L40.8 79.2M50.0 82.0L55.7 87.7M50.0 82.0L44.3 87.7M50.0 50.0L13.6 71.0M32.7 60.0L29.3 72.6M32.7 60.0L20.1 56.6M22.3 66.0L20.2 73.7M22.3 66.0L14.6 63.9M50.0 50.0L13.6 29.0M32.7 40.0L20.1 43.4M32.7 40.0L29.3 27.4M22.3 34.0L14.6 36.1M22.3 34.0L20.2 26.3"/>',
   PRISM: '<path d="M42 20L72 76H12ZM4 58L27 48L59 52M59 52L96 30M59 52L96 52M59 52L96 74"/>',
   // Anaglyph (same as the launcher's ANAGLYPH): a pair of 3D glasses, the left lens hatched.
   ANAGLYPH: '<rect x="10" y="36" width="34" height="28" rx="10"/><rect x="56" y="36" width="34" height="28" rx="10"/><path d="M44 46Q50 38 56 46M10 42L4 30M90 42L96 30M18 58L34 42M26 60L38 48"/>',

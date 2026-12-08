@@ -183,6 +183,10 @@ class AgentService : Service() {
     lateinit var flora: io.github.bogdanr.polyorama.agent.scene.flora.FloraStore
         private set
     val floraOrNull get() = if (::flora.isInitialized) flora else null
+    /** The Snow Globe's pictures on this unit (plan snow-globe v1, SG4). */
+    lateinit var snowglobe: io.github.bogdanr.polyorama.agent.scene.snowglobe.SnowGlobeStore
+        private set
+    val snowglobeOrNull get() = if (::snowglobe.isInitialized) snowglobe else null
     /** The room speakers (room sound plan). */
     val instrumentPreviews by lazy { io.github.bogdanr.polyorama.agent.instrument.InstrumentPreviews(this) }
     private val instrumentLazy = lazy { io.github.bogdanr.polyorama.agent.instrument.InstrumentHub(this) }
@@ -458,6 +462,7 @@ class AgentService : Service() {
         updater = io.github.bogdanr.polyorama.agent.update.Updater(this).also { it.start() }
         appSync = io.github.bogdanr.polyorama.agent.apps.AppSyncer(this).also { it.start() }
         flora = io.github.bogdanr.polyorama.agent.scene.flora.FloraStore(this).also { it.start() }
+        snowglobe = io.github.bogdanr.polyorama.agent.scene.snowglobe.SnowGlobeStore(this).also { it.start() }
         // the entity's model gods: the chosen avatar's pack, ahead of the first summon (plan entity-v1, E5b)
         io.github.bogdanr.polyorama.agent.entity.EntityModels.start(this) {
             io.github.bogdanr.polyorama.core.entity.EntityAvatar.of(store.effectiveCluster(io.github.bogdanr.polyorama.agent.entity.Entity.AVATAR)).pack
@@ -547,6 +552,7 @@ class AgentService : Service() {
         DarkCpu.start(this) // lowest CPU speed while the lamp is off (root only)
         FanErrorGuard.start(this) // HY300 Pro+: the firmware's fan-error shutdown held off while the lamp is off (root only)
         Hardening.start(this) // silent root, the family's debloat profile, factory backdoors off (every start, root only)
+        FocusGuard.start(this) // HY450: the projector's own autofocus off, and a lens move nobody asked for logged (focus-v2 FX7)
         Port80.start() // http://<projector>/ with no port: the kernel hands port 80 to the API port (every start, root only)
         WifiJoin.start(this) // a network saved as WPA3 only also reaches WPA2-only access points (Android 11, root only)
         WifiWatchdog.start(this) // offline with a saved network in range: Wi-Fi restarted, as a power-cycle would (root only)

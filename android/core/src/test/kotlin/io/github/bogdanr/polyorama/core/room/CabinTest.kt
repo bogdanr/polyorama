@@ -12,8 +12,9 @@ class CabinTest {
         val g = room(Spot("a", Surface.FRONT, 0, 0), Spot("b", Surface.FRONT, 0, 1), Spot("l", Surface.LEFT, 0, 0), Spot("r", Surface.RIGHT, 0, 0), Spot("k", Surface.BACK, 0, 0))
         // no hero: straight at the front wall, whose two pictures sit half a width left and right of the middle
         val v = Cabin.views(g, null)
-        assertEquals(Cabin.View(0.0, 0.5, -0.5, 0.0, words = false), v["a"])
-        assertEquals(Cabin.View(0.0, 0.5, 0.5, 0.0), v["b"])
+        // (the wall is two pictures wide: the Snow Globe lays its painting across all of it)
+        assertEquals(Cabin.View(0.0, 0.5, -0.5, 0.0, words = false, wallW = 2.0), v["a"])
+        assertEquals(Cabin.View(0.0, 0.5, 0.5, 0.0, wallW = 2.0), v["b"])
         // the room is two pictures wide and one deep: the side walls are a whole width away, a quarter turn each way
         assertEquals(-PI / 2, v["l"]!!.yaw, 1e-9); assertEquals(1.0, v["l"]!!.dist, 1e-9)
         assertEquals(PI / 2, v["r"]!!.yaw, 1e-9)

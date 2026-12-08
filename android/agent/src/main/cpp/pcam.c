@@ -120,6 +120,26 @@ JNIEXPORT jint JNICALL Java_io_github_bogdanr_polyorama_agent_camkey_ProjectorCa
   return rc;
 }
 
+/* The next frame as it comes (autofocus streams while the lens moves, plan focus-v2 FX8): its luma into out
+ * (w*h floats) and its capture time into ts[0] (ns, CLOCK_MONOTONIC like System.nanoTime: the driver's
+ * buffer timestamp, so a frame that waited in the queue still says when it was taken). 0 or -errno. */
+JNIEXPORT jint JNICALL Java_io_github_bogdanr_polyorama_agent_camkey_ProjectorCamera_nNext(JNIEnv *e, jclass c, jlong h, jfloatArray out, jlongArray ts) {
+  Cam *k = (Cam *)(uintptr_t)h;
+  if (!k->on) return -EINVAL;
+  int px = k->w * k->h;
+  if ((*e)->GetArrayLength(e, out) < px || (*e)->GetArrayLength(e, ts) < 1) return -EINVAL;
+  struct v4l2_buffer b;
+  int rc = dq(k, &b, 1000);
+  if (rc) return rc;
+  const unsigned char *p = k->mem[b.index];
+  float *o = (*e)->GetFloatArrayElements(e, out, 0);
+  for (int i = 0; i < px; i++) o[i] = (float)p[2 * i];
+  (*e)->ReleaseFloatArrayElements(e, out, o, 0);
+  jlong t = (jlong)b.timestamp.tv_sec * 1000000000LL + (jlong)b.timestamp.tv_usec * 1000LL;
+  (*e)->SetLongArrayRegion(e, ts, 0, 1, &t);
+  return xioctl(k->fd, VIDIOC_QBUF, &b) ? -errno : 0;
+}
+
 /* Hands back every frame already waiting (taken before the pattern changed): returns how many. */
 JNIEXPORT jint JNICALL Java_io_github_bogdanr_polyorama_agent_camkey_ProjectorCamera_nFlush(JNIEnv *e, jclass c, jlong h) {
   Cam *k = (Cam *)(uintptr_t)h;

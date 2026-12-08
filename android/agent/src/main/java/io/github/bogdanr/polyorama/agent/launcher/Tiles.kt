@@ -99,6 +99,7 @@ object Tiles {
                     "timemachine" -> Triple(Icon.SPARK, R.string.scene_timemachine, R.string.item_timemachine_hint)
                     Catalog.ENTITY -> Triple(Icon.ENTITY, R.string.item_entity, R.string.item_entity_hint)
                     "jungle" -> Triple(Icon.WAVES, R.string.scene_jungle, R.string.item_jungle_hint)
+                    Catalog.SNOWGLOBE -> Triple(Icon.SNOWFLAKE, R.string.scene_snowglobe, R.string.item_snowglobe_hint)
                     Catalog.INSTRUMENT -> Triple(Icon.PULSE, R.string.instrument_title, R.string.instrument_card_hint)
                     "vms" -> Triple(Icon.WAVES, R.string.scene_vms, R.string.item_vms_hint)
                     Catalog.MUSIC -> Triple(Icon.PULSE, R.string.item_music, R.string.item_music_hint)

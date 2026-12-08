@@ -1587,6 +1587,18 @@
     <string name="video_del_partly">Not deleted on %1$s</string>
 
     <!-- Jungle (plan flora-jungle-night v3: photographic plants) -->
+    <string name="scene_snowglobe">Snow Globe</string>
+    <string name="item_snowglobe_hint">A Romanian winter village inside a snow globe: lights, carols and Santa\'s sleigh</string>
+    <string name="set_snowglobe_occasion">Holiday</string>
+    <string name="set_snowglobe_snow">Snow</string>
+    <string name="set_snowglobe_moments">Spectacles</string>
+    <string name="opt_by_date">By the date</string>
+    <string name="opt_christmas">Christmas</string>
+    <string name="opt_new_year">New Year</string>
+    <string name="opt_snow_light">Light</string>
+    <string name="opt_blizzard">Blizzard</string>
+    <string name="opt_ambience">Ambience only</string>
+    <string name="opt_sound_full">Full</string>
     <string name="scene_jungle">Jungle</string>
     <string name="item_jungle_hint">Photographic tropical plants in the dark, moving in the wind</string>
     <string name="set_jungle_mix">Plants</string>
@@ -2334,7 +2346,6 @@
     <string name="relax_col_when">when</string>
     <string name="relax_col_min">minutes</string>
     <!-- HY450 keystone off, projector position, focus (plan hy450-keystone-off-v1) -->
-    <string name="note_autofocus">The projector\'s own autofocus, after it is moved.</string>
     <string name="pj_title">Projector position</string>
     <string name="pj_hint">Move the projector until the picture fills the wall. Tilt and roll follow it live.</string>
     <string name="pj_tilt">Tilt</string>
@@ -2357,7 +2368,6 @@
     <string name="pj_focus">Focus</string>
     <string name="pj_focus_hint">Tap for one step, hold to keep turning. « » move ten times as far.</string>
     <string name="pj_focus_end">The lens is at its end. Try the other way.</string>
-    <string name="pj_autofocus">Refocus after moving</string>
     <string name="pj_position">Position</string>
     <string name="pj_picture">Picture</string>
     <string name="pj_auto_align">Auto align</string>
@@ -2388,9 +2398,8 @@
     <string name="pj_af_failed">Auto focus didn\'t finish: %1$s</string>
     <string name="pj_af_stop">Stop</string>
     <string name="pj_af_p_start">Auto focus: getting ready…</string>
-    <string name="pj_af_p_search">Far out of focus: looking further… %1$s steps</string>
-    <string name="pj_af_p_walk">Getting sharper: %1$s · %2$s steps</string>
-    <string name="pj_af_p_fine">Fine tuning: %1$s sharper · %2$s steps</string>
+    <string name="pj_af_p_sweep">Auto focus: looking for the sharpest point… %1$s sharper</string>
+    <string name="pj_af_p_back">Auto focus: back to the sharpest point (%1$s sharper)…</string>
     <string name="pj_af_last_ok">Last auto focus %1$s: %2$s sharper</string>
     <string name="pj_af_last_same">Last auto focus %1$s: already sharp</string>
     <string name="pj_af_last_fail">Last auto focus %1$s didn\'t finish: %2$s</string>

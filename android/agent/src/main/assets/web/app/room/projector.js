@@ -1,7 +1,6 @@
 import { memberPath as on } from '../play/media.js'
 import { html, useState, useEffect, useRef } from '../../vendor/preact-htm.js'
 import { post, q } from '../core/api.js'
-import { Switch } from '../core/controls.js'
 import { t } from '../core/i18n.js'
 import { Icon, Seg, fmt } from '../core/ui.js'
 import { usePoll } from './sensors.js'
@@ -169,11 +168,12 @@ function AlignResult({ unit, tick, flat = false, byHand = false }) {
 
 /**
  * The Focus card (plan focus-v1 FX4, owner 2026-12-04: one row « − + », coarse outside, Auto focus to the right
- * with Auto align beside it, a status line, the hint, the vendor's refocus under More).
+ * with Auto align beside it, a status line, the hint). The projector's own refocus is gone (focus-v2, owner
+ * 2026-12-08: it moved the lens by itself after a restart or a shake; the agent keeps it off).
  * − / + are one motor step, « » ten (coarse=1); holding repeats, one request at a time, at the firmware's
  * key-repeat pace. The motor's count is relative and resets at reboot, so it is never shown. Auto focus runs on
  * the projector in the background: the status line follows it (GET /api/focus/auto progress) with a Stop, then
- * says what the last run did. Without a camera (f.autofocus null, the H713 HY350) only the buttons show.
+ * says what the last run did. Without a camera (f.camera false, the H713 HY350) only the buttons show.
  */
 function Focus({ unit, f, toast, flat = false, align = null }) {
   const held = useRef(null)
@@ -182,10 +182,8 @@ function Focus({ unit, f, toast, flat = false, align = null }) {
   const [down, setDown] = useState(null)
   const downAt = useRef(0)
   const release = key => setTimeout(() => setDown(d => d === key ? null : d), Math.max(0, PRESS_MS - (Date.now() - downAt.current)))
-  const cam = f.autofocus != null
-  const [auto, setAuto] = useState(f.autofocus)
+  const cam = !!f.camera
   const [afBusy, setAfBusy] = useState(false), [afTick, setAfTick] = useState(0)
-  useEffect(() => setAuto(f.autofocus), [f.autofocus])
   const [fast, setFast] = useState(false)
   const st = usePoll(on(unit, '/api/focus/auto') + '#' + afTick, fast || afBusy ? 700 : 10000, cam)
   const running = !!st?.running
@@ -233,11 +231,6 @@ function Focus({ unit, f, toast, flat = false, align = null }) {
       ${coarse ? html`<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d=${dir === 'up' ? 'M5 6l6 6-6 6M12 6l6 6-6 6' : 'M19 6l-6 6 6 6M12 6l-6 6 6 6'} fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`
         : dir === 'up' ? '+' : '−'}</button>`
   }
-  const setAf = async v => {
-    setAuto(v)
-    try { const r = await post(on(unit, '/api/settings?' + q({ autofocus: v ? 'true' : 'false' }))); if (r?.error) throw new Error(r.error) }
-    catch (e) { setAuto(!v); toast(e.message, true) }
-  }
   const autoFocus = async () => {
     setAfBusy(true)
     try { const r = await post(on(unit, '/api/focus/auto')); if (r?.error) throw new Error(r.error); setAfTick(x => x + 1) }
@@ -254,9 +247,6 @@ function Focus({ unit, f, toast, flat = false, align = null }) {
     </div>
     ${cam && html`<${AfStatus} st=${st} busy=${afBusy} onStop=${stopAf} />`}
     <p class="muted small">${t('pj_focus_hint')}</p>
-    ${cam && html`<details class="pjmore"><summary>${t('adv_more')}</summary>
-      <label class="pjswitch"><span>${t('pj_autofocus')}<small class="muted">${t('note_autofocus')}</small></span><${Switch} on=${auto} label=${t('pj_autofocus')} onChange=${setAf} /></label>
-    </details>`}
   </div>`
 }
 
@@ -267,10 +257,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 function AfStatus({ st, busy, onStop }) {
   const p = st?.progress
   if (st?.running || busy) {
+    // Phases of the sweep (focus-v2): start, up / down (looking), back (to the sharpest), check.
     const gain = p && p.start > 0 ? (p.best / p.start - 1) * 100 : 0
     const text = !p || p.phase === 'start' ? t('pj_af_p_start')
-      : p.phase === 'search' ? t('pj_af_p_search', p.steps)
-      : t(p.phase === 'fine' ? 'pj_af_p_fine' : 'pj_af_p_walk', fmt(Math.max(0, gain), 0) + ' %', p.steps)
+      : p.phase === 'back' || p.phase === 'check' ? t('pj_af_p_back', fmt(Math.max(0, gain), 0) + ' %')
+      : t('pj_af_p_sweep', fmt(Math.max(0, gain), 0) + ' %')
     return html`<div class="afstatus live" role="status"><span class="afdot" aria-hidden="true"></span><span>${text}</span>
       <button class="btn small" onClick=${onStop}>${t('pj_af_stop')}</button></div>`
   }

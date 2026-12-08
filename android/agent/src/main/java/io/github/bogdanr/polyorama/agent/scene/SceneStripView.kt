@@ -42,6 +42,7 @@ object SceneText {
         "jungle" -> ctx.getString(R.string.scene_jungle)
         "varmints" -> ctx.getString(R.string.scene_varmints)
         "archeology" -> ctx.getString(R.string.scene_archeology)
+        "snowglobe" -> ctx.getString(R.string.scene_snowglobe)
         else -> d.id
     }
 
@@ -87,6 +88,10 @@ object SceneText {
         "constellation.story" -> ctx.getString(R.string.set_constellation_story)
         "constellation.sides" -> ctx.getString(R.string.set_constellation_sides)
         "constellation.brightness" -> ctx.getString(R.string.set_ghosts_brightness)
+        "snowglobe.occasion" -> ctx.getString(R.string.set_snowglobe_occasion)
+        "snowglobe.snow" -> ctx.getString(R.string.set_snowglobe_snow)
+        "snowglobe.moments" -> ctx.getString(R.string.set_snowglobe_moments)
+        "snowglobe.sound" -> ctx.getString(R.string.set_cemetery_sound)
         "jungle.mix" -> ctx.getString(R.string.set_jungle_mix)
         "jungle.density" -> ctx.getString(R.string.set_jungle_density)
         "jungle.wind" -> ctx.getString(R.string.set_cemetery_wind)
@@ -190,6 +195,10 @@ object SceneText {
         "timemachine.gyro" -> ctx.getString(R.string.opt_tm_gyro)
         "timemachine.short" -> ctx.getString(R.string.opt_tm_short)
         "timemachine.long" -> ctx.getString(R.string.opt_tm_long)
+        "snowglobe.auto" -> ctx.getString(R.string.opt_by_date)
+        "snowglobe.light" -> ctx.getString(R.string.opt_snow_light)
+        "snowglobe.full" -> ctx.getString(R.string.opt_sound_full)
+        "snowglobe.ambience" -> ctx.getString(R.string.opt_ambience)
         "cemetery.low" -> ctx.getString(R.string.opt_fog_low)
         "cemetery.normal" -> ctx.getString(R.string.opt_graves_normal)
         "gallery.all" -> ctx.getString(R.string.opt_gallery_all)

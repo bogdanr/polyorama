@@ -32,6 +32,7 @@ object AgentSceneHost : SceneHost {
     override val arch: SceneHost.ArchSource? get() = try { svc?.arch } catch (e: UninitializedPropertyAccessException) { null }
 
     override val flora get() = svc?.floraOrNull
+    override val snowglobe get() = svc?.snowglobeOrNull
 
     override fun mood(id: String): MoodPack? = try { svc?.moods?.get(id) } catch (e: UninitializedPropertyAccessException) { null }
 

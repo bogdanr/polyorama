@@ -5,14 +5,14 @@ package io.github.bogdanr.polyorama.core.room
  * projector aimed at the ceiling or the floor shows a scene only where the scene has something
  * that belongs there: the Sun and the Moon in the sky overhead, the Jungle's canopy above and its
  * ground cover below, the time machine's tunnel all round and each age's sky and ground, Prism's
- * swarm flying all round the room. Every other scene leaves that surface dark, and the lamp goes off (CF4):
+ * swarm flying all round the room, the Snow Globe's night sky with the snow coming down and the snow underfoot. Every other scene leaves that surface dark, and the lamp goes off (CF4):
  * frames hung on the floor or a wall view repeated overhead look wrong and break the room.
  *
  * Walls show every scene. A new scene that draws a ceiling or floor version is added here.
  */
 object SurfaceScenes {
-    private val CEILING = setOf("sun", "moon", "jungle", "timemachine")
-    private val FLOOR = setOf("jungle", "timemachine")
+    private val CEILING = setOf("sun", "moon", "jungle", "timemachine", "snowglobe")
+    private val FLOOR = setOf("jungle", "timemachine", "snowglobe")
 
     /**
      * True when scene [sceneId] with settings [params] has a picture for a projector aimed at

@@ -48,6 +48,7 @@ import io.github.bogdanr.polyorama.agent.scene.SunDraw
 import io.github.bogdanr.polyorama.agent.scene.TravellersDraw
 import io.github.bogdanr.polyorama.agent.scene.VarmintsDraw
 import io.github.bogdanr.polyorama.agent.scene.flora.FloraDraw
+import io.github.bogdanr.polyorama.agent.scene.snowglobe.SnowGlobeDraw
 import io.github.bogdanr.polyorama.core.catalog.Catalog
 import io.github.bogdanr.polyorama.core.gallery.ArtPack
 import io.github.bogdanr.polyorama.core.mood.MoodPack
@@ -88,7 +89,7 @@ class PlayerActivity : Activity() {
         const val SCENE = "scene"; const val VIDEO = "video"; const val ART = "art"; const val VISUAL = "visual"
 
         /** Built-in scenes the phone draws itself (the rest need the wall's photos, packs or camera). */
-        private val PHONE_SCENES = setOf("ghosts", "cemetery", "sun", "moon", "jungle", "varmints", "travellers", "archeology")
+        private val PHONE_SCENES = setOf("ghosts", "cemetery", "sun", "moon", "jungle", "varmints", "travellers", "archeology", "snowglobe")
 
         /** Wall-only scene ids, whatever their kind says. */
         private val WALL_ONLY = setOf("gallery", "constellation", "video", "music", "embers", "skin", "crescendo")
@@ -363,6 +364,7 @@ class PlayerActivity : Activity() {
         SceneHost.current = PhoneSceneHost
         if (itemId == "jungle") PhoneSceneHost.startFlora(this)
         if (itemId == "archeology") PhoneSceneHost.startArch(this)
+        if (itemId == "snowglobe") PhoneSceneHost.startSnowGlobe(this)
         val v = GLSurfaceView(this).apply {
             setEGLContextClientVersion(3)
             setEGLConfigChooser(8, 8, 8, 0, 16, 0)
@@ -524,6 +526,7 @@ class PlayerActivity : Activity() {
                 "varmints" -> VarmintsDraw(this@PlayerActivity)
                 "travellers" -> TravellersDraw()
                 "archeology" -> ArcheologyDraw(this@PlayerActivity)
+                "snowglobe" -> SnowGlobeDraw(this@PlayerActivity)
                 else -> MoodDraw(this@PlayerActivity)
             }
         }.also { if (made.add(it)) it.created() }
@@ -798,6 +801,14 @@ object PhoneSceneHost : SceneHost {
             firstFetchAfterMs = 0, prefetchAhead = false).also { it.start() }
     }
     override val arch: SceneHost.ArchSource? get() = archStore
+
+    @Volatile private var globeStore: io.github.bogdanr.polyorama.agent.scene.snowglobe.SnowGlobeStore? = null
+
+    /** The Snow Globe's pictures: the same catalog and packs as the walls, fetched by the phone from the bucket. */
+    @Synchronized fun startSnowGlobe(ctx: Context) {
+        if (globeStore == null) globeStore = io.github.bogdanr.polyorama.agent.scene.snowglobe.SnowGlobeStore(ctx.applicationContext).also { it.start() }
+    }
+    override val snowglobe get() = globeStore
 
     override fun mood(id: String): MoodPack? = packs[id]
     override fun setting(key: String): String? = settings[key]

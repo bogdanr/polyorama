@@ -156,6 +156,8 @@ interface SceneHost {
      * The wall keeps one store for its life; the phone makes its own for the player.
      */
     val flora: io.github.bogdanr.polyorama.agent.scene.flora.FloraStore? get() = null
+    /** The Snow Globe's pictures (plan snow-globe v1), fetched from the Polyorama bucket; null = not on this device. */
+    val snowglobe: io.github.bogdanr.polyorama.agent.scene.snowglobe.SnowGlobeStore? get() = null
     /** A Studio draft on trial under [id] (the wall's preview); null = none. */
     fun moodDraft(id: String): MoodPack? = null
 

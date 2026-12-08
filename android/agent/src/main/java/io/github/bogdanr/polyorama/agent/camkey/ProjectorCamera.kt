@@ -37,9 +37,11 @@ object ProjectorCamera {
     @JvmStatic private external fun nStart(h: Long, w: Int, hh: Int): Int
     @JvmStatic private external fun nGrab(h: Long, skip: Int, n: Int, out: FloatArray, means: FloatArray?): Int
     @JvmStatic private external fun nFlush(h: Long): Int
+    @JvmStatic private external fun nNext(h: Long, out: FloatArray, ts: LongArray): Int
     @JvmStatic private external fun nClose(h: Long)
 
-    class Frame(val w: Int, val h: Int, val luma: FloatArray, val means: FloatArray, val ms: Long)
+    /** [t]: when the camera took it (ns, [System.nanoTime]'s clock), 0 where unknown. */
+    class Frame(val w: Int, val h: Int, val luma: FloatArray, val means: FloatArray, val ms: Long, val t: Long = 0)
 
     @Synchronized
     private fun open(): String? {
@@ -122,6 +124,26 @@ object ProjectorCamera {
             return Result.failure(IllegalStateException("grab: errno ${-r}"))
         }
         return Result.success(Frame(w, h, out, means, lastUse - t))
+    }
+
+    /**
+     * The next frame as it comes, with its capture time (autofocus reads every frame while the lens moves,
+     * plan focus-v2). [into] is reused when it has the right size.
+     */
+    @Synchronized
+    fun next(into: FloatArray? = null): Result<Frame> {
+        open()?.let { return Result.failure(IllegalStateException(it)) }
+        val w = size shr 16; val h = size and 0xffff
+        val out = into?.takeIf { it.size == w * h } ?: FloatArray(w * h)
+        val ts = LongArray(1)
+        val t0 = System.currentTimeMillis()
+        val r = nNext(handle, out, ts)
+        lastUse = System.currentTimeMillis()
+        if (r != 0) {
+            nClose(handle); handle = 0; exposureSet = null
+            return Result.failure(IllegalStateException("frame: errno ${-r}"))
+        }
+        return Result.success(Frame(w, h, out, FloatArray(0), lastUse - t0, ts[0]))
     }
 
     /**

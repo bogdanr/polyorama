@@ -38,6 +38,21 @@ object Cabin {
          * nearest the wall's middle. Never overhead or underfoot.
          */
         val words: Boolean = true,
+        /**
+         * The size of this picture's wall: the box round all its pictures, in picture widths (plan
+         * snow-globe v1: one photograph per wall, fitted to the wall, not to the picture).
+         */
+        val wallW: Double = 1.0,
+        val wallH: Double = Geometry.TH / Geometry.TW,
+        /**
+         * The same for the pictures of this wall that are on ([views]' `on`): the box round them and this picture's
+         * place in it (the Snow Globe lays its painting over the pictures that show, owner 2026-12-08: with the
+         * middle and right front projectors off, the square's tree was on neither of the others).
+         */
+        val onW: Double = wallW,
+        val onH: Double = wallH,
+        val onAcross: Double = across,
+        val onRise: Double = rise,
     ) {
         /**
          * The picture's right, its up, and the way into it (away from the viewer): nine numbers, x y z
@@ -66,9 +81,10 @@ object Cabin {
     /**
      * The view of every wall picture of [g], with the way ahead through the middle of [heroUnit]'s
      * picture (the middle of the front wall when it has none). Ceiling and floor pictures look up
-     * and down from the same eye, which is halfway up the walls' pictures.
+     * and down from the same eye, which is halfway up the walls' pictures. [on]: the units whose pictures show
+     * now (null = all), for [View.onW] and the rest.
      */
-    fun views(g: Geometry, heroUnit: String?): Map<String, View> {
+    fun views(g: Geometry, heroUnit: String?, on: Set<String>? = null): Map<String, View> {
         val walls = g.tiles.filter { it.spot.surface.kind == Kind.WALL }
         fun width(s: Surface) = if (walls.any { it.spot.surface == s }) (g.surfaces[s]?.w ?: 0.0) / Geometry.TW else 0.0
         var wide = max(width(Surface.FRONT), width(Surface.BACK))
@@ -101,7 +117,26 @@ object Cabin {
                 { t -> -Math.round(raw.getValue(t.spot.unitId).across * 1e6) },
                 { t -> t.spot.unitId }))?.spot?.unitId
         }.toSet()
-        for ((u, r) in raw) out[u] = View(r.theta - ahead, r.dist, r.across, r.rise, words = u in wordsAt)
+        val box = walls.associate { t ->
+            val b = g.surfaces[t.spot.surface]
+            t.spot.unitId to ((b?.w ?: Geometry.TW) / Geometry.TW to (b?.h ?: Geometry.TH) / Geometry.TW)
+        }
+        // The box round each wall's pictures that are on (all of them when none is: nothing to fit to).
+        val onBox = walls.groupBy { it.spot.surface }.mapValues { (_, onWall) ->
+            val lit = onWall.filter { on == null || it.spot.unitId in on }.ifEmpty { onWall }
+            val x0 = lit.minOf { it.onSurface.x }; val x1 = lit.maxOf { it.onSurface.x + it.onSurface.w }
+            val y0 = lit.minOf { it.onSurface.y }; val y1 = lit.maxOf { it.onSurface.y + it.onSurface.h }
+            Geometry.Rect(x0, y0, x1 - x0, y1 - y0)
+        }
+        for (t in walls) {
+            val u = t.spot.unitId
+            val r = raw.getValue(u)
+            val ob = onBox.getValue(t.spot.surface)
+            out[u] = View(r.theta - ahead, r.dist, r.across, r.rise, words = u in wordsAt,
+                wallW = box[u]?.first ?: 1.0, wallH = box[u]?.second ?: Geometry.TH / Geometry.TW,
+                onW = ob.w / Geometry.TW, onH = ob.h / Geometry.TW,
+                onAcross = (t.onSurface.cx - ob.cx) / Geometry.TW, onRise = (ob.cy - t.onSurface.cy) / Geometry.TW)
+        }
         // Overhead and underfoot: as far from the eye as the walls' pictures reach up and down, at least
         // a room's usual (the pictures rarely reach the ceiling or the floor).
         val tall = walls.maxOfOrNull { (g.surfaces[it.spot.surface]?.h ?: Geometry.TH) / Geometry.TW } ?: 0.0

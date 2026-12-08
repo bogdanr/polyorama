@@ -56,6 +56,8 @@ object Catalog {
     const val INSTRUMENT = "instrument"
     /** Constellation (plan life-journey v4): the scene [Scenes.CONSTELLATION]. */
     const val CONSTELLATION = "constellation"
+    /** Snow Globe (plan snow-globe v1): the scene [Scenes.SNOWGLOBE]. */
+    const val SNOWGLOBE = "snowglobe"
     /** Varmints (city varmints plan v2): the scene [Scenes.VARMINTS]. */
     const val VARMINTS = "varmints"
     /** Pong, the first game (plan kinect-pong-game v4): on the Kinect's wall only, two players. */
@@ -78,6 +80,8 @@ object Catalog {
         // VMS-1 (plan VMS-1 v1): the instrument that will replace the one above; next to it until then.
         Face("vms", "instrument", Mood.CREATE),
         Face(TRAVELLERS, "travellers", Mood.CALM),
+        // Snow Globe (plan snow-globe v1): the winter holidays village; the Kinect's wall plays with it.
+        Face(SNOWGLOBE, "winter", Mood.CALM, kinect = Need.BETTER),
         // Halloween H2: the ghosts notice people when a Kinect sees them ("curious").
         Face("ghosts", "halloween", Mood.CALM, kinect = Need.BETTER),
         Face("cemetery", "halloween", Mood.CALM),

@@ -151,7 +151,9 @@ enum class Icon {
     // ChromaDepth (owner 2026-12-04: "a propper icon"): a beam into a prism, fanning out (web icons.js).
     PRISM,
     // Anaglyph (the same day): a pair of 3D glasses, the left lens hatched (web icons.js).
-    ANAGLYPH;
+    ANAGLYPH,
+    // Snow Globe (plan snow-globe v1): a six-armed snowflake, two pairs of branches on each arm (web icons.js).
+    SNOWFLAKE;
 
     fun draw(c: Canvas, r: RectF, paint: Paint) {
         val s = r.width() / 100f
@@ -349,6 +351,16 @@ enum class Icon {
                 c.drawLine(90f, 42f, 96f, 30f, p)
                 c.drawLine(18f, 58f, 34f, 42f, p)
                 c.drawLine(26f, 60f, 38f, 48f, p)
+            }
+            SNOWFLAKE -> for (k in 0 until 6) {
+                val a = Math.toRadians(k * 60.0 - 90.0)
+                val dx = Math.cos(a).toFloat(); val dy = Math.sin(a).toFloat()
+                c.drawLine(50f, 50f, 50f + 42f * dx, 50f + 42f * dy, p)
+                for ((r, l) in listOf(20f to 13f, 32f to 8f)) for (s in intArrayOf(-1, 1)) {
+                    val b = a + s * Math.PI / 4
+                    val px = 50f + r * dx; val py = 50f + r * dy
+                    c.drawLine(px, py, px + l * Math.cos(b).toFloat(), py + l * Math.sin(b).toFloat(), p)
+                }
             }
             AMPHORA -> {
                 c.drawLine(37f, 9f, 63f, 9f, p)

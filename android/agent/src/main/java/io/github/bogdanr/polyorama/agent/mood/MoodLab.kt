@@ -361,6 +361,8 @@ class MoodLab private constructor(private val ctx: Context) {
         wall: Int = 0, walls: Int = 1,
         surface: io.github.bogdanr.polyorama.core.room.Kind = io.github.bogdanr.polyorama.core.room.Kind.WALL,
         unit: String? = null,
+        /** The room's anchor (a Snow Globe cue in the lab: `cue=shake&cue_at=<s>`). */
+        pace: io.github.bogdanr.polyorama.core.scene.PaceAnchor = io.github.bogdanr.polyorama.core.scene.PaceAnchor(),
     ): Result<ByteArray> = try {
         onLab(60) {
             val cw = w.coerceIn(16, 1920)
@@ -373,7 +375,7 @@ class MoodLab private constructor(private val ctx: Context) {
             }
             val d = labDraw ?: throw IllegalArgumentException("${def.id}: no offscreen frame for this scene")
             io.github.bogdanr.polyorama.agent.scene.Gl.target(fbo, cw, ch)
-            val snap = io.github.bogdanr.polyorama.agent.scene.SceneSnap(def, seed, 0L, params, wall, walls).let {
+            val snap = io.github.bogdanr.polyorama.agent.scene.SceneSnap(def, seed, 0L, params, wall, walls, pace = pace).let {
                 // [unit]: that unit's own place in this room, as its wall shows it (to see the room from a desk)
                 if (unit != null) it.at(placeOf(unit))
                 // a ceiling or a floor: its own world, one picture over the middle of the room
@@ -407,6 +409,8 @@ class MoodLab private constructor(private val ctx: Context) {
         wall: Int = 0, walls: Int = 1,
         surface: io.github.bogdanr.polyorama.core.room.Kind = io.github.bogdanr.polyorama.core.room.Kind.WALL,
         unit: String? = null,
+        /** The room's anchor (a Snow Globe cue in the lab: `cue=shake&cue_at=<s>`). */
+        pace: io.github.bogdanr.polyorama.core.scene.PaceAnchor = io.github.bogdanr.polyorama.core.scene.PaceAnchor(),
     ): Result<io.github.bogdanr.polyorama.agent.Json.Obj> = try {
         onLab(120) {
             val cw = w.coerceIn(16, 1920)
@@ -419,7 +423,7 @@ class MoodLab private constructor(private val ctx: Context) {
             }
             val d = labDraw ?: throw IllegalArgumentException("${def.id}: no offscreen frame for this scene")
             io.github.bogdanr.polyorama.agent.scene.Gl.target(fbo, cw, ch)
-            val snap = io.github.bogdanr.polyorama.agent.scene.SceneSnap(def, seed, 0L, params, wall, walls).let {
+            val snap = io.github.bogdanr.polyorama.agent.scene.SceneSnap(def, seed, 0L, params, wall, walls, pace = pace).let {
                 if (unit != null) it.at(placeOf(unit))
                 else if (surface == io.github.bogdanr.polyorama.core.room.Kind.WALL) it
                 else it.at(io.github.bogdanr.polyorama.agent.scene.ScenePlacement(0.0, 1.0, 1.0, 0, 0.5, 1.0, surface = surface))

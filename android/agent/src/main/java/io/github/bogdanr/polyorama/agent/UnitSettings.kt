@@ -144,7 +144,6 @@ class UnitSettings(private val svc: AgentService) {
         "pic_mode" -> runCatching { TvSystem.getPictureMode() }.getOrNull()?.takeIf { it in TvSystem.PICTURE_MODES }
         "mirror" -> runCatching { TvSystem.MIRRORS.getOrNull(TvSystem.getMirror()) }.getOrNull()
         "auto_keystone" -> svc.room.autoKeystone.toString()
-        "autofocus" -> if (!Sys.H726) null else when (Sys.getprop(Hy450.AUTOFOCUS)) { "1" -> "true"; "0" -> "false"; else -> null }
         "room_detect" -> svc.room.detect.toString()
         "volume_trim" -> io.github.bogdanr.polyorama.agent.audio.Volume.trim(svc).toString()
         "net_diag_corner" -> agent.getString("net_diag_corner", null) ?: "tr"
@@ -203,8 +202,8 @@ class UnitSettings(private val svc: AgentService) {
         "mirror" to unitValue("mirror"),
         "focus" to (if (!FocusMotor.present) null else Json.obj(
             "position" to FocusMotor.position(),
-            // The vendor's refocus after a move (camera): null where there is none (H713 HY350).
-            "autofocus" to (if (Sys.H726) Sys.getprop(Hy450.AUTOFOCUS) == "1" else null),
+            // Auto focus can run here (HY450 camera); false on the H713 HY350 (a motor, no camera).
+            "camera" to (io.github.bogdanr.polyorama.agent.camkey.FocusRun.unavailable() == null),
             "repeat_ms" to FocusMotor.repeatMs,
         )),
     )
@@ -455,10 +454,6 @@ class UnitSettings(private val svc: AgentService) {
                 }
                 // Ours (tilt sensor, A2); the OEM one stays off so the two never fight.
                 "auto_keystone" -> { if (!setAutoKeystone(false)) return "setprop refused"; svc.room.autoKeystone = v == "true" }
-                "autofocus" -> {
-                    if (!Sys.H726) return "no autofocus on this projector"
-                    if (!Hy450.setBoth(Hy450.AUTOFOCUS, v == "true")) return "setprop refused"
-                }
                 "room_detect" -> svc.room.detect = v == "true"
                 "volume_trim" -> io.github.bogdanr.polyorama.agent.audio.Volume.setTrim(svc, v.toInt())
                 "net_diag_corner" -> { agent.edit().putString("net_diag_corner", v).apply(); svc.netOrNull?.settingsChanged() }
