@@ -13,12 +13,16 @@
     <string name="solids_hint_glasses">Pune-ți ochelarii roșu-albaștri</string>
     <string name="stereo_hint_glasses">Care plutește cel mai clar în fața inelului său?</string>
     <string name="stereo_hint_depth">Care se văd ca un singur inel curat, nu două?</string>
+    <string name="stereo_hint_deep">Pune „Cât iese” pe ultimul care e un singur inel curat. Luminile și „Cât iese” sunt ale acestui perete.</string>
     <string name="stereo_hint_cleanest">Care e cel mai curat inel, unul singur?</string>
     <string name="stereo_hint_pendulum">Care se mișcă în adâncime, spre tine și înapoi?</string>
     <string name="stereo_hint_shapes">Care se îndoaie când se rotește?</string>
     <string name="stereo_hint_secret">Citește de la A la F fără ochelari, apoi cu câte un ochi</string>
     <string name="stereo_hint_glitter">Care sclipesc ca metalul?</string>
     <string name="stereo_hint_filters">Pe rând prin fiecare lentilă: un rând văzut prin amândouă nu e bun pentru 3D</string>
+    <string name="stereo_hint_leak">Printr-o singură lentilă: care pătrat e la fel de luminos ca bara de deasupra lui?</string>
+    <string name="stereo_leak_red">Lentila roșie</string>
+    <string name="stereo_leak_other">Cealaltă lentilă</string>
     <string name="stereo_hint_order">Discul plutește în fața inelului. Dacă pare în spatele lui, lentilele sunt invers.</string>
     <string name="stereo_hint_numbers">Stai la 2,5 m de perete și citește numerele ascunse</string>
     <string name="stereo_behind">%1$d cm în spate</string>

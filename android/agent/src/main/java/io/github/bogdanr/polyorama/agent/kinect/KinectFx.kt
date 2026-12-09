@@ -291,7 +291,7 @@ class KinectFx(private val svc: AgentService) {
     // ---- calibration ----------------------------------------------------------------------------
 
     /** Starts the automatic calibration on this wall; null = started, else why not. */
-    fun startCalibration(): String? {
+    fun startCalibration(wallOnly: Boolean = false): String? {
         if (!svc.kinect.enabled) return "the Kinect is disabled (kinect_enabled)"
         if (!svc.power.interactive) return "the projector is in standby"
         if (calibrating) return "a calibration is already running"
@@ -312,10 +312,10 @@ class KinectFx(private val svc: AgentService) {
             frame?.takeIf { SystemClock.elapsedRealtime() - frameAt < 1000 }?.people
                 ?.filter { (it.staples?.outlineU?.size ?: 0) > 2 }?.minByOrNull { it.dist }?.staples
         }
-        val a = AutoCal(svc.kinect.link, people, outline, cal) { autoDone(it) }
+        val a = AutoCal(svc.kinect.link, people, outline, cal, wallOnly) { autoDone(it) }
         a.redraw = { onUpdate?.invoke() }
         auto = a
-        AgentLog.add("kinect calibration: started (automatic)")
+        AgentLog.add("kinect calibration: started (automatic${if (wallOnly) ", wall only" else ""})")
         settingsChanged()
         a.start()
         return null
@@ -557,6 +557,7 @@ class KinectFx(private val svc: AgentService) {
         if (r != null || a.outcome == AutoCal.Outcome.STILL_ALIGNED) setStale(false)
         val show = when {
             a.outcome == AutoCal.Outcome.STILL_ALIGNED -> 3500L
+            a.outcome == AutoCal.Outcome.PARTIAL -> 12000L
             r != null -> 9000L
             else -> 12000L
         }
@@ -591,6 +592,8 @@ class KinectFx(private val svc: AgentService) {
                 "projector_m" to (if (it.s == 1) Math.round(it.d * 100) / 100.0 else null),
                 "tilt" to (Math.abs(it.e) + Math.abs(it.g) > 0.05),
                 "error_pct" to Math.round(it.rms * 1000) / 10.0, "points" to it.n,
+                // from the wall alone (KC3): right on the wall, guessed a metre in front of it
+                "partial" to it.partial,
                 "outline_bias_pct" to (if (it.ox == 0.0) null else Math.round(it.ox * 1000) / 10.0)) },
             "session" to auto?.json()?.let { m -> Json.obj(*m.toList().toTypedArray()) },
         )

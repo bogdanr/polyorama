@@ -232,6 +232,7 @@ export function KinectCalib({ unit, run, toast }) {
     <div class="muted small">${mdl ? t('kinect_calib_ok', fmt(mdl.error_pct, 1), fmt(mdl.points))
       + (mdl.projector_m ? ` · ${t('kinect_calib_proj')} ${fmt(mdl.projector_m, 2)} m` : mdl.kind === 'kinect_beside_projector' ? ` · ${t('kinect_calib_beside')}` : '')
       : t('kinect_calib_none')}</div>
+    ${mdl?.partial && html`<div class="muted small">${t('kinect_calib_partial')}</div>`}
     ${mdl && html`<div class=${c.stale ? 'kerr' : 'muted small'}>${t(c.stale ? 'kinect_calib_row_stale' : 'kinect_calib_row_ok')}${c.check?.verdict
       ? ` · ${t('kinect_calib_last_check')}: ${c.check.verdict}${c.check.median_pct != null ? ` (${fmt(c.check.median_pct, 1)} %, ${c.check.spots})` : ''}` : ''}</div>`}
     ${active && html`<div class="small">${t('kinect_calib_phase_' + ses.phase)}${ses.progress ? ` · ${Math.round(ses.progress * 100)} %` : ''}${ses.signal != null ? ` · ${t('kinect_calib_signal')} ${fmt(ses.signal, 0)}` : ''}</div>`}
@@ -240,7 +241,8 @@ export function KinectCalib({ unit, run, toast }) {
     ${ses?.phase === 'done' && ses.note && html`<div class="muted small">${ses.note}</div>`}
     <div class="row">
       ${active ? html`<button class="btn small" onClick=${() => call('?cancel=1')}>${t('kinect_calib_cancel')}</button>`
-        : html`<button class="btn small" onClick=${() => call('', t('kinect_calib_started'))}>${t('kinect_calib_start')}</button>`}
+        : html`<button class="btn small" onClick=${() => call('', t('kinect_calib_started'))}>${t('kinect_calib_start')}</button>
+          <button class="btn small" onClick=${() => call('?mode=wall', t('kinect_calib_started'))}>${t('kinect_calib_wall_only')}</button>`}
       ${mdl && !active && html`<button class="btn small" onClick=${() => call('?mode=check')}>${t('ux_quick_check')}</button><button class="btn small" onClick=${() => call('?clear=1')}>${t('kinect_calib_clear')}</button>`}
     </div>`
 }

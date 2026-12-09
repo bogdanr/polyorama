@@ -244,7 +244,7 @@ class BodyOverlayView(ctx: Context, private val fx: KinectFx, private val wall: 
                 }
                 text.alpha = (255 * k).toInt()
                 text.textSize = 54f; c.drawText("Aligning with the room", w / 2f, h / 2f - 8f, text)
-                text.textSize = 26f; c.drawText("Step out of the picture for a few seconds", w / 2f, h / 2f + 36f, text)
+                text.textSize = 28f; c.drawText(if (a.wallOnly) "Keep out of the picture" else "Step out of the picture for a few seconds", w / 2f, h / 2f + 36f, text)
                 if (a.warmLeftS > 0) c.drawText("The Kinect is warming up: ${a.warmLeftS} s", w / 2f, h / 2f + 76f, text)
                 text.alpha = 255
             }
@@ -283,6 +283,9 @@ class BodyOverlayView(ctx: Context, private val fx: KinectFx, private val wall: 
                         else -> "Good · %.1f m from the wall · keep still".format(wall - d)
                     }
                     c.drawText(hint, cx, h * 0.1f + 40f, text)
+                    // nobody has to come: the wall alone is kept when the time runs out
+                    val left = ((a.placeUntil - now).coerceAtLeast(0) + 999) / 1000
+                    if (d < 0 && left in 1..30) c.drawText("Nobody? In $left s the wall alone is kept", cx, h * 0.92f + 30f, text)
                 }
             }
             AutoCal.Phase.SCAN_WALL, AutoCal.Phase.SCAN_NEAR -> { // between patterns: plain black
@@ -312,6 +315,9 @@ class BodyOverlayView(ctx: Context, private val fx: KinectFx, private val wall: 
                     AutoCal.Outcome.STILL_ALIGNED -> "Still aligned" to "about %.1f cm · %d points on the wall".format(a.errorM * 100, a.wallPoints)
                     AutoCal.Outcome.REFRESHED -> "Re-aligned from the wall" to
                         "about %.1f cm on the wall · calibrate from the menu for the best fit".format(a.errorM * 100)
+                    AutoCal.Outcome.PARTIAL -> "Partly aligned" to (if (a.nearPoints > 0)
+                        "right on the wall, %d points on you · calibrate again for the best fit".format(a.nearPoints)
+                        else "right on the wall · calibrate again with someone in front for the best fit")
                     else -> "Aligned" to "about %.1f cm · %d points on the wall, %d on you".format(a.errorM * 100, a.wallPoints, a.nearPoints)
                 }
                 c.drawText(title, w / 2f, h / 2f - 10f, text)

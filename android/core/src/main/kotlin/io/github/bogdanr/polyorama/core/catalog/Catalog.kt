@@ -5,7 +5,10 @@ package io.github.bogdanr.polyorama.core.catalog
  * of you, calmest first, then [APPS], which is not a mood (Android apps, video, light, System).
  */
 enum class Mood {
-    CALM, DISCOVER, CREATE, PLAY, PARTY,
+    CALM, DISCOVER,
+    /** The children's school (plan learn-v1, released to the menu 2026-12-09): one card per subject. */
+    LEARN,
+    CREATE, PLAY, PARTY,
     /** Adult plan v2: shown only while the adult section is unlocked for this boot. */
     ADULT,
     APPS;
@@ -73,6 +76,8 @@ object Catalog {
     const val ARCHEOLOGY = "archeology"
     /** The entity (plan entity-v1): the voice assistant, summoned from the menu (the remote's mic key later). */
     const val ENTITY = "entity"
+    /** Învățăm (plan learn-v1): the children's school, on the wall where it is opened (maths first). */
+    const val LEARN = "learn"
 
     /** The faces compiled into this APK. */
     val builtIn: List<Face> = listOf(
@@ -102,6 +107,9 @@ object Catalog {
         Face("prism", "chromadepth", Mood.DISCOVER),
         // The entity (plan entity-v1): ask anything, it answers aloud over whatever the wall shows.
         Face(ENTITY, "entity", Mood.DISCOVER),
+        // Învățăm (plan learn-v1; owner 2026-12-09: "add them to the menu ... a new section"): the
+        // Kinect answers by walking and jumping, the remote with arrows and OK. Never resumes at boot.
+        Face(LEARN, "learn", Mood.LEARN, kinect = Need.BETTER),
         // Muse Live (Muse plan v1): your own brain waves, heart and head motion on the wall.
         Face(MUSE, "muse", Mood.DISCOVER, headband = Need.REQUIRED),
         // Unwind (Muse plan v2): a relaxation session with the headband, history per person.

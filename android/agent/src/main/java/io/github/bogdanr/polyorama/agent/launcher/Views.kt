@@ -219,6 +219,8 @@ class MenuView(ctx: Context) : View(ctx) {
             val x = if (lay.bar == Bar.LEFT) Design.SAFE + 24f else Design.W - Design.SAFE - 24f
             pMood.textAlign = if (lay.bar == Bar.LEFT) Paint.Align.LEFT else Paint.Align.RIGHT
             var y = 230f
+            // eight with 18+ unlocked: the step closes a little so Apps stays above the bottom margin
+            val step = if (shown.size < 2) 62f else ((Design.H - Design.SAFE - 230f - 22f) / (shown.size - 1)).coerceAtMost(62f)
             shown.forEachIndexed { i, m ->
                 if (m == apps) {
                     pLine.strokeWidth = 2f; pLine.color = Design.FAINT
@@ -227,13 +229,21 @@ class MenuView(ctx: Context) : View(ctx) {
                     y += 22f
                 }
                 drawMood(c, names[i], x, y, m == pageIndex, if (lay.bar == Bar.LEFT) 1 else -1)
-                y += 62f
+                y += step
             }
             pMood.textAlign = Paint.Align.CENTER
             return
         }
         val y = if (lay.bar == Bar.BOTTOM) Design.H - Design.SAFE - 22f else 188f
-        val gap = 56f
+        // Fit inside the safe margins (Learn made seven moods; in Romanian they needed 1295 px of 1184): the gaps
+        // close from 56 to 48 px (the focus pills, 22 px each side, still never touch), then the labels shrink, never
+        // below the 28 px floor of the design system.
+        pMood.textSize = Design.LABEL
+        val slots = names.size - 1 + (if (shown.lastOrNull() == apps && shown.size > 1) 1 else 0)
+        val avail = Design.W - 2 * Design.SAFE
+        val text = names.sumOf { pMood.measureText(it).toDouble() }.toFloat()
+        val gap = if (slots == 0) 56f else ((avail - text) / slots).coerceIn(48f, 56f)
+        if (text + gap * slots > avail) pMood.textSize = (Design.LABEL * (avail - gap * slots) / text).coerceAtLeast(28f)
         val widths = names.map { pMood.measureText(it) }
         val divider = if (shown.lastOrNull() == apps && shown.size > 1) gap else 0f
         val total = widths.sum() + gap * (names.size - 1) + divider
@@ -249,6 +259,7 @@ class MenuView(ctx: Context) : View(ctx) {
             drawMood(c, names[i], x + widths[i] / 2, y, m == pageIndex, 0)
             x += widths[i] + gap
         }
+        pMood.textSize = Design.LABEL
     }
 
     /** One mood label; [side] = 0 centred, 1 left-aligned, -1 right-aligned (for the underline). */

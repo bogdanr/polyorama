@@ -22,7 +22,9 @@ class GlassesTest {
                 val i = def.index(option)
                 assertTrue(i >= 0, "${def.id} has no option $option")
                 val s = assertNotNull(SettingsRegistry.all.firstOrNull { it.key == key }, key)
-                assertEquals(io.github.bogdanr.polyorama.core.cluster.SettingScope.CLUSTER, s.scope, key)
+                // the pair is the room's; its light and its reach a wall may have for itself
+                val scope = if (key in Glasses.PER_WALL) io.github.bogdanr.polyorama.core.cluster.SettingScope.INHERIT else io.github.bogdanr.polyorama.core.cluster.SettingScope.CLUSTER
+                assertEquals(scope, s.scope, key)
                 for (v in def.settings[i].options) assertEquals(v, s.normalize(v), "$key=$v")
             }
         }
@@ -40,6 +42,39 @@ class GlassesTest {
             assertTrue(Glasses.toSettings(def, def.defaults(), ::defaults).isEmpty(), def.id)
         }
         assertTrue(stereo.settings.size <= 7 && chroma.settings.size <= 7)
+    }
+
+    @Test fun `the strip changes the wall it is on, and each wall shows its own light and reach`() {
+        // written to this wall alone: the light of each picture and the reach; to the room: the pair itself
+        assertEquals("override.glasses_red", Glasses.written(Glasses.RED))
+        assertEquals("override.glasses_other", Glasses.written(Glasses.OTHER))
+        assertEquals("override.glasses_reach", Glasses.written(Glasses.REACH))
+        assertEquals(Glasses.EYES, Glasses.written(Glasses.EYES))
+        assertEquals(Glasses.COLOUR, Glasses.written(Glasses.COLOUR))
+        // the strip is on a wall set to red 30, other 40, reach 70; this wall has 60, 80 and 90, and the room's pair changed since
+        val strip = stereo.defaults().toMutableList()
+        fun put(option: String, v: String) { strip[stereo.index(option)] = stereo.settings[stereo.index(option)].options.indexOf(v) }
+        put("page", "deep"); put("eyes", "red_left"); put("colour", "blue"); put("red", "30"); put("other", "40"); put("reach", "70"); put("line", "6")
+        val mine = mapOf(Glasses.EYES to "red_right", Glasses.COLOUR to "cyan", Glasses.RED to "60", Glasses.OTHER to "80", Glasses.REACH to "90")
+        val shown = Glasses.forWall(stereo, strip, mine::get)
+        assertEquals(listOf("60", "80", "90"), listOf("red", "other", "reach").map { stereo.option(shown, it) })
+        // the page, the line and the pair are the strip's: every wall shows the same page for the same pair at once
+        assertEquals(listOf("deep", "red_left", "blue", "6"), listOf("page", "eyes", "colour", "line").map { stereo.option(shown, it) })
+        // a wall that has the strip's values shows the strip, and the other calibration has nothing of a wall's own
+        assertEquals(strip.toList(), Glasses.forWall(stereo, strip) { k -> mapOf(Glasses.RED to "30", Glasses.OTHER to "40", Glasses.REACH to "70")[k] })
+        assertEquals(chroma.defaults(), Glasses.forWall(chroma, chroma.defaults()) { "7" })
+        // the remote comes to this wall: the strip turns to this wall's values, and that turn writes nothing
+        for (option in listOf("red", "other", "reach"))
+            assertNull(Glasses.pressed(stereo, strip, shown, stereo.index(option), mine::get), option)
+        // then a press on this wall is this wall's
+        val pressed = shown.toMutableList().also { it[stereo.index("reach")] = stereo.settings[stereo.index("reach")].options.indexOf("110") }
+        assertEquals(Glasses.REACH to "110", Glasses.pressed(stereo, shown, pressed, stereo.index("reach"), mine::get))
+        // the reach as a part of the picture's width grows with it, and an unknown one is the careful default
+        assertTrue(Glasses.REACH_OPTIONS.map { Glasses.reachPart(it.toInt()) }.zipWithNext().all { (a, b) -> b > a })
+        assertEquals(Glasses.REACH_DEFAULT, Glasses.redBlue { null }.reachCm)
+        assertEquals(90, Glasses.redBlue(mine::get).reachCm)
+        // the old `viewer` option is ignored where a preset or a call still names it
+        assertTrue(stereo.dropped("viewer"))
     }
 
     @Test fun `a change on the strip is written to the room, and only what changed`() {
@@ -74,9 +109,12 @@ class GlassesTest {
 
     @Test fun `the anaglyph scene left the glasses to the room, and old states still load`() {
         val d = Scenes.SOLIDS
-        assertEquals(listOf("shape"), d.settings.map { it.key })
-        // a state from before: shape, eyes, colour, red, other
-        assertEquals(listOf(3), d.normalize(listOf(3, 1, 1, 4, 5)))
+        assertEquals(listOf("shape", "depth"), d.settings.map { it.key })
+        // a state from before: shape, eyes, colour, red, other. Its eyes are not read as the depth added since
+        assertEquals(listOf(3, 0), d.normalize(listOf(3, 1, 1, 4, 5)))
+        // states of today and of the builds between: shape and depth, shape alone
+        assertEquals(listOf(3, 1), d.normalize(listOf(3, 1)))
+        assertEquals(listOf(3, 0), d.normalize(listOf(3)))
         for (k in listOf("eyes", "colour", "red", "other")) assertTrue(d.dropped(k), k)
     }
 

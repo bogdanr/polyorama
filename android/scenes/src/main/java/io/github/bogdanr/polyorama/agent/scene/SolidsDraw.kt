@@ -7,6 +7,7 @@ import io.github.bogdanr.polyorama.agent.scene.gfx2d.LineBatch
 import io.github.bogdanr.polyorama.agent.scene.gfx2d.TextPainter
 import io.github.bogdanr.polyorama.core.stereo.Glasses
 import io.github.bogdanr.polyorama.core.stereo.Stereo
+import io.github.bogdanr.polyorama.core.stereo.SolidsDepth
 import io.github.bogdanr.polyorama.core.stereo.StereoCard
 import io.github.bogdanr.polyorama.core.stereo.StereoRota
 import io.github.bogdanr.polyorama.core.stereo.StereoShapes
@@ -88,6 +89,10 @@ class SolidsDraw(private val ctx: Context) : SceneDraw {
             "doughnut" -> doughnut(tS, grown, turn, tip)
             else -> tesseract(tS, grown, turn, tip)
         }
+
+        // every point of the shape as far in front of the wall as its middle is now
+        val out = SolidsDepth.centreCm(def.option(p, "depth"), tS, s.strip, s.strips, pair.reachCm)
+        if (out != 0.0) for (k in 0 until n) { seg[k * 6 + 2] += out; seg[k * 6 + 5] += out }
 
         val cx = Design.W / 2
         val cy = Design.H / 2
@@ -269,7 +274,7 @@ class SolidsDraw(private val ctx: Context) : SceneDraw {
          * No corner farther from the wall than this. With the owner's pair 30 cm is good and 40 in
          * front / 50 behind still pass; a corner is at the far end only for a moment of the turn.
          */
-        const val RADIUS_CM = 38.0
+        const val RADIUS_CM = SolidsDepth.RADIUS_CM
         const val LINE = 8f
 
         /** How long a shape takes to come and to go, seconds; how long the hint stays as the scene starts. */

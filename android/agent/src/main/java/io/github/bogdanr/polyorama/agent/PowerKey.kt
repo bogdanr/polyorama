@@ -25,8 +25,16 @@ import kotlin.concurrent.thread
  * (`power_button_short_press` = 0, "nothing"; the factory 6 opens a power menu or, on some channels,
  * shuts down at once). The factory value is kept in [ORIG_FILE] and put back when no device can be
  * read any more, so the button is never dead. Never 1 (sleep): on these units it broke the video
- * pipeline (NOTES-hardware "Things that went wrong"). HY450 (Android 14): not yet, its framework and
- * input permissions were not measured.
+ * pipeline (NOTES-hardware "Things that went wrong").
+ *
+ * H726 (HY450 / HY350 Max, Android 14; p3 firmware 2026-12-09): the short press behaviour is a framework
+ * resource, 8 = the vendor's dialog, started by name (`com.htc.closedialog/.WeiMiMainActivity`, a
+ * 15 s countdown to power off; owner 2026-12-09: half the walls showed it at a Power press). No setting
+ * or property moves it there, but the framework catches ActivityNotFoundException around that start
+ * (services.jar decompiled, DATA tmp/p3-h726-fw), so with root the activity alone is disabled and the
+ * press does nothing; the rest of the app (fan error, over-temperature shutdown) keeps running. The
+ * IR remote's device is world-readable; the rear button's (`gpio_keys`) is made readable with root.
+ * A long press still shuts down (LONG_PRESS_POWER_SHUT_OFF_NO_CONFIRM), so the button is never dead.
  */
 class PowerKey(private val ctx: Context, private val onShortPress: () -> Unit) {
     companion object {
@@ -36,6 +44,8 @@ class PowerKey(private val ctx: Context, private val onShortPress: () -> Unit) {
         private const val DIALOG_PKG = "persist.sys.power_package"
         private const val DIALOG_CLASS = "persist.sys.power_class"
         private const val DIALOG_ORIG = "power_dialog.orig"
+        /** H726: the vendor's power dialog, disabled while the agent reads the key. */
+        private const val H726_DIALOG = "com.htc.closedialog/com.htc.closedialog.WeiMiMainActivity"
         private const val KEY_POWER = 116
         private const val EV_KEY = 1
         /** `struct input_event` on armeabi-v7a: timeval (2 x 32 bit), type u16, code u16, value s32. */
@@ -54,8 +64,15 @@ class PowerKey(private val ctx: Context, private val onShortPress: () -> Unit) {
     private var lastPressAt = 0L
 
     fun start() {
-        // H726 only: the HY300 Pro+ ([Sys.HY450] too) has the HY300's keys and its vendor power dialog (short press 6).
-        if (Sys.FAN_ALONE) { AgentLog.add("power key: HY450 not supported yet, the framework keeps the key"); return }
+        // H726: only where the framework's short press is the vendor dialog (8) and root can disable it.
+        if (Sys.FAN_ALONE) {
+            val behaviour = Sys.exec("dumpsys", "window", "policy", timeoutS = 10).out.lineSequence()
+                .map { it.trim() }.firstOrNull { it.startsWith("mShortPressOnPowerBehavior=") }?.substringAfter('=')
+            if (behaviour != "8" || !File(Sys.SU).exists()) {
+                AgentLog.add("power key: H726 with short press $behaviour${if (File(Sys.SU).exists()) "" else ", no root"}: the framework keeps the key")
+                return
+            }
+        }
         thread(name = "power-key-scan", isDaemon = true) {
             while (true) {
                 try { scan() } catch (e: Throwable) { AgentLog.add("power key: scan ${e.javaClass.simpleName}: ${e.message}") }
@@ -66,11 +83,19 @@ class PowerKey(private val ctx: Context, private val onShortPress: () -> Unit) {
 
     fun json(): Json.Obj = Json.obj("active" to active, "devices" to reading.values.sorted().joinToString(","), "presses" to presses)
 
+    /** H726 devices made readable with root that still could not be read: not tried again. */
+    private val unreadable = ConcurrentHashMap.newKeySet<String>()
+
     private fun scan() {
         File("/sys/class/input").listFiles { f -> f.name.startsWith("event") }?.forEach { e ->
             val path = "/dev/input/${e.name}"
-            if (reading.containsKey(path) || !hasPowerKey(e)) return@forEach
+            if (reading.containsKey(path) || path in unreadable || !hasPowerKey(e)) return@forEach
             val name = runCatching { File(e, "device/name").readText().trim() }.getOrDefault(e.name)
+            if (!File(path).canRead() && Sys.FAN_ALONE) {
+                // The rear button (gpio_keys) is group input only; ueventd puts it back at every boot.
+                Sys.exec(Sys.SU, "-c", MagiskQuiet.prefix() + "chmod o+r $path", timeoutS = 10)
+                if (!File(path).canRead()) { unreadable += path; AgentLog.add("power key: $path ($name) not readable"); return@forEach }
+            }
             if (!File(path).canRead()) return@forEach
             reading[path] = name
             AgentLog.add("power key: reading $path ($name)")
@@ -158,8 +183,30 @@ class PowerKey(private val ctx: Context, private val onShortPress: () -> Unit) {
         }
     }
 
+    /** H726: the vendor dialog's activity off while we read the key, on again when we cannot. */
+    @Volatile private var h726Failed = false
+
+    private fun quietH726(quiet: Boolean) {
+        // The marker says we turned it off (kept across agent restarts), so we only ever undo our own change.
+        val marker = File(ctx.filesDir, "power_dialog_h726.off")
+        if (quiet == active && (quiet || !marker.exists())) return
+        if (quiet && h726Failed) return // tried once this start: the log says why
+        val r = Sys.exec(Sys.SU, "-c", MagiskQuiet.prefix() + "pm ${if (quiet) "disable" else "enable"} $H726_DIALOG", timeoutS = 20)
+        val ok = r.out.contains(if (quiet) "new state: disabled" else "new state: enabled")
+        if (ok) { if (quiet) runCatching { marker.writeText("1\n") } else marker.delete() }
+        active = quiet && ok
+        if (quiet && !ok) h726Failed = true
+        AgentLog.add(when {
+            quiet && ok -> "power key: short press is the lamp switch now (vendor power dialog off; long press still shuts down)"
+            quiet -> "power key: vendor power dialog not disabled ($r), the framework keeps the key"
+            ok -> "power key: no device readable, the vendor's power dialog is back"
+            else -> "power key: vendor power dialog not enabled again ($r)"
+        })
+    }
+
     /** [quiet]: Android's short press does nothing (we act); false: the factory value is back. */
     private fun quietFramework(quiet: Boolean) {
+        if (Sys.FAN_ALONE) { quietH726(quiet); return }
         quietDialog(quiet)
         val cr = ctx.contentResolver
         val orig = File(ctx.filesDir, ORIG_FILE)

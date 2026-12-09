@@ -8,7 +8,7 @@ plates built by plate.py and the sprite sheets built by the figure tools, all on
 
 Layout on the bucket (the Snow Globe keeps to its own prefix):
 
-    snowglobe/catalog.json                        what the walls read (core GlobeCatalog)
+    snowglobe/catalog2.json                       what the walls read (core GlobeCatalog; catalog.json: APKs before 2026-12-09)
     snowglobe/packs/<id>/<hash>/<file>            one pack version, never overwritten (<hash> = sha256 of its files, 12 hex)
 
 Credentials and the upload calls: tools/r2.py (shared by every publisher of the bucket).
@@ -22,7 +22,9 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 BUILD = "/mnt/nvme0n1p6/hy300/snowglobe/build"
 PREFIX = "snowglobe"
-TYPES = {".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg"}
+TYPES = {".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".bin": "application/octet-stream"}
+# The catalog's name carries its version: walls on an older APK keep reading the catalog (and packs) they understand.
+CATALOG = "catalog2.json"
 
 sys.path.insert(0, os.path.dirname(HERE))  # tools/r2.py (python3 -I leaves the script dir out)
 import r2  # noqa: E402
@@ -61,6 +63,7 @@ def main():
     figures = json.load(open(fp)) if os.path.exists(fp) else {}
     for meta in sorted(glob.glob(os.path.join(BUILD, "*.json"))):
         e = json.load(open(meta))
+        e.pop("lightzones", None)  # lights.py's working data
         if figures.get(e["id"]):
             e["figures"] = figures[e["id"]]
         for pid in (e["preview"], e["full"]):
@@ -71,13 +74,13 @@ def main():
         packs.append(pack_entry(e["pack"], os.path.join(BUILD, "sprites", e["pack"]), not args or e["pack"] in args, dry))
         sprites.append(e)
     cid = hashlib.sha256(json.dumps([plates, sprites, [(p["id"], p["version"]) for p in packs]], sort_keys=True).encode()).hexdigest()[:12]
-    out = {"format": "polyorama.snowglobe", "version": 1, "id": cid, "plates": plates, "sprites": sprites, "packs": packs}
+    out = {"format": "polyorama.snowglobe", "version": 2, "id": cid, "plates": plates, "sprites": sprites, "packs": packs}
     data = json.dumps(out, ensure_ascii=False, indent=1).encode()
     total = sum(f["size"] for p in packs for f in p["files"])
     print("catalog %s: %d plates, %d sprites, %d packs, %.1f MB, %d bytes" % (cid, len(plates), len(sprites), len(packs), total / 1e6, len(data)))
     if not dry:
-        r2.put(PREFIX + "/catalog.json", data, "application/json; charset=utf-8")
-        print("published %s/%s/catalog.json" % (r2.PUBLIC, PREFIX))
+        r2.put(PREFIX + "/" + CATALOG, data, "application/json; charset=utf-8")
+        print("published %s/%s/%s" % (r2.PUBLIC, PREFIX, CATALOG))
 
 
 if __name__ == "__main__":

@@ -131,6 +131,7 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
     fun pause() {
         active = false
         endSession()
+        LessonRoom.end(svc)
         body?.stop()
         body = null
         sfx.stop()
@@ -176,6 +177,8 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
             minutesBefore = learn?.minutesToday(c.id) ?: 0
             learn?.sessionStart(c.id, source)
         }
+        // Only the lesson's wall stays lit (owner 2026-12-09); the adult preview profile is a test and leaves the room be.
+        svc?.let { if (c.preview) LessonRoom.end(it) else LessonRoom.begin(it) }
         go(Sky(c))
     }
 

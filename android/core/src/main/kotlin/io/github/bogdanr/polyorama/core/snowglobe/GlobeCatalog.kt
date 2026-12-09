@@ -44,6 +44,17 @@ data class GlobeCatalog(val id: String, val plates: List<Plate>, val sprites: Li
         val figures: List<Figure> = emptyList(),
         /** The lit windows, left to right ([WindowLife]: someone passing behind the curtain, a TV, a candle). */
         val windows: List<Window> = emptyList(),
+        /**
+         * How many bulbs [BULBS] lists (tools/snowglobe/lights.py): the string lights and the tree's, drawn by the wall
+         * as lights of their own over [LIGHTS] (which then has none painted in) and [GLOW] (the light they throw).
+         */
+        val bulbs: Int = 0,
+        /** Where [GLOW] has anything: boxes (u0, v0, u1, v1 of the plate); the wall adds the glow only inside them. */
+        val glow: List<DoubleArray> = emptyList(),
+        /** Where the frozen pond's ice is (u0, v0, u1, v1; its shape is the ids' blue): it shimmers, the snow's glints stay off it. */
+        val ice: DoubleArray? = null,
+        /** Open flames (a bonfire's, a torch's): boxes (u0, v0, u1, v1); the wall makes them lick and flicker. */
+        val flames: List<DoubleArray> = emptyList(),
     )
 
     /** A lit window: its box ([u0], [v0])..([u1], [v1]), 0..1 of the plate; [groups] its light's, empty = shared. */
@@ -79,23 +90,30 @@ data class GlobeCatalog(val id: String, val plates: List<Plate>, val sprites: Li
 
     companion object {
         const val FORMAT = "polyorama.snowglobe"
-        const val VERSION = 1
+        const val VERSION = 2
         const val PREVIEW = "preview.webp"
         const val PREVIEW_LIGHTS = "preview_lights.webp"
         const val COLOR = "color.webp"
         const val LIGHTS = "lights.webp"
         const val DEPTH = "depth.webp"
         const val IDS = "ids.png"
+        const val GLOW = "glow.webp"
+        const val BULBS = "bulbs.bin"
+        /** [BULBS]: "SGB3", the count (u32 LE), then [BULB_FLOATS] float32 LE a bulb: u, v, r (plate widths), kind, a, b, c, seed,
+         *  then its own colour as photographed (r, g, b, the largest 1) and how bright it is among its string's (about 1). */
+        const val BULB_MAGIC = "SGB3"
+        const val BULB_FLOATS = 12
+        const val MAX_BULBS = 20000
         val EMPTY = GlobeCatalog("", emptyList(), emptyList(), emptyList())
         val SIDES = setOf("front", "right", "back", "left")
         private val ID = Regex("^[a-z][a-z0-9_]{1,47}$")
-        private val NAME = Regex("^[a-z0-9_]+\\.(webp|png|jpg)$")
+        private val NAME = Regex("^[a-z0-9_]+\\.(webp|png|jpg|bin)$")
         private val PATH = Regex("^[a-z0-9_/.-]{1,200}/$")
         private val SHA = Regex("^[0-9a-f]{64}$")
 
         private fun num(x: Any?): Double? = (x as? Number)?.toDouble()
 
-        private val KINDS = setOf("skate", "carol")
+        private val KINDS = setOf("skate", "carol", "prop", "lurk", "fire")
 
         private fun figure(m: Map<*, *>?): Figure? {
             m ?: return null
@@ -158,7 +176,15 @@ data class GlobeCatalog(val id: String, val plates: List<Plate>, val sprites: Li
                     }.take(SnowGlobe.ADVENT),
                     num(m["skyline"])?.coerceIn(0.05, 0.9) ?: 0.25,
                     (m["figures"] as? List<*>).orEmpty().take(16).mapNotNull { f -> figure(f as? Map<*, *>) },
-                    (m["windows"] as? List<*>).orEmpty().take(64).mapNotNull { e -> window(e as? Map<*, *>) })
+                    (m["windows"] as? List<*>).orEmpty().take(64).mapNotNull { e -> window(e as? Map<*, *>) },
+                    num(m["bulbs"])?.toInt()?.coerceIn(0, MAX_BULBS) ?: 0,
+                    (m["glow"] as? List<*>).orEmpty().take(24).mapNotNull { e ->
+                        (e as? List<*>)?.mapNotNull { num(it)?.coerceIn(0.0, 1.0) }?.takeIf { it.size == 4 && it[2] > it[0] && it[3] > it[1] }?.toDoubleArray()
+                    },
+                    (m["ice"] as? List<*>)?.mapNotNull { num(it)?.coerceIn(0.0, 1.0) }?.takeIf { it.size == 4 && it[2] > it[0] && it[3] > it[1] }?.toDoubleArray(),
+                    (m["flames"] as? List<*>).orEmpty().take(12).mapNotNull { e ->
+                        (e as? List<*>)?.mapNotNull { num(it)?.coerceIn(0.0, 1.0) }?.takeIf { it.size == 4 && it[2] > it[0] && it[3] > it[1] }?.toDoubleArray()
+                    })
             }.distinctBy { it.id }
             val sprites = (o["sprites"] as? List<*>).orEmpty().mapNotNull { x ->
                 val m = x as? Map<*, *> ?: return@mapNotNull null

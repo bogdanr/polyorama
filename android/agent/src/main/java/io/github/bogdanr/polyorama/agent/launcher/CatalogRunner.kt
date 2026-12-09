@@ -67,6 +67,12 @@ class CatalogRunner(private val svc: AgentService) {
             Result(true, started = id)
         }
         Catalog.PAINT -> paint(who)
+        // Învățăm (plan learn-v1): on this wall, "Who is learning now?" first; [settings] child= picks one.
+        Catalog.LEARN -> {
+            openLearn(settings["child"])
+            AgentLog.add("catalog: learn by $who")
+            Result(true, started = id)
+        }
         // Not a scene: it comes over whatever runs (plan entity-v1), on this wall only.
         Catalog.ENTITY -> {
             // which one comes may be chosen per summon (the phone's picker); else the room's setting
@@ -171,7 +177,7 @@ class CatalogRunner(private val svc: AgentService) {
         launch(Intent(svc, PaintActivity::class.java))
     }
 
-    /** Învățăm in front of the launcher, for [child] if given (plan learn-v1; from the parent page until released). */
+    /** Învățăm in front of the launcher, for [child] if given (plan learn-v1; the menu's Learn card and the parent page). */
     fun openLearn(child: String?) {
         MusicActivity.current?.let { if (!it.isFinishing) it.finish() }
         val i = Intent(svc, io.github.bogdanr.polyorama.agent.learn.LearnActivity::class.java)

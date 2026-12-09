@@ -986,10 +986,13 @@ class HomeActivity : Activity(), Cluster.Listener {
         }
         val params = def.normalize(s.params)
         scenePrefs.save(def, params)
-        if (activeMe && !preview) glassesToRoom(def, params, s.strip)
+        if (!preview) glassesToRoom(def, params, s.strip, activeMe)
         // Archaeology: this wall's own artefact (ArchWalls); the strip keeps the active wall's.
+        // A calibration of 3D glasses: what a wall may have for itself is drawn as this wall has it.
         val shown = if (def.id == io.github.bogdanr.polyorama.core.scene.Scenes.ARCHEOLOGY.id)
-            io.github.bogdanr.polyorama.core.archeology.ArchWalls.paramsFor(params, s.picks, me) else params
+            io.github.bogdanr.polyorama.core.archeology.ArchWalls.paramsFor(params, s.picks, me)
+        else if (!activeMe && !preview) AgentService.instance?.let { svc -> io.github.bogdanr.polyorama.core.stereo.Glasses.forWall(def, params) { svc.settings.effective(it) } } ?: params
+        else params
         val snap = placed(SceneSnap(def, s.seed, s.sceneT0, shown, me, wallsN, pace = s.pace))
         // The menu is open on this wall over what runs: the scene surface is above the launcher
         // window, so it steps aside (sound on) until Back/OK closes the menu.
@@ -1020,21 +1023,40 @@ class HomeActivity : Activity(), Cluster.Listener {
 
     /** The calibration and its params [glassesToRoom] saw last. */
     private var glassesSeen: Pair<String, List<Int>>? = null
+    /** The calibration this wall had the strip of when [glassesToRoom] last looked. */
+    private var glassesMine: String? = null
 
     /**
      * A calibration of 3D glasses on the strip (plan 3d-glasses v1): the active wall writes the value
      * the strip just moved into the room's settings, so every 3D scene draws for the pair just found.
      * Only a strip press ([Glasses.pressed]): a value changed in Settings reaches the scene through
      * the room and is never written back.
+     *
+     * What a wall may have for itself (its light, its reach: [Glasses.PER_WALL]) is written to this
+     * wall alone. So when the remote comes to this wall ([active] turns true), the strip is first
+     * turned to this wall's values; until that arrives the strip still has the wall the remote left,
+     * which is why every wall keeps looking ([glassesSeen]) while only the active one writes: the
+     * turn is then seen as a change to what this wall already has, and writes nothing.
      */
-    private fun glassesToRoom(def: io.github.bogdanr.polyorama.core.scene.SceneDef, params: List<Int>, strip: Int) {
-        if (io.github.bogdanr.polyorama.core.stereo.Glasses.binding(def.id) == null) { glassesSeen = null; return }
+    private fun glassesToRoom(def: io.github.bogdanr.polyorama.core.scene.SceneDef, params: List<Int>, strip: Int, active: Boolean) {
+        val G = io.github.bogdanr.polyorama.core.stereo.Glasses
+        if (G.binding(def.id) == null) { glassesSeen = null; glassesMine = null; return }
         val before = glassesSeen?.takeIf { it.first == def.id }?.second
         glassesSeen = def.id to params
+        val came = active && glassesMine != def.id
+        glassesMine = if (active) def.id else null
         val svc = AgentService.instance ?: return
-        val (key, v) = io.github.bogdanr.polyorama.core.stereo.Glasses.pressed(def, before, params, strip) { svc.settings.effective(it) } ?: return
+        if (!active) return
+        if (came) {
+            val mine = G.forWall(def, params) { svc.settings.effective(it) }
+            if (mine != params) thread(name = "glasses") {
+                try { svc.cluster.setSceneParams(def, mine) } catch (e: Exception) { AgentLog.add("glasses: ${e.message}") }
+            }
+            return
+        }
+        val (key, v) = G.pressed(def, before, params, strip) { svc.settings.effective(it) } ?: return
         thread(name = "glasses") {
-            svc.settings.set(mapOf(key to v), UnitSettings.GLASSES_STRIP).error?.let { AgentLog.add("glasses: $it") }
+            svc.settings.set(mapOf(G.written(key) to v), UnitSettings.GLASSES_STRIP).error?.let { AgentLog.add("glasses: $it") }
         }
     }
 

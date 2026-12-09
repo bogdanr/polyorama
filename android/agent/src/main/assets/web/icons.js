@@ -56,6 +56,8 @@ export const ICONS = {
   PRISM: '<path d="M42 20L72 76H12ZM4 58L27 48L59 52M59 52L96 30M59 52L96 52M59 52L96 74"/>',
   // Anaglyph (same as the launcher's ANAGLYPH): a pair of 3D glasses, the left lens hatched.
   ANAGLYPH: '<rect x="10" y="36" width="34" height="28" rx="10"/><rect x="56" y="36" width="34" height="28" rx="10"/><path d="M44 46Q50 38 56 46M10 42L4 30M90 42L96 30M18 58L34 42M26 60L38 48"/>',
+  // Learn (same as the launcher's ABACUS): a frame, three rods and their beads.
+  ABACUS: '<rect x="10" y="12" width="80" height="76"/><path d="M10 31H90M10 50H90M10 69H90"/><circle cx="25" cy="31" r="7"/><circle cx="43" cy="31" r="7"/><circle cx="25" cy="50" r="7"/><circle cx="43" cy="50" r="7"/><circle cx="61" cy="50" r="7"/><circle cx="25" cy="69" r="7"/><circle cx="75" cy="69" r="7"/>',
   // A framed picture (same as the launcher's FRAME): frame, mat, a hill and the sun.
   FRAME: `<rect x="14" y="20" width="72" height="60"/><rect x="24" y="30" width="52" height="40"/><path d="M24 70L42 50L54 62L62 54L76 70"/><circle cx="64" cy="40" r="4"/>`,
   // Art collections: an easel holding a canvas.

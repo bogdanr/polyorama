@@ -40,6 +40,12 @@ data class SceneDef(
      */
     val retired: Map<String, Int> = emptyMap(),
     /**
+     * How many settings were added at the end of [settings] after the newest removal in [retired].
+     * Without it a state from before the removals would count as carrying that many fewer of
+     * them, and an old value would be read as the new setting (Anaglyph: `eyes` as `depth`).
+     */
+    val appended: Int = 0,
+    /**
      * Setting keys renamed in place (old key to new key), or dropped (to null): stored settings,
      * presets and API calls that still use the old key keep working. A dropped key is ignored.
      */
@@ -75,7 +81,8 @@ data class SceneDef(
         // A state is one entry longer per removal it predates: undo the newest removals that it
         // still carries, i.e. the last (size - settings) of the list, oldest first.
         val holes = retired.values.toList()
-        val extra = (q.size - settings.size).coerceIn(0, holes.size)
+        // A state no longer than the settings is of today's layout, whatever was added since.
+        val extra = if (q.size <= settings.size) 0 else (q.size - (settings.size - appended)).coerceIn(0, holes.size)
         for (i in holes.drop(holes.size - extra)) q = q.filterIndexed { k, _ -> k != i }
         return settings.mapIndexed { i, s -> q.getOrNull(i)?.coerceIn(0, s.options.size - 1) ?: s.default }
     }
@@ -431,15 +438,16 @@ object Scenes {
      * `line` and `viewer` are the card's own. Not in any menu, so the order of `page` could change.
      */
     val STEREO = SceneDef("stereo", Section.EXPLORE, listOf(
-        Setting("page", listOf("order", "glasses", "levels", "depth", "lines", "numbers", "answers", "filters", "shapes", "pendulum", "secret", "glitter"), default = 0),
+        Setting("page", listOf("order", "glasses", "levels", "depth", "lines", "numbers", "answers", "filters", "shapes", "pendulum", "secret", "glitter", "leak", "deep"), default = 0),
         Setting("eyes", GLASSES.EYES_OPTIONS, default = 0),
         Setting("colour", GLASSES.COLOUR_OPTIONS, default = 0),
         // numbers on the strip as they are (a shared "20" label reads as an angle)
         Setting("red", GLASSES.LEVELS, default = GLASSES.LEVELS.size - 1, numeric = true),
         Setting("other", GLASSES.LEVELS, default = GLASSES.LEVELS.size - 1, numeric = true),
         Setting("line", listOf("3", "6", "12", "20", "32"), default = 3, numeric = true),
-        Setting("viewer", listOf("adult", "child"), default = 0),
-    ))
+        // this wall's reach (the last ring of page deep that is one ring); it took the place of `viewer` (adult | child eyes)
+        Setting("reach", GLASSES.REACH_OPTIONS, default = 0, numeric = true),
+    ), renamed = mapOf("viewer" to null))
 
     /**
      * The calibration of ChromaDepth glasses (plan 3d-glasses v1): lenses that bend red more than
@@ -478,7 +486,9 @@ object Scenes {
      */
     val SOLIDS = SceneDef("solids", Section.EXPLORE, listOf(
         Setting("shape", listOf("all", "tesseract", "gyroscope", "knot", "pyramid", "moebius", "dodecahedron", "endless", "doughnut", "icosahedron"), default = 0),
-    ), retired = linkedMapOf("eyes" to 1, "colour" to 1, "red" to 1, "other" to 1),
+        // where a shape is: turning at the wall, or travelling out into the room and back (SolidsDepth)
+        Setting("depth", io.github.bogdanr.polyorama.core.stereo.SolidsDepth.OPTIONS, default = 0),
+    ), retired = linkedMapOf("eyes" to 1, "colour" to 1, "red" to 1, "other" to 1), appended = 1,
         renamed = mapOf("eyes" to null, "colour" to null, "red" to null, "other" to null))
 
     /**

@@ -249,10 +249,13 @@ object SettingsRegistry {
             category = R, section = Section.RED_BLUE, order = 30),
         SettingDef(io.github.bogdanr.polyorama.core.stereo.Glasses.COLOUR, C, E, "glasses", "cyan", io.github.bogdanr.polyorama.core.stereo.Glasses.COLOUR_OPTIONS, note = "note_glasses_colour",
             category = R, section = Section.RED_BLUE, order = 40),
-        SettingDef(io.github.bogdanr.polyorama.core.stereo.Glasses.RED, C, E, "glasses", "100", io.github.bogdanr.polyorama.core.stereo.Glasses.LEVELS, note = "note_glasses_red",
+        SettingDef(io.github.bogdanr.polyorama.core.stereo.Glasses.RED, I, E, "glasses", "100", io.github.bogdanr.polyorama.core.stereo.Glasses.LEVELS, note = "note_glasses_red",
             category = R, section = Section.RED_BLUE, order = 50, more = true),
-        SettingDef(io.github.bogdanr.polyorama.core.stereo.Glasses.OTHER, C, E, "glasses", "100", io.github.bogdanr.polyorama.core.stereo.Glasses.LEVELS, note = "note_glasses_other",
+        SettingDef(io.github.bogdanr.polyorama.core.stereo.Glasses.OTHER, I, E, "glasses", "100", io.github.bogdanr.polyorama.core.stereo.Glasses.LEVELS, note = "note_glasses_other",
             category = R, section = Section.RED_BLUE, order = 60, more = true),
+        // How far out of the wall a picture stays one picture: a wall with a brighter picture holds less (each wall may have its own).
+        SettingDef(io.github.bogdanr.polyorama.core.stereo.Glasses.REACH, I, E, "glasses", "${io.github.bogdanr.polyorama.core.stereo.Glasses.REACH_DEFAULT}", io.github.bogdanr.polyorama.core.stereo.Glasses.REACH_OPTIONS, note = "note_glasses_reach",
+            category = R, section = Section.RED_BLUE, order = 70, more = true),
         // ChromaDepth: how far each lens moves blue (and green) against red, mm on the wall from 2.5 m.
         // Set by the calibration (scene `chroma`); a guess until then.
         SettingDef(io.github.bogdanr.polyorama.core.stereo.Chroma.LEFT, C, N, "glasses", "${io.github.bogdanr.polyorama.core.stereo.Chroma.DEFAULT_LEFT}", min = -io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM, max = io.github.bogdanr.polyorama.core.stereo.Chroma.MAX_MM, step = io.github.bogdanr.polyorama.core.stereo.Chroma.STEP_MM, note = "note_chroma_left",
@@ -557,7 +560,7 @@ object SettingsRegistry {
         "pong_colors" to "Colours", "pong_bot" to "Auto-play", "music_favs" to "Favourites", "favourites" to "Favourites",
         "adult_presence" to "Start on arrival", "adult_presence_min_people" to "Adults needed",
         "adult_presence_window" to "Hours", "adult_ha_unlock" to "Home Assistant may unlock", "adult_tease" to "Tease",
-        "glasses_eyes" to "Red lens on", "glasses_colour" to "Other lens", "glasses_red" to "Red picture brightness", "glasses_other" to "Other picture brightness",
+        "glasses_eyes" to "Red lens on", "glasses_colour" to "Other lens", "glasses_red" to "Red picture brightness", "glasses_other" to "Other picture brightness", "glasses_reach" to "Depth in front of the wall (cm)",
         "chroma_left" to "Left eye shift (mm)", "chroma_right" to "Right eye shift (mm)", "chroma_green" to "Green shift (mm)",
         "chroma_red_light" to "Red light (%)", "chroma_green_light" to "Green light (%)", "chroma_blue_light" to "Blue light (%)",
         "fight_rounds" to "Stick Fight rounds", "fight_bot" to "Stick Fight dummy", "fight_contact_m" to "Stick Fight reach (m)",

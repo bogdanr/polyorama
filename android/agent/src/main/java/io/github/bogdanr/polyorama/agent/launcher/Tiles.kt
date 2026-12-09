@@ -46,6 +46,7 @@ object Tiles {
     fun moodName(ctx: Context, m: Mood): String = ctx.getString(when (m) {
         Mood.CALM -> R.string.mood_calm
         Mood.DISCOVER -> R.string.mood_discover
+        Mood.LEARN -> R.string.mood_learn
         Mood.CREATE -> R.string.mood_create
         Mood.PLAY -> R.string.mood_play
         Mood.PARTY -> R.string.mood_party
@@ -98,6 +99,7 @@ object Tiles {
                     "prism" -> Triple(Icon.PRISM, R.string.scene_prism, R.string.item_prism_hint)
                     "timemachine" -> Triple(Icon.SPARK, R.string.scene_timemachine, R.string.item_timemachine_hint)
                     Catalog.ENTITY -> Triple(Icon.ENTITY, R.string.item_entity, R.string.item_entity_hint)
+                    Catalog.LEARN -> Triple(Icon.ABACUS, R.string.item_learn, R.string.item_learn_hint)
                     "jungle" -> Triple(Icon.WAVES, R.string.scene_jungle, R.string.item_jungle_hint)
                     Catalog.SNOWGLOBE -> Triple(Icon.SNOWFLAKE, R.string.scene_snowglobe, R.string.item_snowglobe_hint)
                     Catalog.INSTRUMENT -> Triple(Icon.PULSE, R.string.instrument_title, R.string.instrument_card_hint)

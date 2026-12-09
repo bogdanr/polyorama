@@ -176,6 +176,7 @@ class LibraryTab(private val act: MainActivity) : TabView {
     private fun moodAccent(mood: String): Int = when (mood) {
         "calm" -> T.accent(0)
         "discover" -> T.accent(1)
+        "learn" -> T.accent(1)
         "party" -> T.accent(2)
         "create" -> T.accent(3)
         "play" -> T.accent(4)

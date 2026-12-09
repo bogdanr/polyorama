@@ -61,7 +61,7 @@ class InputPoolTest {
 
 /**
  * Menu plan v6-v8 on the real catalogue: Calm = ambient, ghosts, cemetery, gallery; Discover = sun,
- * moon; Create = instrument; Play = time machine, pong, fight, paint; Party = music (Kinect); Apps = youtube, system.
+ * moon; Learn = maths; Create = instrument; Play = time machine, pong, fight, paint; Party = music (Kinect); Apps = youtube, system.
  */
 class NavTest {
     private fun layout(bar: Bar = Bar.BOTTOM, off: Set<String> = emptySet()) =
@@ -73,6 +73,7 @@ class NavTest {
     private val home = UiState().sanitized(layout)
     private val calm = Mood.CALM.ordinal
     private val discover = Mood.DISCOVER.ordinal
+    private val learn = Mood.LEARN.ordinal
     private val create = Mood.CREATE.ordinal
     private val play = Mood.PLAY.ordinal
     private val party = Mood.PARTY.ordinal
@@ -80,7 +81,7 @@ class NavTest {
 
     @Test
     fun theBarShowsOnlyMoodsWithItemsThenApps() {
-        assertEquals(listOf(calm, discover, create, play, party, apps), layout.shown)
+        assertEquals(listOf(calm, discover, learn, create, play, party, apps), layout.shown)
         assertEquals(listOf("travellers", "snowglobe", "ghosts", "cemetery", "gallery", "jungle", "varmints", "relax"), layout.rows[calm])
         assertEquals("system", layout.rows[apps].last())
         assertEquals(calm to 0, home.page to home.focusOn(calm))
@@ -96,7 +97,7 @@ class NavTest {
         assertFalse(press(s, Key.DOWN).changed) // nothing below the bar
         s = press(s, Key.RIGHT).state
         assertEquals(discover to true, s.page to s.bar) // the items follow at once
-        assertEquals(create, press(s, Key.RIGHT).state.page) // Create now contains the instrument
+        assertEquals(learn, press(s, Key.RIGHT).state.page) // Learn (the children's school) comes after Discover
         assertNull(press(s, Key.OK).effect) // OK on the bar goes to the items, never starts
         s = press(s, Key.UP).state
         assertFalse(s.bar)
@@ -116,9 +117,11 @@ class NavTest {
         val back = press(s, Key.LEFT).state
         assertEquals(calm to 7, back.page to back.focusOn(calm))
         assertFalse(press(home, Key.LEFT).changed) // the very first item: nothing before it
-        // Discover's last item (Muse Live, after Sun, Moon, Archaeology, Anaglyph, Prism, the entity) goes on into Play (Pong, Stick Fight, Light painting), Play's into Party, Party's into Apps; Apps' last item (System) stops.
+        // Discover's last item (Muse Live, after Sun, Moon, Archaeology, Anaglyph, Prism, the entity) goes on into Learn (maths), then Create, Play (Pong, Stick Fight, Light painting), Play's into Party, Party's into Apps; Apps' last item (System) stops.
         val lastDiscover = UiState(page = discover, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[discover] = 6 }, menu = true).sanitized(layout)
-        val instrument = press(lastDiscover, Key.RIGHT).state
+        val maths = press(lastDiscover, Key.RIGHT).state
+        assertEquals(learn to 0, maths.let { it.page to it.focusOn(learn) })
+        val instrument = press(maths, Key.RIGHT).state
         assertEquals(create to 0, instrument.let { it.page to it.focusOn(create) })
         // Create now holds two: the Instrument, then VMS-1 (plan VMS-1 v1), which goes on into Play
         val vms = press(instrument, Key.RIGHT).state
@@ -153,7 +156,7 @@ class NavTest {
         assertEquals(discover to false, s.page to s.bar)
         s = press(s, Key.RIGHT, l = l).state
         assertEquals(1, s.focusOn(discover))
-        assertEquals(create, press(s, Key.DOWN, l = l).state.page)
+        assertEquals(learn, press(s, Key.DOWN, l = l).state.page)
         assertEquals(calm, press(s, Key.UP, l = l).state.page)
         assertFalse(press(home, Key.UP, l = l).changed) // top of the bar, one wall: nothing
         assertEquals(true, press(home, Key.UP, l = l, live = listOf(0, 1)).state.picker)
@@ -411,7 +414,7 @@ class NavTest {
 class CatalogTest {
     @Test
     fun everyFaceIsAKnownSceneOrTheAmbientField() {
-        for (f in Catalog.faces) assertTrue(f.id == Catalog.INSTRUMENT || f.id == Catalog.AMBIENT || f.id == Catalog.MUSIC || f.id == Catalog.PONG || f.id == Catalog.FIGHT || f.id == Catalog.MUSE || f.id == Catalog.RELAX || f.id == Catalog.PAINT || f.id == Catalog.ENTITY || Scenes.byId(f.id) != null, f.id)
+        for (f in Catalog.faces) assertTrue(f.id == Catalog.INSTRUMENT || f.id == Catalog.AMBIENT || f.id == Catalog.MUSIC || f.id == Catalog.PONG || f.id == Catalog.FIGHT || f.id == Catalog.MUSE || f.id == Catalog.RELAX || f.id == Catalog.PAINT || f.id == Catalog.ENTITY || f.id == Catalog.LEARN || Scenes.byId(f.id) != null, f.id)
         assertEquals(Catalog.faces.size, Catalog.faces.map { it.id }.distinct().size)
     }
 
@@ -442,6 +445,17 @@ class CatalogTest {
         // Light painting (plan light-painting v1): third in Play, camera required, never at power-on
         assertEquals(Need.REQUIRED, Catalog.face(Catalog.PAINT)!!.kinect)
         assertTrue(Catalog.bootItem(Catalog.PAINT, 20, 20, floor = false, kinect = true) != Catalog.PAINT)
+    }
+
+    @Test
+    fun learnIsItsOwnSectionAfterDiscover() {
+        // Owner 2026-12-09: the children's lessons in the menu, a section of their own that will grow.
+        assertEquals(Mood.DISCOVER.ordinal + 1, Mood.LEARN.ordinal)
+        assertEquals(listOf(Catalog.LEARN), Catalog.rows(floor = false, apps = emptyList())[Mood.LEARN.ordinal])
+        // the remote answers too, so it is never greyed out without a camera
+        assertTrue(Catalog.LEARN !in Catalog.off(kinect = false))
+        // a lesson never starts by itself at power-on
+        assertTrue(Catalog.bootItem(Catalog.LEARN, 20, 20, floor = false, kinect = true) != Catalog.LEARN)
     }
 
     @Test

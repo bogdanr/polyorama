@@ -155,6 +155,9 @@ class SnowGlobeSynth(private val rate: Int) {
         if (m.occasion == SnowGlobe.Occasion.NEW_YEAR && (m.sinceNewYear < -SnowGlobe.COUNTDOWN_S - 1 || m.sinceNewYear > SnowGlobe.FINALE_S + 5))
             v += fireworksOf(Fireworks.distant(m.seed, t0), t0, n, m, far = true)
 
+        // --- Something in the forest: a wolf's howl, far off, before it is seen ------------------------------
+        SnowGlobe.lurk(m.seed, t0 + 7.5)?.let { v += howl(it, t0, n, m) } ?: SnowGlobe.lurk(m.seed, t0)?.let { v += howl(it, t0, n, m) }
+
         // --- New Year's Eve: the last ten seconds ring on the tower, then the finale ------------------------
         if (m.occasion == SnowGlobe.Occasion.NEW_YEAR && m.sinceNewYear > -SnowGlobe.COUNTDOWN_S - 1 && m.sinceNewYear < SnowGlobe.FINALE_S + 5) {
             val mid = t0 - m.sinceNewYear // midnight on this block's clock
@@ -378,49 +381,173 @@ class SnowGlobeSynth(private val rate: Int) {
      */
     private fun fireworks(mo: SnowGlobe.Running, t0: Double, n: Int, m: Mix): Int = fireworksOf(Fireworks.shells(m.seed, mo), t0, n, m)
 
-    /** [far]: a village away: quiet, no whistle, the boom a second and a half after the flash, no crackle. */
+    /**
+     * Every shell its own sound (owner 2026-12-08: "when a firework goes off we should make a specific sound, and they
+     * must not all sound the same"), from its kind and its own numbers:
+     *  - the mortar's thump as it leaves, some with a whistle on the way up;
+     *  - the report, after the flash (the sound comes from far): a big peony or chrysanthemum a deep boom, a ring or a
+     *    palm a hard crack, a strobe a dry snap, a willow or a brocade a soft thud;
+     *  - what the stars do after: a willow's and a brocade's long sizzle as the gold rains down, a crossette's second
+     *    round of small pops as its stars break, a strobe's and a crackling shell's dry crackle;
+     *  - an echo off the hills, later and duller.
+     * [far]: a village away: only the report, quiet, dull and late.
+     */
     private fun fireworksOf(shells: List<Fireworks.Shell>, t0: Double, n: Int, m: Mix, far: Boolean = false): Int {
         var v = 0
+        val t1 = t0 + n.toDouble() / rate
+        if (fwState.size > 24) fwState.entries.removeIf { it.value[2] < t0 - 1.0 || it.value[2] > t0 + 5.0 }
         for (shell in shells) {
+            fun u(i: Int) = Rnd.unit(shell.id, 9700L + i, 0L)
             // Loudest on the wall the shell bursts over.
             val toward = (cos(shell.az - m.yaw) + 1) / 2
-            val amp = 0.25 * (0.25 + 0.75 * toward * toward) * (if (far) 0.3 else 1.0)
+            val amp = 0.25 * (0.45 + 0.55 * toward * toward) * (if (far) 1.1 else 1.0)
             val launch = shell.launchS
             val burst = shell.burstS
-            val boom = burst + (if (far) 1.6 else 0.45)
-            // whistle
-            if (!far && t0 < burst && t0 + n.toDouble() / rate > launch) {
+            val k = shell.kind
+            // (Sound takes its time, but a bang long after the flash reads as a mistake on a wall.)
+            val boom = burst + (if (far) 0.45 + 0.35 * u(0) else 0.12 + 0.12 * u(0))
+            val soft = k == Fireworks.Kind.WILLOW || k == Fireworks.Kind.BROCADE
+            val hard = k == Fireworks.Kind.RING || k == Fireworks.Kind.PALM || k == Fireworks.Kind.STROBE
+            // The mortar: a short low thump and a puff.
+            if (!far && t1 > launch && t0 < launch + 0.35) {
+                for (i in 0 until n) {
+                    val t = t0 + i.toDouble() / rate - launch
+                    if (t < 0 || t > 0.35) continue
+                    dry[i] += (sin(2 * PI * (62.0 + 40 * exp(-t / 0.03)) * t) * exp(-t / 0.07) + white() * 0.6 * exp(-t / 0.03)) * amp * 0.7
+                }
+                v++
+            }
+            // A whistle on the way up: one shell in three, each at its own pitch, rising or falling.
+            if (!far && u(1) < 0.34 && t0 < burst && t1 > launch + 0.15) {
+                val f0 = 1100.0 + 900.0 * u(2); val df = (if (u(3) < 0.5) 1 else -1) * (500.0 + 500.0 * u(4))
+                var ph = 0.0
                 for (i in 0 until n) {
                     val t = t0 + i.toDouble() / rate
-                    if (t < launch || t > burst) continue
-                    val p = (t - launch) / (burst - launch)
-                    val f = 900.0 + 1500.0 * p
-                    wet[i] += sin(2 * PI * f * (t - launch)) * 0.012 * amp * sin(PI * p)
+                    if (t < launch + 0.15 || t > burst) continue
+                    val p = (t - launch - 0.15) / (burst - launch - 0.15)
+                    ph = 2 * PI * (f0 * (t - launch) + df * p * (t - launch) / 2) + 2.5 * sin(2 * PI * 23.0 * t)
+                    wet[i] += sin(ph) * 0.05 * amp * sin(PI * p)
                 }
                 v++
             }
-            // boom
-            if (t0 + n.toDouble() / rate > boom && t0 < boom + 2.0) {
+            // The report. Built for small speakers (owner 2026-12-09: "the fireworks still don't make proper sounds":
+            // a 50 Hz boom is silence on a projector's speaker): a burst of noise that starts bright and closes down to
+            // a rumble, over a body an octave and more higher than a real one's, driven hard so it has overtones.
+            val f0 = (if (hard) 210.0 else if (soft) 120.0 else 150.0) * (0.8 + 0.4 * u(5)) / (0.75 + 0.25 * shell.size)
+            val dec = (if (hard) 0.16 else if (soft) 0.42 else 0.32) * (0.8 + 0.5 * u(6)) * (if (far) 1.3 else 1.0)
+            val bright = if (far) 2600.0 else if (hard) 9000.0 else if (soft) 2500.0 else 6000.0
+            val loud = amp * shell.size.coerceAtLeast(0.6) * (if (soft) 1.5 else 2.0)
+            if (t1 > boom && t0 < boom + 2.4) {
+                val st = fwState.getOrPut(shell.id) { DoubleArray(3) }
+                st[2] = t1
                 for (i in 0 until n) {
                     val t = t0 + i.toDouble() / rate - boom
-                    if (t < 0 || t > 2.0) continue
-                    val e = exp(-t / 0.35)
-                    dry[i] += (sin(2 * PI * (48.0 + 30 * exp(-t / 0.05)) * t) * 0.9 + white() * 0.5 * exp(-t / 0.08)) * e * amp * shell.size
+                    val w = white()
+                    if (t < 0 || t > 2.4) continue
+                    // The crack: noise through a filter that closes from [bright] to 350 Hz in a tenth of a second.
+                    val fc = 350.0 + bright * exp(-t / 0.06)
+                    st[0] += (w - st[0]) * (1 - exp(-2 * PI * fc / rate))
+                    // The rumble that rolls on after it.
+                    st[1] += (w - st[1]) * (1 - exp(-2 * PI * 260.0 / rate))
+                    val body = kotlin.math.tanh(2.6 * sin(2 * PI * (f0 + f0 * 0.8 * exp(-t / 0.035)) * t)) * exp(-t / dec)
+                    val att = min(1.0, t / 0.002)
+                    dry[i] += (st[0] * 2.2 * exp(-t / (dec * 0.55)) + st[1] * 3.0 * exp(-t / (dec * 2.2)) + body * 0.55) * loud * att
                 }
                 v++
             }
-            // crackle
-            if (!far && shell.crackle && t0 + n.toDouble() / rate > boom + 0.3 && t0 < boom + 2.2) {
+            // Its echo off the hills: later, duller, a third as loud.
+            val echo = boom + 0.75 + 0.6 * u(7)
+            if (!far && t1 > echo && t0 < echo + 1.6) {
+                val st = fwState.getOrPut(shell.id + 1) { DoubleArray(3) }
+                st[2] = t1
                 for (i in 0 until n) {
-                    val t = t0 + i.toDouble() / rate - boom - 0.3
-                    if (t < 0 || t > 1.9) continue
-                    if (white() > 0.9975) dry[i] += white() * amp * 0.5 * (1 - t / 1.9)
+                    val t = t0 + i.toDouble() / rate - echo
+                    val w = white()
+                    if (t < 0 || t > 1.6) continue
+                    st[0] += (w - st[0]) * (1 - exp(-2 * PI * 500.0 / rate))
+                    wet[i] += (st[0] * 2.4 + kotlin.math.tanh(2.0 * sin(2 * PI * f0 * 0.8 * t)) * 0.3) * exp(-t / (dec * 1.5)) * loud * 0.32 * min(1.0, t / 0.01)
                 }
                 v++
+            }
+            if (far) continue
+            // After the report.
+            when {
+                soft -> {
+                    // The gold rains down: a long soft sizzle (noise, thinned to a hiss by differencing).
+                    val from = boom + 0.25; val len = shell.lifeS - 0.6
+                    if (t1 > from && t0 < from + len) {
+                        var last = 0.0
+                        for (i in 0 until n) {
+                            val t = t0 + i.toDouble() / rate - from
+                            val w = white()
+                            if (t >= 0 && t <= len) {
+                                val p = t / len
+                                wet[i] += (w - last) * 0.16 * amp * sin(PI * sqrt(p)) * (0.6 + 0.4 * sin(2 * PI * 7.0 * t + u(8) * 6))
+                            }
+                            last = w
+                        }
+                        v++
+                    }
+                }
+                k == Fireworks.Kind.CROSSETTE -> {
+                    // Its stars break: a second round of small sharp pops, a third of the way through their life.
+                    val from = boom + 0.34 * shell.lifeS; val len = 0.5
+                    if (t1 > from && t0 < from + len + 0.2) {
+                        for (j in 0 until 9) {
+                            val at = from + len * Rnd.unit(shell.id, 9720L, j.toLong())
+                            val fj = 240.0 + 260.0 * Rnd.unit(shell.id, 9721L, j.toLong())
+                            for (i in 0 until n) {
+                                val t = t0 + i.toDouble() / rate - at
+                                if (t < 0 || t > 0.12) continue
+                                dry[i] += (sin(2 * PI * fj * 2.0 * t) * 0.5 + white() * 0.8) * exp(-t / 0.022) * amp * 0.9
+                            }
+                        }
+                        v++
+                    }
+                }
+                k == Fireworks.Kind.STROBE || shell.crackle -> {
+                    // A dry crackle: many tiny snaps, thick at first, thinning.
+                    val from = boom + (if (k == Fireworks.Kind.STROBE) 0.2 else 0.55 * shell.lifeS); val len = if (k == Fireworks.Kind.STROBE) 2.4 else 1.5
+                    if (t1 > from && t0 < from + len) {
+                        for (i in 0 until n) {
+                            val t = t0 + i.toDouble() / rate - from
+                            if (t < 0 || t > len) continue
+                            val thin = 1 - t / len
+                            if (white() > 1.0 - 0.0060 * thin) dry[i] += white() * amp * 1.6 * (0.4 + 0.6 * thin)
+                        }
+                        v++
+                    }
+                }
             }
         }
         return v
     }
+
+    /**
+     * A wolf, far off in the forest behind the pond (the right wall loudest), a few seconds before it is seen: one long
+     * howl, rising, held with a slow waver, falling away; all of it in the room's echo.
+     */
+    private fun howl(lk: SnowGlobe.Lurk, t0: Double, n: Int, m: Mix): Int {
+        if (!lk.howl) return 0
+        val from = lk.startS - 7.0; val len = 5.2
+        if (t0 + n.toDouble() / rate < from || t0 > from + len) return 0
+        val toward = (cos(PI / 2 - m.yaw) + 1) / 2
+        val amp = 0.030 * (0.35 + 0.65 * toward)
+        for (i in 0 until n) {
+            val t = t0 + i.toDouble() / rate - from
+            if (t < 0 || t > len) continue
+            val p = t / len
+            // The pitch: up a fifth in the first second, held, down at the end; its phase the integral of it, near enough.
+            val f = 330.0 + 150.0 * min(1.0, t / 0.9) - 110.0 * max(0.0, (p - 0.78) / 0.22) + 5.0 * sin(2 * PI * 4.6 * t)
+            howlPh += 2 * PI * f / rate
+            val env = min(1.0, t / 0.5) * min(1.0, (len - t) / 1.2)
+            wet[i] += (sin(howlPh) + 0.35 * sin(2 * howlPh) + 0.12 * sin(3 * howlPh)) * amp * env
+        }
+        return 1
+    }
+    private var howlPh = 0.0
+    /** The reports' filters, by shell: two filter states and when it was last heard. */
+    private val fwState = HashMap<Long, DoubleArray>()
 
     private fun reverb(x: Double): Double {
         var out = 0.0

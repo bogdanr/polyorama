@@ -151,19 +151,19 @@ class Lamp(private val svc: AgentService) {
      * A video wall's word ([VideoRoom]): dark = lamp off and keys ignored, hold = still dark,
      * wake = lit again (only when it was the video that darkened it).
      */
-    fun videoDark(what: io.github.bogdanr.polyorama.core.lamp.VideoDark.Step, fromWall: Int): String {
+    fun videoDark(what: io.github.bogdanr.polyorama.core.lamp.VideoDark.Step, fromWall: Int, cause: String = "video"): String {
         val now = SystemClock.elapsedRealtime()
         val lease = io.github.bogdanr.polyorama.core.lamp.VideoDark.LEASE_MS
         return when (what) {
             io.github.bogdanr.polyorama.core.lamp.VideoDark.Step.DARKEN -> {
                 videoDarkUntilMs = now + lease; videoDarkFrom = fromWall
-                if (lit) off("video on wall ${fromWall + 1}", manual = false) else "already dark"
+                if (lit) off("$cause on wall ${fromWall + 1}", manual = false) else "already dark"
             }
             io.github.bogdanr.polyorama.core.lamp.VideoDark.Step.HOLD ->
                 if (videoDark) { videoDarkUntilMs = now + lease; "held" } else "not dark for a video"
             io.github.bogdanr.polyorama.core.lamp.VideoDark.Step.WAKE -> if (videoDark) {
                 videoDarkUntilMs = 0
-                if (off) on("video on wall ${fromWall + 1} ended") else "already lit"
+                if (off) on("$cause on wall ${fromWall + 1} ended") else "already lit"
             } else "not dark for a video"
             io.github.bogdanr.polyorama.core.lamp.VideoDark.Step.NONE -> "dark|hold|wake"
         }
@@ -546,6 +546,9 @@ class Lamp(private val svc: AgentService) {
         playing = p != null
         playingWhat = p?.packageName
         if (playing != was) AgentLog.add("lamp: ${if (playing) "playing (${playingWhat})" else "nothing playing"}")
+        // A phone that reached YouTube through YouTube's servers (its remembered TV), not our DIAL:
+        // its volume should still move the room's (plan cast-v1 CA3).
+        if (playing && !was && playingWhat == io.github.bogdanr.polyorama.agent.cast.DialServer.YT_PKG) svc.dial?.lounge?.follow(null)
         if (playing) touchQuiet("playing $playingWhat")
     }
 

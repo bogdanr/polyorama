@@ -967,7 +967,7 @@
     <string name="cs_kinect_interactive">Efect pe perete</string>
     <string name="note_kinect_interactive">Desenat peste scena curentă, din ce vede Kinect-ul, ca într-o oglindă. Cere unitatea pornită.</string>
     <string name="kinect_calib">Aliniere cu corpul</string>
-    <string name="kinect_calib_hint">Automată, cam 20 de secunde. Apasă Calibrează și ieși din imagine: pe perete apar dungi, iar camera color a Kinect-ului le urmărește. Apoi stai nemișcat în mijlocul imaginii, la circa un metru de perete, cu fața spre el, pentru încă o scanare. Merge în cameră întunecată sau luminată; în plină zi s-ar putea să-ți ceară să tragi draperiile. Refă-o după ce muți proiectorul sau Kinect-ul.</string>
+    <string name="kinect_calib_hint">Automată, cam 20 de secunde. Apasă Calibrează și ieși din imagine: pe perete apar dungi, iar camera color a Kinect-ului le urmărește. Apoi stai nemișcat în mijlocul imaginii, la circa un metru de perete, cu fața spre el, pentru încă o scanare (merge și cu haine închise la culoare sau cu un copil). Dacă nu e nimeni, peretele singur dă o calibrare parțială. Merge în cameră întunecată sau luminată; în plină zi s-ar putea să-ți ceară să tragi draperiile. Refă-o după ce muți proiectorul sau Kinect-ul.</string>
     <string name="kinect_calib_none">Necalibrat: efectele se aliniază doar în mijlocul imaginii.</string>
     <string name="kinect_calib_ok">Calibrat: eroare %1$s (procent din imagine), %2$s puncte</string>
     <string name="kinect_calib_proj">proiector la</string>
@@ -984,6 +984,8 @@
     <string name="kinect_calib_started">Calibrare pornită: urmează punctele de pe perete</string>
     <string name="kinect_calib_cancel">Anulează</string>
     <string name="kinect_calib_clear">Uită calibrarea</string>
+    <string name="kinect_calib_partial">Parțială: exactă pe perete, aproximativă în fața lui. Calibrează din nou cu cineva în față pentru cea mai bună potrivire.</string>
+    <string name="kinect_calib_wall_only">Doar peretele</string>
     <string name="kinect_interactive_off">Oprit</string>
     <string name="kinect_interactive_debug">Laborator corp (depanare)</string>
     <string name="kinect_interactive_fire">Foc în palmă</string>
@@ -1020,6 +1022,7 @@
     <string name="mood_discover">Descoperă</string>
     <string name="mood_create">Creează</string>
     <string name="mood_play">Joacă</string>
+    <string name="mood_learn">Învățăm</string>
     <string name="mood_party">Petrecere</string>
     <string name="mood_apps">Aplicații</string>
     <string name="scene_travellers">Călători</string>
@@ -2686,7 +2689,7 @@
     <string name="learn_empty">Adaugă copiii din pagina web, la Învățăm.</string>
     <!-- Învățăm (plan learn-v1): pagina pentru părinți -->
     <string name="ux_learn">Învățăm</string>
-    <string name="ln_hint">Școala copiilor pe perete. Până o lansăm în meniu, se deschide de aici.</string>
+    <string name="ln_hint">Școala copiilor pe perete. Pe perete e în meniu, la Învățăm; se deschide și de aici.</string>
     <string name="ln_children">Copii</string>
     <string name="ln_children_hint">Prenumele, clasa și o culoare. Răspunsurile rămân pe peretele care le-a primit.</string>
     <string name="ln_add">Adaugă un copil</string>
@@ -2771,6 +2774,8 @@
     <string name="note_fono_url">Unde rulează fono pentru asistentul vocal, de ex. http://192.168.0.10:11434, întâi adresa din rețeaua de acasă. Gol: fără asistent. Cheia se setează separat și nu se afișează niciodată.</string>
     <string name="item_entity">Entitatea</string>
     <string name="item_entity_hint">Întreabă orice; îți răspunde cu voce tare</string>
+    <string name="item_learn">Matematică</string>
+    <string name="item_learn_hint">Numere pentru copii: mergi și sari, sau folosește telecomanda</string>
     <string name="instrument_perf_compose">Compune</string>
     <string name="instrument_perf_jam">Jam</string>
     <string name="instrument_perf_whole_phrase">Toată fraza</string>
@@ -2857,6 +2862,9 @@
     <string name="scene_solids">Anaglif</string>
     <string name="item_solids_hint">Forme în 3D, pentru ochelari roșu-albaștri</string>
     <string name="set_solids_shape">Formă</string>
+    <string name="set_solids_depth">Adâncime</string>
+    <string name="opt_near_wall">La perete</string>
+    <string name="opt_into_room">Iese în cameră</string>
     <string name="scene_prism">ChromaDepth</string>
     <string name="item_prism_hint">Un roi de mărgele în jurul întregii camere, pentru ochelari ChromaDepth</string>
     <string name="opt_layers">Straturi de adâncime</string>
@@ -2884,7 +2892,7 @@
     <string name="set_stereo_red">Lumina roșie</string>
     <string name="set_stereo_other">Cealaltă lumină</string>
     <string name="set_stereo_line">Linie</string>
-    <string name="set_stereo_viewer">Ochi</string>
+    <string name="set_stereo_reach">Cât iese</string>
     <string name="opt_glasses">Ochelari</string>
     <string name="opt_levels">Niveluri de lumină</string>
     <string name="opt_lines">Linii</string>
@@ -2897,6 +2905,8 @@
     <string name="opt_glitter">Sclipici</string>
     <string name="opt_depth">Adâncime</string>
     <string name="opt_filters">Culori</string>
+    <string name="opt_leak">Scăpări</string>
+    <string name="opt_deep">Mai adânc</string>
     <string name="opt_order">Care ochi</string>
     <string name="opt_numbers">Numere ascunse</string>
     <string name="opt_red_left">Ochiul stâng</string>
@@ -2942,6 +2952,14 @@
     <string name="cs_opt_glasses_other_60">60 %</string>
     <string name="cs_opt_glasses_other_80">80 %</string>
     <string name="cs_opt_glasses_other_100">100 %</string>
+    <string name="cs_glasses_reach">Adâncime în fața peretelui</string>
+    <string name="cs_opt_glasses_reach_30">30 cm</string>
+    <string name="cs_opt_glasses_reach_50">50 cm</string>
+    <string name="cs_opt_glasses_reach_70">70 cm</string>
+    <string name="cs_opt_glasses_reach_90">90 cm</string>
+    <string name="cs_opt_glasses_reach_110">110 cm</string>
+    <string name="cs_opt_glasses_reach_130">130 cm</string>
+    <string name="cs_opt_glasses_reach_150">150 cm</string>
     <string name="cs_chroma_left">Deplasare ochiul stâng (mm)</string>
     <string name="cs_chroma_red_light">Lumină roșie (%)</string>
     <string name="cs_chroma_green_light">Lumină verde (%)</string>
@@ -2958,6 +2976,7 @@
     <string name="note_chroma_blue_light">Cea mai multă lumină albastră pe care o dau scenele pentru acești ochelari, în procente: lentilele repetă o margine luminoasă în copii mai slabe, iar sub valoarea asta nu se mai văd. Coboar-o pe pagina Lumina fiecărei culori din calibrare până când discul și bara albastre nu mai au copii</string>
     <string name="note_glasses_other">Coboar-o dacă cealaltă imagine se vede slab prin lentila roșie</string>
     <string name="note_glasses_red">Coboar-o dacă imaginea roșie se vede slab prin cealaltă lentilă</string>
+    <string name="note_glasses_reach">Cât de departe în fața peretelui rămâne imaginea una singură, nu două. Un perete cu imagine mai luminoasă ține mai puțin: fiecare perete poate avea valoarea lui</string>
     <string name="note_glasses_colour">Culoarea lentilei care nu e roșie</string>
     <string name="note_glasses_eyes">Ochiul care se uită prin lentila roșie</string>
     <string name="opt_adult">Adult</string>

@@ -46,7 +46,7 @@ def shift_onto(ref, img):
     return cv2.warpAffine(img, m, (img.shape[1], img.shape[0]), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT), (dx, dy)
 
 
-def side(on, off, frac, where, what, tag):
+def side(on, off, frac, where, what, tag, err_max=14.0):
     h, w = on.shape[:2]
     keep = int(round(w * (1 - frac)))
     new = w - keep
@@ -85,7 +85,7 @@ def side(on, off, frac, where, what, tag):
         seam = np.abs(L[lo:hi, b] - L[lo:hi, b - 1]).mean()
         ref = np.abs(L[lo:hi, b - 40] - L[lo:hi, b - 41]).mean() + np.abs(L[lo:hi, b + 40] - L[lo:hi, b + 39]).mean()
         print(f"  {where}: attempt {attempt}: canvas shifted by ({d[0]:.1f}, {d[1]:.1f}), kept part differs by {err:.1f}, seam {seam:.1f} vs {ref / 2:.1f}")
-        if abs(d[0]) < 8 and abs(d[1]) < 8 and err < 14 and seam < ref * 1.2 + 2:
+        if abs(d[0]) < 8 and abs(d[1]) < 8 and err < err_max and seam < ref * 1.2 + 2:
             break
     else:
         raise SystemExit(f"{where}: the generator would not continue the picture")
@@ -126,6 +126,9 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--left", type=float, default=0.4)
     ap.add_argument("--right", type=float, default=0.4)
+    # How far the generator's copy of the kept part may be from it (mean of 255): 14 for a calm picture; one full of
+    # tinsel and lanterns comes back 17 to 22 apart when it is continued well (New Year's square, 2026-12-08).
+    ap.add_argument("--err", type=float, default=14.0)
     ap.add_argument("--what-left", default="more snow-covered Saxon house fronts around the square, with lit windows.")
     ap.add_argument("--what-right", default="more snow-covered Saxon house fronts around the square, with lit windows.")
     a = ap.parse_args()
@@ -134,10 +137,10 @@ def main():
     tag = os.path.basename(a.out)
     con, coff = on.astype(np.float32), off.astype(np.float32)
     if a.left > 0:
-        s_on, s_off, o_on, o_off = side(on, off, a.left, "left", a.what_left, tag)
+        s_on, s_off, o_on, o_off = side(on, off, a.left, "left", a.what_left, tag, a.err)
         con = stitch(con, s_on, o_on, "left"); coff = stitch(coff, s_off, o_off, "left")
     if a.right > 0:
-        s_on, s_off, o_on, o_off = side(on, off, a.right, "right", a.what_right, tag)
+        s_on, s_off, o_on, o_off = side(on, off, a.right, "right", a.what_right, tag, a.err)
         con = stitch(con, s_on, o_on, "right"); coff = stitch(coff, s_off, o_off, "right")
     Image.fromarray(np.clip(con, 0, 255).astype(np.uint8)).save(a.out + "-on.jpg", quality=95)
     Image.fromarray(np.clip(coff, 0, 255).astype(np.uint8)).save(a.out + "-off.jpg", quality=95)

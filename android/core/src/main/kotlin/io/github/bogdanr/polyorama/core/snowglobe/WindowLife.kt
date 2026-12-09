@@ -54,14 +54,14 @@ object WindowLife {
                 val c = PARTY[(Rnd.unit(seed, 6204, beat / 2) * PARTY.size).toInt().coerceIn(0, PARTY.size - 1)]
                 val pulse = 0.8 + 0.3 * Math.pow(1.0 - ((tS * 2.0) % 1.0), 2.0)
                 // Half the room's own warm light, half the coloured lights.
-                tv = Tv(wi, (0.5 + 0.5 * c[0]) * pulse, (0.5 + 0.5 * c[1]) * pulse, (0.5 + 0.5 * c[2]) * pulse, 0.7 * on)
+                tv = Tv(wi, (0.5 + 0.5 * c[0]) * pulse, (0.5 + 0.5 * c[1]) * pulse, (0.5 + 0.5 * c[2]) * pulse, 0.5 * on)
             } else if (on > 0.0) {
                 val cut = floor(tS / 2.7).toLong()
                 val bright = 0.55 + 0.55 * Rnd.unit(seed, 6202, cut)
                 val cool = Rnd.unit(seed, 6203, cut)
                 val flick = 0.92 + 0.08 * sin(tS * 23.0) * sin(tS * 7.3 + 1.0)
                 val k = bright * flick
-                tv = Tv(wi, k * (0.70 + 0.30 * (1 - cool)), k * (0.85 + 0.1 * (1 - cool)), k * (1.25 + 0.25 * cool), 0.85 * on)
+                tv = Tv(wi, k * (0.70 + 0.30 * (1 - cool)), k * (0.85 + 0.1 * (1 - cool)), k * (1.25 + 0.25 * cool), 0.45 * on)
             }
         }
         // Passers: three channels, each a pass now and then in a window of this picture.

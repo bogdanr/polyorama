@@ -63,16 +63,18 @@ class StereoDraw(private val ctx: Context) : SceneDraw {
         val glasses = Glasses(redLeft, red, StereoCard.green(colour, other), StereoCard.blue(colour, other))
         val measured = SceneHost.current.pictureWidthCm()
         val pxPerCm = Design.W / (if (measured > 0) measured else Stereo.DEFAULT_WIDTH_CM)
-        val eyesCm = StereoCard.eyesCm(def.option(p, "viewer"))
+        val eyesCm = Stereo.EYES_ADULT_CM
+        val reach = def.option(p, "reach").toIntOrNull() ?: 0
         val n = when (page) {
             "pendulum" -> pendulum(colour, red, other, tS, w, h)
             "shapes" -> shapes(redLeft, colour, red, other, pxPerCm, eyesCm, tS, w, h)
             "secret" -> secret(colour, w, h)
             "glitter" -> glitter(colour, red, other, tS, w, h)
             "filters" -> filters(w, h)
+            "leak" -> leak(w, h)
             "order" -> order(glasses, pxPerCm, eyesCm, w, h)
             "numbers", "answers" -> numbers(s, glasses, pxPerCm, eyesCm, measured > 0, page == "answers", w, h)
-            else -> rings(page, StereoCard.cells(page, colour, red, other, line), redLeft, pxPerCm, eyesCm, measured > 0, w, h)
+            else -> rings(page, StereoCard.cells(page, colour, red, other, line), redLeft, pxPerCm, eyesCm, measured > 0, reach, w, h)
         }
         glColorMask(true, true, true, true)
         return n
@@ -100,26 +102,29 @@ class StereoDraw(private val ctx: Context) : SceneDraw {
      * deeper a thing is, the sooner it doubles. Each eye's picture is drawn in its own light only,
      * so no channel is closed here.
      */
-    private fun rings(page: String, cells: List<StereoCard.Cell>, redLeft: Boolean, pxPerCm: Float, eyesCm: Double, measured: Boolean, w: Int, h: Int): Int {
+    private fun rings(page: String, cells: List<StereoCard.Cell>, redLeft: Boolean, pxPerCm: Float, eyesCm: Double, measured: Boolean, reach: Int, w: Int, h: Int): Int {
         val big = cells.size <= 2 * CELL_COLS
         val ringR = if (big) CELL_RING else CELL_RING_SMALL
         val y0 = if (big) CELL_Y0 else CELL_Y0_SMALL
         val dy = if (big) CELL_DY else CELL_DY_SMALL
         fun cx(i: Int) = CELL_X0 + (i % CELL_COLS) * CELL_DX
         fun cy(i: Int) = y0 + (i / CELL_COLS) * dy
+        // in front of the wall the left eye's picture is the one on the right; behind it, on the left
+        fun redDx(c: StereoCard.Cell): Float {
+            val half = (Stereo.disparityCm(c.depthCm.toDouble(), eyesCm) * pxPerCm / 2).toFloat()
+            return if (redLeft) half else -half
+        }
         rects.begin()
         for ((i, c) in cells.withIndex()) {
-            rects.ring(cx(i), cy(i), ringR, Design.STROKE * 1.5f, Design.TEXT)
-            val half = (Stereo.disparityCm(c.depthCm.toDouble(), eyesCm) * pxPerCm / 2).toFloat()
-            // in front of the wall the left eye's picture is the one on the right; behind it, on the left
-            val redDx = if (redLeft) half else -half
-            floating(cx(i) + redDx, cy(i), c.line, Color.rgb(255 * c.red / 100, 0, 0))
-            floating(cx(i) - redDx, cy(i), c.line, Color.rgb(0, 255 * c.green / 100, 255 * c.blue / 100))
+            // page deep: the rings beyond this wall's reach have a dim ring round them
+            rects.ring(cx(i), cy(i), ringR, Design.STROKE * 1.5f, if (page == "deep" && c.depthCm > reach) BEYOND else Design.TEXT)
+            floating(cx(i) + redDx(c), cy(i), c.line, Color.rgb(255 * c.red / 100, 0, 0))
+            floating(cx(i) - redDx(c), cy(i), c.line, Color.rgb(0, 255 * c.green / 100, 255 * c.blue / 100))
         }
         rects.draw(view)
         for ((i, c) in cells.withIndex()) {
             words("${i + 1}", cx(i) - ringR - 44f, cy(i) + 18f, 1, w, h, Design.TITLE)
-            if (page != "depth") continue
+            if (page != "depth" && page != "deep") continue
             val id = when {
                 c.depthCm < 0 && measured -> R.string.stereo_behind
                 c.depthCm < 0 -> R.string.stereo_behind_about
@@ -128,7 +133,7 @@ class StereoDraw(private val ctx: Context) : SceneDraw {
             }
             words(ctx.getString(id, Math.abs(c.depthCm)), cx(i), cy(i) + ringR + 38f, 1, w, h)
         }
-        hint(when (page) { "glasses" -> R.string.stereo_hint_glasses; "depth" -> R.string.stereo_hint_depth; else -> R.string.stereo_hint_cleanest }, w, h)
+        hint(when (page) { "glasses" -> R.string.stereo_hint_glasses; "depth" -> R.string.stereo_hint_depth; "deep" -> R.string.stereo_hint_deep; else -> R.string.stereo_hint_cleanest }, w, h)
         return rects.count
     }
 
@@ -334,6 +339,37 @@ class StereoDraw(private val ctx: Context) : SceneDraw {
     }
 
     /**
+     * Page "leak": how much of the other eye's picture each lens lets through, as a number
+     * ([StereoCard.LEAKS]). In every row a bar of full light that the lens named on the left should
+     * stop, and under it, touching it, patches of that lens' own light from dim to bright. Seen
+     * through that lens alone, the patch that is as bright as the bar is the answer; "darker than
+     * the first" and "brighter than the last" are answers too. Plain lights, as on page "filters".
+     */
+    private fun leak(w: Int, h: Int): Int {
+        val levels = StereoCard.LEAK_LEVELS
+        val barW = levels.size * LEAK_W + (levels.size - 1) * LEAK_GAP_X
+        fun light(channel: Int, level: Int): Int {
+            val v = 255 * level / 100
+            return Color.rgb(if (channel == 0) v else 0, if (channel == 1) v else 0, if (channel == 2) v else 0)
+        }
+        fun top(row: Int) = LEAK_TOP + row * (2 * LEAK_H + LEAK_GAP_Y)
+        rects.begin()
+        for ((row, r) in StereoCard.LEAKS.withIndex()) {
+            rects.rect(LEAK_X0, top(row), barW, LEAK_H, 0f, light(r.from, 100))
+            for ((col, level) in levels.withIndex())
+                rects.rect(LEAK_X0 + col * (LEAK_W + LEAK_GAP_X), top(row) + LEAK_H, LEAK_W, LEAK_H, 0f, light(r.own, level))
+        }
+        rects.draw(view)
+        for ((col, level) in levels.withIndex()) words("$level", LEAK_X0 + col * (LEAK_W + LEAK_GAP_X) + LEAK_W / 2, LEAK_TOP - 20f, 1, w, h)
+        for ((row, r) in StereoCard.LEAKS.withIndex()) {
+            words(('A' + row).toString(), LEAK_LETTER_X, top(row) + LEAK_H + 18f, 1, w, h, Design.TITLE)
+            words(ctx.getString(if (r.redLens) R.string.stereo_leak_red else R.string.stereo_leak_other), LEAK_NAME_X, top(row) + LEAK_H + 10f, 0, w, h)
+        }
+        hint(R.string.stereo_hint_leak, w, h)
+        return rects.count
+    }
+
+    /**
      * Page 2: a ring on the wall and a disc that must float in front of it. If the disc sinks
      * behind the ring, the lenses are the other way round than `eyes` says.
      */
@@ -434,6 +470,8 @@ class StereoDraw(private val ctx: Context) : SceneDraw {
         const val CELL_DY_SMALL = 192f
         const val CELL_RING_SMALL = 82f
         const val FLOAT_RING = 46f
+        /** The ring round a choice this wall is set not to reach: there, but out of the way. */
+        val BEYOND = Color.rgb(70, 70, 70)
 
         // page "pendulum": three swinging dots, then the drum, a number left of each
         const val PEND_Y0 = 100f
@@ -480,6 +518,16 @@ class StereoDraw(private val ctx: Context) : SceneDraw {
         const val PATCH_GAP_X = 24f
         const val PATCH_GAP_Y = 28f
         const val PATCH_TOP = 214f
+
+        // page "leak": four rows, each a bar over eight patches; a letter and the lens' name on the left
+        const val LEAK_X0 = 340f
+        const val LEAK_W = 100f
+        const val LEAK_GAP_X = 12f
+        const val LEAK_H = 44f
+        const val LEAK_GAP_Y = 40f
+        const val LEAK_TOP = 96f
+        const val LEAK_LETTER_X = 72f
+        const val LEAK_NAME_X = 108f
 
         // page 2
         const val ORDER_Y = 320f

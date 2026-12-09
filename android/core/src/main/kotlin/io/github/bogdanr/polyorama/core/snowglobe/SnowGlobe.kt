@@ -122,7 +122,8 @@ object SnowGlobe {
     fun rotation(o: Occasion): List<Moment> = when (o) {
         Occasion.CHRISTMAS -> listOf(Moment.LIGHTING, Moment.SLEIGH, Moment.SHOOTING_STAR, Moment.CAROLERS, Moment.SLEIGH, Moment.SHOOTING_STAR)
         // The Capra troupe dances where the carolers sang (Plugușorul and the goat: the New Year's customs).
-        Occasion.NEW_YEAR -> listOf(Moment.FIREWORKS, Moment.SLEIGH, Moment.CAROLERS, Moment.FIREWORKS, Moment.LIGHTING, Moment.SHOOTING_STAR)
+        // No sleigh: Santa has been and gone (owner 2026-12-09: "I put on the New Year scene and Santa came?!").
+        Occasion.NEW_YEAR -> listOf(Moment.FIREWORKS, Moment.CAROLERS, Moment.SHOOTING_STAR, Moment.FIREWORKS, Moment.LIGHTING, Moment.CAROLERS)
     }
 
     /** A moment in progress: [p] is 0..1 through it; [r1], [r2] its own random numbers. */
@@ -210,7 +211,8 @@ object SnowGlobe {
      */
     fun momentAt(seed: Long, o: Occasion, rate: Int, tS: Double, cue: Cued?): Running? {
         val m = when (cue?.cue) {
-            Cue.SLEIGH -> Moment.SLEIGH
+            // Calling the sleigh at New Year calls a volley of fireworks instead.
+            Cue.SLEIGH -> if (o == Occasion.NEW_YEAR) Moment.FIREWORKS else Moment.SLEIGH
             Cue.STAR -> Moment.SHOOTING_STAR
             else -> null
         }
@@ -291,4 +293,21 @@ object SnowGlobe {
     }
 
     private fun cal(epochMs: Long, tz: TimeZone): Calendar = Calendar.getInstance(tz).apply { timeInMillis = epochMs }
+
+    /**
+     * Something in the forest (owner 2026-12-08: "animal eyes and a subtle silhouette appearing occasionally from the
+     * forest ... a little scary"): now and then a wolf stands between the firs behind the pond and watches. Every
+     * [LURK_SLOT_S] it may come (two slots in five), for [LURK_S]: [p] 0..1 through its visit, [pick] 0..1 which of the
+     * plate's spots, [howl] whether one is heard far off first. Null: nothing there.
+     */
+    class Lurk(val startS: Double, val p: Double, val pick: Double, val howl: Boolean)
+    const val LURK_SLOT_S = 170.0
+    const val LURK_S = 26.0
+    fun lurk(seed: Long, tS: Double): Lurk? {
+        val slot = kotlin.math.floor(tS / LURK_SLOT_S).toLong()
+        if (slot < 0 || Rnd.unit(seed, 9900, slot) > 0.4) return null
+        val start = slot * LURK_SLOT_S + (LURK_SLOT_S - LURK_S - 8.0) * Rnd.unit(seed, 9901, slot) + 8.0
+        if (tS < start - 8.0 || tS > start + LURK_S) return null
+        return Lurk(start, (tS - start) / LURK_S, Rnd.unit(seed, 9902, slot), Rnd.unit(seed, 9903, slot) < 0.6)
+    }
 }

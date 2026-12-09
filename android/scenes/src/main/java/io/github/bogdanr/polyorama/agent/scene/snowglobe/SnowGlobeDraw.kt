@@ -45,6 +45,14 @@ import kotlin.math.min
  *
  * Every motion is a function of (seed, show time, world position): two pictures of one wall show one snowfall.
  */
+/** Measuring only (`POST /api/snowglobe/skip/<mask>`): parts of the frame left out, to see what each costs. 0 = all drawn. */
+internal object SnowGlobeBench {
+    @Volatile var skip = 0
+    const val SKY = 1; const val LEVEL = 2; const val PLATE = 4; const val BLIT = 8; const val TINT = 16; const val BULBS = 32
+    const val FIGURES = 64; const val SNOW = 128; const val FEATHER = 256; const val GLOW = 512; const val GLINTS = 1024
+    fun off(bit: Int) = skip and bit != 0
+}
+
 class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
 
     private val stars = StarField()
@@ -78,6 +86,64 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
     private var fullLit: Tex? = null
     private var fullDep: Tex? = null
     private var fullIds: Tex? = null
+    /** The light the bulbs throw ([GlobeCatalog.GLOW]); null on a plate without drawn bulbs. */
+    private var fullGlow: Tex? = null
+    // The bulbs (string lights, the tree's): points with their own programs, and the small picture of their colour
+    // and brightness round them (the tint) that the plate multiplies their glow by.
+    private var bulbProg = 0
+    private var bulbVao = 0
+    private var bulbVbo = 0
+    private var bulbN = 0
+    private var tintTex = 0
+    private var tintFbo = 0
+    private var tintOk = false
+    // The tint as the glow reads it: colour x brightness / [TINT_MAX], worked out once a texel here, not once a pixel
+    // of the wall from the half floats (the glow was 8.5 of 30 ms at 1920x1080 on a Mali-G31).
+    private var tintResTex = 0
+    private var tintResFbo = 0
+    private var tintResProg = 0
+    private var bMap = 0; private var bProg = 0; private var bTime = 0; private var bView = 0; private var bShow = 0; private var bPass = 0
+    private var uGlowOn = 0
+    // The plate, kept: its shader reads five big pictures a pixel, and almost nothing of it changes from frame to
+    // frame (a slow twinkle), so it is drawn into a picture of its own, a band of it a frame (all of it while it
+    // changes fast: appearing, the lighting ceremony), and that picture goes onto the wall every frame.
+    // Three of them: a band of the plate a frame would show as a seam where the newest band meets the oldest (the
+    // lights' slow twinkle: 12 of 255 apart on a lit wall, measured 2026-12-08), so the wall shows a cross-fade
+    // from one complete picture (kA) to the next (kB) while the one after is drawn (kC), each drawn with the lights
+    // as they will be when the wall reaches it.
+    private val keepTexs = IntArray(3)
+    private val keepFbos = IntArray(3)
+    private var kA = 0; private var kB = 1; private var kC = 2
+    private var keepAB = false
+    private var keepDt = 1.0 / 30
+    private var showA = 0; private var showB = 0; private var showF = 1f
+    private var uBlitF = 0
+    private var levelKeyTex = 0
+    private var levelKeyFbo = 0
+    private var keepW = 0; private var keepH = 0
+    private var keepKey = ""
+    private var keepBand = 0
+    private var keepT = -1.0
+    private var blitProg = 0
+    private var glowProg = 0
+    private var kMap = 0; private var kReg = 0; private var kKf = 0
+    // The snow's glints: points on the lying snow.
+    // The pond's ice: a slow sheen moving over its reflections (the plate's ice mask, the ids' blue).
+    private var iceProg = 0
+    private var iMap = 0; private var iReg = 0; private var iKf = 0
+    // Fire: a flame's patch of the plate drawn again, licking upwards; its light round it flickering.
+    private var flameProg = 0
+    private var fBox = 0; private var fKf = 0; private var fRect = 0
+    private var starProg = 0
+    private var starVao = 0
+    private var stC = 0; private var stT = 0; private var stA = 0; private var stB = 0; private var stMode = 0
+    private var glintProg = 0
+    private var glintVao = 0
+    private var glintVbo = 0
+    private var glintN = 0
+    private var gMap = 0; private var gKf = 0
+    private val glintData = java.util.concurrent.ConcurrentHashMap<String, FloatArray>()
+    private val bulbData = java.util.concurrent.ConcurrentHashMap<String, FloatArray>()
     private var table = 0
     private var featherProg = 0
     private var uFeather = 0
@@ -87,7 +153,7 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
     private var levelTex = 0
     private var levelFbo = 0
     private var lMap = 0; private var lReg = 0; private var lPx = 0
-    private var uLevel = 0; private var uAdvent = 0; private var uBulbs = 0; private var uBtime = 0
+    private var uLevel = 0; private var uAdvent = 0
     private var uSil = 0; private var uSilP = 0; private var uTvBox = 0; private var uTv = 0
     private val tableBuf: ByteBuffer = ByteBuffer.allocateDirect(256 * 4).order(ByteOrder.nativeOrder())
 
@@ -138,7 +204,70 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
         glUseProgram(plateProg)
         listOf("u_prev", "u_prevLit", "u_col", "u_lit", "u_ids", "u_tab", "u_level").forEachIndexed { i, n -> glUniform1i(glGetUniformLocation(plateProg, n), i) }
         uLevel = glGetUniformLocation(plateProg, "u_levelOn"); uAdvent = glGetUniformLocation(plateProg, "u_advent")
-        uBulbs = glGetUniformLocation(plateProg, "u_bulbs"); uBtime = glGetUniformLocation(plateProg, "u_btime")
+        blitProg = Gl.program(VS_FULL, FS_BLIT)
+        glUseProgram(blitProg); glUniform1i(glGetUniformLocation(blitProg, "u_cache"), 0); glUniform1i(glGetUniformLocation(blitProg, "u_next"), 1)
+        uBlitF = glGetUniformLocation(blitProg, "u_f")
+        glowProg = Gl.program(VS_FULL, FS_GLOW)
+        uGlowOn = glGetUniformLocation(glowProg, "u_glowOn"); kMap = glGetUniformLocation(glowProg, "u_map"); kReg = glGetUniformLocation(glowProg, "u_reg")
+        kKf = glGetUniformLocation(glowProg, "u_kf")
+        glUseProgram(glowProg)
+        glUniform1i(glGetUniformLocation(glowProg, "u_glow"), 0); glUniform1i(glGetUniformLocation(glowProg, "u_tint"), 1)
+        iceProg = Gl.program(VS_FULL, FS_ICE)
+        iMap = glGetUniformLocation(iceProg, "u_map"); iReg = glGetUniformLocation(iceProg, "u_reg"); iKf = glGetUniformLocation(iceProg, "u_kf")
+        glUseProgram(iceProg); glUniform1i(glGetUniformLocation(iceProg, "u_cache"), 0); glUniform1i(glGetUniformLocation(iceProg, "u_ids"), 1)
+        flameProg = Gl.program(VS_FULL, FS_FLAME)
+        fBox = glGetUniformLocation(flameProg, "u_box"); fKf = glGetUniformLocation(flameProg, "u_kf"); fRect = glGetUniformLocation(flameProg, "u_rect")
+        glUseProgram(flameProg); glUniform1i(glGetUniformLocation(flameProg, "u_cache"), 0)
+        starProg = Gl.program(VS_STAR, FS_STAR)
+        stC = glGetUniformLocation(starProg, "u_c"); stT = glGetUniformLocation(starProg, "u_t")
+        stA = glGetUniformLocation(starProg, "u_a"); stB = glGetUniformLocation(starProg, "u_b"); stMode = glGetUniformLocation(starProg, "u_mode")
+        IntArray(1).also { glGenVertexArrays(1, it, 0); starVao = it[0] }
+        glintProg = Gl.program(VS_GLINT, FS_GLINT)
+        gMap = glGetUniformLocation(glintProg, "u_map"); gKf = glGetUniformLocation(glintProg, "u_kf")
+        glUseProgram(glintProg); glUniform1i(glGetUniformLocation(glintProg, "u_cache"), 0)
+        IntArray(1).also { glGenVertexArrays(1, it, 0); glintVao = it[0] }
+        IntArray(1).also { glGenBuffers(1, it, 0); glintVbo = it[0] }
+        glBindVertexArray(glintVao)
+        glBindBuffer(GL_ARRAY_BUFFER, glintVbo)
+        glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, false, 12, 0)
+        glBindVertexArray(0)
+        glintN = 0
+        java.util.Arrays.fill(keepTexs, 0); java.util.Arrays.fill(keepFbos, 0); keepW = 0; keepH = 0; keepKey = ""
+        bulbProg = Gl.program(VS_BULB, FS_BULB)
+        bMap = glGetUniformLocation(bulbProg, "u_map"); bProg = glGetUniformLocation(bulbProg, "u_prog"); bTime = glGetUniformLocation(bulbProg, "u_btime")
+        bView = glGetUniformLocation(bulbProg, "u_view"); bShow = glGetUniformLocation(bulbProg, "u_show"); bPass = glGetUniformLocation(bulbProg, "u_pass")
+        glUseProgram(bulbProg); glUniform1i(glGetUniformLocation(bulbProg, "u_level"), 0)
+        IntArray(1).also { glGenVertexArrays(1, it, 0); bulbVao = it[0] }
+        IntArray(1).also { glGenBuffers(1, it, 0); bulbVbo = it[0] }
+        glBindVertexArray(bulbVao)
+        glBindBuffer(GL_ARRAY_BUFFER, bulbVbo)
+        glEnableVertexAttribArray(0); glVertexAttribPointer(0, 4, GL_FLOAT, false, 48, 0)
+        glEnableVertexAttribArray(1); glVertexAttribPointer(1, 4, GL_FLOAT, false, 48, 16)
+        glEnableVertexAttribArray(2); glVertexAttribPointer(2, 4, GL_FLOAT, false, 48, 32)
+        glBindVertexArray(0)
+        bulbN = 0
+        // The tint: sums of colour x weight and of weight, so half floats (a tree's bulbs overlap by the hundred).
+        tintTex = IntArray(1).also { glGenTextures(1, it, 0) }[0]
+        glBindTexture(GL_TEXTURE_2D, tintTex)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, TINT_W, TINT_H, 0, GL_RGBA, GL_HALF_FLOAT, null)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        tintFbo = IntArray(1).also { glGenFramebuffers(1, it, 0) }[0]
+        glBindFramebuffer(GL_FRAMEBUFFER, tintFbo)
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tintTex, 0)
+        tintOk = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE
+        if (!tintOk) SceneStats.err("snowglobe: no half-float target here, the bulbs' glow keeps its painted colour")
+        tintResTex = IntArray(1).also { glGenTextures(1, it, 0) }[0]
+        glBindTexture(GL_TEXTURE_2D, tintResTex)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB10_A2, TINT_W, TINT_H, 0, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV, null)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        tintResFbo = IntArray(1).also { glGenFramebuffers(1, it, 0) }[0]
+        glBindFramebuffer(GL_FRAMEBUFFER, tintResFbo)
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tintResTex, 0)
+        tintOk = tintOk && glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE
+        tintResProg = Gl.program(VS_FULL, FS_TINT_RES)
+        glUseProgram(tintResProg); glUniform1i(glGetUniformLocation(tintResProg, "u_tint"), 0)
         uSil = glGetUniformLocation(plateProg, "u_sil"); uSilP = glGetUniformLocation(plateProg, "u_silp")
         uTvBox = glGetUniformLocation(plateProg, "u_tvBox"); uTv = glGetUniformLocation(plateProg, "u_tv")
         featherProg = Gl.program(VS_FULL, FS_FEATHER)
@@ -155,6 +284,15 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
         levelFbo = IntArray(1).also { glGenFramebuffers(1, it, 0) }[0]
         glBindFramebuffer(GL_FRAMEBUFFER, levelFbo)
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, levelTex, 0)
+        // The same for the kept plate's next picture (the lights as they will be).
+        levelKeyTex = IntArray(1).also { glGenTextures(1, it, 0) }[0]
+        glBindTexture(GL_TEXTURE_2D, levelKeyTex)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, LV_W, LV_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        levelKeyFbo = IntArray(1).also { glGenFramebuffers(1, it, 0) }[0]
+        glBindFramebuffer(GL_FRAMEBUFFER, levelKeyFbo)
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, levelKeyTex, 0)
         Gl.bindTarget()
         snowProg = Gl.program(VS_SNOW, FS_SNOW)
         for ((name, set) in listOf<Pair<String, (Int) -> Unit>>(
@@ -191,13 +329,27 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 256, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, tableBuf)
         nearest()
         // A new context: every texture name is gone.
-        prevCol = null; prevLit = null; fullCol = null; fullLit = null; fullDep = null; fullIds = null
+        prevCol = null; prevLit = null; fullCol = null; fullLit = null; fullDep = null; fullIds = null; fullGlow = null
         prevKey = ""; fullKey = ""
     }
 
     override fun stopped() {
         moonBody.release()
         overhead.stopped()
+        if (keepFbos[0] != 0) { glDeleteFramebuffers(3, keepFbos, 0); java.util.Arrays.fill(keepFbos, 0) }
+        if (keepTexs[0] != 0) { glDeleteTextures(3, keepTexs, 0); java.util.Arrays.fill(keepTexs, 0) }
+        keepW = 0; keepH = 0; keepKey = ""
+        if (levelKeyFbo != 0) { glDeleteFramebuffers(1, intArrayOf(levelKeyFbo), 0); levelKeyFbo = 0 }
+        if (levelKeyTex != 0) { glDeleteTextures(1, intArrayOf(levelKeyTex), 0); levelKeyTex = 0 }
+        if (tintFbo != 0) { glDeleteFramebuffers(1, intArrayOf(tintFbo), 0); tintFbo = 0 }
+        if (tintTex != 0) { glDeleteTextures(1, intArrayOf(tintTex), 0); tintTex = 0 }
+        if (tintResFbo != 0) { glDeleteFramebuffers(1, intArrayOf(tintResFbo), 0); tintResFbo = 0 }
+        if (tintResTex != 0) { glDeleteTextures(1, intArrayOf(tintResTex), 0); tintResTex = 0 }
+        if (bulbVbo != 0) { glDeleteBuffers(1, intArrayOf(bulbVbo), 0); bulbVbo = 0 }
+        if (glintVbo != 0) { glDeleteBuffers(1, intArrayOf(glintVbo), 0); glintVbo = 0 }
+        if (glintVao != 0) { glDeleteVertexArrays(1, intArrayOf(glintVao), 0); glintVao = 0 }
+        if (starVao != 0) { glDeleteVertexArrays(1, intArrayOf(starVao), 0); starVao = 0 }
+        if (bulbVao != 0) { glDeleteVertexArrays(1, intArrayOf(bulbVao), 0); bulbVao = 0 }
         if (levelFbo != 0) { glDeleteFramebuffers(1, intArrayOf(levelFbo), 0); levelFbo = 0 }
         if (levelTex != 0) { glDeleteTextures(1, intArrayOf(levelTex), 0); levelTex = 0 }
         free()
@@ -206,8 +358,9 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
     private fun free() {
         for (sh in sheets.values) glDeleteTextures(1, intArrayOf(sh.tex), 0)
         sheets.clear(); sheetJobs.clear()
-        for (t in listOf(prevCol, prevLit, fullCol, fullLit, fullDep, fullIds)) if (t != null && t.id != 0) glDeleteTextures(1, intArrayOf(t.id), 0)
-        prevCol = null; prevLit = null; fullCol = null; fullLit = null; fullDep = null; fullIds = null
+        for (t in listOf(prevCol, prevLit, fullCol, fullLit, fullDep, fullIds, fullGlow)) if (t != null && t.id != 0) glDeleteTextures(1, intArrayOf(t.id), 0)
+        prevCol = null; prevLit = null; fullCol = null; fullLit = null; fullDep = null; fullIds = null; fullGlow = null
+        bulbN = 0; bulbData.clear(); glintN = 0; glintData.clear()
         prevKey = ""; fullKey = ""; prevAt = -1.0; fullAt = -1.0
         done.clear()
     }
@@ -275,11 +428,31 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
                     prevKey = key.removePrefix("p|")
                 }
                 key.startsWith("f|") && key.removePrefix("f|").substringBeforeLast('|') == "${plate.id}|$catId" -> {
-                    for (t in listOf(fullCol, fullLit, fullDep, fullIds)) t?.let { glDeleteTextures(1, intArrayOf(it.id), 0) }
+                    for (t in listOf(fullCol, fullLit, fullDep, fullIds, fullGlow)) t?.let { glDeleteTextures(1, intArrayOf(it.id), 0) }
                     val r = key.substringAfterLast('|').split(',').map { it.toFloat() }
                     // Decoded at about the wall's size: bilinear from the nearest mip is enough (half the reads of trilinear).
                     fun tex(b: Bitmap?, lin: Boolean) = b?.let { Tex(upload(it, lin, lin, trilinear = false), it.width, it.height, r[0], r[1], r[2], r[3]) }
                     fullCol = tex(bmps["c"], true); fullLit = tex(bmps["l"], true); fullDep = tex(bmps["d"], true); fullIds = tex(bmps["i"], false)
+                    fullGlow = tex(bmps["g"], true)
+                    // The plate's bulbs (all of them: a few thousand points), read with its pictures.
+                    val bd = bulbData.remove(key)
+                    bulbN = 0
+                    if (bd != null && fullGlow != null && bulbVbo != 0) {
+                        val fb = ByteBuffer.allocateDirect(bd.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(bd)
+                        fb.position(0)
+                        glBindBuffer(GL_ARRAY_BUFFER, bulbVbo)
+                        glBufferData(GL_ARRAY_BUFFER, bd.size * 4, fb, GL_STATIC_DRAW)
+                        bulbN = bd.size / GlobeCatalog.BULB_FLOATS
+                    }
+                    val gd = glintData.remove(key)
+                    glintN = 0
+                    if (gd != null && glintVbo != 0) {
+                        val fb = ByteBuffer.allocateDirect(gd.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(gd)
+                        fb.position(0)
+                        glBindBuffer(GL_ARRAY_BUFFER, glintVbo)
+                        glBufferData(GL_ARRAY_BUFFER, gd.size * 4, fb, GL_STATIC_DRAW)
+                        glintN = gd.size / 3
+                    }
                     fullKey = key.removePrefix("f|")
                 }
             }
@@ -323,9 +496,86 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
                 // Depth and the light groups are published at half size already.
                 cut(GlobeCatalog.DEPTH, sample, Bitmap.Config.ARGB_8888)?.let { out["d"] = it }
                 cut(GlobeCatalog.IDS, sample, Bitmap.Config.ARGB_8888)?.let { out["i"] = it }
+                // Where the snow's glints are: points picked on the lying snow (the ids' green), the same ones every time.
+                out["i"]?.let { ib ->
+                    val rnd = java.util.Random(plate.id.hashCode().toLong() * 31 + fk.hashCode())
+                    val g = FloatArray(GLINTS * 3)
+                    var n = 0; var tries = 0
+                    while (n < GLINTS && tries < GLINTS * 12) {
+                        tries++
+                        val fx = rnd.nextFloat(); val fy = rnd.nextFloat()
+                        val px = ib.getPixel((fx * (ib.width - 1)).toInt(), (fy * (ib.height - 1)).toInt())
+                        if ((px shr 8) and 0xff < 128) continue
+                        g[n * 3] = reg[0] + fx * (reg[2] - reg[0]); g[n * 3 + 1] = reg[1] + fy * (reg[3] - reg[1]); g[n * 3 + 2] = rnd.nextFloat()
+                        n++
+                    }
+                    if (n > 0) glintData["f|$fk"] = g.copyOf(n * 3)
+                }
+                if (plate.bulbs > 0) {
+                    val bf = store.file(plate.full, GlobeCatalog.BULBS)
+                    val bulbs = if (bf.isFile) readBulbs(bf.readBytes()) else null
+                    if (bulbs != null) {
+                        cut(GlobeCatalog.GLOW, sample, Bitmap.Config.ARGB_8888)?.let { out["g"] = it }
+                        bulbData["f|$fk"] = bulbs
+                    }
+                }
                 out
             }
         }
+    }
+
+    /** The kept plate's picture, the target's size. */
+    private fun plateKept(w: Int, h: Int) {
+        if (keepFbos[0] != 0) glDeleteFramebuffers(3, keepFbos, 0)
+        if (keepTexs[0] != 0) glDeleteTextures(3, keepTexs, 0)
+        glGenTextures(3, keepTexs, 0)
+        glGenFramebuffers(3, keepFbos, 0)
+        // Allocated from zeros and cleared: a new texture holds whatever the memory held (the pictures of the size
+        // before), and a Mali does not write a tile it believes unchanged, so the sky's tiles (all transparent black)
+        // kept blocks of old picture after the surface changed size (owner 2026-12-08: "blocky textures that look
+        // broken in the sky", on p3).
+        val zeros = ByteBuffer.allocateDirect(w * h * 4)
+        for (i in 0 until 3) {
+            glBindTexture(GL_TEXTURE_2D, keepTexs[i])
+            zeros.position(0)
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, zeros)
+            nearest()
+            glBindFramebuffer(GL_FRAMEBUFFER, keepFbos[i])
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, keepTexs[i], 0)
+            glViewport(0, 0, w, h)
+            glDisable(GL_SCISSOR_TEST)
+            glClearColor(0f, 0f, 0f, 0f)
+            glClear(GL_COLOR_BUFFER_BIT)
+        }
+        keepW = w; keepH = h; keepKey = ""; keepAB = false
+    }
+
+    /** The lights' levels now in [table], as the soft level picture of [fbo]. */
+    private fun levelPass(map: GlobeLayout.Map, fbo: Int) {
+        val fi = fullIds ?: return
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo)
+        glViewport(0, 0, LV_W, LV_H)
+        glDisable(GL_BLEND)
+        glUseProgram(levelProg)
+        glUniform4f(lMap, map.u0.toFloat(), map.du.toFloat(), map.v0.toFloat(), map.dv.toFloat())
+        glUniform4f(lReg, fi.u0, fi.v0, fi.u1 - fi.u0, fi.v1 - fi.v0)
+        glUniform2f(lPx, 1f / LV_W, 1f / LV_H)
+        glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, fi.id)
+        glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, table)
+        glBindVertexArray(vao)
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+    }
+
+    /** [GlobeCatalog.BULBS] as its floats ([GlobeCatalog.BULB_FLOATS] a bulb), or null if it is not one. */
+    private fun readBulbs(b: ByteArray): FloatArray? {
+        if (b.size < 8 || String(b, 0, 4, Charsets.US_ASCII) != GlobeCatalog.BULB_MAGIC) return null
+        val bb = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN)
+        val n = bb.getInt(4)
+        if (n !in 1..GlobeCatalog.MAX_BULBS || b.size < 8 + n * GlobeCatalog.BULB_FLOATS * 4) return null
+        val out = FloatArray(n * GlobeCatalog.BULB_FLOATS)
+        bb.position(8)
+        bb.asFloatBuffer().get(out)
+        return out
     }
 
     /** A new region is decoded only when the picture moved past the margin of the one we have. */
@@ -410,21 +660,52 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
     }
 
     /**
-     * The street's light installation (owner 2026-12-08: "gentle but more interesting patterns, like a real light
-     * installation"): the string lights' bulbs (bulbs.py: ids' blue) run one program after another, every
-     * [BULB_PROGRAM_S], fading from one to the next; every wall the same program at the same moment. The programs
-     * ([FS_PLATE]'s pattern()): glow, a wave along the street, a two-way chase, twinkles, a cascade falling, breathing.
-     * The New Year's run faster, and in colours.
+     * The light installation (owner 2026-12-08: "gentle but more interesting patterns, like a real light installation";
+     * then "multicolor they look very bad, single color they don't animate at all, strange artefacts"): the bulbs
+     * are lights the wall draws ([GlobeCatalog.BULBS]), each a white-hot core and a halo of its colour, and the glow
+     * they throw on the needles and the walls takes their colour and brightness. They run one program after
+     * another, every [BULB_PROGRAM_S], fading from one to the next; every wall the same program at the same moment
+     * ([VS_BULB]'s pattern(): glow, a wave along the street and up the tree, a chase and the tree's spiral, twinkles,
+     * filling up from one end, breathing, two halves taking turns). New Year: faster, in colours.
+     *
+     * Twice: first small into the tint picture (for the plate drawn next), then ([tint] false) as the bulbs
+     * themselves over the plate.
      */
-    private fun bulbProgram(seed: Long, tS: Double, occ: SnowGlobe.Occasion) {
+    private fun bulbs(seed: Long, tS: Double, occ: SnowGlobe.Occasion, map: GlobeLayout.Map, w: Int, h: Int, show: Float, swap: Float,
+                      glob: Float, levels: Boolean, tint: Boolean) {
+        if (bulbN <= 0 || SnowGlobeBench.off(if (tint) SnowGlobeBench.TINT else SnowGlobeBench.BULBS)) return
         val slot = floor(tS / BULB_PROGRAM_S).toLong()
         fun raw(k: Long) = (Rnd.unit(seed, 5300, k) * BULB_PROGRAMS).toInt().coerceIn(0, BULB_PROGRAMS - 1)
         fun prog(k: Long) = raw(k).let { if (it == raw(k - 1)) (it + 1) % BULB_PROGRAMS else it }
         val into = tS - slot * BULB_PROGRAM_S
         val ny = occ == SnowGlobe.Occasion.NEW_YEAR
-        val speed = if (ny) 1.5 else 1.0
-        glUniform4f(uBulbs, prog(slot).toFloat(), prog(slot - 1).toFloat(), smooth(into / 5.0).toFloat(), if (ny) 1f else 0f)
-        glUniform2f(uBtime, (into * speed).toFloat(), ((into + BULB_PROGRAM_S) * speed).toFloat())
+        val speed = 1.0
+        glUseProgram(bulbProg)
+        glUniform4f(bProg, prog(slot).toFloat(), prog(slot - 1).toFloat(), smooth(into / 5.0).toFloat(), if (ny) 1f else 0f)
+        glUniform2f(bTime, (into * speed).toFloat(), ((into + BULB_PROGRAM_S) * speed).toFloat())
+        glUniform4f(bMap, map.u0.toFloat(), map.du.toFloat(), map.v0.toFloat(), map.dv.toFloat())
+        glUniform4f(bShow, show, swap, glob, if (levels) 1f else 0f)
+        glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, levelTex)
+        glEnable(GL_BLEND)
+        glBlendFunc(GL_ONE, GL_ONE)
+        if (tint) {
+            glBindFramebuffer(GL_FRAMEBUFFER, tintFbo)
+            glViewport(0, 0, TINT_W, TINT_H)
+            glClearColor(0f, 0f, 0f, 0f)
+            glClear(GL_COLOR_BUFFER_BIT)
+            glUniform4f(bView, w.toFloat(), TINT_W.toFloat() / w, 0f, 0f)
+            glUniform1f(bPass, 1f)
+            glBindVertexArray(bulbVao)
+            glDrawArrays(GL_POINTS, 0, bulbN)
+            glUniform4f(bView, w.toFloat(), TINT_W.toFloat() / w, 1f, 0f)
+        } else {
+            glUniform4f(bView, w.toFloat(), 1f, 0f, 0f)
+            glUniform1f(bPass, 0f)
+        }
+        glBindVertexArray(bulbVao)
+        glDrawArrays(GL_POINTS, 0, bulbN)
+        glBindVertexArray(0)
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
     }
 
     // --- The sky: fireworks, shooting stars ------------------------------------------------------------
@@ -485,6 +766,35 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
 
     private val tmp = DoubleArray(3)
 
+    /** A shell that has burst: where on the picture, how big (picture widths), how long ago, its size on this wall. */
+    private class Burst(val sh: io.github.bogdanr.polyorama.core.snowglobe.Fireworks.Shell, val x: Double, val y: Double, val r: Double, val tau: Double, val k: Double)
+    private val bursts = ArrayList<Burst>()
+
+    /** The bursts' stars ([VS_STAR]: every star and its tail worked out on the GPU from the shell's number and age). */
+    private fun stars(asp: Double, w: Int, h: Int, px: Float) {
+        if (bursts.isEmpty()) return
+        glEnable(GL_BLEND)
+        glBlendFunc(GL_ONE, GL_ONE)
+        glUseProgram(starProg)
+        glBindVertexArray(starVao)
+        for (b in bursts) {
+            val sh = b.sh
+            val c1 = io.github.bogdanr.polyorama.core.snowglobe.Fireworks.COLORS[sh.color]; val c2 = io.github.bogdanr.polyorama.core.snowglobe.Fireworks.COLORS[sh.color2]
+            glUniform4f(stC, b.x.toFloat(), b.y.toFloat(), b.r.toFloat(), (w.toDouble() / h).toFloat())
+            glUniform4f(stT, b.tau.toFloat(), sh.lifeS.toFloat(), (sh.id % 9973).toFloat(), sh.kind.ordinal.toFloat())
+            glUniform4f(stA, c1[0], c1[1], c1[2], if (sh.crackle) 1f else 0f)
+            glUniform4f(stB, c2[0], c2[1], c2[2], (px * b.k).toFloat())
+            // Fewer stars for a far, small shell: it is a few pixels across.
+            val n = if (sh.size < 0.7) STAR_N / 3 else STAR_N
+            glUniform1f(stMode, 1f)
+            glLineWidth(if (px > 1.2f) 2f else 1f)
+            glDrawArrays(GL_LINES, 0, n * 2 * (STAR_TRAIL - 1))
+            glUniform1f(stMode, 0f)
+            glDrawArrays(GL_POINTS, 0, n)
+        }
+        glBindVertexArray(0)
+    }
+
     private fun sky(s: SceneSnap, tS: Double, wh: Where, asp: Double, w: Int, h: Int, occ: SnowGlobe.Occasion,
                     moment: SnowGlobe.Running?, epochMs: Long, tz: TimeZone, plate: GlobeCatalog.Plate?, map: GlobeLayout.Map?,
                     cued: SnowGlobe.Cued?) {
@@ -510,6 +820,7 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
                         sh.color, sh.color2, sh.size, sh.kind, sh.crackle)
             }
         }
+        bursts.clear()
         for (sh in shells) {
             if (tS < sh.launchS || tS > sh.burstS + sh.lifeS) continue
             if (!skyAt(plate, map, wh.side, sh.az, ((sh.el - 0.22) / 0.22).coerceIn(0.0, 1.0) * 0.8 + 0.15, tmp)) continue
@@ -517,54 +828,24 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
             // Sizes in plate widths, turned into picture widths: the same firework is as big on every wall.
             val scale = tmp[2]
             if (tS < sh.burstS) {
-                // The rising shell: a spark with a short fading tail, from below the rooftops.
+                // The rising shell: a thin thread of gold sparks that slows as it climbs and goes out before the burst.
                 val p = (tS - sh.launchS) / (sh.burstS - sh.launchS)
                 val e = 1 - (1 - p) * (1 - p)
-                for (k in 0 until 6) {
-                    val q = (e - k * 0.018).coerceAtLeast(0.0)
+                val out = (1 - smooth((p - 0.8) / 0.2)).toFloat()
+                for (k in 0 until 14) {
+                    val q = (e - k * 0.011).coerceAtLeast(0.0)
                     val y = by + (1 - q) * (plate.skyline * 1.2) / map.dv
-                    spark(bx + 0.004 * kotlin.math.sin(q * 30.0), y, (7.0f - k * 0.8f) * px, 1f, 0.78f, 0.45f, 0.75f * (1 - k / 6f))
+                    val wob = 0.0016 * kotlin.math.sin(q * 46.0 + sh.id % 7) + 0.0009 * k * (Rnd.unit(sh.id, 7, (tS * 30).toLong() + k) - 0.5)
+                    spark(bx + wob, y, (3.4f - k * 0.17f) * px, 1f, 0.74f - k * 0.02f, 0.38f - k * 0.02f, 0.62f * (1 - k / 14f) * out)
                 }
                 continue
             }
             val tau = tS - sh.burstS
-            val life = sh.lifeS
             val col = io.github.bogdanr.polyorama.core.snowglobe.Fireworks.COLORS[sh.color]
-            val col2 = io.github.bogdanr.polyorama.core.snowglobe.Fireworks.COLORS[sh.color2]
-            val n = when (sh.kind) {
-                io.github.bogdanr.polyorama.core.snowglobe.Fireworks.Kind.WILLOW -> 70
-                io.github.bogdanr.polyorama.core.snowglobe.Fireworks.Kind.RING -> 56
-                else -> 120
-            }
-            val radius = 0.085 * sh.size * scale
-            // A short local bloom at the burst (not a full-screen flash).
-            if (tau < 0.3) spark(bx, by, (300f * (1 - tau.toFloat() / 0.3f) * (scale / 2.4).toFloat() * sh.size.toFloat()) * px, col[0], col[1], col[2], 0.32f * (1 - tau.toFloat() / 0.3f))
-            for (i in 0 until n) {
-                val h1 = Rnd.unit(sh.id, 1, i.toLong())
-                val h2 = Rnd.unit(sh.id, 2, i.toLong())
-                val ang = if (sh.kind == io.github.bogdanr.polyorama.core.snowglobe.Fireworks.Kind.RING) 2 * PI * i / n else 2 * PI * h1
-                // A sphere seen from the side: most stars near the rim, some in front.
-                val rr = if (sh.kind == io.github.bogdanr.polyorama.core.snowglobe.Fireworks.Kind.RING) 1.0 else kotlin.math.sqrt(1 - h2 * h2 * 0.85)
-                val drag = if (sh.kind == io.github.bogdanr.polyorama.core.snowglobe.Fireworks.Kind.WILLOW) 1.6 else 2.4
-                val grav = if (sh.kind == io.github.bogdanr.polyorama.core.snowglobe.Fireworks.Kind.WILLOW) 0.16 else 0.08
-                val trail = if (sh.kind == io.github.bogdanr.polyorama.core.snowglobe.Fireworks.Kind.WILLOW) 6 else 4
-                for (k in 0 until trail) {
-                    val tt = (tau - k * 0.045).coerceAtLeast(0.0)
-                    val reach = (1 - kotlin.math.exp(-drag * tt)) / (1 - kotlin.math.exp(-drag * 1.2))
-                    val x = bx + kotlin.math.cos(ang) * rr * radius * reach
-                    val y = by + kotlin.math.sin(ang) * rr * radius * reach / asp + grav * scale * tt * tt / asp * 0.5
-                    val fade = (1 - tau / life).coerceIn(0.0, 1.0)
-                    val mixC = (tau / life).coerceIn(0.0, 1.0)
-                    val c2 = if (sh.kind == io.github.bogdanr.polyorama.core.snowglobe.Fireworks.Kind.CROSSETTE && tau > 0.9) col2 else col
-                    // Burning stars cool towards ember orange.
-                    val r = (c2[0] * (1 - mixC * 0.3) + 0.3 * mixC).toFloat()
-                    val g = (c2[1] * (1 - mixC * 0.55)).toFloat()
-                    val b = (c2[2] * (1 - mixC * 0.8)).toFloat()
-                    var a = (Math.pow(fade, 1.4) * (1 - k / trail.toDouble())).toFloat()
-                    if (sh.crackle && tau > 0.8) a *= if (Rnd.unit(sh.id, 3, (tS * 30).toLong() * 131 + i) < 0.5) 1.6f else 0.2f
-                    spark(x, y, (9.0f - k * 1.3f) * px * (0.7f + 0.3f * sh.size.toFloat()) * (scale / 2.4).toFloat().coerceIn(0.6f, 1.6f), r, g, b, a.coerceAtMost(1f))
-                }
-            }
+            val radius = 0.062 * sh.size * scale
+            // A short local bloom at the burst (not a full-screen flash); the stars themselves are drawn after the sparks.
+            if (tau < 0.25) spark(bx, by, (220f * (1 - tau.toFloat() / 0.25f) * (scale / 2.4).toFloat() * sh.size.toFloat()) * px, col[0], col[1], col[2], 0.22f * (1 - tau.toFloat() / 0.25f))
+            bursts += Burst(sh, bx, by, radius, tau, (scale / 2.4).coerceIn(0.6, 1.6))
         }
         // A shooting star: one streak high across this wall (the moment picks the wall by its own numbers).
         if (moment?.moment == SnowGlobe.Moment.SHOOTING_STAR) {
@@ -581,7 +862,7 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
                 }
             }
         }
-        if (sparkN == 0) return
+        if (sparkN == 0) { stars(asp, w, h, px); return }
         sparkBuf.position(0)
         glEnable(GL_BLEND)
         glBlendFunc(GL_ONE, GL_ONE)
@@ -590,6 +871,7 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
         glBindBuffer(GL_ARRAY_BUFFER, sparkVbo)
         glBufferSubData(GL_ARRAY_BUFFER, 0, sparkN * 7 * 4, sparkBuf)
         glDrawArrays(GL_POINTS, 0, sparkN)
+        stars(asp, w, h, px)
         glBindVertexArray(0)
     }
 
@@ -659,9 +941,14 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
      * by whatever the painting has in front of them.
      */
     private fun figures(store: SnowGlobeStore?, cat: GlobeCatalog, plate: GlobeCatalog.Plate, map: GlobeLayout.Map, occ: SnowGlobe.Occasion,
-                        moment: SnowGlobe.Running?, tS: Double, show: Float, w: Int, h: Int) {
+                        moment: SnowGlobe.Running?, tS: Double, show: Float, w: Int, h: Int, seed: Long = 0L) {
         if (plate.figures.isEmpty() || show <= 0.01f) return
         val pAr = plate.h.toDouble() / plate.w
+        // Something in the forest: which of this plate's spots, how far through its visit.
+        val lurk = SnowGlobe.lurk(seed, tS)?.takeIf { it.p >= 0 }
+        val lurkSpots = plate.figures.filter { it.kind == "lurk" }
+        val lurkAt = if (lurk != null && lurkSpots.isNotEmpty()) lurkSpots[(lurk.pick * lurkSpots.size).toInt().coerceIn(0, lurkSpots.size - 1)] else null
+        var eyes = 0f
         // The carolers' spot: one in the room, the same on every wall.
         var carol: GlobeCatalog.Figure? = null
         var carolA = 0f
@@ -689,6 +976,7 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
             val id = if (occ == SnowGlobe.Occasion.NEW_YEAR && cat.sprite(f.sprite + "_ny") != null) f.sprite + "_ny" else f.sprite
             val sh = sheet(store, cat, id) ?: continue
             var u = f.u; var v = f.v; var hh = f.h; var flip = false; var a = show; var ice = false
+            var lit = 1f
             // The views drawn, side first: (sheet, alpha, mirrored, height factor).
             val views = ArrayList<SkaterView>(2)
             when (f.kind) {
@@ -719,7 +1007,50 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
                     if (wB > 0.005) views += SkaterView(back!!, min(1.0, 2 * wB).toFloat(), true, 0.93)
                     ice = true
                 }
-                "carol" -> { if (f !== carol) continue; a *= carolA }
+                "fire" -> {
+                    // A fire: photographed flames, one after another nine times a second, each giving way to the next quickly;
+                    // every fire at its own place in the round, and a little taller and shorter as it burns.
+                    val d = sh.def
+                    val ph = tS * d.fps + f.u * 977.0
+                    val i0 = floor(ph).toInt(); val fr = (ph - i0).toFloat()
+                    val breathe = 1.0 + 0.06 * sin(tS * 3.1 + f.u * 50) + 0.04 * sin(tS * 7.7 + f.u * 20)
+                    val fx = (f.u - map.u0) / map.du; val fy = (f.v - map.v0) / map.dv
+                    val hP = f.h * breathe / map.dv; val wP = f.h * pAr / map.du
+                    if (fx + wP < -0.05 || fx - wP > 1.05) continue
+                    val x0 = fx - wP * d.ax; val y0 = fy - hP * d.ay
+                    val fl = (0.86 + 0.09 * sin(tS * 9.1 + f.u * 9) + 0.05 * sin(tS * 14.3 + 1.7)).toFloat()
+                    // Its light on what is round it, then the flames (the next one over this one, as it comes).
+                    sparkBuf.position(0); sparkN = 0
+                    spark(fx, fy - hP * 0.30, (hP * h * 2.6).toFloat().coerceIn(12f, 500f), 1f, 0.50f, 0.16f, 0.20f * show * fl)
+                    flushSparks()
+                    drawSprite(sh, i0, x0, y0, x0 + wP, y0 + hP, false, show, 1.15f, 0, null)
+                    // (Half-and-half is two fires at once: the next comes in over the last third of this one's time.)
+                    val into = smooth(((fr - 0.62) / 0.38).toDouble()).toFloat()
+                    if (into > 0.01f) drawSprite(sh, i0 + 1, x0, y0, x0 + wP, y0 + hP, false, show * into, 1.15f, 0, null)
+                    continue
+                }
+                "prop" -> {
+                    // A thing of the village (a sign of bulbs on its posts, a banner on its cables): there all night,
+                    // its bulbs a little alive; never above the wall's top.
+                    v = max(f.v, map.wallTopV + f.h + 0.012)
+                    lit = (0.93 + 0.07 * sin(tS * 2.1 + f.u * 40)).toFloat()
+                }
+                "lurk" -> {
+                    // The wolf: a darker shape among the dark firs that was not there before; then its eyes open.
+                    if (f !== lurkAt || lurk == null) continue
+                    val tIn = lurk.p * SnowGlobe.LURK_S; val tOut = (1 - lurk.p) * SnowGlobe.LURK_S
+                    a *= (smooth(tIn / 6.0) * smooth(tOut / 4.0)).toFloat() * 0.92f
+                    lit = 0.42f
+                    // Eyes: open a few seconds in, a slow blink now and then, shut before it goes.
+                    val blink = if ((tIn % 5.3) in 3.9..4.12) 0.0 else 1.0
+                    eyes = (smooth((tIn - 5.0) / 1.2) * smooth((tOut - 3.0) / 0.8) * blink).toFloat()
+                }
+                "carol" -> {
+                    // Out of the dark, not out of thin air (owner 2026-12-08: "a New Year's ghost appears at the house on
+                    // the right of the square": the group faded in see-through): solid at once, lit as it steps forward.
+                    if (f !== carol) continue
+                    a *= smooth(carolA * 6.0).toFloat(); lit = 0.10f + 0.90f * carolA
+                }
             }
             if (views.isEmpty()) views += SkaterView(sh, 1f, flip, 1.0)
             if (a <= 0.01f) continue
@@ -732,7 +1063,8 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
             val main = views.maxByOrNull { it.alpha }!!
             val wMain = hh * main.tall * pAr * (main.sheet.def.w.toDouble() / main.sheet.def.h) / map.du
             val sw = wMain * (if (ice) 0.5 else 0.8); val shh = hPic0 * 0.045
-            drawSprite(main.sheet, 0, fx - sw / 2, fy - shh * 0.55, fx + sw / 2, fy + shh * 0.45, false, a * 0.55f, 1f, 1, gr)
+            if (f.kind != "prop" && f.kind != "lurk")
+                drawSprite(main.sheet, 0, fx - sw / 2, fy - shh * 0.55, fx + sw / 2, fy + shh * 0.45, false, a * 0.55f, 1f, 1, gr)
             var x0 = 0.0; var y0 = 0.0; var wPic = 0.0; var hPic = hPic0
             for (vw in views) {
                 val sd = vw.sheet.def
@@ -742,11 +1074,21 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
                 y0 = fy - hPic * sd.ay
                 val va = a * vw.alpha
                 if (ice) drawSprite(vw.sheet, 0, x0, fy - hPic * (1 - sd.ay) * 0.2, x0 + wPic, fy + hPic * sd.ay * 0.55, vw.flip, va * 0.30f, 0.8f, 2, gr)
-                drawSprite(vw.sheet, 0, x0, y0, x0 + wPic, y0 + hPic, vw.flip, va, 1f, 0, gr)
+                drawSprite(vw.sheet, 0, x0, y0, x0 + wPic, y0 + hPic, vw.flip, va, lit, 0, gr)
             }
             // Lantern and star halos.
             val g = sh.def.glow
-            if (g.isNotEmpty()) {
+            if (f.kind == "lurk") {
+                // Its eyes: two small pale lights, close together, steady.
+                sparkBuf.position(0); sparkN = 0
+                for (i in 0 until g.size / 2) {
+                    val gx = x0 + wPic * g[2 * i]; val gy = y0 + hPic * g[2 * i + 1]
+                    val e = (hPic * h * 0.030).toFloat().coerceIn(2.2f, 9f)
+                    spark(gx, gy, e * 3.2f, 0.75f, 0.95f, 0.35f, 0.16f * eyes * a)
+                    spark(gx, gy, e, 0.92f, 1f, 0.62f, 0.95f * eyes * a)
+                }
+                flushSparks()
+            } else if (g.isNotEmpty()) {
                 sparkBuf.position(0); sparkN = 0
                 for (i in 0 until g.size / 2) {
                     val fl = (0.80 + 0.12 * sin(tS * (19.0 + i * 3.1) + i) + 0.08 * sin(tS * (31.0 + i * 5.3) + 2 * i)).toFloat()
@@ -811,15 +1153,21 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
             // The sign over the square, left of the tree: the year; after midnight it takes turns with the wish.
             val text = if (since in 10.0..SnowGlobe.FINALE_S * 4 && ((since / 7).toInt() % 2 == 1))
                 io.github.bogdanr.polyorama.core.snowglobe.BulbSign.WISH else year
-            val pitchPlate = 0.0040 // a bulb's spacing, in plate widths
-            // Just under the wall's top (the room sees only so much of the painting's sky).
-            val v = max(SIGN_V, map.wallTopV + 0.085)
-            val cx = (SIGN_U - map.u0) / map.du
-            val cy = (v - map.v0) / map.dv
-            bulbSign(text, cx, cy, pitchPlate / map.du, show, tS, w, h, 0.85)
+            if (plate.occasion == SnowGlobe.Occasion.NEW_YEAR.key) {
+                // New Year's square has its own sign: painted numerals of bulbs on posts over the stage (a figure of
+                // the plate, kind "prop": owner 2026-12-08, of the board of dots that stood here, "doesn't look good").
+            } else {
+                val pitchPlate = 0.0040 // a bulb's spacing, in plate widths
+                // Just under the wall's top (the room sees only so much of the painting's sky).
+                val v = max(SIGN_V, map.wallTopV + 0.085)
+                val cx = (SIGN_U - map.u0) / map.du
+                val cy = (v - map.v0) / map.dv
+                bulbSign(text, cx, cy, pitchPlate / map.du, show, tS, w, h, 0.85)
+            }
         }
-        if (plate != null && map != null && wh.side == SnowGlobe.Side.LEFT && !(since > -SnowGlobe.COUNTDOWN_S && since < 10)) {
-            // A banner of bulbs hung across the street, between the houses, over the strings of lights: the wish.
+        if (plate != null && map != null && wh.side == SnowGlobe.Side.LEFT && plate.occasion != SnowGlobe.Occasion.NEW_YEAR.key &&
+            !(since > -SnowGlobe.COUNTDOWN_S && since < 10)) {
+            // A banner of bulbs hung across the street (New Year's own street has a painted one, a "prop").
             val v = max(STREET_SIGN_V, map.wallTopV + 0.06)
             bulbSign(io.github.bogdanr.polyorama.core.snowglobe.BulbSign.WISH, (STREET_SIGN_U - map.u0) / map.du, (v - map.v0) / map.dv,
                 0.0018 / map.du, show, tS, w, h, 0.6)
@@ -1005,15 +1353,9 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
         val wake = if (prevAt < 0) 0.0 else ((tS - prevAt - MIST_S * 0.6) / WAKE_S).coerceIn(0.0, 1.2)
         val swap = if (fullAt < 0) -1.0 else (tS - fullAt) / SWAP_S
 
-        // 1. The sky: stars (behind the plate; the plate's sky is transparent).
-        Gl.bindTarget()
-        val leftPx = ((s.x0) * 1280.0).toFloat()
-        stars.draw(leftPx, 0.45f, 0f, (-wh.rise * 1280.0).toFloat(), 0f, 0f, 0f, ZERO3, 0.7f)
-        // The Moon, tonight's, high over the church (behind the village, like the stars).
-        if (plate != null && map != null) moon(plate, map, wh.side, epochMs, w, h, 1f)
-        // Fireworks and shooting stars, behind the village (the plate's sky is transparent).
-        sky(s, tS, wh, asp, w, h, occ, moment, epochMs, tz, plate, map, cued)
-
+        // A tile renderer pays a whole screen's copy each time a frame leaves its target and comes back, so: every
+        // picture drawn off screen first (the lights' levels, the bulbs' tint, the kept plate), then the wall, once.
+        val bench = SnowGlobeBench
         // 2. The plate.
         val closed = plate?.let { SnowGlobe.adventShut(it.advent, epochMs, tz) } ?: emptySet()
         // The life behind the windows this picture shows (WindowLife): someone passing, a TV, a room going dark.
@@ -1021,57 +1363,247 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
             io.github.bogdanr.polyorama.core.snowglobe.WindowLife.now(s.seed, plate.id, plate.windows, tS, map.u0, map.u0 + map.du, closed,
                 occ == SnowGlobe.Occasion.NEW_YEAR)
         else io.github.bogdanr.polyorama.core.snowglobe.WindowLife.NONE
-        val glob = lights(s.seed, tS, wake, moment, wh.side.ordinal, closed, cued, life.dim)
         var drawn = 1
         val levels = map != null && haveFull && fullIds != null && levelFbo != 0
-        if (levels && map != null) {
-            // The soft level picture: every light's level, averaged round each texel (the ids are nearest).
-            val fi = fullIds!!
-            glBindFramebuffer(GL_FRAMEBUFFER, levelFbo)
-            glViewport(0, 0, LV_W, LV_H)
+        // The kept plate: all of it when it is new or changing fast, else one band of the next picture a frame.
+        var whole = true
+        if (map != null && (havePrev || haveFull)) {
+            if (keepW != w || keepH != h || keepFbos[0] == 0) plateKept(w, h)
+            val ck = "$prevKey|$fullKey|$havePrev|$haveFull|${map.u0}|${map.du}|${map.v0}|${map.dv}|${closed.hashCode()}|${occ.key}"
+            val busy = fade < 1.0 || wake < 1.2 || (havePrev && haveFull && swap < 1.25) || moment?.moment == SnowGlobe.Moment.LIGHTING ||
+                cued?.cue == SnowGlobe.Cue.SPARKLE
+            val dtS = tS - keepT
+            whole = ck != keepKey || busy || dtS < 0 || dtS > 0.5
+            if (!whole) keepDt += (dtS.coerceIn(1.0 / 60, 0.1) - keepDt) * 0.2
+            keepKey = ck; keepT = tS
+            if (whole) { keepBand = 0; keepAB = false }
+            // A new picture begins: the lights as they will be when the wall has faded all the way to it (the end of
+            // the round of bands after this one).
+            if (!whole && keepBand == 0 && levels && !bench.off(bench.LEVEL)) {
+                val kT = tS + (2 * KEEP_BANDS - 1) * keepDt
+                val kLife = if (plate != null) io.github.bogdanr.polyorama.core.snowglobe.WindowLife.now(s.seed, plate.id, plate.windows, kT, map.u0, map.u0 + map.du, closed,
+                    occ == SnowGlobe.Occasion.NEW_YEAR) else io.github.bogdanr.polyorama.core.snowglobe.WindowLife.NONE
+                lights(s.seed, kT, wake, moment, wh.side.ordinal, closed, cued, kLife.dim)
+                levelPass(map, levelKeyFbo)
+            }
+        }
+        val glob = lights(s.seed, tS, wake, moment, wh.side.ordinal, closed, cued, life.dim)
+        // The soft level picture: every light's level, averaged round each texel (the ids are nearest).
+        if (levels && map != null && !bench.off(bench.LEVEL)) levelPass(map, levelFbo)
+        // The bulbs' own show: with the full plate, from behind the flurry that brings it.
+        val swapK = if (!havePrev) 2f else (swap * 1.4 - 0.2).coerceIn(-0.5, 1.6).toFloat()
+        val bulbsOn = map != null && haveFull && bulbN > 0 && fullGlow != null
+        if (bulbsOn && tintOk) {
+            bulbs(s.seed, tS, occ, map!!, w, h, fade.toFloat(), swapK, glob, levels, tint = true)
+            glBindFramebuffer(GL_FRAMEBUFFER, tintResFbo)
+            glViewport(0, 0, TINT_W, TINT_H)
             glDisable(GL_BLEND)
-            glUseProgram(levelProg)
-            glUniform4f(lMap, map.u0.toFloat(), map.du.toFloat(), map.v0.toFloat(), map.dv.toFloat())
-            glUniform4f(lReg, fi.u0, fi.v0, fi.u1 - fi.u0, fi.v1 - fi.v0)
-            glUniform2f(lPx, 1f / LV_W, 1f / LV_H)
-            glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, fi.id)
-            glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, table)
+            glUseProgram(tintResProg)
+            glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tintTex)
             glBindVertexArray(vao)
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
-            Gl.bindTarget()
-            glViewport(0, 0, w, h)
         }
         if (map != null && (havePrev || haveFull)) {
-            glEnable(GL_BLEND)
-            glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+            glBindFramebuffer(GL_FRAMEBUFFER, keepFbos[if (whole) kB else kC])
+            glViewport(0, 0, w, h)
+            glDisable(GL_BLEND)
             glUseProgram(plateProg)
             glUniform1f(uLevel, if (levels) 1f else 0f)
             glUniform1f(uAdvent, if (closed.isNotEmpty()) 1f else 0f)
-            glActiveTexture(GL_TEXTURE6); glBindTexture(GL_TEXTURE_2D, levelTex)
+            glActiveTexture(GL_TEXTURE6); glBindTexture(GL_TEXTURE_2D, if (whole) levelTex else levelKeyTex)
             glUniform4f(uMap, map.u0.toFloat(), map.du.toFloat(), map.v0.toFloat(), map.dv.toFloat())
             val fc = fullCol
-            if (fc != null && haveFull) glUniform4f(uReg, fc.u0, fc.v0, fc.u1 - fc.u0, fc.v1 - fc.v0) else glUniform4f(uReg, 0f, 0f, 1f, 1f)
+            val rg = if (fc != null && haveFull) floatArrayOf(fc.u0, fc.v0, fc.u1 - fc.u0, fc.v1 - fc.v0) else REG_ALL
+            glUniform4f(uReg, rg[0], rg[1], rg[2], rg[3])
             glUniform1f(uFull, if (haveFull) 1f else 0f)
             // Before the swap the preview, after it the full plate; with no preview at all, the full plate at once.
-            glUniform1f(uSwap, if (!havePrev) 2f else (swap * 1.4 - 0.2).coerceIn(-0.5, 1.6).toFloat())
+            glUniform1f(uSwap, swapK)
             glUniform1f(uFade, fade.toFloat())
             glUniform1f(uGlob, glob)
-            glUniform1f(uTime, (tS % 600.0).toFloat())
             glUniform1f(uHaveIds, if (fullIds != null && haveFull) 1f else 0f)
-            bulbProgram(s.seed, tS, occ)
-            windowLife(life, plate)
+            // What moves behind a window (someone passing, a TV) is not for a picture the wall fades to: those windows
+            // are drawn on the wall itself, every frame (below).
+            windowLife(if (whole) life else io.github.bogdanr.polyorama.core.snowglobe.WindowLife.NONE, plate)
             glUniform1f(uPrevSharp, 0f)
             // Once the swap has crossed the whole picture the preview is never seen again.
             glUniform1f(uPrevOn, if (havePrev && (!haveFull || swap < 1.15)) 1f else 0f)
+            drawn++
             bind(0, prevCol); bind(1, prevLit); bind(2, fullCol); bind(3, fullLit); bind(4, fullIds)
             glActiveTexture(GL_TEXTURE5); glBindTexture(GL_TEXTURE_2D, table)
             glBindVertexArray(vao)
-            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
-            drawn++
+            showA = keepTexs[kB]; showB = keepTexs[kB]; showF = 1f
+            if (whole) {
+                if (!bench.off(bench.PLATE)) glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+            } else {
+                glEnable(GL_SCISSOR_TEST)
+                val y0 = h * keepBand / KEEP_BANDS; val y1 = h * (keepBand + 1) / KEEP_BANDS
+                glScissor(0, y0, w, y1 - y0)
+                if (!bench.off(bench.PLATE)) glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+                glDisable(GL_SCISSOR_TEST)
+                keepBand++
+                if (keepAB) { showA = keepTexs[kA]; showF = keepBand.toFloat() / KEEP_BANDS }
+                if (keepBand >= KEEP_BANDS) {
+                    // The next picture is whole: the wall has reached kB, and fades on to this one.
+                    keepBand = 0
+                    val a = kA; kA = kB; kB = kC; kC = a
+                    keepAB = true
+                }
+            }
         }
 
+        // 1. The wall. The sky first: stars (behind the plate; the plate's sky is transparent).
+        Gl.bindTarget()
+        glViewport(0, 0, w, h)
+        val leftPx = ((s.x0) * 1280.0).toFloat()
+        if (!bench.off(bench.SKY)) {
+            stars.draw(leftPx, 0.45f, 0f, (-wh.rise * 1280.0).toFloat(), 0f, 0f, 0f, ZERO3, 0.7f)
+            // The Moon, tonight's, high over the church (behind the village, like the stars).
+            if (plate != null && map != null) moon(plate, map, wh.side, epochMs, w, h, 1f)
+            // Fireworks and shooting stars, behind the village (the plate's sky is transparent).
+            sky(s, tS, wh, asp, w, h, occ, moment, epochMs, tz, plate, map, cued)
+        }
+        // 2. The kept plate, as it is (a copy: at 1080p every operation a pixel here is milliseconds).
+        if (map != null && (havePrev || haveFull) && keepTexs[0] != 0) {
+            glEnable(GL_BLEND)
+            glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+            glUseProgram(blitProg)
+            glUniform1f(uBlitF, showF)
+            glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, showB)
+            glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, if (showF >= 1f) showB else showA)
+            glBindVertexArray(vao)
+            if (!bench.off(bench.BLIT)) glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+            drawn++
+            // What moves behind a window (someone passing, a TV): that window as it is now, every frame.
+            val live = if (whole || bench.off(bench.PLATE)) emptyList() else life.passers.take(3).map { it.window } + listOfNotNull(life.tv?.window)
+            if (live.isNotEmpty()) {
+                glUseProgram(plateProg)
+                windowLife(life, plate)
+                glActiveTexture(GL_TEXTURE6); glBindTexture(GL_TEXTURE_2D, levelTex)
+                bind(0, prevCol); bind(1, prevLit); bind(2, fullCol); bind(3, fullLit); bind(4, fullIds)
+                glActiveTexture(GL_TEXTURE5); glBindTexture(GL_TEXTURE_2D, table)
+                glEnable(GL_SCISSOR_TEST)
+                val ws = plate?.windows.orEmpty()
+                for (wi in live) {
+                    val wd = ws.getOrNull(wi) ?: continue
+                    val x0 = ((wd.u0 - map.u0) / map.du * w).toInt() - 3; val x1 = ((wd.u1 - map.u0) / map.du * w).toInt() + 3
+                    val yb = ((1 - (wd.v1 - map.v0) / map.dv) * h).toInt() - 3; val yt = ((1 - (wd.v0 - map.v0) / map.dv) * h).toInt() + 3
+                    val sx = x0.coerceIn(0, w); val sy = yb.coerceIn(0, h)
+                    val sw = x1.coerceIn(0, w) - sx; val sh = yt.coerceIn(0, h) - sy
+                    if (sw <= 0 || sh <= 0) continue
+                    glScissor(sx, sy, sw, sh)
+                    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+                }
+                glDisable(GL_SCISSOR_TEST)
+            }
+            val fc = fullCol
+            val rg = if (fc != null && haveFull) floatArrayOf(fc.u0, fc.v0, fc.u1 - fc.u0, fc.v1 - fc.v0) else REG_ALL
+            // What the bulbs throw on the needles, the walls, the snow: only where there is any (the plate's boxes).
+            if (bulbsOn && plate != null && !bench.off(bench.GLOW)) {
+                glBlendFunc(GL_ONE, GL_ONE)
+                glUseProgram(glowProg)
+                // 1 the glow as painted (no tint picture here), 2 the glow x the bulbs' tint.
+                glUniform3f(uGlowOn, if (tintOk) 2f else 1f, 1f / w, 1f / h)
+                glUniform4f(kMap, map.u0.toFloat(), map.du.toFloat(), map.v0.toFloat(), map.dv.toFloat())
+                glUniform4f(kReg, rg[0], rg[1], rg[2], rg[3])
+                glUniform4f(kKf, swapK, fade.toFloat(), 0f, 0f)
+                glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, fullGlow?.id ?: 0)
+                glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, tintResTex)
+                glEnable(GL_SCISSOR_TEST)
+                for (b in plate.glow) {
+                    val x0 = ((b[0] - map.u0) / map.du * w).toInt().coerceIn(0, w); val x1 = ((b[2] - map.u0) / map.du * w).toInt().coerceIn(0, w)
+                    val yb = ((1 - (b[3] - map.v0) / map.dv) * h).toInt().coerceIn(0, h); val yt = ((1 - (b[1] - map.v0) / map.dv) * h).toInt().coerceIn(0, h)
+                    if (x1 <= x0 || yt <= yb) continue
+                    glScissor(x0, yb, x1 - x0, yt - yb)
+                    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+                }
+                glDisable(GL_SCISSOR_TEST)
+                drawn++
+            }
+            // Fire burns: each flame's patch of the plate again, its columns swaying more the higher they are, and the
+            // firelight round it (twice the flame's box) a little brighter and darker, quickly.
+            if (plate != null && plate.flames.isNotEmpty() && haveFull) {
+                glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+                glUseProgram(flameProg)
+                glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, showB)
+                glBindVertexArray(vao)
+                glEnable(GL_SCISSOR_TEST)
+                for ((fi2, b) in plate.flames.withIndex()) {
+                    // The flame's box on the wall (0..1, y down), and the patch drawn: wider and lower for its light.
+                    val bx0 = ((b[0] - map.u0) / map.du).toFloat(); val bx1 = ((b[2] - map.u0) / map.du).toFloat()
+                    val by0 = ((b[1] - map.v0) / map.dv).toFloat(); val by1 = ((b[3] - map.v0) / map.dv).toFloat()
+                    val bw = bx1 - bx0; val bh = by1 - by0
+                    val rx0 = bx0 - bw * 1.6f; val rx1 = bx1 + bw * 1.6f; val ry0 = by0 - bh * 0.25f; val ry1 = by1 + bh * 0.9f
+                    val sx0 = (rx0 * w).toInt().coerceIn(0, w); val sx1 = (rx1 * w).toInt().coerceIn(0, w)
+                    val syb = ((1 - ry1) * h).toInt().coerceIn(0, h); val syt = ((1 - ry0) * h).toInt().coerceIn(0, h)
+                    if (sx1 <= sx0 || syt <= syb) continue
+                    glUniform4f(fBox, bx0, by0, bx1, by1)
+                    glUniform4f(fRect, rx0, ry0, rx1, ry1)
+                    glUniform4f(fKf, swapK, fade.toFloat(), (tS % 600.0).toFloat(), fi2 * 7.31f)
+                    glScissor(sx0, syb, sx1 - sx0, syt - syb)
+                    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+                }
+                glDisable(GL_SCISSOR_TEST)
+                drawn++
+                // A bonfire throws sparks: each rises on the hot air, swaying, and goes out.
+                sparkBuf.position(0); sparkN = 0
+                for ((fi2, b) in plate.flames.withIndex()) {
+                    if (b[3] - b[1] < 0.12) continue
+                    val bx = ((b[0] + b[2]) / 2 - map.u0) / map.du; val bw = (b[2] - b[0]) / map.du
+                    val byTop = (b[1] - map.v0) / map.dv; val bh = (b[3] - b[1]) / map.dv
+                    for (j in 0 until 22) {
+                        val lifeS = 1.8 + 1.6 * Rnd.unit(s.seed, 9801L + fi2, j.toLong())
+                        val ph = ((tS + 7.0 * Rnd.unit(s.seed, 9802L + fi2, j.toLong())) / lifeS)
+                        val round = floor(ph).toLong(); val p = ph - round
+                        val x0 = (Rnd.unit(s.seed, 9803L + j * 10, round) - 0.5) * 0.5 * bw
+                        val drift = (Rnd.unit(s.seed, 9804L + j * 10, round) - 0.5) * 0.9 * bw
+                        val x = bx + x0 + drift * p + 0.06 * bw * kotlin.math.sin(p * 9.0 + j)
+                        val y = byTop + bh * (0.55 - 1.55 * p * (0.6 + 0.4 * Rnd.unit(s.seed, 9805L + j * 10, round)))
+                        val a = (smooth(p / 0.1) * (1 - p) * (1 - p)).toFloat() * fade.toFloat()
+                        spark(x, y, (2.6f - 1.2f * p.toFloat()) * h / 720f, 1f, (0.62 - 0.25 * p).toFloat(), (0.20 - 0.15 * p).toFloat().coerceAtLeast(0.02f), 0.9f * a)
+                    }
+                }
+                flushSparks()
+            }
+            // Ice shimmers (owner 2026-12-08: "the ice should be shimmering not glittering. It should look like ice, not
+            // snow"): what it reflects swells and fades in long low streaks that drift, inside the plate's ice box.
+            val ice = plate?.ice
+            val fiI = fullIds
+            if (ice != null && fiI != null && haveFull && !bench.off(bench.GLINTS)) {
+                val x0 = ((ice[0] - map.u0) / map.du * w).toInt().coerceIn(0, w); val x1 = ((ice[2] - map.u0) / map.du * w).toInt().coerceIn(0, w)
+                val yb = ((1 - (ice[3] - map.v0) / map.dv) * h).toInt().coerceIn(0, h); val yt = ((1 - (ice[1] - map.v0) / map.dv) * h).toInt().coerceIn(0, h)
+                if (x1 > x0 && yt > yb) {
+                    glBlendFunc(GL_ONE, GL_ONE)
+                    glUseProgram(iceProg)
+                    glUniform4f(iMap, map.u0.toFloat(), map.du.toFloat(), map.v0.toFloat(), map.dv.toFloat())
+                    glUniform4f(iReg, fiI.u0, fiI.v0, fiI.u1 - fiI.u0, fiI.v1 - fiI.v0)
+                    glUniform4f(iKf, swapK, fade.toFloat(), (tS % 3600.0).toFloat(), 0f)
+                    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, showB)
+                    glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, fiI.id)
+                    glBindVertexArray(vao)
+                    glEnable(GL_SCISSOR_TEST)
+                    glScissor(x0, yb, x1 - x0, yt - yb)
+                    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+                    glDisable(GL_SCISSOR_TEST)
+                    drawn++
+                }
+            }
+            // Snow catches the light: a few glints that come and go, where snow lies, brighter under the lamps.
+            if (glintN > 0 && haveFull && !bench.off(bench.GLINTS)) {
+                glBlendFunc(GL_ONE, GL_ONE)
+                glUseProgram(glintProg)
+                glUniform4f(gMap, map.u0.toFloat(), map.du.toFloat(), map.v0.toFloat(), map.dv.toFloat())
+                glUniform4f(gKf, swapK, fade.toFloat(), (tS % 600.0).toFloat(), 2.6f * h / 720f)
+                glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, showB)
+                glBindVertexArray(glintVao)
+                glDrawArrays(GL_POINTS, 0, glintN)
+                drawn++
+            }
+            glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+        }
+        if (bulbsOn) { bulbs(s.seed, tS, occ, map!!, w, h, fade.toFloat(), swapK, glob, levels, tint = false); drawn++ }
+
         // The people of this side, on the painting (with it as it comes out of the dark).
-        if (plate != null && map != null) figures(store, cat, plate, map, occ, moment, tS, (fade * glob).toFloat(), w, h)
+        if (plate != null && map != null && !bench.off(bench.FIGURES)) figures(store, cat, plate, map, occ, moment, tS, (fade * glob).toFloat(), w, h, s.seed)
 
         sparkle(s, tS, wh, h, cued)
         newYear(tS, wh, plate, map, occ, epochMs, tz, (fade * glob).toFloat(), w, h)
@@ -1126,6 +1658,7 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
         val amount = if (blizzard) 7.0 else 0.7
         val drift = (if (blizzard) 0.16 else 0.014) * io.github.bogdanr.polyorama.core.scene.Wind.dir(s.seed)
         for ((li, lay) in LAYERS.withIndex()) {
+            if (bench.off(bench.SNOW)) break
             // Shaken, the globe is full of snow for a while.
             val count = (lay.count * amount * (1.0 + 2.5 * shakeA.coerceAtMost(1.0))).toInt().coerceAtLeast(4)
             glUniform4f(sLay, count.toFloat(), lay.size0, lay.size1, lay.alpha)
@@ -1146,7 +1679,7 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
             drawn++
         }
         glBindVertexArray(0)
-        feather(wh, asp)
+        feather(wh, asp, w, h)
         glDisable(GL_BLEND)
         wantFps = 30
         return drawn
@@ -1157,7 +1690,8 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
      * where this picture is the wall's edge (between the back wall's two rows the pictures meet), the last
      * [FEATHER] of the wall's height, over everything drawn.
      */
-    private fun feather(wh: Where, asp: Double) {
+    private fun feather(wh: Where, asp: Double, w: Int, h: Int) {
+        if (SnowGlobeBench.off(SnowGlobeBench.FEATHER)) return
         val top = wh.rise + asp / 2 >= wh.wallH / 2 - 0.01
         val bottom = wh.rise - asp / 2 <= -wh.wallH / 2 + 0.01
         if (!top && !bottom) return
@@ -1167,7 +1701,12 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
         glUseProgram(featherProg)
         glUniform3f(uFeather, if (top) band else 0f, if (bottom) band else 0f, 0f)
         glBindVertexArray(vao)
-        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+        // Only the two bands' rows (the rest of the picture is multiplied by one: a whole screen of blending for nothing).
+        val rows = (band * h).toInt() + 2
+        glEnable(GL_SCISSOR_TEST)
+        if (top) { glScissor(0, h - rows, w, rows); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4) }
+        if (bottom) { glScissor(0, 0, w, rows); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4) }
+        glDisable(GL_SCISSOR_TEST)
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
     }
 
@@ -1183,6 +1722,13 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
 
     private companion object {
         val ZERO3 = floatArrayOf(0f, 0f, 0f)
+        val REG_ALL = floatArrayOf(0f, 0f, 1f, 1f)
+        /** How many glints a picture's snow has (each lit a tenth of the time). */
+        const val GLINTS = 420
+        /** A burst: [STAR_N] stars, each drawn [STAR_TRAIL] times along its path (its tail). */
+        const val STAR_N = 360
+        const val STAR_TRAIL = 14
+
         const val MIST_S = 3.5
         const val WAKE_S = 7.0
         const val SWAP_S = 3.2
@@ -1204,8 +1750,112 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
 
         const val MAX_SPARKS = 6000
         /** How long the bulbs run one program ([bulbProgram]), and how many there are. */
-        const val BULB_PROGRAM_S = 80.0
+        const val BULB_PROGRAM_S = 40.0
         const val BULB_PROGRAMS = 6
+        /** The tint picture's size (the bulbs' colour and brightness round each place of the picture). */
+        /** The kept plate is drawn again this many frames apart, a band of it a frame. */
+        const val KEEP_BANDS = 12
+        const val TINT_W = 96
+        const val TINT_H = 54
+
+        /**
+         * A bulb: where it is on the picture, how bright its program has it now, its colour. [u_pass] 1: into the tint
+         * picture, a wide soft point carrying (its colour relative to the painted warm white) x brightness.
+         */
+        const val VS_BULB = """#version 300 es
+precision highp float;
+layout(location = 0) in vec4 a_p;   // u, v (plate), r (plate widths), kind (0 a string's, 1 a tree's)
+layout(location = 1) in vec4 a_q;   // a, b, c (see GlobeCatalog.BULBS), its own random value
+layout(location = 2) in vec4 a_c;   // its own colour as photographed, its brightness among its string's
+uniform vec4 u_map;     // the picture on the plate: u0, du, v0, dv
+uniform vec4 u_prog;    // the program now, the one before, how far from that one to this (0..1), New Year (1)
+uniform vec2 u_btime;   // seconds into the program now, into the one before
+uniform vec4 u_view;    // the picture's width (px), this target's px per picture px
+uniform vec4 u_show;    // the picture out of the dark (0..1), the swap's front, the lights' level without a level picture, level picture on
+uniform float u_pass;
+uniform sampler2D u_level;
+out vec3 v_col;
+out float v_core;
+
+const vec3 WARM = vec3(1.0, 0.62, 0.24);
+
+// What a real string of lights does (owner 2026-12-08: first "the animations are not right, the light decorations
+// don't look realistic", then of the calm version "too little animated"): the effects of a real controller. Its bulbs
+// are wired in four circuits, every fourth bulb of a string on the same one (on a tree they come out mixed), and the
+// controller fades the circuits: all together, one after another, two against two; and some bulbs twinkle of their own.
+float pattern(float prog, float tree, vec3 q, float h, vec2 uv, float t) {
+    float c = tree > 0.5 ? floor(h * 4.0) : mod(q.x, 4.0);                                             // its circuit
+    float live = 0.95 + 0.05 * sin(t * (0.5 + 0.9 * h) + h * 40.0);                                    // never quite still
+    // Twinkling bulbs: one in four, each dipping and flaring at its own pace (under every program).
+    float tw = step(0.75, fract(h * 13.7));
+    float s = sin(t * (2.2 + 2.6 * fract(h * 5.3)) + h * 97.0);
+    live *= 1.0 - tw * (0.65 * smoothstep(0.2, 0.9, s) - 0.35 * smoothstep(0.6, 1.0, -s));
+    if (prog < 0.5) return live;                                                                       // steady, twinkling
+    if (prog < 1.5) return live * (0.22 + 0.78 * pow(0.5 + 0.5 * cos(6.2832 * (t / 3.6 - c / 4.0)), 1.6));   // in waves: circuit after circuit
+    if (prog < 2.5) {                                                                                  // a swell: along the street, up the tree
+        float x = tree > 0.5 ? q.x * 1.2 + t / 5.0 : uv.x * 3.0 - t / 6.0;
+        return live * (0.30 + 0.70 * pow(0.5 + 0.5 * cos(6.2832 * x), 1.4));
+    }
+    if (prog < 3.5) return live * (0.25 + 0.75 * smoothstep(0.15, 0.85, 0.5 + 0.5 * sin(6.2832 * t / 4.4 + mod(c, 2.0) * 3.1416)));  // two against two
+    if (prog < 4.5) {                                                                                  // a slow chase; round the tree
+        float x = tree > 0.5 ? q.x * 2.5 + q.y * 0.5 + t / 4.0 : q.x / 8.0 - t * 0.45;
+        return live * (0.28 + 0.72 * pow(0.5 + 0.5 * cos(6.2832 * x), 2.0));
+    }
+    return live * (0.35 + 0.65 * (0.5 + 0.5 * sin(6.2832 * t / 6.0)));                                 // slow fade, all together
+}
+
+void main() {
+    vec2 p = vec2((a_p.x - u_map.x) / u_map.y, (a_p.y - u_map.z) / u_map.w);   // the picture, 0..1, y down
+    float tree = a_p.w;
+    float bp = mix(pattern(u_prog.y, tree, a_q.xyz, a_q.w, a_p.xy, u_btime.y), pattern(u_prog.x, tree, a_q.xyz, a_q.w, a_p.xy, u_btime.x), u_prog.z);
+    float lv = u_show.w > 0.5 ? textureLod(u_level, vec2(p.x, 1.0 - p.y), 0.0).r : u_show.z;
+    float k = (1.0 - smoothstep(u_show.y - 0.12, u_show.y + 0.12, p.x)) * u_show.x;
+    // Its own colour (a warm bulb is warm, a lantern's bulb its lantern's colour), not one made up for it.
+    // (lights.py stores it a little stronger than photographed; as light on a wall that reads red, so: back, and no
+    // warmer than the painted warm white.)
+    vec3 col = pow(a_c.rgb, vec3(0.6));
+    col = max(col, WARM * 0.999 * step(col.b, 0.5) * step(col.g, WARM.g));
+    float bright = bp * lv * k * a_c.w;
+    float rpx = a_p.z / u_map.y * u_view.x;        // the bulb's radius on the picture, px
+    gl_Position = vec4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
+    if (u_pass > 0.5) {
+        // Near a bulb its own colour counts; far from all of them (a tree's light on the snow) their mean: one bulb
+        // in three also drawn very wide and faint, for the three (every bulb wide was a screenful of blending; one
+        // in eight less wide left single bulbs' colours on the snow).
+        bool wide = (gl_VertexID % 3) == 0 && u_view.z > 0.5;
+        float r = (wide ? (tree > 0.5 ? 0.15 : 0.05) : 0.03) * u_view.x * u_view.y;
+        gl_PointSize = clamp(2.0 * r, 3.0, 64.0);
+        v_col = col / WARM * bright;
+        v_core = wide ? 1.0 : 0.0;
+    } else {
+        float halo = clamp(rpx * 3.4, 3.0, 34.0);
+        gl_PointSize = 2.0 * halo;
+        v_col = col * bright;
+        v_core = max(rpx * 0.9, 0.95) / halo;
+    }
+}"""
+
+        const val FS_BULB = """#version 300 es
+precision mediump float;
+in vec3 v_col;
+in float v_core;
+uniform highp float u_pass;
+out vec4 o;
+void main() {
+    vec2 c = gl_PointCoord * 2.0 - 1.0;
+    float r2 = dot(c, c);
+    if (r2 > 1.0) discard;
+    if (u_pass > 0.5) {
+        float w = v_core > 0.5 ? 0.05 * (exp(-r2 * 3.0) - 0.05) : exp(-r2 * 4.0) - 0.018;
+        o = vec4(v_col * w, w);
+        return;
+    }
+    // A white-hot core, its colour in the halo round it.
+    float core = exp(-r2 / (v_core * v_core));
+    float halo = exp(-r2 * 5.0) - 0.0067;
+    float top = max(v_col.r, max(v_col.g, v_col.b));
+    o = vec4(mix(v_col, vec3(top), 0.45) * core * 1.35 + v_col * halo * 0.5, 0.0);
+}"""
         /** How much of the wall's height its top and bottom edges fade over. */
         const val FEATHER = 0.06
         /** The soft level picture's size: a light's edge fades over a few per cent of the picture. */
@@ -1220,6 +1870,127 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
         /** The New Year's banner across the left wall's street (its plate: between the houses, over the light strings). */
         const val STREET_SIGN_U = 0.49
         const val STREET_SIGN_V = 0.33
+
+        /**
+         * A burst's stars, from nothing but the shell's number and its age: star i leaves the centre in its own
+         * direction on a sphere, slows in the air, sinks, and is drawn STAR_TRAIL times along the way it came (its tail:
+         * short for a peony, long and glittering for a willow). u_t.w is Fireworks.Kind's ordinal.
+         */
+        const val VS_STAR = """#version 300 es
+precision highp float;
+precision highp int;
+uniform vec4 u_c;   // the burst on the picture (x, y: 0..1, y down), its radius (picture widths), the picture's w / h
+uniform vec4 u_t;   // seconds since the burst, the stars' life, the shell's number, its kind
+uniform vec4 u_a;   // its colour, crackling (1)
+uniform vec4 u_b;   // its second colour, a pixel's size here
+uniform highp float u_mode;
+out vec4 v_c;
+const int TRAIL = 14;
+
+float hs(float a, float b) { return fract(sin(a * 12.9898 + b * 78.233 + u_t.z * 0.731) * 43758.5453); }
+
+void main() {
+    // u_mode 0: the stars' heads, a point each. 1: their tails, TRAIL - 1 line segments each (dots along the way read
+    // as dotted lines; a burning star draws a streak).
+    int star = gl_VertexID; float k = 0.0;
+    if (u_mode > 0.5) {
+        int per = 2 * (TRAIL - 1);
+        star = gl_VertexID / per;
+        int r = gl_VertexID - star * per;
+        k = float(r / 2 + (r - (r / 2) * 2));
+    }
+    float fs = float(star);
+    float kind = u_t.w;
+    float h1 = hs(fs, 1.0), h2 = hs(fs, 2.0), h3 = hs(fs, 3.0), h4 = hs(fs, 4.0);
+    bool willow = kind > 0.5 && kind < 1.5, ring = kind > 1.5 && kind < 2.5, cross = kind > 2.5 && kind < 3.5;
+    bool chrys = kind > 3.5 && kind < 4.5, palm = kind > 4.5 && kind < 5.5, strobe = kind > 5.5 && kind < 6.5, brocade = kind > 6.5;
+    bool peony = kind < 0.5;
+
+    // Its direction: a point of a sphere (seen from the side, so many stars sit near its rim).
+    float z = h1 * 2.0 - 1.0, ph = 6.2832 * h2;
+    vec3 d = vec3(sqrt(1.0 - z * z) * cos(ph), sqrt(1.0 - z * z) * sin(ph), z);
+    float speed = 0.86 + 0.14 * h3;
+    bool pistil = !ring && !palm && h4 < 0.16;                 // a small ball of the second colour inside
+    if (pistil) speed *= 0.38;
+    if (ring) {
+        // A ring, tilted as it happens to be.
+        float tilt = 0.25 + 0.6 * hs(0.0, 9.0), turn = 6.2832 * hs(0.0, 8.0);
+        vec2 r = vec2(cos(ph), sin(ph) * tilt);
+        d = vec3(r.x * cos(turn) - r.y * sin(turn), r.x * sin(turn) + r.y * cos(turn), 0.0);
+        speed = 0.97 + 0.03 * h3;
+    }
+    if (palm) {
+        // Seven arms, each a thick rope of stars of one direction, thrown up and out.
+        float arm = floor(h1 * 7.0);
+        float a2 = 6.2832 * (arm + 0.5 * hs(arm, 5.0)) / 7.0;
+        d = normalize(vec3(cos(a2), sin(a2) * 0.7 - 0.45, 0.25 * (hs(arm, 6.0) - 0.5)) + 0.05 * (vec3(h2, h3, h4) - 0.5));
+        speed = 0.45 + 0.6 * h3;
+    }
+    if (chrys || willow || brocade) speed = 0.62 + 0.38 * h3;
+    if (strobe) speed = 0.5 + 0.5 * h3;
+
+    float drag = willow || brocade ? 1.35 : (palm ? 1.7 : 2.6);
+    float grav = willow || brocade ? 0.034 : (strobe ? 0.010 : 0.016);
+    float gap = peony || ring ? 0.012 : (chrys || cross ? 0.032 : (palm ? 0.040 : (strobe ? 0.006 : 0.085)));
+    float tt = max(u_t.x - k * gap, 0.0);
+    float life = u_t.y * (0.72 + 0.28 * h4);
+    float reach = (1.0 - exp(-drag * tt)) / (1.0 - exp(-drag * 1.1));
+    vec2 p = d.xy * speed * u_c.z * reach;
+    // A crossette: each star breaks in four, crosswise, a third of the way through its life.
+    if (cross) {
+        float tc = 0.34 * u_t.y;
+        float q = mod(fs, 4.0);
+        vec2 cd = vec2(q < 1.5 ? 1.0 : -1.0, mod(q, 2.0) < 0.5 ? 1.0 : -1.0) * 0.7071;
+        float base = floor(fs / 4.0);
+        float zz = hs(base, 1.0) * 2.0 - 1.0, pp = 6.2832 * hs(base, 2.0);
+        vec2 d0 = vec2(sqrt(1.0 - zz * zz) * cos(pp), sqrt(1.0 - zz * zz) * sin(pp));
+        float r0 = (1.0 - exp(-drag * min(tt, tc))) / (1.0 - exp(-drag * 1.1));
+        float after = max(tt - tc, 0.0);
+        p = d0 * 0.9 * u_c.z * (r0 + 0.25 * (1.0 - exp(-drag * after)))
+            + cd * u_c.z * 0.30 * (1.0 - exp(-3.2 * after));
+    }
+    p.y += grav * u_c.z * 12.0 * tt * tt * (0.8 + 0.4 * h3);        // sinking (y is down)
+    p.x += 0.012 * u_c.z * 12.0 * tt * (hs(0.0, 3.0) - 0.5);          // the night's air moves it a little
+    vec2 pos = u_c.xy + vec2(p.x, p.y * u_c.w);
+
+    float age = clamp(tt / life, 0.0, 1.0);
+    float head = 1.0 - k / float(TRAIL);
+    float a = (1.0 - smoothstep(0.5, 1.0, age)) * head * head * (u_mode > 0.5 ? 0.55 : 1.0);
+    if (tt <= 0.0 && k > 0.5) a = 0.0;
+    // Colours: its own; the pistil the second; a colour change two thirds through for some shells.
+    vec3 col = pistil ? u_b.rgb : u_a.rgb;
+    if (hs(0.0, 7.0) < 0.4 && !pistil && !willow && !brocade) col = mix(col, u_b.rgb, smoothstep(0.42, 0.55, age));
+    if (willow || brocade) col = vec3(1.0, 0.70, 0.28);
+    if (strobe) col = vec3(0.95, 0.97, 1.0);
+    if (palm) col = mix(vec3(1.0, 0.72, 0.30), col, 0.35);
+    // White hot at its head, cooling to ember along its tail and at its end.
+    col = mix(col, vec3(1.0, 0.96, 0.9), 0.55 * head * head * (1.0 - age));
+    col = mix(col, col * vec3(1.0, 0.55, 0.25), smoothstep(0.55, 1.0, age) * 0.7 + 0.4 * (1.0 - head));
+    // Glitter: a willow's and a brocade's tails sparkle; a strobe's stars blink; a crackling shell spits at its end.
+    float tick = floor(u_t.x * 24.0);
+    if (willow || brocade || palm) a *= 0.35 + 1.5 * step(0.62, hs(fs * 3.1 + k, tick));
+    if (strobe) a = step(0.2, tt) * (1.0 - smoothstep(0.75, 1.0, age)) * step(0.72, hs(fs, floor(u_t.x * 11.0 + h2 * 5.0))) * step(k, 0.5) * 1.6;
+    if (u_a.w > 0.5 && age > 0.55) a *= 0.2 + 2.2 * step(0.7, hs(fs + k, tick));
+    if (brocade) a *= 1.25;
+
+    float size = (palm ? 5.6 : (strobe ? 5.0 : 4.2)) * (0.5 + 0.5 * head) * u_b.w;
+    gl_Position = vec4(pos.x * 2.0 - 1.0, 1.0 - pos.y * 2.0, 0.0, 1.0);
+    gl_PointSize = max(size, 1.0);
+    // Smaller than a pixel: dimmer instead.
+    v_c = vec4(col, 1.0) * a * (u_mode > 0.5 ? 1.0 : min(size, 1.0) * 2.3);
+}"""
+
+        const val FS_STAR = """#version 300 es
+precision mediump float;
+in vec4 v_c;
+uniform highp float u_mode;
+out vec4 o;
+void main() {
+    if (u_mode > 0.5) { o = vec4(v_c.rgb, 0.0); return; }
+    vec2 c = gl_PointCoord * 2.0 - 1.0;
+    float r = dot(c, c);
+    o = vec4(v_c.rgb * (exp(-r * 5.0) + 0.22 * exp(-r * 1.3)), 0.0);
+}"""
 
         const val VS_SPARK = """#version 300 es
 layout(location = 0) in vec3 a_p;
@@ -1365,9 +2136,141 @@ void main() {
     gl_Position = vec4(c * 2.0 - 1.0, 0.0, 1.0);
 }"""
 
+        /** The kept plate onto the wall: a copy, or a cross-fade from one kept picture to the next. */
+        const val FS_BLIT = """#version 300 es
+precision mediump float;
+in highp vec2 v_p;
+uniform sampler2D u_cache, u_next;
+uniform float u_f;   // below 1: on the way from u_cache to u_next
+out vec4 o;
+void main() {
+    highp vec2 q = vec2(v_p.x, 1.0 - v_p.y);
+    o = texture(u_cache, q);
+    if (u_f < 1.0) o = mix(o, texture(u_next, q), u_f);
+}"""
+
+        /**
+         * What the bulbs throw on the needles, the walls, the snow: the painted glow x their colour and brightness now
+         * round here (the tint picture: sums of colour x weight and of weight). Added, inside the plate's glow boxes.
+         */
+        const val FS_GLOW = """#version 300 es
+precision mediump float;
+in highp vec2 v_p;
+uniform sampler2D u_glow;
+uniform sampler2D u_tint;
+uniform highp vec4 u_map;
+uniform highp vec4 u_reg;
+uniform highp vec3 u_glowOn;  // 1 the glow as painted, 2 x the bulbs' tint; 1 / the target's size (px)
+uniform highp vec4 u_kf;      // the swap's front, out of the dark (0..1)
+out vec4 o;
+void main() {
+    highp vec2 uv = vec2(u_map.x + v_p.x * u_map.y, u_map.z + v_p.y * u_map.w);
+    vec3 g = texture(u_glow, (uv - u_reg.xy) / u_reg.zw).rgb;
+    if (u_glowOn.x > 1.5) g *= texture(u_tint, gl_FragCoord.xy * u_glowOn.yz).rgb * 6.0;
+    float k = (1.0 - smoothstep(u_kf.x - 0.12, u_kf.x + 0.12, v_p.x)) * u_kf.y * smoothstep(0.0, 0.035, uv.x) * smoothstep(1.0, 0.965, uv.x);
+    o = vec4(g * k, 0.0);
+}"""
+
+        /** The bulbs' tint (sums of colour x weight and of weight) as colour x brightness / 6, for [FS_GLOW]. */
+        const val FS_TINT_RES = """#version 300 es
+precision highp float;
+in vec2 v_p;
+uniform sampler2D u_tint;
+out vec4 o;
+void main() {
+    vec4 t = texture(u_tint, vec2(v_p.x, 1.0 - v_p.y));
+    vec3 c = min(t.rgb / max(t.a, 0.0004), vec3(6.0));
+    // Far from every bulb (the snow round a tree) the light of many colours is nearly white: less of its colour there
+    // (New Year's tree left the snow violet).
+    float l = dot(c, vec3(0.3, 0.5, 0.2));
+    c = mix(vec3(l), c, mix(0.12, 1.0, smoothstep(0.3, 2.5, t.a)));
+    o = vec4(c / 6.0, 1.0);
+}"""
+
+        /**
+         * Under a fire: the painted flame (which cannot move) put out, softly, inside its box. The fire itself is a
+         * flipbook of photographed flames drawn over it (a figure of kind "fire": owner 2026-12-09, of the photograph
+         * made to sway and then of a flame made of noise, "the fire is still bad").
+         */
+        const val FS_FLAME = """#version 300 es
+precision mediump float;
+in highp vec2 v_p;
+uniform highp vec4 u_box;     // the flame on the wall: x0, y0, x1, y1 (0..1, y down)
+uniform highp vec4 u_rect;
+uniform highp vec4 u_kf;      // the swap's front, out of the dark
+out vec4 o;
+void main() {
+    highp vec2 q = (v_p - u_box.xy) / (u_box.zw - u_box.xy);
+    // An oval, soft all round (a box of darkness behind the fire showed).
+    highp vec2 e = (q - vec2(0.5, 0.52)) / vec2(0.46, 0.50);
+    float m = 1.0 - smoothstep(0.35, 1.0, dot(e, e));
+    float k = (1.0 - smoothstep(u_kf.x - 0.12, u_kf.x + 0.12, v_p.x)) * step(0.999, u_kf.y);
+    o = vec4(0.0, 0.0, 0.0, 0.62 * m * k);
+}"""
+
+        /** The ice's sheen: the plate's own reflections on it, a little more and a little less, in long low drifting streaks. */
+        const val FS_ICE = """#version 300 es
+precision highp float;
+in vec2 v_p;
+uniform sampler2D u_cache, u_ids;
+uniform vec4 u_map, u_reg;
+uniform vec4 u_kf;      // the swap's front, out of the dark, the time
+out vec4 o;
+void main() {
+    vec2 uv = vec2(u_map.x + v_p.x * u_map.y, u_map.z + v_p.y * u_map.w);
+    float ice = texture(u_ids, (uv - u_reg.xy) / u_reg.zw).b;
+    if (ice < 0.02) { o = vec4(0.0); return; }
+    float t = u_kf.z;
+    // Streaks: long across, thin up and down (the pond lies flat), two sets drifting against each other.
+    float a = sin(uv.x * 23.0 + sin(uv.y * 34.0 + t * 0.23) * 1.3 + t * 0.19);
+    float b = sin(uv.x * 9.0 - t * 0.13 + uv.y * 55.0 + sin(uv.x * 31.0 + t * 0.09) * 0.8);
+    float sheen = 0.5 + 0.25 * a + 0.25 * b;
+    sheen = sheen * sheen;
+    vec3 c = texture(u_cache, vec2(v_p.x, 1.0 - v_p.y)).rgb;
+    float k = (1.0 - smoothstep(u_kf.x - 0.12, u_kf.x + 0.12, v_p.x)) * u_kf.y;
+    // The reflections breathe with it; a breath of cold sky light where the sheen is strongest.
+    o = vec4((c * 0.42 * sheen + vec3(0.008, 0.013, 0.022) * smoothstep(0.5, 1.0, sheen)) * ice * k, 0.0);
+}"""
+
+        /** The snow's glints: points on the lying snow (picked from the plate's snow mask), each flashing now and then. */
+        const val VS_GLINT = """#version 300 es
+precision highp float;
+layout(location = 0) in vec3 a_g;   // u, v (plate), its own random value
+uniform vec4 u_map;
+uniform vec4 u_kf;      // the swap's front, out of the dark, the time, a glint's size (px)
+uniform sampler2D u_cache;
+out float v_a;
+void main() {
+    vec2 p = vec2((a_g.x - u_map.x) / u_map.y, (a_g.y - u_map.z) / u_map.w);
+    float h = a_g.z;
+    // Now and then, and slowly (owner 2026-12-08: "glittering on the snow is too intense"): each a soft catch of light.
+    float glint = pow(max(0.0, sin(u_kf.z * (0.25 + 0.5 * fract(h * 91.7)) + h * 60.0)), 40.0);
+    float k = (1.0 - smoothstep(u_kf.x - 0.12, u_kf.x + 0.12, p.x)) * u_kf.y;
+    v_a = 0.0;
+    gl_PointSize = u_kf.w;
+    gl_Position = vec4(4.0, 4.0, 4.0, 1.0);
+    if (glint * k > 0.02 && p.x > 0.0 && p.x < 1.0 && p.y > 0.0 && p.y < 1.0) {
+        // Brighter under the lamps than in the moonlight.
+        float lit = dot(textureLod(u_cache, vec2(p.x, 1.0 - p.y), 0.0).rgb, vec3(0.3, 0.5, 0.2));
+        v_a = glint * k * (0.25 + 0.75 * smoothstep(0.12, 0.45, lit)) * 0.5;
+        gl_Position = vec4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
+    }
+}"""
+
+        const val FS_GLINT = """#version 300 es
+precision mediump float;
+in float v_a;
+out vec4 o;
+void main() {
+    vec2 c = gl_PointCoord * 2.0 - 1.0;
+    float r2 = dot(c, c);
+    o = vec4(vec3(0.85, 0.92, 1.0) * v_a * (1.0 - smoothstep(0.25, 1.0, r2)), 0.0);
+}"""
+
         /**
          * The plate: colour (moonlight only) + each light group's light x its level in the table. Premultiplied
-         * output; the sky is transparent (the colour's alpha), so the stars drawn before show through.
+         * output; the sky is transparent (the colour's alpha), so the stars drawn before show through. Drawn into
+         * the kept picture ([plateKept]), not onto the wall.
          */
         const val FS_PLATE = """#version 300 es
 precision highp float;
@@ -1377,40 +2280,11 @@ uniform float u_levelOn, u_advent;
 uniform vec4 u_map;
 uniform vec4 u_reg;
 uniform float u_full, u_swap, u_fade, u_glob, u_time, u_haveIds, u_prevSharp, u_prevOn;
-uniform vec4 u_bulbs;  // the bulbs' program now, the one before, how far from that one to this (0..1), New Year (1)
-uniform vec2 u_btime;  // seconds into the program now, into the one before (the New Year's faster)
 uniform vec4 u_sil[3];  // someone behind a window's curtain: the window's box (u0, v0, u1, v1 of the plate), none = 0
 uniform vec4 u_silp[3]; // where they are across it (0..1), how tall (1 a grown-up), how dark, the box's width / height
 uniform vec4 u_tvBox;   // the window with a TV on
 uniform vec4 u_tv;      // its light now (rgb, of the window's own light's brightness), how much (0 = no TV)
 out vec4 o;
-
-// A bulb's brightness in a program: [h] its own random value, [p] where it is on the plate, [t] seconds in.
-float pattern(float prog, float h, vec2 p, float t) {
-    if (prog < 0.5) return 0.93 + 0.07 * sin(t * (0.7 + 1.1 * h) + h * 40.0);                   // glow
-    if (prog < 1.5) { float c = 0.5 + 0.5 * cos(6.2832 * (p.x * 1.6 - t / 7.0)); return 0.45 + 0.8 * c * c * c; } // wave along
-    if (prog < 2.5) {                                                                             // chase: every other bulb
-        float ph = step(0.5, fract(h * 7.13));
-        return 0.45 + 0.6 * (0.5 + 0.5 * sin(6.2832 * t / 2.8 + ph * 3.1416));
-    }
-    if (prog < 3.5) return 0.62 + 0.95 * pow(max(0.0, sin(t * (0.5 + 1.0 * h) + h * 97.0)), 28.0); // twinkle
-    if (prog < 4.5) { float c = 0.5 + 0.5 * cos(6.2832 * (p.y * 2.5 - t / 3.2)); return 0.4 + 0.75 * c * c * c * c; } // cascade
-    return 0.6 + 0.42 * (0.5 + 0.5 * sin(6.2832 * t / 5.5 + h * 0.6));                         // breathe
-}
-
-// The New Year's bulbs: each its colour, all stepping on to the next every 6 s (a 2 s fade).
-vec3 hue(float i) {
-    if (i < 0.5) return vec3(1.55, 0.32, 0.28);
-    if (i < 1.5) return vec3(0.35, 1.40, 0.45);
-    if (i < 2.5) return vec3(1.35, 1.05, 0.40);
-    if (i < 3.5) return vec3(0.45, 0.70, 2.10);
-    return vec3(1.50, 0.40, 1.35);
-}
-vec3 newYearColour(float h, float t) {
-    float k = floor(h * 5.0) + floor(t / 6.0);
-    float f = smoothstep(0.0, 1.0, fract(t / 6.0) * 3.0);
-    return mix(hue(mod(k, 5.0)), hue(mod(k + 1.0, 5.0)), f);
-}
 
 float hash12(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -1445,14 +2319,6 @@ void main() {
         vec3 full = mix(c.rgb, l, lv);
         // The light groups (red), the snow (green), the bulbs (blue): read once.
         vec4 idv = u_haveIds > 0.5 ? texture(u_ids, r) : vec4(0.0);
-        if (idv.b > 0.0) {
-            // A string light's bulb and its glow: the installation's program on the light it adds.
-            float bp = mix(pattern(u_bulbs.y, idv.b, uv, u_btime.y), pattern(u_bulbs.x, idv.b, uv, u_btime.x), u_bulbs.z);
-            vec3 add = max(l - c.rgb, 0.0) * lv;
-            vec3 now = add * bp;
-            if (u_bulbs.w > 0.5) now = dot(add, vec3(0.3, 0.5, 0.2)) * bp * newYearColour(idv.b, u_btime.x);
-            full += now - add;
-        }
         // Someone passing behind a curtain: their soft shadow on it, on the window's light (not on the wall).
         vec3 addW = max(l - c.rgb, 0.0) * lv;
         for (int i = 0; i < 3; i++) {
@@ -1472,7 +2338,13 @@ void main() {
         if (u_tv.w > 0.0) {
             vec2 q = (uv - u_tvBox.xy) / (u_tvBox.zw - u_tvBox.xy);
             float inb = smoothstep(0.0, 0.1, q.x) * smoothstep(1.0, 0.9, q.x) * smoothstep(0.0, 0.1, q.y) * smoothstep(1.0, 0.9, q.y);
-            if (inb > 0.0) full += (dot(addW, vec3(0.3, 0.5, 0.2)) * u_tv.rgb - addW) * inb * u_tv.w;
+            if (inb > 0.0) {
+                // Only the glass (where the light comes from: bright lit, far brighter than unlit), not the frame, the
+                // sill or the wall the box also holds (owner 2026-12-08: "very bad artefacts from the colors, in the windows").
+                float wl = dot(l, vec3(0.3, 0.5, 0.2));
+                float glass = smoothstep(0.30, 0.55, wl) * smoothstep(0.12, 0.28, wl - dot(c.rgb, vec3(0.3, 0.5, 0.2)));
+                full += (dot(addW, vec3(0.3, 0.5, 0.2)) * u_tv.rgb - addW) * inb * u_tv.w * glass;
+            }
         }
         if (u_advent > 0.5) {
             // An Advent window not opened yet: its panes (where the light is) stay dark.
@@ -1482,16 +2354,6 @@ void main() {
             float ll = dot(l, vec3(0.3, 0.5, 0.2));
             float pane = smoothstep(0.45, 0.70, ll) * smoothstep(0.20, 0.40, ll - dot(c.rgb, vec3(0.3, 0.5, 0.2)));
             full = mix(full, c.rgb * 0.6, shut * pane);
-        }
-        // Snow catches the light: a few glints that come and go, only where snow lies (the ground, the roofs: the
-        // plate's snow mask, ids' green), brighter under the lamps than in the moonlight.
-        vec2 cell = floor(gl_FragCoord.xy / 3.0);
-        float hsh = hash12(cell);
-        if (hsh > 0.986 && u_haveIds > 0.5) {
-            float snowM = idv.g;
-            float glint = pow(max(0.0, sin(u_time * (0.6 + 1.7 * fract(hsh * 91.7)) + hsh * 60.0)), 24.0);
-            float lit = dot(l, vec3(0.3, 0.5, 0.2)) * lv;
-            full += vec3(0.85, 0.92, 1.0) * glint * snowM * (0.35 + 0.65 * smoothstep(0.12, 0.45, lit)) * 0.85;
         }
         // The swap: a front runs across the picture behind a flurry; behind it the sharp plate.
         float k = 1.0 - smoothstep(u_swap - 0.12, u_swap + 0.12, v_p.x);
@@ -1526,10 +2388,13 @@ uniform float u_frac;
 uniform float u_time;
 uniform vec4 u_map;
 uniform vec2 u_res;
+uniform sampler2D u_lit, u_col, u_dep;
+uniform vec4 u_reg;
+uniform vec2 u_have;   // light level of the plate behind (0 = none yet), full plate present
+uniform float u_occ;
 out float v_a;
 out float v_soft;
-out vec2 v_uv;
-out vec2 v_pic;
+out vec3 v_col;
 
 uint hash(uint x) {
     x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
@@ -1582,26 +2447,32 @@ void main() {
     }
 
     float visible = step(r6, u_frac + (1.0 - u_frac) * f);
-    v_pic = vec2(px, py);
-    v_uv = vec2(u_map.x + px * u_map.y, u_map.z + py * u_map.w);
     float size = mix(u_lay.y, u_lay.z, r5 * r5) * (u_res.y / 720.0);
     gl_PointSize = size * (1.0 + u_streak);
     v_soft = clamp((size - 6.0) / 10.0, 0.0, 1.0);
-    v_a = u_lay.w * (0.55 + 0.45 * r4) * visible;
+    // What is behind the flake, read here once a flake (it was three reads a pixel of every flake): the light the
+    // lamps add there (snow before a window glows warm), and whether the plate hides it.
+    vec3 col = vec3(0.80, 0.86, 0.95);
+    float a = u_lay.w * (0.55 + 0.45 * r4) * visible;
+    if (visible > 0.5 && (u_have.x > 0.0 || u_have.y > 0.0)) {
+        vec2 rr = (vec2(u_map.x + px * u_map.y, u_map.z + py * u_map.w) - u_reg.xy) / u_reg.zw;
+        if (rr.x >= 0.0 && rr.x <= 1.0 && rr.y >= 0.0 && rr.y <= 1.0) {
+            vec3 l = max(textureLod(u_lit, rr, 3.0).rgb - textureLod(u_col, rr, 3.0).rgb, 0.0);
+            col += l * 1.8 * u_have.x;
+            if (u_have.y > 0.5 && u_occ < 1.5) a *= 1.0 - smoothstep(u_occ - 0.08, u_occ, textureLod(u_dep, rr, 0.0).r);
+        }
+    }
+    v_col = col;
+    v_a = a;
     gl_Position = visible > 0.5 ? vec4(px * 2.0 - 1.0, 1.0 - py * 2.0, 0.0, 1.0) : vec4(4.0, 4.0, 4.0, 1.0);
 }"""
 
         const val FS_SNOW = """#version 300 es
-precision highp float;
+precision mediump float;
 in float v_a;
 in float v_soft;
-in vec2 v_uv;
-in vec2 v_pic;
-uniform sampler2D u_lit, u_col, u_dep;
-uniform vec4 u_reg;
-uniform vec2 u_have;   // light level of the plate behind (0 = none yet), full plate present
-uniform float u_occ;
-uniform vec3 u_dir;    // streaks: the flakes' way across the picture (x, y down), how much longer than wide
+in vec3 v_col;
+uniform mediump vec3 u_dir;    // streaks: the flakes' way across the picture (x, y down), how much longer than wide
 out vec4 o;
 void main() {
     vec2 c = gl_PointCoord * 2.0 - 1.0;
@@ -1615,21 +2486,8 @@ void main() {
     // A crisp flake far away, a soft out-of-focus disc up close.
     float edge = mix(1.0 - smoothstep(0.55, 1.0, r), (1.0 - smoothstep(0.15, 1.0, r)) * 0.8, v_soft);
     if (edge <= 0.0) discard;
-    vec3 col = vec3(0.80, 0.86, 0.95);
     float a = v_a * edge;
-    if (u_have.x > 0.0 || u_have.y > 0.0) {
-        vec2 rr = (v_uv - u_reg.xy) / u_reg.zw;
-        if (rr.x >= 0.0 && rr.x <= 1.0 && rr.y >= 0.0 && rr.y <= 1.0) {
-            // What the lights add behind the flake (lit photo minus the moonlit one): snow before a window glows warm.
-            vec3 l = max(texture(u_lit, rr, 2.5).rgb - texture(u_col, rr, 2.5).rgb, 0.0);
-            col += l * 1.8 * u_have.x;
-            if (u_have.y > 0.5 && u_occ < 1.5) {
-                float d = texture(u_dep, rr).r;
-                a *= 1.0 - smoothstep(u_occ - 0.08, u_occ, d);
-            }
-        }
-    }
-    o = vec4(col * a, a);
+    o = vec4(v_col * a, a);
 }"""
     }
 }

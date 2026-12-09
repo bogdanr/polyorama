@@ -141,6 +141,16 @@ object StereoCard {
      */
     val DEPTHS_CM = intArrayOf(-30, -50, -80, 30, 40, 50)
 
+    /**
+     * Page "deep": cm in front of the wall, beyond page "depth", for a pair that holds all of that
+     * one. The cm are right for someone 2.5 m from a picture 250 cm wide: what is found is how far
+     * apart the two eyes' pictures may be on a wall, which [Stereo.disparityCm] gives for each.
+     * (A dim floor of light under the rings with the ghosts taken away from it was tried on
+     * 2026-12-09: taking away made things worse, and the floor alone, which did hide ghosts, was
+     * "not the right solution because it looks ugly".)
+     */
+    val DEEP_CM = intArrayOf(50, 70, 90, 110, 130, 150)
+
     /** The green and the blue of the other eye's picture for the scene's `colour` (the lens that is not red) at level [other]. */
     fun green(colour: String, other: Int): Int = if (colour == "blue") 0 else other
     fun blue(colour: String, other: Int): Int = if (colour == "green") 0 else other
@@ -149,7 +159,7 @@ object StereoCard {
      * The numbered choices of a page of rings. "glasses", the first step, compares the mixes of
      * light (red with cyan, with blue, with green, each also with its brighter eye dimmed);
      * "levels", "lines" and "depth" each vary one thing around what the scene's options say
-     * ([colour], [red], [other], [line]).
+     * ([colour], [red], [other], [line]). "deep" goes on in front of the wall where "depth" stops.
      */
     fun cells(page: String, colour: String, red: Int, other: Int, line: Int): List<Cell> {
         val g = green(colour, other)
@@ -161,6 +171,7 @@ object StereoCard {
                 Cell(100, 100, 0, RING_FRONT_CM, line), Cell(100, 60, 0, RING_FRONT_CM, line))
             "levels" -> LEVELS_RED.flatMap { r -> LEVELS_OTHER.map { o -> Cell(r, green(colour, o), blue(colour, o), RING_FRONT_CM, line) } }
             "lines" -> LINES.map { Cell(red, g, b, RING_FRONT_CM, it) }
+            "deep" -> DEEP_CM.map { Cell(red, g, b, it, line) }
             else -> DEPTHS_CM.map { Cell(red, g, b, it, line) }
         }
     }
@@ -183,6 +194,34 @@ object StereoCard {
 
     /** Page "filters": how bright each patch is, in percent of full. */
     val LEVELS = intArrayOf(100, 80, 60, 40, 20)
+
+    /**
+     * Page "leak": one row. A bar of full [from] light (0 red, 1 green, 2 blue), which is meant for
+     * the other eye, is looked at through the lens whose own light is [own]; under it, touching it,
+     * patches of [own] light at [LEAK_LEVELS]. The patch as bright as the bar is how bright that
+     * lens shows the other eye's picture: the ghost, as a number.
+     */
+    class Leak(val from: Int, val own: Int) {
+        /** The row is read through the red lens (else through the other one). */
+        val redLens: Boolean get() = own == 0
+    }
+
+    /**
+     * Page "leak", rows A to D: green and blue through the red lens, each against red; red through
+     * the other lens, against green (a cyan or green lens) and against blue (a cyan or blue lens).
+     * Plain lights: the room's glasses settings play no part, so any pair is measured the same way.
+     */
+    val LEAKS = listOf(Leak(1, 0), Leak(2, 0), Leak(0, 1), Leak(0, 2))
+
+    /** Page "leak": the patches, percent of full, each about 1.45 times the one before. */
+    val LEAK_LEVELS = intArrayOf(6, 9, 13, 18, 26, 38, 55, 80)
+
+    /**
+     * What a match at [level] on page "leak" means in light: the percent of the other eye's light
+     * the lens lets through, for a projector whose light goes with the level to the power 2.2 (not
+     * measured on any wall: good for comparing pairs, rough as an absolute figure).
+     */
+    fun leakLight(level: Int): Double = 100.0 * Math.pow(level.coerceIn(0, 100) / 100.0, 2.2)
 
     /** Page "numbers": the depths of the panels, cm behind the wall (top row) and in front (bottom row). */
     val BEHIND_CM = intArrayOf(10, 20, 40, 80, 160)
@@ -238,6 +277,40 @@ object StereoCard {
  * right, y up, z towards the viewer) and the pairs of corners an edge joins. A solid turning on the
  * wall is half in front of it and half behind, so it never needs more depth than its own size.
  */
+/**
+ * Anaglyph's `depth`: where the middle of a shape is, in front of the wall or behind it. At the
+ * wall a shape turns half in front and half behind, within what any pair of glasses shows. Out
+ * into the room it travels: from behind the wall out towards the viewer and back, one wall after
+ * the other round the room. How far out is each wall's own ([Glasses.REACH], found by eye on the
+ * calibration): no point of a shape comes nearer than that. Behind the wall the same distance
+ * between the two eyes' pictures is much more depth, so the way back is the same for every wall.
+ */
+object SolidsDepth {
+    const val NEAR_WALL = "near_wall"
+    const val INTO_ROOM = "into_room"
+    val OPTIONS = listOf(NEAR_WALL, INTO_ROOM)
+
+    /** The farthest a shape's middle goes behind the wall, cm. */
+    const val BACK_CM = 40.0
+
+    /** A shape's farthest point from its middle, cm (SolidsDraw.RADIUS_CM). */
+    const val RADIUS_CM = 38.0
+
+    /** The farthest a shape's middle comes in front of the wall, cm, on a wall that holds [reachCm]. */
+    fun frontCm(reachCm: Int): Double = (reachCm - RADIUS_CM).coerceAtLeast(0.0)
+
+    /** There and back, seconds: slow enough for the eyes to follow in depth. */
+    const val PERIOD_S = 28.0
+
+    /** The middle of the shape on wall [strip] of [strips] at show time [tS], cm in front of the wall (negative: behind it). */
+    fun centreCm(depth: String, tS: Double, strip: Int, strips: Int, reachCm: Int): Double {
+        if (depth != INTO_ROOM) return 0.0
+        val front = frontCm(reachCm)
+        val turn = tS / PERIOD_S - strip.toDouble() / maxOf(1, strips)
+        return (front - BACK_CM) / 2 + (front + BACK_CM) / 2 * Math.sin(2 * Math.PI * turn)
+    }
+}
+
 object StereoShapes {
     /** Corner i has coordinate +1 or -1 on axis b by its bit b; an edge joins corners one bit apart. */
     private fun edges(axes: Int): Array<IntArray> {

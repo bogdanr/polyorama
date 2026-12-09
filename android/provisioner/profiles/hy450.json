@@ -96,5 +96,8 @@
       "No standby_idle_min here: it is a cluster setting (5-120 min) and \"never\" no longer exists."
     ]
   },
-  "uninstall": []
+  "uninstall": [
+    {"package": "com.htc.screensaver", "reason": "vendor screensaver; its update in /data is 33 MB (p3, 2026-12-09)"},
+    {"package": "com.google.android.apps.mediashell", "reason": "Google Cast receiver from the Play Store: no Cast device key on these projectors, crashes at start; casting is the agent's DIAL server (plan cast-v1)"}
+  ]
 }

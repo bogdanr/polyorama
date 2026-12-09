@@ -791,7 +791,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "POST" && p == "/api/lamp/video" -> {
                 if (!svc.security.isPeer(r)) return err("403 Forbidden", "cluster members only")
                 val what = io.github.bogdanr.polyorama.core.lamp.VideoDark.Step.of(q["do"]) ?: return bad("do=dark|hold|wake")
-                ok("ok" to true, "result" to svc.lamp.videoDark(what, q["from"]?.toIntOrNull() ?: -1))
+                // for=lesson: a child's lesson on that wall (learn/LessonRoom), the same dark as a video's
+                ok("ok" to true, "result" to svc.lamp.videoDark(what, q["from"]?.toIntOrNull() ?: -1, if (q["for"] == "lesson") "lesson" else "video"))
             }
             // Standby plan v3 1.2: no guard modes. The guard always runs while the agent runs.
             p == "/api/guard" -> err("410 Gone", GUARD_GONE)
@@ -1937,7 +1938,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             }
             // Interactive effects (plan kinect-interactive 3-8): state, latency, presence.
             m == "GET" && p == "/api/kinect/fx" -> ok(Json.write(svc.kinectFx.json()) + "\n")
-            // Kinect -> projector calibration: projected stripes (automatic); ?mode=check = the ~1 s dot check
+            // Kinect -> projector calibration: projected stripes (automatic); ?mode=wall = the wall only (nobody asked to
+            // step in: a partial calibration, or the saved one confirmed); ?mode=check = the ~1 s dot check
             // against the saved calibration (launcher in front; &patches=1 = black only behind the dots; a small miss is touched
             // up and checked again); ?undo=<t> = back to the calibration before the touch-up logged at t (history).
             m == "GET" && p == "/api/kinect/calibrate" -> ok(Json.write(svc.kinectFx.calibJson()) + "\n")
@@ -1960,7 +1962,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                     q["undo"] != null -> fx.undoTouchUp(q["undo"]!!.toLongOrNull() ?: -1)
                     q["mode"] == "check" -> fx.startQuickCheck(patches = q["patches"] == "1",
                         knobs = listOf("ae_ms", "settle_ms", "frames").mapNotNull { k -> q[k]?.toIntOrNull()?.let { k to it } }.toMap())
-                    else -> fx.startCalibration()
+                    else -> fx.startCalibration(wallOnly = q["mode"] == "wall")
                 }
                 if (why == null) ok(Json.write(fx.calibJson()) + "\n") else err("409 Conflict", why)
             }
@@ -2889,6 +2891,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             // The names this wall answers to on the local network ([LocalName]) and whether it listens.
             "local_names" to listOf(LocalName.SHARED, svc.localName?.own() ?: ""),
             "local_name_state" to (svc.localName?.state ?: "off"),
+            "cast" to (svc.dial?.json() ?: Json.obj("state" to "off")),
             "auth" to Json.obj("pin_set" to svc.security.creds.pinSet, "pairing" to (HomeActivity.current != null)),
         )
     }
@@ -3208,6 +3211,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             card.id == Catalog.INSTRUMENT -> "instrument"
             card.id == Catalog.MUSE || card.id == Catalog.RELAX -> "headband"
             card.id == Catalog.ENTITY -> "entity"
+            card.id == Catalog.LEARN -> "learn"
             else -> "scene"
         }
         // Where a start lands: the whole room, one projector, the camera's wall, or only on the wall.
@@ -3215,7 +3219,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             card.action == Tiles.Action.SYSTEM -> "wall"
             card.action == Tiles.Action.APP_SLOT || card.action == Tiles.Action.ADD_APP || card.action == Tiles.Action.VIDEO -> "projector"
             card.id == Catalog.PONG || card.id == Catalog.FIGHT || card.id == Catalog.PAINT -> "camera"
-            card.id == Catalog.MUSE || card.id == Catalog.RELAX || card.id == Catalog.ENTITY -> "wall"
+            card.id == Catalog.MUSE || card.id == Catalog.RELAX || card.id == Catalog.ENTITY || card.id == Catalog.LEARN -> "wall"
             else -> "room"
         }
         return Json.obj(

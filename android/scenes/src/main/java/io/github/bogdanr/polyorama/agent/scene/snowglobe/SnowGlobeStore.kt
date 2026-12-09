@@ -217,6 +217,10 @@ class SnowGlobeStore(ctx: Context) {
             )) + "\n")
             m == "POST" && p == "/api/snowglobe/refresh" -> Out(if (refresh()) 200 else 502,
                 Json.of("ok" to (catalogError == null), "packs" to catalog.packs.size, "error" to catalogError))
+            m == "POST" && p.startsWith("/api/snowglobe/skip/") -> {
+                SnowGlobeBench.skip = p.removePrefix("/api/snowglobe/skip/").toIntOrNull() ?: 0
+                Out(200, Json.of("ok" to true, "skip" to SnowGlobeBench.skip))
+            }
             m == "POST" && p.startsWith("/api/snowglobe/") && p.endsWith("/download") -> {
                 val id = p.removePrefix("/api/snowglobe/").removeSuffix("/download")
                 val ids = if (id == "all") catalog.packs.map { it.id } else listOf(id)
@@ -248,7 +252,7 @@ class SnowGlobeStore(ctx: Context) {
 
     companion object {
         /** The Polyorama bucket's custom domain; the Snow Globe keeps to its own prefix there. */
-        const val CATALOG_URL = "https://polyorama.vpn.cafe/snowglobe/catalog.json"
+        const val CATALOG_URL = "https://polyorama.vpn.cafe/snowglobe/catalog2.json"
         const val REFRESH_MS = 3 * 3600_000L
         const val RETRY_MS = 60_000L
     }

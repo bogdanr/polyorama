@@ -149,6 +149,8 @@ class AgentService : Service() {
     /** Advertises and browses `_polyorama._tcp` (plan web-ui W6, cluster plan C2.3). */
     var nsd: Discovery? = null
     var localName: LocalName? = null
+    /** Phones' YouTube / YouTube Music cast here (plan cast-v1). */
+    var dial: io.github.bogdanr.polyorama.agent.cast.DialServer? = null
         private set
 
     /** Immich: key, client, photo collections (photo gallery plan v1 phase 1, v3). */
@@ -517,6 +519,7 @@ class AgentService : Service() {
         bootMark("server = ApiServer(this, PORT).also { it")
         nsd = Discovery(this).also { it.start() }
         localName = LocalName(this).also { it.start() } // http://polyorama.local/
+        dial = io.github.bogdanr.polyorama.agent.cast.DialServer(this).also { it.start() }
         bootMark("nsd = Discovery(this).also { it.start() ")
         kinect.start()
         bootMark("kinect.start()")
@@ -723,6 +726,7 @@ class AgentService : Service() {
         adultOrNull?.stop()
         nsd?.stop()
         localName?.stop()
+        dial?.stop()
         netOrNull?.stop()
         memberView.stop()
         kinect.stop()

@@ -4,7 +4,7 @@ import io.github.bogdanr.polyorama.core.scene.Rnd
 import kotlin.math.floor
 
 /**
- * The Snow Globe's music box (plan snow-globe v1, SG6): public-domain carols, played one after another with a pause
+ * The Snow Globe's music box (plan snow-globe v1, SG6): public-domain carols (Romanian ones first), played one after another with a pause
  * between, as a pure function of the show time so every wall plays the same note at the same moment.
  *
  * A carol is its melody (MIDI note, beats) and one chord root per bar for the low tine. Everything is written in C
@@ -79,9 +79,55 @@ object Carols {
         G4:1.5 E4:0.5 E4:1 C4:1  D4:1.5 C4:0.5 D4:1 E4:1  C4:1.5 A3:0.5 A3:1 G3:1  C4:4""",
         "C3 C3 G2 C3 F2 C3 G2 F2 C3")
 
+
+    // --- Romanian carols (owner 2026-12-09: "let's put the Romanian carols in too"). Each transcribed from a published
+    // score (the sources: plans/2026-12-07-polyorama-snow-globe-v1.md), set in C; traditional, or its composer long dead.
+
+    /** O, ce veste minunată (traditional, as set by D. G. Kiriac, d. 1928), 4/4 with a pickup. */
+    val O_CE_VESTE = song("o_ce_veste", 96.0, 4, 1.0, """
+        G3:0.5 G3:0.5 C4:1 C4:1 D4:1 F4:1 E4:2 D4:1 G3:0.5 G3:0.5 C4:1 C4:1 D4:1 F4:1 E4:2 D4:2 G4:1.5 E4:0.5 F4:0.5 E4:0.5 D4:1 E4:1.5 F4:0.5 E4:0.5 D4:0.5 C4:1 B3:0.5 C4:0.5 D4:0.5 E4:0.5 D4:1.5 C4:0.5 E4:3 r:1 G4:1.5 E4:0.5 F4:0.5 E4:0.5 D4:1 E4:1.5 F4:0.5 E4:0.5 D4:0.5 C4:1 B3:0.5 C4:0.5 D4:0.5 E4:0.5 D4:1.5 C4:0.5 C4:4""",
+        "G2 C3 C3 C3 G2 C3 C3 G2 C3 C3 C3 G2 C3")
+
+    /** Trei păstori (traditional, Banat), 2/4 with a pickup. */
+    val TREI_PASTORI = song("trei_pastori", 92.0, 2, 1.0, """
+        E4:0.5 F4:0.5 G4:1.5 E4:0.5 G4:0.5 A4:0.5 G4:0.5 F4:0.25 E4:0.25 D4:0.5 E4:0.5 F4:1.5 E4:0.5 F4:0.5 G4:0.5 F4:0.5 E4:0.5 C4:0.5 C4:0.5 D4:1.5 E4:0.5 D4:1 C4:0.5 E4:0.5 G4:1.5 A4:0.5 G4:0.5 F4:0.25 E4:0.25 D4:0.5 E4:0.5 F4:1.5 E4:0.5 F4:0.5 G4:0.5 F4:0.5 E4:2.5""",
+        "C3 C3 C3 G2 G2 C3 G2 G2 C3 C3 G2 G2 C3")
+
+    /** Steaua sus răsare (traditional star song), 2/4. */
+    val STEAUA_SUS_RASARE = song("steaua_sus_rasare", 92.0, 2, 0.0, """
+        C4:1.5 B3:0.5 C4:1 D4:1 E4:1 D4:1 G3:2 C4:1.5 B3:0.5 C4:1 D4:1 E4:0.5 F4:0.5 G4:0.5 A4:0.5 G4:2 F4:1.5 E4:0.5 D4:1 F4:1 E4:1 G4:0.5 E4:0.5 C4:1 E4:1 D4:1 D4:1 A3:1 B3:1 C4:1 E4:0.5 D4:0.5 C4:2""",
+        "C3 C3 C3 G2 C3 C3 C3 G2 F2 G2 C3 C3 G2 G2 C3 C3")
+
+    /** Astăzi s-a născut Hristos (Timotei Popovici, d. 1950), 2/4, twice through. */
+    val ASTAZI_S_A_NASCUT = song("astazi_s_a_nascut", 100.0, 2, 0.0, """
+        G3:0.5 C4:0.5 C4:0.5 C4:0.5 E4:0.5 E4:0.5 D4:1 G3:0.5 C4:0.5 C4:0.5 C4:0.5 E4:0.5 E4:0.5 D4:1 F4:0.5 F4:0.5 E4:1 A4:0.5 A4:0.5 G4:1 F4:0.5 E4:0.5 D4:0.5 D4:0.5 C4:2 G3:0.5 C4:0.5 C4:0.5 C4:0.5 E4:0.5 E4:0.5 D4:1 G3:0.5 C4:0.5 C4:0.5 C4:0.5 E4:0.5 E4:0.5 D4:1 F4:0.5 F4:0.5 E4:1 A4:0.5 A4:0.5 G4:1 F4:0.5 E4:0.5 D4:0.5 D4:0.5 C4:2""",
+        "C3 C3 C3 C3 C3 F2 G2 C3 C3 C3 C3 C3 C3 F2 G2 C3")
+
+    /** Sus la poarta Raiului (traditional, Muntenia), 2/4. */
+    val SUS_LA_POARTA_RAIULUI = song("sus_la_poarta_raiului", 80.0, 2, 0.0, """
+        G3:0.5 C4:0.5 B3:0.5 C4:0.5 D4:0.5 E4:0.5 D4:1 E4:0.5 D4:0.5 E4:0.5 F4:0.5 D4:2 G3:0.5 C4:0.5 B3:0.5 C4:0.5 D4:0.5 E4:0.5 D4:1 E4:0.5 D4:0.5 E4:0.5 F4:0.5 D4:2 G4:0.5 A4:0.25 G4:0.25 F4:0.5 E4:0.5 D4:0.5 E4:0.5 F4:1 F4:0.5 G4:0.25 F4:0.25 E4:0.5 D4:0.5 C4:0.5 D4:0.5 E4:1 D4:0.5 G4:0.25 F4:0.25 E4:1 D4:1 C4:1""",
+        "C3 G2 C3 G2 C3 G2 C3 G2 C3 G2 G2 C3 G2 C3")
+
+    /** Am plecat să colindăm / Domn, Domn să-nălțăm (traditional), 2/4. */
+    val DOMN_DOMN = song("domn_domn_sa_naltam", 120.0, 2, 0.0, """
+        G4:0.5 G4:0.5 G4:0.5 A4:0.5 G4:0.5 F4:0.5 E4:0.5 F4:0.5 G4:1 G4:0.5 A4:0.5 G4:0.5 F4:0.5 E4:1 D4:0.5 D4:0.5 D4:0.5 D4:0.5 C4:0.5 E4:0.5 G4:0.5 F4:0.5 E4:1 D4:1 C4:0.5 E4:0.5 G4:0.5 r:0.5 D4:0.5 D4:0.5 D4:0.5 D4:0.5 C4:0.5 E4:0.5 G4:0.5 F4:0.5 E4:1 D4:1 C4:0.5 C4:0.5 C4:0.5 r:0.5 G3:1 C4:1 G3:0.5 G3:0.5 C4:1 G3:1 C4:1 G3:0.5 G3:0.5 C4:1""",
+        "C3 C3 C3 C3 G2 C3 C3 C3 G2 C3 C3 C3 C3 C3 C3 C3")
+
+    /** Bună dimineața la Moș Ajun (melody Alexandru Podoleanu, d. 1907), 2/4, its first ten bars. */
+    val BUNA_DIMINEATA = song("buna_dimineata", 108.0, 2, 0.0, """
+        G3:0.5 G3:0.5 G3:0.5 G3:0.5 E4:1.5 D4:0.25 C4:0.25 B3:1 A3:1 G3:1 r:0.5 C4:0.5 B3:0.5 D4:0.5 A3:0.5 B3:0.5 C4:1 r:0.5 C4:0.5 B3:0.5 D4:0.5 A3:0.5 B3:0.5 C4:0.5 r:0.25 C4:0.25 D4:0.5 r:0.25 D4:0.25 E4:4""",
+        "C3 C3 G2 C3 G2 C3 G2 G2 C3 C3")
+
+    /** Sorcova (traditional New Year chant, as noted by G. Breazul), 2/4, twice. */
+    val SORCOVA = song("sorcova", 112.0, 2, 0.0, """
+        G4:0.5 G4:0.5 E4:0.5 E4:0.5 G4:0.5 G4:0.5 E4:0.5 E4:0.5 G4:0.5 G4:0.5 E4:0.5 E4:0.5 G4:0.5 G4:0.5 E4:0.5 E4:0.5 G4:0.5 G4:0.5 E4:0.5 E4:0.5 G4:0.5 G4:0.5 E4:1 G4:0.5 G4:0.5 E4:0.5 E4:0.5 G4:1 E4:1 G4:0.5 G4:0.5 E4:0.5 E4:0.5 G4:0.5 G4:0.5 E4:0.5 E4:0.5 G4:0.5 G4:0.5 E4:0.5 E4:0.5 G4:0.5 G4:0.5 E4:0.5 E4:0.5 G4:0.5 G4:0.5 E4:0.5 E4:0.5 G4:0.5 G4:0.5 E4:1 G4:0.5 G4:0.5 E4:0.5 E4:0.5 G4:1 E4:1""",
+        "C3 C3 C3 C3 C3 C3 C3 C3 C3 C3 C3 C3 C3 C3 C3 C3")
+
+    /** Mostly the Romanian ones, one from elsewhere now and then. */
     fun playlist(o: SnowGlobe.Occasion): List<Song> = when (o) {
-        SnowGlobe.Occasion.CHRISTMAS -> listOf(SILENT_NIGHT, JINGLE_BELLS, DECK_THE_HALLS, WE_WISH_YOU)
-        SnowGlobe.Occasion.NEW_YEAR -> listOf(AULD_LANG_SYNE, JINGLE_BELLS, WE_WISH_YOU, DECK_THE_HALLS)
+        SnowGlobe.Occasion.CHRISTMAS -> listOf(O_CE_VESTE, TREI_PASTORI, SILENT_NIGHT, STEAUA_SUS_RASARE, BUNA_DIMINEATA, ASTAZI_S_A_NASCUT,
+            DECK_THE_HALLS, SUS_LA_POARTA_RAIULUI, DOMN_DOMN, JINGLE_BELLS, WE_WISH_YOU)
+        SnowGlobe.Occasion.NEW_YEAR -> listOf(SORCOVA, AULD_LANG_SYNE, DOMN_DOMN, O_CE_VESTE, WE_WISH_YOU, STEAUA_SUS_RASARE, JINGLE_BELLS)
     }
 
     /** Seconds of quiet between two carols. */

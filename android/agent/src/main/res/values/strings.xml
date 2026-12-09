@@ -979,7 +979,7 @@
     <string name="cs_kinect_interactive">Effect on the wall</string>
     <string name="note_kinect_interactive">Drawn over the current scene from the Kinect\'s view, like a mirror. Needs the unit awake.</string>
     <string name="kinect_calib">Align with the body</string>
-    <string name="kinect_calib_hint">Automatic, about 20 seconds. Press Calibrate and step out of the picture: stripes flash on the wall while the Kinect\'s colour camera watches. Then stand still in the middle of the picture, about a metre from the wall, facing it, for one more scan. Works in a dim or lit room; in strong daylight it may ask you to close the curtains. Redo it after moving the projector or the Kinect.</string>
+    <string name="kinect_calib_hint">Automatic, about 20 seconds. Press Calibrate and step out of the picture: stripes flash on the wall while the Kinect\'s colour camera watches. Then stand still in the middle of the picture, about a metre from the wall, facing it, for one more scan (dark clothes and children are fine). Nobody there: the wall alone gives a partial calibration. Works in a dim or lit room; in strong daylight it may ask you to close the curtains. Redo it after moving the projector or the Kinect.</string>
     <string name="kinect_calib_none">Not calibrated: effects line up only in the middle of the picture.</string>
     <string name="kinect_calib_ok">Calibrated: error %1$s (percent of the picture), %2$s points</string>
     <string name="kinect_calib_proj">projector at</string>
@@ -996,6 +996,8 @@
     <string name="kinect_calib_started">Calibration started: follow the dots on the wall</string>
     <string name="kinect_calib_cancel">Cancel</string>
     <string name="kinect_calib_clear">Forget calibration</string>
+    <string name="kinect_calib_partial">Partial: right on the wall, approximate in front of it. Calibrate again with someone in front for the best fit.</string>
+    <string name="kinect_calib_wall_only">Wall only</string>
     <string name="kinect_interactive_off">Off</string>
     <string name="kinect_interactive_debug">Body lab (debug)</string>
     <string name="kinect_interactive_fire">Fire in the hand</string>
@@ -1032,6 +1034,7 @@
     <string name="mood_discover">Discover</string>
     <string name="mood_create">Create</string>
     <string name="mood_play">Play</string>
+    <string name="mood_learn">Learn</string>
     <string name="mood_party">Party</string>
     <string name="mood_apps">Apps</string>
     <string name="scene_travellers">Travellers</string>
@@ -2700,7 +2703,7 @@
     <string name="learn_empty">Add the children on the web page, under Learn.</string>
     <!-- Learn (plan learn-v1): the parent page -->
     <string name="ux_learn">Learn</string>
-    <string name="ln_hint">The children\'s school on the wall. Until it is released in the menu, it opens from here.</string>
+    <string name="ln_hint">The children\'s school on the wall. On the wall it is in the menu under Learn; it also opens from here.</string>
     <string name="ln_children">Children</string>
     <string name="ln_children_hint">A first name, the grade and a colour. Answers stay on the wall that heard them.</string>
     <string name="ln_add">Add a child</string>
@@ -2785,6 +2788,8 @@
     <string name="note_fono_url">Where fono runs for the voice assistant, e.g. http://192.168.0.10:11434, home network first. Empty: no assistant. The key is set separately and never shown.</string>
     <string name="item_entity">The entity</string>
     <string name="item_entity_hint">Ask anything; it answers aloud</string>
+    <string name="item_learn">Maths</string>
+    <string name="item_learn_hint">Numbers for the children: walk and jump, or use the remote</string>
     <string name="instrument_perf_compose">Compose</string>
     <string name="instrument_perf_jam">Jam</string>
     <string name="instrument_perf_whole_phrase">Whole phrase</string>
@@ -2871,6 +2876,9 @@
     <string name="scene_solids">Anaglyph</string>
     <string name="item_solids_hint">Shapes in 3D, for red-blue glasses</string>
     <string name="set_solids_shape">Shape</string>
+    <string name="set_solids_depth">Depth</string>
+    <string name="opt_near_wall">At the wall</string>
+    <string name="opt_into_room">Out into the room</string>
     <string name="scene_prism">ChromaDepth</string>
     <string name="item_prism_hint">A swarm of beads round the whole room, for ChromaDepth glasses</string>
     <string name="opt_layers">Depth layers</string>
@@ -2898,7 +2906,7 @@
     <string name="set_stereo_red">Red light</string>
     <string name="set_stereo_other">Other light</string>
     <string name="set_stereo_line">Line</string>
-    <string name="set_stereo_viewer">Eyes</string>
+    <string name="set_stereo_reach">Reach</string>
     <string name="opt_glasses">Glasses</string>
     <string name="opt_levels">Light levels</string>
     <string name="opt_lines">Lines</string>
@@ -2911,6 +2919,8 @@
     <string name="opt_glitter">Glitter</string>
     <string name="opt_depth">Depth</string>
     <string name="opt_filters">Colours</string>
+    <string name="opt_leak">Leak</string>
+    <string name="opt_deep">Deeper</string>
     <string name="opt_order">Which way round</string>
     <string name="opt_numbers">Hidden numbers</string>
     <string name="opt_red_left">Left eye</string>
@@ -2958,6 +2968,14 @@
     <string name="cs_opt_glasses_other_60">60 %</string>
     <string name="cs_opt_glasses_other_80">80 %</string>
     <string name="cs_opt_glasses_other_100">100 %</string>
+    <string name="cs_glasses_reach">Depth in front of the wall</string>
+    <string name="cs_opt_glasses_reach_30">30 cm</string>
+    <string name="cs_opt_glasses_reach_50">50 cm</string>
+    <string name="cs_opt_glasses_reach_70">70 cm</string>
+    <string name="cs_opt_glasses_reach_90">90 cm</string>
+    <string name="cs_opt_glasses_reach_110">110 cm</string>
+    <string name="cs_opt_glasses_reach_130">130 cm</string>
+    <string name="cs_opt_glasses_reach_150">150 cm</string>
     <string name="cs_chroma_left">Left eye shift (mm)</string>
     <string name="cs_chroma_red_light">Red light (%)</string>
     <string name="cs_chroma_green_light">Green light (%)</string>
@@ -2974,6 +2992,7 @@
     <string name="note_chroma_blue_light">The most blue light scenes give these glasses, in percent of full: the lenses repeat a bright edge in fainter copies, and below this they are not seen. Lower it on the calibration\'s Light of each colour page until the blue disc and bar show no copies</string>
     <string name="note_glasses_other">Lower it if the other picture shows faintly through the red lens</string>
     <string name="note_glasses_red">Lower it if the red picture shows faintly through the other lens</string>
+    <string name="note_glasses_reach">How far out of the wall a picture stays one picture, not two. A wall with a brighter picture holds less: each wall may have its own</string>
     <string name="note_glasses_colour">The colour of the lens that is not red</string>
     <string name="note_glasses_eyes">Which eye looks through the red lens</string>
     <string name="scene_timemachine">Time machine</string>

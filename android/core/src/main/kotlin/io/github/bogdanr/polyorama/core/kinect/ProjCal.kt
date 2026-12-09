@@ -62,8 +62,15 @@ data class ProjCal(
      * the calibration was made in, before the model maps them. All 0 = not moved.
      */
     val myDeg: Double = 0.0, val mx: Double = 0.0, val mh: Double = 0.0, val mz: Double = 0.0,
+    /**
+     * Made from the wall alone ([AutoCalFit.partial], KC3): right on the wall, guessed (lens next to the
+     * Kinect) for how it changes with distance, so a body far from the wall may be off by a few cm.
+     * A calibration with someone in front replaces it.
+     */
+    val partial: Boolean = false,
 ) {
     private val moved get() = myDeg != 0.0 || mx != 0.0 || mh != 0.0 || mz != 0.0
+    fun moved() = moved
     private val mc = kotlin.math.cos(Math.toRadians(myDeg))
     private val ms = kotlin.math.sin(Math.toRadians(myDeg))
 
@@ -122,6 +129,7 @@ data class ProjCal(
         .plus(if (pitch.isFinite()) listOf("p" to String.format(Locale.US, "%.3f", pitch)) else emptyList())
         .plus(if (myDeg != 0.0 || mx != 0.0 || mh != 0.0 || mz != 0.0) listOf("my" to myDeg, "mx" to mx, "mh" to mh, "mz" to mz)
             .map { (k, v) -> k to String.format(Locale.US, "%.5f", v) } else emptyList())
+        .plus(if (partial) listOf("pt" to "1") else emptyList())
         .plus(listOf("wall" to wall, "kd" to kd).filter { it.second.isNotEmpty() && it.second.all { c -> c.isLetterOrDigit() || c in ",.-" } })
         .joinToString("&") { (k, v) -> "$k=$v" }
 
@@ -144,6 +152,7 @@ data class ProjCal(
                 num("ox") ?: 0.0, num("ow") ?: 0.0,
                 m["wall"].orEmpty(), m["kd"].orEmpty(),
                 num("my") ?: 0.0, num("mx") ?: 0.0, num("mh") ?: 0.0, num("mz") ?: 0.0,
+                m["pt"] == "1",
             )
         }
     }
@@ -259,23 +268,42 @@ object ProjCalFit {
             val b = ArrayList<Double>(2 * n)
             for ((i, p) in ss.withIndex()) {
                 val k = w[i]
+                if (k == 0.0) continue
                 a += doubleArrayOf(p.nx, -p.x, 0.0, -1.0, 0.0, s * p.z, 0.0).scaled(k); b += s * p.z * p.nx * k
                 a += doubleArrayOf(p.ny, 0.0, -p.y, 0.0, -1.0, 0.0, s * p.z).scaled(k); b += s * p.z * p.ny * k
             }
+            if (a.size < 2 * MIN_POINTS) return null
             val t = lsq(a, b.toDoubleArray()) ?: return null
             val d = t[0]
             if (abs(d) > 20.0 || abs(t[1]) < 1e-6 || abs(t[2]) < 1e-6) return null
             val dens = ss.map { d - s * it.z }
-            if (dens.any { it < 0.3 }) return null
-            val mean = dens.average()
-            for (i in 0 until n) w[i] = mean / dens[i]
+            // A point at or behind the lens is a wrong depth (a depth edge, a hand reaching out, IR noise
+            // next to the Kinect), not a reason to give up the whole fit: it leaves the fit, as long as it
+            // is one of a few (KC3, 2026-12-09: one such point among 2000 was "no fit (points in a line?)"
+            // whenever the lens sat in front of the Kinect).
+            val front = dens.count { it >= MIN_LENS_GAP }
+            if (front < maxOf(MIN_POINTS, n - maxOf(1, n / BEHIND_SHARE))) return null
+            val mean = dens.filter { it >= MIN_LENS_GAP }.average()
+            for (i in 0 until n) w[i] = if (dens[i] >= MIN_LENS_GAP) mean / dens[i] else 0.0
             val ax = (t[5] * d - t[3]) / t[1]
             val ay = (t[6] * d - t[4]) / t[2]
             c = ProjCal(s, d, t[1], t[2], ax, ay, t[5], t[6])
         }
-        val r = refine(c ?: return null, ss) ?: return null
-        return r.copy(rms = rms(r, ss), n = n)
+        val c0 = c ?: return null
+        val used = inFront(c0, ss)
+        if (used.size < MIN_POINTS) return null
+        val r = refine(c0, used) ?: return null
+        return r.copy(rms = rms(r, used), n = used.size)
     }
+
+    /** Closest a point may be to the lens (m along its axis) and still be fitted. */
+    internal const val MIN_LENS_GAP = 0.3
+    /** At most one point in this many may fall at or behind the lens (wrong depths); more = not this model. */
+    private const val BEHIND_SHARE = 200
+
+    /** The points of [ss] in front of [c]'s lens (with a margin), the ones [refine] can take. */
+    internal fun inFront(c: ProjCal, ss: List<CalSample>): List<CalSample> =
+        ss.filter { c.den(it.x.toFloat(), it.y.toFloat(), it.z.toFloat()) >= MIN_LENS_GAP + 0.05 }
 
     /** Prior on the tilt terms: a tilt of this size costs like [PRIOR_PX] of error on one point. */
     private const val TILT_SIGMA = 0.3
@@ -287,7 +315,8 @@ object ProjCalFit {
      * towards 0, so with few or noisy points the fit stays near the square projector instead of
      * wandering. Null when it walks the lens behind a hand.
      */
-    internal fun refine(c: ProjCal, ss: List<CalSample>, anchor: ProjCal? = null, anchorK: Double = 1.0): ProjCal? {
+    internal fun refine(c: ProjCal, ss: List<CalSample>, anchor: ProjCal? = null, anchorK: Double = 1.0,
+                        sigmas: DoubleArray? = null): ProjCal? {
         val np = 11
         fun mk(p: DoubleArray) = c.copy(d = p[0], fx = p[1], fy = p[2], ax = p[3], ay = p[4], cx = p[5], cy = p[6],
             e = p[7], g = p[8], hx = p[9], hy = p[10])
@@ -305,7 +334,7 @@ object ProjCalFit {
                 // the rest (what one wall can't tell) stays where the last full calibration put it.
                 val a = doubleArrayOf(anchor.d, anchor.fx, anchor.fy, anchor.ax, anchor.ay, anchor.cx, anchor.cy,
                     anchor.e, anchor.g, anchor.hx, anchor.hy)
-                for (j in 0 until np) r[o + j] = anchorK * PRIOR_PX * (p[j] - a[j]) / anchorSigma(anchor, j)
+                for (j in 0 until np) r[o + j] = anchorK * PRIOR_PX * (p[j] - a[j]) / (sigmas?.get(j) ?: anchorSigma(anchor, j))
                 return r
             }
             val k = PRIOR_PX / TILT_SIGMA
@@ -448,8 +477,13 @@ object AutoCalFit {
      * Drops points that disagree with their grid neighbours: neighbouring projector cells ([gx] x [gy]
      * grid) land next to each other in the Kinect's view (direction x/z, y/z) unless a depth edge is
      * between them; a misdecoded cell lands somewhere else entirely. Points with fewer than two
-     * neighbours go too (isolated = unsure).
+     * neighbours go too (isolated = unsure). So does a point whose depth no neighbour shares (within
+     * [Z_AGREE]): a person or a hand is a patch of cells at one depth, a wrong depth (a depth edge, IR
+     * noise) is one cell alone (KC3: one such point near the Kinect sank the whole fit).
      */
+    /** Depth (m) within which two neighbouring cells are on the same surface for [consistent]. */
+    const val Z_AGREE = 0.15
+
     fun consistent(ss: List<CalSample>, gx: Int, gy: Int): List<CalSample> {
         val key = { p: CalSample -> (p.ny * gy).toInt().coerceIn(0, gy - 1) * gx + (p.nx * gx).toInt().coerceIn(0, gx - 1) }
         val byKey = ss.groupBy(key)
@@ -457,13 +491,14 @@ object AutoCalFit {
         for ((i, p) in ss.withIndex()) {
             val k = key(p); val cx = k % gx; val cy = k / gx
             val a = ArrayList<Double>(); val b = ArrayList<Double>()
+            var sameZ = 0
             for (dy in -1..1) for (dx in -1..1) {
                 if (dx == 0 && dy == 0) continue
                 val x = cx + dx; val y = cy + dy
                 if (x !in 0 until gx || y !in 0 until gy) continue
-                byKey[y * gx + x]?.forEach { q -> a += q.x / q.z; b += q.y / q.z }
+                byKey[y * gx + x]?.forEach { q -> a += q.x / q.z; b += q.y / q.z; if (abs(q.z - p.z) <= Z_AGREE) sameZ++ }
             }
-            if (a.size < 2) continue
+            if (a.size < 2 || sameZ == 0) continue
             a.sort(); b.sort()
             dev[i] = sqrt((p.x / p.z - a[a.size / 2]).let { it * it } + (p.y / p.z - b[b.size / 2]).let { it * it })
         }
@@ -505,8 +540,10 @@ object AutoCalFit {
     }
 
     /** [seed] refined freely on [ss] (no anchor: the points decide); null when it walks behind the lens. */
-    private fun fromSeed(seed: ProjCal, ss: List<CalSample>): ProjCal? =
-        ProjCalFit.refine(seed.copy(ox = 0.0, ow = 0.0), ss)?.let { it.copy(rms = ProjCalFit.rms(it, ss), n = ss.size) }
+    private fun fromSeed(seed: ProjCal, ss: List<CalSample>): ProjCal? {
+        val used = ProjCalFit.inFront(seed, ss).takeIf { it.size >= ss.size - maxOf(1, ss.size / 200) } ?: return null
+        return ProjCalFit.refine(seed.copy(ox = 0.0, ow = 0.0), used)?.let { it.copy(rms = ProjCalFit.rms(it, used), n = used.size) }
+    }
 
     /** How the saved calibration does against a fresh scan ([check]). */
     class Check(
@@ -716,6 +753,57 @@ object AutoCalFit {
         if (chk.medianPct > REFRESH_MAX_PCT) return ProjCalFit.Result(null,
             "the wall alone can't explain the change (%.1f %% off); calibrate with someone in front".format(Locale.US, chk.medianPct * 100))
         return ProjCalFit.Result(c.copy(rms = rms, n = ss.size), null, "refreshed from the wall, ${ss.size} points")
+    }
+
+    /** Weight of the guess in [partial] against the scan's points. */
+    private const val PARTIAL_K = 10.0
+    /** A partial calibration must fit its own points at least this well (fraction of the picture). */
+    const val PARTIAL_MAX_PCT = 0.015
+
+    /**
+     * A calibration from what a scan has, whatever it has (KC3, owner 2026-12-09: "Calibration should
+     * even work without me there but it should be just a partial calibration", "Even if calibration
+     * fails it should store at least partial calibration"). The wall alone pins where the picture lands
+     * on the wall, not where the lens is; that part is guessed: the projector looks the same way as the
+     * Kinect with its lens next to it ([guess], or the old calibration's lens when there is one), held
+     * softly, so any points off the wall (a person, a child, a dark coat with only a face and hands lit,
+     * furniture) pull it towards the truth. Marked [ProjCal.partial]. Null cal when the points don't
+     * agree with any such model.
+     */
+    fun partial(all: List<CalSample>, gx: Int = 0, gy: Int = 0, old: ProjCal? = null): ProjCalFit.Result {
+        var ss = thin(if (gx > 1 && gy > 1) consistent(all, gx, gy) else all)
+        if (ss.size < 30) return ProjCalFit.Result(null, "only ${ss.size} projected points seen (need 30)")
+        val start = old?.takeIf { it.s == -1 && !it.moved() }?.let { flatStart(ss, it) } ?: flatStart(ss, null)
+            ?: return ProjCalFit.Result(null, "the projected points don't make a picture")
+        // the lens (d, ax, ay) and the tilt are held; the picture's size and place come from the wall
+        val sig = doubleArrayOf(0.3, 1e3, 1e3, 0.3, 0.3, 1e3, 1e3, 1.0, 1.0, 1.0 * abs(start.fx), 1.0 * abs(start.fy))
+        var c = start
+        repeat(3) {
+            c = ProjCalFit.refine(c, ProjCalFit.inFront(c, ss), start, PARTIAL_K, sig) ?: return ProjCalFit.Result(null, "no partial fit")
+            val t = trim(c, ss)
+            if (t.size < 30) return ProjCalFit.Result(null, "projected points don't agree")
+            ss = t
+        }
+        val chk = check(c, ss)!!
+        if (chk.medianPct > PARTIAL_MAX_PCT) return ProjCalFit.Result(null,
+            "the projected points don't agree (%.1f %% off)".format(Locale.US, chk.medianPct * 100))
+        val near = ss.count { it.z < ss.maxOf { p -> p.z } - ProjCalFit.MIN_DEPTH_SPREAD }
+        return ProjCalFit.Result(c.copy(rms = ProjCalFit.rms(c, ss), n = ss.size, partial = true), null,
+            "partial: ${ss.size} points" + if (near > 0) ", $near off the wall" else ", wall only")
+    }
+
+    /**
+     * The guessed lens: looking the same way as the Kinect (s = -1), at the Kinect ([lens] = null) or
+     * where [lens] had it; the picture's scale and centre from the points by least squares, square to
+     * the Kinect. Null when the points don't spread over the picture.
+     */
+    private fun flatStart(ss: List<CalSample>, lens: ProjCal?): ProjCal? {
+        val d = lens?.d ?: 0.0; val ax = lens?.ax ?: 0.0; val ay = lens?.ay ?: 0.0
+        if (ss.any { d + it.z < ProjCalFit.MIN_LENS_GAP + 0.1 }) return null
+        val tx = ProjCalFit.lsq(ss.map { doubleArrayOf((it.x - ax) / (d + it.z), 1.0) }, ss.map { it.nx }.toDoubleArray()) ?: return null
+        val ty = ProjCalFit.lsq(ss.map { doubleArrayOf((it.y - ay) / (d + it.z), 1.0) }, ss.map { it.ny }.toDoubleArray()) ?: return null
+        if (abs(tx[0]) < 1e-3 || abs(ty[0]) < 1e-3) return null
+        return ProjCal(-1, d, tx[0], ty[0], ax, ay, tx[1], ty[1])
     }
 
     /** Mean distance (m) on the surfaces between where [c] draws and where each point really was. */

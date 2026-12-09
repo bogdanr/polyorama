@@ -29,7 +29,7 @@ import javax.microedition.khronos.opengles.GL10
  */
 class SceneView(ctx: Context) : GLSurfaceView(ctx) {
     @Volatile private var snap: SceneSnap? = null
-    private val renderer = SceneRenderer(ctx) { snap }
+    private val renderer = SceneRenderer(ctx, { snap }) { id, nowNs -> adapt(id, nowNs) }
 
     init {
         io.github.bogdanr.polyorama.agent.vms.VmsHost.attach(context)
@@ -93,7 +93,10 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
         val w = width; val h = height
         if (w <= 0 || h <= 0) return
         val id = s.def?.id
+        val ak = "$id|${s.t0Ms}"
+        if (ak != adaptKey) { adaptKey = ak; adaptStep = 0; adaptStartNs = 0L; adaptSlowNs = 0L; adaptGoodNs = 0L; adaptUpNs = 0L; adaptRetryS = ADAPT_RETRY_S }
         val auto = when {
+            id in ADAPTIVE -> kotlin.math.sqrt(ADAPT_PIXELS[adaptStep].coerceAtMost(w.toDouble() * h) / (w.toLong() * h))
             id in SCALED_720 -> kotlin.math.sqrt(1280.0 * 720.0 / (w.toLong() * h))
             // A mood (installed, or a Studio draft on trial) is drawn with 1280x720 pixels at most: at
             // 1920x1080 none reached 20 frames a second on the Mali-G31 (core MoodBench.SURFACE_PIXELS;
@@ -108,6 +111,55 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
         if (key == fixedSize) return
         fixedSize = key
         if (key == "layout") holder.setSizeFromLayout() else holder.setFixedSize((w * k).toInt(), (h * k).toInt())
+    }
+
+    // An adaptive scene: at the panel's size until it is seen not to keep its rate there.
+    @Volatile private var adaptStep = 0
+    private var adaptKey = ""
+    @Volatile private var adaptStartNs = 0L
+    @Volatile private var adaptSlowNs = 0L
+    // Back up: since when it has kept its rate at the smaller size, when it last went up, how long to wait next time.
+    private var adaptGoodNs = 0L
+    private var adaptUpNs = 0L
+    private var adaptRetryS = ADAPT_RETRY_S
+
+    /**
+     * After every frame (the GL thread): a scene of [ADAPTIVE] that has not kept its frame rate for [ADAPT_SLOW_S]
+     * (its first [ADAPT_WARM_S], when pictures load, not counted) goes a step down [ADAPT_PIXELS]: the panel's size,
+     * 1600x900, 1280x720; and a step back up after [ADAPT_RETRY_S] at full rate. The Snow Globe (owner 2026-12-08: "let's try to make it fast
+     * enough for 1080p"): measured live on 2026-12-08, the walls with the faster Mali-G31 (ares: p6, p8) keep 30 at
+     * 1920x1080, those with the slower one (hermes, 600 MHz: p1) draw 21 there and 30 at 1280x720.
+     */
+    private fun adapt(id: String?, nowNs: Long) {
+        if (id !in ADAPTIVE || forceScale != null) return
+        if (adaptStartNs == 0L) adaptStartNs = nowNs
+        if (nowNs - adaptStartNs < ADAPT_WARM_S * 1_000_000_000L) return
+        val sec = 1_000_000_000L
+        if (SceneStats.fps >= SceneStats.targetFps * 0.87) {
+            adaptSlowNs = 0L
+            // Back up a step after a good while at the smaller size: what slowed the wall is often gone (an update
+            // installing, pictures loading, a screenshot; all eight walls sat at 1280x720 for that on 2026-12-08).
+            // If the bigger size does not hold, the next try waits four times as long.
+            if (adaptStep == 0) return
+            if (adaptGoodNs == 0L) { adaptGoodNs = nowNs; return }
+            if (nowNs - adaptGoodNs < adaptRetryS * sec) return
+            adaptStep--
+            adaptUpNs = nowNs; adaptGoodNs = 0L
+            adaptStartNs = nowNs - (ADAPT_WARM_S - ADAPT_SETTLE_S) * sec
+            SceneHost.current.log("scene $id: ${SceneStats.targetFps} frames a second for ${adaptRetryS} s, up to ${if (adaptStep == 0) "the panel's size" else "${ADAPT_PIXELS[adaptStep].toInt()} pixels"}")
+            post { snap?.let { fitSurface(it) } }
+            return
+        }
+        adaptGoodNs = 0L
+        if (adaptStep >= ADAPT_PIXELS.size - 1 || width.toDouble() * height <= ADAPT_PIXELS[adaptStep + 1]) return
+        if (adaptSlowNs == 0L) { adaptSlowNs = nowNs; return }
+        if (nowNs - adaptSlowNs < ADAPT_SLOW_S * sec) return
+        adaptStep++
+        if (adaptUpNs != 0L && nowNs - adaptUpNs < ADAPT_HELD_S * sec) adaptRetryS = (adaptRetryS * 4).coerceAtMost(3600L)
+        // The next step is judged afresh, once the new size has settled.
+        adaptStartNs = nowNs - (ADAPT_WARM_S - ADAPT_SETTLE_S) * sec; adaptSlowNs = 0L
+        SceneHost.current.log("scene $id: ${"%.1f".format(SceneStats.fps)} of ${SceneStats.targetFps} frames a second, down to ${ADAPT_PIXELS[adaptStep].toInt()} pixels")
+        post { snap?.let { fitSurface(it) } }
     }
 
     /**
@@ -163,7 +215,17 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
         /** The bench's render scale (snappy plan v1, `POST /api/perf?action=scale&k=`); null = automatic. */
         @Volatile var forceScale: Double? = null
         /** Scenes drawn at 1280x720 on a bigger panel ([fitSurface]). */
-        private val SCALED_720 = setOf("cemetery", "jungle", "vms", "timemachine", "snowglobe")
+        private val SCALED_720 = setOf("cemetery", "jungle", "vms", "timemachine")
+        /** Scenes drawn at the panel's size while they keep their frame rate there, at 1280x720 once they do not ([adapt]). */
+        private val ADAPTIVE = setOf("snowglobe")
+        /** The sizes an adaptive scene goes down through (pixels): the panel's own, 1600x900, 1280x720. */
+        private val ADAPT_PIXELS = doubleArrayOf(1e12, 1600.0 * 900, 1280.0 * 720)
+        private const val ADAPT_SETTLE_S = 6L
+        private const val ADAPT_WARM_S = 45L
+        /** Back up a step after this long at full rate; a size that then holds for [ADAPT_HELD_S] is kept. */
+        private const val ADAPT_RETRY_S = 150L
+        private const val ADAPT_HELD_S = 90L
+        private const val ADAPT_SLOW_S = 8L
         /**
          * The bench keeps scenes drawing through a dark pause (`POST /api/perf?action=awake&on=1`):
          * GPU timing with the lamp off, nothing lit (the lamp and its black cover are untouched).
@@ -238,7 +300,8 @@ internal fun labSceneDraw(ctx: Context, id: String): SceneDraw? = when (id) {
     else -> null
 }
 
-internal class SceneRenderer(private val ctx: Context, private val snap: () -> SceneSnap?) : GLSurfaceView.Renderer {
+internal class SceneRenderer(private val ctx: Context, private val snap: () -> SceneSnap?,
+                             private val drawn: (String?, Long) -> Unit = { _, _ -> }) : GLSurfaceView.Renderer {
     private val draws: Map<String, SceneDraw> = mapOf(
         "ghosts" to GhostDraw(), "cemetery" to CemeteryDraw(ctx),
         "sun" to SunDraw(ctx), "moon" to MoonDraw(ctx), "gallery" to GalleryDraw(ctx),
@@ -506,6 +569,7 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         GpuTimer.end()
         val end = System.nanoTime()
         SceneStats.frame(start, end, n)
+        drawn(id, end)
         perf(s, id.takeIf { it != DARK }, showNs, start, end, light || draw?.ready != false)
         Dark.firstFrame(end) // drawn (the swap follows): the resume measurement, when one is pending
     }

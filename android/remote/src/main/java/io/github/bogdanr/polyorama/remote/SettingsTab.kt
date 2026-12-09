@@ -327,7 +327,7 @@ class SettingsTab(private val act: MainActivity, private val store: Store) : Tab
         if (opts.size <= 3) c.addView(K.segmented(act, opts, "$wall", T.wall(wall)) { wall = it.toInt(); render() })
         else {
             val (strip, row) = K.chipStrip(act)
-            for ((id, label) in opts) row.addView(K.chip(act, label, id == "$wall", T.accent(id.toInt())) { wall = id.toInt(); render() }, K.chipLp(act))
+            for ((id, label) in opts) row.addView(K.chip(act, label, id == "$wall", T.wall(id.toInt())) { wall = id.toInt(); render() }, K.chipLp(act))
             c.addView(strip)
         }
         return c
@@ -491,7 +491,11 @@ class SettingsTab(private val act: MainActivity, private val store: Store) : Tab
                 }
                 action == "screen:bluetooth" -> DevicesScreen(act, units, unitNames).show()
                 action == "screen:keystone" -> units[wall]?.let { u ->
-                    KeystoneScreen(act, u, unitNames[wall].orEmpty().ifEmpty { "Wall ${wall + 1}" }, T.accent(wall)).show()
+                    KeystoneScreen(act, u, unitNames[wall].orEmpty().ifEmpty { "Wall ${wall + 1}" }, T.wall(wall)).show()
+                } ?: act.say("This projector isn't in the room", alert = true)
+                action == "screen:calibrate" || action == "screen:camera" -> units[wall]?.let { u ->
+                    val k = KinectScreen(act, u, unitNames[wall].orEmpty().ifEmpty { "Wall ${wall + 1}" }, T.wall(wall))
+                    if (action == "screen:camera") k.camera() else k.calibrate()
                 } ?: act.say("This projector isn't in the room", alert = true)
                 action == "screen:logs" -> showInfo("Logs", "/api/log")
                 action == "screen:status" -> showInfo("Status", "/api/status")

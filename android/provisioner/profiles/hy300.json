@@ -92,7 +92,6 @@
   ],
   "disable": [
     {"package": "com.mobisystems.office", "reason": "OfficeSuite trial"},
-    {"package": "com.plexapp.android", "reason": "Plex client"},
     {"package": "com.htc.storeos", "reason": "vendor app store"},
     {"package": "com.htc.htcotaupdate", "reason": "vendor OTA (we update through the agent)"},
     {"package": "android.rockchip.update.service", "reason": "Rockchip updater left in a system image of an Allwinner board (system uid; factory LAN endpoint)"},
@@ -142,11 +141,12 @@
     ]
   },
   "uninstall": [
+    {"package": "com.google.android.apps.mediashell", "reason": "Google Cast receiver from the Play Store: no Cast device key on these projectors, crashes at start; casting is the agent's DIAL server (plan cast-v1)"},
     {"package": "com.mobisystems.office", "reason": "OfficeSuite trial, large"},
-    {"package": "com.plexapp.android", "reason": "Plex client, large"},
     {"package": "com.softwinner.agingdragonbox", "reason": "factory burn-in test"},
     {"package": "com.softwinner.dragonbox", "reason": "factory test"},
     {"package": "com.softwinner.dragonatt", "reason": "factory test"},
-    {"package": "com.htc.hyk_test", "reason": "factory test app"}
+    {"package": "com.htc.hyk_test", "reason": "factory test app"},
+    {"package": "com.htc.screensaver", "reason": "vendor screensaver; its update in /data is 33 MB on some firmware"}
   ]
 }

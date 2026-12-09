@@ -101,6 +101,36 @@ class StereoTest {
         assertTrue(d.settings.size <= 7)
     }
 
+    @Test fun `the leak page measures every lens against its own light, whatever pair the room is set for`() {
+        // a new page goes last: a wall on an older build reads the page by its index
+        val d = assertNotNull(Scenes.byId("stereo"))
+        assertEquals(listOf("leak", "deep"), d.settings[d.index("page")].options.takeLast(2))
+        // each row: one light that should be stopped, compared with another one the lens lets through
+        assertTrue(StereoCard.LEAKS.all { it.from != it.own && it.from in 0..2 && it.own in 0..2 })
+        // the red lens against green and blue; the other lens against red, whether it is cyan, green or blue
+        assertEquals(setOf(1, 2), StereoCard.LEAKS.filter { it.redLens }.map { it.from }.toSet())
+        assertEquals(setOf(1, 2), StereoCard.LEAKS.filter { !it.redLens }.onEach { assertEquals(0, it.from) }.map { it.own }.toSet())
+        // the patches get brighter in even steps of about 1.45, from nearly black to nearly full
+        val l = StereoCard.LEAK_LEVELS
+        assertTrue(l.first() <= 6 && l.last() >= 80)
+        for (i in 1 until l.size) assertTrue(l[i].toDouble() / l[i - 1] in 1.3..1.6, "${l[i - 1]} -> ${l[i]}")
+        // a match in light: 18 is about 2 %, 55 about a quarter, full is everything
+        assertEquals(2.3, StereoCard.leakLight(18), 0.1)
+        assertEquals(26.8, StereoCard.leakLight(55), 0.1)
+        assertEquals(100.0, StereoCard.leakLight(100), 1e-9)
+    }
+
+    @Test fun `page deep goes on in front of the wall where page depth stops, further apart at every step`() {
+        val deep = StereoCard.cells("deep", "blue", 60, 80, 20)
+        assertEquals(6, deep.size)
+        assertTrue(deep.all { it.green == 0 && it.red == 60 && it.blue == 80 && it.line == 20 })
+        assertEquals(StereoCard.DEPTHS_CM.max(), deep.first().depthCm)
+        assertTrue(deep.zipWithNext().all { (a, b) -> b.depthCm > a.depthCm })
+        // up to more than the eyes can be asked to cross from 2.5 m, so the last clean ring is found, not assumed
+        val degrees = deep.map { Math.toDegrees(Stereo.disparityCm(it.depthCm.toDouble(), Stereo.EYES_ADULT_CM) / Stereo.VIEW_CM) }
+        assertTrue(degrees.first() < 0.4 && degrees.last() in 1.5..2.5, "$degrees")
+    }
+
     @Test fun `the pages of rings give numbered choices, each eye drawn in its own light`() {
         assertEquals(6, StereoCard.cells("glasses", "blue", 60, 100, 12).size)
         assertEquals(9, StereoCard.cells("levels", "blue", 60, 100, 12).size)
@@ -121,6 +151,34 @@ class StereoTest {
         }
         // a thing on the wall is where it is, for both eyes
         assertEquals(12.0, Stereo.onWallCm(12.0, 0.0, -3.0), 1e-9)
+    }
+
+    @Test fun `a shape out in the room comes no nearer than its wall holds, and at the wall it stays there`() {
+        val solids = assertNotNull(Scenes.byId("solids"))
+        assertEquals(SolidsDepth.NEAR_WALL, solids.option(solids.defaults(), "depth"))
+        for (reach in listOf(30, 50, 70, 90, 150)) {
+            var back = 0.0
+            var front = -1e9
+            for (k in 0 until 2000) for (strip in 0 until 8) {
+                val t = k * 0.173
+                assertEquals(0.0, SolidsDepth.centreCm(SolidsDepth.NEAR_WALL, t, strip, 8, reach), 0.0)
+                val c = SolidsDepth.centreCm(SolidsDepth.INTO_ROOM, t, strip, 8, reach)
+                back = minOf(back, c); front = maxOf(front, c)
+            }
+            // it goes all the way, both ways; no point of the shape nearer than the wall's reach or farther than 80 cm behind
+            assertEquals(-SolidsDepth.BACK_CM, back, 0.5)
+            assertEquals(SolidsDepth.frontCm(reach), front, 0.5)
+            assertTrue(back - SolidsDepth.RADIUS_CM >= -80.0)
+            assertTrue(front + SolidsDepth.RADIUS_CM <= maxOf(reach.toDouble(), SolidsDepth.RADIUS_CM) + 0.5, "reach $reach: front $front")
+        }
+        // a wall that holds more lets the shape further out
+        assertTrue(SolidsDepth.frontCm(90) > SolidsDepth.frontCm(70) && SolidsDepth.frontCm(70) > SolidsDepth.frontCm(30))
+        // the walls are not all out at the same moment: neighbours of a room of eight are an eighth of the way apart
+        val a = SolidsDepth.centreCm(SolidsDepth.INTO_ROOM, 7.0, 0, 8, 90)
+        val b = SolidsDepth.centreCm(SolidsDepth.INTO_ROOM, 7.0 + SolidsDepth.PERIOD_S / 8, 1, 8, 90)
+        assertEquals(a, b, 1e-9)
+        // one wall alone: no division by nothing
+        assertTrue(SolidsDepth.centreCm(SolidsDepth.INTO_ROOM, 3.0, 0, 0, 90).isFinite())
     }
 
     @Test fun `the turning solids stay within their radius, so within the depth the glasses can show`() {

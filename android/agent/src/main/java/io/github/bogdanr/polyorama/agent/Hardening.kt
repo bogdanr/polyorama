@@ -20,6 +20,7 @@ import kotlin.concurrent.thread
  *     package of its disable, uninstall and post.disable lists that is enabled is turned off with
  *     `pm disable-user` (reversible: `pm enable`). A package the owner wants back stays on when it
  *     is in the unit's keep list (`POST /api/hardening?keep=a,b`).
+ *     The profile's uninstall list also leaves the data partition ([uninstall]).
  *  3. Backdoors (spike survey-2026-11-15-p8-hy350): a Magisk module `polyorama-hardening` puts idle
  *     stand-ins over the factory `dbgserver` (a root TV-DSP debug server listening on the LAN, with
  *     system()) and, on the H713, `qw` (a su daemon that gives root to every system-uid vendor app),
@@ -47,8 +48,9 @@ object Hardening {
     @Volatile var profile = "not checked"; private set
     @Volatile var debloat = "not checked"; private set
     @Volatile var backdoors = "not checked"; private set
+    @Volatile var uninstall = "not checked"; private set
 
-    fun json(ctx: Context) = Json.obj("profile" to profile, "debloat" to debloat, "backdoors" to backdoors,
+    fun json(ctx: Context) = Json.obj("profile" to profile, "debloat" to debloat, "uninstall" to uninstall, "backdoors" to backdoors,
         "root_notices" to RootQuiet.state, "keep" to keep(ctx).toList())
 
     fun keep(ctx: Context): Set<String> =
@@ -114,18 +116,63 @@ object Hardening {
     private fun debloat(ctx: Context, su: String, p: JSONObject): String {
         val never = list(p, "never_disable").toSet() + keep(ctx)
         val want = (list(p, "disable") + list(p, "uninstall") + list(p.optJSONObject("post"), "disable")).distinct().filter { it !in never }
-        val (ok, out) = sh(su, "pm list packages -e")
+        // One call: enabled packages, then every package installed for user 0 (the uninstall list's check).
+        val (ok, out) = sh(su, "pm list packages -e; echo ---; pm list packages")
         if (!ok) return "failed: pm list: ${out.take(80)}"
-        val enabled = out.lineSequence().map { it.removePrefix("package:").trim() }.toSet()
+        fun pkgs(s: String) = s.lineSequence().map { it.removePrefix("package:").trim() }.filter { it.isNotEmpty() }.toSet()
+        val enabled = pkgs(out.substringBefore("---"))
+        val installed = pkgs(out.substringAfter("---", ""))
         val todo = want.filter { it in enabled }
-        if (todo.isEmpty()) return "ok (${want.size} off)"
-        val script = todo.joinToString("; ") { "pm disable-user --user 0 $it >/dev/null 2>&1 && echo ok $it || echo fail $it" }
-        val res = sh(su, script, timeoutS = 120).second.lines()
-        val done = res.filter { it.startsWith("ok ") }.map { it.removePrefix("ok ") }
-        val failed = res.filter { it.startsWith("fail ") }.map { it.removePrefix("fail ") }
-        AgentLog.add("hardening: disabled ${done.joinToString(" ")}")
-        return if (failed.isEmpty()) "applied (${done.size} turned off)" else "applied (${done.size} off), failed: ${failed.joinToString(" ")}"
+        val off = if (todo.isEmpty()) "ok (${want.size} off)" else {
+            val script = todo.joinToString("; ") { "pm disable-user --user 0 $it >/dev/null 2>&1 && echo ok $it || echo fail $it" }
+            val res = sh(su, script, timeoutS = 120).second.lines()
+            val done = res.filter { it.startsWith("ok ") }.map { it.removePrefix("ok ") }
+            val failed = res.filter { it.startsWith("fail ") }.map { it.removePrefix("fail ") }
+            AgentLog.add("hardening: disabled ${done.joinToString(" ")}")
+            if (failed.isEmpty()) "applied (${done.size} turned off)" else "applied (${done.size} off), failed: ${failed.joinToString(" ")}"
+        }
+        // Only what is still installed for user 0: nothing to run on an ordinary start.
+        val gone = list(p, "uninstall").filter { it !in never }
+        val left = gone.filter { it in installed }
+        uninstall = if (left.isEmpty()) "ok (${gone.size} gone)"
+            else try { uninstall(su, left) } catch (e: Exception) { "failed: ${e.javaClass.simpleName}: ${e.message}" }
+        if (left.isNotEmpty()) AgentLog.add("hardening: uninstall $uninstall")
+        return off
     }
+
+    /**
+     * The profile's uninstall list off the data partition too (owner 2026-12-09: "officesuite stuff and
+     * screensaver update should be debloated / uninstalled automatically"). A vendor app lives on a
+     * read-only partition, so what frees space is: its update in /data/app (`uninstall-system-updates`),
+     * its data (`uninstall --user 0`) and its compiled code in /data/dalvik-cache, which no command
+     * removes. Runs only for a listed app still installed for user 0. An app that came in /data/app
+     * only is uninstalled. Reversible: `cmd package install-existing <pkg>` (measured on
+     * p3, p4, p6, p8: OfficeSuite 42 MB, the screensaver update 33 MB).
+     */
+    private fun uninstall(su: String, pkgs: List<String>): String {
+        if (pkgs.isEmpty()) return "nothing listed"
+        val body = pkgs.joinToString("\n") { p ->
+            """
+            d=${'$'}(dumpsys package $p)
+            sys=${'$'}(echo "${'$'}d" | grep -E '^ +codePath=/(system|product|vendor|system_ext)/' | head -1 | sed 's/.*codePath=//')
+            if [ -z "${'$'}sys" ]; then pm uninstall $p >/dev/null 2>&1 && echo "removed $p"
+            else
+              echo "${'$'}d" | grep -q 'codePath=/data/app' && pm uninstall-system-updates $p >/dev/null 2>&1 && echo "update $p"
+              pm uninstall --user 0 $p >/dev/null 2>&1 && echo "user $p"
+              pre=${'$'}(echo "${'$'}{sys#/}" | sed 's#/#@#g')
+              for f in /data/dalvik-cache/*/"${'$'}pre"@*; do [ -e "${'$'}f" ] && rm -f "${'$'}f" && echo "dex $p"; done
+            fi
+            """.trimIndent()
+        }
+        val before = freeKb(su)
+        val res = sh(su, body, timeoutS = 180).second.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val freed = ((freeKb(su) ?: 0) - (before ?: 0)) / 1024
+        val changed = res.map { it.substringAfter(' ') }.distinct()
+        if (changed.isEmpty()) return "ok (${pkgs.size} listed, nothing left)"
+        return "applied (${changed.joinToString(" ")}; ${if (freed > 0) "$freed MB freed" else "under 1 MB freed"})"
+    }
+
+    private fun freeKb(su: String): Long? = sh(su, "df /data | tail -1").second.trim().split(Regex("\\s+")).getOrNull(3)?.toLongOrNull()
 
     // ---- backdoors
 

@@ -11,7 +11,13 @@ import kotlin.math.floor
  * pi = the back wall where the church stands.
  */
 object Fireworks {
-    enum class Kind { PEONY, WILLOW, RING, CROSSETTE, CHRYSANTHEMUM }
+    /**
+     * What a shell is (owner 2026-12-08: the fireworks were "extremely banal ... not natural at all"; and "they must
+     * not all sound the same"): a peony (a ball of stars, no tails), a chrysanthemum (the same with tails), a willow
+     * (gold, long hanging tails), a palm (a few thick arms), a ring, a crossette (each star splits in four), a
+     * strobe (white stars blinking as they drift), a brocade crown (a dome of glittering gold that rains down).
+     */
+    enum class Kind { PEONY, WILLOW, RING, CROSSETTE, CHRYSANTHEMUM, PALM, STROBE, BROCADE }
 
     /** Gold, red, green, white-silver, blue, magenta (the palette of real stars: strontium, barium, copper...). */
     val COLORS = arrayOf(
@@ -24,7 +30,12 @@ object Fireworks {
         val color: Int, val color2: Int, val size: Double, val kind: Kind, val crackle: Boolean,
     ) {
         /** How long its stars burn after the burst. */
-        val lifeS: Double get() = if (kind == Kind.WILLOW) 3.6 else 2.4
+        val lifeS: Double get() = when (kind) {
+            Kind.WILLOW, Kind.BROCADE -> 4.4
+            Kind.STROBE -> 3.6
+            Kind.PALM -> 3.2
+            else -> 2.6
+        }
     }
 
     private fun shell(seed: Long, salt: Long, k: Long, launch: Double, spreadAz: Double, big: Double): Shell {

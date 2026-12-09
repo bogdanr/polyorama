@@ -20,6 +20,28 @@ object Glasses {
     /** How bright each eye's picture is drawn, in percent of full: a leaking lens asks for less. */
     const val RED = "glasses_red"
     const val OTHER = "glasses_other"
+    /**
+     * How far in front of the wall a wall shows one clean picture, not two: nominal cm, for someone
+     * 2.5 m from a picture 250 cm wide ([reachPart] is what it means on any wall). Found by eye on
+     * the calibration's page "deep". The default is what a poor pair holds.
+     */
+    const val REACH = "glasses_reach"
+
+    /**
+     * What one wall may have for itself: walls differ in how bright their picture is, and a brighter
+     * picture shows a ghost sooner (owner's room 2026-12-09: the side walls, 1.8 times as bright as
+     * the front one, held one step less depth). The room's value holds where a wall has none.
+     */
+    val PER_WALL = setOf(RED, OTHER, REACH)
+
+    val REACH_OPTIONS = listOf("30", "50", "70", "90", "110", "130", "150")
+    const val REACH_DEFAULT = 30
+
+    /** The setting to write for [key] from a wall's own strip: its own value where a wall may have one. */
+    fun written(key: String): String = if (key in PER_WALL) "override.$key" else key
+
+    /** How far apart the two eyes' pictures are at [reachCm], as a part of the picture's width. */
+    fun reachPart(reachCm: Int): Double = Stereo.disparityCm(reachCm.toDouble(), Stereo.EYES_ADULT_CM) / Stereo.DEFAULT_WIDTH_CM
 
     val EYES_OPTIONS = listOf("red_left", "red_right")
     val COLOUR_OPTIONS = listOf("cyan", "blue", "green")
@@ -29,7 +51,7 @@ object Glasses {
     const val SCENE_RED_BLUE = "stereo"
     const val SCENE_CHROMA = "chroma"
 
-    private val RED_BLUE = mapOf("eyes" to EYES, "colour" to COLOUR, "red" to RED, "other" to OTHER)
+    private val RED_BLUE = mapOf("eyes" to EYES, "colour" to COLOUR, "red" to RED, "other" to OTHER, "reach" to REACH)
     private val CHROMA = mapOf(
         "left" to Chroma.LEFT, "right" to Chroma.RIGHT, "green" to Chroma.GREEN,
         "red_light" to Chroma.RED_LIGHT, "green_light" to Chroma.GREEN_LIGHT, "blue_light" to Chroma.BLUE_LIGHT,
@@ -67,10 +89,21 @@ object Glasses {
      * [params] of [def] with the bound options set from the room's settings: a number the strip
      * has no step for lands on the nearest one. Options the room knows nothing about stay.
      */
-    fun seeded(def: SceneDef, params: List<Int>, value: (String) -> String?): List<Int> {
+    fun seeded(def: SceneDef, params: List<Int>, value: (String) -> String?): List<Int> = seeded(def, params, null, value)
+
+    /**
+     * [params] of a calibration as one wall shows them: what a wall may have for itself
+     * ([PER_WALL]) is this wall's ([value] = its effective settings), the rest is the room's as
+     * the strip has it. The strip is on one wall at a time and changes that wall.
+     */
+    fun forWall(def: SceneDef, params: List<Int>, value: (String) -> String?): List<Int> =
+        if (def.id == SCENE_RED_BLUE) seeded(def, params, PER_WALL, value) else def.normalize(params)
+
+    private fun seeded(def: SceneDef, params: List<Int>, only: Set<String>?, value: (String) -> String?): List<Int> {
         val bound = binding(def.id) ?: return def.normalize(params)
         val out = def.normalize(params).toMutableList()
         for ((option, key) in bound) {
+            if (only != null && key !in only) continue
             val i = def.index(option)
             val v = value(key) ?: continue
             if (i < 0) continue
@@ -119,7 +152,7 @@ object Glasses {
     }
 
     /** A pair of red-blue glasses: where the red lens is and the light of each eye's picture, percent of full. */
-    class RedBlue(val redLeft: Boolean, val red: Int, val green: Int, val blue: Int)
+    class RedBlue(val redLeft: Boolean, val red: Int, val green: Int, val blue: Int, val reachCm: Int = REACH_DEFAULT)
 
     /** The room's red-blue pair; what [value] does not know is the standard pair (red on the left, cyan, full light). */
     fun redBlue(value: (String) -> String?): RedBlue {
@@ -130,6 +163,7 @@ object Glasses {
             red = value(RED)?.toIntOrNull()?.coerceIn(0, 100) ?: 100,
             green = StereoCard.green(colour, other),
             blue = StereoCard.blue(colour, other),
+            reachCm = value(REACH)?.toIntOrNull()?.coerceIn(0, 200) ?: REACH_DEFAULT,
         )
     }
 }
