@@ -30,8 +30,9 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            // No release keystore on the dev host: sign with the debug key so it installs as-is.
-            signingConfig = signingConfigs.getByName("debug")
+            // CI's release key when set (root build.gradle.kts); otherwise the debug key, which on the dev host
+            // is the release key's twin (same key pair), so it installs as-is.
+            signingConfig = signingConfigs.findByName("polyoramaRelease") ?: signingConfigs.getByName("debug")
         }
     }
 
