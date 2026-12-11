@@ -39,7 +39,7 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
 
     private val kindName = linkedMapOf(
         "speaker" to "Audio", "gamepad" to "Controller", "midi" to "MIDI",
-        "headband" to "Headband", "other" to "Something else",
+        "headband" to "Headband", "keyboard" to "Keyboard", "other" to "Something else",
     )
 
     private val hints = mapOf(
@@ -47,6 +47,7 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
         "gamepad" to "Hold Share and the PS button together until the light bar flashes twice, again and again.",
         "midi" to "Switch the MIDI device (keyboard, pads…) on with Bluetooth on, so its light blinks. Don't connect it to a phone at the same time.",
         "headband" to "Switch the headband on (hold its button until the lights move). Close the Muse app on your phone first.",
+        "keyboard" to "Put the keyboard in pairing mode (usually a Bluetooth key held for 3 seconds, or Fn and a channel key).",
         "other" to "Put the device in pairing mode.",
     )
 
@@ -54,6 +55,7 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
         val st = d.optString("state", "")
         return when {
             st == "bonding" -> "Pairing…" to T.TEXT2
+            st.startsWith("code:") -> "Type ${st.removePrefix("code:")} on it, then Enter" to T.TEXT
             st == "connecting" -> "Connecting…" to T.TEXT2
             st.startsWith("failed") -> "Didn't pair" to T.ALERT
             d.optBoolean("connected") -> "Connected" to T.OK
@@ -646,8 +648,10 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
                             main.postDelayed({ s.dismiss(); tryIt(unit, w, addr, name, kind) }, 900)
                         }
                         state == "bonding" -> st.text = "Pairing…"
-                        state == "connecting" -> st.text = "Connecting…"
-                        state == "paired" -> { st.text = "Paired"; detail.text = "If it doesn't connect in a few seconds, switch it off and on again." }
+                        // A keyboard's pairing code (keyboard plan KB1): the wall shows it too.
+                        state.startsWith("code:") -> { st.text = state.removePrefix("code:").toCharArray().joinToString(" "); detail.text = "Type this code on the keyboard, then press Enter." }
+                        state == "connecting" -> { st.text = "Connecting…"; detail.text = "" }
+                        state == "paired" -> { st.text = "Paired"; detail.text = if (kind == "keyboard") "Press a key on the keyboard to connect it." else "If it doesn't connect in a few seconds, switch it off and on again." }
                         state.startsWith("failed") -> {
                             open = false; st.text = "Didn't pair"; st.setTextColor(T.ALERT)
                             detail.text = state.removePrefix("failed:").trim() + "\n\n" + hints[kind].orEmpty()

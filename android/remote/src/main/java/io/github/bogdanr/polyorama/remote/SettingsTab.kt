@@ -52,6 +52,12 @@ class SettingsTab(private val act: MainActivity, private val store: Store) : Tab
     private var unitNames: Map<Int, String> = emptyMap()
     /** The wall this phone is paired with; a unit row on it needs no relay. */
     private var selfUnit: String = ""
+    /**
+     * The selected projector's own settings tree, by unit (CH2): its values, and only the rows its cameras can
+     * serve. The paired wall's tree showed its own values for every projector picked in the selector.
+     */
+    private val wallTrees = HashMap<String, JSONArray>()
+    private var fetchingWall: String? = null
     /** Sections whose "More" rows are unfolded (owner 2026-11-27: Picture was a long scroll). */
     private val unfolded = HashSet<String>()
 
@@ -110,6 +116,7 @@ class SettingsTab(private val act: MainActivity, private val store: Store) : Tab
         units = walls(room)
         unitNames = names(room)
         selfUnit = room?.str("unit").orEmpty()
+        wallTrees.clear() // a change was saved, or the screen came back: read the selected wall again too
         fetching = true
         Net.getCode("/api/settings") { code, s ->
             fetching = false
@@ -232,9 +239,27 @@ class SettingsTab(private val act: MainActivity, private val store: Store) : Tab
     }
 
     private fun renderCategory(t: JSONArray, id: String) {
-        val c = (0 until t.length()).mapNotNull { t.optJSONObject(it) }.firstOrNull { it.str("id") == id } ?: run { goRoot(); return }
+        val paired = (0 until t.length()).mapNotNull { t.optJSONObject(it) }.firstOrNull { it.str("id") == id } ?: run { goRoot(); return }
         // The sticky selector: every unit-scope row in this category acts on this wall.
-        if (hasUnitRows(c)) body.addView(wallSelector(), K.margins(K.lp(), act, t = 10f))
+        val perWall = hasUnitRows(paired) || paired.has("missing")
+        if (perWall) body.addView(wallSelector(), K.margins(K.lp(), act, t = 10f))
+        // The selected projector's own tree: its values and its rows (CH2).
+        val sel = units[wall]
+        val own = if (!perWall || sel == null || sel == selfUnit) t else wallTrees[sel] ?: run {
+            fetchWall(sel, t)
+            body.addView(K.skeleton(act, 120f), K.margins(K.lp(h = T.dp(act, 120f)), act, t = 14f))
+            return
+        }
+        val c = (0 until own.length()).mapNotNull { own.optJSONObject(it) }.firstOrNull { it.str("id") == id }
+        if (c == null) {
+            body.addView(K.text(act, "Nothing to set here on ${unitNames[wall].orEmpty().ifEmpty { "this projector" }}.", T.BODY, T.TEXT2),
+                K.margins(K.lp(), act, t = 16f, l = 4f))
+            return
+        }
+        // Rows this projector's cameras can't serve are left out by the wall; it says why in one line (owner 2026-12-10).
+        c.str("note").takeIf { it.isNotEmpty() && it != "null" }?.let {
+            body.addView(K.text(act, it, T.BODY, T.TEXT2), K.margins(K.lp(), act, t = 16f, l = 4f, r = 4f))
+        }
         if (id == "projectors") {
             val indicator = io.github.bogdanr.polyorama.remote.ui.StorageIndicator(act)
             body.addView(indicator, K.margins(K.lp(), act, t = 12f))
@@ -469,10 +494,27 @@ class SettingsTab(private val act: MainActivity, private val store: Store) : Tab
             }
         }
         if (note.isNotEmpty()) c.addView(K.text(act, note, T.CAPTION, T.TEXT2), K.margins(K.lp(), act, t = 8f))
-        return c
+        return offWhy(r, c)
     }
 
-    private fun toolRow(r: JSONObject): View {
+    /**
+     * Switched off for now (the Kinect is off: CH2): the row is greyed and can't be changed, and why is said in
+     * full white under it, not by the shade alone (design system: grey is the exception).
+     */
+    private fun offWhy(r: JSONObject, v: View): View {
+        val why = r.str("off_why").takeIf { it.isNotEmpty() && it != "null" } ?: return v
+        fun lock(x: View) { x.isEnabled = false; x.isClickable = false; if (x is android.view.ViewGroup) for (i in 0 until x.childCount) lock(x.getChildAt(i)) }
+        lock(v)
+        v.alpha = 0.4f
+        return K.col(act).apply {
+            addView(v)
+            addView(K.text(act, why, T.CAPTION, T.TEXT), K.margins(K.lp(), act, l = 16f, b = 12f))
+        }
+    }
+
+    private fun toolRow(r: JSONObject): View = offWhy(r, toolRowView(r))
+
+    private fun toolRowView(r: JSONObject): View {
         val id = r.str("id")
         val action = r.str("action")
         val onWall = r.optBoolean("unit", false)
@@ -495,7 +537,7 @@ class SettingsTab(private val act: MainActivity, private val store: Store) : Tab
                 } ?: act.say("This projector isn't in the room", alert = true)
                 action == "screen:calibrate" || action == "screen:camera" -> units[wall]?.let { u ->
                     val k = KinectScreen(act, u, unitNames[wall].orEmpty().ifEmpty { "Wall ${wall + 1}" }, T.wall(wall))
-                    if (action == "screen:camera") k.camera() else k.calibrate()
+                    if (action == "screen:camera") k.camera(camsOf(u)) else k.calibrate()
                 } ?: act.say("This projector isn't in the room", alert = true)
                 action == "screen:logs" -> showInfo("Logs", "/api/log")
                 action == "screen:status" -> showInfo("Status", "/api/status")
@@ -552,6 +594,25 @@ class SettingsTab(private val act: MainActivity, private val store: Store) : Tab
             for (j in 0 until rows.length()) rows.optJSONObject(j)?.let { out += it }
         }
         return out
+    }
+
+    /** Reads [unit]'s own settings through the paired wall; a wall that doesn't answer falls back to [fallback] (as before). */
+    private fun fetchWall(unit: String, fallback: JSONArray) {
+        if (fetchingWall == unit) return
+        fetchingWall = unit
+        Net.get(Net.relay(unit, "/api/settings")) { s ->
+            fetchingWall = null
+            wallTrees[unit] = s?.optJSONArray("tree") ?: fallback
+            if (open.isNotEmpty() && units[wall] == unit) render()
+        }
+    }
+
+    /** A projector's cameras from the room (`cams`, CH1); empty for a wall on an older build. */
+    private fun camsOf(unit: String): Set<String> {
+        val a = RoomModel.room?.optJSONArray("units") ?: return emptySet()
+        val u = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.firstOrNull { it.str("unit") == unit } ?: return emptySet()
+        val c = u.optJSONArray("cams") ?: return emptySet()
+        return (0 until c.length()).map { c.optString(it) }.toSet()
     }
 
     private fun hasUnitRows(c: JSONObject) = rowsOf(c).any { it.str("scope") == "unit" }

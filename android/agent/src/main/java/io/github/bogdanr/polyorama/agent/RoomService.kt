@@ -440,6 +440,8 @@ class RoomService(private val svc: AgentService) {
         val manual = Warp.keystoneTarget(g, g.room.mapping, svc.store.unitId, keystone().ifEmpty { null })
         tilt()
         runCatching { sidesVertical() } // warm for Auto align (memoised: free while the tilt holds)
+        // The built-in camera after a move (CH7, off by default): focus and the sideways angle, once it rests.
+        io.github.bogdanr.polyorama.agent.camkey.AfterMove.tick(svc, tiltNow)
         if (!aligning && manual != null && setAsideIfReaimed(room, g, manual)) return // next tick: the room without it
         // Faces the owner placed (boxes) keep their spot: squared only while they all stay inside the picture.
         val target = if (!aligning) manual ?: autoTarget()?.takeIf { Warp.mayBeSquared(g, g.room.mapping, svc.store.unitId, it, keystone().ifEmpty { null }) }

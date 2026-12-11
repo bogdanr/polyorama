@@ -9,28 +9,45 @@ import io.github.bogdanr.polyorama.agent.photos.ImmichService.Out
 import io.github.bogdanr.polyorama.core.learn.Answer
 import io.github.bogdanr.polyorama.core.learn.Child
 import io.github.bogdanr.polyorama.core.learn.Composer
-import io.github.bogdanr.polyorama.core.learn.MathSkill
+import io.github.bogdanr.polyorama.core.learn.Guest
+import io.github.bogdanr.polyorama.core.learn.Pack
 import io.github.bogdanr.polyorama.core.learn.Progress
 import io.github.bogdanr.polyorama.core.learn.Rec
+import io.github.bogdanr.polyorama.core.learn.Release
+import io.github.bogdanr.polyorama.core.learn.Releases
+import io.github.bogdanr.polyorama.core.learn.Skills
 import java.time.LocalDate
 import java.util.Locale
 import kotlin.random.Random
 
 /**
- * Învățăm (plan learn-v1) on this unit: the children's profiles (cluster doc, every wall knows them),
- * this unit's answer log ([LearnLog]), the wall's sessions, and the parent pages' HTTP API.
- *
- * Until the adult acceptance (plan §1.5) there is no menu card: the wall opens from the parent page.
+ * Învățăm (plan learn-v1, learn-v2) on this unit: the children's profiles (cluster doc, every wall knows
+ * them), what is released to them ([Releases], cluster doc), this unit's answer log ([LearnLog]), the
+ * wall's voice ([LearnVoice]), the wall's sessions, and the parent pages' HTTP API.
  *
  * HTTP ([handle], routed from the ApiServer):
  *
- *   GET  /api/learn                    children (profile, today, skills, the next rounds, 14 days) and the wall
- *   POST /api/learn/child?[id=]&name=&grade=&accent=[&daily=&cap=]   add (no id) or change a child
+ *   GET  /api/learn                    children (profile, today, skills, the next rounds, 14 days), packs, voice, the wall
+ *   POST /api/learn/child?[id=]&name=&grade=&accent=[&daily=&cap=&preview=0|1]   add (no id) or change a child;
+ *                                      preview=1: the adult test profile, which sees what is not released yet
  *   POST /api/learn/forget?id=         drop a child's profile (their answers stay in the log)
- *   POST /api/learn/open[?child=]      open Învățăm on this wall, for that child if given
+ *   POST /api/learn/open[?child=][&skill=]   open Învățăm on this wall, for that child if given; skill= (a test
+ *                                      profile only): straight into a round of that skill, to try something new
+ *   POST /api/learn/release?pack=voice|read|problems|typing&state=released|preview   release a pack to the children, or take it back
+ *   POST /api/learn/say?text=          the wall's voice reads a line (an adult checking fono from here)
+ *   POST /api/learn/typing/open[?who=][&game=]   Tastez on this wall (plan typing-v1), for that child or guest if given;
+ *                                      game= (a test profile only): straight into that game
+ *   POST /api/learn/guest/forget?id=   drop a Tastez guest (their runs stay in the log)
  */
 class LearnService(private val svc: AgentService) {
     val log: LearnLog by lazy { LearnLog(svc.filesDir, svc.store.unitId) }
+    val voice: LearnVoice by lazy { LearnVoice(svc) }
+
+    /** What is released to the children (plan v1 §1.5): the cluster key, every wall alike. */
+    fun releases(): Releases = Releases.decode(svc.store.doc.get(Releases.KEY))
+
+    /** What [c] sees: released packs, or everything for the adult preview profile. */
+    fun sees(c: Child?): (Pack) -> Boolean { val r = releases(); return { p -> r.sees(c, p) } }
 
     /** What the wall shows now, for the parent page. */
     class Wall(val open: Boolean = false, val child: String? = null, val screen: String = "")
@@ -42,7 +59,11 @@ class LearnService(private val svc: AgentService) {
     private fun err(code: Int, msg: String) = Out(code, Json.of("error" to msg))
 
     fun start() {
-        svc.store.onChange { es -> if (es.any { it.key.startsWith(Child.KEY) }) publish() }
+        svc.store.onChange { es ->
+            if (es.any { it.key.startsWith(Child.KEY) || it.key.startsWith(Guest.KEY) || it.key == Releases.KEY }) publish()
+            // Tastez's menu card shows once its pack is released (plan typing-v1).
+            if (es.any { it.key == Releases.KEY }) runCatching { svc.cluster.relayout() }
+        }
         // Replay the log now, off the main thread, so the wall never waits for it.
         Thread({ try { log } catch (e: Exception) { AgentLog.add("learn: log not read (${e.message})") } }, "learn-log").start()
     }
@@ -64,6 +85,41 @@ class LearnService(private val svc: AgentService) {
         val now = System.currentTimeMillis()
         save(c.withStature(now, cm), "learn height")
         log.add { Rec.Height(it, now, id, cm) }
+    }
+
+    // ---- Tastez's guests (plan typing-v1) -----------------------------------------------------------
+
+    /** The guests the wall remembers, the most recent first (one not seen for a year is forgotten). */
+    fun guests(): List<Guest> {
+        val now = System.currentTimeMillis()
+        return svc.store.doc.live(Guest.KEY).mapNotNull { Guest.decode(it.key.removePrefix(Guest.KEY), it.value) }
+            .filter { !Guest.stale(it, now) }.sortedByDescending { it.lastMs }
+    }
+
+    fun guest(id: String?): Guest? = id?.let { Guest.decode(it, svc.store.doc.get(Guest.key(it))) }
+
+    /** A guest who typed their name on the wall. */
+    fun newGuest(name: String): Guest? {
+        val n = Child.cleanName(name) ?: return null
+        val now = System.currentTimeMillis()
+        val used = guests().take(Guest.SHOWN).map { it.accent }.toSet()
+        val g = Guest(newId(), n, (0..5).firstOrNull { it !in used } ?: guests().size % 6, now)
+        svc.store.put(Guest.key(g.id), g.encode(), "learn new guest")
+        AgentLog.add("learn: a new Tastez guest")
+        return g
+    }
+
+    /** A guest came back: their visit is remembered (once a day at most: the doc is replicated). */
+    fun guestSeen(id: String) {
+        val g = guest(id) ?: return
+        val now = System.currentTimeMillis()
+        if (now - g.lastMs > 12 * 3_600_000L) svc.store.put(Guest.key(id), g.copy(lastMs = now).encode(), "learn guest back")
+    }
+
+    /** A Tastez run done (never free writing: that is not logged). */
+    fun typed(t: io.github.bogdanr.polyorama.core.learn.typing.Typed) {
+        log.add { Rec.Typed(it, t) }
+        publish()
     }
 
     // ---- Sessions (the wall) ------------------------------------------------------------------------
@@ -110,11 +166,45 @@ class LearnService(private val svc: AgentService) {
                 }
                 method == "POST" && path == "/api/learn/open" -> {
                     val id = q["child"]?.takeIf { it.isNotEmpty() }
-                    if (id != null && child(id) == null) return err(404, "no such child")
+                    val c = id?.let { child(it) ?: return err(404, "no such child") }
                     if (children().isEmpty()) return err(409, "add a child first")
-                    svc.catalog.openLearn(id)
+                    // A round of one skill straight away: only for the adult test profile (the children follow the sky).
+                    val skill = q["skill"]?.takeIf { it.isNotEmpty() }
+                    if (skill != null && (c?.preview != true || Skills.of(skill) == null)) return err(400, "skill= is for a test profile and a known skill")
+                    svc.catalog.openLearn(id, skill)
                     AgentLog.add("learn: open by $caller")
                     ok(Json.obj("ok" to true))
+                }
+                method == "POST" && path == "/api/learn/typing/open" -> {
+                    val who = q["who"]?.takeIf { it.isNotEmpty() }
+                    val c = who?.let { child(it) }
+                    if (who != null && c == null && guest(who) == null) return err(404, "no such child or guest")
+                    // The children are learners, never testers (plan v1 §1.5): Tastez only once released to them.
+                    if (c != null && !releases().sees(c, Pack.TYPING)) return err(409, "Tastez is still in test: release it first, or use a test profile")
+                    val game = q["game"]?.takeIf { it.isNotEmpty() }
+                    if (game != null && (c?.preview != true || io.github.bogdanr.polyorama.core.learn.typing.Game.of(game) == null))
+                        return err(400, "game= is for a test profile and a known game")
+                    svc.catalog.openTyping(who, game)
+                    AgentLog.add("learn: typing open by $caller")
+                    ok(Json.obj("ok" to true))
+                }
+                method == "POST" && path == "/api/learn/guest/forget" -> {
+                    val g = guest(q["id"]) ?: return err(404, "no such guest")
+                    svc.store.put(Guest.key(g.id), null, "learn forget guest by $caller")
+                    ok(overview())
+                }
+                method == "POST" && path == "/api/learn/release" -> {
+                    val p = Pack.of(q["pack"])?.takeIf { it.changeable } ?: return err(400, "pack=voice|read|problems|typing")
+                    val r = Release.of(q["state"]) ?: return err(400, "state=released|preview")
+                    svc.store.put(Releases.KEY, releases().with(p, r).encode(), "learn ${p.id} ${r.id} by $caller")
+                    AgentLog.add("learn: ${p.id} -> ${r.id} by $caller")
+                    ok(overview())
+                }
+                method == "POST" && path == "/api/learn/say" -> {
+                    val text = q["text"]?.trim()?.take(400)?.takeIf { it.isNotEmpty() } ?: return err(400, "text=")
+                    voice.say(text, LearnVoice.LONG_WAIT_MS)
+                    AgentLog.add("learn: voice check by $caller")
+                    ok(Json.obj("ok" to true, "voice" to voice.status()))
                 }
                 else -> err(404, "unknown learn call")
             }
@@ -131,8 +221,9 @@ class LearnService(private val svc: AgentService) {
         val accent = (q["accent"]?.toIntOrNull() ?: old?.accent ?: nextAccent()).coerceIn(0, 5)
         val daily = (q["daily"]?.toIntOrNull() ?: old?.dailyMin ?: Child.DAILY_MIN).coerceIn(5, 120)
         val cap = (q["cap"]?.toIntOrNull() ?: old?.capMin ?: Child.CAP_MIN).coerceIn(daily, 180)
+        val preview = q["preview"]?.let { it == "1" || it == "true" } ?: old?.preview ?: false
         val c = (old ?: Child(newId(), name, grade, accent))
-            .copy(name = name, grade = grade, accent = accent, dailyMin = daily, capMin = cap)
+            .copy(name = name, grade = grade, accent = accent, dailyMin = daily, capMin = cap, preview = preview)
         save(c, if (old == null) "learn add child by $caller" else "learn change child by $caller")
         return ok(overview())
     }
@@ -141,7 +232,7 @@ class LearnService(private val svc: AgentService) {
         val abc = "abcdefghijkmnpqrstuvwxyz23456789"
         while (true) {
             val id = String(CharArray(8) { abc[Random.nextInt(abc.length)] })
-            if (svc.store.doc.get(Child.key(id)) == null) return id
+            if (svc.store.doc.get(Child.key(id)) == null && svc.store.doc.get(Guest.key(id)) == null) return id
         }
     }
 
@@ -151,19 +242,30 @@ class LearnService(private val svc: AgentService) {
     fun overview(): Json.Obj {
         val now = System.currentTimeMillis()
         val kids = children()
-        val list = log.read { p -> kids.map { childJson(it, p, now) } }
+        val rel = releases()
+        val gs = guests()
+        val (list, guestList) = log.read { p ->
+            kids.map { childJson(it, p, now, rel) } to gs.map { g ->
+                Json.obj("id" to g.id, "name" to g.name, "accent" to g.accent, "since" to g.createdMs, "last" to g.lastMs,
+                    "typing" to typingJson(p, g.id, null, guest = true, now))
+            }
+        }
         val w = wall
         return Json.obj(
             "children" to list,
+            "guests" to guestList,
+            "packs" to Pack.entries.filter { it.changeable }.map { Json.obj("id" to it.id, "state" to rel.state(it).id) },
+            "voice" to voice.status(),
             "wall" to Json.obj("open" to w.open, "child" to w.child, "screen" to w.screen),
             "accents" to (0..5).map { "#%06X".format(Locale.US, Design.accent(it) and 0xFFFFFF) },
         )
     }
 
-    private fun childJson(c: Child, p: Progress, now: Long): Json.Obj {
+    private fun childJson(c: Child, p: Progress, now: Long, rel: Releases): Json.Obj {
         val kid = p.kids[c.id]
         val today = p.dayOf(now)
-        val skills = MathSkill.path(c.grade).map { s ->
+        val sees: (Pack) -> Boolean = { rel.sees(c, it) }
+        val skills = Skills.stars(c.grade, sees).map { s ->
             val st = kid?.skill(s.id)
             val state = when {
                 st == null || st.firstTotal == 0 -> "new"
@@ -172,7 +274,7 @@ class LearnService(private val svc: AgentService) {
                 else -> "learning"
             }
             Json.obj(
-                "id" to s.id, "title" to s.title, "format" to s.format.id, "state" to state,
+                "id" to s.id, "title" to s.title, "format" to s.format.id, "track" to s.track.id, "pack" to s.pack.id, "state" to state,
                 "answers" to (st?.firstTotal ?: 0), "right" to (st?.firstRight ?: 0),
                 "recent" to st?.recentAccuracy()?.takeIf { !it.isNaN() },
                 // Facts: fast yet? (null = no speed goal). Drumul: the typical miss, share of the line.
@@ -194,9 +296,36 @@ class LearnService(private val svc: AgentService) {
             "id" to c.id, "name" to c.name, "grade" to c.grade, "accent" to c.accent,
             "daily" to c.dailyMin, "cap" to c.capMin, "preview" to c.preview, "heights" to c.stature.size,
             "today" to Json.obj("minutes" to ((t?.activeMs ?: 0L) / 60_000), "rounds" to (t?.rounds ?: 0), "points" to (t?.points ?: 0)),
-            "next" to Composer.suggest(kid, c.grade, today).map { it.id },
+            "next" to Composer.suggest(kid, c.grade, today, sees).map { it.id },
             "skills" to skills,
             "days" to days,
+            "typing" to if (sees(Pack.TYPING)) typingJson(p, c.id, c.grade, guest = false, now) else null,
+        )
+    }
+
+    /** Tastez for one person (plan typing-v1): the keys open and their state, the last 14 days, the race bests. */
+    private fun typingJson(p: Progress, id: String, grade: Int?, guest: Boolean, now: Long): Json.Obj {
+        val st = p.kids[id]?.typing ?: io.github.bogdanr.polyorama.core.learn.typing.TypingState()
+        val target = io.github.bogdanr.polyorama.core.learn.typing.Ladder.targetMs(grade)
+        val order = io.github.bogdanr.polyorama.core.learn.typing.Ladder.ORDER
+        val today = p.dayOf(now)
+        return Json.obj(
+            "known" to st.known, "of" to order.length, "placed" to st.placed, "runs" to st.runs,
+            "target_cpm" to 60_000 / target,
+            "next" to io.github.bogdanr.polyorama.core.learn.typing.TypingCoach.suggest(st, guest).firstOrNull()?.id,
+            "keys" to order.map { k ->
+                val s = st.keys[k]
+                Json.obj("key" to k.toString(), "state" to st.state(k), "presses" to (s?.hits ?: 0),
+                    "accuracy" to s?.acc?.takeIf { !it.isNaN() }, "ms" to s?.ms?.takeIf { !it.isNaN() }?.toLong())
+            },
+            "days" to (13 downTo 0).map { back ->
+                val d = st.days[today - back]
+                Json.obj("day" to LocalDate.ofEpochDay(today - back).toString(), "runs" to (d?.runs ?: 0), "chars" to (d?.chars ?: 0),
+                    "best_cpm" to (d?.bestCpm ?: 0.0).toLong(),
+                    "accuracy" to d?.takeIf { it.chars > 0 }?.let { it.chars.toDouble() / (it.chars + it.slips) })
+            },
+            "best_cpm" to st.days.values.maxOfOrNull { it.bestCpm }?.toLong(),
+            "races" to st.best.map { (k, b) -> Json.obj("id" to k, "cpm" to b.cpm.toLong(), "accuracy" to b.accuracy) },
         )
     }
 

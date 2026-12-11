@@ -1236,6 +1236,11 @@ class HomeActivity : Activity(), Cluster.Listener {
      */
     private val btWall: (io.github.bogdanr.polyorama.agent.bluetooth.Bt.Dev, String) -> Unit = { d, what ->
         val (text, ms) = when {
+            // A keyboard's pairing code (keyboard plan KB1): typed on the keyboard, then Enter. Android's own
+            // prompt is a notification the walls never show, so this card is the only place it is seen.
+            what.startsWith("code:") -> btCode(d.name, what.removePrefix("code:")) to 90_000L
+            what == "paired" && d.kind == io.github.bogdanr.polyorama.core.bluetooth.BtKind.KEYBOARD ->
+                getString(R.string.bt_wall_paired_key, d.name) to 12_000L
             what == "bonding" -> getString(R.string.bt_wall_pairing, d.name) to 45_000L
             what == "connecting" -> getString(R.string.bt_wall_connecting, d.name) to 20_000L
             what == "connected" || what == "up" -> getString(R.string.bt_wall_connected, d.name) to 4_000L
@@ -1249,7 +1254,20 @@ class HomeActivity : Activity(), Cluster.Listener {
 
     private var btDialog: Dialog? = null
 
-    private fun btCard(text: String, ms: Long) {
+    /** "Type 482913 on K380, then Enter", the digits twice the size and spaced, so they read from the sofa. */
+    private fun btCode(name: String, code: String): CharSequence {
+        val spaced = code.toCharArray().joinToString("\u2009")
+        val text = getString(R.string.bt_wall_code, name, spaced)
+        val at = text.indexOf(spaced)
+        return android.text.SpannableString(text).apply {
+            if (at >= 0) {
+                setSpan(android.text.style.RelativeSizeSpan(2f), at, at + spaced.length, 0)
+                setSpan(android.text.style.StyleSpan(Typeface.BOLD), at, at + spaced.length, 0)
+            }
+        }
+    }
+
+    private fun btCard(text: CharSequence, ms: Long) {
         hideBtCard()
         val v = TextView(this).apply {
             this.text = text

@@ -7,6 +7,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import io.github.bogdanr.polyorama.agent.launcher.CardLook
 import io.github.bogdanr.polyorama.agent.launcher.Design
+import io.github.bogdanr.polyorama.core.learn.Figure
 import io.github.bogdanr.polyorama.core.learn.Round
 
 /**
@@ -33,6 +34,14 @@ class WallKit {
     val hint = text(Design.BODY, Design.DIM, "sans-serif-light")
     val small = text(Design.LABEL, Design.DIM, "sans-serif-light")
     private val onCard = text(CARD_TEXT, Design.TEXT, "sans-serif-thin")
+    /** Words for the young reader: light, never thin (plan v1 §1.2: sans-serif-light ≥ 96 px). */
+    val reading = text(WORD, Design.TEXT, "sans-serif-light")
+    /** A picture (an emoji): drawn in its own colours by the system's emoji font. */
+    val picture = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = PICTURE; textAlign = Paint.Align.CENTER }
+    /** A word problem's text: left-aligned, wrapped. */
+    val para = text(Design.LABEL, Design.TEXT, "sans-serif-light", Paint.Align.LEFT)
+    private val mark = text(Design.LABEL, Design.TEXT, "sans-serif-light")
+    private val markLeft = text(Design.LABEL, Design.TEXT, "sans-serif-light", Paint.Align.LEFT)
     val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val r = RectF()
@@ -43,8 +52,8 @@ class WallKit {
      * [rest] while the card is at rest.
      * No offscreen layer (they cost too much on the Mali-G31): screens fade with [veil].
      */
-    fun card(c: Canvas, cx: Float, cy: Float, accent: Int, p: Float, text: String, lift: Float = 0f, dim: Boolean = false, rest: Int = Design.TEXT) {
-        val half = Design.CARD / 2 * (REST + (1 - REST) * p)
+    fun card(c: Canvas, cx: Float, cy: Float, accent: Int, p: Float, text: String, lift: Float = 0f, dim: Boolean = false, rest: Int = Design.TEXT, size: Float = Design.CARD) {
+        val half = size / 2 * (REST + (1 - REST) * p)
         val y = cy - lift
         r.set(cx - half, y - half, cx + half, y + half)
         if (dim) {
@@ -55,12 +64,87 @@ class WallKit {
             look.draw(c, r, accent, p)
         }
         if (text.isNotEmpty()) {
+            if (isPicture(text)) {
+                // A picture card: the emoji, a little smaller than the card; dimmed by a veil, not a colour.
+                picture.textSize = half * 1.1f
+                picture.alpha = if (dim) 90 else 255
+                c.drawText(text, cx, y - (picture.descent() + picture.ascent()) / 2, picture)
+                picture.alpha = 255
+                return
+            }
             onCard.color = when {
                 dim -> Design.DIM
                 else -> Design.mix(rest, CardLook.ON_LIT, p)
             }
-            fit(onCard, text, CARD_TEXT, r.width() - 28f)
+            val big = CARD_TEXT * size / Design.CARD
+            fit(onCard, text, big, r.width() - 28f)
             c.drawText(text, cx, y - (onCard.descent() + onCard.ascent()) / 2, onCard)
+        }
+    }
+
+    /**
+     * A word for the young reader centred at [x] with its baseline at [y]: its [parts] (syllables) in turn
+     * white and [accent] when [cue] (the syllable cue, plan v1 §1.2; white and a colour, never grey: grey
+     * reads muddy on our projectors), else all white. [alpha] fades it.
+     */
+    fun word(c: Canvas, parts: List<String>, x: Float, y: Float, accent: Int, cue: Boolean, size: Float = WORD, alpha: Float = 1f) {
+        val whole = parts.joinToString("")
+        fit(reading, whole, size, Design.W - 2 * Design.SAFE)
+        reading.textAlign = Paint.Align.LEFT
+        var at = x - reading.measureText(whole) / 2
+        for ((i, s) in parts.withIndex()) {
+            reading.color = Design.withAlpha(if (cue && i % 2 == 1) accent else Design.TEXT, alpha)
+            c.drawText(s, at, y, reading)
+            at += reading.measureText(s)
+        }
+        reading.textAlign = Paint.Align.CENTER
+        reading.textSize = WORD
+    }
+
+    /** Is [s] a picture (an emoji) rather than words or numbers? */
+    fun isPicture(s: String): Boolean = s.isNotEmpty() && s.none { it.isLetterOrDigit() }
+
+    /** Can this wall's font draw picture [s]? (A firmware with an old emoji font lacks the newer ones.) */
+    fun canDraw(s: String): Boolean = try { picture.hasGlyph(s) } catch (e: Exception) { false }
+
+    /** [s] in lines of at most [maxW] in [p] (words never split). */
+    fun wrap(p: Paint, s: String, maxW: Float): List<String> {
+        val out = ArrayList<String>()
+        var cur = ""
+        for (w in s.split(' ')) {
+            val next = if (cur.isEmpty()) w else "$cur $w"
+            if (cur.isNotEmpty() && p.measureText(next) > maxW) { out += cur; cur = w } else cur = next
+        }
+        if (cur.isNotEmpty()) out += cur
+        return out
+    }
+
+    /** A word problem's figure ([Figure]): its marks in the design tokens, the child's [accent] for what they found. */
+    fun figure(c: Canvas, marks: List<Figure.Mark>, accent: Int, alpha: Float = 1f) {
+        fun ink(i: Figure.Ink) = Design.withAlpha(when (i) {
+            Figure.Ink.TEXT -> Design.TEXT
+            Figure.Ink.DIM -> Design.DIM
+            Figure.Ink.FAINT -> Design.FAINT
+            Figure.Ink.ACCENT -> accent
+        }, alpha)
+        for (m in marks) when (m) {
+            is Figure.Mark.Bar -> {
+                line.strokeWidth = Design.STROKE
+                line.color = ink(m.ink)
+                r.set(m.l + 2f, m.t, m.r - 2f, m.b)
+                c.drawRoundRect(r, 10f, 10f, line)
+            }
+            is Figure.Mark.Rule -> {
+                line.strokeWidth = 3f
+                line.color = ink(m.ink)
+                c.drawLine(m.x0, m.y0, m.x1, m.y1, line)
+            }
+            is Figure.Mark.Label -> {
+                val p = if (m.align == Figure.Align.LEFT) markLeft else mark
+                p.textSize = m.size
+                p.color = ink(m.ink)
+                c.drawText(m.text, m.x, m.y, p)
+            }
         }
     }
 
@@ -161,6 +245,9 @@ class WallKit {
         /** Questions: thin numbers, large but kept in the top band (the mockups' 96 px). */
         const val QUESTION = 96f
         const val CARD_TEXT = 80f
+        /** A word to read (plan v1 §1.2: ≥ 96 px, light). */
+        const val WORD = 104f
+        const val PICTURE = 96f
         /** A card at rest is this share of a focused one (the mockups' 0.85). */
         const val REST = 0.85f
         /** The focused item's name: the launcher's 44 px. */

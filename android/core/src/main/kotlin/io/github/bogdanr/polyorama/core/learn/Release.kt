@@ -1,0 +1,55 @@
+package io.github.bogdanr.polyorama.core.learn
+
+import java.net.URLDecoder
+import java.net.URLEncoder
+
+/**
+ * The release gate (plan learn-v1 §1.5; learn-v2): the children are learners, never testers. Every
+ * content set ([Pack]) is in preview until the owner has tried it on the wall with the adult preview
+ * profile ([Child.preview]) and released it from the parent page. Children see released packs only.
+ */
+enum class Release(val id: String) {
+    PREVIEW("preview"), RELEASED("released");
+
+    companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } }
+}
+
+/** What can be released one by one. Maths (L0) passed its acceptance and is released; the rest starts in preview. */
+enum class Pack(val id: String, val default: Release, val changeable: Boolean = true) {
+    MATH("math", Release.RELEASED, changeable = false),
+    /** The wall speaks (fono): instructions, "Uite cum", the end of a round. */
+    VOICE("voice", Release.PREVIEW),
+    /** Reading for the young reader: Citesc and Silabe magnet. */
+    READ("read", Release.PREVIEW),
+    /** Word problems (Masa): metoda figurativă, mersul invers. */
+    PROBLEMS("problems", Release.PREVIEW),
+    /** Tastez (plan typing-v1): touch typing on a keyboard; its menu card appears once released. */
+    TYPING("typing", Release.PREVIEW);
+
+    companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } }
+}
+
+/** The states of the packs, as kept in the cluster key [KEY] (`voice=released&read=preview`). */
+class Releases(private val states: Map<Pack, Release> = emptyMap()) {
+    fun state(p: Pack): Release = if (p.changeable) states[p] ?: p.default else p.default
+
+    /** Does [child] see [p]? The adult preview profile sees everything; nobody (no child yet) sees only what is released. */
+    fun sees(child: Child?, p: Pack): Boolean = state(p) == Release.RELEASED || child?.preview == true
+
+    fun with(p: Pack, r: Release): Releases = Releases(states + (p to r))
+
+    fun encode(): String = Pack.entries.filter { it.changeable }
+        .joinToString("&") { "${it.id}=${URLEncoder.encode(state(it).id, "UTF-8")}" }
+
+    companion object {
+        const val KEY = "learn.release"
+
+        fun decode(s: String?): Releases = Releases(
+            s.orEmpty().split('&').mapNotNull { kv ->
+                val p = Pack.of(kv.substringBefore('=')) ?: return@mapNotNull null
+                val r = Release.of(runCatching { URLDecoder.decode(kv.substringAfter('=', ""), "UTF-8") }.getOrNull()) ?: return@mapNotNull null
+                p to r
+            }.toMap(),
+        )
+    }
+}

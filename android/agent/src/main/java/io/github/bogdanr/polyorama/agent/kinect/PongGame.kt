@@ -92,24 +92,24 @@ class PongGame(private val svc: AgentService) {
     fun hasCamera() = svc.cluster.kinectSource()
 
     /**
-     * Another member has a camera (plan v4 4.4): the Pong card stays lit on walls without one.
-     * Checked once a minute (one GET per member); the menu is rebuilt when it changes.
+     * Another member of the room has a Kinect (plan v4 4.4): the Pong card stays lit on walls without one.
+     * Read from the members' entries ([io.github.bogdanr.polyorama.core.cluster.Member.cams], CH5), when they
+     * change: no polling (it asked every member once a minute); the menu is rebuilt when it changes.
      */
     @Volatile var elsewhere = false; private set
 
     init {
         thread(name = "pong-elsewhere", isDaemon = true) {
             SystemClock.sleep(20_000)
-            while (true) {
-                val e = !hasCamera() && svc.store.others().filter { it.room == svc.room.myRoom() }.any { m ->
-                    val addr = svc.store.addrOf(m.unitId) ?: return@any false
-                    val r = Peers.request(addr, "GET", "/api/games/pong", timeoutMs = 1500)
-                    r.ok && r.text.replace(" ", "").contains("\"here\":true")
-                }
-                if (e != elsewhere) { elsewhere = e; svc.cluster.relayout() }
-                SystemClock.sleep(60_000)
-            }
+            svc.store.onChange { es -> if (es.any { it.key.startsWith(io.github.bogdanr.polyorama.core.cluster.Keys.MEMBER) }) recheck() }
+            recheck()
         }
+    }
+
+    private fun recheck() {
+        val room = svc.room.myRoom()
+        val e = !hasCamera() && svc.store.others().any { it.room == room && io.github.bogdanr.polyorama.core.cluster.Cams.KINECT in it.cams }
+        if (e != elsewhere) { elsewhere = e; svc.cluster.relayout() }
     }
 
     /**

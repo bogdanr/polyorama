@@ -68,6 +68,9 @@ class PinPad(
             setGravity(Gravity.CENTER)
             setLayout(WRAP_CONTENT, WRAP_CONTENT)
         }
+        // A keyboard's 1-9 type the PIN here instead of picking a wall (keyboard plan KB4).
+        d.setOnDismissListener { io.github.bogdanr.polyorama.agent.gamepad.PadKeys.digitsTaken = false }
+        io.github.bogdanr.polyorama.agent.gamepad.PadKeys.digitsTaken = true
         d.show()
         five?.requestFocus()
         render()

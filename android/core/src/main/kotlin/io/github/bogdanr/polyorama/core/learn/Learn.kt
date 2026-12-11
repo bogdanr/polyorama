@@ -27,7 +27,9 @@ enum class Attempt(val code: Char) {
     /** Asked again right after "Uite cum": logged, never counted. */
     AGAIN('a'),
     /** A missed item back a few items later: counts for the ratings, not for points or mastery. */
-    RETEST('r');
+    RETEST('r'),
+    /** A word problem the wall partly solved (backward fading, learn-v2): logged, never counted. */
+    GUIDED('g');
 
     companion object { fun of(c: Char) = entries.firstOrNull { it.code == c } }
 }
@@ -62,11 +64,43 @@ data class LineSpec(val lo: Int, val hi: Int, val target: Int) {
 }
 
 /**
+ * One step of an item answered in several picks (learn-v2): a syllable of Silabe magnet, an operation
+ * of a word problem. [ask] is its question ("" = none), [answer] the right card among [choices], [how]
+ * the worked way after a wrong pick ("48 − 12 = 36"), [said] what the voice reads for the question.
+ */
+data class Step(
+    val ask: String,
+    val answer: String,
+    val choices: List<String>,
+    val how: String = "",
+    val said: String = "",
+) {
+    /** The cards after [shift] rotations: each shift moves the right card ([Item.shown]). */
+    fun shown(shift: Int): List<String> = rotate(choices, shift)
+}
+
+/** [xs] rotated left [shift] times. */
+internal fun <T> rotate(xs: List<T>, shift: Int): List<T> {
+    val n = xs.size
+    if (n == 0) return xs
+    val s = ((shift % n) + n) % n
+    return List(n) { xs[(it + s) % n] }
+}
+
+/**
  * One question. [key] is canonical and stable ("add20:7+8", "line100:73"): the log, the item ratings
  * and the retests use it. [prompt] is what the wall shows, [solved] the same line answered (shown with
  * every outcome), [choices] the cards (Alege; the right one is [answer]), [how] the "Uite cum" line,
  * [beta] the item's starting difficulty on its skill's logit scale (0 = an average item of the skill).
  * Drumul questions carry their [line] instead of choices.
+ *
+ * Learn-v2 additions, all empty for maths:
+ * - [faces]: what a card shows instead of its text (Citesc: the word's picture);
+ * - [parts]: the prompt in pieces (a word's syllables: the syllable cue; Silabe magnet: its slots);
+ * - [gaps]: the [parts] the child fills, in order, one [steps] entry each (Silabe magnet);
+ * - [steps]: the picks of a multi-step item (Silabe magnet, word problems);
+ * - [picture]: shown with the question; [said]: what the voice reads for it ("" = nothing);
+ * - [problem]: a word problem's text and figure ([WordProblems]).
  */
 data class Item(
     val key: String,
@@ -78,14 +112,19 @@ data class Item(
     val beta: Double = 0.0,
     val line: LineSpec? = null,
     val solved: String = if (line != null) prompt else "$prompt = $answer",
+    val faces: Map<String, String> = emptyMap(),
+    val parts: List<String> = emptyList(),
+    val gaps: List<Int> = emptyList(),
+    val steps: List<Step> = emptyList(),
+    val picture: String = "",
+    val said: String = "",
+    val problem: Problem? = null,
 ) {
     /** The cards in the order shown after [shift] rotations ([Round.shift]): each shift moves the right card. */
-    fun shown(shift: Int): List<String> {
-        val n = choices.size
-        if (n == 0) return choices
-        val s = ((shift % n) + n) % n
-        return List(n) { choices[(it + s) % n] }
-    }
+    fun shown(shift: Int): List<String> = rotate(choices, shift)
+
+    /** What a card with [choice] on it shows: its picture, or the text itself. */
+    fun face(choice: String): String = faces[choice] ?: choice
 
     /** Is [given] (a card's text, or a Drumul number) right? */
     fun right(given: String): Boolean {

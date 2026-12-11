@@ -10,7 +10,9 @@ package io.github.bogdanr.polyorama.core.learn
  * - `E … activeMs rounds`: a session ended;
  * - `R … skill points steps done`: a round ended (done = 0: left before its end);
  * - `P … cm`: a confirmed height;
- * - `U … kind value`: a quiet UX signal (plan §1.5: `first_move` ms, `fix`, `switch`, `abandon`).
+ * - `U … kind value`: a quiet UX signal (plan §1.5: `first_move` ms, `fix`, `switch`, `abandon`);
+ * - `T … game text targetMs chars slips ms points units keys ghost`: a Tastez run ([Typed], plan typing-v1).
+ *   keys = `<hex code point>:<hits>:<misses>:<ms>:<timed>` joined by `,`; ghost = base-36 ms steps joined by `.`.
  *
  * Unknown types and broken lines decode to null and are skipped, so an older wall reads a newer log.
  * Fields never hold tabs or line breaks ([clean]).
@@ -37,6 +39,12 @@ sealed class Rec {
     data class Height(override val seq: Long, override val tMs: Long, override val child: String, val cm: Int) : Rec()
 
     data class Signal(override val seq: Long, override val tMs: Long, override val child: String, val kind: String, val value: Long) : Rec()
+
+    /** A Tastez run (plan typing-v1). */
+    data class Typed(override val seq: Long, val t: io.github.bogdanr.polyorama.core.learn.typing.Typed) : Rec() {
+        override val tMs get() = t.tMs
+        override val child get() = t.child
+    }
 }
 
 object LogCodec {
@@ -53,6 +61,11 @@ object LogCodec {
             is Rec.RoundEnd -> "R" to listOf(clean(r.skill), "${r.points}", "${r.steps}", if (r.done) "1" else "0")
             is Rec.Height -> "P" to listOf("${r.cm}")
             is Rec.Signal -> "U" to listOf(clean(r.kind), "${r.value}")
+            is Rec.Typed -> "T" to with(r.t) {
+                listOf(game.id, clean(text), "$targetMs", "$chars", "$slips", "$ms", "$points", "$units",
+                    keys.entries.sortedBy { it.key }.joinToString(",") { (c, s) -> "${c.code.toString(16)}:${s.hits}:${s.misses}:${s.ms}:${s.timed}" },
+                    ghostCode(ghost))
+            }
         }
         return (listOf(type) + head + rest).joinToString("\t")
     }
@@ -82,7 +95,52 @@ object LogCodec {
             )
             "P" -> if (f.size < 5) null else Rec.Height(seq, t, child, f[4].toIntOrNull() ?: return null)
             "U" -> if (f.size < 6) null else Rec.Signal(seq, t, child, f[4], f[5].toLongOrNull() ?: return null)
+            "T" -> typed(seq, t, child, f)
             else -> null
         }
+    }
+
+    private fun typed(seq: Long, t: Long, child: String, f: List<String>): Rec? {
+        if (f.size < 14) return null
+        val game = io.github.bogdanr.polyorama.core.learn.typing.Game.of(f[4]) ?: return null
+        val keys = HashMap<Char, io.github.bogdanr.polyorama.core.learn.typing.KeySum>()
+        if (f[12].isNotEmpty()) for (k in f[12].split(',')) {
+            val p = k.split(':')
+            if (p.size != 5) return null
+            val c = p[0].toIntOrNull(16)?.takeIf { it in 1..0xFFFF }?.toChar() ?: return null
+            keys[c] = io.github.bogdanr.polyorama.core.learn.typing.KeySum(
+                p[1].toIntOrNull() ?: return null, p[2].toIntOrNull() ?: return null,
+                p[3].toLongOrNull() ?: return null, p[4].toIntOrNull() ?: return null)
+        }
+        val ghost = ghostDecode(f[13]) ?: return null
+        return Rec.Typed(seq, io.github.bogdanr.polyorama.core.learn.typing.Typed(
+            t, child, game, f[5],
+            targetMs = f[6].toLongOrNull() ?: return null, chars = f[7].toIntOrNull() ?: return null,
+            slips = f[8].toIntOrNull() ?: return null, ms = f[9].toLongOrNull() ?: return null,
+            points = f[10].toIntOrNull() ?: return null, units = f[11].toIntOrNull() ?: return null,
+            keys = keys, ghost = ghost,
+        ))
+    }
+
+    /** A race's character times as base-36 steps from one to the next ("" = none). */
+    fun ghostCode(g: LongArray): String {
+        if (g.isEmpty()) return ""
+        val sb = StringBuilder()
+        var prev = 0L
+        for ((i, v) in g.withIndex()) {
+            if (i > 0) sb.append('.')
+            sb.append((v - prev).coerceAtLeast(0).toString(36))
+            prev = v
+        }
+        return sb.toString()
+    }
+
+    fun ghostDecode(s: String): LongArray? {
+        if (s.isEmpty()) return LongArray(0)
+        val parts = s.split('.')
+        val out = LongArray(parts.size)
+        var acc = 0L
+        for ((i, p) in parts.withIndex()) { acc += p.toLongOrNull(36) ?: return null; out[i] = acc }
+        return out
     }
 }

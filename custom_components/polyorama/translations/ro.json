@@ -235,6 +235,9 @@
       "set_auto_keystone": {
         "name": "Keystone automat"
       },
+      "set_camera_nvr": {
+        "name": "Camera proiectorului pentru NVR"
+      },
       "set_room_detect": {
         "name": "Detectează poziția automat"
       },
@@ -341,6 +344,9 @@
     "camera": {
       "kinect_camera": {
         "name": "Cameră (Kinect)"
+      },
+      "builtin_camera": {
+        "name": "Cameră (proiector)"
       }
     }
   },

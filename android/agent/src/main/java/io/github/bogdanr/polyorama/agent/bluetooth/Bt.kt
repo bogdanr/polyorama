@@ -107,6 +107,9 @@ class Bt(private val svc: AgentService) {
         const val KNOWN_RSSI = -99  // sorts after everything the scan hears
         const val HID_HOST = 4      // BluetoothProfile.HID_HOST, hidden on Android 11
         const val HID_STATE_CHANGED = "android.bluetooth.input.profile.action.CONNECTION_STATE_CHANGED"
+        /** BluetoothDevice.PAIRING_VARIANT_DISPLAY_PASSKEY / _DISPLAY_PIN (hidden): the projector shows, the device types. */
+        const val VARIANT_DISPLAY_PASSKEY = 4
+        const val VARIANT_DISPLAY_PIN = 5
         const val PAIRING_WAIT_S = 120
         const val GATT_KEEP_MS = 10_000L
         /** A GATT link used here that is not ready this long is closed and opened afresh. */
@@ -194,6 +197,9 @@ class Bt(private val svc: AgentService) {
             addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
             addAction(HID_STATE_CHANGED)
         }, null, h)
+        // Ordered broadcast, sent with BLUETOOTH_ADMIN on Android 11: ahead of Settings, which only posts a
+        // notification for a pairing it didn't start (keyboard plan KB1).
+        svc.registerReceiver(pairingRequest, IntentFilter(BluetoothDevice.ACTION_PAIRING_REQUEST).apply { priority = 999 }, null, h)
         adapter.getProfileProxy(svc, object : BluetoothProfile.ServiceListener {
             override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) { a2dp = proxy as BluetoothA2dp }
             override fun onServiceDisconnected(profile: Int) { a2dp = null }
@@ -223,6 +229,7 @@ class Bt(private val svc: AgentService) {
         if (!started) return
         started = false
         try { svc.unregisterReceiver(receiver) } catch (_: Exception) {}
+        try { svc.unregisterReceiver(pairingRequest) } catch (_: Exception) {}
         runCatching { svc.getSystemService(MidiManager::class.java)?.unregisterDeviceCallback(midiGone) }
         stopScan()
         midi.values.forEach { try { it.close() } catch (_: Exception) {} }
@@ -476,7 +483,8 @@ class Bt(private val svc: AgentService) {
         override fun onScanResult(callbackType: Int, r: ScanResult) {
             val uuids = r.scanRecord?.serviceUuids.orEmpty().map { it.toString() }
             val name = r.scanRecord?.deviceName ?: r.device.name ?: return  // nameless beacons: noise
-            found(r.device, name, BtKinds.classify(null, uuids, name), r.rssi, ble = true)
+            // BLE keyboards have no class: HID over GATT and their appearance say what they are (KB1).
+            found(r.device, name, BtKinds.classify(null, uuids, name, BtKinds.appearance(r.scanRecord?.bytes)), r.rssi, ble = true)
         }
     }
 
@@ -1054,6 +1062,32 @@ class Bt(private val svc: AgentService) {
 
     // ---- Broadcasts --------------------------------------------------------------------------------
 
+    /**
+     * A device asks for a code while it pairs (keyboard plan KB1). Keyboards (SSP passkey entry, classic and BLE) want
+     * the projector to show 6 digits that are typed on them, then Enter; old ones (PIN) want a PIN typed on both sides,
+     * which the projector picks and shows. The state `code:<digits>` reaches the wall's card, the wall's Bluetooth screen,
+     * the web UI and the phone. Confirming a comparison (2, 3) needs BLUETOOTH_PRIVILEGED: logged only.
+     */
+    private val pairingRequest = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            val d: BluetoothDevice = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE) ?: return
+            val variant = i.getIntExtra(BluetoothDevice.EXTRA_PAIRING_VARIANT, -1)
+            val key = i.getIntExtra(BluetoothDevice.EXTRA_PAIRING_KEY, -1)
+            val kind = known[d.address]?.kind ?: classify(d, null)
+            AgentLog.add("bt: pairing request ${d.address} (${kind.id}) variant $variant${if (key >= 0) ", code shown" else ""}")
+            when (variant) {
+                VARIANT_DISPLAY_PASSKEY -> if (key >= 0) setState(d.address, "code:" + String.format(java.util.Locale.US, "%06d", key))
+                VARIANT_DISPLAY_PIN -> if (key >= 0) setState(d.address, "code:" + String.format(java.util.Locale.US, "%04d", key))
+                // Only for a keyboard or remote we pair: a speaker's legacy PIN is the stack's own business (0000).
+                BluetoothDevice.PAIRING_VARIANT_PIN -> if (kind == BtKind.KEYBOARD || kind == BtKind.REMOTE) {
+                    val pin = String.format(java.util.Locale.US, "%04d", java.security.SecureRandom().nextInt(10_000))
+                    if (d.setPin(pin.toByteArray())) setState(d.address, "code:$pin")
+                    else AgentLog.add("bt: the stack refused our PIN for ${d.address}")
+                }
+            }
+        }
+    }
+
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             val d: BluetoothDevice? = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
@@ -1157,7 +1191,7 @@ class Bt(private val svc: AgentService) {
             forgotten.remove(addr)
             save()
         }
-        if (connected(addr, u.kind) || pairing[addr] in setOf("waiting", "bonding", "connecting")) return
+        if (connected(addr, u.kind) || pairing[addr] in setOf("waiting", "bonding", "connecting") || pairing[addr]?.startsWith("code:") == true) return
         AgentLog.add("bt: using $addr here")
         when (u.kind.link) {
             BtLink.GATT -> openGatt(d)

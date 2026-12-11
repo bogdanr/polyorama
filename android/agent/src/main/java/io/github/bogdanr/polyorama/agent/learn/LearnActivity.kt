@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.RectF
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -20,15 +21,22 @@ import io.github.bogdanr.polyorama.agent.launcher.Design
 import io.github.bogdanr.polyorama.agent.launcher.L10n
 import io.github.bogdanr.polyorama.agent.launcher.Lang
 import io.github.bogdanr.polyorama.core.learn.Answer
+import io.github.bogdanr.polyorama.core.learn.Attempt
 import io.github.bogdanr.polyorama.core.learn.Child
 import io.github.bogdanr.polyorama.core.learn.Composer
 import io.github.bogdanr.polyorama.core.learn.Explain
+import io.github.bogdanr.polyorama.core.learn.Fading
+import io.github.bogdanr.polyorama.core.learn.Figure
 import io.github.bogdanr.polyorama.core.learn.Format
 import io.github.bogdanr.polyorama.core.learn.Input
 import io.github.bogdanr.polyorama.core.learn.Item
-import io.github.bogdanr.polyorama.core.learn.MathSkill
+import io.github.bogdanr.polyorama.core.learn.Pack
 import io.github.bogdanr.polyorama.core.learn.Recogniser
+import io.github.bogdanr.polyorama.core.learn.Release
 import io.github.bogdanr.polyorama.core.learn.Round
+import io.github.bogdanr.polyorama.core.learn.Skill
+import io.github.bogdanr.polyorama.core.learn.Skills
+import io.github.bogdanr.polyorama.core.learn.Track
 import io.github.bogdanr.polyorama.core.learn.body.Lanes
 import io.github.bogdanr.polyorama.core.learn.body.Line
 import io.github.bogdanr.polyorama.core.photos.Rng
@@ -38,13 +46,17 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Învățăm on the wall (plan learn-v1 §1.3): who is learning → their sky → a round → its end → the sky.
- * In Romanian whatever the wall's language: the children and every question are Romanian.
+ * Învățăm on the wall (plan learn-v1 §1.3, learn-v2): who is learning → their sky → a round → its end →
+ * the sky. In Romanian whatever the wall's language: the children and every question are Romanian.
  *
  * One way to play everywhere (§1.1 rule 1): walk under what you choose and jump (Kinect), or ← → OK
- * (remote); both work at once, standing still never answers. Back leaves a round (logged as left),
- * then the sky, then the screen. Each frame is guarded: a bad one is recorded and skipped, repeated
- * failures leave the screen.
+ * (remote); both work at once, standing still never answers. Masa (word problems) is seated: the remote.
+ * Back leaves a round (logged as left), then the sky, then the screen. Each frame is guarded: a bad one
+ * is recorded and skipped, repeated failures leave the screen.
+ *
+ * The voice ([LearnVoice], learn-v2 LV) reads the instructions, "Uite cum", the end of a round, the reading
+ * words and the word problems, once the owner has released it ([Pack.VOICE]; the preview profile hears it
+ * at once). It never says a child's name.
  */
 class LearnActivity : Activity() {
     private lateinit var view: LearnView
@@ -54,13 +66,13 @@ class LearnActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        view = LearnView(this, intent.getStringExtra(EXTRA_CHILD))
+        view = LearnView(this, intent.getStringExtra(EXTRA_CHILD), intent.getStringExtra(EXTRA_SKILL))
         setContentView(view)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent.getStringExtra(EXTRA_CHILD)?.let { view.forChild(it) }
+        intent.getStringExtra(EXTRA_CHILD)?.let { view.forChild(it, intent.getStringExtra(EXTRA_SKILL)) }
     }
 
     override fun onResume() {
@@ -87,6 +99,8 @@ class LearnActivity : Activity() {
 
     companion object {
         const val EXTRA_CHILD = "child"
+        /** Straight into a round of this skill (an adult test profile only, from the parent page). */
+        const val EXTRA_SKILL = "skill"
 
         @Volatile var current: LearnActivity? = null
             private set
@@ -94,7 +108,7 @@ class LearnActivity : Activity() {
 }
 
 @SuppressLint("ViewConstructor")
-class LearnView(private val act: Activity, private var asked: String?) : View(act) {
+class LearnView(private val act: Activity, private var asked: String?, private var askedSkill: String? = null) : View(act) {
     private val kit = WallKit()
     private val sfx = LearnSfx()
     private var svc: AgentService? = null
@@ -112,10 +126,16 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
 
     // The session: active time counts while someone did something in the last minute.
     private var lastTouch = 0L
+    /** A word problem's step was put to the child: the idle exit counts from here too (the worked example and the
+     *  wall's own steps take a minute or more without a key, which left a child thinking under two minutes). */
+    private var askedAt = 0L
     private var lastTick = 0L
     private var activeMs = 0L
     private var rounds = 0
     private var minutesBefore = 0
+
+    /** The wall speaks for this child (the voice pack released, or the preview profile). */
+    private var voiceOn = false
 
     init { setBackgroundColor(Color.BLACK) }
 
@@ -130,6 +150,7 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
 
     fun pause() {
         active = false
+        quiet()
         endSession()
         LessonRoom.end(svc)
         body?.stop()
@@ -150,26 +171,41 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
         return s
     }
 
-    /** The first screen: the asked child's sky, else the only child's, else who is learning. */
+    /**
+     * The first screen: the asked child's sky, else the only child's, else who is learning. An adult test profile
+     * never shows among the children (a child picking it would get what is not released yet): it opens from the
+     * parent page only.
+     */
     private fun begin() {
         val l = learn ?: return
-        val kids = l.children()
-        val a = asked?.let { id -> kids.firstOrNull { it.id == id } }
-        asked = null
+        val all = l.children()
+        val kids = all.filter { !it.preview }
+        val a = asked?.let { id -> all.firstOrNull { it.id == id } }
+        val skill = askedSkill
+        asked = null; askedSkill = null
+        // Before anyone is chosen only a released voice speaks.
+        voiceOn = l.releases().state(Pack.VOICE) == Release.RELEASED
         when {
+            a != null -> choose(a, "web", skill)
             kids.isEmpty() -> go(Empty())
-            a != null -> choose(a, "web")
             kids.size == 1 -> choose(kids[0], "wall")
             else -> go(Who(kids))
         }
     }
 
-    fun forChild(id: String) {
+    /** The children the wall asks about (never a test profile). */
+    private fun children(): List<Child> = learn?.children()?.filter { !it.preview } ?: emptyList()
+
+    fun forChild(id: String, skill: String? = null) {
+        // A new intent comes while the screen is paused (onPause dropped the service): the next begin() takes it.
+        // (Before 2026-12-11 it was lost, and "Open on the wall" on an open screen showed "Cine învață?".)
+        if (svc == null) { asked = id; askedSkill = skill; return }
         val c = learn?.child(id) ?: return
-        if (c.id != child?.id) choose(c, "web")
+        if (c.id != child?.id || skill != null) choose(c, "web", skill)
     }
 
-    private fun choose(c: Child, source: String) {
+    /** [c] learns now; [skill] (a test profile only) goes straight into a round of it. */
+    private fun choose(c: Child, source: String, skill: String? = null) {
         if (child?.id != c.id) {
             endSession()
             child = c
@@ -177,9 +213,12 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
             minutesBefore = learn?.minutesToday(c.id) ?: 0
             learn?.sessionStart(c.id, source)
         }
+        voiceOn = learn?.releases()?.sees(c, Pack.VOICE) == true
         // Only the lesson's wall stays lit (owner 2026-12-09); the adult preview profile is a test and leaves the room be.
         svc?.let { if (c.preview) LessonRoom.end(it) else LessonRoom.begin(it) }
-        go(Sky(c))
+        val sky = Sky(c)
+        go(sky)
+        if (skill != null && c.preview) Skills.of(skill)?.let(sky::open)
     }
 
     private fun endSession() {
@@ -189,16 +228,37 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
     }
 
     private fun go(s: Stage) {
+        quiet()
         stage.leave()
         stage = s
         stageAt = SystemClock.elapsedRealtime()
         lanes = null; lanesFor = null; lastLane = -1
         learn?.showing(child?.id, s.name)
+        // After the old screen's voice stopped: what the new one says first.
+        s.enter(stageAt)
     }
 
     private fun touched(now: Long) { lastTouch = now }
 
     private fun minutesToday() = minutesBefore + (activeMs / 60_000).toInt()
+
+    // ---- The voice ---------------------------------------------------------------------------------
+
+    /** [line] said now (what was being said stops). Silent unless the voice is on for this child. */
+    private fun say(line: String, waitMs: Long = LearnVoice.WAIT_MS) { if (voiceOn) learn?.voice?.say(line, waitMs) }
+
+    /** [line] said after what is being said. */
+    private fun sayNext(line: String, waitMs: Long = LearnVoice.WAIT_MS) { if (voiceOn) learn?.voice?.then(line, waitMs) }
+
+    private fun quiet() { learn?.voice?.stop() }
+
+    /** When the line being said ends (elapsed realtime); 0 or past = quiet. */
+    private fun saying(): Long = if (voiceOn) learn?.voice?.busyUntil ?: 0L else 0L
+
+    /** A round's lines recorded ahead while it starts. */
+    private fun prefetch(lines: Collection<String>) { if (voiceOn) learn?.voice?.prefetch(lines.filter { it.isNotBlank() }) }
+
+    private fun str(res: Int, vararg args: Any): String = context.getString(res, *args)
 
     // ---- Drawing ----------------------------------------------------------------------------------
 
@@ -226,8 +286,8 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
         stage.draw(c, now)
         kit.veil(c, 1 - WallKit.ease((now - stageAt) / Design.PAGE_MS.toFloat()))
         c.restore()
-        // Nobody there and nothing done for a while: back to the launcher (the session ends in onPause).
-        if (now - lastTouch > IDLE_EXIT_MS && body?.anyone != true) act.finish()
+        // Nobody there and nothing done (or asked) for a while: back to the launcher (the session ends in onPause).
+        if (now - maxOf(lastTouch, askedAt) > IDLE_EXIT_MS && body?.anyone != true) act.finish()
     }
 
     /** The Kinect: focus follows the lane under the child, the head touching the card commits; Drumul follows the child along the line. */
@@ -316,6 +376,15 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
         }
     }
 
+    /**
+     * Is it time for what was set for [at]? A calm explanation also waits for its sentence to end (never
+     * cut mid-word), at most [MAX_WAIT_MS] past [at].
+     */
+    private fun due(at: Long, now: Long, waitVoice: Boolean): Boolean {
+        if (at <= 0 || now < at) return false
+        return !waitVoice || saying() <= now || now - at > MAX_WAIT_MS
+    }
+
     private var meterShown = 0f
     private var meterFrac = 0f
 
@@ -361,6 +430,8 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
         open fun commit(k: Int, input: Input, now: Long) {}
         /** Back: true = handled here. */
         open fun back(): Boolean = false
+        /** The screen is up (the previous one's voice has stopped): its first words, its lines recorded ahead. */
+        open fun enter(now: Long) {}
         open fun leave() {}
     }
 
@@ -374,7 +445,7 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
         override val name = "empty"
         override fun draw(c: Canvas, now: Long) {
             kit.title.color = Design.TEXT
-            c.drawText(context.getString(R.string.learn_empty), Design.W / 2, 300f, kit.title.also { kit.fit(it, context.getString(R.string.learn_empty), Design.TITLE, Design.W - 2 * Design.SAFE) })
+            c.drawText(str(R.string.learn_empty), Design.W / 2, 300f, kit.title.also { kit.fit(it, str(R.string.learn_empty), Design.TITLE, Design.W - 2 * Design.SAFE) })
             kit.title.textSize = Design.TITLE
             if (now - stageAt > 12_000) act.finish()
         }
@@ -410,6 +481,7 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
         var ringFrom = 0L
         var ringMs = 0L
         var guessed = false
+        var spoken = false
         var cm = Float.NaN
         val glow = Glow(shown.size)
 
@@ -425,9 +497,14 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
                     ringMs = if (g.kind == Recogniser.Kind.AUTO) 1500 else 6000
                 }
             }
+            if (!spoken && now - stageAt > 700) {
+                spoken = true
+                say(str(R.string.learn_who))
+                sayNext(str(if (body?.present == true) R.string.learn_who_hint_body else R.string.learn_say_remote))
+            }
             glow.step(now) { it == focus }
             kit.title.color = Design.TEXT
-            c.drawText(context.getString(R.string.learn_who), Design.W / 2, 110f, kit.title)
+            c.drawText(str(R.string.learn_who), Design.W / 2, 110f, kit.title)
             for ((i, k) in shown.withIndex()) {
                 // The whole name in the child's colour: two names can start alike (and do).
                 kit.card(c, centres[i], CARD_Y, Design.accent(k.accent), glow.v[i], k.name, lift = if (dip == i) -6f else 0f, rest = Design.accent(k.accent))
@@ -474,11 +551,12 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
     private inner class Sky(val kid: Child) : Stage() {
         override val name = "sky"
         val accent = Design.accent(kid.accent)
-        val skills: List<MathSkill> = learn?.log?.read { Composer.suggest(it.kids[kid.id], kid.grade, it.dayOf(System.currentTimeMillis())) } ?: emptyList()
-        val stars: List<Pair<MathSkill, String>> = learn?.log?.read { p ->
+        val sees = learn?.sees(kid) ?: Composer.MATH_ONLY
+        val skills: List<Skill> = learn?.log?.read { Composer.suggest(it.kids[kid.id], kid.grade, it.dayOf(System.currentTimeMillis()), sees) } ?: emptyList()
+        val stars: List<Pair<Skill, String>> = learn?.log?.read { p ->
             val k = p.kids[kid.id]
             val now = System.currentTimeMillis()
-            MathSkill.path(kid.grade).map { s ->
+            Skills.stars(kid.grade, sees).map { s ->
                 val st = k?.skill(s.id)
                 s to when {
                     st == null || st.firstTotal == 0 -> "new"
@@ -493,11 +571,14 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
         var focus = 0
         var ringFrom = stageAtNow() + 1500
         val glow = Glow(skills.size)
+        /** The card whose name was said last (the voice names the card the child rests on). */
+        var spokenFocus = -1
+        var focusAt = 0L
 
         override fun draw(c: Canvas, now: Long) {
             glow.step(now) { it == focus }
             // "Bună, Ana!" with the name in the child's colour.
-            val hello = context.getString(R.string.learn_hello, "\u0000")
+            val hello = str(R.string.learn_hello, "\u0000")
             val before = hello.substringBefore('\u0000')
             val after = hello.substringAfter('\u0000')
             var x = Design.SAFE
@@ -517,19 +598,25 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
             for (i in 1 until n) c.drawLine(starX(i - 1, n), starY(i - 1), starX(i, n), starY(i), kit.line)
             for ((i, s) in stars.withIndex()) kit.skyStar(c, starX(i, n), starY(i), s.second, accent, if (i % 2 == 0) tw else 1 - tw)
             if (capped) {
+                if (spokenFocus < 0 && now - stageAt > 500) { spokenFocus = 0; say(str(R.string.learn_done_today)); sayNext(str(R.string.learn_see_you)) }
                 kit.title.color = Design.TEXT
-                c.drawText(context.getString(R.string.learn_done_today), Design.W / 2, CARD_Y + 20f, kit.title)
+                c.drawText(str(R.string.learn_done_today), Design.W / 2, CARD_Y + 20f, kit.title)
                 kit.msg.color = Design.DIM
-                c.drawText(context.getString(R.string.learn_see_you), Design.W / 2, LABEL_Y, kit.msg)
+                c.drawText(str(R.string.learn_see_you), Design.W / 2, LABEL_Y, kit.msg)
                 if (now - stageAt > 10_000) act.finish()
                 return
             }
             for ((i, s) in skills.withIndex()) {
                 kit.card(c, centres[i], CARD_Y, accent, glow.v[i], "", lift = if (dip == i) -6f else 0f)
-                icon(c, s.format, centres[i], CARD_Y, glow.v[i])
+                icon(c, s.track, centres[i], CARD_Y, glow.v[i])
             }
             if (skills.isEmpty()) return
             val f = skills[focus]
+            // The voice names the card the child rests on (a 7-year-old reads its name slowly).
+            if (focus != spokenFocus && now - stageAt > 500 && now - focusAt > 350) {
+                spokenFocus = focus
+                say(if (focus == 0) "${str(R.string.learn_continue)}: ${f.title}" else f.title)
+            }
             cardMeter(c, CARD_Y, accent)
             if (focus == 0 && ringFrom > 0 && now >= ringFrom) {
                 val frac = (now - ringFrom).toFloat() / COUNTDOWN_MS
@@ -537,14 +624,14 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
                 if (frac >= 1f) { ringFrom = 0; start(f); return }
             }
             kit.label.color = Design.TEXT
-            c.drawText(if (focus == 0) context.getString(R.string.learn_continue) else f.title, centres[focus], LABEL_Y, kit.label)
+            c.drawText(if (focus == 0) str(R.string.learn_continue) else f.title, centres[focus], LABEL_Y, kit.label)
             if (focus == 0) {
                 kit.hint.color = Design.DIM
                 c.drawText(f.title, centres[focus], LABEL_Y + 44f, kit.hint)
             }
             if (minutesToday() >= kid.dailyMin) {
                 kit.hint.color = accent
-                c.drawText(context.getString(R.string.learn_done_today), Design.W - Design.SAFE - 26f, 130f, kit.hint)
+                c.drawText(str(R.string.learn_done_today), Design.W - Design.SAFE - 26f, 130f, kit.hint)
             }
         }
 
@@ -556,6 +643,7 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
         override fun focusTo(k: Int, kinect: Boolean) {
             if (k == focus || k !in skills.indices) return
             focus = k
+            focusAt = SystemClock.elapsedRealtime()
             ringFrom = 0
             sfx.focus()
         }
@@ -568,36 +656,70 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
             start(skills[k])
         }
 
-        private fun start(s: MathSkill) {
+        /** A round of [s] at once, whatever the sky offers (an adult test profile trying it). */
+        fun open(s: Skill) = start(s)
+
+        private fun start(s: Skill) {
             val l = learn ?: return
-            val firstTime = l.log.read { p -> p.kids[kid.id]?.skills?.values?.none { st -> MathSkill.of(st.id)?.format == s.format && st.firstTotal > 0 } ?: true }
+            val firstTime = l.log.read { p -> p.kids[kid.id]?.skills?.values?.none { st -> Skills.of(st.id)?.format == s.format && st.firstTotal > 0 } ?: true }
             val items = l.log.read { p -> Composer.round(s, p.kids[kid.id], kid.grade, p, Rng(System.nanoTime()), System.currentTimeMillis()) }
+                .filter(::drawable)
             if (items.isEmpty()) return
-            go(if (s.format == Format.WALK) Walk(kid, s, items) else Pick(kid, s, items, firstTime))
+            go(when (s.track) {
+                Track.LINE -> Walk(kid, s, items)
+                Track.BUILD -> Build(kid, s, items)
+                Track.PROBLEMS -> Desk(kid, s, items, l.log.read { p -> Fading.plan(s, p.kids[kid.id]?.skill(s.id)) })
+                else -> Pick(kid, s, items, firstTime)
+            })
         }
 
         override fun back(): Boolean {
-            val many = (learn?.children()?.size ?: 0) > 1
-            if (many) { endSession(); go(Who(learn?.children() ?: emptyList())) } else act.finish()
+            val many = children().size > 1
+            if (many && !kid.preview) { endSession(); go(Who(children())) } else act.finish()
             return true
         }
     }
 
+    /** Every picture of [it] can be drawn by this wall's emoji font (an old firmware font lacks some). */
+    private fun drawable(it: Item): Boolean = (it.faces.values + it.picture).all { p -> p.isEmpty() || kit.canDraw(p) }
+
     private fun stageAtNow() = SystemClock.elapsedRealtime()
 
-    /** A small line icon for a format on a card: three cards (Alege) or a line with its marker (Drumul). */
-    private fun icon(c: Canvas, f: Format, cx: Float, cy: Float, p: Float) {
+    /**
+     * A small line icon for a track on a card: three cards (Alege), a line with its marker (Drumul), the
+     * letters "abc" (Citesc), two syllables joining (Silabe magnet), a bar model (word problems).
+     */
+    private fun icon(c: Canvas, t: Track, cx: Float, cy: Float, p: Float) {
         kit.line.strokeWidth = Design.STROKE
         kit.line.color = Design.mix(Design.DIM, CardLook.ON_LIT, p)
         val s = 0.85f + 0.15f * p
-        if (f == Format.WALK) {
-            c.drawLine(cx - 52f * s, cy + 14f * s, cx + 52f * s, cy + 14f * s, kit.line)
-            c.drawLine(cx - 52f * s, cy + 2f * s, cx - 52f * s, cy + 26f * s, kit.line)
-            c.drawLine(cx + 52f * s, cy + 2f * s, cx + 52f * s, cy + 26f * s, kit.line)
-            c.drawCircle(cx + 14f * s, cy - 18f * s, 9f * s, kit.line)
-            c.drawLine(cx + 14f * s, cy - 8f * s, cx + 14f * s, cy + 8f * s, kit.line)
-        } else {
-            for (k in -1..1) {
+        when (t) {
+            Track.LINE -> {
+                c.drawLine(cx - 52f * s, cy + 14f * s, cx + 52f * s, cy + 14f * s, kit.line)
+                c.drawLine(cx - 52f * s, cy + 2f * s, cx - 52f * s, cy + 26f * s, kit.line)
+                c.drawLine(cx + 52f * s, cy + 2f * s, cx + 52f * s, cy + 26f * s, kit.line)
+                c.drawCircle(cx + 14f * s, cy - 18f * s, 9f * s, kit.line)
+                c.drawLine(cx + 14f * s, cy - 8f * s, cx + 14f * s, cy + 8f * s, kit.line)
+            }
+            Track.READ -> {
+                kit.reading.color = kit.line.color
+                kit.reading.textSize = 58f * s
+                c.drawText("abc", cx, cy + 20f * s, kit.reading)
+                kit.reading.textSize = WallKit.WORD
+            }
+            Track.BUILD -> {
+                // Two syllables: one in place, the next coming in.
+                val r = RectF()
+                r.set(cx - 50f * s, cy - 20f * s, cx - 4f * s, cy + 20f * s); c.drawRoundRect(r, 8f * s, 8f * s, kit.line)
+                r.set(cx + 10f * s, cy - 30f * s, cx + 56f * s, cy + 10f * s); c.drawRoundRect(r, 8f * s, 8f * s, kit.line)
+            }
+            Track.PROBLEMS -> {
+                // Two bars, the second longer, and the brace of their sum.
+                c.drawLine(cx - 52f * s, cy - 16f * s, cx + 4f * s, cy - 16f * s, kit.line)
+                c.drawLine(cx - 52f * s, cy + 16f * s, cx + 36f * s, cy + 16f * s, kit.line)
+                c.drawLine(cx + 52f * s, cy - 24f * s, cx + 52f * s, cy + 24f * s, kit.line)
+            }
+            Track.FACTS -> for (k in -1..1) {
                 val x = cx + k * 34f * s
                 c.drawRoundRect(x - 13f * s, cy - 18f * s, x + 13f * s, cy + 18f * s, 7f * s, 7f * s, kit.line)
             }
@@ -605,10 +727,10 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
     }
 
     /** One hint line at the bottom of the top band, only after a few seconds without a move (§1.1 rule 2). */
-    private fun hint(c: Canvas, now: Long, res: Int) {
+    private fun hint(c: Canvas, now: Long, res: Int, y: Float = HINT_Y) {
         if (now - maxOf(lastTouch, stageAt) < HINT_AFTER_MS) return
         kit.hint.color = Design.DIM
-        c.drawText(context.getString(res), Design.W / 2, HINT_Y, kit.hint)
+        c.drawText(str(res), Design.W / 2, y, kit.hint)
     }
 
     private fun dotX(k: Int) = 50f + k * WallKit.DOT_PITCH + WallKit.DOT_R
@@ -620,15 +742,18 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
         kit.dots(c, dotX(0), 99f, round.size, round::mark, current, Design.accent(kid.accent), flying)
     }
 
-    private fun log(kid: Child, skill: MathSkill, item: Item, given: String, ok: Boolean, askedAt: Long, attempt: io.github.bogdanr.polyorama.core.learn.Attempt, input: Input) {
+    private fun log(kid: Child, skill: Skill, item: Item, given: String, ok: Boolean, askedAt: Long, attempt: Attempt, input: Input) {
         // A review item counts for its own skill, not the round's.
-        val own = MathSkill.of(item.skill) ?: skill
+        val own = Skills.of(item.skill) ?: skill
         learn?.answer(Answer(System.currentTimeMillis(), kid.id, own.id, item.key, given, ok,
             SystemClock.elapsedRealtime() - askedAt, own.deadlineMs, attempt, input))
     }
 
-    /** Alege: a question, three cards; walk under one and jump, or ← → OK. */
-    private inner class Pick(val kid: Child, val skill: MathSkill, val items: List<Item>, firstTime: Boolean) : Stage() {
+    /** What the voice says after a wrong answer: the word (reading), else "Uite cum: …". */
+    private fun howSaid(item: Item): String = if (item.faces.isNotEmpty() || item.steps.isNotEmpty()) item.answer else str(R.string.learn_how, item.how)
+
+    /** Alege: a question, three cards; walk under one and jump, or ← → OK. Citesc: the word, three pictures. */
+    private inner class Pick(val kid: Child, val skill: Skill, val items: List<Item>, firstTime: Boolean) : Stage() {
         override val name = "round"
         override val centres = floatArrayOf(280f, 640f, 1000f)
         val accent = Design.accent(kid.accent)
@@ -651,9 +776,19 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
         val calm = Calm()
         var exSolved = ""
         var exHow = ""
+        var demoSaid = 0
+        /** Citesc: words to read, pictures to pick. */
+        val reading = skill.track == Track.READ
+
+        val firstTime = firstTime
+
+        override fun enter(now: Long) {
+            prefetch(items.map(::howSaid) + listOf(str(R.string.learn_your_turn), str(R.string.learn_exact), str(R.string.learn_know_now)))
+            if (reading && !firstTime) say(str(R.string.learn_hint_read))
+        }
 
         override fun draw(c: Canvas, now: Long) {
-            if (nextAt in 1..now) { nextAt = 0; next(now) }
+            if (due(nextAt, now, calm.on)) { nextAt = 0; next(now) }
             val item = items[round.step.item]
             val shown = item.shown(round.shift)
             val lit: (Int) -> Boolean = when (phase) {
@@ -666,21 +801,21 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
             val cur = if (phase == Phase.ASK || round.mark(round.step.item) != Round.Mark.MISS) round.step.item else -1
             header(c, kid, round, if (phase == Phase.DEMO || phase == Phase.TRY) -1 else cur, flying)
             // The question, or "Unde e steaua?" while learning the move.
-            val q = when (phase) {
-                Phase.DEMO, Phase.TRY -> context.getString(R.string.learn_where_star)
-                Phase.ASK -> item.prompt
-                else -> item.solved
-            }
             val qa = WallKit.ease((now - shownAt) / 180f)
-            if (phase == Phase.DEMO || phase == Phase.TRY) {
-                kit.title.color = Design.withAlpha(Design.TEXT, qa)
-                c.drawText(q, Design.W / 2, 110f, kit.title)
-            } else {
-                kit.question.color = Design.withAlpha(Design.TEXT, qa)
-                kit.fitted(c, q, Design.W / 2, 126f, kit.question, WallKit.QUESTION, 800f)
+            when {
+                phase == Phase.DEMO || phase == Phase.TRY -> {
+                    kit.title.color = Design.withAlpha(Design.TEXT, qa)
+                    c.drawText(str(R.string.learn_where_star), Design.W / 2, 110f, kit.title)
+                }
+                // Citesc: the word in its syllables (the cue fades once the skill is mastered).
+                item.parts.isNotEmpty() -> kit.word(c, item.parts, Design.W / 2, WORD_Y, accent, cue = !masteredBefore, alpha = qa)
+                else -> {
+                    kit.question.color = Design.withAlpha(Design.TEXT, qa)
+                    kit.fitted(c, if (phase == Phase.ASK) item.prompt else item.solved, Design.W / 2, 126f, kit.question, WallKit.QUESTION, 800f)
+                }
             }
             for (k in 0..2) {
-                val text = if (phase == Phase.DEMO || phase == Phase.TRY) "" else shown[k]
+                val text = if (phase == Phase.DEMO || phase == Phase.TRY) "" else item.face(shown[k])
                 val dim = phase == Phase.WRONG && k == picked
                 kit.card(c, centres[k], PICK_CARD_Y, accent, glow.v[k], text, lift = lift(now - pickedAt).takeIf { k == picked } ?: (if (dip == k) -6f else 0f), dim = dim)
                 if ((phase == Phase.DEMO || phase == Phase.TRY) && k == STAR) kit.starShape(c, centres[k], PICK_CARD_Y, 40f, Design.mix(Design.TEXT, CardLook.ON_LIT, glow.v[k]))
@@ -700,16 +835,25 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
                 kit.msg.color = if (msgStrong) Design.TEXT else Design.DIM
                 kit.fitted(c, msg, Design.W / 2, PICK_MSG_Y, kit.msg, Design.LABEL, Design.W - 2 * Design.SAFE)
             } else if (phase == Phase.ASK) {
-                hint(c, now, if (body?.present == true) R.string.learn_hint_pick else R.string.learn_hint_remote)
+                hint(c, now, if (body?.present == true) (if (reading) R.string.learn_hint_read else R.string.learn_hint_pick) else R.string.learn_hint_remote)
             }
             // A wrong answer: only the worked way, alone on the wall.
             val k = calm.level(now)
             if (k > 0f) {
                 kit.veil(c, k)
-                kit.question.color = Design.withAlpha(Design.TEXT, k)
-                kit.fitted(c, exSolved, Design.W / 2, EXPLAIN_Y, kit.question, WallKit.QUESTION, Design.W - 2 * Design.SAFE)
-                kit.msg.color = Design.withAlpha(Design.TEXT, k)
-                kit.fitted(c, exHow, Design.W / 2, EXPLAIN_Y + 110f, kit.msg, Design.LABEL, Design.W - 2 * Design.SAFE)
+                if (item.faces.isNotEmpty()) {
+                    // Citesc: the picture and its word, in syllables, while the voice reads it.
+                    kit.picture.textSize = 150f
+                    kit.picture.alpha = (255 * k).toInt()
+                    c.drawText(item.picture, Design.W / 2, 290f, kit.picture)
+                    kit.picture.alpha = 255
+                    kit.word(c, item.parts, Design.W / 2, 450f, accent, cue = true, alpha = k)
+                } else {
+                    kit.question.color = Design.withAlpha(Design.TEXT, k)
+                    kit.fitted(c, exSolved, Design.W / 2, EXPLAIN_Y, kit.question, WallKit.QUESTION, Design.W - 2 * Design.SAFE)
+                    kit.msg.color = Design.withAlpha(Design.TEXT, k)
+                    kit.fitted(c, exHow, Design.W / 2, EXPLAIN_Y + 110f, kit.msg, Design.LABEL, Design.W - 2 * Design.SAFE)
+                }
             }
         }
 
@@ -724,8 +868,12 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
                 else -> (1 - (t - 4000) / 380f).coerceAtLeast(0f)
             }
             kit.ghost(c, gx, 590f, up, a)
-            if (t in 400..4500) { kit.msg.color = Design.DIM; c.drawText(context.getString(R.string.learn_hint_pick), Design.W / 2, PICK_MSG_Y, kit.msg) }
-            if (t > 4500) { phase = Phase.TRY; focus = -1; msg = context.getString(R.string.learn_find_star); msgStrong = false; arm() }
+            if (t in 400..4500) { kit.msg.color = Design.DIM; c.drawText(str(R.string.learn_hint_pick), Design.W / 2, PICK_MSG_Y, kit.msg) }
+            if (t >= 400 && demoSaid == 0) { demoSaid = 1; say(str(if (body?.present == true) R.string.learn_hint_pick else R.string.learn_say_remote)) }
+            if (t > 4500) {
+                phase = Phase.TRY; focus = -1; msg = str(R.string.learn_find_star); msgStrong = false; arm()
+                say(msg)
+            }
         }
 
         private fun demoFocus(now: Long) = if (now - stageAt in 2350..4000) STAR_DEMO else -1
@@ -756,6 +904,7 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
                         picked = k; pickedAt = now; sfx.right()
                         phase = Phase.RIGHT
                         nextAt = now + 800
+                        if (reading) say(str(R.string.learn_hint_read))
                     } else {
                         focus = STAR // nudge: light the star card
                         sfx.focus()
@@ -774,15 +923,20 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
             log(kid, skill, item, given, ok, askedAt, round.attempt, input)
             picked = k; pickedAt = now; shownAt = now
             when (round.answer(ok)) {
-                Round.Outcome.POINT -> { msg = ""; cometFrom = k; cometAt = now; flying = round.step.item; sfx.right(); nextAt = now + 1100 }
-                Round.Outcome.RIGHT_AGAIN -> { msg = context.getString(R.string.learn_exact); msgStrong = true; sfx.right(); nextAt = now + 1600 }
-                Round.Outcome.LEARNED -> { msg = context.getString(R.string.learn_know_now); msgStrong = true; sfx.right(); nextAt = now + 1600 }
+                Round.Outcome.POINT -> {
+                    msg = ""; cometFrom = k; cometAt = now; flying = round.step.item; sfx.right(); nextAt = now + 1100
+                    // Citesc: the word read aloud after it was read right (the child hears what they read).
+                    if (reading) say(item.answer)
+                }
+                Round.Outcome.RIGHT_AGAIN -> { msg = str(R.string.learn_exact); msgStrong = true; sfx.right(); nextAt = now + 1600; say(msg) }
+                Round.Outcome.LEARNED -> { msg = str(R.string.learn_know_now); msgStrong = true; sfx.right(); nextAt = now + 1600; say(msg) }
                 Round.Outcome.MODEL, Round.Outcome.SHOWN -> {
                     msg = ""
                     exSolved = item.solved
-                    exHow = context.getString(R.string.learn_how, item.how)
+                    exHow = str(R.string.learn_how, item.how)
                     calm.start(now)
                     sfx.look()
+                    say(howSaid(item))
                     nextAt = now + Explain.ms(skill.format, item)
                 }
             }
@@ -799,7 +953,8 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
             val again = round.advance()
             if (!again) { finishRound(); return }
             phase = Phase.ASK; picked = -1; focus = -1; askedAt = now; shownAt = now; firstMove = 0
-            msg = if (round.stage == Round.Stage.AGAIN) context.getString(R.string.learn_your_turn) else ""
+            msg = if (round.stage == Round.Stage.AGAIN) str(R.string.learn_your_turn) else ""
+            if (msg.isNotEmpty()) say(msg)
             msgStrong = false
             arm()
         }
@@ -821,7 +976,7 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
     private enum class Phase { DEMO, TRY, ASK, RIGHT, WRONG }
 
     /** Drumul: a number at the top, the line below; walk to where it belongs and jump, or ← → OK. */
-    private inner class Walk(val kid: Child, val skill: MathSkill, val items: List<Item>) : Stage() {
+    private inner class Walk(val kid: Child, val skill: Skill, val items: List<Item>) : Stage() {
         override val name = "round"
         val accent = Design.accent(kid.accent)
         val round = Round(items.size, redo = false)
@@ -841,6 +996,8 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
         var lineFor = -1
         val calm = Calm()
         val masteredBefore = learn?.log?.read { it.kids[kid.id]?.skill(skill.id)?.mastered == true } ?: false
+
+        override fun enter(now: Long) { prefetch(items.map { it.how }) }
 
         fun xOf(v: Number) = LINE_X0 + (LINE_X1 - LINE_X0) * (v.toFloat() - spec.lo) / (spec.hi - spec.lo)
 
@@ -863,7 +1020,7 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
         }
 
         override fun draw(c: Canvas, now: Long) {
-            if (nextAt in 1..now) { nextAt = 0; next(now) }
+            if (due(nextAt, now, calm.on)) { nextAt = 0; next(now) }
             val item = items[round.step.item]
             val cur = if (guess < 0 || round.mark(round.step.item) != Round.Mark.MISS) round.step.item else -1
             header(c, kid, round, cur, -1)
@@ -930,14 +1087,14 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
             log(kid, skill, item, "$value", ok, askedAt, round.attempt, input)
             val out = round.answer(ok)
             val err = abs(value - s.target)
-            verdict = context.getString(when {
+            verdict = str(when {
                 out == Round.Outcome.LEARNED -> R.string.learn_know_now
                 err <= (s.hi - s.lo) / 50 -> R.string.learn_line_exact
                 ok -> R.string.learn_line_near
                 else -> R.string.learn_line_where
             })
             how = if (ok) "" else item.how
-            if (ok) sfx.right() else { sfx.look(); calm.start(now) }
+            if (ok) sfx.right() else { sfx.look(); calm.start(now); say(item.how) }
             nextAt = now + if (ok) 2000 else Explain.ms(skill.format, item)
         }
 
@@ -961,39 +1118,529 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
         }
     }
 
+    /**
+     * Silabe magnet (learn-v2 LR): the picture and the word's slots; the voice says the word; the child picks
+     * its syllables in order, each flying into its slot, and the word closes up when it is whole. The letter
+     * groups the same way, with only the group missing. One wrong pick ends the try (the word is shown and
+     * said, then "Acum tu!": the same word again), as in Alege.
+     */
+    private inner class Build(val kid: Child, val skill: Skill, val items: List<Item>) : Stage() {
+        override val name = "round"
+        override val centres = floatArrayOf(280f, 640f, 1000f)
+        val accent = Design.accent(kid.accent)
+        val round = Round(items.size, redo = true)
+        val masteredBefore = learn?.log?.read { it.kids[kid.id]?.skill(skill.id)?.mastered == true } ?: false
+        val glow = Glow(3)
+        val calm = Calm()
+        /** The pick asked now: an index into the item's steps (and gaps). */
+        var part = 0
+        val picks = ArrayList<String>()
+        var asking = true
+        var complete = false
+        var completeAt = 0L
+        var focus = -1
+        var picked = -1
+        var pickedAt = 0L
+        var flyFrom = -1
+        var flyAt = 0L
+        var askedAt = SystemClock.elapsedRealtime()
+        var shownAt = askedAt
+        var nextAt = 0L
+        var msg = ""
+        var cometFrom = -1
+        var cometAt = 0L
+        var flying = -1
+
+        val item get() = items[round.step.item]
+        /** This pick's cards: rotated on a redo and a retest so the right one moves. */
+        val cards: List<String> get() = item.steps[part].shown(round.shift + part)
+
+        override fun enter(now: Long) {
+            prefetch(items.map { it.said } + str(R.string.learn_your_turn))
+            say(str(R.string.learn_hint_build))
+            sayNext(item.said)
+        }
+
+        override fun draw(c: Canvas, now: Long) {
+            if (due(nextAt, now, calm.on || complete)) { nextAt = 0; next(now) }
+            val it = item
+            glow.step(now) { k -> when { asking -> k == focus; else -> k == picked } }
+            header(c, kid, round, if (asking) round.step.item else -1, flying)
+            slots(c, now, it, 1f)
+            // Once the word is whole the last pick's cards stay (with the one picked lit) until the next word.
+            val shown = it.steps[part.coerceAtMost(it.steps.size - 1)].shown(round.shift + part.coerceAtMost(it.steps.size - 1))
+            for (k in 0..2) {
+                val text = shown[k]
+                val dim = !asking && !complete && k == picked
+                kit.card(c, centres[k], BUILD_CARD_Y, accent, glow.v[k], text, lift = lift(now - pickedAt).takeIf { k == picked } ?: (if (dip == k) -6f else 0f), dim = dim)
+            }
+            cardMeter(c, BUILD_CARD_Y, accent, asking)
+            if (cometFrom >= 0) {
+                val t = (now - cometAt).toFloat() / Design.COMET_MS
+                if (t >= 1f) { cometFrom = -1; flying = -1 } else {
+                    val e = WallKit.ease(t)
+                    kit.fill.color = accent
+                    c.drawCircle(centres[cometFrom] + (dotX(round.step.item) - centres[cometFrom]) * e, BUILD_CARD_Y + (99f - BUILD_CARD_Y) * e, 8f, kit.fill)
+                }
+            }
+            if (msg.isNotEmpty()) {
+                kit.msg.color = Design.TEXT
+                kit.fitted(c, msg, Design.W / 2, BUILD_MSG_Y, kit.msg, Design.LABEL, Design.W - 2 * Design.SAFE)
+            } else if (asking) {
+                hint(c, now, if (body?.present == true) R.string.learn_hint_build else R.string.learn_hint_remote, BUILD_MSG_Y + 60f)
+            }
+            // A wrong pick: the picture and the whole word, while the voice says it.
+            val k = calm.level(now)
+            if (k > 0f) {
+                kit.veil(c, k)
+                kit.picture.textSize = 150f
+                kit.picture.alpha = (255 * k).toInt()
+                c.drawText(it.picture, Design.W / 2, 290f, kit.picture)
+                kit.picture.alpha = 255
+                kit.word(c, RoParts.syllables(it), Design.W / 2, 450f, accent, cue = true, alpha = k)
+            }
+        }
+
+        /** The picture, then the word: filled parts in white, the asked gap in the child's colour, the gaps to come faint. */
+        private fun slots(c: Canvas, now: Long, it: Item, alpha: Float) {
+            val size = SLOT_TEXT
+            kit.reading.textSize = size
+            kit.reading.textAlign = android.graphics.Paint.Align.LEFT
+            // Closing up: once the word is whole each slot shrinks to its letters and the gaps between them go.
+            val close = if (complete) WallKit.ease((now - completeAt) / 420f) else 0f
+            val pad = SLOT_PAD * (1 - close)
+            val textW = it.parts.map { p -> kit.reading.measureText(p) }
+            val widths = it.parts.indices.map { i ->
+                val slot = if (i in it.gaps) maxOf(textW[i], SLOT_MIN) else textW[i]
+                slot + (textW[i] - slot) * close
+            }
+            val total = PICTURE + 36f + widths.sum() + pad * 2 * it.parts.size
+            var x = Design.W / 2 - total / 2
+            kit.picture.textSize = PICTURE
+            kit.picture.textAlign = android.graphics.Paint.Align.LEFT
+            c.drawText(it.picture, x, SLOT_Y + 8f, kit.picture)
+            kit.picture.textAlign = android.graphics.Paint.Align.CENTER
+            x += PICTURE + 36f
+            for ((i, p) in it.parts.withIndex()) {
+                val w = widths[i]
+                val gapAt = it.gaps.indexOf(i)
+                val filled = gapAt < 0 || gapAt < part || complete
+                val asked = !complete && gapAt == part
+                x += pad
+                if (gapAt >= 0 && close < 0.99f) {
+                    // The slot: lit for the pick asked now, faint for the others, gone once the word is whole.
+                    kit.line.strokeWidth = if (asked) Design.STROKE else 3f
+                    kit.line.color = Design.withAlpha(if (asked) accent else Design.FAINT, alpha * (1 - close))
+                    c.drawRoundRect(x - 10f, SLOT_Y - size * 0.86f, x + w + 10f, SLOT_Y + size * 0.24f, 14f, 14f, kit.line)
+                }
+                if (filled) {
+                    // The letters centred in their slot.
+                    val tx = x + (w - textW[i]) / 2
+                    val flyingIn = gapAt >= 0 && gapAt == part - 1 && flyFrom >= 0 && now - flyAt < Design.COMET_MS
+                    if (flyingIn) {
+                        // The syllable flies from its card to its slot.
+                        val e = WallKit.ease((now - flyAt).toFloat() / Design.COMET_MS)
+                        kit.reading.textSize = size
+                        kit.reading.color = Design.withAlpha(Design.TEXT, alpha)
+                        val sx = centres[flyFrom] - textW[i] / 2
+                        val fy = BUILD_CARD_Y + 24f + (SLOT_Y - BUILD_CARD_Y - 24f) * e
+                        c.drawText(p, sx + (tx - sx) * e, fy, kit.reading)
+                    } else {
+                        // Whole: syllables in turn white and the child's colour (the syllable cue); a letter group's
+                        // word with the group in colour.
+                        val lit = if (it.gaps.size == it.parts.size) i % 2 == 1 else i in it.gaps
+                        kit.reading.color = Design.withAlpha(if (complete && lit) accent else Design.TEXT, alpha)
+                        c.drawText(p, tx, SLOT_Y, kit.reading)
+                    }
+                }
+                x += w + pad
+            }
+            kit.reading.textAlign = android.graphics.Paint.Align.CENTER
+            kit.reading.textSize = WallKit.WORD
+        }
+
+        override fun step(dir: Int, fast: Boolean) {
+            if (!asking) return
+            focusTo(if (focus < 0) 1 else (focus + dir).coerceIn(0, 2), false)
+        }
+
+        override fun focusTo(k: Int, kinect: Boolean) {
+            if (!asking || k == focus) return
+            focus = k
+            sfx.focus()
+        }
+
+        override fun ok(now: Long) {
+            if (!asking) return
+            if (focus < 0) focusTo(1, false) else commit(focus, Input.REMOTE, now)
+        }
+
+        override fun commit(k: Int, input: Input, now: Long) {
+            if (!asking || part >= item.steps.size) return
+            val st = item.steps[part]
+            val given = cards[k]
+            picks += given
+            picked = k; pickedAt = now
+            if (given == st.answer) {
+                flyFrom = k; flyAt = now
+                part++
+                focus = -1
+                if (part < item.steps.size) { sfx.focus(); arm(); return }
+                finish(true, input, now)
+            } else {
+                finish(false, input, now)
+            }
+        }
+
+        private fun finish(ok: Boolean, input: Input, now: Long) {
+            val it = item
+            asking = false
+            log(kid, skill, it, picks.joinToString("|"), ok, askedAt, round.attempt, input)
+            when (round.answer(ok)) {
+                Round.Outcome.POINT -> {
+                    complete = true; completeAt = now; cometFrom = picked; cometAt = now; flying = round.step.item
+                    sfx.right(); say(it.said); nextAt = now + 1700
+                }
+                Round.Outcome.RIGHT_AGAIN -> { complete = true; completeAt = now; msg = str(R.string.learn_exact); sfx.right(); say(it.said); nextAt = now + 1900 }
+                Round.Outcome.LEARNED -> { complete = true; completeAt = now; msg = str(R.string.learn_know_now); sfx.right(); say(it.said); nextAt = now + 1900 }
+                Round.Outcome.MODEL, Round.Outcome.SHOWN -> {
+                    calm.start(now); sfx.look(); say(it.said)
+                    nextAt = now + Explain.ms(Format.PICK, it)
+                }
+            }
+        }
+
+        private fun next(now: Long) {
+            calm.end(now)
+            if (!round.advance()) {
+                rounds++
+                learn?.roundEnd(kid.id, skill.id, round.points, round.steps, true)
+                sfx.end()
+                go(End(kid, skill, round, items, masteredBefore))
+                return
+            }
+            part = 0; picks.clear(); asking = true; complete = false; focus = -1; picked = -1; flyFrom = -1
+            askedAt = now; shownAt = now
+            msg = if (round.stage == Round.Stage.AGAIN) str(R.string.learn_your_turn) else ""
+            say(item.said)
+            arm()
+        }
+
+        override fun back(): Boolean {
+            learn?.roundEnd(kid.id, skill.id, round.points, round.pos, false)
+            go(Sky(kid))
+            return true
+        }
+    }
+
+    /**
+     * Masa: a word problem (learn-v2 LW), seated, with the remote. The problem on top (read aloud), its
+     * figure in the middle ([Figure]), one step at a time below: its question and three cards. Backward
+     * fading ([Fading]): a worked example first on a new type (OK goes on), then the child does the last
+     * step, the last two, all. A wrong step: "Uite cum" with the figure, then the same step again ("Acum
+     * tu!"), never a loop; the problem gives no point and comes back next time.
+     */
+    private inner class Desk(val kid: Child, val skill: Skill, val items: List<Item>, val plan: List<Int>) : Stage() {
+        override val name = "round"
+        val accent = Design.accent(kid.accent)
+        /** The problems the child works on (a worked example has no dot). */
+        val dots = plan.count { it > 0 }
+        val round = Round(dots.coerceAtLeast(1), redo = false, retest = false)
+        val masteredBefore = learn?.log?.read { it.kids[kid.id]?.skill(skill.id)?.mastered == true } ?: false
+        var idx = 0
+        /** Steps solved so far on the figure. */
+        var done = 0
+        var missed = false
+        /** The current step is being asked again after "Uite cum". */
+        var again = false
+        val picks = ArrayList<String>()
+        var focus = -1
+        var picked = -1
+        var pickedAt = 0L
+        var state = DeskState.READ
+        var nextAt = 0L
+        var stateAt = SystemClock.elapsedRealtime()
+        var problemAt = stateAt
+        /** The line under the figure: the step's question, or what it worked out. */
+        var stepLine = ""
+        var stepLit = false
+        val solvedLines = ArrayList<String>()
+        val calm = Calm()
+        var cometFrom = -1
+        var cometAt = 0L
+        var flying = -1
+        val glow = Glow(3)
+
+        val item get() = items[idx]
+        val p get() = item.problem!!
+        val n get() = item.steps.size
+        /** The first step the child does in this problem (the wall does those before it). */
+        val mine get() = n - plan.getOrElse(idx) { n }
+        val worked get() = plan.getOrElse(idx) { n } == 0
+        /** The step whose cards are on the wall (it stays after its answer, while [done] moves on), and their order. */
+        var cardStep = 0
+        var cardShift = 0
+        val cards: List<String> get() = item.steps[cardStep.coerceIn(0, n - 1)].shown(cardShift)
+
+        override fun enter(now: Long) {
+            val lines = ArrayList<String>()
+            for (it in items) {
+                lines += it.said
+                lines += it.answer
+                for (s in it.steps) { lines += s.said; lines += s.how; lines += str(R.string.learn_how, s.how) }
+            }
+            prefetch(lines)
+            begin(now)
+        }
+
+        /** A problem starts: its text is read, then the wall's steps (if any), then the child's. */
+        private fun begin(now: Long) {
+            done = 0; missed = false; again = false; picks.clear(); solvedLines.clear()
+            problemAt = now; focus = -1; picked = -1
+            // A worked example says so at the top right; the step line waits for the first step.
+            stepLine = ""
+            stepLit = false
+            set(DeskState.READ, now)
+            say(item.said, LearnVoice.LONG_WAIT_MS)
+            // The child's first step right away if the wall has none to do (the question is said after the text).
+            if (mine == 0) ask(now) else later(now, READ_MIN_MS)
+        }
+
+        private fun set(s: DeskState, now: Long) { state = s; stateAt = now }
+
+        private fun later(now: Long, ms: Long) { nextAt = now + ms }
+
+        /** The child's step [done]: its question and cards. */
+        private fun ask(now: Long) {
+            val s = item.steps[done]
+            stepLine = s.ask; stepLit = false
+            focus = -1; picked = -1
+            // A step asked again after "Uite cum" deals its cards in another order.
+            cardStep = done; cardShift = if (again) 1 else 0
+            set(DeskState.ASK, now)
+            askedAt = now
+            if (state == DeskState.ASK && now - problemAt < 500) sayNext(s.said) else say(s.said)
+        }
+
+        /** The wall works step [done]: its question, then its line, then the figure grows. */
+        private fun work(now: Long) {
+            val s = item.steps[done]
+            stepLine = s.ask; stepLit = false
+            set(DeskState.WORK_ASK, now)
+            say(s.said)
+            later(now, WORK_MS)
+        }
+
+        override fun draw(c: Canvas, now: Long) {
+            if (due(nextAt, now, true)) { nextAt = 0; advance(now) }
+            glow.step(now) { k -> if (state == DeskState.ASK) k == focus else k == picked && state != DeskState.WRONG }
+            header(c, kid, round, if (worked) -1 else round.step.item.takeIf { state != DeskState.SOLVED } ?: -1, flying)
+            if (worked) {
+                kit.hint.color = Design.DIM
+                c.drawText(str(R.string.learn_watch), Design.W - Design.SAFE - 180f, 72f, kit.hint)
+            }
+            // The problem, wrapped; smaller type if it needs more than three lines.
+            var size = Design.LABEL
+            kit.para.textSize = size
+            var lines = kit.wrap(kit.para, p.text, Design.W - 2 * Design.SAFE)
+            if (lines.size > 3) { size = 32f; kit.para.textSize = size; lines = kit.wrap(kit.para, p.text, Design.W - 2 * Design.SAFE) }
+            kit.para.color = Design.withAlpha(Design.TEXT, WallKit.ease((now - problemAt) / 260f))
+            for ((i, l) in lines.withIndex()) c.drawText(l, Design.SAFE, TEXT_Y + i * (size + 10f), kit.para)
+            kit.para.textSize = Design.LABEL
+            kit.figure(c, Figure.of(p, done), accent)
+            // The step line: the question, then (lit) what it worked out.
+            if (stepLine.isNotEmpty() && state != DeskState.SOLVED) {
+                kit.msg.color = if (stepLit) accent else Design.TEXT
+                kit.fitted(c, stepLine, Design.W / 2, STEP_Y, kit.msg, Design.LABEL, Design.W - 2 * Design.SAFE)
+            }
+            if (state == DeskState.ASK || state == DeskState.RIGHT || state == DeskState.WRONG) {
+                for (k in 0..2) {
+                    val dim = state == DeskState.WRONG && k == picked
+                    kit.card(c, DESK_X[k], DESK_CARD_Y, accent, glow.v[k], cards[k], lift = lift(now - pickedAt).takeIf { k == picked } ?: 0f, dim = dim, size = DESK_CARD)
+                }
+            }
+            if (state == DeskState.SOLVED) {
+                // The written solution and the answer: what a test paper wants (white: grey reads muddy on a projector).
+                kit.small.color = Design.TEXT
+                kit.fitted(c, solvedLines.joinToString("   ·   "), Design.W / 2, STEP_Y, kit.small, Design.LABEL, Design.W - 2 * Design.SAFE)
+                kit.small.color = Design.DIM
+                kit.msg.color = accent
+                kit.fitted(c, str(R.string.learn_answer, p.answer), Design.W / 2, STEP_Y + 64f, kit.msg, Design.LABEL, Design.W - 2 * Design.SAFE)
+            }
+            if (cometFrom >= 0) {
+                val t = (now - cometAt).toFloat() / Design.COMET_MS
+                if (t >= 1f) { cometFrom = -1; flying = -1 } else {
+                    val e = WallKit.ease(t)
+                    kit.fill.color = accent
+                    c.drawCircle(DESK_X[cometFrom] + (dotX(round.step.item) - DESK_X[cometFrom]) * e, DESK_CARD_Y + (99f - DESK_CARD_Y) * e, 8f, kit.fill)
+                }
+            }
+            // A wrong step: only the figure and the way stay.
+            val k = calm.level(now)
+            if (k > 0f) {
+                kit.veil(c, k)
+                kit.figure(c, Figure.of(p, done + 1), accent, k)
+                kit.msg.color = Design.withAlpha(Design.TEXT, k)
+                kit.fitted(c, str(R.string.learn_how, item.steps[done].how), Design.W / 2, STEP_Y, kit.msg, Design.LABEL, Design.W - 2 * Design.SAFE)
+            }
+        }
+
+        /** What comes after a pause: the next sub-step of reading, working, a right step, a wrong one, the end. */
+        private fun advance(now: Long) {
+            when (state) {
+                DeskState.READ -> if (done < mine) work(now) else ask(now)
+                DeskState.WORK_ASK -> {
+                    val s = item.steps[done]
+                    stepLine = s.how; stepLit = true
+                    solvedLines += s.how
+                    done++
+                    set(DeskState.WORK_SHOW, now)
+                    say(s.how)
+                    later(now, WORK_MS)
+                }
+                DeskState.WORK_SHOW -> when {
+                    done >= n -> solved(now)
+                    done < mine -> work(now)
+                    else -> ask(now)
+                }
+                DeskState.RIGHT -> if (done >= n) solved(now) else ask(now)
+                DeskState.WRONG -> {
+                    calm.end(now)
+                    if (again) {
+                        // Still wrong after the way was shown: the step is written in, the problem goes on.
+                        val s = item.steps[done]
+                        solvedLines += s.how
+                        stepLine = s.how; stepLit = true
+                        done++; again = false
+                        picked = -1
+                        set(DeskState.RIGHT, now)
+                        say(s.how)
+                        later(now, RIGHT_MS)
+                    } else {
+                        again = true
+                        ask(now)
+                        say(str(R.string.learn_your_turn)); sayNext(item.steps[done].said)
+                    }
+                }
+                DeskState.SOLVED -> nextProblem(now)
+                DeskState.ASK -> {}
+            }
+        }
+
+        private fun solved(now: Long) {
+            set(DeskState.SOLVED, now)
+            if (!worked) {
+                val all = mine == 0
+                log(kid, skill, item, picks.joinToString("|"), !missed, problemAt, if (all) round.attempt else Attempt.GUIDED, Input.REMOTE)
+                if (round.answer(!missed) == Round.Outcome.POINT) { cometFrom = picked.coerceAtLeast(0); cometAt = now; flying = round.step.item; sfx.right() }
+            }
+            say(p.answer)
+            later(now, SOLVED_MS)
+        }
+
+        private fun nextProblem(now: Long) {
+            if (!worked) {
+                if (!round.advance()) { finishRound(); return }
+            }
+            idx++
+            if (idx >= items.size) { finishRound(); return }
+            begin(now)
+        }
+
+        private fun finishRound() {
+            rounds++
+            learn?.roundEnd(kid.id, skill.id, round.points, round.steps, true)
+            sfx.end()
+            go(End(kid, skill, round, items, masteredBefore))
+        }
+
+        override fun step(dir: Int, fast: Boolean) {
+            if (state != DeskState.ASK) return
+            focus = if (focus < 0) 1 else (focus + dir).coerceIn(0, 2)
+            sfx.focus()
+        }
+
+        override fun ok(now: Long) {
+            when (state) {
+                DeskState.ASK -> if (focus < 0) { focus = 1; sfx.focus() } else answer(focus, now)
+                // OK hurries the wall on: reading, a worked step, the answer.
+                DeskState.READ, DeskState.WORK_ASK, DeskState.WORK_SHOW, DeskState.SOLVED -> { quiet(); nextAt = 0; advance(now) }
+                else -> {}
+            }
+        }
+
+        private fun answer(k: Int, now: Long) {
+            val s = item.steps[done]
+            val given = cards[k]
+            picks += given
+            picked = k; pickedAt = now
+            if (given == s.answer) {
+                sfx.right()
+                solvedLines += s.how
+                stepLine = s.how; stepLit = true
+                done++; again = false
+                set(DeskState.RIGHT, now)
+                say(s.how)
+                later(now, RIGHT_MS)
+            } else {
+                if (!again) missed = true
+                sfx.look()
+                calm.start(now)
+                set(DeskState.WRONG, now)
+                say(str(R.string.learn_how, s.how))
+                later(now, Explain.ms(Format.DESK, item.copy(how = s.how, beta = 0.0)))
+            }
+        }
+
+        override fun back(): Boolean {
+            learn?.roundEnd(kid.id, skill.id, round.points, round.pos, false)
+            go(Sky(kid))
+            return true
+        }
+    }
+
+    private enum class DeskState { READ, WORK_ASK, WORK_SHOW, ASK, RIGHT, WRONG, SOLVED }
+
     /** The end of a round: the points, what was learnt, then the sky again. */
-    private inner class End(val kid: Child, val skill: MathSkill, val round: Round, val items: List<Item>, masteredBefore: Boolean) : Stage() {
+    private inner class End(val kid: Child, val skill: Skill, val round: Round, val items: List<Item>, masteredBefore: Boolean) : Stage() {
         override val name = "end"
         val newStar = !masteredBefore && (learn?.log?.read { it.kids[kid.id]?.skill(skill.id)?.mastered == true } ?: false)
         val points = run {
             val n = round.points
             when {
-                n == round.size -> context.getString(R.string.learn_all_first)
-                n == 0 -> context.getString(R.string.learn_round_done)
-                n == 1 -> context.getString(R.string.learn_point_one, round.size)
-                else -> context.getString(R.string.learn_points, n, round.size)
+                n == round.size -> str(R.string.learn_all_first)
+                n == 0 -> str(R.string.learn_round_done)
+                n == 1 -> str(R.string.learn_point_one, round.size)
+                else -> str(R.string.learn_points, n, round.size)
             }
         }
         val line = run {
-            val and = context.getString(R.string.learn_and)
+            val and = str(R.string.learn_and)
             fun join(xs: List<String>) = if (xs.size < 2) xs.joinToString("") else xs.dropLast(1).joinToString(", ") + and + xs.last()
             val walk = skill.format == Format.WALK
             when {
-                round.learned.isNotEmpty() && walk -> context.getString(
+                // A word problem is too long for one line: the points say it.
+                skill.track == Track.PROBLEMS -> ""
+                round.learned.isNotEmpty() && walk -> str(
                     if (round.learned.size == 1) R.string.learn_know_where_one else R.string.learn_know_where_many,
                     join(round.learned.map { items[it].prompt }))
-                round.learned.isNotEmpty() -> context.getString(R.string.learn_learned, join(round.learned.map { items[it].solved }))
-                round.later.isNotEmpty() -> context.getString(
+                round.learned.isNotEmpty() -> str(R.string.learn_learned, join(round.learned.map { items[it].solved }))
+                round.later.isNotEmpty() -> str(
                     if (round.later.size == 1) R.string.learn_later_one else R.string.learn_later_many,
                     join(round.later.map { items[it].prompt }))
                 else -> ""
             }
         }
 
+        override fun enter(now: Long) {
+            say(if (newStar) "${str(R.string.learn_new_star)} ${skill.title}." else points)
+            if (!newStar && line.isNotEmpty()) sayNext(line)
+        }
+
         override fun draw(c: Canvas, now: Long) {
             header(c, kid, round, -1, -1)
             kit.title.color = Design.TEXT
-            c.drawText(if (newStar) context.getString(R.string.learn_new_star) else points, Design.W / 2, 220f, kit.title)
+            c.drawText(if (newStar) str(R.string.learn_new_star) else points, Design.W / 2, 220f, kit.title)
             val sub = if (newStar) skill.title else line
             if (sub.isNotEmpty()) {
                 kit.msg.color = Design.TEXT
@@ -1005,7 +1652,7 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
                 kit.fill.color = Design.accent(kid.accent)
                 c.drawCircle(Design.W / 2, 120f, 7f + 5f * (1 - t), kit.fill)
             }
-            if (now - stageAt > END_MS) go(Sky(kid))
+            if (due(stageAt + END_MS, now, true)) go(Sky(kid))
         }
 
         override fun ok(now: Long) { if (now - stageAt > 600) go(Sky(kid)) }
@@ -1021,6 +1668,8 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
         const val LABEL_Y = 530f
         const val HINT_Y = 620f
         const val PICK_MSG_Y = 490f
+        /** Citesc: the word's baseline, above the picture cards. */
+        const val WORD_Y = 128f
         /** A wrong answer's worked line, alone in the middle of the top band. */
         const val EXPLAIN_Y = 300f
         const val VERDICT_Y = 420f
@@ -1037,8 +1686,34 @@ class LearnView(private val act: Activity, private var asked: String?) : View(ac
         const val HINT_AFTER_MS = 7000L
         const val ACTIVE_GAP_MS = 60_000L
         const val IDLE_EXIT_MS = 180_000L
+        /** A screen waits this long at most past its time for a sentence to end. */
+        const val MAX_WAIT_MS = 15_000L
         /** The card with the star while learning the move, and the one the ghost picks. */
         const val STAR = 0
         const val STAR_DEMO = 2
+        // Silabe magnet: the picture and the slots on one line, the cards below.
+        const val SLOT_Y = 178f
+        const val SLOT_TEXT = 84f
+        const val SLOT_PAD = 14f
+        const val SLOT_MIN = 96f
+        const val PICTURE = 96f
+        const val BUILD_CARD_Y = 330f
+        const val BUILD_MSG_Y = 520f
+        // Masa: the problem's text, the step line and its cards (the figure is [Figure]'s band between them).
+        const val TEXT_Y = 150f
+        const val STEP_Y = 540f
+        const val DESK_CARD_Y = 612f
+        const val DESK_CARD = 116f
+        val DESK_X = floatArrayOf(440f, 640f, 840f)
+        const val READ_MIN_MS = 2500L
+        const val WORK_MS = 1800L
+        const val RIGHT_MS = 1400L
+        const val SOLVED_MS = 2600L
     }
+}
+
+/** The syllables of a reading item (Silabe magnet's parts are syllables; a letter-group word's are not). */
+private object RoParts {
+    fun syllables(it: Item): List<String> =
+        io.github.bogdanr.polyorama.core.learn.RoWords.byWord(it.answer)?.syl ?: it.parts
 }

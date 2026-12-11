@@ -71,6 +71,8 @@ object Catalog {
     const val MUSE = "muse"
     /** Unwind (Muse plan v2, MU3): a breathing ring that follows your heart, muscles and closed eyes. */
     const val RELAX = "relax"
+    /** Muse lab (plan muse-lab v1): recordings with markers (mind reader, eyes, face, breath, holds). */
+    const val MUSE_LAB = "muselab"
     /** Light painting (plan light-painting v1): paint with light on the Kinect's wall only. */
     const val PAINT = "paint"
     const val ARCHEOLOGY = "archeology"
@@ -78,6 +80,8 @@ object Catalog {
     const val ENTITY = "entity"
     /** Învățăm (plan learn-v1): the children's school, on the wall where it is opened (maths first). */
     const val LEARN = "learn"
+    /** Tastez (plan typing-v1): touch typing on a keyboard; in the Learn row once its pack is released. */
+    const val TYPING = "typing"
 
     /** The faces compiled into this APK. */
     val builtIn: List<Face> = listOf(
@@ -110,8 +114,12 @@ object Catalog {
         // Învățăm (plan learn-v1; owner 2026-12-09: "add them to the menu ... a new section"): the
         // Kinect answers by walking and jumping, the remote with arrows and OK. Never resumes at boot.
         Face(LEARN, "learn", Mood.LEARN, kinect = Need.BETTER),
+        // Tastez (plan typing-v1): a Bluetooth keyboard on this wall; hidden until released ([rows] hide).
+        Face(TYPING, "learn", Mood.LEARN),
         // Muse Live (Muse plan v1): your own brain waves, heart and head motion on the wall.
         Face(MUSE, "muse", Mood.DISCOVER, headband = Need.REQUIRED),
+        // Muse lab (plan muse-lab v1, owner 2026-12-11): the recordings that teach the wall your signals.
+        Face(MUSE_LAB, "muse", Mood.DISCOVER, headband = Need.REQUIRED),
         // Unwind (Muse plan v2): a relaxation session with the headband, history per person.
         Face(RELAX, "muse", Mood.CALM, headband = Need.REQUIRED),
         // Music visuals: every wall, listening to this unit's Kinect or a neighbour's (owner
@@ -152,13 +160,14 @@ object Catalog {
      * The mood rows for this setup, indexed by [Mood.ordinal], with [apps] as the Apps row.
      * Faces that need a floor projector are left out without one. Faces that need a camera stay,
      * always at the end of their row (the menu dims them when no camera is there), so the order
-     * never depends on what is plugged in.
+     * never depends on what is plugged in. [hide]: faces not offered yet (content still in test, as
+     * [TYPING] before its release).
      */
-    fun rows(floor: Boolean, apps: List<String>, adult: Boolean = false): List<List<String>> = Mood.values().map { m ->
+    fun rows(floor: Boolean, apps: List<String>, adult: Boolean = false, hide: Set<String> = emptySet()): List<List<String>> = Mood.values().map { m ->
         if (m == Mood.APPS) apps
         else if (m == Mood.ADULT && !adult) emptyList()
         // Adult lock plan v3: 18+ items (labelled moods included) only while unlocked.
-        else faces.filter { it.mood == m && (floor || it.floor != Need.REQUIRED) && (adult || !r18(it)) }
+        else faces.filter { it.mood == m && it.id !in hide && (floor || it.floor != Need.REQUIRED) && (adult || !r18(it)) }
             .sortedBy { if (it.kinect == Need.REQUIRED) 1 else 0 }
             .map { it.id }
     }

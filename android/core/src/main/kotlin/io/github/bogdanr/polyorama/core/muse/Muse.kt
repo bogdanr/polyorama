@@ -1,5 +1,6 @@
 package io.github.bogdanr.polyorama.core.muse
 
+import io.github.bogdanr.polyorama.core.audio.Biquad
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
@@ -15,6 +16,17 @@ class Muse {
     val eeg = MuseEeg()
     val heart = MuseHeart()
     val pose = MusePose()
+    /** The last two minutes of raw EEG with a sample clock (Muse lab plan, ML1). */
+    val history = MuseHistory()
+    /** What the Muse lab plan's MS part reads besides: pulse size and oxygen trend, breathing, glances, brows. */
+    val optics = MuseOptics()
+    val breath = MuseBreath()
+    val glance = MuseGlance()
+    val brows = MuseBrows()
+    private val levelLp = Biquad.lowpass(0.8, MuseProtocol.PPG_HZ)
+    private val pitchLp = Biquad.lowpass(0.8, MuseProtocol.IMU_HZ)
+    private var ppgSamples = 0L
+    private var ambient = 0.0
 
     /** Display rings: [TRACE_S] seconds of the filtered EEG (5 channels), pulse wave, accel and gyro. */
     val eegTrace = Array(5) { DoubleArray(TRACE_S * MuseProtocol.EEG_HZ) }
@@ -45,6 +57,8 @@ class Muse {
         class Eeg(val e: MuseEeg.Event) : Event(e.name)
         class Pose(val g: MusePose.Gesture) : Event(g.name)
         object Beat : Event("beat")
+        class Glance(val g: MuseGlance.Event) : Event(g.name)
+        class Brows(val b: MuseBrows.Event) : Event(b.name)
         class Control(val json: String) : Event("control")
     }
 
@@ -64,9 +78,11 @@ class Muse {
         val ei = MuseProtocol.EEG.indexOf(u)
         if (ei >= 0) {
             if (!MuseProtocol.eeg(p, buf)) return
+            if (ei < MuseHistory.CH) history.add(ei, sq, buf, tMs)
             val evs = if (out != null) ArrayList<MuseEeg.Event>(2) else null
             eeg.addPacket(ei, buf, events = evs)
             evs?.forEach { out?.add(Event.Eeg(it)) }
+            if (ei == 3) signals(out)
             val tr = eegTrace[ei]
             for (k in 0 until MuseProtocol.EEG_PER_PACKET) {
                 // the filtered value of each sample: the channel ring holds the last 12
@@ -81,7 +97,19 @@ class Muse {
         if (pi >= 0) {
             if (!MuseProtocol.ppg(p, buf)) return
             ppgRaw[pi] = buf[MuseProtocol.PPG_PER_PACKET - 1]
-            if (pi == 1) for (k in 0 until MuseProtocol.PPG_PER_PACKET) if (heart.add(buf[k])) out?.add(Event.Beat)
+            val packet = optics.add(pi, sq, buf)
+            if (pi == MuseOptics.AMBIENT) ambient = buf.take(MuseProtocol.PPG_PER_PACKET).average()
+            if (pi == MuseOptics.IR) for (k in 0 until MuseProtocol.PPG_PER_PACKET) {
+                if (heart.add(buf[k])) {
+                    out?.add(Event.Beat)
+                    if (packet >= 0) optics.beat(packet * MuseProtocol.PPG_PER_PACKET + k)
+                    breath.put(MuseBreath.Source.PULSE, optics.pulseSize)
+                    if (heart.logN > 0) breath.put(MuseBreath.Source.HEART, 60.0 / heart.logIbi[((heart.logN - 1) % MuseHeart.LOG).toInt()])
+                }
+                // the optics' slow level (blood volume follows the breath), 4 times a second
+                breath.put(MuseBreath.Source.LEVEL, levelLp.process(buf[k] - ambient))
+                if (++ppgSamples % (MuseProtocol.PPG_HZ / MuseBreath.HZ.toInt()) == 0L) breath.tick()
+            }
             lastPpgMs = tMs
             return
         }
@@ -92,6 +120,9 @@ class Muse {
                 for (k in 0 until MuseProtocol.IMU_PER_PACKET) {
                     val j = 3 * k
                     pose.add(acc[j], acc[j + 1], acc[j + 2], buf[j], buf[j + 1], buf[j + 2])?.let { out?.add(Event.Pose(it)) }
+                    // the head's small nod with each breath, only while it is otherwise still
+                    val nod = pitchLp.process(pose.pitch)
+                    if (pose.motion < STILL_G) breath.put(MuseBreath.Source.HEAD, nod)
                     for (a in 0..2) { imuTrace[a][imuPos] = pose.accel[a]; imuTrace[3 + a][imuPos] = pose.gyro[a] }
                     val g = pose.gyro
                     if (g[0] * g[0] + g[1] * g[1] + g[2] * g[2] > MuseEeg.MOVING_DPS * MuseEeg.MOVING_DPS) eeg.headMoving()
@@ -103,6 +134,19 @@ class Muse {
         }
     }
 
+    /** Glances (forehead pair, aligned samples) and brows (forehead muscle against the ears'), after each TP10 packet. */
+    private fun signals(out: MutableList<Event>?) {
+        val g = if (out != null) ArrayList<MuseGlance.Event>(1) else null
+        glance.update(history, eeg.ch[1].fit != Fit.OFF && eeg.ch[2].fit != Fit.OFF, g)
+        g?.forEach { out?.add(Event.Glance(it)) }
+        val c = eeg.ch
+        if (c[1].fit == Fit.OFF || c[2].fit == Fit.OFF || c[0].fit == Fit.OFF || c[3].fit == Fit.OFF) return
+        val b = if (out != null) ArrayList<MuseBrows.Event>(1) else null
+        brows.add((c[1].emgRms + c[2].emgRms) / 2, (c[0].emgRms + c[3].emgRms) / 2, eeg.sinceBlinkS < BROWS_AFTER_BLINK_S,
+            MuseProtocol.EEG_PER_PACKET, b)
+        b?.forEach { out?.add(Event.Brows(it)) }
+    }
+
     /** Lost packets over all streams, %. */
     val lostPct: Double get() {
         var l = 0L; var n = 0L
@@ -111,7 +155,9 @@ class Muse {
     }
 
     fun reset() {
-        eeg.reset(); heart.reset(); pose.reset(); gaps.clear(); packets = 0; repeats = 0; accFresh = false
+        eeg.reset(); heart.reset(); pose.reset(); history.reset(); optics.reset(); breath.reset(); glance.reset(); brows.reset()
+        ppgSamples = 0; ambient = 0.0
+        gaps.clear(); packets = 0; repeats = 0; accFresh = false
         eegTrace.forEach { it.fill(0.0) }; imuTrace.forEach { it.fill(0.0) }
     }
 
@@ -132,6 +178,8 @@ class Muse {
         System.arraycopy(heart.logT, 0, s.ibiT, 0, MuseHeart.LOG); System.arraycopy(heart.logIbi, 0, s.ibi, 0, MuseHeart.LOG)
         s.ibiN = heart.logN; s.heartNowS = heart.nowS
         s.bpm = heart.bpm; s.rmssd = heart.rmssd; s.beatPhase = heart.phase; s.sinceBeatS = heart.sinceBeatS; s.heartLocked = heart.locked
+        s.pulseSize = optics.pulseSize; s.pulseRel = optics.pulseRel; s.oxygenTrend = optics.oxygenTrend
+        s.breathRate = breath.rate; s.breathConfidence = breath.confidence; s.gaze = glance.gaze; s.brows = brows.raised
         s.pitch = pose.pitch; s.roll = pose.roll; s.yaw = pose.yaw; s.motion = pose.motion
         s.pitchRate = pose.gyro[1]; s.rollRate = pose.gyro[0]; s.yawRate = pose.gyro[2]; s.imuAgeMs = nowMs - lastImuMs
         s.batteryPct = batteryPct; s.lostPct = lostPct
@@ -139,6 +187,10 @@ class Muse {
     }
 
     companion object {
+        /** The head counts as still below this much accelerometer wobble (g) for the breathing nod. */
+        const val STILL_G = 0.03
+        /** No brows right after a blink (a firm blink tenses the forehead too). */
+        const val BROWS_AFTER_BLINK_S = 0.6
         const val TRACE_S = 4
         const val LIVE_MS = 1500L
     }
@@ -165,6 +217,9 @@ class MuseSnap {
     /** Accepted beats ([MuseHeart.logT] clock, [heartNowS] = now on it), [ibiN] counts all. */
     val ibiT = DoubleArray(MuseHeart.LOG); val ibi = DoubleArray(MuseHeart.LOG); var ibiN = 0L; var heartNowS = 0.0
     var bpm = 0.0; var rmssd = 0.0; var beatPhase = 0.0; var sinceBeatS = Double.POSITIVE_INFINITY; var heartLocked = false
+    /** Muse lab plan MS: pulse size (infrared AC/DC) and against the start, oxygen trend (never a %), breaths a minute, gaze, brows up. */
+    var pulseSize = Double.NaN; var pulseRel = Double.NaN; var oxygenTrend = Double.NaN
+    var breathRate = Double.NaN; var breathConfidence = 0.0; var gaze = 0.0; var brows = false
     var pitch = 0.0; var roll = 0.0; var yaw = 0.0; var motion = 0.0
     /** °/s now, and how old the last IMU packet is: readers draw the pose ahead to the frame time. */
     var pitchRate = 0.0; var rollRate = 0.0; var yawRate = 0.0; var imuAgeMs = 0L

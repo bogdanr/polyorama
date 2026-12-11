@@ -65,7 +65,7 @@ class KinectBridge(private val svc: AgentService) {
      * the HTTP camera routes.
      */
     val rtsp = RtspServer(
-        link,
+        io.github.bogdanr.polyorama.agent.kinect.KinectSource(link),
         verify = { pass: String -> svc.security.creds.verify(pass) != null || !svc.security.creds.pinSet },
         enabled = { cameraOn },
     )
@@ -147,13 +147,14 @@ class KinectBridge(private val svc: AgentService) {
         WallScreen.listen { poke() } // and a dark picture coming or going
         // Our screen back in front of an app: the full body rate at once, not at the next poll (KinectFx.feedHz).
         io.github.bogdanr.polyorama.agent.apps.AppKeys.onForward { poke() }
-        rtsp.start(); frigate.start()
+        // The NVR side runs only while its switch is on and a Kinect is there (CH5): no thread, no open port
+        // on a projector without one. [followCamera] starts it from the bridge round.
         listenUsb()
         thread(name = "kinect-bridge", isDaemon = true) { loop() }
     }
 
     fun stop() {
-        running = false; frigate.stop(); rtsp.shutdown()
+        running = false; frigate.stop(); if (rtspStarted) rtsp.shutdown()
         usbReceiver?.let { r -> runCatching { svc.unregisterReceiver(r) } }; usbReceiver = null
         if (plugged) { plugged = false; link.unbind() }
         poke()
@@ -183,6 +184,7 @@ class KinectBridge(private val svc: AgentService) {
                 plugged = true
                 AgentLog.add("kinect: on the USB (${listOfNotNull(parts.camera, parts.motor, parts.audio).joinToString("/")}), starting its process")
                 link.bind()
+                svc.store.touchSelf() // the home learns this projector has a Kinect (its settings show, CH1)
                 hotUntil = now + HOT_MS // read its state each second while it comes up
             }
         } else if (plugged) {
@@ -192,8 +194,18 @@ class KinectBridge(private val svc: AgentService) {
                 unpluggedAt = 0L
                 AgentLog.add("kinect: off the USB for ${UNPLUG_MS / 1000} s, stopping its process")
                 link.unbind()
+                svc.store.touchSelf()
             }
         }
+    }
+
+    @Volatile private var rtspStarted = false
+
+    /** The NVR stream and its event bridge run only while [cameraOn] and a Kinect is there (CH5). */
+    private fun followCamera() {
+        val want = cameraOn && present
+        if (want && !rtspStarted) { rtspStarted = true; rtsp.start() } // once: off later, it refuses everything (as before)
+        frigate.follow(want)
     }
 
     @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
@@ -358,6 +370,7 @@ class KinectBridge(private val svc: AgentService) {
                     try { svc.kinectFx.settingsChanged(); if (present) svc.kinectFx.kinectConnected() } catch (_: UninitializedPropertyAccessException) {} // fx.start() reads it
                 }
                 if (s != null && s.optBoolean("present")) { reconcile(s); autoMount(s) }
+                followCamera()
                 busy = s != null && (s.optBoolean("open") || s.optInt("viewer_s") > 0)
                 zones(s)
                 publishIfChanged()
@@ -365,8 +378,11 @@ class KinectBridge(private val svc: AgentService) {
                 AgentLog.add("kinect: ${e.javaClass.simpleName}: ${e.message}")
             }
             val fast = busy || SystemClock.elapsedRealtime() < hotUntil
+            // No Kinect: nothing to read until the USB says one came (listenUsb), or a lamp/screen change pokes;
+            // no 10 s round on a projector that has none (owner 2026-12-10, CH5). 0 = until poked.
+            val ms = when { fast -> 1000L; plugged || unpluggedAt != 0L -> 10_000L; else -> 0L }
             @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
-            synchronized(wake) { (wake as java.lang.Object).wait(if (fast) 1000L else 10_000L) }
+            synchronized(wake) { (wake as java.lang.Object).wait(ms) }
         }
     }
 

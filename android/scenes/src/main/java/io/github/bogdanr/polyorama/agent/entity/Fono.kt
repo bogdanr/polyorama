@@ -212,6 +212,8 @@ interface FonoLink {
     /** The reply to the last user turn of [history]; [onText] gets it as it comes. */
     fun answer(system: String, history: List<Pair<String, String>>, conversationId: String, onText: (String) -> Unit): String
     fun speak(text: String): Fono.Pcm
+    /** [text] in [language] (ISO 639-1), where the link can say it (Wyoming); fono's HTTP API detects it. */
+    fun speak(text: String, language: String?): Fono.Pcm = speak(text)
 }
 
 /** fono's HTTP API: our own system prompt and the whole history each turn, the reply streamed. */
@@ -237,4 +239,5 @@ class WyomingLink(private val w: Wyoming) : FonoLink {
         return r
     }
     override fun speak(text: String) = w.synthesize(text, null)
+    override fun speak(text: String, language: String?) = w.synthesize(text, null, language = language)
 }

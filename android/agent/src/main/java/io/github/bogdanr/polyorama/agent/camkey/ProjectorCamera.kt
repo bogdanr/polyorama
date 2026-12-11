@@ -39,6 +39,73 @@ object ProjectorCamera {
     @JvmStatic private external fun nFlush(h: Long): Int
     @JvmStatic private external fun nNext(h: Long, out: FloatArray, ts: LongArray): Int
     @JvmStatic private external fun nClose(h: Long)
+    @JvmStatic private external fun nRaw(h: Long, out: ByteArray, turn: Boolean): Int
+    @JvmStatic private external fun nNv12(h: Long, out: ByteArray, turn: Boolean): Int
+
+    /** V4L2 auto exposure modes: 3 = aperture priority (what UVC cameras call automatic), 0 = auto. */
+    private const val EXPOSURE_AUTO_MODES = 3
+
+    /** Someone watches the live view until then (ms): the room-light reading waits its turn ([watched]). */
+    @Volatile private var liveUntil = 0L
+    fun watched(): Boolean = System.currentTimeMillis() < liveUntil
+
+    /** A run that needs the camera to itself (exposure fixed, every frame read): the live view pauses for it. */
+    fun measuring(): Boolean = AutoAlignRun.running || FocusRun.running || FactoryKeystone.running
+
+    /**
+     * One live-view frame as a JPEG (camera-aware CH6, owner 2026-12-10: "view the live stream of the camera"),
+     * colour, upright, automatic exposure. Fails with "busy" while a measuring run holds the camera; a measure
+     * after it sets its own exposure again ([exposureSet] forgotten).
+     */
+    /** Opens the camera for people to look at: automatic exposure, the room-light reading waits ([watched]). Holds the lock. */
+    private fun openLive(): String? {
+        open()?.let { return it }
+        liveUntil = System.currentTimeMillis() + 3_000
+        if (exposureSet != -1) {
+            // Automatic for people to look at; the measures put their manual value back (exposureSet forgotten).
+            if (nSetCtrl(handle, AUTO_EXPOSURE, EXPOSURE_AUTO_MODES) != 0) nSetCtrl(handle, AUTO_EXPOSURE, 0)
+            exposureSet = -1
+        }
+        return null
+    }
+
+    /** The frame size (w shl 16 or h) once open, else 0. */
+    @Synchronized
+    fun liveSize(): Int = if (openLive() == null) size else 0
+
+    /**
+     * One NV12 frame for the NVR stream (CH6) into [out] (w*h*3/2 of [liveSize]); null = done, else why not.
+     * "busy" while a measuring run holds the camera: the stream waits.
+     */
+    fun nv12(out: ByteArray, upsideDown: Boolean): String? {
+        if (measuring()) return "busy"
+        synchronized(this) {
+            openLive()?.let { return it }
+            val r = nNv12(handle, out, !upsideDown)
+            lastUse = System.currentTimeMillis()
+            if (r != 0) { nClose(handle); handle = 0; exposureSet = null; return "frame: errno ${-r}" }
+        }
+        return null
+    }
+
+    fun liveJpeg(quality: Int, upsideDown: Boolean): Result<ByteArray> {
+        if (measuring()) return Result.failure(IllegalStateException("busy: the camera is measuring (auto align or focus), back in a few seconds"))
+        val raw: ByteArray
+        val w: Int; val h: Int
+        synchronized(this) {
+            openLive()?.let { return Result.failure(IllegalStateException(it)) }
+            w = size shr 16; h = size and 0xffff
+            raw = ByteArray(w * h * 2)
+            // The camera sits upside down in the case: upright projector = turned; hung from the ceiling = as it comes.
+            val r = nRaw(handle, raw, !upsideDown)
+            lastUse = System.currentTimeMillis()
+            if (r != 0) { nClose(handle); handle = 0; exposureSet = null; return Result.failure(IllegalStateException("frame: errno ${-r}")) }
+        }
+        val out = java.io.ByteArrayOutputStream(64 * 1024)
+        android.graphics.YuvImage(raw, android.graphics.ImageFormat.YUY2, w, h, null)
+            .compressToJpeg(android.graphics.Rect(0, 0, w, h), quality.coerceIn(30, 95), out)
+        return Result.success(out.toByteArray())
+    }
 
     /** [t]: when the camera took it (ns, [System.nanoTime]'s clock), 0 where unknown. */
     class Frame(val w: Int, val h: Int, val luma: FloatArray, val means: FloatArray, val ms: Long, val t: Long = 0)

@@ -140,6 +140,66 @@ JNIEXPORT jint JNICALL Java_io_github_bogdanr_polyorama_agent_camkey_ProjectorCa
   return xioctl(k->fd, VIDIOC_QBUF, &b) ? -errno : 0;
 }
 
+/* The next frame in colour for the live view (camera-aware CH6): its YUYV into out (w*h*2 bytes), turned 180°
+ * when [turn] (the camera sits upside down in the case: an upright projector needs it, a ceiling one doesn't). Turning a YUYV row around: macropixels in reverse order, the two
+ * lumas of each swapped, the shared U and V kept. 0 or -errno. */
+JNIEXPORT jint JNICALL Java_io_github_bogdanr_polyorama_agent_camkey_ProjectorCamera_nRaw(JNIEnv *e, jclass c, jlong h, jbyteArray out, jboolean turn) {
+  Cam *k = (Cam *)(uintptr_t)h;
+  if (!k->on) return -EINVAL;
+  int w = k->w, hh = k->h;
+  if ((*e)->GetArrayLength(e, out) < w * hh * 2) return -EINVAL;
+  struct v4l2_buffer b;
+  int rc = dq(k, &b, 1000);
+  if (rc) return rc;
+  const unsigned char *p = k->mem[b.index];
+  jbyte *o = (*e)->GetByteArrayElements(e, out, 0);
+  int mp = w / 2;
+  if (!turn) memcpy(o, p, (size_t)w * hh * 2);
+  else for (int r = 0; r < hh; r++) {
+    const unsigned char *src = p + (size_t)(hh - 1 - r) * w * 2;
+    unsigned char *dst = (unsigned char *)o + (size_t)r * w * 2;
+    for (int m = 0; m < mp; m++) {
+      const unsigned char *s = src + (size_t)(mp - 1 - m) * 4;
+      unsigned char *d = dst + (size_t)m * 4;
+      d[0] = s[2]; d[1] = s[1]; d[2] = s[0]; d[3] = s[3];
+    }
+  }
+  (*e)->ReleaseByteArrayElements(e, out, o, 0);
+  return xioctl(k->fd, VIDIOC_QBUF, &b) ? -errno : 0;
+}
+
+/* The next frame as NV12 for the H.264 encoder (the NVR stream, CH6): out = w*h luma, then w*h/2 of
+ * interleaved U,V (one pair per 2x2 block, from its first row); turned 180° when [turn]. 0 or -errno. */
+JNIEXPORT jint JNICALL Java_io_github_bogdanr_polyorama_agent_camkey_ProjectorCamera_nNv12(JNIEnv *e, jclass c, jlong h, jbyteArray out, jboolean turn) {
+  Cam *k = (Cam *)(uintptr_t)h;
+  if (!k->on) return -EINVAL;
+  int w = k->w, hh = k->h;
+  if ((*e)->GetArrayLength(e, out) < w * hh * 3 / 2) return -EINVAL;
+  struct v4l2_buffer b;
+  int rc = dq(k, &b, 1000);
+  if (rc) return rc;
+  const unsigned char *p = k->mem[b.index];
+  jbyte *o = (*e)->GetByteArrayElements(e, out, 0);
+  unsigned char *y = (unsigned char *)o, *uv = y + (size_t)w * hh;
+  for (int r = 0; r < hh; r++) {
+    const unsigned char *src = p + (size_t)(turn ? hh - 1 - r : r) * w * 2;
+    unsigned char *d = y + (size_t)r * w;
+    if (turn) for (int x = 0; x < w; x++) d[x] = src[(w - 1 - x) * 2];
+    else for (int x = 0; x < w; x++) d[x] = src[x * 2];
+  }
+  int mp = w / 2;
+  for (int r2 = 0; r2 < hh / 2; r2++) {
+    const unsigned char *src = p + (size_t)(turn ? hh - 1 - 2 * r2 : 2 * r2) * w * 2;
+    unsigned char *d = uv + (size_t)r2 * w;
+    for (int m = 0; m < mp; m++) {
+      const unsigned char *s = src + (size_t)(turn ? mp - 1 - m : m) * 4;
+      d[2 * m] = s[1]; d[2 * m + 1] = s[3];
+    }
+  }
+  (*e)->ReleaseByteArrayElements(e, out, o, 0);
+  return xioctl(k->fd, VIDIOC_QBUF, &b) ? -errno : 0;
+}
+
 /* Hands back every frame already waiting (taken before the pattern changed): returns how many. */
 JNIEXPORT jint JNICALL Java_io_github_bogdanr_polyorama_agent_camkey_ProjectorCamera_nFlush(JNIEnv *e, jclass c, jlong h) {
   Cam *k = (Cam *)(uintptr_t)h;

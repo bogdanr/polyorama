@@ -247,6 +247,12 @@
             android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
+        <!-- Muse lab (plan muse-lab v1): recordings with markers to learn the band's signals. -->
+        <activity
+            android:name=".launcher.MuseLabActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
         <!-- Stick Fight (plan kinect-stick-fight-v4): the Kinect's wall only. -->
         <activity
             android:name=".launcher.FightActivity"
@@ -264,6 +270,14 @@
             android:name=".learn.LearnActivity"
             android:exported="false"
             android:launchMode="singleTop"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
+        <!-- Tastez (plan typing-v1): touch typing on a Bluetooth keyboard; opened from the parent page until released. -->
+        <activity
+            android:name=".learn.TypingActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="stateAlwaysHidden"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
         <!-- Pong scoreboards on the other walls (plan v4 Phase 7.4): opened by the game wall. -->

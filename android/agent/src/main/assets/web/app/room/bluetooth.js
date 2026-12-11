@@ -15,8 +15,8 @@ const KINDS = {
   speaker: 'SPEAKER', headphones: 'HEADPHONES', gamepad: 'GAMEPAD', midi: 'KEYS',
   headband: 'HEADBAND', keyboard: 'KEYBOARD', remote: 'REMOTE', other: 'BT',
 }
-/** What "Add a device" offers: audio (speakers and headphones alike), controllers, MIDI, headband; "other" is a link. */
-const PICK = ['speaker', 'gamepad', 'midi', 'headband']
+/** What "Add a device" offers: audio (speakers and headphones alike), controllers, MIDI, headband, keyboard; "other" is a link. */
+const PICK = ['speaker', 'gamepad', 'midi', 'headband', 'keyboard']
 const NOTES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B']
 const noteName = n => NOTES[n % 12] + (Math.floor(n / 12) - 1)
 export const icon = k => KINDS[k] || 'BT'
@@ -167,6 +167,8 @@ function Pairing({ dev, wallName, done, retry }) {
   useEffect(() => { if (st === 'connected') { const k = setTimeout(done, 900); return () => clearTimeout(k) } }, [st])
 
   const failed = st.startsWith('failed')
+  // A keyboard's pairing code (keyboard plan KB1): typed on the keyboard, then Enter.
+  const code = st.startsWith('code:') ? st.slice(5) : null
   const at = st === 'connected' ? 3 : st === 'connecting' || st === 'paired' ? 2 : 1
   return html`<div class="btpairing">
     <div class=${'btbig' + (failed ? ' bad' : st === 'connected' ? ' good' : '')}><${Icon} name=${icon(dev.kind)} size=${64} /></div>
@@ -176,7 +178,8 @@ function Pairing({ dev, wallName, done, retry }) {
       <li class=${at > 2 ? 'done' : at === 2 && !failed ? 'now' : ''}>${t('bt_st_connecting')}</li>
       <li class=${at === 3 ? 'done' : ''}>${t('bt_st_connected')}</li>
     </ul>
-    ${st === 'paired' && html`<p class="btprob">${t('bt_paired_cycle')}</p>`}
+    ${code && html`<p class="btcode">${t('bt_type_code', code)}</p>`}
+    ${st === 'paired' && html`<p class="btprob">${t(dev.kind === 'keyboard' ? 'bt_paired_key' : 'bt_paired_cycle')}</p>`}
     ${failed && html`<p class="btprob">${st.replace(/^failed:\s*/, '')}</p><p class="muted">${t('bt_hint_' + dev.kind)}</p>
       <button class="btn primary" onClick=${retry}>${t('bt_try_again')}</button>`}
   </div>`

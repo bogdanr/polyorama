@@ -39,8 +39,9 @@ object Tiles {
      * This unit's menu: the catalogue for this room ([floor]), its apps, the bar, camera items dimmed.
      * Pong stays lit when [pongElsewhere]: it opens on the wall with the camera.
      */
-    fun layout(prefs: LauncherPrefs, floor: Boolean, kinect: Boolean, pongElsewhere: Boolean = false, adult: Boolean = false, headband: Boolean = true) =
-        Layout(Catalog.rows(floor, appIds(prefs), adult), prefs.menuBar,
+    fun layout(prefs: LauncherPrefs, floor: Boolean, kinect: Boolean, pongElsewhere: Boolean = false, adult: Boolean = false, headband: Boolean = true,
+               hide: Set<String> = emptySet()) =
+        Layout(Catalog.rows(floor, appIds(prefs), adult, hide), prefs.menuBar,
             Catalog.off(kinect, headband).let { if (pongElsewhere) it - Catalog.PONG else it })
 
     fun moodName(ctx: Context, m: Mood): String = ctx.getString(when (m) {
@@ -76,7 +77,7 @@ object Tiles {
             return if (a == null) Card(id, Art.Line(Icon.APP), s(R.string.card_add_app), s(R.string.card_add_app_hint), Action.ADD_APP)
             else Card(id, Apps.art(ctx.packageManager, a.pkg), a.label, s(R.string.card_app_hint), Action.APP_SLOT, i)
         }
-        val hint = if (off) s(if (id == Catalog.MUSE || id == Catalog.RELAX) R.string.card_needs_headband else R.string.card_needs_camera) else null
+        val hint = if (off) s(if (id == Catalog.MUSE || id == Catalog.RELAX || id == Catalog.MUSE_LAB) R.string.card_needs_headband else R.string.card_needs_camera) else null
         return when (id) {
             LIGHT -> Card(id, Art.Line(Icon.LAMP), s(R.string.card_light), s(R.string.card_light_hint), Action.LIGHT)
             VIDEO -> Card(id, Art.Line(Icon.FILM), s(R.string.card_video), s(R.string.card_video_hint), Action.VIDEO)
@@ -100,6 +101,7 @@ object Tiles {
                     "timemachine" -> Triple(Icon.SPARK, R.string.scene_timemachine, R.string.item_timemachine_hint)
                     Catalog.ENTITY -> Triple(Icon.ENTITY, R.string.item_entity, R.string.item_entity_hint)
                     Catalog.LEARN -> Triple(Icon.ABACUS, R.string.item_learn, R.string.item_learn_hint)
+                    Catalog.TYPING -> Triple(Icon.KEYBOARD, R.string.item_typing, R.string.item_typing_hint)
                     "jungle" -> Triple(Icon.WAVES, R.string.scene_jungle, R.string.item_jungle_hint)
                     Catalog.SNOWGLOBE -> Triple(Icon.SNOWFLAKE, R.string.scene_snowglobe, R.string.item_snowglobe_hint)
                     Catalog.INSTRUMENT -> Triple(Icon.PULSE, R.string.instrument_title, R.string.instrument_card_hint)
@@ -111,6 +113,7 @@ object Tiles {
                     Catalog.FIGHT -> Triple(Icon.FIGHT, R.string.item_fight, R.string.item_fight_hint)
                     Catalog.MUSE -> Triple(Icon.HEADBAND, R.string.item_muse, R.string.item_muse_hint)
                     Catalog.RELAX -> Triple(Icon.UNWIND, R.string.item_relax, R.string.item_relax_hint)
+                    Catalog.MUSE_LAB -> Triple(Icon.HEADBAND, R.string.item_muse_lab, R.string.item_muse_lab_hint)
                     Catalog.PAINT -> Triple(Icon.BRUSH, R.string.item_paint, R.string.item_paint_hint)
                     "embers" -> Triple(Icon.SPARK, R.string.scene_embers, R.string.item_embers_hint)
                     "skin" -> Triple(Icon.LAMP, R.string.scene_skin, R.string.item_skin_hint)

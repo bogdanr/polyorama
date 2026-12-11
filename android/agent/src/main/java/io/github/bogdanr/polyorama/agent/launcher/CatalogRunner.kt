@@ -66,11 +66,26 @@ class CatalogRunner(private val svc: AgentService) {
             AgentLog.add("catalog: relax by $who")
             Result(true, started = id)
         }
+        Catalog.MUSE_LAB -> {
+            MusicActivity.current?.let { if (!it.isFinishing) it.finish() }
+            launch(Intent(svc, MuseLabActivity::class.java).also { i ->
+                settings["profile"]?.let { i.putExtra(MuseLabActivity.EXTRA_PROFILE, it) }
+                settings["part"]?.let { i.putExtra(MuseLabActivity.EXTRA_PART, it) }
+            })
+            AgentLog.add("catalog: muse lab by $who")
+            Result(true, started = id)
+        }
         Catalog.PAINT -> paint(who)
         // Învățăm (plan learn-v1): on this wall, "Who is learning now?" first; [settings] child= picks one.
         Catalog.LEARN -> {
             openLearn(settings["child"])
             AgentLog.add("catalog: learn by $who")
+            Result(true, started = id)
+        }
+        // Tastez (plan typing-v1): on this wall, "Cine tastează?" first; [settings] who= picks a child or a guest.
+        Catalog.TYPING -> {
+            openTyping(settings["who"])
+            AgentLog.add("catalog: typing by $who")
             Result(true, started = id)
         }
         // Not a scene: it comes over whatever runs (plan entity-v1), on this wall only.
@@ -177,11 +192,24 @@ class CatalogRunner(private val svc: AgentService) {
         launch(Intent(svc, PaintActivity::class.java))
     }
 
-    /** Învățăm in front of the launcher, for [child] if given (plan learn-v1; the menu's Learn card and the parent page). */
-    fun openLearn(child: String?) {
+    /**
+     * Învățăm in front of the launcher, for [child] if given (plan learn-v1; the menu's Learn card and the parent page),
+     * straight into a round of [skill] (an adult test profile trying something new, learn-v2).
+     */
+    fun openLearn(child: String?, skill: String? = null) {
         MusicActivity.current?.let { if (!it.isFinishing) it.finish() }
         val i = Intent(svc, io.github.bogdanr.polyorama.agent.learn.LearnActivity::class.java)
         if (child != null) i.putExtra(io.github.bogdanr.polyorama.agent.learn.LearnActivity.EXTRA_CHILD, child)
+        if (skill != null) i.putExtra(io.github.bogdanr.polyorama.agent.learn.LearnActivity.EXTRA_SKILL, skill)
+        launch(i.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
+    }
+
+    /** Tastez in front of the launcher (plan typing-v1), for [who] (a child or a guest) if given, straight into [game] (a test profile). */
+    fun openTyping(who: String?, game: String? = null) {
+        MusicActivity.current?.let { if (!it.isFinishing) it.finish() }
+        val i = Intent(svc, io.github.bogdanr.polyorama.agent.learn.TypingActivity::class.java)
+        if (who != null) i.putExtra(io.github.bogdanr.polyorama.agent.learn.TypingActivity.EXTRA_WHO, who)
+        if (game != null) i.putExtra(io.github.bogdanr.polyorama.agent.learn.TypingActivity.EXTRA_GAME, game)
         launch(i.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
     }
 

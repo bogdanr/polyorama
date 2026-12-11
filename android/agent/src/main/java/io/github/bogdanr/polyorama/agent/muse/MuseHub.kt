@@ -15,6 +15,7 @@ import io.github.bogdanr.polyorama.agent.bluetooth.Bt
 import io.github.bogdanr.polyorama.core.muse.Band
 import io.github.bogdanr.polyorama.core.muse.Muse
 import io.github.bogdanr.polyorama.core.muse.MuseDemo
+import io.github.bogdanr.polyorama.core.muse.MuseHistory
 import io.github.bogdanr.polyorama.core.muse.MuseProfiles
 import io.github.bogdanr.polyorama.core.muse.MuseProtocol
 import io.github.bogdanr.polyorama.core.muse.MuseRelax
@@ -43,6 +44,9 @@ import java.util.concurrent.CopyOnWriteArrayList
  *   POST /api/muse/baseline        starts a new 30 s calm/focus baseline
  *   POST /api/muse/open            shows Muse Live on this wall
  *   POST /api/muse/demo on=1|0     a pretend band (MuseDemo) instead of the real one
+ *   POST /api/muse/lab/start [part=mind|eyes|face|breath|hold] [profile=]  opens the Muse lab here
+ *   GET  /api/muse/lab/files       the lab's recordings on this wall (name, part, person, bytes, done)
+ *   GET  /api/muse/lab/file?name=  one of them (dev builds only; ApiServer serves the bytes)
  *   GET  /api/muse/stream          NDJSON at ~30 Hz (ApiServer; web mirror)
  */
 @SuppressLint("MissingPermission")
@@ -189,7 +193,7 @@ class MuseHub(private val svc: AgentService) : Bt.GattUser {
         recorder?.let { w -> try { synchronized(w) { w.add((now - t0).toInt(), uuid, value) } } catch (_: Exception) { stopRecording() } }
         for (e in out) {
             for (l in listeners) runCatching { l.onEvent(e) }
-            if (e is Muse.Event.Eeg || e is Muse.Event.Pose) publish("event", "event" to e.name)
+            if (e is Muse.Event.Eeg || e is Muse.Event.Pose || e is Muse.Event.Glance || e is Muse.Event.Brows) publish("event", "event" to e.name)
             if (e is Muse.Event.Control) AgentLog.add("muse: ${e.json.take(200)}")
         }
     }
@@ -319,11 +323,24 @@ class MuseHub(private val svc: AgentService) : Bt.GattUser {
     // ---- Recording ---------------------------------------------------------------------------------
 
     fun record(seconds: Int): String {
-        stopRecording()
         val dir = File(svc.filesDir, "muse").apply { mkdirs() }
-        // keep the newest 20 sessions
-        dir.listFiles()?.sortedByDescending { it.name }?.drop(19)?.forEach { it.delete() }
-        val f = File(dir, "${java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())}.bin")
+        // keep the newest 20 sessions (files only: the lab's folder is not one of them)
+        dir.listFiles()?.filter { it.isFile }?.sortedByDescending { it.name }?.drop(19)?.forEach { it.delete() }
+        return record(seconds, File(dir, "${stamp()}.bin")).name
+    }
+
+    /**
+     * A Muse lab recording (plan muse-lab v1, ML1): `files/muse/lab/<base>.bin`, never cleaned up
+     * by [record]'s "newest 20". The lab writes its markers next to it.
+     */
+    fun recordLab(base: String, seconds: Int): File = record(seconds, File(labDir.apply { mkdirs() }, "$base.bin"))
+
+    val labDir get() = File(svc.filesDir, "muse/lab")
+
+    fun stamp(): String = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
+
+    private fun record(seconds: Int, f: File): File {
+        stopRecording()
         recorder = Recording.Writer(FileOutputStream(f))
         recFile = f
         recStartMs = SystemClock.elapsedRealtime()
@@ -331,7 +348,7 @@ class MuseHub(private val svc: AgentService) : Bt.GattUser {
         AgentLog.add("muse: recording ${f.name} (${seconds}s)")
         h.post(tick)
         publish("state")
-        return f.name
+        return f
     }
 
     fun stopRecording() {
@@ -345,6 +362,38 @@ class MuseHub(private val svc: AgentService) : Bt.GattUser {
     val recording get() = recorder != null
 
     fun rebaseline() = synchronized(lock) { muse.eeg.rebaseline() }
+
+    /** [elapsedMs] (SystemClock.elapsedRealtime, fractional) on the recordings' clock (`t` of each record). */
+    fun recMs(elapsedMs: Double): Double = elapsedMs - t0
+
+    /** The hub's clock origin (elapsedRealtime ms): recordings count from it. */
+    val clockOrigin get() = t0
+
+    /** Runs [block] on the raw EEG history while no packet can change it (keep it short). */
+    fun <T> withHistory(block: (MuseHistory) -> T): T = synchronized(lock) { block(muse.history) }
+
+    /** The firmware's version line (JSON) once the band answered, else null. */
+    val firmware: String? get() = synchronized(lock) { muse.control }
+
+    /** Demo band only: a counted symbol shown at [elapsedMs]: the demo answers with a small response (MuseDemo.erp). */
+    fun demoErp(elapsedMs: Double) { if (demo) demoGen.erp((elapsedMs - demoT0) / 1000.0) }
+
+    /** Demo band only: the lab's dot moved to [side] (-1, 0, 1) at [elapsedMs]; the demo's eyes follow (MuseDemo.gaze). */
+    fun demoGaze(elapsedMs: Double, side: Int) { if (demo) demoGen.gaze((elapsedMs - demoT0) / 1000.0, side) }
+
+    /** Demo band only: the lab asked for [gesture] at [elapsedMs] (MuseDemo.face). */
+    fun demoFace(elapsedMs: Double, gesture: String) { if (demo) demoGen.face((elapsedMs - demoT0) / 1000.0, gesture) }
+
+    /** The lab's recordings on this wall, newest first. */
+    fun labFiles(): List<Json.Obj> = (labDir.listFiles()?.filter { it.name.endsWith(".bin") } ?: emptyList())
+        .sortedByDescending { it.lastModified() }.map { f ->
+            val base = f.name.removeSuffix(".bin")
+            val ev = File(labDir, "$base.events.jsonl")
+            val parts = base.split('-')
+            Json.obj("name" to f.name, "events" to ev.name.takeIf { ev.isFile }, "bytes" to f.length(),
+                "person" to parts.getOrNull(0), "part" to parts.getOrNull(1),
+                "done" to (ev.isFile && ev.useLines { l -> l.any { it.contains("\"e\":\"end\"") } }))
+        }
 
     // ---- JSON --------------------------------------------------------------------------------------
 
@@ -364,7 +413,10 @@ class MuseHub(private val svc: AgentService) : Bt.GattUser {
             "bands_log" to Json.obj(Band.entries.map { it.id to r(s.absLog[it.ordinal]) }),
             "calm" to r(s.calm), "focus" to r(s.focus), "baseline_left_s" to r(s.baselineLeftS, 0), "clenching" to s.clenching,
             "repeated_packets" to synchronized(lock) { muse.repeats },
-            "heart" to Json.obj("bpm" to r(s.bpm, 1), "rmssd_ms" to r(s.rmssd, 1), "locked" to s.heartLocked),
+            "heart" to Json.obj("bpm" to r(s.bpm, 1), "rmssd_ms" to r(s.rmssd, 1), "locked" to s.heartLocked,
+                "pulse_size" to r(s.pulseSize, 4), "pulse_rel" to r(s.pulseRel, 2), "oxygen_trend" to r(s.oxygenTrend, 3)),
+            "breath" to Json.obj("rate" to r(s.breathRate, 1), "confidence" to r(s.breathConfidence, 2)),
+            "face" to Json.obj("gaze" to r(s.gaze, 2), "brows" to s.brows),
             "pose" to Json.obj("pitch" to r(s.pitch, 1), "roll" to r(s.roll, 1), "yaw" to r(s.yaw, 1), "motion" to r(s.motion)),
             "lost_pct" to r(s.lostPct, 2), "packets" to pk, "firmware" to ctl,
             "recording" to recFile?.name?.takeIf { recording },
@@ -434,6 +486,16 @@ class MuseHub(private val svc: AgentService) : Bt.GattUser {
                 .also { i -> id?.let { i.putExtra(io.github.bogdanr.polyorama.agent.launcher.RelaxActivity.EXTRA_PROFILE, it) } })
             Reply(200, Json.of("ok" to true, "profile" to id))
         }
+        m == "POST" && p == "/api/muse/lab/start" -> {
+            svc.startActivity(android.content.Intent(svc, io.github.bogdanr.polyorama.agent.launcher.MuseLabActivity::class.java)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                .also { i ->
+                    q["part"]?.let { i.putExtra(io.github.bogdanr.polyorama.agent.launcher.MuseLabActivity.EXTRA_PART, it) }
+                    q["profile"]?.let { i.putExtra(io.github.bogdanr.polyorama.agent.launcher.MuseLabActivity.EXTRA_PROFILE, it) }
+                })
+            Reply(200, Json.of("ok" to true))
+        }
+        m == "GET" && p == "/api/muse/lab/files" -> Reply(200, Json.write(Json.obj("files" to labFiles())) + "\n")
         m == "POST" && p == "/api/muse/open" -> {
             svc.startActivity(android.content.Intent(svc, io.github.bogdanr.polyorama.agent.launcher.MuseActivity::class.java)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))

@@ -132,8 +132,17 @@ class KinectScreen(
 
     // ---- live camera -------------------------------------------------------------------------------
 
-    fun camera() {
+    /**
+     * [cams]: the projector's cameras (`kinect`, `projector`; CH6). Only the pictures it can give are offered:
+     * the Kinect's colour, depth and infrared, and the built-in camera's. Empty (an older wall): the Kinect's.
+     */
+    fun camera(cams: Set<String> = emptySet()) {
         val sheet = Sheet(act, "Live camera", wallName)
+        val opts = buildList {
+            if (cams.isEmpty() || "kinect" in cams) addAll(listOf("rgb" to "Colour", "depth" to "Depth", "ir" to "Infrared"))
+            if ("projector" in cams) add(BUILT_IN to if (cams.size > 1) "Projector" else "Camera")
+        }
+        kind = opts.first().first
         val img = ImageView(act).apply { adjustViewBounds = true; scaleType = ImageView.ScaleType.FIT_CENTER }
         val info = K.text(act, "Connecting…", T.CAPTION, T.TEXT2)
         // K.segmented is drawn once with its selection: redrawn on every pick, so the highlight moves and
@@ -141,10 +150,10 @@ class KinectScreen(
         val seg = K.col(act)
         fun drawSeg() {
             seg.removeAllViews()
-            seg.addView(K.segmented(act, listOf("rgb" to "Colour", "depth" to "Depth", "ir" to "Infrared"), kind, accent) { kind = it; drawSeg() })
+            seg.addView(K.segmented(act, opts, kind, accent) { kind = it; drawSeg() })
         }
         drawSeg()
-        sheet.content.addView(seg)
+        if (opts.size > 1) sheet.content.addView(seg)
         sheet.content.addView(img, K.margins(K.lp(), act, t = 12f))
         sheet.content.addView(info, K.margins(K.lp(), act, t = 8f))
         sheet.onDismiss = { closed = true }
@@ -154,7 +163,8 @@ class KinectScreen(
             var since = System.currentTimeMillis()
             while (!closed) {
                 val k = kind
-                val bytes = Net.bytes(Net.relay(unit, "/api/kinect/frame.jpg?kind=$k&w=640&q=70&overlay=${if (k == "depth") 1 else 0}"))
+                val bytes = Net.bytes(Net.relay(unit, if (k == BUILT_IN) "/api/camera/frame.jpg?q=70"
+                    else "/api/kinect/frame.jpg?kind=$k&w=640&q=70&overlay=${if (k == "depth") 1 else 0}"))
                 val bmp = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
                 frames++
                 val now = System.currentTimeMillis()
@@ -163,10 +173,16 @@ class KinectScreen(
                 main.post {
                     if (closed) return@post
                     if (bmp != null) { img.setImageBitmap(bmp); info.text = "%.1f frames a second".format(Locale.US, fps) }
-                    else info.text = "No picture: the Kinect is off, unplugged, or a private scene is running"
+                    else info.text = if (k == BUILT_IN) "No picture: the camera is measuring (auto align or focus) or a private scene is running"
+                        else "No picture: the Kinect is off, unplugged, or a private scene is running"
                 }
                 try { Thread.sleep(if (bmp == null) 2000 else 80) } catch (e: InterruptedException) { break }
             }
         }.apply { isDaemon = true; name = "kinect-live" }.start()
+    }
+
+    private companion object {
+        /** The built-in camera's picture in [kind]. */
+        const val BUILT_IN = "builtin"
     }
 }

@@ -13,19 +13,19 @@ const val TABLE_FLUENT_MS = 3500L
  * every Alege item carries its strategy ("Uite cum") and the deadline only feeds the ratings.
  */
 enum class MathSkill(
-    val id: String,
-    val format: Format,
+    override val id: String,
+    override val format: Format,
     /** First grade (clasa) it belongs to; 0 = clasa pregătitoare. */
     val grade: Int,
-    val title: String,
-    val deadlineMs: Long,
+    override val title: String,
+    override val deadlineMs: Long,
     /**
      * Facts only: a skill is fluent once the median of its recent right first tries is at most this
      * ([Progress.Skill.fluent]); 0 = no speed goal. The plan's goals (§2) are 3 s for +/− within 20 and
      * 2.5 s for ×/÷, plus about 1 s for the ← → OK presses that every answer here includes.
      */
-    val fluentMs: Long = 0,
-) {
+    override val fluentMs: Long = 0,
+) : Skill {
     BOND10("bond10", Format.PICK, 1, "Prietenii lui 10", 12_000, FACT_FLUENT_MS),
     ADD10("add10", Format.PICK, 1, "Adunări până la 10", 12_000, FACT_FLUENT_MS),
     SUB10("sub10", Format.PICK, 1, "Scăderi până la 10", 12_000, FACT_FLUENT_MS),
@@ -40,6 +40,10 @@ enum class MathSkill(
     ADDSUB1000("addsub1000", Format.PICK, 3, "Adunări și scăderi până la 1000", 25_000),
     DIVREM("divrem", Format.PICK, 3, "Împărțiri cu rest", 25_000),
     LINE10000("line10000", Format.WALK, 3, "Drumul până la 10 000", 20_000);
+
+    override val track get() = if (format == Format.WALK) Track.LINE else Track.FACTS
+    override val pack get() = Pack.MATH
+    override val timed get() = true
 
     companion object {
         fun of(id: String) = entries.firstOrNull { it.id == id }

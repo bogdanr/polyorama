@@ -181,6 +181,7 @@ class RoomLightHub(private val svc: AgentService) {
         }
         if (mode == ScreenLight.Mode.NONE || now < camDue) return
         if (AutoAlignRun.running || FocusRun.running || FactoryKeystone.running) return
+        if (ProjectorCamera.watched()) return // someone watches the live view (automatic exposure): next turn
         camDue = now + CAM_EVERY_MS
         val mine = svc.room.myRoom()
         val kinects = readings.values.any { it.source == RoomLight.Source.KINECT && roomOf(it.unit) == mine &&

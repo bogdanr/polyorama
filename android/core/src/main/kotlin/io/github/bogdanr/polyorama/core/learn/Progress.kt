@@ -17,12 +17,15 @@ import kotlin.math.max
  * - [add] applies a newer record in place; one older than the last applied answers [Added.OLDER] and
  *   the caller rebuilds from the files ([rebuild]).
  * - Ratings: θ per child and skill, β per item shared by all children (Math Garden). A first try and
- *   a retest move them; an answer right after "Uite cum" ([Attempt.AGAIN]) never does.
+ *   a retest move them; an answer right after "Uite cum" ([Attempt.AGAIN]) and a word problem the wall
+ *   partly solved ([Attempt.GUIDED]) never do. Reading and word problems are rated on accuracy only
+ *   ([Skill.timed]).
  * - Mastery (plan §6): [MASTER_N] first tries over [MASTER_DAYS] days with the last [MASTER_N] at
  *   [MASTER_ACC] or better; or a test-out, [TEST_OUT] − 1 of the first [TEST_OUT] right (the child
- *   already knows it). Drumul also needs precision: the median error of the recent jumps at most
- *   [LineSpec.PRECISE_SHARE] (a jump within [LineSpec.NEAR_SHARE] is right, not yet precise). Once
- *   mastered a skill stays mastered; it comes back as review.
+ *   already knows it). A skill may ask for fewer ([Skill.masterN]: word problems, 7 of the last 8). Drumul
+ *   also needs precision: the median error of the recent jumps at most [LineSpec.PRECISE_SHARE] (a jump
+ *   within [LineSpec.NEAR_SHARE] is right, not yet precise). Once mastered a skill stays mastered; it
+ *   comes back as review.
  * - Fluency (facts with [MathSkill.fluentMs]): known is not yet fast. A mastered fact skill that isn't
  *   [Skill.fluent] keeps coming back in every Alege round ([Composer]) until it is; it never holds the
  *   track back. A Kinect answer includes walking to the card: [KINECT_MOVE_MS] comes off its time.
@@ -31,7 +34,7 @@ import kotlin.math.max
 class Progress(
     private val zone: ZoneId = ZoneId.systemDefault(),
     /** The starting β of an item key (the generator's estimate). */
-    private val prior: (String) -> Double = ::mathPrior,
+    private val prior: (String) -> Double = Skills::prior,
     /** The number line of a Drumul item key; null for anything else. */
     private val lineOf: (String) -> LineSpec? = ::mathLine,
 ) {
@@ -61,8 +64,14 @@ class Progress(
         /** Facts: the times of the last [FLUENT_N] right first tries, ms (Kinect walking taken off). */
         internal val times = ArrayDeque<Long>()
         private val perDay = HashMap<Long, Int>()
-        /** The speed goal ([MathSkill.fluentMs]); 0 = none. */
-        val fluentMs: Long = MathSkill.of(id)?.fluentMs ?: 0L
+        private val def: io.github.bogdanr.polyorama.core.learn.Skill? = Skills.of(id)
+        /** The speed goal (the skill's `fluentMs`); 0 = none. */
+        val fluentMs: Long = def?.fluentMs ?: 0L
+        val masterN: Int = def?.masterN ?: MASTER_N
+        val masterAcc: Double = def?.masterAcc ?: MASTER_ACC
+        val testOut: Int = def?.testOut ?: TEST_OUT
+        /** Rated on speed and accuracy (maths); false = on accuracy alone. */
+        val timed: Boolean = def?.timed == true
 
         val mastered get() = masteredMs > 0
 
@@ -106,8 +115,12 @@ class Progress(
             internal set
         var lastRoundMs = 0L
             internal set
+        /** When each track's last round ended (wall clock): "Continuăm" goes to the one played least recently. */
+        val trackMs = HashMap<Track, Long>()
         /** Quiet UX signals (plan §1.5): kind → count and sum of values. */
         val signals = HashMap<String, LongArray>()
+        /** Tastez (plan typing-v1): keys, games, the best races. */
+        val typing = io.github.bogdanr.polyorama.core.learn.typing.TypingState()
 
         fun skill(id: String) = skills[id]
         internal fun day(d: Long) = days.getOrPut(d) { Day() }
@@ -150,11 +163,15 @@ class Progress(
             is Rec.RoundEnd -> {
                 // A round left before its end keeps its points but is not a round done.
                 kid.day(dayOf(r.tMs)).apply { if (r.done) rounds++; points += r.points }
-                MathSkill.of(r.skill)?.let { kid.lastFormat = it.format }
+                Skills.of(r.skill)?.let {
+                    kid.lastFormat = it.format
+                    kid.trackMs[it.track] = max(kid.trackMs[it.track] ?: Long.MIN_VALUE, r.tMs)
+                }
                 kid.lastRoundMs = max(kid.lastRoundMs, r.tMs)
             }
             is Rec.Height -> Unit
             is Rec.Signal -> kid.signals.getOrPut(r.kind) { LongArray(2) }.let { it[0]++; it[1] += r.value }
+            is Rec.Typed -> kid.typing.apply(r.t, dayOf(r.tMs))
         }
     }
 
@@ -162,9 +179,12 @@ class Progress(
         val s = kid.skills.getOrPut(a.skill) { Skill(a.skill) }
         s.lastMs = max(s.lastMs, a.tMs)
         s.seenMs[a.item] = a.tMs
-        if (a.attempt != Attempt.AGAIN) {
+        if (a.attempt == Attempt.FIRST || a.attempt == Attempt.RETEST) {
             val item = items.getOrPut(a.item) { Elo.Rating(prior(a.item)) }
-            Elo.update(s.theta, item, a.ok, a.rtMs, a.deadlineMs, accuracyOnly = MathSkill.of(a.skill) == null)
+            Elo.update(s.theta, item, a.ok, a.rtMs, a.deadlineMs, accuracyOnly = !s.timed)
+        }
+        if (a.attempt != Attempt.AGAIN) {
+            // A guided word problem missed is owed too: it comes back first next time.
             s.owed.remove(a.item)
             if (!a.ok) {
                 s.owed.add(a.item)
@@ -175,10 +195,10 @@ class Progress(
         s.firstTotal++
         if (a.ok) s.firstRight++
         s.recent.addLast(a.ok)
-        while (s.recent.size > MASTER_N) s.recent.removeFirst()
+        while (s.recent.size > s.masterN) s.recent.removeFirst()
         lineOf(a.item)?.let { line ->
             s.errors.addLast(a.given.toIntOrNull()?.let(line::error) ?: 1.0)
-            while (s.errors.size > MASTER_N) s.errors.removeFirst()
+            while (s.errors.size > s.masterN) s.errors.removeFirst()
         }
         if (a.ok && s.fluentMs > 0) {
             s.times.addLast((a.rtMs - if (a.input == Input.KINECT) KINECT_MOVE_MS else 0L).coerceAtLeast(0L))
@@ -189,8 +209,8 @@ class Progress(
         s.countDay(d)
         kid.day(d).apply { firstTotal++; if (a.ok) firstRight++ }
         if (!s.mastered) {
-            val testOut = s.firstTotal == TEST_OUT && s.firstRight >= TEST_OUT - 1
-            val steady = s.firstTotal >= MASTER_N && s.days.size >= MASTER_DAYS && s.recentAccuracy() >= MASTER_ACC
+            val testOut = s.firstTotal == s.testOut && s.firstRight >= s.testOut - 1
+            val steady = s.firstTotal >= s.masterN && s.days.size >= MASTER_DAYS && s.recentAccuracy() >= s.masterAcc
             val precise = (s.medianError() ?: 0.0) <= LineSpec.PRECISE_SHARE
             if ((testOut || steady) && precise) s.masteredMs = a.tMs
         }

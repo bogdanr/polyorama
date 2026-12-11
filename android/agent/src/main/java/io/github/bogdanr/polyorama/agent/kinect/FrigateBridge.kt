@@ -149,6 +149,10 @@ class FrigateBridge(private val svc: AgentService, private val bridge: KinectBri
         worker = null
     }
 
+    /** Runs only while wanted (camera switch on, Kinect there: CH5); otherwise no thread at all. */
+    @Synchronized
+    fun follow(want: Boolean) { if (want) start() else if (running) stop() }
+
     private fun loop() {
         while (running) {
             val t0 = SystemClock.elapsedRealtime()
@@ -162,6 +166,7 @@ class FrigateBridge(private val svc: AgentService, private val bridge: KinectBri
             try {
                 Thread.sleep((wait - spent).coerceIn(50L, wait))
             } catch (e: InterruptedException) {
+                runCatching { closeAll(SystemClock.elapsedRealtime()) } // stopped: end the open events
                 return
             }
         }

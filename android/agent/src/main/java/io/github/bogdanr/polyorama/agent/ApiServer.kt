@@ -167,6 +167,8 @@ import kotlin.concurrent.thread
  * Kinect lab (plan kinect-lab v1, D1): the probe owns the device; camera data only through here.
  *   GET  /api/kinect                          state, health, mount, settings, people count (no images)
  *   GET  /api/kinect/frame.jpg?kind=depth|ir|rgb&w=160..640&q=&overlay=1   one JPEG (needs a caller)
+ *   GET  /api/camera                             the built-in camera: present, NVR switch (camera_nvr) and its RTSP stream (:8555/camera)
+ *   GET  /api/camera/frame.jpg?q=                the built-in camera's live view, one JPEG (needs a caller; 409 while it measures)
  *   GET  /api/kinect/people                   E1/E3 people: positions, posture (needs a caller)
  *   GET  /api/kinect/room                     E2: people in room metres, wall distances (needs a caller)
  *   GET|POST /api/kinect/depth-record?secs=0..300[&every=1..4]|clear=1   raw depth recorder (dev; files/rec/NAME.kdr)
@@ -895,7 +897,31 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "POST" && p == "/api/align/auto" -> ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.run(svc, q["apply"] != "0", caller ?: "web")) + "\n")
             m == "GET" && p == "/api/dev/camera/frame" -> io.github.bogdanr.polyorama.agent.camkey.CamDev.frame(svc, q["name"].orEmpty())
                 ?.let { Reply("200 OK", it, "image/x-portable-graymap") } ?: err("404 Not Found", "no such frame")
+            // The built-in camera's live view (camera-aware CH6): colour, upright, automatic exposure; paused (409)
+            // while auto align or focus measures. Like the Kinect's pictures: a logged-in caller, never during an adult scene.
+            // The built-in camera: there or not, its NVR switch and stream (camera-aware CH6; Home Assistant reads it).
+            m == "GET" && p == "/api/camera" -> ok(Json.write(Json.obj("present" to io.github.bogdanr.polyorama.agent.camkey.ProjectorCamera.present(),
+                "nvr" to io.github.bogdanr.polyorama.agent.camkey.BuiltInNvr.json(svc), "measuring" to io.github.bogdanr.polyorama.agent.camkey.ProjectorCamera.measuring())) + "\n")
+            m == "GET" && p == "/api/camera/frame.jpg" -> when {
+                caller == null -> err("401 Unauthorized", "log in with the PIN first")
+                svc.adultOrNull?.active() != null -> err("403 Forbidden", "adult_scene_running: camera endpoints are off while an adult scene runs")
+                !io.github.bogdanr.polyorama.agent.camkey.ProjectorCamera.present() -> err("404 Not Found", "no projector camera")
+                else -> {
+                    val f = io.github.bogdanr.polyorama.agent.camkey.ProjectorCamera.liveJpeg(q["q"]?.toIntOrNull() ?: 70,
+                        svc.room.pose?.upsideDown ?: (svc.settings.effective("mirror")?.contains("ceiling") == true))
+                    val why = f.exceptionOrNull()?.message ?: "camera"
+                    f.getOrNull()?.let { Reply("200 OK", it, "image/jpeg") }
+                        ?: err(if (why.startsWith("busy")) "409 Conflict" else "503 Service Unavailable", why)
+                }
+            }
+            m == "POST" && p == "/api/dev/camera/fps" -> { io.github.bogdanr.polyorama.agent.camkey.BuiltInStream.devFps = (q["n"]?.toIntOrNull() ?: 0).coerceIn(0, 30); ok("fps" to io.github.bogdanr.polyorama.agent.camkey.BuiltInStream.devFps) }
             m == "POST" && p == "/api/dev/camera/hide" -> { io.github.bogdanr.polyorama.agent.camkey.PatternOverlay.hide(); ok("ok" to true) }
+            // The Universal Brain encoder's cost on this wall (plan muse-lab-v1 UB3, UB5b), dev builds only.
+            m == "GET" && p == "/api/dev/brain/bench" && Sys.devBuild(svc) -> io.github.bogdanr.polyorama.agent.brain.BrainBench.run(svc,
+                q["size"] ?: "tiny", q["prec"] ?: "int8", q["runs"]?.toIntOrNull() ?: 10, q["threads"]?.toIntOrNull() ?: 2)
+                .let { (code, body) -> Reply("$code ${reason(code)}", body) }
+            p == "/api/dev/brain/loop" && Sys.devBuild(svc) -> io.github.bogdanr.polyorama.agent.brain.BrainLoop.handle(svc, m, q)
+                .let { (code, body) -> Reply("$code ${reason(code)}", body) }
             // The entity's stage (plan entity-v1, E1): a scripted demo, or drive it by hand.
             m == "GET" && p == "/api/dev/entity" -> ok(*io.github.bogdanr.polyorama.agent.entity.EntityStage.status().toList().toTypedArray())
             m == "POST" && p == "/api/dev/entity/demo" -> ok("started" to io.github.bogdanr.polyorama.agent.entity.EntityDemo.start(svc,
@@ -2381,6 +2407,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 "wall" to svc.cluster.prefs.wall, "addr" to (svc.ipv4() ?: mb.addr), "interactive" to svc.power.interactive,
                 "guard" to svc.guardState(),
                 "version" to svc.packageManager.getPackageInfo(svc.packageName, 0).versionName,
+                "cams" to st.myCams().sorted(),
             ) else {
                 val live = svc.memberView.state(mb.unitId)
                 fun obj(k: String) = live[k]?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
@@ -2396,6 +2423,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                     // Members older than standby plan v3 still report a mode.
                     "guard" to (guard?.optString("state")?.ifEmpty { null } ?: guard?.optString("mode")?.ifEmpty { null }?.let { "mode $it" }),
                     "version" to (status?.optString("version")?.ifEmpty { null } ?: mb.version),
+                    // Its cameras (camera-aware CH1), from its member entry.
+                    "cams" to mb.cams.sorted(),
                 )
             }
         }
@@ -2478,7 +2507,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 target.startsWith("/api/kinect/grid") || target.startsWith("/api/kinect/depth-record") ||
                 target.startsWith("/api/kinect/standby-test") ||
                 target.startsWith("/api/kinect/audio") || target.startsWith("/api/kinect/stream") ||
-                target.startsWith("/api/kinect/snapshot") || target.startsWith("/api/immich/"))) {
+                target.startsWith("/api/kinect/snapshot") || target.startsWith("/api/camera/") || target.startsWith("/api/immich/"))) {
             return err("401 Unauthorized", "log in with the PIN first")
         }
         if (unit == svc.store.unitId) {
@@ -2634,6 +2663,14 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         if (caller == null) return err("401 Unauthorized", "log in with the PIN first")
         if (svc.adultOrNull?.active() != null) return err("403 Forbidden", "adult_scene_running: headband readings are off while an adult scene runs")
         if (m == "GET" && p == "/api/muse/stream") return museStream()
+        // a Muse lab recording or its markers (plan muse-lab v1, ML4): a person's EEG, dev builds only
+        if (m == "GET" && p == "/api/muse/lab/file") {
+            if (!Sys.devBuild(svc)) return err("403 Forbidden", "dev builds only")
+            val name = q["name"].orEmpty()
+            if (!Regex("[A-Za-z0-9_-]{1,80}\\.(bin|events\\.jsonl)").matches(name)) return err("400 Bad Request", "bad name")
+            val f = java.io.File(svc.muse.labDir, name)
+            return if (f.isFile) Reply("200 OK", f.readBytes(), "application/octet-stream") else err("404 Not Found", "no such file")
+        }
         return svc.muse.handle(m, p, q).let { o -> Reply("${o.code} ${reason(o.code)}", o.body) }
     }
 
@@ -3209,9 +3246,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             card.id == Catalog.AMBIENT -> "ambient"
             card.id == Catalog.PONG || card.id == Catalog.FIGHT || card.id == Catalog.PAINT -> "game"
             card.id == Catalog.INSTRUMENT -> "instrument"
-            card.id == Catalog.MUSE || card.id == Catalog.RELAX -> "headband"
+            card.id == Catalog.MUSE || card.id == Catalog.RELAX || card.id == Catalog.MUSE_LAB -> "headband"
             card.id == Catalog.ENTITY -> "entity"
-            card.id == Catalog.LEARN -> "learn"
+            card.id == Catalog.LEARN || card.id == Catalog.TYPING -> "learn"
             else -> "scene"
         }
         // Where a start lands: the whole room, one projector, the camera's wall, or only on the wall.
@@ -3219,7 +3256,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             card.action == Tiles.Action.SYSTEM -> "wall"
             card.action == Tiles.Action.APP_SLOT || card.action == Tiles.Action.ADD_APP || card.action == Tiles.Action.VIDEO -> "projector"
             card.id == Catalog.PONG || card.id == Catalog.FIGHT || card.id == Catalog.PAINT -> "camera"
-            card.id == Catalog.MUSE || card.id == Catalog.RELAX || card.id == Catalog.ENTITY || card.id == Catalog.LEARN -> "wall"
+            card.id == Catalog.MUSE || card.id == Catalog.RELAX || card.id == Catalog.MUSE_LAB || card.id == Catalog.ENTITY || card.id == Catalog.LEARN || card.id == Catalog.TYPING -> "wall"
             else -> "room"
         }
         return Json.obj(
@@ -3375,6 +3412,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             val lamp = if (here) Json.write(svc.lamp.json()) else svc.memberView.state(m.unitId)["lamp"]
             Json.obj(
                 "unit" to m.unitId, "name" to m.name, "wall" to m.wall,
+                // Its cameras (camera-aware CH1): what Settings › Cameras and the live view can offer for it.
+                "cams" to (if (here) svc.store.myCams() else m.cams).sorted(),
                 "accent" to String.format(Locale.ROOT, "#%06x", 0xFFFFFF and Design.wall(m.wall)),
                 "online" to (here || m.wall in v.live),
                 "active" to (m.wall == v.active), "target" to (m.wall == v.state.target),

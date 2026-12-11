@@ -57,9 +57,14 @@ class Wyoming(val host: String, val port: Int = 10300, private val token: () -> 
 
     @Volatile var lastError: String? = null
 
-    /** [text] spoken; [onAudio] gets each chunk as it arrives (rate, samples), the whole PCM is returned. */
-    fun synthesize(text: String, voice: String?, onAudio: ((Int, ShortArray) -> Unit)? = null): Fono.Pcm = call(30_000) { c ->
-        c.write("synthesize", JSONObject().put("text", text).apply { if (voice != null) put("voice", JSONObject().put("name", voice)) })
+    /**
+     * [text] spoken; [onAudio] gets each chunk as it arrives (rate, samples), the whole PCM is returned.
+     * [language] (ISO 639-1) tells fono which language a short line is in (Învățăm, 2026-12-11: without it a
+     * short Romanian question drifted).
+     */
+    fun synthesize(text: String, voice: String?, onAudio: ((Int, ShortArray) -> Unit)? = null, language: String? = null): Fono.Pcm = call(30_000) { c ->
+        val v = JSONObject().apply { if (voice != null) put("name", voice); if (language != null) put("language", language) }
+        c.write("synthesize", JSONObject().put("text", text).apply { if (v.length() > 0) put("voice", v) })
         var rate = 22_050
         val out = ArrayList<ShortArray>()
         while (true) {

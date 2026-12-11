@@ -13,12 +13,13 @@ import kotlin.math.min
  *   ([Outcome.SHOWN]) and the round moves on, never a loop.
  * - The missed item comes back [RETEST_GAP] items later when at least [MIN_LEFT] items are still to
  *   come, else next time ([later]). Right then = [Outcome.LEARNED] ("Acum o știi!"), no point either;
- *   wrong = [later].
+ *   wrong = [later]. Without [retest] (word problems: each takes minutes) a missed item always waits
+ *   for next time.
  * - After the last question the round is [done]: [points], [learned] and [later] make its end screen.
  *
  * Pure and single-threaded: the format's view calls [answer], shows the outcome, then [advance].
  */
-class Round(val size: Int, val redo: Boolean) {
+class Round(val size: Int, val redo: Boolean, val retest: Boolean = true) {
     enum class Mark { NONE, POINT, MISS }
     enum class Stage { FIRST, AGAIN }
     enum class Outcome { POINT, RIGHT_AGAIN, LEARNED, MODEL, SHOWN }
@@ -77,7 +78,7 @@ class Round(val size: Int, val redo: Boolean) {
             stage == Stage.AGAIN -> Outcome.SHOWN
             else -> {
                 marks[s.item] = Mark.MISS
-                if (s.retest || queue.size - pos - 1 < MIN_LEFT) laterList += s.item
+                if (!retest || s.retest || queue.size - pos - 1 < MIN_LEFT) laterList += s.item
                 else queue.add(min(pos + RETEST_GAP + 1, queue.size), Step(s.item, true))
                 Outcome.MODEL
             }

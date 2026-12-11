@@ -80,7 +80,11 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
 
     /** This unit's menu for the room as it is now (menu plan v8). */
     fun layout(): Layout = Tiles.layout(prefs, floor, kinectSource(), pongElsewhere(), adultOpen(),
-        headband = io.github.bogdanr.polyorama.agent.AgentService.instance?.let { it.bluetooth.headbands().isNotEmpty() || it.muse.demo } ?: false)
+        headband = io.github.bogdanr.polyorama.agent.AgentService.instance?.let { it.bluetooth.headbands().isNotEmpty() || it.muse.demo } ?: false,
+        hide = hidden())
+
+    /** Menu faces still in test (Tastez until its pack is released, plan typing-v1). Set by the agent. */
+    @Volatile var hidden: () -> Set<String> = { emptySet() }
 
     var node: RemoteNode = build(false)
         private set

@@ -261,8 +261,22 @@ class ClusterStore(private val svc: AgentService, val unitId: String) {
         // unit's prefs: keep them, or the next touchSelf() would revert the room / projector number.
         return Member(unitId, prefs.name, old?.wall ?: prefs.wall, svc.ipv4() ?: old?.addr.orEmpty(),
             joined ?: old?.joinedMs ?: System.currentTimeMillis(), version,
-            old?.room?.takeIf { Rooms.valid(it) } ?: Keys.DEFAULT_ROOM)
+            old?.room?.takeIf { Rooms.valid(it) } ?: Keys.DEFAULT_ROOM, myCams())
     }
+
+    /**
+     * The cameras this projector has (camera-aware plan CH1), for its member entry: a Kinect the bridge sees or
+     * whose parts are on the USB (sysfs, cached), the built-in camera's device. The bridge rewrites the entry
+     * when a Kinect comes or goes ([touchSelf]).
+     */
+    fun myCams(): Set<String> = buildSet {
+        val k = runCatching { svc.kinect.plugged || svc.kinect.present }.getOrDefault(false)
+        if (k || io.github.bogdanr.polyorama.agent.kinect.KinectParts.scan(10_000L).any) add(io.github.bogdanr.polyorama.core.cluster.Cams.KINECT)
+        if (io.github.bogdanr.polyorama.agent.camkey.ProjectorCamera.present()) add(io.github.bogdanr.polyorama.core.cluster.Cams.PROJECTOR)
+    }
+
+    /** Every camera of the home: the members' entries, this projector's own as it is now. */
+    fun homeCams(): Set<String> = members().filter { it.unitId != unitId }.flatMap { it.cams }.toSet() + myCams()
 
     /**
      * Name, wall, address or version changed: rewrite our member entry (only if it differs). Also

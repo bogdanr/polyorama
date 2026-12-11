@@ -41,6 +41,8 @@ class KeystoneScreen(
     private val sheet = Sheet(act, "Keystone", wallName)
     private val modeBox = K.col(act)
     private val body = K.col(act)
+    /** Auto align / Auto focus (CH4): only on a projector whose camera can run them. */
+    private val camBox = K.col(act)
     private var mode = ""          // "" until the wall answered
     private var busy = false
     private var rev = -1L
@@ -53,6 +55,7 @@ class KeystoneScreen(
     fun show() {
         sheet.content.addView(modeBox)
         sheet.content.addView(body, K.margins(K.lp(), act, t = 14f))
+        sheet.content.addView(camBox, K.margins(K.lp(), act, t = 18f))
         sheet.onDismiss = { closed = true; grid(false); main.removeCallbacksAndMessages(null) }
         body.addView(K.text(act, "Reading the projector…", T.BODY, T.TEXT2))
         sheet.show()
@@ -80,6 +83,61 @@ class KeystoneScreen(
                     else -> "off"
                 }
                 render(ks)
+                cameraButtons()
+            }
+        }
+    }
+
+    /**
+     * The projector camera's two runs (owner 2026-12-10: on the phone and the wall too, only where there is a
+     * camera). Asked of the wall each time: a projector without one says why not, and nothing is shown.
+     */
+    private fun cameraButtons() {
+        Net.get(Net.relay(unit, "/api/align/auto")) { a ->
+            Net.get(Net.relay(unit, "/api/focus/auto")) { f ->
+                if (closed) return@get
+                camBox.removeAllViews()
+                val align = a?.optBoolean("available") == true
+                val focus = f?.optBoolean("available") == true
+                if (!align && !focus) return@get
+                camBox.addView(K.text(act, "With the projector's camera · keep out of the picture for a few seconds", T.CAPTION, T.TEXT2))
+                val r = K.row(act)
+                if (align) r.addView(K.button(act, "Auto align", style = K.Style.TONAL, accent = accent) { autoAlign() }, K.lp(w = 0, weight = 1f))
+                if (focus) r.addView(K.button(act, "Auto focus", style = K.Style.TONAL, accent = accent) { autoFocus() },
+                    K.margins(K.lp(w = 0, weight = 1f), act, l = if (align) 10f else 0f))
+                camBox.addView(r, K.margins(K.lp(), act, t = 8f))
+            }
+        }
+    }
+
+    /** Takes seconds (measures, then writes the alignment): straight to the wall, with time to answer. */
+    private fun autoAlign() {
+        act.say("Aligning…")
+        val at = direct?.takeIf { !directFailed }
+        Thread {
+            fun relayed() = Net.execAt(Net.base, "POST", Net.relay(unit, "/api/align/auto"), readMs = 90_000)
+            // The wall refusing this phone's token directly (401/403) or an old build (404): through the paired wall.
+            val (code, r) = if (at != null) Net.execAt(at, "POST", "/api/align/auto", readMs = 90_000).let { if (it.first in setOf(401, 403, 404)) relayed() else it }
+                else relayed()
+            main.post {
+                if (closed) return@post
+                val why = r?.optString("error", "").orEmpty()
+                when {
+                    code == 0 || r == null -> act.say("The projector didn't answer", alert = true)
+                    why.isNotEmpty() -> act.say(why, alert = true)
+                    else -> { act.say("Aligned"); load() }
+                }
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    private fun autoFocus() {
+        Net.post(Net.relay(unit, "/api/focus/auto")) { r ->
+            val why = r?.optString("error", "").orEmpty()
+            when {
+                r == null -> act.say("The projector didn't answer", alert = true)
+                why.isNotEmpty() -> act.say(why, alert = true)
+                else -> act.say("Focusing: a pattern shows for a few seconds")
             }
         }
     }

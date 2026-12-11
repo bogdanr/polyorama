@@ -17,7 +17,7 @@ object MuseProtocol {
     val GYRO = ch(0x0009)
     val ACCEL = ch(0x000a)
     val TELEMETRY = ch(0x000b)
-    /** PPG ambient, infrared, red (only with preset p50 and up). */
+    /** PPG (only with preset p50 and up): red, infrared, ambient as measured ([MuseOptics.RED] for why). */
     val PPG = listOf(ch(0x000f), ch(0x0010), ch(0x0011))
     /** Everything the hub subscribes to, in order. */
     val NOTIFY get() = listOf(CONTROL, TELEMETRY, ACCEL, GYRO) + EEG + PPG

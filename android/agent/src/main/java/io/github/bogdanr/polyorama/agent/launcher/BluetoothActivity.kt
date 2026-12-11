@@ -50,7 +50,7 @@ class BluetoothActivity : Activity() {
     private var pairState = "starting"
     private var startedMs = 0L
 
-    private val kinds = listOf(BtKind.SPEAKER, BtKind.GAMEPAD, BtKind.MIDI, BtKind.HEADBAND, BtKind.OTHER)  // SPEAKER = audio: headphones too
+    private val kinds = listOf(BtKind.SPEAKER, BtKind.GAMEPAD, BtKind.MIDI, BtKind.HEADBAND, BtKind.KEYBOARD, BtKind.OTHER)  // SPEAKER = audio: headphones too
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(L10n.wrap(base))
 
@@ -319,7 +319,7 @@ class BluetoothActivity : Activity() {
                 pRight.color = when { d.connected -> good; d.state?.startsWith("failed") == true -> Design.ALERT; else -> Design.DIM }
                 c.drawText((when {
                     d.state == "waiting" -> R.string.bt_st_waiting
-                    d.state == "bonding" -> R.string.bt_st_pairing
+                    d.state == "bonding" || d.state?.startsWith("code:") == true -> R.string.bt_st_pairing
                     d.state == "connecting" -> R.string.bt_st_connecting
                     d.connected -> R.string.bt_st_connected
                     d.state?.startsWith("failed") == true -> R.string.conn_st_failed
@@ -420,7 +420,8 @@ class BluetoothActivity : Activity() {
             c.drawText(pairName, cx, 370f, pCenter)
             val steps = listOf(R.string.bt_st_pairing, R.string.bt_st_connecting, R.string.bt_st_connected)
             val at = when (pairState) { "connected" -> 3; "connecting", "paired" -> 2; else -> 1 }
-            for ((i, res) in steps.withIndex()) {
+            // While a keyboard's code is up, the code takes the steps' place (the safe margin ends at 672).
+            if (!pairState.startsWith("code:")) for ((i, res) in steps.withIndex()) {
                 val y = 430f + i * 46f
                 val done = i + 1 < at || at == 3
                 val now = i + 1 == at && !failed && at < 3
@@ -434,8 +435,16 @@ class BluetoothActivity : Activity() {
                     wrapped(c, pairState.removePrefix("failed:").trim(), Design.SAFE + 100f, 570f, Design.W - 2 * (Design.SAFE + 100f), Design.BODY, Design.ALERT, center = true)
                     hint(c, R.string.bt_wall_hint_retry)
                 }
+                // A keyboard's pairing code (keyboard plan KB1), typed on the keyboard, then Enter.
+                pairState.startsWith("code:") -> {
+                    val code = pairState.removePrefix("code:")
+                    wrapped(c, context.getString(R.string.bt_wall_type_code), Design.SAFE + 100f, 410f, Design.W - 2 * (Design.SAFE + 100f), Design.BODY, Design.TEXT, center = true)
+                    pBig.color = accent
+                    c.drawText(code.toCharArray().joinToString(" "), cx, 590f, pBig)
+                }
                 pairState == "paired" -> {
-                    wrapped(c, context.getString(R.string.bt_paired_cycle), Design.SAFE + 100f, 570f, Design.W - 2 * (Design.SAFE + 100f), Design.BODY, warn, center = true)
+                    val words = if ((target?.kind ?: kind) == BtKind.KEYBOARD) R.string.bt_paired_key else R.string.bt_paired_cycle
+                    wrapped(c, context.getString(words), Design.SAFE + 100f, 570f, Design.W - 2 * (Design.SAFE + 100f), Design.BODY, warn, center = true)
                     hint(c, R.string.bt_wall_hint_retry)
                 }
             }

@@ -46,6 +46,8 @@ class SettingDef(
     val step: Int = 1,
     /** Folded under "More" in its section by default (owner 2026-11-27: the Picture list was a long scroll). */
     val more: Boolean = false,
+    /** The camera it needs ([Cams]): a UNIT row shows on a projector that has it, a shared one while the home has it. */
+    val needs: String? = null,
 ) {
     enum class Type { ENUM, INT, TEXT, TZ, BOOL, HOST, URLS }
 
@@ -97,6 +99,8 @@ class ToolDef(
     val unit: Boolean = false,
     /** The row's title as shown by every client. */
     val title: String = "tool_$id",
+    /** The camera it needs ([Cams]); [unit] rows check the selected projector, the others the home. */
+    val needs: String? = null,
 )
 
 /**
@@ -287,12 +291,12 @@ object SettingsRegistry {
         // the lamp back on with what was there, or the walls on as lights.
         SettingDef("presence_on", C, E, "launcher", "resume",
             io.github.bogdanr.polyorama.core.lamp.LampPolicy.OnArrival.ids, note = "note_presence_on",
-            category = R, section = Section.IDLE, order = 40),
+            category = R, section = Section.IDLE, order = 40, needs = Cams.KINECT),
         // The brightest room in which presence still lights the lamp (lamp-light-gate v1, owner
         // 2026-11-08): measured with the lamp off by a Kinect's colour camera or the HY450's camera.
         SettingDef("presence_max_light", C, E, "launcher", "dim",
             io.github.bogdanr.polyorama.core.lamp.RoomLight.Gate.ids, note = "note_presence_max_light",
-            category = R, section = Section.IDLE, order = 45),
+            category = R, section = Section.IDLE, order = 45, needs = Cams.ANY),
         // The room light's soft edge (owner 2026-11-28: '99% din ce poate proiectorul să scoată pe perete
         // și doar să facem un pic de softing la margini'): percent of the picture's shorter side.
         SettingDef(io.github.bogdanr.polyorama.core.light.Masks.EDGE_KEY, C, N, "light",
@@ -312,21 +316,21 @@ object SettingsRegistry {
         // sets the reach band (easy/normal) and the ball speed (hard); catch-up is always on.
         SettingDef("pong_difficulty", C, E, "games", "normal",
             io.github.bogdanr.polyorama.core.game.PongLevel.ids, note = "note_pong_difficulty",
-            category = R, section = Section.GAMES, order = 10),
+            category = R, section = Section.GAMES, order = 10, needs = Cams.KINECT),
         SettingDef("pong_points", C, E, "games", "7", listOf("5", "7", "11"),
-            category = R, section = Section.GAMES, order = 20),
+            category = R, section = Section.GAMES, order = 20, needs = Cams.KINECT),
         SettingDef("pong_colors", C, E, "games", "walls", listOf("walls", "classic", "neon", "warm"),
-            category = R, section = Section.GAMES, order = 30),
+            category = R, section = Section.GAMES, order = 30, needs = Cams.KINECT),
         SettingDef("pong_bot", C, SettingDef.Type.BOOL, "games", "true", note = "note_pong_bot",
-            category = R, section = Section.GAMES, order = 40),
+            category = R, section = Section.GAMES, order = 40, needs = Cams.KINECT),
         // Stick Fight (plan kinect-stick-fight v4, 4.2): best of 1/3/5 rounds, the training dummy.
         SettingDef("fight_rounds", C, E, "games", "3", listOf("1", "3", "5"),
-            category = R, section = Section.GAMES, order = 50),
+            category = R, section = Section.GAMES, order = 50, needs = Cams.KINECT),
         SettingDef("fight_bot", C, SettingDef.Type.BOOL, "games", "true", note = "note_fight_bot",
-            category = R, section = Section.GAMES, order = 60),
+            category = R, section = Section.GAMES, order = 60, needs = Cams.KINECT),
         // How far apart (m) two real people stand when their stick men can touch (owner 2026-10-29: 1 m).
         SettingDef("fight_contact_m", C, E, "games", "1.0", listOf("0.8", "1.0", "1.2", "1.5"), note = "note_fight_contact_m",
-            category = R, section = Section.GAMES, order = 70),
+            category = R, section = Section.GAMES, order = 70, needs = Cams.KINECT),
         // Music visuals (plan kinect-instruments-v5 M1.3): the favourite visuals, one list for every
         // wall (preset file names joined by '|', MusicSync.favsValue). Set by the picker, not a form.
         SettingDef("music_favs", C, SettingDef.Type.TEXT, "music", "", min = 0, max = 4000,
@@ -396,6 +400,10 @@ object SettingsRegistry {
         // Not a row of its own (owner 2026-11-27): the Keystone screen's "Automatic" sets it. Kept for HA and the API.
         SettingDef("auto_keystone", U, SettingDef.Type.BOOL, "geometry", note = "note_auto_keystone",
             category = P, section = Section.POSITION, order = 20, hidden = true),
+        // After a move, the built-in camera focuses and finds the sideways angle by itself (camera-aware CH7,
+        // owner 2026-12-10). Off by default: nothing moves the lens unless asked (focus-v2 FX7) or this is on.
+        SettingDef("cam_after_move", U, SettingDef.Type.BOOL, "geometry", "false", note = "note_cam_after_move",
+            category = P, section = Section.POSITION, order = 25, needs = Cams.PROJECTOR),
         // Room plan v7 (T5): the tilt sensor places this projector in the room (wall/ceiling/floor,
         // horizontal/vertical). Off = only what the user chose counts.
         SettingDef("room_detect", U, SettingDef.Type.BOOL, "geometry", "true", note = "note_room_detect",
@@ -409,33 +417,37 @@ object SettingsRegistry {
         // ---- Cameras ---------------------------------------------------------------------------
         // Kinect lab (plan kinect-lab v1, 2.3).
         SettingDef("kinect_enabled", U, SettingDef.Type.BOOL, "kinect", "true", note = "note_kinect_enabled",
-            category = K, section = Section.PRESENCE, order = 10),
+            category = K, section = Section.PRESENCE, order = 10, needs = Cams.KINECT),
         SettingDef("kinect_presence", U, SettingDef.Type.BOOL, "kinect", "true", note = "note_kinect_presence",
-            category = K, section = Section.PRESENCE, order = 20),
+            category = K, section = Section.PRESENCE, order = 20, needs = Cams.KINECT),
         // Kinect interactive (plan kinect-interactive v1, phases 3-8), all off by default.
         SettingDef("kinect_interactive", U, E, "kinect", "off",
             options = io.github.bogdanr.polyorama.core.kinect.InteractiveMode.ids, note = "note_kinect_interactive",
             // Pong is a game in the Play row now (plan kinect-pong-game v4 4.3): a saved `pong` reads as off.
             aliases = mapOf("pong" to "off"),
-            category = K, section = Section.INTERACTION, order = 10),
+            category = K, section = Section.INTERACTION, order = 10, needs = Cams.KINECT),
         SettingDef("kinect_costume_all", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_costume_all",
-            category = K, section = Section.INTERACTION, order = 20),
+            category = K, section = Section.INTERACTION, order = 20, needs = Cams.KINECT),
         SettingDef("kinect_gestures", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_gestures",
-            category = K, section = Section.INTERACTION, order = 30),
+            category = K, section = Section.INTERACTION, order = 30, needs = Cams.KINECT),
         SettingDef("kinect_exp_people", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_exp_people",
-            category = K, section = Section.INTERACTION, order = 40),
+            category = K, section = Section.INTERACTION, order = 40, needs = Cams.KINECT),
         SettingDef("kinect_exp_posture", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_exp_posture",
-            category = K, section = Section.INTERACTION, order = 50),
+            category = K, section = Section.INTERACTION, order = 50, needs = Cams.KINECT),
         SettingDef("kinect_exp_walls", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_exp_walls",
-            category = K, section = Section.INTERACTION, order = 60),
+            category = K, section = Section.INTERACTION, order = 60, needs = Cams.KINECT),
         // Kinect as an NVR camera (plan kinect-nvr-camera v4, rule 1): off by default, one switch.
         // On = the stream and the event bridge run like an ordinary camera; off = 403, nothing runs.
         SettingDef("kinect_camera", U, SettingDef.Type.BOOL, "kinect", "false", note = "note_kinect_camera",
-            category = K, section = Section.PRESENCE, order = 30),
+            category = K, section = Section.PRESENCE, order = 30, needs = Cams.KINECT),
+        // The projector's built-in camera as an NVR camera (camera-aware CH6): off by default, its own switch
+        // (rtsp://<projector>:8555/camera). Shown only on a projector that has the camera.
+        SettingDef("camera_nvr", U, SettingDef.Type.BOOL, "camera", "false", note = "note_camera_nvr",
+            category = K, section = Section.PRESENCE, order = 32, needs = Cams.PROJECTOR),
         SettingDef("kinect_tilt", U, N, "kinect", "0", min = -27, max = 27, note = "note_kinect_tilt",
-            category = K, section = Section.ALIGNMENT, order = 10),
+            category = K, section = Section.ALIGNMENT, order = 10, needs = Cams.KINECT),
         SettingDef("kinect_calib_check", U, SettingDef.Type.BOOL, "kinect", "true", note = "note_kinect_calib_check",
-            category = K, section = Section.ALIGNMENT, order = 20),
+            category = K, section = Section.ALIGNMENT, order = 20, needs = Cams.KINECT),
 
         // ---- Connection ------------------------------------------------------------------------
         // SMC-PAD plan: a MIDI pad with a profile (the SMC-PAD) drives the menu like a remote when nothing
@@ -471,7 +483,7 @@ object SettingsRegistry {
             category = X, section = Section.SERVERS, order = 30),
         // A camera name in Frigate (`kinect_p1`), not an address: TEXT, not HOST.
         SettingDef("frigate_camera", U, SettingDef.Type.TEXT, "nvr", "", note = "note_frigate_camera",
-            category = K, section = Section.PRESENCE, order = 35, min = 0, max = 64),
+            category = K, section = Section.PRESENCE, order = 35, min = 0, max = 64, needs = Cams.KINECT),
         // The entity (plan entity-v1): where fono runs (speech to text, the assistant, text to speech),
         // home network first. Empty = no voice assistant. The key is NOT a setting (per-unit secret file).
         SettingDef("fono_url", C, SettingDef.Type.URLS, "entity", "", note = "note_fono_url",
@@ -530,8 +542,10 @@ object SettingsRegistry {
         // One place for keystone (owner 2026-11-27): Automatic, By hand (the four corners) or Off. It
         // replaces the Auto keystone switch, "Correct keystone" and "Keystone off" rows.
         ToolDef("keystone", P, Section.POSITION, 15, "screen:keystone", unit = true, title = "Keystone"),
-        ToolDef("kinect_view", K, Section.ALIGNMENT, 30, "screen:camera", unit = true, title = "Live camera"),
-        ToolDef("calibrate", K, Section.ALIGNMENT, 40, "screen:calibrate", unit = true, title = "Calibrate"),
+        ToolDef("kinect_view", K, Section.ALIGNMENT, 30, "screen:camera", unit = true, title = "Live camera",
+            // The Kinect's pictures and the built-in camera's (CH6): whichever this projector has.
+            needs = Cams.ANY),
+        ToolDef("calibrate", K, Section.ALIGNMENT, 40, "screen:calibrate", unit = true, title = "Calibrate", needs = Cams.KINECT),
         ToolDef("net_test", X, Section.DIAGNOSTICS, 10, "screen:nettest", title = "Network test"),
         ToolDef("status", X, Section.DIAGNOSTICS, 20, "screen:status", title = "Status & telemetry"),
         ToolDef("logs", X, Section.DIAGNOSTICS, 30, "screen:logs", title = "Logs"),
@@ -577,7 +591,8 @@ object SettingsRegistry {
         "kinect_gestures" to "Gestures", "kinect_exp_people" to "People",
         "kinect_exp_posture" to "Posture", "kinect_exp_walls" to "Walls",
         "kinect_tilt" to "Tilt", "kinect_calib_check" to "Check alignment",
-        "kinect_camera" to "Camera for the NVR",
+        "kinect_camera" to "Camera for the NVR", "camera_nvr" to "Built-in camera for the NVR",
+        "cam_after_move" to "After a move: focus and square",
         // Connection
         "net_diag" to "Show drop hint", "midi_remote" to "Pad as a remote", "pad_lights" to "Pad lights",
         "net_diag_corner" to "Hint corner", "tz" to "Time zone", "ntp_host" to "Time server",
@@ -621,8 +636,12 @@ object SettingsRegistry {
     /** One section of the rendered tree; [rows] are [SettingDef] or [ToolDef], in display order. */
     data class LayoutSection(val id: String, val rows: List<Any>)
 
-    /** One category of the rendered tree. */
-    data class LayoutCategory(val id: String, val sections: List<LayoutSection>)
+    /**
+     * One category of the rendered tree. [missing]: cameras ([Cams]) that rows of this category need and the
+     * projector it was made for lacks while another projector of the home has one (the screen says so in one
+     * line where those rows would be, owner 2026-12-10: hidden, one line why).
+     */
+    data class LayoutCategory(val id: String, val sections: List<LayoutSection>, val missing: Set<String> = emptySet())
 
     /**
      * The whole settings screen as a tree (settings-ia plan v1). This is the one ordering the phone,
@@ -632,6 +651,35 @@ object SettingsRegistry {
     fun layout(): List<LayoutCategory> = categories().map { c ->
         LayoutCategory(c, sections(c).map { s -> LayoutSection(s, rows(c, s)) })
     }
+
+    /**
+     * The tree for one projector with the cameras [mine], in a home whose projectors have [home] between them
+     * (camera-aware plan CH1): a row that needs a camera nobody has is left out, so is an empty section; a
+     * category stays while it has a row, or a row another projector could show ([LayoutCategory.missing]).
+     */
+    fun layout(mine: Set<String>, home: Set<String>): List<LayoutCategory> {
+        val all = home + mine
+        return Category.all.mapNotNull { c ->
+            val secs = (Section.order[c] ?: emptyList()).map { s -> LayoutSection(s, rows(c, s).filter { shown(it, mine, all) }) }
+                .filter { it.rows.isNotEmpty() }
+            val missing = (Section.order[c] ?: emptyList()).flatMap { rows(c, it) }
+                .filter { unitRow(it) && !Cams.has(needs(it), mine) && Cams.has(needs(it), all) }
+                .mapNotNull { needs(it) }.toSet()
+            if (secs.isEmpty() && missing.isEmpty()) null else LayoutCategory(c, secs, missing)
+        }
+    }
+
+    /** [row] (a [SettingDef] or [ToolDef]) can do something on a projector with [mine] in a home with [home]. */
+    fun shown(row: Any, mine: Set<String>, home: Set<String>): Boolean = Cams.has(needs(row), if (unitRow(row)) mine else home + mine)
+
+    /**
+     * A row that does nothing while the Kinect is switched off (`kinect_enabled` false): shown greyed, with why.
+     * Everything that needs the Kinect but the switch itself.
+     */
+    fun needsKinectOn(id: String, row: Any): Boolean = needs(row) == Cams.KINECT && unitRow(row) && id != "kinect_enabled"
+
+    private fun needs(row: Any): String? = when (row) { is SettingDef -> row.needs; is ToolDef -> row.needs; else -> null }
+    private fun unitRow(row: Any): Boolean = when (row) { is SettingDef -> row.scope == SettingScope.UNIT; is ToolDef -> row.unit; else -> false }
 
     /**
      * Settings removed in the settings cleanup v1: `ambient` (one rate for the hardware, lower

@@ -82,9 +82,12 @@ data class Member(
     val version: String = "",
     /** The room this projector belongs to (home + rooms v3); `wall` is its number within that room. */
     val room: String = Keys.DEFAULT_ROOM,
+    /** The cameras it has ([Cams]): written by the unit itself; empty = none (or a build from before CH1). */
+    val cams: Set<String> = emptySet(),
 ) {
-    fun encode(): String = listOf("name" to name, "wall" to wall.toString(), "addr" to addr,
+    fun encode(): String = (listOf("name" to name, "wall" to wall.toString(), "addr" to addr,
         "joined" to joinedMs.toString(), "version" to version, "room" to room)
+        + (if (cams.isEmpty()) emptyList() else listOf("cams" to Cams.encode(cams))))
         .joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
 
     companion object {
@@ -93,7 +96,7 @@ data class Member(
                 .associate { io.github.bogdanr.polyorama.core.text.FastText.urlDecode(it.substringBefore('=')) to io.github.bogdanr.polyorama.core.text.FastText.urlDecode(it.substringAfter('=')) }
             Member(unitId, m["name"].orEmpty(), m["wall"]?.toIntOrNull() ?: 0, m["addr"].orEmpty(),
                 m["joined"]?.toLongOrNull() ?: 0L, m["version"].orEmpty(),
-                m["room"]?.takeIf { Rooms.valid(it) } ?: Keys.DEFAULT_ROOM)
+                m["room"]?.takeIf { Rooms.valid(it) } ?: Keys.DEFAULT_ROOM, Cams.decode(m["cams"]))
         } catch (e: IllegalArgumentException) {
             null
         }

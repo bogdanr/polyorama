@@ -319,8 +319,24 @@ class Updater(private val svc: AgentService) {
             val c = open(url)
             try {
                 if (c.responseCode != 200) throw IllegalStateException("HTTP ${c.responseCode}")
-                return c.inputStream.use { it.readNBytes(max + 1) }.also { if (it.size > max) throw IllegalStateException("too big") }
+                return c.inputStream.use { readUpTo(it, max + 1) }.also { if (it.size > max) throw IllegalStateException("too big") }
             } finally { c.disconnect() }
+        }
+
+        /**
+         * At most [n] bytes of [i]. Not `InputStream.readNBytes`: that is Android 13+, and the HY300s run
+         * Android 11 (NoSuchMethodError on every update check there; found 2026-12-11 by the brain bench).
+         */
+        fun readUpTo(i: java.io.InputStream, n: Int): ByteArray {
+            val out = java.io.ByteArrayOutputStream(minOf(n, 1 shl 16))
+            val buf = ByteArray(1 shl 13)
+            var left = n
+            while (left > 0) {
+                val r = i.read(buf, 0, minOf(buf.size, left))
+                if (r < 0) break
+                out.write(buf, 0, r); left -= r
+            }
+            return out.toByteArray()
         }
 
         fun fetchTo(url: String, out: File) {

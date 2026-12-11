@@ -488,6 +488,12 @@ class AgentService : Service() {
         bootMark("cluster.pongElsewhere = { pong.elsewhere")
         cluster.adultOpen = { adult.unlocked }
         bootMark("cluster.adultOpen = { adult.unlocked }")
+        // Tastez's card waits for its release (plan typing-v1); the learn service may not be up yet at the first layout.
+        cluster.hidden = {
+            val rel = runCatching { io.github.bogdanr.polyorama.core.learn.Releases.decode(store.doc.get(io.github.bogdanr.polyorama.core.learn.Releases.KEY)) }.getOrNull()
+            if (rel?.state(io.github.bogdanr.polyorama.core.learn.Pack.TYPING) == io.github.bogdanr.polyorama.core.learn.Release.RELEASED) emptySet()
+            else setOf(io.github.bogdanr.polyorama.core.catalog.Catalog.TYPING)
+        }
         room.onChange(roomToRemote)
         bootMark("room.onChange(roomToRemote)")
         roomToRemote()
@@ -525,6 +531,8 @@ class AgentService : Service() {
         bootMark("kinect.start()")
         kinectFx.start()
         bootMark("kinectFx.start()")
+        // The built-in camera's NVR stream, only where it was switched on (camera-aware CH6).
+        runCatching { io.github.bogdanr.polyorama.agent.camkey.BuiltInNvr.follow(this) }.onFailure { AgentLog.add("camera: NVR: ${it.message}") }
         roomLight.start()
         bluetooth.start()
         bootMark("bluetooth.start()")

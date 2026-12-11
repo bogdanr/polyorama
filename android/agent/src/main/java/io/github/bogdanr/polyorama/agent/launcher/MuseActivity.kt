@@ -178,9 +178,12 @@ class MuseActivity : Activity() {
         private var levelN = 0
         private var levelSince = 0L
         // The face plays back what the band hears: a blink closes the lids, a clench presses the
-        // mouth shut and lights the jaw muscles.
+        // mouth shut and lights the jaw muscles, raised eyebrows lift the brows, a glance moves the
+        // eyes (Muse lab plan, MS5).
         private var blink = 0f
         private var clench = 0f
+        private var brows = 0f
+        private var gaze = 0f
         private val lidNow = Array(2) { MuseHead.Curve(MuseHead.Kind.EYE, FloatArray(head.lidOpen[it]!!.pts.size)) }
         private val mouthNow = MuseHead.Curve(MuseHead.Kind.MOUTH, FloatArray(head.mouthRest.pts.size))
 
@@ -429,8 +432,10 @@ class MuseActivity : Activity() {
                 val age = (now - t) / (Muse.TRACE_S * 1000f)
                 if (age > 1f) continue
                 val x = right - age * tw
-                val lanes = when (name) { "blink", "double_blink" -> intArrayOf(1, 2); "clench" -> intArrayOf(0, 3); else -> continue }
-                fill.color = if (name == "clench") Design.accent(1) else Design.accent(0)
+                val lanes = when (name) {
+                    "blink", "double_blink", "brows", "look_left", "look_right" -> intArrayOf(1, 2); "clench" -> intArrayOf(0, 3); else -> continue
+                }
+                fill.color = when (name) { "clench" -> Design.accent(1); "brows" -> Design.accent(3); "look_left", "look_right" -> Design.accent(5); else -> Design.accent(0) }
                 fill.alpha = (255 * (1 - age)).toInt()
                 for (l in lanes) if (l < n) {
                     val y = top + lane * l + 8
@@ -514,6 +519,8 @@ class MuseActivity : Activity() {
                 else -> 0f
             }
             clench += ((if (snap.clenching) 1f else 0f) - clench) * (1 - exp(-dt / 90.0)).toFloat()
+            brows += ((if (snap.brows) 1f else 0f) - brows) * (1 - exp(-dt / 90.0)).toFloat()
+            gaze += (snap.gaze.toFloat() - gaze) * (1 - exp(-dt / 80.0)).toFloat()
             val ahead = min(snap.imuAgeMs, 80L) / 1000.0
             val k = 1 - exp(-dt / 30.0)
             showPitch += (snap.pitch - levelPitch + snap.pitchRate * ahead - showPitch) * k
@@ -569,7 +576,11 @@ class MuseActivity : Activity() {
                 when (cv.kind) {
                     MuseHead.Kind.EAR -> continue
                     MuseHead.Kind.BAND -> { line.color = Design.accent(5); line.strokeWidth = if (detail) 8f else 5f }
-                    MuseHead.Kind.BROW -> { if (!detail) continue; line.color = Design.DIM; line.strokeWidth = 3f }
+                    MuseHead.Kind.BROW -> {
+                        if (!detail) continue
+                        line.color = if (brows > 0.5f) Design.TEXT else Design.DIM; line.strokeWidth = 3f
+                        if (brows > 0.01f) { c.save(); c.translate(0f, -BROW_LIFT_PX * brows); curveOn(c, cv, cx, cy, s); c.restore(); continue }
+                    }
                     MuseHead.Kind.NOSE -> { if (!detail) continue; line.color = Design.TEXT; line.strokeWidth = 3f }
                     else -> { if (!detail) continue; line.color = Design.TEXT; line.strokeWidth = 3f }
                 }
@@ -603,7 +614,8 @@ class MuseActivity : Activity() {
                 if (blink < 0.5f && head.facing(head.pupils, 3 * e) > MuseHead.VISIBLE) {
                     head.place(head.pupils, 3 * e, pt, 0)
                     fill.color = Design.TEXT
-                    c.drawCircle(cx + pt[0] * s, cy - pt[1] * s, 7f, fill)
+                    // a mirror: looking to your left moves the eyes to the screen's left
+                    c.drawCircle(cx + pt[0] * s + GAZE_PX * gaze, cy - pt[1] * s, 7f, fill)
                 }
             }
             blend(head.mouthRest, head.mouthPressed, clench, mouthNow)
@@ -715,6 +727,20 @@ class MuseActivity : Activity() {
             c.drawText(context.getString(R.string.muse_bpm), 680f + pHuge.measureText(txt), 420f, pTitle)
             if (snap.heartLocked && snap.rmssd > 0) c.drawText(context.getString(R.string.muse_hrv, snap.rmssd.roundToInt()), 664f, 480f, pBody)
             if (!snap.heartLocked) c.drawText(context.getString(if (snap.ppgLive) R.string.muse_heart_finding else R.string.muse_heart_none), 664f, 480f, pBody)
+            // Muse lab plan MS5: breathing, the pulse against the start, the oxygen's direction (never a %)
+            if (snap.ppgLive) {
+                c.drawText(if (snap.breathRate.isNaN()) context.getString(R.string.muse_breath_finding)
+                    else context.getString(R.string.muse_breath, snap.breathRate.roundToInt()), 664f, 200f, pBody)
+                val o = snap.oxygenTrend
+                val oxygen = context.getString(when {
+                    o.isNaN() -> R.string.muse_oxygen_learning
+                    o > OXYGEN_STEP -> R.string.muse_oxygen_up
+                    o < -OXYGEN_STEP -> R.string.muse_oxygen_down
+                    else -> R.string.muse_oxygen_steady
+                })
+                val pulse = if (snap.pulseRel.isNaN()) "" else context.getString(R.string.muse_pulse_rel, (snap.pulseRel * 100).roundToInt()) + "  ·  "
+                c.drawText(pulse + oxygen, 664f, 246f, pBody)
+            }
             pulse(c, Design.SAFE, 560f, Design.W - Design.SAFE, 660f)
         }
 
@@ -797,6 +823,11 @@ class MuseActivity : Activity() {
     }
 
     private companion object {
+        /** How far the brows lift and the eyes move on the Motion page's head, px. */
+        const val BROW_LIFT_PX = 10f
+        const val GAZE_PX = 9f
+        /** The oxygen trend counts as rising or falling past this (its noise on a still band is about 0.05). */
+        const val OXYGEN_STEP = 0.06
         const val FIT_MS = 2000f
         const val LEVEL_MS = 2000L
         val FIT_HINTS = intArrayOf(R.string.muse_fit_tp9, R.string.muse_fit_af7, R.string.muse_fit_af8, R.string.muse_fit_tp10)

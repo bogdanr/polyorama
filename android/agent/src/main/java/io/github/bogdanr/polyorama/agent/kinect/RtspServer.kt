@@ -28,14 +28,36 @@ import kotlin.concurrent.thread
  * (interleaved) and UDP, Basic auth with a camera token. No RTCP sender reports, no SRTP, no
  * ONVIF. That is what go2rtc/ffmpeg/Frigate and Home Assistant need, and nothing else.
  */
+/**
+ * What an [RtspServer] streams (camera-aware CH6): the Kinect ([KinectSource], video + its mics) or the
+ * projector's built-in camera (video only). Each source has its own server, port and switch.
+ */
+interface RtspSource {
+    val title: String
+    val hasAudio: Boolean
+    /** Starts the H.264 feed: Annex-B access units to [onAu]; [onEnd] when it stops by itself. */
+    fun video(onAu: (ByteArray) -> Unit, onEnd: () -> Unit): AutoCloseable
+    /** 16 kHz mono PCM; only called when [hasAudio]. */
+    fun audio(onPcm: (ShortArray, Int) -> Unit): AutoCloseable
+}
+
+/** The Kinect: the shared encoder and the mics in the `:kinect` process. */
+class KinectSource(private val link: KinectLink) : RtspSource {
+    override val title = "Polyorama Kinect"
+    override val hasAudio = true
+    override fun video(onAu: (ByteArray) -> Unit, onEnd: () -> Unit) = link.streamH264("rgb", 640, 15, 1200, onAu, onEnd)
+    override fun audio(onPcm: (ShortArray, Int) -> Unit) = link.streamAudio(onPcm, {})
+}
+
 class RtspServer(
-    private val link: KinectLink,
+    private val source: RtspSource,
     /** True when [pass] is a valid camera token (the user name is ignored, as on HTTP Basic). */
     private val verify: (String) -> Boolean,
     /** `kinect_camera`: off means every request is refused, like the HTTP camera routes. */
     private val enabled: () -> Boolean = { true },
     private val port: Int = 8554,
-) : Thread("rtsp-server") {
+    name: String = "rtsp-server",
+) : Thread(name) {
 
     companion object {
         private const val TAG = "polyorama-rtsp"
@@ -268,7 +290,7 @@ class RtspServer(
         return buildString {
             append("v=0\r\n")
             append("o=- 0 0 IN IP4 $host\r\n")
-            append("s=Polyorama Kinect\r\n")
+            append("s=${source.title}\r\n")
             append("c=IN IP4 0.0.0.0\r\n")
             append("t=0 0\r\n")
             append("a=control:*\r\n")
@@ -281,9 +303,11 @@ class RtspServer(
             }
             append("\r\n")
             append("a=control:track1\r\n")
-            append("m=audio 0 RTP/AVP $PT_AUDIO\r\n")
-            append("a=rtpmap:$PT_AUDIO L16/16000/1\r\n")
-            append("a=control:track2\r\n")
+            if (source.hasAudio) {
+                append("m=audio 0 RTP/AVP $PT_AUDIO\r\n")
+                append("a=rtpmap:$PT_AUDIO L16/16000/1\r\n")
+                append("a=control:track2\r\n")
+            }
         }
     }
 
@@ -344,7 +368,7 @@ class RtspServer(
             sps = null
             pps = null
             Log.i(TAG, "video feed in")
-            videoFeed = link.streamH264("rgb", 640, 15, 1200, { au ->
+            videoFeed = source.video({ au ->
                 captureParameterSets(au)
                 val key = isKey(au)
                 if (key) lastKeyAu = au
@@ -368,7 +392,8 @@ class RtspServer(
         synchronized(feedLock) {
             if (audioFeed != null) return
             Log.i(TAG, "audio feed in")
-            audioFeed = link.streamAudio({ pcm, n ->
+            if (!source.hasAudio) return
+            audioFeed = source.audio({ pcm, n ->
                 var off = 0
                 while (off < n) {
                     val take = minOf(AUDIO_SAMPLES, n - off)
@@ -384,7 +409,7 @@ class RtspServer(
                     }
                     off += take
                 }
-            }, {})
+            })
         }
     }
 

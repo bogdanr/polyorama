@@ -191,8 +191,8 @@ object Net {
     }
 
     /** One blocking call to the wall at [at] (one of [bases]) and no other; that wall does not become the paired one. */
-    fun execAt(at: String, method: String, path: String, connectMs: Int = 4000): Pair<Int, JSONObject?> {
-        val c = open(at, method, path, connectMs) ?: return 0 to null
+    fun execAt(at: String, method: String, path: String, connectMs: Int = 4000, readMs: Int = 8000): Pair<Int, JSONObject?> {
+        val c = open(at, method, path, connectMs, readMs) ?: return 0 to null
         return try {
             val code = c.responseCode
             val stream = if (code in 200..299) c.inputStream else c.errorStream
@@ -214,13 +214,13 @@ object Net {
         onPromote?.invoke(at)
     }
 
-    private fun open(at: String, method: String, path: String, connectMs: Int = 4000): HttpURLConnection? {
+    private fun open(at: String, method: String, path: String, connectMs: Int = 4000, readMs: Int = 8000): HttpURLConnection? {
         if (at.isEmpty()) return null
         return try {
             val c = URL(at + path).openConnection() as HttpURLConnection
             c.requestMethod = method
             c.connectTimeout = connectMs
-            c.readTimeout = 8000
+            c.readTimeout = readMs
             if (token.isNotEmpty()) c.setRequestProperty("Authorization", "Bearer $token")
             if (method == "POST") {
                 c.doOutput = true

@@ -65,6 +65,9 @@ class H264Encoder(
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, KEYFRAME_S)
             setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
         }
+        // Not `c2.allwinner.avc.encoder`: the HY450's codec service has it but leaves it out of the list, and its
+        // libvencoder refuses this SoC ("the driver do not support the ic 21321", p2 2026-12-11) and then crashes the
+        // whole codec service on a null encoder. On the HY450 the H.264 is Android's software encoder (CH6).
         for (name in listOf(VENDOR, null)) {
             try {
                 val c = if (name == null) MediaCodec.createEncoderByType(MIME) else MediaCodec.createByCodecName(name)
@@ -107,7 +110,7 @@ class H264Encoder(
                 }
                 framesIn++
             } catch (e: Exception) {
-                Log.w(TAG, "feed: ${e.javaClass.simpleName}: ${e.message}")
+                if (feedErrors++ == 0) Log.w(TAG, "feed", e) else if (feedErrors % 100 == 0) Log.w(TAG, "feed: ${e.javaClass.simpleName}: ${e.message} ($feedErrors)")
                 runCatching { c.queueInputBuffer(inIdx, 0, 0, ptsUs, 0) }
             }
         }
@@ -158,7 +161,15 @@ class H264Encoder(
     }
 
     /** NV12 -> the codec's YUV420 image, honouring its row/pixel strides and the height crop. */
+    private var layoutLogged = false
+    private var feedErrors = 0
+
     private fun copyNv12(src: ByteArray, srcW: Int, srcH: Int, img: android.media.Image) {
+        if (!layoutLogged) {
+            layoutLogged = true
+            Log.i(TAG, "input image ${img.width}x${img.height} format ${img.format}: " + img.planes.joinToString { p ->
+                "row ${p.rowStride} pix ${p.pixelStride} cap ${p.buffer.capacity()}" } + "; src ${srcW}x$srcH (${src.size} B)")
+        }
         val w = minOf(srcW, width)
         val h = minOf(srcH, height)
         val yPlane = img.planes[0]
@@ -177,22 +188,30 @@ class H264Encoder(
                 }
             }
         }
-        val uvPlane = img.planes[1]
-        val uvBuf = uvPlane.buffer
-        val uvRow = uvPlane.rowStride
-        val uvPix = uvPlane.pixelStride
+        // U and V through their own planes (camera-aware CH6). With a semi-planar layout (pixel stride 2) the U
+        // plane's buffer ends one byte before a full interleaved row: one bulk copy of the last row overflowed, and
+        // every frame was dropped (Android's software encoder, the only one on a HY450: "0 frames in"). Bulk where
+        // the row fits, byte by byte for the rest; planar (stride 1) layouts take every other byte of each pair.
+        val uP = img.planes[1]
+        val vP = if (img.planes.size >= 3) img.planes[2] else null
+        val uBuf = uP.buffer
         val uvSrc = srcW * srcH
         val rows = h / 2
+        val half = w / 2
         for (row in 0 until rows) {
             val srcOff = uvSrc + row * srcW
-            var dst = row * uvRow
-            if (uvPix == 2) {
-                uvBuf.position(dst)
-                uvBuf.put(src, srcOff, w)
-            } else {
-                for (col in 0 until w) {
-                    uvBuf.put(dst, src[srcOff + col]); dst += uvPix
-                }
+            val du = row * uP.rowStride
+            if (uP.pixelStride == 2 && du + w <= uBuf.capacity() && (vP == null || vP.buffer.capacity() >= row * vP.rowStride + w - 1)) {
+                // NV12 rows as they are (U first): the V plane is the same memory one byte on
+                uBuf.position(du)
+                uBuf.put(src, srcOff, w)
+                continue
+            }
+            val vBuf = vP?.buffer ?: continue
+            val dv = row * vP.rowStride
+            for (k in 0 until half) {
+                uBuf.put(du + k * uP.pixelStride, src[srcOff + 2 * k])
+                vBuf.put(dv + k * vP.pixelStride, src[srcOff + 2 * k + 1])
             }
         }
     }
@@ -269,6 +288,11 @@ class H264Encoder(
     }
 
     /** Presentation time for the next frame, in microseconds, on the monotonic clock. */
+    /** The next frame becomes a keyframe (a slow stream would otherwise wait a whole GOP of its frames). */
+    fun requestKey() {
+        runCatching { codec?.setParameters(android.os.Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }) }
+    }
+
     fun nextPtsUs(): Long {
         val t = SystemClock.elapsedRealtimeNanos() / 1000
         if (t <= lastPtsUs) lastPtsUs += 1_000_000L / fps

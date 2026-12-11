@@ -153,6 +153,8 @@ class UnitSettings(private val svc: AgentService) {
         "pad_lights" -> agent.getString("pad_lights", null) ?: "true"
         // SMC-PAD plan PD8: lesson offers and tips on this wall
         "tips" -> agent.getString("tips", null) ?: "true"
+        io.github.bogdanr.polyorama.agent.camkey.BuiltInNvr.KEY -> agent.getString(io.github.bogdanr.polyorama.agent.camkey.BuiltInNvr.KEY, null) ?: "false"
+        io.github.bogdanr.polyorama.agent.camkey.AfterMove.KEY -> agent.getString(io.github.bogdanr.polyorama.agent.camkey.AfterMove.KEY, null) ?: "false"
         in ColourMatch.KEYS -> ColourMatch.value(svc, key)
         in KinectBridge.KEYS -> svc.kinect.value(key)
         else -> SettingsRegistry.PICTURE_PQ[key]?.let { id -> runCatching { TvSystem.getPq(id).toString() }.getOrNull() }
@@ -226,6 +228,8 @@ class UnitSettings(private val svc: AgentService) {
         val tree = tree(value).also { slow("tree", t0) }
         val t1 = System.nanoTime()
         val ks = keystone().also { slow("keystone", t1) }
+        val mine = svc.store.myCams()
+        val home = svc.store.homeCams()
         return Json.obj(
         "unit_id" to svc.store.unitId,
         "cluster_id" to svc.store.identity.clusterId,
@@ -242,6 +246,9 @@ class UnitSettings(private val svc: AgentService) {
                 "source" to source(d),
                 "category" to d.category, "section" to d.section, "order" to d.order,
                 "kind" to "setting",
+                // Camera-aware (CH1): what it needs, and whether this projector (or the home, for a shared one) has
+                // it. Home Assistant makes no entity for a setting that is false here.
+                "needs" to d.needs, "available" to SettingsRegistry.shown(d, mine, home),
             )
         },
         // The information architecture (settings-ia plan v1): categories → sections → rows, with
@@ -258,10 +265,16 @@ class UnitSettings(private val svc: AgentService) {
         if (ms >= 15) Perf.add("settings", what, ms)
     }
 
-    private fun tree(value: (String) -> String?): List<Json.Obj> = SettingsRegistry.layout().map { c ->
-        Json.obj(
+    private fun tree(value: (String) -> String?): List<Json.Obj> {
+        // Camera-aware (CH1): rows this projector's cameras can't serve are left out; one line says why.
+        val mine = svc.store.myCams()
+        val kinectOff = value("kinect_enabled") == "false"
+        return SettingsRegistry.layout(mine, svc.store.homeCams()).map { c -> Json.obj(
             "id" to c.id,
             "label" to SettingsRegistry.Category.label[c.id],
+            "missing" to c.missing.takeIf { it.isNotEmpty() }?.sorted(),
+            // The line only under Cameras: a Projectors row that needs the camera (After a move) just isn't there.
+            "note" to (if (c.id == SettingsRegistry.Category.CAMERAS) missingNote(c.missing, mine) else null),
             // The Adult section doesn't exist while 18+ is locked (adult lock plan v3).
             "sections" to c.sections.filter { s -> adultOpen() || s.rows.none { (it as? SettingDef)?.group == SettingsRegistry.ADULT_GROUP } }.map { s ->
                 Json.obj(
@@ -270,22 +283,34 @@ class UnitSettings(private val svc: AgentService) {
                     // One line under the heading where the rows need it (the 3D glasses), in the wall's language.
                     "hint" to (string("sec_hint_${s.id}") ?: SettingsRegistry.Section.hint[s.id]),
                     "rows" to s.rows.map { row ->
+                        val off = if (kinectOff && SettingsRegistry.needsKinectOn((row as? SettingDef)?.key ?: (row as ToolDef).id, row)) string("cams_kinect_off") else null
                         when (row) {
-                            is SettingDef -> settingRow(row, value)
+                            is SettingDef -> settingRow(row, value, off)
                             is ToolDef -> Json.obj(
                                 "kind" to "tool", "id" to row.id, "title" to row.title,
                                 "action" to row.action, "unit" to row.unit, "order" to row.order,
+                                "needs" to row.needs, "off_why" to off,
                             )
                             else -> error("unexpected settings row $row")
                         }
                     },
                 )
             },
-        )
+        ) }
     }
 
-    private fun settingRow(d: SettingDef, value: (String) -> String?): Json.Obj = Json.obj(
+    /** The one line where hidden camera rows would be (owner 2026-12-10: hidden, one line why), in the wall's language. */
+    private fun missingNote(missing: Set<String>, mine: Set<String>): String? = when {
+        missing.isEmpty() -> null
+        mine.isEmpty() -> string("cams_missing_camera")
+        io.github.bogdanr.polyorama.core.cluster.Cams.KINECT in missing -> string("cams_missing_kinect")
+        else -> null
+    }
+
+    private fun settingRow(d: SettingDef, value: (String) -> String?, offWhy: String? = null): Json.Obj = Json.obj(
         "kind" to "setting", "id" to d.key, "key" to d.key,
+        // What it needs (Cams) and, while that is there but switched off, why it does nothing now (greyed).
+        "needs" to d.needs, "off_why" to offWhy,
         "title" to title(d.key),
         "scope" to d.scope.name.lowercase(), "type" to d.type.name.lowercase(),
         "default" to d.default, "options" to d.options.ifEmpty { null },
@@ -460,6 +485,11 @@ class UnitSettings(private val svc: AgentService) {
                 "midi_remote" -> agent.edit().putString("midi_remote", v).apply()
                 "pad_lights" -> agent.edit().putString("pad_lights", v).apply()
                 "tips" -> agent.edit().putString("tips", v).apply()
+                io.github.bogdanr.polyorama.agent.camkey.AfterMove.KEY -> agent.edit().putString(io.github.bogdanr.polyorama.agent.camkey.AfterMove.KEY, v).apply()
+                io.github.bogdanr.polyorama.agent.camkey.BuiltInNvr.KEY -> {
+                    agent.edit().putString(io.github.bogdanr.polyorama.agent.camkey.BuiltInNvr.KEY, v).commit()
+                    io.github.bogdanr.polyorama.agent.camkey.BuiltInNvr.follow(svc)
+                }
                 in ColourMatch.KEYS -> ColourMatch.set(svc, k, v.toInt())?.let { return it }
                 in KinectBridge.KEYS -> svc.kinect.apply(k, v)?.let { return it }
                 else -> {

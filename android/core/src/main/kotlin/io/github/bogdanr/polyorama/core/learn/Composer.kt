@@ -6,62 +6,77 @@ import kotlin.math.abs
 /**
  * What to play next (plan §1.1 rules 5 and 7, §3, §6): the sky's cards and each round's questions.
  *
- * - Tracks: the Alege and the Drumul skills of the child's path ([MathSkill.path]) are two tracks,
- *   each with a current skill (its first one not mastered). No ceiling: a child who masters a skill
- *   moves on, whatever the grade. After [DAY_MAX] first tries of a skill in one day the track moves on
- *   to its next unmastered skill for the rest of the day (spacing: more of the same today adds little;
- *   mastery needs a second day anyway); with nothing left it stays. "Continuăm" is the track not played last,
- *   so rounds alternate between thinking in place and walking; the other track is the one alternative.
+ * - Tracks ([Track]): each has a current skill (its first one not mastered) among the skills of the
+ *   child's grade whose pack the child sees ([Releases]). No ceiling: a child who masters a skill moves on,
+ *   whatever the grade. After [DAY_MAX] first tries of a skill in one day the track moves on to its next
+ *   unmastered skill for the rest of the day (spacing: more of the same today adds little; mastery needs
+ *   a second day anyway); with nothing left it stays. "Continuăm" is the track played least recently (a
+ *   track never played first), so rounds go round the subjects; the next one is the one alternative.
+ *   With maths alone that is the old rule: rounds alternate between thinking in place and walking.
  * - Questions: items missed last time first ([Progress.Skill.owed], up to [OWED]), then the skill's
  *   items closest to [Elo.TARGET_P] for this child, a little noise so rounds differ, items asked in the
- *   last hour pushed back. Alege rounds add up to [REVIEW] items of mastered skills, least recently
- *   practised first (spacing and interleaving: Cepeda et al. 2006; Rohrer & Taylor 2007). Mastered
- *   facts that aren't fast yet ([Progress.Skill.fluent]) come first and get [DRILL] places: known,
- *   then automatic (Baroody 2006), without holding the track back.
+ *   last hour pushed back. Pick rounds (facts, reading, Silabe magnet) add up to [REVIEW] items of mastered
+ *   skills of the same track, least recently practised first (spacing and interleaving: Cepeda et al.
+ *   2006; Rohrer & Taylor 2007). Mastered facts that aren't fast yet ([Progress.Skill.fluent]) come first
+ *   and get [DRILL] places: known, then automatic (Baroody 2006), without holding the track back.
+ * - Word problems: as many as [Fading.plan] gives, the first one easiest (a worked example on a new type).
  * - Order: the easiest item first and the next easiest last, so a round starts gently and ends on a
  *   win; review items are spread through the middle, apart from each other.
  */
 object Composer {
     const val PICK_SIZE = 8
     const val WALK_SIZE = 6
+    const val BUILD_SIZE = 6
     const val REVIEW = 2
     const val DRILL = 3
     const val DAY_MAX = 25
     const val OWED = 3
     private const val HOUR_MS = 3_600_000L
 
+    /** Maths alone: what a child saw before learn-v2 and what a wall with nothing released shows. */
+    val MATH_ONLY: (Pack) -> Boolean = { it == Pack.MATH }
+
     /**
      * The track's current skill for this child on local day [today] ([Progress.dayOf]): its first skill not
      * mastered and not yet filled today, else its first not mastered, else its last.
      */
-    fun current(kid: Progress.Kid?, grade: Int, format: Format, today: Long = Long.MIN_VALUE): MathSkill? {
-        val path = MathSkill.path(grade).filter { it.format == format }
+    fun current(kid: Progress.Kid?, grade: Int, track: Track, today: Long = Long.MIN_VALUE, sees: (Pack) -> Boolean = MATH_ONLY): Skill? {
+        val path = Skills.path(grade, track).filter { sees(it.pack) }
         val open = path.filter { kid?.skill(it.id)?.mastered != true }
         return open.firstOrNull { (kid?.skill(it.id)?.firstOn(today) ?: 0) < DAY_MAX } ?: open.firstOrNull() ?: path.lastOrNull()
     }
 
+    /** The maths tracks by their format (Alege = facts, Drumul = the line). */
+    fun current(kid: Progress.Kid?, grade: Int, format: Format, today: Long = Long.MIN_VALUE): Skill? =
+        current(kid, grade, if (format == Format.WALK) Track.LINE else Track.FACTS, today)
+
     /** The sky's cards: "Continuăm" first, then the one alternative. */
-    fun suggest(kid: Progress.Kid?, grade: Int, today: Long = Long.MIN_VALUE): List<MathSkill> {
-        val pick = current(kid, grade, Format.PICK, today)
-        val walk = current(kid, grade, Format.WALK, today)
-        val first = if (kid?.lastFormat == Format.PICK) walk ?: pick else pick ?: walk
-        return listOfNotNull(first, if (first == pick) walk else pick)
+    fun suggest(kid: Progress.Kid?, grade: Int, today: Long = Long.MIN_VALUE, sees: (Pack) -> Boolean = MATH_ONLY): List<Skill> =
+        Skills.tracks(grade, sees)
+            .sortedWith(compareBy({ kid?.trackMs?.get(it) ?: Long.MIN_VALUE }, { it.ordinal }))
+            .mapNotNull { current(kid, grade, it, today, sees) }
+            .take(2)
+
+    /** How many questions a round of [skill] has. */
+    fun size(skill: Skill, kid: Progress.Kid? = null): Int = when (skill.track) {
+        Track.LINE -> WALK_SIZE
+        Track.BUILD -> BUILD_SIZE
+        Track.PROBLEMS -> Fading.plan(skill, kid?.skill(skill.id)).size
+        else -> PICK_SIZE
     }
 
-    fun size(skill: MathSkill) = if (skill.format == Format.WALK) WALK_SIZE else PICK_SIZE
-
     /** The round's questions, in the order asked. */
-    fun round(skill: MathSkill, kid: Progress.Kid?, grade: Int, progress: Progress, rng: Rng, nowMs: Long): List<Item> {
-        val size = size(skill)
+    fun round(skill: Skill, kid: Progress.Kid?, grade: Int, progress: Progress, rng: Rng, nowMs: Long): List<Item> {
+        val size = size(skill, kid)
         val st = kid?.skill(skill.id)
         val theta = st?.theta?.value ?: Elo.TARGET_DELTA
         fun p(it: Item, th: Double = theta) = Elo.pRight(th - progress.beta(it.key, it.beta))
 
         val chosen = LinkedHashMap<String, Item>()
-        st?.owed?.toList()?.asReversed()?.take(OWED)?.forEach { k -> MathFacts.byKey(k, rng)?.let { chosen.putIfAbsent(it.key, it) } }
+        st?.owed?.toList()?.asReversed()?.take(OWED)?.forEach { k -> Skills.byKey(k, rng)?.let { chosen.putIfAbsent(it.key, it) } }
 
-        val reviews = if (skill.format == Format.PICK) review(skill, kid, grade, progress, rng, nowMs) else emptyList()
-        val fresh = MathFacts.candidates(skill, rng)
+        val reviews = if (skill.track in REVIEWED) review(skill, kid, grade, progress, rng, nowMs) else emptyList()
+        val fresh = Skills.candidates(skill, rng)
             .filter { it.key !in chosen }
             .map { item ->
                 val recent = st?.seenMs?.get(item.key)?.let { nowMs - it < HOUR_MS } == true
@@ -75,21 +90,22 @@ object Composer {
         return order(chosen.values.toList(), reviews, ::p, rng)
     }
 
+    private val REVIEWED = setOf(Track.FACTS, Track.READ, Track.BUILD)
+
     /**
-     * One item from each of up to [REVIEW] mastered Alege skills of the path before [skill]: facts not fast yet
-     * first (then up to [DRILL]), then the least recently practised.
+     * One item from each of up to [REVIEW] mastered skills of the same track before [skill]: facts not fast
+     * yet first (then up to [DRILL]), then the least recently practised.
      */
-    private fun review(skill: MathSkill, kid: Progress.Kid?, grade: Int, progress: Progress, rng: Rng, nowMs: Long): List<Item> {
+    private fun review(skill: Skill, kid: Progress.Kid?, grade: Int, progress: Progress, rng: Rng, nowMs: Long): List<Item> {
         kid ?: return emptyList()
-        val path = MathSkill.path(grade)
-        val before = path.takeWhile { it != skill }.filter { it.format == Format.PICK }
+        val before = Skills.path(grade, skill.track).takeWhile { it != skill }
         val known = before.mapNotNull { s -> kid.skill(s.id)?.takeIf { it.mastered }?.let { s to it } }
             .sortedWith(compareBy({ it.second.fluent }, { it.second.lastMs }))
         return known
             .take(if (known.any { !it.second.fluent }) DRILL else REVIEW)
             .mapNotNull { (s, st) ->
-                // A known fact, retrieved: the item nearest 90 % for this child, not one asked in the last hour.
-                MathFacts.candidates(s, rng)
+                // A known item, retrieved: the one nearest 90 % for this child, not one asked in the last hour.
+                Skills.candidates(s, rng)
                     .filter { st.seenMs[it.key]?.let { t -> nowMs - t < HOUR_MS } != true }
                     .minByOrNull { abs(Elo.pRight(st.theta.value - progress.beta(it.key, it.beta)) - 0.9) }
             }

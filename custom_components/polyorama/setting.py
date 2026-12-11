@@ -48,11 +48,15 @@ def setting_entities(
         if not c.clustered:
             return
         for d in c.cluster_settings():
-            if d.get("type") in types and d.get("key") not in SETTINGS_SKIPPED:
+            if d.get("type") in types and d.get("key") not in SETTINGS_SKIPPED and d.get("available") is not False:
                 yield cls(c, "", d, MODE_CLUSTER)
         for uid in list(c.members()):
             for d in c.settings(uid):
                 if d.get("type") not in types or d.get("key") in SETTINGS_SKIPPED:
+                    continue
+                # Camera-aware (CH1): a setting the projector's hardware can't serve (no Kinect, no camera)
+                # gets no entity; agents from before it send no `available`.
+                if d.get("available") is False:
                     continue
                 if d.get("scope") == "unit":
                     yield cls(c, uid, d, MODE_UNIT)

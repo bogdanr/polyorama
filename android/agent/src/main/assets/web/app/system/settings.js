@@ -465,7 +465,9 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
   // The structure (categories, sections, order, titles) comes from the wall's registry
   // (SettingsRegistry.layout). This page only decides which widget draws a row, so the
   // phone, the web and the wall's own Settings all show the same tree.
-  const tree = (own?.tree || []).filter(c => !categories || categories.includes(c.id)).map(c => ({ ...c, sections: c.sections.filter(s => only ? only.includes(s.id) : !skip.includes(s.id)) })).filter(c => c.sections.length)
+  // The selected projector's own tree (camera-aware CH3): only the rows its cameras can serve, and one line
+  // (c.note) where the rest would be. This wall's tree until the selected one answered.
+  const tree = ((!self && sel?.tree ? sel : own)?.tree || []).filter(c => !categories || categories.includes(c.id)).map(c => ({ ...c, sections: c.sections.filter(s => only ? only.includes(s.id) : !skip.includes(s.id)) })).filter(c => c.sections.length)
   const tools = own?.tools || []
   shownRef.current = own ? new Set(tree.flatMap(c => c.sections.flatMap(s => s.rows.map(r => r.id))).concat(['keystone', 'auto_keystone'])) : null
   const CAT_ICON = { room: 'ROOM', projectors: 'POWER', cameras: 'KINECT', connection: 'GLOBE', system: 'GEAR' }
@@ -508,9 +510,11 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
     // 18+ (adult lock plan v3): the section is listed only while unlocked; its PIN goes first.
     if (s.id === 'adult') out.push(html`<${AdultPinCard} toast=${toast} Card=${SettingCard} />`, html`<${AdultNightCard} toast=${toast} Card=${SettingCard} cluster=${cluster} />`)
     for (const r of s.rows) {
+      // Switched off for now (the Kinect is off): greyed, can't be changed, why in plain text (CH3).
+      const offWrap = (v) => r.off_why ? html`<div class="offrow"><div class="offrow-body" aria-disabled="true" inert>${v}</div><p class="small">${r.off_why}</p></div>` : v
       if (r.kind === 'tool') {
         if (excludeKeys.includes(r.id)) continue
-        out.push(toolRow(tools.find(x => x.id === r.id) || r))
+        out.push(offWrap(toolRow(tools.find(x => x.id === r.id) || r)))
         if (CALIBRATION[s.id]) out.push(html`<${CalibrationCard} scene=${CALIBRATION[s.id]} toast=${toast} />`)
         continue
       }
@@ -520,10 +524,10 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
       if (d.key === 'wall') continue   // the number is identity, not placement: edit it in Room Setup, not here
       if (d.key === 'ntp_host') { out.push(html`<${NtpCard} d=${d} walls=${walls} onSet=${setShared} />`); continue }
       if (d.scope === 'inherit') {
-        out.push(html`<${InheritCard} d=${d} unit=${unit} wallName=${wallName} setAt=${setAt} icon=${UI[d.key]?.icon || 'GEAR'} />`)
+        out.push(offWrap(html`<${InheritCard} d=${d} unit=${unit} wallName=${wallName} setAt=${setAt} icon=${UI[d.key]?.icon || 'GEAR'} />`))
         continue
       }
-      out.push(card(d, d.scope === 'cluster' ? setShared : setUnit))
+      out.push(offWrap(card(d, d.scope === 'cluster' ? setShared : setUnit)))
     }
     // Auto keystone is the Keystone card's own switch; the card follows its rows.
     if (s.id === 'position' && sel?.keystone) {
@@ -545,6 +549,7 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
     ${!only && html`<label class="searchfield"><span class="sr-only">${t('ux_tools_search')}</span><input type="search" placeholder=${t('ux_tools_search')} value=${find} onInput=${e => setFind(e.target.value)} /></label>`}
     ${!own ? html`<p class="muted">${t('ux_loading')}</p>` : tree.map(c => html`
       ${!only && html`<${Sec} icon=${CAT_ICON[c.id] || 'GEAR'} title=${c.label} />`}
+      ${c.note && html`<p class="muted camnote" role="note">${c.note}</p>`}
       ${c.sections.filter(s => !find || (c.label + ' ' + s.label + ' ' + s.rows.map(r => { const d = defFor(r); return d ? uiTitle(d) : r.title || r.id }).join(' ')).toLocaleLowerCase().includes(find.toLocaleLowerCase())).map(s => html`
         <details class="settingsgroup" open=${!!only || !!find} key=${s.id}>
           <summary>${s.id === 'members' ? t('setup_rooms') : embedded && s.id === 'identity' ? t('setup_startup') : s.label}<span class="muted">${s.id === 'members' ? '' : s.rows.length || ''}</span></summary>

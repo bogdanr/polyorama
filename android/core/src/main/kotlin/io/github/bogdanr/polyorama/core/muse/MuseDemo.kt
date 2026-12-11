@@ -14,6 +14,13 @@ import kotlin.random.Random
  * The story it tells, in a 40 s loop: eyes open (some alpha, beta), eyes closed from 15 s to 30 s
  * (alpha grows), a blink every few seconds while the eyes are open, a jaw clench at 34 s, a nod at
  * 8 s and a slow head sway; the heart at ~64 bpm, a little faster while the eyes are open.
+ *
+ * For the Muse lab's mind reader (ML2), [erp] adds a small bump ([ERP_UV] on the four electrodes,
+ * [ERP_DELAY_S] after the time given): what a counted symbol should evoke, so the whole chain (frame
+ * times, sample clock, epochs, the guess) can be checked without a person. Its Eyes and Face parts
+ * get the same: [gaze] moves the eyes (the forehead pair swings apart, [GAZE_UV] between them) and
+ * [face] makes the asked face (muscle on the forehead or the ears, or a blink), so the wall's glance,
+ * brows and clench detectors are tried in the lab too.
  */
 class MuseDemo(seed: Int = 1) {
     private val rnd = Random(seed)
@@ -27,6 +34,18 @@ class MuseDemo(seed: Int = 1) {
     private var beatPhase = 0.0
     private var lastTel = -10.0
     private val uv = Array(5) { DoubleArray(MuseProtocol.EEG_PER_PACKET) }
+    private val erps = ArrayDeque<Double>()
+    private val gazes = ArrayDeque<Pair<Double, Int>>()
+    private val faces = ArrayDeque<Pair<Double, String>>()
+
+    /** A target shown at [atS] seconds (this demo's clock): a bump [ERP_DELAY_S] later. */
+    fun erp(atS: Double) = synchronized(erps) { erps.addLast(atS) }
+
+    /** A dot moved at [atS] to [side] (-1 left, 0 centre, 1 right): the eyes follow [REACT_S] later. */
+    fun gaze(atS: Double, side: Int) = synchronized(gazes) { gazes.addLast(atS + REACT_S to side.coerceIn(-1, 1)); while (gazes.size > 8) gazes.removeFirst() }
+
+    /** "Now" at [atS] for a face (brows, frown, clench, blink): made [REACT_S] later. */
+    fun face(atS: Double, gesture: String) = synchronized(faces) { faces.addLast(atS + REACT_S to gesture); while (faces.size > 8) faces.removeFirst() }
 
     /** Packets due up to [nowS] seconds since start, in order, to [out] (characteristic, bytes). */
     fun until(nowS: Double, out: (String, ByteArray) -> Unit) {
@@ -48,9 +67,10 @@ class MuseDemo(seed: Int = 1) {
                 // a beat is a dip in the reflected light that comes back slowly
                 v[k] = (400_000 - 2500 * exp(-beatPhase * 7) + 600 * sin(2 * PI * 0.2 * t) + rnd.nextDouble(-40.0, 40.0)).roundToInt()
             }
-            out(MuseProtocol.PPG[0], ppgPacket(seqPpg, IntArray(6) { 20_000 }))
-            out(MuseProtocol.PPG[1], ppgPacket(seqPpg, v))
-            out(MuseProtocol.PPG[2], ppgPacket(seqPpg, IntArray(6) { v[it] / 2 }))
+            // in the band's order: red (its pulse 0.7 x infrared's, relative), infrared, ambient
+            out(MuseProtocol.PPG[MuseOptics.RED], ppgPacket(seqPpg, IntArray(6) { (2500 + (v[it] - 2500) * 0.9 * 0.7 + 400_000 * 0.9 * 0.3).roundToInt() }))
+            out(MuseProtocol.PPG[MuseOptics.IR], ppgPacket(seqPpg, v))
+            out(MuseProtocol.PPG[MuseOptics.AMBIENT], ppgPacket(seqPpg, IntArray(6) { 2500 }))
             seqPpg = (seqPpg + 1) and 0xFFFF
             tPpg += MuseProtocol.PPG_PER_PACKET.toDouble() / MuseProtocol.PPG_HZ
         }
@@ -104,12 +124,55 @@ class MuseDemo(seed: Int = 1) {
         }
         // a jaw clench on the ear electrodes
         if ((c == 0 || c == 3) && l in 34.0..35.2) v += rnd.nextDouble(-90.0, 90.0)
+        if (c < 4) v += erpAt(t)
+        if (c == 1) v += gazeAt(t) else if (c == 2) v -= gazeAt(t)
+        if (c < 4) v += faceAt(c, t)
         if (c == 4) v *= 0.4
         return v
     }
 
+    private fun erpAt(t: Double): Double = synchronized(erps) {
+        while (erps.isNotEmpty() && erps.first() + ERP_DELAY_S + 4 * ERP_SD_S < t) erps.removeFirst()
+        var v = 0.0
+        for (a in erps) { val d = (t - a - ERP_DELAY_S) / ERP_SD_S; if (d > -4 && d < 4) v += ERP_UV * exp(-d * d / 2) }
+        v
+    }
+
+    /** Half the forehead pair's swing for where the eyes are now (AF7 up and AF8 down looking right). */
+    private fun gazeAt(t: Double): Double = synchronized(gazes) {
+        var prev = 0; var cur = 0; var at = -1.0
+        for ((s, side) in gazes) if (s <= t) { prev = cur; cur = side; at = s }
+        if (at < 0) return 0.0
+        val u = ((t - at) / SACCADE_S).coerceIn(0.0, 1.0)
+        (prev + (cur - prev) * u) * GAZE_UV / 2
+    }
+
+    private fun faceAt(c: Int, t: Double): Double = synchronized(faces) {
+        var v = 0.0
+        for ((s, g) in faces) {
+            val d = t - s
+            if (d < 0 || d > FACE_S) continue
+            val forehead = c == 1 || c == 2
+            v += when (g) {
+                "brows" -> if (forehead) rnd.nextDouble(-45.0, 45.0) else 0.0
+                "frown" -> if (forehead) rnd.nextDouble(-25.0, 25.0) else 0.0
+                "clench" -> if (!forehead) rnd.nextDouble(-90.0, 90.0) else 0.0
+                "blink" -> if (d < 0.3) (if (forehead) -25.0 else -120.0) * sin(2 * PI * d / 0.3) else 0.0
+                else -> 0.0
+            }
+        }
+        v
+    }
+
     companion object {
         const val LOOP_S = 40.0
+        const val GAZE_UV = 80.0
+        const val SACCADE_S = 0.05
+        const val REACT_S = 0.25
+        const val FACE_S = 1.2
+        const val ERP_UV = 3.0
+        const val ERP_DELAY_S = 0.3
+        const val ERP_SD_S = 0.06
         fun eegPacket(seq: Int, uv: DoubleArray): ByteArray {
             val p = ByteArray(20)
             p[0] = (seq shr 8).toByte(); p[1] = seq.toByte()

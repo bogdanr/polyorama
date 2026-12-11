@@ -21,6 +21,7 @@ import io.github.bogdanr.polyorama.agent.AgentService
 import io.github.bogdanr.polyorama.agent.launcher.KeyLog
 import io.github.bogdanr.polyorama.agent.launcher.QuickMenuActivity
 import io.github.bogdanr.polyorama.core.remote.Key
+import io.github.bogdanr.polyorama.core.remote.KeyboardKeys
 
 /**
  * The PS button, the PS4 way (Controller Live plan, CL2): press it anywhere, over any app, and
@@ -39,6 +40,10 @@ import io.github.bogdanr.polyorama.core.remote.Key
  * wall picker over the app on every wall (then Left/Right/OK are the room's, as in the menu), so the
  * remote moves to another projector without leaving the app. Home stays room-wide (owner
  * 2026-11-14): every wall leaves its app, as before.
+ *
+ * A computer keyboard (Bluetooth, classic or BLE; keyboard plan KB, owner 2026-12-11) is the room's remote like
+ * the pad: one keyboard on one projector commands the active wall, Esc and Backspace are Back, Enter is OK, 1-9 pick
+ * the wall, and the keys that open Android things over the wall are kept ([KeyboardKeys]).
  *
  * Enabled by the agent itself ([ensureEnabled], it holds WRITE_SECURE_SETTINGS on our units).
  */
@@ -199,21 +204,30 @@ class PadKeys : AccessibilityService() {
         private fun key(ctx: Context, e: KeyEvent): Boolean {
             VOLUME[e.keyCode]?.let { return volume(it, e) }
             val mode = e.keyCode == KeyEvent.KEYCODE_BUTTON_MODE
-            if (!mode && !fromPad(e)) return false
+            // A computer keyboard is the room's remote too (keyboard plan KB2): its own keys first (KB4, KB5).
+            val kb = !mode && fromKeyboard(e)
+            if (kb) keyboard(e)?.let { return it }
+            if (kb && KeyboardKeys.key(e.keyCode) == null) return false   // letters, Space…: this wall's screen or app
+            // Something is typed on this wall (Tastez, a text field of ours): Enter, Esc, arrows and Backspace stay with
+            // the letters, never relayed to the active wall (plan typing-v1).
+            if (kb && oursInFront() && typing()) return false
+            if (!mode && !kb && !fromPad(e)) return false
             val svc = AgentService.instance
             val v = svc?.let { runCatching { it.cluster.view() }.getOrNull() }
             if (svc == null || v == null || v.active < 0 || v.active == svc.cluster.prefs.wall) return mode && ps(ctx, e)
-            if (e.action == KeyEvent.ACTION_DOWN) svc.lamp.touch("pad")
+            if (e.action == KeyEvent.ACTION_DOWN) svc.lamp.touch(if (kb) "keyboard" else "pad")
             val k = when {
                 mode -> if (e.action == KeyEvent.ACTION_UP && e.downTime != sentUp) { sentUp = e.downTime; Key.HOME } else null
                 e.action != KeyEvent.ACTION_DOWN || (e.downTime == sentDown && e.repeatCount == sentRepeat) -> null
-                else -> PAD_KEYS[e.keyCode]?.also { sentDown = e.downTime; sentRepeat = e.repeatCount }
+                else -> (if (kb) KeyboardKeys.key(e.keyCode) else PAD_KEYS[e.keyCode])?.also { sentDown = e.downTime; sentRepeat = e.repeatCount }
             } ?: return true
             val repeat = if (mode) 0 else e.repeatCount
             val long = e.isLongPress
+            // A keyboard speaks the remote's words in lessons (Back, OK); a pad the DualShock's.
+            val input = if (kb) io.github.bogdanr.polyorama.core.tutorial.Input.REMOTE else io.github.bogdanr.polyorama.core.tutorial.Input.DS4
             relay.execute {
-                val why = try { svc.server?.padKey(k, repeat, long, io.github.bogdanr.polyorama.core.tutorial.Input.DS4) ?: return@execute } catch (ex: Exception) { ex.message }
-                AgentLog.add("pad: ${k.name.lowercase()} for wall ${v.active + 1} not sent: $why")
+                val why = try { svc.server?.padKey(k, repeat, long, input) ?: return@execute } catch (ex: Exception) { ex.message }
+                AgentLog.add("${if (kb) "keyboard" else "pad"}: ${k.name.lowercase()} for wall ${v.active + 1} not sent: $why")
             }
             return true
         }
@@ -242,6 +256,87 @@ class PadKeys : AccessibilityService() {
             KeyEvent.KEYCODE_BUTTON_B to Key.BACK, KeyEvent.KEYCODE_BUTTON_START to Key.MENU,
             KeyEvent.KEYCODE_BUTTON_R1 to Key.NEXT_WALL,
         )
+
+        /**
+         * A computer keyboard, Bluetooth or USB (keyboard plan KB2): external and alphabetic. The projector's own IR
+         * receiver and button (internal) and a pad (not alphabetic) are not; a BT remote with a full keyboard report
+         * would be, and then it acts like a keyboard (the room's remote, from the one projector that hears it).
+         */
+        private fun fromKeyboard(e: KeyEvent): Boolean {
+            if (!e.isFromSource(InputDevice.SOURCE_KEYBOARD) || e.isFromSource(InputDevice.SOURCE_GAMEPAD)) return false
+            val d = InputDevice.getDevice(e.deviceId) ?: return false
+            return !d.isVirtual && d.isExternal && d.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
+        }
+
+        /**
+         * A keyboard's own keys, before the relay (keyboard plan KB4, KB5). True = kept (never reaches Android or the
+         * app), false = goes on, null = not one of them.
+         *  - Keys a remote doesn't have that open something over the wall (calculator, mail, Alt+Tab, Meta+…): kept.
+         *  - 1-9: the wall with that number takes the remote, unless something is being typed.
+         *  - Backspace over an app: Back, unless something is being typed (our screens: [PsWindow] makes it Back).
+         */
+        private fun keyboard(e: KeyEvent): Boolean? {
+            val down = e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0
+            if (KeyboardKeys.swallowed(e.keyCode, e.metaState)) {
+                if (down) KeyLog.note(System.currentTimeMillis(), "keyboard ${KeyEvent.keyCodeToString(e.keyCode)} kept from Android")
+                return true
+            }
+            KeyboardKeys.wall(e.keyCode, e.metaState)?.let { n ->
+                if (typing()) return null
+                if (down) pickWall(n)
+                return true
+            }
+            if (e.keyCode == KeyEvent.KEYCODE_DEL && !oursInFront()) {
+                val svc = AgentService.instance
+                val v = svc?.let { runCatching { it.cluster.view() }.getOrNull() }
+                val here = v == null || v.active < 0 || v.active == svc.cluster.prefs.wall
+                if (!here || typing()) return null   // another wall: relayed as Back; typing: the app's
+                if (e.action == KeyEvent.ACTION_UP && !e.isCanceled) service?.performGlobalAction(GLOBAL_ACTION_BACK)
+                return true
+            }
+            return null
+        }
+
+        /** Something is being typed: a text field of ours has the focus, our PIN pad is open, or the app's input focus is editable. */
+        private fun typing(): Boolean {
+            if (digitsTaken) return true
+            val front = synchronized(ours) { ours.firstOrNull() }
+            if (front != null) return front.currentFocus?.onCheckIsTextEditor() == true
+            return try {
+                service?.rootInActiveWindow?.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)?.isEditable == true
+            } catch (_: Exception) { false }
+        }
+
+        /** Set while a screen of ours takes digits itself (the PIN pad): 1-9 type, they don't pick a wall. */
+        @Volatile var digitsTaken = false
+
+        /** Keyboard 1-9 (KB4): wall [n] (0-based) takes the remote and shows its number, as the pad's wall arrows do. */
+        private fun pickWall(n: Int) {
+            val svc = AgentService.instance ?: return
+            relay.execute {
+                try {
+                    val v = svc.cluster.view()
+                    if (n !in v.live) { KeyLog.note(System.currentTimeMillis(), "keyboard ${n + 1}: no such wall awake"); return@execute }
+                    svc.lamp.touch("keyboard")
+                    KeyLog.note(System.currentTimeMillis(), "keyboard ${n + 1}: wall ${n + 1} takes the remote")
+                    svc.cluster.quietTarget(n)
+                    if (svc.server?.onWall(n, "/api/midi/remote?arrived=1") == null && n == svc.cluster.prefs.wall)
+                        io.github.bogdanr.polyorama.agent.midi.PadRemote.arrived(svc)
+                } catch (ex: Exception) {
+                    AgentLog.add("keyboard: wall ${n + 1}: ${ex.message}")
+                }
+            }
+        }
+
+        /**
+         * A keyboard key as the remote key our screens were written for (KB3): Esc and Backspace = Back, Enter = OK,
+         * except while a text field has the focus (the Wi-Fi password). The event is otherwise the same.
+         */
+        private fun forScreens(a: Activity, e: KeyEvent): KeyEvent {
+            val code = KeyboardKeys.forScreens(e.keyCode) ?: return e
+            if (!fromKeyboard(e) || a.currentFocus?.onCheckIsTextEditor() == true) return e
+            return KeyEvent(e.downTime, e.eventTime, e.action, code, e.repeatCount, e.metaState, e.deviceId, e.scanCode, e.flags, e.source)
+        }
 
         /** The DS4's D-pad is a hat: Android makes it D-pad keys in the screen in front, from the pad's device. */
         private fun fromPad(e: KeyEvent): Boolean {
@@ -326,7 +421,7 @@ class PadKeys : AccessibilityService() {
 
         private class PsWindow(private val a: Activity, private val inner: Window.Callback) : Window.Callback by inner {
             override fun dispatchKeyEvent(e: KeyEvent): Boolean =
-                (!passThrough && key(a, e)) || inner.dispatchKeyEvent(e)
+                (!passThrough && key(a, e)) || inner.dispatchKeyEvent(forScreens(a, e))
         }
 
         private const val REFUSED_MAX = 5

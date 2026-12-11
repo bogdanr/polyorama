@@ -117,11 +117,14 @@ class NavTest {
         val back = press(s, Key.LEFT).state
         assertEquals(calm to 7, back.page to back.focusOn(calm))
         assertFalse(press(home, Key.LEFT).changed) // the very first item: nothing before it
-        // Discover's last item (Muse Live, after Sun, Moon, Archaeology, Anaglyph, Prism, the entity) goes on into Learn (maths), then Create, Play (Pong, Stick Fight, Light painting), Play's into Party, Party's into Apps; Apps' last item (System) stops.
-        val lastDiscover = UiState(page = discover, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[discover] = 6 }, menu = true).sanitized(layout)
+        // Discover's last item (the Muse lab, after Sun, Moon, Archaeology, Anaglyph, Prism, the entity, Muse Live) goes on into Learn (maths, Tastez), then Create, Play (Pong, Stick Fight, Light painting), Play's into Party, Party's into Apps; Apps' last item (System) stops.
+        val lastDiscover = UiState(page = discover, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[discover] = 7 }, menu = true).sanitized(layout)
         val maths = press(lastDiscover, Key.RIGHT).state
         assertEquals(learn to 0, maths.let { it.page to it.focusOn(learn) })
-        val instrument = press(maths, Key.RIGHT).state
+        // Tastez (plan typing-v1) after the maths, once released (this layout hides nothing)
+        val typing = press(maths, Key.RIGHT).state
+        assertEquals(learn to 1, typing.let { it.page to it.focusOn(learn) })
+        val instrument = press(typing, Key.RIGHT).state
         assertEquals(create to 0, instrument.let { it.page to it.focusOn(create) })
         // Create now holds two: the Instrument, then VMS-1 (plan VMS-1 v1), which goes on into Play
         val vms = press(instrument, Key.RIGHT).state
@@ -414,7 +417,7 @@ class NavTest {
 class CatalogTest {
     @Test
     fun everyFaceIsAKnownSceneOrTheAmbientField() {
-        for (f in Catalog.faces) assertTrue(f.id == Catalog.INSTRUMENT || f.id == Catalog.AMBIENT || f.id == Catalog.MUSIC || f.id == Catalog.PONG || f.id == Catalog.FIGHT || f.id == Catalog.MUSE || f.id == Catalog.RELAX || f.id == Catalog.PAINT || f.id == Catalog.ENTITY || f.id == Catalog.LEARN || Scenes.byId(f.id) != null, f.id)
+        for (f in Catalog.faces) assertTrue(f.id == Catalog.INSTRUMENT || f.id == Catalog.AMBIENT || f.id == Catalog.MUSIC || f.id == Catalog.PONG || f.id == Catalog.FIGHT || f.id == Catalog.MUSE || f.id == Catalog.RELAX || f.id == Catalog.MUSE_LAB || f.id == Catalog.PAINT || f.id == Catalog.ENTITY || f.id == Catalog.LEARN || f.id == Catalog.TYPING || Scenes.byId(f.id) != null, f.id)
         assertEquals(Catalog.faces.size, Catalog.faces.map { it.id }.distinct().size)
     }
 
@@ -451,7 +454,11 @@ class CatalogTest {
     fun learnIsItsOwnSectionAfterDiscover() {
         // Owner 2026-12-09: the children's lessons in the menu, a section of their own that will grow.
         assertEquals(Mood.DISCOVER.ordinal + 1, Mood.LEARN.ordinal)
-        assertEquals(listOf(Catalog.LEARN), Catalog.rows(floor = false, apps = emptyList())[Mood.LEARN.ordinal])
+        assertEquals(listOf(Catalog.LEARN, Catalog.TYPING), Catalog.rows(floor = false, apps = emptyList())[Mood.LEARN.ordinal])
+        // Tastez (plan typing-v1) stays out of the menu until its pack is released
+        assertEquals(listOf(Catalog.LEARN), Catalog.rows(floor = false, apps = emptyList(), hide = setOf(Catalog.TYPING))[Mood.LEARN.ordinal])
+        assertTrue(Catalog.TYPING !in Catalog.off(kinect = false))
+        assertTrue(Catalog.bootItem(Catalog.TYPING, 20, 20, floor = false, kinect = true) != Catalog.TYPING)
         // the remote answers too, so it is never greyed out without a camera
         assertTrue(Catalog.LEARN !in Catalog.off(kinect = false))
         // a lesson never starts by itself at power-on

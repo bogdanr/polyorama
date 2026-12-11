@@ -249,6 +249,9 @@ class MuseEeg(val rate: Int = MuseProtocol.EEG_HZ) {
 
     val clenching get() = clenchOn
 
+    /** Seconds since the last blink (∞ before the first). */
+    val sinceBlinkS get() = if (lastBlinkAt < 0) Double.POSITIVE_INFINITY else (samples - lastBlinkAt).toDouble() / rate
+
     private fun bandsUpdated() {
         bandsN++
         val tp = listOf(ch[0], ch[3]).filter { it.fit != Fit.OFF }

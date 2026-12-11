@@ -47,6 +47,41 @@ export function KinectView({ unit, kind, fps, overlay }) {
   </div>`
 }
 
+/**
+ * The built-in camera's live view (camera-aware CH6): /api/camera/frame.jpg, one at a time, paused while the
+ * page is hidden. 409 = the camera is measuring (auto align, focus): said in place, tried again.
+ */
+export function BuiltInView({ unit }) {
+  const [src, setSrc] = useState('')
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    let stop = false, last = ''
+    ;(async () => {
+      while (!stop) {
+        if (document.hidden) { await sleep(1000); continue }
+        try {
+          const r = await fetch(on(unit, '/api/camera/frame.jpg') + '?' + q({ q: 70 }),
+            { headers: session ? { Authorization: 'Bearer ' + session } : {} })
+          if (r.status === 401) { onUnauthorized(); return }
+          if (!r.ok) { const j = await r.json().catch(() => null); setErr(r.status === 409 ? t('cam_builtin_busy') : j?.error || `${r.status}`); await sleep(2500); continue }
+          const u = URL.createObjectURL(await r.blob())
+          if (stop) { URL.revokeObjectURL(u); break }
+          setSrc(u); setErr('')
+          if (last) URL.revokeObjectURL(last)
+          last = u
+        } catch (e) { setErr(e.message); await sleep(2500); continue }
+        await sleep(150)
+      }
+    })()
+    return () => { stop = true; if (last) URL.revokeObjectURL(last); setSrc('') }
+  }, [unit])
+  return html`<div class="kview">
+    ${src ? html`<img src=${src} alt=${t('cam_builtin_title')} />` : html`<div class="kwait">${err || t('kinect_waiting')}</div>`}
+    ${src && html`<span class="kbadge"><i />${t('kinect_live')}</span>`}
+    ${src && err && html`<div class="kerr">${err}</div>`}
+  </div>`
+}
+
 /** Polls a JSON endpoint every [ms] while the page is visible (null on errors). */
 export function usePoll(url, ms, enabled = true) {
   const [v, setV] = useState(null)
@@ -473,6 +508,8 @@ export function KinectMerged({ units, kinects, walls, toast }) {
 export function Kinect({ cluster, kinects, toast }) {
   const walls = (cluster?.walls || []).slice().sort((a, b) => (a.wall ?? 99) - (b.wall ?? 99))
   const units = walls.map(w => w.unit_id).filter(u => kinectShown(kinects[u]))
+  // Built-in cameras (CH6): every projector that reports one, from its member entry.
+  const builtIn = walls.filter(w => (w.cams || []).includes('projector'))
   return html`
     <div class="top"><h1>${t('web_pg_sensors')}</h1></div>
     <p class="muted">${t('kinect_hint')}</p>
@@ -482,5 +519,8 @@ export function Kinect({ cluster, kinects, toast }) {
       : html`<div class="grid setgrid">
           <${KinectMerged} units=${units} kinects=${kinects} walls=${walls} toast=${toast} />
           ${units.map(u => html`<${KinectCard} key=${u} unit=${u} k=${kinects[u]}
-          wall=${walls.find(w => w.unit_id === u)} toast=${toast} />`)}</div>`}`
+          wall=${walls.find(w => w.unit_id === u)} toast=${toast} />`)}</div>`}
+    ${builtIn.length > 0 && html`<h2>${t('cam_builtin_title')}</h2><p class="muted">${t('cam_builtin_hint')}</p>
+      <div class="grid setgrid">${builtIn.map(w => html`<section class="card" key=${w.unit_id} style=${`--accent:${accentVar(w.wall ?? 0)}`}>
+        <h3>${w.name}</h3><${BuiltInView} unit=${w.unit_id} /></section>`)}</div>`}`
 }

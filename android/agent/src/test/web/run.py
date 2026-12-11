@@ -727,7 +727,7 @@ def connections_tests(c, base, shots=None):
     c.wait_for("document.querySelectorAll('.connrow.device').length === 4", 10)
 
     c.eval("document.querySelector('.adddevice').click()")
-    check('Add a device is the guided flow', c.wait_for("document.querySelectorAll('[role=dialog] .btsteps li').length === 4 && document.querySelectorAll('[role=dialog] .btkinds .tile').length === 4", 5))
+    check('Add a device is the guided flow', c.wait_for("document.querySelectorAll('[role=dialog] .btsteps li').length === 4 && document.querySelectorAll('[role=dialog] .btkinds .tile').length === 5", 5))
     close()
     check('no all-caps text', c.eval("[...document.querySelectorAll('.connpage *')].every(e => getComputedStyle(e).textTransform !== 'uppercase')"),
           c.eval("[...document.querySelectorAll('.connpage *')].filter(e => getComputedStyle(e).textTransform === 'uppercase').map(e => e.tagName + '.' + e.className + ':' + e.textContent.slice(0, 30)).slice(0, 6)"))
@@ -893,7 +893,11 @@ def midilive_tests(c, base, shots=None):
     check('an SMC-PAD\'s sheet has Pad lights, on', c.eval(f"{lights_sw}?.getAttribute('aria-checked')") == 'true'
           and c.eval("document.querySelector('#mlpadlights')?.textContent") == 'Pad lights')
     c.eval(f"{lights_sw}.click()")
-    check('turning the lights off is the projector\'s setting', c.wait_for(f"{lights_sw}.getAttribute('aria-checked') === 'false'", 4)
+    # The switch turns before its POST lands: wait for the POST too (failed under the parallel suite, 2026-12-11).
+    flipped = c.wait_for(f"{lights_sw}.getAttribute('aria-checked') === 'false'", 4)
+    t0 = time.time()
+    while not (posted('/api/settings', pad_lights='false') and mockunit.Unit.midi['pad_lights'] is False) and time.time() - t0 < 4: c.pump(.1)
+    check('turning the lights off is the projector\'s setting', flipped
           and bool(posted('/api/settings', pad_lights='false')) and mockunit.Unit.midi['pad_lights'] is False)
     check('no Play sounds: Live view instead', c.eval("!document.querySelector('[role=dialog] .testdevice') && !!document.querySelector('[role=dialog] .liveview')"))
     c.eval("document.querySelector('[role=dialog] .liveview').click()")
@@ -1372,6 +1376,72 @@ def help_tests(c, base, shots=None):
     return fails
 
 
+def learn_tests(c, base, shots=None):
+    """Învățăm's parent page (learn-v2): the children; what the children get (the voice, reading, word problems, typing:
+    each in test until the parent releases it); the adult test profile on a child's form; Tastez per child and guest
+    (plan typing-v1). Looking posts nothing."""
+    fails = 0
+
+    def check(name, ok, detail=''):
+        nonlocal fails
+        print(('ok  ' if ok else 'FAIL') + ' LEARN   ' + name + (' — ' + str(detail) if detail else ''))
+        fails += not ok
+
+    def posted(path):
+        return [(r[0], r[1]) for r in mockunit.Unit.requests if r[0].split('?')[0].endswith(path)]
+
+    def sent(r, key):
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(r[0]).query)
+        return str((r[1] or {}).get(key, (q.get(key) or [None])[0]))
+    buttons = lambda rx: f"[...document.querySelectorAll('button')].filter(b => /{rx}/.test(b.textContent))"
+    RELEASE, BACK = 'Release to the children|Lansează pentru copii', 'Back to test|Înapoi în test'
+
+    for (w, h, tag) in ((1440, 900, 'desktop'), (390, 844, 'phone')):
+        mockunit.Unit.state.pop('/api/learn', None); mockunit.Unit.requests.clear()
+        c.open(base + '/#/library/learn', w, h)
+        check(f'{tag}: the child and four packs in test', c.wait_for(f"!!document.body && document.body.textContent.includes('Ana') && {buttons(RELEASE)}.length === 4", 10),
+              c.eval(f"{buttons(RELEASE)}.length"))
+        check(f'{tag}: nothing was posted by looking', not posted('/api/learn/release'))
+        c.eval(f"{buttons(RELEASE)}[0].click()")
+        check(f'{tag}: Release turns into Back to test', c.wait_for(f"{buttons(BACK)}.length === 1 && {buttons(RELEASE)}.length === 3", 5))
+        rel = posted('/api/learn/release')
+        check(f'{tag}: ... posting the voice pack, released', len(rel) == 1 and sent(rel[0], 'pack') == 'voice' and sent(rel[0], 'state') == 'released', rel)
+        check(f'{tag}: no sideways scroll', c.eval("document.documentElement.scrollWidth <= innerWidth"))
+        # Tastez (plan typing-v1): the child's keys and the guest, each with Open on the wall.
+        OPEN_T = 'Open Tastez on the wall|Deschide Tastez pe perete'
+        check(f'{tag}: the child\'s typing and the guest', c.wait_for(f"document.body.textContent.includes('Mara') && {buttons(OPEN_T)}.length === 2", 5)
+              and c.eval("/9 (of|din) 31/.test(document.body.textContent)"), c.eval(f"{buttons(OPEN_T)}.length"))
+        c.eval(f"{buttons(OPEN_T)}[1].click()")
+        t0 = time.time()
+        while not posted('/api/learn/typing/open') and time.time() - t0 < 4: time.sleep(0.1)
+        to = posted('/api/learn/typing/open')
+        check(f'{tag}: ... the guest\'s opens Tastez for them', len(to) == 1 and sent(to[0], 'who') == 'gst1abcd' and sent(to[0], 'game') == 'None', to)
+        mockunit.Unit.requests.clear()
+        if shots: c.shot(os.path.join(shots, f'learn-{tag}.png'))
+        # The adult test profile: a box on the child's form, a badge on the card.
+        c.eval(f"{buttons('^(Change|Modifică)$')}[0].click()")
+        check(f'{tag}: the form has the test profile box', c.wait_for("!!document.querySelector('form input[type=checkbox]')", 5))
+        c.eval("document.querySelector('form input[type=checkbox]').click()")
+        c.eval("document.querySelector('form button.primary').click()")
+        check(f'{tag}: saved as a test profile', c.wait_for("!!document.body && /Test profile|Profil de test/.test(document.body.textContent)", 5)
+              and any(sent(r, 'preview') == '1' for r in posted('/api/learn/child')), posted('/api/learn/child'))
+        # A test profile's lessons are buttons: one opens a round of it on the wall at once.
+        c.wait_for("!!document.querySelector('.card button.pill')", 5)
+        c.eval("document.querySelector('.card button.pill').click()")
+        t0 = time.time()
+        while not posted('/api/learn/open') and time.time() - t0 < 4: time.sleep(0.1)
+        op = posted('/api/learn/open')
+        check(f'{tag}: a test profile\'s lesson opens a round of it on the wall', len(op) == 1 and sent(op[0], 'skill') == 'add20'
+              and sent(op[0], 'child') == 'kid1abcd', op)
+        # ... and its Tastez games too (the race straight away).
+        c.eval(f"{buttons('^(Ghost race|Cursa cu fantoma)$')}[0].click()")
+        t0 = time.time()
+        while not posted('/api/learn/typing/open') and time.time() - t0 < 4: time.sleep(0.1)
+        to = posted('/api/learn/typing/open')
+        check(f'{tag}: a test profile tries a Tastez game on the wall', len(to) == 1 and sent(to[0], 'game') == 'race' and sent(to[0], 'who') == 'kid1abcd', to)
+    return fails
+
+
 LEGACY_ROUTES = (('#room', '#/room/setup?view=pictures'), ('#/room/check', '#/room/setup?tab=results&view=physical'), ('#members', '#/room/setup?view=pictures'), ('#kinect', '#/room/sensors'), ('', '#/home/overview'))
 SIZES = {'desktop': (1280, 800, False), 'phone': (390, 844, True)}
 
@@ -1420,6 +1490,7 @@ PARTS = {
     'connections': lambda c, base, shots, port: connections_tests(c, base, shots),
     'midilive': lambda c, base, shots, port: midilive_tests(c, base, shots),
     'help': lambda c, base, shots, port: help_tests(c, base, shots),
+    'learn': lambda c, base, shots, port: learn_tests(c, base, shots),
     'media': lambda c, base, shots, port: media_tests(c, base, shots),
     'setup': lambda c, base, shots, port: setup_tests(c, base, shots),
     'legacy': lambda c, base, shots, port: legacy_tests(c, base),

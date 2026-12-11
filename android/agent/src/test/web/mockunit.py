@@ -43,7 +43,12 @@ FIX = {
                                  'today': {'minutes': 6, 'rounds': 2, 'points': 13}, 'next': ['add20', 'line20'],
                                  'skills': [{'id': 'add20', 'title': 'Adunări peste 10', 'format': 'pick', 'state': 'learning', 'answers': 24, 'right': 19, 'recent': 0.8},
                                             {'id': 'line20', 'title': 'Drumul până la 20', 'format': 'walk', 'state': 'new', 'answers': 0, 'right': 0, 'recent': None}],
-                                 'days': [{'day': '2026-11-%02d' % d, 'minutes': d % 4 * 5, 'rounds': d % 3, 'answers': 8, 'right': 6} for d in range(1, 15)]}],
+                                 'days': [{'day': '2026-11-%02d' % d, 'minutes': d % 4 * 5, 'rounds': d % 3, 'answers': 8, 'right': 6} for d in range(1, 15)],
+                                 'typing': None}],
+                   # Tastez (plan typing-v1): a guest who typed their name on a wall
+                   'guests': [{'id': 'gst1abcd', 'name': 'Mara', 'accent': 2, 'since': 1765400000000, 'last': 1765450000000, 'typing': None}],
+                   'packs': [{'id': 'voice', 'state': 'preview'}, {'id': 'read', 'state': 'preview'}, {'id': 'problems', 'state': 'preview'}, {'id': 'typing', 'state': 'preview'}],
+                   'voice': {'kept': 12, 'kept_kb': 900, 'spoken': 3, 'fono': None, 'last_error': None},
                    'wall': {'open': False, 'child': None, 'screen': ''},
                    'accents': ['#3FD8E8', '#FFB54A', '#FF5CA8', '#A6E86B', '#A88BFF', '#5A9BFF']},
     '/api/light': {'on': True, 'brightness': 200, 'rgb': 0xFFB54A, 'mask': 'rays', 'fade_ms': 1200, 'transition': 'fade', 'content': '',
@@ -300,6 +305,18 @@ SOUND = {
     ],
 }
 FIX['/api/audio/room'] = SOUND
+
+
+
+def _typing(known, placed):
+    keys = 'fjdksla' + 'eirntucoăpmșgvbzțîhâxywq'
+    return {'known': known, 'of': len(keys), 'placed': placed, 'runs': 14, 'target_cpm': 40 if not placed else 150, 'next': 'meteor',
+            'keys': [{'key': k, 'state': 'owned' if i < known - 3 else 'learning' if i < known else 'new', 'presses': 30 if i < known else 0,
+                      'accuracy': (0.97 - (i % 4) * 0.03) if i < known else None, 'ms': 900 if i < known else None} for i, k in enumerate(keys)],
+            'days': [{'day': '2026-11-%02d' % d, 'runs': d % 3, 'chars': 120, 'best_cpm': d * 3 % 50, 'accuracy': 0.94} for d in range(1, 15)],
+            'best_cpm': 48, 'races': []}
+FIX['/api/learn']['children'][0]['typing'] = _typing(9, False)
+FIX['/api/learn']['guests'][0]['typing'] = _typing(22, True)
 
 
 class Unit(http.server.BaseHTTPRequestHandler):
@@ -643,6 +660,18 @@ class Unit(http.server.BaseHTTPRequestHandler):
             return self._json(room)
         if p in ('/api/audio/test', '/api/audio/fx'):
             return self._json({'ok': True, 'units': {'u1': '1'}})
+        if p in ('/api/learn/release', '/api/learn/child'):
+            # Învățăm v2: a pack released (or taken back), a child's profile changed: the page gets the overview back.
+            params = dict({k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}, **{k: str(v) for k, v in body.items()})
+            learn = json.loads(json.dumps(self.state.get('/api/learn') or FIX['/api/learn']))
+            if p == '/api/learn/release':
+                for pk in learn['packs']:
+                    if pk['id'] == params.get('pack'): pk['state'] = params.get('state', pk['state'])
+            else:
+                for ch in learn['children']:
+                    if ch['id'] == params.get('id'): ch['preview'] = params.get('preview') == '1'
+            self.state['/api/learn'] = learn
+            return self._json(learn)
         if p == '/api/presets':
             self.state['/api/presets'] = {'presets': body.get('presets', [])}
         return self._json({'ok': True})

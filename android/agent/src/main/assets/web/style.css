@@ -1097,6 +1097,10 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 .settingsgroup[open] summary::after { content:'−'; }
 .settingsgroup summary .muted { font-size:12px; font-weight:400; }
 .settingsgroup .sechint { margin:-6px 0 14px; max-width:68ch; font-size:14px; line-height:1.45; color:var(--dim); }
+/* Camera-aware settings (CH3): a row switched off for now, and the line where a projector's missing camera rows would be. */
+.offrow-body { opacity:.4; pointer-events:none; }
+.offrow > p { margin:6px 2px 0; }
+.camnote { margin:4px 0 14px; max-width:68ch; font-size:15px; line-height:1.45; color:var(--text, inherit); }
 .calcard { grid-column:1 / -1; display:flex; flex-direction:column; gap:10px; padding:14px 16px; border:1px solid var(--line); border-radius:12px; }
 .calcard .calpages { display:flex; flex-wrap:wrap; gap:8px; }
 .calcard > .btn { align-self:flex-start; }
@@ -1186,6 +1190,7 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 .btname { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
 .btname b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .btprob { color: var(--warn); font-size: 14px; margin: 4px 0; }
+.btcode { font-size: 22px; font-weight: 600; letter-spacing: 0.08em; margin: 8px 0; font-variant-numeric: tabular-nums; }
 .btnone { padding: 10px 0; }
 .btsteps { display: flex; gap: 8px; list-style: none; padding: 0; margin: 0 0 18px; counter-reset: s; flex-wrap: wrap; }
 .btsteps li { counter-increment: s; color: var(--dim); font-size: 13px; display: flex; align-items: center; gap: 6px; }

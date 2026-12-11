@@ -113,6 +113,15 @@ function draw(cv, buf, now) {
   const bw = g.measureText(bpm).width
   g.font = '300 14px sans-serif'; g.fillStyle = dim
   g.fillText(t('muse_bpm'), hx + 40 + bw, hy + 14)
+  // breathing, the pulse against the start, the oxygen's direction (Muse lab plan MS5; never a %)
+  if (s.ppg_live) {
+    const br = s.breath?.rate != null ? t('muse_breath', Math.round(s.breath.rate)) : t('muse_breath_finding')
+    const o = s.heart?.oxygen_trend
+    const ox = t(o == null ? 'muse_oxygen_learning' : o > 0.06 ? 'muse_oxygen_up' : o < -0.06 ? 'muse_oxygen_down' : 'muse_oxygen_steady')
+    const pr = s.heart?.pulse_rel != null ? t('muse_pulse_rel', Math.round(s.heart.pulse_rel * 100)) + '  ·  ' : ''
+    g.fillText(br, hx - 20, hy - 46)
+    g.fillText(pr + ox, hx - 20, hy - 28)
+  }
   // pulse wave
   const px = narrow ? W * 0.5 : W * 0.66, py = hy + 30, pw = W - px - 8, ph = 30
   let lo = Infinity, hi = -Infinity

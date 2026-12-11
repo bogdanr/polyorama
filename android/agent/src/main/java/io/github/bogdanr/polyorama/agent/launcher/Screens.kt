@@ -35,7 +35,24 @@ class SettingsActivity : Activity() {
     private lateinit var prefs: LauncherPrefs
     private lateinit var view: ListView
 
-    private class Row(val cat: String, val label: String, val value: () -> String, val hint: String, val step: (Int) -> Unit)
+    /** [shown]: false = this projector can't do it (no Kinect, no camera: camera-aware plan CH1), the row isn't listed. */
+    private class Row(val cat: String, val label: String, val value: () -> String, val hint: String, val shown: () -> Boolean = { true }, val step: (Int) -> Unit)
+
+    private fun cams(): Set<String> = AgentService.instance?.let { s -> runCatching { s.store.myCams() }.getOrNull() } ?: emptySet()
+    private fun hasKinect() = io.github.bogdanr.polyorama.core.cluster.Cams.KINECT in cams()
+
+    /** Auto align / Auto focus from the wall (CH4): the menu closes so the pattern shows, the result is said in a toast. */
+    private fun cameraRun(what: String, run: (AgentService) -> String?) {
+        val svc = AgentService.instance ?: return
+        val app = applicationContext
+        finish()
+        kotlin.concurrent.thread(name = "menu-$what", isDaemon = true) {
+            val why = runCatching { run(svc) }.getOrElse { it.message ?: it.javaClass.simpleName }
+            if (why != null) android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.widget.Toast.makeText(app, why, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     /** Which category is open: null shows the five categories (settings IA v1). */
     private var cat: String? = null
@@ -76,6 +93,23 @@ class SettingsActivity : Activity() {
                 getString(R.string.set_glasses_red_blue_hint)) { d -> if (d > 0) calibrate(io.github.bogdanr.polyorama.core.stereo.Glasses.SCENE_RED_BLUE) },
             Row(ROOM, getString(R.string.set_glasses_chroma), { getString(R.string.set_do) },
                 getString(R.string.set_glasses_chroma_hint)) { d -> if (d > 0) calibrate(io.github.bogdanr.polyorama.core.stereo.Glasses.SCENE_CHROMA) },
+            // The camera's two runs (CH4, owner 2026-12-10: "phone and wall"): only where they can run.
+            Row(PROJECTORS, getString(R.string.pj_auto_align), { getString(R.string.set_do) }, getString(R.string.set_auto_align_hint),
+                { AgentService.instance?.let { io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.unavailable(it) == null } == true }) { d ->
+                if (d > 0) cameraRun("align") { s -> io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.run(s, true, "wall").let { r ->
+                    Regex("\"error\":\"([^\"]+)\"").find(io.github.bogdanr.polyorama.agent.Json.write(r))?.groupValues?.get(1) } }
+            },
+            Row(PROJECTORS, getString(R.string.set_auto_focus), { getString(R.string.set_do) }, getString(R.string.set_auto_focus_hint),
+                { io.github.bogdanr.polyorama.agent.camkey.FocusRun.unavailable() == null }) { d ->
+                if (d > 0) cameraRun("focus") { s -> io.github.bogdanr.polyorama.agent.camkey.FocusRun.start(s, "wall") }
+            },
+            // After a move: the camera focuses and squares by itself (CH7), a switch; only where it can run.
+            Row(PROJECTORS, getString(R.string.set_cam_after_move), {
+                getString(if (AgentService.instance?.let { io.github.bogdanr.polyorama.agent.camkey.AfterMove.on(it) } == true) R.string.opt_on else R.string.opt_off)
+            }, getString(R.string.note_cam_after_move), { io.github.bogdanr.polyorama.agent.camkey.FocusRun.unavailable() == null }) {
+                val s = AgentService.instance ?: return@Row
+                s.settings.set(mapOf(io.github.bogdanr.polyorama.agent.camkey.AfterMove.KEY to (!io.github.bogdanr.polyorama.agent.camkey.AfterMove.on(s)).toString()), "wall")
+            },
             // Apps (apps plan v2, Phase C): one row opens the picker, where ◀▶ moves between slots.
             Row(PROJECTORS, getString(R.string.set_apps), { getString(R.string.set_apps_value, p.row.size, Tiles.APPS_MAX) },
                 getString(R.string.set_apps_hint)) { d -> if (d > 0) startActivity(Intent(this, AppPickerActivity::class.java)) },
@@ -93,14 +127,14 @@ class SettingsActivity : Activity() {
                 null, "none", "no_probe" -> R.string.kinect_row_none
                 "blocked" -> R.string.kinect_row_blocked
                 else -> R.string.kinect_row_ok
-            }) }, getString(R.string.set_kinect_hint)) { d -> if (d > 0) startActivity(Intent(this, KinectActivity::class.java)) },
+            }) }, getString(R.string.set_kinect_hint), ::hasKinect) { d -> if (d > 0) startActivity(Intent(this, KinectActivity::class.java)) },
             // Kinect -> projector alignment (automatic, projected stripes): OK starts it on the wall.
             Row(CAMERAS, getString(R.string.set_kinect_calib), { val fx = AgentService.instance?.kinectFx; getString(when {
                 fx?.cal == null -> R.string.kinect_calib_row_none
                 fx.stale -> R.string.kinect_calib_row_stale
                 else -> R.string.kinect_calib_row_ok
             }) },
-                getString(R.string.set_kinect_calib_hint)) { d ->
+                getString(R.string.set_kinect_calib_hint), ::hasKinect) { d ->
                 if (d > 0) {
                     val err = AgentService.instance?.kinectFx?.startCalibration()
                     if (err == null) finish()
@@ -255,7 +289,7 @@ class SettingsActivity : Activity() {
     private fun catRows(): List<Row> = listOf(
         Row(ROOM, getString(R.string.set_cat_room), { "" }, getString(R.string.set_cat_room_hint)) { d -> if (d > 0) open(ROOM) },
         Row(PROJECTORS, getString(R.string.set_cat_projectors), { "" }, getString(R.string.set_cat_projectors_hint)) { d -> if (d > 0) open(PROJECTORS) },
-        Row(CAMERAS, getString(R.string.set_cat_cameras), { "" }, getString(R.string.set_cat_cameras_hint)) { d -> if (d > 0) open(CAMERAS) },
+        Row(CAMERAS, getString(R.string.set_cat_cameras), { "" }, getString(R.string.set_cat_cameras_hint), { rows.any { it.cat == CAMERAS && it.shown() } }) { d -> if (d > 0) open(CAMERAS) },
         Row(CONNECTION, getString(R.string.set_cat_connection), { "" }, getString(R.string.set_cat_connection_hint)) { d -> if (d > 0) open(CONNECTION) },
         Row(SYSTEM, getString(R.string.set_cat_system), { "" }, getString(R.string.set_cat_system_hint)) { d -> if (d > 0) open(SYSTEM) },
     )
@@ -271,7 +305,7 @@ class SettingsActivity : Activity() {
     })
 
     /** The rows on screen: the categories, or the open category's rows. */
-    private fun list(): List<Row> = cat?.let { c -> rows.filter { it.cat == c } } ?: catRows()
+    private fun list(): List<Row> = (cat?.let { c -> rows.filter { it.cat == c } } ?: catRows()).filter { it.shown() }
 
     private fun open(c: String) {
         cat = c

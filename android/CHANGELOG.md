@@ -10,6 +10,32 @@ and in Romanian:
 the update (the wall shows them when it asks, the web UI under System); the GitHub release uses
 the same text. Fixes nobody would notice don't need a line.
 
+## 2026-12-11
+- en: Tastez, touch typing on a Bluetooth keyboard for the children and for guests: fireflies, meteors, a story read aloud, races against your own ghost and free writing; every right key plays the next note of a tune, and new keys open as the fingers learn them. In test until a parent releases it.
+  ro: Tastez, scris cu zece degete pe o tastatură Bluetooth, pentru copii și pentru musafiri: licurici, meteori, o poveste citită cu voce tare, curse cu propria fantomă și scris liber; fiecare tastă corectă cântă nota următoare dintr-o melodie, iar tastele noi se deschid pe măsură ce degetele le învață. În test până când un părinte îl eliberează.
+- en: The children's lessons can speak: fono reads the instructions, "here's how" after a mistake, the end of a round, the reading words and the word problems (never a child's name). Each line is kept on the projector after its first use.
+  ro: Lecțiile copiilor pot vorbi: fono citește instrucțiunile, „uite cum” după o greșeală, sfârșitul rundei, cuvintele de citit și problemele (niciodată numele unui copil). Fiecare frază rămâne pe proiector după prima folosire.
+- en: Reading for children up to grade 2: read a word and pick its picture, hear a word and build it from its syllables, and the letter groups ce, ci, che, chi, ge, gi, ghe, ghi.
+  ro: Citit pentru copiii până în clasa a II-a: citește cuvântul și alege-i poza, ascultă cuvântul și construiește-l din silabe, și grupurile de litere ce, ci, che, chi, ge, gi, ghe, ghi.
+- en: Word problems from grade 3: sum and difference, sum and ratio, difference and ratio, and working backwards, solved step by step on a drawn bar model with the remote; a new type starts with a worked example.
+  ro: Probleme din clasa a III-a: suma și diferența, suma și câtul, diferența și câtul, mersul invers, rezolvate pas cu pas pe un desen, cu telecomanda; un tip nou începe cu un exemplu rezolvat.
+- en: New lessons stay in test until a parent releases them on the web page (Learn > What the children get); an adult test profile sees them first, never shows among the children on the wall, and opens any lesson on the wall with one tap. The menu card is now called Lessons.
+  ro: Lecțiile noi rămân în test până le lansează un părinte din pagina web (Învățăm > Ce primesc copiii); un profil de test pentru adulți le vede primul, nu apare niciodată printre copii pe perete și deschide orice lecție pe perete dintr-o atingere. Cardul din meniu se numește acum Lecții.
+- en: Learn: "Open on the wall" from the web page works when the lessons are already open on that wall (it showed "Who is learning?" instead).
+  ro: Învățăm: „Deschide pe perete” din pagina web merge și când lecțiile sunt deja deschise pe acel perete (arăta „Cine învață acum?”).
+- en: Bluetooth keyboards (classic and BLE): the wall, the phone and the web show the code to type when pairing; the keyboard commands the active wall like a controller (arrows, Enter, Esc and Backspace = Back, 1-9 pick the wall) and its keys that would open other apps are ignored
+  ro: Tastaturi Bluetooth (clasice și BLE): peretele, telefonul și web-ul arată codul de scris la asociere; tastatura comandă peretele activ ca un controler (săgeți, Enter, Esc și Backspace = înapoi, 1-9 aleg peretele), iar tastele care ar deschide alte aplicații sunt ignorate
+- en: Muse lab (Discover): five short recordings with the Muse headband, each saved on its own: a mind reader that tries to guess the symbol you picked, eyes, face, breathing and breath holds.
+  ro: Laborator Muse (Descoperă): cinci înregistrări scurte cu banda Muse, fiecare salvată separat: un cititor de gânduri care încearcă să ghicească simbolul ales de tine, ochi, față, respirație și ținerea respirației.
+- en: Muse Live's Heart page shows how fast you breathe, how strong the pulse is against the start and whether oxygen is rising or falling; the head on the Motion page raises its brows and looks where you look.
+  ro: Pagina Inimă din Muse Live arată cât de repede respiri, cât de puternic e pulsul față de început și dacă oxigenul crește sau scade; capul de pe pagina Mișcare ridică sprâncenele și privește unde privești.
+- en: Automatic updates work again on projectors running Android 11 (HY300): every update check failed there.
+  ro: Actualizările automate merg din nou pe proiectoarele cu Android 11 (HY300): acolo fiecare verificare de actualizare eșua.
+- en: Settings show only what each projector can do: without a Kinect its settings are hidden, with one line saying where to plug it in; with the Kinect switched off they are greyed. The phone now shows the selected projector's own values, and Auto align and Auto focus are on the phone and the projector's menu.
+  ro: Setările arată doar ce poate face fiecare proiector: fără Kinect, setările lui sunt ascunse, cu un rând care spune unde să-l conectezi; cu Kinectul oprit sunt estompate. Telefonul arată acum valorile proiectorului ales, iar Aliniere automată și Focalizare automată sunt pe telefon și în meniul proiectorului.
+- en: The projector's own camera: a live view on the phone and the web, a stream for your NVR and Home Assistant (off by default), and, if you turn it on, focus and squaring by itself after the projector is moved.
+  ro: Camera proiectorului: imagine în direct pe telefon și pe web, flux pentru NVR și Home Assistant (oprit implicit) și, dacă o pornești, focalizare și îndreptare singură după ce proiectorul e mutat.
+
 ## 2026-12-09
 - en: Kinect calibration no longer fails with "no fit" over a stray depth point, works with dark clothes and children, and always keeps at least a partial calibration (from the wall alone when nobody steps in, or with Wall only). The phone can start it and show the Kinect's live camera.
   ro: Calibrarea Kinect nu mai eșuează cu „no fit” din cauza unui punct de adâncime rătăcit, merge cu haine închise la culoare și cu copii și păstrează mereu măcar o calibrare parțială (doar din perete când nu vine nimeni, sau cu Doar peretele). Telefonul o poate porni și poate arăta camera Kinect în direct.
