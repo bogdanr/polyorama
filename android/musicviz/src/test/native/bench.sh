@@ -6,7 +6,10 @@
 # Resolutions: 1280x720, 960x540, 640x360; meshes 48x32 and 32x24. Output also saved to $TMPDIR.
 # PMV_SCALES="1 0.75 0.5 0.375": instead, output 1280x720 (the screen) with presets rendered at
 # each scale and upscaled in the final copy (HY300 PATCH 0002), mesh ${PMV_MESH:-32 24}.
-# PMV_PIPELINE / PMV_DUMP are passed through to pmv_bench.
+# PMV_PIPELINE / PMV_DUMP / PMV_REALTIME / PMV_STILLS_AT are passed through to pmv_bench.
+# PMV_PCM=<host file>: pushed to /data/local/tmp/pmv.pcm and used as the audio (pmv_bench header).
+# PMV_STATS=1 / PMV_STILLS=1: per-frame stats / stills go to /data/local/tmp/pmv_out on the unit.
+# PMV_BUILD_ONLY=1: only build; the binary is $TMPDIR/pmv_bench_build/pmv_bench.
 set -e
 : "${ANDROID_HOME:?source /mnt/nvme0n1p6/hy300/env.sh first}"
 here=$(cd "$(dirname "$0")" && pwd)
@@ -18,6 +21,7 @@ cm=$ANDROID_HOME/cmake/3.22.1/bin
   -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-30 -DANDROID_STL=c++_static \
   -DCMAKE_BUILD_TYPE=Release -DPMV_BENCH=ON >/dev/null
 nice "$cm/ninja" -C "$b" -j4 pmv_bench >/dev/null
+[ -n "${PMV_BUILD_ONLY:-}" ] && { echo "$b/pmv_bench"; exit 0; }
 
 case "${HY300_UNIT:-}" in
   "") [ -n "${ANDROID_SERIAL:-}" ] || { echo "set HY300_UNIT or ANDROID_SERIAL"; exit 2; } ;;
@@ -41,6 +45,16 @@ log=$TMPDIR/pmv_bench-${HY300_UNIT:-unit}-$(date +%Y%m%d-%H%M).txt
 pass=""
 [ -n "${PMV_PIPELINE:-}" ] && pass="$pass PMV_PIPELINE=$PMV_PIPELINE"
 [ -n "${PMV_DUMP:-}" ] && pass="$pass PMV_DUMP=$PMV_DUMP"
+[ -n "${PMV_REALTIME:-}" ] && pass="$pass PMV_REALTIME=$PMV_REALTIME"
+if [ -n "${PMV_PCM:-}" ]; then
+  adb push -q "$PMV_PCM" /data/local/tmp/pmv.pcm >/dev/null
+  pass="$pass PMV_PCM=/data/local/tmp/pmv.pcm"
+fi
+if [ -n "${PMV_STATS:-}${PMV_STILLS:-}" ]; then
+  adb shell 'rm -rf /data/local/tmp/pmv_out; mkdir -p /data/local/tmp/pmv_out'
+  [ -n "${PMV_STATS:-}" ] && pass="$pass PMV_STATS=/data/local/tmp/pmv_out"
+  [ -n "${PMV_STILLS:-}" ] && pass="$pass PMV_STILLS=/data/local/tmp/pmv_out PMV_STILLS_AT=${PMV_STILLS_AT:-150}"
+fi
 if [ -n "${PMV_SCALES:-}" ]; then
   for s in $PMV_SCALES; do
     echo "== 1280 720 scale $s mesh ${PMV_MESH:-32 24}" | tee -a "$log"
