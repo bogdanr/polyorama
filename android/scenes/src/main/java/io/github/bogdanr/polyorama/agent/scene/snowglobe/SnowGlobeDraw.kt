@@ -941,11 +941,11 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
      * by whatever the painting has in front of them.
      */
     private fun figures(store: SnowGlobeStore?, cat: GlobeCatalog, plate: GlobeCatalog.Plate, map: GlobeLayout.Map, occ: SnowGlobe.Occasion,
-                        moment: SnowGlobe.Running?, tS: Double, show: Float, w: Int, h: Int, seed: Long = 0L) {
+                        moment: SnowGlobe.Running?, tS: Double, show: Float, w: Int, h: Int, seed: Long = 0L, rate: Int = 0) {
         if (plate.figures.isEmpty() || show <= 0.01f) return
         val pAr = plate.h.toDouble() / plate.w
         // Something in the forest: which of this plate's spots, how far through its visit.
-        val lurk = SnowGlobe.lurk(seed, tS)?.takeIf { it.p >= 0 }
+        val lurk = SnowGlobe.lurk(seed, tS, rate)?.takeIf { it.p >= 0 }
         val lurkSpots = plate.figures.filter { it.kind == "lurk" }
         val lurkAt = if (lurk != null && lurkSpots.isNotEmpty()) lurkSpots[(lurk.pick * lurkSpots.size).toInt().coerceIn(0, lurkSpots.size - 1)] else null
         var eyes = 0f
@@ -1603,7 +1603,7 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
         if (bulbsOn) { bulbs(s.seed, tS, occ, map!!, w, h, fade.toFloat(), swapK, glob, levels, tint = false); drawn++ }
 
         // The people of this side, on the painting (with it as it comes out of the dark).
-        if (plate != null && map != null && !bench.off(bench.FIGURES)) figures(store, cat, plate, map, occ, moment, tS, (fade * glob).toFloat(), w, h, s.seed)
+        if (plate != null && map != null && !bench.off(bench.FIGURES)) figures(store, cat, plate, map, occ, moment, tS, (fade * glob).toFloat(), w, h, s.seed, rate)
 
         sparkle(s, tS, wh, h, cued)
         newYear(tS, wh, plate, map, occ, epochMs, tz, (fade * glob).toFloat(), w, h)

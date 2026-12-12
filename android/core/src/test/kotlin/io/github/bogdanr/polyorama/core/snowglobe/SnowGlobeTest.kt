@@ -201,4 +201,20 @@ class SnowGlobeTest {
         val f = SnowGlobe.cued(io.github.bogdanr.polyorama.core.scene.PaceAnchor(t0 + 30_000, SnowGlobe.Cue.FIREWORK.code.toLong(), 500), t0, 31.0)!!
         assertEquals(PI, f.az!!, 1e-9)
     }
+
+    @Test
+    fun theWolfComesMoreOftenWhenMomentsAreOften() {
+        fun visits(rate: Int): Int {
+            var n = 0; var last = -1e9; var t = 0.0
+            while (t < 6 * 3600.0) {
+                val lk = SnowGlobe.lurk(7L, t, rate)
+                if (lk != null && lk.startS != last) { n++; last = lk.startS }
+                t += 5.0
+            }
+            return n
+        }
+        val rare = visits(0); val often = visits(1)
+        // Six hours: about every 11 minutes (rare), about every 4 (often).
+        kotlin.test.assertTrue(rare in 20..45 && often in 70..115 && often > 2 * rare, "rare $rare often $often")
+    }
 }

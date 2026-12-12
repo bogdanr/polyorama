@@ -297,15 +297,18 @@ object SnowGlobe {
     /**
      * Something in the forest (owner 2026-12-08: "animal eyes and a subtle silhouette appearing occasionally from the
      * forest ... a little scary"): now and then a wolf stands between the firs behind the pond and watches. Every
-     * [LURK_SLOT_S] it may come (two slots in five), for [LURK_S]: [p] 0..1 through its visit, [pick] 0..1 which of the
+     * [LURK_SLOT_S] it may come ([LURK_CHANCE], by the moments setting), for [LURK_S]: [p] 0..1 through its visit, [pick] 0..1 which of the
      * plate's spots, [howl] whether one is heard far off first. Null: nothing there.
      */
     class Lurk(val startS: Double, val p: Double, val pick: Double, val howl: Boolean)
     const val LURK_SLOT_S = 170.0
     const val LURK_S = 26.0
-    fun lurk(seed: Long, tS: Double): Lurk? {
+    /** The chance it comes in a slot, for moments rare / often (owner 2026-12-12: the setting should move the wolf too):
+     *  about every 11 minutes, or every 4. */
+    val LURK_CHANCE = doubleArrayOf(0.25, 0.7)
+    fun lurk(seed: Long, tS: Double, rate: Int): Lurk? {
         val slot = kotlin.math.floor(tS / LURK_SLOT_S).toLong()
-        if (slot < 0 || Rnd.unit(seed, 9900, slot) > 0.4) return null
+        if (slot < 0 || Rnd.unit(seed, 9900, slot) > LURK_CHANCE[rate.coerceIn(0, LURK_CHANCE.size - 1)]) return null
         val start = slot * LURK_SLOT_S + (LURK_SLOT_S - LURK_S - 8.0) * Rnd.unit(seed, 9901, slot) + 8.0
         if (tS < start - 8.0 || tS > start + LURK_S) return null
         return Lurk(start, (tS - start) / LURK_S, Rnd.unit(seed, 9902, slot), Rnd.unit(seed, 9903, slot) < 0.6)

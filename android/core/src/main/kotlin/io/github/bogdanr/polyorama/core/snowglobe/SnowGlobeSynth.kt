@@ -156,7 +156,7 @@ class SnowGlobeSynth(private val rate: Int) {
             v += fireworksOf(Fireworks.distant(m.seed, t0), t0, n, m, far = true)
 
         // --- Something in the forest: a wolf's howl, far off, before it is seen ------------------------------
-        SnowGlobe.lurk(m.seed, t0 + 7.5)?.let { v += howl(it, t0, n, m) } ?: SnowGlobe.lurk(m.seed, t0)?.let { v += howl(it, t0, n, m) }
+        SnowGlobe.lurk(m.seed, t0 + 7.5, m.rateIdx)?.let { v += howl(it, t0, n, m) } ?: SnowGlobe.lurk(m.seed, t0, m.rateIdx)?.let { v += howl(it, t0, n, m) }
 
         // --- New Year's Eve: the last ten seconds ring on the tower, then the finale ------------------------
         if (m.occasion == SnowGlobe.Occasion.NEW_YEAR && m.sinceNewYear > -SnowGlobe.COUNTDOWN_S - 1 && m.sinceNewYear < SnowGlobe.FINALE_S + 5) {
@@ -398,9 +398,12 @@ class SnowGlobeSynth(private val rate: Int) {
         if (fwState.size > 24) fwState.entries.removeIf { it.value[2] < t0 - 1.0 || it.value[2] > t0 + 5.0 }
         for (shell in shells) {
             fun u(i: Int) = Rnd.unit(shell.id, 9700L + i, 0L)
+            // A village away, most are seen and not heard (owner 2026-12-12: "the sound it does now is quite annoying":
+            // a bang every four seconds all evening): one in three, a soft far thud.
+            if (far && u(9) > 0.33) continue
             // Loudest on the wall the shell bursts over.
             val toward = (cos(shell.az - m.yaw) + 1) / 2
-            val amp = 0.25 * (0.45 + 0.55 * toward * toward) * (if (far) 1.1 else 1.0)
+            val amp = 0.25 * (0.45 + 0.55 * toward * toward) * (if (far) 0.5 else 1.0)
             val launch = shell.launchS
             val burst = shell.burstS
             val k = shell.kind
@@ -413,7 +416,7 @@ class SnowGlobeSynth(private val rate: Int) {
                 for (i in 0 until n) {
                     val t = t0 + i.toDouble() / rate - launch
                     if (t < 0 || t > 0.35) continue
-                    dry[i] += (sin(2 * PI * (62.0 + 40 * exp(-t / 0.03)) * t) * exp(-t / 0.07) + white() * 0.6 * exp(-t / 0.03)) * amp * 0.7
+                    dry[i] += (sin(2 * PI * (62.0 + 40 * exp(-t / 0.03)) * t) * exp(-t / 0.07) + white() * 0.3 * exp(-t / 0.03)) * amp * 0.5
                 }
                 v++
             }
@@ -426,32 +429,37 @@ class SnowGlobeSynth(private val rate: Int) {
                     if (t < launch + 0.15 || t > burst) continue
                     val p = (t - launch - 0.15) / (burst - launch - 0.15)
                     ph = 2 * PI * (f0 * (t - launch) + df * p * (t - launch) / 2) + 2.5 * sin(2 * PI * 23.0 * t)
-                    wet[i] += sin(ph) * 0.05 * amp * sin(PI * p)
+                    wet[i] += sin(ph) * 0.022 * amp * sin(PI * p)
                 }
                 v++
             }
-            // The report. Built for small speakers (owner 2026-12-09: "the fireworks still don't make proper sounds":
-            // a 50 Hz boom is silence on a projector's speaker): a burst of noise that starts bright and closes down to
-            // a rumble, over a body an octave and more higher than a real one's, driven hard so it has overtones.
-            val f0 = (if (hard) 210.0 else if (soft) 120.0 else 150.0) * (0.8 + 0.4 * u(5)) / (0.75 + 0.25 * shell.size)
-            val dec = (if (hard) 0.16 else if (soft) 0.42 else 0.32) * (0.8 + 0.5 * u(6)) * (if (far) 1.3 else 1.0)
-            val bright = if (far) 2600.0 else if (hard) 9000.0 else if (soft) 2500.0 else 6000.0
-            val loud = amp * shell.size.coerceAtLeast(0.6) * (if (soft) 1.5 else 2.0)
-            if (t1 > boom && t0 < boom + 2.4) {
-                val st = fwState.getOrPut(shell.id) { DoubleArray(3) }
+            // The report: a round "whump", not a crack (owner 2026-12-12: "quite annoying"; before, a hiss from 9 kHz down
+            // over a body driven into a buzz). Still for small speakers (owner 2026-12-09: a 50 Hz boom is silence there):
+            // noise that opens dull and closes duller, over a clean low-mid body that drops in pitch, with one soft overtone.
+            val f0 = (if (hard) 170.0 else if (soft) 105.0 else 130.0) * (0.85 + 0.3 * u(5)) / (0.8 + 0.2 * shell.size)
+            val dec = (if (hard) 0.14 else if (soft) 0.36 else 0.26) * (0.8 + 0.4 * u(6)) * (if (far) 1.4 else 1.0)
+            val bright = if (far) 500.0 else if (hard) 2400.0 else if (soft) 900.0 else 1500.0
+            val loud = amp * shell.size.coerceAtLeast(0.6) * (if (soft) 1.05 else 1.3)
+            if (t1 > boom && t0 < boom + 2.0) {
+                val st = fwState.getOrPut(shell.id) { DoubleArray(4) }
                 st[2] = t1
                 for (i in 0 until n) {
                     val t = t0 + i.toDouble() / rate - boom
                     val w = white()
-                    if (t < 0 || t > 2.4) continue
-                    // The crack: noise through a filter that closes from [bright] to 350 Hz in a tenth of a second.
-                    val fc = 350.0 + bright * exp(-t / 0.06)
-                    st[0] += (w - st[0]) * (1 - exp(-2 * PI * fc / rate))
+                    if (t < 0 || t > 2.0) continue
+                    // The air's thump: noise through a filter closing from [bright] to 220 Hz, two poles so no hiss is left.
+                    val fc = 220.0 + bright * exp(-t / 0.05)
+                    val g = 1 - exp(-2 * PI * fc / rate)
+                    st[0] += (w - st[0]) * g
+                    st[3] += (st[0] - st[3]) * g
                     // The rumble that rolls on after it.
-                    st[1] += (w - st[1]) * (1 - exp(-2 * PI * 260.0 / rate))
-                    val body = kotlin.math.tanh(2.6 * sin(2 * PI * (f0 + f0 * 0.8 * exp(-t / 0.035)) * t)) * exp(-t / dec)
-                    val att = min(1.0, t / 0.002)
-                    dry[i] += (st[0] * 2.2 * exp(-t / (dec * 0.55)) + st[1] * 3.0 * exp(-t / (dec * 2.2)) + body * 0.55) * loud * att
+                    st[1] += (w - st[1]) * (1 - exp(-2 * PI * 180.0 / rate))
+                    // The body: from 1.6 x f0 down to f0 in a few hundredths of a second (its phase the integral).
+                    val ph = 2 * PI * (f0 * t + f0 * 0.6 * 0.04 * (1 - exp(-t / 0.04)))
+                    val body = (sin(ph) + 0.25 * sin(2 * ph)) * exp(-t / dec)
+                    val att = min(1.0, t / 0.004)
+                    val x = (st[3] * 2.4 * exp(-t / (dec * 0.6)) + st[1] * 1.6 * exp(-t / (dec * 2.0)) + body * 0.5) * loud * att
+                    if (far) wet[i] += x else dry[i] += x
                 }
                 v++
             }
@@ -464,8 +472,8 @@ class SnowGlobeSynth(private val rate: Int) {
                     val t = t0 + i.toDouble() / rate - echo
                     val w = white()
                     if (t < 0 || t > 1.6) continue
-                    st[0] += (w - st[0]) * (1 - exp(-2 * PI * 500.0 / rate))
-                    wet[i] += (st[0] * 2.4 + kotlin.math.tanh(2.0 * sin(2 * PI * f0 * 0.8 * t)) * 0.3) * exp(-t / (dec * 1.5)) * loud * 0.32 * min(1.0, t / 0.01)
+                    st[0] += (w - st[0]) * (1 - exp(-2 * PI * 350.0 / rate))
+                    wet[i] += (st[0] * 2.0 + sin(2 * PI * f0 * 0.8 * t) * 0.2) * exp(-t / (dec * 1.5)) * loud * 0.25 * min(1.0, t / 0.02)
                 }
                 v++
             }
@@ -482,7 +490,7 @@ class SnowGlobeSynth(private val rate: Int) {
                             val w = white()
                             if (t >= 0 && t <= len) {
                                 val p = t / len
-                                wet[i] += (w - last) * 0.16 * amp * sin(PI * sqrt(p)) * (0.6 + 0.4 * sin(2 * PI * 7.0 * t + u(8) * 6))
+                                wet[i] += (w - last) * 0.07 * amp * sin(PI * sqrt(p)) * (0.6 + 0.4 * sin(2 * PI * 7.0 * t + u(8) * 6))
                             }
                             last = w
                         }
@@ -499,7 +507,7 @@ class SnowGlobeSynth(private val rate: Int) {
                             for (i in 0 until n) {
                                 val t = t0 + i.toDouble() / rate - at
                                 if (t < 0 || t > 0.12) continue
-                                dry[i] += (sin(2 * PI * fj * 2.0 * t) * 0.5 + white() * 0.8) * exp(-t / 0.022) * amp * 0.9
+                                dry[i] += (sin(2 * PI * fj * 2.0 * t) * 0.5 + white() * 0.4) * exp(-t / 0.018) * amp * 0.4
                             }
                         }
                         v++
@@ -513,7 +521,7 @@ class SnowGlobeSynth(private val rate: Int) {
                             val t = t0 + i.toDouble() / rate - from
                             if (t < 0 || t > len) continue
                             val thin = 1 - t / len
-                            if (white() > 1.0 - 0.0060 * thin) dry[i] += white() * amp * 1.6 * (0.4 + 0.6 * thin)
+                            if (white() > 1.0 - 0.0045 * thin) wet[i] += white() * amp * 0.55 * (0.4 + 0.6 * thin)
                         }
                         v++
                     }
