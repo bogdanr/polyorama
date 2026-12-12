@@ -13,6 +13,10 @@ the same text. Fixes nobody would notice don't need a line.
 ## 2026-12-12
 - en: Automatic updates look for a new version each time the lamp is switched off, and download and install it only while the lamp is off, so nobody sees them.
   ro: Actualizările automate caută o versiune nouă de fiecare dată când se stinge lampa și o descarcă și o instalează doar cât lampa e stinsă, așa că nu le vede nimeni.
+- en: An app on a projector (YouTube, Plex) gives way like any scene: when you start a scene, a video or the light, press Stop or Home, that projector comes back to the room and the app's playback pauses. The phone and the web page now see which projector has an app in front, whoever opened it, and can close it; "Open the menu on this wall" works over an app too
+  ro: O aplicație de pe un proiector (YouTube, Plex) cedează locul ca orice scenă: când pornești o scenă, un video sau lumina, apeși Stop sau Home, proiectorul acela revine la cameră, iar redarea aplicației se oprește. Telefonul și pagina web văd acum pe ce proiector e o aplicație în față, oricine a deschis-o, și o pot închide; „Deschide meniul pe acest perete” merge și peste o aplicație
+- en: An app moves from one projector to another: on the phone, tap the projector that shows it and choose "Move YouTube to ...". YouTube carries on with the same video at the same place. The phone's remote keys (arrows, OK, Back, play/pause) now also reach an app in front of the projector they are aimed at
+  ro: O aplicație se mută de pe un proiector pe altul: pe telefon, atinge proiectorul pe care rulează și alege „Move YouTube to ...”. YouTube continuă același video din același loc. Tastele telecomenzii de pe telefon (săgeți, OK, Înapoi, redare/pauză) ajung acum și la aplicația din fața proiectorului spre care sunt îndreptate
 
 ## 2026-12-11
 - en: Tastez, touch typing on a Bluetooth keyboard for the children and for guests: fireflies, meteors, a story read aloud, races against your own ghost and free writing; every right key plays the next note of a tune, and new keys open as the fingers learn them. In test until a parent releases it.

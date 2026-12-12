@@ -182,6 +182,9 @@ class AgentService : Service() {
     /** The same apps on every wall (app sync plan v1). */
     lateinit var appSync: io.github.bogdanr.polyorama.agent.apps.AppSyncer
         private set
+    /** What is in front of this wall's launcher, and its way back when the room moves on (owner 2026-12-03). */
+    lateinit var appFronts: io.github.bogdanr.polyorama.agent.apps.AppFronts
+        private set
     /** The Jungle's plant packs on this unit (plan flora-jungle v4, J13). */
     lateinit var flora: io.github.bogdanr.polyorama.agent.scene.flora.FloraStore
         private set
@@ -420,6 +423,7 @@ class AgentService : Service() {
         bootMark("catalog = launcher.CatalogRunner(this)")
         media = Media(this)
         bootMark("media = Media(this)")
+        appFronts = io.github.bogdanr.polyorama.agent.apps.AppFronts(this).also { it.start() }
         settings = UnitSettings(this).also { it.start() }
         bootMark("settings = UnitSettings(this).also { it.")
         adult = io.github.bogdanr.polyorama.agent.adult.AdultHub(this)

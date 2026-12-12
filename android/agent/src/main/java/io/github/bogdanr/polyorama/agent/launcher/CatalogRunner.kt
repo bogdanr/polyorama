@@ -27,9 +27,10 @@ class CatalogRunner(private val svc: AgentService) {
 
     companion object {
         /**
-         * The app opened in front of this wall's launcher, or empty. The room rail reports it per
-         * wall so the phone can say "Plex on projector 2" instead of only "not the launcher".
-         * It is the app the launcher opened, not whatever the user started from the OEM home.
+         * The app in front of this wall's launcher, or empty. The room rail reports it per wall so
+         * the phone can say "Plex on projector 2" instead of only "not the launcher". Set at once
+         * for an app opened here, and kept true by [io.github.bogdanr.polyorama.agent.apps.AppFronts]
+         * for any app, whoever opened it (a tile, the phone); empty again when a screen of ours is in front.
          */
         @Volatile var lastApp: String = ""
         @Volatile var lastAppLabel: String = ""
@@ -49,6 +50,7 @@ class CatalogRunner(private val svc: AgentService) {
         return when (id) {
         Catalog.AMBIENT -> {
             if (quiet) svc.cluster.quietAmbient() else svc.cluster.setOverlay(Overlay.AMBIENT)
+            svc.appFronts.stopped()
             AgentLog.add("catalog: ambient by $who")
             Result(true, started = id)
         }
@@ -114,6 +116,7 @@ class CatalogRunner(private val svc: AgentService) {
     fun stop(who: String = "api") {
         svc.instrumentIfBuilt?.closeRoom()
         svc.cluster.quietAmbient()
+        svc.appFronts.stopped() // an app on a wall is that wall's content: Stop ends it too
         AgentLog.add("catalog: stop by $who")
     }
 
@@ -136,7 +139,6 @@ class CatalogRunner(private val svc: AgentService) {
         prefs.save(d, params)
         // An 18+ item is never the one that comes back at power-on.
         if (!d.r18 && Scenes.gallerySlot(d, params)?.let { AdultLabels.labelled(AdultLabels.gallery(it)) } != true) prefs.last = d.id
-        clearApp()
         val seed = Random().nextLong() and 0xFFFF_FFFFL
         val started = if (quiet) svc.cluster.quietStart(d, params, seed) else svc.cluster.startScene(d, params, seed)
         if (!started) return Result(false, "adult locked")
@@ -233,15 +235,28 @@ class CatalogRunner(private val svc: AgentService) {
         }
     }
 
-    /** Open [pkg] in front of this wall's launcher; the other walls keep the room content. */
-    fun launchApp(pkg: String, who: String = "api"): Result {
-        val i = Apps.launchIntent(svc.packageManager, pkg) ?: return Result(false, "not installed: $pkg")
-        if (!launch(i)) return Result(false, "cannot open $pkg")
+    /**
+     * Open [pkg] in front of this wall's launcher; the other walls keep the room content. [url]: on
+     * that link (an app moved here from another projector, [io.github.bogdanr.polyorama.core.apps.AppMove]);
+     * a link the app does not take just opens the app.
+     */
+    fun launchApp(pkg: String, who: String = "api", url: String? = null, atMs: Long = 0, lenMs: Long = 0): Result {
+        val plain = Apps.launchIntent(svc.packageManager, pkg) ?: return Result(false, "not installed: $pkg")
+        val linked = url?.takeIf { io.github.bogdanr.polyorama.core.apps.AppMove.accepts(pkg, it) }?.let { u ->
+            Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u)).setPackage(pkg)
+                .takeIf { svc.packageManager.queryIntentActivities(it, 0).isNotEmpty() }
+        }
+        if (!launch(linked ?: plain)) return Result(false, "cannot open $pkg")
+        // [atMs] in, of a video [lenMs] long: the app starts it over, so we seek once it plays.
+        if (linked != null && atMs > 0) svc.appFronts.resumeAt(pkg, atMs, lenMs)
+        svc.appFronts.came = if (linked == null) null else io.github.bogdanr.polyorama.core.apps.AppMove.youtubeId(listOf(url))?.let {
+            io.github.bogdanr.polyorama.agent.apps.AppFronts.Came(pkg, io.github.bogdanr.polyorama.core.apps.AppMove.Found(it, lenMs), atMs)
+        }
         lastApp = pkg
         lastAppLabel = Apps.label(svc.packageManager, pkg) ?: pkg
         // Only the active wall writes the state; on the others this is a no-op (the room runs on).
         svc.cluster.setOverlay(Overlay.EXTERNAL)
-        AgentLog.add("catalog: app $pkg by $who")
+        AgentLog.add("catalog: app $pkg by $who${if (linked != null) " on $url" else ""}")
         return Result(true, started = "app:$pkg")
     }
 

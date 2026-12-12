@@ -44,7 +44,7 @@ object PhonePolicy {
     val WRITES: Set<String> = setOf(
         "/api/instrument", "/api/instrument/preview", "/api/instrument/tests", "/api/remote/key", "/api/remote/target",
         "/api/catalog/start", "/api/catalog/stop", "/api/catalog/step", "/api/vms/join", "/api/tutorial/start",
-        "/api/apps/launch", "/api/apps/close", "/api/media",
+        "/api/apps/launch", "/api/apps/close", "/api/apps/move", "/api/media",
         "/api/scene", "/api/scene/trial", "/api/light", "/api/light/shape",
         "/api/power", "/api/identify", "/api/audio", "/api/volume",
         "/api/music/play", "/api/music/fav", "/api/games/pong", "/api/presets/run",

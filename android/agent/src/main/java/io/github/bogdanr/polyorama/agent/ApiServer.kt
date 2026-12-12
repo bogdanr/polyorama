@@ -94,6 +94,8 @@ import kotlin.concurrent.thread
  *   POST /api/catalog/step?dir=next|prev      the running carousel's next/previous item
  *   POST /api/apps/launch?package=[&unit=]    open an app on one projector, in front of its launcher
  *   POST /api/apps/close[?unit=]              bring that projector's launcher back
+ *   POST /api/apps/move?to=<unit>[&unit=]     the app in front of one projector (`unit`, default this one) goes to
+ *                                             another; YouTube resumes the same video at the same place
  *   GET  /api/media[?unit=]                   what plays on this projector (or on `unit`): package,
  *                                             app, title, artist, playing, position, next/prev
  *   POST /api/media?action=play|pause|toggle|next|prev|stop[&package=][&unit=]
@@ -975,6 +977,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "GET" && p == "/api/apps/icon" -> appIcon(q["package"].orEmpty())
             m == "POST" && p == "/api/apps/launch" -> appsLaunch(q, caller ?: "api")
             m == "POST" && p == "/api/apps/close" -> appsClose(q, caller ?: "api")
+            m == "POST" && p == "/api/apps/move" -> appsMove(q, caller ?: "api")
             m == "GET" && p == "/api/media" -> mediaJson(q)
             m == "POST" && p == "/api/media" -> mediaAction(q, caller ?: "api")
             m == "GET" && p == "/api/catalog" -> ok(Json.write(catalogJson(q["lang"])) + "\n")
@@ -2633,8 +2636,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 first(me, "status", Json.write(statusObj()))
                 svc.telemetry.snapshot?.let { first(me, "telemetry", Json.write(Telemetry.json(it))) }
                 first(me, "kinect", Json.write(svc.kinect.summary()))
+                // Also for the other walls (their MemberView): which screen is in front here, and which app.
+                first(me, "launcher", Json.write(launcherObj()))
                 if (cluster) {
-                    first(me, "launcher", Json.write(launcherObj()))
                     for (o in svc.store.others()) {
                         first(o.unitId, "member", Json.write(Json.obj("unit_id" to o.unitId, "online" to svc.store.online(o.unitId))))
                         for ((t, d) in svc.memberView.state(o.unitId)) first(o.unitId, t, d)
@@ -3326,10 +3330,58 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         if (pkg.isEmpty()) return bad("package=<pkg>")
         val unit = q["unit"] ?: svc.store.unitId
         if (unit == svc.store.unitId) {
-            val r = svc.catalog.launchApp(pkg, who)
+            val r = svc.catalog.launchApp(pkg, who, q["url"], q["at_ms"]?.toLongOrNull() ?: 0L, q["len_ms"]?.toLongOrNull() ?: 0L)
             return if (r.ok) ok("ok" to true, "unit" to unit, "started" to r.started) else bad(r.error ?: "cannot open $pkg")
         }
-        return onUnit(unit, "/api/apps/launch?package=${java.net.URLEncoder.encode(pkg, "UTF-8")}")
+        return onUnit(unit, "/api/apps/launch?package=${enc(pkg)}" + (q["url"]?.let { "&url=${enc(it)}&at_ms=${q["at_ms"]?.toLongOrNull() ?: 0}&len_ms=${q["len_ms"]?.toLongOrNull() ?: 0}" } ?: ""))
+    }
+
+    private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+
+    /**
+     * The app in front of one projector goes to another (owner 2026-12-03): this one reads what plays
+     * and where, the other opens the app on it, then this one's launcher comes back. An app whose
+     * link we don't know (or that plays nothing) just opens there.
+     */
+    private fun appsMove(q: Map<String, String>, who: String): Reply {
+        val to = q["to"]?.takeIf { it.isNotEmpty() } ?: return bad("to=<unit>")
+        val from = q["unit"] ?: svc.store.unitId
+        if (from == to) return bad("it is already there")
+        if (from != svc.store.unitId) return onUnit(from, "/api/apps/move?to=${enc(to)}")
+        val pkg = CatalogRunner.lastApp
+        if (pkg.isEmpty() || !svc.appFronts.foreign) return err("409 Conflict", "no app is in front of this projector")
+        val addr = svc.store.addrOf(to) ?: return err("404 Not Found", "no such unit: $to")
+        val s = svc.media.list().firstOrNull { it.pkg == pkg }
+        if (s?.playing == true) svc.media.send("pause", pkg)
+        val move = io.github.bogdanr.polyorama.core.apps.AppMove
+        // YouTube here names the title and the channel only: the video is looked up by them.
+        var lenMs = 0L
+        var advert = false
+        val link = s?.let { move.link(pkg, it.hints, it.posNow(), it.durationMs)
+            ?: run {
+                val came = svc.appFronts.came?.takeIf { c -> c.pkg == pkg }
+                // An advert may play under its own name: then the video is the one this app was opened on here.
+                val v = (if (pkg == move.YOUTUBE_TV || pkg == move.YOUTUBE) io.github.bogdanr.polyorama.agent.apps.VideoFinder.youtube(it.title, it.artist) else null)
+                    ?: came?.video ?: return@run null
+                lenMs = v.lengthMs
+                // During an advert nobody says where the video itself is: it goes on from where it
+                // came here, when it did, else from the start.
+                advert = if (lenMs > 0) move.advert(it.durationMs, lenMs) else v === came?.video
+                val back = came?.takeIf { c -> c.video.id == v.id }?.atMs ?: 0L
+                if (advert) move.link(pkg, listOf(v.id), if (back > 0) back + move.BACK_MS else 0, 0)
+                else move.link(pkg, listOf(v.id), it.posNow(), it.durationMs)
+            } }
+        val atMs = link?.let { move.startMs(it) } ?: 0L
+        val r = Peers.request(addr, "POST", "/api/apps/launch?package=${enc(pkg)}" + (link?.let { "&url=${enc(it)}&at_ms=$atMs&len_ms=$lenMs" } ?: ""), timeoutMs = 6000)
+        if (r.code != 200) {
+            if (s?.playing == true) svc.media.send("play", pkg) // it stays here: carry on
+            return peerReply(r)
+        }
+        val label = CatalogRunner.lastAppLabel.ifEmpty { pkg }
+        svc.appFronts.back("moved")
+        AgentLog.add("apps: $label moved to projector ${(svc.store.member(to)?.wall ?: -1) + 1} by $who${link?.let { " ($it)" + (if (advert) ", an advert was playing: from ${atMs / 1000} s" else "") } ?: ", not resumed: " + (if (s == null) "nothing was playing" else "could not tell which video plays")}")
+        return ok("ok" to true, "from" to from, "to" to to, "package" to pkg, "resumed" to (link != null), "link" to link,
+            "at_s" to atMs / 1000, "advert" to advert)
     }
 
     /** Bring a projector's launcher back in front (the room content again). */
@@ -3379,6 +3431,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 "package" to s.pkg, "app" to s.app, "title" to s.title, "artist" to s.artist,
                 "playing" to s.playing, "pos_ms" to s.posNow(), "dur_ms" to s.durationMs,
                 "can_next" to s.canNext, "can_prev" to s.canPrev,
+                // What another projector would open to carry on from here (a move), when we can tell.
+                "link" to io.github.bogdanr.polyorama.core.apps.AppMove.link(s.pkg, s.hints, s.posNow(), s.durationMs),
+                "meta" to s.meta,
             )
         }
         return ok(Json.write(Json.obj(
@@ -3547,6 +3602,18 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         // A wall screen other than the launcher is in front (Settings, Room, Kinect, Light,
         // Music, app picker): it gets the key, not the launcher's reducer behind it.
         if (KeyBus.press(k)) return ok("ok" to true, "key" to k.name.lowercase(), "wall" to here, "screen" to "wall")
+        // Menu aimed at a wall with an app in front (the phone's "Open the menu on this wall"): the menu is
+        // the launcher's, so the app gives way. A menu already open there (or an app the active wall
+        // opened, which takes no key but Home) needs no press: one more Menu would open Settings.
+        if (k == Key.MENU && repeat == 0 && svc.appFronts.foreign) {
+            val st = svc.cluster.view().state
+            if (st.menu || st.overlay == io.github.bogdanr.polyorama.core.remote.Overlay.EXTERNAL) {
+                svc.appFronts.back("menu")
+                return ok("ok" to true, "key" to "menu", "wall" to here, "screen" to "launcher")
+            }
+        }
+        // The other keys go into the app in front, as this projector's own remote's do (rooted walls).
+        if (k != Key.HOME && k != Key.MENU && svc.appFronts.key(k)) return ok("ok" to true, "key" to k.name.lowercase(), "wall" to here, "screen" to "app")
         // Another app in front: Home brings the launcher back (its HOME intent is the press), as the remote's does.
         if (k == Key.HOME && HomeActivity.current == null) {
             svc.startActivity(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME)

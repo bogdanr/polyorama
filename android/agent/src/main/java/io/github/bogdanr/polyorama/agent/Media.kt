@@ -28,6 +28,10 @@ class Media(private val ctx: Context) {
         val pkg: String, val app: String, val title: String?, val artist: String?,
         val playing: Boolean, val posMs: Long, val atElapsed: Long, val speed: Float,
         val durationMs: Long, val canNext: Boolean, val canPrev: Boolean,
+        /** What the session says names the thing that plays: its media id, its media and picture addresses. */
+        val hints: List<String?> = emptyList(),
+        /** The names of everything the session's metadata holds (to see what an app tells us). */
+        val meta: List<String> = emptyList(),
     ) {
         /** Position now (extrapolated while playing). */
         fun posNow(nowElapsed: Long = SystemClock.elapsedRealtime()): Long =
@@ -69,6 +73,8 @@ class Media(private val ctx: Context) {
             durationMs = md?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.takeIf { it > 0 } ?: 0L,
             canNext = a and PlaybackState.ACTION_SKIP_TO_NEXT != 0L,
             canPrev = a and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L,
+            hints = HINTS.map { k -> try { md?.getString(k) } catch (e: Exception) { null } },
+            meta = try { md?.keySet()?.sorted().orEmpty() } catch (e: Exception) { emptyList() },
         )
     }
 
@@ -108,7 +114,20 @@ class Media(private val ctx: Context) {
         return true
     }
 
+    /** Jump to [ms] in [pkg]'s session. False = no session, or it cannot seek. */
+    fun seek(pkg: String, ms: Long): Boolean {
+        val c = controller(pkg) ?: return false
+        if ((c.playbackState?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO == 0L) return false
+        c.transportControls.seekTo(ms)
+        AgentLog.add("media: seek to ${ms / 1000} s on $pkg")
+        return true
+    }
+
     companion object {
         val ACTIONS = listOf("play", "pause", "toggle", "next", "prev", "stop")
+        private val HINTS = listOf(
+            MediaMetadata.METADATA_KEY_MEDIA_ID, MediaMetadata.METADATA_KEY_MEDIA_URI, MediaMetadata.METADATA_KEY_ART_URI,
+            MediaMetadata.METADATA_KEY_ALBUM_ART_URI, MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI,
+        )
     }
 }

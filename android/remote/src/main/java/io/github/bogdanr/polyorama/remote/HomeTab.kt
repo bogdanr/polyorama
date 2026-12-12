@@ -301,6 +301,21 @@ class HomeTab(private val act: MainActivity, private val store: Store) : TabView
                 sheet.dismiss(); RoomModel.identify(u)
             }
             val app = u.str("app_label")
+            // The app goes to another projector; YouTube carries on with the same video at the same place.
+            if (app.isNotEmpty()) for (o in RoomModel.units()) {
+                if (o.str("unit") == u.str("unit") || !RoomModel.online(o)) continue
+                val ow = o.num("wall", 0)
+                val on = o.str("name", "Wall ${ow + 1}")
+                rows += K.listRow(act, "Move $app to $on", "Projector ${ow + 1}", Glyph.REMOTE, accent = T.parse(o.str("accent"), ow)) {
+                    sheet.dismiss()
+                    act.say("Moving $app to $on")
+                    Net.post("/api/apps/move?unit=${u.str("unit")}&to=${o.str("unit")}") { r ->
+                        if (r?.optBoolean("ok", false) == true) act.say(if (r.optBoolean("resumed")) "$app is on $on, at the same place" else "$app is on $on")
+                        else act.say(r?.str("error") ?: "No answer", alert = true)
+                        RoomModel.refresh()
+                    }
+                }
+            }
             if (app.isNotEmpty()) rows += K.listRow(act, "Close $app", "Back to the room's picture", Glyph.CLOSE, accent = accent) {
                 sheet.dismiss()
                 Net.post("/api/apps/close?unit=${u.str("unit")}") { r ->
