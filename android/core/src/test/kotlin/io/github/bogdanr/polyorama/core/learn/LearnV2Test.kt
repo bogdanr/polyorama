@@ -286,13 +286,14 @@ class LearnV2Test {
 
     @Test fun eachChildGetsTheTracksOfTheirGradeThatTheySee() {
         val all: (Pack) -> Boolean = { true }
-        assertEquals(listOf(Track.READ, Track.BUILD, Track.FACTS, Track.LINE), Skills.tracks(1, all))
-        assertEquals(listOf(Track.FACTS, Track.PROBLEMS, Track.LINE), Skills.tracks(3, all))
-        assertEquals(listOf(Track.FACTS, Track.LINE), Skills.tracks(1, Composer.MATH_ONLY))
+        assertEquals(listOf(Track.READ, Track.BUILD, Track.FACTS, Track.LINE, Track.TABLE), Skills.tracks(1, all))
+        assertEquals(listOf(Track.FACTS, Track.PROBLEMS, Track.LINE, Track.TABLE, Track.METHODS), Skills.tracks(3, all))
+        assertEquals(listOf(Track.FACTS, Track.LINE, Track.TABLE), Skills.tracks(1, Composer.MATH_ONLY))
         // Skills' ids are unique across subjects and every one has a title.
         assertEquals(Skills.all.size, Skills.all.map { it.id }.toSet().size)
         assertTrue(Skills.all.all { it.title.isNotBlank() })
-        assertEquals(MathSkill.path(3).size + ProblemSkill.entries.size, Skills.stars(3, all).size)
+        // Multiplication's Alege star gave way to the table's stages; "Care metodă?" joins the problems.
+        assertEquals(MathSkill.path(3).size - 1 + TableSkill.path(3).size + ProblemSkill.entries.size + 1, Skills.stars(3, all).size)
     }
 
     @Test fun continuamGoesToTheTrackPlayedLeastRecentlyNewOnesFirst() {
@@ -303,9 +304,10 @@ class LearnV2Test {
         p.add("w", Rec.RoundEnd(2, t0 + 1, "k", "line20", 5, 6, true))
         assertEquals(listOf(ReadSkill.WORDS, ReadSkill.SYL), Composer.suggest(p.kids["k"], 1, sees = all))
         p.add("w", Rec.RoundEnd(3, t0 + 2, "k", "readwords", 7, 8, true))
-        assertEquals(listOf(ReadSkill.SYL, MathSkill.BOND10), Composer.suggest(p.kids["k"], 1, sees = all))
-        // A child who does not see reading keeps the maths behaviour.
-        assertEquals(listOf(MathSkill.BOND10, MathSkill.LINE20), Composer.suggest(p.kids["k"], 1))
+        // Never played yet: Silabe magnet and the multiplication table (its own track since 2026-12-12).
+        assertEquals(listOf(ReadSkill.SYL, TableSkill.T2), Composer.suggest(p.kids["k"], 1, sees = all))
+        // A child who does not see reading: the maths tracks, the table first (never played).
+        assertEquals(listOf(TableSkill.T2, MathSkill.BOND10), Composer.suggest(p.kids["k"], 1))
     }
 
     @Test fun readingAndProblemRoundsAreBuiltLikeTheOthers() {

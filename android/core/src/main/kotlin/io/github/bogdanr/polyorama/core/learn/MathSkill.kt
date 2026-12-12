@@ -44,6 +44,8 @@ enum class MathSkill(
     override val track get() = if (format == Format.WALK) Track.LINE else Track.FACTS
     override val pack get() = Pack.MATH
     override val timed get() = true
+    /** Division: known only once fast (owner 2026-12-12: "he knows it well when he does them quickly"). */
+    override val fluentGates get() = this == DIV
 
     companion object {
         fun of(id: String) = entries.firstOrNull { it.id == id }

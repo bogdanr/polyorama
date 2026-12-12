@@ -11,6 +11,10 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-12
+- en: Lessons: the multiplication table as its own subject, stage by stage (×2, then ×3… for the young; up to 4, then up to 10 for the older): each new fact is shown first, then asked, and a stage is known once every fact is right and quick on two days; a map of the table at the end of each round
+  ro: Lecții: tabla înmulțirii ca materie separată, pe etape (cu 2, apoi cu 3… pentru cel mic; până la 4, apoi până la 10 pentru cel mare): fiecare înmulțire nouă e arătată întâi, apoi întrebată, iar o etapă e știută când fiecare înmulțire e corectă și rapidă în două zile; harta tablei la sfârșitul fiecărei runde
+- en: Lessons: "Care metodă?" for word problems: pick the method a problem needs (with why, when it is the wrong one) and its first step; division only for what is already known by multiplication, and known only once quick
+  ro: Lecții: „Care metodă?” la probleme: alegi metoda de care are nevoie problema (cu explicație, dacă nu e cea bună) și primul pas; împărțirile doar pentru ce se știe deja la înmulțire și socotite știute doar când merg repede
 - en: Lessons: every projector now knows what a child did on any other one (one history for the whole house)
   ro: Lecții: fiecare proiector știe acum ce a făcut un copil pe oricare altul (un singur istoric pentru toată casa)
 - en: Word problems: a wrong step says why it is wrong; after a missed problem a worked example comes back; small numbers first; after a round that went badly another subject comes first that day

@@ -34,7 +34,11 @@ interface Skill {
  * Ids are stable.
  */
 enum class Track(val id: String) {
-    READ("read"), BUILD("build"), FACTS("facts"), PROBLEMS("problems"), LINE("line");
+    READ("read"), BUILD("build"), FACTS("facts"), PROBLEMS("problems"), LINE("line"),
+    /** Tabla înmulțirii, stage by stage ([TableSkill], 2026-12-12). */
+    TABLE("table"),
+    /** "Care metodă?": which method a word problem needs, and its first step ([MethodSkill], 2026-12-12). */
+    METHODS("methods");
 
     companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } }
 }
@@ -105,19 +109,42 @@ enum class ProblemSkill(override val id: String, override val title: String) : S
     }
 }
 
+/**
+ * "Care metodă?" (learn-v3, 2026-12-12): at the exam nobody says which method a problem needs. A problem of any
+ * type ([WordProblems.method]); the child picks its method (the cue words: "împreună" is a sum, "cu … mai mult" a
+ * difference, "de … ori" a quotient, "m-am gândit la un număr" going back), then its first step; the wall shows the
+ * rest of the solution. Interleaved types (Rohrer & Taylor 2007; schema-based instruction: Fuchs et al. 2004).
+ */
+object MethodSkill : Skill {
+    override val id = "methods"
+    override val format = Format.DESK
+    override val track = Track.METHODS
+    override val title = "Care metodă?"
+    override val deadlineMs = 300_000L
+    override val fluentMs = 0L
+    override val pack = Pack.PROBLEMS
+    override val timed = false
+    override val masterN get() = 12
+    override val masterAcc get() = 0.85
+    override val testOut get() = 8
+}
+
 /** Every skill, by id; the tracks a child has; the items of any skill. */
 object Skills {
-    val all: List<Skill> = MathSkill.entries + ReadSkill.entries + ProblemSkill.entries
+    val all: List<Skill> = MathSkill.entries + ReadSkill.entries + ProblemSkill.entries + TableSkill.entries + MethodSkill
     private val byId: Map<String, Skill> = all.associateBy { it.id }
 
     fun of(id: String): Skill? = byId[id]
 
     /** The skills of [track] for a child in [grade], in teaching order. */
     fun path(grade: Int, track: Track): List<Skill> = when (track) {
-        Track.FACTS -> MathSkill.path(grade).filter { it.format == Format.PICK }
+        // Multiplication is its own track now (Tabla înmulțirii); the old Alege skill stays for its answers.
+        Track.FACTS -> MathSkill.path(grade).filter { it.format == Format.PICK && it != MathSkill.MUL }
         Track.LINE -> MathSkill.path(grade).filter { it.format == Format.WALK }
         Track.READ, Track.BUILD -> if (grade in ReadSkill.GRADES) ReadSkill.entries.filter { it.track == track } else emptyList()
         Track.PROBLEMS -> if (grade in ProblemSkill.GRADES) ProblemSkill.entries.toList() else emptyList()
+        Track.TABLE -> TableSkill.path(grade)
+        Track.METHODS -> if (grade in ProblemSkill.GRADES) listOf(MethodSkill) else emptyList()
     }
 
     /** The tracks a child in [grade] has, those whose pack they see. */
@@ -126,13 +153,16 @@ object Skills {
 
     /** The sky's stars: the maths path as before (its curriculum order), then reading and word problems. */
     fun stars(grade: Int, sees: (Pack) -> Boolean): List<Skill> =
-        (MathSkill.path(grade) + path(grade, Track.READ) + path(grade, Track.BUILD) + path(grade, Track.PROBLEMS)).filter { sees(it.pack) }
+        (MathSkill.path(grade).filter { it != MathSkill.MUL } + path(grade, Track.TABLE) + path(grade, Track.READ) + path(grade, Track.BUILD) +
+            path(grade, Track.PROBLEMS) + path(grade, Track.METHODS)).filter { sees(it.pack) }
 
     /** Every item of [skill] (cards freshly shuffled), or a fresh batch of a skill too large to list. */
     fun candidates(skill: Skill, rng: Rng): List<Item> = when (skill) {
         is MathSkill -> MathFacts.candidates(skill, rng)
         is ReadSkill -> RoReading.candidates(skill, rng)
         is ProblemSkill -> WordProblems.candidates(skill)
+        is TableSkill -> Tables.candidates(skill, rng)
+        MethodSkill -> WordProblems.methods()
         else -> emptyList()
     }
 
@@ -141,6 +171,8 @@ object Skills {
         is MathSkill -> MathFacts.byKey(key, rng)
         is ReadSkill -> RoReading.byKey(key, rng)
         is ProblemSkill -> WordProblems.byKey(key)
+        is TableSkill -> Tables.byKey(key, rng)
+        MethodSkill -> WordProblems.method(key.substringAfter(':'))
         else -> null
     }
 

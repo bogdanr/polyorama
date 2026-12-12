@@ -175,11 +175,13 @@ object MathFacts {
 
     private fun mulBeta(a: Int, b: Int) = ((tableEase[a] ?: 0.0) + (tableEase[b] ?: 0.0)) / 2 - (if (a == b) 0.2 else 0.0)
 
-    private fun mul(a: Int, b: Int, rng: Rng): Item {
+    /** The derived-fact strategy of [a] × [b] (from the easier table in it), for "Uite cum". */
+    internal fun derived(a: Int, b: Int): String {
         val p = a * b
+        if (a == 1 || b == 1) return "Orice număr înmulțit cu 1 rămâne la fel: $p"
         val f = easiestFirst.first { it == a || it == b }
         val m = if (f == b) a else b
-        val how = when (f) {
+        return when (f) {
             2 -> "Dublul lui $m: $p"
             10 -> "$m zeci = $p"
             5 -> "$m $X 10 = ${m * 10}, jumătate: $p"
@@ -190,10 +192,17 @@ object MathFacts {
             8 -> "$m $X 4 = ${m * 4}, iar dublul lui ${m * 4} e $p"
             else -> "$m $X 5 + $m $X 2 = ${m * 5} + ${m * 2} = $p"
         }
+    }
+
+    private fun mul(a: Int, b: Int, rng: Rng): Item = mulItem(MathSkill.MUL.id, a, b, derived(a, b), rng)
+
+    /** A × fact of skill [skillId] (key `<skillId>:<a>x<b>`), with [how] as its "Uite cum". */
+    internal fun mulItem(skillId: String, a: Int, b: Int, how: String, rng: Rng, intro: Boolean = false): Item {
+        val p = a * b
         // The neighbouring facts of the table, and the sum for "times" read as "plus".
         val below = shuffled(listOf(a * (b - 1), (a - 1) * b), rng) + (a + b)
         val above = shuffled(listOf(a * (b + 1), (a + 1) * b), rng)
-        return Item("mul:${a}x$b", MathSkill.MUL.id, "$a $X $b", "$p", cards(p, below, above, rng), how, mulBeta(a, b))
+        return Item("$skillId:${a}x$b", skillId, "$a $X $b", "$p", cards(p, below, above, rng), how, mulBeta(a, b), intro = intro)
     }
 
     private fun div(c: Int, b: Int, rng: Rng): Item {

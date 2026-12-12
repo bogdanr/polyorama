@@ -55,16 +55,26 @@ object Composer {
     /** The sky's cards: "Continuăm" first, then the one alternative. */
     fun suggest(kid: Progress.Kid?, grade: Int, today: Long = Long.MIN_VALUE, sees: (Pack) -> Boolean = MATH_ONLY): List<Skill> =
         Skills.tracks(grade, sees)
-            // A track whose round went badly today waits behind the others: a win elsewhere comes next.
-            .sortedWith(compareBy({ kid?.poorDay?.get(it) == today }, { kid?.trackMs?.get(it) ?: Long.MIN_VALUE }, { it.ordinal }))
+            // A track whose round went badly today waits behind the others: a win elsewhere comes next. The table goes
+            // first each day while its stage isn't automatic yet (a short round: spacing makes facts fast).
+            .sortedWith(compareBy({ kid?.poorDay?.get(it) == today }, { !tableFirst(kid, grade, it, today, sees) },
+                { kid?.trackMs?.get(it) ?: Long.MIN_VALUE }, { it.ordinal }))
             .mapNotNull { current(kid, grade, it, today, sees) }
             .take(2)
+
+    /** The table's track, not yet played today, with a stage still to learn. */
+    private fun tableFirst(kid: Progress.Kid?, grade: Int, t: Track, today: Long, sees: (Pack) -> Boolean): Boolean {
+        if (t != Track.TABLE || today == Long.MIN_VALUE) return false
+        if (kid?.trackDay?.get(Track.TABLE) == today) return false
+        val cur = current(kid, grade, Track.TABLE, today, sees) as? TableSkill ?: return false
+        return !Tables.mastered(kid, cur)
+    }
 
     /** How many questions a round of [skill] has. */
     fun size(skill: Skill, kid: Progress.Kid? = null): Int = when (skill.track) {
         Track.LINE -> WALK_SIZE
         Track.BUILD -> BUILD_SIZE
-        Track.PROBLEMS -> Fading.plan(skill, kid?.skill(skill.id)).size
+        Track.PROBLEMS, Track.METHODS -> Fading.plan(skill, kid?.skill(skill.id)).size
         else -> PICK_SIZE
     }
 
@@ -72,6 +82,8 @@ object Composer {
     fun round(skill: Skill, kid: Progress.Kid?, grade: Int, progress: Progress, rng: Rng, nowMs: Long): List<Item> {
         val size = size(skill, kid)
         val st = kid?.skill(skill.id)
+        if (skill is TableSkill) return Tables.round(skill, kid, rng, nowMs, size)
+        if (skill == MethodSkill) return methods(st, rng, size)
         val theta = st?.theta?.value ?: Elo.TARGET_DELTA
         fun p(it: Item, th: Double = theta) = Elo.pRight(th - progress.beta(it.key, it.beta))
 
@@ -81,8 +93,12 @@ object Composer {
         val reviews = if (skill.track in REVIEWED) review(skill, kid, grade, progress, rng, nowMs) else emptyList()
         // Word problems: small numbers until two are solved alone, so attention goes to the method, not the sums.
         val all = Skills.candidates(skill, rng)
-        val pool = if (skill is ProblemSkill && (st?.firstRight ?: 0) < WordProblems.SMALL_UNTIL)
-            all.filter(WordProblems::small).takeIf { it.size >= size } ?: all else all
+        val pool = when {
+            skill is ProblemSkill && (st?.firstRight ?: 0) < WordProblems.SMALL_UNTIL -> all.filter(WordProblems::small).takeIf { it.size >= size } ?: all
+            // Division: the families the child knows by multiplication (56 : 7 after 7 × 8).
+            skill == MathSkill.DIV -> all.filter { divKnown(kid, it) }.takeIf { it.size >= size } ?: all
+            else -> all
+        }
         val fresh = pool
             .filter { it.key !in chosen }
             .map { item ->
@@ -98,6 +114,37 @@ object Composer {
     }
 
     private val REVIEWED = setOf(Track.FACTS, Track.READ, Track.BUILD)
+
+    /** Division [it] (c : b = q): its family q × b has been answered right before. */
+    private fun divKnown(kid: Progress.Kid?, it: Item): Boolean {
+        val c = it.prompt.substringBefore(' ').toIntOrNull() ?: return false
+        val b = it.prompt.substringAfterLast(' ').toIntOrNull() ?: return false
+        if (b == 0 || c % b != 0) return false
+        val q = c / b
+        val f = kid?.facts?.get(Tables.factKey(minOf(q, b) to maxOf(q, b))) ?: return false
+        return f.streak > 0 || f.automatic
+    }
+
+    /** "Care metodă?": the problems missed last time first, then one of each type, mixed. */
+    private fun methods(st: Progress.Skill?, rng: Rng, size: Int): List<Item> {
+        val all = WordProblems.methods()
+        val out = LinkedHashMap<String, Item>()
+        st?.owed?.toList()?.asReversed()?.take(1)?.forEach { k -> WordProblems.method(k.substringAfter(':'))?.let { out[it.key] = it } }
+        val byKind = all.groupBy { it.problem!!.kind }
+        for (k in ProblemSkill.entries.shuffled(rng)) {
+            if (out.size >= size) break
+            if (out.values.any { it.problem!!.kind == k }) continue
+            val xs = byKind[k].orEmpty().filter(WordProblems::small).ifEmpty { byKind[k].orEmpty() }
+            if (xs.isNotEmpty()) xs[rng.nextInt(xs.size)].let { out[it.key] = it }
+        }
+        return out.values.toList().shuffled(rng)
+    }
+
+    private fun <T> List<T>.shuffled(rng: Rng): List<T> {
+        val a = toMutableList()
+        for (i in a.size - 1 downTo 1) { val j = rng.nextInt(i + 1); val t = a[i]; a[i] = a[j]; a[j] = t }
+        return a
+    }
 
     /**
      * One item from each of up to [REVIEW] mastered skills of the same track before [skill]: facts not fast

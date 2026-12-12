@@ -181,7 +181,8 @@ class LearnTest {
         assertEquals(listOf(MathSkill.BOND10, MathSkill.LINE20), Composer.suggest(null, 1))
         assertEquals(listOf(MathSkill.ADDSUB100, MathSkill.LINE1000), Composer.suggest(null, 3))
         p.add("w", Rec.RoundEnd(1, t0, "k", "bond10", 8, 8, true))
-        assertEquals(listOf(MathSkill.LINE20, MathSkill.BOND10), Composer.suggest(p.kids["k"], 1))
+        // Then the tracks never played: Drumul, and the multiplication table (2026-12-12).
+        assertEquals(listOf(MathSkill.LINE20, TableSkill.T2), Composer.suggest(p.kids["k"], 1))
         p.add("w", Rec.RoundEnd(2, t0 + 1, "k", "line20", 1, 2, false))
         assertEquals(1, p.kids["k"]!!.days.values.single().rounds)
         assertEquals(9, p.kids["k"]!!.days.values.single().points)
@@ -621,7 +622,7 @@ class LearnTest {
         val mul = kid.skill("mul")!!
         assertTrue(mul.mastered)
         assertFalse(mul.fluent)
-        // The track moves on; the slow facts join every Alege round, first.
+        // The track moves on (multiplication is its own track since 2026-12-12: Tabla înmulțirii).
         assertEquals(MathSkill.ADDSUB100, Composer.current(kid, 3, Format.PICK))
         assertNotEquals(MathSkill.MUL, Composer.current(kid, 3, Format.PICK))
         MathFacts.candidates(MathSkill.DIV, Rng(2)).take(12).forEachIndexed { i, it ->
@@ -630,7 +631,7 @@ class LearnTest {
         assertTrue(kid.skill("div")!!.fluent)
         val r = Composer.round(MathSkill.ADDSUB1000, kid, 3, p, Rng(3), t0 + 2 * day)
         assertEquals(Composer.PICK_SIZE, r.size)
-        assertTrue(r.any { it.skill == "mul" })
+        assertTrue(r.none { it.skill == "mul" }, "the table track teaches it now")
         // A Kinect answer loses its walk: 5.2 s at the wall is a 3.2 s fact.
         repeat(10) { i ->
             val it = MathFacts.candidates(MathSkill.MUL, Rng(4))[i]

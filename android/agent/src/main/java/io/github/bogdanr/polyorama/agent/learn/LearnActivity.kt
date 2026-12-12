@@ -33,6 +33,9 @@ import io.github.bogdanr.polyorama.core.learn.Item
 import io.github.bogdanr.polyorama.core.learn.Pack
 import io.github.bogdanr.polyorama.core.learn.Recogniser
 import io.github.bogdanr.polyorama.core.learn.ReadSkill
+import io.github.bogdanr.polyorama.core.learn.TableSkill
+import io.github.bogdanr.polyorama.core.learn.Tables
+import io.github.bogdanr.polyorama.core.learn.WordProblems
 import io.github.bogdanr.polyorama.core.learn.Release
 import io.github.bogdanr.polyorama.core.learn.Round
 import io.github.bogdanr.polyorama.core.learn.Skill
@@ -669,7 +672,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             go(when (s.track) {
                 Track.LINE -> Walk(kid, s, items)
                 Track.BUILD -> Build(kid, s, items)
-                Track.PROBLEMS -> Desk(kid, s, items, l.log.read { p -> Fading.plan(s, p.kids[kid.id]?.skill(s.id)) })
+                Track.PROBLEMS, Track.METHODS -> Desk(kid, s, items, l.log.read { p -> Fading.plan(s, p.kids[kid.id]?.skill(s.id)) })
                 else -> Pick(kid, s, items, firstTime)
             })
         }
@@ -719,6 +722,18 @@ class LearnView(private val act: Activity, private var asked: String?, private v
                 c.drawLine(cx - 52f * s, cy - 16f * s, cx + 4f * s, cy - 16f * s, kit.line)
                 c.drawLine(cx - 52f * s, cy + 16f * s, cx + 36f * s, cy + 16f * s, kit.line)
                 c.drawLine(cx + 52f * s, cy - 24f * s, cx + 52f * s, cy + 24f * s, kit.line)
+            }
+            Track.TABLE -> {
+                kit.reading.color = kit.line.color
+                kit.reading.textSize = 64f * s
+                c.drawText("×", cx, cy + 22f * s, kit.reading)
+                kit.reading.textSize = WallKit.WORD
+            }
+            Track.METHODS -> {
+                kit.reading.color = kit.line.color
+                kit.reading.textSize = 64f * s
+                c.drawText("?", cx, cy + 22f * s, kit.reading)
+                kit.reading.textSize = WallKit.WORD
             }
             Track.FACTS -> for (k in -1..1) {
                 val x = cx + k * 34f * s
@@ -778,14 +793,36 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         var exSolved = ""
         var exHow = ""
         var demoSaid = 0
+        /** New facts already shown this round ([Item.intro]): their first answer is not counted. */
+        val taught = HashSet<Int>()
         /** Citesc: words to read, pictures to pick. */
         val reading = skill.track == Track.READ
 
         val firstTime = firstTime
 
         override fun enter(now: Long) {
-            prefetch(items.map(::howSaid) + listOf(str(R.string.learn_your_turn), str(R.string.learn_exact), str(R.string.learn_know_now)))
+            prefetch(items.map(::howSaid) + items.filter { it.intro }.map(::teachSaid) +
+                listOf(str(R.string.learn_your_turn), str(R.string.learn_exact), str(R.string.learn_know_now)))
             if (reading && !firstTime) say(str(R.string.learn_hint_read))
+            if (phase == Phase.ASK) teach(now)
+        }
+
+        private fun teachSaid(it: Item) = "${it.solved}. ${str(R.string.learn_how, it.how)}"
+
+        /**
+         * A new fact (Tabla înmulțirii): shown with its way before it is asked, the first time in the round
+         * (incremental rehearsal: see it, then retrieve it). Its answer right after is not counted.
+         */
+        private fun teach(now: Long) {
+            val idx = round.step.item
+            val it = items[idx]
+            if (!it.intro || round.stage != Round.Stage.FIRST || !taught.add(idx)) return
+            phase = Phase.TEACH
+            exSolved = it.solved
+            exHow = str(R.string.learn_how, it.how)
+            calm.start(now)
+            say(teachSaid(it))
+            nextAt = now + Explain.ms(skill.format, it) + TEACH_MORE_MS
         }
 
         override fun draw(c: Canvas, now: Long) {
@@ -797,6 +834,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
                 Phase.TRY, Phase.ASK -> { k -> k == focus }
                 Phase.RIGHT -> { k -> k == picked }
                 Phase.WRONG -> { k -> item.right(shown[k]) }
+                Phase.TEACH -> { _ -> false }
             }
             glow.step(now, lit)
             val cur = if (phase == Phase.ASK || round.mark(round.step.item) != Round.Mark.MISS) round.step.item else -1
@@ -925,7 +963,9 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             val given = item.shown(round.shift)[k]
             val ok = item.right(given)
             if (round.pos == 0 && round.stage == Round.Stage.FIRST && firstMove > 0) learn?.signal(kid.id, "first_move", firstMove - askedAt)
-            log(kid, skill, item, given, ok, askedAt, round.attempt, input)
+            // Right after being shown a new fact: logged, not counted.
+            val attempt = if (round.step.item in taught && round.stage == Round.Stage.FIRST) Attempt.AGAIN else round.attempt
+            log(kid, skill, item, given, ok, askedAt, attempt, input)
             picked = k; pickedAt = now; shownAt = now
             when (round.answer(ok)) {
                 Round.Outcome.POINT -> {
@@ -949,9 +989,16 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         }
 
         private fun next(now: Long) {
+            if (phase == Phase.TEACH) {
+                // The fact was shown: now it is asked.
+                calm.end(now)
+                phase = Phase.ASK; picked = -1; focus = -1; askedAt = now; shownAt = now; firstMove = 0; arm()
+                return
+            }
             if (round.shown == null) {
                 // The end of the try: the real questions begin.
                 phase = Phase.ASK; picked = -1; msg = ""; focus = -1; askedAt = now; shownAt = now; firstMove = 0; arm()
+                teach(now)
                 return
             }
             calm.end(now)
@@ -962,6 +1009,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             if (msg.isNotEmpty()) say(msg)
             msgStrong = false
             arm()
+            teach(now)
         }
 
         private fun finishRound() {
@@ -978,7 +1026,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         }
     }
 
-    private enum class Phase { DEMO, TRY, ASK, RIGHT, WRONG }
+    private enum class Phase { DEMO, TRY, ASK, RIGHT, WRONG, TEACH }
 
     /** Drumul: a number at the top, the line below; walk to where it belongs and jump, or ← → OK. */
     private inner class Walk(val kid: Child, val skill: Skill, val items: List<Item>) : Stage() {
@@ -1380,6 +1428,8 @@ class LearnView(private val act: Activity, private var asked: String?, private v
 
         val item get() = items[idx]
         val p get() = item.problem!!
+        /** "Care metodă?": its first step (which method) is not part of the figure. */
+        val lead get() = if (item.steps.firstOrNull()?.wide == true) 1 else 0
         val n get() = item.steps.size
         /** The first step the child does in this problem (the wall does those before it). */
         val mine get() = n - plan.getOrElse(idx) { n }
@@ -1457,16 +1507,19 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             kit.para.color = Design.withAlpha(Design.TEXT, WallKit.ease((now - problemAt) / 260f))
             for ((i, l) in lines.withIndex()) c.drawText(l, Design.SAFE, TEXT_Y + i * (size + 10f), kit.para)
             kit.para.textSize = Design.LABEL
-            kit.figure(c, Figure.of(p, done), accent)
+            // Not before the method is picked: the drawing would give it away.
+            if (done >= lead) kit.figure(c, Figure.of(p, done - lead), accent)
             // The step line: the question, then (lit) what it worked out.
             if (stepLine.isNotEmpty() && state != DeskState.SOLVED) {
                 kit.msg.color = if (stepLit) accent else Design.TEXT
                 kit.fitted(c, stepLine, Design.W / 2, STEP_Y, kit.msg, Design.LABEL, Design.W - 2 * Design.SAFE)
             }
             if (state == DeskState.ASK || state == DeskState.RIGHT || state == DeskState.WRONG) {
+                val wide = item.steps[cardStep.coerceIn(0, n - 1)].wide
                 for (k in 0..2) {
                     val dim = state == DeskState.WRONG && k == picked
-                    kit.card(c, DESK_X[k], DESK_CARD_Y, accent, glow.v[k], cards[k], lift = lift(now - pickedAt).takeIf { k == picked } ?: 0f, dim = dim, size = DESK_CARD)
+                    if (wide) wideCard(c, k, cards[k], glow.v[k], dim)
+                    else kit.card(c, DESK_X[k], DESK_CARD_Y, accent, glow.v[k], cards[k], lift = lift(now - pickedAt).takeIf { k == picked } ?: 0f, dim = dim, size = DESK_CARD)
                 }
             }
             if (state == DeskState.SOLVED) {
@@ -1489,7 +1542,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             val k = calm.level(now)
             if (k > 0f) {
                 kit.veil(c, k)
-                kit.figure(c, Figure.of(p, done + 1), accent, k)
+                kit.figure(c, Figure.of(p, (done + 1 - lead).coerceAtLeast(0)), accent, k)
                 if (calmWhy.isNotEmpty()) {
                     kit.msg.color = Design.withAlpha(Design.TEXT, k)
                     kit.fitted(c, calmWhy, Design.W / 2, TEXT_Y + 40f, kit.msg, Design.LABEL, Design.W - 2 * Design.SAFE)
@@ -1541,7 +1594,25 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             }
         }
 
+        /** A wide card: a method's name ("Care metodă?"), lit in the child's colour when focused. */
+        private fun wideCard(c: Canvas, k: Int, text: String, glow: Float, dim: Boolean) {
+            val x = WIDE_X[k]
+            val r = RectF(x - WIDE_W / 2, DESK_CARD_Y - WIDE_H / 2, x + WIDE_W / 2, DESK_CARD_Y + WIDE_H / 2)
+            kit.fill.color = Design.withAlpha(accent, glow * 0.9f)
+            c.drawRoundRect(r, 18f, 18f, kit.fill)
+            kit.line.strokeWidth = Design.STROKE
+            kit.line.color = if (glow > 0.5f) accent else Design.DIM
+            c.drawRoundRect(r, 18f, 18f, kit.line)
+            kit.msg.color = if (dim) Design.DIM else if (glow > 0.5f) CardLook.ON_LIT else Design.TEXT
+            kit.fitted(c, text, x, DESK_CARD_Y + 12f, kit.msg, Design.LABEL, WIDE_W - 36f)
+        }
+
         private fun solved(now: Long) {
+            // "Care metodă?": the whole solution is shown, the child did its first step.
+            if (lead == 1) {
+                solvedLines.clear()
+                WordProblems.byKey(item.key.substringAfter(':'))?.steps?.forEach { solvedLines += it.how }
+            }
             set(DeskState.SOLVED, now)
             if (!worked) {
                 val all = mine == 0
@@ -1648,6 +1719,12 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             }
         }
 
+        /** Tabla înmulțirii: where each fact of the stage stands, row by table. */
+        val table = skill as? TableSkill
+        val states: Map<Int, List<Tables.State>>? = table?.let { t ->
+            learn?.log?.read { p -> val k = p.kids[kid.id]; t.tables.associateWith { a -> t.by.map { b -> Tables.state(k, minOf(a, b) to maxOf(a, b)) } } }
+        }
+
         override fun enter(now: Long) {
             say(if (newStar) "${str(R.string.learn_new_star)} ${skill.title}." else points)
             if (!newStar && line.isNotEmpty()) sayNext(line)
@@ -1668,7 +1745,47 @@ class LearnView(private val act: Activity, private var asked: String?, private v
                 kit.fill.color = Design.accent(kid.accent)
                 c.drawCircle(Design.W / 2, 120f, 7f + 5f * (1 - t), kit.fill)
             }
+            if (table != null && states != null) tableMap(c, table, states, Design.accent(kid.accent))
             if (due(stageAt + END_MS, now, true)) go(Sky(kid))
+        }
+
+        /**
+         * The stage's facts: filled in the child's colour once automatic, outlined while being learnt, faint while new.
+         * One to three tables: cells with their products; up to 10: a grid of dots (it has to fit the wall).
+         */
+        private fun tableMap(c: Canvas, t: TableSkill, st: Map<Int, List<Tables.State>>, accent: Int) {
+            val cols = t.by.toList()
+            val big = t.tables.size <= 3
+            val cell = if (big) 72f else 30f
+            val gap = if (big) 10f else 5f
+            val label = if (big) 86f else 0f
+            val w = label + cols.size * (cell + gap) - gap
+            val x0 = Design.W / 2 - w / 2 + label
+            val y0 = MAP_Y
+            for ((r, a) in t.tables.withIndex()) {
+                val y = y0 + r * (cell + gap)
+                if (big) {
+                    kit.msg.color = Design.TEXT
+                    kit.msg.textAlign = android.graphics.Paint.Align.RIGHT
+                    kit.fitted(c, "× $a", x0 - 18f, y + cell / 2 + 11f, kit.msg, Design.LABEL, label)
+                    kit.msg.textAlign = android.graphics.Paint.Align.CENTER
+                }
+                for ((i, b) in cols.withIndex()) {
+                    val x = x0 + i * (cell + gap)
+                    val rect = RectF(x, y, x + cell, y + cell)
+                    val state = st[a]?.getOrNull(i) ?: Tables.State.NEW
+                    kit.line.strokeWidth = Design.STROKE
+                    when (state) {
+                        Tables.State.AUTOMATIC -> { kit.fill.color = accent; c.drawRoundRect(rect, 10f, 10f, kit.fill) }
+                        Tables.State.LEARNING -> { kit.line.color = accent; c.drawRoundRect(rect, 10f, 10f, kit.line) }
+                        Tables.State.NEW -> { kit.line.color = Design.FAINT; c.drawRoundRect(rect, 10f, 10f, kit.line) }
+                    }
+                    if (big && state != Tables.State.NEW) {
+                        kit.msg.color = if (state == Tables.State.AUTOMATIC) CardLook.ON_LIT else Design.TEXT
+                        kit.fitted(c, "${a * b}", x + cell / 2, y + cell / 2 + 11f, kit.msg, 30f, cell - 8f)
+                    }
+                }
+            }
         }
 
         override fun ok(now: Long) { if (now - stageAt > 600) go(Sky(kid)) }
@@ -1684,6 +1801,8 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         const val LABEL_Y = 530f
         const val HINT_Y = 620f
         const val PICK_MSG_Y = 490f
+        /** A new fact stays on the wall this much longer than a "Uite cum" (it is being learnt, not corrected). */
+        const val TEACH_MORE_MS = 1500L
         /** Citesc propoziții: the sentence's type size (a word is [WallKit.WORD]). */
         const val SENTENCE = 64f
         /** Citesc: the word's baseline, above the picture cards. */
@@ -1722,6 +1841,12 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         const val STEP_Y = 540f
         const val DESK_CARD_Y = 612f
         const val DESK_CARD = 116f
+        /** Tabla înmulțirii's map on the end screen: its top. */
+        const val MAP_Y = 330f
+        /** "Care metodă?": three wide cards with a method's name. */
+        val WIDE_X = floatArrayOf(250f, 640f, 1030f)
+        const val WIDE_W = 350f
+        const val WIDE_H = 96f
         val DESK_X = floatArrayOf(440f, 640f, 840f)
         const val READ_MIN_MS = 2500L
         const val WORK_MS = 1800L

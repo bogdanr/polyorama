@@ -103,7 +103,8 @@ class LearnV3Test {
         read(quick, 12, 4_000, 0)
         assertTrue(quick.kids["k"]!!.skill("readwords")!!.mastered, "a fluent test-out")
         // Facts are unchanged: known is mastered, speed comes as review.
-        assertFalse(MathSkill.entries.any { it.fluentGates })
+        // Facts: only division waits for speed (owner 2026-12-12); the table's stages do too ([TableSkill]).
+        assertEquals(listOf(MathSkill.DIV), MathSkill.entries.filter { it.fluentGates })
     }
 
     // --- Word problems ---
@@ -164,15 +165,17 @@ class LearnV3Test {
         val p = Progress(zone)
         p.add("w", Rec.RoundEnd(1, t0, "k", "addsub100", 8, 8, true))
         p.add("w", Rec.RoundEnd(2, t0 + 1000, "k", "line1000", 6, 6, true))
+        p.add("w", Rec.RoundEnd(3, t0 + 1500, "k", "tabto4", 8, 8, true))
+        p.add("w", Rec.RoundEnd(4, t0 + 1600, "k", "methods", 4, 4, true))
         // Word problems never played: they come first...
-        assertEquals(Track.PROBLEMS, Composer.suggest(p.kids["k"], 3, p.dayOf(t0), all).first().track)
-        // ...until a round of them goes badly (0 of 3): the rest of the day, another subject first.
-        p.add("w", Rec.RoundEnd(3, t0 + 2000, "k", "sumdiff", 0, 3, true))
         val today = p.dayOf(t0)
-        assertTrue(Composer.suggest(p.kids["k"], 3, today, all).first().track != Track.PROBLEMS)
-        // The next day it is back in the turn.
-        p.add("w", Rec.RoundEnd(4, t0 + day, "k", "addsub100", 8, 8, true))
-        p.add("w", Rec.RoundEnd(5, t0 + day + 1000, "k", "line1000", 6, 6, true))
+        assertEquals(Track.PROBLEMS, Composer.suggest(p.kids["k"], 3, today, all).first().track)
+        // ...until a round of them goes badly (0 of 3): the rest of the day they wait behind every other subject.
+        p.add("w", Rec.RoundEnd(5, t0 + 2000, "k", "sumdiff", 0, 3, true))
+        assertTrue(Composer.suggest(p.kids["k"], 3, today, all).none { it.track == Track.PROBLEMS })
+        // The next day it is back in the turn (played least recently).
+        var seq = 5L
+        for (s in listOf("tabto4", "addsub100", "line1000", "methods")) p.add("w", Rec.RoundEnd(++seq, t0 + day + seq * 1000, "k", s, 8, 8, true))
         assertEquals(Track.PROBLEMS, Composer.suggest(p.kids["k"], 3, p.dayOf(t0 + day), all).first().track)
     }
 }

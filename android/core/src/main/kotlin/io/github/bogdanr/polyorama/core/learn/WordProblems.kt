@@ -276,6 +276,59 @@ object WordProblems {
         )
     }
 
+    // --- Care metodă? ---
+
+    /** What the child calls each method (the cards of the first step). */
+    val METHOD = mapOf(
+        ProblemSkill.SUM_DIFF to "Sumă și diferență", ProblemSkill.SUM_RATIO to "Sumă și cât",
+        ProblemSkill.DIFF_RATIO to "Diferență și cât", ProblemSkill.BACKWARDS to "Mersul invers",
+    )
+    private val CUES = mapOf(
+        ProblemSkill.SUM_DIFF to "„Împreună” e suma, „cu … mai mult” e diferența: sumă și diferență",
+        ProblemSkill.SUM_RATIO to "„Împreună” e suma, „de … ori” e câtul: sumă și cât",
+        ProblemSkill.DIFF_RATIO to "„De … ori” e câtul, „cu … mai mult” e diferența: diferență și cât",
+        ProblemSkill.BACKWARDS to "Știm doar ce a ieșit la sfârșit: mergem înapoi",
+    )
+    private val OTHERS = mapOf(
+        ProblemSkill.SUM_DIFF to listOf(ProblemSkill.SUM_RATIO, ProblemSkill.DIFF_RATIO),
+        ProblemSkill.SUM_RATIO to listOf(ProblemSkill.SUM_DIFF, ProblemSkill.DIFF_RATIO),
+        ProblemSkill.DIFF_RATIO to listOf(ProblemSkill.SUM_RATIO, ProblemSkill.SUM_DIFF),
+        ProblemSkill.BACKWARDS to listOf(ProblemSkill.SUM_DIFF, ProblemSkill.DIFF_RATIO),
+    )
+
+    /** Why the method [chosen] is wrong for a problem of [kind]. */
+    private fun whyNot(kind: ProblemSkill, chosen: ProblemSkill): String = when {
+        kind == ProblemSkill.BACKWARDS -> "E un singur număr, cu operații făcute pe rând: mergem înapoi."
+        chosen == ProblemSkill.BACKWARDS -> "Sunt doi copii și ce au ei, nu un număr la care ne-am gândit."
+        kind == ProblemSkill.SUM_DIFF && chosen == ProblemSkill.SUM_RATIO -> "Scrie „cu … mai mult”: e o diferență, nu „de … ori”."
+        kind == ProblemSkill.SUM_RATIO && chosen == ProblemSkill.SUM_DIFF -> "Scrie „de … ori”: e un cât, nu o diferență."
+        kind == ProblemSkill.DIFF_RATIO && chosen == ProblemSkill.SUM_RATIO -> "Nu știm cât au împreună; știm cu cât are unul mai mult."
+        kind == ProblemSkill.DIFF_RATIO && chosen == ProblemSkill.SUM_DIFF -> "Nu știm cât au împreună, iar „de … ori” e un cât."
+        else -> "Știm cât au împreună: e o sumă."
+    }
+
+    private val methodItems: List<Item> by lazy { ProblemSkill.entries.flatMap { k -> candidates(k).map(::methodOf) } }
+
+    /** Every "Care metodă?" item: each problem of the four banks. */
+    fun methods(): List<Item> = methodItems
+
+    /** The "Care metodă?" item of problem [inner] (a problem key). */
+    fun method(inner: String): Item? = byKey(inner)?.let(::methodOf)
+
+    /** Problem [it] as "Care metodă?": which method (wide cards), then the method's first step; the rest is shown. */
+    private fun methodOf(it: Item): Item {
+        val kind = it.problem!!.kind
+        val rng = Rng(it.key.hashCode().toLong())
+        val cards = (OTHERS.getValue(kind) + kind).map { k -> METHOD.getValue(k) }.toMutableList()
+        for (i in cards.size - 1 downTo 1) { val j = rng.nextInt(i + 1); val t = cards[i]; cards[i] = cards[j]; cards[j] = t }
+        val which = Step(
+            ask = "Ce fel de problemă este?", answer = METHOD.getValue(kind), choices = cards, how = CUES.getValue(kind),
+            said = "Ce fel de problemă este?", mistakes = OTHERS.getValue(kind).associate { o -> METHOD.getValue(o) to whyNot(kind, o) },
+            wide = true,
+        )
+        return it.copy(key = "${MethodSkill.id}:${it.key}", skill = MethodSkill.id, steps = listOf(which, it.steps[0]), beta = 0.0)
+    }
+
     // --- shared ---
 
     /**
@@ -315,6 +368,8 @@ object Fading {
     fun steps(skill: Skill): Int = if (skill == ProblemSkill.BACKWARDS) 2 else 3
 
     fun plan(skill: Skill, st: Progress.Skill?): List<Int> {
+        // "Care metodă?": four problems of mixed types, the child does both steps (which method, its first step).
+        if (skill == MethodSkill) return listOf(2, 2, 2, 2)
         val n = steps(skill)
         val tries = st?.firstTotal ?: 0
         val recent = st?.recentAccuracy() ?: Double.NaN

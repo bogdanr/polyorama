@@ -76,6 +76,8 @@ data class Step(
     val said: String = "",
     /** A wrong card → why it is wrong (a word problem's typical mistakes), said and shown with "Uite cum". */
     val mistakes: Map<String, String> = emptyMap(),
+    /** Words, not numbers, on its cards ("Sumă și cât"): drawn as three wide cards ("Care metodă?"). */
+    val wide: Boolean = false,
 ) {
     /** The cards after [shift] rotations: each shift moves the right card ([Item.shown]). */
     fun shown(shift: Int): List<String> = rotate(choices, shift)
@@ -121,6 +123,8 @@ data class Item(
     val picture: String = "",
     val said: String = "",
     val problem: Problem? = null,
+    /** A new fact: the wall shows it (and its "Uite cum") before asking it; that first answer is not counted. */
+    val intro: Boolean = false,
 ) {
     /** The cards in the order shown after [shift] rotations ([Round.shift]): each shift moves the right card. */
     fun shown(shift: Int): List<String> = rotate(choices, shift)

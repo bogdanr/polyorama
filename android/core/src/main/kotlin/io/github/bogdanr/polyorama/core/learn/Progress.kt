@@ -117,8 +117,25 @@ class Progress(
             internal set
     }
 
+    /**
+     * One multiplication fact for one child, both orders as one ([Tables]): right and fast on two different days in a
+     * row of right answers = automatic. A miss starts it over.
+     */
+    class Fact {
+        /** Right counted answers in a row (first tries and retests). */
+        var streak = 0
+            internal set
+        /** Local days with a right and fast answer since the last miss. */
+        val fastDays = TreeSet<Long>()
+        var seenMs = 0L
+            internal set
+        val automatic get() = streak >= 2 && fastDays.size >= 2
+    }
+
     class Kid(val id: String) {
         val skills = LinkedHashMap<String, Skill>()
+        /** Multiplication facts ("7x8", smaller first) → where the child stands ([Tables]). */
+        val facts = HashMap<String, Fact>()
         /** Local epoch day → that day. */
         val days = TreeMap<Long, Day>()
         var lastFormat: Format? = null
@@ -133,6 +150,8 @@ class Progress(
          * ended right after a failed word-problem round, and he opened word problems twice only to leave).
          */
         val poorDay = HashMap<Track, Long>()
+        /** Track → the local day of its last round. */
+        val trackDay = HashMap<Track, Long>()
         /** Quiet UX signals (plan §1.5): kind → count and sum of values. */
         val signals = HashMap<String, LongArray>()
         /** Tastez (plan typing-v1): keys, games, the best races. */
@@ -182,6 +201,7 @@ class Progress(
                 Skills.of(r.skill)?.let {
                     kid.lastFormat = it.format
                     kid.trackMs[it.track] = max(kid.trackMs[it.track] ?: Long.MIN_VALUE, r.tMs)
+                    kid.trackDay[it.track] = max(kid.trackDay[it.track] ?: Long.MIN_VALUE, dayOf(r.tMs))
                     if (r.done && r.steps > 0) {
                         if (r.points * 2 < r.steps) kid.poorDay[it.track] = dayOf(r.tMs) else kid.poorDay.remove(it.track)
                     }
@@ -196,6 +216,17 @@ class Progress(
 
     private fun answer(kid: Kid, a: Answer) {
         val s = kid.skills.getOrPut(a.skill) { Skill(a.skill) }
+        if (Tables.isFact(a.skill)) Tables.family(a.item)?.let { f ->
+            val st = kid.facts.getOrPut(Tables.factKey(f)) { Fact() }
+            st.seenMs = max(st.seenMs, a.tMs)
+            if (a.attempt == Attempt.FIRST || a.attempt == Attempt.RETEST) {
+                if (a.ok) {
+                    st.streak++
+                    val rt = a.rtMs - if (a.input == Input.KINECT) KINECT_MOVE_MS else 0L
+                    if (rt <= TABLE_FLUENT_MS) st.fastDays += dayOf(a.tMs)
+                } else { st.streak = 0; st.fastDays.clear() }
+            }
+        }
         s.lastMs = max(s.lastMs, a.tMs)
         s.seenMs[a.item] = a.tMs
         if (a.attempt == Attempt.FIRST || a.attempt == Attempt.RETEST) {
@@ -229,6 +260,12 @@ class Progress(
         s.days += d
         s.countDay(d)
         kid.day(d).apply { firstTotal++; if (a.ok) firstRight++ }
+        // A table stage: known when every one of its facts is automatic (owner: "he knows it when he is quick").
+        val table = s.def as? TableSkill
+        if (table != null) {
+            if (!s.mastered && Tables.mastered(kid, table)) s.masteredMs = a.tMs
+            return
+        }
         if (!s.mastered) {
             val testOut = s.firstTotal == s.testOut && s.firstRight >= s.testOut - 1
             val steady = s.firstTotal >= s.masterN && s.days.size >= MASTER_DAYS && s.recentAccuracy() >= s.masterAcc
