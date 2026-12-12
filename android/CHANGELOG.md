@@ -10,6 +10,10 @@ and in Romanian:
 the update (the wall shows them when it asks, the web UI under System); the GitHub release uses
 the same text. Fixes nobody would notice don't need a line.
 
+## 2026-12-12
+- en: Automatic updates look for a new version each time the lamp is switched off, and download and install it only while the lamp is off, so nobody sees them.
+  ro: Actualizările automate caută o versiune nouă de fiecare dată când se stinge lampa și o descarcă și o instalează doar cât lampa e stinsă, așa că nu le vede nimeni.
+
 ## 2026-12-11
 - en: Tastez, touch typing on a Bluetooth keyboard for the children and for guests: fireflies, meteors, a story read aloud, races against your own ghost and free writing; every right key plays the next note of a tune, and new keys open as the fingers learn them. In test until a parent releases it.
   ro: Tastez, scris cu zece degete pe o tastatură Bluetooth, pentru copii și pentru musafiri: licurici, meteori, o poveste citită cu voce tare, curse cu propria fantomă și scris liber; fiecare tastă corectă cântă nota următoare dintr-o melodie, iar tastele noi se deschid pe măsură ce degetele le învață. În test până când un părinte îl eliberează.

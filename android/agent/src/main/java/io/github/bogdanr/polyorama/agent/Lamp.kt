@@ -219,6 +219,7 @@ class Lamp(private val svc: AgentService) {
         WallScreen.lamp(false)
         ColourTestOverlay.hide() // a test field must not be what the wall shows when the lamp comes back
         poke.offer(Unit)
+        svc.updaterIfStarted?.lampOff()
         return note("lamp off ($why) after ${offSinceMs - t0} ms")
     }
 

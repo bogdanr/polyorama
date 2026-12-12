@@ -178,6 +178,7 @@ class AgentService : Service() {
     /** Archaeology packs on this unit (plan archeology v1). */
     lateinit var arch: io.github.bogdanr.polyorama.agent.archeology.AgentArchStore
     lateinit var updater: io.github.bogdanr.polyorama.agent.update.Updater
+    val updaterIfStarted get() = if (::updater.isInitialized) updater else null
     /** The same apps on every wall (app sync plan v1). */
     lateinit var appSync: io.github.bogdanr.polyorama.agent.apps.AppSyncer
         private set

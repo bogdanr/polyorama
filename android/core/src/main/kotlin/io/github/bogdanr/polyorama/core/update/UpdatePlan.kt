@@ -97,7 +97,7 @@ object UpdatePlan {
         val sdk: Int,
         val installed: Map<String, Int>,
         val rooted: Boolean,
-        /** The wall is idle: lamp off, or nothing playing / no scene / no key for a while. */
+        /** The wall is idle: its lamp is off (owner 2026-12-10: installs happen only then). */
         val idle: Boolean,
         /** This APK is a debug build (a dev lane): updated only when the channel was set by hand. */
         val debugBuild: Boolean = false,
@@ -143,7 +143,7 @@ object UpdatePlan {
             if (nowMs < u.snoozedUntilMs) return Decision.Wait(r, u.snoozedUntilMs, "later (asked)")
             return Decision.Go(r, apps, ask = true)
         }
-        if (!u.idle) return Decision.Wait(r, 0, "waiting for the wall to be idle")
+        if (!u.idle) return Decision.Wait(r, 0, "waiting for the lamp to be off")
         return Decision.Go(r, apps, ask = false)
     }
 }

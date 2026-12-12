@@ -27,11 +27,13 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Automatic updates (plan updates-v1). `updates/latest.json` on the Polyorama bucket (written by
- * CI, `tools/release/publish_update.py`) is fetched at start and every [CHECK_MS]; the policy is
- * [UpdatePlan.decide] (core, tested): the `updates` setting (prod / beta / off), the release's
- * age, root, idle, Play.
+ * CI, `tools/release/publish_update.py`) is fetched each time the lamp goes off ([lampOff]; owner 2026-12-10: "every
+ * time the lamp is off we check": not at boot, not on a timer, since the lamp never stays on more than a few hours).
+ * The policy is [UpdatePlan.decide] (core, tested): the `updates` setting (prod / beta / off), the release's age,
+ * root, idle (= lamp off, not dark for another wall's video or lesson), Play. Downloads and installs happen only
+ * while the lamp is off: an install takes ~30 s on a HY300, so nobody ever watches it.
  *
- *  - Rooted: when the release is old enough and the wall is idle, the APKs are installed with
+ *  - Rooted: when the release is old enough and the lamp is off, the APKs are installed with
  *    `su -c pm install` (probe first, then the agent, which restarts through MY_PACKAGE_REPLACED
  *    and the probe's watchdog). Nobody is asked.
  *  - Not rooted: the next time someone uses the remote with the launcher in front,
@@ -60,21 +62,26 @@ class Updater(private val svc: AgentService) {
     @Volatile private var askedAtMs = 0L
     private var thread: Thread? = null
     @Volatile private var rootCache: Boolean? = null
+    private val lampWentOff = java.util.concurrent.LinkedBlockingQueue<Unit>()
+
+    /** The lamp just went off ([io.github.bogdanr.polyorama.agent.Lamp.off]): check for an update now. */
+    fun lampOff() { lampWentOff.offer(Unit) }
 
     fun start() {
         thread = Thread({
             try { File(dir, "latest.json").takeIf { it.isFile }?.let { manifest = UpdateManifest.parse(it.readText()) } } catch (_: Exception) {}
-            try { Thread.sleep(START_DELAY_MS) } catch (e: InterruptedException) { return@Thread }
-            var lastFetch = 0L
+            // Started with the lamp already off (an agent restart in the dark): that counts as a lamp-off.
+            if (svc.lamp.off) lampOff()
             while (true) {
+                // The tick only re-decides on the cached manifest (a release growing old enough during a long dark
+                // spell, the question at the wall without root); the network is used only after a lamp-off.
+                val wentOff = try { lampWentOff.poll(TICK_MS, TimeUnit.MILLISECONDS) != null } catch (e: InterruptedException) { return@Thread }
                 try {
-                    val now = SystemClock.elapsedRealtime()
-                    if (lastFetch == 0L || now - lastFetch >= CHECK_MS) { lastFetch = now; fetch() }
+                    if (wentOff && idle()) fetch()
                     step()
                 } catch (e: Exception) {
                     AgentLog.add("update: ${e.javaClass.simpleName}: ${e.message}")
                 }
-                try { Thread.sleep(TICK_MS) } catch (e: InterruptedException) { return@Thread }
             }
         }, "updater").apply { isDaemon = true; priority = Thread.MIN_PRIORITY; start() }
     }
@@ -124,12 +131,11 @@ class Updater(private val svc: AgentService) {
         ok
     }
 
-    /** Nobody is using the wall: lamp off, or nothing playing and no activity for [IDLE_MS]. */
-    fun idle(): Boolean {
-        val l = svc.lamp
-        if (l.off) return true
-        return !l.playing && SystemClock.elapsedRealtime() - l.lastActivityMs > IDLE_MS
-    }
+    /**
+     * The lamp is off, and not because another wall plays a video or a lesson: that wall wakes this one when it ends,
+     * and an agent restarting through the update would miss the word and stay dark.
+     */
+    fun idle(): Boolean = svc.lamp.off && !svc.lamp.videoDark
 
     private fun unit() = UpdatePlan.Unit(
         unitId = svc.store.unitId,
@@ -150,9 +156,14 @@ class Updater(private val svc: AgentService) {
         val d = UpdatePlan.decide(manifest, channel(), unit(), System.currentTimeMillis())
         decision = d
         if (d !is Decision.Go || busy != null) return
-        // Fetch early (also while waiting to ask), so the install itself is quick.
+        // Downloads only in the dark too (also the one a wall without root will ask about), so the question is quick.
+        if (!idle() && !downloaded(d.release, d.apps)) return
         val files = download(d.release, d.apps) ?: return
-        if (!d.ask) { install(d.release, files, silent = true); return }
+        if (!d.ask) {
+            if (!idle()) { AgentLog.add("update: the lamp came on during the download: ${d.release.versionName} installs at the next lamp-off"); return }
+            install(d.release, files, silent = true)
+            return
+        }
         // Ask only when someone is at the wall: the launcher in front, the remote used in the last minute.
         val now = SystemClock.elapsedRealtime()
         if (HomeActivity.current != null && now - svc.lamp.lastHumanMs < 60_000 && now - askedAtMs > ASK_EVERY_MS) {
@@ -191,6 +202,10 @@ class Updater(private val svc: AgentService) {
     }
 
     // ---- Download + checks ---------------------------------------------------------------------
+
+    /** Every one of [apps] already downloaded (by size; [download] checks the sha256). */
+    private fun downloaded(r: UpdateManifest.Release, apps: List<String>): Boolean =
+        apps.all { app -> r.apps[app]?.let { File(dir, "$app-${r.versionCode}.apk").length() == it.size } ?: true }
 
     /** The release's [apps] in `files/update/`, every one checked; null (and [error]) when one fails. */
     private fun download(r: UpdateManifest.Release, apps: List<String>): List<Pair<String, File>>? {
@@ -298,10 +313,7 @@ class Updater(private val svc: AgentService) {
     companion object {
         const val BASE = "https://polyorama.vpn.cafe"
         val APPS = listOf("agent" to "io.github.bogdanr.polyorama.agent", "probe" to "io.github.bogdanr.polyorama.probe")
-        const val CHECK_MS = 6 * 3_600_000L
         const val TICK_MS = 5 * 60_000L
-        const val START_DELAY_MS = 90_000L
-        const val IDLE_MS = 30 * 60_000L
         const val ASK_EVERY_MS = 30 * 60_000L
 
         fun sha256(f: File): String {
