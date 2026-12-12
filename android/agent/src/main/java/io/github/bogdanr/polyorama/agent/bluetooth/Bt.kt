@@ -1076,8 +1076,18 @@ class Bt(private val svc: AgentService) {
             val kind = known[d.address]?.kind ?: classify(d, null)
             AgentLog.add("bt: pairing request ${d.address} (${kind.id}) variant $variant${if (key >= 0) ", code shown" else ""}")
             when (variant) {
-                VARIANT_DISPLAY_PASSKEY -> if (key >= 0) setState(d.address, "code:" + String.format(java.util.Locale.US, "%06d", key))
-                VARIANT_DISPLAY_PIN -> if (key >= 0) setState(d.address, "code:" + String.format(java.util.Locale.US, "%04d", key))
+                // Settings confirms a shown passkey (privileged; tried, refused without root rights), and hands a shown PIN
+                // back with setPin: without it the stack waits and the keyboard's PIN + Enter never matches (p3, 2026-12-12:
+                // Bluetooth 3.0 Keyboard asks for a PIN, the stack picks it, variant 5).
+                VARIANT_DISPLAY_PASSKEY -> if (key >= 0) {
+                    setState(d.address, "code:" + String.format(java.util.Locale.US, "%06d", key))
+                    try { d.setPairingConfirmation(true) } catch (e: SecurityException) { AgentLog.add("bt: passkey not confirmed (${e.message?.take(60)}); the keyboard's Enter has to") }
+                }
+                VARIANT_DISPLAY_PIN -> if (key >= 0) {
+                    val pin = String.format(java.util.Locale.US, "%04d", key)
+                    setState(d.address, "code:$pin")
+                    if (!d.setPin(pin.toByteArray())) AgentLog.add("bt: the stack refused the PIN it picked for ${d.address}")
+                }
                 // Only for a keyboard or remote we pair: a speaker's legacy PIN is the stack's own business (0000).
                 BluetoothDevice.PAIRING_VARIANT_PIN -> if (kind == BtKind.KEYBOARD || kind == BtKind.REMOTE) {
                     val pin = String.format(java.util.Locale.US, "%04d", java.security.SecureRandom().nextInt(10_000))

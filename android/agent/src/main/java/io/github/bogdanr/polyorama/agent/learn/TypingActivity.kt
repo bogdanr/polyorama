@@ -320,7 +320,9 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
             KeyEvent.KEYCODE_DPAD_UP -> { st.vertical(-1); true }
             KeyEvent.KEYCODE_DPAD_DOWN -> { st.vertical(1); true }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyMap.ENTER, KeyMap.NUMPAD_ENTER -> { if (e.repeatCount == 0) st.ok(now); true }
-            KeyMap.DEL -> { st.erase(); true }
+            // Backspace erases where something is typed; on a menu (who, a child's games, a round's end) it is Back
+            // (owner 2026-12-12: a compact keyboard's Esc is ` without Fn, so Backspace is the reachable way back).
+            KeyMap.DEL -> { if (!st.menu) st.erase() else if (e.repeatCount == 0) st.back(); true }
             KeyMap.TAB -> { st.vertical(1); true }
             else -> {
                 val ch = KeyMap.charOf(e.keyCode, e.metaState, e.getUnicodeChar(e.metaState))
@@ -347,6 +349,8 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
         open fun ok(now: Long) {}
         open fun typed(ch: Char, now: Long) {}
         open fun erase() {}
+        /** Nothing is typed here: Backspace is Back. */
+        open val menu: Boolean = false
         /** Holding a key types it again (Backspace and letters in free writing only). */
         open val repeats: Boolean = false
         /** Back/Esc: true = handled here. */
@@ -378,6 +382,7 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
     /** "Cine tastează?": the children on top, the guests below with a new guest first. */
     private inner class Who : Stage() {
         override val name = "who"
+        override val menu = true
         val kids = children().take(4).map(Learner::of)
         val guests = (learn?.guests()?.take(Guest.SHOWN) ?: emptyList()).map(Learner::of)
         /** Row 0: children; row 1: "Musafir nou" (null) and the guests. */
@@ -637,6 +642,7 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
     /** The person's keyboard as a constellation, the games (the suggested one focused), the tune. */
     private inner class Home(val p: Learner) : Stage() {
         override val name = "home"
+        override val menu = true
         val accent = Design.accent(p.accent)
         val st = state(p)
         val open = TypingCoach.suggest(st, p.guest)
@@ -756,7 +762,8 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
         }
 
         /** Letters on the home: Enter's job is to start; a letter starts the focused game too (it is what they came for). */
-        override fun typed(ch: Char, now: Long) { if (!capped && ch != ' ' && focus < open.size) play(games[focus]) }
+        // Letters only: ` (a compact keyboard's Esc without Fn) and other signs started a game (owner 2026-12-12).
+        override fun typed(ch: Char, now: Long) { if (!capped && ch.isLetter() && focus < open.size) play(games[focus]) }
 
         fun play(g: Game) {
             val s = state(p)
@@ -1154,6 +1161,7 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
     /** The end of a story: the wall reads it all, then the round's end. */
     private inner class StoryEnd(val p: Learner, val story: TypeTexts.Story, val points: Int, val units: Int, val last: Typed?, val since: Long) : Stage(), Reading {
         override val name = "story_end"
+        override val menu = true
         override fun enter(now: Long) {
             say(story.title, LearnVoice.LONG_WAIT_MS)
             for (s in story.sentences) sayNext(s, LearnVoice.LONG_WAIT_MS)
@@ -1320,6 +1328,7 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
     /** The round's end. */
     private inner class End(val p: Learner, val points: Int, val units: Int, val t: Typed?, val extra: String, since: Long) : Stage() {
         override val name = "end"
+        override val menu = true
         val accent = Design.accent(p.accent)
         val opened: Char? = state(p).let { st -> st.newKey?.takeIf { st.newKeyMs >= since } }
         val title = when {

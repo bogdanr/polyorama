@@ -20,6 +20,10 @@ class KeyboardKeysTest {
         assertEquals(Key.BACK, KeyboardKeys.key(KeyboardKeys.ESCAPE))
         assertEquals(Key.BACK, KeyboardKeys.key(KeyboardKeys.DEL))
         assertEquals(Key.NEXT_WALL, KeyboardKeys.key(KeyboardKeys.TAB))
+        // The Windows key is Home, and is not swallowed with the other Meta keys.
+        assertEquals(Key.HOME, KeyboardKeys.key(KeyboardKeys.META_LEFT))
+        assertTrue(KeyboardKeys.isHome(KeyboardKeys.META_RIGHT))
+        assertFalse(KeyboardKeys.swallowed(KeyboardKeys.META_LEFT, KeyboardKeys.META_META_ON))
         // Letters and Space stay on the keyboard's own wall.
         assertNull(KeyboardKeys.key(29))   // A
         assertNull(KeyboardKeys.key(62))   // SPACE

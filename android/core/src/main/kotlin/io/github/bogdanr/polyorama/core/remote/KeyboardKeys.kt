@@ -24,6 +24,8 @@ object KeyboardKeys {
     const val MEDIA_NEXT = 87
     const val PAGE_DOWN = 93
     const val ESCAPE = 111
+    const val META_LEFT = 117
+    const val META_RIGHT = 118
     const val NUMPAD_ENTER = 160
     const val CHANNEL_UP = 166
     const val SETTINGS = 176
@@ -46,7 +48,6 @@ object KeyboardKeys {
     private val SWALLOWED = setOf(
         64,  // EXPLORER
         65,  // ENVELOPE
-        117, 118, // META_LEFT, META_RIGHT
         120, // SYSRQ (screenshot)
         174, // BOOKMARK
         187, // APP_SWITCH
@@ -71,7 +72,8 @@ object KeyboardKeys {
         ENTER, NUMPAD_ENTER, DPAD_CENTER -> Key.OK
         ESCAPE, DEL, BACK -> Key.BACK
         MENU, SETTINGS -> Key.MENU
-        HOME -> Key.HOME
+        // The Windows key is the remote's Home (owner 2026-12-12): out of anything, on every wall.
+        HOME, META_LEFT, META_RIGHT -> Key.HOME
         MEDIA_PLAY_PAUSE -> Key.PLAY_PAUSE
         TAB, PAGE_DOWN, MEDIA_NEXT, CHANNEL_UP -> Key.NEXT_WALL
         else -> null
@@ -90,9 +92,12 @@ object KeyboardKeys {
         }
     }
 
+    /** The Windows key alone: Home. */
+    fun isHome(code: Int): Boolean = code == META_LEFT || code == META_RIGHT
+
     /** Never given to Android: see [SWALLOWED]; also Alt/Meta+Tab (recent apps) and any Meta shortcut. */
     fun swallowed(code: Int, meta: Int): Boolean =
-        code in SWALLOWED || meta and META_META_ON != 0 || (code == TAB && meta and META_ALT_ON != 0)
+        code in SWALLOWED || (!isHome(code) && meta and META_META_ON != 0) || (code == TAB && meta and META_ALT_ON != 0)
 
     /**
      * On our own screens (not while typing in a text field): the keyboard key as the remote key the screens were

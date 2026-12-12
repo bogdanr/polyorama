@@ -206,7 +206,7 @@ class PadKeys : AccessibilityService() {
             val mode = e.keyCode == KeyEvent.KEYCODE_BUTTON_MODE
             // A computer keyboard is the room's remote too (keyboard plan KB2): its own keys first (KB4, KB5).
             val kb = !mode && fromKeyboard(e)
-            if (kb) keyboard(e)?.let { return it }
+            if (kb) keyboard(ctx, e)?.let { return it }
             if (kb && KeyboardKeys.key(e.keyCode) == null) return false   // letters, Space…: this wall's screen or app
             // Something is typed on this wall (Tastez, a text field of ours): Enter, Esc, arrows and Backspace stay with
             // the letters, never relayed to the active wall (plan typing-v1).
@@ -275,8 +275,12 @@ class PadKeys : AccessibilityService() {
          *  - 1-9: the wall with that number takes the remote, unless something is being typed.
          *  - Backspace over an app: Back, unless something is being typed (our screens: [PsWindow] makes it Back).
          */
-        private fun keyboard(e: KeyEvent): Boolean? {
+        private fun keyboard(ctx: Context, e: KeyEvent): Boolean? {
             val down = e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0
+            if (KeyboardKeys.isHome(e.keyCode)) {
+                if (down) keyboardHome(ctx)
+                return true
+            }
             if (KeyboardKeys.swallowed(e.keyCode, e.metaState)) {
                 if (down) KeyLog.note(System.currentTimeMillis(), "keyboard ${KeyEvent.keyCodeToString(e.keyCode)} kept from Android")
                 return true
@@ -305,6 +309,31 @@ class PadKeys : AccessibilityService() {
             return try {
                 service?.rootInActiveWindow?.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)?.isEditable == true
             } catch (_: Exception) { false }
+        }
+
+        /**
+         * The Windows key (owner 2026-12-12): the remote's Home. Over anything on this wall when the remote commands it
+         * (our launcher's HOME intent is a Home press for the whole room, as PS does); else sent to the wall it commands.
+         * Lamp off: it lights the lamp, like any remote key, and does nothing else.
+         */
+        private fun keyboardHome(ctx: Context) {
+            val svc = AgentService.instance
+            val lamp = svc?.lamp
+            if (lamp != null && !lamp.lit) { lamp.remoteKey(); return }
+            val v = svc?.let { runCatching { it.cluster.view() }.getOrNull() }
+            if (svc != null && v != null && v.active >= 0 && v.active != svc.cluster.prefs.wall) {
+                svc.lamp.touch("keyboard")
+                relay.execute {
+                    val why = try { svc.server?.padKey(Key.HOME, 0, false, io.github.bogdanr.polyorama.core.tutorial.Input.REMOTE) ?: return@execute } catch (ex: Exception) { ex.message }
+                    AgentLog.add("keyboard: home for wall ${v.active + 1} not sent: $why")
+                }
+                return
+            }
+            lamp?.touch("keyboard")
+            app = ctx.applicationContext
+            if (QuickMenuActivity.open) QuickMenuActivity.closeAll()
+            KeyLog.note(System.currentTimeMillis(), "keyboard Windows key: home")
+            open(null, Intent.FLAG_ACTIVITY_NEW_TASK)
         }
 
         /** Set while a screen of ours takes digits itself (the PIN pad): 1-9 type, they don't pick a wall. */
