@@ -82,7 +82,7 @@ class NavTest {
     @Test
     fun theBarShowsOnlyMoodsWithItemsThenApps() {
         assertEquals(listOf(calm, discover, learn, create, play, party, apps), layout.shown)
-        assertEquals(listOf("travellers", "snowglobe", "ghosts", "cemetery", "gallery", "jungle", "varmints", "relax"), layout.rows[calm])
+        assertEquals(listOf("travellers", "snowglobe", "ghosts", "cemetery", "gallery", "jungle", "varmints", "windows", "relax"), layout.rows[calm])
         assertEquals("system", layout.rows[apps].last())
         assertEquals(calm to 0, home.page to home.focusOn(calm))
         assertTrue(home.menu); assertFalse(home.bar)
@@ -110,12 +110,12 @@ class NavTest {
 
     @Test
     fun leftRightPastTheEndOfARowGoOnToTheNextMood() {
-        val lastCalm = press(press(press(press(press(press(press(home, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state, Key.RIGHT).state
-        assertEquals(7, lastCalm.focusOn(calm)) // Unwind
+        val lastCalm = (1..8).fold(home) { st, _ -> press(st, Key.RIGHT).state }
+        assertEquals(8, lastCalm.focusOn(calm)) // Unwind, after Ferestre
         val s = press(lastCalm, Key.RIGHT).state
         assertEquals(Triple(discover, 0, false), Triple(s.page, s.focusOn(discover), s.bar))
         val back = press(s, Key.LEFT).state
-        assertEquals(calm to 7, back.page to back.focusOn(calm))
+        assertEquals(calm to 8, back.page to back.focusOn(calm))
         assertFalse(press(home, Key.LEFT).changed) // the very first item: nothing before it
         // Discover's last item (the Muse lab, after Sun, Moon, Archaeology, Anaglyph, Prism, the entity, Muse Live) goes on into Learn (maths, Tastez), then Create, Play (Pong, Stick Fight, Light painting), Play's into Party, Party's into Apps; Apps' last item (System) stops.
         val lastDiscover = UiState(page = discover, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[discover] = 7 }, menu = true).sanitized(layout)
@@ -233,8 +233,9 @@ class NavTest {
         assertEquals("gallery", next("cemetery"))
         assertEquals("jungle", next("gallery"))
         assertEquals("varmints", next("jungle"))
-        // Unwind (an app with the headband, not a scene) ends the Calm row
-        assertEquals("relax", next("varmints"))
+        // Ferestre (plan camera-windows v1), then Unwind (an app with the headband, not a scene) ends the Calm row
+        assertEquals("windows", next("varmints"))
+        assertEquals("relax", next("windows"))
         assertEquals("relax", next("sun", -1))
         // Owner 2026-12-04: Up/Down are the scene's; they never start another mood's item (art, ghosts and the
         // cemetery jumped to Discover). Alone or with several walls, held or not, nothing changes.

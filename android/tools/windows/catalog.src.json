@@ -1,0 +1,166 @@
+{
+ "version": 1,
+ "note": "Ferestre / Windows public catalog (plan camera-windows v1). Operators asked 2026-12-12: all agreed.",
+ "sources": [
+  {
+   "id": "maui-wailea",
+   "name": "Maui, Wailea",
+   "place": "Maui, Hawaii",
+   "steps": [
+    {
+     "url": "https://relay.ozolio.com/ses.api?cmd=init&oid=CID_GQRS00000091&ver=5&channel=0&control=1&document=https%3A%2F%2Fwww.ozolio.com%2Fexplore%2FGQRS00000091",
+     "take": {
+      "sid": "session.id"
+     }
+    },
+    {
+     "url": "https://relay.ozolio.com/ses.api?cmd=open&oid={sid}&output=1&format=M3U8&profile=AUTO",
+     "take": {
+      "url": "output.source"
+     }
+    }
+   ],
+   "sound": false,
+   "credit": "Wailea Beach Marriott Resort",
+   "page": "https://www.ozolio.com/explore/GQRS00000091",
+   "url": ""
+  },
+  {
+   "id": "honolulu-kahala",
+   "name": "Honolulu, Kahala",
+   "place": "Oʻahu, Hawaii",
+   "steps": [
+    {
+     "url": "https://relay.ozolio.com/ses.api?cmd=init&oid=CID_IBQS00000079&ver=5&channel=0&control=1&document=https%3A%2F%2Fwww.ozolio.com%2Fexplore%2FIBQS00000079",
+     "take": {
+      "sid": "session.id"
+     }
+    },
+    {
+     "url": "https://relay.ozolio.com/ses.api?cmd=open&oid={sid}&output=1&format=M3U8&profile=AUTO",
+     "take": {
+      "url": "output.source"
+     }
+    }
+   ],
+   "sound": false,
+   "credit": "The Kahala Hotel & Resort",
+   "page": "https://www.ozolio.com/explore/IBQS00000079",
+   "url": ""
+  },
+  {
+   "id": "yosemite",
+   "name": "Yosemite, El Capitan",
+   "place": "California",
+   "url": "https://cs9.pixelcaster.com/live/turtleback.stream/playlist.m3u8",
+   "sound": false,
+   "credit": "Yosemite Conservancy",
+   "page": "https://yosemite.org/webcams/el-capitan/"
+  },
+  {
+   "id": "grouse-mountain",
+   "name": "Grouse Mountain",
+   "place": "Vancouver, Canada",
+   "steps": [
+    {
+     "url": "https://relay.ozolio.com/ses.api?cmd=init&oid=CID_YBLM00000045&ver=5&channel=0&control=1&document=https%3A%2F%2Fwww.ozolio.com%2Fexplore%2FYBLM00000045",
+     "take": {
+      "sid": "session.id"
+     }
+    },
+    {
+     "url": "https://relay.ozolio.com/ses.api?cmd=open&oid={sid}&output=1&format=M3U8&profile=AUTO",
+     "take": {
+      "url": "output.source"
+     }
+    }
+   ],
+   "sound": false,
+   "credit": "Grouse Mountain",
+   "page": "https://www.ozolio.com/explore/YBLM00000045",
+   "url": ""
+  },
+  {
+   "id": "marblehead",
+   "name": "Marblehead lighthouse",
+   "place": "Lake Erie, Ohio",
+   "url": "https://cs9.pixelcaster.com/live/lesi-lighthouse.stream/playlist.m3u8",
+   "sound": false,
+   "credit": "Lake Erie Shores & Islands",
+   "page": "https://www.shoresandislands.com/plan-your-visit/webcams/"
+  },
+  {
+   "id": "ocean-voyager",
+   "name": "Ocean Voyager",
+   "place": "Georgia Aquarium, Atlanta",
+   "steps": [
+    {
+     "url": "https://relay.ozolio.com/ses.api?cmd=init&oid=EMB_PNKJ00000043&ver=5&channel=0&control=1&document=https%3A%2F%2Fwww.ozolio.com%2Fexplore%2FPNKJ00000043",
+     "take": {
+      "sid": "session.id"
+     }
+    },
+    {
+     "url": "https://relay.ozolio.com/ses.api?cmd=open&oid={sid}&output=1&format=M3U8&profile=AUTO",
+     "take": {
+      "url": "output.source"
+     }
+    }
+   ],
+   "sound": false,
+   "credit": "Georgia Aquarium",
+   "page": "https://www.georgiaaquarium.org/webcam/ocean-voyager/",
+   "url": ""
+  },
+  {
+   "id": "jellies",
+   "name": "Jellies",
+   "place": "Georgia Aquarium, Atlanta",
+   "steps": [
+    {
+     "url": "https://relay.ozolio.com/ses.api?cmd=init&oid=EMB_AHAJ0000010B&ver=5&channel=0&control=1&document=https%3A%2F%2Fwww.ozolio.com%2Fexplore%2FAHAJ0000010B",
+     "take": {
+      "sid": "session.id"
+     }
+    },
+    {
+     "url": "https://relay.ozolio.com/ses.api?cmd=open&oid={sid}&output=1&format=M3U8&profile=AUTO",
+     "take": {
+      "url": "output.source"
+     }
+    }
+   ],
+   "sound": false,
+   "credit": "Georgia Aquarium",
+   "page": "https://www.georgiaaquarium.org/webcam/jelly-webcam/",
+   "url": ""
+  },
+  {
+   "id": "stralsund",
+   "name": "Stralsund, Gorch Fock I",
+   "place": "Stralsund, Germany",
+   "url": "https://cdn.livespotting.com/vpu/tcnhc5fw/3nis26zn_hub.m3u8",
+   "sound": false,
+   "credit": "livespotting.tv",
+   "page": "https://www.livespotting.tv/deutschland/stralsund/3nis26zn"
+  },
+  {
+   "id": "nice",
+   "name": "Nice, Promenade des Anglais",
+   "place": "Nice, France",
+   "url": "https://ds2-cache.quanteec.com/contents/encodings/live/4c362a32-a803-482b-3338-3630-6d61-63-b2af-1318979a1b8fd/master.m3u8",
+   "sound": false,
+   "credit": "viewsurf",
+   "page": "https://viewsurf.com/univers/plage/vue/19322-france-provence-alpes-cote-dazur-nice-nice-promenade-des-anglais"
+  },
+  {
+   "id": "split",
+   "name": "Split, the Riva",
+   "place": "Split, Croatia",
+   "url": "https://cdn-008.whatsupcams.com/hls/hr_split04.m3u8",
+   "sound": true,
+   "credit": "WhatsUpCams",
+   "page": "https://www.whatsupcams.com/en/webcams/croatia/split-dalmatia/split/split-riva-hrvatskog-preporoda/"
+  }
+ ]
+}

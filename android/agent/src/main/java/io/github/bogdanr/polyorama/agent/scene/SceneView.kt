@@ -32,6 +32,8 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
     private val renderer = SceneRenderer(ctx, { snap }) { id, nowNs -> adapt(id, nowNs) }
 
     init {
+        // The bench's "awake" ([benchAwake]) reaches this view even if it was never stopped since the agent started.
+        live = java.lang.ref.WeakReference(this)
         io.github.bogdanr.polyorama.agent.vms.VmsHost.attach(context)
         SceneHost.current = AgentSceneHost // the drawers ask the wall (shared :scenes)
         setEGLContextClientVersion(3)
@@ -250,7 +252,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
          * The Sun asks for 15 and 20 only while an eruption runs ([SceneDraw.wantFps]); the Moon
          * barely moves: 10 (6 vsyncs).
          */
-        val SCENE_FPS = mapOf("ghosts" to 20, "cemetery" to 20, "sun" to 20, "moon" to 10, "gallery" to 15, "constellation" to 30,
+        val SCENE_FPS = mapOf("windows" to 30, "ghosts" to 20, "cemetery" to 20, "sun" to 20, "moon" to 10, "gallery" to 15, "constellation" to 30,
             "embers" to 20, "skin" to 20, "crescendo" to 20,
             // Jungle: 30 only in gusts and while someone rustles; 20 breeze, 10 calm (FloraDraw.wantFps).
             "jungle" to 30,
@@ -318,7 +320,8 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         "timemachine" to TimeMachineDraw(ctx),
         "snowglobe" to io.github.bogdanr.polyorama.agent.scene.snowglobe.SnowGlobeDraw(ctx),
     ) + io.github.bogdanr.polyorama.agent.adult.AdultDraw().let { a -> mapOf("embers" to a, "skin" to a, "crescendo" to a) } +
-        io.github.bogdanr.polyorama.agent.video.VideoDraw(ctx).let { v -> mapOf("video" to v) }
+        io.github.bogdanr.polyorama.agent.video.VideoDraw(ctx).let { v -> mapOf("video" to v) } +
+        mapOf("windows" to io.github.bogdanr.polyorama.agent.windows.WindowsDraw(ctx))
     /** Every installed mood and Studio draft (content packs v5): one renderer for all of them. */
     private val moodDraw = io.github.bogdanr.polyorama.agent.mood.MoodDraw(ctx)
 

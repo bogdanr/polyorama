@@ -993,7 +993,9 @@ class HomeActivity : Activity(), Cluster.Listener {
             io.github.bogdanr.polyorama.core.archeology.ArchWalls.paramsFor(params, s.picks, me)
         else if (!activeMe && !preview) AgentService.instance?.let { svc -> io.github.bogdanr.polyorama.core.stereo.Glasses.forWall(def, params) { svc.settings.effective(it) } } ?: params
         else params
-        val snap = placed(SceneSnap(def, s.seed, s.sceneT0, shown, me, wallsN, pace = s.pace))
+        // Ferestre: a wall with no window of its own is dark (owner 2026-12-12: "Pereții fără fereastră trebuie să fie opriți").
+        val blank = def.id == io.github.bogdanr.polyorama.core.windows.Windows.SCENE && io.github.bogdanr.polyorama.agent.windows.WindowsStore.here().isEmpty()
+        val snap = placed(SceneSnap(def, s.seed, s.sceneT0, shown, me, wallsN, pace = s.pace, blank = blank))
         // The menu is open on this wall over what runs: the scene surface is above the launcher
         // window, so it steps aside (sound on) until Back/OK closes the menu.
         if (covered) {

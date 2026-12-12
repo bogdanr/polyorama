@@ -366,6 +366,16 @@ object Scenes {
     ))
 
     /**
+     * Ferestre / Windows (plan camera-windows v1, owner 2026-12-11): live cameras as windows on the walls, the home's
+     * own and a few from around the world. Each wall shows its own windows (the web page places them); a wall without
+     * one goes dark. `sound`: the camera's sound through the projector (one window per wall has it); off is also what
+     * silences Home Assistant's camera over an app ([io.github.bogdanr.polyorama.core.windows.Windows.OVERLAY_S]).
+     */
+    val WINDOWS = SceneDef(io.github.bogdanr.polyorama.core.windows.Windows.SCENE, Section.AMBIENT, listOf(
+        Setting("sound", listOf("off", "quiet", "normal"), default = 2),
+    ))
+
+    /**
      * "Jungla" (plans flora-jungle-night v3, flora-jungle v4): one forest of photographic plants
      * around the room, each wall a view into it, at night, moving in the shared wind; the
      * Kinect's wall lets people rustle the leaves. Four settings, each always visible on the wall
@@ -553,7 +563,7 @@ object Scenes {
     private val unlisted = listOf(VMS, STEREO, CHROMA)
 
     /** The scenes compiled into this APK. */
-    val builtIn = listOf(GHOSTS, CEMETERY, SUN, MOON, GALLERY, VIDEO, MUSIC, CONSTELLATION, JUNGLE, VARMINTS, TRAVELLERS, ARCHEOLOGY, SOLIDS, PRISM, TIMEMACHINE, SNOWGLOBE)
+    val builtIn = listOf(GHOSTS, CEMETERY, SUN, MOON, GALLERY, VIDEO, WINDOWS, MUSIC, CONSTELLATION, JUNGLE, VARMINTS, TRAVELLERS, ARCHEOLOGY, SOLIDS, PRISM, TIMEMACHINE, SNOWGLOBE)
 
     /** Built-in scenes, then the installed moods (content packs v5): new ones appear everywhere by themselves. */
     val all: List<SceneDef> get() = builtIn + io.github.bogdanr.polyorama.core.mood.MoodRegistry.scenes()

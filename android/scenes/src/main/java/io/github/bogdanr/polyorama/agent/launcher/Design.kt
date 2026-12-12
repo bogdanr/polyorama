@@ -155,7 +155,9 @@ enum class Icon {
     // Snow Globe (plan snow-globe v1): a six-armed snowflake, two pairs of branches on each arm (web icons.js).
     SNOWFLAKE,
     // Learn (plan learn-v1, the menu's Learn section): an abacus, three rods of beads (web icons.js).
-    ABACUS;
+    ABACUS,
+    // Ferestre (plan camera-windows v1): a window of two sashes on its sill, a handle on each (web icons.js).
+    WINDOW;
 
     fun draw(c: Canvas, r: RectF, paint: Paint) {
         val s = r.width() / 100f
@@ -383,6 +385,13 @@ enum class Icon {
                 c.drawRect(RectF(10f, 12f, 90f, 88f), p)
                 for (y in floatArrayOf(31f, 50f, 69f)) c.drawLine(10f, y, 90f, y, p)
                 for ((x, y) in listOf(25f to 31f, 43f to 31f, 25f to 50f, 43f to 50f, 61f to 50f, 25f to 69f, 75f to 69f)) c.drawCircle(x, y, 7f, p)
+            }
+            WINDOW -> {
+                c.drawRect(RectF(18f, 12f, 82f, 80f), p)
+                c.drawLine(50f, 12f, 50f, 80f, p)
+                c.drawRect(RectF(10f, 80f, 90f, 88f), p)
+                c.drawLine(43f, 42f, 43f, 54f, p)
+                c.drawLine(57f, 42f, 57f, 54f, p)
             }
             FRAME -> {
                 c.drawRect(RectF(14f, 20f, 86f, 80f), p)

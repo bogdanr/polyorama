@@ -9,6 +9,7 @@ export const SECTIONS = [
     ['music', 'PULSE', 'scene_music', 'play/music.js', 'Music'],
     ['instruments', 'WAVES', 'instrument_library', 'library/instruments.js', 'Instruments'],
     ['video', 'FILM', 'card_video', 'play/video.js', 'VideoPage'],
+    ['windows', 'WINDOW', 'scene_windows', 'play/windows.js', 'WindowsPage'],
     ['art', 'EASEL', 'art_title_page', 'library/art.js', 'Art'],
     ['photos', 'FRAME', 'photos_title', 'library/photos.js', 'Photos'],
     ['stories', 'SPARK', 'ux_stories', 'play/journey.js', 'Journey'],

@@ -374,5 +374,41 @@
         }
       }
     }
+  },
+  "services": {
+    "show_camera": {
+      "name": "Show a camera",
+      "description": "Puts a camera over whatever the projectors show, apps included, for a few seconds; then they go back to it. Its sound plays through the projector unless the sound of the Windows scene is off.",
+      "fields": {
+        "camera": {
+          "name": "Camera",
+          "description": "A Home Assistant camera: its stream plays on the walls."
+        },
+        "source": {
+          "name": "Polyorama camera",
+          "description": "Or a camera added on the Windows page (its id)."
+        },
+        "url": {
+          "name": "Stream",
+          "description": "Or an RTSP or HLS address."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Written on the monitor's frame."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Seconds on the walls (10 by default)."
+        },
+        "size": {
+          "name": "Size",
+          "description": "Its width as a share of the wall's (0.8 by default)."
+        }
+      }
+    },
+    "hide_camera": {
+      "name": "Hide the camera",
+      "description": "Takes the camera away before its time is up."
+    }
   }
 }

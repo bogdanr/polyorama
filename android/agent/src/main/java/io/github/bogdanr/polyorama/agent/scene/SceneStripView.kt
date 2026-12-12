@@ -43,6 +43,7 @@ object SceneText {
         "varmints" -> ctx.getString(R.string.scene_varmints)
         "archeology" -> ctx.getString(R.string.scene_archeology)
         "snowglobe" -> ctx.getString(R.string.scene_snowglobe)
+        "windows" -> ctx.getString(R.string.scene_windows)
         else -> d.id
     }
 
@@ -92,6 +93,7 @@ object SceneText {
         "snowglobe.snow" -> ctx.getString(R.string.set_snowglobe_snow)
         "snowglobe.moments" -> ctx.getString(R.string.set_snowglobe_moments)
         "snowglobe.sound" -> ctx.getString(R.string.set_cemetery_sound)
+        "windows.sound" -> ctx.getString(R.string.set_cemetery_sound)
         "jungle.mix" -> ctx.getString(R.string.set_jungle_mix)
         "jungle.density" -> ctx.getString(R.string.set_jungle_density)
         "jungle.wind" -> ctx.getString(R.string.set_cemetery_wind)

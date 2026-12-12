@@ -58,7 +58,17 @@ object Keys {
     /** `video.<file>`: what the editor did to a clip, for every projector ([io.github.bogdanr.polyorama.core.video.ClipEdit]). */
     const val VIDEO = "video."
 
+    /**
+     * Ferestre / Windows (plan camera-windows v1): `windows.src.<id>` a camera the walls can show
+     * ([io.github.bogdanr.polyorama.core.windows.Source]), `windows.at.<unit id>` the windows of that projector's wall.
+     */
+    const val WINDOWS = "windows."
+    const val WINDOWS_SOURCE = "windows.src."
+    const val WINDOWS_AT = "windows.at."
+
     fun set(key: String) = SET + key
+    fun windowsSource(id: String) = WINDOWS_SOURCE + id
+    fun windowsAt(unitId: String) = WINDOWS_AT + unitId
     fun video(file: String) = VIDEO + file
     fun app(pkg: String) = APP + pkg
     fun mood(id: String) = MOOD + id

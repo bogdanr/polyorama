@@ -61,6 +61,8 @@ object Catalog {
     const val CONSTELLATION = "constellation"
     /** Snow Globe (plan snow-globe v1): the scene [Scenes.SNOWGLOBE]. */
     const val SNOWGLOBE = "snowglobe"
+    /** Ferestre / Windows (plan camera-windows v1): live cameras as windows, the scene [Scenes.WINDOWS]. */
+    const val WINDOWS = "windows"
     /** Varmints (city varmints plan v2): the scene [Scenes.VARMINTS]. */
     const val VARMINTS = "varmints"
     /** Pong, the first game (plan kinect-pong-game v4): on the Kinect's wall only, two players. */
@@ -100,6 +102,8 @@ object Catalog {
         Face("jungle", "flora", Mood.CALM, kinect = Need.BETTER),
         // Varmints (plan city-varmints v2): photoreal creatures on the walls over black.
         Face(VARMINTS, "varmints", Mood.CALM),
+        // Ferestre (plan camera-windows v1, owner 2026-12-11: "să ne transporte"): live cameras as windows on the walls.
+        Face(WINDOWS, "windows", Mood.CALM),
         // Light studio: the real Sun (visible, H-alpha, eclipse) and the Moon's phases.
         Face("sun", "sky", Mood.DISCOVER),
         Face("moon", "sky", Mood.DISCOVER),

@@ -458,6 +458,8 @@ class AgentService : Service() {
         bootMark("store.start()")
         // Each clip's edit is the room's: read before the player or the API shows a playlist.
         io.github.bogdanr.polyorama.agent.video.VideoEdits.start(this)
+        // Ferestre (plan camera-windows v1): the home's cameras and every wall's windows.
+        io.github.bogdanr.polyorama.agent.windows.WindowsStore.start(this)
         // Mood packs: the registry first (scene lists, state, actions see installed moods), the
         // GL lab only on first use (its EGL context is made lazily).
         io.github.bogdanr.polyorama.agent.mood.MoodLab.start(applicationContext)

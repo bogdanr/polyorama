@@ -104,6 +104,7 @@ object Tiles {
                     Catalog.TYPING -> Triple(Icon.KEYBOARD, R.string.item_typing, R.string.item_typing_hint)
                     "jungle" -> Triple(Icon.WAVES, R.string.scene_jungle, R.string.item_jungle_hint)
                     Catalog.SNOWGLOBE -> Triple(Icon.SNOWFLAKE, R.string.scene_snowglobe, R.string.item_snowglobe_hint)
+                    Catalog.WINDOWS -> Triple(Icon.WINDOW, R.string.scene_windows, R.string.item_windows_hint)
                     Catalog.INSTRUMENT -> Triple(Icon.PULSE, R.string.instrument_title, R.string.instrument_card_hint)
                     "vms" -> Triple(Icon.WAVES, R.string.scene_vms, R.string.item_vms_hint)
                     Catalog.MUSIC -> Triple(Icon.PULSE, R.string.item_music, R.string.item_music_hint)

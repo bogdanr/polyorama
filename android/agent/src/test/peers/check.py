@@ -28,6 +28,7 @@ DYN = '\x00'
 FOREIGN = {
     'photos/ImmichClient.kt': 'Immich',
     'kinect/FrigateBridge.kt': 'Frigate',
+    'windows/WindowsFrigate.kt': 'Frigate (camera windows: its config and stills)',
 }
 # Single calls to other servers: (file suffix, path) -> whose API.
 OUTSIDE = {

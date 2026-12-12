@@ -332,6 +332,8 @@ function App() {
       adult: () => { if (!primed) return; forgetRestricted(); setActions(null); loadAdult().catch(() => {}); say('polyorama-adult'); soon('actions') },
       // A clip's shared edit changed (room video library): the video page and an open editor follow.
       video: d => say('polyorama-video', d),
+      // Ferestre: a camera or a wall's windows changed (plan camera-windows v1).
+      windows: d => say('polyorama-windows', d),
       power: () => soon('cluster'), guard: () => soon('cluster'), action: () => soon('cluster', 'actions'), status: () => soon('cluster'),
       // A wall came or went: calls to it are refused here at once while it is off (core/api.js).
       member: d => { if (d?.unit_id) setUnitsOff(null, d.unit_id, !d.online); soon('cluster') },

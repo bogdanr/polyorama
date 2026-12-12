@@ -374,5 +374,41 @@
         }
       }
     }
+  },
+  "services": {
+    "show_camera": {
+      "name": "Arată o cameră",
+      "description": "Pune o cameră peste orice arată proiectoarele, inclusiv peste aplicații, câteva secunde; apoi revin la ce arătau. Sunetul ei se aude prin proiector, dacă sunetul scenei Ferestre nu e oprit.",
+      "fields": {
+        "camera": {
+          "name": "Cameră",
+          "description": "O cameră din Home Assistant: fluxul ei se vede pe pereți."
+        },
+        "source": {
+          "name": "Cameră Polyorama",
+          "description": "Sau o cameră adăugată în pagina Ferestre (id-ul ei)."
+        },
+        "url": {
+          "name": "Flux",
+          "description": "Sau o adresă RTSP sau HLS."
+        },
+        "name": {
+          "name": "Nume",
+          "description": "Scris pe rama monitorului."
+        },
+        "duration": {
+          "name": "Durată",
+          "description": "Secunde pe pereți (implicit 10)."
+        },
+        "size": {
+          "name": "Mărime",
+          "description": "Lățimea ei, ca parte din lățimea peretelui (implicit 0,8)."
+        }
+      }
+    },
+    "hide_camera": {
+      "name": "Ascunde camera",
+      "description": "Ia camera de pe pereți înainte să-i treacă timpul."
+    }
   }
 }

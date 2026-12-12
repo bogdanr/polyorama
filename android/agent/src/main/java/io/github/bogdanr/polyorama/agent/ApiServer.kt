@@ -117,6 +117,10 @@ import kotlin.concurrent.thread
  *   POST /api/scene?id=ghosts[&seed=][&<setting>=<option|index>...]   start on every wall
  *   POST /api/scene?<setting>=<option|index>  change the running scene's settings (every wall)
  *   POST /api/scene?stop=1                    back to the menu on every wall
+ *   GET  /api/windows[/frigate|/catalog|/still?source=]   Ferestre: cameras, windows, the NVR's and the catalog's (WindowsHttp)
+ *   POST /api/windows/source|wall|frigate|catalog         change them
+ *   POST /api/windows/show?source=|url=&name=&s=10&size=0.8&units=all|<unit,unit>   a camera over everything (Home Assistant)
+ *   POST /api/windows/hide?units=                          takes it away
  *
  * The projector as a lamp (plan light-fixtures v3), replicated like a scene so every wall renders
  * the same light; Home Assistant, the web UI and the on-wall menu all write it through one surface:
@@ -258,6 +262,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
     @Volatile private var server: ServerSocket? = null
     private val moodHttp by lazy { io.github.bogdanr.polyorama.agent.mood.MoodHttp(svc) }
     private val artHttp by lazy { io.github.bogdanr.polyorama.agent.gallery.ArtHttp(svc) }
+    private val windowsHttp by lazy { io.github.bogdanr.polyorama.agent.windows.WindowsHttp(svc) }
     private val mcp by lazy { io.github.bogdanr.polyorama.agent.mood.McpServer(svc) }
 
     private class Reply(
@@ -744,6 +749,10 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             // The Snow Globe's pictures (plan snow-globe v1, SG4).
             p == "/api/snowglobe" || p.startsWith("/api/snowglobe/") -> svc.snowglobe.handle(m, p).let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body)
+            }
+            // Ferestre (plan camera-windows v1): cameras, windows, Home Assistant's camera over everything.
+            p == "/api/windows" || p.startsWith("/api/windows/") -> windowsHttp.handle(m, p, q, caller).let { o ->
+                Reply("${o.code} ${reason(o.code)}", o.body, o.type)
             }
             // Art collections (art gallery plan).
             p == "/api/art" || p.startsWith("/api/art/") -> artHttp.handle(m, p, q, r.body).let { o ->

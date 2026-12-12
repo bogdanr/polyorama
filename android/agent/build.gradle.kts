@@ -72,6 +72,11 @@ dependencies {
     // Google Play, account-free (app sync plan v1, AS3). GPL-3.0-or-later, like us.
     implementation("com.auroraoss:gplayapi:4.0.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0") // its calls are suspend functions
+    // Ferestre / Windows (plan camera-windows v1): live cameras over RTSP (the NVR's go2rtc) and HLS (webcams).
+    // The probe's Media3 line: 1.4.x is the last one that builds with compileSdk 34.
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
+    implementation("androidx.media3:media3-exoplayer-rtsp:1.4.1")
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit:2.3.21")
 }
 

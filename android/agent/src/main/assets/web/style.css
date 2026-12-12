@@ -1863,3 +1863,36 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 .helplist { list-style: none; padding: 0; margin: 0 0 14px; }
 .helplist li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--faint); }
 @media(max-width:700px) { .helplessonhead .btn { width: 100%; } }
+
+/* ---- Ferestre / Windows (plan camera-windows v1): cameras, and each wall's windows ---------------------------- */
+.windowspage .top { display:flex; justify-content:space-between; gap:20px; align-items:flex-start; flex-wrap:wrap; }
+.winsources { margin:24px 0; }
+.winsourcelist { display:flex; flex-direction:column; }
+.winsource { display:flex; gap:16px; align-items:center; padding:12px 0; border-bottom:1px solid var(--line); min-width:0; flex-wrap:wrap; }
+.winthumb { width:112px; height:63px; border-radius:8px; background:#000; display:grid; place-items:center; overflow:hidden; flex-shrink:0; color:var(--dim); }
+.winthumb { position:relative; }
+.winthumb img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.winpane.full { outline:2px dashed #888; outline-offset:-2px; cursor:default; z-index:0; }
+.winpane:not(.full) { z-index:1; }
+.winsourceinfo { flex:1 1 220px; min-width:0; display:flex; flex-direction:column; gap:3px; }
+.winaddr { font-size:12px; color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.winwalls { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:20px; margin:18px 0 28px; }
+.winwall { border:1px solid var(--line); border-top:3px solid var(--accent); border-radius:16px; padding:16px; background:var(--surface); display:flex; flex-direction:column; gap:12px; min-width:0; }
+.winwall header { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.winwall .wallnum { display:inline-flex; align-items:center; gap:8px; color:var(--accent); }
+.winwall .wallnum i { width:10px; height:10px; border-radius:50%; background:var(--accent); }
+.placewall.winbox { max-width:none; width:100%; flex:none; }
+.winpane { position:absolute; background-size:cover; background-position:center; background-color:#222; outline:2px solid #bbb; outline-offset:-2px; cursor:move; touch-action:none; display:flex; align-items:flex-end; }
+.winpane.pvc { outline:4px solid #d9d9d9; outline-offset:-4px; }
+.winpane.sel { outline-color:var(--accent); }
+.winpane span { font-size:11px; background:#000a; color:#fff; padding:2px 6px; margin:6px; border-radius:4px; max-width:calc(100% - 12px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; pointer-events:none; }
+.winpane i { position:absolute; right:-11px; bottom:-11px; width:22px; height:22px; border-radius:50%; background:#fff; cursor:nwse-resize; }
+.winpane i::after { content:""; position:absolute; inset:-11px; }
+.winpaneedit { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; }
+.winpaneedit select, .winadd select, .winoverlay select, .winform input { min-height:40px; border:1px solid var(--line); border-radius:9px; background:var(--bg); padding:8px 10px; color:var(--text); max-width:100%; }
+.winpicklist { display:flex; flex-direction:column; gap:10px; margin:12px 0 18px; }
+.winform { display:flex; flex-direction:column; gap:14px; min-width:min(520px, 80vw); }
+.winoverlay { margin:28px 0; padding:20px; border:1px solid var(--line); border-radius:16px; }
+.winoverlay .row.wrap { align-items:flex-end; gap:12px; }
+.winyaml { font-size:12px; color:var(--dim); background:var(--bg); border-radius:9px; padding:12px; overflow:auto; margin-top:14px; }
+.windowspage label.check { display:flex; gap:8px; align-items:center; font-size:13px; }
