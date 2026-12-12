@@ -41,14 +41,25 @@ data class Source(
     val sound: Boolean = true,
     /** The NVR's name for it (a Frigate camera): an import updates it instead of adding it twice. */
     val nvr: String = "",
-)
+    /** Its place's time zone (IANA, "Pacific/Honolulu"): a monitor shows the time there; empty = the home's own camera. */
+    val tz: String = "",
+    /** Where it is (degrees), for the weather there; NaN = unknown. */
+    val lat: Double = Double.NaN,
+    val lon: Double = Double.NaN,
+    /** It looks under water (an aquarium, a reef): a new window on it is a porthole (owner 2026-12-12). */
+    val underwater: Boolean = false,
+) {
+    val located: Boolean get() = !lat.isNaN() && !lon.isNaN()
+}
 
 /**
  * The looks of a window on the wall (owner 2026-12-12: "Fereastră modernă de termopan și monitor sunt suficiente"), and
  * the whole picture with no frame at all ("un stream pe perete full screen fără nicio ramă", the same night).
+ * [PVC] keeps its id (stored windows) but is drawn as a modern anthracite aluminium window set in a lit reveal ("ceva
+ * fotorealist modern gen schuco antracit", owner 2026-12-12); [PORTHOLE] is the round one for aquaria ("hublou").
  */
 enum class Style(val id: String) {
-    PVC("pvc"), MONITOR("monitor"), FULL("full");
+    PVC("pvc"), MONITOR("monitor"), FULL("full"), PORTHOLE("porthole");
     companion object { fun byId(s: String?): Style = values().firstOrNull { it.id == s } ?: PVC }
 }
 
@@ -159,7 +170,15 @@ object Windows {
         "id" to s.id, "name" to s.name, "url" to s.url, "main" to s.main, "place" to s.place, "still" to s.still,
         "steps" to s.steps.map { linkedMapOf("url" to it.url, "take" to LinkedHashMap(it.take)) },
         "origin" to s.origin.id, "sound" to s.sound, "nvr" to s.nvr,
+        "tz" to s.tz, "lat" to s.lat.takeIf { !it.isNaN() }, "lon" to s.lon.takeIf { !it.isNaN() }, "underwater" to s.underwater,
     )
+
+    /** A time zone the walls know; anything else is dropped (empty). */
+    fun validTz(tz: String?): String {
+        val z = tz?.trim().orEmpty()
+        if (z.isEmpty() || z.length > 40) return ""
+        return if (java.util.TimeZone.getAvailableIDs().contains(z)) z else ""
+    }
 
     /** A source from its stored text; null when it is not one (a wall never fails on a bad entry). */
     fun source(text: String): Source? = try { source(MiniJson.obj(text)) } catch (e: Exception) { null }
@@ -186,8 +205,15 @@ object Windows {
             origin = Origin.byId(o["origin"] as? String),
             sound = o["sound"] as? Boolean ?: true,
             nvr = (o["nvr"] as? String)?.trim()?.take(60).orEmpty(),
+            tz = validTz(o["tz"] as? String),
+            lat = (o["lat"] as? Number)?.toDouble()?.takeIf { it in -90.0..90.0 } ?: Double.NaN,
+            lon = (o["lon"] as? Number)?.toDouble()?.takeIf { it in -180.0..180.0 } ?: Double.NaN,
+            underwater = o["underwater"] as? Boolean ?: false,
         )
     }
+
+    /** The style a new window on [s] gets: a porthole on an aquarium, a window elsewhere. */
+    fun defaultStyle(s: Source?): Style = if (s?.underwater == true) Style.PORTHOLE else Style.PVC
 
     fun encode(panes: List<Pane>): String = MiniJson.write(panes.map(::paneMap))
 
@@ -236,12 +262,35 @@ object PaneFit {
     /** A PVC frame's profile, px: about 7 % of the window's shorter side, between 0.6 % and 3 % of the picture's width. */
     fun profile(r: Rect, width: Int): Double = (minOf(r.w, r.h) * 0.075).coerceIn(width * 0.006, width * 0.03)
 
-    /** The glass a style leaves for the picture inside its outer rectangle [r]. */
+    /** The glass a style leaves for the picture inside its outer rectangle [r] (a porthole: the square round its round glass). */
     fun glass(p: Pane, r: Rect, width: Int): Rect = when (p.style) {
         Style.PVC -> r.inset(profile(r, width))
         Style.MONITOR -> r.inset(monitorLine(width))
         Style.FULL -> r
+        Style.PORTHOLE -> { val g = portholeGlass(r); Rect(r.cx - g, r.cy - g, r.cx + g, r.cy + g) }
     }
+
+    /** A porthole's outer radius: the biggest circle in its rectangle. */
+    fun portholeRadius(r: Rect): Double = minOf(r.w, r.h) / 2
+
+    /** A porthole's glass radius: inside the flange and the clamping ring. */
+    fun portholeGlass(r: Rect): Double = portholeRadius(r) * PORTHOLE_GLASS
+
+    const val PORTHOLE_GLASS = 0.83
+
+    /**
+     * Where a window's sash is, 0 = closed, 1 = open: the [target] it moves to, [ms] since the last step, eased so
+     * it starts and stops softly. Opening and closing take [OPEN_MS].
+     */
+    fun sashStep(now: Double, target: Boolean, ms: Double): Double {
+        val d = ms / OPEN_MS
+        return if (target) minOf(1.0, now + d) else maxOf(0.0, now - d)
+    }
+
+    /** The sash's swing angle (radians, into the room) for a linear position [x] 0..1: smooth start and stop, at most 70° (wider, the sash is seen edge-on and no longer reads as one). */
+    fun swing(x: Double): Double { val t = x.coerceIn(0.0, 1.0); return t * t * (3 - 2 * t) * Math.toRadians(70.0) }
+
+    const val OPEN_MS = 900.0
 
     /** How much of the wall a window takes (a full-screen one: all of it). */
     fun area(p: Pane): Double = if (p.style == Style.FULL) 1.0 else p.w * p.h
@@ -278,6 +327,32 @@ object PaneFit {
     /** The one window of a wall whose sound plays: the biggest with sound on (one voice per wall); -1 = none. */
     fun voice(panes: List<Pane>, sources: Map<String, Source>): Int =
         panes.indices.filter { panes[it].sound && sources[panes[it].source]?.sound == true }.maxByOrNull { area(panes[it]) } ?: -1
+}
+
+/**
+ * The corner of a monitor (owner 2026-12-12: our own clock "nu ajută la nimic"): where the camera is, the time there
+ * and its weather, "Maui, Hawaii · 07:42 · 24°". The home's own cameras (no time zone) say nothing.
+ */
+object PlaceLine {
+    fun text(s: Source, nowMs: Long, tempC: Double?): String {
+        if (s.tz.isEmpty()) return ""
+        val f = java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT).apply { timeZone = java.util.TimeZone.getTimeZone(s.tz) }
+        val parts = mutableListOf<String>()
+        if (s.place.isNotEmpty()) parts += s.place
+        parts += f.format(java.util.Date(nowMs))
+        if (tempC != null && !tempC.isNaN()) parts += "${Math.round(tempC)}°"
+        return parts.joinToString(" · ")
+    }
+
+    /** Open-Meteo's forecast call for the temperature now at [s] (no key, no account; coordinates of a public place only). */
+    fun weatherUrl(s: Source): String? = if (!s.located || s.origin == Origin.NVR) null else
+        "https://api.open-meteo.com/v1/forecast?latitude=${"%.3f".format(java.util.Locale.ROOT, s.lat)}" +
+            "&longitude=${"%.3f".format(java.util.Locale.ROOT, s.lon)}&current=temperature_2m"
+
+    /** The temperature in Open-Meteo's answer; null when it has none. */
+    fun temperature(json: String): Double? = try {
+        ((MiniJson.obj(json)["current"] as? Map<*, *>)?.get("temperature_2m") as? Number)?.toDouble()
+    } catch (e: Exception) { null }
 }
 
 /** A stream's address found through its [Step]s (a session API that hands out the current one). */
@@ -388,6 +463,23 @@ object FrigateImport {
 
 /** The public catalog (R2 `windows/catalog.json`): `{"version":1,"sources":[...]}`, each one as [Windows.source]. */
 object WindowsCatalog {
+    /**
+     * [s] with what the catalog knows of it and it lacks (time zone, coordinates, under water): a camera added from
+     * the catalog before those were in it gets them without being added again.
+     */
+    fun enrich(s: Source, catalog: Map<String, Source>): Source {
+        val c = catalog[s.id] ?: return s
+        // The catalog's own, or the same camera typed in by hand (same address): never a home camera of the same name.
+        if (s.origin != Origin.CATALOG && (s.origin == Origin.NVR || s.url != c.url || s.steps != c.steps)) return s
+        return s.copy(
+            tz = s.tz.ifEmpty { c.tz },
+            lat = if (s.lat.isNaN()) c.lat else s.lat,
+            lon = if (s.lon.isNaN()) c.lon else s.lon,
+            underwater = s.underwater || c.underwater,
+            place = s.place.ifEmpty { c.place },
+        )
+    }
+
     fun parse(text: String): List<Source> = try {
         (MiniJson.obj(text)["sources"] as? List<*>).orEmpty()
             .mapNotNull { (it as? Map<*, *>)?.let { m -> Windows.source(m) } }

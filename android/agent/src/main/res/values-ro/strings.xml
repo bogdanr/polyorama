@@ -3601,9 +3601,12 @@
     <string name="win_offline">oprit</string>
     <string name="win_camera">Camera</string>
     <string name="win_look">Aspect</string>
-    <string name="win_style_pvc">Fereastră termopan</string>
+    <string name="win_style_pvc">Fereastră modernă</string>
     <string name="win_style_full">Ecran întreg, fără ramă</string>
     <string name="win_style_monitor">Monitor</string>
+    <string name="win_style_porthole">Hublou</string>
+    <string name="win_open">Deschide ferestrele</string>
+    <string name="win_shut">Închide ferestrele</string>
     <string name="win_sound">Sunetul ei</string>
     <string name="win_stream">Flux</string>
     <string name="win_stream_auto">Mic, mare când fereastra e mai mare</string>

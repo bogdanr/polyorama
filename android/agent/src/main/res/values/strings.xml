@@ -3615,9 +3615,12 @@
     <string name="win_offline">off</string>
     <string name="win_camera">Camera</string>
     <string name="win_look">Look</string>
-    <string name="win_style_pvc">PVC window</string>
+    <string name="win_style_pvc">Modern window</string>
     <string name="win_style_full">Full screen, no frame</string>
     <string name="win_style_monitor">Monitor</string>
+    <string name="win_style_porthole">Porthole</string>
+    <string name="win_open">Open the windows</string>
+    <string name="win_shut">Shut the windows</string>
     <string name="win_sound">Its sound</string>
     <string name="win_stream">Stream</string>
     <string name="win_stream_auto">Small, big when the window is bigger</string>

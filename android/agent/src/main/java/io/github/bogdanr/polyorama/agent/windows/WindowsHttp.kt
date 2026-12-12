@@ -30,6 +30,7 @@ import java.net.URLEncoder
  *   GET  /api/windows/still?source=           the camera's still (JPEG): the NVR's, or one taken from its stream (kept 10 min)
  *   POST /api/windows/show?source=|url=&name=&s=10&size=0.8&units=all|<unit,unit>   a camera over everything on those walls
  *   POST /api/windows/hide?units=             takes it away
+ *   POST /api/windows/open?on=1|0|toggle&units=   the windows' sashes open or shut (the remote's OK in the scene)
  */
 class WindowsHttp(private val svc: AgentService) {
     class Out(val code: Int, val body: ByteArray, val type: String = "application/json") {
@@ -37,11 +38,8 @@ class WindowsHttp(private val svc: AgentService) {
     }
 
     companion object {
-        const val CATALOG_URL = "https://polyorama.vpn.cafe/windows/catalog.json"
-        private const val CATALOG_MS = 30 * 60_000L
+        const val CATALOG_URL = WindowsPlaces.CATALOG_URL
     }
-
-    @Volatile private var catalog: Pair<Long, List<Source>>? = null
 
     private fun ok(vararg kv: Pair<String, Any?>) = Out(200, linkedMapOf(*kv))
     private fun bad(msg: String) = Out(400, mapOf("error" to msg))
@@ -65,6 +63,7 @@ class WindowsHttp(private val svc: AgentService) {
             }
             m == "POST" && p == "/api/windows/show" -> show(q, who)
             m == "POST" && p == "/api/windows/hide" -> hide(q, who)
+            m == "POST" && p == "/api/windows/open" -> open(q["on"], q, who)
             else -> err(404, "no such windows call: $m $p")
         }
     } catch (e: Exception) {
@@ -82,7 +81,8 @@ class WindowsHttp(private val svc: AgentService) {
         val until = WindowsOverlay.untilMs
         return ok(
             "ok" to true, "rev" to WindowsStore.rev, "unit" to svc.store.unitId, "max_panes" to Windows.MAX_PANES,
-            "sources" to WindowsStore.sources.values.sortedBy { it.name.lowercase() }.map { Windows.sourceMap(Windows.redacted(it)) },
+            "sources" to WindowsStore.sources.values.sortedBy { it.name.lowercase() }.map { Windows.sourceMap(Windows.redacted(WindowsPlaces.enrich(it))) },
+            "open" to WindowsOpen.target,
             "walls" to WindowsStore.walls.mapValues { (_, v) -> v.map(Windows::paneMap) },
             "here" to linkedMapOf("feeds" to feeds, "overlay" to WindowsOverlay.showing?.let { s ->
                 val f = WindowsOverlay.player
@@ -131,6 +131,10 @@ class WindowsHttp(private val svc: AgentService) {
             "origin" to (old?.origin ?: Origin.OWN).id,
             "sound" to bool(q["sound"], old?.sound ?: true),
             "nvr" to (old?.nvr ?: ""),
+            "tz" to (q["tz"]?.trim() ?: old?.tz.orEmpty()),
+            "lat" to (q["lat"]?.let { it.trim().toDoubleOrNull() } ?: old?.lat?.takeIf { !it.isNaN() }),
+            "lon" to (q["lon"]?.let { it.trim().toDoubleOrNull() } ?: old?.lon?.takeIf { !it.isNaN() }),
+            "underwater" to bool(q["underwater"], old?.underwater ?: false),
         )
         val s = Windows.source(map) ?: return bad("url: an rtsp:// or http(s):// stream (or steps that find one)")
         if (s.main.isEmpty() && !q["main"].isNullOrBlank()) return bad("main: an rtsp:// or http(s):// stream")
@@ -195,13 +199,7 @@ class WindowsHttp(private val svc: AgentService) {
 
     // ---- the catalog ------------------------------------------------------------------------------------------------
 
-    private fun catalogSources(): List<Source> {
-        val now = SystemClock.elapsedRealtime()
-        catalog?.takeIf { now - it.first < CATALOG_MS }?.let { return it.second }
-        val list = WindowsCatalog.parse(LiveFeed.get(CATALOG_URL, 6000))
-        catalog = now to list
-        return list
-    }
+    private fun catalogSources(): List<Source> = WindowsPlaces.catalogSources()
 
     private fun catalogList(): Out {
         val list = try { catalogSources() } catch (e: Exception) {
@@ -209,7 +207,7 @@ class WindowsHttp(private val svc: AgentService) {
         }
         val have = WindowsStore.sources.keys
         return ok("ok" to true, "url" to CATALOG_URL, "sources" to list.map { s ->
-            linkedMapOf("id" to s.id, "name" to s.name, "place" to s.place, "added" to (s.id in have))
+            linkedMapOf("id" to s.id, "name" to s.name, "place" to s.place, "underwater" to s.underwater, "added" to (s.id in have))
         })
     }
 
@@ -261,6 +259,21 @@ class WindowsHttp(private val svc: AgentService) {
         }
     }
 
+    /**
+     * The room's windows open (`on=1`), shut (`on=0`) or the other way round (`on=toggle`, decided here so every wall
+     * does the same). Every wall of `units` (all by default) at once.
+     */
+    fun open(on: String?, q: Map<String, String>, who: String): Out {
+        val open = when (on?.lowercase()) {
+            "toggle", null, "" -> !WindowsOpen.target
+            else -> bool(on, WindowsOpen.target)
+        }
+        if (q["units"].isNullOrEmpty() || q["units"] == "all") AgentLog.add("windows: ${if (open) "opened" else "shut"} by $who")
+        return fanOut("/api/windows/open", mapOf("on" to if (open) "1" else "0"), targets(q), who, extra = mapOf("open" to open)) {
+            WindowsOpen.set(open); true
+        }
+    }
+
     private fun hide(q: Map<String, String>, who: String): Out =
         fanOut("/api/windows/hide", emptyMap(), targets(q), who) { WindowsOverlay.hide(); true }
 
@@ -268,7 +281,8 @@ class WindowsHttp(private val svc: AgentService) {
      * [local] here, and the same call on every other wall of [units] (each told `units=<itself>`), all at once: a
      * wall that does not answer in 4 s holds up nobody. The address of a stream goes in the body, never in a path.
      */
-    private fun fanOut(path: String, args: Map<String, String>, units: List<String>, who: String, local: () -> Boolean): Out {
+    private fun fanOut(path: String, args: Map<String, String>, units: List<String>, who: String,
+                       extra: Map<String, Any?> = emptyMap(), local: () -> Boolean): Out {
         val me = svc.store.unitId
         val done = java.util.concurrent.ConcurrentHashMap<String, String>()
         val threads = units.filter { it != me }.map { u ->
@@ -284,6 +298,6 @@ class WindowsHttp(private val svc: AgentService) {
         val ok = done.filterValues { it == "ok" }.keys.toList()
         val failed = units.filter { it !in ok }.associateWith { done[it] ?: "no answer" }
         if (failed.isNotEmpty()) AgentLog.add("windows: $path by $who: ${failed.entries.joinToString { "${it.key}: ${it.value}" }}")
-        return ok("ok" to ok.isNotEmpty(), "units" to ok, "failed" to failed)
+        return ok("ok" to ok.isNotEmpty(), "units" to ok, "failed" to failed, *extra.toList().toTypedArray())
     }
 }

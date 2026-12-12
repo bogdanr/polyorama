@@ -189,6 +189,21 @@ class NavTest {
     }
 
     @Test
+    fun okOpensTheWindowsInFerestre() {
+        // Owner 2026-12-12: "să deschidem fereastra cu telecomanda": OK, Up and Down go to the scene, Back is still the menu.
+        val win = UiState(overlay = Overlay.SCENE, scene = "windows", menu = false).sanitized(layout)
+        for (k in listOf(Key.OK, Key.UP, Key.DOWN)) {
+            val r = press(win, k)
+            assertEquals(Effect.SceneKey(k, 0, "windows"), r.effect, "$k")
+            assertFalse(r.changed)
+        }
+        assertEquals(Overlay.SCENE to true, press(win, Key.BACK).state.let { it.overlay to it.menu })
+        // elsewhere OK still opens the scene's settings
+        val moon = UiState(overlay = Overlay.SCENE, scene = "moon", menu = false).sanitized(layout)
+        assertTrue(press(moon, Key.OK).changed)
+    }
+
+    @Test
     fun homeIsTheMainMenuFromAnythingAndNothingRunsBehindIt() {
         val moon = UiState(overlay = Overlay.SCENE, scene = "moon", menu = false).sanitized(layout)
         // from a running scene, from its settings strip, from the menu opened over it, from the wall picker

@@ -23,7 +23,10 @@
    "sound": false,
    "credit": "Wailea Beach Marriott Resort",
    "page": "https://www.ozolio.com/explore/GQRS00000091",
-   "url": ""
+   "url": "",
+   "tz": "Pacific/Honolulu",
+   "lat": 20.684,
+   "lon": -156.443
   },
   {
    "id": "honolulu-kahala",
@@ -46,7 +49,10 @@
    "sound": false,
    "credit": "The Kahala Hotel & Resort",
    "page": "https://www.ozolio.com/explore/IBQS00000079",
-   "url": ""
+   "url": "",
+   "tz": "Pacific/Honolulu",
+   "lat": 21.272,
+   "lon": -157.773
   },
   {
    "id": "yosemite",
@@ -55,7 +61,10 @@
    "url": "https://cs9.pixelcaster.com/live/turtleback.stream/playlist.m3u8",
    "sound": false,
    "credit": "Yosemite Conservancy",
-   "page": "https://yosemite.org/webcams/el-capitan/"
+   "page": "https://yosemite.org/webcams/el-capitan/",
+   "tz": "America/Los_Angeles",
+   "lat": 37.716,
+   "lon": -119.646
   },
   {
    "id": "grouse-mountain",
@@ -78,7 +87,10 @@
    "sound": false,
    "credit": "Grouse Mountain",
    "page": "https://www.ozolio.com/explore/YBLM00000045",
-   "url": ""
+   "url": "",
+   "tz": "America/Vancouver",
+   "lat": 49.38,
+   "lon": -123.081
   },
   {
    "id": "marblehead",
@@ -87,7 +99,10 @@
    "url": "https://cs9.pixelcaster.com/live/lesi-lighthouse.stream/playlist.m3u8",
    "sound": false,
    "credit": "Lake Erie Shores & Islands",
-   "page": "https://www.shoresandislands.com/plan-your-visit/webcams/"
+   "page": "https://www.shoresandislands.com/plan-your-visit/webcams/",
+   "tz": "America/New_York",
+   "lat": 41.536,
+   "lon": -82.712
   },
   {
    "id": "ocean-voyager",
@@ -110,7 +125,11 @@
    "sound": false,
    "credit": "Georgia Aquarium",
    "page": "https://www.georgiaaquarium.org/webcam/ocean-voyager/",
-   "url": ""
+   "url": "",
+   "tz": "America/New_York",
+   "lat": 33.763,
+   "lon": -84.395,
+   "underwater": true
   },
   {
    "id": "jellies",
@@ -133,7 +152,65 @@
    "sound": false,
    "credit": "Georgia Aquarium",
    "page": "https://www.georgiaaquarium.org/webcam/jelly-webcam/",
-   "url": ""
+   "url": "",
+   "tz": "America/New_York",
+   "lat": 33.763,
+   "lon": -84.395,
+   "underwater": true
+  },
+  {
+   "id": "sharks",
+   "name": "Sharks",
+   "place": "Georgia Aquarium, Atlanta",
+   "steps": [
+    {
+     "url": "https://relay.ozolio.com/ses.api?cmd=init&oid=EMB_OLQS00000697&ver=5&channel=0&control=1&document=https%3A%2F%2Fwww.georgiaaquarium.org%2Fwebcam%2Fsharks-predators-of-the-deep-webcam%2F",
+     "take": {
+      "sid": "session.id"
+     }
+    },
+    {
+     "url": "https://relay.ozolio.com/ses.api?cmd=open&oid={sid}&output=1&format=M3U8&profile=AUTO",
+     "take": {
+      "url": "output.source"
+     }
+    }
+   ],
+   "sound": false,
+   "credit": "Georgia Aquarium",
+   "page": "https://www.georgiaaquarium.org/webcam/sharks-predators-of-the-deep-webcam/",
+   "url": "",
+   "tz": "America/New_York",
+   "lat": 33.763,
+   "lon": -84.395,
+   "underwater": true
+  },
+  {
+   "id": "tropical-reef",
+   "name": "Tropical reef",
+   "place": "Georgia Aquarium, Atlanta",
+   "steps": [
+    {
+     "url": "https://relay.ozolio.com/ses.api?cmd=init&oid=EMB_EECM00000453&ver=5&channel=0&control=1&document=https%3A%2F%2Fwww.georgiaaquarium.org%2Fwebcam%2Ftropical-reef-webcam%2F",
+     "take": {
+      "sid": "session.id"
+     }
+    },
+    {
+     "url": "https://relay.ozolio.com/ses.api?cmd=open&oid={sid}&output=1&format=M3U8&profile=AUTO",
+     "take": {
+      "url": "output.source"
+     }
+    }
+   ],
+   "sound": false,
+   "credit": "Georgia Aquarium",
+   "page": "https://www.georgiaaquarium.org/webcam/tropical-reef-webcam/",
+   "url": "",
+   "tz": "America/New_York",
+   "lat": 33.763,
+   "lon": -84.395,
+   "underwater": true
   },
   {
    "id": "stralsund",
@@ -142,7 +219,10 @@
    "url": "https://cdn.livespotting.com/vpu/tcnhc5fw/3nis26zn_hub.m3u8",
    "sound": false,
    "credit": "livespotting.tv",
-   "page": "https://www.livespotting.tv/deutschland/stralsund/3nis26zn"
+   "page": "https://www.livespotting.tv/deutschland/stralsund/3nis26zn",
+   "tz": "Europe/Berlin",
+   "lat": 54.315,
+   "lon": 13.098
   },
   {
    "id": "nice",
@@ -151,7 +231,10 @@
    "url": "https://ds2-cache.quanteec.com/contents/encodings/live/4c362a32-a803-482b-3338-3630-6d61-63-b2af-1318979a1b8fd/master.m3u8",
    "sound": false,
    "credit": "viewsurf",
-   "page": "https://viewsurf.com/univers/plage/vue/19322-france-provence-alpes-cote-dazur-nice-nice-promenade-des-anglais"
+   "page": "https://viewsurf.com/univers/plage/vue/19322-france-provence-alpes-cote-dazur-nice-nice-promenade-des-anglais",
+   "tz": "Europe/Paris",
+   "lat": 43.695,
+   "lon": 7.265
   },
   {
    "id": "split",
@@ -160,7 +243,10 @@
    "url": "https://cdn-008.whatsupcams.com/hls/hr_split04.m3u8",
    "sound": true,
    "credit": "WhatsUpCams",
-   "page": "https://www.whatsupcams.com/en/webcams/croatia/split-dalmatia/split/split-riva-hrvatskog-preporoda/"
+   "page": "https://www.whatsupcams.com/en/webcams/croatia/split-dalmatia/split/split-riva-hrvatskog-preporoda/",
+   "tz": "Europe/Zagreb",
+   "lat": 43.508,
+   "lon": 16.44
   }
  ]
 }

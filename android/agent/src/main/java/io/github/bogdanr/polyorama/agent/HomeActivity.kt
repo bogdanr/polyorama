@@ -97,6 +97,8 @@ class HomeActivity : Activity(), Cluster.Listener {
 
         /** How long the focus rests on an item before the other walls preview it (menu plan v6). */
         private const val PREVIEW_MS = 1000L
+        /** How long the wall the remote moved to shows its border and number. */
+        private const val TARGET_MARK_MS = 1800L
         /** The empty room's Travellers: one seed on every wall, so they all show the same ones. */
         private const val AMBIENT_SEED = 0x7A5E11E5L
 
@@ -615,6 +617,21 @@ class HomeActivity : Activity(), Cluster.Listener {
         bodySync()
     }
 
+    /** The wall the remote drove last time this wall rendered (-2: not seen yet, nothing to compare). */
+    private var lastTarget = -2
+
+    /**
+     * Left/Right with the menu closed move the remote to the next wall (owner 2026-12-12: "am nevoie când dau stânga
+     * dreapta de o indicație care e ecranul activ"): the wall it lands on shows Identify's border and number briefly.
+     */
+    private fun markTarget(s: io.github.bogdanr.polyorama.core.remote.UiState, me: Int, clustered: Boolean) {
+        val was = lastTarget
+        lastTarget = s.target
+        if (was == -2 || s.target == was || s.target != me || !clustered || s.menu) return
+        if (s.appliedKey != Key.LEFT && s.appliedKey != Key.RIGHT) return
+        if (IdentifyOverlay.can(this)) IdentifyOverlay.show(this, me + 1, prefs.name, me, TARGET_MARK_MS)
+    }
+
     private fun renderInner() {
         val c = cluster ?: return
         val v = c.view()
@@ -626,6 +643,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         val me = prefs.wall
         val activeMe = v.active == me
         val clustered = v.clustered
+        markTarget(s, me, clustered)
         // Room setup open somewhere (room plan v7): every projector shows its tag, nothing else.
         val room = AgentService.instance?.roomOrNull
         val setupFocus = try { room?.setupFocus() } catch (e: Exception) { null }
@@ -1322,7 +1340,12 @@ class HomeActivity : Activity(), Cluster.Listener {
             is Effect.Start -> startItem(e.id)
             is Effect.SceneKey -> {
                 if (e.scene == Scenes.VMS.id) io.github.bogdanr.polyorama.agent.vms.VmsHost.key(e.key, e.repeat)
-                else io.github.bogdanr.polyorama.agent.archeology.ArchInput.key(e.key, e.repeat)
+                else if (e.scene == Scenes.WINDOWS.id) {
+                    val on = when (e.key) { Key.UP -> "1"; Key.DOWN -> "0"; else -> "toggle" }
+                    AgentService.instance?.let { svc ->
+                        thread(name = "windows-open") { io.github.bogdanr.polyorama.agent.windows.WindowsHttp(svc).open(on, emptyMap(), "remote") }
+                    }
+                } else io.github.bogdanr.polyorama.agent.archeology.ArchInput.key(e.key, e.repeat)
                 scene.wake() // the still artefact draws 5 frames a second: start the turn at once
             }
         }

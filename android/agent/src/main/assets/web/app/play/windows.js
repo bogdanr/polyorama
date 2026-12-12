@@ -42,7 +42,11 @@ export function WindowsPage({ cluster, toast, roomName }) {
   return html`<div class="windowspage">
     <div class="top"><div><div class="eyebrow">${roomName || t('win_room')} / ${t('ux_library')}</div><h1>${t('scene_windows')}</h1>
       <p class="sub">${t('win_sub')}</p></div>
-      <div class="row">${running ? html`<button class="btn" onClick=${stop}>${t('win_stop')}</button>`
+      <div class="row">${running && html`<button class="btn" onClick=${async () => {
+          // The room's windows swing open or shut, as OK on the remote does.
+          try { const r = checked(await post('/api/windows/open?' + q({ on: data.open ? 0 : 1 }))); setData({ ...data, open: r.open }) } catch (e) { toast(e.message, true) }
+        }}>${data.open ? t('win_shut') : t('win_open')}</button>`}
+        ${running ? html`<button class="btn" onClick=${stop}>${t('win_stop')}</button>`
         : html`<button class="btn primary" disabled=${busy || !panesOn} onClick=${start}><${Icon} name="WINDOW" size=${18}/> ${t('win_start')}</button>`}</div></div>
     ${!panesOn && html`<p class="medianotice">${t('win_none_yet')}</p>`}
 
@@ -117,7 +121,9 @@ function WallWindows({ wall, panes: saved, sources, byId, max, toast, onSaved })
   const up = () => { if (drag.current) { drag.current = null; save(panes) } }
   const add = id => {
     if (!id || panes.length >= max) return
-    const next = [...panes, { source: id, x: 0, y: 0.05, w: 0.42, h: 0.56, style: 'pvc', sound: true, quality: 'auto' }]
+    // An aquarium gets a porthole (square, so it is round), anything else a window.
+    const under = byId[id]?.underwater
+    const next = [...panes, { source: id, x: 0, y: 0.05, w: under ? 0.36 : 0.42, h: under ? 0.64 : 0.56, style: under ? 'porthole' : 'pvc', sound: true, quality: 'auto' }]
     setSel(next.length - 1); setPanes(next); save(next)
   }
   const remove = i => { const next = panes.filter((_, k) => k !== i); setSel(0); setPanes(next); save(next) }
@@ -135,7 +141,7 @@ function WallWindows({ wall, panes: saved, sources, byId, max, toast, onSaved })
     </div>
     ${p ? html`<div class="winpaneedit">
       <label class="f">${t('win_camera')}<select value=${p.source} onChange=${e => change(sel, { source: e.target.value })}>${sources.map(s => html`<option value=${s.id}>${s.name}</option>`)}</select></label>
-      <div class="f">${t('win_look')}<${Seg} small value=${p.style} options=${[['pvc', t('win_style_pvc')], ['monitor', t('win_style_monitor')], ['full', t('win_style_full')]]} onChange=${v => change(sel, { style: v })}/></div>
+      <div class="f">${t('win_look')}<${Seg} small value=${p.style} options=${[['pvc', t('win_style_pvc')], ['porthole', t('win_style_porthole')], ['monitor', t('win_style_monitor')], ['full', t('win_style_full')]]} onChange=${v => change(sel, { style: v })}/></div>
       <label class="check"><input type="checkbox" checked=${p.sound} disabled=${src && !src.sound} onChange=${e => change(sel, { sound: e.target.checked })}/> ${t('win_sound')}</label>
       ${src?.main && html`<label class="f">${t('win_stream')}<select value=${p.quality} onChange=${e => change(sel, { quality: e.target.value })}>
         <option value="auto">${t('win_stream_auto')}</option><option value="sub">${t('win_stream_sub')}</option><option value="main">${t('win_stream_main')}</option></select></label>`}

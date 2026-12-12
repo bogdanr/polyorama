@@ -153,4 +153,67 @@ class WindowsTest {
         assertEquals(Origin.CATALOG, c[0].origin); assertFalse(c[0].sound); assertEquals("Hawaii", c[0].place)
         assertEquals(emptyList(), WindowsCatalog.parse("nope"))
     }
+
+    // ---- 2026-12-12: the window opens, the monitor says where and when, aquaria get a porthole ----------------------
+
+    private val maui = Source("maui-wailea", "Maui, Wailea", "https://cdn.example/maui.m3u8", place = "Maui, Hawaii", origin = Origin.CATALOG,
+        tz = "Pacific/Honolulu", lat = 20.684, lon = -156.443)
+
+    @Test fun placesAndAquariaSurviveTheDocument() {
+        val reef = maui.copy(id = "reef", underwater = true)
+        assertEquals(reef, Windows.source(Windows.encode(reef)))
+        assertEquals(cam, Windows.source(Windows.encode(cam)), "no place: NaN stays unknown")
+        assertFalse(cam.located)
+        assertEquals("", Windows.source("""{"id":"x","url":"rtsp://a/b","tz":"Mars/Olympus"}""")?.tz, "an unknown time zone is dropped")
+        assertTrue(Windows.source("""{"id":"x","url":"rtsp://a/b","lat":123,"lon":5}""")!!.lat.isNaN(), "out of range")
+        assertEquals(Style.PORTHOLE, Windows.defaultStyle(reef))
+        assertEquals(Style.PVC, Windows.defaultStyle(maui))
+        val p = Windows.panes(Windows.encode(listOf(Pane("reef", style = Style.PORTHOLE))))
+        assertEquals(Style.PORTHOLE, p[0].style)
+    }
+
+    @Test fun theMonitorSaysWhereAndWhenNotOurClock() {
+        val noon = java.time.ZonedDateTime.of(2026, 12, 12, 22, 0, 0, 0, java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+        assertEquals("Maui, Hawaii · 12:00 · 24°", PlaceLine.text(maui, noon, 23.6))
+        assertEquals("Maui, Hawaii · 12:00", PlaceLine.text(maui, noon, null))
+        assertEquals("", PlaceLine.text(cam, noon, 5.0), "the home's own cameras say nothing")
+        assertNull(PlaceLine.weatherUrl(cam))
+        assertEquals("https://api.open-meteo.com/v1/forecast?latitude=20.684&longitude=-156.443&current=temperature_2m", PlaceLine.weatherUrl(maui))
+        assertEquals(23.4, PlaceLine.temperature("""{"latitude":20.7,"current":{"time":"2026-12-12T12:00","temperature_2m":23.4}}"""))
+        assertNull(PlaceLine.temperature("""{"error":true}"""))
+        assertNull(PlaceLine.temperature("<html>"))
+    }
+
+    @Test fun aCameraAddedBeforeTheCatalogKnewItsPlaceLearnsIt() {
+        val old = maui.copy(tz = "", lat = Double.NaN, lon = Double.NaN, place = "")
+        val got = WindowsCatalog.enrich(old, mapOf(maui.id to maui.copy(underwater = true)))
+        assertEquals("Pacific/Honolulu", got.tz)
+        assertEquals(20.684, got.lat)
+        assertEquals("Maui, Hawaii", got.place)
+        assertTrue(got.underwater)
+        assertEquals(cam, WindowsCatalog.enrich(cam, mapOf(cam.id to maui)), "never a home camera")
+        val typed = old.copy(origin = Origin.OWN)
+        assertEquals("Pacific/Honolulu", WindowsCatalog.enrich(typed, mapOf(maui.id to maui)).tz, "the same camera typed in by hand")
+        assertEquals("", WindowsCatalog.enrich(typed.copy(url = "rtsp://elsewhere/x"), mapOf(maui.id to maui)).tz, "same name, another camera")
+        assertEquals("Pacific/Honolulu", WindowsCatalog.parse("""{"version":1,"sources":[${Windows.encode(maui)}]}""")[0].tz)
+    }
+
+    @Test fun aPortholeIsRoundInItsSquare() {
+        val r = PaneFit.Rect(100.0, 100.0, 700.0, 500.0)
+        val g = PaneFit.glass(Pane("a", style = Style.PORTHOLE), r, 1920)
+        assertEquals(g.w, g.h, 1e-9)
+        assertEquals(400.0, g.cx, 1e-9); assertEquals(300.0, g.cy, 1e-9)
+        assertEquals(200.0 * PaneFit.PORTHOLE_GLASS * 2, g.w, 1e-9)
+    }
+
+    @Test fun theSashSwingsSoftlyAndStops() {
+        var x = 0.0
+        repeat(5) { x = PaneFit.sashStep(x, true, PaneFit.OPEN_MS / 4) }
+        assertEquals(1.0, x, "open after its time, never past it")
+        assertEquals(Math.toRadians(70.0), PaneFit.swing(x), 1e-9)
+        assertEquals(0.0, PaneFit.swing(0.0))
+        assertTrue(PaneFit.swing(0.1) < 0.1 * Math.toRadians(70.0), "it starts softly")
+        x = PaneFit.sashStep(x, false, PaneFit.OPEN_MS / 2)
+        assertEquals(0.5, x, 1e-9)
+    }
 }

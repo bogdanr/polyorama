@@ -23,21 +23,30 @@ import io.github.bogdanr.polyorama.agent.scene.SceneSnap
 import io.github.bogdanr.polyorama.agent.scene.gfx.Gfx
 import io.github.bogdanr.polyorama.core.windows.Pane
 import io.github.bogdanr.polyorama.core.windows.PaneFit
+import io.github.bogdanr.polyorama.core.windows.PlaceLine
 import io.github.bogdanr.polyorama.core.windows.Source
 import io.github.bogdanr.polyorama.core.windows.Style
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * The `windows` scene, Ferestre (plan camera-windows v1, owner 2026-12-11): this projector's windows, each a live
- * camera seen through a modern PVC window or on a monitor. Every wall draws only its own windows ([WindowsStore.here]);
- * a wall without one shows black and its lamp goes off ([SceneSnap.blank], set by the launcher).
+ * camera seen through a window, on a monitor or through a porthole. Every wall draws only its own windows
+ * ([WindowsStore.here]); a wall without one shows black and its lamp goes off ([SceneSnap.blank], set by the launcher).
  *
  * One player per camera on this wall ([LiveFeed]) plays into a SurfaceTexture; the picture fills its window's glass,
- * cropped round its middle, and fades up when its first frame comes. The frames are drawn in one shader each (crisp
- * edges, the design system's greys; no glow); a monitor names its camera and shows the time. One window has sound:
- * the biggest with sound on, at the scene's own `sound` setting.
+ * cropped round its middle, and fades up when its first frame comes.
+ *
+ * The looks (owner 2026-12-12, "ceva fotorealist modern gen schuco antracit", "hublou extrem de fotorealist"):
+ * - a window: an anthracite aluminium frame and sash (powder-coat grain, rounded edges catching the room's light, mitred
+ *   corners, the insulated glass's spacer, a satin handle), nothing round it (owner: the plaster reveal and sill took
+ *   too much room). OK on the remote turns the handle and swings the sash into the room on its hinges, in perspective
+ *   from the middle of the room ([WindowsOpen]); a shut window muffles its camera's sound;
+ * - a monitor: a thin outline, the camera's name and, for a camera far away, the place, its time and weather;
+ * - a porthole: a turned brass ring bolted to the wall round a thick acrylic glass that bends the picture a little.
+ * One window has sound: the biggest with sound on, at the scene's own `sound` setting.
  */
 internal class WindowsDraw(private val ctx: Context) : SceneDraw {
     private class Feed(val key: String, val tex: Int, val st: SurfaceTexture, val surface: Surface, val live: LiveFeed) {
@@ -54,9 +63,9 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
     /** Sources whose main stream would not play here: back to the small one. */
     private val mainFailed = HashSet<String>()
     private val labels = HashMap<String, Tex>()
-    private var clock: Tex? = null
 
-    private var vprog = 0; private var cprog = 0; private var tprog = 0; private var vao = 0
+    private var vprog = 0; private var tprog = 0; private var mprog = 0
+    private var sprog = 0; private var aprog = 0; private var pprog = 0; private var vao = 0
 
     override val wantFps: Int get() = 30
 
@@ -64,8 +73,11 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
         // A new GL context: what the old one held is gone; the players start again into new textures.
         releaseAll(gl = false)
         vprog = Gl.program(VS_VIDEO, FS_VIDEO)
-        cprog = Gl.program(VS_PX, FS_CHROME)
         tprog = Gl.program(VS_PX, FS_TEX)
+        mprog = Gl.program(VS_PX, FS_MONITOR)
+        sprog = Gl.program(VS_QUAD4, FS_SURFACE)
+        aprog = Gl.program(VS_QUAD4, FS_ALU)
+        pprog = Gl.program(VS_PX, FS_PORTHOLE)
         vao = Gfx.vao()
     }
 
@@ -73,6 +85,7 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
         val gl = EGL14.eglGetCurrentContext() != EGL14.EGL_NO_CONTEXT
         releaseAll(gl)
         status = emptyList()
+        WindowsOpen.reset()
     }
 
     override fun draw(s: SceneSnap, tS: Double, w: Int, h: Int): Int {
@@ -90,32 +103,48 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
         reconcile(want)
         if (panes.isEmpty() || w <= 0 || h <= 0) return 0
 
+        val now = SystemClock.elapsedRealtime()
+        val open = WindowsOpen.step(now)
         val vol = when (s.def?.let { d -> runCatching { d.option(s.params, "sound") }.getOrNull() }) { "off" -> 0f; "quiet" -> 0.35f; else -> 1f }
         val voice = PaneFit.voice(panes, sources)
         val voiced = if (voice >= 0) keyOf[voice] else null
-        for (f in feeds.values) f.live.volume(if (f.key == voiced) vol else 0f)
+        // A shut window lets a third of its camera's sound through; opening it lets the rest in.
+        val through = if (voice >= 0 && panes[voice].style == Style.PVC) WindowsOpen.loudness(open) else 1f
+        for (f in feeds.values) f.live.volume(if (f.key == voiced) vol * through else 0f)
 
         glEnable(GL_BLEND)
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA) // premultiplied
         glBindVertexArray(vao)
-        val now = SystemClock.elapsedRealtime()
         val scale = w / Design.W
         var n = 0
         // Full-screen windows first: framed ones sit on top of them.
         for (i in panes.indices.sortedBy { if (panes[it].style == Style.FULL) 0 else 1 }) {
             val p = panes[i]
-            val src = sources.getValue(p.source)
+            val src = WindowsPlaces.enrich(sources.getValue(p.source))
             val f = feeds[keyOf[i]] ?: continue
             val r = PaneFit.rect(p, w, h)
             val g = PaneFit.glass(p, r, w)
             if (f.live.paused) f.live.resume()
             if (f.fresh) { f.fresh = false; try { f.st.updateTexImage(); f.st.getTransformMatrix(f.m) } catch (e: Exception) { /* not yet attached */ } }
             noteSizes(f)
-            if (f.live.showing && f.live.videoW > 0) {
-                val a = smooth(((now - f.live.firstFrameMs) / FADE_MS).toFloat())
-                drawVideo(f, g, w, h, a)
+            val a = if (f.live.showing && f.live.videoW > 0) smooth(((now - f.live.firstFrameMs) / FADE_MS).toFloat()) else 0f
+            when (p.style) {
+                Style.PVC -> {
+                    val t = PaneFit.profile(r, w)
+                    val geo = WinGeo(r, t, w, h)
+                    if (a > 0f) drawVideo(f, r.inset(geo.tf), w, h, a)
+                    drawWindow(geo, open, w, h)
+                }
+                Style.PORTHOLE -> {
+                    if (a > 0f) drawVideo(f, g, w, h, a, circle = true)
+                    drawPorthole(r, w, h)
+                }
+                Style.MONITOR -> {
+                    if (a > 0f) drawVideo(f, g, w, h, a)
+                    drawMonitor(r, w, h)
+                }
+                Style.FULL -> if (a > 0f) drawVideo(f, g, w, h, a)
             }
-            if (p.style != Style.FULL) drawChrome(p, r, w, h)
             drawLabels(p, src, f, g, w, h, scale, now)
             n++
         }
@@ -179,13 +208,13 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
         for (f in feeds.values) release(f, gl)
         feeds.clear()
         watched = emptyList()
-        if (gl) { for (t in labels.values) glDeleteTextures(1, intArrayOf(t.id), 0); clock?.let { glDeleteTextures(1, intArrayOf(it.id), 0) } }
-        labels.clear(); clock = null
+        if (gl) for (t in labels.values) glDeleteTextures(1, intArrayOf(t.id), 0)
+        labels.clear()
     }
 
-    // ---- drawing ------------------------------------------------------------------------------------------------
+    // ---- the video ----------------------------------------------------------------------------------------------
 
-    private fun drawVideo(f: Feed, g: PaneFit.Rect, w: Int, h: Int, alpha: Float) {
+    private fun drawVideo(f: Feed, g: PaneFit.Rect, w: Int, h: Int, alpha: Float, circle: Boolean = false) {
         val c = PaneFit.cover(f.live.videoW, f.live.videoH, g.w, g.h)
         glUseProgram(vprog)
         glUniform4f(glGetUniformLocation(vprog, "u_rect"), g.l.toFloat(), g.b.toFloat(), g.r.toFloat(), g.t.toFloat())
@@ -193,6 +222,7 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
         glUniform4f(glGetUniformLocation(vprog, "u_crop"), c[0].toFloat(), c[1].toFloat(), c[2].toFloat(), c[3].toFloat())
         glUniformMatrix4fv(glGetUniformLocation(vprog, "u_st"), 1, false, f.m, 0)
         glUniform1f(glGetUniformLocation(vprog, "u_alpha"), alpha)
+        glUniform1f(glGetUniformLocation(vprog, "u_circle"), if (circle) (g.w / 2).toFloat() else 0f)
         glActiveTexture(GL_TEXTURE0)
         glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, f.tex)
         glUniform1i(glGetUniformLocation(vprog, "u_tex"), 0)
@@ -200,49 +230,165 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
         glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, 0)
     }
 
-    private fun drawChrome(p: Pane, r: PaneFit.Rect, w: Int, h: Int) {
-        val pvc = p.style == Style.PVC
-        val t = if (pvc) PaneFit.profile(r, w) else PaneFit.monitorLine(w)
-        // The quad: the frame, and under a PVC window its sill.
-        val ql = if (pvc) r.l - t * 0.7 else r.l
-        val qr = if (pvc) r.r + t * 0.7 else r.r
-        val qb = if (pvc) r.b - t * 0.9 else r.b
-        glUseProgram(cprog)
-        glUniform4f(glGetUniformLocation(cprog, "u_quad"), ql.toFloat(), qb.toFloat(), qr.toFloat(), r.t.toFloat())
-        glUniform2f(glGetUniformLocation(cprog, "u_res"), w.toFloat(), h.toFloat())
-        glUniform4f(glGetUniformLocation(cprog, "u_rect"), r.l.toFloat(), r.b.toFloat(), r.r.toFloat(), r.t.toFloat())
-        glUniform1f(glGetUniformLocation(cprog, "u_t"), t.toFloat())
-        glUniform1f(glGetUniformLocation(cprog, "u_style"), if (pvc) 0f else 1f)
-        glUniform1f(glGetUniformLocation(cprog, "u_sash"), PaneFit.sashes(r).toFloat())
-        rgb(cprog, "u_frame", if (pvc) Design.LIT else Design.TEXT)
-        rgb(cprog, "u_sashc", Color.rgb(0xC6, 0xC6, 0xC6))
-        rgb(cprog, "u_dark", Color.rgb(0x14, 0x14, 0x14))
-        rgb(cprog, "u_shade", Design.DIM)
+    // ---- the window -------------------------------------------------------------------------------------------------
+
+    /**
+     * A window's geometry: the frame [r] on the picture is set [depth] px into the wall; the eye looks at the wall's
+     * middle from [dist] px away. Points are (x, y) on the picture and z towards the room (0 = the wall's face).
+     */
+    private class WinGeo(val r: PaneFit.Rect, val t: Double, w: Int, h: Int) {
+        val ex = w / 2.0
+        val ey = h * 0.55
+        val dist = w * 1.2
+        val depth = dist * 0.11
+        /** The fixed frame's and the sash's profile widths (px). */
+        val tf = t * 0.42
+        val ts = t - tf
+        /** The frame's world size factor: it is [depth] behind the picture's plane. */
+        val k = (dist + depth) / dist
+        /** A point at depth z (world x, y): on the picture, and its perspective weight. */
+        fun proj(x: Double, y: Double, z: Double): DoubleArray {
+            val s = dist / (dist - z)
+            return doubleArrayOf(ex + (x - ex) * s, ey + (y - ey) * s, (dist - z) / dist)
+        }
+        /** The world point behind picture point (px, py) at the frame's depth. */
+        fun wx(px: Double) = ex + (px - ex) * k
+        fun wy(py: Double) = ey + (py - ey) * k
+    }
+
+    private val pts = FloatArray(8)
+    private val ws = FloatArray(4)
+
+    private fun quad4(prog: Int, c: List<DoubleArray>, w: Int, h: Int) {
+        for (i in 0 until 4) { pts[i * 2] = c[i][0].toFloat(); pts[i * 2 + 1] = c[i][1].toFloat(); ws[i] = (if (c[i].size > 2) c[i][2] else 1.0).toFloat() }
+        glUniform2fv(glGetUniformLocation(prog, "u_p"), 4, pts, 0)
+        glUniform1fv(glGetUniformLocation(prog, "u_w"), 4, ws, 0)
+        glUniform2f(glGetUniformLocation(prog, "u_res"), w.toFloat(), h.toFloat())
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
     }
 
+    private fun pt(x: Double, y: Double) = doubleArrayOf(x, y, 1.0)
+
+    /** One face of the reveal or the sill: corners in strip order (frame side first), how lit it is at either end. */
+    private fun face(kind: Int, c: List<DoubleArray>, lit0: Double, lit1: Double, aa: FloatArray, w: Int, h: Int) {
+        val sizeX = max(hyp(c[0], c[1]), hyp(c[2], c[3]))
+        val sizeY = max(hyp(c[0], c[2]), hyp(c[1], c[3]))
+        if (sizeX < 0.5 || sizeY < 0.5) return
+        glUniform1f(glGetUniformLocation(sprog, "u_kind"), kind.toFloat())
+        glUniform2f(glGetUniformLocation(sprog, "u_light"), lit0.toFloat(), lit1.toFloat())
+        glUniform2f(glGetUniformLocation(sprog, "u_size"), sizeX.toFloat(), sizeY.toFloat())
+        glUniform4fv(glGetUniformLocation(sprog, "u_aa"), 1, aa, 0)
+        quad4(sprog, c, w, h)
+    }
+
+    private fun hyp(a: DoubleArray, b: DoubleArray) = Math.hypot(a[0] - b[0], a[1] - b[1])
+
     /**
-     * A monitor names its camera (a red dot while it is live) and shows the time; any window that has no picture
-     * yet says so in the middle of its glass after a moment.
+     * The aluminium: the fixed frame round the opening, then the sash (two on a wide window, meeting in the middle),
+     * swung into the room by [open] (the handle turns first, as a real one does).
+     */
+    private fun drawWindow(g: WinGeo, open: Double, w: Int, h: Int) {
+        val r = g.r
+        glUseProgram(aprog)
+        // The fixed frame: flat in the wall.
+        alu(listOf(pt(r.l, r.b), pt(r.r, r.b), pt(r.l, r.t), pt(r.r, r.t)), r.w, r.h, g.tf, kind = 0, rot = 0.0, mirror = 1.0,
+            handle = -1.0, w = w, h = h)
+        val handleTurn = smooth(((open / 0.3)).toFloat()).toDouble() * Math.PI / 2
+        val theta = PaneFit.swing(((open - 0.3) / 0.7))
+        val s = r.inset(g.tf)
+        val two = PaneFit.sashes(r) == 2
+        val sashes = if (two) listOf(Triple(s.l, s.cx, false), Triple(s.cx, s.r, true)) else listOf(Triple(s.l, s.r, false))
+        for ((i, sash) in sashes.withIndex()) {
+            val (l, rr, rightHinge) = sash
+            val hasHandle = if (two) i == 1 else true
+            drawSash(g, l, rr, s.b, s.t, rightHinge, theta, if (hasHandle) handleTurn else -1.0, w, h)
+        }
+    }
+
+    /** One sash from picture x [l]..[rr], y [b]..[t]; hinged on its left (or right) edge, swung [theta] into the room. */
+    private fun drawSash(g: WinGeo, l: Double, rr: Double, b: Double, t: Double, rightHinge: Boolean, theta: Double, handle: Double, w: Int, h: Int) {
+        val z0 = -g.depth
+        val wl = g.wx(l); val wr = g.wx(rr); val wb = g.wy(b); val wt = g.wy(t)
+        val width = wr - wl
+        val hx = if (rightHinge) wr else wl
+        val dir = if (rightHinge) -1.0 else 1.0
+        val c = cos(theta); val sn = sin(theta)
+        // Local x runs from the hinge to the free edge.
+        fun at(s: Double, y: Double, back: Double = 0.0): DoubleArray {
+            // back: behind the sash's face, along its normal.
+            val x = hx + dir * (s * c + back * sn)
+            val z = z0 + s * sn - back * c
+            return g.proj(x, y, z)
+        }
+        val corners = listOf(at(0.0, wb), at(width, wb), at(0.0, wt), at(width, wt))
+        // The free edge's face, seen once the sash turns.
+        if (theta > 0.02) {
+            glUseProgram(sprog)
+            val d = g.ts * g.k * 1.4
+            val lit = 0.34 + 0.22 * c
+            face(3, listOf(at(width, wb), at(width, wt), at(width, wb, d), at(width, wt, d)), lit, lit * 0.7, floatArrayOf(1f, 1f, 1f, 1f), w, h)
+            glUseProgram(aprog)
+        }
+        val sizeX = width / g.k; val sizeY = (wt - wb) / g.k
+        alu(corners, sizeX, sizeY, g.ts, kind = 1, rot = dir * theta, mirror = dir, handle = handle, w = w, h = h)
+    }
+
+    private fun alu(c: List<DoubleArray>, sizeX: Double, sizeY: Double, band: Double, kind: Int, rot: Double, mirror: Double,
+                    handle: Double, w: Int, h: Int) {
+        glUniform2f(glGetUniformLocation(aprog, "u_size"), sizeX.toFloat(), sizeY.toFloat())
+        glUniform1f(glGetUniformLocation(aprog, "u_band"), band.toFloat())
+        glUniform1f(glGetUniformLocation(aprog, "u_kind"), kind.toFloat())
+        glUniform1f(glGetUniformLocation(aprog, "u_rot"), rot.toFloat())
+        glUniform1f(glGetUniformLocation(aprog, "u_mirror"), mirror.toFloat())
+        glUniform1f(glGetUniformLocation(aprog, "u_handle"), handle.toFloat())
+        quad4(aprog, c, w, h)
+    }
+
+    // ---- the porthole and the monitor --------------------------------------------------------------------------------
+
+    private fun drawPorthole(r: PaneFit.Rect, w: Int, h: Int) {
+        val rad = PaneFit.portholeRadius(r)
+        glUseProgram(pprog)
+        glUniform4f(glGetUniformLocation(pprog, "u_quad"), (r.cx - rad).toFloat(), (r.cy - rad).toFloat(), (r.cx + rad).toFloat(), (r.cy + rad).toFloat())
+        glUniform2f(glGetUniformLocation(pprog, "u_res"), w.toFloat(), h.toFloat())
+        glUniform3f(glGetUniformLocation(pprog, "u_c"), r.cx.toFloat(), r.cy.toFloat(), rad.toFloat())
+        glUniform1f(glGetUniformLocation(pprog, "u_glass"), PaneFit.PORTHOLE_GLASS.toFloat())
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+    }
+
+    private fun drawMonitor(r: PaneFit.Rect, w: Int, h: Int) {
+        glUseProgram(mprog)
+        glUniform4f(glGetUniformLocation(mprog, "u_quad"), r.l.toFloat(), r.b.toFloat(), r.r.toFloat(), r.t.toFloat())
+        glUniform2f(glGetUniformLocation(mprog, "u_res"), w.toFloat(), h.toFloat())
+        glUniform4f(glGetUniformLocation(mprog, "u_rect"), r.l.toFloat(), r.b.toFloat(), r.r.toFloat(), r.t.toFloat())
+        glUniform1f(glGetUniformLocation(mprog, "u_t"), PaneFit.monitorLine(w).toFloat())
+        rgb(mprog, "u_frame", Design.TEXT)
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+    }
+
+    // ---- labels -----------------------------------------------------------------------------------------------------
+
+    /**
+     * A monitor names its camera (a red dot while it is live) and, for a camera far away, says where it is, the time
+     * and the weather there; any window that has no picture yet says so in the middle of its glass after a moment.
      */
     private fun drawLabels(p: Pane, src: Source, f: Feed, g: PaneFit.Rect, w: Int, h: Int, scale: Float, now: Long) {
-        val pad = (16 * scale).toDouble()
+        val pad = (14 * scale).toDouble()
         val live = f.live.showing
         if (p.style == Style.MONITOR) {
             val name = label("name:${src.id}", (if (live) "● " else "○ ") + src.name, scale, if (live) Design.ALERT else Design.DIM)
             quad(name, g.l + pad, g.b + pad, w, h)
-            val hhmm = SimpleDateFormat("HH:mm", Locale.ROOT).format(Date())
-            val c = clock?.takeIf { it.text == hhmm } ?: run {
-                clock?.let { glDeleteTextures(1, intArrayOf(it.id), 0) }
-                chip(hhmm, scale, null).also { clock = it }
+            val line = PlaceLine.text(src, System.currentTimeMillis(), WindowsPlaces.tempC(src))
+            if (line.isNotEmpty()) {
+                val c = label("place:${src.id}", line, scale, null)
+                quad(c, g.r - pad - c.w, g.t - pad - c.h, w, h)
             }
-            quad(c, g.r - pad - c.w, g.t - pad - c.h, w, h)
         }
         if (!live) {
             val waited = f.live.failures > 0 || now - (startedAt[f.key] ?: now.also { startedAt[f.key] = it }) > 3000
             if (waited) {
                 val msg = ctx.getString(if (f.live.failures > 0) R.string.windows_no_signal else R.string.windows_connecting)
-                val t = label("state:${src.id}", if (p.style == Style.PVC) "${src.name} · $msg" else msg, scale, null)
+                val t = label("state:${src.id}", if (p.style != Style.MONITOR) "${src.name} · $msg" else msg, scale, null)
                 quad(t, g.cx - t.w / 2, g.cy - t.h / 2, w, h)
             }
         } else startedAt.remove(f.key)
@@ -256,20 +402,24 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
         return chip(text, scale, dot).also { labels[key] = it }
     }
 
-    /** A small black chip with white text (and the dot in [dot]'s colour), crisp: one texel per pixel. */
+    /**
+     * White text (and the dot in [dot]'s colour) on a small see-through chip (owner 2026-12-12: the black under the
+     * text took too much of the picture; at most half covering now), crisp: one texel per pixel.
+     */
     private fun chip(text: String, scale: Float, dot: Int?): Tex {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Design.TEXT; textSize = Design.BODY * scale
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            setShadowLayer(3f * scale, 0f, 1f * scale, Color.argb(200, 0, 0, 0))
         }
-        val padX = 18 * scale; val padY = 10 * scale
+        val padX = 10 * scale; val padY = 4 * scale
         val tw = paint.measureText(text)
         val bw = (tw + padX * 2).toInt().coerceAtLeast(2)
-        val bh = (paint.textSize * 1.25f + padY * 2).toInt().coerceAtLeast(2)
+        val bh = (paint.textSize * 1.2f + padY * 2).toInt().coerceAtLeast(2)
         val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; alpha = 215 }
-        c.drawRoundRect(RectF(0f, 0f, bw.toFloat(), bh.toFloat()), 10 * scale, 10 * scale, bg)
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; alpha = CHIP_ALPHA }
+        c.drawRoundRect(RectF(0f, 0f, bw.toFloat(), bh.toFloat()), 8 * scale, 8 * scale, bg)
         val base = bh / 2f + paint.textSize * 0.36f
         if (dot != null && (text.startsWith("●") || text.startsWith("○"))) {
             val dp = Paint(paint).apply { color = dot }
@@ -307,6 +457,8 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
 
     companion object {
         private const val FADE_MS = 600.0
+        /** The chip under a label: 45 % black. */
+        private const val CHIP_ALPHA = 115
         /** Not drawn this long (the dark pause, the menu over the scene, a scene switch the GL thread has not reached): the streams pause. */
         private const val IDLE_MS = 6_000L
         @Volatile private var drawnAt = 0L
@@ -343,10 +495,12 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
             uniform vec2 u_res;
             uniform vec4 u_crop;  // u0, v0 (top), u1, v1
             uniform mat4 u_st;
+            out vec2 v_q;
             out vec2 v_uv;
             $QUAD
             void main() {
                 vec2 c = C[gl_VertexID];
+                v_q = c;
                 gl_Position = vec4(mix(u_rect.xy, u_rect.zw, c) / u_res * 2.0 - 1.0, 0.0, 1.0);
                 // The decoder's picture is stored bottom-up, and getTransformMatrix() is the identity on these SoCs
                 // (VideoGl, checked on p2): the flip happens here, as the video scene does it.
@@ -355,14 +509,44 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
             }
         """.trimIndent()
 
+        /**
+         * The camera's picture. In a porthole ([u_circle] = the glass radius, px) it is round, and the thick acrylic
+         * bends it: a little larger in the middle, the colours parting slightly towards the rim, darker at the edge.
+         */
         private const val FS_VIDEO = """#version 300 es
             #extension GL_OES_EGL_image_external_essl3 : require
-            precision mediump float;
+            precision highp float;
+            in vec2 v_q;
             in vec2 v_uv;
             uniform samplerExternalOES u_tex;
             uniform float u_alpha;
+            uniform vec4 u_crop;  // u0, v0 (top), u1, v1
+            uniform mat4 u_st;
+            uniform float u_circle;
             out vec4 o;
-            void main() { o = vec4(texture(u_tex, v_uv).rgb * u_alpha, u_alpha); }
+            vec2 uvOf(vec2 q) {
+                q = clamp(q, 0.0, 1.0);
+                float sy = mix(u_crop.y, u_crop.w, 1.0 - q.y);
+                return (u_st * vec4(mix(u_crop.x, u_crop.z, q.x), 1.0 - sy, 0.0, 1.0)).xy;
+            }
+            void main() {
+                if (u_circle <= 0.0) { o = vec4(texture(u_tex, v_uv).rgb * u_alpha, u_alpha); return; }
+                vec2 d = v_q * 2.0 - 1.0;
+                float rr = length(d);
+                float a = clamp((1.0 - rr) * u_circle + 0.5, 0.0, 1.0);
+                if (a <= 0.0) { o = vec4(0.0); return; }
+                float r2 = rr * rr;
+                vec2 q = d * (0.86 + 0.14 * r2);
+                float ca = 0.012 * r2 * rr;
+                vec3 c;
+                c.r = texture(u_tex, uvOf(q * (1.0 + ca) * 0.5 + 0.5)).r;
+                c.g = texture(u_tex, uvOf(q * 0.5 + 0.5)).g;
+                c.b = texture(u_tex, uvOf(q * (1.0 - ca) * 0.5 + 0.5)).b;
+                c *= 1.0 - 0.42 * smoothstep(0.45, 1.0, rr);
+                c *= vec3(0.96, 1.0, 1.0);
+                a *= u_alpha;
+                o = vec4(c * a, a);
+            }
         """
 
         private val VS_PX = """
@@ -389,73 +573,260 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
             void main() { o = texture(u_tex, v_uv); }
         """
 
-        /**
-         * A modern PVC window seen from the room: the outer frame, a thin shadow where the sash sits in it, the sash,
-         * a dark gasket round the glass; two sashes meet on a mullion when the window is wide; a handle; the sill.
-         * A monitor: one line round the picture. Premultiplied, every edge anti-aliased by its own distance.
-         */
-        private const val FS_CHROME = """#version 300 es
+        /** A monitor: one line round the picture, every edge anti-aliased by its own distance. */
+        private const val FS_MONITOR = """#version 300 es
             precision highp float;
             in vec2 v_px;
             in vec2 v_uv;
             uniform vec4 u_rect;
             uniform float u_t;
-            uniform float u_style;
-            uniform float u_sash;
             uniform vec3 u_frame;
-            uniform vec3 u_sashc;
-            uniform vec3 u_dark;
-            uniform vec3 u_shade;
             out vec4 o;
             float box(vec2 p, vec4 r) {
                 vec2 c = (r.xy + r.zw) * 0.5; vec2 h = (r.zw - r.xy) * 0.5; vec2 d = abs(p - c) - h;
                 return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
             }
-            float rbox(vec2 p, vec4 r, float rad) { return box(p, vec4(r.xy + rad, r.zw - rad)) - rad; }
-            float cover(float d) { float aa = max(fwidth(d), 0.6); return clamp(0.5 - d / aa, 0.0, 1.0); }
-            vec4 over(vec4 dst, vec3 c, float a) { return vec4(c * a, a) + dst * (1.0 - a); }
             void main() {
-                vec2 p = v_px;
-                float t = u_t;
+                float ring = abs(box(v_px, vec4(u_rect.xy + u_t * 0.5, u_rect.zw - u_t * 0.5))) - u_t * 0.5;
+                float aa = max(fwidth(ring), 0.6);
+                float a = clamp(0.5 - ring / aa, 0.0, 1.0);
+                o = vec4(u_frame * a, a);
+            }
+        """
+
+        /** Any four corners on the picture (strip order), each with its perspective weight: perspective-correct uv. */
+        private val VS_QUAD4 = """
+            #version 300 es
+            uniform vec2 u_p[4];
+            uniform float u_w[4];
+            uniform vec2 u_res;
+            out vec2 v_uv;
+            $QUAD
+            void main() {
+                int i = gl_VertexID;
+                v_uv = C[i];
+                float w = u_w[i];
+                gl_Position = vec4((u_p[i] / u_res * 2.0 - 1.0) * w, 0.0, w);
+            }
+        """.trimIndent()
+
+        private const val NOISE = """
+            float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+            float vnoise(vec2 p) {
+                vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+                return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+            }
+        """
+
+        /** The sash's edge, seen once it turns: anthracite, lit by [u_light] along it; u_aa: which edges are smoothed. */
+        private const val FS_SURFACE = """#version 300 es
+            precision highp float;
+            in vec2 v_uv;
+            uniform float u_kind;
+            uniform vec2 u_light;
+            uniform vec2 u_size;
+            uniform vec4 u_aa;
+            out vec4 o;
+            $NOISE
+            void main() {
+                vec2 px = v_uv * u_size;
+                vec3 c = vec3(0.22, 0.243, 0.26) * (0.97 + hash(floor(px)) * 0.06) * mix(u_light.x, u_light.y, v_uv.y);
+                float a = 1.0;
+                if (u_aa.x > 0.5) a = min(a, clamp(px.x + 0.5, 0.0, 1.0));
+                if (u_aa.y > 0.5) a = min(a, clamp(u_size.x - px.x + 0.5, 0.0, 1.0));
+                if (u_aa.z > 0.5) a = min(a, clamp(px.y + 0.5, 0.0, 1.0));
+                if (u_aa.w > 0.5) a = min(a, clamp(u_size.y - px.y + 0.5, 0.0, 1.0));
+                o = vec4(c * a, a);
+            }
+        """
+
+        /**
+         * Anthracite aluminium (RAL 7016, satin powder coat): u_kind 0 the fixed frame (a ring u_band wide), 1 a sash
+         * (its ring, the glazing bead, the black gasket, then the double glass: the spacer, a faint tint and
+         * reflection). Each profile is a height across its width; its slope bends the normal, lit by the room
+         * (from the upper left) and by the window's own light on the faces that look into it. The sash's normal turns
+         * with it (u_rot); u_mirror = -1 when its local x runs leftwards on the picture. u_handle >= 0: the handle on
+         * the free edge, its lever turned that many radians from pointing down.
+         */
+        private const val FS_ALU = """#version 300 es
+            precision highp float;
+            in vec2 v_uv;
+            uniform vec2 u_size;
+            uniform float u_band;
+            uniform float u_kind;
+            uniform float u_rot;
+            uniform float u_mirror;
+            uniform float u_handle;
+            out vec4 o;
+            $NOISE
+            const vec3 ANTH = vec3(0.22, 0.243, 0.26);
+            const vec3 LDIR = vec3(-0.35, 0.55, 0.75);
+            vec3 lit(vec3 n, vec3 alb, float spec, float pw, vec2 inward) {
+                n.x *= u_mirror;
+                float cr = cos(u_rot); float sr = sin(u_rot);
+                n = vec3(n.x * cr - n.z * sr, n.y, n.x * sr + n.z * cr);
+                vec3 L = normalize(LDIR);
+                float dif = max(dot(n, L), 0.0);
+                float sp = pow(max(dot(n, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0), pw) * spec;
+                float win = max(dot(n.xy, vec2(inward.x * u_mirror, inward.y)), 0.0) * 0.45;
+                return alb * (0.30 + 0.85 * dif + win) + vec3(sp);
+            }
+            float rbox(vec2 p, vec2 c, vec2 h, float r) { vec2 d = abs(p - c) - h + r; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }
+            float seg(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a; vec2 ba = b - a; float t = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * t); }
+            void main() {
+                vec2 p = v_uv * u_size;
+                float dl = p.x; float dr = u_size.x - p.x; float db = p.y; float dt = u_size.y - p.y;
+                float dx = min(dl, dr); float dy = min(db, dt);
+                float d = min(dx, dy);
+                vec2 g = dx < dy ? vec2(dl < dr ? 1.0 : -1.0, 0.0) : vec2(0.0, db < dt ? 1.0 : -1.0);
+                float u = d / u_band;
+                float px = max(fwidth(p.x), 0.5);
                 vec4 col = vec4(0.0);
-                if (u_style > 0.5) {
-                    float ring = abs(box(p, vec4(u_rect.xy + t * 0.5, u_rect.zw - t * 0.5))) - t * 0.5;
-                    o = over(col, u_frame, cover(ring));
-                    return;
+                if (u < 1.0) {
+                    float s = 0.0; float ao = 1.0; vec3 alb = ANTH; float spec = 0.30;
+                    if (u_kind < 0.5) {
+                        if (u < 0.12) s = 1.5 * (1.0 - u / 0.12);
+                        else if (u > 0.86 && u < 0.92) s = -1.3;
+                        else if (u >= 0.92) { ao = 0.30; }
+                    } else {
+                        if (u < 0.10) s = 1.7 * (1.0 - u / 0.10);
+                        else if (u > 0.64 && u < 0.69) s = -1.6;
+                        else if (u >= 0.69 && u < 0.90) s = -0.12;
+                        else if (u >= 0.90) { alb = vec3(0.035); s = -0.4; spec = 0.12; }
+                        // the shadow line where the glazing bead meets the sash
+                        ao *= 1.0 - 0.45 * (1.0 - smoothstep(0.0, 1.5, abs(u - 0.69) * u_band));
+                    }
+                    vec3 n = normalize(vec3(-g * s, 1.0));
+                    vec3 c = lit(n, alb, spec * 1.5, 32.0, g);
+                    // the room's light falls from above: the top of the window a little brighter than its foot
+                    c *= ao * (0.975 + 0.05 * hash(floor(p))) * (0.90 + 0.16 * v_uv.y);
+                    // the mitre where two profiles meet at a corner
+                    if (dx < u_band && dy < u_band) c *= 0.62 + 0.38 * smoothstep(0.0, 1.2, abs(dx - dy));
+                    float a = clamp(d + 0.5, 0.0, 1.0);
+                    col = vec4(c * a, a);
+                } else if (u_kind > 0.5) {
+                    float gd = d - u_band;
+                    float sp = 1.0 - smoothstep(u_band * 0.22, u_band * 0.22 + 1.0, gd);
+                    vec3 sc = vec3(0.12, 0.12, 0.13) + 0.25 * (1.0 - smoothstep(0.0, 1.2, abs(gd - u_band * 0.22)));
+                    col = vec4(sc * sp * 0.95, sp * 0.95);
+                    // the glass: a faint tint and a soft reflection across it
+                    vec2 q = v_uv - 0.5;
+                    float band = abs(dot(q, normalize(vec2(1.0, 1.4))) + 0.12);
+                    float refl = 0.07 * (1.0 - smoothstep(0.0, 0.25, band)) + 0.03 * (1.0 - v_uv.y);
+                    // low-e double glazing: about a tenth darker, a touch green-grey, and the room faintly in it
+                    vec4 gl = vec4(vec3(0.80, 0.84, 0.84) * refl, 0.10 + refl);
+                    col = col + gl * (1.0 - col.a);
                 }
-                float lw = max(1.0, t * 0.045);
-                // The sill: a ledge under the frame, a little wider, its shadow line on top.
-                vec4 sill = vec4(u_rect.x - t * 0.6, u_rect.y - t * 0.8, u_rect.z + t * 0.6, u_rect.y);
-                col = over(col, u_sashc, cover(box(p, sill)));
-                col = over(col, u_shade, cover(box(p, vec4(sill.x, u_rect.y - lw * 1.5, sill.z, u_rect.y))));
-                // The frame, a shadow line where the sash sits in it, the sash, the gasket round the glass.
-                vec4 glass = vec4(u_rect.xy + t, u_rect.zw - t);
-                float inFrame = cover(box(p, u_rect));
-                float inGlass = cover(box(p, glass));
-                vec4 sashR = vec4(u_rect.xy + t * 0.42, u_rect.zw - t * 0.42);
-                float inSash = cover(box(p, sashR));
-                col = over(col, u_frame, inFrame * (1.0 - inSash));
-                col = over(col, u_sashc, inSash * (1.0 - inGlass));
-                col = over(col, u_shade, cover(abs(box(p, sashR)) - lw) * inFrame);
-                col = over(col, u_dark, cover(abs(box(p, glass)) - lw * 1.2) * inFrame);
-                // Two sashes meet on a mullion in the middle (it covers the gasket where they cross).
-                float cx = (u_rect.x + u_rect.z) * 0.5;
-                if (u_sash > 1.5) {
-                    vec4 mul = vec4(cx - t, glass.y, cx + t, glass.w);
-                    float inMul = cover(box(p, mul));
-                    col = over(col, u_sashc, inMul);
-                    col = over(col, u_shade, cover(abs(p.x - cx) - lw) * inMul);
-                    col = over(col, u_dark, cover(abs(box(p, mul)) - lw * 1.2) * inGlass);
+                vec2 hc = vec2(u_size.x - u_band * 0.5, u_size.y * 0.5);
+                // the handle (only near it: most of the sash is glass)
+                if (u_handle >= 0.0 && length(p - hc) < u_band * 2.8) {
+                    vec2 dir = vec2(-sin(u_handle), -cos(u_handle));
+                    vec2 tip = hc + dir * u_band * 2.3;
+                    float ros = rbox(p, hc, vec2(u_band * 0.2, u_band * 0.62), u_band * 0.12);
+                    float lev = seg(p, hc, tip) - u_band * 0.15;
+                    float hd = min(ros, lev);
+                    // its shadow on the sash, down and to the right
+                    vec2 so = vec2(0.14 * u_mirror, -0.16) * u_band;
+                    float shd = min(rbox(p - so, hc, vec2(u_band * 0.2, u_band * 0.62), u_band * 0.12), seg(p - so, hc, tip) - u_band * 0.15);
+                    float sa = 0.45 * (1.0 - smoothstep(-u_band * 0.05, u_band * 0.12, shd));
+                    col = vec4(col.rgb * (1.0 - sa), col.a + sa * (1.0 - col.a));
+                    float ha = clamp(0.5 - hd / px, 0.0, 1.0);
+                    if (ha > 0.0) {
+                        vec3 n;
+                        if (lev < ros) {
+                            vec2 ba = tip - hc; float t = clamp(dot(p - hc, ba) / dot(ba, ba), 0.0, 1.0);
+                            vec2 off = (p - (hc + ba * t)) / (u_band * 0.15);
+                            n = normalize(vec3(off, sqrt(max(0.0, 1.0 - dot(off, off))) + 0.15));
+                        } else {
+                            float e = clamp(-ros / (u_band * 0.08), 0.0, 1.0);
+                            vec2 gr = normalize(vec2(dFdx(ros), dFdy(ros)) + 1e-6);
+                            n = normalize(vec3(gr * (1.0 - e) * 0.9, 1.0));
+                        }
+                        vec3 c = lit(n, vec3(0.62, 0.63, 0.64), 0.7, 28.0, vec2(0.0));
+                        col = vec4(c * ha, ha) + col * (1.0 - ha);
+                    }
                 }
-                // The handle on the sash's free edge: right of the mullion, or on the right of a single sash.
-                float hx = u_sash > 1.5 ? cx + t * 0.5 : u_rect.z - t * 0.7;
-                float hy = (u_rect.y + u_rect.w) * 0.5;
-                vec4 plate = vec4(hx - t * 0.16, hy - t * 0.55, hx + t * 0.16, hy + t * 0.55);
-                vec4 lever = vec4(hx - t * 0.11, hy - t * 1.6, hx + t * 0.11, hy);
-                float hd = min(rbox(p, plate, t * 0.1), rbox(p, lever, t * 0.1));
-                col = over(col, u_shade, cover(hd - lw));
-                col = over(col, u_frame, cover(hd));
                 o = col;
+            }
+        """
+
+        /**
+         * A ship's porthole bolted to the wall: a turned brass flange with twelve hex bolts, a rounded clamping ring,
+         * and the glass inside it (the picture is drawn first): the ring's shadow on the glass near the light, a soft
+         * reflection. Brass lit from the upper left, with the radial streak turned metal shows.
+         */
+        private const val FS_PORTHOLE = """#version 300 es
+            precision highp float;
+            in vec2 v_px;
+            in vec2 v_uv;
+            uniform vec3 u_c;
+            uniform float u_glass;
+            out vec4 o;
+            $NOISE
+            const float PI = 3.14159265;
+            float hex(vec2 p, float r) { p = abs(p); return max(dot(p, vec2(0.8660254, 0.5)), p.y) - r; }
+            void main() {
+                vec2 d = v_px - u_c.xy;
+                float R = u_c.z;
+                float r = length(d);
+                float rn = r / R;
+                if (rn > 1.0 + 1.0 / R) { o = vec4(0.0); return; }
+                vec3 L = normalize(vec3(-0.45, 0.6, 0.66));
+                vec2 l2 = normalize(L.xy);
+                // the glass; well inside it only the faint sheen (most of the porthole's pixels)
+                float e = (u_glass - rn) * R;
+                float sheen = 0.035 * (1.0 - smoothstep(0.0, 0.5, length(d / R - l2 * 0.35)));
+                if (e > R * 0.17) { o = vec4(vec3(sheen), sheen); return; }
+                vec2 dir = r > 0.0 ? d / r : vec2(0.0, 1.0);
+                float ang = atan(d.y, d.x);
+                float shade = (1.0 - smoothstep(0.0, R * 0.10, e)) * (0.45 + 0.35 * dot(dir, l2));
+                float refl = 0.10 * smoothstep(u_glass - 0.16, u_glass - 0.08, rn) * (1.0 - smoothstep(u_glass - 0.08, u_glass - 0.03, rn))
+                    * pow(max(dot(dir, l2), 0.0), 3.0);
+                // the thick glass's own edge catches the light on the far side
+                float rim = (1.0 - smoothstep(0.0, 2.5, e)) * 0.30 * max(0.0, -dot(dir, l2));
+                vec4 glass = vec4(vec3(1.0) * (refl + sheen + rim), shade * 0.8 + refl + sheen + rim);
+                // the metal
+                vec3 n = vec3(0.0, 0.0, 1.0);
+                float groove = 1.0;
+                if (rn < 0.885) {
+                    float t = clamp((rn - (u_glass + 0.885) * 0.5) / ((0.885 - u_glass) * 0.5), -1.0, 1.0);
+                    n = vec3(dir * t, sqrt(max(0.0, 1.0 - t * t)));
+                    groove = 1.0 - 0.5 * (1.0 - smoothstep(0.0, 1.5, (0.885 - rn) * R));
+                } else if (rn > 0.975) {
+                    float t = (rn - 0.975) / 0.025;
+                    n = normalize(vec3(dir * t * 1.2, 1.0));
+                }
+                // turned: fine circular grooves, and the bright streak through the middle towards the light
+                float grooves = 0.92 + 0.08 * hash(vec2(floor(r * 1.3), 7.0));
+                float aniso = pow(abs(cos(ang - atan(l2.y, l2.x))), 14.0);
+                // aged brass: a little patina in patches
+                vec3 brass = vec3(0.60, 0.45, 0.24) * grooves * (0.86 + 0.14 * vnoise(d / R * 5.0));
+                // the bolts
+                float step = 2.0 * PI / 12.0;
+                float k = floor(ang / step + 0.5);
+                vec2 bc = vec2(cos(k * step), sin(k * step)) * R * 0.935;
+                vec2 bp = d - bc;
+                float bs = R * 0.032;
+                float bd = hex(bp, bs);
+                float bshadow = hex(bp - vec2(0.25, -0.30) * bs, bs);
+                float occl = 1.0 - 0.5 * (1.0 - smoothstep(-bs * 0.1, bs * 0.35, bshadow));
+                if (bd < 0.0) {
+                    vec2 q = bp / bs;
+                    float e2 = clamp(-bd / (bs * 0.35), 0.0, 1.0);
+                    n = normalize(vec3(q * 0.35 + normalize(bp + 1e-6) * (1.0 - e2) * 0.8, 1.0));
+                    aniso = 0.0; occl = 1.0;
+                }
+                float dif = max(dot(n, L), 0.0);
+                float sp = pow(max(dot(n, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0), 36.0);
+                // polished metal mirrors the room: brighter towards the light, darker away from it
+                vec3 rv = reflect(vec3(0.0, 0.0, -1.0), n);
+                float env = smoothstep(-0.6, 0.9, dot(rv.xy, l2) * 0.8 + dot(d / R, l2) * 0.6);
+                vec3 c = brass * (0.16 + 0.55 * dif + 0.45 * env) + vec3(0.95, 0.80, 0.55) * (sp * 0.7 + aniso * 0.40 * n.z * n.z);
+                c *= groove * occl;
+                float aOut = clamp((1.0 - rn) * R + 0.5, 0.0, 1.0);
+                float aIn = clamp((rn - u_glass) * R + 0.5, 0.0, 1.0);
+                vec4 metal = vec4(c, 1.0) * aOut;
+                o = mix(glass, metal, aIn);
             }
         """
     }
