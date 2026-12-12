@@ -40,6 +40,20 @@ class LearnV4Test {
         }
     }
 
+    @Test fun theTableIsItsOwnPartReleasedFromTheStartAndEveryCardIsOnTheSky() {
+        val kid = Child("kid1abcd", "Ana", 1, 0)
+        val r = Releases.decode(null)
+        assertEquals(Release.RELEASED, r.state(Pack.TABLE))
+        assertTrue(Pack.TABLE.changeable, "the parent can take it back")
+        val sees: (Pack) -> Boolean = { r.sees(kid, it) }
+        assertTrue(Track.TABLE in Skills.tracks(1, sees))
+        // Every subject a child has, one card each (the sky shows them all).
+        val all: (Pack) -> Boolean = { true }
+        assertEquals(Skills.tracks(1, all).size, Composer.suggest(null, 1, Long.MIN_VALUE, all, n = 6).size)
+        assertEquals(Skills.tracks(3, all).size, Composer.suggest(null, 3, Long.MIN_VALUE, all, n = 6).size)
+        assertTrue(Skills.tracks(1, all).size <= 6 && Skills.tracks(3, all).size <= 6)
+    }
+
     @Test fun quickAndAutomaticAreMeasuredAgainstTheChildsGoal() {
         val p = Progress(zone)
         ans(p, "tabto4", "tabto4:7x3", true, 4000, t0)

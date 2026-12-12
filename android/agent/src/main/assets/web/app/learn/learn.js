@@ -149,7 +149,7 @@ function ChildCard({ c, accents, onEdit, onForget, onOpen, onTry, onType, onType
 
 const PACKS = {
   voice: ['ln_pack_voice', 'ln_pack_voice_hint'], read: ['ln_pack_read', 'ln_pack_read_hint'], problems: ['ln_pack_problems', 'ln_pack_problems_hint'],
-  typing: ['ln_pack_typing', 'ln_pack_typing_hint'],
+  typing: ['ln_pack_typing', 'ln_pack_typing_hint'], table: ['ln_pack_table', 'ln_pack_table_hint'],
 }
 
 /** What the children get: each new pack in test until the parent releases it (plan v1 §1.5). */

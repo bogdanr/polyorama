@@ -53,14 +53,14 @@ object Composer {
         current(kid, grade, if (format == Format.WALK) Track.LINE else Track.FACTS, today)
 
     /** The sky's cards: "Continuăm" first, then the one alternative. */
-    fun suggest(kid: Progress.Kid?, grade: Int, today: Long = Long.MIN_VALUE, sees: (Pack) -> Boolean = MATH_ONLY): List<Skill> =
+    fun suggest(kid: Progress.Kid?, grade: Int, today: Long = Long.MIN_VALUE, sees: (Pack) -> Boolean = MATH_ONLY, n: Int = 2): List<Skill> =
         Skills.tracks(grade, sees)
             // A track whose round went badly today waits behind the others: a win elsewhere comes next. The table goes
             // first each day while its stage isn't automatic yet (a short round: spacing makes facts fast).
             .sortedWith(compareBy({ kid?.poorDay?.get(it) == today }, { !tableFirst(kid, grade, it, today, sees) },
                 { kid?.trackMs?.get(it) ?: Long.MIN_VALUE }, { it.ordinal }))
             .mapNotNull { current(kid, grade, it, today, sees) }
-            .take(2)
+            .take(n)
 
     /** The table's track, not yet played today, with a stage still to learn. */
     private fun tableFirst(kid: Progress.Kid?, grade: Int, t: Track, today: Long, sees: (Pack) -> Boolean): Boolean {

@@ -473,7 +473,12 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         1 -> floatArrayOf(640f)
         2 -> floatArrayOf(460f, 820f)
         3 -> floatArrayOf(280f, 640f, 1000f)
-        else -> FloatArray(n) { 190f + it * 300f }
+        // Four to six cards, spread evenly inside the safe margin.
+        else -> {
+            val first = Design.SAFE + Design.CARD / 2 + 20f
+            val step = (Design.W - 2 * first) / (n - 1)
+            FloatArray(n) { first + it * step }
+        }
     }
 
     /** "Cine învață acum?": one card per child, the likely one filling when the wall is not sure. */
@@ -556,7 +561,9 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         override val name = "sky"
         val accent = Design.accent(kid.accent)
         val sees = learn?.sees(kid) ?: Composer.MATH_ONLY
-        val skills: List<Skill> = learn?.log?.read { Composer.suggest(it.kids[kid.id], kid.grade, it.dayOf(System.currentTimeMillis()), sees) } ?: emptyList()
+        // Every subject the child has, one card each, "Continuăm" first (2026-12-12: with five subjects, two cards left
+        // the table out of reach once it had been played that day).
+        val skills: List<Skill> = learn?.log?.read { Composer.suggest(it.kids[kid.id], kid.grade, it.dayOf(System.currentTimeMillis()), sees, n = MAX_CARDS) } ?: emptyList()
         val stars: List<Pair<Skill, String>> = learn?.log?.read { p ->
             val k = p.kids[kid.id]
             val now = System.currentTimeMillis()
@@ -628,10 +635,14 @@ class LearnView(private val act: Activity, private var asked: String?, private v
                 if (frac >= 1f) { ringFrom = 0; start(f); return }
             }
             kit.label.color = Design.TEXT
-            c.drawText(if (focus == 0) str(R.string.learn_continue) else f.title, centres[focus], LABEL_Y, kit.label)
+            // Under the focused card, kept inside the safe margin (an end card's long title would run off the wall).
+            val label = if (focus == 0) str(R.string.learn_continue) else f.title
+            val lx = centres[focus].coerceIn(Design.SAFE + kit.label.measureText(label) / 2, Design.W - Design.SAFE - kit.label.measureText(label) / 2)
+            c.drawText(label, lx, LABEL_Y, kit.label)
             if (focus == 0) {
                 kit.hint.color = Design.DIM
-                c.drawText(f.title, centres[focus], LABEL_Y + 44f, kit.hint)
+                val hx = centres[focus].coerceIn(Design.SAFE + kit.hint.measureText(f.title) / 2, Design.W - Design.SAFE - kit.hint.measureText(f.title) / 2)
+                c.drawText(f.title, hx, LABEL_Y + 44f, kit.hint)
             }
             if (minutesToday() >= kid.dailyMin) {
                 kit.hint.color = accent
@@ -1844,6 +1855,8 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         const val STEP_Y = 540f
         const val DESK_CARD_Y = 612f
         const val DESK_CARD = 116f
+        /** The sky's cards at most: every subject a child can have (reading and word problems never together). */
+        const val MAX_CARDS = 6
         /** Tabla înmulțirii's map on the end screen: its top. */
         const val MAP_Y = 330f
         /** "Care metodă?": three wide cards with a method's name. */

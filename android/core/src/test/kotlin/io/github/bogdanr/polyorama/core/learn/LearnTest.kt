@@ -181,8 +181,7 @@ class LearnTest {
         assertEquals(listOf(MathSkill.BOND10, MathSkill.LINE20), Composer.suggest(null, 1))
         assertEquals(listOf(MathSkill.ADDSUB100, MathSkill.LINE1000), Composer.suggest(null, 3))
         p.add("w", Rec.RoundEnd(1, t0, "k", "bond10", 8, 8, true))
-        // Then the tracks never played: Drumul, and the multiplication table (2026-12-12).
-        assertEquals(listOf(MathSkill.LINE20, TableSkill.T2), Composer.suggest(p.kids["k"], 1))
+        assertEquals(listOf(MathSkill.LINE20, MathSkill.BOND10), Composer.suggest(p.kids["k"], 1))
         p.add("w", Rec.RoundEnd(2, t0 + 1, "k", "line20", 1, 2, false))
         assertEquals(1, p.kids["k"]!!.days.values.single().rounds)
         assertEquals(9, p.kids["k"]!!.days.values.single().points)

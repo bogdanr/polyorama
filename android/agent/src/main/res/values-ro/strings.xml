@@ -3550,6 +3550,8 @@
     <string name="typing_opened_key">Tastă nouă deschisă: %1$s</string>
     <string name="typing_opened_key_said">Ai deschis o tastă nouă!</string>
     <string name="ln_pack_typing">Tastat (Tastez)</string>
+    <string name="ln_pack_table">Tabla înmulțirii</string>
+    <string name="ln_pack_table_hint">Același drum pentru orice copil: cu 2, cu 3, cu 4, amestecat până la 4, cu 5, cu 10 … amestecat până la 10. O înmulțire nouă e arătată întâi, apoi întrebată; o etapă e știută când înmulțirile ei sunt corecte și rapide. Cardul ei e pe cerul copilului (×).</string>
     <string name="ln_pack_typing_hint">Scris cu zece degete pe o tastatură Bluetooth: licurici, meteori, o poveste citită cu voce tare, curse cu propria fantomă, scris liber. Eliberat: cardul apare în rândul Învățăm din meniu.</string>
     <string name="ln_typing_keys">%1$s din %2$s taste</string>
     <string name="ln_typing_best">record %1$s caractere/min (%2$s cuvinte)</string>

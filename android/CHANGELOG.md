@@ -13,6 +13,8 @@ the same text. Fixes nobody would notice don't need a line.
 ## 2026-12-12
 - en: Typing shows how far the next key is (the keys being learnt fill up, and the line says which key needs more care or speed), games still closed are shown with the number of keys that opens them, a new key or game is celebrated, and the tune is as loud as the voice.
   ro: Tastez arată cât mai e până la tasta următoare (tastele se umplu, iar rândul spune care tastă mai cere atenție sau viteză), jocurile încă închise apar cu numărul de taste care le deschide, o tastă sau un joc nou e sărbătorit, iar melodia se aude cât vocea.
+- en: Lessons: every subject a child has gets its own card in the sky, so the multiplication table (×) is always one press away; the table is its own line on the parent page, released
+  ro: Lecții: fiecare materie a copilului are cardul ei pe cer, deci tabla înmulțirii (×) e mereu la o apăsare; tabla are rândul ei pe pagina părintelui, eliberată
 - en: Lessons: the multiplication table is one path for every child (×2, ×3, ×4, mixed up to 4, ×5, ×10, … mixed up to 10): a child who knows it is asked straight away and moves on fast, one who doesn't is shown each new fact first; "quick" follows age
   ro: Lecții: tabla înmulțirii e un singur drum pentru orice copil (cu 2, 3, 4, amestecat până la 4, cu 5, 10, … amestecat până la 10): un copil care o știe e întrebat direct și trece repede mai departe, unul care n-o știe vede întâi fiecare înmulțire nouă; „repede” ține cont de vârstă
 - en: Bluetooth keyboards: the Windows key is Home; Backspace goes back on the typing lesson's menus; a keyboard's PIN shown on the wall now completes the pairing

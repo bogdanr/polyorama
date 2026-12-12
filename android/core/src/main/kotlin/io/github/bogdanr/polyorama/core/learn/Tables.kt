@@ -47,7 +47,7 @@ enum class TableSkill(
     override val deadlineMs get() = 15_000L
     override val fluentMs get() = TABLE_FLUENT_MS
     override val fluentGates get() = true
-    override val pack get() = Pack.MATH
+    override val pack get() = Pack.TABLE
     override val timed get() = true
 
     /** The other factor: 1..10 for one table (×1 belongs to it), 2..10 in a mixed stage. */

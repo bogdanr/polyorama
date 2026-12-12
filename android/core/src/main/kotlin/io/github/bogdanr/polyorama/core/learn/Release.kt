@@ -24,7 +24,9 @@ enum class Pack(val id: String, val default: Release, val changeable: Boolean = 
     /** Word problems (Masa): metoda figurativă, mersul invers. */
     PROBLEMS("problems", Release.PREVIEW),
     /** Tastez (plan typing-v1): touch typing on a keyboard; its menu card appears once released. */
-    TYPING("typing", Release.PREVIEW);
+    TYPING("typing", Release.PREVIEW),
+    /** Tabla înmulțirii ([TableSkill], 2026-12-12): its own line on the parent page; released as it came out. */
+    TABLE("table", Release.RELEASED);
 
     companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } }
 }

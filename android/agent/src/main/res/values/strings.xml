@@ -3564,6 +3564,8 @@
     <string name="typing_opened_key">New key open: %1$s</string>
     <string name="typing_opened_key_said">You opened a new key!</string>
     <string name="ln_pack_typing">Typing (Tastez)</string>
+    <string name="ln_pack_table">Multiplication table</string>
+    <string name="ln_pack_table_hint">The same path for every child: ×2, ×3, ×4, mixed up to 4, ×5, ×10 … mixed up to 10. A new fact is shown first, then asked; a stage counts once its facts are right and quick. Its card is in the child\'s sky (×).</string>
     <string name="ln_pack_typing_hint">Touch typing on a Bluetooth keyboard: fireflies, meteors, a story read aloud, races against your own ghost, free writing. Released: its card appears in the menu\'s Learn row.</string>
     <string name="ln_typing_keys">%1$s of %2$s keys</string>
     <string name="ln_typing_best">best %1$s chars/min (%2$s words)</string>
