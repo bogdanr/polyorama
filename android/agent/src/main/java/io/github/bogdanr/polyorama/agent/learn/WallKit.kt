@@ -87,9 +87,10 @@ class WallKit {
      * white and [accent] when [cue] (the syllable cue, plan v1 §1.2; white and a colour, never grey: grey
      * reads muddy on our projectors), else all white. [alpha] fades it.
      */
-    fun word(c: Canvas, parts: List<String>, x: Float, y: Float, accent: Int, cue: Boolean, size: Float = WORD, alpha: Float = 1f) {
+    fun word(c: Canvas, parts: List<String>, x: Float, y: Float, accent: Int, cue: Boolean, size: Float = WORD, alpha: Float = 1f,
+             maxW: Float = Design.W - 2 * Design.SAFE) {
         val whole = parts.joinToString("")
-        fit(reading, whole, size, Design.W - 2 * Design.SAFE)
+        fit(reading, whole, size, maxW)
         reading.textAlign = Paint.Align.LEFT
         var at = x - reading.measureText(whole) / 2
         for ((i, s) in parts.withIndex()) {

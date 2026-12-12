@@ -26,6 +26,8 @@ import kotlin.math.max
  *   also needs precision: the median error of the recent jumps at most [LineSpec.PRECISE_SHARE] (a jump
  *   within [LineSpec.NEAR_SHARE] is right, not yet precise). Once mastered a skill stays mastered; it
  *   comes back as review.
+ * - Reading ([Skill.fluentGates]): mastered only once fluent too, a word read right in 13 s is still being decoded.
+ * - Word problems: a whole problem missed alone sets [Skill.missedWhole]; [Fading] then brings a worked example back.
  * - Fluency (facts with [MathSkill.fluentMs]): known is not yet fast. A mastered fact skill that isn't
  *   [Skill.fluent] keeps coming back in every Alege round ([Composer]) until it is; it never holds the
  *   track back. A Kinect answer includes walking to the card: [KINECT_MOVE_MS] comes off its time.
@@ -64,12 +66,20 @@ class Progress(
         /** Facts: the times of the last [FLUENT_N] right first tries, ms (Kinect walking taken off). */
         internal val times = ArrayDeque<Long>()
         private val perDay = HashMap<Long, Int>()
-        private val def: io.github.bogdanr.polyorama.core.learn.Skill? = Skills.of(id)
+        internal val def: io.github.bogdanr.polyorama.core.learn.Skill? = Skills.of(id)
         /** The speed goal (the skill's `fluentMs`); 0 = none. */
         val fluentMs: Long = def?.fluentMs ?: 0L
         val masterN: Int = def?.masterN ?: MASTER_N
         val masterAcc: Double = def?.masterAcc ?: MASTER_ACC
         val testOut: Int = def?.testOut ?: TEST_OUT
+        /** Mastery waits for [fluent] too (reading). */
+        val fluentGates: Boolean = def?.fluentGates == true
+        /** Word problems: the last whole problem done alone was missed (a worked example comes back, [Fading]). */
+        var missedWhole = false
+            internal set
+        /** Word problems: partly-solved problems right in a row since that miss. */
+        var guidedRun = 0
+            internal set
         /** Rated on speed and accuracy (maths); false = on accuracy alone. */
         val timed: Boolean = def?.timed == true
 
@@ -117,6 +127,12 @@ class Progress(
             internal set
         /** When each track's last round ended (wall clock): "Continuăm" goes to the one played least recently. */
         val trackMs = HashMap<Track, Long>()
+        /**
+         * Track → the local day its last round went badly (under half the points): it waits behind the others that
+         * day, so a failed round is followed by a win elsewhere (both of a child's sessions
+         * ended right after a failed word-problem round, and he opened word problems twice only to leave).
+         */
+        val poorDay = HashMap<Track, Long>()
         /** Quiet UX signals (plan §1.5): kind → count and sum of values. */
         val signals = HashMap<String, LongArray>()
         /** Tastez (plan typing-v1): keys, games, the best races. */
@@ -166,6 +182,9 @@ class Progress(
                 Skills.of(r.skill)?.let {
                     kid.lastFormat = it.format
                     kid.trackMs[it.track] = max(kid.trackMs[it.track] ?: Long.MIN_VALUE, r.tMs)
+                    if (r.done && r.steps > 0) {
+                        if (r.points * 2 < r.steps) kid.poorDay[it.track] = dayOf(r.tMs) else kid.poorDay.remove(it.track)
+                    }
                 }
                 kid.lastRoundMs = max(kid.lastRoundMs, r.tMs)
             }
@@ -191,7 +210,9 @@ class Progress(
                 while (s.owed.size > OWED_MAX) s.owed.remove(s.owed.first())
             }
         }
+        if (a.attempt == Attempt.GUIDED) s.guidedRun = if (a.ok) s.guidedRun + 1 else 0
         if (a.attempt != Attempt.FIRST) return
+        if (s.def is ProblemSkill) { s.missedWhole = !a.ok; s.guidedRun = 0 }
         s.firstTotal++
         if (a.ok) s.firstRight++
         s.recent.addLast(a.ok)
@@ -212,7 +233,8 @@ class Progress(
             val testOut = s.firstTotal == s.testOut && s.firstRight >= s.testOut - 1
             val steady = s.firstTotal >= s.masterN && s.days.size >= MASTER_DAYS && s.recentAccuracy() >= s.masterAcc
             val precise = (s.medianError() ?: 0.0) <= LineSpec.PRECISE_SHARE
-            if ((testOut || steady) && precise) s.masteredMs = a.tMs
+            val quick = !s.fluentGates || s.fluent
+            if ((testOut || steady) && precise && quick) s.masteredMs = a.tMs
         }
     }
 

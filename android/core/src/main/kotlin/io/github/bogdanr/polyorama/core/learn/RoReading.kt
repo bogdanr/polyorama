@@ -15,25 +15,39 @@ import io.github.bogdanr.polyorama.core.photos.Rng
  *   another of its own syllables (the order).
  * - **Groups** ([ReadSkill.GROUPS]): the word with its letter group missing; the cards are the group and
  *   the two it is mixed up with (che / ce / chi).
+ * - **Sentences** ([ReadSkill.SENTENCES], 2026-12-12): a sentence with a word missing; the child reads it and picks
+ *   the picture that completes it ([RoWords.SENTENCES]). Reading for meaning, the step after single words.
+ * - **Diacritics** ([ReadSkill.DIACRITICS], 2026-12-12): the word with its syllable that has ă, â, î, ș or ț missing;
+ *   the cards are that syllable and its twins without them or with the other one ("ță": ta, tă, ța). The younger
+ *   child's Silabe magnet misses on 2026-12-11 were all of this kind (ușă → u-șa, rață → ra-tă).
  *
- * Reading is scored on accuracy only (plan §6). Keys are `<skill>:<word>`.
+ * Reading is rated on accuracy; Citesc's mastery also waits for a fluent reading time ([Skill.fluentGates]).
+ * Keys are `<skill>:<word>`.
  */
 object RoReading {
-    fun words(skill: ReadSkill): List<Word> =
-        if (skill == ReadSkill.GROUPS) RoWords.ALL.filter { it.group.isNotEmpty() }
-        else RoWords.ALL.filter { it.group.isEmpty() && it.level in skill.levels }
+    fun words(skill: ReadSkill): List<Word> = when (skill) {
+        ReadSkill.GROUPS -> RoWords.ALL.filter { it.group.isNotEmpty() }
+        ReadSkill.SENTENCES -> emptyList()
+        ReadSkill.DIACRITICS -> RoWords.ALL.filter { it.group.isEmpty() && diacriticAt(it) >= 0 && twins(it.syl[diacriticAt(it)], Rng(0)).size >= 2 }
+        else -> RoWords.ALL.filter { it.group.isEmpty() && it.level in skill.levels }
+    }
 
-    fun candidates(skill: ReadSkill, rng: Rng): List<Item> = words(skill).map { item(skill, it, rng) }
+    fun candidates(skill: ReadSkill, rng: Rng): List<Item> =
+        if (skill == ReadSkill.SENTENCES) RoWords.SENTENCES.mapNotNull { sentence(it, rng) }
+        else words(skill).map { item(skill, it, rng) }
 
     fun byKey(key: String, rng: Rng): Item? {
         val skill = ReadSkill.of(key.substringBefore(':')) ?: return null
-        val w = RoWords.byWord(key.substringAfter(':', "")) ?: return null
+        val rest = key.substringAfter(':', "")
+        if (skill == ReadSkill.SENTENCES) return RoWords.SENTENCES.firstOrNull { it.word == rest }?.let { sentence(it, rng) }
+        val w = RoWords.byWord(rest) ?: return null
         return if (w in words(skill)) item(skill, w, rng) else null
     }
 
     fun item(skill: ReadSkill, w: Word, rng: Rng): Item = when {
         skill.track == Track.READ -> read(skill, w, rng)
         skill == ReadSkill.GROUPS -> group(skill, w, rng)
+        skill == ReadSkill.DIACRITICS -> diacritic(skill, w, rng)
         else -> build(skill, w, rng)
     }
 
@@ -49,6 +63,56 @@ object RoReading {
             how = w.syl.joinToString("-"),
             beta = -0.6 + 0.35 * (w.syl.size - 1) + 0.3 * (w.level - 1) + 0.1 * hard(w),
             solved = w.word, faces = (others + w).associate { it.word to it.pic }, parts = w.syl, picture = w.pic,
+        )
+    }
+
+    /** A sentence with a word missing, its picture among two that don't fit; null if a word has no picture. */
+    private fun sentence(st: Sentence, rng: Rng): Item? {
+        val w = RoWords.byWord(st.word) ?: return null
+        val others = st.not.map { RoWords.byWord(it) ?: return null }
+        return Item(
+            key = "${ReadSkill.SENTENCES.id}:${st.word}", skill = ReadSkill.SENTENCES.id, prompt = st.text, answer = w.word,
+            choices = shuffled(others.map { it.word } + w.word, rng), how = st.whole,
+            beta = -0.4 + 0.08 * st.text.split(' ').size,
+            solved = st.whole, faces = (others + w).associate { it.word to it.pic }, parts = listOf(st.text), picture = w.pic,
+        )
+    }
+
+    private const val DIACRITICS = "ăâîșț"
+
+    /** The first syllable of [w] with a diacritic, -1 if none. */
+    internal fun diacriticAt(w: Word): Int = w.syl.indexOfFirst { s -> s.any { it in DIACRITICS } }
+
+    private val TWINS = mapOf('ă' to "aâ", 'â' to "aîă", 'î' to "iâ", 'ș' to "s", 'ț' to "t")
+    private val PLAIN = mapOf('a' to "ă", 'i' to "î")
+
+    /**
+     * Wrong cards for syllable [s]: one diacritic dropped (the slip: "ță" → tă, ța), then all dropped ("ta"), then a
+     * vowel's other twin ("nă" → nâ) when that is all there is.
+     */
+    internal fun twins(s: String, rng: Rng): List<String> {
+        val at = s.indices.filter { s[it] in TWINS }
+        fun swap(x: String, i: Int, c: Char) = x.substring(0, i) + c + x.substring(i + 1)
+        val dropOne = at.map { i -> swap(s, i, TWINS.getValue(s[i])[0]) }
+        val dropAll = at.fold(s) { x, i -> swap(x, i, TWINS.getValue(s[i])[0]) }
+        val other = at.flatMap { i -> TWINS.getValue(s[i]).drop(1).map { swap(s, i, it) } }
+        // Last: a plain vowel given a diacritic ("și" → șî), for a syllable whose only twin is its consonant's.
+        val added = s.indices.filter { s[it] in PLAIN }.flatMap { i -> PLAIN.getValue(s[i]).map { swap(s, i, it) } }
+        return (shuffled(dropOne, rng) + dropAll + shuffled(other, rng) + shuffled(added, rng)).distinct().filter { it != s }
+    }
+
+    private fun diacritic(skill: ReadSkill, w: Word, rng: Rng): Item {
+        val at = diacriticAt(w)
+        val syl = w.syl[at]
+        val before = w.syl.take(at).joinToString("")
+        val after = w.syl.drop(at + 1).joinToString("")
+        val parts = listOf(before, syl, after).filter { it.isNotEmpty() }
+        val cards = shuffled(twins(syl, rng).take(2) + syl, rng)
+        return Item(
+            key = key(skill, w), skill = skill.id, prompt = w.word, answer = w.word, how = w.syl.joinToString("-"),
+            beta = -0.1 + 0.2 * syl.count { it in DIACRITICS } + 0.1 * (w.level - 1),
+            solved = w.word, parts = parts, gaps = listOf(parts.indexOf(syl)),
+            steps = listOf(Step(ask = "", answer = syl, choices = cards)), picture = w.pic, said = w.word,
         )
     }
 
@@ -80,11 +144,12 @@ object RoReading {
         val pool = RoWords.ALL.filter { it.word != w.word && it.pic != w.pic && it.group.isEmpty() }
         return pool.map { o ->
             var s = 0.0
-            if (o.syl[0] == w.syl[0]) s += 3
-            else if (o.word[0] == w.word[0]) s += 2
+            if (o.syl[0] == w.syl[0]) s += 4
+            else if (o.word[0] == w.word[0]) s += 3.2
             if (o.syl.size == w.syl.size) s += 1.5
             if (o.level == w.level) s += 0.5
-            o to s + rng.nextInt(1000) / 400.0
+            // A little noise only: a word starting alike always beats one that doesn't (the first letter never gives it away).
+            o to s + rng.nextInt(1000) / 1000.0
         }.sortedByDescending { it.second }.take(2).map { it.first }
     }
 

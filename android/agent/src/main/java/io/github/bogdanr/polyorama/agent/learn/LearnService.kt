@@ -38,10 +38,13 @@ import kotlin.random.Random
  *   POST /api/learn/typing/open[?who=][&game=]   Tastez on this wall (plan typing-v1), for that child or guest if given;
  *                                      game= (a test profile only): straight into that game
  *   POST /api/learn/guest/forget?id=   drop a Tastez guest (their runs stay in the log)
+ *   GET  /api/learn/log[?writer=&after=]   members only ([LearnSync]): the writers held here and their highest
+ *                                      sequence, or a writer's lines after a sequence
  */
 class LearnService(private val svc: AgentService) {
     val log: LearnLog by lazy { LearnLog(svc.filesDir, svc.store.unitId) }
     val voice: LearnVoice by lazy { LearnVoice(svc) }
+    private val sync = LearnSync(svc, this)
 
     /** What is released to the children (plan v1 §1.5): the cluster key, every wall alike. */
     fun releases(): Releases = Releases.decode(svc.store.doc.get(Releases.KEY))
@@ -66,7 +69,11 @@ class LearnService(private val svc: AgentService) {
         }
         // Replay the log now, off the main thread, so the wall never waits for it.
         Thread({ try { log } catch (e: Exception) { AgentLog.add("learn: log not read (${e.message})") } }, "learn-log").start()
+        sync.start()
     }
+
+    /** Another wall's answers arrived ([LearnSync]): the parent page reads again. */
+    fun changed() = publish()
 
     // ---- Profiles ---------------------------------------------------------------------------------
 
@@ -158,6 +165,12 @@ class LearnService(private val svc: AgentService) {
         return try {
             when {
                 method == "GET" && path == "/api/learn" -> ok(overview())
+                method == "GET" && path == "/api/learn/log" -> {
+                    if (caller?.startsWith("peer") != true) return err(403, "cluster members only")
+                    val w = q["writer"]
+                    if (w == null) ok(Json.obj("writer" to log.writer, "writers" to log.writers()))
+                    else ok(Json.obj("lines" to log.lines(w, q["after"]?.toLongOrNull() ?: 0L, LearnSync.PAGE)))
+                }
                 method == "POST" && path == "/api/learn/child" -> putChild(q, caller ?: "?")
                 method == "POST" && path == "/api/learn/forget" -> {
                     val c = child(q["id"]) ?: return err(404, "no such child")

@@ -13,8 +13,10 @@ interface Skill {
     val track: Track
     val title: String
     val deadlineMs: Long
-    /** Facts only: the speed goal of [Progress.Skill.fluent]; 0 = none. */
+    /** The speed goal of [Progress.Skill.fluent] (facts, reading); 0 = none. */
     val fluentMs: Long
+    /** Mastery waits for [fluentMs] too (reading: a word read right but slowly is not known yet). Facts: false. */
+    val fluentGates: Boolean get() = false
     /** The release pack it belongs to: a child sees it once that pack is released ([Releases]). */
     val pack: Pack
     /** Ratings from speed and accuracy (maths); false = accuracy only (reading, word problems: plan §6). */
@@ -47,17 +49,24 @@ enum class ReadSkill(
     override val track: Track,
     override val title: String,
     val levels: IntRange,
+    /** Reading time (right answers, the remote; Kinect walking taken off) that counts as fluent; 0 = none. */
+    override val fluentMs: Long = 0L,
 ) : Skill {
-    WORDS("readwords", Track.READ, "Citesc cuvinte", 1..1),
-    LONG("readlong", Track.READ, "Citesc cuvinte lungi", 2..3),
+    WORDS("readwords", Track.READ, "Citesc cuvinte", 1..1, 6_000L),
+    LONG("readlong", Track.READ, "Citesc cuvinte lungi", 2..3, 8_000L),
+    /** A sentence with a word missing: read it, pick the picture that completes it (2026-12-12). */
+    SENTENCES("readsent", Track.READ, "Citesc propoziții", 0..0, 15_000L),
     SYL("syl", Track.BUILD, "Silabe magnet", 1..1),
+    /** ă/a, â/î, ș/s, ț/t: the word with its syllable that has one missing (2026-12-12). */
+    DIACRITICS("diac", Track.BUILD, "Ă sau A? Ț sau T?", 1..3),
     SYL_LONG("syllong", Track.BUILD, "Silabe magnet: cuvinte lungi", 2..3),
     /** ce, ci, che, chi, ge, gi, ghe, ghi: the word with its group missing. */
     GROUPS("groups", Track.BUILD, "Ce sau che? Ge sau ghe?", 0..0);
 
     override val format get() = Format.PICK
-    override val deadlineMs get() = 30_000L
-    override val fluentMs get() = 0L
+    override val deadlineMs get() = if (this == SENTENCES) 60_000L else 30_000L
+    /** Citesc: read right *and* without labouring (13 s a word on 2026-12-11 counted as mastered). */
+    override val fluentGates get() = fluentMs > 0
     override val pack get() = Pack.READ
     override val timed get() = false
 

@@ -32,6 +32,7 @@ import io.github.bogdanr.polyorama.core.learn.Input
 import io.github.bogdanr.polyorama.core.learn.Item
 import io.github.bogdanr.polyorama.core.learn.Pack
 import io.github.bogdanr.polyorama.core.learn.Recogniser
+import io.github.bogdanr.polyorama.core.learn.ReadSkill
 import io.github.bogdanr.polyorama.core.learn.Release
 import io.github.bogdanr.polyorama.core.learn.Round
 import io.github.bogdanr.polyorama.core.learn.Skill
@@ -750,7 +751,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
     }
 
     /** What the voice says after a wrong answer: the word (reading), else "Uite cum: …". */
-    private fun howSaid(item: Item): String = if (item.faces.isNotEmpty() || item.steps.isNotEmpty()) item.answer else str(R.string.learn_how, item.how)
+    private fun howSaid(item: Item): String = if (item.faces.isNotEmpty()) item.solved else if (item.steps.isNotEmpty()) item.answer else str(R.string.learn_how, item.how)
 
     /** Alege: a question, three cards; walk under one and jump, or ← → OK. Citesc: the word, three pictures. */
     private inner class Pick(val kid: Child, val skill: Skill, val items: List<Item>, firstTime: Boolean) : Stage() {
@@ -808,6 +809,9 @@ class LearnView(private val act: Activity, private var asked: String?, private v
                     c.drawText(str(R.string.learn_where_star), Design.W / 2, 110f, kit.title)
                 }
                 // Citesc: the word in its syllables (the cue fades once the skill is mastered).
+                // A sentence: smaller, and clear of the name and dots at the top left.
+                item.skill == ReadSkill.SENTENCES.id ->
+                    kit.word(c, item.parts, Design.W / 2, WORD_Y, accent, cue = false, size = SENTENCE, alpha = qa, maxW = Design.W - 2 * (Design.SAFE + 210f))
                 item.parts.isNotEmpty() -> kit.word(c, item.parts, Design.W / 2, WORD_Y, accent, cue = !masteredBefore, alpha = qa)
                 else -> {
                     kit.question.color = Design.withAlpha(Design.TEXT, qa)
@@ -847,7 +851,8 @@ class LearnView(private val act: Activity, private var asked: String?, private v
                     kit.picture.alpha = (255 * k).toInt()
                     c.drawText(item.picture, Design.W / 2, 290f, kit.picture)
                     kit.picture.alpha = 255
-                    kit.word(c, item.parts, Design.W / 2, 450f, accent, cue = true, alpha = k)
+                    // A sentence: whole, with its missing word in (a word: in its syllables).
+                    kit.word(c, if (item.skill == ReadSkill.SENTENCES.id) listOf(item.solved) else item.parts, Design.W / 2, 450f, accent, cue = true, alpha = k)
                 } else {
                     kit.question.color = Design.withAlpha(Design.TEXT, k)
                     kit.fitted(c, exSolved, Design.W / 2, EXPLAIN_Y, kit.question, WallKit.QUESTION, Design.W - 2 * Design.SAFE)
@@ -925,8 +930,8 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             when (round.answer(ok)) {
                 Round.Outcome.POINT -> {
                     msg = ""; cometFrom = k; cometAt = now; flying = round.step.item; sfx.right(); nextAt = now + 1100
-                    // Citesc: the word read aloud after it was read right (the child hears what they read).
-                    if (reading) say(item.answer)
+                    // Citesc: the word (or the whole sentence) read aloud after it was read right (the child hears what they read).
+                    if (reading) say(item.solved)
                 }
                 Round.Outcome.RIGHT_AGAIN -> { msg = str(R.string.learn_exact); msgStrong = true; sfx.right(); nextAt = now + 1600; say(msg) }
                 Round.Outcome.LEARNED -> { msg = str(R.string.learn_know_now); msgStrong = true; sfx.right(); nextAt = now + 1600; say(msg) }
@@ -1366,6 +1371,8 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         var stepLit = false
         val solvedLines = ArrayList<String>()
         val calm = Calm()
+        /** Why the picked card was wrong (a known mistake), shown above the way; "" = none. */
+        var calmWhy = ""
         var cometFrom = -1
         var cometAt = 0L
         var flying = -1
@@ -1387,7 +1394,10 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             for (it in items) {
                 lines += it.said
                 lines += it.answer
-                for (s in it.steps) { lines += s.said; lines += s.how; lines += str(R.string.learn_how, s.how) }
+                for (s in it.steps) {
+                    lines += s.said; lines += s.how; lines += str(R.string.learn_how, s.how)
+                    for (why in s.mistakes.values) lines += "$why ${str(R.string.learn_how, s.how)}"
+                }
             }
             prefetch(lines)
             begin(now)
@@ -1480,6 +1490,10 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             if (k > 0f) {
                 kit.veil(c, k)
                 kit.figure(c, Figure.of(p, done + 1), accent, k)
+                if (calmWhy.isNotEmpty()) {
+                    kit.msg.color = Design.withAlpha(Design.TEXT, k)
+                    kit.fitted(c, calmWhy, Design.W / 2, TEXT_Y + 40f, kit.msg, Design.LABEL, Design.W - 2 * Design.SAFE)
+                }
                 kit.msg.color = Design.withAlpha(Design.TEXT, k)
                 kit.fitted(c, str(R.string.learn_how, item.steps[done].how), Design.W / 2, STEP_Y, kit.msg, Design.LABEL, Design.W - 2 * Design.SAFE)
             }
@@ -1587,7 +1601,9 @@ class LearnView(private val act: Activity, private var asked: String?, private v
                 sfx.look()
                 calm.start(now)
                 set(DeskState.WRONG, now)
-                say(str(R.string.learn_how, s.how))
+                // Why that card is wrong, when it is a known mistake (2026-12-12), then the way.
+                calmWhy = s.mistakes[given].orEmpty()
+                say(if (calmWhy.isEmpty()) str(R.string.learn_how, s.how) else "$calmWhy ${str(R.string.learn_how, s.how)}")
                 later(now, Explain.ms(Format.DESK, item.copy(how = s.how, beta = 0.0)))
             }
         }
@@ -1668,6 +1684,8 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         const val LABEL_Y = 530f
         const val HINT_Y = 620f
         const val PICK_MSG_Y = 490f
+        /** Citesc propoziții: the sentence's type size (a word is [WallKit.WORD]). */
+        const val SENTENCE = 64f
         /** Citesc: the word's baseline, above the picture cards. */
         const val WORD_Y = 128f
         /** A wrong answer's worked line, alone in the middle of the top band. */

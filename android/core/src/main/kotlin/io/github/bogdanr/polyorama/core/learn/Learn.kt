@@ -74,6 +74,8 @@ data class Step(
     val choices: List<String>,
     val how: String = "",
     val said: String = "",
+    /** A wrong card → why it is wrong (a word problem's typical mistakes), said and shown with "Uite cum". */
+    val mistakes: Map<String, String> = emptyMap(),
 ) {
     /** The cards after [shift] rotations: each shift moves the right card ([Item.shown]). */
     fun shown(shift: Int): List<String> = rotate(choices, shift)

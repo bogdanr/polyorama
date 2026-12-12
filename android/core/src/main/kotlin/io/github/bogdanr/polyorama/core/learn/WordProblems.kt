@@ -41,6 +41,13 @@ data class Problem(
  */
 object WordProblems {
     const val BANK = 40
+    /** Problems solved alone before the numbers may grow ([small] until then). */
+    const val SMALL_UNTIL = 2
+    /** The largest number a "small" problem has. */
+    const val SMALL_MAX = 60
+
+    /** Every number of the problem at most [SMALL_MAX]. */
+    fun small(it: Item): Boolean = it.problem?.let { p -> maxOf(p.sum, p.big, p.chain.maxOrNull() ?: 0) <= SMALL_MAX } ?: true
 
     private class Noun(val pl: String, val masc: Boolean) {
         val howMany get() = if (masc) "Câți" else "Câte"
@@ -122,9 +129,21 @@ object WordProblems {
         val text = "${c.both} au împreună ${count(s, n.pl)}. ${c.big} are cu ${count(d, n.pl)} mai mult decât ${c.small}. " +
             "${n.howMany} ${n.pl} are fiecare?"
         val steps = listOf(
-            step("Cât rămâne fără partea în plus?", r, listOf(s + d, s, r / 2), "$s − $d = $r", "sumdiff:$a:$d:1"),
-            step("Cât este o parte?", a, listOf(r, if (s % 2 == 0) s / 2 else null, a + d), "$r : 2 = $a", "sumdiff:$a:$d:2"),
-            step("${n.howMany} ${n.pl} are ${c.big}?", b, listOf(a, r, b + d), "$a + $d = $b", "sumdiff:$a:$d:3"),
+            step("Cât rămâne fără partea în plus?", r, listOf(
+                s + d to "Partea în plus nu se adună: o scoatem din total.",
+                s to "Întâi scoatem partea în plus din total.",
+                r / 2 to "Încă nu împărțim: întâi scoatem partea în plus.",
+            ), "$s − $d = $r", "sumdiff:$a:$d:1"),
+            step("Cât este o parte?", a, listOf(
+                r to "Au rămas două părți egale: împărțim la 2.",
+                (if (s % 2 == 0) s / 2 else null) to "Nu împărțim totul: împărțim ce a rămas fără partea în plus.",
+                a + d to "O parte e cât are cel cu mai puțin.",
+            ), "$r : 2 = $a", "sumdiff:$a:$d:2"),
+            step("${n.howMany} ${n.pl} are ${c.big}?", b, listOf(
+                a to "Atât are cel cu mai puțin; ${c.big} are în plus diferența.",
+                r to "${c.big} are o parte și partea în plus.",
+                b + d to "Partea în plus se adaugă o singură dată.",
+            ), "$a + $d = $b", "sumdiff:$a:$d:3"),
         )
         return item(
             "${ProblemSkill.SUM_DIFF.id}:$a:$d:$ctx", ProblemSkill.SUM_DIFF, text, answerLine(c, a, b),
@@ -142,9 +161,21 @@ object WordProblems {
         val text = "${c.both} au împreună ${count(s, n.pl)}. ${c.big} are de $k ori mai ${n.many} ${n.pl} decât ${c.small}. " +
             "${n.howMany} ${n.pl} are fiecare?"
         val steps = listOf(
-            step("Câte părți egale sunt în total?", k + 1, listOf(k, k + 2, 2 * k), "1 + $k = ${k + 1}", "sumratio:$a:$k:1"),
-            step("Cât este o parte?", a, listOf(if (s % k == 0) s / k else null, s - (k + 1), 2 * a), "$s : ${k + 1} = $a", "sumratio:$a:$k:2"),
-            step("${n.howMany} ${n.pl} are ${c.big}?", b, listOf(a, s, b - a), "$a × $k = $b", "sumratio:$a:$k:3"),
+            step("Câte părți egale sunt în total?", k + 1, listOf(
+                k to "Nu uita partea celui cu mai puțin.",
+                k + 2 to "Cel cu mai puțin are o parte, ${c.big} are $k părți.",
+                2 * k to "Cel cu mai puțin are o parte, ${c.big} are $k părți.",
+            ), "1 + $k = ${k + 1}", "sumratio:$a:$k:1"),
+            step("Cât este o parte?", a, listOf(
+                (if (s % k == 0) s / k else null) to "Împărțim la toate părțile, și la partea celui cu mai puțin.",
+                s - (k + 1) to "O parte se află împărțind totul la numărul de părți.",
+                2 * a to "O parte se află împărțind totul la numărul de părți.",
+            ), "$s : ${k + 1} = $a", "sumratio:$a:$k:2"),
+            step("${n.howMany} ${n.pl} are ${c.big}?", b, listOf(
+                a to "Aceasta e o singură parte; ${c.big} are $k părți.",
+                s to "Acesta e totul; ${c.big} are $k părți.",
+                b - a to "Înmulțim o parte cu $k.",
+            ), "$a × $k = $b", "sumratio:$a:$k:3"),
         )
         return item(
             "${ProblemSkill.SUM_RATIO.id}:$a:$k:$ctx", ProblemSkill.SUM_RATIO, text, answerLine(c, a, b),
@@ -162,9 +193,21 @@ object WordProblems {
         val text = "${c.big} are de $k ori mai ${n.many} ${n.pl} decât ${c.small}, adică cu ${count(d, n.pl)} mai mult. " +
             "${n.howMany} ${n.pl} are fiecare?"
         val steps = listOf(
-            step("Câte părți are ${c.big} în plus?", k - 1, listOf(k, k + 1, if (k > 2) k - 2 else null), "$k − 1 = ${k - 1}", "diffratio:$a:$k:1"),
-            step("Cât este o parte?", a, listOf(if (d % k == 0) d / k else null, d, d - (k - 1)), "$d : ${k - 1} = $a", "diffratio:$a:$k:2"),
-            step("${n.howMany} ${n.pl} are ${c.big}?", b, listOf(d, a, b + a), "$a × $k = $b", "diffratio:$a:$k:3"),
+            step("Câte părți are ${c.big} în plus?", k - 1, listOf(
+                k to "O parte din cele $k e la fel cu a celui cu mai puțin.",
+                k + 1 to "La diferență nu adunăm partea celui cu mai puțin.",
+                (if (k > 2) k - 2 else null) to "În plus sunt toate părțile, fără una.",
+            ), "$k − 1 = ${k - 1}", "diffratio:$a:$k:1"),
+            step("Cât este o parte?", a, listOf(
+                (if (d % k == 0) d / k else null) to "Diferența are ${k - 1} părți, nu $k.",
+                d to "Diferența are mai multe părți: o împărțim.",
+                d - (k - 1) to "O parte se află prin împărțire.",
+            ), "$d : ${k - 1} = $a", "diffratio:$a:$k:2"),
+            step("${n.howMany} ${n.pl} are ${c.big}?", b, listOf(
+                d to "Aceasta e diferența; ${c.big} are $k părți.",
+                a to "Aceasta e o singură parte; ${c.big} are $k părți.",
+                b + a to "Înmulțim o parte cu $k.",
+            ), "$a × $k = $b", "diffratio:$a:$k:3"),
         )
         return item(
             "${ProblemSkill.DIFF_RATIO.id}:$a:$k:$ctx", ProblemSkill.DIFF_RATIO, text, answerLine(c, a, b),
@@ -194,6 +237,8 @@ object WordProblems {
             '+' -> if (first) "I-am adunat $v" else "am adunat $v"
             else -> if (first) "Am scăzut din el $v" else "am scăzut $v"
         }
+        /** Why going back changes it: "adunarea devine scădere". */
+        val turned get() = when (sign) { '×' -> "înmulțirea devine împărțire"; ':' -> "împărțirea devine înmulțire"; '+' -> "adunarea devine scădere"; else -> "scăderea devine adunare" }
         /** "înainte să adun 7". */
         val before get() = when (sign) { '×' -> "înmulțesc cu $v"; ':' -> "împart la $v"; '+' -> "adun $v"; else -> "scad $v" }
     }
@@ -217,8 +262,12 @@ object WordProblems {
         val text = "M-am gândit la un număr. ${o1.told(true)}, apoi ${o2.told(false)} și am obținut $r. La ce număr m-am gândit?"
         val answer = "Numărul este $start."
         val steps = listOf(
-            step("Ce număr aveam înainte să ${o2.before}?", mid, listOf(o2.slip(r), mid + 1, r), "Facem invers: $r ${o2.inverse} = $mid", "backwards:$start:1"),
-            step("La ce număr m-am gândit?", start, listOf(o1.slip(mid), mid, start + 1), "Facem invers: $mid ${o1.inverse} = $start", "backwards:$start:2"),
+            step("Ce număr aveam înainte să ${o2.before}?", mid, listOf(
+                o2.slip(r) to "Mergem înapoi: ${o2.turned}.", mid + 1 to null, r to "Întâi desfacem ultima operație.",
+            ), "Facem invers: $r ${o2.inverse} = $mid", "backwards:$start:1"),
+            step("La ce număr m-am gândit?", start, listOf(
+                o1.slip(mid) to "Mergem înapoi: ${o1.turned}.", mid to "Mai e o operație de desfăcut.", start + 1 to null,
+            ), "Facem invers: $mid ${o1.inverse} = $start", "backwards:$start:2"),
         )
         val beta = -0.5 + listOf(0.0, 0.1, 0.3, 0.4, 0.5)[pattern] + r / 250.0
         return item(
@@ -229,15 +278,20 @@ object WordProblems {
 
     // --- shared ---
 
-    /** A step: [right] among two of [wrong] (the likely mistakes), else neighbours; cards in a fixed order per [seed]. */
-    private fun step(ask: String, right: Int, wrong: List<Int?>, how: String, seed: String): Step {
+    /**
+     * A step: [right] among two of [wrong] (the likely mistakes, each with why it is wrong: a child
+     * gave the remainder for "one part" three times, "Uite cum" alone did not reach him), else neighbours; cards in a
+     * fixed order per [seed].
+     */
+    private fun step(ask: String, right: Int, wrong: List<Pair<Int?, String?>>, how: String, seed: String): Step {
         val picks = LinkedHashSet<Int>()
-        for (w in wrong) if (w != null && w > 0 && w != right && picks.size < 2) picks += w
+        val why = HashMap<String, String>()
+        for ((w, reason) in wrong) if (w != null && w > 0 && w != right && picks.size < 2 && picks.add(w)) reason?.let { why["$w"] = it }
         for (d in listOf(1, 2, 10, 3, 5)) for (w in listOf(right + d, right - d)) if (w > 0 && w != right && picks.size < 2) picks += w
         val rng = Rng(seed.hashCode().toLong())
         val cards = (picks + right).map { "$it" }.toMutableList()
         for (i in cards.size - 1 downTo 1) { val j = rng.nextInt(i + 1); val t = cards[i]; cards[i] = cards[j]; cards[j] = t }
-        return Step(ask = ask, answer = "$right", choices = cards, how = how, said = ask)
+        return Step(ask = ask, answer = "$right", choices = cards, how = how, said = ask, mistakes = why)
     }
 
     private fun item(key: String, kind: ProblemSkill, text: String, answer: String, beta: Double, steps: List<Step>, p: Problem) = Item(
@@ -255,6 +309,8 @@ object Fading {
     /** First tries before a type is done alone every time, and the recent accuracy that allows it. */
     const val WARM = 4
     const val SURE = 0.67
+    /** Partly-solved problems right in a row before whole ones come back after a miss. */
+    const val COMPLETIONS = 2
 
     fun steps(skill: Skill): Int = if (skill == ProblemSkill.BACKWARDS) 2 else 3
 
@@ -264,6 +320,10 @@ object Fading {
         val recent = st?.recentAccuracy() ?: Double.NaN
         return when {
             tries == 0 -> listOf(0, 1, 2, n).map { minOf(it, n) }
+            // A whole problem missed alone: back to a worked example, then the last step, the last two; whole problems
+            // alone again after [COMPLETIONS] partly-solved ones right in a row (2026-12-11: after one guided success
+            // a child got whole problems alone and missed them all).
+            st != null && st.missedWhole && st.guidedRun < COMPLETIONS -> listOf(0, 1, n - 1)
             tries < WARM || !(recent >= SURE) -> listOf(n - 1, n, n)
             else -> listOf(n, n, n)
         }

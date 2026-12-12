@@ -11,6 +11,12 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-12
+- en: Lessons: every projector now knows what a child did on any other one (one history for the whole house)
+  ro: Lecții: fiecare proiector știe acum ce a făcut un copil pe oricare altul (un singur istoric pentru toată casa)
+- en: Word problems: a wrong step says why it is wrong; after a missed problem a worked example comes back; small numbers first; after a round that went badly another subject comes first that day
+  ro: Probleme: un pas greșit spune de ce e greșit; după o problemă greșită revine un exemplu rezolvat; întâi numere mici; după o rundă care n-a mers, în ziua aceea urmează altă materie
+- en: Reading: 90 more picture words, sentences to read (pick the picture that completes them), a round for ă, â, î, ș and ț, pictures of words that start alike, and a word counts as known only once it is read without labouring
+  ro: Citire: încă 90 de cuvinte cu imagini, propoziții de citit (alegi imaginea care le completează), o rundă pentru ă, â, î, ș și ț, imagini ale unor cuvinte care încep la fel, iar un cuvânt e socotit știut abia când e citit fără efort
 - en: During a child's lesson the other walls stay dark: a wall that restarts goes dark again, and a key on another wall no longer lights them (Power still switches the whole room).
   ro: Cât timp un copil are lecție, ceilalți pereți rămân stinși: un perete repornit se stinge din nou, iar o tastă pe alt perete nu-i mai aprinde (Power tot stinge sau aprinde toată camera).
 - en: Power on the remote turns the whole room off when any projector in it is lit (and the whole room on when all are dark); a projector no longer refuses to turn off because it is warm

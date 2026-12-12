@@ -19,7 +19,9 @@ import kotlin.math.abs
  *   skills of the same track, least recently practised first (spacing and interleaving: Cepeda et al.
  *   2006; Rohrer & Taylor 2007). Mastered facts that aren't fast yet ([Progress.Skill.fluent]) come first
  *   and get [DRILL] places: known, then automatic (Baroody 2006), without holding the track back.
- * - Word problems: as many as [Fading.plan] gives, the first one easiest (a worked example on a new type).
+ * - Word problems: as many as [Fading.plan] gives, the first one easiest (a worked example on a new type), with
+ *   small numbers ([WordProblems.small]) until the child has solved [WordProblems.SMALL_UNTIL] alone.
+ * - "Continuăm": a track whose round went badly today ([Progress.Kid.poorDay]) comes after the others that day.
  * - Order: the easiest item first and the next easiest last, so a round starts gently and ends on a
  *   win; review items are spread through the middle, apart from each other.
  */
@@ -53,7 +55,8 @@ object Composer {
     /** The sky's cards: "Continuăm" first, then the one alternative. */
     fun suggest(kid: Progress.Kid?, grade: Int, today: Long = Long.MIN_VALUE, sees: (Pack) -> Boolean = MATH_ONLY): List<Skill> =
         Skills.tracks(grade, sees)
-            .sortedWith(compareBy({ kid?.trackMs?.get(it) ?: Long.MIN_VALUE }, { it.ordinal }))
+            // A track whose round went badly today waits behind the others: a win elsewhere comes next.
+            .sortedWith(compareBy({ kid?.poorDay?.get(it) == today }, { kid?.trackMs?.get(it) ?: Long.MIN_VALUE }, { it.ordinal }))
             .mapNotNull { current(kid, grade, it, today, sees) }
             .take(2)
 
@@ -76,7 +79,11 @@ object Composer {
         st?.owed?.toList()?.asReversed()?.take(OWED)?.forEach { k -> Skills.byKey(k, rng)?.let { chosen.putIfAbsent(it.key, it) } }
 
         val reviews = if (skill.track in REVIEWED) review(skill, kid, grade, progress, rng, nowMs) else emptyList()
-        val fresh = Skills.candidates(skill, rng)
+        // Word problems: small numbers until two are solved alone, so attention goes to the method, not the sums.
+        val all = Skills.candidates(skill, rng)
+        val pool = if (skill is ProblemSkill && (st?.firstRight ?: 0) < WordProblems.SMALL_UNTIL)
+            all.filter(WordProblems::small).takeIf { it.size >= size } ?: all else all
+        val fresh = pool
             .filter { it.key !in chosen }
             .map { item ->
                 val recent = st?.seenMs?.get(item.key)?.let { nowMs - it < HOUR_MS } == true
