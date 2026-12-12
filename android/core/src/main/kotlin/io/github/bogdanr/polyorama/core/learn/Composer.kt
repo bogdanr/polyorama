@@ -67,7 +67,7 @@ object Composer {
         if (t != Track.TABLE || today == Long.MIN_VALUE) return false
         if (kid?.trackDay?.get(Track.TABLE) == today) return false
         val cur = current(kid, grade, Track.TABLE, today, sees) as? TableSkill ?: return false
-        return !Tables.mastered(kid, cur)
+        return kid?.skill(cur.id)?.mastered != true
     }
 
     /** How many questions a round of [skill] has. */
@@ -82,7 +82,7 @@ object Composer {
     fun round(skill: Skill, kid: Progress.Kid?, grade: Int, progress: Progress, rng: Rng, nowMs: Long): List<Item> {
         val size = size(skill, kid)
         val st = kid?.skill(skill.id)
-        if (skill is TableSkill) return Tables.round(skill, kid, rng, nowMs, size)
+        if (skill is TableSkill) return Tables.round(skill, kid, grade, rng, size)
         if (skill == MethodSkill) return methods(st, rng, size)
         val theta = st?.theta?.value ?: Elo.TARGET_DELTA
         fun p(it: Item, th: Double = theta) = Elo.pRight(th - progress.beta(it.key, it.beta))
@@ -122,7 +122,7 @@ object Composer {
         if (b == 0 || c % b != 0) return false
         val q = c / b
         val f = kid?.facts?.get(Tables.factKey(minOf(q, b) to maxOf(q, b))) ?: return false
-        return f.streak > 0 || f.automatic
+        return f.streak > 0
     }
 
     /** "Care metodă?": the problems missed last time first, then one of each type, mixed. */

@@ -3,42 +3,44 @@ package io.github.bogdanr.polyorama.core.learn
 import io.github.bogdanr.polyorama.core.photos.Rng
 
 /**
- * Tabla înmulțirii (learn-v3, owner 2026-12-12: "both children can learn the multiplication table: the younger one
- * only with 2, then with 3; the older one up to 4 at first, then up to 10, then maybe more; he knows it well when he
- * multiplies quickly"). A track of its own ([Track.TABLE]), one stage per star:
+ * Tabla înmulțirii (learn-v3, owner 2026-12-12): one lesson for every child, the same path whatever the age; what
+ * differs is how fast a child moves along it, decided by what the child shows, not by the grade.
  *
- * - a child (clasa pregătitoare to a II-a): one table at a time, ×2, ×3 … ×10, with skip counting as its
- *   "Uite cum" ("3, 6, 9, 12: 4 × 3 = 12");
- * - a child (clasa a III-a and up): "up to 4" (×2, ×3, ×4), then "up to 10", with the derived facts
- *   (×9 = ×10 − n, ×8 = double the ×4) as "Uite cum" ([MathFacts.derived]).
+ * The path ([TableSkill], in order): ×2, ×3, ×4, mixed up to 4, ×5, ×10, mixed 2-3-4-5-10, ×9, ×6, ×8, ×7, mixed up
+ * to 10. A table's stage brings its facts in and is passed when each of them was last answered right and quick; a
+ * mixed stage consolidates and is passed only when every one of its facts is automatic (right and quick on two
+ * different days). The owner: "he knows it well when he multiplies quickly".
  *
- * Each fact is tracked for the child ([Progress.Fact]), 7 × 8 and 8 × 7 as one. A stage is mastered when every one
- * of its facts is automatic: right and fast ([TABLE_FLUENT_MS]) on two different days. A round ([round]) is
- * incremental rehearsal (Burns 2005; Codding et al. 2011): at most [NEW_MAX] new facts, each shown with its way
- * first (not counted) and asked again later the other way round, among the facts being learnt and one automatic
- * fact for review. No timer on screen: the speed is only used to decide what is known.
+ * - Per fact, for the child ([Progress.Fact]): 7 × 8 and 8 × 7 are one fact.
+ * - Rounds ([round]): incremental rehearsal (Burns 2005; Codding et al. 2011) while the child is learning: at most
+ *   [NEW_MAX] new facts, each shown with its way first (not counted) and asked again later the other way round. A
+ *   child whose recent table answers are all right and quick is asked the new facts straight away ([probing]), many at
+ *   a time, so a child who knows the table passes a stage in a round or two; a slip brings the teaching back. With no
+ *   answers yet, the grade is the only guess: from clasa a III-a the wall asks first.
+ * - The way ("Uite cum") follows the fact: counting by the number for ×2, ×3, ×4, ×5 and ×10; derived facts for the
+ *   others and in the mixed stages (×9 = ×10 − n, ×8 = double the ×4: [MathFacts.derived]).
+ * - Quick ([goalFor]) follows age: a younger child presses the remote more slowly.
  */
 enum class TableSkill(
     override val id: String,
     override val title: String,
     /** The tables (first factors) it covers. */
     val tables: List<Int>,
-    /** The other factor's range. */
-    val by: IntRange,
-    /** For a young child (skip counting) or an older one (derived facts). */
-    val young: Boolean,
+    /** A mixed stage (consolidation) rather than one table. */
+    val mixed: Boolean,
 ) : Skill {
-    T2("tab2", "Tabla cu 2", listOf(2), 1..10, true),
-    T3("tab3", "Tabla cu 3", listOf(3), 1..10, true),
-    T4("tab4", "Tabla cu 4", listOf(4), 1..10, true),
-    T5("tab5", "Tabla cu 5", listOf(5), 1..10, true),
-    T10("tab10", "Tabla cu 10", listOf(10), 1..10, true),
-    T6("tab6", "Tabla cu 6", listOf(6), 1..10, true),
-    T7("tab7", "Tabla cu 7", listOf(7), 1..10, true),
-    T8("tab8", "Tabla cu 8", listOf(8), 1..10, true),
-    T9("tab9", "Tabla cu 9", listOf(9), 1..10, true),
-    UP4("tabto4", "Tabla până la 4", listOf(2, 3, 4), 2..10, false),
-    UP10("tabto10", "Tabla până la 10", (2..10).toList(), 2..10, false);
+    T2("tab2", "Tabla cu 2", listOf(2), false),
+    T3("tab3", "Tabla cu 3", listOf(3), false),
+    T4("tab4", "Tabla cu 4", listOf(4), false),
+    UP4("tabto4", "Tabla până la 4", listOf(2, 3, 4), true),
+    T5("tab5", "Tabla cu 5", listOf(5), false),
+    T10("tab10", "Tabla cu 10", listOf(10), false),
+    UP5("tabto5", "Tabla cu 2, 3, 4, 5 și 10", listOf(2, 3, 4, 5, 10), true),
+    T9("tab9", "Tabla cu 9", listOf(9), false),
+    T6("tab6", "Tabla cu 6", listOf(6), false),
+    T8("tab8", "Tabla cu 8", listOf(8), false),
+    T7("tab7", "Tabla cu 7", listOf(7), false),
+    UP10("tabto10", "Tabla până la 10", (2..10).toList(), true);
 
     override val format get() = Format.PICK
     override val track get() = Track.TABLE
@@ -48,6 +50,9 @@ enum class TableSkill(
     override val pack get() = Pack.MATH
     override val timed get() = true
 
+    /** The other factor: 1..10 for one table (×1 belongs to it), 2..10 in a mixed stage. */
+    val by: IntRange get() = if (mixed) 2..10 else 1..10
+
     /** Its facts as families (a ≤ b), in teaching order: by table, then by the other factor. */
     val facts: List<Pair<Int, Int>> by lazy {
         tables.flatMap { t -> by.map { o -> t to o } }.map { (x, y) -> minOf(x, y) to maxOf(x, y) }.distinct()
@@ -56,15 +61,25 @@ enum class TableSkill(
     companion object {
         fun of(id: String) = entries.firstOrNull { it.id == id }
 
-        /** The stages of a child in [grade]: one table at a time up to clasa a II-a, then the two big stages. */
-        fun path(grade: Int): List<TableSkill> = if (grade <= 2) entries.filter { it.young } else listOf(UP4, UP10)
+        /** The same path for every child (owner 2026-12-12: one lesson, shown according to the child). */
+        fun path(@Suppress("UNUSED_PARAMETER") grade: Int): List<TableSkill> = entries.toList()
     }
 }
 
 object Tables {
-    /** New facts a round brings in, at most, and the facts being learnt above which none come in. */
+    /** New facts a round brings in while teaching, and the facts being learnt above which none come in. */
     const val NEW_MAX = 2
     const val LEARNING_MAX = 6
+    /** Recent table answers looked at to decide between teaching and asking straight away. */
+    const val PROBE_N = 6
+    /** The tables counted by their number in "Uite cum" (short counts); the others use derived facts. */
+    private val COUNTED = setOf(2, 3, 4, 5, 10)
+
+    /**
+     * Quick, for a child of [grade]: the remote's presses take a young child longer (owner: speed by age). Clasa
+     * pregătitoare 4.7 s, a I-a 4.3 s, a II-a 3.9 s, from a III-a [TABLE_FLUENT_MS].
+     */
+    fun goalFor(grade: Int): Long = TABLE_FLUENT_MS + 400L * (3 - grade).coerceIn(0, 3)
 
     /** "7x8" (either order) → 7 to 8. */
     fun family(key: String): Pair<Int, Int>? {
@@ -80,11 +95,14 @@ object Tables {
     /** Is this answer about a multiplication fact (the old Alege skill or a table stage)? */
     fun isFact(skill: String) = skill == MathSkill.MUL.id || TableSkill.of(skill) != null
 
-    /** The fact [a] × [b] of [skill], with its way for that child's stage. */
-    fun item(skill: TableSkill, a: Int, b: Int, rng: Rng, intro: Boolean = false): Item =
-        MathFacts.mulItem(skill.id, a, b, if (skill.young) counting(skill.tables[0], a, b) else MathFacts.derived(a, b), rng, intro)
+    /** The fact [a] × [b] of [skill], with the way that suits the fact. */
+    fun item(skill: TableSkill, a: Int, b: Int, rng: Rng, intro: Boolean = false): Item {
+        val t = if (!skill.mixed) skill.tables[0] else 0
+        val how = if (t in COUNTED) counting(t, a, b) else MathFacts.derived(a, b)
+        return MathFacts.mulItem(skill.id, a, b, how, rng, intro)
+    }
 
-    /** Skip counting by the stage's table [t]: "Numărăm din 3 în 3: 3, 6, 9, 12. 4 × 3 = 12". */
+    /** Skip counting by the stage's table [t]: "Numărăm din 3 în 3: 3, 6, 9, 12. 3 × 4 = 12". */
     internal fun counting(t: Int, a: Int, b: Int): String {
         val times = if (a == t) b else a
         val p = a * b
@@ -104,54 +122,84 @@ object Tables {
         return if ((minOf(a, b) to maxOf(a, b)) in skill.facts) item(skill, a, b, rng) else null
     }
 
-    /** Where a family stands for this child. */
-    enum class State { NEW, LEARNING, AUTOMATIC }
+    /** Where a fact stands for this child: [QUICK] = last answered right and quick (not yet on two days). */
+    enum class State { NEW, LEARNING, QUICK, AUTOMATIC }
 
-    fun state(kid: Progress.Kid?, f: Pair<Int, Int>): State {
+    fun state(kid: Progress.Kid?, f: Pair<Int, Int>, goalMs: Long): State {
         val st = kid?.facts?.get(factKey(f)) ?: return State.NEW
-        return if (st.automatic) State.AUTOMATIC else State.LEARNING
+        return when {
+            st.automatic(goalMs) -> State.AUTOMATIC
+            st.quick(goalMs) -> State.QUICK
+            else -> State.LEARNING
+        }
     }
 
-    /** Every fact of [skill] automatic: the stage is known. */
-    fun mastered(kid: Progress.Kid?, skill: TableSkill) = skill.facts.all { state(kid, it) == State.AUTOMATIC }
+    /** A table's stage: every fact last answered right and quick. A mixed stage: every fact automatic. */
+    fun passed(kid: Progress.Kid?, skill: TableSkill, goalMs: Long): Boolean = skill.facts.all {
+        val s = state(kid, it, goalMs)
+        s == State.AUTOMATIC || (!skill.mixed && s == State.QUICK)
+    }
 
     /**
-     * A round of [size]: up to [NEW_MAX] new facts (shown first, then asked the other way round near the end), the
-     * facts missed last time, those being learnt (least recently asked first), and one automatic fact for review.
-     * The young child's stage asks its table's number first ("3 × 4" in tabla cu 3).
+     * Ask the new facts straight away: the child's last [PROBE_N] counted table answers were all right and quick, or
+     * (no table answers yet) the child is in clasa a III-a or above.
      */
-    fun round(skill: TableSkill, kid: Progress.Kid?, rng: Rng, nowMs: Long, size: Int = Composer.PICK_SIZE): List<Item> {
+    fun probing(kid: Progress.Kid?, grade: Int, goalMs: Long): Boolean {
+        val recent = kid?.tableRecent.orEmpty()
+        if (recent.isEmpty()) return grade >= 3
+        return recent.size >= minOf(PROBE_N, 3) && recent.takeLast(PROBE_N).all { it in 0..goalMs }
+    }
+
+    /**
+     * A round of [size]. Teaching: up to [NEW_MAX] new facts (shown first, then asked the other way round near the
+     * end), the facts missed last time, those being learnt (least recently asked first) and one known fact for review.
+     * Probing: the facts missed and being learnt, then new facts asked straight away, one each.
+     */
+    fun round(skill: TableSkill, kid: Progress.Kid?, grade: Int, rng: Rng, size: Int = Composer.PICK_SIZE): List<Item> {
+        val goal = goalFor(grade)
         val st = kid?.skill(skill.id)
-        val byState = skill.facts.groupBy { state(kid, it) }
+        val by = skill.facts.groupBy { state(kid, it, goal) }
         fun lastSeen(f: Pair<Int, Int>) = kid?.facts?.get(factKey(f))?.seenMs ?: 0L
         val owed = st?.owed?.mapNotNull(::family)?.filter { it in skill.facts }?.distinct().orEmpty()
-        val learning = (owed + (byState[State.LEARNING].orEmpty() - owed.toSet()).sortedBy(::lastSeen)).distinct()
-        val auto = byState[State.AUTOMATIC].orEmpty().sortedBy(::lastSeen)
+        val learning = (owed + (by[State.LEARNING].orEmpty() - owed.toSet()).sortedBy(::lastSeen)).distinct()
+        // A mixed stage is for the facts known once (not yet on two days): they come next. In a one-table stage they
+        // are done, and come back only as review.
+        val quick = by[State.QUICK].orEmpty().sortedBy(::lastSeen)
+        val auto = by[State.AUTOMATIC].orEmpty().sortedBy(::lastSeen)
+        val fresh = by[State.NEW].orEmpty()
+        val pending = if (skill.mixed) learning + quick else learning
+        val review = if (skill.mixed) auto else (quick + auto).sortedBy(::lastSeen)
+        // A one-table stage asks its own table first ("3 × 4" in tabla cu 3); otherwise either way, once per fact.
+        fun orient(f: Pair<Int, Int>): Pair<Int, Int> {
+            val (x, y) = f
+            return if (!skill.mixed) (if (x in skill.tables) x to y else y to x) else if (rng.nextInt(2) == 0) x to y else y to x
+        }
+        fun ask(f: Pair<Int, Int>) = orient(f).let { (a, b) -> item(skill, a, b, rng) }
+
+        if (probing(kid, grade, goal)) {
+            val pool = pending + fresh + review.take(1)
+            val out = pool.take(size).map(::ask)
+            return if (out.isNotEmpty()) out else skill.facts.shuffledBy(rng).take(size).map(::ask)
+        }
+
         val nNew = when {
             learning.size >= LEARNING_MAX -> 0
             learning.size >= LEARNING_MAX / 2 -> 1
             else -> NEW_MAX
         }
-        val fresh = byState[State.NEW].orEmpty().take(nNew)
-        // Orientation: the young child's table first; otherwise either way, chosen once per fact.
-        fun orient(f: Pair<Int, Int>): Pair<Int, Int> {
-            val (x, y) = f
-            return if (skill.young) (if (x in skill.tables) x to y else y to x) else if (rng.nextInt(2) == 0) x to y else y to x
-        }
-        fun ask(f: Pair<Int, Int>) = orient(f).let { (a, b) -> item(skill, a, b, rng) }
-        val fill = ArrayDeque(learning.map(::ask) + auto.take(1).map(::ask))
+        val shown = fresh.take(nNew).map(::orient)
+        val fill = ArrayDeque(pending.map(::ask) + review.take(1).map(::ask))
         val out = ArrayList<Item>()
-        val shown = fresh.map(::orient)
-        // A new fact is asked again near the end, the other way round (the young child: its table's way).
-        val flips = shown.map { (a, b) -> if (skill.young) item(skill, a, b, rng) else item(skill, b, a, rng) }
+        // A new fact is asked again near the end, the other way round (a one-table stage: its table's way).
+        val again = shown.map { (a, b) -> if (!skill.mixed) item(skill, a, b, rng) else item(skill, b, a, rng) }
         shown.getOrNull(0)?.let { (a, b) -> out += item(skill, a, b, rng, intro = true) }
         fill.removeFirstOrNull()?.let { out += it }
         shown.getOrNull(1)?.let { (a, b) -> out += item(skill, a, b, rng, intro = true) }
-        while (out.size < size - flips.size && fill.isNotEmpty()) out += fill.removeFirst()
-        // Few facts left to learn: more review, then the new ones once more.
-        val extra = ArrayDeque(auto.drop(1).map(::ask))
-        while (out.size < size - flips.size && extra.isNotEmpty()) out += extra.removeFirst()
-        out += flips
+        while (out.size < size - again.size && fill.isNotEmpty()) out += fill.removeFirst()
+        // Few facts left to learn: more review.
+        val extra = ArrayDeque(review.drop(1).map(::ask))
+        while (out.size < size - again.size && extra.isNotEmpty()) out += extra.removeFirst()
+        out += again
         if (out.isEmpty()) out += skill.facts.shuffledBy(rng).take(size).map(::ask)
         return out.take(size)
     }

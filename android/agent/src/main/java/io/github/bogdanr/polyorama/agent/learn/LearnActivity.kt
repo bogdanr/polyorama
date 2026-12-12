@@ -1722,7 +1722,8 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         /** Tabla înmulțirii: where each fact of the stage stands, row by table. */
         val table = skill as? TableSkill
         val states: Map<Int, List<Tables.State>>? = table?.let { t ->
-            learn?.log?.read { p -> val k = p.kids[kid.id]; t.tables.associateWith { a -> t.by.map { b -> Tables.state(k, minOf(a, b) to maxOf(a, b)) } } }
+            val goal = Tables.goalFor(kid.grade)
+            learn?.log?.read { p -> val k = p.kids[kid.id]; t.tables.associateWith { a -> t.by.map { b -> Tables.state(k, minOf(a, b) to maxOf(a, b), goal) } } }
         }
 
         override fun enter(now: Long) {
@@ -1750,7 +1751,8 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         }
 
         /**
-         * The stage's facts: filled in the child's colour once automatic, outlined while being learnt, faint while new.
+         * The stage's facts: filled in the child's colour once automatic, outlined in it once right and quick, grey while
+         * being learnt, faint while new.
          * One to three tables: cells with their products; up to 10: a grid of dots (it has to fit the wall).
          */
         private fun tableMap(c: Canvas, t: TableSkill, st: Map<Int, List<Tables.State>>, accent: Int) {
@@ -1777,7 +1779,8 @@ class LearnView(private val act: Activity, private var asked: String?, private v
                     kit.line.strokeWidth = Design.STROKE
                     when (state) {
                         Tables.State.AUTOMATIC -> { kit.fill.color = accent; c.drawRoundRect(rect, 10f, 10f, kit.fill) }
-                        Tables.State.LEARNING -> { kit.line.color = accent; c.drawRoundRect(rect, 10f, 10f, kit.line) }
+                        Tables.State.QUICK -> { kit.line.color = accent; c.drawRoundRect(rect, 10f, 10f, kit.line) }
+                        Tables.State.LEARNING -> { kit.line.color = Design.DIM; c.drawRoundRect(rect, 10f, 10f, kit.line) }
                         Tables.State.NEW -> { kit.line.color = Design.FAINT; c.drawRoundRect(rect, 10f, 10f, kit.line) }
                     }
                     if (big && state != Tables.State.NEW) {

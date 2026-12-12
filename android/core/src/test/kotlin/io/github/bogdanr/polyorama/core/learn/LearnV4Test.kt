@@ -20,16 +20,19 @@ class LearnV4Test {
 
     // --- Tabla înmulțirii ---
 
-    @Test fun eachChildHasTheStagesTheOwnerAskedFor() {
-        // The younger: one table at a time, 2 then 3; the older: up to 4, then up to 10.
-        assertEquals(listOf("tab2", "tab3"), TableSkill.path(1).take(2).map { it.id })
-        assertEquals(listOf(TableSkill.UP4, TableSkill.UP10), TableSkill.path(3))
+    @Test fun oneLessonForEveryChildAlongTheSamePath() {
+        // The same path whatever the grade: tables one at a time, a mixed stage after a few of them.
+        assertEquals(TableSkill.path(1), TableSkill.path(4))
+        assertEquals(listOf("tab2", "tab3", "tab4", "tabto4", "tab5", "tab10", "tabto5", "tab9", "tab6", "tab8", "tab7", "tabto10"),
+            TableSkill.path(1).map { it.id })
         assertEquals(10, TableSkill.T2.facts.size)
         assertEquals(45, TableSkill.UP10.facts.size)
-        assertTrue(TableSkill.UP4.facts.all { (a, b) -> a in 2..4 || b in 2..4 })
-        // The young child's way is skip counting; the older one's, derived facts.
+        // The way follows the fact: counting for ×3, derived for ×7 and in the mixed stages.
         assertEquals("Numărăm din 3 în 3: 3, 6, 9, 12. 3 × 4 = 12", Tables.item(TableSkill.T3, 3, 4, Rng(1)).how)
-        assertTrue(Tables.item(TableSkill.UP10, 9, 7, Rng(1)).how.contains("10"), "×9 from ×10")
+        assertFalse(Tables.item(TableSkill.T7, 7, 6, Rng(1)).how.startsWith("Numărăm"))
+        assertFalse(Tables.item(TableSkill.UP4, 3, 4, Rng(1)).how.startsWith("Numărăm"))
+        // Quick follows age.
+        assertEquals(4700L, Tables.goalFor(0)); assertEquals(4300L, Tables.goalFor(1)); assertEquals(TABLE_FLUENT_MS, Tables.goalFor(5))
         for (s in TableSkill.entries) for (it in Tables.candidates(s, Rng(2))) {
             assertEquals("${it.prompt.substringBefore(' ').toInt() * it.prompt.substringAfterLast(' ').toInt()}", it.answer)
             assertEquals(3, it.choices.toSet().size, it.key)
@@ -37,60 +40,63 @@ class LearnV4Test {
         }
     }
 
-    @Test fun aFactIsAutomaticWhenRightAndFastOnTwoDays() {
+    @Test fun quickAndAutomaticAreMeasuredAgainstTheChildsGoal() {
         val p = Progress(zone)
-        ans(p, "tabto4", "tabto4:7x3", true, 2500, t0)
-        ans(p, "tabto4", "tabto4:3x7", true, 2500, t0 + 60_000)
+        ans(p, "tabto4", "tabto4:7x3", true, 4000, t0)
         val f = p.kids["k"]!!.facts["3x7"]!!
-        assertFalse(f.automatic, "one day is not enough")
+        assertTrue(f.quick(Tables.goalFor(1)), "4 s is quick at 7")
+        assertFalse(f.quick(Tables.goalFor(4)), "not at 10")
+        assertFalse(f.automatic(Tables.goalFor(1)), "one day is not enough")
         ans(p, "tabto4", "tabto4:3x7", true, 3000, t0 + day)
-        assertTrue(f.automatic)
-        // Right but slow (7 s, as a child's ×/÷ in November) is not automatic.
+        assertTrue(f.automatic(Tables.goalFor(1)), "quick on two days for a 7-year-old")
+        assertFalse(f.automatic(Tables.goalFor(4)), "only one of them quick for a 10-year-old")
+        // Right but slow (7 s, as a child's ×/÷ in November) is neither.
         ans(p, "tabto4", "tabto4:4x8", true, 7000, t0 + day + 1000)
         ans(p, "tabto4", "tabto4:4x8", true, 7000, t0 + 2 * day)
-        assertFalse(p.kids["k"]!!.facts["4x8"]!!.automatic)
+        assertFalse(p.kids["k"]!!.facts["4x8"]!!.automatic(Tables.goalFor(1)))
         // A miss starts it over.
         ans(p, "tabto4", "tabto4:7x3", false, 2000, t0 + 2 * day + 1000)
-        assertFalse(f.automatic)
+        assertFalse(f.automatic(Tables.goalFor(4)) || f.quick(Tables.goalFor(4)))
         // Shown first, then answered: not counted.
         ans(p, "tabto4", "tabto4:2x9", true, 1500, t0 + 2 * day + 2000, Attempt.AGAIN)
-        ans(p, "tabto4", "tabto4:2x9", true, 1500, t0 + 3 * day, Attempt.AGAIN)
-        assertFalse(p.kids["k"]!!.facts["2x9"]!!.automatic)
+        assertFalse(p.kids["k"]!!.facts["2x9"]!!.quick(Tables.goalFor(4)))
         // The old Alege answers count for the same facts (an older ×).
         ans(p, "mul", "mul:6x5", true, 2000, t0 + 3 * day + 1000)
         ans(p, "mul", "mul:5x6", true, 2000, t0 + 4 * day)
-        assertTrue(p.kids["k"]!!.facts["5x6"]!!.automatic)
+        assertTrue(p.kids["k"]!!.facts["5x6"]!!.automatic(Tables.goalFor(4)))
     }
 
-    @Test fun aStageIsKnownWhenAllItsFactsAreAutomatic() {
+    private fun t2(f: Pair<Int, Int>) = "tab2:2x${if (f.first == 2) f.second else f.first}"
+
+    @Test fun aTablePassesOnceEachFactIsQuickAMixedStageOnlyWhenAutomatic() {
         val p = Progress(zone)
-        val facts = TableSkill.T2.facts
-        fun key(f: Pair<Int, Int>) = "tab2:2x${if (f.first == 2) f.second else f.first}"
-        for ((i, f) in facts.withIndex()) ans(p, "tab2", key(f), true, 2000, t0 + i * 1000)
-        assertFalse(p.kids["k"]!!.skill("tab2")!!.mastered, "one day")
-        for ((i, f) in facts.withIndex()) ans(p, "tab2", key(f), true, 2000, t0 + day + i * 1000)
-        assertTrue(p.kids["k"]!!.skill("tab2")!!.mastered)
-        assertEquals(TableSkill.T3, Composer.current(p.kids["k"], 1, Track.TABLE, p.dayOf(t0 + day)))
+        TableSkill.T2.facts.forEachIndexed { i, f -> ans(p, "tab2", t2(f), true, 2000, t0 + i * 1000) }
+        assertTrue(p.kids["k"]!!.skill("tab2")!!.mastered, "one table: right and quick, once each")
+        TableSkill.UP4.facts.forEachIndexed { i, f -> ans(p, "tabto4", "tabto4:${f.first}x${f.second}", true, 2000, t0 + 100_000 + i * 1000) }
+        assertFalse(p.kids["k"]!!.skill("tabto4")!!.mastered, "a mixed stage needs a second day")
+        TableSkill.UP4.facts.forEachIndexed { i, f -> ans(p, "tabto4", "tabto4:${f.second}x${f.first}", true, 2000, t0 + day + i * 1000) }
+        assertTrue(p.kids["k"]!!.skill("tabto4")!!.mastered)
     }
 
-    @Test fun aRoundShowsTwoNewFactsAndAsksThemAgainTheOtherWayLater() {
-        val first = Tables.round(TableSkill.UP4, null, Rng(5), t0)
-        assertEquals(2, first.count { it.intro })
-        assertTrue(first[0].intro)
-        val intro = first.filter { it.intro }.map { Tables.family(it.key) }
-        val again = first.filterNot { it.intro }.map { Tables.family(it.key) }
-        assertTrue(again.containsAll(intro), "each new fact asked again")
-        // The repeat is the other way round (3 × 7 after 7 × 3).
-        for (f in first.filter { it.intro }) {
-            val square = f.prompt.substringBefore(' ') == f.prompt.substringAfterLast(' ')
-            assertTrue(square || first.any { !it.intro && Tables.family(it.key) == Tables.family(f.key) && it.prompt != f.prompt }, f.prompt)
+    @Test fun aChildWhoKnowsItIsAskedStraightAwayOneWhoDoesntIsTaught() {
+        // No answers yet: the younger is taught (two new facts shown, then asked the other way), the older asked.
+        val young = Tables.round(TableSkill.T3, null, 1, Rng(5))
+        assertEquals(2, young.count { it.intro })
+        assertTrue(young[0].intro)
+        assertTrue(young.filterNot { it.intro }.map { Tables.family(it.key) }.containsAll(young.filter { it.intro }.map { Tables.family(it.key) }), young.map { it.key }.toString())
+        val old = Tables.round(TableSkill.T3, null, 4, Rng(5))
+        assertEquals(0, old.count { it.intro })
+        assertEquals(Composer.PICK_SIZE, old.size)
+        // After that, what the child shows decides: all right and quick → asked; a slip → taught again.
+        val p = Progress(zone)
+        TableSkill.T2.facts.take(6).forEachIndexed { i, f -> ans(p, "tab2", t2(f), true, 2500, t0 + i * 1000) }
+        assertEquals(0, Tables.round(TableSkill.T3, p.kids["k"], 1, Rng(6)).count { it.intro }, "a young child who knows it")
+        ans(p, "tab2", "tab2:2x7", false, 2500, t0 + 10_000)
+        Tables.round(TableSkill.T3, p.kids["k"], 4, Rng(6)).let { r -> assertTrue(r.any { it.intro }, "an older child who slipped: ${r.map { it.key }} ${p.kids["k"]!!.tableRecent}") }
+        // A one-table stage asks the missed and the new facts first; what is already quick only fills the round, as review.
+        Tables.round(TableSkill.T2, p.kids["k"], 1, Rng(7)).map { it.key }.let { r ->
+            assertEquals(listOf("tab2:2x8", "tab2:2x7", "tab2:2x9"), r.take(3), r.toString())
         }
-        // The new facts come in teaching order: ×2 first.
-        assertTrue(intro.all { it!!.first == 2 }, intro.toString())
-        // Six facts being learnt: no new ones until some are automatic.
-        val p = Progress(zone)
-        TableSkill.UP4.facts.take(6).forEachIndexed { i, f -> ans(p, "tabto4", "tabto4:${f.first}x${f.second}", true, 6000, t0 + i * 1000) }
-        assertEquals(0, Tables.round(TableSkill.UP4, p.kids["k"], Rng(6), t0 + day).count { it.intro })
     }
 
     @Test fun theTableComesFirstEachDayUntilItsStageIsKnown() {

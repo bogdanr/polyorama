@@ -42,7 +42,8 @@ import kotlin.random.Random
  *                                      sequence, or a writer's lines after a sequence
  */
 class LearnService(private val svc: AgentService) {
-    val log: LearnLog by lazy { LearnLog(svc.filesDir, svc.store.unitId) }
+    /** Each child's speed goal for the table follows their age (grade): [Tables.goalFor]. */
+    val log: LearnLog by lazy { LearnLog(svc.filesDir, svc.store.unitId) { id -> io.github.bogdanr.polyorama.core.learn.Tables.goalFor(child(id)?.grade ?: 3) } }
     val voice: LearnVoice by lazy { LearnVoice(svc) }
     private val sync = LearnSync(svc, this)
 

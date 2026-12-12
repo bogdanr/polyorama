@@ -39,6 +39,8 @@ class Progress(
     private val prior: (String) -> Double = Skills::prior,
     /** The number line of a Drumul item key; null for anything else. */
     private val lineOf: (String) -> LineSpec? = ::mathLine,
+    /** A child's speed goal for the multiplication table ([Tables.goalFor] of their grade). */
+    private val tableGoal: (String) -> Long = { TABLE_FLUENT_MS },
 ) {
     enum class Added { OK, DUP, OLDER }
 
@@ -118,24 +120,30 @@ class Progress(
     }
 
     /**
-     * One multiplication fact for one child, both orders as one ([Tables]): right and fast on two different days in a
-     * row of right answers = automatic. A miss starts it over.
+     * One multiplication fact for one child, both orders as one ([Tables]). Quick: last answered right within the
+     * child's goal. Automatic: right in a row and within the goal on two different days. A miss starts it over.
      */
     class Fact {
         /** Right counted answers in a row (first tries and retests). */
         var streak = 0
             internal set
-        /** Local days with a right and fast answer since the last miss. */
-        val fastDays = TreeSet<Long>()
+        /** Local day → the best time of a right answer that day, since the last miss (Kinect walking taken off). */
+        val bestByDay = TreeMap<Long, Long>()
+        /** The last counted answer's time; -1 when it was wrong. */
+        var lastMs = -1L
+            internal set
         var seenMs = 0L
             internal set
-        val automatic get() = streak >= 2 && fastDays.size >= 2
+        fun quick(goalMs: Long) = lastMs in 0..goalMs
+        fun automatic(goalMs: Long) = streak >= 2 && bestByDay.values.count { it <= goalMs } >= 2
     }
 
     class Kid(val id: String) {
         val skills = LinkedHashMap<String, Skill>()
         /** Multiplication facts ("7x8", smaller first) → where the child stands ([Tables]). */
         val facts = HashMap<String, Fact>()
+        /** The last counted table answers: their time, -1 for a wrong one ([Tables.probing]). */
+        val tableRecent = ArrayDeque<Long>()
         /** Local epoch day → that day. */
         val days = TreeMap<Long, Day>()
         var lastFormat: Format? = null
@@ -220,11 +228,15 @@ class Progress(
             val st = kid.facts.getOrPut(Tables.factKey(f)) { Fact() }
             st.seenMs = max(st.seenMs, a.tMs)
             if (a.attempt == Attempt.FIRST || a.attempt == Attempt.RETEST) {
+                val rt = (a.rtMs - if (a.input == Input.KINECT) KINECT_MOVE_MS else 0L).coerceAtLeast(0L)
                 if (a.ok) {
                     st.streak++
-                    val rt = a.rtMs - if (a.input == Input.KINECT) KINECT_MOVE_MS else 0L
-                    if (rt <= TABLE_FLUENT_MS) st.fastDays += dayOf(a.tMs)
-                } else { st.streak = 0; st.fastDays.clear() }
+                    st.lastMs = rt
+                    val d = dayOf(a.tMs)
+                    st.bestByDay[d] = minOf(st.bestByDay[d] ?: Long.MAX_VALUE, rt)
+                } else { st.streak = 0; st.bestByDay.clear(); st.lastMs = -1 }
+                kid.tableRecent.addLast(if (a.ok) rt else -1L)
+                while (kid.tableRecent.size > Tables.PROBE_N) kid.tableRecent.removeFirst()
             }
         }
         s.lastMs = max(s.lastMs, a.tMs)
@@ -263,7 +275,7 @@ class Progress(
         // A table stage: known when every one of its facts is automatic (owner: "he knows it when he is quick").
         val table = s.def as? TableSkill
         if (table != null) {
-            if (!s.mastered && Tables.mastered(kid, table)) s.masteredMs = a.tMs
+            if (!s.mastered && Tables.passed(kid, table, tableGoal(kid.id))) s.masteredMs = a.tMs
             return
         }
         if (!s.mastered) {
@@ -289,8 +301,8 @@ class Progress(
         val ORDER: Comparator<Pair<String, Rec>> = compareBy({ it.second.tMs }, { it.first }, { it.second.seq })
 
         /** A fresh state from every (writer, record) known, in any order. */
-        fun rebuild(lines: Collection<Pair<String, Rec>>, zone: ZoneId = ZoneId.systemDefault()): Progress {
-            val p = Progress(zone)
+        fun rebuild(lines: Collection<Pair<String, Rec>>, zone: ZoneId = ZoneId.systemDefault(), tableGoal: (String) -> Long = { TABLE_FLUENT_MS }): Progress {
+            val p = Progress(zone, tableGoal = tableGoal)
             lines.sortedWith(ORDER).forEach { (w, r) -> p.add(w, r) }
             return p
         }
