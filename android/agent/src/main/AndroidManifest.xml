@@ -272,6 +272,13 @@
             android:launchMode="singleTop"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
+        <!-- Agentul T (plan hacker v1): Umbra's static and the agent's effects on the walls a mission does not run on. -->
+        <activity
+            android:name=".learn.HackWallActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
         <!-- Tastez (plan typing-v1): touch typing on a Bluetooth keyboard; opened from the parent page until released. -->
         <activity
             android:name=".learn.TypingActivity"

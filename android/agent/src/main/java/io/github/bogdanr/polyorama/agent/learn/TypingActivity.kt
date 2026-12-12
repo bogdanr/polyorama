@@ -28,6 +28,11 @@ import io.github.bogdanr.polyorama.core.learn.Guest
 import io.github.bogdanr.polyorama.core.learn.Pack
 import io.github.bogdanr.polyorama.core.learn.Release
 import io.github.bogdanr.polyorama.core.learn.Round
+import io.github.bogdanr.polyorama.core.learn.hack.Effect
+import io.github.bogdanr.polyorama.core.learn.hack.HackWire
+import io.github.bogdanr.polyorama.core.learn.hack.Machine
+import io.github.bogdanr.polyorama.core.learn.hack.Mission
+import io.github.bogdanr.polyorama.core.learn.hack.Missions
 import io.github.bogdanr.polyorama.core.learn.typing.Finger
 import io.github.bogdanr.polyorama.core.learn.typing.Game
 import io.github.bogdanr.polyorama.core.learn.typing.KeyMap
@@ -116,6 +121,26 @@ class TypingActivity : Activity() {
         @Volatile var current: TypingActivity? = null
             private set
     }
+
+    /** Dev build, test profile only: [text] typed as if from a keyboard ('\n' Enter, '\b' Backspace), [gapMs] apart. */
+    fun devType(text: String, gapMs: Long): Boolean {
+        if (!view.devTestProfile()) return false
+        val map = android.view.KeyCharacterMap.load(android.view.KeyCharacterMap.VIRTUAL_KEYBOARD)
+        val keys = ArrayList<KeyEvent>()
+        for (ch in text) {
+            val code = when (ch) { '\n' -> KeyEvent.KEYCODE_ENTER; '\b' -> KeyEvent.KEYCODE_DEL; else -> -1 }
+            if (code >= 0) { keys += KeyEvent(KeyEvent.ACTION_DOWN, code); keys += KeyEvent(KeyEvent.ACTION_UP, code); continue }
+            map.getEvents(charArrayOf(ch))?.let { keys.addAll(it) }
+        }
+        // Only through this activity, never Android's input: a key there counts as a remote and lights the room.
+        var at = 0L
+        for (e in keys) {
+            if (e.action == KeyEvent.ACTION_DOWN) at += gapMs
+            val t = android.os.SystemClock.uptimeMillis()
+            view.postDelayed({ dispatchKeyEvent(KeyEvent(t + at, t + at, e.action, e.keyCode, 0, e.metaState)) }, at)
+        }
+        return true
+    }
 }
 
 /** Who is typing: a child (their grade sets the speed goal) or a guest (an adult). */
@@ -163,6 +188,9 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
 
     private val learn get() = svc?.learn
 
+    /** A test profile is the one typing (the dev keys go only there: children are never testers). */
+    fun devTestProfile(): Boolean = who?.preview == true
+
     fun resume() {
         active = true
         sfx.start()
@@ -176,6 +204,7 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
         learn?.voice?.gain = 1f
         endSession()
         LessonRoom.end(svc)
+        HackRoom.end()
         sfx.stop()
         learn?.showing(null, "")
         svc = null
@@ -578,6 +607,7 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
         Game.RACE -> R.string.typing_game_race
         Game.FREE -> R.string.typing_game_free
         Game.PLACE -> R.string.typing_game_place
+        Game.HACK -> R.string.typing_game_hack
     })
 
     /** A small line icon for a game on its card. */
@@ -593,6 +623,8 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
             Game.STORY -> { val r = RectF(cx - 42f * s, cy - 26f * s, cx - 2f * s, cy + 26f * s); c.drawRoundRect(r, 6f, 6f, kit.line); r.offset(44f * s, 0f); c.drawRoundRect(r, 6f, 6f, kit.line) }
             Game.RACE, Game.PLACE -> { c.drawLine(cx - 44f * s, cy + 22f * s, cx + 44f * s, cy + 22f * s, kit.line); c.drawCircle(cx + 18f * s, cy + 2f * s, 9f * s, kit.fill); c.drawCircle(cx - 16f * s, cy + 2f * s, 9f * s, kit.line) }
             Game.FREE -> { c.drawLine(cx - 34f * s, cy + 28f * s, cx + 26f * s, cy - 32f * s, kit.line); c.drawLine(cx - 44f * s, cy + 34f * s, cx + 44f * s, cy + 34f * s, kit.line) }
+            // A prompt: ">" and the cursor.
+            Game.HACK -> { c.drawLine(cx - 40f * s, cy - 22f * s, cx - 12f * s, cy, kit.line); c.drawLine(cx - 12f * s, cy, cx - 40f * s, cy + 22f * s, kit.line); c.drawLine(cx + 2f * s, cy + 24f * s, cx + 40f * s, cy + 24f * s, kit.line) }
         }
     }
 
@@ -777,6 +809,8 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
                 Game.RACE -> TypeTexts.race(s, p.guest || (p.grade ?: 0) >= 5, rng).let { Race(p, it.id, it.text, s.best[it.id]?.ghost) }
                 Game.PLACE -> Race(p, "", TypeTexts.PLACE, null, place = true)
                 Game.FREE -> Free(p)
+                // Guided the first time; free for a guest, and for an older child who has done the mission once.
+                Game.HACK -> Hack(p, free = p.guest || ("m1" in s.missions && (p.grade ?: 0) >= 3))
             })
         }
 
@@ -841,15 +875,14 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
 
         private var hintA = 0f
         /** The keyboard with the next key's finger, faded in and out at the bottom. */
-        fun hint(c: Canvas, now: Long, always: Boolean, top: Float = HINT_TOP) {
+        fun hint(c: Canvas, now: Long, always: Boolean, top: Float = HINT_TOP, k: Float = HINT_KEY, centre: Float = Design.W / 2) {
             hintA += ((if (hintOn(now, always)) 1f else 0f) - hintA) * 0.18f
             if (hintA < 0.02f) return
-            val k = HINT_KEY
-            board(c, (Design.W - boardWidth(k)) / 2, top, k, accent, { st0.state(it) }, run.expected, hands = true, alpha = hintA)
+            board(c, centre - boardWidth(k) / 2, top, k, accent, { st0.state(it) }, run.expected, hands = true, alpha = hintA)
             run.expected?.let { want ->
                 if (Keyboard.needsShift(want) && (Ladder.shiftOn(st0.known) || !want.isLetter())) {
                     kit.hint.color = Design.withAlpha(Design.TEXT, hintA)
-                    c.drawText(str(R.string.typing_shift, fingerName(Keyboard.shiftFinger(want))), Design.W / 2, top - 14f, kit.hint)
+                    c.drawText(str(R.string.typing_shift, fingerName(Keyboard.shiftFinger(want))), centre, top - 14f, kit.hint)
                 }
             }
         }
@@ -919,6 +952,368 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
     /** The keys' progress and the keys open when the last round began: its end shows what the round did. */
     private var roundBefore: List<KeyProgress> = emptyList()
     private var knownBefore = 0
+    // ---- Agentul T (plan hacker v1): the room is the network ---------------------------------------
+
+    /**
+     * Agentul T, mission 1 (owner's walk-through 2026-12-12): Umbra holds every other wall of the room; from this one the
+     * agent lists the room's machines (each wall lights its name), pings one (a pulse with the real time arrives
+     * there), reads the clue and gets in with `ssh` and the password: ACCES PERMIS on that wall, in the agent's colour.
+     * - Guided (a child's first time): each command shows scrambled, every right key decodes one symbol (a slip writes
+     *   nothing), Enter runs it. Points: a command without a slip.
+     * - Free (guests; an older child who has done it): the centre says the goal, any command runs (Backspace, ↑ = the
+     *   last one); after two misses the command is shown. Points: a step done at the first try.
+     * The other walls are driven by [HackRoom]; alone (or every wall busy) the mission plays on this wall only.
+     */
+    private inner class Hack(p: Learner, val free: Boolean) : Typing(p, " ", TypeRun.Units.WORDS, Game.HACK) {
+        override val name = "hack"
+        override val repeats get() = free
+        val me: Machine = svc?.let { HackRoom.me(it) } ?: Machine(0, "")
+        var mission: Mission? = null
+        var others: List<Machine> = emptyList()
+        var alone = false
+        var step = 0
+        /** The terminal's lines: text and kind (0 output, 1 a command, 2 the centre's hint). */
+        val lines = ArrayList<Pair<String, Int>>()
+        val input = StringBuilder()
+        var lastCmd = ""
+        /** Guided: the command is typed, Enter runs it. */
+        var ready = false
+        var misses = 0
+        var clean = 0
+        var startedAt = 0L
+        var last: Typed? = null
+        val ghostMs: Long? = st0.missions["m1"]
+        val umbraMs = ghostMs ?: if (p.guest) 150_000L else 300_000L
+        val cards = HashSet<String>()
+        var card: io.github.bogdanr.polyorama.core.learn.hack.Step? = null
+        /** Map: when each wall was lit (listed), the ping in flight, the walls that are the agent's. */
+        val litAt = HashMap<Int, Long>()
+        var pingAt = 0L
+        var pingTo: Machine? = null
+        val mine = HashSet<Int>().apply { add(me.wall) }
+        var accessAt = 0L
+        var finishAt = 0L
+        /** When the last step was done (the mission's time ends here). */
+        var doneAt = 0L
+
+        override fun textKey() = "hack:m1:$step"
+
+        override fun enter(now: Long) {
+            say(str(R.string.hack_intro_said), LearnVoice.LONG_WAIT_MS)
+            val s = svc ?: return
+            // The lesson's dark walls light again: this mission needs them (owner: "mega imersiv cu toți pereții").
+            LessonRoom.end(s)
+            HackRoom.open(s, p.accent) { took -> post { if (stage === this) setup(took) } }
+        }
+
+        private fun setup(took: List<Machine>) {
+            alone = took.isEmpty()
+            // Alone: a wall that is only in the shell, so the mission still teaches the commands.
+            others = took.ifEmpty { listOf(Machine(if (me.wall == 0) 1 else 0, "")) }
+            val target = others.first()
+            mission = Missions.first(me, others, target, (System.nanoTime() % 1000).toInt())
+            startedAt = SystemClock.elapsedRealtime()
+            lines += str(R.string.hack_umbra_holds_room) to 2
+            begin()
+        }
+
+        private fun begin() {
+            val m = mission ?: return
+            val st = m.steps[step]
+            sayNext(st.goal)
+            if (st.cmd.isNotEmpty() && cards.add(st.cmd)) { card = st; sayNext(st.meaning.replaceFirstChar { it.uppercase() } + ".") } else card = null
+            misses = 0
+            input.setLength(0)
+            if (!free) { run = TypeRun(st.command, TypeRun.Units.WORDS, Ladder.letters(st0.known.coerceAtLeast(Ladder.START)), caseFree = true); ready = false }
+            lastKey = SystemClock.elapsedRealtime()
+        }
+
+        override fun typed(ch: Char, now: Long) {
+            if (mission == null || accessAt > 0 && finishAt > 0) return
+            if (free) {
+                if (input.length < 60) { input.append(ch); if (ch != ' ') sfx.note() }
+                lastKey = now
+                return
+            }
+            if (ready) { sfx.slip(); return }
+            super.typed(ch, now)
+        }
+
+        override fun finished(now: Long) { ready = true; sfx.tick() }
+
+        override fun erase() { if (free && input.isNotEmpty()) input.setLength(input.length - 1) }
+
+        override fun vertical(dir: Int) { if (free && dir < 0 && lastCmd.isNotEmpty()) { input.setLength(0); input.append(lastCmd) } }
+
+        override fun ok(now: Long) {
+            val m = mission ?: return
+            if (finishAt > 0) return
+            if (free) { val l = input.toString(); input.setLength(0); if (l.isNotBlank() || m.shell.asking != null) execute(l, now) }
+            else if (ready) {
+                last = log()
+                if (run.totalSlips == 0) clean++
+                execute(run.text, now)
+            }
+        }
+
+        private fun execute(line: String, now: Long) {
+            val m = mission ?: return
+            val sh = m.shell
+            val pw = sh.asking != null
+            lines += (sh.prompt + if (pw) "•".repeat(line.length) else line) to 1
+            if (!pw && line.isNotBlank()) lastCmd = line.trim()
+            val o = sh.run(line)
+            if (o.effect == Effect.Clear) lines.clear()
+            for (l in o.lines) lines += l to 0
+            when (val e = o.effect) {
+                is Effect.Listed -> e.machines.forEachIndexed { i, x ->
+                    litAt[x.wall] = now + i * NAME_STEP_MS
+                    if (x.unit.isNotEmpty() && x != me) HackRoom.send(x, HackWire.NAME, afterMs = i * NAME_STEP_MS)
+                }
+                is Effect.Ping -> {
+                    pingTo = e.m; pingAt = now
+                    lines += "PING ${e.m.name}" to 0
+                    Thread({
+                        val ms = if (e.m.unit.isEmpty()) 3L else HackRoom.ping(e.m)
+                        if (ms != null) HackRoom.send(e.m, HackWire.PULSE, "ms" to "$ms")
+                        post {
+                            lines += (if (ms != null) str(R.string.hack_ping_line, e.m.name, ms) else str(R.string.hack_ping_none, e.m.name)) to 0
+                        }
+                    }, "hack-ping").start()
+                    sfx.tick()
+                }
+                is Effect.Login -> HackRoom.send(e.m, HackWire.SHELL, "text" to "${me.name}: ssh ${e.m.name}\n" + str(R.string.hack_password_for, e.m.name))
+                is Effect.In -> {
+                    accessAt = now; mine += e.m.wall
+                    HackRoom.send(e.m, HackWire.FREED, "name" to p.name)
+                    sfx.end()
+                    say(str(R.string.hack_access_said))
+                }
+                else -> {}
+            }
+            val st = m.steps[step]
+            if (st.done(sh, o)) {
+                if (free && misses == 0) clean++
+                step++
+                if (step >= m.steps.size) { doneAt = now; finishAt = now + FINISH_MS; return }
+                begin()
+            } else if (free) {
+                misses++
+                if (misses >= 2) lines += str(R.string.hack_try, st.command) to 2
+            } else if (!o.ok) begin()
+        }
+
+        private fun complete() {
+            val m = mission ?: return
+            val ms = doneAt - startedAt
+            val t = Typed(System.currentTimeMillis(), p.id, Game.HACK, "hack:m1:done", p.targetMs, 0, 0, ms, clean, m.steps.size, emptyMap())
+            learn?.typed(t)
+            fun sec(x: Long) = String.format(Locale("ro"), "%d:%02d", x / 60_000, x / 1000 % 60)
+            val g = ghostMs
+            val extra = m.outro + " " + when {
+                g == null -> str(R.string.hack_time_first, sec(ms))
+                ms < g -> str(R.string.hack_time_won, ((g - ms) / 1000).toString())
+                else -> str(R.string.hack_time_lost, ((ms - g) / 1000).toString())
+            }
+            // The mission's end shows its time (its record has no characters: no speed line from one short command).
+            endRound(p, clean, m.steps.size, t, since, extra)
+        }
+
+        override fun leave() {
+            // After ACCES PERMIS the freed wall stays the agent's through the end screen; leaving early lets go at once.
+            val s = svc
+            val relight = { HackRoom.end(); if (p.child && !p.preview && s != null && stage !is Hack) LessonRoom.begin(s) }
+            if (finishAt > 0) postDelayed({ if (stage !is Hack) relight() }, END_HOLD_MS) else relight()
+        }
+
+        override fun back(): Boolean {
+            if (finishAt == 0L) learn?.roundEnd(p.id, "typing", clean, mission?.steps?.size ?: 0, false)
+            go(Home(p))
+            return true
+        }
+
+        // ---- drawing ------------------------------------------------------------------------------
+
+        override fun draw(c: Canvas, now: Long) {
+            if (finishAt > 0 && now >= finishAt) { finishAt = Long.MAX_VALUE; complete(); return }
+            val m = mission
+            kit.name.color = accent
+            c.drawText(p.name, Design.SAFE, 64f, kit.name)
+            kit.small.textAlign = Paint.Align.RIGHT; kit.small.textSize = Design.BODY; kit.small.color = Design.TEXT
+            c.drawText(str(R.string.hack_mission_title, 1, m?.title ?: ""), Design.W - Design.SAFE, 60f, kit.small)
+            umbraBar(c, now)
+            if (m == null) {
+                kit.title.color = Design.ALERT
+                c.drawText(str(R.string.hack_connecting) + ".".repeat(((now / 400) % 4).toInt()), Design.W / 2, 330f, kit.title)
+                return
+            }
+            // The goal.
+            val goal = if (step < m.steps.size) m.steps[step].goal else m.outro
+            kit.fill.color = accent
+            c.drawCircle(Design.SAFE + 8f, 132f, 7f, kit.fill)
+            kit.small.textAlign = Paint.Align.LEFT; kit.small.color = Design.TEXT; kit.small.textSize = 32f
+            kit.fitted(c, goal, Design.SAFE + 28f, 143f, kit.small, 32f, TERM_W - 28f)
+            kit.small.textSize = Design.BODY
+            terminal(c, now, m)
+            roomMap(c, now, m)
+            card?.let { cardBox(c, it) }
+            // The finger hint under the terminal, clear of the map and the card.
+            if (!free && accessAt == 0L) hint(c, now, always = p.young, top = 492f, k = 44f, centre = Design.SAFE + TERM_W / 2)
+            if (accessAt > 0) access(c, now, m)
+        }
+
+        private fun umbraBar(c: Canvas, now: Long) {
+            if (startedAt == 0L) return
+            val f = ((now - startedAt).toFloat() / umbraMs).coerceIn(0f, 1f)
+            val x1 = Design.W - Design.SAFE; val x0 = x1 - 240f; val y = 100f
+            kit.small.textAlign = Paint.Align.RIGHT; kit.small.color = Design.ALERT; kit.small.textSize = Design.BODY
+            c.drawText(if (ghostMs != null) str(R.string.hack_umbra_ghost) else "Umbra", x0 - 16f, y + 10f, kit.small)
+            kit.line.strokeWidth = Design.STROKE
+            kit.line.color = Design.FAINT; c.drawLine(x0, y, x1, y, kit.line)
+            kit.line.color = Design.ALERT; c.drawLine(x0, y, x0 + (x1 - x0) * f, y, kit.line)
+        }
+
+        private val mono = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = android.graphics.Typeface.MONOSPACE }
+
+        private fun terminal(c: Canvas, now: Long, m: Mission) {
+            val baseY = 450f
+            mono.textAlign = Paint.Align.LEFT
+            mono.textSize = 28f
+            // History, newest at the bottom, above the line being typed.
+            var y = baseY - 52f
+            for ((text, kind) in lines.asReversed()) {
+                if (y < 190f) break
+                mono.color = when (kind) { 1 -> Design.TEXT; 2 -> accent; else -> Design.LIT }
+                kit.fit(mono, text, 28f, TERM_W)
+                c.drawText(text, Design.SAFE, y, mono)
+                mono.textSize = 28f
+                y -= 38f
+            }
+            if (step >= m.steps.size) return
+            val prompt = m.shell.prompt
+            mono.textSize = 34f
+            mono.color = Design.DIM
+            c.drawText(prompt, Design.SAFE, baseY, mono)
+            var x = Design.SAFE + mono.measureText(prompt)
+            val cw = mono.measureText("m")
+            val pw = m.shell.asking != null
+            if (free) {
+                mono.color = Design.TEXT
+                val s = if (pw) "•".repeat(input.length) else input.toString()
+                c.drawText(s, x, baseY, mono); x += mono.measureText(s)
+                if ((now / 500) % 2 == 0L) { kit.fill.color = accent; c.drawRect(x + 2f, baseY - 28f, x + cw - 2f, baseY + 6f, kit.fill) }
+                return
+            }
+            // Guided: typed = decoded (the accent), the rest scrambled, changing.
+            val text = run.text
+            for (i in text.indices) {
+                val ch = when {
+                    i < run.pos -> if (pw) '•' else text[i]
+                    text[i] == ' ' -> ' '
+                    else -> SCRAMBLE[((i * 31 + now / 110) % SCRAMBLE.length).toInt()]
+                }
+                mono.color = if (i < run.pos) accent else Design.TEXT
+                c.drawText(ch.toString(), x, baseY, mono)
+                if (i == run.pos) {
+                    kit.line.strokeWidth = Design.STROKE
+                    kit.line.color = if ((now / 500) % 2 == 0L || now - lastKey < 600) accent else Design.withAlpha(accent, 0.4f)
+                    c.drawLine(x, baseY + 12f, x + cw, baseY + 12f, kit.line)
+                }
+                x += cw
+            }
+            if (ready) {
+                // Enter runs it.
+                val a = if ((now / 450) % 2 == 0L) 1f else 0.45f
+                val l = x + 16f
+                kit.line.strokeWidth = 3f; kit.line.color = Design.withAlpha(accent, a)
+                c.drawRoundRect(l, baseY - 32f, l + 116f, baseY + 10f, 10f, 10f, kit.line)
+                mono.textSize = 28f; mono.color = Design.withAlpha(accent, a)
+                c.drawText("Enter", l + 16f, baseY - 2f, mono)
+            }
+        }
+
+        /** The room as a network: this wall in the centre, the others round it (Umbra's in red, the agent's filled). */
+        private fun roomMap(c: Canvas, now: Long, m: Mission) {
+            val cx = 1056f; val cy = 300f; val r = 118f
+            val all = others
+            fun pos(i: Int): Pair<Float, Float> {
+                val a = -Math.PI / 2 + 2 * Math.PI * i / maxOf(1, all.size)
+                return (cx + r * kotlin.math.cos(a)).toFloat() to (cy + r * kotlin.math.sin(a)).toFloat()
+            }
+            for ((i, x) in all.withIndex()) {
+                val (px, py) = pos(i)
+                kit.line.strokeWidth = 3f
+                kit.line.color = when { x.wall in mine -> accent; x == pingTo -> Design.LIT; else -> Design.FAINT }
+                c.drawLine(cx, cy, px, py, kit.line)
+            }
+            // The ping in flight: out and back.
+            if (pingAt > 0 && now - pingAt < 1000) pingTo?.let { t ->
+                val (px, py) = pos(all.indexOf(t).coerceAtLeast(0))
+                val k = (now - pingAt) / 500f
+                val e = if (k < 1) WallKit.ease(k) else 1 - WallKit.ease(k - 1)
+                kit.fill.color = accent
+                c.drawCircle(cx + (px - cx) * e, cy + (py - cy) * e, 8f, kit.fill)
+            }
+            kit.fill.color = accent
+            c.drawCircle(cx, cy, 18f, kit.fill)
+            for ((i, x) in all.withIndex()) {
+                val (px, py) = pos(i)
+                val lit = litAt[x.wall]?.let { now >= it && now - it < 1200 } == true
+                when {
+                    x.wall in mine -> { kit.fill.color = accent; c.drawCircle(px, py, 16f, kit.fill) }
+                    else -> {
+                        kit.fill.color = Color.BLACK; c.drawCircle(px, py, 15f, kit.fill)
+                        kit.line.strokeWidth = Design.STROKE
+                        kit.line.color = if (lit) Design.TEXT else if (x.unit.isEmpty()) Design.DIM else Design.ALERT
+                        c.drawCircle(px, py, if (lit) 20f else 15f, kit.line)
+                    }
+                }
+                kit.small.textAlign = Paint.Align.CENTER; kit.small.textSize = Design.BODY; kit.small.color = Design.TEXT
+                c.drawText("${x.wall + 1}", px, py + (if (py >= cy) 50f else -28f), kit.small)
+            }
+            kit.small.color = accent
+            c.drawText("${me.wall + 1}", cx, cy + 50f, kit.small)
+            if (alone) {
+                kit.small.color = Design.LIT
+                kit.wrap(kit.small, str(R.string.hack_alone), 352f).forEachIndexed { i, l -> c.drawText(l, cx, 410f + i * 34f, kit.small) }
+            }
+        }
+
+        /** A command met for the first time: what it is. */
+        private fun cardBox(c: Canvas, s: io.github.bogdanr.polyorama.core.learn.hack.Step) {
+            val l = 880f; val r = Design.W - Design.SAFE; val t = 500f
+            kit.small.textSize = Design.BODY
+            val words = kit.wrap(kit.small, s.meaning, r - l - 40f)
+            val b = t + 70f + words.size * 36f
+            kit.fill.color = Color.BLACK; c.drawRoundRect(l, t, r, b, 16f, 16f, kit.fill)
+            kit.line.strokeWidth = 3f; kit.line.color = accent; c.drawRoundRect(l, t, r, b, 16f, 16f, kit.line)
+            mono.textSize = 36f; mono.color = accent; mono.textAlign = Paint.Align.LEFT
+            c.drawText(s.cmd, l + 20f, t + 48f, mono)
+            kit.small.textAlign = Paint.Align.LEFT; kit.small.color = Design.TEXT
+            words.forEachIndexed { i, w -> c.drawText(w, l + 20f, t + 90f + i * 36f, kit.small) }
+        }
+
+        /** ACCES PERMIS on this wall too: a scan line, the words over the terminal. */
+        private fun access(c: Canvas, now: Long, m: Mission) {
+            val t = now - accessAt
+            if (t < 800) {
+                val y = Design.H * (t / 700f)
+                kit.line.strokeWidth = Design.STROKE; kit.line.color = accent
+                c.drawLine(0f, y, Design.W, y, kit.line)
+            }
+            val a = WallKit.ease((t - 250) / 450f)
+            if (a <= 0f) return
+            kit.fill.color = Design.withAlpha(Color.BLACK, a)
+            c.drawRect(0f, 170f, 860f, 720f, kit.fill)
+            kit.title.color = Design.withAlpha(Color.WHITE, a); kit.title.textSize = 80f; kit.title.letterSpacing = 0.08f
+            c.drawText(str(R.string.hack_access), 440f, 380f, kit.title)
+            kit.title.letterSpacing = 0f; kit.title.textSize = Design.TITLE
+            kit.line.strokeWidth = Design.STROKE; kit.line.color = Design.withAlpha(accent, a)
+            c.drawLine(230f, 418f, 650f, 418f, kit.line)
+            kit.msg.color = Design.withAlpha(accent, a)
+            c.drawText(m.outro, 440f, 480f, kit.msg)
+        }
+    }
 
     /** The round's end: the points, the speed and accuracy, a key opened since [since] (wall clock) or a ghost beaten; then home. */
     private fun endRound(p: Learner, points: Int, units: Int, t: Typed?, since: Long, extra: String = "") {
@@ -1407,6 +1802,12 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
         const val HINT_TOP = 400f
         /** The voice under the notes in Tastez (notes measured ~-21 dBFS RMS at full velocity, the voice ~-15). */
         const val VOICE_GAIN = 0.5f
+        // Agentul T
+        const val TERM_W = 790f
+        const val NAME_STEP_MS = 450L
+        const val FINISH_MS = 4200L
+        const val END_HOLD_MS = 6000L
+        const val SCRAMBLE = "#%&@!?<>/{}[]=+*$0123456789ABCDEF"
         const val FLY_X = 360f
         const val METEOR_Y = 330f
         const val FLY_N = 20

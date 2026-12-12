@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-12
+- en: Typing has a new game, Agent T (opens at 8 keys): Shadow has taken the room, and real commands (ls, cat, ping, ssh, a password) free its walls one by one; the other walls show Shadow's screen, the ping and ACCESS GRANTED.
+  ro: Tastez are un joc nou, Agentul T (se deschide la 8 taste): Umbra a preluat camera, iar comenzi adevărate (ls, cat, ping, ssh, o parolă) îi eliberează pereții unul câte unul; ceilalți pereți arată ecranul Umbrei, ping-ul și ACCES PERMIS.
 - en: Typing shows how far the next key is (the keys being learnt fill up, and the line says which key needs more care or speed), games still closed are shown with the number of keys that opens them, a new key or game is celebrated, and the tune is as loud as the voice.
   ro: Tastez arată cât mai e până la tasta următoare (tastele se umplu, iar rândul spune care tastă mai cere atenție sau viteză), jocurile încă închise apar cu numărul de taste care le deschide, o tastă sau un joc nou e sărbătorit, iar melodia se aude cât vocea.
 - en: Lessons: every subject a child has gets its own card in the sky, so the multiplication table (×) is always one press away; the table is its own line on the parent page, released

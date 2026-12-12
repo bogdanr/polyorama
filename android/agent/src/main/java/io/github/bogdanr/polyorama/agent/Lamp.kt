@@ -658,9 +658,21 @@ class Lamp(private val svc: AgentService) {
         poke.offer(Unit)
     }
 
+    /**
+     * A screen of ours draws over the scene ([on]: Agentul T's held wall, plan hacker v1): the room's scene may have no
+     * picture for this surface, but the wall has one, so a dark surface waits. Let go: the wait starts again from now.
+     */
+    fun holdPicture(on: Boolean) {
+        if (pictureHeld == on) return
+        pictureHeld = on
+        if (!on && surfaceDarkSinceMs >= 0) surfaceDarkSinceMs = SystemClock.elapsedRealtime()
+        poke.offer(Unit)
+    }
+    @Volatile private var pictureHeld = false
+
     /** Dark surface: lamp off after the wait; a picture again: back on if that was why it was off. */
     private fun surfaceStep(now: Long) {
-        val since = surfaceDarkSinceMs
+        val since = if (pictureHeld) -1L else surfaceDarkSinceMs
         if (since < 0) {
             if (surfaceOff) {
                 surfaceOff = false

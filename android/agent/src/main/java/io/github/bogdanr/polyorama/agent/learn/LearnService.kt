@@ -38,6 +38,11 @@ import kotlin.random.Random
  *   POST /api/learn/typing/open[?who=][&game=]   Tastez on this wall (plan typing-v1), for that child or guest if given;
  *                                      game= (a test profile only): straight into that game
  *   POST /api/learn/guest/forget?id=   drop a Tastez guest (their runs stay in the log)
+ *   POST /api/learn/hack/wall?do=open|name|pulse|shell|freed|end|hold&from=<unit>[&accent=&ms=&text=&name=]   Agentul T:
+ *                                      the mission's wall drives this one (signed members only)
+ *   GET  /api/learn/hack/ping          answers at once (Agentul T times a real ping with it)
+ *   POST /api/learn/dev/keys?text=[&gap_ms=]   dev build, test profile on Tastez: types text ('\n' Enter) in the app
+ *   GET  /api/learn/hack/preview?state=umbra|name|pulse|shell|freed[&accent=]   another wall's screen as a PNG (off screen)
  *   GET  /api/learn/log[?writer=&after=]   members only ([LearnSync]): the writers held here and their highest
  *                                      sequence, or a writer's lines after a sequence
  */
@@ -202,6 +207,22 @@ class LearnService(private val svc: AgentService) {
                     AgentLog.add("learn: typing open by $caller")
                     ok(Json.obj("ok" to true))
                 }
+                // Agentul T (plan hacker v1): the mission's wall drives this one; a ping is timed for real.
+                method == "POST" && path == "/api/learn/hack/wall" -> HackWallActivity.handle(svc, io.github.bogdanr.polyorama.core.learn.hack.HackWire.of(q["do"]), q["from"], q)
+                method == "GET" && path == "/api/learn/hack/ping" -> ok(Json.obj("ok" to true))
+                method == "POST" && path == "/api/learn/dev/keys" -> {
+                    if (!io.github.bogdanr.polyorama.agent.Sys.devBuild(svc)) return err(403, "dev builds only")
+                    val a = TypingActivity.current ?: return err(409, "Tastez is not open")
+                    val text = q["text"] ?: return err(400, "text=")
+                    val gap = q["gap_ms"]?.toLongOrNull()?.coerceIn(20, 2000) ?: 150L
+                    val done = java.util.concurrent.CountDownLatch(1); var okd = false
+                    a.runOnUiThread { okd = a.devType(text, gap); done.countDown() }
+                    done.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                    if (!okd) return err(409, "only a test profile on Tastez")
+                    ok(Json.obj("ok" to true, "keys" to text.length))
+                }
+                method == "GET" && path == "/api/learn/hack/preview" ->
+                    Out(200, HackWallView.preview(io.github.bogdanr.polyorama.agent.launcher.L10n.wrap(svc, io.github.bogdanr.polyorama.agent.launcher.Lang.RO), q["state"] ?: "umbra", q["accent"]?.toIntOrNull()?.coerceIn(0, 5) ?: 0), "image/png")
                 method == "POST" && path == "/api/learn/guest/forget" -> {
                     val g = guest(q["id"]) ?: return err(404, "no such guest")
                     svc.store.put(Guest.key(g.id), null, "learn forget guest by $caller")

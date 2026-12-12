@@ -19,7 +19,9 @@ enum class Game(val id: String) {
     /** Scriu liber: anything, read aloud on Enter; not scored, never logged. */
     FREE("free"),
     /** A guest's first minute: every key typed well opens at once. */
-    PLACE("place");
+    PLACE("place"),
+    /** Agentul T (plan hacker v1): the room is the network; real commands free the walls. */
+    HACK("hack");
 
     companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } }
 }
@@ -99,20 +101,21 @@ object Ladder {
 
     /** How many keys open [g] (the home shows a game still closed, dimmed, with this number). */
     fun opensAt(g: Game): Int = when (g) {
-        Game.METEOR, Game.FREE -> METEOR_AT
+        Game.METEOR, Game.FREE, Game.HACK -> METEOR_AT
         Game.STORY, Game.RACE -> STORY_AT
         else -> 0
     }
 
     /** The games still closed at [known] keys, in the order they open (the home shows them dimmed). */
     fun closed(known: Int): List<Game> =
-        listOf(Game.METEOR, Game.FREE, Game.STORY, Game.RACE).filter { opensAt(it) > known.coerceAtLeast(START) }
+        listOf(Game.METEOR, Game.HACK, Game.FREE, Game.STORY, Game.RACE).filter { opensAt(it) > known.coerceAtLeast(START) }
 
     /** The games [known] keys open, in the order the home shows them. */
     fun games(known: Int): List<Game> = buildList {
         add(Game.FLY)
         if (known >= METEOR_AT) add(Game.METEOR)
         if (known >= STORY_AT) { add(Game.STORY); add(Game.RACE) }
+        if (known >= METEOR_AT) add(Game.HACK)
         if (known >= METEOR_AT) add(Game.FREE)
     }
 
@@ -244,6 +247,8 @@ class TypingState {
     val best = HashMap<String, Best>()
     /** Story id → sentences typed (the next one to type). */
     val story = HashMap<String, Int>()
+    /** Agentul T: mission id → its best time, ms (a mission is done once it is here; `hack:<id>:done`). */
+    val missions = HashMap<String, Long>()
     /** The person's speed goal (the last run's). */
     var targetMs = Ladder.targetMs(null)
         private set
@@ -302,6 +307,10 @@ class TypingState {
                 val b = best[id]
                 if (t.accuracy >= RACE_ACC && t.chars >= 2 && (b == null || t.cpm > b.cpm)) best[id] = Best(t.cpm, t.accuracy, t.ghost, t.tMs)
             }
+            Game.HACK -> {
+                val parts = t.text.split(':')
+                if (parts.size == 3 && parts[0] == "hack" && parts[2] == "done" && t.ms in 1..MISSION_MAX_MS) missions[parts[1]] = minOf(missions[parts[1]] ?: Long.MAX_VALUE, t.ms)
+            }
             Game.STORY -> {
                 val parts = t.text.split(':')
                 val n = parts.getOrNull(2)?.toIntOrNull()
@@ -325,6 +334,8 @@ class TypingState {
         const val BEST_MIN_CHARS = 20
         /** A race counts as a best only this accurate (speed bought with slips is not a best). */
         const val RACE_ACC = 0.9
+        /** A mission longer than this was left open, not played: no best. */
+        const val MISSION_MAX_MS = 2 * 3_600_000L
         /** The games whose speed is a typing speed (a day's best). */
         val SPEED_GAMES = setOf(Game.METEOR, Game.STORY, Game.RACE, Game.PLACE)
     }

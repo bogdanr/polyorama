@@ -3669,4 +3669,27 @@
     <string name="typing_new_game">New game: %1$s!</string>
     <string name="typing_opened_big">New key!</string>
     <string name="typing_opened_big_said">You opened key %1$s!</string>
+    <!-- Agentul T (plan hacker v1) -->
+    <string name="typing_game_hack">Agent T</string>
+    <string name="hack_intro_said">Agent, Shadow has taken over the room. Let\'s take it back, wall by wall.</string>
+    <string name="hack_umbra_holds">This room is mine now.</string>
+    <string name="hack_umbra_holds_room">Shadow holds the other walls.</string>
+    <string name="hack_locked">locked by Shadow</string>
+    <string name="hack_agent_here">the agent is in</string>
+    <string name="hack_access">ACCESS GRANTED</string>
+    <string name="hack_freed_by">freed by %1$s</string>
+    <string name="hack_freed">freed</string>
+    <string name="hack_ping_answer">answer in %1$d ms</string>
+    <string name="hack_ping_line">answer from %1$s: time=%2$d ms</string>
+    <string name="hack_ping_none">%1$s does not answer</string>
+    <string name="hack_password_for">password for %1$s:</string>
+    <string name="hack_access_said">Access granted! Well done, agent.</string>
+    <string name="hack_try">Try: %1$s</string>
+    <string name="hack_time_first">Your time: %1$s. From now on, Shadow runs as fast as you.</string>
+    <string name="hack_time_won">You beat Shadow by %1$s seconds!</string>
+    <string name="hack_time_lost">Shadow was faster by %1$s seconds.</string>
+    <string name="hack_mission_title">Mission %1$d · %2$s</string>
+    <string name="hack_umbra_ghost">Shadow (your best)</string>
+    <string name="hack_connecting">Connecting to the room\'s network</string>
+    <string name="hack_alone">No other wall is free: this mission plays here only.</string>
 </resources>

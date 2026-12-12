@@ -261,7 +261,7 @@ class TypingProgressTest {
         assertTrue(pr.getValue('j').frac < 1f)
         assertTrue(pr.values.filter { it.key != 'd' }.all { it.frac in 0.5f..0.97f }, pr.toString())
         // Closed games and the keys they open at.
-        assertEquals(listOf(Game.METEOR, Game.FREE, Game.STORY, Game.RACE), Ladder.closed(4))
+        assertEquals(listOf(Game.METEOR, Game.HACK, Game.FREE, Game.STORY, Game.RACE), Ladder.closed(4))
         assertEquals(listOf(Game.STORY, Game.RACE), Ladder.closed(8))
         assertEquals(emptyList(), Ladder.closed(Ladder.STORY_AT))
         assertEquals(8, Ladder.opensAt(Game.METEOR))
