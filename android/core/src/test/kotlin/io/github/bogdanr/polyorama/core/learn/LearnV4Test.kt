@@ -35,7 +35,7 @@ class LearnV4Test {
         assertEquals(4700L, Tables.goalFor(0)); assertEquals(4300L, Tables.goalFor(1)); assertEquals(TABLE_FLUENT_MS, Tables.goalFor(5))
         for (s in TableSkill.entries) for (it in Tables.candidates(s, Rng(2))) {
             assertEquals("${it.prompt.substringBefore(' ').toInt() * it.prompt.substringAfterLast(' ').toInt()}", it.answer)
-            assertEquals(3, it.choices.toSet().size, it.key)
+            assertEquals(MathFacts.CHOICES, it.choices.toSet().size, it.key)
             assertEquals(it.key, assertNotNull(Skills.byKey(it.key, Rng(3))).key)
         }
     }
@@ -144,9 +144,9 @@ class LearnV4Test {
         for (it in all) {
             val (which, first) = it.steps
             assertTrue(which.wide && !first.wide, it.key)
-            assertEquals(3, which.choices.toSet().size, it.key)
+            assertEquals(ProblemSkill.entries.size, which.choices.toSet().size, it.key)
             assertEquals(WordProblems.METHOD.getValue(it.problem!!.kind), which.answer)
-            assertEquals(2, which.mistakes.size, it.key)
+            assertEquals(ProblemSkill.entries.size - 1, which.mistakes.size, it.key)
             assertTrue(which.mistakes.keys.all { k -> k in which.choices && k != which.answer }, it.key)
             assertEquals(it.key, assertNotNull(Skills.byKey(it.key, Rng(1))).key)
         }

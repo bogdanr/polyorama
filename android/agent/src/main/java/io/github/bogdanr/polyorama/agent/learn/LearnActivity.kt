@@ -779,10 +779,13 @@ class LearnView(private val act: Activity, private var asked: String?, private v
     /** What the voice says after a wrong answer: the word (reading), else "Uite cum: …". */
     private fun howSaid(item: Item): String = if (item.faces.isNotEmpty()) item.solved else if (item.steps.isNotEmpty()) item.answer else str(R.string.learn_how, item.how)
 
-    /** Alege: a question, three cards; walk under one and jump, or ← → OK. Citesc: the word, three pictures. */
+    /** Alege: a question, its cards (five in maths); walk under one and jump, or ← → OK. Citesc: the word, three pictures. */
     private inner class Pick(val kid: Child, val skill: Skill, val items: List<Item>, firstTime: Boolean) : Stage() {
         override val name = "round"
-        override val centres = floatArrayOf(280f, 640f, 1000f)
+        /** The cards of this round's items (one skill: all alike). */
+        val n = (items.firstOrNull()?.choices?.size ?: 3).coerceIn(3, MAX_PICK)
+        override val centres = centresOf(n)
+        val mid = n / 2
         val accent = Design.accent(kid.accent)
         val round = Round(items.size, redo = true)
         var phase = if (firstTime) Phase.DEMO else Phase.ASK
@@ -798,7 +801,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         var cometAt = 0L
         var flying = -1
         var shownAt = askedAt
-        val glow = Glow(3)
+        val glow = Glow(n)
         val masteredBefore = learn?.log?.read { it.kids[kid.id]?.skill(skill.id)?.mastered == true } ?: false
         val calm = Calm()
         var exSolved = ""
@@ -867,7 +870,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
                     kit.fitted(c, if (phase == Phase.ASK) item.prompt else item.solved, Design.W / 2, 126f, kit.question, WallKit.QUESTION, 800f)
                 }
             }
-            for (k in 0..2) {
+            for (k in 0 until minOf(n, shown.size)) {
                 val text = if (phase == Phase.DEMO || phase == Phase.TRY) "" else item.face(shown[k])
                 val dim = phase == Phase.WRONG && k == picked
                 kit.card(c, centres[k], PICK_CARD_Y, accent, glow.v[k], text, lift = lift(now - pickedAt).takeIf { k == picked } ?: (if (dip == k) -6f else 0f), dim = dim)
@@ -934,7 +937,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
 
         override fun step(dir: Int, fast: Boolean) {
             if (phase != Phase.ASK && phase != Phase.TRY) return
-            focusTo(if (focus < 0) 1 else (focus + dir).coerceIn(0, 2), false)
+            focusTo(if (focus < 0) mid else (focus + dir).coerceIn(0, n - 1), false)
         }
 
         override fun focusTo(k: Int, kinect: Boolean) {
@@ -948,7 +951,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         override fun ok(now: Long) {
             if (phase != Phase.ASK && phase != Phase.TRY) return
             // With nothing focused, OK only lights the middle card: a second OK answers.
-            if (focus < 0) focusTo(1, false) else commit(focus, Input.REMOTE, now)
+            if (focus < 0) focusTo(mid, false) else commit(focus, Input.REMOTE, now)
         }
 
         override fun commit(k: Int, input: Input, now: Long) {
@@ -1435,7 +1438,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         var cometFrom = -1
         var cometAt = 0L
         var flying = -1
-        val glow = Glow(3)
+        val glow = Glow(MAX_PICK)
 
         val item get() = items[idx]
         val p get() = item.problem!!
@@ -1527,10 +1530,11 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             }
             if (state == DeskState.ASK || state == DeskState.RIGHT || state == DeskState.WRONG) {
                 val wide = item.steps[cardStep.coerceIn(0, n - 1)].wide
-                for (k in 0..2) {
+                val cs = cards
+                for (k in cs.indices) {
                     val dim = state == DeskState.WRONG && k == picked
-                    if (wide) wideCard(c, k, cards[k], glow.v[k], dim)
-                    else kit.card(c, DESK_X[k], DESK_CARD_Y, accent, glow.v[k], cards[k], lift = lift(now - pickedAt).takeIf { k == picked } ?: 0f, dim = dim, size = DESK_CARD)
+                    if (wide) wideCard(c, k, cs.size, cs[k], glow.v[k], dim)
+                    else kit.card(c, deskX(k, cs.size), DESK_CARD_Y, accent, glow.v[k], cs[k], lift = lift(now - pickedAt).takeIf { k == picked } ?: 0f, dim = dim, size = DESK_CARD)
                 }
             }
             if (state == DeskState.SOLVED) {
@@ -1546,7 +1550,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
                 if (t >= 1f) { cometFrom = -1; flying = -1 } else {
                     val e = WallKit.ease(t)
                     kit.fill.color = accent
-                    c.drawCircle(DESK_X[cometFrom] + (dotX(round.step.item) - DESK_X[cometFrom]) * e, DESK_CARD_Y + (99f - DESK_CARD_Y) * e, 8f, kit.fill)
+                    c.drawCircle(deskX(cometFrom, cards.size) + (dotX(round.step.item) - deskX(cometFrom, cards.size)) * e, DESK_CARD_Y + (99f - DESK_CARD_Y) * e, 8f, kit.fill)
                 }
             }
             // A wrong step: only the figure and the way stay.
@@ -1605,17 +1609,18 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             }
         }
 
-        /** A wide card: a method's name ("Care metodă?"), lit in the child's colour when focused. */
-        private fun wideCard(c: Canvas, k: Int, text: String, glow: Float, dim: Boolean) {
-            val x = WIDE_X[k]
-            val r = RectF(x - WIDE_W / 2, DESK_CARD_Y - WIDE_H / 2, x + WIDE_W / 2, DESK_CARD_Y + WIDE_H / 2)
+        /** A wide card: a method's name ("Care metodă?"), lit in the child's colour when focused; [n] of them across the wall. */
+        private fun wideCard(c: Canvas, k: Int, n: Int, text: String, glow: Float, dim: Boolean) {
+            val w = minOf(WIDE_W, (Design.W - 2 * Design.SAFE - (n - 1) * WIDE_GAP) / n)
+            val x = Design.W / 2 + (k - (n - 1) / 2f) * (w + WIDE_GAP)
+            val r = RectF(x - w / 2, DESK_CARD_Y - WIDE_H / 2, x + w / 2, DESK_CARD_Y + WIDE_H / 2)
             kit.fill.color = Design.withAlpha(accent, glow * 0.9f)
             c.drawRoundRect(r, 18f, 18f, kit.fill)
             kit.line.strokeWidth = Design.STROKE
             kit.line.color = if (glow > 0.5f) accent else Design.DIM
             c.drawRoundRect(r, 18f, 18f, kit.line)
             kit.msg.color = if (dim) Design.DIM else if (glow > 0.5f) CardLook.ON_LIT else Design.TEXT
-            kit.fitted(c, text, x, DESK_CARD_Y + 12f, kit.msg, Design.LABEL, WIDE_W - 36f)
+            kit.fitted(c, text, x, DESK_CARD_Y + 12f, kit.msg, Design.LABEL, w - 28f)
         }
 
         private fun solved(now: Long) {
@@ -1652,13 +1657,13 @@ class LearnView(private val act: Activity, private var asked: String?, private v
 
         override fun step(dir: Int, fast: Boolean) {
             if (state != DeskState.ASK) return
-            focus = if (focus < 0) 1 else (focus + dir).coerceIn(0, 2)
+            focus = if (focus < 0) cards.size / 2 else (focus + dir).coerceIn(0, cards.size - 1)
             sfx.focus()
         }
 
         override fun ok(now: Long) {
             when (state) {
-                DeskState.ASK -> if (focus < 0) { focus = 1; sfx.focus() } else answer(focus, now)
+                DeskState.ASK -> if (focus < 0) { focus = cards.size / 2; sfx.focus() } else answer(focus.coerceAtMost(cards.size - 1), now)
                 // OK hurries the wall on: reading, a worked step, the answer.
                 DeskState.READ, DeskState.WORK_ASK, DeskState.WORK_SHOW, DeskState.SOLVED -> { quiet(); nextAt = 0; advance(now) }
                 else -> {}
@@ -1859,11 +1864,15 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         const val MAX_CARDS = 6
         /** Tabla înmulțirii's map on the end screen: its top. */
         const val MAP_Y = 330f
-        /** "Care metodă?": three wide cards with a method's name. */
-        val WIDE_X = floatArrayOf(250f, 640f, 1030f)
+        /** "Care metodă?": a wide card per method, at most this wide. */
         const val WIDE_W = 350f
+        const val WIDE_GAP = 16f
         const val WIDE_H = 96f
-        val DESK_X = floatArrayOf(440f, 640f, 840f)
+        /** The most answer cards on the wall (a maths answer: MathFacts.CHOICES). */
+        const val MAX_PICK = 5
+        const val DESK_STEP = 200f
+        /** A word problem's number card [k] of [n], centred on the wall. */
+        fun deskX(k: Int, n: Int) = Design.W / 2 + (k - (n - 1) / 2f) * DESK_STEP
         const val READ_MIN_MS = 2500L
         const val WORK_MS = 1800L
         const val RIGHT_MS = 1400L

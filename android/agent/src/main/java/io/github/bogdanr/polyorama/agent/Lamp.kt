@@ -165,7 +165,12 @@ class Lamp(private val svc: AgentService) {
                 if (lit) off("$cause on wall ${fromWall + 1}", manual = false) else "already dark"
             }
             io.github.bogdanr.polyorama.core.lamp.VideoDark.Step.HOLD -> when {
-                videoDark -> { videoDarkUntilMs = now + lease; "held" }
+                // Dark for it but lit: the darken's off failed (the lamp was still relighting, 2026-12-12); try again
+                // (not a wall that heat relit).
+                videoDark -> {
+                    videoDarkUntilMs = now + lease
+                    if (lit && !lessonLitByPerson && reason != "on: hot") off("$cause on wall ${fromWall + 1}", manual = false) else "held"
+                }
                 // A lesson keeps the room dark even for a wall that came back lit (an install or a crash restarted it,
                 // 2026-12-11: five walls lit through a child's lesson); a person who lit it keeps it lit.
                 cause == "lesson" && !lessonLitByPerson -> {

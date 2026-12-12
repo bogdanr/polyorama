@@ -289,12 +289,6 @@ object WordProblems {
         ProblemSkill.DIFF_RATIO to "„De … ori” e câtul, „cu … mai mult” e diferența: diferență și cât",
         ProblemSkill.BACKWARDS to "Știm doar ce a ieșit la sfârșit: mergem înapoi",
     )
-    private val OTHERS = mapOf(
-        ProblemSkill.SUM_DIFF to listOf(ProblemSkill.SUM_RATIO, ProblemSkill.DIFF_RATIO),
-        ProblemSkill.SUM_RATIO to listOf(ProblemSkill.SUM_DIFF, ProblemSkill.DIFF_RATIO),
-        ProblemSkill.DIFF_RATIO to listOf(ProblemSkill.SUM_RATIO, ProblemSkill.SUM_DIFF),
-        ProblemSkill.BACKWARDS to listOf(ProblemSkill.SUM_DIFF, ProblemSkill.DIFF_RATIO),
-    )
 
     /** Why the method [chosen] is wrong for a problem of [kind]. */
     private fun whyNot(kind: ProblemSkill, chosen: ProblemSkill): String = when {
@@ -319,11 +313,12 @@ object WordProblems {
     private fun methodOf(it: Item): Item {
         val kind = it.problem!!.kind
         val rng = Rng(it.key.hashCode().toLong())
-        val cards = (OTHERS.getValue(kind) + kind).map { k -> METHOD.getValue(k) }.toMutableList()
+        // Every method on the wall (owner 2026-12-12: more cards, less guessing).
+        val cards = ProblemSkill.entries.map { k -> METHOD.getValue(k) }.toMutableList()
         for (i in cards.size - 1 downTo 1) { val j = rng.nextInt(i + 1); val t = cards[i]; cards[i] = cards[j]; cards[j] = t }
         val which = Step(
             ask = "Ce fel de problemă este?", answer = METHOD.getValue(kind), choices = cards, how = CUES.getValue(kind),
-            said = "Ce fel de problemă este?", mistakes = OTHERS.getValue(kind).associate { o -> METHOD.getValue(o) to whyNot(kind, o) },
+            said = "Ce fel de problemă este?", mistakes = ProblemSkill.entries.filter { it != kind }.associate { o -> METHOD.getValue(o) to whyNot(kind, o) },
             wide = true,
         )
         return it.copy(key = "${MethodSkill.id}:${it.key}", skill = MethodSkill.id, steps = listOf(which, it.steps[0]), beta = 0.0)
@@ -332,15 +327,16 @@ object WordProblems {
     // --- shared ---
 
     /**
-     * A step: [right] among two of [wrong] (the likely mistakes, each with why it is wrong: a child
+     * A step: [right] among [MathFacts.CHOICES] − 1 of [wrong] (the likely mistakes, each with why it is wrong: a child
      * gave the remainder for "one part" three times, "Uite cum" alone did not reach him), else neighbours; cards in a
      * fixed order per [seed].
      */
     private fun step(ask: String, right: Int, wrong: List<Pair<Int?, String?>>, how: String, seed: String): Step {
         val picks = LinkedHashSet<Int>()
         val why = HashMap<String, String>()
-        for ((w, reason) in wrong) if (w != null && w > 0 && w != right && picks.size < 2 && picks.add(w)) reason?.let { why["$w"] = it }
-        for (d in listOf(1, 2, 10, 3, 5)) for (w in listOf(right + d, right - d)) if (w > 0 && w != right && picks.size < 2) picks += w
+        val n = MathFacts.CHOICES - 1
+        for ((w, reason) in wrong) if (w != null && w > 0 && w != right && picks.size < n && picks.add(w)) reason?.let { why["$w"] = it }
+        for (d in listOf(1, 2, 10, 3, 5, 4, 20)) for (w in listOf(right + d, right - d)) if (w > 0 && w != right && picks.size < n) picks += w
         val rng = Rng(seed.hashCode().toLong())
         val cards = (picks + right).map { "$it" }.toMutableList()
         for (i in cards.size - 1 downTo 1) { val j = rng.nextInt(i + 1); val t = cards[i]; cards[i] = cards[j]; cards[j] = t }

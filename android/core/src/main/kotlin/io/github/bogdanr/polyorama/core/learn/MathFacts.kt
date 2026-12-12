@@ -11,8 +11,8 @@ import kotlin.math.min
  *
  * - Wrong cards are the errors children really make: one off when counting on or back, the forgotten
  *   ten, the units taken the wrong way round (52 − 17 = 45), the neighbouring times-table fact
- *   (Campbell & Graham 1985). The right card is equally often the smallest, the middle and the largest
- *   of the three, so no "never the smallest" cue (Haladyna, Downing & Rodriguez 2002).
+ *   (Campbell & Graham 1985). [CHOICES] cards (owner 2026-12-12: five, not three, so a guess rarely scores);
+ *   the right one takes any rank among them, so no "never the smallest" cue (Haladyna, Downing & Rodriguez 2002).
  * - Strategies are the school's: complete to 10, doubles and near doubles, tens then units, a known
  *   fact for a harder one (Baroody 2006; Gersten et al. 2009).
  * - Written as at school: − × : signs, Romanian with comma-below ș/ț. Keys use ASCII (`-`, `x`, `/`).
@@ -20,6 +20,9 @@ import kotlin.math.min
  * Deterministic for a given [Rng]: the Composer seeds it per round, the tests per case.
  */
 object MathFacts {
+    /** The cards of a maths answer (owner 2026-12-12: "5 în loc de 3, ca să diminuăm factorul de ghiceală"). */
+    const val CHOICES = 5
+
     private const val M = "−"
     private const val X = "×"
 
@@ -143,7 +146,7 @@ object MathFacts {
         val g = unit / 10
         val carry = if ((a % 10) + (b % 10) >= 10) s - 10 else if (unit == 100 && ra + rb >= 100) s - 100 else null
         val below = listOfNotNull(carry, s - g, s - 10 * g)
-        return Item("${skill.id}:$a+$b", skill.id, "$a + $b", "$s", cards(s, below, listOf(s + g, s + 10 * g), rng), how, beta)
+        return Item("${skill.id}:$a+$b", skill.id, "$a + $b", "$s", cards(s, below, listOf(s + g, s + 10 * g), rng, g), how, beta)
     }
 
     private fun subBig(skill: MathSkill, a: Int, b: Int, rng: Rng): Item {
@@ -167,7 +170,7 @@ object MathFacts {
         val g = unit / 10
         val swapped = (a / (10 * g) - b / (10 * g)) * 10 * g + abs(a / g % 10 - b / g % 10) * g
         val above = listOfNotNull(if (a / g % 10 < b / g % 10) swapped else null, d + 10 * g, d + g)
-        return Item("${skill.id}:$a-$b", skill.id, "$a $M $b", "$d", cards(d, listOf(d - g, d - 10 * g), above, rng), how, beta)
+        return Item("${skill.id}:$a-$b", skill.id, "$a $M $b", "$d", cards(d, listOf(d - g, d - 10 * g), above, rng, g), how, beta)
     }
 
     private val tableEase = mapOf(2 to -1.0, 10 to -1.0, 5 to -0.7, 3 to -0.3, 4 to -0.2, 9 to 0.0, 6 to 0.3, 7 to 0.5, 8 to 0.5)
@@ -199,9 +202,9 @@ object MathFacts {
     /** A × fact of skill [skillId] (key `<skillId>:<a>x<b>`), with [how] as its "Uite cum". */
     internal fun mulItem(skillId: String, a: Int, b: Int, how: String, rng: Rng, intro: Boolean = false): Item {
         val p = a * b
-        // The neighbouring facts of the table, and the sum for "times" read as "plus".
-        val below = shuffled(listOf(a * (b - 1), (a - 1) * b), rng) + (a + b)
-        val above = shuffled(listOf(a * (b + 1), (a + 1) * b), rng)
+        // The neighbouring facts of the table, and the sum for "times" read as "plus"; then the facts one further.
+        val below = shuffled(listOf(a * (b - 1), (a - 1) * b), rng) + (a + b) + shuffled(listOf(a * (b - 2), (a - 1) * (b - 1)), rng)
+        val above = shuffled(listOf(a * (b + 1), (a + 1) * b), rng) + shuffled(listOf(a * (b + 2), (a + 1) * (b + 1)), rng)
         return Item("$skillId:${a}x$b", skillId, "$a $X $b", "$p", cards(p, below, above, rng), how, mulBeta(a, b), intro = intro)
     }
 
@@ -222,6 +225,9 @@ object MathFacts {
             if (q >= 1) "${q - 1} rest ${r + b}" else null,
             "$q rest ${if (r + 1 < b) r + 1 else r - 1}",
             "${q + 1} rest $r",
+            if (q >= 1) "${q - 1} rest $r" else null,
+            "$q rest ${if (r + 1 < b && r >= 1) r - 1 else r + b}",
+            "${q + 1} rest ${if (r + 1 < b) r + 1 else r - 1}",
         )
         return Item(
             "divrem:$a/$b", MathSkill.DIVREM.id, "$a : $b", ans, cardsOf(ans, wrong, rng),
@@ -302,19 +308,24 @@ object MathFacts {
      * of the three with equal odds: two errors from [below], one from each side, or two from [above]
      * (each list most common error first; one of the first three is taken).
      */
-    private fun cards(answer: Int, below: List<Int>, above: List<Int>, rng: Rng): List<String> {
-        val lo = below.filter { it in 0 until answer }.distinct()
-        val hi = (above.filter { it > answer } + (1..4).map { answer + it }).distinct()
-        val fromLo = minOf(rng.nextInt(3), lo.size)
-        val picks = some(lo, fromLo, rng) + some(hi, 2 - fromLo, rng)
+    /**
+     * [answer] and [CHOICES] − 1 wrong cards: the likely mistakes of [below] and [above] first, then neighbours on the
+     * numbers' own [grain] (tens for 340 + 280). How many fall below is drawn, so the right card takes any rank.
+     */
+    private fun cards(answer: Int, below: List<Int>, above: List<Int>, rng: Rng, grain: Int = 1): List<String> {
+        val wrong = CHOICES - 1
+        val lo = (below + (1..wrong).map { answer - it * grain }).filter { it in 0 until answer }.distinct()
+        val hi = (above.filter { it > answer } + (1..wrong).map { answer + it * grain }).distinct()
+        val fromLo = minOf(rng.nextInt(CHOICES), lo.size)
+        val picks = some(lo, fromLo, rng) + some(hi, wrong - fromLo, rng)
         return shuffled((picks + answer).map { "$it" }, rng)
     }
 
     private fun some(xs: List<Int>, n: Int, rng: Rng): List<Int> = shuffled(xs.take(maxOf(n, 3)), rng).take(n)
 
     private fun cardsOf(answer: String, wrong: List<String>, rng: Rng): List<String> {
-        val pool = wrong.filter { it != answer }.distinct().take(3).toMutableList()
-        while (pool.size > 2) pool.removeAt(rng.nextInt(pool.size))
+        val pool = wrong.filter { it != answer }.distinct().toMutableList()
+        while (pool.size > CHOICES - 1) pool.removeAt(rng.nextInt(pool.size))
         return shuffled(pool + answer, rng)
     }
 

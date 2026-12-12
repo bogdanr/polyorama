@@ -168,7 +168,7 @@ class LearnV2Test {
                 assertFalse(Regex("""\b([2-9]\d|\d+00) (nuci|timbre|creioane|mere|cărți|bile|cartonașe|nasturi|pești|lei)""").containsMatchIn(p.text + p.answer), "no de: ${p.text}")
                 assertFalse(p.text.contains("Câte pești") || p.text.contains("Câți nuci") || p.text.contains("mai multe pești"), p.text)
                 for (s in it.steps) {
-                    assertEquals(3, s.choices.toSet().size, "${it.key}: ${s.choices}")
+                    assertEquals(MathFacts.CHOICES, s.choices.toSet().size, "${it.key}: ${s.choices}")
                     assertTrue(s.answer in s.choices)
                     assertTrue(s.choices.all { c -> (c.toIntOrNull() ?: 0) > 0 }, "${it.key}: ${s.choices}")
                     // The worked line ends on the step's answer and its sum is right.

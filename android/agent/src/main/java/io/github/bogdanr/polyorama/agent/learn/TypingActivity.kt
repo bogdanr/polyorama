@@ -1002,7 +1002,7 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
             say(str(R.string.hack_intro_said), LearnVoice.LONG_WAIT_MS)
             val s = svc ?: return
             // The lesson's dark walls light again: this mission needs them (owner: "mega imersiv cu toți pereții").
-            LessonRoom.end(s)
+            LessonRoom.end(s, now = true)
             HackRoom.open(s, p.accent) { took -> post { if (stage === this) setup(took) } }
         }
 

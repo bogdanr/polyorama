@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-12
+- en: Lessons: maths answers come on five cards instead of three, and "Which method?" shows all four methods, so guessing rarely scores; the other walls stay dark when a lesson is reopened
+  ro: Lecții: la matematică răspunsurile au cinci cartonașe în loc de trei, iar „Care metodă?” arată toate cele patru metode, deci ghicitul rar nimerește; ceilalți pereți rămân stinși când lecția e redeschisă
 - en: Typing has a new game, Agent T (opens at 8 keys): Shadow has taken the room, and real commands (ls, cat, ping, ssh, a password) free its walls one by one; the other walls show Shadow's screen, the ping and ACCESS GRANTED.
   ro: Tastez are un joc nou, Agentul T (se deschide la 8 taste): Umbra a preluat camera, iar comenzi adevărate (ls, cat, ping, ssh, o parolă) îi eliberează pereții unul câte unul; ceilalți pereți arată ecranul Umbrei, ping-ul și ACCES PERMIS.
 - en: Typing shows how far the next key is (the keys being learnt fill up, and the line says which key needs more care or speed), games still closed are shown with the number of keys that opens them, a new key or game is celebrated, and the tune is as loud as the voice.

@@ -230,8 +230,8 @@ class LearnTest {
                     assertTrue(it.right("${l.target + l.near}") && !it.right("${l.target + l.near + 1}"))
                     continue
                 }
-                assertEquals(3, it.choices.size, it.key)
-                assertEquals(3, it.choices.toSet().size, it.key)
+                assertEquals(MathFacts.CHOICES, it.choices.size, it.key)
+                assertEquals(MathFacts.CHOICES, it.choices.toSet().size, it.key)
                 assertTrue(it.answer in it.choices, it.key)
                 assertTrue(it.right(it.answer) && it.choices.count { c -> it.right(c) } == 1, it.key)
                 assertEquals(value(it.prompt, it.answer), it.answer, it.key)
@@ -263,13 +263,13 @@ class LearnTest {
 
     @Test fun theRightCardIsNotGivenAwayByItsSize() {
         for (skill in listOf(MathSkill.ADD20, MathSkill.SUB10, MathSkill.MUL, MathSkill.ADDSUB100)) {
-            val ranks = IntArray(3)
-            // 0 and 1 can only be the smallest card (no negative cards): the rest must not tell.
-            for (seed in 0L until 30L) for (it in MathFacts.candidates(skill, Rng(seed), 40).filter { it.answer.toInt() >= 2 }) {
+            val ranks = IntArray(MathFacts.CHOICES)
+            // A small answer can only be among the smallest cards (no negative cards): the rest must not tell.
+            for (seed in 0L until 30L) for (it in MathFacts.candidates(skill, Rng(seed), 40).filter { it.answer.toInt() >= MathFacts.CHOICES - 1 }) {
                 ranks[it.choices.map(String::toInt).sorted().indexOf(it.answer.toInt())]++
             }
             val n = ranks.sum().toDouble()
-            assertTrue(ranks.all { it / n > 0.25 }, "${skill.id}: smallest/middle/largest ${ranks.toList()}")
+            assertTrue(ranks.all { it / n > 0.6 / MathFacts.CHOICES }, "${skill.id}: smallest to largest ${ranks.toList()}")
         }
     }
 
