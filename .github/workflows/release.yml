@@ -77,7 +77,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/dist"
           if [ "${GITHUB_REF#refs/tags/}" != "$GITHUB_REF" ]; then
             # The projector APK is the prod one on the bucket (the same bytes the walls install).
-            url=$(python3 -I -c 'import json,sys,urllib.request; m=json.load(urllib.request.urlopen("https://polyorama.vpn.cafe/updates/latest.json")); print("https://polyorama.vpn.cafe/"+m["channels"]["prod"]["apps"]["agent"]["path"])')
+            # curl, not urllib: Cloudflare answers Python's default User-Agent with 403 (v2026.12, 2026-12-12).
+            url=$(curl -fsSL "https://polyorama.vpn.cafe/updates/latest.json?t=$(date +%s)" | python3 -I -c 'import json,sys; m=json.load(sys.stdin); print("https://polyorama.vpn.cafe/"+m["channels"]["prod"]["apps"]["agent"]["path"])')
             curl -fsSL "$url" -o "$RUNNER_TEMP/dist/polyorama-projector-$name.apk"
             python3 -I tools/release/publish_update.py notes prod > /dev/null # (sanity: the manifest reads)
           fi
@@ -92,7 +93,7 @@ jobs:
       - name: Release notes (the prod channel's changelog lines)
         if: startsWith(github.ref, 'refs/tags/')
         run: |
-          python3 -I -c 'import json,urllib.request; m=json.load(urllib.request.urlopen("https://polyorama.vpn.cafe/updates/latest.json")); p=m["channels"]["prod"]; print("Polyorama "+p["versionName"]+"\n"); [print("- "+l) for l in p["notes"]["en"]]' > "$RUNNER_TEMP/notes.md"
+          curl -fsSL "https://polyorama.vpn.cafe/updates/latest.json?t=$(date +%s)" | python3 -I -c 'import json,sys; m=json.load(sys.stdin); p=m["channels"]["prod"]; print("Polyorama "+p["versionName"]+"\n"); [print("- "+l) for l in p["notes"]["en"]]' > "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md"
 
       - name: Publish release
