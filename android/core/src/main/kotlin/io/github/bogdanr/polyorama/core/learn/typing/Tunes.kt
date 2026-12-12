@@ -51,8 +51,8 @@ class Tune(
         private fun p(bass: String?, notes: String) = (bass?.let(::midi)) to parse(notes)
 
         const val PIANO = 256
-        private const val LEAD = 32          // Juno A51 Lead I
-        private const val PLUCK = 75         // Juno B24 Bright Pluck
+        private const val LEAD = 34          // Juno A53 Lead III (louder than Lead I at full velocity, measured)
+        private const val PLUCK = 70         // Juno B17 Perc. Pluck (6 dB over Bright Pluck, measured)
         private const val SYNTH_BASS = 36    // Juno A55 Synth Bass II
 
         val ODE = Tune("ode", "Oda bucuriei", "Beethoven", false, PIANO, -1, listOf(

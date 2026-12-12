@@ -3638,4 +3638,19 @@
     <string name="win_overlay_try">Arată 10 s</string>
     <string name="win_overlay_or">sau</string>
     <string name="win_overlay_walls">proiectoarele (niciunul = toate)</string>
+    <string name="typing_until_key">Până la tasta %1$s: %2$d din %3$d taste gata</string>
+    <string name="typing_all_open">Toate tastele sunt deschise!</string>
+    <string name="typing_need_careful">%1$s: mai atent</string>
+    <string name="typing_need_faster">%1$s: mai repede</string>
+    <string name="typing_need_practice">%1$s: mai exersează</string>
+    <string name="typing_said_careful">fii mai atent la %1$s</string>
+    <string name="typing_said_faster">apasă mai repede %1$s</string>
+    <string name="typing_said_practice">mai exersează %1$s</string>
+    <string name="typing_next_said">Ca să deschizi tasta %1$s, %2$s.</string>
+    <string name="typing_minutes_today">%1$d din %2$d min azi</string>
+    <string name="typing_locked_focus">%1$s · se deschide la %2$d taste (mai ai %3$d)</string>
+    <string name="typing_locked_said">%1$s se deschide la %2$d taste. Mai ai %3$d.</string>
+    <string name="typing_new_game">Joc nou: %1$s!</string>
+    <string name="typing_opened_big">Tastă nouă!</string>
+    <string name="typing_opened_big_said">Ai deschis tasta %1$s!</string>
 </resources>

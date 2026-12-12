@@ -237,3 +237,34 @@ class TypingTest {
         assertEquals(Release.RELEASED, Releases.decode(r.with(Pack.TYPING, Release.RELEASED).encode()).state(Pack.TYPING))
     }
 }
+
+class TypingProgressTest {
+    private fun run(st: TypingState, keys: Map<Char, io.github.bogdanr.polyorama.core.learn.typing.KeySum>, t: Long, targetMs: Long = 1000) =
+        st.apply(Typed(t, "kid", Game.FLY, "w", targetMs, 40, 1, 20_000, 8, 10, keys), 0)
+
+    @Test fun eachOpenKeySaysHowFarItIsAndWhatHoldsItBack() {
+        val st = TypingState()
+        // Before any run: the start keys, nothing done, the next key is S.
+        assertEquals(listOf('f', 'j', 'd', 'k'), st.progress().map { it.key })
+        assertTrue(st.progress().all { it.frac == 0f && it.need == io.github.bogdanr.polyorama.core.learn.typing.Need.PRACTICE })
+        assertEquals('s', st.nextKey)
+        // A child J 87 % right, all ~1.3 s against a 1.0 s goal.
+        val ks = io.github.bogdanr.polyorama.core.learn.typing.KeySum::class
+        run(st, mapOf('f' to io.github.bogdanr.polyorama.core.learn.typing.KeySum(50, 0, 1300, 49),
+            'j' to io.github.bogdanr.polyorama.core.learn.typing.KeySum(53, 8, 1400, 50),
+            'd' to io.github.bogdanr.polyorama.core.learn.typing.KeySum(50, 0, 700, 49),
+            'k' to io.github.bogdanr.polyorama.core.learn.typing.KeySum(50, 0, 1250, 49)), 1000)
+        val pr = st.progress().associateBy { it.key }
+        assertEquals(io.github.bogdanr.polyorama.core.learn.typing.Need.FASTER, pr.getValue('f').need)
+        assertEquals(1f, pr.getValue('d').frac)                              // owned
+        assertEquals(io.github.bogdanr.polyorama.core.learn.typing.Need.NONE, pr.getValue('d').need)
+        assertTrue(pr.getValue('j').frac < 1f)
+        assertTrue(pr.values.filter { it.key != 'd' }.all { it.frac in 0.5f..0.97f }, pr.toString())
+        // Closed games and the keys they open at.
+        assertEquals(listOf(Game.METEOR, Game.FREE, Game.STORY, Game.RACE), Ladder.closed(4))
+        assertEquals(listOf(Game.STORY, Game.RACE), Ladder.closed(8))
+        assertEquals(emptyList(), Ladder.closed(Ladder.STORY_AT))
+        assertEquals(8, Ladder.opensAt(Game.METEOR))
+        ks.hashCode()
+    }
+}

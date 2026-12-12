@@ -97,6 +97,17 @@ object Ladder {
     /** The letters open when [known] keys are. */
     fun letters(known: Int): Set<Char> = ORDER.take(known.coerceIn(0, ORDER.length)).toSet()
 
+    /** How many keys open [g] (the home shows a game still closed, dimmed, with this number). */
+    fun opensAt(g: Game): Int = when (g) {
+        Game.METEOR, Game.FREE -> METEOR_AT
+        Game.STORY, Game.RACE -> STORY_AT
+        else -> 0
+    }
+
+    /** The games still closed at [known] keys, in the order they open (the home shows them dimmed). */
+    fun closed(known: Int): List<Game> =
+        listOf(Game.METEOR, Game.FREE, Game.STORY, Game.RACE).filter { opensAt(it) > known.coerceAtLeast(START) }
+
     /** The games [known] keys open, in the order the home shows them. */
     fun games(known: Int): List<Game> = buildList {
         add(Game.FLY)
@@ -124,6 +135,16 @@ object Ladder {
         return max(START, n)
     }
 }
+
+/** What still holds a key back from being owned (the weakest of the three), [NONE] once owned. */
+enum class Need { PRACTICE, CAREFUL, FASTER, NONE }
+
+/**
+ * How far a key is towards owned, 0..1 ([frac]), and what holds it back ([need]): the weakest of presses (out of
+ * [Ladder.SEEN_MIN]), accuracy (50 % counts as nothing, [Ladder.ACC_MIN] as all) and speed (the goal over its time).
+ * The rule that opens keys is unchanged ([KeyStat.confident]); this only says how far each key has to go.
+ */
+data class KeyProgress(val key: Char, val frac: Float, val need: Need)
 
 /** A key's learning so far: everything counted, and moving averages of its accuracy and its time. */
 class KeyStat {
@@ -153,6 +174,17 @@ class KeyStat {
 
     /** Owned: pressed enough, right, and fast enough for [targetMs]. */
     fun confident(targetMs: Long): Boolean = hits >= Ladder.SEEN_MIN && acc >= Ladder.ACC_MIN && !ms.isNaN() && ms <= targetMs
+
+    /** How far towards owned, and what holds it back ([KeyProgress]). */
+    fun progress(c: Char, targetMs: Long): KeyProgress {
+        if (confident(targetMs)) return KeyProgress(c, 1f, Need.NONE)
+        val p = (hits.toFloat() / Ladder.SEEN_MIN).coerceIn(0f, 1f)
+        val a = if (acc.isNaN()) 0f else ((acc - 0.5) / (Ladder.ACC_MIN - 0.5)).toFloat().coerceIn(0f, 1f)
+        val s = if (ms.isNaN()) 0f else (targetMs / ms).toFloat().coerceIn(0f, 1f)
+        val (f, need) = listOf(p to Need.PRACTICE, a to Need.CAREFUL, s to Need.FASTER).minByOrNull { it.first }!!
+        // Not owned is never shown full (a rounding of 0.999 would look done).
+        return KeyProgress(c, f.coerceAtMost(0.97f), need)
+    }
 
     /** How much this key needs practice, 0 (owned) .. ~3 (slow and wrong): the texts lean towards the weak ones. */
     fun need(targetMs: Long): Double {
@@ -232,6 +264,13 @@ class TypingState {
         if (i < 0 || i >= open) return "new"
         return if (keys[k]?.confident(targetMs) == true) "owned" else "learning"
     }
+
+    /** The open keys and how far each is (the home's keyboard fills them; all full opens [nextKey]). */
+    fun progress(): List<KeyProgress> =
+        Ladder.ORDER.take(known.coerceAtLeast(Ladder.START)).map { c -> (keys[c] ?: KeyStat()).progress(c, targetMs) }
+
+    /** The key that opens next (null once every key is open). */
+    val nextKey: Char? get() = Ladder.ORDER.getOrNull(known.coerceAtLeast(Ladder.START))
 
     /** Has the newest key had its hands yet? */
     val handsOwed: Boolean get() = newKey != null && handsMs < newKeyMs

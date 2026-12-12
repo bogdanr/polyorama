@@ -32,7 +32,9 @@ import io.github.bogdanr.polyorama.core.learn.typing.Finger
 import io.github.bogdanr.polyorama.core.learn.typing.Game
 import io.github.bogdanr.polyorama.core.learn.typing.KeyMap
 import io.github.bogdanr.polyorama.core.learn.typing.Keyboard
+import io.github.bogdanr.polyorama.core.learn.typing.KeyProgress
 import io.github.bogdanr.polyorama.core.learn.typing.Ladder
+import io.github.bogdanr.polyorama.core.learn.typing.Need
 import io.github.bogdanr.polyorama.core.learn.typing.Tune
 import io.github.bogdanr.polyorama.core.learn.typing.TypeRun
 import io.github.bogdanr.polyorama.core.learn.typing.TypeTexts
@@ -171,6 +173,7 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
     fun pause() {
         active = false
         quiet()
+        learn?.voice?.gain = 1f
         endSession()
         LessonRoom.end(svc)
         sfx.stop()
@@ -183,6 +186,8 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
         if (!active) return null
         val s = AgentService.instance ?: return null
         svc = s
+        // The voice a little under the notes' level here (measured 2026-12-12: the notes were ~20 dB under it).
+        s.learn.voice.gain = VOICE_GAIN
         begin()
         return s
     }
@@ -473,7 +478,8 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
      * The keyboard at [left], [top], keys of [k] px: each key in its state ([state]: "new" faint, "learning" white,
      * "owned" the person's colour), [lit] filled in [accent] with the line from its finger's home key ([hands]).
      */
-    private fun board(c: Canvas, left: Float, top: Float, k: Float, accent: Int, state: (Char) -> String, lit: Char?, hands: Boolean, alpha: Float = 1f) {
+    private fun board(c: Canvas, left: Float, top: Float, k: Float, accent: Int, state: (Char) -> String, lit: Char?, hands: Boolean, alpha: Float = 1f,
+                      fill: ((Char) -> Float)? = null, next: Char? = null) {
         val gap = k * 0.1f
         val r = RectF()
         kit.small.textAlign = Paint.Align.CENTER
@@ -484,18 +490,34 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
             r.set(x + gap / 2, y + gap / 2, x + key.w * k - gap / 2, y + k - gap / 2)
             val st = state(key.ch)
             val isLit = litKey == key
+            val isNext = next != null && Keyboard.lower(next) == key.ch
             if (isLit) {
                 kit.fill.color = Design.withAlpha(accent, alpha)
                 c.drawRoundRect(r, 8f, 8f, kit.fill)
             } else {
-                kit.line.strokeWidth = 3f
-                kit.line.color = Design.withAlpha(when (st) { "owned" -> accent; "learning" -> Design.LIT; else -> Design.FAINT }, alpha)
+                // How far a key being learnt is: it fills from the bottom in the person's colour (full = owned).
+                val f = if (st == "learning" && key.ch != ' ') fill?.invoke(key.ch) ?: 0f else 0f
+                if (f > 0f) {
+                    c.save()
+                    c.clipRect(r.left, r.bottom - r.height() * f, r.right, r.bottom)
+                    kit.fill.color = Design.withAlpha(accent, 0.45f * alpha)
+                    c.drawRoundRect(r, 8f, 8f, kit.fill)
+                    c.restore()
+                }
+                kit.line.strokeWidth = if (isNext) Design.STROKE else 3f
+                kit.line.color = Design.withAlpha(when {
+                    isNext -> accent
+                    st == "owned" -> accent
+                    st == "learning" -> Design.LIT
+                    else -> Design.FAINT
+                }, alpha)
                 c.drawRoundRect(r, 8f, 8f, kit.line)
             }
             if (key.ch != ' ') {
                 kit.small.textSize = Design.BODY
                 kit.small.color = Design.withAlpha(when {
                     isLit -> Design.BLACK
+                    isNext -> accent
                     st == "owned" -> accent
                     st == "learning" -> Design.TEXT
                     else -> Design.DIM
@@ -569,6 +591,32 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
         }
     }
 
+    /** A padlock in lines (a closed game's card). */
+    private fun lock(c: Canvas, cx: Float, cy: Float, color: Int) {
+        kit.line.strokeWidth = Design.STROKE; kit.line.color = color
+        c.drawRoundRect(cx - 20f, cy - 6f, cx + 20f, cy + 24f, 5f, 5f, kit.line)
+        c.drawArc(cx - 13f, cy - 30f, cx + 13f, cy + 2f, 180f, 180f, false, kit.line)
+        c.drawLine(cx - 13f, cy - 14f, cx - 13f, cy - 6f, kit.line); c.drawLine(cx + 13f, cy - 14f, cx + 13f, cy - 6f, kit.line)
+    }
+
+    /** "Până la tasta S: 2 din 4 taste gata" (or every key open). */
+    private fun untilLine(st: TypingState, pr: List<KeyProgress>): String {
+        val n = st.nextKey ?: return str(R.string.typing_all_open)
+        return str(R.string.typing_until_key, n.uppercaseChar().toString(), pr.count { it.need == Need.NONE }, pr.size)
+    }
+
+    /** The keys that hold the next one back, weakest first: "D: mai atent · J: mai repede". */
+    private fun blockers(pr: List<KeyProgress>, max: Int = 3): String = pr.filter { it.need != Need.NONE }.sortedBy { it.frac }.take(max)
+        .joinToString("  ·  ") { str(when (it.need) { Need.CAREFUL -> R.string.typing_need_careful; Need.FASTER -> R.string.typing_need_faster; else -> R.string.typing_need_practice }, it.key.uppercaseChar().toString()) }
+
+    /** One sentence for the voice: what to do for the next key ("" when every key is open). */
+    private fun nextSaid(st: TypingState, pr: List<KeyProgress>): String {
+        val n = st.nextKey ?: return ""
+        val b = pr.filter { it.need != Need.NONE }.minByOrNull { it.frac } ?: return ""
+        val what = str(when (b.need) { Need.CAREFUL -> R.string.typing_said_careful; Need.FASTER -> R.string.typing_said_faster; else -> R.string.typing_said_practice }, b.key.uppercaseChar().toString())
+        return str(R.string.typing_next_said, n.uppercaseChar().toString(), what)
+    }
+
     /** No external alphabetic keyboard on this wall (the remote still chooses; typing needs one). */
     private var kbAt = 0L
     private var kbHere = true
@@ -591,15 +639,22 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
         override val name = "home"
         val accent = Design.accent(p.accent)
         val st = state(p)
-        val games = TypingCoach.suggest(st, p.guest)
+        val open = TypingCoach.suggest(st, p.guest)
+        /** The games still closed, shown dimmed with the number of keys that opens them (owner 2026-12-12). */
+        val closed = Ladder.closed(st.known)
+        val games = open + closed
         val capped = capped(p)
         var focus = 0
         val glow = Glow(games.size)
         var tune = sfx.tune
+        val progress = st.progress()
+        val until = untilLine(st, progress)
+        val holding = blockers(progress)
 
         override fun enter(now: Long) {
             if (capped) { say(str(R.string.learn_done_today)); return }
-            say(str(R.string.typing_pick))
+            val next = nextSaid(st, progress)
+            if (next.isNotEmpty() && st.runs > 0) { say(next); sayNext(str(R.string.typing_pick)) } else say(str(R.string.typing_pick))
         }
 
         override fun draw(c: Canvas, now: Long) {
@@ -616,20 +671,33 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
             c.drawText(after, x, 84f, kit.titleLeft)
             if (p.child && !p.preview) learn?.child(p.id)?.let { ch ->
                 kit.ring(c, Design.W - Design.SAFE - 26f, 66f, 26f, minutesToday().toFloat() / ch.dailyMin, accent)
+                // What the ring is: today's minutes against the day's.
+                kit.small.textAlign = Paint.Align.RIGHT; kit.small.textSize = Design.BODY; kit.small.color = Design.TEXT
+                c.drawText(str(R.string.typing_minutes_today, minutesToday(), ch.dailyMin), Design.W - Design.SAFE - 70f, 76f, kit.small)
             }
-            // The keyboard: every key a star of this person's.
+            // The keyboard: the keys being learnt fill up as they come; the next key to open is outlined.
             val k = HOME_KEY
-            board(c, (Design.W - boardWidth(k)) / 2, 116f, k, accent, { st.state(it) }, null, hands = false)
-            // Keys open, the best speed, the tune.
+            val fill = progress.associate { it.key to it.frac }
+            board(c, (Design.W - boardWidth(k)) / 2, 116f, k, accent, { st.state(it) }, null, hands = false, fill = { fill[it] ?: 0f }, next = st.nextKey)
+            // How far the next key is, and what holds it back; the tune.
             kit.small.textAlign = Paint.Align.LEFT
             kit.small.textSize = Design.BODY
             kit.small.color = Design.TEXT
-            val best = st.days.values.maxOfOrNull { it.bestCpm }?.roundToInt() ?: 0
-            val known = st.known.coerceAtLeast(Ladder.START)
-            val line = str(R.string.typing_keys_of, known, Ladder.ORDER.length) + if (best > 0) "  ·  " + str(R.string.typing_best, best) else ""
-            c.drawText(line, Design.SAFE, 432f, kit.small)
+            c.drawText(until, Design.SAFE, 420f, kit.small)
             kit.small.textAlign = Paint.Align.RIGHT
-            c.drawText("♪ ${tune.title} · ${tune.composer}", Design.W - Design.SAFE, 432f, kit.small)
+            c.drawText("♪ ${tune.title} · ${tune.composer}", Design.W - Design.SAFE, 420f, kit.small)
+            if (!keyboardHere()) {
+                kit.hint.color = Design.TEXT
+                c.drawText(str(R.string.typing_no_keyboard), Design.W / 2, 462f, kit.hint)
+            } else {
+                kit.small.textAlign = Paint.Align.LEFT; kit.small.color = accent
+                if (holding.isNotEmpty()) c.drawText(holding, Design.SAFE, 460f, kit.small)
+                if (now - lastTouch > 6000) {
+                    kit.hint.textAlign = Paint.Align.RIGHT; kit.hint.color = Design.DIM
+                    c.drawText(str(R.string.typing_home_hint), Design.W - Design.SAFE, 460f, kit.hint)
+                    kit.hint.textAlign = Paint.Align.CENTER
+                }
+            }
             kit.small.textAlign = Paint.Align.CENTER
             if (capped) {
                 kit.title.color = Design.TEXT
@@ -638,20 +706,30 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
                 return
             }
             val cx = xs(games.size, GAME_CARD + 34f)
+            val known = st.known.coerceAtLeast(Ladder.START)
             for ((i, g) in games.withIndex()) {
-                kit.card(c, cx[i], GAME_Y, accent, glow.v[i], "", size = GAME_CARD)
-                icon(c, g, cx[i], GAME_Y, glow.v[i])
+                if (i < open.size) {
+                    kit.card(c, cx[i], GAME_Y, accent, glow.v[i], "", size = GAME_CARD)
+                    icon(c, g, cx[i], GAME_Y, glow.v[i])
+                    // Never played yet: a dot in the person's colour ("nou").
+                    if (st.runs > 0 && st.played[g] == null && g != Game.HANDS) {
+                        kit.fill.color = accent
+                        c.drawCircle(cx[i] + GAME_CARD / 2 - 4f, GAME_Y - GAME_CARD / 2 + 4f, 11f, kit.fill)
+                    }
+                } else {
+                    // Closed: dimmed, a padlock and the keys that open it (the reason in white, design-system rule).
+                    kit.card(c, cx[i], GAME_Y, accent, 0f, "", size = GAME_CARD, dim = true)
+                    if (i == focus) { kit.line.strokeWidth = Design.STROKE; kit.line.color = Design.TEXT; c.drawRoundRect(cx[i] - GAME_CARD / 2, GAME_Y - GAME_CARD / 2, cx[i] + GAME_CARD / 2, GAME_Y + GAME_CARD / 2, Design.CARD_RADIUS, Design.CARD_RADIUS, kit.line) }
+                    lock(c, cx[i], GAME_Y - 14f, Design.DIM)
+                    kit.small.textAlign = Paint.Align.CENTER; kit.small.textSize = Design.BODY; kit.small.color = Design.TEXT
+                    c.drawText("${Ladder.opensAt(g)}", cx[i], GAME_Y + 46f, kit.small)
+                }
             }
+            val g = games[focus]
             kit.label.color = Design.TEXT
-            c.drawText(gameName(games[focus]), cx[focus], 656f, kit.label)
-            // One line above the cards: no keyboard here, else (after a while without a key) how to choose.
-            if (!keyboardHere()) {
-                kit.hint.color = Design.TEXT
-                c.drawText(str(R.string.typing_no_keyboard), Design.W / 2, 466f, kit.hint)
-            } else if (now - lastTouch > 6000) {
-                kit.hint.color = Design.DIM
-                c.drawText(str(R.string.typing_home_hint), Design.W / 2, 466f, kit.hint)
-            }
+            val name = if (focus < open.size) gameName(g)
+                else str(R.string.typing_locked_focus, gameName(g), Ladder.opensAt(g), Ladder.opensAt(g) - known)
+            kit.fitted(c, name, Design.W / 2, 656f, kit.label, WallKit.NAME, Design.W - 2 * Design.SAFE)
         }
 
         override fun step(dir: Int) {
@@ -668,10 +746,17 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
             repeat(1) { sfx.note() }
         }
 
-        override fun ok(now: Long) { if (!capped) play(games[focus]) }
+        override fun ok(now: Long) {
+            if (capped) return
+            if (focus < open.size) { play(games[focus]); return }
+            // A closed game: when it opens.
+            val g = games[focus]
+            sfx.slip()
+            say(str(R.string.typing_locked_said, gameName(g), Ladder.opensAt(g), Ladder.opensAt(g) - st.known.coerceAtLeast(Ladder.START)))
+        }
 
         /** Letters on the home: Enter's job is to start; a letter starts the focused game too (it is what they came for). */
-        override fun typed(ch: Char, now: Long) { if (!capped && ch != ' ') play(games[focus]) }
+        override fun typed(ch: Char, now: Long) { if (!capped && ch != ' ' && focus < open.size) play(games[focus]) }
 
         fun play(g: Game) {
             val s = state(p)
@@ -704,6 +789,8 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
         val st0 = state(p)
         /** When the round began (wall clock): a key opened since then is announced at its end. */
         val since = System.currentTimeMillis()
+
+        init { roundBefore = st0.progress(); knownBefore = st0.known.coerceAtLeast(Ladder.START) }
         var run = TypeRun(text, units, Ladder.letters(st0.known.coerceAtLeast(Ladder.START)), caseFree = !Ladder.shiftOn(st0.known))
         var slipAt = 0L
         var lastKey = stageAtNow()
@@ -821,6 +908,10 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
     }
 
     private fun stageAtNow() = SystemClock.elapsedRealtime()
+
+    /** The keys' progress and the keys open when the last round began: its end shows what the round did. */
+    private var roundBefore: List<KeyProgress> = emptyList()
+    private var knownBefore = 0
 
     /** The round's end: the points, the speed and accuracy, a key opened since [since] (wall clock) or a ghost beaten; then home. */
     private fun endRound(p: Learner, points: Int, units: Int, t: Typed?, since: Long, extra: String = "") {
@@ -1238,27 +1329,58 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
             else -> str(R.string.learn_points, points, units)
         }
         val speed = t?.takeIf { it.chars >= 5 }?.let { str(R.string.typing_speed, (it.cpm / 5).roundToInt(), (it.accuracy * 100).roundToInt()) }.orEmpty()
+        val after = state(p)
+        val progress = after.progress()
+        val before = roundBefore.associate { it.key to it.frac }
+        /** Games this round opened (a key can open one: 8 keys open Meteori). */
+        val newGames = Ladder.games(after.known.coerceAtLeast(Ladder.START)) - Ladder.games(knownBefore).toSet()
+        val until = untilLine(after, progress)
+        val holding = blockers(progress)
 
         override fun enter(now: Long) {
+            if (opened != null) {
+                // A new key: the moment of the round (owner 2026-12-12: "nu își dă seama când deblochează").
+                say(str(R.string.typing_opened_big_said, opened.uppercaseChar().toString()))
+                for (g in newGames) sayNext(str(R.string.typing_new_game, gameName(g)))
+                return
+            }
             say(title)
             if (extra.isNotEmpty()) sayNext(extra)
-            if (opened != null) sayNext(str(R.string.typing_opened_key_said))
+            nextSaid(after, progress).takeIf { it.isNotEmpty() }?.let(::sayNext)
         }
 
         override fun draw(c: Canvas, now: Long) {
             kit.name.color = accent
             c.drawText(p.name, Design.SAFE, 64f, kit.name)
-            kit.title.color = Design.TEXT
-            c.drawText(title, Design.W / 2, 200f, kit.title)
-            if (speed.isNotEmpty()) { kit.msg.color = Design.TEXT; c.drawText(speed, Design.W / 2, 270f, kit.msg) }
-            var y = 340f
-            if (extra.isNotEmpty()) { kit.msg.color = accent; kit.fitted(c, extra, Design.W / 2, y, kit.msg, Design.LABEL, Design.W - 2 * Design.SAFE); y += 60f }
+            val k = 44f
+            val left = (Design.W - boardWidth(k)) / 2
             if (opened != null) {
-                kit.msg.color = accent
-                c.drawText(str(R.string.typing_opened_key, opened.uppercaseChar().toString()), Design.W / 2, y, kit.msg)
-                val tt = WallKit.ease((now - stageAt) / 900f)
-                kit.fill.color = accent
-                c.drawCircle(Design.W / 2, y + 50f, 7f + 6f * (1 - tt), kit.fill)
+                // The new key, big, in the person's colour; the keyboard below with it lit.
+                val tt = WallKit.ease((now - stageAt) / 700f)
+                kit.title.color = Design.TEXT
+                c.drawText(str(R.string.typing_opened_big), Design.W / 2, 150f, kit.title)
+                kit.question.color = accent
+                kit.question.textSize = WallKit.QUESTION * (0.6f + 0.6f * tt)
+                c.drawText(opened.uppercaseChar().toString(), Design.W / 2, 300f, kit.question)
+                kit.question.textSize = WallKit.QUESTION
+                if (newGames.isNotEmpty()) {
+                    kit.msg.color = accent
+                    c.drawText(newGames.joinToString("  ·  ") { str(R.string.typing_new_game, gameName(it)) }, Design.W / 2, 372f, kit.msg)
+                }
+                board(c, left, 420f, k, accent, { after.state(it) }, opened, hands = false, fill = { 0f })
+            } else {
+                kit.title.color = Design.TEXT
+                c.drawText(title, Design.W / 2, 150f, kit.title)
+                var y = 210f
+                if (speed.isNotEmpty()) { kit.msg.color = Design.TEXT; c.drawText(speed, Design.W / 2, y, kit.msg); y += 50f }
+                if (extra.isNotEmpty()) { kit.msg.color = accent; kit.fitted(c, extra, Design.W / 2, y, kit.msg, Design.LABEL, Design.W - 2 * Design.SAFE) }
+                // What the round did: each key fills from where it was to where it is now.
+                val g = WallKit.ease((now - stageAt - 500) / 1200f)
+                val fill = progress.associate { p0 -> p0.key to ((before[p0.key] ?: 0f) + (p0.frac - (before[p0.key] ?: 0f)) * g) }
+                kit.small.textAlign = Paint.Align.CENTER; kit.small.textSize = Design.BODY; kit.small.color = Design.TEXT
+                c.drawText(until, Design.W / 2, 330f, kit.small)
+                if (holding.isNotEmpty()) { kit.small.color = accent; c.drawText(holding, Design.W / 2, 372f, kit.small) }
+                board(c, left, 420f, k, accent, { after.state(it) }, null, hands = false, fill = { fill[it] ?: 0f }, next = after.nextKey)
             }
             if (now - stageAt > END_MS && saying() <= now) go(Home(p))
         }
@@ -1274,6 +1396,8 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
         const val HOME_KEY = 52f
         const val HINT_KEY = 52f
         const val HINT_TOP = 400f
+        /** The voice under the notes in Tastez (notes measured ~-21 dBFS RMS at full velocity, the voice ~-15). */
+        const val VOICE_GAIN = 0.5f
         const val FLY_X = 360f
         const val METEOR_Y = 330f
         const val FLY_N = 20
@@ -1283,7 +1407,7 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
         const val FREE_MAX = 400
         const val HINT_MS = 3000L
         const val PAUSE_HINT_MS = 4000L
-        const val END_MS = 4500L
+        const val END_MS = 6000L
         const val ACTIVE_GAP_MS = 60_000L
         const val IDLE_EXIT_MS = 180_000L
 

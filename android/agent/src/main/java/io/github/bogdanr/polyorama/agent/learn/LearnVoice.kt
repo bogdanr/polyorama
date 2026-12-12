@@ -60,6 +60,8 @@ class LearnVoice(private val svc: AgentService) {
         private set
     @Volatile var spoken = 0
         private set
+    /** The voice's level, 0..1 (Tastez puts it under its notes: [TypingView]); 1 elsewhere. */
+    @Volatile var gain = 1f
 
     /** Elapsed-realtime ms when the line playing (or waited for) ends; 0 = quiet. */
     @Volatile var busyUntil = 0L
@@ -159,6 +161,7 @@ class LearnVoice(private val svc: AgentService) {
         }
         try {
             t.write(c.pcm, 0, c.pcm.size)
+            t.setVolume(gain.coerceIn(0f, 1f))
             if (ticket.get() != my) return
             track = t
             val start = SystemClock.elapsedRealtime()

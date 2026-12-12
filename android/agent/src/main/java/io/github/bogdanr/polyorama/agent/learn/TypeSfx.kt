@@ -6,8 +6,9 @@ import io.github.bogdanr.polyorama.synth.Synth
 
 /**
  * Tastez's sound (plan typing-v1): every right key plays the next note of the chosen [Tune] on AMY (the typing is
- * the tempo), a slip one soft low note (never a buzzer), the end of a round a chord. Its own synth slots (6 lead,
- * 7 bass; Învățăm's [LearnSfx] is on 4). Sound is a nicety: nothing here may stop the wall.
+ * the tempo; at full velocity: AMY's velocity curve is steep, and at 0.5 the notes were ~20 dB under the voice, owner
+ * 2026-12-12 "muzica e mai încet decât vocea"), a slip one soft low note (never a buzzer), the end of a round a chord.
+ * Its own synth slots (6 lead, 7 bass; Învățăm's [LearnSfx] is on 4). Sound is a nicety: nothing here may stop the wall.
  */
 class TypeSfx {
     private var held = false
@@ -57,23 +58,23 @@ class TypeSfx {
     fun note() {
         val i = at++
         val n = tune.note(i)
-        play("i${LEAD}n${n}l${if (tune.electro) 0.5 else 0.55}Z", if (tune.electro) 170 else 520)
+        play("i${LEAD}n${n}l1Z", if (tune.electro) 170 else 520)
         val b = tune.bassAt(i)
-        if (b > 0) play("i${BASS}n${b}l0.6Z", 420)
+        if (b > 0) play("i${BASS}n${b}l1Z", 420)
     }
 
     /** A slip: one soft low note, the tune waits. */
-    fun slip() = play("i${LEAD}n${tune.note(0) - 24}l0.22Z", 220)
+    fun slip() = play("i${LEAD}n${tune.note(0) - 24}l0.7Z", 220)
 
     /** A word or a letter caught: a high tick. */
-    fun tick() = play("i${LEAD}n${tune.note(at) + 12}l0.2Z", 90)
+    fun tick() = play("i${LEAD}n${tune.note(at) + 12}l0.7Z", 90)
 
     fun end() {
         val r = tune.note(0)
-        play("i${LEAD}n${r}l0.45Z", 900)
-        play("i${LEAD}n${r + 4}l0.45Z", 880, afterMs = 90)
-        play("i${LEAD}n${r + 7}l0.45Z", 860, afterMs = 180)
-        play("i${LEAD}n${r + 12}l0.5Z", 1000, afterMs = 270)
+        play("i${LEAD}n${r}l0.95Z", 900)
+        play("i${LEAD}n${r + 4}l0.95Z", 880, afterMs = 90)
+        play("i${LEAD}n${r + 7}l0.95Z", 860, afterMs = 180)
+        play("i${LEAD}n${r + 12}l1Z", 1000, afterMs = 270)
     }
 
     private fun play(wire: String, ms: Long, afterMs: Long = 0) {
