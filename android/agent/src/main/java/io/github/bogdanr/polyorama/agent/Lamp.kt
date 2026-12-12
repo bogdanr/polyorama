@@ -95,6 +95,13 @@ class Lamp(private val svc: AgentService) {
      */
     @Volatile private var videoDarkUntilMs = 0L
     @Volatile private var videoDarkFrom = -1
+    /** Why it is dark: "video" or "lesson" (a child's lesson on [videoDarkFrom], learn/LessonRoom). */
+    @Volatile private var videoDarkCause = "video"
+    /**
+     * A person lit this wall during a lesson's dark (Power, phone, web): the lesson's hold leaves it lit until the next
+     * lesson. Not kept across a restart, so a wall restarted mid-lesson goes dark again at the next hold (2026-12-11).
+     */
+    @Volatile private var lessonLitByPerson = false
     val videoDark: Boolean get() = SystemClock.elapsedRealtime() < videoDarkUntilMs
     /** The wall whose video keeps this one dark, or -1. */
     val videoDarkWall: Int get() = if (videoDark) videoDarkFrom else -1
@@ -153,11 +160,20 @@ class Lamp(private val svc: AgentService) {
         val lease = io.github.bogdanr.polyorama.core.lamp.VideoDark.LEASE_MS
         return when (what) {
             io.github.bogdanr.polyorama.core.lamp.VideoDark.Step.DARKEN -> {
-                videoDarkUntilMs = now + lease; videoDarkFrom = fromWall
+                videoDarkUntilMs = now + lease; videoDarkFrom = fromWall; videoDarkCause = cause
+                if (cause == "lesson") lessonLitByPerson = false
                 if (lit) off("$cause on wall ${fromWall + 1}", manual = false) else "already dark"
             }
-            io.github.bogdanr.polyorama.core.lamp.VideoDark.Step.HOLD ->
-                if (videoDark) { videoDarkUntilMs = now + lease; "held" } else "not dark for a video"
+            io.github.bogdanr.polyorama.core.lamp.VideoDark.Step.HOLD -> when {
+                videoDark -> { videoDarkUntilMs = now + lease; "held" }
+                // A lesson keeps the room dark even for a wall that came back lit (an install or a crash restarted it,
+                // 2026-12-11: five walls lit through a child's lesson); a person who lit it keeps it lit.
+                cause == "lesson" && !lessonLitByPerson -> {
+                    videoDarkUntilMs = now + lease; videoDarkFrom = fromWall; videoDarkCause = cause
+                    if (lit) off("lesson on wall ${fromWall + 1}", manual = false) else "already dark"
+                }
+                else -> "not dark for a video"
+            }
             io.github.bogdanr.polyorama.core.lamp.VideoDark.Step.WAKE -> if (videoDark) {
                 videoDarkUntilMs = 0
                 if (off) on("$cause on wall ${fromWall + 1} ended") else "already lit"
@@ -229,6 +245,13 @@ class Lamp(private val svc: AgentService) {
         val now = SystemClock.elapsedRealtime()
         // Any other light (a person on the phone or web, Power, a wake fanned out by a key on the
         // video's wall) ends a video's dark; heat relights for safety and keeps it.
+        // A child's lesson: another wall's wake (a key there wakes the room, RoomPower WAKE, or the older "wake" action)
+        // does not light this one; Power (the room's switch) and a person here (phone, web) do, and the lesson then leaves it lit (2026-12-11: p2 relit p6 and p8).
+        if (videoDark && videoDarkCause == "lesson" && (why.startsWith("by peer") || why.startsWith("key on wall"))) {
+            AgentLog.add("lamp: wake $why ignored, dark for the lesson on wall ${videoDarkFrom + 1}")
+            return "dark for the lesson on wall ${videoDarkFrom + 1}"
+        }
+        if (videoDark && videoDarkCause == "lesson" && why != "hot") lessonLitByPerson = true
         if (why != "hot") videoDarkUntilMs = 0
         // Presence and heat light the lamp by themselves: only the idle clock, not a person's input.
         if (why == "presence" || why == "hot") touchQuiet(why) else touch(why)
@@ -708,6 +731,7 @@ class Lamp(private val svc: AgentService) {
             "on" to lit, "off" to off, "standby" to !svc.power.interactive,
             "reason" to reason,
             "video_dark" to videoDark, "video_dark_from" to if (videoDark) videoDarkFrom else null,
+            "video_dark_for" to if (videoDark) videoDarkCause else null,
             "auto_off" to d?.reason, "auto_off_in_s" to d?.secondsLeft,
             "room" to room(now), "people" to LampPolicy.count(reports.values, now),
             "kinects" to reports.count { now - it.value.atMs <= LampPolicy.FRESH_MS },

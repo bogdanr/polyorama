@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-12
+- en: During a child's lesson the other walls stay dark: a wall that restarts goes dark again, and a key on another wall no longer lights them (Power still switches the whole room).
+  ro: Cât timp un copil are lecție, ceilalți pereți rămân stinși: un perete repornit se stinge din nou, iar o tastă pe alt perete nu-i mai aprinde (Power tot stinge sau aprinde toată camera).
 - en: Power on the remote turns the whole room off when any projector in it is lit (and the whole room on when all are dark); a projector no longer refuses to turn off because it is warm
   ro: Butonul Power de pe telecomandă stinge toată camera când oricare proiector din ea e aprins (și o aprinde toată când toate sunt stinse); un proiector nu mai refuză să se stingă pentru că e cald
 - en: While a projector in the room is on, the volume, arrows and OK only reach it; a dark projector lights up only for Home or Power. A key wakes only the projectors of its own room
