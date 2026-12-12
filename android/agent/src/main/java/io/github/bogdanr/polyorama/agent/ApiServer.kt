@@ -798,6 +798,12 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 // for=lesson: a child's lesson on that wall (learn/LessonRoom), the same dark as a video's
                 ok("ok" to true, "result" to svc.lamp.videoDark(what, q["from"]?.toIntOrNull() ?: -1, if (q["for"] == "lesson") "lesson" else "video"))
             }
+            // Power or a waking key on another wall of the room (Lamp.tellRoom): off | on | wake, cluster members only.
+            m == "POST" && p == "/api/lamp/room" -> {
+                if (!svc.security.isPeer(r)) return err("403 Forbidden", "cluster members only")
+                val w = io.github.bogdanr.polyorama.core.lamp.RoomPower.Word.of(q["do"]) ?: return bad("do=off|on|wake")
+                ok("ok" to true, "result" to svc.lamp.roomWord(w, q["from"]?.toIntOrNull() ?: -1))
+            }
             // Standby plan v3 1.2: no guard modes. The guard always runs while the agent runs.
             p == "/api/guard" -> err("410 Gone", GUARD_GONE)
             m == "POST" && p == "/api/admin/remove" -> ok("result" to svc.power.removeAdmin())
@@ -2022,8 +2028,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "open" -> {
                 if (!g.hasCamera()) return err("409 Conflict", "this wall has no Kinect")
                 if (io.github.bogdanr.polyorama.agent.launcher.FightActivity.current != null) return ok("ok" to true)
-                svc.catalog.openFight()
-                ok("ok" to true)
+                // through the catalogue: an uncalibrated Kinect calibrates first
+                val c = svc.catalog.start(io.github.bogdanr.polyorama.core.catalog.Catalog.FIGHT, who = "api")
+                ok("ok" to c.ok, "started" to c.started, "result" to c.error)
             }
             "close" -> {
                 val a = io.github.bogdanr.polyorama.agent.launcher.FightActivity.current
@@ -2052,8 +2059,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "open" -> {
                 if (!g.hasCamera()) return err("409 Conflict", "this wall has no Kinect")
                 if (io.github.bogdanr.polyorama.agent.launcher.PaintActivity.current != null) return ok("ok" to true)
-                svc.catalog.openPaint()
-                ok("ok" to true)
+                val c = svc.catalog.start(io.github.bogdanr.polyorama.core.catalog.Catalog.PAINT, who = "api")
+                ok("ok" to c.ok, "started" to c.started, "result" to c.error)
             }
             "close" -> {
                 val a = io.github.bogdanr.polyorama.agent.launcher.PaintActivity.current
@@ -2185,14 +2192,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val lamp = svc.lamp
         val exempt = svc.security.exempt(r)
         val now = SystemClock.elapsedRealtime()
-        // A manual lamp-off on a hot SoC would be undone by the thermal guard within milliseconds
-        // (the fan runs with the lamp): say why instead of flickering the picture.
-        if (state == "standby" && lamp.lit) lamp.tooHotToTurnOff()?.let {
-            AgentLog.add("api power standby from ${r.remote}: $it")
-            return Reply("409 Conflict", Json.of("ok" to false, "result" to it))
-        }
         val d = when (state) {
-            "standby" -> svc.powerPolicy.standby(now, lamp.lit, svc.lampProblem(), now - lamp.litSinceMs, exempt)
+            "standby" -> svc.powerPolicy.standby(now, lamp.lit, svc.lampProblem(), exempt)
             "wake" -> svc.powerPolicy.wake(now, lamp.lit, exempt)
             else -> return bad("state=standby|wake")
         }

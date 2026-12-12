@@ -290,6 +290,33 @@ class KinectFx(private val svc: AgentService) {
 
     // ---- calibration ----------------------------------------------------------------------------
 
+    /**
+     * Why an app that can't run without the Kinect should calibrate before it starts (owner 2026-12-12),
+     * or null: never calibrated, flagged off by a dot check ([stale]), or the wall check saw the Kinect
+     * or the picture move and the dot check hasn't run yet ([wantCheck]).
+     */
+    fun calibrationNeeded(): String? = when {
+        cal == null -> "not calibrated"
+        stale -> "the calibration is off"
+        wantCheck != null -> "the ${if (wantCheck == "keystone") "picture" else "Kinect"} moved"
+        else -> null
+    }
+
+    /** What starts once a calibration ends aligned ([calibrateThen]): its name and the start. */
+    @Volatile private var pending: Pair<String, () -> Unit>? = null
+
+    /**
+     * Calibrates, then runs [start] ([what]: for the log) once the result has been shown. The automatic
+     * calibration starts from the saved one, so a still-good one only takes its quick look. A failed or
+     * cancelled calibration drops it. null = calibrating, else why not.
+     */
+    fun calibrateThen(what: String, start: () -> Unit): String? {
+        if (!calibrating) startCalibration()?.let { return it }
+        pending = what to start
+        AgentLog.add("kinect calibration: $what starts after it")
+        return null
+    }
+
     /** Starts the automatic calibration on this wall; null = started, else why not. */
     fun startCalibration(wallOnly: Boolean = false): String? {
         if (!svc.kinect.enabled) return "the Kinect is disabled (kinect_enabled)"
@@ -541,6 +568,8 @@ class KinectFx(private val svc: AgentService) {
     }
 
     fun cancelCalibration() {
+        pending?.let { AgentLog.add("kinect calibration: cancelled, ${it.first} does not start") }
+        pending = null
         val a = auto ?: return
         if (a.finished) { auto = null; calibShownUntil = 0; onUpdate?.invoke() } else a.cancel()
     }
@@ -562,6 +591,18 @@ class KinectFx(private val svc: AgentService) {
             else -> 12000L
         }
         calibShownUntil = SystemClock.elapsedRealtime() + show
+        val aligned = r != null || a.outcome == AutoCal.Outcome.STILL_ALIGNED
+        // A calibration that ended aligned answers the move a wall check had seen.
+        if (aligned) wantCheck = null
+        val next = pending
+        pending = null
+        if (next != null) {
+            if (aligned) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                AgentLog.add("kinect calibration: done, starting ${next.first}")
+                runCatching { next.second() }.onFailure { AgentLog.add("kinect calibration: ${next.first} did not start: ${it.message}") }
+            }, show + 200)
+            else AgentLog.add("kinect calibration: not aligned, ${next.first} does not start")
+        }
         AgentLog.add("kinect calibration (automatic): ${a.outcome?.name?.lowercase()} " +
             // Only the number goes through format(): the note can hold '%' (p1 2026-10-19: crash after a good calibration).
             (if (r != null) "saved ${r.encode()} (${String.format(java.util.Locale.US, "%.1f", a.errorM * 100)} cm, ${a.note})" else a.error.orEmpty()))

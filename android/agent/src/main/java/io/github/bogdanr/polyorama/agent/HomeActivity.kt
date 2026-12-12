@@ -532,7 +532,7 @@ class HomeActivity : Activity(), Cluster.Listener {
             else -> {
                 if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) {
                     KeyLog.note(System.currentTimeMillis(), "lamp-off key ${e.keyCode}")
-                    AgentService.instance?.let { svc -> thread(name = "lamp-key") { svc.lamp.keyOn("remote key") } }
+                    AgentService.instance?.let { svc -> thread(name = "lamp-key") { svc.lamp.screenKey(e.keyCode) } }
                 }
                 return true
             }

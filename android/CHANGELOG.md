@@ -11,6 +11,14 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-12
+- en: Power on the remote turns the whole room off when any projector in it is lit (and the whole room on when all are dark); a projector no longer refuses to turn off because it is warm
+  ro: Butonul Power de pe telecomandă stinge toată camera când oricare proiector din ea e aprins (și o aprinde toată când toate sunt stinse); un proiector nu mai refuză să se stingă pentru că e cald
+- en: While a projector in the room is on, the volume, arrows and OK only reach it; a dark projector lights up only for Home or Power. A key wakes only the projectors of its own room
+  ro: Cât un proiector din cameră e aprins, volumul, săgețile și OK ajung doar la el; un proiector stins se aprinde doar la Home sau Power. O tastă trezește doar proiectoarele din camera ei
+- en: Home Assistant and scripts can turn a projector off right after turning it on (the 30 s wait is gone); only a loop of more than 6 switches in 2 minutes is refused
+  ro: Home Assistant și scripturile pot stinge un proiector imediat după ce l-au aprins (nu mai trebuie așteptat 30 s); se refuză doar o buclă de peste 6 comutări în 2 minute
+- en: Stick Fight, light painting, Embers and Skin calibrate the Kinect first when it was never calibrated, is off or has moved, then start by themselves (Pong needs no calibration)
+  ro: Stick Fight, pictura cu lumină, Embers și Skin calibrează întâi Kinect-ul când n-a fost calibrat niciodată, calibrarea e greșită sau s-a mișcat, apoi pornesc singure (Pong nu are nevoie de calibrare)
 - en: Automatic updates look for a new version each time the lamp is switched off, and download and install it only while the lamp is off, so nobody sees them.
   ro: Actualizările automate caută o versiune nouă de fiecare dată când se stinge lampa și o descarcă și o instalează doar cât lampa e stinsă, așa că nu le vede nimeni.
 - en: An app on a projector (YouTube, Plex) gives way like any scene: when you start a scene, a video or the light, press Stop or Home, that projector comes back to the room and the app's playback pauses. The phone and the web page now see which projector has an app in front, whoever opened it, and can close it; "Open the menu on this wall" works over an app too

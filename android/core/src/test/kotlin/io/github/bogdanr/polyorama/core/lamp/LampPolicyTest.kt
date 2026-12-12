@@ -318,25 +318,4 @@ class LampPolicyTest {
         // A person's manual hold wins.
         assertFalse(LampPolicy.surfaceDarkOff(10 * min, 0, 0, 11 * min))
     }
-
-    // ---- the Power key (plan power-key v1) ----------------------------------------------------
-
-    @Test fun powerToggles() {
-        assertEquals(LampPolicy.PowerPress.ON, LampPolicy.powerPress(interactive = true, off = true, nowMs = 10_000, litByKeyAtMs = -1))
-        assertEquals(LampPolicy.PowerPress.OFF, LampPolicy.powerPress(interactive = true, off = false, nowMs = 10_000, litByKeyAtMs = -1))
-    }
-
-    @Test fun powerAsleepIsLeftToTheFramework() {
-        assertEquals(LampPolicy.PowerPress.NONE, LampPolicy.powerPress(interactive = false, off = true, nowMs = 10_000, litByKeyAtMs = -1))
-        assertEquals(LampPolicy.PowerPress.NONE, LampPolicy.powerPress(interactive = false, off = false, nowMs = 10_000, litByKeyAtMs = -1))
-    }
-
-    @Test fun powerFrameThatJustLitTheLampDoesNotSwitchItOff() {
-        // The IR reader lit the lamp for this very frame 250 ms ago.
-        assertEquals(LampPolicy.PowerPress.NONE, LampPolicy.powerPress(true, false, 10_250, 10_000))
-        // A later press is a real "off".
-        assertEquals(LampPolicy.PowerPress.OFF, LampPolicy.powerPress(true, false, 10_000 + LampPolicy.POWER_SAME_PRESS_MS, 10_000))
-        // Still off (the IR reader lost the race): the press turns it on.
-        assertEquals(LampPolicy.PowerPress.ON, LampPolicy.powerPress(true, true, 10_250, 10_000))
-    }
 }

@@ -61,7 +61,7 @@ class LampOffActivity : Activity() {
         if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) {
             KeyLog.note(System.currentTimeMillis(), "lamp-off key ${e.keyCode}")
             val svc = AgentService.instance
-            if (svc == null) finish() else thread(name = "lamp-key") { svc.lamp.keyOn("remote key") }
+            if (svc == null) finish() else thread(name = "lamp-key") { svc.lamp.screenKey(e.keyCode) }
         }
         return true
     }

@@ -13,29 +13,30 @@ class ApiPolicyTest {
 
     @Test fun standbyRefusedOnlyWhenUnsafeForEveryone() {
         val p = PowerPolicy()
-        val d = p.standby(0, interactive = true, problem = "device admin not active: adb shell dpm set-active-admin x", awakeForMs = 600_000, exempt = true)
+        val d = p.standby(0, interactive = true, problem = "device admin not active: adb shell dpm set-active-admin x", exempt = true)
         assertFalse(d.ok); assertFalse(d.run)
         assertTrue(d.reason.contains("dpm set-active-admin"), "the refusal names the fix")
         // Already asleep: harmless no-op whatever the problem.
-        assertTrue(p.standby(0, false, "no admin", 0, false).ok)
-        assertTrue(p.standby(0, true, null, 600_000, exempt = true).run)
+        assertTrue(p.standby(0, false, "no admin", false).ok)
+        assertTrue(p.standby(0, true, null, exempt = true).run)
     }
 
-    @Test fun standbyMinimumOnTimeForExternalCallers() {
-        val p = PowerPolicy() // default: 30 s
-        assertFalse(p.standby(0, true, null, 10_000, exempt = false).ok)
-        assertTrue(p.standby(0, true, null, 10_000, exempt = true).run) // remote key via a peer
-        assertTrue(p.standby(0, true, null, 30_000, exempt = false).run)
-        assertTrue(p.standby(0, true, null, -1, exempt = false).run) // wake time unknown
-    }
-
-    @Test fun chatteringPirCannotCycleTheLamp() {
-        val p = PowerPolicy() // default: 30 s
+    @Test fun noMinimumOnTime() {
+        // Owner 2026-12-12: an off right after a wake is fine (it was refused for 30 s).
+        val p = PowerPolicy()
         assertTrue(p.wake(0, interactive = false, exempt = false).run)
-        assertTrue(p.wake(5_000, interactive = true, exempt = false).ok) // awake: no-op
-        assertFalse(p.wake(20_000, interactive = false, exempt = false).ok)
-        assertTrue(p.wake(20_000, interactive = false, exempt = true).run)
-        assertTrue(p.wake(51_000, interactive = false, exempt = false).run)
+        assertTrue(p.standby(1_000, true, null, exempt = false).run)
+        assertTrue(p.wake(2_000, interactive = false, exempt = false).run)
+    }
+
+    @Test fun loopingAutomationCannotCycleTheLamp() {
+        val p = PowerPolicy() // 6 switches in 2 min
+        for (i in 0 until 6) assertTrue(p.standby(i * 1_000L, true, null, exempt = false).run, "switch $i")
+        val r = p.wake(6_000, interactive = false, exempt = false)
+        assertFalse(r.ok); assertTrue(r.reason.contains("loop"))
+        assertTrue(p.wake(6_000, interactive = true, exempt = false).ok) // awake: no-op
+        assertTrue(p.wake(6_000, interactive = false, exempt = true).run) // a key through a peer
+        assertTrue(p.wake(120_000, interactive = false, exempt = false).run) // the first switch aged out
     }
 
     // --- Credentials -----------------------------------------------------------------------

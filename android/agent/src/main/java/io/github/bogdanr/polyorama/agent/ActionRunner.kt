@@ -180,13 +180,16 @@ class ActionRunner(private val svc: AgentService) {
         val lamp = svc.lamp
         val now = SystemClock.elapsedRealtime()
         val d = if (id == Actions.STANDBY) {
-            svc.powerPolicy.standby(now, lamp.lit, svc.lampProblem(), now - lamp.litSinceMs, exempt)
+            svc.powerPolicy.standby(now, lamp.lit, svc.lampProblem(), exempt)
         } else {
             svc.powerPolicy.wake(now, lamp.lit, exempt)
         }
         if (!d.ok) return Result(false, d.reason, conflict = true)
         if (!d.run) return Result(true, d.reason)
-        return Result(true, if (id == Actions.STANDBY) lamp.off("by $who", manual = true) else lamp.on("by $who"))
+        if (id != Actions.STANDBY) return Result(true, lamp.on("by $who"))
+        // A wall that stayed lit says so: "Standby all" names it instead of counting it as done.
+        val r = lamp.off("by $who", manual = true)
+        return Result(lamp.off || !svc.power.interactive, r)
     }
 
     private fun launcher(d: ActionDef, v: Map<String, String>): Result {

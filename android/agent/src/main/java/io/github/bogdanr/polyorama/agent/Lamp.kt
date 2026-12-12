@@ -6,6 +6,7 @@ import android.media.session.PlaybackState
 import android.os.SystemClock
 import io.github.bogdanr.polyorama.agent.journey.MediaListener
 import io.github.bogdanr.polyorama.core.lamp.LampPolicy
+import io.github.bogdanr.polyorama.core.lamp.RoomPower
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -37,7 +38,7 @@ class Lamp(private val svc: AgentService) {
         /** Kinect units send their presence at least this often (freshness is [LampPolicy.FRESH_MS]). */
         const val PRESENCE_EVERY_MS = 3000L
         /**
-         * A manual lamp-off is refused from here (the fan runs with the lamp). Bench p2 2026-10-18:
+         * A lamp-off from here is logged with its heat (the fan runs with the lamp). Bench p2 2026-10-18:
          * 66 -> 76-77 °C plateau in 10 min off (CPU 6 %). Hot in the dark: [LampPolicy.HotDark].
          */
         private const val HOT_MC = 80_000
@@ -56,11 +57,7 @@ class Lamp(private val svc: AgentService) {
     /** Lit: Android awake and no lamp-off. */
     val lit: Boolean get() = svc.power.interactive && !off
 
-    /**
-     * When the lamp came on. An agent restart doesn't relight anything, so assume the lamp has been
-     * on for a while: otherwise the 30 s "just woke" rule refuses the first manual off after every
-     * install (and the phone reads it as "turn off doesn't work").
-     */
+    /** When the lamp came on. An agent restart doesn't relight anything: assume it has been on for a while. */
     @Volatile var litSinceMs = SystemClock.elapsedRealtime() - 60_000; private set
     @Volatile var offSinceMs = -1L; private set
     @Volatile var lastActivityMs = SystemClock.elapsedRealtime(); private set
@@ -112,7 +109,7 @@ class Lamp(private val svc: AgentService) {
     private val hot = LampPolicy.HotDark(relight = !Sys.FAN_ALONE)
     private val fanCool = LampPolicy.FanCool()
 
-    private val irKeys = IrKeys(::remoteKey)
+    private val irKeys = IrKeys(::irKey)
     /** The Power key as the lamp switch (plan power-key v1). */
     private val powerKey = PowerKey(svc, ::powerPress)
     /** When a remote key last turned the lamp on (-1 = never): the same Power frame must not turn it off again. */
@@ -171,16 +168,6 @@ class Lamp(private val svc: AgentService) {
 
     // ---- the switch -------------------------------------------------------------------------------
 
-    /**
-     * Why a lamp-off is unsafe right now, or null. The fan runs with the lamp, so a SoC already at
-     * [HOT_MC] would be relit by the guard within milliseconds: refuse up front and say why,
-     * instead of flickering the picture and leaving the caller thinking nothing happened.
-     */
-    fun tooHotToTurnOff(): String? {
-        val mc = Sys.milliC(Sys.T_CPU)
-        if (Sys.FAN_ALONE || mc < HOT_MC) return null // H726: the fan cools without the lamp
-        return "refused: SoC ${mc / 1000} °C — the fan runs with the lamp, too hot to turn off"
-    }
 
     /** Lamp off, Android stays awake. [manual]: a person asked (presence can't undo it for 2 min). */
     @Synchronized
@@ -191,7 +178,10 @@ class Lamp(private val svc: AgentService) {
             if (manual) { manualUntilMs = SystemClock.elapsedRealtime() + LampPolicy.MANUAL_HOLD_MS; surfaceOff = false }
             return "already off"
         }
-        if (manual) tooHotToTurnOff()?.let { return note(it) }
+        // Hot is no reason to stay lit (owner 2026-12-12; a refusal above 80 °C left walls on after Power):
+        // with the fan stopped the dark-heat rule ([LampPolicy.HotDark]) relights only after a minute at 90 °C.
+        val mc = Sys.milliC(Sys.T_CPU)
+        if (!Sys.FAN_ALONE && mc >= HOT_MC) AgentLog.add("lamp off at SoC ${mc / 1000} °C: the fan stops; relit only after a minute at ${LampPolicy.HotDark.RELIGHT_MC / 1000} °C")
         val t0 = SystemClock.elapsedRealtime()
         if (!svc.guard.turnLampOff(why)) return offFailed(manual, "refused: ${svc.guard.lastEvent}")
         var bl = Sys.read(Sys.BL)
@@ -293,28 +283,107 @@ class Lamp(private val svc: AgentService) {
         // key would light it for nothing (CF4). Leaving the scene relights it ([surfaceDark]).
         if (surfaceOff && surfaceDarkSinceMs >= 0) { touch(source); return }
         on(source)
-        if (source != "power key") litByKeyAtMs = SystemClock.elapsedRealtime()
-        thread(name = "lamp-key-all") {
-            val (r, _) = io.github.bogdanr.polyorama.core.actions.Actions.resolve(io.github.bogdanr.polyorama.core.actions.Actions.WAKE, emptyMap())
-            if (r != null) svc.actions.runAll(r, exempt = true, who = "key", self = false)
-        }
+        val power = source == "power key"
+        if (!power) litByKeyAtMs = SystemClock.elapsedRealtime()
+        // The room comes on (only the room: a key in one room must not light another).
+        tellRoom(if (power) RoomPower.Word.ON else RoomPower.Word.WAKE)
     }
 
     /**
-     * A short Power press ([PowerKey]): the lamp toggles, Android stays awake. "On" is a key like any
-     * other (the room comes on); "off" is this wall only, and a manual off (presence waits 2 min).
+     * A short Power press ([PowerKey]): one decision for the room ([RoomPower.press]): any wall of the
+     * room lit -> the room goes off, all dark -> the room comes on. Android stays awake. The off is a
+     * manual off (presence waits 2 min).
      */
     @Synchronized
     fun powerPress() {
-        when (LampPolicy.powerPress(svc.power.interactive, off, SystemClock.elapsedRealtime(), litByKeyAtMs)) {
-            LampPolicy.PowerPress.ON -> keyOn("power key")
-            LampPolicy.PowerPress.OFF -> AgentLog.add("lamp: Power -> ${off("power key", manual = true)}")
+        val now = SystemClock.elapsedRealtime()
+        val others = othersLit()
+        when (RoomPower.press(svc.power.interactive, lit, others, now, roomToldAtMs, litByKeyAtMs)) {
+            LampPolicy.PowerPress.ON -> { decided(RoomPower.Word.ON, now); keyOn("power key") }
+            LampPolicy.PowerPress.OFF -> {
+                decided(RoomPower.Word.OFF, now)
+                tellRoom(RoomPower.Word.OFF)
+                AgentLog.add("lamp: Power, room off (this wall ${if (lit) "lit" else "dark"}, another lit: $others) -> ${off("power key", manual = true)}")
+            }
             LampPolicy.PowerPress.NONE -> touch("power key")
         }
     }
 
-    /** A decoded remote key ([IrKeys]): lamp on if it is off, otherwise it holds the lamp. */
-    fun remoteKey() { if (off) keyOn("remote key") else touch("remote key") }
+    /** This wall's decision for a Power press: a peer's reading of the same press within [RoomPower.SAME_PRESS_MS] follows it. */
+    private fun decided(w: RoomPower.Word, now: Long) { pressWord = w; pressWordAtMs = now; roomToldAtMs = now }
+    @Volatile private var pressWord: RoomPower.Word? = null
+    @Volatile private var pressWordAtMs = -1L
+    /** When a Power word for the room was last decided here or heard from a wall (-1 = never). */
+    @Volatile private var roomToldAtMs = -1L
+    private var roomKeyLogged = 0L
+
+    /**
+     * A word from another wall of the room (`POST /api/lamp/room`): Power off / on, or a key that lit a
+     * dark room. Ignored when this wall decided the other way for the same press ([RoomPower.follow]).
+     */
+    @Synchronized
+    fun roomWord(w: RoomPower.Word, fromWall: Int): String {
+        val now = SystemClock.elapsedRealtime()
+        if (!RoomPower.follow(w, now, pressWord, pressWordAtMs))
+            return note("lamp: ${w.word} from wall ${fromWall + 1} ignored, this wall decided ${pressWord?.word} for the same press")
+        if (w != RoomPower.Word.WAKE) { pressWord = w; pressWordAtMs = now; roomToldAtMs = now }
+        val by = if (w == RoomPower.Word.WAKE) "key on wall ${fromWall + 1}" else "power key on wall ${fromWall + 1}"
+        return when (w) {
+            RoomPower.Word.OFF -> off(by, manual = true)
+            RoomPower.Word.ON, RoomPower.Word.WAKE -> if (lit) { touch(by); "already on" } else on(by)
+        }
+    }
+
+    /** The other members of this wall's room. */
+    private fun roomPeers() = runCatching {
+        val room = svc.room.myRoom()
+        svc.store.members().filter { it.room == room && it.unitId != svc.store.unitId }
+    }.getOrElse { emptyList() }
+
+    /** Another wall of the room is lit (from its last `lamp` event). */
+    fun othersLit(): Boolean = roomPeers().any { m ->
+        svc.memberView.connected(m.unitId) &&
+            svc.memberView.state(m.unitId)["lamp"]?.let { runCatching { org.json.JSONObject(it).optBoolean("on") }.getOrNull() } == true
+    }
+
+    /** Tells every other wall of the room [w], all at once (one that doesn't answer doesn't hold the rest up). */
+    private fun tellRoom(w: RoomPower.Word) {
+        val me = svc.cluster.prefs.wall
+        val addrs = roomPeers().mapNotNull { m -> svc.store.addrOf(m.unitId)?.let { m.wall to it } }
+        for ((wall, addr) in addrs) thread(name = "lamp-room-${wall + 1}", isDaemon = true) {
+            val r = io.github.bogdanr.polyorama.agent.launcher.Peers.call(addr, "POST", "/api/lamp/room?do=${w.word}&from=$me", 4000)
+            if (r.startsWith("error") || !r.contains("\"ok\":true")) AgentLog.add("lamp: room ${w.word} -> wall ${wall + 1}: ${r.take(120)}")
+        }
+    }
+
+    /** A key from the IR decoder ([IrKeys]). Power is [PowerKey]'s where it reads the key itself. */
+    private fun irKey(device: String, code: Int) {
+        val k = RoomPower.key(device, code)
+        if (k == RoomPower.Key.POWER && powerKey.active) return
+        remoteKey(k)
+    }
+
+    /** A key that reached the black screen or the dark launcher (an Android key code). */
+    fun screenKey(keyCode: Int) {
+        val k = RoomPower.androidKey(keyCode)
+        if (k == RoomPower.Key.POWER && powerKey.active) return
+        remoteKey(k)
+    }
+
+    /**
+     * A remote key: lamp on if it is off, otherwise it holds the lamp. While another wall of the room
+     * is lit only Home and Power light this one ([RoomPower.keyLights]): the volume and the arrows are
+     * that wall's (YouTube). [key] HOME by default: the pad's PS button is meant to wake.
+     */
+    fun remoteKey(key: RoomPower.Key = RoomPower.Key.HOME) {
+        if (!off) { touch("remote key"); return }
+        if (!RoomPower.keyLights(key, othersLit())) {
+            val now = SystemClock.elapsedRealtime()
+            if (now - roomKeyLogged > 60_000) { roomKeyLogged = now; AgentLog.add("lamp: remote key ignored, another wall of the room is lit (Home lights this one)") }
+            return
+        }
+        keyOn("remote key")
+    }
 
     /** A sign of a person (key, command): the auto-off and the cap count from now. */
     fun touch(why: String) {
@@ -623,8 +692,7 @@ class Lamp(private val svc: AgentService) {
         if (at > now) return // rebooted since: the lamp's session started again with the boot
         lastActivityMs = minOf(activity, now)
         lastHumanMs = minOf(human, now)
-        // Still lit since before the restart: the cap keeps counting from that lamp-on (but the 30 s
-        // "just woke" rule still sees at least a minute, as at every start).
+        // Still lit since before the restart: the cap keeps counting from that lamp-on.
         if (lit) litSinceMs = minOf(litSince, litSinceMs)
         capOff = cap == 1L && off
         lastActivity = "before restart"

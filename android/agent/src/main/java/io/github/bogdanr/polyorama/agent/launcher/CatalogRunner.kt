@@ -7,6 +7,7 @@ import io.github.bogdanr.polyorama.agent.HomeActivity
 import io.github.bogdanr.polyorama.agent.scene.ScenePrefs
 import io.github.bogdanr.polyorama.core.adult.AdultLabels
 import io.github.bogdanr.polyorama.core.catalog.Catalog
+import io.github.bogdanr.polyorama.core.catalog.Need
 import io.github.bogdanr.polyorama.core.remote.Overlay
 import io.github.bogdanr.polyorama.core.scene.Scenes
 import java.util.Random
@@ -32,6 +33,9 @@ class CatalogRunner(private val svc: AgentService) {
          * for an app opened here, and kept true by [io.github.bogdanr.polyorama.agent.apps.AppFronts]
          * for any app, whoever opened it (a tile, the phone); empty again when a screen of ours is in front.
          */
+        /** [Result.started] when the Kinect calibrates first and the item starts after it. */
+        const val CALIBRATE = "calibrate"
+
         @Volatile var lastApp: String = ""
         @Volatile var lastAppLabel: String = ""
 
@@ -45,7 +49,27 @@ class CatalogRunner(private val svc: AgentService) {
      * [quiet] is the phone's way in: the room changes and the target wall stays put. Both ways
      * close a menu left open, which would hide what was just started.
      */
-    fun start(id: String, settings: Map<String, String> = emptyMap(), who: String = "api", quiet: Boolean = true): Result {
+    fun start(id: String, settings: Map<String, String> = emptyMap(), who: String = "api", quiet: Boolean = true): Result =
+        calibrateFirst(id, settings, who, quiet) ?: run(id, settings, who, quiet)
+
+    /**
+     * An item that can't run without the Kinect ([Need.REQUIRED]) on the wall with the camera, while its
+     * calibration is missing, off or in doubt ([io.github.bogdanr.polyorama.agent.kinect.KinectFx.calibrationNeeded]):
+     * the calibration runs first and the item starts after it (owner 2026-12-12). Not Pong: it measures
+     * the floor from the mount height and uses no calibration. Null = start now.
+     */
+    private fun calibrateFirst(id: String, settings: Map<String, String>, who: String, quiet: Boolean): Result? {
+        if (id == Catalog.PONG || Catalog.face(id)?.kinect != Need.REQUIRED) return null
+        if (!runCatching { svc.cluster.kinectSource() }.getOrDefault(false)) return null
+        val fx = svc.kinectFx
+        val why = fx.calibrationNeeded() ?: return null
+        val err = fx.calibrateThen(id) { run(id, settings, "$who after calibrating", quiet) }
+        if (err != null) return Result(false, "$id needs the Kinect calibrated ($why), and it can't start: $err")
+        AgentLog.add("catalog: $id by $who waits for the Kinect calibration ($why)")
+        return Result(true, started = CALIBRATE)
+    }
+
+    private fun run(id: String, settings: Map<String, String>, who: String, quiet: Boolean): Result {
         if (id != Catalog.INSTRUMENT) svc.instrumentIfBuilt?.closeRoom()
         return when (id) {
         Catalog.AMBIENT -> {
