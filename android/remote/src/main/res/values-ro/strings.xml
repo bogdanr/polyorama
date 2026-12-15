@@ -360,6 +360,14 @@
     <string name="lib_options_for">Opțiuni pentru %1$s</string>
     <string name="lib_play_on_walls">Pornește pe pereți</string>
     <string name="lib_show_on_walls">Arată pe pereți</string>
+    <string name="lib_paintings">Picturi</string>
+    <string name="lib_paintings_hint">Salvate la peretele cu Kinect. Șterge-le pe cele salvate din greșeală: mai stau 7 zile pe acel perete, apoi dispar.</string>
+    <string name="lib_paintings_none">Nicio pictură salvată încă.</string>
+    <string name="lib_painting_delete">Ștergi pictura din %1$s?</string>
+    <string name="lib_painting_deleted">Pictură ștearsă</string>
+    <string name="lib_painting_not_deleted">N-am putut-o șterge: %1$s</string>
+    <string name="lib_cancel">Renunță</string>
+    <string name="lib_delete">Șterge</string>
     <string name="lib_play_on_phone">Cântă pe acest telefon</string>
     <string name="lib_open_on">Deschide pe %1$s</string>
     <string name="lib_other_walls">Sau deschide-l pe</string>

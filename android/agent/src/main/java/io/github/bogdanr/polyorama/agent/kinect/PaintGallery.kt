@@ -127,11 +127,78 @@ class PaintGallery(private val svc: AgentService) {
         }
     }
 
+    /**
+     * Every wall's list of the saved paintings, newest first, from the collection every wall has
+     * (PK7, owner 2026-12-12: delete the ones saved by accident, from the phone and the web app):
+     * the unit that keeps each one, its file, title and year, and where its picture is.
+     */
+    fun list(): List<Json.Obj> {
+        val pack = svc.art.get(ID) ?: return emptyList()
+        return pack.items.mapNotNull { it ->
+            val rest = it.url.removePrefix("http://$HOST/").takeIf { r -> r != it.url } ?: return@mapNotNull null
+            val unit = rest.substringBefore('/'); val name = rest.substringAfter('/')
+            if (!name.matches(FILE)) return@mapNotNull null
+            Json.obj("unit" to unit, "file" to name, "title" to (it.title["en"] ?: it.title.values.firstOrNull() ?: name),
+                "title_ro" to it.title["ro"], "year" to it.year, "image" to "/api/u/$unit/api/games/paint/art/$name")
+        }
+    }
+
+    /**
+     * Deletes the painting [name] here (PK7): its PNG and record go to `files/[TRASH]` for
+     * [TRASH_DAYS] days ([restore] brings it back), and the collection is published again without
+     * it on every wall; the last one gone takes the collection with it. False = no such painting.
+     */
+    @Synchronized
+    fun delete(name: String): Boolean {
+        val png = file(name) ?: return false
+        val trash = File(svc.filesDir, TRASH).apply { mkdirs() }
+        val to = File(trash, png.name)
+        if (!png.renameTo(to)) return false
+        to.setLastModified(System.currentTimeMillis())
+        File(dir, png.nameWithoutExtension + ".json").takeIf { it.isFile }?.renameTo(File(trash, png.nameWithoutExtension + ".json"))
+        prune(trash)
+        AgentLog.add("paint: deleted $name (kept $TRASH_DAYS days in $TRASH)")
+        republish()
+        return true
+    }
+
+    /** A deleted painting back in the collection (PK7); false = not in the trash. */
+    @Synchronized
+    fun restore(name: String): Boolean {
+        if (!name.matches(FILE)) return false
+        val trash = File(svc.filesDir, TRASH)
+        val png = File(trash, name).takeIf { it.isFile } ?: return false
+        dir.mkdirs()
+        if (!png.renameTo(File(dir, name))) return false
+        File(trash, png.nameWithoutExtension + ".json").takeIf { it.isFile }?.renameTo(File(dir, png.nameWithoutExtension + ".json"))
+        AgentLog.add("paint: restored $name")
+        republish()
+        return true
+    }
+
+    /** The deleted paintings still kept, newest deletion first. */
+    fun trashed(): List<String> = File(svc.filesDir, TRASH).listFiles { f -> f.isFile && f.name.matches(FILE) }.orEmpty()
+        .sortedByDescending { it.lastModified() }.map { it.name }
+
+    private fun republish() {
+        val left = dir.listFiles { f -> f.isFile && f.name.matches(FILE) }.orEmpty()
+        if (left.isEmpty()) { if (svc.art.get(ID) != null) svc.art.delete(ID); AgentLog.add("paint: gallery removed (no paintings left)") }
+        else publish()
+    }
+
+    private fun prune(trash: File) {
+        val old = System.currentTimeMillis() - TRASH_DAYS * 86_400_000L
+        trash.listFiles().orEmpty().filter { it.isFile && it.lastModified() < old }.forEach { it.delete() }
+    }
+
     /** The painting [name] here, or null (a name from outside is checked). */
     fun file(name: String): File? = name.takeIf { it.matches(FILE) }?.let { File(dir, it) }?.takeIf { it.isFile }
 
     companion object {
         const val ID = "light-paintings"
+        /** Deleted paintings wait here this long (a child's painting can't be made again). */
+        const val TRASH = "artworks-trash"
+        const val TRASH_DAYS = 7
         const val HOST = "polyorama.paint"
         const val ARTIST = "Atelier Polyorama"
         const val CREDIT = "Light on a wall · Polyorama"

@@ -310,6 +310,17 @@ def workspace_tests(c, base, shots=None):
     c.eval("document.querySelector('.main>.row .primary').click()")
     check('unfinished content work survives navigation', c.wait_for("document.querySelector('.artedit input[maxlength=\"60\"]')?.value === 'Unfinished collection'", 8))
 
+    # Light painting PK7: the paintings one by one; Delete goes to the wall that keeps it.
+    c.eval("location.hash='#/library/browse'"); c.pump(0.5); c.eval("location.hash='#/library/art'")
+    c.wait_for("[...document.querySelectorAll('.artcard button')].some(b => b.textContent.trim() === 'Paintings')", 8)
+    check('only the light paintings card has Paintings', c.eval("[...document.querySelectorAll('.artcard')].filter(k => [...k.querySelectorAll('button')].some(b => b.textContent.trim() === 'Paintings')).length") == 1)
+    c.eval("[...document.querySelectorAll('.artcard button')].find(b => b.textContent.trim() === 'Paintings').click()")
+    check('the paintings show one by one with their date', c.wait_for("document.querySelectorAll('.paintcell').length === 2 && document.querySelector('.paintcell').textContent.includes('2026-12-12 21:08')", 8))
+    mockunit.Unit.requests.clear()
+    c.eval("window.confirm = () => true; document.querySelector('.paintcell .danger').click()")
+    c.pump(1.0)
+    check('delete goes to the wall that keeps the painting', any(path.startswith('/api/u/u2/api/games/paint/paintings/delete?') and 'paint-20261212-210854.png' in path for path, _, _ in mockunit.Unit.requests))
+
     c.open(base + '/#/room/projectors', 1280, 800)
     c.wait_for("!!document.querySelector('.setupmain>details.mediasettings')",8)
     check('projector hardware is disclosed progressively',c.eval("!document.querySelector('.setupmain>details.mediasettings').open"))

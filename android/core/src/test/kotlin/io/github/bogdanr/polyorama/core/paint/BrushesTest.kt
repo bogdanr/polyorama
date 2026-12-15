@@ -334,7 +334,7 @@ class BrushesTest {
         val s = PaintStudio()
         var t = t0
         fun go(reach: Float): Float {
-            for (k in 0 until 30) { s.hand(1, 0, 0.3f + 0.004f * k, 0.5f, reach, adult, true, t); t += 16 }
+            for (k in 0 until 30) { s.hand(1, 0, 0.5f + 0.004f * k, 0.5f, reach, adult, true, t); t += 16 }
             return s.hands[2]!!.width
         }
         val near = go(arm * (PenPlane.DOWN + 0.02f))

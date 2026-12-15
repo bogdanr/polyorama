@@ -11,6 +11,10 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-12
+- en: Light painting for children: the brush lifts when a child's arm just rests out front, reaching for the colours no longer paints, only one person's three claps save, and a child the camera loses keeps their colour and brush
+  ro: Pictura cu lumină pentru copii: pensula se ridică atunci când copilul doar ține brațul întins, drumul spre culori nu mai pictează, salvează doar trei bătăi din palme ale aceleiași persoane, iar un copil pierdut de cameră își păstrează culoarea și pensula
+- en: Delete a painting saved by accident from the phone or the web app (Library > Art > Light paintings > Paintings); it is kept 7 days on the wall
+  ro: Ștergi o pictură salvată din greșeală din telefon sau din aplicația web (Bibliotecă > Artă > Picturi cu lumină > Picturi); mai rămâne 7 zile pe perete
 - en: Lessons: maths answers come on five cards instead of three, and "Which method?" shows all four methods, so guessing rarely scores; the other walls stay dark when a lesson is reopened
   ro: Lecții: la matematică răspunsurile au cinci cartonașe în loc de trei, iar „Care metodă?” arată toate cele patru metode, deci ghicitul rar nimerește; ceilalți pereți rămân stinși când lecția e redeschisă
 - en: Typing has a new game, Agent T (opens at 8 keys): Shadow has taken the room, and real commands (ls, cat, ping, ssh, a password) free its walls one by one; the other walls show Shadow's screen, the ping and ACCESS GRANTED.

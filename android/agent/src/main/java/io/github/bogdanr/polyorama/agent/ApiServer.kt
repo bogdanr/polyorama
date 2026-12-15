@@ -196,6 +196,8 @@ import kotlin.concurrent.thread
  *   GET  /api/games/paint                     light painting state (painters, strokes, hands)
  *   POST /api/games/paint?action=open|close|clear|save|demo  open on this (Kinect) wall, leave, a fresh black wall, save it, a ghost paints every brush
  *   GET  /api/games/paint/art/<paint-….png>  a saved painting (the other walls' gallery of them: collection light-paintings)
+ *   GET  /api/games/paint/paintings           the saved paintings (unit, file, title, image) + this wall's trash
+ *   POST /api/games/paint/paintings/delete?file= | restore?file=   on the wall that keeps it (else /api/u/<unit>/...); 7 days in the trash
  *   POST /api/games/paint?action=trace[&s=20] | lead&ms= | splash&v=   record the brush hands to files/paint-trace.csv | hand prediction, ms (tuning) | Splash's sound 0 heavy, 1 wet, 2 wetter (plays a soft and a hard throw)
  *   GET  /api/cluster/members                 members (+ NSD candidates not in the cluster)
  *   GET  /api/cluster/state                   every member's status, telemetry, launcher, guard (cached live)
@@ -697,6 +699,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             p == "/api/games/fight" -> fight(m, q)
             p == "/api/games/paint" -> paint(m, q)
             // A saved painting, for the other walls' gallery (PaintGallery) and the web UI.
+            p.startsWith("/api/games/paint/paintings") -> paintings(m, p, q)
             m == "GET" && p.startsWith("/api/games/paint/art/") ->
                 svc.paint.gallery.file(p.removePrefix("/api/games/paint/art/"))?.let { Reply("200 OK", it.readBytes(), "image/png") }
                     ?: err("404 Not Found", "no such painting")
@@ -2093,6 +2096,30 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "splash" -> if (!g.open) err("409 Conflict", "the game is not open") else
                 ok("splash_sound" to g.splashSound(q["v"]?.toIntOrNull() ?: return bad("v=0..2")))
             else -> bad("action=open|close|clear|save|demo|trace|lead|splash")
+        }
+    }
+
+    /**
+     * Saved light paintings (plan light-painting-kids v2 PK7, owner 2026-12-12: delete the ones saved
+     * by accident, from the phone and the web app).
+     * `GET /api/games/paint/paintings`: every wall's list (from the collection): unit, file, title, year, image.
+     * `POST /api/games/paint/paintings/delete?file=` | `restore?file=`: on the wall that keeps it (any
+     * wall reaches it through `/api/u/<unit>/...`); deleted ones wait 7 days (`trash` in the list).
+     */
+    private fun paintings(m: String, p: String, q: Map<String, String>): Reply {
+        val g = svc.paint.gallery
+        return when {
+            m == "GET" && p == "/api/games/paint/paintings" -> ok(Json.write(Json.obj(
+                "paintings" to g.list(), "unit" to svc.store.unitId, "trash" to g.trashed())) + "\n")
+            m == "POST" && p == "/api/games/paint/paintings/delete" -> {
+                val f = q["file"] ?: return bad("file=paint-….png")
+                if (g.delete(f)) ok("ok" to true, "deleted" to f) else err("404 Not Found", "no such painting here")
+            }
+            m == "POST" && p == "/api/games/paint/paintings/restore" -> {
+                val f = q["file"] ?: return bad("file=paint-….png")
+                if (g.restore(f)) ok("ok" to true, "restored" to f) else err("404 Not Found", "not in this wall's trash")
+            }
+            else -> err("404 Not Found", "GET /api/games/paint/paintings, POST …/delete?file= | …/restore?file=")
         }
     }
 

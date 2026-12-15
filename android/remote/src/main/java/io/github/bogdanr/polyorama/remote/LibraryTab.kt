@@ -1060,9 +1060,66 @@ class LibraryTab(private val act: MainActivity) : TabView {
             optionsSheet(title, listOf("Art", sub).filter { it.isNotEmpty() }.joinToString(" · "), artRef(c)) { sheet ->
                 if (!RoomModel.offline) primaryButton(sheet, act.getString(R.string.lib_show_on_walls), Glyph.FRAME) { show() }
                 phoneButton(sheet) { PlayerActivity.art(act, c.str("id"), c.str("slot"), title) }
+                if (c.str("id") == LIGHT_PAINTINGS && !RoomModel.offline)
+                    secondaryButton(sheet, act.getString(R.string.lib_paintings), Glyph.GRID) { paintings() }
             }
         }
     }
+
+    /**
+     * The light paintings one by one, each with Delete (plan light-painting-kids v2 PK7, owner
+     * 2026-12-12: the ones saved by accident). The wall that keeps a painting deletes it (`/api/u/`).
+     */
+    private fun paintings() {
+        Net.get("/api/games/paint/paintings") { r ->
+            val a = r?.optJSONArray("paintings")
+            val list = if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+            val sheet = Sheet(act, act.getString(R.string.lib_paintings),
+                act.getString(if (list.isEmpty()) R.string.lib_paintings_none else R.string.lib_paintings_hint))
+            var rowView: LinearLayout? = null
+            list.forEachIndexed { i, p ->
+                if (i % 2 == 0) rowView = K.row(act).also { sheet.content.addView(it, K.margins(K.lp(), act, t = if (i == 0) 0f else 10f)) }
+                val cell = K.col(act)
+                val img = ImageView(act).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    background = K.surface(act, Color.BLACK, T.R_MEDIUM)
+                    contentDescription = p.str("title")
+                }
+                cell.addView(img, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, T.dp(act, 96f)))
+                p.str("image").takeIf { it.startsWith("/") }?.let { path -> image(path) { img.setImageBitmap(it) } }
+                val bar = K.row(act).apply { gravity = Gravity.CENTER_VERTICAL }
+                val whenText = paintedAt(p.str("file"))
+                bar.addView(K.text(act, whenText, T.LABEL, T.TEXT2, lines = 1), K.lp(w = 0, weight = 1f))
+                bar.addView(K.iconButton(act, Glyph.CLOSE, act.getString(R.string.lib_delete) + " " + whenText, T.ALERT, 0, 40f, 18f) {
+                    confirmDelete(p, whenText) { sheet.dismiss(); paintings() }
+                })
+                cell.addView(bar, K.margins(K.lp(), act, t = 4f))
+                rowView!!.addView(cell, K.margins(K.lp(w = 0, weight = 1f), act, r = if (i % 2 == 0) 10f else 0f))
+            }
+            if (list.size % 2 == 1) rowView?.addView(View(act), K.lp(w = 0, weight = 1f))
+            sheet.show()
+        }
+    }
+
+    private fun confirmDelete(p: JSONObject, whenText: String, after: () -> Unit) {
+        val s = Sheet(act, act.getString(R.string.lib_painting_delete, whenText), null)
+        val r = K.row(act)
+        r.addView(K.button(act, act.getString(R.string.lib_cancel), style = K.Style.OUTLINE, accent = T.TEXT) { s.dismiss() }, K.lp(w = 0, weight = 1f))
+        r.addView(View(act), LinearLayout.LayoutParams(T.dp(act, 10f), 1))
+        r.addView(K.button(act, act.getString(R.string.lib_delete), style = K.Style.FILLED, accent = T.ALERT) {
+            s.dismiss()
+            Net.post("/api/u/${enc(p.str("unit"))}/api/games/paint/paintings/delete?file=${enc(p.str("file"))}") { res ->
+                if (res?.optBoolean("ok", false) == true) { act.say(act.getString(R.string.lib_painting_deleted)); loadArt(force = true); after() }
+                else act.say(act.getString(R.string.lib_painting_not_deleted, res?.str("error")?.ifEmpty { null } ?: "?"), alert = true)
+            }
+        }, K.lp(w = 0, weight = 1f))
+        s.content.addView(r, K.margins(K.lp(), act, t = 8f))
+        s.show()
+    }
+
+    /** When a light painting was saved, from its file name (paint-20261212-210854.png -> 2026-12-12 21:08). */
+    private fun paintedAt(file: String): String =
+        PAINTED.find(file)?.groupValues?.let { "${it[1]}-${it[2]}-${it[3]} ${it[4]}:${it[5]}" } ?: file
 
     private fun showArt(c: JSONObject, title: String) {
         Net.post("/api/catalog/start?id=gallery&collection=${enc(c.str("slot"))}") { r ->
@@ -1094,6 +1151,9 @@ class LibraryTab(private val act: MainActivity) : TabView {
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     companion object {
+        /** The collection of what was painted at the Kinect wall (agent PaintGallery.ID). */
+        private const val LIGHT_PAINTINGS = "light-paintings"
+        private val PAINTED = Regex("""^paint-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})""")
         /** Favourites shown on "All" before "See all". */
         private const val FAV_PREVIEW = 6
         /** VMS-1's id in the walls' catalogue. */

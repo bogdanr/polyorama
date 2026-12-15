@@ -673,7 +673,44 @@ export function ArtEditor({ start, isNew, builtIn, onCancel, onSaved, toast }) {
   </div>`
 }
 
+/** When a light painting was saved, from its file name (paint-20261212-210854.png -> 2026-12-12 21:08). */
+export function paintedAt(file) {
+  const m = /^paint-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/.exec(file || '')
+  return m ? `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}` : file
+}
+
+/**
+ * The light paintings one by one, each with Delete (plan light-painting-kids v2 PK7, owner 2026-12-12:
+ * the ones saved by accident). The wall that keeps a painting deletes it, reached through /api/u/.
+ */
+export function Paintings({ toast, onChanged }) {
+  const [list, setList] = useState(null)
+  const load = useCallback(() => api('/api/games/paint/paintings').then(setList).catch(e => toast(e.message, true)), [])
+  useEffect(() => { load() }, [])
+  const del = async p => {
+    const when = paintedAt(p.file)
+    if (!confirm(t('paint_delete_confirm', when))) return
+    try {
+      const r = await post('/api/u/' + encodeURIComponent(p.unit) + '/api/games/paint/paintings/delete?' + q({ file: p.file }))
+      if (r && r.ok === false) throw new Error(r.error || '?')
+      toast(t('paint_deleted')); load(); onChanged?.()
+    } catch (e) { toast(e.message, true) }
+  }
+  if (!list) return null
+  const items = list.paintings || []
+  return html`<div class="paintings">
+    <p class="muted" style="font-size:13px">${items.length ? t('paint_manage_hint') : t('paint_none')}</p>
+    <div class="paintgrid">${items.map(p => html`<div class="paintcell" key=${p.unit + '/' + p.file}>
+      <img src=${p.image} alt=${(LANG === 'ro' && p.title_ro) || p.title} loading="lazy" onError=${e => { e.target.style.visibility = 'hidden' }} />
+      <div class="row paintrow"><span class="muted" style="font-size:12px">${paintedAt(p.file)}</span>
+        <button class="iconbtn danger" onClick=${() => del(p)} title=${t('web_delete')} aria-label=${t('web_delete') + ' ' + paintedAt(p.file)}>✕</button></div>
+    </div>`)}</div>
+  </div>`
+}
+
 export function ArtCard({ c, onShow, onEdit, onExport, onDelete, onOffline, toast, reload }) {
+  const [paints, setPaints] = useState(false)
+  const light = c.id === 'light-paintings'
   const status = [t('art_count', c.items), c.cached < c.items ? t('art_offline_n', c.cached, c.items) : t('art_offline_all'),
     c.broken ? t('art_broken', c.broken) : null].filter(Boolean)
   return html`<div class="card artcard">
@@ -688,8 +725,10 @@ export function ArtCard({ c, onShow, onEdit, onExport, onDelete, onOffline, toas
       <button class="btn small" onClick=${onExport}>${t('art_export')}</button>
       ${c.cached < c.items && !c.warming && html`<button class="btn small" onClick=${onOffline}>${t('art_keep_offline')}</button>`}
       ${!c.built_in && html`<button class="btn small danger" onClick=${onDelete}>${c.edited ? t('art_reset') : t('web_delete')}</button>`}
+      ${light && html`<button class=${'btn small' + (paints ? ' primary' : '')} aria-expanded=${paints} onClick=${() => setPaints(v => !v)}>${t('paint_manage')}</button>`}
       ${c.slot && html`<${R18Toggle} k=${'gallery:' + c.slot} on=${c.r18} toast=${toast} after=${reload} />`}
     </div>
+    ${light && paints && html`<${Paintings} toast=${toast} onChanged=${reload} />`}
   </div>`
 }
 

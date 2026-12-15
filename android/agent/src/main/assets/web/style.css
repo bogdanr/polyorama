@@ -761,6 +761,10 @@ details.card summary { cursor: pointer; }
 .artcard .artbtns { flex-wrap: nowrap; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 .artcard .artbtns > * { flex: none; white-space: nowrap; }
 .artcard .artcover { width: 100%; height: 150px; object-fit: cover; border-radius: 10px; margin-bottom: 10px; background: #111; }
+.artcard .paintings { margin-top: 10px; }
+.artcard .paintgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.artcard .paintcell img { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: 8px; display: block; }
+.artcard .paintrow { justify-content: space-between; align-items: center; gap: 4px; flex-wrap: nowrap; }
 .artedit h3 { font-size: 15px; font-weight: 500; margin: 20px 0 10px; color: var(--dim); letter-spacing: .04em; text-transform: uppercase; }
 .artlook { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; }
 @media (max-width: 900px) { .artlook { grid-template-columns: 1fr; } }

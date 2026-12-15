@@ -1694,6 +1694,11 @@
     <string name="art_reset">Resetează</string>
     <string name="art_reset_confirm">Readuci „%1$s” cum a fost livrată? Modificările se pierd pe toți pereții.</string>
     <string name="art_delete_confirm">Ștergi „%1$s” de pe toți pereții?</string>
+    <string name="paint_manage">Picturi</string>
+    <string name="paint_manage_hint">Fiecare pictură salvată la peretele cu Kinect. Șterge-le pe cele salvate din greșeală: mai stau 7 zile pe acel perete, apoi dispar.</string>
+    <string name="paint_delete_confirm">Ștergi pictura din %1$s?</string>
+    <string name="paint_deleted">Pictură ștearsă</string>
+    <string name="paint_none">Nicio pictură salvată încă.</string>
     <string name="art_name">Nume</string>
     <string name="art_curator">Curator</string>
     <string name="art_id">Id (în numele fișierului)</string>

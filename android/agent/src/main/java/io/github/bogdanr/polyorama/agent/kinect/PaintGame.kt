@@ -60,6 +60,8 @@ class PaintGame(private val svc: AgentService) {
     private val clapDetectors = HashMap<Int, ClapDetector>()
     /** Per person, the point index of the hand that paints (latched while it paints). */
     private val brushHand = HashMap<Int, Int>()
+    /** Per person, when the tracker first had them (PK4: a camera clap counts only from someone tracked a while). */
+    private val firstSeen = HashMap<Int, Long>()
     private val heardClaps = HeardClaps()
     /** How far ahead the hands are predicted, ms (`POST ?action=lead&ms=`, for tuning at the wall). */
     @Volatile var leadMs = LEAD_MS
@@ -110,7 +112,7 @@ class PaintGame(private val svc: AgentService) {
             touchesHeard = studio.touches; liftsHeard = studio.lifts
             studio.notes.clear()
         }
-        clapDetectors.clear(); brushHand.clear()
+        clapDetectors.clear(); brushHand.clear(); firstSeen.clear()
         open = true
         // The synth and the Kinect's microphones take seconds to start (2.4 s of a stuck main
         // thread on p4): off the screen's threads, in order with the stop.
@@ -172,9 +174,10 @@ class PaintGame(private val svc: AgentService) {
                 val p = snap.people[i]
                 studio.handsUp(p.id, handsUp(p), now)
                 val c = clapDetectors.getOrPut(p.id) { ClapDetector() }
+                val since = firstSeen.getOrPut(p.id) { now }
                 if (!hearing && c.update(p.smooth, Staples.HAND0 * 3, p.seen(Staples.HAND0), p.smooth, Staples.HAND1 * 3, p.seen(Staples.HAND1), now)) {
-                    studio.clap(now)
-                    AgentLog.add("paint: clap ${studio.clapCount(now)}/${PaintStudio.CLAPS_TO_SAVE} (#${p.id})")
+                    val counted = studio.clap(now, p.id, now - since)
+                    AgentLog.add("paint: clap " + (if (counted) "${studio.clapCount(now)}/${PaintStudio.CLAPS_TO_SAVE}" else "ignored (new person)") + " (#${p.id})")
                 }
                 val body = bodyZ(p)  // smoothed, like the hand's depth below
                 if (body.isNaN()) continue
@@ -200,6 +203,7 @@ class PaintGame(private val svc: AgentService) {
         else if (trace == null && traceUntil > now) trace = StringBuilder(TRACE_HEAD)
         if (clapDetectors.size > 16) clapDetectors.keys.retainAll((0 until snap.n).map { snap.people[it].id }.toSet())
         if (brushHand.size > 16) brushHand.keys.retainAll((0 until snap.n).map { snap.people[it].id }.toSet())
+        if (firstSeen.size > 16) firstSeen.keys.retainAll((0 until snap.n).map { snap.people[it].id }.toSet())
     }
 
     /** Under the studio's lock: a sound for whatever the counters say happened since last frame. */
@@ -384,7 +388,8 @@ class PaintGame(private val svc: AgentService) {
         sb.append(now).append(',').append(snap.frameMs).append(',').append(p.id).append(',').append(if (p.seen(o / 3)) 1 else 0)
         for (v in floatArrayOf(qr[0], qr[1], qs[0], qs[1], q[0], q[1], hd.x * fh, hd.y * fh)) sb.append(',').append(Math.round(v * 10) / 10f)
         sb.append(',').append(Math.round(reach * 1000)).append(',').append(if (hd.pen.down) 1 else 0).append(',').append(h)
-        sb.append(',').append(Math.round(p.stature * 100)).append(',').append(if (hd.gateAt != 0L) 1 else 0).append(',').append(if (hd.parkedAt != 0L) 1 else 0).append('\n')
+        sb.append(',').append(Math.round(p.stature * 100)).append(',').append(if (hd.gateAt != 0L) 1 else 0).append(',').append(if (hd.parkedAt != 0L) 1 else 0)
+        sb.append(',').append(Math.round(hd.pen.rest * 1000)).append(',').append(Math.round(hd.pen.downAt * 1000)).append(',').append(Math.round(hd.pen.upAt * 1000)).append('\n')
         if (sb.length > TRACE_MAX) traceUntil = now
     }
 
@@ -433,12 +438,14 @@ class PaintGame(private val svc: AgentService) {
             "strokes" to studio.strokes.size, "points" to studio.points, "lead_ms" to leadMs, "splash_sound" to PaintSfx.SPLASHES[sfx.splash].id,
             "tracing" to (traceUntil > SystemClock.elapsedRealtime()), "perf" to frames.json(),
             "gated" to studio.gated, "jumps" to studio.jumps,
+            "restored" to studio.restored, "claps_ignored" to studio.clapsIgnored, "near_rail" to studio.nearRail,
             "saved" to savedCount, "last_saved" to lastSaved,
             "clear_progress" to Math.round(studio.clearProgress(SystemClock.elapsedRealtime()) * 100) / 100.0,
             "claps" to studio.clapCount(SystemClock.elapsedRealtime()), "hearing" to ear.live,
             "hands" to studio.hands.values.map { h ->
                 Json.obj("person" to h.person, "side" to h.side, "down" to h.pen.down,
-                    "approach" to Math.round(h.pen.approach * 100) / 100.0, "pot" to h.pot.takeIf { it >= 0 })
+                    "approach" to Math.round(h.pen.approach * 100) / 100.0, "pot" to h.pot.takeIf { it >= 0 },
+                    "rest_mm" to Math.round(h.pen.rest * 1000), "plane_mm" to Math.round(h.pen.downAt * 1000))
             },
         )
     }
@@ -460,7 +467,7 @@ class PaintGame(private val svc: AgentService) {
         /** Hands predicted this far ahead, ms: a start for tuning with [trace]. */
         const val LEAD_MS = 50L
         const val TRACE_FILE = "paint-trace.csv"
-        const val TRACE_HEAD = "t,frame_ms,person,seen,raw_x,raw_y,smooth_x,smooth_y,pred_x,pred_y,paint_x,paint_y,reach_mm,down,wall_h,stature_cm,gated,parked\n"
+        const val TRACE_HEAD = "t,frame_ms,person,seen,raw_x,raw_y,smooth_x,smooth_y,pred_x,pred_y,paint_x,paint_y,reach_mm,down,wall_h,stature_cm,gated,parked,rest_mm,plane_mm,lift_mm\n"
         /** A trace stops at this many characters (~2 min at 60 frames/s). */
         const val TRACE_MAX = 1_000_000
     }

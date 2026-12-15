@@ -1709,6 +1709,11 @@
     <string name="art_reset">Reset</string>
     <string name="art_reset_confirm">Put „%1$s” back as it was shipped? Your changes are lost on every wall.</string>
     <string name="art_delete_confirm">Delete „%1$s” from every wall?</string>
+    <string name="paint_manage">Paintings</string>
+    <string name="paint_manage_hint">Each painting saved at the Kinect wall. Delete the ones saved by accident: they wait 7 days on that wall, then go.</string>
+    <string name="paint_delete_confirm">Delete the painting from %1$s?</string>
+    <string name="paint_deleted">Painting deleted</string>
+    <string name="paint_none">No paintings saved yet.</string>
     <string name="art_name">Name</string>
     <string name="art_curator">Curator</string>
     <string name="art_id">Id (in the file name)</string>

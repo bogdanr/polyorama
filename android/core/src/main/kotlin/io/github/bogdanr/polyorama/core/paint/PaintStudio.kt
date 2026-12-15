@@ -80,8 +80,10 @@ class PaintStudio {
         var took = -1
         var tookAt = 0L
         /** The air canvas over the pots (a push through it takes the pot), and whether a line ran onto the rail. */
-        val potPen = PenPlane()
+        val potPen = PenPlane(adapt = false)
         var slid = false
+        /** When the brush last lifted on the way to the pots (PK3; 0 = never). */
+        var railBoundAt = 0L
         /** The dwell the pot under the hand needs now: [PUSH_DWELL_MS] pushed through, else [DWELL_MS]. */
         var dwellMs = DWELL_MS
         /** The last pot taken and when (the wall ripples it; not cleared on leaving, unlike [took]). */
@@ -104,6 +106,8 @@ class PaintStudio {
         /** The brush to go back to when a colour is taken while erasing. */
         var lastBrush = Brush.NEON
         var seenAt = 0L
+        /** Where the brush hand was last (picture heights) and the stature then (m, 0 = unknown): PK6 finds them again. */
+        var lastX = Float.NaN; var lastY = Float.NaN; var stature = 0f
     }
 
     /** A note to play: MIDI [pitch], [vel] 0..1, [inst] the instrument (its colour's index in [Palette.COLORS]). */
@@ -191,6 +195,13 @@ class PaintStudio {
     private class Hold(val since: Long) { var lastUp = since }
     private val holds = HashMap<Int, Hold>()
     private val claps = ArrayDeque<Long>()
+    /** Whose claps [claps] holds (-1 = heard, nobody in particular). */
+    private var clapPerson = -1
+    /** Camera claps not counted (a person tracked too briefly), and brush points held up on the way to the pots. */
+    var clapsIgnored = 0
+        private set
+    var nearRail = 0
+        private set
 
     // What the hints know: how much has been painted, and what people have already found out.
     private var strokesMade = 0
@@ -209,6 +220,37 @@ class PaintStudio {
         Painter(id, Palette.COLORS[nextColor++ % NEON_COLORS])
     }.also { it.seenAt = now }
 
+    /** Painters the tracker lost and found again as a new person (PK6), so far. */
+    var restored = 0
+        private set
+
+    /**
+     * PK6 (owner 2026-12-12, two boys painting): the tracker loses a child and finds them again under
+     * a new id; they kept starting over on a new colour and Neon. A new person whose brush hand is
+     * within [RESTORE_R] of where a painter gone for [RESTORE_GONE_MS]..[RESTORE_MS] last painted, at
+     * a stature within [RESTORE_STATURE] (when both are known), takes that painter's colour and
+     * brushes (and their strokes, for undo); the nearest wins, each painter once.
+     */
+    private fun found(id: Int, x: Float, y: Float, stature: Float, now: Long): Painter {
+        painters[id]?.let { it.seenAt = now; return it }
+        var best: Painter? = null; var bd = RESTORE_R
+        for (o in painters.values) {
+            val gone = now - o.seenAt
+            if (gone < RESTORE_GONE_MS || gone > RESTORE_MS || o.lastX.isNaN()) continue
+            if (stature > 0f && o.stature > 0f && kotlin.math.abs(stature - o.stature) > RESTORE_STATURE) continue
+            val d = hypot(x - o.lastX, y - o.lastY)
+            if (d <= bd) { bd = d; best = o }
+        }
+        val b = best ?: return painter(id, now)
+        painters.remove(b.id)
+        val p = Painter(id, b.color).also { it.brush = b.brush; it.lastBrush = b.lastBrush; it.seenAt = now; it.stature = b.stature }
+        painters[id] = p
+        for (st in strokes) if (st.painter == b.id) st.painter = id
+        holds.remove(b.id)
+        restored++
+        return p
+    }
+
     /**
      * One hand this frame: [x], [y] in picture heights, [reach] in metres (see [PenPlane]),
      * [stature] in metres (0 = unknown), [seen] = the camera saw it (not just predicted), [paints] =
@@ -218,7 +260,7 @@ class PaintStudio {
         val key = person * 2 + side
         val h = hands.getOrPut(key) { Hand(person, side).also { it.x = x; it.y = y; it.seenAt = now; it.touchedAt = now } }
         h.paints = paints
-        val p = painter(person, now)
+        val p = if (paints && seen) found(person, x, y, stature, now) else painter(person, now)
         val dt = (now - h.touchedAt).coerceAtLeast(1L) / 1000f
         h.touchedAt = now
         if (!seen) { park(h, now); return }
@@ -245,12 +287,15 @@ class PaintStudio {
         if (!h.reach.isNaN()) h.reachV += ((r - h.reach) / dt - h.reachV) * 0.5f
         h.reach = r
 
+        if (h.paints) { p.lastX = fx; p.lastY = fy; if (stature in 0.8f..2.3f) p.stature = stature }
         val pot = Pots.hit(fx, fy, aspect, h.pot)
         if (pot >= 0) { onPot(h, p, pot, r, stature, now); return }
         if (h.pot >= 0) { h.pot = -1; h.took = -1; h.slid = false; h.potPen.lift() }
         if (!h.paints) { end(h); return }
         val wasDown = h.pen.down
-        val down = h.pen.update(r, stature)
+        var down = h.pen.update(r, stature, now)
+        // PK3: on the way to the pots the brush lifts (kids left splats beside the colours walking there).
+        if (down && Pots.approaching(fx, fy, aspect)) { h.pen.lift(); down = false; nearRail++; h.railBoundAt = now }
         // Arms up for the clear: those hands don't paint. But a brush pushed through the air canvas
         // is painting, not clearing (owner 2026-11-04: lines stopped while painting high up): it
         // cancels the clear.
@@ -332,7 +377,8 @@ class PaintStudio {
 
     /** [h] is over [pot]: a push through the air canvas takes it at once, a hand held there after [DWELL_MS]. */
     private fun onPot(h: Hand, p: Painter, pot: Int, reach: Float, stature: Float, now: Long) {
-        if (h.pot < 0) h.slid = h.stroke != null   // a line run onto the rail is not a push
+        // A line run onto the rail is not a push (nor one lifted just before it, PK3).
+        if (h.pot < 0) h.slid = h.stroke != null || (h.railBoundAt != 0L && now - h.railBoundAt <= RAIL_BOUND_MS)
         end(h)
         val wasDown = h.potPen.down
         val down = h.potPen.update(reach, stature)
@@ -467,16 +513,25 @@ class PaintStudio {
         return p
     }
 
-    /** A clap anywhere in the room (two people clapping together, or two detectors, count once). */
-    fun clap(now: Long) {
+    /**
+     * A clap anywhere in the room (two people clapping together, or two detectors, count once).
+     * A clap the camera saw ([person] >= 0, PK4, owner 2026-12-12: four saves in 40 s while the
+     * tracker's ids churned) counts only from a person tracked for [CLAP_TRACKED_MS] ([trackedMs]),
+     * and all three must come from the same person; false = not counted.
+     */
+    fun clap(now: Long, person: Int = -1, trackedMs: Long = Long.MAX_VALUE): Boolean {
+        if (person >= 0 && trackedMs < CLAP_TRACKED_MS) { clapsIgnored++; return false }
         while (claps.isNotEmpty() && now - claps.first() > CLAP_WINDOW_MS) claps.removeFirst()
-        if (claps.isNotEmpty() && now - claps.last() < CLAP_SAME_MS) return
+        if (claps.isNotEmpty() && now - claps.last() < CLAP_SAME_MS) return false
+        if (person >= 0 && claps.isNotEmpty() && clapPerson != person) claps.clear()
+        if (person >= 0 || claps.isEmpty()) clapPerson = person
         claps.addLast(now)
         clapsHeard++
         if (claps.size >= CLAPS_TO_SAVE) {
             claps.clear()
             requestSave(now)
         }
+        return true
     }
 
     /** Claps counted towards a save right now (0..2). */
@@ -672,6 +727,15 @@ class PaintStudio {
         const val CLAPS_TO_SAVE = 3
         const val CLAP_WINDOW_MS = 2500L
         const val CLAP_SAME_MS = 150L
+        /** PK4: a camera clap counts only from a person tracked this long. */
+        const val CLAP_TRACKED_MS = 3000L
+        /** PK3: a pot reached this soon after the brush lifted on the way is as a line run onto it (no push). */
+        const val RAIL_BOUND_MS = 400L
+        /** PK6: a painter gone this long (not just one missed frame)... up to this long, found again within this (picture heights) and stature (m). */
+        const val RESTORE_GONE_MS = 150L
+        const val RESTORE_MS = 10_000L
+        const val RESTORE_R = 0.45f
+        const val RESTORE_STATURE = 0.12f
 
         /** Hints: how long one shows, and when. */
         const val HINT_MS = 6000L
@@ -790,6 +854,17 @@ object Pots {
 
     /** The canvas's middle (the kaleidoscope's centre). */
     fun midX(aspect: Float): Float = aspect / 2f
+
+    /** PK3: the band before a rail's pots where the brush lifts (picture heights), from the top row less the band down. */
+    const val APPROACH = 0.10f
+
+    /** Whether ([x], [y]) is on the way to a rail's pots: within [APPROACH] of the rail, level with its pots or below. */
+    fun approaching(x: Float, y: Float, aspect: Float): Boolean {
+        val d = toRail(x, aspect)
+        if (d <= 0f || d > APPROACH) return false
+        val leftSide = x < aspect / 2f
+        return y >= (if (leftSide) LEFT_TOP else RIGHT_TOP) - R - APPROACH
+    }
 
     /** How far ([x]) a hand is from the nearer rail's pots, picture heights (<= 0 = on a rail). */
     fun toRail(x: Float, aspect: Float): Float = minOf(x - (EDGE + GAP + CATCH), aspect - EDGE - GAP - CATCH - x)

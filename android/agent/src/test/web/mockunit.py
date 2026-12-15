@@ -84,7 +84,12 @@ FIX['/api/immich'] = {'configured': True, 'key_set': True, 'key_hint': 'test'}
 FIX['/api/immich/people'] = {'people': [{'id': 'person-test', 'name': 'Sample Person'}]}
 FIX['/api/immich/collections'] = {'slots': ['c1', 'c2'], 'collections': [{'slot': 'c1', 'name': 'Family', 'people': ['person-test'], 'mode': 'any', 'fav': False, 'otd': False}], 'exclude_people': []}
 FIX['/api/immich/collection'] = {'photos': 12}
-FIX['/api/art'] = {'collections': [{'id': 'sample', 'slot': 'a1', 'title': 'Sample collection', 'items': 3, 'cached': 3, 'built_in': True, 'curator': 'Demo'}]}
+FIX['/api/art'] = {'collections': [{'id': 'sample', 'slot': 'a1', 'title': 'Sample collection', 'items': 3, 'cached': 3, 'built_in': True, 'curator': 'Demo'},
+    {'id': 'light-paintings', 'slot': 'a2', 'title': 'Light paintings', 'items': 2, 'cached': 2, 'curator': 'Polyorama'}]}
+# Light painting PK7: the saved paintings, kept by the Kinect wall (u2).
+FIX['/api/games/paint/paintings'] = {'unit': 'u1', 'trash': [], 'paintings': [
+    {'unit': 'u2', 'file': 'paint-20261212-210854.png', 'title': 'Untitled', 'year': '2026', 'image': '/api/u/u2/api/games/paint/art/paint-20261212-210854.png'},
+    {'unit': 'u2', 'file': 'paint-20260824-130814.png', 'title': 'Study', 'year': '2026', 'image': '/api/u/u2/api/games/paint/art/paint-20260824-130814.png'}]}
 FIX['/api/music'] = {'visuals': [{'file': 'river.milk', 'title': 'River', 'mood': 'calm', 'fav': False, 'thumb': True}, {'file': 'stars.milk', 'title': 'Stars', 'mood': 'flow', 'fav': True, 'thumb': False}],
     'groups': ['all', 'favs', 'calm', 'flow'], 'group': 'all', 'changes': ['off', 'track'], 'change': 'off', 'favs': ['stars.milk'], 'running': False}
 def video_fixture(file, extra):
@@ -405,6 +410,7 @@ class Unit(http.server.BaseHTTPRequestHandler):
             if Unit.breakdowns_enabled:
                 storage['breakdown'] = {'status': 'ok', 'sampled_ms': int(time.time()*1000), 'total_bytes': 8192*1048576, 'free_bytes': free*1048576, 'polyorama_bytes': 384*1048576, 'other_apps_bytes': 2048*1048576, 'os_other_bytes': (8192-free-384-2048)*1048576}
             return self._json({'storage': storage})
+        if p == '/api/games/paint/paintings': return self._json(FIX[p])
         if p.startswith('/api/games/'):
             return self._json({'here': unit in Unit.camera_units, 'open': Unit.game_open.get((unit, p), False), 'phase': 'fight' if p.endswith('fight') else 'play', 'score': [3, 2], 'life': [90, 70], 'round': 1, 'seconds_left': 45, 'sides': [{'player': 'person-a'}, {'bot': True}]})
         if p == '/api/apps': return self._json(apps_json(unit))

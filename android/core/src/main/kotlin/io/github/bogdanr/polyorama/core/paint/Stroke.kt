@@ -35,7 +35,7 @@ import kotlin.math.sqrt
 class Stroke(
     val brush: Brush,
     val color: Int,
-    val painter: Int,
+    var painter: Int,
     val startMs: Long,
     /** Kaleidoscope: copies around ([mirrorX], 0.5): 2, 4 or 6. */
     val ways: Int = 4,
