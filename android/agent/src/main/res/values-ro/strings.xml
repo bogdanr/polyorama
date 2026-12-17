@@ -2021,6 +2021,12 @@
     <string name="ux_offline">Offline</string>
     <string name="ux_lights_on">Aprinde camera</string>
     <string name="ux_lights_off">Stinge camera</string>
+    <string name="ux_lights">Lumini</string>
+    <string name="ux_lights_all_on">Toate aprinse</string>
+    <string name="ux_lights_all_off">Toate stinse</string>
+    <string name="ux_lights_some">%1$d din %2$d aprinse</string>
+    <string name="ux_on">Aprinde</string>
+    <string name="ux_off">Stinge</string>
     <string name="ux_monitor_people">Persoane și senzori</string>
     <string name="ux_not_mapped">Coordonate de senzor; alinierea în cameră nu a fost stabilită.</string>
     <string name="ux_discard">Renunță la ciornă</string>

@@ -10,6 +10,10 @@ and in Romanian:
 the update (the wall shows them when it asks, the web UI under System); the GitHub release uses
 the same text. Fixes nobody would notice don't need a line.
 
+## 2026-12-17
+- en: Web Home: the room's lights, Identify and Calibrate are now at the top; the lights switch shows whether all are on, all off or how many are lit, and quick effects start open
+  ro: Pagina Acasă din web: luminile camerei, Identifică și Calibrare sunt acum sus; comutatorul arată dacă toate sunt aprinse, toate stinse sau câte sunt aprinse, iar efectele rapide sunt deschise
+
 ## 2026-12-12
 - en: Light painting for children: the brush lifts when a child's arm just rests out front, reaching for the colours no longer paints, only one person's three claps save, and a child the camera loses keeps their colour and brush
   ro: Pictura cu lumină pentru copii: pensula se ridică atunci când copilul doar ține brațul întins, drumul spre culori nu mai pictează, salvează doar trei bătăi din palme ale aceleiași persoane, iar un copil pierdut de cameră își păstrează culoarea și pensula

@@ -1017,7 +1017,38 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 .welcomehero>span { color:var(--accent); }
 .welcomehero h2 { color:var(--text); font-size:28px; text-transform:none; letter-spacing:-.03em; margin:18px 0 7px; }
 .welcomehero p { color:var(--dim); margin:0 0 22px; }
-.homeactions { margin:20px 0; }
+/* Home header: room lights switch + identify / calibrate / setup (owner 2026-12-17: moved up from the bottom row). */
+.hometop { align-items:flex-end; }
+.homecontrols { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:12px; }
+.homesecondary { display:flex; flex-wrap:wrap; gap:8px; }
+.roomlights { display:flex; align-items:center; gap:14px; padding:6px 6px 6px 16px; border:1px solid var(--line); border-radius:16px; background:var(--surface); transition:border-color 220ms ease-out; }
+.roomlights.on { border-color:#5c5236; }
+.roomlightsstate { display:grid; grid-template-columns:auto auto; align-items:center; column-gap:10px; min-width:116px; }
+.roomlightsstate small { grid-column:1 / -1; color:var(--dim); font-size:11px; font-weight:600; letter-spacing:.09em; text-transform:uppercase; }
+.roomlightsstate b { font-size:15px; font-weight:600; color:var(--text); white-space:nowrap; font-variant-numeric:tabular-nums; }
+.roomlights.on .roomlightsstate b { color:#FFE3A3; }
+.roomlights.mixed .roomlightsstate b { color:var(--warn); }
+.roomlights.unknown .roomlightsstate b { color:var(--dim); }
+.lampdots { display:flex; gap:5px; }
+.lampdots i { width:9px; height:9px; border-radius:50%; border:2px solid var(--c); box-sizing:border-box; transition:background 220ms ease-out; }
+.lampdots i.lit { background:var(--c); }
+.lampdots i.gone { border-color:var(--faint); border-style:dashed; }
+.lightswitch { display:flex; gap:4px; padding:4px; border-radius:12px; background:var(--black); border:1px solid var(--line); }
+.lightswitch button { display:inline-flex; align-items:center; gap:7px; min-height:44px; padding:8px 16px; border:0; border-radius:9px; background:none; color:var(--dim); font:inherit; font-weight:600; cursor:pointer; transition:background 220ms ease-out, color 220ms ease-out; }
+.lightswitch button svg { width:18px; height:18px; }
+.lightswitch button:hover:not(:disabled):not(.on) { color:var(--text); background:#ffffff0d; }
+.lightswitch button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.lightswitch button:disabled { cursor:default; }
+.lightswitch button:disabled:not(.on) { opacity:.45; }
+.roomlights.on .lightswitch button.on { background:#FFE3A3; color:#000; }
+.roomlights.off .lightswitch button.on { background:var(--surface-raised); color:var(--text); box-shadow:inset 0 0 0 1px var(--faint); }
+.lightswitch button[aria-busy=true] { animation:pulse 1.2s ease-in-out infinite; }
+@media (max-width:859px) {
+  .homecontrols { width:100%; justify-content:stretch; }
+  .roomlights { width:100%; justify-content:space-between; }
+  .homesecondary { width:100%; } .homesecondary .btn { flex:1 1 0; justify-content:center; padding:9px 10px; }
+}
+@media (max-width:420px) { .roomlightsstate { min-width:0; } .lightswitch button { padding:8px 12px; } }
 .quickeffects { padding:16px 0; color:var(--dim); border-top:1px solid var(--line); margin-top:22px; }
 .quickeffects summary { cursor:pointer; min-height:44px; }
 .nowhero { display:flex; align-items:center; justify-content:space-between; gap:18px; }

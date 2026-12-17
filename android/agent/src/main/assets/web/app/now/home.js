@@ -55,6 +55,34 @@ export function NowPlaying({ unit, roomName, toast, expanded = false }) {
   </aside>`
 }
 
+/** The room's lights in the page header: one switch whose lit half shows the real state (all on, all
+ *  off, or how many are on), and one dot per projector in its wall colour, filled when its lamp is on. */
+function RoomLights({ walls, lamp, busy, run }) {
+  const [sent, setSent] = useState('')
+  const known = walls.filter(w => w.online && lamp(w.unit_id)), lit = known.filter(w => lamp(w.unit_id).on).length
+  const state = !known.length ? 'unknown' : lit === known.length ? 'on' : lit === 0 ? 'off' : 'mixed'
+  // The pressed half pulses until the walls report the new state (a lamp takes a few seconds), 20 s at most.
+  useEffect(() => {
+    if (!sent) return
+    if (state === sent) { setSent(''); return }
+    const timer = setTimeout(() => setSent(''), 20000)
+    return () => clearTimeout(timer)
+  }, [state, sent])
+  const label = state === 'on' ? t('ux_lights_all_on') : state === 'off' ? t('ux_lights_all_off')
+    : state === 'mixed' ? t('ux_lights_some', lit, known.length) : t('ux_status_unknown')
+  const go = async (want, id) => { setSent(want); await run(id) }
+  const Half = (want, id, icon, text) => html`<button class=${state === want ? 'on' : ''} aria-pressed=${state === want}
+    aria-busy=${sent === want} disabled=${busy} onClick=${() => go(want, id)}><${Icon} name=${icon} size=${18} />${text}</button>`
+  return html`<div class=${'roomlights ' + state} role="group" aria-label=${t('ux_lights')}>
+    <div class="roomlightsstate" aria-live="polite"><small>${t('ux_lights')}</small><b>${label}</b>
+      <span class="lampdots" aria-hidden="true">${walls.map(w => {
+        const l = w.online && lamp(w.unit_id)
+        return html`<i class=${l ? (l.on ? 'lit' : '') : 'gone'} style=${'--c:' + accentVar(w.wall || 0)} title=${w.name}></i>`
+      })}</span></div>
+    <div class="lightswitch">${Half('on', 'wake', 'SUN', t('ux_on'))}${Half('off', 'standby', 'MOON', t('ux_off'))}</div>
+  </div>`
+}
+
 export function Home({ cluster, roomId, roomName, unit, pick, toast, actions, reload }) {
   const now = useNow(unit), [busy, setBusy] = useState(false)
   const run = async (id, target) => {
@@ -64,8 +92,13 @@ export function Home({ cluster, roomId, roomName, unit, pick, toast, actions, re
   }
   const walls = cluster?.walls || [], lamp = id => now?.units?.find(u => u.unit === id)?.lamp
   return html`<div class="homeworkspace">
-    <div class="top"><div><p class="eyebrow">Polyorama</p><h1>${roomName || t('ux_home')}</h1><p class="sub">${walls.filter(w => w.online).length} / ${walls.length} ${t('ux_online').toLowerCase()}</p></div>
-      <a class="btn" href="#/room/overview"><${Icon} name="ROOM" size=${18} />${t('ux_setup')}</a></div>
+    <div class="top hometop"><div><p class="eyebrow">Polyorama</p><h1>${roomName || t('ux_home')}</h1><p class="sub">${walls.filter(w => w.online).length} / ${walls.length} ${t('ux_online').toLowerCase()}</p></div>
+      <div class="homecontrols">
+        <${RoomLights} walls=${walls} lamp=${lamp} busy=${busy} run=${run} />
+        <div class="homesecondary">
+          <button class="btn" disabled=${busy} onClick=${() => run('identify')}><${Icon} name="IDENTIFY" size=${18} />${t('card_identify')}</button>
+          <a class="btn" href="#/room/calibrate"><${Icon} name="KEYSTONE" size=${18} />${t('ux_calibrate')}</a>
+          <a class="btn" href="#/room/overview"><${Icon} name="ROOM" size=${18} />${t('ux_setup')}</a></div></div></div>
     ${now?.running && now.running !== 'ambient' ? html`<${NowPlaying} expanded=${true} unit=${unit} roomName=${roomName} toast=${toast} />`
       : html`<section class="welcomehero"><${Icon} name="SPARK" size=${52} /><h2>${t('ux_nothing')}</h2><p>${t('ux_nothing_hint')}</p><a class="btn primary" href="#/library/browse">${t('ux_browse')}</a></section>`}
     <div class="sectionheading"><h2>${t('ux_devices')}</h2><a href="#/room/devices">${t('ux_configuration')} ›</a></div>
@@ -77,11 +110,7 @@ export function Home({ cluster, roomId, roomName, unit, pick, toast, actions, re
           <button class="btn small" disabled=${busy || !w.online || !l} onClick=${() => run(l?.on ? 'standby' : 'wake', w.unit_id)}><${Icon} name="POWER" size=${18} /><span class="sr-only">${t('ux_options')} ${w.name}</span></button></div>
       </article>`
     })}</div>
-    <div class="row homeactions"><button class="btn" disabled=${busy} onClick=${() => run('wake')}>${t('ux_lights_on')}</button>
-      <button class="btn" disabled=${busy} onClick=${() => run('standby')}>${t('ux_lights_off')}</button>
-      <button class="btn" disabled=${busy} onClick=${() => run('identify')}>${t('card_identify')}</button>
-      <a class="btn" href="#/room/calibrate">${t('ux_calibrate')}</a></div>
     <${MediaBar} unit=${unit} toast=${toast} />
-    <details class="quickeffects"><summary>${t('ux_quick_effects')}</summary><div class="row">${(actions?.actions || []).filter(a => a.kind === 'effect').map(a => html`<button class="btn" disabled=${busy} onClick=${() => run(a.id)}><${Icon} name=${a.icon} size=${18} />${t(a.label)}</button>`)}</div></details>
+    <details class="quickeffects" open><summary>${t('ux_quick_effects')}</summary><div class="row">${(actions?.actions || []).filter(a => a.kind === 'effect').map(a => html`<button class="btn" disabled=${busy} onClick=${() => run(a.id)}><${Icon} name=${a.icon} size=${18} />${t(a.label)}</button>`)}</div></details>
   </div>`
 }

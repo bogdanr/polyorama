@@ -2036,6 +2036,12 @@
     <string name="ux_offline">Offline</string>
     <string name="ux_lights_on">Room lights on</string>
     <string name="ux_lights_off">Room lights off</string>
+    <string name="ux_lights">Lights</string>
+    <string name="ux_lights_all_on">All on</string>
+    <string name="ux_lights_all_off">All off</string>
+    <string name="ux_lights_some">%1$d of %2$d on</string>
+    <string name="ux_on">On</string>
+    <string name="ux_off">Off</string>
     <string name="ux_monitor_people">People &amp; sensors</string>
     <string name="ux_not_mapped">Sensor coordinates; room alignment has not been established.</string>
     <string name="ux_discard">Discard draft</string>
