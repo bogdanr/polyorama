@@ -2027,6 +2027,9 @@
     <string name="ux_lights_some">%1$d din %2$d aprinse</string>
     <string name="ux_on">Aprinde</string>
     <string name="ux_off">Stinge</string>
+    <string name="ux_room_sleeping">Camera doarme</string>
+    <string name="ux_room_sleeping_hint">Toate proiectoarele sunt stinse. Trezește camera ca să vezi ce arată.</string>
+    <string name="ux_wake_room">Trezește camera</string>
     <string name="ux_monitor_people">Persoane și senzori</string>
     <string name="ux_not_mapped">Coordonate de senzor; alinierea în cameră nu a fost stabilită.</string>
     <string name="ux_discard">Renunță la ciornă</string>

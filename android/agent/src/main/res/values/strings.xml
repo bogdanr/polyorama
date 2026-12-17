@@ -2042,6 +2042,9 @@
     <string name="ux_lights_some">%1$d of %2$d on</string>
     <string name="ux_on">On</string>
     <string name="ux_off">Off</string>
+    <string name="ux_room_sleeping">The room is sleeping</string>
+    <string name="ux_room_sleeping_hint">Every projector is off. Wake the room to see what it shows.</string>
+    <string name="ux_wake_room">Wake the room</string>
     <string name="ux_monitor_people">People &amp; sensors</string>
     <string name="ux_not_mapped">Sensor coordinates; room alignment has not been established.</string>
     <string name="ux_discard">Discard draft</string>

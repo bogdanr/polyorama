@@ -30,9 +30,15 @@ export function useNow(unit) {
   return now
 }
 
+/** Every online projector's lamp is off: the room sleeps, whatever scene it would show (owner 2026-12-17). */
+export const roomAsleep = now => {
+  const known = (now?.units || []).filter(u => u.online && u.lamp)
+  return known.length > 0 && known.every(u => !u.lamp.on)
+}
+
 export function NowPlaying({ unit, roomName, toast, expanded = false }) {
   const now = useNow(unit)
-  const active = !!(now?.running && now.running !== 'ambient')
+  const active = !!(now?.running && now.running !== 'ambient') && !roomAsleep(now)
   // The floating mini-player is fixed over the page; flag the shell so .main reserves space for it
   // (otherwise it covers the bottom of the workspace — the drag map, "Add a projector", the toolbar).
   useEffect(() => {
@@ -99,7 +105,8 @@ export function Home({ cluster, roomId, roomName, unit, pick, toast, actions, re
           <button class="btn" disabled=${busy} onClick=${() => run('identify')}><${Icon} name="IDENTIFY" size=${18} />${t('card_identify')}</button>
           <a class="btn" href="#/room/calibrate"><${Icon} name="KEYSTONE" size=${18} />${t('ux_calibrate')}</a>
           <a class="btn" href="#/room/overview"><${Icon} name="ROOM" size=${18} />${t('ux_setup')}</a></div></div></div>
-    ${now?.running && now.running !== 'ambient' ? html`<${NowPlaying} expanded=${true} unit=${unit} roomName=${roomName} toast=${toast} />`
+    ${roomAsleep(now) ? html`<section class="welcomehero sleephero"><${Icon} name="MOON" size=${52} /><h2>${t('ux_room_sleeping')}</h2><p>${t('ux_room_sleeping_hint')}</p><button class="btn primary" disabled=${busy} onClick=${() => run('wake')}><${Icon} name="SUN" size=${18} />${t('ux_wake_room')}</button></section>`
+      : now?.running && now.running !== 'ambient' ? html`<${NowPlaying} expanded=${true} unit=${unit} roomName=${roomName} toast=${toast} />`
       : html`<section class="welcomehero"><${Icon} name="SPARK" size=${52} /><h2>${t('ux_nothing')}</h2><p>${t('ux_nothing_hint')}</p><a class="btn primary" href="#/library/browse">${t('ux_browse')}</a></section>`}
     <div class="sectionheading"><h2>${t('ux_devices')}</h2><a href="#/room/devices">${t('ux_configuration')} ›</a></div>
     <div class="devicegrid">${walls.map(w => {

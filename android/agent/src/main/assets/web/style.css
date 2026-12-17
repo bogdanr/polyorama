@@ -1015,6 +1015,8 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 .sectionheading a { font-size:13px; text-decoration:none; }
 .welcomehero,.nowhero { border:1px solid var(--line); border-radius:24px; padding:32px; background:radial-gradient(ellipse at 100% 0%,#1d343b 0%,transparent 65%),var(--surface); }
 .welcomehero>span { color:var(--accent); }
+.sleephero { background:var(--surface); }
+.sleephero>span { color:var(--dim); }
 .welcomehero h2 { color:var(--text); font-size:28px; text-transform:none; letter-spacing:-.03em; margin:18px 0 7px; }
 .welcomehero p { color:var(--dim); margin:0 0 22px; }
 /* Home header: room lights switch + identify / calibrate / setup (owner 2026-12-17: moved up from the bottom row). */
