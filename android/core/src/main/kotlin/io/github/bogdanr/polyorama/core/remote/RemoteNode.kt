@@ -55,6 +55,11 @@ class RemoteNode(
         private set
 
     private val peers = HashMap<Int, Long>()
+    /** Walls that said they sleep (their Hello: awake = false). A wall merely not heard is not here. */
+    private val asleep = HashSet<Int>()
+    /** While standing in for a target that is only unheard: since when, and whether an app was in front then. */
+    private var standSinceMs = 0L
+    private var standOverApp = false
     private var seq = 0L
     private var lastInputMs = Long.MIN_VALUE
     private var wasActive = false
@@ -92,7 +97,7 @@ class RemoteNode(
         if (!cluster || m.from == wall) return Out()
         val out = when (m) {
             is Msg.Hello -> {
-                if (m.awake) peers[m.from] = nowMs else peers.remove(m.from)
+                if (m.awake) { peers[m.from] = nowMs; asleep -= m.from } else { peers.remove(m.from); asleep += m.from }
                 merge(m.state)
             }
             is Msg.KeyMsg -> { peers.putIfAbsent(m.from, nowMs); handle(m.press, nowMs) }
@@ -197,7 +202,9 @@ class RemoteNode(
      */
     fun adopt(old: RemoteNode) {
         adopt(old.state)
-        if (cluster && old.cluster) peers.putAll(old.peers)
+        if (cluster && old.cluster) { peers.putAll(old.peers); asleep += old.asleep }
+        standSinceMs = old.standSinceMs
+        standOverApp = old.standOverApp
         old.pool.since(Long.MIN_VALUE).forEach { pool.offer(it) }
         lastInputMs = old.lastInputMs
         seq = old.seq
@@ -216,7 +223,7 @@ class RemoteNode(
 
     private fun apply(p: Press, nowMs: Long): Out {
         if (state.covers(p, windowMs)) return Out()
-        val base = mine()
+        val base = mine(claim = usesMenuHere(p))
         val r = Nav.reduce(base, p, layout, wall, live(nowMs), order)
         // A key the scene takes itself (archaeology: turn, zoom) changes no menu state.
         if (!r.changed) return Out(effects = listOfNotNull(r.effect))
@@ -225,12 +232,31 @@ class RemoteNode(
     }
 
     /**
-     * The state as written by this (active) wall. Active without being the target = standing in
-     * for a sleeping target, or the default centre: the stand-in becomes the target, so the menu
-     * doesn't jump back when the old target wakes up.
+     * The state as written by this (active) wall. Active without being the target = standing in.
+     * For the default centre or a target that said it sleeps, the stand-in becomes the target, so
+     * the menu doesn't jump back when the old target wakes up. For a target that is only not heard
+     * (the Wi-Fi, a restart; owner 2026-12-17: the remote kept leaving p3 during a Plex film) the
+     * target stays, and the remote goes back to it when it is heard again, unless [claim]: the
+     * menu was used here ([usesMenuHere]).
      */
-    private fun mine(): UiState =
-        if (state.target == wall) state else ArchWalls.reconcile(state, state.copy(target = wall), live(seenMs), order)
+    private fun mine(claim: Boolean = false): UiState =
+        if (state.target == wall || !(claim || takesOver())) state
+        else ArchWalls.reconcile(state, state.copy(target = wall), live(seenMs), order)
+
+    /** Standing in owns the remote at once: no target chosen yet (the centre), or the target said it sleeps. */
+    private fun takesOver() = state.target < 0 || state.target in asleep
+
+    /**
+     * [p] uses the menu on this stand-in, so the remote stays here (owner 2026-12-17: "we don't hand
+     * it back if we already used the remote on the wall where it moved"). Every wall hears every
+     * press, so only a press that can't have been meant for the unheard target counts: the menu was
+     * already open here, the stand-in has been in charge for [SEE_MS] (a press on its way to the old
+     * target doesn't count), it didn't start over an app (keys for Plex reach that wall anyway), and
+     * it is not a volume key or a press in the wall picker (which picks a wall itself).
+     */
+    private fun usesMenuHere(p: Press): Boolean =
+        state.target != wall && state.menu && !state.picker && !standOverApp &&
+            p.key !in RoomVolume.KEYS && p.tMs - standSinceMs >= SEE_MS
 
     /**
      * [s] becomes the state; [base] is what it was made from (archaeology: each wall's artefact
@@ -256,6 +282,8 @@ class RemoteNode(
         var out = Out()
         if (active && !wasActive) {
             wasActive = true
+            standSinceMs = nowMs
+            standOverApp = state.overlay == Overlay.EXTERNAL
             for (p in pool.since(maxOf(state.appliedMs, nowMs - REPLAY_MS))) {
                 if (!isActive(nowMs)) break // a replayed press moved the menu away again
                 out += apply(p, nowMs)
@@ -267,5 +295,7 @@ class RemoteNode(
 
     companion object {
         const val REPLAY_MS = 3_000L
+        /** A stand-in counts menu presses as its own only after this long in charge ([usesMenuHere]). */
+        const val SEE_MS = 2_000L
     }
 }

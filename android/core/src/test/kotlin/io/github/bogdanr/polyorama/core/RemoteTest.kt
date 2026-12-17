@@ -500,9 +500,12 @@ class RemoteNodeTest {
     /** Lossless instant bus between nodes. */
     private class Bus(val nodes: List<RemoteNode>) {
         var effects = 0
+        /** Walls off the network (the Wi-Fi, a restart): nothing they send arrives, nothing reaches them. */
+        val cut = mutableSetOf<Int>()
         fun run(from: Int, out: RemoteNode.Out, t: Long) {
             effects += out.effects.size
-            for (m in out.send) for (n in nodes) if (n.wall != from) run(n.wall, n.receive(m, t), t)
+            if (from in cut) return
+            for (m in out.send) for (n in nodes) if (n.wall != from && n.wall !in cut) run(n.wall, n.receive(m, t), t)
         }
         fun tick(t: Long) = nodes.forEach { run(it.wall, it.tick(t), t) }
         fun hear(t: Long, key: Key, vararg walls: Int) {
@@ -543,6 +546,81 @@ class RemoteNodeTest {
         nodes[2].awake = true
         bus.tick(3000)
         nodes.forEach { assertEquals(1, it.activeWall(3000)) } // the stand-in stays the target
+    }
+
+    /** Target wall 2 (right), the menu closed; then wall 2 drops off the network at [gapMs]. */
+    private fun unheardTarget(menu: Boolean): Pair<List<RemoteNode>, Bus> {
+        val nodes = List(3) { RemoteNode(it, layout) }
+        val bus = Bus(nodes)
+        bus.tick(0)
+        bus.hear(1000, Key.NEXT_WALL, 0, 1, 2) // centre -> right wall, menu open
+        if (!menu) bus.hear(1500, Key.BACK, 0, 1, 2)
+        nodes.forEach { assertEquals(2, it.activeWall(1500)); assertEquals(menu, it.state.menu) }
+        bus.cut += 2
+        bus.tick(5000) // wall 2 not heard for > 3 s: the centre stands in
+        assertEquals(1, nodes[0].activeWall(5000))
+        return nodes to bus
+    }
+
+    private fun rejoin(nodes: List<RemoteNode>, bus: Bus, t: Long) {
+        bus.cut.clear()
+        bus.tick(t); bus.tick(t + 1000)
+    }
+
+    /**
+     * Owner 2026-12-17: the remote kept leaving p3 (a Plex film, the Wi-Fi dropping for 6-50 s): a
+     * stand-in became the target for good with the first key it handled. Not heard is not asleep:
+     * volume and other presses on the stand-in leave the target, and the remote goes back.
+     */
+    @Test
+    fun anUnheardTargetGetsTheRemoteBack() {
+        val (nodes, bus) = unheardTarget(menu = false)
+        bus.hear(6000, Key.VOL_UP, 0, 1)
+        bus.hear(9000, Key.VOL_UP, 0, 1)
+        bus.hear(12000, Key.OK, 0, 1) // opens the menu on the stand-in: not yet using it
+        assertTrue(nodes[1].state.menu)
+        assertEquals(2, nodes[1].state.target)
+        rejoin(nodes, bus, 14000)
+        nodes.forEach { assertEquals(2, it.activeWall(15000)) }
+    }
+
+    /** "We don't hand it back if we already used the remote on the wall where it moved." */
+    @Test
+    fun theMenuUsedOnTheStandInKeepsTheRemoteThere() {
+        val (nodes, bus) = unheardTarget(menu = true)
+        bus.hear(7500, Key.RIGHT, 0, 1) // the menu, open here for 2.5 s: used on this wall
+        assertEquals(1, nodes[1].state.target)
+        rejoin(nodes, bus, 9000)
+        nodes.forEach { assertEquals(1, it.activeWall(10000)) }
+    }
+
+    /** A press just after the stand-in took over was on its way to the old target: it doesn't count. */
+    @Test
+    fun aMenuPressRightAfterTheStandInTookOverDoesNotKeepTheRemote() {
+        val (nodes, bus) = unheardTarget(menu = true)
+        bus.hear(5500, Key.RIGHT, 0, 1)
+        assertEquals(Key.RIGHT, nodes[1].state.appliedKey)            // applied on the stand-in…
+        assertEquals(2, nodes[1].state.target)                       // …without taking the remote
+        rejoin(nodes, bus, 9000)
+        nodes.forEach { assertEquals(2, it.activeWall(10000)) }
+    }
+
+    /** Standing in over an app (Plex on the target): its keys reach that wall anyway, none of them count. */
+    @Test
+    fun keysForAnAppOnTheUnheardTargetNeverKeepTheRemote() {
+        val nodes = List(3) { RemoteNode(it, layout) }
+        val bus = Bus(nodes)
+        bus.tick(0)
+        bus.hear(1000, Key.NEXT_WALL, 0, 1, 2)
+        bus.run(2, nodes[2].setOverlay(Overlay.EXTERNAL, 1500), 1500)
+        nodes.forEach { assertEquals(Overlay.EXTERNAL, it.state.overlay) }
+        bus.cut += 2
+        bus.tick(5000)
+        bus.hear(6000, Key.HOME, 0, 1)  // the menu opens on the stand-in
+        bus.hear(9000, Key.RIGHT, 0, 1) // and is used there, but the keys were for Plex
+        assertEquals(2, nodes[1].state.target)
+        rejoin(nodes, bus, 12000)
+        nodes.forEach { assertEquals(2, it.activeWall(13000)) }
     }
 
     /**
