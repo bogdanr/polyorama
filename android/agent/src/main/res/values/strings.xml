@@ -2040,6 +2040,11 @@
     <string name="ux_lights_all_on">All on</string>
     <string name="ux_lights_all_off">All off</string>
     <string name="ux_lights_some">%1$d of %2$d on</string>
+    <string name="ux_lamp_state_on">Lamp on</string>
+    <string name="ux_lamp_state_off">Lamp off</string>
+    <string name="ux_lamp_short_on">On</string>
+    <string name="ux_lamp_short_off">Off</string>
+    <string name="ux_lamp_of">Lamp: %1$s</string>
     <string name="ux_on">On</string>
     <string name="ux_off">Off</string>
     <string name="ux_room_sleeping">The room is sleeping</string>

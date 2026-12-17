@@ -1009,6 +1009,13 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 .devicecard h3 { margin-top:12px; }
 .devicecard p { color:var(--dim); font-size:13px; margin:5px 0 14px; }
 .devicecard.off { opacity:.65; }
+/* Per-projector power button: lit in the wall's colour when its lamp is on, dark and dim when off. */
+.powerbtn { gap:6px; transition:background 220ms ease-out, color 220ms ease-out, border-color 220ms ease-out; }
+.powerbtn.lit { background:var(--device-accent,var(--accent)); border-color:var(--device-accent,var(--accent)); color:#000; font-weight:600; }
+.powerbtn.lit:hover:not(:disabled) { border-color:var(--device-accent,var(--accent)); color:#000; filter:brightness(1.1); }
+.powerbtn.lit:disabled { opacity:1; }
+.powerbtn.dark { background:var(--black); border-color:var(--faint); color:var(--dim); }
+.powerbtn.dark:hover:not(:disabled) { color:var(--text); }
 .devicenumber { width:35px; height:35px; border-radius:11px; background:var(--surface-raised); color:var(--device-accent,var(--accent)); display:grid; place-items:center; font-weight:600; }
 .sectionheading { display:flex; justify-content:space-between; align-items:center; margin:30px 0 14px; gap:12px; }
 .sectionheading h2 { margin:0; }

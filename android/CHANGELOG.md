@@ -15,6 +15,8 @@ the same text. Fixes nobody would notice don't need a line.
   ro: Lecții, drumul: copilul rămâne pe un drum până îl știe (nu mai sare de la 0–100 la 0–1000 după o zi lungă); drumul începe cu toate semnele numerotate, iar ele dispar pe măsură ce copilul nimerește precis; o greșeală arată drumul pe zeci și unități (84: opt salturi de 10, apoi patru pași)
 - en: Web Home: the room's lights, Identify and Calibrate are now at the top; the lights switch shows whether all are on, all off or how many are lit, and quick effects start open; with every lamp off it says the room is sleeping
   ro: Pagina Acasă din web: luminile camerei, Identifică și Calibrare sunt acum sus; comutatorul arată dacă toate sunt aprinse, toate stinse sau câte sunt aprinse, iar efectele rapide sunt deschise; cu toate lămpile stinse scrie că camera doarme
+- en: Web Home: each projector's power button shows whether its lamp is on (lit in the projector's colour) or off
+  ro: Pagina Acasă din web: butonul de pornire al fiecărui proiector arată dacă lampa e aprinsă (colorat în culoarea proiectorului) sau stinsă
 
 ## 2026-12-12
 - en: Light painting for children: the brush lifts when a child's arm just rests out front, reaching for the colours no longer paints, only one person's three claps save, and a child the camera loses keeps their colour and brush

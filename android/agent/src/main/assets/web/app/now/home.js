@@ -112,9 +112,11 @@ export function Home({ cluster, roomId, roomName, unit, pick, toast, actions, re
     <div class="devicegrid">${walls.map(w => {
       const l = lamp(w.unit_id)
       return html`<article class=${'devicecard' + (w.online ? '' : ' off')} style=${'--device-accent:' + accentVar(w.wall || 0)}>
-        <span class="devicenumber">${(w.wall || 0) + 1}</span><h3>${w.name}</h3><p>${!w.online ? t('ux_offline') : l ? t(l.on ? 'ux_lights_on' : 'ux_lights_off') : t('ux_status_unknown')}</p>
+        <span class="devicenumber">${(w.wall || 0) + 1}</span><h3>${w.name}</h3><p>${!w.online ? t('ux_offline') : l ? t(l.on ? 'ux_lamp_state_on' : 'ux_lamp_state_off') : t('ux_status_unknown')}</p>
         <div class="row"><button class="btn small" disabled=${!w.online} onClick=${() => pick(w.unit_id, '#/remote/control')}>${t('ux_remote')}</button>
-          <button class="btn small" disabled=${busy || !w.online || !l} onClick=${() => run(l?.on ? 'standby' : 'wake', w.unit_id)}><${Icon} name="POWER" size=${18} /><span class="sr-only">${t('ux_options')} ${w.name}</span></button></div>
+          ${/* The power button shows the lamp's real state: lit in the wall's colour when on, dark when off (owner 2026-12-17). */ ''}
+          <button class=${'btn small powerbtn ' + (!w.online || !l ? 'unknown' : l.on ? 'lit' : 'dark')} aria-pressed=${!!l?.on} aria-label=${t('ux_lamp_of', w.name)}
+            disabled=${busy || !w.online || !l} onClick=${() => run(l?.on ? 'standby' : 'wake', w.unit_id)}><${Icon} name="POWER" size=${18} /><span aria-hidden="true">${!w.online || !l ? '' : t(l.on ? 'ux_lamp_short_on' : 'ux_lamp_short_off')}</span></button></div>
       </article>`
     })}</div>
     <${MediaBar} unit=${unit} toast=${toast} />

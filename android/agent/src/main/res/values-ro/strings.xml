@@ -2025,6 +2025,11 @@
     <string name="ux_lights_all_on">Toate aprinse</string>
     <string name="ux_lights_all_off">Toate stinse</string>
     <string name="ux_lights_some">%1$d din %2$d aprinse</string>
+    <string name="ux_lamp_state_on">Lampa aprinsă</string>
+    <string name="ux_lamp_state_off">Lampa stinsă</string>
+    <string name="ux_lamp_short_on">Aprinsă</string>
+    <string name="ux_lamp_short_off">Stinsă</string>
+    <string name="ux_lamp_of">Lampa: %1$s</string>
     <string name="ux_on">Aprinde</string>
     <string name="ux_off">Stinge</string>
     <string name="ux_room_sleeping">Camera doarme</string>
