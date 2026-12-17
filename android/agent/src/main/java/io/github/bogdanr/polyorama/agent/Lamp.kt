@@ -634,6 +634,11 @@ class Lamp(private val svc: AgentService) {
         videoOpen = sessions?.any {
             it.packageName in io.github.bogdanr.polyorama.core.lamp.VideoDark.APPS && it.playbackState?.state in VIDEO_OPEN
         } == true
+        // Plex for Android TV (2026-12-12, p3) plays a film with no media session at all: the lamp saw
+        // nothing playing and the other walls stayed lit on the clock. A video app in front while
+        // media audio plays counts as playing (never with our own screen in front: our ambient sound).
+        val silentVideo = if (p == null && sessions != null) frontVideoPlaying() else null
+        if (silentVideo != null) videoOpen = true
         // Without listener access nothing counts as playing: audio output alone also hears this
         // wall's own sound (ambient scenes, synth), which kept the lamp on for good (lamp failsafes v1).
         if (sessions == null && !noListenerLogged) {
@@ -641,13 +646,22 @@ class Lamp(private val svc: AgentService) {
             AgentLog.add("lamp: no notification-listener access, playback can't hold the lamp (hy300-install grants it)")
         }
         val was = playing
-        playing = p != null
-        playingWhat = p?.packageName
+        playing = p != null || silentVideo != null
+        playingWhat = p?.packageName ?: silentVideo
         if (playing != was) AgentLog.add("lamp: ${if (playing) "playing (${playingWhat})" else "nothing playing"}")
         // A phone that reached YouTube through YouTube's servers (its remembered TV), not our DIAL:
         // its volume should still move the room's (plan cast-v1 CA3).
         if (playing && !was && playingWhat == io.github.bogdanr.polyorama.agent.cast.DialServer.YT_PKG) svc.dial?.lounge?.follow(null)
         if (playing) touchQuiet("playing $playingWhat")
+    }
+
+    /** The video app ([io.github.bogdanr.polyorama.core.lamp.VideoDark.APPS]) in front while media audio plays, or null. */
+    private fun frontVideoPlaying(): String? {
+        if (io.github.bogdanr.polyorama.agent.gamepad.PadKeys.oursInFront() || HomeActivity.current != null) return null
+        val pkg = io.github.bogdanr.polyorama.agent.apps.FrontApp.now(svc)
+            ?.takeIf { it in io.github.bogdanr.polyorama.core.lamp.VideoDark.APPS } ?: return null
+        val am = svc.getSystemService(android.media.AudioManager::class.java) ?: return null
+        return if (am.isMusicActive) pkg else null
     }
 
     /**
