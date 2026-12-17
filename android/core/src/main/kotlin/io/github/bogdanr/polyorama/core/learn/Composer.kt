@@ -10,7 +10,9 @@ import kotlin.math.abs
  *   child's grade whose pack the child sees ([Releases]). No ceiling: a child who masters a skill moves on,
  *   whatever the grade. After [DAY_MAX] first tries of a skill in one day the track moves on to its next
  *   unmastered skill for the rest of the day (spacing: more of the same today adds little; mastery needs
- *   a second day anyway); with nothing left it stays. "Continuăm" is the track played least recently (a
+ *   a second day anyway); with nothing left it stays. Not Drumul: a longer line is not the next thing to
+ *   try while the shorter one is not known (2026-12-17: 40 jumps on 0..100 took a grade-1 child to 0..1000);
+ *   its track waits behind the others for the rest of the day instead. "Continuăm" is the track played least recently (a
  *   track never played first), so rounds go round the subjects; the next one is the one alternative.
  *   With maths alone that is the old rule: rounds alternate between thinking in place and walking.
  * - Questions: items missed last time first ([Progress.Skill.owed], up to [OWED]), then the skill's
@@ -45,6 +47,7 @@ object Composer {
     fun current(kid: Progress.Kid?, grade: Int, track: Track, today: Long = Long.MIN_VALUE, sees: (Pack) -> Boolean = MATH_ONLY): Skill? {
         val path = Skills.path(grade, track).filter { sees(it.pack) }
         val open = path.filter { kid?.skill(it.id)?.mastered != true }
+        if (track == Track.LINE) return open.firstOrNull() ?: path.lastOrNull()
         return open.firstOrNull { (kid?.skill(it.id)?.firstOn(today) ?: 0) < DAY_MAX } ?: open.firstOrNull() ?: path.lastOrNull()
     }
 
@@ -57,10 +60,17 @@ object Composer {
         Skills.tracks(grade, sees)
             // A track whose round went badly today waits behind the others: a win elsewhere comes next. The table goes
             // first each day while its stage isn't automatic yet (a short round: spacing makes facts fast).
-            .sortedWith(compareBy({ kid?.poorDay?.get(it) == today }, { !tableFirst(kid, grade, it, today, sees) },
+            .sortedWith(compareBy({ kid?.poorDay?.get(it) == today || dayFull(kid, grade, it, today, sees) }, { !tableFirst(kid, grade, it, today, sees) },
                 { kid?.trackMs?.get(it) ?: Long.MIN_VALUE }, { it.ordinal }))
             .mapNotNull { current(kid, grade, it, today, sees) }
             .take(n)
+
+    /** Drumul's current skill has had its [DAY_MAX] first tries today: the other subjects come first. */
+    private fun dayFull(kid: Progress.Kid?, grade: Int, t: Track, today: Long, sees: (Pack) -> Boolean): Boolean {
+        if (t != Track.LINE || today == Long.MIN_VALUE) return false
+        val cur = current(kid, grade, t, today, sees) ?: return false
+        return (kid?.skill(cur.id)?.firstOn(today) ?: 0) >= DAY_MAX
+    }
 
     /** The table's track, not yet played today, with a stage still to learn. */
     private fun tableFirst(kid: Progress.Kid?, grade: Int, t: Track, today: Long, sees: (Pack) -> Boolean): Boolean {

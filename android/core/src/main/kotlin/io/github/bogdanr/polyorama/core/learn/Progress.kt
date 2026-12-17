@@ -65,6 +65,10 @@ class Progress(
         val seenMs = HashMap<String, Long>()
         /** Drumul: the error of the last [MASTER_N] first tries, as a share of the line. */
         internal val errors = ArrayDeque<Double>()
+        /** Drumul: how much of the line this child sees now ([LineSpec.Support]), and the precise jumps in a row at it. */
+        var support = LineSpec.Support.NUMBERED
+            internal set
+        internal var supportRun = 0
         /** Facts: the times of the last [FLUENT_N] right first tries, ms (Kinect walking taken off). */
         internal val times = ArrayDeque<Long>()
         private val perDay = HashMap<Long, Int>()
@@ -261,8 +265,10 @@ class Progress(
         s.recent.addLast(a.ok)
         while (s.recent.size > s.masterN) s.recent.removeFirst()
         lineOf(a.item)?.let { line ->
-            s.errors.addLast(a.given.toIntOrNull()?.let(line::error) ?: 1.0)
+            val e = a.given.toIntOrNull()?.let(line::error) ?: 1.0
+            s.errors.addLast(e)
             while (s.errors.size > s.masterN) s.errors.removeFirst()
+            s.support.after(e, s.supportRun).let { (sup, run) -> s.support = sup; s.supportRun = run }
         }
         if (a.ok && s.fluentMs > 0) {
             s.times.addLast((a.rtMs - if (a.input == Input.KINECT) KINECT_MOVE_MS else 0L).coerceAtLeast(0L))
@@ -281,7 +287,8 @@ class Progress(
         if (!s.mastered) {
             val testOut = s.firstTotal == s.testOut && s.firstRight >= s.testOut - 1
             val steady = s.firstTotal >= s.masterN && s.days.size >= MASTER_DAYS && s.recentAccuracy() >= s.masterAcc
-            val precise = (s.medianError() ?: 0.0) <= LineSpec.PRECISE_SHARE
+            // Drumul: precise, and on the bare line (a line with its marks drawn is not yet known).
+            val precise = (s.medianError() ?: 0.0) <= LineSpec.PRECISE_SHARE && (s.errors.isEmpty() || s.support == LineSpec.Support.BARE)
             val quick = !s.fluentGates || s.fluent
             if ((testOut || steady) && precise && quick) s.masteredMs = a.tMs
         }

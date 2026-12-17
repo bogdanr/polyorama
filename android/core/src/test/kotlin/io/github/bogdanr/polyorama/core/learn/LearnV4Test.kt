@@ -159,4 +159,69 @@ class LearnV4Test {
         assertEquals(ProblemSkill.entries.toSet(), r.map { it.problem!!.kind }.toSet())
         assertTrue(Track.METHODS in Skills.tracks(3) { true } && Track.METHODS !in Skills.tracks(1) { true })
     }
+
+    // --- Drumul (owner 2026-12-17: a child guessed on 0..100 and was moved to 0..1000) ---
+
+    private fun jump(p: Progress, skill: String, target: Int, given: Int, t: Long) {
+        val l = assertNotNull(Progress.mathLine("$skill:$target"))
+        p.add("w", Rec.Ans(++seq, Answer(t, "k", skill, "$skill:$target", "$given", l.ok(given), 6000, 20_000, Attempt.FIRST, Input.REMOTE)))
+    }
+
+    @Test fun theLineNeverSkipsARangeThatIsNotKnown() {
+        val p = Progress(zone)
+        val today = p.dayOf(t0)
+        // 0..20 known (a day of precise jumps on the bare line), then a day of 40 jumps on 0..100, many far off.
+        repeat(14) { i -> jump(p, "line20", 2 + i, 2 + i, t0 - 2 * day + i * 1000L) }
+        repeat(14) { i -> jump(p, "line20", 3 + i, 3 + i, t0 - day + i * 1000L) }
+        val kid = p.kids["k"]!!
+        assertTrue(kid.skill("line20")!!.mastered)
+        repeat(40) { i -> jump(p, "line100", 10 + i * 2, if (i % 3 == 0) 10 + i * 2 + 25 else 10 + i * 2 + 3, t0 + i * 10_000L) }
+        assertFalse(kid.skill("line100")!!.mastered)
+        assertEquals(MathSkill.LINE100, Composer.current(kid, 1, Format.WALK, today))
+        // The day's share is done: Drumul waits behind the other subjects.
+        val sky = Composer.suggest(kid, 1, today, n = 6)
+        assertTrue(sky.indexOf(MathSkill.LINE100) == sky.size - 1, "$sky")
+    }
+
+    @Test fun theLineStartsNumberedAndFadesWithPreciseJumps() {
+        val p = Progress(zone)
+        jump(p, "line100", 84, 84, t0)
+        val s = p.kids["k"]!!.skill("line100")!!
+        assertEquals(LineSpec.Support.NUMBERED, s.support)
+        jump(p, "line100", 37, 38, t0 + 1000); jump(p, "line100", 62, 60, t0 + 2000)
+        assertEquals(LineSpec.Support.MARKED, s.support)
+        repeat(3) { jump(p, "line100", 20 + it, 20 + it, t0 + 3000 + it * 1000L) }
+        assertEquals(LineSpec.Support.MIDDLE, s.support)
+        // Right but not precise: stays; far off: one support back.
+        jump(p, "line100", 70, 78, t0 + 7000)
+        assertEquals(LineSpec.Support.MIDDLE, s.support)
+        jump(p, "line100", 70, 40, t0 + 8000)
+        assertEquals(LineSpec.Support.MARKED, s.support)
+    }
+
+    @Test fun aLineIsKnownOnlyBare() {
+        val p = Progress(zone)
+        // A test-out on the numbered line: 12 precise jumps, but the last three are what made it bare.
+        repeat(8) { jump(p, "line100", 10 + it * 9, 10 + it * 9, t0 + it * 1000L) }
+        val s = p.kids["k"]!!.skill("line100")!!
+        assertEquals(LineSpec.Support.MIDDLE, s.support)
+        assertFalse(s.mastered)
+        repeat(4) { jump(p, "line100", 15 + it * 9, 15 + it * 9, t0 + 10_000 + it * 1000L) }
+        assertEquals(LineSpec.Support.BARE, s.support)
+        assertTrue(s.mastered)
+    }
+
+    @Test fun theWayToANumberIsItsPlaceValue() {
+        assertEquals("84 înseamnă 8 zeci și 4 unități: 8 salturi de 10, apoi 4 pași.", MathFacts.lineWay(LineSpec(0, 100, 84)))
+        assertEquals("14 înseamnă 1 zece și 4 unități: 1 salt de 10, apoi 4 pași.", MathFacts.lineWay(LineSpec(0, 100, 14)))
+        assertEquals("7 înseamnă 7 unități: 7 pași.", MathFacts.lineWay(LineSpec(0, 20, 7)))
+        assertEquals("80 înseamnă 8 zeci: 8 salturi de 10.", MathFacts.lineWay(LineSpec(0, 100, 80)))
+        assertEquals("370 înseamnă 3 sute și 7 zeci: 3 salturi de 100, apoi 7 salturi de 10.", MathFacts.lineWay(LineSpec(0, 1000, 370)))
+        assertEquals("1200 înseamnă 1 mie și 2 sute: 1 salt de 1000, apoi 2 salturi de 100.", MathFacts.lineWay(LineSpec(0, 10_000, 1200)))
+        for (s in MathSkill.entries.filter { it.format == Format.WALK }) for (it in MathFacts.candidates(s, Rng(1), 200)) {
+            val l = it.line!!
+            assertEquals(0, (l.target - l.lo) % l.small, it.key)
+            assertTrue(it.how.startsWith("${l.target} înseamnă"), it.how)
+        }
+    }
 }

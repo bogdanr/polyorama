@@ -30,6 +30,7 @@ import io.github.bogdanr.polyorama.core.learn.Figure
 import io.github.bogdanr.polyorama.core.learn.Format
 import io.github.bogdanr.polyorama.core.learn.Input
 import io.github.bogdanr.polyorama.core.learn.Item
+import io.github.bogdanr.polyorama.core.learn.LineSpec
 import io.github.bogdanr.polyorama.core.learn.Pack
 import io.github.bogdanr.polyorama.core.learn.Recogniser
 import io.github.bogdanr.polyorama.core.learn.ReadSkill
@@ -1063,10 +1064,95 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         var lineFor = -1
         val calm = Calm()
         val masteredBefore = learn?.log?.read { it.kids[kid.id]?.skill(skill.id)?.mastered == true } ?: false
+        /** How much of the line this child sees (counted from their jumps, read again at each question). */
+        var support = readSupport()
+        /** A miss: when the jumps of "Uite cum" started (0 = none). */
+        var wayAt = 0L
+
+        private fun readSupport() = learn?.log?.read { it.kids[kid.id]?.skill(skill.id)?.support } ?: LineSpec.Support.NUMBERED
 
         override fun enter(now: Long) { prefetch(items.map { it.how }) }
 
         fun xOf(v: Number) = LINE_X0 + (LINE_X1 - LINE_X0) * (v.toFloat() - spec.lo) / (spec.hi - spec.lo)
+
+        private fun label(v: Int) = if (v >= 10_000) String.format(java.util.Locale.US, "%,d", v).replace(',', '\u2009') else "$v"
+
+        /** The marks of [sup] (all of them during a miss's way): every tick, numbered or only the middle. */
+        private fun marks(c: Canvas, sup: LineSpec.Support, alpha: Float) {
+            if (sup == LineSpec.Support.BARE || alpha <= 0f) return
+            val l = spec
+            val mid = (l.lo + l.hi) / 2
+            kit.line.strokeWidth = Design.STROKE
+            kit.small.color = Design.withAlpha(Design.DIM, alpha)
+            kit.line.color = Design.withAlpha(Design.DIM, alpha)
+            var v = l.lo + l.tick
+            while (v < l.hi) {
+                val shown = sup != LineSpec.Support.MIDDLE || v == mid
+                if (shown) {
+                    val x = xOf(v)
+                    val h = if (v == mid) 16f else 11f
+                    c.drawLine(x, LINE_Y - h, x, LINE_Y + h, kit.line)
+                    if (sup == LineSpec.Support.NUMBERED || v == mid) c.drawText(label(v), x, LINE_Y + 62f, kit.small)
+                }
+                v += l.tick
+            }
+        }
+
+        /** After a miss: jumps from the start by place value (8 of 10, then 4 of 1 for 84), the count over the dot. */
+        private fun way(c: Canvas, now: Long) {
+            if (wayAt == 0L) return
+            val l = spec
+            val a = (l.target - l.lo) / l.jump
+            val b = (l.target - l.lo - a * l.jump) / l.small
+            val t = now - wayAt - WAY_DELAY_MS
+            if (t < 0) return
+            // Landings so far, each with its arc; the one in flight eases along its arc.
+            val hops = ArrayList<Pair<Int, Int>>()
+            var v = l.lo
+            repeat(a) { hops += v to v + l.jump; v += l.jump }
+            repeat(b) { hops += v to v + l.small; v += l.small }
+            var elapsed = t
+            kit.line.strokeWidth = Design.STROKE
+            kit.line.color = accent
+            var dotX = xOf(l.lo)
+            var dotY = LINE_Y
+            var count = l.lo
+            for ((i, h) in hops.withIndex()) {
+                val dur = if (i < a) WAY_JUMP_MS else WAY_STEP_MS
+                val f = (elapsed.toFloat() / dur).coerceIn(0f, 1f)
+                val x0 = xOf(h.first)
+                val x1 = xOf(h.second)
+                // A small step is a low hop (no taller than it is wide: a tall one reads as a spring).
+                val rise = if (i < a) 46f else minOf(22f, abs(x1 - x0) * 0.8f)
+                // The arc as short segments up to f.
+                val n = 12
+                var px = x0
+                var py = LINE_Y
+                for (k in 1..(n * f).toInt().coerceAtLeast(0)) {
+                    val u = k / n.toFloat()
+                    val x = x0 + (x1 - x0) * u
+                    val y = LINE_Y - rise * 4 * u * (1 - u)
+                    c.drawLine(px, py, x, y, kit.line)
+                    px = x; py = y
+                }
+                dotX = x0 + (x1 - x0) * f
+                dotY = LINE_Y - rise * 4 * f * (1 - f)
+                if (f >= 1f) count = h.second
+                elapsed -= dur
+                if (elapsed < 0) break
+            }
+            kit.fill.color = accent
+            c.drawCircle(dotX, dotY, 9f, kit.fill)
+            kit.small.color = Design.TEXT
+            c.drawText(label(count), dotX, LINE_Y - 84f, kit.small)
+        }
+
+        /** How long the jumps of [l] take on the wall. */
+        private fun wayMs(l: LineSpec): Long {
+            val a = (l.target - l.lo) / l.jump
+            val b = (l.target - l.lo - a * l.jump) / l.small
+            return WAY_DELAY_MS + a * WAY_JUMP_MS + b * WAY_STEP_MS + WAY_HOLD_MS
+        }
 
         /** The Kinect: the marker follows the child along the line. */
         fun follow(b: LearnBody) {
@@ -1107,13 +1193,16 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             c.drawLine(LINE_X1, LINE_Y - 16f, LINE_X1, LINE_Y + 16f, kit.line)
             kit.small.color = Design.DIM
             c.drawText("${spec.lo}", LINE_X0, LINE_Y + 62f, kit.small)
-            c.drawText(if (spec.hi >= 10_000) String.format(java.util.Locale.US, "%,d", spec.hi).replace(',', '\u2009') else "${spec.hi}", LINE_X1, LINE_Y + 62f, kit.small)
+            c.drawText(label(spec.hi), LINE_X1, LINE_Y + 62f, kit.small)
+            // The child's marks; a miss's way shows them all, numbered.
+            if (wayAt > 0) marks(c, LineSpec.Support.NUMBERED, calm.level(now)) else marks(c, support, 1f)
             val at = if (guess >= 0) guess else value
             shownValue += (at - shownValue) * 0.35f
             if (guess >= 0) {
                 // The truth: its tick and number, and the gap from the jump.
                 val tx = xOf(spec.target)
-                kit.fill.color = accent
+                // Faint while the jumps show the way: they are what to look at.
+                kit.fill.color = if (wayAt > 0) Design.withAlpha(accent, 0.3f) else accent
                 c.drawRoundRect(minOf(tx, xOf(at)), LINE_Y - 4f, maxOf(tx, xOf(at)), LINE_Y + 4f, 4f, 4f, kit.fill)
                 kit.line.color = Design.TEXT
                 c.drawLine(tx, LINE_Y - 42f, tx, LINE_Y + 42f, kit.line)
@@ -1126,6 +1215,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             c.drawCircle(mx, LINE_Y - 50f, 10f, kit.fill)
             c.drawRoundRect(mx - 2f, LINE_Y - 34f, mx + 2f, LINE_Y + 22f, 2f, 2f, kit.fill)
             reachMeter(c, mx, LINE_Y + REACH_GAP, accent, guess < 0 && line?.ready(body?.frameMs ?: 0L) == true)
+            way(c, now)
             if (verdict.isNotEmpty()) {
                 kit.title.color = Design.TEXT
                 c.drawText(verdict, Design.W / 2, VERDICT_Y, kit.title)
@@ -1161,8 +1251,8 @@ class LearnView(private val act: Activity, private var asked: String?, private v
                 else -> R.string.learn_line_where
             })
             how = if (ok) "" else item.how
-            if (ok) sfx.right() else { sfx.look(); calm.start(now); say(item.how) }
-            nextAt = now + if (ok) 2000 else Explain.ms(skill.format, item)
+            if (ok) sfx.right() else { sfx.look(); calm.start(now); say(item.how); wayAt = now }
+            nextAt = now + if (ok) 2000 else maxOf(Explain.ms(skill.format, item), wayMs(s))
         }
 
         private fun next(now: Long) {
@@ -1175,7 +1265,8 @@ class LearnView(private val act: Activity, private var asked: String?, private v
                 go(End(kid, skill, round, items, masteredBefore))
                 return
             }
-            guess = -1; verdict = ""; how = ""; askedAt = now; shownAt = now; moved = false
+            guess = -1; verdict = ""; how = ""; askedAt = now; shownAt = now; moved = false; wayAt = 0L
+            support = readSupport()
         }
 
         override fun back(): Boolean {
@@ -1832,6 +1923,11 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         const val LINE_X0 = 140f
         const val LINE_X1 = 1140f
         const val LINE_Y = 260f
+        /** Drumul's way after a miss: a pause, each jump of ten (or the line's tenth), each small step, then a hold. */
+        const val WAY_DELAY_MS = 700L
+        const val WAY_JUMP_MS = 520L
+        const val WAY_STEP_MS = 320L
+        const val WAY_HOLD_MS = 1800L
         const val HOP_MS = 170L
         const val COUNTDOWN_MS = 8000L
         /** The head dot: its target this far under the card, its way up, its size (design px). */

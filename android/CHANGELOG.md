@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-17
+- en: Lessons, the number line: a child stays on a line until they know it (no jump from 0–100 to 0–1000 after a long day); the line starts with every mark numbered and the marks fade as the child places numbers precisely; a miss shows the way by place value (84: eight jumps of 10, then four steps)
+  ro: Lecții, drumul: copilul rămâne pe un drum până îl știe (nu mai sare de la 0–100 la 0–1000 după o zi lungă); drumul începe cu toate semnele numerotate, iar ele dispar pe măsură ce copilul nimerește precis; o greșeală arată drumul pe zeci și unități (84: opt salturi de 10, apoi patru pași)
 - en: Web Home: the room's lights, Identify and Calibrate are now at the top; the lights switch shows whether all are on, all off or how many are lit, and quick effects start open; with every lamp off it says the room is sleeping
   ro: Pagina Acasă din web: luminile camerei, Identifică și Calibrare sunt acum sus; comutatorul arată dacă toate sunt aprinse, toate stinse sau câte sunt aprinse, iar efectele rapide sunt deschise; cu toate lămpile stinse scrie că camera doarme
 

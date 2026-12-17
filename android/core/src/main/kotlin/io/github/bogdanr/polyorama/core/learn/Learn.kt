@@ -54,12 +54,44 @@ data class LineSpec(val lo: Int, val hi: Int, val target: Int) {
 
     fun ok(given: Int) = abs(given - target) <= near
 
+    /** The marks along the line while it is supported ([Support]): every 5 up to 20, else every tenth. */
+    val tick: Int get() = if (hi - lo <= 20) 5 else (hi - lo) / 10
+    /** The way to a number ("Uite cum"): jumps of [jump] (ten up to 100, then the line's tenth), then [small] steps. */
+    val jump: Int get() = if (hi - lo <= 100) 10 else (hi - lo) / 10
+    val small: Int get() = max(1, jump / 10)
+
     /** How far [given] is from the target, as a share of the line (Siegler's percent absolute error / 100). */
     fun error(given: Int): Double = abs(given - target).toDouble() / max(1, hi - lo)
 
     companion object {
         const val NEAR_SHARE = 0.10
         const val PRECISE_SHARE = 0.05
+    }
+
+    /**
+     * How much of the line is drawn for a child (owner 2026-12-17: a child guessed on a bare 0..100 line). It starts with
+     * every mark numbered and fades: [UP_AFTER] precise jumps in a row take one support away, a jump outside [NEAR_SHARE]
+     * gives one back. Counted from the child's own jumps (fading scaffolds; Siegler & Booth 2004 on anchors).
+     */
+    enum class Support {
+        /** Every [tick] marked and numbered. */
+        NUMBERED,
+        /** Every [tick] marked, only the middle numbered. */
+        MARKED,
+        /** Only the middle, marked and numbered. */
+        MIDDLE,
+        /** The bare line: its ends only. Mastery needs this. */
+        BARE;
+
+        /** After a jump with [error] (share of the line), with [run] precise jumps before it here: the support and run. */
+        fun after(error: Double, run: Int): Pair<Support, Int> = when {
+            error > NEAR_SHARE -> entries[maxOf(0, ordinal - 1)] to 0
+            error > PRECISE_SHARE -> this to 0
+            run + 1 >= UP_AFTER && this != BARE -> entries[ordinal + 1] to 0
+            else -> this to run + 1
+        }
+
+        companion object { const val UP_AFTER = 3 }
     }
 }
 

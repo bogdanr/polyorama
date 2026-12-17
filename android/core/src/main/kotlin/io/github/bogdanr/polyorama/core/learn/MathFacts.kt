@@ -238,16 +238,31 @@ object MathFacts {
 
     private fun line(skill: MathSkill, hi: Int, t: Int): Item {
         val mid = hi / 2
-        val unit = if (hi <= 20) 5 else hi / 10
-        val l = t / unit * unit
-        val how = when {
-            t == mid -> "$t e chiar la mijloc."
-            t % unit == 0 -> "$t e ${if (t < mid) "înainte de" else "după"} mijloc ($mid)."
-            else -> "$t e ${if (t < mid) "înainte de" else "după"} mijloc ($mid), între $l și ${l + unit}."
-        }
+        val spec = LineSpec(0, hi, t)
         // Near 0, the middle or the end is easy; far from all three is hard.
         val dist = minOf(t, abs(t - mid), hi - t).toDouble() / (hi / 4.0)
-        return Item("${skill.id}:$t", skill.id, "$t", "$t", how = how, beta = -0.6 + dist, line = LineSpec(0, hi, t))
+        return Item("${skill.id}:$t", skill.id, "$t", "$t", how = lineWay(spec), beta = -0.6 + dist, line = spec)
+    }
+
+    /**
+     * The way to a number on the line, by its place value (owner 2026-12-17: "how he should think about this"):
+     * "84 înseamnă 8 zeci și 4 unități: 8 salturi de 10, apoi 4 pași." The wall draws the same jumps.
+     */
+    internal fun lineWay(l: LineSpec): String {
+        val t = l.target
+        val a = (t - l.lo) / l.jump
+        val b = (t - l.lo - a * l.jump) / l.small
+        fun many(n: Int, one: String, more: String) = if (n == 1) "1 $one" else "$n $more"
+        fun part(unit: Int, n: Int) = when (unit) {
+            1 -> many(n, "unitate", "unități")
+            10 -> many(n, "zece", "zeci")
+            100 -> many(n, "sută", "sute")
+            else -> many(n, "mie", "mii")
+        }
+        fun moves(unit: Int, n: Int) = if (unit == 1) many(n, "pas", "pași") else many(n, "salt de $unit", "salturi de $unit")
+        val name = listOfNotNull(part(l.jump, a).takeIf { a > 0 }, part(l.small, b).takeIf { b > 0 }).joinToString(" și ")
+        val way = listOfNotNull(moves(l.jump, a).takeIf { a > 0 }, moves(l.small, b).takeIf { b > 0 }).joinToString(", apoi ")
+        return if (t == l.lo) "$t e chiar la început." else "$t înseamnă $name: $way."
     }
 
     // --- large skills: fresh random items ---
