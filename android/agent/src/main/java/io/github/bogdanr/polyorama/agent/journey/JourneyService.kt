@@ -143,7 +143,9 @@ class JourneyService(private val svc: AgentService) {
             } catch (e: Exception) {
                 AgentLog.add("journey: watch ${e.javaClass.simpleName}: ${e.message}")
             }
-            try { Thread.sleep(500) } catch (_: InterruptedException) {}
+            // Under a film with no hero running: a Constelatia started from a phone gets its hero up to 2 s later.
+            val quiet = hero == null && io.github.bogdanr.polyorama.agent.apps.FilmQuiet.on
+            try { Thread.sleep(if (quiet) 2000 else 500) } catch (_: InterruptedException) {}
         }
     }
 

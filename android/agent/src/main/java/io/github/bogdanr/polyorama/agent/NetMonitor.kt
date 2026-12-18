@@ -36,6 +36,7 @@ class NetMonitor(private val svc: AgentService) {
         private const val INCIDENTS = "net_incidents.txt"
         private const val COUNTERS = "net_counters.txt"
         private const val GW_AWAKE_MS = 5_000L
+        private const val GW_FILM_MS = 30_000L
         private const val GW_ASLEEP_MS = 60_000L
         private const val LINK_FAST_MS = 2_000L
         private const val LINK_SLOW_MS = 15_000L
@@ -238,9 +239,10 @@ class NetMonitor(private val svc: AgentService) {
                 health.onGateway(rtt)
                 dirtyCounters = true
             }
-            val wait = if (svc.power.interactive) GW_AWAKE_MS else GW_ASLEEP_MS
+            // Under a film the router is asked every 30 s (a ping is a process each time); the hint isn't drawn over an app.
+            val wait = if (!svc.power.interactive) GW_ASLEEP_MS else if (io.github.bogdanr.polyorama.agent.apps.FilmQuiet.on) GW_FILM_MS else GW_AWAKE_MS
             var waited = 0L
-            while (running && waited < wait) { Thread.sleep(250); waited += 250 }
+            while (running && waited < wait) { Thread.sleep(1000); waited += 1000 }
         }
     }
 

@@ -586,9 +586,16 @@ class HomeActivity : Activity(), Cluster.Listener {
 
     override fun onUpdate(state: UiState, effects: List<Effect>) {
         if (langChanged()) return
+        // Hidden under a film, nothing new to show: the cluster's 1 s refresh (liveness) was a full render
+        // nobody saw. A state change or an effect still renders, and so does onResume.
+        if (!resumed && effects.isEmpty() && state == quietState && io.github.bogdanr.polyorama.agent.apps.FilmQuiet.on) return
+        quietState = state
         render()
         for (e in effects) perform(e)
     }
+
+    /** The state of the last render that came from the cluster. */
+    private var quietState: UiState? = null
 
     /** Something outside the launcher covers or uncovers the wall (the colour test): say again what it shows. */
     fun wallScreenChanged() = render()

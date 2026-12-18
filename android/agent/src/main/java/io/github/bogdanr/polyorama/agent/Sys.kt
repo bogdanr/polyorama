@@ -107,9 +107,11 @@ object Sys {
     /** HY450: the fan's speed now (rpm), null when unreadable. */
     fun fanRpm(): Int? = if (HY450) fanNow() else null
 
+    private val FG_RPM = Regex("""fg_rpm=(\d+)""")
+
     /** Fan speed now: HY300 tach count, HY450 rpm. */
     private fun fanNow(): Int? =
-        if (HY450) Regex("""fg_rpm=(\d+)""").find(read(PRJ_INFO))?.groupValues?.get(1)?.toIntOrNull()
+        if (HY450) FG_RPM.find(read(PRJ_INFO))?.groupValues?.get(1)?.toIntOrNull()
         else read(FAN).toIntOrNull()
 
     fun read(path: String): String = try {

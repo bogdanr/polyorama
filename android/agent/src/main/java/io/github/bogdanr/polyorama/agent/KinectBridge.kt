@@ -371,7 +371,9 @@ class KinectBridge(private val svc: AgentService) {
                 }
                 if (s != null && s.optBoolean("present")) { reconcile(s); autoMount(s) }
                 followCamera()
-                busy = s != null && (s.optBoolean("open") || s.optInt("viewer_s") > 0)
+                // Under a film the Kinect stays open for presence (that comes through the feed, not this round):
+                // only a viewer keeps the 1 s round; the summary for the web page and HA is then up to 10 s old.
+                busy = s != null && ((s.optBoolean("open") && (cameraOn || !io.github.bogdanr.polyorama.agent.apps.FilmQuiet.on)) || s.optInt("viewer_s") > 0)
                 zones(s)
                 publishIfChanged()
             } catch (e: Throwable) {
@@ -447,9 +449,10 @@ class KinectBridge(private val svc: AgentService) {
             // client costs no extra CPU. `readers` 0 means the encoder is idle and the camera free.
             // It lives in the :kinect process, so ask over the socket; an empty object means the
             // process is down, which `status` already reports.
-            "h264" to runCatching {
+            // Asked only while the camera export is on: it was a socket call every round for an idle encoder.
+            "h264" to if (cameraOn) runCatching {
                 Json.Raw(link.call("GET", "/h264", 800).text.trim())
-            }.getOrNull(),
+            }.getOrNull() else null,
             // The Frigate event bridge (plan 3.5): whether it is configured, and what is open now.
             // `configured` false with `camera` true is the one silent way events stop, so it is
             // always visible here and on the web card.

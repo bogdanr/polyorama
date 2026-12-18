@@ -517,7 +517,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "GET" && p == "/api/brand" -> ok("boot_anim" to io.github.bogdanr.polyorama.agent.brand.BootAnim.state,
                 "power_on_logo" to io.github.bogdanr.polyorama.agent.brand.BootLogo.state)
             m == "GET" && p == "/api/audio" -> ok("route" to AudioRoute.current(), "forced_speaker" to AudioRoute.forcedSpeaker,
-                "synth" to synthJson(), "low_latency" to io.github.bogdanr.polyorama.agent.audio.LowLatencyAudio.json())
+                "synth" to synthJson(), "low_latency" to io.github.bogdanr.polyorama.agent.audio.LowLatencyAudio.json(),
+                "priority" to io.github.bogdanr.polyorama.agent.audio.AudioPriority.json())
             p == "/api/instrument/tests" && m == "GET" -> Reply("200 OK", svc.instrumentPreviews.json())
             p == "/api/instrument/tests" && m == "POST" -> {
                 try {

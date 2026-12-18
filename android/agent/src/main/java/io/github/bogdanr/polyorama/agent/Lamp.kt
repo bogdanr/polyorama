@@ -653,6 +653,19 @@ class Lamp(private val svc: AgentService) {
         // its volume should still move the room's (plan cast-v1 CA3).
         if (playing && !was && playingWhat == io.github.bogdanr.polyorama.agent.cast.DialServer.YT_PKG) svc.dial?.lounge?.follow(null)
         if (playing) touchQuiet("playing $playingWhat")
+        io.github.bogdanr.polyorama.agent.audio.AudioPriority.step(playing, playingWhat)
+        audioProfile()
+        io.github.bogdanr.polyorama.agent.apps.FilmQuiet.on = playing && playingWhat in io.github.bogdanr.polyorama.core.lamp.VideoDark.APPS
+    }
+
+    /** A rooted HY450's audio buffers follow what is in front ([io.github.bogdanr.polyorama.core.audio.AudioProfile]). */
+    private fun audioProfile() {
+        val ll = io.github.bogdanr.polyorama.agent.audio.LowLatencyAudio
+        if (ll.profile == null) return
+        val ours = io.github.bogdanr.polyorama.agent.gamepad.PadKeys.oursInFront() || HomeActivity.current != null
+        val video = !ours && io.github.bogdanr.polyorama.agent.apps.FrontApp.now(svc) in io.github.bogdanr.polyorama.core.lamp.VideoDark.APPS
+        val sound = playing || svc.getSystemService(android.media.AudioManager::class.java)?.isMusicActive != false
+        ll.step(svc, video, ours, sound)
     }
 
     /** The video app ([io.github.bogdanr.polyorama.core.lamp.VideoDark.APPS]) in front while media audio plays, or null. */
@@ -788,10 +801,9 @@ class Lamp(private val svc: AgentService) {
 
     /** The `lamp` event: on every state change at once, the countdown at most every 30 s. */
     private fun publish(force: Boolean) {
-        val j = json()
         val key = "$lit|$off|$reason|${room()}|$playingWhat|${decision?.reason}"
         if (!force && key == lastPublished) return
         lastPublished = key
-        Events.publish("lamp", Json.write(j))
+        Events.publish("lamp", Json.write(json()))
     }
 }

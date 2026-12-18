@@ -54,6 +54,7 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
 
     private val exec = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "pad-lights").apply { isDaemon = true } }
     private val sessions = HashMap<String, Session>()          // the exec thread's
+    private var lookedAt = 0L
     /** The last config a session read (for the probe's dump), and which session holds it. */
     @Volatile private var lastConfig: SmcPadProtocol.Config? = null
 
@@ -132,6 +133,9 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
     private fun tick() {
         try {
             val now = SystemClock.elapsedRealtime()
+            // No pad's lights held: look for one once a second, not 20 times (its lights come on up to 1 s later).
+            if (sessions.isEmpty() && now - lookedAt < 1000) return
+            lookedAt = now
             val lit = enabled()
             val byKey = LinkedHashMap<String, MutableList<MidiHub.Device>>()
             for (d in hub.devices()) if (d.connected) keyOf(d)?.let { byKey.getOrPut(it) { ArrayList() } += d }

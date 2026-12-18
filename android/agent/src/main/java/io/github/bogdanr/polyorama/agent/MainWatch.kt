@@ -49,7 +49,7 @@ object MainWatch {
                             if (len >= STALL_MS && (!reported || len >= REPORT_MS)) report(len, seen, ongoing = false)
                             sampling = false
                         }
-                        if (now - answeredAt >= (if (Dark.on) DARK_TICK_MS else PING_MS)) { postedAt = now; pending = true; main.post(ping) }
+                        if (now - answeredAt >= (if (slow()) DARK_TICK_MS else PING_MS)) { postedAt = now; pending = true; main.post(ping) }
                     } else {
                         val quiet = now - postedAt
                         if (quiet >= SAMPLE_MS) {
@@ -60,7 +60,7 @@ object MainWatch {
                         }
                     }
                     // Stuck in the dark: sample at the normal pace, or the stall would have one sample a second.
-                    Thread.sleep(if (Dark.on && !pending) DARK_TICK_MS else TICK_MS)
+                    Thread.sleep(if (slow() && !pending) DARK_TICK_MS else TICK_MS)
                 } catch (_: InterruptedException) {
                     return@Thread
                 } catch (_: Throwable) {
@@ -68,6 +68,9 @@ object MainWatch {
             }
         }, "main-watch").apply { isDaemon = true; priority = Thread.MAX_PRIORITY; start() }
     }
+
+    /** Dark, or under a film: one ping a second (a stall still gets its samples: a pending ping is sampled at the normal pace). */
+    private fun slow() = Dark.on || io.github.bogdanr.polyorama.agent.apps.FilmQuiet.on
 
     /** The main thread's innermost frames of our own code (or of the platform when none). */
     private fun frames(): String {

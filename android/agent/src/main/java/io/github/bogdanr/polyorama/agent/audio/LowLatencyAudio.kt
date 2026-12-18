@@ -4,6 +4,7 @@ import android.content.Context
 import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.agent.Json
 import io.github.bogdanr.polyorama.agent.Sys
+import io.github.bogdanr.polyorama.core.audio.AudioProfile
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
@@ -28,6 +29,15 @@ import kotlin.concurrent.thread
  * (a few seconds of silence); with Magisk a module repeats it at every boot, before audio starts,
  * and skips itself if the vendor files ever change. Nothing on /vendor is written.
  *
+ * Two profiles since 2026-12-17 ([AudioProfile], owner: low latency for the instruments, "good sound
+ * for Plex"): the patched pair (LOW) and the vendor's own (FILM), both kept in [STAGE]. A change
+ * bind-mounts the pair wanted (or takes our mount off) and restarts the audio services, only while
+ * the wall has been silent for 4 s: a restart under a playing film left p3's HAL waiting for its DSP
+ * until a reboot. So nothing here restarts audio at the agent's start any more; a new wall gets its
+ * first patch the same way, in its first silence on our own screens. A boot starts in LOW (the module).
+ *
+ *   GET /api/audio -> "low_latency": {"state": ..., "profile": "low" | "film" | null}
+ *
  * Undo: remove /data/adb/modules/polyorama-audio and reboot.
  */
 object LowLatencyAudio {
@@ -49,16 +59,58 @@ object LowLatencyAudio {
     private const val STAGE = "/data/adb/polyorama-audio"
     private const val MODULE = "/data/adb/modules/polyorama-audio"
 
-    /** active | applied | no root | not this projector | unknown firmware | failed: why */
+    /** active (LOW) | film (FILM) | changing | no root | not this projector | unknown firmware | failed: why */
     @Volatile var state = "not checked"; private set
+    /** What /vendor shows now; null until known, on another firmware and during a change. */
+    @Volatile var profile: AudioProfile.Kind? = null; private set
+    @Volatile private var su: String? = null
+    private var policy = AudioProfile.State()
+    private val busy = java.util.concurrent.atomic.AtomicBoolean(false)
 
-    fun json() = Json.obj("state" to state)
+    fun json() = Json.obj("state" to state, "profile" to profile?.word)
 
-    /** Once per agent start, off the main thread (a few su calls; an audio restart only when it applies). */
+    /** Once per agent start, off the main thread (a few su calls, no audio restart: [step] does the changes). */
     fun start(ctx: Context) {
         thread(name = "low-latency-audio", isDaemon = true) {
             try { run(ctx) } catch (e: Exception) { state = "failed: ${e.javaClass.simpleName}: ${e.message}" }
             AgentLog.add("audio: low latency $state")
+        }
+    }
+
+    /** Every 2 s from the lamp's loop: changes the profile when [AudioProfile] says so. */
+    fun step(ctx: Context, videoFront: Boolean, oursFront: Boolean, sound: Boolean) {
+        val root = su ?: return
+        if (busy.get()) return
+        val (next, go) = AudioProfile.step(policy, AudioProfile.Input(android.os.SystemClock.elapsedRealtime(), profile, videoFront, oursFront, sound))
+        policy = next
+        if (go == null || !busy.compareAndSet(false, true)) return
+        thread(name = "audio-profile", isDaemon = true) {
+            try { change(root, go) } catch (e: Exception) { state = "failed: ${e.javaClass.simpleName}: ${e.message}" } finally { busy.set(false) }
+        }
+    }
+
+    /** The pair for [to] over /vendor, the audio services again, and a check that sound is back. */
+    private fun change(su: String, to: AudioProfile.Kind) {
+        val p = HY450
+        val from = profile
+        profile = null; state = "changing"
+        val low = to == AudioProfile.Kind.LOW
+        fun put(path: String, want: String, file: String) =
+            "[ \"\$(md5sum $path | cut -c1-32)\" = $want ] || { umount $path 2>/dev/null; [ \"\$(md5sum $path | cut -c1-32)\" = $want ] || mount -o bind $STAGE/$file $path; }; " +
+                "[ \"\$(md5sum $path | cut -c1-32)\" = $want ] || { echo \"not the $file wanted\"; exit 3; }\n"
+        val script = put(p.xml, if (low) p.xmlDone else p.xmlOrig, if (low) "devices.xml" else "devices.orig.xml") +
+            put(p.lib, if (low) p.libDone else p.libOrig, if (low) "lib.so" else "lib.orig.so") +
+            "setprop ctl.restart vendor.audio-hal; sleep 1; setprop ctl.restart audioserver\n" +
+            "i=0; while [ \$i -lt 20 ]; do sleep 1; service check media.audio_flinger | grep -q ': found' && { echo back; exit 0; }; i=\$((i+1)); done; echo \"audio did not come back\"; exit 4"
+        val (ok, out) = sh(su, script, timeoutS = 40)
+        if (ok) {
+            profile = to; state = if (low) "active" else "film"
+            AudioPriority.audioRestarted()
+            AgentLog.add("audio: profile ${from?.word} -> ${to.word} (${if (low) "10 ms mixer" else "the vendor's 40 ms"})")
+        } else {
+            // "did not come back": the HAL waits for its DSP (seen once, under a playing film); only a reboot clears it.
+            state = "failed: ${out.lines().lastOrNull().orEmpty().take(80)}"
+            AgentLog.add("audio: profile ${from?.word} -> ${to.word} FAILED: ${out.takeLast(160)}${if ("come back" in out) " — no sound until this projector is restarted" else ""}")
         }
     }
 
@@ -71,29 +123,31 @@ object LowLatencyAudio {
         val xml = read(su, p.xml) ?: run { state = "no root"; return }
         val libMd5 = md5(lib); val xmlMd5 = md5(xml)
         val magisk = sh(su, io.github.bogdanr.polyorama.agent.MagiskQuiet.prefix() + "[ -d /data/adb/modules ]").first
-        when {
-            libMd5 == p.libDone && xmlMd5 == p.xmlDone -> {
-                state = "active"
-                // Patched for this boot only (bind mounts): make later boots patched too.
-                if (magisk && !sh(su, "[ -f $MODULE/module.prop ]").first) writeModule(ctx, su, p, lib, xml)
-            }
-            libMd5 == p.libOrig && xmlMd5 == p.xmlOrig -> {
-                val newLib = patchLib(lib, p) ?: run { state = "unknown firmware"; return }
-                val newXml = patchXml(xml)
-                if (md5(newLib) != p.libDone || md5(newXml) != p.xmlDone) { state = "failed: patch mismatch"; return }
-                val dir = File(ctx.filesDir, "lowlat").apply { mkdirs() }
-                File(dir, "lib.so").writeBytes(newLib); File(dir, "devices.xml").writeBytes(newXml)
-                val script = "mkdir -p $STAGE && cp ${dir.path}/lib.so $STAGE/lib.so && cp ${dir.path}/devices.xml $STAGE/devices.xml" +
-                    " && chmod 644 $STAGE/* && chcon u:object_r:vendor_file:s0 $STAGE/lib.so; chcon u:object_r:vendor_configs_file:s0 $STAGE/devices.xml;" +
-                    " mount -o bind $STAGE/devices.xml ${p.xml} && mount -o bind $STAGE/lib.so ${p.lib}" +
-                    " && setprop ctl.restart vendor.audio-hal && sleep 1 && setprop ctl.restart audioserver"
-                val (ok, out) = sh(su, script)
-                if (!ok) { state = "failed: $out"; return }
-                state = "applied"
-                if (magisk) writeModule(ctx, su, p, newLib, newXml)
-            }
-            else -> state = "unknown firmware"
+        // Both pairs, each made from what is there and checked against the measured files.
+        val now = when {
+            libMd5 == p.libDone && xmlMd5 == p.xmlDone -> AudioProfile.Kind.LOW
+            libMd5 == p.libOrig && xmlMd5 == p.xmlOrig -> AudioProfile.Kind.FILM
+            else -> { state = "unknown firmware"; return }
         }
+        val low = now == AudioProfile.Kind.LOW
+        val doneLib = if (low) lib else patchLib(lib, p.offset, p.old, p.new)
+        val origLib = if (low) patchLib(lib, p.offset, p.new, p.old) else lib
+        val doneXml = if (low) xml else patchXml(xml, VENDOR_PERIODS, LOW_PERIODS)
+        val origXml = if (low) patchXml(xml, LOW_PERIODS, VENDOR_PERIODS) else xml
+        if (doneLib == null || origLib == null || md5(doneLib) != p.libDone || md5(origLib) != p.libOrig ||
+            md5(doneXml) != p.xmlDone || md5(origXml) != p.xmlOrig) { state = "failed: patch mismatch"; return }
+        val dir = File(ctx.filesDir, "lowlat").apply { mkdirs() }
+        val files = mapOf("lib.so" to doneLib, "lib.orig.so" to origLib, "devices.xml" to doneXml, "devices.orig.xml" to origXml)
+        files.forEach { (n, b) -> File(dir, n).writeBytes(b) }
+        val (ok, out) = sh(su, "mkdir -p $STAGE && " + files.keys.joinToString(" && ") { "cp ${dir.path}/$it $STAGE/$it" } +
+            " && chmod 644 $STAGE/* && chcon u:object_r:vendor_file:s0 $STAGE/lib.so $STAGE/lib.orig.so;" +
+            " chcon u:object_r:vendor_configs_file:s0 $STAGE/devices.xml $STAGE/devices.orig.xml; true")
+        if (!ok) { state = "failed: $out"; return }
+        // Later boots start patched (the module mounts only over the exact originals).
+        if (magisk && !sh(su, "[ -f $MODULE/module.prop ]").first) writeModule(ctx, su, p, doneLib, doneXml)
+        profile = now
+        state = if (low) "active" else "film"
+        this.su = su
     }
 
     /** A Magisk module: the same two files at every boot, only over the exact originals. */
@@ -116,18 +170,21 @@ object LowLatencyAudio {
         AgentLog.add(if (ok) "audio: low latency kept for later boots (Magisk module)" else "audio: Magisk module not written: $out")
     }
 
-    private fun patchLib(b: ByteArray, p: Patch): ByteArray? {
-        if (b.size < p.offset + p.old.size || p.old.indices.any { b[p.offset + it] != p.old[it] }) return null
-        return b.copyOf().also { c -> p.new.indices.forEach { c[p.offset + it] = p.new[it] } }
+    private fun patchLib(b: ByteArray, offset: Int, old: ByteArray, new: ByteArray): ByteArray? {
+        if (b.size < offset + old.size || old.indices.any { b[offset + it] != old[it] }) return null
+        return b.copyOf().also { c -> new.indices.forEach { c[offset + it] = new[it] } }
     }
 
-    /** Speaker and headphone periods 960 x 2 -> 240 x 4; the rest of the file as it was. */
-    private fun patchXml(b: ByteArray): ByteArray {
+    private const val VENDOR_PERIODS = "period_size=\"960\" period_count=\"2\""
+    private const val LOW_PERIODS = "period_size=\"240\" period_count=\"4\""
+
+    /** Speaker and headphone periods [from] -> [to] (960 x 2 <-> 240 x 4); the rest of the file as it was. */
+    private fun patchXml(b: ByteArray, from: String, to: String): ByteArray {
         val re = Regex("<platform_devices\\b.*?/>", RegexOption.DOT_MATCHES_ALL)
         return re.replace(String(b, Charsets.UTF_8)) { m ->
             val blk = m.value
             if ("device=\"OUT_SPK\"" in blk || "device=\"OUT_HP\"" in blk)
-                blk.replace("period_size=\"960\" period_count=\"2\"", "period_size=\"240\" period_count=\"4\"")
+                blk.replace(from, to)
             else blk
         }.toByteArray(Charsets.UTF_8)
     }
@@ -142,10 +199,10 @@ object LowLatencyAudio {
         if (!p.waitFor(10, TimeUnit.SECONDS) || p.exitValue() != 0 || bytes.isEmpty()) null else bytes
     }.getOrNull()
 
-    private fun sh(su: String, script: String): Pair<Boolean, String> = runCatching {
+    private fun sh(su: String, script: String, timeoutS: Long = 20): Pair<Boolean, String> = runCatching {
         val p = ProcessBuilder(su, "-mm", "-c", script).redirectErrorStream(true).start()
         p.outputStream.close()
         val out = p.inputStream.bufferedReader().readText().trim()
-        if (!p.waitFor(20, TimeUnit.SECONDS)) { p.destroy(); false to "timed out" } else (p.exitValue() == 0) to out
+        if (!p.waitFor(timeoutS, TimeUnit.SECONDS)) { p.destroy(); false to "timed out" } else (p.exitValue() == 0) to out
     }.getOrElse { false to "${it.javaClass.simpleName}: ${it.message}" }
 }

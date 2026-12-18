@@ -282,7 +282,11 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
             // A camera plugged in or out: its items light up or dim (cheap: a cached status).
             node.relayout(layout()) + node.tick(showMs())
         }
-        send(out.send)
+        // The 1 s hello goes from this thread: a new thread for each was a thread a second on every wall.
+        if (out.send.isNotEmpty() && out.send.all { it is Msg.Hello }) {
+            val sock = socket; val addrs = peerAddrs
+            if (sock != null && addrs.isNotEmpty()) transmit(out.send, addrs, sock)
+        } else send(out.send)
         // Liveness changes move pages between walls without a state change: refresh anyway.
         publish(RemoteNode.Out(effects = out.effects, changed = true))
     }
@@ -300,28 +304,30 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
         if (addrs.isEmpty()) return
         val sock = socket ?: return
         // Off the caller's thread (often the main thread): network on main is forbidden.
-        thread(name = "cluster-tx", isDaemon = true) {
-            var lastKey: Msg? = null
-            for (m in msgs) {
-                if (m is Msg.KeyMsg && m == lastKey) Thread.sleep(15) // the second copy, a bit later
-                lastKey = m
-                val out = if (m is Msg.Hello) helloNet?.let { f -> runCatching { f() }.getOrNull() }?.let { m.copy(net = it) } ?: m else m
-                val b = MsgCodec.encode(out).toByteArray()
-                for (a in addrs) try {
-                    sock.send(DatagramPacket(b, b.size, a, PORT)); tx++
-                } catch (e: Exception) {
-                    // Unreachable peer (asleep, offline): liveness handles it.
-                }
+        thread(name = "cluster-tx", isDaemon = true) { transmit(msgs, addrs, sock) }
+    }
+
+    private fun transmit(msgs: List<Msg>, addrs: List<java.net.InetAddress>, sock: java.net.DatagramSocket) {
+        var lastKey: Msg? = null
+        for (m in msgs) {
+            if (m is Msg.KeyMsg && m == lastKey) Thread.sleep(15) // the second copy, a bit later
+            lastKey = m
+            val out = if (m is Msg.Hello) helloNet?.let { f -> runCatching { f() }.getOrNull() }?.let { m.copy(net = it) } ?: m else m
+            val b = MsgCodec.encode(out).toByteArray()
+            for (a in addrs) try {
+                sock.send(DatagramPacket(b, b.size, a, PORT)); tx++
+            } catch (e: Exception) {
+                // Unreachable peer (asleep, offline): liveness handles it.
             }
-            // A state change goes again 40 and 200 ms later (snappy plan v1): one lost Wi-Fi packet
-            // left p4 on the old scene until the next 1 s hello (a 2 s late start). Repeats are
-            // harmless: a state older than the receiver's is ignored.
-            val st = msgs.lastOrNull { it is Msg.StateMsg } ?: return@thread
-            val b = MsgCodec.encode(st).toByteArray()
-            for (delay in longArrayOf(40L, 160L)) {
-                Thread.sleep(delay)
-                for (a in addrs) try { sock.send(DatagramPacket(b, b.size, a, PORT)); tx++ } catch (e: Exception) {}
-            }
+        }
+        // A state change goes again 40 and 200 ms later (snappy plan v1): one lost Wi-Fi packet
+        // left p4 on the old scene until the next 1 s hello (a 2 s late start). Repeats are
+        // harmless: a state older than the receiver's is ignored.
+        val st = msgs.lastOrNull { it is Msg.StateMsg } ?: return
+        val b = MsgCodec.encode(st).toByteArray()
+        for (delay in longArrayOf(40L, 160L)) {
+            Thread.sleep(delay)
+            for (a in addrs) try { sock.send(DatagramPacket(b, b.size, a, PORT)); tx++ } catch (e: Exception) {}
         }
     }
 
