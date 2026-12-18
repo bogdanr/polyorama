@@ -10,6 +10,10 @@ and in Romanian:
 the update (the wall shows them when it asks, the web UI under System); the GitHub release uses
 the same text. Fixes nobody would notice don't need a line.
 
+## 2026-12-18
+- en: Lessons, times tables: counting by the number is shown only when a fact is met; after a miss the wall says the fact itself ("7 times 8 makes 56"); a few seconds after a question the voice says the answer, and a fact counts as known only when the child answers first; a table answered by counting (slower the further the count) is not passed yet
+  ro: Lecții, tabla înmulțirii: numărarea din 3 în 3 apare doar când copilul întâlnește un fapt nou; după o greșeală se spune faptul („7 ori 8 fac 56”); după câteva secunde vocea spune răspunsul, iar un fapt e știut doar când copilul răspunde înaintea ei; o tablă spusă numărând (tot mai încet cu cât numără mai departe) nu e încă trecută
+
 ## 2026-12-17
 - en: Lessons, the number line: a child stays on a line until they know it (no jump from 0–100 to 0–1000 after a long day); the line starts with every mark numbered and the marks fade as the child places numbers precisely; a miss shows the way by place value (84: eight jumps of 10, then four steps)
   ro: Lecții, drumul: copilul rămâne pe un drum până îl știe (nu mai sare de la 0–100 la 0–1000 după o zi lungă); drumul începe cu toate semnele numerotate, iar ele dispar pe măsură ce copilul nimerește precis; o greșeală arată drumul pe zeci și unități (84: opt salturi de 10, apoi patru pași)

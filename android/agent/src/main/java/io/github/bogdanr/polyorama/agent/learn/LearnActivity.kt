@@ -777,8 +777,16 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             SystemClock.elapsedRealtime() - askedAt, own.deadlineMs, attempt, input))
     }
 
-    /** What the voice says after a wrong answer: the word (reading), else "Uite cum: …". */
-    private fun howSaid(item: Item): String = if (item.faces.isNotEmpty()) item.solved else if (item.steps.isNotEmpty()) item.answer else str(R.string.learn_how, item.how)
+    /** What the voice says after a wrong answer: the word (reading), the fact itself (a table fact met before), else "Uite cum: …". */
+    private fun howSaid(item: Item): String = when {
+        item.faces.isNotEmpty() -> item.solved
+        item.steps.isNotEmpty() -> item.answer
+        Tables.recited(item) -> item.how
+        else -> str(R.string.learn_how, item.how)
+    }
+
+    /** The way shown under the worked fact: none for a table fact met before (its fact is the way). */
+    private fun howShown(item: Item): String = if (Tables.recited(item)) "" else str(R.string.learn_how, item.how)
 
     /** Alege: a question, its cards (five in maths); walk under one and jump, or ← → OK. Citesc: the word, three pictures. */
     private inner class Pick(val kid: Child, val skill: Skill, val items: List<Item>, firstTime: Boolean) : Stage() {
@@ -812,6 +820,29 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         val taught = HashSet<Int>()
         /** Citesc: words to read, pictures to pick. */
         val reading = skill.track == Track.READ
+        /** Tabla înmulțirii: when the voice says the answer of the question now asked (ms after it; 0 = never), for which question. */
+        var promptDelay = 0L
+        var promptFor = -1
+        /** The voice said the answer of the question now asked: the answer after it is [Attempt.PROMPTED]. */
+        var prompted = false
+        val goal = Tables.goalFor(kid.grade)
+
+        /** The question now asked: (position, stage) as one number. */
+        private fun question() = round.pos * 2 + if (round.stage == Round.Stage.AGAIN) 1 else 0
+
+        /** Constant time delay (Tabla înmulțirii): the voice says the answer when the child has not, in time. */
+        private fun prompt(now: Long, item: Item) {
+            if (phase != Phase.ASK || round.stage != Round.Stage.FIRST) return
+            val q = question()
+            if (promptFor != q) {
+                promptFor = q; prompted = false
+                promptDelay = learn?.log?.read { Tables.promptMs(it.kids[kid.id], item.key, goal) } ?: 0L
+            }
+            if (prompted || promptDelay <= 0 || now - askedAt < promptDelay) return
+            prompted = true
+            shownAt = now
+            say(item.answer)
+        }
 
         val firstTime = firstTime
 
@@ -834,7 +865,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             if (!it.intro || round.stage != Round.Stage.FIRST || !taught.add(idx)) return
             phase = Phase.TEACH
             exSolved = it.solved
-            exHow = str(R.string.learn_how, it.how)
+            exHow = howShown(it)
             calm.start(now)
             say(teachSaid(it))
             nextAt = now + Explain.ms(skill.format, it) + TEACH_MORE_MS
@@ -843,6 +874,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         override fun draw(c: Canvas, now: Long) {
             if (due(nextAt, now, calm.on)) { nextAt = 0; next(now) }
             val item = items[round.step.item]
+            prompt(now, item)
             val shown = item.shown(round.shift)
             val lit: (Int) -> Boolean = when (phase) {
                 Phase.DEMO -> { k -> k == demoFocus(now) }
@@ -868,7 +900,8 @@ class LearnView(private val act: Activity, private var asked: String?, private v
                 item.parts.isNotEmpty() -> kit.word(c, item.parts, Design.W / 2, WORD_Y, accent, cue = !masteredBefore, alpha = qa)
                 else -> {
                     kit.question.color = Design.withAlpha(Design.TEXT, qa)
-                    kit.fitted(c, if (phase == Phase.ASK) item.prompt else item.solved, Design.W / 2, 126f, kit.question, WallKit.QUESTION, 800f)
+                    // After the voice said it: the fact whole, so the child finds its card.
+                    kit.fitted(c, if (phase == Phase.ASK && !(prompted && promptFor == question())) item.prompt else item.solved, Design.W / 2, 126f, kit.question, WallKit.QUESTION, 800f)
                 }
             }
             for (k in 0 until minOf(n, shown.size)) {
@@ -978,11 +1011,18 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             val given = item.shown(round.shift)[k]
             val ok = item.right(given)
             if (round.pos == 0 && round.stage == Round.Stage.FIRST && firstMove > 0) learn?.signal(kid.id, "first_move", firstMove - askedAt)
-            // Right after being shown a new fact: logged, not counted.
-            val attempt = if (round.step.item in taught && round.stage == Round.Stage.FIRST) Attempt.AGAIN else round.attempt
+            // Right after being shown a new fact: logged, not counted. After the voice said it: prompted.
+            val after = prompted && promptFor == question() && round.stage == Round.Stage.FIRST
+            val attempt = when {
+                round.step.item in taught && round.stage == Round.Stage.FIRST -> Attempt.AGAIN
+                after -> Attempt.PROMPTED
+                else -> round.attempt
+            }
             log(kid, skill, item, given, ok, askedAt, attempt, input)
             picked = k; pickedAt = now; shownAt = now
-            when (round.answer(ok)) {
+            when (round.answer(ok, prompted = after)) {
+                // Found after the voice: the card lifts, no point; it comes back a few questions later.
+                Round.Outcome.PROMPTED -> { msg = ""; sfx.focus(); nextAt = now + 1100 }
                 Round.Outcome.POINT -> {
                     msg = ""; cometFrom = k; cometAt = now; flying = round.step.item; sfx.right(); nextAt = now + 1100
                     // Citesc: the word (or the whole sentence) read aloud after it was read right (the child hears what they read).
@@ -993,7 +1033,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
                 Round.Outcome.MODEL, Round.Outcome.SHOWN -> {
                     msg = ""
                     exSolved = item.solved
-                    exHow = str(R.string.learn_how, item.how)
+                    exHow = howShown(item)
                     calm.start(now)
                     sfx.look()
                     say(howSaid(item))
@@ -1465,6 +1505,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
                     calm.start(now); sfx.look(); say(it.said)
                     nextAt = now + Explain.ms(Format.PICK, it)
                 }
+                Round.Outcome.PROMPTED -> {} // only Alege prompts
             }
         }
 

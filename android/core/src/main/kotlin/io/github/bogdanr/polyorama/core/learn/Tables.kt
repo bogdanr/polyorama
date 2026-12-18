@@ -17,8 +17,18 @@ import io.github.bogdanr.polyorama.core.photos.Rng
  *   child whose recent table answers are all right and quick is asked the new facts straight away ([probing]), many at
  *   a time, so a child who knows the table passes a stage in a round or two; a slip brings the teaching back. With no
  *   answers yet, the grade is the only guess: from clasa a III-a the wall asks first.
- * - The way ("Uite cum") follows the fact: counting by the number for ×2, ×3, ×4, ×5 and ×10; derived facts for the
- *   others and in the mixed stages (×9 = ×10 − n, ×8 = double the ×4: [MathFacts.derived]).
+ * - The way follows the fact, only when it is met ([Item.intro]): counting by the number for ×2, ×3, ×4, ×5 and ×10;
+ *   derived facts for the others and in the mixed stages (×9 = ×10 − n, ×8 = double the ×4: [MathFacts.derived]).
+ *   After a miss the wall says the fact itself, said like a line of a poem ([recite]: "7 ori 8 fac 56"), never the
+ *   count again (owner 2026-12-18; Baroody 2006: counting is a step to understand, retrieval is the goal, and each
+ *   counted answer practises the count, not the fact).
+ * - Constant time delay ([promptMs]; Wolery et al. 1992, McCallum et al. 2004 "taped problems"): a fact the child
+ *   missed is answered by the wall after [PROMPT_SOON_MS]; any other after the child's quick goal and
+ *   [PROMPT_AFTER_MS] more. An answer after the wall's is [Attempt.PROMPTED]: a fact is known only when the child is
+ *   faster than the voice. Counting loses: it is slower than the voice.
+ * - Counting shows in the times ([counting]): a child who retrieves answers ×7 about as fast as ×2; one who counts
+ *   takes longer the further the count. When a table's right answers grow by [COUNT_SLOPE_MS] or more per step, the
+ *   table is counted: its stage is not passed, and the voice comes as soon as a retrieved fact would ([retrievalMs]).
  * - Quick ([goalFor]) follows age: a younger child presses the remote more slowly.
  */
 enum class TableSkill(
@@ -74,6 +84,15 @@ object Tables {
     const val PROBE_N = 6
     /** The tables counted by their number in "Uite cum" (short counts); the others use derived facts. */
     private val COUNTED = setOf(2, 3, 4, 5, 10)
+    /** Constant time delay: a fact missed or not yet answered right since; then any other after the goal plus this. */
+    const val PROMPT_SOON_MS = 2000L
+    const val PROMPT_AFTER_MS = 500L
+    /** A table counted: its right answers take this much longer per step of the other factor (and grow steadily). */
+    const val COUNT_SLOPE_MS = 250.0
+    const val COUNT_MIN_R = 0.6
+    const val COUNT_MIN_FACTS = 5
+    /** While counted: the voice comes this long after the child's own retrieval time, never before [PROMPT_SOON_MS]. */
+    const val RETRIEVE_MARGIN_MS = 1000L
 
     /**
      * Quick, for a child of [grade]: the remote's presses take a young child longer (owner: speed by age). Clasa
@@ -98,9 +117,61 @@ object Tables {
     /** The fact [a] × [b] of [skill], with the way that suits the fact. */
     fun item(skill: TableSkill, a: Int, b: Int, rng: Rng, intro: Boolean = false): Item {
         val t = if (!skill.mixed) skill.tables[0] else 0
-        val how = if (t in COUNTED) counting(t, a, b) else MathFacts.derived(a, b)
+        val how = when {
+            !intro -> recite(a, b)
+            t in COUNTED -> counting(t, a, b)
+            else -> MathFacts.derived(a, b)
+        }
         return MathFacts.mulItem(skill.id, a, b, how, rng, intro)
     }
+
+    /** The fact as it is said, like a line of a poem: "7 ori 8 fac 56". */
+    fun recite(a: Int, b: Int) = "$a ori $b fac ${a * b}"
+
+    /** A fact asked again, not met: the wall says the fact itself after a miss, no "Uite cum". */
+    fun recited(item: Item) = TableSkill.of(item.skill) != null && !item.intro
+
+    /**
+     * When the wall says the answer of table item [key] for this child, ms after it is asked; null = never (not a
+     * table fact). A fact last missed (or answered after the voice) gets it soon; while a table of it is counted,
+     * as soon as a retrieved fact would come ([retrievalMs]).
+     */
+    fun promptMs(kid: Progress.Kid?, key: String, goalMs: Long): Long? {
+        if (TableSkill.of(key.substringBefore(':')) == null) return null
+        val f = family(key) ?: return null
+        val st = kid?.facts?.get(factKey(f))
+        if (st != null && st.streak == 0) return PROMPT_SOON_MS
+        val counted = listOf(f.first, f.second).distinct().mapNotNull { t -> if (counting(kid, t)) retrievalMs(kid, t) else null }
+        val late = goalMs + PROMPT_AFTER_MS
+        return counted.minOrNull()?.let { minOf(late, maxOf(PROMPT_SOON_MS, it + RETRIEVE_MARGIN_MS)) } ?: late
+    }
+
+    /** Table [t]'s facts with a last right time: the other factor (2..10) → ms. */
+    private fun times(kid: Progress.Kid?, t: Int): List<Pair<Int, Long>> = (2..10).mapNotNull { o ->
+        val ms = kid?.facts?.get(factKey(minOf(t, o) to maxOf(t, o)))?.lastMs ?: -1L
+        if (ms >= 0) o to ms else null
+    }
+
+    /**
+     * Is table [t] counted rather than known? Its last right times against the other factor: a slope of at least
+     * [COUNT_SLOPE_MS] per step with a correlation of at least [COUNT_MIN_R], over [COUNT_MIN_FACTS] facts or more.
+     */
+    fun counting(kid: Progress.Kid?, t: Int): Boolean {
+        val pts = times(kid, t)
+        if (pts.size < COUNT_MIN_FACTS) return false
+        val n = pts.size.toDouble()
+        val mx = pts.sumOf { it.first } / n
+        val my = pts.sumOf { it.second.toDouble() } / n
+        var sxy = 0.0; var sxx = 0.0; var syy = 0.0
+        for ((x, y) in pts) { sxy += (x - mx) * (y - my); sxx += (x - mx) * (x - mx); syy += (y - my) * (y - my) }
+        if (sxx <= 0 || syy <= 0) return false
+        val slope = sxy / sxx
+        val r = sxy / kotlin.math.sqrt(sxx * syy)
+        return slope >= COUNT_SLOPE_MS && r >= COUNT_MIN_R
+    }
+
+    /** How long a fact of table [t] takes this child when it is retrieved: its third quickest right time. */
+    fun retrievalMs(kid: Progress.Kid?, t: Int): Long? = times(kid, t).map { it.second }.sorted().let { it.getOrNull(2) ?: it.lastOrNull() }
 
     /** Skip counting by the stage's table [t]: "Numărăm din 3 în 3: 3, 6, 9, 12. 3 × 4 = 12". */
     internal fun counting(t: Int, a: Int, b: Int): String {
@@ -134,11 +205,14 @@ object Tables {
         }
     }
 
-    /** A table's stage: every fact last answered right and quick. A mixed stage: every fact automatic. */
+    /**
+     * A table's stage: every fact last answered right and quick. A mixed stage: every fact automatic. Neither while
+     * one of its tables is still counted ([counting]).
+     */
     fun passed(kid: Progress.Kid?, skill: TableSkill, goalMs: Long): Boolean = skill.facts.all {
         val s = state(kid, it, goalMs)
         s == State.AUTOMATIC || (!skill.mixed && s == State.QUICK)
-    }
+    } && skill.tables.none { counting(kid, it) }
 
     /**
      * Ask the new facts straight away: the child's last [PROBE_N] counted table answers were all right and quick, or

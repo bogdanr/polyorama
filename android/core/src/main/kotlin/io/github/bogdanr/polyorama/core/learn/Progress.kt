@@ -231,15 +231,15 @@ class Progress(
         if (Tables.isFact(a.skill)) Tables.family(a.item)?.let { f ->
             val st = kid.facts.getOrPut(Tables.factKey(f)) { Fact() }
             st.seenMs = max(st.seenMs, a.tMs)
-            if (a.attempt == Attempt.FIRST || a.attempt == Attempt.RETEST) {
+            if (a.attempt == Attempt.FIRST || a.attempt == Attempt.RETEST || a.attempt == Attempt.PROMPTED) {
                 val rt = (a.rtMs - if (a.input == Input.KINECT) KINECT_MOVE_MS else 0L).coerceAtLeast(0L)
-                if (a.ok) {
+                if (a.ok && a.attempt != Attempt.PROMPTED) {
                     st.streak++
                     st.lastMs = rt
                     val d = dayOf(a.tMs)
                     st.bestByDay[d] = minOf(st.bestByDay[d] ?: Long.MAX_VALUE, rt)
                 } else { st.streak = 0; st.bestByDay.clear(); st.lastMs = -1 }
-                kid.tableRecent.addLast(if (a.ok) rt else -1L)
+                kid.tableRecent.addLast(if (a.ok && a.attempt != Attempt.PROMPTED) rt else -1L)
                 while (kid.tableRecent.size > Tables.PROBE_N) kid.tableRecent.removeFirst()
             }
         }
@@ -252,7 +252,7 @@ class Progress(
         if (a.attempt != Attempt.AGAIN) {
             // A guided word problem missed is owed too: it comes back first next time.
             s.owed.remove(a.item)
-            if (!a.ok) {
+            if (!a.ok || a.attempt == Attempt.PROMPTED) {
                 s.owed.add(a.item)
                 while (s.owed.size > OWED_MAX) s.owed.remove(s.owed.first())
             }

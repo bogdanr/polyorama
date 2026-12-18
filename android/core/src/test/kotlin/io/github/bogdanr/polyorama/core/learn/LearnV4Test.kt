@@ -28,9 +28,9 @@ class LearnV4Test {
         assertEquals(10, TableSkill.T2.facts.size)
         assertEquals(45, TableSkill.UP10.facts.size)
         // The way follows the fact: counting for ×3, derived for ×7 and in the mixed stages.
-        assertEquals("Numărăm din 3 în 3: 3, 6, 9, 12. 3 × 4 = 12", Tables.item(TableSkill.T3, 3, 4, Rng(1)).how)
-        assertFalse(Tables.item(TableSkill.T7, 7, 6, Rng(1)).how.startsWith("Numărăm"))
-        assertFalse(Tables.item(TableSkill.UP4, 3, 4, Rng(1)).how.startsWith("Numărăm"))
+        assertEquals("Numărăm din 3 în 3: 3, 6, 9, 12. 3 × 4 = 12", Tables.item(TableSkill.T3, 3, 4, Rng(1), intro = true).how)
+        assertFalse(Tables.item(TableSkill.T7, 7, 6, Rng(1), intro = true).how.startsWith("Numărăm"))
+        assertFalse(Tables.item(TableSkill.UP4, 3, 4, Rng(1), intro = true).how.startsWith("Numărăm"))
         // Quick follows age.
         assertEquals(4700L, Tables.goalFor(0)); assertEquals(4300L, Tables.goalFor(1)); assertEquals(TABLE_FLUENT_MS, Tables.goalFor(5))
         for (s in TableSkill.entries) for (it in Tables.candidates(s, Rng(2))) {
@@ -223,5 +223,65 @@ class LearnV4Test {
             assertEquals(0, (l.target - l.lo) % l.small, it.key)
             assertTrue(it.how.startsWith("${l.target} înseamnă"), it.how)
         }
+    }
+
+    // --- Tabla: retrieval, not counting (owner 2026-12-18: "ca pe o poezie pe care să știi să o zici pe sărite") ---
+
+    @Test fun theCountIsShownOnlyWhenAFactIsMet() {
+        assertEquals("Numărăm din 3 în 3: 3, 6, 9, 12. 3 × 4 = 12", Tables.item(TableSkill.T3, 3, 4, Rng(1), intro = true).how)
+        val again = Tables.item(TableSkill.T3, 3, 4, Rng(1))
+        assertEquals("3 ori 4 fac 12", again.how)
+        assertTrue(Tables.recited(again))
+        assertFalse(Tables.recited(Tables.item(TableSkill.T3, 3, 4, Rng(1), intro = true)))
+        assertEquals("7 ori 8 fac 56", Tables.item(TableSkill.UP10, 7, 8, Rng(1)).how)
+    }
+
+    @Test fun theVoiceAnswersAMissedFactSoonAndOthersAfterTheGoal() {
+        val p = Progress(zone)
+        val goal = Tables.goalFor(3)
+        assertEquals(goal + Tables.PROMPT_AFTER_MS, Tables.promptMs(p.kids["k"], "tab3:3x4", goal))
+        assertEquals(null, Tables.promptMs(p.kids["k"], "add20:3+4", goal))
+        ans(p, "tab3", "tab3:3x4", false, 6000, t0)
+        val kid = p.kids["k"]!!
+        assertEquals(Tables.PROMPT_SOON_MS, Tables.promptMs(kid, "tab3:4x3", goal))
+        ans(p, "tab3", "tab3:3x4", true, 2000, t0 + 1000, Attempt.RETEST)
+        assertEquals(goal + Tables.PROMPT_AFTER_MS, Tables.promptMs(kid, "tab3:3x4", goal))
+    }
+
+    @Test fun anAnswerAfterTheVoiceIsNotKnown() {
+        val p = Progress(zone)
+        ans(p, "tab3", "tab3:3x4", true, 1500, t0)
+        val kid = p.kids["k"]!!
+        val f = kid.facts["3x4"]!!
+        assertTrue(f.quick(3500))
+        ans(p, "tab3", "tab3:3x5", true, 5200, t0 + 1000, Attempt.PROMPTED)
+        assertEquals(0, kid.facts["3x5"]!!.streak)
+        assertFalse(kid.facts["3x5"]!!.quick(3500))
+        assertTrue("tab3:3x5" in kid.skill("tab3")!!.owed)
+        assertEquals(-1L, kid.tableRecent.last())
+        // In the round: no point, back a few questions later.
+        val r = Round(8, redo = true)
+        assertEquals(Round.Outcome.PROMPTED, r.answer(true, prompted = true))
+        assertEquals(Round.Mark.MISS, r.mark(0))
+        assertTrue(r.advance())
+        assertEquals(Round.Stage.FIRST, r.stage)
+        assertEquals(9, r.steps)
+    }
+
+    @Test fun aCountedTableIsSeenInItsTimesAndNotPassed() {
+        // A child (×2): ×1 in 7 s, ×3 in 9 s, ×4 in 15 s, ×5 in 31 s. Here: right, under a lax goal, but each step slower.
+        val counted = Progress(zone)
+        (2..10).forEachIndexed { i, o -> ans(counted, "tab3", "tab3:3x$o", true, 1200L + 400L * o, t0 + i * 1000L) }
+        (2..10).forEachIndexed { i, o -> ans(counted, "tab3", "tab3:3x$o", true, 1200L + 400L * o, t0 + day + i * 1000L) }
+        val k = counted.kids["k"]!!
+        assertTrue(Tables.counting(k, 3))
+        assertFalse(Tables.passed(k, TableSkill.T3, 10_000))
+        // The voice comes as soon as a retrieved fact would: the third quickest (2.8 s) and a second.
+        assertEquals(3800L, Tables.promptMs(k, "tab3:3x9", 10_000))
+        // The same answers about as fast whatever the step: retrieved.
+        val known = Progress(zone)
+        val noise = listOf(300L, -200L, 100L, 0L, -300L, 200L, -100L, 250L, -250L)
+        (2..10).forEachIndexed { i, o -> ans(known, "tab3", "tab3:3x$o", true, 2000L + noise[i], t0 + i * 1000L) }
+        assertFalse(Tables.counting(known.kids["k"]!!, 3))
     }
 }

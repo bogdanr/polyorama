@@ -22,7 +22,7 @@ import kotlin.math.min
 class Round(val size: Int, val redo: Boolean, val retest: Boolean = true) {
     enum class Mark { NONE, POINT, MISS }
     enum class Stage { FIRST, AGAIN }
-    enum class Outcome { POINT, RIGHT_AGAIN, LEARNED, MODEL, SHOWN }
+    enum class Outcome { POINT, RIGHT_AGAIN, LEARNED, MODEL, SHOWN, PROMPTED }
 
     /** A question of the round: item [item] (0 until [size]), first time or [retest]. */
     class Step(val item: Int, val retest: Boolean)
@@ -67,12 +67,23 @@ class Round(val size: Int, val redo: Boolean, val retest: Boolean = true) {
     /** Card rotations for the question now asked ([Item.shown]): a retest and a redo never put the right card where it was. */
     val shift: Int get() = (if (step.retest) 2 else 0) + (if (stage == Stage.AGAIN) 1 else 0)
 
-    /** The question now asked was answered, [right] or not. */
-    fun answer(right: Boolean): Outcome {
+    /**
+     * The question now asked was answered, [right] or not. [prompted]: after the wall said the answer ([Attempt.PROMPTED]):
+     * right is no point and comes back like a miss, without a "Uite cum" ([Outcome.PROMPTED]).
+     */
+    fun answer(right: Boolean, prompted: Boolean = false): Outcome {
         check(!done && shown == null) { "no question waiting" }
         val s = step
         val o = when {
             right && stage == Stage.AGAIN -> Outcome.RIGHT_AGAIN
+            right && prompted -> {
+                if (s.retest) laterList += s.item else {
+                    marks[s.item] = Mark.MISS
+                    if (!retest || queue.size - pos - 1 < MIN_LEFT) laterList += s.item
+                    else queue.add(min(pos + RETEST_GAP + 1, queue.size), Step(s.item, true))
+                }
+                Outcome.PROMPTED
+            }
             right && s.retest -> { learnedList += s.item; Outcome.LEARNED }
             right -> { marks[s.item] = Mark.POINT; Outcome.POINT }
             stage == Stage.AGAIN -> Outcome.SHOWN

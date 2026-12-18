@@ -29,7 +29,12 @@ enum class Attempt(val code: Char) {
     /** A missed item back a few items later: counts for the ratings, not for points or mastery. */
     RETEST('r'),
     /** A word problem the wall partly solved (backward fading, learn-v2): logged, never counted. */
-    GUIDED('g');
+    GUIDED('g'),
+    /**
+     * Answered after the wall said the answer (Tabla înmulțirii, constant time delay): not known yet. Never a point and
+     * never counted as right; for the fact it is a miss (it comes back, its run starts again).
+     */
+    PROMPTED('p');
 
     companion object { fun of(c: Char) = entries.firstOrNull { it.code == c } }
 }
