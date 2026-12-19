@@ -51,4 +51,21 @@ object AppFront {
         active && next.menu && next.overlay in MENU_OVER && next.appliedMs != prev.appliedMs
 
     private val MENU_OVER = setOf(Overlay.MENU, Overlay.SCENE, Overlay.AMBIENT)
+
+    /** Saved for what was in front: one of our screens. */
+    const val OURS = ""
+    /** Saved for what was in front: another app, not named yet. */
+    const val OTHER = "?"
+
+    /**
+     * The agent just started again (an update, a crash) under the app [now] ("" = ours is in front):
+     * the app only came back because our screen died over it when [before] (saved while the last
+     * agent ran) was one of ours. Then the launcher takes the wall back (2026-12-19: an update
+     * left HTC Settings, opened long before, in front of Spate). Only in the first [WINDOW_MS] after
+     * the start, never when nothing was saved, and never over an app that was in front already.
+     */
+    fun resurfaced(before: String?, now: String, sinceStartMs: Long): Boolean =
+        before == OURS && now.isNotEmpty() && sinceStartMs in 0..WINDOW_MS
+
+    const val WINDOW_MS = 60_000L
 }

@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-19
+- en: After an update a projector goes back to its own screen, instead of showing an old app (such as Settings) left open behind it
+  ro: După o actualizare, proiectorul revine la ecranul lui, în loc să arate o aplicație veche (de exemplu Setări) rămasă deschisă în spate
 - en: A film on one projector now also turns off the ceiling and floor projectors, not only the walls
   ro: Un film pe un proiector stinge acum și proiectoarele de pe tavan și podea, nu doar pereții
 - en: Multiplication table: the voice waits as long as each child needs (their own speed, harder facts get more time), and "quick" is set in whole seconds by age

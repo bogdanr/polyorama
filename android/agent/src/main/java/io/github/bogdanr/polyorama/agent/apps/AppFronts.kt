@@ -5,6 +5,7 @@ import android.app.AppOpsManager
 import android.app.Application
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
+import android.content.Context
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -40,6 +41,12 @@ class AppFronts(private val svc: AgentService) : Application.ActivityLifecycleCa
     private val main = Handler(Looper.getMainLooper())
     private val pool = Executors.newSingleThreadExecutor { r -> Thread(r, "app-front").apply { isDaemon = true } }
     private val startedAt = SystemClock.elapsedRealtime()
+    /** What was in front, kept across restarts ([AppFront.OURS], [AppFront.OTHER] or a package). */
+    private val saved = svc.getSharedPreferences("app_front", Context.MODE_PRIVATE)
+    /** What was in front while the last agent ran: read before this one writes. */
+    private val before: String? = saved.getString(FRONT, null)
+    /** The first look after the start decides whether an app only came back because we restarted. */
+    @Volatile private var restartCheck = true
 
     /** Our screens that are resumed now (written on the main thread). */
     @Volatile private var ours = 0
@@ -74,7 +81,14 @@ class AppFronts(private val svc: AgentService) : Application.ActivityLifecycleCa
         ours = (ours - 1).coerceAtLeast(0)
         val t = ++turn
         // Another of our screens may be about to resume, and an app takes a moment to come up.
-        main.postDelayed({ if (t == turn && ours == 0) { pool.execute { svc.publishLauncher() }; look(t, RECENT_MS, 0) } }, SETTLE_MS)
+        main.postDelayed({
+            if (t == turn && ours == 0) {
+                // Something else is in front, maybe never named (no usage access): not ours any more.
+                saved.edit().putString(FRONT, AppFront.OTHER).apply()
+                pool.execute { svc.publishLauncher() }
+                look(t, RECENT_MS, 0)
+            }
+        }, SETTLE_MS)
     }
 
     /** Ask the usage events which app came in front (they lag a cold start: a few tries). */
@@ -131,7 +145,13 @@ class AppFronts(private val svc: AgentService) : Application.ActivityLifecycleCa
         CatalogRunner.lastApp = pkg
         CatalogRunner.lastAppLabel = label
         if (!same && pkg.isNotEmpty()) AgentLog.add("apps: $label ($pkg) is in front of this wall")
+        saved.edit().putString(FRONT, pkg).apply()
         try { svc.publishLauncher() } catch (e: Exception) { CrashLog.caught("app front publish", e) }
+        if (restartCheck) {
+            restartCheck = false
+            // Our screen died over an old app (an update, a crash): it was never asked for, the launcher takes the wall back.
+            if (AppFront.resurfaced(before, pkg, SystemClock.elapsedRealtime() - startedAt)) back("it came back when the agent restarted")
+        }
     }
 
     // ---- The room takes the wall back ----------------------------------------------------------
@@ -240,6 +260,7 @@ class AppFronts(private val svc: AgentService) : Application.ActivityLifecycleCa
     private companion object {
         /** One of our screens closing into another: the next one resumes well within this. */
         const val SETTLE_MS = 1_500L
+        const val FRONT = "front"
         /** The usage events looked at after our screen left the front (it left [SETTLE_MS] ago). */
         const val RECENT_MS = 15_000L
         const val DAY_MS = 24 * 3600_000L

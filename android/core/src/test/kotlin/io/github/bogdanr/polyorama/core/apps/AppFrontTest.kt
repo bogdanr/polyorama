@@ -27,6 +27,18 @@ class AppFrontTest {
     private fun start(s: UiState, def: io.github.bogdanr.polyorama.core.scene.SceneDef = moon) =
         Nav.quietStart(s, 1, layout, def, def.defaults(), seed = 7, t0Ms = ++t)
 
+    @Test fun anAppThatCameBackOnlyBecauseTheAgentRestartedGivesWay() {
+        // Our launcher was in front, an update restarted the agent, an old app surfaced.
+        assertTrue(AppFront.resurfaced(AppFront.OURS, "com.htc.htcsettings", 2_000))
+        // The app was in front before the restart (named or not): it stays.
+        assertFalse(AppFront.resurfaced("com.google.android.youtube.tv", "com.google.android.youtube.tv", 2_000))
+        assertFalse(AppFront.resurfaced(AppFront.OTHER, "com.htc.htcsettings", 2_000))
+        // Nothing saved (first start of this version of the agent), ours in front, or long after the start.
+        assertFalse(AppFront.resurfaced(null, "com.htc.htcsettings", 2_000))
+        assertFalse(AppFront.resurfaced(AppFront.OURS, "", 2_000))
+        assertFalse(AppFront.resurfaced(AppFront.OURS, "com.htc.htcsettings", AppFront.WINDOW_MS + 1))
+    }
+
     @Test fun whatTheRoomStartsTakesTheWall() {
         val running = start(home)
         assertEquals("scene", AppFront.takes(home, running))              // from the empty room
