@@ -195,25 +195,81 @@ object Fortress {
         if (flag) banner(x + w * 0.12f, tip - roof * 0.22f, d, plan)
     }
 
-    /** The bridge on tall piers from the left up to the gate: arches, its parapet lit. */
-    private fun bridge(p: Painter, x0: Float, x1: Float, deck: Float, ground: Float, n: Int) {
-        val sh = Shape()
-        sh.moveTo(x0, ground)
+    /**
+     * The bridge from the gate tower on the hillside to the castle's gate (owner 2026-12-19: "a bridge
+     * to the castle which looks weird": it was one flat pale shape with holes). A stone viaduct now:
+     * round arches on piers that grow wider towards their feet, the thickness of the bridge seen inside
+     * every arch (the far side of each pier and the vault's underside, in shade), rings of arch stones,
+     * courses of masonry, a string course under the parapet with its shadow, a parapet with merlons, and
+     * the piers going down into the dark of the valley. From [x0] to [x1], its roadway at [deck], the
+     * piers' feet at [ground]; [n] arches.
+     */
+    private fun bridge(p: Painter, d: Dice, x0: Float, x1: Float, deck: Float, ground: Float, n: Int) {
+        val hgt = ground - deck
+        val top = deck - hgt * 0.05f
         val span = (x1 - x0) / n
-        val pier = span * 0.22f
-        for (k in 0 until n) {
-            val a = x0 + k * span
-            sh.lineTo(a, deck)
-            // pier, then the arch springing to the next
-            sh.lineTo(a, ground)
-            sh.lineTo(a + pier, ground)
-            sh.lineTo(a + pier, deck + (ground - deck) * 0.35f)
-            sh.quadTo(a + pier + (span - pier) / 2, deck + (ground - deck) * 0.02f, a + span, deck + (ground - deck) * 0.35f)
+        val pier = span * 0.25f
+        val spring = deck + hgt * 0.36f
+        val crown = deck + hgt * 0.10f
+        val batter = pier * 0.20f
+        fun opening(k: Int, grow: Float = 0f): Shape {
+            val xl = x0 + k * span + pier - grow; val xr = x0 + (k + 1) * span + grow
+            val peak = spring - (spring - crown + grow) * 4f / 3f
+            // (wound against the wall's outline: it cuts a hole in it)
+            return Shape().moveTo(xl + batter, ground).lineTo(if (k == n - 1) xr else xr - batter, ground).lineTo(xr, spring)
+                .cubicTo(xr, peak, xl, peak, xl, spring).close()
         }
-        sh.lineTo(x1, ground).lineTo(x1, deck - (ground - deck) * 0.05f).lineTo(x0, deck - (ground - deck) * 0.05f).close()
-        val deckH = (ground - deck)
-        p.fill(sh, Ink.Linear(0f, deck, 0f, ground, intArrayOf(STONE, STONE_SHADE, STONE_DEEP), floatArrayOf(0f, 0.5f, 1f)))
-        p.fill(Shape().polygon(x0, deck - deckH * 0.05f, x1, deck - deckH * 0.05f, x1, deck + deckH * 0.03f, x0, deck + deckH * 0.03f), Ink.Solid(STONE_LIT))
+        val wall = Shape().moveTo(x0, top).lineTo(x1, top).lineTo(x1, ground).lineTo(x0, ground).close()
+        val face = Shape.of(wall)
+        for (k in 0 until n) face.append(opening(k))
+        // inside the arches: the bridge is as thick as a cart is wide, and we see into it from the left
+        val thick = span * 0.13f
+        p.clip(wall) {
+            p.fill(face.mapped(1f, 0f, 0f, 1f, thick, 0f), Ink.Linear(0f, crown, 0f, ground, intArrayOf(STONE_SHADE, STONE_DEEP, 0xFF2A241C.toInt(), 0xFF0C0C0A.toInt()), floatArrayOf(0f, 0.22f, 0.6f, 1f)))
+            // the vault's underside catches a little of the light thrown up from the lit stone
+            for (k in 0 until n) p.clip(opening(k)) {
+                p.fill(opening(k).mapped(1f, 0f, 0f, 1f, thick, 0f), Ink.Solid(0))
+                p.stroke(opening(k).mapped(1f, 0f, 0f, 1f, thick, 0f), Ink.Linear(0f, crown, 0f, spring + hgt * 0.1f, intArrayOf(0x50FFE8C0, 0x00FFE8C0), floatArrayOf(0f, 1f)), maxOf(1f, span * 0.02f))
+            }
+        }
+        // the face: lit stone under the parapet, falling into shade towards the valley
+        p.fill(face, Ink.Linear(0f, top, 0f, ground, intArrayOf(STONE_LIT, STONE, STONE_SHADE, STONE_DEEP), floatArrayOf(0f, 0.22f, 0.62f, 1f)))
+        p.clip(face) {
+            val course = maxOf(2.5f, hgt * 0.040f)
+            var y = ground; var row = 0
+            while (y > top) {
+                p.stroke(Shape().moveTo(x0, y).lineTo(x1, y), Ink.Solid(0x2A402A18), maxOf(0.5f, hgt * 0.005f))
+                var bx = x0 + (if (row % 2 == 0) 0f else course * 1.1f)
+                while (bx < x1) { p.stroke(Shape().moveTo(bx, y).lineTo(bx, y - course), Ink.Solid(0x1E402A18), maxOf(0.5f, hgt * 0.004f)); bx += course * 2.2f }
+                y -= course; row++
+            }
+            Skin.mottle(p, d, x0, top, x1, ground, ((x1 - x0) * hgt / 320f).toInt().coerceIn(6, 90), course * 0.45f, 0x16FFF8E8)
+            Skin.mottle(p, d, x0, spring, x1, ground, ((x1 - x0) * hgt / 700f).toInt().coerceIn(4, 40), course * 0.6f, 0x1C201810)
+            for (k in 0 until n) {
+                // the ring of arch stones: a pale band round the opening, its joints, and a keystone
+                val ring = opening(k, span * 0.035f)
+                p.stroke(ring, Ink.Solid(0x38FFF4DC), span * 0.07f)
+                p.stroke(opening(k, span * 0.07f), Ink.Solid(0x40402A18), maxOf(0.6f, span * 0.008f))
+                val mx = x0 + k * span + pier + (span - pier) / 2
+                p.fill(Shape().polygon(mx - span * 0.035f, crown - span * 0.085f, mx + span * 0.035f, crown - span * 0.085f, mx + span * 0.025f, crown + 1f, mx - span * 0.025f, crown + 1f), Ink.Solid(0x50FFF4DC))
+                // each pier: its edge towards the light, the shade it stands in on its far side, rain's dark streaks down it
+                val px = x0 + k * span
+                p.fill(Shape().polygon(px, spring, px + pier * 0.16f, spring, px + pier * 0.16f, ground, px, ground), Ink.Linear(px, 0f, px + pier * 0.16f, 0f, intArrayOf(0x40FFF4DC, 0x00FFF4DC), floatArrayOf(0f, 1f)))
+                p.fill(Shape().polygon(px + pier * 0.45f, spring - hgt * 0.1f, px + pier + batter, spring - hgt * 0.1f, px + pier + batter, ground, px + pier * 0.45f, ground),
+                    Ink.Linear(px + pier * 0.45f, 0f, px + pier + batter, 0f, intArrayOf(0x00201810, 0x60201810), floatArrayOf(0f, 1f)))
+                for (q in 0 until 2) {
+                    val sx = px + pier * d.range(0.2, 0.8).toFloat()
+                    p.stroke(Shape().moveTo(sx, deck + hgt * 0.04f).lineTo(sx + pier * 0.04f, deck + hgt * d.range(0.25, 0.5).toFloat()), Ink.Solid(0x24201810), maxOf(0.8f, pier * 0.06f))
+                }
+            }
+            // the shade under the string course, and the piers' feet lost in the dark of the valley
+            p.fill(wall, Ink.Linear(0f, deck + hgt * 0.015f, 0f, deck + hgt * 0.075f, intArrayOf(0x70201810, 0x00201810), floatArrayOf(0f, 1f)))
+            p.fill(wall, Ink.Linear(0f, spring + hgt * 0.10f, 0f, ground, intArrayOf(0x00141A12, 0xF0141A12.toInt()), floatArrayOf(0f, 1f)))
+        }
+        // the string course standing out under the parapet, the parapet's own top edge, its merlons
+        p.fill(Shape().polygon(x0, deck - hgt * 0.004f, x1, deck - hgt * 0.004f, x1, deck + hgt * 0.016f, x0, deck + hgt * 0.016f), Ink.Solid(STONE_LIT))
+        p.fill(Shape().polygon(x0, top - hgt * 0.004f, x1, top - hgt * 0.004f, x1, top + hgt * 0.008f, x0, top + hgt * 0.008f), Ink.Solid(STONE_LIT))
+        crenels(p, x0, top, x1 - x0, hgt * 0.022f, false)
     }
 
     /** The whole castle: [u] px wide, its foot's middle at ([cx], [gy]); [d] decides its windows. */
@@ -274,7 +330,7 @@ object Fortress {
             for (k in 1 until 6) p.stroke(Shape().moveTo(gx - gw, base - gh * k / 6).lineTo(gx + gw, base - gh * k / 6), Ink.Solid(0xFF5A4A3A.toInt()), maxOf(0.8f, gw * 0.04f))
         }
         // the bridge on tall piers from the gate across the gorge to a gate tower on the hillside
-        bridge(p, cx - u * 0.80f, gx - gw / 2, base - gh * 0.02f, gy + u * 0.34f, 4)
+        bridge(p, Dice(622, 1, 1), cx - u * 0.80f, gx - gw / 2, base - gh * 0.02f, gy + u * 0.34f, 4)
         round(p, d, cx - u * 0.82f, gy + u * 0.34f, u * 0.10f, u * 0.40f, u * 0.20f, false, 0.3, plan)
     }
 }

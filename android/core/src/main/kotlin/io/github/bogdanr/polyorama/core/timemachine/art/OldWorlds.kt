@@ -697,6 +697,7 @@ object Castle : World {
                 val lit = Shape()
                 val walls = Shape(); val roofs = Shape(); val stone = Shape()
                 val cream = Shape(); val ochre = Shape(); val brown = Shape()
+                val eaves = Shape(); val sides = Shape(); val moonRoofs = Shape(); val darkRoofs = Shape()
                 // the orchards and the trees between the houses stand behind them
                 s.cells(0.075, 0.2) { i, x, _ ->
                     val d = s.dice(203, i.toLong())
@@ -718,6 +719,12 @@ object Castle : World {
                         (if (d.chance(0.7)) roofs else brown).polygon(px - w * 0.08f, gy - h, px + w / 2, gy - h - roof, px + w * 1.08f, gy - h)
                         if (d.chance(0.5)) Land.box(stone, px + w * 0.7f, gy - h, w * 0.1f, roof * 0.9f)
                         Land.windows(lit, d, px + w * 0.15f, gy - h * 0.15f, w * 0.7f, h * 0.6f, 2, 1, 0.45, tall = 0.6f)
+                        // its shades: under the eaves, down the side away from the moon, at its foot; the roof's slope towards the moon
+                        Land.box(eaves, px, gy - h * 0.72f, w, h * 0.28f); Land.box(eaves, px, gy - h * 0.86f, w, h * 0.14f)
+                        Land.box(sides, px + w * 0.70f, gy, w * 0.30f, h); Land.box(sides, px + w * 0.86f, gy, w * 0.14f, h)
+                        Land.box(eaves, px, gy, w, h * 0.10f)
+                        moonRoofs.polygon(px - w * 0.08f, gy - h, px + w / 2, gy - h - roof, px + w * 0.40f, gy - h)
+                        darkRoofs.polygon(px + w * 0.62f, gy - h, px + w / 2, gy - h - roof, px + w * 1.08f, gy - h)
                     } else d.chance(0.45)
                 }
                 // (the mills' sails and wheel, the pennants and the chimneys' smoke are alive: see the cast)
@@ -749,6 +756,11 @@ object Castle : World {
                 }
                 Land.lit(p, roofs, Land.grade(s, 0xFFA84A34.toInt(), 0xFF7A3424.toInt(), 0.4, 0.2), 0xFFFFC0A0.toInt(), 0xFFC86048.toInt(), s.unit * 0.004f)
                 Land.lit(p, brown, Land.grade(s, 0xFF7A5038.toInt(), 0xFF4A3020.toInt(), 0.4, 0.2), 0xFFE8B890.toInt(), 0xFF9A6A48.toInt(), s.unit * 0.004f)
+                // every house turned in the moonlight (2026-12-19: "much better use of shades in all shapes")
+                p.lights {
+                    p.fill(sides, Ink.Solid(0x48000408)); p.fill(eaves, Ink.Solid(0x50000408))
+                    p.fill(moonRoofs, Ink.Solid(0xFF2C3A5E.toInt())); p.fill(darkRoofs, Ink.Solid(0xB0000004.toInt()))
+                }
                 p.lights { p.fill(lit, Ink.Solid(LAMP)) }
                 // their hay wagon, unhitched for the night (in front of the houses, in its own moonlit wood)
                 Landmarks.at(s, s.totalH * WATCH, 0.6) { x -> Landmarks.wagon(p, s.px(x - 0.34), s.py(VILLAGE_Y - 0.006), s.unit * 0.105f, CART, WHEAT) }
@@ -797,6 +809,10 @@ object Castle : World {
                     }
                 }
                 Flora.form(p, hay, WHEAT, s.unit * 0.05f, lightBand = 0.10f, shadeAt = 0.5f)
+                // each stack is round: the moon on its shoulders, its foot in its own shade
+                p.lights { p.clip(hay) {
+                    p.fill(hay, Ink.Linear(0f, s.py(0.20), 0f, s.py(0.06), intArrayOf(Hue.alpha(WHEAT.light, 0.38), Hue.alpha(WHEAT.mid, 0.10), Hue.alpha(0xFF000000.toInt(), 0.35)), floatArrayOf(0f, 0.5f, 1f)))
+                } }
             }
             else -> {
                 // a field of ripe wheat at the room's feet: its mass, then rows of ears lit gold along its top,

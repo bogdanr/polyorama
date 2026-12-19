@@ -195,6 +195,11 @@ object Flora {
                 p.fill(deep, Ink.Solid(Hue.mix(t.dark, body, 0.25)))
                 if (g > 0.3) p.fill(bright, Ink.Solid(Hue.mix(body, t.light, 0.45 + 0.4 * g)))
             }
+            // the mass turns: a soft falling off into its far underside, a soft swell of light where it faces the moon
+            if (w > 26f) {
+                p.fill(sh, Ink.Linear(x - w * 0.20f, y - h * 0.30f, x + w * 0.34f, y + h * 0.52f, intArrayOf(Hue.alpha(Hue.shade(t.dark, 0.45), 0.0), Hue.alpha(Hue.shade(t.dark, 0.45), 0.62)), floatArrayOf(0.30f, 1f)))
+                if (g > 0.3) p.fill(sh, Ink.Radial(x - w * 0.20f, y - h * 0.26f, w * 0.42f, intArrayOf(Hue.alpha(t.light, 0.30 * g), Hue.alpha(t.light, 0.0)), floatArrayOf(0f, 1f)))
+            }
         }
     }
 
@@ -207,6 +212,102 @@ object Flora {
         val wm = (w0 + w1) / 4
         into.moveTo(ax + n0x * w0 / 2, ay + n0y * w0 / 2).quadTo(cx + nmx * wm, cy + nmy * wm, bx + n1x * w1 / 2, by + n1y * w1 / 2)
             .lineTo(bx - n1x * w1 / 2, by - n1y * w1 / 2).quadTo(cx - nmx * wm, cy - nmy * wm, ax - n0x * w0 / 2, ay - n0y * w0 / 2).close()
+    }
+
+    /**
+     * The wood of a tree as round wood (owner 2026-12-19: "the tree trunks still don't look right ... they
+     * don't fit very well at the point where shapes join"; the trunk, its foot and its boughs used to be
+     * one outline shaded by moving that outline, which left a step in the shade at every join). Every
+     * limb is now turned by itself: bands that run along it, the moon's light on the side that faces up
+     * and left, its own colour, the shade on the far side and a little light thrown back on its very
+     * edge. The boughs first, then the spreading foot, then the trunk over both, its end rounded.
+     */
+    class Wood(private val bark: Tones) {
+        /** Everything, as one outline: for what is drawn on the bark afterwards. */
+        val shape = Shape()
+        private val boughs = ArrayList<FloatArray>()
+        private var trunk: FloatArray? = null
+        private var foot: FloatArray? = null
+        /** A bulb at the ground instead of a spreading foot (a palm's): x, y, rx, ry. */
+        private var bulb: FloatArray? = null
+
+        fun bough(ax: Float, ay: Float, cx: Float, cy: Float, bx: Float, by: Float, w0: Float, w1: Float) {
+            boughs += floatArrayOf(ax, ay, cx, cy, bx, by, w0, w1); limb(shape, ax, ay, cx, cy, bx, by, w0, w1)
+        }
+        fun trunk(ax: Float, ay: Float, cx: Float, cy: Float, bx: Float, by: Float, w0: Float, w1: Float) {
+            trunk = floatArrayOf(ax, ay, cx, cy, bx, by, w0, w1); limb(shape, ax, ay, cx, cy, bx, by, w0, w1)
+            shape.ellipse(bx, by, w1 / 2, w1 / 2)
+        }
+        /** The roots spreading at ([x], [gy]) under a trunk [tw] px thick. */
+        fun foot(x: Float, gy: Float, tw: Float) { foot = floatArrayOf(x, gy, tw); shape.append(flare(x, gy, tw)) }
+        fun bulb(x: Float, y: Float, rx: Float, ry: Float) { bulb = floatArrayOf(x, y, rx, ry); shape.ellipse(x, y, rx, ry) }
+
+        private fun flare(x: Float, gy: Float, tw: Float) =
+            // (its top is narrower than the trunk and lies under it: the roots come out from behind the trunk's sides, no corner shows)
+            Shape().moveTo(x + tw * 1.30f, gy + tw * 0.25f).quadTo(x + tw * 0.52f, gy - tw * 0.3f, x + tw * 0.34f, gy - tw * 3.2f)
+                .lineTo(x - tw * 0.34f, gy - tw * 3.2f).quadTo(x - tw * 0.52f, gy - tw * 0.3f, x - tw * 1.30f, gy + tw * 0.25f).close()
+
+        /** A band along a limb: its middle [k] of the limb's width towards the light (negative = away), [t] of its width thick. */
+        private fun band(into: Shape, v: FloatArray, k: Float, t: Float) {
+            val ax = v[0]; val ay = v[1]; val cx = v[2]; val cy = v[3]; val bx = v[4]; val by = v[5]; val w0 = v[6]; val w1 = v[7]
+            // the side that faces up and left is the lit one, all along the limb
+            val sg = if ((by - ay) * 0.6f - (bx - ax) * 0.8f >= 0) 1f else -1f
+            fun ox(tx: Float, ty: Float, w: Float) = -ty / max(1e-3f, hypot(tx, ty)) * sg * k * w
+            fun oy(tx: Float, ty: Float, w: Float) = tx / max(1e-3f, hypot(tx, ty)) * sg * k * w
+            val wm = (w0 + w1) / 2
+            limb(into, ax + ox(cx - ax, cy - ay, w0), ay + oy(cx - ax, cy - ay, w0), cx + ox(bx - ax, by - ay, wm), cy + oy(bx - ax, by - ay, wm),
+                bx + ox(bx - cx, by - cy, w1), by + oy(bx - cx, by - cy, w1), w0 * t, w1 * t)
+        }
+
+        private fun turn(p: Painter, v: FloatArray, cap: Boolean) {
+            val sh = Shape(); limb(sh, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7])
+            if (cap) sh.ellipse(v[4], v[5], v[7] / 2, v[7] / 2)
+            p.fill(sh, Ink.Solid(bark.mid))
+            val thick = max(v[6], v[7])
+            p.clip(sh) {
+                fun put(k: Float, t: Float, c: Int) { val b = Shape(); band(b, v, k, t); p.fill(b, Ink.Solid(c)) }
+                if (thick >= 7f) put(-0.17f, 0.68f, Hue.mix(bark.mid, bark.dark, 0.55))
+                put(-0.31f, 0.40f, bark.dark)
+                if (thick >= 9f) put(-0.455f, 0.09f, Hue.mix(bark.dark, bark.mid, 0.75))
+                if (thick >= 7f) put(0.22f, 0.40f, Hue.mix(bark.mid, bark.light, 0.5))
+                put(0.33f, 0.20f, bark.light)
+                put(0.46f, 0.09f, bark.rim)
+            }
+        }
+
+        fun paint(p: Painter) = p.lights {
+            for (v in boughs) turn(p, v, false)
+            foot?.let { (x, gy, tw) ->
+                val sh = flare(x, gy, tw)
+                p.fill(sh, Ink.Solid(bark.mid))
+                p.clip(sh) {
+                    // the root on the far side in shade, the one towards the moon lit along its back
+                    p.fill(Shape().moveTo(x + tw * 1.4f, gy + tw * 0.3f).quadTo(x + tw * 0.60f, gy - tw * 0.2f, x + tw * 0.55f, gy - tw * 2.5f)
+                        .lineTo(x + tw * 0.02f, gy - tw * 2.5f).quadTo(x + tw * 0.05f, gy - tw * 0.6f, x + tw * 0.30f, gy + tw * 0.3f).close(), Ink.Solid(bark.dark))
+                    p.fill(Shape().moveTo(x - tw * 1.4f, gy + tw * 0.3f).quadTo(x - tw * 0.62f, gy - tw * 0.2f, x - tw * 0.55f, gy - tw * 2.5f)
+                        .lineTo(x - tw * 0.30f, gy - tw * 2.5f).quadTo(x - tw * 0.36f, gy - tw * 0.5f, x - tw * 0.85f, gy + tw * 0.3f).close(), Ink.Solid(bark.light))
+                    p.fill(Shape().moveTo(x - tw * 1.4f, gy + tw * 0.3f).quadTo(x - tw * 0.62f, gy - tw * 0.2f, x - tw * 0.55f, gy - tw * 2.5f)
+                        .lineTo(x - tw * 0.44f, gy - tw * 2.5f).quadTo(x - tw * 0.50f, gy - tw * 0.35f, x - tw * 1.15f, gy + tw * 0.3f).close(), Ink.Solid(bark.rim))
+                    // where it goes into the ground it is dark
+                    p.fill(sh, Ink.Linear(0f, gy - tw * 0.9f, 0f, gy + tw * 0.25f, intArrayOf(Hue.alpha(bark.dark, 0.0), Hue.alpha(Hue.shade(bark.dark, 0.6), 0.85)), floatArrayOf(0f, 1f)))
+                }
+            }
+            bulb?.let { (x, y, rx, ry) ->
+                p.fill(Shape().ellipse(x, y, rx, ry), Ink.Linear(x - rx, 0f, x + rx, 0f, intArrayOf(bark.rim, bark.light, bark.mid, bark.dark, Hue.mix(bark.dark, bark.mid, 0.4)), floatArrayOf(0f, 0.12f, 0.45f, 0.80f, 1f)))
+            }
+            trunk?.let { turn(p, it, true) }
+        }
+
+        /** The shade the crown throws on the wood from the height [y0] (px) down to [y1], where it is gone. */
+        fun shade(p: Painter, y0: Float, y1: Float) = p.lights {
+            p.clip(shape) { p.fill(shape, Ink.Linear(0f, y0, 0f, y1, intArrayOf(Hue.alpha(Hue.shade(bark.dark, 0.5), 0.80), Hue.alpha(bark.dark, 0.0)), floatArrayOf(0f, 1f))) }
+        }
+    }
+
+    /** The shade a tree throws on the ground at its foot ([x], [gy]): to the right, away from the moon; [r] px long. */
+    private fun cast(p: Painter, x: Float, gy: Float, r: Float) {
+        val ry = max(2.5f, r * 0.10f)
+        p.fill(Shape().ellipse(x + r * 0.35f, gy + ry * 0.9f, r, ry), Ink.Radial(x + r * 0.2f, gy + ry * 0.9f, r, intArrayOf(0xB0000000.toInt(), 0x70000000, 0x00000000), floatArrayOf(0f, 0.5f, 1f)))
     }
 
     /**
@@ -249,23 +350,20 @@ object Flora {
         // where a mass is in the crown: 1 up and to the left, where the moon is; 0 down on the far side
         fun lit(mx: Float, my: Float) = (0.56f - 0.30f * (mx - cx) / max(1f, rw) - 0.40f * (my - cy) / max(1f, rh)).coerceIn(0.05f, 1f)
         for (i in bxs.indices) mass(p, d, bxs[i], bys[i], bws[i], flat, leaf.back, lit(bxs[i], bys[i]) * 0.8f)
-        // the wood: roots, trunk, boughs
-        val wood = Shape()
-        // (wound the way [limb] winds: a path fills by winding number, and a foot wound the other way cut a
-        // see-through hole where the trunk lies over it; owner 2026-12-19: "trunks have a see through rectangle")
-        wood.moveTo(x + tw * 1.30f, gy + tw * 0.25f).quadTo(x + tw * 0.60f, gy - tw * 0.2f, x + tw * 0.52f, gy - tw * 2.2f)
-            .lineTo(x - tw * 0.52f, gy - tw * 2.2f).quadTo(x - tw * 0.60f, gy - tw * 0.2f, x - tw * 1.30f, gy + tw * 0.25f).close()
-        if (hb.pole) limb(wood, x, gy, x + lean * 0.3f, gy - h * 0.5f, cx, top + rh * 0.35f, tw, tw * 0.35f)
-        else limb(wood, x, gy, x + lean * 0.12f, gy - h * hb.fork.toFloat() * 0.5f, fx, fy, tw, tw * 0.74f)
+        // the wood: boughs, roots, trunk (each turned by itself: Wood), the crown's shade on it, its own on the ground
+        val wood = Wood(bark)
         if (big) for (i in fxs.indices) {
             val ex = fxs[i]; val ey = fys[i] + fws[i] * flat * 0.1f
             val sy = if (hb.pole) min(gy - h * 0.25f, ey + kotlin.math.abs(ex - cx) * 0.9f) else fy
             val sx = if (hb.pole) x + (cx - x) * ((gy - sy) / h) else fx
             val k = d.range(0.15, 0.35).toFloat()
-            limb(wood, sx, sy, sx + (ex - sx) * k, sy + (ey - sy) * (0.55f + k), ex, ey, tw * (if (hb.pole) 0.28f else 0.50f), max(1.6f, tw * 0.14f))
+            wood.bough(sx, sy, sx + (ex - sx) * k, sy + (ey - sy) * (0.55f + k), ex, ey, tw * (if (hb.pole) 0.28f else 0.50f), max(1.6f, tw * 0.14f))
         }
-        form(p, wood, bark, tw, 1f, 0.40f, lightBand = 0.22f, shadeAt = 0.55f)
-        if (hb.pole && big) p.clip(wood) {
+        if (h >= 60f) { cast(p, x, gy, rw * 0.9f); wood.foot(x, gy, tw) }
+        if (hb.pole) wood.trunk(x, gy, x + lean * 0.3f, gy - h * 0.5f, cx, top + rh * 0.35f, tw, tw * 0.35f)
+        else wood.trunk(x, gy, x + lean * 0.12f, gy - h * hb.fork.toFloat() * 0.5f, fx, fy, tw, tw * 0.74f)
+        wood.paint(p)
+        if (hb.pole && big) p.clip(wood.shape) {
             // a birch's black marks
             val nMarks = (h / 16f).toInt()
             for (i in 0 until nMarks) {
@@ -273,6 +371,7 @@ object Flora {
                 p.fill(Shape().ellipse(x + (cx - x) * t * t + (d.range(-0.3, 0.3) * tw).toFloat(), gy - (gy - top) * t, tw * 0.42f, max(1.4f, tw * 0.13f)), Ink.Solid(bark.dark))
             }
         }
+        if (h >= 60f) wood.shade(p, bot - rh * 0.25f, bot + (gy - bot) * 0.55f)
         // from the top down, so each mass's lit cap lies against the shade of the one above
         for (i in fxs.indices.sortedBy { fys[it] }) mass(p, d, fxs[i], fys[i], fws[i], flat, leaf, lit(fxs[i], fys[i]))
     }
@@ -439,10 +538,11 @@ object Flora {
     /** A trunk with rings: a palm's, a tree fern's, a cycad's. Returns its top. */
     private fun stem(p: Painter, d: Dice, x: Float, gy: Float, h: Float, w: Float, lean: Float, bark: Tones, taper: Float = 0.75f): Pair<Float, Float> {
         val tx = x + lean; val ty = gy - h
-        val wood = Shape()
-        limb(wood, x, gy + 1f, x + lean * 0.15f, gy - h * 0.55f, tx, ty, w * 1.25f, w * taper)
-        wood.ellipse(x, gy, w * 0.95f, w * 0.45f)
-        form(p, wood, bark, w, 1f, 0.25f, lightBand = 0.24f, shadeAt = 0.58f)
+        val turned = Wood(bark)
+        turned.bulb(x, gy, w * 0.95f, w * 0.45f)
+        turned.trunk(x, gy + 1f, x + lean * 0.15f, gy - h * 0.55f, tx, ty, w * 1.25f, w * taper)
+        turned.paint(p)
+        val wood = turned.shape
         val gap = max(7f, w * 0.8f)
         val rings = Shape()
         var yy = gy - gap
@@ -452,7 +552,8 @@ object Flora {
             rings.moveTo(cxr - w * 0.7f, yy - w * 0.10f).quadTo(cxr, yy + w * 0.28f, cxr + w * 0.7f, yy - w * 0.10f)
             yy -= gap
         }
-        p.clip(wood) { p.stroke(rings, Ink.Solid(Hue.shade(bark.dark, 0.7)), max(1.5f, w * 0.12f)) }
+        p.clip(wood) { p.stroke(rings, Ink.Solid(Hue.alpha(Hue.shade(bark.dark, 0.7), 0.75)), max(1.5f, w * 0.10f)) }
+        turned.shade(p, ty, ty + h * 0.30f)
         return Pair(tx, ty)
     }
 
@@ -499,9 +600,9 @@ object Flora {
         val tw = max(2.5f, h * 0.038f)
         val lean = (d.range(-0.05, 0.05) * h).toFloat()
         val tx = x + lean; val ty = gy - h * 0.97f
-        val wood = Shape()
-        wood.moveTo(x - tw * 1.1f, gy + tw * 0.2f).quadTo(x - tw * 0.5f, gy - tw * 0.2f, x - tw * 0.45f, gy - tw * 2f).lineTo(x + tw * 0.45f, gy - tw * 2f).quadTo(x + tw * 0.5f, gy - tw * 0.2f, x + tw * 1.1f, gy + tw * 0.2f).close()
-        limb(wood, x, gy, x + lean * 0.2f, gy - h * 0.5f, tx, ty, tw, tw * 0.4f)
+        val wood = Wood(bark)
+        if (h >= 60f) { cast(p, x, gy, h * 0.16f); wood.foot(x, gy, tw) }
+        wood.trunk(x, gy, x + lean * 0.2f, gy - h * 0.5f, tx, ty, tw, tw * 0.4f)
         val whorls = (h / 42f).toInt().coerceIn(2, 6)
         val span = h * d.range(0.40, 0.52).toFloat()
         val px = ArrayList<Float>(); val py = ArrayList<Float>(); val pw = ArrayList<Float>()
@@ -514,13 +615,14 @@ object Flora {
             for (sg in intArrayOf(-1, 1)) {
                 val r = reach * d.range(0.78, 1.12).toFloat()
                 val ex = xAt + sg * r; val ey = y - r * d.range(0.10, 0.26).toFloat()
-                limb(wood, xAt, y, xAt + sg * r * 0.55f, y + r * 0.16f, ex, ey, tw * 0.60f, max(2f, tw * 0.22f))
+                wood.bough(xAt, y, xAt + sg * r * 0.55f, y + r * 0.16f, ex, ey, tw * 0.60f, max(2f, tw * 0.22f))
                 // needles all along the bough: a long mass over its outer half, a shorter one by the stem
                 px += xAt + sg * r * 0.30f; py += y - r * 0.02f; pw += r * 0.80f
                 px += ex - sg * r * 0.36f; py += ey + r * 0.03f; pw += r * 1.25f
             }
         }
-        form(p, wood, bark, tw, 1f, 0.35f, lightBand = 0.22f, shadeAt = 0.55f)
+        wood.paint(p)
+        wood.shade(p, ty + span * 0.15f, ty + span * 1.45f)
         for (i in px.indices) mass(p, d, px[i], py[i], pw[i], 0.34f, leaf)
     }
 

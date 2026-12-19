@@ -134,6 +134,8 @@ internal class Figure(val o: Outfit, private val seed: Long, private val reg: (S
                 p.fill(shape.mapped(1f, 0f, 0f, 1f, f(kx * shadow), f(ky * shadow)), Ink.Solid(col))
                 inside?.invoke()
             }
+            // the form turns away from the light softly as well (2026-12-19: flat tones alone read as cut paper)
+            p.fill(shape, Ink.Linear(f(kx * shadow * 2.5), f(ky * shadow * 2.5), f(-kx * shadow * 5.0), f(-ky * shadow * 5.0), intArrayOf(Hue.alpha(lo(col), 0.0), Hue.alpha(lo(lo(col)), 0.42)), floatArrayOf(0f, 1f)))
         }
     }
     private fun rim(p: Painter, edge: Shape, col: Int, w: Double) {

@@ -128,12 +128,17 @@ private object DinoCel {
                 p.fill(lit, Ink.Solid(c.mid))
                 p.clip(lit) { marks?.invoke(false) }
             }
+            // the form turns away from the light softly as well (2026-12-19: three flat tones alone read as cut paper)
+            if (shadow > 0) {
+                p.fill(shape, Ink.Linear(f(kx * shadow * 2.2), f(ky * shadow * 2.2), f(-kx * shadow * 3.4), f(-ky * shadow * 3.4), intArrayOf(Hue.alpha(c.shadow, 0.0), Hue.alpha(Hue.shade(c.shadow, 0.8), 0.50)), floatArrayOf(0f, 1f)))
+                p.fill(shape, Ink.Linear(f(kx * shadow * 4.5), f(ky * shadow * 4.5), f(kx * shadow * 0.5), f(ky * shadow * 0.5), intArrayOf(Hue.alpha(c.rim, 0.22), Hue.alpha(c.rim, 0.0)), floatArrayOf(0f, 1f)))
+            }
         }
     }
 
     /** The part's own colour round its joint (0, 0), fading out by [r]: a thigh grows out of the flank instead of lying on it. */
     fun melt(p: Painter, shape: Shape, col: Int, r: Double, x: Double = 0.0, y: Double = 0.0) {
-        p.clip(shape) { p.fill(Shape().ellipse(f(x), f(y), f(r), f(r)), Ink.Radial(f(x), f(y), f(r), intArrayOf(col, col, Hue.alpha(col, 0.0)), floatArrayOf(0f, 0.5f, 1f))) }
+        p.clip(shape) { p.fill(Shape().ellipse(f(x), f(y), f(r), f(r)), Ink.Radial(f(x), f(y), f(r), intArrayOf(col, Hue.alpha(col, 0.85), Hue.alpha(col, 0.0)), floatArrayOf(0f, 0.35f, 1f))) }
     }
 
     /** A link from its joint (0, 0) along +x: round ends on the joints ([w0], [w1] across), its sides swelling by [front] (+y) and [back] (-y). */
@@ -148,6 +153,16 @@ private object DinoCel {
 
     /** [sh] (a [limb]) run on straight back past its joint, [w0] across: the guide its crescents are cut from. */
     fun back(sh: Shape, w0: Double) = Shape.of(sh, poly(-3 * w0, w0 / 2, 0.0, w0 / 2, 0.0, -w0 / 2, -3 * w0, -w0 / 2))
+
+    /**
+     * [sh] run on past both its joints (owner 2026-12-19: the dinosaurs' parts "don't fit very well at the
+     * point where shapes join": a link's far end was ringed by its own shade and rim, so every knee and
+     * every joint of a neck or a tail showed as the end of a sausage). No crescent at either end now.
+     */
+    /** A body's colour about where a leg or a tail leaves it (its own colour, a little into its soft shade): what a part melts into there. */
+    fun flank(c: Scales) = Hue.mix(c.mid, Hue.shade(c.shadow, 0.8), 0.20)
+
+    fun through(sh: Shape, len: Double, w0: Double, w1: Double) = Shape.of(back(sh, w0), poly(len, w1 / 2, len + 3 * w1, w1 / 2, len + 3 * w1, -w1 / 2, len, -w1 / 2))
 
     /** A soft turning of the form inside a big part: from nothing at ([x0], [y0]) to [k] of the shade at ([x1], [y1]). */
     fun round(p: Painter, c: Scales, x0: Double, y0: Double, x1: Double, y1: Double, k: Double = 0.30) =
@@ -169,12 +184,12 @@ private object DinoCel {
     fun link(sh: Shape, c: Scales, len: Double, w0: Double, w1: Double, lit: Double, belly: Double = 0.40, band: Double = 0.34, melt: Double = 0.0, more: ((Painter, Boolean) -> Unit)? = null): (Painter) -> Unit = { p ->
         val w = (w0 + w1) / 2
         val base = if (belly > 0) Ink.Linear(0f, f(-lit * w0 / 2), 0f, f(lit * w0 / 2), intArrayOf(c.belly, c.belly, c.mid, c.mid), floatArrayOf(0f, f(belly), f(belly + 0.002), 1f)) else null
-        tone(p, sh, c, 0.0, lit, w * 0.20, w * 0.075, back(sh, w0), base) { dark ->
+        tone(p, sh, c, 0.0, lit, w * 0.20, w * 0.075, through(sh, len, w0, w1), base) { dark ->
             if (belly > 0) p.fill(poly(-w0, -lit * w0, len + w1, -lit * w1, len + w1, -lit * w1 * (0.5 - belly), -w0, -lit * w0 * (0.5 - belly)), Ink.Solid(c.ink(c.belly, dark)))
             if (band > 0) p.fill(wedge(len * 0.50, lit * w, len * band, lit * w * 1.05), Ink.Solid(c.ink(c.mark, dark)))
             more?.invoke(p, dark)
         }
-        if (melt > 0) melt(p, sh, c.mid, melt)
+        if (melt > 0) melt(p, sh, flank(c), melt)
     }
 
     /** A calm bright eye at ([x], [y]), [r] across: its white, a warm iris, a round pupil, a spark; the brow's line over it. */
@@ -264,7 +279,7 @@ object Tyrant : Puppet("tyrant") {
     private val neckW = doubleArrayOf(0.62, 0.54, 0.47)
     private val neck = IntArray(2) { i ->
         val sh = DinoCel.limb(neckLen[i], neckW[i], neckW[i + 1])
-        part(sh, DinoCel.link(sh, COAT, neckLen[i], neckW[i], neckW[i + 1], 1.0, belly = 0.42, band = 0.42))
+        part(sh, DinoCel.link(sh, COAT, neckLen[i], neckW[i], neckW[i + 1], 1.0, belly = 0.42, band = 0.42, melt = if (i == 0) neckW[0] * 0.95 else 0.0))
     }
 
     // the skull, from the joint behind the jaw: deep at the back, a brow over the eye, a blunt high snout
@@ -329,7 +344,7 @@ object Tyrant : Puppet("tyrant") {
     private val tailRest = doubleArrayOf(-0.10, -0.01, 0.045, 0.065, 0.050, 0.0, -0.06)
     private val tail = IntArray(7) { i ->
         val sh = DinoCel.limb(tailLen[i], tailW[i], tailW[i + 1])
-        part(sh, DinoCel.link(sh, COAT, tailLen[i], tailW[i], tailW[i + 1], -1.0, belly = 0.40, band = 0.36))
+        part(sh, DinoCel.link(sh, COAT, tailLen[i], tailW[i], tailW[i + 1], -1.0, belly = 0.40, band = 0.36, melt = if (i == 0) tailW[0] * 0.95 else 0.0))
     }
 
     // the little arms: an upper arm and a forearm with its two fingers
@@ -360,12 +375,12 @@ object Tyrant : Puppet("tyrant") {
         val claw = Ink.Solid(Hue.shade(c.shadow, 0.55))
         return Leg(
             part(th) { p ->
-                DinoCel.tone(p, th, c, 0.0, 1.0, 0.085, 0.024, DinoCel.back(th, 0.52)) { dark ->
+                DinoCel.tone(p, th, c, 0.0, 1.0, 0.085, 0.024, DinoCel.through(th, THIGH, 0.52, 0.30)) { dark ->
                     if (!dark) DinoCel.round(p, c, 0.0, 0.10, 0.0, -0.26)
                     p.fill(DinoCel.wedge(0.20, 0.34, 0.15, 0.30, 0.03), Ink.Solid(c.ink(c.mark, dark)))
                     p.fill(DinoCel.wedge(0.40, 0.26, 0.11, 0.20, 0.03), Ink.Solid(c.ink(c.mark, dark)))
                 }
-                if (near) DinoCel.melt(p, th, c.mid, 0.31, -0.02, 0.0)
+                if (near) DinoCel.melt(p, th, DinoCel.flank(c), 0.52, -0.02, 0.0)
             },
             part(sh, DinoCel.link(sh, c, SHIN, 0.30, 0.165, 1.0, belly = 0.0, band = 0.22)),
             part(mt, DinoCel.link(mt, c, MT, 0.165, 0.15, 1.0, belly = 0.0, band = 0.0)),
@@ -513,7 +528,7 @@ object Sauropod : Puppet("sauropod") {
     private val neckW = doubleArrayOf(0.88, 0.70, 0.57, 0.47, 0.40, 0.34, 0.30, 0.27)
     private val neck = IntArray(7) { i ->
         val sh = DinoCel.limb(neckLen[i], neckW[i], neckW[i + 1])
-        part(sh, DinoCel.link(sh, COAT, neckLen[i], neckW[i], neckW[i + 1], 1.0, belly = 0.34, band = 0.50))
+        part(sh, DinoCel.link(sh, COAT, neckLen[i], neckW[i], neckW[i + 1], 1.0, belly = 0.34, band = 0.50, melt = if (i == 0) neckW[0] * 0.95 else 0.0))
     }
     private val headShape = Body.outline(-0.11, 0.07, -0.02, 0.15, 0.09, 0.235, 0.20, 0.215, 0.27, 0.12, 0.42, 0.075, 0.48, -0.01, 0.40, -0.095, 0.15, -0.105, -0.07, -0.09)
     private const val EX = 0.115
@@ -537,7 +552,7 @@ object Sauropod : Puppet("sauropod") {
     private val tailW = doubleArrayOf(0.56, 0.44, 0.34, 0.26, 0.19, 0.13, 0.09, 0.04)
     private val tail = IntArray(7) { i ->
         val sh = DinoCel.limb(tailLen[i], tailW[i], tailW[i + 1])
-        part(sh, DinoCel.link(sh, COAT, tailLen[i], tailW[i], tailW[i + 1], -1.0, belly = 0.40, band = 0.50))
+        part(sh, DinoCel.link(sh, COAT, tailLen[i], tailW[i], tailW[i + 1], -1.0, belly = 0.40, band = 0.50, melt = if (i == 0) tailW[0] * 0.95 else 0.0))
     }
 
     /** A column of a leg: a thick upper part out of the shoulder or hip, a straight lower one, a round foot with its nails. */
@@ -546,7 +561,7 @@ object Sauropod : Puppet("sauropod") {
         val lo = DinoCel.limb(l2, w, w * 0.92)
         val ft = Body.outline(-w * 0.52, 0.06, -w * 0.30, 0.10, w * 0.34, 0.10, w * 0.66, 0.02, w * 0.74, -0.10, -w * 0.58, -0.10)
         return DinoCel.Leg(
-            part(up) { p -> DinoCel.link(up, c, l1, w * 1.28, w, 1.0, belly = 0.0, band = 0.0)(p); if (near) DinoCel.melt(p, up, c.mid, w * 0.95) },
+            part(up) { p -> DinoCel.link(up, c, l1, w * 1.28, w, 1.0, belly = 0.0, band = 0.0)(p); if (near) DinoCel.melt(p, up, DinoCel.flank(c), w * 2.0) },
             part(lo, DinoCel.link(lo, c, l2, w, w * 0.92, 1.0, belly = 0.0, band = 0.0)),
             part(ft) { p ->
                 DinoCel.tone(p, ft, c, 0.5, 0.86, 0.04, 0.0)
@@ -716,7 +731,7 @@ object Triceratops : Puppet("triceratops") {
     private val tailW = doubleArrayOf(0.46, 0.33, 0.21, 0.12, 0.04)
     private val tail = IntArray(4) { i ->
         val sh = DinoCel.limb(tailLen[i], tailW[i], tailW[i + 1])
-        part(sh, DinoCel.link(sh, COAT, tailLen[i], tailW[i], tailW[i + 1], -1.0, belly = 0.40, band = 0.42))
+        part(sh, DinoCel.link(sh, COAT, tailLen[i], tailW[i], tailW[i + 1], -1.0, belly = 0.40, band = 0.42, melt = if (i == 0) tailW[0] * 0.95 else 0.0))
     }
 
     private fun leg(c: Scales, l1: Double, l2: Double, w: Double, near: Boolean): DinoCel.Leg {
@@ -724,7 +739,7 @@ object Triceratops : Puppet("triceratops") {
         val lo = DinoCel.limb(l2, w, w * 0.86)
         val ft = Body.outline(-w * 0.50, 0.04, -w * 0.28, 0.07, w * 0.36, 0.07, w * 0.72, 0.0, w * 0.80, -0.07, -w * 0.56, -0.07)
         return DinoCel.Leg(
-            part(up) { p -> DinoCel.link(up, c, l1, w * 1.5, w, 1.0, belly = 0.0, band = 0.0)(p); if (near) DinoCel.melt(p, up, c.mid, w * 1.05) },
+            part(up) { p -> DinoCel.link(up, c, l1, w * 1.5, w, 1.0, belly = 0.0, band = 0.0)(p); if (near) DinoCel.melt(p, up, DinoCel.flank(c), w * 2.1) },
             part(lo, DinoCel.link(lo, c, l2, w, w * 0.86, 1.0, belly = 0.0, band = 0.0)),
             part(ft) { p ->
                 DinoCel.tone(p, ft, c, 0.5, 0.86, 0.03, 0.0)
