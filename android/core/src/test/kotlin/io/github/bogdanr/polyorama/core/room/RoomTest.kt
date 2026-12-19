@@ -315,6 +315,8 @@ class RoomTest {
         // The ceiling unit takes no menu page while wall units are live; the row reads 3, 1.
         assertEquals(listOf(2, 0), n.live(0L))
         assertEquals(listOf(2, 0), io.github.bogdanr.polyorama.core.remote.Walls.sort(listOf(0, 2), order))
+        // What the room does as a whole (a film darkens the others) reaches the ceiling too (2026-12-19).
+        assertEquals(listOf(2, 0, 1), n.everyLive(0L))
     }
 
     @Test

@@ -262,12 +262,14 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
     fun setLight(l: LightState, replay: Boolean = false) = exec { node.setLight(l, showMs(), replay) }
 
     /** [layout]: this unit's menu, the one [state] indexes. */
-    data class View(val state: UiState, val live: List<Int>, val active: Int, val clustered: Boolean, val layout: Layout)
+    /** [live]: the remote's walls (no ceiling or floor while a wall is live); [everyLive]: every live projector. */
+    data class View(val state: UiState, val live: List<Int>, val active: Int, val clustered: Boolean, val layout: Layout,
+                    val everyLive: List<Int> = live)
 
     fun view(): View = synchronized(lock) {
         val now = showMs()
         val live = node.live(now)
-        View(node.state, live, node.activeWall(now), node.cluster && live.size > 1, node.layout)
+        View(node.state, live, node.activeWall(now), node.cluster && live.size > 1, node.layout, node.everyLive(now))
     }
 
     private fun exec(f: () -> RemoteNode.Out) {

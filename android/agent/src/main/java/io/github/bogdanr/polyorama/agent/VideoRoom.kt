@@ -26,11 +26,13 @@ class VideoRoom(private val svc: AgentService) {
             playing = lamp.playingWhat,
             videoOpen = lamp.videoOpen,
             picker = v.state.picker,
-            others = v.live.size > 1,
+            others = v.everyLive.size > 1,
         )
         val out = VideoDark.step(state, input)
         state = out.state
-        if (out.step != VideoDark.Step.NONE) send(out, me, lamp.playingWhat, v.live.toSet())
+        // every live projector, the ceiling and the floor too (2026-12-19: the ceiling stayed lit
+        // through a film, since the remote's wall list leaves them out)
+        if (out.step != VideoDark.Step.NONE) send(out, me, lamp.playingWhat, v.everyLive.toSet())
     }
 
     /**

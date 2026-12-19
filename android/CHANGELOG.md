@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-19
+- en: A film on one projector now also turns off the ceiling and floor projectors, not only the walls
+  ro: Un film pe un proiector stinge acum și proiectoarele de pe tavan și podea, nu doar pereții
 - en: Multiplication table: the voice waits as long as each child needs (their own speed, harder facts get more time), and "quick" is set in whole seconds by age
   ro: Tabla înmulțirii: vocea așteaptă cât are nevoie fiecare copil (viteza lui, mai mult timp la înmulțirile grele), iar „repede” e în secunde întregi, după vârstă
 - en: Snow Globe: the Christmas tree and the string lights no longer stay dark after the room's layout changes

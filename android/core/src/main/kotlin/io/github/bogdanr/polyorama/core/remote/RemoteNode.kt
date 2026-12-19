@@ -67,12 +67,19 @@ class RemoteNode(
     private var seenMs = 0L
 
     fun live(nowMs: Long): List<Int> {
+        val all = everyLive(nowMs)
+        return all.filter { it !in aside }.ifEmpty { all }
+    }
+
+    /**
+     * Every live projector, the ceiling and the floor ([aside]) included: what the room does as a
+     * whole (a video darkens them all) goes here; [live] is the remote's wall picker.
+     */
+    fun everyLive(nowMs: Long): List<Int> {
         seenMs = maxOf(seenMs, nowMs)
         val l = if (cluster) peers.filter { nowMs - it.value <= liveTimeoutMs }.keys.toMutableList() else mutableListOf()
         if (awake) l += wall
-        val all = l.distinct()
-        val menu = all.filter { it !in aside }.ifEmpty { all }
-        return Walls.sort(menu, order)
+        return Walls.sort(l.distinct(), order)
     }
 
     /** The wall the remote commands now, or -1 if nothing is awake. */
