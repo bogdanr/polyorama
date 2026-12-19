@@ -9,7 +9,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * The year 2350, a garden city at night (owner 2026-12-01: "the future looks too loaded with
+ * The year 2150, a garden city at night (owner 2026-12-01: "the future looks too loaded with
  * things that make no sense (wind turbines and rockets in the city?). Is there no vegetation in
  * the future?"). A bay under the moon; nature and city grown together, a few clear sights with
  * dark sky and water between them:
@@ -42,7 +42,7 @@ object Future : World {
     /** The world's paint is already night's (every colour here is the light on the wall); these grade the people. */
     override val night = Night(gain = 0.55, power = 3.0, moon = 0xFFA8D0F0.toInt(), cool = 0.50)
     /** The people stand in the garden lanterns' light: kinder than the moon. */
-    override val beasts = Night(gain = 0.95, power = 1.5, moon = 0xFFC8E4FF.toInt(), cool = 0.30)
+    override val beasts = Night(gain = 0.95, power = 1.35, moon = 0xFFFFE8C8.toInt(), cool = 0.06)
 
     private const val HAZE = 0xFF0A1830.toInt()
     private const val CYAN = 0xFF6AD4FF.toInt()
@@ -78,7 +78,9 @@ object Future : World {
     private const val LIT = 0xFFF0F8FF.toInt()
     private fun still(p: Puppet, at: Double, size: Double, y: Double, lane: Lane = Lane.SKY, shift: Double = 0.0, flip: Boolean = false, clock: Boolean = false) =
         Role(p, lane, size, 0.0, start = at, y = y, color = -1, sway = 0.0, shift = shift, flip = flip, prop = clock)
-    private fun stroller(p: Puppet, at: Double, size: Double, speed: Double) = Role(p, Lane.NEAR, size, speed, start = at, color = LIT)
+    /** Someone on foot at [strides] strides a second (negative = to the left): a stroll is about 0.7, a run 1.3. */
+    private fun stroller(p: Puppet, at: Double, size: Double, strides: Double) =
+        Role(p, Lane.NEAR, size, Stage.pace(p, size, kotlin.math.abs(strides), if (strides < 0) -1 else 1), start = at, color = LIT)
 
     /**
      * The city alive: the ship that climbs from the far spaceport now and then, the space
@@ -104,13 +106,13 @@ object Future : World {
         ) +
         (0 until 10).map { still(GardenLantern, (it + 0.35) / 10.0, 0.30, NEAR_Y, lane = Lane.NEAR, flip = it % 2 == 1) } +
         listOf(
-            stroller(Futurian, 0.08, 0.262, 0.044),
-            stroller(OrbChild, 0.24, 0.258, -0.036),
-            stroller(Futurian2, 0.40, 0.266, 0.050),
+            stroller(Futurian, 0.08, 0.262, 0.72),
+            stroller(OrbChild, 0.24, 0.258, -0.62),
+            stroller(Futurian2, 0.40, 0.266, 0.77),
             Role(HoverRider, Lane.NEAR, 0.30, -0.17, start = 0.55, y = NEAR_Y, color = LIT, sway = 0.12),
-            stroller(Futurian, 0.68, 0.258, -0.040),
-            stroller(OrbChild, 0.80, 0.258, 0.038),
-            stroller(Futurian2, 0.93, 0.262, -0.046),
+            stroller(Futurian, 0.68, 0.258, -0.69),
+            stroller(OrbChild, 0.80, 0.258, 0.64),
+            stroller(Futurian2, 0.93, 0.262, -0.74),
         )
 
     /** Fireflies over the promenade's gardens, pollen drifting in the lantern light, a shooting star now and then. */

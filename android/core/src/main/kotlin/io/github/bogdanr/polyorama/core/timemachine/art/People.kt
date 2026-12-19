@@ -328,8 +328,8 @@ internal class Figure(val o: Outfit, private val seed: Long, private val reg: (S
             wash(p, hatShape, 0.14, 0.50, -0.09, 0.26, 0.9)
         }
         if (o.scarf != 0) tone(p, scarfShape, o.scarf, kx, ky, shadow = 0.02)
-        // 2350: a band of light before the eyes
-        if (o.hat == Hat.VISOR) p.lights { p.stroke(line(0.040, 0.214, 0.105, 0.222, 0.150, 0.204), Ink.Solid(o.trim), 0.030f) }
+        // 2150: a point of light at the ear (it was a band of light over the eyes: a face without eyes frightens)
+        if (o.hat == Hat.VISOR) p.lights { p.fill(oval(-0.014, 0.150, 0.011), Ink.Solid(o.trim)) }
     }
     /** The eyelid: over the eye when it blinks ([Stance.blink]). */
     private val lidShape = oval(0.086, 0.209, 0.029, 0.030)
@@ -360,7 +360,7 @@ internal class Figure(val o: Outfit, private val seed: Long, private val reg: (S
             deco?.invoke(p)
         }
         if (near) wash(p, sh, 0.0, w0 * 0.7, 0.0, -w0 * 0.4, 0.7)
-        if (near && o.trim != 0 && o.cloth == Cloth.SUIT) p.lights { p.stroke(line(len * 0.12, w0 * 0.26, len * 0.92, w1 * 0.26), Ink.Solid(Hue.alpha(o.trim, 0.85)), 0.013f) }
+        if (near && o.trim != 0 && o.cloth == Cloth.SUIT && o.hat != Hat.VISOR) p.lights { p.stroke(line(len * 0.12, w0 * 0.26, len * 0.92, w1 * 0.26), Ink.Solid(Hue.alpha(o.trim, 0.85)), 0.013f) }
     }
     private fun arm(col: Int, near: Boolean) = Body.limb(UPPER, 0.112, 0.082, 1.02).let { limb(it, UPPER, 0.112, 0.082, col, near) }
     private fun fore(col: Int, near: Boolean) = Body.limb(FORE, 0.086, 0.058, 1.05).let { limb(it, FORE, 0.086, 0.058, col, near) }

@@ -16,7 +16,7 @@ import kotlin.math.sqrt
 /**
  * The people, vehicles and live props of the three towns (owner 2026-12-01: every world "ca și cum
  * ar fi o scenă făcută de Disney"; the audit found Bucharest 1930, Bucharest 2026 and the city of
- * 2350 thin and frozen): strollers in the dress of their time, jointed like the stone age's people
+ * 2150 thin and frozen): strollers in the dress of their time, jointed like the stone age's people
  * ([Kin]) and lit by the street lamps they pass; a horse cab, a cyclist, a scooter, a hover board;
  * street lamps with their pools of light; windows that go on and off; chimney smoke; the fair's big
  * wheel turning; a biplane, an airliner, a drone show; a maglev, wind turbines, the space
@@ -121,7 +121,7 @@ internal enum class Hat { NONE, FEDORA, CLOCHE, CAP, BEANIE, TOPHAT, HELMET, VIS
 /**
  * What someone wears: the coat and what hangs from it below the hips ([skirt] long, 0 = a jacket),
  * the legs ([shin] = socks, stockings or bare skin under shorts), shoes, a hat, a scarf; [trim] = a
- * line of light sewn into the clothes (2350, and a runner's reflective bands); [lamp] = the colour of
+ * line of light sewn into the clothes (2150, and a runner's reflective bands); [lamp] = the colour of
  * the street's light on them.
  */
 internal class Dress(
@@ -158,7 +158,7 @@ private const val HOLD_Y = 1.00
  * sways at the hips and her bag swings a beat behind her hand; the news boy holds tonight's paper
  * up, calls, and lowers it; the boy runs after his hoop and taps it on; the runner's ponytail
  * bounces; the one with the phone shuffles, head down, and looks up now and then; children skip;
- * the people of 2350 float along. No two keep the same time ([salt]).
+ * the people of 2150 float along. No two keep the same time ([salt]).
  */
 internal class Citizen(name: String, val d: Dress, val carry: Carry = Carry.NONE, val pace: Pace = Pace.WALK, val beside: Beside = Beside.ALONE) : Puppet(name) {
     enum class Carry { NONE, CANE, PAPER, BALLOON, GLOBE, PHONE, BAG, LEASH, HOOP, ORB, BAR }
@@ -167,21 +167,21 @@ internal class Citizen(name: String, val d: Dress, val carry: Carry = Carry.NONE
     enum class Beside { ALONE, ARM_NEAR, ARM_FAR, HAND_NEAR, HAND_FAR, PARENT, CHILD }
 
     override val height = 1.85
-    override val stride = when (pace) { Pace.WALK -> 0.80; Pace.RUN -> 1.55; Pace.STAND -> 0.0 }
+    override val stride: Double get() = if (pace == Pace.STAND) 0.0 else gait.stride
     val salt = name.hashCode().toLong()
     val fig = Figure(d.outfit(), salt) { s, l -> part(s, l) }
-    private val future = d.hat == Hat.VISOR
     private val skips = d.child && pace == Pace.WALK && carry != Carry.PAPER
     private val gait: Gait = when {
         pace == Pace.RUN && d.child -> Gait(stride = 1.55, stance = 0.34, lift = 0.13, kick = 0.20, bounce = 0.050, swing = 0.75, elbow = 1.25, lean = 0.16, twist = 0.05, chin = 0.08, salt = salt)
         pace == Pace.RUN -> Gait(stride = 1.55, stance = 0.36, lift = 0.14, kick = 0.24, bounce = 0.042, swing = 0.78, elbow = 1.50, lean = 0.17, twist = 0.05, chin = 0.04, salt = salt)
-        carry == Carry.CANE -> Gait(stance = 0.64, lift = 0.085, bounce = 0.018, swing = 0.34, elbow = 0.20, lean = -0.014, twist = 0.022, chin = 0.09, salt = salt)
-        carry == Carry.PHONE -> Gait(stance = 0.68, lift = 0.05, bounce = 0.010, swing = 0.16, elbow = 0.28, lean = 0.07, twist = 0.012, poke = 0.045, chin = -0.30, salt = salt)
-        carry == Carry.PAPER -> Gait(stance = 0.60, lift = 0.10, bounce = 0.026, swing = 0.40, elbow = 0.30, lean = 0.06, twist = 0.03, chin = 0.07, salt = salt)
-        d.child -> Gait(stance = 0.52, lift = 0.14, bounce = 0.040, swing = 0.56, elbow = 0.36, lean = 0.04, twist = 0.04, chin = 0.07, salt = salt)
-        future -> Gait(stance = 0.55, lift = 0.12, bounce = 0.030, swing = 0.26, elbow = 0.12, lean = 0.015, twist = 0.020, chin = 0.05, salt = salt)
-        d.woman -> Gait(stance = 0.60, lift = 0.07, bounce = 0.015, swing = 0.28, elbow = 0.30, lean = 0.025, twist = 0.034, chin = 0.04, salt = salt)
-        else -> Gait(stance = 0.63, lift = 0.09, bounce = 0.022, swing = 0.44, elbow = 0.24, lean = 0.045, twist = 0.030, chin = 0.02, salt = salt)
+        carry == Carry.CANE -> Gait(stride = STROLL, stance = 0.64, lift = 0.085, bounce = 0.018, swing = 0.34, elbow = 0.20, lean = -0.014, twist = 0.022, chin = 0.09, salt = salt)
+        carry == Carry.PHONE -> Gait(stride = 0.80, stance = 0.68, lift = 0.05, bounce = 0.010, swing = 0.16, elbow = 0.28, lean = 0.07, twist = 0.012, poke = 0.045, chin = -0.30, salt = salt)
+        carry == Carry.PAPER -> Gait(stride = STROLL, stance = 0.60, lift = 0.10, bounce = 0.026, swing = 0.40, elbow = 0.30, lean = 0.06, twist = 0.03, chin = 0.07, salt = salt)
+        d.child -> Gait(stride = STROLL, stance = 0.56, lift = 0.11, bounce = 0.030, swing = 0.52, elbow = 0.34, lean = 0.04, twist = 0.04, chin = 0.07, salt = salt)
+        // (the people of 2150 walk as people do: they used to float along on high, slow steps with stiff arms; owner
+        // 2026-12-19: "People look creepy, especially in the future. They don't move natural")
+        d.woman -> Gait(stride = STROLL, stance = 0.60, lift = 0.07, bounce = 0.015, swing = 0.28, elbow = 0.30, lean = 0.025, twist = 0.034, chin = 0.04, salt = salt)
+        else -> Gait(stride = STROLL, stance = 0.63, lift = 0.09, bounce = 0.022, swing = 0.44, elbow = 0.24, lean = 0.045, twist = 0.030, chin = 0.02, salt = salt)
     }
     /** Where the near hand was in the last pose (this puppet's units): a lead, a string starts there. */
     var handX = 0.0
@@ -253,7 +253,7 @@ internal class Citizen(name: String, val d: Dress, val carry: Carry = Carry.NONE
     }
     private val stickShape = bar(-0.04, 0.0, STICK, 0.0, 0.036)
     private val stick = if (carry != Carry.HOOP) -1 else part(stickShape) { p -> p.fill(stickShape, lin(0.0, 0.02, 0.0, -0.02, c(0xFFD0AC7C), c(0xFF8A6844))) }
-    /** 2350: a little helper that floats along with a child, its one eye a light. */
+    /** 2150: a little helper that floats along with a child, its one eye a light. */
     private val orbShape = Shape.of(oval(0.0, 0.0, 0.13, 0.11), poly(-0.12, 0.02, -0.24, 0.10, -0.10, 0.07), poly(0.12, 0.02, 0.24, 0.10, 0.10, 0.07))
     private val orb = if (carry != Carry.ORB) -1 else part(orbShape) { p ->
         p.fill(orbShape, lin(0.0, 0.11, 0.0, -0.11, c(0xFFF0F4FA), c(0xFF8A98B0)))
@@ -277,11 +277,10 @@ internal class Citizen(name: String, val d: Dress, val carry: Carry = Carry.NONE
             skips -> {
                 // a skip: long in the air, short and round as the weight lands (squash and stretch), the head up
                 val q = cos(2 * (u - TAU * 0.34))
-                base = base0.scale(1 - 0.030 * q, 1 + 0.045 * q)
+                base = base0.scale(1 - 0.014 * q, 1 + 0.020 * q)
                 s.head += 0.07; s.hair += 0.12 * sin(2 * u - 2.4)
             }
             pace == Pace.RUN && d.woman -> s.hair = 0.55 + 0.38 * sin(2 * u - 2.1) + 0.04 * sin(t * 6.3)     // the ponytail, up as she comes down
-            pace == Pace.WALK && future -> { s.flare += 0.05; s.skirt += 0.06 + 0.03 * sin(u - 1.6); s.hair += 0.08; s.armN -= 0.05; s.armF -= 0.05 }
             pace == Pace.WALK && d.woman -> { s.tilt += 0.036 * sin(u - 0.4); s.x += 0.010 * sin(u - 0.4) }     // the hips sway over the leg that carries
         }
         if (pace == Pace.STAND && carry != Carry.BAR) {
@@ -405,6 +404,12 @@ internal class Citizen(name: String, val d: Dress, val carry: Carry = Carry.NONE
     }
 
     private companion object {
+        /**
+         * A stroll's stride (two steps), in the figure's units: with a body 1.85 tall, steps of about half a
+         * metre (2026-12-19; it was 0.80, an old person's shuffle). Everyone who walks beside someone has the
+         * same ([Pair2]: or one of the two would slide).
+         */
+        const val STROLL = 0.96
         const val CANE = 0.93
         const val HOOP = 0.44
         const val HOOP_X = 0.92
@@ -441,7 +446,8 @@ private const val SKIN_B = 0xFFD09C78
 private const val SKIN_C = 0xFFB07850
 private val GAS = c(0xFFFFC870)
 private val LED = c(0xFFE4EEFF)
-private val GLOW = c(0xFF8AE0FF)
+/** The garden lanterns of 2150: warm, as a face wants it. */
+private val LANTERN = c(0xFFFFDCA8)
 
 private val GENT = Dress(c(0xFFB89060), c(0xFF6A6A7C), c(0xFF4A3424), c(SKIN_B), c(0xFF4A3020), Hat.FEDORA, c(0xFF7A6850), c(0xFF3A2C20), skirt = 0.42, scarf = c(0xFFA83C48), whiskers = true)
 private val GENT2 = Dress(c(0xFF7C8CAC), c(0xFF54546A), c(0xFF3A3028), c(SKIN_A), c(0xFF8A8478), Hat.FEDORA, c(0xFF56607C), c(0xFF2E3448), skirt = 0.40, scarf = c(0xFFE8DCC0), whiskers = true)
@@ -461,11 +467,15 @@ private val KID = Dress(c(0xFFE884A8), c(0xFF5A6C98), c(0xFFF0F0F4), c(SKIN_A), 
 private val BIKER = Dress(c(0xFF54C4A4), c(0xFF3C4458), c(0xFFE8E8EC), c(SKIN_B), c(0xFF3A2418), Hat.HELMET, c(0xFFF0F2F6), sole = c(0xFFFFFFFF), trim = c(0xFFE8F4FF), lamp = LED)
 private val RIDER = Dress(c(0xFFE8943C), c(0xFF46506A), c(0xFF34343C), c(SKIN_A), c(0xFF1E1614), Hat.HELMET, c(0xFF4A5468), scarf = c(0xFF6A7890), lamp = LED)
 
-private val PEARL = Dress(c(0xFFD0D8E4), c(0xFFA8B4C8), c(0xFFE8ECF4), c(SKIN_B), c(0xFF2A2430), Hat.VISOR, skirt = 0.40, skirtColor = c(0xFFB4C0D4), trim = c(0xFF6AD4FF), lamp = GLOW, hairLen = 1, woman = true)
-private val AMBER = Dress(c(0xFFC8CCD8), c(0xFF8C98B0), c(0xFFE8ECF4), c(SKIN_C), c(0xFF18141C), Hat.VISOR, trim = c(0xFFFFC870), lamp = GLOW)
-private val MINT = Dress(c(0xFFBCE0D0), c(0xFF98B4B8), c(0xFFE8ECF4), c(SKIN_A), c(0xFFE0D8C8), Hat.VISOR, skirt = 0.30, trim = c(0xFF8AF0B0), lamp = GLOW, hairLen = 2, woman = true)
-private val SPROUT = Dress(c(0xFFE8D8B8), c(0xFFA8B4C8), c(0xFFE8ECF4), c(SKIN_A), c(0xFF6A4428), Hat.VISOR, trim = c(0xFFFFC870), lamp = GLOW, child = true)
-private val GLIDER = Dress(c(0xFFD8C8E8), c(0xFF9890B8), c(0xFFE8ECF4), c(SKIN_B), c(0xFF30283C), Hat.VISOR, skirt = 0.34, trim = c(0xFFC8A0FF), lamp = GLOW, hairLen = 2, woman = true)
+// The people of 2150 (owner 2026-12-19: "People look creepy, especially in the future ... Their colors are strange"):
+// they wore pearl grey under a cyan light, a band of light over their eyes and lines of neon down every limb, and
+// read as grey-skinned machines. Now clothes in colours a child would name, their faces bare, the garden lanterns'
+// warm light on them, and the one sign of their time a fine seam of light down the front and round the hem.
+private val PEARL = Dress(c(0xFF2E8C96), c(0xFF56678E), c(0xFFF0F0F4), c(SKIN_B), c(0xFF2A2430), Hat.VISOR, skirt = 0.40, skirtColor = c(0xFF256F7A), trim = c(0xFFA8F0FF), lamp = LANTERN, hairLen = 1, woman = true)
+private val AMBER = Dress(c(0xFFD0803C), c(0xFF5A6A90), c(0xFFF0F0F4), c(SKIN_C), c(0xFF18141C), Hat.VISOR, trim = c(0xFFFFE0A0), lamp = LANTERN)
+private val MINT = Dress(c(0xFF5FB07E), c(0xFF5C6C92), c(0xFFF0F0F4), c(SKIN_A), c(0xFF6A3E22), Hat.VISOR, skirt = 0.30, trim = c(0xFFC8FFD8), lamp = LANTERN, hairLen = 2, woman = true)
+private val SPROUT = Dress(c(0xFFE8B83C), c(0xFF4A6AA8), c(0xFFF0F0F4), c(SKIN_A), c(0xFF6A4428), Hat.VISOR, trim = c(0xFFFFF0B0), lamp = LANTERN, child = true)
+private val GLIDER = Dress(c(0xFF8A64C8), c(0xFF5C5C8E), c(0xFFF0F0F4), c(SKIN_B), c(0xFF30283C), Hat.VISOR, skirt = 0.34, trim = c(0xFFE0C8FF), lamp = LANTERN, hairLen = 2, woman = true)
 
 // ---- 1930 ---------------------------------------------------------------------------------------------
 
@@ -1200,9 +1210,9 @@ object DroneShow : Puppet("drone-show") {
     }
 }
 
-// ---- 2350 ---------------------------------------------------------------------------------------------
+// ---- 2150 ---------------------------------------------------------------------------------------------
 
-/** Someone of 2350 in pearl and a cape, light sewn into the seams. */
+/** Someone of 2150 in pearl and a cape, light sewn into the seams. */
 object Futurian : Townsman(Citizen("futurian-c", PEARL))
 /** Another, in amber. */
 object Futurian2 : Townsman(Citizen("futurian2-c", AMBER))
@@ -1327,7 +1337,7 @@ object Climber : Puppet("climber") {
 }
 
 /**
- * The rocket (the "Disney moment" of 2350): it stands on its pad breathing a little vapour; every
+ * The rocket (the "Disney moment" of 2150): it stands on its pad breathing a little vapour; every
  * few minutes its engine lights, slowly, and it rises on a long clean flame, out of the top of the
  * sky; later it comes back down the same way, tail first, and settles. Slow and majestic: the light
  * grows over seconds, nothing bangs.
@@ -1407,7 +1417,7 @@ object RocketLaunch : Puppet("rocket-launch") {
 
 /**
  * A street lamp and its light: 1930's gas lantern on a cast-iron post, 2026's LED head on its arm,
- * 2350's ring of light on a stem. The lamp's own glow and the pool it throws on the ground are light
+ * 2150's ring of light on a stem. The lamp's own glow and the pool it throws on the ground are light
  * ([Puppet.light]): they lie over whoever walks under it. One unit = a tenth of the wall.
  */
 internal class StreetLamp(name: String, private val kind: Int) : Puppet(name) {

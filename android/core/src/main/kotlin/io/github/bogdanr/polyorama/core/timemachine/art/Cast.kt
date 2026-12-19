@@ -65,6 +65,17 @@ class Actor(val role: Role, val x: Double, val y: Double, val phase: Double, val
 object Stage {
     private fun wrap(a: Double, b: Double) = a - b * Math.floor(a / b)
 
+    /** How many strides a second [r]'s walker takes at its speed (0 for what does not walk). */
+    fun cadence(r: Role): Double = if (r.puppet.stride <= 0) 0.0 else abs(r.speed) / (r.puppet.stride * r.size / r.puppet.height)
+
+    /**
+     * The speed (heights a second) at which [puppet], [size] heights tall, takes [strides] strides a
+     * second (owner 2026-12-19: the people "don't move natural": they stepped two or three times
+     * slower than anyone walks, a walk in slow motion). A stroll is about 0.75, a child beside a
+     * parent more, a brisk walk 0.9, a run 1.3 to 1.5; [dir] -1 = to the left.
+     */
+    fun pace(puppet: Puppet, size: Double, strides: Double, dir: Int = 1): Double = dir * strides * puppet.stride * size / puppet.height
+
     private fun pulse(x: Double, a: Double, b: Double, c: Double, d: Double): Double {
         fun s(u: Double) = u.coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) }
         return s((x - a) / (b - a)) * (1 - s((x - c) / (d - c)))

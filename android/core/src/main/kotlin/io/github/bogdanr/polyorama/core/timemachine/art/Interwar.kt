@@ -49,7 +49,11 @@ object Interwar : World {
     private const val WARM = 0xFFFFF4E8.toInt()
     private fun prop(p: Puppet, at: Double, size: Double, y: Double, shift: Double = 0.0, lane: Lane = Lane.SKY, flip: Boolean = false) =
         Role(p, lane, size, 0.0, start = at, y = y, color = -1, sway = 0.0, shift = shift, flip = flip)
-    private fun stroller(p: Puppet, at: Double, size: Double, speed: Double) = Role(p, Lane.NEAR, size, speed, start = at, color = WARM)
+    /** Someone on foot at [strides] strides a second (negative = to the left): a stroll is about 0.7, a run 1.3. */
+    private fun stroller(p: Puppet, at: Double, size: Double, strides: Double) =
+        Role(p, Lane.NEAR, size, Stage.pace(p, size, kotlin.math.abs(strides), if (strides < 0) -1 else 1), start = at, color = WARM)
+    /** Someone on wheels, at [speed] heights a second. */
+    private fun rider(p: Puppet, at: Double, size: Double, speed: Double) = Role(p, Lane.NEAR, size, speed, start = at, color = WARM)
 
     /**
      * The town alive (owner 2026-12-01): windows that go on and off in the big houses, smoke from their
@@ -68,14 +72,14 @@ object Interwar : World {
         (0 until 10).map { prop(GasLamp, (it + 0.35) / 10.0, 0.37, NEAR_Y, lane = Lane.NEAR) } +
         listOf(
             Role(Cab, Lane.NEAR, 0.345, 0.115, start = 0.62, color = WARM),
-            stroller(Gentleman, 0.07, 0.265, 0.046),
-            stroller(Lady, 0.19, 0.250, -0.040),
-            stroller(Couple1930, 0.31, 0.260, 0.036),
-            stroller(BalloonGirl, 0.455, 0.250, -0.034),
-            stroller(NewsBoy, 0.54, 0.185, 0.070),
-            stroller(Gentleman2, 0.70, 0.262, -0.044),
-            stroller(HoopBoy, 0.80, 0.170, 0.135),
-            stroller(Lady, 0.91, 0.248, 0.038),
+            stroller(Gentleman, 0.07, 0.265, 0.70),
+            stroller(Lady, 0.19, 0.250, -0.74),
+            stroller(Couple1930, 0.31, 0.260, 0.66),
+            stroller(BalloonGirl, 0.455, 0.250, -0.62),
+            stroller(NewsBoy, 0.54, 0.185, 0.84),
+            stroller(Gentleman2, 0.70, 0.262, -0.76),
+            stroller(HoopBoy, 0.80, 0.170, 1.30),
+            stroller(Lady, 0.91, 0.248, 0.71),
         )
 
     /** Moths and dust in the lamps' light, a shooting star now and then. */

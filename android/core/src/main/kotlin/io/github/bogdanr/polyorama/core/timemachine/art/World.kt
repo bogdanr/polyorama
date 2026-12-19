@@ -24,7 +24,7 @@ interface World {
      * The creatures by night: lit more kindly than the land (a film's characters have their own
      * light), so they read against it; whoever paints the creatures' sheet paints through it.
      */
-    val beasts: Night? get() = night?.let { Night(gain = minOf(0.95, it.gain * 1.35), power = maxOf(1.6, it.power - 1.2), moon = it.moon, cool = it.cool) }
+    val beasts: Night? get() = night?.let { Night(gain = minOf(0.95, it.gain * 1.35), power = maxOf(1.6, it.power - 1.2), moon = it.moon, cool = it.cool * COOL) }
     /**
      * Fireworks over this world now and then (2026-11-28: the castle's night, a storybook's
      * moment): where round the room they go up (0..1 of the way, like a landmark), null = none.
@@ -39,6 +39,11 @@ interface World {
 
     companion object {
         const val MAX_LAYERS = 5
+        /**
+         * How much of the land's moon blue the living take (2026-12-19: with all of it a face went grey, "people
+         * look creepy ... their colors are strange"): skin stays skin, a red dress red.
+         */
+        const val COOL = 0.35
         fun of(era: TimeMachine.Era): World = when (era) {
             TimeMachine.Era.INTERWAR -> Interwar
             TimeMachine.Era.HOME -> Home

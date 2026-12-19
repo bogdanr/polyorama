@@ -2,6 +2,7 @@ package io.github.bogdanr.polyorama.core.timemachine
 
 import io.github.bogdanr.polyorama.core.scene.PaceAnchor
 import io.github.bogdanr.polyorama.core.scene.SceneDef
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan
 import kotlin.math.exp
@@ -32,7 +33,8 @@ object TimeMachine {
         INTERWAR("interwar", 1930),
         /** Today: [year] is not used, the wall's own year is. */
         HOME("home", 0),
-        FUTURE("future", 2350),
+        /** A good hundred years on (owner 2026-12-19: "it looks more like 100+ years in the future so let's say so"; it was 2350). */
+        FUTURE("future", 2150),
         /**
          * The laboratory where the machine is built and looked after (owner 2026-12-01: "o scenă
          * laborator în care lucrăm efectiv la mașina timpului"): today, like [HOME], and where the
@@ -67,11 +69,40 @@ object TimeMachine {
      */
     const val K = 0.006
 
-    /** Seconds the long journey takes to cover [years]. */
+    /** Seconds the long journey takes to cover [years] from today. */
     fun longFlight(years: Double): Double = atan(K * abs(years)) / K
 
-    /** Years covered [u] seconds into a long journey (never past [years]). */
+    /** Years covered [u] seconds into a long journey from today (never past [years]). */
     fun longYears(u: Double, years: Double): Double = if (u <= 0) 0.0 else minOf(abs(years), tan(K * minOf(u, longFlight(years))) / K)
+
+    /**
+     * The long journey between any two times (owner 2026-12-19: "from ancient Egypt to the interwar
+     * period the timer goes by very slowly": the years ran at 1 + (K y)^2 counted from where the trip
+     * *began*, so a trip that set off far away crawled through two minutes of years nobody can tell
+     * apart). The pace now depends on how far from **today** the machine is: a year a second near our
+     * own time, ever faster far from it, whichever way it flies. A time [ago] years before today
+     * (negative = after) lies at [longAt] seconds on that clock; a trip runs along it from one to the
+     * other. From today this is the law above, unchanged. Egypt to 1930: 169 s, fast at first, a year
+     * and a third a second at the end (it was 256 s, the first two minutes a year a second).
+     */
+    fun longAt(ago: Double): Double = sign(ago) * atan(K * abs(ago)) / K
+    private fun longAgoAt(g: Double): Double = sign(g) * tan(minOf(K * abs(g), PI / 2 - 1e-9)) / K
+    /** No long journey takes longer than a trip from today to the far end of time (a trip across today would: it is flown faster). */
+    val LONG_MAX = PI / (2 * K)
+    /** Seconds the long journey takes between two times (years before today). */
+    fun longFlight(fromAgo: Double, toAgo: Double): Double = minOf(abs(longAt(toAgo) - longAt(fromAgo)), LONG_MAX)
+    /** Years before today on the counter [u] seconds into a long journey of [flightS] seconds. */
+    fun longAgo(u: Double, fromAgo: Double, toAgo: Double, flightS: Double): Double {
+        if (u <= 0) return fromAgo
+        if (u >= flightS) return toAgo
+        val v = longAgoAt(longAt(fromAgo) + (longAt(toAgo) - longAt(fromAgo)) * u / flightS)
+        return v.coerceIn(minOf(fromAgo, toAgo), maxOf(fromAgo, toAgo))
+    }
+    /** Seconds into a long journey of [flightS] seconds at which the counter shows [ago]. */
+    fun longWhen(ago: Double, fromAgo: Double, toAgo: Double, flightS: Double): Double {
+        val span = longAt(toAgo) - longAt(fromAgo)
+        return if (span == 0.0) 0.0 else ((longAt(ago) - longAt(fromAgo)) / span).coerceIn(0.0, 1.0) * flightS
+    }
 
     // The trip, in seconds from its start.
     /** The destination card is up and the narrator names the destination; then the count begins. */
@@ -262,7 +293,7 @@ object TimeMachine {
             card = if (trip.flying) 0.0 else ramp(s, 0.0, 0.5) * (1 - ramp(u, -0.4, 0.3)),
             counter = ramp(u, 0.3, 1.2) * (1 - ramp(a, 0.4, 1.6)),
             title = ramp(a, TITLE_AT_S, TITLE_AT_S + 1.0) * (1 - ramp(a, TITLE_AT_S + TITLE_S - 1.5, TITLE_AT_S + TITLE_S)),
-            ago = if (trip.long && !trip.flying) fromAgo + sign((toAgo - fromAgo).toDouble()) * longYears(u, (toAgo - fromAgo).toDouble())
+            ago = if (trip.long && !trip.flying) longAgo(u, fromAgo.toDouble(), toAgo.toDouble(), trip.flightS)
                 else counter(fromAgo, toAgo, ramp(u, 0.6, trip.flightS - 0.4).let { 0.5 * it + 0.5 * ((u - 0.6) / (trip.flightS - 1.0)).coerceIn(0.0, 1.0) }),
             // The launch kicks, the flight hums, the braking shudders.
             shake = (ramp(u, -0.1, 0.4) * (1 - ramp(u, 0.6, 3.0)) + 0.15 * tunnel + 0.6 * ramp(a, -BRAKE_S, -0.4) * (1 - ramp(a, -0.2, 1.0))).coerceIn(0.0, 1.0),
@@ -282,7 +313,7 @@ object TimeMachine {
         val long = journey == LONG
         fun flight(from: Int): Double =
             if (ERAS[from].now && ERAS[to].now) WALK_S
-            else if (long) longFlight((ERAS[to].ago(nowYear) - ERAS[from].ago(nowYear)).toDouble()).coerceAtLeast(FLIGHTS[0])
+            else if (long) longFlight(ERAS[from].ago(nowYear).toDouble(), ERAS[to].ago(nowYear).toDouble()).coerceAtLeast(FLIGHTS[0])
             else FLIGHTS.getOrElse(journey) { FLIGHTS[0] }
         if (anchor.none) return Trip(LAB, to, t0Ms, flight(LAB), flying = false, long = long)
         val flying = anchor.fromPermille == FLYING

@@ -492,3 +492,62 @@ class RoomShot {
         if (only == null) ImageIO.write(row, "png", File(dir, "$era-shots$tag.png"))
     }
 }
+
+/**
+ * A world's walkers as the wall shows them, for judging their colours and their walk on the host:
+ * every role of the cast that walks, [COLS] moments of one stride side by side, painted through the
+ * world's own night ([World.beasts]) and the role's light, on black.
+ *   hy300-build -q :core:test --tests '*WalkStrip*' -Ptm.dump=<dir> -Ptm.era=future [-Ptm.h=300]
+ * writes walk-<era>.png.
+ */
+class WalkStrip {
+    @Test fun strip() {
+        val dir = File(System.getProperty("tm.dump") ?: return)
+        dir.mkdirs()
+        val era = System.getProperty("tm.era") ?: "future"
+        val world = World.of(TimeMachine.ERAS.first { it.key == era })
+        val roles = world.cast.filter { it.puppet.stride > 0 }.distinctBy { it.puppet }
+        // how fast each one steps: a person strolls at about 0.75 strides a second, a horse walks at about 0.9
+        for (r in world.cast.filter { it.puppet.stride > 0 }) println("walkstrip $era: %-16s size %.3f speed %+.3f = %.2f strides/s".format(java.util.Locale.ROOT, r.puppet.name, r.size, r.speed, Stage.cadence(r)))
+        if (roles.isEmpty()) return
+        val cols = 8
+        val cell = (System.getProperty("tm.h") ?: "300").toInt().coerceIn(120, 600)
+        val out = BufferedImage(cell * cols, cell * roles.size, BufferedImage.TYPE_INT_RGB)
+        val pose = Puppet.Pose()
+        for ((row, r) in roles.withIndex()) {
+            val p = r.puppet
+            val layer = AwtPainter(cell * cols, cell)
+            val lp: Painter = world.beasts?.on(layer) ?: layer
+            // the puppet's reach, to fit it in a cell
+            var x0 = 1e9f; var x1 = -1e9f; var y0 = 0f; var y1 = -1e9f
+            for (k in 0 until cols) {
+                p.pose(k / cols.toDouble(), k * 0.15, 0.0, pose)
+                for (i in 0 until pose.n) {
+                    val b = p.parts[pose.part[i]].box; val o = i * 6; val m = pose.m
+                    if (p.parts[pose.part[i]].light) continue
+                    for ((bx, by) in listOf(b[0] to b[1], b[2] to b[1], b[0] to b[3], b[2] to b[3])) {
+                        val x = m[o] * bx + m[o + 2] * by + m[o + 4]; val y = m[o + 1] * bx + m[o + 3] * by + m[o + 5]
+                        x0 = minOf(x0, x); x1 = maxOf(x1, x); y0 = minOf(y0, y); y1 = maxOf(y1, y)
+                    }
+                }
+            }
+            val sc = cell * 0.92f / maxOf(x1 - x0, y1 - y0)
+            for (k in 0 until cols) {
+                p.pose(k / cols.toDouble(), k * 0.15, 0.0, pose)
+                val ox = cell * k + cell * 0.5f - (x0 + x1) / 2 * sc; val oy = cell * 0.97f + y0 * sc
+                for (i in 0 until pose.n) {
+                    if (pose.k[i] <= 0.004f) continue
+                    val o = i * 6; val m = pose.m
+                    p.parts[pose.part[i]].paint(MappedPainter(lp, m[o] * sc, -m[o + 1] * sc, m[o + 2] * sc, -m[o + 3] * sc, ox + m[o + 4] * sc, oy - m[o + 5] * sc))
+                }
+            }
+            val li = r.color
+            for (y in 0 until cell) for (x in 0 until cell * cols) {
+                val c = layer.image.getRGB(x, y); val a = (c ushr 24) / 255.0
+                fun ch(s: Int) = (((c ushr s) and 255) * (((li ushr s) and 255) / 255.0) * a + 6 * (1 - a)).toInt().coerceIn(0, 255)
+                out.setRGB(x, y + row * cell, (ch(16) shl 16) or (ch(8) shl 8) or ch(0))
+            }
+        }
+        ImageIO.write(out, "png", File(dir, "walk-$era.png"))
+    }
+}

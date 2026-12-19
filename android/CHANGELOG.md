@@ -10,6 +10,10 @@ and in Romanian:
 the update (the wall shows them when it asks, the web UI under System); the GitHub release uses
 the same text. Fixes nobody would notice don't need a line.
 
+## 2026-12-19
+- en: Time machine: the future is the year 2150, a good hundred years on; its people wear real colours, show their eyes and stand in warm lantern light; everyone in every age walks at a natural pace; fluffy clouds; tree trunks no longer have a see-through patch; the Middle Ages have no fireworks and no pterosaur, and a proper hay wagon; no brightness or sound setting (always full brightness, the room's volume sets the sound); on a long journey between two far times the years fly at first and slow down near our own time
+  ro: Mașina timpului: viitorul este anul 2150, la o sută și ceva de ani de azi; oamenii lui poartă culori adevărate, li se văd ochii și stau în lumina caldă a felinarelor; în toate epocile oamenii merg în ritm firesc; nori pufoși; trunchiurile copacilor nu mai au o porțiune prin care se vede; în Evul Mediu nu mai sunt artificii și nici pterozaur, iar căruța cu fân arată a căruță; fără setări de luminozitate și sunet (mereu luminozitate maximă, volumul camerei dă sunetul); într-o călătorie lungă între două epoci îndepărtate anii trec repede la început și încetinesc aproape de zilele noastre
+
 ## 2026-12-18
 - en: Lessons, times tables: counting by the number is shown only when a fact is met; after a miss the wall says the fact itself ("7 times 8 makes 56"); a few seconds after a question the voice says the answer, and a fact counts as known only when the child answers first; a table answered by counting (slower the further the count) is not passed yet
   ro: Lecții, tabla înmulțirii: numărarea din 3 în 3 apare doar când copilul întâlnește un fapt nou; după o greșeală se spune faptul („7 ori 8 fac 56”); după câteva secunde vocea spune răspunsul, iar un fapt e știut doar când copilul răspunde înaintea ei; o tablă spusă numărând (tot mai încet cu cât numără mai departe) nu e încă trecută

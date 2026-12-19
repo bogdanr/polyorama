@@ -213,8 +213,8 @@ object TimeMachineFacts {
         TimeMachine.Era.FUTURE to listOf(
             f("Nimeni nu știe sigur cum va arăta viitorul. Îl construim chiar noi, cu ideile noastre.",
                 "No one knows for sure what the future will look like. We build it ourselves, with our ideas."),
-            f("Până în 2350 trec cam treisprezece generații de oameni.",
-                "About thirteen generations of people will live between now and 2350."),
+            f("Până în 2150 trec cam cinci generații de oameni.",
+                "About five generations of people will live between now and 2150."),
             f("Oamenii de știință lucrează la energia de fuziune: felul în care strălucește Soarele.",
                 "Scientists are working on fusion energy: the way the Sun itself shines."),
             f("Azi, un drum până pe Marte durează cam șapte luni. Poate că în viitor va dura doar câteva săptămâni.",

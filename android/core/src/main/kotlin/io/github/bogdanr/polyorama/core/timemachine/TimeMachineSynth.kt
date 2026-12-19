@@ -942,8 +942,8 @@ class TimeMachineSynth(val rate: Int = RATE) {
         val SCALE = doubleArrayOf(523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.5, 1567.98, 1760.0)
         /** The arrival's chord: a wide, open major ninth. */
         val CHORD = doubleArrayOf(130.81, 196.0, 293.66, 329.63)
-        /** The scene's `sound` options as levels: off, quiet, normal, loud. */
-        val LEVELS = doubleArrayOf(0.0, 0.35, 0.65, 1.0)
+        /** The ride's level: full, always (2026-12-19: no `sound` setting; how loud it is in the room is the room's volume). */
+        const val LEVEL = 1.0
         /** Partials of a chime, an anvil, a church bell (its hum an octave down), a clock's tick. */
         private val BELL = doubleArrayOf(1.0, 2.0, 2.76, 5.4)
         private val ANVIL = doubleArrayOf(1.0, 2.41, 3.93, 5.62)

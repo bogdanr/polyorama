@@ -191,9 +191,13 @@ object Land {
     }
 
     /**
-     * Painted clouds (plan time-machine v3: a storybook's sky has its clouds): [n] cumulus round the
-     * room between the heights [yLo] and [yHi], each a heap of puffs on a flat foot, [light] on the
-     * tops towards the upper left, [shade] underneath, soft at the edges ([air] at the foot).
+     * Painted clouds (plan time-machine v3: a storybook's sky has its clouds; owner 2026-12-19: "the
+     * clouds don't look good. They should feel fluffy"): cumulus round the room between the heights
+     * [yLo] and [yHi]. Each is a heap of round billows: a crown of two or three large ones, shoulders
+     * to either side, and a skirt of small ones hanging round under it (no flat foot). Every billow is
+     * a ball lit from the upper left: [light] on its top, [mid] on its body, [shade] in its hollow, its
+     * lit edge crisp and its underside thinning out into the sky, the lower in front of the higher, so
+     * each lit top lies against the shade of the billow behind it.
      */
     fun clouds(p: Painter, s: Slice, salt: Long, yLo: Double, yHi: Double, perH: Double, light: Int, mid: Int, shade: Int, scale: Double = 1.0) {
         s.cells(1.0 / perH, 0.6) { i, x, size ->
@@ -201,36 +205,52 @@ object Land {
             if (!d.chance(0.75)) return@cells
             val cx = x + d.next() * size
             val cy = d.range(yLo, yHi)
-            val w = scale * d.range(0.22, 0.55) * (1.2 - 0.5 * (cy - yLo) / (yHi - yLo + 1e-9))
-            val h = w * d.range(0.28, 0.45)
-            val heap = Shape(); val tops = Shape()
-            val n = 5 + d.pick(5)
-            for (k in 0 until n) {
-                val u = (k + 0.5) / n
-                val r = (h * (0.45 + 0.55 * kotlin.math.sin(Math.PI * u)) * d.range(0.7, 1.1))
-                val px = cx - w / 2 + w * u + d.range(-0.03, 0.03) * w
-                val py = cy + r * 0.55
-                heap.ellipse(s.px(px), s.py(py), (r * s.unit).toFloat(), (r * 0.85 * s.unit).toFloat())
-                tops.ellipse(s.px(px - r * 0.18), s.py(py + r * 0.22), (r * 0.82 * s.unit).toFloat(), (r * 0.66 * s.unit).toFloat())
+            val w = scale * d.range(0.24, 0.52) * (1.2 - 0.5 * (cy - yLo) / (yHi - yLo + 1e-9))
+            val h = w * d.range(0.36, 0.48)
+            // x, y (heights), radius across and up (heights)
+            val puffs = ArrayList<DoubleArray>()
+            val lean = d.range(-0.10, 0.10)
+            for (k in 0 until 2 + d.pick(2)) { val r = h * d.range(0.28, 0.38); puffs += doubleArrayOf(cx + w * (lean + d.range(-0.16, 0.16)), cy + h * d.range(0.56, 0.72), r, r * 0.94) }
+            val nMid = 4 + d.pick(2)
+            for (k in 0 until nMid) {
+                val u = (k + 0.5) / nMid; val arch = kotlin.math.sin(Math.PI * u)
+                val r = h * (0.25 + 0.12 * arch) * d.range(0.88, 1.12)
+                puffs += doubleArrayOf(cx - w * 0.36 + w * 0.72 * u + d.range(-0.03, 0.03) * w, cy + h * (0.27 + 0.20 * arch + d.range(-0.04, 0.04)), r, r * 0.92)
             }
-            // the flat foot
-            val foot = Shape().polygon(s.px(cx - w / 2), s.py(cy + h * 0.15), s.px(cx + w / 2), s.py(cy + h * 0.15), s.px(cx + w / 2 * 0.9), s.py(cy), s.px(cx - w / 2 * 0.9), s.py(cy))
-            val all = Shape.of(heap, foot)
-            val top = s.py(cy + h * 1.2); val bottom = s.py(cy)
-            p.fill(all, Ink.Linear(0f, top, 0f, bottom, intArrayOf(mid, shade), floatArrayOf(0.3f, 1f)))
-            p.clip(all) {
-                p.fill(tops, Ink.Linear(0f, top, 0f, bottom, intArrayOf(light, Hue.alpha(light, 0.0)), floatArrayOf(0.15f, 0.85f)))
+            // the skirt: low, wide lobes that run into each other, so the underside is one soft scalloped line
+            val nLow = 4 + d.pick(2)
+            for (k in 0 until nLow) {
+                val u = (k + 0.5) / nLow; val arch = kotlin.math.sin(Math.PI * u)
+                val r = w * 0.50 / nLow * d.range(1.25, 1.55)
+                puffs += doubleArrayOf(cx - w * 0.46 + w * 0.92 * u + d.range(-0.02, 0.02) * w, cy + h * (0.10 + 0.05 * arch + d.range(-0.02, 0.02)), r, h * (0.13 + 0.05 * arch))
+            }
+            // one body: [mid] where it is thick, thinning out to almost nothing along its underside
+            val body = Shape()
+            for (q in puffs) body.ellipse(s.px(q[0]), s.py(q[1]), (q[2] * s.unit).toFloat(), (q[3] * s.unit).toFloat())
+            p.fill(body, Ink.Linear(0f, s.py(cy + h * 1.08), 0f, s.py(cy - h * 0.06),
+                intArrayOf(mid, Hue.mix(mid, shade, 0.40), Hue.alpha(Hue.mix(mid, shade, 0.70), 0.85), Hue.alpha(shade, 0.30)), floatArrayOf(0f, 0.50f, 0.84f, 1f)))
+            // every billow's own light, the lower in front of the higher: crisp on the edge that faces the moon, gone a little way in
+            for (q in puffs.dropLast(nLow)) {                          // (the skirt stays part of the body: no light of its own)
+                val t = ((q[1] - cy) / h).coerceIn(0.0, 1.0)             // 1 = the cloud's top, 0 = its underside
+                val px = s.px(q[0]); val py = s.py(q[1]); val rx = (q[2] * s.unit).toFloat(); val ry = (q[3] * s.unit).toFloat()
+                val a = 0.22 + 0.78 * t
+                val puff = Shape().ellipse(px, py, rx, ry)
+                // (its own body first, so the billow behind does not shine through it)
+                p.fill(puff, Ink.Radial(px + rx * 0.25f, py + ry * 0.45f, rx * 1.5f,
+                    intArrayOf(Hue.alpha(Hue.mix(mid, shade, 0.55 - 0.35 * t), 0.55 * a), Hue.alpha(mid, 0.0)), floatArrayOf(0f, 1f)))
+                p.fill(puff, Ink.Radial(px - rx * 0.34f, py - ry * 0.46f, rx * 1.20f,
+                    intArrayOf(Hue.alpha(light, a), Hue.alpha(light, a * 0.55), Hue.alpha(light, 0.0)), floatArrayOf(0f, 0.42f, 1f)))
             }
         }
     }
 
     /**
-     * Clouds by night (2026-11-28): dark heaps that hide the stars, their tops towards the moon
-     * edged with [rim]; painted as they are (not graded by the world's [Night]).
+     * Clouds by night (2026-11-28): small heaps in the moon's light, their tops [rim], their undersides
+     * [body] and thin; painted as they are (not graded by the world's [Night]).
      */
     fun nightClouds(p: Painter, s: Slice, salt: Long, yLo: Double, yHi: Double, perH: Double, rim: Int, body: Int = 0xFF0A1022.toInt()) =
         // few and small: a night sky is mostly stars (large mid-blue heaps would lift the black)
-        p.lights { clouds(p, s, salt, yLo, yHi, perH * 0.6, Hue.mix(rim, body, 0.25), body, Hue.shade(body, 0.6), scale = 0.45) }
+        p.lights { clouds(p, s, salt, yLo, yHi, perH * 0.6, Hue.mix(rim, 0xFFDCE6FF.toInt(), 0.22), Hue.mix(rim, body, 0.45), body, scale = 0.55) }
 
     /** A light's pool: [color] at full strength in the middle, gone at [r] px. */
     fun glow(p: Painter, x: Float, y: Float, r: Float, color: Int, strength: Double = 0.8) {

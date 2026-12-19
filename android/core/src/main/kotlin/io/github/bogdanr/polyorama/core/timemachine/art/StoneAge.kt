@@ -87,6 +87,10 @@ object StoneAge : World {
     private fun near(at: Double, puppet: Puppet, size: Double, shift: Double, flip: Boolean = false, color: Int = WARM) =
         Role(puppet, Lane.NEAR, size, 0.0, start = at, y = NEAR_Y, color = color, sway = 0.0, shift = shift, flip = flip)
 
+    // Everyone at a walker's own pace (2026-12-19: they stepped in slow motion); those who go together share one speed.
+    private val HERD = Stage.pace(AurochsCow, 0.082, 0.42)
+    private val HUNT = Stage.pace(Hunter, 0.064, 0.78, -1)
+
     override val cast: List<Role> =
         // the camp ahead: the fire, round it the knapper, a boy, the wolf, a girl, the storyteller; the rack behind them
         listOf(
@@ -104,13 +108,13 @@ object StoneAge : World {
         ) +
         // aurochs along the far shore: two cows, a calf, the bull behind them
         listOf(Triple(0.300, 0.082, AurochsCow), Triple(0.312, 0.060, AurochsCow), Triple(0.326, 0.090, AurochsCow), Triple(0.345, 0.098, AurochsBull)).map { (at, size, who) ->
-            Role(who, Lane.SHORE, size, 0.0075, start = at, color = MOONLIT, haze = SHORE_HAZE.toInt(), hazeAmount = 0.12)
+            Role(who, Lane.SHORE, size, HERD, start = at, color = MOONLIT, haze = SHORE_HAZE.toInt(), hazeAmount = 0.12)
         } +
         // two hunters coming home along the shore with their wolves; two women with baskets the other way
         listOf(Triple(0.660, Hunter, 0.066), Triple(0.664, Wolf, 0.034), Triple(0.671, Hunter, 0.062), Triple(0.676, Wolf, 0.032)).map { (at, who, size) ->
-            Role(who, Lane.SHORE, size, -0.0105, start = at, color = MOONLIT, haze = SHORE_HAZE.toInt(), hazeAmount = 0.10)
+            Role(who, Lane.SHORE, size, HUNT, start = at, color = MOONLIT, haze = SHORE_HAZE.toInt(), hazeAmount = 0.10)
         } +
-        listOf(0.11, 0.118).map { at -> Role(Gatherer, Lane.SHORE, 0.058, 0.0085, start = at, color = MOONLIT, haze = SHORE_HAZE.toInt(), hazeAmount = 0.10) } +
+        listOf(0.11, 0.118).map { at -> Role(Gatherer, Lane.SHORE, 0.058, Stage.pace(Gatherer, 0.058, 0.72), start = at, color = MOONLIT, haze = SHORE_HAZE.toInt(), hazeAmount = 0.10) } +
         listOf(
             // fishing by torchlight on the lake
             Role(Dugout, Lane.SKY, 0.060, 0.010, start = 0.06, y = 0.172, color = -1, haze = SHORE_HAZE.toInt(), hazeAmount = 0.06, sway = 0.03),

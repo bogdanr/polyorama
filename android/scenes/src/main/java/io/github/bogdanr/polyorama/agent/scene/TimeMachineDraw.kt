@@ -280,7 +280,7 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
         val trip = TimeMachine.trip(def, p, s.t0Ms, s.pace)
         val sec = tS - (trip.startMs - s.t0Ms) / 1000.0
         val f = TimeMachine.at(trip, sec, nowYear())
-        val bright = when (def.option(p, "brightness")) { "low" -> 0.6f; "high" -> 1f; else -> 0.85f }
+        val bright = 1f                                          // always full (2026-12-19: no `brightness` setting)
         val dt = if (lastT.isNaN()) 0.0 else (tS - lastT).coerceIn(0.0, 0.5)
         lastT = tS
         if (cabin(s).pitch != 0) return overhead(s, tS, f, trip, bright, w, h)

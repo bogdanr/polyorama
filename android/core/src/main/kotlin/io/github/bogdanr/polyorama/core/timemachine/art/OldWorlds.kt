@@ -343,9 +343,9 @@ object Egypt : World {
     // the fires before the temple and at the Sphinx's paws (2026-12-01: they burn);
     // a line of donkeys with their packs coming home along the far shore (no camels: they came to Egypt much later)
     override val cast: List<Role> = listOf(fire(TEMPLE, -0.33, TEMPLE_Y), fire(TEMPLE, 0.33, TEMPLE_Y), fire(SPHINX, -0.13, SPHINX_Y - 0.004)) + (0 until 6).map {
-        Role(Donkey, Lane.SHORE, 0.065 + 0.008 * (it % 3), 0.011, start = 0.30 + it * 0.026, color = SUNLIT, haze = 0xFF0E1220.toInt(), hazeAmount = 0.14)
-    } + listOf(0.70 to 0.011, 0.72 to 0.011, 0.15 to -0.009, 0.48 to 0.010).map { (at, v) ->
-        Role(Fellah, Lane.SHORE, 0.060, v, start = at, color = SUNLIT, haze = 0xFF0E1220.toInt(), hazeAmount = 0.12)
+        Role(Donkey, Lane.SHORE, 0.065 + 0.008 * (it % 3), Stage.pace(Donkey, 0.073, 0.66), start = 0.30 + it * 0.026, color = SUNLIT, haze = 0xFF0E1220.toInt(), hazeAmount = 0.14)
+    } + listOf(0.70 to 0.74, 0.72 to 0.74, 0.15 to -0.68, 0.48 to 0.71).map { (at, strides) ->
+        Role(Fellah, Lane.SHORE, 0.060, Stage.pace(Fellah, 0.060, kotlin.math.abs(strides), if (strides < 0) -1 else 1), start = at, color = SUNLIT, haze = 0xFF0E1220.toInt(), hazeAmount = 0.12)
     } + listOf(
         Role(Felucca, Lane.SKY, 0.085, 0.016, start = 0.05, y = 0.178, color = SUNLIT, haze = 0xFF0E1220.toInt(), hazeAmount = 0.08, sway = 0.04),
         Role(Felucca, Lane.SKY, 0.060, -0.011, start = 0.55, y = 0.200, color = SUNLIT, haze = 0xFF0E1220.toInt(), hazeAmount = 0.14, sway = 0.04),
@@ -513,7 +513,8 @@ object Castle : World {
         stars = 1.0, cloud = 0xFF1A2440.toInt(), waterFar = 0.215, waterNear = 0.10,
     )
     override val night = Night(gain = 0.62, power = 3.0, moon = 0xFFB4C6F0.toInt(), cool = 0.40)
-    override val fireworks = 0.62
+    // (no fireworks here, and nothing with great wings in its sky: owner 2026-12-19, "In the middle ages we don't
+    // want fireworks", "a dinosaur flying through the sky ... should only show in the dinosaurs era")
     private const val HAZE = 0xFF0E1830.toInt()
     override val layers = listOf(
         Layer(0.04, HAZE, 0.32, 0.35, 0.30, 0.5),
@@ -534,6 +535,8 @@ object Castle : World {
     private val OAK = Tones(0xFF071812.toInt(), 0xFF0F2C1E.toInt(), 0xFF2E6646.toInt(), 0xFF9CCC88.toInt())
     private val BARK = Tones(0xFF080605.toInt(), 0xFF1A1510.toInt(), 0xFF40392E.toInt(), 0xFF7A7262.toInt())
     private val STONES = Tones(0xFF0A0C10.toInt(), 0xFF1E2228.toInt(), 0xFF5A6470.toInt(), 0xFFA8B4C0.toInt())
+    /** The wagon's wood under the moon: grey-brown, its edges pale. */
+    private val CART = Tones(0xFF2C2218.toInt(), 0xFF6A5438.toInt(), 0xFFA89474.toInt(), 0xFFD8CCB4.toInt())
     private val WHEAT = Tones(0xFF181004.toInt(), 0xFF30240E.toInt(), 0xFF8A6C2C.toInt(), 0xFFE8CC80.toInt())
 
     /** The moon's light on whoever is out: [night] grades their colours, this cools them a little more. */
@@ -586,13 +589,10 @@ object Castle : World {
         prop(HearthSmoke, INN_B, 0.16, VILLAGE_Y + 0.110, shift = 0.020),
         prop(Campfire, WATCH, 0.060, VILLAGE_Y - 0.006),
     ) + listOf(0.12, 0.19, 0.58).mapIndexed { i, at ->
-        Role(Rider, Lane.SHORE, 0.085 + 0.010 * i, 0.020 - 0.002 * i, start = at, color = MOONLIT, haze = 0xFF0A1226.toInt(), hazeAmount = 0.12)
-    } + listOf(0.40 to 0.008, 0.43 to -0.007, 0.80 to 0.009).map { (at, v) ->
-        Role(Villager, Lane.SHORE, 0.062, v, start = at, color = MOONLIT, haze = 0xFF0A1226.toInt(), hazeAmount = 0.12)
-    } + listOf(
-        // far off and seldom, something with great wings crosses the moonlit sky: the children will know what it is
-        Role(Pterosaur, Lane.SKY, 0.13, 0.085, y = 0.76, color = 0xFF6A7898.toInt(), haze = HAZE, hazeAmount = 0.35, every = 95.0, reach = 8.0),
-    )
+        Role(Rider, Lane.SHORE, 0.085 + 0.010 * i, Stage.pace(Rider, 0.085 + 0.010 * i, 0.74 - 0.04 * i), start = at, color = MOONLIT, haze = 0xFF0A1226.toInt(), hazeAmount = 0.12)
+    } + listOf(0.40 to 0.70, 0.43 to -0.66, 0.80 to 0.73).map { (at, strides) ->
+        Role(Villager, Lane.SHORE, 0.062, Stage.pace(Villager, 0.062, kotlin.math.abs(strides), if (strides < 0) -1 else 1), start = at, color = MOONLIT, haze = 0xFF0A1226.toInt(), hazeAmount = 0.12)
+    }
     override fun ground(lane: Lane, s: Slice, x: Double) = if (lane == Lane.SHORE) sky.waterFar + 0.010 else 0.045
 
     private fun crag(s: Slice, x: Double): Double { val d = apart(s, x, s.totalH * KEEP); return 0.12 * exp(-d * d / 0.10) }
@@ -733,7 +733,6 @@ object Castle : World {
                 Landmarks.at(s, s.totalH * WATCH, 0.4) { x ->
                     Landmarks.person(brown, s.px(x - 0.060), s.py(VILLAGE_Y - 0.004), s.unit * 0.050f)
                     Landmarks.person(brown, s.px(x + 0.055), s.py(VILLAGE_Y - 0.004), s.unit * 0.036f, s.unit * 0.004f)
-                    Landmarks.haycart(brown, s.px(x + 0.20), s.py(VILLAGE_Y - 0.004), s.unit * 0.085f)
                 }
                 Land.lit(p, stone, Land.grade(s, 0xFFA09C94.toInt(), 0xFF7A766E.toInt(), 0.4, 0.2), 0xFFFFF8EC.toInt(), 0xFFC8C4B8.toInt(), s.unit * 0.004f)
                 Land.lit(p, walls, Land.grade(s, 0xFFE8E0D0.toInt(), 0xFFB8B0A0.toInt(), 0.4, 0.2), 0xFFFFFFFF.toInt(), 0xFFF4EEE0.toInt(), s.unit * 0.004f)
@@ -751,6 +750,8 @@ object Castle : World {
                 Land.lit(p, roofs, Land.grade(s, 0xFFA84A34.toInt(), 0xFF7A3424.toInt(), 0.4, 0.2), 0xFFFFC0A0.toInt(), 0xFFC86048.toInt(), s.unit * 0.004f)
                 Land.lit(p, brown, Land.grade(s, 0xFF7A5038.toInt(), 0xFF4A3020.toInt(), 0.4, 0.2), 0xFFE8B890.toInt(), 0xFF9A6A48.toInt(), s.unit * 0.004f)
                 p.lights { p.fill(lit, Ink.Solid(LAMP)) }
+                // their hay wagon, unhitched for the night (in front of the houses, in its own moonlit wood)
+                Landmarks.at(s, s.totalH * WATCH, 0.6) { x -> Landmarks.wagon(p, s.px(x - 0.34), s.py(VILLAGE_Y - 0.006), s.unit * 0.105f, CART, WHEAT) }
             }
             3 -> {
                 val y = { x: Double -> 0.075 + 0.06 * s.fbm(x, 1.1, 41, 3) }

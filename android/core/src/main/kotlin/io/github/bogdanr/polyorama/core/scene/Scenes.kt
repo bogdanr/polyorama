@@ -527,13 +527,14 @@ object Scenes {
         Setting(io.github.bogdanr.polyorama.core.timemachine.TimeMachine.DESTINATION,
             io.github.bogdanr.polyorama.core.timemachine.TimeMachine.KEYS, default = 0),
         Setting(io.github.bogdanr.polyorama.core.timemachine.TimeMachine.JOURNEY, listOf("short", "long"), default = 0),
-        Setting("sound", listOf("off", "quiet", "normal", "loud"), default = 2),
-        Setting("brightness", listOf("low", "normal", "high"), default = 1),
+        // No `sound` and no `brightness` (owner 2026-12-19: "It should always be full brightness ... We can use
+        // the room volume for that"): the ride is drawn at full light and sounds at the room's volume.
         // The narrator's language and the words on the walls: the launcher's, or one of its own (as the gallery).
         Setting("lang", listOf("auto", "en", "ro"), default = 0),
         // In the laboratory: the tour of all the mechanisms, or one of them (LabTour).
         Setting(io.github.bogdanr.polyorama.core.timemachine.LabTour.MECHANISM, io.github.bogdanr.polyorama.core.timemachine.LabTour.KEYS, default = 0),
-    ), trip = io.github.bogdanr.polyorama.core.timemachine.TimeMachine.DESTINATION)
+    ), retired = linkedMapOf("sound" to 2, "brightness" to 2), renamed = mapOf("sound" to null, "brightness" to null),
+        trip = io.github.bogdanr.polyorama.core.timemachine.TimeMachine.DESTINATION)
 
     /**
      * "Snow Globe" / "Globul de zăpadă" (plan snow-globe v1): the room is inside a snow globe holding

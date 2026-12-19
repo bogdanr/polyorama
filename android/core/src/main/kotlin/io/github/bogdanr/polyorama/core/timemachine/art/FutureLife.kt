@@ -6,7 +6,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 /**
- * What lives in the garden city of 2350 ([Future]; owner 2026-12-01: transport that makes sense, no
+ * What lives in the garden city of 2150 ([Future]; owner 2026-12-01: transport that makes sense, no
  * rocket and no wind turbines in the city): the maglev, air skiffs, lantern boats, the space
  * elevator's cars, the ship that climbs from the spaceport far across the bay, the biome's light,
  * the spire's beacon, the promenade's garden lanterns. Everything is f(show time); every light
@@ -135,7 +135,7 @@ object ThreadCar : Puppet("thread-car") {
 }
 
 /**
- * The rare moment of 2350: far across the bay a ship leaves the spaceport. Its pad glows for a
+ * The rare moment of 2150: far across the bay a ship leaves the spaceport. Its pad glows for a
  * quarter of a minute, then a small warm light climbs, slowly at first, on a thin flame, for more
  * than two minutes, leaning a little as it goes, and fades into the stars; all that time its light
  * lies on the water in short strokes. Silent and far: nothing bangs. One launch every [EVERY] seconds.

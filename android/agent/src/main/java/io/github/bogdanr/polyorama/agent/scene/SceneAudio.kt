@@ -58,6 +58,8 @@ object SceneAudio {
         if (s.light != null) return false
         // Only scenes with a "sound" setting make sound. The Sun and the Moon have none: asking
         // them threw, and crashed every unit once the menu could start them as scenes.
+        // The time machine has none either, and always sounds: the room's volume says how loud (2026-12-19).
+        if (def.id == "timemachine") return true
         if (def.index("sound") < 0 || def.option(s.params, "sound") == "off") return false
         return when (def.id) {
             "cemetery" -> true
@@ -267,7 +269,7 @@ object SceneAudio {
                     tm.render(buf, BLOCK, pos, trip, cur.t0Ms, java.util.Calendar.getInstance().get(java.util.Calendar.YEAR), cur.seed,
                         cur.x0 + cur.span / 2, cur.total,
                         // the walls carry the sound; a ceiling or a floor (its own world, not the walls' strip) would place it wrong
-                        if (cur.surface == io.github.bogdanr.polyorama.core.room.Kind.WALL) io.github.bogdanr.polyorama.core.timemachine.TimeMachineSynth.LEVELS[idx(cur, "sound").coerceIn(0, 3)] else 0.0, playing,
+                        if (cur.surface == io.github.bogdanr.polyorama.core.room.Kind.WALL) io.github.bogdanr.polyorama.core.timemachine.TimeMachineSynth.LEVEL else 0.0, playing,
                         // how much this wall faces the way ahead: what flies through the room passes the front walls first
                         cur.cabin?.takeIf { it.pitch == 0 }?.let { kotlin.math.cos(it.yaw) } ?: 0.0)
                     voices = tm.voiceCount

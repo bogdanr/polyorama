@@ -5,7 +5,7 @@ import kotlin.math.roundToLong
 
 /**
  * How the time machine says how far a time is from today (plan time-machine v1), in the wall's
- * language: "acum 66 de milioane de ani", "acum 676 de ani", "astăzi", "peste 324 de ani".
+ * language: "acum 66 de milioane de ani", "acum 676 de ani", "astăzi", "peste 124 de ani".
  * English and Romanian; any other language reads English.
  */
 object TimeWords {

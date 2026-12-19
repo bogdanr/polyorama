@@ -51,7 +51,11 @@ object Home : World {
     private const val LIT = 0xFFF4F8FF.toInt()
     private fun prop(p: Puppet, at: Double, size: Double, y: Double, shift: Double = 0.0, lane: Lane = Lane.SKY) =
         Role(p, lane, size, 0.0, start = at, y = y, color = -1, sway = 0.0, shift = shift)
-    private fun stroller(p: Puppet, at: Double, size: Double, speed: Double) = Role(p, Lane.NEAR, size, speed, start = at, color = LIT)
+    /** Someone on foot at [strides] strides a second (negative = to the left): a stroll is about 0.7, a run 1.3. */
+    private fun stroller(p: Puppet, at: Double, size: Double, strides: Double) =
+        Role(p, Lane.NEAR, size, Stage.pace(p, size, kotlin.math.abs(strides), if (strides < 0) -1 else 1), start = at, color = LIT)
+    /** Someone on wheels, at [speed] heights a second. */
+    private fun rider(p: Puppet, at: Double, size: Double, speed: Double) = Role(p, Lane.NEAR, size, speed, start = at, color = LIT)
 
     /**
      * The city alive (owner 2026-12-01): once in a few minutes the drone show over the Athenaeum (first
@@ -69,14 +73,14 @@ object Home : World {
         Role(Airliner, Lane.SKY, 0.032, 0.09, y = 0.88, color = -1, every = 150.0, reach = 4.0, sway = 0.15) +
         (0 until 10).map { prop(LedLamp, (it + 0.35) / 10.0, 0.40, NEAR_Y, lane = Lane.NEAR) } +
         listOf(
-            stroller(PhoneWalker, 0.06, 0.262, 0.048),
-            stroller(Jogger, 0.20, 0.255, -0.150),
-            stroller(DogWalker, 0.33, 0.258, 0.042),
-            stroller(Couple2026, 0.47, 0.262, -0.038),
-            stroller(GlobeKid, 0.60, 0.262, 0.036),
-            stroller(Cyclist, 0.72, 0.285, 0.240),
-            stroller(ScooterRider, 0.84, 0.285, -0.200),
-            stroller(PhoneWalker, 0.93, 0.255, -0.044),
+            stroller(PhoneWalker, 0.06, 0.262, 0.64),
+            stroller(Jogger, 0.20, 0.255, -1.32),
+            stroller(DogWalker, 0.33, 0.258, 0.70),
+            stroller(Couple2026, 0.47, 0.262, -0.66),
+            stroller(GlobeKid, 0.60, 0.262, 0.62),
+            rider(Cyclist, 0.72, 0.285, 0.240),
+            rider(ScooterRider, 0.84, 0.285, -0.200),
+            stroller(PhoneWalker, 0.93, 0.255, -0.60),
         )
 
     /** Moths in the lamps' light, a shooting star on a lucky night. */

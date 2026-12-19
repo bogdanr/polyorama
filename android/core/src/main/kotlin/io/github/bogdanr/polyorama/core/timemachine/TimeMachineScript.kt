@@ -20,7 +20,7 @@ object TimeMachineScript {
         TimeMachine.Era.CASTLE -> "Destinația: Evul Mediu. Anul o mie trei sute cincizeci."
         TimeMachine.Era.INTERWAR -> "Destinația: perioada interbelică. Bucureștiul anului o mie nouă sute treizeci."
         TimeMachine.Era.HOME -> "Destinația: acasă. Ne întoarcem în zilele noastre."
-        TimeMachine.Era.FUTURE -> "Destinația: viitorul. Anul două mii trei sute cincizeci."
+        TimeMachine.Era.FUTURE -> "Destinația: viitorul. Anul două mii o sută cincizeci."
         TimeMachine.Era.LAB -> "Destinația: laboratorul. Ne întoarcem în atelierul mașinii timpului."
     } else when (era) {
         TimeMachine.Era.DINOSAURS -> "Destination: the age of dinosaurs. Sixty-six million years ago."
@@ -30,7 +30,7 @@ object TimeMachineScript {
         TimeMachine.Era.CASTLE -> "Destination: the Middle Ages. The year thirteen fifty."
         TimeMachine.Era.INTERWAR -> "Destination: between the wars. Bucharest in the year nineteen thirty."
         TimeMachine.Era.HOME -> "Destination: home. We are going back to our own time."
-        TimeMachine.Era.FUTURE -> "Destination: the future. The year twenty-three fifty."
+        TimeMachine.Era.FUTURE -> "Destination: the future. The year twenty-one fifty."
         TimeMachine.Era.LAB -> "Destination: the laboratory. We are going back to the time machine's workshop."
     }
 
@@ -40,7 +40,7 @@ object TimeMachineScript {
         TimeMachine.Era.ICE -> "Am ajuns în epoca de gheață. Aici e iarnă tot anul, iar pe malul lacului merg mamuții lânoși, cu colții lor uriași."
         TimeMachine.Era.STONE -> "Am ajuns în epoca de piatră. La foc, bătrânul spune o poveste, iar lângă copii stă un lup îmblânzit, unul dintre primii câini. Priviți și stânca pictată, și satul pescarilor de pe malul celălalt."
         TimeMachine.Era.EGYPT -> "Am ajuns în Egiptul antic. Piramidele abia se construiesc, măgarii cu poveri se întorc acasă, iar pe Nil plutesc bărci cu pânze."
-        TimeMachine.Era.CASTLE -> "Am ajuns în Evul Mediu. Sus, pe stâncă, e castelul, iar cavalerii pornesc la drum cu lăncile lor. Uitați-vă și pe cer, din când în când."
+        TimeMachine.Era.CASTLE -> "Am ajuns în Evul Mediu. Sus, pe stâncă, e castelul, iar cavalerii pornesc la drum cu lăncile lor."
         TimeMachine.Era.INTERWAR -> "Am ajuns în anul o mie nouă sute treizeci, la București, căruia i se spunea Micul Paris. Pe bulevarde trec tramvaie și primele automobile, iar ferestrele se aprind una câte una."
         TimeMachine.Era.HOME -> "Am ajuns acasă, în zilele noastre: un oraș mare, cu turnuri de sticlă, metrou și mii de lumini. Bine ați revenit, călători prin timp!"
         TimeMachine.Era.FUTURE -> "Am ajuns în viitor. Orașul e numai lumini, navele zboară printre turnuri, iar pe cer se vede inelul din jurul Pământului."
@@ -50,7 +50,7 @@ object TimeMachineScript {
         TimeMachine.Era.ICE -> "We have arrived in the ice age. It is winter all year here, and woolly mammoths walk along the lake with their great tusks."
         TimeMachine.Era.STONE -> "We have arrived in the Stone Age. By the fire an elder tells a story, and beside the children lies a tame wolf, one of the very first dogs. Look at the painted rock too, and at the fishermen's village across the lake."
         TimeMachine.Era.EGYPT -> "We have arrived in ancient Egypt. The pyramids are still being built, donkeys laden with goods are coming home, and sailing boats glide on the Nile."
-        TimeMachine.Era.CASTLE -> "We have arrived in the Middle Ages. Up on the rock stands the castle, and the knights are riding out with their lances. Watch the sky too, now and then."
+        TimeMachine.Era.CASTLE -> "We have arrived in the Middle Ages. Up on the rock stands the castle, and the knights are riding out with their lances."
         TimeMachine.Era.INTERWAR -> "We have arrived in the year nineteen thirty, in Bucharest, which people called Little Paris. Trams and the first motor cars go along the boulevards, and the windows light up one by one."
         TimeMachine.Era.HOME -> "We are home, in our own time: a big city of glass towers, a metro and thousands of lights. Welcome back, time travellers!"
         TimeMachine.Era.FUTURE -> "We have arrived in the future. The city is all lights, craft fly between the towers, and the ring around the Earth crosses the sky."
@@ -73,8 +73,6 @@ object TimeMachineScript {
     class Waypoint(val year: Int, val ro: String, val en: String)
 
     val WAYPOINTS = listOf(
-        Waypoint(2300, "Anul două mii trei sute. Aproape am ajuns.", "The year twenty-three hundred. We are nearly there."),
-        Waypoint(2200, "Anul două mii două sute. Pe Lună sunt deja orașe.", "The year twenty-two hundred. There are cities on the Moon by now."),
         Waypoint(2100, "Anul două mii o sută. Începe un secol nou.", "The year twenty-one hundred. A brand new century begins."),
         Waypoint(2050, "Anul două mii cincizeci. Acum voi sunteți deja oameni mari.", "The year twenty fifty. By now you are all grown up."),
         Waypoint(1969, "O mie nouă sute șaizeci și nouă. Primii oameni pășesc pe Lună.", "Nineteen sixty-nine. The first people walk on the Moon."),
@@ -117,7 +115,7 @@ object TimeMachineScript {
             val a1 = to.ago(nowYear).toDouble()
             val passed = WAYPOINTS.map { it to (nowYear - it.year).toDouble() }
                 .filter { (_, ago) -> ago > minOf(a0, a1) + 5 && ago < maxOf(a0, a1) - 5 }
-                .map { (w, ago) -> w to TimeMachine.LAUNCH_S + TimeMachine.longFlight(ago - a0) }
+                .map { (w, ago) -> w to TimeMachine.LAUNCH_S + TimeMachine.longWhen(ago, a0, a1, trip.flightS) }
                 .sortedBy { it.second }
             for ((w, at) in passed) {
                 val text = if (ro(lang)) w.ro else w.en

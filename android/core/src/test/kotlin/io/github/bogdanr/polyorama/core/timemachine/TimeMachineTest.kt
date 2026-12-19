@@ -299,7 +299,7 @@ class TimeMachineTest {
         // into the future the number is negative, and a trip across today passes zero
         val f = Nav.sceneParams(started(TimeMachine.Era.CASTLE), 0, def, params(TimeMachine.Era.FUTURE), 900_000).trip()
         assertEquals(676.0, tm.at(f, 0.0, 2026).ago, 1e-9)
-        assertEquals(-324.0, tm.at(f, f.arriveS + 1, 2026).ago, 1e-9)
+        assertEquals(-124.0, tm.at(f, f.arriveS + 1, 2026).ago, 1e-9)
     }
 
     @Test fun `the long journey starts at a year a second, speeds up, takes 2 to 5 minutes`() {
@@ -337,6 +337,34 @@ class TimeMachineTest {
             val a = 40.0; val h = 0.001
             assertEquals(tm.speed(a, trip.flightS, false, true) * tm.CRUISE, (tm.travel(a + h, trip.flightS, false, true) - tm.travel(a - h, trip.flightS, false, true)) / (2 * h), 1e-3)
         }
+    }
+
+    @Test fun `a long journey between two far times runs fast far from today and slow near it`() {
+        // owner 2026-12-19: "from ancient Egypt to the interwar period the timer goes by very slowly"
+        val year = 2026
+        val a0 = TimeMachine.Era.EGYPT.ago(year).toDouble(); val a1 = TimeMachine.Era.INTERWAR.ago(year).toDouble()
+        val flight = tm.longFlight(a0, a1)
+        assertTrue(flight in 120.0..180.0, "$flight s")
+        val trip = TimeMachine.Trip(TimeMachine.Era.EGYPT.ordinal, TimeMachine.Era.INTERWAR.ordinal, 0L, flight, flying = false, long = true)
+        // ten seconds in it has left Egypt's millennium behind (it used to have covered ten years)
+        assertTrue(tm.at(trip, trip.launchS + 10.0, year).ago < a0 - 2000, "${tm.at(trip, trip.launchS + 10.0, year).ago}")
+        // it never runs back, never slower than a year a second, and slows down all the way to 1930
+        var last = a0; var lastRate = Double.MAX_VALUE
+        var u = 0.5
+        while (u < flight) {
+            val v = tm.at(trip, trip.launchS + u, year).ago
+            val rate = (last - v) / 0.5
+            assertTrue(rate >= 1.0 - 1e-6 && rate <= lastRate + 1e-6, "at $u s: $rate years a second")
+            last = v; lastRate = rate; u += 0.5
+        }
+        assertEquals(a1, tm.at(trip, trip.arriveS + 0.01, year).ago, 1e-6)
+        // a waypoint is said when the counter shows it
+        val w = tm.longWhen(year - 1492.0, a0, a1, flight)
+        assertEquals(year - 1492.0, tm.at(trip, trip.launchS + w, year).ago, 0.5)
+        // from today nothing changed, and a trip across today is flown within the longest flight
+        assertEquals(tm.longFlight(200.0), tm.longFlight(0.0, 200.0), 1e-9)
+        assertEquals(tm.longYears(60.0, 1e6), tm.longAgo(60.0, 0.0, 1e6, tm.longFlight(0.0, 1e6)), 1e-6)
+        assertTrue(tm.longFlight(66_000_000.0, -124.0) <= 300.0)
     }
 
     @Test fun `the long journey's narrator names what it passes, one line at a time`() {

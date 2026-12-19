@@ -251,8 +251,10 @@ object Flora {
         for (i in bxs.indices) mass(p, d, bxs[i], bys[i], bws[i], flat, leaf.back, lit(bxs[i], bys[i]) * 0.8f)
         // the wood: roots, trunk, boughs
         val wood = Shape()
-        wood.moveTo(x - tw * 1.30f, gy + tw * 0.25f).quadTo(x - tw * 0.55f, gy - tw * 0.2f, x - tw * 0.44f, gy - tw * 2.2f)
-            .lineTo(x + tw * 0.44f, gy - tw * 2.2f).quadTo(x + tw * 0.55f, gy - tw * 0.2f, x + tw * 1.30f, gy + tw * 0.25f).close()
+        // (wound the way [limb] winds: a path fills by winding number, and a foot wound the other way cut a
+        // see-through hole where the trunk lies over it; owner 2026-12-19: "trunks have a see through rectangle")
+        wood.moveTo(x + tw * 1.30f, gy + tw * 0.25f).quadTo(x + tw * 0.60f, gy - tw * 0.2f, x + tw * 0.52f, gy - tw * 2.2f)
+            .lineTo(x - tw * 0.52f, gy - tw * 2.2f).quadTo(x - tw * 0.60f, gy - tw * 0.2f, x - tw * 1.30f, gy + tw * 0.25f).close()
         if (hb.pole) limb(wood, x, gy, x + lean * 0.3f, gy - h * 0.5f, cx, top + rh * 0.35f, tw, tw * 0.35f)
         else limb(wood, x, gy, x + lean * 0.12f, gy - h * hb.fork.toFloat() * 0.5f, fx, fy, tw, tw * 0.74f)
         if (big) for (i in fxs.indices) {

@@ -169,13 +169,73 @@ object Landmarks {
         for (k in 0..12) Land.box(into, x - h * 1.8f + k * h * 0.3f, gy, maxOf(1.5f, h * 0.025f), h * 0.15f)
     }
 
-    /** A hay wain: a cart heaped with hay, two big wheels. */
-    fun haycart(into: Shape, x: Float, gy: Float, h: Float) {
-        into.moveTo(x - h * 0.6f, gy - h * 0.25f).quadTo(x - h * 0.6f, gy - h, x, gy - h).quadTo(x + h * 0.6f, gy - h, x + h * 0.6f, gy - h * 0.25f).close()
-        Land.box(into, x - h * 0.65f, gy - h * 0.18f, h * 1.3f, h * 0.1f)
-        into.ellipse(x - h * 0.35f, gy - h * 0.13f, h * 0.13f, h * 0.13f)
-        into.ellipse(x + h * 0.35f, gy - h * 0.13f, h * 0.13f, h * 0.13f)
-        band(into, x + h * 0.6f, gy - h * 0.2f, x + h * 0.9f, gy - h * 0.22f, x + h * 1.1f, gy - h * 0.12f, maxOf(1.5f, h * 0.03f))
+    /**
+     * A hay wagon as the villages of the Carpathians have built them for centuries (a "căruță"; owner
+     * 2026-12-19: the old one was "a grey wagon which doesn't really look like a wagon"): a long narrow
+     * bed between two ladder sides that lean outwards, four spoked wheels (the hind pair larger), a heap
+     * of hay standing over the ladders, and the shaft resting on the ground in front. It faces +x.
+     * Drawn in its own final colours (inside [Painter.lights]): moonlit wood in [wood], the hay in [hay].
+     * ([x], [gy]) = the middle of its foot in px, [h] = its height with the hay.
+     */
+    fun wagon(p: Painter, x: Float, gy: Float, h: Float, wood: Tones, hay: Tones) = p.lights {
+        val line = maxOf(1.8f, h * 0.030f)
+        val rearR = h * 0.25f; val frontR = h * 0.20f
+        val rearX = x - h * 0.52f; val frontX = x + h * 0.50f
+        val bedY = gy - h * 0.40f; val railY = gy - h * 0.70f
+        val bed0 = x - h * 0.82f; val bed1 = x + h * 0.78f           // the bed's ends
+        val rail0 = x - h * 1.00f; val rail1 = x + h * 0.96f         // the top rail's: the ladders lean out
+        // the far wheels, a little behind and darker
+        for ((wx, r) in listOf(rearX + h * 0.10f to rearR, frontX + h * 0.10f to frontR))
+            p.stroke(Shape().ellipse(wx, gy - r, r * 0.92f, r * 0.92f), Ink.Solid(wood.dark), line)
+        // the hay: a heap that stands over the ladders and hangs a little over their ends
+        val heap = Shape().moveTo(rail0 + h * 0.04f, railY + h * 0.10f)
+            .quadTo(rail0 - h * 0.02f, railY - h * 0.12f, x - h * 0.62f, gy - h * 0.90f)
+            .quadTo(x - h * 0.30f, gy - h * 1.04f, x + h * 0.02f, gy - h * 0.99f)
+            .quadTo(x + h * 0.40f, gy - h * 1.02f, x + h * 0.66f, gy - h * 0.86f)
+            .quadTo(rail1 + h * 0.02f, railY - h * 0.10f, rail1 - h * 0.05f, railY + h * 0.10f)
+            .lineTo(bed1, bedY).lineTo(bed0, bedY).close()
+        Flora.form(p, heap, hay, h * 0.5f, lightBand = 0.10f, shadeAt = 0.45f)
+        p.clip(heap) {
+            // straws lying along the heap
+            val straw = Shape()
+            for (k in 0 until 9) {
+                val u = (k + 0.5f) / 9; val sx = rail0 + (rail1 - rail0) * u
+                val sy = gy - h * (0.62f + 0.26f * sin(PI * u).toFloat()) + h * 0.07f * (if (k % 2 == 0) 1f else -0.6f)
+                straw.moveTo(sx - h * 0.09f, sy + h * 0.02f).quadTo(sx, sy - h * 0.035f, sx + h * 0.09f, sy + h * 0.015f)
+            }
+            p.stroke(straw, Ink.Solid(Hue.mix(hay.light, hay.rim, 0.5)), maxOf(1.2f, h * 0.014f))
+        }
+        // the bed and the near ladder: two rails, rungs between them fanning out, a stake at each end
+        p.fill(Shape().polygon(bed0, bedY, bed1, bedY, bed1 - h * 0.03f, bedY + h * 0.07f, bed0 + h * 0.03f, bedY + h * 0.07f), Ink.Solid(wood.mid))
+        val rungs = Shape()
+        val n = 9
+        for (k in 0..n) {
+            val u = k / n.toFloat()
+            rungs.moveTo(bed0 + (bed1 - bed0) * u, bedY).lineTo(rail0 + (rail1 - rail0) * u, railY)
+        }
+        p.stroke(rungs, Ink.Solid(wood.mid), line * 0.85f)
+        p.stroke(Shape().moveTo(rail0, railY).lineTo(rail1, railY), Ink.Solid(wood.light), line * 1.15f)
+        p.stroke(Shape().moveTo(bed0, bedY).lineTo(bed1, bedY), Ink.Solid(wood.light), line)
+        p.stroke(Shape().moveTo(bed0 + h * 0.02f, bedY + h * 0.04f).lineTo(rail0 - h * 0.03f, railY - h * 0.10f), Ink.Solid(wood.light), line)
+        p.stroke(Shape().moveTo(bed1 - h * 0.02f, bedY + h * 0.04f).lineTo(rail1 + h * 0.03f, railY - h * 0.10f), Ink.Solid(wood.light), line)
+        // the shaft, down on the grass, and the bar the horses are hitched to
+        p.stroke(Shape().moveTo(frontX, gy - frontR).quadTo(frontX + h * 0.45f, gy - frontR * 0.9f, x + h * 1.50f, gy - h * 0.035f), Ink.Solid(wood.mid), line)
+        p.stroke(Shape().moveTo(x + h * 0.98f, gy - h * 0.20f).lineTo(x + h * 1.02f, gy - h * 0.06f), Ink.Solid(wood.mid), line)
+        // the near wheels: an iron-shod rim, a hub, eight spokes
+        for ((wx, r) in listOf(rearX to rearR, frontX to frontR)) {
+            val cy = gy - r
+            val spokes = Shape()
+            for (k in 0 until 8) {
+                val a = PI * k / 4 + 0.2
+                spokes.moveTo(wx, cy).lineTo(wx + (r * 0.92 * cos(a)).toFloat(), cy + (r * 0.92 * sin(a)).toFloat())
+            }
+            p.stroke(spokes, Ink.Solid(wood.mid), line * 0.75f)
+            p.stroke(Shape().ellipse(wx, cy, r * 0.94f, r * 0.94f), Ink.Solid(wood.light), line * 1.25f)
+            // the rim's top catches the moon
+            p.stroke(Shape().moveTo(wx - r * 0.80f, cy - r * 0.52f).quadTo(wx - r * 0.25f, cy - r * 1.18f, wx + r * 0.55f, cy - r * 0.78f), Ink.Solid(wood.rim), line * 0.8f)
+            p.fill(Shape().ellipse(wx, cy, r * 0.20f, r * 0.20f), Ink.Solid(wood.light))
+            p.fill(Shape().ellipse(wx, cy, r * 0.09f, r * 0.09f), Ink.Solid(wood.dark))
+        }
     }
 
     // ---- the dinosaurs' land ------------------------------------------------------------------------
