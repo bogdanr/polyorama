@@ -838,7 +838,8 @@ class LearnView(private val act: Activity, private var asked: String?, private v
                 promptFor = q; prompted = false
                 promptDelay = learn?.log?.read { Tables.promptMs(it.kids[kid.id], item.key, goal) } ?: 0L
             }
-            if (prompted || promptDelay <= 0 || now - askedAt < promptDelay) return
+            // The Kinect child walks to the card and jumps: the voice waits that long more (asked each frame: they may step in).
+            if (prompted || promptDelay <= 0 || now - askedAt < Tables.withMove(promptDelay, body?.present == true)) return
             prompted = true
             shownAt = now
             say(item.answer)

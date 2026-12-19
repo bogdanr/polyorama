@@ -134,9 +134,19 @@ object Tables {
     /**
      * When the wall says the answer of table item [key] for this child, ms after it is asked; null = never (not a
      * table fact). A fact last missed (or answered after the voice) gets it soon; while a table of it is counted,
-     * as soon as a retrieved fact would come ([retrievalMs]).
+     * as soon as a retrieved fact would come ([retrievalMs]). [kinect]: answered with the Kinect ([withMove]).
      */
-    fun promptMs(kid: Progress.Kid?, key: String, goalMs: Long): Long? {
+    fun promptMs(kid: Progress.Kid?, key: String, goalMs: Long, kinect: Boolean = false): Long? =
+        baseMs(kid, key, goalMs)?.let { withMove(it, kinect) }
+
+    /**
+     * The voice's delay [ms] when the child answers with the Kinect: plus the walk to the card and the jump
+     * ([Progress.KINECT_MOVE_MS], the same time [Progress] takes off a Kinect answer). Without it a child on the Kinect
+     * never beats the voice (a child 2026-12-19: ×2 right 59 of 60 in 3.4 s plus the walk, the voice at 4 s).
+     */
+    fun withMove(ms: Long, kinect: Boolean) = if (kinect) ms + Progress.KINECT_MOVE_MS else ms
+
+    private fun baseMs(kid: Progress.Kid?, key: String, goalMs: Long): Long? {
         if (TableSkill.of(key.substringBefore(':')) == null) return null
         val f = family(key) ?: return null
         val st = kid?.facts?.get(factKey(f))

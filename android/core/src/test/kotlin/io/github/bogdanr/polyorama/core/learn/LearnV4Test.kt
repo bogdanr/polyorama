@@ -248,6 +248,16 @@ class LearnV4Test {
         assertEquals(goal + Tables.PROMPT_AFTER_MS, Tables.promptMs(kid, "tab3:3x4", goal))
     }
 
+    @Test fun theVoiceWaitsForTheKinectWalk() {
+        val p = Progress(zone)
+        val goal = Tables.goalFor(3)
+        // Known by heart (3.4 s by the remote's measure) and answered on the Kinect: the voice comes after the walk too.
+        assertEquals(goal + Tables.PROMPT_AFTER_MS + Progress.KINECT_MOVE_MS, Tables.promptMs(p.kids["k"], "tab2:2x7", goal, kinect = true))
+        ans(p, "tab2", "tab2:2x7", false, 6000, t0)
+        assertEquals(Tables.PROMPT_SOON_MS + Progress.KINECT_MOVE_MS, Tables.promptMs(p.kids["k"], "tab2:2x7", goal, kinect = true))
+        assertEquals(Tables.PROMPT_SOON_MS, Tables.promptMs(p.kids["k"], "tab2:2x7", goal))
+    }
+
     @Test fun anAnswerAfterTheVoiceIsNotKnown() {
         val p = Progress(zone)
         ans(p, "tab3", "tab3:3x4", true, 1500, t0)
