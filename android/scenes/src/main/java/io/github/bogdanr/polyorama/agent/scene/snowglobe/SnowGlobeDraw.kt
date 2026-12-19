@@ -142,8 +142,10 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
     private var glintVbo = 0
     private var glintN = 0
     private var gMap = 0; private var gKf = 0
-    private val glintData = java.util.concurrent.ConcurrentHashMap<String, FloatArray>()
-    private val bulbData = java.util.concurrent.ConcurrentHashMap<String, FloatArray>()
+    /** When a full plate that has bulbs last came up without them and was asked for again (System.nanoTime). */
+    private var bulbRetryNs = 0L
+    private var bulbRetries = 0
+    private var bulbRetryKey = ""
     private var table = 0
     private var featherProg = 0
     private var uFeather = 0
@@ -161,7 +163,13 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
     private var prevKey = ""
     private var fullKey = ""
     @Volatile private var decoding = false
-    private val done = ConcurrentLinkedQueue<Pair<String, Map<String, Bitmap>>>()
+    /**
+     * A finished decode: its pictures and, for a full plate, its bulbs and snow glints. They travel together (they were
+     * kept in maps of their own until 2026-12-19: a clear between the decode and its upload brought a plate back
+     * without its bulbs, and it never loaded again; the tree stayed dark after the room's layout changed).
+     */
+    private class Decoded(val bmps: Map<String, Bitmap>, val bulbs: FloatArray? = null, val glints: FloatArray? = null)
+    private val done = ConcurrentLinkedQueue<Pair<String, Decoded>>()
 
     /** The reveal: when this wall first showed its preview, when the full plate took over (scene time, s). */
     private var prevAt = -1.0
@@ -360,7 +368,7 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
         sheets.clear(); sheetJobs.clear()
         for (t in listOf(prevCol, prevLit, fullCol, fullLit, fullDep, fullIds, fullGlow)) if (t != null && t.id != 0) glDeleteTextures(1, intArrayOf(t.id), 0)
         prevCol = null; prevLit = null; fullCol = null; fullLit = null; fullDep = null; fullIds = null; fullGlow = null
-        bulbN = 0; bulbData.clear(); glintN = 0; glintData.clear()
+        bulbN = 0; glintN = 0
         prevKey = ""; fullKey = ""; prevAt = -1.0; fullAt = -1.0
         done.clear()
     }
@@ -402,7 +410,7 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
     }
 
     /** One decode job at a time, off the GL thread; the GL thread uploads what is [done]. */
-    private fun decode(key: String, job: () -> Map<String, Bitmap>) {
+    private fun decode(key: String, job: () -> Decoded) {
         decoding = true
         Thread({
             try { done.add(key to job()) } catch (e: Throwable) { SceneStats.err("snowglobe: decode $key: ${e.message}") } finally { decoding = false }
@@ -419,7 +427,8 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
 
     private fun load(store: SnowGlobeStore, plate: GlobeCatalog.Plate, m: GlobeLayout.Map, w: Int, catId: String) {
         // Uploads first: one finished job a frame.
-        done.poll()?.let { (key, bmps) ->
+        done.poll()?.let { (key, dec) ->
+            val bmps = dec.bmps
             when {
                 key.startsWith("p|") && key.removePrefix("p|") == "${plate.id}|$catId" -> {
                     prevCol?.let { glDeleteTextures(1, intArrayOf(it.id), 0) }; prevLit?.let { glDeleteTextures(1, intArrayOf(it.id), 0) }
@@ -435,7 +444,7 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
                     fullCol = tex(bmps["c"], true); fullLit = tex(bmps["l"], true); fullDep = tex(bmps["d"], true); fullIds = tex(bmps["i"], false)
                     fullGlow = tex(bmps["g"], true)
                     // The plate's bulbs (all of them: a few thousand points), read with its pictures.
-                    val bd = bulbData.remove(key)
+                    val bd = dec.bulbs
                     bulbN = 0
                     if (bd != null && fullGlow != null && bulbVbo != 0) {
                         val fb = ByteBuffer.allocateDirect(bd.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(bd)
@@ -444,7 +453,7 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
                         glBufferData(GL_ARRAY_BUFFER, bd.size * 4, fb, GL_STATIC_DRAW)
                         bulbN = bd.size / GlobeCatalog.BULB_FLOATS
                     }
-                    val gd = glintData.remove(key)
+                    val gd = dec.glints
                     glintN = 0
                     if (gd != null && glintVbo != 0) {
                         val fb = ByteBuffer.allocateDirect(gd.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(gd)
@@ -466,17 +475,26 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
                 val out = HashMap<String, Bitmap>()
                 BitmapFactory.decodeFile(store.file(plate.preview, GlobeCatalog.PREVIEW).path, o)?.let { out["c"] = it }
                 BitmapFactory.decodeFile(store.file(plate.preview, GlobeCatalog.PREVIEW_LIGHTS).path, o)?.let { out["l"] = it }
-                out
+                Decoded(out)
             }
             return
         }
         val reg = region(m)
         val rk = reg.joinToString(",") { "%.4f".format(java.util.Locale.ROOT, it) }
         val fk = "$pk|$rk"
-        if (fullKey.substringBeforeLast('|') != pk || (fullKey != fk && regionMoved(fullKey, reg))) {
+        // A full plate up without the bulbs it has (whatever the cause): asked for again, at most every BULB_RETRY_S.
+        val now = System.nanoTime()
+        if (bulbN > 0 || bulbRetryKey != pk) { bulbRetries = 0; bulbRetryKey = pk }
+        val bulbsLost = fullKey.substringBeforeLast('|') == pk && plate.bulbs > 0 && (bulbN <= 0 || fullGlow == null) &&
+            bulbRetries < BULB_RETRIES && (bulbRetryNs == 0L || now - bulbRetryNs > BULB_RETRY_S * 1_000_000_000L)
+        if (bulbsLost) bulbRetries++
+        if (fullKey.substringBeforeLast('|') != pk || (fullKey != fk && regionMoved(fullKey, reg)) || bulbsLost) {
             if (!store.has(plate.full)) return
+            if (bulbsLost) { bulbRetryNs = now; SceneHost.current.log("snowglobe: ${plate.id} up without its bulbs, loading it again") }
             decode("f|$fk") {
                 val out = HashMap<String, Bitmap>()
+                var glints: FloatArray? = null
+                var bulbsRead: FloatArray? = null
                 // Decoded at the size the wall needs: a power-of-two subsample never below the picture's width.
                 val rw = (reg[2] - reg[0]) * plate.w
                 var sample = 1
@@ -509,17 +527,17 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
                         g[n * 3] = reg[0] + fx * (reg[2] - reg[0]); g[n * 3 + 1] = reg[1] + fy * (reg[3] - reg[1]); g[n * 3 + 2] = rnd.nextFloat()
                         n++
                     }
-                    if (n > 0) glintData["f|$fk"] = g.copyOf(n * 3)
+                    if (n > 0) glints = g.copyOf(n * 3)
                 }
                 if (plate.bulbs > 0) {
                     val bf = store.file(plate.full, GlobeCatalog.BULBS)
                     val bulbs = if (bf.isFile) readBulbs(bf.readBytes()) else null
                     if (bulbs != null) {
                         cut(GlobeCatalog.GLOW, sample, Bitmap.Config.ARGB_8888)?.let { out["g"] = it }
-                        bulbData["f|$fk"] = bulbs
+                        bulbsRead = bulbs
                     }
                 }
-                out
+                Decoded(out, bulbsRead, glints)
             }
         }
     }
@@ -1752,6 +1770,10 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
         /** How long the bulbs run one program ([bulbProgram]), and how many there are. */
         const val BULB_PROGRAM_S = 40.0
         const val BULB_PROGRAMS = 6
+        /** A full plate that came up without its bulbs is loaded again after this long (and then this long apart). */
+        const val BULB_RETRY_S = 30L
+        /** At most this many times a plate (a pack really without its bulbs must not be decoded every half minute). */
+        const val BULB_RETRIES = 5
         /** The tint picture's size (the bulbs' colour and brightness round each place of the picture). */
         /** The kept plate is drawn again this many frames apart, a band of it a frame. */
         const val KEEP_BANDS = 12

@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-19
+- en: Snow Globe: the Christmas tree and the string lights no longer stay dark after the room's layout changes
+  ro: Glob de zăpadă: bradul și ghirlandele nu mai rămân stinse după ce se schimbă așezarea camerei
 - en: Multiplication tables on the Kinect: the voice waits for the walk to the card, so an answer by heart earns its point
   ro: Tabla înmulțirii cu Kinect: vocea așteaptă drumul până la cartonaș, așa că un răspuns știut pe de rost primește punctul
 - en: Time machine: the future is the year 2150, a good hundred years on; its people wear real colours, show their eyes and stand in warm lantern light; everyone in every age walks at a natural pace; fluffy clouds; tree trunks no longer have a see-through patch; the Middle Ages have no fireworks and no pterosaur, and a proper hay wagon; no brightness or sound setting (always full brightness, the room's volume sets the sound); on a long journey between two far times the years fly at first and slow down near our own time
