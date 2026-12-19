@@ -31,8 +31,8 @@ class LearnV4Test {
         assertEquals("Numărăm din 3 în 3: 3, 6, 9, 12. 3 × 4 = 12", Tables.item(TableSkill.T3, 3, 4, Rng(1), intro = true).how)
         assertFalse(Tables.item(TableSkill.T7, 7, 6, Rng(1), intro = true).how.startsWith("Numărăm"))
         assertFalse(Tables.item(TableSkill.UP4, 3, 4, Rng(1), intro = true).how.startsWith("Numărăm"))
-        // Quick follows age.
-        assertEquals(4700L, Tables.goalFor(0)); assertEquals(4300L, Tables.goalFor(1)); assertEquals(TABLE_FLUENT_MS, Tables.goalFor(5))
+        // The head's speed follows age.
+        assertEquals(3500L, TablePace.targetMs(0)); assertEquals(3000L, TablePace.targetMs(1)); assertEquals(2000L, TablePace.targetMs(5))
         for (s in TableSkill.entries) for (it in Tables.candidates(s, Rng(2))) {
             assertEquals("${it.prompt.substringBefore(' ').toInt() * it.prompt.substringAfterLast(' ').toInt()}", it.answer)
             assertEquals(MathFacts.CHOICES, it.choices.toSet().size, it.key)
@@ -55,29 +55,67 @@ class LearnV4Test {
     }
 
     @Test fun quickAndAutomaticAreMeasuredAgainstTheChildsGoal() {
+        // Before any answer: the hands guessed by age (4 s at 7, 3 s at 10), the head by age, in whole seconds.
+        val f37 = 3 to 7
+        val young = TablePace.quickMs(null, f37, 1); val old = TablePace.quickMs(null, f37, 4)
+        assertEquals(8000L, young, "3 × 7 at 7: 4 s + 3 s × 1.2 = 7.6 s, up to 8")
+        assertEquals(6000L, old, "at 10: 3 s + 2 s × 1.2 = 5.4 s, up to 6")
         val p = Progress(zone)
-        ans(p, "tabto4", "tabto4:7x3", true, 4000, t0)
+        ans(p, "tabto4", "tabto4:7x3", true, 7000, t0)
         val f = p.kids["k"]!!.facts["3x7"]!!
-        assertTrue(f.quick(Tables.goalFor(1)), "4 s is quick at 7")
-        assertFalse(f.quick(Tables.goalFor(4)), "not at 10")
-        assertFalse(f.automatic(Tables.goalFor(1)), "one day is not enough")
-        ans(p, "tabto4", "tabto4:3x7", true, 3000, t0 + day)
-        assertTrue(f.automatic(Tables.goalFor(1)), "quick on two days for a 7-year-old")
-        assertFalse(f.automatic(Tables.goalFor(4)), "only one of them quick for a 10-year-old")
-        // Right but slow (7 s, as a child's ×/÷ in November) is neither.
-        ans(p, "tabto4", "tabto4:4x8", true, 7000, t0 + day + 1000)
-        ans(p, "tabto4", "tabto4:4x8", true, 7000, t0 + 2 * day)
-        assertFalse(p.kids["k"]!!.facts["4x8"]!!.automatic(Tables.goalFor(1)))
+        assertTrue(f.quick(young), "7 s is quick at 7")
+        assertFalse(f.quick(old), "not at 10")
+        assertFalse(f.automatic(young), "one day is not enough")
+        ans(p, "tabto4", "tabto4:3x7", true, 5000, t0 + day)
+        assertTrue(f.automatic(young), "quick on two days for a 7-year-old")
+        assertFalse(f.automatic(old), "only one of them quick for a 10-year-old")
+        // Right but slow (12 s) is neither.
+        ans(p, "tabto4", "tabto4:4x8", true, 12_000, t0 + day + 1000)
+        ans(p, "tabto4", "tabto4:4x8", true, 12_000, t0 + 2 * day)
+        assertFalse(p.kids["k"]!!.facts["4x8"]!!.automatic(TablePace.quickMs(null, 4 to 8, 1)))
         // A miss starts it over.
         ans(p, "tabto4", "tabto4:7x3", false, 2000, t0 + 2 * day + 1000)
-        assertFalse(f.automatic(Tables.goalFor(4)) || f.quick(Tables.goalFor(4)))
+        assertFalse(f.automatic(young) || f.quick(young))
         // Shown first, then answered: not counted.
         ans(p, "tabto4", "tabto4:2x9", true, 1500, t0 + 2 * day + 2000, Attempt.AGAIN)
-        assertFalse(p.kids["k"]!!.facts["2x9"]!!.quick(Tables.goalFor(4)))
+        assertFalse(p.kids["k"]!!.facts["2x9"]!!.quick(old))
         // The old Alege answers count for the same facts (an older ×).
         ans(p, "mul", "mul:6x5", true, 2000, t0 + 3 * day + 1000)
         ans(p, "mul", "mul:5x6", true, 2000, t0 + 4 * day)
-        assertTrue(p.kids["k"]!!.facts["5x6"]!!.automatic(Tables.goalFor(4)))
+        assertTrue(p.kids["k"]!!.facts["5x6"]!!.automatic(TablePace.quickMs(null, 5 to 6, 4)))
+    }
+
+    @Test fun anEasyFactIsQuickerThanAHardOne() {
+        val d = { a: Int, b: Int -> TablePace.difficulty(a, b) }
+        assertTrue(d(1, 7) < d(2, 3) && d(2, 3) < d(3, 4) && d(3, 4) < d(6, 7) && d(6, 7) < d(8, 9))
+        assertTrue(d(2, 10) < d(2, 9), "×10 is a rule")
+        assertTrue(d(6, 6) < d(6, 7), "squares are easier")
+        assertTrue(d(5, 3) < d(3, 4) && d(5, 9) < d(7, 9), "×5 is a rule")
+        assertEquals(2.5, d(8, 9))
+        assertTrue(TablePace.quickMs(null, 2 to 3, 3) < TablePace.quickMs(null, 7 to 8, 3))
+        assertTrue(Tables.promptMs(null, "tab2:2x3", 3)!! < Tables.promptMs(null, "tabto10:7x8", 3)!!)
+        // Whole seconds (owner: 3.3 s is 4, 5.9 s is 6).
+        assertEquals(4000L, TablePace.ceilSecond(3300.0)); assertEquals(6000L, TablePace.ceilSecond(5900.0))
+        assertEquals(6000L, TablePace.ceilSecond(6000.0))
+        for (a in 1..10) for (b in 1..10) for (g in 0..4) assertEquals(0L, TablePace.quickMs(null, a to b, g) % 1000)
+        // A 7-year-old's 8 × 9 on the Kinect: the voice still comes before the question runs out.
+        assertEquals(TableSkill.T2.deadlineMs - TablePace.BEFORE_DEADLINE_MS, Tables.promptMs(null, "tabto10:8x9", 1, Input.KINECT))
+    }
+
+    @Test fun theHandsAreTheChildsOwn() {
+        // a child: even 3 + 1 takes 4.5 s on the remote. His quickest tenth is his hands.
+        val p = Progress(zone)
+        assertEquals(4000L, TablePace.motorMs(null, Input.REMOTE, 1), "a guess by age before any answer")
+        repeat(20) { i -> ans(p, "add10", "add10:3+$i", true, 4500L + 300L * i, t0 + i * 1000L) }
+        val k = p.kids["k"]!!
+        assertEquals(5100L, TablePace.motorMs(k, Input.REMOTE, 1), "the quickest tenth of 4.5 .. 10.2 s")
+        assertEquals(7100L, TablePace.motorMs(k, Input.KINECT, 1), "no Kinect answers yet: the remote and the walk")
+        // Reading is not maths on cards: it does not count; a wrong answer does not either.
+        repeat(20) { i -> ans(p, "readwords", "readwords:x$i", true, 900, t0 + 100_000 + i * 1000L) }
+        repeat(20) { i -> ans(p, "add10", "add10:1+$i", false, 900, t0 + 200_000 + i * 1000L) }
+        assertEquals(5100L, TablePace.motorMs(k, Input.REMOTE, 1))
+        // So quick for him is his hands plus a 7-year-old's head: 2 × 3 is 5.1 s + 3 s × 0.49 = 6.6 s, up to 7.
+        assertEquals(7000L, TablePace.quickMs(k, 2 to 3, 1))
     }
 
     private fun t2(f: Pair<Int, Int>) = "tab2:2x${if (f.first == 2) f.second else f.first}"
@@ -236,26 +274,53 @@ class LearnV4Test {
         assertEquals("7 ori 8 fac 56", Tables.item(TableSkill.UP10, 7, 8, Rng(1)).how)
     }
 
-    @Test fun theVoiceAnswersAMissedFactSoonAndOthersAfterTheGoal() {
+    @Test fun theVoiceWaitsForTheChildsHandsAndPaceAndAMissDoesNotHurryIt() {
         val p = Progress(zone)
-        val goal = Tables.goalFor(3)
-        assertEquals(goal + Tables.PROMPT_AFTER_MS, Tables.promptMs(p.kids["k"], "tab3:3x4", goal))
-        assertEquals(null, Tables.promptMs(p.kids["k"], "add20:3+4", goal))
+        // Clasa a III-a, no answers: hands 3 s, pace 1.5 × 2 s; 3 × 4 is 0.9 of an average fact.
+        assertEquals(5700L, Tables.promptMs(p.kids["k"], "tab3:3x4", 3))
+        assertEquals(null, Tables.promptMs(p.kids["k"], "add20:3+4", 3))
         ans(p, "tab3", "tab3:3x4", false, 6000, t0)
         val kid = p.kids["k"]!!
-        assertEquals(Tables.PROMPT_SOON_MS, Tables.promptMs(kid, "tab3:4x3", goal))
-        ans(p, "tab3", "tab3:3x4", true, 2000, t0 + 1000, Attempt.RETEST)
-        assertEquals(goal + Tables.PROMPT_AFTER_MS, Tables.promptMs(kid, "tab3:3x4", goal))
+        assertEquals(5700L, Tables.promptMs(kid, "tab3:4x3", 3), "no 2 s voice after a miss")
+        // The voice never comes before quick.
+        repeat(60) { i -> ans(p, "tab2", "tab2:2x${1 + i % 10}", true, 1000, t0 + 10_000 + i * 1000L) }
+        assertEquals(TablePace.targetMs(3).toDouble(), TablePace.paceMs(kid, 3))
+        assertEquals(TablePace.quickMs(kid, 3 to 4, 3), Tables.promptMs(kid, "tab3:3x4", 3))
     }
 
     @Test fun theVoiceWaitsForTheKinectWalk() {
         val p = Progress(zone)
-        val goal = Tables.goalFor(3)
-        // Known by heart (3.4 s by the remote's measure) and answered on the Kinect: the voice comes after the walk too.
-        assertEquals(goal + Tables.PROMPT_AFTER_MS + Progress.KINECT_MOVE_MS, Tables.promptMs(p.kids["k"], "tab2:2x7", goal, kinect = true))
+        // Answered on the Kinect: the walk to the card on top (no Kinect answers yet: the 2 s measured on p4).
+        val remote = Tables.promptMs(p.kids["k"], "tab2:2x7", 3)!!
+        assertEquals(remote + Progress.KINECT_MOVE_MS, Tables.promptMs(p.kids["k"], "tab2:2x7", 3, Input.KINECT))
         ans(p, "tab2", "tab2:2x7", false, 6000, t0)
-        assertEquals(Tables.PROMPT_SOON_MS + Progress.KINECT_MOVE_MS, Tables.promptMs(p.kids["k"], "tab2:2x7", goal, kinect = true))
-        assertEquals(Tables.PROMPT_SOON_MS, Tables.promptMs(p.kids["k"], "tab2:2x7", goal))
+        assertEquals(remote + Progress.KINECT_MOVE_MS, Tables.promptMs(p.kids["k"], "tab2:2x7", 3, Input.KINECT))
+    }
+
+    @Test fun olderIsNoLongerStuckBehindTheVoice() {
+        // 2026-12-19 19:11, ×2 on the remote: right in 2.2 .. 4.4 s, but the old voice came at 2 s for a fact last
+        // prompted, so 12 of 14 were PROMPTED and each one kept its fact at 2 s. His remote hands: about 2.6 s.
+        val p = Progress(zone)
+        val rts = listOf(2515L, 2909L, 3666L, 4486L, 3019L, 2390L, 3899L, 2869L, 3249L, 3433L, 2900L, 4031L)
+        rts.forEachIndexed { i, rt -> ans(p, "tab2", "tab2:2x${1 + i % 10}", true, rt, t0 + i * 5000L) }
+        val k = p.kids["k"]!!
+        for (b in listOf(1, 2, 4, 6, 7, 8, 9, 10)) {
+            val w = Tables.promptMs(k, "tab2:2x$b", 3)!!
+            assertTrue(w >= 4000L, "2 × $b: the voice at $w ms")
+        }
+        // The voice coming first gives more time; beating it, a little less.
+        val before = TablePace.paceMs(k, 3)
+        ans(p, "tab2", "tab2:2x8", true, 9000, t0 + 100_000, Attempt.PROMPTED)
+        val slower = TablePace.paceMs(k, 3)
+        assertEquals(before * TablePace.UP, slower, 1e-6)
+        ans(p, "tab2", "tab2:2x9", true, 2000, t0 + 110_000)
+        assertEquals(slower * TablePace.DOWN, TablePace.paceMs(k, 3), 1e-6)
+        // A wrong answer before the voice leaves the pace alone.
+        ans(p, "tab2", "tab2:2x9", false, 2000, t0 + 120_000)
+        assertEquals(slower * TablePace.DOWN, TablePace.paceMs(k, 3), 1e-6)
+        // Never beyond the ceiling: counting a big fact still loses.
+        repeat(50) { i -> ans(p, "tab2", "tab2:2x8", true, 9000, t0 + 200_000 + i * 1000L, Attempt.PROMPTED) }
+        assertEquals(TablePace.maxMs(3), TablePace.paceMs(k, 3))
     }
 
     @Test fun anAnswerAfterTheVoiceIsNotKnown() {
@@ -268,7 +333,7 @@ class LearnV4Test {
         assertEquals(0, kid.facts["3x5"]!!.streak)
         assertFalse(kid.facts["3x5"]!!.quick(3500))
         assertTrue("tab3:3x5" in kid.skill("tab3")!!.owed)
-        assertEquals(-1L, kid.tableRecent.last())
+        assertFalse(kid.tableRecent.last())
         // In the round: no point, back a few questions later.
         val r = Round(8, redo = true)
         assertEquals(Round.Outcome.PROMPTED, r.answer(true, prompted = true))
@@ -285,9 +350,11 @@ class LearnV4Test {
         (2..10).forEachIndexed { i, o -> ans(counted, "tab3", "tab3:3x$o", true, 1200L + 400L * o, t0 + day + i * 1000L) }
         val k = counted.kids["k"]!!
         assertTrue(Tables.counting(k, 3))
-        assertFalse(Tables.passed(k, TableSkill.T3, 10_000))
-        // The voice comes as soon as a retrieved fact would: the third quickest (2.8 s) and a second.
-        assertEquals(3800L, Tables.promptMs(k, "tab3:3x9", 10_000))
+        assertFalse(Tables.passed(k, TableSkill.T3, 3))
+        // The voice comes as soon as a retrieved fact would (the third quickest, 2.8 s, and a second), never before
+        // quick (hands 2 s + 2 s × 1.4 = 4.8 s, up to 5).
+        assertEquals(5000L, TablePace.quickMs(k, 3 to 9, 3))
+        assertEquals(5000L, Tables.promptMs(k, "tab3:3x9", 3))
         // The same answers about as fast whatever the step: retrieved.
         val known = Progress(zone)
         val noise = listOf(300L, -200L, 100L, 0L, -300L, 200L, -100L, 250L, -250L)

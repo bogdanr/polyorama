@@ -39,8 +39,8 @@ class Progress(
     private val prior: (String) -> Double = Skills::prior,
     /** The number line of a Drumul item key; null for anything else. */
     private val lineOf: (String) -> LineSpec? = ::mathLine,
-    /** A child's speed goal for the multiplication table ([Tables.goalFor] of their grade). */
-    private val tableGoal: (String) -> Long = { TABLE_FLUENT_MS },
+    /** A child's grade (the table's speeds follow age: [TablePace]). */
+    private val gradeOf: (String) -> Int = { 3 },
 ) {
     enum class Added { OK, DUP, OLDER }
 
@@ -146,8 +146,13 @@ class Progress(
         val skills = LinkedHashMap<String, Skill>()
         /** Multiplication facts ("7x8", smaller first) → where the child stands ([Tables]). */
         val facts = HashMap<String, Fact>()
-        /** The last counted table answers: their time, -1 for a wrong one ([Tables.probing]). */
-        val tableRecent = ArrayDeque<Long>()
+        /** The last counted table answers: right and quick or not ([Tables.probing]). */
+        val tableRecent = ArrayDeque<Boolean>()
+        /** The hands ([TablePace.motorMs]): the last right first tries on maths card questions, ms, per input. */
+        val motor = HashMap<Input, ArrayDeque<Long>>()
+        /** The head's pace for the table's voice ([TablePace.paceMs]), ms per unit of difficulty; NaN = not yet. */
+        var pace = Double.NaN
+            internal set
         /** Local epoch day → that day. */
         val days = TreeMap<Long, Day>()
         var lastFormat: Format? = null
@@ -233,15 +238,28 @@ class Progress(
             st.seenMs = max(st.seenMs, a.tMs)
             if (a.attempt == Attempt.FIRST || a.attempt == Attempt.RETEST || a.attempt == Attempt.PROMPTED) {
                 val rt = (a.rtMs - if (a.input == Input.KINECT) KINECT_MOVE_MS else 0L).coerceAtLeast(0L)
+                // The times as they were when the question was asked, before this answer moves them.
+                val grade = gradeOf(kid.id)
+                val quick = TablePace.quickMs(kid, f, grade)
+                val prompted = a.attempt == Attempt.PROMPTED
+                TablePace.step(kid, grade, a.ok, prompted, a.rtMs, TablePace.waitMs(kid, f, a.input, grade))
+                kid.tableRecent.addLast(a.ok && !prompted && rt <= quick)
+                while (kid.tableRecent.size > Tables.PROBE_N) kid.tableRecent.removeFirst()
                 if (a.ok && a.attempt != Attempt.PROMPTED) {
                     st.streak++
                     st.lastMs = rt
                     val d = dayOf(a.tMs)
                     st.bestByDay[d] = minOf(st.bestByDay[d] ?: Long.MAX_VALUE, rt)
                 } else { st.streak = 0; st.bestByDay.clear(); st.lastMs = -1 }
-                kid.tableRecent.addLast(if (a.ok && a.attempt != Attempt.PROMPTED) rt else -1L)
-                while (kid.tableRecent.size > Tables.PROBE_N) kid.tableRecent.removeFirst()
             }
+        }
+        // The hands: any maths question on cards, right at the first try (the web counts as no hands).
+        val def = s.def
+        if (a.ok && a.attempt == Attempt.FIRST && a.input != Input.WEB && def != null && def.format == Format.PICK &&
+            (def is MathSkill || def is TableSkill)) {
+            val q = kid.motor.getOrPut(a.input) { ArrayDeque() }
+            q.addLast(a.rtMs)
+            while (q.size > TablePace.MOTOR_N) q.removeFirst()
         }
         s.lastMs = max(s.lastMs, a.tMs)
         s.seenMs[a.item] = a.tMs
@@ -281,7 +299,7 @@ class Progress(
         // A table stage: known when every one of its facts is automatic (owner: "he knows it when he is quick").
         val table = s.def as? TableSkill
         if (table != null) {
-            if (!s.mastered && Tables.passed(kid, table, tableGoal(kid.id))) s.masteredMs = a.tMs
+            if (!s.mastered && Tables.passed(kid, table, gradeOf(kid.id))) s.masteredMs = a.tMs
             return
         }
         if (!s.mastered) {
@@ -308,8 +326,8 @@ class Progress(
         val ORDER: Comparator<Pair<String, Rec>> = compareBy({ it.second.tMs }, { it.first }, { it.second.seq })
 
         /** A fresh state from every (writer, record) known, in any order. */
-        fun rebuild(lines: Collection<Pair<String, Rec>>, zone: ZoneId = ZoneId.systemDefault(), tableGoal: (String) -> Long = { TABLE_FLUENT_MS }): Progress {
-            val p = Progress(zone, tableGoal = tableGoal)
+        fun rebuild(lines: Collection<Pair<String, Rec>>, zone: ZoneId = ZoneId.systemDefault(), gradeOf: (String) -> Int = { 3 }): Progress {
+            val p = Progress(zone, gradeOf = gradeOf)
             lines.sortedWith(ORDER).forEach { (w, r) -> p.add(w, r) }
             return p
         }

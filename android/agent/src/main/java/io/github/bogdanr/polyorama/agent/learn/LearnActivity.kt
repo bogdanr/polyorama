@@ -822,10 +822,11 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         val reading = skill.track == Track.READ
         /** Tabla înmulțirii: when the voice says the answer of the question now asked (ms after it; 0 = never), for which question. */
         var promptDelay = 0L
+        /** The same while the Kinect follows the child (the walk to the card included). */
+        var promptDelayKinect = 0L
         var promptFor = -1
         /** The voice said the answer of the question now asked: the answer after it is [Attempt.PROMPTED]. */
         var prompted = false
-        val goal = Tables.goalFor(kid.grade)
 
         /** The question now asked: (position, stage) as one number. */
         private fun question() = round.pos * 2 + if (round.stage == Round.Stage.AGAIN) 1 else 0
@@ -836,10 +837,14 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             val q = question()
             if (promptFor != q) {
                 promptFor = q; prompted = false
-                promptDelay = learn?.log?.read { Tables.promptMs(it.kids[kid.id], item.key, goal) } ?: 0L
+                learn?.log?.read {
+                    promptDelay = Tables.promptMs(it.kids[kid.id], item.key, kid.grade, Input.REMOTE) ?: 0L
+                    promptDelayKinect = Tables.promptMs(it.kids[kid.id], item.key, kid.grade, Input.KINECT) ?: 0L
+                } ?: run { promptDelay = 0L; promptDelayKinect = 0L }
             }
-            // The Kinect child walks to the card and jumps: the voice waits that long more (asked each frame: they may step in).
-            if (prompted || promptDelay <= 0 || now - askedAt < Tables.withMove(promptDelay, body?.present == true)) return
+            // The Kinect child walks to the card and jumps: its own wait (asked each frame: they may step in).
+            val delay = if (body?.present == true) promptDelayKinect else promptDelay
+            if (prompted || delay <= 0 || now - askedAt < delay) return
             prompted = true
             shownAt = now
             say(item.answer)
@@ -1871,8 +1876,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         /** Tabla înmulțirii: where each fact of the stage stands, row by table. */
         val table = skill as? TableSkill
         val states: Map<Int, List<Tables.State>>? = table?.let { t ->
-            val goal = Tables.goalFor(kid.grade)
-            learn?.log?.read { p -> val k = p.kids[kid.id]; t.tables.associateWith { a -> t.by.map { b -> Tables.state(k, minOf(a, b) to maxOf(a, b), goal) } } }
+            learn?.log?.read { p -> val k = p.kids[kid.id]; t.tables.associateWith { a -> t.by.map { b -> Tables.state(k, minOf(a, b) to maxOf(a, b), kid.grade) } } }
         }
 
         override fun enter(now: Long) {

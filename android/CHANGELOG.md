@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-19
+- en: Multiplication table: the voice waits as long as each child needs (their own speed, harder facts get more time), and "quick" is set in whole seconds by age
+  ro: Tabla înmulțirii: vocea așteaptă cât are nevoie fiecare copil (viteza lui, mai mult timp la înmulțirile grele), iar „repede” e în secunde întregi, după vârstă
 - en: Snow Globe: the Christmas tree and the string lights no longer stay dark after the room's layout changes
   ro: Glob de zăpadă: bradul și ghirlandele nu mai rămân stinse după ce se schimbă așezarea camerei
 - en: Multiplication tables on the Kinect: the voice waits for the walk to the card, so an answer by heart earns its point

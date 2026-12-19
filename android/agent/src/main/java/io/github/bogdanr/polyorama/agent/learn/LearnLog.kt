@@ -24,12 +24,12 @@ import kotlin.random.Random
  *
  * Names never go here: records carry the child's id only.
  */
-class LearnLog(filesDir: File, unitId: String, private val tableGoal: (String) -> Long = { io.github.bogdanr.polyorama.core.learn.TABLE_FLUENT_MS }) {
+class LearnLog(filesDir: File, unitId: String, private val gradeOf: (String) -> Int = { 3 }) {
     private val root = File(filesDir, "learn/log")
     val writer: String
     private var seq = 0L
     private val lock = Any()
-    private var progress = Progress(tableGoal = tableGoal)
+    private var progress = Progress(gradeOf = gradeOf)
     /** Writer → the highest sequence held here (this wall's and the copies). */
     private val maxSeq = HashMap<String, Long>()
 
@@ -110,7 +110,7 @@ class LearnLog(filesDir: File, unitId: String, private val tableGoal: (String) -
         seq = maxOf(seq, lines.filter { it.first == writer }.maxOfOrNull { it.second.seq } ?: 0L)
         maxSeq.clear()
         for ((w, r) in lines) maxSeq[w] = maxOf(maxSeq[w] ?: 0L, r.seq)
-        progress = Progress.rebuild(lines, tableGoal = tableGoal)
+        progress = Progress.rebuild(lines, gradeOf = gradeOf)
         AgentLog.add("learn: log replayed (${lines.size} lines, writer $writer)")
     }
 

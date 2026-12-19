@@ -22,14 +22,13 @@ import io.github.bogdanr.polyorama.core.photos.Rng
  *   After a miss the wall says the fact itself, said like a line of a poem ([recite]: "7 ori 8 fac 56"), never the
  *   count again (owner 2026-12-18; Baroody 2006: counting is a step to understand, retrieval is the goal, and each
  *   counted answer practises the count, not the fact).
- * - Constant time delay ([promptMs]; Wolery et al. 1992, McCallum et al. 2004 "taped problems"): a fact the child
- *   missed is answered by the wall after [PROMPT_SOON_MS]; any other after the child's quick goal and
- *   [PROMPT_AFTER_MS] more. An answer after the wall's is [Attempt.PROMPTED]: a fact is known only when the child is
- *   faster than the voice. Counting loses: it is slower than the voice.
+ * - Constant time delay ([promptMs]; Wolery et al. 1992, McCallum et al. 2004 "taped problems"): the wall says the
+ *   answer after [TablePace.waitMs], the child's own hands and pace for this fact's difficulty. An answer after the
+ *   wall's is [Attempt.PROMPTED]: a fact is known only when the child is faster than the voice. Counting loses.
  * - Counting shows in the times ([counting]): a child who retrieves answers ×7 about as fast as ×2; one who counts
  *   takes longer the further the count. When a table's right answers grow by [COUNT_SLOPE_MS] or more per step, the
  *   table is counted: its stage is not passed, and the voice comes as soon as a retrieved fact would ([retrievalMs]).
- * - Quick ([goalFor]) follows age: a younger child presses the remote more slowly.
+ * - Quick ([TablePace.quickMs]) follows the child's hands, the fact's difficulty and the age, in whole seconds.
  */
 enum class TableSkill(
     override val id: String,
@@ -84,21 +83,12 @@ object Tables {
     const val PROBE_N = 6
     /** The tables counted by their number in "Uite cum" (short counts); the others use derived facts. */
     private val COUNTED = setOf(2, 3, 4, 5, 10)
-    /** Constant time delay: a fact missed or not yet answered right since; then any other after the goal plus this. */
-    const val PROMPT_SOON_MS = 2000L
-    const val PROMPT_AFTER_MS = 500L
     /** A table counted: its right answers take this much longer per step of the other factor (and grow steadily). */
     const val COUNT_SLOPE_MS = 250.0
     const val COUNT_MIN_R = 0.6
     const val COUNT_MIN_FACTS = 5
-    /** While counted: the voice comes this long after the child's own retrieval time, never before [PROMPT_SOON_MS]. */
+    /** While counted: the voice comes this long after the child's own retrieval time, never before quick. */
     const val RETRIEVE_MARGIN_MS = 1000L
-
-    /**
-     * Quick, for a child of [grade]: the remote's presses take a young child longer (owner: speed by age). Clasa
-     * pregătitoare 4.7 s, a I-a 4.3 s, a II-a 3.9 s, from a III-a [TABLE_FLUENT_MS].
-     */
-    fun goalFor(grade: Int): Long = TABLE_FLUENT_MS + 400L * (3 - grade).coerceIn(0, 3)
 
     /** "7x8" (either order) → 7 to 8. */
     fun family(key: String): Pair<Int, Int>? {
@@ -132,28 +122,14 @@ object Tables {
     fun recited(item: Item) = TableSkill.of(item.skill) != null && !item.intro
 
     /**
-     * When the wall says the answer of table item [key] for this child, ms after it is asked; null = never (not a
-     * table fact). A fact last missed (or answered after the voice) gets it soon; while a table of it is counted,
-     * as soon as a retrieved fact would come ([retrievalMs]). [kinect]: answered with the Kinect ([withMove]).
+     * When the wall says the answer of table item [key] for this child of [grade] answering by [input], ms after it is
+     * asked ([TablePace.waitMs]); null = never (not a table fact). The Kinect's walk to the card is in it (a child
+     * 2026-12-19: ×2 right 59 of 60 in 3.4 s plus the walk, the voice at 4 s).
      */
-    fun promptMs(kid: Progress.Kid?, key: String, goalMs: Long, kinect: Boolean = false): Long? =
-        baseMs(kid, key, goalMs)?.let { withMove(it, kinect) }
-
-    /**
-     * The voice's delay [ms] when the child answers with the Kinect: plus the walk to the card and the jump
-     * ([Progress.KINECT_MOVE_MS], the same time [Progress] takes off a Kinect answer). Without it a child on the Kinect
-     * never beats the voice (a child 2026-12-19: ×2 right 59 of 60 in 3.4 s plus the walk, the voice at 4 s).
-     */
-    fun withMove(ms: Long, kinect: Boolean) = if (kinect) ms + Progress.KINECT_MOVE_MS else ms
-
-    private fun baseMs(kid: Progress.Kid?, key: String, goalMs: Long): Long? {
+    fun promptMs(kid: Progress.Kid?, key: String, grade: Int, input: Input = Input.REMOTE): Long? {
         if (TableSkill.of(key.substringBefore(':')) == null) return null
         val f = family(key) ?: return null
-        val st = kid?.facts?.get(factKey(f))
-        if (st != null && st.streak == 0) return PROMPT_SOON_MS
-        val counted = listOf(f.first, f.second).distinct().mapNotNull { t -> if (counting(kid, t)) retrievalMs(kid, t) else null }
-        val late = goalMs + PROMPT_AFTER_MS
-        return counted.minOrNull()?.let { minOf(late, maxOf(PROMPT_SOON_MS, it + RETRIEVE_MARGIN_MS)) } ?: late
+        return TablePace.waitMs(kid, f, input, grade)
     }
 
     /** Table [t]'s facts with a last right time: the other factor (2..10) → ms. */
@@ -206,8 +182,9 @@ object Tables {
     /** Where a fact stands for this child: [QUICK] = last answered right and quick (not yet on two days). */
     enum class State { NEW, LEARNING, QUICK, AUTOMATIC }
 
-    fun state(kid: Progress.Kid?, f: Pair<Int, Int>, goalMs: Long): State {
+    fun state(kid: Progress.Kid?, f: Pair<Int, Int>, grade: Int): State {
         val st = kid?.facts?.get(factKey(f)) ?: return State.NEW
+        val goalMs = TablePace.quickMs(kid, f, grade)
         return when {
             st.automatic(goalMs) -> State.AUTOMATIC
             st.quick(goalMs) -> State.QUICK
@@ -219,8 +196,8 @@ object Tables {
      * A table's stage: every fact last answered right and quick. A mixed stage: every fact automatic. Neither while
      * one of its tables is still counted ([counting]).
      */
-    fun passed(kid: Progress.Kid?, skill: TableSkill, goalMs: Long): Boolean = skill.facts.all {
-        val s = state(kid, it, goalMs)
+    fun passed(kid: Progress.Kid?, skill: TableSkill, grade: Int): Boolean = skill.facts.all {
+        val s = state(kid, it, grade)
         s == State.AUTOMATIC || (!skill.mixed && s == State.QUICK)
     } && skill.tables.none { counting(kid, it) }
 
@@ -228,10 +205,10 @@ object Tables {
      * Ask the new facts straight away: the child's last [PROBE_N] counted table answers were all right and quick, or
      * (no table answers yet) the child is in clasa a III-a or above.
      */
-    fun probing(kid: Progress.Kid?, grade: Int, goalMs: Long): Boolean {
+    fun probing(kid: Progress.Kid?, grade: Int): Boolean {
         val recent = kid?.tableRecent.orEmpty()
         if (recent.isEmpty()) return grade >= 3
-        return recent.size >= minOf(PROBE_N, 3) && recent.takeLast(PROBE_N).all { it in 0..goalMs }
+        return recent.size >= minOf(PROBE_N, 3) && recent.takeLast(PROBE_N).all { it }
     }
 
     /**
@@ -240,9 +217,8 @@ object Tables {
      * Probing: the facts missed and being learnt, then new facts asked straight away, one each.
      */
     fun round(skill: TableSkill, kid: Progress.Kid?, grade: Int, rng: Rng, size: Int = Composer.PICK_SIZE): List<Item> {
-        val goal = goalFor(grade)
         val st = kid?.skill(skill.id)
-        val by = skill.facts.groupBy { state(kid, it, goal) }
+        val by = skill.facts.groupBy { state(kid, it, grade) }
         fun lastSeen(f: Pair<Int, Int>) = kid?.facts?.get(factKey(f))?.seenMs ?: 0L
         val owed = st?.owed?.mapNotNull(::family)?.filter { it in skill.facts }?.distinct().orEmpty()
         val learning = (owed + (by[State.LEARNING].orEmpty() - owed.toSet()).sortedBy(::lastSeen)).distinct()
@@ -260,7 +236,7 @@ object Tables {
         }
         fun ask(f: Pair<Int, Int>) = orient(f).let { (a, b) -> item(skill, a, b, rng) }
 
-        if (probing(kid, grade, goal)) {
+        if (probing(kid, grade)) {
             val pool = pending + fresh + review.take(1)
             val out = pool.take(size).map(::ask)
             return if (out.isNotEmpty()) out else skill.facts.shuffledBy(rng).take(size).map(::ask)
