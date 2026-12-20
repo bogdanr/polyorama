@@ -72,7 +72,7 @@ enum class BassParam(val min: Double, val max: Double, val default: Double, val 
     SUB(0.0, 1.0, 0.6, unit = "%"),
     OCTAVE(-1.0, 1.0, 0.0),
     GLIDE(0.0, 400.0, 60.0, unit = "ms"),
-    ATTACK(2.0, 1500.0, 2.0, log = true, unit = "ms"),
+    ATTACK(2.0, 1000.0, 2.0, log = true, unit = "ms"),
     DECAY(20.0, 2000.0, 180.0, log = true, unit = "ms"),
     SUSTAIN(0.0, 1.0, 0.6, unit = "%"),
     RELEASE(20.0, 3000.0, 90.0, log = true, unit = "ms"),

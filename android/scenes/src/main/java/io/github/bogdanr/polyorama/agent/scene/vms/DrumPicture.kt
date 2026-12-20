@@ -240,12 +240,11 @@ class DrumPicture(private val c: VmsCanvas) {
                 // The block grows with how hard the step is struck, as the engine counts it (the kit's accent and the
                 // accents switched off included): from the softest a step can be written, small and low, through a
                 // plain hit to an accented one at its full height, which alone wears the full colour.
-                val accent = d.accented(v, i)
-                val hard = d.strength(v, i).toFloat()
-                val under = ((PLAIN - hard) / (PLAIN - SOFTEST)).coerceIn(0f, 1f)        // 1 = as soft as can be, 0 = a plain hit or harder
-                val over = ((hard - PLAIN) / (1f - PLAIN)).coerceIn(0f, 1f)             // 0 = a plain hit or softer, 1 = an accent
-                val bw = cw * (1f - (1f - SOFT_WIDE) * under)
-                val bh = if (accent) ch else ch * (PLAIN_HIGH - (PLAIN_HIGH - SOFT_HIGH) * under + (1f - PLAIN_HIGH) * over)
+                // (three loudnesses, as a pad writes them: soft small and low, a plain hit, a hard one at full height)
+                val tier = d.tier(v, i)
+                val accent = tier >= 3
+                val bw = if (tier == 1) cw * SOFT_WIDE else cw
+                val bh = ch * (when (tier) { 1 -> SOFT_HIGH; 2 -> PLAIN_HIGH; else -> 1f })
                 val base = if (accent) col else hitColor
                 val lit = i == at
                 if (off) c.rects.box(x, cy, bw, bh, 4f * u, if (accent) Design.DIM else struck, 3f * u)
@@ -306,11 +305,8 @@ class DrumPicture(private val c: VmsCanvas) {
         const val DB_HI = -6f
         /** How long a rung-out hit takes to dim. */
         const val FADE_MS = 450.0
-        /** How hard a plain hit and the softest step that can be written are struck, as the engine counts it. */
-        private val PLAIN = DrumVoice.VELOCITY.toFloat()
-        private val SOFTEST = DrumVoice.levelOf(VmsInstrument.STEP_FLOOR).toFloat()
         /** A step's block in the pattern: a plain hit's height and the softest one's as shares of an accented hit's, and the softest one's width as a share of the others'. */
-        const val PLAIN_HIGH = 0.72f
+        const val PLAIN_HIGH = 0.62f
         const val SOFT_HIGH = 0.3f
         const val SOFT_WIDE = 0.6f
     }

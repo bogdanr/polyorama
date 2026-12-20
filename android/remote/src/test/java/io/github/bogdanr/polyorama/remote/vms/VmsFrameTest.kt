@@ -711,7 +711,7 @@ class VmsFrameTest {
             // a voice switched off keeps its steps as outlines, soft and hard too
             for ((s, level) in listOf(0 to 38, 4 to 100, 8 to 127, 12 to 70)) p.setLevel(voices[6], s, level)
             v.mute(voices[6])
-            // the kit's accent on a step makes every hit there a hard one, a soft one too
+            // the kit's accent on a step lifts every hit there one of the three
             p.accent(9, true)
             return v
         }
@@ -721,7 +721,7 @@ class VmsFrameTest {
         assertTrue(soft.second < plain.second * 0.5f && soft.first < plain.first * 0.7f, "a soft step is much smaller than a plain one: $soft, $plain")
         assertTrue(hard.second > plain.second * 1.3f && hard.first == plain.first, "a hard step is taller than a plain one: $hard, $plain")
         assertEquals(hard, boxAt(pic, g.cx(6), g.cy(0)), "110 is an accent already, as a key struck that hard is")
-        assertEquals(hard, boxAt(pic, g.cx(9), g.cy(0)), "a soft step under the kit's accent is struck hard")
+        assertEquals(plain, boxAt(pic, g.cx(9), g.cy(0)), "a soft step under the kit's accent is lifted one of the three: a plain hit")
         assertEquals(plain, boxAt(pic, g.cx(11), g.cy(0)))
         for (s in 1..7) assertTrue(boxAt(pic, g.cx(s), g.cy(0)).second >= boxAt(pic, g.cx(s - 1), g.cy(0)).second, "the kick's blocks grow with its steps")
         // the design system's lines: even the softest block is no thinner than 3 px on the panel

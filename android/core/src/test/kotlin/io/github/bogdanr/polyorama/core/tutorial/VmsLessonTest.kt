@@ -97,7 +97,7 @@ class VmsLessonTest {
         assertEquals(2, tut.view(now)!!.step); assertEquals(8, tut.view(now)!!.steps)
         for (p in pads()) tap(p)
         // each tap wrote a step of the kick, as hard as it was tapped, and took none away
-        for (st in 0 until 16) assertEquals(if (st in listOf(1, 5, 9, 13)) 100 else before[st], vms.drums.pattern.level(kick, st), "the kick's step ${st + 1}")
+        for (st in 0 until 16) assertEquals(if (st in listOf(1, 5, 9, 13)) 127 else before[st], vms.drums.pattern.level(kick, st), "the kick's step ${st + 1}")
         assertEquals("tut_vms_bass_mode", text())
         button("next")
         assertEquals(1, s.bank, "the pads still write: the bass's steps")
@@ -153,7 +153,7 @@ class VmsLessonTest {
     @Test fun theRingedStepsAreFreeInANewSong() {
         val steps = Lessons.VMS_FIRST_BEAT.steps.associateBy { it.key }
         val beat = steps.getValue("tut_vms_beat").anchor(Input.PAD)!!.pads.map { VmsSurfaceTarget.stepOfPad(it) }
-        assertEquals(listOf(1, 5, 9, 13), beat, "the second pad of each row")
+        assertEquals(listOf(1, 5, 9, 13), beat.sorted(), "the second pad of each row")
         for (voice in DrumEngine.VOICES) for (st in beat) assertEquals(0, DrumPattern.house().level(voice, st), "${voice.label}, step ${st + 1}")
         val bass = steps.getValue("tut_vms_bass_steps").anchor(Input.PAD)!!.pads.map { VmsSurfaceTarget.stepOfPad(it) }
         assertEquals(3, bass.size)

@@ -196,13 +196,13 @@ class VmsLinkTest {
         d[2].vms.step(DrumVoice.PERC, 9, 64); d[1].vms.lineTap(4, 45, 120)
         net.run(300)
         for (x in d) {
-            assertEquals(64, x.vms.drums.pattern.level(DrumVoice.PERC, 9), "device ${x.n}")
+            assertEquals(50, x.vms.drums.pattern.level(DrumVoice.PERC, 9), "device ${x.n}")
             assertEquals(BassPattern.ACCENT, x.vms.bass.pattern.kind(4), "device ${x.n}"); assertEquals(45, x.vms.bass.pattern.note(4), "device ${x.n}")
         }
         d[0].vms.stepLevel(DrumVoice.PERC, 9, 90); d[2].vms.lineJoin(4, 5); d[1].vms.lineAccent(4, false)
         net.run(300)
         for (x in d) {
-            assertEquals(90, x.vms.drums.pattern.level(DrumVoice.PERC, 9), "device ${x.n}")
+            assertEquals(100, x.vms.drums.pattern.level(DrumVoice.PERC, 9), "device ${x.n}")
             assertEquals(listOf(BassPattern.NOTE, BassPattern.JOIN), (4..5).map { x.vms.bass.pattern.kind(it) }, "device ${x.n}"); assertEquals(45, x.vms.bass.pattern.note(5), "device ${x.n}")
         }
         // a second press takes the step away everywhere, and the host's state keeps saying so

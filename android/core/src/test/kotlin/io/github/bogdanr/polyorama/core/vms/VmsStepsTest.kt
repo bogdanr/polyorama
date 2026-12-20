@@ -41,8 +41,11 @@ class VmsStepsTest {
         val q = DrumPattern(); q.load(p.bytes(), 0)
         assertEquals(62, q.level(DrumVoice.PERC, 15)); assertTrue(q.accent(2)); assertEquals(DrumPattern.BYTES, p.bytes().size)
         // what a pad writes: as hard as it was struck, never softer than the floor; no velocity known is a plain hit
-        assertEquals(100, DrumPattern.written(0)); assertEquals(VmsInstrument.STEP_FLOOR, DrumPattern.written(1)); assertEquals(38, DrumPattern.written(38))
-        assertEquals(64, DrumPattern.written(64)); assertEquals(127, DrumPattern.written(127))
+        // (three loudnesses, owner 2026-12-20: soft, plain, hard)
+        assertEquals(100, DrumPattern.written(0)); assertEquals(50, DrumPattern.written(1)); assertEquals(50, DrumPattern.written(DrumPattern.PAD_SOFT - 1))
+        assertEquals(100, DrumPattern.written(DrumPattern.PAD_SOFT)); assertEquals(100, DrumPattern.written(DrumPattern.PAD_HARD - 1))
+        assertEquals(127, DrumPattern.written(DrumPattern.PAD_HARD)); assertEquals(127, DrumPattern.written(127))
+        assertEquals(listOf(0, 1, 2, 2, 3), listOf(0, 50, 77, 102, 110).map { DrumPattern.tier(it) }, "what a step holds, as it sounds")
     }
 
     @Test fun aDrumStepIsWrittenWithOnePressAsHardAsThePadWasStruck() {
@@ -50,32 +53,34 @@ class VmsStepsTest {
         val pat = v.drums.pattern
         pat.clear(); p.sent.clear()
         v.step(DrumVoice.SNARE, 3, 64)
-        assertEquals(64, pat.level(DrumVoice.SNARE, 3)); assertEquals(DrumPattern.HIT, pat[DrumVoice.SNARE, 3])
-        assertEquals(listOf(p.clock to "i41l0.38Z"), p.timed("i41l"), "stopped, it is heard as hard as it was written")
+        assertEquals(50, pat.level(DrumVoice.SNARE, 3)); assertEquals(DrumPattern.HIT, pat[DrumVoice.SNARE, 3])
+        assertEquals(listOf(p.clock to "i41l0.30Z"), p.timed("i41l"), "stopped, it is heard as hard as it was written")
         assertEquals(DrumVoice.SNARE, v.drums.voice); assertEquals(VmsFocus.Grid, v.focus); assertEquals(3, v.gridStep); assertEquals(VmsView.PATTERN, v.view)
         // a second press takes the hit away, however hard: no cycle through an accent
         v.step(DrumVoice.SNARE, 3, 127)
         assertEquals(0, pat.level(DrumVoice.SNARE, 3)); assertEquals(1, p.timed("i41l").size, "taking a hit away is silent")
         // never softer than the floor; hard enough, an accent; no velocity, a plain hit
-        v.step(DrumVoice.SNARE, 5, 9); assertEquals(VmsInstrument.STEP_FLOOR, pat.level(DrumVoice.SNARE, 5)); assertEquals("i41l0.23Z", p.timed("i41l").last().second)
-        v.step(DrumVoice.SNARE, 6, 120); assertEquals(DrumPattern.ACCENT, pat[DrumVoice.SNARE, 6]); assertEquals(120, pat.level(DrumVoice.SNARE, 6)); assertEquals("i41l1.00Z", p.timed("i41l").last().second)
+        v.step(DrumVoice.SNARE, 5, 9); assertEquals(50, pat.level(DrumVoice.SNARE, 5)); assertEquals("i41l0.30Z", p.timed("i41l").last().second)
+        v.step(DrumVoice.SNARE, 6, 120); assertEquals(DrumPattern.ACCENT, pat[DrumVoice.SNARE, 6]); assertEquals(127, pat.level(DrumVoice.SNARE, 6)); assertEquals("i41l1.00Z", p.timed("i41l").last().second)
         v.step(DrumVoice.SNARE, 7); assertEquals(100, pat.level(DrumVoice.SNARE, 7)); assertEquals("i41l0.60Z", p.timed("i41l").last().second)
         // an older device's press carries no velocity: a plain hit
         v.perform(VmsOp.STEP, DrumVoice.KICK.ordinal, 9, 0.0)
         assertEquals(100, pat.level(DrumVoice.KICK, 9)); assertEquals(DrumVoice.KICK, v.drums.voice)
-        // on a step that has the kit's accent the new hit is heard as it will sound there
-        pat.accent(11, true); v.step(DrumVoice.KICK, 11, 50)
-        assertEquals(50, pat.level(DrumVoice.KICK, 11)); assertEquals("i40l1.00Z", p.timed("i40l").last().second)
+        // on a step that has the kit's accent the pad's hit still sounds as it was struck: the accent is taken into the
+        // other voices' steps there (a plain hit becomes a hard one, as it sounded), and goes
+        pat.accent(11, true); pat[DrumVoice.HAT, 11] = DrumPattern.HIT; v.step(DrumVoice.KICK, 11, 50)
+        assertEquals(50, pat.level(DrumVoice.KICK, 11)); assertEquals("i40l0.30Z", p.timed("i40l").last().second)
+        assertFalse(pat.accent(11)); assertEquals(127, pat.level(DrumVoice.HAT, 11)); pat[DrumVoice.HAT, 11] = DrumPattern.OFF
         // while the beat runs a press is only written: the beat plays it when it gets there
         v.play(true); p.sent.clear()
         v.step(DrumVoice.PERC, 14, 80)
-        assertEquals(80, pat.level(DrumVoice.PERC, 14)); assertTrue(p.timed("i47l").isEmpty())
+        assertEquals(100, pat.level(DrumVoice.PERC, 14)); assertTrue(p.timed("i47l").isEmpty())
         // every wall gets the same through the one door
         val (_, w) = instrument()
         w.drums.pattern.clear()
         v.sink = { op, a, b, x -> w.perform(op, a, b, x) }
         v.step(DrumVoice.CLAP, 2, 71); v.step(DrumVoice.CLAP, 9, 3); v.step(DrumVoice.CLAP, 2, 71); v.step(DrumVoice.CLAP, 0)
-        assertEquals(listOf(100, 0, 0, 38), listOf(0, 2, 5, 9).map { w.drums.pattern.level(DrumVoice.CLAP, it) })
+        assertEquals(listOf(100, 0, 0, 50), listOf(0, 2, 5, 9).map { w.drums.pattern.level(DrumVoice.CLAP, it) })
     }
 
     @Test fun theBeatStrikesEachStepAsHardAsItIsWritten() {
@@ -87,8 +92,10 @@ class VmsStepsTest {
         p.sent.clear()
         v.play(true)
         runTo(p, v, 10)
-        assertEquals(listOf("i42l0.30Z", "i42l0.80Z", "i42l0.60Z", "i42l1.00Z", "i42l1.00Z"), p.timed("i42l").map { it.second }, "soft, between a hit and an accent, plain, an accent, and the kit's accent")
-        assertEquals(0.3, v.drums.strength(DrumVoice.HAT, 0), 1e-9); assertEquals(1.0, v.drums.strength(DrumVoice.HAT, 8), 1e-9)
+        assertEquals(listOf("i42l0.30Z", "i42l0.80Z", "i42l0.60Z", "i42l1.00Z", "i42l0.60Z"), p.timed("i42l").map { it.second }, "soft, between a hit and an accent, plain, an accent, and a soft one the kit's accent lifts to a plain hit")
+        assertEquals(0.3, v.drums.strength(DrumVoice.HAT, 0), 1e-9); assertEquals(0.6, v.drums.strength(DrumVoice.HAT, 8), 1e-9)
+        assertEquals(listOf(1, 2, 2, 3, 2, 0), listOf(0, 2, 4, 6, 8, 9).map { v.drums.tier(DrumVoice.HAT, it) })
+        pat[DrumVoice.CLAP, 8] = DrumPattern.HIT; assertEquals(1.0, v.drums.strength(DrumVoice.CLAP, 8), 1e-9, "a plain hit under the kit's accent is a hard one, as it always was"); pat[DrumVoice.CLAP, 8] = DrumPattern.OFF
         // with the accents switched off nothing is harder than a plain hit, and a soft one stays soft
         v.pressId(VmsInstrument.MUTE + VmsInstrument.ACCENT_ROW)
         p.sent.clear()
@@ -105,17 +112,17 @@ class VmsStepsTest {
         runTo(p, v, 4); v.hit(DrumVoice.LOW_TOM, 12)                       // softer than a step may be
         runTo(p, v, 6); v.hit(DrumVoice.LOW_TOM, 119)
         runTo(p, v, 8); v.voice(DrumVoice.LOW_TOM, strike = true)          // a phone's pad: no velocity
-        assertEquals(listOf(72, VmsInstrument.STEP_FLOOR, 119, 100), listOf(2, 4, 6, 8).map { pat.level(DrumVoice.LOW_TOM, it) })
+        assertEquals(listOf(100, 50, 127, 100), listOf(2, 4, 6, 8).map { pat.level(DrumVoice.LOW_TOM, it) }, "kept as one of the three")
         assertEquals(DrumPattern.ACCENT, pat[DrumVoice.LOW_TOM, 6]); assertEquals(DrumPattern.HIT, pat[DrumVoice.LOW_TOM, 2])
         assertEquals("i44l0.07Z", p.timed("i44l")[1].second, "the soft hit itself was heard as softly as it was played")
         // the next round plays them back as they were kept
         p.sent.clear()
         runTo(p, v, 16 + 9)
-        assertEquals(listOf("i44l0.43Z", "i44l0.23Z", "i44l1.00Z", "i44l0.60Z"), p.timed("i44l").map { it.second })
+        assertEquals(listOf("i44l0.60Z", "i44l0.30Z", "i44l1.00Z", "i44l0.60Z"), p.timed("i44l").map { it.second })
         // played over: a hit that says how hard replaces what the step had, one that cannot say leaves it
         runTo(p, v, 32 + 2); v.voice(DrumVoice.LOW_TOM, strike = true)
         runTo(p, v, 32 + 4); v.hit(DrumVoice.LOW_TOM, 90)
-        assertEquals(72, pat.level(DrumVoice.LOW_TOM, 2)); assertEquals(90, pat.level(DrumVoice.LOW_TOM, 4))
+        assertEquals(100, pat.level(DrumVoice.LOW_TOM, 2)); assertEquals(100, pat.level(DrumVoice.LOW_TOM, 4))
         // the whole take is one edit
         v.play(false); v.record(false); v.undo()
         assertTrue(pat.silent(DrumVoice.LOW_TOM))
@@ -128,18 +135,18 @@ class VmsStepsTest {
         v.step(DrumVoice.KICK, 4, 100)
         p.clock += 500; p.sent.clear()
         v.stepLevel(DrumVoice.KICK, 4, 70)
-        assertEquals(70, pat.level(DrumVoice.KICK, 4)); assertEquals(listOf(p.clock to "i40l0.42Z"), p.timed("i40l"), "stopped, the step is heard at its new loudness")
+        assertEquals(50, pat.level(DrumVoice.KICK, 4)); assertEquals(listOf(p.clock to "i40l0.30Z"), p.timed("i40l"), "stopped, the step is heard at its new loudness")
         v.stepLevel(DrumVoice.KICK, 4, 20)
-        assertEquals(VmsInstrument.STEP_FLOOR, pat.level(DrumVoice.KICK, 4), "never softer than the floor")
+        assertEquals(50, pat.level(DrumVoice.KICK, 4), "never softer than soft")
         assertEquals(1, p.timed("i40l").size, "a knob being turned strikes at most a few times a second")
         p.clock += DrumEngine.AUDITION_MS + 10
-        v.stepLevel(DrumVoice.KICK, 4, 127)
-        assertEquals(DrumPattern.ACCENT, pat[DrumVoice.KICK, 4]); assertEquals("i40l1.00Z", p.timed("i40l").last().second)
+        v.stepLevel(DrumVoice.KICK, 4, 100)
+        assertEquals(DrumPattern.HIT, pat[DrumVoice.KICK, 4]); assertEquals(100, pat.level(DrumVoice.KICK, 4)); assertEquals("i40l0.60Z", p.timed("i40l").last().second)
         assertEquals(4, v.gridStep); assertEquals(VmsFocus.Grid, v.focus)
         v.stepLevel(DrumVoice.KICK, 5, 90)
         assertEquals(0, pat.level(DrumVoice.KICK, 5), "a silent step has no loudness to turn")
         // the turn is one edit, the press that wrote the step another
-        v.undo(); assertEquals(100, pat.level(DrumVoice.KICK, 4))
+        v.undo(); assertEquals(127, pat.level(DrumVoice.KICK, 4))
         v.undo(); assertEquals(0, pat.level(DrumVoice.KICK, 4))
     }
 

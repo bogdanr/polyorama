@@ -84,7 +84,7 @@ class VmsSurfaceTarget(
     }
 
     /** A step a pad holds: [done] = the press already did its work (it wrote the step, or a knob or a join changed it), so letting go does nothing. */
-    private class Held(val voice: Int, var done: Boolean)
+    private class Held(val voice: Int, var done: Boolean, /** How far its loudness knob has turned since the last of the three. */ var turned: Double = 0.0)
 
     override val id = ID
     override val label = "pad_v_title"
@@ -364,7 +364,10 @@ class VmsSurfaceTarget(
                 val voice = VOICES[h.voice]
                 val now = v.drums.pattern.level(voice, s)
                 if (now == 0) return
-                v.stepLevel(voice, s, Math.round((now / 127.0 + delta) * 127).toInt().coerceIn(VmsInstrument.STEP_FLOOR, 127))
+                // three loudnesses: the knob is turned a little way to reach the next one
+                h.turned += delta
+                val by = (h.turned / LOUD_TURN).toInt()
+                if (by != 0) { h.turned -= by * LOUD_TURN; v.stepLevel(voice, s, DrumPattern.levelOf((v.drums.tier(voice, s) + by).coerceIn(1, 3))) }
                 h.done = true
             }
             K.Voice -> {
@@ -536,7 +539,7 @@ class VmsSurfaceTarget(
         }
     }
 
-    /** The picked voice's 16 steps, from the top-left: a hit lit, a hard one bright, the step being heard white. */
+    /** The picked voice's 16 steps, from the pad's pad 1 (bottom left): soft, plain or hard by its light; the step being heard white while the beat runs. */
     private fun drumStepsView(v: VmsInstrument): List<SurfaceView.Pad> {
         val voice = v.drums.voice
         val head = v.heardStep()
@@ -544,8 +547,10 @@ class VmsSurfaceTarget(
         return List(16) { i ->
             val s = stepOfPad(i)
             val l = p.level(voice, s)
-            val level = when { l == 0 -> SurfaceView.Level.OFF; l >= BRIGHT_FROM -> SurfaceView.Level.BRIGHT; else -> SurfaceView.Level.LIT }
-            pad(text = "${s + 1}", color = DRUMS, level = level, playhead = s == head)
+            // soft, plain, hard: three brightnesses on the pad's own light; on a wall the hard one is filled
+            val tier = if (l == 0) 0 else v.drums.tier(voice, s)
+            val level = when (tier) { 0 -> SurfaceView.Level.OFF; 3 -> SurfaceView.Level.BRIGHT; else -> SurfaceView.Level.LIT }
+            SurfaceView.Pad(text = "${s + 1}", color = DRUMS, level = level, playhead = s == head && v.clock.playing, glow = GLOW[tier])
         }
     }
 
@@ -558,7 +563,7 @@ class VmsSurfaceTarget(
         }
     }
 
-    /** The bass's 16 steps from the top-left: a note lit, an accent bright, a joined step violet; the playhead white. */
+    /** The bass's 16 steps from the pad's pad 1 (bottom left): a note lit, an accent bright, a joined step violet; the playhead white. */
     private fun bassStepsView(v: VmsInstrument): List<SurfaceView.Pad> {
         val p = v.bass.pattern
         val head = v.heardStep()
@@ -567,10 +572,10 @@ class VmsSurfaceTarget(
             val n = p.note(s)
             val held = s in steps
             when (p.kind(s)) {
-                BassPattern.NOTE -> pad(noteName(n), color = BASS, level = lit(held), playhead = s == head)
-                BassPattern.ACCENT -> pad(noteName(n), color = BASS, level = SurfaceView.Level.BRIGHT, playhead = s == head)
-                BassPattern.JOIN -> pad("~" + noteName(n), color = JOIN, level = lit(held), playhead = s == head)
-                else -> pad(color = BASS, level = SurfaceView.Level.OFF, playhead = s == head)
+                BassPattern.NOTE -> pad(noteName(n), color = BASS, level = lit(held), playhead = s == head && v.clock.playing)
+                BassPattern.ACCENT -> pad(noteName(n), color = BASS, level = SurfaceView.Level.BRIGHT, playhead = s == head && v.clock.playing)
+                BassPattern.JOIN -> pad("~" + noteName(n), color = JOIN, level = lit(held), playhead = s == head && v.clock.playing)
+                else -> pad(color = BASS, level = SurfaceView.Level.OFF, playhead = s == head && v.clock.playing)
             }
         }
     }
@@ -639,6 +644,10 @@ class VmsSurfaceTarget(
         const val MIN_OCTAVE = -1
         /** A drum step struck at least this hard shows bright. */
         const val BRIGHT_FROM = 110
+        /** A step's light by its loudness (silent, soft, plain, hard), as shares of full brightness. */
+        private val GLOW = doubleArrayOf(0.0, 0.04, 0.22, 1.0)
+        /** A held step's loudness goes to the next of the three when its knob has turned this far (of its whole travel). */
+        const val LOUD_TURN = 0.08
         /** A knob's own value is trusted this long before the instrument's (rounded) one wins. */
         const val TRUST_MS = 1500L
         /** The mode's picture comes back this long after a knob last moved. */
@@ -692,14 +701,18 @@ class VmsSurfaceTarget(
             return table(m, page).map { k -> when (k) { is K.Handle -> k.f; K.Voice -> VmsFocus.Voice; else -> null } }
         }
 
-        /** A step (0-15) as the pad it lies on, from the top-left; the same sum turns a pad back into its step. */
-        fun stepOfPad(i: Int): Int = (3 - i / 4) * 4 + i % 4
+        /**
+         * A step (0-15) as the pad it lies on: the first on the pad's own pad 1, bottom left, the last top right, a bar
+         * read upwards as the pad numbers its pads (owner 2026-12-20: "bottom left should be 1st, top right should be
+         * last"). The same turns a pad back into its step.
+         */
+        fun stepOfPad(i: Int): Int = i
 
         /** Session: the instrument and the pattern (0-7) on pad [i] in the pads' [bank], or null on a row no instrument has. */
         fun sessionSlot(i: Int, bank: Int): Pair<VmsMachine, Int>? = ROWS.getOrNull(3 - i / 4)?.let { it to i % 4 + 4 * bank.coerceIn(0, 1) }
 
         /** Songs: the place (0-31) on pad [i] in the pads' [bank], from the top-left. */
-        fun songOfPad(i: Int, bank: Int): Int = stepOfPad(i) + 16 * bank.coerceIn(0, 1)
+        fun songOfPad(i: Int, bank: Int): Int = (3 - i / 4) * 4 + i % 4 + 16 * bank.coerceIn(0, 1)
 
         private val NAMES = arrayOf("C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B")
         /** A1 = 33 (the bass's names, as its pattern's rows write them). */

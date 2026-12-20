@@ -180,7 +180,25 @@ class DrumPattern {
          * How hard a step is written for a pad struck with MIDI [velocity]: as hard as it was struck, but never softer
          * than [VmsInstrument.STEP_FLOOR] (a written step must be heard); 0 (no velocity known) is a plain hit.
          */
-        fun written(velocity: Int): Int = if (velocity <= 0) HIT_LEVEL else velocity.coerceIn(VmsInstrument.STEP_FLOOR, 127)
+        fun written(velocity: Int): Int = if (velocity <= 0) HIT_LEVEL else levelOf(tier(velocity, pad = true))
+        /** A soft step: half a plain hit. With [HIT_LEVEL] and [ACCENT_LEVEL], the three a pad writes (owner 2026-12-20: "3 loudness levels depending on how hard someone presses"). */
+        const val SOFT_LEVEL = 50
+        /** A pad struck softer than this writes a soft step; from [PAD_HARD] on a hard one. (The owner's ordinary taps measured 71 to 102.) */
+        const val PAD_SOFT = 68
+        const val PAD_HARD = 98
+        /**
+         * Which of the three a velocity is: 0 = silent, 1 = soft, 2 = a plain hit, 3 = hard. [pad]: as a pad's strike is
+         * judged when it writes a step; else as a step's stored level reads (anything from
+         * [VmsInstrument.ACCENT_VELOCITY] is hard, as it sounds).
+         */
+        fun tier(velocity: Int, pad: Boolean = false): Int = when {
+            velocity <= 0 -> 0
+            velocity < (if (pad) PAD_SOFT else (SOFT_LEVEL + HIT_LEVEL) / 2) -> 1
+            velocity < (if (pad) PAD_HARD else VmsInstrument.ACCENT_VELOCITY) -> 2
+            else -> 3
+        }
+        /** What a step of [tier] (1-3) is stored as. */
+        fun levelOf(tier: Int): Int = when (tier.coerceIn(0, 3)) { 0 -> 0; 1 -> SOFT_LEVEL; 2 -> HIT_LEVEL; else -> ACCENT_LEVEL }
         /** The groove a new session starts with, so Play does something at once. */
         fun house() = DrumPattern().apply {
             load("x...x...x...x..x", "....x.......x...", "..x...x...x...x.", "..............x.", "................", "................", "....x.......x...", "................",

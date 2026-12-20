@@ -426,7 +426,25 @@ class DrumEngine(private val port: SynthPort, private val clock: VmsClock) {
      */
     fun strength(v: DrumVoice, step: Int): Double {
         val own = DrumVoice.levelOf(pattern.level(v, step))
-        return if (!accents) minOf(own, DrumVoice.VELOCITY) else if (pattern.accent(step)) 1.0 else own
+        // (the kit's accent lifts a step one of the three: a soft one to a plain hit, a plain hit to a hard one)
+        return if (!accents) minOf(own, DrumVoice.VELOCITY) else if (pattern.accent(step)) (if (own < DrumVoice.VELOCITY) DrumVoice.VELOCITY else 1.0) else own
+    }
+
+    /** Which of the three [v]'s hit on [step] sounds as: 0 = silent, 1 = soft, 2 = a plain hit, 3 = hard ([strength]). */
+    fun tier(v: DrumVoice, step: Int): Int {
+        if (pattern.level(v, step) == 0) return 0
+        val s = strength(v, step)
+        return if (s >= 1.0) 3 else if (s >= DrumVoice.VELOCITY) 2 else 1
+    }
+
+    /**
+     * The kit's accent on [step] is taken into the steps themselves: every voice's hit there is stored one of the
+     * three harder, and the accent goes. Nothing sounds different; what a pad writes there next sounds as it was struck.
+     */
+    private fun bake(step: Int) {
+        if (!pattern.accent(step)) return
+        for (o in VOICES) { val l = pattern.level(o, step); if (l != 0) pattern.setLevel(o, step, DrumPattern.levelOf(DrumPattern.tier(l) + 1)) }
+        pattern.accent(step, false)
     }
 
     /** The kit as it stands, for a device that follows this one: the looked-at voice, what is switched off, the settings, the pattern. */
@@ -547,6 +565,8 @@ class DrumEngine(private val port: SynthPort, private val clock: VmsClock) {
      */
     fun press(v: DrumVoice, step: Int, velocity: Int = 0): Boolean {
         if (pattern.level(v, step) != 0) { pattern.setLevel(v, step, 0); return false }
+        // (struck by a pad that knows how hard: the step sounds as it was struck, so a kit's accent there is taken into the other voices first)
+        if (velocity > 0) bake(step)
         pattern.setLevel(v, step, DrumPattern.written(velocity))
         if (!clock.playing) audition(v, step)
         return true
@@ -558,7 +578,8 @@ class DrumEngine(private val port: SynthPort, private val clock: VmsClock) {
      */
     fun stepLevel(v: DrumVoice, step: Int, velocity: Int) {
         if (pattern.level(v, step) == 0) return
-        pattern.setLevel(v, step, velocity.coerceIn(VmsInstrument.STEP_FLOOR, 127))
+        bake(step)
+        pattern.setLevel(v, step, DrumPattern.levelOf(DrumPattern.tier(velocity.coerceIn(1, 127))))
         if (!clock.playing && port.nowMs() - lastHit[v.ordinal] >= AUDITION_MS) audition(v, step)
     }
 

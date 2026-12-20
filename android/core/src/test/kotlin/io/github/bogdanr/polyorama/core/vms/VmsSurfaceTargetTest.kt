@@ -76,7 +76,7 @@ class VmsSurfaceTargetTest {
         }
         assertEquals(8, hints.size, "one hint line per mode and pads' bank: $hints")
         // the steps read from the top-left pad, and back
-        assertEquals(12, stepPad(0)); assertEquals(3, stepPad(15)); for (i in 0 until 16) assertEquals(i, VmsSurfaceTarget.stepOfPad(stepPad(i)))
+        assertEquals(0, stepPad(0)); assertEquals(15, stepPad(15)); for (i in 0 until 16) assertEquals(i, VmsSurfaceTarget.stepOfPad(stepPad(i)))
         // Session: a row per instrument from the top, four patterns each, the next four on the pads' second bank
         assertEquals(VmsMachine.DRUMS to 0, VmsSurfaceTarget.sessionSlot(12, 0)); assertEquals(VmsMachine.DRUMS to 3, VmsSurfaceTarget.sessionSlot(15, 0))
         assertEquals(VmsMachine.BASS to 0, VmsSurfaceTarget.sessionSlot(8, 0)); assertEquals(VmsMachine.BASS to 7, VmsSurfaceTarget.sessionSlot(11, 1))
@@ -152,29 +152,36 @@ class VmsSurfaceTargetTest {
         tap(stepPad(0), bank = 1, vel = 127)
         assertEquals(VmsFocus.Grid, vms.focus, "the pads' second bank writes: the cursor is in the drum grid")
         assertEquals(VmsView.PATTERN, vms.view)
-        tap(stepPad(4), bank = 1, vel = 60); tap(stepPad(8), bank = 1, vel = 12); tap(stepPad(12), bank = 1, vel = 100)
-        assertEquals(listOf(127, 60, VmsInstrument.STEP_FLOOR, 100), listOf(0, 4, 8, 12).map { p.level(DrumVoice.KICK, it) }, "a step is never written softer than the floor")
+        tap(stepPad(4), bank = 1, vel = 60); tap(stepPad(8), bank = 1, vel = 12); tap(stepPad(12), bank = 1, vel = 85)
+        // three loudnesses (owner 2026-12-20): hard, soft, soft, plain
+        assertEquals(listOf(127, 50, 50, 100), listOf(0, 4, 8, 12).map { p.level(DrumVoice.KICK, it) }, "a step is written soft, plain or hard")
         assertEquals(SurfaceView.Level.BRIGHT, view().pads[stepPad(0)].level); assertEquals(SurfaceView.Level.LIT, view().pads[stepPad(4)].level)
+        val glow = listOf(0, 4, 12, 1).map { view().pads[stepPad(it)].glow }
+        assertTrue(glow[0] > glow[2] && glow[2] > glow[1] && glow[1] > 0.0 && glow[3] == 0.0, "the pad's light says which of the three: $glow")
+        assertEquals(stepPad(0), 0, "the first step is the pad's pad 1, bottom left"); assertEquals(15, stepPad(15))
+        assertTrue(view().pads.none { it.playhead }, "stopped: no step is the one heard")
         assertEquals(SurfaceView.Level.OFF, view().pads[stepPad(1)].level); assertEquals("5", view().pads[stepPad(4)].text)
         // a step that has a hit is taken away when the pad is let go …
         hit(stepPad(4), bank = 1, vel = 127)
-        assertEquals(60, p.level(DrumVoice.KICK, 4), "not on the press: K2 may be about to set its loudness")
+        assertEquals(50, p.level(DrumVoice.KICK, 4), "not on the press: K2 may be about to set its loudness")
         lift(stepPad(4), bank = 1)
         assertEquals(0, p.level(DrumVoice.KICK, 4))
         // … unless K2 set its loudness while it was held
         hit(stepPad(0), bank = 1)
         assertEquals("pad_v_loudness", view().knobs[1].label); assertEquals("100 %", view().knobs[1].text)
-        turn(1, 100, 60)
+        turn(1, 100, 85)
         val softer = p.level(DrumVoice.KICK, 0)
-        assertTrue(softer in 60..90, "turned down to about three fifths: $softer")
+        assertEquals(100, softer, "turned down a little: the next of the three, a plain hit")
+        turn(1, 85, 60); assertEquals(50, p.level(DrumVoice.KICK, 0), "further: soft, and no softer")
+        turn(1, 60, 75); assertEquals(100, p.level(DrumVoice.KICK, 0))
         lift(stepPad(0), bank = 1)
-        assertEquals(softer, p.level(DrumVoice.KICK, 0), "the release leaves it")
+        assertEquals(100, p.level(DrumVoice.KICK, 0), "the release leaves it")
         assertEquals("vms_decay", view().knobs[1].label, "K2 is the voice's Decay again")
         // the steps are the picked voice's
         vms.voice(DrumVoice.SNARE)
         assertEquals(SurfaceView.Level.OFF, view().pads[stepPad(0)].level)
         tap(stepPad(4), bank = 1)
-        assertEquals(100, p.level(DrumVoice.SNARE, 4)); assertEquals(0, p.level(DrumVoice.KICK, 4))
+        assertEquals(127, p.level(DrumVoice.SNARE, 4)); assertEquals(0, p.level(DrumVoice.KICK, 4))
         // the walls that follow get every edit through the one door
         val other = VmsInstrument(Fake()).also { it.init() }
         for (o in ops) other.perform(o[0], o[1], o[2], 0.0)

@@ -59,7 +59,9 @@ data class SurfaceView(
      * A pad: [color] is 0xRRGGBB (0 = off), [level] says how strongly it shows (LIT = has content,
      * BRIGHT = playing or selected), [playhead] = the step under the playhead (drawn white).
      */
-    data class Pad(val label: String = "", val text: String = "", val color: Int = 0, val level: Level = Level.OFF, val playhead: Boolean = false)
+    data class Pad(val label: String = "", val text: String = "", val color: Int = 0, val level: Level = Level.OFF, val playhead: Boolean = false,
+        /** How bright a pad's own light is, where the three of [level] are not enough (a step's three loudnesses): 0..1 of full, linear; 0 = as [level] says. */
+        val glow: Double = 0.0)
 
     /**
      * A knob: [value] 0..1 (NaN = unassigned or unknown), [text] the value for people ("120 bpm"), [steps] > 1 for a

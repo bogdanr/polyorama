@@ -11,6 +11,10 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-20
+- en: VMS-1 on the SMC-PAD: the 16 steps start at the bottom-left pad and end top right; a step is soft, plain or hard by how hard the pad is struck, shown by the pad's light and the block's size; the step being played is white; the steps are lit on a pad moved by OCTAVE too
+  ro: VMS-1 pe SMC-PAD: cei 16 pași încep de la padul din stânga jos și se termină sus în dreapta; un pas e încet, normal sau tare după cât de tare lovești padul, arătat de lumina padului și de mărimea blocului; pasul care cântă e alb; pașii se aprind și pe un pad mutat cu OCTAVE
+- en: VMS-1's bass envelope keeps its shape and handles in place when a note is shorter than the shape (a step of the pattern), and Attack goes up to 1 s
+  ro: Anvelopa basului din VMS-1 își păstrează forma și mânerele la locul lor când nota e mai scurtă decât forma (un pas din ritm), iar Attack merge până la 1 s
 - en: The SMC-PAD's Play, Pause and Rec light up again with an instrument, on the DAW preset too, as on a hardware transport: Play while it plays, Pause while it stands still, Rec while it records (blinking while armed and stopped)
   ro: Play, Pause și Rec de pe SMC-PAD se aprind din nou cu un instrument, și pe presetul DAW, ca la un transport hardware: Play cât cântă, Pause cât stă, Rec cât înregistrează (clipește cât e armat și oprit)
 - en: VMS-1 on the SMC-PAD is laid out anew: < and > choose what the pads are (Drums, Bass, Session, Songs), PAD BANK switches between playing and writing the 16 steps, KNOB BANK turns the knobs to their second page. One press writes a step, as hard as it is struck; held, K1 and K2 change that step

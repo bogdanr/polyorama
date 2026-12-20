@@ -269,8 +269,12 @@ class BassPicture(private val c: VmsCanvas) {
         val a = set[BassParam.ATTACK]; val d = set[BassParam.DECAY]; val s = set[BassParam.SUSTAIN].toFloat(); val r = set[BassParam.RELEASE]
         // The key: while it is down the plateau runs to now (at least a little way), afterwards it ends where the key came up.
         val down = if (now.sinceOnMs < 0) a + d + 300 else if (now.heldMs < 0) maxOf(now.sinceOnMs, a + d + 300) else maxOf(now.heldMs, 1.0)
+        // The shape the four settings give is drawn for a key held long enough to show all of it (the handles stand on
+        // that one); a key let go sooner, a step of the pattern, cuts it short, and is drawn over it as it sounded.
+        // (Owner 2026-12-20: with a short step the Decay and Sustain handles piled up on Attack's, Sustain off the curve.)
+        val whole = maxOf(down, a + d + 300)
         // the window snaps between 1, 3 and 10 s, and glides from one to the next
-        val want = ZOOMS.first { it >= (down + r) * 1.05 || it == ZOOMS.last() }
+        val want = ZOOMS.first { it >= (whole + r) * 1.05 || it == ZOOMS.last() }
         window = if (window <= 0 || dtNow == 0f) want else window + (want - window) * (1 - Math.exp(-dtNow / 0.09))
         val total = window
         // (while a pad plays, the rings of its knobs stand over the envelope's handles: the picture leaves them room over
@@ -285,12 +289,12 @@ class BassPicture(private val c: VmsCanvas) {
         fun x(ms: Double) = (x0 + (x1 - x0) * (ms / total).coerceIn(0.0, 1.0)).toFloat()
         // the engine's own curve: each stage rushes at first and lands exactly on its target at the end
         fun bend(u: Double) = (1 - Math.exp(-3 * u.coerceIn(0.0, 1.0))) / (1 - Math.exp(-3.0))
-        fun level(ms: Double): Float = when {
+        fun level(ms: Double, down: Double = whole): Float = when {
             ms <= 0 -> 0f
-            ms < a -> bend(ms / a).toFloat()
+            ms < a && ms < down -> bend(ms / a).toFloat()
             ms < a + d && ms < down -> (1 - (1 - s) * bend((ms - a) / d)).toFloat()
             ms < down -> s
-            else -> { val at = level(down - 1e-6); (at * (1 - bend((ms - down) / r))).toFloat().coerceAtLeast(0f) }
+            else -> { val at = level(down - 1e-6, down); (at * (1 - bend((ms - down) / r))).toFloat().coerceAtLeast(0f) }
         }
         // the note's body: its measured loudness, hop by hop, as fine mirrored bars
         val unit = set.openLoudness(BassVoice.ACCENT).toFloat().coerceAtLeast(0.02f)   // an accent's loudness when the envelope is fully open
@@ -312,15 +316,25 @@ class BassPicture(private val c: VmsCanvas) {
             if (now.sinceOnMs < down + r) { val nx = x(now.sinceOnMs); line(nx, cy - amp - 8f, nx, cy + amp + 8f, 2.5f, Design.BRIGHT) }
         }
         // the guide: the shape the four settings give
-        val pts = doubleArrayOf(0.0, a, minOf(a + d, down), down, down + r)
+        val cut = down < whole
+        val pts = doubleArrayOf(0.0, a, a + d, whole, whole + r)
         for (i in 1 until pts.size) {
             if (pts[i] <= pts[i - 1]) continue
             val steps = if (i == 3) 1 else 14
             for (k in 0 until steps) {
                 val t0 = pts[i - 1] + (pts[i] - pts[i - 1]) * k / steps
                 val t1 = pts[i - 1] + (pts[i] - pts[i - 1]) * (k + 1) / steps - if (k == steps - 1) 1e-6 else 0.0
-                line(x(t0), cy - amp * level(t0), x(t1), cy - amp * level(t1), 3.5f, Design.TEXT)
-                line(x(t0), cy + amp * level(t0), x(t1), cy + amp * level(t1), 2.5f, Design.DIM)
+                line(x(t0), cy - amp * level(t0), x(t1), cy - amp * level(t1), if (cut) 2.5f else 3.5f, if (cut) Design.DIM else Design.TEXT)
+                if (!cut) line(x(t0), cy + amp * level(t0), x(t1), cy + amp * level(t1), 2.5f, Design.DIM)
+            }
+        }
+        // the note as it sounded, when its key came up before the shape was through
+        if (cut) {
+            val n = 28
+            for (k in 0 until n) {
+                val t0 = (down + r) * k / n; val t1 = (down + r) * (k + 1) / n
+                line(x(t0), cy - amp * level(t0, down), x(t1), cy - amp * level(t1, down), 3.5f, Design.TEXT)
+                line(x(t0), cy + amp * level(t0, down), x(t1), cy + amp * level(t1, down), 2.5f, Design.DIM)
             }
         }
         // the key held down, and how much time the picture spans
@@ -332,9 +346,9 @@ class BassPicture(private val c: VmsCanvas) {
         label("${(want / 1000).toInt()} s", x1, gy + m.text * 1.6f, Design.DIM, VmsLabel.RIGHT)
         // (under these three is the note's body, beside Sustain its own line: their rings stand over the guide)
         handle(BassParam.ATTACK, x(a), cy - amp, true, w * 0.5f, focus, set, "Attack", w, hintAt = VmsCanvas.HINT_ABOVE)
-        handle(BassParam.DECAY, x(minOf(a + d, down)), cy - amp * level(minOf(a + d, down) - 1e-6), true, w * 0.6f, focus, set, "Decay", w, hintAt = VmsCanvas.HINT_ABOVE)
-        handle(BassParam.SUSTAIN, x((minOf(a + d, down) + down) / 2), cy - amp * s, false, amp, focus, set, "Sustain", w, hintAt = VmsCanvas.HINT_ABOVE)
-        handle(BassParam.RELEASE, x(down + r), cy, true, w * 0.6f, focus, set, "Release", w)
+        handle(BassParam.DECAY, x(a + d), cy - amp * s, true, w * 0.6f, focus, set, "Decay", w, hintAt = VmsCanvas.HINT_ABOVE)
+        handle(BassParam.SUSTAIN, x((a + d + whole) / 2), cy - amp * s, false, amp, focus, set, "Sustain", w, hintAt = VmsCanvas.HINT_ABOVE)
+        handle(BassParam.RELEASE, x(whole + r), cy, true, w * 0.6f, focus, set, "Release", w)
     }
 
     // ---- Filter ------------------------------------------------------------------------------

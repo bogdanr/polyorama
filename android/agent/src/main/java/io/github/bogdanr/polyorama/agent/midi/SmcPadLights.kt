@@ -481,7 +481,9 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
             // record's place in its bank is the pad's (pad 1 first)
             for (e in p.pads) {
                 if (e.slot >= 16) continue
-                for ((bank, idx) in listOf(0 to bankA, 1 to SmcPadProtocol.BANK_B)) {
+                // PAD BANK's B is the sixteen records after A's: the factory pair is 2 and 3, and a pad moved by OCTAVE
+                // (A on 5, owner's pad 2026-12-20) showed its own white on B while ours went to bank 3's records
+                for ((bank, idx) in listOf(0 to bankA, 1 to SmcPadProtocol.bankB(bankA))) {
                     val slot = bank * 16 + e.slot
                     address[slot] = SmcPadProtocol.bankPadAddress(idx, e.slot, preset)
                     originals[slot] = config.colourAt(address[slot]) ?: -1

@@ -165,9 +165,9 @@ object Lessons {
      * sounds takes it away, and the groove a new song starts with has no voice on those four (its kick is on the first
      * of each row, the four on the beat): the lesson must never have a child erase the beat.
      */
-    private val BEAT_PADS = Anchor.pads(13, 9, 5, 1)
-    /** The bass steps it has written: three the bass line of a new song leaves silent, steps 2, 10 and 14. */
-    private val BASS_PADS = Anchor.pads(13, 5, 1)
+    private val BEAT_PADS = Anchor.pads(1, 5, 9, 13)
+    /** The bass steps it has written: three the bass line of a new song leaves silent, steps 2, 10 and 14 (a step lies on the pad of its own number). */
+    private val BASS_PADS = Anchor.pads(1, 9, 13)
     private val PAD_BANK = Anchor.button("bank")
     private val NOT_PAD = setOf(Input.REMOTE, Input.DS4, Input.PHONE)
     private val VMS_SAY = setOf(Input.PAD, Input.PHONE)

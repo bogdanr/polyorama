@@ -17,10 +17,10 @@ object SmcPadColours {
     /** A channel this low after scaling is dropped, so a dim colour never takes a stray tint. */
     private const val FLOOR = 3
 
-    fun led(color: Int, level: SurfaceView.Level, playhead: Boolean = false): Int {
+    fun led(color: Int, level: SurfaceView.Level, playhead: Boolean = false, glow: Double = 0.0): Int {
         if (playhead) return 0xFFFFFF
         if (level == SurfaceView.Level.OFF || (color and 0xFFFFFF) == 0) return 0
-        return scaled(color, if (level == SurfaceView.Level.BRIGHT) 1.0 else LIT)
+        return scaled(color, if (glow > 0.0) glow else if (level == SurfaceView.Level.BRIGHT) 1.0 else LIT)
     }
 
     /** [color] (sRGB) at [share] (0..1) of full brightness, as LED RGB. */
@@ -38,7 +38,7 @@ object SmcPadColours {
     }
 
     /** The 16 pads of [v] as LED RGB, pad 1 first. */
-    fun of(v: SurfaceView): IntArray = IntArray(16) { i -> v.pads.getOrNull(i)?.let { led(it.color, it.level, it.playhead) } ?: 0 }
+    fun of(v: SurfaceView): IntArray = IntArray(16) { i -> v.pads.getOrNull(i)?.let { led(it.color, it.level, it.playhead, it.glow) } ?: 0 }
 
     /** A rainbow's colour [i] of [n] (full saturation), sRGB: Pad Live's opening chase. */
     fun rainbow(i: Int, n: Int): Int {

@@ -69,6 +69,8 @@ object SmcPadProtocol {
     /** The factory PAD BANK pair: A = notes 36-51 (bank 2), B = 52-67 (bank 3). */
     const val BANK_A = 2
     const val BANK_B = 3
+    /** Where PAD BANK's B records are when A's are on bank [a] (0-7): the next sixteen; the last bank has none after it. */
+    fun bankB(a: Int): Int = if (a in 0..6) a + 1 else BANK_B
 
     const val SERVICE = "0000ae40-0000-1000-8000-00805f9b34fb"
     const val WRITE_CHAR = "0000ae41-0000-1000-8000-00805f9b34fb"
